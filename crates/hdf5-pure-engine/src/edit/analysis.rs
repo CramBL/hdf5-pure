@@ -328,6 +328,7 @@ impl<'a> CompleteTopology<'a> {
     /// Returns [`Error::TraversalLimitExceeded`] if discovery exceeds its object or link budget,
     /// or an incoming-link count exceeds [`u32::MAX`]. Returns parsing and source-read errors
     /// encountered during discovery.
+    #[cfg(all(test, feature = "std"))]
     pub(super) fn discover(engine: &'a WriteEngine) -> Result<Self, Error> {
         Self::discover_with_budget(
             engine,
@@ -335,6 +336,7 @@ impl<'a> CompleteTopology<'a> {
         )
     }
 
+    #[cfg(all(test, feature = "std"))]
     fn discover_with_budget(
         engine: &'a WriteEngine,
         budget: TraversalBudget,
@@ -358,7 +360,9 @@ impl<'a> CompleteTopology<'a> {
     ///
     /// # Errors
     ///
-    /// Returns the discovery errors described by [`Self::discover`].
+    /// Returns [`Error::TraversalLimitExceeded`] if discovery exceeds its object or link budget,
+    /// or an incoming-link count exceeds [`u32::MAX`]. Returns parsing and source-read errors
+    /// encountered during discovery.
     fn discover_cached(
         engine: &'a WriteEngine,
         root: ObjectId,
