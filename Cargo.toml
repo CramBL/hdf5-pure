@@ -461,6 +461,12 @@ name = "object_header_reads"
 harness = false
 required-features = ["std"]
 
+# Measure editing-session lifecycle and mixed batch commits across file-space strategies.
+[[bench]]
+name = "editing_sessions"
+harness = false
+required-features = ["std"]
+
 # Style-preference clippy lints muted crate-wide. The remaining clippy
 # surface is still on (`-D warnings` in CI), so genuinely problematic
 # patterns continue to fail the build.
