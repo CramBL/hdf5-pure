@@ -477,6 +477,346 @@ fn cross_file_copy_replaces_existing_path_atomically_for_libhdf5() {
     reopened.close().unwrap();
 }
 
+#[test]
+fn same_file_copy_updates_committed_datatype_count_and_keeps_headers_fixed_for_libhdf5() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("same_file_committed_copy.h5");
+
+    {
+        let native = file::libhdf5_create_v110(&path);
+        let shared = ByteOrder::LittleEndian.f64_datatype();
+        native.commit_datatype("shared_f64", &shared).unwrap();
+        native
+            .new_dataset_builder()
+            .empty_as(&shared)
+            .shape([3])
+            .create("source")
+            .unwrap()
+            .write_raw(&[1.5_f64, 2.5, 3.5])
+            .unwrap();
+        native
+            .new_dataset_builder()
+            .empty_as(ByteOrder::LittleEndian.i32_datatype())
+            .shape([2])
+            .create("untouched")
+            .unwrap()
+            .write_raw(&[10_i32, 20])
+            .unwrap();
+        native.close().unwrap();
+    }
+
+    let (root_addr, shared_addr, source_addr, untouched_addr) = {
+        let native = file::libhdf5_open(&path);
+        let addrs = (
+            c_object::header_address(&native, "/"),
+            c_object::header_address(&native, "shared_f64"),
+            c_object::header_address(&native, "source"),
+            c_object::header_address(&native, "untouched"),
+        );
+        native.close().unwrap();
+        addrs
+    };
+
+    let before = File::open(&path).unwrap();
+    assert_eq!(
+        before
+            .root()
+            .named_datatype_references("shared_f64")
+            .unwrap(),
+        2
+    );
+    before.close().unwrap();
+
+    {
+        let pure = File::open_rw(&path).unwrap();
+        pure.copy("source", "copied").unwrap();
+        pure.commit().unwrap();
+        pure.close().unwrap();
+    }
+
+    let after_copy = File::open(&path).unwrap();
+    assert_eq!(
+        after_copy
+            .root()
+            .named_datatype_references("shared_f64")
+            .unwrap(),
+        3
+    );
+    assert_eq!(
+        after_copy.dataset("copied").unwrap().read::<f64>().unwrap(),
+        [1.5, 2.5, 3.5]
+    );
+    after_copy.close().unwrap();
+
+    let copied_addr = {
+        let native = libhdf5::File::open_rw(&path).unwrap();
+        assert_eq!(c_object::header_address(&native, "/"), root_addr);
+        assert_eq!(c_object::header_address(&native, "shared_f64"), shared_addr);
+        assert_eq!(c_object::header_address(&native, "source"), source_addr);
+        assert_eq!(
+            c_object::header_address(&native, "untouched"),
+            untouched_addr
+        );
+        let copied_addr = c_object::header_address(&native, "copied");
+        assert_eq!(
+            native.dataset("copied").unwrap().read_raw::<f64>().unwrap(),
+            [1.5, 2.5, 3.5]
+        );
+        native.unlink("source").unwrap();
+        assert_eq!(
+            native.dataset("copied").unwrap().read_raw::<f64>().unwrap(),
+            [1.5, 2.5, 3.5]
+        );
+        assert_eq!(
+            native
+                .dataset("untouched")
+                .unwrap()
+                .read_raw::<i32>()
+                .unwrap(),
+            [10, 20]
+        );
+        native.close().unwrap();
+        copied_addr
+    };
+    assert_v2_header_sector_and_anchor_ready(&path, copied_addr);
+
+    let after_unlink = File::open(&path).unwrap();
+    assert_eq!(
+        after_unlink
+            .root()
+            .named_datatype_references("shared_f64")
+            .unwrap(),
+        2
+    );
+    assert_eq!(
+        after_unlink
+            .dataset("copied")
+            .unwrap()
+            .read::<f64>()
+            .unwrap(),
+        [1.5, 2.5, 3.5]
+    );
+    after_unlink.close().unwrap();
+}
+
+#[test]
+fn same_file_copy_into_symbol_table_and_dense_parents_and_atomic_replacement_is_editable_by_libhdf5()
+ {
+    let dir = tempfile::tempdir().unwrap();
+    let sym_path = dir.path().join("same_file_sym.h5");
+    let dense_path = dir.path().join("same_file_dense.h5");
+
+    {
+        let native = file::libhdf5_create_earliest(&sym_path);
+        let group = native.create_group("sym_parent").unwrap();
+        group
+            .new_dataset_builder()
+            .empty_as(ByteOrder::LittleEndian.i32_datatype())
+            .shape([2])
+            .create("existing")
+            .unwrap()
+            .write_raw(&[1_i32, 2])
+            .unwrap();
+        drop(group);
+        native.close().unwrap();
+    }
+
+    {
+        let pure = File::open_rw(&sym_path).unwrap();
+        pure.root()
+            .create_dataset("payload", |b| {
+                b.with_data::<i32>(&[12, 34, 56]);
+            })
+            .unwrap();
+        pure.commit().unwrap();
+        pure.close().unwrap();
+    }
+
+    let (payload_addr, sym_parent_addr, sym_existing_addr) = {
+        let native = file::libhdf5_open(&sym_path);
+        let addrs = (
+            c_object::header_address(&native, "payload"),
+            c_object::header_address(&native, "sym_parent"),
+            c_object::header_address(&native, "sym_parent/existing"),
+        );
+        native.close().unwrap();
+        addrs
+    };
+
+    {
+        let pure = File::open_rw(&sym_path).unwrap();
+        pure.copy("payload", "sym_parent/copied").unwrap();
+        pure.commit().unwrap();
+        pure.close().unwrap();
+    }
+
+    let sym_copied_addr = {
+        let native = libhdf5::File::open_rw(&sym_path).unwrap();
+        assert_eq!(c_object::header_address(&native, "payload"), payload_addr);
+        assert_eq!(
+            c_object::header_address(&native, "sym_parent"),
+            sym_parent_addr
+        );
+        assert_eq!(
+            c_object::header_address(&native, "sym_parent/existing"),
+            sym_existing_addr
+        );
+        let copied_addr = c_object::header_address(&native, "sym_parent/copied");
+        let sym = native.group("sym_parent").unwrap();
+        assert_eq!(
+            sym.dataset("existing").unwrap().read_raw::<i32>().unwrap(),
+            [1, 2]
+        );
+        assert_eq!(
+            sym.dataset("copied").unwrap().read_raw::<i32>().unwrap(),
+            [12, 34, 56]
+        );
+        sym.new_dataset_builder()
+            .empty_as(ByteOrder::LittleEndian.i32_datatype())
+            .shape([1])
+            .create("from_c")
+            .unwrap()
+            .write_raw(&[99_i32])
+            .unwrap();
+        drop(sym);
+        native.close().unwrap();
+        copied_addr
+    };
+    assert_v2_header_sector_and_anchor_ready(&sym_path, sym_copied_addr);
+
+    let sym_reopened = File::open(&sym_path).unwrap();
+    assert_eq!(
+        sym_reopened
+            .dataset("sym_parent/from_c")
+            .unwrap()
+            .read::<i32>()
+            .unwrap(),
+        [99]
+    );
+    sym_reopened.close().unwrap();
+
+    let mut dense_builder = FileBuilder::new();
+    dense_builder.with_libver_bounds(LibVer::V110, LibVer::V114);
+    dense_builder
+        .create_dataset("payload")
+        .with_data::<i32>(&[500, 600, 700]);
+    dense_builder
+        .create_dataset("slot")
+        .with_data::<i32>(&[1, 2, 3, 4]);
+    let mut dense_parent = dense_builder.create_group("dense_parent");
+    dense_parent.with_link_phase_change(
+        LinkPhaseChange::builder()
+            .max_compact::<4>()
+            .min_dense::<2>()
+            .build(),
+    );
+    for index in 0..8 {
+        dense_parent
+            .create_dataset(&format!("sib_{index:02}"))
+            .with_data::<i32>(&[index]);
+    }
+    dense_builder.add_group(dense_parent.finish());
+    dense_builder.write(&dense_path).unwrap();
+
+    let (root_addr, payload_addr, dense_parent_addr, sibling_addrs) = {
+        let native = file::libhdf5_open(&dense_path);
+        let root = c_object::header_address(&native, "/");
+        let payload = c_object::header_address(&native, "payload");
+        let parent = c_object::header_address(&native, "dense_parent");
+        let siblings = (0..8)
+            .map(|index| c_object::header_address(&native, &format!("dense_parent/sib_{index:02}")))
+            .collect::<Vec<_>>();
+        native.close().unwrap();
+        (root, payload, parent, siblings)
+    };
+
+    {
+        let pure = File::open_rw(&dense_path).unwrap();
+        pure.copy("payload", "dense_parent/copied").unwrap();
+        pure.root().delete("slot").unwrap();
+        pure.copy("payload", "slot").unwrap();
+        pure.commit().unwrap();
+        pure.close().unwrap();
+    }
+
+    let (dense_copied_addr, replaced_slot_addr) = {
+        let native = libhdf5::File::open_rw(&dense_path).unwrap();
+        assert_eq!(c_object::header_address(&native, "/"), root_addr);
+        assert_eq!(c_object::header_address(&native, "payload"), payload_addr);
+        assert_eq!(
+            c_object::header_address(&native, "dense_parent"),
+            dense_parent_addr
+        );
+        for (index, &expected_addr) in sibling_addrs.iter().enumerate() {
+            assert_eq!(
+                c_object::header_address(&native, &format!("dense_parent/sib_{index:02}")),
+                expected_addr
+            );
+        }
+        let dense_copied_addr = c_object::header_address(&native, "dense_parent/copied");
+        let replaced_slot_addr = c_object::header_address(&native, "slot");
+        assert_eq!(
+            native.dataset("slot").unwrap().read_raw::<i32>().unwrap(),
+            [500, 600, 700]
+        );
+        let dense = native.group("dense_parent").unwrap();
+        assert_eq!(
+            dense.dataset("copied").unwrap().read_raw::<i32>().unwrap(),
+            [500, 600, 700]
+        );
+        for index in 0..8 {
+            assert_eq!(
+                dense
+                    .dataset(&format!("sib_{index:02}"))
+                    .unwrap()
+                    .read_raw::<i32>()
+                    .unwrap(),
+                [index]
+            );
+        }
+        dense
+            .new_dataset_builder()
+            .empty_as(ByteOrder::LittleEndian.i32_datatype())
+            .shape([1])
+            .create("from_c")
+            .unwrap()
+            .write_raw(&[88_i32])
+            .unwrap();
+        drop(dense);
+        native
+            .new_dataset_builder()
+            .empty_as(ByteOrder::LittleEndian.i32_datatype())
+            .shape([1])
+            .create("after_replace")
+            .unwrap()
+            .write_raw(&[42_i32])
+            .unwrap();
+        native.close().unwrap();
+        (dense_copied_addr, replaced_slot_addr)
+    };
+    assert_v2_header_sector_and_anchor_ready(&dense_path, dense_copied_addr);
+    assert_v2_header_sector_and_anchor_ready(&dense_path, replaced_slot_addr);
+
+    let dense_reopened = File::open(&dense_path).unwrap();
+    assert_eq!(
+        dense_reopened
+            .dataset("dense_parent/from_c")
+            .unwrap()
+            .read::<i32>()
+            .unwrap(),
+        [88]
+    );
+    assert_eq!(
+        dense_reopened
+            .dataset("after_replace")
+            .unwrap()
+            .read::<i32>()
+            .unwrap(),
+        [42]
+    );
+    dense_reopened.close().unwrap();
+}
+
 fn assert_v2_header_sector_and_anchor_ready(path: &Path, header_addr: u64) {
     let bytes = fs::read(path).unwrap();
     let located = superblock::read(bytes.as_slice()).unwrap();

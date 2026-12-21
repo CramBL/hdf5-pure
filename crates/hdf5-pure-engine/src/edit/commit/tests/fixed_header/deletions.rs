@@ -1559,3 +1559,124 @@ fn surviving_hard_linked_session_local_vlen_dataset_keeps_heap() {
     ));
     drop(f);
 }
+
+#[rstest]
+#[case::non_persistent_fsm(FixtureKind::NonPersistentFsmAggr)]
+#[case::persistent_fsm(FixtureKind::PersistentFsmAggr)]
+#[case::non_persistent_page(FixtureKind::NonPersistentPage)]
+#[case::persistent_page(FixtureKind::PersistentPage)]
+fn open_rw_and_commit_do_not_read_untouched_sibling_headers(#[case] kind: FixtureKind) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("open_and_commit_siblings.h5");
+    let mut builder = FileBuilder::new();
+    support::configure_file_space_settings(&mut builder, kind);
+    builder.with_libver_bounds(LibVer::V110, LibVer::V114);
+    for i in 0..16 {
+        builder
+            .create_dataset(&format!("sib_{i:02}"))
+            .with_data::<i32>(&[i, i + 1, i + 2, i + 3]);
+    }
+    builder
+        .create_dataset("target_attr")
+        .with_data::<i32>(&[10, 20]);
+    builder
+        .create_dataset("target_overwrite")
+        .with_data::<i32>(&[30, 40]);
+    builder
+        .create_dataset("target_delete")
+        .with_data::<i32>(&[50, 60]);
+    builder.write(&path).unwrap();
+
+    let sibling_ranges: Vec<_> = {
+        let f = File::open(&path).unwrap();
+        let addrs: Vec<_> = (0..16)
+            .map(|i| {
+                let name = format!("sib_{i:02}");
+                let addr =
+                    PhysicalAddress::new(f.dataset(&name).unwrap().header_address().unwrap());
+                (name, addr)
+            })
+            .collect();
+        drop(f);
+        let engine = open_rw_engine(&path);
+        let ranges = addrs
+            .into_iter()
+            .map(|(name, addr)| {
+                let span = support::read_object_chunks(&engine, addr)[0].span;
+                (name, addr, span)
+            })
+            .collect();
+        drop(engine);
+        ranges
+    };
+
+    let reads: Arc<Mutex<Vec<FileRange>>> = Arc::new(Mutex::new(Vec::new()));
+    let mut engine = edit::open_observed_engine(&path, Arc::clone(&reads));
+    let open_reads = std::mem::take(&mut *reads.lock().unwrap());
+    for (name, _, span) in &sibling_ranges {
+        assert!(
+            open_reads.iter().all(|read| !read.overlaps(*span)),
+            "open_rw must not read untouched sibling {name} header {span:?}"
+        );
+    }
+
+    let mut created = DatasetBuilder::new("created");
+    created.with_data::<i32>(&[70, 80, 90]);
+    engine
+        .stage_created_dataset(&ObjectPathBuf::parse("created"), created)
+        .unwrap();
+    engine
+        .set_dataset_attr(
+            &ObjectPathBuf::parse("target_attr"),
+            "tag",
+            AttrValue::I64(99),
+        )
+        .unwrap();
+    let mut overwritten = DatasetBuilder::new("target_overwrite");
+    overwritten.with_data::<i32>(&[300, 400]);
+    engine
+        .stage_dataset_write(&ObjectPathBuf::parse("target_overwrite"), overwritten)
+        .unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("target_delete"))
+        .unwrap();
+    engine.commit().unwrap();
+    let commit_reads = std::mem::take(&mut *reads.lock().unwrap());
+    engine.finalize_persist().unwrap();
+    drop(engine);
+
+    for (name, _, span) in &sibling_ranges {
+        assert!(
+            commit_reads.iter().all(|read| !read.overlaps(*span)),
+            "commit must not read untouched sibling {name} header {span:?}"
+        );
+    }
+
+    let f = File::open(&path).unwrap();
+    for (i, (name, addr, _)) in sibling_ranges.iter().enumerate() {
+        let index = i as i32;
+        let ds = f.dataset(name).unwrap();
+        assert_eq!(ds.header_address().unwrap(), addr.get());
+        assert_eq!(
+            ds.read::<i32>().unwrap(),
+            [index, index + 1, index + 2, index + 3]
+        );
+    }
+    assert_eq!(
+        f.dataset("created").unwrap().read::<i32>().unwrap(),
+        [70, 80, 90]
+    );
+    assert_eq!(
+        f.dataset("target_attr").unwrap().attrs().unwrap()["tag"],
+        AttrValue::I64(99)
+    );
+    assert_eq!(
+        f.dataset("target_overwrite")
+            .unwrap()
+            .read::<i32>()
+            .unwrap(),
+        [300, 400]
+    );
+    assert_path_not_found(f.dataset("target_delete").unwrap_err(), "target_delete");
+    drop(f);
+}
