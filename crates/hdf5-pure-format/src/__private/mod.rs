@@ -114,7 +114,6 @@ pub use crate::dataspace::stored_max_extent;
 pub use crate::datatype::CompoundV1Shape;
 pub use crate::datatype::EmbeddedReferenceSlots;
 pub use crate::datatype::byte_order::FixedWidthByteOrder;
-pub use crate::datatype::class_may_hold_object_address;
 pub use crate::datatype::datatype_holds_file_address;
 pub use crate::datatype::datatype_holds_object_address;
 pub use crate::datatype::datatype_holds_variable_length;
