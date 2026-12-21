@@ -1,5 +1,6 @@
 mod attributes;
 mod buffering;
+mod copies;
 mod dataset_appends;
 mod dataset_overwrites;
 mod deletions;
