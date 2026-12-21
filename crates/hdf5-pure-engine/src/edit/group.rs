@@ -4,13 +4,14 @@ use alloc::collections::BTreeSet;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use hdf5_pure_core::__private::NonZeroByteLength;
+use hdf5_pure_core::__private::{FileRange, NonZeroByteLength};
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::OffsetWidth;
 #[cfg(test)]
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::AccessMode;
+use hdf5_pure_format::__private::DecodeFrame;
 use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::DenseLinkPlan;
 use hdf5_pure_format::__private::DenseLinkPlanError;
@@ -40,7 +41,7 @@ use super::WriteEngine;
 use super::block::{BlockRequest, EncodingDependency};
 use super::group_links;
 use super::object_header::reference_count::HeaderCountError;
-use super::object_header::{self, OhRegion};
+use super::object_header::{self, OhRegion, V1_MESSAGE_ALIGNMENT};
 use crate::error::Error;
 use crate::error::FormatError;
 use crate::error::OBJECT_HEADER_MESSAGE_MAX;
@@ -222,6 +223,153 @@ impl WriteEngine {
         }
         Ok(region)
     }
+
+    pub(super) fn convert_symbol_table_region(
+        &self,
+        original_region: &OhRegion,
+    ) -> Result<ConvertedSymbolTableGroup, Error> {
+        let widths = original_region.widths();
+        let is_v1 = original_region.is_v1();
+        let mut retained = Vec::with_capacity(original_region.len());
+        let mut symbol_table = None;
+        let mut pos = 0;
+
+        while let Some(record) = original_region.next_record(pos)? {
+            match record.msg_type() {
+                MessageType::DATA_LAYOUT => {
+                    return Err(Error::EditUnsupported(
+                        "a target path names a dataset, not a group",
+                    ));
+                }
+                MessageType::ATTRIBUTE_INFO if is_v1 => {
+                    return Err(Error::EditUnsupported(
+                        "a version 1 group's Attribute Info message cannot be preserved by \
+                         conversion",
+                    ));
+                }
+                MessageType::LINK_INFO | MessageType::GROUP_INFO | MessageType::LINK => {
+                    return Err(Error::EditUnsupported(
+                        "a group mixes symbol-table storage with modern link storage",
+                    ));
+                }
+                MessageType::SYMBOL_TABLE => {
+                    if !record.flags().difference(MessageFlags::CONSTANT).is_empty() {
+                        return Err(Error::EditUnsupported(
+                            "a group's link metadata has object-header flags this editor cannot \
+                             reproduce",
+                        ));
+                    }
+                    let decoded = decode_symbol_table_body(is_v1, record.body(), widths.offsets)?;
+                    if symbol_table.replace(decoded).is_some() {
+                        return Err(Error::EditUnsupported(
+                            "a group has repeated symbol-table messages",
+                        ));
+                    }
+                }
+                MessageType::NIL => {}
+                _ => {
+                    retained.extend_from_slice(&original_region[record.range()]);
+                }
+            }
+            pos = record.range().end;
+        }
+
+        let symbol_table = symbol_table.ok_or_else(|| {
+            FormatError::Internal(
+                "symbol-table conversion requires a symbol-table message in the region".into(),
+            )
+        })?;
+
+        let k = group_v1::group_leaf_node_k(self.context.superblock());
+        let source = self.opened_source();
+        let physical = source.physical_view();
+        let (links, storage_ranges) = match physical.resident() {
+            Some(bytes) => group_v1::resolve_v1_group_links_with_storage_from_bytes(
+                bytes,
+                &symbol_table,
+                widths,
+                k,
+            ),
+            None => group_v1::resolve_v1_group_links_with_storage(physical, &symbol_table, k),
+        }
+        .map_err(group_links::storage_error)?;
+
+        let mut region = original_region.with_bytes(retained);
+        region.push_message(
+            crate::file_writer::compact_link_info(widths.offsets),
+            MessageFlags::NONE,
+            0,
+        )?;
+        region.push_message(GroupInfoMessage::DEFAULT, MessageFlags::NONE, 0)?;
+        for link in links {
+            let link = link
+                .encoding(widths.offsets)
+                .map_err(group_links::storage_error)?;
+            region
+                .push_message(link, MessageFlags::NONE, 0)
+                .map_err(|error| match error {
+                    FormatError::ObjectHeaderMessageTooLarge { .. } => Error::EditUnsupported(
+                        "a version 1 group's link is too large to convert in place",
+                    ),
+                    error => error.into(),
+                })?;
+        }
+        let links = group_links::inspect(&source, widths, &region)?;
+        Ok(ConvertedSymbolTableGroup {
+            info: GroupInfo { region, links },
+            storage_ranges,
+        })
+    }
+}
+
+pub(super) struct ConvertedSymbolTableGroup {
+    pub(super) info: GroupInfo,
+    pub(super) storage_ranges: Vec<FileRange>,
+}
+
+pub(super) fn decode_symbol_table_body(
+    is_v1: bool,
+    body: &[u8],
+    offsets: OffsetWidth,
+) -> Result<SymbolTableMessage, FormatError> {
+    if is_v1 {
+        let parsed = SymbolTableMessage::decode_prefix(body, offsets)?;
+        if body.len() - parsed.consumed() >= V1_MESSAGE_ALIGNMENT {
+            return Err(FormatError::TrailingMetadataBytes {
+                consumed: parsed.consumed(),
+                frame_len: body.len(),
+            });
+        }
+        Ok(parsed.into_value())
+    } else {
+        SymbolTableMessage::decode_frame(body, offsets)
+    }
+}
+
+pub(super) fn symbol_table_message_in_region(
+    region: &OhRegion,
+) -> Result<Option<SymbolTableMessage>, Error> {
+    let widths = region.widths();
+    let is_v1 = region.is_v1();
+    let mut found = None;
+    let mut pos = 0;
+    while let Some(record) = region.next_record(pos)? {
+        if record.msg_type() == MessageType::SYMBOL_TABLE {
+            if !record.flags().difference(MessageFlags::CONSTANT).is_empty() {
+                return Err(Error::EditUnsupported(
+                    "a group's link metadata has object-header flags this editor cannot reproduce",
+                ));
+            }
+            let decoded = decode_symbol_table_body(is_v1, record.body(), widths.offsets)?;
+            if found.replace(decoded).is_some() {
+                return Err(Error::EditUnsupported(
+                    "a group has repeated symbol-table messages",
+                ));
+            }
+        }
+        pos = record.range().end;
+    }
+    Ok(found)
 }
 
 /// A group's message region and links with their encoded names, targets, and creation order.

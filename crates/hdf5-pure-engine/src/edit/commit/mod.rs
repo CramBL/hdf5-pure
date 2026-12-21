@@ -161,27 +161,28 @@ impl WriteEngine {
 
     /// Applies staged edits using the session's file-space strategy and synchronization policy.
     ///
-    /// [`commit`](Self::commit) routes staged edits without copies over version 2 object headers
-    /// through the fixed-header path (excluding creations, deletions, and undersized relocations
-    /// under non-persistent `Page` allocation, and version 2 symbol-table groups). The editor
-    /// updates anchor-sized headers at their existing addresses without rebuilding untouched
-    /// ancestor groups, and relocates only undersized single-link version 2 headers along with their
-    /// parent links. Chunked overwrites and staged appends write new chunks and chunk indexes
-    /// before updating dataspace and layout messages, and same-length contiguous overwrites write
-    /// directly into the existing allocation during live mutation without an undo journal.
-    /// Hard-link deletions unlink removed links, decrement surviving reference counts after live
-    /// switches, and reclaim dying objects' storage and session-local global heap collections. A
-    /// failure before live publication or mutation begins rolls back allocator state and truncates
-    /// file growth.
+    /// [`commit`](Self::commit) routes staged edits without copies over version 1 and version 2
+    /// object headers through the fixed-header path (excluding creations, deletions, and
+    /// undersized relocations under non-persistent `Page` allocation). The editor updates
+    /// anchor-sized headers at their existing addresses without rebuilding untouched ancestor groups,
+    /// converts symbol-table groups on link changes behind their existing headers when
+    /// single-linked (clearing cached symbol-table entries in parent symbol-table nodes or version
+    /// 0/1 superblock root entries before the switch and reclaiming superseded B-tree, local-heap, and `SNOD` spans), and relocates only undersized single-link
+    /// headers along with their parent links. Chunked overwrites and staged appends write new
+    /// chunks and chunk indexes before updating dataspace and layout messages, and same-length
+    /// contiguous overwrites write directly into the existing allocation during live mutation without
+    /// an undo journal. Hard-link deletions unlink removed links, decrement surviving reference
+    /// counts after live switches, and reclaim dying objects' storage and session-local global heap
+    /// collections. A failure before live publication or mutation begins rolls back allocator state
+    /// and truncates file growth.
     ///
-    /// For commits with copies, version 1 headers, version 2 symbol-table groups, or creations,
-    /// deletions, or undersized relocations under non-persistent `Page` allocation, the editor
-    /// falls back to rebuilding affected headers along the edited path and publishing the new root
-    /// through the superblock. Dataset value writes on that path update existing contiguous
-    /// storage with an undo journal. On success, the staged set is cleared. With no staged edits,
-    /// finalizes pending manager changes from immediate tail retirement. Same-file copies and legacy
-    /// hard-link deletions use checked count planning, writing reference count increases before
-    /// publication and decreases after publication.
+    /// For commits with copies, or creations, deletions, or undersized relocations under
+    /// non-persistent `Page` allocation, the editor falls back to rebuilding affected headers along
+    /// the edited path and publishing the new root through the superblock. Dataset value writes on
+    /// that path update existing contiguous storage with an undo journal. On success, the staged
+    /// set is cleared. With no staged edits, finalizes pending manager changes from immediate tail
+    /// retirement. Same-file copies and legacy hard-link deletions use checked count planning,
+    /// writing reference count increases before publication and decreases after publication.
     ///
     /// A failed attempt clears the staged edits, whether planning rejected them or application
     /// consumed them. Writes into reusable or newly allocated space may remain unreferenced after

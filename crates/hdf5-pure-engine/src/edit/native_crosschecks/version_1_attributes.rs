@@ -29,13 +29,10 @@ use crate::object_path::ObjectPathBuf;
 use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
 
 #[rstest]
-#[case::direct_dense(Storage::Dense, Destination::Direct)]
-#[case::ancestor_dense(Storage::Dense, Destination::Descendant)]
-#[case::direct_empty(Storage::Empty, Destination::Direct)]
-#[case::ancestor_empty(Storage::Empty, Destination::Descendant)]
+#[case::direct_dense(Storage::Dense)]
+#[case::direct_empty(Storage::Empty)]
 fn conversion_rejection_preserves_bytes_and_values_and_discards_the_batch(
     #[case] storage: Storage,
-    #[case] destination: Destination,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("legacy-dense.h5");
@@ -51,12 +48,8 @@ fn conversion_rejection_preserves_bytes_and_values_and_discards_the_batch(
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("valid"), i32_dataset(&[23]))
         .unwrap();
-    let target = match destination {
-        Destination::Direct => "g/d",
-        Destination::Descendant => "g/child/d",
-    };
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse(target), i32_dataset(&[29]))
+        .stage_created_dataset(&ObjectPathBuf::parse("g/d"), i32_dataset(&[29]))
         .unwrap();
     engine
         .create_group(&ObjectPathBuf::parse("valid_group"))
@@ -250,6 +243,7 @@ fn supported_attribute_storage_remains_editable(#[case] storage: Storage) {
 #[rstest]
 #[case::read_only(Unrelated::Read)]
 #[case::root_link(Unrelated::RootLink)]
+#[case::descendant_link(Unrelated::DescendantLink)]
 #[case::in_place_values(Unrelated::Values)]
 fn an_unreconstructed_legacy_group_retains_its_dense_attributes(#[case] operation: Unrelated) {
     let directory = tempfile::tempdir().unwrap();
@@ -258,6 +252,7 @@ fn an_unreconstructed_legacy_group_retains_its_dense_attributes(#[case] operatio
     let before = std::fs::read(&path).unwrap();
     let reader = File::open(&path).unwrap();
     let header = reader.group("g").unwrap().header_address().unwrap();
+    let child_header = reader.group("g/child").unwrap().header_address().unwrap();
     assert_eq!(
         reader.group("g").unwrap().attrs().unwrap(),
         Storage::Dense.attrs()
@@ -274,6 +269,15 @@ fn an_unreconstructed_legacy_group_retains_its_dense_attributes(#[case] operatio
                 })
                 .unwrap();
         }
+        Unrelated::DescendantLink => {
+            session
+                .group("g/child")
+                .unwrap()
+                .create_dataset("d", |builder| {
+                    builder.with_data::<i32>(&[29]);
+                })
+                .unwrap();
+        }
         Unrelated::Values => session
             .dataset("original")
             .unwrap()
@@ -286,6 +290,10 @@ fn an_unreconstructed_legacy_group_retains_its_dense_attributes(#[case] operatio
     drop(session);
     let reader = File::open(&path).unwrap();
     assert_eq!(reader.group("g").unwrap().header_address().unwrap(), header);
+    assert_eq!(
+        reader.group("g/child").unwrap().header_address().unwrap(),
+        child_header
+    );
     assert_eq!(
         reader.group("g").unwrap().attrs().unwrap(),
         Storage::Dense.attrs()
@@ -303,6 +311,12 @@ fn an_unreconstructed_legacy_group_retains_its_dense_attributes(#[case] operatio
         assert_eq!(
             reader.dataset("valid").unwrap().read::<i32>().unwrap(),
             [41]
+        );
+    }
+    if matches!(operation, Unrelated::DescendantLink) {
+        assert_eq!(
+            reader.dataset("g/child/d").unwrap().read::<i32>().unwrap(),
+            [29]
         );
     }
     if matches!(operation, Unrelated::Read) {
@@ -353,13 +367,8 @@ impl Storage {
 }
 
 #[derive(Clone, Copy)]
-enum Destination {
-    Descendant,
-    Direct,
-}
-
-#[derive(Clone, Copy)]
 enum Unrelated {
+    DescendantLink,
     Read,
     RootLink,
     Values,

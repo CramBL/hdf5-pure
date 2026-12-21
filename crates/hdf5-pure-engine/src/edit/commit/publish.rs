@@ -453,6 +453,7 @@ impl WriteEngine {
     /// # Errors
     ///
     /// Returns the address-conversion, serialization, write, synchronization, or truncation error.
+    #[cfg(any(test, doc))]
     pub(in crate::edit) fn publish_nonpersisting(
         &mut self,
         new_root: PhysicalAddress,
@@ -1390,23 +1391,50 @@ impl WriteEngine {
         Ok(())
     }
 
-    fn write_v0v1_root_entry(&mut self, new_root: RelativeAddress) -> Result<(), Error> {
-        let offset_size = self.context.widths().offsets.get();
-        let length_size = self.context.widths().lengths.get();
+    pub(in crate::edit::commit) fn v0v1_root_entry_tail_range(
+        &self,
+    ) -> Result<Option<FileRange>, FormatError> {
+        let Some(oh_addr_offset) = self.v0v1_root_oh_addr_offset() else {
+            return Ok(None);
+        };
+        let tail_offset = oh_addr_offset
+            .checked_add(u64::from(self.context.widths().offsets.get()))
+            .ok_or(FormatError::OffsetOverflow {
+                offset: oh_addr_offset,
+                length: u64::from(self.context.widths().offsets.get()),
+            })?;
+        FileRange::new(
+            PhysicalAddress::new(tail_offset),
+            ROOT_ENTRY_TAIL_LEN as u64,
+        )
+        .map(Some)
+    }
+
+    fn v0v1_root_oh_addr_offset(&self) -> Option<u64> {
         let fixed_prefix_len = match self.context.superblock().version() {
             SuperblockVersion::Zero => V0_FIXED_PREFIX_LEN,
             SuperblockVersion::One => V1_FIXED_PREFIX_LEN,
-            version => {
-                return Err(FormatError::Internal(format!(
-                    "v0/v1 root update called for superblock version {version:?}"
-                ))
-                .into());
-            }
+            SuperblockVersion::Two | SuperblockVersion::Three => return None,
         };
-        let oh_addr_offset = self.context.signature().get()
-            + fixed_prefix_len
-            + V0_V1_ROOT_ENTRY_SLOT_INDEX * u64::from(offset_size)
-            + u64::from(length_size);
+        let offset_size = u64::from(self.context.widths().offsets.get());
+        let length_size = u64::from(self.context.widths().lengths.get());
+        Some(
+            self.context.signature().get()
+                + fixed_prefix_len
+                + V0_V1_ROOT_ENTRY_SLOT_INDEX * offset_size
+                + length_size,
+        )
+    }
+
+    fn write_v0v1_root_entry(&mut self, new_root: RelativeAddress) -> Result<(), Error> {
+        let offset_size = self.context.widths().offsets.get();
+        let Some(oh_addr_offset) = self.v0v1_root_oh_addr_offset() else {
+            let version = self.context.superblock().version();
+            return Err(FormatError::Internal(format!(
+                "v0/v1 root update called for superblock version {version:?}"
+            ))
+            .into());
+        };
         let offset_len = usize::from(offset_size);
         let mut entry = [0u8; MAX_OFFSET_LEN + ROOT_ENTRY_TAIL_LEN];
         entry[..offset_len].copy_from_slice(&new_root.get().to_le_bytes()[..offset_len]);
@@ -1414,7 +1442,7 @@ impl WriteEngine {
     }
 
     /// Publishes `new_eof` in the superblock without updating the root group address.
-    pub(in crate::edit::commit) fn publish_eof_only(
+    pub(in crate::edit) fn publish_eof_only(
         &mut self,
         new_eof: PhysicalAddress,
     ) -> Result<(), Error> {
@@ -1484,29 +1512,19 @@ impl WriteEngine {
         new_root: RelativeAddress,
         new_eof: PhysicalAddress,
     ) -> Result<(), Error> {
-        let os = self.context.superblock().offset_size().get();
-        let addr_width = u64::from(os);
-        // Field layout after the fixed prefix: base / free-space / EOF / driver
-        // addresses, then the root symbol-table entry (link-name offset, object
-        // header address, cache type(4), reserved(4), scratch(16)). The prefix is
-        // 24 bytes for v0 and 28 for v1 (the latter adds indexed-storage-K).
-        let var_start = if self.context.superblock().version() == SuperblockVersion::Zero {
-            V0_FIXED_PREFIX_LEN
-        } else {
-            V1_FIXED_PREFIX_LEN
+        self.write_v0v1_eof(new_eof)?;
+        let Some(oh_addr_off) = self.v0v1_root_oh_addr_offset() else {
+            let version = self.context.superblock().version();
+            return Err(FormatError::Internal(format!(
+                "v0/v1 root update called for superblock version {version:?}"
+            ))
+            .into());
         };
-        let base = self.context.signature().get() + var_start;
-        let eof_off = base + V0_V1_EOF_SLOT_INDEX * addr_width;
-        let ste = base + 4 * addr_width;
-        let oh_addr_off = ste + addr_width;
-        let cache_off = ste + 2 * addr_width;
-        self.write_at(eof_off, &new_eof.get().to_le_bytes()[..usize::from(os)])?;
+        let offset_len = usize::from(self.context.widths().offsets.get());
+        let cache_off = oh_addr_off + offset_len as u64;
         self.write_at(cache_off, &[0u8; 4])?; // cache type = none
         self.write_at(cache_off + 8, &[0u8; 16])?; // clear scratch-pad
-        self.write_at(
-            oh_addr_off,
-            &new_root.get().to_le_bytes()[..usize::from(os)],
-        )?;
+        self.write_at(oh_addr_off, &new_root.get().to_le_bytes()[..offset_len])?;
         Ok(())
     }
 
@@ -1564,7 +1582,7 @@ impl WriteEngine {
     /// # Errors
     ///
     /// Returns the truncation or barrier error.
-    pub(in crate::edit::commit) fn truncate_published(
+    pub(in crate::edit) fn truncate_published(
         &mut self,
         cut: PhysicalAddress,
     ) -> Result<(), Error> {

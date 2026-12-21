@@ -38,7 +38,8 @@ pub enum Error {
     /// The dataset or file is not a supported target for the fast, immediate
     /// in-place append (`Dataset::append`).
     ///
-    /// Examples include a userblock or non-latest-format file, a dataset that is
+    /// Examples include a userblock or non-persistent
+    /// [`FileSpaceStrategy::Page`](hdf5_pure_core::FileSpaceStrategy::Page) file, a dataset that is
     /// not rank 1, an unsupported chunk index kind, an append that exceeds a
     /// finite maximum dimension, a dataset reachable through more than one
     /// hard link, or a path an uncommitted staged edit in the same session will
@@ -310,9 +311,9 @@ pub enum Error {
     /// `File::sync`, and `File::close`.
     StaleHandle,
     /// The file or dataset is not a supported target for the SWMR append writer
-    /// (e.g. a userblock or non-latest-format file, or a dataset that is
-    /// filtered, not rank-1 with an unlimited dimension, or not
-    /// Extensible-Array indexed). The payload is a human-readable reason.
+    /// (such as a userblock, persisted free space, non-persistent PAGE allocation, a superblock
+    /// older than version 3, or a dataset that is filtered, not rank-1 with an unlimited
+    /// dimension, or not Extensible-Array indexed). The payload is a human-readable reason.
     SwmrAppendUnsupported(&'static str),
     /// A staged edit (`write` / `set_attr` / `create_*` / `delete` / `copy` /
     /// `commit`) was requested on a file opened with

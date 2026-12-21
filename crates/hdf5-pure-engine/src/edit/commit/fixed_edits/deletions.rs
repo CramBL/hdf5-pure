@@ -81,28 +81,22 @@ pub(in crate::edit::commit) fn plan_deleted_subtrees<'a>(
             continue;
         };
         let region = chunks.to_region(widths)?;
-        match engine.collect_dying_object_storage(&chunks, &region)? {
-            DyingObject::SymbolTable => {
+        let DyingObject {
+            spans,
+            child_hard_links,
+        } = engine.collect_dying_object_storage(&chunks, &region)?;
+        dying_objects.insert(addr);
+        dying_spans.extend(spans);
+        for child in child_hard_links {
+            if !decrement_target(
+                engine,
+                child,
+                stage_3a_increments,
+                &cached_chunks,
+                &mut nodes,
+                &mut dying_queue,
+            )? {
                 return Ok(DeletionWorklistOutcome::FallbackToLegacy);
-            }
-            DyingObject::Collected {
-                spans,
-                child_hard_links,
-            } => {
-                dying_objects.insert(addr);
-                dying_spans.extend(spans);
-                for child in child_hard_links {
-                    if !decrement_target(
-                        engine,
-                        child,
-                        stage_3a_increments,
-                        &cached_chunks,
-                        &mut nodes,
-                        &mut dying_queue,
-                    )? {
-                        return Ok(DeletionWorklistOutcome::FallbackToLegacy);
-                    }
-                }
             }
         }
     }

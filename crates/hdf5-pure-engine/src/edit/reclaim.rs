@@ -28,6 +28,7 @@ use hdf5_pure_format::__private::LinkInfoMessage;
 use hdf5_pure_format::__private::LinkMessage;
 use hdf5_pure_format::__private::LinkMessageView;
 use hdf5_pure_format::__private::LinkTargetView;
+use hdf5_pure_format::__private::MessageFlags;
 use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
 use hdf5_pure_format::__private::write;
@@ -40,6 +41,7 @@ use hdf5_pure_metadata::__private::fractal_heap_storage;
 use hdf5_pure_metadata::__private::fractal_heap_storage::FractalHeapAllocation;
 use hdf5_pure_metadata::__private::fractal_heap_storage::FractalHeapStorageError;
 use hdf5_pure_metadata::__private::global_heap;
+use hdf5_pure_metadata::__private::group::v1 as group_v1;
 use hdf5_pure_metadata::__private::group::v2 as group_v2;
 use hdf5_pure_space::__private::AllocationClass;
 use hdf5_pure_space::__private::Extent;
@@ -52,6 +54,7 @@ use super::GlobalHeapLiveness;
 use super::analysis::AnalysisPhase;
 use super::analysis::CompleteTopology;
 use super::copy::ObjModel;
+use super::group;
 use super::object_header::ObjectHeaderChunks;
 use super::{MAX_LINK_GRAPH_NODES, OhRegion, WriteEngine};
 use crate::error::{Error, FormatError};
@@ -72,12 +75,9 @@ pub(super) enum ObjectStorageKind {
     Group,
 }
 
-pub(super) enum DyingObject {
-    Collected {
-        spans: Vec<(FileRange, FreeClass)>,
-        child_hard_links: Vec<PhysicalAddress>,
-    },
-    SymbolTable,
+pub(super) struct DyingObject {
+    pub(super) spans: Vec<(FileRange, FreeClass)>,
+    pub(super) child_hard_links: Vec<PhysicalAddress>,
 }
 
 struct ChunkedStorageParts {
@@ -400,6 +400,33 @@ impl WriteEngine {
         self.dense_storage_spans(&owned, heap_address, &index)
     }
 
+    pub(super) fn symbol_table_storage_spans(
+        &self,
+        header_spans: &[FileRange],
+        attribute_storage: Option<&[(FileRange, FreeClass)]>,
+        storage_ranges: &[FileRange],
+    ) -> Option<Vec<(FileRange, FreeClass)>> {
+        if storage_ranges.is_empty() {
+            return Some(Vec::new());
+        }
+        let eof = self.image.len();
+        let mut proven: Vec<FileRange> = header_spans
+            .iter()
+            .copied()
+            .chain(
+                attribute_storage
+                    .into_iter()
+                    .flatten()
+                    .map(|&(range, _)| range),
+            )
+            .chain(storage_ranges.iter().copied())
+            .collect();
+        if !super::spans_disjoint_in_bounds(&mut proven, eof) {
+            return None;
+        }
+        self.object_header_free_spans(storage_ranges).ok()
+    }
+
     /// Returns the `index` blocks of a dense set as metadata, followed by the allocations of the
     /// fractal heap at `heap_address` where the heap's ownership is proven.
     ///
@@ -531,7 +558,8 @@ impl WriteEngine {
     ) -> Result<DyingObject, Error> {
         let widths = self.context.widths();
         let base = self.context.address_map();
-        let mut has_symbol_table = false;
+        let mut symbol_table_range = None;
+        let mut repeated_symbol_table = false;
         let mut has_group_links = false;
         let mut repeated_link_info = false;
         let mut link_info_range = None;
@@ -543,7 +571,17 @@ impl WriteEngine {
 
         while let Some(record) = region.next_record(pos)? {
             match record.msg_type() {
-                MessageType::SYMBOL_TABLE => has_symbol_table = true,
+                MessageType::SYMBOL_TABLE => {
+                    if !record.flags().difference(MessageFlags::CONSTANT).is_empty() {
+                        return Err(Error::EditUnsupported(
+                            "a group's link metadata has object-header flags this editor cannot \
+                             reproduce",
+                        ));
+                    }
+                    if symbol_table_range.replace(record.body_range()).is_some() {
+                        repeated_symbol_table = true;
+                    }
+                }
                 MessageType::LINK_INFO => {
                     has_group_links = true;
                     if link_info_range.replace(record.body_range()).is_some() {
@@ -575,11 +613,62 @@ impl WriteEngine {
             pos = record.range().end;
         }
 
-        if has_symbol_table {
-            return Ok(DyingObject::SymbolTable);
+        let header_spans = chunks.spans();
+        if let Some(sym_range) = symbol_table_range {
+            if has_group_links {
+                return Err(Error::EditUnsupported(
+                    "a group mixes symbol-table storage with modern link storage",
+                ));
+            }
+            if repeated_symbol_table {
+                return Err(Error::EditUnsupported(
+                    "a group has repeated symbol-table messages",
+                ));
+            }
+            let sym_table = group::decode_symbol_table_body(
+                region.is_v1(),
+                &region[sym_range],
+                widths.offsets,
+            )?;
+            let k = group_v1::group_leaf_node_k(self.context.superblock());
+            let opened = self.opened_source();
+            let physical = opened.physical_view();
+            let (entries, storage_ranges) = match physical.resident() {
+                Some(bytes) => group_v1::resolve_v1_group_entries_with_storage_from_bytes(
+                    bytes, &sym_table, widths, k,
+                ),
+                None => group_v1::resolve_v1_group_entries_with_storage(physical, &sym_table, k),
+            }?;
+            let mut child_hard_links = Vec::with_capacity(entries.len());
+            for entry in entries {
+                if entry.object_header_address.is_undefined(widths.offsets) {
+                    return Err(FormatError::DefinedAddressIsUndefined {
+                        address: entry.object_header_address.get(),
+                        offset_size: widths.offsets.get(),
+                    }
+                    .into());
+                }
+                child_hard_links.push(base.to_physical(entry.object_header_address)?);
+            }
+
+            let mut spans = self.object_header_free_spans(&header_spans)?;
+            let attr_spans = self.dense_attribute_storage_spans(region, &header_spans);
+            if let Some(attrs) = &attr_spans {
+                spans.extend(attrs.iter().copied());
+            }
+            if let Some(sym_spans) = self.symbol_table_storage_spans(
+                &header_spans,
+                attr_spans.as_deref(),
+                &storage_ranges,
+            ) {
+                spans.extend(sym_spans);
+            }
+            return Ok(DyingObject {
+                spans,
+                child_hard_links,
+            });
         }
 
-        let header_spans = chunks.spans();
         if has_group_links {
             if repeated_link_info {
                 return Err(Error::EditUnsupported(
@@ -635,21 +724,21 @@ impl WriteEngine {
             {
                 spans.extend(link_spans);
             }
-            return Ok(DyingObject::Collected {
+            return Ok(DyingObject {
                 spans,
                 child_hard_links,
             });
         }
 
         if has_external_storage {
-            return Ok(DyingObject::Collected {
+            return Ok(DyingObject {
                 spans: Vec::new(),
                 child_hard_links: Vec::new(),
             });
         }
 
         let Some(layout_range) = layout_msg else {
-            return Ok(DyingObject::Collected {
+            return Ok(DyingObject {
                 spans: Vec::new(),
                 child_hard_links: Vec::new(),
             });
@@ -657,7 +746,7 @@ impl WriteEngine {
         let attr_spans = self.dense_attribute_storage_spans(region, &header_spans);
 
         let Ok(parsed_layout) = DataLayout::decode_prefix(&region[layout_range], widths) else {
-            return Ok(DyingObject::Collected {
+            return Ok(DyingObject {
                 spans: Vec::new(),
                 child_hard_links: Vec::new(),
             });
@@ -689,7 +778,7 @@ impl WriteEngine {
             }
             layout @ DataLayout::Chunked { .. } => {
                 let Some(dataspace_range) = dataspace_msg else {
-                    return Ok(DyingObject::Collected {
+                    return Ok(DyingObject {
                         spans: Vec::new(),
                         child_hard_links: Vec::new(),
                     });
@@ -697,7 +786,7 @@ impl WriteEngine {
                 let Ok(dataspace) =
                     Dataspace::from_record(&region[dataspace_range], widths.lengths)
                 else {
-                    return Ok(DyingObject::Collected {
+                    return Ok(DyingObject {
                         spans: Vec::new(),
                         child_hard_links: Vec::new(),
                     });
@@ -710,7 +799,7 @@ impl WriteEngine {
                         })
                     })
                 else {
-                    return Ok(DyingObject::Collected {
+                    return Ok(DyingObject {
                         spans: Vec::new(),
                         child_hard_links: Vec::new(),
                     });
@@ -724,7 +813,7 @@ impl WriteEngine {
             }
             DataLayout::Virtual => Vec::new(),
         };
-        Ok(DyingObject::Collected {
+        Ok(DyingObject {
             spans,
             child_hard_links: Vec::new(),
         })

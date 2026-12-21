@@ -2,6 +2,7 @@ use alloc::boxed::Box;
 use alloc::collections::btree_map::Entry;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::{String, ToString};
+use alloc::vec;
 use alloc::vec::Vec;
 use core::cmp::Reverse;
 use core::num::{NonZeroU32, NonZeroUsize};
@@ -13,10 +14,11 @@ use hdf5_pure_core::{
 use hdf5_pure_format::__private::{
     AccessMode, AttributeCreationOrderIndex, AttributeInfoMessage, ChunkRecord, ChunkedLayoutFlags,
     DataLayout, DataLayoutInspection, DataspaceRecord, FormatWidths, LayoutVersion, MessageFlags,
-    OwnedLinkTarget, write,
+    OwnedLinkTarget, SymbolTableEntry, write,
 };
 use hdf5_pure_metadata::__private::ObjectId;
 use hdf5_pure_metadata::__private::chunk_index::ChunkInfo;
+use hdf5_pure_metadata::__private::group::v1::{self as group_v1, LocatedSymbolTableEntry};
 use hdf5_pure_metadata::__private::group::v2 as group_v2;
 use hdf5_pure_space::__private::{AllocationClass, FreeClass, PageType};
 
@@ -31,7 +33,10 @@ use crate::edit::dataset::{
     self, AppendHeaderInspection, AppendIndex, ChunkedAppendEncoder, ChunkedOverwrite,
     OverwriteHeaderInspection, OverwriteLayout,
 };
-use crate::edit::group::{self, GroupInfo, LinkCreationOrder, LinkPatches, PreparedHardLinkRecord};
+use crate::edit::group::{
+    self, ConvertedSymbolTableGroup, GroupInfo, LinkCreationOrder, LinkPatches,
+    PreparedHardLinkRecord,
+};
 use crate::edit::group_links;
 use crate::edit::object_header::fixed_v1::{
     PreparedV1ObjectRevision, V1ObjectRevisionPlan, V1ObjectRevisionSpec,
@@ -40,14 +45,14 @@ use crate::edit::object_header::fixed_v2::{
     AnchorRetention, PreparedV2HeaderUpdate, V2HeaderUpdatePlan,
 };
 use crate::edit::object_header::fixed_v2_counts::{
-    PreparedV2ObjectRevision, V2ObjectRevisionPlan, V2ObjectRevisionSpec,
+    PreparedV2ObjectRevision, V2ObjectRevisionPlan, V2ObjectRevisionSpec, V2ReferenceCountError,
 };
 use crate::edit::object_header::{self, ObjectHeaderChunks, OhRegion, TimestampUpdate};
 use crate::edit::staging::{StagedEdits, StagedFixedPayloads};
 use crate::edit::{AppendBuilder, WriteEngine};
 use crate::error::{Error, FormatError};
 use crate::object_path::{LinkNameBuf, ObjectPathBuf};
-use crate::source::{OpenedSource, OriginalSource};
+use crate::source::{OpenedSource, OriginalSource, Source};
 
 mod creations;
 #[cfg(test)]
@@ -66,10 +71,78 @@ pub(super) struct FixedHeaderEditPlan {
     timestamp_update: TimestampUpdate,
     invalidates_heap_provenance: bool,
     retired_vl_paths: Vec<ObjectPathBuf>,
+    scratch_pad_clears: Vec<ScratchPadClear>,
     creations: PlannedCreations,
     non_group_objects: Vec<PlannedObjectUpdate>,
     existing_groups: Vec<PlannedExistingGroup>,
     dying_spans: Vec<(FileRange, FreeClass)>,
+}
+
+enum ScratchPadClear {
+    SingleSector(LiveWrite),
+    Split {
+        cache_type: LiveWrite,
+        payload: LiveWrite,
+    },
+}
+
+impl ScratchPadClear {
+    fn from_tail_bytes(
+        tail_range: FileRange,
+        tail_bytes: &[u8],
+    ) -> Result<Option<Self>, FormatError> {
+        if tail_bytes.len() != SymbolTableEntry::TAIL_LEN {
+            return Err(FormatError::Internal(
+                "symbol-table entry tail slice does not match its 24-byte length".into(),
+            ));
+        }
+        let cache_type =
+            u32::from_le_bytes([tail_bytes[0], tail_bytes[1], tail_bytes[2], tail_bytes[3]]);
+        let mut scratch_pad = [0u8; SymbolTableEntry::SCRATCH_PAD_LEN];
+        scratch_pad.copy_from_slice(&tail_bytes[SymbolTableEntry::SCRATCH_PAD_OFFSET_IN_TAIL..]);
+        Self::from_fields(tail_range, cache_type, scratch_pad)
+    }
+
+    fn from_fields(
+        tail_range: FileRange,
+        cache_type: u32,
+        scratch_pad: [u8; SymbolTableEntry::SCRATCH_PAD_LEN],
+    ) -> Result<Option<Self>, FormatError> {
+        if cache_type == 0 && scratch_pad == [0u8; SymbolTableEntry::SCRATCH_PAD_LEN] {
+            return Ok(None);
+        }
+        if tail_range.within_single_physical_sector() {
+            return Ok(Some(Self::SingleSector(LiveWrite::new(
+                tail_range.start(),
+                vec![0u8; SymbolTableEntry::TAIL_LEN],
+            )?)));
+        }
+        let payload_start = tail_range
+            .start()
+            .checked_add(SymbolTableEntry::SCRATCH_PAD_OFFSET_IN_TAIL as u64)?;
+        Ok(Some(Self::Split {
+            cache_type: LiveWrite::new(
+                tail_range.start(),
+                vec![0u8; SymbolTableEntry::CACHE_TYPE_LEN],
+            )?,
+            payload: LiveWrite::new(payload_start, vec![0u8; SymbolTableEntry::SCRATCH_PAD_LEN])?,
+        }))
+    }
+
+    fn extend_switches(self, switches: &mut FixedHeaderSwitches) {
+        match self {
+            Self::SingleSector(write) => {
+                switches.scratch_pad_cache_type_clears.push(write);
+            }
+            Self::Split {
+                cache_type,
+                payload,
+            } => {
+                switches.scratch_pad_cache_type_clears.push(cache_type);
+                switches.scratch_pad_payload_clears.push(payload);
+            }
+        }
+    }
 }
 
 #[derive(Default)]
@@ -93,6 +166,7 @@ struct StagedGroupOps<'a> {
     decrement: u32,
     cached_chunks: Option<ObjectHeaderChunks>,
     cached_group: Option<GroupInfo>,
+    cached_symbol_table_storage: Option<Vec<FileRange>>,
 }
 
 impl StagedGroupOps<'_> {
@@ -574,12 +648,24 @@ impl WriteEngine {
                 let Some(chunks) = self.read_fixed_chunks_or_fallback(group_addr)? else {
                     return Ok(FixedEditRouting::FallbackToLegacy);
                 };
-                if chunks.has_symbol_table()? {
-                    return Ok(FixedEditRouting::FallbackToLegacy);
-                }
-                let mut region = chunks.to_region(widths)?;
-                let links = group_links::inspect(&opened, widths, &region)?;
-                group::ensure_group_info(&mut region)?;
+                let (region, links, symbol_table_storage) = if chunks.has_symbol_table()? {
+                    require_single_link_for_symbol_table_conversion(
+                        &chunks,
+                        &group_ops.paths,
+                        group_ops.decrement,
+                    )?;
+                    let original_region = chunks.to_region(widths)?;
+                    let ConvertedSymbolTableGroup {
+                        info: GroupInfo { region, links },
+                        storage_ranges,
+                    } = self.convert_symbol_table_region(&original_region)?;
+                    (region, links, Some(storage_ranges))
+                } else {
+                    let mut region = chunks.to_region(widths)?;
+                    let links = group_links::inspect(&opened, widths, &region)?;
+                    group::ensure_group_info(&mut region)?;
+                    (region, links, None)
+                };
                 let mut seen_leaves: BTreeSet<&str> = BTreeSet::new();
                 for (deleted_path, leaf) in &group_ops.deleted_leaves {
                     if !seen_leaves.insert(leaf.as_str()) {
@@ -603,6 +689,7 @@ impl WriteEngine {
                 }
                 group_ops.cached_chunks = Some(chunks);
                 group_ops.cached_group = Some(GroupInfo { region, links });
+                group_ops.cached_symbol_table_storage = symbol_table_storage;
             }
 
             let stage_3a_increments: BTreeMap<PhysicalAddress, u32> = BTreeMap::new();
@@ -775,6 +862,7 @@ impl WriteEngine {
         };
 
         let mut planned_existing_groups = Vec::with_capacity(existing_groups.len());
+        let mut scratch_pad_clears = Vec::new();
         while let Some(&next_addr) = existing_groups
             .iter()
             .min_by_key(|&(&addr, ops)| {
@@ -811,6 +899,7 @@ impl WriteEngine {
                 &mut existing_groups,
                 &mut path_addresses,
                 &mut relocation_state,
+                &mut scratch_pad_clears,
                 &mut removed,
                 &mut relocated_and_dying_addresses,
                 &mut edited_fixed_addresses,
@@ -898,6 +987,7 @@ impl WriteEngine {
                 timestamp_update,
                 invalidates_heap_provenance,
                 retired_vl_paths,
+                scratch_pad_clears,
                 creations,
                 non_group_objects,
                 existing_groups: planned_existing_groups,
@@ -916,6 +1006,7 @@ impl WriteEngine {
             timestamp_update,
             invalidates_heap_provenance,
             retired_vl_paths,
+            scratch_pad_clears,
             creations,
             non_group_objects,
             existing_groups,
@@ -945,6 +1036,9 @@ impl WriteEngine {
             }
 
             let mut switches = FixedHeaderSwitches::default();
+            for clear in scratch_pad_clears {
+                clear.extend_switches(&mut switches);
+            }
             let placed_paths = if !creations.is_empty() {
                 creations.place(
                     phase_one.engine_mut(),
@@ -1356,39 +1450,63 @@ impl WriteEngine {
         existing_groups: &mut BTreeMap<PhysicalAddress, StagedGroupOps<'a>>,
         path_addresses: &mut BTreeMap<ObjectPathBuf, PhysicalAddress>,
         relocation_state: &mut GroupRelocationState,
+        scratch_pad_clears: &mut Vec<ScratchPadClear>,
         removed: &mut Vec<FileRange>,
         relocated_and_dying_addresses: &mut Vec<PhysicalAddress>,
         edited_fixed_addresses: &mut Vec<PhysicalAddress>,
     ) -> Result<Option<Option<PlannedExistingGroup>>, Error> {
         let has_link_changes = group_ops.has_link_changes();
-        if has_link_changes && chunks.has_symbol_table()? {
-            return Ok(None);
+        let converting_symbol_table = has_link_changes && chunks.has_symbol_table()?;
+        if converting_symbol_table {
+            require_single_link_for_symbol_table_conversion(
+                &chunks,
+                &group_ops.paths,
+                group_ops.decrement,
+            )?;
         }
         let widths = self.context.widths();
         let switch_stage = group_ops.switch_stage();
         let header_spans = chunks.spans();
         let mut old_storage_spans = Vec::new();
 
-        let (original_region, existing_names, was_dense, old_link_info) = if has_link_changes {
-            let inspected = match group_ops.cached_group.take() {
-                Some(inspected) => inspected,
-                None => {
-                    let mut region = chunks.to_region(widths)?;
-                    let links = group_links::inspect(opened, widths, &region)?;
-                    group::ensure_group_info(&mut region)?;
-                    GroupInfo { region, links }
-                }
+        let (original_region, existing_names, was_dense, old_link_info, sym_storage_ranges) =
+            if has_link_changes {
+                let (inspected, sym_storage_ranges) = match group_ops.cached_group.take() {
+                    Some(inspected) => (inspected, group_ops.cached_symbol_table_storage.take()),
+                    None if converting_symbol_table => {
+                        let region = chunks.to_region(widths)?;
+                        let ConvertedSymbolTableGroup {
+                            info,
+                            storage_ranges,
+                        } = self.convert_symbol_table_region(&region)?;
+                        (info, Some(storage_ranges))
+                    }
+                    None => {
+                        let mut region = chunks.to_region(widths)?;
+                        let links = group_links::inspect(opened, widths, &region)?;
+                        group::ensure_group_info(&mut region)?;
+                        (GroupInfo { region, links }, None)
+                    }
+                };
+                let was_dense = inspected.links.info().fractal_heap_address().is_some();
+                let old_link_info = was_dense.then(|| inspected.links.info());
+                let (compact_region, names) = inspected.into_compact()?;
+                (
+                    compact_region,
+                    names,
+                    was_dense,
+                    old_link_info,
+                    sym_storage_ranges,
+                )
+            } else {
+                let region = chunks.to_region(widths)?;
+                (region, Vec::new(), false, None, None)
             };
-            let was_dense = inspected.links.info().fractal_heap_address().is_some();
-            let old_link_info = was_dense.then(|| inspected.links.info());
-            let (compact_region, names) = inspected.into_compact()?;
-            (compact_region, names, was_dense, old_link_info)
-        } else {
-            let region = chunks.to_region(widths)?;
-            (region, Vec::new(), false, None)
-        };
 
-        let existing_attr_spans = if old_link_info.is_some() || !group_ops.attr_ops.is_empty() {
+        let existing_attr_spans = if old_link_info.is_some()
+            || sym_storage_ranges.is_some()
+            || !group_ops.attr_ops.is_empty()
+        {
             self.dense_attribute_storage_spans(&original_region, &header_spans)
         } else {
             None
@@ -1399,6 +1517,16 @@ impl WriteEngine {
         {
             removed.extend(link_spans.iter().map(|&(range, _)| range));
             old_storage_spans.extend(link_spans);
+        }
+        if let Some(sym_ranges) = sym_storage_ranges
+            && let Some(sym_spans) = self.symbol_table_storage_spans(
+                &header_spans,
+                existing_attr_spans.as_deref(),
+                &sym_ranges,
+            )
+        {
+            removed.extend(sym_spans.iter().map(|&(range, _)| range));
+            old_storage_spans.extend(sym_spans);
         }
 
         let (mut base_region, mut edited_attrs) = if !group_ops.attr_ops.is_empty() {
@@ -1602,6 +1730,19 @@ impl WriteEngine {
             timestamp_update,
         )? {
             Some(revision) => {
+                if converting_symbol_table
+                    && let Some(clear) = self.plan_symbol_table_parent_scratch_pad_clear(
+                        addr,
+                        root_addr,
+                        &group_ops.paths,
+                        opened,
+                        existing_groups,
+                        path_addresses,
+                        relocation_state,
+                    )?
+                {
+                    scratch_pad_clears.push(clear);
+                }
                 revision.extend_superseded_header_spans(removed);
                 edited_fixed_addresses.push(addr);
                 if !needs_phase_one_placement {
@@ -1659,6 +1800,111 @@ impl WriteEngine {
         }
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "locates any parent SNOD or superblock scratch-pad tail using Phase 0 caches"
+    )]
+    fn plan_symbol_table_parent_scratch_pad_clear<'a>(
+        &self,
+        addr: PhysicalAddress,
+        root_addr: PhysicalAddress,
+        paths: &BTreeSet<ObjectPathBuf>,
+        opened: &OpenedSource<'_>,
+        existing_groups: &BTreeMap<PhysicalAddress, StagedGroupOps<'a>>,
+        path_addresses: &mut BTreeMap<ObjectPathBuf, PhysicalAddress>,
+        relocation_state: &mut GroupRelocationState,
+    ) -> Result<Option<ScratchPadClear>, Error> {
+        if addr == root_addr {
+            let Some(tail_range) = self.v0v1_root_entry_tail_range()? else {
+                return Ok(None);
+            };
+            let tail_bytes = self
+                .image()
+                .read_metadata_at(tail_range.start().get(), SymbolTableEntry::TAIL_LEN)?;
+            return ScratchPadClear::from_tail_bytes(tail_range, &tail_bytes).map_err(Error::from);
+        }
+
+        let path = paths.iter().next().ok_or_else(|| {
+            FormatError::Internal("converting symbol-table group has no path".into())
+        })?;
+        let Some((parent_path, leaf)) = path.split_leaf() else {
+            return Err(FormatError::Internal(
+                "non-root symbol-table group path has no parent".into(),
+            )
+            .into());
+        };
+        let widths = self.context.widths();
+        let base = self.context.address_map();
+        let parent_addr = resolve_cached_path(
+            path_addresses,
+            &parent_path,
+            opened,
+            self.context.superblock(),
+            widths,
+        )?;
+        let parent_chunks: &ObjectHeaderChunks = if let Some(chunks) = existing_groups
+            .get(&parent_addr)
+            .and_then(|ops| ops.cached_chunks.as_ref())
+        {
+            chunks
+        } else {
+            match relocation_state.discovered_chunks.entry(parent_addr) {
+                Entry::Occupied(entry) => entry.into_mut(),
+                Entry::Vacant(entry) => {
+                    let Some(chunks) = self.read_fixed_chunks_or_fallback(parent_addr)? else {
+                        return Err(Error::EditUnsupported(object_header::VERSION_TWO_REQUIRED));
+                    };
+                    entry.insert(chunks)
+                }
+            }
+        };
+
+        if !parent_chunks.has_symbol_table()? {
+            return Ok(None);
+        }
+
+        let k = group_v1::group_leaf_node_k(self.context.superblock());
+        let physical = opened.physical_view();
+        let parent_region = parent_chunks.to_region(widths)?;
+        let sym_table =
+            group::symbol_table_message_in_region(&parent_region)?.ok_or_else(|| {
+                FormatError::Internal(
+                    "symbol-table parent header lost its symbol-table message".into(),
+                )
+            })?;
+        let located = match physical.resident() {
+            Some(bytes) => group_v1::locate_v1_group_entry_from_bytes(
+                bytes,
+                &sym_table,
+                widths,
+                k,
+                leaf.as_link_name(),
+            )?,
+            None => group_v1::locate_v1_group_entry(physical, &sym_table, k, leaf.as_link_name())?,
+        };
+        let Some(LocatedSymbolTableEntry::Hard(location)) = located else {
+            return Err(FormatError::Internal(
+                "resolved symbol-table child link is missing from its parent SNOD".into(),
+            )
+            .into());
+        };
+        if location.object_header_address.is_undefined(widths.offsets)
+            || base.to_physical(location.object_header_address)? != addr
+        {
+            return Err(FormatError::Internal(
+                "resolved symbol-table child link points to a different header in its parent SNOD"
+                    .into(),
+            )
+            .into());
+        }
+        ScratchPadClear::from_fields(
+            location.tail_range,
+            location.cache_type,
+            location.scratch_pad,
+        )
+        .map_err(Error::from)
+    }
+
     fn discover_undersized_group_relocation_ranks<'a>(
         &self,
         root_addr: PhysicalAddress,
@@ -1670,17 +1916,13 @@ impl WriteEngine {
         let widths = self.context.widths();
         let existing_addrs: Vec<PhysicalAddress> = existing_groups.keys().copied().collect();
         for addr in existing_addrs {
-            let (needs_chunks, has_link_changes) =
-                existing_groups.get(&addr).map_or((false, false), |ops| {
-                    (ops.cached_chunks.is_none(), ops.has_link_changes())
-                });
+            let needs_chunks = existing_groups
+                .get(&addr)
+                .is_some_and(|ops| ops.cached_chunks.is_none());
             if needs_chunks {
                 let Some(chunks) = self.read_fixed_chunks_or_fallback(addr)? else {
                     return Ok(None);
                 };
-                if has_link_changes && chunks.has_symbol_table()? {
-                    return Ok(None);
-                }
                 if let Some(ops) = existing_groups.get_mut(&addr) {
                     ops.cached_chunks = Some(chunks);
                 }
@@ -1762,9 +2004,6 @@ impl WriteEngine {
                         }
                     }
                 };
-                if parent_chunks.has_symbol_table()? {
-                    return Ok(None);
-                }
                 if parent_addr == root_addr {
                     break;
                 }
@@ -1893,27 +2132,19 @@ impl WriteEngine {
             )
             .into());
         }
-        let cached_parent_chunks = if let Some(existing_parent_chunks) = existing_groups
+        let cached_parent_chunks = if existing_groups
             .get(&parent_addr)
             .and_then(|ops| ops.cached_chunks.as_ref())
+            .is_some()
         {
-            if existing_parent_chunks.has_symbol_table()? {
-                return Ok(None);
-            }
             None
         } else if let Some(parent_chunks) = relocation_state.discovered_chunks.remove(&parent_addr)
         {
-            if parent_chunks.has_symbol_table()? {
-                return Ok(None);
-            }
             Some(parent_chunks)
         } else {
             let Some(parent_chunks) = self.read_fixed_chunks_or_fallback(parent_addr)? else {
                 return Ok(None);
             };
-            if parent_chunks.has_symbol_table()? {
-                return Ok(None);
-            }
             Some(parent_chunks)
         };
         let parent_entry = existing_groups.entry(parent_addr).or_default();
@@ -3120,6 +3351,23 @@ fn placeholder_dense_attribute_info(
         DecodedRelativeAddress::Defined(RelativeAddress::ZERO),
         creation_order_index,
     )
+}
+
+fn require_single_link_for_symbol_table_conversion(
+    chunks: &ObjectHeaderChunks,
+    paths: &BTreeSet<ObjectPathBuf>,
+    decrement: u32,
+) -> Result<(), Error> {
+    let stored = chunks.reference_count()?;
+    if stored == 0 {
+        return Err(V2ReferenceCountError::ZeroStoredCount.into());
+    }
+    if stored > 1 || paths.len() > 1 || decrement > 0 {
+        return Err(Error::EditUnsupported(
+            "cannot convert a symbol-table group with multiple hard links",
+        ));
+    }
+    Ok(())
 }
 
 fn build_anchor_sized_header(
