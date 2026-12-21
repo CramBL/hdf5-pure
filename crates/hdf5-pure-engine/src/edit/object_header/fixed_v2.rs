@@ -519,19 +519,19 @@ impl PostAnchorState {
     }
 }
 
-struct ScannedMessages<'a> {
-    non_nil: Cow<'a, [u8]>,
-    retained_range: Option<Range<usize>>,
+pub(super) struct ScannedMessages<'a> {
+    pub(super) non_nil: Cow<'a, [u8]>,
+    pub(super) retained_range: Option<Range<usize>>,
 }
 
 impl ScannedMessages<'_> {
-    fn retained_slice(&self) -> Option<&[u8]> {
+    pub(super) fn retained_slice(&self) -> Option<&[u8]> {
         self.retained_range
             .as_ref()
             .map(|range| &self.non_nil[range.clone()])
     }
 
-    fn body_without_retained(&self) -> Vec<u8> {
+    pub(super) fn body_without_retained(&self) -> Vec<u8> {
         let Some(range) = &self.retained_range else {
             return self.non_nil.to_vec();
         };
@@ -541,7 +541,7 @@ impl ScannedMessages<'_> {
         out
     }
 
-    fn split_retained(self) -> (Vec<u8>, Vec<u8>) {
+    pub(super) fn split_retained(self) -> (Vec<u8>, Vec<u8>) {
         let Some(range) = self.retained_range else {
             return (Vec::new(), self.non_nil.into_owned());
         };
@@ -618,7 +618,7 @@ fn require_disjoint_chunks(chunks: &[OhChunk]) -> Result<(), Error> {
     }
 }
 
-fn scan_updated_messages<'a>(
+pub(super) fn scan_updated_messages<'a>(
     updated_messages: &'a OhRegion,
     retention: AnchorRetention,
 ) -> Result<ScannedMessages<'a>, Error> {
@@ -1012,7 +1012,7 @@ fn partition_body_chunks(
     Ok(chunks)
 }
 
-fn classify_reclaimed_root_tail(
+pub(super) fn classify_reclaimed_root_tail(
     space: &SessionSpace,
     root_stored: RelativeAddress,
     root_len: u64,
@@ -1034,7 +1034,7 @@ fn classify_reclaimed_root_tail(
     Ok(space.object_header_free_class(root_stored, ByteLength::new(root_len)))
 }
 
-const fn length_width_max(width: LengthWidth) -> u64 {
+pub(super) const fn length_width_max(width: LengthWidth) -> u64 {
     match width {
         LengthWidth::Two => u16::MAX as u64,
         LengthWidth::Four => u32::MAX as u64,

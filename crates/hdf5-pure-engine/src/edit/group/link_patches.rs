@@ -7,7 +7,7 @@ use hdf5_pure_core::MessageType;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::{DecodePrefix, LinkMessageView, LinkTargetView};
 
-use crate::edit::object_header::OhRegion;
+use crate::edit::object_header::{OhRegion, V1_MESSAGE_ALIGNMENT};
 use crate::error::Error;
 use crate::error::FormatError;
 
@@ -102,8 +102,13 @@ impl<'a> LinkPatches<'a> {
                 let last = requests.partition_point(|request| request.0 <= name);
                 if first != last && matches!(fields[requests[first].1], PatchField::Missing) {
                     let field = match link.hard_link_address_range() {
-                        Some(address) if body + address.end == end => {
-                            PatchField::Address(body + address.start..end)
+                        Some(address)
+                            if body + address.end == end
+                                || (region.is_v1()
+                                    && body + address.end <= end
+                                    && end - (body + address.end) < V1_MESSAGE_ALIGNMENT) =>
+                        {
+                            PatchField::Address(body + address.start..body + address.end)
                         }
                         Some(_) => PatchField::Trailing,
                         None => PatchField::Symbolic,

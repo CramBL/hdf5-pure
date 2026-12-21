@@ -19,11 +19,10 @@ use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::MessageFlags;
 use hdf5_pure_format::__private::Narrow;
-use hdf5_pure_format::__private::write::HeaderMessage;
+use hdf5_pure_format::__private::OBJECT_HEADER_V1_MESSAGE_BODY_MAX;
+use hdf5_pure_format::__private::write::{self, HeaderMessage, HeaderMessageV1};
 use hdf5_pure_format::__private::{AttributeContext, BorrowedBody, DecodePrefix};
-use hdf5_pure_format::__private::{
-    DenseAttrBlockKind, DenseAttrFixup, DenseAttrPlan, Encode, MessageRecordLayout, write,
-};
+use hdf5_pure_format::__private::{DenseAttrBlockKind, DenseAttrFixup, DenseAttrPlan, Encode};
 use hdf5_pure_metadata::__private::attribute;
 use hdf5_pure_metadata::__private::attribute::StoredAttribute;
 use hdf5_pure_metadata::__private::shared_message::SourceResolver;
@@ -31,8 +30,7 @@ use hdf5_pure_space::__private::{AllocationClass, ReservationRequest};
 
 use super::WriteEngine;
 use super::block::{BlockRequest, EncodingDependency};
-use super::object_header;
-use super::object_header::OhRegion;
+use super::object_header::{HeaderRecordFormat, OhRegion, RegionRecord};
 use super::staging::StagedOp;
 use crate::attribute_policy::AttributePolicy;
 use crate::attribute_policy::AttributeStorage;
@@ -298,6 +296,9 @@ pub(super) enum AttrOp {
 /// Returns [`Error::EditUnsupported`] if a record extends past the region or the next creation
 /// index cannot be represented.
 pub(super) fn ensure_attribute_info(region: &mut OhRegion) -> Result<(), Error> {
+    if region.is_v1() {
+        return Ok(());
+    }
     let mut has_attrs = false;
     let mut p = 0;
     while let Some((msg_type, _body, body_end)) = region.next_message(p)? {
@@ -352,7 +353,7 @@ impl AttributePredecessors {
             .collect();
         let mut predecessors = Self::default();
         let mut position = 0;
-        while let Ok(Some(record)) = region.layout().next_message(region, position) {
+        while let Ok(Some(record)) = region.next_record(position) {
             if record.msg_type() == MessageType::ATTRIBUTE
                 && !record.flags().is_shared()
                 && let Ok(name) = AttributeMessage::parse_name(record.body())
@@ -571,6 +572,22 @@ pub(super) fn plan_attr_ops_with_target(
     ops: &[&AttrOp],
     target: Option<WritableTarget>,
 ) -> Result<AttrEdits, Error> {
+    if region.is_v1() {
+        // H5Oattribute.c (`H5O_attr_create`, `H5O__attr_open`, etc.), HDF5 1.8.23–2.2.0, checks
+        // `oh->version > H5O_VERSION_1` before reading or writing Attribute Info / dense storage,
+        // so version 1 headers store all attributes inline and cannot use dense attribute storage.
+        let mut p = 0;
+        while let Some((msg_type, _, end)) = region.next_message(p)? {
+            if msg_type == MessageType::ATTRIBUTE_INFO {
+                return Err(Error::EditUnsupported(
+                    "a version 1 object header with an Attribute Info message cannot be edited \
+                     in place",
+                ));
+            }
+            p = end;
+        }
+        return plan_v1_compact_batch(src, region, ops, target);
+    }
     let policy = AttributePolicy::from_prefix(region.props().attribute_phase_change)?;
     let dense_now = region_uses_dense_attrs(region)?;
     let current = if dense_now {
@@ -759,6 +776,34 @@ fn prepare_dense_attrs(
     })
 }
 
+fn plan_v1_compact_batch(
+    src: &(impl OriginalSource + ?Sized),
+    original: &OhRegion,
+    ops: &[&AttrOp],
+    target: Option<WritableTarget>,
+) -> Result<AttrEdits, Error> {
+    if ops.is_empty() {
+        return Ok(AttrEdits {
+            region: original.clone(),
+            attrs: EditedAttrs::default(),
+            predecessors: AttributePredecessors::default(),
+            replaces_dense_storage: false,
+        });
+    }
+    let mut batch = CompactBatch::parse(original)?;
+    batch.target = target;
+    for (order, op) in ops.iter().enumerate() {
+        batch.apply(op, order)?;
+    }
+    if batch.oversized {
+        return Err(Error::EditUnsupported(
+            "attribute is too large to encode in a version 1 object header",
+        ));
+    }
+    let predecessors = AttributePredecessors::compact(src, original, ops);
+    batch.into_compact(predecessors)
+}
+
 /// Applies ordered edits before selecting storage and reconstructing compact records.
 ///
 /// # Errors
@@ -845,9 +890,13 @@ impl<'a> CompactBatch<'a> {
             tail: 0,
         };
         let mut position = 0;
-        while let Some((kind, body, end)) = original.next_message(position)? {
+        while let Some(record) = original.next_record(position)? {
+            let kind = record.msg_type();
+            let range = record.range();
+            let body = record.body_range().start;
+            let end = range.end;
             let slot = if kind == MessageType::ATTRIBUTE {
-                let name = parse_compact_attr_name(original, position, body, end)?;
+                let name = parse_compact_attr_name_from_record(record)?;
                 let index = match batch.names.get(&name).copied() {
                     Some(index) => index,
                     None => {
@@ -864,7 +913,7 @@ impl<'a> CompactBatch<'a> {
                     }
                 };
                 let slot = &mut batch.slots[index];
-                if let Some(creation) = original.creation_index(position) {
+                if let Some(creation) = record.creation_index() {
                     slot.indices.push(creation);
                     *batch.indices.entry(creation).or_default() += 1;
                 }
@@ -875,7 +924,7 @@ impl<'a> CompactBatch<'a> {
                 None
             };
             batch.records.push(CompactRecord {
-                range: position..end,
+                range,
                 kind,
                 body,
                 slot,
@@ -929,8 +978,16 @@ impl<'a> CompactBatch<'a> {
                 attribute,
                 collections,
             }) => {
-                self.oversized |= attribute.encoded_size > OBJECT_HEADER_MESSAGE_MAX;
-                if slot.count == 0 && self.original.layout().tracks_creation_order() {
+                let max_body = if self.original.is_v1() {
+                    OBJECT_HEADER_V1_MESSAGE_BODY_MAX
+                } else {
+                    OBJECT_HEADER_MESSAGE_MAX
+                };
+                self.oversized |= attribute.encoded_size > max_body;
+                if slot.count == 0
+                    && !self.original.is_v1()
+                    && self.original.layout().tracks_creation_order()
+                {
                     let derived = self
                         .indices
                         .last_key_value()
@@ -1051,7 +1108,7 @@ impl<'a> CompactBatch<'a> {
             };
             let values = attribute.append_record(
                 &mut records,
-                layout,
+                original.record_format(),
                 slot.indices.first().copied().unwrap_or(0),
             )?;
             if let Some(collections) = collections {
@@ -1260,7 +1317,7 @@ impl MeasuredAttribute {
     fn append_record(
         &self,
         records: &mut Vec<u8>,
-        layout: MessageRecordLayout,
+        format: HeaderRecordFormat,
         creation_index: u16,
     ) -> Result<Range<usize>, FormatError> {
         let Self {
@@ -1268,15 +1325,22 @@ impl MeasuredAttribute {
             encoded_size: _,
             widths,
         } = self;
-        let record = HeaderMessage::new(
-            layout,
-            MessageFlags::NONE,
-            creation_index,
-            write::AttributeBody::new(message, *widths)?,
-        )?;
+        let body = write::AttributeBody::new(message, *widths)?;
         let start = records.len();
-        let values = record.value_range();
-        record.append_to(records)?;
+        let values = match format {
+            HeaderRecordFormat::V1 => {
+                let record = HeaderMessageV1::new(MessageFlags::NONE, body)?;
+                let values = record.value_range();
+                record.append_to(records)?;
+                values
+            }
+            HeaderRecordFormat::V2(layout) => {
+                let record = HeaderMessage::new(layout, MessageFlags::NONE, creation_index, body)?;
+                let values = record.value_range();
+                record.append_to(records)?;
+                values
+            }
+        };
         Ok(start + values.start..start + values.end)
     }
 }
@@ -1311,11 +1375,7 @@ fn read_attr_slots(
     };
     let mut position = 0;
     let mut info = None;
-    while let Some(record) = region
-        .layout()
-        .next_message(region, position)
-        .map_err(object_header::record_error)?
-    {
+    while let Some(record) = region.next_record(position)? {
         if let Some(id) = record.msg_type().unknown_id()
             && record.flags().must_be_understood(AccessMode::ReadWrite)
         {
@@ -1419,7 +1479,11 @@ fn prepare_compact_attrs(
                 attribute,
                 collections,
             } => {
-                let range = attribute.append_record(&mut records, layout, creation_index)?;
+                let range = attribute.append_record(
+                    &mut records,
+                    original.record_format(),
+                    creation_index,
+                )?;
                 if let Some(collections) = collections {
                     fixups.push(CompactAttrFixup { range, collections });
                 }
@@ -1489,11 +1553,11 @@ fn region_uses_dense_attrs(region: &OhRegion) -> Result<bool, Error> {
 /// Returns [`Error::EditUnsupported`] if a record extends past the region.
 pub(super) fn region_has_shared_attr(region: &OhRegion) -> Result<bool, Error> {
     let mut p = 0;
-    while let Some((msg_type, _body, body_end)) = region.next_message(p)? {
-        if msg_type == MessageType::ATTRIBUTE && region[p + 3] != 0 {
+    while let Some(record) = region.next_record(p)? {
+        if record.msg_type() == MessageType::ATTRIBUTE && record.flags().get() != 0 {
             return Ok(true);
         }
-        p = body_end;
+        p = record.range().end;
     }
     Ok(false)
 }
@@ -1730,6 +1794,15 @@ fn compact_attr_count(region: &OhRegion) -> Result<usize, Error> {
     Ok(count)
 }
 
+fn parse_compact_attr_name_from_record(record: RegionRecord<'_>) -> Result<String, Error> {
+    if record.flags().get() != 0 {
+        return Err(Error::EditUnsupported(SHARED_ATTRIBUTE_MESSAGE));
+    }
+    hdf5_pure_format::__private::AttributeMessage::parse_name(record.body())
+        .map(AttributeInspection::into_value)
+        .map_err(Error::Format)
+}
+
 /// Parses the name of an Attribute record with zero message flags.
 ///
 /// The caller passes record and body bounds from the region's message parser. Version 2
@@ -1746,6 +1819,7 @@ fn compact_attr_count(region: &OhRegion) -> Result<usize, Error> {
 /// Panics if the flags byte is outside `region` or `body..body_end` is not a valid range in it.
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_prefix_two
+#[cfg(test)]
 pub(super) fn parse_compact_attr_name(
     region: &[u8],
     msg_start: usize,

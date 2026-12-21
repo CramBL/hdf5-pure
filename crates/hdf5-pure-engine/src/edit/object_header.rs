@@ -3,6 +3,7 @@
 use alloc::collections::VecDeque;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::ops::Range;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::NonZeroByteLength;
@@ -21,16 +22,20 @@ use hdf5_pure_format::__private::MessageRecord;
 use hdf5_pure_format::__private::MessageRecordLayout;
 use hdf5_pure_format::__private::Narrow;
 use hdf5_pure_format::__private::OBJECT_HEADER_PREFIX_MAX_LEN;
+use hdf5_pure_format::__private::OBJECT_HEADER_V1_MESSAGE_BODY_MAX;
+use hdf5_pure_format::__private::OHDR_SIGNATURE;
 use hdf5_pure_format::__private::ObjectHeaderAllocationGeometry;
 use hdf5_pure_format::__private::ObjectHeaderAnchor;
 use hdf5_pure_format::__private::ObjectHeaderChunkFrame;
 use hdf5_pure_format::__private::ObjectHeaderContinuation;
 use hdf5_pure_format::__private::ObjectHeaderRootChunk;
+use hdf5_pure_format::__private::ObjectHeaderV1Anchor;
+use hdf5_pure_format::__private::ObjectHeaderVersion;
 use hdf5_pure_format::__private::RecordSplice;
 use hdf5_pure_format::__private::ShareableMessageType;
 use hdf5_pure_format::__private::SharedLocation;
 use hdf5_pure_format::__private::SharedMessageRef;
-use hdf5_pure_format::__private::write::{self, HeaderMessage};
+use hdf5_pure_format::__private::write::{self, HeaderMessage, HeaderMessageV1};
 use hdf5_pure_format::__private::{ObjectHeaderPrefix, ParsedObjectHeaderPrefix};
 use hdf5_pure_metadata::__private::AddressMap;
 use hdf5_pure_metadata::__private::ObjectHeaderChunk;
@@ -43,10 +48,17 @@ use crate::error::{Error, FormatError, OBJECT_HEADER_MESSAGE_MAX};
 use crate::file_space_info::FileSpaceInfo;
 use crate::source::Source;
 
+pub(in crate::edit) mod fixed_v1;
 pub(in crate::edit) mod fixed_v2;
 pub(in crate::edit) mod fixed_v2_counts;
 pub(in crate::edit) mod in_place;
 pub(super) mod reference_count;
+pub(in crate::edit) mod v1;
+
+pub(crate) use self::v1::OBJECT_HEADER_V1_VERSION;
+pub(in crate::edit) use self::v1::{
+    OhV1Chunk, V1_MESSAGE_ALIGNMENT, build_v1_object_header_anchor_sized,
+};
 
 impl WriteEngine {
     /// Writes an encoded object header as one metadata block.
@@ -260,7 +272,12 @@ pub(super) fn rebuild_compact_layout_region(
     // This guard applies the compact layout bound to the whole message body
     // the layout becomes (version, class, the 2-byte inline size and the data),
     // and rejects a body that does not fit with `EditUnsupported`.
-    if raw.len() > OBJECT_HEADER_MESSAGE_MAX - COMPACT_DATA_OFFSET {
+    let max_body = if region.is_v1() {
+        OBJECT_HEADER_V1_MESSAGE_BODY_MAX
+    } else {
+        OBJECT_HEADER_MESSAGE_MAX
+    };
+    if raw.len() > max_body - COMPACT_DATA_OFFSET {
         return Err(Error::EditUnsupported(
             "compact dataset data is too large to overwrite in place",
         ));
@@ -653,7 +670,16 @@ fn read_oh_chunk0<S: Source + ?Sized>(src: &S, addr: PhysicalAddress) -> Result<
         .min(OBJECT_HEADER_PREFIX_MAX_LEN as u64)
         .to_usize()?;
     let prefix = src.read_metadata_at(addr.get(), window)?;
-    let (region, _) = oh_region_at(&prefix, addr, PhysicalAddress::new(file_len))?;
+    read_oh_chunk0_from_prefix(src, addr, &prefix)
+}
+
+fn read_oh_chunk0_from_prefix<S: Source + ?Sized>(
+    src: &S,
+    addr: PhysicalAddress,
+    prefix: &[u8],
+) -> Result<OhChunk, Error> {
+    let file_len = src.len();
+    let (region, _) = oh_region_at(prefix, addr, PhysicalAddress::new(file_len))?;
     // `region` ends after `addr`, and `oh_region_at` has checked that the 4-byte
     // checksum past its end is present.
     let span = FileRange::new(
@@ -689,6 +715,22 @@ pub fn read_oh_chunks<S: Source + ?Sized>(
     Ok(chunks)
 }
 
+fn read_oh_chunks_from_prefix<S: Source + ?Sized>(
+    src: &S,
+    addr: PhysicalAddress,
+    prefix: &[u8],
+    base: AddressMap,
+    widths: FormatWidths,
+) -> Result<Vec<OhChunk>, Error> {
+    let chunk0 = read_oh_chunk0_from_prefix(src, addr, prefix)?;
+    let mut chunks = Vec::with_capacity(1);
+    visit_oh_chunks_from_chunk0(src, chunk0, base, widths, |chunk| {
+        chunks.push(chunk);
+        Ok(())
+    })?;
+    Ok(chunks)
+}
+
 /// Visits version 2 header chunks in breadth-first continuation order.
 ///
 /// Reads the next chunk after the visitor consumes the current chunk. Pending continuations
@@ -705,9 +747,19 @@ fn visit_oh_chunks<S: Source + ?Sized>(
     addr: PhysicalAddress,
     base: AddressMap,
     widths: FormatWidths,
+    visit: impl FnMut(OhChunk) -> Result<(), Error>,
+) -> Result<(), Error> {
+    let chunk0 = read_oh_chunk0(src, addr)?;
+    visit_oh_chunks_from_chunk0(src, chunk0, base, widths, visit)
+}
+
+fn visit_oh_chunks_from_chunk0<S: Source + ?Sized>(
+    src: &S,
+    mut chunk: OhChunk,
+    base: AddressMap,
+    widths: FormatWidths,
     mut visit: impl FnMut(OhChunk) -> Result<(), Error>,
 ) -> Result<(), Error> {
-    let mut chunk = read_oh_chunk0(src, addr)?;
     let mut pending = VecDeque::new();
     let mut count = 1;
     loop {
@@ -843,6 +895,290 @@ pub(super) fn record_error(err: FormatError) -> Error {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::edit) enum HeaderRecordFormat {
+    V1,
+    V2(MessageRecordLayout),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RegionRecord<'a>(RegionRecordInner<'a>);
+
+#[derive(Clone, Copy, Debug)]
+enum RegionRecordInner<'a> {
+    V1(v1::V1RegionRecord<'a>),
+    V2(MessageRecord<'a>),
+}
+
+impl<'a> RegionRecord<'a> {
+    fn from_v1(record: v1::V1RegionRecord<'a>) -> Self {
+        Self(RegionRecordInner::V1(record))
+    }
+
+    fn from_v2(record: MessageRecord<'a>) -> Self {
+        Self(RegionRecordInner::V2(record))
+    }
+
+    pub(crate) fn msg_type(&self) -> MessageType {
+        match &self.0 {
+            RegionRecordInner::V1(record) => record.msg_type(),
+            RegionRecordInner::V2(record) => record.msg_type(),
+        }
+    }
+
+    pub(crate) fn flags(&self) -> MessageFlags {
+        match &self.0 {
+            RegionRecordInner::V1(record) => record.flags(),
+            RegionRecordInner::V2(record) => record.flags(),
+        }
+    }
+
+    pub(crate) fn creation_index(&self) -> Option<u16> {
+        match &self.0 {
+            RegionRecordInner::V1(_) => None,
+            RegionRecordInner::V2(record) => record.creation_index(),
+        }
+    }
+
+    pub(crate) fn range(&self) -> Range<usize> {
+        match &self.0 {
+            RegionRecordInner::V1(record) => record.range(),
+            RegionRecordInner::V2(record) => record.range(),
+        }
+    }
+
+    pub(crate) fn body_range(&self) -> Range<usize> {
+        match &self.0 {
+            RegionRecordInner::V1(record) => record.body_range(),
+            RegionRecordInner::V2(record) => record.body_range(),
+        }
+    }
+
+    pub(crate) fn body(&self) -> &'a [u8] {
+        match &self.0 {
+            RegionRecordInner::V1(record) => record.body(),
+            RegionRecordInner::V2(record) => record.body(),
+        }
+    }
+
+    pub(crate) fn body_with_origin(&self) -> BorrowedBody<'a> {
+        match &self.0 {
+            RegionRecordInner::V1(record) => record.body_with_origin(),
+            RegionRecordInner::V2(record) => record.body_with_origin(),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(super) enum RegionSplice<'a> {
+    V1(v1::V1RecordSplice<'a>),
+    V2(RecordSplice<'a>),
+}
+
+impl<'a> RegionSplice<'a> {
+    pub(super) fn record(&self) -> RegionRecord<'a> {
+        match self {
+            Self::V1(splice) => RegionRecord::from_v1(splice.record()),
+            Self::V2(splice) => RegionRecord::from_v2(*splice.record()),
+        }
+    }
+
+    pub(super) fn replace_typed_body<B: MessageBody>(
+        &self,
+        body: B,
+    ) -> Result<Vec<u8>, FormatError> {
+        match self {
+            Self::V1(splice) => splice.replace_typed_body(body),
+            Self::V2(splice) => splice.replace_typed_body(body),
+        }
+    }
+
+    pub(super) fn replace_typed_record<B: MessageBody>(
+        &self,
+        flags: MessageFlags,
+        creation_index: u16,
+        body: B,
+    ) -> Result<Vec<u8>, FormatError> {
+        match self {
+            Self::V1(splice) => splice.replace_typed_record(flags, body),
+            Self::V2(splice) => splice.replace_typed_record(flags, creation_index, body),
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn replace_body(&self, body: &[u8]) -> Result<Vec<u8>, FormatError> {
+        match self {
+            Self::V1(splice) => splice.replace_record(splice.record().flags(), body),
+            Self::V2(splice) => splice.replace_body(body),
+        }
+    }
+
+    pub(super) fn replace_record(
+        &self,
+        flags: MessageFlags,
+        creation_index: u16,
+        body: &[u8],
+    ) -> Result<Vec<u8>, FormatError> {
+        match self {
+            Self::V1(splice) => splice.replace_record(flags, body),
+            Self::V2(splice) => splice.replace_record(flags, creation_index, body),
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(in crate::edit) enum ObjectHeaderChunks {
+    V1(Vec<OhV1Chunk>),
+    V2(Vec<OhChunk>),
+}
+
+impl ObjectHeaderChunks {
+    #[cfg(test)]
+    pub(in crate::edit) fn is_v1(&self) -> bool {
+        matches!(self, Self::V1(_))
+    }
+
+    pub(in crate::edit) fn spans(&self) -> Vec<FileRange> {
+        match self {
+            Self::V1(chunks) => chunks.iter().map(|chunk| chunk.span).collect(),
+            Self::V2(chunks) => chunks.iter().map(|chunk| chunk.span).collect(),
+        }
+    }
+
+    pub(in crate::edit) fn any_span_overlaps(&self, range: FileRange) -> bool {
+        match self {
+            Self::V1(chunks) => chunks.iter().any(|chunk| chunk.span.overlaps(range)),
+            Self::V2(chunks) => chunks.iter().any(|chunk| chunk.span.overlaps(range)),
+        }
+    }
+
+    pub(in crate::edit) fn v2_prefix(&self) -> Option<ObjectHeaderPrefix> {
+        match self {
+            Self::V1(_) => None,
+            Self::V2(chunks) => chunks.first().map(OhChunk::props),
+        }
+    }
+
+    pub(in crate::edit) fn to_region(&self, widths: FormatWidths) -> Result<OhRegion, Error> {
+        match self {
+            Self::V1(chunks) => OhRegion::from_v1_chunks(chunks, widths),
+            Self::V2(chunks) => OhRegion::from_chunks(chunks, widths),
+        }
+    }
+
+    pub(in crate::edit) fn has_symbol_table(&self) -> Result<bool, Error> {
+        self.has_message_matching(|msg_type| msg_type == MessageType::SYMBOL_TABLE)
+    }
+
+    pub(in crate::edit) fn describes_group(&self) -> Result<bool, Error> {
+        self.has_message_matching(|msg_type| {
+            matches!(
+                msg_type,
+                MessageType::LINK_INFO
+                    | MessageType::LINK
+                    | MessageType::SYMBOL_TABLE
+                    | MessageType::GROUP_INFO
+            )
+        })
+    }
+
+    pub(in crate::edit) fn has_message_matching(
+        &self,
+        predicate: impl Fn(MessageType) -> bool,
+    ) -> Result<bool, Error> {
+        match self {
+            Self::V1(chunks) => {
+                for chunk in chunks {
+                    for record in chunk.frame()?.records() {
+                        let record = record.map_err(record_error)?;
+                        if predicate(record.msg_type()) {
+                            return Ok(true);
+                        }
+                    }
+                }
+                Ok(false)
+            }
+            Self::V2(chunks) => {
+                for chunk in chunks {
+                    let (_, mut cursor) = chunk.message_region();
+                    while let Some(record) = chunk.next_record(cursor)? {
+                        if predicate(record.msg_type()) {
+                            return Ok(true);
+                        }
+                        cursor = record.range().end;
+                    }
+                }
+                Ok(false)
+            }
+        }
+    }
+
+    pub(in crate::edit) fn reference_count(&self) -> Result<u32, Error> {
+        match self {
+            Self::V1(chunks) => {
+                let root = chunks.first().ok_or_else(|| {
+                    FormatError::Internal("version 1 object header has no root chunk".into())
+                })?;
+                let prefix = root.prefix().ok_or_else(|| {
+                    FormatError::Internal("version 1 object header root chunk has no prefix".into())
+                })?;
+                Ok(prefix.reference_count())
+            }
+            Self::V2(chunks) => reference_count::reference_count_in_chunks(chunks)
+                .map_err(fixed_v2_counts::V2ReferenceCountError::from)
+                .map_err(Error::from),
+        }
+    }
+
+    pub(in crate::edit) fn is_undersized_chunk0(
+        &self,
+        widths: FormatWidths,
+    ) -> Result<bool, FormatError> {
+        match self {
+            Self::V1(chunks) => {
+                let Some(first) = chunks.first() else {
+                    return Ok(false);
+                };
+                let min_anchor_len = ObjectHeaderV1Anchor::minimum_chunk_len(widths, 0)?.to_u64();
+                Ok(first.span.length() < min_anchor_len)
+            }
+            Self::V2(chunks) => {
+                let Some(first) = chunks.first() else {
+                    return Ok(false);
+                };
+                let min_anchor_len =
+                    ObjectHeaderAnchor::minimum_chunk_len(first.props(), widths, 0)?.to_u64();
+                Ok(first.span.length() < min_anchor_len)
+            }
+        }
+    }
+}
+
+pub(in crate::edit) fn read_header_chunks<S: Source + ?Sized>(
+    src: &S,
+    addr: PhysicalAddress,
+    base: AddressMap,
+    widths: FormatWidths,
+) -> Result<ObjectHeaderChunks, Error> {
+    let available = src.len().saturating_sub(addr.get());
+    if available == 0 {
+        return Err(Error::EditUnsupported("truncated object header"));
+    }
+    let window = available
+        .min(OBJECT_HEADER_PREFIX_MAX_LEN.to_u64())
+        .to_usize()?;
+    let prefix = src.read_metadata_at(addr.get(), window)?;
+    if prefix.starts_with(&OHDR_SIGNATURE) {
+        return read_oh_chunks_from_prefix(src, addr, &prefix, base, widths)
+            .map(ObjectHeaderChunks::V2);
+    }
+    if prefix.first() == Some(&OBJECT_HEADER_V1_VERSION) {
+        return v1::read_oh_v1_chunks_from_prefix(src, addr, &prefix, base, widths)
+            .map(ObjectHeaderChunks::V1);
+    }
+    Err(Error::EditUnsupported(VERSION_TWO_REQUIRED))
+}
+
 /// A version 2 message region, its file widths, and its header-prefix properties.
 ///
 /// [`WriteEngine::gather_oh_messages`] collects records into this region, and
@@ -855,6 +1191,7 @@ pub(crate) struct OhRegion {
     widths: FormatWidths,
     bytes: Vec<u8>,
     props: ObjectHeaderPrefix,
+    version: ObjectHeaderVersion,
 }
 
 impl OhRegion {
@@ -864,7 +1201,44 @@ impl OhRegion {
             widths,
             bytes,
             props,
+            version: ObjectHeaderVersion::Two,
         }
+    }
+
+    pub(in crate::edit) fn new_v1(widths: FormatWidths, bytes: Vec<u8>) -> Self {
+        Self {
+            widths,
+            bytes,
+            props: ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
+            version: ObjectHeaderVersion::One,
+        }
+    }
+
+    pub(in crate::edit) fn empty_v1(widths: FormatWidths) -> Self {
+        Self::new_v1(widths, Vec::new())
+    }
+
+    pub(in crate::edit) fn from_v1_chunks(
+        chunks: &[OhV1Chunk],
+        widths: FormatWidths,
+    ) -> Result<Self, Error> {
+        if chunks.is_empty() {
+            return Err(FormatError::Internal("object header has no root chunk".into()).into());
+        }
+        let mut region = Self::empty_v1(widths);
+        for chunk in chunks {
+            let frame = chunk.frame()?;
+            let records_bytes = frame.records_region();
+            let mut position = 0;
+            while let Some(record) = v1::next_v1_record(records_bytes, position)? {
+                let range = record.range();
+                if record.msg_type() != MessageType::OBJECT_HEADER_CONTINUATION {
+                    region.push_bytes(&records_bytes[range.clone()]);
+                }
+                position = range.end;
+            }
+        }
+        Ok(region)
     }
 
     pub(in crate::edit) fn from_chunks(
@@ -895,7 +1269,27 @@ impl OhRegion {
 
     /// Creates a region with replacement bytes and the same file widths and prefix properties.
     pub(super) fn with_bytes(&self, bytes: Vec<u8>) -> Self {
-        Self::new(self.widths, bytes, self.props)
+        Self {
+            widths: self.widths,
+            bytes,
+            props: self.props,
+            version: self.version,
+        }
+    }
+
+    pub(in crate::edit) fn is_v1(&self) -> bool {
+        self.version == ObjectHeaderVersion::One
+    }
+
+    pub(in crate::edit) fn version(&self) -> ObjectHeaderVersion {
+        self.version
+    }
+
+    pub(in crate::edit) fn record_format(&self) -> HeaderRecordFormat {
+        match self.version {
+            ObjectHeaderVersion::One => HeaderRecordFormat::V1,
+            ObjectHeaderVersion::Two => HeaderRecordFormat::V2(self.props.layout),
+        }
     }
 
     /// Returns the file widths used to encode this region's message bodies.
@@ -922,7 +1316,10 @@ impl OhRegion {
         &self,
         msg_start: usize,
     ) -> Result<Option<(MessageType, usize, usize)>, Error> {
-        next_record(self.props.layout, &self.bytes, msg_start)
+        Ok(self.next_record(msg_start)?.map(|record| {
+            let body = record.body_range();
+            (record.msg_type(), body.start, body.end)
+        }))
     }
 
     /// Returns the record at `msg_start`, or `None` where fewer bytes remain than a record prefix.
@@ -930,11 +1327,18 @@ impl OhRegion {
     /// # Errors
     ///
     /// Returns [`Error::EditUnsupported`] if the record extends past the region.
-    pub(crate) fn next_record(&self, msg_start: usize) -> Result<Option<MessageRecord<'_>>, Error> {
-        self.props
-            .layout
-            .next_message(&self.bytes, msg_start)
-            .map_err(record_error)
+    pub(crate) fn next_record(&self, msg_start: usize) -> Result<Option<RegionRecord<'_>>, Error> {
+        match self.version {
+            ObjectHeaderVersion::One => {
+                Ok(v1::next_v1_record(&self.bytes, msg_start)?.map(RegionRecord::from_v1))
+            }
+            ObjectHeaderVersion::Two => Ok(self
+                .props
+                .layout
+                .next_message(&self.bytes, msg_start)
+                .map_err(record_error)?
+                .map(RegionRecord::from_v2)),
+        }
     }
 
     /// Selects the first record of `msg_type` for replacement, or returns `None` if absent.
@@ -946,13 +1350,25 @@ impl OhRegion {
     pub(super) fn splice_first(
         &self,
         msg_type: MessageType,
-    ) -> Result<Option<RecordSplice<'_>>, Error> {
-        RecordSplice::first(self.layout(), &self.bytes, msg_type).map_err(record_error)
+    ) -> Result<Option<RegionSplice<'_>>, Error> {
+        match self.version {
+            ObjectHeaderVersion::One => Ok(v1::V1RecordSplice::first(&self.bytes, msg_type)
+                .map_err(record_error)?
+                .map(RegionSplice::V1)),
+            ObjectHeaderVersion::Two => {
+                Ok(RecordSplice::first(self.layout(), &self.bytes, msg_type)
+                    .map_err(record_error)?
+                    .map(RegionSplice::V2))
+            }
+        }
     }
 
     /// Returns a record's attribute creation index, or `None` if it is not stored.
     pub(super) fn creation_index(&self, msg_start: usize) -> Option<u16> {
-        self.props.layout.creation_index(&self.bytes, msg_start)
+        match self.version {
+            ObjectHeaderVersion::One => None,
+            ObjectHeaderVersion::Two => self.props.layout.creation_index(&self.bytes, msg_start),
+        }
     }
 
     /// Appends records already encoded at this region's file widths and record layout.
@@ -973,7 +1389,15 @@ impl OhRegion {
         flags: MessageFlags,
         creation_index: u16,
     ) -> Result<(), FormatError> {
-        HeaderMessage::new(self.layout(), flags, creation_index, body)?.append_to(&mut self.bytes)
+        match self.version {
+            ObjectHeaderVersion::One => {
+                HeaderMessageV1::new(flags, body)?.append_to(&mut self.bytes)
+            }
+            ObjectHeaderVersion::Two => {
+                HeaderMessage::new(self.layout(), flags, creation_index, body)?
+                    .append_to(&mut self.bytes)
+            }
+        }
     }
 
     /// Appends an encoded body with the supplied message type and flags.
@@ -991,8 +1415,15 @@ impl OhRegion {
         creation_index: u16,
         body: &[u8],
     ) -> Result<(), FormatError> {
-        HeaderMessage::raw(self.layout(), flags, creation_index, msg_type, body)?
-            .append_to(&mut self.bytes)
+        match self.version {
+            ObjectHeaderVersion::One => {
+                HeaderMessageV1::raw(flags, msg_type, body)?.append_to(&mut self.bytes)
+            }
+            ObjectHeaderVersion::Two => {
+                HeaderMessage::raw(self.layout(), flags, creation_index, msg_type, body)?
+                    .append_to(&mut self.bytes)
+            }
+        }
     }
 
     /// Appends a record that holds `reference` in place of a message of type `message_type`.
@@ -1011,14 +1442,19 @@ impl OhRegion {
         creation_index: u16,
         reference: write::SharedReference,
     ) -> Result<(), FormatError> {
-        HeaderMessage::shared(
-            self.layout(),
-            flags,
-            creation_index,
-            message_type,
-            reference,
-        )?
-        .append_to(&mut self.bytes)
+        match self.version {
+            ObjectHeaderVersion::One => {
+                HeaderMessageV1::shared(flags, message_type, reference)?.append_to(&mut self.bytes)
+            }
+            ObjectHeaderVersion::Two => HeaderMessage::shared(
+                self.layout(),
+                flags,
+                creation_index,
+                message_type,
+                reference,
+            )?
+            .append_to(&mut self.bytes),
+        }
     }
 
     /// Appends `source` with the first record of the body's message type replaced.
@@ -1034,13 +1470,26 @@ impl OhRegion {
         source: &[u8],
         body: B,
     ) -> Result<(), FormatError> {
-        let splice =
-            RecordSplice::first(self.layout(), source, B::MESSAGE_TYPE)?.ok_or_else(|| {
-                FormatError::Internal(
-                    "the replacement record is absent from its source range".into(),
-                )
-            })?;
-        splice.replace_typed_body_into(&mut self.bytes, body)
+        match self.version {
+            ObjectHeaderVersion::One => {
+                let splice =
+                    v1::V1RecordSplice::first(source, B::MESSAGE_TYPE)?.ok_or_else(|| {
+                        FormatError::Internal(
+                            "the replacement record is absent from its source range".into(),
+                        )
+                    })?;
+                splice.replace_typed_body_into(&mut self.bytes, body)
+            }
+            ObjectHeaderVersion::Two => {
+                let splice = RecordSplice::first(self.layout(), source, B::MESSAGE_TYPE)?
+                    .ok_or_else(|| {
+                        FormatError::Internal(
+                            "the replacement record is absent from its source range".into(),
+                        )
+                    })?;
+                splice.replace_typed_body_into(&mut self.bytes, body)
+            }
+        }
     }
 
     /// Returns the record bytes for a patch that preserves record lengths.

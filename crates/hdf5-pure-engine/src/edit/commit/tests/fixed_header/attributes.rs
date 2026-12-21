@@ -708,7 +708,7 @@ fn attribute_commit_scales_with_path_depth_on_two_hundred_fifty_sibling_objects(
 }
 
 #[test]
-fn attribute_commit_falls_back_to_legacy_for_undersized_v2_v1_headers_and_mixed_commits() {
+fn attribute_commit_relocates_undersized_v2_keeps_v1_fixed_and_falls_back_for_mixed_commits() {
     let dir = tempfile::tempdir().unwrap();
 
     let undersized_path = dir.path().join("undersized_root.h5");
@@ -782,7 +782,7 @@ fn attribute_commit_falls_back_to_legacy_for_undersized_v2_v1_headers_and_mixed_
     v1_file.commit().unwrap();
     assert_eq!(v1_file.root().attrs().unwrap()["v1_ok"], AttrValue::I32(9));
     v1_file.close().unwrap();
-    assert_ne!(
+    assert_eq!(
         File::open(&v1_path)
             .unwrap()
             .superblock()

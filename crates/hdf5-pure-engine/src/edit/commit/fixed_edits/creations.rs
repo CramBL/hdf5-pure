@@ -183,7 +183,7 @@ impl PlannedCreations {
                 for (child_path, name) in adding {
                     let record = PreparedHardLinkRecord::new(
                         dry_run.widths().offsets,
-                        dry_run.layout(),
+                        dry_run.record_format(),
                         name.clone(),
                         order.take()?,
                     )?;
