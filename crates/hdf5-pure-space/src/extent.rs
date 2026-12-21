@@ -85,6 +85,11 @@ impl Extent {
         self.range().adjoins(other.range())
     }
 
+    /// Returns `true` if the extents share at least one byte.
+    pub fn overlaps(self, other: Self) -> bool {
+        self.range().overlaps(other.range())
+    }
+
     /// Returns `true` if this extent touches `other` at an address that is not a multiple of
     /// `unit`.
     pub(super) fn adjoins_within(self, other: Self, unit: ByteLength) -> bool {

@@ -204,6 +204,26 @@ impl PagedEdit {
         }
     }
 
+    /// Returns the first tracked free region or pending page-tail padding that overlaps `extent`.
+    pub(crate) fn overlapping_tracked(&self, extent: Extent) -> Option<Extent> {
+        let Self {
+            page_size: _,
+            meta,
+            raw,
+            unclassified,
+            dead,
+            last: _,
+            meta_pad,
+            raw_pad,
+        } = self;
+        meta.overlapping(extent)
+            .or_else(|| raw.overlapping(extent))
+            .or_else(|| unclassified.overlapping(extent))
+            .or_else(|| dead.overlapping(extent))
+            .or_else(|| meta_pad.iter().copied().find(|pad| pad.overlaps(extent)))
+            .or_else(|| raw_pad.iter().copied().find(|pad| pad.overlaps(extent)))
+    }
+
     /// Returns the transition required before an append of `ty` at `eoa`.
     pub(crate) fn plan_transition(
         &self,
@@ -2129,6 +2149,50 @@ mod tests {
         }
         [&post.meta, &post.raw, &post.dead].map(FreeList::sections)
     }
+    #[test]
+    fn paged_overlap_query_covers_all_free_lists_and_pending_padding() {
+        let mut paged = PagedEdit::new(FileSpacePageSize::DEFAULT);
+        let meta_ext = extent(PAGE + 64, 128);
+        let raw_ext = extent(2 * PAGE + 64, 128);
+        let dead_ext = extent(3 * PAGE + 64, 128);
+        let unclassified_ext = extent(4 * PAGE + 64, 128);
+        let meta_pad_ext = extent(5 * PAGE + 3072, 1024);
+        let raw_pad_ext = extent(6 * PAGE + 3072, 1024);
+
+        paged.meta.free(meta_ext);
+        paged.raw.free(raw_ext);
+        paged.dead.free(dead_ext);
+        paged.unclassified.free(unclassified_ext);
+        paged.meta_pad.push(meta_pad_ext);
+        paged.raw_pad.push(raw_pad_ext);
+
+        assert_eq!(paged.overlapping_tracked(extent(PAGE, 64)), None);
+        assert_eq!(
+            paged.overlapping_tracked(extent(PAGE + 100, 16)),
+            Some(meta_ext)
+        );
+        assert_eq!(
+            paged.overlapping_tracked(extent(2 * PAGE + 100, 16)),
+            Some(raw_ext)
+        );
+        assert_eq!(
+            paged.overlapping_tracked(extent(3 * PAGE + 100, 16)),
+            Some(dead_ext)
+        );
+        assert_eq!(
+            paged.overlapping_tracked(extent(4 * PAGE + 100, 16)),
+            Some(unclassified_ext)
+        );
+        assert_eq!(
+            paged.overlapping_tracked(extent(5 * PAGE + 3500, 16)),
+            Some(meta_pad_ext)
+        );
+        assert_eq!(
+            paged.overlapping_tracked(extent(6 * PAGE + 3500, 16)),
+            Some(raw_pad_ext)
+        );
+    }
+
     fn extent(start: u64, len: u64) -> Extent {
         Extent::new(RelativeAddress::new(start), ByteLength::new(len)).unwrap()
     }

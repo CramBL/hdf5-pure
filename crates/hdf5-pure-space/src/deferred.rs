@@ -48,6 +48,13 @@ impl DeferredFrees {
     pub(crate) fn entries(&self) -> &[(Extent, FreeClass)] {
         &self.entries
     }
+
+    pub(crate) fn overlapping(&self, extent: Extent) -> Option<Extent> {
+        self.entries
+            .iter()
+            .map(|&(deferred, _)| deferred)
+            .find(|deferred| deferred.overlaps(extent))
+    }
 }
 
 #[cfg(test)]
@@ -93,5 +100,20 @@ mod tests {
         deferred.defer(extent(0, u64::MAX - 10), FreeClass::Dead);
         deferred.defer(extent(0, 100), FreeClass::Dead);
         assert_eq!(deferred.total_bytes(), ByteLength::new(u64::MAX));
+    }
+
+    #[test]
+    fn deferred_frees_report_overlapping_entries_and_ignore_adjacent_extents() {
+        let mut deferred = DeferredFrees::new();
+        let first = extent(100, 32);
+        let second = extent(256, 64);
+        deferred.defer(first, FreeClass::Page(PageType::Raw));
+        deferred.defer(second, FreeClass::Dead);
+
+        assert_eq!(deferred.overlapping(extent(68, 32)), None);
+        assert_eq!(deferred.overlapping(extent(132, 124)), None);
+        assert_eq!(deferred.overlapping(extent(320, 16)), None);
+        assert_eq!(deferred.overlapping(extent(110, 8)), Some(first));
+        assert_eq!(deferred.overlapping(extent(250, 16)), Some(second));
     }
 }
