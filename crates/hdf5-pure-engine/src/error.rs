@@ -86,13 +86,10 @@ pub enum Error {
         /// [`source`](core::error::Error::source).
         source: Box<Error>,
     },
-    /// Restoration of prior bytes could not be confirmed after an editing error.
+    /// A deprecated variant for an unconfirmed restoration after an editing error.
     ///
-    /// Before publication, the editor attempts to restore prior values overwritten by the failed
-    /// commit.
-    ///
-    /// Both operation and restoration errors are retained. Overwritten bytes may be partially
-    /// restored, or fully restored with an unconfirmed synchronization barrier.
+    /// Editing commits do not produce this variant.
+    #[deprecated(note = "no edit path produces this variant")]
     CommitPartiallyApplied {
         /// The original operation or completion error.
         refusal: Box<Error>,
@@ -168,7 +165,10 @@ pub enum Error {
         /// Also returned by [`core::error::Error::source`].
         source: Box<Error>,
     },
-    /// An object's declared reference count is below its known minimum.
+    /// A deprecated variant for a declared reference count below an object's known minimum.
+    ///
+    /// Editing commits do not produce this variant.
+    #[deprecated(note = "no edit path produces this variant")]
     InconsistentReferenceCount {
         /// The absolute file offset of the object's header.
         address: u64,
@@ -302,14 +302,13 @@ pub enum Error {
     /// changed under it.
     ///
     /// Such a handle stores only the object-header address the reference gave
-    /// it, and an edit can rewrite and relocate object headers, so there is no
-    /// name left to look the object up by. Every handle opened by *path*
-    /// re-resolves itself instead and never reports this. Dereference again from
+    /// it, and a commit can delete an object or relocate an undersized header,
+    /// leaving no path to look the object up by. Every handle opened by path
+    /// resolves its path again instead and never reports this. Dereference again from
     /// a fresh read to get a handle onto the current file.
     ///
-    /// An immediate `Dataset::append` rewrites a header where it stands
-    /// and does not end such a handle. A commit does, as does staging one,
-    /// `File::sync`, and `File::close`.
+    /// Immediate `Dataset::append` and `File::sync` keep the handle valid.
+    /// Staging a commit edit, calling `File::commit`, or closing the file ends it.
     StaleHandle,
     /// The file or dataset is not a supported target for the SWMR append writer
     /// (such as a userblock, persisted free space, non-persistent PAGE allocation, a superblock
@@ -385,6 +384,10 @@ impl fmt::Display for Error {
             #[cfg(feature = "std")]
             Error::Io(e) => write!(f, "I/O error: {e}"),
             Error::Format(e) => write!(f, "HDF5 format error: {e}"),
+            #[expect(
+                deprecated,
+                reason = "formats deprecated Error::InconsistentReferenceCount for compatibility"
+            )]
             Error::InconsistentReferenceCount {
                 address,
                 observed,
@@ -512,6 +515,10 @@ impl fmt::Display for Error {
                 f,
                 "commit failed after mutating live metadata; close and reopen the file before editing: {source}"
             ),
+            #[expect(
+                deprecated,
+                reason = "formats deprecated Error::CommitPartiallyApplied for compatibility"
+            )]
             Error::CommitPartiallyApplied { refusal, restore } => write!(
                 f,
                 "an operation failed ({refusal}) and restoration could not be confirmed ({restore})"
@@ -531,6 +538,10 @@ impl CoreError for Error {
             Error::CopyScreenUnreadable { source, .. } => Some(source),
             Error::PersistedFreeSpace { source, .. } => Some(&**source),
             Error::CommitInterrupted { source } => Some(&**source),
+            #[expect(
+                deprecated,
+                reason = "exposes source of deprecated Error::CommitPartiallyApplied for compatibility"
+            )]
             Error::CommitPartiallyApplied { restore, .. } => Some(&**restore),
             #[expect(
                 deprecated,
@@ -764,6 +775,44 @@ mod tests {
             CoreError::source(&uncertain).unwrap().to_string(),
             "cannot write to a read-only file; open it with File::open_rw"
         );
+    }
+
+    #[expect(
+        deprecated,
+        reason = "verifies deprecated Error::CommitPartiallyApplied formatting and source for compatibility"
+    )]
+    #[test]
+    fn deprecated_commit_partially_applied_formats_message_and_exposes_source() {
+        let error = Error::CommitPartiallyApplied {
+            refusal: Box::new(Error::EditUnsupported("rejected")),
+            restore: Box::new(Error::ReadOnly),
+        };
+        assert_eq!(
+            error.to_string(),
+            "an operation failed (unsupported in-place edit target: rejected) and restoration could not be confirmed (cannot write to a read-only file; open it with File::open_rw)"
+        );
+        assert_eq!(
+            CoreError::source(&error).unwrap().to_string(),
+            "cannot write to a read-only file; open it with File::open_rw"
+        );
+    }
+
+    #[expect(
+        deprecated,
+        reason = "verifies deprecated Error::InconsistentReferenceCount formatting for compatibility"
+    )]
+    #[test]
+    fn deprecated_inconsistent_reference_count_formats_message() {
+        let error = Error::InconsistentReferenceCount {
+            address: 2048,
+            observed: 1,
+            minimum: 2,
+        };
+        assert_eq!(
+            error.to_string(),
+            "object at 2048 has reference count 1, below the known minimum 2"
+        );
+        assert!(CoreError::source(&error).is_none());
     }
 
     #[test]

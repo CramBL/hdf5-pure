@@ -351,6 +351,36 @@ fn deprecated_heap_compaction_error_and_state_remain_exported() {
     ));
 }
 
+#[expect(
+    deprecated,
+    reason = "checks that deprecated Error::CommitPartiallyApplied and Error::InconsistentReferenceCount remain exported for compatibility"
+)]
+#[test]
+fn deprecated_commit_and_reference_count_errors_remain_exported() {
+    let partial = hdf5_pure::Error::CommitPartiallyApplied {
+        refusal: Box::new(hdf5_pure::Error::ReadOnly),
+        restore: Box::new(hdf5_pure::Error::FileClosed),
+    };
+    assert!(matches!(
+        partial,
+        hdf5_pure::Error::CommitPartiallyApplied { .. }
+    ));
+
+    let count = hdf5_pure::Error::InconsistentReferenceCount {
+        address: 4096,
+        observed: 1,
+        minimum: 2,
+    };
+    assert!(matches!(
+        count,
+        hdf5_pure::Error::InconsistentReferenceCount {
+            address: 4096,
+            observed: 1,
+            minimum: 2,
+        }
+    ));
+}
+
 #[test]
 fn existing_error_signatures_and_shapes_compile() {
     fn stored_size(datatype: &Datatype) -> Result<NonZeroU32, FormatError> {
