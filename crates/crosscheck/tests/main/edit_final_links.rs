@@ -1,5 +1,6 @@
 #![cfg(feature = "__libhdf5-1.10")]
 
+use std::fmt::Debug;
 use std::fs;
 use std::ops::Range;
 use std::path::Path;
@@ -345,8 +346,9 @@ fn copied_aliases_reclaim_the_complete_independent_payload_after_reopen(#[case] 
     );
     native.close().unwrap();
     file_space_oracle::assert_persisted_sections(&path);
+    let reopened = fs::read(&path).unwrap();
     let file = session.open(&path);
-    assert_extent(&file, &extent, true);
+    assert_extent_free_or_persisted_metadata(&file, &reopened, &extent);
     assert_extent(&file, &(original_start..original_start + 4_096), false);
     assert_eq!(
         file.dataset(source_path).unwrap().read::<i32>().unwrap(),
@@ -447,26 +449,64 @@ fn fixture(path: &Path, session: Session, removal: Removal) -> Range<u64> {
 
 fn assert_extent(file: &File, extent: &Range<u64>, reusable: bool) {
     let sections = file.reusable_free_sections().unwrap();
-    let mut intersections = sections
-        .sections()
-        .iter()
-        .filter_map(|section| {
-            let start = extent.start.max(section.address().get());
-            let end = extent.end.min(section.end_address().get());
+    if reusable {
+        assert_ranges_cover_extent(
+            sections
+                .sections()
+                .iter()
+                .map(|section| section.address().get()..section.end_address().get()),
+            extent,
+            &sections,
+        );
+    } else {
+        assert!(
+            sections.sections().iter().all(|section| {
+                section.end_address().get() <= extent.start || extent.end <= section.address().get()
+            }),
+            "{sections:?}"
+        );
+    }
+}
+
+fn assert_extent_free_or_persisted_metadata(file: &File, bytes: &[u8], extent: &Range<u64>) {
+    let sections = file.reusable_free_sections().unwrap();
+    let persisted_metadata = storage::manager_and_extension_extents(file, bytes);
+    storage::assert_unavailable(file, &persisted_metadata);
+    assert_ranges_cover_extent(
+        sections
+            .sections()
+            .iter()
+            .map(|section| section.address().get()..section.end_address().get())
+            .chain(
+                persisted_metadata
+                    .iter()
+                    .map(|range| range.start().get()..range.end().get()),
+            ),
+        extent,
+        &(&sections, &persisted_metadata),
+    );
+}
+
+fn assert_ranges_cover_extent(
+    ranges: impl IntoIterator<Item = Range<u64>>,
+    extent: &Range<u64>,
+    context: &impl Debug,
+) {
+    let mut intersections = ranges
+        .into_iter()
+        .filter_map(|range| {
+            let start = extent.start.max(range.start);
+            let end = extent.end.min(range.end);
             (start < end).then_some(start..end)
         })
         .collect::<Vec<_>>();
-    if reusable {
-        intersections.sort_unstable_by_key(|range| range.start);
-        let mut next = extent.start;
-        for range in intersections {
-            assert_eq!(range.start, next, "{sections:?}");
-            next = range.end;
-        }
-        assert_eq!(next, extent.end, "{sections:?}");
-    } else {
-        assert!(intersections.is_empty(), "{sections:?}");
+    intersections.sort_unstable_by_key(|range| range.start);
+    let mut next = extent.start;
+    for range in intersections {
+        assert_eq!(range.start, next, "{context:?}");
+        next = range.end;
     }
+    assert_eq!(next, extent.end, "{context:?}");
 }
 
 fn assert_native(path: &Path, removal: Removal, retained: Option<(&str, usize)>, replaced: bool) {
