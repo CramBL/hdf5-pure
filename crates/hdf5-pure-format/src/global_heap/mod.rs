@@ -10,7 +10,6 @@
 
 mod builder;
 mod collection;
-mod compaction;
 mod error;
 mod index;
 mod object;
@@ -21,11 +20,6 @@ pub use builder::GlobalHeapCollectionWriter;
 pub use collection::{
     GLOBAL_HEAP_MIN_COLLECTION_SIZE, GlobalHeapCollection, GlobalHeapCollectionLocator,
 };
-pub use compaction::GlobalHeapCompaction;
-pub use compaction::GlobalHeapFreeSpace;
-pub use compaction::GlobalHeapMemberCollector;
-pub use compaction::GlobalHeapMembers;
-pub use compaction::GlobalHeapMove;
 pub use error::GlobalHeapCollectionError;
 pub use index::GLOBAL_HEAP_MAX_OBJECTS;
 pub use object::{

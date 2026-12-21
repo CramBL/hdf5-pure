@@ -114,10 +114,6 @@ impl GlobalHeapWalk {
         }
     }
 
-    pub(super) fn into_complete_collection(self) -> Option<GlobalHeapCollection> {
-        self.parse_range().is_none().then_some(self.collection)
-    }
-
     /// Parses the next object header or implied free tail from `region`.
     ///
     /// Returns the object for a member header, or `None` for free space. The parser ignores the

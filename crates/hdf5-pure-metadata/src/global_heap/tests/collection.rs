@@ -1,102 +1,14 @@
-use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::Cell;
 use core::num::NonZeroU16;
 
 use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::{FormatError, LengthWidth, PhysicalAddress};
-use rstest::rstest;
 use test_util::global_heap as test_global_heap;
 use test_util::widths::Widths;
 
 use crate::global_heap::collection::WINDOW;
-use crate::global_heap::{self, GlobalHeapId, GlobalHeapReader};
-
-#[rstest]
-#[case::two(LengthWidth::Two)]
-#[case::four(LengthWidth::Four)]
-#[case::eight(LengthWidth::Eight)]
-fn collected_members_preserve_walk_framing_and_reads(#[case] lengths: LengthWidth) {
-    let source = CountingSource {
-        bytes: test_global_heap::collection(
-            &[
-                test_global_heap::Object::new(7, b"first"),
-                test_global_heap::Object {
-                    index: u16::MAX,
-                    reference_count: u16::MAX,
-                    data: b"last",
-                },
-            ],
-            Widths::new(8, usize::from(lengths.get())),
-        ),
-        metadata_reads: Cell::new(0),
-        metadata_bytes: Cell::new(0),
-        raw_reads: Cell::new(0),
-    };
-    let address = PhysicalAddress::new(0);
-    let mut walked = Vec::new();
-    let range =
-        global_heap::walk_collection(&source, lengths, address, |object| walked.push(object))
-            .unwrap();
-    let reads = source.metadata_reads.replace(0);
-    let bytes = source.metadata_bytes.replace(0);
-    let collected = global_heap::collect_members(&source, lengths, address, |_| {}).unwrap();
-    assert_eq!(collected.range(), range);
-    assert_eq!(collected.members(), walked);
-    assert_eq!(
-        collected
-            .members()
-            .iter()
-            .map(|member| (
-                member.index().get(),
-                member.reference_count(),
-                member.range().start().get(),
-                member.range().length(),
-                member.payload().range().start().get(),
-                member.payload().range().length(),
-            ))
-            .collect::<Vec<_>>(),
-        [(7, 1, 16, 24, 32, 5), (u16::MAX, u16::MAX, 40, 24, 56, 4)]
-    );
-    assert_eq!(source.metadata_reads.get(), reads);
-    assert_eq!(source.metadata_bytes.get(), bytes);
-    assert_eq!(source.raw_reads.get(), 0);
-}
-
-#[rstest]
-#[case::explicit_free_header(0)]
-#[case::implied_free_tail(4056)]
-fn member_collection_requires_the_complete_source_allocation(
-    #[values(LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight)] lengths: LengthWidth,
-    #[case] payload_len: usize,
-) {
-    let payload = vec![9; payload_len];
-    let mut bytes = test_global_heap::collection_of_size(
-        &[test_global_heap::Object::new(1, &payload)],
-        Widths::new(8, usize::from(lengths.get())),
-        4096,
-    );
-    let expected = u64::try_from(bytes.len()).unwrap();
-    bytes.pop();
-    let source = CountingSource {
-        bytes,
-        metadata_reads: Cell::new(0),
-        metadata_bytes: Cell::new(0),
-        raw_reads: Cell::new(0),
-    };
-    let error = global_heap::collect_members(&source, lengths, PhysicalAddress::new(0), |_| {})
-        .err()
-        .unwrap();
-    assert_eq!(
-        error,
-        FormatError::UnexpectedSourceEof {
-            expected,
-            available: expected - 1,
-        }
-    );
-    assert_eq!(source.metadata_reads.get(), 1);
-    assert_eq!(source.raw_reads.get(), 0);
-}
+use crate::global_heap::{GlobalHeapId, GlobalHeapReader};
 
 #[test]
 fn the_walk_reads_object_headers_as_metadata() {

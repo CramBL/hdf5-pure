@@ -12,7 +12,6 @@ use hdf5_pure_core::MetadataBytes;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::GlobalHeapCollection;
 use hdf5_pure_format::__private::GlobalHeapCollectionLocator;
-use hdf5_pure_format::__private::GlobalHeapMembers;
 use hdf5_pure_format::__private::GlobalHeapObject;
 use hdf5_pure_format::__private::GlobalHeapPayloadRef;
 use hdf5_pure_format::__private::Narrow;
@@ -193,38 +192,6 @@ pub fn walk_collection(
     Ok(collection.range())
 }
 
-/// Parses complete member framing from the collection at `address`.
-///
-/// Retains member metadata in physical order without retaining payload bytes. Reads object
-/// headers through the same bounded metadata windows as [`walk_collection`].
-/// Calls `observe` after successful header parsing and geometry checks, before source-extent
-/// and member checks, using the same header read.
-///
-/// # Errors
-///
-/// Returns [`FormatError::UnexpectedSourceEof`] if the declared allocation exceeds the length of
-/// `source`, [`FormatError::ValueTooLargeForPlatform`] if a metadata read exceeds [`usize::MAX`],
-/// [`FormatError::Internal`] if collection framing is incomplete after parsing, and any error from
-/// header geometry checks, [`GlobalHeapCollectionLocator::parse`],
-/// [`GlobalHeapMemberCollector::parse`](hdf5_pure_format::__private::GlobalHeapMemberCollector::parse),
-/// or reading metadata from `source`.
-pub fn collect_members(
-    source: &(impl ReadAt<PhysicalAddress> + ?Sized),
-    lengths: LengthWidth,
-    address: PhysicalAddress,
-    observe: impl FnOnce(FileRange),
-) -> Result<GlobalHeapMembers, FormatError> {
-    let collection = read_collection_observing(source, lengths, address, observe)?;
-    let mut window = HeaderWindow::new(collection.range());
-    let mut collector = collection.collect_members();
-    while let Some(range) = collector.parse_range() {
-        collector.parse(window.region(source, range)?)?;
-    }
-    collector
-        .finish()
-        .ok_or_else(|| FormatError::Internal("global heap member collection is incomplete".into()))
-}
-
 /// Parses the collection header and checks the complete allocation against the source length.
 ///
 /// # Errors
@@ -236,29 +203,10 @@ fn read_collection(
     lengths: LengthWidth,
     address: PhysicalAddress,
 ) -> Result<GlobalHeapCollection, FormatError> {
-    read_collection_observing(source, lengths, address, |_| {})
-}
-
-/// Reports the parsed header's allocation before checking its complete source extent.
-///
-/// Calls `observe` once after successful header parsing and geometry checks. The observed
-/// allocation may extend beyond the source length.
-///
-/// # Errors
-///
-/// Returns [`FormatError::UnexpectedSourceEof`] if the declared allocation exceeds the source
-/// length. Returns header geometry, parsing, and source-read errors.
-fn read_collection_observing(
-    source: &(impl ReadAt<PhysicalAddress> + ?Sized),
-    lengths: LengthWidth,
-    address: PhysicalAddress,
-    observe: impl FnOnce(FileRange),
-) -> Result<GlobalHeapCollection, FormatError> {
     let locator = GlobalHeapCollectionLocator::new(address, lengths);
     let header_range = locator.parse_range()?;
     let header = read(source, header_range)?;
     let collection = locator.parse(FileRegion::new(header_range, &header)?)?;
-    observe(collection.range());
     let end = collection.range().end().get();
     if end > source.len() {
         return Err(FormatError::UnexpectedSourceEof {
