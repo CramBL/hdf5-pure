@@ -1223,6 +1223,26 @@ impl SessionSpace {
             Self::Disabled | Self::Flat(_) => None,
         }
     }
+
+    /// Returns the first tracked or deferred free extent that overlaps `extent`.
+    pub fn overlapping_tracked_or_deferred(&self, extent: Extent) -> Option<Extent> {
+        match self {
+            Self::Disabled => None,
+            Self::Flat(space) => space
+                .free
+                .overlapping(extent)
+                .or_else(|| space.deferred.overlapping(extent)),
+            Self::Paged(space) => space
+                .paged
+                .overlapping_tracked(extent)
+                .or_else(|| space.deferred.overlapping(extent)),
+        }
+    }
+
+    /// Returns `true` if `extent` overlaps tracked or deferred free space.
+    pub fn overlaps_tracked_or_deferred(&self, extent: Extent) -> bool {
+        self.overlapping_tracked_or_deferred(extent).is_some()
+    }
 }
 
 #[cfg(test)]
@@ -1900,5 +1920,46 @@ mod tests {
         assert!(space.drain_deferred(eoa));
         assert_eq!(space.paged_sections().unwrap().raw(), [trailing_page]);
         assert_eq!(space.trailing_run_start(eoa), trailing_page.start());
+    }
+
+    #[rstest]
+    #[case::disabled(FileSpaceStrategy::None)]
+    #[case::flat(FileSpaceStrategy::FsmAggr)]
+    #[case::page(FileSpaceStrategy::Page)]
+    fn session_space_overlap_query_covers_tracked_and_deferred_extents(
+        #[case] strategy: FileSpaceStrategy,
+    ) {
+        let mut space = SessionSpace::from_strategy(
+            Some(strategy),
+            ByteLength::new(1),
+            FileSpacePageSize::DEFAULT,
+        );
+        let tracked = Extent::new(RelativeAddress::new(4_160), ByteLength::new(128)).unwrap();
+        let deferred = Extent::new(RelativeAddress::new(8_256), ByteLength::new(64)).unwrap();
+        let disjoint = Extent::new(RelativeAddress::new(12_352), ByteLength::new(32)).unwrap();
+        space.seed_persisted(Some(ManagerKind::PagedSmallRaw), tracked);
+        space.defer_freed(deferred, FreeClass::Page(PageType::Raw));
+
+        if strategy == FileSpaceStrategy::None {
+            assert_eq!(space.overlapping_tracked_or_deferred(tracked), None);
+            assert_eq!(space.overlapping_tracked_or_deferred(deferred), None);
+            assert!(!space.overlaps_tracked_or_deferred(tracked));
+        } else {
+            assert_eq!(
+                space.overlapping_tracked_or_deferred(
+                    Extent::new(RelativeAddress::new(4_200), ByteLength::new(16)).unwrap()
+                ),
+                Some(tracked)
+            );
+            assert_eq!(
+                space.overlapping_tracked_or_deferred(
+                    Extent::new(RelativeAddress::new(8_272), ByteLength::new(16)).unwrap()
+                ),
+                Some(deferred)
+            );
+            assert!(space.overlaps_tracked_or_deferred(tracked));
+            assert!(space.overlaps_tracked_or_deferred(deferred));
+            assert!(!space.overlaps_tracked_or_deferred(disjoint));
+        }
     }
 }

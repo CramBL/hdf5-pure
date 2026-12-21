@@ -734,6 +734,22 @@ impl FreeList {
         )
     }
 
+    /// Returns the first free region that overlaps `extent`, using binary search.
+    pub fn overlapping(&self, extent: Extent) -> Option<Extent> {
+        let index = self
+            .regions
+            .partition_point(|region| region.end() <= extent.start());
+        self.regions
+            .get(index)
+            .copied()
+            .filter(|region| region.start() < extent.end())
+    }
+
+    /// Returns `true` if any free region shares at least one byte with `extent`.
+    pub fn overlaps(&self, extent: Extent) -> bool {
+        self.overlapping(extent).is_some()
+    }
+
     /// Returns `true` if a region of at least `unit` bytes adjoins `extent` at a multiple of
     /// `unit`.
     pub fn adjoins_whole_unit(&self, extent: Extent, unit: ByteLength) -> bool {
@@ -1432,6 +1448,32 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(free.adjoins(extent(start, ByteLength::new(len))), expected);
+    }
+
+    #[rstest]
+    #[case::before(50, 50, None)]
+    #[case::left_edge(90, 11, Some((100, 20)))]
+    #[case::inside(105, 10, Some((100, 20)))]
+    #[case::exact(100, 20, Some((100, 20)))]
+    #[case::right_edge(119, 10, Some((100, 20)))]
+    #[case::gap_adjacent_both(120, 80, None)]
+    #[case::gap_interior(130, 50, None)]
+    #[case::second_left_edge(195, 10, Some((200, 20)))]
+    #[case::spanning_both(90, 140, Some((100, 20)))]
+    #[case::after_adjacent(220, 30, None)]
+    #[case::after_far(300, 10, None)]
+    fn binary_search_overlap_detects_exact_free_list_conflicts(
+        #[case] start: u64,
+        #[case] len: u64,
+        #[case] expected: Option<(u64, u64)>,
+    ) {
+        let make = |s, l| Extent::new(RelativeAddress::new(s), ByteLength::new(l)).unwrap();
+        let free = FreeList::from_sorted([make(100, 20), make(200, 20)]).unwrap();
+        let query = make(start, len);
+        let expected = expected.map(|(s, l)| make(s, l));
+        assert_eq!(free.overlapping(query), expected);
+        assert_eq!(free.overlaps(query), expected.is_some());
+        assert_eq!(FreeList::new().overlapping(query), None);
     }
 
     const THRESHOLD: u64 = 64;
