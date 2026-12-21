@@ -121,12 +121,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   ([#1454](https://github.com/CramBL/hdf5-pure/pull/1454)).
 - `FormatError::InvalidAttributePadding` reports a nonzero padding byte between the fields of a
   version 1 attribute message ([#1435](https://github.com/CramBL/hdf5-pure/pull/1435)).
-- `File::commit` reclaims obsolete global-heap members while preserving live member identities,
-  payloads and parent capacity. Checked allocation envelopes preserve damaged collections while
-  allowing reclamation in healthy neighbors ([#1259](https://github.com/CramBL/hdf5-pure/pull/1259)).
-  Incomplete ownership or reference evidence retains
-  the affected storage. Compaction failures report the completed collection prefix and restoration state ([#1253](https://github.com/CramBL/hdf5-pure/pull/1253)).
-
 - `TinyHeapIdEncoding` in `hdf5-pure-format` encodes normal and extended tiny fractal-heap IDs
   at the heap's declared ID width, with zero padding after the embedded object ([#1323](https://github.com/CramBL/hdf5-pure/pull/1323)).
 - `ExtensibleArrayHeader::stored_statistics` in `hdf5-pure-format` exposes all six version 0
@@ -257,6 +251,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   with a checked `EnumerationType` payload ([#1375](https://github.com/CramBL/hdf5-pure/pull/1375)).
 - **Breaking:** Removed the `std` Cargo feature from `hdf5-pure-core`. Its error types, including
   `FormatError`, implement `core::error::Error` in every configuration ([#1316](https://github.com/CramBL/hdf5-pure/pull/1316)).
+- `File::commit` reclaims only session-local global-heap collections placed or superseded by
+  datasets and leaves pre-session collections and variable-length attribute collections allocated.
+  `repack` reclaims dead pre-session heap space.
 - `File::commit` updates anchor-sized version 1 and version 2 object headers at their existing
   addresses across attribute edits, dataset overwrites, staged dataset appends, group and dataset
   creations, object replacements, and hard-link deletions, including on objects with multiple hard
@@ -311,6 +308,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Deprecated
 
+- `Error::HeapCompactionFailed` and its restoration-state enum are deprecated. Editing commits do
+  not compact global-heap collections.
 - `Dataset::read_f64` and the matching typed numeric whole-dataset, region, and row-window readers
   are deprecated in favor of `Dataset::read` and its generic region and row-window counterparts
   ([#1601](https://github.com/CramBL/hdf5-pure/pull/1601)).

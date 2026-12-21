@@ -577,7 +577,13 @@ pub use hdf5_pure_core::FormatError;
 #[doc(inline)]
 pub use hdf5_pure_core::TraversalLimit;
 #[doc(inline)]
-pub use hdf5_pure_engine::{Error, HeapCompactionState};
+pub use hdf5_pure_engine::Error;
+#[doc(inline)]
+#[expect(
+    deprecated,
+    reason = "re-exports deprecated HeapCompactionState for compatibility"
+)]
+pub use hdf5_pure_engine::HeapCompactionState;
 
 #[doc(inline)]
 pub use hdf5_pure_core::Address;

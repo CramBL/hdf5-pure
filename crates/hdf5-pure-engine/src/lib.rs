@@ -93,6 +93,10 @@ pub use edit::PersistedFreeSpacePolicy;
 pub use edit::SyncPolicy;
 pub use element::H5Element;
 pub use error::Error;
+#[expect(
+    deprecated,
+    reason = "re-exports deprecated HeapCompactionState for compatibility"
+)]
 pub use error::HeapCompactionState;
 pub use file_create_properties::FileCreateProperties;
 pub use file_lock::FileLocking;
