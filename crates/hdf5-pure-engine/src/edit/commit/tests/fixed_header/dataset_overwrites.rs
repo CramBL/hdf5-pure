@@ -455,7 +455,6 @@ fn same_length_contiguous_overwrite_writes_in_place_without_pre_read_or_phase_tw
     assert_eq!(engine.image.len(), len_before);
     assert_eq!(engine.space.reused_allocations(), reused_before);
     assert_eq!(engine.staged_generation(), gen_before + 1);
-    assert!(!engine.proved_free_of_references);
     let syncs = support::sync_event_indices(&recording, Synchronization::All).len();
     match policy {
         SyncPolicy::Always => assert_eq!(syncs, 1),

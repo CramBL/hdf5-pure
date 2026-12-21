@@ -33,8 +33,8 @@ use crate::edit::group::LinkCreationOrder;
 use crate::edit::group::PreparedHardLinkRecord;
 use crate::edit::staging::{StagedApply, StagedEdits, StagedScope};
 use crate::edit::{self, OhRegion};
-use crate::edit::{MAX_LINK_GRAPH_NODES, UNDEF, WriteEngine};
 use crate::edit::{REFERENCE_INTO_RECLAIMED_SPACE, REFERENCE_TO_A_MOVED_OBJECT};
+use crate::edit::{UNDEF, WriteEngine};
 use crate::error::Error;
 use crate::error::FormatError;
 use crate::object_path::{LinkNameBuf, ObjectPathBuf};
@@ -136,12 +136,10 @@ struct DirtyGroups {
     cross_copies: Vec<CopyDestination>,
 }
 
-/// Stores group placement order, superseded headers, and prepared child-link edits.
+/// Stores group placement order and prepared child-link edits.
 pub(super) struct GroupHeaders {
     /// Group paths, sorted deepest-first before application.
     pub(super) keys: Vec<ObjectPathBuf>,
-    /// Group paths and superseded object identities, in path order.
-    pub(super) superseded_addrs: Vec<(ObjectPathBuf, ObjectId)>,
     pub(super) children: BTreeMap<ObjectPathBuf, Vec<ChildLink>>,
 }
 
@@ -290,7 +288,6 @@ pub(super) enum ChildLink {
 struct TreeReferences {
     deleted_free: Vec<(FileRange, FreeClass)>,
     references: BTreeMap<ObjectPathBuf, Vec<PreparedReference>>,
-    invalidates_reference_proof: bool,
 }
 
 /// Stores a checked destination for a staged cross-file copy.
@@ -315,24 +312,6 @@ pub(in crate::edit) enum ReferenceTarget {
 }
 
 impl WriteEngine {
-    /// Screens narrow-offset files for reference datatypes and caches a successful proof.
-    ///
-    /// Skips the source walk for eight-byte offsets or an existing successful proof.
-    ///
-    /// # Errors
-    ///
-    /// Returns inspection errors from [`crate::reference_patch::preflight_narrow_references`].
-    pub(in crate::edit) fn preflight_narrow_references(&mut self) -> Result<(), Error> {
-        self.proved_free_of_references = crate::reference_patch::preflight_narrow_references(
-            &self.opened_source(),
-            self.context.superblock(),
-            self.context.widths(),
-            MAX_LINK_GRAPH_NODES,
-            self.proved_free_of_references,
-        )?;
-        Ok(())
-    }
-
     pub(super) fn prepare_commit(&mut self, staged: StagedEdits) -> Result<PreparedCommit, Error> {
         let mut plan = self.plan_commit(&staged)?;
         let (staged, writes) = staged.into_apply();
@@ -348,7 +327,6 @@ impl WriteEngine {
     fn plan_commit(&mut self, staged: &StagedEdits) -> Result<CommitPlan, Error> {
         let counted = !staged.deletes().is_empty() || !staged.copies().is_empty();
         self.check_libver_admits(staged.datasets().iter().map(|(_, dataset)| dataset))?;
-        self.preflight_narrow_references()?;
         let mut analysis = AnalysisPhase::new(self);
         let mut edits = DatasetEdits {
             inplace_writes: Vec::new(),
@@ -375,20 +353,14 @@ impl WriteEngine {
             add_targets,
             cross_copies,
         } = self.plan_dirty_groups(staged, moving_writes, &write_targets, &mut analysis)?;
-        let mut headers = self.prepare_group_headers(staged, &mut nodes, &mut analysis)?;
-        moved_headers.extend(
-            headers
-                .superseded_addrs
-                .iter()
-                .map(|&(_, address)| address.header_address()),
-        );
+        let mut headers =
+            self.prepare_group_headers(staged, &mut nodes, &mut moved_headers, &mut analysis)?;
         let counts = counted
             .then(|| CountedPreparation::prepare(self, &mut analysis, &mut nodes, staged))
             .transpose()?;
         let TreeReferences {
             deleted_free,
             references,
-            invalidates_reference_proof,
         } = self.prepare_tree_references(
             staged,
             &mut nodes,
@@ -407,9 +379,6 @@ impl WriteEngine {
             }
             None => (None, deleted_free),
         };
-        if invalidates_reference_proof {
-            self.proved_free_of_references = false;
-        }
         Ok(CommitPlan::Tree(PreparedTree {
             counts,
             groups: nodes,
@@ -799,10 +768,10 @@ impl WriteEngine {
         &self,
         staged: &StagedEdits,
         nodes: &mut BTreeMap<ObjectPathBuf, Node>,
+        moved_headers: &mut Vec<PhysicalAddress>,
         analysis: &mut AnalysisPhase<'_>,
     ) -> Result<GroupHeaders, Error> {
         let keys: Vec<ObjectPathBuf> = nodes.keys().cloned().collect();
-        let mut superseded_addrs: Vec<(ObjectPathBuf, ObjectId)> = Vec::new();
         for (key, node) in nodes.iter_mut() {
             if node.is_new {
                 node.prepared.region = group::fresh_group_region(self.context.widths())?;
@@ -839,7 +808,7 @@ impl WriteEngine {
                 let inspected = self.inspect_group(addr)?;
                 node.prepared.dense_links = inspected.links.info().fractal_heap_address().is_some();
                 let (region, link_names) = inspected.into_compact()?;
-                superseded_addrs.push((key.clone(), addr));
+                moved_headers.push(addr.header_address());
                 node.prepared.region = region;
                 node.prepared.replaces = Some(ReplacedHeader::Header(
                     analysis.reconstruction_source(self, addr)?,
@@ -888,11 +857,7 @@ impl WriteEngine {
             }
         }
 
-        Ok(GroupHeaders {
-            keys,
-            superseded_addrs,
-            children,
-        })
+        Ok(GroupHeaders { keys, children })
     }
     fn prepare_tree_references(
         &self,
@@ -905,11 +870,7 @@ impl WriteEngine {
         counts: Option<&CountedPreparation>,
         analysis: &mut AnalysisPhase<'_>,
     ) -> Result<TreeReferences, Error> {
-        let GroupHeaders {
-            keys,
-            superseded_addrs: _,
-            children,
-        } = headers;
+        let GroupHeaders { keys, children } = headers;
         let datasets_by_group = group_by_parent(
             staged
                 .datasets()
@@ -972,19 +933,6 @@ impl WriteEngine {
             edit::screen_resolved_references(&entry.op.dt, entry.op.raw(), &for_supplied)?;
         }
 
-        let invalidates_reference_proof = staged.datasets().iter().any(|(_, fd)| {
-            datatype::datatype_holds_object_address(&fd.dt)
-                || fd
-                    .attrs
-                    .iter()
-                    .any(|a| datatype::datatype_holds_object_address(&a.datatype))
-        }) || staged
-            .writes()
-            .iter()
-            .any(|entry| datatype::datatype_holds_object_address(&entry.op.dt))
-            || !staged.copies().is_empty()
-            || !staged.cross_copies().is_empty();
-
         let references = Self::prepare_reference_targets(
             keys,
             &datasets_by_group,
@@ -1007,7 +955,6 @@ impl WriteEngine {
                 Cow::Owned(retirement) => retirement,
             },
             references,
-            invalidates_reference_proof,
         })
     }
     /// Prepares destination records and selects storage for each final link set.
@@ -1111,15 +1058,11 @@ impl WriteEngine {
 }
 
 impl WriteEngine {
-    /// Proves that a non-persistent PAGE commit can publish without patching stored references.
-    ///
-    /// Checks the existing tree and prospective attribute storage before consuming staged edits.
+    /// Checks prospective staged datatypes and attribute storage before consuming staged edits.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::EditUnsupported`] for object references, unsupported attribute storage,
-    /// or an incomplete reference inspection. Returns address-resolution and object-header record
-    /// errors from [`prove_free_of_references`](crate::reference_patch::prove_free_of_references).
+    /// Returns [`Error::EditUnsupported`] for object references or unsupported attribute storage.
     pub(in crate::edit) fn preflight_fresh_pages(
         &self,
         staged: &StagedEdits,
@@ -1133,8 +1076,6 @@ impl WriteEngine {
                     .iter()
                     .any(|attr| datatype::datatype_holds_object_address(&attr.datatype))
         });
-        // Same-file copies come from the tree checked below. Cross-file copies reject file
-        // addresses when staged, so their datatypes cannot add object references.
         if unsupported_dataset
             || staged
                 .writes()
@@ -1156,12 +1097,6 @@ impl WriteEngine {
                         )
                     })
             })
-            || !crate::reference_patch::prove_free_of_references(
-                &self.opened_source(),
-                self.context.superblock(),
-                self.context.widths(),
-                MAX_LINK_GRAPH_NODES,
-            )?
         {
             return Err(Error::EditUnsupported(
                 "staged edits of PAGE files without persisted free space require a complete \

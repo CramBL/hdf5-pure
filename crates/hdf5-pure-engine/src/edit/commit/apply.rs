@@ -96,7 +96,6 @@ impl WriteEngine {
         } = tree;
         let GroupHeaders {
             keys: order,
-            superseded_addrs,
             mut children,
         } = headers;
         let StagedApply {
@@ -129,7 +128,6 @@ impl WriteEngine {
         let mut tail_allocations = Vec::new();
         let base = self.context.address_map();
         let mut path_addr: BTreeMap<ObjectPathBuf, ObjectId> = BTreeMap::new();
-        let mut relocations: BTreeMap<ObjectId, ObjectId> = BTreeMap::new();
         for key in &order {
             let PreparedGroup {
                 mut region,
@@ -215,11 +213,10 @@ impl WriteEngine {
 
             for RelocatedDataset {
                 link: _,
-                source,
+                source: _,
                 mut write,
             } in writes
             {
-                let old_header = source.object();
                 let tail_allocation = if let MovingWrite::AppendedChunks {
                     old_tail_allocation,
                     ..
@@ -232,7 +229,6 @@ impl WriteEngine {
                 let new_header = self.write_moving(overwrites, write)?;
                 tail_allocations.extend(tail_allocation);
                 patches.patch_next(base.to_stored(new_header.header_address())?)?;
-                relocations.insert(old_header, new_header);
             }
 
             for child in group_children {
@@ -260,12 +256,6 @@ impl WriteEngine {
 
         self.apply_inplace_writes(overwrites, inplace_writes)?;
 
-        for (path, old) in superseded_addrs {
-            let &new = path_addr.get(&path).ok_or_else(|| {
-                FormatError::Internal("a superseded group has no successful placement".into())
-            })?;
-            relocations.insert(old, new);
-        }
         let new_root = path_addr[&ObjectPathBuf::root()];
         let counts = match counts {
             Some(PreparedTreeCounts::Complete(protected)) => Some(protected),
@@ -281,7 +271,6 @@ impl WriteEngine {
             counts,
             retirement: RootRetirement::new(new_root.header_address(), tail_allocations),
             freed: to_free,
-            relocations,
         })
     }
     /// Enumerates storage superseded by prepared group and dataset replacements.

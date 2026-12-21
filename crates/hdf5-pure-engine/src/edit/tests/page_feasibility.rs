@@ -521,28 +521,6 @@ fn staged_commits_preserve_preexisting_bytes_outside_the_superblock(
     );
 }
 
-#[test]
-fn reference_updates_are_rejected_before_publication() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("references.h5");
-    let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(FileSpaceSettings::page());
-    let group = builder.create_group("group");
-    builder.add_group(group.finish());
-    builder
-        .create_dataset("references")
-        .with_path_references(&["group"]);
-    builder.write(&path).unwrap();
-    let original = fs::read(&path).unwrap();
-    let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
-    stage_byte_dataset(&mut engine, "added", 9);
-    assert_preflight_rejection(&mut engine);
-    drop(engine);
-    assert_eq!(fs::read(&path).unwrap(), original);
-    let file = File::open(&path).unwrap();
-    assert_eq!(file.root().datasets().unwrap(), ["references"]);
-}
-
 #[rstest]
 #[case::reference_dataset(PendingPageEdit::Reference)]
 #[case::dense_dataset(PendingPageEdit::DenseDataset)]

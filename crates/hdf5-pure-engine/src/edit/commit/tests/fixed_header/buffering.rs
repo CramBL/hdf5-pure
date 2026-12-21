@@ -238,9 +238,9 @@ fn on_close_defers_freed_extents_and_auto_syncs_at_the_deferred_limit() {
 }
 
 #[test]
-fn switched_writes_invalidate_metadata_cache_and_clear_proved_free_of_references() {
+fn switched_writes_invalidate_metadata_cache() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("cache_and_ref_flag.h5");
+    let path = dir.path().join("cache_invalidation.h5");
     build_fixture(&path, FixtureKind::NonPersistentFsmAggr, 256);
     let slot = dataset_data_range(&path, "slot");
 
@@ -271,7 +271,6 @@ fn switched_writes_invalidate_metadata_cache_and_clear_proved_free_of_references
     let stats_before = engine.image.metadata_cache_stats().unwrap();
     assert_eq!(stats_before.hits(), 1);
 
-    engine.proved_free_of_references = true;
     let switch_offset = PhysicalAddress::new(cached_offset + 16);
     let updated_slice = vec![0xFEu8; 16];
     engine
@@ -286,7 +285,6 @@ fn switched_writes_invalidate_metadata_cache_and_clear_proved_free_of_references
         })
         .unwrap();
 
-    assert!(!engine.proved_free_of_references);
     let after_switch = engine
         .image
         .read_metadata(cached_offset, cached_len)
@@ -297,31 +295,6 @@ fn switched_writes_invalidate_metadata_cache_and_clear_proved_free_of_references
     assert_eq!(after_switch, expected);
     let stats_after = engine.image.metadata_cache_stats().unwrap();
     assert!(stats_after.misses() > stats_before.misses());
-
-    engine.proved_free_of_references = true;
-    let available_len = engine.image.len();
-    let out_of_bounds = PhysicalAddress::new(available_len + 64);
-    let err = engine
-        .execute_fixed_header_commit(|_| {
-            Ok(FixedHeaderSwitches {
-                object_and_link_switches: vec![LiveWrite::new(out_of_bounds, vec![0x01; 8])?],
-                ..FixedHeaderSwitches::default()
-            })
-        })
-        .unwrap_err();
-    let Error::Format(FormatError::UnexpectedSourceEof {
-        expected,
-        available,
-    }) = err
-    else {
-        panic!("expected UnexpectedSourceEof, got {err:?}");
-    };
-    assert_eq!(expected, available_len + 72);
-    assert_eq!(available, available_len);
-    assert!(
-        engine.proved_free_of_references,
-        "pre-mutation rollback must restore proved_free_of_references"
-    );
     drop(engine);
 }
 

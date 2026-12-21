@@ -1095,7 +1095,7 @@ fn attribute_cycles_preserve_values_identity_and_reusable_storage(
 }
 
 #[rstest]
-fn compact_reversion_preserves_references_and_rejects_dense_promotion(
+fn compact_reversion_and_dense_promotion_preserve_object_references(
     #[values(Owner::Root, Owner::Group, Owner::Dataset)] owner: Owner,
     #[values(Session::Fsm, Session::Page, Session::UserblockPage)] session: Session,
 ) {
@@ -1137,59 +1137,105 @@ fn compact_reversion_preserves_references_and_rejects_dense_promotion(
             .map(|(name, value)| (name.clone(), value.pure()))
             .collect()
     );
-    let before = std::fs::read(&path).unwrap();
+    assert_native_object_reference_state(&path, owner, &values, 0);
+
     {
-        let native = libhdf5::File::open(&path).unwrap();
-        let location = owner.location(&native);
-        let mut names: Vec<_> = values
-            .keys()
-            .cloned()
-            .chain(["object_reference".into()])
-            .collect();
-        names.sort();
-        assert_eq!(location.attr_names().unwrap(), names);
-        assert_native_values(&native, &location, &values);
+        let file = File::open_rw(&path).unwrap();
+        for index in 0..11 {
+            owner.set_attribute(&file, &format!("promoted{index:02}"), AttrValue::I64(index));
+        }
+        file.commit().unwrap();
+        file.close().unwrap();
+    }
+    assert_eq!(
+        inspect_storage(&path, owner, true, AttrCreationOrder::Indexed, 45),
+        Some((32, 24))
+    );
+    let mut expected_pure: BTreeMap<_, _> = values
+        .iter()
+        .map(|(name, value)| (name.clone(), value.pure()))
+        .collect();
+    for index in 0..11 {
+        expected_pure.insert(format!("promoted{index:02}"), AttrValue::I64(index));
+    }
+    assert_eq!(owner.attributes(&File::open(&path).unwrap()), expected_pure);
+    assert_native_object_reference_state(&path, owner, &values, 11);
+}
+
+fn assert_native_object_reference_state(
+    path: &Path,
+    owner: Owner,
+    values: &BTreeMap<String, Value>,
+    promoted: usize,
+) {
+    let native = libhdf5::File::open(path).unwrap();
+    let location = owner.location(&native);
+    let mut names: Vec<_> = values
+        .keys()
+        .cloned()
+        .chain(["object_reference".into()])
+        .chain((0..promoted).map(|index| format!("promoted{index:02}")))
+        .collect();
+    names.sort();
+    assert_eq!(location.attr_names().unwrap(), names);
+    assert_native_values(&native, &location, values);
+    assert_eq!(
+        location
+            .attr_info("object_reference")
+            .unwrap()
+            .creation_order,
+        Some(33)
+    );
+    assert_eq!(
+        location
+            .attr_by_index(
+                libhdf5::IndexType::CreationOrder,
+                libhdf5::IterationOrder::Increasing,
+                u64::try_from(values.len()).unwrap(),
+            )
+            .unwrap()
+            .name(),
+        "object_reference"
+    );
+    let references = location
+        .attr("object_reference")
+        .unwrap()
+        .read_raw::<ObjectReference1>()
+        .unwrap();
+    assert_eq!(references.len(), 1);
+    let ReferencedObject::Dataset(dataset) = references[0].dereference(&native).unwrap() else {
+        panic!("expected a dataset reference");
+    };
+    assert_eq!(
+        dataset.loc_info().unwrap().token,
+        native.loc_info_by_name("payload").unwrap().token
+    );
+    assert_eq!(dataset.read_raw::<i32>().unwrap(), [7, 11]);
+    for index in 0..promoted {
+        let name = format!("promoted{index:02}");
+        assert_eq!(
+            location.attr(&name).unwrap().read_scalar::<i64>().unwrap(),
+            i64::try_from(index).unwrap()
+        );
+        assert_eq!(
+            location.attr_info(&name).unwrap().creation_order,
+            Some(34 + u32::try_from(index).unwrap())
+        );
         assert_eq!(
             location
-                .attr_info("object_reference")
+                .attr_by_index(
+                    libhdf5::IndexType::CreationOrder,
+                    libhdf5::IterationOrder::Increasing,
+                    u64::try_from(values.len() + 1 + index).unwrap(),
+                )
                 .unwrap()
-                .creation_order,
-            Some(33)
-        );
-        let references = location
-            .attr("object_reference")
-            .unwrap()
-            .read_raw::<ObjectReference1>()
-            .unwrap();
-        assert_eq!(references.len(), 1);
-        let ReferencedObject::Dataset(dataset) = references[0].dereference(&native).unwrap() else {
-            panic!("expected a dataset reference");
-        };
-        assert_eq!(
-            dataset.loc_info().unwrap().token,
-            native.loc_info_by_name("payload").unwrap().token
-        );
-        assert_eq!(dataset.read_raw::<i32>().unwrap(), [7, 11]);
-        drop(dataset);
-        drop(location);
-        native.close().unwrap();
-    }
-    let file = File::open_rw(&path).unwrap();
-    for index in 0..11 {
-        owner.set_attribute(
-            &file,
-            &format!("would_promote{index:02}"),
-            AttrValue::I64(index),
+                .name(),
+            name
         );
     }
-    let error = file.commit().unwrap_err();
-    assert!(
-        matches!(error, Error::EditUnsupported(reason) if reason == REFERENCE_PROMOTION_ERROR),
-        "{error:?}"
-    );
-    assert!(!file.has_staged_edits());
-    drop(file);
-    assert_eq!(std::fs::read(path).unwrap(), before);
+    drop(dataset);
+    drop(location);
+    native.close().unwrap();
 }
 
 #[rstest]
@@ -1268,7 +1314,6 @@ fn shared_attributes_reject_edits_without_changing_file_bytes(#[case] dense: boo
     native.close().unwrap();
 }
 
-const REFERENCE_PROMOTION_ERROR: &str = "an attribute holding an object reference cannot be moved to dense (fractal-heap) storage, where a later commit could no longer repoint it when its target moves; keep this object within compact attribute storage";
 const SHARED_ELEMENTS: usize = 8_192;
 
 #[derive(Clone, Copy, Debug)]

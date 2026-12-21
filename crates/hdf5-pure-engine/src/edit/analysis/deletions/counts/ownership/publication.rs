@@ -2,7 +2,6 @@
 //!
 //! Source freshness and count authority require separate evidence.
 
-use alloc::collections::BTreeMap;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::cmp::Ordering;
@@ -22,7 +21,6 @@ use hdf5_pure_format::__private::ObjectReferenceCount;
 use hdf5_pure_format::__private::ObjectReferenceCountUpdate;
 use hdf5_pure_metadata::__private::AddressMap;
 use hdf5_pure_metadata::__private::ImageFormat;
-use hdf5_pure_metadata::__private::ObjectId;
 
 use super::CountProtectionError;
 use super::ProtectedCount;
@@ -129,10 +127,7 @@ impl CountPublicationBounds<'_> {
     /// Returns [`Error::EditUnsupported`] for changed count fields or conflicting original
     /// allocations. Returns [`Error::CommitPartiallyApplied`] if restoring count writes fails.
     /// Other count-preparation, publication, protection, and journal errors propagate.
-    pub(in crate::edit) fn with_ordered_counts(
-        self,
-        relocations: BTreeMap<ObjectId, ObjectId>,
-    ) -> Result<(), Error> {
+    pub(in crate::edit) fn with_ordered_counts(self) -> Result<(), Error> {
         let Self { phase } = self;
         let CountPublicationPhase {
             engine,
@@ -140,7 +135,7 @@ impl CountPublicationBounds<'_> {
             retirement,
         } = phase;
         if counts.updates().is_empty() {
-            return engine.publish_pending_tree(retirement, relocations, |_| Ok(()));
+            return engine.publish_pending_tree(retirement, |_| Ok(()));
         }
         let increases = counts.current_updates(engine, Ordering::Greater)?;
         for update in &increases {
@@ -149,7 +144,7 @@ impl CountPublicationBounds<'_> {
             }
         }
         let root = retirement.root;
-        engine.publish_pending_tree(retirement, relocations, |published| {
+        engine.publish_pending_tree(retirement, |published| {
             let scope = CountWriteScope::after_publication(published, root, &counts)?;
             let decreases = scope.counts.current_updates(scope.engine, Ordering::Less)?;
             let result = JournalScope::run(scope.engine, |journal| {

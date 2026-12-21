@@ -9,7 +9,6 @@ use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::FilterId;
-use hdf5_pure_core::FormatError;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::MessageType;
@@ -672,23 +671,12 @@ fn legacy_reference_copy(widths: FormatWidths, site: ReferenceSite) {
     let edited = File::open_rw(&path).unwrap();
     assert_reference_attribute_storage(&edited, &before, site);
     edited.copy("target", "copied").unwrap();
-    if offsets == OffsetWidth::Eight {
-        edited.commit().unwrap();
-        assert_eq!(
-            edited.dataset("copied").unwrap().read::<u32>().unwrap(),
-            [7]
-        );
-        edited.close().unwrap();
-    } else {
-        let error = edited.commit().unwrap_err();
-        assert!(
-            matches!(error, Error::Format(FormatError::ReferenceWidthUnsupported { offset_size }) if offset_size == offsets.get()),
-            "{error:?}"
-        );
-        assert_eq!(edited.disk_bytes().unwrap(), before);
-        drop(edited);
-        assert_eq!(std::fs::read(&path).unwrap(), before);
-    }
+    edited.commit().unwrap();
+    assert_eq!(
+        edited.dataset("copied").unwrap().read::<u32>().unwrap(),
+        [7]
+    );
+    edited.close().unwrap();
     object_copy::assert_legacy_reference(&path, site, 7);
     directory.close().unwrap();
 }

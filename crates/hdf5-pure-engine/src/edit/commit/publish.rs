@@ -4,7 +4,6 @@
 //! precede truncation and stored-reference updates. Durability follows [`SyncPolicy`].
 //! The editor writes original count increases before publication and decreases after it.
 
-use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -31,7 +30,6 @@ use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::Superblock;
 use hdf5_pure_core::SuperblockVersion;
 use hdf5_pure_format::__private::FormatWidths;
-use hdf5_pure_metadata::__private::ObjectId;
 
 use super::{PublicationPurpose, PublicationState};
 use crate::edit::SyncPolicy;
@@ -40,8 +38,8 @@ use crate::edit::context::{EncodedSuperblock, SuperblockPublication};
 use crate::edit::free_snapshot::{FlatProjection, FlatTailLayout};
 use crate::edit::object_header;
 use crate::edit::retirement::{PendingRootFrees, RootRetirement};
-use crate::edit::{MAX_LINK_GRAPH_NODES, TailPlacement, WriteEngine};
 use crate::edit::{PersistState, paged_persistence};
+use crate::edit::{TailPlacement, WriteEngine};
 use crate::error::{Error, FormatError};
 use crate::file_space_info::{self, NUM_FILE_FSM_MANAGERS};
 use crate::free_space_manager::EncodedManager;
@@ -91,7 +89,7 @@ impl PagePublicationSuperblocks {
     }
 }
 
-/// Stores the root and address changes after replacement objects have been written.
+/// Stores the root and reclaimed extents after replacement objects have been written.
 pub(super) struct AppliedTree {
     /// Checked updates to original count fields outside reconstructed objects.
     pub(super) counts: Option<ProtectedCounts>,
@@ -99,15 +97,11 @@ pub(super) struct AppliedTree {
     pub(super) retirement: RootRetirement,
     /// Physical spans eligible for release when the root is published.
     pub(super) freed: Vec<(FileRange, FreeClass)>,
-    /// Superseded and replacement object identities for stored-reference updates.
-    pub(super) relocations: BTreeMap<ObjectId, ObjectId>,
 }
 
 impl WriteEngine {
     /// Publishes a written tree through the session's persistent or non-persistent path.
     ///
-    /// Stored-reference updates run after root publication. Non-persistent PAGE commits require
-    /// a tree proved free of object references and retain superseded storage.
     /// For checked count updates, the editor journals increases before publication and decreases
     /// after it, preserving complete original header allocations that contain updated counts.
     /// For non-persistent commits without paging, the publisher restores allocation state saved
@@ -116,14 +110,13 @@ impl WriteEngine {
     ///
     /// # Errors
     ///
-    /// Returns the count-preparation, count-write, publication, reference-update, or
-    /// root-reclamation error. Errors after publication leave rollback disabled.
+    /// Returns the count-preparation, count-write, or publication error. Errors after publication
+    /// leave rollback disabled.
     pub(super) fn publish_tree(&mut self, tree: AppliedTree) -> Result<(), Error> {
         let AppliedTree {
             counts,
             retirement,
             freed,
-            relocations,
         } = tree;
         let pending = retirement.into_pending_frees(freed, self.image.len());
         match counts {
@@ -132,16 +125,15 @@ impl WriteEngine {
                 counts
                     .before_publication(self, pending)?
                     .at_end(end)?
-                    .with_ordered_counts(relocations)
+                    .with_ordered_counts()
             }
-            None => self.publish_pending_tree(pending, relocations, |_| Ok(())),
+            None => self.publish_pending_tree(pending, |_| Ok(())),
         }
     }
 
     pub(in crate::edit) fn publish_pending_tree<T>(
         &mut self,
         pending: PendingRootFrees,
-        relocations: BTreeMap<ObjectId, ObjectId>,
         complete: impl FnOnce(PublishedTree<'_>) -> Result<T, Error>,
     ) -> Result<T, Error> {
         let PendingRootFrees {
@@ -151,7 +143,6 @@ impl WriteEngine {
         let to_free = batch.into_stored(self.context.address_map())?;
         if self.persist.is_some() {
             self.commit_persisting_releasing_reserve(new_root, to_free)?;
-            self.repoint_stored_references(&relocations)?;
             return complete(PublishedTree::new(self, new_root)?);
         }
 
@@ -164,7 +155,6 @@ impl WriteEngine {
         if self.sync_policy == SyncPolicy::OnClose {
             self.publish_nonpersisting(new_root, None)?;
             self.space.defer_freed_batch(to_free);
-            self.repoint_stored_references(&relocations)?;
             return complete(PublishedTree::new(self, new_root)?);
         }
 
@@ -183,7 +173,6 @@ impl WriteEngine {
             self.restore_free(snapshot);
         }
         publication?;
-        self.repoint_stored_references(&relocations)?;
         complete(PublishedTree::new(self, new_root)?)
     }
 
@@ -410,43 +399,6 @@ impl WriteEngine {
             .release_freed(eoa, to_free.into_iter().map(|(extent, _)| extent))
             .map(|cut| self.context.address_map().to_physical(cut))
             .transpose()
-    }
-
-    /// Repoints stored references to object headers relocated by this commit.
-    ///
-    /// The caller publishes the replacement root first so the reference walk reads the
-    /// committed tree. The writes end with a barrier under [`SyncPolicy`]. A failure between
-    /// publication and that barrier can leave stale references in the committed tree.
-    ///
-    /// The walk is bounded by [`MAX_LINK_GRAPH_NODES`] and skipped after the tree has been
-    /// proved free of object references.
-    ///
-    /// # Errors
-    ///
-    /// Returns the reference-planning, write, or barrier error.
-    pub(in crate::edit::commit) fn repoint_stored_references(
-        &mut self,
-        relocations: &BTreeMap<ObjectId, ObjectId>,
-    ) -> Result<(), Error> {
-        if self.proved_free_of_references {
-            return Ok(());
-        }
-        let plan = crate::reference_patch::plan(
-            &self.opened_source(),
-            self.context.superblock(),
-            self.context.widths(),
-            relocations,
-            MAX_LINK_GRAPH_NODES,
-        )?;
-        // Cache only a complete proof that the tree contains no object references.
-        if plan.proved_free_of_references() {
-            self.proved_free_of_references = true;
-        }
-        if plan.is_empty() {
-            return Ok(());
-        }
-        plan.apply(self)?;
-        self.barrier()
     }
 
     /// Publishes `new_root` with replacement persistent free-space metadata.

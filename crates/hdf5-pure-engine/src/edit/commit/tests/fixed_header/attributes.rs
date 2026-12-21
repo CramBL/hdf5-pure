@@ -131,7 +131,6 @@ fn option_a_attribute_commit_performs_zero_allocations_and_one_single_sector_wri
     assert_eq!(engine.space.reused_allocations(), reused_before);
     assert_eq!(engine.staged_generation(), gen_before + 1);
     assert!(!engine.has_staged_edits());
-    assert!(!engine.proved_free_of_references);
 
     let sync_count = support::sync_event_indices(&recording, Synchronization::All).len();
     match policy {
@@ -827,41 +826,8 @@ fn attribute_commit_relocates_undersized_v2_keeps_v1_fixed_and_falls_back_for_mi
 }
 
 #[test]
-fn attribute_commit_clears_reference_proof_so_subsequent_legacy_commit_repoints_references() {
+fn fixed_header_attribute_edit_preserves_stored_object_references_across_commits() {
     let dir = tempfile::tempdir().unwrap();
-    let narrow_path = dir.path().join("narrow_proof.h5");
-    let mut narrow_builder = FileBuilder::new();
-    narrow_builder.with_offset_width(OffsetWidth::Four);
-    narrow_builder.with_libver_bounds(LibVer::V110, LibVer::V114);
-    narrow_builder
-        .create_dataset("target")
-        .with_data::<i32>(&[1, 2, 3])
-        .set_attr("tag", AttrValue::I32(1));
-    narrow_builder.write(&narrow_path).unwrap();
-
-    let mut narrow_engine = support::open_engine(
-        &narrow_path,
-        SyncPolicy::Always,
-        None,
-        MetadataCacheConfig::disabled(),
-    );
-    narrow_engine
-        .copy(
-            &ObjectPathBuf::parse("target"),
-            &ObjectPathBuf::parse("seed_copy"),
-        )
-        .unwrap();
-    narrow_engine.commit().unwrap();
-    assert!(narrow_engine.proved_free_of_references);
-
-    narrow_engine
-        .set_dataset_attr(&ObjectPathBuf::parse("target"), "tag", AttrValue::I32(2))
-        .unwrap();
-    narrow_engine.commit().unwrap();
-    assert!(!narrow_engine.proved_free_of_references);
-    narrow_engine.close_session(false).unwrap();
-    drop(narrow_engine);
-
     let path = dir.path().join("coexistence_refs.h5");
     let mut builder = FileBuilder::new();
     builder.with_libver_bounds(LibVer::V110, LibVer::V114);
@@ -887,7 +853,6 @@ fn attribute_commit_clears_reference_proof_so_subsequent_legacy_commit_repoints_
         .unwrap();
     engine.commit().unwrap();
     assert_eq!(resolve_physical(&engine, "target"), target_addr_before);
-    assert!(!engine.proved_free_of_references);
 
     engine
         .create_group(&ObjectPathBuf::parse("later_group"))
