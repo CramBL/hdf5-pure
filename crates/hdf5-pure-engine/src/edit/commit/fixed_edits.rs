@@ -51,6 +51,7 @@ use crate::edit::object_header::fixed_v2_counts::{
     PreparedV2ObjectRevision, V2ObjectRevisionPlan, V2ObjectRevisionSpec, V2ReferenceCountError,
 };
 use crate::edit::object_header::{self, ObjectHeaderChunks, OhRegion, TimestampUpdate};
+use crate::edit::reclaim;
 use crate::edit::staging::{StagedEdits, StagedFixedPayloads};
 use crate::edit::{
     AppendBuilder, REFERENCE_INTO_RECLAIMED_SPACE, REFERENCE_TO_A_MOVED_OBJECT, UNDEF, WriteEngine,
@@ -2290,40 +2291,45 @@ impl WriteEngine {
         let new_dataspace_body = inspection.new_dataspace_body(widths, new_dim)?;
         let placeholder = inspection.placeholder_layout(widths, &index)?;
 
-        let kept_ranges: Vec<FileRange> = kept_chunks
+        let kept_ranges = kept_chunks
             .iter()
-            .filter_map(|chunk| {
+            .map(|chunk| {
                 FileRange::new(base.to_physical(chunk.address).ok()?, chunk.stored_size).ok()
             })
-            .collect();
-        let old_tail_range = partial_tail.as_ref().and_then(|tail| {
-            let range = tail.allocation.range();
-            (range.end().get() <= self.image.len()
-                && !chunks.any_span_overlaps(range)
-                && !kept_ranges.iter().any(|kept| kept.overlaps(range)))
-            .then_some(range)
-        });
+            .collect::<Option<Vec<_>>>();
         let mut old_storage_spans = Vec::new();
-        if let Some(index_spans) = self.chunked_index_spans_for_layout(inspection.layout())
-            && index_spans.iter().all(|range| {
-                !chunks.any_span_overlaps(*range)
-                    && !kept_ranges.iter().any(|kept| kept.overlaps(*range))
-                    && old_tail_range.is_none_or(|tail| !tail.overlaps(*range))
-            })
-        {
-            let mut data_ranges = kept_ranges;
-            if let Some(tail) = old_tail_range {
-                data_ranges.push(tail);
+        if let Some(kept_ranges) = kept_ranges {
+            let old_tail_range = partial_tail.as_ref().and_then(|tail| {
+                let range = tail.allocation.range();
+                (range.end().get() <= self.image.len()
+                    && !chunks.any_span_overlaps(range)
+                    && !kept_ranges.iter().any(|kept| kept.overlaps(range)))
+                .then_some(range)
+            });
+            if let Some(index_spans) = self.chunked_index_spans_for_layout(inspection.layout())
+                && index_spans
+                    .iter()
+                    .all(|range| !chunks.any_span_overlaps(*range))
+                && !kept_ranges
+                    .iter()
+                    .any(|kept| reclaim::any_sorted_range_overlaps(&index_spans, *kept))
+                && old_tail_range
+                    .is_none_or(|tail| !reclaim::any_sorted_range_overlaps(&index_spans, tail))
+            {
+                let mut data_ranges = kept_ranges;
+                if let Some(tail) = old_tail_range {
+                    data_ranges.push(tail);
+                }
+                self.collect_chunk_index_free_spans(
+                    &data_ranges,
+                    index_spans,
+                    FreeClass::Dead,
+                    &mut old_storage_spans,
+                );
             }
-            self.collect_chunk_index_free_spans(
-                &data_ranges,
-                index_spans,
-                FreeClass::Dead,
-                &mut old_storage_spans,
-            );
-        }
-        if let Some(tail) = old_tail_range {
-            old_storage_spans.push((tail, FreeClass::Page(PageType::Raw)));
+            if let Some(tail) = old_tail_range {
+                old_storage_spans.push((tail, FreeClass::Page(PageType::Raw)));
+            }
         }
 
         let flags = inspection.flags();
