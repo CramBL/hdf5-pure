@@ -153,7 +153,7 @@ fn single_chunk_plans_reject_changed_fields_before_allocating(#[case] stale: Sta
     match stale {
         Stale::Width => store.widths.lengths = LengthWidth::Four,
         Stale::Dimension => {
-            store.data[usize::try_from(index.geometry.dimension.field.start().get()).unwrap()] = 2
+            store.data[usize::try_from(index.geometry.dimension.field_start().get()).unwrap()] = 2
         }
         Stale::Reference => {
             let walk =

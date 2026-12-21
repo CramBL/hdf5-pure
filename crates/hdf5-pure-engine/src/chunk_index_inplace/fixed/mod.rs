@@ -252,8 +252,8 @@ impl FixedIndex {
             session: self.session.clone(),
             widths: geometry.widths,
             base: file.address_map().effective_base(),
-            owner: self.reference.field,
-            dimension_owner: geometry.dimension.field,
+            owner: self.reference.field_range(),
+            dimension_owner: geometry.dimension.field_range(),
             current_dimension: geometry.current_dim,
             header: self.header,
             address: self.address,
@@ -306,8 +306,8 @@ impl FixedIndex {
             ));
         }
         if base != file.address_map().effective_base()
-            || owner != self.reference.field
-            || dimension_owner != self.geometry.dimension.field
+            || owner != self.reference.field_range()
+            || dimension_owner != self.geometry.dimension.field_range()
         {
             return Err(Error::AppendUnsupported(
                 "append plan refers to a different chunk index",
@@ -403,7 +403,7 @@ impl FixedIndex {
         let expected = self.field.encode(self.address)?;
         let mut actual = [0; 8];
         let length = expected.as_bytes().len();
-        file.read_into(self.reference.field.start(), &mut actual[..length])?;
+        file.read_into(self.reference.field_start(), &mut actual[..length])?;
         if &actual[..length] != expected.as_bytes() {
             return Err(Error::AppendUnsupported(
                 "chunk reference changed after append planning",
@@ -427,7 +427,7 @@ impl FixedIndex {
             self.geometry.widths.lengths,
         )?;
         let length = usize::from(self.geometry.widths.lengths.get());
-        file.read_into(self.geometry.dimension.field.start(), &mut actual[..length])?;
+        file.read_into(self.geometry.dimension.field_start(), &mut actual[..length])?;
         if actual[..length] != expected[..length] {
             return Err(Error::AppendUnsupported(
                 "dataspace extent changed after append planning",
