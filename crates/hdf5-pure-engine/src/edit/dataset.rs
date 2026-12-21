@@ -2348,17 +2348,26 @@ impl OverwriteHeaderInspection {
         if self.dataspace.space_type() != overwrite.ds.space_type()
             || self.dataspace.dimensions() != overwrite.ds.dimensions()
         {
-            return Err(Error::EditUnsupported(
-                "write_dataset shape does not match the on-disk dataset (overwrite, not reshape)",
-            ));
+            return Err(Error::EditUnsupported(OVERWRITE_SHAPE_MISMATCH));
         }
         Ok(())
     }
 
-    pub(super) fn require_datatype_compatible(
+    pub(super) fn require_compatible_with_dim(
         &self,
         overwrite: &ValueOverwrite,
+        current_dim: u64,
     ) -> Result<(), Error> {
+        self.require_datatype_compatible(overwrite)?;
+        if overwrite.ds.space_type() != DataspaceType::Simple
+            || overwrite.ds.dimensions() != [current_dim]
+        {
+            return Err(Error::EditUnsupported(OVERWRITE_SHAPE_MISMATCH));
+        }
+        Ok(())
+    }
+
+    fn require_datatype_compatible(&self, overwrite: &ValueOverwrite) -> Result<(), Error> {
         if !overwrite_datatypes_match(&self.datatype, &overwrite.dt) {
             return Err(Error::EditUnsupported(
                 "write_dataset datatype does not match the on-disk dataset (overwrite, not retype)",
@@ -2673,6 +2682,9 @@ impl ChunkProvider for PreparedChunkProvider<'_> {
         Ok(())
     }
 }
+
+const OVERWRITE_SHAPE_MISMATCH: &str =
+    "dataset overwrite shape does not match the on-disk dataset (overwrite, not reshape)";
 
 #[cfg(test)]
 #[cfg(feature = "std")]
