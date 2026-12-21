@@ -7,9 +7,9 @@ use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_space::__private::FreeClass;
 
 use crate::edit::WriteEngine;
+use crate::edit::object_header::ObjectHeaderChunks;
 use crate::edit::object_header::fixed_v2_counts::V2ReferenceCountError;
-use crate::edit::object_header::{OhChunk, OhRegion, reference_count};
-use crate::edit::reclaim::DyingV2Object;
+use crate::edit::reclaim::DyingObject;
 use crate::error::Error;
 
 pub(in crate::edit::commit) enum DeletionWorklistOutcome {
@@ -20,12 +20,13 @@ pub(in crate::edit::commit) enum DeletionWorklistOutcome {
 pub(in crate::edit::commit) struct PlannedDeletions {
     pub(in crate::edit::commit) dying_objects: BTreeSet<PhysicalAddress>,
     pub(in crate::edit::commit) dying_spans: Vec<(FileRange, FreeClass)>,
-    pub(in crate::edit::commit) surviving_decrements: Vec<(PhysicalAddress, u32, Vec<OhChunk>)>,
+    pub(in crate::edit::commit) surviving_decrements:
+        Vec<(PhysicalAddress, u32, ObjectHeaderChunks)>,
 }
 
 enum NodeState {
     Expanded,
-    Live(Vec<OhChunk>),
+    Live(ObjectHeaderChunks),
 }
 
 struct WorklistNode {
@@ -41,7 +42,7 @@ pub(in crate::edit::commit) fn plan_deleted_subtrees<'a>(
     initial_targets: &[PhysicalAddress],
     stage_3a_increments: &BTreeMap<PhysicalAddress, u32>,
     is_edited: impl Fn(PhysicalAddress) -> bool,
-    cached_chunks: impl Fn(PhysicalAddress) -> Option<&'a [OhChunk]>,
+    cached_chunks: impl Fn(PhysicalAddress) -> Option<&'a ObjectHeaderChunks>,
 ) -> Result<DeletionWorklistOutcome, Error> {
     let widths = engine.context.widths();
     let mut nodes: BTreeMap<PhysicalAddress, WorklistNode> = BTreeMap::new();
@@ -79,12 +80,12 @@ pub(in crate::edit::commit) fn plan_deleted_subtrees<'a>(
         else {
             continue;
         };
-        let region = OhRegion::from_chunks(&chunks, widths)?;
-        match engine.collect_dying_v2_object_storage(&chunks, &region)? {
-            DyingV2Object::SymbolTable => {
+        let region = chunks.to_region(widths)?;
+        match engine.collect_dying_object_storage(&chunks, &region)? {
+            DyingObject::SymbolTable => {
                 return Ok(DeletionWorklistOutcome::FallbackToLegacy);
             }
-            DyingV2Object::Collected {
+            DyingObject::Collected {
                 spans,
                 child_hard_links,
             } => {
@@ -127,7 +128,7 @@ fn decrement_target<'a>(
     engine: &WriteEngine,
     addr: PhysicalAddress,
     stage_3a_increments: &BTreeMap<PhysicalAddress, u32>,
-    cached_chunks: &impl Fn(PhysicalAddress) -> Option<&'a [OhChunk]>,
+    cached_chunks: &impl Fn(PhysicalAddress) -> Option<&'a ObjectHeaderChunks>,
     nodes: &mut BTreeMap<PhysicalAddress, WorklistNode>,
     dying_queue: &mut VecDeque<PhysicalAddress>,
 ) -> Result<bool, Error> {
@@ -135,17 +136,13 @@ fn decrement_target<'a>(
         Entry::Occupied(entry) => entry.into_mut(),
         Entry::Vacant(entry) => {
             let chunks = match cached_chunks(addr) {
-                Some(cached) => cached.to_vec(),
-                None => match engine.read_v2_chunks_or_fallback(addr)? {
+                Some(cached) => cached.clone(),
+                None => match engine.read_fixed_chunks_or_fallback(addr)? {
                     Some(chunks) => chunks,
                     None => return Ok(false),
                 },
             };
-            if super::chunks_have_symbol_table(&chunks)? {
-                return Ok(false);
-            }
-            let stored = reference_count::reference_count_in_chunks(&chunks)
-                .map_err(V2ReferenceCountError::from)?;
+            let stored = chunks.reference_count()?;
             if stored == 0 {
                 return Err(V2ReferenceCountError::ZeroStoredCount.into());
             }

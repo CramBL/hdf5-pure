@@ -292,10 +292,11 @@ impl WriteEngine {
         let mut pos = 0;
         let mut thresholds = GroupPhaseChange::DEFAULT;
         let mut filtered = false;
-        while let Some(record) = region.layout().next_message(region, pos)? {
+        while let Some(record) = region.next_record(pos)? {
             match record.msg_type() {
                 MessageType::GROUP_INFO => {
-                    thresholds = group_links::phase_change(record.body())?;
+                    thresholds =
+                        group_links::phase_change_for_version(region.version(), record.body())?;
                 }
                 MessageType::FILTER_PIPELINE => {
                     filtered |= record.flags().is_shared()
@@ -740,7 +741,7 @@ impl OhRegion {
             LinkNameBuf::new(name).ok_or_else(|| FormatError::InvalidLinkName(name.to_string()))?;
         let mut record = PreparedHardLinkRecord::new(
             self.widths().offsets,
-            self.layout(),
+            self.record_format(),
             name,
             creation_order,
         )?;

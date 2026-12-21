@@ -2462,7 +2462,8 @@ impl<'a> AppendHeaderInspection<'a> {
         };
         if !matches!(
             index,
-            ChunkIndexLayout::ExtensibleArray { .. }
+            ChunkIndexLayout::BTreeV1 { .. }
+                | ChunkIndexLayout::ExtensibleArray { .. }
                 | ChunkIndexLayout::FixedArray { .. }
                 | ChunkIndexLayout::SingleChunk { .. }
         ) {
@@ -2530,6 +2531,16 @@ impl<'a> AppendHeaderInspection<'a> {
 
     pub(super) fn layout(&self) -> &DataLayout {
         &self.layout
+    }
+
+    pub(super) fn uses_v1_btree(&self) -> bool {
+        matches!(
+            self.layout,
+            DataLayout::Chunked {
+                index: ChunkIndexLayout::BTreeV1 { .. },
+                ..
+            }
+        )
     }
 
     pub(super) fn current_dim0(&self) -> u64 {

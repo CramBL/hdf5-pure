@@ -11,18 +11,21 @@ use hdf5_pure_format::__private::{
 use hdf5_pure_metadata::__private::group::v2 as group_v2;
 use hdf5_pure_metadata::__private::{AddressMap, ImageFormat};
 use rstest::rstest;
+use test_util::btree::v1 as btree_v1;
 use test_util::btree::v2 as btree_v2;
 use test_util::checksum;
 use test_util::disk_log::{self, IoEvent};
 use test_util::fractal_heap::Header as FractalHeap;
 use test_util::image::Image;
 use test_util::link_info::{self, CreationIndex, Width as LinkInfoWidth};
+use test_util::local_heap::Segment as LocalHeapSegment;
 use test_util::object_header::v1 as v1_header;
 use test_util::object_header::v2 as v2_header;
 use test_util::object_header::{Message, MessageType as RecordType};
 use test_util::power_loss::{PowerLossConfig, PowerLossTrace};
 use test_util::superblock::v0 as v0_superblock;
 use test_util::superblock::v2 as v2_superblock;
+use test_util::symbol_table;
 use test_util::widths::Widths;
 
 use super::support;
@@ -418,7 +421,7 @@ fn cascading_undersized_child_parent_and_root_all_relocate_in_one_commit() {
 }
 
 #[test]
-fn undersized_v2_child_under_v1_parent_falls_back_to_legacy() {
+fn undersized_v2_child_under_v1_symbol_table_parent_falls_back_to_legacy() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("v1_parent_undersized_child.h5");
     let mut image = Image::new();
@@ -431,11 +434,37 @@ fn undersized_v2_child_under_v1_parent_falls_back_to_legacy() {
     assert!(child_bytes.len() < 31);
     let child_addr = image.append(&child_bytes) as u64;
 
+    let mut heap_segment = LocalHeapSegment::of_names(0, &["", "child"]);
+    heap_segment
+        .bytes
+        .resize(heap_segment.bytes.len().next_multiple_of(8), 0);
+    heap_segment.at = image.append_aligned(&heap_segment.bytes, 8) as u64;
+    let heap_addr = image.append_aligned(&heap_segment.header(Widths::EIGHT), 8) as u64;
+    let snod = symbol_table::node(
+        &[symbol_table::Entry::new(
+            heap_segment.offset_of(1),
+            child_addr,
+        )],
+        Widths::EIGHT,
+    );
+    let snod_addr = image.append_aligned(&snod, 8) as u64;
+    let tree = btree_v1::node_with_group_keys(
+        btree_v1::NodeType::GROUP,
+        0,
+        &[0, heap_segment.offset_of(1)],
+        &[snod_addr],
+        Widths::EIGHT,
+    );
+    let btree_addr = image.append_aligned(&tree, 8) as u64;
+    let mut sym_body = Vec::with_capacity(16);
+    sym_body.extend_from_slice(&btree_addr.to_le_bytes());
+    sym_body.extend_from_slice(&heap_addr.to_le_bytes());
+
     let root_v1 = v1_header::Header::new()
         .reference_count(1)
-        .message(hard_link_message(OffsetWidth::Eight, "child", child_addr))
+        .message(Message::new(RecordType::SYMBOL_TABLE, &sym_body))
         .build();
-    let root_addr = image.append(&root_v1) as u64;
+    let root_addr = image.append_aligned(&root_v1, 8) as u64;
 
     let eof = image.as_bytes().len() as u64;
     let sb = v0_superblock::Superblock::new(Widths::EIGHT)

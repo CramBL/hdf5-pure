@@ -52,7 +52,7 @@ use super::GlobalHeapLiveness;
 use super::analysis::AnalysisPhase;
 use super::analysis::CompleteTopology;
 use super::copy::ObjModel;
-use super::object_header::OhChunk;
+use super::object_header::ObjectHeaderChunks;
 use super::{MAX_LINK_GRAPH_NODES, OhRegion, WriteEngine};
 use crate::error::{Error, FormatError};
 use crate::file_space_info::FileSpacePageSize;
@@ -72,7 +72,7 @@ pub(super) enum ObjectStorageKind {
     Group,
 }
 
-pub(super) enum DyingV2Object {
+pub(super) enum DyingObject {
     Collected {
         spans: Vec<(FileRange, FreeClass)>,
         child_hard_links: Vec<PhysicalAddress>,
@@ -524,11 +524,11 @@ impl WriteEngine {
         }
     }
 
-    pub(super) fn collect_dying_v2_object_storage(
+    pub(super) fn collect_dying_object_storage(
         &self,
-        chunks: &[OhChunk],
+        chunks: &ObjectHeaderChunks,
         region: &OhRegion,
-    ) -> Result<DyingV2Object, Error> {
+    ) -> Result<DyingObject, Error> {
         let widths = self.context.widths();
         let base = self.context.address_map();
         let mut has_symbol_table = false;
@@ -576,10 +576,10 @@ impl WriteEngine {
         }
 
         if has_symbol_table {
-            return Ok(DyingV2Object::SymbolTable);
+            return Ok(DyingObject::SymbolTable);
         }
 
-        let header_spans: Vec<FileRange> = chunks.iter().map(|chunk| chunk.span).collect();
+        let header_spans = chunks.spans();
         if has_group_links {
             if repeated_link_info {
                 return Err(Error::EditUnsupported(
@@ -635,21 +635,21 @@ impl WriteEngine {
             {
                 spans.extend(link_spans);
             }
-            return Ok(DyingV2Object::Collected {
+            return Ok(DyingObject::Collected {
                 spans,
                 child_hard_links,
             });
         }
 
         if has_external_storage {
-            return Ok(DyingV2Object::Collected {
+            return Ok(DyingObject::Collected {
                 spans: Vec::new(),
                 child_hard_links: Vec::new(),
             });
         }
 
         let Some(layout_range) = layout_msg else {
-            return Ok(DyingV2Object::Collected {
+            return Ok(DyingObject::Collected {
                 spans: Vec::new(),
                 child_hard_links: Vec::new(),
             });
@@ -657,7 +657,7 @@ impl WriteEngine {
         let attr_spans = self.dense_attribute_storage_spans(region, &header_spans);
 
         let Ok(parsed_layout) = DataLayout::decode_prefix(&region[layout_range], widths) else {
-            return Ok(DyingV2Object::Collected {
+            return Ok(DyingObject::Collected {
                 spans: Vec::new(),
                 child_hard_links: Vec::new(),
             });
@@ -689,7 +689,7 @@ impl WriteEngine {
             }
             layout @ DataLayout::Chunked { .. } => {
                 let Some(dataspace_range) = dataspace_msg else {
-                    return Ok(DyingV2Object::Collected {
+                    return Ok(DyingObject::Collected {
                         spans: Vec::new(),
                         child_hard_links: Vec::new(),
                     });
@@ -697,7 +697,7 @@ impl WriteEngine {
                 let Ok(dataspace) =
                     Dataspace::from_record(&region[dataspace_range], widths.lengths)
                 else {
-                    return Ok(DyingV2Object::Collected {
+                    return Ok(DyingObject::Collected {
                         spans: Vec::new(),
                         child_hard_links: Vec::new(),
                     });
@@ -710,7 +710,7 @@ impl WriteEngine {
                         })
                     })
                 else {
-                    return Ok(DyingV2Object::Collected {
+                    return Ok(DyingObject::Collected {
                         spans: Vec::new(),
                         child_hard_links: Vec::new(),
                     });
@@ -724,7 +724,7 @@ impl WriteEngine {
             }
             DataLayout::Virtual => Vec::new(),
         };
-        Ok(DyingV2Object::Collected {
+        Ok(DyingObject::Collected {
             spans,
             child_hard_links: Vec::new(),
         })

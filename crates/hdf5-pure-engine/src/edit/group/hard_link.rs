@@ -7,9 +7,11 @@ use hdf5_pure_core::CharacterSet;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::LinkMessage;
-use hdf5_pure_format::__private::write::{self, HeaderMessage};
-use hdf5_pure_format::__private::{Encode, MessageFlags, MessageRecordLayout};
+use hdf5_pure_format::__private::OBJECT_HEADER_V1_MESSAGE_PREFIX_LEN;
+use hdf5_pure_format::__private::write::{self, HeaderMessage, HeaderMessageV1};
+use hdf5_pure_format::__private::{Encode, MessageFlags};
 
+use crate::edit::object_header::HeaderRecordFormat;
 use crate::error::Error;
 use crate::error::FormatError;
 use crate::object_path::LinkNameBuf;
@@ -23,7 +25,7 @@ pub(in crate::edit) struct PreparedHardLinkRecord {
     offsets: OffsetWidth,
     record: Vec<u8>,
     target: Range<usize>,
-    layout: MessageRecordLayout,
+    prefix_len: usize,
 }
 
 impl PreparedHardLinkRecord {
@@ -42,7 +44,7 @@ impl PreparedHardLinkRecord {
     /// [owned message encoding]: hdf5_pure_format::__private::write::HeaderMessage::to_bytes
     pub(in crate::edit) fn new(
         offsets: OffsetWidth,
-        layout: MessageRecordLayout,
+        format: HeaderRecordFormat,
         name: LinkNameBuf,
         creation_order: Option<u64>,
     ) -> Result<Self, Error> {
@@ -53,23 +55,39 @@ impl PreparedHardLinkRecord {
             creation_order,
             CharacterSet::Ascii,
         )?;
-        let record =
-            HeaderMessage::new(layout, MessageFlags::NONE, 0, link).map_err(
-                |error| match error {
-                    FormatError::ObjectHeaderMessageTooLarge { .. } => Error::EditUnsupported(
-                        "a new hard link message exceeds the object-header message size limit",
-                    ),
-                    error => error.into(),
-                },
-            )?;
-        let target = record.hard_link_address_range().ok_or_else(|| {
-            FormatError::Internal("a prepared hard link has no target address".into())
-        })?;
+        let map_size_err = |error| match error {
+            FormatError::ObjectHeaderMessageTooLarge { .. } => Error::EditUnsupported(
+                "a new hard link message exceeds the object-header message size limit",
+            ),
+            error => error.into(),
+        };
+        let (record, target, prefix_len) = match format {
+            HeaderRecordFormat::V1 => {
+                let message =
+                    HeaderMessageV1::new(MessageFlags::NONE, link).map_err(map_size_err)?;
+                let target = message.hard_link_address_range().ok_or_else(|| {
+                    FormatError::Internal("a prepared hard link has no target address".into())
+                })?;
+                (
+                    message.to_bytes()?,
+                    target,
+                    OBJECT_HEADER_V1_MESSAGE_PREFIX_LEN,
+                )
+            }
+            HeaderRecordFormat::V2(layout) => {
+                let message = HeaderMessage::new(layout, MessageFlags::NONE, 0, link)
+                    .map_err(map_size_err)?;
+                let target = message.hard_link_address_range().ok_or_else(|| {
+                    FormatError::Internal("a prepared hard link has no target address".into())
+                })?;
+                (message.to_bytes()?, target, layout.prefix_len())
+            }
+        };
         Ok(Self {
             offsets,
-            record: record.to_bytes()?,
+            record,
             target,
-            layout,
+            prefix_len,
         })
     }
 
@@ -101,7 +119,7 @@ impl PreparedHardLinkRecord {
     /// Returns [`FormatError::Internal`] if the record is shorter than its prefix. Propagates
     /// errors from reading the encoded Link name.
     pub(in crate::edit) fn name_bytes(&self) -> Result<&[u8], Error> {
-        let body = self.record.get(self.layout.prefix_len()..).ok_or_else(|| {
+        let body = self.record.get(self.prefix_len..).ok_or_else(|| {
             FormatError::Internal("a prepared hard link has no message body".into())
         })?;
         Ok(LinkMessage::name_bytes(body)?)
@@ -130,6 +148,7 @@ mod tests {
     use test_util::widths::Widths;
 
     use super::PreparedHardLinkRecord;
+    use crate::edit::object_header::HeaderRecordFormat;
     use crate::error::Error;
     use crate::object_path::LinkNameBuf;
 
@@ -144,7 +163,7 @@ mod tests {
     ) {
         let mut record = PreparedHardLinkRecord::new(
             offsets,
-            MessageRecordLayout::from_header_flags(flags.0),
+            HeaderRecordFormat::V2(MessageRecordLayout::from_header_flags(flags.0)),
             LinkNameBuf::new("target").unwrap(),
             Some(17),
         )
@@ -172,7 +191,7 @@ mod tests {
     ) {
         let mut record = PreparedHardLinkRecord::new(
             offsets,
-            MessageRecordLayout::CREATION_ORDER_UNTRACKED,
+            HeaderRecordFormat::V2(MessageRecordLayout::CREATION_ORDER_UNTRACKED),
             LinkNameBuf::new("target").unwrap(),
             None,
         )
@@ -202,7 +221,7 @@ mod tests {
         let layout = MessageRecordLayout::from_header_flags(flags.0);
         let record = PreparedHardLinkRecord::new(
             OffsetWidth::Eight,
-            layout,
+            HeaderRecordFormat::V2(layout),
             LinkNameBuf::new(&name).unwrap(),
             creation_order,
         )
@@ -240,7 +259,7 @@ mod tests {
         assert_eq!(name.len(), byte_len);
         let error = PreparedHardLinkRecord::new(
             OffsetWidth::Eight,
-            MessageRecordLayout::from_header_flags(flags.0),
+            HeaderRecordFormat::V2(MessageRecordLayout::from_header_flags(flags.0)),
             LinkNameBuf::new(&name).unwrap(),
             creation_order,
         )
@@ -273,7 +292,7 @@ mod tests {
         assert_eq!(name.len(), byte_len);
         let mut record = PreparedHardLinkRecord::new(
             OffsetWidth::Eight,
-            MessageRecordLayout::from_header_flags(flags.0),
+            HeaderRecordFormat::V2(MessageRecordLayout::from_header_flags(flags.0)),
             LinkNameBuf::new(&name).unwrap(),
             creation_order,
         )

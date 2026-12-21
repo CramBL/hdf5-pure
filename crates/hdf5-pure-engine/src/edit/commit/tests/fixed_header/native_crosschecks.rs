@@ -389,7 +389,7 @@ fn phase_zero_rejects_sparse_chunk_grid_staged_append_with_zero_writes() {
 }
 
 #[test]
-fn staged_append_on_version_one_header_falls_back_to_legacy_and_rejects_v1_header() {
+fn staged_append_on_version_one_header_updates_dataset_at_fixed_address() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("v1_header_append.h5");
     {
@@ -406,7 +406,7 @@ fn staged_append_on_version_one_header_falls_back_to_legacy_and_rejects_v1_heade
         native.close().unwrap();
     }
 
-    let before = fs::read(&path).unwrap();
+    let before_addr = support::dataset_header_address(&path, "data");
     let session = File::open_rw(&path).unwrap();
     session
         .dataset("data")
@@ -415,11 +415,21 @@ fn staged_append_on_version_one_header_falls_back_to_legacy_and_rejects_v1_heade
             b.append::<i32>(&[5, 6]);
         })
         .unwrap();
-    let err = session.commit().unwrap_err();
-    let Error::EditUnsupported(reason) = err else {
-        panic!("expected EditUnsupported for v1 header fallback, got {err:?}");
-    };
-    assert_eq!(reason, "an object does not use a version 2 object header");
+    session.commit().unwrap();
     session.close().unwrap();
-    assert_eq!(fs::read(&path).unwrap(), before);
+
+    assert_eq!(support::dataset_header_address(&path, "data"), before_addr);
+    let pure = File::open(&path).unwrap();
+    assert_eq!(
+        pure.dataset("data").unwrap().read::<i32>().unwrap(),
+        [1, 2, 3, 4, 5, 6]
+    );
+    pure.close().unwrap();
+
+    let native = file::libhdf5_open(&path);
+    assert_eq!(
+        native.dataset("data").unwrap().read_raw::<i32>().unwrap(),
+        [1, 2, 3, 4, 5, 6]
+    );
+    native.close().unwrap();
 }

@@ -1212,15 +1212,23 @@ fn phase_0_rejects_deleting_object_in_sohm_index_with_zero_writes() {
 }
 
 #[test]
-fn deleting_v2_group_containing_v1_child_falls_back_to_legacy_and_succeeds() {
+fn deleting_v2_group_containing_v1_child_runs_on_fixed_header_path() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("v2_parent_v1_child.h5");
     let mut image = write_empty_superblock_slot();
 
     let (_, child_msgs) = contiguous_i32_messages(&mut image, &[7, 8]);
+    let padded_child_msgs: Vec<Message> = child_msgs
+        .into_iter()
+        .map(|mut msg| {
+            let aligned = msg.data.len().next_multiple_of(8);
+            msg.data.resize(aligned, 0);
+            msg
+        })
+        .collect();
     let v1_child_bytes = v1_header::Header::new()
         .reference_count(1)
-        .messages(child_msgs)
+        .messages(padded_child_msgs)
         .build();
     let v1_child_addr = image.append(&v1_child_bytes) as u64;
     let parent_addr = append_padded_v2_header(
@@ -1249,7 +1257,7 @@ fn deleting_v2_group_containing_v1_child_falls_back_to_legacy_and_succeeds() {
     engine.delete(&ObjectPathBuf::parse("doomed")).unwrap();
     assert!(matches!(
         engine.plan_fixed_header_edits().unwrap(),
-        FixedEditRouting::FallbackToLegacy
+        FixedEditRouting::FixedHeader(_)
     ));
     engine.commit().unwrap();
     drop(engine);

@@ -13,7 +13,7 @@ use hdf5_pure_core::{
 use hdf5_pure_format::__private::{
     AccessMode, AttributeCreationOrderIndex, AttributeInfoMessage, ChunkRecord, ChunkedLayoutFlags,
     DataLayout, DataLayoutInspection, DataspaceRecord, FormatWidths, LayoutVersion, MessageFlags,
-    Narrow, ObjectHeaderAnchor, OwnedLinkTarget, write,
+    OwnedLinkTarget, write,
 };
 use hdf5_pure_metadata::__private::ObjectId;
 use hdf5_pure_metadata::__private::chunk_index::ChunkInfo;
@@ -33,13 +33,16 @@ use crate::edit::dataset::{
 };
 use crate::edit::group::{self, GroupInfo, LinkCreationOrder, LinkPatches, PreparedHardLinkRecord};
 use crate::edit::group_links;
+use crate::edit::object_header::fixed_v1::{
+    PreparedV1ObjectRevision, V1ObjectRevisionPlan, V1ObjectRevisionSpec,
+};
 use crate::edit::object_header::fixed_v2::{
     AnchorRetention, PreparedV2HeaderUpdate, V2HeaderUpdatePlan,
 };
 use crate::edit::object_header::fixed_v2_counts::{
     PreparedV2ObjectRevision, V2ObjectRevisionPlan, V2ObjectRevisionSpec,
 };
-use crate::edit::object_header::{self, OhChunk, OhRegion, TimestampUpdate, reference_count};
+use crate::edit::object_header::{self, ObjectHeaderChunks, OhRegion, TimestampUpdate};
 use crate::edit::staging::{StagedEdits, StagedFixedPayloads};
 use crate::edit::{AppendBuilder, WriteEngine};
 use crate::error::{Error, FormatError};
@@ -75,7 +78,7 @@ struct StagedObjectOps<'a> {
     attr_ops: Vec<&'a AttrOp>,
     dataset_ops: Vec<StagedDatasetOp<'a>>,
     decrement: u32,
-    cached_chunks: Option<Vec<OhChunk>>,
+    cached_chunks: Option<ObjectHeaderChunks>,
 }
 
 #[derive(Default)]
@@ -88,7 +91,7 @@ struct StagedGroupOps<'a> {
     added_groups: Vec<(ObjectPathBuf, LinkNameBuf)>,
     repoints: Vec<(LinkNameBuf, ObjectPathBuf)>,
     decrement: u32,
-    cached_chunks: Option<Vec<OhChunk>>,
+    cached_chunks: Option<ObjectHeaderChunks>,
     cached_group: Option<GroupInfo>,
 }
 
@@ -220,8 +223,9 @@ struct PlannedChunkedWrite {
     reason = "boxing Single would add an allocation to single-sector Option A commits"
 )]
 enum PreparedHeaderRevision {
-    Multi(PreparedV2ObjectRevision),
-    Single {
+    V1(PreparedV1ObjectRevision),
+    V2Multi(PreparedV2ObjectRevision),
+    V2Single {
         stage: SwitchStage,
         prepared: PreparedV2HeaderUpdate,
     },
@@ -229,57 +233,127 @@ enum PreparedHeaderRevision {
 
 impl PreparedHeaderRevision {
     fn plan(
-        chunks: &[OhChunk],
+        chunks: &ObjectHeaderChunks,
         region: &OhRegion,
         stage: SwitchStage,
         decrement: u32,
         retention: AnchorRetention,
         timestamp_update: TimestampUpdate,
     ) -> Result<Option<Self>, Error> {
-        if decrement == 0 {
-            return match V2HeaderUpdatePlan::plan(chunks, region, retention, timestamp_update)? {
-                V2HeaderUpdatePlan::Ready(prepared) => Ok(Some(Self::Single { stage, prepared })),
-                V2HeaderUpdatePlan::UndersizedFirstBlock { .. } => Ok(None),
-            };
-        }
-        let spec = match stage {
-            SwitchStage::ObjectAndLink => V2ObjectRevisionSpec::default()
-                .with_stage_3b(region.clone())
-                .with_decrement(decrement),
-            SwitchStage::Unlink => V2ObjectRevisionSpec::default()
-                .with_stage_3c(region.clone())
-                .with_decrement(decrement),
-            SwitchStage::ReferenceCountIncrement | SwitchStage::ReferenceCountDecrement => {
-                return Err(FormatError::Internal(
-                    "PreparedHeaderRevision::plan only accepts ObjectAndLink or Unlink stages"
-                        .into(),
-                )
-                .into());
+        match chunks {
+            ObjectHeaderChunks::V1(v1_chunks) => {
+                let spec = match stage {
+                    SwitchStage::ObjectAndLink => V1ObjectRevisionSpec::default()
+                        .with_stage_3b(region.clone())
+                        .with_decrement(decrement),
+                    SwitchStage::Unlink => V1ObjectRevisionSpec::default()
+                        .with_stage_3c(region.clone())
+                        .with_decrement(decrement),
+                    SwitchStage::ReferenceCountIncrement | SwitchStage::ReferenceCountDecrement => {
+                        return Err(FormatError::Internal(
+                            "PreparedHeaderRevision::plan only accepts ObjectAndLink or Unlink \
+                             stages"
+                                .into(),
+                        )
+                        .into());
+                    }
+                };
+                match V1ObjectRevisionPlan::plan(
+                    v1_chunks.clone(),
+                    region.widths(),
+                    spec,
+                    retention,
+                )? {
+                    V1ObjectRevisionPlan::Ready(revision) => Ok(Some(Self::V1(revision))),
+                    V1ObjectRevisionPlan::UndersizedFirstBlock { .. } => Ok(None),
+                }
             }
-        };
-        match V2ObjectRevisionPlan::plan(
-            chunks.to_vec(),
-            region.widths(),
-            spec,
-            retention,
-            timestamp_update,
-        )? {
-            V2ObjectRevisionPlan::Ready(revision) => Ok(Some(Self::Multi(revision))),
-            V2ObjectRevisionPlan::UndersizedFirstBlock { .. } => Ok(None),
+            ObjectHeaderChunks::V2(v2_chunks) => {
+                if decrement == 0 {
+                    return match V2HeaderUpdatePlan::plan(
+                        v2_chunks,
+                        region,
+                        retention,
+                        timestamp_update,
+                    )? {
+                        V2HeaderUpdatePlan::Ready(prepared) => {
+                            Ok(Some(Self::V2Single { stage, prepared }))
+                        }
+                        V2HeaderUpdatePlan::UndersizedFirstBlock { .. } => Ok(None),
+                    };
+                }
+                let spec = match stage {
+                    SwitchStage::ObjectAndLink => V2ObjectRevisionSpec::default()
+                        .with_stage_3b(region.clone())
+                        .with_decrement(decrement),
+                    SwitchStage::Unlink => V2ObjectRevisionSpec::default()
+                        .with_stage_3c(region.clone())
+                        .with_decrement(decrement),
+                    SwitchStage::ReferenceCountIncrement | SwitchStage::ReferenceCountDecrement => {
+                        return Err(FormatError::Internal(
+                            "PreparedHeaderRevision::plan only accepts ObjectAndLink or Unlink \
+                             stages"
+                                .into(),
+                        )
+                        .into());
+                    }
+                };
+                match V2ObjectRevisionPlan::plan(
+                    v2_chunks.clone(),
+                    region.widths(),
+                    spec,
+                    retention,
+                    timestamp_update,
+                )? {
+                    V2ObjectRevisionPlan::Ready(revision) => Ok(Some(Self::V2Multi(revision))),
+                    V2ObjectRevisionPlan::UndersizedFirstBlock { .. } => Ok(None),
+                }
+            }
+        }
+    }
+
+    fn plan_decrement_only(
+        chunks: &ObjectHeaderChunks,
+        widths: FormatWidths,
+        decrement: NonZeroU32,
+        retention: AnchorRetention,
+        timestamp_update: TimestampUpdate,
+    ) -> Result<Option<Self>, Error> {
+        match chunks {
+            ObjectHeaderChunks::V1(v1_chunks) => match V1ObjectRevisionPlan::plan(
+                v1_chunks.clone(),
+                widths,
+                V1ObjectRevisionSpec::decrement_only(decrement),
+                retention,
+            )? {
+                V1ObjectRevisionPlan::Ready(revision) => Ok(Some(Self::V1(revision))),
+                V1ObjectRevisionPlan::UndersizedFirstBlock { .. } => Ok(None),
+            },
+            ObjectHeaderChunks::V2(v2_chunks) => match V2ObjectRevisionPlan::plan(
+                v2_chunks.clone(),
+                widths,
+                V2ObjectRevisionSpec::decrement_only(decrement),
+                retention,
+                timestamp_update,
+            )? {
+                V2ObjectRevisionPlan::Ready(revision) => Ok(Some(Self::V2Multi(revision))),
+                V2ObjectRevisionPlan::UndersizedFirstBlock { .. } => Ok(None),
+            },
         }
     }
 
     fn extend_superseded_header_spans(&self, out: &mut Vec<FileRange>) {
         match self {
-            Self::Single {
+            Self::V1(revision) => out.extend(revision.superseded_header_spans()),
+            Self::V2Single {
                 prepared: PreparedV2HeaderUpdate::AnchorSwitch(plan),
                 ..
             } => {
                 out.extend(plan.superseded_continuations().iter().copied());
                 out.extend(plan.reclaimed_tail());
             }
-            Self::Single { .. } => {}
-            Self::Multi(revision) => out.extend(revision.superseded_header_spans()),
+            Self::V2Single { .. } => {}
+            Self::V2Multi(revision) => out.extend(revision.superseded_header_spans()),
         }
     }
 
@@ -289,13 +363,14 @@ impl PreparedHeaderRevision {
         switches: &mut FixedHeaderSwitches,
     ) -> Result<(), Error> {
         match self {
-            Self::Single { stage, prepared } => {
+            Self::V1(revision) => revision.write_phase_one(phase_one, switches),
+            Self::V2Single { stage, prepared } => {
                 prepared
                     .write_phase_one(phase_one)?
                     .extend_switches(stage, switches);
                 Ok(())
             }
-            Self::Multi(revision) => revision.write_phase_one(phase_one, switches),
+            Self::V2Multi(revision) => revision.write_phase_one(phase_one, switches),
         }
     }
 }
@@ -307,7 +382,7 @@ impl PreparedHeaderRevision {
 enum PlannedObjectUpdate {
     DataOnly {
         write: ContiguousInPlaceWrite,
-        decrement_revision: Option<PreparedV2ObjectRevision>,
+        decrement_revision: Option<PreparedHeaderRevision>,
     },
     NeedsPlacement(Box<NeedsPlacementUpdate>),
     ReadyHeader {
@@ -327,7 +402,7 @@ struct RelocateReadyObject {
 }
 
 struct NeedsPlacementUpdate {
-    chunks: Vec<OhChunk>,
+    chunks: ObjectHeaderChunks,
     base_region: OhRegion,
     attrs: Option<EditedAttrs>,
     ensure_attr_info: bool,
@@ -358,7 +433,7 @@ enum PlannedExistingGroup {
 }
 
 struct ExistingGroupPlacement {
-    chunks: Vec<OhChunk>,
+    chunks: ObjectHeaderChunks,
     region: OhRegion,
     switch_stage: SwitchStage,
     additions: Vec<(ObjectPathBuf, PreparedHardLinkRecord)>,
@@ -372,7 +447,7 @@ struct ExistingGroupPlacement {
 }
 
 struct FinalizedExistingGroup {
-    chunks: Vec<OhChunk>,
+    chunks: ObjectHeaderChunks,
     region: OhRegion,
     switch_stage: SwitchStage,
     decrement: u32,
@@ -496,13 +571,13 @@ impl WriteEngine {
                 if group_ops.deleted_leaves.is_empty() {
                     continue;
                 }
-                let Some(chunks) = self.read_v2_chunks_or_fallback(group_addr)? else {
+                let Some(chunks) = self.read_fixed_chunks_or_fallback(group_addr)? else {
                     return Ok(FixedEditRouting::FallbackToLegacy);
                 };
-                if chunks_have_symbol_table(&chunks)? {
+                if chunks.has_symbol_table()? {
                     return Ok(FixedEditRouting::FallbackToLegacy);
                 }
-                let mut region = OhRegion::from_chunks(&chunks, widths)?;
+                let mut region = chunks.to_region(widths)?;
                 let links = group_links::inspect(&opened, widths, &region)?;
                 group::ensure_group_info(&mut region)?;
                 let mut seen_leaves: BTreeSet<&str> = BTreeSet::new();
@@ -546,11 +621,11 @@ impl WriteEngine {
                 |addr| {
                     existing_groups
                         .get(&addr)
-                        .and_then(|ops| ops.cached_chunks.as_deref())
+                        .and_then(|ops| ops.cached_chunks.as_ref())
                         .or_else(|| {
                             existing_non_groups
                                 .get(&addr)
-                                .and_then(|ops| ops.cached_chunks.as_deref())
+                                .and_then(|ops| ops.cached_chunks.as_ref())
                         })
                 },
             )? {
@@ -616,7 +691,7 @@ impl WriteEngine {
                     if non_group_ops.cached_chunks.is_none() {
                         non_group_ops.cached_chunks = Some(chunks);
                     }
-                } else if chunks_describe_group(&chunks)? {
+                } else if chunks.describes_group()? {
                     let group_ops = existing_groups.entry(target_addr).or_default();
                     group_ops.decrement =
                         group_ops.decrement.checked_add(decrement).ok_or_else(|| {
@@ -644,12 +719,12 @@ impl WriteEngine {
         for (addr, mut ops) in existing_non_groups {
             let chunks = match ops.cached_chunks.take() {
                 Some(chunks) => chunks,
-                None => match self.read_v2_chunks_or_fallback(addr)? {
+                None => match self.read_fixed_chunks_or_fallback(addr)? {
                     Some(chunks) => chunks,
                     None => return Ok(FixedEditRouting::FallbackToLegacy),
                 },
             };
-            if ops.dataset_ops.is_empty() && chunks_describe_group(&chunks)? {
+            if ops.dataset_ops.is_empty() && chunks.describes_group()? {
                 let group_ops = existing_groups.entry(addr).or_default();
                 group_ops.paths.extend(ops.paths);
                 group_ops.attr_ops.extend(ops.attr_ops);
@@ -720,7 +795,7 @@ impl WriteEngine {
                 Some(chunks) => chunks,
                 None => match relocation_state.discovered_chunks.remove(&next_addr) {
                     Some(chunks) => chunks,
-                    None => match self.read_v2_chunks_or_fallback(next_addr)? {
+                    None => match self.read_fixed_chunks_or_fallback(next_addr)? {
                         Some(chunks) => chunks,
                         None => return Ok(FixedEditRouting::FallbackToLegacy),
                     },
@@ -921,11 +996,11 @@ impl WriteEngine {
         })
     }
 
-    fn read_v2_chunks_or_fallback(
+    fn read_fixed_chunks_or_fallback(
         &self,
         addr: PhysicalAddress,
-    ) -> Result<Option<Vec<OhChunk>>, Error> {
-        match object_header::read_oh_chunks(
+    ) -> Result<Option<ObjectHeaderChunks>, Error> {
+        match object_header::read_header_chunks(
             &self.image(),
             addr,
             self.context.address_map(),
@@ -949,7 +1024,7 @@ impl WriteEngine {
     fn plan_existing_non_group<'a>(
         &self,
         addr: PhysicalAddress,
-        chunks: Vec<OhChunk>,
+        chunks: ObjectHeaderChunks,
         ops: StagedObjectOps<'a>,
         opened: &OpenedSource<'_>,
         timestamp_update: TimestampUpdate,
@@ -961,7 +1036,7 @@ impl WriteEngine {
         edited_fixed_addresses: &mut Vec<PhysicalAddress>,
     ) -> Result<Option<Option<PlannedObjectUpdate>>, Error> {
         let widths = self.context.widths();
-        let original_region = OhRegion::from_chunks(&chunks, widths)?;
+        let original_region = chunks.to_region(widths)?;
         let retention = anchor_retention_for_region(&original_region, widths);
         let planned_write =
             self.plan_dataset_ops_for_object(&chunks, &original_region, ops.dataset_ops)?;
@@ -974,7 +1049,7 @@ impl WriteEngine {
                 self.libver_target,
             )?;
             let old_dense_spans = if edits.replaces_dense_storage {
-                let header_spans: Vec<FileRange> = chunks.iter().map(|chunk| chunk.span).collect();
+                let header_spans = chunks.spans();
                 self.dense_attribute_storage_spans(&original_region, &header_spans)
                     .unwrap_or_default()
             } else {
@@ -987,7 +1062,9 @@ impl WriteEngine {
         };
 
         let timestamps_change = matches!(planned_write, PlannedDatasetWrite::ContiguousInPlace(_))
-            && timestamp_update.update_prefix(chunks[0].props()) != chunks[0].props();
+            && chunks
+                .v2_prefix()
+                .is_some_and(|prefix| timestamp_update.update_prefix(prefix) != prefix);
         let layout_changes = matches!(
             planned_write,
             PlannedDatasetWrite::CompactReady(_)
@@ -1012,23 +1089,21 @@ impl WriteEngine {
 
         if !needs_stage_3b_header && ops.decrement > 0 {
             let decrement = NonZeroU32::new(ops.decrement).expect("checked nonzero decrement");
-            let revision = match V2ObjectRevisionPlan::plan(
-                chunks.clone(),
+            let Some(revision) = PreparedHeaderRevision::plan_decrement_only(
+                &chunks,
                 widths,
-                V2ObjectRevisionSpec::decrement_only(decrement),
+                decrement,
                 retention,
                 timestamp_update,
-            )? {
-                V2ObjectRevisionPlan::Ready(revision) => revision,
-                V2ObjectRevisionPlan::UndersizedFirstBlock { .. } => {
-                    replacement::require_single_link_for_relocation(&chunks)?;
-                    return Err(FormatError::Internal(
-                        "surviving decremented header unexpectedly had reference count 1".into(),
-                    )
-                    .into());
-                }
+            )?
+            else {
+                replacement::require_single_link_for_relocation(&chunks)?;
+                return Err(FormatError::Internal(
+                    "surviving decremented header unexpectedly had reference count 1".into(),
+                )
+                .into());
             };
-            removed.extend(revision.superseded_header_spans());
+            revision.extend_superseded_header_spans(removed);
             edited_fixed_addresses.push(addr);
             return Ok(Some(Some(match planned_write {
                 PlannedDatasetWrite::ContiguousInPlace(write) => PlannedObjectUpdate::DataOnly {
@@ -1036,7 +1111,7 @@ impl WriteEngine {
                     decrement_revision: Some(revision),
                 },
                 _ => PlannedObjectUpdate::ReadyHeader {
-                    revision: PreparedHeaderRevision::Multi(revision),
+                    revision,
                     contiguous_write: None,
                     old_dense_spans: Vec::new(),
                 },
@@ -1153,7 +1228,7 @@ impl WriteEngine {
                     else {
                         return Ok(None);
                     };
-                    let old_header_spans = chunks.iter().map(|chunk| chunk.span).collect();
+                    let old_header_spans = chunks.spans();
                     Ok(Some(Some(PlannedObjectUpdate::RelocateReady(Box::new(
                         RelocateReadyObject {
                             path,
@@ -1274,7 +1349,7 @@ impl WriteEngine {
         &self,
         addr: PhysicalAddress,
         root_addr: PhysicalAddress,
-        chunks: Vec<OhChunk>,
+        chunks: ObjectHeaderChunks,
         mut group_ops: StagedGroupOps<'a>,
         opened: &OpenedSource<'_>,
         timestamp_update: TimestampUpdate,
@@ -1285,20 +1360,20 @@ impl WriteEngine {
         relocated_and_dying_addresses: &mut Vec<PhysicalAddress>,
         edited_fixed_addresses: &mut Vec<PhysicalAddress>,
     ) -> Result<Option<Option<PlannedExistingGroup>>, Error> {
-        if chunks_have_symbol_table(&chunks)? {
+        let has_link_changes = group_ops.has_link_changes();
+        if has_link_changes && chunks.has_symbol_table()? {
             return Ok(None);
         }
         let widths = self.context.widths();
         let switch_stage = group_ops.switch_stage();
-        let has_link_changes = group_ops.has_link_changes();
-        let header_spans: Vec<FileRange> = chunks.iter().map(|chunk| chunk.span).collect();
+        let header_spans = chunks.spans();
         let mut old_storage_spans = Vec::new();
 
         let (original_region, existing_names, was_dense, old_link_info) = if has_link_changes {
             let inspected = match group_ops.cached_group.take() {
                 Some(inspected) => inspected,
                 None => {
-                    let mut region = OhRegion::from_chunks(&chunks, widths)?;
+                    let mut region = chunks.to_region(widths)?;
                     let links = group_links::inspect(opened, widths, &region)?;
                     group::ensure_group_info(&mut region)?;
                     GroupInfo { region, links }
@@ -1309,7 +1384,7 @@ impl WriteEngine {
             let (compact_region, names) = inspected.into_compact()?;
             (compact_region, names, was_dense, old_link_info)
         } else {
-            let region = OhRegion::from_chunks(&chunks, widths)?;
+            let region = chunks.to_region(widths)?;
             (region, Vec::new(), false, None)
         };
 
@@ -1380,18 +1455,13 @@ impl WriteEngine {
             } else {
                 let decrement =
                     NonZeroU32::new(group_ops.decrement).expect("checked nonzero decrement");
-                match V2ObjectRevisionPlan::plan(
-                    chunks.clone(),
+                PreparedHeaderRevision::plan_decrement_only(
+                    &chunks,
                     widths,
-                    V2ObjectRevisionSpec::decrement_only(decrement),
+                    decrement,
                     AnchorRetention::None,
                     timestamp_update,
-                )? {
-                    V2ObjectRevisionPlan::Ready(revision) => {
-                        Some(PreparedHeaderRevision::Multi(revision))
-                    }
-                    V2ObjectRevisionPlan::UndersizedFirstBlock { .. } => None,
-                }
+                )?
             };
             return match planned_revision {
                 Some(revision) => {
@@ -1482,7 +1552,7 @@ impl WriteEngine {
             for (child_path, leaf) in adding {
                 let record = PreparedHardLinkRecord::new(
                     dry_run_links.widths().offsets,
-                    dry_run_links.layout(),
+                    dry_run_links.record_format(),
                     leaf,
                     order.take()?,
                 )?;
@@ -1600,14 +1670,15 @@ impl WriteEngine {
         let widths = self.context.widths();
         let existing_addrs: Vec<PhysicalAddress> = existing_groups.keys().copied().collect();
         for addr in existing_addrs {
-            let needs_chunks = existing_groups
-                .get(&addr)
-                .is_some_and(|ops| ops.cached_chunks.is_none());
+            let (needs_chunks, has_link_changes) =
+                existing_groups.get(&addr).map_or((false, false), |ops| {
+                    (ops.cached_chunks.is_none(), ops.has_link_changes())
+                });
             if needs_chunks {
-                let Some(chunks) = self.read_v2_chunks_or_fallback(addr)? else {
+                let Some(chunks) = self.read_fixed_chunks_or_fallback(addr)? else {
                     return Ok(None);
                 };
-                if chunks_have_symbol_table(&chunks)? {
+                if has_link_changes && chunks.has_symbol_table()? {
                     return Ok(None);
                 }
                 if let Some(ops) = existing_groups.get_mut(&addr) {
@@ -1621,13 +1692,13 @@ impl WriteEngine {
             if addr == root_addr || ops.decrement > 0 || ops.paths.len() != 1 {
                 continue;
             }
-            let Some(chunks) = ops.cached_chunks.as_deref() else {
+            let Some(chunks) = ops.cached_chunks.as_ref() else {
                 continue;
             };
-            if !is_undersized_v2_chunk0(chunks, widths)? {
+            if !chunks.is_undersized_chunk0(widths)? {
                 continue;
             }
-            if matches!(reference_count::reference_count_in_chunks(chunks), Ok(1))
+            if matches!(chunks.reference_count(), Ok(1))
                 && let Some(path) = ops.paths.iter().next()
             {
                 initial_candidates.push((addr, path.clone()));
@@ -1671,39 +1742,42 @@ impl WriteEngine {
                     ));
                 }
                 edges.entry(current_addr).or_default().insert(parent_addr);
-                if parent_addr == root_addr {
-                    break;
-                }
 
-                let parent_chunks: &[OhChunk] = if let Some(ops) = existing_groups.get(&parent_addr)
+                let parent_chunks: &ObjectHeaderChunks = if let Some(ops) =
+                    existing_groups.get(&parent_addr)
                 {
-                    if ops.decrement > 0
-                        || ops.paths.len() > 1
-                        || (ops.paths.len() == 1 && !ops.paths.contains(&parent_path))
-                    {
-                        break;
-                    }
-                    match ops.cached_chunks.as_deref() {
+                    match ops.cached_chunks.as_ref() {
                         Some(chunks) => chunks,
                         None => break,
                     }
                 } else {
                     match relocation_state.discovered_chunks.entry(parent_addr) {
-                        Entry::Occupied(entry) => entry.into_mut().as_slice(),
+                        Entry::Occupied(entry) => entry.into_mut(),
                         Entry::Vacant(entry) => {
-                            let Some(chunks) = self.read_v2_chunks_or_fallback(parent_addr)? else {
-                                break;
+                            let Some(chunks) = self.read_fixed_chunks_or_fallback(parent_addr)?
+                            else {
+                                return Ok(None);
                             };
-                            entry.insert(chunks).as_slice()
+                            entry.insert(chunks)
                         }
                     }
                 };
+                if parent_chunks.has_symbol_table()? {
+                    return Ok(None);
+                }
+                if parent_addr == root_addr {
+                    break;
+                }
+                if let Some(ops) = existing_groups.get(&parent_addr)
+                    && (ops.decrement > 0
+                        || ops.paths.len() > 1
+                        || (ops.paths.len() == 1 && !ops.paths.contains(&parent_path)))
+                {
+                    break;
+                }
 
-                if !is_undersized_v2_chunk0(parent_chunks, widths)?
-                    || !matches!(
-                        reference_count::reference_count_in_chunks(parent_chunks),
-                        Ok(1)
-                    )
+                if !parent_chunks.is_undersized_chunk0(widths)?
+                    || !matches!(parent_chunks.reference_count(), Ok(1))
                 {
                     break;
                 }
@@ -1723,7 +1797,7 @@ impl WriteEngine {
         &self,
         addr: PhysicalAddress,
         root_addr: PhysicalAddress,
-        chunks: &[OhChunk],
+        chunks: &ObjectHeaderChunks,
         paths: &BTreeSet<ObjectPathBuf>,
         decrement: u32,
         placement: Box<ExistingGroupPlacement>,
@@ -1741,7 +1815,7 @@ impl WriteEngine {
                 ));
             }
             replacement::require_single_link_for_relocation(chunks)?;
-            removed.extend(chunks.iter().map(|chunk| chunk.span));
+            removed.extend(chunks.spans());
             relocated_and_dying_addresses.push(addr);
             return Ok(Some(Some(PlannedExistingGroup::RelocateRoot { placement })));
         }
@@ -1774,7 +1848,7 @@ impl WriteEngine {
     fn register_undersized_non_root_relocation<'a>(
         &self,
         addr: PhysicalAddress,
-        chunks: &[OhChunk],
+        chunks: &ObjectHeaderChunks,
         paths: &BTreeSet<ObjectPathBuf>,
         decrement: u32,
         opened: &OpenedSource<'_>,
@@ -1819,19 +1893,28 @@ impl WriteEngine {
             )
             .into());
         }
-        let cached_parent_chunks = if existing_groups
+        let cached_parent_chunks = if let Some(existing_parent_chunks) = existing_groups
             .get(&parent_addr)
             .and_then(|ops| ops.cached_chunks.as_ref())
-            .is_some()
         {
+            if existing_parent_chunks.has_symbol_table()? {
+                return Ok(None);
+            }
             None
-        } else if let Some(chunks) = relocation_state.discovered_chunks.remove(&parent_addr) {
-            Some(chunks)
+        } else if let Some(parent_chunks) = relocation_state.discovered_chunks.remove(&parent_addr)
+        {
+            if parent_chunks.has_symbol_table()? {
+                return Ok(None);
+            }
+            Some(parent_chunks)
         } else {
-            let Some(chunks) = self.read_v2_chunks_or_fallback(parent_addr)? else {
+            let Some(parent_chunks) = self.read_fixed_chunks_or_fallback(parent_addr)? else {
                 return Ok(None);
             };
-            Some(chunks)
+            if parent_chunks.has_symbol_table()? {
+                return Ok(None);
+            }
+            Some(parent_chunks)
         };
         let parent_entry = existing_groups.entry(parent_addr).or_default();
         parent_entry.paths.insert(parent_path);
@@ -1839,14 +1922,14 @@ impl WriteEngine {
         if parent_entry.cached_chunks.is_none() {
             parent_entry.cached_chunks = cached_parent_chunks;
         }
-        removed.extend(chunks.iter().map(|chunk| chunk.span));
+        removed.extend(chunks.spans());
         relocated_and_dying_addresses.push(addr);
         Ok(Some(path))
     }
 
     fn plan_dataset_ops_for_object<'a>(
         &self,
-        chunks: &[OhChunk],
+        chunks: &ObjectHeaderChunks,
         original_region: &OhRegion,
         dataset_ops: Vec<StagedDatasetOp<'a>>,
     ) -> Result<PlannedDatasetWrite<'a>, Error> {
@@ -1891,7 +1974,7 @@ impl WriteEngine {
 
     fn plan_chunked_append_for_object<'a>(
         &self,
-        chunks: &[OhChunk],
+        chunks: &ObjectHeaderChunks,
         original_region: &OhRegion,
         appends: Vec<(AppendId, &'a AppendBuilder)>,
     ) -> Result<PlannedDatasetWrite<'a>, Error> {
@@ -1914,6 +1997,11 @@ impl WriteEngine {
         }
 
         let new_dim = current_dim;
+        if let Some(target) = self.libver_target
+            && inspection.uses_v1_btree()
+        {
+            target.require_chunked_storage()?;
+        }
         if let Some(options) = first_options {
             inspection.require_partial_tail_allowed(committed_dim0, options)?;
         }
@@ -1937,14 +2025,14 @@ impl WriteEngine {
         let old_tail_range = partial_tail.as_ref().and_then(|tail| {
             let range = tail.allocation.range();
             (range.end().get() <= self.image.len()
-                && !chunks.iter().any(|chunk| chunk.span.overlaps(range))
+                && !chunks.any_span_overlaps(range)
                 && !kept_ranges.iter().any(|kept| kept.overlaps(range)))
             .then_some(range)
         });
         let mut old_storage_spans = Vec::new();
         if let Some(index_spans) = self.chunked_index_spans_for_layout(inspection.layout())
             && index_spans.iter().all(|range| {
-                !chunks.iter().any(|chunk| chunk.span.overlaps(*range))
+                !chunks.any_span_overlaps(*range)
                     && !kept_ranges.iter().any(|kept| kept.overlaps(*range))
                     && old_tail_range.is_none_or(|tail| !tail.overlaps(*range))
             })
@@ -1994,7 +2082,7 @@ impl WriteEngine {
 
     fn plan_mixed_dataset_ops_for_object<'a>(
         &self,
-        chunks: &[OhChunk],
+        chunks: &ObjectHeaderChunks,
         original_region: &OhRegion,
         dataset_ops: Vec<StagedDatasetOp<'a>>,
     ) -> Result<PlannedDatasetWrite<'a>, Error> {
@@ -2075,6 +2163,11 @@ impl WriteEngine {
         superseded_paths.retain(|path| path != write_path);
 
         let committed_dim0 = inspection.current_dim0();
+        if let Some(target) = self.libver_target
+            && inspection.uses_v1_btree()
+        {
+            target.require_chunked_storage()?;
+        }
         let new_dim = grown_dim.unwrap_or(committed_dim0);
         if new_dim % inspection.chunk_elems() != 0 && inspection.padding_is_unknown() {
             return Err(FormatError::UnreadableFillValue.into());
@@ -2091,7 +2184,7 @@ impl WriteEngine {
             .filter(|spans| {
                 spans
                     .iter()
-                    .all(|(range, _)| !chunks.iter().any(|chunk| chunk.span.overlaps(*range)))
+                    .all(|(range, _)| !chunks.any_span_overlaps(*range))
             })
             .unwrap_or_default();
 
@@ -2129,7 +2222,7 @@ impl WriteEngine {
 
     fn plan_dataset_write_for_object<'a>(
         &self,
-        chunks: &[OhChunk],
+        chunks: &ObjectHeaderChunks,
         original_region: &OhRegion,
         mut writes: Vec<(OverwriteId, &'a ObjectPathBuf, &'a ValueOverwrite)>,
     ) -> Result<PlannedDatasetWrite<'a>, Error> {
@@ -2193,8 +2286,7 @@ impl WriteEngine {
                     .map(|address| FileRange::new(base.to_physical(address)?, data_size))
                     .transpose()?
                     .filter(|extent| {
-                        extent.end().get() <= self.image.len()
-                            && !chunks.iter().any(|chunk| chunk.span.overlaps(*extent))
+                        extent.end().get() <= self.image.len() && !chunks.any_span_overlaps(*extent)
                     });
                 Ok(PlannedDatasetWrite::ContiguousAllocate {
                     version,
@@ -2221,9 +2313,9 @@ impl WriteEngine {
                 let old_chunk_spans = self
                     .chunked_storage_spans_for_layout(&dl, inspection.dataspace())
                     .filter(|spans| {
-                        spans.iter().all(|(range, _)| {
-                            !chunks.iter().any(|chunk| chunk.span.overlaps(*range))
-                        })
+                        spans
+                            .iter()
+                            .all(|(range, _)| !chunks.any_span_overlaps(*range))
                     })
                     .unwrap_or_default();
 
@@ -2455,7 +2547,7 @@ fn apply_non_group_object(
                 queue_contiguous_in_place_write(phase_one, overwrites, write, switches)?;
             }
             let engine = phase_one.engine_mut();
-            let oh = object_header::build_v2_object_header_anchor_sized(&region, timestamp_update)?;
+            let oh = build_anchor_sized_header(&region, timestamp_update)?;
             let new_id = engine.place_sector_aligned_object_header(&oh)?;
             if let Some(first) = old_header_spans.first() {
                 switches
@@ -2646,13 +2738,9 @@ fn apply_non_group_object(
             }
 
             if let Some(path) = relocate_path {
-                let old_header_spans: Vec<FileRange> =
-                    chunks.iter().map(|chunk| chunk.span).collect();
+                let old_header_spans = chunks.spans();
                 let engine = phase_one.engine_mut();
-                let oh = object_header::build_v2_object_header_anchor_sized(
-                    &base_region,
-                    timestamp_update,
-                )?;
+                let oh = build_anchor_sized_header(&base_region, timestamp_update)?;
                 let new_id = engine.place_sector_aligned_object_header(&oh)?;
                 if let Some(first) = old_header_spans.first() {
                     switches
@@ -2749,9 +2837,9 @@ fn apply_existing_group(
                 placed_paths,
                 relocated_paths,
             )?;
-            let old_header_spans: Vec<FileRange> = chunks.iter().map(|chunk| chunk.span).collect();
+            let old_header_spans = chunks.spans();
             let engine = phase_one.engine_mut();
-            let oh = object_header::build_v2_object_header_anchor_sized(&region, timestamp_update)?;
+            let oh = build_anchor_sized_header(&region, timestamp_update)?;
             let new_id = engine.place_sector_aligned_object_header(&oh)?;
             if let Some(first) = old_header_spans.first() {
                 switches
@@ -2778,9 +2866,9 @@ fn apply_existing_group(
                 placed_paths,
                 relocated_paths,
             )?;
-            let old_header_spans: Vec<FileRange> = chunks.iter().map(|chunk| chunk.span).collect();
+            let old_header_spans = chunks.spans();
             let engine = phase_one.engine_mut();
-            let oh = object_header::build_v2_object_header_anchor_sized(&region, timestamp_update)?;
+            let oh = build_anchor_sized_header(&region, timestamp_update)?;
             let new_id = engine.place_sector_aligned_object_header(&oh)?;
             if let Some(first) = old_header_spans.first() {
                 switches
@@ -3034,50 +3122,21 @@ fn placeholder_dense_attribute_info(
     )
 }
 
+fn build_anchor_sized_header(
+    region: &OhRegion,
+    timestamp_update: TimestampUpdate,
+) -> Result<Vec<u8>, Error> {
+    if region.is_v1() {
+        object_header::build_v1_object_header_anchor_sized(region, 1)
+    } else {
+        object_header::build_v2_object_header_anchor_sized(region, timestamp_update)
+    }
+}
+
 #[derive(Default)]
 struct GroupRelocationState {
-    discovered_chunks: BTreeMap<PhysicalAddress, Vec<OhChunk>>,
+    discovered_chunks: BTreeMap<PhysicalAddress, ObjectHeaderChunks>,
     planned_objects: BTreeSet<PhysicalAddress>,
-}
-
-fn chunks_have_symbol_table(chunks: &[OhChunk]) -> Result<bool, Error> {
-    chunks_have_message_matching(chunks, |msg_type| msg_type == MessageType::SYMBOL_TABLE)
-}
-
-fn chunks_describe_group(chunks: &[OhChunk]) -> Result<bool, Error> {
-    chunks_have_message_matching(chunks, |msg_type| {
-        matches!(
-            msg_type,
-            MessageType::LINK_INFO
-                | MessageType::LINK
-                | MessageType::SYMBOL_TABLE
-                | MessageType::GROUP_INFO
-        )
-    })
-}
-
-fn chunks_have_message_matching(
-    chunks: &[OhChunk],
-    matches: impl Fn(MessageType) -> bool,
-) -> Result<bool, Error> {
-    for chunk in chunks {
-        let (_, mut cursor) = chunk.message_region();
-        while let Some(record) = chunk.next_record(cursor)? {
-            if matches(record.msg_type()) {
-                return Ok(true);
-            }
-            cursor = record.range().end;
-        }
-    }
-    Ok(false)
-}
-
-fn is_undersized_v2_chunk0(chunks: &[OhChunk], widths: FormatWidths) -> Result<bool, FormatError> {
-    let Some(first) = chunks.first() else {
-        return Ok(false);
-    };
-    let min_anchor_len = ObjectHeaderAnchor::minimum_chunk_len(first.props(), widths, 0)?.to_u64();
-    Ok(first.span.length() < min_anchor_len)
 }
 
 fn topological_relocation_ranks(

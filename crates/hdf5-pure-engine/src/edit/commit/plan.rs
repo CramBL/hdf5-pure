@@ -1150,7 +1150,7 @@ impl WriteEngine {
             for name in adding {
                 let record = PreparedHardLinkRecord::new(
                     result.widths().offsets,
-                    result.layout(),
+                    result.record_format(),
                     name.clone(),
                     order.take()?,
                 )?;

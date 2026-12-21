@@ -4,20 +4,24 @@ use alloc::vec::Vec;
 
 use hdf5_pure_core::MessageType;
 use hdf5_pure_format::__private::DecodeFrame;
+use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::GroupInfo;
 use hdf5_pure_format::__private::GroupLinkStorage;
 use hdf5_pure_format::__private::GroupPhaseChange;
+use hdf5_pure_format::__private::LinkInfoMessage;
 use hdf5_pure_format::__private::LinkMessageView;
 use hdf5_pure_format::__private::LinkProjectionError;
 use hdf5_pure_format::__private::LinkStorageError;
 use hdf5_pure_format::__private::LinkWireError;
 use hdf5_pure_format::__private::MessageFlags;
+use hdf5_pure_format::__private::ObjectHeaderVersion;
 use hdf5_pure_format::__private::OwnedLink;
+use hdf5_pure_format::__private::Parsed;
 use hdf5_pure_metadata::__private::group::v2::storage;
 use hdf5_pure_metadata::__private::group::v2::storage::DenseLinkInspectionError;
 
-use super::object_header::OhRegion;
+use super::object_header::{OhRegion, V1_MESSAGE_ALIGNMENT};
 use crate::error::{Error, FormatError};
 use crate::source::OriginalSource;
 
@@ -45,7 +49,8 @@ pub(super) fn inspect(
     let mut group_info = false;
     let mut links = Vec::new();
     let mut pos = 0;
-    while let Some(record) = region.layout().next_message(region, pos)? {
+    let is_v1 = region.is_v1();
+    while let Some(record) = region.next_record(pos)? {
         match record.msg_type() {
             MessageType::LINK_INFO | MessageType::GROUP_INFO | MessageType::LINK
                 if !record.flags().difference(MessageFlags::CONSTANT).is_empty() =>
@@ -67,12 +72,21 @@ pub(super) fn inspect(
                         "a group has repeated group-info messages",
                     ));
                 }
-                phase_change(record.body())?;
+                phase_change_for_version(region.version(), record.body())?;
                 group_info = true;
             }
             MessageType::LINK => {
-                let wire = LinkMessageView::decode_frame(record.body(), widths.offsets)
-                    .map_err(storage_error)?;
+                let wire = if is_v1 {
+                    let parsed = LinkMessageView::decode_prefix(record.body(), widths.offsets)
+                        .map_err(|error| storage_error(LinkWireError::from(error)))?;
+                    if has_v1_trailing_bytes(record.body(), parsed.consumed()) {
+                        return Err(storage_error(LinkStorageError::TrailingBytes));
+                    }
+                    parsed.into_value()
+                } else {
+                    LinkMessageView::decode_frame(record.body(), widths.offsets)
+                        .map_err(storage_error)?
+                };
                 links.push(OwnedLink::try_from(&wire).map_err(storage_error)?);
             }
             MessageType::SYMBOL_TABLE => {
@@ -92,8 +106,16 @@ pub(super) fn inspect(
     let info_bytes = info.ok_or(Error::EditUnsupported(
         "a target group's object header has no link-info message",
     ))?;
-    let storage =
-        GroupLinkStorage::parse(info_bytes, Vec::new(), widths.offsets).map_err(storage_error)?;
+    let storage = if is_v1 {
+        let parsed = LinkInfoMessage::decode_prefix(info_bytes, widths.offsets)
+            .map_err(|error| storage_error(LinkStorageError::from(error)))?;
+        if has_v1_trailing_bytes(info_bytes, parsed.consumed()) {
+            return Err(storage_error(LinkStorageError::TrailingBytes));
+        }
+        GroupLinkStorage::from_info(&parsed.into_value()).map_err(storage_error)?
+    } else {
+        GroupLinkStorage::parse(info_bytes, Vec::new(), widths.offsets).map_err(storage_error)?
+    };
     let info = storage.info();
     if let Some(heap) = info.fractal_heap_address() {
         if !links.is_empty() {
@@ -105,6 +127,28 @@ pub(super) fn inspect(
             .map_err(dense_link_error)?;
     }
     storage.with_links(links).map_err(storage_error)
+}
+
+pub(super) fn phase_change_for_version(
+    version: ObjectHeaderVersion,
+    bytes: &[u8],
+) -> Result<GroupPhaseChange, Error> {
+    match version {
+        ObjectHeaderVersion::One => {
+            let parsed = GroupInfo::decode_prefix(bytes, ()).map_err(group_info_error)?;
+            if has_v1_trailing_bytes(bytes, parsed.consumed()) {
+                return Err(Error::EditUnsupported(
+                    "a group's group-info message uses an unsupported encoding",
+                ));
+            }
+            Ok(Parsed::into_value(parsed).phase_change())
+        }
+        ObjectHeaderVersion::Two => phase_change(bytes),
+    }
+}
+
+fn has_v1_trailing_bytes(bytes: &[u8], consumed: usize) -> bool {
+    bytes.len() - consumed >= V1_MESSAGE_ALIGNMENT
 }
 
 /// Reads the Group Info thresholds and converts parse errors for the editor.

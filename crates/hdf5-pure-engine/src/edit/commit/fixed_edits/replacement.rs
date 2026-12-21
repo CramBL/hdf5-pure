@@ -1,7 +1,7 @@
 use alloc::collections::BTreeSet;
 
+use crate::edit::object_header::ObjectHeaderChunks;
 use crate::edit::object_header::fixed_v2_counts::V2ReferenceCountError;
-use crate::edit::object_header::{OhChunk, reference_count};
 use crate::edit::staging::StagedEdits;
 use crate::error::Error;
 use crate::object_path::ObjectPathBuf;
@@ -116,9 +116,8 @@ pub(super) fn validate_replacement_conflicts(
     Ok(())
 }
 
-pub(super) fn require_single_link_for_relocation(chunks: &[OhChunk]) -> Result<(), Error> {
-    let stored =
-        reference_count::reference_count_in_chunks(chunks).map_err(V2ReferenceCountError::from)?;
+pub(super) fn require_single_link_for_relocation(chunks: &ObjectHeaderChunks) -> Result<(), Error> {
+    let stored = chunks.reference_count()?;
     if stored == 0 {
         return Err(V2ReferenceCountError::ZeroStoredCount.into());
     }
