@@ -140,6 +140,7 @@ mod region_read;
 mod repack;
 mod scaleoffset_fill;
 mod serde;
+mod shared_message_copy;
 mod shuffle;
 mod soft_link;
 mod sohm;

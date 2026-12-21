@@ -2107,7 +2107,7 @@ impl WriteEngine {
     ///
     /// Returns [`Error::Format`] if the table message is malformed or the declared table cannot
     /// be read.
-    fn shared_message_table(
+    pub(super) fn shared_message_table(
         &self,
     ) -> Result<Option<hdf5_pure_format::__private::SohmTable>, Error> {
         let widths = self.context.widths();

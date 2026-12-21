@@ -1118,6 +1118,7 @@ fn surviving_hard_linked_dense_group_merges_replacement_decrement_with_undersize
             AccessMode::ReadWrite,
             addr,
             format_widths,
+            None,
             |_| Ok(()),
         )
         .unwrap();

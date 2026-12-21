@@ -542,6 +542,7 @@ fn a_copy_nested_past_the_native_stack_is_screened_written_and_dropped() {
                     AccessMode::ReadWrite,
                     addr,
                     engine.context.widths(),
+                    copy::SharedCopyMode::InlineSharedHeap(None),
                 )
                 .unwrap();
                 let ObjModel::Group {
@@ -567,6 +568,7 @@ fn a_copy_nested_past_the_native_stack_is_screened_written_and_dropped() {
                 AccessMode::ReadWrite,
                 addr,
                 engine.context.widths(),
+                copy::SharedCopyMode::InlineSharedHeap(None),
             )
             .unwrap();
             let ObjModel::Group {
@@ -629,6 +631,7 @@ fn a_copy_within_its_traversal_budget_is_read_in_full() {
         AccessMode::ReadWrite,
         addr,
         engine.context.widths(),
+        copy::SharedCopyMode::InlineSharedHeap(None),
     )
     .unwrap() else {
         panic!("expected a group at {addr:?}");
@@ -717,6 +720,7 @@ fn read_object_with_messages(
         AccessMode::ReadWrite,
         ObjectId::new(PhysicalAddress::new(0)),
         crate::file_writer::WIDTHS,
+        copy::SharedCopyMode::InlineSharedHeap(None),
     )
 }
 
@@ -1799,7 +1803,7 @@ fn copied_subtrees_use_the_opened_signature(#[case] encoded_base: usize, #[case]
                 src,
                 AccessMode::ReadOnly,
                 ObjectId::new(PhysicalAddress::new(addr)),
-                false,
+                copy::SharedCopyMode::InlineSharedHeap(None),
                 source.widths(),
             )
         })
@@ -1894,7 +1898,7 @@ fn chunked_copies_reject_invalid_payload_extents(
         &source,
         AccessMode::ReadWrite,
         ObjectId::new(PhysicalAddress::new(base)),
-        false,
+        copy::SharedCopyMode::InlineSharedHeap(None),
         file_writer::WIDTHS,
     ) else {
         panic!("expected an invalid chunk extent to be rejected");
@@ -1912,7 +1916,7 @@ fn copy_reader<'a>(src: &'a BytesSource<&'a [u8]>) -> CopyReader<'a> {
             ),
         ),
         access_mode: AccessMode::ReadWrite,
-        cross_file: true,
+        shared_mode: copy::SharedCopyMode::RejectForeign,
         widths: crate::file_writer::WIDTHS,
     }
 }

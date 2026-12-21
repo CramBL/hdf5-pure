@@ -31,7 +31,7 @@ use super::fixed_header::{FixedHeaderPhaseOne, FixedHeaderSwitches, LiveWrite, S
 use crate::chunked_write::ChunkedLayout;
 use crate::dataset_request::ValueOverwrite;
 use crate::edit::attributes::{self, AttrOp, EditedAttrs};
-use crate::edit::copy::{self, CopyTree};
+use crate::edit::copy::{self, CopyTree, SharedCopyMode};
 use crate::edit::dataset::{
     self, AppendHeaderInspection, AppendIndex, ChunkedAppendEncoder, ChunkedOverwrite,
     OverwriteBytes, OverwriteHeaderInspection, OverwriteLayout,
@@ -2671,6 +2671,12 @@ impl WriteEngine {
             Vec::with_capacity(self.staged.copies().len() + self.staged.cross_copies().len());
         let mut stage_3a_increments: BTreeMap<PhysicalAddress, u32> = BTreeMap::new();
 
+        let shared_table = if self.staged.copies().is_empty() {
+            None
+        } else {
+            self.shared_message_table()?
+        };
+
         for (src, dst) in self.staged.copies() {
             let Some((parent, leaf)) = dst.split_leaf() else {
                 return Err(Error::EditUnsupported("copy destination path is empty"));
@@ -2681,11 +2687,11 @@ impl WriteEngine {
                 opened,
                 AccessMode::ReadWrite,
                 ObjectId::new(src_addr),
-                false,
+                SharedCopyMode::InlineSharedHeap(shared_table.as_ref()),
                 widths,
             )?;
             if let Some(target) = self.libver_target {
-                tree.check_libver(opened, target)?;
+                tree.check_libver(opened, target, shared_table.as_ref())?;
             }
             let Some(users) = tree.datatype_users(widths)? else {
                 return Err(Error::EditUnsupported(
@@ -2725,7 +2731,7 @@ impl WriteEngine {
             };
             tree.require_foreign_datatype_users_absent()?;
             if let Some(target) = self.libver_target {
-                tree.check_libver(opened, target)?;
+                tree.check_libver(opened, target, None)?;
             }
             planned_copies.push(PlannedCopy {
                 parent: parent.clone(),

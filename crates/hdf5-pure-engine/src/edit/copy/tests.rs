@@ -1,28 +1,37 @@
 use core::num::NonZeroU32;
 
+use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::LengthWidth;
+use hdf5_pure_core::MessageType as CoreMessageType;
 use hdf5_pure_core::OffsetWidth;
+use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::FormatWidths;
+use hdf5_pure_format::__private::MessageFlags as FormatMessageFlags;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use hdf5_pure_metadata::__private::AddressMap;
 use hdf5_pure_metadata::__private::ImageFormat;
 use hdf5_pure_metadata::__private::ObjectId;
 use hdf5_pure_metadata::__private::superblock;
 use rstest::rstest;
-use test_util::attribute::Attribute;
+use test_util::attribute::{self, Attribute};
+use test_util::data_layout;
+use test_util::dataspace;
 use test_util::datatype;
 use test_util::dense_attributes;
 use test_util::object_header::Message;
 use test_util::object_header::MessageFlags;
 use test_util::object_header::MessageType;
 use test_util::object_header::v2;
+use test_util::sohm;
 use test_util::widths::Widths;
 
 use super::super::attributes::DenseAttrSet;
 use super::super::object_header::OhRegion;
-use super::{CopyLink, CopyNode, CopyNodeId, CopyTree, FreshCopyCount, WriteEngine};
+use super::{
+    CopyLink, CopyNode, CopyNodeId, CopyTree, FreshCopyCount, ObjModel, SharedCopyMode, WriteEngine,
+};
 use crate::FileBuilder;
 use crate::error::{Error, FormatError};
 use crate::object_path::ObjectPathBuf;
@@ -150,6 +159,7 @@ fn dense_copy_inspects_datatypes_before_short_values(
                 .unwrap(),
         ),
         located.widths,
+        SharedCopyMode::InlineSharedHeap(None),
     );
     let Err(error) = object else {
         panic!("a short dense attribute must be rejected");
@@ -262,6 +272,152 @@ fn prepare_copy_from_rejects_invalid_source_or_paths(
     };
     assert!(
         matches!(error, Error::EditUnsupported(reason) if reason == expected),
+        "{error:?}"
+    );
+}
+
+#[rstest]
+#[case::same_file(SharedCopyMode::InlineSharedHeap(None))]
+#[case::cross_file(SharedCopyMode::RejectForeign)]
+fn read_object_clears_shareable_flag_while_preserving_other_flags(
+    #[case] mode: SharedCopyMode<'static>,
+) {
+    let header = v2::Header::new()
+        .message(
+            Message::new(MessageType::DATATYPE, &datatype::f64_le())
+                .with_flags(MessageFlags::CONSTANT | MessageFlags::SHAREABLE),
+        )
+        .message(
+            Message::new(MessageType::DATASPACE, &dataspace::scalar())
+                .with_flags(MessageFlags::SHAREABLE),
+        )
+        .message(Message::new(
+            MessageType::DATA_LAYOUT,
+            &data_layout::compact(&1.0_f64.to_le_bytes()),
+        ))
+        .build();
+    let source = BytesSource::new(header.as_slice());
+    let opened = OpenedSource::from_source(
+        &source,
+        ImageFormat::new(
+            crate::file_writer::WIDTHS,
+            AddressMap::from_effective_base(BaseAddress::ZERO),
+        ),
+    );
+    let ObjModel::DatasetVerbatim { region, .. } = WriteEngine::read_object(
+        &opened,
+        AccessMode::ReadWrite,
+        ObjectId::new(PhysicalAddress::new(0)),
+        crate::file_writer::WIDTHS,
+        mode,
+    )
+    .unwrap() else {
+        panic!("expected a compact dataset");
+    };
+    let mut flags = Vec::new();
+    let mut pos = 0;
+    while let Some(record) = region.next_record(pos).unwrap() {
+        flags.push((record.msg_type(), record.flags()));
+        pos = record.body_range().end;
+    }
+    assert_eq!(
+        flags,
+        vec![
+            (CoreMessageType::DATATYPE, FormatMessageFlags::CONSTANT),
+            (CoreMessageType::DATASPACE, FormatMessageFlags::NONE),
+            (CoreMessageType::DATA_LAYOUT, FormatMessageFlags::NONE),
+        ]
+    );
+}
+
+#[rstest]
+#[case::shared_non_shareable_message(
+    Message::new(
+        MessageType::OBJECT_REFERENCE_COUNT,
+        &sohm::heap_reference([1; sohm::HEAP_ID_LEN]),
+    )
+    .with_flags(MessageFlags::SHARED),
+    "a copied object contains an unsupported shared header message"
+)]
+#[case::committed_dataspace(
+    Message::new(MessageType::DATASPACE, &datatype::committed_reference(0x320))
+        .with_flags(MessageFlags::SHARED),
+    "a copied object contains an unsupported committed header message"
+)]
+#[case::committed_attribute(
+    Message::new(MessageType::ATTRIBUTE, &datatype::committed_reference(0x320))
+        .with_flags(MessageFlags::SHARED),
+    "a copied object contains an unsupported committed header message"
+)]
+#[case::attribute_with_committed_dataspace(
+    Message::new(
+        MessageType::ATTRIBUTE,
+        &Attribute::new(
+            "label",
+            &datatype::f64_le(),
+            &datatype::committed_reference(0x320),
+            &1.0_f64.to_le_bytes(),
+        )
+        .flags(attribute::Flags::SHARED_DATASPACE)
+        .build(),
+    ),
+    "a copied attribute contains an unsupported committed dataspace reference"
+)]
+fn read_object_rejects_unsupported_shared_records(
+    #[case] message: Message,
+    #[case] expected: &str,
+) {
+    let header = v2::Header::new()
+        .message(Message::new(MessageType::DATATYPE, &datatype::f64_le()))
+        .message(Message::new(MessageType::DATASPACE, &dataspace::scalar()))
+        .message(Message::new(
+            MessageType::DATA_LAYOUT,
+            &data_layout::compact(&1.0_f64.to_le_bytes()),
+        ))
+        .message(message)
+        .build();
+    let source = BytesSource::new(header.as_slice());
+    let opened = OpenedSource::from_source(
+        &source,
+        ImageFormat::new(
+            crate::file_writer::WIDTHS,
+            AddressMap::from_effective_base(BaseAddress::ZERO),
+        ),
+    );
+    let Err(error) = WriteEngine::read_object(
+        &opened,
+        AccessMode::ReadWrite,
+        ObjectId::new(PhysicalAddress::new(0)),
+        crate::file_writer::WIDTHS,
+        SharedCopyMode::InlineSharedHeap(None),
+    ) else {
+        panic!("unsupported shared record must be rejected");
+    };
+    assert!(
+        matches!(error, Error::EditUnsupported(reason) if reason == expected),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn push_inlined_message_body_rejects_oversized_body() {
+    let mut region = OhRegion::default();
+    let oversized = vec![0_u8; crate::error::OBJECT_HEADER_MESSAGE_MAX + 1];
+    let error = super::push_inlined_message_body(
+        &mut region,
+        CoreMessageType::DATASPACE,
+        FormatMessageFlags::NONE,
+        0,
+        &oversized,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(
+            error,
+            Error::EditUnsupported(
+                "an inlined shared-message body exceeds the object-header message size limit"
+            )
+        ),
         "{error:?}"
     );
 }
