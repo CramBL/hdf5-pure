@@ -14,13 +14,16 @@ use hdf5_pure_core::Superblock;
 use hdf5_pure_core::{AddressRange, PhysicalAddress};
 use hdf5_pure_format::__private as datatype;
 use hdf5_pure_format::__private::AccessMode;
+use hdf5_pure_format::__private::AttributeMessage;
+use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::ChunkedGeometry;
 use hdf5_pure_format::__private::ChunkedLayoutFlags;
 use hdf5_pure_format::__private::DataLayout;
 use hdf5_pure_format::__private::DataLayoutBody;
 use hdf5_pure_format::__private::DataLayoutInspection;
-use hdf5_pure_format::__private::DataspaceFormatExt;
+use hdf5_pure_format::__private::DataspaceRecord;
 use hdf5_pure_format::__private::FormatWidths;
+use hdf5_pure_format::__private::InlineAttributeFields;
 use hdf5_pure_format::__private::LayoutVersion;
 use hdf5_pure_format::__private::LinkInfoMessage;
 use hdf5_pure_format::__private::LinkMessageView;
@@ -28,7 +31,10 @@ use hdf5_pure_format::__private::LinkProjectionError;
 use hdf5_pure_format::__private::LinkTargetView;
 use hdf5_pure_format::__private::MessageFlags;
 use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::SharedLocation;
+use hdf5_pure_format::__private::SharedMessageRef;
 use hdf5_pure_format::__private::SharedResolver;
+use hdf5_pure_format::__private::SohmTable;
 use hdf5_pure_format::__private::read;
 use hdf5_pure_format::__private::{AttributeContext, DecodeFrame, DecodePrefix};
 use hdf5_pure_metadata::__private::Expansion;
@@ -39,6 +45,7 @@ use hdf5_pure_metadata::__private::ObjectId;
 use hdf5_pure_metadata::__private::ObjectTree;
 use hdf5_pure_metadata::__private::TraversalBudget;
 use hdf5_pure_metadata::__private::chunk_index;
+use hdf5_pure_metadata::__private::shared_message::{ResolvedBody, SourceResolver};
 use hdf5_pure_space::__private::AllocationClass;
 
 use super::attributes::{self, DenseAttrSet};
@@ -46,7 +53,7 @@ use super::dataset::{self, ChunkGeometry};
 use super::group;
 use super::group_links;
 use super::object_header::reference_count::HeaderCountError;
-use super::object_header::{OhRegion, TimestampUpdate};
+use super::object_header::{OhRegion, RegionRecord, TimestampUpdate};
 use super::staging::StagedOp;
 use super::{InvalidatedAddresses, WriteEngine};
 use crate::chunked_read;
@@ -140,7 +147,7 @@ impl WriteEngine {
             source,
             access_mode,
             ObjectId::new(PhysicalAddress::new(src_addr)),
-            true,
+            SharedCopyMode::RejectForeign,
             source_widths,
         )
     }
@@ -172,8 +179,13 @@ impl WriteEngine {
     /// Dense attributes are read into an owned set for replacement storage. Keeps every Link
     /// message in the retained header records, and records the byte offset of each hard link's
     /// address field and of a contiguous dataset's data address within them. Parses continuation
-    /// fields at `widths`. Screens reference datatypes before copying attribute values when
-    /// offsets are narrower than eight bytes.
+    /// fields at `widths` and clears [`MessageFlags::SHAREABLE`] on retained records. Under
+    /// [`SharedCopyMode::InlineSharedHeap`], it resolves shared-heap messages and shared-heap
+    /// attribute fields using the optional shared-message table, keeps committed datatype
+    /// references, and reads dense attributes with that table. Under
+    /// [`SharedCopyMode::RejectForeign`], it rejects shared messages, shared attribute fields, and
+    /// datatypes holding file addresses. Screens reference datatypes before copying attribute
+    /// values when offsets are narrower than eight bytes.
     ///
     /// The layout version 3 and 4 fields are defined in "The Data Layout Message" of the
     /// [format specification, version 4.0][layout]. The Link Info version 0 fields are defined
@@ -182,10 +194,12 @@ impl WriteEngine {
     /// # Errors
     ///
     /// Returns [`Error::EditUnsupported`] if the source uses external storage, an unsupported
-    /// layout, dense link storage, or a Link message the editor cannot reproduce, if a dataset
-    /// header contains Link messages, or if the object is neither a dataset nor a group.
-    /// Returns [`FormatError::ReferenceWidthUnsupported`] for reference-bearing datatypes at
-    /// two- or four-byte offset widths. Propagates metadata, attribute, and Link message read,
+    /// layout, dense link storage, or a Link message the editor cannot reproduce, if a message is
+    /// disallowed under `shared_mode`, if a resolved body exceeds the message limit, or if an
+    /// attribute holds a committed dataspace reference, if a dataset header contains Link messages,
+    /// or if the object is neither a dataset nor a group. Returns
+    /// [`FormatError::ReferenceWidthUnsupported`] for reference-bearing datatypes at two- or
+    /// four-byte offset widths. Propagates metadata, attribute, resolver, and Link message read,
     /// parse, and storage-planning errors.
     ///
     /// [layout]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_layout
@@ -195,12 +209,12 @@ impl WriteEngine {
         access_mode: AccessMode,
         addr: ObjectId,
         widths: FormatWidths,
+        shared_mode: SharedCopyMode<'_>,
     ) -> Result<ObjModel, Error> {
         let base = src.address_map();
         let region = Self::gather_oh_messages(src, addr.header_address(), base, widths)?;
 
         reject_external_storage(&region)?;
-        require_copy_reference_widths(src, &region)?;
 
         let mut dense = false;
         let mut p = 0;
@@ -218,20 +232,8 @@ impl WriteEngine {
             p = body_end;
         }
 
-        // Read dense attributes into owned messages and check that they can be serialized.
-        let dense_attrs = if dense {
-            let stored = attributes::read_object_attrs(
-                src,
-                access_mode,
-                addr.header_address().get(),
-                widths,
-                |datatype| crate::attribute_request::require_reference_width(widths, datatype),
-            )?;
-            let set = attributes::dense_attr_set(&region, stored)?;
-            DenseAttrSet::new(widths, set.attrs, set.creation, [])?
-        } else {
-            DenseAttrSet::default()
-        };
+        let resolver =
+            SourceResolver::new(src.physical_view(), access_mode, shared_mode.shared_table());
 
         let mut layout: Option<(usize, usize)> = None; // (body offset in kept, body size)
         let mut has_link_info = false;
@@ -240,36 +242,81 @@ impl WriteEngine {
         let mut kept = region.empty_like();
 
         let mut p = 0;
-        while let Some((msg_type, body, body_end)) = region.next_message(p)? {
-            let mut keep = true;
+        while let Some(record) = region.next_record(p)? {
+            let msg_type = record.msg_type();
+            let flags = record.flags();
+            let creation_index = record.creation_index().unwrap_or(0);
+            let body = record.body();
+
+            if dense
+                && matches!(
+                    msg_type,
+                    MessageType::ATTRIBUTE_INFO | MessageType::ATTRIBUTE
+                )
+            {
+                // Use the rebuilt heap as the object's only attribute storage.
+                p = record.body_range().end;
+                continue;
+            }
+
+            if flags.is_shared() {
+                match shared_mode {
+                    SharedCopyMode::RejectForeign => {
+                        kept.push_raw_record(
+                            msg_type,
+                            flags.difference(MessageFlags::SHAREABLE),
+                            creation_index,
+                            body,
+                        )?;
+                    }
+                    SharedCopyMode::InlineSharedHeap(_) => {
+                        push_resolved_shared_record(
+                            &mut kept,
+                            &record,
+                            creation_index,
+                            widths,
+                            &resolver,
+                        )?;
+                    }
+                }
+                p = record.body_range().end;
+                continue;
+            }
+
+            // Clearing `MessageFlags::SHAREABLE` matches `H5O__copy_header_real` in `H5Ocopy.c`,
+            // release 2.2.0: the copied object is not indexed in the source shared-message table.
+            let copied_flags = flags.difference(MessageFlags::SHAREABLE);
             match msg_type {
-                MessageType::ATTRIBUTE_INFO => {
-                    if dense {
-                        keep = false;
+                MessageType::ATTRIBUTE => match shared_mode {
+                    SharedCopyMode::RejectForeign => {
+                        kept.push_raw_record(msg_type, copied_flags, creation_index, body)?;
                     }
-                }
-                MessageType::ATTRIBUTE => {
-                    // Use the rebuilt heap as the object's only attribute storage.
-                    if dense {
-                        keep = false;
+                    SharedCopyMode::InlineSharedHeap(_) => {
+                        push_inlined_attribute_record(
+                            &mut kept,
+                            copied_flags,
+                            creation_index,
+                            body,
+                            widths,
+                            &resolver,
+                        )?;
                     }
-                }
+                },
                 MessageType::LINK_INFO => {
                     has_link_info = true;
-                    let info =
-                        LinkInfoMessage::decode_prefix(&region[body..body_end], widths.offsets)?
-                            .into_value();
+                    let info = LinkInfoMessage::decode_prefix(body, widths.offsets)?.into_value();
                     if info.fractal_heap_address().is_some() {
                         return Err(Error::EditUnsupported(
                             "a group uses dense (fractal-heap) link storage (not supported in place yet)",
                         ));
                     }
+                    kept.push_raw_record(msg_type, copied_flags, creation_index, body)?;
                 }
                 MessageType::LINK => {
                     has_links = true;
-                    let wire =
-                        LinkMessageView::decode_frame(&region[body..body_end], widths.offsets)
-                            .map_err(group_links::storage_error)?;
+                    let wire = LinkMessageView::decode_frame(body, widths.offsets)
+                        .map_err(group_links::storage_error)?;
+                    kept.push_raw_record(msg_type, copied_flags, creation_index, body)?;
                     match wire.target() {
                         LinkTargetView::Hard {
                             object_header_address,
@@ -277,9 +324,8 @@ impl WriteEngine {
                         } => {
                             // `LinkMessageView::decode_frame` rejects trailing bytes, so the
                             // address ends the body.
-                            let address = body_end - usize::from(widths.offsets.get());
                             links.push(CopyLink {
-                                addr_off: kept.len() + (address - p),
+                                addr_off: kept.len() - usize::from(widths.offsets.get()),
                                 target: object_header_address,
                             });
                         }
@@ -293,15 +339,36 @@ impl WriteEngine {
                 }
                 MessageType::DATA_LAYOUT => {
                     // Locate the data-address patch within the retained records.
-                    layout = Some((kept.len() + (body - p), body_end - body));
+                    kept.push_raw_record(msg_type, copied_flags, creation_index, body)?;
+                    layout = Some((kept.len() - body.len(), body.len()));
                 }
-                _ => {}
+                _ => {
+                    kept.push_raw_record(msg_type, copied_flags, creation_index, body)?;
+                }
             }
-            if keep {
-                kept.push_bytes(&region[p..body_end]);
-            }
-            p = body_end;
+            p = record.body_range().end;
         }
+
+        if matches!(shared_mode, SharedCopyMode::RejectForeign) {
+            reject_foreign_addresses(&kept)?;
+        }
+        require_copy_reference_widths(src, access_mode, &kept, shared_mode.shared_table())?;
+
+        // Read dense attributes into owned messages and check that they can be serialized.
+        let dense_attrs = if dense {
+            let stored = attributes::read_object_attrs(
+                src,
+                access_mode,
+                addr.header_address().get(),
+                widths,
+                shared_mode.shared_table(),
+                |datatype| crate::attribute_request::require_reference_width(widths, datatype),
+            )?;
+            let set = attributes::dense_attr_set(&region, stored)?;
+            DenseAttrSet::new(widths, set.attrs, set.creation, [])?
+        } else {
+            DenseAttrSet::default()
+        };
 
         if let Some((lbody, lsize)) = layout {
             if has_links {
@@ -375,26 +442,30 @@ impl WriteEngine {
 
     /// Captures a copyable object subtree in an owned [`CopyTree`].
     ///
-    /// Preserves stored chunk bytes and filter masks. An in-file copy may share heap and object
-    /// references. A cross-file copy rejects references into the source file.
+    /// Preserves stored chunk bytes and filter masks. Under [`SharedCopyMode::InlineSharedHeap`],
+    /// the reader writes shared-heap messages and shared-heap attribute fields inline while keeping
+    /// committed datatype references. Under [`SharedCopyMode::RejectForeign`], it rejects shared
+    /// messages, shared attribute fields, and references into the source file.
     ///
     /// # Errors
     ///
     /// Returns [`Error::EditUnsupported`] if the source reaches one object through more than one
-    /// hard link or the editor cannot reproduce the source storage, and
-    /// [`Error::TraversalLimitExceeded`] if the source holds more objects or hard links than a
-    /// copy reads. Propagates metadata and payload read or parse errors.
+    /// hard link, if a message is disallowed under `shared_mode`, if a resolved body exceeds the
+    /// message limit, if an attribute holds a committed dataspace reference, or if the editor
+    /// cannot reproduce the source storage, and [`Error::TraversalLimitExceeded`] if the source
+    /// holds more objects or hard links than a copy reads. Propagates metadata, resolver, and
+    /// payload read or parse errors.
     pub(super) fn read_copy_subtree(
         src: &OpenedSource<'_>,
         access_mode: AccessMode,
         addr: ObjectId,
-        cross_file: bool,
+        shared_mode: SharedCopyMode<'_>,
         widths: FormatWidths,
     ) -> Result<CopyTree, Error> {
         CopyReader {
             src: *src,
             access_mode,
-            cross_file,
+            shared_mode,
             widths,
         }
         .read(COPY_BUDGET, addr)
@@ -462,19 +533,21 @@ pub(crate) struct CopyTree {
 
 impl CopyTree {
     /// Screens copied datatypes, dense attributes, chunked storage, and data layout message
-    /// versions against `target`.
+    /// versions against `target`, resolving shared records and fields through `shared_table`.
     ///
     /// # Errors
     ///
     /// Returns [`FormatError::LibverTooOldForContent`] if a datatype or layout exceeds the target
-    /// ceiling, or [`FormatError::UnsupportedSohmReference`] if a retained attribute is shared.
-    /// Returns [`Error::EditUnsupported`] if a data layout message is empty, and
+    /// ceiling, or [`FormatError::UnsupportedSohmReference`] if a retained datatype or attribute
+    /// holds a shared-heap reference and `shared_table` is `None`. Returns
+    /// [`Error::EditUnsupported`] if a data layout message is empty, and
     /// [`FormatError::InvalidLayoutVersion`] if its version is neither 3 nor 4. Propagates
-    /// source-read, header-record, and datatype-parsing errors.
+    /// source-read, header-record, resolver, and datatype-parsing errors.
     pub(super) fn check_libver(
         &self,
         source: &(impl OriginalSource + ?Sized),
         target: WritableTarget,
+        shared_table: Option<&SohmTable>,
     ) -> Result<(), Error> {
         for node in core::iter::once(&self.root).chain(&self.descendants) {
             if matches!(node, CopyNode::DatasetChunked { .. }) {
@@ -484,54 +557,26 @@ impl CopyTree {
             let layout = region.v2_layout().ok_or_else(|| {
                 FormatError::Internal("copied object header must use version 2".into())
             })?;
-            let resolver = hdf5_pure_metadata::__private::shared_message::SourceResolver::new(
-                source.physical_view(),
-                AccessMode::ReadWrite,
-                None,
-            );
+            let resolver =
+                SourceResolver::new(source.physical_view(), AccessMode::ReadWrite, shared_table);
             let mut position = 0;
             while let Some(record) = layout
                 .next_message(region, position)
                 .map_err(super::object_header::record_error)?
             {
-                match record.msg_type() {
-                    MessageType::DATATYPE => {
-                        let resolved;
-                        let body = if record.flags().is_shared() {
-                            resolved = resolver.resolve_body(
-                                record.body_with_origin(),
-                                region.widths(),
-                                MessageType::DATATYPE,
-                            )?;
-                            resolved.as_body()
-                        } else {
-                            record.body_with_origin()
-                        };
-                        let datatype = body
-                            .decode::<read::Datatype>(())?
-                            .into_value()
-                            .into_datatype();
-                        target.require_datatypes([&datatype])?;
-                    }
-                    MessageType::ATTRIBUTE => {
-                        if record.flags().is_shared() {
-                            return Err(FormatError::UnsupportedSohmReference.into());
-                        }
-                        let datatype =
-                            hdf5_pure_format::__private::AttributeMessage::parse_datatype_resolving(
-                                record.body(),
-                                region.widths(),
-                                &resolver,
-                            )?;
-                        target.require_datatypes([datatype.value()])?;
-                    }
-                    MessageType::DATA_LAYOUT => {
-                        let &[version, ..] = record.body() else {
-                            return Err(Error::EditUnsupported("malformed data layout"));
-                        };
-                        target.require_layout_version(LayoutVersion::try_from(version)?)?;
-                    }
-                    _ => {}
+                if let Some(datatype) = decode_record_datatype(
+                    record.flags().is_shared(),
+                    record.msg_type(),
+                    record.body_with_origin(),
+                    region.widths(),
+                    &resolver,
+                )? {
+                    target.require_datatypes([&datatype])?;
+                } else if record.msg_type() == MessageType::DATA_LAYOUT {
+                    let &[version, ..] = record.body() else {
+                        return Err(Error::EditUnsupported("malformed data layout"));
+                    };
+                    target.require_layout_version(LayoutVersion::try_from(version)?)?;
                 }
                 position = record.body_range().end;
             }
@@ -1029,14 +1074,31 @@ pub(super) struct CopyLink<T> {
     pub(super) target: T,
 }
 
+/// Selects whether a copy writes shared-heap messages inline or rejects shared and source-address records.
+#[derive(Clone, Copy)]
+pub(in crate::edit) enum SharedCopyMode<'a> {
+    /// Writes shared-heap messages inline using the SOHM table and keeps committed datatype references.
+    InlineSharedHeap(Option<&'a SohmTable>),
+    /// Rejects shared messages, shared attribute fields, and datatypes holding file addresses.
+    RejectForeign,
+}
+
+impl<'a> SharedCopyMode<'a> {
+    fn shared_table(self) -> Option<&'a SohmTable> {
+        match self {
+            Self::InlineSharedHeap(table) => table,
+            Self::RejectForeign => None,
+        }
+    }
+}
+
 /// Reads a source subtree into the nodes of a [`CopyTree`].
 ///
 /// Resolves stored addresses with the effective address map of `src`.
 pub(super) struct CopyReader<'a> {
     pub(super) src: OpenedSource<'a>,
     pub(super) access_mode: AccessMode,
-    /// Whether `src` is another file, whose references the reader rejects.
-    pub(super) cross_file: bool,
+    pub(super) shared_mode: SharedCopyMode<'a>,
     pub(super) widths: FormatWidths,
 }
 
@@ -1105,7 +1167,7 @@ impl CopyReader<'_> {
         let Self {
             src,
             access_mode,
-            cross_file,
+            shared_mode,
             ..
         } = *self;
         let (source, links) = CopySource::split(WriteEngine::read_object(
@@ -1113,10 +1175,10 @@ impl CopyReader<'_> {
             access_mode,
             id,
             self.widths,
+            shared_mode,
         )?);
-        if cross_file {
-            let (region, dense_attrs) = source.header();
-            reject_foreign_addresses(region)?;
+        if matches!(shared_mode, SharedCopyMode::RejectForeign) {
+            let (_, dense_attrs) = source.header();
             reject_foreign_dense_attrs(dense_attrs.attrs())?;
         }
         let links = links
@@ -1150,7 +1212,12 @@ impl CopyReader<'_> {
         object: GraphObject<CopySource, usize>,
         ids: &[CopyNodeId],
     ) -> Result<CopyNode, Error> {
-        let Self { src, widths, .. } = *self;
+        let Self {
+            src,
+            access_mode,
+            shared_mode,
+            widths,
+        } = *self;
         let GraphObject { value, links } = object;
         Ok(match value {
             CopySource::DatasetVerbatim {
@@ -1195,7 +1262,13 @@ impl CopyReader<'_> {
                     ds,
                     layout,
                     pipeline_message,
-                } = parse_chunked_header(&region, widths)?;
+                } = parse_chunked_header(
+                    &src,
+                    access_mode,
+                    &region,
+                    widths,
+                    shared_mode.shared_table(),
+                )?;
                 let DataLayout::Chunked { index, flags, .. } = layout else {
                     return Err(Error::EditUnsupported("dataset is not chunked"));
                 };
@@ -1392,6 +1465,123 @@ struct ChunkedHeaderParts {
     pipeline_message: Option<Vec<u8>>,
 }
 
+fn push_resolved_shared_record(
+    kept: &mut OhRegion,
+    record: &RegionRecord<'_>,
+    creation_index: u16,
+    widths: FormatWidths,
+    resolver: &impl SharedResolver,
+) -> Result<(), Error> {
+    let msg_type = record.msg_type();
+    let reference = record
+        .body_with_origin()
+        .decode::<SharedMessageRef>(widths)?
+        .into_value();
+    let flags_without_shareable = record.flags().difference(MessageFlags::SHAREABLE);
+    let inlined_flags = flags_without_shareable.difference(MessageFlags::SHARED);
+    match msg_type {
+        MessageType::DATATYPE => match reference.location {
+            SharedLocation::ObjectHeader(_) => {
+                kept.push_raw_record(
+                    msg_type,
+                    flags_without_shareable,
+                    creation_index,
+                    record.body(),
+                )?;
+                Ok(())
+            }
+            SharedLocation::SohmHeap(_) => {
+                let resolved = resolver.resolve(&reference, msg_type)?;
+                push_inlined_message_body(
+                    kept,
+                    msg_type,
+                    inlined_flags,
+                    creation_index,
+                    resolved.as_body().bytes(),
+                )
+            }
+        },
+        MessageType::DATASPACE
+        | MessageType::FILL_VALUE_OLD
+        | MessageType::FILL_VALUE
+        | MessageType::FILTER_PIPELINE => match reference.location {
+            SharedLocation::SohmHeap(_) => {
+                let resolved = resolver.resolve(&reference, msg_type)?;
+                push_inlined_message_body(
+                    kept,
+                    msg_type,
+                    inlined_flags,
+                    creation_index,
+                    resolved.as_body().bytes(),
+                )
+            }
+            SharedLocation::ObjectHeader(_) => Err(Error::EditUnsupported(
+                "a copied object contains an unsupported committed header message",
+            )),
+        },
+        MessageType::ATTRIBUTE => match reference.location {
+            SharedLocation::SohmHeap(_) => {
+                let resolved = resolver.resolve(&reference, msg_type)?;
+                push_inlined_attribute_record(
+                    kept,
+                    inlined_flags,
+                    creation_index,
+                    resolved.as_body().bytes(),
+                    widths,
+                    resolver,
+                )
+            }
+            SharedLocation::ObjectHeader(_) => Err(Error::EditUnsupported(
+                "a copied object contains an unsupported committed header message",
+            )),
+        },
+        _ => Err(Error::EditUnsupported(
+            "a copied object contains an unsupported shared header message",
+        )),
+    }
+}
+
+fn push_inlined_attribute_record(
+    kept: &mut OhRegion,
+    flags: MessageFlags,
+    creation_index: u16,
+    body: &[u8],
+    widths: FormatWidths,
+    resolver: &impl SharedResolver,
+) -> Result<(), Error> {
+    match AttributeMessage::inline_shared_heap_fields(body, widths, resolver)? {
+        InlineAttributeFields::Unchanged => {
+            push_inlined_message_body(kept, MessageType::ATTRIBUTE, flags, creation_index, body)
+        }
+        InlineAttributeFields::Rewritten(rewritten) => push_inlined_message_body(
+            kept,
+            MessageType::ATTRIBUTE,
+            flags,
+            creation_index,
+            &rewritten,
+        ),
+        InlineAttributeFields::UnsupportedCommittedDataspace => Err(Error::EditUnsupported(
+            "a copied attribute contains an unsupported committed dataspace reference",
+        )),
+    }
+}
+
+fn push_inlined_message_body(
+    kept: &mut OhRegion,
+    msg_type: MessageType,
+    flags: MessageFlags,
+    creation_index: u16,
+    body: &[u8],
+) -> Result<(), Error> {
+    if body.len() > crate::error::OBJECT_HEADER_MESSAGE_MAX {
+        return Err(Error::EditUnsupported(
+            "an inlined shared-message body exceeds the object-header message size limit",
+        ));
+    }
+    kept.push_raw_record(msg_type, flags, creation_index, body)?;
+    Ok(())
+}
+
 /// Parses the metadata required to copy stored chunks.
 ///
 /// # Errors
@@ -1399,31 +1589,55 @@ struct ChunkedHeaderParts {
 /// Returns [`Error::EditUnsupported`] if a required message is absent or the layout is not
 /// chunked. Propagates header-record, datatype, dataspace, and layout parse errors.
 fn parse_chunked_header(
+    src: &(impl OriginalSource + ?Sized),
+    access_mode: AccessMode,
     region: &OhRegion,
     widths: FormatWidths,
+    shared_table: Option<&SohmTable>,
 ) -> Result<ChunkedHeaderParts, Error> {
-    let mut datatype: Option<(usize, usize)> = None;
-    let mut dataspace: Option<(usize, usize)> = None;
-    let mut layout: Option<(usize, usize)> = None;
-    let mut pipeline: Option<(usize, usize)> = None;
+    let mut datatype_record = None;
+    let mut dataspace_record = None;
+    let mut layout_record = None;
+    let mut pipeline_record = None;
     let mut p = 0;
-    while let Some((msg_type, body, body_end)) = region.next_message(p)? {
-        match msg_type {
-            MessageType::DATATYPE => datatype = Some((body, body_end)),
-            MessageType::DATASPACE => dataspace = Some((body, body_end)),
-            MessageType::DATA_LAYOUT => layout = Some((body, body_end)),
-            MessageType::FILTER_PIPELINE => pipeline = Some((body, body_end)),
+    while let Some(record) = region.next_record(p)? {
+        let end = record.body_range().end;
+        match record.msg_type() {
+            MessageType::DATATYPE => datatype_record = Some(record),
+            MessageType::DATASPACE => dataspace_record = Some(record),
+            MessageType::DATA_LAYOUT => layout_record = Some(record),
+            MessageType::FILTER_PIPELINE => pipeline_record = Some(record),
             _ => {}
         }
-        p = body_end;
+        p = end;
     }
-    let (dt_b, dt_e) = datatype.ok_or(Error::EditUnsupported("dataset header has no datatype"))?;
-    let (ds_b, ds_e) =
-        dataspace.ok_or(Error::EditUnsupported("dataset header has no dataspace"))?;
-    let (lb, le) = layout.ok_or(Error::EditUnsupported("dataset header has no data layout"))?;
-    let dt = read::Datatype::from_record(&region[dt_b..dt_e])?.into_datatype();
-    let ds = Dataspace::from_record(&region[ds_b..ds_e], widths.lengths)?;
-    let dl = match DataLayout::inspect_prefix(&region[lb..le], widths)? {
+    let datatype_record =
+        datatype_record.ok_or(Error::EditUnsupported("dataset header has no datatype"))?;
+    let dataspace_record =
+        dataspace_record.ok_or(Error::EditUnsupported("dataset header has no dataspace"))?;
+    let layout_record =
+        layout_record.ok_or(Error::EditUnsupported("dataset header has no data layout"))?;
+    let resolver = SourceResolver::new(src.physical_view(), access_mode, shared_table);
+    let dt = resolve_record_body(
+        datatype_record.flags().is_shared(),
+        datatype_record.msg_type(),
+        datatype_record.body_with_origin(),
+        widths,
+        &resolver,
+    )?
+    .as_body()
+    .decode::<read::Datatype>(())?
+    .into_value()
+    .into_datatype();
+    let ds_body = resolve_record_body(
+        dataspace_record.flags().is_shared(),
+        dataspace_record.msg_type(),
+        dataspace_record.body_with_origin(),
+        widths,
+        &resolver,
+    )?;
+    let ds = DataspaceRecord::decode(ds_body.as_body(), widths.lengths)?.into_shape();
+    let dl = match DataLayout::inspect_prefix(layout_record.body(), widths)? {
         DataLayoutInspection::Complete(parsed) => parsed.into_value().into_layout(),
         DataLayoutInspection::VirtualHeader(_) => {
             return Err(Error::EditUnsupported("dataset is not chunked"));
@@ -1432,13 +1646,74 @@ fn parse_chunked_header(
     if !matches!(dl, DataLayout::Chunked { .. }) {
         return Err(Error::EditUnsupported("dataset is not chunked"));
     }
-    let pipeline_message = pipeline.map(|(b, e)| region[b..e].to_vec());
+    let pipeline_message = pipeline_record
+        .map(|record| {
+            Ok::<_, FormatError>(
+                resolve_record_body(
+                    record.flags().is_shared(),
+                    record.msg_type(),
+                    record.body_with_origin(),
+                    widths,
+                    &resolver,
+                )?
+                .into_bytes()
+                .into_owned(),
+            )
+        })
+        .transpose()?;
     Ok(ChunkedHeaderParts {
         dt,
         ds,
         layout: dl,
         pipeline_message,
     })
+}
+
+fn decode_record_datatype(
+    is_shared: bool,
+    msg_type: MessageType,
+    body: BorrowedBody<'_>,
+    widths: FormatWidths,
+    resolver: &impl SharedResolver,
+) -> Result<Option<Datatype>, FormatError> {
+    match msg_type {
+        MessageType::DATATYPE => {
+            let resolved = resolve_record_body(is_shared, msg_type, body, widths, resolver)?;
+            Ok(Some(
+                resolved
+                    .as_body()
+                    .decode::<read::Datatype>(())?
+                    .into_value()
+                    .into_datatype(),
+            ))
+        }
+        MessageType::ATTRIBUTE => {
+            let resolved = resolve_record_body(is_shared, msg_type, body, widths, resolver)?;
+            let datatype = AttributeMessage::parse_datatype_resolving(
+                resolved.as_body().bytes(),
+                widths,
+                resolver,
+            )?;
+            Ok(Some(datatype.into_value()))
+        }
+        _ => Ok(None),
+    }
+}
+
+fn resolve_record_body<'a>(
+    is_shared: bool,
+    msg_type: MessageType,
+    body: BorrowedBody<'a>,
+    widths: FormatWidths,
+    resolver: &impl SharedResolver,
+) -> Result<ResolvedBody<'a>, FormatError> {
+    if is_shared {
+        Ok(ResolvedBody::Shared(
+            resolver.resolve_body(body, widths, msg_type)?,
+        ))
+    } else {
+        Ok(ResolvedBody::Inline(body))
+    }
 }
 
 /// Requires identical address and length widths for retained copy records.
@@ -1455,18 +1730,22 @@ fn require_copy_widths(destination: FormatWidths, source: FormatWidths) -> Resul
     Ok(())
 }
 
-/// Screens dataset and compact-attribute datatypes before reading values at narrow offsets.
+/// Screens dataset and compact-attribute datatypes against `region`'s offset width before
+/// reading values, resolving shared records and fields through `shared_table`.
 ///
 /// Skips this inspection for eight-byte offsets. Dense attributes are screened during their read.
 ///
 /// # Errors
 ///
 /// Returns [`FormatError::ReferenceWidthUnsupported`] for reference-bearing datatypes with
-/// two- or four-byte offsets, or [`FormatError::UnsupportedSohmReference`] for a shared attribute
-/// record. Propagates record, datatype, and resolver errors.
+/// two- or four-byte offsets, or [`FormatError::UnsupportedSohmReference`] if a retained
+/// datatype or attribute holds a shared-heap reference and `shared_table` is `None`.
+/// Propagates record, datatype, and resolver errors.
 fn require_copy_reference_widths(
     source: &(impl OriginalSource + ?Sized),
+    access_mode: AccessMode,
     region: &OhRegion,
+    shared_table: Option<&SohmTable>,
 ) -> Result<(), Error> {
     let widths = region.widths();
     if widths.offsets == OffsetWidth::Eight {
@@ -1475,48 +1754,20 @@ fn require_copy_reference_widths(
     let layout = region
         .v2_layout()
         .ok_or_else(|| FormatError::Internal("copied object header must use version 2".into()))?;
-    let resolver = hdf5_pure_metadata::__private::shared_message::SourceResolver::new(
-        source.physical_view(),
-        AccessMode::ReadWrite,
-        None,
-    );
+    let resolver = SourceResolver::new(source.physical_view(), access_mode, shared_table);
     let mut position = 0;
     while let Some(record) = layout
         .next_message(region, position)
         .map_err(super::object_header::record_error)?
     {
-        match record.msg_type() {
-            MessageType::DATATYPE => {
-                let resolved;
-                let body = if record.flags().is_shared() {
-                    resolved = resolver.resolve_body(
-                        record.body_with_origin(),
-                        widths,
-                        MessageType::DATATYPE,
-                    )?;
-                    resolved.as_body()
-                } else {
-                    record.body_with_origin()
-                };
-                let datatype = body
-                    .decode::<read::Datatype>(())?
-                    .into_value()
-                    .into_datatype();
-                crate::attribute_request::require_reference_width(widths, &datatype)?;
-            }
-            MessageType::ATTRIBUTE => {
-                if record.flags().is_shared() {
-                    return Err(FormatError::UnsupportedSohmReference.into());
-                }
-                let datatype =
-                    hdf5_pure_format::__private::AttributeMessage::parse_datatype_resolving(
-                        record.body(),
-                        widths,
-                        &resolver,
-                    )?;
-                crate::attribute_request::require_reference_width(widths, datatype.value())?;
-            }
-            _ => {}
+        if let Some(datatype) = decode_record_datatype(
+            record.flags().is_shared(),
+            record.msg_type(),
+            record.body_with_origin(),
+            widths,
+            &resolver,
+        )? {
+            crate::attribute_request::require_reference_width(widths, &datatype)?;
         }
         position = record.body_range().end;
     }
@@ -1658,11 +1909,7 @@ pub(super) fn screen_copied_references(
         return Ok(());
     }
     // The resolver supports committed object headers without a shared-message table.
-    let resolver = hdf5_pure_metadata::__private::shared_message::SourceResolver::new(
-        src.physical_view(),
-        AccessMode::ReadWrite,
-        None,
-    );
+    let resolver = SourceResolver::new(src.physical_view(), AccessMode::ReadWrite, None);
     tree.preorder()
         .try_for_each(|node| node.screen_references(&resolver, widths, invalidated))
 }

@@ -369,6 +369,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Fixed `File::copy` copying shared-heap object-header messages and attribute fields verbatim
+  without inlining them or clearing shareable flags, and failing to resolve shared-heap messages
+  in chunked datasets, dense attributes, and narrow-offset copies
+  ([#1618](https://github.com/CramBL/hdf5-pure/pull/1618)).
 - Fixed `Dataset::dereference` rejecting 2-byte and 4-byte object references and checking
   undefined or out-of-range reference addresses only against `u64::MAX`
   ([#1617](https://github.com/CramBL/hdf5-pure/pull/1617)).

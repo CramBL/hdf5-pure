@@ -1505,9 +1505,10 @@ fn strip_attr_messages(region: &OhRegion) -> Result<OhRegion, Error> {
 
 /// Reads an object's compact or dense attributes into owned messages.
 ///
-/// Resolves heap addresses using the opened source's effective address map. The caller
-/// checks whether the resulting set can be rebuilt after applying any edits. Calls `inspect`
-/// after resolving each datatype and before parsing its dataspace or copying its values.
+/// Resolves shared messages through `shared_table` and heap addresses using the opened source's
+/// effective address map. The caller checks whether the resulting set can be rebuilt after
+/// applying any edits. Calls `inspect` after resolving each datatype and before parsing its
+/// dataspace or copying its values.
 ///
 /// # Errors
 ///
@@ -1518,6 +1519,7 @@ pub(super) fn read_object_attrs(
     access_mode: AccessMode,
     addr: u64,
     widths: FormatWidths,
+    shared_table: Option<&hdf5_pure_format::__private::SohmTable>,
     inspect: impl FnMut(&Datatype) -> Result<(), FormatError>,
 ) -> Result<Vec<hdf5_pure_metadata::__private::attribute::StoredAttribute>, Error> {
     let base = src.address_map();
@@ -1537,8 +1539,7 @@ pub(super) fn read_object_attrs(
         src.physical_view(),
         access_mode,
         &header,
-        // Read attributes without a shared-message table.
-        None,
+        shared_table,
         inspect,
     )
     .map_err(Error::Format)

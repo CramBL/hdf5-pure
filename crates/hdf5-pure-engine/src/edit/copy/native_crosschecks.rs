@@ -25,7 +25,7 @@ use test_util_hdf5::numeric::ByteOrder;
 use test_util_hdf5::object_copy::{self, ReferenceSite};
 use test_util_hdf5::{attr, dataset, file};
 
-use super::WriteEngine;
+use super::{SharedCopyMode, WriteEngine};
 use crate::error::{Error, FormatError};
 use crate::object_path::ObjectPathBuf;
 use crate::source::OpenedSource;
@@ -531,7 +531,7 @@ fn screen_native_legacy_reference(widths: FormatWidths, site: ReferenceSite) {
                 .to_physical(located.superblock.root_group_address())
                 .unwrap(),
         ),
-        false,
+        SharedCopyMode::InlineSharedHeap(None),
         widths,
     );
     if widths.offsets == OffsetWidth::Eight {

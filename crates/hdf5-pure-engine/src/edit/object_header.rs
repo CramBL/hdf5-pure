@@ -1414,7 +1414,6 @@ impl OhRegion {
     ///
     /// Propagates preparation and append errors from [`HeaderMessage::raw`] and
     /// [`HeaderMessage::append_to`].
-    #[cfg(test)]
     pub(super) fn push_raw_record(
         &mut self,
         msg_type: MessageType,
