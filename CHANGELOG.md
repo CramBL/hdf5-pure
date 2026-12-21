@@ -369,6 +369,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Fixed `Dataset::append` and the buffered append methods walking the entire file object graph on
+  finite-maxshape datasets and rejecting appends when unrelated objects use version 1 headers,
+  shared messages, object comments, object references, or deep group chains
+  ([#1619](https://github.com/CramBL/hdf5-pure/pull/1619)).
 - Fixed `File::copy` copying shared-heap object-header messages and attribute fields verbatim
   without inlining them or clearing shareable flags, and failing to resolve shared-heap messages
   in chunked datasets, dense attributes, and narrow-offset copies
@@ -532,6 +536,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Performance
 
+- `Dataset::append` and the buffered append methods check only the target dataset's object
+  header, chunk index, and affected chunks locally on finite-maxshape datasets, eliminating
+  whole-file object-graph walks on first append and after commits
+  ([#1619](https://github.com/CramBL/hdf5-pure/pull/1619)).
 - Reduced allocations when writing compact or dense attributes with `FileBuilder::finish` and
   when preparing in-place attribute edits ([#1357](https://github.com/CramBL/hdf5-pure/pull/1357)).
 - Reduced allocations when `FileBuilder::finish` writes object headers for groups, datasets,

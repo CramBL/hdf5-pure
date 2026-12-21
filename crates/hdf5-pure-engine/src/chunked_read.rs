@@ -195,15 +195,6 @@ impl<'a> ChunkedPlan<'a> {
     }
 }
 
-/// Sorts `chunks` in ascending order of address.
-///
-/// The walk of a chunk index lists its chunks in index order, and a B-tree, a Fixed Array, or an
-/// Extensible Array may list a chunk at a higher address before one at a lower address.
-/// [`ParsedChunkIndex::new`] puts the chunks the cached readers visit in the same order.
-fn sort_chunks_by_address(chunks: &mut [ChunkInfo]) {
-    chunks.sort_unstable_by_key(|c| c.address);
-}
-
 /// Plans coalesced reads over `chunks`, without the chunks whose decompressed bytes `cache` holds,
 /// or returns `None` if the plan would read each chunk on its own.
 ///
@@ -507,57 +498,6 @@ pub fn read_chunked_data_cached_from_source(
         geometry,
         ChunkAssembly::Whole(assembly),
     )
-}
-
-/// Reads and decodes each allocated chunk of a chunked dataset in address order, and calls
-/// `visit` with its bytes.
-///
-/// For a chunk that cannot be read or decoded, or that decodes to a length other than the size of
-/// a chunk, `visit` is called with the error in place of the bytes, and the next chunk follows if
-/// `visit` returns `Ok`. A dataset whose index address is undefined has no chunk to visit.
-///
-/// # Errors
-///
-/// Returns [`FormatError::ChunkedReadError`] if `spec` describes another layout or its chunk
-/// rank differs from the dataspace rank, [`FormatError::ZeroSizedDatatype`] if the size of
-/// the datatype is 0, [`FormatError::ValueTooLargeForPlatform`] if the size of the datatype or
-/// decoded chunk byte count exceeds [`usize::MAX`], [`FormatError::InvalidChunkGeometry`] if
-/// a chunk exceeds the reader's single-chunk allocation limit, errors from reading a malformed
-/// chunk index, and the first error `visit` returns.
-pub fn visit_decoded_chunks_from_source(
-    source: &(impl ReadAt<RelativeAddress> + ?Sized),
-    spec: RawReadSpec<'_>,
-    widths: FormatWidths,
-    mut visit: impl FnMut(Result<&[u8], &FormatError>) -> Result<(), FormatError>,
-) -> Result<(), FormatError> {
-    let Some(ChunkedPlan {
-        geometry,
-        mut chunks,
-    }) = ChunkedPlan::new(source, spec, widths)?
-    else {
-        return Ok(());
-    };
-    sort_chunks_by_address(&mut chunks);
-    let ctx = geometry.chunk_context(spec);
-    let mut scratch = FilterScratch::new();
-    for chunk in &chunks {
-        let decoded = chunk
-            .chunk_size
-            .to_usize()
-            .and_then(|len| source.read_bytes(chunk.address, len))
-            .and_then(|raw| {
-                read_execution::decode_chunk_with_expected_len(
-                    &mut scratch,
-                    Cow::Owned(raw),
-                    spec.pipeline(),
-                    ctx,
-                    geometry.filtering(chunk),
-                    geometry.chunk_bytes(),
-                )
-            });
-        visit(decoded.as_deref())?;
-    }
-    Ok(())
 }
 
 /// A chunked dataset's chunks mapped onto a dense logical grid: every grid slot
@@ -1063,19 +1003,6 @@ mod tests {
             expected
         );
         assert_eq!(cache.stats().cached_chunks(), 0);
-        let mut visits = 0;
-        visit_decoded_chunks_from_source(
-            &source::zero_base_source(&source),
-            spec,
-            FORMAT_WIDTHS,
-            |decoded| {
-                assert_eq!(decoded.unwrap_err(), &expected);
-                visits += 1;
-                Ok(())
-            },
-        )
-        .unwrap();
-        assert_eq!(visits, 1);
     }
 
     #[rstest]

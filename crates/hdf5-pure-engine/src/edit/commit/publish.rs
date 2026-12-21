@@ -422,6 +422,7 @@ impl WriteEngine {
             );
         }
         self.fsm_dirty = false;
+        self.extension_chunks.clear();
         self.persist = Some(PersistState {
             strategy,
             threshold,
@@ -754,6 +755,7 @@ impl WriteEngine {
             );
         }
         self.fsm_dirty = false;
+        self.extension_chunks.clear();
         self.persist = Some(PersistState {
             strategy,
             threshold,

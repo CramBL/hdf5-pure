@@ -12,6 +12,7 @@
 use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::num::NonZeroU32;
 use core::num::NonZeroUsize;
 
 use hdf5_pure_core::__private::FileRange;
@@ -75,6 +76,8 @@ use hdf5_pure_format::__private::ObjectHeaderV1ChunkFrame;
 use hdf5_pure_format::__private::ObjectHeaderV1LengthProbe;
 use hdf5_pure_format::__private::ObjectHeaderV1MessageRecord;
 use hdf5_pure_format::__private::ObjectHeaderV1RootChunk;
+use hdf5_pure_format::__private::ObjectReferenceCountIssue;
+use hdf5_pure_format::__private::ObjectReferenceCountMessage;
 use hdf5_pure_format::__private::PageElementCount;
 use hdf5_pure_format::__private::ParsedObjectHeaderPrefix;
 use hdf5_pure_format::__private::SuperBlockGeometry;
@@ -154,15 +157,9 @@ pub(crate) trait Store: ReadAt<PhysicalAddress> {
     /// Returns the absolute end-of-file address stored in the superblock.
     fn logical_end(&self) -> u64;
 
-    /// Requires complete, disjoint storage ownership and a reachable target header.
-    ///
-    /// The editor may cache the ownership analysis while checked allocations preserve it.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::AppendUnsupported`] if ownership analysis is incomplete or `header` is
-    /// unreachable. Propagates storage-analysis errors, including invalid overlapping extents.
-    fn require_exclusive_chunk_storage(&mut self, header: ObjectId) -> Result<(), Error>;
+    /// Rejects `range` if it overlaps system metadata, persisted free-space manager blocks, or
+    /// session free space.
+    fn require_disjoint_storage(&self, range: FileRange) -> Result<(), Error>;
 
     /// Consumes a confirmed predecessor retirement under the session's allocation policy.
     ///
@@ -732,7 +729,8 @@ impl Located {
     /// The dataset must be rank one with an unlimited Extensible Array or a finite Single Chunk
     /// or Fixed Array index. An undefined Extensible Array header address is accepted only at an
     /// empty extent.
-    /// Finite-index lookup requires complete, disjoint storage ownership and a reachable header.
+    /// Finite-index lookup requires a nonzero stored reference count on the target header and
+    /// local ranges disjoint from system metadata and session free space.
     /// The caller supplies `unsupported` for policy rejections and decides which filters it
     /// accepts.
     /// The result includes filter and fill message locations for that decision.
@@ -752,42 +750,42 @@ impl Located {
     /// [`Error::AppendUnsupported`] for an unallocated index block. Returns `unsupported` for other
     /// unsupported storage or metadata.
     pub(crate) fn locate_at<F: Store>(
-        file: &mut F,
+        file: &F,
         oh_addr: ObjectId,
         unsupported: fn(&'static str) -> Error,
     ) -> Result<LocateResult, Error> {
         let widths = file.widths();
         let os = widths.offsets.get();
 
-        let walk = walk_object_header(file, oh_addr.header_address(), widths)?;
+        let Walk {
+            kind,
+            reference_count,
+            chunks,
+            messages,
+        } = walk_object_header(file, oh_addr.header_address(), widths)?;
 
-        let dataspace_msg = walk
-            .messages
+        let dataspace_msg = messages
             .iter()
             .find(|m| m.msg_type == MessageType::DATASPACE)
             .ok_or(Error::MissingMessage(MessageType::DATASPACE))?;
-        let layout_msg = walk
-            .messages
+        let layout_msg = messages
             .iter()
             .find(|m| m.msg_type == MessageType::DATA_LAYOUT)
             .ok_or(Error::MissingMessage(MessageType::DATA_LAYOUT))?;
-        let datatype_msg = walk
-            .messages
+        let datatype_msg = messages
             .iter()
             .find(|m| m.msg_type == MessageType::DATATYPE)
             .ok_or(Error::MissingMessage(MessageType::DATATYPE))?;
-        let filter_msg = walk
-            .messages
+        let filter_msg = messages
             .iter()
             .find(|m| m.msg_type == MessageType::FILTER_PIPELINE);
         // The versioned message wins over the legacy one when a header carries
         // both, matching how the read path picks.
-        let fill_msg = walk
-            .messages
+        let fill_msg = messages
             .iter()
             .find(|m| m.msg_type == MessageType::FILL_VALUE)
             .or_else(|| {
-                walk.messages
+                messages
                     .iter()
                     .find(|m| m.msg_type == MessageType::FILL_VALUE_OLD)
             });
@@ -809,7 +807,7 @@ impl Located {
         }
 
         // Read the rank-one current and maximum extents before selecting the index writer.
-        let prefix_len = match walk.kind {
+        let prefix_len = match kind {
             WalkedHeaderKind::V1 => OBJECT_HEADER_V1_MESSAGE_PREFIX_LEN,
             WalkedHeaderKind::V2(layout) => layout.prefix_len(),
         };
@@ -823,7 +821,7 @@ impl Located {
             PhysicalAddress::new(record_off),
             prefix_len + dataspace_msg.size,
         )?;
-        let record = match walk.kind {
+        let record = match kind {
             WalkedHeaderKind::V1 => {
                 let ds_record =
                     ObjectHeaderV1MessageRecord::decode_prefix(&ds_bytes, ())?.into_value();
@@ -936,7 +934,10 @@ impl Located {
                 datatype,
                 located: AppendIndex::Fixed(Box::new(FixedIndex::new(
                     file,
-                    oh_addr,
+                    TargetHeader {
+                        chunks: chunks.into_boxed_slice(),
+                        reference_count,
+                    },
                     FiniteGeometry {
                         widths,
                         dimension,
@@ -982,7 +983,10 @@ impl Located {
                 datatype,
                 located: AppendIndex::Single(SingleIndex::new(
                     file,
-                    oh_addr,
+                    TargetHeader {
+                        chunks: chunks.into_boxed_slice(),
+                        reference_count,
+                    },
                     FiniteGeometry {
                         widths,
                         dimension,
@@ -2919,8 +2923,82 @@ enum WalkedHeaderKind {
     V2(MessageRecordLayout),
 }
 
+/// Chunk ranges and stored reference count of a target dataset's object header.
+pub(super) struct TargetHeader {
+    chunks: Box<[FileRange]>,
+    reference_count: StoredReferenceCount,
+}
+
+impl TargetHeader {
+    /// Verifies that the header's chunks lie within EOF, are pairwise disjoint, and pass
+    /// [`Store::require_disjoint_storage`].
+    pub(super) fn require_ranges(&self, file: &impl Store) -> Result<(), Error> {
+        for &chunk in &self.chunks {
+            metadata::require_range(file, chunk)?;
+            file.require_disjoint_storage(chunk)?;
+        }
+        if self.chunks.len() > 1 {
+            let mut ordered = self.chunks.to_vec();
+            ordered.sort_unstable_by_key(|chunk| chunk.start());
+            if let Some(pair) = ordered.windows(2).find(|pair| pair[0].overlaps(pair[1])) {
+                return Err(Error::InvalidSpaceOwnershipExtent {
+                    address: pair[1].start().get(),
+                    length: pair[1].length(),
+                    previous_end: pair[0].end().get(),
+                    logical_size: file.logical_end(),
+                });
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn contains_chunk(&self, chunk: FileRange) -> bool {
+        self.chunks.contains(&chunk)
+    }
+
+    pub(super) fn overlaps(&self, range: FileRange) -> bool {
+        self.chunks.iter().any(|&chunk| chunk.overlaps(range))
+    }
+
+    /// Returns the header chunk ranges after confirming a nonzero, unambiguous stored reference
+    /// count.
+    pub(super) fn into_live_chunks(self) -> Result<Box<[FileRange]>, Error> {
+        self.reference_count.require_live()?;
+        Ok(self.chunks)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum StoredReferenceCount {
+    Ambiguous,
+    Count(u32),
+    Unsupported(ObjectReferenceCountIssue),
+    Version1CountMessage,
+}
+
+impl StoredReferenceCount {
+    fn require_live(self) -> Result<NonZeroU32, Error> {
+        match self {
+            Self::Count(count) => NonZeroU32::new(count).ok_or(Error::AppendUnsupported(
+                "dataset object header has a zero reference count",
+            )),
+            Self::Ambiguous => Err(Error::AppendUnsupported(
+                "dataset object header has repeated reference-count messages",
+            )),
+            Self::Unsupported(ObjectReferenceCountIssue::Shared) => Err(Error::AppendUnsupported(
+                "dataset object header has a shared reference-count message",
+            )),
+            Self::Unsupported(_) | Self::Version1CountMessage => Err(Error::AppendUnsupported(
+                "dataset object header has an unsupported reference-count message",
+            )),
+        }
+    }
+}
+
 struct Walk {
     kind: WalkedHeaderKind,
+    reference_count: StoredReferenceCount,
+    chunks: Vec<FileRange>,
     messages: Vec<WalkedMessage>,
 }
 
@@ -2954,14 +3032,17 @@ fn walk_v1_object_header_from_head<A: ReadAt<PhysicalAddress> + ?Sized>(
     let chunk0_len = probe.chunk_len().to_usize()?;
     let chunk0 = source.read_metadata_bytes(offset, chunk0_len)?;
     let root = ObjectHeaderV1RootChunk::decode_frame(&chunk0, ())?;
+    let mut chunks = vec![FileRange::new(offset, root.frame().chunk_len().to_u64())?];
     let mut messages = Vec::new();
     let mut continuations: Vec<(u64, usize)> = Vec::new();
+    let mut has_count_message = false;
     walk_v1_messages(
         root.frame(),
         offset.get(),
         widths,
         &mut messages,
         &mut continuations,
+        &mut has_count_message,
     )?;
 
     let mut guard = 256;
@@ -2972,11 +3053,29 @@ fn walk_v1_object_header_from_head<A: ReadAt<PhysicalAddress> + ?Sized>(
         }
         let block = source.read_metadata_bytes(PhysicalAddress::new(cont_off), cont_len)?;
         let frame = ObjectHeaderV1ChunkFrame::decode_frame(&block, ())?;
-        walk_v1_messages(frame, cont_off, widths, &mut messages, &mut continuations)?;
+        chunks.push(FileRange::new(
+            PhysicalAddress::new(cont_off),
+            frame.chunk_len().to_u64(),
+        )?);
+        walk_v1_messages(
+            frame,
+            cont_off,
+            widths,
+            &mut messages,
+            &mut continuations,
+            &mut has_count_message,
+        )?;
     }
 
+    let reference_count = if has_count_message {
+        StoredReferenceCount::Version1CountMessage
+    } else {
+        StoredReferenceCount::Count(root.prefix().reference_count())
+    };
     Ok(Walk {
         kind: WalkedHeaderKind::V1,
+        reference_count,
+        chunks,
         messages,
     })
 }
@@ -2987,6 +3086,7 @@ fn walk_v1_messages(
     widths: FormatWidths,
     messages: &mut Vec<WalkedMessage>,
     continuations: &mut Vec<(u64, usize)>,
+    has_count_message: &mut bool,
 ) -> Result<(), Error> {
     let chunk_len = frame.chunk_len().to_u64();
     let chunk_msg_end = chunk_start
@@ -3009,6 +3109,9 @@ fn walk_v1_messages(
                 continuation.length().to_usize()?,
             ));
         } else if record.msg_type() != MessageType::NIL {
+            if record.msg_type() == MessageType::OBJECT_REFERENCE_COUNT {
+                *has_count_message = true;
+            }
             let data_off = chunk_start.checked_add(body_start.to_u64()).ok_or(
                 FormatError::OffsetOverflow {
                     offset: chunk_start,
@@ -3072,14 +3175,17 @@ fn walk_v2_object_header_from_head<A: ReadAt<PhysicalAddress> + ?Sized>(
     let chunk0 = source.read_metadata_bytes(offset, chunk0_len)?;
     let (root, _) = ObjectHeaderRootChunk::parse_prefix(&chunk0)?;
     let layout = root.prefix().prefix().layout;
+    let mut chunks = vec![FileRange::new(offset, chunk0_len.to_u64())?];
     let mut messages = Vec::new();
     let mut continuations: Vec<(u64, usize)> = Vec::new();
+    let mut reference_count = None;
     walk_messages(
         root.frame(),
         offset.get(),
         widths,
         &mut messages,
         &mut continuations,
+        &mut reference_count,
     )?;
 
     let mut guard = 256;
@@ -3095,11 +3201,27 @@ fn walk_v2_object_header_from_head<A: ReadAt<PhysicalAddress> + ?Sized>(
                 err => err,
             })
         })?;
-        walk_messages(frame, cont_off, widths, &mut messages, &mut continuations)?;
+        chunks.push(FileRange::new(
+            PhysicalAddress::new(cont_off),
+            cont_len.to_u64(),
+        )?);
+        walk_messages(
+            frame,
+            cont_off,
+            widths,
+            &mut messages,
+            &mut continuations,
+            &mut reference_count,
+        )?;
     }
 
+    let reference_count = reference_count.unwrap_or(StoredReferenceCount::Count(
+        ObjectReferenceCountMessage::IMPLICIT_ONE.count(),
+    ));
     Ok(Walk {
         kind: WalkedHeaderKind::V2(layout),
+        reference_count,
+        chunks,
         messages,
     })
 }
@@ -3121,6 +3243,7 @@ fn walk_messages(
     widths: FormatWidths,
     messages: &mut Vec<WalkedMessage>,
     continuations: &mut Vec<(u64, usize)>,
+    reference_count: &mut Option<StoredReferenceCount>,
 ) -> Result<(), Error> {
     let chunk_msg_end = chunk_start + frame.records_range().end.to_u64();
     for entry in frame.records() {
@@ -3135,6 +3258,21 @@ fn walk_messages(
                 continuation.length().to_usize()?,
             ));
         } else {
+            if record.msg_type() == MessageType::OBJECT_REFERENCE_COUNT {
+                let observed = if record.flags().is_shared() {
+                    StoredReferenceCount::Unsupported(ObjectReferenceCountIssue::Shared)
+                } else {
+                    match ObjectReferenceCountMessage::parse_prefix(record.body()) {
+                        Ok((message, _)) => StoredReferenceCount::Count(message.count()),
+                        Err(issue) => StoredReferenceCount::Unsupported(issue),
+                    }
+                };
+                *reference_count = Some(if reference_count.is_some() {
+                    StoredReferenceCount::Ambiguous
+                } else {
+                    observed
+                });
+            }
             messages.push(WalkedMessage {
                 msg_type: record.msg_type(),
                 flags: record.flags(),
@@ -3253,7 +3391,7 @@ mod tests {
         let address = store.append_bytes(&header.build()).unwrap();
         store.patch_superblock_eof().unwrap();
         let mut state =
-            edit::locate_dataset_state(&mut store, ObjectId::new(PhysicalAddress::new(address)))
+            edit::locate_dataset_state(&store, ObjectId::new(PhysicalAddress::new(address)))
                 .unwrap();
         let walk =
             walk_v2_object_header(&store, PhysicalAddress::new(address), store.widths).unwrap();
@@ -3379,7 +3517,7 @@ mod tests {
     fn append_publication_rejects_changed_widths_before_allocating(#[case] widths: FormatWidths) {
         let mut store = WindowProbeStore::open(build_unlimited(3, 4));
         let address = dataset_address(&store);
-        let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
+        let mut state = edit::locate_dataset_state(&store, address).unwrap();
         let plan = state_plan(&store, &state, &[3, 4]).unwrap();
         let original = store.data.clone();
         store.reset_counters();
@@ -3409,7 +3547,7 @@ mod tests {
     ) {
         let mut store = WindowProbeStore::open(build_unlimited(3, 4));
         let address = dataset_address(&store);
-        let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
+        let mut state = edit::locate_dataset_state(&store, address).unwrap();
         store.widths.lengths = lengths;
         let index = state.index.allocated_mut().unwrap();
         index.length_width = lengths;
@@ -3502,7 +3640,7 @@ mod tests {
     fn index_initialization_rejects_mismatched_properties_before_allocation(#[case] widths: bool) {
         let mut store = unallocated_index_store(0, false);
         let address = dataset_address(&store);
-        let state = edit::locate_dataset_state(&mut store, address).unwrap();
+        let state = edit::locate_dataset_state(&store, address).unwrap();
         let AppendIndex::Unallocated(index) = &state.index else {
             panic!("the fixture must have no index allocation");
         };
@@ -3592,7 +3730,7 @@ mod tests {
         );
         let before = store.data.clone();
         store.reset_counters();
-        let state = edit::locate_dataset_state(&mut store, address).unwrap();
+        let state = edit::locate_dataset_state(&store, address).unwrap();
         assert_eq!(state.index.current_dim(), 0);
         assert_eq!(state.index.chunk_elems(), 4);
         assert_eq!(state.index.chunk_bytes(), 16);
@@ -3612,10 +3750,10 @@ mod tests {
     fn a_nonempty_unallocated_extent_is_rejected_before_writes(
         #[values(false, true)] filtered: bool,
     ) {
-        let mut store = unallocated_index_store(3, filtered);
+        let store = unallocated_index_store(3, filtered);
         let before = store.data.clone();
         let address = dataset_address(&store);
-        let error = match edit::locate_dataset_state(&mut store, address) {
+        let error = match edit::locate_dataset_state(&store, address) {
             Ok(_) => panic!("expected an unsupported nonempty unallocated extent"),
             Err(error) => error,
         };
@@ -3688,7 +3826,7 @@ mod tests {
         }
         let original = store.data.clone();
         let address = dataset_address(&store);
-        let error = match edit::locate_dataset_state(&mut store, address) {
+        let error = match edit::locate_dataset_state(&store, address) {
             Ok(_) => panic!("expected unsupported dataset geometry"),
             Err(error) => error,
         };
@@ -3706,7 +3844,7 @@ mod tests {
     ) {
         let mut store = allocation_store(4, filtered);
         let address = dataset_address(&store);
-        let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
+        let mut state = edit::locate_dataset_state(&store, address).unwrap();
         store.reset_counters();
         store.fail_sync = Some(4);
         let error = append_state(&mut store, &mut state, &[4]).unwrap_err();
@@ -3724,7 +3862,7 @@ mod tests {
         );
         let mut store = WindowProbeStore::open(store.data);
         let address = dataset_address(&store);
-        let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
+        let mut state = edit::locate_dataset_state(&store, address).unwrap();
         append_state(&mut store, &mut state, &[4]).unwrap();
         assert_eq!(
             stored_stats(&store, state.index.allocated().unwrap()),
@@ -3761,7 +3899,7 @@ mod tests {
         )
         .unwrap();
         let address = dataset_address(&store);
-        let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
+        let mut state = edit::locate_dataset_state(&store, address).unwrap();
         let before = store.data.clone();
         let plan = state_plan(&store, &state, &[4]).unwrap();
         assert_eq!(store.data, before);
@@ -3776,7 +3914,7 @@ mod tests {
     fn successful_append_planning_reuses_the_allocation_snapshot() {
         let mut store = allocation_store(50_000, false);
         let address = dataset_address(&store);
-        let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
+        let mut state = edit::locate_dataset_state(&store, address).unwrap();
         append_state(&mut store, &mut state, &[50_000]).unwrap();
         let located = state.index.allocated().unwrap();
         let array = metadata_io::read_header(&store, located.ea_addr).unwrap();
@@ -4275,7 +4413,46 @@ mod tests {
         fn logical_end(&self) -> u64 {
             self.superblock.eof_address().get()
         }
-        fn require_exclusive_chunk_storage(&mut self, _header: ObjectId) -> Result<(), Error> {
+        fn require_disjoint_storage(&self, range: FileRange) -> Result<(), Error> {
+            let superblock_len = hdf5_pure_format::__private::superblock_encoded_len(
+                self.superblock.version(),
+                self.widths,
+            )
+            .to_u64();
+            let superblock_end = self.sb_sig_off.to_u64().checked_add(superblock_len).ok_or(
+                FormatError::OffsetOverflow {
+                    offset: self.sb_sig_off.to_u64(),
+                    length: superblock_len,
+                },
+            )?;
+            let superblock_range = FileRange::new(PhysicalAddress::ZERO, superblock_end)?;
+            if range.overlaps(superblock_range) {
+                return Err(Error::InvalidSpaceOwnershipExtent {
+                    address: range.start().get(),
+                    length: range.length(),
+                    previous_end: superblock_range.end().get(),
+                    logical_size: self.logical_end(),
+                });
+            }
+            if let Some((start, len)) = self.free {
+                let free_range = FileRange::new(PhysicalAddress::new(start), len)?;
+                if range.overlaps(free_range) {
+                    return Err(Error::InvalidSpaceOwnershipExtent {
+                        address: range.start().get(),
+                        length: range.length(),
+                        previous_end: free_range.end().get(),
+                        logical_size: self.logical_end(),
+                    });
+                }
+            }
+            if let Some(retired) = self.retired.iter().find(|retired| retired.overlaps(range)) {
+                return Err(Error::InvalidSpaceOwnershipExtent {
+                    address: range.start().get(),
+                    length: range.length(),
+                    previous_end: retired.end().get(),
+                    logical_size: self.logical_end(),
+                });
+            }
             Ok(())
         }
         fn retire(&mut self, retirement: RetiredChunk) {
@@ -4749,7 +4926,7 @@ mod tests {
                 .unwrap(),
             [0, 1, 2, 3]
         );
-        let mut store = WindowProbeStore::open(data);
+        let store = WindowProbeStore::open(data);
         let oh_addr = group_v2::resolve_path_any_from_bytes(
             PhysicalBytes::new(
                 &store.data,
@@ -4763,7 +4940,7 @@ mod tests {
         .unwrap();
 
         let Err(err) = Located::locate_at(
-            &mut store,
+            &store,
             ObjectId::new(PhysicalAddress::new(oh_addr)),
             Error::AppendUnsupported,
         ) else {
@@ -4780,14 +4957,14 @@ mod tests {
 
     #[rstest]
     fn locating_an_array_reads_its_complete_header_once(#[values(false, true)] filtered: bool) {
-        let mut store = if filtered {
+        let store = if filtered {
             EdgeFilter::Shuffle.store()
         } else {
             WindowProbeStore::open(build_unlimited(4, 1))
         };
         let address = dataset_address(&store);
         store.reset_counters();
-        let located = Located::locate_at(&mut store, address, Error::AppendUnsupported)
+        let located = Located::locate_at(&store, address, Error::AppendUnsupported)
             .unwrap()
             .located
             .into_allocated()
@@ -4811,7 +4988,7 @@ mod tests {
     fn a_filtered_header_with_an_empty_size_field_parses_and_is_unsupported_for_append() {
         let mut store = EdgeFilter::Shuffle.store();
         let address = dataset_address(&store);
-        let header = Located::locate_at(&mut store, address, Error::AppendUnsupported)
+        let header = Located::locate_at(&store, address, Error::AppendUnsupported)
             .unwrap()
             .located
             .into_allocated()
@@ -4837,7 +5014,7 @@ mod tests {
             array.header().element_size(),
             store.widths.offsets.get() + EA_FILTER_MASK_BYTES
         );
-        let Err(error) = Located::locate_at(&mut store, address, Error::AppendUnsupported) else {
+        let Err(error) = Located::locate_at(&store, address, Error::AppendUnsupported) else {
             panic!("expected an unsupported element width");
         };
         let Error::AppendUnsupported(reason) = error else {
@@ -4891,7 +5068,7 @@ mod tests {
         store.patch_superblock_eof().unwrap();
         let original = store.data.clone();
         let Err(error) =
-            edit::locate_dataset_state(&mut store, ObjectId::new(PhysicalAddress::new(at)))
+            edit::locate_dataset_state(&store, ObjectId::new(PhysicalAddress::new(at)))
         else {
             panic!("expected invalid chunk geometry");
         };
@@ -4906,7 +5083,7 @@ mod tests {
     #[case::unfiltered(false)]
     #[case::filtered(true)]
     fn locating_append_state_reads_the_datatype_once(#[case] filtered: bool) {
-        let mut store = if filtered {
+        let store = if filtered {
             EdgeFilter::Shuffle.store()
         } else {
             WindowProbeStore::open(build_unlimited(6, 4))
@@ -4919,7 +5096,7 @@ mod tests {
             .find(|msg| msg.msg_type == MessageType::DATATYPE)
             .unwrap();
         store.reset_counters();
-        let state = edit::locate_dataset_state(&mut store, at).unwrap();
+        let state = edit::locate_dataset_state(&store, at).unwrap();
         assert_eq!(state.datatype, Datatype::i32());
         assert_eq!(
             store
@@ -5491,7 +5668,7 @@ mod tests {
         }
         let mut store = WindowProbeStore::open(builder.finish().unwrap());
         let address = dataset_address(&store);
-        let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
+        let mut state = edit::locate_dataset_state(&store, address).unwrap();
         let plan = lossy_completion_plan(&store, &state);
         let confirmed;
         let error = match change {
@@ -5532,7 +5709,7 @@ mod tests {
                 )
                 .unwrap();
                 let mut other = edit::locate_dataset_state(
-                    &mut store,
+                    &store,
                     ObjectId::new(PhysicalAddress::new(address)),
                 )
                 .unwrap();
@@ -5597,7 +5774,7 @@ mod tests {
             .with_deflate(DeflateLevel::Six);
         let mut store = WindowProbeStore::open(builder.finish().unwrap());
         let address = dataset_address(&store);
-        let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
+        let mut state = edit::locate_dataset_state(&store, address).unwrap();
         let mut expected = vec![0_i32];
         let mut grows = 0;
         let mut shrinks = 0;
@@ -5789,9 +5966,9 @@ mod tests {
 
     impl EdgeFilter {
         fn pipeline(self) -> FilterPipeline {
-            let mut store = self.store();
+            let store = self.store();
             let address = dataset_address(&store);
-            edit::locate_dataset_state(&mut store, address)
+            edit::locate_dataset_state(&store, address)
                 .unwrap()
                 .pipeline
                 .unwrap()

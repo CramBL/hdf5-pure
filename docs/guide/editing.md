@@ -456,9 +456,11 @@ It leaves published chunks unchanged while concurrent readers may access them.
 
 Immediate appends require a rank-1 chunked dataset with an unlimited Extensible Array or a finite
 Single Chunk or Fixed Array index and a re-encodable filter pipeline. Finite datasets may have
-several hard links to the same object. The editor checks complete, disjoint storage ownership
-before replacing finite chunk storage and caches reachable object-header identities until a
-commit. The file-level gates are listed in [the tables above](#choosing-a-write-path).
+several hard links to the same object. For finite datasets, the editor checks the dataset's stored
+reference count and verifies that the target header, index blocks, and affected chunks lie within
+EOF and do not overlap one another, the superblock, the superblock extension, persisted free-space
+manager blocks, or session free space. The file-level gates are listed in
+[the tables above](#choosing-a-write-path).
 
 For an eligible empty Extensible Array, the writer initializes an unallocated index on the first
 nonempty write. For absent chunks in a finite index, it fills the existing prefix from the
@@ -541,14 +543,12 @@ trailing chunk. For large Extensible Array appends, the writer batches whole chu
 each extent after its data and references. The writer holds caches and a few chunks for payload
 preparation, independently of the complete input length.
 
-For Single Chunk appends, the writer prepares the whole logical chunk. Before the first append,
-the editor analyzes reachable storage, with temporary allocation facts and cached object-header
-identities. This metadata memory can grow with the number of identified objects and allocations.
-The editor retains the header identities until a commit. The editor uses the same
-ownership analysis for Fixed Arrays. The writer prepares the affected chunks and entry windows,
-then emits missing pages with bounded scratch. Checksum updates read each affected checksummed body
-in bounded
-windows, including a whole unpaged data block when necessary.
+For Single Chunk appends, the writer prepares the whole logical chunk and checks the target header
+and any existing chunk locally against EOF, system metadata, and session free space. For Fixed
+Arrays, it applies the same local checks to the header, data block, and affected chunks, prepares
+the affected chunks and entry windows, and emits missing pages with bounded scratch. Checksum
+updates read each affected checksummed body in bounded windows, including a whole unpaged data block
+when necessary.
 
 ```rust
 # let dir = tempfile::tempdir()?;

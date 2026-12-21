@@ -568,6 +568,7 @@ impl WriteEngine {
         let OpeningExtension {
             info,
             allocations: extension,
+            extension_ranges: _,
             shared_table: _,
         } = OpeningExtension::read(self.image(), &self.context)?;
         let (_, info) = info.ok_or(Error::EditUnsupported(

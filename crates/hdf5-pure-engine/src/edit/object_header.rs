@@ -334,68 +334,54 @@ impl ExtensionAllocations {
         }
     }
 
-    /// Records a chunk's complete physical range or the first geometry error.
-    ///
-    /// Later observations are ignored after an error.
+    /// Records a chunk's physical range and the first chunk-count or version error.
     pub(super) fn observe(&mut self, chunk: ObjectHeaderChunk<'_>) {
-        if self.error.is_none() {
-            self.error = self.ingest(chunk).err();
+        self.ranges.push(chunk.allocation());
+        if self.ranges.len() > MAX_OH_CHUNKS {
+            self.error.get_or_insert(Error::EditUnsupported(
+                "object header has too many continuation chunks",
+            ));
         }
-    }
-
-    /// Materializes the observed ranges for a completed persistent consumer.
-    ///
-    /// # Errors
-    ///
-    /// Returns the first error recorded by [`observe`](Self::observe).
-    pub(super) fn finish(self) -> Result<Vec<FileRange>, Error> {
-        if let Some(error) = self.error {
-            return Err(error);
-        }
-        Ok(self.ranges.to_vec())
-    }
-
-    /// Appends one observed chunk's complete range.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::EditUnsupported`] for a version 1 header. Returns errors from
-    /// [`ExtensionRanges::push`].
-    fn ingest(&mut self, chunk: ObjectHeaderChunk<'_>) -> Result<(), Error> {
         if chunk.v2_frame().is_none() {
-            return Err(Error::EditUnsupported(
+            self.error.get_or_insert(Error::EditUnsupported(
                 "an object does not use a version 2 object header",
             ));
         }
-        self.ranges.push(chunk.allocation())
+    }
+
+    pub(super) fn into_observed_ranges(self) -> ExtensionRanges {
+        self.ranges
+    }
+
+    /// Returns the observed ranges as a `Vec` on success, or retains them beside the first error
+    /// from [`observe`](Self::observe).
+    pub(super) fn finish(self) -> (ExtensionRanges, Result<Vec<FileRange>, Error>) {
+        match self.error {
+            Some(error) => (self.ranges, Err(error)),
+            None => (ExtensionRanges::Empty, Ok(self.ranges.into_vec())),
+        }
     }
 }
 
-/// Inline chunk ranges with capacity reserved in every variant.
-///
-/// The fixed array is initialized when the second range is stored. A persistent consumer
-/// materializes only the observed ranges as a vector.
+/// Inline chunk ranges up to `MAX_OH_CHUNKS`, spilling to a vector beyond that.
 #[expect(
     clippy::large_enum_variant,
     variant_size_differences,
     reason = "continuation geometry stays inline within the editor chunk limit until persistence requires a vector"
 )]
-enum ExtensionRanges {
+pub(super) enum ExtensionRanges {
     Empty,
     Many {
         slots: [FileRange; MAX_OH_CHUNKS],
         len: usize,
     },
     Single(FileRange),
+    Spilled(Vec<FileRange>),
 }
 
 impl ExtensionRanges {
-    /// Appends one range within the editor's chunk limit.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::EditUnsupported`] if the inline array is full.
-    fn push(&mut self, range: FileRange) -> Result<(), Error> {
+    /// Appends a chunk range, spilling to a vector once the inline array is full.
+    fn push(&mut self, range: FileRange) {
         match self {
             Self::Empty => *self = Self::Single(range),
             Self::Single(first) => {
@@ -404,21 +390,35 @@ impl ExtensionRanges {
                 *self = Self::Many { slots, len: 2 };
             }
             Self::Many { slots, len } => {
-                *slots.get_mut(*len).ok_or(Error::EditUnsupported(
-                    "object header has too many continuation chunks",
-                ))? = range;
-                *len += 1;
+                if let Some(slot) = slots.get_mut(*len) {
+                    *slot = range;
+                    *len += 1;
+                } else {
+                    let mut spilled = Vec::with_capacity(MAX_OH_CHUNKS + 1);
+                    spilled.extend(slots.iter().take(*len).copied());
+                    spilled.push(range);
+                    *self = Self::Spilled(spilled);
+                }
             }
+            Self::Spilled(ranges) => ranges.push(range),
         }
-        Ok(())
     }
 
-    /// Copies the observed ranges into an owned vector.
-    fn to_vec(&self) -> Vec<FileRange> {
+    fn len(&self) -> usize {
+        match self {
+            Self::Empty => 0,
+            Self::Many { len, .. } => *len,
+            Self::Single(_) => 1,
+            Self::Spilled(ranges) => ranges.len(),
+        }
+    }
+
+    pub(super) fn into_vec(self) -> Vec<FileRange> {
         match self {
             Self::Empty => Vec::new(),
-            Self::Many { slots, len } => slots.iter().take(*len).copied().collect(),
-            Self::Single(range) => vec![*range],
+            Self::Many { slots, len } => slots.iter().take(len).copied().collect(),
+            Self::Single(range) => vec![range],
+            Self::Spilled(ranges) => ranges,
         }
     }
 }
