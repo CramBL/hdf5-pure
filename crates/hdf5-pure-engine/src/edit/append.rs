@@ -20,7 +20,6 @@ use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::MetadataBytes;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::SuperblockVersion;
 use hdf5_pure_data::__private::PaddingFill;
 use hdf5_pure_data::__private::PrimitiveBytes;
 use hdf5_pure_data::__private::StoredElement;
@@ -47,6 +46,7 @@ use super::LOSSY_TAIL_REFUSAL;
 use super::allocation::{AllocationPublication, ConfirmedPublication, ProvisionalAllocation};
 use super::array::ArrayIndexPlanRef;
 use super::dataset;
+use super::object_header;
 use super::staging::StagedOp;
 use super::{SyncPolicy, WriteEngine};
 use crate::chunk_index_inplace::FixedInitialization;
@@ -644,20 +644,10 @@ impl WriteEngine {
     /// non-persistent PAGE storage, conflicting staged edits, or an unsupported dataset. Returns
     /// metadata read and parse errors.
     pub(super) fn append_prepare(&mut self, target: AppendTarget<'_>) -> Result<ObjectId, Error> {
-        // Immediate append requires base-zero addresses and a version 2 or 3 superblock.
         if !self.context.superblock().base_address().is_zero() {
             return Err(Error::AppendInPlaceUnsupported(
                 "in-place append does not support a file with a userblock (non-zero base \
                  address); use Dataset::append_staged",
-            ));
-        }
-        if matches!(
-            self.context.superblock().version(),
-            SuperblockVersion::Zero | SuperblockVersion::One
-        ) {
-            return Err(Error::AppendInPlaceUnsupported(
-                "in-place append requires a latest-format file (v2/v3 superblock); use \
-                 Dataset::append_staged",
             ));
         }
         // Non-persistent PAGE editing supports staged allocation in fresh typed pages.
@@ -754,7 +744,7 @@ impl WriteEngine {
         ) else {
             return false;
         };
-        let Ok(region) = Self::gather_oh_messages(
+        let Ok(chunks) = object_header::read_header_chunks(
             &self.image(),
             PhysicalAddress::new(addr),
             self.context.address_map(),
@@ -762,20 +752,24 @@ impl WriteEngine {
         ) else {
             return false;
         };
+        let Ok(region) = chunks.to_region(self.context.widths()) else {
+            return false;
+        };
         let mut datatype: Option<(usize, usize)> = None;
         let mut dataspace: Option<(usize, usize)> = None;
         let mut layout: Option<(usize, usize)> = None;
         let mut filter: Option<(usize, usize)> = None;
         let mut p = 0;
-        while let Ok(Some((msg_type, body, body_end))) = region.next_message(p) {
-            match msg_type {
-                MessageType::DATATYPE => datatype = Some((body, body_end)),
-                MessageType::DATASPACE => dataspace = Some((body, body_end)),
-                MessageType::DATA_LAYOUT => layout = Some((body, body_end)),
-                MessageType::FILTER_PIPELINE => filter = Some((body, body_end)),
+        while let Ok(Some(record)) = region.next_record(p) {
+            let body = record.body_range();
+            match record.msg_type() {
+                MessageType::DATATYPE => datatype = Some((body.start, body.end)),
+                MessageType::DATASPACE => dataspace = Some((body.start, body.end)),
+                MessageType::DATA_LAYOUT => layout = Some((body.start, body.end)),
+                MessageType::FILTER_PIPELINE => filter = Some((body.start, body.end)),
                 _ => {}
             }
-            p = body_end;
+            p = record.range().end;
         }
         let (Some((fb, fe)), Some((dt_b, dt_e)), Some((ds_b, ds_e)), Some((lb, le))) =
             (filter, datatype, dataspace, layout)

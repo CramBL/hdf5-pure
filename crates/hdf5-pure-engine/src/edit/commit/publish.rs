@@ -1443,7 +1443,10 @@ impl WriteEngine {
         Ok(())
     }
 
-    fn write_v0v1_eof(&mut self, new_eof: PhysicalAddress) -> Result<(), Error> {
+    pub(in crate::edit) fn write_v0v1_eof(
+        &mut self,
+        new_eof: PhysicalAddress,
+    ) -> Result<(), Error> {
         let offset_size = self.context.superblock().offset_size().get();
         let fixed_prefix_len = match self.context.superblock().version() {
             SuperblockVersion::Zero => V0_FIXED_PREFIX_LEN,

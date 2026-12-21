@@ -7,6 +7,7 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_core::EofAddress;
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_core::SuperblockVersion;
 use hdf5_pure_metadata::__private::ImageFormat;
 use hdf5_pure_space::__private::{FreeClass, ReturnedExtents, SessionAppendSnapshot};
 
@@ -523,15 +524,29 @@ impl WriteEngine {
             let new_eof = self.image.len();
             let mut superblock = self.context.superblock().clone();
             superblock.set_eof_address(EofAddress::new(new_eof));
-            let publication = self.context.propose(superblock)?.encode()?;
-            self.note_superblock_eof(new_eof);
-            self.image
-                .write_at(self.context.signature().get(), publication.bytes())?;
-            match self.sync_policy {
-                SyncPolicy::Always => self.image.sync_all()?,
-                SyncPolicy::OnClose => self.image.flush()?,
+            if matches!(
+                self.context.superblock().version(),
+                SuperblockVersion::Zero | SuperblockVersion::One
+            ) {
+                let proposal = self.context.propose(superblock)?;
+                self.note_superblock_eof(new_eof);
+                self.write_v0v1_eof(PhysicalAddress::new(new_eof))?;
+                match self.sync_policy {
+                    SyncPolicy::Always => self.image.sync_all()?,
+                    SyncPolicy::OnClose => self.image.flush()?,
+                }
+                self.context.adopt(proposal)?;
+            } else {
+                let publication = self.context.propose(superblock)?.encode()?;
+                self.note_superblock_eof(new_eof);
+                self.image
+                    .write_at(self.context.signature().get(), publication.bytes())?;
+                match self.sync_policy {
+                    SyncPolicy::Always => self.image.sync_all()?,
+                    SyncPolicy::OnClose => self.image.flush()?,
+                }
+                self.context.adopt(publication.into_proposed())?;
             }
-            self.context.adopt(publication.into_proposed())?;
             if self.sync_policy == SyncPolicy::Always {
                 self.record_durable_eof();
             }

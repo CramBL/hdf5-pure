@@ -224,7 +224,7 @@ impl SingleIndex {
         }
         Ok(SingleAppend {
             widths,
-            reference: self.reference.field,
+            reference: self.reference.field_range(),
             base: file.address_map().effective_base(),
             current_dim,
             bytes: self.bytes,
@@ -263,7 +263,8 @@ impl SingleIndex {
                 "append field widths changed after planning",
             ));
         }
-        if reference != self.reference.field || base != file.address_map().effective_base() {
+        if reference != self.reference.field_range() || base != file.address_map().effective_base()
+        {
             return Err(Error::AppendUnsupported(
                 "append plan refers to a different chunk index",
             ));
@@ -350,7 +351,7 @@ impl SingleIndex {
         metadata::require_range(file, self.reference.chunk)?;
         metadata::require_range(file, self.geometry.dimension.chunk)?;
         let mut bytes = self.bytes;
-        file.read_into(self.reference.field.start(), bytes.as_mut_slice()?)?;
+        file.read_into(self.reference.field_start(), bytes.as_mut_slice()?)?;
         if bytes != self.bytes {
             return Err(Error::AppendUnsupported(
                 "chunk reference changed after append planning",
@@ -365,7 +366,7 @@ impl SingleIndex {
         )?;
         let mut actual = [0; 8];
         let length = usize::from(self.geometry.widths.lengths.get());
-        file.read_into(self.geometry.dimension.field.start(), &mut actual[..length])?;
+        file.read_into(self.geometry.dimension.field_start(), &mut actual[..length])?;
         if actual != expected {
             return Err(Error::AppendUnsupported(
                 "dataspace extent changed after append planning",
