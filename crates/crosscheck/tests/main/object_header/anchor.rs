@@ -7,8 +7,8 @@ use hdf5_pure_core::{CharacterSet, Dataspace, Datatype, FillTime, RelativeAddres
 use hdf5_pure_format::__private::write::{self, HeaderMessage};
 use hdf5_pure_format::__private::{
     AttributeMessage, DatatypeLocation, Encode, FormatWidths, GroupInfo, LayoutVersion,
-    LinkInfoMessage, MessageFlags, MessageRecordLayout, ObjectHeaderAnchor,
-    ObjectHeaderContinuation, ObjectHeaderContinuationChunk, ObjectHeaderPrefix,
+    LinkInfoMessage, MessageFlags, MessageRecordLayout, ObjectHeaderContinuation,
+    ObjectHeaderContinuationChunk, ObjectHeaderContinuedChunkZero, ObjectHeaderPrefix,
     ObjectHeaderRootChunk, ObjectTimes,
 };
 use rstest::rstest;
@@ -267,7 +267,7 @@ fn libhdf5_reads_and_edits_anchor_after_targeted_switch_range_patch(#[case] upda
         times: initial_prefix.times.map(|times| times.touched(999)),
         ..initial_prefix
     };
-    let updated_anchor = ObjectHeaderAnchor::new(
+    let updated_anchor = ObjectHeaderContinuedChunkZero::new(
         updated_prefix,
         widths,
         previous.prefix().size_width(),
@@ -372,10 +372,11 @@ fn build_anchor_file(
     let sub_body_addr = RelativeAddress::new(cursor);
     cursor += u64::try_from(sub_body_bytes.len()).unwrap();
 
-    let sub_anchor_len =
-        u64::try_from(ObjectHeaderAnchor::minimum_chunk_len(prefix, widths, 0).unwrap() + slack)
-            .unwrap();
-    let sub_anchor_bytes = ObjectHeaderAnchor::with_smallest_size_width(
+    let sub_anchor_len = u64::try_from(
+        ObjectHeaderContinuedChunkZero::minimum_chunk_len(prefix, widths, 0).unwrap() + slack,
+    )
+    .unwrap();
+    let sub_anchor_bytes = ObjectHeaderContinuedChunkZero::with_smallest_size_width(
         prefix,
         widths,
         sub_anchor_len,
@@ -414,11 +415,12 @@ fn build_anchor_file(
     cursor += u64::try_from(dataset_body_bytes.len()).unwrap();
 
     let dataset_anchor_len = u64::try_from(
-        ObjectHeaderAnchor::minimum_chunk_len(prefix, widths, kept_dataspace.len()).unwrap()
+        ObjectHeaderContinuedChunkZero::minimum_chunk_len(prefix, widths, kept_dataspace.len())
+            .unwrap()
             + slack,
     )
     .unwrap();
-    let dataset_anchor_bytes = ObjectHeaderAnchor::with_smallest_size_width(
+    let dataset_anchor_bytes = ObjectHeaderContinuedChunkZero::with_smallest_size_width(
         prefix,
         widths,
         dataset_anchor_len,
@@ -450,10 +452,11 @@ fn build_anchor_file(
     let root_body_addr = RelativeAddress::new(cursor);
     cursor += u64::try_from(root_body_bytes.len()).unwrap();
 
-    let root_anchor_len =
-        u64::try_from(ObjectHeaderAnchor::minimum_chunk_len(prefix, widths, 0).unwrap() + slack)
-            .unwrap();
-    let root_anchor_bytes = ObjectHeaderAnchor::with_smallest_size_width(
+    let root_anchor_len = u64::try_from(
+        ObjectHeaderContinuedChunkZero::minimum_chunk_len(prefix, widths, 0).unwrap() + slack,
+    )
+    .unwrap();
+    let root_anchor_bytes = ObjectHeaderContinuedChunkZero::with_smallest_size_width(
         prefix,
         widths,
         root_anchor_len,

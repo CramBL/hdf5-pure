@@ -17,9 +17,9 @@ use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::LengthWidth;
 use hdf5_pure_format::__private::MessageRecordLayout;
 use hdf5_pure_format::__private::Narrow;
-use hdf5_pure_format::__private::ObjectHeaderAnchor;
 use hdf5_pure_format::__private::ObjectHeaderContinuation;
 use hdf5_pure_format::__private::ObjectHeaderContinuationChunk;
+use hdf5_pure_format::__private::ObjectHeaderContinuedChunkZero;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use hdf5_pure_format::__private::ObjectHeaderRootChunk;
 use hdf5_pure_format::__private::UintWidth;
@@ -373,7 +373,7 @@ impl V2AnchorSwitchPlan {
             FormatError::Internal("an anchor switch requires at least one body chunk".into())
         })?;
         let anchor = match self.anchor_size_width {
-            Some(size_width) => ObjectHeaderAnchor::new(
+            Some(size_width) => ObjectHeaderContinuedChunkZero::new(
                 self.new_prefix,
                 self.widths,
                 size_width,
@@ -381,7 +381,7 @@ impl V2AnchorSwitchPlan {
                 &self.retained_bytes,
                 first_continuation,
             )?,
-            None => ObjectHeaderAnchor::with_smallest_size_width(
+            None => ObjectHeaderContinuedChunkZero::with_smallest_size_width(
                 self.new_prefix,
                 self.widths,
                 self.anchor_span.length(),
@@ -396,8 +396,10 @@ impl V2AnchorSwitchPlan {
         let live_write = if switch.is_empty() {
             None
         } else {
-            let switch_range =
-                ObjectHeaderAnchor::switch_physical_range(self.root_span.start(), switch.clone())?;
+            let switch_range = ObjectHeaderContinuedChunkZero::switch_physical_range(
+                self.root_span.start(),
+                switch.clone(),
+            )?;
             Some(LiveWrite::new(
                 switch_range.start(),
                 encoded_anchor[switch].to_vec(),
@@ -812,7 +814,8 @@ fn choose_anchor_layout(
     candidate_retained_len: Option<usize>,
 ) -> Result<AnchorSizing, FormatError> {
     let old_len = root_span.length();
-    let min_empty_len = ObjectHeaderAnchor::minimum_chunk_len(new_prefix, widths, 0)?.to_u64();
+    let min_empty_len =
+        ObjectHeaderContinuedChunkZero::minimum_chunk_len(new_prefix, widths, 0)?.to_u64();
     if old_len < min_empty_len {
         return Ok(AnchorSizing::Undersized {
             minimum_anchor_len: min_empty_len,
@@ -820,7 +823,7 @@ fn choose_anchor_layout(
     }
 
     let min_retained_len = candidate_retained_len
-        .map(|len| ObjectHeaderAnchor::minimum_chunk_len(new_prefix, widths, len))
+        .map(|len| ObjectHeaderContinuedChunkZero::minimum_chunk_len(new_prefix, widths, len))
         .transpose()?
         .map(Narrow::to_u64);
     let sector_remaining = PHYSICAL_SECTOR_SIZE - (root_span.start().get() % PHYSICAL_SECTOR_SIZE);
@@ -925,7 +928,7 @@ fn preserve_size_width(
     chunk_len: u64,
     retained_len: usize,
 ) -> Result<Option<UintWidth>, FormatError> {
-    let Some(min_len) = ObjectHeaderAnchor::minimum_chunk_len_with_size_width(
+    let Some(min_len) = ObjectHeaderContinuedChunkZero::minimum_chunk_len_with_size_width(
         prefix,
         widths,
         previous_size_width,

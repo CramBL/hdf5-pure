@@ -16,7 +16,7 @@ use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
 use crate::object_header::v2::{
     CHECKSUM_LEN, HeaderMessage, HeaderMessageRef, MessageBody, ObjectHeaderAllocationGeometry,
-    ObjectHeaderAnchor, ObjectHeaderChunkEncoding, ObjectHeaderPrefix,
+    ObjectHeaderChunkEncoding, ObjectHeaderContinuedChunkZero, ObjectHeaderPrefix,
 };
 use crate::width::{FormatWidths, OffsetWidth, UintWidth};
 
@@ -312,11 +312,11 @@ impl ObjectHeaderWriter {
         clippy::missing_errors_doc,
         reason = "workspace-private format encoder behind #[doc(hidden)] __private"
     )]
-    pub fn anchor_sized_len(&self, widths: FormatWidths) -> Result<usize, FormatError> {
+    pub fn continuation_capable_len(&self, widths: FormatWidths) -> Result<usize, FormatError> {
         let messages_len = self.records_len();
         let width = UintWidth::smallest_for_len(messages_len);
         let compact_len = self.prefix.prefix_len(width) + messages_len + CHECKSUM_LEN;
-        let min_len = ObjectHeaderAnchor::minimum_chunk_len(self.prefix, widths, 0)?;
+        let min_len = ObjectHeaderContinuedChunkZero::minimum_chunk_len(self.prefix, widths, 0)?;
         Ok(compact_len.max(min_len))
     }
 
@@ -324,8 +324,11 @@ impl ObjectHeaderWriter {
         clippy::missing_errors_doc,
         reason = "workspace-private format encoder behind #[doc(hidden)] __private"
     )]
-    pub fn serialize_anchor_sized(self, widths: FormatWidths) -> Result<Vec<u8>, FormatError> {
-        let min_len = ObjectHeaderAnchor::minimum_chunk_len(self.prefix, widths, 0)?;
+    pub fn serialize_continuation_capable(
+        self,
+        widths: FormatWidths,
+    ) -> Result<Vec<u8>, FormatError> {
+        let min_len = ObjectHeaderContinuedChunkZero::minimum_chunk_len(self.prefix, widths, 0)?;
         let encoding = self.finish();
         if encoding.encoded_len() >= min_len {
             return encoding.into_bytes();

@@ -163,11 +163,11 @@ impl DatasetHeaderDraft {
     }
 
     pub(crate) fn anchor_sized_len(&self, widths: FormatWidths) -> Result<usize, FormatError> {
-        self.writer.anchor_sized_len(widths)
+        self.writer.continuation_capable_len(widths)
     }
 
     pub(crate) fn finish_anchor_sized(self, widths: FormatWidths) -> Result<Vec<u8>, FormatError> {
-        self.writer.serialize_anchor_sized(widths)
+        self.writer.serialize_continuation_capable(widths)
     }
 
     pub(crate) fn finish_anchor_sized_with_layout(
@@ -188,7 +188,7 @@ impl DatasetHeaderDraft {
         if written != slot.len() {
             return Err(FormatError::Internal(length_mismatch_error.into()));
         }
-        self.writer.serialize_anchor_sized(widths)
+        self.writer.serialize_continuation_capable(widths)
     }
 }
 
@@ -230,7 +230,7 @@ pub fn build_chunked_dataset_oh(
     let mut w = DatasetHeaderRecords::new(dt, dt_location, ds, fill_time, fill, header.widths)?
         .into_writer(header.prefix, layout, pipeline_message)?;
     add_attributes(&mut w, attrs, attr_info, header)?;
-    w.serialize_anchor_sized(header.widths)
+    w.serialize_continuation_capable(header.widths)
 }
 
 /// Returns the superblock version and zero consistency flags for `libver`.
@@ -339,7 +339,7 @@ pub fn build_dataset_oh(
     )?;
     let mut w = records.into_writer(header.prefix, layout, None)?;
     add_attributes(&mut w, attrs, attr_info, header)?;
-    w.serialize_anchor_sized(header.widths)
+    w.serialize_continuation_capable(header.widths)
 }
 
 /// Prepared bodies for a dataset's datatype, dataspace, and fill value records.
@@ -513,7 +513,7 @@ pub fn build_committed_datatype_oh(
             count.as_ref().map(HeaderMessage::as_record),
         ],
     )?
-    .serialize_anchor_sized(widths)
+    .serialize_continuation_capable(widths)
 }
 
 /// Builds a version 2 group header with compact or dense link storage.
@@ -530,7 +530,7 @@ pub fn build_committed_datatype_oh(
 /// object-header message size limit, or [`FormatError::Internal`] if the Link Info offset
 /// width differs from the file's. Propagates inline link encoding errors from
 /// [`LinkMessage::encoding`] and header errors from [`ObjectHeaderWriter::for_group`] and
-/// [`ObjectHeaderWriter::serialize_anchor_sized`].
+/// [`ObjectHeaderWriter::serialize_continuation_capable`].
 pub fn build_group_oh(
     widths: FormatWidths,
     links: &[LinkMessage],
@@ -572,7 +572,7 @@ fn group_header<'a>(
     let mut w =
         ObjectHeaderWriter::for_group(header.prefix, link_info, &group_info, links.take(count))?;
     add_attributes(&mut w, attrs, attr_info, header)?;
-    w.serialize_anchor_sized(header.widths)
+    w.serialize_continuation_capable(header.widths)
 }
 
 /// Serializes dense links at the reserved address and checks the reserved length.

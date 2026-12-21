@@ -11,7 +11,7 @@ use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::MessageFlags;
 use hdf5_pure_format::__private::MessageRecordLayout;
-use hdf5_pure_format::__private::ObjectHeaderAnchor;
+use hdf5_pure_format::__private::ObjectHeaderContinuedChunkZero;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use hdf5_pure_format::__private::ObjectHeaderRootChunk;
 use hdf5_pure_format::__private::ObjectTimes;
@@ -187,7 +187,8 @@ fn undersized_chunk_zero_returns_undersized_outcome(
     let root_bytes = builder.build();
     let chunks = build_chunks(0, 64, widths, &root_bytes, &[]);
     let expected_min =
-        ObjectHeaderAnchor::minimum_chunk_len(chunks[0].props(), widths, 0).unwrap() as u64;
+        ObjectHeaderContinuedChunkZero::minimum_chunk_len(chunks[0].props(), widths, 0).unwrap()
+            as u64;
     assert!(chunks[0].span.length() < expected_min);
 
     let updated = region_with_records(
@@ -609,9 +610,11 @@ fn retained_dataspace_stays_in_anchor_when_room_permits_and_moves_to_body_otherw
         .build();
     let tight_chunks = build_chunks(0, 64, widths, &tight_root, &[]);
     let min_empty =
-        ObjectHeaderAnchor::minimum_chunk_len(tight_chunks[0].props(), widths, 0).unwrap() as u64;
+        ObjectHeaderContinuedChunkZero::minimum_chunk_len(tight_chunks[0].props(), widths, 0)
+            .unwrap() as u64;
     let min_with_dataspace =
-        ObjectHeaderAnchor::minimum_chunk_len(tight_chunks[0].props(), widths, 24).unwrap() as u64;
+        ObjectHeaderContinuedChunkZero::minimum_chunk_len(tight_chunks[0].props(), widths, 24)
+            .unwrap() as u64;
     assert!(tight_chunks[0].span.length() >= min_empty);
     assert!(tight_chunks[0].span.length() < min_with_dataspace);
 

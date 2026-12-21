@@ -22,7 +22,7 @@ use crate::object_header::v2::ObjectHeaderContinuation;
 use crate::width::FormatWidths;
 
 #[derive(Debug)]
-pub struct ObjectHeaderV1Anchor<'a> {
+pub struct ObjectHeaderV1ContinuedChunkZero<'a> {
     message_count: u16,
     chunk_message_count: u16,
     reference_count: u32,
@@ -34,7 +34,7 @@ pub struct ObjectHeaderV1Anchor<'a> {
     continuation: ObjectHeaderContinuation,
 }
 
-impl<'a> ObjectHeaderV1Anchor<'a> {
+impl<'a> ObjectHeaderV1ContinuedChunkZero<'a> {
     #[expect(
         clippy::missing_errors_doc,
         reason = "workspace-private format sizing helper behind #[doc(hidden)] __private"
@@ -201,7 +201,7 @@ impl<'a> ObjectHeaderV1Anchor<'a> {
     ) -> Result<Self, FormatError> {
         header_message::require_v1_continuation(continuation, widths, 1)?;
         let (len, header_size) =
-            encode::checked_root_chunk_len(chunk_len, "version 1 object header anchor")?;
+            encode::checked_root_chunk_len(chunk_len, "version 1 object header chunk 0")?;
         let continuation_len = ObjectHeaderV1ContinuationMessage::record_len(widths);
         let occupied = OBJECT_HEADER_V1_PREFIX_LEN
             .checked_add(records.len())
@@ -254,7 +254,7 @@ impl<'a> ObjectHeaderV1Anchor<'a> {
     }
 }
 
-impl Encode for ObjectHeaderV1Anchor<'_> {
+impl Encode for ObjectHeaderV1ContinuedChunkZero<'_> {
     type Error = UnexpectedEof;
 
     fn encoded_len(&self) -> usize {
@@ -266,8 +266,8 @@ impl Encode for ObjectHeaderV1Anchor<'_> {
     }
 }
 
-impl Sealed for ObjectHeaderV1Anchor<'_> {}
+impl Sealed for ObjectHeaderV1ContinuedChunkZero<'_> {}
 
 #[cfg(test)]
-#[path = "tests/anchor.rs"]
+#[path = "tests/continued_chunk_zero.rs"]
 mod tests;

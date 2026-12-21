@@ -8,10 +8,10 @@ use hdf5_pure_format::__private::MessageRecordLayout;
 use hdf5_pure_format::__private::Narrow;
 use hdf5_pure_format::__private::ObjectHeaderAllocationGeometry;
 #[cfg(test)]
-use hdf5_pure_format::__private::ObjectHeaderAnchor;
-#[cfg(test)]
 use hdf5_pure_format::__private::ObjectHeaderContinuation;
 use hdf5_pure_format::__private::ObjectHeaderContinuationChunk;
+#[cfg(test)]
+use hdf5_pure_format::__private::ObjectHeaderContinuedChunkZero;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
 
 use super::{MIN_CONTINUATION_CHUNK_LEN, OhChunkKind};
@@ -241,7 +241,7 @@ fn encode_block_in_place(
     }
     match kind {
         OhChunkKind::Root => {
-            match ObjectHeaderAnchor::with_smallest_size_width(
+            match ObjectHeaderContinuedChunkZero::with_smallest_size_width(
                 prefix,
                 widths,
                 span.length(),

@@ -9,8 +9,9 @@ use hdf5_pure_core::{
 };
 use hdf5_pure_format::__private::{
     DecodeFrame, Encode, FormatWidths, LinkInfoMessage, LinkMessageView, MessageFlags,
-    OBJECT_HEADER_V1_REFERENCE_COUNT_OFFSET, ObjectHeaderContinuation, ObjectHeaderV1Anchor,
-    ObjectHeaderV1ContinuationChunk, ObjectHeaderV1RootBlock, write,
+    OBJECT_HEADER_V1_REFERENCE_COUNT_OFFSET, ObjectHeaderContinuation,
+    ObjectHeaderV1ContinuationChunk, ObjectHeaderV1ContinuedChunkZero, ObjectHeaderV1RootBlock,
+    write,
 };
 use hdf5_pure_metadata::__private::AddressMap;
 use rstest::rstest;
@@ -237,9 +238,14 @@ fn build_split_v1_contiguous_dataset_image(
     let cont =
         ObjectHeaderContinuation::new(RelativeAddress::new(body_addr), body_span.length(), WIDTHS)
             .unwrap();
-    let anchor =
-        ObjectHeaderV1Anchor::with_minimum_len(1, WIDTHS, &[], cont, body_chunk.message_count())
-            .unwrap();
+    let anchor = ObjectHeaderV1ContinuedChunkZero::with_minimum_len(
+        1,
+        WIDTHS,
+        &[],
+        cont,
+        body_chunk.message_count(),
+    )
+    .unwrap();
     let anchor_bytes = anchor.to_bytes().unwrap();
     let anchor_addr = image.append_aligned(&anchor_bytes, 512) as u64;
     let anchor_span =
@@ -939,7 +945,7 @@ fn undersized_v1_non_root_relocates_once_under_v2_parent_and_rejects_multi_link_
     let dir = tempfile::tempdir().unwrap();
     let narrow_widths = FormatWidths::from_sizes(2, 8).unwrap();
     let narrow_tu = Widths::new(2, 8);
-    let min_anchor = ObjectHeaderV1Anchor::minimum_chunk_len(narrow_widths, 0).unwrap();
+    let min_anchor = ObjectHeaderV1ContinuedChunkZero::minimum_chunk_len(narrow_widths, 0).unwrap();
     let narrow_link_info = LinkInfoMessage::compact(OffsetWidth::Two, None, false)
         .to_bytes()
         .unwrap();
@@ -1087,7 +1093,7 @@ fn undersized_v1_root_relocates_once_and_stays_fixed(#[case] version: Superblock
     let path = dir
         .path()
         .join(format!("undersized_v1_root_{version:?}.h5"));
-    let min_anchor = ObjectHeaderV1Anchor::minimum_chunk_len(WIDTHS, 0).unwrap();
+    let min_anchor = ObjectHeaderV1ContinuedChunkZero::minimum_chunk_len(WIDTHS, 0).unwrap();
 
     let mut image = Image::new();
     let sb_len = match version {

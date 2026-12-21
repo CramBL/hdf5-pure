@@ -6,7 +6,7 @@ use hdf5_pure_core::{
     AttrValue, BaseAddress, CharacterSet, PhysicalAddress, RelativeAddress, SuperblockVersion,
 };
 use hdf5_pure_format::__private::{
-    AccessMode, FormatWidths, LengthWidth, ObjectHeaderAnchor, OffsetWidth, write,
+    AccessMode, FormatWidths, LengthWidth, ObjectHeaderContinuedChunkZero, OffsetWidth, write,
 };
 use hdf5_pure_metadata::__private::group::v2 as group_v2;
 use hdf5_pure_metadata::__private::{AddressMap, ImageFormat};
@@ -156,9 +156,12 @@ fn append_dense_undersized_v2_group(
 fn assert_sector_contained_and_anchor_sized(engine: &WriteEngine, addr: PhysicalAddress) {
     let chunks = support::read_object_chunks(engine, addr);
     let root_chunk = &chunks[0];
-    let min_anchor =
-        ObjectHeaderAnchor::minimum_chunk_len(root_chunk.props(), engine.context.widths(), 0)
-            .unwrap();
+    let min_anchor = ObjectHeaderContinuedChunkZero::minimum_chunk_len(
+        root_chunk.props(),
+        engine.context.widths(),
+        0,
+    )
+    .unwrap();
     assert!(root_chunk.span.length() >= min_anchor as u64);
     if root_chunk.span.length() <= PHYSICAL_SECTOR_SIZE {
         let start = root_chunk.span.start().get();

@@ -7,7 +7,7 @@ use test_util::object_header::v2::{self as independent, HeaderFlags, Timestamps}
 use test_util::object_header::{Message, MessageFlags as RecordFlags, MessageType as RecordType};
 use test_util::widths::Widths;
 
-use super::super::{ObjectHeaderAnchor, ObjectHeaderContinuationChunk};
+use super::super::{ObjectHeaderContinuationChunk, ObjectHeaderContinuedChunkZero};
 use super::support::{self, TRACKED, TRACKED_FLAGS};
 use crate::address::RelativeAddress;
 use crate::codec::Encode;
@@ -81,7 +81,7 @@ use crate::width::{FormatWidths, UintWidth};
     65_516,
     65_550
 )]
-fn minimum_anchor_chunk_len_accounts_for_prefix_widths_and_retained_records(
+fn minimum_continued_chunk_zero_len_accounts_for_prefix_widths_and_retained_records(
     #[case] prefix: ObjectHeaderPrefix,
     #[case] offset_width: u8,
     #[case] length_width: u8,
@@ -90,7 +90,7 @@ fn minimum_anchor_chunk_len_accounts_for_prefix_widths_and_retained_records(
 ) {
     let widths = FormatWidths::from_sizes(offset_width, length_width).unwrap();
     assert_eq!(
-        ObjectHeaderAnchor::minimum_chunk_len(prefix, widths, retained_len).unwrap(),
+        ObjectHeaderContinuedChunkZero::minimum_chunk_len(prefix, widths, retained_len).unwrap(),
         expected
     );
 }
@@ -104,13 +104,13 @@ fn minimum_anchor_chunk_len_accounts_for_prefix_widths_and_retained_records(
 #[case::two_bytes_overflow(UintWidth::Two, 65_516, None)]
 #[case::four_bytes(UintWidth::Four, 0, Some(34))]
 #[case::eight_bytes(UintWidth::Eight, 0, Some(38))]
-fn minimum_anchor_chunk_len_with_size_width_respects_fixed_width_bounds(
+fn minimum_continued_chunk_zero_len_with_size_width_respects_fixed_width_bounds(
     #[case] size_width: UintWidth,
     #[case] retained_len: usize,
     #[case] expected: Option<usize>,
 ) {
     assert_eq!(
-        ObjectHeaderAnchor::minimum_chunk_len_with_size_width(
+        ObjectHeaderContinuedChunkZero::minimum_chunk_len_with_size_width(
             ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
             FormatWidths::EIGHT,
             size_width,
@@ -122,7 +122,7 @@ fn minimum_anchor_chunk_len_with_size_width_respects_fixed_width_bounds(
 }
 
 #[rstest]
-fn anchor_encoding_matches_independent_bytes_across_widths_prefix_fields_and_padding(
+fn continued_chunk_zero_encoding_matches_independent_bytes_across_widths_prefix_fields_and_padding(
     #[values(MessageRecordLayout::CREATION_ORDER_UNTRACKED, TRACKED)] layout: MessageRecordLayout,
     #[values(2, 4, 8)] offset_width: u8,
     #[values(2, 4, 8)] length_width: u8,
@@ -140,20 +140,28 @@ fn anchor_encoding_matches_independent_bytes_across_widths_prefix_fields_and_pad
     let widths = FormatWidths::from_sizes(offset_width, length_width).unwrap();
     let continuation =
         ObjectHeaderContinuation::new(RelativeAddress::new(0x1200), 64, widths).unwrap();
-    let min_len =
-        ObjectHeaderAnchor::minimum_chunk_len_with_size_width(prefix, widths, size_width, 0)
-            .unwrap()
-            .unwrap();
+    let min_len = ObjectHeaderContinuedChunkZero::minimum_chunk_len_with_size_width(
+        prefix, widths, size_width, 0,
+    )
+    .unwrap()
+    .unwrap();
     let chunk_len = (min_len + slack).to_u64();
 
-    let anchor =
-        ObjectHeaderAnchor::new(prefix, widths, size_width, chunk_len, &[], continuation).unwrap();
-    let encoded = anchor.to_bytes().unwrap();
+    let chunk_zero = ObjectHeaderContinuedChunkZero::new(
+        prefix,
+        widths,
+        size_width,
+        chunk_len,
+        &[],
+        continuation,
+    )
+    .unwrap();
+    let encoded = chunk_zero.to_bytes().unwrap();
     assert_eq!(encoded.len().to_u64(), chunk_len);
-    assert_eq!(anchor.prefix(), prefix);
-    assert_eq!(anchor.widths(), widths);
-    assert_eq!(anchor.size_width(), size_width);
-    assert_eq!(anchor.continuation(), continuation);
+    assert_eq!(chunk_zero.prefix(), prefix);
+    assert_eq!(chunk_zero.widths(), widths);
+    assert_eq!(chunk_zero.size_width(), size_width);
+    assert_eq!(chunk_zero.continuation(), continuation);
 
     let mut flags = HeaderFlags(size_width.flag_bits());
     if layout.tracks_creation_order() {
@@ -221,10 +229,10 @@ fn anchor_encoding_matches_independent_bytes_across_widths_prefix_fields_and_pad
 #[rstest]
 #[case::untracked(MessageRecordLayout::CREATION_ORDER_UNTRACKED, HeaderFlags::default())]
 #[case::tracked(TRACKED, TRACKED_FLAGS)]
-fn anchor_and_continuation_body_round_trip_through_v2_chain_reader(
+fn continued_chunk_zero_and_continuation_chunk_round_trip_through_v2_chain_reader(
     #[case] layout: MessageRecordLayout,
     #[case] flags: HeaderFlags,
-    #[values(false, true)] keep_dataspace_in_anchor: bool,
+    #[values(false, true)] keep_dataspace_in_chunk_zero: bool,
 ) {
     let prefix = ObjectHeaderPrefix {
         layout,
@@ -242,7 +250,7 @@ fn anchor_and_continuation_body_round_trip_through_v2_chain_reader(
         .with_flags(RecordFlags::NONE)
         .with_creation_order(3);
 
-    let (anchor_messages, body_messages) = if keep_dataspace_in_anchor {
+    let (chunk_zero_messages, continuation_messages) = if keep_dataspace_in_chunk_zero {
         (
             independent::message_records(slice::from_ref(&dataspace), flags),
             independent::message_records(&[datatype.clone(), attribute.clone()], flags),
@@ -257,19 +265,25 @@ fn anchor_and_continuation_body_round_trip_through_v2_chain_reader(
         )
     };
 
-    let body = ObjectHeaderContinuationChunk::new(layout, widths, &body_messages).unwrap();
-    let body_addr = RelativeAddress::new(512);
-    let body_bytes = body.to_bytes().unwrap();
+    let continuation_chunk =
+        ObjectHeaderContinuationChunk::new(layout, widths, &continuation_messages).unwrap();
+    let continuation_addr = RelativeAddress::new(512);
+    let continuation_bytes = continuation_chunk.to_bytes().unwrap();
     let continuation =
-        ObjectHeaderContinuation::new(body_addr, body_bytes.len().to_u64(), widths).unwrap();
-    let anchor =
-        ObjectHeaderAnchor::with_minimum_len(prefix, widths, &anchor_messages, continuation)
+        ObjectHeaderContinuation::new(continuation_addr, continuation_bytes.len().to_u64(), widths)
             .unwrap();
-    let anchor_bytes = anchor.to_bytes().unwrap();
+    let chunk_zero = ObjectHeaderContinuedChunkZero::with_minimum_len(
+        prefix,
+        widths,
+        &chunk_zero_messages,
+        continuation,
+    )
+    .unwrap();
+    let chunk_zero_bytes = chunk_zero.to_bytes().unwrap();
 
-    let mut image = vec![0u8; 512 + body_bytes.len()];
-    image[128..128 + anchor_bytes.len()].copy_from_slice(&anchor_bytes);
-    image[512..512 + body_bytes.len()].copy_from_slice(&body_bytes);
+    let mut image = vec![0u8; 512 + continuation_bytes.len()];
+    image[128..128 + chunk_zero_bytes.len()].copy_from_slice(&chunk_zero_bytes);
+    image[512..512 + continuation_bytes.len()].copy_from_slice(&continuation_bytes);
 
     let decoded = support::decode_v2_chain(&image, 128, widths);
     assert_eq!(decoded.messages.len(), 3);
@@ -299,7 +313,7 @@ fn anchor_and_continuation_body_round_trip_through_v2_chain_reader(
 )]
 #[case::tracked_gap(TRACKED, TRACKED_FLAGS, 5)]
 #[case::tracked_nil(TRACKED, TRACKED_FLAGS, 20)]
-fn continuation_only_switch_range_patches_existing_anchor_byte_for_byte(
+fn continuation_only_switch_range_patches_existing_chunk_zero_byte_for_byte(
     #[case] layout: MessageRecordLayout,
     #[case] flags: HeaderFlags,
     #[case] slack: usize,
@@ -320,19 +334,20 @@ fn continuation_only_switch_range_patches_existing_anchor_byte_for_byte(
     } else {
         Vec::new()
     };
-    let min_len = ObjectHeaderAnchor::minimum_chunk_len(prefix, widths, retained.len()).unwrap();
+    let min_len =
+        ObjectHeaderContinuedChunkZero::minimum_chunk_len(prefix, widths, retained.len()).unwrap();
     let chunk_len = (min_len + slack).to_u64();
 
     let old_cont = ObjectHeaderContinuation::new(RelativeAddress::new(513), 80, widths).unwrap();
     let new_cont = ObjectHeaderContinuation::new(RelativeAddress::new(2_050), 144, widths).unwrap();
-    let old_anchor = ObjectHeaderAnchor::with_smallest_size_width(
+    let old_chunk_zero = ObjectHeaderContinuedChunkZero::with_smallest_size_width(
         prefix, widths, chunk_len, &retained, old_cont,
     )
     .unwrap();
-    let old_bytes = old_anchor.to_bytes().unwrap();
+    let old_bytes = old_chunk_zero.to_bytes().unwrap();
     let (previous, _) = ObjectHeaderRootChunk::parse_prefix(&old_bytes).unwrap();
 
-    let new_anchor = ObjectHeaderAnchor::new(
+    let new_chunk_zero = ObjectHeaderContinuedChunkZero::new(
         prefix,
         widths,
         previous.prefix().size_width(),
@@ -341,11 +356,11 @@ fn continuation_only_switch_range_patches_existing_anchor_byte_for_byte(
         new_cont,
     )
     .unwrap();
-    let mut new_bytes = vec![0u8; new_anchor.encoded_len()];
-    let switch = new_anchor
+    let mut new_bytes = vec![0u8; new_chunk_zero.encoded_len()];
+    let switch = new_chunk_zero
         .encode_switch_into(previous, &mut new_bytes)
         .unwrap();
-    assert_eq!(switch, new_anchor.continuation_switch_range());
+    assert_eq!(switch, new_chunk_zero.continuation_switch_range());
     let expected_len = ObjectHeaderContinuation::body_len(widths)
         + if slack < layout.prefix_len() {
             slack
@@ -355,7 +370,7 @@ fn continuation_only_switch_range_patches_existing_anchor_byte_for_byte(
         + CHECKSUM_LEN;
     assert_eq!(switch.len(), expected_len);
     assert_eq!(switch.end, new_bytes.len());
-    assert_eq!(new_anchor.continuation_body_range().start, switch.start);
+    assert_eq!(new_chunk_zero.continuation_body_range().start, switch.start);
 
     let mut patched = old_bytes.clone();
     patched[switch.clone()].copy_from_slice(&new_bytes[switch]);
@@ -393,10 +408,12 @@ fn timestamp_update_switch_range_starts_at_first_mutated_time_byte(
         Vec::new()
     };
     let chunk_len =
-        (ObjectHeaderAnchor::minimum_chunk_len(old_prefix, widths, retained.len()).unwrap() + 12)
+        (ObjectHeaderContinuedChunkZero::minimum_chunk_len(old_prefix, widths, retained.len())
+            .unwrap()
+            + 12)
             .to_u64();
 
-    let old_anchor = ObjectHeaderAnchor::with_smallest_size_width(
+    let old_chunk_zero = ObjectHeaderContinuedChunkZero::with_smallest_size_width(
         old_prefix,
         widths,
         chunk_len,
@@ -404,10 +421,10 @@ fn timestamp_update_switch_range_starts_at_first_mutated_time_byte(
         ObjectHeaderContinuation::new(RelativeAddress::new(512), 64, widths).unwrap(),
     )
     .unwrap();
-    let old_bytes = old_anchor.to_bytes().unwrap();
+    let old_bytes = old_chunk_zero.to_bytes().unwrap();
     let (previous, _) = ObjectHeaderRootChunk::parse_prefix(&old_bytes).unwrap();
 
-    let new_anchor = ObjectHeaderAnchor::new(
+    let new_chunk_zero = ObjectHeaderContinuedChunkZero::new(
         new_prefix,
         widths,
         previous.prefix().size_width(),
@@ -416,8 +433,8 @@ fn timestamp_update_switch_range_starts_at_first_mutated_time_byte(
         ObjectHeaderContinuation::new(RelativeAddress::new(1_024), 96, widths).unwrap(),
     )
     .unwrap();
-    let mut new_bytes = vec![0u8; new_anchor.encoded_len()];
-    let switch = new_anchor
+    let mut new_bytes = vec![0u8; new_chunk_zero.encoded_len()];
+    let switch = new_chunk_zero
         .encode_switch_into(previous, &mut new_bytes)
         .unwrap();
     assert_eq!(switch, expected_start..new_bytes.len());
@@ -443,10 +460,12 @@ fn retained_dataspace_update_switch_range_starts_at_mutated_dataspace_byte() {
         .replace_body(&[2, 1, 0, 1, 8, 0, 0, 0])
         .unwrap();
     let chunk_len =
-        (ObjectHeaderAnchor::minimum_chunk_len(prefix, widths, old_dataspace.len()).unwrap() + 16)
+        (ObjectHeaderContinuedChunkZero::minimum_chunk_len(prefix, widths, old_dataspace.len())
+            .unwrap()
+            + 16)
             .to_u64();
 
-    let old_anchor = ObjectHeaderAnchor::with_smallest_size_width(
+    let old_chunk_zero = ObjectHeaderContinuedChunkZero::with_smallest_size_width(
         prefix,
         widths,
         chunk_len,
@@ -454,10 +473,10 @@ fn retained_dataspace_update_switch_range_starts_at_mutated_dataspace_byte() {
         ObjectHeaderContinuation::new(RelativeAddress::new(512), 64, widths).unwrap(),
     )
     .unwrap();
-    let old_bytes = old_anchor.to_bytes().unwrap();
+    let old_bytes = old_chunk_zero.to_bytes().unwrap();
     let (previous, _) = ObjectHeaderRootChunk::parse_prefix(&old_bytes).unwrap();
 
-    let new_anchor = ObjectHeaderAnchor::new(
+    let new_chunk_zero = ObjectHeaderContinuedChunkZero::new(
         prefix,
         widths,
         previous.prefix().size_width(),
@@ -466,11 +485,11 @@ fn retained_dataspace_update_switch_range_starts_at_mutated_dataspace_byte() {
         ObjectHeaderContinuation::new(RelativeAddress::new(1_024), 128, widths).unwrap(),
     )
     .unwrap();
-    let mut new_bytes = vec![0u8; new_anchor.encoded_len()];
-    let switch = new_anchor
+    let mut new_bytes = vec![0u8; new_chunk_zero.encoded_len()];
+    let switch = new_chunk_zero
         .encode_switch_into(previous, &mut new_bytes)
         .unwrap();
-    let retained_range = new_anchor.retained_records_range();
+    let retained_range = new_chunk_zero.retained_records_range();
     assert_eq!(
         retained_range,
         previous.prefix().consumed()..previous.prefix().consumed() + new_dataspace.len()
@@ -549,10 +568,10 @@ fn non_canonical_previous_chunk_layouts_produce_exact_valid_switch_ranges() {
 }
 
 #[test]
-fn identical_anchor_switch_produces_empty_range() {
+fn identical_chunk_zero_switch_produces_empty_range() {
     let prefix = ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS;
     let widths = FormatWidths::EIGHT;
-    let anchor = ObjectHeaderAnchor::with_smallest_size_width(
+    let chunk_zero = ObjectHeaderContinuedChunkZero::with_smallest_size_width(
         prefix,
         widths,
         48,
@@ -560,11 +579,13 @@ fn identical_anchor_switch_produces_empty_range() {
         ObjectHeaderContinuation::new(RelativeAddress::new(512), 64, widths).unwrap(),
     )
     .unwrap();
-    let old_bytes = anchor.to_bytes().unwrap();
+    let old_bytes = chunk_zero.to_bytes().unwrap();
     let (previous, _) = ObjectHeaderRootChunk::parse_prefix(&old_bytes).unwrap();
 
-    let mut encoded = vec![0u8; anchor.encoded_len()];
-    let switch = anchor.encode_switch_into(previous, &mut encoded).unwrap();
+    let mut encoded = vec![0u8; chunk_zero.encoded_len()];
+    let switch = chunk_zero
+        .encode_switch_into(previous, &mut encoded)
+        .unwrap();
     assert_eq!(switch, encoded.len()..encoded.len());
     assert_eq!(encoded, old_bytes);
 }
@@ -577,7 +598,7 @@ fn shrinking_first_split_switch_range_covers_size_or_flags_fields() {
     let same_width_old = prefix.encode_header(&[0u8; 80]);
     let (same_width_prev, _) = ObjectHeaderRootChunk::parse_prefix(&same_width_old).unwrap();
     assert_eq!(same_width_prev.prefix().size_width(), UintWidth::One);
-    let shrunk = ObjectHeaderAnchor::with_minimum_len(
+    let shrunk = ObjectHeaderContinuedChunkZero::with_minimum_len(
         prefix,
         widths,
         &[],
@@ -608,10 +629,10 @@ fn shrinking_first_split_switch_range_covers_size_or_flags_fields() {
 }
 
 #[test]
-fn encode_switch_into_rejects_anchor_longer_than_previous_chunk_and_short_output() {
+fn encode_switch_into_rejects_chunk_zero_longer_than_previous_chunk_and_short_output() {
     let prefix = ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS;
     let widths = FormatWidths::EIGHT;
-    let old_anchor = ObjectHeaderAnchor::with_smallest_size_width(
+    let old_chunk_zero = ObjectHeaderContinuedChunkZero::with_smallest_size_width(
         prefix,
         widths,
         48,
@@ -619,10 +640,10 @@ fn encode_switch_into_rejects_anchor_longer_than_previous_chunk_and_short_output
         ObjectHeaderContinuation::new(RelativeAddress::new(512), 64, widths).unwrap(),
     )
     .unwrap();
-    let old_bytes = old_anchor.to_bytes().unwrap();
+    let old_bytes = old_chunk_zero.to_bytes().unwrap();
     let (previous, _) = ObjectHeaderRootChunk::parse_prefix(&old_bytes).unwrap();
 
-    let larger_anchor = ObjectHeaderAnchor::with_smallest_size_width(
+    let larger_chunk_zero = ObjectHeaderContinuedChunkZero::with_smallest_size_width(
         prefix,
         widths,
         64,
@@ -632,7 +653,7 @@ fn encode_switch_into_rejects_anchor_longer_than_previous_chunk_and_short_output
     .unwrap();
     let mut output = vec![0xa5; 64];
     assert_eq!(
-        larger_anchor
+        larger_chunk_zero
             .encode_switch_into(previous, &mut output)
             .unwrap_err(),
         FormatError::InvalidObjectHeaderChunkLength {
@@ -644,7 +665,7 @@ fn encode_switch_into_rejects_anchor_longer_than_previous_chunk_and_short_output
 
     let mut short_output = vec![0x5a; 47];
     assert_eq!(
-        old_anchor
+        old_chunk_zero
             .encode_switch_into(previous, &mut short_output)
             .unwrap_err(),
         FormatError::UnexpectedEof {
@@ -656,7 +677,7 @@ fn encode_switch_into_rejects_anchor_longer_than_previous_chunk_and_short_output
 }
 
 #[test]
-fn anchor_switch_physical_range_checks_single_sector_containment() {
+fn chunk_zero_switch_physical_range_checks_single_sector_containment() {
     let prefix = ObjectHeaderPrefix {
         layout: MessageRecordLayout::CREATION_ORDER_UNTRACKED,
         times: Some(SAMPLE_TIMES),
@@ -664,7 +685,7 @@ fn anchor_switch_physical_range_checks_single_sector_containment() {
     };
     let widths = FormatWidths::EIGHT;
     let chunk_len = 80;
-    let old_anchor = ObjectHeaderAnchor::with_smallest_size_width(
+    let old_chunk_zero = ObjectHeaderContinuedChunkZero::with_smallest_size_width(
         prefix,
         widths,
         chunk_len,
@@ -672,7 +693,7 @@ fn anchor_switch_physical_range_checks_single_sector_containment() {
         ObjectHeaderContinuation::new(RelativeAddress::new(1_025), 64, widths).unwrap(),
     )
     .unwrap();
-    let old_bytes = old_anchor.to_bytes().unwrap();
+    let old_bytes = old_chunk_zero.to_bytes().unwrap();
     let (previous, _) = ObjectHeaderRootChunk::parse_prefix(&old_bytes).unwrap();
 
     let base = BaseAddress::new(100);
@@ -680,7 +701,7 @@ fn anchor_switch_physical_range_checks_single_sector_containment() {
     assert_eq!(chunk_range.start(), PhysicalAddress::new(480));
     assert!(!chunk_range.within_single_physical_sector());
 
-    let unchanged_times = ObjectHeaderAnchor::new(
+    let unchanged_times = ObjectHeaderContinuedChunkZero::new(
         prefix,
         widths,
         previous.prefix().size_width(),
@@ -693,9 +714,11 @@ fn anchor_switch_physical_range_checks_single_sector_containment() {
     let cont_switch = unchanged_times
         .encode_switch_into(previous, &mut buf)
         .unwrap();
-    let cont_physical =
-        ObjectHeaderAnchor::switch_physical_range(chunk_range.start(), cont_switch.clone())
-            .unwrap();
+    let cont_physical = ObjectHeaderContinuedChunkZero::switch_physical_range(
+        chunk_range.start(),
+        cont_switch.clone(),
+    )
+    .unwrap();
     assert_eq!(
         cont_physical,
         FileRange::new(PhysicalAddress::new(540), 20).unwrap()
@@ -706,7 +729,7 @@ fn anchor_switch_physical_range_checks_single_sector_containment() {
         times: Some(SAMPLE_TIMES.touched(999)),
         ..prefix
     };
-    let timed = ObjectHeaderAnchor::new(
+    let timed = ObjectHeaderContinuedChunkZero::new(
         touched_prefix,
         widths,
         previous.prefix().size_width(),
@@ -717,7 +740,8 @@ fn anchor_switch_physical_range_checks_single_sector_containment() {
     .unwrap();
     let timed_switch = timed.encode_switch_into(previous, &mut buf).unwrap();
     let timed_physical =
-        ObjectHeaderAnchor::switch_physical_range(chunk_range.start(), timed_switch).unwrap();
+        ObjectHeaderContinuedChunkZero::switch_physical_range(chunk_range.start(), timed_switch)
+            .unwrap();
     assert_eq!(
         timed_physical,
         FileRange::new(PhysicalAddress::new(490), 70).unwrap()
@@ -725,8 +749,11 @@ fn anchor_switch_physical_range_checks_single_sector_containment() {
     assert!(!timed_physical.within_single_physical_sector());
 
     assert_eq!(
-        ObjectHeaderAnchor::switch_physical_range(PhysicalAddress::new(u64::MAX), cont_switch)
-            .unwrap_err(),
+        ObjectHeaderContinuedChunkZero::switch_physical_range(
+            PhysicalAddress::new(u64::MAX),
+            cont_switch,
+        )
+        .unwrap_err(),
         FormatError::OffsetOverflow {
             offset: u64::MAX,
             length: 60,
@@ -735,20 +762,22 @@ fn anchor_switch_physical_range_checks_single_sector_containment() {
 }
 
 #[test]
-fn anchor_rejects_undersized_oversized_and_invalid_continuation_inputs() {
+fn continued_chunk_zero_rejects_undersized_oversized_and_invalid_continuation_inputs() {
     let prefix = ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS;
     let widths = FormatWidths::EIGHT;
     let valid_cont = ObjectHeaderContinuation::new(RelativeAddress::new(512), 64, widths).unwrap();
 
     assert_eq!(
-        ObjectHeaderAnchor::new(prefix, widths, UintWidth::One, 30, &[], valid_cont).unwrap_err(),
+        ObjectHeaderContinuedChunkZero::new(prefix, widths, UintWidth::One, 30, &[], valid_cont)
+            .unwrap_err(),
         FormatError::InvalidObjectHeaderChunkLength {
             index: 0,
             length: 30,
         }
     );
     assert_eq!(
-        ObjectHeaderAnchor::new(prefix, widths, UintWidth::One, 267, &[], valid_cont).unwrap_err(),
+        ObjectHeaderContinuedChunkZero::new(prefix, widths, UintWidth::One, 267, &[], valid_cont)
+            .unwrap_err(),
         FormatError::InvalidObjectHeaderChunkLength {
             index: 0,
             length: 267,
@@ -757,7 +786,7 @@ fn anchor_rejects_undersized_oversized_and_invalid_continuation_inputs() {
     let oversized_slack = prefix.layout.prefix_len() + OBJECT_HEADER_MESSAGE_MAX + 1;
     let oversized_len = (14 + 20 + oversized_slack).to_u64();
     assert_eq!(
-        ObjectHeaderAnchor::new(
+        ObjectHeaderContinuedChunkZero::new(
             prefix,
             widths,
             UintWidth::Four,
@@ -773,7 +802,8 @@ fn anchor_rejects_undersized_oversized_and_invalid_continuation_inputs() {
     );
     let short_cont = ObjectHeaderContinuation::new(RelativeAddress::new(512), 7, widths).unwrap();
     assert_eq!(
-        ObjectHeaderAnchor::with_minimum_len(prefix, widths, &[], short_cont).unwrap_err(),
+        ObjectHeaderContinuedChunkZero::with_minimum_len(prefix, widths, &[], short_cont)
+            .unwrap_err(),
         FormatError::InvalidObjectHeaderChunkLength {
             index: 1,
             length: 7,
@@ -783,7 +813,8 @@ fn anchor_rejects_undersized_oversized_and_invalid_continuation_inputs() {
     let wide_cont =
         ObjectHeaderContinuation::new(RelativeAddress::new(0x1_0000), 64, widths).unwrap();
     assert_eq!(
-        ObjectHeaderAnchor::with_minimum_len(prefix, narrow_widths, &[], wide_cont).unwrap_err(),
+        ObjectHeaderContinuedChunkZero::with_minimum_len(prefix, narrow_widths, &[], wide_cont)
+            .unwrap_err(),
         FormatError::AddressTooLarge {
             address: 0x1_0000,
             offset_size: 2,
@@ -800,7 +831,7 @@ fn assert_non_canonical_switch(
     let (previous, consumed) = ObjectHeaderRootChunk::parse_prefix(old_bytes).unwrap();
     assert_eq!(consumed, old_bytes.len());
 
-    let new_anchor = ObjectHeaderAnchor::new(
+    let new_chunk_zero = ObjectHeaderContinuedChunkZero::new(
         prefix,
         widths,
         previous.prefix().size_width(),
@@ -809,11 +840,11 @@ fn assert_non_canonical_switch(
         ObjectHeaderContinuation::new(RelativeAddress::new(2_048), 96, widths).unwrap(),
     )
     .unwrap();
-    let mut new_bytes = vec![0u8; new_anchor.encoded_len()];
-    let switch = new_anchor
+    let mut new_bytes = vec![0u8; new_chunk_zero.encoded_len()];
+    let switch = new_chunk_zero
         .encode_switch_into(previous, &mut new_bytes)
         .unwrap();
-    assert!(switch.start < new_anchor.continuation_switch_range().start);
+    assert!(switch.start < new_chunk_zero.continuation_switch_range().start);
     assert_eq!(switch.end, new_bytes.len());
 
     let mut patched = old_bytes.to_vec();

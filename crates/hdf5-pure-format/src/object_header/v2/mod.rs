@@ -14,8 +14,8 @@ mod splice;
 mod writer;
 
 pub use allocation::{
-    ObjectHeaderAllocation, ObjectHeaderAllocationGeometry, ObjectHeaderAnchor,
-    ObjectHeaderChunkEncoding, ObjectHeaderContinuationChunk,
+    ObjectHeaderAllocation, ObjectHeaderAllocationGeometry, ObjectHeaderChunkEncoding,
+    ObjectHeaderContinuationChunk, ObjectHeaderContinuedChunkZero,
 };
 pub(super) use chunk::CHECKSUM_LEN;
 pub use chunk::{ObjectHeaderChunkFrame, ObjectHeaderRootChunk};

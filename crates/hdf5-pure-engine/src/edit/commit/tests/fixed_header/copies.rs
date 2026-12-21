@@ -10,8 +10,8 @@ use hdf5_pure_core::{
     PhysicalAddress, RelativeAddress,
 };
 use hdf5_pure_format::__private::{
-    Encode, FormatWidths, MessageFlags, ObjectHeaderAnchor, ObjectHeaderPrefix, SymbolTableEntry,
-    write,
+    Encode, FormatWidths, MessageFlags, ObjectHeaderContinuedChunkZero, ObjectHeaderPrefix,
+    SymbolTableEntry, write,
 };
 use test_util::btree::v1 as btree_v1;
 use test_util::disk_log::{self, DiskOp};
@@ -1721,9 +1721,12 @@ fn assert_header_sector_and_anchor_ready(engine: &WriteEngine, addr: PhysicalAdd
         span.within_single_physical_sector(),
         "chunk 0 at {span:?} crosses a 512-byte physical sector"
     );
-    let min_len =
-        ObjectHeaderAnchor::minimum_chunk_len(chunks[0].props(), engine.context.widths(), 0)
-            .unwrap();
+    let min_len = ObjectHeaderContinuedChunkZero::minimum_chunk_len(
+        chunks[0].props(),
+        engine.context.widths(),
+        0,
+    )
+    .unwrap();
     assert!(
         span.length() >= min_len as u64,
         "chunk 0 length {} is below minimum anchor length {min_len}",

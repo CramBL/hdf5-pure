@@ -18,9 +18,9 @@ use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::Narrow;
 use hdf5_pure_format::__private::OBJECT_HEADER_V1_MESSAGE_PREFIX_LEN;
 use hdf5_pure_format::__private::ObjectHeaderContinuation;
-use hdf5_pure_format::__private::ObjectHeaderV1Anchor;
 use hdf5_pure_format::__private::ObjectHeaderV1ContinuationChunk;
 use hdf5_pure_format::__private::ObjectHeaderV1ContinuationMessage;
+use hdf5_pure_format::__private::ObjectHeaderV1ContinuedChunkZero;
 use hdf5_pure_format::__private::ObjectHeaderV1ReferenceCountPatch;
 use hdf5_pure_format::__private::ObjectHeaderV1RootBlock;
 use hdf5_pure_format::__private::ObjectHeaderV1RootChunk;
@@ -619,7 +619,7 @@ impl V1AnchorSwitchPlan {
         let continuation_count = NonZeroU16::new(total_continuation_messages).ok_or_else(|| {
             FormatError::Internal("a v1 anchor switch has zero continuation messages".into())
         })?;
-        let anchor = ObjectHeaderV1Anchor::new(
+        let anchor = ObjectHeaderV1ContinuedChunkZero::new(
             self.reference_count,
             self.widths,
             self.anchor_span.length(),
@@ -634,7 +634,7 @@ impl V1AnchorSwitchPlan {
         let live_write = if switch.is_empty() {
             None
         } else {
-            let switch_range = ObjectHeaderV1Anchor::switch_physical_range(
+            let switch_range = ObjectHeaderV1ContinuedChunkZero::switch_physical_range(
                 self.root_span.start(),
                 switch.clone(),
             )?;
@@ -942,7 +942,7 @@ fn choose_v1_anchor_layout(
     candidate_retained_len: Option<usize>,
 ) -> Result<V1AnchorSizing, FormatError> {
     let old_len = root_span.length();
-    let min_empty_len = ObjectHeaderV1Anchor::minimum_chunk_len(widths, 0)?.to_u64();
+    let min_empty_len = ObjectHeaderV1ContinuedChunkZero::minimum_chunk_len(widths, 0)?.to_u64();
     if old_len < min_empty_len {
         return Ok(V1AnchorSizing::Undersized {
             minimum_anchor_len: min_empty_len,
@@ -950,7 +950,7 @@ fn choose_v1_anchor_layout(
     }
 
     let min_retained_len = candidate_retained_len
-        .map(|len| ObjectHeaderV1Anchor::minimum_chunk_len(widths, len))
+        .map(|len| ObjectHeaderV1ContinuedChunkZero::minimum_chunk_len(widths, len))
         .transpose()?
         .map(Narrow::to_u64);
     let sector_remaining = PHYSICAL_SECTOR_SIZE - (root_span.start().get() % PHYSICAL_SECTOR_SIZE);
