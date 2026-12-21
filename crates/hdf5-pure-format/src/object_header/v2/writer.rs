@@ -1,5 +1,6 @@
 //! Version 2 object-header serialization.
 
+use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::address::RelativeAddress;
@@ -14,10 +15,10 @@ use crate::link::info::LinkInfoMessage;
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
 use crate::object_header::v2::{
-    CHECKSUM_LEN, HeaderMessage, HeaderMessageRef, MessageBody, ObjectHeaderChunkEncoding,
-    ObjectHeaderPrefix,
+    CHECKSUM_LEN, HeaderMessage, HeaderMessageRef, MessageBody, ObjectHeaderAllocationGeometry,
+    ObjectHeaderAnchor, ObjectHeaderChunkEncoding, ObjectHeaderPrefix,
 };
-use crate::width::{OffsetWidth, UintWidth};
+use crate::width::{FormatWidths, OffsetWidth, UintWidth};
 
 /// A writer for checksummed version 2 object headers.
 ///
@@ -299,6 +300,44 @@ impl ObjectHeaderWriter {
         self.append_record(&record)
     }
 
+    pub fn records_mut(&mut self) -> &mut [u8] {
+        if self.buffer.is_empty() {
+            &mut []
+        } else {
+            &mut self.buffer[self.messages_start..]
+        }
+    }
+
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private format encoder behind #[doc(hidden)] __private"
+    )]
+    pub fn anchor_sized_len(&self, widths: FormatWidths) -> Result<usize, FormatError> {
+        let messages_len = self.records_len();
+        let width = UintWidth::smallest_for_len(messages_len);
+        let compact_len = self.prefix.prefix_len(width) + messages_len + CHECKSUM_LEN;
+        let min_len = ObjectHeaderAnchor::minimum_chunk_len(self.prefix, widths, 0)?;
+        Ok(compact_len.max(min_len))
+    }
+
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private format encoder behind #[doc(hidden)] __private"
+    )]
+    pub fn serialize_anchor_sized(self, widths: FormatWidths) -> Result<Vec<u8>, FormatError> {
+        let min_len = ObjectHeaderAnchor::minimum_chunk_len(self.prefix, widths, 0)?;
+        let encoding = self.finish();
+        if encoding.encoded_len() >= min_len {
+            return encoding.into_bytes();
+        }
+        let geometry =
+            ObjectHeaderAllocationGeometry::new(encoding.prefix, widths, encoding.records())?;
+        let padded = geometry.root_chunk_encoding(min_len.to_u64())?;
+        let mut bytes = vec![0u8; padded.encoded_len()];
+        padded.encode_into(&mut bytes)?;
+        Ok(bytes)
+    }
+
     /// Finalizes the single-chunk header into a bounded encoder.
     ///
     /// Selects the smallest Size of Chunk #0 width that represents the byte length of the appended
@@ -328,6 +367,10 @@ impl ObjectHeaderWriter {
     /// Returns [`FormatError::AllocationFailed`] if reserving final output space fails.
     pub fn serialize(self) -> Result<Vec<u8>, FormatError> {
         self.finish().into_bytes()
+    }
+
+    fn records_len(&self) -> usize {
+        self.buffer.len().saturating_sub(self.messages_start)
     }
 
     /// Reserves space for Link Info, Group Info, and `link_count` Link record prefixes.

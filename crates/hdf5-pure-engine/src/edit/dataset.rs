@@ -242,62 +242,62 @@ impl WriteEngine {
         let header_options =
             file_writer::HeaderOptions::UNTRACKED_WITHOUT_OPTIONAL_FIELDS.with_widths(widths);
         if fd.storage.raw().is_empty() {
-            let oh = file_writer::build_dataset_oh(
+            let layout = file_writer::contiguous_data_layout(
+                self.libver(),
+                RelativeAddress::new(UNDEF),
+                fd.extent,
+                widths,
+            )?;
+            let oh = file_writer::DatasetHeaderDraft::new(
                 &fd.dt,
                 &DatatypeLocation::Inline,
                 &fd.ds,
-                RelativeAddress::new(UNDEF),
-                fd.extent,
+                layout,
+                None,
                 &fd.attrs,
                 attr_info.as_ref(),
                 fd.fill_time,
                 fd.fill.as_ref().map(PreparedFill::as_bytes),
-                self.libver(),
                 header_options,
-            )?;
-            let oh = super::object_header::pad_v2_header_to_anchor_min(oh, widths)?;
+            )?
+            .finish_anchor_sized(widths)?;
             let id = self.place_sector_aligned_object_header(&oh)?;
             return Ok((id, placed_vl_heaps));
         }
 
-        let preplaced_header = if self.raw_appends_at_eof(fd.storage.raw().len() as u64) {
-            let placeholder = file_writer::build_dataset_oh(
-                &fd.dt,
-                &DatatypeLocation::Inline,
-                &fd.ds,
-                RelativeAddress::ZERO,
-                fd.extent,
-                &fd.attrs,
-                attr_info.as_ref(),
-                fd.fill_time,
-                fd.fill.as_ref().map(PreparedFill::as_bytes),
-                self.libver(),
-                header_options,
-            )?;
-            let placeholder =
-                super::object_header::pad_v2_header_to_anchor_min(placeholder, widths)?;
-            self.preplace_eof_dataset_header(&placeholder)?
-        } else {
-            None
-        };
-
-        let data_addr = base.to_stored(PhysicalAddress::new(
-            self.alloc_or_append_typed(fd.storage.raw(), AllocationClass::Raw)?,
-        ))?;
-        let oh = file_writer::build_dataset_oh(
+        let placeholder_layout = file_writer::contiguous_data_layout(
+            self.libver(),
+            RelativeAddress::ZERO,
+            fd.extent,
+            widths,
+        )?;
+        let draft = file_writer::DatasetHeaderDraft::new(
             &fd.dt,
             &DatatypeLocation::Inline,
             &fd.ds,
-            data_addr,
-            fd.extent,
+            placeholder_layout,
+            None,
             &fd.attrs,
             attr_info.as_ref(),
             fd.fill_time,
             fd.fill.as_ref().map(PreparedFill::as_bytes),
-            self.libver(),
             header_options,
         )?;
-        let oh = super::object_header::pad_v2_header_to_anchor_min(oh, widths)?;
+        let preplaced_header = self.reserve_eof_dataset_header(
+            fd.storage.raw().len() as u64,
+            draft.anchor_sized_len(widths)?,
+        )?;
+
+        let data_addr = base.to_stored(PhysicalAddress::new(
+            self.alloc_or_append_typed(fd.storage.raw(), AllocationClass::Raw)?,
+        ))?;
+        let final_layout =
+            file_writer::contiguous_data_layout(self.libver(), data_addr, fd.extent, widths)?;
+        let oh = draft.finish_anchor_sized_with_layout(
+            final_layout,
+            widths,
+            "contiguous dataset header length changed after placing raw payload",
+        )?;
         let id = self.finish_sector_dataset_header(
             preplaced_header,
             &oh,
@@ -319,7 +319,7 @@ impl WriteEngine {
                 pipeline_message,
             }) = set.unallocated_header()?
         {
-            let oh = file_writer::build_chunked_dataset_oh(
+            let oh = file_writer::DatasetHeaderDraft::new(
                 &fd.dt,
                 &DatatypeLocation::Inline,
                 &fd.ds,
@@ -330,8 +330,8 @@ impl WriteEngine {
                 fill_time,
                 fd.fill.as_ref().map(PreparedFill::as_bytes),
                 header_options,
-            )?;
-            let oh = super::object_header::pad_v2_header_to_anchor_min(oh, widths)?;
+            )?
+            .finish_anchor_sized(widths)?;
             return self.place_sector_aligned_object_header(&oh);
         }
 
@@ -341,48 +341,35 @@ impl WriteEngine {
             .map(EncodedChunk::stored_size)
             .min()
             .unwrap_or(0);
-        let preplaced_header = if self.raw_appends_at_eof(min_chunk_size) {
-            let placeholder_header = set.header_at(RelativeAddress::ZERO, RelativeAddress::ZERO)?;
-            let placeholder_oh = file_writer::build_chunked_dataset_oh(
-                &fd.dt,
-                &DatatypeLocation::Inline,
-                &fd.ds,
-                placeholder_header.layout.as_prepared(),
-                placeholder_header.pipeline_message.as_deref(),
-                &fd.attrs,
-                attr_info.as_ref(),
-                fill_time,
-                fd.fill.as_ref().map(PreparedFill::as_bytes),
-                header_options,
-            )?;
-            let placeholder_oh =
-                super::object_header::pad_v2_header_to_anchor_min(placeholder_oh, widths)?;
-            self.preplace_eof_dataset_header(&placeholder_oh)?
-        } else {
-            None
-        };
-
-        let ChunkedHeader {
-            layout,
-            pipeline_message,
-        } = if let Some(geometry) = self.select_chunk_array_geometry(&set, min_chunk_size) {
-            self.write_array_chunk_set(&set, geometry)?
-        } else {
-            self.write_contiguous_chunk_set(&set)?
-        };
-        let oh = file_writer::build_chunked_dataset_oh(
+        let placeholder_header = set.header_at(RelativeAddress::ZERO, RelativeAddress::ZERO)?;
+        let draft = file_writer::DatasetHeaderDraft::new(
             &fd.dt,
             &DatatypeLocation::Inline,
             &fd.ds,
-            layout.as_prepared(),
-            pipeline_message.as_deref(),
+            placeholder_header.layout.as_prepared(),
+            placeholder_header.pipeline_message.as_deref(),
             &fd.attrs,
             attr_info.as_ref(),
             fill_time,
             fd.fill.as_ref().map(PreparedFill::as_bytes),
             header_options,
         )?;
-        let oh = super::object_header::pad_v2_header_to_anchor_min(oh, widths)?;
+        let preplaced_header =
+            self.reserve_eof_dataset_header(min_chunk_size, draft.anchor_sized_len(widths)?)?;
+
+        let ChunkedHeader {
+            layout,
+            pipeline_message: _,
+        } = if let Some(geometry) = self.select_chunk_array_geometry(&set, min_chunk_size) {
+            self.write_array_chunk_set(&set, geometry)?
+        } else {
+            self.write_contiguous_chunk_set(&set)?
+        };
+        let oh = draft.finish_anchor_sized_with_layout(
+            layout.as_prepared(),
+            widths,
+            "chunked dataset header length changed after placing chunk payload",
+        )?;
         self.finish_sector_dataset_header(
             preplaced_header,
             &oh,
@@ -897,16 +884,26 @@ impl WriteEngine {
             .map(Some)
     }
 
-    fn preplace_eof_dataset_header(
+    fn reserve_eof_dataset_header(
         &mut self,
-        placeholder_oh: &[u8],
+        raw_len: u64,
+        reserved_len: usize,
     ) -> Result<Option<(u64, usize)>, Error> {
-        if self.has_metadata_window(placeholder_oh.len() as u64) {
+        if !self.raw_appends_at_eof(raw_len) || self.has_metadata_window(reserved_len as u64) {
             return Ok(None);
         }
-        let reserved_len = placeholder_oh.len();
         let header_slot = self.reserve_sector_aligned_object_header(reserved_len)?;
-        let header_addr = self.place(header_slot, placeholder_oh)?;
+        let header_addr = match header_slot {
+            super::Placement::Aggregated { addr, end, .. } => {
+                self.pad_zeros_to(end)?;
+                addr
+            }
+            super::Placement::Appended { addr, len } => {
+                self.pad_zeros_to(addr + len)?;
+                addr
+            }
+            super::Placement::Reused { addr, .. } => addr,
+        };
         Ok(Some((header_addr, reserved_len)))
     }
 
