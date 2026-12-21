@@ -1279,9 +1279,17 @@ fn session_local_vlen_heaps_are_reclaimed_while_pre_session_heaps_stay_untouched
         .unwrap();
     engine.commit().unwrap();
 
+    let vl_addr = PhysicalAddress::new(
+        File::from_bytes(engine.image.disk_bytes().unwrap())
+            .unwrap()
+            .dataset("g/vl")
+            .unwrap()
+            .header_address()
+            .unwrap(),
+    );
     let session_heaps = engine
         .vl_overwrite_heaps
-        .get(&ObjectPathBuf::parse("g/vl"))
+        .get(&vl_addr)
         .cloned()
         .expect("session-local vlen dataset must record global-heap ranges");
     assert!(!session_heaps.is_empty());
@@ -1306,11 +1314,7 @@ fn session_local_vlen_heaps_are_reclaimed_while_pre_session_heaps_stay_untouched
             "session-local global-heap collection {heap_range:?} must be reclaimed in Phase 5"
         );
     }
-    assert!(
-        !engine
-            .vl_overwrite_heaps
-            .contains_key(&ObjectPathBuf::parse("g/vl"))
-    );
+    assert!(!engine.vl_overwrite_heaps.contains_key(&vl_addr));
     engine.finalize_persist().unwrap();
     drop(engine);
 
@@ -1415,17 +1419,16 @@ fn surviving_hard_linked_session_local_vlen_dataset_keeps_heap() {
         .unwrap();
     engine.commit().unwrap();
 
-    let session_heaps = engine
-        .vl_overwrite_heaps
-        .get(&ObjectPathBuf::parse("vl"))
-        .cloned()
-        .expect("session-local vlen dataset must record global-heap ranges");
-    assert!(!session_heaps.is_empty());
-
     let vl_addr = {
         let f = File::from_bytes(engine.image.disk_bytes().unwrap()).unwrap();
         PhysicalAddress::new(f.dataset("vl").unwrap().header_address().unwrap())
     };
+    let session_heaps = engine
+        .vl_overwrite_heaps
+        .get(&vl_addr)
+        .cloned()
+        .expect("session-local vlen dataset must record global-heap ranges");
+    assert!(!session_heaps.is_empty());
     let root_addr = engine
         .context
         .address_map()
@@ -1482,6 +1485,10 @@ fn surviving_hard_linked_session_local_vlen_dataset_keeps_heap() {
         .write_at(engine.context.signature().get(), publication.bytes())
         .unwrap();
     engine.context.adopt(publication.into_proposed()).unwrap();
+    let moved_heaps = engine.vl_overwrite_heaps.remove(&vl_addr).unwrap();
+    engine
+        .vl_overwrite_heaps
+        .insert(new_target_addr.header_address(), moved_heaps);
 
     engine.delete(&ObjectPathBuf::parse("vl")).unwrap();
     engine.commit().unwrap();
@@ -1491,12 +1498,64 @@ fn surviving_hard_linked_session_local_vlen_dataset_keeps_heap() {
             "surviving hard-linked vlen dataset must retain its session-local heap {heap_range:?}"
         );
     }
+    assert_eq!(
+        engine
+            .vl_overwrite_heaps
+            .get(&new_target_addr.header_address()),
+        Some(&session_heaps)
+    );
+
+    let mut replacement = DatasetBuilder::new("vl_alias");
+    replacement.with_vlen_strings(&["overwritten_alias_one", "overwritten_alias_two"]);
+    engine
+        .stage_dataset_write(&ObjectPathBuf::parse("vl_alias"), replacement)
+        .unwrap();
+    engine.commit().unwrap();
+    for heap_range in &session_heaps {
+        assert!(
+            extent_is_reusable(&engine, *heap_range),
+            "overwriting surviving alias must reclaim the prior session-local heap {heap_range:?}"
+        );
+    }
+    let replaced_heaps = engine
+        .vl_overwrite_heaps
+        .get(&new_target_addr.header_address())
+        .cloned()
+        .expect("overwritten alias must record replacement heap provenance under object address");
+    assert_ne!(replaced_heaps, session_heaps);
+
+    let f = File::from_bytes(engine.image.disk_bytes().unwrap()).unwrap();
+    assert_eq!(
+        f.dataset("vl_alias").unwrap().read_string().unwrap(),
+        ["overwritten_alias_one", "overwritten_alias_two"]
+    );
+    drop(f);
+
+    let mut ceiling2 = DatasetBuilder::new("ceiling2");
+    ceiling2.with_data::<i32>(&vec![3; 2_048]);
+    engine
+        .stage_created_dataset(&ObjectPathBuf::parse("ceiling2"), ceiling2)
+        .unwrap();
+    engine.delete(&ObjectPathBuf::parse("vl_alias")).unwrap();
+    engine.commit().unwrap();
+    for heap_range in &replaced_heaps {
+        assert!(
+            extent_is_reusable(&engine, *heap_range),
+            "deleting final alias must reclaim its replacement heap {heap_range:?}"
+        );
+    }
+    assert!(
+        !engine
+            .vl_overwrite_heaps
+            .contains_key(&new_target_addr.header_address())
+    );
     drop(engine);
 
     let f = File::open(&path).unwrap();
-    assert_eq!(
-        f.dataset("vl_alias").unwrap().read_string().unwrap(),
-        ["shared_vl_one", "shared_vl_two"]
-    );
+    assert_eq!(f.dataset("keep").unwrap().read::<i32>().unwrap(), [1]);
+    assert!(matches!(
+        f.dataset("vl_alias").unwrap_err(),
+        Error::Format(FormatError::PathNotFound(ref p)) if p == "vl_alias"
+    ));
     drop(f);
 }

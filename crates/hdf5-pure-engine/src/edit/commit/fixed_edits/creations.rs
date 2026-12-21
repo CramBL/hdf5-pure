@@ -399,7 +399,7 @@ impl PlannedCreations {
                             );
                         }
                     }
-                    let oh_addr = engine.write_dataset_in_sector(&mut fd, &dataset_path)?;
+                    let oh_addr = engine.write_dataset_in_sector(&mut fd)?;
                     placed_paths.insert(dataset_path, oh_addr);
                 }
             }

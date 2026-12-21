@@ -1261,4 +1261,66 @@ fn surviving_hard_linked_dense_group_merges_replacement_decrement_with_undersize
     assert!(saw_pre_decrement && saw_post_decrement);
 }
 
+#[test]
+fn undersized_relocation_transfers_vlen_heap_provenance_key_to_new_address() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("undersized_vl_key_transfer.h5");
+    let widths = Widths::new(2, 8);
+    let mut image = Image::new();
+    let sb_len = v2_superblock::Superblock::new(widths).build().len();
+    image.place(0, &vec![0u8; sb_len]);
+
+    let child_bytes = v2_header::Header::new()
+        .message(compact_link_info_message(LinkInfoWidth::Two))
+        .build();
+    let old_child_addr = PhysicalAddress::new(image.append(&child_bytes) as u64);
+
+    let root_bytes = v2_header::Header::new()
+        .message(compact_link_info_message(LinkInfoWidth::Two))
+        .message(group_info_message())
+        .message(hard_link_message(
+            OffsetWidth::Two,
+            "child",
+            old_child_addr.get(),
+        ))
+        .build();
+    let root_addr = image.append(&root_bytes) as u64;
+    let eof = image.as_bytes().len() as u64;
+    let sb = v2_superblock::Superblock::new(widths)
+        .root_header_address(root_addr)
+        .eof_address(eof)
+        .build();
+    image.place(0, &sb);
+    fs::write(&path, image.build()).unwrap();
+
+    let mut engine = open_rw_engine(&path);
+    let synthetic_heap = FileRange::new(PhysicalAddress::new(eof + 4_096), 64).unwrap();
+    engine
+        .vl_overwrite_heaps
+        .insert(old_child_addr, vec![synthetic_heap]);
+    engine
+        .set_group_attr(
+            &ObjectPathBuf::parse("child"),
+            "tag",
+            AttrValue::String("relocated_payload".into()),
+        )
+        .unwrap();
+    engine.commit().unwrap();
+
+    let new_child_addr = {
+        let f = File::from_bytes(engine.image.disk_bytes().unwrap()).unwrap();
+        PhysicalAddress::new(f.group("child").unwrap().header_address().unwrap())
+    };
+    assert_ne!(new_child_addr, old_child_addr);
+    assert!(!engine.vl_overwrite_heaps.contains_key(&old_child_addr));
+    assert_eq!(
+        engine.vl_overwrite_heaps.get(&new_child_addr),
+        Some(&vec![synthetic_heap])
+    );
+
+    engine.delete(&ObjectPathBuf::parse("child")).unwrap();
+    engine.commit().unwrap();
+    assert!(!engine.vl_overwrite_heaps.contains_key(&new_child_addr));
+}
+
 const BTREE_V2_LINK_NAME_TYPE: u8 = 5;

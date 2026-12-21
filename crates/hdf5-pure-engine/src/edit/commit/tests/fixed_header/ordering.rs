@@ -20,7 +20,6 @@ use crate::edit::commit::fixed_header::{FixedHeaderSwitches, LiveWrite, SwitchSt
 use crate::edit::object_header::fixed_v2::V2HeaderUpdateOutput;
 use crate::error::Error;
 use crate::image::WriteBuffering;
-use crate::object_path::ObjectPathBuf;
 use crate::source::{MetadataCacheConfig, Source};
 use crate::{File, SyncPolicy};
 
@@ -923,9 +922,8 @@ fn lazy_allocation_snapshot_skips_cloning_on_zero_allocation_commit_and_restores
         );
     }
     for index in 0..32u64 {
-        let heap_path = ObjectPathBuf::parse(&format!("dataset_{index}"));
         engine.vl_overwrite_heaps.insert(
-            heap_path,
+            PhysicalAddress::new(index * 64),
             vec![FileRange::new(PhysicalAddress::new(index * 64), 32).unwrap()],
         );
     }
@@ -1011,7 +1009,7 @@ fn lazy_allocation_snapshot_skips_cloning_on_zero_allocation_commit_and_restores
                 .space
                 .allocate(ByteLength::new(64), AllocationClass::Metadata);
             eng.vl_overwrite_heaps.insert(
-                ObjectPathBuf::parse("rolled_back"),
+                PhysicalAddress::new(99_999),
                 vec![FileRange::new(PhysicalAddress::new(0), 16).unwrap()],
             );
             Err(Error::EditUnsupported("simulated phase-one abort"))

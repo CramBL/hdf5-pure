@@ -217,7 +217,6 @@ impl WriteEngine {
     pub(super) fn write_dataset_in_sector(
         &mut self,
         fd: &mut FlatDataset,
-        path: &ObjectPathBuf,
     ) -> Result<ObjectId, Error> {
         let (id, placed_vl_heaps) = if fd.chunk_options.is_chunked() || fd.maxshape.is_some() {
             (self.write_chunked_dataset_in_sector(fd)?, Vec::new())
@@ -226,7 +225,7 @@ impl WriteEngine {
         };
         if !placed_vl_heaps.is_empty() {
             self.vl_overwrite_heaps
-                .insert(path.clone(), placed_vl_heaps);
+                .insert(id.header_address(), placed_vl_heaps);
         }
         Ok(id)
     }
@@ -1294,30 +1293,24 @@ impl WriteEngine {
     /// values.
     pub(super) fn resolve_overwrite_bytes(
         &mut self,
+        addr: PhysicalAddress,
         bytes: OverwriteBytes,
     ) -> Result<Vec<u8>, Error> {
         match bytes {
             OverwriteBytes::Prepared(raw) => Ok(raw),
-            OverwriteBytes::Deferred(bytes) => self.resolve_deferred_bytes(bytes),
+            OverwriteBytes::Deferred(bytes) => self.resolve_deferred_bytes(addr, bytes),
         }
     }
 
-    /// Places variable-length collections and patches references in the owned element buffer.
-    ///
-    /// The session records the new collections and schedules superseded collections for
-    /// reclamation.
-    ///
-    /// # Errors
-    ///
-    /// Returns the errors of [`place_vl_collections`](Self::place_vl_collections) when allocating
-    /// replacement collections. Returns [`Error::Format`] if a placed collection's address cannot
-    /// be converted to a physical position.
-    fn resolve_deferred_bytes(&mut self, bytes: DeferredBytes) -> Result<Vec<u8>, Error> {
-        let DeferredBytes { mut raw, vlen } = bytes;
-        let staging = vlen.staging;
+    fn resolve_deferred_bytes(
+        &mut self,
+        addr: PhysicalAddress,
+        bytes: DeferredBytes,
+    ) -> Result<Vec<u8>, Error> {
+        let DeferredBytes { mut raw, staging } = bytes;
         let superseded = self
             .vl_overwrite_heaps
-            .get(&vlen.path)
+            .get(&addr)
             .cloned()
             .unwrap_or_default();
         let base = self.context.address_map();
@@ -1335,7 +1328,7 @@ impl WriteEngine {
                 FileRange::new(base.to_physical(RelativeAddress::new(a))?, c.len() as u64)
             })
             .collect::<Result<Vec<_>, FormatError>>()?;
-        self.vl_overwrite_heaps.insert(vlen.path, placed);
+        self.vl_overwrite_heaps.insert(addr, placed);
         self.superseded_heaps.extend(superseded);
         Ok(raw)
     }
@@ -1350,15 +1343,9 @@ pub(super) enum OverwriteBytes {
 }
 
 impl OverwriteBytes {
-    /// Prepares owned element bytes for optional heap-address resolution.
-    ///
-    /// The dataset path is retained only for deferred values.
-    pub(super) fn new(raw: Vec<u8>, staging: Option<VlStringStaging>, path: ObjectPathBuf) -> Self {
+    pub(super) fn new(raw: Vec<u8>, staging: Option<VlStringStaging>) -> Self {
         match staging {
-            Some(staging) => Self::Deferred(DeferredBytes {
-                raw,
-                vlen: VlenOverwrite { staging, path },
-            }),
+            Some(staging) => Self::Deferred(DeferredBytes { raw, staging }),
             None => Self::Prepared(raw),
         }
     }
@@ -1372,17 +1359,9 @@ impl OverwriteBytes {
     }
 }
 
-/// Pairs unresolved element bytes with the collections and path required to resolve them.
 pub(super) struct DeferredBytes {
     raw: Vec<u8>,
-    vlen: VlenOverwrite,
-}
-
-/// Records variable-length collections and the dataset path used to track their allocation.
-struct VlenOverwrite {
     staging: VlStringStaging,
-    /// The dataset path used to track current and superseded heap collections.
-    path: ObjectPathBuf,
 }
 
 /// A replacement chunk-index kind and slot mapping for a grown dataset.

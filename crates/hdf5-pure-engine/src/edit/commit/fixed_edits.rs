@@ -81,16 +81,12 @@ impl OverwritePayloads {
     }
 
     pub(in crate::edit) fn take(&mut self, id: OverwriteId) -> OverwriteBytes {
-        let (path, values) = self
+        let (_, values) = self
             .writes
             .get_mut(id.index)
             .expect("a prepared overwrite belongs to its staged set");
         let (raw, staging) = values.take_payload();
-        OverwriteBytes::new(
-            raw,
-            staging,
-            core::mem::replace(path, ObjectPathBuf::root()),
-        )
+        OverwriteBytes::new(raw, staging)
     }
 }
 
@@ -137,7 +133,7 @@ impl InvalidatedAddresses {
 pub(super) struct FixedHeaderEditPlan {
     timestamp_update: TimestampUpdate,
     invalidates_heap_provenance: bool,
-    retired_vl_paths: Vec<ObjectPathBuf>,
+    retired_vl_addresses: Vec<PhysicalAddress>,
     scratch_pad_clears: Vec<ScratchPadClear>,
     creations: PlannedCreations,
     same_file_copies: Vec<CopyTree>,
@@ -270,7 +266,6 @@ enum StagedDatasetOp<'a> {
     },
     Write {
         id: OverwriteId,
-        path: &'a ObjectPathBuf,
         values: &'a ValueOverwrite,
         order: u64,
     },
@@ -334,7 +329,6 @@ impl AppendPayloads {
 struct BaseOverwriteSource {
     source: OverwriteId,
     deferred: bool,
-    superseded_paths: Vec<ObjectPathBuf>,
 }
 
 struct PlannedChunkedAppend {
@@ -361,7 +355,6 @@ struct PlannedChunkedWrite {
     source: OverwriteId,
     deferred: bool,
     old_chunk_spans: Vec<(FileRange, FreeClass)>,
-    superseded_paths: Vec<ObjectPathBuf>,
 }
 
 #[allow(
@@ -550,6 +543,7 @@ enum PlannedObjectUpdate {
 }
 
 struct RelocateReadyObject {
+    old_addr: PhysicalAddress,
     path: ObjectPathBuf,
     region: OhRegion,
     old_header_spans: Vec<FileRange>,
@@ -558,6 +552,7 @@ struct RelocateReadyObject {
 }
 
 struct NeedsPlacementUpdate {
+    header_addr: PhysicalAddress,
     chunks: ObjectHeaderChunks,
     base_region: OhRegion,
     attrs: Option<EditedAttrs>,
@@ -614,11 +609,11 @@ struct FinalizedExistingGroup {
 }
 
 struct ContiguousInPlaceWrite {
+    header_addr: PhysicalAddress,
     data_addr: PhysicalAddress,
     size: u64,
     source: OverwriteId,
     deferred: bool,
-    superseded_paths: Vec<ObjectPathBuf>,
 }
 
 enum PlannedDatasetWrite<'a> {
@@ -633,7 +628,6 @@ enum PlannedDatasetWrite<'a> {
     CompactDeferred {
         source: OverwriteId,
         dry_run_raw: &'a [u8],
-        superseded_paths: Vec<ObjectPathBuf>,
     },
     CompactReady(&'a [u8]),
     ContiguousAllocate {
@@ -641,7 +635,6 @@ enum PlannedDatasetWrite<'a> {
         source: OverwriteId,
         raw_len: u64,
         old_extent: Option<FileRange>,
-        superseded_paths: Vec<ObjectPathBuf>,
     },
     ContiguousInPlace(ContiguousInPlaceWrite),
     None,
@@ -652,13 +645,11 @@ enum DeferredHeaderWrite {
     ChunkedAppend(Box<PlannedChunkedAppend>),
     CompactDeferred {
         source: OverwriteId,
-        superseded_paths: Vec<ObjectPathBuf>,
     },
     ContiguousAllocate {
         version: LayoutVersion,
         source: OverwriteId,
         old_extent: Option<FileRange>,
-        superseded_paths: Vec<ObjectPathBuf>,
     },
     ContiguousInPlace(ContiguousInPlaceWrite),
     None,
@@ -719,7 +710,7 @@ impl WriteEngine {
         let mut relocated_and_dying_addresses = Vec::new();
         let mut edited_fixed_addresses = Vec::new();
         let mut dying_spans = Vec::new();
-        let retired_vl_paths: Vec<ObjectPathBuf> = self.staged.deletes().to_vec();
+        let mut retired_vl_addresses: Vec<PhysicalAddress> = Vec::new();
 
         if !self.staged.deletes().is_empty() {
             let mut initial_targets: Vec<PhysicalAddress> = Vec::new();
@@ -803,22 +794,9 @@ impl WriteEngine {
                 && !self.vl_overwrite_heaps.is_empty()
                 && !dying_objects.is_empty()
             {
-                let superblock = self.context.superblock();
-                for (recorded_path, ranges) in &self.vl_overwrite_heaps {
-                    if self
-                        .staged
-                        .deletes()
-                        .iter()
-                        .any(|deleted| recorded_path.starts_with(deleted))
-                        && let Ok(target_addr) = resolve_cached_path(
-                            &mut path_addresses,
-                            recorded_path,
-                            &opened,
-                            superblock,
-                            widths,
-                        )
-                        && dying_objects.contains(&target_addr)
-                    {
+                for &addr in &dying_objects {
+                    if let Some(ranges) = self.vl_overwrite_heaps.get(&addr) {
+                        retired_vl_addresses.push(addr);
                         dying_spans_for_deletes.extend(
                             ranges
                                 .iter()
@@ -1064,7 +1042,7 @@ impl WriteEngine {
         Ok(FixedHeaderEditPlan {
             timestamp_update,
             invalidates_heap_provenance,
-            retired_vl_paths,
+            retired_vl_addresses,
             scratch_pad_clears,
             creations,
             same_file_copies,
@@ -1083,7 +1061,7 @@ impl WriteEngine {
         let FixedHeaderEditPlan {
             timestamp_update,
             invalidates_heap_provenance,
-            retired_vl_paths,
+            retired_vl_addresses,
             scratch_pad_clears,
             creations,
             same_file_copies,
@@ -1105,14 +1083,12 @@ impl WriteEngine {
         self.execute_fixed_header_commit_prepared(|phase_one| {
             if invalidates_heap_provenance {
                 phase_one.engine_mut().vl_overwrite_heaps.clear();
-            } else if !retired_vl_paths.is_empty()
+            } else if !retired_vl_addresses.is_empty()
                 && !phase_one.engine().vl_overwrite_heaps.is_empty()
             {
                 let engine = phase_one.engine_mut();
-                for deleted in &retired_vl_paths {
-                    engine
-                        .vl_overwrite_heaps
-                        .retain(|recorded, _| !recorded.overlaps(deleted));
+                for addr in &retired_vl_addresses {
+                    engine.vl_overwrite_heaps.remove(addr);
                 }
             }
 
@@ -1204,7 +1180,7 @@ impl WriteEngine {
         let original_region = chunks.to_region(widths)?;
         let retention = anchor_retention_for_region(&original_region, widths);
         let planned_write =
-            self.plan_dataset_ops_for_object(&chunks, &original_region, ops.dataset_ops)?;
+            self.plan_dataset_ops_for_object(addr, &chunks, &original_region, ops.dataset_ops)?;
 
         let (mut base_region, mut edited_attrs, old_dense_spans) = if !ops.attr_ops.is_empty() {
             let edits = attributes::plan_attr_ops_with_target(
@@ -1299,14 +1275,10 @@ impl WriteEngine {
             PlannedDatasetWrite::CompactDeferred {
                 source,
                 dry_run_raw,
-                superseded_paths,
             } => {
                 let _ = object_header::rebuild_compact_layout_region(&base_region, dry_run_raw)?;
                 dry_run_placeholder = Some(DryRunLayout::Compact(dry_run_raw));
-                DeferredHeaderWrite::CompactDeferred {
-                    source,
-                    superseded_paths,
-                }
+                DeferredHeaderWrite::CompactDeferred { source }
             }
             PlannedDatasetWrite::ContiguousInPlace(write) => {
                 ready_contiguous = Some(write);
@@ -1317,7 +1289,6 @@ impl WriteEngine {
                 source,
                 raw_len,
                 old_extent,
-                superseded_paths,
             } => {
                 removed.extend(old_extent);
                 dry_run_placeholder = Some(DryRunLayout::Contiguous { version, raw_len });
@@ -1325,7 +1296,6 @@ impl WriteEngine {
                     version,
                     source,
                     old_extent,
-                    superseded_paths,
                 }
             }
             PlannedDatasetWrite::Chunked { write, placeholder } => {
@@ -1400,6 +1370,7 @@ impl WriteEngine {
                     let old_header_spans = chunks.spans();
                     Ok(Some(PlannedObjectUpdate::RelocateReady(Box::new(
                         RelocateReadyObject {
+                            old_addr: addr,
                             path,
                             region: base_region,
                             old_header_spans,
@@ -1491,6 +1462,7 @@ impl WriteEngine {
             };
             Ok(Some(PlannedObjectUpdate::NeedsPlacement(Box::new(
                 NeedsPlacementUpdate {
+                    header_addr: addr,
                     chunks,
                     base_region,
                     attrs: attrs_need_placement,
@@ -2234,6 +2206,7 @@ impl WriteEngine {
 
     fn plan_dataset_ops_for_object<'a>(
         &self,
+        header_addr: PhysicalAddress,
         chunks: &ObjectHeaderChunks,
         original_region: &OhRegion,
         dataset_ops: Vec<StagedDatasetOp<'a>>,
@@ -2252,13 +2225,11 @@ impl WriteEngine {
                 let writes = dataset_ops
                     .into_iter()
                     .filter_map(|op| match op {
-                        StagedDatasetOp::Write {
-                            id, path, values, ..
-                        } => Some((id, path, values)),
+                        StagedDatasetOp::Write { id, values, .. } => Some((id, values)),
                         StagedDatasetOp::Append { .. } => None,
                     })
                     .collect();
-                self.plan_dataset_write_for_object(chunks, original_region, writes)
+                self.plan_dataset_write_for_object(header_addr, chunks, original_region, writes)
             }
             (false, true) => {
                 let appends = dataset_ops
@@ -2395,17 +2366,14 @@ impl WriteEngine {
         let opened = self.opened_source();
         let mut overwrite_inspection: Option<OverwriteHeaderInspection> = None;
         let mut append_inspection: Option<AppendHeaderInspection<'_>> = None;
-        let mut active_write: Option<(OverwriteId, &'a ObjectPathBuf, &'a ValueOverwrite)> = None;
+        let mut active_write: Option<(OverwriteId, &'a ValueOverwrite)> = None;
         let mut trailing_appends: Vec<AppendId> = Vec::new();
-        let mut superseded_paths: Vec<ObjectPathBuf> = Vec::new();
         let mut checked_existing_grid = false;
         let mut grown_dim: Option<u64> = None;
 
         for op in dataset_ops {
             match op {
-                StagedDatasetOp::Write {
-                    id, path, values, ..
-                } => {
+                StagedDatasetOp::Write { id, values, .. } => {
                     let insp = match &overwrite_inspection {
                         Some(insp) => insp,
                         None => overwrite_inspection
@@ -2424,11 +2392,7 @@ impl WriteEngine {
                     } else {
                         insp.require_compatible(values)?;
                     }
-                    if let Some((_, prev_path, _)) = active_write.replace((id, path, values))
-                        && prev_path != path
-                    {
-                        superseded_paths.push(prev_path.clone());
-                    }
+                    active_write = Some((id, values));
                     trailing_appends.clear();
                 }
                 StagedDatasetOp::Append { id, builder, .. } => {
@@ -2459,13 +2423,12 @@ impl WriteEngine {
             )
             .into());
         };
-        let Some((write_id, write_path, write_values)) = active_write else {
+        let Some((write_id, write_values)) = active_write else {
             return Err(FormatError::Internal(
                 "mixed dataset operations contained no overwrite".into(),
             )
             .into());
         };
-        superseded_paths.retain(|path| path != write_path);
 
         let committed_dim0 = inspection.current_dim0();
         if let Some(target) = self.libver_target
@@ -2512,7 +2475,6 @@ impl WriteEngine {
                 base_write: Some(BaseOverwriteSource {
                     source: write_id,
                     deferred: !write_values.elements_resolved(),
-                    superseded_paths,
                 }),
                 append_ids: trailing_appends,
                 kept_chunks: Vec::new(),
@@ -2527,25 +2489,21 @@ impl WriteEngine {
 
     fn plan_dataset_write_for_object<'a>(
         &self,
+        header_addr: PhysicalAddress,
         chunks: &ObjectHeaderChunks,
         original_region: &OhRegion,
-        mut writes: Vec<(OverwriteId, &'a ObjectPathBuf, &'a ValueOverwrite)>,
+        mut writes: Vec<(OverwriteId, &'a ValueOverwrite)>,
     ) -> Result<PlannedDatasetWrite<'a>, Error> {
-        let Some((last_id, last_path, last_values)) = writes.pop() else {
+        let Some((last_id, last_values)) = writes.pop() else {
             return Ok(PlannedDatasetWrite::None);
         };
         let widths = self.context.widths();
         let base = self.context.address_map();
         let inspection = OverwriteHeaderInspection::parse(original_region, widths)?;
-        for (_, _, values) in &writes {
+        for (_, values) in &writes {
             inspection.require_compatible(values)?;
         }
         inspection.require_compatible(last_values)?;
-        let superseded_paths: Vec<ObjectPathBuf> = writes
-            .into_iter()
-            .filter(|(_, path, _)| *path != last_path)
-            .map(|(_, path, _)| path.clone())
-            .collect();
 
         let (version, decoded_layout) = inspection.decode_layout(original_region, widths)?;
         match decoded_layout {
@@ -2556,7 +2514,6 @@ impl WriteEngine {
                     Ok(PlannedDatasetWrite::CompactDeferred {
                         source: last_id,
                         dry_run_raw: last_values.raw(),
-                        superseded_paths,
                     })
                 }
             }
@@ -2577,11 +2534,11 @@ impl WriteEngine {
                 if let Some(data_addr) = same_length_addr {
                     return Ok(PlannedDatasetWrite::ContiguousInPlace(
                         ContiguousInPlaceWrite {
+                            header_addr,
                             data_addr,
                             size: data_size,
                             source: last_id,
                             deferred: !last_values.elements_resolved(),
-                            superseded_paths,
                         },
                     ));
                 }
@@ -2598,7 +2555,6 @@ impl WriteEngine {
                     source: last_id,
                     raw_len: last_values.raw().len() as u64,
                     old_extent,
-                    superseded_paths,
                 })
             }
             OverwriteLayout::Chunked(dl) => {
@@ -2631,7 +2587,6 @@ impl WriteEngine {
                         source: last_id,
                         deferred: !last_values.elements_resolved(),
                         old_chunk_spans,
-                        superseded_paths,
                     }),
                     placeholder: Box::new(placeholder),
                 })
@@ -2875,7 +2830,6 @@ impl WriteEngine {
             ops.paths.insert(entry.path.clone());
             ops.dataset_ops.push(StagedDatasetOp::Write {
                 id: OverwriteId::new(index),
-                path: &entry.path,
                 values: &entry.op,
                 order: entry.order,
             });
@@ -2952,6 +2906,7 @@ fn apply_non_group_object(
         }
         PlannedObjectUpdate::RelocateReady(relocate) => {
             let RelocateReadyObject {
+                old_addr,
                 path,
                 region,
                 old_header_spans,
@@ -2964,6 +2919,11 @@ fn apply_non_group_object(
             let engine = phase_one.engine_mut();
             let oh = build_anchor_sized_header(&region, timestamp_update)?;
             let new_id = engine.place_sector_aligned_object_header(&oh)?;
+            if let Some(heaps) = engine.vl_overwrite_heaps.remove(&old_addr) {
+                engine
+                    .vl_overwrite_heaps
+                    .insert(new_id.header_address(), heaps);
+            }
             relocated_paths.insert(path, new_id);
             switches
                 .freed
@@ -2973,6 +2933,7 @@ fn apply_non_group_object(
         }
         PlannedObjectUpdate::NeedsPlacement(update) => {
             let NeedsPlacementUpdate {
+                header_addr,
                 chunks,
                 mut base_region,
                 attrs,
@@ -2989,24 +2950,20 @@ fn apply_non_group_object(
                 DeferredHeaderWrite::ContiguousInPlace(contiguous) => {
                     queue_contiguous_in_place_write(phase_one, overwrites, contiguous, switches)?;
                 }
-                DeferredHeaderWrite::CompactDeferred {
-                    source,
-                    superseded_paths,
-                } => {
+                DeferredHeaderWrite::CompactDeferred { source } => {
                     let engine = phase_one.engine_mut();
-                    retire_superseded_vl_paths(engine, &superseded_paths);
-                    let raw = engine.resolve_overwrite_bytes(overwrites.take(source))?;
+                    let raw =
+                        engine.resolve_overwrite_bytes(header_addr, overwrites.take(source))?;
                     base_region = object_header::rebuild_compact_layout_region(&base_region, &raw)?;
                 }
                 DeferredHeaderWrite::ContiguousAllocate {
                     version,
                     source,
                     old_extent,
-                    superseded_paths,
                 } => {
                     let engine = phase_one.engine_mut();
-                    retire_superseded_vl_paths(engine, &superseded_paths);
-                    let raw = engine.resolve_overwrite_bytes(overwrites.take(source))?;
+                    let raw =
+                        engine.resolve_overwrite_bytes(header_addr, overwrites.take(source))?;
                     let stored_addr = if raw.is_empty() {
                         None
                     } else {
@@ -3042,12 +2999,10 @@ fn apply_non_group_object(
                         source,
                         deferred,
                         old_chunk_spans,
-                        superseded_paths,
                     } = *chunked;
                     let engine = phase_one.engine_mut();
                     let raw = if deferred {
-                        retire_superseded_vl_paths(engine, &superseded_paths);
-                        engine.resolve_overwrite_bytes(overwrites.take(source))?
+                        engine.resolve_overwrite_bytes(header_addr, overwrites.take(source))?
                     } else {
                         overwrites.take(source).into_prepared()?
                     };
@@ -3095,14 +3050,10 @@ fn apply_non_group_object(
                             drop(raw);
                             chunks
                         }
-                        Some(BaseOverwriteSource {
-                            source,
-                            deferred,
-                            superseded_paths,
-                        }) => {
+                        Some(BaseOverwriteSource { source, deferred }) => {
                             let mut raw = if deferred {
-                                retire_superseded_vl_paths(engine, &superseded_paths);
-                                engine.resolve_overwrite_bytes(overwrites.take(source))?
+                                engine
+                                    .resolve_overwrite_bytes(header_addr, overwrites.take(source))?
                             } else {
                                 overwrites.take(source).into_prepared()?
                             };
@@ -3153,6 +3104,11 @@ fn apply_non_group_object(
                 let engine = phase_one.engine_mut();
                 let oh = build_anchor_sized_header(&base_region, timestamp_update)?;
                 let new_id = engine.place_sector_aligned_object_header(&oh)?;
+                if let Some(heaps) = engine.vl_overwrite_heaps.remove(&header_addr) {
+                    engine
+                        .vl_overwrite_heaps
+                        .insert(new_id.header_address(), heaps);
+                }
                 relocated_paths.insert(path, new_id);
                 switches
                     .freed
@@ -3251,6 +3207,13 @@ fn apply_existing_group(
             let engine = phase_one.engine_mut();
             let oh = build_anchor_sized_header(&region, timestamp_update)?;
             let new_id = engine.place_sector_aligned_object_header(&oh)?;
+            if let Some(old_span) = old_header_spans.first()
+                && let Some(heaps) = engine.vl_overwrite_heaps.remove(&old_span.start())
+            {
+                engine
+                    .vl_overwrite_heaps
+                    .insert(new_id.header_address(), heaps);
+            }
             relocated_paths.insert(path, new_id);
             switches
                 .freed
@@ -3276,6 +3239,13 @@ fn apply_existing_group(
             let engine = phase_one.engine_mut();
             let oh = build_anchor_sized_header(&region, timestamp_update)?;
             let new_id = engine.place_sector_aligned_object_header(&oh)?;
+            if let Some(old_span) = old_header_spans.first()
+                && let Some(heaps) = engine.vl_overwrite_heaps.remove(&old_span.start())
+            {
+                engine
+                    .vl_overwrite_heaps
+                    .insert(new_id.header_address(), heaps);
+            }
             switches.relocated_root = Some(new_id.header_address());
             switches
                 .freed
@@ -3401,19 +3371,18 @@ fn queue_contiguous_in_place_write(
     switches: &mut FixedHeaderSwitches,
 ) -> Result<(), Error> {
     let ContiguousInPlaceWrite {
+        header_addr,
         data_addr,
         size,
         source,
         deferred,
-        superseded_paths,
     } = write;
     if size == 0 {
         return Ok(());
     }
     let raw = if deferred {
         let engine = phase_one.engine_mut();
-        retire_superseded_vl_paths(engine, &superseded_paths);
-        engine.resolve_overwrite_bytes(overwrites.take(source))?
+        engine.resolve_overwrite_bytes(header_addr, overwrites.take(source))?
     } else {
         overwrites.take(source).into_prepared()?
     };
@@ -3421,14 +3390,6 @@ fn queue_contiguous_in_place_write(
         .object_and_link_switches
         .push(LiveWrite::new(data_addr, raw)?);
     Ok(())
-}
-
-fn retire_superseded_vl_paths(engine: &mut WriteEngine, paths: &[ObjectPathBuf]) {
-    for path in paths {
-        if let Some(ranges) = engine.vl_overwrite_heaps.remove(path) {
-            engine.superseded_heaps.extend(ranges);
-        }
-    }
 }
 
 fn resolve_cached_path(

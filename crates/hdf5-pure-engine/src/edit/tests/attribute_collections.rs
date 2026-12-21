@@ -1,6 +1,7 @@
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::CharacterSet;
 use hdf5_pure_core::Datatype;
+use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::{self as format, Encode};
 use rstest::rstest;
 use test_util::attribute::Attribute;
@@ -109,13 +110,21 @@ fn incomplete_attribute_liveness_preserves_exclusive_dataset_overwrite_retiremen
     );
     fixture.object("unknown", vec![Message::new(MessageType(0x7f), &[])]);
     fixture.write(&path);
+    let dataset_addr = PhysicalAddress::new(
+        File::open(&path)
+            .unwrap()
+            .dataset("labels")
+            .unwrap()
+            .header_address()
+            .unwrap(),
+    );
     let mut engine = edit_test_util::open_engine(&path);
     let dataset = ObjectPathBuf::parse("labels");
     let mut replacement = DatasetBuilder::new("");
     replacement.with_vlen_strings(&["first"]);
     engine.stage_dataset_write(&dataset, replacement).unwrap();
     engine.commit().unwrap();
-    let exclusive = engine.vl_overwrite_heaps[&dataset].clone();
+    let exclusive = engine.vl_overwrite_heaps[&dataset_addr].clone();
     assert_eq!(exclusive.len(), 1);
     let mut replacement = DatasetBuilder::new("");
     replacement.with_vlen_strings(&["second"]);
@@ -139,7 +148,7 @@ fn incomplete_attribute_liveness_preserves_exclusive_dataset_overwrite_retiremen
             || attribute_collection + u64::try_from(global_heap::MIN_COLLECTION_SIZE).unwrap()
                 <= range.start().get()
     }));
-    assert_ne!(engine.vl_overwrite_heaps[&dataset], exclusive);
+    assert_ne!(engine.vl_overwrite_heaps[&dataset_addr], exclusive);
     drop(engine);
     let file = File::open(&path).unwrap();
     assert_eq!(
