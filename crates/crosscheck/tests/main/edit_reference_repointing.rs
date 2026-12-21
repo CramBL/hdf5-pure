@@ -125,7 +125,7 @@ fn a_chunked_reference_dataset_is_left_unrepointed() {
     let path = dir.path().join("chunked_ref.h5");
 
     {
-        let file = libhdf5::File::create(&path).unwrap();
+        let file = file::libhdf5_create_v18(&path);
         fixtures::populate_libhdf5_reference_target(&file);
         let reference = ObjectReference1::create(&file, "g").unwrap();
         file.new_dataset::<ObjectReference1>()
