@@ -139,6 +139,109 @@ impl AttributeMessage {
         SharedMessageRef::decode_frame(datatype.bytes, widths).map(Some)
     }
 
+    /// Replaces shared-heap fields in `data` with resolved bodies and keeps committed datatypes.
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private format method behind #[doc(hidden)] __private"
+    )]
+    pub fn inline_shared_heap_fields(
+        data: &[u8],
+        widths: FormatWidths,
+        resolver: &dyn SharedResolver,
+    ) -> Result<InlineAttributeFields, FormatError> {
+        let mut cursor = ByteCursor::new(data);
+        let header = Header::acquire(&mut cursor)?;
+        if header.version == Version::One {
+            return Ok(InlineAttributeFields::Unchanged);
+        }
+        let shared = SharedFields::new(header.flags)?;
+        if !shared.datatype() && !shared.dataspace() {
+            return Ok(InlineAttributeFields::Unchanged);
+        }
+        let name = header.padded_field(&mut cursor, header.name_size)?;
+        let datatype = header.padded_field(&mut cursor, header.datatype_size)?;
+        let dataspace = header.padded_field(&mut cursor, header.dataspace_size)?;
+        let values = cursor.remaining();
+
+        let mut flags = header.flags;
+        let inlined_datatype = if shared.datatype() {
+            let reference = SharedMessageRef::decode_frame(datatype.bytes, widths)?;
+            match reference.location {
+                SharedLocation::ObjectHeader(_) => None,
+                SharedLocation::SohmHeap(_) => {
+                    flags &= !FLAG_SHARED_DATATYPE;
+                    Some(
+                        resolver
+                            .resolve(&reference, MessageType::DATATYPE)?
+                            .into_bytes(),
+                    )
+                }
+            }
+        } else {
+            None
+        };
+        let inlined_dataspace = if shared.dataspace() {
+            let reference = SharedMessageRef::decode_frame(dataspace.bytes, widths)?;
+            match reference.location {
+                SharedLocation::ObjectHeader(_) => {
+                    return Ok(InlineAttributeFields::UnsupportedCommittedDataspace);
+                }
+                SharedLocation::SohmHeap(_) => {
+                    flags &= !FLAG_SHARED_DATASPACE;
+                    Some(
+                        resolver
+                            .resolve(&reference, MessageType::DATASPACE)?
+                            .into_bytes(),
+                    )
+                }
+            }
+        } else {
+            None
+        };
+
+        if inlined_datatype.is_none() && inlined_dataspace.is_none() {
+            return Ok(InlineAttributeFields::Unchanged);
+        }
+
+        let datatype_bytes = inlined_datatype.as_deref().unwrap_or(datatype.bytes);
+        let dataspace_bytes = inlined_dataspace.as_deref().unwrap_or(dataspace.bytes);
+        let name_len = field_len_u16(name.bytes, "name", name.bytes.len())?;
+        let datatype_len = field_len_u16(name.bytes, "datatype", datatype_bytes.len())?;
+        let dataspace_len = field_len_u16(name.bytes, "dataspace", dataspace_bytes.len())?;
+
+        let prefix_and_fields = header
+            .version
+            .prefix_size()
+            .checked_add(name.bytes.len())
+            .and_then(|n| n.checked_add(datatype_bytes.len()))
+            .and_then(|n| n.checked_add(dataspace_bytes.len()))
+            .ok_or_else(|| FormatError::OffsetOverflow {
+                offset: header.version.prefix_size().to_u64(),
+                length: name.bytes.len().to_u64(),
+            })?;
+        let total = prefix_and_fields
+            .checked_add(values.len())
+            .filter(|&len| len <= isize::MAX.cast_unsigned())
+            .ok_or_else(|| FormatError::OffsetOverflow {
+                offset: prefix_and_fields.to_u64(),
+                length: values.len().to_u64(),
+            })?;
+        let mut out = Vec::with_capacity(total);
+        out.push(header.version.get());
+        out.push(flags);
+        out.extend_from_slice(&name_len.to_le_bytes());
+        out.extend_from_slice(&datatype_len.to_le_bytes());
+        out.extend_from_slice(&dataspace_len.to_le_bytes());
+        if let Some(character_set) = header.character_set {
+            out.push(character_set);
+        }
+        out.extend_from_slice(name.bytes);
+        out.extend_from_slice(datatype_bytes);
+        out.extend_from_slice(dataspace_bytes);
+        out.extend_from_slice(values);
+        Ok(InlineAttributeFields::Rewritten(out))
+    }
+
     /// Reads an attribute's datatype without reading its dataspace or values.
     ///
     /// Reads the prefix, the name field with its version 1 padding, and the datatype field, so
@@ -450,6 +553,17 @@ impl<T> AttributeInspection<T> {
     }
 }
 
+/// The result of [`AttributeMessage::inline_shared_heap_fields`].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum InlineAttributeFields {
+    /// An attribute message body with shared-heap fields written inline.
+    Rewritten(Vec<u8>),
+    /// Every field in the input message is inline or a committed datatype.
+    Unchanged,
+    /// The dataspace field holds a committed object-header reference.
+    UnsupportedCommittedDataspace,
+}
+
 /// The order in which [`super::read::Attribute`] reads and decodes the fields.
 pub(super) enum Acquisition<'a> {
     /// The name, datatype, and dataspace fields and their padding, then the datatype.
@@ -466,10 +580,11 @@ pub(super) struct Header {
     name_size: usize,
     datatype_size: usize,
     dataspace_size: usize,
+    character_set: Option<u8>,
 }
 
 impl Header {
-    /// Reads the prefix, and skips the name character set of version 3.
+    /// Reads the prefix, including the name character set of version 3.
     pub(super) fn acquire(cursor: &mut ByteCursor<'_>) -> Result<Self, FormatError> {
         let [version, flags] = cursor.array()?;
         let (version, flags) = match version {
@@ -479,19 +594,22 @@ impl Header {
             VERSION_THREE => (Version::Three, flags),
             version => return Err(FormatError::InvalidAttributeVersion(version)),
         };
-        let [
-            name_low,
-            name_high,
-            datatype_low,
-            datatype_high,
-            dataspace_low,
-            dataspace_high,
-        ] = match version {
+        let (
+            [
+                name_low,
+                name_high,
+                datatype_low,
+                datatype_high,
+                dataspace_low,
+                dataspace_high,
+            ],
+            character_set,
+        ) = match version {
             Version::Three => {
-                let [sizes @ .., _character_set] = cursor.array::<{ V3_PREFIX_SIZE - 2 }>()?;
-                sizes
+                let [sizes @ .., character_set] = cursor.array::<{ V3_PREFIX_SIZE - 2 }>()?;
+                (sizes, Some(character_set))
             }
-            Version::One | Version::Two => cursor.array::<{ V1_V2_PREFIX_SIZE - 2 }>()?,
+            Version::One | Version::Two => (cursor.array::<{ V1_V2_PREFIX_SIZE - 2 }>()?, None),
         };
         Ok(Self {
             version,
@@ -499,6 +617,7 @@ impl Header {
             name_size: usize::from(u16::from_le_bytes([name_low, name_high])),
             datatype_size: usize::from(u16::from_le_bytes([datatype_low, datatype_high])),
             dataspace_size: usize::from(u16::from_le_bytes([dataspace_low, dataspace_high])),
+            character_set,
         })
     }
 
@@ -813,6 +932,15 @@ fn require_zero_padding(padding: &[u8], start_offset: usize) -> Result<(), Forma
         Some((&byte, offset)) => Err(FormatError::InvalidAttributePadding { offset, byte }),
         None => Ok(()),
     }
+}
+
+fn field_len_u16(name_bytes: &[u8], field: &'static str, size: usize) -> Result<u16, FormatError> {
+    size.narrow_or_else(|| FormatError::AttributeFieldTooLong {
+        name: extract_name(name_bytes),
+        field,
+        size,
+        limit: usize::from(u16::MAX),
+    })
 }
 
 /// Returns the name in `bytes` up to its first null byte, with invalid UTF-8 replaced.

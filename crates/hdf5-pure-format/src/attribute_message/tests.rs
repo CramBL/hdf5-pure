@@ -6,6 +6,7 @@ use test_util::attribute;
 use test_util::dataspace;
 use test_util::datatype;
 use test_util::shared_message::{COMMITTED, HEAP};
+use test_util::sohm;
 
 use super::message::*;
 use super::read;
@@ -763,6 +764,157 @@ fn datatype_metadata_rejects_malformed_prefixes(
     assert_eq!(
         AttributeMessage::parse_datatype_resolving(&bytes, WIDTHS, &Unresolvable).unwrap_err(),
         expected
+    );
+}
+
+#[rstest]
+#[case::version_one(
+    attribute::Attribute::new("plain", &datatype::fixed_string(4), &dataspace::scalar(), b"abcd")
+        .build()
+)]
+#[case::inline_v2(
+    attribute::Attribute::new("plain", &datatype::fixed_string(4), &dataspace::scalar(), b"abcd")
+        .flags(attribute::Flags::NONE)
+        .build()
+)]
+#[case::committed_datatype_only(
+    attribute::Attribute::new("committed", &datatype::committed_reference(0x320), &dataspace::scalar(), b"abcd")
+        .flags(attribute::Flags::SHARED_DATATYPE)
+        .build()
+)]
+fn inline_shared_heap_fields_leaves_unshared_and_committed_attributes_unchanged(
+    #[case] bytes: Vec<u8>,
+) {
+    assert_eq!(
+        AttributeMessage::inline_shared_heap_fields(&bytes, WIDTHS, &Unresolvable).unwrap(),
+        InlineAttributeFields::Unchanged
+    );
+}
+
+#[rstest]
+#[case::heap_datatype_v2(false, true, false)]
+#[case::heap_dataspace_v2(false, false, true)]
+#[case::both_heap_fields_v2(false, true, true)]
+#[case::both_heap_fields_v3_utf8(true, true, true)]
+#[case::committed_datatype_and_heap_dataspace(true, false, true)]
+fn inline_shared_heap_fields_rewrites_heap_fields_and_preserves_other_fields(
+    #[case] version_three: bool,
+    #[case] heap_datatype: bool,
+    #[case] heap_dataspace: bool,
+) {
+    let committed_addr = 0x320_u64;
+    let keep_committed = !heap_datatype && version_three;
+    let datatype_field = if heap_datatype {
+        sohm::heap_reference([1; sohm::HEAP_ID_LEN])
+    } else if keep_committed {
+        datatype::committed_reference(committed_addr)
+    } else {
+        datatype::fixed_string(4)
+    };
+    let dataspace_field = if heap_dataspace {
+        sohm::heap_reference([2; sohm::HEAP_ID_LEN])
+    } else {
+        dataspace::scalar()
+    };
+    let mut flags = attribute::Flags::NONE;
+    if heap_datatype || keep_committed {
+        flags = flags | attribute::Flags::SHARED_DATATYPE;
+    }
+    if heap_dataspace {
+        flags = flags | attribute::Flags::SHARED_DATASPACE;
+    }
+    let name = if version_three { "café" } else { "label" };
+    let fixture =
+        attribute::Attribute::new(name, &datatype_field, &dataspace_field, b"abcd").flags(flags);
+    let input = if version_three {
+        fixture.character_set(UTF8_NAME_CHARACTER_SET).build()
+    } else {
+        fixture.build()
+    };
+
+    let resolver = InspectionResolver {
+        datatypes: Cell::new(0),
+        dataspaces: Cell::new(0),
+    };
+    let InlineAttributeFields::Rewritten(rewritten) =
+        AttributeMessage::inline_shared_heap_fields(&input, WIDTHS, &resolver).unwrap()
+    else {
+        panic!("expected shared-heap fields to be rewritten");
+    };
+    assert_eq!(resolver.datatypes.get(), usize::from(heap_datatype));
+    assert_eq!(resolver.dataspaces.get(), usize::from(heap_dataspace));
+    assert_eq!(
+        rewritten[0],
+        if version_three {
+            VERSION_THREE
+        } else {
+            VERSION_TWO
+        }
+    );
+    let expected_flags = if keep_committed {
+        FLAG_SHARED_DATATYPE
+    } else {
+        0
+    };
+    assert_eq!(rewritten[1], expected_flags);
+    if version_three {
+        assert_eq!(rewritten[8], UTF8_NAME_CHARACTER_SET);
+    }
+
+    let decoded = if keep_committed {
+        decode(&rewritten, &StubResolver(datatype::fixed_string(4))).unwrap()
+    } else {
+        parse(&rewritten).unwrap()
+    };
+    assert_eq!(decoded.name, name);
+    assert_eq!(decoded.dataspace, Dataspace::scalar());
+    assert_eq!(decoded.raw_data, b"abcd");
+    assert_eq!(
+        decoded.datatype_location,
+        if keep_committed {
+            DatatypeLocation::Committed(RelativeAddress::new(committed_addr))
+        } else {
+            DatatypeLocation::Inline
+        }
+    );
+}
+
+#[test]
+fn inline_shared_heap_fields_reports_committed_dataspace_as_unsupported() {
+    let bytes = attribute::Attribute::new(
+        "label",
+        &datatype::fixed_string(4),
+        &datatype::committed_reference(0x320),
+        b"abcd",
+    )
+    .flags(attribute::Flags::SHARED_DATASPACE)
+    .build();
+    assert_eq!(
+        AttributeMessage::inline_shared_heap_fields(&bytes, WIDTHS, &Unresolvable).unwrap(),
+        InlineAttributeFields::UnsupportedCommittedDataspace
+    );
+}
+
+#[test]
+fn inline_shared_heap_fields_rejects_oversized_resolved_field() {
+    let bytes = attribute::Attribute::new(
+        "label",
+        &sohm::heap_reference([1; sohm::HEAP_ID_LEN]),
+        &dataspace::scalar(),
+        b"abcd",
+    )
+    .flags(attribute::Flags::SHARED_DATATYPE)
+    .build();
+    let oversized = vec![0_u8; usize::from(u16::MAX) + 1];
+    assert_eq!(
+        AttributeMessage::inline_shared_heap_fields(&bytes, WIDTHS, &StubResolver(oversized))
+            .unwrap_err(),
+        FormatError::AttributeFieldTooLong {
+            name: "label".into(),
+            field: "datatype",
+            size: usize::from(u16::MAX) + 1,
+            limit: usize::from(u16::MAX),
+        }
     );
 }
 
