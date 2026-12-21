@@ -369,6 +369,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Fixed `Dataset::dereference` rejecting 2-byte and 4-byte object references and checking
+  undefined or out-of-range reference addresses only against `u64::MAX`
+  ([#1617](https://github.com/CramBL/hdf5-pure/pull/1617)).
 - Fixed `Dataset::write` replacing the target dataset's shape with a one-dimensional slice shape,
   which rejected scalar and multidimensional overwrites and deferred element-count mismatches until
   `File::commit`. It preserves the dataset's existing or staged-append shape and rejects

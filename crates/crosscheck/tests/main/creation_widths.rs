@@ -15,6 +15,7 @@ use hdf5_pure::FormatError;
 use hdf5_pure::Layout as DiskLayout;
 use hdf5_pure::LengthWidth;
 use hdf5_pure::MaxExtent;
+use hdf5_pure::Object;
 use hdf5_pure::OffsetWidth;
 use hdf5_pure::RepackOptions;
 use hdf5_pure::UserblockSize;
@@ -721,6 +722,204 @@ fn legacy_reference_creation_and_repack_check_the_offset_width(
     assert_eq!(target.read_raw::<i32>().unwrap(), [11]);
     drop(target);
     file.close().unwrap();
+}
+
+#[rstest]
+#[case::two_two(OffsetWidth::Two, LengthWidth::Two, Sizeof::Bytes2, Sizeof::Bytes2)]
+#[case::two_four(OffsetWidth::Two, LengthWidth::Four, Sizeof::Bytes2, Sizeof::Bytes4)]
+#[case::two_eight(OffsetWidth::Two, LengthWidth::Eight, Sizeof::Bytes2, Sizeof::Bytes8)]
+#[case::four_two(OffsetWidth::Four, LengthWidth::Two, Sizeof::Bytes4, Sizeof::Bytes2)]
+#[case::four_four(OffsetWidth::Four, LengthWidth::Four, Sizeof::Bytes4, Sizeof::Bytes4)]
+#[case::four_eight(OffsetWidth::Four, LengthWidth::Eight, Sizeof::Bytes4, Sizeof::Bytes8)]
+#[case::eight_two(OffsetWidth::Eight, LengthWidth::Two, Sizeof::Bytes8, Sizeof::Bytes2)]
+#[case::eight_four(OffsetWidth::Eight, LengthWidth::Four, Sizeof::Bytes8, Sizeof::Bytes4)]
+#[case::eight_eight(OffsetWidth::Eight, LengthWidth::Eight, Sizeof::Bytes8, Sizeof::Bytes8)]
+fn legacy_object_references_dereference_across_offset_and_length_widths(
+    #[case] offsets: OffsetWidth,
+    #[case] lengths: LengthWidth,
+    #[case] sizeof_addr: Sizeof,
+    #[case] sizeof_size: Sizeof,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("narrow-references.h5");
+    let native = libhdf5::File::with_options()
+        .with_create_plist(|properties| {
+            properties.sizes(SizeofInfo {
+                sizeof_addr,
+                sizeof_size,
+            })
+        })
+        .create(&path)
+        .unwrap();
+    let target = native
+        .new_dataset::<i32>()
+        .shape([3])
+        .create("target")
+        .unwrap();
+    target.write_raw(&[0_i32, 1, 2]).unwrap();
+    let subgroup = native.create_group("subgroup").unwrap();
+    let member = subgroup
+        .new_dataset::<i32>()
+        .shape([2])
+        .create("member")
+        .unwrap();
+    member.write_raw(&[7_i32, 9]).unwrap();
+    let target_ref = ObjectReference1::create(&native, "target").unwrap();
+    let subgroup_ref = ObjectReference1::create(&native, "subgroup").unwrap();
+    let references = native
+        .new_dataset::<ObjectReference1>()
+        .shape([3])
+        .create("references")
+        .unwrap();
+    write_legacy_object_references(&references, &[target_ref, subgroup_ref, target_ref]);
+    assert_eq!(
+        references.storage_size(),
+        3 * object_copy::legacy_reference_storage_size(offsets)
+    );
+    drop(references);
+    drop(member);
+    drop(subgroup);
+    drop(target);
+    native.close().unwrap();
+
+    let native = libhdf5::File::open(&path).unwrap();
+    assert_eq!(
+        native.create_plist().unwrap().get_sizes().unwrap(),
+        SizeofInfo {
+            sizeof_addr,
+            sizeof_size,
+        }
+    );
+    let native_dataset = native.dataset("references").unwrap();
+    let native_refs = read_legacy_object_references(&native_dataset, 3);
+    drop(native_dataset);
+    assert_eq!(native_refs.len(), 3);
+    let ReferencedObject::Dataset(native_first) = native_refs[0].dereference(&native).unwrap()
+    else {
+        panic!("expected a dataset reference at index 0");
+    };
+    let native_first_values = native_first.read_raw::<i32>().unwrap();
+    assert_eq!(native_first_values, [0, 1, 2]);
+    let ReferencedObject::Group(native_second) = native_refs[1].dereference(&native).unwrap()
+    else {
+        panic!("expected a group reference at index 1");
+    };
+    let native_member_values = native_second
+        .dataset("member")
+        .unwrap()
+        .read_raw::<i32>()
+        .unwrap();
+    assert_eq!(native_member_values, [7, 9]);
+    let ReferencedObject::Dataset(native_third) = native_refs[2].dereference(&native).unwrap()
+    else {
+        panic!("expected a dataset reference at index 2");
+    };
+    assert_eq!(native_third.read_raw::<i32>().unwrap(), [0, 1, 2]);
+    drop(native_third);
+    drop(native_second);
+    drop(native_first);
+    native.close().unwrap();
+
+    let file = File::open(&path).unwrap();
+    assert_eq!(file.superblock().offset_size(), offsets);
+    assert_eq!(file.superblock().length_size(), lengths);
+    let resolved = file.dataset("references").unwrap().dereference().unwrap();
+    assert_eq!(resolved.len(), 3);
+    let Object::Dataset(first) = &resolved[0] else {
+        panic!("expected dataset at index 0, got {:?}", resolved[0]);
+    };
+    assert_eq!(first.read::<i32>().unwrap(), native_first_values);
+    let Object::Group(second) = &resolved[1] else {
+        panic!("expected group at index 1, got {:?}", resolved[1]);
+    };
+    assert_eq!(
+        second.dataset("member").unwrap().read::<i32>().unwrap(),
+        native_member_values
+    );
+    let Object::Dataset(third) = &resolved[2] else {
+        panic!("expected dataset at index 2, got {:?}", resolved[2]);
+    };
+    assert_eq!(third.read::<i32>().unwrap(), native_first_values);
+    drop(resolved);
+    file.close().unwrap();
+}
+
+#[rstest]
+#[case::two_two(OffsetWidth::Two, LengthWidth::Two, Sizeof::Bytes2, Sizeof::Bytes2)]
+#[case::four_four(OffsetWidth::Four, LengthWidth::Four, Sizeof::Bytes4, Sizeof::Bytes4)]
+#[case::four_eight(OffsetWidth::Four, LengthWidth::Eight, Sizeof::Bytes4, Sizeof::Bytes8)]
+fn legacy_object_references_dereference_with_userblock_and_narrow_offsets(
+    #[case] offsets: OffsetWidth,
+    #[case] lengths: LengthWidth,
+    #[case] sizeof_addr: Sizeof,
+    #[case] sizeof_size: Sizeof,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("narrow-userblock-references.h5");
+    let native = libhdf5::File::with_options()
+        .with_create_plist(|properties| {
+            properties.userblock(512).sizes(SizeofInfo {
+                sizeof_addr,
+                sizeof_size,
+            })
+        })
+        .create(&path)
+        .unwrap();
+    let target = native
+        .new_dataset::<i32>()
+        .shape([3])
+        .create("target")
+        .unwrap();
+    target.write_raw(&[0_i32, 1, 2]).unwrap();
+    let target_ref = ObjectReference1::create(&native, "target").unwrap();
+    let references = native
+        .new_dataset::<ObjectReference1>()
+        .shape([1])
+        .create("references")
+        .unwrap();
+    references.write_raw(&[target_ref]).unwrap();
+    assert_eq!(
+        references.storage_size(),
+        object_copy::legacy_reference_storage_size(offsets)
+    );
+    drop(references);
+    drop(target);
+    native.close().unwrap();
+
+    let file = File::open(&path).unwrap();
+    assert_eq!(file.superblock().base_address().get(), 512);
+    assert_eq!(file.superblock().offset_size(), offsets);
+    assert_eq!(file.superblock().length_size(), lengths);
+    let resolved = file.dataset("references").unwrap().dereference().unwrap();
+    assert_eq!(resolved.len(), 1);
+    let Object::Dataset(dataset) = &resolved[0] else {
+        panic!("expected dataset at index 0, got {:?}", resolved[0]);
+    };
+    assert_eq!(dataset.read::<i32>().unwrap(), [0, 1, 2]);
+    drop(resolved);
+    file.close().unwrap();
+}
+
+// Writes one element per call to avoid the 8-byte memory stride mismatch when `sizeof_addr < 8`
+// (`H5T__init_package` in `H5T.c`, HDF5 2.2.0, registers `H5T__conv_noop` for `H5T_STD_REF_OBJ`).
+fn write_legacy_object_references(dataset: &libhdf5::Dataset, references: &[ObjectReference1]) {
+    for (slot, &reference) in references.iter().enumerate() {
+        dataset.write_slice(&[reference], slot..slot + 1).unwrap();
+    }
+}
+
+// Reads one element per call for the same 8-byte memory stride mismatch when `sizeof_addr < 8`.
+fn read_legacy_object_references(
+    dataset: &libhdf5::Dataset,
+    count: usize,
+) -> Vec<ObjectReference1> {
+    (0..count)
+        .map(|slot| {
+            dataset
+                .read_slice_1d::<ObjectReference1, _>(slot..slot + 1)
+                .unwrap()[0]
+        })
+        .collect()
 }
 
 #[rstest]
