@@ -418,7 +418,6 @@ mod reclaim;
 pub(crate) use reclaim::test_util::{SpaceOwnership, storage_snapshot};
 mod reservation;
 pub(crate) mod retirement;
-mod root_reclamation;
 mod staging;
 mod tail_recycling;
 #[cfg(test)]
@@ -645,8 +644,7 @@ pub struct WriteEngine {
     /// The alternative — planning a same-length overwrite as a relocating write,
     /// as a variable-length one already is — would cost nothing here and was
     /// rejected for a harder reason than cost: a relocating write is refused for
-    /// a dataset with more than one hard link
-    /// ([`count_incoming_hard_links`](Self::count_incoming_hard_links)), so it
+    /// a dataset with more than one hard link (`count_incoming_hard_links`), so it
     /// would start refusing overwrites this engine accepts today.
     inplace_undo: Vec<(PhysicalAddress, Vec<u8>)>,
     /// True when this engine was opened for SWMR writing

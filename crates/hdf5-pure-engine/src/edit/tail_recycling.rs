@@ -140,3 +140,7 @@ impl WriteEngine {
         Some(projection.place(Some(target.start()), len.get(), eoa))
     }
 }
+
+#[cfg(test)]
+#[cfg(feature = "std")]
+mod tests;

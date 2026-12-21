@@ -507,6 +507,7 @@ impl WriteEngine {
     /// Enumerates group links through [`group_v2::resolve_group_entries`]. Returns
     /// `None` if complete discovery fails. The caller supplies the topology to
     /// [`Self::collect_free_spans`] to require one incoming hard link before reclamation.
+    #[cfg(all(test, feature = "std"))]
     pub(super) fn count_incoming_hard_links(&self) -> Option<CompleteTopology<'_>> {
         CompleteTopology::discover(self).ok()
     }

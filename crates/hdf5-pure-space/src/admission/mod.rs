@@ -92,15 +92,6 @@ impl ReturnedExtents {
         Ok(())
     }
 
-    /// Removes an allocation and its class by position in address order.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `index` is out of bounds.
-    pub fn remove(&mut self, index: usize) -> (Extent, FreeClass) {
-        self.entries.remove(index)
-    }
-
     /// Returns the original allocations and classes in stored-address order.
     pub fn entries(&self) -> &[(Extent, FreeClass)] {
         &self.entries
@@ -289,14 +280,9 @@ mod tests {
         returned
             .insert(inserted, FreeClass::Page(PageType::Raw))
             .unwrap();
-        let mut expected = entries.clone();
+        let mut expected = entries;
         expected.insert(index, (inserted, FreeClass::Page(PageType::Raw)));
         assert_eq!(returned.entries(), expected);
-        assert_eq!(
-            returned.remove(index),
-            (inserted, FreeClass::Page(PageType::Raw))
-        );
-        assert_eq!(returned.entries(), entries);
     }
 
     #[rstest]

@@ -148,17 +148,10 @@ impl WriteEngine {
             root: new_root,
             batch,
         } = pending;
-        let mut to_free = batch.into_stored(self.context.address_map())?;
+        let to_free = batch.into_stored(self.context.address_map())?;
         if self.persist.is_some() {
-            let root_reclamation = self.plan_root_reclamation(new_root, &mut to_free)?;
             self.commit_persisting_releasing_reserve(new_root, to_free)?;
-            if root_reclamation.is_some() {
-                self.proved_free_of_references = true;
-            }
             self.repoint_stored_references(&relocations)?;
-            if let Some(reclamation) = root_reclamation {
-                self.reclaim_root_metadata(reclamation)?;
-            }
             return complete(PublishedTree::new(self, new_root)?);
         }
 
