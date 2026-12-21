@@ -12,9 +12,13 @@ use libhdf5::plist::dataset_create::AllocTime;
 use libhdf5::types::{VarLenArray, VarLenUnicode};
 use libhdf5::{Extents, ObjectReference, ObjectReference1, ReferencedObject};
 use rstest::rstest;
+use test_util::global_heap;
+use test_util::widths::Widths;
 use test_util_hdf5::__private::heap_members::MemberLifetime;
+use test_util_hdf5::absence;
 use test_util_hdf5::assertion;
 use test_util_hdf5::file;
+use test_util_hdf5::file_space_oracle;
 use test_util_hdf5::numeric::ByteOrder;
 
 use crate::test_util::c_object;
@@ -694,4 +698,173 @@ fn libhdf5_reads_repeated_chunked_overwrites_with_bounded_file_size(
         final_values
     );
     native.close().unwrap();
+}
+
+#[rstest]
+#[case::persistent_fsm(false)]
+#[case::persistent_page(true)]
+fn libhdf5_reads_vlen_survivors_after_same_session_vlen_reclamation(#[case] paged: bool) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("same_session_vlen_reclamation.h5");
+    let mut builder = FileBuilder::new();
+    builder.with_file_space_settings(if paged {
+        FileSpaceSettings::page()
+            .with_persistence(true)
+            .with_page_size(FileSpacePageSize::try_from(4096).unwrap())
+            .with_threshold(1)
+    } else {
+        FileSpaceSettings::fsm_aggr()
+            .with_persistence(true)
+            .with_threshold(1)
+    });
+    builder.with_libver_bounds(LibVer::V110, LibVer::V114);
+    builder
+        .create_dataset("pre_vlen")
+        .with_vlen_strings(&["pre-session-one", "pre-session-two"]);
+    builder.create_dataset("keep_vlen").with_vlen_strings(&[
+        "keep-alpha",
+        "keep-beta",
+        "keep-gamma",
+    ]);
+    builder.write(&path).unwrap();
+
+    let pre_collections = global_heap::collection_ranges(&fs::read(&path).unwrap(), Widths::EIGHT);
+    assert_eq!(pre_collections.len(), 2);
+    let keep_addr = {
+        let native = file::libhdf5_open(&path);
+        let addr = c_object::header_address(&native, "keep_vlen");
+        native.close().unwrap();
+        addr
+    };
+
+    let mut sizes = Vec::new();
+    {
+        let pure = File::open_rw(&path).unwrap();
+        pure.root()
+            .create_dataset("session_vlen", |b| {
+                b.with_vlen_strings(&["session-initial-a", "session-initial-b"]);
+            })
+            .unwrap();
+        pure.root()
+            .create_dataset("ceiling", |b| {
+                b.with_data::<i32>(&vec![11_i32; 1024]);
+            })
+            .unwrap();
+        pure.commit().unwrap();
+        sizes.push(pure.file_size());
+
+        for round in 0..8_u32 {
+            let first = format!("session-round-{round}-alpha");
+            let second = format!("session-round-{round}-beta");
+            pure.dataset("session_vlen")
+                .unwrap()
+                .write_staged(|b| {
+                    b.with_vlen_strings(&[first.as_str(), second.as_str()]);
+                })
+                .unwrap();
+            pure.commit().unwrap();
+            sizes.push(pure.file_size());
+        }
+
+        pure.root()
+            .create_dataset("ceiling2", |b| {
+                b.with_data::<i32>(&vec![22_i32; 2048]);
+            })
+            .unwrap();
+        pure.root().delete("session_vlen").unwrap();
+        pure.root().delete("pre_vlen").unwrap();
+        pure.commit().unwrap();
+        pure.close().unwrap();
+    }
+
+    let settled = *sizes[..4].iter().max().unwrap();
+    assert!(
+        sizes[4..].iter().all(|&size| size <= settled),
+        "repeated same-session vlen overwrites grew unboundedly: {sizes:?}"
+    );
+
+    file_space_oracle::assert_persisted_sections(&path);
+
+    {
+        let pure = File::open(&path).unwrap();
+        let report = pure.persisted_free_sections().unwrap().unwrap();
+        assert!(
+            report.free_bytes() >= 4096,
+            "expected reclaimed session-local vlen heap in persisted free space, got {report:?}"
+        );
+        for pre in &pre_collections {
+            for section in report.sections() {
+                let sec_start = section.address().get();
+                let sec_end = sec_start + section.length().get();
+                assert!(
+                    sec_end <= pre.start || pre.end <= sec_start,
+                    "pre-session global heap {pre:?} must not overlap reclaimed section {section:?}"
+                );
+            }
+        }
+        pure.close().unwrap();
+    }
+
+    {
+        let native = file::libhdf5_open_rw(&path);
+        assert_eq!(c_object::header_address(&native, "keep_vlen"), keep_addr);
+        absence::assert_libhdf5_absent(
+            &native.dataset("session_vlen").unwrap_err(),
+            "session_vlen",
+        );
+        absence::assert_libhdf5_absent(&native.dataset("pre_vlen").unwrap_err(), "pre_vlen");
+        let keep_strings: Vec<String> = native
+            .dataset("keep_vlen")
+            .unwrap()
+            .read_raw::<VarLenUnicode>()
+            .unwrap()
+            .into_iter()
+            .map(|s| s.as_str().to_owned())
+            .collect();
+        assert_eq!(keep_strings, ["keep-alpha", "keep-beta", "keep-gamma"]);
+        assert_eq!(
+            native
+                .dataset("ceiling")
+                .unwrap()
+                .read_raw::<i32>()
+                .unwrap(),
+            vec![11_i32; 1024]
+        );
+        assert_eq!(
+            native
+                .dataset("ceiling2")
+                .unwrap()
+                .read_raw::<i32>()
+                .unwrap(),
+            vec![22_i32; 2048]
+        );
+        native
+            .new_dataset_builder()
+            .with_data(&[
+                "from-c-one".parse::<VarLenUnicode>().unwrap(),
+                "from-c-two".parse::<VarLenUnicode>().unwrap(),
+            ])
+            .create("from_c_vlen")
+            .unwrap();
+        native.close().unwrap();
+    }
+
+    let reopened = File::open(&path).unwrap();
+    assert_eq!(
+        reopened
+            .dataset("from_c_vlen")
+            .unwrap()
+            .read_string()
+            .unwrap(),
+        ["from-c-one", "from-c-two"]
+    );
+    assert_eq!(
+        reopened
+            .dataset("keep_vlen")
+            .unwrap()
+            .read_string()
+            .unwrap(),
+        ["keep-alpha", "keep-beta", "keep-gamma"]
+    );
+    reopened.close().unwrap();
 }

@@ -253,18 +253,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `FormatError`, implement `core::error::Error` in every configuration ([#1316](https://github.com/CramBL/hdf5-pure/pull/1316)).
 - `File::commit` reclaims only session-local global-heap collections placed or superseded by
   datasets and leaves pre-session collections and variable-length attribute collections allocated.
-  `repack` reclaims dead pre-session heap space.
+  `repack` reclaims dead pre-session heap space ([#1612](https://github.com/CramBL/hdf5-pure/pull/1612)).
 - `File::commit` updates anchor-sized version 1 and version 2 object headers at their existing
-  addresses across attribute edits, dataset overwrites, staged dataset appends, group and dataset
-  creations, object replacements, and hard-link deletions, including on objects with multiple hard
-  links and across compact, dense, and symbol-table group transitions. Relocations remain limited to
-  undersized single-link headers and their parent links, symbol-table link conversions require a
-  single hard link, and commits with copies, or creations, deletions, or undersized headers under
-  non-persistent paged allocation fall back to relocating headers and rebuilding ancestors
+  addresses across all staged edits, including same-file and cross-file copies and non-persistent
+  paged files, without rebuilding untouched ancestors or walking the full object topology.
+  Relocations remain limited to undersized single-link headers, symbol-table link conversions
+  require a single hard link, and copying version 1 objects remains unsupported
   ([#1608](https://github.com/CramBL/hdf5-pure/pull/1608),
   [#1609](https://github.com/CramBL/hdf5-pure/pull/1609),
   [#1610](https://github.com/CramBL/hdf5-pure/pull/1610),
-  [#1611](https://github.com/CramBL/hdf5-pure/pull/1611)).
+  [#1611](https://github.com/CramBL/hdf5-pure/pull/1611),
+  [#1612](https://github.com/CramBL/hdf5-pure/pull/1612)).
 - `Dataset::append` and the buffered append methods support files with version 0 or version 1
   superblocks and version 1 object headers on files without a userblock or non-persistent paged
   allocation ([#1611](https://github.com/CramBL/hdf5-pure/pull/1611)).
@@ -309,7 +308,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Deprecated
 
 - `Error::HeapCompactionFailed` and its restoration-state enum are deprecated. Editing commits do
-  not compact global-heap collections.
+  not compact global-heap collections ([#1612](https://github.com/CramBL/hdf5-pure/pull/1612)).
+- `Error::CommitPartiallyApplied` and `Error::InconsistentReferenceCount` are deprecated. Editing
+  commits do not produce these variants ([#1612](https://github.com/CramBL/hdf5-pure/pull/1612)).
 - `Dataset::read_f64` and the matching typed numeric whole-dataset, region, and row-window readers
   are deprecated in favor of `Dataset::read` and its generic region and row-window counterparts
   ([#1601](https://github.com/CramBL/hdf5-pure/pull/1601)).
@@ -360,6 +361,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Fixed `File::commit` relocating anchor-sized object headers on edits, which broke stored
+  object references in chunked datasets, dense attributes, and variable-length reference
+  attributes ([#1612](https://github.com/CramBL/hdf5-pure/pull/1612)).
+- Fixed `File::commit` walking and buffering the entire file object graph on non-root edits and
+  deletions ([#1612](https://github.com/CramBL/hdf5-pure/pull/1612)).
 - Fixed `File::commit` rejecting staged edits on datasets with version 1 object headers
   ([#1611](https://github.com/CramBL/hdf5-pure/pull/1611)).
 - Fixed `Dataset::write` and the staged dataset overwrite method modifying chunk payloads and
