@@ -11,6 +11,7 @@ pub(crate) mod write;
 
 pub use self::message::{
     AttributeContext, AttributeFieldRanges, AttributeInspection, AttributeMessage,
+    InlineAttributeFields,
 };
 
 #[cfg(test)]
