@@ -27,7 +27,6 @@ use test_util::widths::Widths;
 
 use super::support;
 use crate::edit::attributes::DenseAttrSet;
-use crate::edit::commit::fixed_edits::FixedEditRouting;
 use crate::edit::copy::{CopyLink, CopyNode, CopyTreeBuilder};
 use crate::edit::object_header::{self, OhRegion};
 use crate::edit::staging::StagedOp;
@@ -146,7 +145,7 @@ fn same_file_copy_reproduces_layouts_vlen_dense_attrs_and_nested_subtrees_with_s
                 .copy(&ObjectPathBuf::parse(src), &ObjectPathBuf::parse(dst))
                 .unwrap();
         }
-        commit_fixed_header_directly(&mut engine).unwrap();
+        engine.commit().unwrap();
 
         let copied_addrs = {
             let file = File::open(&path).unwrap();
@@ -404,7 +403,7 @@ fn copy_preserves_external_alias_counts_and_internal_hard_link_sharing() {
             &ObjectPathBuf::parse("tree_copy"),
         )
         .unwrap();
-    commit_fixed_header_directly(&mut engine).unwrap();
+    engine.commit().unwrap();
 
     assert_eq!(
         stored_reference_count(&engine, PhysicalAddress::new(shared_ds_addr)),
@@ -505,7 +504,6 @@ fn copy_preserves_external_alias_counts_and_internal_hard_link_sharing() {
         ObjectPathBuf::parse("diamond"),
         diamond_tree,
     ));
-    assert!(engine.staged.is_fixed_header_eligible());
     engine.commit().unwrap();
 
     let (a_addr, b_addr) = {
@@ -551,7 +549,7 @@ fn copy_preserves_external_alias_counts_and_internal_hard_link_sharing() {
             &ObjectPathBuf::parse("diamond_again"),
         )
         .unwrap();
-    let err = commit_fixed_header_directly(&mut engine).unwrap_err();
+    let err = engine.commit().unwrap_err();
     let recording = disk_log::finish();
     assert!(
         matches!(err, Error::EditUnsupported(reason) if reason == crate::edit::copy::COPY_REPEATED_OBJECT),
@@ -648,7 +646,7 @@ fn same_file_copy_into_compact_dense_v1_symbol_table_and_new_parents() {
             )
             .unwrap();
         reads.lock().unwrap().clear();
-        commit_fixed_header_directly(&mut engine).unwrap();
+        engine.commit().unwrap();
         let recorded_reads = std::mem::take(&mut *reads.lock().unwrap());
         for &sib in &sibling_addrs {
             let sig = FileRange::new(sib, 4).unwrap();
@@ -709,7 +707,7 @@ fn same_file_copy_into_compact_dense_v1_symbol_table_and_new_parents() {
                 &ObjectPathBuf::parse("sym_parent/copied_in_sym"),
             )
             .unwrap();
-        commit_fixed_header_directly(&mut engine).unwrap();
+        engine.commit().unwrap();
         drop(engine);
     }
 
@@ -767,7 +765,7 @@ fn same_file_copy_with_committed_datatype_updates_reference_count_in_stage_3a() 
                 &ObjectPathBuf::parse("copy_one"),
             )
             .unwrap();
-        commit_fixed_header_directly(&mut engine).unwrap();
+        engine.commit().unwrap();
         assert_eq!(stored_reference_count(&engine, dt_addr), 3);
 
         engine
@@ -777,7 +775,7 @@ fn same_file_copy_with_committed_datatype_updates_reference_count_in_stage_3a() 
             )
             .unwrap();
         engine.delete(&ObjectPathBuf::parse("type")).unwrap();
-        commit_fixed_header_directly(&mut engine).unwrap();
+        engine.commit().unwrap();
         assert_eq!(stored_reference_count(&engine, dt_addr), 3);
         drop(engine);
     }
@@ -823,7 +821,7 @@ fn same_commit_path_replacement_with_copy_publishes_atomically_and_reclaims_or_d
                 &ObjectPathBuf::parse("target"),
             )
             .unwrap();
-        commit_fixed_header_directly(&mut engine).unwrap();
+        engine.commit().unwrap();
         let free = engine.reusable_free_sections().unwrap();
         assert!(
             free.sections().iter().any(|section| {
@@ -865,7 +863,7 @@ fn same_commit_path_replacement_with_copy_publishes_atomically_and_reclaims_or_d
                 &ObjectPathBuf::parse("target"),
             )
             .unwrap();
-        commit_fixed_header_directly(&mut engine).unwrap();
+        engine.commit().unwrap();
         assert_eq!(stored_reference_count(&engine, shared_addr), 1);
         drop(engine);
     }
@@ -947,7 +945,7 @@ fn same_file_copy_combines_with_edits_writes_appends_creations_and_deletions() {
             .unwrap();
         engine.delete(&ObjectPathBuf::parse("moveme")).unwrap();
 
-        commit_fixed_header_directly(&mut engine).unwrap();
+        engine.commit().unwrap();
         drop(engine);
     }
 
@@ -1027,7 +1025,7 @@ fn phase_zero_copy_rejections_perform_zero_writes() {
         let mut engine = open_engine_rw(&path);
         setup(&mut engine);
         disk_log::start();
-        let err = commit_fixed_header_directly(&mut engine).unwrap_err();
+        let err = engine.commit().unwrap_err();
         let recording = disk_log::finish();
         assert!(
             matches!(err, Error::EditUnsupported(reason) if reason == expected),
@@ -1138,7 +1136,7 @@ fn phase_zero_copy_rejections_perform_zero_writes() {
             )
             .unwrap();
         disk_log::start();
-        let err = commit_fixed_header_directly(&mut engine).unwrap_err();
+        let err = engine.commit().unwrap_err();
         let recording = disk_log::finish();
         assert!(
             matches!(
@@ -1167,7 +1165,7 @@ fn phase_zero_copy_rejections_perform_zero_writes() {
             )
             .unwrap();
         disk_log::start();
-        let err = commit_fixed_header_directly(&mut engine).unwrap_err();
+        let err = engine.commit().unwrap_err();
         let recording = disk_log::finish();
         assert!(
             matches!(
@@ -1217,7 +1215,7 @@ fn power_loss_and_torn_write_replay_across_same_file_and_cross_file_copies() {
                 &ObjectPathBuf::parse("copied"),
             )
             .unwrap();
-        commit_fixed_header_directly(&mut engine).unwrap();
+        engine.commit().unwrap();
         drop(engine);
     }
     let same_recording = disk_log::finish();
@@ -1703,17 +1701,6 @@ fn build_undersized_group_ref_fixture(path: &Path) {
         .build();
     image.place(0, &sb);
     fs::write(path, image.as_bytes()).unwrap();
-}
-
-fn commit_fixed_header_directly(engine: &mut WriteEngine) -> Result<(), Error> {
-    let FixedEditRouting::FixedHeader(plan) = engine.plan_fixed_header_edits()? else {
-        return Err(FormatError::Internal(
-            "expected fixed-header routing for staged copy commit".into(),
-        )
-        .into());
-    };
-    let staged = core::mem::take(&mut engine.staged);
-    engine.commit_fixed_header_edits(*plan, staged)
 }
 
 fn open_engine_rw(path: &Path) -> WriteEngine {

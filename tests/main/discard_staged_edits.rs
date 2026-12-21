@@ -8,30 +8,6 @@ use tempfile::TempDir;
 use test_util_hdf5::assertion;
 
 #[rstest]
-#[case::attribute_and_overwrite(
-    |file: &File| {
-        let mut values = file.dataset("values").unwrap();
-        values.write(&[4.0, 5.0, 6.0]).unwrap();
-        values.set_attr("updated_at", AttrValue::I64(1)).unwrap();
-        file.copy("values", "copied").unwrap();
-    },
-    |error| assertion::edit_unsupported(
-        error,
-        "the same dataset is edited more than once in one commit (an attribute edit plus another edit); use separate commits",
-    )
-)]
-#[case::repeated_overwrite(
-    |file: &File| {
-        let mut values = file.dataset("values").unwrap();
-        values.write(&[4.0, 5.0, 6.0]).unwrap();
-        values.write(&[7.0, 8.0, 9.0]).unwrap();
-        file.copy("values", "copied").unwrap();
-    },
-    |error| assertion::edit_unsupported(
-        error,
-        "the same dataset is overwritten twice in one commit; use separate commits",
-    )
-)]
 #[case::missing_deletion_target(
     |file: &File| file.root().delete("missing").unwrap(),
     |error| assertion::path_not_found(error, "missing")

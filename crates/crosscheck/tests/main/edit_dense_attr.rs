@@ -719,12 +719,8 @@ fn attribute_holding_an_object_reference_promotes_to_dense_storage() {
     c.close().unwrap();
 }
 
-/// The rejection above is on moving a reference attribute out of the header,
-/// not on rebuilding a heap that already holds one. An object the C library
-/// already stored densely keeps its references outside the repointing walk
-/// whatever this edit does. Rejecting the edit would prevent modifying dense
-/// attributes without avoiding reference corruption, and the reference must
-/// emerge from the rebuilt heap intact.
+/// An object the C library already stored densely keeps its reference attribute
+/// intact when a subsequent edit rebuilds the fractal heap.
 #[test]
 fn an_already_dense_object_keeps_its_reference_attribute_through_a_rebuild() {
     use libhdf5::{ObjectReference, ObjectReference1, ReferencedObject};
@@ -785,12 +781,9 @@ fn an_already_dense_object_keeps_its_reference_attribute_through_a_rebuild() {
     }
 }
 
-/// The refusal above asks the repointing walk's own predicate, not "does this
-/// datatype hold an address anywhere". The difference is a whole class of real
-/// file: a dimension scale's `DIMENSION_LIST` is a *variable length of*
-/// references, which the walk never repoints even with the attribute sitting in
-/// the object header, so moving it to a heap costs nothing and refusing it would
-/// cost the edit for no gain.
+/// A `DIMENSION_LIST` attribute holding a variable length of object references
+/// promotes from compact header storage to a fractal heap without losing its
+/// references.
 #[test]
 fn a_variable_length_of_references_does_not_block_the_move_to_a_heap() {
     use libhdf5::types::VarLenArray;

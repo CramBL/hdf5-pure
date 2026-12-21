@@ -676,15 +676,8 @@ impl TryFrom<u8> for LayoutVersion {
 /// Layout Message", version 4.0.
 pub const LAYOUT_PROPERTIES_OFFSET: usize = 2;
 
-/// Byte offset of a compact layout's inline data within the layout message
-/// body: the property description, past its two-byte data size field. Version 3
-/// and version 4 encode the compact class identically, so one constant covers
-/// both.
-///
-/// Exported because the data is addressed in the *file* as well as parsed out
-/// of it (repointing a stored object reference writes over these bytes in
-/// place, issue #324), and a second derivation of the same offset would be
-/// free to drift from the parser's.
+/// Byte offset of a compact layout's inline data within a version 3 or 4 layout message body,
+/// past its two-byte data size field.
 pub const COMPACT_DATA_OFFSET: usize = LAYOUT_PROPERTIES_OFFSET + 2;
 
 /// The layout message version libhdf5 1.6.3 and later write outside the latest

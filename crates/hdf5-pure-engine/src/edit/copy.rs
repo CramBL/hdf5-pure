@@ -402,22 +402,7 @@ impl WriteEngine {
 
     /// Writes an owned copy subtree and returns its root object identity.
     ///
-    /// Writes the descendants in the order the tree stores them and the root last, so each group
-    /// is written after the objects its links target. Encodes addresses relative to the
-    /// destination file's base and preserves unallocated contiguous storage.
-    /// Sets the copied root's count to one and derives descendant counts from destination links.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::EditUnsupported`] if a retained header cannot be rebuilt, [`Error::Format`]
-    /// if header encoding, attribute encoding, allocation geometry, or destination topology is
-    /// invalid, and [`Error::Io`] if writing the copy fails. Propagates errors from
-    /// [`Self::write_chunked_relocatable`] for chunked copies.
-    pub(super) fn write_copy_subtree(&mut self, tree: &CopyTree) -> Result<ObjectId, Error> {
-        self.write_copy_subtree_fixed(tree, TimestampUpdate::CurrentTime)
-    }
-
-    pub(super) fn write_copy_subtree_fixed(
+    pub(super) fn write_copy_subtree(
         &mut self,
         tree: &CopyTree,
         timestamp_update: TimestampUpdate,
@@ -584,6 +569,7 @@ impl CopyTree {
     }
 
     /// Returns whether any object of the copy has dense attribute storage.
+    #[cfg(test)]
     pub(super) fn has_dense_attributes(&self) -> bool {
         core::iter::once(&self.root)
             .chain(&self.descendants)

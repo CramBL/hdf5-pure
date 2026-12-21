@@ -1354,9 +1354,9 @@ fn staged_append_fault_injection_rolls_back_phase_one_and_interrupts_after_live_
 }
 
 #[test]
-fn staged_append_falls_back_to_legacy_for_mixed_commits_and_undersized_headers() {
+fn staged_append_keeps_mixed_commits_fixed_and_relocates_only_undersized_group() {
     let dir = tempfile::tempdir().unwrap();
-    let mixed_path = dir.path().join("mixed_append_fallback.h5");
+    let mixed_path = dir.path().join("mixed_append_fixed.h5");
     build_appendable_file(
         &mixed_path,
         AppendIndexCase::ExtensibleArrayUnfiltered,
@@ -1380,7 +1380,7 @@ fn staged_append_falls_back_to_legacy_for_mixed_commits_and_undersized_headers()
     file.close().unwrap();
 
     let reopened = File::open(&mixed_path).unwrap();
-    assert_ne!(reopened.superblock().root_group_address(), old_root);
+    assert_eq!(reopened.superblock().root_group_address(), old_root);
     assert_eq!(
         reopened.dataset("data").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3, 4, 5, 6, 7, 8]

@@ -6,6 +6,7 @@ use hdf5_pure_format::__private::OwnedLinkTarget;
 use rstest::rstest;
 use test_util_hdf5::dense_links;
 
+use crate::File;
 use crate::edit::group_inspection;
 
 #[rstest]
@@ -170,37 +171,42 @@ fn unsupported_dense_conversion_rejects_the_batch_before_writing() {
 #[rstest]
 #[case::group(false)]
 #[case::dataset(true)]
-fn dense_mutation_retains_single_hard_link_relocation_constraints(#[case] dataset: bool) {
+fn dense_mutation_edits_multi_hard_link_targets_in_place(#[case] dataset: bool) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("alias.h5");
     dense_links::write_alias_edit_fixture(&path, dataset);
-    let original = std::fs::read(&path).unwrap();
     let file = group_inspection::open_group_inspection(&path).unwrap();
     if dataset {
         file.dataset("g/link_0000")
             .unwrap()
             .set_attr("new", hdf5_pure_core::AttrValue::I64(1))
             .unwrap();
-        file.copy("g/link_0000", "legacy_trigger").unwrap();
     } else {
         file.group("g").unwrap().create_group("added").unwrap();
-        file.copy("g/link_0000", "legacy_trigger").unwrap();
     }
-    let error = file.commit().unwrap_err();
-    let crate::Error::EditUnsupported(reason) = error else {
-        panic!("expected EditUnsupported, got {error:?}")
-    };
-    assert_eq!(
-        reason,
-        if dataset {
-            "editing a dataset attribute relocates its header; only supported when it has a single hard link"
-        } else {
-            "editing a group relocates its object header; only supported when it has a single hard link"
-        }
-    );
-    assert_eq!(file.group_inspection_snapshot().unwrap(), original);
-    drop(file);
-    assert_eq!(std::fs::read(&path).unwrap(), original);
+    file.commit().unwrap();
+    file.close().unwrap();
+
+    let reopened = File::open(&path).unwrap();
+    if dataset {
+        assert_eq!(
+            reopened.dataset("g/link_0000").unwrap().attrs().unwrap()["new"],
+            hdf5_pure_core::AttrValue::I64(1)
+        );
+        assert_eq!(
+            reopened.dataset("alias").unwrap().attrs().unwrap()["new"],
+            hdf5_pure_core::AttrValue::I64(1)
+        );
+    } else {
+        let via_g = reopened.group("g/added").unwrap().header_address().unwrap();
+        let via_alias = reopened
+            .group("alias/added")
+            .unwrap()
+            .header_address()
+            .unwrap();
+        assert_eq!(via_g, via_alias);
+    }
+    drop(reopened);
     dir.close().unwrap();
 }
 

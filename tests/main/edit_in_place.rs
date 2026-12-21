@@ -4684,19 +4684,9 @@ fn a_copy_of_a_reference_dataset_is_allowed_beside_an_unrelated_delete() {
     drop(file);
 }
 
-/// An address naming an object the same commit *rewrites elsewhere* is refused
-/// too: the object still exists, but not there (issue #317).
-///
-/// Adding a child to `g` rebuilds its header at a fresh address and frees the
-/// old one, so a reference supplied as `g`'s pre-commit address is stale the
-/// moment the commit lands — and, once something reuses the span, reads as
-/// whatever went there. The same target named as a **path** resolves to the new
-/// address instead — placed already, because `commit` writes the deepest groups
-/// first — which is what the refusal points at. It does not always work, and the
-/// relocated-dataset test below pins the case where it does not.
 #[test]
-fn a_reference_address_to_a_group_this_commit_rewrites_is_refused() {
-    let path = temp::temp_path("hdf5_pure_edit_ref_addr_moved_group.h5");
+fn a_reference_address_to_an_edited_group_resolves_after_commit() {
+    let path = temp::temp_path("hdf5_pure_edit_ref_addr_edited_group.h5");
     let mut b = FileBuilder::new();
     let mut g = b.create_group("g");
     g.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
@@ -4709,38 +4699,18 @@ fn a_reference_address_to_a_group_this_commit_rewrites_is_refused() {
         let raw = file.dataset("refs").unwrap().read_raw().unwrap();
         u64::from_le_bytes(raw[..8].try_into().unwrap())
     };
-    let before = std::fs::read(&path).unwrap();
 
     {
         let session = File::open_rw(&path).unwrap();
         session
             .root()
-            .create_dataset("added", |b| {
+            .create_dataset("added_raw", |b| {
                 b.with_reference_data(&[g_addr]);
             })
             .unwrap();
         session
             .root()
-            .create_dataset("g/newthing", |b| {
-                b.with_data::<i32>(&[9]);
-            })
-            .unwrap();
-        session.copy("g/inner", "legacy_copy").unwrap();
-        let err = session.commit().unwrap_err();
-        test_util_hdf5::assertion::edit_unsupported(
-            err,
-            "a reference this commit writes holds the pre-commit address of an object this commit rewrites elsewhere; name the target by path (`with_path_references`) so it resolves to where the object lands, or use separate commits",
-        );
-    }
-    assert_eq!(std::fs::read(&path).unwrap(), before);
-
-    // The same commit, with the target named by path, commits — and the
-    // reference resolves to the rebuilt group, `newthing` included.
-    {
-        let session = File::open_rw(&path).unwrap();
-        session
-            .root()
-            .create_dataset("added", |b| {
+            .create_dataset("added_path", |b| {
                 b.with_path_references(&["g"]);
             })
             .unwrap();
@@ -4754,26 +4724,26 @@ fn a_reference_address_to_a_group_this_commit_rewrites_is_refused() {
     }
 
     let file = File::open(&path).unwrap();
-    match &file.dataset("added").unwrap().dereference().unwrap()[0] {
-        Object::Group(g) => {
-            let mut names = g.datasets().unwrap();
-            names.sort();
-            assert_eq!(names, vec!["inner".to_string(), "newthing".to_string()]);
+    for ds_name in ["refs", "added_raw", "added_path"] {
+        match &file.dataset(ds_name).unwrap().dereference().unwrap()[0] {
+            Object::Group(g) => {
+                let mut names = g.datasets().unwrap();
+                names.sort();
+                assert_eq!(
+                    names,
+                    vec!["inner".to_string(), "newthing".to_string()],
+                    "{ds_name}"
+                );
+            }
+            other => panic!("{ds_name}: expected a group reference, got {other:?}"),
         }
-        other => panic!("expected a group reference, got {other:?}"),
     }
     drop(file);
 }
 
-/// The same rule for a *dataset* target, relocated by an attribute edit rather
-/// than by gaining a child (issue #317).
-///
-/// An attribute edit rewrites the dataset's object header at a fresh address —
-/// its data stays put — so a reference holding the old header address is left
-/// naming freed bytes.
 #[test]
-fn a_reference_address_to_a_relocated_dataset_is_refused() {
-    let path = temp::temp_path("hdf5_pure_edit_ref_addr_moved_dataset.h5");
+fn a_reference_address_to_a_dataset_with_edited_attributes_resolves_after_commit() {
+    let path = temp::temp_path("hdf5_pure_edit_ref_addr_edited_dataset.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("d").with_data::<i32>(&[11, 22, 33]);
     b.create_dataset("refs").with_path_references(&["d"]);
@@ -4790,31 +4760,7 @@ fn a_reference_address_to_a_relocated_dataset_is_refused() {
         let session = File::open_rw(&path).unwrap();
         session
             .root()
-            .create_dataset("added", |b| {
-                b.with_reference_data(&[d_addr]);
-            })
-            .unwrap();
-        session
-            .dataset("d")
-            .unwrap()
-            .set_attr("tag", AttrValue::I32(1))
-            .unwrap();
-        session.copy("d", "legacy_copy").unwrap();
-        let err = session.commit().unwrap_err();
-        test_util_hdf5::assertion::edit_unsupported(
-            err,
-            "a reference this commit writes holds the pre-commit address of an object this commit rewrites elsewhere; name the target by path (`with_path_references`) so it resolves to where the object lands, or use separate commits",
-        );
-    }
-
-    // The refusal's first suggestion does not reach this one: a written dataset
-    // is a `write_targets` entry, which the path side refuses outright rather
-    // than resolving. That is why the message names separate commits as well.
-    {
-        let session = File::open_rw(&path).unwrap();
-        session
-            .root()
-            .create_dataset("added", |b| {
+            .create_dataset("added_path", |b| {
                 b.with_path_references(&["d"]);
             })
             .unwrap();
@@ -4823,15 +4769,41 @@ fn a_reference_address_to_a_relocated_dataset_is_refused() {
             .unwrap()
             .set_attr("tag", AttrValue::I32(1))
             .unwrap();
-        session.copy("d", "legacy_copy").unwrap();
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
             err,
             "an object-reference dataset targets a path this commit is still writing; use separate commits",
         );
     }
-
     assert_eq!(std::fs::read(&path).unwrap(), before);
+
+    {
+        let session = File::open_rw(&path).unwrap();
+        session
+            .root()
+            .create_dataset("added_raw", |b| {
+                b.with_reference_data(&[d_addr]);
+            })
+            .unwrap();
+        session
+            .dataset("d")
+            .unwrap()
+            .set_attr("tag", AttrValue::I32(1))
+            .unwrap();
+        session.commit().unwrap();
+    }
+
+    let file = File::open(&path).unwrap();
+    for ds_name in ["refs", "added_raw"] {
+        match &file.dataset(ds_name).unwrap().dereference().unwrap()[0] {
+            Object::Dataset(ds) => {
+                assert_eq!(ds.read::<i32>().unwrap(), vec![11, 22, 33], "{ds_name}");
+                assert_eq!(ds.attrs().unwrap()["tag"], AttrValue::I32(1), "{ds_name}");
+            }
+            other => panic!("{ds_name}: expected a dataset reference, got {other:?}"),
+        }
+    }
+    drop(file);
 }
 
 /// A datatype mixing an object reference this crate can locate with one it
@@ -4936,42 +4908,42 @@ fn a_dataset_region_reference_is_refused_beside_a_delete() {
     assert_eq!(std::fs::read(&path).unwrap(), before);
 }
 
-/// The relocating-write half of `moved`, through the two doors an attribute
-/// edit does not cover: a **chunked rebuild** (a filtered chunk whose
-/// replacement no longer fits its slot — the element count is unchanged, so
-/// this is not a reshape) and a **staged append**, each of which rewrites the
-/// dataset's header at a fresh address (issue #317).
-///
-/// Both reach `moved` from the write plan rather than from the path, so a
-/// reference supplied as the target's pre-commit address is refused where the
-/// same commit relocates it.
 #[rstest]
-#[case::refiltered(|session: &File| {
-    let incompressible: Vec<i32> = (0..64)
+#[case::refiltered(
+    |session: &File| {
+        let incompressible: Vec<i32> = (0..64)
+            .map(|i: i32| i.wrapping_mul(0x9E37_79B1u32 as i32))
+            .collect();
+        session
+            .dataset("d")
+            .unwrap()
+            .write_staged(|b| {
+                b.with_data::<i32>(&incompressible);
+            })
+            .unwrap();
+    },
+    (0..64)
         .map(|i: i32| i.wrapping_mul(0x9E37_79B1u32 as i32))
-        .collect();
-    session
-        .dataset("d")
-        .unwrap()
-        .write_staged(|b| {
-            b.with_data::<i32>(&incompressible);
-        })
-        .unwrap();
-})]
-#[case::append(|session: &File| {
-    session
-        .dataset("d")
-        .unwrap()
-        .append_staged(|a| {
-            a.append::<i32>(&[9]);
-        })
-        .unwrap();
-})]
-fn a_reference_address_to_a_dataset_a_write_relocates_is_refused(#[case] relocate: fn(&File)) {
-    let path = temp::temp_path("hdf5_pure_edit_ref_moved.h5");
+        .collect::<Vec<i32>>(),
+)]
+#[case::append(
+    |session: &File| {
+        session
+            .dataset("d")
+            .unwrap()
+            .append_staged(|a| {
+                a.append::<i32>(&[9]);
+            })
+            .unwrap();
+    },
+    [&[0i32; 64][..], &[9i32][..]].concat(),
+)]
+fn a_reference_address_to_a_written_dataset_resolves_after_commit(
+    #[case] write_dataset: fn(&File),
+    #[case] expected: Vec<i32>,
+) {
+    let path = temp::temp_path("hdf5_pure_edit_ref_written.h5");
     let mut b = FileBuilder::new();
-    // Zeros so every chunk compresses to almost nothing, leaving slots the
-    // replacement cannot fit back into.
     Unlimited::new("d", &[0i32; 64], 16)
         .filters(&[Filter::Deflate(DeflateLevel::Six)])
         .add_to(&mut b);
@@ -4989,20 +4961,41 @@ fn a_reference_address_to_a_dataset_a_write_relocates_is_refused(#[case] relocat
         let session = File::open_rw(&path).unwrap();
         session
             .root()
+            .create_dataset("added_path", |b| {
+                b.with_path_references(&["d"]);
+            })
+            .unwrap();
+        write_dataset(&session);
+        let err = session.commit().unwrap_err();
+        test_util_hdf5::assertion::edit_unsupported(
+            err,
+            "an object-reference dataset targets a path this commit is still writing; use separate commits",
+        );
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+
+    {
+        let session = File::open_rw(&path).unwrap();
+        session
+            .root()
             .create_dataset("added", |b| {
                 b.with_reference_data(&[d_addr]);
             })
             .unwrap();
-        relocate(&session);
-        session.copy("d", "legacy_copy").unwrap();
-        let err = session.commit().unwrap_err();
-        test_util_hdf5::assertion::edit_unsupported(
-            err,
-            "a reference this commit writes holds the pre-commit address of an object this commit rewrites elsewhere; name the target by path (`with_path_references`) so it resolves to where the object lands, or use separate commits",
-        );
+        write_dataset(&session);
+        session.commit().unwrap();
     }
 
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    let file = File::open(&path).unwrap();
+    for ds_name in ["refs", "added"] {
+        match &file.dataset(ds_name).unwrap().dereference().unwrap()[0] {
+            Object::Dataset(ds) => {
+                assert_eq!(ds.read::<i32>().unwrap(), expected, "{ds_name}");
+            }
+            other => panic!("{ds_name}: expected a dataset reference, got {other:?}"),
+        }
+    }
+    drop(file);
 }
 
 /// An address naming an object the commit leaves alone still commits, even

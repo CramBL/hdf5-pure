@@ -6,18 +6,14 @@ use std::sync::Mutex;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_core::__private::SuperblockExt;
-use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DatatypeByteOrder;
 use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::FileSpaceInfo;
-use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::FixedPointType;
 use hdf5_pure_core::FloatingPointType;
-use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::RelativeAddress;
@@ -34,14 +30,11 @@ use hdf5_pure_metadata::__private::superblock;
 use hdf5_pure_space::__private::Extent as FreeExtent;
 use hdf5_pure_space::__private::FreeClass;
 use hdf5_pure_space::__private::PageType;
-use test_util::disk_log::DiskOp;
 use test_util::object_header::v2;
 use test_util::object_header::v2::HeaderFlags;
 use test_util::object_header::{Message, MessageFlags as FixtureFlags, MessageType as FixtureType};
-use test_util_hdf5::file_space;
 
 use crate::ContiguousStorage;
-use crate::FileBuilder;
 use crate::FileLocking;
 use crate::Layout;
 use crate::PersistedFreeSpacePolicy;
@@ -50,14 +43,12 @@ use crate::edit::WriteEngine;
 use crate::edit::append::{AppendBuilder, AppendTarget};
 use crate::edit::object_header;
 use crate::edit::reclaim;
-use crate::edit::reclaim::ObjectStorageKind;
 use crate::error::Error;
 use crate::error::FormatError;
 use crate::file_writer::OFFSET_WIDTH;
 use crate::free_space_manager;
 use crate::free_space_manager::EncodedManager;
 use crate::image::CountingImage;
-use crate::image::WriteBuffering;
 use crate::object_path::ObjectPath;
 use crate::object_path::ObjectPathBuf;
 use crate::reader::File;
@@ -147,120 +138,6 @@ pub(super) fn decode_manager_sections(
     }
     sections.sort_unstable_by_key(|section| section.start());
     (sections, used)
-}
-
-/// Creates, appends, and reopens finite datasets beside variable-length datasets and attributes.
-///
-/// Checks recorded widths, unchanged heap bytes, values, and a complete set of reachable
-/// collections. Reusable space must be disjoint from every original heap collection. Returns
-/// after releasing all file handles for independent observations.
-pub(in crate::edit) fn append_with_variable_length_siblings(
-    path: &Path,
-    widths: FormatWidths,
-    strategy: FileSpaceStrategy,
-) {
-    let mut builder = FileBuilder::new();
-    builder
-        .with_offset_width(widths.offsets)
-        .with_length_width(widths.lengths)
-        .with_file_space_settings(
-            file_space::build_settings(strategy, |managed| {
-                managed.with_persistence(true).with_threshold(1)
-            })
-            .with_page_size(FileSpacePageSize::try_from(512).unwrap()),
-        );
-    let labels = vec!["alpha".to_string(), String::new(), "ζ".to_string()];
-    builder.set_attr("labels", AttrValue::VarLenStringArray(labels.clone()));
-    for value in 0..9 {
-        builder.set_attr(&format!("number_{value}"), AttrValue::I32(value));
-    }
-    builder
-        .create_dataset("strings")
-        .with_vlen_strings(&["alpha", "", "ζ"]);
-    builder
-        .create_dataset("series")
-        .with_data::<i32>(&[0, 1, 2, 3])
-        .with_chunks(&[4])
-        .with_maxshape(&[MaxExtent::fixed(16).unwrap()])
-        .set_attr("labels", AttrValue::VarLenStringArray(labels.clone()));
-    builder
-        .create_dataset("single")
-        .with_data::<i32>(&[1])
-        .with_chunks(&[4])
-        .with_maxshape(&[MaxExtent::fixed(4).unwrap()]);
-    builder.write(path).unwrap();
-    let original = std::fs::read(path).unwrap();
-    let heap_ranges = test_util::global_heap::collection_ranges(
-        &original,
-        test_util::widths::Widths {
-            offset: usize::from(widths.offsets.get()),
-            length: usize::from(widths.lengths.get()),
-        },
-    );
-    assert!(!heap_ranges.is_empty());
-    let expected_collections = heap_ranges.iter().map(|range| range.start).collect();
-    for iteration in 0..3 {
-        let file = File::open_rw(path).unwrap();
-        let start = 4 + iteration * 4;
-        file.dataset("series")
-            .unwrap()
-            .append(&(start..start + 4).collect::<Vec<i32>>())
-            .unwrap();
-        file.dataset("single")
-            .unwrap()
-            .append(&[iteration + 2])
-            .unwrap();
-        file.commit().unwrap();
-        assert_eq!(
-            file.dataset("series").unwrap().read::<i32>().unwrap(),
-            (0..start + 4).collect::<Vec<i32>>()
-        );
-        assert_eq!(
-            file.dataset("single").unwrap().read::<i32>().unwrap(),
-            (1..iteration + 3).collect::<Vec<i32>>()
-        );
-        assert_eq!(
-            file.dataset("strings").unwrap().read_string().unwrap(),
-            labels
-        );
-        assert_eq!(
-            file.root().attrs().unwrap().remove("labels").unwrap(),
-            AttrValue::VarLenStringArray(labels.clone())
-        );
-        assert_eq!(
-            file.dataset("series")
-                .unwrap()
-                .attrs()
-                .unwrap()
-                .remove("labels")
-                .unwrap(),
-            AttrValue::VarLenStringArray(labels.clone())
-        );
-        file.close().unwrap();
-        let current = std::fs::read(path).unwrap();
-        assert_eq!(
-            &current[9..11],
-            &[widths.offsets.get(), widths.lengths.get()]
-        );
-        for range in &heap_ranges {
-            let start = usize::try_from(range.start).unwrap();
-            let end = usize::try_from(range.end).unwrap();
-            assert_eq!(&current[start..end], &original[start..end]);
-        }
-        let engine = open_engine(path);
-        let live = engine.global_heap_liveness().unwrap();
-        assert!(live.analysis_complete);
-        assert_eq!(live.referenced_collections, expected_collections);
-        let reusable = engine.storage_snapshot();
-        for free in reusable.reusable_free_space {
-            assert!(
-                heap_ranges
-                    .iter()
-                    .all(|heap| free.0 + free.1 <= heap.start || heap.end <= free.0)
-            );
-        }
-        drop(engine);
-    }
 }
 
 impl SpaceOwnership {
@@ -460,11 +337,18 @@ pub(in crate::edit) fn assert_huge_subtree_reclaimed(path: &Path) {
         );
     }
 
-    let mut own_storage = Vec::new();
-    assert_eq!(
-        session.collect_object_storage(ObjectId::new(PhysicalAddress::new(addr)), &mut own_storage),
-        Some(ObjectStorageKind::Group)
-    );
+    let chunks = crate::edit::object_header::read_header_chunks(
+        &session.image(),
+        PhysicalAddress::new(addr),
+        session.address_map(),
+        session.widths(),
+    )
+    .unwrap();
+    let group_region = chunks.to_region(session.widths()).unwrap();
+    let dying_group = session
+        .collect_dying_object_storage(&chunks, &group_region)
+        .unwrap();
+    let mut own_storage = dying_group.spans;
     let mut expected_own = reclaim::meta_spans(header_spans.clone())
         .chain(link_storage.iter().copied())
         .collect::<Vec<_>>();
@@ -482,9 +366,23 @@ pub(in crate::edit) fn assert_huge_subtree_reclaimed(path: &Path) {
         }))
         .collect();
     expected.sort_unstable_by_key(|&(range, _)| range.start());
-    let incoming = session.count_incoming_hard_links().unwrap();
-    let mut planned = Vec::new();
-    incoming.collect_free_spans(ObjectId::new(PhysicalAddress::new(addr)), 0, &mut planned);
+    let mut planned = own_storage;
+    for child in dying_group.child_hard_links {
+        let child_chunks = crate::edit::object_header::read_header_chunks(
+            &session.image(),
+            child,
+            session.address_map(),
+            session.widths(),
+        )
+        .unwrap();
+        let child_region = child_chunks.to_region(session.widths()).unwrap();
+        planned.extend(
+            session
+                .collect_dying_object_storage(&child_chunks, &child_region)
+                .unwrap()
+                .spans,
+        );
+    }
     planned.sort_unstable_by_key(|&(range, _)| range.start());
     assert_eq!(planned, expected);
 
@@ -588,95 +486,6 @@ impl WriteEngine {
             );
         }
     }
-}
-
-/// Checks rollback of writes through two aliases of one data block.
-///
-/// Uses an invalid extension address to provoke [`Error::EditUnsupported`].
-/// Both aliases must retain their original `[1, 2, 3]` values after reopen.
-/// With unbuffered writes, also checks disk-write order and newest-first undo.
-///
-/// # Panics
-///
-/// Panics if setup or reading fails, or rollback observations differ.
-pub(in crate::edit) fn assert_hard_link_undo(path: &Path, buffering: WriteBuffering) {
-    let opened = File::open(path).unwrap();
-    let Layout::Contiguous {
-        storage: ContiguousStorage::Allocated(data_address),
-        size: 12,
-    } = opened.dataset("aa").unwrap().layout().unwrap()
-    else {
-        panic!("expected allocated three-element storage")
-    };
-    drop(opened);
-    let mut s = WriteEngine::open_with_locking(path, FileLocking::Enabled).unwrap();
-    s.set_write_buffering(buffering).unwrap();
-    let mut superblock = s.context.superblock().clone();
-    superblock.set_superblock_extension_address(Some(RelativeAddress::ZERO));
-    let proposed = s.context.propose(superblock).unwrap();
-    s.context.adopt(proposed).unwrap();
-    for (name, data) in [("/aa", [9, 9, 9]), ("/bb", [8, 8, 8])] {
-        s.stage_dataset_write(&ObjectPathBuf::parse(name), {
-            let mut db = crate::type_builders::DatasetBuilder::new("");
-            db.with_data::<i32>(&data);
-            db
-        })
-        .unwrap();
-    }
-    s.copy(
-        &ObjectPathBuf::parse("/aa"),
-        &ObjectPathBuf::parse("/extra"),
-    )
-    .unwrap();
-    test_util::disk_log::start();
-    let error = s.commit().unwrap_err();
-    let operations = test_util::disk_log::take();
-    let Error::EditUnsupported(reason) = error else {
-        panic!("expected unsupported extension header, got {error:?}");
-    };
-    assert_eq!(reason, "an object does not use a version 2 object header");
-    if buffering == WriteBuffering::Unbuffered {
-        let writes = operations
-            .into_iter()
-            .filter_map(|operation| match operation {
-                DiskOp::Write { offset, bytes } if offset == data_address.get() => Some(bytes),
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(
-            writes,
-            [
-                [9i32; 3]
-                    .into_iter()
-                    .flat_map(i32::to_le_bytes)
-                    .collect::<Vec<_>>(),
-                [8i32; 3]
-                    .into_iter()
-                    .flat_map(i32::to_le_bytes)
-                    .collect::<Vec<_>>(),
-                [9i32; 3]
-                    .into_iter()
-                    .flat_map(i32::to_le_bytes)
-                    .collect::<Vec<_>>(),
-                [1i32, 2, 3]
-                    .into_iter()
-                    .flat_map(i32::to_le_bytes)
-                    .collect::<Vec<_>>()
-            ]
-        );
-    }
-    drop(s);
-
-    let f = crate::reader::File::open(path).unwrap();
-    assert_eq!(
-        f.dataset("aa").unwrap().read::<i32>().unwrap(),
-        vec![1, 2, 3],
-        "the block both links share must hold the value it held before"
-    );
-    assert_eq!(
-        f.dataset("bb").unwrap().read::<i32>().unwrap(),
-        vec![1, 2, 3]
-    );
 }
 
 /// Returns persisted sub-page fragments after checking that allocations cannot reuse them.

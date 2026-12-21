@@ -255,11 +255,6 @@ fn a_reused_flat_manager_tail_preserves_its_spare_allocation_across_reopen() {
         let file = open();
         file.root().delete("marker").unwrap();
         file.root().create_group("marker").unwrap();
-        if file.group("legacy_copy").is_ok() {
-            file.root().delete("legacy_copy").unwrap();
-        } else {
-            file.copy("legacy_src", "legacy_copy").unwrap();
-        }
         file.root()
             .set_attr("n", AttrValue::I64(generation))
             .unwrap();

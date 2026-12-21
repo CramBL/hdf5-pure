@@ -10,7 +10,6 @@ use hdf5_pure_core::MessageType;
 use hdf5_pure_core::OffsetWidth;
 #[cfg(test)]
 use hdf5_pure_core::RelativeAddress;
-use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::DecodeFrame;
 use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::DenseLinkPlan;
@@ -20,36 +19,25 @@ use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::GroupInfo as GroupInfoMessage;
 use hdf5_pure_format::__private::GroupLinkStorage;
 use hdf5_pure_format::__private::GroupPhaseChange;
-use hdf5_pure_format::__private::HeaderMessage;
 use hdf5_pure_format::__private::LinkCreationPolicy;
 use hdf5_pure_format::__private::LinkInfoMessage;
 use hdf5_pure_format::__private::LinkMessage;
 use hdf5_pure_format::__private::MessageFlags;
-use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
-use hdf5_pure_format::__private::ObjectReferenceCountMessage;
-use hdf5_pure_format::__private::ShareableMessageType;
 use hdf5_pure_format::__private::SymbolTableMessage;
-use hdf5_pure_format::__private::{
-    LinkMessageView, LinkProjectionError, LinkTargetView, LinkWireError, write,
-};
-use hdf5_pure_metadata::__private::ObjectId;
 use hdf5_pure_metadata::__private::group::v1 as group_v1;
 use hdf5_pure_space::__private::{AllocationClass, ReservationRequest};
 
 use super::WriteEngine;
 use super::block::{BlockRequest, EncodingDependency};
 use super::group_links;
-use super::object_header::reference_count::HeaderCountError;
-use super::object_header::{self, OhRegion, V1_MESSAGE_ALIGNMENT};
+use super::object_header::{OhRegion, V1_MESSAGE_ALIGNMENT};
 use crate::error::Error;
 use crate::error::FormatError;
-use crate::error::OBJECT_HEADER_MESSAGE_MAX;
 use crate::filter_pipeline::FilterPipeline;
 use crate::link_phase_change::{LinkPhaseChange, LinkPhaseChangeExt, LinkStorage};
 use crate::object_path::LinkNameBuf;
 use crate::source::OriginalSource;
-use crate::source::SourceReader;
 
 mod hard_link;
 mod link_patches;
@@ -58,172 +46,6 @@ pub(super) use hard_link::PreparedHardLinkRecord;
 pub(super) use link_patches::LinkPatches;
 
 impl WriteEngine {
-    /// Converts the group whose version 1 object header is at `addr` to a version 2 message
-    /// region.
-    ///
-    /// For a symbol-table group, the region is compact and holds one Link message per symbol
-    /// table entry, hard or soft. For a group that stores its links in Link Info, Group Info, and
-    /// Link messages, the region retains those messages and any Filter Pipeline, see
-    /// [`link_message_region`]. Attribute bodies are copied in both cases, with shared-message
-    /// references re-encoded. Other messages, including the symbol table, are omitted.
-    ///
-    /// Appends an Object Reference Count message for a non-one prefix count unless the source
-    /// header also contains a count message. Leaves a prefix count of one implicit.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::EditUnsupported`] if the object is a dataset, the header contains
-    /// Attribute Info, the header stores a symbol table beside link storage messages, the links
-    /// or their storage messages are inconsistent or cannot be reproduced, or an attribute is
-    /// too large or has flags the conversion cannot preserve. Returns
-    /// [`FormatError::PathNotFound`] if the object is not a group. Returns
-    /// parsing and source-read errors as reported by the group, object-header, heap, and index
-    /// readers.
-    pub(super) fn reconstruct_v1_group(&self, addr: ObjectId) -> Result<GroupInfo, Error> {
-        let base = self.context.address_map();
-        let oh = hdf5_pure_metadata::__private::object_header::parse_from_source(
-            &SourceReader::new(&self.image()),
-            AccessMode::ReadWrite,
-            addr.header_address().get(),
-            self.context.widths(),
-            base.effective_base(),
-        )?;
-        if oh.has_message(MessageType::DATA_LAYOUT) {
-            return Err(Error::EditUnsupported(
-                "a target path names a dataset, not a group",
-            ));
-        }
-        if !oh.is_group() {
-            return Err(
-                FormatError::PathNotFound(String::from("object header is not a group")).into(),
-            );
-        }
-        if oh.has_message(MessageType::ATTRIBUTE_INFO) {
-            return Err(Error::EditUnsupported(
-                "a version 1 group's Attribute Info message cannot be preserved by conversion",
-            ));
-        }
-        let mut region = match oh
-            .message_bodies()
-            .find(|(m, _)| m.msg_type == MessageType::SYMBOL_TABLE)
-        {
-            Some((_, body)) => {
-                if oh
-                    .messages
-                    .iter()
-                    .any(|m| is_link_storage_message(m.msg_type))
-                {
-                    return Err(Error::EditUnsupported(
-                        "a group mixes symbol-table storage with modern link storage",
-                    ));
-                }
-                self.symbol_table_region(
-                    &body
-                        .decode::<SymbolTableMessage>(self.context.widths().offsets)?
-                        .into_value(),
-                )?
-            }
-            None => link_message_region(&oh, self.context.widths())?,
-        };
-        for m in &oh.messages {
-            if m.msg_type == MessageType::ATTRIBUTE {
-                if m.data.len() > OBJECT_HEADER_MESSAGE_MAX {
-                    return Err(Error::EditUnsupported(
-                        "a v0/v1 group attribute is too large to convert in place",
-                    ));
-                }
-                if !m.flags.difference(MessageFlags::SHARED).is_empty() {
-                    // The conversion supports only the shared flag.
-                    return Err(Error::EditUnsupported(
-                        "a v0/v1 group attribute message carries an object-header flag this \
-                         conversion cannot reproduce",
-                    ));
-                }
-                if m.flags.is_shared() {
-                    // Re-encode the reference for the version 2 header before writing its record.
-                    region.push_shared_record(
-                        ShareableMessageType::Attribute,
-                        MessageFlags::NONE,
-                        0,
-                        object_header::modernize_shared_reference(&m.data, self.context.widths())?,
-                    )?;
-                    continue;
-                }
-                // Preserve the attribute body in the new record layout.
-                region.push_raw_record(MessageType::ATTRIBUTE, MessageFlags::NONE, 0, &m.data)?;
-            }
-        }
-        region.preserve_v1_count(&oh)?;
-        let links = group_links::inspect(&self.opened_source(), self.context.widths(), &region)?;
-        Ok(GroupInfo { region, links })
-    }
-    /// Reads a group's message region and compact or dense links.
-    ///
-    /// Converts a symbol-table group through [`Self::reconstruct_v1_group`]. For a version 2
-    /// header, retains encoded names and targets, collects continuation chunks, and appends a
-    /// Group Info message if one is absent.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::EditUnsupported`] if the object is a dataset, a version 1 header contains
-    /// Attribute Info, link metadata is inconsistent or unsupported, or a version 2 header has no
-    /// Link Info message. Dense storage is limited to unfiltered managed objects with seven-byte
-    /// heap IDs and encoded links of at most 4096 bytes. Returns parsing and source-read errors
-    /// from the object header, heap, and index readers.
-    pub(super) fn inspect_group(&self, addr: ObjectId) -> Result<GroupInfo, Error> {
-        let sig = self
-            .image()
-            .read_metadata_at(addr.header_address().get(), 4);
-        if sig.as_deref() != Ok(&b"OHDR"[..]) {
-            return self.reconstruct_v1_group(addr);
-        }
-        let mut region = Self::gather_oh_messages(
-            &self.image(),
-            addr.header_address(),
-            self.context.address_map(),
-            self.context.widths(),
-        )?;
-        let links = group_links::inspect(&self.opened_source(), self.context.widths(), &region)?;
-        ensure_group_info(&mut region)?;
-        Ok(GroupInfo { region, links })
-    }
-
-    /// Returns a compact-link region with one Link message per entry of the version 1 group
-    /// `symbol_table` describes.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::EditUnsupported`] if a link cannot be reproduced as a Link message, and
-    /// the parsing and source-read errors of the group readers.
-    fn symbol_table_region(&self, symbol_table: &SymbolTableMessage) -> Result<OhRegion, Error> {
-        let widths = self.context.widths();
-        let k = group_v1::group_leaf_node_k(self.context.superblock());
-        let source = self.opened_source();
-        let physical = source.physical_view();
-        let links = match physical.resident() {
-            Some(bytes) => {
-                group_v1::resolve_v1_group_links_from_bytes(bytes, symbol_table, widths, k)
-            }
-            None => group_v1::resolve_v1_group_links(physical, symbol_table, k),
-        }
-        .map_err(group_links::storage_error)?;
-        let mut region = fresh_group_region(widths)?;
-        for link in links {
-            let link = link
-                .encoding(widths.offsets)
-                .map_err(group_links::storage_error)?;
-            region
-                .push_message(link, MessageFlags::NONE, 0)
-                .map_err(|error| match error {
-                    FormatError::ObjectHeaderMessageTooLarge { .. } => Error::EditUnsupported(
-                        "a version 1 group's link is too large to convert in place",
-                    ),
-                    error => error.into(),
-                })?;
-        }
-        Ok(region)
-    }
-
     pub(super) fn convert_symbol_table_region(
         &self,
         original_region: &OhRegion,
@@ -594,106 +416,6 @@ pub(super) fn fresh_group_region(widths: FormatWidths) -> Result<OhRegion, Forma
     Ok(region)
 }
 
-/// Returns a region with the link storage messages of the version 1 header `object_header`, and a
-/// Group Info message if the header has none.
-///
-/// Retains Link Info, Group Info, Link, and Filter Pipeline messages with their types and flags.
-/// Parses and serializes Filter Pipeline bodies to remove header padding. Removes padding from
-/// the other bodies through [`unpadded_body`].
-///
-/// # Errors
-///
-/// Returns [`Error::EditUnsupported`] if a link storage message has a flag other than the
-/// constant flag. Propagates Filter Pipeline parsing and serialization errors, and the errors of
-/// [`unpadded_body`] and [`ensure_group_info`].
-pub(super) fn link_message_region(
-    object_header: &ObjectHeader,
-    widths: FormatWidths,
-) -> Result<OhRegion, Error> {
-    let mut region = OhRegion::empty(
-        widths,
-        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
-    );
-    for (message, body) in object_header
-        .message_bodies()
-        .filter(|(m, _)| is_link_storage_message(m.msg_type))
-    {
-        if !message.flags.difference(MessageFlags::CONSTANT).is_empty() {
-            return Err(Error::EditUnsupported(
-                "a group's link metadata has object-header flags this editor cannot reproduce",
-            ));
-        }
-        if message.msg_type == MessageType::FILTER_PIPELINE {
-            let pipeline = body.decode::<FilterPipeline>(())?.into_value();
-            region.push_message(
-                write::FilterPipeline::from_pipeline(&pipeline),
-                message.flags,
-                0,
-            )?;
-            continue;
-        }
-        let body = unpadded_body(message, widths.offsets)?;
-        region.push_raw_record(message.msg_type, message.flags, 0, body)?;
-    }
-    ensure_group_info(&mut region)?;
-    Ok(region)
-}
-
-/// Returns the body of the link storage message `message` without its trailing padding.
-///
-/// In a version 1 object header, each message body is padded to a multiple of eight bytes and the
-/// padding is included in the message size, as defined in "Version 1 Data Object Header Prefix"
-/// of the [format specification, version 4.0][spec]. The length of the body is read from the
-/// message's own fields.
-/// For a Link message, the reader retains the parsed extent and checks that the editor supports
-/// its target kind before returning the body.
-///
-/// # Errors
-///
-/// Returns [`Error::EditUnsupported`] for a user-defined link or other link metadata the editor
-/// cannot reproduce. Returns the parse errors of the Link Info, Group Info, or Link message,
-/// and [`FormatError::Internal`] for any other message type.
-///
-/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_prefix_one
-fn unpadded_body(message: &HeaderMessage, offset_width: OffsetWidth) -> Result<&[u8], Error> {
-    let data = message.data.as_slice();
-    let len = match message.msg_type {
-        MessageType::LINK_INFO => LinkInfoMessage::decode_prefix(data, offset_width)?.consumed(),
-        MessageType::GROUP_INFO => GroupInfoMessage::decode_prefix(data, ())
-            .map_err(group_links::group_info_error)?
-            .consumed(),
-        MessageType::LINK => {
-            let parsed = LinkMessageView::decode_prefix(data, offset_width)
-                .map_err(|error| group_links::storage_error(LinkWireError::from(error)))?;
-            if let LinkTargetView::UserDefined { kind, .. } = parsed.value().target() {
-                return Err(group_links::storage_error(
-                    LinkProjectionError::UnsupportedKind(kind),
-                ));
-            }
-            parsed.consumed()
-        }
-        _ => {
-            return Err(FormatError::Internal(
-                "only link storage messages have their padding removed".into(),
-            )
-            .into());
-        }
-    };
-    Ok(data.get(..len).ok_or_else(|| {
-        FormatError::Internal("a parsed link storage message is longer than its body".into())
-    })?)
-}
-
-fn is_link_storage_message(msg_type: MessageType) -> bool {
-    matches!(
-        msg_type,
-        MessageType::LINK_INFO
-            | MessageType::GROUP_INFO
-            | MessageType::LINK
-            | MessageType::FILTER_PIPELINE
-    )
-}
-
 /// Appends a minimal Group Info message if one is absent.
 ///
 /// # Errors
@@ -898,42 +620,6 @@ impl OhRegion {
         Ok(())
     }
 
-    /// Appends a count record for a supported non-one version 1 prefix count.
-    ///
-    /// The caller passes a region reconstructed from `header` without count records. Leaves the
-    /// region unchanged if the prefix count is absent or one, or if the source header contains
-    /// a count message beside its prefix count.
-    ///
-    /// # Errors
-    ///
-    /// Returns framing errors from the owned count projection, or [`FormatError::Internal`] if
-    /// the reconstructed region contains ambiguous or unsupported count records.
-    fn preserve_v1_count(&mut self, header: &ObjectHeader) -> Result<(), Error> {
-        let Some(count) = header
-            .reference_count
-            .filter(|count| *count != ObjectReferenceCountMessage::IMPLICIT_ONE.count())
-        else {
-            return Ok(());
-        };
-        if header
-            .messages
-            .iter()
-            .any(|message| message.msg_type == MessageType::OBJECT_REFERENCE_COUNT)
-        {
-            return Ok(());
-        }
-        let projection = self
-            .reference_count_mut()
-            .map_err(HeaderCountError::into_reconstructed_group_error)?;
-        debug_assert_eq!(
-            projection.count(),
-            ObjectReferenceCountMessage::IMPLICIT_ONE.count()
-        );
-        projection
-            .set(count)
-            .map_err(HeaderCountError::into_reconstructed_group_error)
-    }
-
     /// Replaces the first Link Info body, preserving the record's flags and creation index.
     ///
     /// # Errors
@@ -959,19 +645,6 @@ impl OhRegion {
     }
 }
 
-impl HeaderCountError {
-    /// Maps unusable reconstructed counts to an internal error, preserving framing errors.
-    fn into_reconstructed_group_error(self) -> Error {
-        match self {
-            Self::Framing(error) => error.into(),
-            Self::Ambiguous | Self::Unsupported(_) => FormatError::Internal(
-                "a reconstructed version 1 group contains unsupported count records".into(),
-            )
-            .into(),
-        }
-    }
-}
-
 #[cfg(test)]
 #[cfg(feature = "std")]
 mod tests {
@@ -994,9 +667,6 @@ mod tests {
     use crate::file_writer;
     use crate::link_phase_change::LinkPhaseChangeExt;
     use crate::object_path::LinkNameBuf;
-
-    mod link_messages;
-    mod reference_count;
 
     #[test]
     fn link_creation_order_rejects_reserved_link_info_flags() {

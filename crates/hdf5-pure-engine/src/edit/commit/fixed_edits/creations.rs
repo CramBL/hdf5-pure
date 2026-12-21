@@ -7,8 +7,8 @@ use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_metadata::__private::ObjectId;
 use hdf5_pure_metadata::__private::group::v2 as group_v2;
 
+use super::InvalidatedAddresses;
 use crate::edit::attributes::{self, AttrOp, EditedAttrs};
-use crate::edit::commit::plan::{InvalidatedAddresses, PreparedReference, ReferenceTarget};
 use crate::edit::copy::CopyTree;
 use crate::edit::dataset::FlatDataset;
 use crate::edit::group::{self, LinkCreationOrder, PreparedHardLinkRecord};
@@ -18,6 +18,17 @@ use crate::error::{Error, FormatError};
 use crate::object_path::{LinkNameBuf, ObjectPathBuf};
 use crate::source::OriginalSource;
 use crate::type_builders::{self, ObjectRefTarget};
+
+pub(super) struct PreparedReference {
+    pub(super) byte_offset: usize,
+    pub(super) target: ReferenceTarget,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub(in crate::edit) enum ReferenceTarget {
+    Existing(RelativeAddress),
+    Placed(ObjectPathBuf),
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct DatasetId {
@@ -350,7 +361,7 @@ impl PlannedCreations {
             if let Some(copies) = copies_by_parent.remove(&key) {
                 for (dst_path, copy_id) in copies {
                     let tree = copy_payloads.take(copy_id)?;
-                    let root_id = engine.write_copy_subtree_fixed(&tree, timestamp_update)?;
+                    let root_id = engine.write_copy_subtree(&tree, timestamp_update)?;
                     placed_paths.insert(dst_path, root_id);
                 }
             }
@@ -431,7 +442,7 @@ impl PlannedCreations {
     reason = "borrows independent Phase 0 planning sets without allocating a wrapper struct per \
               reference entry"
 )]
-fn resolve_fixed_reference_target(
+pub(in crate::edit) fn resolve_fixed_reference_target(
     target: &ObjectRefTarget,
     prior_paths: &BTreeSet<ObjectPathBuf>,
     fixed_prior_groups: &BTreeSet<ObjectPathBuf>,

@@ -16,25 +16,27 @@ use hdf5_pure_format::__private::{
     DataLayout, DataLayoutInspection, DataspaceRecord, FormatWidths, LayoutVersion, MessageFlags,
     OwnedLinkTarget, SymbolTableEntry, write,
 };
+use hdf5_pure_metadata::__private::AddressMap;
 use hdf5_pure_metadata::__private::ObjectId;
 use hdf5_pure_metadata::__private::chunk_index::ChunkInfo;
 use hdf5_pure_metadata::__private::group::v1::{self as group_v1, LocatedSymbolTableEntry};
 use hdf5_pure_metadata::__private::group::v2 as group_v2;
 use hdf5_pure_space::__private::{AllocationClass, FreeClass, PageType};
 
+#[cfg(test)]
+pub(in crate::edit) use self::creations::ReferenceTarget;
 use self::creations::{
     CopyId, CopyPayloads, CreationPlanInputs, DatasetPayloads, PlannedCopy, PlannedCreations,
 };
-use self::deletions::{DeletionWorklistOutcome, PlannedDeletions};
+use self::deletions::PlannedDeletions;
 use super::fixed_header::{FixedHeaderPhaseOne, FixedHeaderSwitches, LiveWrite, SwitchStage};
-use super::plan::{InvalidatedAddresses, OverwriteId, OverwritePayloads};
 use crate::chunked_write::ChunkedLayout;
 use crate::dataset_request::ValueOverwrite;
 use crate::edit::attributes::{self, AttrOp, EditedAttrs};
 use crate::edit::copy::{self, CopyTree};
 use crate::edit::dataset::{
     self, AppendHeaderInspection, AppendIndex, ChunkedAppendEncoder, ChunkedOverwrite,
-    OverwriteHeaderInspection, OverwriteLayout,
+    OverwriteBytes, OverwriteHeaderInspection, OverwriteLayout,
 };
 use crate::edit::group::{
     self, ConvertedSymbolTableGroup, GroupInfo, LinkCreationOrder, LinkPatches,
@@ -52,24 +54,86 @@ use crate::edit::object_header::fixed_v2_counts::{
 };
 use crate::edit::object_header::{self, ObjectHeaderChunks, OhRegion, TimestampUpdate};
 use crate::edit::staging::{StagedEdits, StagedFixedPayloads};
-use crate::edit::{AppendBuilder, WriteEngine};
+use crate::edit::{
+    AppendBuilder, REFERENCE_INTO_RECLAIMED_SPACE, REFERENCE_TO_A_MOVED_OBJECT, UNDEF, WriteEngine,
+};
 use crate::error::{Error, FormatError};
 use crate::object_path::{LinkNameBuf, ObjectPathBuf};
 use crate::source::{OpenedSource, OriginalSource, Source};
 
+#[cfg(test)]
+pub(in crate::edit) mod creations;
+#[cfg(not(test))]
 mod creations;
 #[cfg(test)]
-pub(super) mod deletions;
+pub(in crate::edit) mod deletions;
 #[cfg(not(test))]
 mod deletions;
 mod replacement;
 
-pub(super) enum FixedEditRouting {
-    FallbackToLegacy,
-    FixedHeader(Box<FixedHeaderEditPlan>),
+pub(in crate::edit) struct OverwritePayloads {
+    writes: Vec<(ObjectPathBuf, ValueOverwrite)>,
 }
 
-/// Prepared fixed-header updates, creations, deletions, and relocations for one commit.
+impl OverwritePayloads {
+    pub(super) fn new(writes: Vec<(ObjectPathBuf, ValueOverwrite)>) -> Self {
+        Self { writes }
+    }
+
+    pub(in crate::edit) fn take(&mut self, id: OverwriteId) -> OverwriteBytes {
+        let (path, values) = self
+            .writes
+            .get_mut(id.index)
+            .expect("a prepared overwrite belongs to its staged set");
+        let (raw, staging) = values.take_payload();
+        OverwriteBytes::new(
+            raw,
+            staging,
+            core::mem::replace(path, ObjectPathBuf::root()),
+        )
+    }
+}
+
+pub(in crate::edit) struct OverwriteId {
+    index: usize,
+}
+
+impl OverwriteId {
+    pub(super) const fn new(index: usize) -> Self {
+        Self { index }
+    }
+}
+
+pub(in crate::edit) struct InvalidatedAddresses {
+    pub(in crate::edit) removed: Vec<FileRange>,
+    pub(in crate::edit) moved: Vec<PhysicalAddress>,
+    pub(in crate::edit) base: AddressMap,
+}
+
+impl InvalidatedAddresses {
+    pub(in crate::edit) fn is_empty(&self) -> bool {
+        self.removed.is_empty() && self.moved.is_empty()
+    }
+
+    pub(in crate::edit) fn refusal(&self, stored: RelativeAddress) -> Option<&'static str> {
+        if stored.get() == 0 || stored.get() == UNDEF {
+            return None;
+        }
+        let abs = self.base.to_physical(stored).ok()?;
+        if self
+            .removed
+            .iter()
+            .any(|range| range.start() <= abs && abs < range.end())
+        {
+            return Some(REFERENCE_INTO_RECLAIMED_SPACE);
+        }
+        if self.moved.contains(&abs) {
+            return Some(REFERENCE_TO_A_MOVED_OBJECT);
+        }
+        None
+    }
+}
+
 pub(super) struct FixedHeaderEditPlan {
     timestamp_update: TimestampUpdate,
     invalidates_heap_provenance: bool,
@@ -627,18 +691,7 @@ struct GroupedStagedOps<'a> {
 }
 
 impl WriteEngine {
-    /// Plans staged edits over version 2 object headers and routes fallback cases to legacy commit.
-    pub(super) fn plan_fixed_header_edits(&self) -> Result<FixedEditRouting, Error> {
-        if self.fresh_page_boundary.is_some()
-            && (!self.staged.groups().is_empty()
-                || !self.staged.datasets().is_empty()
-                || !self.staged.deletes().is_empty()
-                || !self.staged.copies().is_empty()
-                || !self.staged.cross_copies().is_empty())
-        {
-            return Ok(FixedEditRouting::FallbackToLegacy);
-        }
-
+    pub(super) fn plan_fixed_header_edits(&self) -> Result<FixedHeaderEditPlan, Error> {
         self.check_libver_admits(self.staged.datasets().iter().map(|(_, fd)| fd))?;
 
         let widths = self.context.widths();
@@ -674,9 +727,7 @@ impl WriteEngine {
                 if group_ops.deleted_leaves.is_empty() {
                     continue;
                 }
-                let Some(chunks) = self.read_fixed_chunks_or_fallback(group_addr)? else {
-                    return Ok(FixedEditRouting::FallbackToLegacy);
-                };
+                let chunks = self.read_fixed_header_chunks(group_addr)?;
                 let (region, links, symbol_table_storage) = if chunks.has_symbol_table()? {
                     require_single_link_for_symbol_table_conversion(
                         &chunks,
@@ -726,7 +777,7 @@ impl WriteEngine {
                 dying_objects,
                 dying_spans: mut dying_spans_for_deletes,
                 surviving_decrements,
-            } = match deletions::plan_deleted_subtrees(
+            } = deletions::plan_deleted_subtrees(
                 self,
                 root_addr,
                 &initial_targets,
@@ -746,12 +797,7 @@ impl WriteEngine {
                                 .and_then(|ops| ops.cached_chunks.as_ref())
                         })
                 },
-            )? {
-                DeletionWorklistOutcome::FallbackToLegacy => {
-                    return Ok(FixedEditRouting::FallbackToLegacy);
-                }
-                DeletionWorklistOutcome::Planned(planned) => planned,
-            };
+            )?;
 
             if !invalidates_heap_provenance
                 && !self.vl_overwrite_heaps.is_empty()
@@ -836,9 +882,7 @@ impl WriteEngine {
             } else if let Some(non_group_ops) = existing_non_groups.get_mut(&target_addr) {
                 add_reference_increment(&mut non_group_ops.increment, increment)?;
             } else {
-                let Some(chunks) = self.read_fixed_chunks_or_fallback(target_addr)? else {
-                    return Ok(FixedEditRouting::FallbackToLegacy);
-                };
+                let chunks = self.read_fixed_header_chunks(target_addr)?;
                 if chunks.describes_group()? {
                     let group_ops = existing_groups.entry(target_addr).or_default();
                     add_reference_increment(&mut group_ops.increment, increment)?;
@@ -858,10 +902,7 @@ impl WriteEngine {
         for (addr, mut ops) in existing_non_groups {
             let chunks = match ops.cached_chunks.take() {
                 Some(chunks) => chunks,
-                None => match self.read_fixed_chunks_or_fallback(addr)? {
-                    Some(chunks) => chunks,
-                    None => return Ok(FixedEditRouting::FallbackToLegacy),
-                },
+                None => self.read_fixed_header_chunks(addr)?,
             };
             if ops.dataset_ops.is_empty() && chunks.describes_group()? {
                 let group_ops = existing_groups.entry(addr).or_default();
@@ -882,7 +923,7 @@ impl WriteEngine {
             }
             modified_existing_paths.extend(ops.paths.iter().cloned());
             relocation_state.planned_objects.insert(addr);
-            let Some(update) = self.plan_existing_non_group(
+            if let Some(update) = self.plan_existing_non_group(
                 addr,
                 chunks,
                 ops,
@@ -894,25 +935,18 @@ impl WriteEngine {
                 &mut removed,
                 &mut relocated_and_dying_addresses,
                 &mut edited_fixed_addresses,
-            )?
-            else {
-                return Ok(FixedEditRouting::FallbackToLegacy);
-            };
-            if let Some(update) = update {
+            )? {
                 non_group_objects.push(update);
             }
         }
 
-        let Some(relocation_ranks) = self.discover_undersized_group_relocation_ranks(
+        let relocation_ranks = self.discover_undersized_group_relocation_ranks(
             root_addr,
             &opened,
             &mut existing_groups,
             &mut path_addresses,
             &mut relocation_state,
-        )?
-        else {
-            return Ok(FixedEditRouting::FallbackToLegacy);
-        };
+        )?;
 
         let mut planned_existing_groups = Vec::with_capacity(existing_groups.len());
         let mut scratch_pad_clears = Vec::new();
@@ -936,13 +970,10 @@ impl WriteEngine {
                 Some(chunks) => chunks,
                 None => match relocation_state.discovered_chunks.remove(&next_addr) {
                     Some(chunks) => chunks,
-                    None => match self.read_fixed_chunks_or_fallback(next_addr)? {
-                        Some(chunks) => chunks,
-                        None => return Ok(FixedEditRouting::FallbackToLegacy),
-                    },
+                    None => self.read_fixed_header_chunks(next_addr)?,
                 },
             };
-            let Some(planned_group) = self.plan_existing_group(
+            if let Some(planned_group) = self.plan_existing_group(
                 next_addr,
                 root_addr,
                 chunks,
@@ -956,11 +987,7 @@ impl WriteEngine {
                 &mut removed,
                 &mut relocated_and_dying_addresses,
                 &mut edited_fixed_addresses,
-            )?
-            else {
-                return Ok(FixedEditRouting::FallbackToLegacy);
-            };
-            if let Some(planned_group) = planned_group {
+            )? {
                 planned_existing_groups.push(planned_group);
             }
         }
@@ -996,10 +1023,6 @@ impl WriteEngine {
                 }
                 PlannedObjectUpdate::DataOnly { .. } | PlannedObjectUpdate::ReadyHeader { .. } => {}
             }
-        }
-
-        if !relocating_existing_paths.is_empty() && self.fresh_page_boundary.is_some() {
-            return Ok(FixedEditRouting::FallbackToLegacy);
         }
 
         let creations = PlannedCreations::plan(
@@ -1038,19 +1061,17 @@ impl WriteEngine {
         invalidated.moved.extend(edited_fixed_addresses);
         self.screen_shared_message_index(&invalidated)?;
 
-        Ok(FixedEditRouting::FixedHeader(Box::new(
-            FixedHeaderEditPlan {
-                timestamp_update,
-                invalidates_heap_provenance,
-                retired_vl_paths,
-                scratch_pad_clears,
-                creations,
-                same_file_copies,
-                non_group_objects,
-                existing_groups: planned_existing_groups,
-                dying_spans,
-            },
-        )))
+        Ok(FixedHeaderEditPlan {
+            timestamp_update,
+            invalidates_heap_provenance,
+            retired_vl_paths,
+            scratch_pad_clears,
+            creations,
+            same_file_copies,
+            non_group_objects,
+            existing_groups: planned_existing_groups,
+            dying_spans,
+        })
     }
 
     /// Applies a planned fixed-header commit in ordered phases.
@@ -1151,24 +1172,13 @@ impl WriteEngine {
         })
     }
 
-    fn read_fixed_chunks_or_fallback(
-        &self,
-        addr: PhysicalAddress,
-    ) -> Result<Option<ObjectHeaderChunks>, Error> {
-        match object_header::read_header_chunks(
+    fn read_fixed_header_chunks(&self, addr: PhysicalAddress) -> Result<ObjectHeaderChunks, Error> {
+        object_header::read_header_chunks(
             &self.image(),
             addr,
             self.context.address_map(),
             self.context.widths(),
-        ) {
-            Ok(chunks) => Ok(Some(chunks)),
-            Err(Error::EditUnsupported(reason))
-                if reason == object_header::VERSION_TWO_REQUIRED =>
-            {
-                Ok(None)
-            }
-            Err(error) => Err(error),
-        }
+        )
     }
 
     #[allow(
@@ -1189,7 +1199,7 @@ impl WriteEngine {
         removed: &mut Vec<FileRange>,
         relocated_and_dying_addresses: &mut Vec<PhysicalAddress>,
         edited_fixed_addresses: &mut Vec<PhysicalAddress>,
-    ) -> Result<Option<Option<PlannedObjectUpdate>>, Error> {
+    ) -> Result<Option<PlannedObjectUpdate>, Error> {
         let widths = self.context.widths();
         let original_region = chunks.to_region(widths)?;
         let retention = anchor_retention_for_region(&original_region, widths);
@@ -1231,7 +1241,7 @@ impl WriteEngine {
         let needs_stage_3b_header = edited_attrs.is_some() || layout_changes || timestamps_change;
 
         if !needs_stage_3b_header && ops.increment == 0 && ops.decrement == 0 {
-            return Ok(Some(match planned_write {
+            return Ok(match planned_write {
                 PlannedDatasetWrite::ContiguousInPlace(write) => {
                     Some(PlannedObjectUpdate::DataOnly {
                         write,
@@ -1239,7 +1249,7 @@ impl WriteEngine {
                     })
                 }
                 _ => None,
-            }));
+            });
         }
 
         if !needs_stage_3b_header && (ops.increment > 0 || ops.decrement > 0) {
@@ -1265,7 +1275,7 @@ impl WriteEngine {
             };
             revision.extend_superseded_header_spans(removed);
             edited_fixed_addresses.push(addr);
-            return Ok(Some(Some(match planned_write {
+            return Ok(Some(match planned_write {
                 PlannedDatasetWrite::ContiguousInPlace(write) => PlannedObjectUpdate::DataOnly {
                     write,
                     decrement_revision: Some(revision),
@@ -1275,7 +1285,7 @@ impl WriteEngine {
                     contiguous_write: None,
                     old_dense_spans: Vec::new(),
                 },
-            })));
+            }));
         }
 
         let mut ready_contiguous = None;
@@ -1367,14 +1377,14 @@ impl WriteEngine {
                 Some(revision) => {
                     revision.extend_superseded_header_spans(removed);
                     edited_fixed_addresses.push(addr);
-                    Ok(Some(Some(PlannedObjectUpdate::ReadyHeader {
+                    Ok(Some(PlannedObjectUpdate::ReadyHeader {
                         revision,
                         contiguous_write: ready_contiguous,
                         old_dense_spans,
-                    })))
+                    }))
                 }
                 None => {
-                    let Some(path) = self.register_undersized_non_root_relocation(
+                    let path = self.register_undersized_non_root_relocation(
                         addr,
                         &chunks,
                         &ops.paths,
@@ -1386,12 +1396,9 @@ impl WriteEngine {
                         relocation_state,
                         removed,
                         relocated_and_dying_addresses,
-                    )?
-                    else {
-                        return Ok(None);
-                    };
+                    )?;
                     let old_header_spans = chunks.spans();
-                    Ok(Some(Some(PlannedObjectUpdate::RelocateReady(Box::new(
+                    Ok(Some(PlannedObjectUpdate::RelocateReady(Box::new(
                         RelocateReadyObject {
                             path,
                             region: base_region,
@@ -1399,7 +1406,7 @@ impl WriteEngine {
                             contiguous_write: ready_contiguous,
                             old_dense_spans,
                         },
-                    )))))
+                    ))))
                 }
             }
         } else {
@@ -1461,25 +1468,19 @@ impl WriteEngine {
                     edited_fixed_addresses.push(addr);
                     None
                 }
-                None => {
-                    let Some(path) = self.register_undersized_non_root_relocation(
-                        addr,
-                        &chunks,
-                        &ops.paths,
-                        ops.increment,
-                        ops.decrement,
-                        opened,
-                        existing_groups,
-                        path_addresses,
-                        relocation_state,
-                        removed,
-                        relocated_and_dying_addresses,
-                    )?
-                    else {
-                        return Ok(None);
-                    };
-                    Some(path)
-                }
+                None => Some(self.register_undersized_non_root_relocation(
+                    addr,
+                    &chunks,
+                    &ops.paths,
+                    ops.increment,
+                    ops.decrement,
+                    opened,
+                    existing_groups,
+                    path_addresses,
+                    relocation_state,
+                    removed,
+                    relocated_and_dying_addresses,
+                )?),
             };
 
             let final_write = match (deferred_write, ready_contiguous) {
@@ -1488,7 +1489,7 @@ impl WriteEngine {
                 }
                 (deferred, _) => deferred,
             };
-            Ok(Some(Some(PlannedObjectUpdate::NeedsPlacement(Box::new(
+            Ok(Some(PlannedObjectUpdate::NeedsPlacement(Box::new(
                 NeedsPlacementUpdate {
                     chunks,
                     base_region,
@@ -1501,7 +1502,7 @@ impl WriteEngine {
                     relocate_path,
                     old_dense_spans,
                 },
-            )))))
+            ))))
         }
     }
 
@@ -1525,7 +1526,7 @@ impl WriteEngine {
         removed: &mut Vec<FileRange>,
         relocated_and_dying_addresses: &mut Vec<PhysicalAddress>,
         edited_fixed_addresses: &mut Vec<PhysicalAddress>,
-    ) -> Result<Option<Option<PlannedExistingGroup>>, Error> {
+    ) -> Result<Option<PlannedExistingGroup>, Error> {
         let has_link_changes = group_ops.has_link_changes();
         let converting_symbol_table = has_link_changes && chunks.has_symbol_table()?;
         if converting_symbol_table {
@@ -1636,7 +1637,7 @@ impl WriteEngine {
         let needs_link_or_attr_switch = has_link_changes || has_attr_edits;
 
         if !needs_link_or_attr_switch && group_ops.increment == 0 && group_ops.decrement == 0 {
-            return Ok(Some(None));
+            return Ok(None);
         }
 
         if !has_link_changes && attrs_need_placement.is_none() {
@@ -1667,10 +1668,10 @@ impl WriteEngine {
                 Some(revision) => {
                     revision.extend_superseded_header_spans(removed);
                     edited_fixed_addresses.push(addr);
-                    Ok(Some(Some(PlannedExistingGroup::FixedReady {
+                    Ok(Some(PlannedExistingGroup::FixedReady {
                         revision,
                         old_storage_spans,
-                    })))
+                    }))
                 }
                 None => {
                     let placement = Box::new(ExistingGroupPlacement {
@@ -1702,6 +1703,7 @@ impl WriteEngine {
                         removed,
                         relocated_and_dying_addresses,
                     )
+                    .map(Some)
                 }
             };
         }
@@ -1827,12 +1829,12 @@ impl WriteEngine {
                 revision.extend_superseded_header_spans(removed);
                 edited_fixed_addresses.push(addr);
                 if !needs_phase_one_placement {
-                    Ok(Some(Some(PlannedExistingGroup::FixedReady {
+                    Ok(Some(PlannedExistingGroup::FixedReady {
                         revision,
                         old_storage_spans,
-                    })))
+                    }))
                 } else {
-                    Ok(Some(Some(PlannedExistingGroup::FixedPlacement(Box::new(
+                    Ok(Some(PlannedExistingGroup::FixedPlacement(Box::new(
                         ExistingGroupPlacement {
                             chunks,
                             region: base_region,
@@ -1847,7 +1849,7 @@ impl WriteEngine {
                             decrement: group_ops.decrement,
                             old_storage_spans,
                         },
-                    )))))
+                    ))))
                 }
             }
             None => {
@@ -1880,6 +1882,7 @@ impl WriteEngine {
                     removed,
                     relocated_and_dying_addresses,
                 )
+                .map(Some)
             }
         }
     }
@@ -1935,9 +1938,7 @@ impl WriteEngine {
             match relocation_state.discovered_chunks.entry(parent_addr) {
                 Entry::Occupied(entry) => entry.into_mut(),
                 Entry::Vacant(entry) => {
-                    let Some(chunks) = self.read_fixed_chunks_or_fallback(parent_addr)? else {
-                        return Err(Error::EditUnsupported(object_header::VERSION_TWO_REQUIRED));
-                    };
+                    let chunks = self.read_fixed_header_chunks(parent_addr)?;
                     entry.insert(chunks)
                 }
             }
@@ -1996,7 +1997,7 @@ impl WriteEngine {
         existing_groups: &mut BTreeMap<PhysicalAddress, StagedGroupOps<'a>>,
         path_addresses: &mut BTreeMap<ObjectPathBuf, PhysicalAddress>,
         relocation_state: &mut GroupRelocationState,
-    ) -> Result<Option<BTreeMap<PhysicalAddress, usize>>, Error> {
+    ) -> Result<BTreeMap<PhysicalAddress, usize>, Error> {
         let widths = self.context.widths();
         let existing_addrs: Vec<PhysicalAddress> = existing_groups.keys().copied().collect();
         for addr in existing_addrs {
@@ -2004,9 +2005,7 @@ impl WriteEngine {
                 .get(&addr)
                 .is_some_and(|ops| ops.cached_chunks.is_none());
             if needs_chunks {
-                let Some(chunks) = self.read_fixed_chunks_or_fallback(addr)? else {
-                    return Ok(None);
-                };
+                let chunks = self.read_fixed_header_chunks(addr)?;
                 if let Some(ops) = existing_groups.get_mut(&addr) {
                     ops.cached_chunks = Some(chunks);
                 }
@@ -2032,7 +2031,7 @@ impl WriteEngine {
         }
 
         if initial_candidates.is_empty() {
-            return Ok(Some(BTreeMap::new()));
+            return Ok(BTreeMap::new());
         }
 
         let mut edges: BTreeMap<PhysicalAddress, BTreeSet<PhysicalAddress>> = BTreeMap::new();
@@ -2069,25 +2068,21 @@ impl WriteEngine {
                 }
                 edges.entry(current_addr).or_default().insert(parent_addr);
 
-                let parent_chunks: &ObjectHeaderChunks = if let Some(ops) =
-                    existing_groups.get(&parent_addr)
-                {
-                    match ops.cached_chunks.as_ref() {
-                        Some(chunks) => chunks,
-                        None => break,
-                    }
-                } else {
-                    match relocation_state.discovered_chunks.entry(parent_addr) {
-                        Entry::Occupied(entry) => entry.into_mut(),
-                        Entry::Vacant(entry) => {
-                            let Some(chunks) = self.read_fixed_chunks_or_fallback(parent_addr)?
-                            else {
-                                return Ok(None);
-                            };
-                            entry.insert(chunks)
+                let parent_chunks: &ObjectHeaderChunks =
+                    if let Some(ops) = existing_groups.get(&parent_addr) {
+                        match ops.cached_chunks.as_ref() {
+                            Some(chunks) => chunks,
+                            None => break,
                         }
-                    }
-                };
+                    } else {
+                        match relocation_state.discovered_chunks.entry(parent_addr) {
+                            Entry::Occupied(entry) => entry.into_mut(),
+                            Entry::Vacant(entry) => {
+                                let chunks = self.read_fixed_header_chunks(parent_addr)?;
+                                entry.insert(chunks)
+                            }
+                        }
+                    };
                 if parent_addr == root_addr {
                     break;
                 }
@@ -2110,7 +2105,7 @@ impl WriteEngine {
             }
         }
 
-        topological_relocation_ranks(&edges).map(Some)
+        topological_relocation_ranks(&edges)
     }
 
     #[allow(
@@ -2132,7 +2127,7 @@ impl WriteEngine {
         relocation_state: &mut GroupRelocationState,
         removed: &mut Vec<FileRange>,
         relocated_and_dying_addresses: &mut Vec<PhysicalAddress>,
-    ) -> Result<Option<Option<PlannedExistingGroup>>, Error> {
+    ) -> Result<PlannedExistingGroup, Error> {
         if addr == root_addr {
             if increment > 0 || decrement > 0 {
                 return Err(Error::EditUnsupported(
@@ -2142,10 +2137,10 @@ impl WriteEngine {
             replacement::require_single_link_for_relocation(chunks)?;
             removed.extend(chunks.spans());
             relocated_and_dying_addresses.push(addr);
-            return Ok(Some(Some(PlannedExistingGroup::RelocateRoot { placement })));
+            return Ok(PlannedExistingGroup::RelocateRoot { placement });
         }
 
-        let Some(path) = self.register_undersized_non_root_relocation(
+        let path = self.register_undersized_non_root_relocation(
             addr,
             chunks,
             paths,
@@ -2157,14 +2152,8 @@ impl WriteEngine {
             relocation_state,
             removed,
             relocated_and_dying_addresses,
-        )?
-        else {
-            return Ok(None);
-        };
-        Ok(Some(Some(PlannedExistingGroup::RelocateNonRoot {
-            path,
-            placement,
-        })))
+        )?;
+        Ok(PlannedExistingGroup::RelocateNonRoot { path, placement })
     }
 
     #[allow(
@@ -2184,7 +2173,7 @@ impl WriteEngine {
         relocation_state: &mut GroupRelocationState,
         removed: &mut Vec<FileRange>,
         relocated_and_dying_addresses: &mut Vec<PhysicalAddress>,
-    ) -> Result<Option<ObjectPathBuf>, Error> {
+    ) -> Result<ObjectPathBuf, Error> {
         if increment > 0 || decrement > 0 || paths.len() > 1 {
             return Err(Error::EditUnsupported(
                 "cannot relocate an undersized object header with multiple hard links",
@@ -2230,10 +2219,7 @@ impl WriteEngine {
         {
             Some(parent_chunks)
         } else {
-            let Some(parent_chunks) = self.read_fixed_chunks_or_fallback(parent_addr)? else {
-                return Ok(None);
-            };
-            Some(parent_chunks)
+            Some(self.read_fixed_header_chunks(parent_addr)?)
         };
         let parent_entry = existing_groups.entry(parent_addr).or_default();
         parent_entry.paths.insert(parent_path);
@@ -2243,7 +2229,7 @@ impl WriteEngine {
         }
         removed.extend(chunks.spans());
         relocated_and_dying_addresses.push(addr);
-        Ok(Some(path))
+        Ok(path)
     }
 
     fn plan_dataset_ops_for_object<'a>(

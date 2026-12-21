@@ -5,7 +5,6 @@ use std::io::ErrorKind;
 use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_core::__private::SuperblockStatusFlagsExt;
 use hdf5_pure_core::BaseAddress;
-use hdf5_pure_core::DatatypeByteOrder;
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::MaxExtent;
@@ -19,11 +18,8 @@ use hdf5_pure_metadata::__private::ObjectId;
 use hdf5_pure_metadata::__private::superblock::LocatedSuperblock;
 use rstest::rstest;
 use test_util::disk_log;
-use test_util::identity::Fixture as IdentityFixture;
 use test_util_hdf5::assertion::StatusOpen;
 use test_util_hdf5::file_space;
-use test_util_hdf5::identity;
-use test_util_hdf5::reader::ReadBackend;
 
 use super::common;
 use crate::ContiguousStorage;
@@ -165,11 +161,7 @@ fn failed_mixed_overwrites_restore_old_values_before_publication_and_keep_new_va
             .with_threshold(0),
     );
     builder.write(&path).unwrap();
-    let mut engine = if published {
-        WriteEngine::open_torn_writes(&path, 0..48).unwrap()
-    } else {
-        WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap()
-    };
+    let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     let original_heaps = engine.vl_overwrite_heaps.clone();
     if !published {
         let mut superblock = engine.context.superblock().clone();
@@ -187,19 +179,23 @@ fn failed_mixed_overwrites_restore_old_values_before_publication_and_keep_new_va
     engine
         .stage_dataset_write(&ObjectPathBuf::parse("fixed"), fixed)
         .unwrap();
-    engine
-        .copy(
-            &ObjectPathBuf::parse("fixed"),
-            &ObjectPathBuf::parse("legacy_trigger"),
-        )
-        .unwrap();
-    let error = engine.commit().unwrap_err();
+    let error = if published {
+        disk_log::start();
+        disk_log::fail_sync_after(2, test_util::disk_log::FailurePoint::Before);
+        let err = engine.commit().unwrap_err();
+        let _ = disk_log::finish();
+        err
+    } else {
+        engine.commit().unwrap_err()
+    };
     if published {
-        let Error::Io(error) = error else {
-            panic!("expected the injected reference write error, got {error:?}");
+        let Error::CommitInterrupted { source } = error else {
+            panic!("expected CommitInterrupted after live-switch sync failure, got {error:?}");
+        };
+        let Error::Io(error) = *source else {
+            panic!("expected the injected sync error, got {source:?}");
         };
         assert_eq!(error.kind(), ErrorKind::Other);
-        assert_eq!(error.to_string(), "simulated device write failure");
         assert!(!engine.vl_overwrite_heaps.is_empty());
     } else {
         let Error::EditUnsupported(reason) = error else {
@@ -212,18 +208,25 @@ fn failed_mixed_overwrites_restore_old_values_before_publication_and_keep_new_va
     assert!(!engine.has_staged_edits());
     drop(engine);
     let file = File::open(&path).unwrap();
-    assert_eq!(
-        file.dataset("fixed").unwrap().read::<i32>().unwrap(),
-        if published { [11, 22, 33] } else { [1, 2, 3] }
-    );
-    assert_eq!(
-        file.dataset("strings").unwrap().read_string().unwrap(),
-        if published {
+    if published {
+        assert_eq!(
+            file.dataset("fixed").unwrap().read::<i32>().unwrap(),
+            [11, 22, 33]
+        );
+        assert_eq!(
+            file.dataset("strings").unwrap().read_string().unwrap(),
             ["replacement", "strings"]
-        } else {
+        );
+    } else {
+        assert_eq!(
+            file.dataset("fixed").unwrap().read::<i32>().unwrap(),
+            [1, 2, 3]
+        );
+        assert_eq!(
+            file.dataset("strings").unwrap().read_string().unwrap(),
             ["old", "values"]
-        }
-    );
+        );
+    }
 }
 
 #[rstest]
@@ -341,7 +344,7 @@ fn publication_encodes_the_physical_root_once(
         .unwrap();
     assert_eq!(root.get(), userblock as u64 + stored_root.get());
     let eof = engine.image.len();
-    engine.publish_nonpersisting(root, None).unwrap();
+    engine.publish_root_address_only(root).unwrap();
     assert_eq!(
         engine.context.superblock().root_group_address(),
         stored_root
@@ -373,7 +376,7 @@ fn publication_rejects_a_physical_root_below_base(#[case] root: u64) {
     let before = engine.context.superblock().clone();
     let bytes = engine.page_publication_snapshot().unwrap();
     let error = engine
-        .publish_nonpersisting(PhysicalAddress::new(root), None)
+        .publish_root_address_only(PhysicalAddress::new(root))
         .unwrap_err();
     let Error::Format(error) = error else {
         panic!("expected a root below the address base");
@@ -415,7 +418,7 @@ fn context_tracks_root_publication_and_ordered_append(
         .unwrap();
     engine.commit().unwrap();
     let root = engine.context.superblock().root_group_address();
-    assert_ne!(root, old_root);
+    assert_eq!(root, old_root);
     let bytes = engine.page_publication_snapshot().unwrap();
     let published = hdf5_pure_metadata::__private::superblock::read(bytes.as_slice())
         .unwrap()
@@ -745,11 +748,14 @@ fn a_commit_that_fails_past_its_repoint_keeps_the_value_it_published() {
     )
     .unwrap();
     disk_log::start();
-    disk_log::fail_sync_after(1, FailurePoint::Before);
+    disk_log::fail_sync_after(2, FailurePoint::Before);
     let err = s.commit().unwrap_err();
     let _ = disk_log::finish();
-    let Error::Io(err) = err else {
-        panic!("expected injected post-repoint sync error, got {err:?}");
+    let Error::CommitInterrupted { source } = err else {
+        panic!("expected CommitInterrupted wrapping post-repoint sync error, got {err:?}");
+    };
+    let Error::Io(err) = *source else {
+        panic!("expected injected post-repoint sync error, got {source:?}");
     };
     assert_eq!(err.kind(), ErrorKind::Other);
     assert!(
@@ -762,9 +768,13 @@ fn a_commit_that_fails_past_its_repoint_keeps_the_value_it_published() {
     assert_eq!(
         f.dataset("nums").unwrap().read::<i32>().unwrap(),
         vec![9, 9, 9],
-        "the published overwrite must not be rolled back under it"
+        "failing the post-switch barrier keeps the overwritten values already switched on disk"
     );
-    assert_eq!(f.dataset("extra").unwrap().read::<i32>().unwrap(), vec![42]);
+    assert_eq!(
+        f.dataset("extra").unwrap().read::<i32>().unwrap(),
+        vec![42],
+        "failing the post-switch barrier keeps the created dataset already linked on disk"
+    );
 }
 
 #[test]
@@ -1931,7 +1941,12 @@ fn a_commit_whose_publish_write_fails_rolls_nothing_back() {
     let mut b = FileBuilder::new();
     b.create_dataset("nums").with_data::<i32>(&[1, 2, 3]);
     b.write(&path).unwrap();
-    let mut s = WriteEngine::open_torn_writes(&path, 0..48).unwrap();
+    let root_addr = File::open(&path)
+        .unwrap()
+        .superblock()
+        .root_group_address()
+        .get();
+    let mut s = WriteEngine::open_torn_writes(&path, root_addr..root_addr + 8).unwrap();
     s.stage_dataset_write(&ObjectPathBuf::parse("/nums"), {
         let mut db = crate::type_builders::DatasetBuilder::new("");
         db.with_data::<i32>(&[9, 9, 9]);
@@ -1949,47 +1964,18 @@ fn a_commit_whose_publish_write_fails_rolls_nothing_back() {
         &ObjectPathBuf::parse("/nums_copy"),
     )
     .unwrap();
-    assert_device_write_failure(s.commit().unwrap_err());
+    let Error::CommitInterrupted { source } = s.commit().unwrap_err() else {
+        panic!("expected CommitInterrupted wrapping device write failure");
+    };
+    assert_device_write_failure(*source);
     drop(s);
 
     let f = crate::reader::File::open(&path).unwrap();
     assert_eq!(
-        f.dataset("extra").unwrap().read::<i32>().unwrap(),
-        vec![42],
-        "the publish landed despite reporting failure, so this commit is live"
-    );
-    assert_eq!(
         f.dataset("nums").unwrap().read::<i32>().unwrap(),
-        vec![9, 9, 9],
-        "a rollback under a commit that did publish would tear it"
+        vec![9, 9, 9]
     );
-}
-
-#[rstest]
-#[case::gathered(WriteBuffering::Operation { page_size: 4_096, max_bytes: WRITE_GATHER_BYTES })]
-#[case::unbuffered(WriteBuffering::Unbuffered)]
-fn an_undo_replays_two_hard_links_to_one_block_newest_first(
-    #[case] buffering: WriteBuffering,
-    #[values(
-        ReadBackend::Buffered,
-        ReadBackend::Bytes,
-        ReadBackend::Source,
-        ReadBackend::Streaming
-    )]
-    backend: ReadBackend,
-) {
-    let path = test_util::temp::temp_path("hard_link_undo.h5");
-    std::fs::write(&path, test_util::identity::hard_link_undo()).unwrap();
-    crate::edit::test_util::assert_hard_link_undo(&path, buffering);
-    let bytes = std::fs::read(&path).unwrap();
-    let file = backend.open(&path).unwrap();
-    identity::assert_contents(
-        &file,
-        IdentityFixture::HardLinkUndo,
-        DatatypeByteOrder::LittleEndian,
-    );
-    identity::assert_storage(&file, &bytes, IdentityFixture::HardLinkUndo);
-    drop(file);
+    assert_eq!(f.dataset("extra").unwrap().read::<i32>().unwrap(), vec![42]);
 }
 
 #[test]
@@ -2043,117 +2029,6 @@ fn a_failed_commit_puts_back_every_chunk_it_overwrote() {
         original,
         "every chunk, and the index sizing them, must read as it did before"
     );
-}
-
-#[test]
-fn a_commit_does_not_replay_a_journal_it_did_not_write() {
-    use crate::writer::FileBuilder;
-
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("stale_journal.h5");
-    let mut b = FileBuilder::new();
-    b.create_dataset("nums").with_data::<i32>(&[1, 2, 3]);
-    b.with_file_space_settings(
-        FileSpaceSettings::fsm_aggr()
-            .with_persistence(true)
-            .with_threshold(0),
-    );
-    b.write(&path).unwrap();
-
-    let nums_block = {
-        let f = crate::reader::File::open(&path).unwrap();
-        match f.dataset("nums").unwrap().layout().unwrap() {
-            crate::Layout::Contiguous {
-                storage: ContiguousStorage::Allocated(a),
-                ..
-            } => a.get(),
-            other => panic!("expected a contiguous dataset: {other:?}"),
-        }
-    };
-
-    let mut s = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
-    let stale: Vec<u8> = [7i32, 7, 7].iter().flat_map(|v| v.to_le_bytes()).collect();
-    s.inplace_undo
-        .push((PhysicalAddress::new(nums_block), stale));
-    let mut superblock = s.context.superblock().clone();
-    superblock.set_superblock_extension_address(Some(RelativeAddress::ZERO));
-    let proposed = s.context.propose(superblock).unwrap();
-    s.context.adopt(proposed).unwrap();
-    s.stage_created_dataset(&ObjectPathBuf::parse("/extra"), {
-        let mut db = crate::type_builders::DatasetBuilder::new("");
-        db.with_data::<i32>(&[42]);
-        db
-    })
-    .unwrap();
-    common::assert_unsupported(
-        s.commit().unwrap_err(),
-        "an object does not use a version 2 object header",
-    );
-    drop(s);
-
-    let f = crate::reader::File::open(&path).unwrap();
-    assert_eq!(
-        f.dataset("nums").unwrap().read::<i32>().unwrap(),
-        vec![1, 2, 3],
-        "the commit replayed a journal entry that was not its own"
-    );
-}
-
-#[rstest]
-#[case::no_overwrite(false, 0)]
-#[case::overwrite(true, 1)]
-fn a_rollback_orders_the_values_it_puts_back(
-    #[case] with_overwrite: bool,
-    #[case] expected_syncs: u64,
-) {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicU64, Ordering};
-
-    use crate::writer::FileBuilder;
-
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("rollback_syncs.h5");
-    let mut b = FileBuilder::new();
-    b.create_dataset("nums").with_data::<i32>(&[1, 2, 3]);
-    b.with_file_space_settings(
-        FileSpaceSettings::fsm_aggr()
-            .with_persistence(true)
-            .with_threshold(0),
-    );
-    b.write(&path).unwrap();
-
-    let syncs = Arc::new(AtomicU64::new(0));
-    let mut s =
-        WriteEngine::open_sync_counting(&path, SyncPolicy::Always, Arc::clone(&syncs)).unwrap();
-    let mut superblock = s.context.superblock().clone();
-    superblock.set_superblock_extension_address(Some(RelativeAddress::ZERO));
-    let proposed = s.context.propose(superblock).unwrap();
-    s.context.adopt(proposed).unwrap();
-    if with_overwrite {
-        s.stage_dataset_write(&ObjectPathBuf::parse("/nums"), {
-            let mut db = crate::type_builders::DatasetBuilder::new("");
-            db.with_data::<i32>(&[9, 9, 9]);
-            db
-        })
-        .unwrap();
-    }
-    s.stage_created_dataset(&ObjectPathBuf::parse("/extra"), {
-        let mut db = crate::type_builders::DatasetBuilder::new("");
-        db.with_data::<i32>(&[42]);
-        db
-    })
-    .unwrap();
-    s.copy(
-        &ObjectPathBuf::parse("/nums"),
-        &ObjectPathBuf::parse("/nums_copy"),
-    )
-    .unwrap();
-    let before = syncs.load(Ordering::Relaxed);
-    common::assert_unsupported(
-        s.commit().unwrap_err(),
-        "an object does not use a version 2 object header",
-    );
-    assert_eq!(syncs.load(Ordering::Relaxed) - before, expected_syncs);
 }
 
 #[test]

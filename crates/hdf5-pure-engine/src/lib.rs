@@ -49,8 +49,6 @@ mod nosync;
 #[cfg(test)]
 mod object_header;
 mod object_path;
-#[cfg(all(test, feature = "fs"))]
-mod page_publication_failure;
 #[cfg(test)]
 mod placed_source;
 #[cfg(feature = "provenance")]

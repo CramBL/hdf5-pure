@@ -31,24 +31,22 @@ fn reference_count_contradictions_report_the_physical_object_and_counts(
 }
 
 #[rstest]
-#[case::final_aliases(2, 2, true, false)]
-#[case::surviving_alias(2, 1, false, false)]
-#[case::excess_count(3, 2, false, false)]
-#[case::ambiguous_count(2, 2, false, true)]
+#[case::final_aliases(2, 2, true)]
+#[case::surviving_alias(2, 1, false)]
+#[case::excess_count(3, 2, false)]
+#[case::retained_multiple_count(3, 1, false)]
 fn public_commits_retire_only_zero_count_allocations(
     #[case] original: u32,
     #[case] removed: usize,
     #[case] retired: bool,
-    #[case] ambiguous: bool,
 ) {
     let path = test_util::temp::temp_path("public-final-aliases.h5");
-    let (raw, header, length) = aliases(&path, original, ambiguous);
+    let (raw, header, length) = aliases(&path, original, false);
     let before = std::fs::read(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
     for name in &["a", "b"][..removed] {
         file.root().delete(name).unwrap();
     }
-    file.copy("survivor", "legacy_copy").unwrap();
     file.commit().unwrap();
     assert!(!file.has_staged_edits());
     let sections = file.reusable_free_sections().unwrap();
@@ -78,39 +76,78 @@ fn public_commits_retire_only_zero_count_allocations(
     file.close().unwrap();
     if !retired {
         let after = std::fs::read(&path).unwrap();
-        let mut expected = before.clone();
-        if !ambiguous {
+        let remaining = original - removed as u32;
+        let start = usize::try_from(header).unwrap();
+        if remaining > 1 {
+            let mut expected = before.clone();
             v2::replace_message(
                 &mut expected,
-                usize::try_from(header).unwrap(),
+                start,
                 test_util::object_header::MessageType::OBJECT_REFERENCE_COUNT,
-                &Message::reference_count(original - removed as u32).data,
+                &Message::reference_count(remaining).data,
+            );
+            assert_eq!(
+                &after[start..start + length],
+                &expected[start..start + length]
+            );
+        } else {
+            let parsed = hdf5_pure_metadata::__private::object_header::parse(
+                after.as_slice(),
+                hdf5_pure_format::__private::AccessMode::ReadOnly,
+                start,
+                hdf5_pure_format::__private::FormatWidths::EIGHT,
+            )
+            .unwrap();
+            assert!(
+                parsed
+                    .messages
+                    .iter()
+                    .all(|m| m.msg_type != hdf5_pure::MessageType::OBJECT_REFERENCE_COUNT)
             );
         }
-        let start = usize::try_from(header).unwrap();
-        assert_eq!(
-            &after[start..start + length],
-            &expected[start..start + length]
-        );
     }
 }
 
-#[rstest]
-#[case::zero(0)]
-#[case::undercount(1)]
-fn public_count_contradictions_preserve_bytes_and_discard_the_batch(#[case] original: u32) {
-    let path = test_util::temp::temp_path("public-count-contradiction.h5");
-    let (_, header, _) = aliases(&path, original, false);
+#[test]
+fn public_commits_reject_repeated_reference_count_messages() {
+    let path = test_util::temp::temp_path("public-ambiguous-refcount.h5");
+    let _ = aliases(&path, 2, true);
     let before = std::fs::read(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
     file.root().delete("a").unwrap();
     file.root().delete("b").unwrap();
-    file.copy("survivor", "legacy_copy").unwrap();
     let free = file.reusable_free_sections().unwrap();
     let error = file.commit().unwrap_err();
     assert!(
-        matches!(error, Error::InconsistentReferenceCount { address, observed, minimum }
-            if (address, observed, minimum) == (header, original, 2)),
+        matches!(
+            error,
+            Error::EditUnsupported("object header has repeated reference-count messages")
+        ),
+        "{error:?}"
+    );
+    assert!(!file.has_staged_edits());
+    assert_eq!(file.reusable_free_sections().unwrap(), free);
+    drop(file);
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+}
+
+#[rstest]
+#[case::zero(0, "object header has a zero stored reference count")]
+#[case::undercount(1, "the planned reference count drops below one")]
+fn public_count_underflows_preserve_bytes_and_discard_the_batch(
+    #[case] original: u32,
+    #[case] expected_reason: &str,
+) {
+    let path = test_util::temp::temp_path("public-count-underflow.h5");
+    let _ = aliases(&path, original, false);
+    let before = std::fs::read(&path).unwrap();
+    let file = File::open_rw(&path).unwrap();
+    file.root().delete("a").unwrap();
+    file.root().delete("b").unwrap();
+    let free = file.reusable_free_sections().unwrap();
+    let error = file.commit().unwrap_err();
+    assert!(
+        matches!(error, Error::EditUnsupported(reason) if reason == expected_reason),
         "{error:?}"
     );
     assert!(!file.has_staged_edits());
@@ -129,16 +166,16 @@ fn public_count_contradictions_preserve_bytes_and_discard_the_batch(#[case] orig
 
 #[rstest]
 #[case::overflow(CopyCountBoundary::Overflow)]
+#[case::peak_overflow_with_delete(CopyCountBoundary::PeakOverflowWithDelete)]
 #[case::cancelled_addition(CopyCountBoundary::Cancelled)]
-#[case::original_contradiction(CopyCountBoundary::Contradiction)]
-fn committed_type_copies_check_original_links_before_final_net_counts(
+fn committed_type_copies_validate_stage_3a_peak_counts(
     #[case] boundary: CopyCountBoundary,
     #[values(CopyCountRoute::CandidateFree, CopyCountRoute::Captured)] route: CopyCountRoute,
 ) {
     let path = test_util::temp::temp_path("public-copy-count-boundaries.h5");
     let original = match boundary {
-        CopyCountBoundary::Contradiction => 1,
-        CopyCountBoundary::Cancelled | CopyCountBoundary::Overflow => u32::MAX,
+        CopyCountBoundary::Cancelled => u32::MAX - 1,
+        CopyCountBoundary::Overflow | CopyCountBoundary::PeakOverflowWithDelete => u32::MAX,
     };
     let (mut fixture, target, header) = committed_type_user(original);
     let parent = match route {
@@ -201,7 +238,7 @@ fn committed_type_copies_check_original_links_before_final_net_counts(
         assert_eq!(&std::fs::read(&path).unwrap()[extent], header);
         assert_eq!(
             file.root().named_datatype_references("type").unwrap(),
-            u32::MAX
+            original
         );
         let sections = file.reusable_free_sections().unwrap();
         assert!(sections.sections().iter().all(|section| {
@@ -211,21 +248,13 @@ fn committed_type_copies_check_original_links_before_final_net_counts(
         file.close().unwrap();
     } else {
         let error = file.commit().unwrap_err();
-        match (boundary, &error) {
-            (CopyCountBoundary::Overflow, Error::EditUnsupported(reason)) => assert_eq!(
-                *reason,
-                "the planned reference count does not fit its stored field"
+        assert!(
+            matches!(
+                error,
+                Error::EditUnsupported("the planned reference count does not fit its stored field")
             ),
-            (
-                CopyCountBoundary::Contradiction,
-                Error::InconsistentReferenceCount {
-                    address,
-                    observed,
-                    minimum,
-                },
-            ) => assert_eq!((*address, *observed, *minimum), (target, 1, 2)),
-            _ => panic!("unexpected copy count error: {error:?}"),
-        }
+            "{error:?}"
+        );
         assert!(!file.has_staged_edits());
         assert_eq!(std::fs::read(&path).unwrap(), before);
         assert_eq!(file.reusable_free_sections().unwrap(), free);
@@ -318,14 +347,19 @@ fn public_commits_project_root_counts_and_update_retained_type_users_together() 
 
     let file = File::open(&path).unwrap();
     let root = usize::try_from(file.superblock().root_group_address().get()).unwrap();
-    let mut expected = bytes.clone();
-    v2::replace_message(
-        &mut expected,
+    let parsed_root = hdf5_pure_metadata::__private::object_header::parse(
+        bytes.as_slice(),
+        hdf5_pure_format::__private::AccessMode::ReadOnly,
         root,
-        MessageType::OBJECT_REFERENCE_COUNT,
-        &Message::reference_count(1).data,
+        hdf5_pure_format::__private::FormatWidths::EIGHT,
+    )
+    .unwrap();
+    assert!(
+        parsed_root
+            .messages
+            .iter()
+            .all(|m| m.msg_type != hdf5_pure::MessageType::OBJECT_REFERENCE_COUNT)
     );
-    assert_eq!(bytes, expected);
     assert!(file.root().groups().unwrap().is_empty());
     let mut names = file.root().named_datatypes().unwrap();
     names.sort();
@@ -343,8 +377,8 @@ fn public_commits_project_root_counts_and_update_retained_type_users_together() 
 #[derive(Clone, Copy, Debug)]
 enum CopyCountBoundary {
     Cancelled,
-    Contradiction,
     Overflow,
+    PeakOverflowWithDelete,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -437,20 +471,21 @@ fn unlinking_retained_objects_preserves_their_allocations_and_heap_roots(
 }
 
 #[rstest]
-#[case::zero(0, 1)]
-#[case::undercount(1, 2)]
-fn retained_object_count_contradictions_preserve_the_original_file(
+#[case::zero(0, false, "object header has a zero stored reference count")]
+#[case::undercount(1, true, "the planned reference count drops below one")]
+fn committed_datatype_count_underflows_preserve_the_original_file(
     #[case] observed: u32,
-    #[case] minimum: u64,
+    #[case] duplicate_link: bool,
+    #[case] expected_reason: &str,
 ) {
-    let path = test_util::temp::temp_path("retained-count-contradiction.h5");
+    let path = test_util::temp::temp_path("committed-datatype-count-underflow.h5");
     let mut fixture = Fixture::new();
     let header = fixture.append_header(vec![
         Message::new(MessageType::DATATYPE, &datatype::f64_le()),
         Message::reference_count(observed),
     ]);
     fixture.link("type", header);
-    if minimum == 2 {
+    if duplicate_link {
         fixture.link("alias", header);
     }
     let survivor = Form::CompactDataset.messages(
@@ -464,11 +499,12 @@ fn retained_object_count_contradictions_preserve_the_original_file(
     let file = File::open_rw(&path).unwrap();
     let free = file.reusable_free_sections().unwrap();
     file.root().delete("type").unwrap();
-    file.copy("survivor", "legacy_copy").unwrap();
+    if duplicate_link {
+        file.root().delete("alias").unwrap();
+    }
     let error = file.commit().unwrap_err();
     assert!(
-        matches!(error, Error::InconsistentReferenceCount { address, observed: actual, minimum: bound }
-            if (address, actual, bound) == (header, observed, minimum)),
+        matches!(error, Error::EditUnsupported(reason) if reason == expected_reason),
         "{error:?}"
     );
     assert!(!file.has_staged_edits());

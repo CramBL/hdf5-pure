@@ -19,7 +19,6 @@ mod version_1_attributes;
 
 mod generic_large;
 mod huge_links;
-mod identity;
 
 mod page_dense;
 mod page_manager_accounting;

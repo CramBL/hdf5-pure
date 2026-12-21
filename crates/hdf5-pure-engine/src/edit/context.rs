@@ -1,7 +1,6 @@
 //! File-format state for an editing session.
 
 use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::RelativeAddress;
@@ -9,7 +8,6 @@ use hdf5_pure_core::Superblock;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::write;
 use hdf5_pure_metadata::__private::AddressMap;
-use hdf5_pure_metadata::__private::superblock;
 use hdf5_pure_metadata::__private::superblock::LocatedSuperblock;
 
 use super::allocation::AllocationPublication;
@@ -75,31 +73,6 @@ impl FileContext {
     pub(super) fn propose(&self, superblock: Superblock) -> Result<ProposedSuperblock, Error> {
         self.require_format(&superblock)?;
         Ok(ProposedSuperblock { superblock })
-    }
-
-    /// Parses the published superblock for PAGE recovery.
-    ///
-    /// The caller compares `published` with the accepted file image before recovery. Only the
-    /// root and end-of-file addresses may change.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::EditUnsupported`] if other encoded fields differ from the session's
-    /// superblock. Returns [`Error::Format`] if parsing or serialization fails.
-    pub(super) fn recover(&self, published: &[u8]) -> Result<ProposedSuperblock, Error> {
-        let recovered = superblock::read(published)?.superblock;
-        let mut expected = self.superblock.clone();
-        expected.set_root_group_address(recovered.root_group_address());
-        expected.set_eof_address(recovered.eof_address());
-        let mut bytes = [0; write::Superblock::MAX_ENCODED_SIZE];
-        let len = write::Superblock::new(&expected)?.write_into(&mut bytes)?;
-        if bytes[..len] != *published {
-            return Err(Error::EditUnsupported(
-                "PAGE superblock framing changed after a failed publication; \
-                 close and reopen the file before editing again",
-            ));
-        }
-        self.propose(recovered)
     }
 
     /// Returns the session's superblock with encoded address values.
@@ -232,11 +205,6 @@ impl SuperblockPublication {
         self.encoded.bytes()
     }
 
-    /// Returns the encoded superblock as a copyable fixed-size buffer.
-    pub(super) fn encoded(&self) -> EncodedSuperblock {
-        self.encoded
-    }
-
     pub(super) fn eof_address(&self) -> u64 {
         self.proposed.superblock.eof_address().get()
     }
@@ -280,7 +248,6 @@ mod tests {
     use hdf5_pure_core::RelativeAddress;
     use hdf5_pure_core::SuperblockStatusFlags;
     use hdf5_pure_core::SuperblockVersion;
-    use hdf5_pure_format::__private::Encode;
     use hdf5_pure_metadata::__private::AddressMap;
     use hdf5_pure_metadata::__private::superblock;
     use rstest::rstest;
@@ -483,133 +450,6 @@ mod tests {
             "a proposed superblock changes the opened file's format or address domain"
         );
         assert_eq!(target.superblock(), &before);
-    }
-
-    #[rstest]
-    #[case::root_and_eof(None, None, None, None, false, false)]
-    #[case::base(Some(BaseAddress::ZERO), None, None, None, false, false)]
-    #[case::offset_width(None, Some(OffsetWidth::Four), None, None, false, false)]
-    #[case::length_width(None, None, Some(LengthWidth::Four), None, false, false)]
-    #[case::version(None, None, None, Some(SuperblockVersion::Three), false, false)]
-    #[case::flags(None, None, None, None, true, false)]
-    #[case::extension(None, None, None, None, false, true)]
-    fn recovery_adopts_only_root_and_eof_changes(
-        #[case] base: Option<BaseAddress>,
-        #[case] offsets: Option<OffsetWidth>,
-        #[case] lengths: Option<LengthWidth>,
-        #[case] version: Option<SuperblockVersion>,
-        #[case] flags: bool,
-        #[case] extension: bool,
-    ) {
-        let mut context = FileContext::new(located(512, Widths::EIGHT)).unwrap();
-        let before = context.superblock().clone();
-        let mut recovered = before.clone();
-        recovered.set_root_group_address(RelativeAddress::new(192));
-        recovered.set_eof_address(EofAddress::new(8192));
-        recovered.set_base_address(base.unwrap_or(recovered.base_address()));
-        recovered.set_offset_size(offsets.unwrap_or(recovered.offset_size()));
-        recovered.set_length_size(lengths.unwrap_or(recovered.length_size()));
-        recovered
-            .set_version(version.unwrap_or(recovered.version()))
-            .unwrap();
-        if flags {
-            recovered
-                .set_consistency_flags(SuperblockStatusFlags::write_marked())
-                .unwrap();
-        }
-        if extension {
-            recovered.set_superblock_extension_address(Some(RelativeAddress::new(256)));
-        }
-        let published = hdf5_pure_format::__private::write::Superblock::new(&recovered)
-            .unwrap()
-            .to_bytes()
-            .unwrap();
-        let result = context.recover(&published);
-        assert_eq!(context.superblock(), &before);
-        if base.is_some()
-            || offsets.is_some()
-            || lengths.is_some()
-            || version.is_some()
-            || flags
-            || extension
-        {
-            let Error::EditUnsupported(reason) = result.unwrap_err() else {
-                panic!("expected changed publication framing");
-            };
-            assert_eq!(
-                reason,
-                "PAGE superblock framing changed after a failed publication; close and reopen the file before editing again"
-            );
-            assert_eq!(context.superblock(), &before);
-        } else {
-            context.adopt(result.unwrap()).unwrap();
-            recovered.set_checksum(Some(u32::from_le_bytes(*published.last_chunk().unwrap())));
-            assert_eq!(context.superblock(), &recovered);
-            assert_eq!(context.signature().get(), 512);
-        }
-    }
-
-    #[rstest]
-    #[case::missing_signature(Some((0, 0)), 48, FormatError::SignatureNotFound)]
-    #[case::version(Some((8, 4)), 48, FormatError::UnsupportedVersion(4))]
-    #[case::offset_width(Some((9, 3)), 48, FormatError::InvalidOffsetSize(3))]
-    #[case::length_width(Some((10, 5)), 48, FormatError::InvalidLengthSize(5))]
-    #[case::candidate_truncated(
-        None,
-        10,
-        FormatError::UnexpectedSourceEof { expected: 15, available: 10 }
-    )]
-    #[case::superblock_truncated(
-        None,
-        47,
-        FormatError::UnexpectedSourceEof { expected: 48, available: 47 }
-    )]
-    fn recovery_preserves_parsing_errors(
-        #[case] changed: Option<(usize, u8)>,
-        #[case] len: usize,
-        #[case] expected: FormatError,
-    ) {
-        let context = FileContext::new(located(512, Widths::EIGHT)).unwrap();
-        let before = context.superblock().clone();
-        let mut published = v2::Superblock::new(Widths::EIGHT)
-            .base_address(512)
-            .root_header_address(192)
-            .eof_address(8192)
-            .build();
-        if let Some((at, value)) = changed {
-            published[at] = value;
-        }
-        published.truncate(len);
-        let Error::Format(error) = context.recover(&published).unwrap_err() else {
-            panic!("expected superblock parsing error");
-        };
-        assert_eq!(error, expected);
-        assert_eq!(context.superblock(), &before);
-    }
-
-    #[test]
-    fn recovery_rejects_a_checksum_mismatch() {
-        let context = FileContext::new(located(512, Widths::EIGHT)).unwrap();
-        let before = context.superblock().clone();
-        let mut published = v2::Superblock::new(Widths::EIGHT)
-            .base_address(512)
-            .root_header_address(192)
-            .eof_address(8192)
-            .build();
-        let computed = u32::from_le_bytes(*published.last_chunk().unwrap());
-        *published.last_mut().unwrap() ^= 0xFF;
-        let error = context.recover(&published).unwrap_err();
-        let Error::Format(error) = error else {
-            panic!("expected superblock checksum mismatch");
-        };
-        assert_eq!(
-            error,
-            FormatError::ChecksumMismatch {
-                expected: computed ^ 0xFF00_0000,
-                computed,
-            }
-        );
-        assert_eq!(context.superblock(), &before);
     }
 
     fn located(base: u64, widths: Widths) -> LocatedSuperblock {

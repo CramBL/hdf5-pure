@@ -441,7 +441,7 @@ fn ownership_publication_failure_preserves_known_free_space(
 fn releasing_spare_for_a_deletion_preserves_ownership_on_failure(
     #[case] failure: Failure,
     #[case] attempted: bool,
-    #[case] deleted: bool,
+    #[case] persisted: bool,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("deletion_failure.h5");
@@ -476,21 +476,19 @@ fn releasing_spare_for_a_deletion_preserves_ownership_on_failure(
     let before = engine.aggregation;
     assert_eq!(before.unwrap().unused().count(), 2);
     engine.delete(&ObjectPathBuf::parse("first")).unwrap();
-    engine
-        .copy(
-            &ObjectPathBuf::parse("empty"),
-            &ObjectPathBuf::parse("legacy_copy"),
-        )
-        .unwrap();
+    engine.commit().unwrap();
+    let before_finalize = engine.aggregation;
+    let before_finalize_eof = engine.context.superblock().eof_address();
+    let before_finalize_ext = engine.context.superblock().superblock_extension_address();
     armed.store(true, Ordering::Relaxed);
-    let error = engine.commit().unwrap_err();
+    let error = engine.finalize_persist().unwrap_err();
     let Error::Io(error) = error else {
-        panic!("expected deletion publication failure, got {error:?}");
+        panic!("expected deletion finalization failure, got {error:?}");
     };
     assert_eq!(error.kind(), ErrorKind::Other);
     assert_eq!(engine.publication.attempted(), attempted);
     if !attempted {
-        assert_eq!(engine.aggregation, before);
+        assert_eq!(engine.aggregation, before_finalize);
     } else {
         assert_eq!(engine.aggregation.unwrap().unused().count(), 0);
         assert!(!engine.aggregation.unwrap().publication_confirmed);
@@ -499,14 +497,20 @@ fn releasing_spare_for_a_deletion_preserves_ownership_on_failure(
     let file = File::open(&path).unwrap();
     let mut datasets = file.root().datasets().unwrap();
     datasets.sort_unstable();
-    assert_eq!(
-        datasets,
-        if deleted {
-            vec!["keep", "scratch"]
-        } else {
-            vec!["first", "keep", "scratch"]
-        }
-    );
+    if persisted {
+        assert!(
+            file.superblock().eof_address() != before_finalize_eof
+                || file.superblock().superblock_extension_address() != before_finalize_ext,
+            "persisted publication must advance superblock EOF or extension address"
+        );
+    } else {
+        assert_eq!(file.superblock().eof_address(), before_finalize_eof);
+        assert_eq!(
+            file.superblock().superblock_extension_address(),
+            before_finalize_ext
+        );
+    }
+    assert_eq!(datasets, vec!["keep", "scratch"]);
     assert_eq!(
         file.dataset("keep").unwrap().read::<u8>().unwrap(),
         [11; 4096]
@@ -515,12 +519,6 @@ fn releasing_spare_for_a_deletion_preserves_ownership_on_failure(
         file.dataset("scratch").unwrap().read::<u8>().unwrap(),
         [7; 4096]
     );
-    if !deleted {
-        assert_eq!(
-            file.dataset("first").unwrap().read::<u8>().unwrap(),
-            [37; 2_000]
-        );
-    }
     file.persisted_free_sections().unwrap().unwrap();
 }
 

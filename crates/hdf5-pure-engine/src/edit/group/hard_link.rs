@@ -6,7 +6,9 @@ use core::ops::Range;
 use hdf5_pure_core::CharacterSet;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::RelativeAddress;
+#[cfg(test)]
 use hdf5_pure_format::__private::LinkMessage;
+#[cfg(test)]
 use hdf5_pure_format::__private::OBJECT_HEADER_V1_MESSAGE_PREFIX_LEN;
 use hdf5_pure_format::__private::write::{self, HeaderMessage, HeaderMessageV1};
 use hdf5_pure_format::__private::{Encode, MessageFlags};
@@ -25,6 +27,7 @@ pub(in crate::edit) struct PreparedHardLinkRecord {
     offsets: OffsetWidth,
     record: Vec<u8>,
     target: Range<usize>,
+    #[cfg(test)]
     prefix_len: usize,
 }
 
@@ -61,7 +64,7 @@ impl PreparedHardLinkRecord {
             ),
             error => error.into(),
         };
-        let (record, target, prefix_len) = match format {
+        let (record, target, _prefix_len) = match format {
             HeaderRecordFormat::V1 => {
                 let message =
                     HeaderMessageV1::new(MessageFlags::NONE, link).map_err(map_size_err)?;
@@ -71,7 +74,10 @@ impl PreparedHardLinkRecord {
                 (
                     message.to_bytes()?,
                     target,
+                    #[cfg(test)]
                     OBJECT_HEADER_V1_MESSAGE_PREFIX_LEN,
+                    #[cfg(not(test))]
+                    0usize,
                 )
             }
             HeaderRecordFormat::V2(layout) => {
@@ -87,7 +93,8 @@ impl PreparedHardLinkRecord {
             offsets,
             record,
             target,
-            prefix_len,
+            #[cfg(test)]
+            prefix_len: _prefix_len,
         })
     }
 
@@ -118,6 +125,7 @@ impl PreparedHardLinkRecord {
     ///
     /// Returns [`FormatError::Internal`] if the record is shorter than its prefix. Propagates
     /// errors from reading the encoded Link name.
+    #[cfg(test)]
     pub(in crate::edit) fn name_bytes(&self) -> Result<&[u8], Error> {
         let body = self.record.get(self.prefix_len..).ok_or_else(|| {
             FormatError::Internal("a prepared hard link has no message body".into())

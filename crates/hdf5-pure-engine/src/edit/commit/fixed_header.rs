@@ -212,8 +212,6 @@ impl WriteEngine {
     ) -> Result<(), Error> {
         let mut snapshot = FixedHeaderSnapshot::capture_lightweight(self);
         self.publication = PublicationState::Ready;
-        self.page_publication_superblocks = None;
-        self.inplace_undo.clear();
         self.superseded_heaps.clear();
         self.located.clear();
         self.chunk_ownership.take();
@@ -224,7 +222,6 @@ impl WriteEngine {
         match result {
             Ok(()) => {
                 self.publication = PublicationState::Ready;
-                self.page_publication_superblocks = None;
                 if let Some(aggregation) = &mut self.aggregation {
                     aggregation.publication_confirmed = true;
                 }
@@ -242,7 +239,6 @@ impl WriteEngine {
             Err(error) => {
                 self.make_allocation_uncertain();
                 self.publication = PublicationState::Uncertain;
-                self.page_publication_superblocks = None;
                 self.staged_generation += 1;
                 Err(Error::CommitInterrupted {
                     source: Box::new(error),
@@ -388,7 +384,6 @@ impl WriteEngine {
         self.aggregation = aggregation;
         self.fsm_dirty = fsm_dirty;
         self.committed = committed;
-        self.page_publication_superblocks = None;
         if truncate_failed {
             self.make_allocation_uncertain();
             self.publication = PublicationState::Uncertain;

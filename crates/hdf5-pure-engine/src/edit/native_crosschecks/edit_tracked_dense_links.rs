@@ -279,7 +279,7 @@ fn tracked_group_additions_and_replacements_assign_monotonic_indexes(
 }
 
 #[rstest]
-fn tracked_dense_ancestors_preserve_indexes_when_a_dataset_header_moves(
+fn tracked_dense_ancestors_preserve_indexes_when_a_dataset_attribute_edits(
     #[values(Indexing::No, Indexing::Yes)] indexing: Indexing,
 ) {
     let dir = tempfile::tempdir().unwrap();
@@ -292,22 +292,19 @@ fn tracked_dense_ancestors_preserve_indexes_when_a_dataset_header_moves(
         .unwrap()
         .set_attr("added", AttrValue::I64(99))
         .unwrap();
-    file.copy("child/link_0003", "reloc_trigger").unwrap();
     file.commit().unwrap();
     drop(file);
     let root = group_inspection::inspect_group_links(&path, "/").unwrap();
     let child = group_inspection::inspect_group_links(&path, "/child").unwrap();
-    assert_ne!(
+    assert_eq!(
         root.object_header_address,
         before_root.object_header_address
     );
-    assert_ne!(
+    assert_eq!(
         child.object_header_address,
         before_child.object_header_address
     );
-    let mut root_preserved = indexes(&root.links);
-    root_preserved.retain(|(name, _)| name != "reloc_trigger");
-    assert_eq!(root_preserved, indexes(&before_root.links));
+    assert_eq!(indexes(&root.links), indexes(&before_root.links));
     assert_eq!(indexes(&child.links), indexes(&before_child.links));
     creation_order::assert_link_ancestor_dataset(&path);
     dir.close().unwrap();

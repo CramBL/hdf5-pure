@@ -20,7 +20,7 @@ use super::FileInner;
 use crate::chunk_cache::ChunkCacheConfig;
 #[cfg(doc)]
 use crate::edit::PersistedFreeSpacePolicy;
-#[cfg(any(test, doc))]
+#[cfg(doc)]
 use crate::edit::SyncPolicy;
 use crate::edit::WriteEngine;
 use crate::error::Error;
@@ -29,8 +29,6 @@ use crate::error::FormatError;
 use crate::file_create_properties::FileCreateProperties;
 use crate::file_lock::{self, OpenIntent, OpenTarget};
 use crate::libver::{LibVer, LibVerExt};
-#[cfg(test)]
-use crate::page_publication_failure::PagePublicationFailure;
 #[cfg(doc)]
 use crate::source::MetadataCacheConfig;
 use crate::source::SourceReader;
@@ -517,27 +515,6 @@ impl File {
     ) -> Result<Self, Error> {
         Ok(File {
             inner: Arc::new(FileInner::open_rw(path, properties)?),
-        })
-    }
-
-    /// Opens a handle-backed PAGE crosscheck session with one injected publication error.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::EditUnsupported`] unless the file uses nonpersistent PAGE allocation.
-    /// Returns the opening or configuration error if the session cannot be created.
-    #[cfg(test)]
-    pub(crate) fn open_page_publication_failure(
-        path: &Path,
-        failure: PagePublicationFailure,
-        sync: SyncPolicy,
-        gathered: bool,
-    ) -> Result<Self, Error> {
-        Ok(Self {
-            inner: Arc::new(FileInner::from_rw_session(
-                WriteEngine::open_page_publication_failure(path, failure, gathered)?,
-                FileAccessProperties::new().with_sync_policy(sync),
-            )?),
         })
     }
 

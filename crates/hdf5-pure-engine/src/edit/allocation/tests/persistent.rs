@@ -189,19 +189,13 @@ fn a_prior_page_buffered_commit_is_issued_before_reuse(#[case] strategy: Persist
     fixture(&path, strategy);
     let mut engine = open(&path, SyncPolicy::OnClose);
     engine.set_page_buffer_size(1 << 20).unwrap();
-    let old =
+    let old_eof =
         hdf5_pure_metadata::__private::superblock::read(engine.disk_bytes().unwrap().as_slice())
             .unwrap()
             .superblock
-            .root_group_address();
+            .eof_address();
     engine
         .create_group(&ObjectPathBuf::parse("published"))
-        .unwrap();
-    engine
-        .copy(
-            &ObjectPathBuf::parse("values"),
-            &ObjectPathBuf::parse("legacy_copy"),
-        )
         .unwrap();
     let mut anchor = DatasetBuilder::new("");
     anchor.with_data::<u8>(&vec![53; 1 << 17]);
@@ -209,15 +203,15 @@ fn a_prior_page_buffered_commit_is_issued_before_reuse(#[case] strategy: Persist
         .stage_created_dataset(&ObjectPathBuf::parse("anchor"), anchor)
         .unwrap();
     engine.commit().unwrap();
-    let current = engine.context.superblock().root_group_address();
-    assert_ne!(old, current);
+    let current_eof = engine.context.superblock().eof_address();
+    assert_ne!(old_eof, current_eof);
     let before = engine.disk_bytes().unwrap();
     assert_ne!(
         hdf5_pure_metadata::__private::superblock::read(before.as_slice())
             .unwrap()
             .superblock
-            .root_group_address(),
-        current
+            .eof_address(),
+        current_eof
     );
     let mut store = engine.store();
     let allocation = store.allocate(&[37; 8192], AllocationClass::Raw).unwrap();
@@ -226,8 +220,8 @@ fn a_prior_page_buffered_commit_is_issued_before_reuse(#[case] strategy: Persist
         hdf5_pure_metadata::__private::superblock::read(issued.as_slice())
             .unwrap()
             .superblock
-            .root_group_address(),
-        current
+            .eof_address(),
+        current_eof
     );
     let snapshot = File::from_bytes(issued).unwrap();
     assert_eq!(snapshot.root().groups().unwrap(), ["published"]);
@@ -246,7 +240,7 @@ fn a_prior_page_buffered_commit_is_issued_before_reuse(#[case] strategy: Persist
         .unwrap()
         .confirm(allocation)
         .unwrap();
-    assert_eq!(engine.context.superblock().root_group_address(), current);
+    assert_eq!(engine.context.superblock().eof_address(), current_eof);
 }
 
 #[rstest]

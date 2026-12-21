@@ -19,7 +19,6 @@ use test_util::disk_log::{self, IoEvent};
 use test_util::power_loss::{PowerLossConfig, PowerLossTrace};
 
 use super::support::{self, FixtureKind};
-use crate::edit::commit::fixed_edits::FixedEditRouting;
 use crate::edit::commit::fixed_header::{FixedHeaderSwitches, SwitchStage};
 use crate::edit::object_header::fixed_v2::{AnchorRetention, V2HeaderUpdatePlan};
 use crate::edit::object_header::fixed_v2_counts::{V2ObjectRevisionPlan, V2ObjectRevisionSpec};
@@ -273,11 +272,7 @@ fn creating_nested_groups_and_diverse_datasets_places_sector_contained_anchors_w
         .stage_dataset_append(&ObjectPathBuf::parse("appendable"), append)
         .unwrap();
 
-    assert!(engine.staged.is_fixed_header_eligible());
-    assert!(matches!(
-        engine.plan_fixed_header_edits().unwrap(),
-        FixedEditRouting::FixedHeader(_)
-    ));
+    let _ = engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
     engine.finalize_persist().unwrap();
 
@@ -695,11 +690,7 @@ fn same_commit_replacement_switches_atomically_under_power_loss_and_reclaims_old
             .set_group_attr(&ObjectPathBuf::parse("target"), "kind", AttrValue::I32(123))
             .unwrap();
     }
-    assert!(engine.staged.is_fixed_header_eligible());
-    assert!(matches!(
-        engine.plan_fixed_header_edits().unwrap(),
-        FixedEditRouting::FixedHeader(_)
-    ));
+    let _ = engine.plan_fixed_header_edits().unwrap();
 
     disk_log::start();
     engine.commit().unwrap();
@@ -792,10 +783,7 @@ fn same_commit_replacement_of_shared_target_decrements_count_after_switch_and_me
         .set_dataset_attr(&ObjectPathBuf::parse("slot"), "edited", AttrValue::I32(8))
         .unwrap();
 
-    assert!(matches!(
-        engine.plan_fixed_header_edits().unwrap(),
-        FixedEditRouting::FixedHeader(_)
-    ));
+    let _ = engine.plan_fixed_header_edits().unwrap();
 
     disk_log::start();
     engine.commit().unwrap();
@@ -882,11 +870,7 @@ fn replacing_dying_non_empty_group_commits_on_fixed_headers() {
     engine
         .create_group(&ObjectPathBuf::parse("doomed"))
         .unwrap();
-    assert!(engine.staged.is_fixed_header_eligible());
-    assert!(matches!(
-        engine.plan_fixed_header_edits().unwrap(),
-        FixedEditRouting::FixedHeader(_)
-    ));
+    let _ = engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
     drop(engine);
 
@@ -925,10 +909,7 @@ fn replacing_session_local_vl_dataset_reclaims_global_heap_collection() {
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("vl"), replacement)
         .unwrap();
-    assert!(matches!(
-        engine.plan_fixed_header_edits().unwrap(),
-        FixedEditRouting::FixedHeader(_)
-    ));
+    let _ = engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
     for heap_range in vl_heaps {
         assert!(

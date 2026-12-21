@@ -10,7 +10,7 @@ use test_util_hdf5::file_space::chunk_holes;
 use test_util_hdf5::file_space::persisted::PersistedStrategy;
 
 use crate::edit::SpaceOwnership;
-use crate::edit::reclaim::ObjectStorageKind;
+use crate::edit::object_header;
 use crate::edit::test_util;
 use crate::{File, FileAccessProperties, SyncPolicy};
 
@@ -263,12 +263,19 @@ pub(in crate::edit) fn owned_ranges(path: &Path, name: &str) -> Vec<FileRange> {
     let header = file.dataset(name).unwrap().header_address().unwrap();
     file.close().unwrap();
     let engine = test_util::open_engine(path);
-    let mut storage = Vec::new();
-    assert_eq!(
-        engine.collect_object_storage(ObjectId::new(PhysicalAddress::new(header)), &mut storage),
-        Some(ObjectStorageKind::Dataset)
-    );
-    storage.into_iter().map(|(range, _)| range).collect()
+    let chunks = object_header::read_header_chunks(
+        &engine.image(),
+        PhysicalAddress::new(header),
+        engine.address_map(),
+        engine.widths(),
+    )
+    .unwrap();
+    let region = chunks.to_region(engine.widths()).unwrap();
+    let dying = engine
+        .collect_dying_object_storage(&chunks, &region)
+        .unwrap();
+    assert!(dying.child_hard_links.is_empty());
+    dying.spans.into_iter().map(|(range, _)| range).collect()
 }
 
 pub(in crate::edit::dataset) fn values() -> Vec<i32> {

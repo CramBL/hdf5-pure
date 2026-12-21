@@ -1,9 +1,10 @@
 //! Provides HDF5 fixture topologies shared by pure-reader and interoperability tests.
 
+#[cfg(feature = "libhdf5")]
 use std::path::Path;
 
 use hdf5_pure_core::AttrValue;
-use hdf5_pure_engine::{File, FileBuilder};
+use hdf5_pure_engine::FileBuilder;
 #[cfg(feature = "libhdf5")]
 use libhdf5::File as Hdf5File;
 #[cfg(feature = "libhdf5")]
@@ -87,60 +88,6 @@ pub fn group_only_matlab_struct(builder: &mut FileBuilder) {
     outer.add_group(child_b.finish());
 
     builder.add_group(outer.finish());
-}
-
-/// Adds the common object-reference target group `g/inner` to a pure-Rust builder.
-pub fn reference_target_group(builder: &mut FileBuilder) {
-    let mut group = builder.create_group("g");
-    group.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
-    builder.add_group(group.finish());
-}
-
-/// Adds the common object-reference target group `g/inner` to an open libhdf5 file.
-#[cfg(feature = "libhdf5")]
-pub fn populate_libhdf5_reference_target(file: &Hdf5File) {
-    let group = file.create_group("g").unwrap();
-    group
-        .new_dataset::<i32>()
-        .shape((3,))
-        .create("inner")
-        .unwrap()
-        .write(&[1i32, 2, 3])
-        .unwrap();
-}
-
-/// Moves `g` by adding `g/extra`, then churns the freed header space.
-pub fn move_reference_target_and_churn(path: &Path, count: i32) {
-    let session = File::open_rw(path).unwrap();
-    session
-        .root()
-        .create_dataset("g/extra", |builder| {
-            builder.with_data::<i32>(&[9]);
-        })
-        .unwrap();
-    if matches!(
-        session.superblock().version(),
-        hdf5_pure_core::SuperblockVersion::Two | hdf5_pure_core::SuperblockVersion::Three
-    ) {
-        session.copy("g/inner", "legacy_copy").unwrap();
-    }
-    session.commit().unwrap();
-    drop(session);
-    churn_commits(path, count);
-}
-
-/// Commits unrelated small datasets so recently freed object-header space is reused.
-pub fn churn_commits(path: &Path, count: i32) {
-    for i in 0..count {
-        let session = File::open_rw(path).unwrap();
-        session
-            .root()
-            .create_dataset(&format!("churn{i}"), |builder| {
-                builder.with_data::<i32>(&[i]);
-            })
-            .unwrap();
-        session.commit().unwrap();
-    }
 }
 
 /// Adds the common edit/repack starter topology to a pure-Rust file builder.

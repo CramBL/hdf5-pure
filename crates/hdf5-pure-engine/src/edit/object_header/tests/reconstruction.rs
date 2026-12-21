@@ -8,6 +8,7 @@ use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use hdf5_pure_format::__private::AccessMode;
+use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::Encode;
 use hdf5_pure_metadata::__private::superblock;
 use test_util::checksum;

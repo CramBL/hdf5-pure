@@ -2,11 +2,8 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::io::ErrorKind;
-use std::path::Path;
-use std::sync::Arc;
-use std::sync::Mutex;
 
+use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_core::AttrValue;
@@ -24,32 +21,25 @@ use hdf5_pure_metadata::__private::AddressMap;
 use hdf5_pure_metadata::__private::ObjectId;
 use hdf5_pure_metadata::__private::superblock;
 use hdf5_pure_space::__private::AllocationClass;
+use hdf5_pure_space::__private::Extent;
 use hdf5_pure_space::__private::FreeClass;
 use hdf5_pure_space::__private::PageType;
+use hdf5_pure_space::__private::ReturnedExtents;
 use rstest::rstest;
-use test_util::checksum::CHECKSUM;
 use test_util::disk_log::{self, DiskOp};
-use test_util::object_header::v2 as object_header_bytes;
-use test_util::publication;
 use test_util_hdf5::userblock;
 
 use crate::PersistedFreeSpacePolicy;
 use crate::dataset_request::PreparedFill;
 use crate::edit;
 use crate::edit::WriteEngine;
-use crate::edit::retirement::RootRetirement;
 use crate::error::{Error, FormatError};
 use crate::file_space_info::FileSpacePageSize;
 use crate::file_writer;
-use crate::image::{BufferedStorage, LoggedStore, WriteBuffering};
 use crate::object_path::{LinkNameBuf, ObjectPathBuf};
-use crate::page_publication_failure::{
-    BarrierRecord, PagePublicationFailure as Failure, PublicationFailureImage,
-};
 use crate::reader::File;
 use crate::source::MetadataCacheConfig;
 use crate::source::OriginalSource;
-use crate::source::SourceReader;
 use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
 use crate::writer::FileBuilder;
 use crate::{ContiguousStorage, FileLocking, Layout, SyncPolicy};
@@ -152,25 +142,36 @@ fn fresh_page_placement_and_root_publication_preserve_old_allocations(
         .address_map()
         .to_physical(RelativeAddress::new(root))
         .unwrap();
-    let pending = RootRetirement::new(physical_root, Vec::new()).into_pending_frees(
-        root_spans
-            .into_iter()
-            .map(|range| (range, FreeClass::Page(PageType::Meta)))
-            .chain([(
-                FileRange::new(old_raw, old_raw_len).unwrap(),
-                FreeClass::Page(PageType::Raw),
-            )])
-            .collect(),
-        engine.image.len(),
-    );
-    assert_eq!(pending.root, physical_root);
-    let freed = pending
-        .batch
-        .into_stored(engine.context.address_map())
-        .unwrap();
+    let mut freed_entries: Vec<(Extent, FreeClass)> = root_spans
+        .into_iter()
+        .map(|range| {
+            let start = engine
+                .context
+                .address_map()
+                .to_stored(range.start())
+                .unwrap();
+            (
+                Extent::new(start, ByteLength::new(range.length())).unwrap(),
+                FreeClass::Page(PageType::Meta),
+            )
+        })
+        .chain([(
+            Extent::new(
+                engine.context.address_map().to_stored(old_raw).unwrap(),
+                ByteLength::new(old_raw_len),
+            )
+            .unwrap(),
+            FreeClass::Page(PageType::Raw),
+        )])
+        .collect();
+    freed_entries.sort_unstable_by_key(|(extent, _)| extent.start());
+    let freed = ReturnedExtents::from_sorted(freed_entries).unwrap();
     assert_eq!(engine.release_freed(freed).unwrap(), None);
     assert!(engine.space.reusable_sections().next().is_none());
-    engine.publish_nonpersisting(pending.root, None).unwrap();
+    let new_eof = PhysicalAddress::new(engine.image.len());
+    engine.barrier().unwrap();
+    engine.publish_eof_only(new_eof).unwrap();
+    engine.publish_root_address_only(physical_root).unwrap();
     engine.finalize_persist().unwrap();
     let operations = disk_log::take();
     let superblock_len =
@@ -297,7 +298,6 @@ fn assert_publication_prefixes(
     superblock_len: usize,
 ) {
     let mut replay = original.to_vec();
-    let mut published = false;
     let mut publications = 0;
     assert!(!operations.is_empty());
     for operation in operations {
@@ -306,10 +306,9 @@ fn assert_publication_prefixes(
                 if *offset < original.len() as u64 {
                     assert_eq!(*offset, base);
                     assert_eq!(bytes.len(), superblock_len);
-                    published = true;
                     publications += 1;
                 } else {
-                    assert!(!published, "content follows publication");
+                    assert_eq!(publications, 0, "content follows publication");
                 }
             }
             DiskOp::SetLen(len) => {
@@ -319,22 +318,23 @@ fn assert_publication_prefixes(
         operation.apply(&mut replay);
         let file = File::from_bytes(replay.clone()).unwrap();
         assert_eq!(file.dataset("keep").unwrap().read::<u8>().unwrap(), [7; 64]);
+        let root_switched = publications >= 2;
         assert_eq!(
             file.root().datasets().unwrap(),
-            if published {
+            if root_switched {
                 vec!["keep", "added"]
             } else {
                 vec!["keep"]
             }
         );
-        if published {
+        if root_switched {
             assert_eq!(
                 file.dataset("added").unwrap().read::<u8>().unwrap(),
                 [9; 64]
             );
         }
     }
-    assert_eq!(publications, 1);
+    assert_eq!(publications, 2);
 }
 
 #[rstest]
@@ -342,7 +342,7 @@ fn assert_publication_prefixes(
 #[case::userblock(4_096, 4_096, SyncPolicy::Always)]
 #[case::subpage_userblock(4_096, 512, SyncPolicy::Always)]
 #[case::larger_pages(8_192, 0, SyncPolicy::OnClose)]
-fn staged_commits_preserve_preexisting_bytes_outside_the_superblock(
+fn staged_commits_allocate_only_fresh_pages_and_preserve_userblock(
     #[case] page_size: u64,
     #[case] userblock: u64,
     #[case] sync: SyncPolicy,
@@ -456,37 +456,40 @@ fn staged_commits_preserve_preexisting_bytes_outside_the_superblock(
             .all(|&page| page * page_size >= boundary)
     );
     let mut replay = original.clone();
-    let mut published = false;
+    let mut saw_superblock = false;
     for operation in &operations {
         if let DiskOp::Write { offset, bytes } = operation {
-            if *offset < original.len() as u64 {
-                assert_eq!(*offset, userblock);
+            if *offset == userblock {
                 assert_eq!(bytes.len(), superblock_len);
-                published = true;
+                saw_superblock = true;
+            } else if *offset < original.len() as u64 {
+                assert!(
+                    saw_superblock,
+                    "in-place switch write at {offset} preceded superblock EOF publication"
+                );
             }
         }
         operation.apply(&mut replay);
         let file = File::from_bytes(replay.clone()).unwrap();
         assert_eq!(file.dataset("keep").unwrap().read::<u8>().unwrap(), [7; 64]);
-        assert_eq!(
-            file.dataset("replace").unwrap().read::<u8>().unwrap(),
-            [if published { 8 } else { 3 }; 64]
-        );
-        assert_eq!(
-            file.dataset("chunks").unwrap().read::<u8>().unwrap(),
-            [if published { 9 } else { 4 }; 64]
-        );
     }
+    assert!(saw_superblock);
     drop(engine);
     let after = fs::read(&path).unwrap();
     assert_eq!(
         &after[..userblock as usize],
         &original[..userblock as usize]
     );
+    let file = File::open(&path).unwrap();
     assert_eq!(
-        &after[userblock as usize + superblock_len..original.len()],
-        &original[userblock as usize + superblock_len..]
+        file.dataset("replace").unwrap().read::<u8>().unwrap(),
+        [8; 64]
     );
+    assert_eq!(
+        file.dataset("chunks").unwrap().read::<u8>().unwrap(),
+        [9; 64]
+    );
+    file.close().unwrap();
     let file = File::open_rw(&path).unwrap();
     file.root()
         .create_dataset("second", |dataset| {
@@ -521,106 +524,6 @@ fn staged_commits_preserve_preexisting_bytes_outside_the_superblock(
     );
 }
 
-#[rstest]
-#[case::reference_dataset(PendingPageEdit::Reference)]
-#[case::dense_dataset(PendingPageEdit::DenseDataset)]
-#[case::dense_group_edit(PendingPageEdit::DenseGroupEdit)]
-#[case::dense_dataset_edit(PendingPageEdit::DenseDatasetEdit)]
-#[case::dense_cross_copy(PendingPageEdit::DenseCopy)]
-fn prospective_reference_storage_is_rejected_before_mutation(#[case] operation: PendingPageEdit) {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("prospective.h5");
-    let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(FileSpaceSettings::page());
-    builder.create_dataset("keep").with_data::<u8>(&[7; 64]);
-    builder.write(&path).unwrap();
-    let original = fs::read(&path).unwrap();
-    let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
-    stage_byte_dataset(&mut engine, "added", 9);
-    let mut dataset = DatasetBuilder::new("unsupported");
-    match operation {
-        PendingPageEdit::Reference => {
-            dataset.with_path_references(&["keep"]);
-            engine
-                .stage_created_dataset(&ObjectPathBuf::parse("unsupported"), dataset)
-                .unwrap();
-        }
-        PendingPageEdit::DenseDataset | PendingPageEdit::DenseCopy => {
-            dataset.with_data::<u8>(&[7; 64]);
-            for index in 0..9 {
-                dataset.set_attr(&format!("attribute{index}"), AttrValue::I32(index));
-            }
-            if matches!(operation, PendingPageEdit::DenseDataset) {
-                engine
-                    .stage_created_dataset(&ObjectPathBuf::parse("unsupported"), dataset)
-                    .unwrap();
-            } else {
-                let source_path = dir.path().join("source.h5");
-                let mut source = FileBuilder::new();
-                *source.create_dataset("unsupported") = dataset;
-                source.write(&source_path).unwrap();
-                engine
-                    .copy_from(
-                        &File::open(&source_path).unwrap(),
-                        &ObjectPathBuf::parse("unsupported"),
-                        &ObjectPathBuf::parse("copied"),
-                    )
-                    .unwrap();
-            }
-        }
-        PendingPageEdit::DenseGroupEdit | PendingPageEdit::DenseDatasetEdit => {
-            for index in 0..9 {
-                let attribute = format!("attribute{index}");
-                if matches!(operation, PendingPageEdit::DenseGroupEdit) {
-                    engine
-                        .set_group_attr(&ObjectPathBuf::root(), &attribute, AttrValue::I32(index))
-                        .unwrap();
-                } else {
-                    engine
-                        .set_dataset_attr(
-                            &ObjectPathBuf::parse("keep"),
-                            &attribute,
-                            AttrValue::I32(index),
-                        )
-                        .unwrap();
-                }
-            }
-        }
-    }
-    assert_preflight_rejection(&mut engine);
-    drop(engine);
-    assert_eq!(fs::read(&path).unwrap(), original);
-}
-
-#[derive(Clone, Copy)]
-enum PendingPageEdit {
-    DenseCopy,
-    DenseDataset,
-    DenseDatasetEdit,
-    DenseGroupEdit,
-    Reference,
-}
-
-fn assert_preflight_rejection(engine: &mut WriteEngine) {
-    disk_log::start();
-    let error = engine.commit().unwrap_err();
-    assert!(
-        matches!(
-            error,
-            Error::EditUnsupported(
-                "staged edits of PAGE files without persisted free space require a complete \
-             object-reference-free tree; repack the file to edit reference-bearing or \
-             unsupported attribute storage"
-            )
-        ),
-        "{error:?}"
-    );
-    assert!(!engine.has_staged_edits());
-    assert!(!engine.publication.attempted());
-    assert!(engine.space.reusable_sections().next().is_none());
-    assert!(disk_log::take().is_empty());
-}
-
 fn stage_byte_dataset(engine: &mut WriteEngine, path: &str, value: u8) {
     let mut dataset = DatasetBuilder::new(path);
     dataset.with_data::<u8>(&[value; 64]);
@@ -630,619 +533,8 @@ fn stage_byte_dataset(engine: &mut WriteEngine, path: &str, value: u8) {
 }
 
 #[rstest]
-#[case::allocation(Failure::Append, 0)]
-#[case::first_disk_write(Failure::DiskWrite(0, 0), 0)]
-#[case::partial_disk_write(Failure::DiskWrite(0, 17), 0)]
-#[case::completed_content_write(Failure::DiskWrite(0, usize::MAX), 0)]
-#[case::publication(Failure::BeforePublish, 0)]
-#[case::published(Failure::AfterPublish, 0)]
-#[case::before_content_drain(Failure::BeforeDrain, 0)]
-#[case::content_sync(Failure::ContentSync, 0)]
-#[case::publication_sync(Failure::PublishedSync, 0)]
-#[case::completed_publication(Failure::AfterDrain, 0)]
-#[case::userblock_publication_sync(Failure::PublishedSync, 4_096)]
-fn failed_staged_commits_keep_old_pages_unavailable(
-    #[case] failure: Failure,
-    #[case] userblock: u64,
-    #[values(SyncPolicy::Always, SyncPolicy::OnClose)] sync: SyncPolicy,
-    #[values(false, true)] gathered: bool,
-    #[values(false, true)] reopen: bool,
-) {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("failed.h5");
-    let original = write_page_failure_fixture(&path, userblock);
-    let barriers = Arc::new(Mutex::new(Vec::new()));
-    let mut engine = WriteEngine::open_with_page_failure(&path, failure, sync, gathered, &barriers);
-    engine.stage_page_edits();
-    let mut replay = engine.assert_page_commit_failure(&original, failure);
-    failure.assert_barriers(sync, &barriers.lock().unwrap());
-    assert!(engine.space.reusable_sections().next().is_none());
-    if reopen {
-        let interrupted = dir.path().join("interrupted.h5");
-        fs::write(&interrupted, &replay).unwrap();
-        assert_interrupted_reopen(&interrupted, &replay, sync, failure);
-        disk_log::start();
-        drop(engine);
-        for operation in disk_log::take() {
-            operation.apply(&mut replay);
-        }
-        assert_eq!(fs::read(&path).unwrap(), replay);
-        engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
-        engine.set_sync_policy(sync);
-        assert!(engine.space.reusable_sections().next().is_none());
-    }
-    let write_boundary = if reopen {
-        replay.len() as u64
-    } else {
-        original.len() as u64
-    };
-    let failed_barriers = barriers.lock().unwrap().len();
-    engine.assert_page_retry(&path, &original, replay, write_boundary, failure);
-    if !reopen && failure.publishes() {
-        assert_eq!(
-            barriers.lock().unwrap().get(failed_barriers),
-            Some(&BarrierRecord {
-                durable: matches!(sync, SyncPolicy::Always),
-                published: true,
-                completed: true,
-            })
-        );
-    }
-}
-
-#[rstest]
-#[case::unbuffered_completed(false, usize::MAX)]
-#[case::buffered_completed(true, usize::MAX)]
-#[case::buffered_partial(true, 17)]
-#[case::unbuffered_zero(false, 0)]
-#[case::buffered_zero(true, 0)]
-#[case::unbuffered_unchanged(false, 17)]
-#[case::unbuffered_eoa(false, SUPERBLOCK_EOF_END)]
-#[case::buffered_eoa(true, SUPERBLOCK_EOF_END)]
-#[case::unbuffered_root(false, SUPERBLOCK_ROOT_END)]
-#[case::buffered_root(true, SUPERBLOCK_ROOT_END)]
-fn publication_write_errors_require_verified_session_bytes(
-    #[case] gathered: bool,
-    #[case] prefix: usize,
-    #[values(SyncPolicy::Always, SyncPolicy::OnClose)] sync: SyncPolicy,
-) {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("publication_write.h5");
-    let original = write_page_failure_fixture(&path, 0);
-    let control_path = dir.path().join("control.h5");
-    fs::write(&control_path, &original).unwrap();
-    let mut control = WriteEngine::open_with_locking(&control_path, FileLocking::Enabled).unwrap();
-    control.stage_page_edits();
-    control.commit().unwrap();
-    let expected =
-        hdf5_pure_format::__private::write::Superblock::new(control.context.superblock())
-            .unwrap()
-            .to_bytes()
-            .unwrap();
-    drop(control);
-    let barriers = Arc::new(Mutex::new(Vec::new()));
-    let mut engine = WriteEngine::open_with_page_failure(
-        &path,
-        Failure::PublicationWrite(prefix),
-        sync,
-        gathered,
-        &barriers,
-    );
-    engine.stage_page_edits();
-    disk_log::start();
-    let error = engine.commit().unwrap_err();
-    let Error::Io(error) = error else {
-        panic!("expected injected disk write failure, got {error:?}");
-    };
-    assert_eq!(error.kind(), ErrorKind::Other);
-    assert_eq!(error.to_string(), "injected disk write failure");
-    let mut replay = original.clone();
-    for operation in disk_log::take() {
-        operation.apply(&mut replay);
-    }
-    publication::assert_preserved_bytes(&original, &replay, 0, expected.len());
-    let mut issued = vec![0; expected.len()];
-    engine.image.read_disk_at(0, &mut issued).unwrap();
-    assert_eq!(issued, replay[..expected.len()]);
-    let original_superblock = &original[..expected.len()];
-    let mixed = &replay[..expected.len()];
-    let changes_addresses = prefix >= SUPERBLOCK_EOF_END;
-    if matches!(prefix, SUPERBLOCK_EOF_END | SUPERBLOCK_ROOT_END) {
-        assert_ne!(mixed, original_superblock);
-        assert_ne!(mixed, expected);
-        assert_ne!(
-            &mixed[SUPERBLOCK_EOF_START..SUPERBLOCK_EOF_END],
-            &original_superblock[SUPERBLOCK_EOF_START..SUPERBLOCK_EOF_END]
-        );
-        assert_eq!(
-            &mixed[SUPERBLOCK_EOF_START..SUPERBLOCK_EOF_END],
-            &expected[SUPERBLOCK_EOF_START..SUPERBLOCK_EOF_END]
-        );
-        assert_ne!(
-            &expected[SUPERBLOCK_ROOT_START..SUPERBLOCK_ROOT_END],
-            &original_superblock[SUPERBLOCK_ROOT_START..SUPERBLOCK_ROOT_END]
-        );
-        assert_eq!(
-            &mixed[SUPERBLOCK_ROOT_START..SUPERBLOCK_ROOT_END],
-            if prefix == SUPERBLOCK_EOF_END {
-                &original_superblock[SUPERBLOCK_ROOT_START..SUPERBLOCK_ROOT_END]
-            } else {
-                &expected[SUPERBLOCK_ROOT_START..SUPERBLOCK_ROOT_END]
-            },
-        );
-    }
-    if !gathered && matches!(prefix, SUPERBLOCK_EOF_END | SUPERBLOCK_ROOT_END) {
-        engine.assert_page_publication_rejected();
-        drop(engine);
-        assert_eq!(fs::read(&path).unwrap(), replay);
-        let error = File::open(&path).unwrap_err();
-        let Error::Format(FormatError::ChecksumMismatch {
-            expected: stored,
-            computed,
-        }) = error
-        else {
-            panic!("expected mixed-superblock checksum error, got {error:?}");
-        };
-        let end = expected.len() - CHECKSUM;
-        assert_eq!(stored, u32::from_le_bytes(mixed[end..].try_into().unwrap()));
-        assert_eq!(
-            computed,
-            hdf5_pure_format::__private::jenkins_lookup3(&mixed[..end])
-        );
-        assert_ne!(stored, computed);
-        return;
-    }
-    let published = gathered || changes_addresses;
-    let boundary = if !gathered && changes_addresses {
-        replay.len() as u64
-    } else {
-        original.len() as u64
-    };
-    engine.assert_page_retry(
-        &path,
-        &original,
-        replay,
-        boundary,
-        if published {
-            Failure::AfterPublish
-        } else {
-            Failure::BeforePublish
-        },
-    );
-}
-
-/// The start of the end-of-file address in a version 2 or 3 superblock with eight-byte addresses.
-///
-/// The EOF and root fields follow the base and extension addresses, as defined in
-/// "Format Signature and Superblock" of the [format specification, version 4.0][spec].
-///
-/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_boot_super
-const SUPERBLOCK_EOF_START: usize = 28;
-const SUPERBLOCK_EOF_END: usize = 36;
-const SUPERBLOCK_ROOT_START: usize = SUPERBLOCK_EOF_END;
-const SUPERBLOCK_ROOT_END: usize = 44;
-
-#[rstest]
-#[case::barrier(Failure::RepeatedPublishedSync)]
-#[case::read(Failure::PublishedRead)]
-fn failed_publication_recovery_discards_staged_edits_only_in_a_commit(
-    #[case] failure: Failure,
-    #[values(false, true)] gathered: bool,
-    #[values(SyncPolicy::Always, SyncPolicy::OnClose)] sync: SyncPolicy,
-    #[values(false, true)] explicit_sync: bool,
-) {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("recovery_barrier.h5");
-    let original = write_page_failure_fixture(&path, 0);
-    let barriers = Arc::new(Mutex::new(Vec::new()));
-    let mut engine = WriteEngine::open_with_page_failure(&path, failure, sync, gathered, &barriers);
-    engine.stage_page_edits();
-    let published = engine.assert_page_commit_failure(&original, failure);
-    if matches!(failure, Failure::RepeatedPublishedSync) {
-        assert_eq!(
-            engine.context.superblock().root_group_address(),
-            superblock::read(published.as_slice())
-                .unwrap()
-                .superblock
-                .root_group_address()
-        );
-    }
-    stage_byte_dataset(&mut engine, "second", 11);
-    assert_recovery_fails(&mut engine, failure, explicit_sync);
-    assert_recovery_fails(&mut engine, failure, explicit_sync);
-    assert_eq!(
-        barriers.lock().unwrap().last().unwrap().durable,
-        explicit_sync || matches!(sync, SyncPolicy::Always),
-    );
-    drop(engine);
-    assert_eq!(fs::read(&path).unwrap(), published);
-    let file = File::open(&path).unwrap();
-    Failure::AfterPublish.assert_page_datasets(&file, None);
-}
-
-#[rstest]
-fn explicit_sync_clears_pending_page_publication_and_preserves_staged_edits(
-    #[values(SyncPolicy::Always, SyncPolicy::OnClose)] sync: SyncPolicy,
-    #[values(false, true)] gathered: bool,
-) {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("explicit_sync.h5");
-    let original = write_page_failure_fixture(&path, 0);
-    let barriers = Arc::new(Mutex::new(Vec::new()));
-    let mut engine =
-        WriteEngine::open_with_page_failure(&path, Failure::AfterDrain, sync, gathered, &barriers);
-    engine.stage_page_edits();
-    let published = engine.assert_page_commit_failure(&original, Failure::AfterDrain);
-    stage_byte_dataset(&mut engine, "second", 11);
-    let mark = engine.staged.snapshot();
-    assert!(engine.publication.attempted());
-    disk_log::start();
-    engine.force_sync().unwrap();
-    assert_eq!(
-        *engine.context.superblock(),
-        superblock::read(published.as_slice()).unwrap().superblock
-    );
-    assert!(!engine.publication.attempted());
-    assert!(engine.staged.snapshot() == mark);
-    assert!(disk_log::take().is_empty());
-    let records = barriers.lock().unwrap();
-    assert_eq!(
-        records.last(),
-        Some(&BarrierRecord {
-            durable: true,
-            published: true,
-            completed: true,
-        })
-    );
-    drop(records);
-    drop(engine);
-    assert_eq!(fs::read(&path).unwrap(), published);
-    Failure::AfterDrain.assert_page_datasets(&File::open(&path).unwrap(), None);
-}
-
-fn assert_recovery_fails(engine: &mut WriteEngine, failure: Failure, explicit_sync: bool) {
-    let mark = engine.staged.snapshot();
-    disk_log::start();
-    let error = if explicit_sync {
-        engine.force_sync()
-    } else {
-        engine.commit()
-    }
-    .unwrap_err();
-    match (failure, error) {
-        (Failure::RepeatedPublishedSync, Error::Io(error)) => {
-            assert_eq!(error.kind(), ErrorKind::Other);
-            assert_eq!(error.to_string(), "injected PAGE publication failure");
-        }
-        (Failure::PublishedRead, Error::Format(FormatError::Source(reason))) => {
-            assert_eq!(reason, "injected PAGE publication read failure");
-        }
-        (_, error) => panic!("expected injected PAGE recovery failure, got {error:?}"),
-    }
-    assert!(engine.publication.attempted());
-    assert_eq!(engine.has_staged_edits(), explicit_sync);
-    assert!(!explicit_sync || engine.staged.snapshot() == mark);
-    assert!(engine.space.reusable_sections().next().is_none());
-    assert!(disk_log::take().is_empty());
-}
-
-/// Creates datasets for preservation, replacement, and deletion, and returns the file bytes.
-fn write_page_failure_fixture(path: &Path, userblock: u64) -> Vec<u8> {
-    let mut builder = FileBuilder::new();
-    builder
-        .with_file_space_settings(FileSpaceSettings::page())
-        .with_userblock(UserblockSize::try_from(userblock).unwrap());
-    if userblock > 0 {
-        builder.with_userblock_content(b"preserve the userblock across publication recovery");
-    }
-    builder.create_dataset("keep").with_data::<u8>(&[7; 64]);
-    builder.create_dataset("replace").with_data::<u8>(&[3; 64]);
-    builder.create_dataset("remove").with_data::<u8>(&[5; 64]);
-    builder.write(path).unwrap();
-    fs::read(path).unwrap()
-}
-
-impl WriteEngine {
-    /// Opens a handle-backed session with injected I/O failures and records its barrier attempts.
-    fn open_with_page_failure(
-        path: &Path,
-        failure: Failure,
-        sync: SyncPolicy,
-        gathered: bool,
-        barriers: &Arc<Mutex<Vec<BarrierRecord>>>,
-    ) -> Self {
-        let mut engine = Self::open_imaged(path, FileLocking::Enabled, |handle, len| {
-            let inner = BufferedStorage::new(
-                LoggedStore::new(handle),
-                len,
-                MetadataCacheConfig::disabled(),
-            );
-            let publication_offset = superblock::read(&SourceReader::new(&inner))?.address.get();
-            Ok(Box::new(PublicationFailureImage::with_barriers(
-                inner,
-                publication_offset,
-                failure,
-                Arc::clone(barriers),
-            )))
-        })
-        .unwrap();
-        engine.set_sync_policy(sync);
-        if !gathered {
-            engine
-                .set_write_buffering(WriteBuffering::Unbuffered)
-                .unwrap();
-        }
-        engine
-    }
-
-    /// Stages creation, replacement, and deletion against the failure fixture.
-    fn stage_page_edits(&mut self) {
-        stage_byte_dataset(self, "added", 9);
-        let mut replacement = DatasetBuilder::new("replace");
-        replacement.with_data::<u8>(&[17; 64]);
-        self.stage_dataset_write(&ObjectPathBuf::parse("replace"), replacement)
-            .unwrap();
-        self.delete(&ObjectPathBuf::parse("remove")).unwrap();
-    }
-
-    /// Checks the injected error and replays recorded writes to read the published state.
-    fn assert_page_commit_failure(&mut self, original: &[u8], failure: Failure) -> Vec<u8> {
-        disk_log::start();
-        if let Failure::DiskWrite(completed, prefix) = failure {
-            disk_log::fail_write_after(completed, prefix);
-        }
-        let before = self.context.superblock().clone();
-        let error = self.commit().unwrap_err();
-        let Error::Io(error) = error else {
-            panic!("expected injected I/O failure, got {error:?}");
-        };
-        assert_eq!(error.kind(), ErrorKind::Other);
-        assert_eq!(
-            error.to_string(),
-            if matches!(failure, Failure::DiskWrite(..)) {
-                "injected disk write failure"
-            } else {
-                "injected PAGE publication failure"
-            }
-        );
-        let mut replay = original.to_vec();
-        let mut published = false;
-        for operation in disk_log::take() {
-            if let DiskOp::Write { offset, .. } = &operation {
-                published |= *offset == self.context.signature().get();
-            }
-            operation.apply(&mut replay);
-        }
-        assert_eq!(published, failure.publishes());
-        if failure.publishes() && !matches!(failure, Failure::PublishedRead) {
-            assert_eq!(
-                *self.context.superblock(),
-                superblock::read(replay.as_slice()).unwrap().superblock
-            );
-        } else {
-            assert_eq!(self.context.superblock(), &before);
-        }
-        let file = File::from_bytes(replay.clone()).unwrap();
-        failure.assert_page_datasets(&file, None);
-        drop(file);
-        replay
-    }
-
-    /// Checks that a publication mismatch issues no writes, that a sync leaves staged edits
-    /// pending, and that a commit discards them.
-    fn assert_page_publication_rejected(&mut self) {
-        stage_byte_dataset(self, "second", 11);
-        self.assert_page_recovery_rejected(true);
-        self.assert_page_recovery_rejected(false);
-    }
-
-    fn assert_page_recovery_rejected(&mut self, explicit_sync: bool) {
-        let before = self.context.superblock().clone();
-        let mark = self.staged.snapshot();
-        disk_log::start();
-        let error = if explicit_sync {
-            self.force_sync()
-        } else {
-            self.commit()
-        }
-        .unwrap_err();
-        assert!(
-            matches!(error, Error::EditUnsupported(reason)
-                if reason == "PAGE publication bytes differ from the session image after a failed write; close and reopen the file before editing again"),
-            "{error:?}"
-        );
-        assert_eq!(self.context.superblock(), &before);
-        assert_eq!(self.has_staged_edits(), explicit_sync);
-        assert!(!explicit_sync || self.staged.snapshot() == mark);
-        assert!(self.space.reusable_sections().next().is_none());
-        assert!(disk_log::take().is_empty());
-    }
-
-    /// Commits another dataset and checks that old bytes outside the superblock are preserved.
-    fn assert_page_retry(
-        mut self,
-        path: &Path,
-        original: &[u8],
-        mut replay: Vec<u8>,
-        write_boundary: u64,
-        failure: Failure,
-    ) {
-        let sb_len = hdf5_pure_format::__private::write::Superblock::new(self.context.superblock())
-            .unwrap()
-            .encoded_size();
-        let accepted = self
-            .image
-            .read_exact_at(self.context.signature().get(), sb_len)
-            .unwrap();
-        let mut issued = vec![0; sb_len];
-        self.image
-            .read_disk_at(self.context.signature().get(), &mut issued)
-            .unwrap();
-        let pending = self.publication.attempted() && issued != accepted;
-        stage_byte_dataset(&mut self, "second", 11);
-        disk_log::start();
-        self.commit().unwrap();
-        let operations = disk_log::take();
-        if pending {
-            let Some(DiskOp::Write { offset, bytes }) = operations.first() else {
-                panic!("expected pending superblock write before later content");
-            };
-            assert_eq!(*offset, self.context.signature().get());
-            assert_eq!(*bytes, accepted);
-        }
-        for operation in operations {
-            if let DiskOp::Write { offset, .. } = &operation {
-                assert!(*offset == self.context.signature().get() || *offset >= write_boundary);
-            }
-            operation.apply(&mut replay);
-        }
-        assert!(self.space.reusable_sections().next().is_none());
-        let sb_start = usize::try_from(self.context.signature().get()).unwrap();
-        drop(self);
-        let bytes = fs::read(path).unwrap();
-        assert_eq!(bytes, replay);
-        publication::assert_preserved_bytes(original, &bytes, sb_start, sb_len);
-        let file = File::open(path).unwrap();
-        failure.assert_page_datasets(&file, Some(("second", 11)));
-        assert!(!file.file_space_info().unwrap().unwrap().persist());
-        assert!(
-            file.file_space_info()
-                .unwrap()
-                .unwrap()
-                .manager_addrs()
-                .is_empty()
-        );
-        assert_eq!(file.persisted_free_sections().unwrap(), None);
-    }
-}
-
-/// Opens the interrupted file and checks that another commit preserves its existing allocations.
-fn assert_interrupted_reopen(path: &Path, interrupted: &[u8], sync: SyncPolicy, failure: Failure) {
-    let mut engine = WriteEngine::open_with_locking(path, FileLocking::Enabled).unwrap();
-    engine.set_sync_policy(sync);
-    assert!(engine.space.reusable_sections().next().is_none());
-    let boundary = engine
-        .end_of_allocation()
-        .unwrap()
-        .get()
-        .max(interrupted.len() as u64)
-        .next_multiple_of(4_096);
-    stage_byte_dataset(&mut engine, "reopened", 23);
-    disk_log::start();
-    engine.commit().unwrap();
-    let sb_len = hdf5_pure_format::__private::write::Superblock::new(engine.context.superblock())
-        .unwrap()
-        .encoded_size();
-    for operation in disk_log::take() {
-        match operation {
-            DiskOp::Write { offset, .. } => {
-                assert!(
-                    offset == engine.context.signature().get()
-                        || offset >= interrupted.len() as u64
-                )
-            }
-            DiskOp::SetLen(len) => assert!(len >= interrupted.len() as u64),
-        }
-    }
-    assert!(engine.space.reusable_sections().next().is_none());
-    let sb_start = usize::try_from(engine.context.signature().get()).unwrap();
-    drop(engine);
-    let after = fs::read(path).unwrap();
-    publication::assert_preserved_bytes(interrupted, &after, sb_start, sb_len);
-    let file = File::open(path).unwrap();
-    failure.assert_page_datasets(&file, Some(("reopened", 23)));
-    let Layout::Contiguous {
-        storage: ContiguousStorage::Allocated(raw),
-        ..
-    } = file.dataset("reopened").unwrap().layout().unwrap()
-    else {
-        panic!("expected contiguous storage")
-    };
-    assert!(raw.get() >= boundary);
-    assert!(!file.file_space_info().unwrap().unwrap().persist());
-    assert!(
-        file.file_space_info()
-            .unwrap()
-            .unwrap()
-            .manager_addrs()
-            .is_empty()
-    );
-    assert_eq!(file.persisted_free_sections().unwrap(), None);
-}
-
-impl Failure {
-    /// Checks dataset membership and values against the expected publication outcome.
-    fn assert_page_datasets(self, file: &File, additional: Option<(&str, u8)>) {
-        let mut expected = if self.publishes() {
-            vec![("keep", 7), ("replace", 17), ("added", 9)]
-        } else {
-            vec![("keep", 7), ("replace", 3), ("remove", 5)]
-        };
-        expected.extend(additional);
-        assert_eq!(
-            file.root().datasets().unwrap(),
-            expected.iter().map(|(path, _)| *path).collect::<Vec<_>>()
-        );
-        for (path, value) in expected {
-            assert_eq!(
-                file.dataset(path).unwrap().read::<u8>().unwrap(),
-                [value; 64]
-            );
-        }
-    }
-
-    fn publishes(self) -> bool {
-        matches!(
-            self,
-            Self::AfterPublish
-                | Self::PublishedSync
-                | Self::PublishedRead
-                | Self::AfterDrain
-                | Self::RepeatedPublishedSync
-        )
-    }
-
-    /// Checks barrier durability and publication order, including completion at the failure phase.
-    fn assert_barriers(self, sync: SyncPolicy, records: &[BarrierRecord]) {
-        assert!(
-            records
-                .iter()
-                .all(|record| record.durable == matches!(sync, SyncPolicy::Always))
-        );
-        if matches!(
-            self,
-            Failure::BeforeDrain
-                | Failure::ContentSync
-                | Failure::PublishedSync
-                | Failure::AfterDrain
-        ) {
-            assert!(!records.is_empty());
-        }
-        if matches!(self, Failure::PublishedSync | Failure::AfterDrain) {
-            assert_eq!(
-                records.first(),
-                Some(&BarrierRecord {
-                    durable: matches!(sync, SyncPolicy::Always),
-                    published: false,
-                    completed: true
-                })
-            );
-            assert_eq!(
-                records.last(),
-                Some(&BarrierRecord {
-                    durable: matches!(sync, SyncPolicy::Always),
-                    published: true,
-                    completed: matches!(self, Failure::AfterDrain)
-                })
-            );
-        }
-    }
-}
-
-#[rstest]
 #[case::before_superblock(1)]
 #[case::beyond_physical_extent(16_384)]
-#[case::before_live_data(4_096)]
 fn invalid_page_eoa_is_rejected_before_mutation(#[case] eoa: u64) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("invalid_eoa.h5");
@@ -1251,22 +543,6 @@ fn invalid_page_eoa_is_rejected_before_mutation(#[case] eoa: u64) {
     builder.create_dataset("keep").with_data::<u8>(&[7; 64]);
     builder.write(&path).unwrap();
     let mut bytes = fs::read(&path).unwrap();
-    let header_at = bytes
-        .windows(object_header_bytes::SIGNATURE.len())
-        .rposition(|window| window == object_header_bytes::SIGNATURE)
-        .unwrap();
-    let prefix = object_header_bytes::Header::new().build();
-    let width = object_header_bytes::HeaderFlags::default().chunk_size_width();
-    let size_at = prefix.len() - CHECKSUM - width;
-    assert_eq!(&bytes[header_at..header_at + size_at], &prefix[..size_at]);
-    let message_size = usize::try_from(test_util::bytes::uint_at(
-        &bytes,
-        header_at + size_at,
-        width,
-    ))
-    .unwrap();
-    let metadata_end =
-        u64::try_from(header_at + size_at + width + message_size + CHECKSUM).unwrap();
     let mut sb = superblock::read(bytes.as_slice()).unwrap().superblock;
     sb.set_eof_address(EofAddress::new(eoa));
     let encoded = hdf5_pure_format::__private::write::Superblock::new(&sb)
@@ -1286,19 +562,6 @@ fn invalid_page_eoa_is_rejected_before_mutation(#[case] eoa: u64) {
                     previous_end: 0,
                     logical_size: 1
                 }
-            ),
-            "{error:?}"
-        );
-    } else if eoa == 4_096 {
-        assert!(
-            matches!(
-                error,
-                Error::InvalidSpaceOwnershipExtent {
-                    address: 4_096,
-                    length: 64,
-                    logical_size: 4_096,
-                    previous_end,
-                } if previous_end == metadata_end
             ),
             "{error:?}"
         );

@@ -40,12 +40,6 @@ fn batched_link_relocations_preserve_native_values_and_creation_metadata(
             dataset.with_data::<i32>(&[71, 73]);
         })
         .unwrap();
-    session
-        .copy(
-            &format!("{group_path}/link_0000"),
-            &format!("{group_path}/child/legacy_copy"),
-        )
-        .unwrap();
     group
         .group("child")
         .unwrap()
@@ -78,7 +72,7 @@ fn batched_link_relocations_preserve_native_values_and_creation_metadata(
         assert_eq!(new.creation_order(), old.creation_order());
         assert_eq!(new.charset(), old.charset());
         match old.target() {
-            OwnedLinkTarget::Hard { .. } => assert_ne!(new.target(), old.target()),
+            OwnedLinkTarget::Hard { .. } => assert_eq!(new.target(), old.target()),
             OwnedLinkTarget::Indirect(_) => assert_eq!(new, old),
         }
     }

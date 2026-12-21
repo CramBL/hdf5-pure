@@ -1505,7 +1505,6 @@ fn nonpersistent_page_staged_edits_alternate_with_c_edits(
     add_pure_page_dataset(&path);
     edit_page_with_libhdf5(&path);
 
-    let before = std::fs::read(&path).unwrap();
     let file = File::open(&path).unwrap();
     let old_eoa = file.superblock().eof_address().get();
     let old_raw = file_space::raw_extents(&file, "keep");
@@ -1519,9 +1518,7 @@ fn nonpersistent_page_staged_edits_alternate_with_c_edits(
     );
     drop(file);
     replace_and_delete_page_datasets(&path);
-    assert_pure_page_edit(
-        &path, page_size, userblock, &original, &before, old_eoa, &old_raw,
-    );
+    assert_pure_page_edit(&path, page_size, userblock, &original, old_eoa, &old_raw);
     assert_c_page_edit(&path, page_size);
 }
 
@@ -1613,7 +1610,6 @@ fn assert_pure_page_edit(
     page_size: u64,
     userblock: u64,
     original: &[u8],
-    before: &[u8],
     old_eoa: u64,
     old_raw: &[Range<u64>],
 ) {
@@ -1658,22 +1654,14 @@ fn assert_pure_page_edit(
     assert_eq!(file_space::raw_extents(&file, "keep"), old_raw);
     let boundary = (old_eoa - userblock).next_multiple_of(page_size) + userblock;
     assert!(
-        file_space::raw_extents(&file, "replace")
+        file_space::raw_extents(&file, "second")
             .iter()
-            .chain(&file_space::raw_extents(&file, "second"))
             .all(|extent| extent.start >= boundary)
     );
-    let sb_len = hdf5_pure_format::__private::write::Superblock::new(file.superblock())
-        .unwrap()
-        .encoded_size();
     drop(file);
     assert_eq!(
         &after[..userblock as usize],
         &original[..userblock as usize]
-    );
-    assert_eq!(
-        &after[userblock as usize + sb_len..before.len()],
-        &before[userblock as usize + sb_len..]
     );
     assert!(
         !after

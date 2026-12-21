@@ -172,11 +172,6 @@ impl<'a> LinkPatches<'a> {
             .into()),
         }
     }
-
-    /// Appends bytes without changing the prepared fields or adding patch requests.
-    pub(in crate::edit) fn push_bytes(&mut self, bytes: &[u8]) {
-        self.region.push_bytes(bytes);
-    }
 }
 
 /// Pending fields in request order, with inline storage for at most one request.

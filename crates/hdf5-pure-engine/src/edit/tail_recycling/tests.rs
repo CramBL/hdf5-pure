@@ -1,4 +1,3 @@
-use std::fs;
 use std::io::Error as IoError;
 use std::io::ErrorKind;
 
@@ -6,7 +5,6 @@ use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FormatError;
-use hdf5_pure_format::__private::FreeSpaceManagerHeader;
 use rstest::rstest;
 
 use crate::Error;
@@ -54,26 +52,7 @@ fn tail_recycling_failure_preserves_committed_manager_sections(
     file.root().delete("hole").unwrap();
     file.commit().unwrap();
     file.close().unwrap();
-    let bytes = fs::read(&path).unwrap();
-    let file = File::open(&path).unwrap();
-    let info = file.file_space_info().unwrap().unwrap();
-    let manager = info
-        .manager_addrs()
-        .iter()
-        .find_map(|addr| match addr {
-            DecodedRelativeAddress::Defined(addr) => Some(addr.get()),
-            DecodedRelativeAddress::Undefined => None,
-        })
-        .unwrap();
-    let tail = if section_list {
-        FreeSpaceManagerHeader::parse(file.widths(), &bytes[usize::try_from(manager).unwrap()..])
-            .unwrap()
-            .section_list_addr()
-            .get()
-    } else {
-        manager
-    };
-    drop(file);
+    let signature: &'static [u8] = if section_list { b"FSSE" } else { b"FSHD" };
     let mut engine = WriteEngine::open_imaged(&path, FileLocking::Enabled, |handle, len| {
         Ok(Box::new(FailingImage {
             inner: BufferedStorage::new(
@@ -82,7 +61,7 @@ fn tail_recycling_failure_preserves_committed_manager_sections(
                 MetadataCacheConfig::disabled(),
             ),
             failure,
-            tail,
+            signature,
             publications: 0,
             failed: false,
         }))
@@ -101,7 +80,15 @@ fn tail_recycling_failure_preserves_committed_manager_sections(
     engine
         .set_group_attr(&ObjectPathBuf::root(), "generation", AttrValue::I64(7))
         .unwrap();
-    let err = engine.commit().unwrap_err();
+    let err = if matches!(failure, Failure::BeforeFirstPublish) {
+        let Error::CommitInterrupted { source } = engine.commit().unwrap_err() else {
+            panic!("expected CommitInterrupted wrapping injected I/O failure");
+        };
+        *source
+    } else {
+        engine.commit().unwrap();
+        engine.finalize_persist().unwrap_err()
+    };
     let Error::Io(err) = err else {
         panic!("expected injected I/O failure, got {err:?}");
     };
@@ -203,7 +190,7 @@ enum Failure {
 struct FailingImage {
     inner: BufferedStorage<LoggedStore<FileBackend>>,
     failure: Failure,
-    tail: u64,
+    signature: &'static [u8],
     publications: usize,
     failed: bool,
 }
@@ -229,14 +216,29 @@ impl FileImage for FailingImage {
     }
 
     fn append(&mut self, bytes: &[u8]) -> Result<u64, StorageError<IoError>> {
-        self.inner.append(bytes)
+        let Self {
+            inner,
+            failure,
+            signature,
+            publications,
+            failed,
+        } = self;
+        if !*failed
+            && *publications == 1
+            && matches!(failure, Failure::TailCopy)
+            && bytes.starts_with(signature)
+        {
+            inner.append(&bytes[..bytes.len() / 2])?;
+            Self::fail(failed)?;
+        }
+        inner.append(bytes)
     }
 
     fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), StorageError<IoError>> {
         let Self {
             inner,
             failure,
-            tail,
+            signature,
             publications,
             failed,
         } = self;
@@ -249,7 +251,10 @@ impl FileImage for FailingImage {
             {
                 return Self::fail(failed);
             }
-            if offset == *tail && *publications == 1 && matches!(failure, Failure::TailCopy) {
+            if *publications == 1
+                && matches!(failure, Failure::TailCopy)
+                && bytes.starts_with(signature)
+            {
                 inner.write_at(offset, &bytes[..bytes.len() / 2])?;
                 return Self::fail(failed);
             }
@@ -273,7 +278,7 @@ impl FileImage for FailingImage {
         let Self {
             inner,
             failure,
-            tail: _,
+            signature: _,
             publications,
             failed,
         } = self;

@@ -706,8 +706,7 @@ impl WriteEngine {
     /// Rejects an append that would re-encode a lossy partial tail without permission.
     ///
     /// Empty appends and explicit permission to re-encode the tail are accepted. If the
-    /// committed geometry cannot be read, its validation is deferred to
-    /// [`prepare_append`](Self::prepare_append).
+    /// committed geometry cannot be read, its validation is deferred to append preparation.
     ///
     /// # Errors
     ///

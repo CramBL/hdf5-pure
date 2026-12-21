@@ -7,7 +7,6 @@ use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::GroupLinkStorage;
-use hdf5_pure_metadata::__private::ObjectId;
 use hdf5_pure_metadata::__private::group::v2 as group_v2;
 
 use crate::File;
@@ -49,14 +48,28 @@ pub(super) fn inspect_group_links(
         engine.superblock(),
         &ObjectPath::parse(group_path),
     )
-    .map(PhysicalAddress::new)
-    .map(ObjectId::new)?;
-    let info = engine.inspect_group(address)?;
+    .map(PhysicalAddress::new)?;
+    let widths = engine.widths();
+    let chunks = super::object_header::read_header_chunks(
+        &engine.image(),
+        address,
+        engine.address_map(),
+        widths,
+    )?;
+    let info = if chunks.has_symbol_table()? {
+        let region = chunks.to_region(widths)?;
+        engine.convert_symbol_table_region(&region)?.info
+    } else {
+        let mut region = chunks.to_region(widths)?;
+        let links = super::group_links::inspect(&engine.opened_source(), widths, &region)?;
+        super::group::ensure_group_info(&mut region)?;
+        super::group::GroupInfo { region, links }
+    };
     let mut pos = 0;
-    while let Some(record) = info.region.layout().next_message(&info.region, pos)? {
+    while let Some(record) = info.region.next_record(pos)? {
         if record.msg_type() == MessageType::GROUP_INFO {
             return Ok(GroupLinkInspection {
-                object_header_address: engine.address_map().to_stored(address.header_address())?,
+                object_header_address: engine.address_map().to_stored(address)?,
                 links: info.links,
                 group_info: record.body().to_vec(),
             });

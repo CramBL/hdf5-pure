@@ -35,7 +35,7 @@ use test_util::disk_log;
 use test_util::disk_log::IoEvent;
 use test_util::disk_log::IoOutcome;
 
-use super::MovingWrite;
+use super::AppendHeaderInspection;
 use super::test_util::{Creation, CreationBase};
 use crate::File;
 use crate::FileAccessProperties;
@@ -102,21 +102,18 @@ fn relocating_append_updates_only_the_first_dataspace_dimension() {
     let replacement = ObjectId::new(PhysicalAddress::new(u64::try_from(image.len()).unwrap()));
     image.extend_from_slice(&header);
     let source = BytesSource::new(image.as_slice());
+    let opened = OpenedSource::from_source(&source, ImageFormat::new(widths, addresses));
     let mut append = AppendBuilder::new();
     append.append::<i32>(&[4, 5]);
-    let planned = WriteEngine::prepare_append(
-        &OpenedSource::from_source(&source, ImageFormat::new(widths, addresses)),
-        replacement,
-        &append,
-        widths,
-    )
-    .unwrap();
-    let MovingWrite::AppendedChunks {
-        new_dataspace_body, ..
-    } = planned
-    else {
-        panic!("expected an append to chunked storage");
-    };
+    let appended_region =
+        WriteEngine::gather_oh_messages(&opened, replacement.header_address(), addresses, widths)
+            .unwrap();
+    let inspection = AppendHeaderInspection::parse(&appended_region, widths).unwrap();
+    let new_elems = inspection.validate_builder(&append).unwrap();
+    let new_dim0 = inspection
+        .checked_grown_dim(inspection.current_dim0(), new_elems)
+        .unwrap();
+    let new_dataspace_body = inspection.new_dataspace_body(widths, new_dim0).unwrap();
     let start = dataspace::V1_HEADER_LEN;
     body[start..start + 8].copy_from_slice(&5_u64.to_le_bytes());
     assert_eq!(new_dataspace_body, body);
@@ -179,12 +176,13 @@ fn empty_page_creation_reserves_only_defined_index_storage(
         LinkNameBuf::new("d").unwrap(),
     )
     .unwrap();
-    let bytes = engine.build_chunked_dataset(&mut flat).unwrap();
-    let header = hdf5_pure_metadata::__private::object_header::parse(
-        &bytes,
+    let id = engine.write_chunked_dataset_in_sector(&mut flat).unwrap();
+    let header = hdf5_pure_metadata::__private::object_header::parse_from_source(
+        &crate::source::SourceReader::new(&engine.image()),
         AccessMode::ReadOnly,
-        0,
+        id.header_address().get(),
         crate::file_writer::WIDTHS,
+        engine.address_map().effective_base(),
     )
     .unwrap();
     assert_eq!(
@@ -215,24 +213,40 @@ fn empty_page_creation_reserves_only_defined_index_storage(
     };
     let has_index = unlimited && allocated;
     assert_eq!(address.is_some(), has_index);
-    assert_eq!(!disk_log::take_write_ranges().is_empty(), has_index);
+    let write_ranges = disk_log::take_write_ranges();
     if !has_index {
-        assert_eq!(engine.end_of_allocation().unwrap(), before_eoa);
+        let header_spans = engine.oh_chunk_spans(id.header_address()).unwrap();
+        assert_eq!(header_spans.len(), 1);
+        let header_span = header_spans[0];
+        assert_eq!(
+            write_ranges,
+            vec![(header_span.start().get(), header_span.length())]
+        );
         assert_eq!(
             engine
                 .space
-                .plan_transition(before_eoa, PageType::Meta)
+                .plan_transition(engine.end_of_allocation().unwrap(), PageType::Meta)
                 .unwrap(),
             Some(PageTransition::Unchanged)
         );
-        assert_eq!(
-            engine
-                .space
-                .admitted_snapshot()
-                .sections()
-                .collect::<Vec<_>>(),
-            before_sections
-        );
+        let after_sections = engine
+            .space
+            .admitted_snapshot()
+            .sections()
+            .collect::<Vec<_>>();
+        let before_bytes: u64 = before_sections
+            .iter()
+            .map(|(extent, _)| extent.len().get())
+            .sum();
+        let after_bytes: u64 = after_sections
+            .iter()
+            .map(|(extent, _)| extent.len().get())
+            .sum();
+        if before_sections != after_sections {
+            assert_eq!(before_bytes - after_bytes, header_span.length());
+        }
+    } else {
+        assert!(write_ranges.len() > 1);
     }
 }
 

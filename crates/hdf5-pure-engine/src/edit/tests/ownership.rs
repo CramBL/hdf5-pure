@@ -17,7 +17,6 @@ use test_util::attribute::Attribute;
 use test_util::attribute_info::{AttributeInfo, CreationOrderIndex, Width};
 use test_util::data_layout;
 use test_util::dataspace;
-use test_util::fractal_heap::Header as HeapHeader;
 use test_util::global_heap;
 use test_util::image::Image;
 use test_util::link_message::HardLink;
@@ -173,7 +172,7 @@ fn a_malformed_live_collection_is_an_error() {
     std::fs::write(&path, bytes).unwrap();
     let engine = edit_test_util::open_engine(&path);
 
-    let error = engine.check_space_ownership().unwrap_err();
+    let error = engine.exclusive_chunk_owners().unwrap_err();
     assert!(
         matches!(
             error,
@@ -264,7 +263,7 @@ fn reachable_metadata_failures_are_returned(
     )
     .unwrap();
     let engine = edit_test_util::open_engine(&path);
-    let error = engine.check_space_ownership().unwrap_err();
+    let error = engine.exclusive_chunk_owners().unwrap_err();
     let Error::Format(error) = error else {
         panic!("expected format error, got {error:?}")
     };
@@ -291,7 +290,7 @@ fn invalid_owned_extents_report_their_geometry(#[case] address: u64, #[case] len
     let logical_size = bytes.len() as u64;
     std::fs::write(&path, bytes).unwrap();
     let engine = edit_test_util::open_engine(&path);
-    let error = engine.check_space_ownership().unwrap_err();
+    let error = engine.exclusive_chunk_owners().unwrap_err();
     let Error::InvalidSpaceOwnershipExtent {
         address: actual_address,
         length: actual_length,
@@ -317,49 +316,6 @@ fn invalid_owned_extents_report_their_geometry(#[case] address: u64, #[case] len
 }
 
 #[test]
-fn inconsistent_heap_ownership_is_returned_as_a_typed_error() {
-    let path = temp::temp_path("inconsistent_heap_ownership.h5");
-    let heap = HeapHeader::new(u64::MAX)
-        .managed_object_count(1)
-        .build(Widths::EIGHT);
-    let mut image = Image::new();
-    let superblock = Superblock::new(Widths::EIGHT).version(SUPERBLOCK_VERSION);
-    let heap_address = superblock.build().len() as u64;
-    image.place(heap_address as usize, &heap);
-    let info = AttributeInfoMessage::new(
-        OffsetWidth::Eight,
-        None,
-        DecodedRelativeAddress::Defined(RelativeAddress::new(heap_address)),
-        DecodedRelativeAddress::Undefined,
-        AttributeCreationOrderIndex::Absent,
-    )
-    .unwrap();
-    let root = image.append(
-        &Header::new()
-            .message(Message::new(
-                MessageType::ATTRIBUTE_INFO,
-                &info.to_bytes().unwrap(),
-            ))
-            .build(),
-    );
-    image.place(
-        0,
-        &superblock
-            .root_header_address(root as u64)
-            .eof_address(image.as_bytes().len() as u64)
-            .build(),
-    );
-    std::fs::write(&path, image.build()).unwrap();
-    let engine = edit_test_util::open_engine(&path);
-    let error = engine.check_space_ownership().unwrap_err();
-    let Error::InvalidFractalHeapStorage { address } = error else {
-        panic!("expected InvalidFractalHeapStorage, got {error:?}")
-    };
-    assert_eq!(address, heap_address);
-    drop(engine);
-}
-
-#[test]
 fn a_version_one_header_has_incomplete_ownership() {
     let path = temp::temp_path("version_one_ownership.h5");
     let mut image = Image::new();
@@ -379,32 +335,6 @@ fn a_version_one_header_has_incomplete_ownership() {
     std::fs::write(&path, image.build()).unwrap();
     let engine = edit_test_util::open_engine(&path);
     assert_incomplete_reuse(&engine);
-    drop(engine);
-}
-
-#[rstest]
-#[case::unknown_message(Message::new(MessageType(0x7f), &[]))]
-#[case::shared_dataspace(Message::new(MessageType::DATASPACE, &format::write::SharedReference::heap([0; format::FHEAP_ID_LEN]).to_bytes().unwrap()).with_flags(MessageFlags::SHARED))]
-#[case::shared_attribute(Message::new(MessageType::ATTRIBUTE, &format::write::SharedReference::heap([0; format::FHEAP_ID_LEN]).to_bytes().unwrap()).with_flags(MessageFlags::SHARED))]
-fn incomplete_coverage_still_returns_later_parser_errors(#[case] unsupported: Message) {
-    let path = temp::temp_path("incomplete_malformed_ownership.h5");
-    let bytes = ownership_chain(
-        2,
-        &[
-            unsupported,
-            Message::new(MessageType::DATA_LAYOUT, &[0xff, 0]),
-        ],
-    );
-    std::fs::write(&path, bytes).unwrap();
-    let engine = edit_test_util::open_engine(&path);
-    let error = engine.check_space_ownership().unwrap_err();
-    assert!(
-        matches!(
-            error,
-            Error::Format(FormatError::InvalidLayoutVersion(0xff))
-        ),
-        "{error:?}"
-    );
     drop(engine);
 }
 

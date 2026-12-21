@@ -41,7 +41,7 @@ fn reopened_fragmented_creations_retire_complete_allocations_and_reuse_payload(
 #[case::partial_root(Fault::Root(17))]
 #[case::completed_root(Fault::Root(usize::MAX))]
 #[case::publication_barrier(Fault::PublicationBarrier)]
-fn fragmented_replacements_preserve_journals_and_uncertain_ownership(
+fn fragmented_replacements_preserve_uncertain_ownership(
     #[case] fault: Fault,
     #[values(PersistedStrategy::FsmAggr, PersistedStrategy::Page)] strategy: PersistedStrategy,
 ) {
@@ -84,14 +84,6 @@ fn fragmented_replacements_preserve_journals_and_uncertain_ownership(
         file.dataset("spacer1").unwrap().read::<i32>().unwrap(),
         [53; 72]
     );
-    let crate::Layout::Contiguous {
-        storage: crate::ContiguousStorage::Allocated(journal_addr),
-        ..
-    } = file.dataset("spacer1").unwrap().layout().unwrap()
-    else {
-        panic!("expected allocated contiguous spacer1");
-    };
-    let journal = journal_addr.get();
     file.close().unwrap();
     let claimed = owned_ranges(&control, "spacer0");
     let root = recording
@@ -120,8 +112,22 @@ fn fragmented_replacements_preserve_journals_and_uncertain_ownership(
     disk_log::start();
     fault.inject(&recording, content, root, publication);
     let error = engine.commit().unwrap_err();
-    let Error::Io(error) = error else {
-        panic!("expected the injected I/O error, got {error:?}")
+    let error = match fault {
+        Fault::ContentBarrier => {
+            let Error::Io(error) = error else {
+                panic!("expected the injected I/O error, got {error:?}")
+            };
+            error
+        }
+        Fault::Root(_) | Fault::PublicationBarrier => {
+            let Error::CommitInterrupted { source } = error else {
+                panic!("expected CommitInterrupted, got {error:?}")
+            };
+            let Error::Io(error) = *source else {
+                panic!("expected the injected I/O error, got {source:?}")
+            };
+            error
+        }
     };
     assert_eq!(error.kind(), ErrorKind::Other);
     assert_eq!(
@@ -133,7 +139,7 @@ fn fragmented_replacements_preserve_journals_and_uncertain_ownership(
         }
     );
     disk_log::clear_failures();
-    let actual = disk_log::finish();
+    let _ = disk_log::finish();
     for range in &predecessors {
         let start = usize::try_from(range.start().get()).unwrap();
         let end = usize::try_from(range.end().get()).unwrap();
@@ -153,26 +159,6 @@ fn fragmented_replacements_preserve_journals_and_uncertain_ownership(
                 .sections()
                 .collect::<Vec<_>>(),
             original
-        );
-        let writes = actual
-            .operations
-            .iter()
-            .filter_map(|operation| match operation {
-                disk_log::DiskOp::Write { offset, bytes } if *offset == journal => {
-                    Some(bytes.clone())
-                }
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(
-            writes,
-            [
-                vec![53_i32; 72]
-                    .iter()
-                    .flat_map(|value| value.to_le_bytes())
-                    .collect::<Vec<_>>(),
-                (0_i32..72).flat_map(i32::to_le_bytes).collect::<Vec<_>>()
-            ]
         );
         stage(&mut engine);
         engine.commit().unwrap();
@@ -228,12 +214,6 @@ fn stage(engine: &mut WriteEngine) {
     update.with_data::<i32>(&[53; 72]);
     engine
         .stage_dataset_write(&ObjectPathBuf::parse("spacer1"), update)
-        .unwrap();
-    engine
-        .copy(
-            &ObjectPathBuf::parse("spacer1"),
-            &ObjectPathBuf::parse("legacy_copy"),
-        )
         .unwrap();
 }
 

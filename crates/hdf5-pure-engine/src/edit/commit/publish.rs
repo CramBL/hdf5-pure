@@ -1,8 +1,4 @@
-//! Root publication, persistent free-space metadata, and PAGE publication recovery.
-//!
-//! Content is written before the publication barrier. The superblock write and its barrier
-//! precede truncation and stored-reference updates. Durability follows [`SyncPolicy`].
-//! The editor writes original count increases before publication and decreases after it.
+//! Superblock and persistent free-space metadata publication.
 
 use alloc::format;
 use alloc::vec;
@@ -11,11 +7,14 @@ use alloc::vec::Vec;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::SuperblockExt;
+use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::EofAddress;
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_core::RelativeAddress;
+use hdf5_pure_core::SuperblockVersion;
 use hdf5_pure_format::__private::Encode;
+use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::ObjectHeaderAllocation;
-use hdf5_pure_format::__private::write;
 use hdf5_pure_space::__private as free_space;
 #[cfg(doc)]
 use hdf5_pure_space::__private::SessionSpace;
@@ -24,158 +23,19 @@ use hdf5_pure_space::__private::{
     ReturnedExtents,
 };
 
-pub(in crate::edit) use self::completion::PublishedTree;
-use hdf5_pure_core::DecodedRelativeAddress;
-use hdf5_pure_core::RelativeAddress;
-use hdf5_pure_core::Superblock;
-use hdf5_pure_core::SuperblockVersion;
-use hdf5_pure_format::__private::FormatWidths;
-
 use super::{PublicationPurpose, PublicationState};
 use crate::edit::SyncPolicy;
-use crate::edit::analysis::ProtectedCounts;
-use crate::edit::context::{EncodedSuperblock, SuperblockPublication};
+use crate::edit::context::SuperblockPublication;
 use crate::edit::free_snapshot::{FlatProjection, FlatTailLayout};
 use crate::edit::object_header;
-use crate::edit::retirement::{PendingRootFrees, RootRetirement};
 use crate::edit::{PersistState, paged_persistence};
 use crate::edit::{TailPlacement, WriteEngine};
 use crate::error::{Error, FormatError};
 use crate::file_space_info::{self, NUM_FILE_FSM_MANAGERS};
 use crate::free_space_manager::EncodedManager;
 use crate::free_space_manager::ManagerProjection;
-use crate::source::Source;
-
-mod completion;
-
-/// Encoded superblock images accepted while verifying a nonpersistent PAGE publication.
-#[derive(Clone, Copy)]
-pub(in crate::edit) enum PagePublicationSuperblocks {
-    /// A publication write is in progress or its barrier failed, so disk bytes may match either
-    /// the pre-publication superblock or the proposed superblock.
-    Attempted {
-        previous: EncodedSuperblock,
-        proposed: EncodedSuperblock,
-    },
-    /// The publication barrier succeeded, so disk bytes must match the published superblock.
-    Published(EncodedSuperblock),
-}
-
-impl PagePublicationSuperblocks {
-    /// Serializes `previous` and pairs it with `publication`'s bytes for an in-progress attempt.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Format`] if `previous` cannot be serialized.
-    fn from_publication(
-        previous: &Superblock,
-        publication: &SuperblockPublication,
-    ) -> Result<Self, Error> {
-        Ok(Self::Attempted {
-            previous: EncodedSuperblock::encode(previous)?,
-            proposed: publication.encoded(),
-        })
-    }
-
-    /// Returns `true` if `bytes` matches an expected superblock encoding for this publication
-    /// state.
-    fn contains(self, bytes: &[u8]) -> bool {
-        match self {
-            Self::Attempted { previous, proposed } => {
-                bytes == previous.bytes() || bytes == proposed.bytes()
-            }
-            Self::Published(proposed) => bytes == proposed.bytes(),
-        }
-    }
-}
-
-/// Stores the root and reclaimed extents after replacement objects have been written.
-pub(super) struct AppliedTree {
-    /// Checked updates to original count fields outside reconstructed objects.
-    pub(super) counts: Option<ProtectedCounts>,
-    /// Replacement root and captured chunk allocations awaiting its publication.
-    pub(super) retirement: RootRetirement,
-    /// Physical spans eligible for release when the root is published.
-    pub(super) freed: Vec<(FileRange, FreeClass)>,
-}
 
 impl WriteEngine {
-    /// Publishes a written tree through the session's persistent or non-persistent path.
-    ///
-    /// For checked count updates, the editor journals increases before publication and decreases
-    /// after it, preserving complete original header allocations that contain updated counts.
-    /// For non-persistent commits without paging, the publisher restores allocation state saved
-    /// after replacement placement if root publication is uncertain, keeping predecessor and
-    /// replacement storage unavailable for reuse.
-    ///
-    /// # Errors
-    ///
-    /// Returns the count-preparation, count-write, or publication error. Errors after publication
-    /// leave rollback disabled.
-    pub(super) fn publish_tree(&mut self, tree: AppliedTree) -> Result<(), Error> {
-        let AppliedTree {
-            counts,
-            retirement,
-            freed,
-        } = tree;
-        let pending = retirement.into_pending_frees(freed, self.image.len());
-        match counts {
-            Some(counts) => {
-                let end = PhysicalAddress::new(self.image.len());
-                counts
-                    .before_publication(self, pending)?
-                    .at_end(end)?
-                    .with_ordered_counts()
-            }
-            None => self.publish_pending_tree(pending, |_| Ok(())),
-        }
-    }
-
-    pub(in crate::edit) fn publish_pending_tree<T>(
-        &mut self,
-        pending: PendingRootFrees,
-        complete: impl FnOnce(PublishedTree<'_>) -> Result<T, Error>,
-    ) -> Result<T, Error> {
-        let PendingRootFrees {
-            root: new_root,
-            batch,
-        } = pending;
-        let to_free = batch.into_stored(self.context.address_map())?;
-        if self.persist.is_some() {
-            self.commit_persisting_releasing_reserve(new_root, to_free)?;
-            return complete(PublishedTree::new(self, new_root)?);
-        }
-
-        if self.fresh_page_boundary.is_some() {
-            self.pad_to_page()?;
-            self.publish_nonpersisting(new_root, None)?;
-            return complete(PublishedTree::new(self, new_root)?);
-        }
-
-        if self.sync_policy == SyncPolicy::OnClose {
-            self.publish_nonpersisting(new_root, None)?;
-            self.space.defer_freed_batch(to_free);
-            return complete(PublishedTree::new(self, new_root)?);
-        }
-
-        // The publisher allocates no file storage after replacement placement. Restoring this
-        // snapshot preserves every allocation a possibly published root can reference.
-        let snapshot = self.snapshot_free();
-        let mut trunc_to = self.release_freed(to_free)?;
-        if let Some(aggregation) = self.aggregation {
-            let end = self.context.address_map().to_physical(aggregation.eoa())?;
-            if end.get() < self.image.len() {
-                trunc_to = Some(end);
-            }
-        }
-        let publication = self.publish_nonpersisting(new_root, trunc_to);
-        if publication.is_err() && self.publication != PublicationState::Published {
-            self.restore_free(snapshot);
-        }
-        publication?;
-        complete(PublishedTree::new(self, new_root)?)
-    }
-
     /// Publishes a persistent commit and releases eligible unused aggregate spare.
     ///
     /// Reserves eligible sub-threshold manager storage during the first publication, then
@@ -267,105 +127,6 @@ impl WriteEngine {
             ReturnedExtents::default(),
             TailPlacement::ReuseOnly,
         )
-    }
-
-    /// Verifies pending PAGE publication and clears its recovery state on success.
-    ///
-    /// The caller completes its ordering or synchronization barrier first. Later staged edits
-    /// remain pending if verification fails.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error from [`recover_page_publication`](Self::recover_page_publication).
-    pub(in crate::edit) fn complete_page_publication(&mut self) -> Result<(), Error> {
-        if self.fresh_page_boundary.is_some() && self.publication.attempted() {
-            self.recover_page_publication()?;
-            self.publication = PublicationState::Ready;
-            self.page_publication_superblocks = None;
-        }
-        Ok(())
-    }
-
-    /// Adopts the published PAGE root and EOA after verifying the accepted superblock bytes.
-    ///
-    /// Other superblock fields must match the session's framing. Before consuming staged edits
-    /// in another commit, the caller drains pending writes through a barrier.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::EditUnsupported`] if the file bytes differ from the accepted image or
-    /// superblock framing. Returns the read, serialization, or parsing error if recovery fails.
-    pub(in crate::edit) fn recover_page_publication(&mut self) -> Result<(), Error> {
-        let len = write::Superblock::new(self.context.superblock())?.encoded_size();
-        let accepted = self
-            .image
-            .read_exact_at(self.context.signature().get(), len)?;
-        let mut bytes = [0; write::Superblock::MAX_ENCODED_SIZE];
-        let published = &mut bytes[..len];
-        self.image
-            .read_disk_at(self.context.signature().get(), published)?;
-        let authorized = self
-            .page_publication_superblocks
-            .is_some_and(|expected| expected.contains(published));
-        if *published != accepted || !authorized {
-            return Err(Error::EditUnsupported(
-                "PAGE publication bytes differ from the session image after a failed write; \
-                 close and reopen the file before editing again",
-            ));
-        }
-        let proposed = self.context.recover(published)?;
-        self.context.adopt(proposed)?;
-        Ok(())
-    }
-
-    /// Publishes the root and EOA after the content barrier, then applies any requested truncation.
-    ///
-    /// A non-persistent PAGE commit retains its File Space Info message and passes no truncation.
-    ///
-    /// # Errors
-    ///
-    /// Returns the address-conversion, serialization, write, synchronization, or truncation error.
-    pub(in crate::edit) fn publish_nonpersisting(
-        &mut self,
-        new_root: PhysicalAddress,
-        trunc_to: Option<PhysicalAddress>,
-    ) -> Result<(), Error> {
-        let base = self.context.address_map();
-        let new_eof = trunc_to.unwrap_or_else(|| PhysicalAddress::new(self.image.len()));
-        self.barrier()?;
-        if matches!(
-            self.context.superblock().version(),
-            SuperblockVersion::Two | SuperblockVersion::Three
-        ) {
-            // Adopt the proposed superblock after the publication write and barrier succeed.
-            let mut new_sb = self.context.superblock().clone();
-            new_sb.set_root_group_address(base.to_stored(new_root)?);
-            new_sb.set_eof_address(EofAddress::new(new_eof.get()));
-            // Preserve this session's status flags, including an active crash mark.
-            new_sb.set_consistency_flags(self.held_status_flags)?;
-            self.publish_superblock(self.context.propose(new_sb)?.encode()?)?;
-        } else {
-            let stored_root = base.to_stored(new_root)?;
-            let mut superblock = self.context.superblock().clone();
-            superblock.set_root_group_address(stored_root);
-            superblock.set_eof_address(EofAddress::new(new_eof.get()));
-            let proposed = self.context.propose(superblock)?;
-            self.publication = PublicationState::Uncertain;
-            self.note_superblock_eof(new_eof.get());
-            self.repoint_v0v1_root(stored_root, new_eof)?;
-            self.barrier()?;
-            self.context.adopt(proposed)?;
-            if self.sync_policy == SyncPolicy::Always {
-                self.record_durable_eof();
-            }
-            self.publication = PublicationState::Published;
-        }
-
-        // Publish the smaller EOF before truncating, preserving a complete file if interrupted.
-        if let Some(cut) = trunc_to {
-            self.truncate_published(cut)?;
-        }
-        Ok(())
     }
 
     /// Records the regions a non-persisting commit vacated under the active reusable-space
@@ -1080,7 +841,7 @@ impl WriteEngine {
         Ok(())
     }
 
-    pub(in crate::edit::commit) fn publish_root_address_only(
+    pub(in crate::edit) fn publish_root_address_only(
         &mut self,
         new_root: PhysicalAddress,
     ) -> Result<(), Error> {
@@ -1212,39 +973,6 @@ impl WriteEngine {
         )
     }
 
-    /// Publishes a replacement root and EOF in a version 0 or 1 superblock.
-    ///
-    /// Clears the root symbol-table entry's cached metadata and writes the object-header
-    /// address last. These fields are defined in "Format Signature and Superblock" and
-    /// ["Symbol Table Entry"][entry] of the [format specification, version 4.0][spec].
-    ///
-    /// # Errors
-    ///
-    /// Returns the write error if a field cannot be updated.
-    ///
-    /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_boot_super
-    /// [entry]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_infra_symboltableentry
-    fn repoint_v0v1_root(
-        &mut self,
-        new_root: RelativeAddress,
-        new_eof: PhysicalAddress,
-    ) -> Result<(), Error> {
-        self.write_v0v1_eof(new_eof)?;
-        let Some(oh_addr_off) = self.v0v1_root_oh_addr_offset() else {
-            let version = self.context.superblock().version();
-            return Err(FormatError::Internal(format!(
-                "v0/v1 root update called for superblock version {version:?}"
-            ))
-            .into());
-        };
-        let offset_len = usize::from(self.context.widths().offsets.get());
-        let cache_off = oh_addr_off + offset_len as u64;
-        self.write_at(cache_off, &[0u8; 4])?; // cache type = none
-        self.write_at(cache_off + 8, &[0u8; 16])?; // clear scratch-pad
-        self.write_at(oh_addr_off, &new_root.get().to_le_bytes()[..offset_len])?;
-        Ok(())
-    }
-
     /// Marks publication uncertain before writing, then adopts the superblock after its barrier.
     ///
     /// # Errors
@@ -1268,17 +996,7 @@ impl WriteEngine {
         publication: SuperblockPublication,
         purpose: PublicationPurpose,
     ) -> Result<(), Error> {
-        let page_superblocks = if self.fresh_page_boundary.is_some() {
-            Some(PagePublicationSuperblocks::from_publication(
-                self.context.superblock(),
-                &publication,
-            )?)
-        } else {
-            None
-        };
-        let proposed = publication.encoded();
         self.publication = PublicationState::Uncertain;
-        self.page_publication_superblocks = page_superblocks;
         self.note_superblock_eof(publication.eof_address());
         self.write_at(self.context.signature().get(), publication.bytes())?;
         self.persistence_barrier(purpose)?;
@@ -1287,10 +1005,6 @@ impl WriteEngine {
             self.record_durable_eof();
         }
         self.publication = PublicationState::Published;
-        if self.fresh_page_boundary.is_some() {
-            self.page_publication_superblocks =
-                Some(PagePublicationSuperblocks::Published(proposed));
-        }
         Ok(())
     }
 

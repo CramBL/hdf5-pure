@@ -2,6 +2,7 @@ use std::fs;
 use std::path::Path;
 
 use hdf5_pure_core::__private::FileRegion;
+use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FileSpacePageSize;
@@ -337,11 +338,7 @@ fn native_reads_preserved_variable_length_append_siblings(
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("siblings.h5");
-    edit_test_util::append_with_variable_length_siblings(
-        &path,
-        FormatWidths { offsets, lengths },
-        strategy,
-    );
+    append_with_variable_length_siblings(&path, FormatWidths { offsets, lengths }, strategy);
     let native = file::libhdf5_open(&path);
     assert_eq!(
         native.dataset("series").unwrap().read_raw::<i32>().unwrap(),
@@ -528,4 +525,109 @@ fn assert_native_heap_edit(path: &Path, expected: &[u8]) {
     );
     native.close().unwrap();
     file_space_oracle::assert_persisted_sections(path);
+}
+
+fn append_with_variable_length_siblings(
+    path: &Path,
+    widths: FormatWidths,
+    strategy: FileSpaceStrategy,
+) {
+    let mut builder = FileBuilder::new();
+    builder
+        .with_offset_width(widths.offsets)
+        .with_length_width(widths.lengths)
+        .with_file_space_settings(
+            file_space::build_settings(strategy, |managed| {
+                managed.with_persistence(true).with_threshold(1)
+            })
+            .with_page_size(FileSpacePageSize::try_from(512).unwrap()),
+        );
+    let labels = vec!["alpha".to_string(), String::new(), "ζ".to_string()];
+    builder.set_attr("labels", AttrValue::VarLenStringArray(labels.clone()));
+    for value in 0..9 {
+        builder.set_attr(&format!("number_{value}"), AttrValue::I32(value));
+    }
+    builder
+        .create_dataset("strings")
+        .with_vlen_strings(&["alpha", "", "ζ"]);
+    builder
+        .create_dataset("series")
+        .with_data::<i32>(&[0, 1, 2, 3])
+        .with_chunks(&[4])
+        .with_maxshape(&[MaxExtent::fixed(16).unwrap()])
+        .set_attr("labels", AttrValue::VarLenStringArray(labels.clone()));
+    builder
+        .create_dataset("single")
+        .with_data::<i32>(&[1])
+        .with_chunks(&[4])
+        .with_maxshape(&[MaxExtent::fixed(4).unwrap()]);
+    builder.write(path).unwrap();
+    let original = std::fs::read(path).unwrap();
+    let heap_ranges = test_util::global_heap::collection_ranges(
+        &original,
+        test_util::widths::Widths {
+            offset: usize::from(widths.offsets.get()),
+            length: usize::from(widths.lengths.get()),
+        },
+    );
+    assert!(!heap_ranges.is_empty());
+    for iteration in 0..3 {
+        let file = File::open_rw(path).unwrap();
+        let start = 4 + iteration * 4;
+        file.dataset("series")
+            .unwrap()
+            .append(&(start..start + 4).collect::<Vec<i32>>())
+            .unwrap();
+        file.dataset("single")
+            .unwrap()
+            .append(&[iteration + 2])
+            .unwrap();
+        file.commit().unwrap();
+        assert_eq!(
+            file.dataset("series").unwrap().read::<i32>().unwrap(),
+            (0..start + 4).collect::<Vec<i32>>()
+        );
+        assert_eq!(
+            file.dataset("single").unwrap().read::<i32>().unwrap(),
+            (1..iteration + 3).collect::<Vec<i32>>()
+        );
+        assert_eq!(
+            file.dataset("strings").unwrap().read_string().unwrap(),
+            labels
+        );
+        assert_eq!(
+            file.root().attrs().unwrap().remove("labels").unwrap(),
+            AttrValue::VarLenStringArray(labels.clone())
+        );
+        assert_eq!(
+            file.dataset("series")
+                .unwrap()
+                .attrs()
+                .unwrap()
+                .remove("labels")
+                .unwrap(),
+            AttrValue::VarLenStringArray(labels.clone())
+        );
+        file.close().unwrap();
+        let current = std::fs::read(path).unwrap();
+        assert_eq!(
+            &current[9..11],
+            &[widths.offsets.get(), widths.lengths.get()]
+        );
+        for range in &heap_ranges {
+            let start = usize::try_from(range.start).unwrap();
+            let end = usize::try_from(range.end).unwrap();
+            assert_eq!(&current[start..end], &original[start..end]);
+        }
+        let engine = edit_test_util::open_engine(path);
+        let reusable = engine.storage_snapshot();
+        for free in reusable.reusable_free_space {
+            assert!(
+                heap_ranges
+                    .iter()
+                    .all(|heap| free.0 + free.1 <= heap.start || heap.end <= free.0)
+            );
+        }
+        drop(engine);
+    }
 }

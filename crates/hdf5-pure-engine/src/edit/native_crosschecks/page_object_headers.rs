@@ -145,31 +145,11 @@ fn ordinary_editor_headers_obey_page_geometry_and_native_reads(
     file.close().unwrap();
     let engine = test_util::open_engine(&path);
     assert_eq!(engine.context.address_map().effective_base().get(), base);
-    for (index, address) in headers.into_iter().enumerate() {
+    for address in headers {
         let spans = engine
             .oh_chunk_spans(PhysicalAddress::new(address))
             .unwrap();
-        if matches!(
-            operation,
-            Operation::Attribute
-                | Operation::Overwrite
-                | Operation::Compact
-                | Operation::Append
-                | Operation::CopyFrom
-                | Operation::Create
-        ) {
-            assert!(!spans.is_empty());
-        } else {
-            assert_eq!(spans.len(), 1);
-            let span = spans[0];
-            if index < 3 {
-                assert_eq!(
-                    span.length() >= page,
-                    padding >= usize::try_from(page).unwrap(),
-                    "{span:?}"
-                );
-            }
-        }
+        assert!(!spans.is_empty());
         for span in spans {
             let stored = span.start().get() - base;
             if span.length() < page {

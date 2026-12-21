@@ -48,9 +48,7 @@ use hdf5_pure_space::__private::FreeClass;
 use hdf5_pure_space::__private::PageClassEvidence;
 use hdf5_pure_space::__private::PageType;
 
-use super::GlobalHeapLiveness;
-use super::analysis::CompleteTopology;
-use super::copy::ObjModel;
+use super::global_heap_liveness::GlobalHeapLiveness;
 use super::group;
 use super::object_header::ObjectHeaderChunks;
 use super::{MAX_LINK_GRAPH_NODES, OhRegion, WriteEngine};
@@ -63,15 +61,7 @@ use crate::source::{Source, SourceReader};
 #[cfg(feature = "std")]
 pub(super) mod test_util;
 
-/// The recognized object shape after collecting its supported storage.
-///
-/// Ownership completeness and retirement eligibility require separate evidence.
-#[derive(Debug, Eq, PartialEq)]
-pub(super) enum ObjectStorageKind {
-    Dataset,
-    Group,
-}
-
+#[derive(Debug)]
 pub(super) struct DyingObject {
     pub(super) spans: Vec<(FileRange, FreeClass)>,
     pub(super) child_hard_links: Vec<PhysicalAddress>,
@@ -84,6 +74,7 @@ struct ChunkedStorageParts {
 }
 
 /// Reachable header identities from a complete analysis of disjoint storage.
+#[derive(Debug)]
 pub(super) struct ExclusiveChunkOwners {
     headers: BTreeSet<ObjectId>,
 }
@@ -105,15 +96,6 @@ impl ExclusiveChunkOwners {
 }
 
 impl WriteEngine {
-    /// Checks the storage extents before using a fresh PAGE boundary.
-    ///
-    /// # Errors
-    ///
-    /// Propagates the metadata, geometry, and overlap errors of [`Self::checked_ownership`].
-    pub(super) fn check_space_ownership(&self) -> Result<(), Error> {
-        self.checked_ownership(None).map(|_| ())
-    }
-
     /// Analyzes complete storage ownership and retains reachable object-header identities.
     ///
     /// Collects global-heap references during the ownership traversal.
@@ -124,7 +106,7 @@ impl WriteEngine {
     /// geometry, and overlap errors of [`Self::checked_ownership`].
     pub(super) fn exclusive_chunk_owners(&self) -> Result<ExclusiveChunkOwners, Error> {
         let mut headers = BTreeSet::new();
-        if !self.checked_ownership(Some(&mut headers))? {
+        if !self.checked_ownership(&mut headers)? {
             return Err(Error::AppendUnsupported(
                 "chunk storage ownership analysis is incomplete",
             ));
@@ -138,9 +120,7 @@ impl WriteEngine {
     /// links or cycles. The identified storage includes the userblock, the superblock, its
     /// extension, persisted free-space managers, reusable free extents, and the global heap
     /// collections that reachable objects refer to. Unsupported storage or a traversal limit makes
-    /// the analysis incomplete, as does a [`GlobalHeapLiveness`] analysis that is incomplete.
-    ///
-    /// When recording headers, collects global-heap references during the same object walk.
+    /// the analysis incomplete, as does a global-heap reference analysis that is incomplete.
     ///
     /// # Errors
     ///
@@ -150,7 +130,7 @@ impl WriteEngine {
     /// [`Error::InvalidFractalHeapStorage`] if a heap has inconsistent allocation geometry.
     /// Returns [`Error::InvalidSpaceOwnershipExtent`] if identified extents overlap or exceed
     /// the logical end of file.
-    fn checked_ownership(&self, headers: Option<&mut BTreeSet<ObjectId>>) -> Result<bool, Error> {
+    fn checked_ownership(&self, headers: &mut BTreeSet<ObjectId>) -> Result<bool, Error> {
         let physical_size = self.image.len();
         let logical_size = self.context.superblock().eof_address().get();
         if logical_size > physical_size {
@@ -168,26 +148,19 @@ impl WriteEngine {
             .address_map()
             .to_physical(self.context.superblock().root_group_address())?;
         let root = ObjectId::new(root);
-        let mut liveness = headers.as_ref().map(|_| GlobalHeapLiveness {
+        let mut liveness = GlobalHeapLiveness {
             referenced_collections: BTreeSet::new(),
             analysis_complete: true,
-        });
+        };
         let mut analysis_complete = self.collect_owned_spans(
             root,
             &mut live_raw_space,
             &mut live_metadata_space,
             headers,
-            liveness.as_mut(),
+            &mut liveness,
         )?;
-        let GlobalHeapLiveness {
-            referenced_collections,
-            analysis_complete: collections_complete,
-        } = match liveness {
-            Some(liveness) => liveness,
-            None => self.global_heap_liveness()?,
-        };
-        analysis_complete &= collections_complete;
-        for collection in referenced_collections {
+        analysis_complete &= liveness.analysis_complete;
+        for collection in liveness.referenced_collections {
             live_raw_space.push(self.collection_span(collection)?);
         }
         let userblock_space = (self.context.signature().get() > 0)
@@ -502,52 +475,6 @@ impl WriteEngine {
             .collect()
     }
 
-    /// Discovers the current root's hard-link topology for incoming-link checks.
-    ///
-    /// Enumerates group links through [`group_v2::resolve_group_entries`]. Returns
-    /// `None` if complete discovery fails. The caller supplies the topology to
-    /// [`Self::collect_free_spans`] to require one incoming hard link before reclamation.
-    #[cfg(all(test, feature = "std"))]
-    pub(super) fn count_incoming_hard_links(&self) -> Option<CompleteTopology<'_>> {
-        CompleteTopology::discover(self).ok()
-    }
-
-    /// Appends supported storage selected by the single-incoming-link deletion policy.
-    ///
-    /// Requires a count of one in `incoming` before collecting an object's storage. For a
-    /// recognized group, visits children in topology order, stopping at [`MAX_LINK_WALK_DEPTH`].
-    /// Counts describe the root-reachable topology, and the caller establishes deletion and
-    /// publication conditions.
-    ///
-    /// Uses [`Self::collect_object_storage`] for each eligible object's physical allocations and
-    /// free classes.
-    pub(super) fn collect_free_spans(
-        &self,
-        addr: ObjectId,
-        depth: u32,
-        incoming: &CompleteTopology<'_>,
-        out: &mut Vec<(FileRange, FreeClass)>,
-    ) {
-        // `addr` and the topology keys retain object identities throughout the walk.
-        // `collect_object_storage` resolves stored contiguous-data addresses before bounds
-        // checks and records physical allocation ranges.
-        if depth >= MAX_LINK_WALK_DEPTH {
-            return;
-        }
-        // Reclaim only when this delete removes the object's last hard link. A
-        // count other than 1 (it has surviving links, or the graph walk could
-        // not account for it) means the object and a group's whole subtree stay live and must
-        // not be freed.
-        if incoming.incoming(addr) != Some(1) {
-            return;
-        }
-        if self.collect_object_storage(addr, out) == Some(ObjectStorageKind::Group) {
-            for child in incoming.children(addr) {
-                self.collect_free_spans(child, depth + 1, incoming, out);
-            }
-        }
-    }
-
     pub(super) fn collect_dying_object_storage(
         &self,
         chunks: &ObjectHeaderChunks,
@@ -816,131 +743,6 @@ impl WriteEngine {
         })
     }
 
-    /// Appends supported complete physical allocations owned by one object.
-    ///
-    /// Retains allocation boundaries and free classes in the caller's batch. Collects the
-    /// object's own header, dataset storage, and independently proven dense metadata allocations.
-    /// Group children and referenced global heap collections are handled separately by the caller.
-    /// Incoming-link counts, reference completeness, and publication conditions require separate
-    /// proofs before retirement.
-    ///
-    /// Returns the recognized [`ObjectStorageKind`], which may accompany partial storage. For
-    /// example, dense indexes can be collected while heap ownership remains unproven. Returns
-    /// `None` without appending if the object is unsupported, its header allocations cannot be
-    /// read, or its chunk storage cannot be fully enumerated.
-    pub(super) fn collect_object_storage(
-        &self,
-        object: ObjectId,
-        out: &mut Vec<(FileRange, FreeClass)>,
-    ) -> Option<ObjectStorageKind> {
-        let addr = object.header_address();
-        let base = self.context.address_map();
-        let file_len = self.image().len();
-        // The header's own chunks. If they cannot be mapped, account for nothing.
-        let spans = self.oh_chunk_spans(addr).ok()?;
-        let region = Self::gather_oh_messages(
-            &self.image(),
-            addr,
-            self.context.address_map(),
-            self.context.widths(),
-        )
-        .ok();
-        let attribute_storage = region
-            .as_ref()
-            .and_then(|region| self.dense_attribute_storage_spans(region, &spans));
-        if let Some(link_info) = region
-            .as_ref()
-            .and_then(|region| self.dense_group_info(region))
-        {
-            let link_storage =
-                self.dense_group_storage_spans(&spans, attribute_storage.as_deref(), &link_info);
-            self.append_object_metadata_spans(out, &spans, attribute_storage.as_deref());
-            out.extend(link_storage.into_iter().flatten());
-            return Some(ObjectStorageKind::Group);
-        }
-        match Self::read_object(
-            &self.opened_source(),
-            AccessMode::ReadWrite,
-            object,
-            self.context.widths(),
-        ) {
-            Ok(ObjModel::DatasetVerbatim { .. }) => {
-                self.append_object_metadata_spans(out, &spans, attribute_storage.as_deref());
-                Some(ObjectStorageKind::Dataset)
-            }
-            Ok(ObjModel::DatasetContiguous {
-                data_addr,
-                data_size,
-                ..
-            }) => {
-                self.append_object_metadata_spans(out, &spans, attribute_storage.as_deref());
-                // A defined, in-bounds contiguous data block is owned outright.
-                // An empty dataset stores the undefined address and owns none. Its
-                // absolute file offset is what this bounds-checks and records.
-                if !data_addr.is_undefined(self.widths().offsets) && data_size > 0 {
-                    if let Ok(range) = base
-                        .to_physical(data_addr)
-                        .and_then(|address| FileRange::new(address, data_size))
-                    {
-                        if range.end() <= PhysicalAddress::new(file_len) {
-                            out.push((range, FreeClass::Page(PageType::Raw)));
-                        }
-                    }
-                }
-                Some(ObjectStorageKind::Dataset)
-            }
-            Ok(ObjModel::Group { .. }) => {
-                self.append_object_metadata_spans(out, &spans, attribute_storage.as_deref());
-                Some(ObjectStorageKind::Group)
-            }
-            // A chunked dataset: reclaim its chunk index and chunk data blocks
-            // alongside its header. `chunked_storage_spans` returns `None` for
-            // anything it cannot account for exhaustively (an index type with no
-            // walker, an undefined index address, or spans that fail the
-            // bounds/overlap check), leaving the whole dataset as dead bytes and not freeing a
-            // region that might still be in use.
-            Ok(ObjModel::DatasetChunked { .. }) => {
-                let storage = self.chunked_storage_spans(object)?;
-                self.append_object_metadata_spans(out, &spans, attribute_storage.as_deref());
-                // Already page-typed: chunk data is raw, and the index class follows its
-                // format allocation type or proven physical placement.
-                out.extend(storage);
-                Some(ObjectStorageKind::Dataset)
-            }
-            // A truly unsupported object (one `read_object` cannot model): leave
-            // its bytes in place because its extent is unknown.
-            //
-            // An externally stored dataset lands here as of #336, where before it
-            // was modelled as the contiguous dataset it structurally is and had
-            // its header chunks reclaimed. Deleting one therefore leaves those
-            // chunks behind: measured on the fixture in
-            // `crates/crosscheck/tests/main/external_storage.rs`, a commit that deletes it
-            // reports 147 B reusable where it reported 431 B. That is a leak and
-            // not a hazard. `oh_chunk_spans` never covered the local heap the
-            // External Data Files message names either, so neither the old
-            // behaviour nor this one accounted for the whole object. This leak is
-            // the price of stating the rejection once, in the one function both the
-            // copy planner and this walk read objects through.
-            Err(_) => None,
-        }
-    }
-
-    /// Appends classified header chunks and independently enumerated attribute storage to `out`.
-    ///
-    /// Skips the headers if any chunk address lies below the effective base. Attribute spans
-    /// retain their supplied free classes.
-    fn append_object_metadata_spans(
-        &self,
-        out: &mut Vec<(FileRange, FreeClass)>,
-        header_spans: &[FileRange],
-        attribute_storage: Option<&[(FileRange, FreeClass)]>,
-    ) {
-        if let Ok(headers) = self.object_header_free_spans(header_spans) {
-            out.extend(headers);
-        }
-        out.extend(attribute_storage.into_iter().flatten().copied());
-    }
-
     /// Returns independently classified object-header chunks at their physical offsets.
     ///
     /// The caller passes complete chunks from [`Self::oh_chunk_spans`]. Classification uses
@@ -967,55 +769,7 @@ impl WriteEngine {
             .collect()
     }
 
-    /// Returns a dense group's Link Info message from `region`.
-    ///
-    /// Returns `None` for malformed message records, absent or repeated Link Info messages, or
-    /// an undefined fractal-heap address.
-    fn dense_group_info(&self, region: &OhRegion) -> Option<LinkInfoMessage> {
-        let mut link_info = None;
-        let mut p = 0;
-        while let Some((msg_type, body, body_end)) = region.next_message(p).ok()? {
-            if msg_type == MessageType::LINK_INFO {
-                if link_info.is_some() {
-                    return None;
-                }
-                link_info = Some(
-                    LinkInfoMessage::decode_prefix(&region[body..body_end], self.widths().offsets)
-                        .ok()?
-                        .into_value(),
-                );
-            }
-            p = body_end;
-        }
-        let link_info = link_info?;
-        link_info.fractal_heap_address()?;
-        Some(link_info)
-    }
-
-    /// Returns every on-disk block a *chunked* dataset at `addr` owns: its
-    /// chunk index structure (B-tree v1 nodes, or fixed- / extensible-array
-    /// header, index, super, and data blocks) plus every allocated chunk data
-    /// block.
-    ///
-    /// The object-header chunks are freed by the caller
-    /// ([`collect_free_spans`](Self::collect_free_spans)). This returns only the
-    /// storage the data-layout message points at.
-    ///
-    /// Returns `None` and contributes nothing, leaving the object as dead bytes whenever the
-    /// dataset cannot be enumerated *exhaustively* and safely: a
-    /// header that does not parse or is not a chunked dataset, an undefined index address (an
-    /// empty, never-written dataset), or any resulting span that
-    /// falls outside the file image or overlaps another. This upholds the
-    /// editor's invariant that reclaimed space is never a region still in use:
-    /// under-reclaiming only wastes space, while over-reclaiming would corrupt.
-    ///
-    /// Chunk data addresses and sizes come from the same index walkers the
-    /// reader uses, so they match the bytes the writer laid down exactly. The
-    /// per-layout enumeration lives in
-    /// [`chunk_index::collect_chunked_storage_spans`].
-    /// This method only locates the layout and dataspace messages and validates
-    /// the result. The global heap collections that the chunks refer to are
-    /// excluded, as in [`collect_free_spans`](Self::collect_free_spans).
+    #[cfg(test)]
     pub(super) fn chunked_storage_spans(
         &self,
         addr: ObjectId,
@@ -1299,7 +1053,7 @@ impl WriteEngine {
 
     /// Returns every on-disk byte span of a chunked dataset's *index structure
     /// only* (not its chunk data), for reclaiming the old index after a
-    /// relocating append ([`super::MovingWrite::AppendedChunks`]) that keeps the chunk
+    /// staged append that keeps the chunk
     /// data in place.
     ///
     /// This is the index-only counterpart of
@@ -1310,6 +1064,7 @@ impl WriteEngine {
     /// kept chunk data is never freed. Base-aware and validated
     /// disjoint/in-bounds. Returns `None` (leave unreclaimed) on any error or
     /// violation.
+    #[cfg(test)]
     pub(super) fn chunked_index_spans(&self, addr: ObjectId) -> Option<Vec<FileRange>> {
         let region = Self::gather_oh_messages(
             &self.image(),
@@ -1379,20 +1134,16 @@ impl WriteEngine {
         root: ObjectId,
         raw: &mut Vec<FileRange>,
         metadata: &mut Vec<FileRange>,
-        mut headers: Option<&mut BTreeSet<ObjectId>>,
-        mut liveness: Option<&mut GlobalHeapLiveness>,
+        headers: &mut BTreeSet<ObjectId>,
+        liveness: &mut GlobalHeapLiveness,
     ) -> Result<bool, Error> {
         self.walk_reachable_objects([root], |addr, header, child| {
             if header.version != ObjectHeaderVersion::Two {
                 return Ok(false);
             }
-            if let Some(headers) = &mut headers {
-                headers.insert(addr);
-            }
-            if let Some(liveness) = &mut liveness {
-                liveness.analysis_complete &=
-                    self.collect_object_collections(header, &mut liveness.referenced_collections)?;
-            }
+            headers.insert(addr);
+            liveness.analysis_complete &=
+                self.collect_object_collections(header, &mut liveness.referenced_collections)?;
             metadata.extend(self.oh_chunk_spans(addr.header_address())?);
             self.collect_object_owned_spans(header, raw, metadata, Some(child))
         })

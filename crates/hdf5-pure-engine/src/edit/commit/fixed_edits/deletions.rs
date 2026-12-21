@@ -12,14 +12,9 @@ use crate::edit::object_header::fixed_v2_counts::V2ReferenceCountError;
 use crate::edit::reclaim::DyingObject;
 use crate::error::Error;
 
-pub(in crate::edit::commit) enum DeletionWorklistOutcome {
-    FallbackToLegacy,
-    Planned(PlannedDeletions),
-}
-
-pub(in crate::edit::commit) struct PlannedDeletions {
+pub(in crate::edit) struct PlannedDeletions {
     pub(in crate::edit::commit) dying_objects: BTreeSet<PhysicalAddress>,
-    pub(in crate::edit::commit) dying_spans: Vec<(FileRange, FreeClass)>,
+    pub(in crate::edit) dying_spans: Vec<(FileRange, FreeClass)>,
     pub(in crate::edit::commit) surviving_decrements:
         Vec<(PhysicalAddress, u32, ObjectHeaderChunks)>,
 }
@@ -36,14 +31,14 @@ struct WorklistNode {
     decrements: u32,
 }
 
-pub(in crate::edit::commit) fn plan_deleted_subtrees<'a>(
+pub(in crate::edit) fn plan_deleted_subtrees<'a>(
     engine: &WriteEngine,
     root_addr: PhysicalAddress,
     initial_targets: &[PhysicalAddress],
     stage_3a_increments: &BTreeMap<PhysicalAddress, u32>,
     is_edited: impl Fn(PhysicalAddress) -> bool,
     cached_chunks: impl Fn(PhysicalAddress) -> Option<&'a ObjectHeaderChunks>,
-) -> Result<DeletionWorklistOutcome, Error> {
+) -> Result<PlannedDeletions, Error> {
     let widths = engine.context.widths();
     let mut nodes: BTreeMap<PhysicalAddress, WorklistNode> = BTreeMap::new();
     let mut dying_queue: VecDeque<PhysicalAddress> = VecDeque::new();
@@ -51,16 +46,14 @@ pub(in crate::edit::commit) fn plan_deleted_subtrees<'a>(
     let mut dying_spans: Vec<(FileRange, FreeClass)> = Vec::new();
 
     for &target in initial_targets {
-        if !decrement_target(
+        decrement_target(
             engine,
             target,
             stage_3a_increments,
             &cached_chunks,
             &mut nodes,
             &mut dying_queue,
-        )? {
-            return Ok(DeletionWorklistOutcome::FallbackToLegacy);
-        }
+        )?;
     }
 
     while let Some(addr) = dying_queue.pop_front() {
@@ -88,16 +81,14 @@ pub(in crate::edit::commit) fn plan_deleted_subtrees<'a>(
         dying_objects.insert(addr);
         dying_spans.extend(spans);
         for child in child_hard_links {
-            if !decrement_target(
+            decrement_target(
                 engine,
                 child,
                 stage_3a_increments,
                 &cached_chunks,
                 &mut nodes,
                 &mut dying_queue,
-            )? {
-                return Ok(DeletionWorklistOutcome::FallbackToLegacy);
-            }
+            )?;
         }
     }
 
@@ -111,11 +102,11 @@ pub(in crate::edit::commit) fn plan_deleted_subtrees<'a>(
         })
         .collect();
 
-    Ok(DeletionWorklistOutcome::Planned(PlannedDeletions {
+    Ok(PlannedDeletions {
         dying_objects,
         dying_spans,
         surviving_decrements,
-    }))
+    })
 }
 
 fn decrement_target<'a>(
@@ -125,16 +116,13 @@ fn decrement_target<'a>(
     cached_chunks: &impl Fn(PhysicalAddress) -> Option<&'a ObjectHeaderChunks>,
     nodes: &mut BTreeMap<PhysicalAddress, WorklistNode>,
     dying_queue: &mut VecDeque<PhysicalAddress>,
-) -> Result<bool, Error> {
+) -> Result<(), Error> {
     let node = match nodes.entry(addr) {
         Entry::Occupied(entry) => entry.into_mut(),
         Entry::Vacant(entry) => {
             let chunks = match cached_chunks(addr) {
                 Some(cached) => cached.clone(),
-                None => match engine.read_fixed_chunks_or_fallback(addr)? {
-                    Some(chunks) => chunks,
-                    None => return Ok(false),
-                },
+                None => engine.read_fixed_header_chunks(addr)?,
             };
             let stored = chunks.reference_count()?;
             if stored == 0 {
@@ -164,5 +152,5 @@ fn decrement_target<'a>(
     if node.remaining == 0 && matches!(node.state, NodeState::Live(_)) {
         dying_queue.push_back(addr);
     }
-    Ok(true)
+    Ok(())
 }

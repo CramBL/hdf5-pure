@@ -11,7 +11,6 @@ use hdf5_pure_core::EofAddress;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::OffsetWidth;
-use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::BTreeV2Header;
 use hdf5_pure_format::__private::BTreeV2Layout;
@@ -28,7 +27,6 @@ use hdf5_pure_format::__private::OwnedLinkTarget;
 use hdf5_pure_format::__private::{ObjectHeaderPrefix, ParsedObjectHeaderPrefix};
 use hdf5_pure_metadata::__private::AddressMap;
 use hdf5_pure_metadata::__private::ImageFormat;
-use hdf5_pure_metadata::__private::ObjectId;
 use rstest::rstest;
 use test_util::btree::v2 as btree_v2;
 use test_util::widths::Widths;
@@ -600,25 +598,38 @@ fn bounded_dense_mutation_preserves_existing_children() {
     let address = engine
         .address_map()
         .to_physical(engine.superblock().root_group_address())
-        .unwrap()
-        .get();
-    let info = engine
-        .inspect_group(ObjectId::new(PhysicalAddress::new(address)))
         .unwrap();
-    assert_eq!(info.links.links().len(), 12);
+    let chunks = crate::edit::object_header::read_header_chunks(
+        &engine.image(),
+        address,
+        engine.address_map(),
+        engine.widths(),
+    )
+    .unwrap();
+    let region = chunks.to_region(engine.widths()).unwrap();
+    let links =
+        crate::edit::group_links::inspect(&engine.opened_source(), engine.widths(), &region)
+            .unwrap();
+    assert_eq!(links.links().len(), 12);
     engine.create_group(&ObjectPathBuf::parse("added")).unwrap();
     engine.commit().unwrap();
     let address = engine
         .address_map()
         .to_physical(engine.superblock().root_group_address())
-        .unwrap()
-        .get();
-    let info = engine
-        .inspect_group(ObjectId::new(PhysicalAddress::new(address)))
         .unwrap();
-    assert!(info.links.info().fractal_heap_address().is_some());
-    let mut names = info
-        .links
+    let chunks = crate::edit::object_header::read_header_chunks(
+        &engine.image(),
+        address,
+        engine.address_map(),
+        engine.widths(),
+    )
+    .unwrap();
+    let region = chunks.to_region(engine.widths()).unwrap();
+    let links =
+        crate::edit::group_links::inspect(&engine.opened_source(), engine.widths(), &region)
+            .unwrap();
+    assert!(links.info().fractal_heap_address().is_some());
+    let mut names = links
         .links()
         .iter()
         .map(|link| link.name().to_vec())
@@ -878,16 +889,21 @@ fn replaced_dense_metadata_is_reclaimed_after_publication(
     let old_root = engine
         .address_map()
         .to_physical(engine.superblock().root_group_address())
-        .unwrap()
-        .get();
-    let old = engine
-        .inspect_group(ObjectId::new(PhysicalAddress::new(old_root)))
         .unwrap();
-    let header = engine
-        .oh_chunk_spans(PhysicalAddress::new(old_root))
-        .unwrap();
+    let chunks = crate::edit::object_header::read_header_chunks(
+        &engine.image(),
+        old_root,
+        engine.address_map(),
+        engine.widths(),
+    )
+    .unwrap();
+    let region = chunks.to_region(engine.widths()).unwrap();
+    let old_links =
+        crate::edit::group_links::inspect(&engine.opened_source(), engine.widths(), &region)
+            .unwrap();
+    let header = engine.oh_chunk_spans(old_root).unwrap();
     let storage = engine
-        .dense_group_storage_spans(&header, None, &old.links.info())
+        .dense_group_storage_spans(&header, None, &old_links.info())
         .unwrap();
     assert!(!storage.is_empty());
     engine.create_group(&ObjectPathBuf::parse("added")).unwrap();
@@ -983,14 +999,20 @@ fn track_dense_root(path: &Path, indexed: bool) {
     let root = engine
         .address_map()
         .to_physical(superblock.root_group_address())
-        .unwrap()
-        .get();
-    let inspected = engine
-        .inspect_group(ObjectId::new(PhysicalAddress::new(root)))
         .unwrap();
+    let chunks = crate::edit::object_header::read_header_chunks(
+        &engine.image(),
+        root,
+        engine.address_map(),
+        engine.widths(),
+    )
+    .unwrap();
+    let region = chunks.to_region(engine.widths()).unwrap();
+    let inspected_links =
+        crate::edit::group_links::inspect(&engine.opened_source(), engine.widths(), &region)
+            .unwrap();
     drop(engine);
-    let links = inspected
-        .links
+    let links = inspected_links
         .links()
         .iter()
         .enumerate()
@@ -1016,7 +1038,6 @@ fn track_dense_root(path: &Path, indexed: bool) {
         .serialize(RelativeAddress::new(u64::try_from(bytes.len()).unwrap()))
         .unwrap();
     bytes.extend_from_slice(&image.bytes);
-    let region = inspected.region;
     let splice = region
         .splice_first(MessageType::LINK_INFO)
         .unwrap()

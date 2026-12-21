@@ -1082,9 +1082,9 @@ fn phase_zero_rejects_mismatches_groups_earlier_invalid_overwrites_and_sohm_with
 }
 
 #[test]
-fn dataset_overwrite_falls_back_to_legacy_for_mixed_commits_and_undersized_headers() {
+fn dataset_overwrite_keeps_mixed_commits_fixed_and_relocates_only_undersized_group() {
     let dir = tempfile::tempdir().unwrap();
-    let mixed_path = dir.path().join("mixed_fallback.h5");
+    let mixed_path = dir.path().join("mixed_overwrite_fixed.h5");
     build_chunked_file(
         &mixed_path,
         ChunkedCase::FixedArrayUnfiltered,
@@ -1107,7 +1107,7 @@ fn dataset_overwrite_falls_back_to_legacy_for_mixed_commits_and_undersized_heade
     file.close().unwrap();
 
     let reopened = File::open(&mixed_path).unwrap();
-    assert_ne!(reopened.superblock().root_group_address(), old_root);
+    assert_eq!(reopened.superblock().root_group_address(), old_root);
     assert_eq!(
         reopened.dataset("data").unwrap().read::<i32>().unwrap(),
         vec![8, 7, 6, 5, 4, 3, 2, 1]

@@ -73,7 +73,6 @@ use crate::edit::WriteEngine;
 use crate::edit::aggregation::AggregateSpace;
 use crate::edit::commit::PublicationPurpose;
 use crate::edit::reclaim;
-use crate::edit::reclaim::ObjectStorageKind;
 use crate::error::Error;
 use crate::error::FormatError;
 use crate::file_lock::FileLocking;
@@ -368,9 +367,18 @@ fn deleting_a_dense_attribute_owner_reclaims_its_heap_as_metadata(
 
         session.assert_ownership_covers_storage(&storage, false);
 
-        let incoming = session.count_incoming_hard_links().unwrap();
-        let mut planned = Vec::new();
-        incoming.collect_free_spans(ObjectId::new(PhysicalAddress::new(addr)), 0, &mut planned);
+        let chunks = crate::edit::object_header::read_header_chunks(
+            &session.image(),
+            PhysicalAddress::new(addr),
+            session.address_map(),
+            session.widths(),
+        )
+        .unwrap();
+        let region = chunks.to_region(session.widths()).unwrap();
+        let planned = session
+            .collect_dying_object_storage(&chunks, &region)
+            .unwrap()
+            .spans;
         for span in &storage {
             assert!(planned.contains(span), "{span:?} is not in {planned:?}");
         }
@@ -509,13 +517,10 @@ fn rebuilding_dense_group_attributes_reclaims_the_old_storage_in_flat_space() {
 }
 
 #[rstest]
-#[case::wrong_block_owner(HeapDamage::DirectBlockOwner, false)]
-#[case::managed_free_space_manager(HeapDamage::FreeSpaceManager, true)]
-#[case::unencoded_filtered_block(HeapDamage::UnencodedFilteredBlock, false)]
-fn reclamation_retains_storage_after_heap_validation_fails(
-    #[case] damage: HeapDamage,
-    #[case] reclaim_other: bool,
-) {
+#[case::wrong_block_owner(HeapDamage::DirectBlockOwner)]
+#[case::managed_free_space_manager(HeapDamage::FreeSpaceManager)]
+#[case::unencoded_filtered_block(HeapDamage::UnencodedFilteredBlock)]
+fn reclamation_retains_storage_after_heap_validation_fails(#[case] damage: HeapDamage) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("dense_attribute_rejected_heap.h5");
     let object = ObjectPathBuf::parse("/g");
@@ -526,21 +531,24 @@ fn reclamation_retains_storage_after_heap_validation_fails(
     } = write_rejected_heap_owner(&path, &object, damage);
 
     let mut session = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
-    let mut collected = Vec::new();
-    let kind =
-        session.collect_object_storage(ObjectId::new(header_spans[0].start()), &mut collected);
-    if reclaim_other {
-        assert_eq!(kind, Some(ObjectStorageKind::Group));
-        let mut expected = reclaim::meta_spans(header_spans.clone())
-            .chain(index.iter().copied())
-            .collect::<Vec<_>>();
-        expected.sort_unstable_by_key(|&(range, _)| range.start());
-        collected.sort_unstable_by_key(|&(range, _)| range.start());
-        assert_eq!(collected, expected);
-    } else {
-        assert_eq!(kind, None);
-        assert!(collected.is_empty());
-    }
+    let chunks = crate::edit::object_header::read_header_chunks(
+        &session.image(),
+        header_spans[0].start(),
+        session.address_map(),
+        session.widths(),
+    )
+    .unwrap();
+    let region = chunks.to_region(session.widths()).unwrap();
+    let mut collected = session
+        .collect_dying_object_storage(&chunks, &region)
+        .unwrap()
+        .spans;
+    let mut expected = reclaim::meta_spans(header_spans.clone())
+        .chain(index.iter().copied())
+        .collect::<Vec<_>>();
+    expected.sort_unstable_by_key(|&(range, _)| range.start());
+    collected.sort_unstable_by_key(|&(range, _)| range.start());
+    assert_eq!(collected, expected);
     session.delete(&object).unwrap();
     session.commit().unwrap();
 
@@ -620,11 +628,18 @@ fn deleting_the_owner_of_a_filtered_attribute_heap_reclaims_its_storage(
             "the filtered heap allocation ({addr}, {len}) is in {storage:?}"
         );
     }
-    let mut collected = Vec::new();
-    assert_eq!(
-        session.collect_object_storage(ObjectId::new(PhysicalAddress::new(addr)), &mut collected),
-        Some(ObjectStorageKind::Group)
-    );
+    let chunks = crate::edit::object_header::read_header_chunks(
+        &session.image(),
+        PhysicalAddress::new(addr),
+        session.address_map(),
+        session.widths(),
+    )
+    .unwrap();
+    let region = chunks.to_region(session.widths()).unwrap();
+    let mut collected = session
+        .collect_dying_object_storage(&chunks, &region)
+        .unwrap()
+        .spans;
     let mut expected = reclaim::meta_spans(header_spans.clone())
         .chain(storage.iter().copied())
         .collect::<Vec<_>>();
@@ -828,9 +843,20 @@ fn deleting_a_compact_group_with_symbolic_links_reclaims_its_hard_linked_subtree
         .chain(data_blocks)
         .collect();
     expected.sort_unstable_by_key(|&(range, _)| range.start());
-    let incoming = session.count_incoming_hard_links().unwrap();
-    let mut planned = Vec::new();
-    incoming.collect_free_spans(ObjectId::new(PhysicalAddress::new(group)), 0, &mut planned);
+    let root_addr = session
+        .address_map()
+        .to_physical(session.superblock().root_group_address())
+        .unwrap();
+    let mut planned = crate::edit::commit::fixed_edits::deletions::plan_deleted_subtrees(
+        &session,
+        root_addr,
+        &[PhysicalAddress::new(group)],
+        &std::collections::BTreeMap::new(),
+        |_| false,
+        |_| None,
+    )
+    .unwrap()
+    .dying_spans;
     planned.sort_unstable_by_key(|&(range, _)| range.start());
     assert_eq!(planned, expected);
 

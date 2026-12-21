@@ -1,6 +1,5 @@
 //! Object header rebuilding, attributes, links, and reference screening.
 
-use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::thread;
 
@@ -30,14 +29,11 @@ use hdf5_pure_format::__private::AttributePhaseChange;
 use hdf5_pure_format::__private::COMPACT_DATA_OFFSET;
 use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::FormatWidths;
-use hdf5_pure_format::__private::HeaderMessage;
 use hdf5_pure_format::__private::LayoutVersion;
 use hdf5_pure_format::__private::LinkMessage;
 use hdf5_pure_format::__private::MessageFlags;
 use hdf5_pure_format::__private::MessageRecordLayout;
-use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
-use hdf5_pure_format::__private::ObjectHeaderVersion;
 use hdf5_pure_format::__private::ObjectTimes;
 use hdf5_pure_format::__private::write;
 use hdf5_pure_metadata::__private::AddressMap;
@@ -49,12 +45,11 @@ use rstest::rstest;
 use test_util::data_layout as layout_bytes;
 use test_util::dataspace as dataspace_bytes;
 use test_util::datatype as datatype_bytes;
-use test_util::group_info::{GroupInfo, PhaseChange};
+use test_util::group_info::GroupInfo;
 use test_util::link_message::HardLink;
 use test_util::link_message::SymbolicLink;
 use test_util::object_header::Message;
 use test_util::object_header::MessageType as FixtureMessage;
-use test_util::object_header::v1::MESSAGE_ALIGNMENT;
 use test_util::object_header::v2 as v2_bytes;
 use test_util::object_header::v2::HeaderFlags;
 use test_util::widths::Widths;
@@ -65,7 +60,6 @@ use crate::Layout;
 use crate::edit;
 use crate::edit::InvalidatedAddresses;
 use crate::edit::LinkCreationOrder;
-use crate::edit::Node;
 use crate::edit::OhRegion;
 use crate::edit::REFERENCE_INTO_RECLAIMED_SPACE;
 use crate::edit::REFERENCE_TO_A_MOVED_OBJECT;
@@ -74,7 +68,8 @@ use crate::edit::UNDEF;
 use crate::edit::WriteEngine;
 use crate::edit::attributes::DenseAttrSet;
 use crate::edit::attributes::test_util as attribute_test_util;
-use crate::edit::commit::plan::ReferenceTarget;
+use crate::edit::commit::ReferenceTarget;
+use crate::edit::commit::fixed_edits::creations;
 use crate::edit::copy;
 use crate::edit::copy::CopyLink;
 use crate::edit::copy::CopyNode;
@@ -83,6 +78,7 @@ use crate::edit::copy::CopyTree;
 use crate::edit::copy::CopyTreeBuilder;
 use crate::edit::copy::ObjModel;
 use crate::edit::group::GROUP_INFO_BODY;
+use crate::edit::object_header::TimestampUpdate;
 use crate::edit::staging::StagedOp;
 use crate::edit::test_util as edit_test_util;
 use crate::error::Error;
@@ -348,15 +344,15 @@ fn a_raw_reference_target_is_screened_like_a_path_one() {
     b.write(&path).unwrap();
     let engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
 
-    let nodes: BTreeMap<ObjectPathBuf, Node> = BTreeMap::new();
-    let prior_paths = BTreeSet::new();
+    let empty_paths = BTreeSet::new();
     let resolve = |address: u64, removed: Vec<(u64, u64)>, moved: Vec<u64>| {
-        WriteEngine::resolve_reference_target(
+        creations::resolve_fixed_reference_target(
             &ObjectRefTarget::Raw(RelativeAddress::new(address)),
-            &prior_paths,
-            &nodes,
+            &empty_paths,
+            &empty_paths,
+            &empty_paths,
             &[],
-            &[],
+            &empty_paths,
             &[],
             &InvalidatedAddresses {
                 removed: physical_ranges(&removed),
@@ -364,7 +360,7 @@ fn a_raw_reference_target_is_screened_like_a_path_one() {
                 base: AddressMap::from_effective_base(BaseAddress::ZERO),
             },
             &engine.opened_source(),
-            &engine.context,
+            &engine,
         )
     };
 
@@ -409,14 +405,15 @@ fn reference_targets_resolve_equivalent_path_spellings(#[case] spelling: &str) {
     b.write(&path).unwrap();
     let engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
 
-    let nodes: BTreeMap<ObjectPathBuf, Node> = BTreeMap::new();
+    let empty_paths = BTreeSet::new();
     let resolve = |prior_paths: &BTreeSet<ObjectPathBuf>, add_targets: &[ObjectPathBuf]| {
-        WriteEngine::resolve_reference_target(
+        creations::resolve_fixed_reference_target(
             &ObjectRefTarget::Path(ObjectPathBuf::parse(spelling)),
             prior_paths,
-            &nodes,
+            &empty_paths,
+            &empty_paths,
             add_targets,
-            &[],
+            &empty_paths,
             &[],
             &InvalidatedAddresses {
                 removed: Vec::new(),
@@ -424,7 +421,7 @@ fn reference_targets_resolve_equivalent_path_spellings(#[case] spelling: &str) {
                 base: AddressMap::from_effective_base(BaseAddress::ZERO),
             },
             &engine.opened_source(),
-            &engine.context,
+            &engine,
         )
     };
 
@@ -533,7 +530,9 @@ fn a_copy_nested_past_the_native_stack_is_screened_written_and_dropped() {
             let path = dir.path().join("nested_copy.h5");
             FileBuilder::new().write(&path).unwrap();
             let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
-            let mut addr = engine.write_copy_subtree(&tree).unwrap();
+            let mut addr = engine
+                .write_copy_subtree(&tree, TimestampUpdate::CurrentTime)
+                .unwrap();
             drop(tree);
 
             let base = engine.address_map();
@@ -622,7 +621,9 @@ fn a_copy_within_its_traversal_budget_is_read_in_full() {
     let path = dir.path().join("budget_copy.h5");
     FileBuilder::new().write(&path).unwrap();
     let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
-    let addr = engine.write_copy_subtree(&tree).unwrap();
+    let addr = engine
+        .write_copy_subtree(&tree, TimestampUpdate::CurrentTime)
+        .unwrap();
     let ObjModel::Group { region, links, .. } = WriteEngine::read_object(
         &engine.opened_source(),
         AccessMode::ReadWrite,
@@ -723,143 +724,6 @@ fn read_object_with_messages(
 fn fresh_group_region_pairs_link_info_with_group_info() {
     let types = region_types(&edit::group::fresh_group_region(crate::file_writer::WIDTHS).unwrap());
     assert_eq!(types, vec![MessageType::LINK_INFO, MessageType::GROUP_INFO]);
-}
-
-#[test]
-fn converting_version_1_group_messages_removes_body_padding() {
-    let link_info = padded(&LINK_INFO_UNTRACKED_COMPACT, 24);
-    let group_info = GroupInfo {
-        phase_change: Some(PhaseChange::new(8, 6).unwrap()),
-        estimates: None,
-    }
-    .build();
-    let padded_group_info = padded(
-        &group_info,
-        group_info.len().next_multiple_of(MESSAGE_ALIGNMENT),
-    );
-    let link = padded(&hard_link_a(), 16);
-    let mut pipeline =
-        test_util::filter_pipeline::Pipeline::new(test_util::filter_pipeline::Version::Two);
-    pipeline.push(300, Some("abc"), 0x80, &[7]).unwrap();
-    let pipeline = pipeline.build();
-    let padded_pipeline = padded(
-        &pipeline,
-        pipeline.len().next_multiple_of(MESSAGE_ALIGNMENT),
-    );
-    let header = version_1_header(vec![
-        (MessageType::LINK_INFO, MessageFlags::CONSTANT, link_info),
-        (
-            MessageType::GROUP_INFO,
-            MessageFlags::CONSTANT,
-            padded_group_info,
-        ),
-        (MessageType::LINK, MessageFlags::NONE, link),
-        (
-            MessageType::FILTER_PIPELINE,
-            MessageFlags::CONSTANT,
-            padded_pipeline,
-        ),
-    ]);
-    let region = edit::group::link_message_region(&header, crate::file_writer::WIDTHS).unwrap();
-    let mut records = Vec::new();
-    let mut pos = 0;
-    while let Some(record) = region.layout().next_message(&region, pos).unwrap() {
-        records.push((record.msg_type(), record.flags(), record.body().to_vec()));
-        pos = record.body_range().end;
-    }
-    assert_eq!(
-        records,
-        [
-            (
-                MessageType::LINK_INFO,
-                MessageFlags::CONSTANT,
-                LINK_INFO_UNTRACKED_COMPACT.to_vec()
-            ),
-            (MessageType::GROUP_INFO, MessageFlags::CONSTANT, group_info),
-            (MessageType::LINK, MessageFlags::NONE, hard_link_a()),
-            (
-                MessageType::FILTER_PIPELINE,
-                MessageFlags::CONSTANT,
-                pipeline
-            ),
-        ]
-    );
-}
-
-#[rstest]
-#[case::shared_flag(
-    MessageType::LINK,
-    MessageFlags::SHARED,
-    padded(&hard_link_a(), 16),
-    "a group's link metadata has object-header flags this editor cannot reproduce"
-)]
-#[case::truncated_group_info(
-    MessageType::GROUP_INFO,
-    MessageFlags::NONE,
-    vec![0, 1, 12, 0],
-    "a group's group-info message is truncated"
-)]
-fn converting_version_1_link_messages_rejects_link_storage_it_cannot_reproduce(
-    #[case] msg_type: MessageType,
-    #[case] flags: MessageFlags,
-    #[case] body: Vec<u8>,
-    #[case] reason: &str,
-) {
-    let header = version_1_header(vec![(msg_type, flags, body)]);
-    let Err(error) = edit::group::link_message_region(&header, crate::file_writer::WIDTHS) else {
-        panic!("expected the region to be rejected");
-    };
-    assert!(
-        matches!(error, Error::EditUnsupported(actual) if actual == reason),
-        "{error:?}"
-    );
-}
-
-#[rstest]
-#[case::truncated_link(MessageType::LINK, hard_link_a()[..8].to_vec(), FormatError::UnexpectedEof { expected: hard_link_a().len(), available: 8 })]
-#[case::truncated_link_info(MessageType::LINK_INFO, LINK_INFO_UNTRACKED_COMPACT[..10].to_vec(), FormatError::UnexpectedEof { expected: 18, available: 10 })]
-fn converting_version_1_link_messages_rejects_a_truncated_body(
-    #[case] msg_type: MessageType,
-    #[case] body: Vec<u8>,
-    #[case] expected: FormatError,
-) {
-    let header = version_1_header(vec![(msg_type, MessageFlags::NONE, body)]);
-    let Err(error) = edit::group::link_message_region(&header, crate::file_writer::WIDTHS) else {
-        panic!("expected the region to be rejected");
-    };
-    let Error::Format(error) = error else {
-        panic!("expected a format error, got {error:?}");
-    };
-    assert_eq!(error, expected);
-}
-
-fn version_1_header(messages: Vec<(MessageType, MessageFlags, Vec<u8>)>) -> ObjectHeader {
-    ObjectHeader {
-        version: ObjectHeaderVersion::One,
-        prefix: None,
-        messages: messages
-            .into_iter()
-            .map(|(msg_type, flags, data)| HeaderMessage {
-                msg_type,
-                size: data.len(),
-                flags,
-                creation_order: None,
-                data,
-            })
-            .collect(),
-        reference_count: Some(1),
-        flags: 0,
-        access_time: None,
-        modification_time: None,
-        change_time: None,
-        birth_time: None,
-    }
-}
-
-fn padded(body: &[u8], len: usize) -> Vec<u8> {
-    let mut padded = body.to_vec();
-    padded.resize(len, 0);
-    padded
 }
 
 const LINK_INFO_UNTRACKED_COMPACT: [u8; 18] = [
@@ -1045,34 +909,6 @@ fn a_heap_stored_shared_message_record_is_not_screened_for_addresses() {
         base: AddressMap::from_effective_base(BaseAddress::ZERO),
     };
     edit::screen_shared_message_records(&[heap], &moved).unwrap();
-}
-
-#[test]
-fn a_version_1_reference_is_rewrapped_as_the_modern_committed_form() {
-    let mut v1 = vec![1u8, 0];
-    v1.extend_from_slice(&[0u8; 6]); // reserved
-    v1.extend_from_slice(&0x1111u64.to_le_bytes()); // name offset in the local heap
-    v1.extend_from_slice(&0x5678u64.to_le_bytes()); // object header address
-
-    assert_eq!(
-        edit::object_header::modernize_shared_reference(&v1, crate::file_writer::WIDTHS).unwrap(),
-        write::SharedReference::object_header(
-            crate::file_writer::WIDTHS.offsets,
-            RelativeAddress::new(0x5678)
-        )
-        .unwrap()
-    );
-}
-
-#[test]
-fn a_heap_reference_is_rewrapped_as_a_heap_reference() {
-    let mut v3 = vec![3u8, 1];
-    v3.extend_from_slice(&[9, 8, 7, 6, 5, 4, 3, 2]);
-
-    assert_eq!(
-        edit::object_header::modernize_shared_reference(&v3, crate::file_writer::WIDTHS).unwrap(),
-        write::SharedReference::heap([9, 8, 7, 6, 5, 4, 3, 2])
-    );
 }
 
 #[test]
