@@ -92,6 +92,14 @@ impl BTreeV1Node {
         Self::decode_frame(&buf, widths)
     }
 
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private format sizing helper behind #[doc(hidden)] __private"
+    )]
+    pub fn stored_len(&self, widths: FormatWidths) -> Result<usize, FormatError> {
+        group_node_len(self.entries_used, widths)
+    }
+
     fn decode_body(
         header: BTreeV1NodeHeader,
         body: &[u8],

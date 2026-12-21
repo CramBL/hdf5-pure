@@ -3,7 +3,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::num::NonZeroU16;
 
-use hdf5_pure_core::__private::ReadAt;
+use hdf5_pure_core::__private::{FileRange, ReadAt};
 use hdf5_pure_core::{
     BaseAddress, CharacterSet, FormatError, OffsetWidth, PhysicalAddress, RelativeAddress,
 };
@@ -14,6 +14,7 @@ use hdf5_pure_format::__private::LinkTarget;
 use hdf5_pure_format::__private::Narrow;
 use hdf5_pure_format::__private::OwnedLink;
 use hdf5_pure_format::__private::OwnedLinkTarget;
+use hdf5_pure_format::__private::SymbolTableEntry;
 use hdf5_pure_format::__private::SymbolTableMessage;
 use rstest::rstest;
 use test_util::btree::v1 as btree_v1;
@@ -786,4 +787,139 @@ fn the_listing_passes_over_symbolic_links_and_resolving_the_links_includes_them(
         owned_links_both(&group, Widths::EIGHT, 0),
         [Ok(expected.clone()), Ok(expected)]
     );
+}
+
+#[rstest]
+fn resolving_with_storage_collects_heap_btree_and_snod_ranges_across_widths(
+    #[values(Widths::new(2, 2), Widths::FOUR, Widths::new(4, 8), Widths::EIGHT)] widths: Widths,
+    #[values(0, 512)] base: u64,
+    #[values(DataSegment::FollowsHeader, DataSegment::AtTheEnd)] segment: DataSegment,
+) {
+    let nodes: &[&[Child]] = &[
+        &[
+            Child::Uncached("alpha", 0x1000),
+            Child::Soft("alias", "alpha"),
+        ],
+        &[Child::CachedGroup("beta", 0x2000)],
+    ];
+    let group = group(nodes, widths, segment);
+    let fmt_widths = format_widths(widths);
+    let expected_ranges = vec![
+        FileRange::new(
+            PhysicalAddress::new(base + group.message.local_heap_address.get()),
+            group.heap_header_len.to_u64(),
+        )
+        .unwrap(),
+        FileRange::new(
+            PhysicalAddress::new(base + group.data_segment.0),
+            group.data_segment.1.to_u64(),
+        )
+        .unwrap(),
+        FileRange::new(
+            PhysicalAddress::new(base + group.btree.0),
+            group.btree.1.to_u64(),
+        )
+        .unwrap(),
+        FileRange::new(
+            PhysicalAddress::new(base + group.nodes[0].0),
+            group.nodes[0].1.to_u64(),
+        )
+        .unwrap(),
+        FileRange::new(
+            PhysicalAddress::new(base + group.nodes[1].0),
+            group.nodes[1].1.to_u64(),
+        )
+        .unwrap(),
+    ];
+
+    let (entries_bytes, storage_bytes) = resolve_v1_group_entries_with_storage_from_bytes(
+        PhysicalBytes::new(&group.file(base), addresses(base)),
+        &group.message,
+        fmt_widths,
+        k(2),
+    )
+    .unwrap();
+    let (entries_src, storage_src) = resolve_v1_group_entries_with_storage(
+        PlacedSource::new(base, group.bytes.clone()).physical(fmt_widths),
+        &group.message,
+        k(2),
+    )
+    .unwrap();
+    assert_eq!(listed(entries_bytes), hard_children(nodes));
+    assert_eq!(listed(entries_src), hard_children(nodes));
+    assert_eq!(storage_bytes, expected_ranges);
+    assert_eq!(storage_src, expected_ranges);
+
+    let (links_bytes, link_storage_bytes) = resolve_v1_group_links_with_storage_from_bytes(
+        PhysicalBytes::new(&group.file(base), addresses(base)),
+        &group.message,
+        fmt_widths,
+        k(2),
+    )
+    .unwrap();
+    let (links_src, link_storage_src) = resolve_v1_group_links_with_storage(
+        PlacedSource::new(base, group.bytes.clone()).physical(fmt_widths),
+        &group.message,
+        k(2),
+    )
+    .unwrap();
+    assert_eq!(links_bytes, owned_links(nodes));
+    assert_eq!(links_src, owned_links(nodes));
+    assert_eq!(link_storage_bytes, expected_ranges);
+    assert_eq!(link_storage_src, expected_ranges);
+}
+
+#[rstest]
+fn locating_entry_reports_exact_tail_range_for_hard_links_and_distinguishes_soft_and_missing(
+    #[values(Widths::new(2, 2), Widths::FOUR, Widths::new(4, 8), Widths::EIGHT)] widths: Widths,
+    #[values(0, 512)] base: u64,
+) {
+    let nodes: &[&[Child]] = &[
+        &[
+            Child::Uncached("alpha", 0x1000),
+            Child::Soft("alias", "alpha"),
+        ],
+        &[Child::CachedGroup("beta", 0x2000)],
+    ];
+    let group = group(nodes, widths, DataSegment::FollowsHeader);
+    let fmt_widths = format_widths(widths);
+    let tail_offset = SymbolTableEntry::tail_offset(fmt_widths).to_u64();
+
+    let expected_beta = LocatedSymbolTableEntry::Hard(SymbolTableEntryLocation {
+        object_header_address: RelativeAddress::new(0x2000),
+        cache_type: CACHED_GROUP,
+        scratch_pad: [0; 16],
+        tail_range: FileRange::new(
+            PhysicalAddress::new(
+                base + group.nodes[1].0 + symbol_table::NODE_PREFIX.to_u64() + tail_offset,
+            ),
+            SymbolTableEntry::TAIL_LEN.to_u64(),
+        )
+        .unwrap(),
+    });
+
+    for (name, expected) in [
+        ("beta", Some(expected_beta)),
+        ("alias", Some(LocatedSymbolTableEntry::Soft)),
+        ("missing", None),
+    ] {
+        let link = LinkName::new(name).unwrap();
+        let from_bytes = locate_v1_group_entry_from_bytes(
+            PhysicalBytes::new(&group.file(base), addresses(base)),
+            &group.message,
+            fmt_widths,
+            k(2),
+            link,
+        )
+        .unwrap();
+        let from_source = locate_v1_group_entry(
+            PlacedSource::new(base, group.bytes.clone()).physical(fmt_widths),
+            &group.message,
+            k(2),
+            link,
+        )
+        .unwrap();
+        assert_eq!(from_bytes, expected);
+        assert_eq!(from_source, expected);
+    }
 }

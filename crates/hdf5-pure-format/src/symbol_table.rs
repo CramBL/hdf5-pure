@@ -593,6 +593,24 @@ pub struct SymbolTableEntry {
     pub scratch_pad: [u8; 16],
 }
 
+impl SymbolTableEntry {
+    pub const fn tail_offset(FormatWidths { offsets, lengths }: FormatWidths) -> usize {
+        lengths.get() as usize + offsets.get() as usize
+    }
+
+    pub const fn encoded_len(widths: FormatWidths) -> usize {
+        entry_len_usize(widths)
+    }
+
+    // Section `subsec_fmt4_infra_symboltableentry`, version 4.0: cache type (4 B), reserved
+    // (4 B), and scratch-pad space (16 B) form a contiguous 24-byte tail after the link-name
+    // offset and object-header address.
+    pub const CACHE_TYPE_LEN: usize = 4;
+    pub const SCRATCH_PAD_OFFSET_IN_TAIL: usize = Self::CACHE_TYPE_LEN + ENTRY_RESERVED_LEN;
+    pub const SCRATCH_PAD_LEN: usize = SCRATCH_PAD_LEN;
+    pub const TAIL_LEN: usize = ENTRY_FIXED_LEN;
+}
+
 impl DecodePrefix<'_> for SymbolTableEntry {
     type Context = FormatWidths;
     type Error = FormatError;
@@ -649,8 +667,8 @@ fn entry_len(widths: FormatWidths) -> u64 {
     entry_len_usize(widths).to_u64()
 }
 
-fn entry_len_usize(FormatWidths { offsets, lengths }: FormatWidths) -> usize {
-    usize::from(lengths.get()) + usize::from(offsets.get()) + ENTRY_FIXED_LEN
+const fn entry_len_usize(FormatWidths { offsets, lengths }: FormatWidths) -> usize {
+    lengths.get() as usize + offsets.get() as usize + ENTRY_FIXED_LEN
 }
 
 const NODE_SIGNATURE: [u8; 4] = *b"SNOD";
@@ -663,7 +681,8 @@ const ENTRY_RESERVED_LEN: usize = 4;
 
 const SCRATCH_PAD_LEN: usize = 16;
 
-const ENTRY_FIXED_LEN: usize = 4 + ENTRY_RESERVED_LEN + SCRATCH_PAD_LEN;
+const ENTRY_FIXED_LEN: usize =
+    SymbolTableEntry::CACHE_TYPE_LEN + ENTRY_RESERVED_LEN + SCRATCH_PAD_LEN;
 
 #[cfg(test)]
 mod tests {
