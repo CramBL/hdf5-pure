@@ -277,18 +277,7 @@ fn fragmented_creation_failures_preserve_free_state_and_published_datasets(
             assert!(operations.is_empty(), "{operations:?}");
         }
         Failure::Header => {
-            let mut payload = operations
-                .iter()
-                .filter_map(|operation| match operation {
-                    disk_log::DiskOp::Write { offset, bytes } if bytes.as_slice() == [17; 256] => {
-                        Some(*offset)
-                    }
-                    _ => None,
-                })
-                .collect::<Vec<_>>();
-            payload.sort_unstable();
-            assert_eq!(payload.len(), chunk_holes::APPENDED_CHUNKS);
-            assert!(payload.windows(2).all(|pair| pair[0] + 256 <= pair[1]));
+            assert!(operations.is_empty(), "{operations:?}");
             assert!(
                 matches!(
                     error,

@@ -5,6 +5,7 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
+use core::ops::Range;
 
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::ByteLength;
@@ -36,6 +37,7 @@ use hdf5_pure_format::__private::DenseAttrPlan;
 use hdf5_pure_format::__private::DenseLinkImage;
 use hdf5_pure_format::__private::DenseLinkPlan;
 use hdf5_pure_format::__private::DenseLinkPlanError;
+use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::GroupInfo;
 use hdf5_pure_format::__private::GroupLinkStorage;
@@ -127,6 +129,84 @@ pub fn compact_link_info(offset_width: OffsetWidth) -> LinkInfoMessage {
 }
 
 // ---- OH builders ----
+
+pub(crate) struct DatasetHeaderDraft {
+    writer: ObjectHeaderWriter,
+    layout_body_range: Range<usize>,
+}
+
+impl DatasetHeaderDraft {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "mirrors build_chunked_dataset_oh to prepare a single-build dataset object header"
+    )]
+    pub(crate) fn new(
+        dt: &Datatype,
+        dt_location: &DatatypeLocation,
+        ds: &Dataspace,
+        layout: write::DataLayout<'_>,
+        pipeline_message: Option<&[u8]>,
+        attrs: &[AttributeMessage],
+        attr_info: Option<&AttributeInfoMessage>,
+        fill_time: FillTime,
+        fill: Option<&[u8]>,
+        header: HeaderOptions<'_>,
+    ) -> Result<Self, FormatError> {
+        let (mut writer, layout_body_range) =
+            DatasetHeaderRecords::new(dt, dt_location, ds, fill_time, fill, header.widths)?
+                .into_writer_with_layout_range(header.prefix, layout, pipeline_message)?;
+        add_attributes(&mut writer, attrs, attr_info, header)?;
+        Ok(Self {
+            writer,
+            layout_body_range,
+        })
+    }
+
+    pub(crate) fn anchor_sized_len(&self, widths: FormatWidths) -> Result<usize, FormatError> {
+        self.writer.anchor_sized_len(widths)
+    }
+
+    pub(crate) fn finish_anchor_sized(self, widths: FormatWidths) -> Result<Vec<u8>, FormatError> {
+        self.writer.serialize_anchor_sized(widths)
+    }
+
+    pub(crate) fn finish_anchor_sized_with_layout(
+        mut self,
+        layout: write::DataLayout<'_>,
+        widths: FormatWidths,
+        length_mismatch_error: &'static str,
+    ) -> Result<Vec<u8>, FormatError> {
+        if layout.encoded_len() != self.layout_body_range.len() {
+            return Err(FormatError::Internal(length_mismatch_error.into()));
+        }
+        let slot = self
+            .writer
+            .records_mut()
+            .get_mut(self.layout_body_range.clone())
+            .ok_or_else(|| FormatError::Internal(length_mismatch_error.into()))?;
+        let written = layout.encode_into(slot)?;
+        if written != slot.len() {
+            return Err(FormatError::Internal(length_mismatch_error.into()));
+        }
+        self.writer.serialize_anchor_sized(widths)
+    }
+}
+
+pub(crate) fn contiguous_data_layout(
+    libver: LibVer,
+    data_addr: RelativeAddress,
+    data_size: u64,
+    widths: FormatWidths,
+) -> Result<write::DataLayout<'static>, FormatError> {
+    let address = (data_addr != UNDEF_ADDRESS && !data_addr.is_undefined(widths.offsets))
+        .then_some(data_addr);
+    write::DataLayout::contiguous(
+        contiguous_layout_version(libver),
+        address,
+        data_size,
+        widths,
+    )
+}
 
 /// Builds a chunked dataset's object header with `layout` and an optional filter pipeline.
 ///
@@ -291,6 +371,17 @@ impl<'a> DatasetHeaderRecords<'a> {
         layout: write::DataLayout<'_>,
         pipeline: Option<&[u8]>,
     ) -> Result<ObjectHeaderWriter, FormatError> {
+        Ok(self
+            .into_writer_with_layout_range(prefix, layout, pipeline)?
+            .0)
+    }
+
+    fn into_writer_with_layout_range(
+        self,
+        prefix: ObjectHeaderPrefix,
+        layout: write::DataLayout<'_>,
+        pipeline: Option<&[u8]>,
+    ) -> Result<(ObjectHeaderWriter, Range<usize>), FormatError> {
         let Self {
             datatype,
             dataspace,
@@ -299,7 +390,7 @@ impl<'a> DatasetHeaderRecords<'a> {
         let record_layout = prefix.layout;
         let committed;
         let inline;
-        let datatype = match &datatype {
+        let (datatype, datatype_len) = match &datatype {
             DatasetDatatype::Committed(reference) => {
                 committed = HeaderMessage::shared(
                     record_layout,
@@ -308,15 +399,16 @@ impl<'a> DatasetHeaderRecords<'a> {
                     ShareableMessageType::Datatype,
                     *reference,
                 )?;
-                committed.as_record()
+                (committed.as_record(), committed.encoded_len())
             }
             DatasetDatatype::Inline(datatype) => {
                 inline = HeaderMessage::new(record_layout, MessageFlags::CONSTANT, 0, datatype)?;
-                inline.as_record()
+                (inline.as_record(), inline.encoded_len())
             }
         };
         let dataspace = HeaderMessage::new(record_layout, MessageFlags::NONE, 0, dataspace)?;
         let fill = HeaderMessage::new(record_layout, MessageFlags::CONSTANT, 0, fill_value)?;
+        let layout_body_len = layout.encoded_len();
         let layout = HeaderMessage::new(record_layout, MessageFlags::NONE, 0, layout)?;
         let pipeline = pipeline
             .map(|body| {
@@ -329,7 +421,11 @@ impl<'a> DatasetHeaderRecords<'a> {
                 )
             })
             .transpose()?;
-        ObjectHeaderWriter::with_records(
+        let layout_body_start = datatype_len
+            + dataspace.encoded_len()
+            + fill.encoded_len()
+            + record_layout.prefix_len();
+        let writer = ObjectHeaderWriter::with_records(
             prefix,
             &[
                 Some(datatype),
@@ -338,7 +434,11 @@ impl<'a> DatasetHeaderRecords<'a> {
                 Some(layout.as_record()),
                 pipeline.as_ref().map(HeaderMessage::as_record),
             ],
-        )
+        )?;
+        Ok((
+            writer,
+            layout_body_start..layout_body_start + layout_body_len,
+        ))
     }
 }
 

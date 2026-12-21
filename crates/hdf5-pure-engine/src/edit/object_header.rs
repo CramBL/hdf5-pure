@@ -1499,31 +1499,18 @@ pub(super) fn build_v2_object_header_anchor_sized(
 ) -> Result<Vec<u8>, Error> {
     let normalized = normalized_header(region)?;
     let prefix = timestamp_update.update_prefix(normalized.props());
-    let encoded = prefix.encode_header(&normalized);
-    Ok(pad_v2_header_to_anchor_min(encoded, normalized.widths())?)
-}
-
-pub(super) fn pad_v2_header_to_anchor_min(
-    bytes: Vec<u8>,
-    widths: FormatWidths,
-) -> Result<Vec<u8>, FormatError> {
-    let (root, consumed) = ObjectHeaderRootChunk::parse_prefix(&bytes)?;
-    if consumed != bytes.len() {
-        return Err(FormatError::TrailingMetadataBytes {
-            consumed,
-            frame_len: bytes.len(),
-        });
-    }
-    let prefix = root.prefix().prefix();
+    let widths = normalized.widths();
     let min_len = ObjectHeaderAnchor::minimum_chunk_len(prefix, widths, 0)?;
-    if bytes.len() >= min_len {
-        return Ok(bytes);
+    let encoded = prefix.encode_header(&normalized);
+    if encoded.len() >= min_len {
+        return Ok(encoded);
     }
-    let geometry =
-        ObjectHeaderAllocationGeometry::new(prefix, widths, root.frame().records_region())?;
+    let geometry = ObjectHeaderAllocationGeometry::new(prefix, widths, &normalized.bytes)?;
     let encoding = geometry.root_chunk_encoding(min_len.to_u64())?;
     let mut padded = vec![0u8; encoding.encoded_len()];
-    encoding.encode_into(&mut padded)?;
+    encoding
+        .encode_into(&mut padded)
+        .map_err(FormatError::from)?;
     Ok(padded)
 }
 
