@@ -868,3 +868,148 @@ fn libhdf5_reads_vlen_survivors_after_same_session_vlen_reclamation(#[case] page
     );
     reopened.close().unwrap();
 }
+
+#[test]
+fn libhdf5_reads_dataset_write_overwrites_across_scalar_and_multidimensional_layouts() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("shaped_dataset_write.h5");
+    {
+        let native = file::libhdf5_create_v110(&path);
+        let f64_le = ByteOrder::LittleEndian.f64_datatype();
+        let i32_le = ByteOrder::LittleEndian.i32_datatype();
+
+        native
+            .new_dataset_builder()
+            .empty_as(&f64_le)
+            .layout(libhdf5::plist::dataset_create::Layout::Compact)
+            .create("scalar_compact")
+            .unwrap()
+            .write_scalar(&1.5_f64)
+            .unwrap();
+        native
+            .new_dataset_builder()
+            .empty_as(&f64_le)
+            .layout(libhdf5::plist::dataset_create::Layout::Contiguous)
+            .create("scalar_contiguous")
+            .unwrap()
+            .write_scalar(&2.5_f64)
+            .unwrap();
+        native
+            .new_dataset_builder()
+            .empty_as(&i32_le)
+            .shape([2, 2])
+            .layout(libhdf5::plist::dataset_create::Layout::Compact)
+            .create("matrix_compact")
+            .unwrap()
+            .write(&ndarray::arr2(&[[1_i32, 2], [3, 4]]))
+            .unwrap();
+        native
+            .new_dataset_builder()
+            .empty_as(&f64_le)
+            .shape([2, 2])
+            .layout(libhdf5::plist::dataset_create::Layout::Contiguous)
+            .create("matrix_contiguous")
+            .unwrap()
+            .write(&ndarray::arr2(&[[1.0_f64, 2.0], [3.0, 4.0]]))
+            .unwrap();
+        native
+            .new_dataset_builder()
+            .empty_as(&i32_le)
+            .shape([2, 3])
+            .chunk([1, 2])
+            .create("matrix_chunked")
+            .unwrap()
+            .write(&ndarray::arr2(&[[1_i32, 2, 3], [4, 5, 6]]))
+            .unwrap();
+        native
+            .new_dataset_builder()
+            .empty_as(&i32_le)
+            .shape([2, 3, 2])
+            .layout(libhdf5::plist::dataset_create::Layout::Contiguous)
+            .create("tensor_contiguous")
+            .unwrap()
+            .write(&ndarray::Array3::from_shape_vec((2, 3, 2), (0_i32..12).collect()).unwrap())
+            .unwrap();
+        native
+            .new_dataset_builder()
+            .empty_as(&i32_le)
+            .shape([2, 3, 2])
+            .chunk([1, 2, 2])
+            .create("tensor_chunked")
+            .unwrap()
+            .write(&ndarray::Array3::from_shape_vec((2, 3, 2), (0_i32..12).collect()).unwrap())
+            .unwrap();
+        native.close().unwrap();
+    }
+
+    let tensor_updated: Vec<i32> = (100..112).collect();
+    let file = File::open_rw(&path).unwrap();
+    file.dataset("scalar_compact")
+        .unwrap()
+        .write(&[9.5_f64])
+        .unwrap();
+    file.dataset("scalar_contiguous")
+        .unwrap()
+        .write(&[10.5_f64])
+        .unwrap();
+    file.dataset("matrix_compact")
+        .unwrap()
+        .write(&[10_i32, 20, 30, 40])
+        .unwrap();
+    file.dataset("matrix_contiguous")
+        .unwrap()
+        .write(&[5.0_f64, 6.0, 7.0, 8.0])
+        .unwrap();
+    file.dataset("matrix_chunked")
+        .unwrap()
+        .write(&[11_i32, 12, 13, 14, 15, 16])
+        .unwrap();
+    file.dataset("tensor_contiguous")
+        .unwrap()
+        .write(&tensor_updated)
+        .unwrap();
+    file.dataset("tensor_chunked")
+        .unwrap()
+        .write(&tensor_updated)
+        .unwrap();
+    file.commit().unwrap();
+    file.close().unwrap();
+
+    let native = file::libhdf5_open(&path);
+    {
+        let scalar_compact = native.dataset("scalar_compact").unwrap();
+        assert_eq!(scalar_compact.shape(), Vec::<usize>::new());
+        assert_eq!(scalar_compact.read_scalar::<f64>().unwrap(), 9.5);
+        let scalar_contiguous = native.dataset("scalar_contiguous").unwrap();
+        assert_eq!(scalar_contiguous.shape(), Vec::<usize>::new());
+        assert_eq!(scalar_contiguous.read_scalar::<f64>().unwrap(), 10.5);
+        let matrix_compact = native.dataset("matrix_compact").unwrap();
+        assert_eq!(matrix_compact.shape(), vec![2, 2]);
+        assert_eq!(
+            matrix_compact.read_2d::<i32>().unwrap(),
+            ndarray::arr2(&[[10_i32, 20], [30, 40]])
+        );
+        let matrix_contiguous = native.dataset("matrix_contiguous").unwrap();
+        assert_eq!(matrix_contiguous.shape(), vec![2, 2]);
+        assert_eq!(
+            matrix_contiguous.read_2d::<f64>().unwrap(),
+            ndarray::arr2(&[[5.0_f64, 6.0], [7.0, 8.0]])
+        );
+        let matrix_chunked = native.dataset("matrix_chunked").unwrap();
+        assert_eq!(matrix_chunked.shape(), vec![2, 3]);
+        assert_eq!(
+            matrix_chunked.read_2d::<i32>().unwrap(),
+            ndarray::arr2(&[[11_i32, 12, 13], [14, 15, 16]])
+        );
+        let expected_tensor = ndarray::Array3::from_shape_vec((2, 3, 2), tensor_updated).unwrap();
+        for dataset_name in ["tensor_contiguous", "tensor_chunked"] {
+            let tensor = native.dataset(dataset_name).unwrap();
+            assert_eq!(tensor.shape(), vec![2, 3, 2]);
+            assert_eq!(
+                tensor.read_dyn::<i32>().unwrap(),
+                expected_tensor.clone().into_dyn()
+            );
+        }
+    }
+    native.close().unwrap();
+}

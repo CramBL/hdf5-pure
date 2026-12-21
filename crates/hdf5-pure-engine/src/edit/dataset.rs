@@ -35,6 +35,7 @@ use hdf5_pure_data::__private::FillPattern;
 use hdf5_pure_data::__private::LogicalChunkSize;
 use hdf5_pure_data::__private::PaddingFill;
 use hdf5_pure_filter::__private::FilterScratch;
+use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeInfoMessage;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::ChunkRecord;
@@ -60,6 +61,7 @@ use hdf5_pure_io::__private::EmissionError;
 use hdf5_pure_metadata::__private::ObjectId;
 use hdf5_pure_metadata::__private::chunk_index;
 use hdf5_pure_metadata::__private::chunk_index::ChunkInfo;
+use hdf5_pure_metadata::__private::group::v2 as group_v2;
 use hdf5_pure_space::__private::AllocationClass;
 use hdf5_pure_space::__private::PageType;
 use hdf5_pure_space::__private::ReservationRequest;
@@ -68,6 +70,7 @@ use super::LossyTailReencoding;
 use super::append;
 use super::array::ArrayIndexPlan;
 use super::block::{BlockRequest, EncodingDependency};
+use super::object_header;
 use super::reservation::ReservationChoice;
 use super::reservation::ReservationPlan;
 use super::retirement::ChunkAllocation;
@@ -155,15 +158,30 @@ impl WriteEngine {
         builder: DatasetBuilder,
     ) -> Result<(), Error> {
         self.refuse_if_claimed(path)?;
-        if path.split_leaf().is_none() {
-            return Err(Error::EditUnsupported("cannot overwrite the root group"));
+        self.push_staged_dataset_write(path, builder)
+    }
+
+    /// Stages an overwrite with `dataspace` or the rank-1 append length, rejecting null dataspaces.
+    pub(crate) fn stage_dataset_write_preserving_shape(
+        &mut self,
+        path: &ObjectPathBuf,
+        dataspace: &Dataspace,
+        mut builder: DatasetBuilder,
+    ) -> Result<(), Error> {
+        self.refuse_if_claimed(path)?;
+        if dataspace.space_type() == DataspaceType::Null {
+            return Err(Error::EditUnsupported(
+                "cannot overwrite a dataset with a null dataspace",
+            ));
         }
-        let values = PreparedDataset::parse(self.context.widths().lengths, builder)?
-            .into_overwrite()?
-            .into_widths(self.context.widths())?;
-        self.staged
-            .push(StagedOp::WriteDataset(path.clone(), values));
-        Ok(())
+        if dataspace.dimensions().len() == 1
+            && let Some(grown) = self.staged_append_dimension(path)
+        {
+            builder.with_shape(&[grown]);
+        } else {
+            builder.with_shape(dataspace.dimensions());
+        }
+        self.push_staged_dataset_write(path, builder)
     }
 
     /// Extends a staged dataset creation with the appended elements.
@@ -1331,6 +1349,59 @@ impl WriteEngine {
         self.vl_overwrite_heaps.insert(addr, placed);
         self.superseded_heaps.extend(superseded);
         Ok(raw)
+    }
+
+    fn push_staged_dataset_write(
+        &mut self,
+        path: &ObjectPathBuf,
+        builder: DatasetBuilder,
+    ) -> Result<(), Error> {
+        if path.split_leaf().is_none() {
+            return Err(Error::EditUnsupported("cannot overwrite the root group"));
+        }
+        let values = PreparedDataset::parse(self.context.widths().lengths, builder)?
+            .into_overwrite()?
+            .into_widths(self.context.widths())?;
+        self.staged
+            .push(StagedOp::WriteDataset(path.clone(), values));
+        Ok(())
+    }
+
+    fn staged_append_dimension(&self, path: &ObjectPathBuf) -> Option<u64> {
+        if self.staged.appends().is_empty() {
+            return None;
+        }
+        let target_addr = self.resolve_existing_object_address(path)?;
+        let mut matched_appends = self.staged.appends().iter().filter(|entry| {
+            &entry.path == path
+                || self.resolve_existing_object_address(&entry.path) == Some(target_addr)
+        });
+        let first = matched_appends.next()?;
+        let chunks = object_header::read_header_chunks(
+            &self.image(),
+            PhysicalAddress::new(target_addr),
+            self.context.address_map(),
+            self.context.widths(),
+        )
+        .ok()?;
+        let region = chunks.to_region(self.context.widths()).ok()?;
+        let inspection = AppendHeaderInspection::parse(&region, self.context.widths()).ok()?;
+        let mut current = inspection.current_dim0();
+        for entry in core::iter::once(first).chain(matched_appends) {
+            let added = inspection.validate_builder(&entry.op).ok()?;
+            current = inspection.checked_grown_dim(current, added).ok()?;
+        }
+        Some(current)
+    }
+
+    fn resolve_existing_object_address(&self, path: &ObjectPathBuf) -> Option<u64> {
+        group_v2::resolve_path_any(
+            self.opened_source().physical_view(),
+            AccessMode::ReadWrite,
+            self.context.superblock(),
+            &path.as_path(),
+        )
+        .ok()
     }
 }
 

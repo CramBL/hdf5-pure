@@ -6216,9 +6216,14 @@ impl Dataset {
 
     /// Stages an overwrite of this dataset's values for the next [`File::commit`].
     ///
-    /// The new data must match the dataset's existing shape and datatype. The overwrite is
-    /// discarded if every handle to the file is dropped before [`File::commit`]. Unlike
-    /// [`append`](Self::append) (immediate), this is a staged edit applied on [`File::commit`].
+    /// Preserves the dataset's existing scalar, one-dimensional, or multidimensional shape, using
+    /// the grown length when a rank-1 dataset has pending [`append_staged`](Self::append_staged)
+    /// edits, and interprets `data` in row-major order. The element count must match that shape,
+    /// and `T`'s datatype must match the on-disk dataset (checked at [`File::commit`]). This call
+    /// rejects element-count mismatches and null dataspaces before staging, leaving earlier staged
+    /// edits intact, and the overwrite is discarded if every handle to the file is dropped before
+    /// [`File::commit`]. Unlike [`append`](Self::append) (immediate), this is a staged edit
+    /// applied on [`File::commit`].
     ///
     /// On [`File::commit`], a same-length contiguous overwrite writes directly into the existing
     /// data allocation, whereas mismatched-length contiguous and chunked overwrites allocate new
@@ -6233,26 +6238,58 @@ impl Dataset {
     /// Returns [`Error::ReadOnly`] if the file is read-only or the handle has no path,
     /// [`Error::FileClosed`] if the file has been closed, [`Error::SwmrStagedUnsupported`] if the
     /// file is a SWMR writer, [`Error::NotCommitted`] if this dataset was staged and not yet
-    /// committed, [`Error::StagingWithdrawn`] if its staged creation was withdrawn, or
-    /// [`Error::EditUnsupported`] if the dataset uses external storage or overlaps a live
-    /// [`BufferedAppender`].
+    /// committed, [`Error::StagingWithdrawn`] if its staged creation was withdrawn,
+    /// [`Error::EditUnsupported`] if the dataset has a null dataspace, uses external storage, or
+    /// overlaps a live [`BufferedAppender`], or [`Error::Format`] if `data`'s length disagrees
+    /// with the dataset's shape ([`FormatError::LogicalShapeDataMismatch`]), `T`'s datatype is
+    /// invalid, or reading the dataset's dataspace fails.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_engine::{File, FileBuilder};
+    /// # let directory = tempfile::tempdir()?;
+    /// # let path = directory.path().join("matrix.h5");
+    /// let mut builder = FileBuilder::new();
+    /// builder.create_dataset("grid")
+    ///     .with_data(&[1_i32, 2, 3, 4])
+    ///     .with_shape(&[2, 2]);
+    /// builder.write(&path)?;
+    ///
+    /// let file = File::open_rw(&path)?;
+    /// let mut grid = file.dataset("grid")?;
+    /// grid.write(&[10_i32, 20, 30, 40])?;
+    /// file.commit()?;
+    /// drop(grid);
+    /// file.close()?;
+    ///
+    /// let reopened = File::open(&path)?;
+    /// let ds = reopened.dataset("grid")?;
+    /// assert_eq!(ds.shape()?, vec![2, 2]);
+    /// assert_eq!(ds.read::<i32>()?, vec![10, 20, 30, 40]);
+    /// # drop(ds);
+    /// # reopened.close()?;
+    /// # Ok::<(), hdf5_pure_engine::Error>(())
+    /// ```
     pub fn write<T: H5Element>(&mut self, data: &[T]) -> Result<(), Error> {
         // Build off the lock, as `write_staged` does: `write_into` is trait
         // code reached with no lock held, keeping both paths identical.
         self.check_staged_edit()?;
+        let dataspace = self.dataspace()?;
         let mut builder = DatasetBuilder::new("");
         T::write_into(&mut builder, data);
-        self.with_session_mut(|session, path| session.stage_dataset_write(path, builder))
+        self.with_session_mut(|session, path| {
+            session.stage_dataset_write_preserving_shape(path, &dataspace, builder)
+        })
     }
 
     /// Stages an overwrite of this dataset's values through a [`DatasetBuilder`] for
     /// [`File::commit`].
     ///
-    /// This method is the builder-level counterpart of [`write`](Self::write), and accepts a
-    /// shape through [`with_shape`](DatasetBuilder::with_shape). [`write`](Self::write) sends a
-    /// flat `&[T]` and overwrites a one-dimensional dataset only, whereas a multi-dimensional
-    /// dataset, compound value, complex value, or raw byte slice under an explicit datatype comes
-    /// through here.
+    /// This method is the builder-level counterpart of [`write`](Self::write). It accepts a shape
+    /// through [`with_shape`](DatasetBuilder::with_shape) and supports element forms that
+    /// [`write`](Self::write) does not take directly, such as compound values, complex values,
+    /// variable-length strings, object references, or raw byte slices under an explicit datatype.
     ///
     /// The replacement shape and datatype must match the on-disk dataset, except
     /// that byte order is ignored for one-byte fixed-point types, including nested
