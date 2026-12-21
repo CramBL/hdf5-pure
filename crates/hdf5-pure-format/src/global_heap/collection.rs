@@ -3,7 +3,6 @@ use core::num::NonZeroU16;
 use hdf5_pure_core::__private::{FileRange, FileRegion};
 use hdf5_pure_core::PhysicalAddress;
 
-use super::compaction::GlobalHeapMemberCollector;
 use super::object::{GlobalHeapMemberHeaderContext, GlobalHeapSpan};
 use super::read::{GlobalHeapLookup, GlobalHeapWalk};
 use crate::bytes;
@@ -107,13 +106,6 @@ pub struct GlobalHeapCollection {
 }
 
 impl GlobalHeapCollection {
-    /// Starts collecting member metadata from object headers in physical order.
-    ///
-    /// See [`GlobalHeapMembers::compact`](super::GlobalHeapMembers::compact) for an example.
-    pub fn collect_members(&self) -> GlobalHeapMemberCollector {
-        GlobalHeapMemberCollector::new(*self)
-    }
-
     /// Starts a lookup of the object at `index`, at the first object header.
     pub fn lookup(&self, index: NonZeroU16) -> GlobalHeapLookup {
         GlobalHeapLookup::new(*self, index)
@@ -304,9 +296,6 @@ pub(super) const GCOL_VERSION: u8 = 1;
 /// The number of reserved bytes between the version and the collection size of a collection
 /// header.
 pub(super) const GCOL_RESERVED_LEN: usize = 3;
-
-/// The number of bytes before the length field of a collection header and of an object header.
-pub(super) const FIXED_HEADER_LEN: u64 = 8;
 
 const FIXED_HEADER_LEN_USIZE: usize = 8;
 

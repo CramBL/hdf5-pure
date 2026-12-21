@@ -10,7 +10,6 @@ mod resolve;
 
 pub use self::collection::GlobalHeapId;
 pub use self::collection::GlobalHeapReader;
-pub use self::collection::collect_members;
 pub use self::collection::walk_collection;
 pub use self::resolve::GlobalHeapObjectRef;
 pub use self::resolve::GlobalHeapPayload;
