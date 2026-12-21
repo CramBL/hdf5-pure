@@ -19,7 +19,7 @@ pub(crate) mod write;
 
 pub use self::parse::{
     SuperblockCandidate, SuperblockCandidateRead, SuperblockLocator, SuperblockRef,
-    SuperblockSignature,
+    SuperblockSignature, superblock_encoded_len,
 };
 pub use self::write::ModernSuperblockLayout;
 
