@@ -449,6 +449,12 @@ name = "in_place_edits"
 harness = false
 required-features = ["std"]
 
+# Measure multi-object file creation across object counts and file-space strategies.
+[[bench]]
+name = "file_creation"
+harness = false
+required-features = ["std"]
+
 # Style-preference clippy lints muted crate-wide. The remaining clippy
 # surface is still on (`-D warnings` in CI), so genuinely problematic
 # patterns continue to fail the build.
