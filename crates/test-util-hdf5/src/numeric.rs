@@ -154,6 +154,10 @@ impl ByteOrder {
         self.datatype::<u8>()
     }
 
+    pub fn f64_datatype(self) -> Datatype {
+        self.datatype::<f64>()
+    }
+
     fn datatype<T: H5Type>(self) -> Datatype {
         let datatype = Datatype::from_type::<T>().unwrap();
         let order = match self {

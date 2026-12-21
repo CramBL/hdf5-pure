@@ -139,7 +139,11 @@ fn write_compact_attribute(
         .unwrap()
         .to_bytes()
         .unwrap();
-    let mut updated = OhRegion::empty(widths, region.props());
+    let mut updated = if region.is_v1() {
+        OhRegion::empty_v1(widths)
+    } else {
+        OhRegion::empty(widths, region.props())
+    };
     let mut pos = 0;
     let mut replaced = false;
     while let Some(record) = region.next_record(pos).unwrap() {
