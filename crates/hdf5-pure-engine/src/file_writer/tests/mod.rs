@@ -10,6 +10,8 @@ mod object_headers;
 #[cfg(feature = "fs")]
 mod paged_arrays;
 mod paged_heaps;
+#[cfg(feature = "fs")]
+mod sector_placement;
 mod source;
 mod support;
 #[cfg(feature = "fs")]

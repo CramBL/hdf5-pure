@@ -251,6 +251,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   with a checked `EnumerationType` payload ([#1375](https://github.com/CramBL/hdf5-pure/pull/1375)).
 - **Breaking:** Removed the `std` Cargo feature from `hdf5-pure-core`. Its error types, including
   `FormatError`, implement `core::error::Error` in every configuration ([#1316](https://github.com/CramBL/hdf5-pure/pull/1316)).
+- `FileBuilder::finish` and the related file-writing and repacking operations pad each emitted
+  group, dataset, and committed-datatype object header chunk 0 to at least the minimum size
+  needed for an Object Header Continuation message and place those of at most 512 bytes within
+  one 512-byte physical sector, falling back to single-page placement under paged allocation
+  when neither the current nor the next page holds a single-sector slot. The writer tracks
+  alignment gaps according to the configured file-space strategy and threshold
+  ([#1613](https://github.com/CramBL/hdf5-pure/pull/1613)).
 - `File::commit` reclaims only session-local global-heap collections placed or superseded by
   datasets and leaves pre-session collections and variable-length attribute collections allocated.
   `repack` reclaims dead pre-session heap space ([#1612](https://github.com/CramBL/hdf5-pure/pull/1612)).
