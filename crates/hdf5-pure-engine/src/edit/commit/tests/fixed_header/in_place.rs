@@ -424,52 +424,64 @@ fn declined_straddling_and_overflowing_blocks_leave_file_untouched() {
     assert_eq!(fs::read(&overflow_path).unwrap(), before_overflow);
 
     let straddle_path = dir.path().join("straddle.h5");
-    let mut found_straddle = false;
-    for pad_len in (0..450).step_by(16) {
-        let mut builder = FileBuilder::new();
-        builder.with_file_space_settings(FileSpaceSettings::none());
-        builder.with_libver_bounds(LibVer::V110, LibVer::V114);
-        builder
-            .create_dataset("pad")
-            .with_data::<u8>(&[0xAA; 8])
-            .set_attr("pad_attr", AttrValue::String("x".repeat(pad_len)));
-        builder
-            .create_dataset("target")
-            .with_data::<i32>(&[7, 8, 9])
-            .set_attr("tag", AttrValue::String("hello".into()));
-        builder.write(&straddle_path).unwrap();
-
-        let addr = support::dataset_header_address(&straddle_path, "target");
-        let engine = support::open_engine(
+    build_single_sector_dataset_file(&straddle_path, FixtureKind::PersistentFsmAggr, 0);
+    let orig_addr = support::dataset_header_address(&straddle_path, "data");
+    let straddling_addr = {
+        let mut engine = support::open_engine(
             &straddle_path,
             SyncPolicy::Always,
             Some(WriteBuffering::Unbuffered),
             MetadataCacheConfig::disabled(),
         );
-        let chunks = support::read_object_chunks(&engine, addr);
-        if !chunks[0].span.within_single_physical_sector() {
-            let before_straddle = engine.image.disk_bytes().unwrap();
-            let mut block = V2HeaderBlock::from_chunk(&chunks[0], engine.context.widths()).unwrap();
-            support::replace_compact_attribute(
-                block.records_mut(),
-                "tag",
-                &AttrValue::String("world".into()),
-            );
-            assert_eq!(
-                block.encode_in_place().unwrap(),
-                InPlaceOutcome::Declined(InPlaceDecline::StraddlesPhysicalSector)
-            );
-            drop(engine);
-            assert_eq!(fs::read(&straddle_path).unwrap(), before_straddle);
-            found_straddle = true;
-            break;
+        let orig_chunks = support::read_object_chunks(&engine, orig_addr);
+        let raw_header = engine
+            .image
+            .read_exact_at(
+                orig_chunks[0].span.start().get(),
+                usize::try_from(orig_chunks[0].span.length()).unwrap(),
+            )
+            .unwrap();
+        let current = engine.image.len();
+        let next_sector = current.div_ceil(512) * 512;
+        let target_offset = if next_sector - 16 >= current {
+            next_sector - 16
+        } else {
+            next_sector + 512 - 16
+        };
+        let pad = target_offset - current;
+        if pad > 0 {
+            let _ = engine
+                .append(&vec![0u8; usize::try_from(pad).unwrap()])
+                .unwrap();
         }
-        drop(engine);
-    }
-    assert!(
-        found_straddle,
-        "expected a straddling target header fixture"
+        let placed = PhysicalAddress::new(engine.append(&raw_header).unwrap());
+        engine.image.sync_all().unwrap();
+        placed
+    };
+    let before_straddle = fs::read(&straddle_path).unwrap();
+    let engine = support::open_engine(
+        &straddle_path,
+        SyncPolicy::Always,
+        Some(WriteBuffering::Unbuffered),
+        MetadataCacheConfig::disabled(),
     );
+    let chunks = support::read_object_chunks(&engine, straddling_addr);
+    assert!(
+        !chunks[0].span.within_single_physical_sector(),
+        "synthetic straddling header must cross a 512-byte boundary"
+    );
+    let mut block = V2HeaderBlock::from_chunk(&chunks[0], engine.context.widths()).unwrap();
+    support::replace_compact_attribute(
+        block.records_mut(),
+        "tag",
+        &AttrValue::String("world".into()),
+    );
+    assert_eq!(
+        block.encode_in_place().unwrap(),
+        InPlaceOutcome::Declined(InPlaceDecline::StraddlesPhysicalSector)
+    );
+    drop(engine);
+    assert_eq!(fs::read(&straddle_path).unwrap(), before_straddle);
 }
 
 #[test]

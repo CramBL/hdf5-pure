@@ -41,7 +41,7 @@ fn committed_datatype_header_allocates_only_its_output() {
     let datatype = Datatype::u8();
     let (header, measured) = allocation::measure("committed_datatype_header", || {
         let datatype = write::Datatype::new(&datatype, WIDTHS.offsets).unwrap();
-        super::super::build_committed_datatype_oh(datatype, 4).unwrap()
+        super::super::build_committed_datatype_oh(WIDTHS, datatype, 4).unwrap()
     });
     assert_eq!(header, support::expected_committed_datatype_header(4));
     assert_eq!(measured.live_bytes, u64::try_from(header.len()).unwrap());

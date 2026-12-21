@@ -19,7 +19,7 @@ use crate::object_path::ObjectPath;
 fn committed_datatype_header_matches_independent_bytes(#[case] references: u32) {
     let datatype = Datatype::u8();
     let datatype = write::Datatype::new(&datatype, WIDTHS.offsets).unwrap();
-    let bytes = build_committed_datatype_oh(datatype, references).unwrap();
+    let bytes = build_committed_datatype_oh(WIDTHS, datatype, references).unwrap();
     assert_eq!(
         bytes,
         support::expected_committed_datatype_header(references)

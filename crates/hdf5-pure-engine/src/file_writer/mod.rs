@@ -230,7 +230,7 @@ pub fn build_chunked_dataset_oh(
     let mut w = DatasetHeaderRecords::new(dt, dt_location, ds, fill_time, fill, header.widths)?
         .into_writer(header.prefix, layout, pipeline_message)?;
     add_attributes(&mut w, attrs, attr_info, header)?;
-    w.serialize()
+    w.serialize_anchor_sized(header.widths)
 }
 
 /// Returns the superblock version and zero consistency flags for `libver`.
@@ -261,6 +261,37 @@ fn put_superblock<W: ByteWriter>(
     let mut bytes = [0; write::Superblock::MAX_ENCODED_SIZE];
     let len = superblock.write_into(&mut bytes)?;
     writer.put(&bytes[..len]).map_err(EmissionError::Writer)
+}
+
+fn put_at<W: ByteWriter>(
+    writer: &mut W,
+    base: BaseAddress,
+    address: RelativeAddress,
+    bytes: &[u8],
+) -> Result<(), EmissionError<W::Error>> {
+    let physical = base.resolve(address)?;
+    while let Some(length) = writer.remaining_to(physical)?.nonzero() {
+        writer
+            .put_zeros(length.length().min(ByteLength::new(65_536)).to_usize()?)
+            .map_err(EmissionError::Writer)?;
+    }
+    writer.put(bytes).map_err(EmissionError::Writer)
+}
+
+fn put_optional_at<W: ByteWriter>(
+    writer: &mut W,
+    base: BaseAddress,
+    address: Option<RelativeAddress>,
+    bytes: Option<&[u8]>,
+) -> Result<(), EmissionError<W::Error>> {
+    match (address, bytes) {
+        (Some(address), Some(bytes)) => put_at(writer, base, address, bytes),
+        (None, None) => Ok(()),
+        _ => Err(FormatError::Internal(
+            "optional metadata placement disagrees with its bytes".into(),
+        )
+        .into()),
+    }
 }
 
 /// The data-layout message version the selected on-disk format emits for a
@@ -308,7 +339,7 @@ pub fn build_dataset_oh(
     )?;
     let mut w = records.into_writer(header.prefix, layout, None)?;
     add_attributes(&mut w, attrs, attr_info, header)?;
-    w.serialize()
+    w.serialize_anchor_sized(header.widths)
 }
 
 /// Prepared bodies for a dataset's datatype, dataspace, and fill value records.
@@ -454,6 +485,7 @@ impl<'a> DatasetHeaderRecords<'a> {
 /// object-header message size limit, or [`FormatError::AllocationFailed`] if reserving output
 /// space fails.
 pub fn build_committed_datatype_oh(
+    widths: FormatWidths,
     datatype: write::Datatype<'_>,
     references: u32,
 ) -> Result<Vec<u8>, FormatError> {
@@ -481,7 +513,7 @@ pub fn build_committed_datatype_oh(
             count.as_ref().map(HeaderMessage::as_record),
         ],
     )?
-    .serialize()
+    .serialize_anchor_sized(widths)
 }
 
 /// Builds a version 2 group header with compact or dense link storage.
@@ -498,7 +530,7 @@ pub fn build_committed_datatype_oh(
 /// object-header message size limit, or [`FormatError::Internal`] if the Link Info offset
 /// width differs from the file's. Propagates inline link encoding errors from
 /// [`LinkMessage::encoding`] and header errors from [`ObjectHeaderWriter::for_group`] and
-/// [`ObjectHeaderWriter::serialize`].
+/// [`ObjectHeaderWriter::serialize_anchor_sized`].
 pub fn build_group_oh(
     widths: FormatWidths,
     links: &[LinkMessage],
@@ -540,7 +572,7 @@ fn group_header<'a>(
     let mut w =
         ObjectHeaderWriter::for_group(header.prefix, link_info, &group_info, links.take(count))?;
     add_attributes(&mut w, attrs, attr_info, header)?;
-    w.serialize()
+    w.serialize_anchor_sized(header.widths)
 }
 
 /// Serializes dense links at the reserved address and checks the reserved length.
@@ -1645,7 +1677,7 @@ impl FileWriter {
         // every other header, which is sized against dummy addresses and rebuilt.
         let committed_oh: Vec<Vec<u8>> = committed_bodies
             .into_iter()
-            .map(|(body, references)| build_committed_datatype_oh(body, references))
+            .map(|(body, references)| build_committed_datatype_oh(widths, body, references))
             .collect::<Result<_, _>>()?;
 
         /// Everything a link can name, paired with the address assigned to it.
@@ -2143,13 +2175,12 @@ impl FileWriter {
                 *cursor = cursor.checked_add(len)?;
                 Ok(addr)
             };
-        if paged.is_some() {
-            allocation = FileAllocation::with_widths(
+        if let Some((page_size, _, _)) = paged {
+            allocation = FileAllocation::paged(
                 widths,
                 BaseAddress::new(self.userblock_size.get()),
                 RelativeAddress::new(superblock_size as u64 + early_gcol_size),
-                false,
-                None,
+                page_size,
             )?;
         }
         let reserve = |allocation: &mut FileAllocation,
@@ -2466,13 +2497,16 @@ impl FileWriter {
         if let Some((page_size, persist_paged, fs_threshold)) = paged {
             let base = BaseAddress::new(ub as u64);
             let (
-                _,
+                dense_spans,
                 DenseBlobs {
                     root: root_dense_blob,
                     groups: group_dense_blobs,
                     datasets: ds_dense_blobs,
                 },
             ) = dense_reservations.build(&root_attrs, &groups, &all_ds)?;
+            let (metadata_gaps, large_gaps) = allocation.take_paged_sections();
+            collection_sections.metadata.extend(metadata_gaps);
+            collection_sections.large.extend(large_gaps);
             let layout::PagedLayout {
                 extension:
                     layout::Allocation {
@@ -2632,13 +2666,19 @@ impl FileWriter {
                 )
                 .into());
             }
-            writer.put(&root_oh).map_err(EmissionError::Writer)?;
-            if let Some(ref blob) = root_dense_blob {
-                writer.put(&blob.blob).map_err(EmissionError::Writer)?;
-            }
-            if let Some(image) = &root_link_image {
-                writer.put(&image.bytes).map_err(EmissionError::Writer)?;
-            }
+            put_at(writer, base, root_group_addr, &root_oh)?;
+            put_optional_at(
+                writer,
+                base,
+                dense_spans.root,
+                root_dense_blob.as_ref().map(|blob| blob.blob.as_slice()),
+            )?;
+            put_optional_at(
+                writer,
+                base,
+                root_link_span.map(|(address, _)| address),
+                root_link_image.as_ref().map(|image| image.bytes.as_slice()),
+            )?;
             // Group OHs + dense blobs.
             for (gi, g) in groups.iter().enumerate() {
                 let links = tables.links(
@@ -2667,24 +2707,37 @@ impl FileWriter {
                     )
                     .into());
                 }
-                writer.put(&oh).map_err(EmissionError::Writer)?;
-                if let Some(ref blob) = group_dense_blobs[gi] {
-                    writer.put(&blob.blob).map_err(EmissionError::Writer)?;
-                }
-                if let Some(image) = &group_link_images[gi] {
-                    writer.put(&image.bytes).map_err(EmissionError::Writer)?;
-                }
+                put_at(writer, base, group_addrs2[gi], &oh)?;
+                put_optional_at(
+                    writer,
+                    base,
+                    dense_spans.groups[gi],
+                    group_dense_blobs[gi]
+                        .as_ref()
+                        .map(|blob| blob.blob.as_slice()),
+                )?;
+                put_optional_at(
+                    writer,
+                    base,
+                    group_link_spans[gi].map(|(address, _)| address),
+                    group_link_images[gi]
+                        .as_ref()
+                        .map(|image| image.bytes.as_slice()),
+                )?;
             }
             // Committed datatype OHs, at the addresses their references name.
-            for oh in &committed_oh {
-                writer.put(oh).map_err(EmissionError::Writer)?;
+            for (&address, oh) in committed_addrs.iter().zip(&committed_oh) {
+                put_at(writer, base, address, oh)?;
             }
             // Dataset OHs + dense blobs.
             for (i, oh) in ds_oh_bytes.iter().enumerate() {
-                writer.put(oh).map_err(EmissionError::Writer)?;
-                if let Some(ref dense) = ds_dense_blobs[i] {
-                    writer.put(&dense.blob).map_err(EmissionError::Writer)?;
-                }
+                put_at(writer, base, ds_oh_addrs2[i], oh)?;
+                put_optional_at(
+                    writer,
+                    base,
+                    dense_spans.datasets[i],
+                    ds_dense_blobs[i].as_ref().map(|blob| blob.blob.as_slice()),
+                )?;
             }
             for (index, array) in &arrays {
                 ds_layouts[*index]

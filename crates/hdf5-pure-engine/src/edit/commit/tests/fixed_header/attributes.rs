@@ -500,19 +500,13 @@ fn attribute_commit_edits_root_nested_group_dataset_and_committed_datatype_at_fi
         MetadataCacheConfig::disabled(),
     );
     let chunks = support::read_object_chunks(&engine, type_addr_before);
-    assert!(chunks[0].span.length() < 31);
+    assert!(chunks[0].span.length() >= 31);
+    assert!(chunks[0].span.within_single_physical_sector());
     engine
         .set_dataset_attr(&ObjectPathBuf::parse("mytype"), "tag", AttrValue::I64(42))
         .unwrap();
     engine.commit().unwrap();
-    let type_addr_after_reloc = resolve_physical(&engine, "mytype");
-    assert_ne!(type_addr_after_reloc, type_addr_before);
-    assert!(
-        support::read_object_chunks(&engine, type_addr_after_reloc)[0]
-            .span
-            .length()
-            >= 31
-    );
+    assert_eq!(resolve_physical(&engine, "mytype"), type_addr_before);
 
     engine
         .set_dataset_attr(&ObjectPathBuf::parse("mytype"), "tag", AttrValue::I64(99))
@@ -525,7 +519,7 @@ fn attribute_commit_edits_root_nested_group_dataset_and_committed_datatype_at_fi
         )
         .unwrap();
     engine.commit().unwrap();
-    assert_eq!(resolve_physical(&engine, "mytype"), type_addr_after_reloc);
+    assert_eq!(resolve_physical(&engine, "mytype"), type_addr_before);
     engine.close_session(false).unwrap();
     drop(engine);
 
@@ -535,7 +529,7 @@ fn attribute_commit_edits_root_nested_group_dataset_and_committed_datatype_at_fi
         None,
         MetadataCacheConfig::disabled(),
     );
-    let chunks_final = support::read_object_chunks(&eng_check, type_addr_after_reloc);
+    let chunks_final = support::read_object_chunks(&eng_check, type_addr_before);
     assert!(!chunks_final.is_empty());
 }
 

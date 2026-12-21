@@ -128,23 +128,23 @@ impl Recording {
         allocated
     }
 
-    /// Asserts that a recorded write starts inside the first gather page and extends past it.
+    /// Asserts that a recorded write crosses a gather-page boundary.
     ///
     /// This verifies that the padded object header spans a gather-page boundary so gathering
     /// cannot merge its dimension and checksum writes into one page.
     pub(super) fn assert_publishes_across_a_gather_page(&self) {
         let crossing = self.ops.iter().any(|op| match *op {
-            DiskOp::Write { offset, ref bytes } => {
-                offset < GATHER_PAGE && offset + bytes.len() as u64 > GATHER_PAGE
+            DiskOp::Write { offset, ref bytes } if !bytes.is_empty() => {
+                let end = offset + bytes.len() as u64;
+                offset / GATHER_PAGE != (end - 1) / GATHER_PAGE
             }
-            DiskOp::SetLen(_) => false,
+            DiskOp::Write { .. } | DiskOp::SetLen(_) => false,
         });
         assert!(
             crossing,
-            "{}: no write starts inside the first {GATHER_PAGE}-byte gather page and \
-             reaches past it, so the header this sweep publishes into fits in one page \
-             and every publish is atomic whatever the engine does. The fixture needs a \
-             wider object header.",
+            "{}: no write crosses a {GATHER_PAGE}-byte gather page boundary, so the header \
+             this sweep publishes into fits in one page and every publish is atomic whatever \
+             the engine does. The fixture needs a wider object header.",
             self.label
         );
     }

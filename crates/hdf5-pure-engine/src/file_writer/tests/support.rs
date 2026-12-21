@@ -112,6 +112,8 @@ pub(super) fn expected_committed_datatype_header(references: u32) -> Vec<u8> {
         header = header.message(
             FixtureMessage::reference_count(references).with_flags(FixtureFlags::FORBID_SHARING),
         );
+    } else {
+        header = header.message(FixtureMessage::new(FixtureType::NIL, &[]));
     }
     header.build()
 }

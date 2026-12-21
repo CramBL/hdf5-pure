@@ -61,11 +61,13 @@ fn created_page_metadata_tail_is_owned(
             PhysicalAddress
         );
     }
-    let unclassified = if raw_len == 513 {
-        vec![(reader_test_util::raw_extents(&file, "d")[0].end, 511)]
-    } else {
-        Vec::new()
-    };
+    let mut unclassified = Vec::new();
+    if page == 512 && attribute_len == 412 {
+        unclassified.push((1_043, 493));
+    }
+    if raw_len == 513 {
+        unclassified.push((reader_test_util::raw_extents(&file, "d")[0].end, 511));
+    }
     assert_eq!(
         file.dataset("d").unwrap().read::<u8>().unwrap(),
         vec![7; raw_len]
@@ -109,7 +111,7 @@ fn created_page_metadata_tail_is_owned(
         unclassified
     };
     if page == 512 && attribute_len == 412 {
-        unclassified.insert(0, (79, 500));
+        unclassified[0] = (543, 993);
     }
     reader_test_util::assert_space_ownership(&file, &unclassified);
     assert_eq!(

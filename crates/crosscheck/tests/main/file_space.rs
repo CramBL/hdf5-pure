@@ -2358,6 +2358,7 @@ fn c_library_reads_managers_we_placed_mid_file() {
 #[test]
 fn libhdf5_reads_and_edits_a_reused_manager_with_spare_allocation() {
     const FILLER: usize = 18;
+    const KEEP_LEN: usize = 20;
 
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("reused_manager_spare_allocation.h5");
@@ -2370,7 +2371,7 @@ fn libhdf5_reads_and_edits_a_reused_manager_with_spare_allocation() {
             .with_data::<i32>(&vec![7; len + FILLER]);
         builder
             .create_dataset(&format!("keep{index}"))
-            .with_data::<i32>(&[9; 4]);
+            .with_data::<i32>(&[9; KEEP_LEN]);
     }
     builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     builder.write(&path).unwrap();
@@ -2418,7 +2419,7 @@ fn libhdf5_reads_and_edits_a_reused_manager_with_spare_allocation() {
                 .unwrap()
                 .read_raw::<i32>()
                 .unwrap(),
-            vec![9; 4]
+            vec![9; KEEP_LEN]
         );
         absence::assert_libhdf5_absent(
             &native.dataset(&format!("scratch{index}")).unwrap_err(),
@@ -2460,7 +2461,7 @@ fn libhdf5_reads_and_edits_a_reused_manager_with_spare_allocation() {
                 .unwrap()
                 .read::<i32>()
                 .unwrap(),
-            vec![9; 4]
+            vec![9; KEEP_LEN]
         );
         assert_eq!(
             native
@@ -2468,7 +2469,7 @@ fn libhdf5_reads_and_edits_a_reused_manager_with_spare_allocation() {
                 .unwrap()
                 .read_raw::<i32>()
                 .unwrap(),
-            vec![9; 4]
+            vec![9; KEEP_LEN]
         );
     }
     assert_eq!(

@@ -16,6 +16,8 @@ use super::sector::SectorPhase;
 mod admission;
 pub(crate) mod indexed;
 
+pub use self::indexed::IndexedFlatSpace;
+
 /// A sorted, coalesced set of free regions in stored-address coordinates.
 ///
 /// Each region has [`RelativeAddress`] endpoints relative to the file's address base.

@@ -731,8 +731,13 @@ impl<S: ObjectSource> Plan<S> {
         if latest && bounds.is_none() {
             libver = LibVer::WRITER_DEFAULT;
         }
-        if let Some(collections) = &collections {
-            allocation = FileAllocation::new(collections.end, false, None);
+        if let (Some(settings), Some(collections)) = (paged, &collections) {
+            allocation = FileAllocation::paged(
+                super::WIDTHS,
+                BaseAddress::ZERO,
+                collections.end,
+                settings.page_size(),
+            )?;
         }
         reserve_metadata(&source, &mut records, &references, &mut allocation)?;
         drop(references);
@@ -1210,7 +1215,7 @@ impl<S: ObjectSource> Plan<S> {
             }
             Kind::Committed(datatype) => {
                 let datatype = write::Datatype::new(datatype, super::OFFSET_WIDTH)?;
-                super::build_committed_datatype_oh(datatype, record.references)?
+                super::build_committed_datatype_oh(super::WIDTHS, datatype, record.references)?
             }
         })
     }
@@ -1627,7 +1632,7 @@ fn reserve_metadata(
             };
             let datatype = write::Datatype::new(&datatype, super::OFFSET_WIDTH)?;
             record.metadata.header.length = ByteLength::new(
-                super::build_committed_datatype_oh(datatype, record.references)?
+                super::build_committed_datatype_oh(super::WIDTHS, datatype, record.references)?
                     .len()
                     .to_u64(),
             );
@@ -1681,6 +1686,10 @@ impl FileLayout {
         let (extension_span, end, managers, extension_info) = if let Some(settings) =
             settings.filter(|settings| settings.strategy() == FileSpaceStrategy::Page)
         {
+            let mut sections = collections.ok_or_else(inconsistent)?.sections;
+            let (metadata_gaps, large_gaps) = allocation.take_paged_sections();
+            sections.metadata.extend(metadata_gaps);
+            sections.large.extend(large_gaps);
             let layout::PagedLayout {
                 extension,
                 data,
@@ -1702,7 +1711,7 @@ impl FileLayout {
                     ByteLength::new(bytes.len().to_u64())
                 }),
                 records.iter().map(|record| &record.data_measure),
-                collections.ok_or_else(inconsistent)?.sections,
+                sections,
                 |_, placed, _| Ok(placed),
             )?;
             for (index, array) in arrays {
