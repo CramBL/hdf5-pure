@@ -19,6 +19,10 @@ fn reference_count_contradictions_report_the_physical_object_and_counts(
     #[case] observed: u32,
     #[case] minimum: u64,
 ) {
+    #[expect(
+        deprecated,
+        reason = "verifies deprecated Error::InconsistentReferenceCount formatting for compatibility"
+    )]
     let error = Error::InconsistentReferenceCount {
         address: 2048,
         observed,
