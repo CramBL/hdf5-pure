@@ -21,7 +21,7 @@ use test_util::widths::Widths;
 #[case::widths_4(4, 4)]
 #[case::widths_8(8, 8)]
 #[case::mixed_4_8(4, 8)]
-fn libhdf5_reads_and_edits_anchor_only_group_and_dataset_across_widths_and_times(
+fn libhdf5_reads_and_edits_continued_chunk_zero_group_and_dataset_across_widths_and_times(
     #[case] offset_width: u8,
     #[case] length_width: u8,
     #[values(None, Some(INITIAL_TIMES))] times: Option<ObjectTimes>,
@@ -33,10 +33,10 @@ fn libhdf5_reads_and_edits_anchor_only_group_and_dataset_across_widths_and_times
         times,
         attribute_phase_change: None,
     };
-    let image = build_anchor_file(widths, prefix, slack, false);
+    let image = build_continued_chunk_zero_file(widths, prefix, slack, false);
 
     let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("anchor_only.h5");
+    let path = directory.path().join("continued_chunk_zero_only.h5");
     fs::write(&path, &image.bytes).unwrap();
 
     let pure = File::open(&path).unwrap();
@@ -179,7 +179,7 @@ fn libhdf5_reads_and_edits_anchor_only_group_and_dataset_across_widths_and_times
 #[rstest]
 #[case::untracked(MessageRecordLayout::CREATION_ORDER_UNTRACKED)]
 #[case::tracked(TRACKED_LAYOUT)]
-fn libhdf5_reads_and_edits_anchor_with_kept_dataspace_and_creation_order(
+fn libhdf5_reads_and_edits_continued_chunk_zero_with_kept_dataspace_and_creation_order(
     #[case] layout: MessageRecordLayout,
     #[values(None, Some(INITIAL_TIMES))] times: Option<ObjectTimes>,
 ) {
@@ -189,10 +189,10 @@ fn libhdf5_reads_and_edits_anchor_with_kept_dataspace_and_creation_order(
         times,
         attribute_phase_change: None,
     };
-    let image = build_anchor_file(widths, prefix, 12, true);
+    let image = build_continued_chunk_zero_file(widths, prefix, 12, true);
 
     let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("anchor_dataspace.h5");
+    let path = directory.path().join("chunk_zero_dataspace.h5");
     fs::write(&path, &image.bytes).unwrap();
 
     let native = libhdf5::File::open_rw(&path).unwrap();
@@ -235,16 +235,18 @@ fn libhdf5_reads_and_edits_anchor_with_kept_dataspace_and_creation_order(
 #[rstest]
 #[case::continuation_only(false)]
 #[case::with_updated_times(true)]
-fn libhdf5_reads_and_edits_anchor_after_targeted_switch_range_patch(#[case] update_times: bool) {
+fn libhdf5_reads_and_edits_continued_chunk_zero_after_targeted_switch_range_patch(
+    #[case] update_times: bool,
+) {
     let widths = FormatWidths::EIGHT;
     let initial_prefix = ObjectHeaderPrefix {
         layout: MessageRecordLayout::CREATION_ORDER_UNTRACKED,
         times: update_times.then_some(INITIAL_TIMES),
         attribute_phase_change: None,
     };
-    let mut image = build_anchor_file(widths, initial_prefix, 16, false);
+    let mut image = build_continued_chunk_zero_file(widths, initial_prefix, 16, false);
 
-    let new_body_records = dataset_records(
+    let new_continuation_records = dataset_records(
         initial_prefix.layout,
         widths,
         image.dataset_raw_addr,
@@ -252,51 +254,54 @@ fn libhdf5_reads_and_edits_anchor_after_targeted_switch_range_patch(#[case] upda
         777,
         true,
     );
-    let new_body =
-        ObjectHeaderContinuationChunk::new(initial_prefix.layout, widths, &new_body_records)
-            .unwrap()
-            .to_bytes()
-            .unwrap();
-    let new_body_addr = u64::try_from(image.bytes.len()).unwrap();
-    image.bytes.extend_from_slice(&new_body);
+    let new_continuation = ObjectHeaderContinuationChunk::new(
+        initial_prefix.layout,
+        widths,
+        &new_continuation_records,
+    )
+    .unwrap()
+    .to_bytes()
+    .unwrap();
+    let new_continuation_addr = u64::try_from(image.bytes.len()).unwrap();
+    image.bytes.extend_from_slice(&new_continuation);
 
-    let dataset_addr = usize::try_from(image.dataset_anchor_addr).unwrap();
+    let dataset_addr = usize::try_from(image.dataset_chunk_zero_addr).unwrap();
     let (previous, previous_len) =
         ObjectHeaderRootChunk::parse_prefix(&image.bytes[dataset_addr..]).unwrap();
     let updated_prefix = ObjectHeaderPrefix {
         times: initial_prefix.times.map(|times| times.touched(999)),
         ..initial_prefix
     };
-    let updated_anchor = ObjectHeaderContinuedChunkZero::new(
+    let updated_chunk_zero = ObjectHeaderContinuedChunkZero::new(
         updated_prefix,
         widths,
         previous.prefix().size_width(),
         u64::try_from(previous_len).unwrap(),
         &[],
         ObjectHeaderContinuation::new(
-            RelativeAddress::new(new_body_addr),
-            u64::try_from(new_body.len()).unwrap(),
+            RelativeAddress::new(new_continuation_addr),
+            u64::try_from(new_continuation.len()).unwrap(),
             widths,
         )
         .unwrap(),
     )
     .unwrap();
-    let mut updated_anchor_bytes = vec![0u8; updated_anchor.encoded_len()];
-    let switch = updated_anchor
-        .encode_switch_into(previous, &mut updated_anchor_bytes)
+    let mut updated_chunk_zero_bytes = vec![0u8; updated_chunk_zero.encoded_len()];
+    let switch = updated_chunk_zero
+        .encode_switch_into(previous, &mut updated_chunk_zero_bytes)
         .unwrap();
     image.bytes[dataset_addr + switch.start..dataset_addr + switch.end]
-        .copy_from_slice(&updated_anchor_bytes[switch]);
+        .copy_from_slice(&updated_chunk_zero_bytes[switch]);
 
     let eof = u64::try_from(image.bytes.len()).unwrap();
     let superblock = Superblock::new(Widths::EIGHT)
-        .root_header_address(image.root_anchor_addr)
+        .root_header_address(image.root_chunk_zero_addr)
         .eof_address(eof)
         .build();
     image.bytes[..superblock.len()].copy_from_slice(&superblock);
 
     let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("anchor_switched.h5");
+    let path = directory.path().join("chunk_zero_switched.h5");
     fs::write(&path, &image.bytes).unwrap();
 
     let native = libhdf5::File::open_rw(&path).unwrap();
@@ -336,19 +341,19 @@ fn libhdf5_reads_and_edits_anchor_after_targeted_switch_range_patch(#[case] upda
     pure.close().unwrap();
 }
 
-struct AnchorFixtureImage {
+struct ContinuedChunkZeroFixtureImage {
     bytes: Vec<u8>,
-    root_anchor_addr: u64,
-    dataset_anchor_addr: u64,
+    root_chunk_zero_addr: u64,
+    dataset_chunk_zero_addr: u64,
     dataset_raw_addr: RelativeAddress,
 }
 
-fn build_anchor_file(
+fn build_continued_chunk_zero_file(
     widths: FormatWidths,
     prefix: ObjectHeaderPrefix,
     slack: usize,
-    keep_dataspace_in_anchor: bool,
-) -> AnchorFixtureImage {
+    keep_dataspace_in_chunk_zero: bool,
+) -> ContinuedChunkZeroFixtureImage {
     let layout = prefix.layout;
     let raw_widths = Widths::new(
         usize::from(widths.offsets.get()),
@@ -364,26 +369,27 @@ fn build_anchor_file(
     let dataset_raw_addr = RelativeAddress::new(cursor);
     cursor += u64::try_from(raw_data.len()).unwrap();
 
-    let sub_body = group_records(layout, widths, &[], "group_initial", 22);
-    let sub_body_bytes = ObjectHeaderContinuationChunk::new(layout, widths, &sub_body)
-        .unwrap()
-        .to_bytes()
-        .unwrap();
-    let sub_body_addr = RelativeAddress::new(cursor);
-    cursor += u64::try_from(sub_body_bytes.len()).unwrap();
+    let sub_continuation = group_records(layout, widths, &[], "group_initial", 22);
+    let sub_continuation_bytes =
+        ObjectHeaderContinuationChunk::new(layout, widths, &sub_continuation)
+            .unwrap()
+            .to_bytes()
+            .unwrap();
+    let sub_continuation_addr = RelativeAddress::new(cursor);
+    cursor += u64::try_from(sub_continuation_bytes.len()).unwrap();
 
-    let sub_anchor_len = u64::try_from(
+    let sub_chunk_zero_len = u64::try_from(
         ObjectHeaderContinuedChunkZero::minimum_chunk_len(prefix, widths, 0).unwrap() + slack,
     )
     .unwrap();
-    let sub_anchor_bytes = ObjectHeaderContinuedChunkZero::with_smallest_size_width(
+    let sub_chunk_zero_bytes = ObjectHeaderContinuedChunkZero::with_smallest_size_width(
         prefix,
         widths,
-        sub_anchor_len,
+        sub_chunk_zero_len,
         &[],
         ObjectHeaderContinuation::new(
-            sub_body_addr,
-            u64::try_from(sub_body_bytes.len()).unwrap(),
+            sub_continuation_addr,
+            u64::try_from(sub_continuation_bytes.len()).unwrap(),
             widths,
         )
         .unwrap(),
@@ -391,43 +397,44 @@ fn build_anchor_file(
     .unwrap()
     .to_bytes()
     .unwrap();
-    let sub_anchor_addr = RelativeAddress::new(cursor);
-    cursor += u64::try_from(sub_anchor_bytes.len()).unwrap();
+    let sub_chunk_zero_addr = RelativeAddress::new(cursor);
+    cursor += u64::try_from(sub_chunk_zero_bytes.len()).unwrap();
 
-    let kept_dataspace = if keep_dataspace_in_anchor {
+    let kept_dataspace = if keep_dataspace_in_chunk_zero {
         dataspace_record(layout, widths)
     } else {
         Vec::new()
     };
-    let dataset_body = dataset_records(
+    let dataset_continuation = dataset_records(
         layout,
         widths,
         dataset_raw_addr,
         "dataset_initial",
         33,
-        !keep_dataspace_in_anchor,
+        !keep_dataspace_in_chunk_zero,
     );
-    let dataset_body_bytes = ObjectHeaderContinuationChunk::new(layout, widths, &dataset_body)
-        .unwrap()
-        .to_bytes()
-        .unwrap();
-    let dataset_body_addr = RelativeAddress::new(cursor);
-    cursor += u64::try_from(dataset_body_bytes.len()).unwrap();
+    let dataset_continuation_bytes =
+        ObjectHeaderContinuationChunk::new(layout, widths, &dataset_continuation)
+            .unwrap()
+            .to_bytes()
+            .unwrap();
+    let dataset_continuation_addr = RelativeAddress::new(cursor);
+    cursor += u64::try_from(dataset_continuation_bytes.len()).unwrap();
 
-    let dataset_anchor_len = u64::try_from(
+    let dataset_chunk_zero_len = u64::try_from(
         ObjectHeaderContinuedChunkZero::minimum_chunk_len(prefix, widths, kept_dataspace.len())
             .unwrap()
             + slack,
     )
     .unwrap();
-    let dataset_anchor_bytes = ObjectHeaderContinuedChunkZero::with_smallest_size_width(
+    let dataset_chunk_zero_bytes = ObjectHeaderContinuedChunkZero::with_smallest_size_width(
         prefix,
         widths,
-        dataset_anchor_len,
+        dataset_chunk_zero_len,
         &kept_dataspace,
         ObjectHeaderContinuation::new(
-            dataset_body_addr,
-            u64::try_from(dataset_body_bytes.len()).unwrap(),
+            dataset_continuation_addr,
+            u64::try_from(dataset_continuation_bytes.len()).unwrap(),
             widths,
         )
         .unwrap(),
@@ -435,35 +442,39 @@ fn build_anchor_file(
     .unwrap()
     .to_bytes()
     .unwrap();
-    let dataset_anchor_addr = RelativeAddress::new(cursor);
-    cursor += u64::try_from(dataset_anchor_bytes.len()).unwrap();
+    let dataset_chunk_zero_addr = RelativeAddress::new(cursor);
+    cursor += u64::try_from(dataset_chunk_zero_bytes.len()).unwrap();
 
-    let root_body = group_records(
+    let root_continuation = group_records(
         layout,
         widths,
-        &[("sub", sub_anchor_addr), ("data", dataset_anchor_addr)],
+        &[
+            ("sub", sub_chunk_zero_addr),
+            ("data", dataset_chunk_zero_addr),
+        ],
         "root_initial",
         11,
     );
-    let root_body_bytes = ObjectHeaderContinuationChunk::new(layout, widths, &root_body)
-        .unwrap()
-        .to_bytes()
-        .unwrap();
-    let root_body_addr = RelativeAddress::new(cursor);
-    cursor += u64::try_from(root_body_bytes.len()).unwrap();
+    let root_continuation_bytes =
+        ObjectHeaderContinuationChunk::new(layout, widths, &root_continuation)
+            .unwrap()
+            .to_bytes()
+            .unwrap();
+    let root_continuation_addr = RelativeAddress::new(cursor);
+    cursor += u64::try_from(root_continuation_bytes.len()).unwrap();
 
-    let root_anchor_len = u64::try_from(
+    let root_chunk_zero_len = u64::try_from(
         ObjectHeaderContinuedChunkZero::minimum_chunk_len(prefix, widths, 0).unwrap() + slack,
     )
     .unwrap();
-    let root_anchor_bytes = ObjectHeaderContinuedChunkZero::with_smallest_size_width(
+    let root_chunk_zero_bytes = ObjectHeaderContinuedChunkZero::with_smallest_size_width(
         prefix,
         widths,
-        root_anchor_len,
+        root_chunk_zero_len,
         &[],
         ObjectHeaderContinuation::new(
-            root_body_addr,
-            u64::try_from(root_body_bytes.len()).unwrap(),
+            root_continuation_addr,
+            u64::try_from(root_continuation_bytes.len()).unwrap(),
             widths,
         )
         .unwrap(),
@@ -471,28 +482,28 @@ fn build_anchor_file(
     .unwrap()
     .to_bytes()
     .unwrap();
-    let root_anchor_addr = RelativeAddress::new(cursor);
-    cursor += u64::try_from(root_anchor_bytes.len()).unwrap();
+    let root_chunk_zero_addr = RelativeAddress::new(cursor);
+    cursor += u64::try_from(root_chunk_zero_bytes.len()).unwrap();
 
     let superblock = Superblock::new(raw_widths)
-        .root_header_address(root_anchor_addr.get())
+        .root_header_address(root_chunk_zero_addr.get())
         .eof_address(cursor)
         .build();
     let mut bytes = Vec::with_capacity(usize::try_from(cursor).unwrap());
     bytes.extend_from_slice(&superblock);
     bytes.extend_from_slice(&raw_data);
-    bytes.extend_from_slice(&sub_body_bytes);
-    bytes.extend_from_slice(&sub_anchor_bytes);
-    bytes.extend_from_slice(&dataset_body_bytes);
-    bytes.extend_from_slice(&dataset_anchor_bytes);
-    bytes.extend_from_slice(&root_body_bytes);
-    bytes.extend_from_slice(&root_anchor_bytes);
+    bytes.extend_from_slice(&sub_continuation_bytes);
+    bytes.extend_from_slice(&sub_chunk_zero_bytes);
+    bytes.extend_from_slice(&dataset_continuation_bytes);
+    bytes.extend_from_slice(&dataset_chunk_zero_bytes);
+    bytes.extend_from_slice(&root_continuation_bytes);
+    bytes.extend_from_slice(&root_chunk_zero_bytes);
     assert_eq!(u64::try_from(bytes.len()).unwrap(), cursor);
 
-    AnchorFixtureImage {
+    ContinuedChunkZeroFixtureImage {
         bytes,
-        root_anchor_addr: root_anchor_addr.get(),
-        dataset_anchor_addr: dataset_anchor_addr.get(),
+        root_chunk_zero_addr: root_chunk_zero_addr.get(),
+        dataset_chunk_zero_addr: dataset_chunk_zero_addr.get(),
         dataset_raw_addr,
     }
 }

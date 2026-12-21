@@ -1,6 +1,6 @@
 //! Link preservation and malformed metadata for version 1 object headers.
 
-mod anchor;
+mod continued_chunk_zero;
 mod edits;
 mod links;
 mod malformed;

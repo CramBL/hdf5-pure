@@ -1,6 +1,6 @@
 //! Versioned object-header interoperability checks.
 
-mod anchor;
+mod continued_chunk_zero;
 mod gap;
 mod prefix;
 mod record_tail;

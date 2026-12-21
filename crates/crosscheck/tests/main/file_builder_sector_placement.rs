@@ -166,7 +166,7 @@ fn libhdf5_agrees_on_free_space_maps_for_sector_placed_repacked_files(
 }
 
 #[test]
-fn libhdf5_reads_and_edits_anchor_padded_committed_datatypes_from_file_builder_and_repack() {
+fn libhdf5_reads_and_edits_continuation_padded_committed_datatypes_from_file_builder_and_repack() {
     let dir = tempfile::tempdir().unwrap();
     let initial = dir.path().join("committed.h5");
     let repacked = dir.path().join("committed_repacked.h5");
