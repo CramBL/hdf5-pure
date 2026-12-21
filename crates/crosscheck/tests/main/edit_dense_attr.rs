@@ -14,7 +14,6 @@ use hdf5_pure::{
 };
 
 use test_util::fractal_heap;
-use test_util_hdf5::assertion;
 use test_util_hdf5::file;
 
 /// Past the writer's eight-attribute compact threshold.
@@ -634,18 +633,9 @@ fn an_attribute_name_past_its_length_field_is_refused_without_writing() {
     assert_eq!(std::fs::read(&p).unwrap(), before);
 }
 
-/// A commit's last act is to repoint the object references the file already
-/// stores, and it reaches an attribute's value only while that attribute lives in
-/// the object header — `reference_patch::scan_object` collects nothing from an
-/// object whose attributes are in a heap. So an attribute holding a reference is
-/// not moved to one, and the refusal comes before any byte is written.
-///
-/// The fixture has to come from the C library: `AttrValue` has no reference
-/// variant, so no pure-Rust API stages such an attribute. The latest-format
-/// bounds are what give the objects the version 2 headers this engine edits.
 #[test]
-fn an_attribute_holding_an_object_reference_is_not_moved_to_a_heap() {
-    use libhdf5::{ObjectReference, ObjectReference1};
+fn attribute_holding_an_object_reference_promotes_to_dense_storage() {
+    use libhdf5::{ObjectReference, ObjectReference1, ReferencedObject};
 
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("ref_attr.h5");
@@ -672,7 +662,6 @@ fn an_attribute_holding_an_object_reference_is_not_moved_to_a_heap() {
         c.close().unwrap();
     }
 
-    // Five attributes, one of them a reference: still compact, and editable.
     {
         let s = File::open_rw(&p).unwrap();
         s.dataset("d")
@@ -682,33 +671,52 @@ fn an_attribute_holding_an_object_reference_is_not_moved_to_a_heap() {
         s.commit().unwrap();
     }
     let before = std::fs::read(&p).unwrap();
-    assert!(
-        !fractal_heap::has_fractal_heap(&before),
-        "six attributes still fit the object header",
-    );
+    assert!(!fractal_heap::has_fractal_heap(&before));
 
-    // Three more would be nine, which is where the set moves to a heap — and
-    // where the reference would stop being repointable.
-    let s = File::open_rw(&p).unwrap();
-    let mut d = s.dataset("d").unwrap();
-    for i in 5..8 {
-        d.set_attr(&format!("a{i}"), AttrValue::I64(i)).unwrap();
+    {
+        let s = File::open_rw(&p).unwrap();
+        let mut d = s.dataset("d").unwrap();
+        for i in 5..8 {
+            d.set_attr(&format!("a{i}"), AttrValue::I64(i)).unwrap();
+        }
+        drop(d);
+        s.commit().unwrap();
+        s.group("g")
+            .unwrap()
+            .set_attr("marker", AttrValue::I64(99))
+            .unwrap();
+        s.commit().unwrap();
+        s.close().unwrap();
     }
-    let err = s.commit().unwrap_err();
-    assertion::edit_unsupported(
-        err,
-        "an attribute holding an object reference cannot be moved to dense (fractal-heap) storage, where a later commit could no longer repoint it when its target moves; keep this object within compact attribute storage",
-    );
-    // The dataset handle keeps the session — and its exclusive lock on the file —
-    // alive, so it has to go before the read below: mandatory on Windows,
-    // advisory (and so invisible) everywhere else.
-    drop(d);
-    drop(s);
+    assert!(fractal_heap::has_fractal_heap(&std::fs::read(&p).unwrap()));
+
+    let c = libhdf5::File::open(&p).unwrap();
+    let ds = c.dataset("d").unwrap();
+    assert_eq!(ds.attr_names().unwrap().len(), 9);
+    for i in 0..8 {
+        let value: i64 = ds.attr(&format!("a{i}")).unwrap().read_scalar().unwrap();
+        assert_eq!(value, i);
+    }
+    let refs = ds
+        .attr("target")
+        .unwrap()
+        .read_raw::<ObjectReference1>()
+        .unwrap();
+    assert_eq!(refs.len(), 1);
+    let ReferencedObject::Group(group) = refs[0].dereference(&c).unwrap() else {
+        panic!("expected a group reference");
+    };
     assert_eq!(
-        std::fs::read(&p).unwrap(),
-        before,
-        "the refusal wrote nothing"
+        group.loc_info().unwrap().token,
+        c.loc_info_by_name("g").unwrap().token
     );
+    assert_eq!(
+        group.attr("marker").unwrap().read_scalar::<i64>().unwrap(),
+        99
+    );
+    drop(group);
+    drop(ds);
+    c.close().unwrap();
 }
 
 /// The rejection above is on moving a reference attribute out of the header,

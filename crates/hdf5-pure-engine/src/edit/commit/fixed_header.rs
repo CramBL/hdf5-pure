@@ -8,7 +8,6 @@ use alloc::vec::Vec;
 use hdf5_pure_core::__private::{ByteLength, FileRange};
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::Narrow;
-use hdf5_pure_metadata::__private::ObjectId;
 use hdf5_pure_space::__private::{Extent, FreeClass, ReturnedExtents, SessionAppendSnapshot};
 
 use super::{PublicationPurpose, PublicationState};
@@ -69,7 +68,6 @@ pub(in crate::edit) struct FixedHeaderSwitches {
     pub(in crate::edit) unlink_timestamps: Vec<LiveWrite>,
     pub(in crate::edit) reference_count_decrements: Vec<LiveWrite>,
     pub(in crate::edit) reference_count_decrement_timestamps: Vec<LiveWrite>,
-    pub(in crate::edit) relocations: BTreeMap<ObjectId, ObjectId>,
     pub(in crate::edit) freed: Vec<(FileRange, FreeClass)>,
 }
 
@@ -165,7 +163,6 @@ struct FixedHeaderSnapshot {
     aggregation: Option<AggregateSpace>,
     fsm_dirty: bool,
     committed: bool,
-    proved_free_of_references: bool,
     image_len: u64,
     reused_allocations: u64,
 }
@@ -177,7 +174,6 @@ impl FixedHeaderSnapshot {
             aggregation: engine.aggregation,
             fsm_dirty: engine.fsm_dirty,
             committed: engine.committed,
-            proved_free_of_references: engine.proved_free_of_references,
             image_len: engine.image.len(),
             reused_allocations: engine.space.reused_allocations(),
         }
@@ -223,7 +219,6 @@ impl WriteEngine {
         self.chunk_ownership.take();
         self.resolved.clear();
         self.committed = true;
-        self.proved_free_of_references = false;
 
         let result = self.run_fixed_header_phases(&mut snapshot, write_content);
         match result {
@@ -296,9 +291,6 @@ impl WriteEngine {
         }
         for stage in switches.post_root_stages() {
             self.apply_live_write_stage(stage)?;
-        }
-        if !switches.relocations.is_empty() {
-            self.repoint_stored_references(&switches.relocations)?;
         }
 
         self.reclaim_phase_five_storage(to_free)
@@ -383,7 +375,6 @@ impl WriteEngine {
             aggregation,
             fsm_dirty,
             committed,
-            proved_free_of_references,
             image_len,
             reused_allocations: _,
         } = snapshot;
@@ -397,7 +388,6 @@ impl WriteEngine {
         self.aggregation = aggregation;
         self.fsm_dirty = fsm_dirty;
         self.committed = committed;
-        self.proved_free_of_references = proved_free_of_references;
         self.page_publication_superblocks = None;
         if truncate_failed {
             self.make_allocation_uncertain();

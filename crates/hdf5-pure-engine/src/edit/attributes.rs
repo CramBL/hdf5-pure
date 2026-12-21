@@ -1103,15 +1103,6 @@ impl<'a> CompactBatch<'a> {
         {
             return prepare_compact_attrs(self.original, set, next, false);
         }
-        for slot in set.values() {
-            if crate::reference_patch::attribute_references_are_repointable(
-                &slot.attribute.message().datatype,
-            ) {
-                return Err(Error::EditUnsupported(
-                    REFERENCE_ATTRIBUTE_WOULD_LEAVE_THE_HEADER,
-                ));
-            }
-        }
         prepare_dense_attrs(self.original, set, next, false)
     }
 }
@@ -1749,11 +1740,6 @@ pub(super) fn parse_compact_attr_name(
 /// The error text for an Attribute record whose message flags prevent editing.
 pub(super) const SHARED_ATTRIBUTE_MESSAGE: &str =
     "a target object has a shared attribute message (not editable in place yet)";
-
-/// The error text for a compact-to-dense conversion that would prevent reference patching.
-const REFERENCE_ATTRIBUTE_WOULD_LEAVE_THE_HEADER: &str = "an attribute holding an object reference cannot be moved to dense \
-     (fractal-heap) storage, where a later commit could no longer repoint it when \
-     its target moves; keep this object within compact attribute storage";
 
 #[cfg(test)]
 #[cfg(feature = "std")]

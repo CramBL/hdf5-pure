@@ -448,8 +448,6 @@ impl WriteEngine {
                 "SWMR append requires an Extensible Array index",
             ));
         }
-        self.preflight_narrow_references()?;
-
         // SWMR appends leave visible chunks unchanged.
         if self.swmr_mode {
             let st = &self.located[&oh_addr];

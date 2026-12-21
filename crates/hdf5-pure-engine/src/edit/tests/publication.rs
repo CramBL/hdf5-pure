@@ -159,26 +159,14 @@ fn failed_mixed_overwrites_restore_old_values_before_publication_and_keep_new_va
     builder
         .create_dataset("strings")
         .with_vlen_strings(&["old", "values"]);
-    builder.create_dataset("refs").with_path_references(&[""]);
     builder.with_file_space_settings(
         FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
             .with_threshold(0),
     );
     builder.write(&path).unwrap();
-    let references = {
-        let file = File::open(&path).unwrap();
-        let Layout::Contiguous {
-            storage: ContiguousStorage::Allocated(address),
-            size,
-        } = file.dataset("refs").unwrap().layout().unwrap()
-        else {
-            panic!("expected allocated contiguous reference storage");
-        };
-        address.get()..address.get() + size
-    };
     let mut engine = if published {
-        WriteEngine::open_torn_writes(&path, references).unwrap()
+        WriteEngine::open_torn_writes(&path, 0..48).unwrap()
     } else {
         WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap()
     };
@@ -728,27 +716,17 @@ fn failed_contiguous_overwrite_reports_commit_interrupted() {
 
 #[test]
 fn a_commit_that_fails_past_its_repoint_keeps_the_value_it_published() {
+    use test_util::disk_log::FailurePoint;
+
     use crate::writer::FileBuilder;
 
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("inplace_after_repoint.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("nums").with_data::<i32>(&[1, 2, 3]);
-    b.create_dataset("refs").with_path_references(&[""]);
     b.write(&path).unwrap();
 
-    let refs_block = {
-        let f = crate::reader::File::open(&path).unwrap();
-        match f.dataset("refs").unwrap().layout().unwrap() {
-            crate::Layout::Contiguous {
-                storage: ContiguousStorage::Allocated(a),
-                size,
-            } => a.get()..a.get() + size,
-            other => panic!("expected a contiguous reference dataset: {other:?}"),
-        }
-    };
-
-    let mut s = WriteEngine::open_torn_writes(&path, refs_block).unwrap();
+    let mut s = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     s.stage_dataset_write(&ObjectPathBuf::parse("/nums"), {
         let mut db = crate::type_builders::DatasetBuilder::new("");
         db.with_data::<i32>(&[9, 9, 9]);
@@ -766,7 +744,14 @@ fn a_commit_that_fails_past_its_repoint_keeps_the_value_it_published() {
         &ObjectPathBuf::parse("/nums_copy"),
     )
     .unwrap();
-    assert_device_write_failure(s.commit().unwrap_err());
+    disk_log::start();
+    disk_log::fail_sync_after(1, FailurePoint::Before);
+    let err = s.commit().unwrap_err();
+    let _ = disk_log::finish();
+    let Error::Io(err) = err else {
+        panic!("expected injected post-repoint sync error, got {err:?}");
+    };
+    assert_eq!(err.kind(), ErrorKind::Other);
     assert!(
         s.publication.attempted(),
         "the failure has to be past the publish for this test to mean anything"

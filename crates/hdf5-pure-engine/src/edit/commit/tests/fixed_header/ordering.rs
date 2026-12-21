@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::fs;
 
 use hdf5_pure_core::__private::{ByteLength, FileRange, NonZeroByteLength};
@@ -171,7 +170,6 @@ fn allocating_persistent_commit_orders_all_phases_excludes_own_frees_and_avoids_
                     s3d_times.start(),
                     vec![0xD5; 8],
                 )?],
-                relocations: BTreeMap::new(),
                 freed: vec![(newly_freed, free_class)],
             })
         })

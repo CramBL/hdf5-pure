@@ -998,17 +998,8 @@ impl WriteEngine {
             }
         }
 
-        if !relocating_existing_paths.is_empty() {
-            if self.fresh_page_boundary.is_some() {
-                return Ok(FixedEditRouting::FallbackToLegacy);
-            }
-            let _ = crate::reference_patch::preflight_narrow_references(
-                &opened,
-                self.context.superblock(),
-                widths,
-                crate::edit::MAX_LINK_GRAPH_NODES,
-                self.proved_free_of_references,
-            )?;
+        if !relocating_existing_paths.is_empty() && self.fresh_page_boundary.is_some() {
+            return Ok(FixedEditRouting::FallbackToLegacy);
         }
 
         let creations = PlannedCreations::plan(
@@ -2987,11 +2978,6 @@ fn apply_non_group_object(
             let engine = phase_one.engine_mut();
             let oh = build_anchor_sized_header(&region, timestamp_update)?;
             let new_id = engine.place_sector_aligned_object_header(&oh)?;
-            if let Some(first) = old_header_spans.first() {
-                switches
-                    .relocations
-                    .insert(ObjectId::new(first.start()), new_id);
-            }
             relocated_paths.insert(path, new_id);
             switches
                 .freed
@@ -3181,11 +3167,6 @@ fn apply_non_group_object(
                 let engine = phase_one.engine_mut();
                 let oh = build_anchor_sized_header(&base_region, timestamp_update)?;
                 let new_id = engine.place_sector_aligned_object_header(&oh)?;
-                if let Some(first) = old_header_spans.first() {
-                    switches
-                        .relocations
-                        .insert(ObjectId::new(first.start()), new_id);
-                }
                 relocated_paths.insert(path, new_id);
                 switches
                     .freed
@@ -3284,11 +3265,6 @@ fn apply_existing_group(
             let engine = phase_one.engine_mut();
             let oh = build_anchor_sized_header(&region, timestamp_update)?;
             let new_id = engine.place_sector_aligned_object_header(&oh)?;
-            if let Some(first) = old_header_spans.first() {
-                switches
-                    .relocations
-                    .insert(ObjectId::new(first.start()), new_id);
-            }
             relocated_paths.insert(path, new_id);
             switches
                 .freed
@@ -3314,11 +3290,6 @@ fn apply_existing_group(
             let engine = phase_one.engine_mut();
             let oh = build_anchor_sized_header(&region, timestamp_update)?;
             let new_id = engine.place_sector_aligned_object_header(&oh)?;
-            if let Some(first) = old_header_spans.first() {
-                switches
-                    .relocations
-                    .insert(ObjectId::new(first.start()), new_id);
-            }
             switches.relocated_root = Some(new_id.header_address());
             switches
                 .freed

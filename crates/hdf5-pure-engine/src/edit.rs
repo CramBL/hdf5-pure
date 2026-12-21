@@ -558,25 +558,6 @@ pub struct WriteEngine {
     aggregation: Option<AggregateSpace>,
     /// Allocator rollback and persisted-manager authority for immediate allocation batches.
     append_allocator: allocation::AppendAllocator,
-    /// Whether this file has been *proved* to hold no object reference at all —
-    /// the one thing that lets a commit skip the walk that repoints them
-    /// (issue #324).
-    ///
-    /// Set by a walk that reaches every object and finds no reference-holding
-    /// datatype; every later commit in this session then skips the walk
-    /// outright, which matters because the walk is linear in the file's object
-    /// count and the file that needs it is the exception.
-    ///
-    /// One bit rather than three states, because "not yet walked" and "walked
-    /// and found one" are the same instruction to the caller: walk. Only the
-    /// proof is worth carrying.
-    ///
-    /// The commit clears this flag if a staged dataset's datatype or one of its
-    /// attribute datatypes contains object references, if a staged overwrite's
-    /// datatype contains them, or if either copy collection is nonempty.
-    /// Copies invalidate the cached result even when they contain no
-    /// references. The in-place-only commit path returns before this check.
-    proved_free_of_references: bool,
     /// Free-space persistence read from the file's superblock extension on
     /// `open` (the file-creation `H5Pset_file_space_strategy(persist = true)`
     /// setting). `None` for the default non-persisting file; when `Some`, every
@@ -1523,7 +1504,6 @@ impl WriteEngine {
             ),
             aggregation: None,
             append_allocator: allocation::AppendAllocator::new(),
-            proved_free_of_references: false,
             persist: None,
             fresh_page_boundary,
             located: SessionCache::new(),
@@ -3027,27 +3007,6 @@ fn screen_resolved_references(
         }
     }
     Ok(())
-}
-
-/// The engine as the target a [`reference_patch::Plan`] is applied to
-/// (issue #324).
-///
-/// Deliberately the whole engine rather than the image alone: an object header
-/// is republished as one checksummed write, so applying a plan reads as well as
-/// writes, and both have to go through the same image the rest of the commit
-/// used — the same write-gathering, the same pending-write overlay, the same
-/// end-of-file bound.
-///
-/// [`reference_patch::Plan`]: crate::reference_patch::Plan
-impl crate::reference_patch::PatchTarget for WriteEngine {
-    fn read(&self, at: PhysicalAddress, len: usize) -> Result<Vec<u8>, Error> {
-        self.image()
-            .read_exact_at(at.get(), len)
-            .map_err(Error::Format)
-    }
-    fn write(&mut self, at: PhysicalAddress, bytes: &[u8]) -> Result<(), Error> {
-        self.image.write_at(at.get(), bytes)
-    }
 }
 
 #[cfg(test)]

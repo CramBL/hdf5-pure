@@ -1,6 +1,5 @@
 #![cfg(test)]
 
-use std::cell::RefCell;
 use std::fs;
 use std::path::Path;
 
@@ -29,10 +28,8 @@ use test_util_hdf5::{attr, dataset, file};
 use super::WriteEngine;
 use crate::error::{Error, FormatError};
 use crate::object_path::ObjectPathBuf;
-use crate::reference_patch;
 use crate::source::OpenedSource;
-use crate::source::OriginalSource;
-use crate::source::{BytesSource, PhysicalView, Source, SourceReader};
+use crate::source::{BytesSource, PhysicalView};
 use crate::{ChunkIndex, File, FileBuilder, Layout};
 
 #[derive(Clone, Copy, Debug)]
@@ -526,43 +523,24 @@ fn screen_native_legacy_reference(widths: FormatWidths, site: ReferenceSite) {
         position = end;
     }
     assert_eq!(dense, site == ReferenceSite::DenseAttribute);
-    let proof =
-        reference_patch::prove_free_of_references(&opened, &located.superblock, widths, 1000);
+    let tree = WriteEngine::read_copy_subtree(
+        &opened,
+        AccessMode::ReadOnly,
+        ObjectId::new(
+            addresses
+                .to_physical(located.superblock.root_group_address())
+                .unwrap(),
+        ),
+        false,
+        widths,
+    );
     if widths.offsets == OffsetWidth::Eight {
-        assert!(!proof.unwrap());
-        let tree = WriteEngine::read_copy_subtree(
-            &opened,
-            AccessMode::ReadOnly,
-            ObjectId::new(
-                addresses
-                    .to_physical(located.superblock.root_group_address())
-                    .unwrap(),
-            ),
-            false,
-            widths,
-        )
-        .unwrap();
+        let tree = tree.unwrap();
         assert_eq!(
             tree.has_dense_attributes(),
             site == ReferenceSite::DenseAttribute
         );
     } else {
-        let error = proof.unwrap_err();
-        assert!(
-            matches!(error, Error::Format(FormatError::ReferenceWidthUnsupported { offset_size }) if offset_size == widths.offsets.get()),
-            "{error:?}"
-        );
-        let tree = WriteEngine::read_copy_subtree(
-            &opened,
-            AccessMode::ReadOnly,
-            ObjectId::new(
-                addresses
-                    .to_physical(located.superblock.root_group_address())
-                    .unwrap(),
-            ),
-            false,
-            widths,
-        );
         let Err(error) = tree else {
             panic!("copying a narrow legacy reference must fail");
         };
@@ -691,205 +669,4 @@ enum CopySourceMode {
     OtherFileBuffered,
     OtherFileStreaming,
     SameFile,
-}
-
-#[rstest]
-#[case::two_two(OffsetWidth::Two, LengthWidth::Two)]
-#[case::two_four(OffsetWidth::Two, LengthWidth::Four)]
-#[case::two_eight(OffsetWidth::Two, LengthWidth::Eight)]
-#[case::four_two(OffsetWidth::Four, LengthWidth::Two)]
-#[case::four_four(OffsetWidth::Four, LengthWidth::Four)]
-#[case::four_eight(OffsetWidth::Four, LengthWidth::Eight)]
-#[case::eight_two(OffsetWidth::Eight, LengthWidth::Two)]
-#[case::eight_four(OffsetWidth::Eight, LengthWidth::Four)]
-#[case::eight_eight(OffsetWidth::Eight, LengthWidth::Eight)]
-fn reference_inspection_skips_dataset_values(
-    #[case] offsets: OffsetWidth,
-    #[case] lengths: LengthWidth,
-    #[values(Fixture::Native, Fixture::DenseVariableLength)] fixture: Fixture,
-) {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("inspection.h5");
-    let widths = FormatWidths { offsets, lengths };
-    create_source(&path, widths, fixture);
-    let bytes = std::fs::read(&path).unwrap();
-    let source = BytesSource::new(bytes.as_slice());
-    let located = superblock::read(&SourceReader::new(&source)).unwrap();
-    let addresses = AddressMap::from_effective_base(located.superblock.base_address());
-    let opened = OpenedSource::from_source(&source, ImageFormat::new(widths, addresses));
-    let dataset = group_v2::resolve_path_any(
-        opened.physical_view(),
-        AccessMode::ReadOnly,
-        &located.superblock,
-        &ObjectPathBuf::parse("tree/values").as_path(),
-    )
-    .unwrap();
-    let super::ObjModel::DatasetContiguous {
-        data_addr,
-        data_size,
-        ..
-    } = WriteEngine::read_object(
-        &opened,
-        AccessMode::ReadOnly,
-        ObjectId::new(PhysicalAddress::new(dataset)),
-        widths,
-    )
-    .unwrap()
-    else {
-        panic!("the source must have contiguous values");
-    };
-    assert_eq!(data_size, 24);
-    let data_start = addresses.to_physical(data_addr).unwrap().get();
-    let audit = ReadAudit {
-        source,
-        reads: RefCell::new(Vec::new()),
-        failure: None,
-    };
-    let opened = OpenedSource::from_source(&audit, ImageFormat::new(widths, addresses));
-    let proof = if offsets == OffsetWidth::Eight {
-        reference_patch::prove_free_of_references(&opened, &located.superblock, widths, 1000)
-            .unwrap()
-    } else {
-        reference_patch::preflight_narrow_references(
-            &opened,
-            &located.superblock,
-            widths,
-            1000,
-            false,
-        )
-        .unwrap()
-    };
-    assert_eq!(
-        proof,
-        offsets != OffsetWidth::Eight || matches!(fixture, Fixture::Native)
-    );
-    assert!(!audit.reads.borrow().is_empty());
-    assert!(audit.reads.borrow().len() < 300);
-    assert!(audit.reads.borrow().iter().all(|&(at, len)| {
-        at + u64::try_from(len).unwrap() <= data_start || at >= data_start + data_size
-    }));
-    if offsets != OffsetWidth::Eight {
-        let reads = audit.reads.borrow().len();
-        assert!(
-            reference_patch::preflight_narrow_references(
-                &opened,
-                &located.superblock,
-                widths,
-                1000,
-                proof
-            )
-            .unwrap()
-        );
-        assert_eq!(audit.reads.borrow().len(), reads);
-        assert!(
-            reference_patch::preflight_narrow_references(
-                &opened,
-                &located.superblock,
-                widths,
-                1000,
-                false
-            )
-            .unwrap()
-        );
-        assert!(audit.reads.borrow().len() > reads);
-    }
-    let raw = audit
-        .read_exact_at(data_start, usize::try_from(data_size).unwrap())
-        .unwrap();
-    assert_eq!(
-        raw,
-        [1_u32, 2, 3, 4, 5, 6]
-            .into_iter()
-            .flat_map(u32::to_le_bytes)
-            .collect::<Vec<_>>()
-    );
-    assert_eq!(audit.reads.borrow().last(), Some(&(data_start, 24)));
-    assert_eq!(std::fs::read(&path).unwrap(), bytes);
-    directory.close().unwrap();
-}
-
-#[derive(Clone, Copy, Debug)]
-enum InspectionFailure {
-    Budget,
-    Source,
-}
-
-#[rstest]
-#[case::two_two(OffsetWidth::Two, LengthWidth::Two)]
-#[case::two_four(OffsetWidth::Two, LengthWidth::Four)]
-#[case::two_eight(OffsetWidth::Two, LengthWidth::Eight)]
-#[case::four_two(OffsetWidth::Four, LengthWidth::Two)]
-#[case::four_four(OffsetWidth::Four, LengthWidth::Four)]
-#[case::four_eight(OffsetWidth::Four, LengthWidth::Eight)]
-fn narrow_reference_inspection_preserves_source_failures(
-    #[case] offsets: OffsetWidth,
-    #[case] lengths: LengthWidth,
-    #[values(InspectionFailure::Budget, InspectionFailure::Source)] failure: InspectionFailure,
-) {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("inspection.h5");
-    let widths = FormatWidths { offsets, lengths };
-    create_source(&path, widths, Fixture::Native);
-    let bytes = std::fs::read(&path).unwrap();
-    let source = BytesSource::new(bytes.as_slice());
-    let located = superblock::read(bytes.as_slice()).unwrap();
-    let addresses = AddressMap::from_effective_base(located.superblock.base_address());
-    let audit = ReadAudit {
-        source,
-        reads: RefCell::new(Vec::new()),
-        failure: matches!(failure, InspectionFailure::Source).then(|| {
-            addresses
-                .to_physical(located.superblock.root_group_address())
-                .unwrap()
-                .get()
-        }),
-    };
-    let error = reference_patch::preflight_narrow_references(
-        &OpenedSource::from_source(&audit, ImageFormat::new(widths, addresses)),
-        &located.superblock,
-        widths,
-        1,
-        false,
-    )
-    .unwrap_err();
-    match failure {
-        InspectionFailure::Budget => assert!(
-            matches!(
-                error,
-                Error::Format(FormatError::ResourceLimit {
-                    limit: 1,
-                    required: 2
-                })
-            ),
-            "{error:?}"
-        ),
-        InspectionFailure::Source => {
-            let Error::Format(FormatError::Source(message)) = error else {
-                panic!("expected Source, got {error:?}");
-            };
-            assert_eq!(message, "injected metadata read error");
-        }
-    }
-    assert_eq!(std::fs::read(&path).unwrap(), bytes);
-    directory.close().unwrap();
-}
-
-struct ReadAudit<'a> {
-    source: BytesSource<&'a [u8]>,
-    reads: RefCell<Vec<(u64, usize)>>,
-    failure: Option<u64>,
-}
-
-impl Source for ReadAudit<'_> {
-    fn len(&self) -> u64 {
-        self.source.len()
-    }
-
-    fn read_at(&self, offset: u64, buffer: &mut [u8]) -> Result<(), FormatError> {
-        self.reads.borrow_mut().push((offset, buffer.len()));
-        if self.failure == Some(offset) {
-            return Err(FormatError::Source("injected metadata read error".into()));
-        }
-        self.source.read_at(offset, buffer)
-    }
 }

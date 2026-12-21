@@ -56,7 +56,6 @@ mod placed_source;
 #[cfg(feature = "provenance")]
 mod provenance;
 mod reader;
-mod reference_patch;
 #[cfg_attr(
     not(any(feature = "std", test)),
     expect(
