@@ -330,6 +330,27 @@ fn deprecated_dtype_and_dataset_dtype_remain_callable() {
     assert_eq!(dtype, hdf5_pure::DType::I32);
 }
 
+#[expect(
+    deprecated,
+    reason = "checks that deprecated Error::HeapCompactionFailed and HeapCompactionState remain exported for compatibility"
+)]
+#[test]
+fn deprecated_heap_compaction_error_and_state_remain_exported() {
+    let error = hdf5_pure::Error::HeapCompactionFailed {
+        completed: 0,
+        state: hdf5_pure::HeapCompactionState::Restored,
+        source: Box::new(hdf5_pure::Error::ReadOnly),
+    };
+    assert!(matches!(
+        error,
+        hdf5_pure::Error::HeapCompactionFailed {
+            completed: 0,
+            state: hdf5_pure::HeapCompactionState::Restored,
+            ..
+        }
+    ));
+}
+
 #[test]
 fn existing_error_signatures_and_shapes_compile() {
     fn stored_size(datatype: &Datatype) -> Result<NonZeroU32, FormatError> {

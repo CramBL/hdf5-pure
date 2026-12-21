@@ -89,9 +89,7 @@ pub enum Error {
     /// Restoration of prior bytes could not be confirmed after an editing error.
     ///
     /// Before publication, the editor attempts to restore prior values overwritten by the failed
-    /// commit. When this error is the source of [`Self::HeapCompactionFailed`], restoration covers
-    /// only the failed collection. The published tree, its in-place values, and completed
-    /// collection compactions remain committed.
+    /// commit.
     ///
     /// Both operation and restoration errors are retained. Overwritten bytes may be partially
     /// restored, or fully restored with an unconfirmed synchronization barrier.
@@ -152,15 +150,18 @@ pub enum Error {
     /// `Group` handles, or a clone of the `File`, are still
     /// alive. Drop them and retry.
     HandlesOutstanding,
-    /// Global heap compaction failed after protected tree publication completed.
+    /// A deprecated variant for a global-heap compaction failure after tree publication.
     ///
-    /// The tree edits and in-place value overwrites remain published. Completed collections remain
-    /// compacted, and subsequent collection plans were not attempted. The failed collection's
-    /// restoration and allocation state is recorded separately from its cause.
+    /// Editing commits do not produce this variant.
+    #[deprecated(note = "no edit path produces this variant")]
     HeapCompactionFailed {
         /// The number of collection plans completed before the failure.
         completed: usize,
         /// The failed collection's restoration state and the editor's allocation availability.
+        #[expect(
+            deprecated,
+            reason = "retains deprecated HeapCompactionState on deprecated Error::HeapCompactionFailed for compatibility"
+        )]
         state: HeapCompactionState,
         /// The operation error, including [`Self::CommitPartiallyApplied`] if restoration failed.
         ///
@@ -359,6 +360,10 @@ impl fmt::Display for Error {
             Error::AttributeDecode { name, source } => {
                 write!(f, "cannot decode attribute {name:?}: {source}")
             }
+            #[expect(
+                deprecated,
+                reason = "formats deprecated Error::HeapCompactionFailed for compatibility"
+            )]
             Error::HeapCompactionFailed {
                 completed,
                 state,
@@ -527,6 +532,10 @@ impl CoreError for Error {
             Error::PersistedFreeSpace { source, .. } => Some(&**source),
             Error::CommitInterrupted { source } => Some(&**source),
             Error::CommitPartiallyApplied { restore, .. } => Some(&**restore),
+            #[expect(
+                deprecated,
+                reason = "exposes source of deprecated Error::HeapCompactionFailed for compatibility"
+            )]
             Error::HeapCompactionFailed { source, .. } => Some(&**source),
             _ => None,
         }
@@ -623,10 +632,10 @@ impl From<FileError<'_>> for Error {
     }
 }
 
-/// The restoration and allocation state after global heap compaction fails.
+/// A deprecated restoration and allocation state for [`Error::HeapCompactionFailed`].
 ///
-/// Reported by [`Error::HeapCompactionFailed`]. The editor preserves completed collection
-/// compactions in both states.
+/// Editing commits do not produce this type.
+#[deprecated(note = "no edit path produces this type")]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum HeapCompactionState {
     /// The failed collection is unchanged or restored, and allocation permission is available.
@@ -654,6 +663,11 @@ mod tests {
     use hdf5_pure_io::__private::StorageError;
 
     use super::Error;
+    #[expect(
+        deprecated,
+        reason = "verifies deprecated HeapCompactionState formatting and source for compatibility"
+    )]
+    use super::HeapCompactionState;
 
     #[test]
     fn storage_error_from_format_backend_and_format_layer_convert_to_format_error() {
@@ -710,6 +724,45 @@ mod tests {
         assert_eq!(
             source.to_string(),
             "HDF5 format error: unexpected source EOF: need end position 64, source extent is 32"
+        );
+    }
+
+    #[expect(
+        deprecated,
+        reason = "verifies deprecated Error::HeapCompactionFailed formatting and source for compatibility"
+    )]
+    #[test]
+    fn deprecated_heap_compaction_failed_formats_message_and_exposes_source() {
+        let restored = Error::HeapCompactionFailed {
+            completed: 1,
+            state: HeapCompactionState::Restored,
+            source: Box::new(Error::ReadOnly),
+        };
+        assert_eq!(
+            restored.to_string(),
+            "global heap compaction failed after 1 completed collections: \
+             cannot write to a read-only file; open it with File::open_rw. \
+             the failed collection is unchanged or restored"
+        );
+        assert_eq!(
+            CoreError::source(&restored).unwrap().to_string(),
+            "cannot write to a read-only file; open it with File::open_rw"
+        );
+
+        let uncertain = Error::HeapCompactionFailed {
+            completed: 2,
+            state: HeapCompactionState::Uncertain,
+            source: Box::new(Error::ReadOnly),
+        };
+        assert_eq!(
+            uncertain.to_string(),
+            "global heap compaction failed after 2 completed collections: \
+             cannot write to a read-only file; open it with File::open_rw. \
+             restoration or allocation permission is uncertain"
+        );
+        assert_eq!(
+            CoreError::source(&uncertain).unwrap().to_string(),
+            "cannot write to a read-only file; open it with File::open_rw"
         );
     }
 
