@@ -369,6 +369,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Fixed `Dataset::write` replacing the target dataset's shape with a one-dimensional slice shape,
+  which rejected scalar and multidimensional overwrites and deferred element-count mismatches until
+  `File::commit`. It preserves the dataset's existing or staged-append shape and rejects
+  element-count mismatches and null dataspaces before staging
+  ([#1616](https://github.com/CramBL/hdf5-pure/pull/1616)).
 - Fixed `File::commit` relocating object headers whose chunk 0 is large enough for an Object
   Header Continuation message on edits, which broke stored object references in chunked datasets,
   dense attributes, and variable-length reference attributes
