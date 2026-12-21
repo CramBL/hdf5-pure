@@ -24,11 +24,11 @@ use hdf5_pure_format::__private::OBJECT_HEADER_PREFIX_MAX_LEN;
 use hdf5_pure_format::__private::OBJECT_HEADER_V1_MESSAGE_BODY_MAX;
 use hdf5_pure_format::__private::OHDR_SIGNATURE;
 use hdf5_pure_format::__private::ObjectHeaderAllocationGeometry;
-use hdf5_pure_format::__private::ObjectHeaderAnchor;
 use hdf5_pure_format::__private::ObjectHeaderChunkFrame;
 use hdf5_pure_format::__private::ObjectHeaderContinuation;
+use hdf5_pure_format::__private::ObjectHeaderContinuedChunkZero;
 use hdf5_pure_format::__private::ObjectHeaderRootChunk;
-use hdf5_pure_format::__private::ObjectHeaderV1Anchor;
+use hdf5_pure_format::__private::ObjectHeaderV1ContinuedChunkZero;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
 use hdf5_pure_format::__private::RecordSplice;
 use hdf5_pure_format::__private::write::{self, HeaderMessage, HeaderMessageV1};
@@ -1138,7 +1138,8 @@ impl ObjectHeaderChunks {
                 let Some(first) = chunks.first() else {
                     return Ok(false);
                 };
-                let min_anchor_len = ObjectHeaderV1Anchor::minimum_chunk_len(widths, 0)?.to_u64();
+                let min_anchor_len =
+                    ObjectHeaderV1ContinuedChunkZero::minimum_chunk_len(widths, 0)?.to_u64();
                 Ok(first.span.length() < min_anchor_len)
             }
             Self::V2(chunks) => {
@@ -1146,7 +1147,8 @@ impl ObjectHeaderChunks {
                     return Ok(false);
                 };
                 let min_anchor_len =
-                    ObjectHeaderAnchor::minimum_chunk_len(first.props(), widths, 0)?.to_u64();
+                    ObjectHeaderContinuedChunkZero::minimum_chunk_len(first.props(), widths, 0)?
+                        .to_u64();
                 Ok(first.span.length() < min_anchor_len)
             }
         }
@@ -1516,7 +1518,7 @@ pub(super) fn build_v2_object_header_anchor_sized(
         .ok_or(Error::EditUnsupported(VERSION_TWO_REQUIRED))?;
     let prefix = timestamp_update.update_prefix(props);
     let widths = normalized.widths();
-    let min_len = ObjectHeaderAnchor::minimum_chunk_len(prefix, widths, 0)?;
+    let min_len = ObjectHeaderContinuedChunkZero::minimum_chunk_len(prefix, widths, 0)?;
     let encoded = prefix.encode_header(&normalized);
     if encoded.len() >= min_len {
         return Ok(encoded);

@@ -174,5 +174,5 @@ impl Encode for ObjectHeaderV1ContinuationChunk<'_> {
 impl Sealed for ObjectHeaderV1ContinuationChunk<'_> {}
 
 #[cfg(test)]
-#[path = "tests/body.rs"]
+#[path = "tests/continuation_chunk.rs"]
 mod tests;

@@ -7,9 +7,9 @@ use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_format::__private::Encode;
-use hdf5_pure_format::__private::ObjectHeaderAnchor;
 use hdf5_pure_format::__private::ObjectHeaderContinuation;
 use hdf5_pure_format::__private::ObjectHeaderContinuationChunk;
+use hdf5_pure_format::__private::ObjectHeaderContinuedChunkZero;
 use hdf5_pure_format::__private::ObjectHeaderRootChunk;
 use rstest::rstest;
 use test_util::disk_log::{self, IoEvent, Synchronization};
@@ -85,7 +85,7 @@ fn build_split_header_dataset_file(path: &Path) -> (PhysicalAddress, PhysicalAdd
     let body_phys = PhysicalAddress::new(engine.append(&body_bytes).unwrap());
     let body_stored = engine.context.address_map().to_stored(body_phys).unwrap();
     let continuation = ObjectHeaderContinuation::new(body_stored, body_len, widths).unwrap();
-    let anchor = ObjectHeaderAnchor::new(
+    let anchor = ObjectHeaderContinuedChunkZero::new(
         prefix,
         widths,
         parsed_root.prefix().size_width(),

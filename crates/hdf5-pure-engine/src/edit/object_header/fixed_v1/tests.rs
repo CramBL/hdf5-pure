@@ -7,8 +7,8 @@ use hdf5_pure_core::{Dataspace, MessageType, PhysicalAddress, RelativeAddress};
 use hdf5_pure_format::__private::write::{self, HeaderMessageV1};
 use hdf5_pure_format::__private::{
     DecodeFrame, Encode, FormatWidths, MessageFlags, ObjectHeaderContinuation,
-    ObjectHeaderV1Anchor, ObjectHeaderV1ContinuationChunk, ObjectHeaderV1ReferenceCountPatch,
-    ObjectHeaderV1RootBlock, ObjectHeaderV1RootChunk,
+    ObjectHeaderV1ContinuationChunk, ObjectHeaderV1ContinuedChunkZero,
+    ObjectHeaderV1ReferenceCountPatch, ObjectHeaderV1RootBlock, ObjectHeaderV1RootChunk,
 };
 
 use super::*;
@@ -97,7 +97,7 @@ fn split_v1_body_option_a_requires_matching_message_count_and_falls_back_otherwi
         widths,
     )
     .unwrap();
-    let anchor = ObjectHeaderV1Anchor::with_minimum_len(
+    let anchor = ObjectHeaderV1ContinuedChunkZero::with_minimum_len(
         1,
         widths,
         &[],
@@ -208,7 +208,8 @@ fn v1_undersized_first_block_reports_minimum_anchor_len() {
         ],
     );
     let plan = V1HeaderUpdatePlan::plan(&[root], &grown, 1, AnchorRetention::None).unwrap();
-    let expected_min = ObjectHeaderV1Anchor::minimum_chunk_len(widths, 0).unwrap() as u64;
+    let expected_min =
+        ObjectHeaderV1ContinuedChunkZero::minimum_chunk_len(widths, 0).unwrap() as u64;
     let V1HeaderUpdatePlan::UndersizedFirstBlock {
         span,
         minimum_anchor_len,

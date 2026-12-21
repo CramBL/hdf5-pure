@@ -7,7 +7,7 @@ use hdf5_pure_core::MessageType;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::MessageFlags;
-use hdf5_pure_format::__private::ObjectHeaderAnchor;
+use hdf5_pure_format::__private::ObjectHeaderContinuedChunkZero;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use hdf5_pure_format::__private::ObjectReferenceCountIssue;
 use hdf5_pure_format::__private::ObjectTimes;
@@ -450,7 +450,8 @@ fn plan_reports_undersized_first_block_for_increment_overflowing_chunk_zero() {
     let chunks = build_chunks(64, widths, &small_root, &[]);
     let expected_span = chunks[0].span;
     let expected_min =
-        ObjectHeaderAnchor::minimum_chunk_len(chunks[0].props(), widths, 0).unwrap() as u64;
+        ObjectHeaderContinuedChunkZero::minimum_chunk_len(chunks[0].props(), widths, 0).unwrap()
+            as u64;
     assert!(expected_span.length() < expected_min);
 
     let outcome = V2ObjectRevisionPlan::plan(

@@ -1,6 +1,6 @@
-mod anchor;
-mod body;
 mod chunk;
+mod continuation_chunk;
+mod continued_chunk_zero;
 mod encode;
 mod header_message;
 mod padding;
@@ -8,12 +8,12 @@ mod prefix;
 mod records;
 mod root;
 
-pub use anchor::ObjectHeaderV1Anchor;
-pub use body::ObjectHeaderV1ContinuationChunk;
 pub use chunk::{
     OBJECT_HEADER_V1_MESSAGE_PREFIX_LEN, ObjectHeaderV1ChunkFrame, ObjectHeaderV1MessageRecord,
     ObjectHeaderV1MessageRecords, ObjectHeaderV1RootChunk,
 };
+pub use continuation_chunk::ObjectHeaderV1ContinuationChunk;
+pub use continued_chunk_zero::ObjectHeaderV1ContinuedChunkZero;
 pub use encode::ObjectHeaderV1ChunkEncoding;
 pub use header_message::{
     HeaderMessageV1, OBJECT_HEADER_V1_MESSAGE_BODY_MAX, ObjectHeaderV1ContinuationMessage,

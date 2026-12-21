@@ -6,7 +6,7 @@ use std::path::Path;
 use hdf5_pure::{AttrValue, DeflateLevel, File, FileBuilder, LibVer, LinkPhaseChange};
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_format::__private::{ObjectHeaderAnchor, ObjectHeaderRootChunk};
+use hdf5_pure_format::__private::{ObjectHeaderContinuedChunkZero, ObjectHeaderRootChunk};
 use hdf5_pure_metadata::__private::superblock;
 use test_util_hdf5::file;
 use test_util_hdf5::numeric::ByteOrder;
@@ -829,7 +829,7 @@ fn assert_v2_header_sector_and_anchor_ready(path: &Path, header_addr: u64) {
         "copied header chunk 0 at {span:?} crosses a 512-byte sector boundary"
     );
     let prefix = root.prefix().prefix();
-    let min_len = ObjectHeaderAnchor::minimum_chunk_len(prefix, widths, 0).unwrap();
+    let min_len = ObjectHeaderContinuedChunkZero::minimum_chunk_len(prefix, widths, 0).unwrap();
     assert!(
         span.length() >= min_len as u64,
         "copied header chunk 0 length {} is below minimum anchor length {min_len}",

@@ -20,8 +20,8 @@ use hdf5_pure_format::__private::OBJECT_HEADER_V1_PREFIX_LEN;
 use hdf5_pure_format::__private::OBJECT_HEADER_V1_PROBE_LEN;
 use hdf5_pure_format::__private::OBJECT_HEADER_V1_REFERENCE_COUNT_OFFSET;
 use hdf5_pure_format::__private::ObjectHeaderContinuation;
-use hdf5_pure_format::__private::ObjectHeaderV1Anchor;
 use hdf5_pure_format::__private::ObjectHeaderV1ChunkFrame;
+use hdf5_pure_format::__private::ObjectHeaderV1ContinuedChunkZero;
 use hdf5_pure_format::__private::ObjectHeaderV1LengthProbe;
 use hdf5_pure_format::__private::ObjectHeaderV1MessageRecord;
 use hdf5_pure_format::__private::ObjectHeaderV1Prefix;
@@ -385,7 +385,7 @@ pub(in crate::edit) fn build_v1_object_header_anchor_sized(
     }
     let widths = region.widths();
     let minimal = ObjectHeaderV1RootBlock::with_minimum_len(reference_count, region)?;
-    let min_anchor_len = ObjectHeaderV1Anchor::minimum_chunk_len(widths, 0)?;
+    let min_anchor_len = ObjectHeaderV1ContinuedChunkZero::minimum_chunk_len(widths, 0)?;
     let target_len = minimal.encoded_len().max(min_anchor_len);
     let block = if target_len == minimal.encoded_len() {
         minimal

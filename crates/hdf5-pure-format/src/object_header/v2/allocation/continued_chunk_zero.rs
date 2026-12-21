@@ -19,7 +19,7 @@ use super::encode::{ContinuationTarget, ObjectHeaderChunkEncoding};
 use super::records::CheckedRecords;
 
 #[derive(Debug)]
-pub struct ObjectHeaderAnchor<'a> {
+pub struct ObjectHeaderContinuedChunkZero<'a> {
     prefix: ObjectHeaderPrefix,
     widths: FormatWidths,
     size_width: UintWidth,
@@ -29,7 +29,7 @@ pub struct ObjectHeaderAnchor<'a> {
     continuation: ObjectHeaderContinuation,
 }
 
-impl<'a> ObjectHeaderAnchor<'a> {
+impl<'a> ObjectHeaderContinuedChunkZero<'a> {
     #[expect(
         clippy::missing_errors_doc,
         reason = "workspace-private format sizing helper behind #[doc(hidden)] __private"
@@ -317,7 +317,7 @@ impl<'a> ObjectHeaderAnchor<'a> {
         if chunk_len > isize::MAX as u64 {
             return Err(FormatError::ValueTooLargeForPlatform {
                 value: chunk_len,
-                target: "object header anchor",
+                target: "object header chunk 0",
             });
         }
         chunk_len.to_usize()
@@ -339,7 +339,7 @@ impl<'a> ObjectHeaderAnchor<'a> {
     }
 }
 
-impl Encode for ObjectHeaderAnchor<'_> {
+impl Encode for ObjectHeaderContinuedChunkZero<'_> {
     type Error = UnexpectedEof;
 
     fn encoded_len(&self) -> usize {
@@ -351,7 +351,7 @@ impl Encode for ObjectHeaderAnchor<'_> {
     }
 }
 
-impl Sealed for ObjectHeaderAnchor<'_> {}
+impl Sealed for ObjectHeaderContinuedChunkZero<'_> {}
 
 fn first_diff_offset(encoded: &[u8], previous: ObjectHeaderChunkFrame<'_>) -> Option<usize> {
     let covered = previous.covered();

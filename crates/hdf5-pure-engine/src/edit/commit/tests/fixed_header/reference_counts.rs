@@ -6,7 +6,7 @@ use hdf5_pure_core::__private::{FileRange, PHYSICAL_SECTOR_SIZE};
 use hdf5_pure_core::{AttrValue, CharacterSet, MessageType, PhysicalAddress, RelativeAddress};
 use hdf5_pure_format::__private::write;
 use hdf5_pure_format::__private::{
-    LinkMessageView, MessageFlags, ObjectHeaderAnchor, ObjectHeaderPrefix, ObjectTimes,
+    LinkMessageView, MessageFlags, ObjectHeaderContinuedChunkZero, ObjectHeaderPrefix, ObjectTimes,
 };
 use rstest::rstest;
 use test_util::disk_log::{self, IoEvent, Synchronization};
@@ -1364,8 +1364,8 @@ fn phase_zero_validation_rejects_zero_count_overflow_underflow_and_undersized_wi
     let undersized_chunks = support::read_object_chunks(&engine, undersized_addr);
     let expected_span = undersized_chunks[0].span;
     let expected_min =
-        ObjectHeaderAnchor::minimum_chunk_len(undersized_chunks[0].props(), widths, 0).unwrap()
-            as u64;
+        ObjectHeaderContinuedChunkZero::minimum_chunk_len(undersized_chunks[0].props(), widths, 0)
+            .unwrap() as u64;
     let undersized_outcome = V2ObjectRevisionPlan::plan(
         undersized_chunks,
         widths,

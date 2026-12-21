@@ -6,7 +6,7 @@ use hdf5_pure_core::{
     AttrValue, CharacterSet, Datatype, FileSpacePageSize, FileSpaceSettings, FileSpaceStrategy,
     LengthWidth, OffsetWidth, PhysicalAddress, StringPadding, StringType, UserblockSize,
 };
-use hdf5_pure_format::__private::{AccessMode, FormatWidths, ObjectHeaderAnchor};
+use hdf5_pure_format::__private::{AccessMode, FormatWidths, ObjectHeaderContinuedChunkZero};
 use hdf5_pure_metadata::__private::group::v2 as group_v2;
 use hdf5_pure_metadata::__private::{AddressMap, PhysicalBytes};
 use rstest::rstest;
@@ -555,8 +555,12 @@ fn inspect_object_headers(
         let chunks = object_header::read_oh_chunks(&source, phys, address_map, widths).unwrap();
         assert_eq!(chunks.len(), 1, "expected single chunk for {object_path:?}");
         let span = chunks[0].span;
-        let min_anchor =
-            ObjectHeaderAnchor::minimum_chunk_len(chunks[0].props(), widths, 0).unwrap() as u64;
+        let min_anchor = ObjectHeaderContinuedChunkZero::minimum_chunk_len(
+            chunks[0].props(),
+            widths,
+            0,
+        )
+        .unwrap() as u64;
         assert!(
             span.length() >= min_anchor,
             "{object_path:?} header length {} < minimum anchor {min_anchor}",

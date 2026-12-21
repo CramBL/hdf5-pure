@@ -5,8 +5,8 @@ use std::path::Path;
 use hdf5_pure_core::__private::{FileRange, NonZeroByteLength, PHYSICAL_SECTOR_SIZE};
 use hdf5_pure_core::{AttrValue, FileSpaceSettings, MessageType, PhysicalAddress, UserblockSize};
 use hdf5_pure_format::__private::{
-    Encode, MessageFlags, ObjectHeaderAnchor, ObjectHeaderContinuation,
-    ObjectHeaderContinuationChunk, ObjectHeaderPrefix, ObjectTimes,
+    Encode, MessageFlags, ObjectHeaderContinuation, ObjectHeaderContinuationChunk,
+    ObjectHeaderContinuedChunkZero, ObjectHeaderPrefix, ObjectTimes,
 };
 use hdf5_pure_space::__private::{AllocationClass, ReservationRequest};
 use rstest::rstest;
@@ -130,7 +130,8 @@ fn build_timestamped_dataset_file(
         ..orig_chunks[0].props()
     };
     let timed_bytes = timed_prefix.encode_header(&records);
-    let min_timed_anchor = ObjectHeaderAnchor::minimum_chunk_len(timed_prefix, widths, 0).unwrap();
+    let min_timed_anchor =
+        ObjectHeaderContinuedChunkZero::minimum_chunk_len(timed_prefix, widths, 0).unwrap();
 
     let target_offset = if straddling {
         let current = engine.image.len();
@@ -554,7 +555,7 @@ fn subsequent_switches_use_body_option_a_when_fitting_and_reclaim_old_body_when_
     )
     .unwrap();
     let prev_root = grown_chunks[0].root_chunk().unwrap();
-    let anchor = ObjectHeaderAnchor::new(
+    let anchor = ObjectHeaderContinuedChunkZero::new(
         grown_chunks[0].props(),
         widths,
         prev_root.prefix().size_width(),
@@ -673,9 +674,14 @@ fn multi_continuation_header_consolidates_and_reclaims_all_superseded_continuati
         widths,
     )
     .unwrap();
-    let anchor =
-        ObjectHeaderAnchor::with_smallest_size_width(props, widths, root_span.length(), &[], cont1)
-            .unwrap();
+    let anchor = ObjectHeaderContinuedChunkZero::with_smallest_size_width(
+        props,
+        widths,
+        root_span.length(),
+        &[],
+        cont1,
+    )
+    .unwrap();
     engine
         .write_at(root_span.start().get(), &anchor.to_bytes().unwrap())
         .unwrap();
@@ -812,9 +818,10 @@ fn retained_dataspace_stays_in_anchor_when_room_permits_and_moves_to_body_when_t
         .record()
         .range()
         .len();
-    let min_empty = ObjectHeaderAnchor::minimum_chunk_len(orig[0].props(), widths, 0).unwrap();
+    let min_empty =
+        ObjectHeaderContinuedChunkZero::minimum_chunk_len(orig[0].props(), widths, 0).unwrap();
     let min_with_ds =
-        ObjectHeaderAnchor::minimum_chunk_len(orig[0].props(), widths, ds_len).unwrap();
+        ObjectHeaderContinuedChunkZero::minimum_chunk_len(orig[0].props(), widths, ds_len).unwrap();
     assert!(min_empty < min_with_ds);
 
     let body_bytes = ObjectHeaderContinuationChunk::new(orig[0].layout(), widths, &orig_msgs)
@@ -828,10 +835,11 @@ fn retained_dataspace_stays_in_anchor_when_room_permits_and_moves_to_body_when_t
         widths,
     )
     .unwrap();
-    let tight_anchor = ObjectHeaderAnchor::with_minimum_len(orig[0].props(), widths, &[], cont)
-        .unwrap()
-        .to_bytes()
-        .unwrap();
+    let tight_anchor =
+        ObjectHeaderContinuedChunkZero::with_minimum_len(orig[0].props(), widths, &[], cont)
+            .unwrap()
+            .to_bytes()
+            .unwrap();
     assert_eq!(tight_anchor.len(), min_empty);
     engine
         .write_at(orig[0].span.start().get(), &tight_anchor)
@@ -885,9 +893,12 @@ fn oversized_chunk_zero_shrinks_to_single_sector_anchor_and_reclaims_tail_into_s
     let old_span = before[0].span;
     assert!(old_span.length() > PHYSICAL_SECTOR_SIZE);
     let sector_remaining = PHYSICAL_SECTOR_SIZE - (old_span.start().get() % PHYSICAL_SECTOR_SIZE);
-    let min_anchor =
-        ObjectHeaderAnchor::minimum_chunk_len(before[0].props(), engine.context.widths(), 0)
-            .unwrap() as u64;
+    let min_anchor = ObjectHeaderContinuedChunkZero::minimum_chunk_len(
+        before[0].props(),
+        engine.context.widths(),
+        0,
+    )
+    .unwrap() as u64;
     assert!(sector_remaining >= min_anchor);
 
     let mut updated = gather_messages(&engine, addr);

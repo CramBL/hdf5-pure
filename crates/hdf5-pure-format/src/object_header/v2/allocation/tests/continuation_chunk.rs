@@ -20,7 +20,7 @@ use crate::width::FormatWidths;
 #[rstest]
 #[case::untracked(MessageRecordLayout::CREATION_ORDER_UNTRACKED, HeaderFlags::default())]
 #[case::tracked(TRACKED, TRACKED_FLAGS)]
-fn continuation_body_encodes_multiple_messages_with_flags_and_creation_order(
+fn continuation_chunk_encodes_multiple_messages_with_flags_and_creation_order(
     #[case] layout: MessageRecordLayout,
     #[case] flags: HeaderFlags,
 ) {
@@ -38,14 +38,14 @@ fn continuation_body_encodes_multiple_messages_with_flags_and_creation_order(
     let raw_records = independent::message_records(&source_messages, flags);
     let widths = FormatWidths::EIGHT;
 
-    let body = ObjectHeaderContinuationChunk::new(layout, widths, &raw_records).unwrap();
+    let chunk = ObjectHeaderContinuationChunk::new(layout, widths, &raw_records).unwrap();
     let expected = independent::continuation_chunk(&source_messages, flags);
-    assert_eq!(body.encoded_len(), expected.len());
-    assert_eq!(body.layout(), layout);
-    assert_eq!(body.widths(), widths);
-    assert_eq!(body.continuation(), None);
+    assert_eq!(chunk.encoded_len(), expected.len());
+    assert_eq!(chunk.layout(), layout);
+    assert_eq!(chunk.widths(), widths);
+    assert_eq!(chunk.continuation(), None);
 
-    let encoded = body.to_bytes().unwrap();
+    let encoded = chunk.to_bytes().unwrap();
     assert_eq!(encoded, expected);
 
     let frame = ObjectHeaderChunkFrame::parse_continuation(&encoded, layout).unwrap();
@@ -80,7 +80,7 @@ fn continuation_body_encodes_multiple_messages_with_flags_and_creation_order(
 #[rstest]
 #[case::untracked(MessageRecordLayout::CREATION_ORDER_UNTRACKED, HeaderFlags::default())]
 #[case::tracked(TRACKED, TRACKED_FLAGS)]
-fn continuation_body_strips_source_nil_records_and_trailing_gap(
+fn continuation_chunk_strips_source_nil_records_and_trailing_gap(
     #[case] layout: MessageRecordLayout,
     #[case] flags: HeaderFlags,
 ) {
@@ -99,16 +99,16 @@ fn continuation_body_strips_source_nil_records_and_trailing_gap(
     );
     input.extend_from_slice(&[0xde, 0xad]);
 
-    let body = ObjectHeaderContinuationChunk::new(layout, FormatWidths::EIGHT, &input).unwrap();
+    let chunk = ObjectHeaderContinuationChunk::new(layout, FormatWidths::EIGHT, &input).unwrap();
     let expected = independent::continuation_chunk(&[first, second], flags);
-    assert_eq!(body.encoded_len(), expected.len());
-    assert_eq!(body.to_bytes().unwrap(), expected);
+    assert_eq!(chunk.encoded_len(), expected.len());
+    assert_eq!(chunk.to_bytes().unwrap(), expected);
 }
 
 #[rstest]
 #[case::untracked(MessageRecordLayout::CREATION_ORDER_UNTRACKED, HeaderFlags::default())]
 #[case::tracked(TRACKED, TRACKED_FLAGS)]
-fn continuation_body_with_length_encodes_gap_and_nil_padding(
+fn continuation_chunk_with_length_encodes_gap_and_nil_padding(
     #[case] layout: MessageRecordLayout,
     #[case] flags: HeaderFlags,
     #[values(0, 1, 2, 3, 4, 5, 6, 7, 17)] slack: usize,
@@ -120,14 +120,14 @@ fn continuation_body_with_length_encodes_gap_and_nil_padding(
     let minimal = independent::continuation_chunk(core::slice::from_ref(&message), flags);
     let target_len = (minimal.len() + slack).to_u64();
 
-    let body = ObjectHeaderContinuationChunk::with_length(
+    let chunk = ObjectHeaderContinuationChunk::with_length(
         layout,
         FormatWidths::EIGHT,
         target_len,
         &raw_records,
     )
     .unwrap();
-    let encoded = body.to_bytes().unwrap();
+    let encoded = chunk.to_bytes().unwrap();
     assert_eq!(encoded.len().to_u64(), target_len);
 
     let frame = ObjectHeaderChunkFrame::parse_continuation(&encoded, layout).unwrap();
@@ -153,7 +153,7 @@ fn continuation_body_with_length_encodes_gap_and_nil_padding(
 #[rstest]
 #[case::untracked(MessageRecordLayout::CREATION_ORDER_UNTRACKED, HeaderFlags::default())]
 #[case::tracked(TRACKED, TRACKED_FLAGS)]
-fn continuation_body_with_continuation_places_nil_before_and_gap_after_link(
+fn continuation_chunk_with_continuation_places_nil_before_and_gap_after_link(
     #[case] layout: MessageRecordLayout,
     #[case] flags: HeaderFlags,
     #[values(2, 4, 8)] width: u8,
@@ -166,7 +166,7 @@ fn continuation_body_with_continuation_places_nil_before_and_gap_after_link(
     let base_len = 8 + raw_records.len() + ObjectHeaderContinuation::record_len(layout, widths);
     let target_len = (base_len + slack).to_u64();
 
-    let body = ObjectHeaderContinuationChunk::with_continuation(
+    let chunk = ObjectHeaderContinuationChunk::with_continuation(
         layout,
         widths,
         target_len,
@@ -174,8 +174,8 @@ fn continuation_body_with_continuation_places_nil_before_and_gap_after_link(
         next,
     )
     .unwrap();
-    assert_eq!(body.continuation(), Some(next));
-    let encoded = body.to_bytes().unwrap();
+    assert_eq!(chunk.continuation(), Some(next));
+    let encoded = chunk.to_bytes().unwrap();
 
     let cont_fixture = Message::continuation(
         0x1200,
@@ -217,13 +217,14 @@ fn continuation_body_with_continuation_places_nil_before_and_gap_after_link(
 #[case::untracked_nil(MessageRecordLayout::CREATION_ORDER_UNTRACKED, 12)]
 #[case::tracked_minimal(TRACKED, 8)]
 #[case::tracked_nil(TRACKED, 14)]
-fn empty_continuation_body_accepts_zero_or_nil_padding(
+fn empty_continuation_chunk_accepts_zero_or_nil_padding(
     #[case] layout: MessageRecordLayout,
     #[case] length: u64,
 ) {
-    let body = ObjectHeaderContinuationChunk::with_length(layout, FormatWidths::EIGHT, length, &[])
-        .unwrap();
-    let encoded = body.to_bytes().unwrap();
+    let chunk =
+        ObjectHeaderContinuationChunk::with_length(layout, FormatWidths::EIGHT, length, &[])
+            .unwrap();
+    let encoded = chunk.to_bytes().unwrap();
     assert_eq!(encoded.len().to_u64(), length);
     let frame = ObjectHeaderChunkFrame::parse_continuation(&encoded, layout).unwrap();
     let non_nil = frame
@@ -239,7 +240,7 @@ fn empty_continuation_body_accepts_zero_or_nil_padding(
 #[case::untracked_gap_three(MessageRecordLayout::CREATION_ORDER_UNTRACKED, 11)]
 #[case::tracked_gap_one(TRACKED, 9)]
 #[case::tracked_gap_five(TRACKED, 13)]
-fn empty_continuation_body_rejects_gap_without_preceding_record(
+fn empty_continuation_chunk_rejects_gap_without_preceding_record(
     #[case] layout: MessageRecordLayout,
     #[case] length: u64,
 ) {
@@ -251,7 +252,7 @@ fn empty_continuation_body_rejects_gap_without_preceding_record(
 }
 
 #[test]
-fn continuation_body_rejects_oversized_length_for_narrow_length_width() {
+fn continuation_chunk_rejects_oversized_length_for_narrow_length_width() {
     let widths = FormatWidths::from_sizes(8, 2).unwrap();
     assert_eq!(
         ObjectHeaderContinuationChunk::with_length(
@@ -269,7 +270,7 @@ fn continuation_body_rejects_oversized_length_for_narrow_length_width() {
 }
 
 #[test]
-fn continuation_body_rejects_oversized_nil_padding() {
+fn continuation_chunk_rejects_oversized_nil_padding() {
     let layout = MessageRecordLayout::CREATION_ORDER_UNTRACKED;
     let slack = layout.prefix_len() + OBJECT_HEADER_MESSAGE_MAX + 1;
     let err = ObjectHeaderContinuationChunk::with_length(
@@ -289,7 +290,7 @@ fn continuation_body_rejects_oversized_nil_padding() {
 }
 
 #[test]
-fn continuation_body_rejects_truncated_and_embedded_continuation_records() {
+fn continuation_chunk_rejects_truncated_and_embedded_continuation_records() {
     let layout = MessageRecordLayout::CREATION_ORDER_UNTRACKED;
     assert_eq!(
         ObjectHeaderContinuationChunk::new(layout, FormatWidths::EIGHT, &[1, 4, 0, 0, 0xaa])
@@ -312,7 +313,7 @@ fn continuation_body_rejects_truncated_and_embedded_continuation_records() {
 }
 
 #[test]
-fn continuation_body_rejects_short_continuation_target_length() {
+fn continuation_chunk_rejects_short_continuation_target_length() {
     let widths = FormatWidths::EIGHT;
     let next = ObjectHeaderContinuation::new(RelativeAddress::new(512), 7, widths).unwrap();
     assert_eq!(

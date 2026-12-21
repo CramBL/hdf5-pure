@@ -11,7 +11,7 @@ use hdf5_pure_core::{
     PhysicalAddress, UserblockSize,
 };
 use hdf5_pure_format::__private::{
-    DecodeFrame, LinkInfoMessage, MessageFlags, ObjectHeaderAnchor, write,
+    DecodeFrame, LinkInfoMessage, MessageFlags, ObjectHeaderContinuedChunkZero, write,
 };
 use hdf5_pure_metadata::__private::AddressMap;
 use rstest::rstest;
@@ -55,9 +55,12 @@ fn assert_first_block_sector_contained_and_anchor_sized(
 ) {
     let chunks = support::read_object_chunks(engine, addr);
     let root_chunk = &chunks[0];
-    let min_anchor =
-        ObjectHeaderAnchor::minimum_chunk_len(root_chunk.props(), engine.context.widths(), 0)
-            .unwrap();
+    let min_anchor = ObjectHeaderContinuedChunkZero::minimum_chunk_len(
+        root_chunk.props(),
+        engine.context.widths(),
+        0,
+    )
+    .unwrap();
     assert!(
         root_chunk.span.length() >= min_anchor as u64,
         "chunk 0 length {} is below minimum anchor length {min_anchor}",

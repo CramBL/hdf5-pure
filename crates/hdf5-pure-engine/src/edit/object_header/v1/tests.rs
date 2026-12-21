@@ -7,8 +7,8 @@ use hdf5_pure_core::{
 use hdf5_pure_format::__private::write::{self, HeaderMessageV1};
 use hdf5_pure_format::__private::{
     DecodeFrame, Encode, FormatWidths, GroupInfo, LayoutVersion, LinkInfoMessage, MessageFlags,
-    OBJECT_HEADER_V1_MESSAGE_BODY_MAX, ObjectHeaderContinuation, ObjectHeaderV1Anchor,
-    ObjectHeaderV1ContinuationChunk, ObjectHeaderV1RootBlock, ObjectHeaderV1RootChunk,
+    OBJECT_HEADER_V1_MESSAGE_BODY_MAX, ObjectHeaderContinuation, ObjectHeaderV1ContinuationChunk,
+    ObjectHeaderV1ContinuedChunkZero, ObjectHeaderV1RootBlock, ObjectHeaderV1RootChunk,
 };
 use hdf5_pure_metadata::__private::{AddressMap, ImageFormat};
 
@@ -50,7 +50,7 @@ fn read_oh_v1_chunks_walks_continuation_chain_and_preserves_prefix_and_records()
         widths,
     )
     .unwrap();
-    let anchor = ObjectHeaderV1Anchor::with_minimum_len(
+    let anchor = ObjectHeaderV1ContinuedChunkZero::with_minimum_len(
         3,
         widths,
         &[],
@@ -171,7 +171,7 @@ fn v1_oh_region_splices_compact_layout_and_builds_anchor_sized_header() {
 
     let empty = OhRegion::empty_v1(widths);
     let encoded = build_v1_object_header_anchor_sized(&empty, 1).unwrap();
-    let min_anchor = ObjectHeaderV1Anchor::minimum_chunk_len(widths, 0).unwrap();
+    let min_anchor = ObjectHeaderV1ContinuedChunkZero::minimum_chunk_len(widths, 0).unwrap();
     assert_eq!(encoded.len(), min_anchor);
     let parsed = ObjectHeaderV1RootChunk::decode_frame(&encoded, ()).unwrap();
     assert_eq!(parsed.prefix().reference_count(), 1);

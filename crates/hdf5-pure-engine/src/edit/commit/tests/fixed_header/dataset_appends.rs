@@ -15,9 +15,9 @@ use hdf5_pure_core::UserblockSize;
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::MessageFlags;
-use hdf5_pure_format::__private::ObjectHeaderAnchor;
 use hdf5_pure_format::__private::ObjectHeaderContinuation;
 use hdf5_pure_format::__private::ObjectHeaderContinuationChunk;
+use hdf5_pure_format::__private::ObjectHeaderContinuedChunkZero;
 use hdf5_pure_format::__private::write;
 use rstest::rstest;
 use test_util::disk_log::{self, IoEvent, Synchronization};
@@ -187,8 +187,9 @@ pub(super) fn write_tight_anchor_appendable_file(
         widths,
     )
     .unwrap();
-    let min_empty_len = ObjectHeaderAnchor::minimum_chunk_len(prefix, widths, 0).unwrap();
-    let tight_anchor = ObjectHeaderAnchor::with_smallest_size_width(
+    let min_empty_len =
+        ObjectHeaderContinuedChunkZero::minimum_chunk_len(prefix, widths, 0).unwrap();
+    let tight_anchor = ObjectHeaderContinuedChunkZero::with_smallest_size_width(
         prefix,
         widths,
         min_empty_len as u64,
