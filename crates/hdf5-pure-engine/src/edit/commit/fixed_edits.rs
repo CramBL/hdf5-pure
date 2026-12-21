@@ -5,7 +5,7 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 use core::cmp::Reverse;
-use core::num::{NonZeroU32, NonZeroUsize};
+use core::num::NonZeroUsize;
 
 use hdf5_pure_core::__private::{DataspaceExt, FileRange};
 use hdf5_pure_core::{
@@ -22,13 +22,16 @@ use hdf5_pure_metadata::__private::group::v1::{self as group_v1, LocatedSymbolTa
 use hdf5_pure_metadata::__private::group::v2 as group_v2;
 use hdf5_pure_space::__private::{AllocationClass, FreeClass, PageType};
 
-use self::creations::{CreationPlanInputs, DatasetPayloads, PlannedCreations};
+use self::creations::{
+    CopyId, CopyPayloads, CreationPlanInputs, DatasetPayloads, PlannedCopy, PlannedCreations,
+};
 use self::deletions::{DeletionWorklistOutcome, PlannedDeletions};
 use super::fixed_header::{FixedHeaderPhaseOne, FixedHeaderSwitches, LiveWrite, SwitchStage};
 use super::plan::{InvalidatedAddresses, OverwriteId, OverwritePayloads};
 use crate::chunked_write::ChunkedLayout;
 use crate::dataset_request::ValueOverwrite;
 use crate::edit::attributes::{self, AttrOp, EditedAttrs};
+use crate::edit::copy::{self, CopyTree};
 use crate::edit::dataset::{
     self, AppendHeaderInspection, AppendIndex, ChunkedAppendEncoder, ChunkedOverwrite,
     OverwriteHeaderInspection, OverwriteLayout,
@@ -73,6 +76,7 @@ pub(super) struct FixedHeaderEditPlan {
     retired_vl_paths: Vec<ObjectPathBuf>,
     scratch_pad_clears: Vec<ScratchPadClear>,
     creations: PlannedCreations,
+    same_file_copies: Vec<CopyTree>,
     non_group_objects: Vec<PlannedObjectUpdate>,
     existing_groups: Vec<PlannedExistingGroup>,
     dying_spans: Vec<(FileRange, FreeClass)>,
@@ -150,6 +154,7 @@ struct StagedObjectOps<'a> {
     paths: BTreeSet<ObjectPathBuf>,
     attr_ops: Vec<&'a AttrOp>,
     dataset_ops: Vec<StagedDatasetOp<'a>>,
+    increment: u32,
     decrement: u32,
     cached_chunks: Option<ObjectHeaderChunks>,
 }
@@ -160,9 +165,11 @@ struct StagedGroupOps<'a> {
     attr_ops: Vec<&'a AttrOp>,
     deleted_leaves: Vec<(ObjectPathBuf, LinkNameBuf)>,
     has_unreplaced_deletes: bool,
+    added_copies: Vec<(ObjectPathBuf, LinkNameBuf)>,
     added_datasets: Vec<(ObjectPathBuf, LinkNameBuf, bool)>,
     added_groups: Vec<(ObjectPathBuf, LinkNameBuf)>,
     repoints: Vec<(LinkNameBuf, ObjectPathBuf)>,
+    increment: u32,
     decrement: u32,
     cached_chunks: Option<ObjectHeaderChunks>,
     cached_group: Option<GroupInfo>,
@@ -172,6 +179,7 @@ struct StagedGroupOps<'a> {
 impl StagedGroupOps<'_> {
     fn has_link_changes(&self) -> bool {
         !self.deleted_leaves.is_empty()
+            || !self.added_copies.is_empty()
             || !self.added_datasets.is_empty()
             || !self.added_groups.is_empty()
             || !self.repoints.is_empty()
@@ -310,6 +318,7 @@ impl PreparedHeaderRevision {
         chunks: &ObjectHeaderChunks,
         region: &OhRegion,
         stage: SwitchStage,
+        increment: u32,
         decrement: u32,
         retention: AnchorRetention,
         timestamp_update: TimestampUpdate,
@@ -318,9 +327,11 @@ impl PreparedHeaderRevision {
             ObjectHeaderChunks::V1(v1_chunks) => {
                 let spec = match stage {
                     SwitchStage::ObjectAndLink => V1ObjectRevisionSpec::default()
+                        .with_increment(increment)
                         .with_stage_3b(region.clone())
                         .with_decrement(decrement),
                     SwitchStage::Unlink => V1ObjectRevisionSpec::default()
+                        .with_increment(increment)
                         .with_stage_3c(region.clone())
                         .with_decrement(decrement),
                     SwitchStage::ReferenceCountIncrement | SwitchStage::ReferenceCountDecrement => {
@@ -343,7 +354,7 @@ impl PreparedHeaderRevision {
                 }
             }
             ObjectHeaderChunks::V2(v2_chunks) => {
-                if decrement == 0 {
+                if increment == 0 && decrement == 0 {
                     return match V2HeaderUpdatePlan::plan(
                         v2_chunks,
                         region,
@@ -358,9 +369,11 @@ impl PreparedHeaderRevision {
                 }
                 let spec = match stage {
                     SwitchStage::ObjectAndLink => V2ObjectRevisionSpec::default()
+                        .with_increment(increment)
                         .with_stage_3b(region.clone())
                         .with_decrement(decrement),
                     SwitchStage::Unlink => V2ObjectRevisionSpec::default()
+                        .with_increment(increment)
                         .with_stage_3c(region.clone())
                         .with_decrement(decrement),
                     SwitchStage::ReferenceCountIncrement | SwitchStage::ReferenceCountDecrement => {
@@ -386,10 +399,11 @@ impl PreparedHeaderRevision {
         }
     }
 
-    fn plan_decrement_only(
+    fn plan_count_only(
         chunks: &ObjectHeaderChunks,
         widths: FormatWidths,
-        decrement: NonZeroU32,
+        increment: u32,
+        decrement: u32,
         retention: AnchorRetention,
         timestamp_update: TimestampUpdate,
     ) -> Result<Option<Self>, Error> {
@@ -397,7 +411,9 @@ impl PreparedHeaderRevision {
             ObjectHeaderChunks::V1(v1_chunks) => match V1ObjectRevisionPlan::plan(
                 v1_chunks.clone(),
                 widths,
-                V1ObjectRevisionSpec::decrement_only(decrement),
+                V1ObjectRevisionSpec::default()
+                    .with_increment(increment)
+                    .with_decrement(decrement),
                 retention,
             )? {
                 V1ObjectRevisionPlan::Ready(revision) => Ok(Some(Self::V1(revision))),
@@ -406,7 +422,9 @@ impl PreparedHeaderRevision {
             ObjectHeaderChunks::V2(v2_chunks) => match V2ObjectRevisionPlan::plan(
                 v2_chunks.clone(),
                 widths,
-                V2ObjectRevisionSpec::decrement_only(decrement),
+                V2ObjectRevisionSpec::default()
+                    .with_increment(increment)
+                    .with_decrement(decrement),
                 retention,
                 timestamp_update,
             )? {
@@ -482,6 +500,7 @@ struct NeedsPlacementUpdate {
     ensure_attr_info: bool,
     write: DeferredHeaderWrite,
     retention: AnchorRetention,
+    increment: u32,
     decrement: u32,
     relocate_path: Option<ObjectPathBuf>,
     old_dense_spans: Vec<(FileRange, FreeClass)>,
@@ -516,6 +535,7 @@ struct ExistingGroupPlacement {
     dense_links: bool,
     attrs: Option<EditedAttrs>,
     ensure_attr_info: bool,
+    increment: u32,
     decrement: u32,
     old_storage_spans: Vec<(FileRange, FreeClass)>,
 }
@@ -524,6 +544,7 @@ struct FinalizedExistingGroup {
     chunks: ObjectHeaderChunks,
     region: OhRegion,
     switch_stage: SwitchStage,
+    increment: u32,
     decrement: u32,
     old_storage_spans: Vec<(FileRange, FreeClass)>,
 }
@@ -595,6 +616,9 @@ enum DryRunLayout<'a> {
 struct GroupedStagedOps<'a> {
     new_groups: BTreeSet<ObjectPathBuf>,
     new_group_attrs: BTreeMap<ObjectPathBuf, Vec<&'a AttrOp>>,
+    same_file_copies: Vec<CopyTree>,
+    planned_copies: Vec<PlannedCopy>,
+    stage_3a_increments: BTreeMap<PhysicalAddress, u32>,
     add_targets: Vec<ObjectPathBuf>,
     write_targets: BTreeSet<ObjectPathBuf>,
     existing_groups: BTreeMap<PhysicalAddress, StagedGroupOps<'a>>,
@@ -608,7 +632,9 @@ impl WriteEngine {
         if self.fresh_page_boundary.is_some()
             && (!self.staged.groups().is_empty()
                 || !self.staged.datasets().is_empty()
-                || !self.staged.deletes().is_empty())
+                || !self.staged.deletes().is_empty()
+                || !self.staged.copies().is_empty()
+                || !self.staged.cross_copies().is_empty())
         {
             return Ok(FixedEditRouting::FallbackToLegacy);
         }
@@ -626,6 +652,9 @@ impl WriteEngine {
         let GroupedStagedOps {
             new_groups,
             new_group_attrs,
+            same_file_copies,
+            planned_copies,
+            stage_3a_increments,
             add_targets,
             write_targets,
             mut existing_groups,
@@ -652,6 +681,7 @@ impl WriteEngine {
                     require_single_link_for_symbol_table_conversion(
                         &chunks,
                         &group_ops.paths,
+                        group_ops.increment,
                         group_ops.decrement,
                     )?;
                     let original_region = chunks.to_region(widths)?;
@@ -692,7 +722,6 @@ impl WriteEngine {
                 group_ops.cached_symbol_table_storage = symbol_table_storage;
             }
 
-            let stage_3a_increments: BTreeMap<PhysicalAddress, u32> = BTreeMap::new();
             let PlannedDeletions {
                 dying_objects,
                 dying_spans: mut dying_spans_for_deletes,
@@ -703,7 +732,9 @@ impl WriteEngine {
                 &initial_targets,
                 &stage_3a_increments,
                 |addr| {
-                    existing_groups.contains_key(&addr) || existing_non_groups.contains_key(&addr)
+                    existing_groups.contains_key(&addr)
+                        || existing_non_groups.contains_key(&addr)
+                        || stage_3a_increments.contains_key(&addr)
                 },
                 |addr| {
                     existing_groups
@@ -799,6 +830,27 @@ impl WriteEngine {
             }
         }
 
+        for (target_addr, increment) in stage_3a_increments {
+            if let Some(group_ops) = existing_groups.get_mut(&target_addr) {
+                add_reference_increment(&mut group_ops.increment, increment)?;
+            } else if let Some(non_group_ops) = existing_non_groups.get_mut(&target_addr) {
+                add_reference_increment(&mut non_group_ops.increment, increment)?;
+            } else {
+                let Some(chunks) = self.read_fixed_chunks_or_fallback(target_addr)? else {
+                    return Ok(FixedEditRouting::FallbackToLegacy);
+                };
+                if chunks.describes_group()? {
+                    let group_ops = existing_groups.entry(target_addr).or_default();
+                    add_reference_increment(&mut group_ops.increment, increment)?;
+                    group_ops.cached_chunks = Some(chunks);
+                } else {
+                    let entry = existing_non_groups.entry(target_addr).or_default();
+                    add_reference_increment(&mut entry.increment, increment)?;
+                    entry.cached_chunks = Some(chunks);
+                }
+            }
+        }
+
         let mut modified_existing_paths: BTreeSet<ObjectPathBuf> = BTreeSet::new();
         let mut non_group_objects = Vec::with_capacity(existing_non_groups.len());
         let mut relocation_state = GroupRelocationState::default();
@@ -815,6 +867,7 @@ impl WriteEngine {
                 let group_ops = existing_groups.entry(addr).or_default();
                 group_ops.paths.extend(ops.paths);
                 group_ops.attr_ops.extend(ops.attr_ops);
+                add_reference_increment(&mut group_ops.increment, ops.increment)?;
                 group_ops.decrement =
                     group_ops
                         .decrement
@@ -964,6 +1017,7 @@ impl WriteEngine {
                 new_group_paths: &new_groups,
                 new_group_attrs: &new_group_attrs,
                 datasets: self.staged.datasets(),
+                copies: &planned_copies,
                 modified_existing_paths: &modified_existing_paths,
                 relocating_existing_paths: &relocating_existing_paths,
                 add_targets: &add_targets,
@@ -972,6 +1026,17 @@ impl WriteEngine {
                 invalidated: &invalidated,
             },
         )?;
+
+        if !same_file_copies.is_empty() {
+            let copy_invalidated = InvalidatedAddresses {
+                removed: dying_spans.iter().map(|&(range, _)| range).collect(),
+                moved: invalidated.moved.clone(),
+                base,
+            };
+            for tree in &same_file_copies {
+                copy::screen_copied_references(tree, widths, &copy_invalidated, &opened)?;
+            }
+        }
 
         for (_, fd) in self.staged.datasets() {
             crate::edit::screen_resolved_references(&fd.dt, fd.storage.raw(), &invalidated)?;
@@ -989,6 +1054,7 @@ impl WriteEngine {
                 retired_vl_paths,
                 scratch_pad_clears,
                 creations,
+                same_file_copies,
                 non_group_objects,
                 existing_groups: planned_existing_groups,
                 dying_spans,
@@ -1008,6 +1074,7 @@ impl WriteEngine {
             retired_vl_paths,
             scratch_pad_clears,
             creations,
+            same_file_copies,
             non_group_objects,
             existing_groups,
             dying_spans,
@@ -1016,8 +1083,10 @@ impl WriteEngine {
             datasets,
             writes,
             appends,
+            cross_copies,
         } = staged.into_fixed_header_payloads();
         let mut dataset_payloads = DatasetPayloads::new(datasets);
+        let mut copy_payloads = CopyPayloads::new(same_file_copies, cross_copies);
         let mut overwrites = OverwritePayloads::new(writes);
         let mut append_payloads = AppendPayloads::new(appends);
 
@@ -1043,6 +1112,7 @@ impl WriteEngine {
                 creations.place(
                     phase_one.engine_mut(),
                     &mut dataset_payloads,
+                    &mut copy_payloads,
                     timestamp_update,
                 )?
             } else {
@@ -1169,7 +1239,7 @@ impl WriteEngine {
         );
         let needs_stage_3b_header = edited_attrs.is_some() || layout_changes || timestamps_change;
 
-        if !needs_stage_3b_header && ops.decrement == 0 {
+        if !needs_stage_3b_header && ops.increment == 0 && ops.decrement == 0 {
             return Ok(Some(match planned_write {
                 PlannedDatasetWrite::ContiguousInPlace(write) => {
                     Some(PlannedObjectUpdate::DataOnly {
@@ -1181,16 +1251,21 @@ impl WriteEngine {
             }));
         }
 
-        if !needs_stage_3b_header && ops.decrement > 0 {
-            let decrement = NonZeroU32::new(ops.decrement).expect("checked nonzero decrement");
-            let Some(revision) = PreparedHeaderRevision::plan_decrement_only(
+        if !needs_stage_3b_header && (ops.increment > 0 || ops.decrement > 0) {
+            let Some(revision) = PreparedHeaderRevision::plan_count_only(
                 &chunks,
                 widths,
-                decrement,
+                ops.increment,
+                ops.decrement,
                 retention,
                 timestamp_update,
             )?
             else {
+                if ops.increment > 0 {
+                    return Err(Error::EditUnsupported(
+                        "cannot relocate an undersized object header with multiple hard links",
+                    ));
+                }
                 replacement::require_single_link_for_relocation(&chunks)?;
                 return Err(FormatError::Internal(
                     "surviving decremented header unexpectedly had reference count 1".into(),
@@ -1293,6 +1368,7 @@ impl WriteEngine {
                 &chunks,
                 &base_region,
                 SwitchStage::ObjectAndLink,
+                ops.increment,
                 ops.decrement,
                 retention,
                 timestamp_update,
@@ -1311,6 +1387,7 @@ impl WriteEngine {
                         addr,
                         &chunks,
                         &ops.paths,
+                        ops.increment,
                         ops.decrement,
                         opened,
                         existing_groups,
@@ -1383,6 +1460,7 @@ impl WriteEngine {
                 &chunks,
                 &dry_run,
                 SwitchStage::ObjectAndLink,
+                ops.increment,
                 ops.decrement,
                 retention,
                 timestamp_update,
@@ -1397,6 +1475,7 @@ impl WriteEngine {
                         addr,
                         &chunks,
                         &ops.paths,
+                        ops.increment,
                         ops.decrement,
                         opened,
                         existing_groups,
@@ -1426,6 +1505,7 @@ impl WriteEngine {
                     ensure_attr_info: has_attr_edits,
                     write: final_write,
                     retention,
+                    increment: ops.increment,
                     decrement: ops.decrement,
                     relocate_path,
                     old_dense_spans,
@@ -1461,6 +1541,7 @@ impl WriteEngine {
             require_single_link_for_symbol_table_conversion(
                 &chunks,
                 &group_ops.paths,
+                group_ops.increment,
                 group_ops.decrement,
             )?;
         }
@@ -1563,7 +1644,7 @@ impl WriteEngine {
 
         let needs_link_or_attr_switch = has_link_changes || has_attr_edits;
 
-        if !needs_link_or_attr_switch && group_ops.decrement == 0 {
+        if !needs_link_or_attr_switch && group_ops.increment == 0 && group_ops.decrement == 0 {
             return Ok(Some(None));
         }
 
@@ -1576,17 +1657,17 @@ impl WriteEngine {
                     &chunks,
                     &base_region,
                     switch_stage,
+                    group_ops.increment,
                     group_ops.decrement,
                     AnchorRetention::None,
                     timestamp_update,
                 )?
             } else {
-                let decrement =
-                    NonZeroU32::new(group_ops.decrement).expect("checked nonzero decrement");
-                PreparedHeaderRevision::plan_decrement_only(
+                PreparedHeaderRevision::plan_count_only(
                     &chunks,
                     widths,
-                    decrement,
+                    group_ops.increment,
+                    group_ops.decrement,
                     AnchorRetention::None,
                     timestamp_update,
                 )?
@@ -1611,6 +1692,7 @@ impl WriteEngine {
                         dense_links: false,
                         attrs: None,
                         ensure_attr_info: has_attr_edits,
+                        increment: 0,
                         decrement: 0,
                         old_storage_spans,
                     });
@@ -1619,6 +1701,7 @@ impl WriteEngine {
                         root_addr,
                         &chunks,
                         &group_ops.paths,
+                        group_ops.increment,
                         group_ops.decrement,
                         placement,
                         opened,
@@ -1645,8 +1728,14 @@ impl WriteEngine {
                 .sort_by_key(|(_, _, has_refs)| *has_refs);
             group_ops.added_groups.sort_by(|a, b| a.0.cmp(&b.0));
 
-            let mut adding: Vec<(ObjectPathBuf, LinkNameBuf)> =
-                Vec::with_capacity(group_ops.added_datasets.len() + group_ops.added_groups.len());
+            let mut adding: Vec<(ObjectPathBuf, LinkNameBuf)> = Vec::with_capacity(
+                group_ops.added_copies.len()
+                    + group_ops.added_datasets.len()
+                    + group_ops.added_groups.len(),
+            );
+            for (path, leaf) in group_ops.added_copies {
+                adding.push((path, leaf));
+            }
             for (path, leaf, _) in group_ops.added_datasets {
                 adding.push((path, leaf));
             }
@@ -1725,6 +1814,7 @@ impl WriteEngine {
             &chunks,
             &dry_run,
             switch_stage,
+            group_ops.increment,
             group_ops.decrement,
             AnchorRetention::None,
             timestamp_update,
@@ -1762,6 +1852,7 @@ impl WriteEngine {
                             dense_links,
                             attrs: attrs_need_placement,
                             ensure_attr_info: has_attr_edits,
+                            increment: group_ops.increment,
                             decrement: group_ops.decrement,
                             old_storage_spans,
                         },
@@ -1779,6 +1870,7 @@ impl WriteEngine {
                     dense_links,
                     attrs: attrs_need_placement,
                     ensure_attr_info: has_attr_edits,
+                    increment: 0,
                     decrement: 0,
                     old_storage_spans,
                 });
@@ -1787,6 +1879,7 @@ impl WriteEngine {
                     root_addr,
                     &chunks,
                     &group_ops.paths,
+                    group_ops.increment,
                     group_ops.decrement,
                     placement,
                     opened,
@@ -1931,7 +2024,7 @@ impl WriteEngine {
 
         let mut initial_candidates: Vec<(PhysicalAddress, ObjectPathBuf)> = Vec::new();
         for (&addr, ops) in existing_groups.iter() {
-            if addr == root_addr || ops.decrement > 0 || ops.paths.len() != 1 {
+            if addr == root_addr || ops.increment > 0 || ops.decrement > 0 || ops.paths.len() != 1 {
                 continue;
             }
             let Some(chunks) = ops.cached_chunks.as_ref() else {
@@ -2008,7 +2101,8 @@ impl WriteEngine {
                     break;
                 }
                 if let Some(ops) = existing_groups.get(&parent_addr)
-                    && (ops.decrement > 0
+                    && (ops.increment > 0
+                        || ops.decrement > 0
                         || ops.paths.len() > 1
                         || (ops.paths.len() == 1 && !ops.paths.contains(&parent_path)))
                 {
@@ -2038,6 +2132,7 @@ impl WriteEngine {
         root_addr: PhysicalAddress,
         chunks: &ObjectHeaderChunks,
         paths: &BTreeSet<ObjectPathBuf>,
+        increment: u32,
         decrement: u32,
         placement: Box<ExistingGroupPlacement>,
         opened: &OpenedSource<'_>,
@@ -2048,7 +2143,7 @@ impl WriteEngine {
         relocated_and_dying_addresses: &mut Vec<PhysicalAddress>,
     ) -> Result<Option<Option<PlannedExistingGroup>>, Error> {
         if addr == root_addr {
-            if decrement > 0 {
+            if increment > 0 || decrement > 0 {
                 return Err(Error::EditUnsupported(
                     "cannot relocate an undersized object header with multiple hard links",
                 ));
@@ -2063,6 +2158,7 @@ impl WriteEngine {
             addr,
             chunks,
             paths,
+            increment,
             decrement,
             opened,
             existing_groups,
@@ -2089,6 +2185,7 @@ impl WriteEngine {
         addr: PhysicalAddress,
         chunks: &ObjectHeaderChunks,
         paths: &BTreeSet<ObjectPathBuf>,
+        increment: u32,
         decrement: u32,
         opened: &OpenedSource<'_>,
         existing_groups: &mut BTreeMap<PhysicalAddress, StagedGroupOps<'a>>,
@@ -2097,7 +2194,7 @@ impl WriteEngine {
         removed: &mut Vec<FileRange>,
         relocated_and_dying_addresses: &mut Vec<PhysicalAddress>,
     ) -> Result<Option<ObjectPathBuf>, Error> {
-        if decrement > 0 || paths.len() > 1 {
+        if increment > 0 || decrement > 0 || paths.len() > 1 {
             return Err(Error::EditUnsupported(
                 "cannot relocate an undersized object header with multiple hard links",
             ));
@@ -2598,7 +2695,27 @@ impl WriteEngine {
             }
         }
 
+        for (src, dst) in self.staged.copies() {
+            if src.is_empty() {
+                return Err(Error::EditUnsupported("cannot copy the root group"));
+            }
+            if dst.split_leaf().is_none() {
+                return Err(Error::EditUnsupported("copy destination path is empty"));
+            }
+            if dst.starts_with(src) {
+                return Err(Error::EditUnsupported(
+                    "cannot copy an object into itself or its own subtree",
+                ));
+            }
+        }
+        for (dst, _) in self.staged.cross_copies() {
+            if dst.split_leaf().is_none() {
+                return Err(Error::EditUnsupported("copy destination path is empty"));
+            }
+        }
+
         let mut new_groups: BTreeSet<ObjectPathBuf> = BTreeSet::new();
+        let mut copy_destinations: BTreeSet<ObjectPathBuf> = BTreeSet::new();
         let mut add_targets: Vec<ObjectPathBuf> = Vec::new();
         for path in self.staged.groups() {
             new_groups.insert(path.clone());
@@ -2607,17 +2724,101 @@ impl WriteEngine {
         for (parent, fd) in self.staged.datasets() {
             add_targets.push(parent.join(&fd.name));
         }
+        for (_, dst) in self.staged.copies() {
+            copy_destinations.insert(dst.clone());
+            add_targets.push(dst.clone());
+        }
+        for (dst, _) in self.staged.cross_copies() {
+            copy_destinations.insert(dst.clone());
+            add_targets.push(dst.clone());
+        }
 
         replacement::validate_replacement_conflicts(&self.staged, &new_groups, &add_targets)?;
 
         let superblock = self.context.superblock();
         let widths = self.context.widths();
+        let base = self.context.address_map();
         let mut path_addresses: BTreeMap<ObjectPathBuf, PhysicalAddress> = BTreeMap::new();
         let mut existing_groups: BTreeMap<PhysicalAddress, StagedGroupOps<'a>> = BTreeMap::new();
         let mut existing_non_groups: BTreeMap<PhysicalAddress, StagedObjectOps<'a>> =
             BTreeMap::new();
         let mut new_group_attrs: BTreeMap<ObjectPathBuf, Vec<&'a AttrOp>> = BTreeMap::new();
         let mut write_targets: BTreeSet<ObjectPathBuf> = BTreeSet::new();
+        let mut same_file_copies: Vec<CopyTree> = Vec::with_capacity(self.staged.copies().len());
+        let mut planned_copies: Vec<PlannedCopy> =
+            Vec::with_capacity(self.staged.copies().len() + self.staged.cross_copies().len());
+        let mut stage_3a_increments: BTreeMap<PhysicalAddress, u32> = BTreeMap::new();
+
+        for (src, dst) in self.staged.copies() {
+            let Some((parent, leaf)) = dst.split_leaf() else {
+                return Err(Error::EditUnsupported("copy destination path is empty"));
+            };
+            let src_addr =
+                resolve_cached_path(&mut path_addresses, src, opened, superblock, widths)?;
+            let tree = Self::read_copy_subtree(
+                opened,
+                AccessMode::ReadWrite,
+                ObjectId::new(src_addr),
+                false,
+                widths,
+            )?;
+            if let Some(target) = self.libver_target {
+                tree.check_libver(opened, target)?;
+            }
+            let Some(users) = tree.datatype_users(widths)? else {
+                return Err(Error::EditUnsupported(
+                    "the copy's committed-datatype users cannot be established",
+                ));
+            };
+            for (rel_addr, count) in users.users() {
+                let dt_addr = base.to_physical(rel_addr)?;
+                let delta = u32::try_from(count.get()).map_err(|_overflow| {
+                    Error::EditUnsupported(
+                        "the planned reference count does not fit its stored field",
+                    )
+                })?;
+                let entry = stage_3a_increments.entry(dt_addr).or_insert(0);
+                add_reference_increment(entry, delta)?;
+            }
+            let id = CopyId::SameFile(same_file_copies.len());
+            same_file_copies.push(tree);
+            planned_copies.push(PlannedCopy {
+                parent: parent.clone(),
+                dst: dst.clone(),
+                leaf: leaf.clone(),
+                id,
+            });
+            if !new_groups.contains(&parent) {
+                let parent_addr =
+                    resolve_cached_path(&mut path_addresses, &parent, opened, superblock, widths)?;
+                let entry = existing_groups.entry(parent_addr).or_default();
+                entry.paths.insert(parent);
+                entry.added_copies.push((dst.clone(), leaf));
+            }
+        }
+
+        for (index, (dst, tree)) in self.staged.cross_copies().iter().enumerate() {
+            let Some((parent, leaf)) = dst.split_leaf() else {
+                return Err(Error::EditUnsupported("copy destination path is empty"));
+            };
+            tree.require_foreign_datatype_users_absent()?;
+            if let Some(target) = self.libver_target {
+                tree.check_libver(opened, target)?;
+            }
+            planned_copies.push(PlannedCopy {
+                parent: parent.clone(),
+                dst: dst.clone(),
+                leaf: leaf.clone(),
+                id: CopyId::CrossFile(index),
+            });
+            if !new_groups.contains(&parent) {
+                let parent_addr =
+                    resolve_cached_path(&mut path_addresses, &parent, opened, superblock, widths)?;
+                let entry = existing_groups.entry(parent_addr).or_default();
+                entry.paths.insert(parent);
+                entry.added_copies.push((dst.clone(), leaf));
+            }
+        }
 
         for path in &new_groups {
             let Some((parent, leaf)) = path.split_leaf() else {
@@ -2656,7 +2857,10 @@ impl WriteEngine {
                 resolve_cached_path(&mut path_addresses, &parent, opened, superblock, widths)?;
             let entry = existing_groups.entry(addr).or_default();
             entry.paths.insert(parent);
-            if !new_groups.contains(deleted) && self.staged.dataset_at(deleted).is_none() {
+            if !new_groups.contains(deleted)
+                && self.staged.dataset_at(deleted).is_none()
+                && !copy_destinations.contains(deleted)
+            {
                 entry.has_unreplaced_deletes = true;
             }
             entry.deleted_leaves.push((deleted.clone(), leaf));
@@ -2725,6 +2929,9 @@ impl WriteEngine {
         Ok(GroupedStagedOps {
             new_groups,
             new_group_attrs,
+            same_file_copies,
+            planned_copies,
+            stage_3a_increments,
             add_targets,
             write_targets,
             existing_groups,
@@ -2800,6 +3007,7 @@ fn apply_non_group_object(
                 ensure_attr_info,
                 write,
                 retention,
+                increment,
                 decrement,
                 relocate_path,
                 old_dense_spans,
@@ -2987,6 +3195,7 @@ fn apply_non_group_object(
                     &chunks,
                     &base_region,
                     SwitchStage::ObjectAndLink,
+                    increment,
                     decrement,
                     retention,
                     timestamp_update,
@@ -3028,6 +3237,7 @@ fn apply_existing_group(
                 chunks,
                 region,
                 switch_stage,
+                increment,
                 decrement,
                 old_storage_spans,
             } = finalize_existing_group_region(
@@ -3040,6 +3250,7 @@ fn apply_existing_group(
                 &chunks,
                 &region,
                 switch_stage,
+                increment,
                 decrement,
                 AnchorRetention::None,
                 timestamp_update,
@@ -3060,6 +3271,7 @@ fn apply_existing_group(
                 chunks,
                 region,
                 switch_stage: _,
+                increment: _,
                 decrement: _,
                 old_storage_spans,
             } = finalize_existing_group_region(
@@ -3089,6 +3301,7 @@ fn apply_existing_group(
                 chunks,
                 region,
                 switch_stage: _,
+                increment: _,
                 decrement: _,
                 old_storage_spans,
             } = finalize_existing_group_region(
@@ -3160,6 +3373,7 @@ fn finalize_existing_group_region(
         dense_links,
         attrs,
         ensure_attr_info,
+        increment,
         decrement,
         old_storage_spans,
     } = placement;
@@ -3205,6 +3419,7 @@ fn finalize_existing_group_region(
         chunks,
         region,
         switch_stage,
+        increment,
         decrement,
         old_storage_spans,
     })
@@ -3353,16 +3568,24 @@ fn placeholder_dense_attribute_info(
     )
 }
 
+fn add_reference_increment(target: &mut u32, delta: u32) -> Result<(), Error> {
+    *target = target.checked_add(delta).ok_or(Error::EditUnsupported(
+        "the planned reference count does not fit its stored field",
+    ))?;
+    Ok(())
+}
+
 fn require_single_link_for_symbol_table_conversion(
     chunks: &ObjectHeaderChunks,
     paths: &BTreeSet<ObjectPathBuf>,
+    increment: u32,
     decrement: u32,
 ) -> Result<(), Error> {
     let stored = chunks.reference_count()?;
     if stored == 0 {
         return Err(V2ReferenceCountError::ZeroStoredCount.into());
     }
-    if stored > 1 || paths.len() > 1 || decrement > 0 {
+    if stored > 1 || paths.len() > 1 || increment > 0 || decrement > 0 {
         return Err(Error::EditUnsupported(
             "cannot convert a symbol-table group with multiple hard links",
         ));

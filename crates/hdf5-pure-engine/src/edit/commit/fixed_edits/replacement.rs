@@ -64,6 +64,31 @@ pub(super) fn validate_replacement_conflicts(
                     }
                 }
             }
+            for dst in staged
+                .copies()
+                .iter()
+                .map(|(_, dst)| dst)
+                .chain(staged.cross_copies().iter().map(|(dst, _)| dst))
+            {
+                for len in 1..dst.len() {
+                    let ancestor = dst.prefix(len);
+                    if ancestor.starts_with(deleted) && !new_groups.contains(&ancestor) {
+                        return Err(Error::EditUnsupported(
+                            "a staged edit names a group at or under a replaced path that this \
+                             commit does not itself create; create it in the same commit, or use \
+                             separate commits",
+                        ));
+                    }
+                }
+            }
+            for (src, _) in staged.copies() {
+                if src.starts_with(deleted) {
+                    return Err(Error::EditUnsupported(
+                        "a copy in this commit reads from a path the same commit replaces; use \
+                         separate commits",
+                    ));
+                }
+            }
         }
         for added in add_targets {
             if recreated && added.starts_with(deleted) {
