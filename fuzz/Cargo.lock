@@ -111,7 +111,7 @@ version = "0.48.0"
 
 [[package]]
 name = "hdf5-pure-data"
-version = "0.0.0"
+version = "0.48.0"
 dependencies = [
  "hdf5-pure-core",
  "hdf5-pure-filter",
@@ -121,7 +121,7 @@ dependencies = [
 
 [[package]]
 name = "hdf5-pure-engine"
-version = "0.0.0"
+version = "0.48.0"
 dependencies = [
  "hdf5-pure-core",
  "hdf5-pure-data",
@@ -151,7 +151,7 @@ dependencies = [
 
 [[package]]
 name = "hdf5-pure-fs"
-version = "0.0.0"
+version = "0.48.0"
 dependencies = [
  "hdf5-pure-core",
  "hdf5-pure-io",
@@ -170,14 +170,14 @@ dependencies = [
 
 [[package]]
 name = "hdf5-pure-io"
-version = "0.0.0"
+version = "0.48.0"
 dependencies = [
  "hdf5-pure-core",
 ]
 
 [[package]]
 name = "hdf5-pure-mat"
-version = "0.0.0"
+version = "0.48.0"
 dependencies = [
  "hdf5-pure-core",
  "hdf5-pure-engine",
@@ -185,7 +185,7 @@ dependencies = [
 
 [[package]]
 name = "hdf5-pure-metadata"
-version = "0.0.0"
+version = "0.48.0"
 dependencies = [
  "hdf5-pure-core",
  "hdf5-pure-filter",
