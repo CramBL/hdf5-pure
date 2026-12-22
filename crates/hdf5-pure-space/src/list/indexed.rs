@@ -32,6 +32,16 @@ impl IndexedFlatSpace {
         }
     }
 
+    pub fn peek_request(&mut self, request: ReservationRequest) -> Option<Extent> {
+        if let Some(phase) = request.sector_phase() {
+            self.indexed
+                .find_single_sector(request.size(), phase)
+                .map(|(_, allocation)| allocation)
+        } else {
+            self.indexed.find(request.size())
+        }
+    }
+
     /// Reserves `request.size()` bytes from the best-fitting tracked extent, selecting by
     /// single-sector capacity when requested.
     pub fn allocate_request(&mut self, request: ReservationRequest) -> Option<Extent> {
@@ -239,15 +249,22 @@ impl IndexedRegions {
         }
     }
 
-    fn allocate(&mut self, size: NonZeroByteLength) -> Option<Extent> {
+    fn find(&self, size: NonZeroByteLength) -> Option<Extent> {
         let &(_, start) = self
             .sizes
             .range((size.length(), RelativeAddress::new(0))..)
             .next()?;
-        let region = self.remove(start);
+        let region = self.regions[&start];
         // The size index selects a nonempty extent at least as long as the request.
-        let allocation = Extent::new(region.start(), size.length())
-            .expect("the allocation fits inside the indexed extent");
+        Some(
+            Extent::new(region.start(), size.length())
+                .expect("the allocation fits inside the indexed extent"),
+        )
+    }
+
+    fn allocate(&mut self, size: NonZeroByteLength) -> Option<Extent> {
+        let allocation = self.find(size)?;
+        let region = self.remove(allocation.start());
         if let Some(remainder) = Extent::between(allocation.end(), region.end()) {
             self.insert(remainder);
         }
@@ -259,11 +276,11 @@ impl IndexedRegions {
         Some(allocation)
     }
 
-    fn allocate_single_sector(
+    fn find_single_sector(
         &mut self,
         size: NonZeroByteLength,
         phase: SectorPhase,
-    ) -> Option<Extent> {
+    ) -> Option<(Extent, Extent)> {
         debug_assert!(
             self.alignment.is_none(),
             "flat single-sector allocation runs only on unpaged free lists"
@@ -275,6 +292,15 @@ impl IndexedRegions {
         let region = self.regions.get(&start).copied()?;
         let alloc_start = phase.align_up(region.start(), size.get()).ok()?;
         let allocation = Extent::new(alloc_start, size.length())?;
+        Some((region, allocation))
+    }
+
+    fn allocate_single_sector(
+        &mut self,
+        size: NonZeroByteLength,
+        phase: SectorPhase,
+    ) -> Option<Extent> {
+        let (region, allocation) = self.find_single_sector(size, phase)?;
         self.take_from(region, allocation);
         Some(allocation)
     }
@@ -688,6 +714,11 @@ mod tests {
         )
         .for_block()
         .within_physical_sector(BaseAddress::ZERO);
+        assert_eq!(space.peek_request(req), Some(extent(1_024, 48)));
+        assert_eq!(
+            space.reusable_sections().collect::<Vec<_>>(),
+            [extent(480, 64), extent(1_000, 80), extent(2_000, 200)]
+        );
         assert_eq!(space.allocate_request(req), Some(extent(1_024, 48)));
         assert_eq!(
             space.reusable_sections().collect::<Vec<_>>(),
@@ -698,5 +729,12 @@ mod tests {
                 extent(2_000, 200),
             ]
         );
+
+        let large_req = ReservationRequest::new(
+            NonZeroByteLength::new(150).unwrap(),
+            AllocationClass::Metadata,
+        );
+        assert_eq!(space.peek_request(large_req), Some(extent(2_000, 150)));
+        assert_eq!(space.allocate_request(large_req), Some(extent(2_000, 150)));
     }
 }
