@@ -764,7 +764,7 @@ fn finite_index_locate_and_append_skips_unrelated_dataset_bytes(
     .unwrap();
     let other_walk =
         walk_v2_object_header(&store, PhysicalAddress::new(other_header), store.widths()).unwrap();
-    let other_header_range = other_walk.chunks[0];
+    let other_header_range = other_walk.chunks.root();
     let file = File::from_bytes(store.data.clone()).unwrap();
     let crate::Layout::Contiguous {
         storage: crate::ContiguousStorage::Allocated(other_data_addr),
