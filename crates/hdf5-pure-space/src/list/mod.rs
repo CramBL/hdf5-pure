@@ -747,6 +747,59 @@ impl FreeList {
         }
     }
 
+    pub(crate) fn extent_ending_at(&self, end: RelativeAddress) -> Option<Extent> {
+        let index = self
+            .regions
+            .binary_search_by_key(&end, |region| region.end())
+            .ok()?;
+        Some(self.regions[index])
+    }
+
+    pub(crate) fn truncate_above(&mut self, eoa: RelativeAddress) {
+        while let Some(last) = self.regions.last().copied() {
+            if last.end() <= eoa {
+                break;
+            }
+            if last.start() >= eoa {
+                self.subtract_bytes(last.len());
+                self.regions.pop();
+            } else {
+                let removed = Extent::between(eoa, last.end())
+                    .expect("eoa lies strictly inside the trailing extent");
+                self.subtract_bytes(removed.len());
+                let kept = Extent::between(last.start(), eoa)
+                    .expect("eoa lies strictly above the trailing extent start");
+                *self.regions.last_mut().expect("non-empty regions") = kept;
+                break;
+            }
+        }
+    }
+
+    pub(crate) fn retain_from(&mut self, min_start: RelativeAddress) {
+        let drop_count = self
+            .regions
+            .partition_point(|region| region.start() < min_start);
+        if drop_count == 0 {
+            return;
+        }
+        let mut total_bytes = self.total_bytes;
+        for region in self.regions.drain(..drop_count) {
+            debug_assert!(
+                region.end() <= min_start,
+                "retained boundary must not split a dropped tail extent"
+            );
+            total_bytes = total_bytes
+                .checked_sub(region.len())
+                .expect("removed bytes are included in the cached total");
+        }
+        self.total_bytes = total_bytes;
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.regions.clear();
+        self.total_bytes = ByteLength::new(0);
+    }
+
     /// Returns `true` if a region adjoins `extent`.
     ///
     /// Performs one or two binary searches, stopping after a matching end address. The query
@@ -1520,6 +1573,69 @@ mod tests {
         assert_eq!(free.overlapping(query), expected);
         assert_eq!(free.overlaps(query), expected.is_some());
         assert_eq!(FreeList::new().overlapping(query), None);
+    }
+
+    #[rstest]
+    #[case::empty(&[], 120, None)]
+    #[case::exact_first(&[(100, 20), (200, 30)], 120, Some((100, 20)))]
+    #[case::exact_second(&[(100, 20), (200, 30)], 230, Some((200, 30)))]
+    #[case::interior_offset(&[(100, 20), (200, 30)], 110, None)]
+    #[case::gap(&[(100, 20), (200, 30)], 150, None)]
+    #[case::past_end(&[(100, 20), (200, 30)], 300, None)]
+    fn extent_ending_at_matches_exact_region_end(
+        #[case] initial: &[(u64, u64)],
+        #[case] end: u64,
+        #[case] expected: Option<(u64, u64)>,
+    ) {
+        let make = |s, l| Extent::new(RelativeAddress::new(s), ByteLength::new(l)).unwrap();
+        let free = FreeList::from_sorted(initial.iter().map(|&(s, l)| make(s, l))).unwrap();
+        assert_eq!(
+            free.extent_ending_at(RelativeAddress::new(end)),
+            expected.map(|(s, l)| make(s, l))
+        );
+    }
+
+    #[rstest]
+    #[case::above_all(&[(100, 20), (200, 30)], 300, &[(100, 20), (200, 30)], 50)]
+    #[case::exact_end(&[(100, 20), (200, 30)], 230, &[(100, 20), (200, 30)], 50)]
+    #[case::splits_last(&[(100, 20), (200, 30)], 215, &[(100, 20), (200, 15)], 35)]
+    #[case::drops_last(&[(100, 20), (200, 30)], 200, &[(100, 20)], 20)]
+    #[case::gap_drops_last(&[(100, 20), (200, 30)], 150, &[(100, 20)], 20)]
+    #[case::splits_first(&[(100, 20), (200, 30)], 110, &[(100, 10)], 10)]
+    #[case::drops_all(&[(100, 20), (200, 30)], 100, &[], 0)]
+    #[case::below_all(&[(100, 20), (200, 30)], 50, &[], 0)]
+    fn truncate_above_drops_and_trims_trailing_regions(
+        #[case] initial: &[(u64, u64)],
+        #[case] eoa: u64,
+        #[case] remaining: &[(u64, u64)],
+        #[case] total: u64,
+    ) {
+        let make = |s, l| Extent::new(RelativeAddress::new(s), ByteLength::new(l)).unwrap();
+        let mut free = FreeList::from_sorted(initial.iter().map(|&(s, l)| make(s, l))).unwrap();
+        free.truncate_above(RelativeAddress::new(eoa));
+        assert_eq!(regions(&free), remaining);
+        assert_eq!(free.total_bytes(), ByteLength::new(total));
+    }
+
+    #[rstest]
+    #[case::keep_all(&[(100, 20), (200, 30)], 100, &[(100, 20), (200, 30)], 50)]
+    #[case::drop_first(&[(100, 20), (200, 30)], 150, &[(200, 30)], 30)]
+    #[case::exact_second(&[(100, 20), (200, 30)], 200, &[(200, 30)], 30)]
+    #[case::drop_all(&[(100, 20), (200, 30)], 230, &[], 0)]
+    fn retain_from_drops_preceding_regions_and_clear_empties_list(
+        #[case] initial: &[(u64, u64)],
+        #[case] min_start: u64,
+        #[case] remaining: &[(u64, u64)],
+        #[case] total: u64,
+    ) {
+        let make = |s, l| Extent::new(RelativeAddress::new(s), ByteLength::new(l)).unwrap();
+        let mut free = FreeList::from_sorted(initial.iter().map(|&(s, l)| make(s, l))).unwrap();
+        free.retain_from(RelativeAddress::new(min_start));
+        assert_eq!(regions(&free), remaining);
+        assert_eq!(free.total_bytes(), ByteLength::new(total));
+        free.clear();
+        assert_eq!(regions(&free), &[]);
+        assert_eq!(free.total_bytes(), ByteLength::new(0));
     }
 
     const THRESHOLD: u64 = 64;
