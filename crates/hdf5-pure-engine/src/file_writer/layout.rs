@@ -9,6 +9,7 @@ use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::FreeSection;
+use hdf5_pure_format::__private::HeaderTailSectorPlan;
 use hdf5_pure_format::__private::Narrow;
 use hdf5_pure_format::__private::SectionInfoCounts;
 use hdf5_pure_format::__private::write;
@@ -85,6 +86,7 @@ impl Allocation {
 /// Dense attribute and link storage include their heaps and indexes.
 pub(super) struct ObjectMeasure {
     pub(super) header: ByteLength,
+    pub(super) header_tail: Option<HeaderTailSectorPlan>,
     pub(super) attributes: Option<ByteLength>,
     pub(super) links: Option<ByteLength>,
 }
@@ -101,11 +103,25 @@ impl ObjectMeasure {
     ) -> Result<ObjectAllocation, FormatError> {
         let Self {
             header,
+            header_tail,
             attributes,
             links,
         } = self;
-        let header =
-            Allocation::reserve_in_physical_sector(allocation, header, AllocationClass::Metadata)?;
+        let (header, header_nil_padding) = match header_tail {
+            Some(tail) => {
+                let (address, nil_padding, length) =
+                    allocation.reserve_header_with_sector_tail(tail)?;
+                (Allocation { address, length }, nil_padding)
+            }
+            None => (
+                Allocation::reserve_in_physical_sector(
+                    allocation,
+                    header,
+                    AllocationClass::Metadata,
+                )?,
+                0,
+            ),
+        };
         let attributes = attributes
             .map(|length| Allocation::reserve(allocation, length, AllocationClass::Metadata))
             .transpose()?;
@@ -114,6 +130,7 @@ impl ObjectMeasure {
             .transpose()?;
         Ok(ObjectAllocation {
             header,
+            header_nil_padding,
             attributes,
             links,
         })
@@ -123,6 +140,7 @@ impl ObjectMeasure {
 /// Stored reservations for one object's header and optional dense storage.
 pub(super) struct ObjectAllocation {
     pub(super) header: Allocation,
+    pub(super) header_nil_padding: usize,
     pub(super) attributes: Option<Allocation>,
     pub(super) links: Option<Allocation>,
 }
@@ -1256,6 +1274,7 @@ mod tests {
         let mut allocation = FileAllocation::new(RelativeAddress::new(48), aggregated, None);
         let placed = ObjectMeasure {
             header: ByteLength::new(80),
+            header_tail: None,
             attributes: Some(ByteLength::new(24)),
             links: Some(ByteLength::new(64)),
         }
@@ -1263,10 +1282,12 @@ mod tests {
         .unwrap();
         let super::ObjectAllocation {
             header,
+            header_nil_padding,
             attributes,
             links,
         } = placed;
         assert_eq!(header, span(48, 80));
+        assert_eq!(header_nil_padding, 0);
         assert_eq!(attributes, Some(span(128, 24)));
         assert_eq!(links, Some(span(152, 64)));
     }

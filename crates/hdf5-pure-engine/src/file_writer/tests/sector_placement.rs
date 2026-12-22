@@ -4,9 +4,12 @@ use std::path::Path;
 use hdf5_pure_core::__private::PHYSICAL_SECTOR_SIZE;
 use hdf5_pure_core::{
     AttrValue, CharacterSet, Datatype, FileSpacePageSize, FileSpaceSettings, FileSpaceStrategy,
-    LengthWidth, OffsetWidth, PhysicalAddress, StringPadding, StringType, UserblockSize,
+    LengthWidth, MaxExtent, MessageType as CoreMessageType, OffsetWidth, PhysicalAddress,
+    StringPadding, StringType, UserblockSize,
 };
-use hdf5_pure_format::__private::{AccessMode, FormatWidths, ObjectHeaderContinuedChunkZero};
+use hdf5_pure_format::__private::{
+    AccessMode, DataspaceRecord, FormatWidths, ObjectHeaderContinuedChunkZero,
+};
 use hdf5_pure_metadata::__private::group::v2 as group_v2;
 use hdf5_pure_metadata::__private::{AddressMap, PhysicalBytes};
 use rstest::rstest;
@@ -608,7 +611,6 @@ fn assert_all_bytes_classified(path: &Path, page_size: Option<u64>, committed_pa
     let widths = file.widths();
     let address_map = AddressMap::from_effective_base(file.superblock().base_address());
     let source = BytesSource::new(&bytes);
-    let report = file.persisted_free_sections().unwrap().unwrap();
     let mut unknown = Vec::new();
     for &committed_path in committed_paths {
         let phys = resolve_object_address(&file, &bytes, committed_path);
@@ -616,7 +618,9 @@ fn assert_all_bytes_classified(path: &Path, page_size: Option<u64>, committed_pa
             unknown.push((chunk.span.start().get(), chunk.span.length()));
         }
     }
-    if let Some(page) = page_size {
+    if let Some(page) = page_size
+        && let Some(report) = file.persisted_free_sections().unwrap()
+    {
         for manager in report
             .managers()
             .iter()
@@ -655,4 +659,262 @@ fn assert_all_bytes_classified(path: &Path, page_size: Option<u64>, committed_pa
     file.close().unwrap();
     let engine = WriteEngine::open_with_locking(path, FileLocking::Enabled).unwrap();
     engine.storage_snapshot().assert_classified(&expected);
+}
+
+fn inspect_chunk_zero_messages_and_dataspace_tail(
+    path: &Path,
+    dataset_path: &str,
+) -> (Vec<CoreMessageType>, u64, u64, u64) {
+    let bytes = std::fs::read(path).unwrap();
+    let file = File::open(path).unwrap();
+    let widths = file.widths();
+    let address_map = AddressMap::from_effective_base(file.superblock().base_address());
+    let source = BytesSource::new(&bytes);
+    let phys = resolve_object_address(&file, &bytes, dataset_path);
+    let chunks = object_header::read_oh_chunks(&source, phys, address_map, widths).unwrap();
+    assert_eq!(
+        chunks.len(),
+        1,
+        "expected single chunk for {dataset_path:?}"
+    );
+    let root = &chunks[0];
+    let (region, mut position) = root.message_region();
+    let mut types = Vec::new();
+    let mut dataspace_dim_phys = None;
+    while let Some(record) = root.next_record(position).unwrap() {
+        let range = record.range();
+        position = range.end;
+        let msg_type = record.msg_type();
+        if msg_type == CoreMessageType::DATASPACE {
+            let parsed =
+                DataspaceRecord::decode(record.body_with_origin(), widths.lengths).unwrap();
+            let dim_offset = parsed.dimension_fields().start as u64;
+            let body_start_in_chunk =
+                root.span.length() - 4 - region.len() as u64 + record.body_range().start as u64;
+            dataspace_dim_phys = Some(root.span.start().get() + body_start_in_chunk + dim_offset);
+        }
+        types.push(msg_type);
+    }
+    let chunk_end = root.span.end().get();
+    let chunk_len = root.span.length();
+    file.close().unwrap();
+    (types, dataspace_dim_phys.unwrap(), chunk_end, chunk_len)
+}
+
+fn write_extensible_dataset_suite(
+    path: &Path,
+    settings: FileSpaceSettings,
+    userblock: u64,
+    extra_attr_len: usize,
+) {
+    let mut builder = FileBuilder::new();
+    if userblock != 0 {
+        let properties =
+            FileCreateProperties::new().with_userblock(UserblockSize::try_from(userblock).unwrap());
+        builder.with_create_properties(properties);
+    }
+    builder
+        .with_libver_bounds(LibVer::V110, LibVer::V114)
+        .with_file_space_settings(settings);
+    let attr_payload = "x".repeat(extra_attr_len);
+    let unlimited = builder.create_dataset("unlimited");
+    unlimited
+        .with_data::<f64>(&[1.0, 2.0, 3.0, 4.0])
+        .with_chunks(&[4])
+        .with_maxshape(&[MaxExtent::unlimited()]);
+    for idx in 0..6 {
+        unlimited.set_attr(
+            &format!("meta_{idx}"),
+            AttrValue::String(format!("v{idx}_{attr_payload}")),
+        );
+    }
+    let finite = builder.create_dataset("finite");
+    finite
+        .with_data::<i32>(&[10, 20, 30, 40])
+        .with_chunks(&[4])
+        .with_maxshape(&[MaxExtent::fixed(32).unwrap()]);
+    for idx in 0..6 {
+        finite.set_attr(
+            &format!("meta_{idx}"),
+            AttrValue::String(format!("f{idx}_{attr_payload}")),
+        );
+    }
+    let single_chunk = builder.create_dataset("single_chunk");
+    single_chunk
+        .with_data::<u32>(&[7, 8])
+        .with_chunks(&[8])
+        .with_maxshape(&[MaxExtent::fixed(8).unwrap()]);
+    for idx in 0..6 {
+        single_chunk.set_attr(
+            &format!("meta_{idx}"),
+            AttrValue::String(format!("s{idx}_{attr_payload}")),
+        );
+    }
+    builder
+        .create_dataset("fixed_chunked")
+        .with_data::<i32>(&[1, 2, 3, 4])
+        .with_chunks(&[2])
+        .set_attr("tag", AttrValue::String("fixed".into()));
+    builder
+        .create_dataset("contiguous")
+        .with_data::<i32>(&[5, 6, 7, 8])
+        .set_attr("tag", AttrValue::String("contig".into()));
+    builder.write(path).unwrap();
+}
+
+#[rstest]
+#[case::none_ub0(FileSpaceSettings::none(), 0)]
+#[case::none_ub512(FileSpaceSettings::none(), 512)]
+#[case::none_ub4096(FileSpaceSettings::none(), 4_096)]
+#[case::aggr_ub0(FileSpaceSettings::aggr(), 0)]
+#[case::aggr_ub512(FileSpaceSettings::aggr(), 512)]
+#[case::fsm_aggr_nonpersistent(FileSpaceSettings::fsm_aggr().with_persistence(false).build(), 0)]
+#[case::fsm_aggr_persistent_t1(
+    FileSpaceSettings::fsm_aggr()
+        .with_persistence(true)
+        .with_threshold(1)
+        .build(),
+    0
+)]
+#[case::fsm_aggr_persistent_ub4096(
+    FileSpaceSettings::fsm_aggr()
+        .with_persistence(true)
+        .with_threshold(1)
+        .build(),
+    4_096
+)]
+#[case::page_512_persistent(
+    FileSpaceSettings::page()
+        .with_persistence(true)
+        .with_page_size(FileSpacePageSize::try_from(512).unwrap())
+        .build(),
+    0
+)]
+#[case::page_512_ub512(
+    FileSpaceSettings::page()
+        .with_persistence(true)
+        .with_page_size(FileSpacePageSize::try_from(512).unwrap())
+        .build(),
+    512
+)]
+#[case::page_600_persistent(
+    FileSpaceSettings::page()
+        .with_persistence(true)
+        .with_page_size(FileSpacePageSize::try_from(600).unwrap())
+        .build(),
+    0
+)]
+#[case::page_4096_nonpersistent(
+    FileSpaceSettings::page()
+        .with_persistence(false)
+        .with_page_size(FileSpacePageSize::DEFAULT)
+        .build(),
+    4_096
+)]
+#[case::page_4096_persistent(
+    FileSpaceSettings::page()
+        .with_persistence(true)
+        .with_threshold(1)
+        .with_page_size(FileSpacePageSize::DEFAULT)
+        .build(),
+    0
+)]
+fn file_builder_places_extensible_dataspace_last_with_single_sector_tail(
+    #[case] settings: FileSpaceSettings,
+    #[case] userblock: u64,
+    #[values(8, 90, 145, 650)] extra_attr_len: usize,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("extensible_tail.h5");
+    write_extensible_dataset_suite(&path, settings, userblock, extra_attr_len);
+
+    for name in ["unlimited", "finite", "single_chunk"] {
+        let (types, dim_start, chunk_end, chunk_len) =
+            inspect_chunk_zero_messages_and_dataspace_tail(&path, name);
+        assert_eq!(
+            types.last().copied(),
+            Some(CoreMessageType::DATASPACE),
+            "{name} (extra_attr_len={extra_attr_len}) must place DATASPACE last: {types:?}"
+        );
+        assert_eq!(
+            dim_start / PHYSICAL_SECTOR_SIZE,
+            (chunk_end - 1) / PHYSICAL_SECTOR_SIZE,
+            "{name} (extra_attr_len={extra_attr_len}, chunk_len={chunk_len}) publish range \
+             [{dim_start}..{chunk_end}) straddles a 512-byte physical sector"
+        );
+        if extra_attr_len >= 90 {
+            assert!(chunk_len > PHYSICAL_SECTOR_SIZE, "expected >512 B chunk 0");
+        }
+    }
+
+    for name in ["fixed_chunked", "contiguous"] {
+        let (types, _, _, _) = inspect_chunk_zero_messages_and_dataspace_tail(&path, name);
+        assert_eq!(
+            types.get(1).copied(),
+            Some(CoreMessageType::DATASPACE),
+            "non-extensible {name} must preserve DATASPACE at index 1: {types:?}"
+        );
+    }
+
+    if settings.persist() {
+        let page_size =
+            (settings.strategy() == FileSpaceStrategy::Page).then(|| settings.page_size().get());
+        assert_all_bytes_classified(&path, page_size, &[]);
+    }
+}
+
+#[rstest]
+#[case::none(FileSpaceSettings::none())]
+#[case::aggr(FileSpaceSettings::aggr())]
+#[case::fsm_aggr(FileSpaceSettings::fsm_aggr().with_persistence(true).with_threshold(1).build())]
+#[case::page_512(
+    FileSpaceSettings::page()
+        .with_persistence(true)
+        .with_page_size(FileSpacePageSize::try_from(512).unwrap())
+        .build()
+)]
+#[case::page_600(
+    FileSpaceSettings::page()
+        .with_persistence(true)
+        .with_page_size(FileSpacePageSize::try_from(600).unwrap())
+        .build()
+)]
+#[case::page_4096(FileSpaceSettings::page().with_persistence(true).build())]
+fn repack_places_extensible_dataspace_last_with_single_sector_tail(
+    #[case] settings: FileSpaceSettings,
+    #[values(8, 145)] extra_attr_len: usize,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("source.h5");
+    let repacked = dir.path().join("repacked.h5");
+    write_extensible_dataset_suite(&source, FileSpaceSettings::none(), 0, extra_attr_len);
+
+    repack::repack(
+        &source,
+        &repacked,
+        &RepackOptions::new().with_file_space_settings(settings),
+    )
+    .unwrap();
+
+    for name in ["unlimited", "finite", "single_chunk"] {
+        let (types, dim_start, chunk_end, chunk_len) =
+            inspect_chunk_zero_messages_and_dataspace_tail(&repacked, name);
+        assert_eq!(
+            types.last().copied(),
+            Some(CoreMessageType::DATASPACE),
+            "repacked {name} must place DATASPACE last: {types:?}"
+        );
+        assert_eq!(
+            dim_start / PHYSICAL_SECTOR_SIZE,
+            (chunk_end - 1) / PHYSICAL_SECTOR_SIZE,
+            "repacked {name} (chunk_len={chunk_len}) publish range [{dim_start}..{chunk_end}) \
+             straddles a 512-byte physical sector"
+        );
+    }
+
+    if settings.persist() {
+        let page_size =
+            (settings.strategy() == FileSpaceStrategy::Page).then(|| settings.page_size().get());
+        assert_all_bytes_classified(&repacked, page_size, &[]);
+    }
 }

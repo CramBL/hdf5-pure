@@ -18,6 +18,7 @@ use hdf5_pure_format::__private::AttributeInfoMessage;
 use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_format::__private::DatatypeLocation;
 use hdf5_pure_format::__private::FormatWidths;
+use hdf5_pure_format::__private::HeaderTailSectorPlan;
 use hdf5_pure_format::__private::IndexSlots;
 use hdf5_pure_format::__private::Narrow;
 use hdf5_pure_format::__private::write;
@@ -347,7 +348,7 @@ impl PreparedDataset {
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`Self::build_header`].
+    /// Returns the errors of [`Self::build_header_with_nil_padding`].
     fn measure_prepared(
         &self,
         data_address: RelativeAddress,
@@ -357,10 +358,59 @@ impl PreparedDataset {
         libver: LibVer,
         header: HeaderOptions<'_>,
     ) -> Result<DatasetMeasure, FormatError> {
-        let header_len = self
-            .build_header(data_address, messages, dense_attr_info, libver, header)?
-            .len();
-        Ok(DatasetMeasure { header_len, data })
+        let (header_len, header_tail) =
+            self.measure_header(data_address, messages, dense_attr_info, libver, header)?;
+        Ok(DatasetMeasure {
+            header_len,
+            header_tail,
+            data,
+        })
+    }
+
+    fn measure_header(
+        &self,
+        data_address: RelativeAddress,
+        chunked_messages: Option<(write::DataLayout<'_>, Option<&[u8]>)>,
+        dense_attr_info: Option<&AttributeInfoMessage>,
+        libver: LibVer,
+        header: HeaderOptions<'_>,
+    ) -> Result<(usize, Option<HeaderTailSectorPlan>), FormatError> {
+        match chunked_messages {
+            Some((layout, pipeline)) => {
+                let draft = super::DatasetHeaderDraft::new(
+                    &self.dt,
+                    &self.dt_location,
+                    &self.ds,
+                    layout,
+                    pipeline,
+                    &self.attrs,
+                    dense_attr_info,
+                    self.fill_time,
+                    self.fill.as_ref().map(PreparedFill::as_bytes),
+                    header,
+                )?;
+                let len = draft.continuation_capable_len(header.widths)?;
+                let tail = draft.tail_sector_plan(header.widths)?;
+                Ok((len, tail))
+            }
+            None => Ok((
+                super::build_dataset_oh(
+                    &self.dt,
+                    &self.dt_location,
+                    &self.ds,
+                    data_address,
+                    self.declared_contiguous_len,
+                    &self.attrs,
+                    dense_attr_info,
+                    self.fill_time,
+                    self.fill.as_ref().map(PreparedFill::as_bytes),
+                    libver,
+                    header,
+                )?
+                .len(),
+                None,
+            )),
+        }
     }
 
     /// Serializes the dataset's header from prepared metadata and storage messages.
@@ -374,13 +424,14 @@ impl PreparedDataset {
     /// Returns [`FormatError::AttributeFieldTooLong`] if a compact attribute field exceeds its
     /// encoded width, or [`FormatError::ObjectHeaderMessageTooLarge`] if a header message
     /// exceeds the encoded size limit. Propagates fill-value and layout serialization errors.
-    pub(super) fn build_header(
+    pub(super) fn build_header_with_nil_padding(
         &self,
         data_address: RelativeAddress,
         chunked_messages: Option<(write::DataLayout<'_>, Option<&[u8]>)>,
         dense_attr_info: Option<&AttributeInfoMessage>,
         libver: LibVer,
         header: HeaderOptions<'_>,
+        nil_padding: usize,
     ) -> Result<Vec<u8>, FormatError> {
         match chunked_messages {
             Some((layout, pipeline)) => super::build_chunked_dataset_oh(
@@ -394,6 +445,7 @@ impl PreparedDataset {
                 self.fill_time,
                 self.fill.as_ref().map(PreparedFill::as_bytes),
                 header,
+                nil_padding,
             ),
             None => super::build_dataset_oh(
                 &self.dt,
@@ -776,6 +828,7 @@ enum PreparedChunkStorage<'a> {
 /// Header length and storage geometry for reserving a dataset's file regions.
 pub(super) struct DatasetMeasure {
     pub(super) header_len: usize,
+    pub(super) header_tail: Option<HeaderTailSectorPlan>,
     /// Payload length and array geometry, or a zero-length placeholder for unresolved chunked
     /// object references.
     pub(super) data: DataMeasure,

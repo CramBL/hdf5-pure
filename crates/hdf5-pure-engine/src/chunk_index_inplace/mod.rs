@@ -4762,9 +4762,9 @@ mod tests {
                 .collect::<Vec<_>>(),
             [
                 MessageType::DATATYPE,
-                MessageType::DATASPACE,
                 MessageType::FILL_VALUE,
                 MessageType::DATA_LAYOUT,
+                MessageType::DATASPACE,
             ]
             .map(|msg_type| (msg_type, messages_end))
         );
