@@ -364,15 +364,55 @@ def previous_release_baseline(tags, version):
     return previous
 
 
+MARKDOWN_BLOCK_START = re.compile(r"(#|[-*+] |>|```|\||\d+\. |\[[^\]]+\]: )")
+
+
+def unwrap_markdown(text):
+    """`text` with each paragraph and list item on one line.
+
+    GitHub renders every newline in a release body as a line break, where a
+    Markdown file joins wrapped lines, so the wrapped changelog would break
+    each entry mid-sentence. A line joins the one before it unless either is
+    blank, the one before is a heading, the line opens a block such as a list
+    item, or it is inside a fenced code block. Runs of blank lines collapse to
+    one.
+    """
+    lines = []
+    fenced = False
+    for line in text.splitlines():
+        body = line.lstrip()
+        if body.startswith("```"):
+            fenced = not fenced
+            lines.append(line)
+            continue
+        continues = (
+            not fenced
+            and body
+            and lines
+            and lines[-1].strip()
+            and not lines[-1].lstrip().startswith("#")
+            and not MARKDOWN_BLOCK_START.match(body)
+        )
+        if continues:
+            lines[-1] = f"{lines[-1].rstrip()} {body}"
+        else:
+            lines.append(line)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip("\n") + "\n"
+
+
 def release_notes(version):
+    """The GitHub release body: the version's changelog section, opened by a
+    candidate notice for a candidate, with its lines unwrapped."""
     changelog = CHANGELOG.read_text()
     if version.is_rc:
-        return (
+        notes = (
             f"Release candidate v{version}. "
             "The changelog stays under [Unreleased] until the final release.\n\n"
             + changelog_section(changelog, "Unreleased")
         )
-    return changelog_section(changelog, str(version))
+    else:
+        notes = changelog_section(changelog, str(version))
+    return unwrap_markdown(notes)
 
 
 def prepare(args):
