@@ -2,15 +2,170 @@
 
 All notable changes to this crate are documented here.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this crate follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html) under Cargo's pre-1.0 conventions: a `0.x.0` bump may be breaking, `0.x.y` is not.
+Entries from `[Unreleased]` onward are grouped by change kind (`### Breaking changes`, `### Added`,
+`### Changed`, `### Deprecated`, `### Fixed`, and `### Performance`), with `####` topic subheadings
+on large sections. This crate follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
+under Cargo's pre-1.0 conventions: a `0.x.0` bump may be breaking, `0.x.y` is not.
 
 ## [Unreleased]
 
+### Breaking changes
+
+#### Reading
+
+- `Dataset::read_raw_region` and the string region reader replace their `start` and
+  `count` slices with a `Hyperslab` selection, and region reads reject datasets with rank above 32
+  ([#1598](https://github.com/CramBL/hdf5-pure/pull/1598)).
+- `Dataset::read_raw_rows` and the string row reader replace their clamped
+  `start_row` and `num_rows` parameters with a strict `RangeBounds<u64>` row range
+  ([#1598](https://github.com/CramBL/hdf5-pure/pull/1598)).
+- `Layout::Contiguous` replaces its optional `u64` address field with
+  `ContiguousStorage` to distinguish allocated, external, and unallocated storage, and
+  `Layout::Chunked` adds a partial-edge filtering policy field. Staged datasets report their
+  planned layout, chunk shape, and chunk index before commit
+  ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
+- `Chunk` replaces its public fields with accessors returning borrowed coordinates,
+  a `PhysicalAddress`, and a byte count, storing coordinates up to rank 4 inline
+  ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
+- `ChunkFilterView` inspection methods take `self` by value
+  ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
+- `Group::attrs` and related attribute-reading methods replace `HashMap` with
+  `BTreeMap` ([#1557](https://github.com/CramBL/hdf5-pure/pull/1557)).
+- `File::open` and `File::open_with_options` read files on demand with positioned I/O
+  without buffering the whole file in memory. Configured metadata caches apply, and reads fetch live
+  regions as accessed ([#1515](https://github.com/CramBL/hdf5-pure/pull/1515)).
+- `File::open_swmr` and `File::open_swmr_with_options` read files on demand with
+  positioned I/O without buffering the whole file in memory. Configured metadata caches apply, and
+  `File::refresh` updates the file length and superblock without re-reading dataset storage while
+  invalidating cached metadata on success ([#1515](https://github.com/CramBL/hdf5-pure/pull/1515)).
+- `File::as_bytes` is removed ([#1515](https://github.com/CramBL/hdf5-pure/pull/1515)).
+
+#### In-place editing and durability
+
+- `File::open_rw` and related read-write and SWMR-writer constructors always edit
+  through bounded positioned I/O without buffering the whole file in memory, and read-write opens
+  support files with version 0 or 1 superblocks, userblocks, and nonpersistent paged file-space
+  allocation. These sessions apply configured metadata caches and split large non-SWMR immediate
+  appends into chunk-aligned batches ([#1516](https://github.com/CramBL/hdf5-pure/pull/1516)).
+- `MemoryStrategy` is removed, with its access property and the type and `File`
+  method that reported a session's backing
+  ([#1516](https://github.com/CramBL/hdf5-pure/pull/1516)).
+
+#### File-space management
+
+- `FileSpaceInfo` replaces its public fields with getters, and its page size and
+  page-end metadata threshold become optional
+  ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
+- `FileSpaceSettings::new` is replaced by a constructor per strategy, and
+  `with_persistence` and `with_threshold` move to `ManagedFileSpaceSettings`
+  ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
+- `PersistedFreeSections` replaces its combined free-section container with direct
+  section iteration, emptiness, count, and free-byte accessors across its managers
+  ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
+- `FreeSpaceManagerRole` is marked `#[non_exhaustive]` and implements `Display`
+  ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
+- `AddressRange` and the free-section types bound their address type parameter with
+  `Address` on the type definitions ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
+
+#### Datatypes, dataspaces, and filters
+
+- `Filter::parameters` replaces its borrowed return type with a value and is `const`
+  ([#1572](https://github.com/CramBL/hdf5-pure/pull/1572)).
+- `FilterParameters` implements `Copy`, replaces its scale-offset wrapper payload
+  with `ScaleOffset`, removes `Pending`, and adds LZF and fixed-rate ZFP variants. Staged datasets
+  report their configured filter parameters before commit, and empty Deflate client data parses as
+  level 6 ([#1572](https://github.com/CramBL/hdf5-pure/pull/1572)).
+- `ScaleOffsetParameters` is removed from the public API
+  ([#1572](https://github.com/CramBL/hdf5-pure/pull/1572)).
+- `Filter::name` is renamed to `Filter::recorded_name`
+  ([#1572](https://github.com/CramBL/hdf5-pure/pull/1572)).
+- `FormatError::UnsupportedFilter` replaces its raw `u16` filter identifier with a
+  typed `FilterId` and optional recorded filter name
+  ([#1572](https://github.com/CramBL/hdf5-pure/pull/1572)).
+- `H5Compound` and its field-level trait replace per-element datatype decoding with
+  an associated `Decoder` type and decoder constructor, write encoded bytes into `&mut [u8]`
+  slices, and return `CompoundType` from `H5Compound::datatype`
+  ([#1570](https://github.com/CramBL/hdf5-pure/pull/1570)).
+- `CompoundTypeBuilder::with_size` replaces `u32` with `NonZeroU32`, and
+  `CompoundTypeBuilder::build` and its explicit-offset counterpart return `CompoundType`
+  ([#1570](https://github.com/CramBL/hdf5-pure/pull/1570)).
+- `EnumTypeBuilder::build` returns `EnumerationType`, and
+  `FormatError::EnumMemberValueRange` replaces its `i64` member value with `Box<i128>`
+  ([#1570](https://github.com/CramBL/hdf5-pure/pull/1570)).
+- `EnumTypeBuilder::with_base` and `EnumTypeBuilder::value` are removed
+  ([#1570](https://github.com/CramBL/hdf5-pure/pull/1570)).
+- The `CompoundType` trait is renamed to `H5Compound`, and `CompoundField` to
+  `H5CompoundField` ([#1569](https://github.com/CramBL/hdf5-pure/pull/1569)).
+- `Datatype` wraps its string, opaque, compound, reference, enumeration, and array
+  variants, along with variable-length sequences, in validated payload structs
+  ([#1375](https://github.com/CramBL/hdf5-pure/pull/1375),
+  [#1569](https://github.com/CramBL/hdf5-pure/pull/1569)).
+- The `ReferenceType` enum is renamed to `ReferenceKind`
+  ([#1569](https://github.com/CramBL/hdf5-pure/pull/1569)).
+- `CompoundMember` and `EnumMember` replace their public fields with accessors and
+  change member names from `String` to `DatatypeMemberName` checked byte strings
+  ([#1390](https://github.com/CramBL/hdf5-pure/pull/1390),
+  [#1393](https://github.com/CramBL/hdf5-pure/pull/1393),
+  [#1569](https://github.com/CramBL/hdf5-pure/pull/1569)).
+- `Datatype::type_size` and `Datatype::element_size` are removed
+  ([#1569](https://github.com/CramBL/hdf5-pure/pull/1569)).
+- `FixedPointLayout::bit_precision` and the floating-point layout precision accessor
+  replace `u16` with `NonZeroU16` ([#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).
+- `FixedPointLayout::precision` is removed
+  ([#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).
+- `FloatingPointType::new` is removed
+  ([#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).
+- `VariableLengthStringType::padding` and the character-set accessor replace
+  borrowed references with values and are `const`
+  ([#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).
+- `MaxExtent` replaces its enum variants with a validated struct whose finite
+  constructor rejects `u64::MAX` with `FormatError::InvalidMaxExtent`
+  ([#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).
+- `FillTime` removes its `#[repr(u8)]` representation, raw-byte conversions, and
+  variant predicate methods ([#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).
+- `FilterDisposition::BypassedRaw` is renamed to `PipelineBypassed`
+  ([#1474](https://github.com/CramBL/hdf5-pure/pull/1474)).
+
+#### Core types
+
+- `Superblock` replaces its public fields with `const` accessors and types its
+  end-of-file address as `EofAddress` ([#1567](https://github.com/CramBL/hdf5-pure/pull/1567)).
+- `SuperblockStatus` is removed from the public API, along with the internal
+  superblock status accessor, setters, and write-mark flag constructors
+  ([#1567](https://github.com/CramBL/hdf5-pure/pull/1567)).
+- `OBJECT_HEADER_MESSAGE_MAX` is removed from the public API
+  ([#1567](https://github.com/CramBL/hdf5-pure/pull/1567)).
+- `MessageType::Unknown` and the deprecated CamelCase constants on `MessageType`
+  are removed ([#1567](https://github.com/CramBL/hdf5-pure/pull/1567)).
+
+#### MATLAB (.mat)
+
+- The `mat` module is gated behind the opt-in `mat` Cargo feature, and `serde`
+  enables MATLAB serialization only when combined with `mat` without implying `std`. In-memory
+  `mat` and `num-complex` operations build in `no_std` with `alloc`, while writer and file-path
+  entry points require `std` ([#1563](https://github.com/CramBL/hdf5-pure/pull/1563)).
+- `mat::Options` replaces its public fields with `const` builders and accessors,
+  implements `Copy`, and removes its unused unsupported-value and row-major policy fields and
+  enums ([#1563](https://github.com/CramBL/hdf5-pure/pull/1563)).
+- `mat::userblock::verify_header` replaces its `&'static str` error with
+  `MatError::InvalidUserblock` ([#1563](https://github.com/CramBL/hdf5-pure/pull/1563)).
+- Internal submodules of `mat` are private, removing duplicate module paths and
+  low-level helper submodules while keeping public MATLAB items at `mat`, `mat::userblock`, and
+  `mat::complex` ([#1563](https://github.com/CramBL/hdf5-pure/pull/1563)).
+
+#### `no_std` and Cargo features
+
+- The `checksum` Cargo feature is removed across the workspace. The library
+  verifies metadata checksums in every configuration
+  ([#1560](https://github.com/CramBL/hdf5-pure/pull/1560)).
+- Removed the `std` Cargo feature from `hdf5-pure-core`. Its error types, including
+  `FormatError`, implement `core::error::Error` in every configuration
+  ([#1316](https://github.com/CramBL/hdf5-pure/pull/1316)).
+
 ### Added
 
-- `Error::CommitInterrupted` reports a commit failure after mutating live metadata and exposes
-  the interrupting error as its source, leaving the editing session uncertain
-  ([#1608](https://github.com/CramBL/hdf5-pure/pull/1608)).
+#### Reading
+
 - `Hyperslab` represents dataset region selections inline for up to 32 dimensions from range
   arrays, slices, tuples, or start and count slices, with optional per-dimension strides
   ([#1598](https://github.com/CramBL/hdf5-pure/pull/1598)).
@@ -20,31 +175,59 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `FormatError::InvalidRegionRange` and the related stride error variants report invalid ranges,
   zero strides, mismatched stride counts, and out-of-bounds strided regions in dataset selections
   ([#1598](https://github.com/CramBL/hdf5-pure/pull/1598)).
-- `CreationOrder` configures link creation-order tracking and indexing for new root and nested
-  groups, numbering links in attachment order and leaving creation order untracked by default
-  ([#1594](https://github.com/CramBL/hdf5-pure/pull/1594)).
 - `Group::attr` and the matching dataset method open a single attribute by name as an
   `Attribute` handle that exposes its stored dataspace, datatype, and decoded value without
   decoding sibling attributes. Value decoding returns `Error::AttributeDatatypeUnsupported` for
   datatypes without an `AttrValue` representation
   ([#1592](https://github.com/CramBL/hdf5-pure/pull/1592)).
-- `LibVer::V200` names HDF5 2.0 and is the new `LibVer::LATEST`, and an upper bound of `V200`
-  allows native complex datatypes ([#1588](https://github.com/CramBL/hdf5-pure/pull/1588)).
-- `File::discard_staged_edits` discards the staged edits without committing and leaves immediate
-  appends in place ([#1583](https://github.com/CramBL/hdf5-pure/pull/1583)).
-- `FileSpaceInfo::settings` returns the effective `FileSpaceSettings` of a recorded
-  message ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
-- `FileSpacePageSize` converts into `u64`, and it and `FileSpaceStrategy` implement
-  `Display` ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
-- `FileBuilder::with_file_space_settings` and `RepackOptions::with_file_space_settings` accept a
-  `ManagedFileSpaceSettings` without a `build`
-  call ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
 - `ChunkCacheConfig::is_enabled` reports whether decompressed chunk or chunk-index caching is
   enabled ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
 - `MetadataCacheConfig::with_max_bytes` sets the total metadata-cache byte budget while clamping
   the entry cap ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
+- `FormatError::BTreeV1ChunkKeyOrder` reports a version 1 chunk B-tree node with a child whose
+  left key is greater than or equal to its right key
+  ([#1460](https://github.com/CramBL/hdf5-pure/pull/1460)).
+- `FormatError::InvalidAttributePadding` reports a nonzero padding byte between the fields of a
+  version 1 attribute message ([#1435](https://github.com/CramBL/hdf5-pure/pull/1435)).
+
+#### Writing and repacking
+
+- `CreationOrder` configures link creation-order tracking and indexing for new root and nested
+  groups, numbering links in attachment order and leaving creation order untracked by default
+  ([#1594](https://github.com/CramBL/hdf5-pure/pull/1594)).
+- `LibVer::V200` names HDF5 2.0 and is the new `LibVer::LATEST`, and an upper bound of `V200`
+  allows native complex datatypes ([#1588](https://github.com/CramBL/hdf5-pure/pull/1588)).
+- `DatasetBuilder::with_data_producer` stages a contiguous dataset whose raw element bytes are
+  generated on demand in fixed-element blocks during file emission, avoiding full-dataset
+  buffering. It requires a fixed-size, self-contained datatype without variable-length or
+  reference elements, unfiltered contiguous storage with fixed geometry, and no element checksum
+  ([#1488](https://github.com/CramBL/hdf5-pure/pull/1488)).
+
+#### In-place editing and durability
+
+- `Error::CommitInterrupted` reports a commit failure after mutating live metadata and exposes
+  the interrupting error as its source, leaving the editing session uncertain
+  ([#1608](https://github.com/CramBL/hdf5-pure/pull/1608)).
+- `File::discard_staged_edits` discards the staged edits without committing and leaves immediate
+  appends in place ([#1583](https://github.com/CramBL/hdf5-pure/pull/1583)).
+- `File::copy_from` accepts streaming, custom-source, and read-write files as copy sources in
+  addition to buffered files, reading the committed state of a read-write source
+  ([#1515](https://github.com/CramBL/hdf5-pure/pull/1515)).
+
+#### File-space management
+
+- `FileSpaceInfo::settings` returns the effective `FileSpaceSettings` of a recorded message
+  ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
+- `FileSpacePageSize` converts into `u64`, and it and `FileSpaceStrategy` implement `Display`
+  ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
+- `FileBuilder::with_file_space_settings` and `RepackOptions::with_file_space_settings` accept a
+  `ManagedFileSpaceSettings` without a `build` call
+  ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
 - `FreeSections::iter` and its emptiness and `IntoIterator` methods support direct iteration over
   free sections ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
+
+#### Datatypes, dataspaces, and filters
+
 - `FilterId::name` returns the canonical lowercase name of a named filter variant in `const`
   contexts, `FilterId` implements `Display`, and the filter identifier types implement lossless
   `From` conversions ([#1572](https://github.com/CramBL/hdf5-pure/pull/1572)).
@@ -84,173 +267,59 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `FloatingPointType::f32` and the matching `const` IEEE 754 floating-point and native complex
   constructors, along with the IEEE 754 binary16 layout constant, are available on the numeric
   datatype types ([#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).
-- `StringPadding` and the related string-encoding, reference-type, and byte-order enums implement
-  `Hash`, with `Copy` on the string and reference enums and `Eq` on the reference enum
-  ([#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).
+- `StringPadding`, `CharacterSet`, and `ReferenceKind` implement `Copy`, `Eq`, and `Hash`, and
+  `DatatypeByteOrder` implements `Hash`
+  ([#1454](https://github.com/CramBL/hdf5-pure/pull/1454),
+  [#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).
 - `Dataspace` and its kind enum are exported as public types for validated scalar, simple, and
   null shapes ([#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).
 - `FillTime` implements `Hash` ([#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).
+
+#### Core types
+
 - `EofAddress` is exported as a public address type for a superblock's encoded end-of-file
   address ([#1567](https://github.com/CramBL/hdf5-pure/pull/1567)).
 - `Address` is exported as a public sealed trait for generic checked byte arithmetic across
   coordinate address types ([#1567](https://github.com/CramBL/hdf5-pure/pull/1567)).
 - `BaseAddress::new` and the matching `const` constructor, zero constants, and zero-base query
-  are available on the public address types ([#1567](https://github.com/CramBL/hdf5-pure/pull/1567)).
+  are available on the public address types
+  ([#1567](https://github.com/CramBL/hdf5-pure/pull/1567)).
 - `BaseAddress` implements `Ord`, and the public address, address-range, and superblock-width
   types and the superblock-version and status-flag enums implement `Hash`
   ([#1567](https://github.com/CramBL/hdf5-pure/pull/1567)).
+- `DecodedRelativeAddress::to_relative` in `hdf5-pure-core` converts decoded addresses to relative
+  address bits at a selected address width, rejecting oversized defined addresses and collisions
+  with the undefined marker ([#1236](https://github.com/CramBL/hdf5-pure/pull/1236)).
+
+#### MATLAB (.mat)
+
+- `MatTimetable::row_times` returns the row times of a timetable built from a sample rate or time
+  step, computed from its start and step as MATLAB does
+  ([#1207](https://github.com/CramBL/hdf5-pure/pull/1207)).
+
+#### `no_std` and Cargo features
+
 - `File` and related portable reading, building, streaming-source, data-producer, and dataset-hash
   verification APIs are available in `no_std` builds with `alloc`. Filesystem paths, in-place
   editing, `std::io` adapters, and repacking require the `std` feature
   ([#1559](https://github.com/CramBL/hdf5-pure/pull/1559)).
-- `File::copy_from` accepts streaming, custom-source, and read-write files as copy sources in
-  addition to buffered files, reading the committed state of a read-write source
-  ([#1515](https://github.com/CramBL/hdf5-pure/pull/1515)).
 - `Box<S>` implements `Source` in `no_std` builds with `alloc`. `hdf5-pure-core` exports
   `Source` with its metadata-cache configuration and statistics types
   ([#1499](https://github.com/CramBL/hdf5-pure/pull/1499)).
-- `DatasetBuilder::with_data_producer` stages a contiguous dataset whose raw element bytes are
-  generated on demand in fixed-element blocks during file emission, avoiding full-dataset
-  buffering. It requires a fixed-size, self-contained datatype without variable-length or
-  reference elements, unfiltered contiguous storage with fixed geometry, and no element checksum
-  ([#1488](https://github.com/CramBL/hdf5-pure/pull/1488)).
-- `FormatError::BTreeV1ChunkKeyOrder` reports a version 1 chunk B-tree node with a child whose
-  left key is greater than or equal to its right key
-  ([#1460](https://github.com/CramBL/hdf5-pure/pull/1460)).
-- `CharacterSet` and `StringPadding` implement `Eq`
-  ([#1454](https://github.com/CramBL/hdf5-pure/pull/1454)).
-- `FormatError::InvalidAttributePadding` reports a nonzero padding byte between the fields of a
-  version 1 attribute message ([#1435](https://github.com/CramBL/hdf5-pure/pull/1435)).
-- `TinyHeapIdEncoding` in `hdf5-pure-format` encodes normal and extended tiny fractal-heap IDs
-  at the heap's declared ID width, with zero padding after the embedded object ([#1323](https://github.com/CramBL/hdf5-pure/pull/1323)).
-- `ExtensibleArrayHeader::stored_statistics` in `hdf5-pure-format` exposes all six version 0
-  Extensible Array statistics as stored in the header for inspection and re-encoding ([#1322](https://github.com/CramBL/hdf5-pure/pull/1322)).
-- `ExtensibleArrayHeaderWithoutIndexBlock` in `hdf5-pure-format` encodes a version 0 Extensible
-  Array header with zero statistics and an undefined index-block address ([#1321](https://github.com/CramBL/hdf5-pure/pull/1321)).
-- `BTreeKValues` in `hdf5-pure-format` parses and encodes the version 0 B-tree K Values message
-  in the superblock extension, preserving all three positive K values ([#1319](https://github.com/CramBL/hdf5-pure/pull/1319)).
-- `DecodedRelativeAddress::to_relative` in `hdf5-pure-core` converts decoded addresses to relative address bits at a selected address width, rejecting oversized defined addresses and collisions with the undefined marker ([#1236](https://github.com/CramBL/hdf5-pure/pull/1236)).
-- `SymbolTableMessage::write_into` in `hdf5-pure-format` encodes group symbol-table addresses at each supported width, preserving stored address bits and leaving the destination unchanged on error ([#1236](https://github.com/CramBL/hdf5-pure/pull/1236)).
-- `write::GlobalHeapCollection` in `hdf5-pure-format` encodes version 1 collections at a checked capacity and length width, preserving supplied member indices, reference counts, physical order, and payloads. It supports explicit free-space records, implied free tails, and full collections ([#1233](https://github.com/CramBL/hdf5-pure/pull/1233)).
-- `VariableLengthDescriptor` in `hdf5-pure-format` parses and encodes variable-length value records at each supported address width, preserving the element count, stored collection address, and full object index ([#1232](https://github.com/CramBL/hdf5-pure/pull/1232)).
-- `DatatypeMessage` in `hdf5-pure-format` parses and encodes atomic, compound, enumeration,
-  variable-length, array, and complex descriptions with retained versions at every node and
-  checked class properties, including disjoint compound member ranges. Compound descriptions
-  include versions 1 and 2, with retained inline array dimensions in version 1 ([#1227](https://github.com/CramBL/hdf5-pure/pull/1227), [#1228](https://github.com/CramBL/hdf5-pure/pull/1228), [#1230](https://github.com/CramBL/hdf5-pure/pull/1230), [#1394](https://github.com/CramBL/hdf5-pure/pull/1394)).
-- `LinkMessageV1` in `hdf5-pure-format` decodes and encodes user-defined links, preserving raw bytes, selected name-length widths, and explicit optional fields. Conversions into supported models report user-defined kinds separately from text-conversion errors ([#1215](https://github.com/CramBL/hdf5-pure/pull/1215)).
-- `MatTimetable::row_times` returns the row times of a timetable built from a sample rate or time step, computed from its start and step as MATLAB does ([#1207](https://github.com/CramBL/hdf5-pure/pull/1207)).
 
 ### Changed
 
-- **Breaking:** `Dataset::read_raw_region` and the string region reader replace their `start` and
-  `count` slices with a `Hyperslab` selection, and region reads reject datasets with rank above 32
-  ([#1598](https://github.com/CramBL/hdf5-pure/pull/1598)).
-- **Breaking:** `Dataset::read_raw_rows` and the string row reader replace their clamped
-  `start_row` and `num_rows` parameters with a strict `RangeBounds<u64>` row range
-  ([#1598](https://github.com/CramBL/hdf5-pure/pull/1598)).
-- **Breaking:** `FileSpaceInfo` replaces its public fields with getters, and its page size and
-  page-end metadata threshold become
-  optional ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
-- **Breaking:** `FileSpaceSettings::new` is replaced by a constructor per strategy, and
-  `with_persistence` and `with_threshold` move to
-  `ManagedFileSpaceSettings` ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
-- **Breaking:** `PersistedFreeSections` replaces its combined free-section container with direct
-  section iteration, emptiness, count, and free-byte accessors across its
-  managers ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
-- **Breaking:** `FreeSpaceManagerRole` is marked `#[non_exhaustive]` and implements
-  `Display` ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
-- **Breaking:** `AddressRange` and the free-section types bound their address type parameter with
-  `Address` on the type definitions ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
-- **Breaking:** `Layout::Contiguous` replaces its optional `u64` address field with
-  `ContiguousStorage` to distinguish allocated, external, and unallocated storage, and
-  `Layout::Chunked` adds a partial-edge filtering policy field. Staged datasets report their
-  planned layout, chunk shape, and chunk index before
-  commit ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
-- **Breaking:** `Chunk` replaces its public fields with accessors returning borrowed coordinates,
-  a `PhysicalAddress`, and a byte count, storing coordinates up to rank 4
-  inline ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
-- **Breaking:** `ChunkFilterView` inspection methods take `self` by
-  value ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
-- **Breaking:** `Filter::parameters` replaces its borrowed return type with a value and is `const`
-  ([#1572](https://github.com/CramBL/hdf5-pure/pull/1572)).
-- **Breaking:** `FilterParameters` implements `Copy`, replaces its scale-offset wrapper payload
-  with `ScaleOffset`, removes `Pending`, and adds LZF and fixed-rate ZFP variants. Staged datasets
-  report their configured filter parameters before commit, and empty Deflate client data parses as
-  level 6 ([#1572](https://github.com/CramBL/hdf5-pure/pull/1572)).
-- **Breaking:** `Filter::name` is renamed to `Filter::recorded_name`
-  ([#1572](https://github.com/CramBL/hdf5-pure/pull/1572)).
-- **Breaking:** `FormatError::UnsupportedFilter` replaces its raw `u16` filter identifier with a
-  typed `FilterId` and optional recorded filter name
-  ([#1572](https://github.com/CramBL/hdf5-pure/pull/1572)).
-- **Breaking:** `H5Compound` and its field-level trait replace per-element datatype decoding with
-  an associated `Decoder` type and decoder constructor, write encoded bytes into `&mut [u8]`
-  slices, and return `CompoundType` from `H5Compound::datatype`
-  ([#1570](https://github.com/CramBL/hdf5-pure/pull/1570)).
-- **Breaking:** `CompoundTypeBuilder::with_size` replaces `u32` with `NonZeroU32`, and
-  `CompoundTypeBuilder::build` and its explicit-offset counterpart return `CompoundType`
-  ([#1570](https://github.com/CramBL/hdf5-pure/pull/1570)).
-- **Breaking:** `EnumTypeBuilder::build` returns `EnumerationType`, and
-  `FormatError::EnumMemberValueRange` replaces its `i64` member value with `Box<i128>`
-  ([#1570](https://github.com/CramBL/hdf5-pure/pull/1570)).
-- **Breaking:** `CompoundType` is renamed to `H5Compound`, and `CompoundField` to
-  `H5CompoundField` ([#1569](https://github.com/CramBL/hdf5-pure/pull/1569)).
-- **Breaking:** `Datatype` wraps its string, opaque, compound, reference, and array variants and
-  variable-length sequences in validated payload structs
-  ([#1569](https://github.com/CramBL/hdf5-pure/pull/1569)).
-- **Breaking:** The `ReferenceType` enum is renamed to `ReferenceKind`
-  ([#1569](https://github.com/CramBL/hdf5-pure/pull/1569)).
-- **Breaking:** `CompoundMember` and the enumeration member type replace their public fields
-  with accessors ([#1569](https://github.com/CramBL/hdf5-pure/pull/1569)).
-- **Breaking:** `FixedPointLayout::bit_precision` and the floating-point layout precision accessor
-  replace `u16` with `NonZeroU16` ([#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).
-- **Breaking:** `VariableLengthStringType::padding` and the character-set accessor replace
-  borrowed references with values and are `const`
-  ([#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).
-- **Breaking:** `MaxExtent` replaces its enum variants with a validated struct whose finite
-  constructor rejects `u64::MAX` with `FormatError::InvalidMaxExtent`
-  ([#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).
-- **Breaking:** `Superblock` replaces its public fields with `const` accessors and types its
-  end-of-file address as `EofAddress` ([#1567](https://github.com/CramBL/hdf5-pure/pull/1567)).
-- **Breaking:** The `mat` module is gated behind the opt-in `mat` Cargo feature, and `serde`
-  enables MATLAB serialization only when combined with `mat` without implying `std`. In-memory
-  `mat` and `num-complex` operations build in `no_std` with `alloc`, while writer and file-path
-  entry points require `std` ([#1563](https://github.com/CramBL/hdf5-pure/pull/1563)).
-- **Breaking:** `mat::Options` replaces its public fields with `const` builders and accessors,
-  implements `Copy`, and removes its unused unsupported-value and row-major policy fields and
-  enums ([#1563](https://github.com/CramBL/hdf5-pure/pull/1563)).
-- **Breaking:** `mat::userblock::verify_header` replaces its `&'static str` error with
-  `MatError::InvalidUserblock` ([#1563](https://github.com/CramBL/hdf5-pure/pull/1563)).
-- **Breaking:** Internal submodules of `mat` are private, removing duplicate module paths and
-  low-level helper submodules while keeping public MATLAB items at `mat`, `mat::userblock`, and
-  `mat::complex` ([#1563](https://github.com/CramBL/hdf5-pure/pull/1563)).
-- **Breaking:** `Group::attrs` and related attribute-reading methods replace `HashMap` with
-  `BTreeMap` ([#1557](https://github.com/CramBL/hdf5-pure/pull/1557)).
-- **Breaking:** `File::open_rw` and related read-write and SWMR-writer constructors always edit
-  through bounded positioned I/O without buffering the whole file in memory, and read-write opens
-  support files with version 0 or 1 superblocks, userblocks, and nonpersistent paged file-space
-  allocation. These sessions apply configured metadata caches and split large non-SWMR immediate
-  appends into chunk-aligned batches ([#1516](https://github.com/CramBL/hdf5-pure/pull/1516)).
-- **Breaking:** `File::open` and `File::open_with_options` read files on demand with positioned I/O
-  without buffering the whole file in memory. Configured metadata caches apply, and reads fetch live
-  regions as accessed ([#1515](https://github.com/CramBL/hdf5-pure/pull/1515)).
-- **Breaking:** `File::open_swmr` and `File::open_swmr_with_options` read files on demand with
-  positioned I/O without buffering the whole file in memory. Configured metadata caches apply, and
-  `File::refresh` updates the file length and superblock without re-reading dataset storage while
-  invalidating cached metadata on success ([#1515](https://github.com/CramBL/hdf5-pure/pull/1515)).
-- **Breaking:** `FilterDisposition::BypassedRaw` is renamed to `PipelineBypassed`
-  ([#1474](https://github.com/CramBL/hdf5-pure/pull/1474)).
-- **Breaking:** `MessageRecordLayout::PLAIN` is renamed to `CREATION_ORDER_UNTRACKED`, and
-  `ObjectHeaderPrefix::PLAIN` to `UNTRACKED_WITHOUT_OPTIONAL_FIELDS`
-  ([#1474](https://github.com/CramBL/hdf5-pure/pull/1474)).
-- **Breaking:** `CompoundMember::name` and related compound name fields replace `String` with
-  checked byte strings ([#1393](https://github.com/CramBL/hdf5-pure/pull/1393)).
-- **Breaking:** `EnumMember::name` and related enumeration name fields replace `String` with
-  checked byte strings. The retained datatype parser and writer support padded name fields in
-  version 1 and 2 enumerations ([#1390](https://github.com/CramBL/hdf5-pure/pull/1390)).
-- **Breaking:** `Datatype::Enumeration` replaces its public base, size, and member fields
-  with a checked `EnumerationType` payload ([#1375](https://github.com/CramBL/hdf5-pure/pull/1375)).
-- **Breaking:** Removed the `std` Cargo feature from `hdf5-pure-core`. Its error types, including
-  `FormatError`, implement `core::error::Error` in every configuration ([#1316](https://github.com/CramBL/hdf5-pure/pull/1316)).
+#### Reading
+
+- `ChunkCacheStats::misses` and its derived lookup and hit-rate accessors exclude chunks counted
+  as oversize ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
+- `Dataset::read_raw_region` and related region reads prune version 1 chunk B-tree traversal to
+  intersecting subtrees when chunk index caching is disabled. Version 1 chunk B-tree reads also
+  validate internal key order, chunk offset alignment, and zero trailing offsets across full and
+  pruned traversals ([#1460](https://github.com/CramBL/hdf5-pure/pull/1460)).
+
+#### Writing and repacking
+
 - `FileBuilder::finish` and the related file-writing and repacking operations pad each emitted
   group, dataset, and committed-datatype object header chunk 0 to at least the minimum size
   needed for an Object Header Continuation message and place those of at most 512 bytes within
@@ -258,15 +327,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   when neither the current nor the next page holds a single-sector slot. The writer tracks
   alignment gaps according to the configured file-space strategy and threshold
   ([#1613](https://github.com/CramBL/hdf5-pure/pull/1613)).
+- `FileBuilder::with_libver_bounds` writes the format of the lower bound, where it wrote the
+  newest one the bounds allow. Newer content such as a chunked dataset uses its own format while
+  the upper bound allows it, and the other writers follow the same rule
+  ([#1588](https://github.com/CramBL/hdf5-pure/pull/1588)).
+- `FileBuilder` stores the strings of variable-length string attributes in global heap collections
+  shared across the file, and `repack` in collections shared across each object. Each starts
+  another 4096-byte collection once a string does not fit the newest one
+  ([#881](https://github.com/CramBL/hdf5-pure/pull/881)).
+
+#### In-place editing and durability
+
 - `File::commit` reclaims only session-local global-heap collections placed or superseded by
   datasets and leaves pre-session collections and variable-length attribute collections allocated.
-  `repack` reclaims dead pre-session heap space ([#1612](https://github.com/CramBL/hdf5-pure/pull/1612)).
+  `repack` reclaims dead pre-session heap space
+  ([#1612](https://github.com/CramBL/hdf5-pure/pull/1612)).
 - `File::commit` updates version 1 and version 2 object headers whose chunk 0 is large enough
   for an Object Header Continuation message at their existing addresses across all staged edits,
-  including same-file and cross-file copies and non-persistent paged files, without rebuilding
-  untouched ancestors or walking the full object topology. Relocations remain limited to
-  undersized single-link headers, symbol-table link conversions require a single hard link, and
-  copying version 1 objects remains unsupported
+  including same-file and cross-file copies and non-persistent paged files, preserving stored
+  object references and avoiding whole-file object-graph walks or ancestor rebuilds. Relocations
+  remain limited to undersized single-link headers, symbol-table link conversions require a
+  single hard link, and copying version 1 objects remains unsupported
   ([#1608](https://github.com/CramBL/hdf5-pure/pull/1608),
   [#1609](https://github.com/CramBL/hdf5-pure/pull/1609),
   [#1610](https://github.com/CramBL/hdf5-pure/pull/1610),
@@ -275,17 +356,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `Dataset::append` and the buffered append methods support files with version 0 or version 1
   superblocks and version 1 object headers on files without a userblock or non-persistent paged
   allocation ([#1611](https://github.com/CramBL/hdf5-pure/pull/1611)).
-- `FileBuilder::with_libver_bounds` writes the format of the lower bound, where it wrote the
-  newest one the bounds allow. Newer content such as a chunked dataset uses its own format while
-  the upper bound allows it, and the other writers follow the same rule
-  ([#1588](https://github.com/CramBL/hdf5-pure/pull/1588)).
 - A `File::commit` that returns an error clears the staged edits. A rejected commit used to keep
   them for another commit ([#1583](https://github.com/CramBL/hdf5-pure/pull/1583)).
-- `ChunkCacheStats::misses` and its derived lookup and hit-rate accessors exclude chunks counted
-  as oversize ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
-- Pure constructors, builder setters, and accessors on `ChunkCacheConfig` and the related
-  metadata-cache and free-section types are marked
-  `#[must_use]` ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
+
+#### Datatypes, dataspaces, and filters
+
 - `Dataset::filters` reads filter identifiers directly from the filter pipeline message without
   validating filter client data ([#1572](https://github.com/CramBL/hdf5-pure/pull/1572)).
 - Scale-offset integer encoding (`ScaleOffset::Integer`) honors explicit positive minimum bit
@@ -296,22 +371,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Pure constructors, builder setters, and accessors on `FixedPointType` and the related numeric,
   complex, and variable-length datatype types are marked `#[must_use]`
   ([#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).
+
+#### Core types
+
+- Pure constructors, builder setters, and accessors on `ChunkCacheConfig` and the related
+  metadata-cache and free-section types are marked `#[must_use]`
+  ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
 - `MessageType` formats recognized identifiers as `MessageType::CONSTANT` and unrecognized
   identifiers as `MessageType::from_u16(0x...)` in `Debug` output
   ([#1567](https://github.com/CramBL/hdf5-pure/pull/1567)).
 - Pure getters and query methods on `PhysicalAddress` and the related address, range, width,
   superblock, message-type, and filter-mask primitives are marked `#[must_use]`
   ([#1567](https://github.com/CramBL/hdf5-pure/pull/1567)).
+
+#### `no_std` and Cargo features
+
 - `DatasetBuilder::with_deflate` and related Deflate reads and writes work in `no_std` builds
   with `alloc` under the `deflate` Cargo feature (`miniz_oxide`). The `fast-deflate` feature
   enables the `flate2` (`zlib-ng`) backend on targets with the Rust standard library without
   implying `deflate`, taking precedence when both features are enabled
   ([#1561](https://github.com/CramBL/hdf5-pure/pull/1561)).
-- `Dataset::read_raw_region` and related region reads prune version 1 chunk B-tree traversal to
-  intersecting subtrees when chunk index caching is disabled. Version 1 chunk B-tree reads also
-  validate internal key order, chunk offset alignment, and zero trailing offsets across full and
-  pruned traversals ([#1460](https://github.com/CramBL/hdf5-pure/pull/1460)).
-- `FileBuilder` stores the strings of variable-length string attributes in global heap collections shared across the file, and `repack` in collections shared across each object. Each starts another 4096-byte collection once a string does not fit the newest one ([#881](https://github.com/CramBL/hdf5-pure/pull/881)).
 
 ### Deprecated
 
@@ -326,8 +405,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   favor of `DatasetBuilder::with_data` ([#1601](https://github.com/CramBL/hdf5-pure/pull/1601)).
 - `AppendBuilder::append_f64` and the matching typed numeric append methods are deprecated in favor
   of `AppendBuilder::append` ([#1601](https://github.com/CramBL/hdf5-pure/pull/1601)).
-- `FormatError::UnsupportedDataspacePermutation` is deprecated
-  ([#1591](https://github.com/CramBL/hdf5-pure/pull/1591)).
 - `DType` and `Dataset::dtype` are deprecated in favor of `Datatype` and `Datatype::numeric_kind`
   ([#1569](https://github.com/CramBL/hdf5-pure/pull/1569)).
 - `make_f64_type` and the matching root scalar datatype constructor functions are deprecated in
@@ -338,36 +415,41 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `File::open_streaming` and its options constructor are deprecated aliases for `File::open`
   ([#1515](https://github.com/CramBL/hdf5-pure/pull/1515)).
 
-### Removed
-
-- **Breaking:** `ScaleOffsetParameters` is removed from the public API
-  ([#1572](https://github.com/CramBL/hdf5-pure/pull/1572)).
-- **Breaking:** `EnumTypeBuilder::with_base` and `EnumTypeBuilder::value` are removed
-  ([#1570](https://github.com/CramBL/hdf5-pure/pull/1570)).
-- **Breaking:** `Datatype::type_size` and `Datatype::element_size` are removed
-  ([#1569](https://github.com/CramBL/hdf5-pure/pull/1569)).
-- **Breaking:** `FixedPointLayout::precision` is removed
-  ([#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).
-- **Breaking:** `FloatingPointType::new` is removed
-  ([#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).
-- **Breaking:** `FillTime` removes its `#[repr(u8)]` representation, raw-byte conversions, and
-  variant predicate methods ([#1568](https://github.com/CramBL/hdf5-pure/pull/1568)).
-- **Breaking:** `SuperblockStatus` is removed from the public API, along with the internal
-  superblock status accessor, setters, and write-mark flag constructors
-  ([#1567](https://github.com/CramBL/hdf5-pure/pull/1567)).
-- **Breaking:** `OBJECT_HEADER_MESSAGE_MAX` is removed from the public API
-  ([#1567](https://github.com/CramBL/hdf5-pure/pull/1567)).
-- **Breaking:** `MessageType::Unknown` and the deprecated CamelCase constants on `MessageType`
-  are removed ([#1567](https://github.com/CramBL/hdf5-pure/pull/1567)).
-- **Breaking:** The `checksum` Cargo feature is removed across the workspace. The library
-  verifies metadata checksums in every configuration
-  ([#1560](https://github.com/CramBL/hdf5-pure/pull/1560)).
-- **Breaking:** `MemoryStrategy` is removed, with its access property and the type and `File`
-  method that reported a session's backing
-  ([#1516](https://github.com/CramBL/hdf5-pure/pull/1516)).
-- **Breaking:** `File::as_bytes` is removed ([#1515](https://github.com/CramBL/hdf5-pure/pull/1515)).
-
 ### Fixed
+
+#### Reading
+
+- Fixed `Dataset::dereference` rejecting 2-byte and 4-byte object references and checking
+  undefined or out-of-range reference addresses only against `u64::MAX`
+  ([#1617](https://github.com/CramBL/hdf5-pure/pull/1617)).
+- Fixed `Group::datasets` and related group listings, path lookups, and group deletions failing
+  when a group contains a user-defined link. Listings skip user-defined links and lookups report
+  them as missing ([#1593](https://github.com/CramBL/hdf5-pure/pull/1593)).
+- Fixed `File::open` and related file-opening operations reporting a format error or losing I/O
+  error details when determining the file length fails
+  ([#1513](https://github.com/CramBL/hdf5-pure/pull/1513)).
+- Fixed `Group::attrs` silently omitting attributes when decoding a supported value fails.
+  Attribute reads report the name and original error
+  ([#1225](https://github.com/CramBL/hdf5-pure/pull/1225)).
+- Fixed `Dataset::read_string` rejecting global-heap collections with nonzero bytes in terminal
+  free space without an object header ([#1224](https://github.com/CramBL/hdf5-pure/pull/1224)).
+
+#### Writing and repacking
+
+- Fixed `FileBuilder::finish` and related file-writing methods emitting duplicate link names in
+  compact groups ([#1593](https://github.com/CramBL/hdf5-pure/pull/1593)).
+- Fixed `FileBuilder::write` and the other writers of a whole file replacing a file that another
+  handle holds locked, which now returns `Error::FileLocked`
+  ([#1585](https://github.com/CramBL/hdf5-pure/pull/1585)).
+- Fixed `repack` truncating its source when the destination is the same file, which now returns
+  `Error::RepackUnsupported` ([#1585](https://github.com/CramBL/hdf5-pure/pull/1585)).
+- Fixed `repack` allocating memory for each embedded reference position in a dataset element
+  before reading any values, even for unallocated datasets
+  ([#1370](https://github.com/CramBL/hdf5-pure/pull/1370)).
+- Fixed `repack` dropping explicitly stored default link thresholds from Group Info messages
+  ([#1320](https://github.com/CramBL/hdf5-pure/pull/1320)).
+
+#### In-place editing and durability
 
 - Fixed `Dataset::append` and the related file-writing and editing paths placing an extensible
   chunked dataset's dataspace dimension fields and trailing chunk checksum across a 512-byte
@@ -375,28 +457,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   or header checksum mismatch after power loss during an append. These paths keep the dataspace
   tail within one 512-byte sector in emitted and rewritten version 2 headers
   ([#1622](https://github.com/CramBL/hdf5-pure/pull/1622)).
-- Fixed `Dataset::append` and the buffered append methods walking the entire file object graph on
-  finite-maxshape datasets and rejecting appends when unrelated objects use version 1 headers,
-  shared messages, object comments, object references, or deep group chains
-  ([#1619](https://github.com/CramBL/hdf5-pure/pull/1619)).
+- Fixed `Dataset::append` and the buffered append methods rejecting appends on finite-maxshape
+  datasets when unrelated objects use version 1 headers, shared messages, object comments, object
+  references, or deep group chains ([#1619](https://github.com/CramBL/hdf5-pure/pull/1619)).
 - Fixed `File::copy` copying shared-heap object-header messages and attribute fields verbatim
   without inlining them or clearing shareable flags, and failing to resolve shared-heap messages
   in chunked datasets, dense attributes, and narrow-offset copies
   ([#1618](https://github.com/CramBL/hdf5-pure/pull/1618)).
-- Fixed `Dataset::dereference` rejecting 2-byte and 4-byte object references and checking
-  undefined or out-of-range reference addresses only against `u64::MAX`
-  ([#1617](https://github.com/CramBL/hdf5-pure/pull/1617)).
 - Fixed `Dataset::write` replacing the target dataset's shape with a one-dimensional slice shape,
   which rejected scalar and multidimensional overwrites and deferred element-count mismatches until
   `File::commit`. It preserves the dataset's existing or staged-append shape and rejects
   element-count mismatches and null dataspaces before staging
   ([#1616](https://github.com/CramBL/hdf5-pure/pull/1616)).
-- Fixed `File::commit` relocating object headers whose chunk 0 is large enough for an Object
-  Header Continuation message on edits, which broke stored object references in chunked datasets,
-  dense attributes, and variable-length reference attributes
-  ([#1612](https://github.com/CramBL/hdf5-pure/pull/1612)).
-- Fixed `File::commit` walking and buffering the entire file object graph on non-root edits and
-  deletions ([#1612](https://github.com/CramBL/hdf5-pure/pull/1612)).
 - Fixed `File::commit` rejecting staged edits on datasets with version 1 object headers
   ([#1611](https://github.com/CramBL/hdf5-pure/pull/1611)).
 - Fixed `Dataset::write` and the staged dataset overwrite method modifying chunk payloads and
@@ -412,59 +484,77 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   page-initialization bitmap bytes separately from their trailing checksum, which left a
   checksum mismatch after an interrupted write
   ([#1603](https://github.com/CramBL/hdf5-pure/pull/1603)).
-- Fixed `Dataset::read_raw` and related dataset read methods allocating output buffers before
-  checking chunk sizes and storage bounds, or aborting when reserving an output buffer fails
-  ([#1597](https://github.com/CramBL/hdf5-pure/pull/1597)).
-- Fixed `FileBuilder::finish` and related file-writing methods emitting duplicate link names in
-  compact groups ([#1593](https://github.com/CramBL/hdf5-pure/pull/1593)).
 - Fixed `StagedGroup::create_group` and related staged-group creation methods accepting relative
   paths without a link name, such as `""` or `"."`, and running nested builder callbacks on paths
   without a link name ([#1593](https://github.com/CramBL/hdf5-pure/pull/1593)).
-- Fixed `Group::datasets` and related group listings, path lookups, and group deletions failing
-  when a group contains a user-defined link. Listings skip user-defined links and lookups report
-  them as missing ([#1593](https://github.com/CramBL/hdf5-pure/pull/1593)).
 - Fixed an editing session under an upper bound of `LibVer::V18` writing 1.10 content when it
   copied a version 4 layout message or replaced a version 1 chunk B-tree
   ([#1588](https://github.com/CramBL/hdf5-pure/pull/1588)).
 - Fixed `File::create` and `File::create_with_options` truncating an existing file before they
-  took the lock and checked the library-version bounds of the access
-  properties ([#1585](https://github.com/CramBL/hdf5-pure/pull/1585)).
-- Fixed `FileBuilder::write` and the other writers of a whole file replacing a file that another
-  handle holds locked, which now returns
-  `Error::FileLocked` ([#1585](https://github.com/CramBL/hdf5-pure/pull/1585)).
-- Fixed `repack` truncating its source when the destination is the same file, which now returns
-  `Error::RepackUnsupported` ([#1585](https://github.com/CramBL/hdf5-pure/pull/1585)).
+  took the lock and checked the library-version bounds of the access properties
+  ([#1585](https://github.com/CramBL/hdf5-pure/pull/1585)).
+- Fixed `Dataset::append_staged` replacing a version 1 dataspace with version 2 and dropping
+  trailing record bytes when growing a chunked dataset
+  ([#1432](https://github.com/CramBL/hdf5-pure/pull/1432)).
+- Fixed `File::commit` reporting a format error for edits of groups with well-formed user-defined
+  links ([#1216](https://github.com/CramBL/hdf5-pure/pull/1216)).
+
+#### Datatypes, dataspaces, and filters
+
 - Fixed `EnumTypeBuilder::build` ignoring bit offset, bit precision, padding bits, and byte order
   when encoding integer enumeration members, and panicking on fixed-point bases wider than eight
   bytes ([#1570](https://github.com/CramBL/hdf5-pure/pull/1570)).
 - Fixed `Dataset::dtype` classifying 4- and 8-byte VAX or non-IEEE floating-point datatypes and
   partial-precision or shifted integer datatypes as standard `DType` numeric variants
   ([#1569](https://github.com/CramBL/hdf5-pure/pull/1569)).
-- Fixed `File::open_streaming` and related file-opening operations reporting a format error or
-  losing I/O error details when determining the file length fails
-  ([#1513](https://github.com/CramBL/hdf5-pure/pull/1513)).
+- Fixed `FileBuilder::finish` accepting enumeration members whose value widths differ from
+  the stored size of the base datatype ([#1371](https://github.com/CramBL/hdf5-pure/pull/1371)).
+- Fixed `FileBuilder::finish_to` writing compounds with overlapping members and enumerations
+  whose declared size differs from their base datatype's stored size. Fixed rejection of valid
+  committed compounds whose variable-length members fit at the selected two- or four-byte offset
+  width ([#1362](https://github.com/CramBL/hdf5-pure/pull/1362)).
+- Fixed `Dataset::datatype` rejecting valid version 1 compounds with variable-length members
+  that use two- or four-byte heap addresses
+  ([#1359](https://github.com/CramBL/hdf5-pure/pull/1359)).
+
+#### MATLAB (.mat)
+
+- Fixed `mat::from_file` and related deserialization failing on a file that holds an anonymous
+  function, which also made its other variables unreadable
+  ([#1291](https://github.com/CramBL/hdf5-pure/pull/1291)).
+- Fixed `mat::from_file` and related deserialization failing on a MATLAB `string` stored after
+  another object, such as a `duration` in the same file
+  ([#1214](https://github.com/CramBL/hdf5-pure/pull/1214)).
+- Fixed `mat::from_file` and related deserialization rejecting MATLAB R2022b v7.3 files that hold
+  objects ([#1003](https://github.com/CramBL/hdf5-pure/pull/1003)).
+
+#### Format validation
+
+- Fixed `Dataset::read_raw` and related dataset read methods allocating output buffers before
+  checking chunk sizes and storage bounds, or aborting when reserving an output buffer fails
+  ([#1597](https://github.com/CramBL/hdf5-pure/pull/1597)).
 - Fixed `Dataset::fill_time` and related reads accepting trailing bytes after a fill value or
-  filter pipeline stored in the shared-message heap ([#1439](https://github.com/CramBL/hdf5-pure/pull/1439)).
+  filter pipeline stored in the shared-message heap
+  ([#1439](https://github.com/CramBL/hdf5-pure/pull/1439)).
 - Fixed `Group::datasets` and related metadata reads accepting trailing bytes inside a fractal
   heap header's encoded filter pipeline ([#1439](https://github.com/CramBL/hdf5-pure/pull/1439)).
-- Fixed `mat::from_file` and related deserialization failing on a file that holds an anonymous
-  function, which also made its other variables unreadable ([#1291](https://github.com/CramBL/hdf5-pure/pull/1291)).
 - Fixed `Dataset::shape` and related reads accepting trailing bytes after a dataspace or datatype
   stored in the shared-message heap ([#1435](https://github.com/CramBL/hdf5-pure/pull/1435)).
 - Fixed `Group::attrs` and related attribute reads accepting nonzero padding between the fields
   of a version 1 attribute message, bytes after a shared datatype or dataspace reference, and
-  bytes after a dense attribute or an attribute stored in the shared-message heap ([#1435](https://github.com/CramBL/hdf5-pure/pull/1435)).
+  bytes after a dense attribute or an attribute stored in the shared-message heap
+  ([#1435](https://github.com/CramBL/hdf5-pure/pull/1435)).
 - Fixed `File::dataset` and related metadata reads on a file held in memory reporting a
   truncated object header, or a header past the end of the file, with a different error than
   on a streaming file ([#1434](https://github.com/CramBL/hdf5-pure/pull/1434)).
 - Fixed `File::dataset` and related reads ignoring a partial message prefix at the end of the
-  first chunk of a version 1 object header before its declared message count is reached ([#1434](https://github.com/CramBL/hdf5-pure/pull/1434)).
+  first chunk of a version 1 object header before its declared message count is reached
+  ([#1434](https://github.com/CramBL/hdf5-pure/pull/1434)).
 - Fixed `Dataset::append` ignoring a damaged checksum in the first chunk or a continuation
   block of an object header ([#1434](https://github.com/CramBL/hdf5-pure/pull/1434)).
-- Fixed `Dataset::append` replacing a version 1 dataspace with version 2 and dropping trailing
-  record bytes when relocating a chunked dataset ([#1432](https://github.com/CramBL/hdf5-pure/pull/1432)).
 - Fixed `Dataset::shape` and related reads accepting a rank inconsistent with the dataspace
-  kind, an unlimited current dimension, or a maximum smaller than its current dimension ([#1432](https://github.com/CramBL/hdf5-pure/pull/1432)).
+  kind, an unlimited current dimension, or a maximum smaller than its current dimension
+  ([#1432](https://github.com/CramBL/hdf5-pure/pull/1432)).
 - Fixed `Dataset::shape` and related reads accepting truncated version 1 dataspace permutation
   index lists. Attribute reads also reject trailing bytes in an inline dataspace field beyond
   8-byte zero alignment padding in version 1 messages
@@ -478,67 +568,66 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Fixed `Group::groups` reserving space for decoded messages while reading a truncated version 1
   object header root chunk from a source ([#1373](https://github.com/CramBL/hdf5-pure/pull/1373)).
 - Fixed `File::persisted_free_sections` reporting an invalid count for a truncated free-space
-  section-group prefix or an invalid class for an incomplete group of records ([#1372](https://github.com/CramBL/hdf5-pure/pull/1372)).
-- Fixed `FileBuilder::finish` accepting enumeration members whose value widths differ from
-  the stored size of the base datatype ([#1371](https://github.com/CramBL/hdf5-pure/pull/1371)).
-- Fixed `repack` allocating memory for each embedded reference position in a dataset element
-  before reading any values, even for unallocated datasets ([#1370](https://github.com/CramBL/hdf5-pure/pull/1370)).
+  section-group prefix or an invalid class for an incomplete group of records
+  ([#1372](https://github.com/CramBL/hdf5-pure/pull/1372)).
 - Fixed `Dataset::datatype` omitting bytes before a nested description or opaque tag from EOF
-  byte counts in a truncated datatype message ([#1369](https://github.com/CramBL/hdf5-pure/pull/1369)).
+  byte counts in a truncated datatype message
+  ([#1369](https://github.com/CramBL/hdf5-pure/pull/1369)).
 - Fixed `File::file_space_info` excluding the message prefix from EOF byte counts for incomplete
   version 1 free-space manager lists ([#1369](https://github.com/CramBL/hdf5-pure/pull/1369)).
 - Fixed `Dataset::filter_pipeline` and related operations losing structured error details for
-  invalid filter names and out-of-range filter counts ([#1368](https://github.com/CramBL/hdf5-pure/pull/1368)).
+  invalid filter names and out-of-range filter counts
+  ([#1368](https://github.com/CramBL/hdf5-pure/pull/1368)).
 - Fixed `File::dataset` and related metadata reads reporting truncation for version 1 object
-  header records with an unaligned declared body size and an incomplete body ([#1367](https://github.com/CramBL/hdf5-pure/pull/1367)).
+  header records with an unaligned declared body size and an incomplete body
+  ([#1367](https://github.com/CramBL/hdf5-pure/pull/1367)).
 - Fixed `Dataset::chunks` and related reads reporting signature or node type errors for
-  truncated version 1 chunk B-tree headers ([#1367](https://github.com/CramBL/hdf5-pure/pull/1367)).
+  truncated version 1 chunk B-tree headers
+  ([#1367](https://github.com/CramBL/hdf5-pure/pull/1367)).
 - Fixed `File::commit` accepting undersized shared-message B-tree records in files with two- or
   four-byte addresses ([#1365](https://github.com/CramBL/hdf5-pure/pull/1365)).
 - Fixed `Group::datasets` and related metadata reads returning a filter pipeline error for a
-  fractal heap header with a checksum mismatch ([#1364](https://github.com/CramBL/hdf5-pure/pull/1364)).
+  fractal heap header with a checksum mismatch
+  ([#1364](https://github.com/CramBL/hdf5-pure/pull/1364)).
 - Fixed `Group::datasets` and related metadata reads accepting unsupported fractal heap ID
-  versions or set reserved bits in managed and unfiltered huge IDs ([#1364](https://github.com/CramBL/hdf5-pure/pull/1364)).
+  versions or set reserved bits in managed and unfiltered huge IDs
+  ([#1364](https://github.com/CramBL/hdf5-pure/pull/1364)).
 - Fixed `Dataset::datatype` reserving memory for a compound's declared member count before
   reading any members ([#1363](https://github.com/CramBL/hdf5-pure/pull/1363)).
-- Fixed `FileBuilder::finish_to` writing compounds with overlapping members and enumerations
-  whose declared size differs from their base datatype's stored size. Fixed rejection of valid
-  committed compounds whose variable-length members fit at the selected two- or four-byte offset
-  width ([#1362](https://github.com/CramBL/hdf5-pure/pull/1362)).
 - Fixed `Dataset::datatype` accepting overlapping compound members, out-of-bounds members
   in version 2 and later compound messages, and enumerations whose declared size differs
   from their base datatype's stored size ([#1362](https://github.com/CramBL/hdf5-pure/pull/1362)).
 - Fixed `Dataset::chunks` and related metadata reads reporting signature or version errors for
-  truncated version 2 B-tree headers and accepting headers with incomplete checksum fields when
-  checksum verification was disabled ([#1361](https://github.com/CramBL/hdf5-pure/pull/1361)).
+  truncated version 2 B-tree headers ([#1361](https://github.com/CramBL/hdf5-pure/pull/1361)).
 - Fixed `File::dataset` and related metadata reads accepting version 1 object header
-  continuations with incomplete address or length fields ([#1360](https://github.com/CramBL/hdf5-pure/pull/1360)).
+  continuations with incomplete address or length fields
+  ([#1360](https://github.com/CramBL/hdf5-pure/pull/1360)).
 - Fixed `Group::groups` and related metadata reads accepting version 2 object header records
-  whose bodies exceed the chunk's message region ([#1360](https://github.com/CramBL/hdf5-pure/pull/1360)).
+  whose bodies exceed the chunk's message region
+  ([#1360](https://github.com/CramBL/hdf5-pure/pull/1360)).
 - Fixed `Dataset::datatype` accepting inconsistent array sizes, unsupported variable-length
   descriptor sizes, and more than 64 descriptions on one nesting path. Truncation errors report
-  the required byte extent for complex components and enumeration value lists ([#1359](https://github.com/CramBL/hdf5-pure/pull/1359)).
-- Fixed `Dataset::datatype` accepting datatype messages with unsupported version numbers ([#1358](https://github.com/CramBL/hdf5-pure/pull/1358)).
-- Fixed `Dataset::datatype` rejecting valid version 1 compounds with variable-length members
-  that use two- or four-byte heap addresses ([#1359](https://github.com/CramBL/hdf5-pure/pull/1359)).
+  the required byte extent for complex components and enumeration value lists
+  ([#1359](https://github.com/CramBL/hdf5-pure/pull/1359)).
+- Fixed `Dataset::datatype` accepting datatype messages with unsupported version numbers
+  ([#1358](https://github.com/CramBL/hdf5-pure/pull/1358)).
 - Fixed `Group::attrs` reporting an undefined address when a version 2 object header's
-  continuation message is missing all or part of its length field ([#1333](https://github.com/CramBL/hdf5-pure/pull/1333)).
+  continuation message is missing all or part of its length field
+  ([#1333](https://github.com/CramBL/hdf5-pure/pull/1333)).
 - Fixed `Dataset::filter_pipeline` accepting set bits in positions 8 through 15 of the filter
-  flags, nonzero version 1 reserved header bytes, and nonzero version 1 client data padding ([#1330](https://github.com/CramBL/hdf5-pure/pull/1330)).
-- Fixed `Group::groups` accepting malformed external-link targets in version 1 Link messages ([#1329](https://github.com/CramBL/hdf5-pure/pull/1329)).
-- Fixed `Group::groups` and related group operations accepting Link Info messages with reserved flag bits set ([#1328](https://github.com/CramBL/hdf5-pure/pull/1328)).
-- Fixed `repack` dropping explicitly stored default link thresholds from Group Info messages ([#1320](https://github.com/CramBL/hdf5-pure/pull/1320)).
+  flags, nonzero version 1 reserved header bytes, and nonzero version 1 client data padding
+  ([#1330](https://github.com/CramBL/hdf5-pure/pull/1330)).
+- Fixed `Group::groups` accepting malformed external-link targets in version 1 Link messages
+  ([#1329](https://github.com/CramBL/hdf5-pure/pull/1329)).
+- Fixed `Group::groups` and related group operations accepting Link Info messages with reserved
+  flag bits set ([#1328](https://github.com/CramBL/hdf5-pure/pull/1328)).
 - Fixed `Group::attrs` and related attribute reads accepting reserved flag bits in Attribute Info
   messages. The reader also reports the first incomplete field and its byte extent in a truncated
   message ([#1315](https://github.com/CramBL/hdf5-pure/pull/1315)).
-- Fixed `Dataset::read_raw` and other reads of unallocated storage aborting the process when the fill buffer cannot be allocated ([#1237](https://github.com/CramBL/hdf5-pure/pull/1237)).
-- Fixed `Dataset::datatype` interpreting reserved floating-point byte-order bits as VAX, including in nested descriptions ([#1231](https://github.com/CramBL/hdf5-pure/pull/1231)).
-- Fixed `Group::attrs` silently omitting attributes when decoding a supported value fails. Attribute reads report the name and original error ([#1225](https://github.com/CramBL/hdf5-pure/pull/1225)).
-- Fixed `Dataset::read_string` rejecting global-heap collections with nonzero bytes in terminal free space without an object header ([#1224](https://github.com/CramBL/hdf5-pure/pull/1224)).
-- Fixed `File::commit` reporting a format error for edits of groups with well-formed user-defined links ([#1216](https://github.com/CramBL/hdf5-pure/pull/1216)).
-- Fixed `OwnedLink` serialization discarding stored name-length widths and explicit default fields ([#1215](https://github.com/CramBL/hdf5-pure/pull/1215)).
-- Fixed `mat::from_file` and related deserialization failing on a MATLAB `string` stored after another object, such as a `duration` in the same file ([#1214](https://github.com/CramBL/hdf5-pure/pull/1214)).
-- Fixed `mat::from_file` and related deserialization rejecting MATLAB R2022b v7.3 files that hold objects ([#1003](https://github.com/CramBL/hdf5-pure/pull/1003)).
+- Fixed `Dataset::read_raw` and other reads of unallocated storage aborting the process when the
+  fill buffer cannot be allocated ([#1237](https://github.com/CramBL/hdf5-pure/pull/1237)).
+- Fixed `Dataset::datatype` interpreting reserved floating-point byte-order bits as VAX,
+  including in nested descriptions ([#1231](https://github.com/CramBL/hdf5-pure/pull/1231)).
 
 ### Performance
 
@@ -546,19 +635,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   reclaimable tail reaches 16 MiB or session closure (reusable when meeting the threshold),
   avoiding superblock rewrites, extra synchronization barriers, and file truncations across
   repeated commits ([#1623](https://github.com/CramBL/hdf5-pure/pull/1623)).
-- `Dataset::append` and the buffered append methods check only the target dataset's object
-  header, chunk index, and affected chunks locally on finite-maxshape datasets, eliminating
+- `Dataset::append` and the buffered append methods inspect only the target dataset's object
+  header, chunk index, and affected chunks on finite-maxshape datasets, eliminating
   whole-file object-graph walks on first append and after commits
   ([#1619](https://github.com/CramBL/hdf5-pure/pull/1619)).
-- Reduced allocations when writing compact or dense attributes with `FileBuilder::finish` and
-  when preparing in-place attribute edits ([#1357](https://github.com/CramBL/hdf5-pure/pull/1357)).
-- Reduced allocations when `FileBuilder::finish` writes object headers for groups, datasets,
-  and committed datatypes ([#1332](https://github.com/CramBL/hdf5-pure/pull/1332),
+- Reduced temporary allocations when `FileBuilder::finish` writes version 2 or 3 superblocks,
+  object headers, compact group links, and compact or dense attributes, and when preparing
+  in-place attribute edits ([#1329](https://github.com/CramBL/hdf5-pure/pull/1329),
+  [#1331](https://github.com/CramBL/hdf5-pure/pull/1331),
+  [#1332](https://github.com/CramBL/hdf5-pure/pull/1332),
   [#1357](https://github.com/CramBL/hdf5-pure/pull/1357)).
-- Reduced allocations when `FileBuilder::finish` writes a version 2 or 3 superblock ([#1331](https://github.com/CramBL/hdf5-pure/pull/1331)).
-- Reduced allocations when `FileBuilder` writes compact group links ([#1329](https://github.com/CramBL/hdf5-pure/pull/1329)).
-- Reduced dimension-list decoding time in `Dataspace::parse` for nonempty shapes ([#1236](https://github.com/CramBL/hdf5-pure/pull/1236)).
-- `parse_file_space_info` in `hdf5-pure-format` allocates persistent manager lists once ([#1236](https://github.com/CramBL/hdf5-pure/pull/1236)).
+- Reduced dimension-list decoding time when reading nonempty dataset dataspaces such as through
+  `Dataset::shape` ([#1236](https://github.com/CramBL/hdf5-pure/pull/1236)).
+- `File::file_space_info` allocates persistent free-space manager lists once during decoding
+  ([#1236](https://github.com/CramBL/hdf5-pure/pull/1236)).
 
 ## [0.48.0] - 2026-11-11
 
