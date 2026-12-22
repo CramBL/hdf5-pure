@@ -9,6 +9,8 @@ under Cargo's pre-1.0 conventions: a `0.x.0` bump may be breaking, `0.x.y` is no
 
 ## [Unreleased]
 
+This is the first release in a long time to focus on API ergonomics and durability, and with that come many breaking changes. The in-place editing engine is rewritten to fix a defect present since 0.28.0, where a commit could leave a stored object reference pointing at freed space and made every commit slower as the file grew. Editing already held up to power loss better than libhdf5, and this release takes another major step: object headers are updated at their existing addresses, and metadata writes and edits are aligned to 512-byte physical sectors so that a torn write cannot corrupt them, while an editing session uses bounded memory however large the file is. Across the public API, error-prone types and methods are replaced with validated types, accessors, and stricter signatures. Most replaced APIs are deprecated and keep working, while APIs that were broken or partly broken are removed. The coming releases continue to refine and clean up the API, and a later rewrite of the editing engine is planned to add a metadata write-ahead log, with the goal of reaching the durability of databases such as SQLite and PostgreSQL.
+
 ### Breaking changes
 
 #### Reading
