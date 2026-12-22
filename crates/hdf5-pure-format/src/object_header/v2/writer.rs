@@ -14,6 +14,7 @@ use crate::link;
 use crate::link::info::LinkInfoMessage;
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
+use crate::object_header::v2::header_message::RecordPrefix;
 use crate::object_header::v2::{
     CHECKSUM_LEN, HeaderMessage, HeaderMessageRef, MessageBody, ObjectHeaderAllocationGeometry,
     ObjectHeaderChunkEncoding, ObjectHeaderContinuedChunkZero, ObjectHeaderPrefix,
@@ -127,12 +128,25 @@ impl ObjectHeaderWriter {
         prefix: ObjectHeaderPrefix,
         records: &[Option<HeaderMessageRef<'_>>],
     ) -> Result<Self, FormatError> {
+        Self::with_records_and_extra_capacity(prefix, records, 0)
+    }
+
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private format constructor behind #[doc(hidden)] __private"
+    )]
+    pub fn with_records_and_extra_capacity(
+        prefix: ObjectHeaderPrefix,
+        records: &[Option<HeaderMessageRef<'_>>],
+        extra_records_len: usize,
+    ) -> Result<Self, FormatError> {
         let records_len = records.iter().flatten().try_fold(0, |len, record| {
             record.require_layout(prefix.layout)?;
             add_extent(len, record.encoded_size())
         })?;
+        let reserved_len = add_extent(records_len, extra_records_len)?;
         let mut writer = Self::with_prefix(prefix);
-        writer.reserve_prefix_for(records_len)?;
+        writer.reserve_prefix_for(reserved_len)?;
         let start = writer.messages_start;
         writer.buffer.resize(start + records_len, 0);
         let mut remaining = &mut writer.buffer[start..];
@@ -300,6 +314,47 @@ impl ObjectHeaderWriter {
         self.append_record(&record)
     }
 
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private format encoder behind #[doc(hidden)] __private"
+    )]
+    pub fn append_nil_record(&mut self, record_len: usize) -> Result<(), FormatError> {
+        if record_len == 0 {
+            return Ok(());
+        }
+        let prefix_len = self.prefix.layout.prefix_len();
+        let body_len = record_len.checked_sub(prefix_len).ok_or_else(|| {
+            FormatError::Internal("NIL padding record length is shorter than its prefix".into())
+        })?;
+        let body_size =
+            u16::try_from(body_len).map_err(|_error| FormatError::ObjectHeaderMessageTooLarge {
+                message_type: MessageType::NIL.to_u16(),
+                size: body_len,
+            })?;
+        self.reserve_prefix_for(record_len)?;
+        self.buffer
+            .try_reserve(record_len)
+            .map_err(|source| FormatError::AllocationFailed {
+                values: record_len,
+                source,
+            })?;
+        let start = self.buffer.len();
+        self.buffer.resize(start + record_len, 0);
+        RecordPrefix::from_fields(
+            self.prefix.layout,
+            const { RecordPrefix::type_byte(MessageType::NIL) },
+            MessageFlags::NONE,
+            0,
+            body_size,
+        )
+        .write_into(&mut self.buffer[start..start + prefix_len]);
+        Ok(())
+    }
+
+    pub fn records_len(&self) -> usize {
+        self.buffer.len().saturating_sub(self.messages_start)
+    }
+
     pub fn records_mut(&mut self) -> &mut [u8] {
         if self.buffer.is_empty() {
             &mut []
@@ -370,10 +425,6 @@ impl ObjectHeaderWriter {
     /// Returns [`FormatError::AllocationFailed`] if reserving final output space fails.
     pub fn serialize(self) -> Result<Vec<u8>, FormatError> {
         self.finish().into_bytes()
-    }
-
-    fn records_len(&self) -> usize {
-        self.buffer.len().saturating_sub(self.messages_start)
     }
 
     /// Reserves space for Link Info, Group Info, and `link_count` Link record prefixes.

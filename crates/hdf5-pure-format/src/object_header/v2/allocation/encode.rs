@@ -125,6 +125,28 @@ impl<'a> ObjectHeaderChunkEncoding<'a> {
         }
     }
 
+    pub(super) fn continuation_with_nil_before_trailing(
+        layout: MessageRecordLayout,
+        leading: &'a CheckedRecords<'a>,
+        nil_body_len: Option<u16>,
+        trailing: &'a CheckedRecords<'a>,
+        len: usize,
+    ) -> Self {
+        Self {
+            len,
+            kind: ChunkKind::Continuation {
+                layout,
+                records: ChunkRecords::SplitWithNil {
+                    leading,
+                    nil_body_len,
+                    trailing,
+                },
+                padding: ChunkPadding::Gap(0),
+                next: None,
+            },
+        }
+    }
+
     pub(in crate::object_header::v2) fn write_into_exact(&self, chunk: &mut [u8]) {
         assert_eq!(
             chunk.len(),
@@ -149,7 +171,7 @@ impl<'a> ObjectHeaderChunkEncoding<'a> {
                 let prefix_len = prefix.prefix_len(width);
                 let chunk_body_len = output.remaining.len() - prefix_len;
                 prefix.write_prefix_into(output.take(prefix_len), width, chunk_body_len);
-                write_records(&mut output, records);
+                write_records(&mut output, prefix.layout, records);
                 write_padding_and_continuation(&mut output, prefix.layout, padding, next);
             }
             ChunkKind::Continuation {
@@ -159,7 +181,7 @@ impl<'a> ObjectHeaderChunkEncoding<'a> {
                 next,
             } => {
                 output.write_bytes(&OCHK_SIGNATURE);
-                write_records(&mut output, records);
+                write_records(&mut output, layout, records);
                 write_padding_and_continuation(&mut output, layout, padding, next);
             }
         }
@@ -227,6 +249,11 @@ enum ChunkRecords<'a> {
     Empty,
     Slice(&'a [u8]),
     Checked(&'a CheckedRecords<'a>),
+    SplitWithNil {
+        leading: &'a CheckedRecords<'a>,
+        nil_body_len: Option<u16>,
+        trailing: &'a CheckedRecords<'a>,
+    },
 }
 
 struct ChunkOutput<'a> {
@@ -245,12 +272,31 @@ impl ChunkOutput<'_> {
     }
 }
 
-fn write_records(output: &mut ChunkOutput<'_>, records: ChunkRecords<'_>) {
+fn write_records(
+    output: &mut ChunkOutput<'_>,
+    layout: MessageRecordLayout,
+    records: ChunkRecords<'_>,
+) {
     match records {
         ChunkRecords::Empty => {}
         ChunkRecords::Slice(bytes) => output.write_bytes(bytes),
         ChunkRecords::Checked(records) => {
             for slice in records.slices() {
+                output.write_bytes(slice);
+            }
+        }
+        ChunkRecords::SplitWithNil {
+            leading,
+            nil_body_len,
+            trailing,
+        } => {
+            for slice in leading.slices() {
+                output.write_bytes(slice);
+            }
+            if let Some(body) = nil_body_len {
+                write_padding(output, layout, ChunkPadding::Nil(body));
+            }
+            for slice in trailing.slices() {
                 output.write_bytes(slice);
             }
         }

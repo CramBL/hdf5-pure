@@ -331,7 +331,7 @@ impl ObjectHeaderPrefix {
     }
 
     /// Returns the shortest prefix length that can encode `messages_len` as its chunk size.
-    pub(crate) fn prefix_len_for_messages(self, messages_len: usize) -> usize {
+    pub fn prefix_len_for_messages(self, messages_len: usize) -> usize {
         self.prefix_len(UintWidth::smallest_for_len(messages_len))
     }
 

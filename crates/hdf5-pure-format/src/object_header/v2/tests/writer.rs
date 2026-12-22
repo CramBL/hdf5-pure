@@ -332,3 +332,68 @@ fn finalized_writer_encode_matches_serialize_and_checks_output_bounds(
 
     assert_eq!(encoding.into_bytes().unwrap(), expected);
 }
+
+#[rstest]
+#[case::untracked_zero(ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS, 0)]
+#[case::untracked_min_nil(ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS, 4)]
+#[case::untracked_padded_nil(ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS, 16)]
+#[case::tracked_min_nil(
+    ObjectHeaderPrefix {
+        layout: MessageRecordLayout::from_header_flags(0x04),
+        times: None,
+        attribute_phase_change: None,
+    },
+    6
+)]
+#[case::tracked_padded_nil(
+    ObjectHeaderPrefix {
+        layout: MessageRecordLayout::from_header_flags(0x0c),
+        times: None,
+        attribute_phase_change: None,
+    },
+    20
+)]
+fn append_nil_record_writes_valid_zero_body_before_trailing_record(
+    #[case] prefix: ObjectHeaderPrefix,
+    #[case] nil_len: usize,
+) {
+    let mut writer = ObjectHeaderWriter::with_prefix(prefix);
+    writer
+        .append_raw_message(MessageType::DATATYPE, &[1, 2, 3, 4])
+        .unwrap();
+    writer.append_nil_record(nil_len).unwrap();
+    writer
+        .append_raw_message(MessageType::DATASPACE, &[2, 1, 1, 1, 4, 0, 8, 0])
+        .unwrap();
+    let bytes = writer.serialize().unwrap();
+    let (root, _) = ObjectHeaderRootChunk::parse_prefix(&bytes).unwrap();
+    let records: Vec<_> = root
+        .frame()
+        .records()
+        .map(|entry| entry.unwrap().record())
+        .collect::<Vec<_>>()
+        .into_iter()
+        .flatten()
+        .collect();
+    if nil_len == 0 {
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0].msg_type(), MessageType::DATATYPE);
+        assert_eq!(records[1].msg_type(), MessageType::DATASPACE);
+    } else {
+        assert_eq!(records.len(), 3);
+        assert_eq!(records[0].msg_type(), MessageType::DATATYPE);
+        assert_eq!(records[1].msg_type(), MessageType::NIL);
+        assert_eq!(
+            records[1].body(),
+            vec![0u8; nil_len - prefix.layout.prefix_len()].as_slice()
+        );
+        assert_eq!(records[2].msg_type(), MessageType::DATASPACE);
+    }
+}
+
+#[test]
+fn append_nil_record_rejects_length_shorter_than_record_prefix() {
+    let mut writer = ObjectHeaderWriter::new();
+    let err = writer.append_nil_record(3).unwrap_err();
+    assert!(matches!(err, FormatError::Internal(_)), "{err:?}");
+}
