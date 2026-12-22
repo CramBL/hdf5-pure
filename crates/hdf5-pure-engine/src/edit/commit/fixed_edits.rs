@@ -7,12 +7,11 @@ use alloc::vec::Vec;
 use core::cmp::Reverse;
 use core::num::NonZeroUsize;
 
-use hdf5_pure_core::__private::{DataspaceExt, FileRange};
+use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::{DecodedRelativeAddress, MessageType, PhysicalAddress, RelativeAddress};
 use hdf5_pure_format::__private::{
     AccessMode, AttributeCreationOrderIndex, AttributeInfoMessage, ChunkRecord, ChunkedLayoutFlags,
-    DataLayout, DataLayoutInspection, DataspaceRecord, FormatWidths, LayoutVersion, MessageFlags,
-    OwnedLinkTarget, SymbolTableEntry, write,
+    FormatWidths, LayoutVersion, MessageFlags, OwnedLinkTarget, SymbolTableEntry, write,
 };
 use hdf5_pure_metadata::__private::AddressMap;
 use hdf5_pure_metadata::__private::ObjectId;
@@ -2919,8 +2918,7 @@ fn apply_non_group_object(
                 queue_contiguous_in_place_write(phase_one, overwrites, write, switches)?;
             }
             let engine = phase_one.engine_mut();
-            let oh = build_continuation_capable_header(&region, timestamp_update)?;
-            let new_id = engine.place_sector_aligned_object_header(&oh)?;
+            let new_id = place_continuation_capable_header(engine, &region, timestamp_update)?;
             if let Some(heaps) = engine.vl_overwrite_heaps.remove(&old_addr) {
                 engine
                     .vl_overwrite_heaps
@@ -3104,8 +3102,8 @@ fn apply_non_group_object(
             if let Some(path) = relocate_path {
                 let old_header_spans = chunks.spans();
                 let engine = phase_one.engine_mut();
-                let oh = build_continuation_capable_header(&base_region, timestamp_update)?;
-                let new_id = engine.place_sector_aligned_object_header(&oh)?;
+                let new_id =
+                    place_continuation_capable_header(engine, &base_region, timestamp_update)?;
                 if let Some(heaps) = engine.vl_overwrite_heaps.remove(&header_addr) {
                     engine
                         .vl_overwrite_heaps
@@ -3207,8 +3205,7 @@ fn apply_existing_group(
             )?;
             let old_header_spans = chunks.spans();
             let engine = phase_one.engine_mut();
-            let oh = build_continuation_capable_header(&region, timestamp_update)?;
-            let new_id = engine.place_sector_aligned_object_header(&oh)?;
+            let new_id = place_continuation_capable_header(engine, &region, timestamp_update)?;
             if let Some(old_span) = old_header_spans.first()
                 && let Some(heaps) = engine.vl_overwrite_heaps.remove(&old_span.start())
             {
@@ -3239,8 +3236,7 @@ fn apply_existing_group(
             )?;
             let old_header_spans = chunks.spans();
             let engine = phase_one.engine_mut();
-            let oh = build_continuation_capable_header(&region, timestamp_update)?;
-            let new_id = engine.place_sector_aligned_object_header(&oh)?;
+            let new_id = place_continuation_capable_header(engine, &region, timestamp_update)?;
             if let Some(old_span) = old_header_spans.first()
                 && let Some(heaps) = engine.vl_overwrite_heaps.remove(&old_span.start())
             {
@@ -3422,46 +3418,9 @@ fn resolve_cached_path(
     Ok(addr)
 }
 
-/// Retains the first dataspace message in chunk 0 for extensible chunked datasets.
+/// Selects chunk-zero retention of the first dataspace message for extensible chunked datasets.
 fn chunk_zero_retention_for_region(region: &OhRegion, widths: FormatWidths) -> ChunkZeroRetention {
-    let mut extensible_dataspace = false;
-    let mut chunked_layout = false;
-    let mut seen_dataspace = false;
-    let mut seen_layout = false;
-    let mut position = 0;
-
-    while let Ok(Some(record)) = region.next_record(position) {
-        position = record.range().end;
-        match record.msg_type() {
-            MessageType::DATASPACE if !seen_dataspace => {
-                seen_dataspace = true;
-                if !record.flags().is_shared()
-                    && let Ok(parsed) =
-                        DataspaceRecord::decode(record.body_with_origin(), widths.lengths)
-                {
-                    extensible_dataspace = parsed.shape().extensible_max_dimensions().is_some();
-                }
-            }
-            MessageType::DATA_LAYOUT if !seen_layout => {
-                seen_layout = true;
-                if !record.flags().is_shared()
-                    && let Ok(DataLayoutInspection::Complete(parsed)) =
-                        DataLayout::inspect_prefix(record.body(), widths)
-                {
-                    chunked_layout = matches!(
-                        parsed.into_value().into_layout(),
-                        DataLayout::Chunked { .. }
-                    );
-                }
-            }
-            _ => {}
-        }
-        if seen_dataspace && seen_layout {
-            break;
-        }
-    }
-
-    if extensible_dataspace && chunked_layout {
+    if object_header::extensible_chunked_dataspace_tail_len(region, widths).is_some() {
         ChunkZeroRetention::FirstMessage(MessageType::DATASPACE)
     } else {
         ChunkZeroRetention::None
@@ -3517,14 +3476,16 @@ fn require_single_link_for_symbol_table_conversion(
     Ok(())
 }
 
-fn build_continuation_capable_header(
+fn place_continuation_capable_header(
+    engine: &mut WriteEngine,
     region: &OhRegion,
     timestamp_update: TimestampUpdate,
-) -> Result<Vec<u8>, Error> {
+) -> Result<ObjectId, Error> {
     if region.is_v1() {
-        object_header::build_v1_object_header_continuation_capable(region, 1)
+        let oh = object_header::build_v1_object_header_continuation_capable(region, 1)?;
+        engine.place_sector_aligned_object_header(&oh)
     } else {
-        object_header::build_v2_object_header_continuation_capable(region, timestamp_update)
+        engine.place_v2_object_header_continuation_capable(region, timestamp_update)
     }
 }
 
