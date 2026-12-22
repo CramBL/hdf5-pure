@@ -14,8 +14,8 @@ semver BASE="origin/main" PACKAGE="" PROFILE="":
         {{ if PACKAGE == "" { "" } else { "--package " + PACKAGE } }} \
         {{ if PROFILE == "" { "" } else { "--profile " + PROFILE } }}
 
-# The release type the changelog calls for: minor with a **Breaking:** entry
-# under [Unreleased], or in the dated section the diff against BASE promotes.
+# The release type the changelog calls for: minor with entries under
+# `### Breaking changes` in [Unreleased], or in the dated section promoted against BASE.
 release-type BASE="origin/main":
     {{ uv }} release release-type --base {{ BASE }}
 
