@@ -1,6 +1,5 @@
 //! Prepared replacement chunks and ordered publication for finite Single Chunk appends.
 
-use alloc::boxed::Box;
 use alloc::vec;
 use core::num::NonZeroU64;
 
@@ -25,6 +24,7 @@ use hdf5_pure_space::__private::AllocationClass;
 
 use super::ConfirmedChunk;
 use super::FiniteGeometry;
+use super::HeaderChunks;
 use super::ObjectHeaderField;
 use super::RetiredChunk;
 use super::Store;
@@ -46,7 +46,7 @@ use crate::source::PhysicalView;
 /// The writer retains the encoded reference to reject stale plans and confirms allocation
 /// publication separately before publishing each replacement.
 pub(crate) struct SingleIndex {
-    header_chunks: Box<[FileRange]>,
+    header_chunks: HeaderChunks,
     pub(super) geometry: FiniteGeometry,
     field: SingleChunkField,
     reference: ObjectHeaderField,
@@ -280,7 +280,7 @@ impl SingleIndex {
             ));
         }
         self.require_current(file)?;
-        for &chunk in &self.header_chunks {
+        for chunk in self.header_chunks.iter() {
             file.require_disjoint_storage(chunk)?;
         }
         if let Some(predecessor) = &predecessor {
@@ -395,11 +395,7 @@ impl SingleIndex {
     fn capture(&self, file: &impl Store, record: ChunkRecord) -> Result<ChunkAllocation, Error> {
         let allocation = ChunkAllocation::capture(file.address_map(), &self.chunk(record))?;
         metadata::require_range(file, allocation.range())?;
-        if self
-            .header_chunks
-            .iter()
-            .any(|&chunk| allocation.range().overlaps(chunk))
-        {
+        if self.header_chunks.overlaps(allocation.range()) {
             return Err(Error::AppendUnsupported(
                 "chunk storage overlaps its dataset's object header",
             ));
@@ -437,7 +433,7 @@ pub(crate) struct SingleAppend {
 #[derive(Clone, Copy, Eq, PartialEq)]
 struct ReferenceBytes {
     bytes: [u8; REFERENCE_READ_BYTES],
-    length: usize,
+    length: u8,
 }
 
 impl ReferenceBytes {
@@ -447,9 +443,12 @@ impl ReferenceBytes {
     ///
     /// Returns [`FormatError::Internal`] if the reference exceeds the fixed buffer.
     fn new(input: &[u8]) -> Result<Self, FormatError> {
+        let length = input.len().narrow_or_else(|| {
+            FormatError::Internal("a layout reference exceeds its read buffer".into())
+        })?;
         let mut output = Self {
             bytes: [0; REFERENCE_READ_BYTES],
-            length: input.len(),
+            length,
         };
         output.as_mut_slice()?.copy_from_slice(input);
         Ok(output)
@@ -461,10 +460,14 @@ impl ReferenceBytes {
     ///
     /// Returns [`FormatError::Internal`] if the recorded length exceeds the buffer.
     fn as_mut_slice(&mut self) -> Result<&mut [u8], FormatError> {
-        self.bytes.get_mut(..self.length).ok_or_else(|| {
-            FormatError::Internal("a layout reference exceeds its read buffer".into())
-        })
+        self.bytes
+            .get_mut(..usize::from(self.length))
+            .ok_or_else(|| {
+                FormatError::Internal("a layout reference exceeds its read buffer".into())
+            })
     }
 }
 
-const REFERENCE_READ_BYTES: usize = 32;
+// Section `subsubsec_fmt4_dataobject_hdr_msg_layout`, version 4.0: a filtered Single Chunk
+// reference holds at most an 8-byte filtered size, a 4-byte filter mask, and an 8-byte address.
+const REFERENCE_READ_BYTES: usize = 20;

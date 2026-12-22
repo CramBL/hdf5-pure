@@ -16,6 +16,7 @@ use hdf5_pure_format::__private::JenkinsLookup3;
 use hdf5_pure_format::__private::Narrow;
 
 use super::super::FiniteGeometry;
+use super::super::HeaderChunks;
 use super::super::RetiredChunk;
 use super::super::Store;
 use super::super::metadata;
@@ -66,7 +67,7 @@ impl EntryPatch {
         file: &impl Store,
         block: FixedArrayDataBlockRef,
         geometry: &FiniteGeometry,
-        header_chunks: &[FileRange],
+        header_chunks: &HeaderChunks,
         header_range: FileRange,
         first: u64,
         end: u64,
@@ -153,10 +154,7 @@ impl EntryPatch {
                     )?;
                     let chunk_range = allocation.range();
                     metadata::require_range(file, chunk_range)?;
-                    if header_chunks
-                        .iter()
-                        .any(|&chunk| chunk.overlaps(chunk_range))
-                    {
+                    if header_chunks.overlaps(chunk_range) {
                         return Err(Error::AppendUnsupported(
                             "chunk storage overlaps its dataset's object header",
                         ));

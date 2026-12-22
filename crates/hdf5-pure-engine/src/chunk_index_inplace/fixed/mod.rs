@@ -1,6 +1,5 @@
 //! Finite Fixed Array append planning, storage initialization, and ordered publication.
 
-use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::num::NonZeroU64;
@@ -34,6 +33,7 @@ use hdf5_pure_space::__private::AllocationClass;
 use self::entries::EntryPatch;
 use super::ConfirmedChunk;
 use super::FiniteGeometry;
+use super::HeaderChunks;
 use super::ObjectHeaderField;
 use super::Store;
 use super::TargetHeader;
@@ -59,7 +59,7 @@ mod entries;
 /// nonzero target reference count and disjoint local and system storage.
 pub(crate) struct FixedIndex {
     session: AllocationSession,
-    header_chunks: Box<[FileRange]>,
+    header_chunks: HeaderChunks,
     pub(super) geometry: FiniteGeometry,
     reference: ObjectHeaderField,
     field: IndexAddressField,
@@ -355,7 +355,7 @@ impl FixedIndex {
             ));
         }
         self.require_current(file)?;
-        for &chunk in &self.header_chunks {
+        for chunk in self.header_chunks.iter() {
             file.require_disjoint_storage(chunk)?;
         }
         if let Some(header) = self.header {

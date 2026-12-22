@@ -935,7 +935,7 @@ impl Located {
                 located: AppendIndex::Fixed(Box::new(FixedIndex::new(
                     file,
                     TargetHeader {
-                        chunks: chunks.into_boxed_slice(),
+                        chunks,
                         reference_count,
                     },
                     FiniteGeometry {
@@ -984,7 +984,7 @@ impl Located {
                 located: AppendIndex::Single(SingleIndex::new(
                     file,
                     TargetHeader {
-                        chunks: chunks.into_boxed_slice(),
+                        chunks,
                         reference_count,
                     },
                     FiniteGeometry {
@@ -2925,7 +2925,7 @@ enum WalkedHeaderKind {
 
 /// Chunk ranges and stored reference count of a target dataset's object header.
 pub(super) struct TargetHeader {
-    chunks: Box<[FileRange]>,
+    chunks: HeaderChunks,
     reference_count: StoredReferenceCount,
 }
 
@@ -2933,12 +2933,12 @@ impl TargetHeader {
     /// Verifies that the header's chunks lie within EOF, are pairwise disjoint, and pass
     /// [`Store::require_disjoint_storage`].
     pub(super) fn require_ranges(&self, file: &impl Store) -> Result<(), Error> {
-        for &chunk in &self.chunks {
+        for chunk in self.chunks.iter() {
             metadata::require_range(file, chunk)?;
             file.require_disjoint_storage(chunk)?;
         }
-        if self.chunks.len() > 1 {
-            let mut ordered = self.chunks.to_vec();
+        if self.chunks.has_continuations() {
+            let mut ordered = self.chunks.iter().collect::<Vec<_>>();
             ordered.sort_unstable_by_key(|chunk| chunk.start());
             if let Some(pair) = ordered.windows(2).find(|pair| pair[0].overlaps(pair[1])) {
                 return Err(Error::InvalidSpaceOwnershipExtent {
@@ -2953,18 +2953,53 @@ impl TargetHeader {
     }
 
     pub(super) fn contains_chunk(&self, chunk: FileRange) -> bool {
-        self.chunks.contains(&chunk)
+        self.chunks.contains(chunk)
     }
 
     pub(super) fn overlaps(&self, range: FileRange) -> bool {
-        self.chunks.iter().any(|&chunk| chunk.overlaps(range))
+        self.chunks.overlaps(range)
     }
 
     /// Returns the header chunk ranges after confirming a nonzero, unambiguous stored reference
     /// count.
-    pub(super) fn into_live_chunks(self) -> Result<Box<[FileRange]>, Error> {
+    pub(super) fn into_live_chunks(self) -> Result<HeaderChunks, Error> {
         self.reference_count.require_live()?;
         Ok(self.chunks)
+    }
+}
+
+pub(super) struct HeaderChunks {
+    root: FileRange,
+    continuations: Box<[FileRange]>,
+}
+
+impl HeaderChunks {
+    fn new(root: FileRange, continuations: Vec<FileRange>) -> Self {
+        Self {
+            root,
+            continuations: continuations.into_boxed_slice(),
+        }
+    }
+
+    pub(super) fn iter(&self) -> impl Iterator<Item = FileRange> + '_ {
+        core::iter::once(self.root).chain(self.continuations.iter().copied())
+    }
+
+    pub(super) fn contains(&self, range: FileRange) -> bool {
+        self.iter().any(|chunk| chunk == range)
+    }
+
+    pub(super) fn overlaps(&self, range: FileRange) -> bool {
+        self.iter().any(|chunk| chunk.overlaps(range))
+    }
+
+    #[cfg(test)]
+    pub(super) fn root(&self) -> FileRange {
+        self.root
+    }
+
+    fn has_continuations(&self) -> bool {
+        !self.continuations.is_empty()
     }
 }
 
@@ -2998,7 +3033,7 @@ impl StoredReferenceCount {
 struct Walk {
     kind: WalkedHeaderKind,
     reference_count: StoredReferenceCount,
-    chunks: Vec<FileRange>,
+    chunks: HeaderChunks,
     messages: Vec<WalkedMessage>,
 }
 
@@ -3032,7 +3067,8 @@ fn walk_v1_object_header_from_head<A: ReadAt<PhysicalAddress> + ?Sized>(
     let chunk0_len = probe.chunk_len().to_usize()?;
     let chunk0 = source.read_metadata_bytes(offset, chunk0_len)?;
     let root = ObjectHeaderV1RootChunk::decode_frame(&chunk0, ())?;
-    let mut chunks = vec![FileRange::new(offset, root.frame().chunk_len().to_u64())?];
+    let root_chunk = FileRange::new(offset, root.frame().chunk_len().to_u64())?;
+    let mut continuation_chunks = Vec::new();
     let mut messages = Vec::new();
     let mut continuations: Vec<(u64, usize)> = Vec::new();
     let mut has_count_message = false;
@@ -3053,7 +3089,7 @@ fn walk_v1_object_header_from_head<A: ReadAt<PhysicalAddress> + ?Sized>(
         }
         let block = source.read_metadata_bytes(PhysicalAddress::new(cont_off), cont_len)?;
         let frame = ObjectHeaderV1ChunkFrame::decode_frame(&block, ())?;
-        chunks.push(FileRange::new(
+        continuation_chunks.push(FileRange::new(
             PhysicalAddress::new(cont_off),
             frame.chunk_len().to_u64(),
         )?);
@@ -3075,7 +3111,7 @@ fn walk_v1_object_header_from_head<A: ReadAt<PhysicalAddress> + ?Sized>(
     Ok(Walk {
         kind: WalkedHeaderKind::V1,
         reference_count,
-        chunks,
+        chunks: HeaderChunks::new(root_chunk, continuation_chunks),
         messages,
     })
 }
@@ -3175,7 +3211,8 @@ fn walk_v2_object_header_from_head<A: ReadAt<PhysicalAddress> + ?Sized>(
     let chunk0 = source.read_metadata_bytes(offset, chunk0_len)?;
     let (root, _) = ObjectHeaderRootChunk::parse_prefix(&chunk0)?;
     let layout = root.prefix().prefix().layout;
-    let mut chunks = vec![FileRange::new(offset, chunk0_len.to_u64())?];
+    let root_chunk = FileRange::new(offset, chunk0_len.to_u64())?;
+    let mut continuation_chunks = Vec::new();
     let mut messages = Vec::new();
     let mut continuations: Vec<(u64, usize)> = Vec::new();
     let mut reference_count = None;
@@ -3201,7 +3238,7 @@ fn walk_v2_object_header_from_head<A: ReadAt<PhysicalAddress> + ?Sized>(
                 err => err,
             })
         })?;
-        chunks.push(FileRange::new(
+        continuation_chunks.push(FileRange::new(
             PhysicalAddress::new(cont_off),
             cont_len.to_u64(),
         )?);
@@ -3221,7 +3258,7 @@ fn walk_v2_object_header_from_head<A: ReadAt<PhysicalAddress> + ?Sized>(
     Ok(Walk {
         kind: WalkedHeaderKind::V2(layout),
         reference_count,
-        chunks,
+        chunks: HeaderChunks::new(root_chunk, continuation_chunks),
         messages,
     })
 }
