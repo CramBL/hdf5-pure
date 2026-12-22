@@ -12,8 +12,9 @@ marks a breaking change, reports the cycle's public-API delta, sets the
 version in Cargo.toml, Cargo.lock and fuzz/Cargo.lock, for a final release promotes the changelog's
 [Unreleased] section into a dated one, opened by a summary paragraph when one
 is given, and packages with `cargo publish --dry-run`. It commits nothing. A
-candidate does not change the changelog: [Unreleased] stays open until the
-final release promotes it.
+candidate leaves the entries under [Unreleased] until the final release
+promotes them. A summary given to a candidate opens [Unreleased], and the
+final release keeps it unless given another.
 
 `pr` commits those changes on `release-vX.Y.Z`, prompts for confirmation, then
 pushes the branch and opens the pull request.
