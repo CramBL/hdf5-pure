@@ -433,6 +433,51 @@ impl PagedEdit {
         Some(allocation)
     }
 
+    pub(crate) fn peek_request(&self, request: ReservationRequest) -> Option<Extent> {
+        let (own, other) = match request.page_type() {
+            PageType::Meta => (&self.meta, &self.raw),
+            PageType::Raw => (&self.raw, &self.meta),
+        };
+        if !request.is_block() {
+            let len = request.size().length();
+            if let Some(extent) = own.find_alloc(len) {
+                return Some(extent);
+            }
+            let span = ByteLength::new(len.get().checked_next_multiple_of(self.page_size.get())?);
+            let claimed = other.find_whole_units(span, ByteLength::new(self.page_size.get()))?;
+            return Some(
+                Extent::new(claimed.start(), len)
+                    .expect("the allocation is a non-empty prefix of the claimed extent"),
+            );
+        }
+        if let Some(phase) = request.sector_phase() {
+            if !phase.fits_in_some_page(self.page_size, request.size().get()) {
+                return self.peek_request(request.without_sector_constraint());
+            }
+            if let Some(extent) = own.find_block(request, self.page_size) {
+                return Some(extent);
+            }
+            return other
+                .find_whole_unit_for_sector(self.page_size, request.size(), phase)
+                .map(|(_, allocation)| allocation);
+        }
+        if let Some(extent) = own.find_block(request, self.page_size) {
+            return Some(extent);
+        }
+        let span = request
+            .size()
+            .get()
+            .checked_next_multiple_of(self.page_size.get())
+            .map(ByteLength::new)?;
+        let claimed = other.find_whole_units(span, ByteLength::new(self.page_size.get()))?;
+        Some(
+            request
+                .place_after(claimed.start(), Some(self.page_size))
+                .expect("the block fits in the claimed pages")
+                .extent(),
+        )
+    }
+
     /// Returns the longest run that [`Self::allocate`] can serve for `ty`.
     pub(crate) fn largest(&self, ty: PageType) -> ByteLength {
         let (own, other) = match ty {

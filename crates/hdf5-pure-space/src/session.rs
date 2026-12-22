@@ -493,6 +493,20 @@ impl SessionSpace {
         }
     }
 
+    pub fn peek_request(&self, request: ReservationRequest) -> Option<Extent> {
+        match self {
+            Self::Disabled => None,
+            Self::Flat(space) => {
+                if let Some(phase) = request.sector_phase() {
+                    space.free.find_single_sector(request.size(), phase)
+                } else {
+                    space.free.find_alloc(request.size().length())
+                }
+            }
+            Self::Paged(space) => space.paged.peek_request(request),
+        }
+    }
+
     /// Reserves reusable space under the request's block, PAGE, and physical-sector constraints.
     pub(crate) fn allocate_request(&mut self, request: ReservationRequest) -> Option<Extent> {
         match self {
@@ -1250,6 +1264,7 @@ mod tests {
     use alloc::vec::Vec;
 
     use hdf5_pure_core::__private::ByteLength;
+    use hdf5_pure_core::BaseAddress;
     use hdf5_pure_core::RelativeAddress;
     use rstest::rstest;
 
@@ -1960,6 +1975,54 @@ mod tests {
             assert!(space.overlaps_tracked_or_deferred(tracked));
             assert!(space.overlaps_tracked_or_deferred(deferred));
             assert!(!space.overlaps_tracked_or_deferred(disjoint));
+        }
+    }
+
+    #[rstest]
+    #[case::disabled(FileSpaceStrategy::None, 4_096, 64)]
+    #[case::flat_single_sector(FileSpaceStrategy::FsmAggr, 4_096, 64)]
+    #[case::flat_oversized(FileSpaceStrategy::FsmAggr, 4_096, 600)]
+    #[case::page_single_sector_own(FileSpaceStrategy::Page, 4_096, 64)]
+    #[case::page_oversized_own(FileSpaceStrategy::Page, 4_096, 600)]
+    #[case::page_512_cross_type_claim(FileSpaceStrategy::Page, 512, 600)]
+    fn session_space_peek_request_matches_allocate_request_without_mutating(
+        #[case] strategy: FileSpaceStrategy,
+        #[case] page_bytes: u64,
+        #[case] size: u64,
+    ) {
+        let page_size = FileSpacePageSize::try_from(page_bytes).unwrap();
+        let mut space = SessionSpace::from_strategy(Some(strategy), ByteLength::new(1), page_size);
+        let seeded_meta =
+            Extent::new(RelativeAddress::new(page_bytes), ByteLength::new(700)).unwrap();
+        let seeded_raw = Extent::new(
+            RelativeAddress::new(4 * page_bytes),
+            ByteLength::new(2 * page_bytes),
+        )
+        .unwrap();
+        if page_bytes >= 700 {
+            space.seed_persisted(Some(ManagerKind::PagedSmallMetadata), seeded_meta);
+        }
+        space.seed_persisted(Some(ManagerKind::PagedSmallRaw), seeded_raw);
+        let before_sections: Vec<_> = space.reusable_sections().collect();
+        let before_reused = space.reused_allocations();
+
+        let req = ReservationRequest::new(
+            NonZeroByteLength::new(size).unwrap(),
+            AllocationClass::Metadata,
+        )
+        .within_physical_sector(BaseAddress::ZERO);
+        let peeked = space.peek_request(req);
+        assert_eq!(
+            space.reusable_sections().collect::<Vec<_>>(),
+            before_sections
+        );
+        assert_eq!(space.reused_allocations(), before_reused);
+        let allocated = space.allocate_request(req);
+        assert_eq!(peeked, allocated);
+        if strategy == FileSpaceStrategy::None {
+            assert_eq!(allocated, None);
+        } else {
+            assert!(allocated.is_some());
         }
     }
 }

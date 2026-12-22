@@ -217,6 +217,23 @@ impl FreeList {
     /// taken from the low end of the chosen region. Any remainder stays free. `len` of 0 returns
     /// `None` (nothing to allocate).
     pub fn alloc(&mut self, len: ByteLength) -> Option<Extent> {
+        let (i, allocation) = self.find_alloc_index(len)?;
+        let region = self.regions[i];
+        if allocation.end() == region.end() {
+            self.regions.remove(i);
+        } else {
+            self.regions[i] = Extent::between(allocation.end(), region.end())
+                .expect("the remainder is a non-empty suffix of the selected extent");
+        }
+        self.subtract_bytes(len);
+        Some(allocation)
+    }
+
+    pub(crate) fn find_alloc(&self, len: ByteLength) -> Option<Extent> {
+        self.find_alloc_index(len).map(|(_, allocation)| allocation)
+    }
+
+    fn find_alloc_index(&self, len: ByteLength) -> Option<(usize, Extent)> {
         if len.is_zero() {
             return None;
         }
@@ -233,14 +250,7 @@ impl FreeList {
         // `len <= region.len()`, so construction cannot pass the already-checked end of `region`.
         let allocation = Extent::new(region.start(), len)
             .expect("a non-empty allocation fits inside the selected extent");
-        if allocation.end() == region.end() {
-            self.regions.remove(i);
-        } else {
-            self.regions[i] = Extent::between(allocation.end(), region.end())
-                .expect("the remainder is a non-empty suffix of the selected extent");
-        }
-        self.subtract_bytes(len);
-        Some(allocation)
+        Some((i, allocation))
     }
 
     /// Reserves `size` bytes inside one physical sector at `phase`, retaining both edges.
@@ -249,8 +259,17 @@ impl FreeList {
         size: NonZeroByteLength,
         phase: SectorPhase,
     ) -> Option<Extent> {
-        let allocation = self
-            .regions
+        let allocation = self.find_single_sector(size, phase)?;
+        self.take_range(allocation);
+        Some(allocation)
+    }
+
+    pub(crate) fn find_single_sector(
+        &self,
+        size: NonZeroByteLength,
+        phase: SectorPhase,
+    ) -> Option<Extent> {
+        self.regions
             .iter()
             .filter_map(|&region| {
                 let capacity = region.single_sector_capacity(phase);
@@ -261,10 +280,8 @@ impl FreeList {
                 let allocation = Extent::new(start, size.length())?;
                 Some((capacity, allocation))
             })
-            .min_by_key(|&(capacity, allocation)| (capacity, allocation.start()))?
-            .1;
-        self.take_range(allocation);
-        Some(allocation)
+            .min_by_key(|&(capacity, allocation)| (capacity, allocation.start()))
+            .map(|(_, allocation)| allocation)
     }
 
     /// Reserves a PAGE block from the smallest sufficient legal capacity, retaining both edges.
@@ -275,11 +292,21 @@ impl FreeList {
         request: ReservationRequest,
         page_size: FileSpacePageSize,
     ) -> Option<Extent> {
+        let allocation = self.find_block(request, page_size)?;
+        self.take_range(allocation);
+        Some(allocation)
+    }
+
+    pub(crate) fn find_block(
+        &self,
+        request: ReservationRequest,
+        page_size: FileSpacePageSize,
+    ) -> Option<Extent> {
         if let Some(phase) = request.sector_phase() {
             if !phase.fits_in_some_page(page_size, request.size().get()) {
-                return self.alloc_block(request.without_sector_constraint(), page_size);
+                return self.find_block(request.without_sector_constraint(), page_size);
             }
-            let allocation = self
+            return self
                 .regions
                 .iter()
                 .filter_map(|&region| {
@@ -291,13 +318,10 @@ impl FreeList {
                         region.place_in_paged_sector(request.size(), page_size, phase)?;
                     Some((capacity, allocation))
                 })
-                .min_by_key(|&(capacity, allocation)| (capacity, allocation.start()))?
-                .1;
-            self.take_range(allocation);
-            return Some(allocation);
+                .min_by_key(|&(capacity, allocation)| (capacity, allocation.start()))
+                .map(|(_, allocation)| allocation);
         }
-        let allocation = self
-            .regions
+        self.regions
             .iter()
             .filter_map(|&region| {
                 let capacity = region.block_capacity(page_size, request.size().length());
@@ -310,10 +334,8 @@ impl FreeList {
                     .extent();
                 Some((capacity, allocation))
             })
-            .min_by_key(|&(capacity, allocation)| (capacity, allocation.start()))?
-            .1;
-        self.take_range(allocation);
-        Some(allocation)
+            .min_by_key(|&(capacity, allocation)| (capacity, allocation.start()))
+            .map(|(_, allocation)| allocation)
     }
 
     /// Claims one page containing a `size`-byte single-sector slot and returns `(claimed, allocation)`.
@@ -323,9 +345,20 @@ impl FreeList {
         size: NonZeroByteLength,
         phase: SectorPhase,
     ) -> Option<(Extent, Extent)> {
+        let (claimed, allocation) = self.find_whole_unit_for_sector(page_size, size, phase)?;
+        self.take_range(claimed);
+        Some((claimed, allocation))
+    }
+
+    pub(crate) fn find_whole_unit_for_sector(
+        &self,
+        page_size: FileSpacePageSize,
+        size: NonZeroByteLength,
+        phase: SectorPhase,
+    ) -> Option<(Extent, Extent)> {
         let page = page_size.get();
         if page >= 2 * PHYSICAL_SECTOR_SIZE - 1 || page == PHYSICAL_SECTOR_SIZE {
-            let claimed = self.alloc_whole_units(ByteLength::new(page), ByteLength::new(page))?;
+            let claimed = self.find_whole_units(ByteLength::new(page), ByteLength::new(page))?;
             let allocation = claimed
                 .place_in_paged_sector(size, page_size, phase)
                 .expect("every whole page contains a single-sector slot for this geometry");
@@ -342,7 +375,6 @@ impl FreeList {
                 Some(((interior.len(), region.start()), claimed, allocation))
             })
             .min_by_key(|&(key, _, _)| key)?;
-        self.take_range(claimed);
         Some((claimed, allocation))
     }
 
@@ -365,6 +397,36 @@ impl FreeList {
     ///
     /// Panics in debug builds if `align` is nonzero and `len` is not a multiple of `align`.
     pub fn alloc_whole_units(&mut self, len: ByteLength, align: ByteLength) -> Option<Extent> {
+        let (i, allocation) = self.find_whole_units_index(len, align)?;
+        let region = self.regions[i];
+        let mut replacement = Vec::with_capacity(2);
+        if allocation.start() > region.start() {
+            replacement.push(
+                Extent::between(region.start(), allocation.start())
+                    .expect("the lower remainder is non-empty and inside the selected extent"),
+            );
+        }
+        if region.end() > allocation.end() {
+            replacement.push(
+                Extent::between(allocation.end(), region.end())
+                    .expect("the upper remainder is non-empty and inside the selected extent"),
+            );
+        }
+        self.regions.splice(i..=i, replacement);
+        self.subtract_bytes(len);
+        Some(allocation)
+    }
+
+    pub(crate) fn find_whole_units(&self, len: ByteLength, align: ByteLength) -> Option<Extent> {
+        self.find_whole_units_index(len, align)
+            .map(|(_, allocation)| allocation)
+    }
+
+    fn find_whole_units_index(
+        &self,
+        len: ByteLength,
+        align: ByteLength,
+    ) -> Option<(usize, Extent)> {
         if len.is_zero() || align.is_zero() {
             return None;
         }
@@ -389,26 +451,10 @@ impl FreeList {
             }
         }
         let (i, interior) = best?;
-        let region = self.regions[i];
         // `len <= interior.len()`, so construction cannot pass `interior.end()`.
         let allocation = Extent::new(interior.start(), len)
             .expect("a non-empty allocation fits inside the aligned interior");
-        let mut replacement = Vec::with_capacity(2);
-        if allocation.start() > region.start() {
-            replacement.push(
-                Extent::between(region.start(), allocation.start())
-                    .expect("the lower remainder is non-empty and inside the selected extent"),
-            );
-        }
-        if region.end() > allocation.end() {
-            replacement.push(
-                Extent::between(allocation.end(), region.end())
-                    .expect("the upper remainder is non-empty and inside the selected extent"),
-            );
-        }
-        self.regions.splice(i..=i, replacement);
-        self.subtract_bytes(len);
-        Some(allocation)
+        Some((i, allocation))
     }
 
     /// Removes a suffix of the free run reaching `eoa` and returns the new end of allocation.
