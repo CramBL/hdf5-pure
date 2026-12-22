@@ -1,6 +1,6 @@
 [package]
 name = "hdf5-pure-io"
-version = "0.0.0"
+version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
