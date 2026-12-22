@@ -8,6 +8,7 @@ use hdf5_pure_core::FormatError;
 use hdf5_pure_core::RelativeAddress;
 
 use super::admission::TrackedSpace;
+use super::aggregator::{AggregationError, ClassicAggregators};
 use super::allocation::AllocationClass;
 use super::deferred::DeferredFrees;
 use super::extent::Extent;
@@ -37,9 +38,30 @@ pub enum SessionSpace {
 /// Reusable-space state for an unpaged manager strategy.
 pub struct FlatSpace {
     free: FreeList,
+    tail_drops: FreeList,
     deferred: DeferredFrees,
     threshold: ByteLength,
     reused_allocations: u64,
+}
+
+impl FlatSpace {
+    fn retain_reachable_tail_drops(
+        &mut self,
+        eoa: RelativeAddress,
+        aggregates: Option<&ClassicAggregators>,
+        dropped: impl IntoIterator<Item = Extent>,
+    ) {
+        let mut inserted = false;
+        for extent in dropped {
+            self.tail_drops.free(extent);
+            inserted = true;
+        }
+        if !inserted && self.tail_drops.is_empty() {
+            return;
+        }
+        let cut = reclaimable_tail_start(Some(self), eoa, aggregates);
+        self.tail_drops.retain_from(cut);
+    }
 }
 
 /// Reusable-space state for the PAGE strategy.
@@ -137,6 +159,7 @@ impl SessionSpace {
         match strategy {
             Some(FileSpaceStrategy::FsmAggr) => Self::Flat(FlatSpace {
                 free: FreeList::new(),
+                tail_drops: FreeList::new(),
                 deferred: DeferredFrees::new(),
                 threshold,
                 reused_allocations: 0,
@@ -201,6 +224,7 @@ impl SessionSpace {
         Ok(match strategy {
             Some(FileSpaceStrategy::FsmAggr) => Self::Flat(FlatSpace {
                 free: FreeList::from_sorted(sections.into_iter().map(|(_, extent)| extent))?,
+                tail_drops: FreeList::new(),
                 deferred: DeferredFrees::new(),
                 threshold,
                 reused_allocations: 0,
@@ -673,6 +697,69 @@ impl SessionSpace {
         }
     }
 
+    /// Admits freed extents into flat space and retains sub-threshold extents reachable from `eoa`.
+    pub fn record_non_persistent_freed(
+        &mut self,
+        eoa: RelativeAddress,
+        aggregates: Option<&ClassicAggregators>,
+        extents: impl IntoIterator<Item = Extent>,
+    ) {
+        let Self::Flat(space) = self else {
+            return;
+        };
+        let dropped = space.free.release_each(
+            space.threshold,
+            extents.into_iter().map(|extent| (extent, ())),
+        );
+        space.retain_reachable_tail_drops(
+            eoa,
+            aggregates,
+            dropped.into_iter().map(|(extent, ())| extent),
+        );
+    }
+
+    /// Returns the lowest address reachable from `eoa` across flat free space, tail drops, and unused aggregates.
+    pub fn reclaimable_tail_start(
+        &self,
+        eoa: RelativeAddress,
+        aggregates: Option<&ClassicAggregators>,
+    ) -> RelativeAddress {
+        match self {
+            Self::Paged(_) => eoa,
+            Self::Disabled => reclaimable_tail_start(None, eoa, aggregates),
+            Self::Flat(space) => reclaimable_tail_start(Some(space), eoa, aggregates),
+        }
+    }
+
+    /// Truncates trailing flat space to the reclaimable start, admits surviving interior aggregate spare, and returns the cut address.
+    pub fn truncate_non_persistent_tail(
+        &mut self,
+        eoa: RelativeAddress,
+        aggregates: Option<&mut ClassicAggregators>,
+    ) -> Result<RelativeAddress, AggregationError> {
+        let cut = self.reclaimable_tail_start(eoa, aggregates.as_deref());
+        let released = aggregates.map(|policy| policy.reset(eoa)).transpose()?;
+        if let Self::Flat(space) = self {
+            space.free.truncate_above(cut);
+            space.tail_drops.clear();
+            if let Some(released) = released {
+                let interior = [AllocationClass::Metadata, AllocationClass::Raw]
+                    .into_iter()
+                    .filter_map(|class| released.released(class))
+                    .filter(|extent| {
+                        debug_assert!(
+                            extent.end() <= cut || extent.start() >= cut,
+                            "an aggregate unused span must not straddle the reclaimable tail cut"
+                        );
+                        extent.end() <= cut
+                    })
+                    .map(|extent| (extent, ()));
+                drop(space.free.release_each(space.threshold, interior));
+            }
+        }
+        Ok(cut)
+    }
+
     /// Returns the start of the free run reaching `eoa` under this strategy.
     pub fn trailing_run_start(&self, eoa: RelativeAddress) -> RelativeAddress {
         match self {
@@ -841,6 +928,7 @@ impl SessionSpace {
     pub fn adopt_flat_post_free(&mut self, post: FreeList) {
         if let Self::Flat(space) = self {
             space.free = post;
+            space.tail_drops.clear();
         } else {
             debug_assert!(
                 false,
@@ -1245,6 +1333,7 @@ impl SessionSpace {
             Self::Flat(space) => space
                 .free
                 .overlapping(extent)
+                .or_else(|| space.tail_drops.overlapping(extent))
                 .or_else(|| space.deferred.overlapping(extent)),
             Self::Paged(space) => space
                 .paged
@@ -1257,6 +1346,46 @@ impl SessionSpace {
     pub fn overlaps_tracked_or_deferred(&self, extent: Extent) -> bool {
         self.overlapping_tracked_or_deferred(extent).is_some()
     }
+}
+
+fn reclaimable_tail_start(
+    flat: Option<&FlatSpace>,
+    eoa: RelativeAddress,
+    aggregates: Option<&ClassicAggregators>,
+) -> RelativeAddress {
+    let mut unused = aggregate_unused_spans(aggregates);
+    let mut cursor = eoa;
+    loop {
+        let before = cursor;
+        for slot in &mut unused {
+            if let Some(extent) = *slot
+                && extent.end() == cursor
+            {
+                cursor = extent.start();
+                *slot = None;
+            }
+        }
+        if let Some(space) = flat {
+            if let Some(extent) = space.tail_drops.extent_ending_at(cursor) {
+                cursor = extent.start();
+            }
+            if let Some(extent) = space.free.extent_ending_at(cursor) {
+                cursor = extent.start();
+            }
+        }
+        if cursor == before {
+            return cursor;
+        }
+    }
+}
+
+fn aggregate_unused_spans(aggregates: Option<&ClassicAggregators>) -> [Option<Extent>; 2] {
+    aggregates.map_or([None; 2], |policy| {
+        [
+            policy.unused(AllocationClass::Metadata),
+            policy.unused(AllocationClass::Raw),
+        ]
+    })
 }
 
 #[cfg(test)]
@@ -2024,5 +2153,193 @@ mod tests {
         } else {
             assert!(allocated.is_some());
         }
+    }
+
+    #[test]
+    fn sub_threshold_tail_extents_across_interior_aggregate_window_reclaim_together() {
+        let mut aggregates = ClassicAggregators::new();
+        let raw_alloc = aggregates
+            .allocate(
+                RelativeAddress::new(10_000),
+                NonZeroByteLength::new(2_000).unwrap(),
+                AllocationClass::Raw,
+            )
+            .unwrap();
+        assert_eq!(
+            aggregates.unused(AllocationClass::Raw),
+            Extent::new(RelativeAddress::new(12_000), ByteLength::new(48))
+        );
+        let meta_alloc = aggregates
+            .allocate(
+                raw_alloc.end_of_allocation(),
+                NonZeroByteLength::new(3_000).unwrap(),
+                AllocationClass::Metadata,
+            )
+            .unwrap();
+        let eoa = meta_alloc.end_of_allocation();
+        assert_eq!(eoa, RelativeAddress::new(15_048));
+
+        let mut space = SessionSpace::from_strategy(
+            Some(FileSpaceStrategy::FsmAggr),
+            ByteLength::new(4_096),
+            FileSpacePageSize::DEFAULT,
+        );
+        let upper_sub = Extent::new(RelativeAddress::new(12_048), ByteLength::new(3_000)).unwrap();
+        let lower_sub = Extent::new(RelativeAddress::new(10_000), ByteLength::new(2_000)).unwrap();
+        let interior_drop = Extent::new(RelativeAddress::new(1_000), ByteLength::new(500)).unwrap();
+
+        space.record_non_persistent_freed(eoa, Some(&aggregates), [upper_sub]);
+        assert_eq!(space.reusable_bytes().unwrap(), ByteLength::new(0));
+        assert_eq!(
+            space.reclaimable_tail_start(eoa, Some(&aggregates)),
+            RelativeAddress::new(12_000)
+        );
+        assert_eq!(
+            space.overlapping_tracked_or_deferred(upper_sub),
+            Some(upper_sub)
+        );
+        assert!(space.overlaps_tracked_or_deferred(
+            Extent::new(RelativeAddress::new(13_000), ByteLength::new(16)).unwrap()
+        ));
+
+        space.record_non_persistent_freed(eoa, Some(&aggregates), [lower_sub, interior_drop]);
+        assert_eq!(space.reusable_bytes().unwrap(), ByteLength::new(0));
+        assert_eq!(
+            space.reclaimable_tail_start(eoa, Some(&aggregates)),
+            RelativeAddress::new(10_000)
+        );
+        assert_eq!(
+            space.overlapping_tracked_or_deferred(lower_sub),
+            Some(lower_sub)
+        );
+        assert_eq!(space.overlapping_tracked_or_deferred(interior_drop), None);
+
+        let cut = space
+            .truncate_non_persistent_tail(eoa, Some(&mut aggregates))
+            .unwrap();
+        assert_eq!(cut, RelativeAddress::new(10_000));
+        assert_eq!(aggregates, ClassicAggregators::new());
+        assert_eq!(space.reusable_bytes().unwrap(), ByteLength::new(0));
+        assert_eq!(space.overlapping_tracked_or_deferred(upper_sub), None);
+        assert_eq!(space.overlapping_tracked_or_deferred(lower_sub), None);
+    }
+
+    #[test]
+    fn interior_sub_threshold_aggregate_window_below_tracked_tail_reclaims_consistently() {
+        let mut aggregates = ClassicAggregators::new();
+        let raw_alloc = aggregates
+            .allocate(
+                RelativeAddress::new(100),
+                NonZeroByteLength::new(148).unwrap(),
+                AllocationClass::Raw,
+            )
+            .unwrap();
+        assert_eq!(raw_alloc.end_of_allocation(), RelativeAddress::new(2_148));
+        assert_eq!(
+            aggregates.unused(AllocationClass::Raw),
+            Extent::new(RelativeAddress::new(248), ByteLength::new(1_900))
+        );
+        let eoa = RelativeAddress::new(10_000);
+        let mut space = SessionSpace::from_strategy(
+            Some(FileSpaceStrategy::FsmAggr),
+            ByteLength::new(4_096),
+            FileSpacePageSize::DEFAULT,
+        );
+        let sub_mid = Extent::new(RelativeAddress::new(2_148), ByteLength::new(1_000)).unwrap();
+        let tracked_top = Extent::new(RelativeAddress::new(3_148), ByteLength::new(6_852)).unwrap();
+
+        space.record_non_persistent_freed(eoa, Some(&aggregates), [tracked_top]);
+        space.record_non_persistent_freed(eoa, Some(&aggregates), [sub_mid]);
+        assert_eq!(
+            space.reclaimable_tail_start(eoa, Some(&aggregates)),
+            RelativeAddress::new(248)
+        );
+        let cut = space
+            .truncate_non_persistent_tail(eoa, Some(&mut aggregates))
+            .unwrap();
+        assert_eq!(cut, RelativeAddress::new(248));
+        assert_eq!(aggregates, ClassicAggregators::new());
+        assert_eq!(space.reusable_bytes().unwrap(), ByteLength::new(0));
+    }
+
+    #[test]
+    fn truncate_non_persistent_tail_admits_surviving_interior_aggregate_spare() {
+        let mut aggregates = ClassicAggregators::new();
+        let meta = aggregates
+            .allocate(
+                RelativeAddress::new(1_000),
+                NonZeroByteLength::new(64).unwrap(),
+                AllocationClass::Metadata,
+            )
+            .unwrap();
+        let raw = aggregates
+            .allocate(
+                meta.end_of_allocation(),
+                NonZeroByteLength::new(64).unwrap(),
+                AllocationClass::Raw,
+            )
+            .unwrap();
+        let eoa = raw.end_of_allocation();
+        let interior_meta = aggregates.unused(AllocationClass::Metadata).unwrap();
+
+        let mut space = SessionSpace::from_strategy(
+            Some(FileSpaceStrategy::FsmAggr),
+            ByteLength::new(1),
+            FileSpacePageSize::DEFAULT,
+        );
+        assert_eq!(
+            space.reclaimable_tail_start(eoa, Some(&aggregates)),
+            RelativeAddress::new(3_112)
+        );
+        let cut = space
+            .truncate_non_persistent_tail(eoa, Some(&mut aggregates))
+            .unwrap();
+        assert_eq!(cut, RelativeAddress::new(3_112));
+        assert_eq!(aggregates, ClassicAggregators::new());
+        assert_eq!(
+            space.reusable_sections().collect::<Vec<_>>(),
+            [interior_meta]
+        );
+    }
+
+    #[rstest]
+    #[case::disabled_no_aggr(FileSpaceStrategy::None, false, 10_000)]
+    #[case::aggr_tail_release(FileSpaceStrategy::Aggr, true, 8_064)]
+    #[case::paged_noop(FileSpaceStrategy::Page, false, 10_000)]
+    fn non_flat_strategies_preserve_tail_semantics(
+        #[case] strategy: FileSpaceStrategy,
+        #[case] with_aggr: bool,
+        #[case] expected_cut: u64,
+    ) {
+        let mut aggregates = ClassicAggregators::new();
+        let eoa = if with_aggr {
+            aggregates
+                .allocate(
+                    RelativeAddress::new(8_000),
+                    NonZeroByteLength::new(64).unwrap(),
+                    AllocationClass::Raw,
+                )
+                .unwrap()
+                .end_of_allocation()
+        } else {
+            RelativeAddress::new(10_000)
+        };
+        let mut space = SessionSpace::from_strategy(
+            Some(strategy),
+            ByteLength::new(1),
+            FileSpacePageSize::DEFAULT,
+        );
+        let freed = Extent::new(RelativeAddress::new(7_000), ByteLength::new(1_000)).unwrap();
+        let aggr_ref = with_aggr.then_some(&aggregates);
+        space.record_non_persistent_freed(eoa, aggr_ref, [freed]);
+        assert_eq!(
+            space.reclaimable_tail_start(eoa, aggr_ref),
+            RelativeAddress::new(expected_cut)
+        );
+        let cut = space
+            .truncate_non_persistent_tail(eoa, with_aggr.then_some(&mut aggregates))
+            .unwrap();
+        assert_eq!(cut, RelativeAddress::new(expected_cut));
+        assert_eq!(space.reusable_bytes().unwrap(), ByteLength::new(0));
     }
 }
