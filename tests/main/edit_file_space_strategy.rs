@@ -409,7 +409,7 @@ fn persisted_or_reused_sections(path: &Path, persist: bool) -> Vec<(u64, u64)> {
 }
 
 #[test]
-fn sub_threshold_extents_that_end_the_file_are_given_back_in_one_commit() {
+fn sub_threshold_extents_that_end_the_file_are_truncated_on_close() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("strategy.h5");
     let mut b = FileBuilder::new();
@@ -448,13 +448,15 @@ fn sub_threshold_extents_that_end_the_file_are_given_back_in_one_commit() {
     file.commit().unwrap();
 
     assert_eq!(x.start, retained_end);
+    assert_eq!((x.end, y.end), (y.start, len));
+    let session_sections = file.reusable_free_sections().unwrap();
     assert_eq!(
-        (
-            x.end,
-            y.end,
-            file.reusable_space_stats().unwrap().logical_size()
-        ),
-        (y.start, len, retained_end)
+        test_util_hdf5::covered_free_bytes!(&session_sections, &x, PhysicalAddress),
+        0
+    );
+    assert_eq!(
+        test_util_hdf5::covered_free_bytes!(&session_sections, &y, PhysicalAddress),
+        0
     );
     file.close().unwrap();
     let file = File::open(&path).unwrap();

@@ -16,7 +16,6 @@ use hdf5_pure_space::__private::ClassicAggregators;
 use hdf5_pure_space::__private::Extent;
 use hdf5_pure_space::__private::ReservationRequest;
 use hdf5_pure_space::__private::ReturnedExtents;
-use hdf5_pure_space::__private::SessionSpace;
 
 use super::FreeClass;
 use super::Placement;
@@ -130,56 +129,12 @@ impl AggregateSpace {
         Ok(placement)
     }
 
-    /// Tracks freed extents and releases aggregate spare when a free run reaches EOA.
-    ///
-    /// Clears both aggregate windows before truncation and returns their interior spare to
-    /// `space`, subject to its free-section threshold. Returns `None` for a strategy without a
-    /// flat free list or when no free run reaches an aggregate tail or EOA.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::Internal`] if aggregate state exceeds EOA or the flat reusable-space
-    /// strategy changes during release.
-    pub(super) fn release_freed(
-        &mut self,
-        space: &mut SessionSpace,
-        extents: impl IntoIterator<Item = Extent>,
-    ) -> Result<Option<RelativeAddress>, FormatError> {
-        let Some((post, eoa)) = space.flat_post_free(self.eoa, extents) else {
-            return Ok(None);
-        };
-        let mut policy = self.policy;
-        let tail = policy.release_tail(self.eoa).map_err(|error| {
-            FormatError::Internal(format!("cannot release aggregate tails: {error}"))
-        })?;
-        if eoa == self.eoa
-            && !post
-                .extents()
-                .last()
-                .is_some_and(|extent| extent.end() == tail)
-        {
-            space.adopt_flat_post_free(post);
-            return Ok(None);
-        }
-        // Retained windows prevent truncation below their reserved ends. Clearing both windows
-        // returns their interior spare before the free tail is removed.
-        let released = policy
-            .reset(tail)
-            .map_err(|error| FormatError::Internal(format!("cannot reset aggregates: {error}")))?;
-        space.adopt_flat_post_free(post);
-        let (mut post, eoa) = space
-            .flat_post_free(
-                eoa.min(released.end_of_allocation()),
-                [AllocationClass::Metadata, AllocationClass::Raw]
-                    .into_iter()
-                    .filter_map(|class| released.released(class)),
-            )
-            .ok_or_else(|| FormatError::Internal("flat free-space strategy changed".into()))?;
-        let eoa = post.take_trailing(eoa).unwrap_or(eoa);
-        space.adopt_flat_post_free(post);
-        self.policy = policy;
-        self.eoa = eoa;
-        Ok(Some(eoa))
+    pub(super) fn synchronize_eoa(&mut self, eoa: RelativeAddress) {
+        self.eoa = self.eoa.max(eoa);
+    }
+
+    pub(super) fn policy(&self) -> &ClassicAggregators {
+        &self.policy
     }
 
     /// Returns the total unused bytes in the metadata and raw-data aggregates.
@@ -365,6 +320,37 @@ impl WriteEngine {
         result
     }
 
+    /// Publishes any shorter EOF and truncates reclaimable non-persistent trailing free and aggregate space.
+    pub(super) fn finalize_non_persistent_tail(&mut self) -> Result<(), Error> {
+        if self.fresh_page_boundary.is_some() {
+            return Ok(());
+        }
+        self.synchronize_aggregates()?;
+        if self
+            .aggregation
+            .is_some_and(|aggregation| !aggregation.publication_confirmed)
+        {
+            return Ok(());
+        }
+        let eoa = self.effective_eoa()?;
+        let aggregates = self.aggregation.as_ref().map(AggregateSpace::policy);
+        let cut = self.space.reclaimable_tail_start(eoa, aggregates);
+        let end = self.context.address_map().to_physical(cut)?;
+        if end.get() < self.image.len() {
+            self.publication = PublicationState::Ready;
+            let result = self
+                .barrier()
+                .and_then(|()| self.publish_eof_only(end))
+                .and_then(|()| self.truncate_published(end));
+            if result.is_ok() || self.publication.attempted() {
+                self.apply_non_persistent_tail_cut(eoa, result.is_ok())?;
+            }
+            return result;
+        }
+        self.apply_non_persistent_tail_cut(eoa, true)?;
+        Ok(())
+    }
+
     /// Advances the stored EOA to include writes outside the aggregate windows.
     ///
     /// Retains aggregate reservations beyond the current image length after an interrupted write.
@@ -380,26 +366,24 @@ impl WriteEngine {
         Ok(())
     }
 
-    /// Releases unused aggregate tails at EOA while retaining the published root.
-    ///
-    /// In a flat session, tracks interior aggregate spare subject to the free-section threshold.
-    /// The finalizer preserves the root and file length after an uncertain publication.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Format`] if aggregate planning or address resolution fails. Returns the
-    /// image error if publishing the shorter EOA or truncating fails.
-    pub(super) fn finalize_aggregates(&mut self) -> Result<(), Error> {
-        self.synchronize_aggregates()?;
-        let Some(mut aggregation) = self.aggregation else {
-            return Ok(());
-        };
-        if !aggregation.publication_confirmed {
-            return Ok(());
-        }
-        let released = aggregation
-            .policy
-            .reset(aggregation.eoa)
+    /// Returns the greater of the image end-of-allocation and any stored aggregate EOA.
+    pub(super) fn effective_eoa(&self) -> Result<RelativeAddress, FormatError> {
+        let eoa = self.end_of_allocation()?;
+        Ok(self
+            .aggregation
+            .map_or(eoa, |aggregation| aggregation.eoa().max(eoa)))
+    }
+
+    /// Truncates non-persistent flat tail state to the reclaimable boundary and updates aggregate state.
+    pub(super) fn apply_non_persistent_tail_cut(
+        &mut self,
+        eoa: RelativeAddress,
+        publication_confirmed: bool,
+    ) -> Result<RelativeAddress, FormatError> {
+        let mut policy = self.aggregation.map(|aggregation| aggregation.policy);
+        let cut = self
+            .space
+            .truncate_non_persistent_tail(eoa, policy.as_mut())
             .map_err(|error| match error {
                 AggregationError::OffsetOverflow { offset, length } => {
                     FormatError::OffsetOverflow { offset, length }
@@ -408,39 +392,12 @@ impl WriteEngine {
                     FormatError::Internal("aggregate reservation exceeds the editor EOA".into())
                 }
             })?;
-        aggregation.eoa = released.end_of_allocation();
-        let post = self.space.flat_post_free(
-            aggregation.eoa,
-            [AllocationClass::Metadata, AllocationClass::Raw]
-                .into_iter()
-                .filter_map(|class| released.released(class)),
-        );
-        let post = post.map(|(mut post, eoa)| {
-            aggregation.eoa = post.take_trailing(eoa).unwrap_or(eoa);
-            post
-        });
-        let end = self.context.address_map().to_physical(aggregation.eoa)?;
-        if end.get() < self.image.len() {
-            self.publication = PublicationState::Ready;
-            let result = self
-                .barrier()
-                .and_then(|()| self.publish_eof_only(end))
-                .and_then(|()| self.truncate_published(end));
-            if result.is_ok() || self.publication.attempted() {
-                aggregation.publication_confirmed = result.is_ok();
-                self.aggregation = Some(aggregation);
-                if let Some(post) = post {
-                    self.space.adopt_flat_post_free(post);
-                }
-            }
-            result?;
-        } else {
-            self.aggregation = Some(aggregation);
-            if let Some(post) = post {
-                self.space.adopt_flat_post_free(post);
-            }
+        if let (Some(aggregation), Some(policy)) = (&mut self.aggregation, policy) {
+            aggregation.policy = policy;
+            aggregation.eoa = cut;
+            aggregation.publication_confirmed = publication_confirmed;
         }
-        Ok(())
+        Ok(cut)
     }
 }
 

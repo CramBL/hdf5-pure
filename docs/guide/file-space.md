@@ -728,11 +728,14 @@ values through repeated re-encoding. Allocation publication does not make that t
 
 ## Reuse, truncation, and repack
 
-A commit can release a free tail under `FsmAggr` or persistent PAGE.
-It shortens the file to an allocation boundary, or a page boundary for PAGE, and publishes managers
-that cover nothing above the new length.
+A commit can release a free tail under persistent `FsmAggr` or persistent PAGE, and a
+non-persistent `FsmAggr` session releases trailing free space on commit once the reclaimable tail
+reaches 16 MiB or on session closure.
+Tail release shortens the file to an allocation boundary, or a page boundary for PAGE, and
+persistent sessions publish managers that cover nothing above the new length.
 
-The editor can retain space needed for later commit metadata. A short free suffix can remain allocated.
+The editor can retain space needed for later commit metadata or keep non-persistent trailing space
+until session closure (with extents meeting the threshold reusable). A short free suffix can remain allocated.
 A deletion can therefore leave the file unchanged or even grow it.
 Releasing a tail does not compact an interior hole.
 

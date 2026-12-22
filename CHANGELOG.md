@@ -542,6 +542,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Performance
 
+- `File::commit` keeps non-persistent trailing free space in the session until the
+  reclaimable tail reaches 16 MiB or session closure (reusable when meeting the threshold),
+  avoiding superblock rewrites, extra synchronization barriers, and file truncations across
+  repeated commits ([#1623](https://github.com/CramBL/hdf5-pure/pull/1623)).
 - `Dataset::append` and the buffered append methods check only the target dataset's object
   header, chunk index, and affected chunks locally on finite-maxshape datasets, eliminating
   whole-file object-graph walks on first append and after commits

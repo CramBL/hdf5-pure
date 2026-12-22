@@ -25,6 +25,8 @@ use hdf5_pure_space::__private::{
 
 use super::{PublicationPurpose, PublicationState};
 use crate::edit::SyncPolicy;
+use crate::edit::TRAILING_FREE_TRUNCATION_LIMIT;
+use crate::edit::aggregation::AggregateSpace;
 use crate::edit::context::SuperblockPublication;
 use crate::edit::free_snapshot::{FlatProjection, FlatTailLayout};
 use crate::edit::object_header;
@@ -130,36 +132,45 @@ impl WriteEngine {
     }
 
     /// Records the regions a non-persisting commit vacated under the active reusable-space
-    /// strategy, and returns the file position to truncate the file to when the flat free run
-    /// reaches the end of allocation.
+    /// strategy, and returns a truncation position when the reclaimable trailing run reaches
+    /// [`TRAILING_FREE_TRUNCATION_LIMIT`].
     ///
     /// Disabled strategies discard the regions. A non-persistent PAGE commit skips this step
-    /// and retains every freed extent without making it reusable.
+    /// and retains every freed extent without making it reusable. Shorter trailing runs stay in
+    /// [`SessionSpace`] (reusable when admitted to the free list) until a commit reaches
+    /// [`TRAILING_FREE_TRUNCATION_LIMIT`] or the session closes.
     ///
     /// # Errors
     ///
     /// Returns [`FormatError::AddressBelowBase`] if the image ends below the base address, and
     /// [`FormatError::OffsetOverflow`] if the truncation point plus the base address exceeds
-    /// [`u64::MAX`]. Returns [`FormatError::Internal`] if aggregate state exceeds EOA or the
-    /// flat reusable-space strategy changes during release.
+    /// [`u64::MAX`]. Returns [`FormatError::Internal`] if aggregate state exceeds EOA.
     pub(in crate::edit) fn release_freed(
         &mut self,
         to_free: ReturnedExtents,
     ) -> Result<Option<PhysicalAddress>, FormatError> {
+        if self.fresh_page_boundary.is_some() || !self.space.is_enabled() || self.space.is_paged() {
+            return Ok(None);
+        }
         let eoa = self.end_of_allocation()?;
         if let Some(aggregation) = &mut self.aggregation {
-            return aggregation
-                .release_freed(
-                    &mut self.space,
-                    to_free.into_iter().map(|(extent, _)| extent),
-                )?
-                .map(|cut| self.context.address_map().to_physical(cut))
-                .transpose();
+            aggregation.synchronize_eoa(eoa);
         }
-        self.space
-            .release_freed(eoa, to_free.into_iter().map(|(extent, _)| extent))
-            .map(|cut| self.context.address_map().to_physical(cut))
-            .transpose()
+        let effective_eoa = self.effective_eoa()?;
+        let aggregates = self.aggregation.as_ref().map(AggregateSpace::policy);
+        self.space.record_non_persistent_freed(
+            effective_eoa,
+            aggregates,
+            to_free.into_iter().map(|(extent, _)| extent),
+        );
+        let cut = self.space.reclaimable_tail_start(effective_eoa, aggregates);
+        let reclaimable = effective_eoa.checked_distance_from(cut).unwrap_or(0);
+        if ByteLength::new(reclaimable) < TRAILING_FREE_TRUNCATION_LIMIT {
+            return Ok(None);
+        }
+        let final_eoa = self.apply_non_persistent_tail_cut(effective_eoa, true)?;
+        let physical = self.context.address_map().to_physical(final_eoa)?;
+        Ok((physical.get() < self.image.len()).then_some(physical))
     }
 
     /// Publishes `new_root` with replacement persistent free-space metadata.

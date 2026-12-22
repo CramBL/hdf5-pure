@@ -565,9 +565,9 @@ fn chunk_introspection_works_on_rw_files() {
     assert_eq!(chunks.len(), 3);
 }
 
-/// Both commits run in one session so the second commit frees the trailing dataset at EOF.
+/// Both commits run in one session so the second commit frees the trailing dataset for `close` to truncate.
 #[test]
-fn a_commit_truncates_when_the_freed_run_reaches_the_end() {
+fn closing_a_session_truncates_when_the_freed_run_reaches_the_end() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("truncate.h5");
     Unlimited::new("d", &(0..4).collect::<Vec<i32>>(), 4).pure_create(&p);
@@ -585,8 +585,8 @@ fn a_commit_truncates_when_the_freed_run_reaches_the_end() {
 
         file.root().delete("big").unwrap();
         file.commit().unwrap();
-        let shrunk = std::fs::metadata(&p).unwrap().len();
         file.close().unwrap();
+        let shrunk = std::fs::metadata(&p).unwrap().len();
         (grown, shrunk)
     };
 

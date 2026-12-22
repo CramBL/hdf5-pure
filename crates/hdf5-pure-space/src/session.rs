@@ -769,21 +769,6 @@ impl SessionSpace {
         }
     }
 
-    /// Records extents returned by a non-persisting commit and returns a smaller EOA when one is
-    /// released from the file tail.
-    pub fn release_freed(
-        &mut self,
-        eof: RelativeAddress,
-        extents: impl IntoIterator<Item = Extent>,
-    ) -> Option<RelativeAddress> {
-        let Self::Flat(space) = self else {
-            return None;
-        };
-        let eoa = space.free.release_all(space.threshold, eof, extents);
-        let eoa = space.free.take_trailing(eoa).unwrap_or(eoa);
-        (eoa < eof).then_some(eoa)
-    }
-
     /// Records an already retired extent under the session's admission policy.
     ///
     /// The caller establishes retirement and persistence ordering. `eoa` and `extent` use stored
@@ -866,24 +851,39 @@ impl SessionSpace {
         }
     }
 
-    pub fn drain_deferred(&mut self, eoa: RelativeAddress) -> bool {
-        let drained = match self {
-            Self::Disabled => return false,
+    /// Admits deferred freed extents into session space and retains flat sub-threshold tail drops reachable from `eoa`.
+    pub fn drain_deferred(
+        &mut self,
+        eoa: RelativeAddress,
+        aggregates: Option<&ClassicAggregators>,
+    ) -> bool {
+        match self {
+            Self::Disabled => false,
             Self::Flat(space) => {
                 if space.deferred.is_empty() {
                     return false;
                 }
-                space.deferred.take()
+                let drained = space.deferred.take();
+                let dropped = space.free.release_each(
+                    space.threshold,
+                    drained.into_iter().map(|(extent, _)| (extent, ())),
+                );
+                space.retain_reachable_tail_drops(
+                    eoa,
+                    aggregates,
+                    dropped.into_iter().map(|(extent, ())| extent),
+                );
+                true
             }
             Self::Paged(space) => {
                 if space.deferred.is_empty() {
                     return false;
                 }
-                space.deferred.take()
+                let drained = space.deferred.take();
+                self.record_freed_batch(eoa, drained);
+                true
             }
-        };
-        self.record_freed_batch(eoa, drained);
-        true
+        }
     }
 
     pub fn has_deferred_frees(&self) -> bool {
@@ -1505,12 +1505,17 @@ mod tests {
                 Extent::new(RelativeAddress::new(300), ByteLength::new(60)).unwrap()
             ]
         );
+        space.record_non_persistent_freed(
+            RelativeAddress::new(1_000),
+            None,
+            [Extent::new(RelativeAddress::new(900), ByteLength::new(100)).unwrap()],
+        );
+        assert_eq!(total(&space), ByteLength::new(260));
         assert_eq!(
-            space.release_freed(
-                RelativeAddress::new(1_000),
-                [Extent::new(RelativeAddress::new(900), ByteLength::new(100)).unwrap()]
-            ),
-            Some(RelativeAddress::new(900))
+            space
+                .truncate_non_persistent_tail(RelativeAddress::new(1_000), None)
+                .unwrap(),
+            RelativeAddress::new(900)
         );
         assert_eq!(total(&space), ByteLength::new(160));
     }
@@ -1835,7 +1840,7 @@ mod tests {
         assert!(!space.has_deferred_frees());
         assert_eq!(space.deferred_bytes(), ByteLength::new(0));
         assert_eq!(space.deferred_extents(), &[]);
-        assert!(!space.drain_deferred(RelativeAddress::new(8_192)));
+        assert!(!space.drain_deferred(RelativeAddress::new(8_192), None));
     }
 
     #[test]
@@ -1872,10 +1877,10 @@ mod tests {
         space.restore_append(append_snap);
         assert_eq!(space.deferred_bytes(), ByteLength::new(176));
 
-        assert!(space.drain_deferred(eoa));
+        assert!(space.drain_deferred(eoa, None));
         assert!(!space.has_deferred_frees());
         assert_eq!(space.deferred_bytes(), ByteLength::new(0));
-        assert!(!space.drain_deferred(eoa));
+        assert!(!space.drain_deferred(eoa, None));
         assert_eq!(
             space.reusable_sections().collect::<Vec<_>>(),
             [Extent::new(big.start(), ByteLength::new(144)).unwrap()]
@@ -1925,7 +1930,7 @@ mod tests {
         space.restore_append(append_snap);
         assert_eq!(space.deferred_bytes(), ByteLength::new(page + 256));
 
-        assert!(space.drain_deferred(eoa));
+        assert!(space.drain_deferred(eoa, None));
         assert!(!space.has_deferred_frees());
         assert_eq!(space.deferred_bytes(), ByteLength::new(0));
         assert_eq!(
@@ -2061,7 +2066,7 @@ mod tests {
         let eoa = trailing_page.end();
 
         space.defer_freed(trailing_page, FreeClass::Page(PageType::Raw));
-        assert!(space.drain_deferred(eoa));
+        assert!(space.drain_deferred(eoa, None));
         assert_eq!(space.paged_sections().unwrap().raw(), [trailing_page]);
         assert_eq!(space.trailing_run_start(eoa), trailing_page.start());
     }
@@ -2341,5 +2346,54 @@ mod tests {
             .unwrap();
         assert_eq!(cut, RelativeAddress::new(expected_cut));
         assert_eq!(space.reusable_bytes().unwrap(), ByteLength::new(0));
+    }
+
+    #[test]
+    fn flat_deferred_drain_retains_sub_threshold_tail_across_interior_aggregate_window() {
+        let mut aggregates = ClassicAggregators::new();
+        let raw_alloc = aggregates
+            .allocate(
+                RelativeAddress::new(10_000),
+                NonZeroByteLength::new(2_000).unwrap(),
+                AllocationClass::Raw,
+            )
+            .unwrap();
+        let meta_alloc = aggregates
+            .allocate(
+                raw_alloc.end_of_allocation(),
+                NonZeroByteLength::new(3_000).unwrap(),
+                AllocationClass::Metadata,
+            )
+            .unwrap();
+        let eoa = meta_alloc.end_of_allocation();
+
+        let mut space = SessionSpace::from_strategy(
+            Some(FileSpaceStrategy::FsmAggr),
+            ByteLength::new(4_096),
+            FileSpacePageSize::DEFAULT,
+        );
+        let lower_sub = Extent::new(RelativeAddress::new(10_000), ByteLength::new(2_000)).unwrap();
+        let upper_sub = Extent::new(RelativeAddress::new(12_048), ByteLength::new(3_000)).unwrap();
+        space.defer_freed_batch([(lower_sub, FreeClass::Dead), (upper_sub, FreeClass::Dead)]);
+        assert!(space.drain_deferred(eoa, Some(&aggregates)));
+        assert_eq!(space.reusable_bytes().unwrap(), ByteLength::new(0));
+        assert_eq!(
+            space.overlapping_tracked_or_deferred(lower_sub),
+            Some(lower_sub)
+        );
+        assert_eq!(
+            space.overlapping_tracked_or_deferred(upper_sub),
+            Some(upper_sub)
+        );
+        assert_eq!(
+            space.reclaimable_tail_start(eoa, Some(&aggregates)),
+            RelativeAddress::new(10_000)
+        );
+        let cut = space
+            .truncate_non_persistent_tail(eoa, Some(&mut aggregates))
+            .unwrap();
+        assert_eq!(cut, RelativeAddress::new(10_000));
+        assert_eq!(space.overlapping_tracked_or_deferred(lower_sub), None);
+        assert_eq!(space.overlapping_tracked_or_deferred(upper_sub), None);
     }
 }

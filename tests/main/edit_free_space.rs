@@ -48,9 +48,8 @@ fn delete_then_truncate_shrinks_within_session() {
     b.write(&path).unwrap();
     let size_start = std::fs::metadata(&path).unwrap().len();
 
-    // A single session: add a large dataset, then delete it. The deleted blocks
-    // and the superseded root header form a run reaching end-of-file, so the
-    // file is truncated back down rather than left bloated.
+    // A single session: add a large dataset, delete it to release its blocks into
+    // reusable session space, and close to truncate the trailing run.
     {
         let s = File::open_rw(&path).unwrap();
         s.root()
@@ -64,6 +63,11 @@ fn delete_then_truncate_shrinks_within_session() {
 
         s.root().delete("big").unwrap();
         s.commit().unwrap();
+        assert!(
+            s.reusable_space_stats().unwrap().reusable_free_bytes() >= 1024 * 8,
+            "deleting the just-added dataset should release its bytes for reuse"
+        );
+        s.close().unwrap();
         let size_after_delete = std::fs::metadata(&path).unwrap().len();
         assert!(
             size_after_delete < size_after_add,
@@ -187,6 +191,7 @@ fn delete_subtree_reclaims_all_members() {
 
         s.root().delete("grp").unwrap();
         s.commit().unwrap();
+        s.close().unwrap();
         let after = std::fs::metadata(&path).unwrap().len();
         // The whole subtree (group header + both datasets' headers and data) is
         // reclaimed, shrinking the file well below its size with the group.
@@ -222,7 +227,7 @@ fn trailing_slack_past_recorded_eof_stays_readable() {
     b.create_dataset("keep").with_data::<i32>(&[11, 22, 33]);
     b.write(&path).unwrap();
 
-    // Add then delete a large dataset so the second commit truncates the file
+    // Add then delete a large dataset so closing the session truncates the file
     // back down, leaving the recorded end-of-file equal to the physical size.
     {
         let s = File::open_rw(&path).unwrap();
@@ -311,6 +316,7 @@ fn deleting_filtered_chunked_dataset_reclaims_storage() {
 
         s.root().delete("comp").unwrap();
         s.commit().unwrap();
+        s.close().unwrap();
         let size_after_delete = std::fs::metadata(&path).unwrap().len();
         assert!(
             size_after_delete < size_with_comp,
@@ -334,7 +340,7 @@ fn deleting_unfiltered_chunked_dataset_truncates_fully() {
     // An unfiltered chunked dataset is laid out as one contiguous blob (chunk
     // data followed by the Fixed Array index, nothing between). Adding it at
     // end-of-file then deleting it in the same session reclaims the whole blob as
-    // a trailing run, truncating the file back to essentially its prior size.
+    // a trailing run, truncating the file back near its prior size on close.
     let path = temp::temp_path("hdf5_pure_fs_chunked_unfiltered.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
@@ -355,10 +361,10 @@ fn deleting_unfiltered_chunked_dataset_truncates_fully() {
 
         s.root().delete("big").unwrap();
         s.commit().unwrap();
+        s.close().unwrap();
         let size_after_delete = std::fs::metadata(&path).unwrap().len();
-        // The reclaimed blob formed a trailing run, so the file is truncated back
-        // close to its starting size (a small, bounded amount of reused/rewritten
-        // header churn aside).
+        // The reclaimed blob formed a trailing run, so closing truncates the file
+        // back near its starting size.
         assert!(
             size_after_delete < size_start + 4096,
             "deleting an unfiltered chunked dataset should truncate the file back \
@@ -400,14 +406,15 @@ fn deleting_paged_fixed_array_dataset_reclaims_storage() {
 
         s.root().delete("paged").unwrap();
         s.commit().unwrap();
+        s.close().unwrap();
         let size_after_delete = std::fs::metadata(&path).unwrap().len();
         assert!(
             size_after_delete < size_with_paged,
             "deleting a paged fixed-array dataset should reclaim its storage \
              (was {size_with_paged}, now {size_after_delete})"
         );
-        // The chunks and the index form one trailing run, so the file truncates
-        // back near its start.
+        // The chunks and the index form one trailing run, so closing truncates
+        // the file back near its start.
         assert!(size_after_delete < size_start + 4096);
     }
 
@@ -449,6 +456,7 @@ fn deleting_extensible_dataset_reclaims_storage() {
 
         s.root().delete("ext").unwrap();
         s.commit().unwrap();
+        s.close().unwrap();
         let size_after_delete = std::fs::metadata(&path).unwrap().len();
         assert!(
             size_after_delete < size_with_ext,
@@ -493,13 +501,14 @@ fn deleting_single_chunk_dataset_reclaims_storage() {
 
         s.root().delete("one").unwrap();
         s.commit().unwrap();
+        s.close().unwrap();
         let size_after_delete = std::fs::metadata(&path).unwrap().len();
         assert!(
             size_after_delete < size_with_one,
             "deleting a single-chunk dataset should reclaim its chunk \
              (was {size_with_one}, now {size_after_delete})"
         );
-        // The 8192-byte chunk dominates; reclaim truncates the file back near
+        // The 8192-byte chunk dominates, so closing truncates the file back near
         // its starting size.
         assert!(size_after_delete < size_start + 4096);
     }
@@ -585,6 +594,7 @@ fn deleting_subtree_with_chunked_members_reclaims() {
 
         s.root().delete("grp").unwrap();
         s.commit().unwrap();
+        s.close().unwrap();
         let after = std::fs::metadata(&path).unwrap().len();
         assert!(
             after < with_group,

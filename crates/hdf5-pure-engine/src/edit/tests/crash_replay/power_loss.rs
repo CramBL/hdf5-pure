@@ -2010,6 +2010,136 @@ fn nil_padded_oversized_extensible_dataset_survives_torn_sector_append_power_los
     report.assert_clean("append-nil-padded-single-sector");
 }
 
+#[test]
+fn repeated_small_staged_appends_and_close_truncation_survive_power_loss() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("deferred_tail_power_loss.h5");
+    let initial: Vec<u64> = (0..40).collect();
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("rows")
+        .with_data::<u64>(&initial)
+        .with_shape(&[40])
+        .with_chunks(&[64])
+        .with_maxshape(&[MaxExtent::unlimited()]);
+    builder.write(&path).unwrap();
+
+    let base = std::fs::read(&path).unwrap();
+    let total_appends = 6u64;
+    let mut mid_loop_bytes = Vec::new();
+    let mut mid_loop_rows = 0usize;
+
+    disk_log::start();
+    {
+        let file = File::open_rw_with_options(
+            &path,
+            FileAccessProperties::new().with_locking(FileLocking::Disabled),
+        )
+        .unwrap();
+        for step in 0..total_appends {
+            let next_value = 40 + step;
+            file.dataset("rows")
+                .unwrap()
+                .append_staged(|append| {
+                    append.append::<u64>(&[next_value]);
+                })
+                .unwrap();
+            file.commit().unwrap();
+            if step == 3 {
+                mid_loop_bytes = std::fs::read(&path).unwrap();
+                mid_loop_rows = 40 + usize::try_from(step + 1).unwrap();
+            }
+        }
+        file.close().unwrap();
+    }
+    let recording = disk_log::finish();
+    let final_len = std::fs::metadata(&path).unwrap().len();
+    assert!(
+        (mid_loop_bytes.len() as u64) > final_len,
+        "mid-loop image must retain deferred tail before close ({} vs {final_len})",
+        mid_loop_bytes.len()
+    );
+
+    let trace = PowerLossTrace::parse(base, &recording).unwrap();
+    assert_eq!(
+        trace.final_image(),
+        std::fs::read(&path).unwrap().as_slice()
+    );
+
+    let mut pre_truncate_slack_state: Option<Vec<u8>> = None;
+    let report = trace.check_states(&PowerLossConfig::default(), |state| {
+        require_eof_within_image(state.bytes())?;
+        let file =
+            File::from_bytes(state.bytes().to_vec()).map_err(|error| format!("{error:?}"))?;
+        let rows = file
+            .dataset("rows")
+            .map_err(|error| format!("dataset open failed: {error:?}"))?
+            .read::<u64>()
+            .map_err(|error| format!("dataset read failed: {error:?}"))?;
+        let count = rows.len();
+        let expected_max = 40 + usize::try_from(total_appends).unwrap();
+        if count < 40 || count > expected_max {
+            return Err(format!("unexpected row count {count}"));
+        }
+        let expected: Vec<u64> = (0..count as u64).collect();
+        if rows != expected {
+            return Err(format!("corrupted rows for count {count}: {rows:?}"));
+        }
+        let sb_eof = file.superblock().eof_address().get();
+        if pre_truncate_slack_state.is_none()
+            && count == expected_max
+            && sb_eof < state.bytes().len() as u64
+        {
+            pre_truncate_slack_state = Some(state.bytes().to_vec());
+        }
+        Ok(())
+    });
+    report.assert_clean("deferred-session-tail-truncation-append-loop");
+
+    let slack_bytes = pre_truncate_slack_state
+        .expect("close must publish lowered superblock EOF before truncating");
+
+    for (label, snapshot, expected_before) in [
+        ("mid_loop", mid_loop_bytes, mid_loop_rows),
+        (
+            "pre_truncate_slack",
+            slack_bytes,
+            40 + usize::try_from(total_appends).unwrap(),
+        ),
+    ] {
+        let recovered_path = dir.path().join(format!("recover_{label}.h5"));
+        std::fs::write(&recovered_path, &snapshot).unwrap();
+        let reopened = File::open_rw(&recovered_path).unwrap();
+        reopened
+            .dataset("rows")
+            .unwrap()
+            .append_staged(|append| {
+                append.append::<u64>(&[expected_before as u64]);
+            })
+            .unwrap();
+        reopened.commit().unwrap();
+        reopened.close().unwrap();
+
+        let disk_len = std::fs::metadata(&recovered_path).unwrap().len();
+        let verified = File::open(&recovered_path).unwrap();
+        assert_eq!(
+            verified.file_size(),
+            disk_len,
+            "{label}: EOF must match file size"
+        );
+        assert_eq!(
+            verified.superblock().eof_address().get(),
+            disk_len,
+            "{label}: superblock EOF must match truncated file length"
+        );
+        assert_eq!(
+            verified.dataset("rows").unwrap().read::<u64>().unwrap(),
+            (0..=expected_before as u64).collect::<Vec<u64>>()
+        );
+        verified.close().unwrap();
+    }
+}
+
 fn assert_storage_accounted(path: &Path, settings: FileSpaceSettings) {
     let engine = WriteEngine::open_with_locking(path, FileLocking::Enabled).unwrap();
     if settings.strategy() != FileSpaceStrategy::Page {

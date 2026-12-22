@@ -1785,6 +1785,91 @@ fn staged_append_skips_tail_reclamation_when_kept_chunk_overlaps_partial_tail() 
     drop(engine);
 }
 
+#[test]
+fn repeated_small_staged_appends_defer_truncation_until_close() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("small_staged_append_loop.h5");
+    let initial: Vec<u64> = (0..40).collect();
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("rows")
+        .with_data::<u64>(&initial)
+        .with_shape(&[40])
+        .with_chunks(&[64])
+        .with_maxshape(&[MaxExtent::unlimited()]);
+    builder.write(&path).unwrap();
+
+    let sb_range = FileRange::new(PhysicalAddress::ZERO, 48).unwrap();
+    let total_appends = 10u64;
+    let file = File::open_rw(&path).unwrap();
+    let mut steady_syncs = Vec::new();
+    let mut steady_sb_writes = Vec::new();
+    let mut steady_resizes = Vec::new();
+
+    for step in 0..total_appends {
+        let next_value = 40 + step;
+        file.dataset("rows")
+            .unwrap()
+            .append_staged(|append| {
+                append.append::<u64>(&[next_value]);
+            })
+            .unwrap();
+        disk_log::start();
+        file.commit().unwrap();
+        let recording = disk_log::finish();
+        if step >= 1 {
+            steady_syncs.push(support::sync_event_indices(&recording, Synchronization::All).len());
+            steady_sb_writes
+                .push(support::write_event_indices_overlapping(&recording, sb_range).len());
+            steady_resizes.push(support::resize_event_indices(&recording).len());
+        }
+    }
+
+    assert!(
+        steady_syncs.iter().all(|&count| count <= 2),
+        "steady-state commits must perform at most 2 SyncAll barriers each: {steady_syncs:?}"
+    );
+    assert!(
+        steady_sb_writes.iter().all(|&count| count == 0),
+        "steady-state commits must perform 0 superblock writes: {steady_sb_writes:?}"
+    );
+    assert!(
+        steady_resizes.iter().all(|&count| count == 0),
+        "steady-state commits must perform 0 truncations: {steady_resizes:?}"
+    );
+
+    let len_before_close = fs::metadata(&path).unwrap().len();
+    disk_log::start();
+    file.close().unwrap();
+    let close_recording = disk_log::finish();
+
+    let close_sb_writes = support::write_event_indices_overlapping(&close_recording, sb_range);
+    let close_resizes = support::resize_event_indices(&close_recording);
+    let close_syncs = support::sync_event_indices(&close_recording, Synchronization::All);
+    assert_eq!(close_sb_writes.len(), 1);
+    assert_eq!(close_resizes.len(), 1);
+    assert!(close_sb_writes[0] < close_resizes[0]);
+    assert!(
+        close_syncs
+            .iter()
+            .any(|&sync| sync > close_sb_writes[0] && sync < close_resizes[0])
+    );
+    assert!(close_syncs.iter().any(|&sync| sync > close_resizes[0]));
+
+    let len_after_close = fs::metadata(&path).unwrap().len();
+    assert!(
+        len_after_close < len_before_close,
+        "close must shrink deferred trailing free space ({len_before_close} -> {len_after_close})"
+    );
+    let reopened = File::open(&path).unwrap();
+    assert_eq!(reopened.file_size(), len_after_close);
+    assert_eq!(
+        reopened.dataset("rows").unwrap().read::<u64>().unwrap(),
+        (0..40 + total_appends).collect::<Vec<u64>>()
+    );
+    reopened.close().unwrap();
+}
+
 #[derive(Clone, Copy, Debug)]
 enum KeptChunkOverflowKind {
     BaseAddress,

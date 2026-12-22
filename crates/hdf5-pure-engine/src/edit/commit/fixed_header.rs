@@ -347,14 +347,7 @@ impl WriteEngine {
         if to_free.is_empty() {
             return Ok(());
         }
-        let mut trunc_to = self.release_freed(to_free)?;
-        if let Some(aggregation) = self.aggregation {
-            let end = self.context.address_map().to_physical(aggregation.eoa())?;
-            if end.get() < self.image.len() {
-                trunc_to = Some(end);
-            }
-        }
-        if let Some(cut) = trunc_to
+        if let Some(cut) = self.release_freed(to_free)?
             && cut.get() < self.image.len()
         {
             self.publish_eof_only(cut)?;

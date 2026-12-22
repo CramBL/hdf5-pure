@@ -12,9 +12,9 @@ use super::support::{
     sync_event_indices, write_event_indices_overlapping,
 };
 use crate::SyncPolicy;
-use crate::edit::WriteEngine;
 use crate::edit::commit::PublicationState;
 use crate::edit::commit::fixed_header::{FixedHeaderSwitches, LiveWrite};
+use crate::edit::{TRAILING_FREE_TRUNCATION_LIMIT, WriteEngine};
 use crate::error::Error;
 use crate::image::WriteBuffering;
 use crate::source::{MetadataCacheConfig, Source};
@@ -363,8 +363,10 @@ fn phase_five_truncation_failure_marks_uncertain_and_returns_commit_interrupted(
         Some(WriteBuffering::Unbuffered),
         MetadataCacheConfig::disabled(),
     );
-    let appended_at = engine.append(&[0xEEu8; 512]).unwrap();
-    let trailing = FileRange::new(PhysicalAddress::new(appended_at), 512).unwrap();
+    let tail_len = TRAILING_FREE_TRUNCATION_LIMIT.get();
+    let tail_bytes = vec![0xEEu8; usize::try_from(tail_len).unwrap()];
+    let appended_at = engine.append(&tail_bytes).unwrap();
+    let trailing = FileRange::new(PhysicalAddress::new(appended_at), tail_len).unwrap();
     engine
         .publish_eof_only(PhysicalAddress::new(engine.image.len()))
         .unwrap();
