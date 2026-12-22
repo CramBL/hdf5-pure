@@ -5,17 +5,46 @@
 `0.x.0` may break, `0.x.y` may not. Bump versions only in release pull requests.
 Between releases, `Cargo.toml` on `main` keeps the last published version.
 
-Mark every public API break `**Breaking:**` in the changelog. A marked cycle requires a minor release,
-otherwise a patch. CI checks the accumulated API delta against that bump. Review checks each entry.
+List every public API break under `### Breaking changes` in the changelog. A cycle with breaking
+changes requires a minor release, otherwise a patch. CI checks the accumulated API delta against
+that bump. Review checks each entry.
 
 ## Changelog
 
-Edit `CHANGELOG.md`. One or two sentences per entry: capability, public API name, caveat if needed,
-then `([#NN](url))`. Put `**Breaking:**` entries first in each section.
+Edit `CHANGELOG.md` under `## [Unreleased]` for user-visible changes.
 
-Start fixes with "Fixed <the bug>". Describe replacement behavior only where users need to act.
-Use `### Performance` for execution time, memory, allocation or I/O improvements without API changes.
-Name the operation. Back numerical claims with benchmarks.
+- Write one or two short sentences per entry: capability or fix, public API name, caveat if needed,
+  then `([#NN](url))`.
+- Start bug fixes with "Fixed <the bug>". Describe replacement behavior only where users need to act.
+- Skip `__private` and workspace-internal items. They are not public API and do not get changelog
+  entries.
+- List every public API break and removal under `### Breaking changes`. Release tooling reads that
+  section to determine the version bump.
+- Use `### Performance` for execution time, memory, allocation, or I/O improvements without API
+  changes. Keep each entry brief and name the public operation (never internal parsers). Put
+  before-and-after benchmark tables and measurement details in the linked pull request description.
+
+Group entries under these `###` sections in order, omitting any empty section:
+
+- **Breaking changes**
+- **Added**
+- **Changed**
+- **Deprecated**
+- **Fixed**
+- **Performance**
+
+In large sections, group entries with optional `####` topic subheadings in this order, omitting
+empty topics. Small sections and patch releases omit `####` subheadings:
+
+- **Reading**
+- **Writing and repacking**
+- **In-place editing and durability**
+- **File-space management**
+- **Datatypes, dataspaces, and filters**
+- **Core types**
+- **MATLAB (.mat)**
+- **`no_std` and Cargo features**
+- **Format validation** (under **Fixed**, keeping per-PR malformed-file and parser-hardening fixes separate)
 
 ## Cutting one
 
