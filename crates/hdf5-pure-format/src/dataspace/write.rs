@@ -52,6 +52,10 @@ impl<'a> Dataspace<'a> {
         self.encoded_len()
     }
 
+    pub fn dimension_fields_start(&self) -> Option<usize> {
+        (!self.dataspace.dimensions().is_empty()).then_some(V2_HEADER_SIZE)
+    }
+
     /// Writes the body to the start of `output` and returns the number of bytes written.
     ///
     /// Leaves bytes after the body untouched.

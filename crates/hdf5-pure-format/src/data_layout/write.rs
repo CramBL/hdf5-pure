@@ -323,6 +323,10 @@ impl<'a> DataLayout<'a> {
         Ok(self.encode_into(output)?)
     }
 
+    pub fn is_chunked(&self) -> bool {
+        matches!(self.storage, LayoutStorage::ChunkedV4 { .. })
+    }
+
     fn build_chunked_v4(
         flags: ChunkedLayoutFlags,
         dimensionality: u8,

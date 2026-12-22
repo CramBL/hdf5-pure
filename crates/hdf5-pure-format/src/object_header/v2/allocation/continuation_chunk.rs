@@ -1,7 +1,8 @@
 use crate::bytes::UnexpectedEof;
 use crate::codec::{Encode, Sealed};
 use crate::convert::Narrow;
-use crate::error::FormatError;
+use crate::error::{FormatError, OBJECT_HEADER_MESSAGE_MAX};
+use crate::message_type::MessageType;
 use crate::object_header::v2::continuation::MIN_CONTINUATION_CHUNK_LEN;
 use crate::object_header::v2::{MessageRecordLayout, ObjectHeaderContinuation};
 use crate::width::{self, FormatWidths};
@@ -15,6 +16,7 @@ pub struct ObjectHeaderContinuationChunk<'a> {
     layout: MessageRecordLayout,
     widths: FormatWidths,
     records: CheckedRecords<'a>,
+    trailing: Option<TrailingRecord<'a>>,
     len: usize,
     padding: ChunkPadding,
     next: Option<ObjectHeaderContinuation>,
@@ -77,6 +79,83 @@ impl<'a> ObjectHeaderContinuationChunk<'a> {
         Self::build(layout, widths, chunk_len, records, Some(next))
     }
 
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private format constructor behind #[doc(hidden)] __private"
+    )]
+    pub fn with_nil_before_trailing(
+        layout: MessageRecordLayout,
+        widths: FormatWidths,
+        leading_messages: &'a [u8],
+        nil_record_len: usize,
+        trailing_message: &'a [u8],
+    ) -> Result<Self, FormatError> {
+        let leading = CheckedRecords::parse(layout, leading_messages)?;
+        let trailing = CheckedRecords::parse(layout, trailing_message)?;
+        if trailing.is_empty() {
+            return Err(FormatError::Internal(
+                "trailing message for NIL-padded continuation chunk is empty".into(),
+            ));
+        }
+        let nil_body_size = if nil_record_len == 0 {
+            None
+        } else {
+            let body_len = nil_record_len
+                .checked_sub(layout.prefix_len())
+                .ok_or_else(|| {
+                    FormatError::Internal(
+                        "NIL padding record length is shorter than its prefix".into(),
+                    )
+                })?;
+            if body_len > OBJECT_HEADER_MESSAGE_MAX {
+                return Err(FormatError::ObjectHeaderMessageTooLarge {
+                    message_type: MessageType::NIL.to_u16(),
+                    size: body_len,
+                });
+            }
+            let body_size = u16::try_from(body_len).map_err(|_error| {
+                FormatError::ObjectHeaderMessageTooLarge {
+                    message_type: MessageType::NIL.to_u16(),
+                    size: body_len,
+                }
+            })?;
+            Some(body_size)
+        };
+        let len = MIN_CONTINUATION_CHUNK_LEN
+            .checked_add(leading.len())
+            .and_then(|total| total.checked_add(nil_record_len))
+            .and_then(|total| total.checked_add(trailing.len()))
+            .ok_or_else(|| FormatError::OffsetOverflow {
+                offset: MIN_CONTINUATION_CHUNK_LEN.to_u64(),
+                length: leading.len().to_u64(),
+            })?;
+        let chunk_len = len.to_u64();
+        if !width::length_width_holds(widths.lengths, chunk_len) {
+            return Err(FormatError::LengthTooLarge {
+                length: chunk_len,
+                length_size: widths.lengths.get(),
+            });
+        }
+        if chunk_len > isize::MAX as u64 {
+            return Err(FormatError::ValueTooLargeForPlatform {
+                value: chunk_len,
+                target: "object header continuation chunk",
+            });
+        }
+        Ok(Self {
+            layout,
+            widths,
+            records: leading,
+            trailing: Some(TrailingRecord {
+                nil_body_len: nil_body_size,
+                records: trailing,
+            }),
+            len,
+            padding: ChunkPadding::Gap(0),
+            next: None,
+        })
+    }
+
     pub fn layout(&self) -> MessageRecordLayout {
         self.layout
     }
@@ -94,13 +173,22 @@ impl<'a> ObjectHeaderContinuationChunk<'a> {
             continuation,
             widths: self.widths,
         });
-        ObjectHeaderChunkEncoding::continuation_checked(
-            self.layout,
-            &self.records,
-            self.len,
-            self.padding,
-            next,
-        )
+        match &self.trailing {
+            Some(trailing) => ObjectHeaderChunkEncoding::continuation_with_nil_before_trailing(
+                self.layout,
+                &self.records,
+                trailing.nil_body_len,
+                &trailing.records,
+                self.len,
+            ),
+            None => ObjectHeaderChunkEncoding::continuation_checked(
+                self.layout,
+                &self.records,
+                self.len,
+                self.padding,
+                next,
+            ),
+        }
     }
 
     fn build(
@@ -151,6 +239,7 @@ impl<'a> ObjectHeaderContinuationChunk<'a> {
             layout,
             widths,
             records,
+            trailing: None,
             len,
             padding,
             next,
@@ -171,3 +260,9 @@ impl Encode for ObjectHeaderContinuationChunk<'_> {
 }
 
 impl Sealed for ObjectHeaderContinuationChunk<'_> {}
+
+#[derive(Debug)]
+struct TrailingRecord<'a> {
+    nil_body_len: Option<u16>,
+    records: CheckedRecords<'a>,
+}

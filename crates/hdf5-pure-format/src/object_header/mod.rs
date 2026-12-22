@@ -37,6 +37,7 @@ pub use v1::ObjectHeaderV1RootBlock;
 pub use v1::ObjectHeaderV1RootChunk;
 
 pub use v2::AttributePhaseChange;
+pub use v2::HeaderTailSectorPlan;
 pub use v2::MAX_OBJECT_HEADER_V2_CONTINUATIONS;
 pub use v2::MessageBody;
 pub use v2::MessageRecord;

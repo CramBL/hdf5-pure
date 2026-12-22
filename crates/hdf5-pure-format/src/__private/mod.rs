@@ -355,6 +355,7 @@ pub use crate::object_header::AttributePhaseChange;
 pub use crate::object_header::BodyOrigin;
 pub use crate::object_header::BorrowedBody;
 pub use crate::object_header::HeaderMessage;
+pub use crate::object_header::HeaderTailSectorPlan;
 pub use crate::object_header::MAX_OBJECT_HEADER_V2_CONTINUATIONS;
 pub use crate::object_header::MessageBody;
 pub use crate::object_header::MessageFilter;

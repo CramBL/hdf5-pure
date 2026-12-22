@@ -331,3 +331,57 @@ fn continuation_chunk_rejects_short_continuation_target_length() {
         }
     );
 }
+
+#[rstest]
+#[case::untracked_zero(MessageRecordLayout::CREATION_ORDER_UNTRACKED, 0)]
+#[case::untracked_min(MessageRecordLayout::CREATION_ORDER_UNTRACKED, 4)]
+#[case::untracked_padded(MessageRecordLayout::CREATION_ORDER_UNTRACKED, 14)]
+#[case::tracked_min(TRACKED, 6)]
+#[case::tracked_padded(TRACKED, 18)]
+fn continuation_chunk_with_nil_before_trailing_keeps_trailing_record_last(
+    #[case] layout: MessageRecordLayout,
+    #[case] nil_len: usize,
+) {
+    let flags = if layout.tracks_creation_order() {
+        HeaderFlags(0x04)
+    } else {
+        HeaderFlags::default()
+    };
+    let leading = independent::message_record(&Message::new(RecordType::DATATYPE, &[7; 8]), flags);
+    let trailing = independent::message_record(
+        &Message::new(RecordType::DATASPACE, &[2, 1, 1, 1, 4, 0]),
+        flags,
+    );
+    let chunk = ObjectHeaderContinuationChunk::with_nil_before_trailing(
+        layout,
+        FormatWidths::EIGHT,
+        &leading,
+        nil_len,
+        &trailing,
+    )
+    .unwrap();
+    let encoded = chunk.to_bytes().unwrap();
+    assert_eq!(encoded.len(), 8 + leading.len() + nil_len + trailing.len());
+    let frame = ObjectHeaderChunkFrame::parse_continuation(&encoded, layout).unwrap();
+    let records: Vec<_> = frame
+        .records()
+        .map(|entry| entry.unwrap().record())
+        .collect::<Vec<_>>()
+        .into_iter()
+        .flatten()
+        .collect();
+    if nil_len == 0 {
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0].msg_type(), MessageType::DATATYPE);
+        assert_eq!(records[1].msg_type(), MessageType::DATASPACE);
+    } else {
+        assert_eq!(records.len(), 3);
+        assert_eq!(records[0].msg_type(), MessageType::DATATYPE);
+        assert_eq!(records[1].msg_type(), MessageType::NIL);
+        assert_eq!(
+            records[1].body(),
+            vec![0u8; nil_len - layout.prefix_len()].as_slice()
+        );
+        assert_eq!(records[2].msg_type(), MessageType::DATASPACE);
+    }
+}
