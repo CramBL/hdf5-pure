@@ -233,25 +233,46 @@ def changelog_section(changelog, header):
 
 
 BREAKING = "**Breaking:**"
+BREAKING_HEADING = re.compile(
+    r"^### Breaking changes[ \t]*\n(.*?)(?=^### |\Z)",
+    re.M | re.S,
+)
+
+
+def section_has_breaking_changes(section):
+    """Whether a release section declares breaking changes.
+
+    Recognizes a non-empty `### Breaking changes` subsection (with or without
+    `####` topic subheadings) and the legacy `**Breaking:**` inline marker.
+    """
+    if BREAKING in section:
+        return True
+    match = BREAKING_HEADING.search(section)
+    if not match:
+        return False
+    return any(
+        line.strip() and not line.lstrip().startswith("#### ")
+        for line in match.group(1).splitlines()
+    )
 
 
 def pull_request_release_type(changelog, changelog_diff):
     version = promoted_version(changelog_diff)
     promoted = changelog_section(changelog, version) if version else None
-    if promoted is not None and BREAKING in promoted:
+    if promoted is not None and section_has_breaking_changes(promoted):
         return "minor"
     return cycle_release_type(changelog)
 
 
 def cycle_release_type(changelog):
-    """The release type the [Unreleased] section calls for: minor with a breaking entry.
+    """The release type the [Unreleased] section calls for: minor with a breaking change.
 
     Under 0.x, a breaking change takes the next minor and everything else may
-    go in a patch. The marker is the one the changelog convention requires on
-    a breaking entry, so a pull request declares its bump by writing its entry.
+    go in a patch. A non-empty `### Breaking changes` subsection (or a legacy
+    `**Breaking:**` marker) declares a breaking change.
     """
     section = changelog_section(changelog, "Unreleased") or ""
-    return "minor" if BREAKING in section else "patch"
+    return "minor" if section_has_breaking_changes(section) else "patch"
 
 
 DATED_SECTION_ADDED = re.compile(r"^\+## \[(\d+\.\d+\.\d+)\] - \d{4}-\d{2}-\d{2}$", re.M)
@@ -392,7 +413,7 @@ def prepare(args):
     release_type = version.final.release_type(previous_stable)
     if not bump_allows(release_type, cycle_release_type(changelog)):
         fail(
-            f"CHANGELOG.md [Unreleased] marks a change {BREAKING}, which takes the next minor; "
+            "CHANGELOG.md [Unreleased] lists breaking changes, which take the next minor; "
             f"{version} is a {release_type} release"
         )
 
