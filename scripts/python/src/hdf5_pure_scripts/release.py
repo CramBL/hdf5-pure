@@ -401,18 +401,11 @@ def unwrap_markdown(text):
 
 
 def release_notes(version):
-    """The GitHub release body: the version's changelog section, opened by a
-    candidate notice for a candidate, with its lines unwrapped."""
+    """The GitHub release body: the version's changelog section, or
+    [Unreleased] for a candidate, with its lines unwrapped."""
     changelog = CHANGELOG.read_text()
-    if version.is_rc:
-        notes = (
-            f"Release candidate v{version}. "
-            "The changelog stays under [Unreleased] until the final release.\n\n"
-            + changelog_section(changelog, "Unreleased")
-        )
-    else:
-        notes = changelog_section(changelog, str(version))
-    return unwrap_markdown(notes)
+    header = "Unreleased" if version.is_rc else str(version)
+    return unwrap_markdown(changelog_section(changelog, header))
 
 
 def prepare(args):
