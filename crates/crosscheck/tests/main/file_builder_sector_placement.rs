@@ -5,8 +5,8 @@ use std::path::Path;
 
 use hdf5_pure::{
     AttrValue, CharacterSet, Datatype, File, FileAccessProperties, FileBuilder, FileSpacePageSize,
-    FileSpaceSettings, FileSpaceStrategy, LibVer, PersistedFreeSpacePolicy, RepackOptions,
-    StringPadding, StringType, UserblockSize,
+    FileSpaceSettings, FileSpaceStrategy, LibVer, MaxExtent, PersistedFreeSpacePolicy,
+    RepackOptions, StringPadding, StringType, UserblockSize,
 };
 use rstest::rstest;
 use test_util_hdf5::file_space_oracle;
@@ -333,4 +333,215 @@ fn write_sector_spanning_fixture(path: &Path, settings: FileSpaceSettings, userb
     }
 
     builder.write(path).unwrap();
+}
+
+#[rstest]
+#[case::none_compact(FileSpaceSettings::none(), 12)]
+#[case::none_oversized(FileSpaceSettings::none(), 145)]
+#[case::fsm_persistent_oversized(
+    FileSpaceSettings::fsm_aggr()
+        .with_persistence(true)
+        .with_threshold(1)
+        .build(),
+    145
+)]
+#[case::page_512_oversized(
+    FileSpaceSettings::page()
+        .with_persistence(true)
+        .with_page_size(FileSpacePageSize::try_from(512).unwrap())
+        .build(),
+    145
+)]
+#[case::page_4096_oversized(
+    FileSpaceSettings::page()
+        .with_persistence(true)
+        .with_threshold(1)
+        .build(),
+    650
+)]
+fn libhdf5_reads_and_updates_extensible_datasets_with_trailing_dataspace_and_nil_padding(
+    #[case] settings: FileSpaceSettings,
+    #[case] extra_attr_len: usize,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let builder_path = dir.path().join("builder.h5");
+    let repacked_path = dir.path().join("repacked.h5");
+    let attr_payload = "p".repeat(extra_attr_len);
+
+    let mut builder = FileBuilder::new();
+    builder
+        .with_libver_bounds(LibVer::V110, LibVer::V114)
+        .with_file_space_settings(settings);
+    let unlimited = builder.create_dataset("samples");
+    unlimited
+        .with_data::<i32>(&[0, 1, 2, 3])
+        .with_chunks(&[4])
+        .with_maxshape(&[MaxExtent::unlimited()]);
+    for idx in 0..6 {
+        unlimited.set_attr(
+            &format!("meta_{idx}"),
+            AttrValue::String(format!("v{idx}_{attr_payload}")),
+        );
+    }
+    let finite = builder.create_dataset("finite");
+    finite
+        .with_data::<i32>(&[10, 20, 30, 40])
+        .with_chunks(&[4])
+        .with_maxshape(&[MaxExtent::fixed(32).unwrap()]);
+    for idx in 0..6 {
+        finite.set_attr(
+            &format!("meta_{idx}"),
+            AttrValue::String(format!("f{idx}_{attr_payload}")),
+        );
+    }
+    let single = builder.create_dataset("single_chunk");
+    single
+        .with_data::<i32>(&[20, 21, 22, 23])
+        .with_chunks(&[16])
+        .with_maxshape(&[MaxExtent::fixed(16).unwrap()]);
+    for idx in 0..6 {
+        single.set_attr(
+            &format!("meta_{idx}"),
+            AttrValue::String(format!("s{idx}_{attr_payload}")),
+        );
+    }
+    for variant in 0..32usize {
+        let padded = builder.create_dataset(&format!("padded_{variant}"));
+        padded
+            .with_data::<i32>(&[1, 2, 3, 4])
+            .with_chunks(&[4])
+            .with_maxshape(&[MaxExtent::unlimited()])
+            .set_attr("pad", AttrValue::String("q".repeat(860 + variant * 16)));
+    }
+    builder.write(&builder_path).unwrap();
+
+    file_space_oracle::observe(
+        &builder_path,
+        &format!("trailing-dataspace/{settings:?}/len={extra_attr_len}"),
+        "created",
+    );
+
+    hdf5_pure::repack(
+        &builder_path,
+        &repacked_path,
+        &RepackOptions::new().with_file_space_settings(settings),
+    )
+    .unwrap();
+    file_space_oracle::observe(
+        &repacked_path,
+        &format!("trailing-dataspace-repack/{settings:?}/len={extra_attr_len}"),
+        "repacked",
+    );
+
+    for path in [&builder_path, &repacked_path] {
+        {
+            let file = File::open_rw(path).unwrap();
+            file.dataset("samples")
+                .unwrap()
+                .append(&[4i32, 5, 6, 7])
+                .unwrap();
+            file.dataset("finite")
+                .unwrap()
+                .append(&[50i32, 60, 70, 80])
+                .unwrap();
+            file.dataset("single_chunk")
+                .unwrap()
+                .append(&[24i32, 25, 26, 27])
+                .unwrap();
+            file.root()
+                .create_dataset("committed", |ds| {
+                    ds.with_data::<i32>(&[100, 101, 102, 103])
+                        .with_chunks(&[4])
+                        .with_maxshape(&[MaxExtent::unlimited()]);
+                    for idx in 0..6 {
+                        ds.set_attr(
+                            &format!("meta_{idx}"),
+                            AttrValue::String(format!("c{idx}_{attr_payload}")),
+                        );
+                    }
+                })
+                .unwrap();
+            file.copy("samples", "copied").unwrap();
+            file.commit().unwrap();
+            file.dataset("committed")
+                .unwrap()
+                .append(&[104i32, 105, 106, 107])
+                .unwrap();
+            file.dataset("copied")
+                .unwrap()
+                .append(&[8i32, 9, 10, 11])
+                .unwrap();
+            file.close().unwrap();
+        }
+
+        file_space_oracle::observe(
+            path,
+            &format!("trailing-dataspace/{settings:?}/len={extra_attr_len}"),
+            "after-rust-append-and-commit",
+        );
+
+        let native = libhdf5::File::open_rw(path).unwrap();
+        assert_eq!(
+            native
+                .dataset("samples")
+                .unwrap()
+                .read_raw::<i32>()
+                .unwrap(),
+            vec![0, 1, 2, 3, 4, 5, 6, 7]
+        );
+        assert_eq!(
+            native.dataset("finite").unwrap().read_raw::<i32>().unwrap(),
+            vec![10, 20, 30, 40, 50, 60, 70, 80]
+        );
+        assert_eq!(
+            native
+                .dataset("single_chunk")
+                .unwrap()
+                .read_raw::<i32>()
+                .unwrap(),
+            vec![20, 21, 22, 23, 24, 25, 26, 27]
+        );
+        assert_eq!(
+            native
+                .dataset("committed")
+                .unwrap()
+                .read_raw::<i32>()
+                .unwrap(),
+            vec![100, 101, 102, 103, 104, 105, 106, 107]
+        );
+        assert_eq!(
+            native.dataset("copied").unwrap().read_raw::<i32>().unwrap(),
+            vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+        );
+        for variant in 0..32usize {
+            assert_eq!(
+                native
+                    .dataset(&format!("padded_{variant}"))
+                    .unwrap()
+                    .read_raw::<i32>()
+                    .unwrap(),
+                vec![1, 2, 3, 4]
+            );
+        }
+        native
+            .dataset("samples")
+            .unwrap()
+            .new_attr::<i32>()
+            .create("from_c")
+            .unwrap()
+            .write_scalar(&42)
+            .unwrap();
+        native.close().unwrap();
+
+        let reopened = File::open(path).unwrap();
+        assert_eq!(
+            reopened.dataset("samples").unwrap().attrs().unwrap()["from_c"],
+            AttrValue::I32(42)
+        );
+        assert_eq!(
+            reopened.dataset("samples").unwrap().read::<i32>().unwrap(),
+            vec![0, 1, 2, 3, 4, 5, 6, 7]
+        );
+        reopened.close().unwrap();
+    }
 }

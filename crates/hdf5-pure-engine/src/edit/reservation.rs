@@ -4,12 +4,15 @@ use alloc::format;
 use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::FileRange;
+use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::{FileSpacePageSize, PhysicalAddress};
+use hdf5_pure_format::__private::HeaderTailSectorPlan;
+use hdf5_pure_format::__private::Narrow;
 use hdf5_pure_metadata::__private::AddressMap;
 use hdf5_pure_space::__private::{
-    EofPlacement, PageTransition, PageType, ReservationBatch, ReservationRequest,
+    AllocationClass, EofPlacement, PageTransition, PageType, ReservationBatch, ReservationRequest,
     ReusableReservation,
 };
 
@@ -290,10 +293,11 @@ impl<'a> ReservationPlan<'a> {
             && match mode {
                 ReservationMode::Immediate => engine.immediate_reuse_allowed(),
                 ReservationMode::Staged => true,
+                ReservationMode::StagedNoReuse => false,
             };
         let aggregate = match mode {
             ReservationMode::Immediate => engine.persist.is_none(),
-            ReservationMode::Staged => true,
+            ReservationMode::Staged | ReservationMode::StagedNoReuse => true,
         };
         let mut aggregation = engine.aggregation.filter(|_| aggregate);
         if let Some(aggregation) = aggregation {
@@ -637,6 +641,7 @@ impl AppendCursor {
 enum ReservationMode {
     Immediate,
     Staged,
+    StagedNoReuse,
 }
 
 /// The request prefix selected before a common suffix.
@@ -753,6 +758,100 @@ impl WriteEngine {
     ) -> Result<Placement, Error> {
         self.plan_reservations(core::slice::from_ref(&request))?
             .into_scalar()
+    }
+
+    pub(super) fn reserve_object_header_with_sector_tail(
+        &mut self,
+        tail: HeaderTailSectorPlan,
+    ) -> Result<(Placement, usize), Error> {
+        const MAX_REUSE_PROBES: usize = 4;
+        const MAX_APPEND_PROBES: usize = 3;
+        if let Some(found) =
+            self.try_reserve_object_header_with_sector_tail(tail, true, MAX_REUSE_PROBES)?
+        {
+            return Ok(found);
+        }
+        self.try_reserve_object_header_with_sector_tail(tail, false, MAX_APPEND_PROBES)?
+            .ok_or_else(|| {
+                FormatError::Internal(
+                    "failed to reserve an object header with a single-sector dataspace tail".into(),
+                )
+                .into()
+            })
+    }
+
+    fn try_reserve_object_header_with_sector_tail(
+        &mut self,
+        tail: HeaderTailSectorPlan,
+        allow_reuse: bool,
+        max_probes: usize,
+    ) -> Result<Option<(Placement, usize)>, Error> {
+        let base = self.context.superblock().base_address();
+        let mut nil_padding = 0usize;
+        for _ in 0..max_probes {
+            let total_len = tail.total_len(nil_padding)?;
+            let size = NonZeroByteLength::new(total_len.to_u64()).ok_or_else(|| {
+                FormatError::Internal("an object header with a dataspace tail is empty".into())
+            })?;
+            let request = ReservationRequest::new(size, AllocationClass::Metadata)
+                .within_physical_sector(base);
+            let candidate = self.peek_staged_reservation_start(request, allow_reuse)?;
+            if tail.is_tail_within_single_sector(candidate, nil_padding)? {
+                let mode = if allow_reuse {
+                    ReservationMode::Staged
+                } else {
+                    ReservationMode::StagedNoReuse
+                };
+                let placement = ReservationPlan::new(
+                    self,
+                    core::iter::once(BlockRequest::complete(
+                        request,
+                        EncodingDependency::Allocation,
+                    )),
+                    mode,
+                )?
+                .into_scalar()?;
+                debug_assert_eq!(placement.address(), candidate.get());
+                return Ok(Some((placement, nil_padding)));
+            }
+            nil_padding = tail.required_nil_padding_at_least(candidate, nil_padding)?;
+        }
+        Ok(None)
+    }
+
+    fn peek_staged_reservation_start(
+        &self,
+        request: ReservationRequest,
+        allow_reuse: bool,
+    ) -> Result<PhysicalAddress, Error> {
+        self.context.allocations.available()?;
+        if self.publication == PublicationState::Uncertain {
+            return Err(Error::AllocationPublicationUncertain);
+        }
+        let addresses = self.context.address_map();
+        let offsets = self.context.widths().offsets;
+        let reuse = allow_reuse && self.fresh_page_boundary.is_none();
+        if reuse && let Some(extent) = self.space.peek_request(request) {
+            let physical = addresses.to_physical(extent.start())?;
+            let range = FileRange::new(physical, extent.len().get())?;
+            super::context::require_range(offsets, addresses, range)?;
+            return Ok(physical);
+        }
+        if let Some(mut aggregation) = self.aggregation {
+            let placement = aggregation.reserve_with(offsets, addresses, request, |_, _| false)?;
+            return Ok(PhysicalAddress::new(placement.address()));
+        }
+        let cursor = addresses.to_stored(PhysicalAddress::new(self.image.len()))?;
+        let mut page = AppendCursor {
+            offsets,
+            addresses,
+            cursor,
+            page_size: self.space.page_size(),
+            tail_type: self.space.paged_tail_type().flatten(),
+            fresh_boundary: self.fresh_page_boundary,
+        };
+        let (range, _) = page.reserve(request)?;
+        Ok(range.start())
     }
 }
 

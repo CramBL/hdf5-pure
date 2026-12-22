@@ -116,7 +116,9 @@
 //! Durability guarantees depend on publication ordering, synchronization policy,
 //! page buffering, lossy-tail settings, and uncertain outcomes: an interrupted write
 //! can leave preceding allocations unreferenced or yield an unreadable file when torn
-//! metadata writes occur.
+//! metadata writes occur, though this crate keeps an extensible chunked dataset's
+//! dataspace dimension fields and trailing checksum within one 512-byte physical
+//! sector in version 2 object headers it emits or rewrites.
 //!
 //! ```rust
 //! # let dir = tempfile::tempdir()?;

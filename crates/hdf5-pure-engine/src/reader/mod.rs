@@ -2658,7 +2658,9 @@ impl File {
     /// reclaim the previous chunks and index. Staged dataset appends encode new and rewritten
     /// partial-tail chunks and a rebuilt chunk index, update the dataspace and layout messages at
     /// the existing header address (retaining an extensible chunked dataset's dataspace message in
-    /// chunk 0 when it fits while updating chunk 0 in place to point to a continuation chunk), and
+    /// chunk 0 for version 2 headers when it fits within chunk 0's starting 512-byte sector
+    /// alongside the continuation message, or placing it at the end of the final continuation chunk
+    /// otherwise), and
     /// reclaim superseded index blocks and replaced partial tail chunks. Hard-link deletions unlink
     /// the target from its parent group, decrement surviving reference counts, and reclaim dying
     /// version 1 and version 2 objects' headers, data storage, chunk indexes, dense attribute, link,
@@ -5754,8 +5756,13 @@ impl Dataset {
     /// [`SyncPolicy`]. Under the default [`SyncPolicy::Always`], the writer forces writes to
     /// durable storage at each barrier. Under [`SyncPolicy::OnClose`], the writer defers power-loss
     /// durability until [`File::sync`] or clean session closure. The writer also drains explicit
-    /// page buffers at allocation and reference publication boundaries. These ordering guarantees
-    /// do not cover torn physical metadata writes.
+    /// page buffers at allocation and reference publication boundaries.
+    ///
+    /// For extensible chunked datasets whose version 2 object header was emitted or rewritten by
+    /// this crate, the writer places the dataspace dimension fields and trailing chunk checksum
+    /// within one 512-byte physical sector, so the final extent write stays within one sector.
+    /// Other metadata writes, version 1 object headers, and headers laid out by external writers
+    /// remain exposed to torn physical metadata writes.
     ///
     /// A **SWMR** writer (`File::open_swmr_writer`) requires an unfiltered Extensible Array and
     /// chunk-aligned extents. It appends at end-of-file and leaves published chunks unchanged

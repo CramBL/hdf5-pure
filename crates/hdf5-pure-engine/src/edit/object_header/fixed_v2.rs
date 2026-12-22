@@ -3,17 +3,21 @@
 use alloc::borrow::Cow;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::num::NonZeroU16;
 use core::ops::Range;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_core::__private::PHYSICAL_SECTOR_SIZE;
+use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::RelativeAddress;
+use hdf5_pure_format::__private::DataspaceRecord;
 use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::FormatWidths;
+use hdf5_pure_format::__private::HeaderTailSectorPlan;
 use hdf5_pure_format::__private::LengthWidth;
 use hdf5_pure_format::__private::MessageRecordLayout;
 use hdf5_pure_format::__private::Narrow;
@@ -30,10 +34,10 @@ use hdf5_pure_space::__private::SessionSpace;
 
 use super::in_place::{self, InPlaceOutcome};
 use super::{MIN_CONTINUATION_CHUNK_LEN, OhChunk, OhChunkKind, OhRegion, TimestampUpdate};
-use crate::edit::WriteEngine;
 use crate::edit::commit::fixed_header::{
     FixedHeaderPhaseOne, FixedHeaderSwitches, LiveWrite, SwitchStage,
 };
+use crate::edit::{Placement, WriteEngine};
 use crate::error::{Error, FormatError};
 
 /// Selects which message chunk 0 retains when moving messages to a continuation chunk.
@@ -115,13 +119,23 @@ impl V2HeaderUpdatePlan {
             ChunkZeroSizing::Sized(layout) => layout,
         };
 
-        let (retained_bytes, continuation_bytes) = if layout.keep_retained {
-            scanned.split_retained()
-        } else {
-            (Vec::new(), scanned.non_nil.into_owned())
-        };
-        let continuation_chunk_ranges =
-            partition_continuation_chunks(new_prefix.layout, widths, &continuation_bytes)?;
+        let SplitContinuationMessages {
+            retained_bytes,
+            continuation_bytes,
+            trailing_tail,
+        } = split_retained_and_continuation(
+            new_prefix.layout,
+            widths,
+            scanned,
+            layout.keep_retained,
+            retention,
+        )?;
+        let continuation_chunk_ranges = partition_continuation_chunks(
+            new_prefix.layout,
+            widths,
+            &continuation_bytes,
+            trailing_tail.map(|tail| tail.record_len as usize),
+        )?;
 
         let superseded_continuations = existing_chunks[1..]
             .iter()
@@ -139,6 +153,7 @@ impl V2HeaderUpdatePlan {
                 retained_bytes,
                 continuation_bytes,
                 continuation_chunk_ranges,
+                trailing_tail,
                 reclaimed_tail: layout.reclaimed_tail,
                 superseded_continuations,
             },
@@ -260,6 +275,7 @@ pub(in crate::edit) struct V2ContinuationSwitchPlan {
     retained_bytes: Vec<u8>,
     continuation_bytes: Vec<u8>,
     continuation_chunk_ranges: Vec<Range<usize>>,
+    trailing_tail: Option<TrailingHeaderTail>,
     reclaimed_tail: Option<FileRange>,
     superseded_continuations: Vec<FileRange>,
 }
@@ -331,10 +347,41 @@ impl V2ContinuationSwitchPlan {
             retain_chunks.then(|| Vec::with_capacity(self.continuation_chunk_ranges.len()));
         for range in self.continuation_chunk_ranges.iter().rev() {
             let slice = &self.continuation_bytes[range.clone()];
-            let encoded = match next_continuation {
+            let (encoded, placement) = match next_continuation {
                 None => {
-                    ObjectHeaderContinuationChunk::new(self.new_prefix.layout, self.widths, slice)?
-                        .to_bytes()?
+                    if let Some(trailing) = self.trailing_tail
+                        && let trailing_len = trailing.record_len as usize
+                        && slice.len() >= trailing_len
+                        && let Some(tail_plan) = HeaderTailSectorPlan::continuation(
+                            self.new_prefix.layout,
+                            slice.len(),
+                            usize::from(trailing.tail_len.get()),
+                        )
+                    {
+                        let (leading, trailing_records) =
+                            slice.split_at(slice.len() - trailing_len);
+                        let (placement, nil_padding) =
+                            engine.reserve_object_header_with_sector_tail(tail_plan)?;
+                        let encoded = ObjectHeaderContinuationChunk::with_nil_before_trailing(
+                            self.new_prefix.layout,
+                            self.widths,
+                            leading,
+                            nil_padding,
+                            trailing_records,
+                        )?
+                        .to_bytes()?;
+                        (encoded, placement)
+                    } else {
+                        let encoded = ObjectHeaderContinuationChunk::new(
+                            self.new_prefix.layout,
+                            self.widths,
+                            slice,
+                        )?
+                        .to_bytes()?;
+                        let placement =
+                            reserve_continuation_chunk(engine, encoded.len(), base_address)?;
+                        (encoded, placement)
+                    }
                 }
                 Some(next) => {
                     let chunk_len = MIN_CONTINUATION_CHUNK_LEN
@@ -344,23 +391,20 @@ impl V2ContinuationSwitchPlan {
                             offset: MIN_CONTINUATION_CHUNK_LEN,
                             length: slice.len().to_u64(),
                         })?;
-                    ObjectHeaderContinuationChunk::with_continuation(
+                    let encoded = ObjectHeaderContinuationChunk::with_continuation(
                         self.new_prefix.layout,
                         self.widths,
                         chunk_len,
                         slice,
                         next,
                     )?
-                    .to_bytes()?
+                    .to_bytes()?;
+                    let placement =
+                        reserve_continuation_chunk(engine, encoded.len(), base_address)?;
+                    (encoded, placement)
                 }
             };
             let encoded_len = encoded.len().to_u64();
-            let size = NonZeroByteLength::new(encoded_len).ok_or_else(|| {
-                FormatError::Internal("an object header continuation chunk is empty".into())
-            })?;
-            let request = ReservationRequest::new(size, AllocationClass::Metadata)
-                .within_physical_sector(base_address);
-            let placement = engine.reserve_request(request)?;
             let physical = PhysicalAddress::new(engine.place(placement, &encoded)?);
             let stored = addresses.to_stored(physical)?;
             next_continuation = Some(ObjectHeaderContinuation::new(
@@ -523,15 +567,22 @@ impl PostSplitChunkZeroState {
                 .into());
             }
         };
-        let (_, continuation_bytes) = if layout.keep_retained {
-            scanned.split_retained()
-        } else {
-            (Vec::new(), scanned.non_nil.into_owned())
-        };
+        let SplitContinuationMessages {
+            retained_bytes: _,
+            continuation_bytes,
+            trailing_tail,
+        } = split_retained_and_continuation(
+            self.new_prefix.layout,
+            self.widths,
+            scanned,
+            layout.keep_retained,
+            retention,
+        )?;
         let _ = partition_continuation_chunks(
             self.new_prefix.layout,
             self.widths,
             &continuation_bytes,
+            trailing_tail.map(|tail| tail.record_len as usize),
         )?;
         Ok(())
     }
@@ -734,6 +785,8 @@ fn try_continuation_chunk_in_place(
         } else {
             return Ok(None);
         }
+    } else if retention != ChunkZeroRetention::None && existing_root_has_target {
+        return Ok(None);
     } else if existing_root_records.is_empty() {
         Cow::Borrowed(&scanned.non_nil)
     } else if let Some(suffix) = scanned
@@ -877,19 +930,15 @@ fn choose_chunk_zero_layout(
             new_prefix,
             widths,
             previous_size_width,
-            candidate_retained_len,
-            min_retained_len,
+            None,
+            None,
         )?));
     }
 
-    let (keep_retained, chunk_zero_len) = match min_retained_len {
-        Some(min_ret) if min_ret <= PHYSICAL_SECTOR_SIZE => (true, min_ret),
-        _ => (false, min_empty_len),
-    };
     Ok(ChunkZeroSizing::Sized(shrunk_chunk_zero_layout(
         root_span,
-        chunk_zero_len,
-        keep_retained,
+        min_empty_len,
+        false,
     )?))
 }
 
@@ -969,14 +1018,189 @@ fn preserve_size_width(
     Ok((chunk0_size <= max_for_width).then_some(previous_size_width))
 }
 
+fn reserve_continuation_chunk(
+    engine: &mut WriteEngine,
+    encoded_len: usize,
+    base_address: BaseAddress,
+) -> Result<Placement, Error> {
+    let size = NonZeroByteLength::new(encoded_len.to_u64()).ok_or_else(|| {
+        FormatError::Internal("an object header continuation chunk is empty".into())
+    })?;
+    let request = ReservationRequest::new(size, AllocationClass::Metadata)
+        .within_physical_sector(base_address);
+    engine.reserve_request(request)
+}
+
+#[derive(Clone, Copy, Debug)]
+struct TrailingHeaderTail {
+    record_len: u32,
+    tail_len: NonZeroU16,
+}
+
+struct SplitContinuationMessages {
+    retained_bytes: Vec<u8>,
+    continuation_bytes: Vec<u8>,
+    trailing_tail: Option<TrailingHeaderTail>,
+}
+
+fn split_retained_and_continuation(
+    layout: MessageRecordLayout,
+    widths: FormatWidths,
+    scanned: ScannedMessages<'_>,
+    keep_retained: bool,
+    retention: ChunkZeroRetention,
+) -> Result<SplitContinuationMessages, Error> {
+    if retention != ChunkZeroRetention::FirstMessage(MessageType::DATASPACE) {
+        return Ok(if keep_retained {
+            let (retained_bytes, continuation_bytes) = scanned.split_retained();
+            SplitContinuationMessages {
+                retained_bytes,
+                continuation_bytes,
+                trailing_tail: None,
+            }
+        } else {
+            SplitContinuationMessages {
+                retained_bytes: Vec::new(),
+                continuation_bytes: scanned.non_nil.into_owned(),
+                trailing_tail: None,
+            }
+        });
+    }
+
+    if keep_retained {
+        let (retained_bytes, continuation) = scanned.split_retained();
+        let (continuation_bytes, layout_len) =
+            move_first_message_to_end(layout, continuation, MessageType::DATA_LAYOUT)?;
+        let trailing_tail = layout_len.and_then(|len| {
+            let tail_len = len.checked_add(size_of::<u32>())?;
+            if tail_len as u64 > PHYSICAL_SECTOR_SIZE {
+                return None;
+            }
+            Some(TrailingHeaderTail {
+                record_len: u32::try_from(len).ok()?,
+                tail_len: NonZeroU16::new(u16::try_from(tail_len).ok()?)?,
+            })
+        });
+        return Ok(SplitContinuationMessages {
+            retained_bytes,
+            continuation_bytes,
+            trailing_tail,
+        });
+    }
+
+    if scanned.retained_range.is_none() {
+        return Ok(SplitContinuationMessages {
+            retained_bytes: Vec::new(),
+            continuation_bytes: scanned.non_nil.into_owned(),
+            trailing_tail: None,
+        });
+    }
+
+    let (dataspace_record, others) = scanned.split_retained();
+    let (mut continuation_bytes, layout_len) =
+        move_first_message_to_end(layout, others, MessageType::DATA_LAYOUT)?;
+    let dataspace_tail = trailing_dataspace_plan(layout, widths, &dataspace_record);
+    continuation_bytes.extend_from_slice(&dataspace_record);
+    let trailing_tail = match (layout_len, dataspace_tail) {
+        (Some(layout_len), Some(ds_tail)) => {
+            let combined_records = layout_len.checked_add(dataspace_record.len());
+            let combined_tail = combined_records.and_then(|len| len.checked_add(size_of::<u32>()));
+            match (combined_records, combined_tail) {
+                (Some(records), Some(tail)) if tail as u64 <= PHYSICAL_SECTOR_SIZE => {
+                    match (
+                        u32::try_from(records).ok(),
+                        u16::try_from(tail).ok().and_then(NonZeroU16::new),
+                    ) {
+                        (Some(record_len), Some(tail_len)) => Some(TrailingHeaderTail {
+                            record_len,
+                            tail_len,
+                        }),
+                        _ => Some(ds_tail),
+                    }
+                }
+                _ => Some(ds_tail),
+            }
+        }
+        (_, ds_tail) => ds_tail,
+    };
+    Ok(SplitContinuationMessages {
+        retained_bytes: Vec::new(),
+        continuation_bytes,
+        trailing_tail,
+    })
+}
+
+fn move_first_message_to_end(
+    layout: MessageRecordLayout,
+    messages: Vec<u8>,
+    target: MessageType,
+) -> Result<(Vec<u8>, Option<usize>), Error> {
+    let mut found = None;
+    let mut pos = 0;
+    while let Some(record) = layout
+        .next_message(&messages, pos)
+        .map_err(super::record_error)?
+    {
+        let range = record.range();
+        pos = range.end;
+        if record.msg_type() == target && !record.flags().is_shared() {
+            found = Some(range);
+            break;
+        }
+    }
+    let Some(range) = found else {
+        return Ok((messages, None));
+    };
+    let len = range.len();
+    if range.end == messages.len() {
+        return Ok((messages, Some(len)));
+    }
+    let mut reordered = Vec::with_capacity(messages.len());
+    reordered.extend_from_slice(&messages[..range.start]);
+    reordered.extend_from_slice(&messages[range.end..]);
+    reordered.extend_from_slice(&messages[range]);
+    Ok((reordered, Some(len)))
+}
+
+fn trailing_dataspace_plan(
+    layout: MessageRecordLayout,
+    widths: FormatWidths,
+    record_bytes: &[u8],
+) -> Option<TrailingHeaderTail> {
+    let record_len = u32::try_from(record_bytes.len()).ok()?;
+    let record = layout.next_message(record_bytes, 0).ok()??;
+    if record.msg_type() != MessageType::DATASPACE || record.flags().is_shared() {
+        return None;
+    }
+    let parsed = DataspaceRecord::decode(record.body_with_origin(), widths.lengths).ok()?;
+    let dim_start = parsed.dimension_fields().start;
+    let tail_len = record
+        .body()
+        .len()
+        .checked_sub(dim_start)
+        .and_then(|remaining| remaining.checked_add(size_of::<u32>()))?;
+    let tail_len = NonZeroU16::new(u16::try_from(tail_len).ok()?)?;
+    Some(TrailingHeaderTail {
+        record_len,
+        tail_len,
+    })
+}
+
 fn partition_continuation_chunks(
     layout: MessageRecordLayout,
     widths: FormatWidths,
     continuation_bytes: &[u8],
+    trailing_tail_records_len: Option<usize>,
 ) -> Result<Vec<Range<usize>>, Error> {
     let max_chunk_len = length_width_max(widths.lengths);
+    let tail_headroom = if trailing_tail_records_len.is_some() && max_chunk_len < u32::MAX as u64 {
+        3 * PHYSICAL_SECTOR_SIZE
+    } else {
+        0
+    };
     let single_len = MIN_CONTINUATION_CHUNK_LEN
         .checked_add(continuation_bytes.len().to_u64())
+        .and_then(|len| len.checked_add(tail_headroom))
         .ok_or_else(|| FormatError::OffsetOverflow {
             offset: MIN_CONTINUATION_CHUNK_LEN,
             length: continuation_bytes.len().to_u64(),
@@ -986,13 +1210,18 @@ fn partition_continuation_chunks(
     }
 
     let cont_record_len = ObjectHeaderContinuation::record_len(layout, widths).to_u64();
-    let max_terminal_payload = max_chunk_len - MIN_CONTINUATION_CHUNK_LEN;
+    let max_terminal_payload = max_chunk_len
+        .saturating_sub(MIN_CONTINUATION_CHUNK_LEN)
+        .saturating_sub(tail_headroom);
     let max_continued_payload = max_chunk_len
         .checked_sub(MIN_CONTINUATION_CHUNK_LEN + cont_record_len)
         .ok_or(FormatError::LengthTooLarge {
             length: MIN_CONTINUATION_CHUNK_LEN + cont_record_len,
             length_size: widths.lengths.get(),
         })?;
+    let continued_limit = continuation_bytes
+        .len()
+        .saturating_sub(trailing_tail_records_len.unwrap_or(0));
 
     let mut chunks = Vec::new();
     let mut start = 0usize;
@@ -1008,7 +1237,7 @@ fn partition_continuation_chunks(
             .map_err(super::record_error)?
         {
             let next_end = record.range().end;
-            if (next_end - start).to_u64() > max_continued_payload {
+            if next_end > continued_limit || (next_end - start).to_u64() > max_continued_payload {
                 break;
             }
             end = next_end;

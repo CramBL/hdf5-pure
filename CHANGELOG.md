@@ -369,6 +369,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Fixed `Dataset::append` and the related file-writing and editing paths placing an extensible
+  chunked dataset's dataspace dimension fields and trailing chunk checksum across a 512-byte
+  physical sector boundary in version 2 object headers, which could leave a torn dataspace update
+  or header checksum mismatch after power loss during an append. These paths keep the dataspace
+  tail within one 512-byte sector in emitted and rewritten version 2 headers
+  ([#1622](https://github.com/CramBL/hdf5-pure/pull/1622)).
 - Fixed `Dataset::append` and the buffered append methods walking the entire file object graph on
   finite-maxshape datasets and rejecting appends when unrelated objects use version 1 headers,
   shared messages, object comments, object references, or deep group chains

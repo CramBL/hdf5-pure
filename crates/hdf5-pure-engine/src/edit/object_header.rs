@@ -5,14 +5,20 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::ops::Range;
 
+use hdf5_pure_core::__private::DataspaceExt;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::NonZeroByteLength;
+use hdf5_pure_core::__private::PHYSICAL_SECTOR_SIZE;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::COMPACT_DATA_OFFSET;
+use hdf5_pure_format::__private::DataLayout;
+use hdf5_pure_format::__private::DataLayoutInspection;
+use hdf5_pure_format::__private::DataspaceRecord;
 use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::FormatWidths;
+use hdf5_pure_format::__private::HeaderTailSectorPlan;
 use hdf5_pure_format::__private::LAYOUT_CLASS_COMPACT;
 use hdf5_pure_format::__private::LayoutVersion;
 use hdf5_pure_format::__private::MessageBody;
@@ -30,6 +36,7 @@ use hdf5_pure_format::__private::ObjectHeaderContinuedChunkZero;
 use hdf5_pure_format::__private::ObjectHeaderRootChunk;
 use hdf5_pure_format::__private::ObjectHeaderV1ContinuedChunkZero;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
+use hdf5_pure_format::__private::ObjectHeaderWriter;
 use hdf5_pure_format::__private::RecordSplice;
 use hdf5_pure_format::__private::write::{self, HeaderMessage, HeaderMessageV1};
 use hdf5_pure_format::__private::{ObjectHeaderPrefix, ParsedObjectHeaderPrefix};
@@ -98,6 +105,58 @@ impl WriteEngine {
         self.place(placement, bytes)
             .map(PhysicalAddress::new)
             .map(ObjectId::new)
+    }
+
+    pub(super) fn place_v2_object_header_continuation_capable(
+        &mut self,
+        region: &OhRegion,
+        timestamp_update: TimestampUpdate,
+    ) -> Result<ObjectId, Error> {
+        let (placement, encoded) = {
+            let normalized = normalized_header(region)?;
+            let props = normalized
+                .v2_prefix()
+                .ok_or(Error::EditUnsupported(VERSION_TWO_REQUIRED))?;
+            let prefix = timestamp_update.update_prefix(props);
+            let widths = normalized.widths();
+            if let Some(layout) = inspect_extensible_dataspace(&normalized)? {
+                let compact_len = prefix.prefix_len_for_messages(layout.messages_len)
+                    + layout.messages_len
+                    + V2_CHECKSUM_LEN;
+                let min_len = ObjectHeaderContinuedChunkZero::minimum_chunk_len(prefix, widths, 0)?;
+                if compact_len >= min_len
+                    && let Some(tail_plan) =
+                        HeaderTailSectorPlan::root(prefix, layout.messages_len, layout.tail_len)
+                {
+                    let (placement, nil_padding) =
+                        self.reserve_object_header_with_sector_tail(tail_plan)?;
+                    let encoded = build_reordered_extensible_writer(
+                        prefix,
+                        &normalized,
+                        &layout,
+                        nil_padding,
+                    )?
+                    .serialize()?;
+                    (Some(placement), encoded)
+                } else {
+                    let encoded =
+                        build_reordered_extensible_writer(prefix, &normalized, &layout, 0)?
+                            .serialize_continuation_capable(widths)?;
+                    (None, encoded)
+                }
+            } else {
+                let encoded =
+                    encode_continuation_capable_from_records(prefix, widths, &normalized.bytes)?;
+                (None, encoded)
+            }
+        };
+        match placement {
+            Some(placement) => self
+                .place(placement, &encoded)
+                .map(PhysicalAddress::new)
+                .map(ObjectId::new),
+            None => self.place_sector_aligned_object_header(&encoded),
+        }
     }
 
     /// Reads the extension header and replaces its File Space Info message bodies.
@@ -1517,12 +1576,194 @@ pub(super) fn build_v2_object_header_continuation_capable(
         .ok_or(Error::EditUnsupported(VERSION_TWO_REQUIRED))?;
     let prefix = timestamp_update.update_prefix(props);
     let widths = normalized.widths();
+    if let Some(layout) = inspect_extensible_dataspace(&normalized)? {
+        return Ok(
+            build_reordered_extensible_writer(prefix, &normalized, &layout, 0)?
+                .serialize_continuation_capable(widths)?,
+        );
+    }
+    encode_continuation_capable_from_records(prefix, widths, &normalized.bytes)
+}
+
+pub(in crate::edit) fn extensible_chunked_dataspace_tail_len(
+    region: &OhRegion,
+    widths: FormatWidths,
+) -> Option<usize> {
+    let mut dataspace_tail = None;
+    let mut chunked_layout = false;
+    let mut seen_dataspace = false;
+    let mut seen_layout = false;
+    let mut position = 0;
+
+    while let Ok(Some(record)) = region.next_record(position) {
+        position = record.range().end;
+        match record.msg_type() {
+            MessageType::DATASPACE if !seen_dataspace => {
+                seen_dataspace = true;
+                if !record.flags().is_shared()
+                    && let Ok(parsed) =
+                        DataspaceRecord::decode(record.body_with_origin(), widths.lengths)
+                    && parsed.shape().extensible_max_dimensions().is_some()
+                {
+                    let body_len = record.body().len();
+                    let dim_start = parsed.dimension_fields().start;
+                    dataspace_tail = body_len
+                        .checked_sub(dim_start)
+                        .and_then(|remaining| remaining.checked_add(V2_CHECKSUM_LEN));
+                }
+            }
+            MessageType::DATA_LAYOUT if !seen_layout => {
+                seen_layout = true;
+                if !record.flags().is_shared()
+                    && let Ok(DataLayoutInspection::Complete(parsed)) =
+                        DataLayout::inspect_prefix(record.body(), widths)
+                {
+                    chunked_layout = matches!(
+                        parsed.into_value().into_layout(),
+                        DataLayout::Chunked { .. }
+                    );
+                }
+            }
+            _ => {}
+        }
+        if seen_dataspace && seen_layout {
+            break;
+        }
+    }
+
+    if chunked_layout { dataspace_tail } else { None }
+}
+
+struct ExtensibleDataspaceLayout {
+    messages_len: usize,
+    layout_offset: usize,
+    dataspace_offset: usize,
+    tail_len: usize,
+    nil_before_layout: bool,
+}
+
+const V2_CHECKSUM_LEN: usize = size_of::<u32>();
+
+fn inspect_extensible_dataspace(
+    region: &OhRegion,
+) -> Result<Option<ExtensibleDataspaceLayout>, Error> {
+    let Some(dataspace_tail_len) = extensible_chunked_dataspace_tail_len(region, region.widths())
+    else {
+        return Ok(None);
+    };
+    let mut messages_len = 0usize;
+    let mut layout_span = None;
+    let mut dataspace_span = None;
+    let mut position = 0;
+    while let Some(record) = region.next_record(position)? {
+        let range = record.range();
+        position = range.end;
+        if record.msg_type() == MessageType::NIL {
+            continue;
+        }
+        if record.msg_type() == MessageType::DATA_LAYOUT && layout_span.is_none() {
+            layout_span = Some((range.start, range.len()));
+        }
+        if record.msg_type() == MessageType::DATASPACE && dataspace_span.is_none() {
+            dataspace_span = Some((range.start, range.len()));
+        }
+        messages_len += range.len();
+    }
+    let (Some((layout_offset, layout_len)), Some((dataspace_offset, dataspace_len))) =
+        (layout_span, dataspace_span)
+    else {
+        return Ok(None);
+    };
+    let combined_tail_len = layout_len + dataspace_len + V2_CHECKSUM_LEN;
+    let (tail_len, nil_before_layout) = if combined_tail_len as u64 <= PHYSICAL_SECTOR_SIZE {
+        (combined_tail_len, true)
+    } else {
+        (dataspace_tail_len, false)
+    };
+    Ok(Some(ExtensibleDataspaceLayout {
+        messages_len,
+        layout_offset,
+        dataspace_offset,
+        tail_len,
+        nil_before_layout,
+    }))
+}
+
+fn build_reordered_extensible_writer(
+    prefix: ObjectHeaderPrefix,
+    region: &OhRegion,
+    layout: &ExtensibleDataspaceLayout,
+    nil_padding: usize,
+) -> Result<ObjectHeaderWriter, Error> {
+    let reserved_len = layout
+        .messages_len
+        .checked_add(nil_padding)
+        .ok_or_else(|| FormatError::OffsetOverflow {
+            offset: layout.messages_len.to_u64(),
+            length: nil_padding.to_u64(),
+        })?;
+    let mut writer =
+        ObjectHeaderWriter::with_records_and_extra_capacity(prefix, &[], reserved_len)?;
+    let mut position = 0;
+    while let Some(record) = region.next_record(position)? {
+        let range = record.range();
+        position = range.end;
+        if record.msg_type() == MessageType::NIL
+            || range.start == layout.layout_offset
+            || range.start == layout.dataspace_offset
+        {
+            continue;
+        }
+        writer.append_raw_record(
+            record.msg_type(),
+            record.body(),
+            record.flags(),
+            record.creation_index().unwrap_or(0),
+        )?;
+    }
+    let data_layout = region
+        .next_record(layout.layout_offset)?
+        .ok_or_else(|| FormatError::Internal("extensible data layout record vanished".into()))?;
+    if layout.nil_before_layout {
+        writer.append_nil_record(nil_padding)?;
+        writer.append_raw_record(
+            data_layout.msg_type(),
+            data_layout.body(),
+            data_layout.flags(),
+            data_layout.creation_index().unwrap_or(0),
+        )?;
+    } else {
+        writer.append_raw_record(
+            data_layout.msg_type(),
+            data_layout.body(),
+            data_layout.flags(),
+            data_layout.creation_index().unwrap_or(0),
+        )?;
+        writer.append_nil_record(nil_padding)?;
+    }
+    let dataspace = region
+        .next_record(layout.dataspace_offset)?
+        .ok_or_else(|| FormatError::Internal("extensible dataspace record vanished".into()))?;
+    writer.append_raw_record(
+        dataspace.msg_type(),
+        dataspace.body(),
+        dataspace.flags(),
+        dataspace.creation_index().unwrap_or(0),
+    )?;
+    Ok(writer)
+}
+
+fn encode_continuation_capable_from_records(
+    prefix: ObjectHeaderPrefix,
+    widths: FormatWidths,
+    records: &[u8],
+) -> Result<Vec<u8>, Error> {
     let min_len = ObjectHeaderContinuedChunkZero::minimum_chunk_len(prefix, widths, 0)?;
-    let encoded = prefix.encode_header(&normalized);
+    let encoded = prefix.encode_header(records);
     if encoded.len() >= min_len {
         return Ok(encoded);
     }
-    let geometry = ObjectHeaderAllocationGeometry::new(prefix, widths, &normalized.bytes)?;
+    let geometry = ObjectHeaderAllocationGeometry::new(prefix, widths, records)?;
     let encoding = geometry.root_chunk_encoding(min_len.to_u64())?;
     let mut padded = vec![0u8; encoding.encoded_len()];
     encoding

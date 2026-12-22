@@ -3,9 +3,17 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use hdf5_pure_core::__private::PHYSICAL_SECTOR_SIZE;
 use hdf5_pure_core::AttrValue;
+use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
+use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::MaxExtent;
+use hdf5_pure_core::MessageType;
+use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_core::UserblockSize;
+use hdf5_pure_format::__private::DataspaceRecord;
+use hdf5_pure_metadata::__private::AddressMap;
 use hdf5_pure_metadata::__private::superblock::{self, LocatedSuperblock};
 use rstest::rstest;
 use test_util::disk_log;
@@ -19,12 +27,19 @@ use crate::ContiguousStorage;
 use crate::File;
 use crate::FileAccessProperties;
 use crate::FileBuilder;
+use crate::FileCreateProperties;
+use crate::FileLocking;
+use crate::FreeSpaceManagerRole;
 use crate::Layout;
+use crate::LibVer;
+use crate::RepackOptions;
 use crate::SyncPolicy;
 use crate::WriteMarkPolicy;
-use crate::edit::{DEFERRED_FREE_SYNC_LIMIT, WriteEngine};
+use crate::edit::{DEFERRED_FREE_SYNC_LIMIT, WriteEngine, object_header};
 use crate::error::Error;
 use crate::error::FormatError;
+use crate::repack;
+use crate::source::BytesSource;
 
 #[rstest]
 #[case::default_file_space(false)]
@@ -1390,3 +1405,648 @@ const COMMIT_ROUNDS: i32 = 2;
 
 // Version 2 superblock with 8-byte offsets ("Format Signature and Superblock", version 4.0).
 const SUPERBLOCK_V2_SIZE: usize = 48;
+
+#[derive(Clone, Copy, Debug)]
+enum ExtensibleDatasetOrigin {
+    FileBuilder,
+    Repack,
+    CommitCreate,
+    CommitCopy,
+    CommitAttributeSplit,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum ExtensibleIndexKind {
+    ExtensibleArray,
+    FixedArray,
+    SingleChunk,
+}
+
+fn inspect_extensible_dataset_dataspace_tail(
+    path: &Path,
+    dataset_path: &str,
+) -> (usize, Vec<MessageType>, u64, u64, u64) {
+    let bytes = std::fs::read(path).unwrap();
+    let file = File::open(path).unwrap();
+    let widths = file.widths();
+    let address_map = AddressMap::from_effective_base(file.superblock().base_address());
+    let source = BytesSource::new(&bytes);
+    let phys = PhysicalAddress::new(
+        file.dataset(dataset_path)
+            .unwrap()
+            .header_address()
+            .unwrap(),
+    );
+    let chunks = object_header::read_oh_chunks(&source, phys, address_map, widths).unwrap();
+    let mut found = None;
+    for (chunk_idx, chunk) in chunks.iter().enumerate() {
+        let (region, mut position) = chunk.message_region();
+        let mut types = Vec::new();
+        let mut dim_phys = None;
+        while let Some(record) = chunk.next_record(position).unwrap() {
+            let range = record.range();
+            position = range.end;
+            let msg_type = record.msg_type();
+            if msg_type == MessageType::DATASPACE {
+                let parsed =
+                    DataspaceRecord::decode(record.body_with_origin(), widths.lengths).unwrap();
+                let dim_offset = parsed.dimension_fields().start as u64;
+                let body_start_in_chunk = chunk.span.length() - 4 - region.len() as u64
+                    + record.body_range().start as u64;
+                dim_phys = Some(chunk.span.start().get() + body_start_in_chunk + dim_offset);
+            }
+            types.push(msg_type);
+        }
+        if let Some(dim_start) = dim_phys {
+            found = Some((
+                chunk_idx,
+                types,
+                dim_start,
+                chunk.span.end().get(),
+                chunk.span.length(),
+            ));
+            break;
+        }
+    }
+    file.close().unwrap();
+    found.expect("dataset header must contain DATASPACE")
+}
+
+fn build_extensible_samples_dataset(
+    path: &Path,
+    origin: ExtensibleDatasetOrigin,
+    settings: FileSpaceSettings,
+    userblock: u64,
+    index_kind: ExtensibleIndexKind,
+    extra_attr_len: usize,
+) {
+    let (chunk_len, maxshape) = match index_kind {
+        ExtensibleIndexKind::ExtensibleArray => (4, MaxExtent::unlimited()),
+        ExtensibleIndexKind::FixedArray => (4, MaxExtent::fixed(64).unwrap()),
+        ExtensibleIndexKind::SingleChunk => (16, MaxExtent::fixed(16).unwrap()),
+    };
+    let initial: Vec<i32> = (0..4).collect();
+    let attr_payload = "a".repeat(extra_attr_len);
+    let dir = path.parent().unwrap();
+
+    match origin {
+        ExtensibleDatasetOrigin::FileBuilder => {
+            let mut builder = FileBuilder::new();
+            if userblock != 0 {
+                let props = FileCreateProperties::new()
+                    .with_userblock(UserblockSize::try_from(userblock).unwrap());
+                builder.with_create_properties(props);
+            }
+            builder
+                .with_libver_bounds(LibVer::V110, LibVer::V114)
+                .with_file_space_settings(settings);
+            let ds = builder.create_dataset("samples");
+            ds.with_data::<i32>(&initial)
+                .with_chunks(&[chunk_len])
+                .with_maxshape(&[maxshape]);
+            for idx in 0..6 {
+                ds.set_attr(
+                    &format!("attr_{idx}"),
+                    AttrValue::String(format!("val_{idx}_{attr_payload}")),
+                );
+            }
+            builder.write(path).unwrap();
+        }
+        ExtensibleDatasetOrigin::Repack => {
+            let source = dir.join("repack_source.h5");
+            build_extensible_samples_dataset(
+                &source,
+                ExtensibleDatasetOrigin::FileBuilder,
+                FileSpaceSettings::none(),
+                0,
+                index_kind,
+                extra_attr_len,
+            );
+            repack::repack(
+                &source,
+                path,
+                &RepackOptions::new().with_file_space_settings(settings),
+            )
+            .unwrap();
+        }
+        ExtensibleDatasetOrigin::CommitCreate => {
+            let mut builder = FileBuilder::new();
+            if userblock != 0 {
+                let props = FileCreateProperties::new()
+                    .with_userblock(UserblockSize::try_from(userblock).unwrap());
+                builder.with_create_properties(props);
+            }
+            builder
+                .with_libver_bounds(LibVer::V110, LibVer::V114)
+                .with_file_space_settings(settings);
+            builder.create_dataset("seed").with_data::<i32>(&[1, 2]);
+            builder.write(path).unwrap();
+
+            let file = File::open_rw(path).unwrap();
+            file.root()
+                .create_dataset("samples", |ds| {
+                    ds.with_data::<i32>(&initial)
+                        .with_chunks(&[chunk_len])
+                        .with_maxshape(&[maxshape]);
+                    for idx in 0..6 {
+                        ds.set_attr(
+                            &format!("attr_{idx}"),
+                            AttrValue::String(format!("val_{idx}_{attr_payload}")),
+                        );
+                    }
+                })
+                .unwrap();
+            file.commit().unwrap();
+            file.close().unwrap();
+        }
+        ExtensibleDatasetOrigin::CommitCopy => {
+            build_extensible_samples_dataset(
+                path,
+                ExtensibleDatasetOrigin::FileBuilder,
+                settings,
+                userblock,
+                index_kind,
+                extra_attr_len,
+            );
+            let file = File::open_rw(path).unwrap();
+            file.copy("samples", "samples_copy").unwrap();
+            file.commit().unwrap();
+            file.root().delete("samples").unwrap();
+            file.commit().unwrap();
+            file.copy("samples_copy", "samples").unwrap();
+            file.commit().unwrap();
+            file.close().unwrap();
+        }
+        ExtensibleDatasetOrigin::CommitAttributeSplit => {
+            build_extensible_samples_dataset(
+                path,
+                ExtensibleDatasetOrigin::FileBuilder,
+                settings,
+                userblock,
+                index_kind,
+                extra_attr_len,
+            );
+            let file = File::open_rw(path).unwrap();
+            file.dataset("samples")
+                .unwrap()
+                .set_attr("overflow", AttrValue::String("z".repeat(320)))
+                .unwrap();
+            file.commit().unwrap();
+            file.close().unwrap();
+        }
+    }
+}
+
+#[rstest]
+#[case::issue_1538_reproducer_builder_unlimited(
+    ExtensibleDatasetOrigin::FileBuilder,
+    FileSpaceSettings::none(),
+    ExtensibleIndexKind::ExtensibleArray,
+    12
+)]
+#[case::issue_1538_builder_oversized_unlimited(
+    ExtensibleDatasetOrigin::FileBuilder,
+    FileSpaceSettings::none(),
+    ExtensibleIndexKind::ExtensibleArray,
+    110
+)]
+#[case::issue_1538_builder_oversized_fixed_array(
+    ExtensibleDatasetOrigin::FileBuilder,
+    FileSpaceSettings::fsm_aggr().with_persistence(true).with_threshold(1).build(),
+    ExtensibleIndexKind::FixedArray,
+    145
+)]
+#[case::issue_1538_builder_oversized_single_chunk(
+    ExtensibleDatasetOrigin::FileBuilder,
+    FileSpaceSettings::fsm_aggr().with_persistence(true).with_threshold(1).build(),
+    ExtensibleIndexKind::SingleChunk,
+    145
+)]
+#[case::issue_1538_builder_page_512_oversized(
+    ExtensibleDatasetOrigin::FileBuilder,
+    FileSpaceSettings::page()
+        .with_persistence(true)
+        .with_page_size(FileSpacePageSize::try_from(512).unwrap())
+        .build(),
+    ExtensibleIndexKind::ExtensibleArray,
+    145
+)]
+#[case::issue_1538_builder_page_600_oversized(
+    ExtensibleDatasetOrigin::FileBuilder,
+    FileSpaceSettings::page()
+        .with_persistence(true)
+        .with_page_size(FileSpacePageSize::try_from(600).unwrap())
+        .build(),
+    ExtensibleIndexKind::ExtensibleArray,
+    110
+)]
+#[case::issue_1538_builder_page_4096_oversized(
+    ExtensibleDatasetOrigin::FileBuilder,
+    FileSpaceSettings::page().with_persistence(true).with_threshold(1).build(),
+    ExtensibleIndexKind::ExtensibleArray,
+    650
+)]
+#[case::issue_1538_repack_oversized(
+    ExtensibleDatasetOrigin::Repack,
+    FileSpaceSettings::page().with_persistence(true).build(),
+    ExtensibleIndexKind::ExtensibleArray,
+    145
+)]
+#[case::issue_1538_commit_create_compact(
+    ExtensibleDatasetOrigin::CommitCreate,
+    FileSpaceSettings::fsm_aggr().with_persistence(true).with_threshold(1).build(),
+    ExtensibleIndexKind::ExtensibleArray,
+    12
+)]
+#[case::issue_1538_commit_create_oversized_page_512(
+    ExtensibleDatasetOrigin::CommitCreate,
+    FileSpaceSettings::page()
+        .with_persistence(true)
+        .with_page_size(FileSpacePageSize::try_from(512).unwrap())
+        .build(),
+    ExtensibleIndexKind::FixedArray,
+    145
+)]
+#[case::issue_1538_commit_create_oversized_single_chunk(
+    ExtensibleDatasetOrigin::CommitCreate,
+    FileSpaceSettings::none(),
+    ExtensibleIndexKind::SingleChunk,
+    145
+)]
+#[case::issue_1538_commit_create_oversized_aggr(
+    ExtensibleDatasetOrigin::CommitCreate,
+    FileSpaceSettings::aggr(),
+    ExtensibleIndexKind::ExtensibleArray,
+    110
+)]
+#[case::issue_1538_commit_copy_oversized(
+    ExtensibleDatasetOrigin::CommitCopy,
+    FileSpaceSettings::fsm_aggr().with_persistence(true).with_threshold(1).build(),
+    ExtensibleIndexKind::ExtensibleArray,
+    145
+)]
+#[case::issue_1538_commit_split_compact(
+    ExtensibleDatasetOrigin::CommitAttributeSplit,
+    FileSpaceSettings::none(),
+    ExtensibleIndexKind::ExtensibleArray,
+    12
+)]
+#[case::issue_1538_commit_split_oversized(
+    ExtensibleDatasetOrigin::CommitAttributeSplit,
+    FileSpaceSettings::fsm_aggr().with_persistence(true).with_threshold(1).build(),
+    ExtensibleIndexKind::FixedArray,
+    145
+)]
+fn extensible_dataset_with_inline_attributes_survives_torn_sector_append_power_loss(
+    #[case] origin: ExtensibleDatasetOrigin,
+    #[case] settings: FileSpaceSettings,
+    #[case] index_kind: ExtensibleIndexKind,
+    #[case] extra_attr_len: usize,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("samples.h5");
+    build_extensible_samples_dataset(&path, origin, settings, 0, index_kind, extra_attr_len);
+
+    let (chunk_idx, types, dim_start, chunk_end, chunk_len) =
+        inspect_extensible_dataset_dataspace_tail(&path, "samples");
+    let header_chunk_start = chunk_end - chunk_len;
+    if !matches!(origin, ExtensibleDatasetOrigin::CommitAttributeSplit) {
+        assert_eq!(chunk_idx, 0);
+        assert_eq!(
+            types.last().copied(),
+            Some(MessageType::DATASPACE),
+            "expected DATASPACE last in chunk 0 for {origin:?}, got {types:?}"
+        );
+        if extra_attr_len >= 110 {
+            assert!(
+                chunk_len > PHYSICAL_SECTOR_SIZE,
+                "expected >512 B chunk 0 for extra_attr_len={extra_attr_len}, got {chunk_len}"
+            );
+        }
+    }
+    assert_eq!(
+        dim_start / PHYSICAL_SECTOR_SIZE,
+        (chunk_end - 1) / PHYSICAL_SECTOR_SIZE,
+        "publish range [{dim_start}..{chunk_end}) straddles a 512-byte sector for {origin:?}"
+    );
+
+    if settings.persist() {
+        assert_storage_accounted(&path, settings);
+    }
+
+    let base = std::fs::read(&path).unwrap();
+    disk_log::start();
+    {
+        let file = File::open_rw_with_options(
+            &path,
+            FileAccessProperties::new().with_sync_policy(SyncPolicy::Always),
+        )
+        .unwrap();
+        let mut dataset = file.dataset("samples").unwrap();
+        dataset.append(&[4i32, 5, 6, 7]).unwrap();
+        dataset.append(&[8i32, 9, 10, 11]).unwrap();
+        drop(dataset);
+        file.close().unwrap();
+    }
+    let recording = disk_log::finish();
+    assert!(!recording.operations.is_empty());
+
+    let mut dimension_publish_writes = 0usize;
+    let mut header_publish_writes = 0usize;
+    for op in &recording.operations {
+        if let DiskOp::Write { offset, bytes } = op {
+            let write_end = *offset + bytes.len() as u64;
+            if *offset < chunk_end && write_end > header_chunk_start {
+                assert_eq!(write_end, chunk_end);
+                assert_eq!(
+                    *offset / PHYSICAL_SECTOR_SIZE,
+                    (write_end - 1) / PHYSICAL_SECTOR_SIZE,
+                    "header publish write [{offset}..{write_end}) straddles a 512-byte sector"
+                );
+                if *offset == dim_start {
+                    dimension_publish_writes += 1;
+                }
+                header_publish_writes += 1;
+            }
+        }
+    }
+    assert_eq!(dimension_publish_writes, 2);
+    let expected_header_writes = match index_kind {
+        ExtensibleIndexKind::SingleChunk => 4,
+        ExtensibleIndexKind::ExtensibleArray | ExtensibleIndexKind::FixedArray => 2,
+    };
+    assert_eq!(header_publish_writes, expected_header_writes);
+
+    let trace = PowerLossTrace::parse(base, &recording).unwrap();
+    let on_disk = std::fs::read(&path).unwrap();
+    assert_eq!(trace.final_image(), on_disk.as_slice());
+
+    let allowed: [Vec<i32>; 3] = [(0..4).collect(), (0..8).collect(), (0..12).collect()];
+    let mut observed_lengths = BTreeSet::new();
+    let report = trace.check_states(&PowerLossConfig::default(), |state| {
+        require_eof_within_image(state.bytes())?;
+        let mut non_header_write_tore = false;
+        for torn in state.torn_operations() {
+            if let DiskOp::Write { offset, bytes } = &recording.operations[torn.operation_index] {
+                let write_end = *offset + bytes.len() as u64;
+                if *offset < chunk_end && write_end > header_chunk_start {
+                    return Err(format!(
+                        "object header DATASPACE publish write tore: {torn:?}"
+                    ));
+                }
+                non_header_write_tore = true;
+            }
+        }
+        let file =
+            File::from_bytes(state.bytes().to_vec()).map_err(|error| format!("{error:?}"))?;
+        let dataset = file
+            .dataset("samples")
+            .map_err(|error| format!("object header unreadable after power loss: {error:?}"))?;
+        let shape = dataset
+            .shape()
+            .map_err(|error| format!("dataspace unreadable after power loss: {error:?}"))?;
+        if shape != [4] && shape != [8] && shape != [12] {
+            return Err(format!("unexpected post-tear dataset shape: {shape:?}"));
+        }
+        if !non_header_write_tore {
+            let values = dataset
+                .read::<i32>()
+                .map_err(|error| format!("{error:?}"))?;
+            if !allowed.contains(&values) {
+                return Err(format!("unexpected post-tear dataset values: {values:?}"));
+            }
+            observed_lengths.insert(values.len());
+        }
+        Ok(())
+    });
+    report.assert_clean(&format!("append-single-sector-{origin:?}"));
+    assert!(observed_lengths.contains(&4));
+    assert!(observed_lengths.contains(&8));
+    assert!(observed_lengths.contains(&12));
+}
+
+#[rstest]
+#[case::commit_create_none_ub512(
+    ExtensibleDatasetOrigin::CommitCreate,
+    FileSpaceSettings::none(),
+    512,
+    145
+)]
+#[case::commit_create_fsm_ub4096(
+    ExtensibleDatasetOrigin::CommitCreate,
+    FileSpaceSettings::fsm_aggr().with_persistence(true).with_threshold(1).build(),
+    4_096,
+    145
+)]
+#[case::commit_create_page_4096_nonpersistent_ub4096(
+    ExtensibleDatasetOrigin::CommitCreate,
+    FileSpaceSettings::page().with_persistence(false).build(),
+    4_096,
+    650
+)]
+#[case::commit_copy_page_512_ub512(
+    ExtensibleDatasetOrigin::CommitCopy,
+    FileSpaceSettings::page()
+        .with_persistence(true)
+        .with_page_size(FileSpacePageSize::try_from(512).unwrap())
+        .build(),
+    512,
+    145
+)]
+#[case::commit_split_fsm_ub4096(
+    ExtensibleDatasetOrigin::CommitAttributeSplit,
+    FileSpaceSettings::fsm_aggr().with_persistence(true).with_threshold(1).build(),
+    4_096,
+    145
+)]
+fn commit_paths_keep_extensible_dataspace_tail_single_sector_with_userblocks(
+    #[case] origin: ExtensibleDatasetOrigin,
+    #[case] settings: FileSpaceSettings,
+    #[case] userblock: u64,
+    #[case] extra_attr_len: usize,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("samples_ub.h5");
+    build_extensible_samples_dataset(
+        &path,
+        origin,
+        settings,
+        userblock,
+        ExtensibleIndexKind::ExtensibleArray,
+        extra_attr_len,
+    );
+
+    let (chunk_idx, types, dim_start, chunk_end, _) =
+        inspect_extensible_dataset_dataspace_tail(&path, "samples");
+    if !matches!(origin, ExtensibleDatasetOrigin::CommitAttributeSplit) {
+        assert_eq!(chunk_idx, 0);
+        assert_eq!(types.last().copied(), Some(MessageType::DATASPACE));
+    }
+    assert_eq!(
+        dim_start / PHYSICAL_SECTOR_SIZE,
+        (chunk_end - 1) / PHYSICAL_SECTOR_SIZE,
+        "publish range [{dim_start}..{chunk_end}) straddles a 512-byte sector"
+    );
+}
+
+#[rstest]
+#[case::none(FileSpaceSettings::none())]
+#[case::fsm_aggr(FileSpaceSettings::fsm_aggr().with_persistence(true).with_threshold(1).build())]
+#[case::page_512(
+    FileSpaceSettings::page()
+        .with_persistence(true)
+        .with_page_size(FileSpacePageSize::try_from(512).unwrap())
+        .build()
+)]
+#[case::page_4096(FileSpaceSettings::page().with_persistence(true).with_threshold(1).build())]
+fn nil_padded_oversized_extensible_dataset_survives_torn_sector_append_power_loss(
+    #[case] settings: FileSpaceSettings,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("nil_padded_samples.h5");
+
+    let mut builder = FileBuilder::new();
+    builder
+        .with_libver_bounds(LibVer::V110, LibVer::V114)
+        .with_file_space_settings(settings);
+    for variant in 0..32usize {
+        let ds = builder.create_dataset(&format!("samples_{variant}"));
+        ds.with_data::<i32>(&[0, 1, 2, 3])
+            .with_chunks(&[4])
+            .with_maxshape(&[MaxExtent::unlimited()]);
+        let pad_len = 860 + variant * 16;
+        ds.set_attr("pad", AttrValue::String("p".repeat(pad_len)));
+    }
+    builder.write(&path).unwrap();
+
+    let mut nil_padded_target = None;
+    for variant in 0..32usize {
+        let name = format!("samples_{variant}");
+        let (chunk_idx, types, dim_start, chunk_end, chunk_len) =
+            inspect_extensible_dataset_dataspace_tail(&path, &name);
+        assert_eq!(chunk_idx, 0);
+        assert!(chunk_len > PHYSICAL_SECTOR_SIZE);
+        assert_eq!(types.last().copied(), Some(MessageType::DATASPACE));
+        assert_eq!(
+            dim_start / PHYSICAL_SECTOR_SIZE,
+            (chunk_end - 1) / PHYSICAL_SECTOR_SIZE,
+            "{name} publish range [{dim_start}..{chunk_end}) straddles a 512-byte sector"
+        );
+        if types.len() >= 3
+            && types[types.len() - 3] == MessageType::NIL
+            && types[types.len() - 2] == MessageType::DATA_LAYOUT
+        {
+            nil_padded_target = Some((name, chunk_end - chunk_len, dim_start, chunk_end));
+        }
+    }
+    let (target, header_chunk_start, dim_start, chunk_end) =
+        nil_padded_target.expect("at least one variant must emit NIL padding before DATASPACE");
+
+    let base = std::fs::read(&path).unwrap();
+    disk_log::start();
+    {
+        let file = File::open_rw_with_options(
+            &path,
+            FileAccessProperties::new().with_sync_policy(SyncPolicy::Always),
+        )
+        .unwrap();
+        let mut dataset = file.dataset(&target).unwrap();
+        dataset.append(&[4i32, 5, 6, 7]).unwrap();
+        drop(dataset);
+        file.close().unwrap();
+    }
+    let recording = disk_log::finish();
+    let mut header_publish_writes = 0usize;
+    for op in &recording.operations {
+        if let DiskOp::Write { offset, bytes } = op {
+            let write_end = *offset + bytes.len() as u64;
+            if *offset < chunk_end && write_end > header_chunk_start {
+                assert_eq!(*offset, dim_start);
+                assert_eq!(write_end, chunk_end);
+                assert_eq!(
+                    *offset / PHYSICAL_SECTOR_SIZE,
+                    (write_end - 1) / PHYSICAL_SECTOR_SIZE
+                );
+                header_publish_writes += 1;
+            }
+        }
+    }
+    assert_eq!(header_publish_writes, 1);
+
+    let trace = PowerLossTrace::parse(base, &recording).unwrap();
+    let report = trace.check_states(&PowerLossConfig::default(), |state| {
+        require_eof_within_image(state.bytes())?;
+        let mut non_header_write_tore = false;
+        for torn in state.torn_operations() {
+            if let DiskOp::Write { offset, bytes } = &recording.operations[torn.operation_index] {
+                let write_end = *offset + bytes.len() as u64;
+                if *offset < chunk_end && write_end > header_chunk_start {
+                    return Err(format!("NIL-padded header publish write tore: {torn:?}"));
+                }
+                non_header_write_tore = true;
+            }
+        }
+        let file =
+            File::from_bytes(state.bytes().to_vec()).map_err(|error| format!("{error:?}"))?;
+        let dataset = file
+            .dataset(&target)
+            .map_err(|error| format!("object header unreadable after power loss: {error:?}"))?;
+        let shape = dataset
+            .shape()
+            .map_err(|error| format!("dataspace unreadable after power loss: {error:?}"))?;
+        if shape != [4] && shape != [8] {
+            return Err(format!("unexpected post-tear dataset shape: {shape:?}"));
+        }
+        if !non_header_write_tore {
+            let values = dataset
+                .read::<i32>()
+                .map_err(|error| format!("{error:?}"))?;
+            if values != vec![0, 1, 2, 3] && values != vec![0, 1, 2, 3, 4, 5, 6, 7] {
+                return Err(format!("unexpected post-tear dataset values: {values:?}"));
+            }
+        }
+        Ok(())
+    });
+    report.assert_clean("append-nil-padded-single-sector");
+}
+
+fn assert_storage_accounted(path: &Path, settings: FileSpaceSettings) {
+    let engine = WriteEngine::open_with_locking(path, FileLocking::Enabled).unwrap();
+    if settings.strategy() != FileSpaceStrategy::Page {
+        engine.storage_snapshot().assert_exact();
+        return;
+    }
+    drop(engine);
+    let page = settings.page_size().get();
+    let file = File::open(path).unwrap();
+    let base = file.superblock().base_address().get();
+    let mut expected: Vec<(u64, u64)> = Vec::new();
+    if let Some(report) = file.persisted_free_sections().unwrap() {
+        for manager in report
+            .managers()
+            .iter()
+            .filter(|manager| manager.role() == FreeSpaceManagerRole::PageLargeGeneric)
+        {
+            for section in manager.free_sections().sections() {
+                let start = section.address().get();
+                let end = section.end_address().get();
+                let aligned_start = start.next_multiple_of(page);
+                let aligned_end = end / page * page;
+                if aligned_start >= aligned_end {
+                    expected.push((base + start, end - start));
+                } else {
+                    if start < aligned_start {
+                        expected.push((base + start, aligned_start - start));
+                    }
+                    if aligned_end < end {
+                        expected.push((base + aligned_end, end - aligned_end));
+                    }
+                }
+            }
+        }
+    }
+    expected.sort_unstable();
+    file.close().unwrap();
+    let engine = WriteEngine::open_with_locking(path, FileLocking::Enabled).unwrap();
+    engine.storage_snapshot().assert_classified(&expected);
+}

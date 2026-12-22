@@ -5,6 +5,8 @@ use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::PHYSICAL_SECTOR_SIZE;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::FileSpacePageSize;
+#[cfg(feature = "std")]
+use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::RelativeAddress;
@@ -1015,7 +1017,6 @@ fn classify_reclaimed_root_tail_preserves_page_type_homogeneity(
 #[cfg(feature = "std")]
 #[test]
 fn write_phase_one_splits_header_into_single_sector_continuation_chunk_and_rewrites_in_place() {
-    use hdf5_pure_core::FileSpaceSettings;
     use hdf5_pure_core::PhysicalAddress;
     use hdf5_pure_format::__private::ObjectHeaderChunkFrame;
 
@@ -1110,4 +1111,282 @@ fn write_phase_one_splits_header_into_single_sector_continuation_chunk_and_rewri
         vec![1, 2, 3, 4]
     );
     drop(reopened);
+}
+
+#[rstest]
+#[case::compact_straddling_chunk_zero(500, 64)]
+#[case::oversized_straddling_chunk_zero(500, 600)]
+fn straddling_chunk_zero_moves_retained_dataspace_to_continuation_tail(
+    #[case] root_start: u64,
+    #[case] attr_len: usize,
+) {
+    let widths = FormatWidths::EIGHT;
+    let ds_body = [
+        2, 1, 1, 1, 4, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    ];
+    let mut builder = independent::Header::new();
+    if attr_len > 200 {
+        builder = builder.flags(HeaderFlags(1));
+    }
+    let root_bytes = builder
+        .message(Message::new(RecordType::DATATYPE, &[0x11; 24]))
+        .message(Message::new(RecordType::DATASPACE, &ds_body))
+        .message(Message::new(RecordType::ATTRIBUTE, &vec![0x22; attr_len]))
+        .build();
+    let chunks = build_chunks(0, root_start, widths, &root_bytes, &[]);
+    assert!(!chunks[0].span.within_single_physical_sector());
+
+    let updated = region_with_records(
+        widths,
+        chunks[0].props(),
+        &[
+            (MessageType::DATATYPE, &[0x11; 24]),
+            (MessageType::DATASPACE, &ds_body),
+            (MessageType::ATTRIBUTE, &vec![0x33; 600]),
+        ],
+    );
+    let plan = V2HeaderUpdatePlan::plan(
+        &chunks,
+        &updated,
+        ChunkZeroRetention::FirstMessage(MessageType::DATASPACE),
+        TimestampUpdate::Preserve,
+    )
+    .unwrap();
+    let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::ContinuationSwitch(switch_plan)) = plan
+    else {
+        panic!("expected continuation switch for straddling chunk 0, got {plan:?}");
+    };
+    assert!(!switch_plan.retains_chunk_zero_message());
+    assert!(switch_plan.trailing_tail.is_some());
+    assert_eq!(switch_plan.continuation_chunk_count(), 1);
+    let cont_bytes = &switch_plan.continuation_bytes;
+    let mut last_type = None;
+    let mut pos = 0;
+    while let Some(record) = switch_plan
+        .new_prefix
+        .layout
+        .next_message(cont_bytes, pos)
+        .unwrap()
+    {
+        pos = record.range().end;
+        last_type = Some(record.msg_type());
+    }
+    assert_eq!(last_type, Some(MessageType::DATASPACE));
+}
+
+#[rstest]
+#[case::between_terminal_and_continued_limits(64_500)]
+#[case::splitting_between_layout_and_dataspace(65_465)]
+fn length_width_two_split_preserves_trailing_layout_and_dataspace_with_headroom(
+    #[case] attr_body_len: usize,
+) {
+    let widths = FormatWidths::from_sizes(4, 2).unwrap();
+    let ds_body = [2, 1, 1, 1, 4, 0, 0xff, 0xff];
+    let layout_body = [4, 2, 0, 2, 1, 4, 4, 1, 0, 0, 0, 0];
+    let root_bytes = independent::Header::new()
+        .message(Message::new(RecordType::DATATYPE, &[0x11; 24]))
+        .message(Message::new(RecordType::DATASPACE, &ds_body))
+        .message(Message::new(RecordType::DATA_LAYOUT, &layout_body))
+        .build();
+    let chunks = build_chunks(0, 500, widths, &root_bytes, &[]);
+    assert!(!chunks[0].span.within_single_physical_sector());
+
+    let attr_payload = vec![0x33; attr_body_len];
+    let updated = region_with_records(
+        widths,
+        chunks[0].props(),
+        &[
+            (MessageType::DATATYPE, &[0x11; 24]),
+            (MessageType::DATASPACE, &ds_body),
+            (MessageType::DATA_LAYOUT, &layout_body),
+            (MessageType::ATTRIBUTE, &attr_payload),
+        ],
+    );
+    let plan = V2HeaderUpdatePlan::plan(
+        &chunks,
+        &updated,
+        ChunkZeroRetention::FirstMessage(MessageType::DATASPACE),
+        TimestampUpdate::Preserve,
+    )
+    .unwrap();
+    let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::ContinuationSwitch(switch_plan)) = plan
+    else {
+        panic!("expected continuation switch for straddling chunk 0, got {plan:?}");
+    };
+    assert!(!switch_plan.retains_chunk_zero_message());
+    assert_eq!(switch_plan.continuation_chunk_count(), 2);
+
+    let trailing = switch_plan.trailing_tail.unwrap();
+    let terminal_range = switch_plan
+        .continuation_chunk_ranges
+        .last()
+        .unwrap()
+        .clone();
+    let terminal_slice = &switch_plan.continuation_bytes[terminal_range];
+    assert!(terminal_slice.len() >= trailing.record_len as usize);
+    assert!(
+        8 + terminal_slice.len() as u64 + 3 * PHYSICAL_SECTOR_SIZE <= u64::from(u16::MAX),
+        "terminal chunk len {} leaves insufficient NIL headroom",
+        terminal_slice.len()
+    );
+
+    let mut terminal_types = Vec::new();
+    let mut pos = 0;
+    while let Some(record) = switch_plan
+        .new_prefix
+        .layout
+        .next_message(terminal_slice, pos)
+        .unwrap()
+    {
+        pos = record.range().end;
+        terminal_types.push(record.msg_type());
+    }
+    assert_eq!(
+        terminal_types,
+        vec![MessageType::DATA_LAYOUT, MessageType::DATASPACE]
+    );
+}
+
+#[cfg(feature = "std")]
+#[rstest]
+#[case::none_unlimited(FileSpaceSettings::none(), true, 4, None)]
+#[case::aggr_unlimited(FileSpaceSettings::aggr(), true, 4, None)]
+#[case::fsm_aggr_fixed_array(
+    FileSpaceSettings::fsm_aggr()
+        .with_persistence(true)
+        .with_threshold(1)
+        .build(),
+    false,
+    4,
+    Some(64)
+)]
+#[case::page_512_single_chunk(
+    FileSpaceSettings::page()
+        .with_persistence(true)
+        .with_page_size(FileSpacePageSize::try_from(512).unwrap())
+        .build(),
+    false,
+    16,
+    Some(16)
+)]
+#[case::page_600_unlimited(
+    FileSpaceSettings::page()
+        .with_persistence(true)
+        .with_page_size(FileSpacePageSize::try_from(600).unwrap())
+        .build(),
+    true,
+    4,
+    None
+)]
+#[case::page_4096_unlimited(
+    FileSpaceSettings::page()
+        .with_persistence(true)
+        .with_threshold(1)
+        .build(),
+    true,
+    4,
+    None
+)]
+fn place_v2_object_header_continuation_capable_places_extensible_dataspace_last_in_single_sector(
+    #[case] settings: FileSpaceSettings,
+    #[case] unlimited: bool,
+    #[case] chunk_len: u64,
+    #[case] max_fixed: Option<u64>,
+) {
+    use hdf5_pure_core::AttrValue;
+    use hdf5_pure_core::MaxExtent;
+    use hdf5_pure_core::PhysicalAddress;
+    use hdf5_pure_format::__private::DataspaceRecord;
+
+    use crate::edit::WriteEngine;
+    use crate::source::MetadataCacheConfig;
+    use crate::{File, FileBuilder, FileLocking, LibVer, PersistedFreeSpacePolicy};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("relocate_extensible.h5");
+    let maxshape = if unlimited {
+        MaxExtent::unlimited()
+    } else {
+        MaxExtent::fixed(max_fixed.unwrap()).unwrap()
+    };
+    let mut builder = FileBuilder::new();
+    builder.with_file_space_settings(settings);
+    builder.with_libver_bounds(LibVer::V110, LibVer::V114);
+    let ds = builder.create_dataset("d");
+    ds.with_data::<i32>(&[1, 2, 3, 4])
+        .with_chunks(&[chunk_len])
+        .with_maxshape(&[maxshape]);
+    for idx in 0..4 {
+        ds.set_attr(&format!("a{idx}"), AttrValue::String("x".repeat(40)));
+    }
+    builder.write(&path).unwrap();
+
+    let source_addr = {
+        let file = File::open(&path).unwrap();
+        let addr = PhysicalAddress::new(file.dataset("d").unwrap().header_address().unwrap());
+        file.close().unwrap();
+        addr
+    };
+    let mut engine = WriteEngine::open_rw(
+        &path,
+        MetadataCacheConfig::disabled(),
+        FileLocking::Enabled,
+        PersistedFreeSpacePolicy::Strict,
+    )
+    .unwrap();
+    let widths = engine.context.widths();
+    let addresses = engine.context.address_map();
+    let base_region =
+        WriteEngine::gather_oh_messages(&engine.image(), source_addr, addresses, widths).unwrap();
+
+    for extra_len in [0usize, 180, 460, 500, 520, 960] {
+        let mut region = base_region.clone();
+        if extra_len > 0 {
+            region
+                .push_raw_record(
+                    MessageType::ATTRIBUTE,
+                    MessageFlags::NONE,
+                    0,
+                    &vec![0x5a; extra_len],
+                )
+                .unwrap();
+        }
+        let placed = engine
+            .place_v2_object_header_continuation_capable(&region, TimestampUpdate::Preserve)
+            .unwrap();
+        let chunks = object_header::read_oh_chunks(
+            &engine.image(),
+            placed.header_address(),
+            addresses,
+            widths,
+        )
+        .unwrap();
+        assert_eq!(chunks.len(), 1);
+        let root = &chunks[0];
+        let (msg_region, mut pos) = root.message_region();
+        let mut types = Vec::new();
+        let mut dim_phys = None;
+        while let Some(record) = root.next_record(pos).unwrap() {
+            pos = record.range().end;
+            let msg_type = record.msg_type();
+            if msg_type == MessageType::DATASPACE {
+                let parsed =
+                    DataspaceRecord::decode(record.body_with_origin(), widths.lengths).unwrap();
+                let dim_offset = parsed.dimension_fields().start as u64;
+                let body_start_in_chunk = root.span.length() - 4 - msg_region.len() as u64
+                    + record.body_range().start as u64;
+                dim_phys = Some(root.span.start().get() + body_start_in_chunk + dim_offset);
+            }
+            types.push(msg_type);
+        }
+        assert_eq!(types.last().copied(), Some(MessageType::DATASPACE));
+        let dim_start = dim_phys.unwrap();
+        let chunk_end = root.span.end().get();
+        assert_eq!(
+            dim_start / PHYSICAL_SECTOR_SIZE,
+            (chunk_end - 1) / PHYSICAL_SECTOR_SIZE,
+            "extra_len={extra_len} range [{dim_start}..{chunk_end}) straddles a 512-byte sector"
+        );
+    }
+    engine.close_session(false).unwrap();
 }

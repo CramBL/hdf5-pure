@@ -49,6 +49,7 @@ use hdf5_pure_format::__private::DatatypeLocation;
 use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::DenseAttrFixup;
 use hdf5_pure_format::__private::FormatWidths;
+use hdf5_pure_format::__private::HeaderTailSectorPlan;
 use hdf5_pure_format::__private::IndexSlots;
 use hdf5_pure_format::__private::LayoutVersion;
 use hdf5_pure_format::__private::MessageFlags;
@@ -303,6 +304,7 @@ impl WriteEngine {
         let preplaced_header = self.reserve_eof_dataset_header(
             fd.storage.raw().len() as u64,
             draft.continuation_capable_len(widths)?,
+            None,
         )?;
 
         let data_addr = base.to_stored(PhysicalAddress::new(
@@ -336,7 +338,7 @@ impl WriteEngine {
                 pipeline_message,
             }) = set.unallocated_header()?
         {
-            let oh = file_writer::DatasetHeaderDraft::new(
+            let draft = file_writer::DatasetHeaderDraft::new(
                 &fd.dt,
                 &DatatypeLocation::Inline,
                 &fd.ds,
@@ -347,8 +349,16 @@ impl WriteEngine {
                 fill_time,
                 fd.fill.as_ref().map(PreparedFill::as_bytes),
                 header_options,
-            )?
-            .finish_continuation_capable(widths)?;
+            )?;
+            if let Some(tail) = draft.tail_sector_plan(widths)? {
+                let (placement, nil_padding) = self.reserve_object_header_with_sector_tail(tail)?;
+                let oh = draft.finish_continuation_capable_with_nil_padding(widths, nil_padding)?;
+                return self
+                    .place(placement, &oh)
+                    .map(PhysicalAddress::new)
+                    .map(ObjectId::new);
+            }
+            let oh = draft.finish_continuation_capable(widths)?;
             return self.place_sector_aligned_object_header(&oh);
         }
 
@@ -371,8 +381,12 @@ impl WriteEngine {
             fd.fill.as_ref().map(PreparedFill::as_bytes),
             header_options,
         )?;
-        let preplaced_header = self
-            .reserve_eof_dataset_header(min_chunk_size, draft.continuation_capable_len(widths)?)?;
+        let tail = draft.tail_sector_plan(widths)?;
+        let preplaced_header = self.reserve_eof_dataset_header(
+            min_chunk_size,
+            draft.continuation_capable_len(widths)?,
+            tail,
+        )?;
 
         let ChunkedHeader {
             layout,
@@ -382,16 +396,38 @@ impl WriteEngine {
         } else {
             self.write_contiguous_chunk_set(&set)?
         };
+        if let Some(preplaced) = preplaced_header {
+            let oh = draft.finish_continuation_capable_with_layout_and_nil_padding(
+                layout.as_prepared(),
+                widths,
+                preplaced.nil_padding,
+                "chunked dataset header length changed after placing chunk payload",
+            )?;
+            return self.finish_sector_dataset_header(
+                Some(preplaced),
+                &oh,
+                "chunked dataset header length changed after placing chunk payload",
+            );
+        }
+        if let Some(tail) = tail {
+            let (placement, nil_padding) = self.reserve_object_header_with_sector_tail(tail)?;
+            let oh = draft.finish_continuation_capable_with_layout_and_nil_padding(
+                layout.as_prepared(),
+                widths,
+                nil_padding,
+                "chunked dataset header length changed after placing chunk payload",
+            )?;
+            return self
+                .place(placement, &oh)
+                .map(PhysicalAddress::new)
+                .map(ObjectId::new);
+        }
         let oh = draft.finish_continuation_capable_with_layout(
             layout.as_prepared(),
             widths,
             "chunked dataset header length changed after placing chunk payload",
         )?;
-        self.finish_sector_dataset_header(
-            preplaced_header,
-            &oh,
-            "chunked dataset header length changed after placing chunk payload",
-        )
+        self.place_sector_aligned_object_header(&oh)
     }
 
     /// Allocates appended chunks and their rebuilt index, returning the replacement layout.
@@ -905,11 +941,16 @@ impl WriteEngine {
         &mut self,
         raw_len: u64,
         reserved_len: usize,
-    ) -> Result<Option<(u64, usize)>, Error> {
+        tail: Option<HeaderTailSectorPlan>,
+    ) -> Result<Option<PreplacedDatasetHeader>, Error> {
         if !self.raw_appends_at_eof(raw_len) || self.has_metadata_window(reserved_len as u64) {
             return Ok(None);
         }
-        let header_slot = self.reserve_sector_aligned_object_header(reserved_len)?;
+        let (header_slot, nil_padding) = match tail {
+            Some(tail) => self.reserve_object_header_with_sector_tail(tail)?,
+            None => (self.reserve_sector_aligned_object_header(reserved_len)?, 0),
+        };
+        let actual_len = header_slot.len().to_usize()?;
         let header_addr = match header_slot {
             super::Placement::Aggregated { addr, end, .. } => {
                 self.pad_zeros_to(end)?;
@@ -921,21 +962,25 @@ impl WriteEngine {
             }
             super::Placement::Reused { addr, .. } => addr,
         };
-        Ok(Some((header_addr, reserved_len)))
+        Ok(Some(PreplacedDatasetHeader {
+            address: header_addr,
+            reserved_len: actual_len,
+            nil_padding,
+        }))
     }
 
     fn finish_sector_dataset_header(
         &mut self,
-        preplaced_header: Option<(u64, usize)>,
+        preplaced_header: Option<PreplacedDatasetHeader>,
         oh: &[u8],
         length_mismatch_error: &'static str,
     ) -> Result<ObjectId, Error> {
-        if let Some((header_addr, reserved_len)) = preplaced_header {
-            if oh.len() != reserved_len {
+        if let Some(preplaced) = preplaced_header {
+            if oh.len() != preplaced.reserved_len {
                 return Err(FormatError::Internal(length_mismatch_error.into()).into());
             }
-            self.write_at(header_addr, oh)?;
-            Ok(ObjectId::new(PhysicalAddress::new(header_addr)))
+            self.write_at(preplaced.address, oh)?;
+            Ok(ObjectId::new(PhysicalAddress::new(preplaced.address)))
         } else {
             self.place_sector_aligned_object_header(oh)
         }
@@ -1428,6 +1473,12 @@ impl OverwriteBytes {
             )),
         }
     }
+}
+
+struct PreplacedDatasetHeader {
+    address: u64,
+    reserved_len: usize,
+    nil_padding: usize,
 }
 
 pub(super) struct DeferredBytes {
