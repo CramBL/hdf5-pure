@@ -1,7 +1,7 @@
 use std::fs;
 
 use hdf5_pure_core::__private::{ByteLength, FileRange, NonZeroByteLength};
-use hdf5_pure_core::{PhysicalAddress, RelativeAddress, SuperblockVersion};
+use hdf5_pure_core::{FileSpaceSettings, PhysicalAddress, RelativeAddress, SuperblockVersion};
 use hdf5_pure_space::__private::{
     AllocationClass, Extent, FreeClass, PageType, ReservationRequest,
 };
@@ -15,13 +15,14 @@ use super::support::{
     read_disk_superblock, resize_event_indices, superblock_range, sync_event_indices,
     write_event_indices_overlapping,
 };
+use crate::edit::TRAILING_FREE_TRUNCATION_LIMIT;
 use crate::edit::commit::PublicationState;
 use crate::edit::commit::fixed_header::{FixedHeaderSwitches, LiveWrite, SwitchStage};
 use crate::edit::object_header::fixed_v2::V2HeaderUpdateOutput;
 use crate::error::Error;
 use crate::image::WriteBuffering;
 use crate::source::{MetadataCacheConfig, Source};
-use crate::{File, SyncPolicy};
+use crate::{File, FileAccessProperties, FileBuilder, SyncPolicy};
 
 #[rstest]
 #[case::non_persistent_none(FixtureKind::NonPersistentNone)]
@@ -398,15 +399,17 @@ fn non_persistent_always_phase_five_lowers_eof_syncs_and_truncates_trailing_free
     );
     let sb_range = superblock_range(&engine);
     let initial_len = engine.image.len();
+    let tail_len = TRAILING_FREE_TRUNCATION_LIMIT.get();
+    let tail_bytes = vec![0xEEu8; usize::try_from(tail_len).unwrap()];
 
-    let appended_at = engine.append(&[0xEEu8; 512]).unwrap();
-    let trailing_range = FileRange::new(PhysicalAddress::new(appended_at), 512).unwrap();
+    let appended_at = engine.append(&tail_bytes).unwrap();
+    let trailing_range = FileRange::new(PhysicalAddress::new(appended_at), tail_len).unwrap();
     engine
         .publish_eof_only(PhysicalAddress::new(engine.image.len()))
         .unwrap();
     engine.publication = PublicationState::Ready;
     let grown_len = engine.image.len();
-    assert_eq!(grown_len, initial_len + 512);
+    assert_eq!(grown_len, initial_len + tail_len);
 
     disk_log::start();
     engine
@@ -437,6 +440,69 @@ fn non_persistent_always_phase_five_lowers_eof_syncs_and_truncates_trailing_free
     assert!(syncs.iter().any(|&s| s > sb_writes[0] && s < resizes[0]));
     assert!(syncs.iter().any(|&s| s > resizes[0]));
 
+    assert_eq!(engine.image.len(), initial_len);
+    assert_eq!(engine.context.superblock().eof_address().get(), initial_len);
+    drop(engine);
+
+    assert_eq!(fs::metadata(&path).unwrap().len(), initial_len);
+    assert_eq!(read_disk_superblock(&path).eof_address().get(), initial_len);
+}
+
+#[test]
+fn non_persistent_always_phase_five_defers_trailing_free_space_below_truncation_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("non_persistent_defer_tail.h5");
+    build_fixture(&path, FixtureKind::NonPersistentFsmAggr, 128);
+    let slot = dataset_data_range(&path, "slot");
+
+    let mut engine = open_engine(
+        &path,
+        SyncPolicy::Always,
+        Some(WriteBuffering::Unbuffered),
+        MetadataCacheConfig::disabled(),
+    );
+    let sb_range = superblock_range(&engine);
+    let initial_len = engine.image.len();
+    let below_limit = TRAILING_FREE_TRUNCATION_LIMIT.get() - 1;
+    let tail_bytes = vec![0xEEu8; usize::try_from(below_limit).unwrap()];
+
+    let appended_at = engine.append(&tail_bytes).unwrap();
+    let trailing_range = FileRange::new(PhysicalAddress::new(appended_at), below_limit).unwrap();
+    engine
+        .publish_eof_only(PhysicalAddress::new(engine.image.len()))
+        .unwrap();
+    engine.publication = PublicationState::Ready;
+    let grown_len = engine.image.len();
+    assert_eq!(grown_len, initial_len + below_limit);
+
+    disk_log::start();
+    engine
+        .execute_fixed_header_switches(FixedHeaderSwitches {
+            object_and_link_switches: vec![LiveWrite::new(slot.start(), vec![0x55; 16]).unwrap()],
+            freed: vec![(trailing_range, FreeClass::Dead)],
+            ..FixedHeaderSwitches::default()
+        })
+        .unwrap();
+    let commit_recording = disk_log::finish();
+
+    assert!(write_event_indices_overlapping(&commit_recording, sb_range).is_empty());
+    assert!(resize_event_indices(&commit_recording).is_empty());
+    assert_eq!(
+        sync_event_indices(&commit_recording, Synchronization::All).len(),
+        1
+    );
+    assert_eq!(engine.image.len(), grown_len);
+    assert_eq!(engine.context.superblock().eof_address().get(), grown_len);
+    assert!(engine.space.reusable_bytes().unwrap().get() >= below_limit);
+
+    disk_log::start();
+    engine.close_session(false).unwrap();
+    let close_recording = disk_log::finish();
+    assert_eq!(
+        write_event_indices_overlapping(&close_recording, sb_range).len(),
+        1
+    );
+    assert_eq!(resize_event_indices(&close_recording).len(), 1);
     assert_eq!(engine.image.len(), initial_len);
     assert_eq!(engine.context.superblock().eof_address().get(), initial_len);
     drop(engine);
@@ -1128,4 +1194,237 @@ fn extend_switches_orders_body_write_before_root_timestamp_for_every_stage(
                 .any(|&sync| sync > ts_writes[0] && sync < post_writes[0])
         );
     }
+}
+
+#[rstest]
+#[case::threshold_one(1)]
+#[case::sub_threshold(4_096)]
+fn flat_session_without_aggregation_defers_small_tail_and_truncates_on_close(
+    #[case] threshold: u64,
+    #[values(SyncPolicy::Always, SyncPolicy::OnClose)] sync_policy: SyncPolicy,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("non_aggregated_flat.h5");
+    let mut builder = FileBuilder::new();
+    builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_threshold(threshold));
+    builder.create_dataset("slot").with_data::<u8>(&[0x11; 128]);
+    builder.write(&path).unwrap();
+    let slot = dataset_data_range(&path, "slot");
+
+    let mut engine = open_engine(
+        &path,
+        sync_policy,
+        Some(WriteBuffering::Unbuffered),
+        MetadataCacheConfig::disabled(),
+    );
+    engine.aggregation = None;
+    let sb_range = superblock_range(&engine);
+    let initial_len = engine.image.len();
+
+    let first_at = engine.append(&[0xAAu8; 512]).unwrap();
+    let second_at = engine.append(&[0xBBu8; 512]).unwrap();
+    let first_range = FileRange::new(PhysicalAddress::new(first_at), 512).unwrap();
+    let second_range = FileRange::new(PhysicalAddress::new(second_at), 512).unwrap();
+    engine
+        .publish_eof_only(PhysicalAddress::new(engine.image.len()))
+        .unwrap();
+    engine.publication = PublicationState::Ready;
+    let grown_len = engine.image.len();
+    assert_eq!(grown_len, initial_len + 1_024);
+
+    disk_log::start();
+    engine
+        .execute_fixed_header_switches(FixedHeaderSwitches {
+            object_and_link_switches: vec![LiveWrite::new(slot.start(), vec![0x33; 16]).unwrap()],
+            freed: vec![(second_range, FreeClass::Dead)],
+            ..FixedHeaderSwitches::default()
+        })
+        .unwrap();
+    engine
+        .execute_fixed_header_switches(FixedHeaderSwitches {
+            object_and_link_switches: vec![LiveWrite::new(slot.start(), vec![0x44; 16]).unwrap()],
+            freed: vec![(first_range, FreeClass::Dead)],
+            ..FixedHeaderSwitches::default()
+        })
+        .unwrap();
+    let commit_recording = disk_log::finish();
+
+    assert!(write_event_indices_overlapping(&commit_recording, sb_range).is_empty());
+    assert!(resize_event_indices(&commit_recording).is_empty());
+    assert_eq!(engine.image.len(), grown_len);
+    if sync_policy == SyncPolicy::Always {
+        let expected_reusable = if threshold == 1 { 1_024 } else { 0 };
+        assert_eq!(
+            engine.space.reusable_bytes().unwrap(),
+            ByteLength::new(expected_reusable)
+        );
+    }
+
+    disk_log::start();
+    engine.close_session(false).unwrap();
+    let close_recording = disk_log::finish();
+    let sb_writes = write_event_indices_overlapping(&close_recording, sb_range);
+    let resizes = resize_event_indices(&close_recording);
+    let syncs = sync_event_indices(&close_recording, Synchronization::All);
+    assert_eq!(sb_writes.len(), 1);
+    assert_eq!(resizes.len(), 1);
+    assert!(sb_writes[0] < resizes[0]);
+    assert!(syncs.iter().any(|&s| s > sb_writes[0] && s < resizes[0]));
+    assert!(syncs.iter().any(|&s| s > resizes[0]));
+    assert_eq!(engine.image.len(), initial_len);
+    assert_eq!(engine.context.superblock().eof_address().get(), initial_len);
+    drop(engine);
+
+    assert_eq!(fs::metadata(&path).unwrap().len(), initial_len);
+    assert_eq!(read_disk_superblock(&path).eof_address().get(), initial_len);
+}
+
+#[rstest]
+fn non_persistent_aggregated_sub_threshold_tail_truncates_on_close_or_drop(
+    #[values(SyncPolicy::Always, SyncPolicy::OnClose)] sync_policy: SyncPolicy,
+    #[values(false, true)] drop_without_close: bool,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sub_threshold_close.h5");
+    let mut builder = FileBuilder::new();
+    builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_threshold(4_096));
+    builder
+        .create_dataset("keep")
+        .with_data::<i32>(&[1, 2, 3, 4]);
+    builder.write(&path).unwrap();
+    let before = fs::metadata(&path).unwrap().len();
+
+    {
+        let file = File::open_rw_with_options(
+            &path,
+            FileAccessProperties::new().with_sync_policy(sync_policy),
+        )
+        .unwrap();
+        file.root()
+            .create_dataset("tail_a", |d| {
+                d.with_data::<u8>(&[0x11; 3_000]);
+            })
+            .unwrap();
+        file.root()
+            .create_dataset("tail_b", |d| {
+                d.with_data::<u8>(&[0x22; 3_000]);
+            })
+            .unwrap();
+        file.commit().unwrap();
+        let grown = fs::metadata(&path).unwrap().len();
+        assert!(grown >= before + 6_000);
+
+        file.root().delete("tail_b").unwrap();
+        file.commit().unwrap();
+        file.root().delete("tail_a").unwrap();
+        file.commit().unwrap();
+        assert_eq!(fs::metadata(&path).unwrap().len(), grown);
+
+        if !drop_without_close {
+            file.close().unwrap();
+        }
+    }
+
+    let final_len = fs::metadata(&path).unwrap().len();
+    assert!(
+        final_len < before + 2_048,
+        "close/drop must truncate deferred sub-threshold tail (before {before}, final {final_len})"
+    );
+    let reopened = File::open(&path).unwrap();
+    assert_eq!(reopened.file_size(), final_len);
+    assert_eq!(reopened.root().datasets().unwrap(), vec!["keep"]);
+    assert_eq!(
+        reopened.dataset("keep").unwrap().read::<i32>().unwrap(),
+        vec![1, 2, 3, 4]
+    );
+    reopened.close().unwrap();
+}
+
+#[test]
+fn sub_threshold_tail_extents_separated_by_interior_aggregate_window_truncate_on_close() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("interior_aggr_sub_threshold.h5");
+    let mut builder = FileBuilder::new();
+    builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_threshold(4_096));
+    builder.create_dataset("slot").with_data::<u8>(&[0x11; 128]);
+    builder.write(&path).unwrap();
+    let slot = dataset_data_range(&path, "slot");
+
+    let mut engine = open_engine(
+        &path,
+        SyncPolicy::Always,
+        Some(WriteBuffering::Unbuffered),
+        MetadataCacheConfig::disabled(),
+    );
+    let initial_len = engine.image.len();
+
+    let mut lower_range = None;
+    let mut upper_range = None;
+    engine
+        .execute_fixed_header_commit(|phase1| {
+            let eng = phase1.engine_mut();
+            let raw_at = eng.alloc_or_append_typed(&[0xAAu8; 2_000], AllocationClass::Raw)?;
+            let meta_at = eng.alloc_or_append_typed(&[0xBBu8; 3_000], AllocationClass::Metadata)?;
+            lower_range = Some(FileRange::new(PhysicalAddress::new(raw_at), 2_000)?);
+            upper_range = Some(FileRange::new(PhysicalAddress::new(meta_at), 3_000)?);
+            Ok(FixedHeaderSwitches {
+                object_and_link_switches: vec![LiveWrite::new(slot.start(), vec![0x22; 16])?],
+                ..FixedHeaderSwitches::default()
+            })
+        })
+        .unwrap();
+    let lower_range = lower_range.unwrap();
+    let upper_range = upper_range.unwrap();
+    assert_eq!(lower_range.start().get(), initial_len);
+    assert_eq!(upper_range.start().get(), initial_len + 2_048);
+    let grown_len = engine.image.len();
+    assert_eq!(grown_len, initial_len + 5_048);
+
+    engine
+        .execute_fixed_header_switches(FixedHeaderSwitches {
+            object_and_link_switches: vec![LiveWrite::new(slot.start(), vec![0x33; 16]).unwrap()],
+            freed: vec![(upper_range, FreeClass::Dead)],
+            ..FixedHeaderSwitches::default()
+        })
+        .unwrap();
+    engine
+        .execute_fixed_header_switches(FixedHeaderSwitches {
+            object_and_link_switches: vec![LiveWrite::new(slot.start(), vec![0x44; 16]).unwrap()],
+            freed: vec![(lower_range, FreeClass::Dead)],
+            ..FixedHeaderSwitches::default()
+        })
+        .unwrap();
+
+    assert_eq!(engine.image.len(), grown_len);
+    assert_eq!(engine.space.reusable_bytes().unwrap(), ByteLength::new(0));
+    let lower_stored = engine
+        .context
+        .address_map()
+        .to_stored(lower_range.start())
+        .unwrap();
+    let upper_stored = engine
+        .context
+        .address_map()
+        .to_stored(upper_range.start())
+        .unwrap();
+    assert_eq!(
+        engine.space.overlapping_tracked_or_deferred(
+            Extent::new(lower_stored, ByteLength::new(64)).unwrap()
+        ),
+        Extent::new(lower_stored, ByteLength::new(2_000))
+    );
+    assert_eq!(
+        engine.space.overlapping_tracked_or_deferred(
+            Extent::new(upper_stored, ByteLength::new(64)).unwrap()
+        ),
+        Extent::new(upper_stored, ByteLength::new(3_000))
+    );
+
+    engine.close_session(false).unwrap();
+    assert_eq!(engine.image.len(), initial_len);
+    assert_eq!(engine.context.superblock().eof_address().get(), initial_len);
+    drop(engine);
+
+    assert_eq!(fs::metadata(&path).unwrap().len(), initial_len);
+    assert_eq!(read_disk_superblock(&path).eof_address().get(), initial_len);
 }

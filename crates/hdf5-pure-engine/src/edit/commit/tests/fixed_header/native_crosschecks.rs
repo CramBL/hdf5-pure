@@ -19,7 +19,7 @@ use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
 use crate::source::{BytesSource, MetadataCacheConfig};
 use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
-use crate::{ChunkIndex, File, SyncPolicy};
+use crate::{ChunkIndex, File, FileBuilder, SyncPolicy};
 
 #[rstest]
 #[case::unfiltered(false)]
@@ -432,6 +432,56 @@ fn staged_append_on_version_one_header_updates_dataset_at_fixed_address() {
     assert_eq!(
         native.dataset("data").unwrap().read_raw::<i32>().unwrap(),
         [1, 2, 3, 4, 5, 6]
+    );
+    native.close().unwrap();
+}
+
+#[test]
+fn repeated_small_staged_appends_truncate_on_close_for_libhdf5() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("small_staged_append_crosscheck.h5");
+    let initial: Vec<u64> = (0..40).collect();
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("rows")
+        .with_data::<u64>(&initial)
+        .with_shape(&[40])
+        .with_chunks(&[64])
+        .with_maxshape(&[MaxExtent::unlimited()]);
+    builder.write(&path).unwrap();
+
+    let total_appends = 10u64;
+    let session = File::open_rw(&path).unwrap();
+    for step in 0..total_appends {
+        let next_value = 40 + step;
+        session
+            .dataset("rows")
+            .unwrap()
+            .append_staged(|append| {
+                append.append::<u64>(&[next_value]);
+            })
+            .unwrap();
+        session.commit().unwrap();
+    }
+    let len_before_close = fs::metadata(&path).unwrap().len();
+    session.close().unwrap();
+
+    let len_after_close = fs::metadata(&path).unwrap().len();
+    assert!(len_after_close < len_before_close);
+    let expected: Vec<u64> = (0..40 + total_appends).collect();
+
+    let pure = File::open(&path).unwrap();
+    assert_eq!(pure.file_size(), len_after_close);
+    assert_eq!(
+        pure.dataset("rows").unwrap().read::<u64>().unwrap(),
+        expected
+    );
+    pure.close().unwrap();
+
+    let native = file::libhdf5_open(&path);
+    assert_eq!(
+        native.dataset("rows").unwrap().read_raw::<u64>().unwrap(),
+        expected
     );
     native.close().unwrap();
 }

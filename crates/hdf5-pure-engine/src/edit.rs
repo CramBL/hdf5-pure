@@ -159,8 +159,11 @@
 //! a region of a page or more only with whole free pages or with the space it
 //! cannot place (unclassified PAGE space). It records the free tail of a page it pads
 //! whatever the threshold. When freed space and dropped regions form
-//! a run reaching end-of-file, the commit truncates the file to where the run
-//! starts, rounded up to a page boundary in a paged file. A paged session counts
+//! a run reaching end-of-file, persisting finalization truncates the file to where the run
+//! starts, rounded up to a page boundary in a paged file. A non-persisting `FSM_AGGR` commit
+//! under [`SyncPolicy::Always`] truncates the run once its reclaimable length reaches 16 MiB
+//! ([`TRAILING_FREE_TRUNCATION_LIMIT`]). Shorter non-persisting tails stay in the session
+//! (with extents meeting the threshold reusable) and are truncated when the session closes. A paged session counts
 //! a dropped region in that run only where the region spans a page or more. A
 //! persisting commit retains free space for future managers
 //! ([`FreeList::release_trailing_run`]). A commit that appends its managers retains the whole run.
@@ -905,6 +908,9 @@ const WRITE_GATHER_BYTES: usize = 1 << 20;
 const DEFAULT_GATHER_PAGE: u64 = FileSpacePageSize::DEFAULT.get();
 
 pub(crate) const DEFERRED_FREE_SYNC_LIMIT: ByteLength = ByteLength::new(16 * 1024 * 1024);
+
+/// The minimum reclaimable tail length truncated during a non-persistent commit.
+pub(crate) const TRAILING_FREE_TRUNCATION_LIMIT: ByteLength = ByteLength::new(16 * 1024 * 1024);
 
 /// State for a file that persists its free space on disk. Carries the file's
 /// fixed file-space parameters and the extents of the free-space-manager blocks
@@ -2429,8 +2435,10 @@ impl WriteEngine {
         if !self.space.has_deferred_frees() {
             return Ok(());
         }
-        let eoa = self.end_of_allocation()?;
-        if self.space.drain_deferred(eoa) && self.persist.is_some() {
+        self.synchronize_aggregates()?;
+        let eoa = self.effective_eoa()?;
+        let aggregates = self.aggregation.as_ref().map(AggregateSpace::policy);
+        if self.space.drain_deferred(eoa, aggregates) && self.persist.is_some() {
             self.fsm_dirty = true;
         }
         Ok(())

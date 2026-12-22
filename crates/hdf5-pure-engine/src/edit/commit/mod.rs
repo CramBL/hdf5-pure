@@ -98,14 +98,14 @@ impl WriteEngine {
         result
     }
 
-    /// Publishes pending free-space state and releases unused aggregate tails.
+    /// Publishes pending free-space state and releases reclaimable trailing space.
     ///
     /// In a persistent session, the editor rewrites stale free-space managers and releases unused
-    /// aggregate spare through those managers. With classic aggregation, it releases unused space
-    /// at EOA after publishing the shorter EOA with the current root. Uncertain publication
-    /// prevents aggregate cleanup. Non-persisting sessions without classic aggregation require no
-    /// finalization. Pending immediate retirements require manager publication even when EOF is
-    /// unchanged.
+    /// aggregate spare through those managers. In a non-persisting session other than PAGE, it
+    /// releases trailing free space and unused aggregate space at EOA after publishing the shorter
+    /// EOF with the current root. Uncertain publication prevents aggregate cleanup. Non-persisting
+    /// PAGE sessions require no finalization. Pending immediate retirements require manager
+    /// publication even when EOF is unchanged.
     /// After a failed publication attempt, the editor discards queued writes and marks the session
     /// uncertain.
     ///
@@ -153,19 +153,19 @@ impl WriteEngine {
         self.synchronize_aggregates()
     }
 
-    /// Publishes pending manager state or releases unused aggregate tails.
+    /// Publishes pending manager state or releases non-persistent trailing space.
     ///
     /// # Errors
     ///
-    /// Propagates aggregate-finalization and persistent-publication errors.
+    /// Propagates tail-finalization and persistent-publication errors.
     fn finalize_persist_inner(&mut self) -> Result<(), Error> {
-        if self.aggregation.is_some() {
-            if self.persist.is_some() {
-                return self.finalize_persistent_aggregates();
-            }
-            return self.finalize_aggregates();
+        if self.persist.is_none() {
+            return self.finalize_non_persistent_tail();
         }
-        if self.persist.is_none() || (self.image.len() == self.fsm_len && !self.fsm_dirty) {
+        if self.aggregation.is_some() {
+            return self.finalize_persistent_aggregates();
+        }
+        if self.image.len() == self.fsm_len && !self.fsm_dirty {
             return Ok(());
         }
         self.commit_persisting_releasing_reserve(

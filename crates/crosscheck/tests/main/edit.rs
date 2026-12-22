@@ -532,6 +532,7 @@ fn free_space_reuse_and_truncation_stay_c_readable() {
 
         session.root().delete("bulk").unwrap();
         session.commit().unwrap();
+        session.close().unwrap();
         let size_after = std::fs::metadata(&path).unwrap().len();
         assert!(
             size_after < size_with_bulk,
