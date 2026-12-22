@@ -772,7 +772,11 @@ or block at a time.
 Each emitted group, dataset, and committed-datatype object header chunk 0 is padded to at least
 the minimum size required to hold an Object Header Continuation message. Those of at most 512
 bytes are placed within one 512-byte physical sector, falling back to single-page placement under
-`Page` when neither the current nor the next page holds a single-sector slot. Under `FsmAggr`,
+`Page` when neither the current nor the next page holds a single-sector slot. For extensible
+chunked datasets, the writer places the dataspace message last (after the data-layout message)
+and inserts `NIL` padding when the tail would cross a sector boundary so the dataspace dimension
+fields and trailing checksum fit within one 512-byte physical sector even when chunk 0 exceeds
+512 bytes. Under `FsmAggr`,
 placement tries tracked reusable regions, including alignment gaps and unused space from earlier
 aggregate blocks, before reserving another block, subject to the free-section threshold. With
 persistence enabled, remaining reusable space is recorded after the reservations are released.

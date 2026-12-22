@@ -12,6 +12,8 @@ use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::DataLayout;
 use hdf5_pure_format::__private::ExtensibleArrayHeaderLocator;
 use hdf5_pure_format::__private::FormatWidths;
+use hdf5_pure_format::__private::ObjectHeaderRootChunk;
+use test_util::checksum;
 use test_util::disk_log::{self, DiskOp};
 use test_util::object_header::v2;
 use test_util_hdf5::file_space;
@@ -527,6 +529,9 @@ pub(super) fn warmed_base_padded(
         }
     }
     b.write(path).unwrap();
+    if pad > 0 {
+        move_dataspace_before_padding(path, "d");
+    }
 
     let mut s = WriteEngine::open_with_locking(path, FileLocking::Enabled).unwrap();
     s.set_sync_policy(SyncPolicy::OnClose);
@@ -537,6 +542,46 @@ pub(super) fn warmed_base_padded(
         n += take;
     }
     drop(s);
+}
+
+fn move_dataspace_before_padding(path: &Path, dataset: &str) {
+    let mut bytes = std::fs::read(path).unwrap();
+    let header_addr = {
+        let file = crate::File::open(path).unwrap();
+        let addr = file.dataset(dataset).unwrap().header_address().unwrap();
+        file.close().unwrap();
+        usize::try_from(addr).unwrap()
+    };
+    let (root, chunk_len) = ObjectHeaderRootChunk::parse_prefix(&bytes[header_addr..]).unwrap();
+    let prefix_len = root.prefix().consumed();
+    let msg_start = header_addr + prefix_len;
+    let msg_end = header_addr + chunk_len - checksum::CHECKSUM;
+    let layout = root.prefix().prefix().layout;
+    let mut dataspace = None;
+    let mut others = Vec::with_capacity(msg_end - msg_start);
+    let mut nil_records = Vec::new();
+    let mut pos = 0;
+    let msg_slice = &bytes[msg_start..msg_end];
+    while let Some(record) = layout.next_message(msg_slice, pos).unwrap() {
+        let range = record.range();
+        pos = range.end;
+        match record.msg_type() {
+            MessageType::DATASPACE if dataspace.is_none() => {
+                dataspace = Some(msg_slice[range].to_vec());
+            }
+            MessageType::NIL => nil_records.extend_from_slice(&msg_slice[range]),
+            _ => others.extend_from_slice(&msg_slice[range]),
+        }
+    }
+    let dataspace = dataspace.expect("dataset header must contain DATASPACE");
+    let mut reordered = Vec::with_capacity(msg_end - msg_start);
+    reordered.extend_from_slice(&dataspace);
+    reordered.extend_from_slice(&others);
+    reordered.extend_from_slice(&nil_records);
+    assert_eq!(reordered.len(), msg_end - msg_start);
+    bytes[msg_start..msg_end].copy_from_slice(&reordered);
+    checksum::restamp(&mut bytes, header_addr, chunk_len);
+    std::fs::write(path, &bytes).unwrap();
 }
 
 /// Appends `count` consecutive `i32` elements starting at `from` to dataset `d`.

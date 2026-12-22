@@ -9,7 +9,9 @@ use core::ops::Range;
 
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::ByteLength;
+use hdf5_pure_core::__private::DataspaceExt;
 use hdf5_pure_core::__private::FileSpaceSettingsExt;
+use hdf5_pure_core::__private::PHYSICAL_SECTOR_SIZE;
 use hdf5_pure_core::__private::SuperblockStatus;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::BaseAddress;
@@ -42,6 +44,7 @@ use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::GroupInfo;
 use hdf5_pure_format::__private::GroupLinkStorage;
 use hdf5_pure_format::__private::GroupPhaseChange;
+use hdf5_pure_format::__private::HeaderTailSectorPlan;
 use hdf5_pure_format::__private::LayoutVersion;
 use hdf5_pure_format::__private::LinkInfoMessage;
 use hdf5_pure_format::__private::LinkMessage;
@@ -51,6 +54,7 @@ use hdf5_pure_format::__private::ManagedHeapPlanError;
 use hdf5_pure_format::__private::MessageFlags;
 use hdf5_pure_format::__private::ModernSuperblockLayout;
 use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::ObjectHeaderContinuedChunkZero;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use hdf5_pure_format::__private::ObjectHeaderWriter;
 use hdf5_pure_format::__private::ObjectReferenceCountMessage;
@@ -130,12 +134,12 @@ pub fn compact_link_info(offset_width: OffsetWidth) -> LinkInfoMessage {
 
 // ---- OH builders ----
 
-pub(crate) struct DatasetHeaderDraft {
+pub(crate) struct DatasetHeaderDraft<'ds, 'layout> {
     writer: ObjectHeaderWriter,
-    layout_body_range: Range<usize>,
+    layout: LayoutPlacement<'ds, 'layout>,
 }
 
-impl DatasetHeaderDraft {
+impl<'ds, 'layout> DatasetHeaderDraft<'ds, 'layout> {
     #[expect(
         clippy::too_many_arguments,
         reason = "mirrors build_chunked_dataset_oh to prepare a single-build dataset object header"
@@ -143,8 +147,8 @@ impl DatasetHeaderDraft {
     pub(crate) fn new(
         dt: &Datatype,
         dt_location: &DatatypeLocation,
-        ds: &Dataspace,
-        layout: write::DataLayout<'_>,
+        ds: &'ds Dataspace,
+        layout: write::DataLayout<'layout>,
         pipeline_message: Option<&[u8]>,
         attrs: &[AttributeMessage],
         attr_info: Option<&AttributeInfoMessage>,
@@ -152,51 +156,179 @@ impl DatasetHeaderDraft {
         fill: Option<&[u8]>,
         header: HeaderOptions<'_>,
     ) -> Result<Self, FormatError> {
-        let (mut writer, layout_body_range) =
+        let defer_tail = layout.is_chunked() && ds.extensible_max_dimensions().is_some();
+        let (mut writer, layout) =
             DatasetHeaderRecords::new(dt, dt_location, ds, fill_time, fill, header.widths)?
-                .into_writer_with_layout_range(header.prefix, layout, pipeline_message)?;
+                .into_writer_with_layout_placement(
+                    header.prefix,
+                    layout,
+                    pipeline_message,
+                    defer_tail,
+                )?;
         add_attributes(&mut writer, attrs, attr_info, header)?;
-        Ok(Self {
-            writer,
-            layout_body_range,
-        })
+        Ok(Self { writer, layout })
     }
 
     pub(crate) fn continuation_capable_len(
         &self,
         widths: FormatWidths,
     ) -> Result<usize, FormatError> {
-        self.writer.continuation_capable_len(widths)
+        match &self.layout {
+            LayoutPlacement::Deferred(deferred) => {
+                let messages_len = self.writer.records_len() + deferred.records_len();
+                let compact_len = deferred.prefix.prefix_len_for_messages(messages_len)
+                    + messages_len
+                    + V2_HEADER_CHECKSUM_LEN;
+                let min_len =
+                    ObjectHeaderContinuedChunkZero::minimum_chunk_len(deferred.prefix, widths, 0)?;
+                Ok(compact_len.max(min_len))
+            }
+            LayoutPlacement::Inline(_) => self.writer.continuation_capable_len(widths),
+        }
+    }
+
+    pub(crate) fn tail_sector_plan(
+        &self,
+        widths: FormatWidths,
+    ) -> Result<Option<HeaderTailSectorPlan>, FormatError> {
+        let LayoutPlacement::Deferred(deferred) = &self.layout else {
+            return Ok(None);
+        };
+        let messages_len = self.writer.records_len() + deferred.records_len();
+        let compact_len = deferred.prefix.prefix_len_for_messages(messages_len)
+            + messages_len
+            + V2_HEADER_CHECKSUM_LEN;
+        let min_len =
+            ObjectHeaderContinuedChunkZero::minimum_chunk_len(deferred.prefix, widths, 0)?;
+        if compact_len < min_len {
+            return Ok(None);
+        }
+        Ok(HeaderTailSectorPlan::root(
+            deferred.prefix,
+            messages_len,
+            deferred.tail_len,
+        ))
     }
 
     pub(crate) fn finish_continuation_capable(
         self,
         widths: FormatWidths,
     ) -> Result<Vec<u8>, FormatError> {
-        self.writer.serialize_continuation_capable(widths)
+        self.finish_continuation_capable_with_nil_padding(widths, 0)
+    }
+
+    pub(crate) fn finish_continuation_capable_with_nil_padding(
+        self,
+        widths: FormatWidths,
+        nil_padding: usize,
+    ) -> Result<Vec<u8>, FormatError> {
+        match self.layout {
+            LayoutPlacement::Deferred(deferred) => Self::finish_deferred(
+                self.writer,
+                deferred.layout,
+                deferred.dataspace,
+                deferred.nil_before_layout,
+                nil_padding,
+                widths,
+            ),
+            LayoutPlacement::Inline(_) => self.writer.serialize_continuation_capable(widths),
+        }
     }
 
     pub(crate) fn finish_continuation_capable_with_layout(
-        mut self,
+        self,
         layout: write::DataLayout<'_>,
         widths: FormatWidths,
         length_mismatch_error: &'static str,
     ) -> Result<Vec<u8>, FormatError> {
-        if layout.encoded_len() != self.layout_body_range.len() {
-            return Err(FormatError::Internal(length_mismatch_error.into()));
+        self.finish_continuation_capable_with_layout_and_nil_padding(
+            layout,
+            widths,
+            0,
+            length_mismatch_error,
+        )
+    }
+
+    pub(crate) fn finish_continuation_capable_with_layout_and_nil_padding(
+        mut self,
+        layout: write::DataLayout<'_>,
+        widths: FormatWidths,
+        nil_padding: usize,
+        length_mismatch_error: &'static str,
+    ) -> Result<Vec<u8>, FormatError> {
+        match self.layout {
+            LayoutPlacement::Deferred(deferred) => {
+                if layout.encoded_len() != deferred.layout.encoded_len() {
+                    return Err(FormatError::Internal(length_mismatch_error.into()));
+                }
+                Self::finish_deferred(
+                    self.writer,
+                    layout,
+                    deferred.dataspace,
+                    deferred.nil_before_layout,
+                    nil_padding,
+                    widths,
+                )
+            }
+            LayoutPlacement::Inline(range) => {
+                if layout.encoded_len() != range.len() {
+                    return Err(FormatError::Internal(length_mismatch_error.into()));
+                }
+                let slot = self
+                    .writer
+                    .records_mut()
+                    .get_mut(range)
+                    .ok_or_else(|| FormatError::Internal(length_mismatch_error.into()))?;
+                let written = layout.encode_into(slot)?;
+                if written != slot.len() {
+                    return Err(FormatError::Internal(length_mismatch_error.into()));
+                }
+                self.writer.serialize_continuation_capable(widths)
+            }
         }
-        let slot = self
-            .writer
-            .records_mut()
-            .get_mut(self.layout_body_range.clone())
-            .ok_or_else(|| FormatError::Internal(length_mismatch_error.into()))?;
-        let written = layout.encode_into(slot)?;
-        if written != slot.len() {
-            return Err(FormatError::Internal(length_mismatch_error.into()));
+    }
+
+    fn finish_deferred(
+        mut writer: ObjectHeaderWriter,
+        layout: write::DataLayout<'_>,
+        dataspace: write::Dataspace<'_>,
+        nil_before_layout: bool,
+        nil_padding: usize,
+        widths: FormatWidths,
+    ) -> Result<Vec<u8>, FormatError> {
+        if nil_before_layout {
+            writer.append_nil_record(nil_padding)?;
+            writer.append_message(layout, MessageFlags::NONE, 0)?;
+        } else {
+            writer.append_message(layout, MessageFlags::NONE, 0)?;
+            writer.append_nil_record(nil_padding)?;
         }
-        self.writer.serialize_continuation_capable(widths)
+        writer.append_message(dataspace, MessageFlags::NONE, 0)?;
+        writer.serialize_continuation_capable(widths)
     }
 }
+
+enum LayoutPlacement<'ds, 'layout> {
+    Inline(Range<usize>),
+    Deferred(DeferredExtensibleTail<'ds, 'layout>),
+}
+
+struct DeferredExtensibleTail<'ds, 'layout> {
+    prefix: ObjectHeaderPrefix,
+    layout: write::DataLayout<'layout>,
+    dataspace: write::Dataspace<'ds>,
+    tail_len: usize,
+    nil_before_layout: bool,
+}
+
+impl DeferredExtensibleTail<'_, '_> {
+    fn records_len(&self) -> usize {
+        let prefix_len = self.prefix.layout.prefix_len();
+        prefix_len + self.layout.encoded_len() + prefix_len + self.dataspace.encoded_size()
+    }
+}
+
+const V2_HEADER_CHECKSUM_LEN: usize = size_of::<u32>();
 
 pub(crate) fn contiguous_data_layout(
     libver: LibVer,
@@ -221,7 +353,11 @@ pub(crate) fn contiguous_data_layout(
 /// Returns [`FormatError::OpaqueTagTooLong`] if an inline datatype contains an opaque tag longer
 /// than 247 bytes, or [`FormatError::InvalidOpaqueTagByte`] if such a tag contains a NUL byte.
 /// Propagates attribute and object-header serialization errors.
-pub fn build_chunked_dataset_oh(
+#[expect(
+    clippy::too_many_arguments,
+    reason = "mirrors DatasetHeaderDraft::new with optional NIL padding before trailing DATASPACE"
+)]
+pub(crate) fn build_chunked_dataset_oh(
     dt: &Datatype,
     dt_location: &DatatypeLocation,
     ds: &Dataspace,
@@ -232,11 +368,21 @@ pub fn build_chunked_dataset_oh(
     fill_time: FillTime,
     fill: Option<&[u8]>,
     header: HeaderOptions<'_>,
+    nil_padding: usize,
 ) -> Result<Vec<u8>, FormatError> {
-    let mut w = DatasetHeaderRecords::new(dt, dt_location, ds, fill_time, fill, header.widths)?
-        .into_writer(header.prefix, layout, pipeline_message)?;
-    add_attributes(&mut w, attrs, attr_info, header)?;
-    w.serialize_continuation_capable(header.widths)
+    DatasetHeaderDraft::new(
+        dt,
+        dt_location,
+        ds,
+        layout,
+        pipeline_message,
+        attrs,
+        attr_info,
+        fill_time,
+        fill,
+        header,
+    )?
+    .finish_continuation_capable_with_nil_padding(header.widths, nil_padding)
 }
 
 /// Returns the superblock version and zero consistency flags for `libver`.
@@ -349,9 +495,9 @@ pub fn build_dataset_oh(
 }
 
 /// Prepared bodies for a dataset's datatype, dataspace, and fill value records.
-struct DatasetHeaderRecords<'a> {
+struct DatasetHeaderRecords<'a, 'ds> {
     datatype: DatasetDatatype<'a>,
-    dataspace: write::Dataspace<'a>,
+    dataspace: write::Dataspace<'ds>,
     fill_value: write::FillValue<'a>,
 }
 
@@ -361,7 +507,7 @@ enum DatasetDatatype<'a> {
     Inline(write::Datatype<'a>),
 }
 
-impl<'a> DatasetHeaderRecords<'a> {
+impl<'a, 'ds> DatasetHeaderRecords<'a, 'ds> {
     /// Prepares the datatype, dataspace, and fill value bodies.
     ///
     /// Uses the offset width for the datatype or its committed reference and the length width
@@ -373,7 +519,7 @@ impl<'a> DatasetHeaderRecords<'a> {
     fn new(
         dt: &'a Datatype,
         location: &DatatypeLocation,
-        ds: &'a Dataspace,
+        ds: &'ds Dataspace,
         fill_time: FillTime,
         fill: Option<&'a [u8]>,
         widths: FormatWidths,
@@ -409,16 +555,17 @@ impl<'a> DatasetHeaderRecords<'a> {
         pipeline: Option<&[u8]>,
     ) -> Result<ObjectHeaderWriter, FormatError> {
         Ok(self
-            .into_writer_with_layout_range(prefix, layout, pipeline)?
+            .into_writer_with_layout_placement(prefix, layout, pipeline, false)?
             .0)
     }
 
-    fn into_writer_with_layout_range(
+    fn into_writer_with_layout_placement<'layout>(
         self,
         prefix: ObjectHeaderPrefix,
-        layout: write::DataLayout<'_>,
+        layout: write::DataLayout<'layout>,
         pipeline: Option<&[u8]>,
-    ) -> Result<(ObjectHeaderWriter, Range<usize>), FormatError> {
+        defer_tail: bool,
+    ) -> Result<(ObjectHeaderWriter, LayoutPlacement<'ds, 'layout>), FormatError> {
         let Self {
             datatype,
             dataspace,
@@ -443,10 +590,7 @@ impl<'a> DatasetHeaderRecords<'a> {
                 (inline.as_record(), inline.encoded_len())
             }
         };
-        let dataspace = HeaderMessage::new(record_layout, MessageFlags::NONE, 0, dataspace)?;
         let fill = HeaderMessage::new(record_layout, MessageFlags::CONSTANT, 0, fill_value)?;
-        let layout_body_len = layout.encoded_len();
-        let layout = HeaderMessage::new(record_layout, MessageFlags::NONE, 0, layout)?;
         let pipeline = pipeline
             .map(|body| {
                 HeaderMessage::raw(
@@ -458,24 +602,64 @@ impl<'a> DatasetHeaderRecords<'a> {
                 )
             })
             .transpose()?;
-        let layout_body_start = datatype_len
-            + dataspace.encoded_len()
-            + fill.encoded_len()
-            + record_layout.prefix_len();
-        let writer = ObjectHeaderWriter::with_records(
-            prefix,
-            &[
-                Some(datatype),
-                Some(dataspace.as_record()),
-                Some(fill.as_record()),
-                Some(layout.as_record()),
-                pipeline.as_ref().map(HeaderMessage::as_record),
-            ],
-        )?;
-        Ok((
-            writer,
-            layout_body_start..layout_body_start + layout_body_len,
-        ))
+        if defer_tail {
+            let dim_start = dataspace.dimension_fields_start().ok_or_else(|| {
+                FormatError::Internal(
+                    "an extensible chunked dataspace has no dimension fields".into(),
+                )
+            })?;
+            let prefix_len = record_layout.prefix_len();
+            let layout_record_len = prefix_len + layout.encoded_len();
+            let ds_body_len = dataspace.encoded_size();
+            let ds_record_len = prefix_len + ds_body_len;
+            let combined_tail_len = layout_record_len + ds_record_len + V2_HEADER_CHECKSUM_LEN;
+            let (tail_len, nil_before_layout) = if combined_tail_len as u64 <= PHYSICAL_SECTOR_SIZE
+            {
+                (combined_tail_len, true)
+            } else {
+                ((ds_body_len - dim_start) + V2_HEADER_CHECKSUM_LEN, false)
+            };
+            let extra_capacity = layout_record_len + ds_record_len;
+            let writer = ObjectHeaderWriter::with_records_and_extra_capacity(
+                prefix,
+                &[
+                    Some(datatype),
+                    Some(fill.as_record()),
+                    pipeline.as_ref().map(HeaderMessage::as_record),
+                ],
+                extra_capacity,
+            )?;
+            let deferred = DeferredExtensibleTail {
+                prefix,
+                layout,
+                dataspace,
+                tail_len,
+                nil_before_layout,
+            };
+            Ok((writer, LayoutPlacement::Deferred(deferred)))
+        } else {
+            let layout_body_len = layout.encoded_len();
+            let layout = HeaderMessage::new(record_layout, MessageFlags::NONE, 0, layout)?;
+            let dataspace = HeaderMessage::new(record_layout, MessageFlags::NONE, 0, dataspace)?;
+            let layout_body_start = datatype_len
+                + dataspace.encoded_len()
+                + fill.encoded_len()
+                + record_layout.prefix_len();
+            let writer = ObjectHeaderWriter::with_records(
+                prefix,
+                &[
+                    Some(datatype),
+                    Some(dataspace.as_record()),
+                    Some(fill.as_record()),
+                    Some(layout.as_record()),
+                    pipeline.as_ref().map(HeaderMessage::as_record),
+                ],
+            )?;
+            Ok((
+                writer,
+                LayoutPlacement::Inline(layout_body_start..layout_body_start + layout_body_len),
+            ))
+        }
     }
 }
 
@@ -2145,6 +2329,9 @@ impl FileWriter {
         // function of chunk count/size, not of the (dummy) data address. For a
         // streamed (lazy) dataset this skips chunk byte reads.
         let mut actual_ds_oh_sizes: Vec<usize> = Vec::with_capacity(all_ds.len());
+        let non_sector_page =
+            paged.is_some_and(|(page_size, _, _)| page_size.get() % PHYSICAL_SECTOR_SIZE != 0);
+        let mut ds_oh_tails: Vec<(usize, HeaderTailSectorPlan)> = Vec::new();
         // Data-region measurements for allocation and PAGE free-space planning. Reference-bearing
         // chunks have a zero placeholder until their target addresses are resolved and their
         // encoded sizes are known.
@@ -2168,6 +2355,11 @@ impl FileWriter {
             }
             ds_data_measures.push(measured.data);
             actual_ds_oh_sizes.push(measured.header_len);
+            if let Some(tail) = measured.header_tail
+                && (measured.header_len.to_u64() > PHYSICAL_SECTOR_SIZE || non_sector_page)
+            {
+                ds_oh_tails.push((i, tail));
+            }
         }
 
         // Pass 2: compute real addresses.
@@ -2191,15 +2383,18 @@ impl FileWriter {
         }
         let reserve = |allocation: &mut FileAllocation,
                        header: ByteLength,
+                       header_tail: Option<HeaderTailSectorPlan>,
                        dense: Option<write::DenseAttrs>,
                        links: Option<ByteLength>|
          -> Result<_, FormatError> {
             let layout::ObjectAllocation {
                 header,
+                header_nil_padding,
                 attributes,
                 links: placed_links,
             } = layout::ObjectMeasure {
                 header,
+                header_tail,
                 attributes: dense.as_ref().map(|plan| ByteLength::new(plan.blob_len())),
                 links,
             }
@@ -2215,14 +2410,16 @@ impl FileWriter {
             };
             let links =
                 placed_links.map(|layout::Allocation { address, length }| (address, length));
-            Ok((header.address, attributes, links))
+            Ok((header, header_nil_padding, attributes, links))
         };
-        let (root_group_addr, root_dense_span, root_link_span) = reserve(
+        let (root_group_alloc, _, root_dense_span, root_link_span) = reserve(
             &mut allocation,
             ByteLength::new(root_oh_size.to_u64()),
+            None,
             root_dense_plan,
             root_link_len.map(|length| ByteLength::new(length.to_u64())),
         )?;
+        let root_group_addr = root_group_alloc.address;
         let mut group_link_spans = Vec::with_capacity(groups.len());
         let mut group_dense_spans = Vec::with_capacity(groups.len());
         let group_addrs2: Vec<RelativeAddress> = group_oh_sizes
@@ -2232,15 +2429,16 @@ impl FileWriter {
             .try_fold(
                 Vec::with_capacity(group_oh_sizes.len()),
                 |mut addrs, (gi, (&size, dense))| {
-                    let (address, attributes, links) = reserve(
+                    let (header, _, attributes, links) = reserve(
                         &mut allocation,
                         ByteLength::new(size.to_u64()),
+                        None,
                         dense,
                         group_link_lens[gi].map(|length| ByteLength::new(length.to_u64())),
                     )?;
                     group_dense_spans.push(attributes);
                     group_link_spans.push(links);
-                    addrs.push(address);
+                    addrs.push(header.address);
                     Ok::<_, FormatError>(addrs)
                 },
             )?;
@@ -2249,6 +2447,7 @@ impl FileWriter {
             |mut addrs, header| {
                 let placed = layout::ObjectMeasure {
                     header: ByteLength::new(header.len().to_u64()),
+                    header_tail: None,
                     attributes: None,
                     links: None,
                 }
@@ -2258,14 +2457,31 @@ impl FileWriter {
             },
         )?;
         let mut ds_dense_spans = Vec::with_capacity(all_ds.len());
-        let ds_oh_addrs2: Vec<RelativeAddress> =
-            actual_ds_oh_sizes.iter().zip(ds_dense_plans).try_fold(
-                Vec::with_capacity(actual_ds_oh_sizes.len()),
-                |mut addrs, (&size, dense)| {
-                    let (address, attributes, _) =
-                        reserve(&mut allocation, ByteLength::new(size.to_u64()), dense, None)?;
+        let mut ds_header_nil_paddings: Vec<(usize, usize)> = Vec::new();
+        let mut next_tail = ds_oh_tails.into_iter().peekable();
+        let ds_oh_addrs2: Vec<RelativeAddress> = actual_ds_oh_sizes
+            .iter_mut()
+            .zip(ds_dense_plans)
+            .enumerate()
+            .try_fold(
+                Vec::with_capacity(all_ds.len()),
+                |mut addrs, (index, (size, dense))| {
+                    let tail = next_tail
+                        .next_if(|&(tail_index, _)| tail_index == index)
+                        .map(|(_, plan)| plan);
+                    let (header, nil_padding, attributes, _) = reserve(
+                        &mut allocation,
+                        ByteLength::new(size.to_u64()),
+                        tail,
+                        dense,
+                        None,
+                    )?;
+                    *size = header.length.to_usize()?;
+                    if nil_padding > 0 {
+                        ds_header_nil_paddings.push((index, nil_padding));
+                    }
                     ds_dense_spans.push(attributes);
-                    addrs.push(address);
+                    addrs.push(header.address);
                     Ok::<_, FormatError>(addrs)
                 },
             )?;
@@ -2422,12 +2638,17 @@ impl FileWriter {
             all_ds: &[PreparedDataset],
             ds_layouts: &[DsLayout<'_>],
             ds_dense_blobs: &[Option<DenseAttrBlob>],
+            ds_header_nil_paddings: &[(usize, usize)],
             libver: LibVer,
         ) -> Result<Vec<Vec<u8>>, FormatError> {
             let mut oh_bytes: Vec<Vec<u8>> = Vec::with_capacity(all_ds.len());
+            let mut next_nil = ds_header_nil_paddings.iter().copied().peekable();
             for (i, d) in all_ds.iter().enumerate() {
                 let layout = &ds_layouts[i];
-                let oh = d.build_header(
+                let nil_padding = next_nil
+                    .next_if(|&(index, _)| index == i)
+                    .map_or(0, |(_, padding)| padding);
+                let oh = d.build_header_with_nil_padding(
                     layout.data_addr,
                     layout
                         .chunked_msgs
@@ -2436,6 +2657,7 @@ impl FileWriter {
                     ds_dense_blobs[i].as_ref().map(|blob| &blob.attribute_info),
                     libver,
                     HeaderOptions::UNTRACKED_WITHOUT_OPTIONAL_FIELDS.with_widths(widths),
+                    nil_padding,
                 )?;
                 oh_bytes.push(oh);
             }
@@ -2581,7 +2803,14 @@ impl FileWriter {
             let eof_addr2 = base.resolve(eoa_pre_fsm)?;
 
             allocation.require_end(eoa_pre_fsm)?;
-            let ds_oh_bytes = build_ds_ohs(widths, &all_ds, &ds_layouts, &ds_dense_blobs, libver)?;
+            let ds_oh_bytes = build_ds_ohs(
+                widths,
+                &all_ds,
+                &ds_layouts,
+                &ds_dense_blobs,
+                &ds_header_nil_paddings,
+                libver,
+            )?;
             debug_assert_eq!(
                 ds_oh_bytes.iter().map(|b| b.len()).collect::<Vec<_>>(),
                 actual_ds_oh_sizes
@@ -2910,7 +3139,14 @@ impl FileWriter {
         // are kept here. Each dataset's data is emitted directly from
         // `ds_layouts` in the assembly loop (a streamed dataset has no data
         // bytes to keep at all).
-        let ds_oh_bytes2 = build_ds_ohs(widths, &all_ds, &ds_layouts, &ds_dense_blobs, libver)?;
+        let ds_oh_bytes2 = build_ds_ohs(
+            widths,
+            &all_ds,
+            &ds_layouts,
+            &ds_dense_blobs,
+            &ds_header_nil_paddings,
+            libver,
+        )?;
 
         let actual_ds_oh_sizes2: Vec<usize> = ds_oh_bytes2.iter().map(|b| b.len()).collect();
         debug_assert_eq!(actual_ds_oh_sizes, actual_ds_oh_sizes2);

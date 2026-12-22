@@ -35,6 +35,7 @@ use hdf5_pure_format::__private::DenseLinkPlan;
 use hdf5_pure_format::__private::GroupInfo;
 use hdf5_pure_format::__private::GroupLinkStorage;
 use hdf5_pure_format::__private::GroupPhaseChange;
+use hdf5_pure_format::__private::HeaderTailSectorPlan;
 use hdf5_pure_format::__private::LinkCreationOrderIndex;
 use hdf5_pure_format::__private::LinkCreationPolicy;
 use hdf5_pure_format::__private::LinkInfoMessage;
@@ -330,89 +331,93 @@ impl Object {
             .as_ref()
             .map(|dense| dense.attribute_info_for_heap(RelativeAddress::ZERO))
             .transpose()?;
-        let (header, data, data_measure, array_payload, links, dense_links) = match &self.kind {
-            Kind::Dataset(dataset) => {
-                let chunks = self.chunks()?;
-                let (measured, array_payload) = dataset.measure_source(
-                    RelativeAddress::ZERO,
-                    chunks.as_ref(),
-                    info.as_ref(),
-                    libver,
-                    self.header_options(),
-                )?;
-                (
-                    measured.header_len as u64,
-                    Some(Allocation {
-                        address: RelativeAddress::ZERO,
-                        length: measured.data.length()?,
-                    }),
-                    measured.data,
-                    array_payload,
-                    None,
-                    None,
-                )
-            }
-            Kind::Group {
-                attributes,
-                group_info,
-                creation_order,
-                ..
-            } => {
-                let links = links_at(source, index, None)?;
-                let dense = LinkPhaseChange::from_group_phase_change(group_info.phase_change())
-                    .select_initial(links.len())
-                    == LinkStorage::Dense;
-                let storage = link_storage(links, *creation_order)?;
-                let (links, plan) = if dense {
+        let (header, header_tail, data, data_measure, array_payload, links, dense_links) =
+            match &self.kind {
+                Kind::Dataset(dataset) => {
+                    let chunks = self.chunks()?;
+                    let (measured, array_payload) = dataset.measure_source(
+                        RelativeAddress::ZERO,
+                        chunks.as_ref(),
+                        info.as_ref(),
+                        libver,
+                        self.header_options(),
+                    )?;
                     (
-                        Vec::new(),
-                        Some(
-                            DenseLinkPlan::new(storage, super::LENGTH_WIDTH)
-                                .map_err(super::dense_link_error)?,
-                        ),
+                        measured.header_len as u64,
+                        measured.header_tail,
+                        Some(Allocation {
+                            address: RelativeAddress::ZERO,
+                            length: measured.data.length()?,
+                        }),
+                        measured.data,
+                        array_payload,
+                        None,
+                        None,
                     )
-                } else {
-                    (storage.into_links(), None)
-                };
-                let link_info = plan
-                    .as_ref()
-                    .map(|plan| plan.link_info(RelativeAddress::ZERO))
-                    .transpose()
-                    .map_err(super::dense_link_error)?;
-                let header = group_header(
-                    &links,
+                }
+                Kind::Group {
                     attributes,
-                    info.as_ref(),
-                    link_info
+                    group_info,
+                    creation_order,
+                    ..
+                } => {
+                    let links = links_at(source, index, None)?;
+                    let dense = LinkPhaseChange::from_group_phase_change(group_info.phase_change())
+                        .select_initial(links.len())
+                        == LinkStorage::Dense;
+                    let storage = link_storage(links, *creation_order)?;
+                    let (links, plan) = if dense {
+                        (
+                            Vec::new(),
+                            Some(
+                                DenseLinkPlan::new(storage, super::LENGTH_WIDTH)
+                                    .map_err(super::dense_link_error)?,
+                            ),
+                        )
+                    } else {
+                        (storage.into_links(), None)
+                    };
+                    let link_info = plan
                         .as_ref()
-                        .unwrap_or(&compact_link_info(*creation_order)),
-                    *group_info,
-                    self.header_options(),
-                )?;
-                (
-                    header.len() as u64,
+                        .map(|plan| plan.link_info(RelativeAddress::ZERO))
+                        .transpose()
+                        .map_err(super::dense_link_error)?;
+                    let header = group_header(
+                        &links,
+                        attributes,
+                        info.as_ref(),
+                        link_info
+                            .as_ref()
+                            .unwrap_or(&compact_link_info(*creation_order)),
+                        *group_info,
+                        self.header_options(),
+                    )?;
+                    (
+                        header.len() as u64,
+                        None,
+                        None,
+                        layout::DataMeasure::new(ByteLength::new(0), layout::DataKind::Contiguous),
+                        None,
+                        plan.as_ref().map(|plan| Allocation {
+                            address: RelativeAddress::ZERO,
+                            length: ByteLength::new(plan.serialized_len()),
+                        }),
+                        link_info
+                            .as_ref()
+                            .map(|info| DenseLinks::new(info, group_info.phase_change()))
+                            .transpose()?,
+                    )
+                }
+                Kind::Committed(_) => (
+                    0,
+                    None,
                     None,
                     layout::DataMeasure::new(ByteLength::new(0), layout::DataKind::Contiguous),
                     None,
-                    plan.as_ref().map(|plan| Allocation {
-                        address: RelativeAddress::ZERO,
-                        length: ByteLength::new(plan.serialized_len()),
-                    }),
-                    link_info
-                        .as_ref()
-                        .map(|info| DenseLinks::new(info, group_info.phase_change()))
-                        .transpose()?,
-                )
-            }
-            Kind::Committed(_) => (
-                0,
-                None,
-                layout::DataMeasure::new(ByteLength::new(0), layout::DataKind::Contiguous),
-                None,
-                None,
-                None,
-            ),
-        };
+                    None,
+                    None,
+                ),
+            };
         let preflight = !heaps.is_empty()
             || dense.is_some()
             || !self.targets().is_empty()
@@ -423,12 +428,14 @@ impl Object {
                     address: RelativeAddress::ZERO,
                     length: ByteLength::new(header),
                 },
+                header_nil_padding: 0,
                 attributes: dense.map(|dense| Allocation {
                     address: RelativeAddress::ZERO,
                     length: ByteLength::new(dense.blob_len()),
                 }),
                 links,
             },
+            header_tail,
             data,
             data_measure,
             array_payload: array_payload.map(Box::new),
@@ -1177,7 +1184,7 @@ impl<S: ObjectSource> Plan<S> {
                         return Err(inconsistent().into());
                     }
                 }
-                dataset.build_header(
+                dataset.build_header_with_nil_padding(
                     address,
                     measured.as_ref().map(|measured| {
                         (
@@ -1188,6 +1195,7 @@ impl<S: ObjectSource> Plan<S> {
                     info.as_ref(),
                     self.libver,
                     object.header_options(),
+                    record.metadata.header_nil_padding,
                 )?
             }
             Kind::Group {
@@ -1392,6 +1400,7 @@ impl DenseLinks {
 /// Allocations, storage kind, and relocation state for one source object.
 struct Record {
     metadata: ObjectAllocation,
+    header_tail: Option<HeaderTailSectorPlan>,
     /// The PAGE payload allocation, or the combined classic payload and index region.
     data: Option<Allocation>,
     /// Payload length, storage kind, and retained array block geometry.
@@ -1639,11 +1648,13 @@ fn reserve_metadata(
         }
         let ObjectAllocation {
             header,
+            header_nil_padding: _,
             attributes,
             links,
         } = record.metadata;
         record.metadata = ObjectMeasure {
             header: header.length,
+            header_tail: record.header_tail,
             attributes: attributes.map(|span| span.length),
             links: links.map(|span| span.length),
         }

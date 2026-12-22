@@ -4,6 +4,7 @@ use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::ByteLength;
+use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::LengthWidth;
@@ -11,6 +12,7 @@ use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::FreeSection;
+use hdf5_pure_format::__private::HeaderTailSectorPlan;
 use hdf5_pure_format::__private::Narrow;
 use hdf5_pure_format::__private::SECTION_CLASS_SIMPLE;
 use hdf5_pure_format::__private::write;
@@ -183,6 +185,99 @@ impl FileAllocation {
         )
     }
 
+    pub(crate) fn reserve_header_with_sector_tail(
+        &mut self,
+        tail: HeaderTailSectorPlan,
+    ) -> Result<(RelativeAddress, usize, ByteLength), FormatError> {
+        const MAX_REUSE_PROBES: usize = 4;
+        const MAX_APPEND_PROBES: usize = 3;
+        if let Some(found) =
+            self.try_reserve_header_with_sector_tail(tail, true, MAX_REUSE_PROBES)?
+        {
+            return Ok(found);
+        }
+        self.try_reserve_header_with_sector_tail(tail, false, MAX_APPEND_PROBES)?
+            .ok_or_else(|| {
+                FormatError::Internal(
+                    "failed to reserve an object header with a single-sector dataspace tail".into(),
+                )
+            })
+    }
+
+    fn try_reserve_header_with_sector_tail(
+        &mut self,
+        tail: HeaderTailSectorPlan,
+        allow_reuse: bool,
+        max_probes: usize,
+    ) -> Result<Option<(RelativeAddress, usize, ByteLength)>, FormatError> {
+        let mut nil_padding = 0usize;
+        for _ in 0..max_probes {
+            let total_len = tail.total_len(nil_padding)?;
+            let size = NonZeroByteLength::new(total_len.to_u64()).ok_or_else(|| {
+                FormatError::Internal("an object header with a dataspace tail is empty".into())
+            })?;
+            let request = ReservationRequest::new(size, AllocationClass::Metadata)
+                .within_physical_sector(self.base);
+            let candidate = self.peek_request(request, allow_reuse)?;
+            let physical = self.base.resolve(candidate)?;
+            if tail.is_tail_within_single_sector(physical, nil_padding)? {
+                let reserved = self.reserve_request_with_policy(request, allow_reuse)?;
+                debug_assert_eq!(reserved, candidate);
+                return Ok(Some((reserved, nil_padding, size.length())));
+            }
+            nil_padding = tail.required_nil_padding_at_least(physical, nil_padding)?;
+        }
+        Ok(None)
+    }
+
+    fn peek_request(
+        &mut self,
+        request: ReservationRequest,
+        allow_reuse: bool,
+    ) -> Result<RelativeAddress, FormatError> {
+        match &mut self.mode {
+            AllocationMode::Classic { aggregates, space } => {
+                if allow_reuse
+                    && let Some(extent) =
+                        space.as_mut().and_then(|space| space.peek_request(request))
+                {
+                    return Ok(extent.start());
+                }
+                if let Some(mut next_aggregates) = *aggregates {
+                    let allocation = next_aggregates
+                        .allocate_request(self.end, request)
+                        .map_err(|error| match error {
+                            AggregationError::OffsetOverflow { offset, length } => {
+                                FormatError::OffsetOverflow { offset, length }
+                            }
+                            AggregationError::EndOfAllocationTooSmall { .. } => {
+                                FormatError::Internal(
+                                    "aggregate reservation exceeds the writer EOA".into(),
+                                )
+                            }
+                        })?;
+                    Self::require_end_for(self.widths, self.base, allocation.end_of_allocation())?;
+                    Ok(allocation.extent().start())
+                } else {
+                    let placement = request.place_at_eof(self.end, None, None)?;
+                    Self::require_end_for(self.widths, self.base, placement.extent().end())?;
+                    Ok(placement.extent().start())
+                }
+            }
+            AllocationMode::Paged { page_size, .. } => {
+                let placement =
+                    request.place_at_eof(self.end, Some(*page_size), Some(PageType::Meta))?;
+                let mut next_end = placement.extent().end();
+                if request.is_block() && request.size().get() >= page_size.get() {
+                    let page = page_size.get();
+                    next_end = next_end.checked_add((page - next_end.get() % page) % page)?;
+                }
+                Self::require_end_for(self.widths, self.base, next_end)?;
+                Ok(placement.extent().start())
+            }
+        }
+    }
+
     /// Returns and clears the recorded metadata and generic-large free sections from paged allocation.
     pub(crate) fn take_paged_sections(&mut self) -> (Vec<FreeSection>, Vec<FreeSection>) {
         match &mut self.mode {
@@ -199,11 +294,20 @@ impl FileAllocation {
         &mut self,
         request: ReservationRequest,
     ) -> Result<RelativeAddress, FormatError> {
+        self.reserve_request_with_policy(request, true)
+    }
+
+    fn reserve_request_with_policy(
+        &mut self,
+        request: ReservationRequest,
+        allow_reuse: bool,
+    ) -> Result<RelativeAddress, FormatError> {
         match &mut self.mode {
             AllocationMode::Classic { aggregates, space } => {
-                if let Some(extent) = space
-                    .as_mut()
-                    .and_then(|space| space.allocate_request(request))
+                if allow_reuse
+                    && let Some(extent) = space
+                        .as_mut()
+                        .and_then(|space| space.allocate_request(request))
                 {
                     return Ok(extent.start());
                 }
@@ -423,6 +527,8 @@ mod tests {
     use hdf5_pure_format::__private::FormatWidths;
     use hdf5_pure_format::__private::FreeSection;
     use hdf5_pure_format::__private::FreeSpaceManagerHeader;
+    use hdf5_pure_format::__private::HeaderTailSectorPlan;
+    use hdf5_pure_format::__private::ObjectHeaderPrefix;
     use hdf5_pure_space::__private::AllocationClass;
     use hdf5_pure_space::__private::ClassicAggregators;
     use rstest::rstest;
@@ -1306,5 +1412,60 @@ mod tests {
             addr: RelativeAddress::new(1_023),
             size: 1,
         }));
+    }
+
+    #[rstest]
+    #[case::direct(None, false, None)]
+    #[case::aggr(None, true, None)]
+    #[case::fsm_aggr(None, true, Some(1))]
+    #[case::page_512(Some(512), false, None)]
+    #[case::page_600(Some(600), false, None)]
+    #[case::page_4096(Some(4_096), false, None)]
+    fn reserve_header_with_sector_tail_keeps_tail_single_sector_for_every_start_phase(
+        #[case] page_bytes: Option<u64>,
+        #[case] aggregated: bool,
+        #[case] threshold: Option<u64>,
+        #[values(354, 600, 1_010, 4_080)] messages_len: usize,
+    ) {
+        let widths = FormatWidths::from_sizes(8, 8).unwrap();
+        let prefix = ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS;
+        let tail = HeaderTailSectorPlan::root(prefix, messages_len, 20).unwrap();
+        let mut saw_nonzero_nil = false;
+        for phase in 0..PHYSICAL_SECTOR_SIZE {
+            let start = RelativeAddress::new(4_096 + phase);
+            let mut allocation = match page_bytes {
+                Some(page) => FileAllocation::paged(
+                    widths,
+                    BaseAddress::ZERO,
+                    start,
+                    FileSpacePageSize::try_from(page).unwrap(),
+                )
+                .unwrap(),
+                None => FileAllocation::with_widths(
+                    widths,
+                    BaseAddress::ZERO,
+                    start,
+                    aggregated,
+                    threshold.map(ByteLength::new),
+                )
+                .unwrap(),
+            };
+            let (addr, nil_padding, total_len) =
+                allocation.reserve_header_with_sector_tail(tail).unwrap();
+            assert_eq!(total_len.get(), tail.total_len(nil_padding).unwrap() as u64);
+            let tail_start = addr.get() + total_len.get() - tail.tail_len() as u64;
+            let tail_last = addr.get() + total_len.get() - 1;
+            assert_eq!(
+                tail_start / PHYSICAL_SECTOR_SIZE,
+                tail_last / PHYSICAL_SECTOR_SIZE,
+                "phase={phase} messages_len={messages_len} addr={addr:?} nil={nil_padding}"
+            );
+            if nil_padding > 0 {
+                saw_nonzero_nil = true;
+            }
+        }
+        if messages_len > 512 && page_bytes.is_none() {
+            assert!(saw_nonzero_nil);
+        }
     }
 }
