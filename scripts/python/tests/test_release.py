@@ -2,6 +2,7 @@ from hdf5_pure_scripts.release import (
     cycle_release_type,
     pull_request_release_type,
     set_lock_versions,
+    unwrap_markdown,
 )
 
 LOCK = """\
@@ -181,3 +182,59 @@ def test_pull_request_release_type_minor_for_promoted_breaking_changes_with_subh
 """
     diff = "+## [0.49.0] - 2026-12-22\n"
     assert pull_request_release_type(changelog, diff) == "minor"
+
+
+def test_unwrap_markdown_joins_wrapped_list_items_and_paragraphs():
+    text = """\
+A summary that
+wraps.
+
+### Fixed
+
+#### Reading
+
+- Fixed a bug that
+  wraps ([#1](url),
+  [#2](url)).
+- Fixed another.
+  - A nested item
+    that wraps.
+"""
+    expected = """\
+A summary that wraps.
+
+### Fixed
+
+#### Reading
+
+- Fixed a bug that wraps ([#1](url), [#2](url)).
+- Fixed another.
+  - A nested item that wraps.
+"""
+    assert unwrap_markdown(text) == expected
+
+
+def test_unwrap_markdown_keeps_fenced_code_and_collapses_blank_runs():
+    text = """\
+
+
+Intro.
+
+
+
+```sh
+cargo publish \\
+  -p hdf5-pure-core
+```
+[link]: https://example.com
+"""
+    expected = """\
+Intro.
+
+```sh
+cargo publish \\
+  -p hdf5-pure-core
+```
+[link]: https://example.com
+"""
+    assert unwrap_markdown(text) == expected
