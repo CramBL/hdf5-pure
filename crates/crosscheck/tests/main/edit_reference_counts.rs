@@ -1,6 +1,7 @@
 #![cfg(feature = "__libhdf5-1.10")]
 
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use hdf5_pure::{File, FileAccessProperties, FileLocking};
 use hdf5_pure_format::__private::{AccessMode, FormatWidths, ParsedObjectHeaderPrefix};
@@ -8,6 +9,7 @@ use libhdf5::LocationToken;
 use libhdf5::file::LibraryVersion;
 use rstest::rstest;
 use test_util::bytes;
+use test_util::checksum;
 use test_util::object_header::{Message, MessageType, v2};
 use test_util_hdf5::__private::c_object;
 use test_util_hdf5::file;
@@ -72,6 +74,10 @@ fn public_copy_and_delete_commits_preserve_native_count_owners(#[case] edit: Edi
     };
     let address = *address;
     let prefix = ParsedObjectHeaderPrefix::parse_prefix(&original[address..]).unwrap();
+    let original_times = prefix
+        .prefix()
+        .times
+        .expect("native v2 header stores timestamps");
     let end = address + prefix.consumed() + usize::try_from(prefix.chunk0_size()).unwrap() + 4;
     let padded = end.next_multiple_of(ALIGNMENT);
     assert_eq!(address % ALIGNMENT, 0);
@@ -102,8 +108,40 @@ fn public_copy_and_delete_commits_preserve_native_count_owners(#[case] edit: Edi
         pure.root().delete("first").unwrap();
     }
     pure.commit().unwrap();
+    let commit_end = current_unix_seconds();
     assert!(!pure.has_staged_edits());
     let after = std::fs::read(&path).unwrap();
+    let after_prefix = ParsedObjectHeaderPrefix::parse_prefix(&after[address..]).unwrap();
+    let after_times = after_prefix
+        .prefix()
+        .times
+        .expect("committed datatype v2 header preserves timestamps");
+    assert_eq!(after_times.access, original_times.access);
+    assert_eq!(after_times.birth, original_times.birth);
+    assert_eq!(after_times.modification, after_times.change);
+    assert!(
+        after_times.modification >= original_times.modification,
+        "modification time regressed: {after_times:?} vs {original_times:?}"
+    );
+    assert!(
+        after_times.change >= original_times.change,
+        "change time regressed: {after_times:?} vs {original_times:?}"
+    );
+    assert!(
+        after_times.modification <= commit_end.max(original_times.modification),
+        "modification time exceeded commit bound {commit_end}: {after_times:?}"
+    );
+    bytes::set_slice_at(
+        &mut expected,
+        address + V2_MODIFICATION_TIME_OFFSET,
+        &after_times.modification.to_le_bytes(),
+    );
+    bytes::set_slice_at(
+        &mut expected,
+        address + V2_CHANGE_TIME_OFFSET,
+        &after_times.change.to_le_bytes(),
+    );
+    checksum::restamp(&mut expected, address, end - address);
     assert_eq!(&after[address..padded], &expected[address..padded]);
     assert!(
         pure.reusable_free_sections()
@@ -406,4 +444,15 @@ fn assert_native(
     identity.unwrap()
 }
 
+fn current_unix_seconds() -> u32 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        .try_into()
+        .unwrap_or(u32::MAX)
+}
+
 const ALIGNMENT: usize = 64;
+const V2_MODIFICATION_TIME_OFFSET: usize = 10;
+const V2_CHANGE_TIME_OFFSET: usize = 14;
