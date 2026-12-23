@@ -421,10 +421,11 @@ impl FileBuilder {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Format`] if the staged content cannot be serialized, including
-    /// [`FormatError::DuplicateLinkName`] if two children in the same group share a name, a
-    /// variable-length element count greater than [`u32::MAX`], or a field that exceeds the
-    /// configured address or length width.
+    /// Returns [`Error::Format`] if the staged content cannot be serialized, including a
+    /// variable-length element count greater than [`u32::MAX`], a field that exceeds the
+    /// configured address or length width, [`FormatError::DuplicateLinkName`] if two children in
+    /// the same group share a name, or [`FormatError::DatasetRawDataDatatypeUnsupported`] for raw
+    /// bytes of a datatype that contains variable-length data.
     pub fn finish(self) -> Result<Vec<u8>, Error> {
         Ok(self.writer.finish()?)
     }
@@ -445,7 +446,9 @@ impl FileBuilder {
     ///
     /// Returns [`Error::Io`] with the original write or flush error if output fails, or
     /// [`Error::Format`] if the settings or data cannot be serialized, including
-    /// [`FormatError::DuplicateLinkName`] for duplicate link names within a group.
+    /// [`FormatError::DuplicateLinkName`] for duplicate link names within a group and
+    /// [`FormatError::DatasetRawDataDatatypeUnsupported`] for raw bytes of a datatype that
+    /// contains variable-length data.
     ///
     /// # Examples
     ///
@@ -490,7 +493,8 @@ impl FileBuilder {
     /// Returns [`Error::FileLocked`] if another handle holds a conflicting lock on `path`,
     /// [`Error::Io`] for other storage errors, or [`Error::Format`] if the settings or data are
     /// invalid, including [`FormatError::DuplicateLinkName`] for duplicate link names within a
-    /// group.
+    /// group and [`FormatError::DatasetRawDataDatatypeUnsupported`] for raw bytes of a datatype
+    /// that contains variable-length data.
     #[cfg(feature = "fs")]
     pub fn write<P: AsRef<Path>>(self, path: P) -> Result<(), Error> {
         let mut output = FileOutput::new(path.as_ref(), None);

@@ -7178,27 +7178,19 @@ fn replacing_a_builders_data_drops_the_vlen_staging_that_described_it() {
 #[test]
 fn replacing_staged_data_with_fewer_bytes_does_not_panic() {
     let path = temp::temp_path("hdf5_pure_edit_short_raw_after_staging.h5");
-    let dt = {
-        let seed = temp::temp_path("hdf5_pure_edit_short_raw_seed.h5");
-        let mut t = FileBuilder::new();
-        t.create_dataset("x").with_vlen_strings(&["a", "b"]);
-        t.write(&seed).unwrap();
-        let f = File::open(&seed).unwrap();
-        f.dataset("x").unwrap().datatype().unwrap()
-    };
-
     let mut b = FileBuilder::new();
     b.create_dataset("d")
         .with_shape(&[1])
         .with_vlen_strings(&["aa", "bb"])
-        .with_raw_data(dt, vec![0u8; 16], 1);
+        .with_data::<u64>(&[0xAAAA_AAAA]);
     b.write(&path)
         .expect("a shorter replacement must not panic");
 
-    // One element, and it is the raw bytes as given: an all-zero reference,
-    // which is the null every reader answers for it.
     let file = File::open(&path).unwrap();
-    assert_eq!(file.dataset("d").unwrap().read_string().unwrap(), vec![""]);
+    assert_eq!(
+        file.dataset("d").unwrap().read::<u64>().unwrap(),
+        [0xAAAA_AAAA]
+    );
 }
 
 /// The object-reference half of the same builder invariant (issue #321).

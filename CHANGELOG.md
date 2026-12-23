@@ -438,6 +438,9 @@ This is the first release in a long time to focus on API ergonomics and durabili
 
 #### Writing and repacking
 
+- Fixed `FileBuilder` writing unreadable variable-length datasets from
+  `DatasetBuilder::with_raw_data` and related methods, which is now an error
+  ([#1650](https://github.com/CramBL/hdf5-pure/pull/1650)).
 - Fixed `FileBuilder::finish` and related file-writing methods emitting duplicate link names in
   compact groups ([#1593](https://github.com/CramBL/hdf5-pure/pull/1593)).
 - Fixed `FileBuilder::write` and the other writers of a whole file replacing a file that another

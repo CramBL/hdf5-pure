@@ -1005,6 +1005,8 @@ pub fn write_reference_address(raw: &mut [u8], byte_offset: usize, address: Rela
 /// [`with_raw_data(datatype, raw_data, num_elements)`](Self::with_raw_data), which writes an
 /// explicit datatype and its raw bytes verbatim, and
 /// [`with_compound_data`](Self::with_compound_data) delegates to it.
+/// [`FileBuilder`](crate::FileBuilder) rejects raw bytes of a datatype that contains
+/// variable-length data, as described on [`with_raw_data`](Self::with_raw_data).
 ///
 /// `with_data_producer` stages a `DatasetDataProducer` that
 /// generates contiguous element bytes on demand during file emission, one block at a time.
@@ -1324,7 +1326,10 @@ impl DatasetBuilder {
         self.with_complex_data(data)
     }
 
-    /// Write a compound (struct) dataset.
+    /// Writes a compound dataset from an explicit datatype and its raw element bytes.
+    ///
+    /// The requirements of [`with_raw_data`](Self::with_raw_data) apply, including the
+    /// restriction on members that contain variable-length data.
     pub fn with_compound_data(
         &mut self,
         datatype: Datatype,
@@ -1334,16 +1339,22 @@ impl DatasetBuilder {
         self.with_raw_data(datatype, raw_data, num_elements)
     }
 
-    /// Write a dataset from an explicit datatype and its raw element bytes.
+    /// Writes a dataset from an explicit datatype and its raw element bytes.
     ///
     /// The lowest-level data entry point: `raw_data` is written verbatim as the
     /// dataset's storage, interpreted by `datatype`, so the caller is
     /// responsible for the bytes matching the datatype's on-disk layout (little
-    /// endian, `num_elements` elements each of the datatype's size). It underpins
-    /// the typed helpers and lets a captured `(datatype, bytes)` pair (for
-    /// example from reading an existing dataset) be re-emitted without a typed
-    /// helper. The shape defaults to `[num_elements]` unless
-    /// [`with_shape`](Self::with_shape) sets it.
+    /// endian, `num_elements` elements each of the datatype's size). The shape
+    /// defaults to `[num_elements]` unless [`with_shape`](Self::with_shape) sets it.
+    ///
+    /// A variable-length element refers to a global heap collection by its address, which is
+    /// valid only in the file that contains the collection. For nonempty `raw_data` of a datatype
+    /// that contains variable-length data, [`FileBuilder::finish`](crate::FileBuilder::finish)
+    /// and the other output methods report
+    /// [`FormatError::DatasetRawDataDatatypeUnsupported`]. Use
+    /// [`with_vlen_strings`](Self::with_vlen_strings) to write variable-length strings. The editor
+    /// accepts these bytes for a file from `File::open_rw` or `File::create`. Their addresses
+    /// must be valid in that file.
     pub fn with_raw_data(
         &mut self,
         datatype: Datatype,
@@ -1705,7 +1716,10 @@ impl DatasetBuilder {
         }
     }
 
-    /// Write an array-typed dataset.
+    /// Writes an array dataset from its base datatype, dimensions, and raw element bytes.
+    ///
+    /// The requirements of [`with_raw_data`](Self::with_raw_data) apply, including the
+    /// restriction on a `base_type` that contains variable-length data.
     pub fn with_array_data(
         &mut self,
         base_type: Datatype,

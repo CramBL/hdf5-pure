@@ -207,6 +207,9 @@ pub enum FormatError {
         /// The largest supported rank.
         maximum: u8,
     },
+    /// A dataset staged on a `FileBuilder` has raw element bytes and a datatype that contains
+    /// variable-length data.
+    DatasetRawDataDatatypeUnsupported,
     /// A dataset's logical byte extent exceeds the range of a 64-bit unsigned integer.
     DatasetSizeOverflow {
         /// The byte extent accumulated before multiplication by `dimension`.
@@ -3173,6 +3176,12 @@ impl fmt::Display for FormatError {
                     "dataset rank {rank} exceeds the supported maximum of {maximum}"
                 )
             }
+            Self::DatasetRawDataDatatypeUnsupported => {
+                write!(
+                    f,
+                    "raw dataset bytes cannot supply variable-length data, which a new file stores in its own global heap"
+                )
+            }
             Self::DatasetSizeOverflow { size, dimension } => {
                 write!(
                     f,
@@ -3673,6 +3682,7 @@ impl Error for FormatError {
             | Self::DatasetProducerSchemaMismatch
             | Self::DatasetProvenanceRequiresData
             | Self::DatasetRankUnsupported { .. }
+            | Self::DatasetRawDataDatatypeUnsupported
             | Self::DatasetSizeOverflow { .. }
             | Self::DataspaceElementCountOverflow { .. }
             | Self::DataspaceHasNoDimensions { .. }
