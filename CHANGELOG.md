@@ -421,6 +421,8 @@ This is the first release in a long time to focus on API ergonomics and durabili
 
 #### Reading
 
+- Fixed `Dataset::read` and other element reads failing or returning wrong values while another
+  thread edits the same file.
 - Fixed `Dataset::dereference` rejecting 2-byte and 4-byte object references and checking
   undefined or out-of-range reference addresses only against `u64::MAX`
   ([#1617](https://github.com/CramBL/hdf5-pure/pull/1617)).

@@ -15,6 +15,7 @@ use crate::data_geometry;
 use crate::read_spec::RawReadSpec;
 
 /// A caller's region bounds or leading-dimension row request.
+#[derive(Clone, Copy)]
 pub enum RegionRequest<'a> {
     /// A leading-dimension row window clamped to the dataset's first dimension.
     ClampedRows {

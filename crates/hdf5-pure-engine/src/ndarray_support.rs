@@ -26,6 +26,7 @@
     reason = "rustdoc's test mode collects a private item, so this example is compiled and run by `cargo test --doc`"
 )]
 
+use hdf5_pure_data::__private::StoredElement;
 use hdf5_pure_format::__private::Narrow;
 use ndarray::{Array, ArrayD, Dimension, IxDyn};
 
@@ -73,12 +74,18 @@ impl Dataset {
     ///
     /// Panics under the conditions described by [`Dataset::read`].
     pub fn read_array_dyn<T: H5Element>(&self) -> Result<ArrayD<T>, Error> {
-        let shape: Vec<usize> = self
-            .shape()?
-            .iter()
-            .map(|&d| d.to_usize())
-            .collect::<Result<Vec<_>, _>>()?;
-        let data = self.read::<T>()?;
+        let (shape, elements) = self.with_reader(|reader| {
+            let shape = reader
+                .dimensions()?
+                .iter()
+                .map(|&d| d.to_usize())
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok((
+                shape,
+                reader.read_decoded::<T, <T as StoredElement>::Decoder>()?,
+            ))
+        })?;
+        let data = elements.into_values::<<T as StoredElement>::Decoder>()?;
         ArrayD::from_shape_vec(IxDyn(&shape), data).map_err(|e| Error::Shape(e.to_string()))
     }
 }

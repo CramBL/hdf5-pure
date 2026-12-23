@@ -2,8 +2,10 @@
 //! lend one.
 
 use alloc::string::ToString;
+use alloc::vec::Vec;
 
 use hdf5_pure_core::Superblock;
+use hdf5_pure_data::__private::{RawReadSpec, ReadRegion};
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::FormatWidths;
@@ -14,15 +16,17 @@ use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::SharedMessageRef;
 use hdf5_pure_format::__private::SharedResolver;
 use hdf5_pure_format::__private::SohmTable;
-use hdf5_pure_metadata::__private::ImageFormat;
 use hdf5_pure_metadata::__private::group::v2 as group_v2;
 use hdf5_pure_metadata::__private::object_header;
 use hdf5_pure_metadata::__private::shared_message::ResolvedBody;
 use hdf5_pure_metadata::__private::shared_message::SourceResolver;
 
-use super::{Backend, FileInner, Resolution, Revisions, StagedChildren, Standing};
 #[cfg(doc)]
-use super::{Dataset, Group};
+use super::Group;
+use super::header_messages::HeaderMessages;
+use super::{Backend, FileInner, Resolution, Revisions, StagedChildren, Standing};
+use crate::chunk_cache::{CachePass, ChunkCache};
+use crate::data_read;
 use crate::edit::StagedMeta;
 use crate::edit::StagedObject;
 use crate::edit::WriteEngine;
@@ -33,13 +37,84 @@ use crate::source::OriginalSource;
 use crate::source::SourceReader;
 use crate::swmr_source::ChecksumMismatchError;
 
+impl FileInner {
+    /// Calls `f` with a section, under the session lock if the file has an editing session.
+    pub(super) fn with_read_section<R>(&self, f: impl FnOnce(&ReadSection<'_>) -> R) -> R {
+        self.with_read_attempt(true, f)
+    }
+
+    /// Calls `f` with a section, and again with a new section after a SWMR checksum mismatch.
+    pub(super) fn try_with_read_section<R, E: ChecksumMismatchError>(
+        &self,
+        mut f: impl FnMut(&ReadSection<'_>) -> Result<R, E>,
+    ) -> Result<R, E> {
+        match &self.backend {
+            #[cfg(feature = "fs")]
+            Backend::Swmr(swmr) => swmr.retry_checksum_read(|_, last_attempt| {
+                self.with_read_attempt(last_attempt, &mut f)
+            }),
+            Backend::InMemory(_) | Backend::Streaming(_) | Backend::Edit(_) => {
+                self.with_read_section(&mut f)
+            }
+        }
+    }
+
+    fn with_read_attempt<R>(&self, last_attempt: bool, f: impl FnOnce(&ReadSection<'_>) -> R) -> R {
+        let format = || self.image_format();
+        let source = match &self.backend {
+            Backend::InMemory(bytes) => OpenedSource::from_bytes(bytes.as_slice(), format()),
+            #[cfg(feature = "std")]
+            Backend::Streaming(source) => OpenedSource::from_source(source.as_ref(), format()),
+            #[cfg(not(feature = "std"))]
+            Backend::Streaming(source) => OpenedSource::from_source(source.as_source(), format()),
+            #[cfg(feature = "fs")]
+            Backend::Swmr(source) => OpenedSource::from_source(source.as_ref(), format()),
+            Backend::Edit(engine) => {
+                #[cfg(all(test, feature = "fs"))]
+                super::session_observer::notify_acquisition();
+                return engine.with(|engine| {
+                    f(&self.read_section(
+                        engine.opened_source(),
+                        engine.superblock(),
+                        Some(engine),
+                        last_attempt,
+                    ))
+                });
+            }
+        };
+        f(&self.read_section(source, &self.superblock, None, last_attempt))
+    }
+
+    fn read_section<'a>(
+        &'a self,
+        source: OpenedSource<'a>,
+        superblock: &'a Superblock,
+        engine: Option<&'a WriteEngine>,
+        last_attempt: bool,
+    ) -> ReadSection<'a> {
+        ReadSection {
+            source,
+            superblock,
+            engine,
+            access_mode: self.access_mode,
+            sohm_table: self.sohm_table.as_deref(),
+            revisions: self.revisions(),
+            last_attempt,
+        }
+    }
+}
+
+/// What one read uses of a file: the opened backend, superblock, revisions, and editing session.
 pub(super) struct ReadSection<'a> {
     source: OpenedSource<'a>,
     superblock: &'a Superblock,
     engine: Option<&'a WriteEngine>,
     access_mode: AccessMode,
     sohm_table: Option<&'a SohmTable>,
+    /// Read under the session lock, if the file has one.
     revisions: Revisions,
+    /// Whether a checksum mismatch in this section is final.
+    last_attempt: bool,
 }
 
 impl<'a> ReadSection<'a> {
@@ -59,10 +134,11 @@ impl<'a> ReadSection<'a> {
         self.revisions
     }
 
-    pub(super) fn widths(&self) -> FormatWidths {
-        self.source.format().widths()
+    pub(super) const fn is_last_attempt(&self) -> bool {
+        self.last_attempt
     }
 
+    /// Returns the physical position of the object header at `path`.
     pub(super) fn resolve_path(&self, path: &ObjectPath<'_>) -> Result<u64, Error> {
         let physical = self.source.physical_view();
         Ok(match physical.resident() {
@@ -70,7 +146,7 @@ impl<'a> ReadSection<'a> {
                 bytes,
                 self.access_mode,
                 self.superblock,
-                self.widths(),
+                self.format_widths(),
                 path,
             ),
             None => {
@@ -95,7 +171,7 @@ impl<'a> ReadSection<'a> {
                 bytes,
                 self.access_mode,
                 address.to_usize()?,
-                self.widths(),
+                self.format_widths(),
                 base,
                 filter,
             ),
@@ -103,32 +179,60 @@ impl<'a> ReadSection<'a> {
                 &SourceReader::new(self.source.source()),
                 self.access_mode,
                 address,
-                self.widths(),
+                self.format_widths(),
                 base,
                 filter,
             ),
         }
     }
 
-    pub(super) fn message_body<'m>(
+    pub(super) fn read_elements(
         &self,
-        (message, body): (&HeaderMessage, BorrowedBody<'m>),
-    ) -> Result<ResolvedBody<'m>, Error> {
-        if !message.flags.is_shared() {
-            return Ok(ResolvedBody::Inline(body));
+        spec: RawReadSpec<'_>,
+        cache: &ChunkCache,
+    ) -> Result<Vec<u8>, FormatError> {
+        let physical = self.source.physical_view();
+        match physical.resident() {
+            Some(bytes) => {
+                data_read::read_raw_data_cached(bytes.stored()?, spec, self.format_widths(), cache)
+            }
+            None => data_read::read_raw_data_cached_from_source(
+                &physical.stored(),
+                spec,
+                self.format_widths(),
+                cache,
+            ),
         }
-        let reference = body.decode::<SharedMessageRef>(self.widths())?;
-        let resolved = SourceResolver::with_resident(
-            self.source.physical_view(),
-            self.access_mode,
-            self.sohm_table,
-        )?
-        .resolve(reference.value(), message.msg_type)?;
-        Ok(ResolvedBody::Shared(resolved))
     }
-}
 
-impl ReadSection<'_> {
+    pub(super) fn read_region(
+        &self,
+        region: &ReadRegion<'_>,
+        cache: &ChunkCache,
+        pass: CachePass,
+    ) -> Result<Vec<u8>, FormatError> {
+        if region.is_whole() {
+            return self.read_elements(region.spec(), cache);
+        }
+        let physical = self.source.physical_view();
+        match physical.resident() {
+            Some(bytes) => super::read_region_framed(
+                &bytes.stored()?,
+                region,
+                self.format_widths(),
+                cache,
+                pass,
+            ),
+            None => super::read_region_framed(
+                &physical.stored(),
+                region,
+                self.format_widths(),
+                cache,
+                pass,
+            ),
+        }
+    }
+
     /// Works out where a handle's object header sits now, with the revisions
     /// that address belongs to.
     ///
@@ -141,20 +245,11 @@ impl ReadSection<'_> {
     /// will ever have, and the bytes a relocated header vacates still parse as
     /// the object that left them, so there is nothing left to read.
     ///
-    /// Both counters are read *before* the resolution, never after: a value
-    /// taken afterwards could name a state the address predates, and a handle
-    /// that memoized that pairing would go on reading a header a commit
-    /// had already moved. Taken beforehand, a concurrent change makes the
-    /// pairing merely stale, and the next *use* notices that. A commit running on another thread between this read and the
-    /// bytes it labels is not ordered against either, so a handle shared across
-    /// threads can still serve one read from a header a concurrent commit had
-    /// moved. These counters order a handle against edits already made. The callers
-    /// that classify what they resolved to, [`Dataset::resolved`] and
-    /// [`Group::header_address`], parse that header
-    /// in the same unordered window, so a commit landing inside it can also make
-    /// a live handle report [`Error::NotADataset`] or
-    /// [`Error::NotAGroup`] for an object whose kind
-    /// never changed.
+    /// The result is labeled with the section's revisions, which are read before
+    /// the resolution. In an editing session they match the bytes the section
+    /// reads. [`Group::header_address`] parses the resolved header in a second
+    /// section, so a commit between the two can make the call return an error,
+    /// such as [`Error::NotAGroup`], for a live group.
     pub(super) fn locate(
         &self,
         path: Option<&ObjectPathBuf>,
@@ -304,59 +399,26 @@ impl ReadSection<'_> {
     }
 }
 
-impl FileInner {
-    pub(super) fn with_read_section<R>(&self, f: impl FnOnce(&ReadSection<'_>) -> R) -> R {
-        let format = || ImageFormat::new(self.widths, self.address_map());
-        let source = match &self.backend {
-            Backend::InMemory(bytes) => OpenedSource::from_bytes(bytes.as_slice(), format()),
-            #[cfg(feature = "std")]
-            Backend::Streaming(source) => OpenedSource::from_source(source.as_ref(), format()),
-            #[cfg(not(feature = "std"))]
-            Backend::Streaming(source) => OpenedSource::from_source(source.as_source(), format()),
-            #[cfg(feature = "fs")]
-            Backend::Swmr(source) => OpenedSource::from_source(source.as_ref(), format()),
-            Backend::Edit(engine) => {
-                return engine.with(|engine| {
-                    f(
-                        &self.read_section(
-                            engine.opened_source(),
-                            engine.superblock(),
-                            Some(engine),
-                        ),
-                    )
-                });
-            }
-        };
-        f(&self.read_section(source, &self.superblock, None))
+impl HeaderMessages for ReadSection<'_> {
+    fn format_widths(&self) -> FormatWidths {
+        self.source.format().widths()
     }
 
-    pub(super) fn try_with_read_section<R, E: ChecksumMismatchError>(
+    fn message_body<'m>(
         &self,
-        mut f: impl FnMut(&ReadSection<'_>) -> Result<R, E>,
-    ) -> Result<R, E> {
-        match &self.backend {
-            #[cfg(feature = "fs")]
-            Backend::Swmr(swmr) => swmr.retry_checksum_read(|_| self.with_read_section(&mut f)),
-            Backend::InMemory(_) | Backend::Streaming(_) | Backend::Edit(_) => {
-                self.with_read_section(&mut f)
-            }
+        (message, body): (&HeaderMessage, BorrowedBody<'m>),
+    ) -> Result<ResolvedBody<'m>, Error> {
+        if !message.flags.is_shared() {
+            return Ok(ResolvedBody::Inline(body));
         }
-    }
-
-    fn read_section<'a>(
-        &'a self,
-        source: OpenedSource<'a>,
-        superblock: &'a Superblock,
-        engine: Option<&'a WriteEngine>,
-    ) -> ReadSection<'a> {
-        ReadSection {
-            source,
-            superblock,
-            engine,
-            access_mode: self.access_mode,
-            sohm_table: self.sohm_table.as_deref(),
-            revisions: self.revisions(),
-        }
+        let reference = body.decode::<SharedMessageRef>(self.format_widths())?;
+        let resolved = SourceResolver::with_resident(
+            self.source.physical_view(),
+            self.access_mode,
+            self.sohm_table,
+        )?
+        .resolve(reference.value(), message.msg_type)?;
+        Ok(ResolvedBody::Shared(resolved))
     }
 }
 
