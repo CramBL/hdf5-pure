@@ -13,7 +13,9 @@ use core::ops::{Range, RangeBounds};
 
 use hdf5_pure_core::__private::DataspaceExt;
 use hdf5_pure_core::__private::ElementCount;
+#[cfg(any(feature = "std", test))]
 use hdf5_pure_core::__private::FileRange;
+#[cfg(any(feature = "std", test))]
 use hdf5_pure_core::__private::MetadataBytesExt;
 use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::AttrValue;
@@ -73,7 +75,6 @@ use hdf5_pure_format::__private::Narrow;
 use hdf5_pure_format::__private::ObjectClass;
 use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::SharedMessageRef;
-use hdf5_pure_format::__private::SharedResolver;
 use hdf5_pure_format::__private::VariableLengthDescriptor;
 use hdf5_pure_format::__private::read;
 #[cfg(feature = "fs")]
@@ -96,10 +97,10 @@ use hdf5_pure_metadata::__private::group::v2::storage::{
     DenseLinkInspectionError, GroupLinkInspectionError,
 };
 use hdf5_pure_metadata::__private::shared_message::ResolvedBody;
-use hdf5_pure_metadata::__private::shared_message::SourceResolver;
 use hdf5_pure_metadata::__private::superblock;
 use hdf5_pure_metadata::__private::superblock::LocatedSuperblock;
 
+use self::read_section::ReadSection;
 use self::sync::{ClosedFlag, HandleLock, RevisionCounter, SessionLock, Shared};
 use crate::LinkPhaseChange;
 use crate::appender::{BufferedAppender, OwnedBufferedAppender};
@@ -152,7 +153,6 @@ use crate::source::ReadSeekSource;
 use crate::source::Source;
 use crate::source::SourceReader;
 use crate::source::ValidatedSource;
-use crate::swmr_source::ChecksumMismatchError;
 #[cfg(all(doc, feature = "fs"))]
 use crate::swmr_source::SWMR_METADATA_READ_ATTEMPTS;
 #[cfg(feature = "fs")]
@@ -167,8 +167,8 @@ use crate::types::DType;
 
 #[cfg(feature = "fs")]
 mod fs;
-mod opened_source;
 mod parsed_header;
+mod read_section;
 mod sync;
 
 #[cfg(feature = "fs")]
@@ -275,7 +275,7 @@ enum Backend {
     /// and `File::commit` applies staged structural edits.
     ///
     /// Reads go through the session's handle-backed image through
-    /// [`with_engine`](FileInner::with_engine). Boxed to keep the `Backend` enum small.
+    /// [`with_read_section`](FileInner::with_read_section). Boxed to keep the `Backend` enum small.
     #[cfg_attr(
         not(any(feature = "fs", test)),
         expect(
@@ -284,20 +284,6 @@ enum Backend {
         )
     )]
     Edit(Box<SessionLock<WriteEngine>>),
-}
-
-impl Backend {
-    fn positioned_source(&self) -> Option<&dyn Source> {
-        match self {
-            #[cfg(feature = "std")]
-            Self::Streaming(source) => Some(source.as_ref()),
-            #[cfg(not(feature = "std"))]
-            Self::Streaming(source) => Some(source.as_source()),
-            #[cfg(feature = "fs")]
-            Self::Swmr(source) => Some(source.as_ref()),
-            Self::InMemory(_) | Self::Edit(_) => None,
-        }
-    }
 }
 
 /// Pairs the uncached [`Source`] with an optional [`MetadataCachingSource`] so
@@ -405,7 +391,7 @@ enum Change {
 ///
 /// A handle names its object — by path, or by the address a reference gave it —
 /// and this is a memo of what that name last resolved to. See
-/// [`FileInner::locate`], which takes one, and the two counters it reads.
+/// [`ReadSection::locate`], which takes one, and the two counters it reads.
 #[derive(Clone, Copy)]
 struct Resolution {
     content_revision: u64,
@@ -419,7 +405,7 @@ struct Resolution {
 /// Splitting the reads from the address is what keeps the order right at every
 /// call site: there is no way to label an address with a revision taken after
 /// it, which would claim a freshness the address does not have. See
-/// [`FileInner::locate`].
+/// [`ReadSection::locate`].
 #[derive(Clone, Copy)]
 struct Revisions {
     content: u64,
@@ -438,7 +424,7 @@ impl Revisions {
 }
 
 /// Where a [`Dataset`] or [`Group`] handle stands with respect to the staged
-/// set, worked out by [`FileInner::staged_standing`].
+/// set, worked out by [`ReadSection::staged_standing`].
 ///
 /// A handle names its object by path, and a path can mean an object in the
 /// file, an object this session has staged, or — for a handle *born* onto a
@@ -462,6 +448,7 @@ enum Standing {
 
 /// A borrowed `Source` view over a [`File`]'s backend, used by the
 /// streaming-capable read paths so one call site serves both backends.
+#[cfg(any(feature = "std", test))]
 pub(crate) enum SourceView<'a> {
     Mem(&'a [u8]),
     #[cfg(feature = "std")]
@@ -470,6 +457,7 @@ pub(crate) enum SourceView<'a> {
     Stream(&'a (dyn Source + Send)),
 }
 
+#[cfg(any(feature = "std", test))]
 impl Source for SourceView<'_> {
     fn len(&self) -> u64 {
         match self {
@@ -1372,7 +1360,9 @@ impl FileInner {
     fn address_revision(&self) -> u64 {
         self.address_revision.load()
     }
+}
 
+impl ReadSection<'_> {
     /// Work out where a handle's object header sits now, and say what that
     /// answer holds as of.
     ///
@@ -1463,19 +1453,10 @@ impl FileInner {
         }
     }
 
-    /// Run `f` against this file's write session, or `None` when there is none
-    /// (a read-only file stages nothing, so it has nothing to be asked about).
-    fn query_engine<R>(&self, f: impl FnOnce(&WriteEngine) -> R) -> Option<R> {
-        match &self.backend {
-            Backend::Edit(m) => Some(m.with(f)),
-            _ => None,
-        }
-    }
-
     /// What this session has staged at `path`, if anything. See
     /// [`WriteEngine::staged_object`] for the rule.
     fn staged_object(&self, path: &ObjectPathBuf) -> Option<StagedObject> {
-        self.query_engine(|e| e.staged_object(path)).flatten()
+        self.engine()?.staged_object(path)
     }
 
     /// Where a handle naming `path` stands: whether the object it addresses is
@@ -1499,15 +1480,12 @@ impl FileInner {
     /// produce: a handle holds its [`FileInner`] alive and a backend never
     /// changes under one, so the case is unreachable rather than merely unlikely.
     fn staged_standing(&self, path: &ObjectPathBuf, birth: Option<u64>) -> Standing {
-        let Some((generation, discarded, staged)) = self.query_engine(|e| {
-            (
-                e.staged_generation(),
-                birth.is_some_and(|birth| e.generation_discarded(birth)),
-                e.staged_object(path).is_some(),
-            )
-        }) else {
+        let Some(engine) = self.engine() else {
             return Standing::Live;
         };
+        let generation = engine.staged_generation();
+        let discarded = birth.is_some_and(|birth| engine.generation_discarded(birth));
+        let staged = engine.staged_object(path).is_some();
         match birth {
             Some(_) if discarded => Standing::Withdrawn,
             // A commit has taken this session's staged set since the handle was
@@ -1534,15 +1512,12 @@ impl FileInner {
         path: &ObjectPathBuf,
         birth: Option<u64>,
     ) -> Result<Option<StagedMeta>, Error> {
-        let Some((generation, discarded, meta)) = self.query_engine(|e| {
-            (
-                e.staged_generation(),
-                birth.is_some_and(|birth| e.generation_discarded(birth)),
-                e.staged_dataset_meta(path),
-            )
-        }) else {
+        let Some(engine) = self.engine() else {
             return Ok(None);
         };
+        let generation = engine.staged_generation();
+        let discarded = birth.is_some_and(|birth| engine.generation_discarded(birth));
+        let meta = engine.staged_dataset_meta(path);
         match birth {
             Some(_) if discarded => Err(Error::StagingWithdrawn(path.to_string())),
             Some(birth) if birth != generation => Ok(None),
@@ -1555,15 +1530,18 @@ impl FileInner {
     /// creation staged in it. `None` on a file with no write session, which
     /// stages nothing and so makes no such handle.
     fn staged_generation(&self) -> Option<u64> {
-        self.query_engine(WriteEngine::staged_generation)
+        self.engine().map(WriteEngine::staged_generation)
     }
 
     /// The direct children `parent` gains from this session's staged creations.
     fn staged_children(&self, parent: &ObjectPathBuf) -> StagedChildren {
-        self.query_engine(|e| e.staged_children(parent))
+        self.engine()
+            .map(|engine| engine.staged_children(parent))
             .unwrap_or_default()
     }
+}
 
+impl FileInner {
     /// The revisions to label a resolution that is about to be worked out with.
     fn revisions(&self) -> Revisions {
         Revisions {
@@ -1573,6 +1551,7 @@ impl FileInner {
     }
 
     /// A `Source` view over the backend, for the streaming-capable paths.
+    #[cfg(any(feature = "std", test))]
     pub(crate) fn source(&self) -> SourceView<'_> {
         match &self.backend {
             Backend::InMemory(v) => SourceView::Mem(v.as_slice()),
@@ -1584,96 +1563,9 @@ impl FileInner {
             Backend::Swmr(s) => SourceView::Stream(s.as_ref()),
             // An editing session's bytes live behind a lock and cannot be lent out as a
             // borrowed view. Read paths that reach every backend use
-            // [`with_source`](Self::with_source).
+            // [`with_read_section`](Self::with_read_section).
             Backend::Edit(_) => SourceView::Mem(&[]),
         }
-    }
-
-    /// Calls `f` with the backend's original byte-offset interface.
-    ///
-    /// Holds the write-engine lock for editable backends during the callback. The callback uses
-    /// the supplied source for accesses to this backend.
-    pub(crate) fn with_source<R>(&self, f: impl FnOnce(&dyn Source) -> R) -> R {
-        match &self.backend {
-            Backend::InMemory(v) => f(&BytesSource::new(v.as_slice())),
-            #[cfg(feature = "std")]
-            Backend::Streaming(s) => f(s.as_ref()),
-            #[cfg(not(feature = "std"))]
-            Backend::Streaming(s) => f(s.as_source()),
-            #[cfg(feature = "fs")]
-            Backend::Swmr(s) => f(s.as_ref()),
-            Backend::Edit(m) => m.with(|core| f(core.image())),
-        }
-    }
-
-    /// Calls `f` through [`with_source`](Self::with_source), retrying SWMR checksum mismatches.
-    ///
-    /// # Errors
-    ///
-    /// Propagates the error from `f` after any retry performed by
-    /// [`retry_swmr_checksum`](Self::retry_swmr_checksum).
-    fn try_with_source<R, E: ChecksumMismatchError>(
-        &self,
-        mut f: impl FnMut(&dyn Source) -> Result<R, E>,
-    ) -> Result<R, E> {
-        self.retry_swmr_checksum(|| self.with_source(&mut f))
-    }
-
-    /// Calls `f` through [`with_opened_source`](Self::with_opened_source), retrying SWMR checksum
-    /// mismatches.
-    ///
-    /// # Errors
-    ///
-    /// Propagates the error from `f` after any retry performed by
-    /// [`retry_swmr_checksum`](Self::retry_swmr_checksum).
-    fn try_with_opened_source<R, E: ChecksumMismatchError>(
-        &self,
-        mut f: impl FnMut(&OpenedSource<'_>) -> Result<R, E>,
-    ) -> Result<R, E> {
-        self.retry_swmr_checksum(|| self.with_opened_source(&mut f))
-    }
-
-    /// Calls `f` with the original backend, image format, and current superblock, retrying SWMR
-    /// checksum mismatches.
-    ///
-    /// Locks the write engine for editable backends during `f` and passes the engine's current
-    /// superblock.
-    ///
-    /// # Errors
-    ///
-    /// Propagates the error from `f` after any retry performed by
-    /// [`retry_swmr_checksum`](Self::retry_swmr_checksum).
-    fn try_with_opened_source_and_superblock<R, E: ChecksumMismatchError>(
-        &self,
-        mut f: impl FnMut(&OpenedSource<'_>, &Superblock) -> Result<R, E>,
-    ) -> Result<R, E> {
-        self.retry_swmr_checksum(|| self.with_opened_source_and_superblock(&mut f))
-    }
-
-    /// Runs `f` once on non-SWMR backends and through [`SwmrSource::retry_checksum_read`] on a
-    /// SWMR backend.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error from `f` on non-SWMR backends, on the first error that is not a checksum
-    /// mismatch, or after [`SWMR_METADATA_READ_ATTEMPTS`] checksum mismatches on a SWMR backend.
-    fn retry_swmr_checksum<R, E: ChecksumMismatchError>(
-        &self,
-        mut f: impl FnMut() -> Result<R, E>,
-    ) -> Result<R, E> {
-        match &self.backend {
-            #[cfg(feature = "fs")]
-            Backend::Swmr(swmr) => swmr.retry_checksum_read(|_| f()),
-            Backend::InMemory(_) | Backend::Streaming(_) | Backend::Edit(_) => f(),
-        }
-    }
-
-    /// Runs `on_source` against the read-write session's file image while holding its lock.
-    fn with_engine<R>(
-        engine: &SessionLock<WriteEngine>,
-        on_source: impl FnOnce(&dyn Source) -> R,
-    ) -> R {
-        engine.with(|core| on_source(core.image()))
     }
 
     /// Parses encoded superblock values and reconciles the opened image's physical positions.
@@ -1745,25 +1637,27 @@ impl FileInner {
     /// not parse, such as [`FormatError::InvalidFileSpacePageSize`] for a page size outside
     /// 512 bytes to 1 GiB.
     fn parse_file_space_info(&self) -> Result<Option<FileSpaceInfo>, FormatError> {
-        if let Backend::Edit(engine) = &self.backend {
-            return engine.with(WriteEngine::parse_file_space_info);
-        }
-        let Some(rel) = self.superblock.superblock_extension_address() else {
-            return Ok(None);
-        };
-        if rel.is_undefined(self.widths.offsets) {
-            return Ok(None);
-        }
-        let abs = self.address_map().to_physical(rel)?.get();
-        let header = self.parse_header(abs)?;
-        let Some((_, body)) = header
-            .message_bodies()
-            .find(|(msg, _)| msg.msg_type == MessageType::FILE_SPACE_INFO)
-        else {
-            return Ok(None);
-        };
-        body.decode::<FileSpaceInfo>(self.widths)
-            .map(|decoded| Some(decoded.into_value()))
+        self.try_with_read_section(|section| {
+            if let Some(engine) = section.engine() {
+                return engine.parse_file_space_info();
+            }
+            let Some(rel) = section.superblock().superblock_extension_address() else {
+                return Ok(None);
+            };
+            if rel.is_undefined(self.widths.offsets) {
+                return Ok(None);
+            }
+            let abs = self.address_map().to_physical(rel)?.get();
+            let header = section.parse_header(abs)?;
+            let Some((_, body)) = header
+                .message_bodies()
+                .find(|(msg, _)| msg.msg_type == MessageType::FILE_SPACE_INFO)
+            else {
+                return Ok(None);
+            };
+            body.decode::<FileSpaceInfo>(self.widths)
+                .map(|decoded| Some(decoded.into_value()))
+        })
     }
 
     /// Reads the shared-message master table declared in the superblock extension.
@@ -1775,8 +1669,8 @@ impl FileInner {
         match &self.backend {
             #[cfg(feature = "fs")]
             Backend::Swmr(_) => self
-                .try_with_opened_source(|source| {
-                    let physical = source.physical_view();
+                .try_with_read_section(|section| {
+                    let physical = section.source().physical_view();
                     let widths = physical.widths();
                     let Some(address) = self
                         .superblock
@@ -1801,9 +1695,13 @@ impl FileInner {
                 })
                 .ok()
                 .flatten(),
-            _ => self.with_opened_source(|source| {
-                OpeningMetadata::read(source.physical_view(), self.access_mode, &self.superblock)
-                    .into_table()
+            _ => self.with_read_section(|section| {
+                OpeningMetadata::read(
+                    section.source().physical_view(),
+                    self.access_mode,
+                    &self.superblock,
+                )
+                .into_table()
             }),
         }
     }
@@ -1817,41 +1715,7 @@ impl FileInner {
     ///
     /// Returns the errors of [`group_v2::resolve_link_path`] and the backend metadata reads.
     fn resolve_path(&self, path: &ObjectPath<'_>) -> Result<u64, Error> {
-        let access = self.access_mode();
-        Ok(match &self.backend {
-            Backend::Edit(m) => m.with(|core| {
-                let source = core.opened_source();
-                let physical = source.physical_view();
-                match physical.resident() {
-                    Some(bytes) => group_v2::resolve_read_path_any_from_bytes(
-                        bytes,
-                        access,
-                        core.superblock(),
-                        core.widths(),
-                        path,
-                    ),
-                    None => {
-                        group_v2::resolve_read_path_any(physical, access, core.superblock(), path)
-                    }
-                }
-            })?,
-            _ => self.try_with_opened_source(|source| {
-                let physical = source.physical_view();
-                match physical.resident() {
-                    Some(bytes) => group_v2::resolve_read_path_any_from_bytes(
-                        bytes,
-                        access,
-                        &self.superblock,
-                        self.widths,
-                        path,
-                    ),
-                    None => {
-                        group_v2::resolve_read_path_any(physical, access, &self.superblock, path)
-                    }
-                }
-                .map_err(Error::from)
-            })?,
-        })
+        self.try_with_read_section(|section| section.resolve_path(path))
     }
 
     /// Returns the current root's physical file position.
@@ -1864,16 +1728,13 @@ impl FileInner {
     /// Returns [`FormatError::OffsetOverflow`] if the root address plus the effective base exceeds
     /// [`u64::MAX`].
     fn edit_root_address(&self) -> Result<u64, FormatError> {
-        if let Backend::Edit(m) = &self.backend {
-            return m.with(|core| {
-                core.address_map()
-                    .to_physical(core.superblock().root_group_address())
-                    .map(PhysicalAddress::get)
-            });
-        }
-        self.address_map()
-            .to_physical(self.superblock.root_group_address())
-            .map(PhysicalAddress::get)
+        self.with_read_section(|section| {
+            section
+                .source()
+                .address_map()
+                .to_physical(section.superblock().root_group_address())
+                .map(PhysicalAddress::get)
+        })
     }
 
     /// Returns the access properties this file was opened with.
@@ -1884,12 +1745,12 @@ impl FileInner {
     /// What this file's metadata cache has done, or `None` where the backend
     /// holds none.
     fn metadata_cache_stats(&self) -> Option<MetadataCacheStats> {
-        self.with_opened_source(|source| source.metadata_cache_stats())
+        self.with_read_section(|section| section.source().metadata_cache_stats())
     }
 
     /// Zero those counters, keeping the cached entries.
     fn reset_metadata_cache_stats(&self) {
-        self.with_opened_source(|source| source.reset_metadata_cache_stats());
+        self.with_read_section(|section| section.source().reset_metadata_cache_stats());
     }
 
     /// Returns a reference to the parsed superblock.
@@ -1931,10 +1792,9 @@ impl FileInner {
     /// relocated.
     pub fn file_size(&self) -> u64 {
         match &self.backend {
-            Backend::Edit(m) => m.with(|core| core.image().len()),
             #[cfg(feature = "fs")]
             Backend::Swmr(swmr) => swmr.refreshed_len(),
-            _ => self.source().len(),
+            _ => self.with_read_section(|section| section.source().len()),
         }
     }
 
@@ -1962,55 +1822,7 @@ impl FileInner {
     }
 
     fn parse_header(&self, address: u64) -> Result<ObjectHeader, FormatError> {
-        let access = self.access_mode();
-        match &self.backend {
-            Backend::InMemory(v) => hdf5_pure_metadata::__private::object_header::parse_with_base(
-                v.as_slice(),
-                access,
-                address.to_usize()?,
-                self.widths,
-                self.address_map().effective_base(),
-            ),
-            #[cfg(feature = "std")]
-            Backend::Streaming(s) => {
-                hdf5_pure_metadata::__private::object_header::parse_from_source(
-                    &SourceReader::new(s.as_ref()),
-                    access,
-                    address,
-                    self.widths,
-                    self.address_map().effective_base(),
-                )
-            }
-            #[cfg(not(feature = "std"))]
-            Backend::Streaming(s) => {
-                hdf5_pure_metadata::__private::object_header::parse_from_source(
-                    &SourceReader::new(s.as_source()),
-                    access,
-                    address,
-                    self.widths,
-                    self.address_map().effective_base(),
-                )
-            }
-            #[cfg(feature = "fs")]
-            Backend::Swmr(s) => s.retry_checksum_read(|source| {
-                hdf5_pure_metadata::__private::object_header::parse_from_source(
-                    &SourceReader::new(source),
-                    access,
-                    address,
-                    self.widths,
-                    self.address_map().effective_base(),
-                )
-            }),
-            Backend::Edit(m) => Self::with_engine(m, |s| {
-                hdf5_pure_metadata::__private::object_header::parse_from_source(
-                    &SourceReader::new(s),
-                    access,
-                    address,
-                    self.widths,
-                    self.address_map().effective_base(),
-                )
-            }),
-        }
+        self.try_with_read_section(|section| section.parse_header(address))
     }
 
     /// Resolves a base-relative object-header address to a [`Dataset`] or [`Group`].
@@ -2060,8 +1872,8 @@ impl FileInner {
         projection: group_v2::GroupEntryProjection,
     ) -> Result<Vec<GroupEntry>, Error> {
         let k = group_v1::group_leaf_node_k(&self.superblock);
-        self.try_with_opened_source(|source| {
-            let physical = source.physical_view();
+        self.try_with_read_section(|section| {
+            let physical = section.source().physical_view();
             match physical.resident() {
                 Some(bytes) => group_v2::resolve_group_entries_from_bytes(
                     bytes,
@@ -2109,9 +1921,9 @@ impl FileInner {
     /// inconsistent link metadata, or a compact group's nonempty Filter Pipeline message.
     /// Propagates source, address, and parsing errors.
     fn group_link_storage(&self, header: &ObjectHeader) -> Result<GroupLinkStorage, Error> {
-        let inspection = self.try_with_opened_source(|source| {
+        let inspection = self.try_with_read_section(|section| {
             group_v2::storage::inspect_group_links(
-                source.physical_view(),
+                section.source().physical_view(),
                 self.access_mode(),
                 header,
                 group_v1::group_leaf_node_k(&self.superblock),
@@ -2156,8 +1968,8 @@ impl FileInner {
     ) -> Result<ChildLookup, FormatError> {
         let k = group_v1::group_leaf_node_k(&self.superblock);
         let access = self.access_mode();
-        self.try_with_opened_source(|source| {
-            let physical = source.physical_view();
+        self.try_with_read_section(|section| {
+            let physical = section.source().physical_view();
             match physical.resident() {
                 Some(bytes) => group_v2::find_child_target_from_bytes(
                     bytes,
@@ -2173,14 +1985,9 @@ impl FileInner {
     }
 
     fn attr_value_of(&self, attr: &AttributeMessage) -> Result<AttrValue, Error> {
-        let (widths, base) = (self.widths, self.address_map());
-        match &self.backend {
-            Backend::Edit(m) => {
-                Self::with_engine(m, |s| types::attr_to_value(attr, s, widths, base))
-            }
-            _ => self
-                .retry_swmr_checksum(|| types::attr_to_value(attr, &self.source(), widths, base)),
-        }
+        self.try_with_read_section(|section| {
+            types::attr_to_value(attr, section.source(), self.widths, self.address_map())
+        })
     }
 
     fn attr_message_of(
@@ -2188,8 +1995,8 @@ impl FileInner {
         hdr: &ObjectHeader,
         name: &str,
     ) -> Result<Option<AttributeMessage>, Error> {
-        self.try_with_opened_source(|source| {
-            let physical = source.physical_view();
+        self.try_with_read_section(|section| {
+            let physical = section.source().physical_view();
             match physical.resident() {
                 Some(bytes) => attribute::find_attribute_from_bytes(
                     bytes.stored()?,
@@ -2218,16 +2025,15 @@ impl FileInner {
     /// Returns [`Error::AttributeDecode`] if decoding a supported value fails.
     /// Propagates errors from reading and parsing attribute metadata.
     fn attrs_of(&self, hdr: &ObjectHeader) -> Result<BTreeMap<String, AttrValue>, Error> {
-        let (widths, base) = (self.widths, self.address_map());
         let attr_msgs = self.attr_messages_of(hdr)?;
-        match &self.backend {
-            Backend::Edit(m) => {
-                Self::with_engine(m, |s| types::attrs_to_map(&attr_msgs, s, widths, base))
-            }
-            _ => self.retry_swmr_checksum(|| {
-                types::attrs_to_map(&attr_msgs, &self.source(), widths, base)
-            }),
-        }
+        self.try_with_read_section(|section| {
+            types::attrs_to_map(
+                &attr_msgs,
+                section.source(),
+                self.widths,
+                self.address_map(),
+            )
+        })
     }
 
     /// Returns the body of a header message, resolving a shared reference through the opened
@@ -2247,16 +2053,7 @@ impl FileInner {
         if !msg.flags.is_shared() {
             return Ok(ResolvedBody::Inline(body));
         }
-        let reference = body.decode::<SharedMessageRef>(self.widths)?;
-        let resolved = self.try_with_opened_source(|source| {
-            SourceResolver::with_resident(
-                source.physical_view(),
-                self.access_mode(),
-                self.sohm_table.as_deref(),
-            )?
-            .resolve(reference.value(), msg.msg_type)
-        })?;
-        Ok(ResolvedBody::Shared(resolved))
+        self.try_with_read_section(|section| section.message_body((msg, body)))
     }
 
     /// Returns the object-header address a *shared* header message refers to, as the message
@@ -2294,8 +2091,8 @@ impl FileInner {
         &self,
         hdr: &ObjectHeader,
     ) -> Result<Vec<hdf5_pure_format::__private::AttributeMessage>, Error> {
-        self.try_with_opened_source(|source| {
-            let physical = source.physical_view();
+        self.try_with_read_section(|section| {
+            let physical = section.source().physical_view();
             match physical.resident() {
                 Some(bytes) => attribute::extract_attributes_full_from_bytes(
                     bytes.stored()?,
@@ -2324,9 +2121,9 @@ impl FileInner {
         &self,
         header: &ObjectHeader,
     ) -> Result<AttributeReconstruction, Error> {
-        let stored = self.try_with_opened_source(|source| {
+        let stored = self.try_with_read_section(|section| {
             attribute::extract_stored_attributes(
-                source.physical_view(),
+                section.source().physical_view(),
                 self.access_mode(),
                 header,
                 self.sohm_table.as_deref(),
@@ -2341,8 +2138,8 @@ impl FileInner {
         spec: RawReadSpec<'_>,
         cache: &ChunkCache,
     ) -> Result<Vec<u8>, FormatError> {
-        self.try_with_opened_source(|source| {
-            let physical = source.physical_view();
+        self.try_with_read_section(|section| {
+            let physical = section.source().physical_view();
             match physical.resident() {
                 Some(bytes) => {
                     data_read::read_raw_data_cached(bytes.stored()?, spec, self.widths, cache)
@@ -2366,8 +2163,8 @@ impl FileInner {
         if region.is_whole() {
             return self.read_dataset_raw(region.spec(), cache);
         }
-        self.try_with_opened_source(|source| {
-            let physical = source.physical_view();
+        self.try_with_read_section(|section| {
+            let physical = section.source().physical_view();
             match physical.resident() {
                 Some(bytes) => {
                     read_region_framed(&bytes.stored()?, region, self.widths, cache, pass)
@@ -2585,7 +2382,7 @@ impl File {
     #[cfg(all(test, feature = "std"))]
     pub(crate) fn disk_bytes(&self) -> Result<Vec<u8>, Error> {
         self.inner
-            .query_engine(WriteEngine::disk_bytes)
+            .with_read_section(|section| section.engine().map(WriteEngine::disk_bytes))
             .ok_or(Error::ReadOnly)?
     }
 
@@ -3055,7 +2852,11 @@ impl File {
     ) -> Result<Dataset, Error> {
         let chunk_cache = properties.resolved_chunk_cache(self.inner.access_properties.chunk_cache);
         let path = ObjectPathBuf::parse(path);
-        match self.inner.staged_object(&path).map(|o| o.kind) {
+        match self
+            .inner
+            .with_read_section(|section| section.staged_object(&path))
+            .map(|o| o.kind)
+        {
             Some(StagedKind::Dataset) => {
                 return Ok(Dataset::pending(self.inner.clone(), chunk_cache, path));
             }
@@ -3097,7 +2898,11 @@ impl File {
     /// links, and [`FormatError::ExternalLinkUnsupported`] for an external target.
     pub fn group(&self, path: &str) -> Result<Group, Error> {
         let path = ObjectPathBuf::parse(path);
-        match self.inner.staged_object(&path).map(|o| o.kind) {
+        match self
+            .inner
+            .with_read_section(|section| section.staged_object(&path))
+            .map(|o| o.kind)
+        {
             Some(StagedKind::Group) => {
                 return Ok(Group::pending(self.inner.clone(), path));
             }
@@ -3535,8 +3340,8 @@ impl File {
                     "the end of file is below the stored base address".into(),
                 )
             })?;
-        Ok(Some(self.inner.try_with_opened_source(|source| {
-            PersistedFreeSections::read(source.physical_view(), stored_eof, &info)
+        Ok(Some(self.inner.try_with_read_section(|section| {
+            PersistedFreeSections::read(section.source().physical_view(), stored_eof, &info)
                 .map_err(Error::from)
         })?))
     }
@@ -3646,7 +3451,7 @@ impl File {
     /// the supplied source for accesses to this backend.
     #[cfg(test)]
     pub(crate) fn with_opened_source<R>(&self, f: impl FnOnce(&OpenedSource<'_>) -> R) -> R {
-        self.inner.with_opened_source(f)
+        self.inner.with_read_section(|section| f(section.source()))
     }
 
     /// Calls `f` with the original backend, image format, and current superblock, retrying SWMR
@@ -3662,9 +3467,10 @@ impl File {
     /// mismatch, or after [`SWMR_METADATA_READ_ATTEMPTS`] checksum mismatches on a SWMR backend.
     pub(crate) fn with_opened_source_and_superblock<R>(
         &self,
-        f: impl FnMut(&OpenedSource<'_>, &Superblock) -> Result<R, Error>,
+        mut f: impl FnMut(&OpenedSource<'_>, &Superblock) -> Result<R, Error>,
     ) -> Result<R, Error> {
-        self.inner.try_with_opened_source_and_superblock(f)
+        self.inner
+            .try_with_read_section(|section| f(section.source(), section.superblock()))
     }
 
     /// The access mode this file was opened under, which a cross-file copy passes
@@ -3749,8 +3555,8 @@ impl File {
     /// Reads attributes, reconstruction metadata, and effective Group Info at `header`.
     ///
     /// Consumes `parsed` under the source, address, and revision checks of [`ParsedHeader`].
-    /// For streaming sources, the reader retains Attribute, Attribute Info, and Group Info
-    /// messages during a fresh parse. Uses default Group Info when the message is absent.
+    /// A fresh parse retains only the Attribute, Attribute Info, and Group Info messages. Uses
+    /// default Group Info when the message is absent.
     ///
     /// # Errors
     ///
@@ -3765,15 +3571,11 @@ impl File {
             .map(|parsed| parsed.reuse(self, header))
             .transpose()?
             .flatten();
-        let header = match (parsed, self.inner.backend.positioned_source()) {
-            (Some(parsed), _) => parsed,
-            (None, Some(source)) => self.inner.retry_swmr_checksum(|| {
-                hdf5_pure_metadata::__private::object_header::parse_from_source_filtered(
-                    &SourceReader::new(source),
-                    self.inner.access_mode(),
+        let header = match parsed {
+            Some(parsed) => parsed,
+            None => self.inner.try_with_read_section(|section| {
+                section.parse_header_filtered(
                     header.get(),
-                    self.inner.widths,
-                    self.inner.address_map().effective_base(),
                     MessageFilter::Only(&mut |message_type, _| {
                         matches!(
                             message_type,
@@ -3784,7 +3586,6 @@ impl File {
                     }),
                 )
             })?,
-            (None, None) => self.inner.parse_header(header.get())?,
         };
         Ok((
             self.inner.reconstruction_attributes_of(&header)?,
@@ -4176,7 +3977,7 @@ pub struct Group {
     /// creation, and `None` for a handle opened onto a group in the file.
     ///
     /// It is what keeps such a handle from being retargeted at a different
-    /// object: see [`Standing`] and [`FileInner::staged_standing`].
+    /// object: see [`Standing`] and [`ReadSection::staged_standing`].
     staged_birth: Option<u64>,
 }
 
@@ -4233,7 +4034,7 @@ impl Group {
     /// path meaning whatever the file holds — see [`Standing`].
     fn pending(file: Shared<FileInner>, path: ObjectPathBuf) -> Self {
         Self {
-            staged_birth: file.staged_generation(),
+            staged_birth: file.with_read_section(|section| section.staged_generation()),
             file,
             state: HandleLock::new(None),
             path: Some(path),
@@ -4260,9 +4061,9 @@ impl Group {
                 return Ok(memo.address);
             }
         }
-        let at = self
-            .file
-            .locate_staged(self.path.as_ref(), memo, self.staged_birth)?;
+        let at = self.file.try_with_read_section(|section| {
+            section.locate_staged(self.path.as_ref(), memo, self.staged_birth)
+        })?;
         // An initial root handle takes its address from the superblock without reading a header.
         // Every other resolution is classified before it is memoized.
         let initial_root =
@@ -4780,7 +4581,11 @@ impl Group {
         let relative = ObjectPath::parse(path);
         let child = self.child_path(&relative);
         if let Some(child) = &child {
-            match self.file.staged_object(child).map(|o| o.kind) {
+            match self
+                .file
+                .with_read_section(|section| section.staged_object(child))
+                .map(|o| o.kind)
+            {
                 Some(StagedKind::Dataset) => {
                     return Ok(Dataset::pending(
                         self.file.clone(),
@@ -4827,7 +4632,11 @@ impl Group {
         let relative = ObjectPath::parse(path);
         let child = self.child_path(&relative);
         if let Some(child) = &child {
-            match self.file.staged_object(child).map(|o| o.kind) {
+            match self
+                .file
+                .with_read_section(|section| section.staged_object(child))
+                .map(|o| o.kind)
+            {
                 Some(StagedKind::Group) => {
                     return Ok(Group::pending(self.file.clone(), child.clone()));
                 }
@@ -5186,7 +4995,7 @@ impl Group {
     /// been withdrawn.
     ///
     /// Every read through such a handle already reports it: they resolve the
-    /// path, and [`FileInner::locate_staged`] is where that is decided. The
+    /// path, and [`ReadSection::locate_staged`] is where that is decided. The
     /// staging calls resolve nothing — they address the file by path — so this
     /// is where they ask the same question, and without it an edit staged
     /// through a withdrawn group would land under whatever the file holds at its
@@ -5198,7 +5007,10 @@ impl Group {
         let Some(path) = self.path.as_ref().filter(|_| self.staged_birth.is_some()) else {
             return Ok(());
         };
-        match self.file.staged_standing(path, self.staged_birth) {
+        match self
+            .file
+            .with_read_section(|section| section.staged_standing(path, self.staged_birth))
+        {
             Standing::Withdrawn => Err(Error::StagingWithdrawn(path.to_string())),
             Standing::Live | Standing::Pending => Ok(()),
         }
@@ -5286,7 +5098,9 @@ impl Group {
     /// it.
     fn children_and_staged(&self) -> Result<(Vec<GroupEntry>, StagedChildren), Error> {
         let staged = match self.path.as_ref() {
-            Some(path) => self.file.staged_children(path),
+            Some(path) => self
+                .file
+                .with_read_section(|section| section.staged_children(path)),
             // A group reached by object reference cannot name itself, so nothing
             // can have been staged under it by name either.
             None => Vec::new(),
@@ -5463,7 +5277,7 @@ pub struct Dataset {
     /// creation, and `None` for a handle opened onto a dataset in the file.
     ///
     /// It is what keeps such a handle from being retargeted at a different
-    /// object: see [`Standing`] and [`FileInner::staged_standing`].
+    /// object: see [`Standing`] and [`ReadSection::staged_standing`].
     staged_birth: Option<u64>,
 }
 
@@ -5595,7 +5409,7 @@ impl Dataset {
         path: ObjectPathBuf,
     ) -> Self {
         Self {
-            staged_birth: file.staged_generation(),
+            staged_birth: file.with_read_section(|section| section.staged_generation()),
             file,
             state: HandleLock::new(None),
             chunk_cache: Shared::new(ChunkCache::with_config(chunk_cache_config)),
@@ -5621,7 +5435,8 @@ impl Dataset {
         let Some(path) = self.path.as_ref() else {
             return Ok(None);
         };
-        self.file.staged_dataset_view(path, self.staged_birth)
+        self.file
+            .with_read_section(|section| section.staged_dataset_view(path, self.staged_birth))
     }
 
     /// Refuse an operation that needs this dataset's bytes while it is still
@@ -5655,9 +5470,9 @@ impl Dataset {
             Ok(state) => return Ok(state),
             Err(memo) => memo,
         };
-        let at = self
-            .file
-            .locate_staged(self.path.as_ref(), memo, self.staged_birth)?;
+        let at = self.file.try_with_read_section(|section| {
+            section.locate_staged(self.path.as_ref(), memo, self.staged_birth)
+        })?;
         let header = self.file.parse_header(at.address)?;
         // Checked *before* it is memoized. A header installed and then refused is
         // the answer every later call short-circuits on, so this handle would
@@ -7217,10 +7032,10 @@ the same commit to replace it",
         // already full would copy and evict with no later reader for either. The
         // cache ends up holding what a whole read would have left it — the
         // chunks reached first. See [`CachePass`].
-        self.file.try_with_opened_source(|source| {
+        self.file.try_with_read_section(|section| {
             let mut out = Vec::new();
             let pass = self.chunk_cache.begin_pass();
-            let indexes = source.physical_view().stored();
+            let indexes = section.source().physical_view().stored();
 
             let mut chunks = matches!(spec.storage(), RawReadStorage::Chunked { .. })
                 .then(|| ChunkRead::new(spec, self.file.widths, &self.chunk_cache, pass));
@@ -7488,10 +7303,10 @@ the same commit to replace it",
     /// Both limits are checked before any string payload is materialized.
     pub fn read_vlen_strings(&self, options: VlenStringReadOptions) -> Result<Vec<String>, Error> {
         let descriptors = self.read_vlen_string_descriptors(options)?;
-        Ok(self.file.try_with_source(|source| {
+        Ok(self.file.try_with_read_section(|section| {
             let mut strings = Vec::with_capacity(descriptors.len());
             global_heap::visit_descriptor_payloads(
-                &SourceReader::new(source),
+                &SourceReader::new(section.source()),
                 self.file.image_format(),
                 descriptors.as_slice(),
                 1,
@@ -7519,9 +7334,9 @@ the same commit to replace it",
         F: FnMut(&str),
     {
         let descriptors = self.read_vlen_string_descriptors(options)?;
-        self.file.try_with_source(|source| {
+        self.file.try_with_read_section(|section| {
             Ok(global_heap::visit_descriptor_payloads(
-                &SourceReader::new(source),
+                &SourceReader::new(section.source()),
                 self.file.image_format(),
                 descriptors.as_slice(),
                 1,
@@ -7542,10 +7357,10 @@ the same commit to replace it",
         options: VlenStringReadOptions,
     ) -> Result<Vec<data::VlByteObject>, Error> {
         let descriptors = self.read_vlen_string_descriptors(options)?;
-        Ok(self.file.try_with_source(|source| {
+        Ok(self.file.try_with_read_section(|section| {
             let mut objects = Vec::with_capacity(descriptors.len());
             global_heap::visit_descriptor_payloads(
-                &SourceReader::new(source),
+                &SourceReader::new(section.source()),
                 self.file.image_format(),
                 descriptors.as_slice(),
                 1,
@@ -7617,10 +7432,10 @@ the same commit to replace it",
         let raw = self.read_raw()?;
         let descriptors =
             CheckedVlDescriptors::parse(&raw, count, self.file.widths.offsets, options)?;
-        let objects = self.file.try_with_source(|source| {
+        let objects = self.file.try_with_read_section(|section| {
             let mut objects = Vec::with_capacity(descriptors.len());
             global_heap::visit_descriptor_payloads(
-                &SourceReader::new(source),
+                &SourceReader::new(section.source()),
                 self.file.image_format(),
                 descriptors.as_slice(),
                 element_size,
@@ -7666,9 +7481,9 @@ the same commit to replace it",
             self.read_raw()?
         };
         let extracted = data::extract_embedded_vl_descriptors(&raw, slots, n, options)?;
-        let objects = self.file.try_with_source(|source| {
+        let objects = self.file.try_with_read_section(|section| {
             let mut objects = Vec::with_capacity(extracted.offsets.len());
-            let reader = SourceReader::new(source);
+            let reader = SourceReader::new(section.source());
             let format = self.file.image_format();
             for slot in &extracted.slots {
                 global_heap::visit_descriptor_payloads(
@@ -7922,8 +7737,8 @@ the same commit to replace it",
         // The chunk index stores base-relative addresses, in its root and in every internal
         // node, so the walk runs over a view of the file framed at the base. Every address it
         // reports stays in that frame.
-        self.file.try_with_opened_source(|source| {
-            let indexes = source.physical_view().stored();
+        self.file.try_with_read_section(|section| {
+            let indexes = section.source().physical_view().stored();
             Ok(
                 hdf5_pure_metadata::__private::chunk_index::collect_chunks_for_layout(
                     &indexes,
@@ -8762,10 +8577,10 @@ the same commit to replace it",
             VlenStringReadOptions::default(),
         )?;
         self.file
-            .try_with_source(|source| -> Result<Vec<String>, Error> {
+            .try_with_read_section(|section| -> Result<Vec<String>, Error> {
                 let mut strings = Vec::with_capacity(descriptors.len());
                 global_heap::visit_descriptor_payloads(
-                    &SourceReader::new(source),
+                    &SourceReader::new(section.source()),
                     self.file.image_format(),
                     descriptors.as_slice(),
                     1,
@@ -8950,7 +8765,7 @@ pub trait FileExt {
 
 impl FileExt for File {
     fn borrow_opened_source<R>(&self, f: impl FnOnce(&OpenedSource<'_>) -> R) -> R {
-        self.inner.with_opened_source(f)
+        self.inner.with_read_section(|section| f(section.source()))
     }
 }
 

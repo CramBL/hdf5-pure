@@ -1,64 +1,179 @@
-//! [`FileInner`] methods that borrow the opened backend as an [`OpenedSource`].
+//! [`ReadSection`], one access to a file's opened backend, and the [`FileInner`] methods that
+//! lend one.
 
 use hdf5_pure_core::Superblock;
+use hdf5_pure_format::__private::AccessMode;
+use hdf5_pure_format::__private::BorrowedBody;
+use hdf5_pure_format::__private::FormatWidths;
+use hdf5_pure_format::__private::HeaderMessage;
+use hdf5_pure_format::__private::MessageFilter;
+use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::ObjectHeader;
+use hdf5_pure_format::__private::SharedMessageRef;
+use hdf5_pure_format::__private::SharedResolver;
+use hdf5_pure_format::__private::SohmTable;
 use hdf5_pure_metadata::__private::ImageFormat;
+use hdf5_pure_metadata::__private::group::v2 as group_v2;
+use hdf5_pure_metadata::__private::object_header;
+use hdf5_pure_metadata::__private::shared_message::ResolvedBody;
+use hdf5_pure_metadata::__private::shared_message::SourceResolver;
 
-use super::{Backend, FileInner};
+use super::{Backend, FileInner, Revisions};
+use crate::edit::WriteEngine;
+use crate::error::{Error, FormatError};
+use crate::object_path::ObjectPath;
 use crate::source::OpenedSource;
+use crate::source::OriginalSource;
+use crate::source::SourceReader;
+use crate::swmr_source::ChecksumMismatchError;
 
-impl FileInner {
-    /// Calls `f` with the original backend and the opened image's format and address map.
-    ///
-    /// Holds the write-engine lock for editable backends during the callback. The callback uses
-    /// the supplied source for accesses to this backend.
-    pub(super) fn with_opened_source<R>(&self, f: impl FnOnce(&OpenedSource<'_>) -> R) -> R {
-        self.with_opened_source_and_superblock(|source, _| f(source))
+pub(super) struct ReadSection<'a> {
+    source: OpenedSource<'a>,
+    superblock: &'a Superblock,
+    engine: Option<&'a WriteEngine>,
+    access_mode: AccessMode,
+    sohm_table: Option<&'a SohmTable>,
+    revisions: Revisions,
+}
+
+impl<'a> ReadSection<'a> {
+    pub(super) const fn source(&self) -> &OpenedSource<'a> {
+        &self.source
     }
 
-    /// Calls `f` with the file's original backend, image format, and current superblock.
-    ///
-    /// For an editable backend, locks the write engine during the callback and passes the
-    /// engine's current superblock. The callback uses the supplied source for accesses to this
-    /// backend.
-    pub(super) fn with_opened_source_and_superblock<R>(
-        &self,
-        f: impl FnOnce(&OpenedSource<'_>, &Superblock) -> R,
-    ) -> R {
-        match &self.backend {
-            Backend::InMemory(bytes) => f(
-                &OpenedSource::from_bytes(
-                    bytes.as_slice(),
-                    ImageFormat::new(self.widths, self.address_map()),
-                ),
-                &self.superblock,
+    pub(super) const fn superblock(&self) -> &'a Superblock {
+        self.superblock
+    }
+
+    pub(super) const fn engine(&self) -> Option<&'a WriteEngine> {
+        self.engine
+    }
+
+    pub(super) const fn revisions(&self) -> Revisions {
+        self.revisions
+    }
+
+    pub(super) fn widths(&self) -> FormatWidths {
+        self.source.format().widths()
+    }
+
+    pub(super) fn resolve_path(&self, path: &ObjectPath<'_>) -> Result<u64, Error> {
+        let physical = self.source.physical_view();
+        Ok(match physical.resident() {
+            Some(bytes) => group_v2::resolve_read_path_any_from_bytes(
+                bytes,
+                self.access_mode,
+                self.superblock,
+                self.widths(),
+                path,
             ),
-            #[cfg(feature = "std")]
-            Backend::Streaming(source) => f(
-                &OpenedSource::from_source(
-                    source.as_ref(),
-                    ImageFormat::new(self.widths, self.address_map()),
-                ),
-                &self.superblock,
-            ),
-            #[cfg(not(feature = "std"))]
-            Backend::Streaming(source) => f(
-                &OpenedSource::from_source(
-                    source.as_source(),
-                    ImageFormat::new(self.widths, self.address_map()),
-                ),
-                &self.superblock,
-            ),
-            #[cfg(feature = "fs")]
-            Backend::Swmr(source) => f(
-                &OpenedSource::from_source(
-                    source.as_ref(),
-                    ImageFormat::new(self.widths, self.address_map()),
-                ),
-                &self.superblock,
-            ),
-            Backend::Edit(engine) => {
-                engine.with(|engine| f(&engine.opened_source(), engine.superblock()))
+            None => {
+                group_v2::resolve_read_path_any(physical, self.access_mode, self.superblock, path)
             }
+        }?)
+    }
+
+    /// Parses the object header at the physical position `address`.
+    pub(super) fn parse_header(&self, address: u64) -> Result<ObjectHeader, FormatError> {
+        self.parse_header_filtered(address, MessageFilter::All)
+    }
+
+    pub(super) fn parse_header_filtered(
+        &self,
+        address: u64,
+        filter: MessageFilter<'_>,
+    ) -> Result<ObjectHeader, FormatError> {
+        let base = self.source.address_map().effective_base();
+        match self.source.resident_bytes() {
+            Some(bytes) => object_header::parse_filtered(
+                bytes,
+                self.access_mode,
+                address.to_usize()?,
+                self.widths(),
+                base,
+                filter,
+            ),
+            None => object_header::parse_from_source_filtered(
+                &SourceReader::new(self.source.source()),
+                self.access_mode,
+                address,
+                self.widths(),
+                base,
+                filter,
+            ),
+        }
+    }
+
+    pub(super) fn message_body<'m>(
+        &self,
+        (message, body): (&HeaderMessage, BorrowedBody<'m>),
+    ) -> Result<ResolvedBody<'m>, Error> {
+        if !message.flags.is_shared() {
+            return Ok(ResolvedBody::Inline(body));
+        }
+        let reference = body.decode::<SharedMessageRef>(self.widths())?;
+        let resolved = SourceResolver::with_resident(
+            self.source.physical_view(),
+            self.access_mode,
+            self.sohm_table,
+        )?
+        .resolve(reference.value(), message.msg_type)?;
+        Ok(ResolvedBody::Shared(resolved))
+    }
+}
+
+impl FileInner {
+    pub(super) fn with_read_section<R>(&self, f: impl FnOnce(&ReadSection<'_>) -> R) -> R {
+        let format = || ImageFormat::new(self.widths, self.address_map());
+        let source = match &self.backend {
+            Backend::InMemory(bytes) => OpenedSource::from_bytes(bytes.as_slice(), format()),
+            #[cfg(feature = "std")]
+            Backend::Streaming(source) => OpenedSource::from_source(source.as_ref(), format()),
+            #[cfg(not(feature = "std"))]
+            Backend::Streaming(source) => OpenedSource::from_source(source.as_source(), format()),
+            #[cfg(feature = "fs")]
+            Backend::Swmr(source) => OpenedSource::from_source(source.as_ref(), format()),
+            Backend::Edit(engine) => {
+                return engine.with(|engine| {
+                    f(
+                        &self.read_section(
+                            engine.opened_source(),
+                            engine.superblock(),
+                            Some(engine),
+                        ),
+                    )
+                });
+            }
+        };
+        f(&self.read_section(source, &self.superblock, None))
+    }
+
+    pub(super) fn try_with_read_section<R, E: ChecksumMismatchError>(
+        &self,
+        mut f: impl FnMut(&ReadSection<'_>) -> Result<R, E>,
+    ) -> Result<R, E> {
+        match &self.backend {
+            #[cfg(feature = "fs")]
+            Backend::Swmr(swmr) => swmr.retry_checksum_read(|_| self.with_read_section(&mut f)),
+            Backend::InMemory(_) | Backend::Streaming(_) | Backend::Edit(_) => {
+                self.with_read_section(&mut f)
+            }
+        }
+    }
+
+    fn read_section<'a>(
+        &'a self,
+        source: OpenedSource<'a>,
+        superblock: &'a Superblock,
+        engine: Option<&'a WriteEngine>,
+    ) -> ReadSection<'a> {
+        ReadSection {
+            source,
+            superblock,
+            engine,
+            access_mode: self.access_mode,
+            sohm_table: self.sohm_table.as_deref(),
+            revisions: self.revisions(),
         }
     }
 }
