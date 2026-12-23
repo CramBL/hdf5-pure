@@ -432,8 +432,8 @@ impl PreviousOpening {
             let message = SharedMessageTableMessage::decode_prefix(&body.data, file.widths.offsets)
                 .ok()?
                 .into_value();
-            file.with_opened_source(|source| {
-                OpeningMetadata::from_message(source.physical_view(), Ok(Some(message)))
+            file.with_read_section(|section| {
+                OpeningMetadata::from_message(section.source().physical_view(), Ok(Some(message)))
                     .into_table()
             })
         })();

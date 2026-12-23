@@ -333,7 +333,10 @@ fn reusable_sections_follow_commits_and_immediate_appends() {
 fn assert_current_file_space_metadata(file: &File) -> u64 {
     let bytes = file
         .inner
-        .with_source(|source| source.read_exact_at(0, usize::try_from(source.len()).unwrap()))
+        .with_read_section(|section| {
+            let source = section.source();
+            source.read_exact_at(0, usize::try_from(source.len()).unwrap())
+        })
         .unwrap();
     let snapshot = File::from_bytes(bytes).unwrap();
     assert_eq!(

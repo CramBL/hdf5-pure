@@ -4,6 +4,7 @@ use std::fs;
 use std::ops::Range;
 use std::path::Path;
 
+use hdf5_pure_core::Source;
 use test_util_hdf5::reader::ReadBackend;
 
 pub(in crate::reader) use test_util_hdf5::file_space::assert_eof_matches_physical_size;
@@ -32,9 +33,10 @@ pub(in crate::reader) fn open(path: &Path, backend: ReadBackend) -> Result<File,
 
 /// Accounts for a fixture's file image and live reusable sections.
 pub(crate) fn ownership(file: &File) -> Result<SpaceOwnership, Error> {
-    let image = file
-        .inner
-        .with_source(|source| source.read_exact_at(0, usize::try_from(source.len()).unwrap()))?;
+    let image = file.inner.with_read_section(|section| {
+        let source = section.source();
+        source.read_exact_at(0, usize::try_from(source.len()).unwrap())
+    })?;
     Ok(crate::edit::storage_snapshot(
         image,
         file.reusable_free_sections()?,
