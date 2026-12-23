@@ -66,8 +66,19 @@ cargo bench --locked --bench <target> -- --baseline before
 - An adjustment to the benchmark goes into the benchmark commit as a `fixup!`.
   Then record the baseline again.
 - Run both sides in the same session, with the same features and toolchain, on
-  an otherwise idle machine. Rerun a case that moves by more than a few percent
-  before trusting it.
+  an otherwise idle machine.
+- Before switching to the change, run the benchmark commit again with
+  `--baseline before`. The code is the same, so the difference it reports for a
+  case is that case's noise. If the noise is too large to show the effect you
+  are looking for, record the baseline again.
+- Pinning can save a long search when single-threaded cases stay noisy, above all
+  on a CPU with fast and slow cores (`lscpu -e=CPU,CORE,MAXMHZ`). Build with
+  `--no-run` first, then run both sides under `taskset -c <cpu>`, on the same fast
+  core and not core 0, which often handles interrupts and other system work. Do
+  not pin a benchmark that uses several threads or whose result depends on how
+  work is scheduled: it would measure something else. When unsure, do not pin.
+- Rerun a case that moves by more than its noise before trusting it. When it is
+  still in doubt, record both sides again.
 - Find which part of the change produces the gain, for example by reverting that
   part and measuring again.
 
