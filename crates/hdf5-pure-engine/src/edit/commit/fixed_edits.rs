@@ -2256,6 +2256,7 @@ impl WriteEngine {
         let base = self.context.address_map();
         let opened = self.opened_source();
         let inspection = AppendHeaderInspection::parse(original_region, widths)?;
+        inspection.require_partial_tail_index()?;
         let committed_dim0 = inspection.current_dim0();
         let mut current_dim = committed_dim0;
         let mut append_ids = Vec::with_capacity(appends.len());

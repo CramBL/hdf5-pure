@@ -1,5 +1,10 @@
-use hdf5_pure::{FileBuilder, UserblockSize};
+use std::fs;
+use std::path::Path;
+
+use hdf5_pure::{ChunkIndex, Error, File, FileBuilder, UserblockSize};
+use rstest::rstest;
 use test_util_hdf5::dataset::{self, AppendInteropFixture, Unlimited};
+use test_util_hdf5::numeric::ByteOrder;
 
 #[test]
 fn pure_creates_pure_appends_c_reads() {
@@ -114,4 +119,113 @@ fn large_paged_ea_append_c_reads() {
     let expected: Vec<i32> = (0..4096).collect();
     assert_eq!(dataset::read_pure::<i32>(&path, "d"), expected);
     assert_eq!(dataset::read_libhdf5::<i32>(&path, "d"), expected);
+}
+
+#[rstest]
+#[case::unfiltered(None)]
+#[case::deflate(Some(6))]
+fn btree_v1_partial_tail_rejects_staged_append_and_keeps_file_bytes(
+    #[case] deflate: Option<u8>,
+    #[values(3, 6)] current_len: i32,
+    #[values(1, 6)] appended_len: usize,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("d.h5");
+    let stored: Vec<i32> = (0..current_len).collect();
+    create_btree_v1_dataset(&path, &stored, deflate);
+    let before = fs::read(&path).unwrap();
+
+    let file = File::open_rw(&path).unwrap();
+    let mut dataset = file.dataset("d").unwrap();
+    assert_eq!(dataset.chunk_index().unwrap(), Some(ChunkIndex::BTreeV1));
+    dataset
+        .append_staged(|builder| {
+            builder.append(&vec![-1_i32; appended_len]);
+        })
+        .unwrap();
+    assert_btree_v1_partial_tail_unsupported(file.commit().unwrap_err());
+    assert_eq!(dataset.read::<i32>().unwrap(), stored);
+    drop(dataset);
+    file.close().unwrap();
+
+    assert!(fs::read(&path).unwrap() == before, "the file changed");
+}
+
+#[test]
+fn session_commits_overwrite_and_append_after_rejecting_btree_v1_partial_tail() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("d.h5");
+    create_btree_v1_dataset(&path, &[0, 1, 2, 3, 4, 5], None);
+
+    let file = File::open_rw(&path).unwrap();
+    let mut dataset = file.dataset("d").unwrap();
+    dataset
+        .append_staged(|builder| {
+            builder.append(&[-1_i32]);
+        })
+        .unwrap();
+    assert_btree_v1_partial_tail_unsupported(file.commit().unwrap_err());
+
+    dataset.write(&[10_i32, 11, 12, 13, 14, 15]).unwrap();
+    dataset
+        .append_staged(|builder| {
+            builder.append(&[16_i32, 17, 18]);
+        })
+        .unwrap();
+    file.commit().unwrap();
+    drop(dataset);
+    file.close().unwrap();
+
+    let expected: Vec<i32> = (10..19).collect();
+    assert_eq!(dataset::read_pure::<i32>(&path, "d"), expected);
+    assert_eq!(dataset::read_libhdf5::<i32>(&path, "d"), expected);
+}
+
+#[test]
+fn overwrite_after_staged_append_replaces_btree_v1_partial_tail() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("d.h5");
+    create_btree_v1_dataset(&path, &[0, 1, 2, 3, 4, 5], None);
+
+    let file = File::open_rw(&path).unwrap();
+    let mut dataset = file.dataset("d").unwrap();
+    dataset
+        .append_staged(|builder| {
+            builder.append(&[6_i32, 7, 8]);
+        })
+        .unwrap();
+    let expected: Vec<i32> = (10..19).collect();
+    dataset.write(&expected).unwrap();
+    file.commit().unwrap();
+    drop(dataset);
+    file.close().unwrap();
+
+    assert_eq!(dataset::read_pure::<i32>(&path, "d"), expected);
+    assert_eq!(dataset::read_libhdf5::<i32>(&path, "d"), expected);
+}
+
+fn create_btree_v1_dataset(path: &Path, values: &[i32], deflate: Option<u8>) {
+    let file = libhdf5::File::create(path).unwrap();
+    let mut builder = file
+        .new_dataset_builder()
+        .empty_as(ByteOrder::LittleEndian.i32_datatype())
+        .shape((values.len()..,))
+        .chunk([4]);
+    if let Some(level) = deflate {
+        builder = builder.deflate(level);
+    }
+    builder.create("d").unwrap().write(values).unwrap();
+    file.close().unwrap();
+}
+
+#[track_caller]
+fn assert_btree_v1_partial_tail_unsupported(error: Error) {
+    let Error::AppendUnsupported(reason) = error else {
+        panic!("expected AppendUnsupported, got {error:?}");
+    };
+    assert_eq!(
+        reason,
+        "append to a partly filled last chunk requires a single-chunk, Fixed Array, or \
+         Extensible Array index"
+    );
 }
