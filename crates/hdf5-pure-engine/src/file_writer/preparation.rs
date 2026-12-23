@@ -113,8 +113,10 @@ impl PreparedDataset {
     /// [`FormatError::FillValueDatatypeMismatch`] if the fill's storage encoding is incompatible
     /// with the dataset datatype. With the `provenance` feature, returns
     /// [`FormatError::DatasetProvenanceRequiresData`] for a content hash on a nonempty unallocated
-    /// dataset. Propagates name, datatype, fill encoding, storage source, chunk geometry, filter
-    /// option, and attribute preparation errors.
+    /// dataset. Returns [`FormatError::DatasetRawDataDatatypeUnsupported`] for element bytes
+    /// without staged heap references under a datatype that contains variable-length data.
+    /// Propagates name, datatype, fill encoding, storage source, chunk geometry, filter option,
+    /// and attribute preparation errors.
     pub(super) fn prepare(
         db: DatasetBuilder,
         attr_heap: &mut SharedHeapCollections,

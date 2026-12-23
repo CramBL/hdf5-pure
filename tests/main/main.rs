@@ -107,6 +107,7 @@ mod partial_lossy_append;
 mod partial_read;
 mod provenance_verify;
 mod public_api_surface;
+mod raw_variable_length_data;
 mod read_write_opens;
 mod repack;
 mod repack_attribute_policy;
