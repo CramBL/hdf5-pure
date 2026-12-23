@@ -1073,10 +1073,9 @@ struct FileInner {
     /// file's bytes, counted so an owned [`Dataset`] handle can tell that the
     /// object header it parsed no longer says what the file says.
     ///
-    /// Advanced by every operation that reaches the write engine; see
-    /// [`FileInner::with_engine_mut`], which is the only thing that advances
-    /// either counter. Never advances for a read-only or streaming file, whose
-    /// bytes cannot move under a handle at all.
+    /// [`FileInner::with_engine_mut`] advances it for every operation that can
+    /// change the file, and `File::refresh` advances it for a SWMR reader. It
+    /// stays at zero for other read-only files.
     content_revision: RevisionCounter,
     /// How many times a write session has been given the chance to *move* an
     /// object header, which is the narrower question of whether an address a
@@ -1292,7 +1291,7 @@ impl FileInner {
         }
     }
 
-    /// Runs an operation against the editing session and updates handle revisions.
+    /// Runs an operation against the editing session and updates handle revisions under one lock.
     ///
     /// The caller passes the expected effect as `change`. If the engine adopts a different root,
     /// the editor records [`Change::Relocating`] even when the caller passed [`Change::Nothing`].
@@ -1313,21 +1312,22 @@ impl FileInner {
             return Err(Error::ReadOnly);
         };
         self.check_mutable(matches!(change, Change::Relocating))?;
-        let (out, change) = m.with_mut(|engine| {
+        m.with_mut(|engine| {
             let root = engine.superblock().root_group_address();
             let out = f(engine);
-            let change = if root == engine.superblock().root_group_address() {
+            self.note(if root == engine.superblock().root_group_address() {
                 change
             } else {
                 Change::Relocating
-            };
-            (out, change)
-        });
-        self.note(change);
-        out
+            });
+            out
+        })
     }
 
     /// Record that an operation of kind `change` has run against this file.
+    ///
+    /// The caller holds the session lock, so the revisions read under that lock match the file's
+    /// bytes.
     ///
     /// The address counter moves *first*, against [`revisions`](Self::revisions)
     /// reading it second. A reader that sees the new content revision has
@@ -1348,8 +1348,8 @@ impl FileInner {
     }
 
     /// How many times a write session has been given the chance to change this
-    /// file's bytes. A [`Dataset`] handle whose header was parsed at this value
-    /// still holds what the file holds.
+    /// file's bytes. Under the session lock, a [`Dataset`] header parsed at this
+    /// value matches the file.
     fn content_revision(&self) -> u64 {
         self.content_revision.load()
     }
@@ -3436,11 +3436,11 @@ impl File {
         path: ObjectPathBuf,
         parsed: Option<ParsedHeader>,
     ) -> Result<Dataset, Error> {
+        let at = self.inner.revisions().at(header.get());
         let parsed = self.header_at(header, parsed)?;
         if ObjectClass::from(&parsed) != ObjectClass::Dataset {
             return Err(Error::NotADataset(path.to_string()));
         }
-        let at = self.inner.revisions().at(header.get());
         let chunk_cache = DatasetAccessProperties::new()
             .resolved_chunk_cache(self.inner.access_properties.chunk_cache);
         Ok(Dataset::new(
