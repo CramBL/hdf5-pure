@@ -6394,7 +6394,9 @@ impl Dataset {
     /// Stages an append to this dataset for publication by [`File::commit`].
     ///
     /// Rebuilds the chunk index on commit, including indexes whose storage is unallocated.
-    /// Supports single-chunk, Fixed Array, and Extensible Array indexes.
+    /// Supports single-chunk, Fixed Array, Extensible Array, and version 1 B-tree indexes. With a
+    /// version 1 B-tree, the committed length must be a multiple of the chunk length unless the
+    /// same commit also overwrites the dataset.
     /// An append that grows a partial tail stored under lossy filters (ZFP or float D-scale
     /// scale-offset) is rejected before any changes are staged. Use
     /// [`append_staged_with_options`](Self::append_staged_with_options) to permit it. Under

@@ -2228,6 +2228,17 @@ impl<'a> AppendHeaderInspection<'a> {
         Ok((kept_chunks, partial_tail))
     }
 
+    /// Rejects a partly filled last chunk under a version 1 B-tree index.
+    pub(super) fn require_partial_tail_index(&self) -> Result<(), Error> {
+        if self.uses_v1_btree() && self.current_dim0() % self.chunk_elems() != 0 {
+            return Err(Error::AppendUnsupported(
+                "append to a partly filled last chunk requires a single-chunk, Fixed Array, or \
+                 Extensible Array index",
+            ));
+        }
+        Ok(())
+    }
+
     pub(super) fn require_partial_tail_allowed(
         &self,
         current_dim: u64,

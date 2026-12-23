@@ -51,10 +51,12 @@ pub enum Error {
     /// The dataset or appended values are unsupported by
     /// `Dataset::append_staged`.
     ///
-    /// A committed dataset must be rank 1, chunked, and indexed by a single chunk, Fixed Array, or
-    /// Extensible Array. Appended values must fit the maximum first dimension. Unsupported
-    /// filters, incompatible element datatypes, sparse chunk grids, and shared hard links can
-    /// also cause this error. The payload is a human-readable reason.
+    /// A committed dataset must be rank 1, chunked, and indexed by a single chunk, Fixed Array,
+    /// Extensible Array, or version 1 B-tree. With a version 1 B-tree, the committed length must
+    /// also be a multiple of the chunk length unless the same commit overwrites the dataset.
+    /// Appended values must fit the maximum first dimension. Unsupported filters, incompatible
+    /// element datatypes, and sparse chunk grids can also cause this error. The payload is a
+    /// human-readable reason.
     AppendUnsupported(&'static str),
     /// The attribute's datatype has no [`AttrValue`](hdf5_pure_core::AttrValue) representation.
     ///
