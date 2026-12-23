@@ -455,9 +455,9 @@ impl File {
     /// Returns [`Error::EditUnsupported`] for unsupported file layouts.
     /// Returns [`Error::Format`] for malformed File Space Info or invalid address arithmetic,
     /// and [`Error::InvalidSpaceOwnershipExtent`] for invalid allocation extents.
-    /// Returns [`Error::FileLocked`] if the file is locked by another process,
-    /// [`Error::FileMarkedInUse`] if its status flags indicate a writer, and [`Error::Io`]
-    /// if opening or reading fails.
+    /// Returns [`Error::FileLocked`] if another process, or a handle still open in this one,
+    /// holds the lock, [`Error::FileMarkedInUse`] if the file's status flags indicate a writer,
+    /// and [`Error::Io`] if opening or reading fails.
     ///
     /// # Examples
     ///

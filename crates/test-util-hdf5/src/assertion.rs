@@ -59,7 +59,7 @@ pub fn file_locked(error: Error, path: &Path) {
     assert_eq!(
         actual,
         format!(
-            "{}: file is already locked by another process. If a previous writer crashed, the OS lock is released automatically (try again); leftover on-disk status flags can be cleared with File::clear_status_flags. Set HDF5_USE_FILE_LOCKING=FALSE or pass FileLocking::Disabled to bypass locking.",
+            "{}: file is already locked by another process, or by a handle still open in this one. If a previous writer crashed, the OS lock is released automatically (try again); leftover on-disk status flags can be cleared with File::clear_status_flags. Set HDF5_USE_FILE_LOCKING=FALSE or pass FileLocking::Disabled to bypass locking.",
             path.display()
         )
     );
