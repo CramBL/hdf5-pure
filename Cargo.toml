@@ -81,7 +81,7 @@ insta = { version = "1.49", default-features = false }
 mimalloc = "0.1"
 ndarray = ">=0.16, <0.18"
 proptest = "1"
-rstest = "0.27"
+rstest = "0.29"
 sha2 = { version = "0.11", default-features = false }
 tempfile = "3"
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
