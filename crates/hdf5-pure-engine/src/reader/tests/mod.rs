@@ -10,6 +10,7 @@ use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::SuperblockVersion;
+use hdf5_pure_data::__private::{FillPattern, RawReadSpec};
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::ChunkedLayoutFlags;
 use hdf5_pure_format::__private::Encode;
@@ -31,7 +32,9 @@ use crate::source::PhysicalBytes;
 use crate::writer::FileBuilderExt;
 
 mod commit_reads;
+mod concurrent_edits;
 mod opening;
+mod shared_fill_value;
 mod storage;
 mod swmr_refresh;
 
@@ -1407,7 +1410,7 @@ fn typed_sweeps_load_the_index_once_and_respect_cache_retention(#[case] config: 
             .with_metadata_cache(MetadataCacheConfig::disabled()),
     );
     let dataset = file.dataset("d").unwrap();
-    let layout = dataset.read_layout().unwrap();
+    let layout = dataset.data_layout().unwrap();
     let dataspace = dataset.dataspace().unwrap();
     let rows = typed_window_rows(&layout, &dataspace, NonZeroUsize::new(8).unwrap())
         .unwrap()

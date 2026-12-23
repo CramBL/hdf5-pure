@@ -46,21 +46,16 @@ use hdf5_pure_core::UserblockSize;
 use hdf5_pure_core::VariableLengthType;
 use hdf5_pure_core::VlenStringReadOptions;
 use hdf5_pure_data::__private as read_execution;
-use hdf5_pure_data::__private::FillPattern;
 use hdf5_pure_data::__private::NumericDecoder;
 use hdf5_pure_data::__private::NumericReadTarget;
-use hdf5_pure_data::__private::RawReadSpec;
-use hdf5_pure_data::__private::RawReadStorage;
 use hdf5_pure_data::__private::ReadRegion;
 use hdf5_pure_data::__private::RegionReadPlan;
 use hdf5_pure_data::__private::RegionRequest;
-use hdf5_pure_data::__private::{self as data, CheckedVlDescriptors, ElementDecoder};
+use hdf5_pure_data::__private::{self as data, ElementDecoder};
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::DataLayout;
-use hdf5_pure_format::__private::DataLayoutBody;
-use hdf5_pure_format::__private::DataspaceRecord;
 use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::FillValueMessage;
 use hdf5_pure_format::__private::FillValueView;
@@ -75,8 +70,6 @@ use hdf5_pure_format::__private::Narrow;
 use hdf5_pure_format::__private::ObjectClass;
 use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::SharedMessageRef;
-use hdf5_pure_format::__private::VariableLengthDescriptor;
-use hdf5_pure_format::__private::read;
 #[cfg(feature = "fs")]
 use hdf5_pure_fs::__private::FileIdentity;
 use hdf5_pure_metadata::__private::AddressMap;
@@ -88,7 +81,6 @@ use hdf5_pure_metadata::__private::OpeningMetadata;
 use hdf5_pure_metadata::__private::SharedTableSummary;
 use hdf5_pure_metadata::__private::attribute;
 use hdf5_pure_metadata::__private::chunk_index::ChunkFiltering;
-use hdf5_pure_metadata::__private::global_heap;
 use hdf5_pure_metadata::__private::group::v1 as group_v1;
 use hdf5_pure_metadata::__private::group::v1::GroupEntry;
 use hdf5_pure_metadata::__private::group::v2 as group_v2;
@@ -100,13 +92,13 @@ use hdf5_pure_metadata::__private::shared_message::ResolvedBody;
 use hdf5_pure_metadata::__private::superblock;
 use hdf5_pure_metadata::__private::superblock::LocatedSuperblock;
 
-#[cfg(doc)]
+use self::dataset_reader::ElementRead;
+use self::header_messages::HeaderMessages;
 use self::read_section::ReadSection;
 use self::sync::{ClosedFlag, HandleLock, RevisionCounter, SessionLock, Shared};
 use crate::LinkPhaseChange;
 use crate::appender::{BufferedAppender, OwnedBufferedAppender};
 use crate::chunk_cache::{CachePass, ChunkCache, ChunkCacheConfig, ChunkCacheStats};
-use crate::chunked_read::ChunkRead;
 use crate::chunked_write::{PartialEdgeFiltering, PartialEdgeFilteringExt};
 use crate::data_read;
 use crate::edit::AppendBuilder;
@@ -165,8 +157,10 @@ use crate::types;
 )]
 use crate::types::DType;
 
+mod dataset_reader;
 #[cfg(feature = "fs")]
 mod fs;
+mod header_messages;
 mod parsed_header;
 mod read_section;
 mod sync;
@@ -175,6 +169,8 @@ mod sync;
 pub use self::fs::is_hdf5;
 pub(crate) use parsed_header::ParsedHeader;
 
+#[cfg(all(test, feature = "fs"))]
+mod session_observer;
 #[cfg(all(test, feature = "fs"))]
 pub(crate) mod test_util;
 
@@ -1626,20 +1622,6 @@ impl FileInner {
         LibVer::from_superblock_version(self.superblock.version())
     }
 
-    /// Parses the datatype of the Datatype message in `header`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::MissingMessage`] if `header` has no Datatype message, and [`Error::Format`]
-    /// if the message does not parse.
-    fn header_datatype(&self, header: &ObjectHeader) -> Result<read::Datatype, Error> {
-        Ok(self
-            .message_body(find_message_body(header, MessageType::DATATYPE)?)?
-            .as_body()
-            .decode::<read::Datatype>(())?
-            .into_value())
-    }
-
     fn parse_header(&self, address: u64) -> Result<ObjectHeader, FormatError> {
         self.try_with_read_section(|section| section.parse_header(address))
     }
@@ -1855,26 +1837,6 @@ impl FileInner {
         })
     }
 
-    /// Returns the body of a header message, resolving a shared reference through the opened
-    /// source.
-    ///
-    /// Borrows an inline body, and for a shared reference returns an owned body with the origin of
-    /// its target: a record in another object header, or an exact object in the shared-message
-    /// heap.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Format`] if the reference or target message cannot be read.
-    fn message_body<'m>(
-        &self,
-        (msg, body): (&HeaderMessage, BorrowedBody<'m>),
-    ) -> Result<ResolvedBody<'m>, Error> {
-        if !msg.flags.is_shared() {
-            return Ok(ResolvedBody::Inline(body));
-        }
-        self.try_with_read_section(|section| section.message_body((msg, body)))
-    }
-
     /// Returns the object-header address a *shared* header message refers to, as the message
     /// stores it, or `None` if the message stores its content inline or refers to the
     /// shared-message heap.
@@ -1950,47 +1912,21 @@ impl FileInner {
         })?;
         AttributeReconstruction::new(header, stored, self.widths.offsets)
     }
+}
 
-    /// Read a dataset's raw bytes for the given layout, dispatching on the backend.
-    fn read_dataset_raw(
-        &self,
-        spec: RawReadSpec<'_>,
-        cache: &ChunkCache,
-    ) -> Result<Vec<u8>, FormatError> {
-        self.try_with_read_section(|section| {
-            let physical = section.source().physical_view();
-            match physical.resident() {
-                Some(bytes) => {
-                    data_read::read_raw_data_cached(bytes.stored()?, spec, self.widths, cache)
-                }
-                None => data_read::read_raw_data_cached_from_source(
-                    &physical.stored(),
-                    spec,
-                    self.widths,
-                    cache,
-                ),
-            }
-        })
+impl HeaderMessages for FileInner {
+    fn format_widths(&self) -> FormatWidths {
+        self.widths
     }
 
-    fn read_dataset_region(
+    fn message_body<'m>(
         &self,
-        region: &ReadRegion<'_>,
-        cache: &ChunkCache,
-        pass: CachePass,
-    ) -> Result<Vec<u8>, FormatError> {
-        if region.is_whole() {
-            return self.read_dataset_raw(region.spec(), cache);
+        (msg, body): (&HeaderMessage, BorrowedBody<'m>),
+    ) -> Result<ResolvedBody<'m>, Error> {
+        if !msg.flags.is_shared() {
+            return Ok(ResolvedBody::Inline(body));
         }
-        self.try_with_read_section(|section| {
-            let physical = section.source().physical_view();
-            match physical.resident() {
-                Some(bytes) => {
-                    read_region_framed(&bytes.stored()?, region, self.widths, cache, pass)
-                }
-                None => read_region_framed(&physical.stored(), region, self.widths, cache, pass),
-            }
-        })
+        self.try_with_read_section(|section| section.message_body((msg, body)))
     }
 }
 
@@ -3468,7 +3404,7 @@ impl File {
     ) -> Result<Datatype, Error> {
         Ok(self
             .inner
-            .header_datatype(&self.header_at(header, parsed)?)?
+            .datatype(&self.header_at(header, parsed)?)?
             .into_datatype())
     }
 
@@ -4098,7 +4034,7 @@ impl Group {
     pub fn named_datatype(&self, path: &str) -> Result<Datatype, Error> {
         Ok(self
             .file
-            .header_datatype(&self.named_datatype_header(path)?)?
+            .datatype(&self.named_datatype_header(path)?)?
             .into_datatype())
     }
 
@@ -4989,16 +4925,7 @@ impl DatasetFilterPipelineSource<'_> {
     pub(crate) fn read(
         &self,
     ) -> Result<Option<(FilterPipeline, RetainedFilterPipeline<'_>)>, Error> {
-        let Some(entry) = self
-            .state
-            .header
-            .message_bodies()
-            .find(|(message, _)| message.msg_type == MessageType::FILTER_PIPELINE)
-        else {
-            return Ok(None);
-        };
-        let body = self.file.message_body(entry)?;
-        Ok(Some(RetainedFilterPipeline::from_resolved(body)?))
+        self.file.filter_pipeline(&self.state.header)
     }
 }
 
@@ -5251,11 +5178,18 @@ impl Dataset {
         if self.state.read_with(Option::is_some) {
             return Ok(None);
         }
+        self.file
+            .with_read_section(|section| self.staged_meta_in(section))
+    }
+
+    fn staged_meta_in(&self, section: &ReadSection<'_>) -> Result<Option<StagedMeta>, Error> {
+        if self.state.read_with(Option::is_some) {
+            return Ok(None);
+        }
         let Some(path) = self.path.as_ref() else {
             return Ok(None);
         };
-        self.file
-            .with_read_section(|section| section.staged_dataset_view(path, self.staged_birth))
+        section.staged_dataset_view(path, self.staged_birth)
     }
 
     /// Refuse an operation that needs this dataset's bytes while it is still
@@ -5280,19 +5214,33 @@ impl Dataset {
     /// [`Error::NotCommitted`]. A path that now names something other than a
     /// dataset is [`Error::NotADataset`], the error opening it afresh reports.
     fn resolved(&self) -> Result<Shared<DatasetState>, Error> {
-        let live = self.file.content_revision();
-        let memo = match self.state.read_with(|state| match state.as_ref() {
-            Some(state) if state.at.content_revision == live => Ok(Shared::clone(state)),
-            Some(state) => Err(Some(state.at)),
-            None => Err(None),
-        }) {
-            Ok(state) => return Ok(state),
-            Err(memo) => memo,
-        };
-        let at = self.file.try_with_read_section(|section| {
-            section.locate_staged(self.path.as_ref(), memo, self.staged_birth)
-        })?;
-        let header = self.file.parse_header(at.address)?;
+        match self.current_state(self.file.content_revision()) {
+            Some(state) => Ok(state),
+            None => self
+                .file
+                .try_with_read_section(|section| self.resolve_in(section)),
+        }
+    }
+
+    fn current_state(&self, content_revision: u64) -> Option<Shared<DatasetState>> {
+        self.state.read_with(|state| {
+            state
+                .as_ref()
+                .filter(|state| state.at.content_revision == content_revision)
+                .map(Shared::clone)
+        })
+    }
+
+    /// Returns the memoized header if it is current in `section`, and parses the header otherwise.
+    fn resolve_in(&self, section: &ReadSection<'_>) -> Result<Shared<DatasetState>, Error> {
+        if let Some(state) = self.current_state(section.revisions().content) {
+            return Ok(state);
+        }
+        let memo = self
+            .state
+            .read_with(|state| state.as_ref().map(|state| state.at));
+        let at = section.locate_staged(self.path.as_ref(), memo, self.staged_birth)?;
+        let header = section.parse_header(at.address)?;
         // Checked *before* it is memoized. A header installed and then refused is
         // the answer every later call short-circuits on, so this handle would
         // report `NotADataset` once and then serve the other object's header —
@@ -6636,7 +6584,7 @@ the same commit to replace it",
             hdf5_pure_format::__private::stored_element_size(&meta.datatype, width)?
         } else {
             self.file
-                .header_datatype(&self.resolved()?.header)?
+                .datatype(&self.resolved()?.header)?
                 .element_size_at(width)?
         };
         Ok(u64::from(size.get()))
@@ -6692,19 +6640,7 @@ the same commit to replace it",
     ///
     /// Returns [`Error::Format`] if the Fill Value message is malformed.
     pub(crate) fn fill_value_message(&self) -> Result<Option<FillValueMessage>, Error> {
-        let state = self.resolved()?;
-        let Ok(entry) = find_message_body(&state.header, MessageType::FILL_VALUE)
-            .or_else(|_| find_message_body(&state.header, MessageType::FILL_VALUE_OLD))
-        else {
-            return Ok(None);
-        };
-        let msg_type = entry.0.msg_type;
-        let body = self.file.message_body(entry)?;
-        let view = body
-            .as_body()
-            .decode::<FillValueView<'_>>(msg_type)?
-            .into_value();
-        Ok(Some(view.to_owned()))
+        self.file.fill_value(&self.resolved()?.header)
     }
 
     /// Returns the raw bytes of the dataset's user-defined fill value, or `None`
@@ -6758,146 +6694,16 @@ the same commit to replace it",
     ///
     /// Panics if the output capacity of a single-window read exceeds [`isize::MAX`] bytes.
     pub(crate) fn read_whole_decoded<T, D: ElementDecoder<T>>(&self) -> Result<Vec<T>, Error> {
-        let dt = self.datatype()?;
-        let ds = self.dataspace()?;
-        let dl = self.read_layout()?;
-        let pipeline = self.filter_pipeline_parsed()?;
-        // See `read_raw`: an unparseable fill value message is carried into the
-        // read rather than failing it up front.
-        let elem_size =
-            hdf5_pure_format::__private::stored_element_size_usize(&dt, self.file.widths.offsets)?;
-        let fill_msg = self.fill_value_message();
-        let fill = FillPattern::from_message_result(&fill_msg, elem_size);
-        let spec = RawReadSpec::parse_with_offset_width(
-            &dl,
-            &ds,
-            &dt,
-            pipeline.as_ref(),
-            fill,
-            self.file.widths.offsets,
-        )?;
-
-        // A window is cut by the *stored* element width, while a decoder slices
-        // what it is handed by the width of the type it decodes — the base type,
-        // for an enumeration. Those are the same width for every valid file, an
-        // enumeration's size being its base's. A crafted file where they differ
-        // must not get one verdict from a sweep and another from a whole read, so
-        // it is read whole.
-        let decoded_width = D::decoded_width(&dt);
-
-        let n0 = ds.dimensions().first().copied().unwrap_or(1);
-        let rows = typed_window_rows(&dl, &ds, elem_size)?.get();
-        if n0 <= rows || decoded_width != spec.element_size()?.get() {
-            // No reservation here: the decoder sizes the output from the bytes it
-            // was handed, which is exact.
-            let mut out = Vec::new();
-            let raw = self.file.read_dataset_raw(spec, &self.chunk_cache)?;
-            D::parse_decoder(&dt)?.append_values(&raw, &mut out)?;
-            return Ok(out);
-        }
-
-        let values = ds.element_count()?.to_usize()?;
-        self.read_row_band_decoded::<T, D>(spec, &dt, 0, n0, rows, values)
+        self.with_reader(|reader| reader.read_decoded::<T, D>())?
+            .into_values::<D>()
     }
 
     pub(crate) fn read_selection_decoded<T, D: ElementDecoder<T>>(
         &self,
         request: RegionRequest<'_>,
     ) -> Result<Vec<T>, Error> {
-        let dt = self.datatype()?;
-        let ds = self.dataspace()?;
-        let dl = self.read_layout()?;
-        let pipeline = self.filter_pipeline_parsed()?;
-        let elem_size =
-            hdf5_pure_format::__private::stored_element_size_usize(&dt, self.file.widths.offsets)?;
-        let fill_msg = self.fill_value_message();
-        let fill = FillPattern::from_message_result(&fill_msg, elem_size);
-        let spec = RawReadSpec::parse_with_offset_width(
-            &dl,
-            &ds,
-            &dt,
-            pipeline.as_ref(),
-            fill,
-            self.file.widths.offsets,
-        )?;
-        let region = request.parse(spec)?;
-        let decoded_width = D::decoded_width(&dt);
-        if let Some((start_row, end_row)) = region.row_span() {
-            let row_count = end_row - start_row;
-            let rows = typed_window_rows(&dl, &ds, elem_size)?.get();
-            if row_count > rows && decoded_width == spec.element_size()?.get() {
-                let values = region.byte_len() / elem_size;
-                return self
-                    .read_row_band_decoded::<T, D>(spec, &dt, start_row, end_row, rows, values);
-            }
-        }
-        let raw = self
-            .file
-            .read_dataset_region(&region, &self.chunk_cache, CachePass::LRU)?;
-        Ok(D::parse_decoder(&dt)?.decode_values(&raw)?)
-    }
-
-    fn read_row_band_decoded<T, D: ElementDecoder<T>>(
-        &self,
-        spec: RawReadSpec<'_>,
-        dt: &Datatype,
-        start_row: u64,
-        end_row: u64,
-        rows: u64,
-        values: usize,
-    ) -> Result<Vec<T>, Error> {
-        // One pass for the whole sweep, not one per window: the sweep visits each
-        // chunk exactly once, so a window that offered its chunks to a cache
-        // already full would copy and evict with no later reader for either. The
-        // cache ends up holding what a whole read would have left it — the
-        // chunks reached first. See [`CachePass`].
-        self.file.try_with_read_section(|section| {
-            let mut out = Vec::new();
-            let pass = self.chunk_cache.begin_pass();
-            let indexes = section.source().physical_view().stored();
-
-            let mut chunks = matches!(spec.storage(), RawReadStorage::Chunked { .. })
-                .then(|| ChunkRead::new(spec, self.file.widths, &self.chunk_cache, pass));
-            let mut read_rows = |start, count| match &mut chunks {
-                Some(chunks) => chunks.read_rows(&indexes, start, count),
-                None => {
-                    let region = ReadRegion::rows(spec, start, count)?;
-                    read_region_framed(&indexes, &region, self.file.widths, &self.chunk_cache, pass)
-                }
-            };
-            let first_window = match spec.storage() {
-                RawReadStorage::Chunked {
-                    chunk_dimensions, ..
-                } => match chunk_dimensions.first().copied().filter(|&band| band > 0) {
-                    Some(band) => rows - start_row % band,
-                    None => rows,
-                },
-                RawReadStorage::Compact { .. }
-                | RawReadStorage::Contiguous { .. }
-                | RawReadStorage::ContiguousUnallocated
-                | RawReadStorage::Virtual => rows,
-            };
-            let first_count = first_window.min(end_row - start_row);
-            let decoder = {
-                let raw = read_rows(start_row, first_count)?;
-                // The reader returns errors from reading the first window before reserving output from
-                // file dimensions. It uses `try_reserve` to return allocation errors if that capacity
-                // is unavailable.
-                out.try_reserve(values)
-                    .map_err(|source| FormatError::AllocationFailed { values, source })?;
-                let decoder = D::parse_decoder(dt)?;
-                decoder.append_values(&raw, &mut out)?;
-                decoder
-            };
-            let mut start = start_row + first_count;
-            while start < end_row {
-                let count = rows.min(end_row - start);
-                let raw = read_rows(start, count)?;
-                decoder.append_values(&raw, &mut out)?;
-                start += count;
-            }
-            Ok(out)
-        })
+        self.with_reader(|reader| reader.read_selection_decoded::<T, D>(request))?
+            .into_values::<D>()
     }
 
     /// Reads all elements as [`f64`] values.
@@ -7086,13 +6892,22 @@ the same commit to replace it",
     /// supported. Use [`read_vlen_strings`](Self::read_vlen_strings) when
     /// variable-length allocation limits are required.
     pub fn read_string(&self) -> Result<Vec<String>, Error> {
-        let dt = self.datatype()?;
-        if data::is_vlen_string_datatype(&dt) {
-            self.read_vlen_strings(VlenStringReadOptions::default())
-        } else {
-            let raw = self.read_raw()?;
-            Ok(data_read::read_as_strings(&raw, &dt)?)
-        }
+        self.with_reader(|reader| {
+            let datatype = reader.datatype()?;
+            if data::is_vlen_string_datatype(&datatype) {
+                let descriptors =
+                    reader.read_vlen_descriptors(datatype, VlenStringReadOptions::default())?;
+                return reader
+                    .read_vlen_strings(&descriptors)
+                    .map(ElementRead::Decoded);
+            }
+            let prepared = reader.prepare_storage(datatype, reader.dataspace()?)?;
+            Ok(ElementRead::Stored {
+                bytes: reader.read_bytes(prepared.spec()?)?,
+                datatype: prepared.datatype,
+            })
+        })?
+        .into_strings()
     }
 
     /// Return the total bytes referenced by this VL string dataset.
@@ -7100,18 +6915,14 @@ the same commit to replace it",
     /// This is the payload equivalent of HDF5's `H5Dvlen_get_buf_size`: it
     /// excludes `Vec<String>` and `String` allocation metadata.
     pub fn vlen_string_payload_size(&self) -> Result<u64, Error> {
-        let datatype = self.datatype()?;
-        if !data::is_vlen_string_datatype(&datatype) {
-            return Err(FormatError::TypeMismatch {
-                expected: "VariableLength string",
-                actual: "non-VariableLength string",
-            }
-            .into());
-        }
-        let dataspace = self.dataspace()?;
-        let raw = self.read_raw()?;
+        let (bytes, dataspace) = self.with_reader(|reader| {
+            let datatype = reader.datatype()?;
+            require_vlen_string(&datatype)?;
+            let prepared = reader.prepare_storage(datatype, reader.dataspace()?)?;
+            Ok((reader.read_bytes(prepared.spec()?)?, prepared.dataspace))
+        })?;
         Ok(data::vlen_string_payload_size(
-            &raw,
+            &bytes,
             dataspace.element_count()?,
             self.file.widths.offsets,
         )?)
@@ -7121,18 +6932,11 @@ the same commit to replace it",
     ///
     /// Both limits are checked before any string payload is materialized.
     pub fn read_vlen_strings(&self, options: VlenStringReadOptions) -> Result<Vec<String>, Error> {
-        let descriptors = self.read_vlen_string_descriptors(options)?;
-        Ok(self.file.try_with_read_section(|section| {
-            let mut strings = Vec::with_capacity(descriptors.len());
-            global_heap::visit_descriptor_payloads(
-                &SourceReader::new(section.source()),
-                self.file.image_format(),
-                descriptors.as_slice(),
-                1,
-                |payload| strings.push(data::decode_vl_string_owned(payload.into_bytes())),
-            )?;
-            Ok::<Vec<String>, FormatError>(strings)
-        })?)
+        self.with_reader(|reader| {
+            let datatype = reader.datatype()?;
+            require_vlen_string(&datatype)?;
+            reader.read_vlen_strings(&reader.read_vlen_descriptors(datatype, options)?)
+        })
     }
 
     /// Visit a VL string dataset one element at a time.
@@ -7152,15 +6956,13 @@ the same commit to replace it",
     where
         F: FnMut(&str),
     {
-        let descriptors = self.read_vlen_string_descriptors(options)?;
-        self.file.try_with_read_section(|section| {
-            Ok(global_heap::visit_descriptor_payloads(
-                &SourceReader::new(section.source()),
-                self.file.image_format(),
-                descriptors.as_slice(),
-                1,
-                |payload| visitor(&data::decode_vl_string_bytes(payload.as_bytes())),
-            )?)
+        self.with_reader(|reader| {
+            let datatype = reader.datatype()?;
+            require_vlen_string(&datatype)?;
+            let descriptors = reader.read_vlen_descriptors(datatype, options)?;
+            reader.visit_payloads(&descriptors, 1, |payload| {
+                visitor(&data::decode_vl_string_bytes(payload.as_bytes()));
+            })
         })
     }
 
@@ -7175,41 +6977,11 @@ the same commit to replace it",
         &self,
         options: VlenStringReadOptions,
     ) -> Result<Vec<data::VlByteObject>, Error> {
-        let descriptors = self.read_vlen_string_descriptors(options)?;
-        Ok(self.file.try_with_read_section(|section| {
-            let mut objects = Vec::with_capacity(descriptors.len());
-            global_heap::visit_descriptor_payloads(
-                &SourceReader::new(section.source()),
-                self.file.image_format(),
-                descriptors.as_slice(),
-                1,
-                |payload| objects.push(data::vl_byte_object(payload.into_bytes())),
-            )?;
-            Ok::<Vec<data::VlByteObject>, FormatError>(objects)
-        })?)
-    }
-
-    fn read_vlen_string_descriptors(
-        &self,
-        options: VlenStringReadOptions,
-    ) -> Result<CheckedVlDescriptors, Error> {
-        let datatype = self.datatype()?;
-        if !data::is_vlen_string_datatype(&datatype) {
-            return Err(FormatError::TypeMismatch {
-                expected: "VariableLength string",
-                actual: "non-VariableLength string",
-            }
-            .into());
-        }
-        let count = self.dataspace()?.element_count()?;
-        data::check_vlen_element_limit(options, count)?;
-        let raw = self.read_raw()?;
-        Ok(CheckedVlDescriptors::parse(
-            &raw,
-            count,
-            self.file.widths.offsets,
-            options,
-        )?)
+        self.with_reader(|reader| {
+            let datatype = reader.datatype()?;
+            require_vlen_string(&datatype)?;
+            reader.read_vlen_objects(&reader.read_vlen_descriptors(datatype, options)?, 1)
+        })
     }
 
     /// Read every element of a *non-string* variable-length (sequence) dataset as
@@ -7226,43 +6998,33 @@ the same commit to replace it",
         &self,
         options: VlenStringReadOptions,
     ) -> Result<(Vec<data::VlByteObject>, usize), Error> {
-        let datatype = self.datatype()?;
-        let Datatype::VariableLength(VariableLengthType::Sequence(sequence)) = &datatype else {
-            return Err(FormatError::TypeMismatch {
-                expected: "non-string VariableLength",
-                actual: "non-VariableLength",
+        self.with_reader(|reader| {
+            let datatype = reader.datatype()?;
+            let Datatype::VariableLength(VariableLengthType::Sequence(sequence)) = &datatype else {
+                return Err(FormatError::TypeMismatch {
+                    expected: "non-string VariableLength",
+                    actual: "non-VariableLength",
+                }
+                .into());
+            };
+            if data::is_vlen_string_datatype(&datatype) {
+                return Err(FormatError::TypeMismatch {
+                    expected: "non-string VariableLength",
+                    actual: "VariableLength string",
+                }
+                .into());
             }
-            .into());
-        };
-        let base_type = sequence.element_type();
-        if data::is_vlen_string_datatype(&datatype) {
-            return Err(FormatError::TypeMismatch {
-                expected: "non-string VariableLength",
-                actual: "VariableLength string",
-            }
-            .into());
-        }
-        let element_size = base_type
-            .stored_size(self.file.widths.offsets)?
-            .get()
-            .to_usize()?;
-        let count = self.dataspace()?.element_count()?;
-        data::check_vlen_element_limit(options, count)?;
-        let raw = self.read_raw()?;
-        let descriptors =
-            CheckedVlDescriptors::parse(&raw, count, self.file.widths.offsets, options)?;
-        let objects = self.file.try_with_read_section(|section| {
-            let mut objects = Vec::with_capacity(descriptors.len());
-            global_heap::visit_descriptor_payloads(
-                &SourceReader::new(section.source()),
-                self.file.image_format(),
-                descriptors.as_slice(),
+            let element_size = sequence
+                .element_type()
+                .stored_size(self.file.widths.offsets)?
+                .get()
+                .to_usize()?;
+            let descriptors = reader.read_vlen_descriptors(datatype, options)?;
+            Ok((
+                reader.read_vlen_objects(&descriptors, element_size)?,
                 element_size,
-                |payload| objects.push(data::vl_byte_object(payload.into_bytes())),
-            )?;
-            Ok::<Vec<data::VlByteObject>, FormatError>(objects)
-        })?;
-        Ok((objects, element_size))
+            ))
+        })
     }
 
     /// Reads stored elements, their variable-length descriptor offsets, and their heap payloads.
@@ -7294,31 +7056,27 @@ the same commit to replace it",
         // A zero-element dataset owns no element bytes, so there is no storage
         // to visit: skip the read rather than open a dataset the C library
         // left unallocated only to receive the same empty buffer back.
-        let raw = if n.is_zero() {
-            Vec::new()
-        } else {
-            self.read_raw()?
-        };
-        let extracted = data::extract_embedded_vl_descriptors(&raw, slots, n, options)?;
-        let objects = self.file.try_with_read_section(|section| {
+        if n.is_zero() {
+            return Ok(data::EmbeddedVlData {
+                raw: Vec::new(),
+                offsets: data::extract_embedded_vl_descriptors(&[], slots, n, options)?.offsets,
+                objects: Vec::new(),
+            });
+        }
+        self.with_reader(|reader| {
+            let raw = reader.read_bytes(reader.prepare()?.spec()?)?;
+            let extracted = data::extract_embedded_vl_descriptors(&raw, slots, n, options)?;
             let mut objects = Vec::with_capacity(extracted.offsets.len());
-            let reader = SourceReader::new(section.source());
-            let format = self.file.image_format();
             for slot in &extracted.slots {
-                global_heap::visit_descriptor_payloads(
-                    &reader,
-                    format,
-                    slot.descriptors.as_slice(),
-                    slot.element_size,
-                    |payload| objects.push(data::vl_byte_object(payload.into_bytes())),
-                )?;
+                reader.visit_payloads(&slot.descriptors, slot.element_size, |payload| {
+                    objects.push(data::vl_byte_object(payload.into_bytes()));
+                })?;
             }
-            Ok::<Vec<data::VlByteObject>, FormatError>(objects)
-        })?;
-        Ok(data::EmbeddedVlData {
-            raw,
-            offsets: extracted.offsets,
-            objects,
+            Ok(data::EmbeddedVlData {
+                raw,
+                offsets: extracted.offsets,
+                objects,
+            })
         })
     }
 
@@ -7426,7 +7184,7 @@ the same commit to replace it",
             return Ok(meta.datatype);
         }
         let state = self.resolved()?;
-        Ok(self.file.header_datatype(&state.header)?.into_datatype())
+        Ok(self.file.datatype(&state.header)?.into_datatype())
     }
 
     /// Returns the object-header address of this dataset's committed element type, as its
@@ -7444,27 +7202,11 @@ the same commit to replace it",
     }
 
     pub(crate) fn dataspace(&self) -> Result<Dataspace, Error> {
-        let state = self.resolved()?;
-        let entry = find_message_body(&state.header, MessageType::DATASPACE)?;
-        Ok(DataspaceRecord::decode(
-            self.file.message_body(entry)?.as_body(),
-            self.file.widths.lengths,
-        )?
-        .into_shape())
+        self.file.dataspace(&self.resolved()?.header)
     }
 
     pub(crate) fn data_layout(&self) -> Result<DataLayout, Error> {
-        let state = self.resolved()?;
-        let entry = find_message_body(&state.header, MessageType::DATA_LAYOUT)?;
-        Ok(
-            match DataLayout::inspect_body(
-                self.file.message_body(entry)?.as_body(),
-                self.file.widths,
-            )? {
-                DataLayoutBody::Complete(decoded) => decoded.into_value().into_layout(),
-                DataLayoutBody::VirtualHeader(_) => DataLayout::Virtual,
-            },
-        )
+        self.file.data_layout(&self.resolved()?.header)
     }
 
     pub(crate) fn filter_pipeline_parsed(&self) -> Result<Option<FilterPipeline>, Error> {
@@ -7493,9 +7235,8 @@ the same commit to replace it",
     /// is undefined — the same encoding a never-written dataset uses — so a
     /// caller that reads "no address" as "no storage" would call a dataset full
     /// of data empty. This crate does not follow the external files, so the only
-    /// safe answer is to refuse: [`read_layout`](Self::read_layout) refuses a
-    /// read of one rather than answering its fill value, and `repack` refuses to
-    /// reproduce it without its data.
+    /// safe result is an error: [`read_raw`](Self::read_raw) and `repack` both
+    /// return one.
     pub(crate) fn has_external_storage(&self) -> Result<bool, Error> {
         Ok(self
             .resolved()?
@@ -7503,24 +7244,6 @@ the same commit to replace it",
             .messages
             .iter()
             .any(|m| m.msg_type == MessageType::EXTERNAL_DATA_FILES))
-    }
-
-    /// The data layout to read element bytes through, as opposed to the one
-    /// [`layout`](Self::layout) reports.
-    ///
-    /// [`data_layout`](Self::data_layout) answers what the message records;
-    /// this answers whether those bytes are reachable at all. The two differ for
-    /// exactly one kind of dataset: an externally stored one, whose contiguous layout
-    /// with no address is also what a never-written dataset carries, so reading
-    /// it would answer the fill value for every element it holds. Introspection
-    /// keeps answering — the address-less layout is the evidence a caller needs
-    /// — while every path that turns a layout into bytes comes through here and
-    /// refuses.
-    fn read_layout(&self) -> Result<DataLayout, Error> {
-        if self.has_external_storage()? {
-            return Err(FormatError::UnsupportedExternalStorage.into());
-        }
-        self.data_layout()
     }
 
     /// Returns one [`ChunkInfo`](hdf5_pure_metadata::__private::chunk_index::ChunkInfo) per allocated chunk of this
@@ -7582,32 +7305,7 @@ the same commit to replace it",
     /// applies to every read here; its shape, datatype, and
     /// [`layout`](Self::layout) still read.
     pub fn read_raw(&self) -> Result<Vec<u8>, Error> {
-        let dt = self.datatype()?;
-        let ds = self.dataspace()?;
-        let dl = self.read_layout()?;
-        // The data layout's on-disk addresses are left base-relative here;
-        // `read_dataset_raw` applies the base address centrally (for both
-        // contiguous and chunked layouts) by reading from a base-relative view of
-        // the file.
-        let pipeline = self.filter_pipeline_parsed()?;
-        // A fill value message this parser cannot read does not, by itself,
-        // make the dataset unreadable: it only decides what *unallocated*
-        // storage looks like. Carry the uncertainty into the read and let it
-        // fail there, and only there. `Dataset::fill_value` still reports the
-        // parse error to a caller asking about the value.
-        let elem_size =
-            hdf5_pure_format::__private::stored_element_size_usize(&dt, self.file.widths.offsets)?;
-        let fill_msg = self.fill_value_message();
-        let fill = FillPattern::from_message_result(&fill_msg, elem_size);
-        let spec = RawReadSpec::parse_with_offset_width(
-            &dl,
-            &ds,
-            &dt,
-            pipeline.as_ref(),
-            fill,
-            self.file.widths.offsets,
-        )?;
-        Ok(self.file.read_dataset_raw(spec, &self.chunk_cache)?)
+        self.with_reader(|reader| reader.read_bytes(reader.prepare()?.spec()?))
     }
 
     /// Reads the unfiltered element bytes of complete leading-dimension rows.
@@ -8161,11 +7859,12 @@ the same commit to replace it",
     /// # Ok::<(), hdf5_pure_engine::Error>(())
     /// ```
     pub fn read_string_rows(&self, rows: impl RangeBounds<u64>) -> Result<Vec<String>, Error> {
-        let (raw, datatype) = self.read_raw_selection_with_datatype(RegionRequest::Rows {
+        let request = RegionRequest::Rows {
             start: rows.start_bound().cloned(),
             end: rows.end_bound().cloned(),
-        })?;
-        self.read_strings_from_raw(&raw, &datatype)
+        };
+        self.with_reader(|reader| reader.read_selected_strings(request))?
+            .into_strings()
     }
 
     /// Reads a region of fixed-length or variable-length strings in row-major order.
@@ -8199,9 +7898,10 @@ the same commit to replace it",
     /// ```
     pub fn read_string_region(&self, region: impl Into<Hyperslab>) -> Result<Vec<String>, Error> {
         let hyperslab = region.into();
-        let (raw, datatype) =
-            self.read_raw_selection_with_datatype(RegionRequest::Hyperslab(&hyperslab))?;
-        self.read_strings_from_raw(&raw, &datatype)
+        self.with_reader(|reader| {
+            reader.read_selected_strings(RegionRequest::Hyperslab(&hyperslab))
+        })?
+        .into_strings()
     }
 
     /// Resolves each HDF5 object reference (`H5R_OBJECT`) in this dataset, in storage order, to
@@ -8317,10 +8017,13 @@ the same commit to replace it",
     /// raw bytes do not match the element size, or propagates errors from reading the dataset
     /// metadata and raw bytes.
     pub fn read_compound<T: H5Compound>(&self) -> Result<Vec<T>, Error> {
-        let datatype = self.datatype()?;
-        data::require_compound_size(&datatype)?;
-        let raw = self.read_raw()?;
-        Ok(data::decode_compound_slice(&datatype, &raw)?)
+        let (bytes, datatype) = self.with_reader(|reader| {
+            let datatype = reader.datatype()?;
+            data::require_compound_size(&datatype)?;
+            let prepared = reader.prepare_storage(datatype, reader.dataspace()?)?;
+            Ok((reader.read_bytes(prepared.spec()?)?, prepared.datatype))
+        })?;
+        Ok(data::decode_compound_slice(&datatype, &bytes)?)
     }
 
     /// Verify this dataset against its stored provenance hash.
@@ -8358,61 +8061,28 @@ the same commit to replace it",
         &self,
         request: RegionRequest<'_>,
     ) -> Result<(Vec<u8>, Datatype), Error> {
-        let datatype = self.datatype()?;
-        let dataspace = self.dataspace()?;
-        let layout = self.read_layout()?;
-        let pipeline = self.filter_pipeline_parsed()?;
-        let element_size = hdf5_pure_format::__private::stored_element_size_usize(
-            &datatype,
-            self.file.widths.offsets,
-        )?;
-        let fill_message = self.fill_value_message();
-        let fill = FillPattern::from_message_result(&fill_message, element_size);
-        let spec = RawReadSpec::parse_with_offset_width(
-            &layout,
-            &dataspace,
-            &datatype,
-            pipeline.as_ref(),
-            fill,
-            self.file.widths.offsets,
-        )?;
-        let region = request.parse(spec)?;
-        let raw = self
-            .file
-            .read_dataset_region(&region, &self.chunk_cache, CachePass::LRU)?;
-        Ok((raw, datatype))
-    }
-
-    fn read_strings_from_raw(&self, raw: &[u8], datatype: &Datatype) -> Result<Vec<String>, Error> {
-        if !data::is_vlen_string_datatype(datatype) {
-            return Ok(data_read::read_as_strings(raw, datatype)?);
-        }
-        let reference_size = VariableLengthDescriptor::serialized_size(self.file.widths.offsets);
-        let elements = ElementCount::new((raw.len() / reference_size) as u64);
-        let descriptors = CheckedVlDescriptors::parse(
-            raw,
-            elements,
-            self.file.widths.offsets,
-            VlenStringReadOptions::default(),
-        )?;
-        self.file
-            .try_with_read_section(|section| -> Result<Vec<String>, Error> {
-                let mut strings = Vec::with_capacity(descriptors.len());
-                global_heap::visit_descriptor_payloads(
-                    &SourceReader::new(section.source()),
-                    self.file.image_format(),
-                    descriptors.as_slice(),
-                    1,
-                    |payload| strings.push(data::decode_vl_string_owned(payload.into_bytes())),
-                )?;
-                Ok(strings)
-            })
+        self.with_reader(|reader| {
+            let prepared = reader.prepare()?;
+            let bytes = reader.read_region_bytes(&request.parse(prepared.spec()?)?)?;
+            Ok((bytes, prepared.datatype))
+        })
     }
 }
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+fn require_vlen_string(datatype: &Datatype) -> Result<(), FormatError> {
+    if data::is_vlen_string_datatype(datatype) {
+        Ok(())
+    } else {
+        Err(FormatError::TypeMismatch {
+            expected: "VariableLength string",
+            actual: "non-VariableLength string",
+        })
+    }
+}
 
 fn find_message(
     header: &ObjectHeader,

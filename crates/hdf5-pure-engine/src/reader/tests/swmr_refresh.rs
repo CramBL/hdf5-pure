@@ -393,6 +393,41 @@ fn swmr_object_header_read_retries_transient_checksum_mismatch(#[case] cached: b
 }
 
 #[rstest]
+#[case::persistent(usize::MAX, 100)]
+#[case::transient(3, 4)]
+fn swmr_dataset_read_retries_a_shared_fill_value_checksum_mismatch_before_ignoring_it(
+    #[case] failures: usize,
+    #[case] expected_reads: usize,
+    #[values(false, true)] cached: bool,
+) {
+    let path = temp::temp_path("swmr-read-shared-fill-value.h5");
+    shared_fill_value::write_shared_fill_value(&path);
+    let fault_reads = Arc::new(AtomicUsize::new(0));
+    let backend = ReadFaultBackend::flip_byte(
+        FileBackend::open(&path).unwrap(),
+        dataset_object_header_checksum_offset(&path, "defaults"),
+        failures,
+        Arc::clone(&fault_reads),
+    );
+    let file = File {
+        inner: Arc::new(
+            FileInner::open_swmr_source(
+                backend,
+                swmr_access_properties(cached),
+                OpenTarget::path(&path),
+            )
+            .unwrap(),
+        ),
+    };
+    assert_eq!(
+        file.dataset("values").unwrap().read::<i32>().unwrap(),
+        [1, 2, 3, 4]
+    );
+    assert_eq!(fault_reads.load(Ordering::Relaxed), expected_reads);
+    file.close().unwrap();
+}
+
+#[rstest]
 #[case::uncached(false)]
 #[case::cached(true)]
 fn swmr_dataset_read_exhausts_retries_on_persistent_chunk_index_checksum_mismatch(
@@ -723,7 +758,7 @@ fn extensible_array_header_checksum_offset(path: &Path) -> u64 {
     address + u64::try_from(ExtensibleArrayHeader::serialized_size(widths) - 4).unwrap()
 }
 
-fn dataset_object_header_checksum_offset(path: &Path, dataset_path: &str) -> u64 {
+pub(super) fn dataset_object_header_checksum_offset(path: &Path, dataset_path: &str) -> u64 {
     let file = File::open(path).unwrap();
     let object_path = ObjectPath::parse(dataset_path);
     let address = file.inner.resolve_path(&object_path).unwrap();

@@ -119,8 +119,8 @@ impl FileInner {
         target: OpenTarget<'_>,
     ) -> Result<Self, Error> {
         let swmr = SwmrSource::new(source, properties.metadata_cache);
-        let (superblock, widths, opened) =
-            swmr.retry_checksum_read(|source| Self::parse_superblock(&SourceReader::new(source)))?;
+        let (superblock, widths, opened) = swmr
+            .retry_checksum_read(|source, _| Self::parse_superblock(&SourceReader::new(source)))?;
         if superblock.version() != SWMR_SUPERBLOCK_VERSION {
             opened.require_complete(swmr.refreshed_len())?;
         }

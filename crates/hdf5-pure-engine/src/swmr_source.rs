@@ -88,16 +88,17 @@ impl SwmrSource {
     /// [`SWMR_METADATA_READ_ATTEMPTS`] checksum mismatches.
     pub fn retry_checksum_read<T, E: ChecksumMismatchError>(
         &self,
-        mut read: impl FnMut(&Self) -> Result<T, E>,
+        mut read: impl FnMut(&Self, bool) -> Result<T, E>,
     ) -> Result<T, E> {
         let mut attempt = 0;
         loop {
-            match read(self) {
+            attempt += 1;
+            let last_attempt = attempt >= SWMR_METADATA_READ_ATTEMPTS;
+            match read(self, last_attempt) {
                 Ok(value) => return Ok(value),
                 Err(error) if error.is_checksum_mismatch() => {
                     self.invalidate_metadata_cache();
-                    attempt += 1;
-                    if attempt >= SWMR_METADATA_READ_ATTEMPTS {
+                    if last_attempt {
                         return Err(error);
                     }
                     sleep_before_retry(attempt);
