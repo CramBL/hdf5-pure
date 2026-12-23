@@ -100,6 +100,7 @@ use hdf5_pure_metadata::__private::shared_message::ResolvedBody;
 use hdf5_pure_metadata::__private::superblock;
 use hdf5_pure_metadata::__private::superblock::LocatedSuperblock;
 
+#[cfg(doc)]
 use self::read_section::ReadSection;
 use self::sync::{ClosedFlag, HandleLock, RevisionCounter, SessionLock, Shared};
 use crate::LinkPhaseChange;
@@ -118,7 +119,6 @@ use crate::edit::PersistedFreeSpacePolicy;
 use crate::edit::StagedChild;
 use crate::edit::StagedKind;
 use crate::edit::StagedMeta;
-use crate::edit::StagedObject;
 use crate::edit::SyncPolicy;
 use crate::edit::WriteEngine;
 use crate::element::H5Element;
@@ -1360,188 +1360,7 @@ impl FileInner {
     fn address_revision(&self) -> u64 {
         self.address_revision.load()
     }
-}
 
-impl ReadSection<'_> {
-    /// Work out where a handle's object header sits now, and say what that
-    /// answer holds as of.
-    ///
-    /// One rule, in the order it is written. An address nothing has moved since
-    /// still names its object, whichever way the handle names it — which is what
-    /// keeps an in-place append anywhere in the file from making every handle
-    /// walk its path again. Past that, a handle opened by `path` looks its
-    /// object up, which follows it wherever a commit put it, and one reached by
-    /// object reference has no name to look up: `memo` held the only address it
-    /// will ever have, and the bytes a relocated header vacates still parse as
-    /// the object that left them, so there is nothing left to read.
-    ///
-    /// Both counters are read *before* the resolution, never after: a value
-    /// taken afterwards could name a state the address predates, and a handle
-    /// that memoized that pairing would go on answering from a header a commit
-    /// had already moved. Taken beforehand, a concurrent change makes the
-    /// pairing merely stale — which the next use notices, so long as it is the
-    /// next *use*. A commit running on another thread between this read and the
-    /// bytes it labels is not ordered against either, so a handle shared across
-    /// threads can still serve one read from a header a concurrent commit had
-    /// moved. What these counters order is a handle against edits already made,
-    /// not against one in flight. The callers that classify what they resolved
-    /// to — [`Dataset::resolved`], [`Group::header_address`] — parse that header
-    /// in the same unordered window, so a commit landing inside it can also make
-    /// a live handle report [`Error::NotADataset`] or
-    /// [`Error::NotAGroup`] for an object whose kind
-    /// never changed. That is the same staleness reporting itself instead of
-    /// answering, which is the better half of the trade.
-    fn locate(
-        &self,
-        path: Option<&ObjectPathBuf>,
-        memo: Option<Resolution>,
-    ) -> Result<Resolution, Error> {
-        let revisions = self.revisions();
-        // A handle with no memo has never resolved, so its path is walked until it has a physical
-        // address to memoize.
-        Ok(revisions.at(match (path, memo) {
-            (_, Some(memo)) if revisions.address == memo.address_revision => memo.address,
-            (Some(path), _) => self.resolve_path(&path.as_path())?,
-            (None, _) => return Err(Error::StaleHandle),
-        }))
-    }
-
-    /// [`locate`](Self::locate), reported as [`Error::NotCommitted`] when this
-    /// session has the path *staged* rather than written, and as
-    /// [`Error::StagingWithdrawn`] when the staging a handle was born onto is
-    /// gone.
-    ///
-    /// Every handle onto a staged object comes through here, so the distinction
-    /// between "there is no such object", "there is one, and `commit` has not
-    /// written it yet" and "the one this handle names has been withdrawn" is
-    /// made in one place rather than at each caller.
-    ///
-    /// The staged set is consulted *before* the file for a handle that has never
-    /// resolved, because a staged creation can sit on a path the file still
-    /// holds: a delete and a create in one commit replace the object there
-    /// (issue #305), and until that commit runs the old bytes are still
-    /// perfectly readable. Answering from them would hand the caller the object
-    /// their handle was explicitly not opened onto.
-    ///
-    /// `birth` is the handle's own [`Standing`] input — `None` for one opened
-    /// onto an object in the file. This question is keyed by path alone, so a
-    /// born handle whose creation was withdrawn and replaced by one of the other
-    /// kind at the same path reports `NotCommitted` here where
-    /// [`staged_dataset_view`](Self::staged_dataset_view) tells it apart; both
-    /// refuse, and neither answers from the file.
-    fn locate_staged(
-        &self,
-        path: Option<&ObjectPathBuf>,
-        memo: Option<Resolution>,
-        birth: Option<u64>,
-    ) -> Result<Resolution, Error> {
-        if let (None, Some(named)) = (memo, path) {
-            match self.staged_standing(named, birth) {
-                Standing::Pending => return Err(Error::NotCommitted(named.to_string())),
-                Standing::Withdrawn => return Err(Error::StagingWithdrawn(named.to_string())),
-                Standing::Live => {}
-            }
-        }
-        match self.locate(path, memo) {
-            Err(Error::Format(FormatError::PathNotFound(missing))) => {
-                match path.and_then(|named| self.staged_object(named)) {
-                    Some(_) => Err(Error::NotCommitted(reported_path(path))),
-                    None => Err(Error::Format(FormatError::PathNotFound(missing))),
-                }
-            }
-            other => other,
-        }
-    }
-
-    /// What this session has staged at `path`, if anything. See
-    /// [`WriteEngine::staged_object`] for the rule.
-    fn staged_object(&self, path: &ObjectPathBuf) -> Option<StagedObject> {
-        self.engine()?.staged_object(path)
-    }
-
-    /// Where a handle naming `path` stands: whether the object it addresses is
-    /// one the file holds, one this session has staged, or one whose staging has
-    /// been withdrawn under it.
-    ///
-    /// `birth` is the session's [staged generation](WriteEngine::staged_generation)
-    /// as of the moment the handle was made onto a staged creation, and `None`
-    /// for every handle opened onto an object in the file. It is what separates
-    /// the two ways a staged path can stop being staged, which otherwise look
-    /// identical from here and which a handle must not confuse: the commit
-    /// published it, or a [`Group::delete`] or a discard of the staged set
-    /// withdrew it. A withdrawn creation can leave the file's own object at that
-    /// path, and the handle must not resolve to it.
-    ///
-    /// Both halves come from one lock, so a commit cannot land between them and
-    /// pair a generation with a staged set from the other side of it.
-    ///
-    /// A file with no write session stages nothing, so every handle onto one is
-    /// live. That includes the `birth`-carrying arm, which such a file cannot
-    /// produce: a handle holds its [`FileInner`] alive and a backend never
-    /// changes under one, so the case is unreachable rather than merely unlikely.
-    fn staged_standing(&self, path: &ObjectPathBuf, birth: Option<u64>) -> Standing {
-        let Some(engine) = self.engine() else {
-            return Standing::Live;
-        };
-        let generation = engine.staged_generation();
-        let discarded = birth.is_some_and(|birth| engine.generation_discarded(birth));
-        let staged = engine.staged_object(path).is_some();
-        match birth {
-            Some(_) if discarded => Standing::Withdrawn,
-            // A commit has taken this session's staged set since the handle was
-            // made, so what it names is in the file (or was deleted from it
-            // afterwards, which resolving the path reports).
-            Some(birth) if birth != generation => Standing::Live,
-            Some(_) if !staged => Standing::Withdrawn,
-            _ if staged => Standing::Pending,
-            _ => Standing::Live,
-        }
-    }
-
-    /// What a dataset staged at `path` says about itself before it is written,
-    /// for a handle whose staged generation at birth was `birth`.
-    ///
-    /// `Ok(None)` means the handle should read the file: either nothing is
-    /// staged there, or a commit has published what was. The
-    /// [`Error::StagingWithdrawn`] arm is [`staged_standing`](Self::staged_standing)'s,
-    /// decided under the same lock — and told apart by *kind* here, since a
-    /// dataset creation withdrawn and replaced by a group at the same path
-    /// leaves nothing for this handle to answer from either.
-    fn staged_dataset_view(
-        &self,
-        path: &ObjectPathBuf,
-        birth: Option<u64>,
-    ) -> Result<Option<StagedMeta>, Error> {
-        let Some(engine) = self.engine() else {
-            return Ok(None);
-        };
-        let generation = engine.staged_generation();
-        let discarded = birth.is_some_and(|birth| engine.generation_discarded(birth));
-        let meta = engine.staged_dataset_meta(path);
-        match birth {
-            Some(_) if discarded => Err(Error::StagingWithdrawn(path.to_string())),
-            Some(birth) if birth != generation => Ok(None),
-            Some(_) if meta.is_none() => Err(Error::StagingWithdrawn(path.to_string())),
-            _ => Ok(meta),
-        }
-    }
-
-    /// The session's staged generation now, for a handle being made onto a
-    /// creation staged in it. `None` on a file with no write session, which
-    /// stages nothing and so makes no such handle.
-    fn staged_generation(&self) -> Option<u64> {
-        self.engine().map(WriteEngine::staged_generation)
-    }
-
-    /// The direct children `parent` gains from this session's staged creations.
-    fn staged_children(&self, parent: &ObjectPathBuf) -> StagedChildren {
-        self.engine()
-            .map(|engine| engine.staged_children(parent))
-            .unwrap_or_default()
-    }
-}
-
-impl FileInner {
     /// The revisions to label a resolution that is about to be worked out with.
     fn revisions(&self) -> Revisions {
         Revisions {
