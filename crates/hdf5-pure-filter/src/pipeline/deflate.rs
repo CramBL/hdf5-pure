@@ -93,7 +93,7 @@ impl DeflateMode {
     /// A complete call requires a bounded decoded limit covered by the initial reservation, plus
     /// one detection byte. The input and complete window must fit one C backend call.
     // `Inflate::decompress_inner` caps C backend slices at `c_uint::MAX`
-    // (`src/ffi/c.rs`, flate2 1.1.9). Cargo feature unification can select that backend.
+    // (`src/ffi/c.rs`, flate2 1.1.11). Cargo feature unification can select that backend.
     pub(super) fn parse(max_output: Option<usize>, input_len: usize) -> Self {
         let reservation = crate::decode_reservation(max_output, input_len, MAX_DEFLATE_EXPANSION);
         if let Some(limit) = max_output
@@ -123,7 +123,7 @@ impl DeflateMode {
 /// Includes one byte beyond a decoded limit covered by the input-derived reservation.
 /// [`DeflateMode::parse`] checks the input length and backend call bounds before construction.
 // `inflate` writes directly into the caller's output on the first `MZFlush::Finish` call
-// (`src/inflate/stream.rs`, `miniz_oxide` 0.8.9).
+// (`src/inflate/stream.rs`, `miniz_oxide` 0.9.1).
 pub(super) struct CompleteOutputWindow(pub(super) NonZeroUsize);
 
 impl CompleteOutputWindow {
