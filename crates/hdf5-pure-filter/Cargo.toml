@@ -24,6 +24,7 @@ flate2 = { version = "1", optional = true, default-features = false, features = 
 ] }
 miniz_oxide = { version = "0.9", optional = true, default-features = false, features = [
     "with-alloc",
+    "simd",
 ] }
 
 [dev-dependencies]
