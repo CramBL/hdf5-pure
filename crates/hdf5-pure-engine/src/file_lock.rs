@@ -49,15 +49,15 @@ use crate::error::Error;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum FileLocking {
     /// Acquires the lock, and fails the open with `Error::Io` if the filesystem
-    /// does not support locking. A lock held by another process always fails the
-    /// open with [`Error::FileLocked`].
+    /// does not support locking. A lock held by another process, or by a handle
+    /// still open in this one, always fails the open with [`Error::FileLocked`].
     #[default]
     Enabled,
     /// Skips locking.
     Disabled,
     /// Attempts to lock, and proceeds without a lock when the filesystem reports
-    /// that locking is unavailable (e.g. some NFS / network mounts). A lock held
-    /// by another process still fails the open. Mirrors the reference library's
+    /// that locking is unavailable (e.g. some NFS / network mounts). A lock that
+    /// is already held still fails the open. Mirrors the reference library's
     /// `BEST_EFFORT` / `ignore_disabled_locks`.
     ///
     /// `FileBuilder::write`, `repack`, `repack_to_path`, and the MAT file writers use it.

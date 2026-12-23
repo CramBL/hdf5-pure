@@ -43,6 +43,21 @@ fn editor_lock_blocks_a_second_editor() {
 }
 
 #[test]
+fn dataset_outliving_file_close_holds_the_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("edit.h5");
+    write_starter(&path);
+
+    let file = File::open_rw(&path).unwrap();
+    let dataset = file.dataset("d").unwrap();
+    file.close().unwrap();
+    test_util_hdf5::assertion::file_locked(File::open_rw(&path).unwrap_err(), &path);
+
+    drop(dataset);
+    File::open_rw(&path).unwrap().close().unwrap();
+}
+
+#[test]
 fn disabled_locking_takes_no_lock() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("edit.h5");
