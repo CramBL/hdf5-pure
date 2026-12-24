@@ -13,25 +13,28 @@ pub(super) use alloc::sync::Arc as Shared;
 #[cfg(not(feature = "std"))]
 use core::cell::{Cell, RefCell};
 #[cfg(feature = "std")]
+use core::mem;
+#[cfg(feature = "std")]
 use core::sync::atomic::AtomicBool;
 #[cfg(all(feature = "std", target_has_atomic = "64"))]
 use core::sync::atomic::AtomicU64;
 #[cfg(feature = "std")]
 use core::sync::atomic::Ordering;
-#[cfg(all(feature = "std", not(target_has_atomic = "64")))]
-use std::sync::Mutex;
 #[cfg(feature = "std")]
-use std::sync::{PoisonError, RwLock};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, TryLockError};
 
 /// Reader-writer lock guarding a file's editing session or a handle's cached resolution state.
 ///
 /// Uses a read-write lock under `std`, recovering from poison, and a [`core::cell::RefCell`]
-/// without `std`.
+/// without `std`. Under `std`, a write that waits for running reads holds back new ones, and the
+/// reads that wait for a write run before the next write.
 pub(super) struct ReadWriteLock<T> {
     #[cfg(feature = "std")]
     inner: RwLock<T>,
     #[cfg(not(feature = "std"))]
     inner: RefCell<T>,
+    #[cfg(feature = "std")]
+    admission: Admission,
 }
 
 impl<T> ReadWriteLock<T> {
@@ -41,13 +44,18 @@ impl<T> ReadWriteLock<T> {
             inner: RwLock::new(value),
             #[cfg(not(feature = "std"))]
             inner: RefCell::new(value),
+            #[cfg(feature = "std")]
+            admission: Admission::default(),
         }
     }
 
     pub(super) fn read_with<R>(&self, f: impl FnOnce(&T) -> R) -> R {
         #[cfg(feature = "std")]
         {
-            let guard = self.inner.read().unwrap_or_else(PoisonError::into_inner);
+            let guard = self.try_read().unwrap_or_else(|| {
+                let _admitted = self.admission.admit_read();
+                self.inner.read().unwrap_or_else(PoisonError::into_inner)
+            });
             f(&guard)
         }
         #[cfg(not(feature = "std"))]
@@ -60,6 +68,7 @@ impl<T> ReadWriteLock<T> {
     pub(super) fn write_with<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
         #[cfg(feature = "std")]
         {
+            let _admitted = self.admission.admit_write();
             let mut guard = self.inner.write().unwrap_or_else(PoisonError::into_inner);
             f(&mut guard)
         }
@@ -68,6 +77,118 @@ impl<T> ReadWriteLock<T> {
             let mut guard = self.inner.borrow_mut();
             f(&mut guard)
         }
+    }
+
+    /// Returns a read guard if no write is admitted and `inner` can be locked at once.
+    #[cfg(feature = "std")]
+    fn try_read(&self) -> Option<RwLockReadGuard<'_, T>> {
+        if self.admission.write_admitted.load(Ordering::Relaxed) {
+            return None;
+        }
+        match self.inner.try_read() {
+            Ok(guard) => Some(guard),
+            Err(TryLockError::Poisoned(error)) => Some(error.into_inner()),
+            Err(TryLockError::WouldBlock) => None,
+        }
+    }
+}
+
+/// Makes the reads and writes that wait for a [`ReadWriteLock`] take turns.
+// `RwLock` lets a thread that locks it in a loop pass the threads that wait for it.
+#[cfg(feature = "std")]
+#[derive(Default)]
+struct Admission {
+    // Changes only while `state` is locked.
+    write_admitted: AtomicBool,
+    state: Mutex<AdmissionState>,
+    reads_admitted: Condvar,
+    write_possible: Condvar,
+}
+
+#[cfg(feature = "std")]
+impl Admission {
+    /// Waits until no write is admitted, and holds back writes until the result is dropped.
+    fn admit_read(&self) -> AdmittedRead<'_> {
+        let mut state = self.state();
+        if self.write_admitted.load(Ordering::Relaxed) {
+            state.waiting_reads += 1;
+            // The write that ends admits this read, which holds back the next write.
+            while self.write_admitted.load(Ordering::Relaxed) {
+                state = self
+                    .reads_admitted
+                    .wait(state)
+                    .unwrap_or_else(PoisonError::into_inner);
+            }
+        } else {
+            state.admitted_reads += 1;
+        }
+        AdmittedRead(self)
+    }
+
+    /// Waits until no read or write is admitted, and holds back both until the result is dropped.
+    fn admit_write(&self) -> AdmittedWrite<'_> {
+        let mut state = self.state();
+        while self.write_admitted.load(Ordering::Relaxed) || state.admitted_reads > 0 {
+            state.waiting_writes += 1;
+            state = self
+                .write_possible
+                .wait(state)
+                .unwrap_or_else(PoisonError::into_inner);
+            state.waiting_writes -= 1;
+        }
+        self.write_admitted.store(true, Ordering::Relaxed);
+        AdmittedWrite(self)
+    }
+
+    /// Wakes one waiting write if no read is admitted.
+    fn notify_write(&self, state: &AdmissionState) {
+        if state.admitted_reads == 0 && state.waiting_writes > 0 {
+            self.write_possible.notify_one();
+        }
+    }
+
+    /// Locks `state`, recovering from poison.
+    fn state(&self) -> MutexGuard<'_, AdmissionState> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+#[cfg(feature = "std")]
+#[derive(Default)]
+struct AdmissionState {
+    waiting_reads: usize,
+    // Reads that may lock the value and have not done so yet.
+    admitted_reads: usize,
+    waiting_writes: usize,
+}
+
+/// Holds back writes until dropped.
+#[cfg(feature = "std")]
+struct AdmittedRead<'a>(&'a Admission);
+
+#[cfg(feature = "std")]
+impl Drop for AdmittedRead<'_> {
+    fn drop(&mut self) {
+        let mut state = self.0.state();
+        state.admitted_reads -= 1;
+        self.0.notify_write(&state);
+    }
+}
+
+/// Holds back reads and writes until dropped, and then admits the reads that wait.
+#[cfg(feature = "std")]
+struct AdmittedWrite<'a>(&'a Admission);
+
+#[cfg(feature = "std")]
+impl Drop for AdmittedWrite<'_> {
+    fn drop(&mut self) {
+        let mut state = self.0.state();
+        self.0.write_admitted.store(false, Ordering::Relaxed);
+        state.admitted_reads += mem::take(&mut state.waiting_reads);
+        if state.admitted_reads > 0 {
+            self.0.reads_admitted.notify_all();
+        }
+        self.0.notify_write(&state);
     }
 }
 
@@ -184,3 +305,69 @@ impl RevisionCounter {
 
 #[cfg(all(feature = "std", not(target_has_atomic = "64")))]
 struct RevisionValue(u64);
+
+#[cfg(test)]
+#[cfg(feature = "std")]
+mod tests {
+    use std::thread;
+
+    use super::*;
+
+    #[test]
+    fn a_read_that_starts_while_a_write_waits_returns_the_written_value() {
+        let lock = ReadWriteLock::new(0);
+        thread::scope(|scope| {
+            lock.read_with(|_| {
+                scope.spawn(|| lock.write_with(|value| *value = 1));
+                while !lock.admission.write_admitted.load(Ordering::Relaxed) {
+                    thread::yield_now();
+                }
+            });
+            assert_eq!(lock.read_with(|value| *value), 1);
+        });
+    }
+
+    #[test]
+    fn a_read_that_waits_during_a_write_runs_before_the_next_write() {
+        let lock = ReadWriteLock::new(0);
+        thread::scope(|scope| {
+            let read = lock.write_with(|value| {
+                let read = scope.spawn(|| lock.read_with(|value| *value));
+                while lock.admission.state().waiting_reads == 0 {
+                    thread::yield_now();
+                }
+                *value = 1;
+                read
+            });
+            lock.write_with(|value| *value = 2);
+            assert_eq!(read.join().unwrap(), 1);
+        });
+    }
+
+    #[test]
+    fn a_write_that_panics_admits_the_reads_and_writes_that_wait() {
+        let lock = ReadWriteLock::new(0);
+        thread::scope(|scope| {
+            let panicked = scope.spawn(|| {
+                lock.write_with(|_| {
+                    scope.spawn(|| lock.read_with(|_| ()));
+                    scope.spawn(|| lock.write_with(|value| *value = 1));
+                    loop {
+                        let state = lock.admission.state();
+                        if state.waiting_reads == 1 && state.waiting_writes == 1 {
+                            break;
+                        }
+                        drop(state);
+                        thread::yield_now();
+                    }
+                    panic!("the write panics");
+                })
+            });
+            assert_eq!(
+                panicked.join().unwrap_err().downcast_ref(),
+                Some(&"the write panics")
+            );
+        });
+        assert_eq!(lock.read_with(|value| *value), 1);
+    }
+}

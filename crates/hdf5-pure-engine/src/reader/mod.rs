@@ -6808,10 +6808,10 @@ the same commit to replace it",
     /// The string slice passed to `visitor` is valid only for the duration of
     /// that callback. This avoids retaining all decoded string payloads at once.
     ///
-    /// On a read-write file (`File::open_rw`) the
-    /// visitor runs while the file's engine lock is held, so it must not read
-    /// or write through this file (or a clone / handle of it) — doing so
-    /// deadlocks. Collect values and act on them after the call instead.
+    /// On a read-write file (`File::open_rw`) the visitor runs while the editing session is
+    /// locked for reading, so it must not read or edit the file through any of its handles. An
+    /// edit from the visitor deadlocks, and so does a read while an edit on another thread
+    /// waits. Collect values and act on them after the call instead.
     pub fn visit_vlen_strings<F>(
         &self,
         options: VlenStringReadOptions,
