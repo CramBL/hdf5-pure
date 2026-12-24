@@ -162,6 +162,7 @@ mod user_defined_link_edit;
 mod user_defined_links;
 mod userblock_base_address;
 mod variable_length_descriptor;
+mod variable_length_string_datatypes;
 mod vlen_chunked;
 mod vlen_metadata;
 mod vlen_string_attrs;

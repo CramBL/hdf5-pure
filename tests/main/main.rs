@@ -130,6 +130,7 @@ mod typed_whole_read;
 mod unallocated_datasets;
 mod user_defined_links;
 mod userblock_dense_attrs;
+mod variable_length_string_datatypes;
 mod vlen_strings;
 mod write_read_roundtrip;
 mod zfp_roundtrip;

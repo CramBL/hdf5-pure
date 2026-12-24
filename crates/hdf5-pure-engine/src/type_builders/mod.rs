@@ -1515,7 +1515,9 @@ impl DatasetBuilder {
     /// zero-length heap objects.
     ///
     /// [`FileBuilder::finish`](crate::FileBuilder::finish) and related output methods report
-    /// [`FormatError::ValueTooLargeForRepresentation`] if a string exceeds [`u32::MAX`] bytes.
+    /// [`FormatError::ValueTooLargeForRepresentation`] if a string exceeds [`u32::MAX`] bytes,
+    /// and [`FormatError::DatasetVariableLengthDatatypeMismatch`] if a later
+    /// [`with_dtype`](Self::with_dtype) sets a datatype that does not fit the strings.
     /// Replacing the element data clears a previously recorded error.
     pub fn with_vlen_strings(&mut self, values: &[&str]) -> &mut Self {
         // Staged straight from the caller's strings: owning each one first would
@@ -1771,13 +1773,23 @@ impl DatasetBuilder {
         self
     }
 
-    /// Sets the dataset's datatype and leaves its element data unchanged.
+    /// Sets the dataset's datatype without converting the staged element bytes.
     ///
     /// Use it with [`with_shape`](Self::with_shape) for an empty dataset. Called after a data
-    /// setter, it replaces that setter's datatype without converting the element bytes. After
+    /// setter, it replaces that setter's datatype. After
     /// [`with_path_references`](Self::with_path_references) with a nonempty path list, `dt` must
     /// be made up entirely of 8-byte object references.
+    ///
+    /// After [`with_vlen_strings`](Self::with_vlen_strings) with a nonempty list, `dt` must be
+    /// made up entirely of variable-length datatypes with a 1-byte base type. File finalization
+    /// and editor staging return [`FormatError::DatasetVariableLengthDatatypeMismatch`] for any
+    /// other datatype, even if a later call to `with_dtype` replaces it. A later data setter
+    /// clears the error.
     pub fn with_dtype(&mut self, dt: Datatype) -> &mut Self {
+        if let Err(error) = self.require_vlen_strings_fit(&dt) {
+            self.data = Some(Err(Box::new(error)));
+            self.vl_string_staging = None;
+        }
         self.datatype = Some(dt);
         self
     }
@@ -1911,6 +1923,38 @@ impl DatasetBuilder {
             source: source.map(|s| s.to_string()),
         });
         self
+    }
+
+    /// Checks that `datatype` fits the staged variable-length references, if there are any.
+    fn require_vlen_strings_fit(&self, datatype: &Datatype) -> Result<(), FormatError> {
+        let (Some(_), Some(Ok(references))) = (&self.vl_string_staging, &self.data) else {
+            return Ok(());
+        };
+        if !references.is_empty() && !datatype_holds_only_variable_length_bytes(datatype) {
+            return Err(FormatError::DatasetVariableLengthDatatypeMismatch {
+                datatype: Box::new(datatype.clone()),
+            });
+        }
+        Ok(())
+    }
+}
+
+// `H5T__conv_vlen` (`H5Tconv_vlen.c`, HDF5 2.2.0) reads the stored count times the base type size.
+fn datatype_holds_only_variable_length_bytes(datatype: &Datatype) -> bool {
+    match datatype {
+        Datatype::VariableLength(variable_length) => variable_length
+            .base_type()
+            .stored_size(OffsetWidth::Eight)
+            .is_ok_and(|size| size.get() == 1),
+        Datatype::Array(array) => datatype_holds_only_variable_length_bytes(array.base_type()),
+        Datatype::Compound(compound) => {
+            compound.members().iter().try_fold(0u64, |total, member| {
+                let size = member.datatype().stored_size(OffsetWidth::Eight).ok()?;
+                datatype_holds_only_variable_length_bytes(member.datatype())
+                    .then_some(total + u64::from(size.get()))
+            }) == Some(u64::from(compound.size().get()))
+        }
+        _ => false,
     }
 }
 
