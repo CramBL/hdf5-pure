@@ -249,8 +249,8 @@ fn native_complex_editing_applies_ceilings_to_copied_group_attributes(
 #[case::chunk_rank(true, |b: &mut DatasetBuilder| { b.with_chunks(&[1, 1]); }, FormatError::InvalidChunkGeometry("chunk dimensions must have the same rank as the dataset shape"))]
 #[case::chunk_zero(true, |b: &mut DatasetBuilder| { b.with_chunks(&[0]); }, FormatError::InvalidChunkGeometry("chunk dimensions must all be non-zero"))]
 #[case::scalar_chunks(true, |b: &mut DatasetBuilder| { b.with_shape(&[]).with_chunks(&[1]); }, FormatError::InvalidChunkGeometry("a scalar dataset cannot be chunked, filtered, or extensible"))]
-#[case::maximum_rank(true, |b: &mut DatasetBuilder| { b.with_maxshape(&[MaxExtent::fixed(1).unwrap(), MaxExtent::fixed(1).unwrap()]); }, FormatError::InvalidChunkGeometry("maxshape must have the same rank as the dataset shape"))]
-#[case::maximum_below_current(true, |b: &mut DatasetBuilder| { b.with_maxshape(&[MaxExtent::fixed(0).unwrap()]); }, FormatError::InvalidChunkGeometry("maxshape must be at least the current shape in every dimension"))]
+#[case::maximum_rank(true, |b: &mut DatasetBuilder| { b.with_maxshape(&[MaxExtent::fixed(1).unwrap(), MaxExtent::fixed(1).unwrap()]); }, FormatError::InvalidChunkGeometry("the maximum shape must have the same rank as the dataset shape"))]
+#[case::maximum_below_current(true, |b: &mut DatasetBuilder| { b.with_maxshape(&[MaxExtent::fixed(0).unwrap()]); }, FormatError::InvalidChunkGeometry("the maximum shape must be at least the current shape in every dimension"))]
 #[case::byte_extent_overflow(true, |b: &mut DatasetBuilder| { b.with_shape(&[u64::MAX / 4 + 1]); }, FormatError::DatasetSizeOverflow { size: 4, dimension: u64::MAX / 4 + 1 })]
 #[case::unallocated_payload(true, |b: &mut DatasetBuilder| { b.with_unallocated_storage(Datatype::i32(), &[1]); }, FormatError::ConflictingDatasetStorage)]
 #[case::producer_schema(false, |b: &mut DatasetBuilder| {

@@ -427,7 +427,7 @@ fn two_unlimited_dimensions_are_refused() {
     assert_eq!(
         error,
         FormatError::InvalidChunkGeometry(
-            "at most one dimension of a maxshape may be unlimited; the chunk index for more than one is a version-2 B-tree, which this crate cannot write"
+            "at most one dimension of the maximum shape may be unlimited; the chunk index for more than one is a version-2 B-tree, which this crate cannot write"
         )
     );
 }
@@ -464,7 +464,7 @@ fn two_unlimited_dimensions_are_refused_in_a_session_too() {
         assert_eq!(
             error,
             FormatError::InvalidChunkGeometry(
-                "at most one dimension of a maxshape may be unlimited; the chunk index for more than one is a version-2 B-tree, which this crate cannot write"
+                "at most one dimension of the maximum shape may be unlimited; the chunk index for more than one is a version-2 B-tree, which this crate cannot write"
             )
         );
         assert!(

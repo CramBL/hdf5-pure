@@ -156,7 +156,7 @@ fn paged_non_persist_supports_staged_append() {
         assert_eq!(
             reason,
             "in-place append is not supported on a paged file without persisted free space\n\
-            HINT: create the file with persisted free space"
+            HINT: use append_staged, or create the file with persisted free space"
         );
         dataset
             .append_staged(|builder| {

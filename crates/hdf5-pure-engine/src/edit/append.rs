@@ -756,7 +756,7 @@ impl WriteEngine {
         if self.space.is_paged() && self.persist.is_none() {
             return Err(Error::AppendInPlaceUnsupported(
                 "in-place append is not supported on a paged file without persisted free space\n\
-                 HINT: create the file with persisted free space",
+                 HINT: use append_staged, or create the file with persisted free space",
             ));
         }
 
@@ -998,7 +998,7 @@ enum ImmediatePlan {
 ///
 /// In persistent sessions, the editor publishes exact ownership through replacement free-space
 /// managers. Without persistence, the editor tries reusable space before classic aggregates, with
-/// raw aggregates for payloads and metadata aggregates for index blocks. In PAGE files, the editor
+/// raw aggregates for payloads and metadata aggregates for index blocks. In paged files, the editor
 /// reserves complete metadata blocks for index initialization and growth, and raw pages for chunk
 /// payloads.
 pub(super) struct EditStore<'a> {
@@ -1152,7 +1152,7 @@ impl EditStore<'_> {
 
     /// Prepares and places bytes in reusable space, a classic aggregate, or at end-of-file.
     ///
-    /// In PAGE files, reserves nonempty metadata as complete blocks in metadata pages and chunk
+    /// In paged files, reserves nonempty metadata as complete blocks in metadata pages and chunk
     /// payloads in raw pages. Uses [`append_into_raw_page`](Self::append_into_raw_page) for an
     /// empty
     /// allocation.

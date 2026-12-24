@@ -579,7 +579,7 @@ impl File {
     /// The file writer writes a version 3 superblock under a lower bound of [`LibVer::V110`], set
     /// with [`FileBuilder::with_libver_bounds`](crate::FileBuilder::with_libver_bounds) or
     /// [`RepackOptions::with_libver_bounds`](crate::RepackOptions::with_libver_bounds). To edit a
-    /// PAGE file without persisted free space, open it with [`open_rw`](Self::open_rw) and commit
+    /// paged file without persisted free space, open it with [`open_rw`](Self::open_rw) and commit
     /// staged edits.
     #[doc(alias = "H5F_ACC_SWMR_WRITE")]
     pub fn open_swmr_writer<P: AsRef<Path>>(path: P) -> Result<Self, Error> {

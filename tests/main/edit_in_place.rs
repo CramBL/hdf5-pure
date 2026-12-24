@@ -2579,9 +2579,9 @@ fn add_zfp_dataset() {
 #[case::auto_chunked_empty(dataset::INVALID_GEOMETRY_CASES[0].configure, "a zero-element dataset must be given explicit chunk dimensions (its shape has none to derive)")]
 #[case::chunk_rank(dataset::INVALID_GEOMETRY_CASES[1].configure, "chunk dimensions must have the same rank as the dataset shape")]
 #[case::zero_chunk(dataset::INVALID_GEOMETRY_CASES[2].configure, "chunk dimensions must all be non-zero")]
-#[case::maximum_rank(dataset::INVALID_GEOMETRY_CASES[3].configure, "maxshape must have the same rank as the dataset shape")]
+#[case::maximum_rank(dataset::INVALID_GEOMETRY_CASES[3].configure, "the maximum shape must have the same rank as the dataset shape")]
 #[case::scalar(dataset::INVALID_GEOMETRY_CASES[4].configure, "a scalar dataset cannot be chunked, filtered, or extensible")]
-#[case::maximum_below_current(dataset::INVALID_GEOMETRY_CASES[5].configure, "maxshape must be at least the current shape in every dimension")]
+#[case::maximum_below_current(dataset::INVALID_GEOMETRY_CASES[5].configure, "the maximum shape must be at least the current shape in every dimension")]
 fn malformed_chunked_requests_are_rejected_without_writing(
     #[case] configure: fn(&mut DatasetBuilder),
     #[case] expected: &str,

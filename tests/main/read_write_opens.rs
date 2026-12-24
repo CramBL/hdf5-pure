@@ -28,7 +28,7 @@ fn userblock_file(path: &std::path::Path) {
     b.write(path).unwrap();
 }
 
-/// Writes a non-persistent PAGE file with a single chunked dataset.
+/// Writes a paged file without persisted free space, with a single chunked dataset.
 fn paged_nonpersist_file(path: &std::path::Path) {
     let mut b = FileBuilder::new();
     b.with_file_space_settings(FileSpaceSettings::page().with_threshold(0));

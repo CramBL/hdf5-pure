@@ -703,7 +703,7 @@ impl WriteEngine {
     ///
     /// The caller obtains `geometry` from `set`. For a nonempty payload, the writer prefers one raw
     /// allocation, including the index in flat files. When attempting reuse, the writer reserves each
-    /// chunk separately if the preferred allocation cannot be reserved. In PAGE files and the flat
+    /// chunk separately if the preferred allocation cannot be reserved. In paged files and the flat
     /// fallback, the writer reserves each complete index block through [`ArrayIndexPlan`]'s metadata
     /// requests. The writer encodes chunk records from the chosen stored addresses, sizes, filter
     /// masks, and logical slots.
@@ -821,11 +821,11 @@ impl WriteEngine {
     ///
     /// The caller passes the total stored chunk length as `length` and metadata requests from the
     /// same [`ArrayIndexPlan`]. The preferred raw allocation includes metadata in flat files.
-    /// In PAGE files, the writer reserves metadata blocks separately.
+    /// In paged files, the writer reserves metadata blocks separately.
     ///
     /// When reuse is available and a fresh PAGE boundary is not pending, the writer tries the
     /// preferred allocation through [`Self::plan_blocks_with_fallback`]. On a miss, the
-    /// writer constructs independent chunk requests once. With no reusable raw space in PAGE
+    /// writer constructs independent chunk requests once. With no reusable raw space in paged
     /// files, or no reusable space in flat files, the writer plans the preferred shape directly.
     /// The caller handles rollback and publication for the complete plan, including partial
     /// reservation failures.

@@ -66,7 +66,7 @@ pub(in crate::edit) use self::v1::{
 impl WriteEngine {
     /// Writes an encoded object header as one metadata block.
     ///
-    /// Returns its object identity. In PAGE files, a header smaller than a page stays within
+    /// Returns its object identity. In paged files, a header smaller than a page stays within
     /// one page, and a header at least one page long starts on a page boundary. Page boundaries
     /// are relative to the file's base address. The caller supplies one complete header,
     /// including its prefix and checksum.

@@ -305,7 +305,7 @@ impl WriteEngine {
     /// Preserves the region when `dense` is `false`. The caller passes the storage decision
     /// from [`Self::plan_group_links`] after resolving hard-link targets.
     ///
-    /// In PAGE files, reserves and writes each heap and index block separately. Complete blocks
+    /// In paged files, reserves and writes each heap and index block separately. Complete blocks
     /// smaller than a page stay within one page. Blocks at least one page long start at a page
     /// boundary. Reserves one contiguous allocation for other strategies.
     ///

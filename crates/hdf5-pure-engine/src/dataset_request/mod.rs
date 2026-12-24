@@ -161,11 +161,11 @@ impl PreparedDataset {
         let ds = Dataspace::new(space_type, shape, maxshape).map_err(|error| match error {
             FormatError::InvalidDataspaceDimensionCount { .. } => {
                 FormatError::InvalidChunkGeometry(
-                    "maxshape must have the same rank as the dataset shape",
+                    "the maximum shape must have the same rank as the dataset shape",
                 )
             }
             FormatError::DataspaceMaximumTooSmall { .. } => FormatError::InvalidChunkGeometry(
-                "maxshape must be at least the current shape in every dimension",
+                "the maximum shape must be at least the current shape in every dimension",
             ),
             error => error,
         })?;

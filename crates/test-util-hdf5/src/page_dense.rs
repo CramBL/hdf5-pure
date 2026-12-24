@@ -67,7 +67,7 @@ impl Contents {
     }
 }
 
-/// Writes a persistent PAGE file with links and attributes in group `g`.
+/// Writes a persistent paged file with links and attributes in group `g`.
 ///
 /// Creates `c00`, `c01`, and subsequent child groups, and attributes `a00`, `a01`, and
 /// subsequent names. Each attribute contains its index repeated for [`Contents::length`]

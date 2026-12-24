@@ -268,7 +268,7 @@ impl WriteEngine {
         session.set_sync_policy(sync_policy);
         if session.fresh_page_boundary.is_some() {
             return Err(Error::SwmrAppendUnsupported(
-                "SWMR writing of PAGE files without persisted free space is unsupported\n\
+                "SWMR writing of paged files without persisted free space is unsupported\n\
                  HINT: open it with open_rw and commit staged edits instead",
             ));
         }

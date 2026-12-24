@@ -84,7 +84,7 @@ pub fn libhdf5_create_page(
         .unwrap_or_else(|error| panic!("create {path:?}: {error}"))
 }
 
-/// Configures a native PAGE file builder with a 1.10 lower format bound and threshold 1.
+/// Configures a native paged file builder with a 1.10 lower format bound and threshold 1.
 #[cfg(feature = "__libhdf5-1.10")]
 pub fn libhdf5_page_builder(
     page: FileSpacePageSize,

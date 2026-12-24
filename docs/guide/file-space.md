@@ -435,7 +435,7 @@ assert_eq!(
 ```
 
 [`File::open_rw`](crate::File::open_rw) supports staged commits and immediate appends on eligible
-persistent PAGE files. The editor publishes per-page-type managers and recovers their sections
+persistent paged files. The editor publishes per-page-type managers and recovers their sections
 on reopening.
 
 Manager sections exclude complete metadata allocations. Immediate appends publish allocation
@@ -545,7 +545,7 @@ These are the header and section-list structures described in "Free-space Index"
 [HDF5 format specification, version 4.0][free-space-format].
 
 The writer records unused aggregate space under persistent `FsmAggr`, subject to the threshold.
-Persistent PAGE files already record page-tail free space at creation.
+Persistent paged files already record page-tail free space at creation.
 If no reusable sections remain, the persistence flag is still recorded, with undefined manager addresses.
 
 ### Inspecting persisted sections

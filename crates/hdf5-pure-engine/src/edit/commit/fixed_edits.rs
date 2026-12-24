@@ -155,7 +155,7 @@ impl ScratchPadClear {
     ) -> Result<Option<Self>, FormatError> {
         if tail_bytes.len() != SymbolTableEntry::TAIL_LEN {
             return Err(FormatError::Internal(
-                "symbol-table entry tail slice does not match its 24-byte length".into(),
+                "symbol-table entry tail does not match its 24-byte length".into(),
             ));
         }
         let cache_type =

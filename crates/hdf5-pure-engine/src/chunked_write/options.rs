@@ -486,7 +486,7 @@ impl ChunkOptions {
         // unlimited dimension"), so this check returns an error first.
         if extent.unlimited_dimensions() > 1 {
             return Err(
-                "at most one dimension of a maxshape may be unlimited; the chunk index \
+                "at most one dimension of the maximum shape may be unlimited; the chunk index \
                  for more than one is a version-2 B-tree, which this crate cannot write",
             );
         }

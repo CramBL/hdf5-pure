@@ -471,9 +471,9 @@ fn compound_dataset_with_array_and_fixed_ascii_array_fields_roundtrips() {
 #[case::empty_shape(&dataset::INVALID_GEOMETRY_CASES[0], "a zero-element dataset must be given explicit chunk dimensions (its shape has none to derive)")]
 #[case::chunk_rank(&dataset::INVALID_GEOMETRY_CASES[1], "chunk dimensions must have the same rank as the dataset shape")]
 #[case::zero_chunk(&dataset::INVALID_GEOMETRY_CASES[2], "chunk dimensions must all be non-zero")]
-#[case::maximum_rank(&dataset::INVALID_GEOMETRY_CASES[3], "maxshape must have the same rank as the dataset shape")]
+#[case::maximum_rank(&dataset::INVALID_GEOMETRY_CASES[3], "the maximum shape must have the same rank as the dataset shape")]
 #[case::scalar(&dataset::INVALID_GEOMETRY_CASES[4], "a scalar dataset cannot be chunked, filtered, or extensible")]
-#[case::maximum_below_shape(&dataset::INVALID_GEOMETRY_CASES[5], "maxshape must be at least the current shape in every dimension")]
+#[case::maximum_below_shape(&dataset::INVALID_GEOMETRY_CASES[5], "the maximum shape must be at least the current shape in every dimension")]
 #[case::empty_inner_dimension(&dataset::WRITER_ONLY_INVALID_GEOMETRY_CASES[0], "a zero-element dataset must be given explicit chunk dimensions (its shape has none to derive)")]
 fn chunked_builder_rejects_invalid_geometry(
     #[case] case: &InvalidGeometryCase,

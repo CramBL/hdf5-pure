@@ -55,7 +55,7 @@ pub const INVALID_GEOMETRY_CASES: &[InvalidGeometryCase] = &[
                 .with_maxshape(&[MaxExtent::unlimited(), MaxExtent::unlimited()])
                 .with_chunks(&[2]);
         },
-        expected: "maxshape must have the same rank",
+        expected: "the maximum shape must have the same rank",
     },
     InvalidGeometryCase {
         label: "scalar with chunks",
@@ -75,7 +75,7 @@ pub const INVALID_GEOMETRY_CASES: &[InvalidGeometryCase] = &[
                 .with_shape(&[4])
                 .with_maxshape(&[MaxExtent::fixed(2).unwrap()]);
         },
-        expected: "maxshape must be at least the current shape",
+        expected: "the maximum shape must be at least the current shape",
     },
 ];
 

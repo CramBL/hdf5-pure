@@ -401,8 +401,9 @@ This is the first release in a long time to focus on API ergonomics and durabili
   superblock, message-type, and filter-mask primitives are marked `#[must_use]`
   ([#1567](https://github.com/CramBL/hdf5-pure/pull/1567)).
 - Error messages put each hint on its own line after `HINT: `. More of them quote paths, and fewer
-  contain Rust item names
-  ([#1664](https://github.com/CramBL/hdf5-pure/pull/1664)).
+  contain Rust names or syntax
+  ([#1664](https://github.com/CramBL/hdf5-pure/pull/1664),
+  [#1665](https://github.com/CramBL/hdf5-pure/pull/1665)).
 
 #### `no_std` and Cargo features
 

@@ -406,7 +406,7 @@ fn paged_non_persist_rejects_immediate_append_and_commits_staged_append() {
     };
     assert_eq!(
         actual,
-        "in-place append is not supported on a paged file without persisted free space\nHINT: create the file with persisted free space"
+        "in-place append is not supported on a paged file without persisted free space\nHINT: use append_staged, or create the file with persisted free space"
     );
     ds.append_staged(|append| {
         append.append::<i32>(&[4, 5]);

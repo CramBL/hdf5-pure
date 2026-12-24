@@ -168,7 +168,7 @@ fn schemas_reject_unrepresentable_shapes(
 #[case::chunk_rank(|dataset: &mut DatasetBuilder| { dataset.with_chunks(&[2]); }, FormatError::InvalidChunkGeometry("chunk dimensions must have the same rank as the dataset shape"))]
 #[case::wide_chunk(|dataset: &mut DatasetBuilder| { dataset.with_chunks(&[4_294_967_297, 1]); }, FormatError::InvalidChunkGeometry("chunk logical byte size exceeds the reader's single-chunk allocation limit"))]
 #[case::large_chunk(|dataset: &mut DatasetBuilder| { dataset.with_unallocated_storage(Datatype::u8(), &[3, 4]).with_chunks(&[65_536, 65_536]); }, FormatError::InvalidChunkGeometry("chunk logical byte size exceeds the reader's single-chunk allocation limit"))]
-#[case::maximum_shape(|dataset: &mut DatasetBuilder| { dataset.with_maxshape(&[MaxExtent::fixed(2).unwrap(), MaxExtent::fixed(4).unwrap()]); }, FormatError::InvalidChunkGeometry("maxshape must be at least the current shape in every dimension"))]
+#[case::maximum_shape(|dataset: &mut DatasetBuilder| { dataset.with_maxshape(&[MaxExtent::fixed(2).unwrap(), MaxExtent::fixed(4).unwrap()]); }, FormatError::InvalidChunkGeometry("the maximum shape must be at least the current shape in every dimension"))]
 fn schemas_reject_incompatible_settings(
     #[case] configure: fn(&mut DatasetBuilder),
     #[case] expected: FormatError,
@@ -196,8 +196,8 @@ fn schemas_reject_incompatible_settings(
 #[case::chunk_rank(|schema: &mut DatasetBuilder| { schema.with_chunks(&[2]); }, FormatError::InvalidChunkGeometry("chunk dimensions must have the same rank as the dataset shape"))]
 #[case::zero_chunk(|schema: &mut DatasetBuilder| { schema.with_chunks(&[0, 2]); }, FormatError::InvalidChunkGeometry("chunk dimensions must all be non-zero"))]
 #[case::large_chunk(|schema: &mut DatasetBuilder| { schema.with_chunks(&[65_536, 65_536]); }, FormatError::InvalidChunkGeometry("chunk logical byte size exceeds the reader's single-chunk allocation limit"))]
-#[case::maximum_shape(|schema: &mut DatasetBuilder| { schema.with_maxshape(&[MaxExtent::unlimited(), MaxExtent::fixed(3).unwrap()]); }, FormatError::InvalidChunkGeometry("maxshape must be at least the current shape in every dimension"))]
-#[case::unlimited_dimensions(|schema: &mut DatasetBuilder| { schema.with_maxshape(&[MaxExtent::unlimited(), MaxExtent::unlimited()]); }, FormatError::InvalidChunkGeometry("at most one dimension of a maxshape may be unlimited; the chunk index for more than one is a version-2 B-tree, which this crate cannot write"))]
+#[case::maximum_shape(|schema: &mut DatasetBuilder| { schema.with_maxshape(&[MaxExtent::unlimited(), MaxExtent::fixed(3).unwrap()]); }, FormatError::InvalidChunkGeometry("the maximum shape must be at least the current shape in every dimension"))]
+#[case::unlimited_dimensions(|schema: &mut DatasetBuilder| { schema.with_maxshape(&[MaxExtent::unlimited(), MaxExtent::unlimited()]); }, FormatError::InvalidChunkGeometry("at most one dimension of the maximum shape may be unlimited; the chunk index for more than one is a version-2 B-tree, which this crate cannot write"))]
 #[case::filter_type(|schema: &mut DatasetBuilder| { schema.with_unallocated_storage(Datatype::String(StringType::new(const { NonZeroU32::new(4).unwrap() }, hdf5_pure::StringPadding::NullPad, hdf5_pure::CharacterSet::Ascii)), &[0, 4]).with_scale_offset(ScaleOffset::Integer(0)); }, FormatError::FilterError("scale-offset requires an integer or floating-point scalar datatype with a definite (little/big endian) byte order".into()))]
 fn empty_resizable_schemas_reject_incompatible_settings_before_allocation(
     #[case] configure: fn(&mut DatasetBuilder),

@@ -3087,7 +3087,7 @@ fn a_repack_rejects_a_native_version_2_btree_before_it_writes(
     };
     assert_eq!(
         *reason,
-        "at most one dimension of a maxshape may be unlimited; the chunk index for more than one \
+        "at most one dimension of the maximum shape may be unlimited; the chunk index for more than one \
          is a version-2 B-tree, which this crate cannot write"
     );
     assert_eq!(bytes, WRITER_CONTENT);

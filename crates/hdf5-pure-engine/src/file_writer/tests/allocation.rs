@@ -1,4 +1,4 @@
-//! Allocation bounds and payload-read checks for PAGE file creation.
+//! Allocation bounds and payload-read checks for paged file creation.
 
 use core::num::NonZeroU64;
 use std::sync::Arc;
