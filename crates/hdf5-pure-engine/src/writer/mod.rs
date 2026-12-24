@@ -425,9 +425,10 @@ impl FileBuilder {
     /// variable-length element count greater than [`u32::MAX`], a field that exceeds the
     /// configured address or length width, [`FormatError::DuplicateLinkName`] if two children in
     /// the same group share a name, [`FormatError::DatasetRawDataDatatypeUnsupported`] for raw
-    /// bytes of a datatype that contains variable-length data or references, or
-    /// [`FormatError::DatasetReferenceTargetMismatch`] for path references at positions other
-    /// than those of the datatype's object references.
+    /// bytes of a datatype that contains variable-length data or references,
+    /// [`FormatError::DatasetVariableLengthDatatypeMismatch`] for a datatype that does not fit
+    /// staged variable-length strings, or [`FormatError::DatasetReferenceTargetMismatch`] for
+    /// path references at positions other than those of the datatype's object references.
     pub fn finish(self) -> Result<Vec<u8>, Error> {
         Ok(self.writer.finish()?)
     }
@@ -450,9 +451,10 @@ impl FileBuilder {
     /// [`Error::Format`] if the settings or data cannot be serialized, including
     /// [`FormatError::DuplicateLinkName`] for duplicate link names within a group,
     /// [`FormatError::DatasetRawDataDatatypeUnsupported`] for raw bytes of a datatype that
-    /// contains variable-length data or references, and
-    /// [`FormatError::DatasetReferenceTargetMismatch`] for path references at positions other
-    /// than those of the datatype's object references.
+    /// contains variable-length data or references,
+    /// [`FormatError::DatasetVariableLengthDatatypeMismatch`] for a datatype that does not fit
+    /// staged variable-length strings, and [`FormatError::DatasetReferenceTargetMismatch`] for
+    /// path references at positions other than those of the datatype's object references.
     ///
     /// # Examples
     ///
@@ -499,9 +501,10 @@ impl FileBuilder {
     /// [`Error::Io`] for other storage errors, or [`Error::Format`] if the settings or data are
     /// invalid, including [`FormatError::DuplicateLinkName`] for duplicate link names within a
     /// group, [`FormatError::DatasetRawDataDatatypeUnsupported`] for raw bytes of a datatype
-    /// that contains variable-length data or references, and
-    /// [`FormatError::DatasetReferenceTargetMismatch`] for path references at positions other
-    /// than those of the datatype's object references.
+    /// that contains variable-length data or references,
+    /// [`FormatError::DatasetVariableLengthDatatypeMismatch`] for a datatype that does not fit
+    /// staged variable-length strings, and [`FormatError::DatasetReferenceTargetMismatch`] for
+    /// path references at positions other than those of the datatype's object references.
     #[cfg(feature = "fs")]
     pub fn write<P: AsRef<Path>>(self, path: P) -> Result<(), Error> {
         let mut output = FileOutput::new(path.as_ref(), None);

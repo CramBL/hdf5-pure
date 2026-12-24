@@ -469,6 +469,9 @@ This is the first release in a long time to focus on API ergonomics and durabili
   integers, or parts of other elements after a later call set a datatype that contains anything
   other than 8-byte object references, which is now an error
   ([#1658](https://github.com/CramBL/hdf5-pure/pull/1658)).
+- Fixed `DatasetBuilder::with_vlen_strings` writing a dataset that cannot be read back as strings
+  after a later call set an unsuitable datatype, which is now an error
+  ([#1661](https://github.com/CramBL/hdf5-pure/pull/1661)).
 - Fixed `FileBuilder` writing unreadable variable-length datasets from
   `DatasetBuilder::with_raw_data` and related methods, which is now an error
   ([#1650](https://github.com/CramBL/hdf5-pure/pull/1650)).

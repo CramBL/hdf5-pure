@@ -10,8 +10,8 @@ use core::ops::Bound;
 use core::str::Utf8Error;
 
 use crate::{
-    DatatypeByteOrder, DatatypeMemberName, FileSpacePageSize, FilterId, FloatingPointField,
-    FloatingPointLayout, NumericDatatypeProperty,
+    Datatype, DatatypeByteOrder, DatatypeMemberName, FileSpacePageSize, FilterId,
+    FloatingPointField, FloatingPointLayout, NumericDatatypeProperty,
 };
 
 /// Reports format, filter, and runtime failures through the `hdf5-pure` API.
@@ -219,6 +219,13 @@ pub enum FormatError {
         size: u64,
         /// The dimension whose multiplication would overflow.
         dimension: u64,
+    },
+    /// `DatasetBuilder::with_dtype` set a datatype that does not fit the strings staged through
+    /// `DatasetBuilder::with_vlen_strings`. A datatype fits if it is made up entirely of
+    /// variable-length datatypes with a 1-byte base type.
+    DatasetVariableLengthDatatypeMismatch {
+        /// The rejected datatype.
+        datatype: Box<Datatype>,
     },
     /// The product of the current dataspace dimensions exceeds [`u64::MAX`].
     DataspaceElementCountOverflow {
@@ -3197,6 +3204,12 @@ impl fmt::Display for FormatError {
                     "dataset byte size {size} times dimension {dimension} exceeds u64"
                 )
             }
+            Self::DatasetVariableLengthDatatypeMismatch { datatype } => {
+                write!(
+                    f,
+                    "staged variable-length strings do not fit the dataset datatype {datatype}"
+                )
+            }
             Self::DatasetMissingDatatype => {
                 write!(f, "dataset is missing its datatype")
             }
@@ -3694,6 +3707,7 @@ impl Error for FormatError {
             | Self::DatasetRawDataDatatypeUnsupported
             | Self::DatasetReferenceTargetMismatch
             | Self::DatasetSizeOverflow { .. }
+            | Self::DatasetVariableLengthDatatypeMismatch { .. }
             | Self::DataspaceElementCountOverflow { .. }
             | Self::DataspaceHasNoDimensions { .. }
             | Self::DataspaceMaximumTooSmall { .. }

@@ -48,7 +48,7 @@ impl PreparedDataset {
     ///
     /// # Errors
     ///
-    /// Propagates an element-encoding error staged in the builder before parsing metadata.
+    /// Propagates an error staged in place of the element data before parsing metadata.
     ///
     /// Returns [`FormatError::DatasetMissingDatatype`] or [`FormatError::DatasetMissingShape`]
     /// if required metadata is absent, [`FormatError::DatasetRankUnsupported`] if the rank exceeds

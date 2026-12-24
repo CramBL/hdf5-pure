@@ -4259,7 +4259,10 @@ impl Group {
     ///
     /// Returns [`Error::Format`] with [`FormatError::DatasetReferenceTargetMismatch`] if `build`
     /// stages [path references](DatasetBuilder::with_path_references) at positions other than
-    /// those of the object references in the datatype it sets.
+    /// those of the object references in the datatype it sets. Returns [`Error::Format`] with
+    /// [`FormatError::DatasetVariableLengthDatatypeMismatch`] if `build` stages
+    /// [variable-length strings](DatasetBuilder::with_vlen_strings) and then sets a datatype that
+    /// does not fit them.
     ///
     /// # Examples
     ///
@@ -5678,7 +5681,9 @@ impl Dataset {
     /// [`Error::EditUnsupported`] if the dataset uses external storage, overlaps a live
     /// [`BufferedAppender`], or if `build` sets an unsupported option. Returns [`Error::Format`]
     /// with [`FormatError::DatasetReferenceTargetMismatch`] if `build` stages path references at
-    /// positions other than those of the object references in the datatype it sets.
+    /// positions other than those of the object references in the datatype it sets, or
+    /// [`FormatError::DatasetVariableLengthDatatypeMismatch`] if `build` stages variable-length
+    /// strings and then sets a datatype that does not fit them.
     ///
     /// # Examples
     ///
