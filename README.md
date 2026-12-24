@@ -162,7 +162,8 @@ for supported element types, coercion behavior, and examples.
 
 `File::open_rw` opens an existing file for staged object edits and dataset appends without
 rewriting the file from scratch. It uses bounded positioned I/O without buffering the whole
-file in memory.
+file in memory. It holds an exclusive OS lock, so it fails while `File::open` has the file open,
+and `File::open` fails while the file is being edited. To do both, read through the editing `File`.
 
 ```rust,no_run
 use hdf5_pure::File;
@@ -219,7 +220,9 @@ for strategy semantics, persisted free-space reuse, paged files, and editing beh
 ### Streaming large files
 
 `File::open` reads metadata and dataset storage on demand with positioned I/O without buffering
-the whole file in memory. Use `File::open_with_options` to set metadata and chunk cache budgets.
+the whole file in memory. It holds a shared OS lock until the last handle is dropped, so drop every
+handle before editing or overwriting the file. Use `File::open_with_options` to set metadata and
+chunk cache budgets.
 
 ```rust,no_run
 use hdf5_pure::{File, FileAccessProperties, MetadataCacheConfig};

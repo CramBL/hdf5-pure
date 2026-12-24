@@ -82,6 +82,8 @@ The append helpers are:
 
 Open the file for reading with [`File::open_swmr`](crate::File::open_swmr), which reads metadata and dataset storage on demand with positioned I/O without buffering the whole file and retains a live filesystem handle. Call [`refresh()`](crate::File::refresh) after the writer appends to update the cached file length and superblock and invalidate any cached metadata.
 
+The SWMR writer and [`File::open_swmr`](crate::File::open_swmr) run without an OS [lock](crate::_guide::reading#locking). Drop every [`File::open`](crate::File::open) reader of the file before the writer starts: such a reader holds a shared lock, which on Windows blocks the writes of the writer.
+
 ```rust
 # let dir = tempfile::tempdir()?;
 # let path = dir.path().join("stream.h5");

@@ -86,7 +86,7 @@ impl FileInner {
         access_mode: AccessMode,
         properties: FileAccessProperties,
     ) -> Result<Self, Error> {
-        let source = FileBackend::open(path)?;
+        let source = FileBackend::open_shared(path, properties.read_locking().into())?;
         let identity = source.identity()?;
         let mut inner = Self::streaming(source, access_mode, properties, OpenTarget::path(path))?;
         inner.identity = identity;
@@ -140,7 +140,7 @@ impl FileInner {
     /// `properties` (its [`FileLocking`](crate::file_lock::FileLocking) policy governs the OS file
     /// lock held for the file's life, and its chunk cache is the file-wide default).
     fn open_rw<P: AsRef<Path>>(path: P, properties: FileAccessProperties) -> Result<Self, Error> {
-        let file = FileBackend::open_exclusive(path.as_ref(), properties.locking.into())?;
+        let file = FileBackend::open_exclusive(path.as_ref(), properties.locking().into())?;
         Self::edit_locked(file, path.as_ref(), properties)
     }
 
@@ -277,10 +277,27 @@ impl File {
     /// space can be opened directly. [`File::from_bytes`] reads an in-memory byte vector, and
     /// [`File::open_swmr`] follows a file that a concurrent writer is appending to.
     ///
+    /// # Locking
+    ///
+    /// Takes a shared OS lock on the file and holds it until the last handle derived from the
+    /// returned `File` is dropped. Other readers can open the file, while
+    /// [`open_rw`](Self::open_rw), [`create`](Self::create), and
+    /// [`FileBuilder::write`](crate::FileBuilder::write) return [`Error::FileLocked`] for it, also
+    /// within one process. To edit the file, drop every handle first. To read and edit it at once,
+    /// open it with [`open_rw`](Self::open_rw) and read through that `File`.
+    ///
+    /// On a filesystem without locks, the open proceeds without one.
+    /// [`FileAccessProperties::with_locking`] and the `HDF5_USE_FILE_LOCKING` environment variable
+    /// change the policy.
+    ///
     /// # Errors
     ///
-    /// Returns [`Error::Io`] if opening `path` or querying its length fails, and
-    /// [`FormatError::Source`] through [`Error::Format`] if reading the file fails.
+    /// Returns [`Error::Io`] if opening `path` or querying its length fails, or if locking it fails
+    /// while `HDF5_USE_FILE_LOCKING` enables locking, and [`FormatError::Source`] through
+    /// [`Error::Format`] if reading the file fails.
+    ///
+    /// Returns [`Error::FileLocked`] if another handle holds an exclusive lock on the file, such as
+    /// a `File` from [`open_rw`](Self::open_rw), unless `HDF5_USE_FILE_LOCKING` disables locking.
     ///
     /// Returns [`FormatError::TruncatedFile`] through [`Error::Format`] if the physical file is
     /// shorter than the recorded EOF after relocation. Bytes after that position are permitted.
@@ -303,9 +320,15 @@ impl File {
     /// [`MetadataCacheConfig`] controls caching of metadata reads, and [`ChunkCacheConfig`]
     /// sets the file-wide default for dataset chunk caches.
     ///
+    /// [`FileAccessProperties::with_locking`] sets the policy of the shared lock that
+    /// [`File::open`] describes. Without it, an open under
+    /// [`WriteMarkPolicy::AllowSnapshot`](crate::WriteMarkPolicy::AllowSnapshot) skips locking.
+    ///
     /// # Errors
     ///
-    /// Returns the same errors as [`File::open`], subject to `properties`.
+    /// Returns the same errors as [`File::open`], subject to `properties`. Under
+    /// [`FileLocking::Enabled`](crate::FileLocking::Enabled), a failure to lock the file is
+    /// [`Error::Io`].
     pub fn open_with_options<P: AsRef<Path>>(
         path: P,
         properties: FileAccessProperties,
@@ -364,6 +387,8 @@ impl File {
     /// version-3 superblock, the physical file may be shorter than the recorded EOF while the
     /// writer extends it. Each metadata or data read must have its requested bytes available.
     ///
+    /// Reads without an OS lock, so that a writer can have the file open.
+    ///
     /// During open and subsequent reads, the reader retries metadata reads that fail with
     /// [`FormatError::ChecksumMismatch`] up to a bounded number of attempts with linear
     /// microsecond pauses, invalidating cached metadata on each mismatch. It returns any other
@@ -394,6 +419,8 @@ impl File {
     /// metadata entries after validating the updated superblock, and the reader also invalidates
     /// them on each metadata checksum mismatch during open or subsequent reads.
     ///
+    /// Ignores the locking policy of `properties`, since a SWMR reader runs without a lock.
+    ///
     /// # Errors
     ///
     /// Returns the same errors as [`File::open_swmr`].
@@ -408,8 +435,7 @@ impl File {
 
     /// Opens an existing HDF5 file for reading and editing.
     ///
-    /// Unlike [`open`](Self::open) (read-only), this takes an exclusive
-    /// OS file lock held for the file's life and lets owned handles modify the
+    /// Takes an exclusive OS file lock held for the file's life and lets owned handles modify the
     /// file: immediate [`Dataset::append`](super::Dataset::append)s, plus
     /// [`Dataset::write`](super::Dataset::write)/`set_attr`,
     /// [`Group::create_dataset`](super::Group::create_dataset)/`create_group`/`delete`/`set_attr`,
@@ -417,6 +443,10 @@ impl File {
     /// [`commit`](Self::commit). The editor preserves the file's independent address and length
     /// widths of 2, 4, or 8 bytes. The superblock must be at its base address. A canonical
     /// userblock, as in a MATLAB `.mat` file, is supported.
+    ///
+    /// The lock excludes every [`open`](Self::open) and `open_rw` of the file, also within one
+    /// process. A program that reads and edits one file can read through the returned `File`,
+    /// which threads can share.
     ///
     /// The fast immediate [`Dataset::append`](super::Dataset::append) additionally requires a
     /// latest-format (version-2/3) file with no userblock and an
@@ -432,14 +462,12 @@ impl File {
     /// disabled. Commits require supported attribute storage and a tree proved free of object
     /// references. Immediate append, SWMR writing, and page buffering are unsupported in this mode.
     ///
-    /// Two things can turn this open away because another writer holds the file:
-    /// the exclusive OS lock, reported as
-    /// [`Error::FileLocked`], and the superblock's
-    /// status-flags byte, reported as
-    /// [`Error::FileMarkedInUse`]. The second
-    /// covers what the first cannot: a SWMR writer skips the OS lock, and a writer
-    /// that exited without closing the file leaves the flag behind. Recover a
-    /// stale one with [`clear_status_flags`](Self::clear_status_flags).
+    /// Two checks reject this open: the exclusive OS lock, which a reader from [`open`](Self::open)
+    /// or another editor blocks, reported as [`Error::FileLocked`], and the superblock's
+    /// status-flags byte, reported as [`Error::FileMarkedInUse`]. The second covers what the first
+    /// cannot: a SWMR writer skips the OS lock, and a writer that exited without closing the file
+    /// leaves the flag behind. Recover a stale one with
+    /// [`clear_status_flags`](Self::clear_status_flags).
     ///
     /// # Memory
     ///
@@ -456,7 +484,8 @@ impl File {
     /// Returns [`Error::Format`] for malformed File Space Info or invalid address arithmetic,
     /// and [`Error::InvalidSpaceOwnershipExtent`] for invalid allocation extents.
     /// Returns [`Error::FileLocked`] if another process, or a handle still open in this one,
-    /// holds the lock, [`Error::FileMarkedInUse`] if the file's status flags indicate a writer,
+    /// holds a lock on the file, such as the shared lock of [`File::open`],
+    /// [`Error::FileMarkedInUse`] if the file's status flags indicate a writer,
     /// and [`Error::Io`] if opening or reading fails.
     ///
     /// # Examples
@@ -518,11 +547,13 @@ impl File {
         })
     }
 
-    /// Open an existing file for **SWMR** (single-writer/multiple-reader)
-    /// appending: skip the OS lock (so concurrent readers, and Windows'
-    /// mandatory locks, are never blocked) and raise the superblock's SWMR-write
-    /// flag so a reader may attach with [`File::open_swmr`], the C library's
-    /// `H5F_ACC_SWMR_READ`, or h5py `swmr=True`.
+    /// Open an existing file for **SWMR** (single-writer/multiple-reader) appending: skip the OS
+    /// lock (which on Windows would block the reads of concurrent readers) and raise the
+    /// superblock's SWMR-write flag so a reader may attach with [`File::open_swmr`], the C
+    /// library's `H5F_ACC_SWMR_READ`, or h5py `swmr=True`.
+    ///
+    /// A reader from [`File::open`] holds a shared lock, which on Windows blocks the writes of
+    /// this writer.
     ///
     /// Only immediate [`Dataset::append`](super::Dataset::append) is permitted, and only over the
     /// SWMR subset: an **unfiltered**, chunk-aligned append, so a concurrent reader
@@ -596,10 +627,10 @@ impl File {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::FileLocked`] if another handle holds a conflicting lock and locking is
-    /// enabled. Returns [`Error::Io`] if the file cannot be opened for reading and writing, or if
-    /// locking, reading, writing, or synchronizing fails. Returns [`Error::Format`] if the
-    /// superblock cannot be parsed or serialized.
+    /// Returns [`Error::FileLocked`] if another handle holds a conflicting lock, such as the shared
+    /// lock of [`File::open`], and locking is enabled. Returns [`Error::Io`] if the file cannot be
+    /// opened for reading and writing, or if locking, reading, writing, or synchronizing fails.
+    /// Returns [`Error::Format`] if the superblock cannot be parsed or serialized.
     pub fn clear_status_flags(path: impl AsRef<Path>) -> Result<(), Error> {
         file_lock::clear_status_flags_at(path.as_ref())
     }
@@ -617,7 +648,8 @@ impl File {
     /// # Errors
     ///
     /// Returns [`Error::FileLocked`] if another handle holds a conflicting lock on an existing file
-    /// at `path`, and the other errors of [`File::create_with_options`].
+    /// at `path`, such as the shared lock of [`File::open`], and the other errors of
+    /// [`File::create_with_options`].
     #[doc(alias = "H5Fcreate")]
     pub fn create<P: AsRef<Path>>(path: P) -> Result<Self, Error> {
         Self::create_with_options(
@@ -655,7 +687,8 @@ impl File {
     /// These combinations are rejected before writing. Returns [`Error::Format`] if content or
     /// allocation exceeds the selected widths, or if the library-version bounds in `access` are
     /// unsatisfiable. Returns [`Error::FileLocked`] if another handle holds a conflicting lock on
-    /// an existing file at `path`, which stays unchanged. Other failures are the build errors, the
+    /// an existing file at `path`, such as the shared lock of [`File::open`], and the file stays
+    /// unchanged. Other failures are the build errors, the
     /// [`Error::Io`] of opening, locking, and writing `path`, and the
     /// [`File::open_rw_with_options`] errors.
     ///

@@ -18,6 +18,7 @@ use hdf5_pure_io::__private::{self as image_io, StorageBackend, StorageError};
 
 use crate::error::FileError;
 use crate::file_identity::FileIdentity;
+use crate::file_input;
 use crate::file_output;
 use crate::lock::{self, LockMode};
 
@@ -41,13 +42,23 @@ pub struct FileBackend {
 }
 
 impl FileBackend {
-    /// Opens `path` in read-only mode.
+    /// Opens `path` in read-only mode, without a lock.
     ///
     /// # Errors
     ///
     /// Returns an [`io::Error`] if opening `path` or reading its metadata fails.
     pub fn open(path: impl AsRef<Path>) -> io::Result<Self> {
         Self::from_std(fs::File::open(path)?)
+    }
+
+    /// Opens `path` in read-only mode and takes a shared lock if it is a regular file.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FileError::WouldBlock`] if another handle holds a conflicting lock, and
+    /// [`FileError::Io`] if opening, inspecting, or locking the file fails, subject to `mode`.
+    pub fn open_shared(path: &Path, mode: LockMode) -> Result<Self, FileError<'_>> {
+        Ok(Self::from_std(file_input::open_shared(path, mode)?)?)
     }
 
     /// Opens an existing file at `path` for reading and writing without truncating it.

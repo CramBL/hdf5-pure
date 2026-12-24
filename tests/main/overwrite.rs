@@ -81,6 +81,25 @@ fn a_locked_destination_is_rejected_and_keeps_its_bytes(#[case] writer: Writer) 
 #[case::file_builder(Writer::FileBuilder)]
 #[case::repack(Writer::Repack)]
 #[case::repack_to_path(Writer::RepackToPath)]
+fn a_destination_open_for_reading_is_rejected_and_keeps_its_bytes(#[case] writer: Writer) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("data.h5");
+    writer.write(&path).unwrap();
+    let before = fs::read(&path).unwrap();
+
+    let reader = File::open(&path).unwrap();
+    assertion::file_locked(writer.write(&path).unwrap_err(), &path);
+    drop(reader);
+
+    assert_eq!(fs::read(&path).unwrap(), before);
+}
+
+#[rstest]
+#[case::create(Writer::Create)]
+#[case::create_with_options(Writer::CreateWithOptions)]
+#[case::file_builder(Writer::FileBuilder)]
+#[case::repack(Writer::Repack)]
+#[case::repack_to_path(Writer::RepackToPath)]
 fn an_unlocked_destination_is_overwritten_completely(
     #[case] writer: Writer,
     #[values(3, 100_000)] previous_len: usize,

@@ -15,6 +15,10 @@ This is the first release in a long time to focus on API ergonomics and durabili
 
 #### Reading
 
+- **Breaking:** `File::open` takes a shared OS lock, so editing or overwriting a file that is open
+  for reading, even in the same process, fails with `Error::FileLocked`, as does reading a file
+  being edited. Drop every reader handle first, or read through the `File::open_rw` file
+  ([#1653](https://github.com/CramBL/hdf5-pure/pull/1653)).
 - `Dataset::read_raw_region` and the string region reader replace their `start` and
   `count` slices with a `Hyperslab` selection, and region reads reject datasets with rank above 32
   ([#1598](https://github.com/CramBL/hdf5-pure/pull/1598)).

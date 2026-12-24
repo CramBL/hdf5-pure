@@ -87,6 +87,7 @@ fn main() {
     let expected: Vec<i32> = (0..BATCH * BATCHES).collect();
     assert_eq!(all, expected);
     println!("dataset holds {} samples, all accounted for", all.len());
+    drop(file);
 
     // ---- Resuming the log -------------------------------------------------
     // The dataset now ends mid-chunk (250 of 64). A new appender lands it back

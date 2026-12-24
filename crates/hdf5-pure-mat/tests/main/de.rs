@@ -3,6 +3,8 @@ use std::collections::BTreeMap;
 use hdf5_pure_core::{
     AttrValue, CompoundMember, Datatype, DatatypeMemberName, FormatError, UserblockSize,
 };
+#[cfg(feature = "fs")]
+use hdf5_pure_engine::File;
 use hdf5_pure_engine::{Error as Hdf5Error, FileBuilder};
 #[cfg(feature = "num-complex")]
 use hdf5_pure_mat::ComplexI16;
@@ -194,6 +196,33 @@ fn from_file_roundtrips_and_reports_not_found_io_error() {
         panic!("expected Io, got {err:?}");
     };
     assert_eq!(io_err.kind(), std::io::ErrorKind::NotFound);
+}
+
+#[cfg(feature = "fs")]
+#[test]
+fn from_file_rejects_a_file_open_for_editing_and_reads_beside_a_reader() {
+    #[derive(Debug, Deserialize, PartialEq, Serialize)]
+    struct Record {
+        gain: f64,
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("record.mat");
+    hdf5_pure_mat::to_file(&Record { gain: 2.5 }, &path).unwrap();
+
+    let editor = File::open_rw(&path).unwrap();
+    let error = hdf5_pure_mat::from_file::<Record, _>(&path).unwrap_err();
+    let MatError::Hdf5(error) = error else {
+        panic!("expected Hdf5, got {error:?}");
+    };
+    test_util_hdf5::assertion::file_locked(error, &path);
+    editor.close().unwrap();
+
+    let _reader = File::open(&path).unwrap();
+    assert_eq!(
+        hdf5_pure_mat::from_file::<Record, _>(&path).unwrap(),
+        Record { gain: 2.5 }
+    );
 }
 
 #[rstest]

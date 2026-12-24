@@ -1,7 +1,7 @@
 use std::io;
 use std::path::Path;
 
-/// The error of opening, locking, truncating, or writing a file at a path.
+/// The error of opening, locking, reading, truncating, or writing a file at a path.
 ///
 /// [`SameAsSource`](Self::SameAsSource) and [`WouldBlock`](Self::WouldBlock) hold the path that
 /// the caller passed.

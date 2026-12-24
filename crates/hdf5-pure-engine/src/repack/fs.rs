@@ -33,11 +33,12 @@ use crate::reader::File;
 /// See [`Error::RepackUnsupported`] for the objects that cannot be reproduced
 /// faithfully.
 ///
-/// `src` is opened for streaming reads, so a file whose superblock marks it as
-/// held by a writer is rejected with [`Error::FileMarkedInUse`], since repacking
-/// a file a writer is still growing would capture a torn view. Clear a flag a
-/// stopped writer left with [`File::clear_status_flags`](crate::File::clear_status_flags)
-/// before repacking. Clearing the flags does not guarantee data integrity.
+/// `src` is opened for streaming reads under the shared lock of [`File::open`](crate::File::open).
+/// A file whose superblock marks it as held by a writer is rejected with
+/// [`Error::FileMarkedInUse`], since repacking a file a writer is still growing would capture a
+/// torn view. Clear a flag a stopped writer left with
+/// [`File::clear_status_flags`](crate::File::clear_status_flags) before repacking. Clearing the
+/// flags does not guarantee data integrity.
 ///
 /// The source's object headers are parsed read-only by default, so a message of a
 /// type this crate cannot name that only a decoder with write access must
@@ -55,7 +56,9 @@ use crate::reader::File;
 ///
 /// Returns [`Error::RepackUnsupported`] if `dst` is the file `src`, also through a symbolic link,
 /// a hard link, or another spelling of the path, before the writer touches `dst`. Returns
-/// [`Error::FileLocked`] if another handle holds a conflicting lock on `dst`. Returns
+/// [`Error::FileLocked`] if another handle holds a conflicting lock on `src`, such as that of a
+/// file open for editing, or on `dst`, such as the shared lock of
+/// [`File::open`](crate::File::open). Returns
 /// [`Error::RepackUnsupported`] if an object of `src` cannot be reproduced faithfully, if
 /// a drop path matches no link, or if, after the drop paths, an object of `src` has more than one
 /// path, through an alias or a cycle, since a repack writes each object at one path. Returns
@@ -94,7 +97,8 @@ pub fn repack<P: AsRef<Path>, Q: AsRef<Path>>(
 ///
 /// Returns [`Error::RepackUnsupported`] if `source` was opened from a path and `path` reaches the
 /// same file, also through a symbolic link, a hard link, or another spelling. Returns
-/// [`Error::FileLocked`] if another handle holds a conflicting lock on `path`, and the errors of
+/// [`Error::FileLocked`] if another handle holds a conflicting lock on `path`, such as the shared
+/// lock of [`File::open`](crate::File::open), and the errors of
 /// [`repack_into`](super::repack_into).
 ///
 /// # Platform-specific behavior

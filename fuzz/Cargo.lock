@@ -181,6 +181,7 @@ version = "0.49.0-rc.1"
 dependencies = [
  "hdf5-pure-core",
  "hdf5-pure-engine",
+ "hdf5-pure-fs",
 ]
 
 [[package]]

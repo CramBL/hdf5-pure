@@ -4,7 +4,7 @@ This page covers working with HDF5 files that are too large to buffer in memory,
 
 Buffering a whole file in memory with [`File::from_bytes`](crate::File::from_bytes) requires the entire image to fit in RAM and in the process address space, which does not scale to multi-gigabyte files on 32-bit hosts or memory-constrained systems.
 
-[`File::open(path)`](crate::File::open) opens a file on disk with positioned I/O. It reads metadata and dataset chunks as they are needed without holding the entire file in memory. Peak memory tracks what you read: the dataset or window materialized in memory, its chunk decode buffers, and the metadata being parsed.
+[`File::open(path)`](crate::File::open) opens a file on disk with positioned I/O. It reads metadata and dataset chunks as they are needed without holding the entire file in memory. Peak memory tracks what you read: the dataset or window materialized in memory, its chunk decode buffers, and the metadata being parsed. The open holds a shared [lock](crate::_guide::reading#locking) until the last handle is dropped, so the file cannot be edited or overwritten meanwhile.
 
 Chunks that lie next to each other on disk are fetched together, in reads of at most 256 KiB. This is what makes a file written a row at a time readable at a sensible speed: such a file carries one small chunk per row, so fetching them one at a time costs thousands of reads where a handful would do. A recording of 73 datasets over 280 rows holds 20,440 chunks of 32 bytes, which the streaming reader fetches in 73 reads. A read never fetches bytes outside the chunks it needs, so what this trades is read count, not read volume. A chunk larger than 256 KiB is read on its own.
 
@@ -94,7 +94,7 @@ Dataset reads are fully supported across every storage layout:
 
 Positioned and custom-source opens resolve both group forms (v2 and v1 symbol-table) and read compact, dense, shared, and variable-length attributes, matching [`File::from_bytes`](crate::File::from_bytes). Both backends support typed inspection through [`File::persisted_free_sections`](crate::File::persisted_free_sections), serve as the source of cross-file copies through [`File::copy_from`](crate::File::copy_from), and decompress chunks sequentially.
 
-[`File::open`](crate::File::open) and [`File::from_source`](crate::File::from_source) are read-only. To **append** or edit a file with the same bounded-memory discipline, open it with [`File::open_rw`](crate::File::open_rw), which edits supported files with positioned I/O and shares this backend's read capabilities and the [`FileAccessProperties`](crate::FileAccessProperties) cache budgets below. [Bounded-memory appends](crate::_guide::editing#bounded-memory-appends) has the detail.
+[`File::open`](crate::File::open) and [`File::from_source`](crate::File::from_source) are read-only. To **append** or edit a file with the same bounded-memory discipline, open it with [`File::open_rw`](crate::File::open_rw), which edits supported files with positioned I/O and shares this backend's read capabilities and the [`FileAccessProperties`](crate::FileAccessProperties) cache budgets below. Drop every handle of a `File::open` reader first, or read through the `open_rw` file. [Bounded-memory appends](crate::_guide::editing#bounded-memory-appends) has the detail.
 
 ## Reading a region
 

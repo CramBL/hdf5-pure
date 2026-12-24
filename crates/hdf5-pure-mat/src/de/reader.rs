@@ -10,14 +10,14 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 #[cfg(feature = "fs")]
-use std::fs;
-#[cfg(feature = "fs")]
 use std::path::Path;
 
 use hdf5_pure_core::{
     AttrValue, Datatype, FormatError, NumericKind, ReferenceKind, VariableLengthType,
 };
 use hdf5_pure_engine::{Dataset, File, Group, Object};
+#[cfg(feature = "fs")]
+use hdf5_pure_fs::__private::{self as file_io, FileError, LockMode};
 use serde::de::DeserializeOwned;
 
 use super::mcos_reader::{self, ClassId, Mcos, NameIndex, ObjectId, PropValue};
@@ -74,9 +74,16 @@ pub fn from_bytes<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, MatError> {
 ///
 /// Reads the file at `path` into memory and deserializes it the same way as [`from_bytes`].
 ///
+/// Holds a shared OS lock on the file while it reads it, and reads without one on a filesystem
+/// without locks. The `HDF5_USE_FILE_LOCKING` environment variable overrides this, as
+/// [`FileLocking`](hdf5_pure_engine::FileLocking) describes.
+///
 /// # Errors
 ///
-/// Returns [`MatError::Io`] if reading `path` fails, and the same HDF5, format, and
+/// Returns [`MatError::Io`] if opening or reading `path` fails, or if locking it fails while
+/// `HDF5_USE_FILE_LOCKING` enables locking. Returns [`MatError::Hdf5`] with
+/// [`Error::FileLocked`](hdf5_pure_engine::Error::FileLocked) if another handle holds an exclusive
+/// lock on the file, such as that of a file open for editing. Returns the same HDF5, format, and
 /// deserialization errors as [`from_bytes`].
 ///
 /// # Examples
@@ -101,7 +108,13 @@ pub fn from_bytes<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, MatError> {
 /// ```
 #[cfg(feature = "fs")]
 pub fn from_file<T: DeserializeOwned, P: AsRef<Path>>(path: P) -> Result<T, MatError> {
-    let bytes = fs::read(path).map_err(MatError::Io)?;
+    let bytes =
+        file_io::read_file(path.as_ref(), LockMode::BestEffort).map_err(|error| match error {
+            FileError::Io(error) => MatError::Io(error),
+            error @ (FileError::SameAsSource(_) | FileError::WouldBlock(_)) => {
+                MatError::Hdf5(error.into())
+            }
+        })?;
     from_owned_bytes(bytes)
 }
 

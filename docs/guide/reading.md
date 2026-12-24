@@ -14,7 +14,7 @@ The [`groups_and_attributes`](https://github.com/CramBL/hdf5-pure/blob/main/exam
 
 | Constructor | Source | Notes |
 |---|---|---|
-| [`File::open(path)`](crate::File::open) | A file on disk | Reads metadata and dataset chunks on demand with positioned I/O without buffering the whole file. Requires the `std` filesystem. See [Streaming](crate::_guide::streaming). |
+| [`File::open(path)`](crate::File::open) | A file on disk | Reads metadata and dataset chunks on demand with positioned I/O without buffering the whole file, under a shared [lock](#locking). Requires the `std` filesystem. See [Streaming](crate::_guide::streaming). |
 | [`File::from_bytes(bytes)`](crate::File::from_bytes) | An in-memory `Vec<u8>` | The in-memory path, for WebAssembly and anywhere else without a filesystem. |
 | [`File::open_swmr(path)`](crate::File::open_swmr) | A file being appended to | Reads on demand with positioned I/O and refreshes with [`refresh()`](crate::File::refresh) to observe appended data, the reader half of SWMR. |
 | [`File::from_source(source)`](crate::File::from_source) | Any [`Source`](crate::Source), bytes with no path | The streaming reader over an object store, a sandboxed host, anything that reports a length and returns the bytes at an offset. See [Streaming](crate::_guide::streaming). |
@@ -22,7 +22,7 @@ The [`groups_and_attributes`](https://github.com/CramBL/hdf5-pure/blob/main/exam
 [`File::open`](crate::File::open) and [`File::from_source`](crate::File::from_source) reject a file whose superblock marks it as held by a writer, with [`Error::FileMarkedInUse`](crate::Error::FileMarkedInUse). `H5Fopen` checks the same byte. Which reader gets at such a file depends on which mark it carries:
 
 - **both bits, a SWMR writer**: follow it with [`File::open_swmr`](crate::File::open_swmr), which also picks up what the writer appends later.
-- **write-access bit 0 set and SWMR-write bit 2 clear**, which is what a [page-buffered](crate::_guide::editing#letting-pages-live-longer) writer leaves: [`File::open_swmr`](crate::File::open_swmr) rejects this combination. Read a snapshot under [`FileAccessProperties::with_write_mark_policy(WriteMarkPolicy::AllowSnapshot)`](crate::FileAccessProperties::with_write_mark_policy), which accepts write-access alone and rejects files with SWMR-write set. The caller must ensure the writer has flushed (via [`File::sync`](crate::File::sync) or closure). The snapshot open does not check this.
+- **write-access bit 0 set and SWMR-write bit 2 clear**, which is what a [page-buffered](crate::_guide::editing#letting-pages-live-longer) writer leaves: [`File::open_swmr`](crate::File::open_swmr) rejects this combination. Read a snapshot under [`FileAccessProperties::with_write_mark_policy(WriteMarkPolicy::AllowSnapshot)`](crate::FileAccessProperties::with_write_mark_policy), which accepts write-access alone and rejects files with SWMR-write set. The caller must ensure the writer has flushed (via [`File::sync`](crate::File::sync) or closure). The snapshot open does not check this. While that writer is open, [`File::open`](crate::File::open) returns [`Error::FileLocked`](crate::Error::FileLocked), because the writer holds its exclusive [lock](#locking).
 
 ```rust
 # let dir = tempfile::tempdir()?;
@@ -38,7 +38,9 @@ let file = File::open_with_options(&path, props)?;
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
-The opt-in unlocks nothing else: a SWMR pair still belongs to [`File::open_swmr`](crate::File::open_swmr), and [`File::open_rw`](crate::File::open_rw) rejects such a file whatever it says. [`File::from_bytes`](crate::File::from_bytes) does not consult the byte at all, at the cost of a copy of the file. After the writer has stopped, [`File::clear_status_flags`](crate::File::clear_status_flags)
+The open skips [locking](#locking) unless [`FileAccessProperties::with_locking`](crate::FileAccessProperties::with_locking) or `HDF5_USE_FILE_LOCKING` sets a policy, so [`File::open_rw`](crate::File::open_rw) can change an unmarked file while the snapshot reader has it open.
+
+The opt-in admits no other mark: a SWMR pair still belongs to [`File::open_swmr`](crate::File::open_swmr), and [`File::open_rw`](crate::File::open_rw) rejects such a file whatever it says. [`File::from_bytes`](crate::File::from_bytes) does not consult the byte at all, at the cost of a copy of the file. After the writer has stopped, [`File::clear_status_flags`](crate::File::clear_status_flags)
 clears its status flags without guaranteeing data integrity. See the
 [SWMR guide](crate::_guide::swmr#recovering-a-flagged-file) for recovery limits.
 
@@ -74,6 +76,36 @@ let x = file.dataset("x")?.read::<f64>()?;
 ```
 
 [`File::open_with_options`](crate::File::open_with_options), [`File::from_bytes_with_options`](crate::File::from_bytes_with_options), [`File::from_source_with_options`](crate::File::from_source_with_options), and [`File::open_swmr_with_options`](crate::File::open_swmr_with_options) accept a [`FileAccessProperties`](crate::FileAccessProperties) whose chunk-cache budget bounds the decompressed chunks a dataset retains. [`File::open_with_options`](crate::File::open_with_options), [`File::open_swmr_with_options`](crate::File::open_swmr_with_options), and [`File::from_source_with_options`](crate::File::from_source_with_options) also apply the metadata-cache budget because they read metadata on demand. See [Streaming](crate::_guide::streaming) for [`MetadataCacheConfig`](crate::MetadataCacheConfig) and [`ChunkCacheConfig`](crate::ChunkCacheConfig).
+
+### Locking
+
+[`File::open`](crate::File::open) takes a shared OS lock and holds it until the last handle is dropped, including a [`Dataset`](crate::Dataset) or [`Group`](crate::Group) that outlives its [`File`](crate::File). Any number of readers can hold the lock at once. While one does, [`File::open_rw`](crate::File::open_rw), [`File::create`](crate::File::create), [`FileBuilder::write`](crate::FileBuilder::write), a [`repack`](crate::repack()) onto the file, and the MATLAB writers return [`Error::FileLocked`](crate::Error::FileLocked), also within one process. While an editor holds the file, `File::open` returns `FileLocked`.
+
+To edit a file after reading it, drop every handle first. To read and edit at once, open it with `File::open_rw` and read through that `File`, which threads can share.
+
+```rust
+# let dir = tempfile::tempdir()?;
+# let path = dir.path().join("output.h5");
+# let mut builder = hdf5_pure::FileBuilder::new();
+# builder.create_dataset("temperature").with_data(&[22.5, 23.1, 21.8]);
+# builder.write(&path)?;
+use hdf5_pure::{Error, File};
+
+let reader = File::open(&path)?;
+let temperature = reader.dataset("temperature")?;
+drop(reader);
+// The dataset handle keeps the shared lock.
+assert!(matches!(File::open_rw(&path), Err(Error::FileLocked(_))));
+drop(temperature);
+
+let editor = File::open_rw(&path)?;
+editor.dataset("temperature")?.write(&[20.0, 21.0, 22.0])?;
+editor.commit()?;
+assert_eq!(editor.dataset("temperature")?.read::<f64>()?, [20.0, 21.0, 22.0]);
+# Ok::<(), hdf5_pure::Error>(())
+```
+
+[`File::open_swmr`](crate::File::open_swmr), [`File::from_source`](crate::File::from_source), and, by default, a snapshot open under [`WriteMarkPolicy::AllowSnapshot`](crate::WriteMarkPolicy::AllowSnapshot) run without a lock. On a filesystem without locks, `File::open` proceeds without one. [`FileAccessProperties::with_locking`](crate::FileAccessProperties::with_locking) and the `HDF5_USE_FILE_LOCKING` environment variable change the [policy](crate::FileLocking).
 
 ## Opening datasets
 

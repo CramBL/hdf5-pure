@@ -962,7 +962,8 @@ impl MatBuilder {
     ///   [`MatError::BlockSizeMismatch`] if a producer writes an unexpected byte count.
     /// - Returns [`MatError::Hdf5`] containing
     ///   [`Error::FileLocked`](hdf5_pure_engine::Error::FileLocked) if another handle holds a
-    ///   conflicting lock on `path`.
+    ///   conflicting lock on `path`, such as the shared lock of
+    ///   [`File::open`](hdf5_pure_engine::File::open).
     /// - Returns [`MatError::Hdf5`] if HDF5 serialization or filesystem I/O fails, or
     ///   [`MatError::Custom`] if a struct or pending cell target remains open.
     ///

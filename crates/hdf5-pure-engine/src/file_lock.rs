@@ -3,10 +3,10 @@
 //! The OS releases a lock when the process exits. [`check_status_flags`] checks the durable
 //! superblock flags, which can remain set after a writer exits without closing the file.
 //!
-//! With locking enabled, editors acquire an exclusive lock. Readers and SWMR writers run without a
-//! lock so that a
-//! SWMR writer can publish appends to concurrent readers, including on Windows, where a file
-//! lock blocks reads through other handles.
+//! With locking enabled, `File::open` takes a shared lock and an editor an exclusive one, so those
+//! readers and editors of a file exclude each other. SWMR readers and writers run without a lock,
+//! so that a SWMR writer can publish appends to concurrent readers, including on Windows, where an
+//! exclusive lock blocks reads through other handles.
 //!
 //! A writer of a whole file locks its destination before it truncates it.
 //!
@@ -38,29 +38,32 @@ use hdf5_pure_metadata::__private::superblock::{self, LocatedSuperblock};
 
 use crate::error::Error;
 
-/// Policy for OS advisory file locking when opening a file for editing or creating one with
-/// `File::create_with_options`.
+/// Policy for OS advisory file locking when opening a file by its path or creating one.
 ///
-/// The default is [`FileLocking::Enabled`]. The `HDF5_USE_FILE_LOCKING`
-/// environment variable, when set to a recognized value, overrides this
-/// policy (matching the reference HDF5 library): `FALSE`/`0`/`NO`/`OFF` disable
-/// locking, `BEST_EFFORT` selects best-effort, and `TRUE`/`1`/`YES`/`ON` enable
-/// it.
+/// `FileAccessProperties::with_locking` sets the policy. Without it, `File::open_rw` and
+/// `File::create` use [`FileLocking::Enabled`], the [`Default`] of this type, and `File::open` uses
+/// [`FileLocking::BestEffort`], or skips locking under [`WriteMarkPolicy::AllowSnapshot`].
+/// `File::open_swmr` and `File::open_swmr_writer` skip locking under every policy.
+///
+/// The `HDF5_USE_FILE_LOCKING` environment variable, when set to a recognized value, overrides the
+/// policy (matching the reference HDF5 library): `FALSE`/`0`/`NO`/`OFF` disable locking,
+/// `BEST_EFFORT` selects best-effort, and `TRUE`/`1`/`YES`/`ON` enable it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum FileLocking {
     /// Acquires the lock, and fails the open with `Error::Io` if the filesystem
-    /// does not support locking. A lock held by another process, or by a handle
-    /// still open in this one, always fails the open with [`Error::FileLocked`].
+    /// does not support locking. A conflicting lock held by another process, or by a handle
+    /// still open in this one, fails the open with [`Error::FileLocked`].
     #[default]
     Enabled,
     /// Skips locking.
     Disabled,
     /// Attempts to lock, and proceeds without a lock when the filesystem reports
-    /// that locking is unavailable (e.g. some NFS / network mounts). A lock that
-    /// is already held still fails the open. Mirrors the reference library's
+    /// that locking is unavailable (e.g. some NFS / network mounts). A conflicting lock
+    /// fails the open as under [`Enabled`](Self::Enabled). Mirrors the reference library's
     /// `BEST_EFFORT` / `ignore_disabled_locks`.
     ///
-    /// `FileBuilder::write`, `repack`, `repack_to_path`, and the MAT file writers use it.
+    /// `FileBuilder::write`, `repack`, `repack_to_path`, the MAT file writers, and the MAT
+    /// `from_file` use it, as does `File::open` without `FileAccessProperties::with_locking`.
     BestEffort,
 }
 
@@ -118,6 +121,10 @@ pub enum WriteMarkPolicy {
     /// or it stopped after a flush. Rejects the open if SWMR-write bit 2 is set. The
     /// snapshot open does not check that the writer has flushed. The caller must
     /// ensure it.
+    ///
+    /// A read-only open from a path then skips locking unless `FileAccessProperties::with_locking`
+    /// or `HDF5_USE_FILE_LOCKING` sets a policy, so that it reads beside a live page-buffered
+    /// writer.
     AllowSnapshot,
 }
 

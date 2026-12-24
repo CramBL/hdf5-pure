@@ -10,10 +10,10 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
-# Overwrites a file in a process with its own `HDF5_USE_FILE_LOCKING`.
+# Opens a file in a process with its own `HDF5_USE_FILE_LOCKING`.
 [[bin]]
-name = "file-overwriter"
-path = "tests/fixtures/file_overwriter.rs"
+name = "file-opener"
+path = "tests/fixtures/file_opener.rs"
 test = false
 bench = false
 

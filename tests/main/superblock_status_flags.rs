@@ -11,6 +11,8 @@
 use hdf5_pure::FileSpacePageSize;
 use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::SuperblockStatusFlags;
+#[cfg(unix)]
+use hdf5_pure::SyncPolicy;
 use hdf5_pure::{File, FileAccessProperties, FileBuilder, FileLocking, WriteMarkPolicy};
 use hdf5_pure_core::__private::SuperblockStatusFlagsExt;
 
@@ -425,6 +427,54 @@ fn the_opt_in_reads_a_flushed_write_marked_file() {
             SuperblockStatusFlags::write_marked()
         );
     }
+}
+
+// `LockFileEx` locks are mandatory, so Windows rejects a read beside the writer's lock.
+#[cfg(unix)]
+#[test]
+fn the_opt_in_reads_beside_a_live_writer_that_holds_the_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("live.h5");
+    build_paged(&path);
+    let writer = File::open_rw_with_options(
+        &path,
+        FileAccessProperties::new()
+            .with_sync_policy(SyncPolicy::OnClose)
+            .with_page_buffer_size(1 << 20),
+    )
+    .unwrap();
+    writer.dataset("d").unwrap().append(&[7i32; 64]).unwrap();
+    writer.sync().unwrap();
+    test_util_hdf5::assertion::file_locked(File::open(&path).unwrap_err(), &path);
+
+    let reader = File::open_with_options(&path, snapshot()).unwrap();
+    assert_eq!(
+        reader.dataset("d").unwrap().read::<i32>().unwrap(),
+        [0i32; 64].into_iter().chain([7i32; 64]).collect::<Vec<_>>()
+    );
+    drop(reader);
+    writer.close().unwrap();
+}
+
+#[rstest::rstest]
+#[case::best_effort(FileLocking::BestEffort)]
+#[case::enabled(FileLocking::Enabled)]
+fn the_opt_in_with_an_explicit_locking_policy_rejects_a_locked_file(#[case] locking: FileLocking) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("live.h5");
+    build_paged(&path);
+    let writer = File::open_rw_with_options(
+        &path,
+        session::page_buffered().with_locking(FileLocking::Enabled),
+    )
+    .unwrap();
+    writer.sync().unwrap();
+
+    test_util_hdf5::assertion::file_locked(
+        File::open_with_options(&path, snapshot().with_locking(locking)).unwrap_err(),
+        &path,
+    );
+    writer.close().unwrap();
 }
 
 #[test]

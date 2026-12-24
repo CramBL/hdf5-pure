@@ -60,7 +60,7 @@ fn main() {
             ds.chunk_shape().unwrap(),
             ds.filters().unwrap(),
         );
-    } // the buffered reader holds no lock, but drop it before editing anyway
+    } // dropped here, because the reader's shared lock would block the editor below
 
     // ---- Append in place ------------------------------------------------
     // Aligned append: 8 -> 16 (two whole chunks of 4).

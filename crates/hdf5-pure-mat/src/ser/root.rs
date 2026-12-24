@@ -171,7 +171,9 @@ pub fn to_writer_with_options<T: Serialize + ?Sized, W: Write>(
 ///
 /// Returns [`MatError::Io`] if opening or writing `path` fails, [`MatError::Hdf5`] with
 /// [`Error::FileLocked`](hdf5_pure_engine::Error::FileLocked) if another handle holds a
-/// conflicting lock on `path`, and the same serialization and HDF5 errors as [`to_bytes`].
+/// conflicting lock on `path`, such as the shared lock of
+/// [`File::open`](hdf5_pure_engine::File::open), and the same serialization and HDF5 errors as
+/// [`to_bytes`].
 ///
 /// # Examples
 ///
@@ -214,8 +216,9 @@ pub fn to_file<T: Serialize + ?Sized, P: AsRef<Path>>(value: &T, path: P) -> Res
 ///
 /// Returns [`MatError::Io`] if opening or writing `path` fails, [`MatError::Hdf5`] with
 /// [`Error::FileLocked`](hdf5_pure_engine::Error::FileLocked) if another handle holds a
-/// conflicting lock on `path`, and the same serialization, configuration, and HDF5 errors as
-/// [`to_bytes_with_options`].
+/// conflicting lock on `path`, such as the shared lock of
+/// [`File::open`](hdf5_pure_engine::File::open), and the same serialization, configuration, and
+/// HDF5 errors as [`to_bytes_with_options`].
 #[cfg(feature = "fs")]
 pub fn to_file_with_options<T: Serialize + ?Sized, P: AsRef<Path>>(
     value: &T,

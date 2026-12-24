@@ -48,6 +48,7 @@
 mod error;
 mod file_backend;
 mod file_identity;
+mod file_input;
 mod file_output;
 mod lock;
 mod regular_file;

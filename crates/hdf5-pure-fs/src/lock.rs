@@ -17,29 +17,51 @@ pub(crate) fn lock_exclusive<'a>(
     path: &'a Path,
     mode: LockMode,
 ) -> Result<(), FileError<'a>> {
-    try_lock_exclusive(file, mode.resolve_env()).map_err(|error| match error {
+    lock_with(File::try_lock, file, path, mode)
+}
+
+/// Locks `file` as [`lock_exclusive`] does, with a shared lock.
+pub(crate) fn lock_shared<'a>(
+    file: &File,
+    path: &'a Path,
+    mode: LockMode,
+) -> Result<(), FileError<'a>> {
+    lock_with(File::try_lock_shared, file, path, mode)
+}
+
+/// Calls `try_lock` under `mode` resolved against `HDF5_USE_FILE_LOCKING`.
+fn lock_with<'a>(
+    try_lock: impl FnOnce(&File) -> Result<(), TryLockError>,
+    file: &File,
+    path: &'a Path,
+    mode: LockMode,
+) -> Result<(), FileError<'a>> {
+    try_lock_with(try_lock, file, mode.resolve_env()).map_err(|error| match error {
         TryLockError::Error(error) => FileError::Io(error),
         TryLockError::WouldBlock => FileError::WouldBlock(path),
     })
 }
 
-/// Attempts a non-blocking exclusive advisory lock on `file` under `mode`.
+/// Attempts a non-blocking advisory lock on `file` through `try_lock` under `mode`.
 ///
-/// Returns `Ok(())` without calling [`File::try_lock`] when `mode` is [`LockMode::Disabled`].
-/// Returns `Ok(())` when `mode` is [`LockMode::BestEffort`] and [`File::try_lock`] returns
+/// Returns `Ok(())` without calling `try_lock` when `mode` is [`LockMode::Disabled`].
+/// Returns `Ok(())` when `mode` is [`LockMode::BestEffort`] and `try_lock` returns
 /// [`TryLockError::Error`].
 ///
 /// # Errors
 ///
 /// Returns [`TryLockError::WouldBlock`] if another handle holds a conflicting lock and `mode` is
 /// [`LockMode::Enabled`] or [`LockMode::BestEffort`]. Returns [`TryLockError::Error`] if
-/// [`File::try_lock`] returns it and `mode` is [`LockMode::Enabled`].
-fn try_lock_exclusive(file: &File, mode: LockMode) -> Result<(), TryLockError> {
+/// `try_lock` returns it and `mode` is [`LockMode::Enabled`].
+fn try_lock_with(
+    try_lock: impl FnOnce(&File) -> Result<(), TryLockError>,
+    file: &File,
+    mode: LockMode,
+) -> Result<(), TryLockError> {
     if mode == LockMode::Disabled {
         return Ok(());
     }
-    file.try_lock()
-        .or_else(|error| mode.map_try_lock_error(error))
+    try_lock(file).or_else(|error| mode.map_try_lock_error(error))
 }
 
 /// Mode for OS advisory file locking.
@@ -114,7 +136,7 @@ const ENV_USE_FILE_LOCKING: &str = "HDF5_USE_FILE_LOCKING";
 
 #[cfg(test)]
 mod tests {
-    use std::fs::{OpenOptions, TryLockError};
+    use std::fs::{File, TryLockError};
     use std::io;
 
     use rstest::rstest;
@@ -215,31 +237,39 @@ mod tests {
     }
 
     #[rstest]
-    #[case::best_effort(LockMode::BestEffort)]
-    #[case::enabled(LockMode::Enabled)]
-    fn try_lock_exclusive_rejects_contending_handle_unless_disabled(#[case] mode: LockMode) {
+    #[case::exclusive_while_exclusive(File::try_lock, File::try_lock)]
+    #[case::exclusive_while_shared(File::try_lock_shared, File::try_lock)]
+    #[case::shared_while_exclusive(File::try_lock, File::try_lock_shared)]
+    fn try_lock_with_rejects_a_conflicting_lock_unless_disabled(
+        #[case] held: fn(&File) -> Result<(), TryLockError>,
+        #[case] requested: fn(&File) -> Result<(), TryLockError>,
+        #[values(LockMode::BestEffort, LockMode::Enabled)] mode: LockMode,
+    ) {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("lock.h5");
-        let first = OpenOptions::new()
-            .create(true)
-            .truncate(true)
-            .read(true)
-            .write(true)
-            .open(&path)
-            .unwrap();
-        let second = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(&path)
-            .unwrap();
+        let first = File::create(&path).unwrap();
+        let second = File::open(&path).unwrap();
 
-        super::try_lock_exclusive(&first, LockMode::Enabled).unwrap();
-        let err = super::try_lock_exclusive(&second, mode).unwrap_err();
+        super::try_lock_with(held, &first, LockMode::Enabled).unwrap();
+        let err = super::try_lock_with(requested, &second, mode).unwrap_err();
         assert!(matches!(err, TryLockError::WouldBlock), "{err:?}");
-        super::try_lock_exclusive(&second, LockMode::Disabled).unwrap();
+        super::try_lock_with(requested, &second, LockMode::Disabled).unwrap();
 
         drop(first);
-        super::try_lock_exclusive(&second, mode).unwrap();
+        super::try_lock_with(requested, &second, mode).unwrap();
         drop(second);
+    }
+
+    #[rstest]
+    #[case::best_effort(LockMode::BestEffort)]
+    #[case::enabled(LockMode::Enabled)]
+    fn two_handles_hold_a_shared_lock_at_the_same_time(#[case] mode: LockMode) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("lock.h5");
+        let first = File::create(&path).unwrap();
+        let second = File::open(&path).unwrap();
+
+        super::try_lock_with(File::try_lock_shared, &first, mode).unwrap();
+        super::try_lock_with(File::try_lock_shared, &second, mode).unwrap();
     }
 }
