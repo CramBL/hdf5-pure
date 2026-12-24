@@ -1121,14 +1121,7 @@ impl DatasetBuilder {
     /// Equivalent to [`with_data::<f64>`](Self::with_data).
     #[deprecated(note = "use `DatasetBuilder::with_data::<f64>` instead")]
     pub fn with_f64_data(&mut self, data: &[f64]) -> &mut Self {
-        self.datatype = Some(Datatype::f64());
-        let mut bytes = Vec::with_capacity(core::mem::size_of_val(data));
-        f64::append_le(data, &mut bytes);
-        self.set_element_bytes(bytes);
-        if self.shape.is_none() {
-            self.shape = Some(vec![data.len() as u64]);
-        }
-        self
+        self.with_data(data)
     }
 
     /// Sets the dataset's datatype to [`Datatype::f32`] and copies `data` in row-major order.
@@ -1136,14 +1129,7 @@ impl DatasetBuilder {
     /// Equivalent to [`with_data::<f32>`](Self::with_data).
     #[deprecated(note = "use `DatasetBuilder::with_data::<f32>` instead")]
     pub fn with_f32_data(&mut self, data: &[f32]) -> &mut Self {
-        self.datatype = Some(Datatype::f32());
-        let mut bytes = Vec::with_capacity(core::mem::size_of_val(data));
-        f32::append_le(data, &mut bytes);
-        self.set_element_bytes(bytes);
-        if self.shape.is_none() {
-            self.shape = Some(vec![data.len() as u64]);
-        }
-        self
+        self.with_data(data)
     }
 
     /// Sets the dataset's datatype to [`Datatype::i32`] and copies `data` in row-major order.
@@ -1151,14 +1137,7 @@ impl DatasetBuilder {
     /// Equivalent to [`with_data::<i32>`](Self::with_data).
     #[deprecated(note = "use `DatasetBuilder::with_data::<i32>` instead")]
     pub fn with_i32_data(&mut self, data: &[i32]) -> &mut Self {
-        self.datatype = Some(Datatype::i32());
-        let mut bytes = Vec::with_capacity(core::mem::size_of_val(data));
-        i32::append_le(data, &mut bytes);
-        self.set_element_bytes(bytes);
-        if self.shape.is_none() {
-            self.shape = Some(vec![data.len() as u64]);
-        }
-        self
+        self.with_data(data)
     }
 
     /// Sets the dataset's datatype to [`Datatype::i64`] and copies `data` in row-major order.
@@ -1166,14 +1145,7 @@ impl DatasetBuilder {
     /// Equivalent to [`with_data::<i64>`](Self::with_data).
     #[deprecated(note = "use `DatasetBuilder::with_data::<i64>` instead")]
     pub fn with_i64_data(&mut self, data: &[i64]) -> &mut Self {
-        self.datatype = Some(Datatype::i64());
-        let mut bytes = Vec::with_capacity(core::mem::size_of_val(data));
-        i64::append_le(data, &mut bytes);
-        self.set_element_bytes(bytes);
-        if self.shape.is_none() {
-            self.shape = Some(vec![data.len() as u64]);
-        }
-        self
+        self.with_data(data)
     }
 
     /// Sets the dataset's datatype to [`Datatype::u8`] and copies `data` in row-major order.
@@ -1181,14 +1153,7 @@ impl DatasetBuilder {
     /// Equivalent to [`with_data::<u8>`](Self::with_data).
     #[deprecated(note = "use `DatasetBuilder::with_data::<u8>` instead")]
     pub fn with_u8_data(&mut self, data: &[u8]) -> &mut Self {
-        self.datatype = Some(Datatype::u8());
-        let mut bytes = Vec::with_capacity(core::mem::size_of_val(data));
-        u8::append_le(data, &mut bytes);
-        self.set_element_bytes(bytes);
-        if self.shape.is_none() {
-            self.shape = Some(vec![data.len() as u64]);
-        }
-        self
+        self.with_data(data)
     }
 
     /// Sets the dataset's datatype to [`Datatype::i8`] and copies `data` in row-major order.
@@ -1196,14 +1161,7 @@ impl DatasetBuilder {
     /// Equivalent to [`with_data::<i8>`](Self::with_data).
     #[deprecated(note = "use `DatasetBuilder::with_data::<i8>` instead")]
     pub fn with_i8_data(&mut self, data: &[i8]) -> &mut Self {
-        self.datatype = Some(Datatype::i8());
-        let mut bytes = Vec::with_capacity(core::mem::size_of_val(data));
-        i8::append_le(data, &mut bytes);
-        self.set_element_bytes(bytes);
-        if self.shape.is_none() {
-            self.shape = Some(vec![data.len() as u64]);
-        }
-        self
+        self.with_data(data)
     }
 
     /// Sets the dataset's datatype to [`Datatype::i16`] and copies `data` in row-major order.
@@ -1211,14 +1169,7 @@ impl DatasetBuilder {
     /// Equivalent to [`with_data::<i16>`](Self::with_data).
     #[deprecated(note = "use `DatasetBuilder::with_data::<i16>` instead")]
     pub fn with_i16_data(&mut self, data: &[i16]) -> &mut Self {
-        self.datatype = Some(Datatype::i16());
-        let mut bytes = Vec::with_capacity(core::mem::size_of_val(data));
-        i16::append_le(data, &mut bytes);
-        self.set_element_bytes(bytes);
-        if self.shape.is_none() {
-            self.shape = Some(vec![data.len() as u64]);
-        }
-        self
+        self.with_data(data)
     }
 
     /// Sets the dataset's datatype to [`Datatype::u16`] and copies `data` in row-major order.
@@ -1226,14 +1177,7 @@ impl DatasetBuilder {
     /// Equivalent to [`with_data::<u16>`](Self::with_data).
     #[deprecated(note = "use `DatasetBuilder::with_data::<u16>` instead")]
     pub fn with_u16_data(&mut self, data: &[u16]) -> &mut Self {
-        self.datatype = Some(Datatype::u16());
-        let mut bytes = Vec::with_capacity(core::mem::size_of_val(data));
-        u16::append_le(data, &mut bytes);
-        self.set_element_bytes(bytes);
-        if self.shape.is_none() {
-            self.shape = Some(vec![data.len() as u64]);
-        }
-        self
+        self.with_data(data)
     }
 
     /// Sets the dataset's datatype to [`Datatype::u32`] and copies `data` in row-major order.
@@ -1241,14 +1185,7 @@ impl DatasetBuilder {
     /// Equivalent to [`with_data::<u32>`](Self::with_data).
     #[deprecated(note = "use `DatasetBuilder::with_data::<u32>` instead")]
     pub fn with_u32_data(&mut self, data: &[u32]) -> &mut Self {
-        self.datatype = Some(Datatype::u32());
-        let mut bytes = Vec::with_capacity(core::mem::size_of_val(data));
-        u32::append_le(data, &mut bytes);
-        self.set_element_bytes(bytes);
-        if self.shape.is_none() {
-            self.shape = Some(vec![data.len() as u64]);
-        }
-        self
+        self.with_data(data)
     }
 
     /// Sets the dataset's datatype to [`Datatype::u64`] and copies `data` in row-major order.
@@ -1256,14 +1193,7 @@ impl DatasetBuilder {
     /// Equivalent to [`with_data::<u64>`](Self::with_data).
     #[deprecated(note = "use `DatasetBuilder::with_data::<u64>` instead")]
     pub fn with_u64_data(&mut self, data: &[u64]) -> &mut Self {
-        self.datatype = Some(Datatype::u64());
-        let mut bytes = Vec::with_capacity(core::mem::size_of_val(data));
-        u64::append_le(data, &mut bytes);
-        self.set_element_bytes(bytes);
-        if self.shape.is_none() {
-            self.shape = Some(vec![data.len() as u64]);
-        }
-        self
+        self.with_data(data)
     }
 
     /// Writes an object reference dataset from 8-byte object header addresses.
