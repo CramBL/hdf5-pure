@@ -290,7 +290,7 @@ subset. The [compatibility matrix](docs/guide/compatibility.md) records the supp
 | `with_enum_i32_data` / `with_enum_u8_data`                                                              | Enumeration types                         |
 | `with_array_data`                                                                                       | Fixed-size array types                    |
 | `with_path_references`                                                                                  | Object references (resolved by path)      |
-| `with_dtype` + `with_shape`                                                                             | Empty/zero-dimension datasets             |
+| `with_data` / `with_raw_data` with no elements, and `with_shape`                                        | Empty datasets                            |
 
 ### Compound types
 

@@ -311,12 +311,7 @@ fn zfp_on_unsupported_scalar_errors_not_panics() {
 
 #[test]
 fn zfp_dtype_is_sole_source_of_truth() {
-    // Regression: the data setter must no longer carry a parallel
-    // `zfp_element_type`. The codec reads the scalar type from the dataset's
-    // datatype, so writing raw bytes through `with_u8_data` and then
-    // overriding the dtype with `with_dtype(Datatype::f32())` must produce a
-    // valid ZFP-compressed f32 dataset. Before the refactor this errored
-    // because `with_u8_data` never populated `chunk_options.zfp_element_type`.
+    // The codec reads the scalar type from the dataset's datatype.
 
     let vals: Vec<f32> = (0..16).map(|i| i as f32 * 0.25).collect();
     let raw: Vec<u8> = vals.iter().flat_map(|v| v.to_le_bytes()).collect();
@@ -324,9 +319,7 @@ fn zfp_dtype_is_sole_source_of_truth() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("v")
-        .with_data::<u8>(&raw)
-        .with_dtype(Datatype::f32())
-        .with_shape(&[vals.len() as u64])
+        .with_raw_data(Datatype::f32(), raw, vals.len() as u64)
         .with_chunks(&[vals.len() as u64])
         .with_zfp(ZfpRate::try_from(16.0).unwrap());
     let bytes = builder.finish().expect("dtype-driven ZFP should succeed");

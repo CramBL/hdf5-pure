@@ -55,7 +55,7 @@ use crate::source::PhysicalBytes;
 use crate::test_data as filters;
 use crate::type_builders;
 use crate::type_builders::test_util::UnreadProvider;
-use crate::type_builders::{DatasetBuilder, DatasetBuilderExt, GroupBuilderExt};
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt, GroupBuilderExt, VlStringElement};
 use crate::writer::FileBuilder;
 
 #[rstest]
@@ -235,8 +235,8 @@ fn native_complex_editing_applies_ceilings_to_copied_group_attributes(
 
 #[rstest]
 #[case::missing_datatype(false, |b: &mut DatasetBuilder| { b.with_shape(&[1]); }, FormatError::DatasetMissingDatatype)]
-#[case::missing_shape(false, |b: &mut DatasetBuilder| { b.with_dtype(Datatype::i32()); }, FormatError::DatasetMissingShape)]
-#[case::missing_data(false, |b: &mut DatasetBuilder| { b.with_dtype(Datatype::i32()).with_shape(&[1]); }, FormatError::DatasetMissingData)]
+#[case::missing_shape(false, |b: &mut DatasetBuilder| { #[expect(deprecated, reason = "verifies deprecated DatasetBuilder::with_dtype without a shape")] b.with_dtype(Datatype::i32()); }, FormatError::DatasetMissingShape)]
+#[case::missing_data(false, |b: &mut DatasetBuilder| { #[expect(deprecated, reason = "verifies deprecated DatasetBuilder::with_dtype without data")] b.with_dtype(Datatype::i32()).with_shape(&[1]); }, FormatError::DatasetMissingData)]
 #[case::shape_payload(true, |b: &mut DatasetBuilder| { b.with_shape(&[2]); }, FormatError::LogicalShapeDataMismatch {
     expected: 8, actual: 4, element_size: NonZeroU32::new(4).unwrap().into(),
 })]
@@ -554,11 +554,18 @@ fn overwrite_preserves_the_on_disk_one_byte_order(#[case] vlen: bool, #[case] ch
     let mut builder = FileBuilder::new();
     let dataset = builder.create_dataset("data");
     if vlen {
-        dataset.with_vlen_strings(&["before", "original"]);
+        dataset
+            .with_vlen_string_elements(
+                datatype.clone(),
+                &[
+                    VlStringElement::Bytes(b"before".to_vec()),
+                    VlStringElement::Bytes(b"original".to_vec()),
+                ],
+            )
+            .unwrap();
     } else {
-        dataset.with_data::<u8>(&[1, 2]);
+        dataset.with_raw_data(datatype.clone(), vec![1, 2], 2);
     }
-    dataset.with_dtype(datatype.clone());
     if chunked {
         dataset.with_chunks(&[1]).with_deflate(DeflateLevel::Six);
     }
@@ -836,7 +843,6 @@ fn raw_appendable_recurses_into_aggregates() {
 
 #[test]
 fn add_vlen_string_dataset_with_null_elements_via_edit_session() {
-    use crate::type_builders::VlStringElement;
     use crate::writer::FileBuilder;
 
     let dir = tempfile::tempdir().unwrap();
@@ -1028,6 +1034,10 @@ fn in_place_creation_rejects_provider_sources(
 #[test]
 fn in_place_creation_preserves_the_missing_data_cause() {
     let mut builder = DatasetBuilder::new("missing");
+    #[expect(
+        deprecated,
+        reason = "verifies deprecated DatasetBuilder::with_dtype without data"
+    )]
     builder.with_dtype(Datatype::i32()).with_shape(&[1]);
     let result = edit::dataset::flatten_dataset(
         crate::file_writer::WIDTHS,

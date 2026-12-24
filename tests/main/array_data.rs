@@ -32,6 +32,10 @@ fn invalid_array_dimensions_are_reported_when_the_file_is_finished(
     #[case] expected: FormatError,
 ) {
     let mut builder = FileBuilder::new();
+    #[expect(
+        deprecated,
+        reason = "verifies deprecated DatasetBuilder::with_dtype after an invalid array"
+    )]
     builder
         .create_dataset("arrays")
         .with_array_data(Datatype::u8(), dimensions, vec![0; 2], 1)

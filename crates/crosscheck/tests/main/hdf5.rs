@@ -1277,7 +1277,7 @@ fn crosscheck_empty_dataset_zero_dims() {
     builder.set_attr("MATLAB_empty", AttrValue::U32(1));
     builder
         .create_dataset("empty")
-        .with_dtype(Datatype::f64())
+        .with_data::<f64>(&[])
         .with_shape(&[0, 0]);
     builder.write(&path).unwrap();
 

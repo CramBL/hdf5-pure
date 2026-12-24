@@ -798,12 +798,20 @@ fn incompatible_builder_modifiers_after_with_data_producer_fail_before_producer_
         },
         BuilderMutationCase {
             mutate: |b| {
+                #[expect(
+                    deprecated,
+                    reason = "verifies deprecated DatasetBuilder::with_dtype after a producer"
+                )]
                 b.with_dtype(Datatype::u64());
             },
             expected: FormatError::DatasetProducerSchemaMismatch,
         },
         BuilderMutationCase {
             mutate: |b| {
+                #[expect(
+                    deprecated,
+                    reason = "verifies deprecated DatasetBuilder::with_dtype after a producer"
+                )]
                 b.with_dtype(Datatype::Reference(ReferenceType::new(
                     const { NonZeroU32::new(8).unwrap() },
                     ReferenceKind::Object,
