@@ -680,7 +680,7 @@ impl MatBuilder {
             .and_then(|count| u32::try_from(count).ok())
             .ok_or_else(|| {
                 MatError::Custom(String::from(
-                    "string object count exceeds u32::MAX MCOS object-id limit",
+                    "string object count exceeds the 32-bit limit of MCOS object ids",
                 ))
             })?;
         let payload = string_object::encode_string_saveobj_payload(values, matlab_dims)?;
@@ -918,7 +918,7 @@ impl MatBuilder {
     /// - Returns [`MatError::Hdf5`] if HDF5 serialization fails, or [`MatError::Custom`] if a
     ///   struct or pending cell target remains open.
     pub fn finish(mut self) -> Result<Vec<u8>, MatError> {
-        self.finalize("finish")?;
+        self.finalize()?;
         let stash = Arc::clone(&self.producer_error);
         self.file
             .finish()
@@ -940,7 +940,7 @@ impl MatBuilder {
     ///   [`MatError::Custom`] if a struct or pending cell target remains open.
     #[cfg(feature = "std")]
     pub fn finish_to<W: Write>(mut self, writer: W) -> Result<(), MatError> {
-        self.finalize("finish_to")?;
+        self.finalize()?;
         let stash = Arc::clone(&self.producer_error);
         self.file
             .finish_to(writer)
@@ -986,7 +986,7 @@ impl MatBuilder {
     /// ```
     #[cfg(feature = "fs")]
     pub fn write<P: AsRef<Path>>(mut self, path: P) -> Result<(), MatError> {
-        self.finalize("write")?;
+        self.finalize()?;
         let stash = Arc::clone(&self.producer_error);
         self.file
             .write(path)
@@ -1152,9 +1152,10 @@ impl MatBuilder {
     }
 
     fn close_struct(&mut self) -> Result<(), MatError> {
-        let mut open = self.open_structs.pop().ok_or_else(|| {
-            MatError::Custom(String::from("close_struct called with no open struct"))
-        })?;
+        let mut open = self
+            .open_structs
+            .pop()
+            .ok_or_else(|| MatError::Custom(String::from("no struct is open to close")))?;
         open.group.set_attr(
             "MATLAB_class",
             AttrValue::AsciiString(String::from(MatClass::Struct.as_str())),
@@ -1172,19 +1173,19 @@ impl MatBuilder {
         Ok(())
     }
 
-    fn finalize(&mut self, entry_point: &str) -> Result<(), MatError> {
+    fn finalize(&mut self) -> Result<(), MatError> {
         if self.options.compression() != Compression::None && self.options.libver() < LibVer::V110 {
             return Err(MatError::CompressionNeedsNewerFormat);
         }
         if !self.open_structs.is_empty() {
             return Err(MatError::Custom(format!(
-                "MatBuilder::{entry_point} called with {} open structs",
+                "cannot finish the MAT file: {} struct(s) still open",
                 self.open_structs.len()
             )));
         }
         if self.next_target.is_some() {
-            return Err(MatError::Custom(format!(
-                "MatBuilder::{entry_point} called with a pending cell-element target"
+            return Err(MatError::Custom(String::from(
+                "cannot finish the MAT file: a cell element is still pending",
             )));
         }
 

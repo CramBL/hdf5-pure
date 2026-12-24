@@ -506,7 +506,7 @@ impl SerializeMap for RootMapSer<'_> {
 
     fn serialize_value<T: Serialize + ?Sized>(&mut self, value: &T) -> Result<(), MatError> {
         let key = self.pending_key.take().ok_or_else(|| {
-            MatError::Custom(String::from("serialize_value before serialize_key"))
+            MatError::Custom(String::from("a map value was written before its key"))
         })?;
         let v = value_ser::to_value(value, self.opts)?;
         if !matches!(v, Value::Omit) {

@@ -609,9 +609,7 @@ fn matlab_class_from_attrs(
         return Ok(None);
     };
     let raw = value.as_str().ok_or_else(|| {
-        MatError::Custom(format!(
-            "MATLAB_class attribute has unexpected type: {value:?}"
-        ))
+        MatError::Custom(format!("MATLAB_class attribute is not a string: {value}"))
     })?;
     Ok(Some(MatClass::parse(raw)?))
 }
@@ -722,7 +720,7 @@ fn validate_complex_datatype(datatype: &Datatype, tag: ComplexTag) -> Result<(),
     };
     if first.name().as_bytes() != b"real" || second.name().as_bytes() != b"imag" {
         return Err(MatError::Custom(format!(
-            "complex {} compound is ordered {{{}, {}}}, expected {{real, imag}}",
+            "complex {} compound has the fields {:?} and {:?}, expected \"real\" and \"imag\"",
             tag.class().as_str(),
             first.name(),
             second.name(),
@@ -840,7 +838,10 @@ fn read_all_elements(ds: &Dataset, class: MatClass) -> Result<NumVec, MatError> 
             NumVec::Bool(bytes.into_iter().map(|b| b != 0).collect())
         }
         MatClass::Cell | MatClass::Char | MatClass::Struct => {
-            return Err(MatError::Custom(format!("read_numeric: class {class:?}")));
+            return Err(MatError::Custom(format!(
+                "MATLAB class {} is not numeric",
+                class.as_str()
+            )));
         }
     })
 }
@@ -927,7 +928,10 @@ fn read_scalar(ds: &Dataset, class: MatClass) -> Result<ScalarNum, MatError> {
                 != 0,
         ),
         MatClass::Cell | MatClass::Char | MatClass::Struct => {
-            return Err(MatError::Custom(format!("read_scalar: class {class:?}")));
+            return Err(MatError::Custom(format!(
+                "MATLAB class {} is not numeric",
+                class.as_str()
+            )));
         }
     })
 }
@@ -941,7 +945,7 @@ fn read_complex(
     let (rows, cols, total) = shape_decomposition(shape)?;
     let Some(tag) = ComplexTag::from_class(class) else {
         return Err(MatError::Custom(format!(
-            "complex {{real, imag}} compound on class {}, which has no complex form",
+            "MATLAB class {} has no complex form",
             class.as_str()
         )));
     };
@@ -976,7 +980,7 @@ fn read_complex(
 pub(super) fn usize_from_u64(value: u64) -> Result<usize, FormatError> {
     usize::try_from(value).map_err(|_error| FormatError::ValueTooLargeForPlatform {
         value,
-        target: "usize",
+        target: "the address space",
     })
 }
 
@@ -988,7 +992,7 @@ pub(super) fn usize_from_u64(value: u64) -> Result<usize, FormatError> {
 pub(super) fn usize_from_u32(value: u32) -> Result<usize, FormatError> {
     usize::try_from(value).map_err(|_error| FormatError::ValueTooLargeForPlatform {
         value: u64::from(value),
-        target: "usize",
+        target: "the address space",
     })
 }
 

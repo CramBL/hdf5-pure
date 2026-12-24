@@ -541,7 +541,7 @@ fn failed_writes_preserve_builder_state_and_caller_error_sources() {
     };
     assert_eq!(
         message,
-        "string payload length 1 does not match product of dims 2"
+        "string payload length 1 does not match product of dimensions 2"
     );
 
     let err = mb
@@ -616,7 +616,7 @@ fn cell_writer_failure_clears_pending_target_for_subsequent_pushes() {
         };
         assert_eq!(
             message,
-            "string payload length 1 does not match product of dims 2"
+            "string payload length 1 does not match product of dimensions 2"
         );
         cw.push_scalar_u32(11)?;
         Ok(())

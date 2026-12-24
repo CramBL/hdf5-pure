@@ -177,7 +177,7 @@ impl fmt::Display for MatError {
                 "MATLAB class {class_name:?} is not supported for reading"
             ),
             Self::UnsupportedType(type_name) => {
-                write!(f, "unsupported Rust type for MAT v7.3: {type_name}")
+                write!(f, "unsupported type for MAT v7.3: {type_name}")
             }
             Self::Utf16Decode(message) => write!(f, "UTF-16 decode: {message}"),
         }

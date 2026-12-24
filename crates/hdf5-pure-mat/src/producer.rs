@@ -448,7 +448,7 @@ fn complex_pair_datatype(component: Datatype) -> Datatype {
 fn platform_limit_error(value: u64) -> MatError {
     MatError::Hdf5(Hdf5Error::Format(FormatError::ValueTooLargeForPlatform {
         value,
-        target: "usize",
+        target: "the address space",
     }))
 }
 
@@ -525,7 +525,7 @@ mod tests {
                 err,
                 MatError::Hdf5(Hdf5Error::Format(FormatError::ValueTooLargeForPlatform {
                     value: u64::MAX,
-                    target: "usize",
+                    target: "the address space",
                 }))
             ),
             "{err:?}"
@@ -545,7 +545,7 @@ mod tests {
                 err,
                 MatError::Hdf5(Hdf5Error::Format(FormatError::ValueTooLargeForPlatform {
                     value,
-                    target: "usize",
+                    target: "the address space",
                 })) if value == (max_elements + 1).saturating_mul(8)
             ),
             "{err:?}"
@@ -561,7 +561,7 @@ mod tests {
                 err,
                 MatError::Hdf5(Hdf5Error::Format(FormatError::ValueTooLargeForPlatform {
                     value: u64::MAX,
-                    target: "usize",
+                    target: "the address space",
                 }))
             ),
             "{err:?}"

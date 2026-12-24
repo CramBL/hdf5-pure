@@ -35,7 +35,7 @@ pub(super) fn null_value(opts: &Options) -> Result<Value, MatError> {
         NullPolicy::EmptyStructArray => Ok(Value::Leaf(Leaf::EmptyStructArray)),
         NullPolicy::Omit => Ok(Value::Omit),
         NullPolicy::Error => Err(MatError::UnsupportedType(
-            "null value under NullPolicy::Error",
+            "null value, which the options reject",
         )),
     }
 }
@@ -85,9 +85,7 @@ impl<'a> Serializer for ValueSerializer<'a> {
     }
 
     fn serialize_i128(self, _v: i128) -> Result<Value, MatError> {
-        Err(MatError::UnsupportedType(
-            "i128 (MATLAB has no 128-bit integer)",
-        ))
+        Err(MatError::UnsupportedType("128-bit signed integer"))
     }
 
     fn serialize_u8(self, v: u8) -> Result<Value, MatError> {
@@ -107,7 +105,7 @@ impl<'a> Serializer for ValueSerializer<'a> {
     }
 
     fn serialize_u128(self, _v: u128) -> Result<Value, MatError> {
-        Err(MatError::UnsupportedType("u128"))
+        Err(MatError::UnsupportedType("128-bit unsigned integer"))
     }
 
     fn serialize_f32(self, v: f32) -> Result<Value, MatError> {
@@ -179,7 +177,9 @@ impl<'a> Serializer for ValueSerializer<'a> {
         _variant: &'static str,
         _value: &T,
     ) -> Result<Value, MatError> {
-        Err(MatError::UnsupportedType("newtype enum variant"))
+        Err(MatError::UnsupportedType(
+            "enum value with one unnamed field",
+        ))
     }
 
     fn serialize_seq(self, len: Option<usize>) -> Result<SeqSer<'a>, MatError> {
@@ -205,7 +205,7 @@ impl<'a> Serializer for ValueSerializer<'a> {
         _variant: &'static str,
         _len: usize,
     ) -> Result<Self::SerializeTupleVariant, MatError> {
-        Err(MatError::UnsupportedType("tuple enum variant"))
+        Err(MatError::UnsupportedType("enum value with unnamed fields"))
     }
 
     fn serialize_map(self, _len: Option<usize>) -> Result<MapSer<'a>, MatError> {
@@ -236,7 +236,7 @@ impl<'a> Serializer for ValueSerializer<'a> {
         _variant: &'static str,
         _len: usize,
     ) -> Result<Self::SerializeStructVariant, MatError> {
-        Err(MatError::UnsupportedType("struct enum variant"))
+        Err(MatError::UnsupportedType("enum value with named fields"))
     }
 }
 
@@ -246,7 +246,7 @@ struct ComplexArraySer {
 
 impl ComplexArraySer {
     fn wrong_payload() -> MatError {
-        MatError::Custom(String::from("complex array sentinel payload must be bytes"))
+        MatError::Custom(String::from("a complex array must be serialized as bytes"))
     }
 }
 
@@ -621,7 +621,7 @@ impl SeqAccum {
                 let count = rows.len();
                 let total = count.checked_mul(cols).ok_or_else(|| {
                     MatError::Custom(format!(
-                        "Matrix dimensions {count}x{cols} overflow the address space"
+                        "matrix dimensions {count}x{cols} overflow the address space"
                     ))
                 })?;
                 let mut pairs = ComplexVec::with_capacity_for_tag(tag, total);
@@ -646,7 +646,7 @@ impl SeqAccum {
                 let count = rows.len();
                 let total = count.checked_mul(cols).ok_or_else(|| {
                     MatError::Custom(format!(
-                        "Matrix dimensions {count}x{cols} overflow the address space"
+                        "matrix dimensions {count}x{cols} overflow the address space"
                     ))
                 })?;
                 let mut vec = NumVec::with_capacity_for_tag(tag, total);
@@ -719,7 +719,7 @@ impl SerializeMap for MapSer<'_> {
 
     fn serialize_value<T: Serialize + ?Sized>(&mut self, value: &T) -> Result<(), MatError> {
         let key = self.pending_key.take().ok_or_else(|| {
-            MatError::Custom(String::from("serialize_value called before serialize_key"))
+            MatError::Custom(String::from("a map value was written before its key"))
         })?;
         let val = value.serialize(ValueSerializer::new(self.opts))?;
         if !matches!(val, Value::Omit) {
@@ -790,11 +790,11 @@ impl SerializeStruct for StructSer<'_> {
             StructKind::Matrix(fields, _) => match key {
                 "rows" => {
                     let v = value.serialize(vs)?;
-                    fields.rows = Some(expect_usize(v, "Matrix::rows")?);
+                    fields.rows = Some(expect_usize(v, "matrix row count")?);
                 }
                 "cols" => {
                     let v = value.serialize(vs)?;
-                    fields.cols = Some(expect_usize(v, "Matrix::cols")?);
+                    fields.cols = Some(expect_usize(v, "matrix column count")?);
                 }
                 "data" => {
                     let pinned = self
@@ -805,7 +805,7 @@ impl SerializeStruct for StructSer<'_> {
                 }
                 other => {
                     return Err(MatError::Custom(format!(
-                        "unexpected field {other:?} on Matrix sentinel"
+                        "unexpected field {other:?} in a matrix"
                     )));
                 }
             },
@@ -814,7 +814,7 @@ impl SerializeStruct for StructSer<'_> {
                 "imag" => fields.imag = Some(expect_component(value.serialize(vs)?)?),
                 other => {
                     return Err(MatError::Custom(format!(
-                        "unexpected field {other:?} on the complex {} sentinel",
+                        "unexpected field {other:?} in a complex {} value",
                         tag.class().as_str()
                     )));
                 }
@@ -863,13 +863,13 @@ fn matrix_from_fields(fields: MatrixFields, kind: MatrixKind) -> Result<Value, M
         .ok_or_else(|| MatError::MissingField(String::from("data")))?;
     let total = rows.checked_mul(cols).ok_or_else(|| {
         MatError::Custom(format!(
-            "Matrix dimensions {rows}x{cols} overflow the address space"
+            "matrix dimensions {rows}x{cols} overflow the address space"
         ))
     })?;
     let length_check = |actual: usize| -> Result<(), MatError> {
         if actual != total {
             return Err(MatError::Custom(format!(
-                "Matrix::data length {actual} does not match rows*cols = {total}"
+                "the matrix has {actual} values, but {rows}x{cols} needs {total}"
             )));
         }
         Ok(())
@@ -894,7 +894,7 @@ fn matrix_from_fields(fields: MatrixFields, kind: MatrixKind) -> Result<Value, M
             }))
         }
         (_, other) => Err(MatError::Custom(format!(
-            "Matrix::data must be a Vec<T>, got {}",
+            "matrix data must be a vector of its element type, got {}",
             other.kind()
         ))),
     }
@@ -927,7 +927,7 @@ fn expect_usize(v: Value, field: &str) -> Result<usize, MatError> {
             )));
         }
     };
-    converted.ok_or_else(|| MatError::Custom(format!("{field} value is out of range for usize")))
+    converted.ok_or_else(|| MatError::Custom(format!("{field} is too large for this platform")))
 }
 
 fn expect_component(v: Value) -> Result<ScalarNum, MatError> {

@@ -56,12 +56,12 @@ impl<'de> Deserializer<'de> for MatValueDeserializer {
             | MatValue::String(_)
             | MatValue::Struct(_)
             | MatValue::StructArray { .. }
-            | MatValue::Vec1D(_)) => mismatch("bool", other),
+            | MatValue::Vec1D(_)) => mismatch("logical scalar", other),
         }
     }
 
     fn deserialize_i8<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, MatError> {
-        let v = to_i64(self.value, "i8")?;
+        let v = to_i64(self.value, "8-bit signed integer")?;
         #[expect(
             clippy::cast_possible_truncation,
             reason = "deserialize_i8 narrows the MAT scalar to the i8 the visitor requested; lossy by the serde contract"
@@ -70,7 +70,7 @@ impl<'de> Deserializer<'de> for MatValueDeserializer {
     }
 
     fn deserialize_i16<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, MatError> {
-        let v = to_i64(self.value, "i16")?;
+        let v = to_i64(self.value, "16-bit signed integer")?;
         #[expect(
             clippy::cast_possible_truncation,
             reason = "deserialize_i16 narrows the MAT scalar to the i16 the visitor requested; lossy by the serde contract"
@@ -79,7 +79,7 @@ impl<'de> Deserializer<'de> for MatValueDeserializer {
     }
 
     fn deserialize_i32<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, MatError> {
-        let v = to_i64(self.value, "i32")?;
+        let v = to_i64(self.value, "32-bit signed integer")?;
         #[expect(
             clippy::cast_possible_truncation,
             reason = "deserialize_i32 narrows the MAT scalar to the i32 the visitor requested; lossy by the serde contract"
@@ -88,11 +88,11 @@ impl<'de> Deserializer<'de> for MatValueDeserializer {
     }
 
     fn deserialize_i64<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, MatError> {
-        visitor.visit_i64(to_i64(self.value, "i64")?)
+        visitor.visit_i64(to_i64(self.value, "64-bit signed integer")?)
     }
 
     fn deserialize_u8<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, MatError> {
-        let v = to_u64(self.value, "u8")?;
+        let v = to_u64(self.value, "8-bit unsigned integer")?;
         #[expect(
             clippy::cast_possible_truncation,
             reason = "deserialize_u8 narrows the MAT scalar to the u8 the visitor requested; lossy by the serde contract"
@@ -101,7 +101,7 @@ impl<'de> Deserializer<'de> for MatValueDeserializer {
     }
 
     fn deserialize_u16<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, MatError> {
-        let v = to_u64(self.value, "u16")?;
+        let v = to_u64(self.value, "16-bit unsigned integer")?;
         #[expect(
             clippy::cast_possible_truncation,
             reason = "deserialize_u16 narrows the MAT scalar to the u16 the visitor requested; lossy by the serde contract"
@@ -110,7 +110,7 @@ impl<'de> Deserializer<'de> for MatValueDeserializer {
     }
 
     fn deserialize_u32<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, MatError> {
-        let v = to_u64(self.value, "u32")?;
+        let v = to_u64(self.value, "32-bit unsigned integer")?;
         #[expect(
             clippy::cast_possible_truncation,
             reason = "deserialize_u32 narrows the MAT scalar to the u32 the visitor requested; lossy by the serde contract"
@@ -119,11 +119,11 @@ impl<'de> Deserializer<'de> for MatValueDeserializer {
     }
 
     fn deserialize_u64<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, MatError> {
-        visitor.visit_u64(to_u64(self.value, "u64")?)
+        visitor.visit_u64(to_u64(self.value, "64-bit unsigned integer")?)
     }
 
     fn deserialize_f32<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, MatError> {
-        let v = to_f64(self.value, "f32")?;
+        let v = to_f64(self.value, "32-bit floating-point number")?;
         #[expect(
             clippy::cast_possible_truncation,
             reason = "deserialize_f32 narrows the MAT scalar to the f32 the visitor requested; lossy by the serde contract"
@@ -132,7 +132,7 @@ impl<'de> Deserializer<'de> for MatValueDeserializer {
     }
 
     fn deserialize_f64<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, MatError> {
-        visitor.visit_f64(to_f64(self.value, "f64")?)
+        visitor.visit_f64(to_f64(self.value, "64-bit floating-point number")?)
     }
 
     fn deserialize_char<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, MatError> {
@@ -140,11 +140,11 @@ impl<'de> Deserializer<'de> for MatValueDeserializer {
             MatValue::String(s) => {
                 let mut iter = s.chars();
                 let c = iter.next().ok_or_else(|| {
-                    MatError::Custom(String::from("expected single char, got empty string"))
+                    MatError::Custom(String::from("expected single character, got empty string"))
                 })?;
                 if iter.next().is_some() {
                     return Err(MatError::Custom(String::from(
-                        "expected single char, got multi-char string",
+                        "expected single character, got string of several characters",
                     )));
                 }
                 visitor.visit_char(c)
@@ -159,7 +159,7 @@ impl<'de> Deserializer<'de> for MatValueDeserializer {
             | MatValue::Scalar(_)
             | MatValue::Struct(_)
             | MatValue::StructArray { .. }
-            | MatValue::Vec1D(_)) => mismatch("char", other),
+            | MatValue::Vec1D(_)) => mismatch("single character", other),
         }
     }
 
@@ -236,7 +236,7 @@ impl<'de> Deserializer<'de> for MatValueDeserializer {
             | MatValue::String(_)
             | MatValue::Struct(_)
             | MatValue::StructArray { .. }
-            | MatValue::Vec1D(_)) => mismatch("unit", other),
+            | MatValue::Vec1D(_)) => mismatch("empty struct array", other),
         }
     }
 
@@ -321,7 +321,7 @@ impl<'de> Deserializer<'de> for MatValueDeserializer {
             | MatValue::Scalar(_)
             | MatValue::String(_)
             | MatValue::StructArray { .. }
-            | MatValue::Vec1D(_)) => mismatch("map/struct", other),
+            | MatValue::Vec1D(_)) => mismatch("struct", other),
         }
     }
 
@@ -392,7 +392,7 @@ impl<'de> Deserializer<'de> for MatValueDeserializer {
                     | MatValue::Opaque { .. }
                     | MatValue::String(_)
                     | MatValue::Struct(_)
-                    | MatValue::StructArray { .. }) => mismatch("Matrix", other),
+                    | MatValue::StructArray { .. }) => mismatch("matrix", other),
                 }
             }
             MATCOLUMN_SENTINEL => {
@@ -433,12 +433,10 @@ impl<'de> Deserializer<'de> for MatValueDeserializer {
             MatValue::Scalar(s) => match variant_index(&s) {
                 Some(i) => visitor.visit_enum(UnitVariantAccess::Index(i)),
                 None => Err(MatError::UnsupportedType(
-                    "enum variant from a non-index scalar",
+                    "enum value from a scalar that is not a whole, nonnegative index",
                 )),
             },
-            MatValue::Struct(_) => Err(MatError::UnsupportedType(
-                "struct enum variant (not supported in v1)",
-            )),
+            MatValue::Struct(_) => Err(MatError::UnsupportedType("enum value from a struct")),
             MatValue::Cell(_)
             | MatValue::ComplexMatrix { .. }
             | MatValue::ComplexScalar(_)
@@ -447,7 +445,9 @@ impl<'de> Deserializer<'de> for MatValueDeserializer {
             | MatValue::Matrix { .. }
             | MatValue::Opaque { .. }
             | MatValue::StructArray { .. }
-            | MatValue::Vec1D(_) => Err(MatError::UnsupportedType("non-unit enum variant")),
+            | MatValue::Vec1D(_) => Err(MatError::UnsupportedType(
+                "enum value that is neither a string nor a real scalar",
+            )),
         }
     }
 
@@ -456,7 +456,7 @@ impl<'de> Deserializer<'de> for MatValueDeserializer {
             MatValue::String(s) => visitor.visit_string(s),
             MatValue::Scalar(s) => match variant_index(&s) {
                 Some(i) => visitor.visit_u64(i),
-                None => mismatch("identifier", MatValue::Scalar(s)),
+                None => mismatch("field name or index", MatValue::Scalar(s)),
             },
             other @ (MatValue::Cell(_)
             | MatValue::ComplexMatrix { .. }
@@ -467,7 +467,7 @@ impl<'de> Deserializer<'de> for MatValueDeserializer {
             | MatValue::Opaque { .. }
             | MatValue::Struct(_)
             | MatValue::StructArray { .. }
-            | MatValue::Vec1D(_)) => mismatch("identifier", other),
+            | MatValue::Vec1D(_)) => mismatch("field name or index", other),
         }
     }
 
@@ -930,10 +930,9 @@ impl<'de> MapAccess<'de> for StructMap {
     }
 
     fn next_value_seed<V: DeserializeSeed<'de>>(&mut self, seed: V) -> Result<V::Value, MatError> {
-        let v = self
-            .pending_value
-            .take()
-            .ok_or_else(|| MatError::Custom(String::from("next_value before next_key")))?;
+        let v = self.pending_value.take().ok_or_else(|| {
+            MatError::Custom(String::from("a map value was requested before its key"))
+        })?;
         seed.deserialize(MatValueDeserializer::new(v))
     }
 
@@ -1183,7 +1182,9 @@ impl<'de> VariantAccess<'de> for UnitVariantOnly {
     }
 
     fn newtype_variant_seed<T: DeserializeSeed<'de>>(self, _seed: T) -> Result<T::Value, MatError> {
-        Err(MatError::UnsupportedType("newtype enum variant"))
+        Err(MatError::UnsupportedType(
+            "enum value with one unnamed field",
+        ))
     }
 
     fn tuple_variant<V: Visitor<'de>>(
@@ -1191,7 +1192,7 @@ impl<'de> VariantAccess<'de> for UnitVariantOnly {
         _len: usize,
         _visitor: V,
     ) -> Result<V::Value, MatError> {
-        Err(MatError::UnsupportedType("tuple enum variant"))
+        Err(MatError::UnsupportedType("enum value with unnamed fields"))
     }
 
     fn struct_variant<V: Visitor<'de>>(
@@ -1199,7 +1200,7 @@ impl<'de> VariantAccess<'de> for UnitVariantOnly {
         _fields: &'static [&'static str],
         _visitor: V,
     ) -> Result<V::Value, MatError> {
-        Err(MatError::UnsupportedType("struct enum variant"))
+        Err(MatError::UnsupportedType("enum value with named fields"))
     }
 }
 

@@ -135,7 +135,7 @@ pub(crate) fn dedupe_name(
         }
     }
     Err(MatError::Custom(format!(
-        "dedupe_name: exceeded {MAX_DEDUPE_ATTEMPTS} attempts for base name {base:?}"
+        "no unique name found for {base:?} after {MAX_DEDUPE_ATTEMPTS} attempts"
     )))
 }
 

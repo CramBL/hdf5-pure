@@ -46,11 +46,14 @@ pub(crate) fn encode_string_saveobj_payload(
     values: &[String],
     matlab_dims: &[usize],
 ) -> Result<Vec<u64>, MatError> {
-    let expected = product(matlab_dims)
-        .ok_or_else(|| MatError::Custom(String::from("string saveobj dims overflow usize")))?;
+    let expected = product(matlab_dims).ok_or_else(|| {
+        MatError::Custom(String::from(
+            "string saveobj dimensions overflow the address space",
+        ))
+    })?;
     if expected != values.len() {
         return Err(MatError::Custom(format!(
-            "string payload length {} does not match product of dims {expected}",
+            "string payload length {} does not match product of dimensions {expected}",
             values.len(),
         )));
     }
@@ -223,7 +226,7 @@ mod tests {
         };
         assert_eq!(
             message,
-            "string payload length 2 does not match product of dims 3"
+            "string payload length 2 does not match product of dimensions 3"
         );
     }
 

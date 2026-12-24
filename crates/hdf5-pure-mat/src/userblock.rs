@@ -108,14 +108,14 @@ pub fn verify_header(file_bytes: &[u8]) -> Result<(), MatError> {
         ENDIAN_BIG => u16::from_be_bytes(version_bytes),
         _ => {
             return Err(MatError::InvalidUserblock(
-                "invalid endian indicator at bytes 126..128; expected \"IM\" or \"MI\"",
+                "invalid endian indicator at bytes 126 and 127; expected \"IM\" or \"MI\"",
             ));
         }
     };
 
     if version != VERSION_V73 {
         return Err(MatError::InvalidUserblock(
-            "unsupported MAT version at bytes 124..126; expected 0x0200 (v7.3)",
+            "unsupported MAT version at bytes 124 and 125; expected 0x0200 (v7.3)",
         ));
     }
 
@@ -219,7 +219,7 @@ mod tests {
         };
         assert_eq!(
             reason,
-            "unsupported MAT version at bytes 124..126; expected 0x0200 (v7.3)"
+            "unsupported MAT version at bytes 124 and 125; expected 0x0200 (v7.3)"
         );
     }
 
@@ -236,7 +236,7 @@ mod tests {
         };
         assert_eq!(
             reason,
-            "invalid endian indicator at bytes 126..128; expected \"IM\" or \"MI\""
+            "invalid endian indicator at bytes 126 and 127; expected \"IM\" or \"MI\""
         );
     }
 }

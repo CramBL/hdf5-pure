@@ -402,7 +402,7 @@ fn to_bytes_with_options_honors_string_class_null_variant_empty_and_name_policie
     assert!(
         matches!(
             err,
-            MatError::UnsupportedType("null value under NullPolicy::Error")
+            MatError::UnsupportedType("null value, which the options reject")
         ),
         "{err:?}"
     );
@@ -410,7 +410,7 @@ fn to_bytes_with_options_honors_string_class_null_variant_empty_and_name_policie
     assert!(
         matches!(
             root_err,
-            MatError::UnsupportedType("null value under NullPolicy::Error")
+            MatError::UnsupportedType("null value, which the options reject")
         ),
         "{root_err:?}"
     );
@@ -484,10 +484,7 @@ fn root_and_unsupported_types_return_expected_errors() {
     }
     let err = hdf5_pure_mat::to_bytes(&WithI128 { v: 1 }).unwrap_err();
     assert!(
-        matches!(
-            err,
-            MatError::UnsupportedType("i128 (MATLAB has no 128-bit integer)")
-        ),
+        matches!(err, MatError::UnsupportedType("128-bit signed integer")),
         "{err:?}"
     );
 
@@ -504,7 +501,10 @@ fn root_and_unsupported_types_return_expected_errors() {
     })
     .unwrap_err();
     assert!(
-        matches!(err, MatError::UnsupportedType("tuple enum variant")),
+        matches!(
+            err,
+            MatError::UnsupportedType("enum value with unnamed fields")
+        ),
         "{err:?}"
     );
 }
@@ -645,7 +645,11 @@ fn mat_table_and_timetable_deserialize_columns_and_metadata() {
     );
 
     let err = serde_json::from_str::<MatColumn>(r#"{"value": 1, "kind": "numeric"}"#).unwrap_err();
-    assert!(err.to_string().contains("expected `kind` first"), "{err:?}");
+    assert!(
+        err.to_string()
+            .contains("a table column must start with its kind"),
+        "{err:?}"
+    );
 }
 
 #[cfg(feature = "std")]

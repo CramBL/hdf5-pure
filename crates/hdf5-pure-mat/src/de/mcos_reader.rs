@@ -136,7 +136,7 @@ impl Mcos {
                 TripleValue::Name(index) => PropValue::Name(self.name(index)?),
                 TripleValue::Unknown { field_type } => {
                     return Err(MatError::Custom(format!(
-                        "MCOS property {name:?} has unknown field_type {field_type}"
+                        "MCOS property {name:?} has unknown field type {field_type}"
                     )));
                 }
             };
@@ -635,8 +635,12 @@ fn parse_property_blocks(blob: &[u8], region: Range<usize>) -> Result<Vec<PropBl
 }
 
 fn region_bytes(blob: &[u8], region: Range<usize>) -> Result<&[u8], MatError> {
-    blob.get(region.clone())
-        .ok_or_else(|| MatError::Custom(format!("FileWrapper region {region:?} out of range")))
+    let Range { start, end } = region;
+    blob.get(start..end).ok_or_else(|| {
+        MatError::Custom(format!(
+            "FileWrapper region from byte {start} to byte {end} is out of range"
+        ))
+    })
 }
 
 fn records<const N: usize>(bytes: &[u8]) -> impl Iterator<Item = [u32; N]> {

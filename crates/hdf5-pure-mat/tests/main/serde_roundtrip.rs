@@ -305,7 +305,7 @@ fn option_none_is_rejected_under_the_error_policy() {
     assert!(
         matches!(
             error,
-            MatError::UnsupportedType("null value under NullPolicy::Error")
+            MatError::UnsupportedType("null value, which the options reject")
         ),
         "{error:?}"
     );
@@ -403,7 +403,7 @@ fn root_null_is_rejected_under_the_error_policy(
     assert!(
         matches!(
             error,
-            MatError::UnsupportedType("null value under NullPolicy::Error")
+            MatError::UnsupportedType("null value, which the options reject")
         ),
         "{error:?}"
     );
@@ -553,16 +553,22 @@ fn an_empty_struct_array_field_reads_back_only_into_these_targets() {
     }
     let error = hdf5_pure_mat::from_bytes::<WithDefault>(&bytes).unwrap_err();
     assert!(
-        matches!(&error, MatError::Custom(reason) if reason == "expected u32, got empty struct array"),
+        matches!(&error, MatError::Custom(reason) if reason == "expected 32-bit unsigned integer, got empty struct array"),
         "{error:?}"
     );
 }
 
 #[rstest::rstest]
-#[case::float(reject_empty_struct_field::<f64>, "expected f64, got empty struct array")]
-#[case::integer(reject_empty_struct_field::<u32>, "expected u32, got empty struct array")]
-#[case::boolean(reject_empty_struct_field::<bool>, "expected bool, got empty struct array")]
+#[case::float(reject_empty_struct_field::<f64>, "expected 64-bit floating-point number, got empty struct array")]
+#[case::integer(reject_empty_struct_field::<u32>, "expected 32-bit unsigned integer, got empty struct array")]
+#[case::boolean(reject_empty_struct_field::<bool>, "expected logical scalar, got empty struct array")]
 #[case::string(reject_empty_struct_field::<String>, "expected string, got empty struct array")]
+#[case::character(reject_empty_struct_field::<char>, "expected single character, got empty struct array")]
+#[case::single_precision(reject_empty_struct_field::<f32>, "expected 32-bit floating-point number, got empty struct array")]
+#[case::signed_8_bit(reject_empty_struct_field::<i8>, "expected 8-bit signed integer, got empty struct array")]
+#[case::signed_64_bit(reject_empty_struct_field::<i64>, "expected 64-bit signed integer, got empty struct array")]
+#[case::unsigned_8_bit(reject_empty_struct_field::<u8>, "expected 8-bit unsigned integer, got empty struct array")]
+#[case::unsigned_64_bit(reject_empty_struct_field::<u64>, "expected 64-bit unsigned integer, got empty struct array")]
 fn empty_struct_array_rejects_scalar_fields(
     #[case] read: fn(&[u8]) -> MatError,
     #[case] expected: &str,
@@ -1683,9 +1689,9 @@ struct HoldsStruct {
 }
 
 #[rstest::rstest]
-#[case::newtype(hdf5_pure_mat::to_bytes(&HoldsNewtype { v: NewtypeVariant::N(1) }), "newtype enum variant")]
-#[case::tuple(hdf5_pure_mat::to_bytes(&HoldsTuple { v: TupleVariant::T(1, 2) }), "tuple enum variant")]
-#[case::struct_variant(hdf5_pure_mat::to_bytes(&HoldsStruct { v: StructVariant::S { a: 1 } }), "struct enum variant")]
+#[case::newtype(hdf5_pure_mat::to_bytes(&HoldsNewtype { v: NewtypeVariant::N(1) }), "enum value with one unnamed field")]
+#[case::tuple(hdf5_pure_mat::to_bytes(&HoldsTuple { v: TupleVariant::T(1, 2) }), "enum value with unnamed fields")]
+#[case::struct_variant(hdf5_pure_mat::to_bytes(&HoldsStruct { v: StructVariant::S { a: 1 } }), "enum value with named fields")]
 fn non_unit_enum_variants_are_unsupported(
     #[case] result: Result<Vec<u8>, MatError>,
     #[case] expected: &str,

@@ -188,7 +188,7 @@ fn struct_array_into_single_struct_errors() {
     let MatError::Custom(message) = &err else {
         panic!("expected Custom, got {err:?}");
     };
-    assert_eq!(message, "expected map/struct, got struct array");
+    assert_eq!(message, "expected struct, got struct array");
 }
 
 #[rstest]
