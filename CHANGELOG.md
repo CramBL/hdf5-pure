@@ -459,6 +459,12 @@ This is the first release in a long time to focus on API ergonomics and durabili
 
 #### In-place editing and durability
 
+- Fixed reads of one `File::open_rw` file on several threads taking turns, which could keep an
+  append waiting indefinitely
+  ([#1652](https://github.com/CramBL/hdf5-pure/pull/1652)).
+- Fixed `File::close` letting an edit on another thread return `Ok` and then write to the closed
+  file or be discarded
+  ([#1652](https://github.com/CramBL/hdf5-pure/pull/1652)).
 - Fixed `Dataset::append` and the related file-writing and editing paths placing an extensible
   chunked dataset's dataspace dimension fields and trailing chunk checksum across a 512-byte
   physical sector boundary in version 2 object headers, which could leave a torn dataspace update
