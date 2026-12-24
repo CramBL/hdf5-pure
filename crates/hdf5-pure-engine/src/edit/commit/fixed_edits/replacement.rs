@@ -2,7 +2,7 @@ use alloc::collections::BTreeSet;
 
 use crate::edit::object_header::ObjectHeaderChunks;
 use crate::edit::object_header::fixed_v2_counts::V2ReferenceCountError;
-use crate::edit::staging::StagedEdits;
+use crate::edit::staging::{StagedDataset, StagedEdits};
 use crate::error::Error;
 use crate::object_path::ObjectPathBuf;
 
@@ -41,7 +41,7 @@ pub(super) fn validate_replacement_conflicts(
                     }
                 }
             }
-            for (parent, _) in staged.datasets() {
+            for StagedDataset { parent, .. } in staged.datasets() {
                 for len in 1..=parent.len() {
                     let ancestor = parent.prefix(len);
                     if ancestor.starts_with(deleted) && !new_groups.contains(&ancestor) {

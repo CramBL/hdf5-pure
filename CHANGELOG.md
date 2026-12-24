@@ -504,9 +504,9 @@ This is the first release in a long time to focus on API ergonomics and durabili
 
 #### In-place editing and durability
 
-- Fixed a handle onto a staged creation editing an object created at its path after the creation was
-  deleted and the deletion committed. Such edits return `Error::CreationDiscarded`
-  ([#1663](https://github.com/CramBL/hdf5-pure/pull/1663)).
+- Fixed a handle onto a discarded staged creation reading or editing a later object at the same path
+  ([#1663](https://github.com/CramBL/hdf5-pure/pull/1663),
+  [#1667](https://github.com/CramBL/hdf5-pure/pull/1667)).
 - Fixed reads of one `File::open_rw` file on several threads taking turns, which could keep an
   append waiting indefinitely
   ([#1652](https://github.com/CramBL/hdf5-pure/pull/1652)).

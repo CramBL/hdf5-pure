@@ -6,7 +6,6 @@
 
 use alloc::borrow::Cow;
 use alloc::format;
-use alloc::string::ToString;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::num::{NonZeroU32, NonZeroUsize};
@@ -76,7 +75,7 @@ use super::object_header;
 use super::reservation::ReservationChoice;
 use super::reservation::ReservationPlan;
 use super::retirement::ChunkAllocation;
-use super::staging::{StagedKind, StagedOp};
+use super::staging::{CreationId, StagedKind, StagedOp};
 use super::{AppendBuilder, AppendOptions, LOSSY_TAIL_REFUSAL, OhRegion, UNDEF, WriteEngine};
 use crate::attribute_request::PreparedAttributes;
 use crate::chunked_read;
@@ -114,7 +113,8 @@ pub(in crate::edit) mod test_util;
 mod native_crosschecks;
 
 impl WriteEngine {
-    /// Stages a prepared dataset for creation at `path` on the next [`commit`](Self::commit).
+    /// Stages a prepared dataset for creation at `path` on the next [`commit`](Self::commit) and
+    /// returns its [`CreationId`].
     ///
     /// The dataset name is taken from the last component of `path`. The parent group must
     /// exist in the file or be created in the same commit. [`flatten_dataset`] prepares
@@ -131,15 +131,16 @@ impl WriteEngine {
         &mut self,
         path: &ObjectPathBuf,
         builder: DatasetBuilder,
-    ) -> Result<(), Error> {
+    ) -> Result<CreationId, Error> {
         self.refuse_if_claimed(path)?;
         let Some((parent, leaf)) = path.split_leaf() else {
             return Err(Error::EditUnsupported("dataset path has an empty name"));
         };
         self.refuse_creation_collision(path, StagedKind::Dataset)?;
         let fd = flatten_dataset(self.context.widths(), builder, leaf)?;
-        self.staged.push_dataset(parent, fd);
-        Ok(())
+        let creation = self.creations.issue();
+        self.staged.push_dataset(parent, fd, creation);
+        Ok(creation)
     }
 
     /// Stages replacement values for an existing dataset on the next [`commit`](Self::commit).
@@ -188,24 +189,19 @@ impl WriteEngine {
 
     /// Extends a staged dataset creation with the appended elements.
     ///
-    /// The caller holds the session lock and has found that its handle's creation belongs to the
-    /// current staged generation.
+    /// The caller holds the session lock and has found its handle's creation staged.
     ///
     /// # Errors
     ///
     /// Returns [`Error::EditUnsupported`] if a live buffered appender overlaps `path` or an
-    /// atomic batch is open, and [`Error::CreationDiscarded`] if no dataset creation is staged at
-    /// `path`. Returns the error from [`extend_staged_dataset`](Self::extend_staged_dataset) for
-    /// an incompatible pending append.
+    /// atomic batch is open. Returns the error from
+    /// [`extend_staged_dataset`](Self::extend_staged_dataset) for an incompatible pending append.
     pub(crate) fn stage_dataset_append_pending(
         &mut self,
         path: &ObjectPathBuf,
         builder: AppendBuilder,
     ) -> Result<(), Error> {
         self.refuse_if_claimed(path)?;
-        if self.staged.dataset_at(path).is_none() {
-            return Err(Error::CreationDiscarded(path.to_string()));
-        }
         self.refuse_mid_batch()?;
         self.extend_staged_dataset(path, &builder)
     }
@@ -1222,11 +1218,8 @@ impl WriteEngine {
     /// per-element references, a scalar or zero-byte row, an incomplete row, arithmetic
     /// overflow, or a leading dimension beyond its declared maximum. Returns [`Error::Format`]
     /// with [`FormatError::ValueTooLargeForPlatform`] if a nonempty append would require an
-    /// element buffer larger than [`isize::MAX`] bytes.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the caller has not established that a dataset is staged at `path`.
+    /// element buffer larger than [`isize::MAX`] bytes, or with [`FormatError::Internal`] if no
+    /// dataset is staged at `path`.
     fn extend_staged_dataset(
         &mut self,
         path: &ObjectPathBuf,
@@ -1238,11 +1231,9 @@ impl WriteEngine {
                  HINT: use one element type per append",
             ));
         }
-        // The caller established that a dataset is staged at this path.
-        let fd = self
-            .staged
-            .dataset_at_mut(path)
-            .expect("caller checked a dataset is staged at this path");
+        let fd = self.staged.dataset_at_mut(path).ok_or_else(|| {
+            FormatError::Internal("no dataset is staged at the path of the append".into())
+        })?;
         if !fd.storage.elements_resolved()
             || hdf5_pure_format::__private::datatype_holds_variable_length(&fd.dt)
         {

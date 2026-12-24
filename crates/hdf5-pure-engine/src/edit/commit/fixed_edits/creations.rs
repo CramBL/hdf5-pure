@@ -13,6 +13,7 @@ use crate::edit::copy::CopyTree;
 use crate::edit::dataset::FlatDataset;
 use crate::edit::group::{self, LinkCreationOrder, PreparedHardLinkRecord};
 use crate::edit::object_header::{self, OhRegion, TimestampUpdate};
+use crate::edit::staging::StagedDataset;
 use crate::edit::{UNDEF, WriteEngine};
 use crate::error::{Error, FormatError};
 use crate::object_path::{LinkNameBuf, ObjectPathBuf};
@@ -42,17 +43,17 @@ impl DatasetId {
 }
 
 pub(super) struct DatasetPayloads {
-    datasets: Vec<Option<(ObjectPathBuf, FlatDataset)>>,
+    datasets: Vec<Option<StagedDataset>>,
 }
 
 impl DatasetPayloads {
-    pub(super) fn new(datasets: Vec<(ObjectPathBuf, FlatDataset)>) -> Self {
+    pub(super) fn new(datasets: Vec<StagedDataset>) -> Self {
         Self {
             datasets: datasets.into_iter().map(Some).collect(),
         }
     }
 
-    pub(super) fn take(&mut self, id: DatasetId) -> Result<(ObjectPathBuf, FlatDataset), Error> {
+    pub(super) fn take(&mut self, id: DatasetId) -> Result<StagedDataset, Error> {
         self.datasets
             .get_mut(id.index)
             .and_then(Option::take)
@@ -122,7 +123,7 @@ struct NewGroupPlan {
 pub(super) struct CreationPlanInputs<'a> {
     pub(super) new_group_paths: &'a BTreeSet<ObjectPathBuf>,
     pub(super) new_group_attrs: &'a BTreeMap<ObjectPathBuf, Vec<&'a AttrOp>>,
-    pub(super) datasets: &'a [(ObjectPathBuf, FlatDataset)],
+    pub(super) datasets: &'a [StagedDataset],
     pub(super) copies: &'a [PlannedCopy],
     pub(super) modified_existing_paths: &'a BTreeSet<ObjectPathBuf>,
     pub(super) relocating_existing_paths: &'a BTreeSet<ObjectPathBuf>,
@@ -175,7 +176,13 @@ impl PlannedCreations {
 
         let mut raw_datasets_by_parent: BTreeMap<ObjectPathBuf, Vec<(DatasetId, &FlatDataset)>> =
             BTreeMap::new();
-        for (index, (parent, dataset)) in datasets.iter().enumerate() {
+        for (
+            index,
+            StagedDataset {
+                parent, dataset, ..
+            },
+        ) in datasets.iter().enumerate()
+        {
             raw_datasets_by_parent
                 .entry(parent.clone())
                 .or_default()
@@ -239,7 +246,7 @@ impl PlannedCreations {
                 adding.push((child_path.clone(), leaf));
             }
             for id in child_datasets {
-                let name = &datasets[id.index].1.name;
+                let name = &datasets[id.index].dataset.name;
                 if !names.insert(name.as_str()) {
                     return Err(Error::EditUnsupported(
                         "a link with this name already exists in the target group",
@@ -295,7 +302,7 @@ impl PlannedCreations {
         for key in &placement_order {
             if let Some(dataset_ids) = datasets_by_parent.get(key) {
                 for id in dataset_ids {
-                    let fd = &datasets[id.index].1;
+                    let fd = &datasets[id.index].dataset;
                     let dataset_path = key.join(&fd.name);
                     if let Some(patches) = fd.storage.reference_targets()
                         && !patches.is_empty()
@@ -367,7 +374,9 @@ impl PlannedCreations {
             }
             if let Some(dataset_ids) = datasets_by_parent.remove(&key) {
                 for id in dataset_ids {
-                    let (_, mut fd) = payloads.take(id)?;
+                    let StagedDataset {
+                        dataset: mut fd, ..
+                    } = payloads.take(id)?;
                     let dataset_path = key.join(&fd.name);
                     engine.resolve_dataset_attributes(&mut fd)?;
                     if fd.storage.take_reference_targets().is_some()

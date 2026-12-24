@@ -5,7 +5,6 @@ use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::sync::Arc;
-use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
 use core::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
@@ -102,6 +101,8 @@ use crate::edit::AppendBuilder;
 use crate::edit::AppendGeometry;
 use crate::edit::AppendOptions;
 use crate::edit::AppendTarget;
+use crate::edit::CreationId;
+use crate::edit::CreationState;
 #[cfg(any(feature = "fs", test))]
 use crate::edit::OpeningSession;
 use crate::edit::PersistedFreeSpacePolicy;
@@ -401,26 +402,6 @@ impl Revisions {
             address,
         }
     }
-}
-
-/// Where a [`Dataset`] or [`Group`] handle stands with respect to the staged
-/// set, worked out by [`ReadSection::staged_standing`].
-///
-/// A handle names its object by path, and a path can mean an object in the
-/// file, an object this session has staged, or nothing, for a handle onto a
-/// staged creation that was discarded. The handle records the staged generation
-/// of its creation to distinguish a discard from a commit: both remove the staged
-/// entry, and the file can hold another object at the path.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Standing {
-    /// This handle was made onto a staged creation that has since been
-    /// discarded: [`Error::CreationDiscarded`].
-    Discarded,
-    /// Resolve the path against the file, as a handle opened by name does.
-    Live,
-    /// A creation this session staged owns the path and no commit has written
-    /// it: [`Error::NotCommitted`] for anything needing its bytes.
-    Pending,
 }
 
 /// File-access properties applied when opening an HDF5 file.
@@ -2264,7 +2245,7 @@ impl File {
             file: self.inner.clone(),
             state: ReadWriteLock::new(None),
             path: Some(ObjectPathBuf::root()),
-            staged_birth: None,
+            creation: None,
         }
     }
 
@@ -2312,13 +2293,13 @@ impl File {
         match found {
             FoundObject::Staged {
                 kind: StagedKind::Dataset,
-                generation,
+                creation,
                 path,
             } => Ok(Dataset::pending(
                 self.inner.clone(),
                 chunk_cache,
                 path,
-                generation,
+                creation,
             )),
             FoundObject::Stored { at, header } if header.has_message(MessageType::DATA_LAYOUT) => {
                 Ok(Dataset::new(
@@ -2361,9 +2342,9 @@ impl File {
         match found {
             FoundObject::Staged {
                 kind: StagedKind::Group,
-                generation,
+                creation,
                 path,
-            } => Ok(Group::pending(self.inner.clone(), path, generation)),
+            } => Ok(Group::pending(self.inner.clone(), path, creation)),
             FoundObject::Stored { at, header } if header.is_group() => {
                 Ok(Group::new(self.inner.clone(), at, Some(path)))
             }
@@ -3390,9 +3371,13 @@ impl StagedOp {
     fn apply(self, session: &mut WriteEngine) -> Result<(), Error> {
         match self {
             StagedOp::CreateDataset { path, builder } => {
-                session.stage_created_dataset(&path, *builder)
+                session.stage_created_dataset(&path, *builder)?;
+                Ok(())
             }
-            StagedOp::CreateGroup(path) => session.create_group(&path),
+            StagedOp::CreateGroup(path) => {
+                session.create_group(&path)?;
+                Ok(())
+            }
             StagedOp::MissingLinkName => Err(Error::EditUnsupported(NO_LINK_TO_WRITE)),
             StagedOp::SetGroupAttr { path, name, value } => {
                 session.set_group_attr(&path, &name, value)
@@ -3439,12 +3424,9 @@ pub struct Group {
     /// it. `None` for a group reached by object reference
     /// ([`Dataset::dereference`]), which has no resolvable path.
     path: Option<ObjectPathBuf>,
-    /// The staged generation of the creation this handle was made onto, and `None` for a handle
-    /// opened onto a group in the file.
-    ///
-    /// [`ReadSection::staged_standing`] compares it with the session's generation to decide the
-    /// handle's [`Standing`].
-    staged_birth: Option<u64>,
+    /// The creation this handle was made onto, and `None` for a handle opened onto a group in the
+    /// file.
+    creation: Option<CreationId>,
 }
 
 impl Clone for Group {
@@ -3455,7 +3437,7 @@ impl Clone for Group {
             file: Shared::clone(&self.file),
             state: ReadWriteLock::new(self.state.read_with(|state| *state)),
             path: self.path.clone(),
-            staged_birth: self.staged_birth,
+            creation: self.creation,
         }
     }
 }
@@ -3469,7 +3451,7 @@ impl fmt::Debug for Group {
         let is_staged = self.state.read_with(Option::is_none);
         f.debug_struct("Group")
             .field("path", &self.path)
-            .field("staged", &(self.staged_birth.is_some() && is_staged))
+            .field("staged", &(self.creation.is_some() && is_staged))
             .finish()
     }
 }
@@ -3481,7 +3463,7 @@ impl Group {
             file,
             state: ReadWriteLock::new(Some(at)),
             path,
-            staged_birth: None,
+            creation: None,
         }
     }
 
@@ -3495,12 +3477,12 @@ impl Group {
     /// resolves the path and the handle behaves as if it had been opened by
     /// name.
     ///
-    /// The caller reads `generation` while it holds the session lock to find, list, or stage the
+    /// The caller reads `creation` while it holds the session lock to find, list, or stage the
     /// group. If a commit publishes the staged set between that lock and this call, the handle
     /// reads the file.
-    fn pending(file: Shared<FileInner>, path: ObjectPathBuf, generation: u64) -> Self {
+    fn pending(file: Shared<FileInner>, path: ObjectPathBuf, creation: CreationId) -> Self {
         Self {
-            staged_birth: Some(generation),
+            creation: Some(creation),
             file,
             state: ReadWriteLock::new(None),
             path: Some(path),
@@ -3655,11 +3637,11 @@ impl Group {
                 // Only a group with a path of its own reports staged children,
                 // and a staged name is one path component, so a staged member
                 // always has a path of its own.
-                Member::Staged { generation } => Dataset::pending(
+                Member::Staged { creation } => Dataset::pending(
                     Shared::clone(&file),
                     chunk_cache,
                     path.expect("a staged member is a link name under a parent with a path"),
-                    generation,
+                    creation,
                 ),
             };
             (name, dataset)
@@ -3799,10 +3781,10 @@ impl Group {
                 Member::Stored(at) => Group::new(Shared::clone(&file), at, path),
                 // As in `iter_datasets`: a staged member is one path component
                 // under a group that has a path of its own.
-                Member::Staged { generation } => Group::pending(
+                Member::Staged { creation } => Group::pending(
                     Shared::clone(&file),
                     path.expect("a staged member is a link name under a parent with a path"),
-                    generation,
+                    creation,
                 ),
             };
             (name, group)
@@ -3930,6 +3912,9 @@ impl Group {
     /// Returns [`FormatError::DanglingSoftLink`] if a soft target has a missing component,
     /// [`FormatError::SoftLinkTraversalLimit`] if resolution would follow more than 64 soft
     /// links, and [`FormatError::ExternalLinkUnsupported`] for an external target.
+    ///
+    /// Returns [`Error::CreationDiscarded`] if this handle's staged creation was discarded, also for
+    /// an absolute `path`.
     pub fn dataset(&self, path: &str) -> Result<Dataset, Error> {
         self.dataset_with_options(path, DatasetAccessProperties::new())
     }
@@ -3942,8 +3927,8 @@ impl Group {
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::PathNotFound`], [`Error::NotADataset`] and [`Error::NotAGroup`] on
-    /// the terms [`dataset`](Self::dataset) sets out.
+    /// Returns [`FormatError::PathNotFound`], [`Error::NotADataset`], [`Error::NotAGroup`], and
+    /// [`Error::CreationDiscarded`] on the terms [`dataset`](Self::dataset) sets out.
     pub fn dataset_with_options(
         &self,
         path: &str,
@@ -3952,19 +3937,16 @@ impl Group {
         let chunk_cache = properties.resolved_chunk_cache(self.file.access_properties.chunk_cache);
         let relative = ObjectPath::parse(path);
         let child = self.child_path(&relative);
-        let found = self.file.try_with_read_section(|section| {
-            section.find_object(child.as_ref(), || self.resolve_path_in(section, &relative))
-        })?;
-        match found {
+        match self.find_object_at(child.as_ref(), &relative)? {
             FoundObject::Staged {
                 kind: StagedKind::Dataset,
-                generation,
+                creation,
                 path,
             } => Ok(Dataset::pending(
                 self.file.clone(),
                 chunk_cache,
                 path,
-                generation,
+                creation,
             )),
             FoundObject::Stored { at, header } if header.has_message(MessageType::DATA_LAYOUT) => {
                 Ok(Dataset::new(
@@ -3997,18 +3979,18 @@ impl Group {
     /// Returns [`FormatError::DanglingSoftLink`] if a soft target has a missing component,
     /// [`FormatError::SoftLinkTraversalLimit`] if resolution would follow more than 64 soft
     /// links, and [`FormatError::ExternalLinkUnsupported`] for an external target.
+    ///
+    /// Returns [`Error::CreationDiscarded`] if this handle's staged creation was discarded, also for
+    /// an absolute `path`.
     pub fn group(&self, path: &str) -> Result<Group, Error> {
         let relative = ObjectPath::parse(path);
         let child = self.child_path(&relative);
-        let found = self.file.try_with_read_section(|section| {
-            section.find_object(child.as_ref(), || self.resolve_path_in(section, &relative))
-        })?;
-        match found {
+        match self.find_object_at(child.as_ref(), &relative)? {
             FoundObject::Staged {
                 kind: StagedKind::Group,
-                generation,
+                creation,
                 path,
-            } => Ok(Group::pending(self.file.clone(), path, generation)),
+            } => Ok(Group::pending(self.file.clone(), path, creation)),
             FoundObject::Stored { at, header } if header.is_group() => {
                 Ok(Group::new(self.file.clone(), at, child))
             }
@@ -4016,6 +3998,18 @@ impl Group {
                 Err(Error::NotAGroup(self.root_relative(&relative)))
             }
         }
+    }
+
+    /// Looks up `relative` after checking this handle's creation in the same [`ReadSection`].
+    fn find_object_at(
+        &self,
+        child: Option<&ObjectPathBuf>,
+        relative: &ObjectPath<'_>,
+    ) -> Result<FoundObject, Error> {
+        self.file.try_with_read_section(|section| {
+            self.require_creation_in(section)?;
+            section.find_object(child, || self.resolve_path_in(section, relative))
+        })
     }
 
     /// Returns the physical object-header position of `path`, resolved from this group, or from
@@ -4064,7 +4058,7 @@ impl Group {
             return Ok((address, None));
         }
         let memo = self.state.read_with(|state| *state);
-        let at = section.locate_staged(self.path.as_ref(), memo, self.staged_birth)?;
+        let at = section.locate_staged(self.path.as_ref(), memo, self.creation)?;
         // An initial root handle takes its address from the superblock without reading a header.
         // Every other resolution is classified before it is memoized.
         let initial_root =
@@ -4120,10 +4114,8 @@ impl Group {
     /// — its attributes, or a member's data — reports
     /// [`Error::NotCommitted`] until the commit,
     /// after which the same handle answers for the group in the file. Deleting
-    /// it before the commit discards the creation, and the handle then reports
-    /// [`Error::CreationDiscarded`], also after the deletion is committed. The
-    /// handle refers to the group by its path, so if a creation is staged there again
-    /// before that commit, the handle can address the new object.
+    /// it before the commit discards the creation, and the handle reports
+    /// [`Error::CreationDiscarded`] from then on.
     ///
     /// A commit that fails before it publishes discards the creation too, and so
     /// does [`File::discard_staged_edits`].
@@ -4194,8 +4186,7 @@ impl Group {
     ///
     /// If this handle's staged creation is discarded before the call stages its
     /// edits, as `build` can do, the call stages nothing and returns
-    /// [`Error::CreationDiscarded`]. See [`create_group`](Self::create_group)
-    /// for a second creation at this group's path.
+    /// [`Error::CreationDiscarded`].
     ///
     /// ```no_run
     /// # use hdf5_pure_core::AttrValue;
@@ -4216,13 +4207,19 @@ impl Group {
         build: impl FnOnce(&mut StagedGroup<'_>),
     ) -> Result<Group, Error> {
         let child = self.child_edit_path(path)?;
-        let mut ops = vec![StagedOp::CreateGroup(child.clone())];
+        let mut ops = Vec::new();
         build(&mut StagedGroup {
             ops: &mut ops,
             path: child.clone(),
         });
-        let generation = self.apply_staged(ops)?;
-        Ok(Group::pending(self.file.clone(), child, generation))
+        let creation = self.apply_staged(|session| {
+            let creation = session.create_group(&child)?;
+            for op in ops {
+                op.apply(session)?;
+            }
+            Ok(creation)
+        })?;
+        Ok(Group::pending(self.file.clone(), child, creation))
     }
 
     /// Creates a dataset at `path` within this group, configuring it through `build`
@@ -4240,9 +4237,7 @@ impl Group {
     /// or an immediate [`append`](Dataset::append)) reports
     /// [`Error::NotCommitted`] until the commit, after which the same handle
     /// reads the dataset in the file. Deleting it before the commit discards the
-    /// creation, and the handle then reports [`Error::CreationDiscarded`], also
-    /// after the deletion is committed. If a creation is staged at the path again
-    /// before that commit, the handle can address the new object.
+    /// creation, and the handle reports [`Error::CreationDiscarded`] from then on.
     ///
     /// A commit that fails before it publishes discards the creation too, and so
     /// does [`File::discard_staged_edits`].
@@ -4281,7 +4276,6 @@ impl Group {
     ///
     /// Returns [`Error::CreationDiscarded`] and stages nothing if this handle's staged creation is
     /// discarded before the dataset is staged, as `build` can do.
-    /// See [`create_group`](Self::create_group) for a second creation at this group's path.
     ///
     /// # Examples
     ///
@@ -4312,16 +4306,14 @@ impl Group {
         let child = self.child_edit_path(path)?;
         let mut builder = DatasetBuilder::new(path);
         build(&mut builder);
-        let generation = self.apply_staged(vec![StagedOp::CreateDataset {
-            path: child.clone(),
-            builder: Box::new(builder),
-        }])?;
+        let creation =
+            self.apply_staged(|session| session.stage_created_dataset(&child, builder))?;
         Ok(Dataset::pending(
             self.file.clone(),
             DatasetAccessProperties::new()
                 .resolved_chunk_cache(self.file.access_properties.chunk_cache),
             child,
-            generation,
+            creation,
         ))
     }
 
@@ -4339,9 +4331,7 @@ impl Group {
     /// children, since there is no link in the file to unlink. Where
     /// the deletion was part of a replacement, the plain deletion of the file's
     /// own object is what remains. A handle onto the discarded creation reports
-    /// [`Error::CreationDiscarded`], also after the next commit. If a creation is
-    /// staged at the path again before that commit, the handle can address the
-    /// new object.
+    /// [`Error::CreationDiscarded`] from then on.
     ///
     /// Deleting a group carries its whole subtree away, but only a commit that
     /// builds that group *again* can put anything back under it: staging a
@@ -4435,20 +4425,23 @@ impl Group {
     /// Rejects a discarded handle before a user closure runs, ahead of the check in
     /// [`with_session_mut`](Self::with_session_mut).
     fn refuse_if_discarded(&self) -> Result<(), Error> {
-        if self.staged_birth.is_none() {
+        if self.creation.is_none() {
             return Ok(());
         }
-        self.file.with_read_section(|section| {
-            section
-                .engine()
-                .map_or(Ok(()), |engine| self.require_creation(engine))
-        })
+        self.file
+            .with_read_section(|section| self.require_creation_in(section))
+    }
+
+    fn require_creation_in(&self, section: &ReadSection<'_>) -> Result<(), Error> {
+        section
+            .engine()
+            .map_or(Ok(()), |engine| self.require_creation(engine))
     }
 
     /// Rejects this handle if its staged creation was discarded.
     fn require_creation(&self, session: &WriteEngine) -> Result<(), Error> {
         match &self.path {
-            Some(path) => session.require_creation(path, self.staged_birth),
+            Some(path) => session.require_creation(path, self.creation),
             None => Ok(()),
         }
     }
@@ -4495,22 +4488,20 @@ impl Group {
         self.child_path(&relative).ok_or(Error::ReadOnly)
     }
 
-    /// Records already-built edits on the writable session and returns their staged generation,
-    /// holding the lock only for the duration of the replay.
+    /// Records an already-built creation on the writable session and returns its identity,
+    /// holding the lock only for the duration of `stage`.
     ///
-    /// The file and this handle's creation are checked here because the closure that produced
-    /// `ops` ran unlocked and could have closed the file or discarded the creation.
-    fn apply_staged(&self, ops: Vec<StagedOp>) -> Result<u64, Error> {
+    /// The file and this handle's creation are checked here because the closure that built the
+    /// creation ran unlocked and could have closed the file or discarded this handle's creation.
+    fn apply_staged(
+        &self,
+        stage: impl FnOnce(&mut WriteEngine) -> Result<CreationId, Error>,
+    ) -> Result<CreationId, Error> {
         self.with_session_mut(|session| {
             // All or nothing: one call can carry a whole subtree, and each op is
             // validated as it is staged, so a refusal partway must not leave the
             // ops before it recorded.
-            session.stage_atomically(|s| {
-                for op in ops {
-                    op.apply(s)?;
-                }
-                Ok(s.staged_generation())
-            })
+            session.stage_atomically(stage)
         })
     }
 
@@ -4610,8 +4601,8 @@ impl Children {
             }
         }
         members.extend(self.staged.into_iter().map(|child| {
-            let generation = child.generation;
-            (child.name, Member::Staged { generation })
+            let creation = child.creation;
+            (child.name, Member::Staged { creation })
         }));
         Ok(members)
     }
@@ -4621,7 +4612,7 @@ impl Children {
 enum FoundObject {
     Staged {
         kind: StagedKind,
-        generation: u64,
+        creation: CreationId,
         path: ObjectPathBuf,
     },
     Stored {
@@ -4632,7 +4623,7 @@ enum FoundObject {
 
 /// One child in a group listing, either a staged creation or a value selected from the file.
 enum Member<T> {
-    Staged { generation: u64 },
+    Staged { creation: CreationId },
     Stored(T),
 }
 
@@ -4756,12 +4747,9 @@ pub struct Dataset {
     /// it. `None` for a dataset reached by object reference
     /// ([`Dataset::dereference`]), which has no resolvable path.
     path: Option<ObjectPathBuf>,
-    /// The staged generation of the creation this handle was made onto, and `None` for a handle
-    /// opened onto a dataset in the file.
-    ///
-    /// [`ReadSection::staged_standing`] compares it with the session's generation to decide the
-    /// handle's [`Standing`].
-    staged_birth: Option<u64>,
+    /// The creation this handle was made onto, and `None` for a handle opened onto a dataset in the
+    /// file.
+    creation: Option<CreationId>,
 }
 
 impl Clone for Dataset {
@@ -4774,7 +4762,7 @@ impl Clone for Dataset {
             chunk_cache: Shared::clone(&self.chunk_cache),
             chunk_cache_config: self.chunk_cache_config,
             path: self.path.clone(),
-            staged_birth: self.staged_birth,
+            creation: self.creation,
         }
     }
 }
@@ -4873,7 +4861,7 @@ impl Dataset {
             chunk_cache: Shared::new(ChunkCache::with_config(chunk_cache_config)),
             chunk_cache_config,
             path,
-            staged_birth: None,
+            creation: None,
         }
     }
 
@@ -4887,15 +4875,15 @@ impl Dataset {
     /// after which the first use resolves the path and the handle behaves as if
     /// it had been opened by name.
     ///
-    /// The caller reads `generation` as for [`Group::pending`].
+    /// The caller reads `creation` as for [`Group::pending`].
     fn pending(
         file: Shared<FileInner>,
         chunk_cache_config: ChunkCacheConfig,
         path: ObjectPathBuf,
-        generation: u64,
+        creation: CreationId,
     ) -> Self {
         Self {
-            staged_birth: Some(generation),
+            creation: Some(creation),
             file,
             state: ReadWriteLock::new(None),
             chunk_cache: Shared::new(ChunkCache::with_config(chunk_cache_config)),
@@ -4926,10 +4914,10 @@ impl Dataset {
         if self.state.read_with(Option::is_some) {
             return Ok(None);
         }
-        let Some(path) = self.path.as_ref() else {
+        let (Some(path), Some(creation)) = (&self.path, self.creation) else {
             return Ok(None);
         };
-        section.staged_dataset_view(path, self.staged_birth)
+        section.staged_dataset_view(path, creation)
     }
 
     /// Refuse an operation that needs this dataset's bytes while it is still
@@ -5003,7 +4991,7 @@ impl Dataset {
         let memo = self
             .state
             .read_with(|state| state.as_ref().map(|state| state.at));
-        let at = section.locate_staged(self.path.as_ref(), memo, self.staged_birth)?;
+        let at = section.locate_staged(self.path.as_ref(), memo, self.creation)?;
         let header = section.parse_header(at.address)?;
         // Checked *before* it is memoized. A header installed and then refused is
         // the answer every later call short-circuits on, so this handle would
@@ -5788,7 +5776,6 @@ impl Dataset {
     ///
     /// Returns [`Error::CreationDiscarded`] and stages nothing if this dataset's staged creation
     /// is discarded before the elements are staged, as `build` can do.
-    /// [`Group::create_dataset`] covers a second creation at the same path.
     ///
     /// # Examples
     ///
@@ -5838,7 +5825,6 @@ impl Dataset {
     ///
     /// Returns [`Error::CreationDiscarded`] and stages nothing if this dataset's staged creation
     /// is discarded before the elements are staged, as `build` can do.
-    /// [`Group::create_dataset`] covers a second creation at the same path.
     pub fn append_staged_with_options(
         &mut self,
         options: AppendOptions,
@@ -5864,10 +5850,10 @@ impl Dataset {
         if let Some(error) = builder.take_error() {
             return Err(error.into());
         }
-        let birth = self.staged_birth;
+        let creation = self.creation;
         // Decided under the session lock, since `build` can commit the creation.
         self.with_session_mut(|session, path| {
-            if birth == Some(session.staged_generation()) {
+            if creation.is_some_and(|id| session.creation_state(id) == CreationState::Staged) {
                 session.stage_dataset_append_pending(path, builder)
             } else {
                 session.stage_dataset_append(path, builder)
@@ -5970,7 +5956,7 @@ impl Dataset {
     ) -> Result<R, Error> {
         let path = self.path.as_ref().ok_or(Error::ReadOnly)?;
         self.file.with_engine_mut(Change::Relocating, |session| {
-            session.require_creation(path, self.staged_birth)?;
+            session.require_creation(path, self.creation)?;
             f(session, path)
         })
     }

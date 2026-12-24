@@ -25,7 +25,6 @@ fn failed_batch_restores_every_staged_operation() {
         .stage_created_dataset(&ObjectPathBuf::parse("retained"), dataset(&[8]))
         .unwrap();
     let mark = engine.staged.mark();
-    let generation = engine.staged_generation();
 
     let err = engine
         .stage_atomically(|session| {
@@ -38,7 +37,6 @@ fn failed_batch_restores_every_staged_operation() {
         "{err:?}"
     );
     assert_eq!(engine.staged.mark(), mark);
-    assert_eq!(engine.staged_generation(), generation);
     assert_eq!(
         engine
             .staged_object(&ObjectPathBuf::parse("retained"))

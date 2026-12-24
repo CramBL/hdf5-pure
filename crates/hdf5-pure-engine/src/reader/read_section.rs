@@ -37,9 +37,11 @@ use hdf5_pure_metadata::__private::shared_message::SourceResolver;
 use super::Group;
 use super::dataset_state::DatasetState;
 use super::header_messages::HeaderMessages;
-use super::{Backend, FileInner, FoundObject, Resolution, Revisions, StagedChildren, Standing};
+use super::{Backend, FileInner, FoundObject, Resolution, Revisions, StagedChildren};
 use crate::chunk_cache::{CachePass, ChunkCache};
 use crate::data_read;
+use crate::edit::CreationId;
+use crate::edit::CreationState;
 use crate::edit::StagedMeta;
 use crate::edit::StagedObject;
 use crate::edit::WriteEngine;
@@ -461,39 +463,36 @@ impl<'a> ReadSection<'a> {
         }))
     }
 
-    /// [`locate`](Self::locate), reported as [`Error::NotCommitted`] when this
-    /// session has the path *staged*, and as
-    /// [`Error::CreationDiscarded`] when the creation a handle was born onto was
+    /// Returns what [`locate`](Self::locate) returns, unless the handle's creation is staged or
     /// discarded.
     ///
-    /// Every handle onto a staged object comes through here, so the distinction
-    /// between a missing object, one that `commit` has not written yet and one that
-    /// was discarded is made in one place.
+    /// Returns [`Error::NotCommitted`] if the handle's creation is staged, or if `locate` returns
+    /// [`FormatError::PathNotFound`] for a path this session has staged, and
+    /// [`Error::CreationDiscarded`] if the handle's creation was discarded.
     ///
-    /// The staged set is consulted *before* the file for a handle that has never
-    /// resolved, because a staged creation can sit on a path the file still
-    /// holds: a delete and a create in one commit replace the object there
+    /// A handle that has never resolved has the state of its creation checked
+    /// *before* the file is read, because a staged creation can sit on a path the
+    /// file still holds: a delete and a create in one commit replace the object there
     /// (issue #305), and until that commit runs the old bytes are still
     /// perfectly readable. Reading them would hand the caller the object
     /// their handle was explicitly not opened onto.
     ///
-    /// `birth` is the handle's own [`Standing`] input, and `None` for one opened
-    /// onto an object in the file. This question is keyed by path alone, so a
-    /// born handle whose creation was discarded and replaced by one of the other
-    /// kind at the same path reports `NotCommitted` here where
-    /// [`staged_dataset_view`](Self::staged_dataset_view) tells it apart.
-    /// Both return an error, and neither reads the file.
+    /// `creation` is `None` for a handle opened onto an object in the file.
     pub(super) fn locate_staged(
         &self,
         path: Option<&ObjectPathBuf>,
         memo: Option<Resolution>,
-        birth: Option<u64>,
+        creation: Option<CreationId>,
     ) -> Result<Resolution, Error> {
-        if let (None, Some(named)) = (memo, path) {
-            match self.staged_standing(named, birth) {
-                Standing::Pending => return Err(Error::NotCommitted(named.to_string())),
-                Standing::Discarded => return Err(Error::CreationDiscarded(named.to_string())),
-                Standing::Live => {}
+        if let (None, Some(named), Some(creation), Some(engine)) =
+            (memo, path, creation, self.engine())
+        {
+            match engine.creation_state(creation) {
+                CreationState::Committed => {}
+                CreationState::Discarded => {
+                    return Err(Error::CreationDiscarded(named.to_string()));
+                }
+                CreationState::Staged => return Err(Error::NotCommitted(named.to_string())),
             }
         }
         match self.locate(path, memo) {
@@ -518,7 +517,7 @@ impl<'a> ReadSection<'a> {
         {
             return Ok(FoundObject::Staged {
                 kind: staged.kind,
-                generation: staged.generation,
+                creation: staged.creation,
                 path: path.clone(),
             });
         }
@@ -535,63 +534,20 @@ impl<'a> ReadSection<'a> {
         self.engine()?.staged_object(path)
     }
 
-    /// Where a handle naming `path` stands: whether the object it addresses is
-    /// one the file holds, one this session has staged, or none, because its
-    /// staged creation was discarded.
-    ///
-    /// `birth` is the [staged generation](WriteEngine::staged_generation) of the creation a handle
-    /// was made onto, and `None` for every handle opened onto an object in the file. It separates
-    /// the two ways a staged path can stop being staged, which otherwise look
-    /// identical from here and which a handle must not confuse: the commit
-    /// published it, or it was discarded, by a [`Group::delete`] or with the
-    /// whole staged set. A discarded creation can leave the file's own object at
-    /// that path, and the handle must not resolve to it.
-    ///
-    /// Both halves come from one lock, so a commit cannot land between them and
-    /// pair a generation with a staged set from the other side of it.
-    ///
-    /// A file with no write session stages nothing, so every handle onto one is
-    /// live. That includes the `birth`-carrying arm, which such a file cannot
-    /// produce: a handle holds its [`FileInner`] alive and a backend never
-    /// changes under one, so the case is unreachable.
-    pub(super) fn staged_standing(&self, path: &ObjectPathBuf, birth: Option<u64>) -> Standing {
-        let Some(engine) = self.engine() else {
-            return Standing::Live;
-        };
-        match birth.filter(|&birth| birth != engine.staged_generation()) {
-            Some(birth) if engine.creation_discarded(path, birth) => Standing::Discarded,
-            // A commit has taken the staged set of `birth`, so the handle resolves its path.
-            Some(_) => Standing::Live,
-            None if engine.staged_object(path).is_some() => Standing::Pending,
-            None if birth.is_some() => Standing::Discarded,
-            None => Standing::Live,
-        }
-    }
-
-    /// What a dataset staged at `path` says about itself before it is written,
-    /// for a handle onto a creation of the staged generation `birth`.
-    ///
-    /// `Ok(None)` means the handle should read the file: either nothing is
-    /// staged there, or a commit has published what was. The
-    /// [`Error::CreationDiscarded`] arm is [`staged_standing`](Self::staged_standing)'s,
-    /// decided under the same lock. It is told apart by *kind* here, since a
-    /// dataset creation discarded and replaced by a group at the same path
-    /// leaves nothing for this handle to read either.
+    /// Returns the metadata of the dataset staged at `path` as `creation`, and `Ok(None)` once a
+    /// commit has published it.
     pub(super) fn staged_dataset_view(
         &self,
         path: &ObjectPathBuf,
-        birth: Option<u64>,
+        creation: CreationId,
     ) -> Result<Option<StagedMeta>, Error> {
         let Some(engine) = self.engine() else {
             return Ok(None);
         };
-        if birth.is_some_and(|birth| birth != engine.staged_generation()) {
-            engine.require_creation(path, birth)?;
-            return Ok(None);
-        }
-        match engine.staged_dataset_meta(path) {
-            None if birth.is_some() => Err(Error::CreationDiscarded(path.to_string())),
-            meta => Ok(meta),
+        match engine.creation_state(creation) {
+            CreationState::Committed => Ok(None),
+            CreationState::Discarded => Err(Error::CreationDiscarded(path.to_string())),
+            CreationState::Staged => Ok(engine.staged_dataset_meta(path)),
         }
     }
 
