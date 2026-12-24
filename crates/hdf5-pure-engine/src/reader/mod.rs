@@ -84,7 +84,6 @@ use hdf5_pure_metadata::__private::chunk_index::ChunkFiltering;
 use hdf5_pure_metadata::__private::group::v1 as group_v1;
 use hdf5_pure_metadata::__private::group::v1::GroupEntry;
 use hdf5_pure_metadata::__private::group::v2 as group_v2;
-use hdf5_pure_metadata::__private::group::v2::ChildLookup;
 use hdf5_pure_metadata::__private::group::v2::storage::{
     DenseLinkInspectionError, GroupLinkInspectionError,
 };
@@ -1533,25 +1532,6 @@ impl FileInner {
         self.try_with_read_section(|section| section.resolve_path(path))
     }
 
-    /// Returns the current root's physical file position.
-    ///
-    /// Reads the editing session's superblock for [`Backend::Edit`], since a commit can relocate
-    /// the root. Other backends use this file's cached superblock.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::OffsetOverflow`] if the root address plus the effective base exceeds
-    /// [`u64::MAX`].
-    fn edit_root_address(&self) -> Result<u64, FormatError> {
-        self.with_read_section(|section| {
-            section
-                .source()
-                .address_map()
-                .to_physical(section.superblock().root_group_address())
-                .map(PhysicalAddress::get)
-        })
-    }
-
     /// Returns the access properties this file was opened with.
     pub const fn access_properties(&self) -> FileAccessProperties {
         self.access_properties
@@ -1692,28 +1672,6 @@ impl FileInner {
         .map_err(Error::Format)
     }
 
-    /// Reads Group Info, using defaults when `header` omits the message.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Format`] with [`FormatError::DuplicateGroupInfo`] for repeated messages.
-    /// Propagates source read and Group Info parsing errors.
-    fn group_info_of(&self, header: &ObjectHeader) -> Result<GroupInfo, Error> {
-        let mut messages = header
-            .message_bodies()
-            .filter(|(message, _)| message.msg_type == MessageType::GROUP_INFO);
-        let Some(entry) = messages.next() else {
-            return Ok(GroupInfo::DEFAULT);
-        };
-        if messages.next().is_some() {
-            return Err(FormatError::DuplicateGroupInfo.into());
-        }
-        Ok(LinkPhaseChange::stored_group_info(
-            self.message_body(entry)?.as_body().bytes(),
-            header.version,
-        )?)
-    }
-
     /// Reads encoded group links and their creation-order policy for reconstruction.
     ///
     /// # Errors
@@ -1750,39 +1708,6 @@ impl FileInner {
         self.address_map()
             .to_physical(entry.object_header_address)
             .map(PhysicalAddress::get)
-    }
-
-    /// Returns the parsed target of the child named `name`.
-    ///
-    /// Resolves stored addresses with the opened backend's context. Borrows resident metadata or
-    /// reads through the source's metadata operation. Compact group lookups compare borrowed names
-    /// and parse matching targets. `group_address` is relative to the original source's start.
-    ///
-    /// # Errors
-    ///
-    /// Returns errors from address resolution, source metadata reads, group metadata parsing,
-    /// or link target parsing.
-    fn group_child(
-        &self,
-        group_address: u64,
-        name: LinkName<'_>,
-    ) -> Result<ChildLookup, FormatError> {
-        let k = group_v1::group_leaf_node_k(&self.superblock);
-        let access = self.access_mode();
-        self.try_with_read_section(|section| {
-            let physical = section.source().physical_view();
-            match physical.resident() {
-                Some(bytes) => group_v2::find_child_target_from_bytes(
-                    bytes,
-                    access,
-                    group_address,
-                    self.widths,
-                    k,
-                    name,
-                ),
-                None => group_v2::find_child_target(physical, access, group_address, k, name),
-            }
-        })
     }
 
     fn attr_value_of(&self, attr: &AttributeMessage) -> Result<AttrValue, Error> {
@@ -3344,7 +3269,8 @@ impl File {
         };
         Ok((
             self.inner.reconstruction_attributes_of(&header)?,
-            self.inner.group_info_of(&header)?,
+            self.inner
+                .try_with_read_section(|section| section.group_info(&header))?,
         ))
     }
 
@@ -3810,31 +3736,12 @@ impl Group {
     /// the path naming something that is not a group, and that is
     /// [`Error::NotAGroup`].
     pub(crate) fn header_address(&self) -> Result<u64, Error> {
-        let memo = self.state.read_with(|state| *state);
-        if let Some(memo) = memo {
-            if memo.address_revision == self.file.address_revision() {
-                return Ok(memo.address);
-            }
+        match self.current_address(self.file.address_revision()) {
+            Some(address) => Ok(address),
+            None => self
+                .file
+                .try_with_read_section(|section| Ok(self.resolve_in(section)?.0)),
         }
-        let at = self.file.try_with_read_section(|section| {
-            section.locate_staged(self.path.as_ref(), memo, self.staged_birth)
-        })?;
-        // An initial root handle takes its address from the superblock without reading a header.
-        // Every other resolution is classified before it is memoized.
-        let initial_root =
-            memo.is_none() && self.path.as_ref().is_some_and(ObjectPathBuf::is_empty);
-        if !initial_root && !self.file.parse_header(at.address)?.is_group() {
-            // A path-less handle never reaches here: it failed the short-circuit
-            // above, and `locate` answers `StaleHandle` for one whose address
-            // memo it cannot reuse.
-            return Err(Error::NotAGroup(reported_path(self.path.as_ref())));
-        }
-        self.state.write_with(|state| {
-            if state.is_none_or(|memo| at.address_revision >= memo.address_revision) {
-                *state = Some(at);
-            }
-        });
-        Ok(at.address)
     }
 
     /// Returns the effective link storage thresholds from the group's stored metadata.
@@ -3865,13 +3772,14 @@ impl Group {
     /// # Ok::<(), hdf5_pure_engine::Error>(())
     /// ```
     pub fn link_phase_change(&self) -> Result<LinkPhaseChange, Error> {
-        let header = self.file.parse_header(self.header_address()?)?;
-        if !header.is_group() {
-            return Err(Error::NotAGroup(reported_path(self.path.as_ref())));
-        }
-        Ok(LinkPhaseChange::from_group_phase_change(
-            self.file.group_info_of(&header)?.phase_change(),
-        ))
+        self.with_header(|section, header| {
+            if !header.is_group() {
+                return Err(Error::NotAGroup(reported_path(self.path.as_ref())));
+            }
+            Ok(LinkPhaseChange::from_group_phase_change(
+                section.group_info(header)?.phase_change(),
+            ))
+        })
     }
 
     /// List the names of datasets in this group.
@@ -4032,10 +3940,9 @@ impl Group {
     /// [`Error::NotANamedDatatype`] if `path` identifies an object of another kind, as `H5Topen`
     /// rejects one.
     pub fn named_datatype(&self, path: &str) -> Result<Datatype, Error> {
-        Ok(self
-            .file
-            .datatype(&self.named_datatype_header(path)?)?
-            .into_datatype())
+        self.with_named_datatype(path, |section, header| {
+            Ok(section.datatype(header)?.into_datatype())
+        })
     }
 
     /// Returns how many things reference the committed (`H5Tcommit`) datatype `path` names:
@@ -4056,40 +3963,29 @@ impl Group {
     /// [`FormatError::UnexpectedEof`] for an Object Reference Count message too short to hold its
     /// count.
     pub fn named_datatype_references(&self, path: &str) -> Result<u32, Error> {
-        let hdr = self.named_datatype_header(path)?;
-        if let Some(count) = hdr.reference_count {
-            return Ok(count);
-        }
-        let Ok(entry) = find_message_body(&hdr, MessageType::OBJECT_REFERENCE_COUNT) else {
-            return Ok(1);
-        };
-        // version(1) + count(4).
-        let resolved = self.file.message_body(entry)?;
-        let body = resolved.as_body().bytes();
-        if body.len() < 5 {
-            return Err(Error::Format(FormatError::UnexpectedEof {
-                expected: 5,
-                available: body.len(),
-            }));
-        }
-        Ok(u32::from_le_bytes([body[1], body[2], body[3], body[4]]))
+        self.with_named_datatype(path, |section, header| section.reference_count(header))
     }
 
-    /// Returns the object header of the committed datatype `path` identifies.
+    /// Calls `read` with the object header of the committed datatype `path` identifies.
     ///
     /// The one place the by-name datatype lookups classify what they reached, so
     /// that an object this rejects cannot be one
     /// [`named_datatypes`](Self::named_datatypes) would list. Reached the way
     /// [`group`](Self::group) and [`dataset`](Self::dataset) reach theirs, which
     /// looks each component up by name.
-    fn named_datatype_header(&self, path: &str) -> Result<ObjectHeader, Error> {
+    fn with_named_datatype<R>(
+        &self,
+        path: &str,
+        mut read: impl FnMut(&ReadSection<'_>, &ObjectHeader) -> Result<R, Error>,
+    ) -> Result<R, Error> {
         let relative = ObjectPath::parse(path);
-        let address = self.resolve_path(&relative)?;
-        let hdr = self.file.parse_header(address)?;
-        if !hdr.is_named_datatype() {
-            return Err(Error::NotANamedDatatype(self.root_relative(&relative)));
-        }
-        Ok(hdr)
+        self.file.try_with_read_section(|section| {
+            let header = section.parse_header(self.resolve_path_in(section, &relative)?)?;
+            if !header.is_named_datatype() {
+                return Err(Error::NotANamedDatatype(self.root_relative(&relative)));
+            }
+            read(section, &header)
+        })
     }
 
     /// List the names of subgroups in this group.
@@ -4407,25 +4303,78 @@ impl Group {
         Ok(Group::new(self.file.clone(), revisions.at(address), child))
     }
 
-    /// Returns the physical object-header position reached through hard and soft links.
-    ///
-    /// Resolves absolute paths from the root and relative paths from this group using
-    /// [`FileInner::group_child`].
-    ///
-    /// # Errors
-    ///
-    /// Returns errors from [`header_address`](Self::header_address),
-    /// [`group_v2::resolve_link_path`], and backend metadata reads.
-    /// Returns [`Error::NotAGroup`] with an empty path if traversal encounters a non-group root.
     fn resolve_path(&self, path: &ObjectPath<'_>) -> Result<u64, Error> {
-        let own = self.header_address()?;
+        self.file
+            .try_with_read_section(|section| self.resolve_path_in(section, path))
+    }
+
+    /// Returns the physical object-header position of `path`, resolved from this group, or from
+    /// the root group if `path` is absolute.
+    fn resolve_path_in(
+        &self,
+        section: &ReadSection<'_>,
+        path: &ObjectPath<'_>,
+    ) -> Result<u64, Error> {
+        let (own, _) = self.resolve_in(section)?;
         Ok(group_v2::resolve_link_path(
-            self.file.edit_root_address()?,
+            section.root_address()?,
             own,
             self.path.as_ref().unwrap_or(&ObjectPathBuf::root()),
             path,
-            |address, name| self.file.group_child(address, name),
+            |address, name| section.find_child(address, name),
         )?)
+    }
+
+    /// Calls `read` with this group's header in one [`ReadSection`] that resolves the group.
+    fn with_header<R>(
+        &self,
+        mut read: impl FnMut(&ReadSection<'_>, &ObjectHeader) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        self.file.try_with_read_section(|section| {
+            let header = match self.resolve_in(section)? {
+                (_, Some(header)) => header,
+                (address, None) => section.parse_header(address)?,
+            };
+            read(section, &header)
+        })
+    }
+
+    /// Returns the memoized address if it is current at `address_revision`.
+    fn current_address(&self, address_revision: u64) -> Option<u64> {
+        self.state
+            .read_with(|state| state.filter(|memo| memo.address_revision == address_revision))
+            .map(|memo| memo.address)
+    }
+
+    /// Returns the group's address in `section`, and its header if the lookup parsed it.
+    fn resolve_in(&self, section: &ReadSection<'_>) -> Result<(u64, Option<ObjectHeader>), Error> {
+        if let Some(address) = self.current_address(section.revisions().address) {
+            return Ok((address, None));
+        }
+        let memo = self.state.read_with(|state| *state);
+        let at = section.locate_staged(self.path.as_ref(), memo, self.staged_birth)?;
+        // An initial root handle takes its address from the superblock without reading a header.
+        // Every other resolution is classified before it is memoized.
+        let initial_root =
+            memo.is_none() && self.path.as_ref().is_some_and(ObjectPathBuf::is_empty);
+        let header = if initial_root {
+            None
+        } else {
+            let header = section.parse_header(at.address)?;
+            if !header.is_group() {
+                // A path-less handle never reaches here: it failed the short-circuit
+                // above, and `locate` returns `StaleHandle` for one whose address
+                // memo it cannot reuse.
+                return Err(Error::NotAGroup(reported_path(self.path.as_ref())));
+            }
+            Some(header)
+        };
+        self.state.write_with(|state| {
+            if state.is_none_or(|memo| at.address_revision >= memo.address_revision) {
+                *state = Some(at);
+            }
+        });
+        Ok((at.address, header))
     }
 
     /// Returns the root-relative path of the object `path` identifies from this group, or from

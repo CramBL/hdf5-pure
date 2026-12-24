@@ -33,6 +33,7 @@ use crate::writer::FileBuilderExt;
 
 mod commit_reads;
 mod concurrent_edits;
+mod concurrent_queries;
 mod opening;
 mod shared_fill_value;
 mod storage;
