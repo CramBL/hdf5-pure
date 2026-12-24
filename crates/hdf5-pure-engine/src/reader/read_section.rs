@@ -73,7 +73,7 @@ impl FileInner {
                 #[cfg(all(test, feature = "fs"))]
                 super::session_observer::notify_acquisition();
                 return engine.with(|engine| {
-                    f(&self.read_section(
+                    f(&self.new_read_section(
                         engine.opened_source(),
                         engine.superblock(),
                         Some(engine),
@@ -82,10 +82,10 @@ impl FileInner {
                 });
             }
         };
-        f(&self.read_section(source, &self.superblock, None, last_attempt))
+        f(&self.new_read_section(source, &self.superblock, None, last_attempt))
     }
 
-    fn read_section<'a>(
+    fn new_read_section<'a>(
         &'a self,
         source: OpenedSource<'a>,
         superblock: &'a Superblock,
@@ -176,7 +176,7 @@ impl<'a> ReadSection<'a> {
                 filter,
             ),
             None => object_header::parse_from_source_filtered(
-                &SourceReader::new(self.source.source()),
+                &SourceReader::new(&self.source),
                 self.access_mode,
                 address,
                 self.format_widths(),

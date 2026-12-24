@@ -76,7 +76,8 @@ impl Dataset {
     pub fn read_array_dyn<T: H5Element>(&self) -> Result<ArrayD<T>, Error> {
         let (shape, elements) = self.with_reader(|reader| {
             let shape = reader
-                .dimensions()?
+                .dataspace()?
+                .dimensions()
                 .iter()
                 .map(|&d| d.to_usize())
                 .collect::<Result<Vec<_>, _>>()?;
