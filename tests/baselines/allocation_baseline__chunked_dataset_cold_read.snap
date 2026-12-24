@@ -5,7 +5,7 @@ expression: read_report
 Operation: Read a cold chunked f64 dataset through a streaming file
 Elements: 16,384
 Chunk elements: 512
-Allocation count:            104
-Cumulative bytes:        465,102
-Peak bytes:              330,496
-Retained bytes:          199,232
+Allocation count:            103
+Cumulative bytes:        465,150
+Peak bytes:              330,544
+Retained bytes:          199,312

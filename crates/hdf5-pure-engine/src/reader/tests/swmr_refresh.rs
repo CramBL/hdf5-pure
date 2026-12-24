@@ -468,6 +468,54 @@ fn swmr_dataset_read_retries_a_shared_fill_value_checksum_mismatch_before_ignori
 #[rstest]
 #[case::uncached(false)]
 #[case::cached(true)]
+fn swmr_reads_after_exhausted_retries_of_a_shared_fill_value_return_the_fill_value(
+    #[case] cached: bool,
+) {
+    let path = temp::temp_path("swmr-unallocated-shared-fill-value.h5");
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("values")
+        .with_unallocated_storage(Datatype::i32(), &[3])
+        .with_fill_value(5i32);
+    builder
+        .create_dataset("defaults")
+        .with_data(&[1i32])
+        .with_fill_value(7i32);
+    let mut bytes = builder.finish().unwrap();
+    shared_fill_value::share_message(&mut bytes, WireType::FILL_VALUE, "values", "defaults");
+    fs::write(&path, bytes).unwrap();
+    let fault_reads = Arc::new(AtomicUsize::new(0));
+    let backend = ReadFaultBackend::flip_byte(
+        FileBackend::open(&path).unwrap(),
+        dataset_object_header_checksum_offset(&path, "defaults"),
+        100,
+        Arc::clone(&fault_reads),
+    );
+    let file = File {
+        inner: Arc::new(
+            FileInner::open_swmr_source(
+                backend,
+                swmr_access_properties(cached),
+                OpenTarget::path(&path),
+            )
+            .unwrap(),
+        ),
+    };
+    let dataset = file.dataset("values").unwrap();
+    let error = dataset.read::<i32>().unwrap_err();
+    assert!(
+        matches!(error, Error::Format(FormatError::UnreadableFillValue)),
+        "{error:?}"
+    );
+    assert_eq!(fault_reads.load(Ordering::Relaxed), 100);
+    assert_eq!(dataset.read::<i32>().unwrap(), [7, 7, 7]);
+    assert_eq!(dataset.read::<i32>().unwrap(), [7, 7, 7]);
+    assert_eq!(fault_reads.load(Ordering::Relaxed), 101);
+}
+
+#[rstest]
+#[case::uncached(false)]
+#[case::cached(true)]
 fn swmr_dataset_read_exhausts_retries_on_persistent_chunk_index_checksum_mismatch(
     #[case] cached: bool,
 ) {

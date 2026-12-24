@@ -33,6 +33,7 @@ use hdf5_pure_metadata::__private::shared_message::SourceResolver;
 
 #[cfg(doc)]
 use super::Group;
+use super::dataset_state::DatasetState;
 use super::header_messages::HeaderMessages;
 use super::{Backend, FileInner, Resolution, Revisions, StagedChildren, Standing};
 use crate::chunk_cache::{CachePass, ChunkCache};
@@ -333,7 +334,7 @@ impl<'a> ReadSection<'a> {
     /// Returns the records of the allocated chunks in `index`, with base-relative addresses.
     pub(super) fn chunk_records(
         &self,
-        messages: &HeaderMessages<'_>,
+        state: &DatasetState,
         index: ChunkIndexLayout,
         chunk_dimensions: &[u64],
     ) -> Result<Vec<ChunkInfo>, Error> {
@@ -342,8 +343,9 @@ impl<'a> ReadSection<'a> {
             return Ok(Vec::new());
         }
         let widths = self.format_widths();
-        let dataspace = messages.dataspace()?;
-        let element_size = messages.datatype()?.element_size_at(widths.offsets)?;
+        let messages = self.messages(&state.header);
+        let dataspace = state.dataspace(&messages)?;
+        let element_size = state.datatype(&messages)?.element_size_at(widths.offsets)?;
         // The chunk index stores base-relative addresses, in its root and in every internal
         // node, so the walk runs over a view of the file framed at the base. Every address it
         // reports stays in that frame.
@@ -351,7 +353,7 @@ impl<'a> ReadSection<'a> {
             &self.source.physical_view().stored(),
             index,
             chunk_dimensions,
-            &dataspace,
+            dataspace,
             u64::from(element_size.get()),
             widths,
         )?)

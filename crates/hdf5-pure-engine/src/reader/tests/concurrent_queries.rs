@@ -316,8 +316,8 @@ fn assert_file_query_returns_edited_version<H>(
     query: fn(&H) -> String,
 ) {
     let file = File::open_rw(path).unwrap();
+    let original = query(&open(&file));
     let handle = open(&file);
-    let original = query(&handle);
 
     let editor = file.clone();
     let (value, acquisitions) = session_observer::observe_acquisitions(

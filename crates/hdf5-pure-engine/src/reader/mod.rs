@@ -4836,9 +4836,8 @@ fn staged_members(staged: &[StagedChild], kind: StagedKind, entries: &[GroupEntr
 /// a standard numeric scalar.
 pub struct Dataset {
     file: Shared<FileInner>,
-    /// Where this dataset's object header sits and what it says, as of the file
-    /// revision they were read at. Re-taken on first use after the file changes;
-    /// see [`Dataset::resolved`].
+    /// This dataset's object header, its address, and the values decoded from the header, as of one
+    /// file revision. Replaced on first use after the file changes, see [`Dataset::resolved`].
     ///
     /// `None` for a dataset this session has *staged* and not yet committed:
     /// there is no header to read. Such a handle answers the metadata questions
@@ -4971,7 +4970,7 @@ impl Dataset {
     ) -> Self {
         Self {
             file,
-            state: ReadWriteLock::new(Some(Shared::new(DatasetState { at, header }))),
+            state: ReadWriteLock::new(Some(Shared::new(DatasetState::new(at, header)))),
             chunk_cache: Shared::new(ChunkCache::with_config(chunk_cache_config)),
             chunk_cache_config,
             path,
@@ -5069,20 +5068,20 @@ impl Dataset {
             .try_with_read_section(|section| read(section, self.resolve_in(section)?))
     }
 
-    /// Parses the current header's messages with `parse`, in a [`ReadSection`] only if the header
-    /// is outdated or a message is shared.
+    /// Calls `parse` with this dataset's current state and parsers of its header's messages, in a
+    /// [`ReadSection`] only if the state is outdated or `parse` decodes a shared message.
     fn with_messages<R>(
         &self,
-        mut parse: impl FnMut(&HeaderMessages<'_>) -> Result<R, Error>,
+        mut parse: impl FnMut(&DatasetState, &HeaderMessages<'_>) -> Result<R, Error>,
     ) -> Result<R, Error> {
         if let Some(state) = self.current_state(self.file.content_revision()) {
             let messages = HeaderMessages::inline(&state.header, self.file.widths);
-            let parsed = parse(&messages);
+            let parsed = parse(&state, &messages);
             if !messages.needs_section() {
                 return parsed;
             }
         }
-        self.with_state(|section, state| parse(&section.messages(&state.header)))
+        self.with_state(|section, state| parse(&state, &section.messages(&state.header)))
     }
 
     fn current_state(&self, content_revision: u64) -> Option<Shared<DatasetState>> {
@@ -5123,7 +5122,7 @@ impl Dataset {
     /// the chunk index and the chunks it names, so what the cache holds belongs
     /// to the copy the edit replaced.
     fn install(&self, at: Resolution, header: ObjectHeader) -> Shared<DatasetState> {
-        let fresh = Shared::new(DatasetState { at, header });
+        let fresh = Shared::new(DatasetState::new(at, header));
         self.chunk_cache.clear();
         self.state.write_with(|state| {
             if state
@@ -6111,8 +6110,7 @@ the same commit to replace it",
         if let Some(meta) = self.staged_meta()? {
             return Ok(meta.dimensions);
         }
-        let ds = self.dataspace()?;
-        Ok(ds.dimensions().to_vec())
+        self.with_messages(|state, messages| Ok(state.dataspace(messages)?.dimensions().to_vec()))
     }
 
     /// Returns the dataset's maximum dimensions, when it is extensible.
@@ -6166,10 +6164,12 @@ the same commit to replace it",
         if let Some(meta) = self.staged_meta()? {
             return Ok(meta.maxshape);
         }
-        Ok(self
-            .dataspace()?
-            .extensible_max_dimensions()
-            .map(<[MaxExtent]>::to_vec))
+        self.with_messages(|state, messages| {
+            Ok(state
+                .dataspace(messages)?
+                .extensible_max_dimensions()
+                .map(<[MaxExtent]>::to_vec))
+        })
     }
 
     /// Returns whether the dataset uses chunked storage.
@@ -6197,14 +6197,17 @@ the same commit to replace it",
         if let Some(meta) = self.staged_meta()? {
             return Ok(meta.chunked.map(|chunked| chunked.chunk_shape));
         }
-        self.with_messages(|messages| {
+        self.with_messages(|state, messages| {
             let DataLayout::Chunked {
                 chunk_dimensions, ..
             } = messages.data_layout()?
             else {
                 return Ok(None);
             };
-            messages.strip_element_dimension(&chunk_dimensions)
+            Ok(strip_element_dimension(
+                &chunk_dimensions,
+                state.dataspace(messages)?,
+            ))
         })
     }
 
@@ -6263,7 +6266,7 @@ the same commit to replace it",
         if let Some(meta) = self.staged_meta()? {
             return meta.layout();
         }
-        self.with_messages(|messages| {
+        self.with_messages(|state, messages| {
             Ok(match messages.data_layout()? {
                 DataLayout::Compact { data } => Layout::Compact {
                     size: data.len() as u64,
@@ -6285,9 +6288,11 @@ the same commit to replace it",
                     index,
                     ..
                 } => Layout::Chunked {
-                    chunk_shape: messages
-                        .strip_element_dimension(&chunk_dimensions)?
-                        .unwrap_or_default(),
+                    chunk_shape: strip_element_dimension(
+                        &chunk_dimensions,
+                        state.dataspace(messages)?,
+                    )
+                    .unwrap_or_default(),
                     index: ChunkIndex::from_layout(index),
                     partial_edge_filtering: PartialEdgeFiltering::from_layout_flags(flags),
                 },
@@ -6333,7 +6338,7 @@ the same commit to replace it",
         let (dataspace, flags, chunk_dimensions, filters, records) =
             self.with_state(|section, state| {
                 let messages = section.messages(&state.header);
-                let dataspace = messages.dataspace()?;
+                let dataspace = state.dataspace(&messages)?;
                 let DataLayout::Chunked {
                     flags,
                     chunk_dimensions,
@@ -6347,8 +6352,8 @@ the same commit to replace it",
                     .into());
                 };
                 let filters = messages.filters()?;
-                let records = section.chunk_records(&messages, index, &chunk_dimensions)?;
-                Ok((dataspace, flags, chunk_dimensions, filters, records))
+                let records = section.chunk_records(&state, index, &chunk_dimensions)?;
+                Ok((dataspace.clone(), flags, chunk_dimensions, filters, records))
             })?;
         let rank = dataspace.dimensions().len();
         let filters: Arc<[Filter]> = filters.into();
@@ -6400,7 +6405,7 @@ the same commit to replace it",
                 .collect::<Result<_, _>>()
                 .map_err(Error::from);
         }
-        self.with_messages(|messages| messages.filters())
+        self.with_messages(|_, messages| messages.filters())
     }
 
     /// Returns the absolute file position of `address`, and `None` where a layout message stores
@@ -6449,7 +6454,9 @@ the same commit to replace it",
         let size = if let Some(meta) = self.staged_meta()? {
             hdf5_pure_format::__private::stored_element_size(&meta.datatype, width)?
         } else {
-            self.with_messages(|messages| Ok(messages.datatype()?.element_size_at(width)?))?
+            self.with_messages(|state, messages| {
+                Ok(state.datatype(messages)?.element_size_at(width)?)
+            })?
         };
         Ok(u64::from(size.get()))
     }
@@ -6483,7 +6490,7 @@ the same commit to replace it",
     ///
     /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_fvmessage
     pub fn fill_time(&self) -> Result<FillTime, Error> {
-        self.with_messages(|messages| {
+        self.with_messages(|_, messages| {
             Ok(messages
                 .with_fill_value(|view| view.fill_time())?
                 .unwrap_or(FillTime::IfSet))
@@ -6500,7 +6507,7 @@ the same commit to replace it",
     ///
     /// Returns [`Error::Format`] if the Fill Value message is malformed.
     pub(crate) fn defined_fill_bytes(&self) -> Result<Option<Vec<u8>>, Error> {
-        self.with_messages(|messages| {
+        self.with_messages(|_, messages| {
             Ok(messages
                 .fill_value()?
                 .and_then(FillValueMessage::into_value))
@@ -6509,14 +6516,14 @@ the same commit to replace it",
 
     /// Returns the user-defined fill value with the datatype of the same header.
     pub(crate) fn defined_fill_value(&self) -> Result<Option<(Vec<u8>, Datatype)>, Error> {
-        self.with_messages(|messages| {
+        self.with_messages(|state, messages| {
             let Some(bytes) = messages
                 .fill_value()?
                 .and_then(FillValueMessage::into_value)
             else {
                 return Ok(None);
             };
-            Ok(Some((bytes, messages.datatype()?.into_datatype())))
+            Ok(Some((bytes, state.datatype(messages)?.datatype().clone())))
         })
     }
 
@@ -6754,19 +6761,15 @@ the same commit to replace it",
     /// variable-length allocation limits are required.
     pub fn read_string(&self) -> Result<Vec<String>, Error> {
         self.with_reader(|reader| {
-            let datatype = reader.datatype()?;
-            if data::is_vlen_string_datatype(&datatype) {
-                let descriptors =
-                    reader.read_vlen_descriptors(datatype, VlenStringReadOptions::default())?;
+            if data::is_vlen_string_datatype(reader.datatype()?) {
+                let descriptors = reader.read_vlen_descriptors(VlenStringReadOptions::default())?;
                 return reader
                     .read_vlen_strings(&descriptors)
                     .map(ElementRead::Decoded);
             }
-            let prepared = reader.prepare_storage(datatype, reader.dataspace()?)?;
-            Ok(ElementRead::Stored {
-                bytes: reader.read_bytes(prepared.spec()?)?,
-                datatype: prepared.datatype,
-            })
+            let prepared = reader.prepare()?;
+            let bytes = reader.read_bytes(prepared.spec()?)?;
+            Ok(prepared.into_stored(bytes))
         })?
         .into_strings()
     }
@@ -6776,15 +6779,15 @@ the same commit to replace it",
     /// This is the payload equivalent of HDF5's `H5Dvlen_get_buf_size`: it
     /// excludes `Vec<String>` and `String` allocation metadata.
     pub fn vlen_string_payload_size(&self) -> Result<u64, Error> {
-        let (bytes, dataspace) = self.with_reader(|reader| {
-            let datatype = reader.datatype()?;
-            require_vlen_string(&datatype)?;
-            let prepared = reader.prepare_storage(datatype, reader.dataspace()?)?;
-            Ok((reader.read_bytes(prepared.spec()?)?, prepared.dataspace))
+        let (bytes, count) = self.with_reader(|reader| {
+            require_vlen_string(reader.datatype()?)?;
+            let prepared = reader.prepare()?;
+            let bytes = reader.read_bytes(prepared.spec()?)?;
+            Ok((bytes, prepared.dataspace.element_count()?))
         })?;
         Ok(data::vlen_string_payload_size(
             &bytes,
-            dataspace.element_count()?,
+            count,
             self.file.widths.offsets,
         )?)
     }
@@ -6794,9 +6797,8 @@ the same commit to replace it",
     /// Both limits are checked before any string payload is materialized.
     pub fn read_vlen_strings(&self, options: VlenStringReadOptions) -> Result<Vec<String>, Error> {
         self.with_reader(|reader| {
-            let datatype = reader.datatype()?;
-            require_vlen_string(&datatype)?;
-            reader.read_vlen_strings(&reader.read_vlen_descriptors(datatype, options)?)
+            require_vlen_string(reader.datatype()?)?;
+            reader.read_vlen_strings(&reader.read_vlen_descriptors(options)?)
         })
     }
 
@@ -6818,9 +6820,8 @@ the same commit to replace it",
         F: FnMut(&str),
     {
         self.with_reader(|reader| {
-            let datatype = reader.datatype()?;
-            require_vlen_string(&datatype)?;
-            let descriptors = reader.read_vlen_descriptors(datatype, options)?;
+            require_vlen_string(reader.datatype()?)?;
+            let descriptors = reader.read_vlen_descriptors(options)?;
             reader.visit_payloads(&descriptors, 1, |payload| {
                 visitor(&data::decode_vl_string_bytes(payload.as_bytes()));
             })
@@ -6839,9 +6840,8 @@ the same commit to replace it",
         options: VlenStringReadOptions,
     ) -> Result<Vec<data::VlByteObject>, Error> {
         self.with_reader(|reader| {
-            let datatype = reader.datatype()?;
-            require_vlen_string(&datatype)?;
-            reader.read_vlen_objects(&reader.read_vlen_descriptors(datatype, options)?, 1)
+            require_vlen_string(reader.datatype()?)?;
+            reader.read_vlen_objects(&reader.read_vlen_descriptors(options)?, 1)
         })
     }
 
@@ -6861,14 +6861,14 @@ the same commit to replace it",
     ) -> Result<(Vec<data::VlByteObject>, usize), Error> {
         self.with_reader(|reader| {
             let datatype = reader.datatype()?;
-            let Datatype::VariableLength(VariableLengthType::Sequence(sequence)) = &datatype else {
+            let Datatype::VariableLength(VariableLengthType::Sequence(sequence)) = datatype else {
                 return Err(FormatError::TypeMismatch {
                     expected: "non-string VariableLength",
                     actual: "non-VariableLength",
                 }
                 .into());
             };
-            if data::is_vlen_string_datatype(&datatype) {
+            if data::is_vlen_string_datatype(datatype) {
                 return Err(FormatError::TypeMismatch {
                     expected: "non-string VariableLength",
                     actual: "VariableLength string",
@@ -6880,7 +6880,7 @@ the same commit to replace it",
                 .stored_size(self.file.widths.offsets)?
                 .get()
                 .to_usize()?;
-            let descriptors = reader.read_vlen_descriptors(datatype, options)?;
+            let descriptors = reader.read_vlen_descriptors(options)?;
             Ok((
                 reader.read_vlen_objects(&descriptors, element_size)?,
                 element_size,
@@ -7042,7 +7042,7 @@ the same commit to replace it",
         if let Some(meta) = self.staged_meta()? {
             return Ok(meta.datatype);
         }
-        self.with_messages(|messages| Ok(messages.datatype()?.into_datatype()))
+        self.with_messages(|state, messages| Ok(state.datatype(messages)?.datatype().clone()))
     }
 
     /// Returns the object-header address of this dataset's committed element type, as its
@@ -7060,15 +7060,15 @@ the same commit to replace it",
     }
 
     pub(crate) fn dataspace(&self) -> Result<Dataspace, Error> {
-        self.with_messages(|messages| messages.dataspace())
+        self.with_messages(|state, messages| Ok(state.dataspace(messages)?.clone()))
     }
 
     pub(crate) fn data_layout(&self) -> Result<DataLayout, Error> {
-        self.with_messages(|messages| messages.data_layout())
+        self.with_messages(|_, messages| messages.data_layout())
     }
 
     pub(crate) fn filter_pipeline_parsed(&self) -> Result<Option<FilterPipeline>, Error> {
-        self.with_messages(|messages| messages.filter_pipeline())
+        self.with_messages(|_, messages| messages.filter_pipeline())
     }
 
     /// Returns the current header, with the body of its Filter Pipeline message if that message is
@@ -7095,7 +7095,7 @@ the same commit to replace it",
     /// safe result is an error: [`read_raw`](Self::read_raw) and `repack` both
     /// return one.
     pub(crate) fn has_external_storage(&self) -> Result<bool, Error> {
-        self.with_messages(|messages| Ok(messages.has_external_storage()))
+        self.with_messages(|_, messages| Ok(messages.has_external_storage()))
     }
 
     /// Returns one [`ChunkInfo`](hdf5_pure_metadata::__private::chunk_index::ChunkInfo) per allocated chunk of this
@@ -7113,18 +7113,17 @@ the same commit to replace it",
         &self,
     ) -> Result<Vec<hdf5_pure_metadata::__private::chunk_index::ChunkInfo>, Error> {
         self.with_state(|section, state| {
-            let messages = section.messages(&state.header);
             let DataLayout::Chunked {
                 chunk_dimensions,
                 index,
                 ..
-            } = messages.data_layout()?
+            } = section.messages(&state.header).data_layout()?
             else {
                 return Err(Error::Format(FormatError::ChunkedReadError(
                     "chunk enumeration requires a chunked dataset".into(),
                 )));
             };
-            section.chunk_records(&messages, index, &chunk_dimensions)
+            section.chunk_records(&state, index, &chunk_dimensions)
         })
     }
 
@@ -7815,12 +7814,12 @@ the same commit to replace it",
     /// metadata and raw bytes.
     pub fn read_compound<T: H5Compound>(&self) -> Result<Vec<T>, Error> {
         let (bytes, datatype) = self.with_reader(|reader| {
-            let datatype = reader.datatype()?;
-            data::require_compound_size(&datatype)?;
-            let prepared = reader.prepare_storage(datatype, reader.dataspace()?)?;
-            Ok((reader.read_bytes(prepared.spec()?)?, prepared.datatype))
+            data::require_compound_size(reader.datatype()?)?;
+            let prepared = reader.prepare()?;
+            let bytes = reader.read_bytes(prepared.spec()?)?;
+            Ok((bytes, Shared::clone(prepared.datatype)))
         })?;
-        Ok(data::decode_compound_slice(&datatype, &bytes)?)
+        Ok(data::decode_compound_slice(datatype.datatype(), &bytes)?)
     }
 
     /// Verify this dataset against its stored provenance hash.
@@ -7856,8 +7855,9 @@ the same commit to replace it",
     }
 
     fn read_raw_selection(&self, request: RegionRequest<'_>) -> Result<Vec<u8>, Error> {
-        let (raw, _datatype) = self.read_raw_selection_with_datatype(request)?;
-        Ok(raw)
+        self.with_reader(|reader| {
+            reader.read_region_bytes(&request.parse(reader.prepare()?.spec()?)?)
+        })
     }
 
     fn read_raw_selection_with_datatype(
@@ -7867,7 +7867,7 @@ the same commit to replace it",
         self.with_reader(|reader| {
             let prepared = reader.prepare()?;
             let bytes = reader.read_region_bytes(&request.parse(prepared.spec()?)?)?;
-            Ok((bytes, prepared.datatype))
+            Ok((bytes, prepared.datatype.datatype().clone()))
         })
     }
 }
@@ -7885,6 +7885,13 @@ fn require_vlen_string(datatype: &Datatype) -> Result<(), FormatError> {
             actual: "non-VariableLength string",
         })
     }
+}
+
+/// Returns `chunk_dimensions` truncated to the rank of `dataspace`, or `None` if it has no entry
+/// beyond the rank.
+fn strip_element_dimension(chunk_dimensions: &[u64], dataspace: &Dataspace) -> Option<Vec<u64>> {
+    let rank = dataspace.dimensions().len();
+    (chunk_dimensions.len() > rank).then(|| chunk_dimensions[..rank].to_vec())
 }
 
 fn open_objects(
