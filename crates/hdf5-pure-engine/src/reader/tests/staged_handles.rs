@@ -82,6 +82,23 @@ fn iterated_handles_onto_discarded_replacements_return_staging_withdrawn_after_a
     assert_staging_withdrawn(&group.attrs().unwrap_err(), "group");
 }
 
+#[rstest]
+#[case::file_dataset(|file: &File| file.dataset("dataset").map(drop))]
+#[case::file_group(|file: &File| file.group("group").map(drop))]
+#[case::group_dataset(|file: &File| file.root().dataset("dataset").map(drop))]
+#[case::group_group(|file: &File| file.root().group("group").map(drop))]
+fn opening_a_stored_object_acquires_the_session_once(#[case] open: fn(&File) -> Result<(), Error>) {
+    let path = temp::temp_path("opened-stored-object.h5");
+    let file = open_empty(&path);
+    create_dataset(&file);
+    create_group(&file);
+    file.commit().unwrap();
+
+    let (opened, acquisitions) = session_observer::observe_acquisitions(|_| {}, || open(&file));
+    opened.unwrap();
+    assert_eq!(acquisitions, 1);
+}
+
 fn iterate_across_edit(file: &File, edit: fn(&File)) -> (Dataset, Group) {
     let mut datasets = file.root().iter_datasets().unwrap();
     let mut groups = file.root().iter_groups().unwrap();
