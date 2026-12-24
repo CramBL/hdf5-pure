@@ -167,6 +167,14 @@ impl PersistedImage {
             DecodedRelativeAddress::Defined(RelativeAddress::new(address));
     }
 
+    /// Resizes the image to `eof` bytes and updates the superblock and file-space message.
+    pub fn set_eof(&mut self, eof: u64) {
+        self.superblock.set_eof_address(EofAddress::new(eof));
+        self.info.version_1.as_mut().unwrap().eoa_pre_fsm =
+            DecodedRelativeAddress::Defined(RelativeAddress::new(eof));
+        self.bytes.resize(usize::try_from(eof).unwrap(), 0);
+    }
+
     /// Serializes the file-space message and superblock, writes the file, and returns its bytes.
     ///
     /// Recomputes the extension checksum. Manager bytes are written as supplied.

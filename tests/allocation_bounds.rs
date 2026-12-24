@@ -6,9 +6,9 @@
 //! not. Those are pinned separately, on one platform, in
 //! `tests/allocation_baseline.rs`.
 //!
-//! Scaling is not the same as unbreakable, and the margins differ: the byte and
-//! peak bounds have several times' headroom and will not notice a `Vec` growth
-//! step anywhere, while `BLOCKS_PER_CHUNK` sits about 3% above a measured
+//! Scaling is not the same as unbreakable, and the margins differ: some byte and
+//! peak bounds have too much headroom to notice a `Vec` growth step, while
+//! `BLOCKS_PER_CHUNK` sits about 3% above a measured
 //! 3.00-per-chunk rate on purpose — one more allocation *inside the per-chunk
 //! loop* is exactly what it exists to catch, and a growth step there would fail
 //! it too. That is the trade it is meant to make.
@@ -141,6 +141,8 @@ mod damaged_size;
 mod datatype_metadata;
 #[path = "allocation_bounds/extensible_array.rs"]
 mod extensible_array;
+#[path = "allocation_bounds/fragmented_session.rs"]
+mod fragmented_session;
 #[path = "allocation_bounds/free_space.rs"]
 mod free_space;
 
