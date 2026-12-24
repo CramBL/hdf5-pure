@@ -109,7 +109,7 @@ fb.create_dataset("station")
 
 [`with_ascii_strings`](crate::DatasetBuilder::with_ascii_strings), [`AsciiString`](crate::AttrValue::AsciiString), and [`AsciiStringArray`](crate::AttrValue::AsciiStringArray) use ASCII and `NULLPAD`. They derive the element width from the longest string, with a minimum of one byte, and zero-pad shorter strings. An explicitly sized dataset can use a different width. Dataset and attribute dataspaces may also differ.
 
-For strings that should not share a width at all, [`with_vlen_strings`](crate::DatasetBuilder::with_vlen_strings) writes a variable-length dataset whose payloads live in the file's global heap. Either kind reads back through [`Dataset::read_string`](crate::Dataset::read_string), which dispatches on the datatype and trims the padding for you. The [variable-length strings](crate::_guide::vlen_strings) guide has the read side in full.
+For strings that should not share a width at all, [`with_vlen_strings`](crate::DatasetBuilder::with_vlen_strings) writes a variable-length dataset whose payloads live in the file's global heap. [`with_vlen_ascii_strings`](crate::DatasetBuilder::with_vlen_ascii_strings) writes it under the ASCII character set and, like [`with_ascii_strings`](crate::DatasetBuilder::with_ascii_strings), does not check that the text is ASCII. Either kind reads back through [`Dataset::read_string`](crate::Dataset::read_string), which dispatches on the datatype and trims the padding for you. The [variable-length strings](crate::_guide::vlen_strings) guide has the read side in full.
 
 Other paddings (`NULLTERM`, `SPACEPAD`, as `H5T_C_S1` and `H5T_FORTRAN_S1` carry) are left to [`with_raw_data`](crate::DatasetBuilder::with_raw_data) with a hand-built [`Datatype::String`](crate::Datatype::String).
 

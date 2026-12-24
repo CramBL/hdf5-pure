@@ -221,8 +221,9 @@ pub enum FormatError {
         dimension: u64,
     },
     /// `DatasetBuilder::with_dtype` set a datatype that does not fit the strings staged through
-    /// `DatasetBuilder::with_vlen_strings`. A datatype fits if it is made up entirely of
-    /// variable-length datatypes with a 1-byte base type.
+    /// `DatasetBuilder::with_vlen_strings` or `DatasetBuilder::with_vlen_ascii_strings`. A
+    /// datatype fits if it is made up entirely of variable-length datatypes with a 1-byte base
+    /// type.
     DatasetVariableLengthDatatypeMismatch {
         /// The rejected datatype.
         datatype: Box<Datatype>,

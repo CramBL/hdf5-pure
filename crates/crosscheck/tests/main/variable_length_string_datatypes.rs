@@ -2,47 +2,53 @@
 
 use hdf5_pure::{CompoundTypeBuilder, Datatype, File, FileBuilder, LibVer, VariableLengthType};
 use libhdf5::types::{TypeDescriptor, VarLenArray, VarLenAscii};
+use rstest::rstest;
 use test_util_hdf5::{dataset, global_heap_fixture};
 
-#[test]
-fn libhdf5_reads_variable_length_ascii_strings() {
+#[rstest]
+#[case::new_file("built", &["alpha", "", "gamma"])]
+#[case::created_in_place("created", &["delta", "epsilon"])]
+#[case::overwritten_in_place("overwritten", &["zeta", "", "eta"])]
+fn libhdf5_reads_variable_length_ascii_strings(
+    #[case] dataset_path: &str,
+    #[case] expected: &[&str],
+) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("strings.h5");
     let mut builder = FileBuilder::new();
     builder.with_libver_bounds(LibVer::V18, LibVer::V18);
     builder
         .create_dataset("built")
-        .with_vlen_strings(&["alpha", "", "gamma"])
-        .with_dtype(global_heap_fixture::vlen_string());
+        .with_vlen_ascii_strings(&["alpha", "", "gamma"]);
+    builder
+        .create_dataset("overwritten")
+        .with_vlen_ascii_strings(&["before"; 3]);
     builder.write(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
     file.root()
-        .create_dataset("edited", |dataset| {
-            dataset
-                .with_vlen_strings(&["delta", "epsilon"])
-                .with_dtype(global_heap_fixture::vlen_string());
+        .create_dataset("created", |dataset| {
+            dataset.with_vlen_ascii_strings(&["delta", "epsilon"]);
+        })
+        .unwrap();
+    file.dataset("overwritten")
+        .unwrap()
+        .write_staged(|dataset| {
+            dataset.with_vlen_ascii_strings(&["zeta", "", "eta"]);
         })
         .unwrap();
     file.close().unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();
-    let built = file.dataset("built").unwrap();
+    let dataset = file.dataset(dataset_path).unwrap();
     assert_eq!(
-        built.dtype().unwrap().to_descriptor().unwrap(),
+        dataset.dtype().unwrap().to_descriptor().unwrap(),
         TypeDescriptor::VarLenAscii
     );
+    assert_eq!(dataset.shape(), [expected.len()]);
+    let values = dataset.read_raw::<VarLenAscii>().unwrap();
     assert_eq!(
-        built.read_raw::<VarLenAscii>().unwrap(),
-        ["alpha", "", "gamma"].map(|value| VarLenAscii::from_ascii(value).unwrap())
-    );
-    let edited = file.dataset("edited").unwrap();
-    assert_eq!(
-        edited.dtype().unwrap().to_descriptor().unwrap(),
-        TypeDescriptor::VarLenAscii
-    );
-    assert_eq!(
-        edited.read_raw::<VarLenAscii>().unwrap(),
-        ["delta", "epsilon"].map(|value| VarLenAscii::from_ascii(value).unwrap())
+        values.iter().map(VarLenAscii::as_str).collect::<Vec<_>>(),
+        expected
     );
 }
 

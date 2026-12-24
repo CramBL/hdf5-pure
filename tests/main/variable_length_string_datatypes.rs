@@ -9,6 +9,38 @@ use rstest::rstest;
 use test_util_hdf5::global_heap_fixture;
 
 #[rstest]
+#[case::inferred_shape(|_: &mut DatasetBuilder| {}, &[4])]
+#[case::explicit_shape(|dataset: &mut DatasetBuilder| { dataset.with_shape(&[2, 2]); }, &[2, 2])]
+fn ascii_variable_length_strings_store_the_character_set_and_unchecked_values(
+    #[case] set_shape: fn(&mut DatasetBuilder),
+    #[case] shape: &[u64],
+    #[values(Writer::CreateDataset, Writer::FileBuilder, Writer::WriteStaged)] writer: Writer,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("strings.h5");
+    let mut builder = FileBuilder::new();
+    let dataset = builder.create_dataset("strings");
+    set_shape(dataset);
+    dataset.with_vlen_ascii_strings(&["before"; 4]);
+    builder.write(&path).unwrap();
+
+    writer
+        .write(&path, |dataset| {
+            set_shape(dataset);
+            dataset.with_vlen_ascii_strings(&["alpha", "", "ζ", "gamma"]);
+        })
+        .unwrap();
+    let file = File::open(&path).unwrap();
+    let dataset = file.dataset(writer.dataset_path()).unwrap();
+    assert_eq!(
+        dataset.datatype().unwrap(),
+        global_heap_fixture::vlen_string()
+    );
+    assert_eq!(dataset.shape().unwrap(), shape);
+    assert_eq!(dataset.read_string().unwrap(), ["alpha", "", "ζ", "gamma"]);
+}
+
+#[rstest]
 #[case::integer(&["a"], &[2], Datatype::u64())]
 #[case::fixed_string(&["a"], &[1], Datatype::String(StringType::new(const { NonZeroU32::new(16).unwrap() }, StringPadding::NullPad, CharacterSet::Utf8)))]
 #[case::object_reference(&["a"], &[2], global_heap_fixture::object_reference())]

@@ -5649,15 +5649,15 @@ impl Dataset {
     /// element bytes are placeholder addresses only a newly created dataset can
     /// resolve. Set those when the dataset is created.
     ///
-    /// [`with_vlen_strings`](DatasetBuilder::with_vlen_strings) is allowed: overwriting a
-    /// variable-length-string dataset places a fresh global heap collection for the new strings
-    /// and resolves the staged element references against it. Overwriting the same dataset again
-    /// reclaims the collection the previous overwrite placed, so rotating its
-    /// strings in a session does not grow the file without bound. An overwrite
-    /// does not reclaim the collections the dataset held when the session
-    /// opened: a collection can be shared between objects, and only this
-    /// session's own placements are known not to be, so
-    /// `repack` is what recovers those.
+    /// [`with_vlen_strings`](DatasetBuilder::with_vlen_strings) and
+    /// [`with_vlen_ascii_strings`](DatasetBuilder::with_vlen_ascii_strings) are allowed:
+    /// overwriting a variable-length-string dataset places a fresh global heap collection for the
+    /// new strings and resolves the staged element references against it. Overwriting the same
+    /// dataset again reclaims the collection the previous overwrite placed, so rotating its
+    /// strings in a session does not grow the file without bound. An overwrite does not reclaim
+    /// the collections the dataset held when the session opened: a collection can be shared
+    /// between objects, and only this session's own placements are known not to be, so `repack`
+    /// is what recovers those.
     ///
     /// The reference restriction is on the builder, not on the datatype it produces:
     /// such a dataset can still be overwritten by supplying element bytes that
