@@ -210,6 +210,9 @@ pub enum FormatError {
     /// A dataset staged on a `FileBuilder` has raw element bytes and a datatype that contains
     /// variable-length data or references.
     DatasetRawDataDatatypeUnsupported,
+    /// A dataset staged through `DatasetBuilder::with_path_references` has a datatype whose
+    /// 8-byte object references are not at the positions of the staged addresses.
+    DatasetReferenceTargetMismatch,
     /// A dataset's logical byte extent exceeds the range of a 64-bit unsigned integer.
     DatasetSizeOverflow {
         /// The byte extent accumulated before multiplication by `dimension`.
@@ -3182,6 +3185,12 @@ impl fmt::Display for FormatError {
                     "raw dataset bytes cannot supply variable-length data or references, whose addresses are valid only in the file that contains them"
                 )
             }
+            Self::DatasetReferenceTargetMismatch => {
+                write!(
+                    f,
+                    "dataset reference targets are not at the positions of the object references in its datatype"
+                )
+            }
             Self::DatasetSizeOverflow { size, dimension } => {
                 write!(
                     f,
@@ -3683,6 +3692,7 @@ impl Error for FormatError {
             | Self::DatasetProvenanceRequiresData
             | Self::DatasetRankUnsupported { .. }
             | Self::DatasetRawDataDatatypeUnsupported
+            | Self::DatasetReferenceTargetMismatch
             | Self::DatasetSizeOverflow { .. }
             | Self::DataspaceElementCountOverflow { .. }
             | Self::DataspaceHasNoDimensions { .. }

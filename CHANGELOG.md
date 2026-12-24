@@ -454,6 +454,10 @@ This is the first release in a long time to focus on API ergonomics and durabili
 
 #### Writing and repacking
 
+- Fixed `DatasetBuilder::with_path_references` writing object addresses as region references,
+  integers, or parts of other elements after a later call set a datatype that contains anything
+  other than 8-byte object references, which is now an error
+  ([#1658](https://github.com/CramBL/hdf5-pure/pull/1658)).
 - Fixed `FileBuilder` writing unreadable variable-length datasets from
   `DatasetBuilder::with_raw_data` and related methods, which is now an error
   ([#1650](https://github.com/CramBL/hdf5-pure/pull/1650)).

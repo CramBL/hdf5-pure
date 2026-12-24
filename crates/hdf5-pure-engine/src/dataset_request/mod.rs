@@ -62,7 +62,9 @@ impl PreparedDataset {
     /// [`FormatError::InvalidChunkGeometry`] if chunk dimensions or maxima are incompatible, or
     /// [`FormatError::FillValueSizeMismatch`] if a fill value is not one element wide. Returns
     /// [`FormatError::FillValueDatatypeMismatch`] if the fill's storage encoding is incompatible
-    /// with the dataset datatype. Propagates a staged fill type-construction error.
+    /// with the dataset datatype. Returns [`FormatError::DatasetReferenceTargetMismatch`] if the
+    /// datatype's 8-byte object references are not at the positions of the staged reference
+    /// targets. Propagates a staged fill type-construction error.
     ///
     /// With the `provenance` feature, returns [`FormatError::DatasetProvenanceRequiresData`] for a
     /// nonempty unallocated declaration with requested checksums. Propagates datatype, storage,
@@ -147,6 +149,7 @@ impl PreparedDataset {
                 element_size: width.into(),
             });
         }
+        storage.require_targets_at_object_references(&dt)?;
         let maxshape = maxshape
             .map(|maxshape| {
                 hdf5_pure_format::__private::stored_max_dimensions(length_width, &shape, maxshape)
@@ -667,6 +670,36 @@ impl PreparedStorage {
                 "element patching requires an in-memory dataset".into(),
             )),
         }
+    }
+
+    /// Checks that the staged targets and `datatype`'s object references have the same offsets.
+    fn require_targets_at_object_references(&self, datatype: &Datatype) -> Result<(), FormatError> {
+        let Some(patches) = self.reference_targets() else {
+            return Ok(());
+        };
+        if patches.is_empty() && self.raw().is_empty() {
+            return Ok(());
+        }
+        let slots = hdf5_pure_format::__private::embedded_reference_slots(datatype)
+            .ok_or(FormatError::DatasetReferenceTargetMismatch)?;
+        let reference_offsets = || {
+            slots
+                .stored_references(self.raw())
+                .map(|reference| reference.map(|(byte_offset, _)| byte_offset))
+        };
+        let target_offsets = patches.iter().map(|patch| patch.byte_offset);
+        if reference_offsets().eq(target_offsets.clone().map(Ok)) {
+            return Ok(());
+        }
+        // Compound members can be declared in any offset order.
+        let mut reference_offsets = reference_offsets().collect::<Result<Vec<_>, _>>()?;
+        let mut target_offsets = target_offsets.collect::<Vec<_>>();
+        reference_offsets.sort_unstable();
+        target_offsets.sort_unstable();
+        if reference_offsets != target_offsets {
+            return Err(FormatError::DatasetReferenceTargetMismatch);
+        }
+        Ok(())
     }
 
     fn elements(&self) -> Option<&PreparedElements> {

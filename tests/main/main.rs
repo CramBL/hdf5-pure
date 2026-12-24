@@ -105,6 +105,7 @@ mod paged_write;
 mod parser_properties;
 mod partial_lossy_append;
 mod partial_read;
+mod path_reference_datatypes;
 mod provenance_verify;
 mod public_api_surface;
 mod raw_reference_data;
