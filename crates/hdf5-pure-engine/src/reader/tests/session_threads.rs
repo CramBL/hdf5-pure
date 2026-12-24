@@ -93,6 +93,24 @@ fn an_edit_that_waits_for_the_session_during_close_returns_file_closed(
     assert!(!file.has_staged_edits());
 }
 
+#[test]
+fn an_append_to_an_unlimited_dataset_is_buffered_during_a_running_read_section() {
+    let file = open_session(Arc::default());
+    let mut dataset = file.dataset("chunked").unwrap();
+    let mut appender = dataset.buffered_appender().unwrap();
+    let (finished, append_finished) = mpsc::channel();
+    thread::scope(|scope| {
+        file.inner.with_read_section(|_| {
+            scope.spawn(|| {
+                appender.append(&[4u32]).unwrap();
+                finished.send(()).unwrap();
+            });
+            append_finished.recv_timeout(DEADLINE).unwrap();
+        });
+    });
+    assert_eq!(appender.buffered_elements(), 1);
+}
+
 fn open_session(pauses: Arc<StoragePauses>) -> File {
     let mut builder = FileBuilder::new();
     builder
