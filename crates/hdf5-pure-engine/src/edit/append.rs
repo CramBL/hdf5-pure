@@ -1407,6 +1407,7 @@ impl Store for EditStore<'_> {
 
     fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), Error> {
         self.engine.context.allocations.before_reference()?;
+        self.engine.object_changes += 1;
         let result = self.engine.image.write_at(offset, bytes);
         if result.is_err() {
             self.engine.make_allocation_uncertain();

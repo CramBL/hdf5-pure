@@ -179,6 +179,7 @@ fn buffered_replacement_failure_keeps_landed_prefix_and_live_storage(
         .iter()
         .flat_map(|value| value.to_le_bytes())
         .collect::<Vec<_>>();
+    let object_changes = file.object_changes();
     disk_log::fail_write_after(failure_write, prefix);
     let (error, unwritten, blocked) = if owned {
         let mut appender = dataset.into_buffered_appender().unwrap();
@@ -207,6 +208,7 @@ fn buffered_replacement_failure_keeps_landed_prefix_and_live_storage(
         matches!(blocked, Error::AllocationPublicationUncertain),
         "{blocked:?}"
     );
+    assert!(file.object_changes() > object_changes);
     assert_eq!(unwritten, expected_unwritten);
     assert_eq!(
         dataset.read::<i32>().unwrap(),

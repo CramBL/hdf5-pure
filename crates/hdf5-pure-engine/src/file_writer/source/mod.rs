@@ -790,19 +790,22 @@ impl<S: ObjectSource> Plan<S> {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::RepackUnsupported`] if `path` has the identity `source`. Returns
-    /// [`Error::FileLocked`] if another handle holds a conflicting lock on `path`,
-    /// [`Error::Io`] for other storage errors, or the source and format errors of
-    /// [`Self::finish_to_writer`].
+    /// Returns [`SourceEmissionError::Writer`] with [`Error::RepackUnsupported`] if `path` has the
+    /// identity `source`, with [`Error::FileLocked`] if another handle holds a conflicting lock on
+    /// `path`, or with [`Error::Io`] for other storage errors. Returns the
+    /// [`SourceEmissionError::Source`] errors of [`Self::finish_to_writer`].
     #[cfg(feature = "fs")]
-    pub fn write(self, path: impl AsRef<Path>, source: Option<FileIdentity>) -> Result<(), Error> {
+    pub fn write(
+        self,
+        path: impl AsRef<Path>,
+        source: Option<FileIdentity>,
+    ) -> Result<(), SourceEmissionError<Error>> {
         let mut output = FileOutput::new(path.as_ref(), source);
         self.finish_to_writer(&mut output)
-            .map_err(|error| match error {
-                SourceEmissionError::Source(error) => error,
-                SourceEmissionError::Writer(error) => Error::from(error),
-            })?;
-        Ok(output.finish()?)
+            .map_err(|error| error.map_writer(Error::from))?;
+        output
+            .finish()
+            .map_err(|error| SourceEmissionError::Writer(Error::from(error)))
     }
 
     /// Writes planned regions to `writer` through a buffered [`Write`] sink.
@@ -811,18 +814,17 @@ impl<S: ObjectSource> Plan<S> {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Io`] for output or flush failures, or the source and format errors of
-    /// [`Self::finish_to_writer`].
+    /// Returns [`SourceEmissionError::Writer`] with [`Error::Io`] for output or flush failures.
+    /// Returns the [`SourceEmissionError::Source`] errors of [`Self::finish_to_writer`].
     #[cfg(feature = "std")]
-    pub fn finish_to(self, writer: impl Write) -> Result<(), Error> {
+    pub fn finish_to(self, writer: impl Write) -> Result<(), SourceEmissionError<Error>> {
         let mut writer = IoWriter::new(BufWriter::new(writer));
         self.finish_to_writer(&mut writer)
-            .map_err(|error| match error {
-                SourceEmissionError::Source(error) => error,
-                SourceEmissionError::Writer(error) => Error::Io(error),
-            })?;
-        writer.into_inner().flush()?;
-        Ok(())
+            .map_err(|error| error.map_writer(Error::Io))?;
+        writer
+            .into_inner()
+            .flush()
+            .map_err(|error| SourceEmissionError::Writer(Error::Io(error)))
     }
 
     /// Writes planned regions to `writer` in ascending-address order.
@@ -1279,14 +1281,24 @@ impl<S: ObjectSource> Plan<S> {
 /// A failure while emitting a source-backed [`Plan`] to a [`ByteWriter`].
 ///
 /// Source failures wrap errors from loading source objects, resolving references, or serializing
-/// metadata. Writer failures hold the original error from [`ByteWriter::put`] or
-/// [`ByteWriter::put_zeros`].
+/// metadata. Writer failures hold the error from [`ByteWriter::put`], [`ByteWriter::put_zeros`],
+/// or the final flush.
 #[derive(Debug)]
 pub enum SourceEmissionError<E> {
     /// A source-loading, planning, or serialization failure.
     Source(Error),
     /// A failure to write output bytes or padding.
     Writer(E),
+}
+
+#[cfg(feature = "std")]
+impl<E> SourceEmissionError<E> {
+    fn map_writer<F>(self, convert: impl FnOnce(E) -> F) -> SourceEmissionError<F> {
+        match self {
+            Self::Source(error) => SourceEmissionError::Source(error),
+            Self::Writer(error) => SourceEmissionError::Writer(convert(error)),
+        }
+    }
 }
 
 impl<E> From<Error> for SourceEmissionError<E> {

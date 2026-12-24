@@ -166,6 +166,8 @@ use crate::file_writer::source::InheritedHeader;
 use crate::file_writer::source::Object;
 use crate::file_writer::source::ObjectSource;
 use crate::file_writer::source::Plan;
+#[cfg(feature = "std")]
+use crate::file_writer::source::SourceEmissionError;
 use crate::file_writer::source::SourceLink;
 use crate::filter_pipeline::{
     FILTER_DEFLATE, FILTER_FLETCHER32, FILTER_LZF, FILTER_SCALEOFFSET, FILTER_SHUFFLE,
@@ -428,9 +430,10 @@ impl RepackOptions {
 /// Performs what `repack` does, with the same fidelity checks and errors. Writes
 /// the file in address order into `writer`, which may be an in-memory buffer, a pipe, or an
 /// open file. The caller must keep source contents unchanged during planning and emission.
+/// See [`Error::RepackSourceChanged`] for the changes a repack detects.
 ///
-/// An [`Error::RepackUnsupported`] is reported before bytes reach `writer`. If an
-/// I/O error happens partway through, it leaves what was already written there.
+/// An [`Error::RepackUnsupported`] is reported before bytes reach `writer`. An I/O error or an
+/// edit of the source partway through leaves what was already written there.
 ///
 /// # Errors
 ///
@@ -439,6 +442,10 @@ impl RepackOptions {
 /// [`RepackOptions::reject_unknown_messages_only_a_writer_must_understand`]
 /// and `source` was opened read-only, because its object headers are parsed in the mode the
 /// file was opened in.
+///
+/// Returns [`Error::RepackSourceChanged`] if the source is edited during the repack, in place of
+/// any error from planning or from reading the source. An error of `writer` is returned as
+/// [`Error::Io`], even if the source was edited.
 ///
 /// # Examples
 ///
@@ -466,7 +473,34 @@ pub fn repack_into(
     options: &RepackOptions,
 ) -> Result<(), Error> {
     check_source_access_mode(source, options)?;
-    stage(source, options, REPACK_BUDGET)?.finish_to(writer)
+    repack_unchanged_source(source, options, |plan| plan.finish_to(writer))
+}
+
+/// Passes a plan of `source` to `write`, and checks for edits of the source unless output fails.
+#[cfg(feature = "std")]
+fn repack_unchanged_source(
+    source: &File,
+    options: &RepackOptions,
+    write: impl FnOnce(Plan<RepackSource>) -> Result<(), SourceEmissionError<Error>>,
+) -> Result<(), Error> {
+    let changes = source.object_changes();
+    let plan = stage(source, options, REPACK_BUDGET);
+    require_unchanged(source, changes)?;
+    let source_result = match write(plan?) {
+        Ok(()) => Ok(()),
+        Err(SourceEmissionError::Source(error)) => Err(error),
+        Err(SourceEmissionError::Writer(error)) => return Err(error),
+    };
+    require_unchanged(source, changes)?;
+    source_result
+}
+
+#[cfg(feature = "std")]
+fn require_unchanged(source: &File, changes: u64) -> Result<(), Error> {
+    if source.object_changes() != changes {
+        return Err(Error::RepackSourceChanged);
+    }
+    Ok(())
 }
 
 /// Returns an error if `options` requests the source's object headers to be parsed as a

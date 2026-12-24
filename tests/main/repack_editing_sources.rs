@@ -1,5 +1,7 @@
 use std::fs;
+use std::io::{self, ErrorKind, Write};
 use std::path::Path;
+use std::thread;
 
 use hdf5_pure::ChunkIndex;
 use hdf5_pure::DeflateLevel;
@@ -112,6 +114,160 @@ fn a_repack_copies_the_chunks_an_editing_session_appended(
     );
 }
 
+#[rstest]
+#[case::append(|file: &File| {
+    file.dataset("values").unwrap().append(&[1i32; 4]).unwrap();
+})]
+#[case::group_creation(|file: &File| {
+    file.root().create_group("added").unwrap();
+    file.commit().unwrap();
+})]
+#[case::overwrite(|file: &File| {
+    file.dataset("values").unwrap().write(&vec![1i32; ELEMENTS]).unwrap();
+    file.commit().unwrap();
+})]
+#[case::deletion(|file: &File| {
+    file.root().delete("values").unwrap();
+    file.commit().unwrap();
+})]
+fn an_edit_from_the_output_writer_fails_the_repack(
+    #[case] edit: fn(&File),
+    #[values(EditTime::FirstWrite, EditTime::SecondWrite, EditTime::Flush)] time: EditTime,
+    #[values(false, true)] on_another_thread: bool,
+) {
+    let directory = TempDir::new().unwrap();
+    let source_path = directory.path().join("source.h5");
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("values")
+        .with_data(&vec![0i32; ELEMENTS])
+        .with_chunks(&[ELEMENTS as u64 / 4])
+        .with_maxshape(&[MaxExtent::unlimited()]);
+    builder.write(&source_path).unwrap();
+    let source = session::open_rw(&source_path).unwrap();
+    let mut writer = EditingWriter {
+        source: &source,
+        edit,
+        time,
+        on_another_thread,
+        writes: 0,
+        edits: 0,
+    };
+
+    let result = hdf5_pure::repack_into(&source, &mut writer, &RepackOptions::new());
+
+    assert_eq!(writer.edits, 1);
+    assert!(
+        matches!(result, Err(Error::RepackSourceChanged)),
+        "{result:?}"
+    );
+}
+
+#[rstest]
+fn an_error_of_an_output_writer_that_edits_the_source_is_returned(
+    #[values(false, true)] fails_in_flush: bool,
+) {
+    let directory = TempDir::new().unwrap();
+    let source_path = directory.path().join("source.h5");
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("values")
+        .with_data(&vec![0i32; ELEMENTS]);
+    builder.write(&source_path).unwrap();
+    let source = session::open_rw(&source_path).unwrap();
+    let writer = FailingWriter {
+        source: &source,
+        fails_in_flush,
+        edited: false,
+    };
+
+    let err = hdf5_pure::repack_into(&source, writer, &RepackOptions::new()).unwrap_err();
+
+    let Error::Io(err) = &err else {
+        panic!("expected Io, got {err:?}");
+    };
+    assert_eq!(err.kind(), ErrorKind::StorageFull);
+    assert_eq!(err.to_string(), "the output device is full");
+    assert_eq!(source.root().groups().unwrap(), ["added"]);
+}
+
+struct FailingWriter<'a> {
+    source: &'a File,
+    fails_in_flush: bool,
+    edited: bool,
+}
+
+impl FailingWriter<'_> {
+    fn edit_source_and_fail(&mut self) -> io::Error {
+        if !self.edited {
+            self.source.root().create_group("added").unwrap();
+            self.source.commit().unwrap();
+            self.edited = true;
+        }
+        io::Error::new(ErrorKind::StorageFull, "the output device is full")
+    }
+}
+
+impl Write for FailingWriter<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if self.fails_in_flush {
+            return Ok(bytes.len());
+        }
+        Err(self.edit_source_and_fail())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Err(self.edit_source_and_fail())
+    }
+}
+
+struct EditingWriter<'a> {
+    source: &'a File,
+    edit: fn(&File),
+    time: EditTime,
+    on_another_thread: bool,
+    writes: usize,
+    edits: usize,
+}
+
+impl EditingWriter<'_> {
+    fn edit_source(&mut self) {
+        self.edits += 1;
+        if self.on_another_thread {
+            thread::scope(|scope| scope.spawn(|| (self.edit)(self.source)).join().unwrap());
+        } else {
+            (self.edit)(self.source);
+        }
+    }
+}
+
+impl Write for EditingWriter<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.writes += 1;
+        if matches!(
+            (self.time, self.writes),
+            (EditTime::FirstWrite, 1) | (EditTime::SecondWrite, 2)
+        ) {
+            self.edit_source();
+        }
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        if matches!(self.time, EditTime::Flush) {
+            self.edit_source();
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum EditTime {
+    FirstWrite,
+    Flush,
+    SecondWrite,
+}
+
 #[derive(Clone, Copy, Debug)]
 enum Backend {
     Edit,
@@ -148,3 +304,5 @@ impl Output {
 }
 
 const VALUES: [i32; 10] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+
+const ELEMENTS: usize = 16 * 1024;

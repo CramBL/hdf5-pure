@@ -8,6 +8,8 @@ mod content_ceiling;
 #[cfg(feature = "std")]
 mod filter_pipelines;
 mod portable;
+#[cfg(feature = "fs")]
+mod source_edits;
 #[cfg(feature = "std")]
 mod time_datatype;
 #[cfg(feature = "std")]

@@ -2,7 +2,6 @@
 
 use std::path::Path;
 
-use super::REPACK_BUDGET;
 use super::RepackOptions;
 use crate::error::Error;
 #[cfg(doc)]
@@ -81,13 +80,18 @@ pub fn repack<P: AsRef<Path>, Q: AsRef<Path>>(
 ) -> Result<(), Error> {
     // Read source metadata and payloads on demand.
     let source = File::open_with_access_mode(src.as_ref(), options.source_access_mode())?;
-    super::stage(&source, options, REPACK_BUDGET)?.write(dst, source.identity())
+    repack_to_path(&source, dst, options)
 }
 
 /// Repacks the open file `source` into a file at `path`, applying `options`.
 ///
 /// Does what [`repack`](fn@repack) does for a source the caller has already opened, replacing
 /// any file already at `path`.
+///
+/// The caller must keep source contents unchanged during planning and emission. An edit during
+/// planning leaves an existing `path` unchanged. An edit during emission can leave a file at
+/// `path` that is incomplete or mixes two versions of the source, in place of its previous
+/// contents.
 ///
 /// `repack_to_path` cannot recognize `path` as the file that the
 /// [`Source`](hdf5_pure_core::Source) of a [`File::from_source`] handle reads. Truncating `path`
@@ -101,6 +105,9 @@ pub fn repack<P: AsRef<Path>, Q: AsRef<Path>>(
 /// lock of [`File::open`](crate::File::open), and the errors of
 /// [`repack_into`](super::repack_into).
 ///
+/// Returns [`Error::RepackSourceChanged`] if `source` is edited during the repack. If opening,
+/// writing, or flushing `path` fails, that error is returned, even if the source was edited.
+///
 /// # Platform-specific behavior
 ///
 /// Where [`repack`](fn@repack) accepts a `dst` that is `src`, `repack_to_path` accepts a `path`
@@ -111,5 +118,5 @@ pub fn repack_to_path(
     options: &RepackOptions,
 ) -> Result<(), Error> {
     super::check_source_access_mode(source, options)?;
-    super::stage(source, options, REPACK_BUDGET)?.write(path, source.identity())
+    super::repack_unchanged_source(source, options, |plan| plan.write(path, source.identity()))
 }
