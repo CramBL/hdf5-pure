@@ -13,9 +13,9 @@ tests/data/h5py/lzf/.venv/
 # Throwaway scratch probe tests (zz_ prefix), never committed
 tests/zz_*
 
-# A failing heapscope baseline check writes a DHAT profile into the process's
-# cwd -- the package root under `cargo test` -- so the failure can be read
-# rather than only counted (tests/allocation_baseline.rs).
+# A failing heapscope assertion writes a DHAT profile to `target/heapscope/`. If
+# no directory above the test binary holds a `CACHEDIR.TAG`, as with an external
+# `build-dir`, it writes to the process's cwd, the package root under `cargo test`.
 heapscope-assert-*.json
 
 # Stray build artifacts

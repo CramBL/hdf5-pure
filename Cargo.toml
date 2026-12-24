@@ -76,7 +76,7 @@ libhdf5 = { package = "hdf5-metno", git = "https://github.com/CramBL/hdf5-rust",
 ] }
 # The raw libhdf5 bindings `hdf5-metno` builds on, at the same revision.
 libhdf5-sys = { package = "hdf5-metno-sys", git = "https://github.com/CramBL/hdf5-rust", rev = "87bbee754bbc4b04d07c842bdc2e7f0528bba3b9" }
-heapscope = "0.1"
+heapscope = "0.3.0"
 insta = { version = "1.49", default-features = false }
 mimalloc = "0.1"
 ndarray = ">=0.16, <0.18"
