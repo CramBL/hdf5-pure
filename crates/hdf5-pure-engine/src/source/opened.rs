@@ -38,7 +38,7 @@ impl<'a> OpenedSource<'a> {
         }
     }
 
-    pub(crate) fn source(&self) -> &dyn Source {
+    fn source(&self) -> &dyn Source {
         match &self.backing {
             Backing::Bytes(bytes) => bytes,
             Backing::Source(source) => *source,

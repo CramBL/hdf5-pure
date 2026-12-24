@@ -65,14 +65,6 @@ pub(crate) struct DatasetReader<'a> {
 }
 
 impl DatasetReader<'_> {
-    #[cfg(feature = "ndarray")]
-    pub(crate) fn dimensions(&self) -> Result<Vec<u64>, Error> {
-        match &self.record {
-            DatasetRecord::Staged(meta) => Ok(meta.dimensions.clone()),
-            DatasetRecord::Stored(_) => Ok(self.dataspace()?.dimensions().to_vec()),
-        }
-    }
-
     pub(super) fn datatype(&self) -> Result<Datatype, Error> {
         match &self.record {
             DatasetRecord::Staged(meta) => Ok(meta.datatype.clone()),
@@ -83,7 +75,7 @@ impl DatasetReader<'_> {
     }
 
     /// Parses the stored dataspace, or returns [`Error::NotCommitted`] for a staged dataset.
-    pub(super) fn dataspace(&self) -> Result<Dataspace, Error> {
+    pub(crate) fn dataspace(&self) -> Result<Dataspace, Error> {
         self.section.dataspace(self.header()?)
     }
 
