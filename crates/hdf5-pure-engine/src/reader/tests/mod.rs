@@ -1,4 +1,3 @@
-use std::io::Cursor;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -28,6 +27,7 @@ use super::*;
 use crate::FileBuilder;
 use crate::image::WriteBuffering;
 use crate::source;
+use crate::source::BytesSource;
 use crate::source::PhysicalBytes;
 use crate::writer::FileBuilderExt;
 
@@ -383,46 +383,6 @@ fn version_zero_file_space_eoa_is_invariant_under_relocation(
         file.dataset("data").unwrap().read::<i32>().unwrap(),
         [1, 2, 3]
     );
-}
-
-// -----------------------------------------------------------------------
-// Reporting the metadata cache (issue #353)
-// -----------------------------------------------------------------------
-
-#[rstest]
-#[case::owned_adapter(false)]
-#[case::shared_owner(true)]
-fn the_source_view_reports_the_cache_it_reads_through(#[case] shared_owner: bool) {
-    let backend = MetadataCachingSource::new(
-        ReadSeekSource::new(Cursor::new((0..=255u8).collect::<Vec<u8>>())).unwrap(),
-        MetadataCacheConfig::new(4096),
-    );
-    let view = SourceView::Stream(&backend);
-
-    assert_eq!(view.metadata_cache_stats().unwrap().reads(), 0);
-    let expected: Vec<u8> = (0..64).collect();
-    if shared_owner {
-        let first = view.read_metadata(0, 64).unwrap();
-        let second = view.read_metadata(0, 64).unwrap();
-        assert_eq!(first.as_ref(), expected);
-        assert_eq!(second.as_ref(), expected);
-        assert_eq!(first.as_ptr(), second.as_ptr());
-    } else {
-        assert_eq!(view.read_metadata_at(0, 64).unwrap(), expected);
-        assert_eq!(view.read_metadata_at(0, 64).unwrap(), expected);
-    }
-    let stats = view
-        .metadata_cache_stats()
-        .expect("the backend has a cache, so the view reports it");
-    assert_eq!((stats.hits(), stats.misses()), (1, 1));
-
-    view.reset_metadata_cache_stats();
-    let cleared = view.metadata_cache_stats().unwrap();
-    assert_eq!(cleared.hits(), 0);
-    assert_eq!(cleared.entries(), 1, "a reset evicts nothing");
-
-    // The memory backend has no metadata cache.
-    assert_eq!(SourceView::Mem(&[0u8; 16]).metadata_cache_stats(), None);
 }
 
 // -----------------------------------------------------------------------

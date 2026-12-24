@@ -7,12 +7,11 @@ use hdf5_pure::ChunkIndex;
 use hdf5_pure::DatasetAccessProperties;
 use hdf5_pure::Hyperslab;
 use hdf5_pure::{AttrValue, File, FileAccessProperties, MetadataCacheConfig, ReadSeekSource};
-use libhdf5::Extent;
 use libhdf5::dataset::AllocTime;
 use libhdf5::file::LibraryVersion;
 use ndarray::{ArrayD, IxDyn};
 use rstest::rstest;
-use test_util_hdf5::file;
+use test_util_hdf5::chunk_index;
 use test_util_hdf5::reader::ReadBackend;
 use test_util_hdf5::region;
 
@@ -32,8 +31,8 @@ fn reads_with_and_without_a_retained_index_match_libhdf5(
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("indexed.h5");
-    libhdf5_create(&path, index);
     let whole = values();
+    chunk_index::write_indexed_chunks(&path, index, SHAPE, CHUNK, false, &whole);
     let window = libhdf5::File::open(&path)
         .unwrap()
         .dataset("d")
@@ -315,34 +314,6 @@ fn create_sparse_multi_level_v1_dataset(
     drop(dataset);
     file.close().unwrap();
     expected
-}
-
-fn libhdf5_create(path: &Path, index: ChunkIndex) {
-    let file = match index {
-        ChunkIndex::BTreeV1 => file::libhdf5_create_earliest(path),
-        _ => file::libhdf5_create_v110(path),
-    };
-    let builder = file.new_dataset::<u32>();
-    let builder = match index {
-        ChunkIndex::BTreeV2 => builder.chunk(CHUNK).shape(vec![
-            Extent::new(SHAPE[0], None),
-            Extent::new(SHAPE[1], None),
-        ]),
-        ChunkIndex::ExtensibleArray => builder.chunk(CHUNK).shape(vec![
-            Extent::new(SHAPE[0], None),
-            Extent::new(SHAPE[1], Some(SHAPE[1])),
-        ]),
-        ChunkIndex::Implicit => builder
-            .chunk(CHUNK)
-            .alloc_time(Some(AllocTime::Early))
-            .shape(SHAPE),
-        ChunkIndex::SingleChunk => builder.chunk(SHAPE).shape(SHAPE),
-        _ => builder.chunk(CHUNK).shape(SHAPE),
-    };
-    let dataset = builder.create("d").unwrap();
-    dataset.write_raw(&values()).unwrap();
-    drop(dataset);
-    file.close().unwrap();
 }
 
 fn values() -> Vec<u32> {

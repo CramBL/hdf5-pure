@@ -17,7 +17,7 @@ use crate::PersistedFreeSpacePolicy;
 use crate::RepackOptions;
 use crate::edit::WriteEngine;
 use crate::repack;
-use crate::source;
+use crate::source::OriginalSource;
 use crate::type_builders::DatasetBuilder;
 
 #[rstest]
@@ -63,15 +63,18 @@ fn page_arrays_preserve_complete_allocations_through_reopen_and_edits(
     assert_eq!(dataset.shape().unwrap(), [array.count() as u64]);
     assert_eq!(dataset.chunk_shape().unwrap(), Some(vec![1]));
     assert_eq!(dataset.read::<i32>().unwrap(), array.values());
-    let source = file.source();
-    let stored = source::stored_view(&source, file.address_map());
-    let spans = chunk_index::collect_chunked_storage_spans(
-        &stored,
-        &dataset.data_layout().unwrap(),
-        &dataset.dataspace().unwrap(),
-        file.widths(),
-    )
-    .unwrap();
+    let layout = dataset.data_layout().unwrap();
+    let dataspace = dataset.dataspace().unwrap();
+    let spans = file
+        .with_opened_source(|source| {
+            chunk_index::collect_chunked_storage_spans(
+                &source.physical_view().stored(),
+                &layout,
+                &dataspace,
+                file.widths(),
+            )
+        })
+        .unwrap();
     if array.has_array(source_backed) {
         assert!(spans.index.len() >= 2);
         if matches!(array, ArrayCase::Fixed(_) | ArrayCase::FixedEmpty) {

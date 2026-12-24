@@ -1307,7 +1307,9 @@ impl ChunkProvider for DatasetChunkProvider {
         // the planned size, so the layout cannot silently desync from the data.
         // Reading straight into the emitter's reused buffer keeps repack at one
         // chunk-sized allocation for the whole dataset.
-        let info = &self.grid_order[index];
+        let info = self.grid_order.get(index).ok_or_else(|| {
+            FormatError::Internal("the source dataset has fewer chunks than planned".into())
+        })?;
         let len = info.chunk_size.to_usize()?;
         let at = self.source.address_map().to_physical(info.address)?.get();
         // Bounds-check before growing the buffer, the way `Source::read_exact_at`
@@ -1320,16 +1322,18 @@ impl ChunkProvider for DatasetChunkProvider {
                 offset: at,
                 length: len as u64,
             })?;
-        let source_len = self.source.len();
-        if end > source_len {
-            return Err(FormatError::UnexpectedSourceEof {
-                expected: end,
-                available: source_len,
-            });
-        }
-        let start = out.len();
-        out.resize(start + len, 0);
-        self.source.read_at(at, &mut out[start..])
+        self.source.with_source(|source| {
+            let source_len = source.len();
+            if end > source_len {
+                return Err(FormatError::UnexpectedSourceEof {
+                    expected: end,
+                    available: source_len,
+                });
+            }
+            let start = out.len();
+            out.resize(start + len, 0);
+            source.read_at(at, &mut out[start..])
+        })
     }
 }
 
