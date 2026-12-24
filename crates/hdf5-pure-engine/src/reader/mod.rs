@@ -92,6 +92,7 @@ use hdf5_pure_metadata::__private::superblock::LocatedSuperblock;
 #[cfg(feature = "provenance")]
 use self::dataset_reader::DatasetReader;
 use self::dataset_reader::ElementRead;
+use self::dataset_state::DatasetState;
 use self::header_messages::HeaderMessages;
 use self::read_section::ReadSection;
 use self::sync::{ClosedFlag, ReadWriteLock, RevisionCounter, Shared};
@@ -120,7 +121,6 @@ use crate::file_lock::{self, FileLocking, OpenIntent, OpenTarget, WriteMarkPolic
 use crate::file_space_info::FileSpaceInfo;
 use crate::file_writer::source::AttributeReconstruction;
 use crate::filter_pipeline::FilterPipeline;
-use crate::filter_pipeline::RetainedFilterPipeline;
 use crate::free_sections::FreeSections;
 use crate::free_sections::PersistedFreeSections;
 use crate::free_sections::PersistedFreeSectionsExt;
@@ -157,6 +157,7 @@ use crate::types;
 use crate::types::DType;
 
 mod dataset_reader;
+mod dataset_state;
 #[cfg(feature = "fs")]
 mod fs;
 mod header_messages;
@@ -4766,37 +4767,6 @@ fn staged_members(staged: &[StagedChild], kind: StagedKind, entries: &[GroupEntr
 // ---------------------------------------------------------------------------
 // Dataset handle
 // ---------------------------------------------------------------------------
-
-/// A [`Dataset`] handle's memo: where its object header sits, what that header
-/// says, and what both hold as of.
-///
-/// The handle names the dataset; this is a memo of what that name resolved to.
-/// See [`Dataset::resolved`].
-pub(crate) struct DatasetState {
-    /// Where the header sits — [`Resolution::address`] is base-adjusted and
-    /// file-absolute — and the revisions the address and the parse hold as of.
-    at: Resolution,
-    header: ObjectHeader,
-}
-
-impl DatasetState {
-    /// Parses `shared_body`, or else the header's Filter Pipeline message, and retains the body,
-    /// or returns [`None`] if there is neither.
-    pub(crate) fn filter_pipeline(
-        &self,
-        shared_body: Option<OwnedBody>,
-    ) -> Result<Option<(FilterPipeline, RetainedFilterPipeline<'_>)>, Error> {
-        let body = if let Some(body) = shared_body {
-            ResolvedBody::Shared(body)
-        } else if let Ok((_, body)) = find_message_body(&self.header, MessageType::FILTER_PIPELINE)
-        {
-            ResolvedBody::Inline(body)
-        } else {
-            return Ok(None);
-        };
-        Ok(Some(RetainedFilterPipeline::from_resolved(body)?))
-    }
-}
 
 /// An owned handle to an HDF5 dataset.
 ///
