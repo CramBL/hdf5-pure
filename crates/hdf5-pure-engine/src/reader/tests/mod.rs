@@ -2722,7 +2722,7 @@ fn every_read_write_open_carries_the_fapl_sync_policy() {
     };
     let props = || FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose);
     let policy_of = |file: &File| match &file.inner.backend {
-        Backend::Edit(m) => m.with(WriteEngine::sync_policy),
+        Backend::Edit(m) => m.read_with(WriteEngine::sync_policy),
         _ => panic!("a read-write open must build an editing session"),
     };
 

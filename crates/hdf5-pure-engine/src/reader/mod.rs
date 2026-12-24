@@ -94,7 +94,7 @@ use self::dataset_reader::DatasetReader;
 use self::dataset_reader::ElementRead;
 use self::header_messages::HeaderMessages;
 use self::read_section::ReadSection;
-use self::sync::{ClosedFlag, HandleLock, RevisionCounter, SessionLock, Shared};
+use self::sync::{ClosedFlag, ReadWriteLock, RevisionCounter, Shared};
 use crate::LinkPhaseChange;
 use crate::appender::{BufferedAppender, OwnedBufferedAppender};
 use crate::chunk_cache::{CachePass, ChunkCache, ChunkCacheConfig, ChunkCacheStats};
@@ -278,7 +278,7 @@ enum Backend {
             reason = "constructed by `reader::fs` and portable edit tests"
         )
     )]
-    Edit(Box<SessionLock<WriteEngine>>),
+    Edit(Box<ReadWriteLock<WriteEngine>>),
 }
 
 /// Pairs the uncached [`Source`] with an optional [`MetadataCachingSource`] so
@@ -1102,7 +1102,7 @@ impl Drop for FileInner {
         let Backend::Edit(m) = &self.backend else {
             return;
         };
-        m.with_mut(|session| {
+        m.write_with(|session| {
             session.close_session(self.swmr_write).ok();
         });
     }
@@ -1248,7 +1248,7 @@ impl FileInner {
             session.address_map().effective_base().get(),
         )?;
         Ok(Self::from_parts(
-            Backend::Edit(Box::new(SessionLock::new(session))),
+            Backend::Edit(Box::new(ReadWriteLock::new(session))),
             AccessMode::ReadWrite,
             superblock,
             widths,
@@ -1306,7 +1306,7 @@ impl FileInner {
         let Backend::Edit(m) = &self.backend else {
             return Err(Error::ReadOnly);
         };
-        m.with_mut(|engine| {
+        m.write_with(|engine| {
             self.check_mutable(matches!(change, Change::Relocating))?;
             let root = engine.superblock().root_group_address();
             let out = f(engine);
@@ -1807,6 +1807,9 @@ impl fmt::Debug for FileInner {
 /// worthwhile; see [`commit`](Self::commit) for the two cases that report
 /// instead.
 ///
+/// On a file opened with `File::open_rw`, reads on several threads run at the same
+/// time, and an edit runs alone.
+///
 /// Edits staged on a file opened with `File::open_rw` stay in memory until
 /// [`commit`](Self::commit) or [`close`](Self::close) writes them. Dropping every
 /// handle to the file discards them, as do
@@ -2225,7 +2228,7 @@ impl File {
     /// afterwards, as it does after [`discard_staged_edits`](Self::discard_staged_edits).
     pub fn has_staged_edits(&self) -> bool {
         match &self.inner.backend {
-            Backend::Edit(m) => m.with(WriteEngine::has_staged_edits),
+            Backend::Edit(m) => m.read_with(WriteEngine::has_staged_edits),
             _ => false,
         }
     }
@@ -2241,9 +2244,9 @@ impl File {
     /// Computes the values from cached counters without allocating or enumerating free sections.
     /// The counter work takes constant time with respect to the number of free sections.
     ///
-    /// The method acquires the session lock. On some platforms, the first lock initializes mutex
-    /// state and can allocate. After initialization, polling does not allocate. Acquiring the
-    /// lock can wait for another operation on the same session.
+    /// The method shares the session lock with other reads and waits for an edit of the same
+    /// session. On some platforms, the first call that waits for an edit can allocate the lock's
+    /// internal state. After that, polling does not allocate.
     ///
     /// These values describe session state. They do not predict whether a particular write fits
     /// or how much physical storage is available. For section enumeration, use
@@ -2274,7 +2277,7 @@ impl File {
     /// ```
     pub fn reusable_space_stats(&self) -> Result<ReusableSpaceStats, Error> {
         match &self.inner.backend {
-            Backend::Edit(engine) => Ok(engine.with(WriteEngine::reusable_space_stats)?),
+            Backend::Edit(engine) => Ok(engine.read_with(WriteEngine::reusable_space_stats)?),
             _ => Err(Error::ReadOnly),
         }
     }
@@ -2382,7 +2385,7 @@ impl File {
     pub fn root(&self) -> Group {
         Group {
             file: self.inner.clone(),
-            state: HandleLock::new(None),
+            state: ReadWriteLock::new(None),
             path: Some(ObjectPathBuf::root()),
             staged_birth: None,
         }
@@ -2970,7 +2973,7 @@ impl File {
     /// ```
     pub fn reusable_free_sections(&self) -> Result<FreeSections<PhysicalAddress>, Error> {
         match &self.inner.backend {
-            Backend::Edit(engine) => Ok(engine.with(WriteEngine::reusable_free_sections)?),
+            Backend::Edit(engine) => Ok(engine.read_with(WriteEngine::reusable_free_sections)?),
             _ => Err(Error::ReadOnly),
         }
     }
@@ -3021,8 +3024,8 @@ impl File {
 
     /// Calls `f` with the original backend and the opened image's format and address map.
     ///
-    /// Holds the write-engine lock for editable backends during the callback. The callback uses
-    /// the supplied source for accesses to this backend.
+    /// For editable backends, holds the write-engine lock for reading during the callback. The
+    /// callback uses the supplied source for accesses to this backend.
     #[cfg(test)]
     pub(crate) fn with_opened_source<R>(&self, f: impl FnOnce(&OpenedSource<'_>) -> R) -> R {
         self.inner.with_read_section(|section| f(section.source()))
@@ -3031,8 +3034,8 @@ impl File {
     /// Calls `f` with the original backend, image format, and current superblock, retrying SWMR
     /// checksum mismatches.
     ///
-    /// Locks the write engine for editable backends during `f` and passes the engine's current
-    /// superblock. On a SWMR backend, retries `f` on a checksum mismatch up to
+    /// For editable backends, locks the write engine for reading during `f` and passes the engine's
+    /// current superblock. On a SWMR backend, retries `f` on a checksum mismatch up to
     /// [`SWMR_METADATA_READ_ATTEMPTS`] attempts while invalidating cached metadata.
     ///
     /// # Errors
@@ -3541,7 +3544,7 @@ pub struct Group {
     /// is no header to name one. Such a handle resolves its path on every use,
     /// and installs a memo the first time a commit gives it something to point
     /// at.
-    state: HandleLock<Option<Resolution>>,
+    state: ReadWriteLock<Option<Resolution>>,
     /// Root-relative path of this group (the root group's own path has no
     /// components), used to address the group and its children for write
     /// operations on a read-write file, and to find it again after an edit moved
@@ -3562,7 +3565,7 @@ impl Clone for Group {
     fn clone(&self) -> Self {
         Self {
             file: Shared::clone(&self.file),
-            state: HandleLock::new(self.state.read_with(|state| *state)),
+            state: ReadWriteLock::new(self.state.read_with(|state| *state)),
             path: self.path.clone(),
             staged_birth: self.staged_birth,
         }
@@ -3588,7 +3591,7 @@ impl Group {
     fn new(file: Shared<FileInner>, at: Resolution, path: Option<ObjectPathBuf>) -> Self {
         Self {
             file,
-            state: HandleLock::new(Some(at)),
+            state: ReadWriteLock::new(Some(at)),
             path,
             staged_birth: None,
         }
@@ -3611,7 +3614,7 @@ impl Group {
         Self {
             staged_birth: file.with_read_section(|section| section.staged_generation()),
             file,
-            state: HandleLock::new(None),
+            state: ReadWriteLock::new(None),
             path: Some(path),
         }
     }
@@ -4844,7 +4847,7 @@ pub struct Dataset {
     /// there is no header to read. Such a handle answers the metadata questions
     /// from what was staged and resolves its path on every other use, until a
     /// commit gives it a header to memoize.
-    state: HandleLock<Option<Shared<DatasetState>>>,
+    state: ReadWriteLock<Option<Shared<DatasetState>>>,
     // Held per-dataset: the chunk index is keyed only by chunk coordinate, so
     // a file-level cache would alias chunk addresses across datasets. Shared
     // between clones, which are the same dataset: a chunk read through one is
@@ -4872,7 +4875,7 @@ impl Clone for Dataset {
     fn clone(&self) -> Self {
         Self {
             file: Shared::clone(&self.file),
-            state: HandleLock::new(self.state.read_with(Clone::clone)),
+            state: ReadWriteLock::new(self.state.read_with(Clone::clone)),
             chunk_cache: Shared::clone(&self.chunk_cache),
             chunk_cache_config: self.chunk_cache_config,
             path: self.path.clone(),
@@ -4971,7 +4974,7 @@ impl Dataset {
     ) -> Self {
         Self {
             file,
-            state: HandleLock::new(Some(Shared::new(DatasetState { at, header }))),
+            state: ReadWriteLock::new(Some(Shared::new(DatasetState { at, header }))),
             chunk_cache: Shared::new(ChunkCache::with_config(chunk_cache_config)),
             chunk_cache_config,
             path,
@@ -4996,7 +4999,7 @@ impl Dataset {
         Self {
             staged_birth: file.with_read_section(|section| section.staged_generation()),
             file,
-            state: HandleLock::new(None),
+            state: ReadWriteLock::new(None),
             chunk_cache: Shared::new(ChunkCache::with_config(chunk_cache_config)),
             chunk_cache_config,
             path: Some(path),
@@ -5561,13 +5564,13 @@ impl Dataset {
         let Backend::Edit(m) = &self.file.backend else {
             return Err(Error::ReadOnly);
         };
-        m.with_mut(|engine| engine.claim_for_appender(self.path.as_ref()))
+        m.write_with(|engine| engine.claim_for_appender(self.path.as_ref()))
     }
 
     /// Release the claim taken by [`claim_for_appender`](Self::claim_for_appender).
     pub(crate) fn release_appender_claim(&self, token: u64) {
         if let Backend::Edit(m) = &self.file.backend {
-            m.with_mut(|engine| engine.release_appender_claim(token));
+            m.write_with(|engine| engine.release_appender_claim(token));
         }
     }
 
@@ -5576,7 +5579,7 @@ impl Dataset {
     /// has no session to ask.
     pub(crate) fn session_is_swmr(&self) -> bool {
         match &self.file.backend {
-            Backend::Edit(m) => m.with(WriteEngine::is_swmr),
+            Backend::Edit(m) => m.read_with(WriteEngine::is_swmr),
             _ => false,
         }
     }
@@ -8061,7 +8064,7 @@ fn resolve_object_reference_width(
 pub trait FileExt {
     /// Calls `f` with the file's opened backend and image format.
     ///
-    /// For an editable backend, locks the write engine while `f` runs.
+    /// For an editable backend, locks the write engine for reading while `f` runs.
     fn borrow_opened_source<R>(&self, f: impl FnOnce(&OpenedSource<'_>) -> R) -> R;
 }
 

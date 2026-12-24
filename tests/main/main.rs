@@ -115,6 +115,7 @@ mod repack_link_policy;
 mod roundtrip_properties;
 mod seals;
 mod session;
+mod session_threads;
 mod streaming_differential;
 mod streaming_reader;
 mod superblock_addresses;

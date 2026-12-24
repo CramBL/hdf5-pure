@@ -502,6 +502,9 @@ pub struct WriteEngine {
     ///
     /// Nothing in the engine assumes the whole file is resident, so reads and writes
     /// go through the store-backed image on demand.
+    #[cfg(feature = "std")]
+    image: Box<dyn EditImage + Send + Sync>,
+    #[cfg(not(feature = "std"))]
     image: Box<dyn EditImage + Send>,
     context: FileContext,
     /// Every edit this session has staged and not yet applied. Held as one
@@ -1222,7 +1225,7 @@ impl WriteEngine {
         policy: PersistedFreeSpacePolicy,
     ) -> Result<Self, Error>
     where
-        S: StorageBackend + Send + 'static,
+        S: StorageBackend + Send + Sync + 'static,
         Error: From<S::Error>,
     {
         let mut opened = Self::open_prepared_storage(
@@ -1341,7 +1344,16 @@ impl WriteEngine {
         target: file_lock::OpenTarget<'_>,
         policy: PersistedFreeSpacePolicy,
         buffering: OpeningBuffering,
-        build: impl FnOnce(S, u64) -> Result<Box<dyn EditImage + Send>, Error>,
+        #[cfg(feature = "std")] build: impl FnOnce(
+            S,
+            u64,
+        )
+            -> Result<Box<dyn EditImage + Send + Sync>, Error>,
+        #[cfg(not(feature = "std"))] build: impl FnOnce(
+            S,
+            u64,
+        )
+            -> Result<Box<dyn EditImage + Send>, Error>,
     ) -> Result<OpeningSession, Error>
     where
         S: StorageBackend,

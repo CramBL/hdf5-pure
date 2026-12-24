@@ -299,7 +299,7 @@ impl WriteEngine {
         file: FileBackend,
         len: u64,
         cache: MetadataCacheConfig,
-    ) -> Box<dyn EditImage + Send> {
+    ) -> Box<dyn EditImage + Send + Sync> {
         Box::new(BufferedStorage::new(file, len, cache))
     }
 
@@ -309,7 +309,7 @@ impl WriteEngine {
         file: FileBackend,
         len: u64,
         cache: MetadataCacheConfig,
-    ) -> Box<dyn EditImage + Send> {
+    ) -> Box<dyn EditImage + Send + Sync> {
         Box::new(BufferedStorage::new(LoggedStore::new(file), len, cache))
     }
 
@@ -326,7 +326,7 @@ impl WriteEngine {
     pub(super) fn open_imaged(
         path: &Path,
         locking: FileLocking,
-        build: impl FnOnce(FileBackend, u64) -> Result<Box<dyn EditImage + Send>, Error>,
+        build: impl FnOnce(FileBackend, u64) -> Result<Box<dyn EditImage + Send + Sync>, Error>,
     ) -> Result<Self, Error> {
         Self::open_imaged_with_policy(path, locking, PersistedFreeSpacePolicy::Tolerant, build)
     }
@@ -351,7 +351,7 @@ impl WriteEngine {
         path: &Path,
         locking: FileLocking,
         policy: PersistedFreeSpacePolicy,
-        build: impl FnOnce(FileBackend, u64) -> Result<Box<dyn EditImage + Send>, Error>,
+        build: impl FnOnce(FileBackend, u64) -> Result<Box<dyn EditImage + Send + Sync>, Error>,
     ) -> Result<Self, Error> {
         Self::open_prepared(path, locking, policy, build).map(OpeningSession::into_engine)
     }
@@ -376,7 +376,7 @@ impl WriteEngine {
         path: &Path,
         locking: FileLocking,
         policy: PersistedFreeSpacePolicy,
-        build: impl FnOnce(FileBackend, u64) -> Result<Box<dyn EditImage + Send>, Error>,
+        build: impl FnOnce(FileBackend, u64) -> Result<Box<dyn EditImage + Send + Sync>, Error>,
     ) -> Result<OpeningSession, Error> {
         Self::open_prepared_file(
             FileBackend::open_exclusive(path, locking.into())?,
@@ -392,7 +392,7 @@ impl WriteEngine {
         path: &Path,
         policy: PersistedFreeSpacePolicy,
         buffering: OpeningBuffering,
-        build: impl FnOnce(FileBackend, u64) -> Result<Box<dyn EditImage + Send>, Error>,
+        build: impl FnOnce(FileBackend, u64) -> Result<Box<dyn EditImage + Send + Sync>, Error>,
     ) -> Result<OpeningSession, Error> {
         Self::open_prepared_storage(
             file,
