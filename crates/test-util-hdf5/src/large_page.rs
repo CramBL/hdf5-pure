@@ -5,7 +5,7 @@ use std::path::Path;
 use libhdf5::File;
 use libhdf5::plist::file_create::FileSpaceStrategy;
 
-/// Creates an empty persistent PAGE file through libhdf5.
+/// Creates an empty persistent paged file through libhdf5.
 ///
 /// # Panics
 ///

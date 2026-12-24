@@ -28,13 +28,13 @@ use super::c_object;
 /// Asserts complete allocated index geometry and exclusion from persisted free space.
 ///
 /// Pass the object header address returned by [`fixture`] or [`paged_fixture`] and the same
-/// creation parameters. The header and index block must be disjoint. For non-PAGE files, the index
+/// creation parameters. The header and index block must be disjoint. For non-paged files, the index
 /// block must immediately follow its header.
 ///
 /// # Panics
 ///
 /// Panics if the file cannot be read or parsed, the index geometry differs from `parameters`,
-/// the blocks overlap, or the index block does not immediately follow its header in a non-PAGE
+/// the blocks overlap, or the index block does not immediately follow its header in a non-paged
 /// file. Panics if either allocation extends beyond the published EOF or overlaps persisted free
 /// space.
 pub fn inspect_initialized_index(path: &Path, header: usize, parameters: [u8; 5]) {

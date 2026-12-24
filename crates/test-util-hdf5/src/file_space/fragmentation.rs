@@ -34,7 +34,7 @@ impl Fragmentation {
         }
     }
 
-    /// Writes a persistent PAGE file with libhdf5, then deletes every other dataset.
+    /// Writes a persistent paged file with libhdf5, then deletes every other dataset.
     ///
     /// Creates alternating `hole` and `keep` datasets with page-aligned, page-sized storage.
     /// Each survivor contains its index repeated across the page. Uses a one-byte persistence
