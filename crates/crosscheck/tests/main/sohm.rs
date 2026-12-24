@@ -385,21 +385,7 @@ fn shared_filter_pipelines_and_fill_values_read_back() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("sohm_filters.h5");
     let data: Vec<i32> = (0..64).collect();
-    {
-        let file = create_shared_file(&path, 50, 40);
-        for i in 0..3 {
-            let dataset = file
-                .new_dataset::<i32>()
-                .deflate(4)
-                .chunk([16])
-                .shape([data.len()])
-                .fill_value(-1i32)
-                .create(format!("c{i}").as_str())
-                .expect("create filtered dataset");
-            dataset.write(data.as_slice()).unwrap();
-        }
-        file.close().unwrap();
-    }
+    write_shared_filter_pipelines(&path, &data);
 
     let file = File::open(&path).unwrap();
     for i in 0..3 {
@@ -411,6 +397,75 @@ fn shared_filter_pipelines_and_fill_values_read_back() {
         );
         assert_eq!(dataset.read::<i32>().unwrap(), data, "c{i} data");
     }
+}
+
+#[test]
+fn repack_preserves_datasets_with_shared_filter_pipelines() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sohm_filters.h5");
+    let repacked_path = dir.path().join("repacked.h5");
+    let data: Vec<i32> = (0..64).collect();
+    write_shared_filter_pipelines(&path, &data);
+    hdf5_pure::repack(&path, &repacked_path, &hdf5_pure::RepackOptions::default()).unwrap();
+
+    let source = File::open(&path).unwrap();
+    let repacked = File::open(&repacked_path).unwrap();
+    for dataset_name in ["c0", "c1", "c2", "unwritten"] {
+        let filters = repacked
+            .dataset(dataset_name)
+            .unwrap()
+            .filter_pipeline()
+            .unwrap();
+        assert_eq!(filters.len(), 1, "{dataset_name}");
+        assert_eq!(
+            filters,
+            source
+                .dataset(dataset_name)
+                .unwrap()
+                .filter_pipeline()
+                .unwrap(),
+            "{dataset_name}"
+        );
+    }
+    assert_eq!(repacked.dataset("unwritten").unwrap().chunks().unwrap(), []);
+    repacked.close().unwrap();
+
+    let file = libhdf5::File::open(&repacked_path).unwrap();
+    for dataset_name in ["c0", "c1", "c2"] {
+        assert_eq!(
+            file.dataset(dataset_name)
+                .unwrap()
+                .read_raw::<i32>()
+                .unwrap(),
+            data,
+            "{dataset_name}"
+        );
+    }
+    assert_eq!(
+        file.dataset("unwritten")
+            .unwrap()
+            .read_raw::<i32>()
+            .unwrap(),
+        vec![-1; data.len()]
+    );
+}
+
+fn write_shared_filter_pipelines(path: &Path, data: &[i32]) {
+    let file = create_shared_file(path, 50, 40);
+    for dataset_name in ["c0", "c1", "c2", "unwritten"] {
+        let dataset = file
+            .new_dataset::<i32>()
+            .deflate(4)
+            .chunk([16])
+            .shape([data.len()])
+            .fill_value(-1i32)
+            .create(dataset_name)
+            .expect("create filtered dataset");
+        if dataset_name != "unwritten" {
+            dataset.write(data).unwrap();
+        }
+    }
+    file.close().unwrap();
 }
 
 /// Every commit on a shared-message file walks that file's index — list or

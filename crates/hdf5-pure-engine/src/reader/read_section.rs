@@ -7,6 +7,7 @@ use alloc::string::ToString;
 use alloc::vec::Vec;
 
 use hdf5_pure_core::AttrValue;
+use hdf5_pure_core::MessageType;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::Superblock;
 use hdf5_pure_data::__private::{RawReadSpec, ReadRegion};
@@ -14,7 +15,6 @@ use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::FormatWidths;
-use hdf5_pure_format::__private::HeaderMessage;
 use hdf5_pure_format::__private::MessageFilter;
 use hdf5_pure_format::__private::Narrow;
 use hdf5_pure_format::__private::ObjectHeader;
@@ -148,6 +148,15 @@ impl<'a> ReadSection<'a> {
         self.last_attempt
     }
 
+    pub(super) fn format_widths(&self) -> FormatWidths {
+        self.source.format().widths()
+    }
+
+    /// Returns the parsers of `header`'s messages, which follow shared messages in this section.
+    pub(super) fn messages<'s>(&'s self, header: &'s ObjectHeader) -> HeaderMessages<'s> {
+        HeaderMessages::in_section(header, self)
+    }
+
     /// Returns the physical position of the object header at `path`.
     pub(super) fn resolve_path(&self, path: &ObjectPath<'_>) -> Result<u64, Error> {
         let physical = self.source.physical_view();
@@ -269,6 +278,23 @@ impl<'a> ReadSection<'a> {
             self.sohm_table,
         )?;
         AttributeReconstruction::new(header, stored, self.format_widths().offsets)
+    }
+
+    /// Reads the body of the `msg_type` message that `reference`, the body of a shared message,
+    /// refers to.
+    pub(super) fn shared_message_body(
+        &self,
+        msg_type: MessageType,
+        reference: BorrowedBody<'_>,
+    ) -> Result<ResolvedBody<'static>, Error> {
+        let reference = reference.decode::<SharedMessageRef>(self.format_widths())?;
+        let resolved = SourceResolver::with_resident(
+            self.source.physical_view(),
+            self.access_mode,
+            self.sohm_table,
+        )?
+        .resolve(reference.value(), msg_type)?;
+        Ok(ResolvedBody::Shared(resolved))
     }
 
     /// Parses the object header at the physical position `address`.
@@ -510,29 +536,6 @@ impl<'a> ReadSection<'a> {
         self.engine()
             .map(|engine| engine.staged_children(parent))
             .unwrap_or_default()
-    }
-}
-
-impl HeaderMessages for ReadSection<'_> {
-    fn format_widths(&self) -> FormatWidths {
-        self.source.format().widths()
-    }
-
-    fn message_body<'m>(
-        &self,
-        (message, body): (&HeaderMessage, BorrowedBody<'m>),
-    ) -> Result<ResolvedBody<'m>, Error> {
-        if !message.flags.is_shared() {
-            return Ok(ResolvedBody::Inline(body));
-        }
-        let reference = body.decode::<SharedMessageRef>(self.format_widths())?;
-        let resolved = SourceResolver::with_resident(
-            self.source.physical_view(),
-            self.access_mode,
-            self.sohm_table,
-        )?
-        .resolve(reference.value(), message.msg_type)?;
-        Ok(ResolvedBody::Shared(resolved))
     }
 }
 

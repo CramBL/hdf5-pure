@@ -37,8 +37,8 @@ fn repack_preserves_an_unallocated_unknown_filter(
     assert_eq!(dataset.chunks().unwrap(), []);
     assert_eq!(dataset.shape().unwrap(), [17]);
     assert_eq!(dataset.chunk_shape().unwrap(), Some(vec![8]));
-    let pipeline_source = dataset.filter_pipeline_source().unwrap();
-    let (_, body) = pipeline_source.read().unwrap().unwrap();
+    let (state, shared_body) = dataset.filter_pipeline_source().unwrap();
+    let (_, body) = state.filter_pipeline(shared_body).unwrap().unwrap();
     assert_eq!(body.as_bytes(), pipeline);
     assert_eq!(dataset.read::<f64>().unwrap(), vec![0.0; 17]);
 }
@@ -67,11 +67,11 @@ fn repack_rejects_an_unallocated_contiguous_filter(#[case] optional: bool) {
         },
     );
     let dataset = source.dataset("d").unwrap();
-    let pipeline_source = dataset.filter_pipeline_source().unwrap();
-    let (_, body) = pipeline_source.read().unwrap().unwrap();
+    let (state, shared_body) = dataset.filter_pipeline_source().unwrap();
+    let (_, body) = state.filter_pipeline(shared_body).unwrap().unwrap();
     assert_eq!(body.as_bytes(), pipeline);
     drop(body);
-    drop(pipeline_source);
+    drop(state);
     drop(dataset);
     drop(source);
     let dir = tempfile::tempdir().unwrap();

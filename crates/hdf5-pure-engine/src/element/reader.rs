@@ -212,10 +212,11 @@ impl Dataset {
     /// assert_eq!(file.dataset("without").unwrap().fill_value::<f64>().unwrap(), None);
     /// ```
     pub fn fill_value<T: H5Element>(&self) -> Result<Option<T>, Error> {
-        let Some(bytes) = self.defined_fill_bytes()? else {
+        let Some((bytes, datatype)) = self.defined_fill_value()? else {
             return Ok(None);
         };
-        let dt = self.datatype()?;
-        Ok(Some(<T as StoredElement>::decode_scalar(&bytes, &dt)?))
+        Ok(Some(<T as StoredElement>::decode_scalar(
+            &bytes, &datatype,
+        )?))
     }
 }

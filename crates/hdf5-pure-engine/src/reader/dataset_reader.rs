@@ -8,7 +8,6 @@ use hdf5_pure_core::__private::DataspaceExt;
 use hdf5_pure_core::__private::ElementCount;
 use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::Datatype;
-use hdf5_pure_core::MessageType;
 use hdf5_pure_core::VlenStringReadOptions;
 use hdf5_pure_data::__private::FillPattern;
 use hdf5_pure_data::__private::RawReadSpec;
@@ -24,7 +23,6 @@ use hdf5_pure_format::__private::VariableLengthDescriptor;
 use hdf5_pure_metadata::__private::global_heap;
 use hdf5_pure_metadata::__private::global_heap::GlobalHeapPayload;
 
-use super::header_messages::HeaderMessages;
 use super::read_section::ReadSection;
 use super::sync::Shared;
 use super::{Dataset, DatasetState};
@@ -83,15 +81,17 @@ impl<'a> DatasetReader<'a> {
     pub(super) fn datatype(&self) -> Result<Datatype, Error> {
         match &self.record {
             DatasetRecord::Staged(meta) => Ok(meta.datatype.clone()),
-            DatasetRecord::Stored(state) => {
-                Ok(self.section.datatype(&state.header)?.into_datatype())
-            }
+            DatasetRecord::Stored(state) => Ok(self
+                .section
+                .messages(&state.header)
+                .datatype()?
+                .into_datatype()),
         }
     }
 
     /// Parses the stored dataspace, or returns [`Error::NotCommitted`] for a staged dataset.
     pub(crate) fn dataspace(&self) -> Result<Dataspace, Error> {
-        self.section.dataspace(self.header()?)
+        self.section.messages(self.header()?).dataspace()
     }
 
     /// Parses every header message an element read needs.
@@ -107,19 +107,16 @@ impl<'a> DatasetReader<'a> {
         datatype: Datatype,
         dataspace: Dataspace,
     ) -> Result<PreparedRead, Error> {
-        let header = self.header()?;
-        if header.has_message(MessageType::EXTERNAL_DATA_FILES) {
+        let messages = self.section.messages(self.header()?);
+        if messages.has_external_storage() {
             return Err(FormatError::UnsupportedExternalStorage.into());
         }
-        let layout = self.section.data_layout(header)?;
-        let pipeline = self
-            .section
-            .filter_pipeline(header)?
-            .map(|(pipeline, _)| pipeline);
+        let layout = messages.data_layout()?;
+        let pipeline = messages.filter_pipeline()?.map(|(pipeline, _)| pipeline);
         let widths = self.section.format_widths();
         let element_size =
             hdf5_pure_format::__private::stored_element_size_usize(&datatype, widths.offsets)?;
-        let fill_value = match self.section.fill_value(header) {
+        let fill_value = match messages.fill_value() {
             Err(error) if error.is_checksum_mismatch() && !self.section.is_last_attempt() => {
                 return Err(error);
             }

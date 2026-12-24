@@ -743,8 +743,8 @@ fn emit_dataset(
     let datatype = ds.datatype()?;
     let dataspace = ds.dataspace()?;
     let layout = ds.data_layout()?;
-    let pipeline_source = ds.filter_pipeline_source()?;
-    let (pipeline, retained_pipeline) = pipeline_source.read()?.unzip();
+    let (state, shared_body) = ds.filter_pipeline_source()?;
+    let (pipeline, retained_pipeline) = state.filter_pipeline(shared_body)?.unzip();
 
     check_datatype(&datatype, &format!("dataset {path}"))?;
     check_layout(&layout, path)?;

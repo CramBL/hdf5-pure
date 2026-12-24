@@ -42,23 +42,32 @@ pub(super) fn write_shared_fill_value(path: &Path) {
         .with_data(&[1i32])
         .with_fill_value(7i32);
     let mut bytes = builder.finish().unwrap();
-    let file = File::from_bytes(bytes.clone()).unwrap();
+    share_message(&mut bytes, WireType::FILL_VALUE, "values", "defaults");
+    std::fs::write(path, bytes).unwrap();
+}
+
+pub(super) fn share_message(
+    bytes: &mut [u8],
+    message_type: WireType,
+    dataset_name: &str,
+    owner_name: &str,
+) {
+    let file = File::from_bytes(bytes.to_vec()).unwrap();
     let address_of = |name| file.dataset(name).unwrap().header_address().unwrap();
     let message = Message::new(
-        WireType::FILL_VALUE,
+        message_type,
         &Reference::ObjectHeader {
             version: 3,
             ref_type: shared_message::COMMITTED,
-            address: address_of("defaults"),
+            address: address_of(owner_name),
         }
         .build(Widths::EIGHT),
     )
     .with_flags(object_header::MessageFlags::SHARED);
     v2::replace_record(
-        &mut bytes,
-        address_of("values") as usize,
-        WireType::FILL_VALUE,
+        bytes,
+        address_of(dataset_name) as usize,
+        message_type,
         message,
     );
-    std::fs::write(path, bytes).unwrap();
 }
