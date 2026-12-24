@@ -233,7 +233,7 @@ fn rejects_empty_nonnumeric_reads(
                 panic!("expected TypeMismatch, got {error:?}");
             };
             assert_eq!(expected, "numeric");
-            assert_eq!(actual, "String");
+            assert_eq!(actual, "string");
         };
     }
     assert_type_mismatch!(i8);

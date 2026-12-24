@@ -199,7 +199,7 @@ fn type_mismatch_f64_on_string() {
         err,
         FormatError::TypeMismatch {
             expected: "numeric",
-            actual: "String"
+            actual: "string"
         }
     );
 }
@@ -265,8 +265,8 @@ fn string_type_mismatch_on_read_as_strings() {
     assert_eq!(
         err,
         FormatError::TypeMismatch {
-            expected: "String",
-            actual: "FixedPoint"
+            expected: "string",
+            actual: "fixed-point"
         }
     );
 }

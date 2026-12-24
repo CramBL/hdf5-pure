@@ -110,7 +110,7 @@ impl fmt::Debug for DatatypeMemberName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.as_str() {
             Ok(name) => fmt::Debug::fmt(name, f),
-            Err(_) => write!(f, "b{}", QuotedBytes(self.as_bytes())),
+            Err(_) => fmt::Display::fmt(&QuotedBytes(self.as_bytes()), f),
         }
     }
 }

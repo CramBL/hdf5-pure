@@ -773,7 +773,7 @@ fn numeric_mismatch(err: Error) {
         panic!("{err:?}");
     };
     assert_eq!(*expected, "numeric");
-    assert_eq!(*actual, "Complex");
+    assert_eq!(*actual, "complex");
 }
 
 fn assert_attribute_bytes(file: &File, image: &[u8], expected: &Datatype, raw: &[u8]) {

@@ -67,7 +67,7 @@ impl<'a> CheckedNodeEncoding<'a> {
                     ));
                 }
                 total = total.checked_add(child_total).ok_or_else(|| {
-                    FormatError::Internal("planned B-tree subtree count exceeds u64::MAX".into())
+                    FormatError::Internal("planned B-tree subtree count exceeds u64".into())
                 })?;
             }
             subtree_total[index] = total;
@@ -77,10 +77,9 @@ impl<'a> CheckedNodeEncoding<'a> {
                 "planned B-tree subtree count differs from the declared total".into(),
             ));
         }
-        let root_records = u16::try_from(
-            plan.nodes().last().map_or(0, |root| root.records().len()),
-        )
-        .map_err(|_error| FormatError::Internal("B-tree root count exceeds u16::MAX".into()))?;
+        let root_records =
+            u16::try_from(plan.nodes().last().map_or(0, |root| root.records().len()))
+                .map_err(|_error| FormatError::Internal("B-tree root count exceeds u16".into()))?;
         Ok(Self {
             plan,
             node_size,

@@ -273,7 +273,7 @@ pub(super) fn damage(original: &[u8], damage: Damage) -> (Vec<u8>, FormatError) 
     let malformed = FormatError::InvalidFreeSpaceManager;
     let expected = match damage {
         Damage::HeaderSignature => {
-            malformed("the header signature is b\"\\x00SHD\", not b\"FSHD\"".into())
+            malformed("the header signature is \"\\x00SHD\", not \"FSHD\"".into())
         }
         Damage::HeaderVersion | Damage::ListVersion => FormatError::UnsupportedVersion(1),
         Damage::HeaderClient => {
@@ -319,7 +319,7 @@ pub(super) fn damage(original: &[u8], damage: Damage) -> (Vec<u8>, FormatError) 
             ))
         }
         Damage::ListSignature => {
-            malformed("the section list signature is b\"\\x00SSE\", not b\"FSSE\"".into())
+            malformed("the section list signature is \"\\x00SSE\", not \"FSSE\"".into())
         }
         Damage::ListOwner => malformed(format!(
             "the section list belongs to the header at 0, not to the header at {}",

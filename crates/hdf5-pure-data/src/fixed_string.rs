@@ -46,7 +46,7 @@ pub fn read_as_strings(src: &[u8], datatype: &Datatype) -> Result<Vec<String>, F
             Ok(result)
         }
         _ => Err(FormatError::TypeMismatch {
-            expected: "String",
+            expected: "string",
             actual: numeric::datatype_class_name(datatype),
         }),
     }
@@ -153,8 +153,8 @@ mod tests {
         assert_eq!(
             super::read_as_strings(&[0; 4], &datatype).unwrap_err(),
             FormatError::TypeMismatch {
-                expected: "String",
-                actual: "FixedPoint",
+                expected: "string",
+                actual: "fixed-point",
             }
         );
     }

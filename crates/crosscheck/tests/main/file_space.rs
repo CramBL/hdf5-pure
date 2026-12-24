@@ -3319,7 +3319,7 @@ fn an_editor_never_frees_the_live_bytes_a_libhdf5_header_points_to_as_its_sectio
     assert_eq!(
         *message,
         format!(
-            "the section list signature is b\"{}\", not b\"FSSE\"",
+            "the section list signature is \"{}\", not \"FSSE\"",
             1i32.to_ne_bytes().escape_ascii()
         )
     );

@@ -140,7 +140,7 @@ impl<'a> ObjectHeaderV1ContinuationChunk<'a> {
             .and_then(|total| total.checked_add(usize::from(next.is_some())))
             .ok_or(FormatError::ValueTooLargeForRepresentation {
                 value: u64::MAX,
-                target: "version 1 object header message count",
+                target: "the version 1 object header message count",
             })?;
         let count_u16 = encode::checked_message_count(raw_count)?;
         let message_count = NonZeroU16::new(count_u16).ok_or_else(|| {

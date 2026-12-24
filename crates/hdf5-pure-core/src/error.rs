@@ -9,6 +9,7 @@ use core::num::NonZeroUsize;
 use core::ops::Bound;
 use core::str::Utf8Error;
 
+use crate::display::QuotedBytes;
 use crate::{
     Datatype, DatatypeByteOrder, DatatypeMemberName, FileSpacePageSize, FilterId,
     FloatingPointField, FloatingPointLayout, NumericDatatypeProperty,
@@ -2480,10 +2481,16 @@ impl fmt::Display for FormatError {
                 rank,
                 dimensions,
                 maximum_dimensions,
-            } => write!(
-                f,
-                "dataspace of rank {rank} has {dimensions} dimensions and maximum dimension count {maximum_dimensions:?}"
-            ),
+            } => {
+                write!(
+                    f,
+                    "dataspace of rank {rank} has {dimensions} dimensions and "
+                )?;
+                match maximum_dimensions {
+                    Some(count) => write!(f, "{count} maximum dimensions"),
+                    None => f.write_str("no maximum dimensions"),
+                }
+            }
             Self::InvalidDataspaceRank { space_type, rank } => {
                 write!(f, "invalid rank {rank} for dataspace type {space_type}")
             }
@@ -2649,7 +2656,7 @@ impl fmt::Display for FormatError {
                 )
             }
             Self::PathNotFound(p) => {
-                write!(f, "path not found: {p}")
+                write!(f, "path not found: {p:?}")
             }
             Self::InvalidLinkVersion(v) => {
                 write!(f, "invalid link message version: {v}")
@@ -2683,7 +2690,7 @@ impl fmt::Display for FormatError {
                 write!(f, "reserved bits in Link flags: {flags:#04x}")
             }
             Self::InvalidLinkNameBytes(name) => {
-                write!(f, "invalid link name bytes: {name:?}")
+                write!(f, "invalid link name bytes: {}", QuotedBytes(name))
             }
             Self::InvalidLinkTarget => {
                 write!(f, "symbolic link target is empty or contains a null byte")
@@ -2893,8 +2900,8 @@ impl fmt::Display for FormatError {
             Self::UnsupportedExternalStorage => {
                 write!(
                     f,
-                    "dataset stores its elements in external files (H5Pset_external), \
-                     which this reader does not follow"
+                    "dataset stores its elements in external files, which this reader does not \
+                     follow"
                 )
             }
             Self::InvalidAttributeVersion(v) => {
@@ -3274,7 +3281,7 @@ impl fmt::Display for FormatError {
             }
             Self::InvalidFilterId { id } => write!(f, "reserved filter identifier {id}"),
             Self::InvalidCustomFilterId { id } => {
-                write!(f, "filter identifier {id} has a named variant")
+                write!(f, "filter identifier {id} belongs to a known filter")
             }
             Self::InvalidFilterParameterCount {
                 filter_id,
@@ -3314,7 +3321,7 @@ impl fmt::Display for FormatError {
                 write!(f, "invalid shuffle element size {size}")
             }
             Self::InvalidFilterName { filter_id, reason } => {
-                write!(f, "invalid name for filter {filter_id}: {reason:?}")
+                write!(f, "invalid name for filter {filter_id}: {reason}")
             }
             Self::InvalidFilterPipelineField {
                 field,
@@ -3323,7 +3330,7 @@ impl fmt::Display for FormatError {
             } => {
                 write!(
                     f,
-                    "filter pipeline {field:?} is {value}, above maximum {maximum}"
+                    "filter pipeline {field} is {value}, above maximum {maximum}"
                 )
             }
             Self::InvalidFilterPipelineReservedBytes(bytes) => {
@@ -3376,7 +3383,7 @@ impl fmt::Display for FormatError {
                 write!(f, "value {value} does not fit in {target} on this platform")
             }
             Self::ValueTooLargeForRepresentation { value, target } => {
-                write!(f, "value {value} does not fit in {target:?}")
+                write!(f, "value {value} does not fit in {target}")
             }
             Self::EofRelocationUnderflow { stored_eof, shift } => {
                 write!(
@@ -3618,7 +3625,8 @@ impl fmt::Display for FormatError {
                 bit_precision,
             } => write!(
                 f,
-                "floating-point {field:?} field at bit {location} with size {size} is outside the significant range at offset {bit_offset} with precision {bit_precision}"
+                "floating-point {} field at bit {location} with size {size} is outside the significant range at offset {bit_offset} with precision {bit_precision}",
+                field.label()
             ),
             Self::OverlappingFloatingPointFields {
                 first,
@@ -3629,7 +3637,9 @@ impl fmt::Display for FormatError {
                 second_size,
             } => write!(
                 f,
-                "floating-point {first:?} field at bit {first_location} with size {first_size} overlaps {second:?} field at bit {second_location} with size {second_size}"
+                "floating-point {} field at bit {first_location} with size {first_size} overlaps {} field at bit {second_location} with size {second_size}",
+                first.label(),
+                second.label()
             ),
             Self::InvalidMantissaNormalization(value) => {
                 write!(f, "invalid floating-point mantissa normalization {value}")
@@ -3649,7 +3659,17 @@ impl fmt::Display for FormatError {
             ),
             Self::UnsupportedFloatingPointLayout { size, layout } => write!(
                 f,
-                "unsupported {size}-byte floating-point layout: {layout:?}"
+                "unsupported {size}-byte floating-point layout: {} bits at offset {}, sign at bit {}, \
+                 exponent at bits {}..{} with bias {}, mantissa at bits {}..{}, {}",
+                layout.bit_precision(),
+                layout.bit_offset(),
+                layout.sign_location(),
+                layout.exponent_location(),
+                u16::from(layout.exponent_location()) + u16::from(layout.exponent_size()),
+                layout.exponent_bias(),
+                layout.mantissa_location(),
+                u16::from(layout.mantissa_location()) + u16::from(layout.mantissa_size()),
+                layout.mantissa_normalization().label()
             ),
             Self::UnsupportedVaxByteOrder => {
                 write!(f, "numeric decoding does not support VAX byte order")

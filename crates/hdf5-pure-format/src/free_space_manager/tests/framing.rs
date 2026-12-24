@@ -344,7 +344,7 @@ fn section_list_region_rejects_insufficient_bytes(#[case] start: u64, #[case] le
 }
 
 #[rstest]
-#[case::signature(0, vec![b'X'], "the section list signature is b\"XSSE\", not b\"FSSE\"")]
+#[case::signature(0, vec![b'X'], "the section list signature is \"XSSE\", not \"FSSE\"")]
 #[case::backlink(5, 736u64.to_le_bytes().to_vec(), "the section list belongs to the header at 736, not to the header at 619")]
 #[case::undefined_backlink(5, u64::MAX.to_le_bytes().to_vec(), "the section list belongs to the header at 18446744073709551615, not to the header at 619")]
 fn section_list_region_rejects_invalid_framing(

@@ -360,7 +360,7 @@ pub fn enumerate_chunks(
     dataspace: &Dataspace,
     widths: FormatWidths,
 ) -> Result<Vec<ChunkInfo>, FormatError> {
-    let chunked = ChunkedLayout::parse(layout, "enumerate_chunks")?;
+    let chunked = ChunkedLayout::parse(layout)?;
     let elem_size = ChunkDimensions::parse(chunked.chunk_dimensions())?.nonzero_element_size()?;
     collect_chunks_for_layout(
         source,
@@ -395,7 +395,7 @@ pub fn collect_chunked_storage_spans(
     dataspace: &Dataspace,
     widths: FormatWidths,
 ) -> Result<ChunkedStorageSpans, FormatError> {
-    let chunked = ChunkedLayout::parse(layout, "collect_chunked_storage_spans")?;
+    let chunked = ChunkedLayout::parse(layout)?;
     let chunk_index = chunked.index();
     let chunk_dimensions = chunked.chunk_dimensions();
     // An undefined index address means no storage is allocated yet.
@@ -460,7 +460,7 @@ pub fn chunk_index_spans(
     layout: &DataLayout,
     widths: FormatWidths,
 ) -> Result<Vec<AddressRange<RelativeAddress>>, FormatError> {
-    let chunked = ChunkedLayout::parse(layout, "chunk_index_spans")?;
+    let chunked = ChunkedLayout::parse(layout)?;
     collect_chunk_index_spans(
         source,
         chunked.index(),
