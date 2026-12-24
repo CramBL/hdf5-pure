@@ -15,12 +15,13 @@ WASM_TEST := "hdf5-pure-wasm-test"
 # The cross-target tests need `cross` and Docker, and the wasm32 tests a `wasm-bindgen-test-runner`, so they are not run here.
 default: check-no-std check-wasm check-bare-metal clippy-32bit cast-gate
 
-# The portable crates on the host without defaults, the facade with `deflate` and its MAT features, and `hdf5-pure-mat` with its `no_std` features.
+# The portable crates on the host without defaults, the facade with `deflate` and its MAT features, `hdf5-pure-mat` with its `no_std` features, and Clippy over the `no_std` allocation tests.
 check-no-std:
     cargo check --locked {{ PORTABLE }} --no-default-features
     cargo check --locked -p hdf5-pure --no-default-features --features deflate
     cargo check --locked -p hdf5-pure --no-default-features --features deflate,mat,serde,num-complex
     cargo check --locked -p hdf5-pure-mat --no-default-features --features deflate,serde,num-complex
+    cargo clippy --locked -p hdf5-pure-no-std-test --test no_std_allocation_bounds -- -D warnings
 
 # The portable crates without defaults, the facade with `deflate` or defaults (with and without its MAT features), `hdf5-pure-mat` with its `no_std` features, and Clippy over the wasm32 tests.
 check-wasm:

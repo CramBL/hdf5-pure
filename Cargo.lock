@@ -670,6 +670,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "hdf5-pure-no-std-test"
+version = "0.0.0"
+dependencies = [
+ "hdf5-pure",
+ "hdf5-pure-filter",
+ "hdf5-pure-io",
+ "heapscope",
+ "rstest",
+ "test-util",
+]
+
+[[package]]
 name = "hdf5-pure-space"
 version = "0.49.0-rc.1"
 dependencies = [
