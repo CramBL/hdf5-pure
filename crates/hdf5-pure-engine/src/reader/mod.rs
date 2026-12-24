@@ -523,9 +523,9 @@ impl Source for SourceView<'_> {
 /// - The chunk cache (`H5Pset_cache`) is the file-wide default for datasets
 ///   opened from any backend, overridable per dataset with
 ///   [`DatasetAccessProperties`].
-/// - The locking policy (`H5Pset_file_locking`) applies to the read-write opens and to
-///   `File::create_with_options`. Readers and the SWMR writer run without a lock by design, so
-///   they ignore it.
+/// - The locking policy (`H5Pset_file_locking`) applies to `File::open_with_options`,
+///   `File::open_rw_with_options`, and `File::create_with_options`. Its default differs between
+///   them, see [`with_locking`](Self::with_locking). The SWMR reader and writer run without a lock.
 /// - The write-mark policy applies to the read-only opens, and has no C
 ///   counterpart: `H5Fopen` refuses a file marked open for write with no
 ///   override, where [`with_write_mark_policy`](Self::with_write_mark_policy)
@@ -542,14 +542,14 @@ impl Source for SourceView<'_> {
 ///
 /// | HDF5 property / driver | `hdf5-pure` | Status | Behavior |
 /// |---|---|---|---|
-/// | `H5Fopen(RDONLY)`, default sec2 | `File::open` / `open_with_options` | **Genuine (read-only, bounded)** | Positioned, on-demand metadata and chunk reads without a lock, keeping peak memory near one chunk. |
+/// | `H5Fopen(RDONLY)`, default sec2 | `File::open` / `open_with_options` | **Genuine (read-only, bounded)** | Positioned, on-demand metadata and chunk reads under a shared OS lock, keeping peak memory near one chunk. |
 /// | user-supplied read driver (cf. `H5Pset_driver`) | [`File::from_source`](crate::File::from_source) / [`from_source_with_options`](crate::File::from_source_with_options), over the [`Source`] trait | **Genuine (read-only, bounded)** | The same on-demand reads over bytes that are not a path: an object store addressed by range request, or a sandboxed guest handed byte ranges by its host. A read that comes back short is rejected. |
 /// | `H5Pset_fapl_core` / `H5Pset_file_image` | [`File::from_bytes`](crate::File::from_bytes) / [`FileBuilder::finish`](crate::FileBuilder::finish) | **Genuine** | Read an in-memory file image, or build one into a `Vec<u8>`. |
 /// | `H5Fopen(RDWR)` | `File::open_rw` / `open_rw_with_options` | **Genuine (read-write)** | Reads, appends, and staged edits with [`commit`](crate::File::commit). Uses bounded positioned I/O for every file supported for editing, including files with a pre-v2 superblock, a userblock, or non-persistent PAGE allocation. Non-persistent PAGE commits place new allocations in fresh typed pages without reusing or reclaiming old space. |
 /// | `H5F_ACC_SWMR_READ` / `H5F_ACC_SWMR_WRITE` | `File::open_swmr` / `open_swmr_writer` (`*_with_options`) | **Genuine** | No OS lock. The reader uses positioned I/O without buffering the whole file, refreshes the file length and superblock on demand, and applies configured metadata caches. The writer uses bounded positioned I/O, applies configured metadata caches, raises the superblock SWMR-write flag (a v3 superblock is required, as in the C library), and appends alone. |
 /// | superblock status flags (`h5clear --status`) | checked by `File::open`, [`from_source`](crate::File::from_source), `open_rw`, `open_swmr`, and `open_swmr_writer`, and cleared by `File::clear_status_flags` | **Genuine** | Rejects a file marked as open for writing with [`Error::FileMarkedInUse`], as `H5Fopen` does. `File::open_swmr` follows a SWMR-marked file and rejects a half-set mark. Applies to version-3 superblocks only, matching libhdf5. [`File::from_bytes`](crate::File::from_bytes) and `mat::from_file` skip this check because they parse an in-memory buffer. |
-/// | no C counterpart | [`with_write_mark_policy`](Self::with_write_mark_policy), [`WriteMarkPolicy`] | **Behavioral** | Whether a read-only open proceeds past a file marked open for write with write-access bit 0 set and SWMR-write bit 2 clear, which `File::open_swmr` rejects. `AllowSnapshot` accepts write-access alone and rejects files with SWMR-write set. The caller must ensure the writer has flushed ([`File::sync`](crate::File::sync) or a clean close). The snapshot open does not check this. It admits nothing else: a SWMR pair belongs to `File::open_swmr`, and `File::open_rw` and `File::open_swmr_writer` are rejected whatever it says. The default `Refuse` is what `H5Fopen` does (`H5F_open` in `H5Fint.c`, HDF5 2.2.0), and `H5Fopen` offers no override at all: `h5clear` is its one way through, and it edits the file. |
-/// | `H5Pset_file_locking` + `HDF5_USE_FILE_LOCKING` | [`with_locking`](Self::with_locking), [`FileLocking`] | **Genuine** | Exclusive non-blocking advisory lock on read-write opens and on `File::create_with_options`, returning [`Error::FileLocked`] if another process, or a handle still open in this one, holds a lock. The environment-variable override recognizes the same values as the C library. Readers and the SWMR writer run without a lock by design and ignore the setting. |
+/// | no C counterpart | [`with_write_mark_policy`](Self::with_write_mark_policy), [`WriteMarkPolicy`] | **Behavioral** | Whether a read-only open proceeds past a file marked open for write with write-access bit 0 set and SWMR-write bit 2 clear, which `File::open_swmr` rejects. `AllowSnapshot` accepts write-access alone and rejects files with SWMR-write set. The caller must ensure the writer has flushed ([`File::sync`](crate::File::sync) or a clean close). The snapshot open does not check this. It skips locking unless [`with_locking`](Self::with_locking) or `HDF5_USE_FILE_LOCKING` sets a policy. It admits no other mark: a SWMR pair belongs to `File::open_swmr`, and `File::open_rw` and `File::open_swmr_writer` are rejected whatever it says. The default `Refuse` is what `H5Fopen` does (`H5F_open` in `H5Fint.c`, HDF5 2.2.0), and `H5Fopen` offers no override at all: `h5clear` is its one way through, and it edits the file. |
+/// | `H5Pset_file_locking` + `HDF5_USE_FILE_LOCKING` | [`with_locking`](Self::with_locking), [`FileLocking`] | **Genuine** | A non-blocking advisory lock, shared on `File::open` and exclusive on read-write opens and on `File::create_with_options`, returning [`Error::FileLocked`] if another process, or a handle still open in this one, holds a conflicting lock. Without `with_locking`, writable opens use `Enabled`, `File::open` uses `BestEffort`, and an `AllowSnapshot` open skips locking. The environment-variable override recognizes the same values as the C library. The SWMR reader and writer run without a lock and ignore the setting. |
 /// | `H5Fget_libver_bounds` (read) | [`File::libver_bound`](crate::File::libver_bound) | **Read-only** | Reports the low library-version bound the superblock version implies. |
 /// | `H5Pset_cache` (`rdcc`) / `H5Pset_chunk_cache` (`dapl`) | [`with_chunk_cache`](Self::with_chunk_cache), [`DatasetAccessProperties::with_chunk_cache`](crate::DatasetAccessProperties::with_chunk_cache) | **Genuine (all backends)** | A cache of decompressed chunks and parsed indexes, 1 MiB in 16 slots by default. `rdcc_nslots` and `rdcc_nbytes` map directly. There is no write coalescing, since a mutation clears the cache, and no `rdcc_w0`, for the reason below. [`Dataset::chunk_cache_stats`](crate::Dataset::chunk_cache_stats) reports what it did. |
 /// | `H5Pset_mdc_config` | [`with_metadata_cache`](Self::with_metadata_cache), [`MetadataCacheConfig`] | **Behavioral (partial)** | A byte budget for a metadata-read LRU on positioned, custom-source, SWMR reader, SWMR writer, and read-write opens, off by default. [`File::metadata_cache_stats`](crate::File::metadata_cache_stats) reports what it did (`H5Fget_mdc_hit_rate` and `H5Fget_mdc_size`) and [`File::reset_metadata_cache_stats`](crate::File::reset_metadata_cache_stats) clears the counters (`H5Freset_mdc_hit_rate_stats`). Of `H5AC_cache_config_t` this is `max_size`, and [the metadata cache](#the-metadata-cache-h5pset_mdc_config) below covers what the other 29 fields would mean here. |
@@ -631,7 +631,7 @@ impl Source for SourceView<'_> {
 pub struct FileAccessProperties {
     metadata_cache: MetadataCacheConfig,
     chunk_cache: ChunkCacheConfig,
-    locking: FileLocking,
+    locking: Option<FileLocking>,
     libver_bounds: Option<(LibVer, LibVer)>,
     sync_policy: SyncPolicy,
     page_buffer_size: usize,
@@ -647,7 +647,7 @@ impl FileAccessProperties {
         Self {
             metadata_cache: MetadataCacheConfig::disabled(),
             chunk_cache: ChunkCacheConfig::new(),
-            locking: FileLocking::Enabled,
+            locking: None,
             libver_bounds: None,
             sync_policy: SyncPolicy::Always,
             page_buffer_size: 0,
@@ -671,20 +671,25 @@ impl FileAccessProperties {
         self
     }
 
-    /// Set the OS advisory file-locking policy for the read-write opens and for
-    /// `File::create_with_options`.
+    /// Sets the OS advisory file-locking policy of `File::open_with_options`,
+    /// `File::open_rw_with_options`, and `File::create_with_options`.
     ///
-    /// Defaults to [`FileLocking::Enabled`]. Use [`FileLocking::Disabled`] only
-    /// when an external mechanism already guarantees single-writer access, or
-    /// [`FileLocking::BestEffort`] on a filesystem (such as some network mounts)
-    /// where the OS lock is unavailable. Setting `HDF5_USE_FILE_LOCKING` in the
-    /// environment overrides this, as in the C library.
+    /// Without this call, `File::open_rw_with_options` and `File::create_with_options` use
+    /// [`FileLocking::Enabled`], and `File::open_with_options` uses [`FileLocking::BestEffort`], or
+    /// skips locking under [`WriteMarkPolicy::AllowSnapshot`]. A policy set here applies to readers
+    /// and writers alike, so under [`FileLocking::Enabled`] a read-only open fails on a filesystem
+    /// without locks.
     ///
-    /// Readers and `File::open_swmr_writer` skip locking by design and ignore
-    /// this.
+    /// Use [`FileLocking::Disabled`] only when an external mechanism already keeps each writer
+    /// apart from readers and other writers, or [`FileLocking::BestEffort`] on a filesystem (such
+    /// as some network mounts) where the OS lock is unavailable. Setting `HDF5_USE_FILE_LOCKING` in
+    /// the environment overrides this, as in the C library.
+    ///
+    /// `File::open_swmr_with_options`, `File::open_swmr_writer_with_options`, and
+    /// [`File::from_source_with_options`] run without a lock and ignore this.
     #[doc(alias = "H5Pset_file_locking")]
     pub const fn with_locking(mut self, locking: FileLocking) -> Self {
-        self.locking = locking;
+        self.locking = Some(locking);
         self
     }
 
@@ -857,9 +862,7 @@ impl FileAccessProperties {
     ///   appends, which a snapshot cannot;
     /// - `File::open_rw` and `File::open_swmr_writer`, which are rejected
     ///   whatever this says. A second writer must not join a file a writer
-    ///   already holds;
-    /// - the OS advisory lock, a separate guard with its own policy
-    ///   ([`with_locking`](Self::with_locking)).
+    ///   already holds.
     ///
     /// A file left marked by a writer that *crashed* is a different question,
     /// and this is not the answer to it: it reads such a file as willingly as a
@@ -870,6 +873,14 @@ impl FileAccessProperties {
     /// libhdf5 offers no counterpart: `H5Fopen` rejects the byte with no
     /// override, and `h5clear` is its only way through. This is the narrower one,
     /// since it changes nothing on disk.
+    ///
+    /// # Locking
+    ///
+    /// Under [`WriteMarkPolicy::AllowSnapshot`], `File::open_with_options` skips locking unless
+    /// [`with_locking`](Self::with_locking) or `HDF5_USE_FILE_LOCKING` sets a policy, because the
+    /// writer of a marked file can hold its exclusive lock. `File::open_rw` can then change an
+    /// unmarked file while such a reader has it open. A reader that does take the shared lock
+    /// returns [`Error::FileLocked`] while a writer holds the exclusive one.
     pub const fn with_write_mark_policy(mut self, policy: WriteMarkPolicy) -> Self {
         self.write_mark_policy = policy;
         self
@@ -925,9 +936,16 @@ impl FileAccessProperties {
         self.chunk_cache
     }
 
-    /// Return the configured file-locking policy.
+    /// Returns the policy set with [`with_locking`](Self::with_locking), or
+    /// [`FileLocking::Enabled`] if none was set.
+    ///
+    /// `File::open_with_options` without a set policy uses [`FileLocking::BestEffort`], or no lock
+    /// under [`WriteMarkPolicy::AllowSnapshot`].
     pub const fn locking(&self) -> FileLocking {
-        self.locking
+        match self.locking {
+            Some(locking) => locking,
+            None => FileLocking::Enabled,
+        }
     }
 
     /// Return the configured `fsync` policy.
@@ -949,6 +967,15 @@ impl FileAccessProperties {
     /// Returns the configured policy for persisted free-space recovery during writable opening.
     pub const fn persisted_free_space_policy(&self) -> PersistedFreeSpacePolicy {
         self.persisted_free_space_policy
+    }
+
+    #[cfg(feature = "fs")]
+    fn read_locking(&self) -> FileLocking {
+        self.locking.unwrap_or(match self.write_mark_policy {
+            WriteMarkPolicy::Refuse => FileLocking::BestEffort,
+            // The writer of a marked file can hold its exclusive lock.
+            WriteMarkPolicy::AllowSnapshot => FileLocking::Disabled,
+        })
     }
 }
 
@@ -2310,7 +2337,7 @@ impl File {
         self.with_edit_session(Change::Nothing, |session| session.force_sync())
     }
 
-    /// Commits any staged edits and seals this file. The exclusive OS lock is
+    /// Commits any staged edits and seals this file. The OS lock is
     /// released once the last handle derived from this file is also dropped.
     /// Dropping every handle without calling `close` discards the staged edits
     /// instead.

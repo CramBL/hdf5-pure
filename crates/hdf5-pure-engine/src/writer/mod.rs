@@ -490,7 +490,8 @@ impl FileBuilder {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::FileLocked`] if another handle holds a conflicting lock on `path`,
+    /// Returns [`Error::FileLocked`] if another handle holds a conflicting lock on `path`, such as
+    /// the shared lock of [`File::open`](crate::File::open),
     /// [`Error::Io`] for other storage errors, or [`Error::Format`] if the settings or data are
     /// invalid, including [`FormatError::DuplicateLinkName`] for duplicate link names within a
     /// group and [`FormatError::DatasetRawDataDatatypeUnsupported`] for raw bytes of a datatype

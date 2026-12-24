@@ -167,6 +167,7 @@ fn clear_status_flags_clears_marks_from_libhdf5_writers(
         file.dataset("d").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3, 4]
     );
+    drop(file);
     assert_eq!(dataset::read_libhdf5::<i32>(&path, "d"), vec![1, 2, 3, 4]);
     let cleared = std::fs::read(&path).unwrap();
     File::clear_status_flags(&path).unwrap();

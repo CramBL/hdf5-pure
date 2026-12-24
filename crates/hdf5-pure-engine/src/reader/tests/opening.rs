@@ -247,6 +247,62 @@ fn a_complete_source_open_reads_the_extension_once(
     prior.close().unwrap();
 }
 
+#[rstest]
+#[case::unset(
+    FileAccessProperties::new(),
+    FileLocking::Enabled,
+    FileLocking::BestEffort
+)]
+#[case::best_effort(
+    FileAccessProperties::new().with_locking(FileLocking::BestEffort),
+    FileLocking::BestEffort,
+    FileLocking::BestEffort
+)]
+#[case::disabled(
+    FileAccessProperties::new().with_locking(FileLocking::Disabled),
+    FileLocking::Disabled,
+    FileLocking::Disabled
+)]
+#[case::enabled(
+    FileAccessProperties::new().with_locking(FileLocking::Enabled),
+    FileLocking::Enabled,
+    FileLocking::Enabled
+)]
+#[case::snapshot_unset(
+    FileAccessProperties::new().with_write_mark_policy(WriteMarkPolicy::AllowSnapshot),
+    FileLocking::Enabled,
+    FileLocking::Disabled
+)]
+#[case::snapshot_best_effort(
+    FileAccessProperties::new()
+        .with_write_mark_policy(WriteMarkPolicy::AllowSnapshot)
+        .with_locking(FileLocking::BestEffort),
+    FileLocking::BestEffort,
+    FileLocking::BestEffort
+)]
+#[case::snapshot_disabled(
+    FileAccessProperties::new()
+        .with_write_mark_policy(WriteMarkPolicy::AllowSnapshot)
+        .with_locking(FileLocking::Disabled),
+    FileLocking::Disabled,
+    FileLocking::Disabled
+)]
+#[case::snapshot_enabled(
+    FileAccessProperties::new()
+        .with_write_mark_policy(WriteMarkPolicy::AllowSnapshot)
+        .with_locking(FileLocking::Enabled),
+    FileLocking::Enabled,
+    FileLocking::Enabled
+)]
+fn access_properties_return_the_locking_policy_of_writers_and_readers(
+    #[case] properties: FileAccessProperties,
+    #[case] writers: FileLocking,
+    #[case] readers: FileLocking,
+) {
+    assert_eq!(properties.locking(), writers);
+    assert_eq!(properties.read_locking(), readers);
+}
+
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 #[rstest]
 fn a_complete_writable_open_reuses_prepared_extension_facts(#[values(1, 8)] chunks: usize) {
@@ -263,7 +319,7 @@ fn a_complete_writable_open_reuses_prepared_extension_facts(#[values(1, 8)] chun
         let mut session = WriteEngine::open_rw(
             &prior_path,
             properties.metadata_cache,
-            properties.locking,
+            properties.locking(),
             properties.persisted_free_space_policy,
         )
         .unwrap();

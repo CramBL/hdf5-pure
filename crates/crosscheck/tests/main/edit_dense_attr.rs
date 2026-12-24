@@ -354,6 +354,7 @@ fn a_variable_length_attribute_survives_a_dense_rebuild() {
         attrs.get("names"),
         Some(&AttrValue::VarLenAsciiCharArray(strings.clone())),
     );
+    drop(f);
 
     // And again, editing the object that now stores it densely: the existing
     // variable-length attribute is read back out of the heap with resolved

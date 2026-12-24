@@ -74,6 +74,30 @@ fn a_locked_destination_is_rejected_and_keeps_its_bytes(#[case] writer: Writer) 
     feature = "serde",
     case::to_file_with_options(Writer::ToFileWithOptions)
 )]
+fn a_destination_open_for_reading_is_rejected_and_keeps_its_bytes(#[case] writer: Writer) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("data.mat");
+    writer.write(&path).unwrap();
+    let before = fs::read(&path).unwrap();
+
+    let reader = File::open(&path).unwrap();
+    let error = writer.write(&path).unwrap_err();
+    let MatError::Hdf5(error @ Hdf5Error::FileLocked(_)) = error else {
+        panic!("expected FileLocked, got {error:?}");
+    };
+    test_util_hdf5::assertion::file_locked(error, &path);
+    drop(reader);
+
+    assert_eq!(fs::read(&path).unwrap(), before);
+}
+
+#[rstest]
+#[case::mat_builder(Writer::MatBuilder)]
+#[cfg_attr(feature = "serde", case::to_file(Writer::ToFile))]
+#[cfg_attr(
+    feature = "serde",
+    case::to_file_with_options(Writer::ToFileWithOptions)
+)]
 fn an_unlocked_destination_is_overwritten_completely(
     #[case] writer: Writer,
     #[values(3, 100_000)] previous_len: usize,

@@ -121,15 +121,18 @@ pub enum Error {
     /// rejected. Reads through surviving handles still work. Re-open the file to
     /// modify it again.
     FileClosed,
-    /// An exclusive OS advisory lock could not be acquired for editing, for writing a whole file,
-    /// or for clearing superblock flags.
+    /// An OS advisory lock could not be acquired, because another handle holds a conflicting one.
     ///
-    /// Another process holds the lock, or a handle still open in this one, such as a
+    /// `File::open` takes a shared lock. Editing, writing a whole file, and clearing superblock
+    /// flags take an exclusive one. Each of those three is rejected while such a reader has the
+    /// file open, and `File::open` is rejected while one of them holds it.
+    ///
+    /// The other handle belongs to another process, or is still open in this one, such as a
     /// [`Dataset`](crate::Dataset) that outlives [`File::close`](crate::File::close). A whole-file
     /// write such as `File::create` or `FileBuilder::write` returns `FileLocked` before it
     /// truncates the file, which stays unchanged. The lock is released once every handle that holds
-    /// it is dropped, or when the holding process exits. Locking can be disabled per editing open
-    /// with [`FileLocking::Disabled`](crate::FileLocking::Disabled) or globally with
+    /// it is dropped, or when the holding process exits. Locking can be disabled per open or
+    /// creation with [`FileLocking::Disabled`](crate::FileLocking::Disabled) or globally with
     /// `HDF5_USE_FILE_LOCKING=FALSE`. The payload describes the lock conflict.
     FileLocked(String),
     /// The superblock status flags mark the file as open for writing.
@@ -637,10 +640,10 @@ impl From<FileError<'_>> for Error {
                 Self::RepackUnsupported(format!("the destination {path:?} is the source file"))
             }
             FileError::WouldBlock(path) => Self::FileLocked(format!(
-                "{}: file is already locked by another process, or by a handle still open in \
-                 this one. If a previous writer crashed, the OS lock is released automatically \
-                 (try again); leftover on-disk status flags can be cleared with \
-                 File::clear_status_flags. Set HDF5_USE_FILE_LOCKING=FALSE or pass \
+                "{}: another process, or a handle still open in this one, holds a conflicting \
+                 lock on the file. The lock is released when that handle is closed or its process \
+                 exits, also after a crash; status flags a crashed writer left behind can be \
+                 cleared with File::clear_status_flags. Set HDF5_USE_FILE_LOCKING=FALSE or pass \
                  FileLocking::Disabled to bypass locking.",
                 path.display(),
             )),
@@ -849,10 +852,11 @@ mod tests {
         };
         assert_eq!(
             message,
-            "sample.h5: file is already locked by another process, or by a handle still open in \
-             this one. If a previous writer crashed, the OS lock is released automatically (try \
-             again); leftover on-disk status flags can be cleared with File::clear_status_flags. \
-             Set HDF5_USE_FILE_LOCKING=FALSE or pass FileLocking::Disabled to bypass locking."
+            "sample.h5: another process, or a handle still open in this one, holds a conflicting \
+             lock on the file. The lock is released when that handle is closed or its process \
+             exits, also after a crash; status flags a crashed writer left behind can be cleared \
+             with File::clear_status_flags. Set HDF5_USE_FILE_LOCKING=FALSE or pass \
+             FileLocking::Disabled to bypass locking."
         );
 
         let mapped = Error::from(FileError::Io(IoError::from_raw_os_error(13)));

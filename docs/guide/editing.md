@@ -2,6 +2,8 @@
 Owned [`Dataset`](crate::Dataset) and [`Group`](crate::Group) handles reach objects by name to add,
 copy, delete, or overwrite them and edit their attributes.
 
+The session holds an exclusive OS lock on the file. [`File::open_rw`](crate::File::open_rw) returns [`Error::FileLocked`](crate::Error::FileLocked) while a [`File::open`](crate::File::open) reader or another editor has the file open, and `File::open` returns it while the session is open. Drop every handle of a reader first, or read through the handles of the session. See [Locking](crate::_guide::reading#locking).
+
 New data, new objects, continuation chunks, and any relocated undersized headers are allocated
 according to the file-space strategy. On every staged commit, [`File::commit`](crate::File::commit)
 updates version 1 and version 2 object headers whose chunk 0 is large enough for an Object
@@ -322,7 +324,7 @@ Such a handle *addresses* the object: it cannot read bytes the file has yet to h
 
 After [`commit`](crate::File::commit) the same handles read and write the objects in the file. A commit that fails before it publishes discards the staged edits instead, as does [`discard_staged_edits()`](crate::File::discard_staged_edits), and the same handles then return [`StagingWithdrawn`](crate::Error::StagingWithdrawn).
 
-These handles are ordinary [`Group`](crate::Group) and [`Dataset`](crate::Dataset) handles, so each **holds the file's exclusive OS lock alive**: `let ds = root.create_dataset(..)?` holds the lock for as long as `ds` lives, where `root.create_dataset(..)?;` drops it at the semicolon. Reopening the file (mandatory on Windows, where the lock is not advisory) fails until the handle is dropped. See [`File::close`](crate::File::close) for the rule.
+These handles are ordinary [`Group`](crate::Group) and [`Dataset`](crate::Dataset) handles, so each **holds the file's exclusive OS lock alive**: `let ds = root.create_dataset(..)?` holds the lock for as long as `ds` lives, where `root.create_dataset(..)?;` drops it at the semicolon. [`File::open`](crate::File::open) and [`File::open_rw`](crate::File::open_rw) return [`Error::FileLocked`](crate::Error::FileLocked) for the file until the handle is dropped. See [`File::close`](crate::File::close) for the rule.
 
 Only a path the session **named** is addressable this way, and every group on the way to an addition has to be in the file already or staged in the same session. [`create_dataset("a/b")`](crate::Group::create_dataset) with no `a` anywhere stages, and the commit rejects the whole batch with [`Error::EditUnsupported`](crate::Error::EditUnsupported) ([#533](https://github.com/CramBL/hdf5-pure/issues/533)). Stage the group by name ([`create_group("a")`](crate::Group::create_group)) before the dataset, which gives the commit its parent and hands you a handle on it.
 
@@ -765,7 +767,10 @@ has stopped, without guaranteeing data integrity.
 
 [`WriteMarkPolicy::AllowSnapshot`](crate::WriteMarkPolicy::AllowSnapshot) permits a read-only open
 on the caller's assertion that the writer has flushed and the stored bytes form a readable state.
-It does not permit a second writer. [`File::sync`](crate::File::sync) or successful closure issues
+The open skips locking unless
+[`FileAccessProperties::with_locking`](crate::FileAccessProperties::with_locking) or
+`HDF5_USE_FILE_LOCKING` sets a policy, so it reads beside a live session, which holds the exclusive
+lock. It does not permit a second writer. [`File::sync`](crate::File::sync) or successful closure issues
 pending writes and requests durability.
 
 ## Supported targets and formats
