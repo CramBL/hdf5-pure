@@ -25,9 +25,10 @@ use hdf5_pure_format::__private::VariableLengthDescriptor;
 use hdf5_pure_metadata::__private::global_heap;
 use hdf5_pure_metadata::__private::global_heap::GlobalHeapPayload;
 
+use super::Dataset;
+use super::dataset_state::DatasetState;
 use super::read_section::ReadSection;
 use super::sync::Shared;
-use super::{Dataset, DatasetState};
 use crate::chunk_cache::CachePass;
 use crate::chunked_read::ChunkRead;
 use crate::data_read;
