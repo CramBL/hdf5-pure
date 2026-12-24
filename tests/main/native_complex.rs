@@ -392,7 +392,7 @@ fn native_complex_raw_append_preserves_element_width_and_order(
         };
         assert_eq!(
             *reason,
-            "append_raw onto this dataset's datatype (non-little-endian, variable-length, or reference) could misencode the bytes; use a typed append"
+            "a raw append to this dataset's datatype (non-little-endian, variable-length, or reference) could misencode the bytes\nHINT: use a typed append"
         );
         assert_eq!(dataset.shape().unwrap(), [container.count()]);
         assert_eq!(dataset.read_raw().unwrap(), raw);
@@ -433,7 +433,7 @@ fn native_complex_overwrite_rejects_a_compound_substitution() {
         };
         assert_eq!(
             *reason,
-            "write_dataset datatype does not match the on-disk dataset (overwrite, not retype)"
+            "dataset overwrite datatype does not match the on-disk dataset (overwrite, not retype)"
         );
     }
     assert_eq!(std::fs::read(&path).unwrap(), original);

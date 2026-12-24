@@ -268,14 +268,14 @@ impl WriteEngine {
         session.set_sync_policy(sync_policy);
         if session.fresh_page_boundary.is_some() {
             return Err(Error::SwmrAppendUnsupported(
-                "SWMR writing of PAGE files without persisted free space is unsupported; \
-                 use File::open_rw with staged edits and File::commit",
+                "SWMR writing of PAGE files without persisted free space is unsupported\n\
+                 HINT: open it with open_rw and commit staged edits instead",
             ));
         }
         if session.context.superblock().version() != SuperblockVersion::Three {
             return Err(Error::SwmrAppendUnsupported(
-                "SWMR writing requires a version 3 superblock, and this file's is older; write \
-                 or repack it with a lower library-version bound of LibVer::V110",
+                "SWMR writing requires a version 3 superblock, and this file's is older\n\
+                 HINT: write or repack the file in the HDF5 1.10 format",
             ));
         }
         if !session.context.superblock().base_address().is_zero() || session.persist.is_some() {

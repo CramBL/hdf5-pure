@@ -243,8 +243,8 @@ fn a_second_creation_at_a_staged_path_is_rejected_where_it_is_staged() {
         .unwrap_err();
     common::assert_unsupported(
         err,
-        "this session already stages an object with this name in the target group; \
-         delete it to withdraw that staging before staging another in its place",
+        "this session already stages an object with this name in the target group\n\
+         HINT: delete it to discard that creation before staging another in its place",
     );
     assert_eq!(
         e.staged_dataset_meta(&ObjectPathBuf::parse("fresh"))
@@ -258,15 +258,15 @@ fn a_second_creation_at_a_staged_path_is_rejected_where_it_is_staged() {
     );
     common::assert_unsupported(
         e.create_group(&ObjectPathBuf::parse("fresh")).unwrap_err(),
-        "this session already stages an object with this name in the target group; \
-         delete it to withdraw that staging before staging another in its place",
+        "this session already stages an object with this name in the target group\n\
+         HINT: delete it to discard that creation before staging another in its place",
     );
     e.create_group(&ObjectPathBuf::parse("g")).unwrap();
     common::assert_unsupported(
         e.stage_created_dataset(&ObjectPathBuf::parse("g"), i32_dataset(&[9]))
             .unwrap_err(),
-        "this session already stages an object with this name in the target group; \
-         delete it to withdraw that staging before staging another in its place",
+        "this session already stages an object with this name in the target group\n\
+         HINT: delete it to discard that creation before staging another in its place",
     );
     assert_eq!(kind(&e, "g"), Some(StagedKind::Group));
 
@@ -283,8 +283,8 @@ fn a_replacement_is_staged_once_and_discarding_it_frees_the_name_again() {
     common::assert_unsupported(
         e.stage_created_dataset(&ObjectPathBuf::parse("existing"), i32_dataset(&[8, 8]))
             .unwrap_err(),
-        "this session already stages an object with this name in the target group; \
-         delete it to withdraw that staging before staging another in its place",
+        "this session already stages an object with this name in the target group\n\
+         HINT: delete it to discard that creation before staging another in its place",
     );
     assert_eq!(
         e.staged_dataset_meta(&ObjectPathBuf::parse("existing"))
@@ -354,8 +354,8 @@ fn deleting_an_ancestor_alone_preserves_committed_child_visibility() {
     );
     common::assert_unsupported(
         e.commit().unwrap_err(),
-        "a deletion overlaps an addition in the same commit; \
-         replace the path instead, or use separate commits",
+        "a deletion overlaps an addition in the same commit\n\
+         HINT: replace the path instead, or use separate commits",
     );
 }
 
@@ -403,7 +403,7 @@ fn the_root_cannot_be_deleted(#[case] spelling: &str) {
     };
     assert_eq!(
         *message,
-        "cannot delete the root group; delete its members instead"
+        "cannot delete the root group\nHINT: delete its members instead"
     );
     e.stage_created_dataset(&ObjectPathBuf::parse("fresh"), i32_dataset(&[1]))
         .unwrap();
@@ -477,7 +477,8 @@ fn an_append_through_a_handle_onto_the_replaced_object_is_rejected() {
             .unwrap_err(),
         "a dataset is staged at this path in the same commit, so an append through a \
          handle onto the object the file holds there could only grow the object being \
-         replaced; append through the handle that staged the creation, or commit first",
+         replaced\n\
+         HINT: append through the handle that staged the creation, or commit first",
     );
     assert_eq!(
         e.staged_dataset_meta(&ObjectPathBuf::parse("existing"))
@@ -675,15 +676,15 @@ fn an_edit_that_changes_staged_work_is_rejected_inside_a_batch() {
     });
     common::assert_unsupported(
         folded.unwrap_err(),
-        "an edit that changes or withdraws an already-staged object cannot be made \
-         inside an atomic staging batch, whose undo drops additions only",
+        "an edit that changes or discards an already-staged object cannot be made inside an atomic \
+         staging batch, whose undo drops additions only",
     );
     let discarded: Result<(), Error> =
         e.stage_atomically(|s| s.delete(&ObjectPathBuf::parse("col")));
     common::assert_unsupported(
         discarded.unwrap_err(),
-        "an edit that changes or withdraws an already-staged object cannot be made \
-         inside an atomic staging batch, whose undo drops additions only",
+        "an edit that changes or discards an already-staged object cannot be made inside an atomic \
+         staging batch, whose undo drops additions only",
     );
     assert_eq!(
         e.staged_dataset_meta(&ObjectPathBuf::parse("col"))

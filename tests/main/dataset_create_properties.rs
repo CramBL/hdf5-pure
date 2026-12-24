@@ -453,8 +453,9 @@ fn an_overwrite_that_sets_partial_edge_filtering_is_rejected(
         };
         assert_eq!(
             reason,
-            "write_dataset overwrites values only; it cannot set whether partial edge \
-             chunks are filtered (set it when the dataset is created)"
+            "an overwrite changes values only; it cannot set whether partial edge chunks are \
+             filtered\n\
+             HINT: set it when the dataset is created"
         );
         file.commit().unwrap();
     }

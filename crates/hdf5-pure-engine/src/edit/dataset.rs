@@ -1234,7 +1234,8 @@ impl WriteEngine {
     ) -> Result<(), Error> {
         if builder.dt_conflict() {
             return Err(Error::AppendUnsupported(
-                "this append mixes element datatypes; use one element type per append",
+                "this append mixes element datatypes\n\
+                 HINT: use one element type per append",
             ));
         }
         // The caller established that a dataset is staged at this path.
@@ -1248,7 +1249,8 @@ impl WriteEngine {
             return Err(Error::AppendUnsupported(
                 "a staged variable-length-string or object-reference dataset cannot be appended \
                  to before it is committed: its per-element side table is built with the \
-                 dataset. Supply every element through the builder that creates it",
+                 dataset\n\
+                 HINT: supply every element through the builder that creates it",
             ));
         }
         if let Some(dt) = builder.elem_dt() {
@@ -2088,8 +2090,8 @@ impl<'a> AppendHeaderInspection<'a> {
     pub(super) fn validate_builder(&self, ab: &AppendBuilder) -> Result<u64, Error> {
         if ab.dt_conflict() {
             return Err(Error::AppendUnsupported(
-                "append mixes element types in one builder; use one element type per \
-                 append_dataset call",
+                "append mixes element types in one builder\n\
+                 HINT: use one element type per append",
             ));
         }
         if ab.raw().len() % self.element_size != 0 {
@@ -2108,9 +2110,9 @@ impl<'a> AppendHeaderInspection<'a> {
             None => {
                 if !append::datatype_is_raw_appendable(&self.datatype) {
                     return Err(Error::AppendUnsupported(
-                        "append_raw onto this dataset's datatype (non-little-endian, \
-                         variable-length, or reference) could misencode the bytes; use a \
-                         typed append",
+                        "a raw append to this dataset's datatype (non-little-endian, \
+                         variable-length, or reference) could misencode the bytes\n\
+                         HINT: use a typed append",
                     ));
                 }
             }
@@ -2450,7 +2452,7 @@ impl OverwriteHeaderInspection {
 
         if has_link {
             return Err(Error::EditUnsupported(
-                "write_dataset target is a group, not a dataset",
+                "overwrite target is a group, not a dataset",
             ));
         }
         let dt_range = datatype.ok_or(Error::EditUnsupported("dataset header has no datatype"))?;
@@ -2499,7 +2501,8 @@ impl OverwriteHeaderInspection {
     fn require_datatype_compatible(&self, overwrite: &ValueOverwrite) -> Result<(), Error> {
         if !overwrite_datatypes_match(&self.datatype, &overwrite.dt) {
             return Err(Error::EditUnsupported(
-                "write_dataset datatype does not match the on-disk dataset (overwrite, not retype)",
+                "dataset overwrite datatype does not match the on-disk dataset (overwrite, not \
+                 retype)",
             ));
         }
         Ok(())

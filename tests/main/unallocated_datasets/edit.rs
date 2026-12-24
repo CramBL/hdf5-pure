@@ -215,7 +215,7 @@ fn unallocated_storage_cannot_replace_dataset_values() {
     assert!(
         matches!(
             error,
-            Error::EditUnsupported("write_dataset requires element data, not unallocated storage")
+            Error::EditUnsupported("an overwrite requires element data, not unallocated storage")
         ),
         "{error:?}"
     );

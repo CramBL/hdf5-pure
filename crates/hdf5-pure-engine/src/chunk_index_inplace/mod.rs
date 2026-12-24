@@ -2242,8 +2242,8 @@ pub(crate) fn plan_ea_append<F: Store>(
             return Err(Error::AppendUnsupported(
                 "a filtered dataset whose length is not a whole multiple of the chunk length \
                  cannot be appended in place by this writer: growing its trailing partial chunk \
-                 would repoint an index element a concurrent reader can already see. Use \
-                 Dataset::append_staged, or append whole chunks",
+                 would repoint an index element a concurrent reader can already see\n\
+                 HINT: use append_staged, or append whole chunks",
             ));
         }
         if !loc.flags.partial_edge_chunks_stored_unfiltered()

@@ -508,7 +508,7 @@ fn a_maximum_shape_needing_a_mostly_empty_index_is_refused() {
         panic!("expected ChunkedReadError, got {err:?}");
     };
     assert_eq!(error, FormatError::ChunkedReadError(
-        "this shape and maximum shape need a chunk index holding 1000000000000 elements for 4 chunk(s), so 7999999999968 bytes of it describe no chunk, past the 33554432 this writer will emit. The unused elements come from the maximum shape exceeding the shape in a dimension other than the one the dataset grows along — chunk those dimensions more coarsely, or declare no maximum for them".into()
+        "this shape and maximum shape need a chunk index holding 1000000000000 elements for 4 chunk(s), so 7999999999968 bytes of it describe no chunk, past the 33554432 this writer will emit. The unused elements come from the maximum shape exceeding the shape in a dimension other than the one the dataset grows along\nHINT: chunk those dimensions more coarsely, or declare no maximum for them".into()
     ));
 
     // Room to grow along the dimension the dataset grows in costs no unused

@@ -522,7 +522,7 @@ mod tests {
             matches!(
                 err,
                 Error::SwmrAppendUnsupported(
-                    "SWMR writing requires a version 3 superblock, and this file's is older; write or repack it with a lower library-version bound of LibVer::V110"
+                    "SWMR writing requires a version 3 superblock, and this file's is older\nHINT: write or repack the file in the HDF5 1.10 format"
                 )
             ),
             "{err:?}"

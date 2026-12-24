@@ -2795,7 +2795,7 @@ fn a_page_buffer_is_rejected_where_it_cannot_be_honored() {
         matches!(
             &refused,
             Err(Error::EditUnsupported(
-                "a page buffer does nothing under SyncPolicy::Always, whose every barrier is an fsync that flushes it; pair with_page_buffer_size with with_sync_policy(SyncPolicy::OnClose), or drop it"
+                "a page buffer has no effect under a sync policy that flushes it at every step\nHINT: sync only on close, or turn off the page buffer"
             ))
         ),
         "a page buffer under SyncPolicy::Always must be refused, got {refused:?}"
@@ -2839,7 +2839,7 @@ fn a_page_buffer_is_rejected_where_it_cannot_be_honored() {
         matches!(
             &refused,
             Err(Error::EditUnsupported(
-                "a page buffer marks the file for the life of the session, so that a session that crashes leaves one every reader refuses rather than one that reads clean; only a version-3 superblock carries a status-flags byte any library reads back, and this file's is older. Write or repack it with a lower library-version bound of LibVer::V110, or drop the page buffer"
+                "a page buffer requires a version 3 superblock, and this file's is older\nHINT: write or repack the file in the HDF5 1.10 format, or turn off the page buffer"
             ))
         ),
         "a page buffer on a pre-v3 superblock must be refused, got {refused:?}"
@@ -2861,12 +2861,8 @@ fn a_page_buffer_is_rejected_where_it_cannot_be_honored() {
         matches!(
             &refused,
             Err(Error::EditUnsupported(
-                "a page buffer on a paged file needs its free space persisted: staged \
-                 commits without persisted free space require ordered publication without \
-                 page buffering; recreate the file with \
-                 with_file_space_settings(FileSpaceSettings::page()\
-                 .with_persistence(true)), or drop \
-                 the page buffer"
+                "a page buffer on a paged file requires persisted free space\n\
+                 HINT: create the file with persisted free space, or turn off the page buffer"
             ))
         ),
         "a page buffer on a PAGE file without persisted free space must be rejected, got {refused:?}"
@@ -2899,7 +2895,7 @@ fn a_page_buffer_is_rejected_where_it_cannot_be_honored() {
         matches!(
             &refused,
             Err(Error::EditUnsupported(
-                "the SWMR writer cannot buffer its writes: its readers observe the order they become visible in; leave FileAccessProperties::with_page_buffer_size unset to open it"
+                "the SWMR writer cannot buffer its writes: its readers observe the order they become visible in\nHINT: turn off the page buffer"
             ))
         ),
         "the SWMR writer must refuse a page buffer, got {refused:?}"
@@ -2954,40 +2950,40 @@ fn default_access_properties_open_without_a_page_buffer(#[case] mode: DefaultOpe
 #[case::page_larger_than_budget(
     paged_create_properties(FileSpacePageSize::try_from(2 << 20).unwrap()),
     1 << 20, SyncPolicy::OnClose,
-    "a page buffer smaller than the file's file-space page size would be refused at open — so creating one this way would write the file and then fail to open it; raise with_page_buffer_size",
+    "the page buffer is smaller than the file-space page size, so the file could be created but not opened\nHINT: use a larger page buffer",
 )]
 #[case::v18(
     crate::FileCreateProperties::new().with_libver_bounds(crate::LibVer::Earliest, crate::LibVer::V18),
     1 << 20, SyncPolicy::OnClose,
-    "a page buffer marks the file in a version-3 superblock, and these bounds write the 1.8 format, so creating one this way would write the file and then fail to open it; raise the lower bound of with_libver_bounds to LibVer::V110, or drop the page buffer",
+    "a page buffer requires a version 3 superblock, and the library-version bounds select the 1.8 format, so the file could be created but not opened\nHINT: raise the lower version bound to HDF5 1.10, or turn off the page buffer",
 )]
 #[case::v18_to_latest(
     crate::FileCreateProperties::new().with_libver_bounds(crate::LibVer::V18, crate::LibVer::LATEST),
     1 << 20, SyncPolicy::OnClose,
-    "a page buffer marks the file in a version-3 superblock, and these bounds write the 1.8 format, so creating one this way would write the file and then fail to open it; raise the lower bound of with_libver_bounds to LibVer::V110, or drop the page buffer",
+    "a page buffer requires a version 3 superblock, and the library-version bounds select the 1.8 format, so the file could be created but not opened\nHINT: raise the lower version bound to HDF5 1.10, or turn off the page buffer",
 )]
 #[case::budget_under_one_page(
     paged_create_properties(FileSpacePageSize::try_from(16 * 1024).unwrap()),
     8192, SyncPolicy::OnClose,
-    "a page buffer smaller than the file's file-space page size would be refused at open — so creating one this way would write the file and then fail to open it; raise with_page_buffer_size",
+    "the page buffer is smaller than the file-space page size, so the file could be created but not opened\nHINT: use a larger page buffer",
 )]
 #[case::unpaged_budget_under_default_page(
     crate::FileCreateProperties::new(),
     2048,
     SyncPolicy::OnClose,
-    "a page buffer smaller than the file's file-space page size would be refused at open — so creating one this way would write the file and then fail to open it; raise with_page_buffer_size"
+    "the page buffer is smaller than the file-space page size, so the file could be created but not opened\nHINT: use a larger page buffer"
 )]
 #[case::default_sync_policy(
     paged_create_properties(FileSpacePageSize::try_from(16 * 1024).unwrap()),
     1 << 20, SyncPolicy::Always,
-    "a page buffer does nothing under the default SyncPolicy::Always, whose every barrier is an fsync that flushes it, so creating one this way would write the file and then fail to open it; add with_sync_policy(SyncPolicy::OnClose) to the access properties, or drop the page buffer",
+    "a page buffer has no effect under the default sync policy, which flushes it at every step, so the file could be created but not opened\nHINT: sync only on close, or turn off the page buffer",
 )]
 #[case::nonpersistent_page(
     crate::FileCreateProperties::new().with_file_space_settings(
         FileSpaceSettings::page().with_persistence(false).build(),
     ),
     1 << 20, SyncPolicy::OnClose,
-    "a page buffer on a paged file requires persisted free space, so creating one this way would write the file and then fail to open it; enable with_persistence(true) on FileSpaceSettings::page(), or drop the page buffer",
+    "a page buffer on a paged file requires persisted free space, so the file could be created but not opened\nHINT: persist the free space, or turn off the page buffer",
 )]
 fn create_with_options_rejects_a_page_buffer_it_could_not_reopen_with(
     #[case] create: crate::FileCreateProperties,

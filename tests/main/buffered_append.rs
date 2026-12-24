@@ -527,12 +527,12 @@ fn a_staged_edit_on_a_dataset_with_a_live_appender_is_refused() {
     };
     assert_eq!(
         actual,
-        "this dataset has a live buffered appender holding elements only its own flush can write, and this edit would stop that flush; finish or discard the appender first"
+        "this dataset has a live buffered appender holding elements only its own flush can write, and this edit would stop that flush\nHINT: finish or discard the appender first"
     );
     // Deleting it is the same conflict.
     test_util_hdf5::assertion::edit_unsupported(
         session.root().delete("d").unwrap_err(),
-        "this dataset has a live buffered appender holding elements only its own flush can write, and this edit would stop that flush; finish or discard the appender first",
+        "this dataset has a live buffered appender holding elements only its own flush can write, and this edit would stop that flush\nHINT: finish or discard the appender first",
     );
 
     // So the drop-time flush still works and the elements are not lost.
@@ -668,7 +668,7 @@ fn a_swmr_writer_is_refused_at_construction() {
     };
     assert_eq!(
         actual,
-        "a SWMR writer cannot write a partial trailing chunk, which is what a buffered appender exists to do; append whole chunks with Dataset::append instead"
+        "a SWMR writer cannot write a partial trailing chunk, which is what a buffered appender exists to do\nHINT: append whole chunks directly"
     );
     // The SWMR writer itself still appends whole chunks.
     ds.append(&(8..16i32).collect::<Vec<_>>()).unwrap();
@@ -701,7 +701,7 @@ fn a_failed_write_keeps_the_unwritten_elements() {
         matches!(
             error,
             Error::AppendInPlaceUnsupported(
-                "this buffered appender failed a write and holds unwritten elements; read them back with BufferedAppender::unwritten and start a new appender"
+                "this buffered appender failed a write and holds unwritten elements\nHINT: take the unwritten elements and append them with a new appender"
             )
         ),
         "{error:?}"
@@ -755,7 +755,7 @@ fn a_partial_trailing_element_is_refused_at_the_flush() {
     };
     assert_eq!(
         actual,
-        "the buffered byte length is not a whole number of elements; append the rest of the trailing element before flushing"
+        "the buffered byte length is not a whole number of elements\nHINT: append the rest of the trailing element before flushing"
     );
 }
 
@@ -889,7 +889,7 @@ fn a_partial_flush_on_a_lossy_dataset_is_refused_with_the_buffer_intact() {
     };
     assert_eq!(
         actual,
-        "this dataset's filter pipeline is lossy, and flushing these elements would leave its length short of a chunk boundary — a later write would then have to re-encode already-committed values; buffer until the elements complete a chunk, or end the appender with BufferedAppender::finish, which writes the partial tail"
+        "this dataset's filter pipeline is lossy, and flushing these elements would leave its length short of a chunk boundary — a later write would then have to re-encode already-committed values\nHINT: buffer until the elements complete a chunk, or finish the appender to write the partial tail"
     );
     // Refused before any write, so nothing landed and nothing was lost.
     assert_eq!(app.buffered_elements(), 2);
@@ -1040,8 +1040,8 @@ fn owned_automatic_writes_end_at_chunk_boundaries_and_preserve_a_split_element()
     assert_eq!(appender.buffered_elements(), 0);
     assert_append_rejection(
         appender.flush().unwrap_err(),
-        "the buffered byte length is not a whole number of elements; append the rest of \
-         the trailing element before flushing",
+        "the buffered byte length is not a whole number of elements\n\
+         HINT: append the rest of the trailing element before flushing",
     );
     assert_eq!(appender.unwritten(), &bytes[16..19]);
     appender.append_raw(&bytes[19..]).unwrap();
@@ -1121,8 +1121,8 @@ fn owned_terminal_operations_release_the_claim(
             appender.append_raw(&[6]).unwrap();
             assert_append_rejection(
                 appender.finish().unwrap_err(),
-                "the buffered byte length is not a whole number of elements; append the rest of \
-                 the trailing element before flushing",
+                "the buffered byte length is not a whole number of elements\n\
+                 HINT: append the rest of the trailing element before flushing",
             );
         }
     }
@@ -1316,8 +1316,8 @@ fn assert_edit_claim(error: Error) {
     assert_eq!(
         reason,
         "this dataset has a live buffered appender holding elements only its own flush \
-                 can write, and this edit would stop that flush; finish or discard the appender \
-                 first"
+                 can write, and this edit would stop that flush\n\
+                 HINT: finish or discard the appender first"
     );
 }
 

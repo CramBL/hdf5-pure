@@ -83,14 +83,14 @@ fn filtered_lossy_tails_reject_growth(
             Append::Buffered => {
                 "this dataset's filter pipeline is lossy and its length is not a whole multiple \
                  of the chunk length, so a buffered appender's first write would have to \
-                 re-encode already-committed values; append whole chunks from a chunk-aligned \
-                 length instead"
+                 re-encode already-committed values\n\
+                 HINT: append whole chunks from a chunk-aligned length instead"
             }
             Append::Immediate | Append::Staged => {
                 "this dataset's filter pipeline is lossy (ZFP, or float D-scale scale-offset), and its \
                  length is not a whole multiple of the chunk length: growing that trailing chunk would \
-                 decode and re-encode values that are already committed, changing them. Append whole \
-                 chunks from a chunk-aligned length instead"
+                 decode and re-encode values that are already committed, changing them\n\
+                 HINT: append whole chunks from a chunk-aligned length instead"
             }
         };
         assert_eq!(*reason, expected_reason);
@@ -407,8 +407,8 @@ fn buffered_lossy_permission_preserves_a_split_element_until_completed(#[case] f
     };
     assert_eq!(
         reason,
-        "the buffered byte length is not a whole number of elements; append the rest of \
-         the trailing element before flushing"
+        "the buffered byte length is not a whole number of elements\n\
+         HINT: append the rest of the trailing element before flushing"
     );
     assert_eq!(appender.unwritten(), &bytes[..5]);
     assert_eq!(appender.buffered_elements(), 0);
@@ -453,8 +453,8 @@ fn buffered_lossy_permission_retains_unwritten_bytes_after_a_failed_write() {
         };
         assert_eq!(
             reason,
-            "this buffered appender failed a write and holds unwritten elements; read them \
-             back with BufferedAppender::unwritten and start a new appender"
+            "this buffered appender failed a write and holds unwritten elements\n\
+             HINT: take the unwritten elements and append them with a new appender"
         );
         assert_eq!(appender.discard(), expected);
         assert_eq!(dataset.read::<f64>().unwrap(), [1.5]);
@@ -485,9 +485,9 @@ fn buffered_lossy_flush_rejects_a_partial_tail_without_permission(#[case] filter
             reason,
             "this dataset's filter pipeline is lossy, and flushing these elements would \
              leave its length short of a chunk boundary — a later write would then have \
-             to re-encode already-committed values; buffer until the elements complete \
-             a chunk, or end the appender with BufferedAppender::finish, which writes \
-             the partial tail"
+             to re-encode already-committed values\n\
+             HINT: buffer until the elements complete a chunk, or finish the appender to write the \
+             partial tail"
         );
         assert_eq!(appender.buffered_elements(), 1);
         assert_eq!(appender.discard(), 3.5_f64.to_le_bytes());
@@ -545,7 +545,8 @@ fn filtered_swmr_buffered_append_rejects_lossy_tail_reencoding() {
     assert_eq!(
         reason,
         "a SWMR writer cannot write a partial trailing chunk, which is what a buffered \
-         appender exists to do; append whole chunks with Dataset::append instead"
+         appender exists to do\n\
+         HINT: append whole chunks directly"
     );
 }
 
@@ -577,8 +578,8 @@ fn assert_buffered_lossy_rejection(error: Error) {
         reason,
         "this dataset's filter pipeline is lossy and its length is not a whole multiple \
          of the chunk length, so a buffered appender's first write would have to \
-         re-encode already-committed values; append whole chunks from a chunk-aligned \
-         length instead"
+         re-encode already-committed values\n\
+         HINT: append whole chunks from a chunk-aligned length instead"
     );
 }
 
@@ -642,8 +643,8 @@ fn assert_lossy_rejection(append: AppendWithOptions, error: Error) {
         reason,
         "this dataset's filter pipeline is lossy (ZFP, or float D-scale scale-offset), and its \
                  length is not a whole multiple of the chunk length: growing that trailing chunk would \
-                 decode and re-encode values that are already committed, changing them. Append whole \
-                 chunks from a chunk-aligned length instead"
+                 decode and re-encode values that are already committed, changing them\n\
+                 HINT: append whole chunks from a chunk-aligned length instead"
     );
 }
 
@@ -731,9 +732,9 @@ fn owned_default_lossy_flush_is_recoverable_until_terminal_completion(#[case] fi
         reason,
         "this dataset's filter pipeline is lossy, and flushing these elements would \
              leave its length short of a chunk boundary — a later write would then have \
-             to re-encode already-committed values; buffer until the elements complete \
-             a chunk, or end the appender with BufferedAppender::finish, which writes \
-             the partial tail"
+             to re-encode already-committed values\n\
+             HINT: buffer until the elements complete a chunk, or finish the appender to write the \
+             partial tail"
     );
     assert_eq!(appender.unwritten(), 3.5_f64.to_le_bytes());
     assert_eq!(appender.buffered_elements(), 1);
@@ -784,8 +785,8 @@ fn owned_lossy_options_apply_to_split_input_flushes_and_automatic_writes(#[case]
     };
     assert_eq!(
         reason,
-        "the buffered byte length is not a whole number of elements; append the rest of \
-         the trailing element before flushing"
+        "the buffered byte length is not a whole number of elements\n\
+         HINT: append the rest of the trailing element before flushing"
     );
     assert_eq!(appender.unwritten(), &bytes[..5]);
     appender.append_raw(&bytes[5..]).unwrap();

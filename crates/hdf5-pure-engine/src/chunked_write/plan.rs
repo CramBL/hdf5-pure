@@ -1225,8 +1225,9 @@ pub fn plan_index_slots(
                 return Err(FormatError::ChunkedReadError(format!(
                     "this shape and maximum shape number a chunk at element {} of the chunk \
                      index, past the {capacity} an extensible array can address; the chunk would \
-                     be dropped. Chunk the dimensions the dataset does not grow along more \
-                     coarsely, or give them a smaller maximum",
+                     be dropped\n\
+                     HINT: chunk the dimensions the dataset does not grow along more coarsely, or \
+                     give them a smaller maximum",
                     index_slots - 1,
                 )));
             }
@@ -1279,8 +1280,9 @@ fn unused_index_error(
              holds and the one an unlimited dimension is stored as, needs a chunk index holding \
              {allocated} elements for {num_chunks} chunk(s) at this chunk shape, so \
              {unused_bytes} bytes of it describe no chunk, past the {MAX_UNUSED_INDEX_BYTES} \
-             this writer will emit. Chunk the dimensions with that maximum more coarsely, or \
-             select eight-byte lengths for a dimension declared unlimited",
+             this writer will emit\n\
+             HINT: chunk the dimensions with that maximum more coarsely, or select eight-byte \
+             lengths for a dimension declared unlimited",
             widths.lengths.get(),
         ));
     }
@@ -1289,7 +1291,8 @@ fn unused_index_error(
          {num_chunks} chunk(s), so {unused_bytes} bytes of it describe no chunk, past the \
          {MAX_UNUSED_INDEX_BYTES} this writer will emit. The unused elements come from the \
          maximum shape exceeding the shape in a dimension other than the one the dataset \
-         grows along — chunk those dimensions more coarsely, or declare no maximum for them"
+         grows along\n\
+         HINT: chunk those dimensions more coarsely, or declare no maximum for them"
     ))
 }
 

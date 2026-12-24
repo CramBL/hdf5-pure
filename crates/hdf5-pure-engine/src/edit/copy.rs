@@ -1001,8 +1001,8 @@ impl CopyNode {
                     if shared {
                         return Err(Error::EditUnsupported(
                             "a copy in this commit carries a shared (SOHM) attribute message, whose \
-                             elements cannot be screened against the same commit's deletions; use \
-                             separate commits",
+                             elements cannot be screened against the same commit's deletions\n\
+                             HINT: use separate commits",
                         ));
                     }
                     // Resolve the attribute's shared datatype and dataspace fields before screening.
@@ -1030,7 +1030,8 @@ impl CopyNode {
                 (Some(dt), None) if datatype::datatype_holds_object_address(dt) => {
                     return Err(Error::EditUnsupported(
                         "a compact object-reference dataset's elements could not be read to screen \
-                         them against this commit's deletions; use separate commits",
+                         them against this commit's deletions\n\
+                         HINT: use separate commits",
                     ));
                 }
                 _ => {}
@@ -1050,7 +1051,8 @@ impl CopyNode {
                     return Err(Error::EditUnsupported(
                         "a chunked object-reference dataset cannot be copied in a commit that also \
                          deletes objects: its addresses live inside chunks this path does not \
-                         decode; use separate commits",
+                         decode\n\
+                         HINT: use separate commits",
                     ));
                 }
             }

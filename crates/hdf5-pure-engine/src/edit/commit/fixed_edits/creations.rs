@@ -481,8 +481,8 @@ pub(in crate::edit) fn resolve_fixed_reference_target(
             || write_targets.contains(path))
     {
         return Err(Error::EditUnsupported(
-            "an object-reference dataset targets a path this commit is still writing; \
-             use separate commits",
+            "an object-reference dataset targets a path this commit is still writing\n\
+             HINT: use separate commits",
         ));
     }
     if delete_targets

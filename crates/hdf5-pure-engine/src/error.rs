@@ -49,6 +49,9 @@ pub enum Error {
     /// so a caller can catch this fast-path rejection and fall back to the staged
     /// `Dataset::append_staged`. The payload is a
     /// human-readable reason.
+    ///
+    /// A `Page` file supports in-place appends if it was created with
+    /// [persisted free space](hdf5_pure_core::ManagedFileSpaceSettings::with_persistence).
     AppendInPlaceUnsupported(&'static str),
     /// The dataset or appended values are unsupported by
     /// `Dataset::append_staged`.

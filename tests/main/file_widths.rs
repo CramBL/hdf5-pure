@@ -240,7 +240,7 @@ fn creation_preflight_preserves_a_destination_for_unsupported_access(
     };
     assert_eq!(
         reason,
-        "a page buffer does nothing under the default SyncPolicy::Always, whose every barrier is an fsync that flushes it, so creating one this way would write the file and then fail to open it; add with_sync_policy(SyncPolicy::OnClose) to the access properties, or drop the page buffer"
+        "a page buffer has no effect under the default sync policy, which flushes it at every step, so the file could be created but not opened\nHINT: sync only on close, or turn off the page buffer"
     );
     assert_eq!(std::fs::read(&path).unwrap(), original);
 }
@@ -537,9 +537,9 @@ fn maxima_at_the_four_byte_length_limit_reject_fine_chunks(
             "at 4-byte lengths a maximum of 4294967295, the largest length the file holds and \
              the one an unlimited dimension is stored as, needs a chunk index holding {elements} \
              elements for 1 chunk(s) at this chunk shape, so {unused_bytes} bytes of it describe \
-             no chunk, past the 33554432 this writer will emit. Chunk the dimensions with that \
-             maximum more coarsely, or select eight-byte lengths for a dimension declared \
-             unlimited"
+             no chunk, past the 33554432 this writer will emit\n\
+             HINT: chunk the dimensions with that maximum more coarsely, or select eight-byte \
+             lengths for a dimension declared unlimited"
         )
     );
 }

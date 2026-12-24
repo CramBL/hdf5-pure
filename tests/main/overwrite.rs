@@ -188,7 +188,7 @@ fn create_rejects_a_page_buffer_below_the_page_size_before_output() {
         |error| {
             assertion::edit_unsupported(
                 error,
-                "a page buffer smaller than the file's file-space page size would be refused at open — so creating one this way would write the file and then fail to open it; raise with_page_buffer_size",
+                "the page buffer is smaller than the file-space page size, so the file could be created but not opened\nHINT: use a larger page buffer",
             );
         },
     );

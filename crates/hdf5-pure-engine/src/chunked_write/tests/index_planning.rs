@@ -199,7 +199,7 @@ fn the_index_bound_counts_unused_bytes_rather_than_slots(
     assert_eq!(
         err,
         FormatError::ChunkedReadError(format!(
-            "this shape and maximum shape need a chunk index holding {} elements for 1 chunk(s), so {} bytes of it describe no chunk, past the {} this writer will emit. The unused elements come from the maximum shape exceeding the shape in a dimension other than the one the dataset grows along — chunk those dimensions more coarsely, or declare no maximum for them",
+            "this shape and maximum shape need a chunk index holding {} elements for 1 chunk(s), so {} bytes of it describe no chunk, past the {} this writer will emit. The unused elements come from the maximum shape exceeding the shape in a dimension other than the one the dataset grows along\nHINT: chunk those dimensions more coarsely, or declare no maximum for them",
             widest + 1,
             widest * elem,
             MAX_UNUSED_INDEX_BYTES,
@@ -260,7 +260,7 @@ fn an_extensible_array_rejects_a_chunk_past_the_slots_it_can_address() {
     assert_eq!(
         err,
         FormatError::ChunkedReadError(format!(
-            "this shape and maximum shape number a chunk at element {capacity} of the chunk index, past the {capacity} an extensible array can address; the chunk would be dropped. Chunk the dimensions the dataset does not grow along more coarsely, or give them a smaller maximum"
+            "this shape and maximum shape number a chunk at element {capacity} of the chunk index, past the {capacity} an extensible array can address; the chunk would be dropped\nHINT: chunk the dimensions the dataset does not grow along more coarsely, or give them a smaller maximum"
         ))
     );
 }

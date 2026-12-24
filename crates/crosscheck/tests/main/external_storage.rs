@@ -162,7 +162,7 @@ fn no_write_reaches_an_external_dataset() {
     let refusal = |error| {
         assertion::edit_unsupported(
             error,
-            "this dataset's elements live in external files (H5Pset_external), which this engine does not write; writing them into the HDF5 file would leave it disagreeing with the external files about where the data is. Delete the dataset and create it again in the same commit to replace it",
+            "this dataset's elements live in external files (H5Pset_external), which this engine does not write; writing them into the HDF5 file would leave it disagreeing with the external files about where the data is\nHINT: delete the dataset and create it again in the same commit to replace it",
         );
     };
 

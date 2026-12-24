@@ -444,8 +444,8 @@ const REFERENCE_INTO_RECLAIMED_SPACE: &str = "a reference this commit writes hol
 /// large enough for an Object Header Continuation message, and rejects modified, relocated, or
 /// overwritten existing paths.
 const REFERENCE_TO_A_MOVED_OBJECT: &str = "a reference this commit writes holds the pre-commit address of an object this commit \
-     rewrites elsewhere; name the target by path (`with_path_references`) so it resolves to \
-     where the object lands, or use separate commits";
+     rewrites elsewhere\n\
+     HINT: refer to the target by its path, or use separate commits";
 
 /// A shared-message (SOHM) index record does not always name a heap entry: where
 /// libhdf5 shares a message written into an object header it
@@ -457,8 +457,8 @@ const REFERENCE_TO_A_MOVED_OBJECT: &str = "a reference this commit writes holds 
 /// at bytes that are no longer there, which the next library to share a message
 /// would follow.
 const SHARED_MESSAGE_INDEX_NAMES_A_MOVED_OBJECT: &str = "this file's shared-message (SOHM) index names an object header this commit \
-     removes or rewrites elsewhere, and the index cannot be updated in place; \
-     rewrite the file with `repack` instead";
+     removes or rewrites elsewhere, and the index cannot be updated in place\n\
+     HINT: repack the file instead";
 
 /// A live [`BufferedAppender`](crate::BufferedAppender)'s hold on a dataset.
 ///
@@ -775,20 +775,18 @@ pub(crate) fn create_would_refuse_reopen(
     if page_buffer_size != 0 {
         if sync_policy == SyncPolicy::Always {
             return Some(
-                "a page buffer does nothing under the default SyncPolicy::Always, whose every \
-                 barrier is an fsync that flushes it, so creating one this way would write the \
-                 file and then fail to open it; add \
-                 with_sync_policy(SyncPolicy::OnClose) to the access properties, or drop the \
-                 page buffer",
+                "a page buffer has no effect under the default sync policy, which flushes it at \
+                 every step, so the file could be created but not opened\n\
+                 HINT: sync only on close, or turn off the page buffer",
             );
         }
         if create.file_space_settings().is_some_and(|settings| {
             settings.strategy() == FileSpaceStrategy::Page && !settings.persist()
         }) {
             return Some(
-                "a page buffer on a paged file requires persisted free space, so creating one \
-                 this way would write the file and then fail to open it; enable \
-                 with_persistence(true) on FileSpaceSettings::page(), or drop the page buffer",
+                "a page buffer on a paged file requires persisted free space, so the file could be \
+                 created but not opened\n\
+                 HINT: persist the free space, or turn off the page buffer",
             );
         }
         // Under a lower bound below 1.10 the writer writes a version 2 superblock, even with
@@ -803,10 +801,9 @@ pub(crate) fn create_would_refuse_reopen(
             Ok(v) if v < crate::libver::LibVer::V110
         ) {
             return Some(
-                "a page buffer marks the file in a version-3 superblock, and these bounds \
-                 write the 1.8 format, so creating one this way would write the file and then \
-                 fail to open it; raise the lower bound of with_libver_bounds to LibVer::V110, \
-                 or drop the page buffer",
+                "a page buffer requires a version 3 superblock, and the library-version bounds \
+                 select the 1.8 format, so the file could be created but not opened\n\
+                 HINT: raise the lower version bound to HDF5 1.10, or turn off the page buffer",
             );
         }
         // An unpaged file has no page size of its own and merges within
@@ -826,9 +823,9 @@ pub(crate) fn create_would_refuse_reopen(
         };
         if (page_buffer_size as u64) < page_size {
             return Some(
-                "a page buffer smaller than the file's file-space page size would be refused \
-                 at open — so creating one this way would write the file and then fail to \
-                 open it; raise with_page_buffer_size",
+                "the page buffer is smaller than the file-space page size, so the file could be \
+                 created but not opened\n\
+                 HINT: use a larger page buffer",
             );
         }
     }
@@ -1575,9 +1572,8 @@ impl WriteEngine {
         // came to write the file before refusing it.
         if self.sync_policy == SyncPolicy::Always {
             return Err(Error::EditUnsupported(
-                "a page buffer does nothing under SyncPolicy::Always, whose every barrier is \
-                 an fsync that flushes it; pair with_page_buffer_size with \
-                 with_sync_policy(SyncPolicy::OnClose), or drop it",
+                "a page buffer has no effect under a sync policy that flushes it at every step\n\
+                 HINT: sync only on close, or turn off the page buffer",
             ));
         }
         // Non-persistent PAGE commits require ordered publication without page buffering.
@@ -1589,12 +1585,8 @@ impl WriteEngine {
         // is tested for a userblock file directly rather than through a caller.
         if self.space.is_paged() && self.persist.is_none() {
             return Err(Error::EditUnsupported(
-                "a page buffer on a paged file needs its free space persisted: staged commits \
-                 without persisted free space require ordered publication without page \
-                 buffering; recreate the file with \
-                 with_file_space_settings(FileSpaceSettings::page()\
-                 .with_persistence(true)), or drop the \
-                 page buffer",
+                "a page buffer on a paged file requires persisted free space\n\
+                 HINT: create the file with persisted free space, or turn off the page buffer",
             ));
         }
         // The crash mark below is the whole reason this property is offered at
@@ -1605,11 +1597,9 @@ impl WriteEngine {
         // so this is a refusal rather than an assertion (issue #308).
         if self.context.superblock().version() != SuperblockVersion::Three {
             return Err(Error::EditUnsupported(
-                "a page buffer marks the file for the life of the session, so that a session \
-                 that crashes leaves one every reader refuses rather than one that reads \
-                 clean; only a version-3 superblock carries a status-flags byte any library \
-                 reads back, and this file's is older. Write or repack it with a lower \
-                 library-version bound of LibVer::V110, or drop the page buffer",
+                "a page buffer requires a version 3 superblock, and this file's is older\n\
+                 HINT: write or repack the file in the HDF5 1.10 format, or turn off the page \
+                 buffer",
             ));
         }
         // Before the mode change, and durable: from here on a write may sit in
@@ -2034,7 +2024,8 @@ impl WriteEngine {
         if blocked {
             return Err(Error::EditUnsupported(
                 "this session holds staged edits that would stop a buffered appender from \
-                 flushing; commit or discard them before opening one",
+                 flushing\n\
+                 HINT: commit or discard them before opening one",
             ));
         }
         let token = self.next_appender_token;
@@ -2067,8 +2058,8 @@ impl WriteEngine {
         if conflicts {
             return Err(Error::EditUnsupported(
                 "this dataset has a live buffered appender holding elements only its own flush \
-                 can write, and this edit would stop that flush; finish or discard the appender \
-                 first",
+                 can write, and this edit would stop that flush\n\
+                 HINT: finish or discard the appender first",
             ));
         }
         Ok(())
@@ -2860,8 +2851,8 @@ pub(crate) fn pipeline_lossless(pipeline: &FilterPipeline) -> bool {
 /// The shared rejection for re-encoding a lossy partial trailing chunk.
 pub(crate) const LOSSY_TAIL_REFUSAL: &str = "this dataset's filter pipeline is lossy (ZFP, or float D-scale scale-offset), and its \
      length is not a whole multiple of the chunk length: growing that trailing chunk would \
-     decode and re-encode values that are already committed, changing them. Append whole \
-     chunks from a chunk-aligned length instead";
+     decode and re-encode values that are already committed, changing them\n\
+     HINT: append whole chunks from a chunk-aligned length instead";
 
 /// Reject a commit that removes or moves an object header the file's
 /// shared-message (SOHM) index names.
@@ -2916,8 +2907,8 @@ fn screen_resolved_references(
             "a reference this commit writes sits in a datatype whose addresses this screen \
              cannot read — a width other than eight, a dataset-region reference, a \
              variable length of them, or a compound holding one beside a reference it can \
-             read — so it cannot be checked against what this commit vacates; supply an \
-             8-byte object reference (`with_reference_data`)",
+             read — so it cannot be checked against what this commit vacates\n\
+             HINT: supply 8-byte object references",
         ));
     };
     // Non-empty slots mean the datatype has room for at least one 8-byte

@@ -616,8 +616,8 @@ fn nonpersistent_page_swmr_is_rejected_before_mutation() {
         matches!(
             error,
             Error::SwmrAppendUnsupported(
-                "SWMR writing of PAGE files without persisted free space is unsupported; \
-             use File::open_rw with staged edits and File::commit"
+                "SWMR writing of PAGE files without persisted free space is unsupported\n\
+             HINT: open it with open_rw and commit staged edits instead"
             )
         ),
         "{error:?}"

@@ -99,8 +99,8 @@ fn append_staged_is_rejected_if_its_closure_commits_and_then_replaces_the_datase
     assertion::edit_unsupported(
         error,
         "a dataset is staged at this path in the same commit, so an append through a handle onto \
-         the object the file holds there could only grow the object being replaced; append \
-         through the handle that staged the creation, or commit first",
+         the object the file holds there could only grow the object being replaced\n\
+         HINT: append through the handle that staged the creation, or commit first",
     );
 
     file.commit().unwrap();

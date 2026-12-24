@@ -591,7 +591,8 @@ impl BufferState {
         if dataset.session_is_swmr() {
             return Err(Error::SwmrAppendUnsupported(
                 "a SWMR writer cannot write a partial trailing chunk, which is what a buffered \
-                 appender exists to do; append whole chunks with Dataset::append instead",
+                 appender exists to do\n\
+                 HINT: append whole chunks directly",
             ));
         }
         let chunk_elems = NonZeroU64::new(chunk_elems).ok_or(FormatError::InvalidChunkGeometry(
@@ -604,8 +605,8 @@ impl BufferState {
             return Err(Error::AppendInPlaceUnsupported(
                 "this dataset's filter pipeline is lossy and its length is not a whole multiple \
                  of the chunk length, so a buffered appender's first write would have to \
-                 re-encode already-committed values; append whole chunks from a chunk-aligned \
-                 length instead",
+                 re-encode already-committed values\n\
+                 HINT: append whole chunks from a chunk-aligned length instead",
             ));
         }
         let pending = AppendBuilder::with_options(options);
@@ -659,9 +660,9 @@ impl BufferState {
                 return Err(Error::AppendInPlaceUnsupported(
                     "this dataset's filter pipeline is lossy, and flushing these elements would \
                      leave its length short of a chunk boundary — a later write would then have \
-                     to re-encode already-committed values; buffer until the elements complete \
-                     a chunk, or end the appender with BufferedAppender::finish, which writes \
-                     the partial tail",
+                     to re-encode already-committed values\n\
+                     HINT: buffer until the elements complete a chunk, or finish the appender to \
+                     write the partial tail",
                 ));
             }
         }
@@ -730,8 +731,8 @@ impl BufferState {
         dataset.check_appender_mutable()?;
         if self.lifecycle == Lifecycle::Poisoned {
             return Err(Error::AppendInPlaceUnsupported(
-                "this buffered appender failed a write and holds unwritten elements; read them \
-                 back with BufferedAppender::unwritten and start a new appender",
+                "this buffered appender failed a write and holds unwritten elements\n\
+                 HINT: take the unwritten elements and append them with a new appender",
             ));
         }
         Ok(())
@@ -740,8 +741,8 @@ impl BufferState {
     fn whole_elements(&self) -> Result<u64, Error> {
         if self.pending.raw().len() % self.element_size != 0 {
             return Err(Error::AppendInPlaceUnsupported(
-                "the buffered byte length is not a whole number of elements; append the rest of \
-                 the trailing element before flushing",
+                "the buffered byte length is not a whole number of elements\n\
+                 HINT: append the rest of the trailing element before flushing",
             ));
         }
         Ok(self.buffered_elements())
@@ -822,6 +823,7 @@ mod tests {
     use std::io::ErrorKind;
     use std::path::{Path, PathBuf};
 
+    use hdf5_pure_core::AttrValue;
     use hdf5_pure_core::FileSpaceSettings;
     use hdf5_pure_core::MaxExtent;
     use rstest::rstest;
@@ -829,6 +831,28 @@ mod tests {
     use test_util_hdf5::dataset;
 
     use crate::{Dataset, Error, File, FileAccessProperties, FileBuilder, SyncPolicy};
+
+    #[test]
+    fn claim_for_appender_rejects_a_dataset_with_a_staged_edit() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("staged-edit.h5");
+        let mut builder = FileBuilder::new();
+        builder.create_dataset("d").with_data::<i32>(&[0, 1]);
+        builder.write(&path).unwrap();
+        let file = File::open_rw(&path).unwrap();
+        let mut dataset = file.dataset("d").unwrap();
+        dataset.set_attr("tag", AttrValue::I32(1)).unwrap();
+
+        let error = dataset.claim_for_appender().unwrap_err();
+        let Error::EditUnsupported(reason) = error else {
+            panic!("expected EditUnsupported, got {error:?}");
+        };
+        assert_eq!(
+            reason,
+            "this session holds staged edits that would stop a buffered appender from flushing\n\
+             HINT: commit or discard them before opening one"
+        );
+    }
 
     #[rstest]
     #[case::borrowed_empty(false, false)]
@@ -1211,8 +1235,8 @@ mod tests {
         };
         assert_eq!(
             reason,
-            "this buffered appender failed a write and holds unwritten elements; read them \
-                     back with BufferedAppender::unwritten and start a new appender"
+            "this buffered appender failed a write and holds unwritten elements\n\
+                     HINT: take the unwritten elements and append them with a new appender"
         );
     }
 }

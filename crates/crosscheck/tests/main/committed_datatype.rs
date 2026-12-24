@@ -1170,7 +1170,7 @@ fn an_in_place_edit_refuses_a_committed_datatype(#[case] attribute: bool) {
         .unwrap_err();
     assertion::edit_unsupported(
         error,
-        "a dataset or attribute naming a committed (shared) datatype cannot be added in place; write the file with FileBuilder instead",
+        "a dataset or attribute naming a committed (shared) datatype cannot be added in place\nHINT: write a new file instead",
     );
     file.close().unwrap();
 

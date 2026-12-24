@@ -730,6 +730,15 @@ impl FileAccessProperties {
     /// - [`SyncPolicy::Always`]
     /// - A SWMR writer
     ///
+    /// Select [`SyncPolicy::OnClose`] with [`with_sync_policy`](Self::with_sync_policy). If the
+    /// file uses PAGE storage, create it with
+    /// [persisted free space](hdf5_pure_core::ManagedFileSpaceSettings::with_persistence). The
+    /// file writer writes a version 3 superblock under a lower bound of [`LibVer::V110`], which
+    /// [`FileCreateProperties::with_libver_bounds`](crate::FileCreateProperties::with_libver_bounds)
+    /// sets for a new file and
+    /// [`RepackOptions::with_libver_bounds`](crate::RepackOptions::with_libver_bounds) for a
+    /// repacked one.
+    ///
     /// `File::create_with_options` rejects an incompatible creation/access pair before
     /// writing the file. Read-only opens ignore this setting.
     #[doc(alias = "H5Pset_page_buffer_size")]
@@ -5363,10 +5372,11 @@ impl Dataset {
     /// Creates a buffered appender whose writes use `options` for its lifetime.
     ///
     /// The file and dataset requirements match [`append`](Self::append), and SWMR sessions
-    /// are rejected. [`LossyTailReencoding::Allow`](crate::LossyTailReencoding::Allow) permits
-    /// growing filtered lossy partial tails and repeated partial flushes. Rewrites can add
-    /// quantization error to previously published tail values, with the interruption behavior
-    /// described by [`append_with_options`](Self::append_with_options).
+    /// are rejected. A SWMR writer appends whole chunks with [`append`](Self::append).
+    /// [`LossyTailReencoding::Allow`](crate::LossyTailReencoding::Allow) permits growing filtered
+    /// lossy partial tails and repeated partial flushes. Rewrites can add quantization error to
+    /// previously published tail values, with the interruption behavior described by
+    /// [`append_with_options`](Self::append_with_options).
     ///
     /// The policy applies to automatic writes, [`flush`](BufferedAppender::flush),
     /// [`finish`](BufferedAppender::finish), and drop. It is not stored in the file or applied
@@ -5942,9 +5952,9 @@ impl Dataset {
         if self.has_external_storage()? {
             return Err(Error::EditUnsupported(
                 "this dataset's elements live in external files (H5Pset_external), which this \
-engine does not write; writing them into the HDF5 file would leave it disagreeing with \
-the external files about where the data is. Delete the dataset and create it again in \
-the same commit to replace it",
+                 engine does not write; writing them into the HDF5 file would leave it disagreeing \
+                 with the external files about where the data is\n\
+                 HINT: delete the dataset and create it again in the same commit to replace it",
             ));
         }
         Ok(())

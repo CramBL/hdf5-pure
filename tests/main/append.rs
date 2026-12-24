@@ -3,10 +3,14 @@
 //! Covers filtered and unfiltered data, partial trailing chunks, maximum-extent errors,
 //! and retention of complete chunk storage.
 
+use rstest::rstest;
+
 use hdf5_pure::DeflateLevel;
 use hdf5_pure::FilterId;
 use hdf5_pure::UserblockSize;
-use hdf5_pure::{AppendBuilder, AttrValue, Error, File, FileBuilder, MaxExtent, ScaleOffset};
+use hdf5_pure::{
+    AppendBuilder, AttrValue, DatasetBuilder, Error, File, FileBuilder, MaxExtent, ScaleOffset,
+};
 
 use test_util_hdf5::dataset::{self, Filter, Unlimited};
 
@@ -174,7 +178,7 @@ fn a_staged_append_onto_a_lossy_partial_tail_is_refused() {
         };
         assert_eq!(
             actual,
-            "this dataset's filter pipeline is lossy (ZFP, or float D-scale scale-offset), and its length is not a whole multiple of the chunk length: growing that trailing chunk would decode and re-encode values that are already committed, changing them. Append whole chunks from a chunk-aligned length instead"
+            "this dataset's filter pipeline is lossy (ZFP, or float D-scale scale-offset), and its length is not a whole multiple of the chunk length: growing that trailing chunk would decode and re-encode values that are already committed, changing them\nHINT: append whole chunks from a chunk-aligned length instead"
         );
         // Nothing was staged by the rejected call, so the session still commits
         // and closes.
@@ -524,6 +528,45 @@ fn refuse_raw_wrong_length() {
     );
 }
 
+#[rstest]
+#[case::mixed_element_types(
+    |builder: &mut DatasetBuilder| {
+        builder
+            .with_data(&[1_i32, 2])
+            .with_chunks(&[4])
+            .with_maxshape(&[MaxExtent::unlimited()]);
+    },
+    |append: &mut AppendBuilder| {
+        append.append::<i32>(&[3]).append::<i64>(&[4]);
+    },
+    "this append mixes element datatypes\n\
+     HINT: use one element type per append"
+)]
+#[case::variable_length_strings(
+    |builder: &mut DatasetBuilder| {
+        builder.with_vlen_strings(&["a", "b"]);
+    },
+    |append: &mut AppendBuilder| {
+        append.append::<i32>(&[3]);
+    },
+    "a staged variable-length-string or object-reference dataset cannot be appended to before it \
+     is committed: its per-element side table is built with the dataset\n\
+     HINT: supply every element through the builder that creates it"
+)]
+fn unsupported_append_to_a_staged_creation_is_rejected(
+    #[case] create: fn(&mut DatasetBuilder),
+    #[case] append: fn(&mut AppendBuilder),
+    #[case] reason: &str,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("d.h5");
+    FileBuilder::new().write(&path).unwrap();
+    let file = File::open_rw(&path).unwrap();
+    let mut dataset = file.root().create_dataset("d", create).unwrap();
+
+    assert_append_unsupported(dataset.append_staged(append), reason);
+}
+
 #[test]
 fn refuse_mixed_element_types() {
     let dir = tempfile::tempdir().unwrap();
@@ -534,7 +577,7 @@ fn refuse_mixed_element_types() {
         commit_append(&path, "d", |a| {
             a.append::<i32>(&[4, 5]).append::<i64>(&[6]);
         }),
-        "append mixes element types in one builder; use one element type per append_dataset call",
+        "append mixes element types in one builder\nHINT: use one element type per append",
     );
     assert_eq!(
         dataset::read_pure::<i32>(&path, "d"),
