@@ -5552,9 +5552,13 @@ impl Dataset {
     /// an earlier editing outcome is uncertain, or [`FormatError::Internal`] if an allocation
     /// batch remains provisional.
     pub(crate) fn check_appender_mutable(&self) -> Result<(), Error> {
-        self.file.check_mutable(false)?;
-        self.file
-            .with_engine_mut(Change::Nothing, |engine| engine.check_append_publication())
+        let Backend::Edit(m) = &self.file.backend else {
+            return Err(Error::ReadOnly);
+        };
+        m.read_with(|engine| {
+            self.file.check_mutable(false)?;
+            engine.check_append_publication()
+        })
     }
 
     /// Register a live `BufferedAppender` on this dataset with the session, so a
