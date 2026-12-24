@@ -35,7 +35,7 @@ pub(super) fn null_value(opts: &Options) -> Result<Value, MatError> {
         NullPolicy::EmptyStructArray => Ok(Value::Leaf(Leaf::EmptyStructArray)),
         NullPolicy::Omit => Ok(Value::Omit),
         NullPolicy::Error => Err(MatError::UnsupportedType(
-            "null value under NullPolicy::Error",
+            "null value, which the options reject",
         )),
     }
 }
@@ -719,7 +719,7 @@ impl SerializeMap for MapSer<'_> {
 
     fn serialize_value<T: Serialize + ?Sized>(&mut self, value: &T) -> Result<(), MatError> {
         let key = self.pending_key.take().ok_or_else(|| {
-            MatError::Custom(String::from("serialize_value called before serialize_key"))
+            MatError::Custom(String::from("a map value was written before its key"))
         })?;
         let val = value.serialize(ValueSerializer::new(self.opts))?;
         if !matches!(val, Value::Omit) {
@@ -790,11 +790,11 @@ impl SerializeStruct for StructSer<'_> {
             StructKind::Matrix(fields, _) => match key {
                 "rows" => {
                     let v = value.serialize(vs)?;
-                    fields.rows = Some(expect_usize(v, "Matrix::rows")?);
+                    fields.rows = Some(expect_usize(v, "matrix rows")?);
                 }
                 "cols" => {
                     let v = value.serialize(vs)?;
-                    fields.cols = Some(expect_usize(v, "Matrix::cols")?);
+                    fields.cols = Some(expect_usize(v, "matrix cols")?);
                 }
                 "data" => {
                     let pinned = self
@@ -805,7 +805,7 @@ impl SerializeStruct for StructSer<'_> {
                 }
                 other => {
                     return Err(MatError::Custom(format!(
-                        "unexpected field {other:?} on Matrix sentinel"
+                        "unexpected field {other:?} in a matrix"
                     )));
                 }
             },
@@ -814,7 +814,7 @@ impl SerializeStruct for StructSer<'_> {
                 "imag" => fields.imag = Some(expect_component(value.serialize(vs)?)?),
                 other => {
                     return Err(MatError::Custom(format!(
-                        "unexpected field {other:?} on the complex {} sentinel",
+                        "unexpected field {other:?} in a complex {} value",
                         tag.class().as_str()
                     )));
                 }
@@ -869,7 +869,7 @@ fn matrix_from_fields(fields: MatrixFields, kind: MatrixKind) -> Result<Value, M
     let length_check = |actual: usize| -> Result<(), MatError> {
         if actual != total {
             return Err(MatError::Custom(format!(
-                "Matrix::data length {actual} does not match rows*cols = {total}"
+                "the matrix has {actual} values, but {rows}x{cols} needs {total}"
             )));
         }
         Ok(())
@@ -894,7 +894,7 @@ fn matrix_from_fields(fields: MatrixFields, kind: MatrixKind) -> Result<Value, M
             }))
         }
         (_, other) => Err(MatError::Custom(format!(
-            "Matrix::data must be a Vec<T>, got {}",
+            "matrix data must be a vector of its element type, got {}",
             other.kind()
         ))),
     }

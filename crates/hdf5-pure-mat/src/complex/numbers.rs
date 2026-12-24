@@ -91,10 +91,7 @@ macro_rules! complex_types {
                         type Value = $name;
 
                         fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                            f.write_str(concat!(
-                                stringify!($name),
-                                " struct with fields `real` and `imag`"
-                            ))
+                            f.write_str("a struct with fields `real` and `imag`")
                         }
 
                         fn visit_map<A: MapAccess<'de>>(

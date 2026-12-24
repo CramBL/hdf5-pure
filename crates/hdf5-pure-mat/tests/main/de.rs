@@ -330,3 +330,47 @@ fn new_mat_file_builder() -> FileBuilder {
     builder.with_userblock_content(&userblock::header_block(userblock::DEFAULT_DESCRIPTION));
     builder
 }
+
+#[rstest]
+#[case::empty("", "expected single char, got empty string")]
+#[case::several_characters("ab", "expected single char, got multi-char string")]
+fn from_bytes_rejects_strings_without_exactly_one_character(
+    #[case] letter: &str,
+    #[case] expected: &str,
+) {
+    #[derive(Debug, Deserialize)]
+    struct Letter {
+        #[allow(dead_code)]
+        letter: char,
+    }
+
+    let bytes = hdf5_pure_mat::to_bytes(&BTreeMap::from([("letter", letter)])).unwrap();
+    let error = hdf5_pure_mat::from_bytes::<Letter>(&bytes).unwrap_err();
+    let MatError::Custom(reason) = &error else {
+        panic!("expected Custom, got {error:?}");
+    };
+    assert_eq!(reason, expected);
+}
+
+#[rstest]
+#[case::fraction(1.5)]
+#[case::negative(-1.0)]
+#[case::logical(true)]
+fn from_bytes_rejects_enum_values_from_invalid_indexes(#[case] state: impl Serialize) {
+    #[derive(Debug, Deserialize)]
+    enum State {
+        On,
+    }
+    #[derive(Debug, Deserialize)]
+    struct Machine {
+        #[allow(dead_code)]
+        state: State,
+    }
+
+    let bytes = hdf5_pure_mat::to_bytes(&BTreeMap::from([("state", state)])).unwrap();
+    let error = hdf5_pure_mat::from_bytes::<Machine>(&bytes).unwrap_err();
+    let MatError::UnsupportedType(reason) = &error else {
+        panic!("expected UnsupportedType, got {error:?}");
+    };
+    assert_eq!(*reason, "enum variant from a non-index scalar");
+}

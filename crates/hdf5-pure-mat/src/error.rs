@@ -26,6 +26,8 @@ pub enum MatError {
     },
     /// Compression was requested with an HDF5 format bound older than
     /// [`hdf5_pure_engine::LibVer::V110`].
+    ///
+    /// Select `V110` with [`Options::with_libver`](crate::Options::with_libver).
     CompressionNeedsNewerFormat,
     /// Compression was requested on a producer-backed dataset whose block sizes must be known
     /// before layout.
@@ -131,7 +133,8 @@ impl fmt::Display for MatError {
             Self::CompressionNeedsNewerFormat => write!(
                 f,
                 "compression requires chunked storage and the HDF5 1.10 format, but \
-                 Options::libver selects 1.8; set libver to LibVer::V110 to compress"
+                 the options select the 1.8 format\n\
+                 HINT: select the HDF5 1.10 format to compress"
             ),
             Self::CompressionUnsupportedForBlocks => write!(
                 f,
@@ -287,6 +290,16 @@ mod tests {
         assert_eq!(
             err.source().and_then(|s| s.downcast_ref::<EmbedderError>()),
             Some(&EmbedderError { code: 7 })
+        );
+    }
+
+    #[test]
+    fn compression_needs_newer_format_formats_the_hint_on_its_own_line() {
+        assert_eq!(
+            MatError::CompressionNeedsNewerFormat.to_string(),
+            "compression requires chunked storage and the HDF5 1.10 format, but the options select \
+             the 1.8 format\n\
+             HINT: select the HDF5 1.10 format to compress"
         );
     }
 

@@ -157,7 +157,7 @@ impl<'de, T: MatElement + Deserialize<'de>> Deserialize<'de> for Matrix<T> {
             type Value = Matrix<T>;
 
             fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("a Matrix<T> struct with fields rows, cols, data")
+                f.write_str("a struct with fields `rows`, `cols` and `data`")
             }
 
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Matrix<T>, A::Error> {
@@ -184,7 +184,7 @@ impl<'de, T: MatElement + Deserialize<'de>> Deserialize<'de> for Matrix<T> {
                 })?;
                 if data.len() != total {
                     return Err(de::Error::custom(format!(
-                        "Matrix data length {} does not match {rows}×{cols} = {total}",
+                        "the matrix has {} values, but {rows}×{cols} needs {total}",
                         data.len(),
                     )));
                 }
@@ -341,7 +341,7 @@ mod tests {
         assert_eq!(err.column(), 32);
         assert_eq!(
             err.to_string(),
-            "Matrix data length 1 does not match 2×3 = 6 at line 1 column 32"
+            "the matrix has 1 values, but 2×3 needs 6 at line 1 column 32"
         );
     }
 }
