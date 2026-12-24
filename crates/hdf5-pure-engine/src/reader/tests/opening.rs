@@ -283,7 +283,7 @@ fn a_complete_writable_open_reuses_prepared_extension_facts(#[values(1, 8)] chun
         let empty =
             OpeningMetadata::from_message(session.opened_source().physical_view(), Ok(None));
         PreviousOpening::new(FileInner::from_parts(
-            Backend::Edit(Box::new(SessionLock::new(session))),
+            Backend::Edit(Box::new(ReadWriteLock::new(session))),
             AccessMode::ReadWrite,
             superblock,
             widths,

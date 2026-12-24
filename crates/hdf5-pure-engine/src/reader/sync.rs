@@ -18,69 +18,23 @@ use core::sync::atomic::AtomicBool;
 use core::sync::atomic::AtomicU64;
 #[cfg(feature = "std")]
 use core::sync::atomic::Ordering;
+#[cfg(all(feature = "std", not(target_has_atomic = "64")))]
+use std::sync::Mutex;
 #[cfg(feature = "std")]
-use std::sync::{Mutex, PoisonError, RwLock};
+use std::sync::{PoisonError, RwLock};
 
-/// Exclusive lock guarding a file's editing session.
-///
-/// Uses a mutex under `std`, recovering from poison, and a [`core::cell::RefCell`] without `std`.
-pub(super) struct SessionLock<T> {
-    #[cfg(feature = "std")]
-    inner: Mutex<T>,
-    #[cfg(not(feature = "std"))]
-    inner: RefCell<T>,
-}
-
-impl<T> SessionLock<T> {
-    #[cfg(any(feature = "fs", test))]
-    pub(super) fn new(value: T) -> Self {
-        Self {
-            #[cfg(feature = "std")]
-            inner: Mutex::new(value),
-            #[cfg(not(feature = "std"))]
-            inner: RefCell::new(value),
-        }
-    }
-
-    pub(super) fn with<R>(&self, f: impl FnOnce(&T) -> R) -> R {
-        #[cfg(feature = "std")]
-        {
-            let guard = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-            f(&guard)
-        }
-        #[cfg(not(feature = "std"))]
-        {
-            let guard = self.inner.borrow();
-            f(&guard)
-        }
-    }
-
-    pub(super) fn with_mut<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
-        #[cfg(feature = "std")]
-        {
-            let mut guard = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-            f(&mut guard)
-        }
-        #[cfg(not(feature = "std"))]
-        {
-            let mut guard = self.inner.borrow_mut();
-            f(&mut guard)
-        }
-    }
-}
-
-/// Reader-writer lock guarding a handle's cached resolution state.
+/// Reader-writer lock guarding a file's editing session or a handle's cached resolution state.
 ///
 /// Uses a read-write lock under `std`, recovering from poison, and a [`core::cell::RefCell`]
 /// without `std`.
-pub(super) struct HandleLock<T> {
+pub(super) struct ReadWriteLock<T> {
     #[cfg(feature = "std")]
     inner: RwLock<T>,
     #[cfg(not(feature = "std"))]
     inner: RefCell<T>,
 }
 
-impl<T> HandleLock<T> {
+impl<T> ReadWriteLock<T> {
     pub(super) fn new(value: T) -> Self {
         Self {
             #[cfg(feature = "std")]

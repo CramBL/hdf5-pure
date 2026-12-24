@@ -84,7 +84,7 @@ impl FileInner {
             Backend::Edit(engine) => {
                 #[cfg(all(test, feature = "fs"))]
                 super::session_observer::notify_acquisition();
-                return engine.with(|engine| {
+                return engine.read_with(|engine| {
                     f(&self.new_read_section(
                         engine.opened_source(),
                         engine.superblock(),

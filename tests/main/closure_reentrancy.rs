@@ -1,12 +1,9 @@
 //! Calling back into the same `File` from inside a builder closure must not
 //! deadlock (issue #200).
 //!
-//! The owned-handle write API takes `&self` plus interior mutability, so the
-//! session lives behind a `Mutex`. Holding that mutex across the user's closure
-//! made any read from inside it block forever on a lock the same thread already
-//! held — no error, no panic, no timeout. The deprecated `EditSession` took
-//! `&mut self`, so the same mistake was a borrow-check error; the owned API
-//! turned a compiler diagnostic into a lockup.
+//! Every handle to a file shares one editing session, which is behind a reader-writer lock. A
+//! closure that runs while the session is locked for writing deadlocks on its first read of the
+//! file.
 //!
 //! Every test here runs the closure on a worker thread and fails on a timeout,
 //! so a regression reports a failure instead of hanging the suite forever.

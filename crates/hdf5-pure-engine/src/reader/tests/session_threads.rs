@@ -1,11 +1,63 @@
-use std::sync::Arc;
-use std::sync::mpsc::{self, Sender};
+use std::sync::atomic::AtomicBool;
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::sync::{Arc, Condvar};
 use std::thread;
 use std::time::Duration;
 
 use super::*;
 use crate::edit::PersistedFreeSpacePolicy;
 use crate::image::{InMemoryBackend, StorageBackend};
+
+#[rstest]
+#[case::chunked("chunked")]
+#[case::contiguous("contiguous")]
+fn reads_on_two_threads_access_the_storage_of_one_session_at_the_same_time(
+    #[case] path: &str,
+    #[values(false, true)] cloned: bool,
+) {
+    let pauses = Arc::new(StoragePauses::default());
+    let file = open_session(Arc::clone(&pauses));
+    let first = file.dataset(path).unwrap();
+    let second = if cloned {
+        first.clone()
+    } else {
+        file.dataset(path).unwrap()
+    };
+
+    pauses.two_reads_required.store(true, Ordering::Relaxed);
+    let values = thread::scope(|scope| {
+        [&first, &second]
+            .map(|dataset| scope.spawn(|| dataset.read::<u32>().unwrap()))
+            .map(|reader| reader.join().unwrap())
+    });
+
+    assert_eq!(values, [[0, 1, 2, 3], [0, 1, 2, 3]]);
+}
+
+#[rstest]
+#[case::append(|file: &File| file.dataset("chunked").unwrap().append(&[4u32]).unwrap())]
+#[case::commit(|file: &File| file.commit().unwrap())]
+#[case::staged_deletion(|file: &File| file.root().delete("contiguous").unwrap())]
+fn an_edit_finishes_only_after_a_running_read_section(#[case] edit: fn(&File)) {
+    let file = open_session(Arc::default());
+    let (started, edit_started) = mpsc::channel();
+    let (finished, edit_finished) = mpsc::channel();
+    thread::scope(|scope| {
+        file.inner.with_read_section(|_| {
+            scope.spawn(|| {
+                started.send(()).unwrap();
+                edit(&file);
+                finished.send(()).unwrap();
+            });
+            edit_started.recv().unwrap();
+            assert_eq!(
+                edit_finished.recv_timeout(Duration::from_millis(100)),
+                Err(RecvTimeoutError::Timeout)
+            );
+        });
+        edit_finished.recv_timeout(DEADLINE).unwrap();
+    });
+}
 
 #[rstest]
 #[case::append(|_: &File, dataset: &mut Dataset| {
@@ -77,6 +129,7 @@ impl StorageBackend for PausingStorage {
     }
 
     fn read_exact_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
+        self.pauses.wait_for_second_read();
         StorageBackend::read_exact_at(&self.inner, offset, buf)
     }
 
@@ -102,6 +155,9 @@ impl StorageBackend for PausingStorage {
 #[derive(Default)]
 struct StoragePauses {
     sync_started: Mutex<Option<Sender<()>>>,
+    two_reads_required: AtomicBool,
+    reads: Mutex<usize>,
+    read_arrived: Condvar,
 }
 
 impl StoragePauses {
@@ -112,4 +168,21 @@ impl StoragePauses {
             thread::sleep(Duration::from_millis(50));
         }
     }
+
+    fn wait_for_second_read(&self) {
+        if !self.two_reads_required.load(Ordering::Relaxed) {
+            return;
+        }
+        let mut reads = self.reads.lock().unwrap();
+        *reads += 1;
+        self.read_arrived.notify_all();
+        let (reads, wait) = self
+            .read_arrived
+            .wait_timeout_while(reads, DEADLINE, |reads| *reads < 2)
+            .unwrap();
+        drop(reads);
+        assert!(!wait.timed_out(), "no other thread read the storage");
+    }
 }
+
+const DEADLINE: Duration = Duration::from_secs(20);
