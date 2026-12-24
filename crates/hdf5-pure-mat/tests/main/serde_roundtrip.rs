@@ -305,7 +305,7 @@ fn option_none_is_rejected_under_the_error_policy() {
     assert!(
         matches!(
             error,
-            MatError::UnsupportedType("null value under NullPolicy::Error")
+            MatError::UnsupportedType("null value, which the options reject")
         ),
         "{error:?}"
     );
@@ -403,7 +403,7 @@ fn root_null_is_rejected_under_the_error_policy(
     assert!(
         matches!(
             error,
-            MatError::UnsupportedType("null value under NullPolicy::Error")
+            MatError::UnsupportedType("null value, which the options reject")
         ),
         "{error:?}"
     );

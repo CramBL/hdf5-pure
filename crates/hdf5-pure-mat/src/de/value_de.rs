@@ -392,7 +392,7 @@ impl<'de> Deserializer<'de> for MatValueDeserializer {
                     | MatValue::Opaque { .. }
                     | MatValue::String(_)
                     | MatValue::Struct(_)
-                    | MatValue::StructArray { .. }) => mismatch("Matrix", other),
+                    | MatValue::StructArray { .. }) => mismatch("matrix", other),
                 }
             }
             MATCOLUMN_SENTINEL => {
@@ -436,9 +436,7 @@ impl<'de> Deserializer<'de> for MatValueDeserializer {
                     "enum variant from a non-index scalar",
                 )),
             },
-            MatValue::Struct(_) => Err(MatError::UnsupportedType(
-                "struct enum variant (not supported in v1)",
-            )),
+            MatValue::Struct(_) => Err(MatError::UnsupportedType("struct enum variant")),
             MatValue::Cell(_)
             | MatValue::ComplexMatrix { .. }
             | MatValue::ComplexScalar(_)
@@ -930,10 +928,9 @@ impl<'de> MapAccess<'de> for StructMap {
     }
 
     fn next_value_seed<V: DeserializeSeed<'de>>(&mut self, seed: V) -> Result<V::Value, MatError> {
-        let v = self
-            .pending_value
-            .take()
-            .ok_or_else(|| MatError::Custom(String::from("next_value before next_key")))?;
+        let v = self.pending_value.take().ok_or_else(|| {
+            MatError::Custom(String::from("a map value was requested before its key"))
+        })?;
         seed.deserialize(MatValueDeserializer::new(v))
     }
 

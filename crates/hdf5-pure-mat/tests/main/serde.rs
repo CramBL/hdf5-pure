@@ -402,7 +402,7 @@ fn to_bytes_with_options_honors_string_class_null_variant_empty_and_name_policie
     assert!(
         matches!(
             err,
-            MatError::UnsupportedType("null value under NullPolicy::Error")
+            MatError::UnsupportedType("null value, which the options reject")
         ),
         "{err:?}"
     );
@@ -410,7 +410,7 @@ fn to_bytes_with_options_honors_string_class_null_variant_empty_and_name_policie
     assert!(
         matches!(
             root_err,
-            MatError::UnsupportedType("null value under NullPolicy::Error")
+            MatError::UnsupportedType("null value, which the options reject")
         ),
         "{root_err:?}"
     );

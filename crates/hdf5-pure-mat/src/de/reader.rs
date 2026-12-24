@@ -334,7 +334,7 @@ fn enum_member_names(pool: &[String], indices: &[usize]) -> Result<Vec<String>, 
 fn enum_dataset(group: &Group, field: &str) -> Result<Dataset, MatError> {
     group.dataset(field).map_err(|error| {
         MatError::Custom(format!(
-            "malformed enum instance: cannot read required dataset {field:?} ({error})"
+            "malformed enum instance: cannot read required dataset {field:?}: {error}"
         ))
     })
 }
@@ -609,9 +609,7 @@ fn matlab_class_from_attrs(
         return Ok(None);
     };
     let raw = value.as_str().ok_or_else(|| {
-        MatError::Custom(format!(
-            "MATLAB_class attribute has unexpected type: {value:?}"
-        ))
+        MatError::Custom(format!("MATLAB_class attribute is not a string: {value}"))
     })?;
     Ok(Some(MatClass::parse(raw)?))
 }
@@ -840,7 +838,10 @@ fn read_all_elements(ds: &Dataset, class: MatClass) -> Result<NumVec, MatError> 
             NumVec::Bool(bytes.into_iter().map(|b| b != 0).collect())
         }
         MatClass::Cell | MatClass::Char | MatClass::Struct => {
-            return Err(MatError::Custom(format!("read_numeric: class {class:?}")));
+            return Err(MatError::Custom(format!(
+                "MATLAB class {} is not numeric",
+                class.as_str()
+            )));
         }
     })
 }
@@ -927,7 +928,10 @@ fn read_scalar(ds: &Dataset, class: MatClass) -> Result<ScalarNum, MatError> {
                 != 0,
         ),
         MatClass::Cell | MatClass::Char | MatClass::Struct => {
-            return Err(MatError::Custom(format!("read_scalar: class {class:?}")));
+            return Err(MatError::Custom(format!(
+                "MATLAB class {} is not numeric",
+                class.as_str()
+            )));
         }
     })
 }
@@ -1001,6 +1005,8 @@ mod tests {
     use alloc::string::String;
     use alloc::vec;
 
+    use hdf5_pure_engine::FileBuilder;
+
     use super::*;
 
     #[test]
@@ -1036,6 +1042,20 @@ mod tests {
         assert_eq!(shape_decomposition(&[7]).unwrap(), (1, 7, 7));
         assert_eq!(shape_decomposition(&[3, 5]).unwrap(), (5, 3, 15));
         assert_eq!(shape_decomposition(&[2, 3, 4]).unwrap(), (1, 24, 24));
+    }
+
+    #[test]
+    fn enum_dataset_error_ends_with_the_cause() {
+        let file = File::from_bytes(FileBuilder::new().finish().unwrap()).unwrap();
+        let err = enum_dataset(&file.root(), "ValueNames").unwrap_err();
+        let MatError::Custom(message) = err else {
+            panic!("expected Custom, got {err:?}");
+        };
+        assert_eq!(
+            message,
+            "malformed enum instance: cannot read required dataset \"ValueNames\": \
+             HDF5 format error: path not found: \"ValueNames\""
+        );
     }
 
     #[test]

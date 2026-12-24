@@ -260,14 +260,14 @@ impl<'de> Visitor<'de> for MatColumnVisitor {
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<MatColumn, A::Error> {
         let kind_key: Option<String> = map.next_key()?;
         if kind_key.as_deref() != Some("kind") {
-            return Err(de::Error::custom("MatColumn: expected `kind` first"));
+            return Err(de::Error::custom("table column: expected `kind` first"));
         }
         let kind: String = map.next_value()?;
 
         let value_key: Option<String> = map.next_key()?;
         if value_key.as_deref() != Some("value") {
             return Err(de::Error::custom(
-                "MatColumn: expected `value` after `kind`",
+                "table column: expected `value` after `kind`",
             ));
         }
         let column = match kind.as_str() {
