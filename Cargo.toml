@@ -461,6 +461,12 @@ name = "object_header_reads"
 harness = false
 required-features = ["std"]
 
+# Measure repeated and first reads of small datasets through open handles.
+[[bench]]
+name = "dataset_rereads"
+harness = false
+required-features = ["std", "deflate"]
+
 # Measure editing-session lifecycle and mixed batch commits across file-space strategies.
 [[bench]]
 name = "editing_sessions"
