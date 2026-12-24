@@ -1548,18 +1548,6 @@ impl FileInner {
         }
     }
 
-    /// Returns the physical object-header position reached through hard and soft links.
-    ///
-    /// Resolves stored addresses with the opened backend's context. For an editing session,
-    /// traverses under the engine lock with the current root from the engine's superblock.
-    ///
-    /// # Errors
-    ///
-    /// Returns the errors of [`group_v2::resolve_link_path`] and the backend metadata reads.
-    fn resolve_path(&self, path: &ObjectPath<'_>) -> Result<u64, Error> {
-        self.try_with_read_section(|section| section.resolve_path(path))
-    }
-
     /// Returns the access properties this file was opened with.
     pub const fn access_properties(&self) -> FileAccessProperties {
         self.access_properties
@@ -2410,35 +2398,33 @@ impl File {
     ) -> Result<Dataset, Error> {
         let chunk_cache = properties.resolved_chunk_cache(self.inner.access_properties.chunk_cache);
         let path = ObjectPathBuf::parse(path);
-        match self
-            .inner
-            .with_read_section(|section| section.staged_object(&path))
-            .map(|o| (o.kind, o.generation))
-        {
-            Some((StagedKind::Dataset, generation)) => {
-                return Ok(Dataset::pending(
+        let found = self.inner.try_with_read_section(|section| {
+            section.find_object(Some(&path), || section.resolve_path(&path.as_path()))
+        })?;
+        match found {
+            FoundObject::Staged {
+                kind: StagedKind::Dataset,
+                generation,
+                path,
+            } => Ok(Dataset::pending(
+                self.inner.clone(),
+                chunk_cache,
+                path,
+                generation,
+            )),
+            FoundObject::Stored { at, header } if header.has_message(MessageType::DATA_LAYOUT) => {
+                Ok(Dataset::new(
                     self.inner.clone(),
+                    at,
+                    header,
                     chunk_cache,
-                    path,
-                    generation,
-                ));
+                    Some(path),
+                ))
             }
-            Some((StagedKind::Group, _)) => return Err(Error::NotADataset(path.to_string())),
-            None => {}
+            FoundObject::Staged { .. } | FoundObject::Stored { .. } => {
+                Err(Error::NotADataset(path.to_string()))
+            }
         }
-        let revisions = self.inner.revisions();
-        let addr = self.inner.resolve_path(&path.as_path())?;
-        let hdr = self.inner.parse_header(addr)?;
-        if !hdr.has_message(MessageType::DATA_LAYOUT) {
-            return Err(Error::NotADataset(path.to_string()));
-        }
-        Ok(Dataset::new(
-            self.inner.clone(),
-            revisions.at(addr),
-            hdr,
-            chunk_cache,
-            Some(path),
-        ))
     }
 
     /// Resolves a path and returns an owned [`Group`] handle.
@@ -2461,30 +2447,25 @@ impl File {
     /// links, and [`FormatError::ExternalLinkUnsupported`] for an external target.
     pub fn group(&self, path: &str) -> Result<Group, Error> {
         let path = ObjectPathBuf::parse(path);
-        match self
-            .inner
-            .with_read_section(|section| section.staged_object(&path))
-            .map(|o| (o.kind, o.generation))
-        {
-            Some((StagedKind::Group, generation)) => {
-                return Ok(Group::pending(self.inner.clone(), path, generation));
+        let found = self.inner.try_with_read_section(|section| {
+            section.find_object(Some(&path), || section.resolve_path(&path.as_path()))
+        })?;
+        match found {
+            FoundObject::Staged {
+                kind: StagedKind::Group,
+                generation,
+                path,
+            } => Ok(Group::pending(self.inner.clone(), path, generation)),
+            FoundObject::Stored { at, header } if header.is_group() => {
+                Ok(Group::new(self.inner.clone(), at, Some(path)))
             }
-            Some((StagedKind::Dataset, _)) => return Err(Error::NotAGroup(path.to_string())),
-            None => {}
-        }
-        let revisions = self.inner.revisions();
-        let addr = self.inner.resolve_path(&path.as_path())?;
-        if !self.inner.parse_header(addr)?.is_group() {
             // Normalized, so that the same object refused here and refused by a
             // live handle below names itself the same way: a handle knows only
             // the normalized path it memoized.
-            return Err(Error::NotAGroup(path.to_string()));
+            FoundObject::Staged { .. } | FoundObject::Stored { .. } => {
+                Err(Error::NotAGroup(path.to_string()))
+            }
         }
-        Ok(Group::new(
-            self.inner.clone(),
-            revisions.at(addr),
-            Some(path),
-        ))
     }
 
     /// Refreshes the file's length, superblock, and metadata cache to observe data appended by a
@@ -4060,37 +4041,33 @@ impl Group {
         let chunk_cache = properties.resolved_chunk_cache(self.file.access_properties.chunk_cache);
         let relative = ObjectPath::parse(path);
         let child = self.child_path(&relative);
-        if let Some(child) = &child {
-            match self
-                .file
-                .with_read_section(|section| section.staged_object(child))
-                .map(|o| (o.kind, o.generation))
-            {
-                Some((StagedKind::Dataset, generation)) => {
-                    return Ok(Dataset::pending(
-                        self.file.clone(),
-                        chunk_cache,
-                        child.clone(),
-                        generation,
-                    ));
-                }
-                Some((StagedKind::Group, _)) => return Err(Error::NotADataset(child.to_string())),
-                None => {}
+        let found = self.file.try_with_read_section(|section| {
+            section.find_object(child.as_ref(), || self.resolve_path_in(section, &relative))
+        })?;
+        match found {
+            FoundObject::Staged {
+                kind: StagedKind::Dataset,
+                generation,
+                path,
+            } => Ok(Dataset::pending(
+                self.file.clone(),
+                chunk_cache,
+                path,
+                generation,
+            )),
+            FoundObject::Stored { at, header } if header.has_message(MessageType::DATA_LAYOUT) => {
+                Ok(Dataset::new(
+                    self.file.clone(),
+                    at,
+                    header,
+                    chunk_cache,
+                    child,
+                ))
+            }
+            FoundObject::Staged { .. } | FoundObject::Stored { .. } => {
+                Err(Error::NotADataset(self.root_relative(&relative)))
             }
         }
-        let revisions = self.file.revisions();
-        let address = self.resolve_path(&relative)?;
-        let hdr = self.file.parse_header(address)?;
-        if !hdr.has_message(MessageType::DATA_LAYOUT) {
-            return Err(Error::NotADataset(self.root_relative(&relative)));
-        }
-        Ok(Dataset::new(
-            self.file.clone(),
-            revisions.at(address),
-            hdr,
-            chunk_cache,
-            child,
-        ))
     }
 
     /// Returns the subgroup `path` names, relative to this group.
@@ -4112,30 +4089,22 @@ impl Group {
     pub fn group(&self, path: &str) -> Result<Group, Error> {
         let relative = ObjectPath::parse(path);
         let child = self.child_path(&relative);
-        if let Some(child) = &child {
-            match self
-                .file
-                .with_read_section(|section| section.staged_object(child))
-                .map(|o| (o.kind, o.generation))
-            {
-                Some((StagedKind::Group, generation)) => {
-                    return Ok(Group::pending(self.file.clone(), child.clone(), generation));
-                }
-                Some((StagedKind::Dataset, _)) => return Err(Error::NotAGroup(child.to_string())),
-                None => {}
+        let found = self.file.try_with_read_section(|section| {
+            section.find_object(child.as_ref(), || self.resolve_path_in(section, &relative))
+        })?;
+        match found {
+            FoundObject::Staged {
+                kind: StagedKind::Group,
+                generation,
+                path,
+            } => Ok(Group::pending(self.file.clone(), path, generation)),
+            FoundObject::Stored { at, header } if header.is_group() => {
+                Ok(Group::new(self.file.clone(), at, child))
+            }
+            FoundObject::Staged { .. } | FoundObject::Stored { .. } => {
+                Err(Error::NotAGroup(self.root_relative(&relative)))
             }
         }
-        let revisions = self.file.revisions();
-        let address = self.resolve_path(&relative)?;
-        if !self.file.parse_header(address)?.is_group() {
-            return Err(Error::NotAGroup(self.root_relative(&relative)));
-        }
-        Ok(Group::new(self.file.clone(), revisions.at(address), child))
-    }
-
-    fn resolve_path(&self, path: &ObjectPath<'_>) -> Result<u64, Error> {
-        self.file
-            .try_with_read_section(|section| self.resolve_path_in(section, path))
     }
 
     /// Returns the physical object-header position of `path`, resolved from this group, or from
@@ -4716,6 +4685,20 @@ impl Children {
     }
 }
 
+/// An object found by [`ReadSection::find_object`], staged in the session or stored in the file.
+enum FoundObject {
+    Staged {
+        kind: StagedKind,
+        generation: u64,
+        path: ObjectPathBuf,
+    },
+    Stored {
+        at: Resolution,
+        header: ObjectHeader,
+    },
+}
+
+/// One child in a group listing, either a staged creation or a value selected from the file.
 enum Member<T> {
     Staged { generation: u64 },
     Stored(T),

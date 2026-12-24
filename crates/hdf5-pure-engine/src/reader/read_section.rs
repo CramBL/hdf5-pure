@@ -37,7 +37,7 @@ use hdf5_pure_metadata::__private::shared_message::SourceResolver;
 use super::Group;
 use super::dataset_state::DatasetState;
 use super::header_messages::HeaderMessages;
-use super::{Backend, FileInner, Resolution, Revisions, StagedChildren, Standing};
+use super::{Backend, FileInner, FoundObject, Resolution, Revisions, StagedChildren, Standing};
 use crate::chunk_cache::{CachePass, ChunkCache};
 use crate::data_read;
 use crate::edit::StagedMeta;
@@ -505,6 +505,28 @@ impl<'a> ReadSection<'a> {
             }
             other => other,
         }
+    }
+
+    /// Returns what is staged at `path`, or else the header at the address `resolve` returns.
+    pub(super) fn find_object(
+        &self,
+        path: Option<&ObjectPathBuf>,
+        resolve: impl FnOnce() -> Result<u64, Error>,
+    ) -> Result<FoundObject, Error> {
+        if let Some(path) = path
+            && let Some(staged) = self.staged_object(path)
+        {
+            return Ok(FoundObject::Staged {
+                kind: staged.kind,
+                generation: staged.generation,
+                path: path.clone(),
+            });
+        }
+        let address = resolve()?;
+        Ok(FoundObject::Stored {
+            at: self.revisions().at(address),
+            header: self.parse_header(address)?,
+        })
     }
 
     /// What this session has staged at `path`, if anything. See

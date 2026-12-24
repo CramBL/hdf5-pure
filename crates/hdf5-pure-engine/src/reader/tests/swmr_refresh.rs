@@ -898,8 +898,11 @@ fn extensible_array_header_checksum_offset(path: &Path) -> u64 {
 
 pub(super) fn dataset_object_header_checksum_offset(path: &Path, dataset_path: &str) -> u64 {
     let file = File::open(path).unwrap();
-    let object_path = ObjectPath::parse(dataset_path);
-    let address = file.inner.resolve_path(&object_path).unwrap();
+    let address = file
+        .dataset(dataset_path)
+        .unwrap()
+        .header_address()
+        .unwrap();
     let mut chunk_end = None;
     file.with_opened_source(|source| {
         hdf5_pure_metadata::__private::object_header::parse_from_source_with_chunk_observer(

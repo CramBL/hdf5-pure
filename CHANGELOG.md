@@ -437,6 +437,11 @@ This is the first release in a long time to focus on API ergonomics and durabili
 - Fixed `Group::datasets` and the other group listings omitting members, reporting them as another
   kind, or failing while another thread commits edits to the same file
   ([#1657](https://github.com/CramBL/hdf5-pure/pull/1657)).
+- Fixed `Group::iter_datasets` and related methods returning handles that report
+  `Error::StagingWithdrawn` for a staged object committed before the handle is returned
+  ([#1659](https://github.com/CramBL/hdf5-pure/pull/1659)).
+- Fixed `File::dataset` and related lookups failing while another thread commits edits to the same
+  file ([#1659](https://github.com/CramBL/hdf5-pure/pull/1659)).
 - Fixed `Dataset::dereference` rejecting 2-byte and 4-byte object references and checking
   undefined or out-of-range reference addresses only against `u64::MAX`
   ([#1617](https://github.com/CramBL/hdf5-pure/pull/1617)).
