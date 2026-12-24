@@ -239,7 +239,7 @@ impl ExtensibleArrayBlockWriter {
         {
             return Err(FormatError::ValueTooLargeForRepresentation {
                 value: offset,
-                target: "Extensible Array block offset",
+                target: "the Extensible Array block offset",
             });
         }
         Ok(())
@@ -1063,7 +1063,7 @@ mod tests {
                 .err(),
             Some(FormatError::ValueTooLargeForRepresentation {
                 value: 271,
-                target: "Extensible Array block offset",
+                target: "the Extensible Array block offset",
             })
         );
     }

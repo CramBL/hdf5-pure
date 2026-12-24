@@ -223,13 +223,13 @@ impl<'a> ObjectHeaderV1ContinuedChunkZero<'a> {
             .and_then(|total| total.checked_add(1))
             .ok_or(FormatError::ValueTooLargeForRepresentation {
                 value: u64::MAX,
-                target: "version 1 object header message count",
+                target: "the version 1 object header message count",
             })?;
         let total_messages = chunk_messages
             .checked_add(usize::from(continuation_message_count.get()))
             .ok_or(FormatError::ValueTooLargeForRepresentation {
                 value: u64::MAX,
-                target: "version 1 object header message count",
+                target: "the version 1 object header message count",
             })?;
         let message_count = encode::checked_message_count(total_messages)?;
         let chunk_message_count = encode::checked_message_count(chunk_messages)?;

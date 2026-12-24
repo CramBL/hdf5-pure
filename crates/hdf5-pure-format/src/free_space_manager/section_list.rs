@@ -165,7 +165,7 @@ impl<'a> DecodeFrame<'a> for FreeSpaceManagerSectionListView<'a> {
         let signature = cursor.array::<{ FSSE_SIGNATURE.len() }>()?;
         if &signature != FSSE_SIGNATURE {
             return Err(FormatError::InvalidFreeSpaceManager(format!(
-                "the section list signature is b\"{}\", not b\"{}\"",
+                "the section list signature is \"{}\", not \"{}\"",
                 signature.escape_ascii(),
                 FSSE_SIGNATURE.escape_ascii()
             )));

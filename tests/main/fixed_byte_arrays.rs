@@ -139,10 +139,10 @@ fn assert_type_mismatch(error: Error, datatype: &Datatype) {
     assert_eq!(
         actual,
         match datatype {
-            Datatype::Array(_) => "Array",
-            Datatype::String(_) => "String",
-            Datatype::Opaque(_) => "Opaque",
-            _ => "FixedPoint",
+            Datatype::Array(_) => "array",
+            Datatype::String(_) => "string",
+            Datatype::Opaque(_) => "opaque",
+            _ => "fixed-point",
         }
     );
 }

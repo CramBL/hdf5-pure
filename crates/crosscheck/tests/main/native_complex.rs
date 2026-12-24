@@ -317,7 +317,7 @@ fn native_complex_preserves_native_dataset_and_attribute_values(
                 panic!("{error:?}");
             };
             assert_eq!(*expected, "numeric");
-            assert_eq!(*actual, "Complex");
+            assert_eq!(*actual, "complex");
         }
     }
     hdf5_pure::repack(&source, &destination, &RepackOptions::new()).unwrap();

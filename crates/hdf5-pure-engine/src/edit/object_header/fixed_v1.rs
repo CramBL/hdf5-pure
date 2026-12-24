@@ -597,7 +597,7 @@ impl V1ContinuationSwitchPlan {
                 .ok_or(FormatError::ValueTooLargeForRepresentation {
                     value: u64::from(total_continuation_messages)
                         + u64::from(chunk.message_count().get()),
-                    target: "version 1 object header message count",
+                    target: "the version 1 object header message count",
                 })?;
             let encoded = chunk.to_bytes()?;
             let encoded_len = encoded.len().to_u64();

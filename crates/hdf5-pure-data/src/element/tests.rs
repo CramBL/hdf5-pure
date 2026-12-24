@@ -152,7 +152,7 @@ fn numeric_decoder_rejects_incompatible_datatype() {
         error,
         FormatError::TypeMismatch {
             expected: "numeric",
-            actual: "String",
+            actual: "string",
         }
     );
 }
@@ -228,7 +228,7 @@ fn byte_array_stored_element_encodes_and_decodes() {
 }
 
 #[rstest]
-#[case::wrong_width(byte_array_datatype(2, DatatypeByteOrder::LittleEndian), "Array")]
+#[case::wrong_width(byte_array_datatype(2, DatatypeByteOrder::LittleEndian), "array")]
 #[case::two_dimensions(
     Datatype::Array(
         hdf5_pure_core::ArrayType::new(
@@ -237,7 +237,7 @@ fn byte_array_stored_element_encodes_and_decodes() {
         )
         .unwrap(),
     ),
-    "Array"
+    "array"
 )]
 #[case::signed_base(
     Datatype::Array(
@@ -247,7 +247,7 @@ fn byte_array_stored_element_encodes_and_decodes() {
         )
         .unwrap(),
     ),
-    "Array"
+    "array"
 )]
 #[case::two_byte_base(
     Datatype::Array(
@@ -257,7 +257,7 @@ fn byte_array_stored_element_encodes_and_decodes() {
         )
         .unwrap(),
     ),
-    "Array"
+    "array"
 )]
 #[case::narrow_precision(
     Datatype::Array(
@@ -269,7 +269,7 @@ fn byte_array_stored_element_encodes_and_decodes() {
         )
         .unwrap(),
     ),
-    "Array"
+    "array"
 )]
 #[case::nonzero_bit_offset(
     Datatype::Array(
@@ -281,9 +281,9 @@ fn byte_array_stored_element_encodes_and_decodes() {
         )
         .unwrap(),
     ),
-    "Array"
+    "array"
 )]
-#[case::non_array(Datatype::FixedPoint(FixedPointType::u8()), "FixedPoint")]
+#[case::non_array(Datatype::FixedPoint(FixedPointType::u8()), "fixed-point")]
 fn byte_array_decoder_rejects_incompatible_datatype(
     #[case] datatype: Datatype,
     #[case] actual: &'static str,
@@ -383,14 +383,14 @@ fn fixed_ascii_stored_element_encodes_and_decodes() {
 }
 
 #[rstest]
-#[case::wrong_width(ascii_datatype(3), "String")]
+#[case::wrong_width(ascii_datatype(3), "string")]
 #[case::utf8(
     Datatype::String(hdf5_pure_core::StringType::new(
         const { core::num::NonZeroU32::new(4).unwrap() },
         StringPadding::NullPad,
         CharacterSet::Utf8,
     )),
-    "String"
+    "string"
 )]
 #[case::space_padded(
     Datatype::String(hdf5_pure_core::StringType::new(
@@ -398,7 +398,7 @@ fn fixed_ascii_stored_element_encodes_and_decodes() {
         StringPadding::SpacePad,
         CharacterSet::Ascii,
     )),
-    "String"
+    "string"
 )]
 #[case::null_terminated(
     Datatype::String(hdf5_pure_core::StringType::new(
@@ -406,9 +406,9 @@ fn fixed_ascii_stored_element_encodes_and_decodes() {
         StringPadding::NullTerminate,
         CharacterSet::Ascii,
     )),
-    "String"
+    "string"
 )]
-#[case::non_string(Datatype::FixedPoint(FixedPointType::u32()), "FixedPoint")]
+#[case::non_string(Datatype::FixedPoint(FixedPointType::u32()), "fixed-point")]
 fn fixed_ascii_decoder_rejects_incompatible_datatype(
     #[case] datatype: Datatype,
     #[case] actual: &'static str,

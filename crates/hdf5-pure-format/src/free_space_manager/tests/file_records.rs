@@ -345,7 +345,7 @@ fn rejects_bad_signature() {
     assert_eq!(
         FreeSpaceManagerHeader::parse(test_support::widths(8, 8), &fshd),
         Err(FormatError::InvalidFreeSpaceManager(
-            r#"the header signature is b"\x80SHD", not b"FSHD""#.to_owned()
+            r#"the header signature is "\x80SHD", not "FSHD""#.to_owned()
         ))
     );
     assert_eq!(
@@ -356,7 +356,7 @@ fn rejects_bad_signature() {
             &header
         ),
         Err(FormatError::InvalidFreeSpaceManager(
-            r#"the section list signature is b"XSSE", not b"FSSE""#.to_owned()
+            r#"the section list signature is "XSSE", not "FSSE""#.to_owned()
         ))
     );
 }

@@ -65,12 +65,12 @@ fn filter_pipeline_error_keeps_the_allocation_cause() {
         value: MAX_CLIENT_DATA_COUNT + 1,
         maximum: MAX_CLIENT_DATA_COUNT
     },
-    "filter pipeline \"client data count\" is 65536, above maximum 65535"
+    "filter pipeline client data count is 65536, above maximum 65535"
 )]
 #[case::name(
     FilterPipelineError::InvalidName { filter_id: FILTER_ID, reason: "invalid UTF-8" },
     FormatError::InvalidFilterName { filter_id: FILTER_ID, reason: "invalid UTF-8" },
-    "invalid name for filter 300: \"invalid UTF-8\""
+    "invalid name for filter 300: invalid UTF-8"
 )]
 fn filter_pipeline_field_and_name_errors_report_context_without_a_source(
     #[case] error: FilterPipelineError,

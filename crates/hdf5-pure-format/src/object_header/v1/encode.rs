@@ -213,7 +213,7 @@ fn diff_range(encoded: &[u8], previous: &[u8]) -> Range<usize> {
 pub(super) fn checked_message_count(count: usize) -> Result<u16, FormatError> {
     u16::try_from(count).map_err(|_error| FormatError::ValueTooLargeForRepresentation {
         value: count.to_u64(),
-        target: "version 1 object header message count",
+        target: "the version 1 object header message count",
     })
 }
 

@@ -125,7 +125,7 @@ impl<'a> ObjectHeaderV1RootBlock<'a> {
         let total_messages = records.count().checked_add(padding.record_count()).ok_or(
             FormatError::ValueTooLargeForRepresentation {
                 value: u64::MAX,
-                target: "version 1 object header message count",
+                target: "the version 1 object header message count",
             },
         )?;
         let message_count = encode::checked_message_count(total_messages)?;

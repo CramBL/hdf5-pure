@@ -812,7 +812,7 @@ impl fmt::Display for LinkStorageError {
                 write!(f, "duplicate link creation index {index}")
             }
             Self::DuplicateName(name) => {
-                write!(f, "duplicate link name b\"{}\"", name.escape_ascii())
+                write!(f, "duplicate link name \"{}\"", name.escape_ascii())
             }
             Self::ExternalValue => {
                 f.write_str("external link value lacks its version, separator, or terminator")
@@ -828,7 +828,7 @@ impl fmt::Display for LinkStorageError {
             Self::IndexingWithoutTracking => {
                 f.write_str("link creation order indexing requires tracking")
             }
-            Self::InvalidName(name) => write!(f, "invalid link name b\"{}\"", name.escape_ascii()),
+            Self::InvalidName(name) => write!(f, "invalid link name \"{}\"", name.escape_ascii()),
             Self::InvalidTarget => {
                 f.write_str("symbolic link target is empty or contains a null byte")
             }

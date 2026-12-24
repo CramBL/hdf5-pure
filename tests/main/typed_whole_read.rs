@@ -242,7 +242,7 @@ fn a_numeric_read_of_an_empty_string_dataset_still_fails() {
         actual,
         FormatError::TypeMismatch {
             expected: "numeric",
-            actual: "VariableLength"
+            actual: "variable-length"
         }
     );
 }

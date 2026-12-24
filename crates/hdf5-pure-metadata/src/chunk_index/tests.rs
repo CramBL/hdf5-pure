@@ -764,11 +764,11 @@ fn checked_chunk_dimensions_and_layout_reject_invalid_inputs() {
         address: None,
         size: 0,
     };
-    let err = ChunkedLayout::parse(&contiguous, "enumerate_chunks").unwrap_err();
+    let err = ChunkedLayout::parse(&contiguous).unwrap_err();
     let FormatError::ChunkedReadError(message) = err else {
         panic!("expected ChunkedReadError, got {err:?}");
     };
-    assert_eq!(message, "enumerate_chunks called on a non-chunked layout");
+    assert_eq!(message, "data layout is not chunked");
 }
 
 #[rstest]

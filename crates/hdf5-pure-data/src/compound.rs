@@ -52,8 +52,8 @@ pub fn decode_compound_slice<T: H5Compound>(
 ) -> Result<Vec<T>, FormatError> {
     let Datatype::Compound(compound) = datatype else {
         return Err(FormatError::TypeMismatch {
-            expected: "Compound",
-            actual: "non-Compound",
+            expected: "compound",
+            actual: "non-compound",
         });
     };
     let element_size = compound.size().get().to_usize()?;
@@ -79,8 +79,8 @@ pub fn decode_compound_slice<T: H5Compound>(
 pub fn require_compound_size(datatype: &Datatype) -> Result<NonZeroUsize, FormatError> {
     let Datatype::Compound(compound) = datatype else {
         return Err(FormatError::TypeMismatch {
-            expected: "Compound",
-            actual: "non-Compound",
+            expected: "compound",
+            actual: "non-compound",
         });
     };
     let element_size = compound.size().get().to_usize()?;
@@ -309,8 +309,8 @@ mod tests {
             )
             .unwrap_err(),
             FormatError::TypeMismatch {
-                expected: "Compound",
-                actual: "non-Compound",
+                expected: "compound",
+                actual: "non-compound",
             }
         );
 

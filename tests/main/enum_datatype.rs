@@ -274,7 +274,7 @@ fn non_enum_reads_are_unaffected_by_the_enum_unwrap() {
         actual,
         FormatError::TypeMismatch {
             expected: "numeric",
-            actual: "VariableLength"
+            actual: "variable-length"
         }
     );
 }

@@ -159,7 +159,7 @@ fn continuation_chunk_rejects_message_count_above_u16_max() {
         ObjectHeaderV1ContinuationChunk::new(FormatWidths::EIGHT, &records).unwrap_err(),
         FormatError::ValueTooLargeForRepresentation {
             value: count.to_u64(),
-            target: "version 1 object header message count",
+            target: "the version 1 object header message count",
         }
     );
 }

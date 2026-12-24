@@ -330,11 +330,12 @@ fn dense_attr_heap_error(error: ManagedHeapPlanError) -> FormatError {
             value: bytes,
             target: "usize",
         },
-        ManagedHeapPlanError::Geometry | ManagedHeapPlanError::ObjectSize { .. } => {
-            FormatError::Internal(format!(
-                "dense attribute managed heap planning failed: {error:?}"
-            ))
-        }
+        ManagedHeapPlanError::Geometry => FormatError::Internal(
+            "dense attribute managed heap planning failed: invalid geometry".into(),
+        ),
+        ManagedHeapPlanError::ObjectSize { size, maximum } => FormatError::Internal(format!(
+            "dense attribute managed heap planning failed: object size {size} is outside 1..={maximum}"
+        )),
     }
 }
 

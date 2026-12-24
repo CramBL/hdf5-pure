@@ -73,12 +73,12 @@ fn typed_ascii_preserves_elements_and_datatype<const N: usize>(
 }
 
 #[rstest]
-#[case::wrong_width(ascii_type(3), "String")]
-#[case::utf8(Datatype::String(StringType::new(const { NonZeroU32::new(2).unwrap() }, StringPadding::NullPad, CharacterSet::Utf8)), "String")]
-#[case::null_terminate(Datatype::String(StringType::new(const { NonZeroU32::new(2).unwrap() }, StringPadding::NullTerminate, CharacterSet::Ascii)), "String")]
-#[case::space_pad(Datatype::String(StringType::new(const { NonZeroU32::new(2).unwrap() }, StringPadding::SpacePad, CharacterSet::Ascii)), "String")]
-#[case::byte_array(Datatype::Array(ArrayType::new(Datatype::u8(), vec![2]).unwrap()), "Array")]
-#[case::numeric(Datatype::u16(), "FixedPoint")]
+#[case::wrong_width(ascii_type(3), "string")]
+#[case::utf8(Datatype::String(StringType::new(const { NonZeroU32::new(2).unwrap() }, StringPadding::NullPad, CharacterSet::Utf8)), "string")]
+#[case::null_terminate(Datatype::String(StringType::new(const { NonZeroU32::new(2).unwrap() }, StringPadding::NullTerminate, CharacterSet::Ascii)), "string")]
+#[case::space_pad(Datatype::String(StringType::new(const { NonZeroU32::new(2).unwrap() }, StringPadding::SpacePad, CharacterSet::Ascii)), "string")]
+#[case::byte_array(Datatype::Array(ArrayType::new(Datatype::u8(), vec![2]).unwrap()), "array")]
+#[case::numeric(Datatype::u16(), "fixed-point")]
 fn typed_ascii_rejects_incompatible_datatypes(
     #[case] datatype: Datatype,
     #[case] actual: &'static str,

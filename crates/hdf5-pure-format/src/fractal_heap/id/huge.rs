@@ -366,7 +366,7 @@ impl HugeIdLayout {
             if !crate::width::length_width_holds(lengths, key) {
                 return Err(FormatError::ValueTooLargeForRepresentation {
                     value: key,
-                    target: "huge-object tracker key",
+                    target: "the huge-object tracker key",
                 });
             }
             let key = HugeIndirectKey {

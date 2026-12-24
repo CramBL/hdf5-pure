@@ -270,7 +270,7 @@ impl DecodePrefix<'_> for FreeSpaceManagerHeaderFrame {
         let signature = cursor.array::<{ FSHD_SIGNATURE.len() }>()?;
         if &signature != FSHD_SIGNATURE {
             return Err(FormatError::InvalidFreeSpaceManager(format!(
-                "the header signature is b\"{}\", not b\"{}\"",
+                "the header signature is \"{}\", not \"{}\"",
                 signature.escape_ascii(),
                 FSHD_SIGNATURE.escape_ascii()
             )));

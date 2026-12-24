@@ -28,7 +28,7 @@ use crate::link::storage::LinkStorageError;
 )]
 #[case::duplicate_name(
     LinkStorageError::DuplicateName(b"a\n\xff".to_vec()),
-    r#"duplicate link name b"a\n\xff""#
+    r#"duplicate link name "a\n\xff""#
 )]
 #[case::external_value(
     LinkStorageError::ExternalValue,
@@ -45,7 +45,7 @@ use crate::link::storage::LinkStorageError;
 )]
 #[case::invalid_name(
     LinkStorageError::InvalidName(b"\0\"\xff".to_vec()),
-    r#"invalid link name b"\x00\"\xff""#
+    r#"invalid link name "\x00\"\xff""#
 )]
 #[case::invalid_target(
     LinkStorageError::InvalidTarget,

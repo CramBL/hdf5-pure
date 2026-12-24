@@ -1539,7 +1539,7 @@ fn empty_generic_region_and_row_reads_check_datatype_compatibility() {
         ints_as_bytes,
         FormatError::TypeMismatch {
             expected: "one-dimensional array of full-width unsigned bytes with matching width",
-            actual: "FixedPoint",
+            actual: "fixed-point",
         }
     );
     let Error::Format(ints_as_ascii) = ints.read_rows::<FixedAscii<4>>(0..0).unwrap_err() else {
@@ -1549,7 +1549,7 @@ fn empty_generic_region_and_row_reads_check_datatype_compatibility() {
         ints_as_ascii,
         FormatError::TypeMismatch {
             expected: "null-padded ASCII string with matching width",
-            actual: "FixedPoint",
+            actual: "fixed-point",
         }
     );
 
@@ -1566,7 +1566,7 @@ fn empty_generic_region_and_row_reads_check_datatype_compatibility() {
         bytes_wrong_width,
         FormatError::TypeMismatch {
             expected: "one-dimensional array of full-width unsigned bytes with matching width",
-            actual: "Array",
+            actual: "array",
         }
     );
     let Error::Format(bytes_as_u8) = bytes.read_rows::<u8>(0..0).unwrap_err() else {
@@ -1576,7 +1576,7 @@ fn empty_generic_region_and_row_reads_check_datatype_compatibility() {
         bytes_as_u8,
         FormatError::TypeMismatch {
             expected: "numeric",
-            actual: "Array",
+            actual: "array",
         }
     );
 
@@ -1595,7 +1595,7 @@ fn empty_generic_region_and_row_reads_check_datatype_compatibility() {
         ascii_wrong_width,
         FormatError::TypeMismatch {
             expected: "null-padded ASCII string with matching width",
-            actual: "String",
+            actual: "string",
         }
     );
     let Error::Format(ascii_as_i32) = ascii.read_rows::<i32>(0..0).unwrap_err() else {
@@ -1605,7 +1605,7 @@ fn empty_generic_region_and_row_reads_check_datatype_compatibility() {
         ascii_as_i32,
         FormatError::TypeMismatch {
             expected: "numeric",
-            actual: "String",
+            actual: "string",
         }
     );
 }

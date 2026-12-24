@@ -513,7 +513,7 @@ fn rejects_common_section_list_framing(#[case] at: usize, #[case] value: u8) {
         .unwrap_err();
     let expected = match at {
         0 => FormatError::InvalidFreeSpaceManager(
-            "the section list signature is b\"XSSE\", not b\"FSSE\"".into(),
+            "the section list signature is \"XSSE\", not \"FSSE\"".into(),
         ),
         4 => FormatError::UnsupportedVersion(1),
         _ => FormatError::InvalidFreeSpaceManager(

@@ -131,9 +131,7 @@ impl ResolvedZfpSettings {
             .ok_or_else(|| Error::ZfpFilter("ZFP: invalid or non-rate cd_values".into()))?;
         let rate = ZfpRate::try_from(rate).map_err(Error::ZfpConfiguration)?;
         let element_type = element_type.ok_or_else(|| {
-            Error::ZfpFilter(
-                "ZFP: element_type missing from ChunkContext (caller must set it)".into(),
-            )
+            Error::ZfpFilter("ZFP: the element type of the chunk is missing".into())
         })?;
         Self::new(rate, element_type, chunk_dims)
     }
@@ -3452,7 +3450,7 @@ mod tests {
         assert_eq!(
             compress_filter(&[0u8; 16], &cd_values, &[4], None),
             Err(Error::ZfpFilter(
-                "ZFP: element_type missing from ChunkContext (caller must set it)".into()
+                "ZFP: the element type of the chunk is missing".into()
             ))
         );
     }

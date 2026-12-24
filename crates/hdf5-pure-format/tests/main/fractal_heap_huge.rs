@@ -403,8 +403,8 @@ fn parsed_huge_ids_require_the_receiving_representation(
 }
 
 #[rstest]
-#[case::encoded(65_536, 9, FormatError::ValueTooLargeForRepresentation { value: 65_536, target: "huge-object encoded size" })]
-#[case::decoded(3, 65_536, FormatError::ValueTooLargeForRepresentation { value: 65_536, target: "huge-object decoded size" })]
+#[case::encoded(65_536, 9, FormatError::ValueTooLargeForRepresentation { value: 65_536, target: "the huge-object encoded size" })]
+#[case::decoded(3, 65_536, FormatError::ValueTooLargeForRepresentation { value: 65_536, target: "the huge-object decoded size" })]
 fn parsed_huge_ids_recheck_length_widths(
     #[case] encoded: u64,
     #[case] decoded: u64,
@@ -509,7 +509,7 @@ fn parsed_huge_ids_recheck_numeric_key_domains(
             .unwrap_err(),
         FormatError::ValueTooLargeForRepresentation {
             value: 65_536,
-            target: "huge-object tracker key"
+            target: "the huge-object tracker key"
         }
     );
 }
