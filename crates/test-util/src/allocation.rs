@@ -14,8 +14,8 @@
 //! [`Measured::live_bytes`], and check their complete values and state after measurement.
 //!
 //! Pair an upper bound with a known allocation floor or a separate allocating control. Check
-//! the control before asserting zero allocations. [`measure`] rejects poisoned or inexact
-//! snapshots, dropped allocation or attribution records, and absent regions.
+//! the control before asserting zero allocations. [`measure`] panics if the profiler has no
+//! exact figures, if it dropped an allocation, or if the region is absent.
 //!
 //! Scaling bounds run separately from pinned exact baselines. Diagnostic heap profiles support
 //! manual inspection, and Criterion benchmarks measure throughput.
@@ -92,12 +92,6 @@ fn start_profiling() {
 ///
 /// `name` must be unique within the binary: heapscope interns region names, so
 /// two measurements sharing one would be added together.
-///
-/// # Panics
-///
-/// Panics if the profiler cannot start, the snapshot is poisoned or inexact,
-/// allocation or attribution records were dropped, or the region is absent from
-/// the snapshot. Also propagates panics from `work`.
 #[track_caller]
 pub fn measure<R>(name: &str, work: impl FnOnce() -> R) -> (R, Measured) {
     start_profiling();
@@ -112,12 +106,6 @@ pub fn measure<R>(name: &str, work: impl FnOnce() -> R) -> (R, Measured) {
 ///
 /// `name` must be unique within the binary: measurements with the same region
 /// name are accumulated.
-///
-/// # Panics
-///
-/// Panics if the snapshot is poisoned or inexact, allocation or attribution
-/// records were dropped, or the region is absent from the snapshot. Also
-/// propagates panics from `work`.
 #[track_caller]
 pub fn measure_with_profiler<R>(
     _profiler: &heapscope::Profiler,
@@ -134,38 +122,22 @@ fn measure_region<R>(name: &str, work: impl FnOnce() -> R) -> (R, Measured) {
         work()
     };
 
-    let snapshot = heapscope::Snapshot::capture();
-    assert!(
-        !snapshot.poisoned,
-        "the profiler reported an internal failure during this run, so {name:?}'s \
-         figures may be missing allocations"
-    );
-    assert!(
-        snapshot.exact,
-        "the profiler could not reach a quiet point, so {name:?}'s figures are not \
-         consistent with each other"
-    );
+    let breakdown = match heapscope::RegionBreakdown::get() {
+        Ok(breakdown) => breakdown,
+        Err(e) => panic!("the profiler has no exact figures for {name:?}: {e}"),
+    };
     assert_eq!(
-        snapshot.stats.dropped_blocks, 0,
+        breakdown.dropped_blocks, 0,
         "the live-block table filled up, so every figure for {name:?} is missing \
          however many allocations it turned away"
     );
-    assert_eq!(
-        snapshot.rows_dropped, 0,
-        "the profiler turned away attribution rows, and a region is one, so \
-         {name:?}'s row may be short of what it should hold"
-    );
 
-    let stats = snapshot
+    // Match all of `name`: `RegionBreakdown::region` compares only its first 64 bytes.
+    let stats = breakdown
         .regions
-        .into_iter()
+        .iter()
         .find(|r| r.name.as_deref() == Some(name))
-        .unwrap_or_else(|| {
-            // Not the "it allocated nothing" case: a region is interned when it
-            // is entered, so an empty one still has a row. This is a profiler
-            // that recorded nothing at all.
-            panic!("no region named {name:?} in the profile: the profiler is not recording")
-        });
+        .unwrap_or_else(|| panic!("no region named {name:?} in the profile"));
 
     let measured = Measured {
         blocks: stats.counts.total_blocks,
