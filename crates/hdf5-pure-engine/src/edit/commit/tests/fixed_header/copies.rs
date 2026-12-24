@@ -1089,7 +1089,7 @@ fn phase_zero_copy_rejections_perform_zero_writes() {
                 )
                 .unwrap();
         },
-        "a copy in this commit reads from a path the same commit replaces; use separate commits",
+        "a copy in this commit reads from a path the same commit replaces\nHINT: use separate commits",
     );
     assert_zero_write_rejection(
         &|engine| {
@@ -1101,7 +1101,7 @@ fn phase_zero_copy_rejections_perform_zero_writes() {
                 )
                 .unwrap();
         },
-        "a deletion overlaps an addition in the same commit; replace the path instead, or use separate commits",
+        "a deletion overlaps an addition in the same commit\nHINT: replace the path instead, or use separate commits",
     );
     assert_zero_write_rejection(
         &|engine| {
@@ -1172,8 +1172,8 @@ fn phase_zero_copy_rejections_perform_zero_writes() {
                 err,
                 Error::EditUnsupported(
                     "a reference this commit writes holds the pre-commit address of an object this \
-                     commit rewrites elsewhere; name the target by path (`with_path_references`) \
-                     so it resolves to where the object lands, or use separate commits"
+                     commit rewrites elsewhere\n\
+                     HINT: refer to the target by its path, or use separate commits"
                 )
             ),
             "{err:?}"

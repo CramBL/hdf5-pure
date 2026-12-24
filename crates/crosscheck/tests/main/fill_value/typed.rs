@@ -355,7 +355,7 @@ fn repack_rejects_source_fills_with_file_references(#[case] create: fn(&libhdf5:
     };
     assert_eq!(
         reason,
-        "dataset values: a fill value on a variable-length or object-reference dataset cannot be repacked faithfully"
+        "dataset \"values\": a fill value on a variable-length or object-reference dataset cannot be repacked faithfully"
     );
     assert!(!destination.exists());
 }

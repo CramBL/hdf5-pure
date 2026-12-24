@@ -245,7 +245,8 @@ fn a_copied_reference_dataset_without_layout_is_rejected() {
     common::assert_unsupported(
         err,
         "a compact object-reference dataset's elements could not be read to screen \
-         them against this commit's deletions; use separate commits",
+         them against this commit's deletions\n\
+         HINT: use separate commits",
     );
 }
 
@@ -318,8 +319,8 @@ fn unreadable_reference_slots_are_rejected(
         "a reference this commit writes sits in a datatype whose addresses this screen \
          cannot read — a width other than eight, a dataset-region reference, a \
          variable length of them, or a compound holding one beside a reference it can \
-         read — so it cannot be checked against what this commit vacates; supply an \
-         8-byte object reference (`with_reference_data`)",
+         read — so it cannot be checked against what this commit vacates\n\
+         HINT: supply 8-byte object references",
     );
 }
 
@@ -445,8 +446,8 @@ fn reference_targets_resolve_equivalent_path_spellings(#[case] spelling: &str) {
     };
     assert_eq!(
         *reason,
-        "an object-reference dataset targets a path this commit is still writing; \
-         use separate commits"
+        "an object-reference dataset targets a path this commit is still writing\n\
+         HINT: use separate commits"
     );
 }
 

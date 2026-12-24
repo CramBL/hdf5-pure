@@ -1052,6 +1052,9 @@ impl DatasetBuilder {
     /// [`FileBuilder::commit_datatype`](crate::FileBuilder::commit_datatype) or
     /// [`GroupBuilder::commit_datatype`], and identifies it whichever way it is spelled, as it
     /// does for `Group::dataset`.
+    ///
+    /// [`Group::create_dataset`](crate::Group::create_dataset) cannot add such a dataset to an
+    /// open file. Write it in a new file with [`FileBuilder`](crate::FileBuilder).
     pub fn with_committed_datatype(&mut self, path: &str) -> &mut Self {
         self.with_committed_datatype_target(ObjectTarget::Path(ObjectPathBuf::parse(path)))
     }
@@ -1091,6 +1094,9 @@ impl DatasetBuilder {
     ///
     /// The datatype implied by `value` must match the datatype committed at `path`.
     /// See [`Self::set_attr`] for replacement and ordering.
+    ///
+    /// [`Group::create_dataset`](crate::Group::create_dataset) cannot add a dataset with such an
+    /// attribute to an open file. Write it in a new file with [`FileBuilder`](crate::FileBuilder).
     pub fn set_attr_committed(&mut self, name: &str, value: AttrValue, path: &str) -> &mut Self {
         self.attrs
             .insert(name.to_string(), committed_attr_spec(value, path));
@@ -1195,6 +1201,8 @@ impl DatasetBuilder {
     /// `File::commit` returns [`Error::EditUnsupported`](crate::Error::EditUnsupported) for the
     /// address of an object that the same commit deletes or moves. In a file with 2- or 4-byte
     /// addresses, staging returns [`FormatError::ReferenceWidthUnsupported`].
+    ///
+    /// To refer to an object that a commit moves, write the reference in a later commit.
     pub fn with_reference_data(&mut self, addresses: &[u64]) -> &mut Self {
         let mut b = Vec::with_capacity(addresses.len() * 8);
         for &addr in addresses {
@@ -2164,8 +2172,8 @@ impl DatasetBuilderExt for DatasetBuilder {
     ) -> Result<&mut Self, FormatError> {
         if !data::is_vlen_string_datatype(&datatype) {
             return Err(FormatError::TypeMismatch {
-                expected: "VariableLength string",
-                actual: "non-VariableLength string",
+                expected: "variable-length string",
+                actual: "non-variable-length string",
             });
         }
         self.stage_vlen_strings(datatype, elements)?;
@@ -2179,15 +2187,15 @@ impl DatasetBuilderExt for DatasetBuilder {
     ) -> Result<&mut Self, FormatError> {
         let Datatype::VariableLength(VariableLengthType::Sequence(sequence)) = &datatype else {
             return Err(FormatError::TypeMismatch {
-                expected: "non-string VariableLength",
-                actual: "non-VariableLength",
+                expected: "non-string variable-length",
+                actual: "non-variable-length",
             });
         };
         let base_type = sequence.element_type();
         if data::is_vlen_string_datatype(&datatype) {
             return Err(FormatError::TypeMismatch {
-                expected: "non-string VariableLength",
-                actual: "VariableLength string",
+                expected: "non-string variable-length",
+                actual: "variable-length string",
             });
         }
         let element_size = base_type

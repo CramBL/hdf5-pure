@@ -182,8 +182,8 @@ impl FileInner {
             LibVer::resolve_writable(Some((low, high)))?;
             if high < LibVer::V110 {
                 return Err(Error::EditUnsupported(
-                    "the SWMR writer requires a version 3 superblock, which is the v1.10 format; \
-                     raise the upper FileAccessProperties library-version bound to open it",
+                    "the SWMR writer requires a version 3 superblock, which is the v1.10 format\n\
+                     HINT: allow the HDF5 1.10 format or newer",
                 ));
             }
         }
@@ -192,8 +192,8 @@ impl FileInner {
         if properties.page_buffer_size != 0 {
             return Err(Error::EditUnsupported(
                 "the SWMR writer cannot buffer its writes: its readers observe the order they \
-                 become visible in; leave FileAccessProperties::with_page_buffer_size unset to \
-                 open it",
+                 become visible in\n\
+                 HINT: turn off the page buffer",
             ));
         }
         let file = FileBackend::open_rw(path.as_ref())?;
@@ -575,6 +575,12 @@ impl File {
     /// [`Error::SwmrAppendUnsupported`]. The version-3 requirement is the C
     /// library's: neither library reads the SWMR-write flag back on an older
     /// superblock, so raising one there would announce the writer to nobody.
+    ///
+    /// The file writer writes a version 3 superblock under a lower bound of [`LibVer::V110`], set
+    /// with [`FileBuilder::with_libver_bounds`](crate::FileBuilder::with_libver_bounds) or
+    /// [`RepackOptions::with_libver_bounds`](crate::RepackOptions::with_libver_bounds). To edit a
+    /// paged file without persisted free space, open it with [`open_rw`](Self::open_rw) and commit
+    /// staged edits.
     #[doc(alias = "H5F_ACC_SWMR_WRITE")]
     pub fn open_swmr_writer<P: AsRef<Path>>(path: P) -> Result<Self, Error> {
         Self::open_swmr_writer_with_options(path, FileAccessProperties::new())

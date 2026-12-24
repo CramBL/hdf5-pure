@@ -86,7 +86,7 @@ fn repack_rejects_an_unallocated_contiguous_filter(#[case] optional: bool) {
     };
     assert_eq!(
         reason,
-        "dataset d: filter pipeline requires chunked storage"
+        "dataset \"d\": filter pipeline requires chunked storage"
     );
     assert!(!dst.exists());
 }
@@ -244,7 +244,7 @@ fn repack_rejects_lossy_explicit_integer_scale_offset_minbits() {
     };
     assert_eq!(
         reason,
-        "dataset d: only lossless integer scale-offset can be repacked faithfully"
+        "dataset \"d\": only lossless integer scale-offset can be repacked faithfully"
     );
 }
 
@@ -275,7 +275,7 @@ fn lzf_plus_deflate_pipeline_is_rejected() {
     };
     assert_eq!(
         reason,
-        "dataset d: an lzf + deflate pipeline cannot be re-encoded faithfully"
+        "dataset \"d\": an lzf + deflate pipeline cannot be re-encoded faithfully"
     );
 }
 

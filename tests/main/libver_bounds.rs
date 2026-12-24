@@ -392,8 +392,8 @@ fn swmr_writing_rejects_a_file_written_under_a_lower_bound_below_v110(#[case] lo
     let original = std::fs::read(&path).unwrap();
     assertion::swmr_append_unsupported(
         File::open_swmr_writer(&path).unwrap_err(),
-        "SWMR writing requires a version 3 superblock, and this file's is older; write or repack \
-         it with a lower library-version bound of LibVer::V110",
+        "SWMR writing requires a version 3 superblock, and this file's is older\n\
+         HINT: write or repack the file in the HDF5 1.10 format",
     );
     assert_eq!(std::fs::read(&path).unwrap(), original);
 }
@@ -427,8 +427,8 @@ fn swmr_writing_rejects_an_upper_bound_below_v110() {
     assertion::edit_unsupported(
         File::open_swmr_writer_with_options(&path, access(LibVer::Earliest, LibVer::V18))
             .unwrap_err(),
-        "the SWMR writer requires a version 3 superblock, which is the v1.10 format; raise the \
-         upper FileAccessProperties library-version bound to open it",
+        "the SWMR writer requires a version 3 superblock, which is the v1.10 format\n\
+         HINT: allow the HDF5 1.10 format or newer",
     );
     assert_eq!(std::fs::read(&path).unwrap(), original);
 }
@@ -448,11 +448,8 @@ fn a_page_buffer_is_rejected_on_a_file_written_under_a_lower_bound_below_v110() 
     .unwrap_err();
     assertion::edit_unsupported(
         error,
-        "a page buffer marks the file for the life of the session, so that a session that crashes \
-         leaves one every reader refuses rather than one that reads clean; only a version-3 \
-         superblock carries a status-flags byte any library reads back, and this file's is older. \
-         Write or repack it with a lower library-version bound of LibVer::V110, or drop the page \
-         buffer",
+        "a page buffer requires a version 3 superblock, and this file's is older\n\
+         HINT: write or repack the file in the HDF5 1.10 format, or turn off the page buffer",
     );
     assert_eq!(std::fs::read(&path).unwrap(), original);
 }

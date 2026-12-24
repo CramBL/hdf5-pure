@@ -267,17 +267,20 @@ impl PreparedDataset {
         } = self;
         if storage.allocation() == StorageAllocation::Unallocated {
             return Err(Error::EditUnsupported(
-                "write_dataset requires element data, not unallocated storage",
+                "an overwrite requires element data, not unallocated storage",
             ));
         }
         if metadata.chunk_options.is_chunked() || metadata.ds.max_dimensions().is_some() {
             return Err(Error::EditUnsupported(
-                "write_dataset overwrites values only; it cannot make a dataset chunked, filtered, or extensible",
+                "an overwrite changes values only; it cannot make a dataset chunked, filtered, or \
+                 extensible",
             ));
         }
         if metadata.chunk_options.partial_edge_filtering.is_some() {
             return Err(Error::EditUnsupported(
-                "write_dataset overwrites values only; it cannot set whether partial edge chunks are filtered (set it when the dataset is created)",
+                "an overwrite changes values only; it cannot set whether partial edge chunks are \
+                 filtered\n\
+                 HINT: set it when the dataset is created",
             ));
         }
         #[cfg(feature = "provenance")]
@@ -286,22 +289,25 @@ impl PreparedDataset {
         let generated_attrs = false;
         if !metadata.attrs.messages.is_empty() || generated_attrs {
             return Err(Error::EditUnsupported(
-                "write_dataset overwrites values only; it cannot set attributes (set them with a separate edit)",
+                "an overwrite changes values only; it cannot set attributes\n\
+                 HINT: set them with a separate edit",
             ));
         }
         if metadata.fill.is_some() {
             return Err(Error::EditUnsupported(
-                "write_dataset overwrites values only; it cannot change the fill value (set it when the dataset is created)",
+                "an overwrite changes values only; it cannot change the fill value\n\
+                 HINT: set it when the dataset is created",
             ));
         }
         if metadata.fill_time.is_some() {
             return Err(Error::EditUnsupported(
-                "write_dataset overwrites values only; it cannot change the fill time (set it when the dataset is created)",
+                "an overwrite changes values only; it cannot change the fill time\n\
+                 HINT: set it when the dataset is created",
             ));
         }
         if storage.reference_targets().is_some() {
             return Err(Error::EditUnsupported(
-                "write_dataset cannot overwrite an object-reference dataset's data in place yet",
+                "an object-reference dataset cannot be overwritten in place yet",
             ));
         }
         let editor = Self {
@@ -361,7 +367,9 @@ impl PreparedDataset {
                 .any(|a| a.datatype_location.is_committed())
         {
             return Err(Error::EditUnsupported(
-                "a dataset or attribute naming a committed (shared) datatype cannot be added in place; write the file with FileBuilder instead",
+                "a dataset or attribute naming a committed (shared) datatype cannot be added in \
+                 place\n\
+                 HINT: write a new file instead",
             ));
         }
         Ok(InPlaceDataset {
@@ -1106,7 +1114,7 @@ mod tests {
         };
         assert_eq!(
             reason,
-            "write_dataset overwrites values only; it cannot change the fill time (set it when the dataset is created)"
+            "an overwrite changes values only; it cannot change the fill time\nHINT: set it when the dataset is created"
         );
     }
 

@@ -139,7 +139,7 @@ fn appending_by_reference_dereferenced_after_staging_is_refused_by_the_session()
     };
     assert_eq!(
         actual,
-        "this append target was reached by object reference, so it names a dataset by object-header address, and this session has staged or committed edits that can move that header; re-open the dataset by path to append to it"
+        "this append target was reached by object reference, so it names a dataset by object-header address, and this session has staged or committed edits that can move that header\nHINT: re-open the dataset by path to append to it"
     );
 }
 

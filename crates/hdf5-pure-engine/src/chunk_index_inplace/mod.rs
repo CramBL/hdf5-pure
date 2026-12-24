@@ -187,7 +187,7 @@ pub(crate) trait Store: ReadAt<PhysicalAddress> {
     /// Writes `bytes` into provisional storage of `class`.
     ///
     /// Chunk payloads use [`AllocationClass::Raw`]. Extensible-array data and super blocks use
-    /// [`AllocationClass::Metadata`]. In PAGE files, the editor places chunk payloads in raw pages
+    /// [`AllocationClass::Metadata`]. In paged files, the editor places chunk payloads in raw pages
     /// and reserves complete metadata blocks in metadata pages.
     /// During reclamation, the editor returns index storage to raw-page free space only where
     /// its PAGE placement is proven.
@@ -2242,8 +2242,8 @@ pub(crate) fn plan_ea_append<F: Store>(
             return Err(Error::AppendUnsupported(
                 "a filtered dataset whose length is not a whole multiple of the chunk length \
                  cannot be appended in place by this writer: growing its trailing partial chunk \
-                 would repoint an index element a concurrent reader can already see. Use \
-                 Dataset::append_staged, or append whole chunks",
+                 would repoint an index element a concurrent reader can already see\n\
+                 HINT: use append_staged, or append whole chunks",
             ));
         }
         if !loc.flags.partial_edge_chunks_stored_unfiltered()

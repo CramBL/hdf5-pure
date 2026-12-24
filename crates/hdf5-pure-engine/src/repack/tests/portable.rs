@@ -78,7 +78,7 @@ fn stage_rejects_dropping_root_and_missing_drop_paths() {
     let Error::RepackUnsupported(reason) = missing_err else {
         panic!("expected RepackUnsupported, got {missing_err:?}");
     };
-    assert_eq!(reason, "drop path does not exist in the source: absent");
+    assert_eq!(reason, "drop path does not exist in the source: \"absent\"");
 }
 
 fn open_source(bytes: Vec<u8>, mode: OpenSource) -> File {

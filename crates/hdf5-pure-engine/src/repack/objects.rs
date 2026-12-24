@@ -597,7 +597,8 @@ fn find_drops<'a>(
                 };
                 let Some(position) = position else {
                     return Err(Error::RepackUnsupported(format!(
-                        "drop path does not exist in the source: {path}"
+                        "drop path does not exist in the source: {:?}",
+                        path.to_string()
                     )));
                 };
                 let link = &links[position];
@@ -605,7 +606,10 @@ fn find_drops<'a>(
                 object = link.target;
             }
             found.ok_or_else(|| {
-                Error::RepackUnsupported(format!("drop path does not exist in the source: {path}"))
+                Error::RepackUnsupported(format!(
+                    "drop path does not exist in the source: {:?}",
+                    path.to_string()
+                ))
             })
         })
         .collect()
@@ -860,7 +864,7 @@ mod tests {
     #[rstest]
     #[case::root(".", "valid", "root group", ".")]
     #[case::ancestor_before_descendant(".", "", "root group", ".")]
-    #[case::nested("outer", "bad/name", "group outer", "bad/name")]
+    #[case::nested("outer", "bad/name", r#"group "outer""#, "bad/name")]
     fn invalid_link_names_report_the_first_invalid_ancestor(
         #[case] outer: &str,
         #[case] inner: &str,

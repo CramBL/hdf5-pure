@@ -151,7 +151,7 @@ fn nested_batches_restore_indexes_and_keep_the_outer_guard(#[case] retain_outer:
             matches!(
                 err,
                 Error::EditUnsupported(
-                    "an edit that changes or withdraws an already-staged object cannot be made \
+                    "an edit that changes or discards an already-staged object cannot be made \
                  inside an atomic staging batch, whose undo drops additions only"
                 )
             ),

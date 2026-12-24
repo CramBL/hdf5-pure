@@ -289,7 +289,7 @@ impl Buffer<'_> {
         };
         assert_eq!(
             reason,
-            "this buffered appender failed a write and holds unwritten elements; read them back with BufferedAppender::unwritten and start a new appender"
+            "this buffered appender failed a write and holds unwritten elements\nHINT: take the unwritten elements and append them with a new appender"
         );
     }
 }

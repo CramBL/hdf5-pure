@@ -391,9 +391,7 @@ impl PreparedHeaderRevision {
                         .with_decrement(decrement),
                     SwitchStage::ReferenceCountIncrement | SwitchStage::ReferenceCountDecrement => {
                         return Err(FormatError::Internal(
-                            "PreparedHeaderRevision::plan only accepts ObjectAndLink or Unlink \
-                             stages"
-                                .into(),
+                            "a header revision was planned for a reference-count stage".into(),
                         )
                         .into());
                     }
@@ -433,9 +431,7 @@ impl PreparedHeaderRevision {
                         .with_decrement(decrement),
                     SwitchStage::ReferenceCountIncrement | SwitchStage::ReferenceCountDecrement => {
                         return Err(FormatError::Internal(
-                            "PreparedHeaderRevision::plan only accepts ObjectAndLink or Unlink \
-                             stages"
-                                .into(),
+                            "a header revision was planned for a reference-count stage".into(),
                         )
                         .into());
                     }
@@ -740,7 +736,8 @@ impl WriteEngine {
                 for (deleted_path, leaf) in &group_ops.deleted_leaves {
                     if !seen_leaves.insert(leaf.as_str()) {
                         return Err(Error::EditUnsupported(
-                            "overlapping deletions in one commit; delete the common parent only",
+                            "overlapping deletions in one commit\n\
+                             HINT: delete the common parent only",
                         ));
                     }
                     let Some(link) = links
@@ -2602,7 +2599,8 @@ impl WriteEngine {
         for (path, _) in self.staged.dataset_attrs() {
             if path.is_empty() {
                 return Err(Error::EditUnsupported(
-                    "cannot set a dataset attribute on the root group; use set_group_attr",
+                    "cannot set a dataset attribute on the root group\n\
+                     HINT: set a group attribute instead",
                 ));
             }
         }
@@ -2617,8 +2615,8 @@ impl WriteEngine {
             }
             if entry.op.dt_conflict() {
                 return Err(Error::AppendUnsupported(
-                    "append mixes element types in one builder; use one element type per \
-                     append_dataset call",
+                    "one append mixes element types\n\
+                     HINT: use one element type per append",
                 ));
             }
         }

@@ -325,8 +325,8 @@ fn vlen_sequence_rejects_string_datatype() {
     assert_eq!(
         error,
         FormatError::TypeMismatch {
-            expected: "non-string VariableLength",
-            actual: "non-VariableLength",
+            expected: "non-string variable-length",
+            actual: "non-variable-length",
         }
     );
 }

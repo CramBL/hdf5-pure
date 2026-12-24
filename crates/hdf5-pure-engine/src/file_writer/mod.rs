@@ -860,9 +860,9 @@ fn link_storage_error(error: LinkStorageError) -> FormatError {
         LinkStorageError::InvalidName(name) => {
             FormatError::InvalidLinkName(String::from_utf8_lossy(&name).into_owned())
         }
-        error => FormatError::Internal(format!(
-            "generated group link metadata is invalid: {error:?}"
-        )),
+        error => {
+            FormatError::Internal(format!("generated group link metadata is invalid: {error}"))
+        }
     }
 }
 

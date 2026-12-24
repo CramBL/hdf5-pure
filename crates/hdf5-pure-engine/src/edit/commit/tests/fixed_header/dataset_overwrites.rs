@@ -968,7 +968,7 @@ fn phase_zero_rejects_mismatches_groups_earlier_invalid_overwrites_and_sohm_with
     assert!(matches!(
         err,
         Error::EditUnsupported(
-            "write_dataset datatype does not match the on-disk dataset (overwrite, not retype)"
+            "dataset overwrite datatype does not match the on-disk dataset (overwrite, not retype)"
         )
     ));
     assert!(engine.generation_discarded(gen_type));
@@ -996,7 +996,7 @@ fn phase_zero_rejects_mismatches_groups_earlier_invalid_overwrites_and_sohm_with
     assert!(rec.operations.is_empty());
     assert!(matches!(
         err,
-        Error::EditUnsupported("write_dataset target is a group, not a dataset")
+        Error::EditUnsupported("overwrite target is a group, not a dataset")
     ));
 
     engine.close_session(false).unwrap();
@@ -1570,8 +1570,8 @@ fn phase_zero_rejects_unreadable_reference_datatype_and_reclaimed_storage_refere
         "a reference this commit writes sits in a datatype whose addresses this screen \
          cannot read — a width other than eight, a dataset-region reference, a \
          variable length of them, or a compound holding one beside a reference it can \
-         read — so it cannot be checked against what this commit vacates; supply an \
-         8-byte object reference (`with_reference_data`)"
+         read — so it cannot be checked against what this commit vacates\n\
+         HINT: supply 8-byte object references"
     );
 
     stage_i32_overwrite(&mut engine, "chunked", &[10, 20, 30, 40]);

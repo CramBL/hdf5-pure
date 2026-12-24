@@ -1031,8 +1031,8 @@ fn interleaving_immediate_append_and_staged_edits_on_split_header_stays_consiste
     };
     assert_eq!(
         reason,
-        "the dataset or an ancestor has a staged edit pending in this session; \
-         commit the staged edits before appending in place, or use Dataset::append_staged"
+        "the dataset or an ancestor has a staged edit pending in this session\n\
+         HINT: commit the staged edits first, or use append_staged"
     );
     other.append(&[300]).unwrap();
     file.commit().unwrap();
@@ -1049,8 +1049,8 @@ fn interleaving_immediate_append_and_staged_edits_on_split_header_stays_consiste
     };
     assert_eq!(
         reason,
-        "the dataset or an ancestor has a staged edit pending in this session; \
-         commit the staged edits before appending in place, or use Dataset::append_staged"
+        "the dataset or an ancestor has a staged edit pending in this session\n\
+         HINT: commit the staged edits first, or use append_staged"
     );
     file.commit().unwrap();
 

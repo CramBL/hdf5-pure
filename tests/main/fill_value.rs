@@ -301,7 +301,7 @@ fn write_dataset_refuses_a_fill_value() {
     };
     assert_eq!(
         actual,
-        "write_dataset overwrites values only; it cannot change the fill value (set it when the dataset is created)"
+        "an overwrite changes values only; it cannot change the fill value\nHINT: set it when the dataset is created"
     );
     assert!(
         !s.has_staged_edits(),
@@ -648,7 +648,7 @@ fn write_dataset_rejects_an_explicit_fill_time(#[case] fill_time: FillTime) {
     };
     assert_eq!(
         reason,
-        "write_dataset overwrites values only; it cannot change the fill time (set it when the dataset is created)"
+        "an overwrite changes values only; it cannot change the fill time\nHINT: set it when the dataset is created"
     );
     assert!(
         !s.has_staged_edits(),

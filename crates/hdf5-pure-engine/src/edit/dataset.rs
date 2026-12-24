@@ -703,7 +703,7 @@ impl WriteEngine {
     ///
     /// The caller obtains `geometry` from `set`. For a nonempty payload, the writer prefers one raw
     /// allocation, including the index in flat files. When attempting reuse, the writer reserves each
-    /// chunk separately if the preferred allocation cannot be reserved. In PAGE files and the flat
+    /// chunk separately if the preferred allocation cannot be reserved. In paged files and the flat
     /// fallback, the writer reserves each complete index block through [`ArrayIndexPlan`]'s metadata
     /// requests. The writer encodes chunk records from the chosen stored addresses, sizes, filter
     /// masks, and logical slots.
@@ -821,11 +821,11 @@ impl WriteEngine {
     ///
     /// The caller passes the total stored chunk length as `length` and metadata requests from the
     /// same [`ArrayIndexPlan`]. The preferred raw allocation includes metadata in flat files.
-    /// In PAGE files, the writer reserves metadata blocks separately.
+    /// In paged files, the writer reserves metadata blocks separately.
     ///
     /// When reuse is available and a fresh PAGE boundary is not pending, the writer tries the
     /// preferred allocation through [`Self::plan_blocks_with_fallback`]. On a miss, the
-    /// writer constructs independent chunk requests once. With no reusable raw space in PAGE
+    /// writer constructs independent chunk requests once. With no reusable raw space in paged
     /// files, or no reusable space in flat files, the writer plans the preferred shape directly.
     /// The caller handles rollback and publication for the complete plan, including partial
     /// reservation failures.
@@ -1234,7 +1234,8 @@ impl WriteEngine {
     ) -> Result<(), Error> {
         if builder.dt_conflict() {
             return Err(Error::AppendUnsupported(
-                "this append mixes element datatypes; use one element type per append",
+                "this append mixes element datatypes\n\
+                 HINT: use one element type per append",
             ));
         }
         // The caller established that a dataset is staged at this path.
@@ -1248,7 +1249,8 @@ impl WriteEngine {
             return Err(Error::AppendUnsupported(
                 "a staged variable-length-string or object-reference dataset cannot be appended \
                  to before it is committed: its per-element side table is built with the \
-                 dataset. Supply every element through the builder that creates it",
+                 dataset\n\
+                 HINT: supply every element when the dataset is created",
             ));
         }
         if let Some(dt) = builder.elem_dt() {
@@ -2088,8 +2090,8 @@ impl<'a> AppendHeaderInspection<'a> {
     pub(super) fn validate_builder(&self, ab: &AppendBuilder) -> Result<u64, Error> {
         if ab.dt_conflict() {
             return Err(Error::AppendUnsupported(
-                "append mixes element types in one builder; use one element type per \
-                 append_dataset call",
+                "one append mixes element types\n\
+                 HINT: use one element type per append",
             ));
         }
         if ab.raw().len() % self.element_size != 0 {
@@ -2108,9 +2110,9 @@ impl<'a> AppendHeaderInspection<'a> {
             None => {
                 if !append::datatype_is_raw_appendable(&self.datatype) {
                     return Err(Error::AppendUnsupported(
-                        "append_raw onto this dataset's datatype (non-little-endian, \
-                         variable-length, or reference) could misencode the bytes; use a \
-                         typed append",
+                        "a raw append to this dataset's datatype (non-little-endian, \
+                         variable-length, or reference) could misencode the bytes\n\
+                         HINT: use a typed append",
                     ));
                 }
             }
@@ -2450,7 +2452,7 @@ impl OverwriteHeaderInspection {
 
         if has_link {
             return Err(Error::EditUnsupported(
-                "write_dataset target is a group, not a dataset",
+                "overwrite target is a group, not a dataset",
             ));
         }
         let dt_range = datatype.ok_or(Error::EditUnsupported("dataset header has no datatype"))?;
@@ -2499,7 +2501,8 @@ impl OverwriteHeaderInspection {
     fn require_datatype_compatible(&self, overwrite: &ValueOverwrite) -> Result<(), Error> {
         if !overwrite_datatypes_match(&self.datatype, &overwrite.dt) {
             return Err(Error::EditUnsupported(
-                "write_dataset datatype does not match the on-disk dataset (overwrite, not retype)",
+                "dataset overwrite datatype does not match the on-disk dataset (overwrite, not \
+                 retype)",
             ));
         }
         Ok(())

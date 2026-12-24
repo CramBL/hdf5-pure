@@ -191,7 +191,7 @@ fn in_place_creation_rejects_committed_datatypes_without_changing_the_file(
         };
         assert_eq!(
             reason,
-            "a dataset or attribute naming a committed (shared) datatype cannot be added in place; write the file with FileBuilder instead"
+            "a dataset or attribute naming a committed (shared) datatype cannot be added in place\nHINT: write a new file instead"
         );
         assert!(!file.has_staged_edits());
         file.commit().unwrap();
