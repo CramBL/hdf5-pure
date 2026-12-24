@@ -342,7 +342,7 @@ fn a_crashed_page_buffered_session_leaves_a_file_every_open_refuses() {
 // while such a writer ran, and the refusal named `File::open_swmr`, which refused
 // the same file in its turn. `FileAccessProperties::with_write_mark_policy` is
 // the reader that does apply, on the caller's assertion that the writer has
-// flushed, and the refusal names it instead.
+// flushed, and the error suggests snapshot reads.
 
 /// Access properties that take a snapshot of a write-marked file.
 fn snapshot() -> FileAccessProperties {

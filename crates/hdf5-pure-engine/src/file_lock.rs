@@ -191,11 +191,11 @@ impl<'a> OpenTarget<'a> {
     /// the SWMR-write flag is set.
     ///
     /// A byte source has no filesystem path for `File::open_swmr` or `File::clear_status_flags`.
-    /// When only [`WRITE_ACCESS`] is set, `File::open_swmr` rejects the mismatched flags, so the
-    /// guidance recommends [`WriteMarkPolicy::AllowSnapshot`] instead. When `swmr_claimed` is set
-    /// without [`WRITE_ACCESS`], [`WriteMarkPolicy::AllowSnapshot`] does not admit the file, so
-    /// the guidance directs the caller to `File::open_swmr`, whose diagnostic identifies the flag
-    /// mismatch.
+    /// Without `swmr_claimed`, `File::open_swmr` rejects the mismatched flags, so the guidance
+    /// suggests snapshot reads ([`WriteMarkPolicy::AllowSnapshot`]). With it,
+    /// [`WriteMarkPolicy::AllowSnapshot`] rejects the file, so the guidance for a path suggests a
+    /// SWMR read (`File::open_swmr`), which rejects the flags only if the write flag is clear, and
+    /// the guidance for a byte source suggests opening the file by its path.
     fn read_recovery(self, swmr_claimed: bool) -> &'static str {
         #[cfg(feature = "fs")]
         let has_path = self.path.is_some();
@@ -203,30 +203,19 @@ impl<'a> OpenTarget<'a> {
         let has_path = false;
         match (has_path, swmr_claimed) {
             (true, true) => {
-                "Use File::open_swmr to follow a live SWMR writer, or File::from_bytes to read \
-                 the bytes as they stand; if a writer exited without closing the file, clear \
-                 the flag with File::clear_status_flags"
+                "open it with open_swmr to follow the writer, or clear the status flags if it \
+                 crashed"
             }
             (false, true) => {
-                "Use File::from_bytes to read the bytes as they stand; following a live writer \
-                 with File::open_swmr, and clearing a flag a writer left behind with \
-                 File::clear_status_flags, both need a filesystem path"
+                "open the file by its path, or read the bytes as they stand with from_bytes"
             }
             (true, false) => {
-                "No SWMR writer holds it, so no reader can follow it as one. Pass \
-                 FileAccessProperties::with_write_mark_policy(WriteMarkPolicy::AllowSnapshot) to \
-                 read it as it stands, which is a consistent snapshot once the writer has called \
-                 File::sync or closed the file, or use File::from_bytes to read the bytes as they \
-                 stand; if a writer exited without closing the file, clear the flag with \
-                 File::clear_status_flags"
+                "allow snapshot reads once the writer has synced the file, or clear the status \
+                 flags if it crashed"
             }
             (false, false) => {
-                "No SWMR writer holds it, so no reader can follow it as one. Pass \
-                 FileAccessProperties::with_write_mark_policy(WriteMarkPolicy::AllowSnapshot) to \
-                 read it as it stands, which is a consistent snapshot once the writer has called \
-                 File::sync or closed the file, or use File::from_bytes to read the bytes as they \
-                 stand; clearing a flag a writer left behind with File::clear_status_flags needs a \
-                 filesystem path"
+                "allow snapshot reads once the writer has synced the file, or read the bytes as \
+                 they stand with from_bytes"
             }
         }
     }
@@ -247,8 +236,8 @@ impl fmt::Display for OpenTarget<'_> {
 ///
 /// The status flags record that a writer holds the file. Because the byte is durable, it means
 /// either that a writer is active or that a writer exited without clearing it. The two cases are
-/// indistinguishable from the byte alone, so the error reports `File::clear_status_flags` as a
-/// recovery option. The rules, one per intent:
+/// indistinguishable from the byte alone, so the error for a file opened by its path suggests
+/// clearing the status flags after a crash. The rules, one per intent:
 ///
 /// - [`Write`](OpenIntent::Write) rejects either bit: a second writer must not join a file a
 ///   writer already holds. A SWMR writer runs without an OS lock, so the status flags guard
@@ -295,8 +284,8 @@ pub fn check_status_flags(
     let reason = match intent {
         OpenIntent::Write if write || swmr => format!(
             "the superblock marks the file as open for write (status flags {flags:#04x}), so \
-             another writer holds it. Open it read-only, or — if a writer exited without \
-             closing the file — clear the flag with File::clear_status_flags",
+             another writer holds it\n\
+             HINT: close the other writer, or clear the status flags if it crashed",
             flags = flags.bits(),
         ),
         // Check the opt-in inside the arm to keep the flag rule and the
@@ -307,20 +296,21 @@ pub fn check_status_flags(
             }
             format!(
                 "the superblock marks the file as open for write (status flags {flags:#04x}), so \
-                 a snapshot read is not safe. {}",
+                 a snapshot read is not safe\n\
+                 HINT: {}",
                 target.read_recovery(swmr),
                 flags = flags.bits(),
             )
         }
         OpenIntent::SwmrRead if write != swmr => format!(
             "the superblock's status flags disagree ({flags:#04x}): a SWMR reader needs a SWMR \
-             writer (both the write and SWMR-write bits) or a quiescent file (neither). Clear \
-             them with File::clear_status_flags if a writer exited without closing the file",
+             writer (both the write and SWMR-write bits) or a quiescent file (neither)\n\
+             HINT: clear the status flags if the writer crashed",
             flags = flags.bits(),
         ),
         _ => return Ok(()),
     };
-    Err(Error::FileMarkedInUse(format!("{target}: {reason}.")))
+    Err(Error::FileMarkedInUse(format!("{target}: {reason}")))
 }
 
 /// Clears the status flags in `path` and updates the superblock checksum.
@@ -578,10 +568,10 @@ mod tests {
                 return;
             }
             OpenIntent::Write => format!(
-                "a byte source: the superblock marks the file as open for write (status flags {bits:#04x}), so another writer holds it. Open it read-only, or — if a writer exited without closing the file — clear the flag with File::clear_status_flags."
+                "a byte source: the superblock marks the file as open for write (status flags {bits:#04x}), so another writer holds it\nHINT: close the other writer, or clear the status flags if it crashed"
             ),
             OpenIntent::SwmrRead => format!(
-                "a byte source: the superblock's status flags disagree ({bits:#04x}): a SWMR reader needs a SWMR writer (both the write and SWMR-write bits) or a quiescent file (neither). Clear them with File::clear_status_flags if a writer exited without closing the file."
+                "a byte source: the superblock's status flags disagree ({bits:#04x}): a SWMR reader needs a SWMR writer (both the write and SWMR-write bits) or a quiescent file (neither)\nHINT: clear the status flags if the writer crashed"
             ),
         };
         let Error::FileMarkedInUse(actual) = error else {
@@ -599,20 +589,20 @@ mod tests {
         let target = path.unwrap_or("a byte source");
         let recovery = match (path.is_some(), swmr) {
             (true, true) => {
-                "Use File::open_swmr to follow a live SWMR writer, or File::from_bytes to read the bytes as they stand; if a writer exited without closing the file, clear the flag with File::clear_status_flags"
+                "open it with open_swmr to follow the writer, or clear the status flags if it crashed"
             }
             (false, true) => {
-                "Use File::from_bytes to read the bytes as they stand; following a live writer with File::open_swmr, and clearing a flag a writer left behind with File::clear_status_flags, both need a filesystem path"
+                "open the file by its path, or read the bytes as they stand with from_bytes"
             }
             (true, false) => {
-                "No SWMR writer holds it, so no reader can follow it as one. Pass FileAccessProperties::with_write_mark_policy(WriteMarkPolicy::AllowSnapshot) to read it as it stands, which is a consistent snapshot once the writer has called File::sync or closed the file, or use File::from_bytes to read the bytes as they stand; if a writer exited without closing the file, clear the flag with File::clear_status_flags"
+                "allow snapshot reads once the writer has synced the file, or clear the status flags if it crashed"
             }
             (false, false) => {
-                "No SWMR writer holds it, so no reader can follow it as one. Pass FileAccessProperties::with_write_mark_policy(WriteMarkPolicy::AllowSnapshot) to read it as it stands, which is a consistent snapshot once the writer has called File::sync or closed the file, or use File::from_bytes to read the bytes as they stand; clearing a flag a writer left behind with File::clear_status_flags needs a filesystem path"
+                "allow snapshot reads once the writer has synced the file, or read the bytes as they stand with from_bytes"
             }
         };
         let expected = format!(
-            "{target}: the superblock marks the file as open for write (status flags {:#04x}), so a snapshot read is not safe. {recovery}.",
+            "{target}: the superblock marks the file as open for write (status flags {:#04x}), so a snapshot read is not safe\nHINT: {recovery}",
             flags.bits()
         );
         assert_eq!(actual, expected);

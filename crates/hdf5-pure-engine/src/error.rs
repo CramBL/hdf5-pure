@@ -151,13 +151,24 @@ pub enum Error {
     /// it is dropped, or when the holding process exits. Locking can be disabled per open or
     /// creation with [`FileLocking::Disabled`](crate::FileLocking::Disabled) or globally with
     /// `HDF5_USE_FILE_LOCKING=FALSE`. The payload describes the lock conflict.
+    ///
+    /// Status flags that a crashed writer set outlast its lock, and `File::clear_status_flags`
+    /// clears them.
     FileLocked(String),
     /// The superblock status flags mark the file as open for writing.
     ///
     /// Ordinary and SWMR writers can leave these flags set after an interrupted session.
-    /// The payload describes the flags and the applicable read or recovery options.
-    /// `File::clear_status_flags` clears them after the writer has stopped, without
-    /// guaranteeing data integrity.
+    /// The payload describes the flags and suggests one or two ways out. The options for a marked
+    /// file are:
+    ///
+    /// - `File::open_swmr` follows a live SWMR writer
+    /// - [`WriteMarkPolicy::AllowSnapshot`](crate::WriteMarkPolicy::AllowSnapshot), set with
+    ///   [`with_write_mark_policy`](crate::FileAccessProperties::with_write_mark_policy), reads a
+    ///   file marked by a non-SWMR writer, on the caller's assertion that the writer has called
+    ///   [`File::sync`](crate::File::sync) or stopped after a flush
+    /// - [`File::from_bytes`](crate::File::from_bytes) reads the bytes as they stand
+    /// - `File::clear_status_flags` clears the flags after the writer has stopped, without
+    ///   guaranteeing data integrity
     FileMarkedInUse(String),
     /// A format, filter, or file-operation error reported through [`FormatError`].
     Format(FormatError),
@@ -673,11 +684,10 @@ impl From<FileError<'_>> for Error {
                 Self::RepackUnsupported(format!("the destination {path:?} is the source file"))
             }
             FileError::WouldBlock(path) => Self::FileLocked(format!(
-                "{}: another process, or a handle still open in this one, holds a conflicting \
-                 lock on the file. The lock is released when that handle is closed or its process \
-                 exits, also after a crash; status flags a crashed writer left behind can be \
-                 cleared with File::clear_status_flags. Set HDF5_USE_FILE_LOCKING=FALSE or pass \
-                 FileLocking::Disabled to bypass locking.",
+                "{}: another process, or a handle still open in this one, holds a conflicting lock \
+                 on the file\n\
+                 HINT: close the other handle, or set HDF5_USE_FILE_LOCKING=FALSE to turn off \
+                 locking",
                 path.display(),
             )),
         }
@@ -1054,10 +1064,8 @@ mod tests {
         assert_eq!(
             message,
             "sample.h5: another process, or a handle still open in this one, holds a conflicting \
-             lock on the file. The lock is released when that handle is closed or its process \
-             exits, also after a crash; status flags a crashed writer left behind can be cleared \
-             with File::clear_status_flags. Set HDF5_USE_FILE_LOCKING=FALSE or pass \
-             FileLocking::Disabled to bypass locking."
+             lock on the file\n\
+             HINT: close the other handle, or set HDF5_USE_FILE_LOCKING=FALSE to turn off locking"
         );
 
         let mapped = Error::from(FileError::Io(IoError::from_raw_os_error(13)));

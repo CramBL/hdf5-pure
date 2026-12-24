@@ -68,7 +68,7 @@ pub fn file_locked(error: Error, path: &Path) {
     assert_eq!(
         actual,
         format!(
-            "{}: another process, or a handle still open in this one, holds a conflicting lock on the file. The lock is released when that handle is closed or its process exits, also after a crash; status flags a crashed writer left behind can be cleared with File::clear_status_flags. Set HDF5_USE_FILE_LOCKING=FALSE or pass FileLocking::Disabled to bypass locking.",
+            "{}: another process, or a handle still open in this one, holds a conflicting lock on the file\nHINT: close the other handle, or set HDF5_USE_FILE_LOCKING=FALSE to turn off locking",
             path.display()
         )
     );
@@ -158,32 +158,32 @@ impl StatusOpen<'_> {
         let flags = flags.bits();
         let reason = match self {
             StatusOpen::Write(_) => format!(
-                "the superblock marks the file as open for write (status flags {flags:#04x}), so another writer holds it. Open it read-only, or — if a writer exited without closing the file — clear the flag with File::clear_status_flags"
+                "the superblock marks the file as open for write (status flags {flags:#04x}), so another writer holds it\nHINT: close the other writer, or clear the status flags if it crashed"
             ),
             StatusOpen::SwmrRead(_) => format!(
-                "the superblock's status flags disagree ({flags:#04x}): a SWMR reader needs a SWMR writer (both the write and SWMR-write bits) or a quiescent file (neither). Clear them with File::clear_status_flags if a writer exited without closing the file"
+                "the superblock's status flags disagree ({flags:#04x}): a SWMR reader needs a SWMR writer (both the write and SWMR-write bits) or a quiescent file (neither)\nHINT: clear the status flags if the writer crashed"
             ),
             StatusOpen::Read(_) | StatusOpen::SourceRead => {
                 let recovery = match (matches!(self, StatusOpen::SourceRead), swmr) {
                     (false, true) => {
-                        "Use File::open_swmr to follow a live SWMR writer, or File::from_bytes to read the bytes as they stand; if a writer exited without closing the file, clear the flag with File::clear_status_flags"
+                        "open it with open_swmr to follow the writer, or clear the status flags if it crashed"
                     }
                     (true, true) => {
-                        "Use File::from_bytes to read the bytes as they stand; following a live writer with File::open_swmr, and clearing a flag a writer left behind with File::clear_status_flags, both need a filesystem path"
+                        "open the file by its path, or read the bytes as they stand with from_bytes"
                     }
                     (false, false) => {
-                        "No SWMR writer holds it, so no reader can follow it as one. Pass FileAccessProperties::with_write_mark_policy(WriteMarkPolicy::AllowSnapshot) to read it as it stands, which is a consistent snapshot once the writer has called File::sync or closed the file, or use File::from_bytes to read the bytes as they stand; if a writer exited without closing the file, clear the flag with File::clear_status_flags"
+                        "allow snapshot reads once the writer has synced the file, or clear the status flags if it crashed"
                     }
                     (true, false) => {
-                        "No SWMR writer holds it, so no reader can follow it as one. Pass FileAccessProperties::with_write_mark_policy(WriteMarkPolicy::AllowSnapshot) to read it as it stands, which is a consistent snapshot once the writer has called File::sync or closed the file, or use File::from_bytes to read the bytes as they stand; clearing a flag a writer left behind with File::clear_status_flags needs a filesystem path"
+                        "allow snapshot reads once the writer has synced the file, or read the bytes as they stand with from_bytes"
                     }
                 };
                 format!(
-                    "the superblock marks the file as open for write (status flags {flags:#04x}), so a snapshot read is not safe. {recovery}"
+                    "the superblock marks the file as open for write (status flags {flags:#04x}), so a snapshot read is not safe\nHINT: {recovery}"
                 )
             }
         };
-        format!("{target}: {reason}.")
+        format!("{target}: {reason}")
     }
 }
 
