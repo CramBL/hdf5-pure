@@ -30,7 +30,7 @@ fn allocation_publication_uncertainty_has_a_distinct_recovery_error() {
     let error = Error::AllocationPublicationUncertain;
     assert_eq!(
         error.to_string(),
-        "allocation publication is unconfirmed; close and reopen the file before editing"
+        "allocation publication is unconfirmed\nHINT: close and reopen the file before editing"
     );
     assert!(StdError::source(&error).is_none());
 }

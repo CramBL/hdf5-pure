@@ -126,6 +126,7 @@ A file is untrusted input. The fuzz targets and the property tests feed the read
   invariants.
 - A `Result` that is deliberately dropped is dropped with `.ok()`, which stops compiling if the return type changes. `let _ = f();` and `unwrap_or(())` are not used for that.
 - A string in an error message is formatted with `{:?}`, so that a path or a name is quoted and an embedded newline or tab is escaped.
+- An error message states only what went wrong. A hint goes on its own line and starts with `HINT: `.
 
 Prefer safe, compact interfaces and migrate callers when this improves the model. New
 fallibility or unsafe ownership code needs a reason grounded in the operation's design.

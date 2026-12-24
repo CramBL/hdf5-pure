@@ -334,7 +334,7 @@ fn enum_member_names(pool: &[String], indices: &[usize]) -> Result<Vec<String>, 
 fn enum_dataset(group: &Group, field: &str) -> Result<Dataset, MatError> {
     group.dataset(field).map_err(|error| {
         MatError::Custom(format!(
-            "malformed enum instance: cannot read required dataset {field:?} ({error})"
+            "malformed enum instance: cannot read required dataset {field:?}: {error}"
         ))
     })
 }
@@ -1001,6 +1001,8 @@ mod tests {
     use alloc::string::String;
     use alloc::vec;
 
+    use hdf5_pure_engine::FileBuilder;
+
     use super::*;
 
     #[test]
@@ -1036,6 +1038,20 @@ mod tests {
         assert_eq!(shape_decomposition(&[7]).unwrap(), (1, 7, 7));
         assert_eq!(shape_decomposition(&[3, 5]).unwrap(), (5, 3, 15));
         assert_eq!(shape_decomposition(&[2, 3, 4]).unwrap(), (1, 24, 24));
+    }
+
+    #[test]
+    fn enum_dataset_error_ends_with_the_cause() {
+        let file = File::from_bytes(FileBuilder::new().finish().unwrap()).unwrap();
+        let err = enum_dataset(&file.root(), "ValueNames").unwrap_err();
+        let MatError::Custom(message) = err else {
+            panic!("expected Custom, got {err:?}");
+        };
+        assert_eq!(
+            message,
+            "malformed enum instance: cannot read required dataset \"ValueNames\": \
+             HDF5 format error: path not found: ValueNames"
+        );
     }
 
     #[test]
