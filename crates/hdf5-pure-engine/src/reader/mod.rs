@@ -79,7 +79,6 @@ use hdf5_pure_metadata::__private::ObjectId;
 use hdf5_pure_metadata::__private::OpeningMetadata;
 #[cfg(feature = "fs")]
 use hdf5_pure_metadata::__private::SharedTableSummary;
-use hdf5_pure_metadata::__private::attribute;
 use hdf5_pure_metadata::__private::chunk_index::ChunkFiltering;
 use hdf5_pure_metadata::__private::group::v1 as group_v1;
 use hdf5_pure_metadata::__private::group::v1::GroupEntry;
@@ -91,6 +90,8 @@ use hdf5_pure_metadata::__private::shared_message::ResolvedBody;
 use hdf5_pure_metadata::__private::superblock;
 use hdf5_pure_metadata::__private::superblock::LocatedSuperblock;
 
+#[cfg(feature = "provenance")]
+use self::dataset_reader::DatasetReader;
 use self::dataset_reader::ElementRead;
 use self::header_messages::HeaderMessages;
 use self::read_section::ReadSection;
@@ -1716,52 +1717,6 @@ impl FileInner {
         })
     }
 
-    fn attr_message_of(
-        &self,
-        hdr: &ObjectHeader,
-        name: &str,
-    ) -> Result<Option<AttributeMessage>, Error> {
-        self.try_with_read_section(|section| {
-            let physical = section.source().physical_view();
-            match physical.resident() {
-                Some(bytes) => attribute::find_attribute_from_bytes(
-                    bytes.stored()?,
-                    self.access_mode(),
-                    hdr,
-                    self.widths,
-                    self.sohm_table.as_deref(),
-                    name,
-                ),
-                None => attribute::find_attribute(
-                    physical,
-                    self.access_mode(),
-                    hdr,
-                    self.sohm_table.as_deref(),
-                    name,
-                ),
-            }
-        })
-        .map_err(Error::Format)
-    }
-
-    /// Reads supported attribute values through the object's storage backend.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::AttributeDecode`] if decoding a supported value fails.
-    /// Propagates errors from reading and parsing attribute metadata.
-    fn attrs_of(&self, hdr: &ObjectHeader) -> Result<BTreeMap<String, AttrValue>, Error> {
-        let attr_msgs = self.attr_messages_of(hdr)?;
-        self.try_with_read_section(|section| {
-            types::attrs_to_map(
-                &attr_msgs,
-                section.source(),
-                self.widths,
-                self.address_map(),
-            )
-        })
-    }
-
     /// Returns the object-header address a *shared* header message refers to, as the message
     /// stores it, or `None` if the message stores its content inline or refers to the
     /// shared-message heap.
@@ -1783,59 +1738,6 @@ impl FileInner {
         Ok(SharedMessageRef::decode_prefix(&msg.data, self.widths)?
             .into_value()
             .object_header_address())
-    }
-
-    /// Reads an object's compact and dense attributes, resolving shared messages.
-    ///
-    /// Borrows resident metadata when available and uses the original source's metadata
-    /// interface otherwise.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Format`] if address resolution, a metadata read, or parsing fails.
-    pub(crate) fn attr_messages_of(
-        &self,
-        hdr: &ObjectHeader,
-    ) -> Result<Vec<hdf5_pure_format::__private::AttributeMessage>, Error> {
-        self.try_with_read_section(|section| {
-            let physical = section.source().physical_view();
-            match physical.resident() {
-                Some(bytes) => attribute::extract_attributes_full_from_bytes(
-                    bytes.stored()?,
-                    self.access_mode(),
-                    hdr,
-                    self.widths,
-                    self.sohm_table.as_deref(),
-                ),
-                None => attribute::extract_attributes_full(
-                    physical,
-                    self.access_mode(),
-                    hdr,
-                    self.sohm_table.as_deref(),
-                ),
-            }
-        })
-        .map_err(Error::Format)
-    }
-
-    /// Reads attributes in name order with checked reconstruction metadata.
-    ///
-    /// # Errors
-    ///
-    /// Propagates source-read, attribute-decoding, and [`AttributeReconstruction::new`] errors.
-    fn reconstruction_attributes_of(
-        &self,
-        header: &ObjectHeader,
-    ) -> Result<AttributeReconstruction, Error> {
-        let stored = self.try_with_read_section(|section| {
-            attribute::extract_stored_attributes(
-                section.source().physical_view(),
-                self.access_mode(),
-                header,
-                self.sohm_table.as_deref(),
-            )
-        })?;
-        AttributeReconstruction::new(header, stored, self.widths.offsets)
     }
 }
 
@@ -3245,33 +3147,27 @@ impl File {
     pub(crate) fn attr_messages_and_group_info_at(
         &self,
         header: PhysicalAddress,
-        parsed: Option<ParsedHeader>,
+        mut parsed: Option<ParsedHeader>,
     ) -> Result<(AttributeReconstruction, GroupInfo), Error> {
-        let parsed = parsed
-            .map(|parsed| parsed.reuse(self, header))
-            .transpose()?
-            .flatten();
-        let header = match parsed {
-            Some(parsed) => parsed,
-            None => self.inner.try_with_read_section(|section| {
-                section.parse_header_filtered(
-                    header.get(),
-                    MessageFilter::Only(&mut |message_type, _| {
-                        matches!(
-                            message_type,
-                            MessageType::ATTRIBUTE
-                                | MessageType::ATTRIBUTE_INFO
-                                | MessageType::GROUP_INFO
-                        )
-                    }),
-                )
-            })?,
-        };
-        Ok((
-            self.inner.reconstruction_attributes_of(&header)?,
-            self.inner
-                .try_with_read_section(|section| section.group_info(&header))?,
-        ))
+        self.inner.try_with_read_section(|section| {
+            let header = self.header_in(
+                section,
+                header,
+                parsed.take(),
+                MessageFilter::Only(&mut |message_type, _| {
+                    matches!(
+                        message_type,
+                        MessageType::ATTRIBUTE
+                            | MessageType::ATTRIBUTE_INFO
+                            | MessageType::GROUP_INFO
+                    )
+                }),
+            )?;
+            Ok((
+                section.attribute_reconstruction(&header)?,
+                section.group_info(&header)?,
+            ))
+        })
     }
 
     /// Returns a handle to the group whose object header is at `header`, which `path` identifies
@@ -3296,10 +3192,14 @@ impl File {
         &self,
         header: PhysicalAddress,
         path: ObjectPathBuf,
-        parsed: Option<ParsedHeader>,
+        mut parsed: Option<ParsedHeader>,
     ) -> Result<Dataset, Error> {
-        let at = self.inner.revisions().at(header.get());
-        let parsed = self.header_at(header, parsed)?;
+        let (at, parsed) = self.inner.try_with_read_section(|section| {
+            Ok::<_, Error>((
+                section.revisions().at(header.get()),
+                self.header_in(section, header, parsed.take(), MessageFilter::All)?,
+            ))
+        })?;
         if ObjectClass::from(&parsed) != ObjectClass::Dataset {
             return Err(Error::NotADataset(path.to_string()));
         }
@@ -3326,32 +3226,34 @@ impl File {
     pub(crate) fn named_datatype_at(
         &self,
         header: PhysicalAddress,
-        parsed: Option<ParsedHeader>,
+        mut parsed: Option<ParsedHeader>,
     ) -> Result<Datatype, Error> {
-        Ok(self
-            .inner
-            .datatype(&self.header_at(header, parsed)?)?
-            .into_datatype())
+        self.inner.try_with_read_section(|section| {
+            let header = self.header_in(section, header, parsed.take(), MessageFilter::All)?;
+            Ok(section.datatype(&header)?.into_datatype())
+        })
     }
 
-    /// Reuses a current parsed header or reads it at `address`.
+    /// Reuses a current parsed header or reads the messages `filter` keeps at `address`.
     ///
     /// # Errors
     ///
     /// Returns [`Error::Format`] with [`FormatError::Internal`] if `parsed` belongs to another
     /// source or address. Propagates object-header parsing errors.
-    fn header_at(
+    fn header_in(
         &self,
+        section: &ReadSection<'_>,
         address: PhysicalAddress,
         parsed: Option<ParsedHeader>,
+        filter: MessageFilter<'_>,
     ) -> Result<ObjectHeader, Error> {
         match parsed
-            .map(|parsed| parsed.reuse(self, address))
+            .map(|parsed| parsed.reuse(self, address, section.revisions().content))
             .transpose()?
             .flatten()
         {
             Some(header) => Ok(header),
-            None => Ok(self.inner.parse_header(address.get())?),
+            None => Ok(section.parse_header_filtered(address.get(), filter)?),
         }
     }
 }
@@ -4103,8 +4005,7 @@ impl Group {
     /// through [`core::error::Error::source`]. Propagates errors from resolving the group,
     /// reading its metadata, or parsing attribute messages.
     pub fn attrs(&self) -> Result<BTreeMap<String, AttrValue>, Error> {
-        let hdr = self.file.parse_header(self.header_address()?)?;
-        self.file.attrs_of(&hdr)
+        self.with_header(|section, header| section.attribute_values(header))
     }
 
     /// Opens the attribute named `name` on this group, or returns `None` if absent.
@@ -4121,10 +4022,8 @@ impl Group {
     /// [`Error::Format`] and handle-resolution errors from resolving the group, reading its
     /// metadata, searching attribute storage, or parsing the matched attribute message.
     pub fn attr(&self, name: &str) -> Result<Option<Attribute>, Error> {
-        let hdr = self.file.parse_header(self.header_address()?)?;
         Ok(self
-            .file
-            .attr_message_of(&hdr, name)?
+            .with_header(|section, header| Ok(section.find_attribute(header, name)?))?
             .map(|message| Attribute::new(Shared::clone(&self.file), message)))
     }
 
@@ -4178,8 +4077,7 @@ impl Group {
     pub(crate) fn attr_messages(
         &self,
     ) -> Result<Vec<hdf5_pure_format::__private::AttributeMessage>, Error> {
-        let hdr = self.file.parse_header(self.header_address()?)?;
-        self.file.attr_messages_of(&hdr)
+        self.with_header(|section, header| Ok(section.attribute_messages(header)?))
     }
 
     /// Returns the dataset `path` names, relative to this group.
@@ -5165,10 +5063,18 @@ impl Dataset {
     fn resolved(&self) -> Result<Shared<DatasetState>, Error> {
         match self.current_state(self.file.content_revision()) {
             Some(state) => Ok(state),
-            None => self
-                .file
-                .try_with_read_section(|section| self.resolve_in(section)),
+            None => self.with_state(|_, state| Ok(state)),
         }
+    }
+
+    /// Calls `read` with this dataset's current header in one [`ReadSection`], again after a
+    /// checksum mismatch on a SWMR reader.
+    fn with_state<R>(
+        &self,
+        mut read: impl FnMut(&ReadSection<'_>, Shared<DatasetState>) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        self.file
+            .try_with_read_section(|section| read(section, self.resolve_in(section)?))
     }
 
     fn current_state(&self, content_revision: u64) -> Option<Shared<DatasetState>> {
@@ -7043,7 +6949,7 @@ the same commit to replace it",
     /// through [`core::error::Error::source`]. Propagates errors from resolving the dataset,
     /// reading its metadata, or parsing attribute messages.
     pub fn attrs(&self) -> Result<BTreeMap<String, AttrValue>, Error> {
-        self.file.attrs_of(&self.resolved()?.header)
+        self.with_state(|section, state| section.attribute_values(&state.header))
     }
 
     /// Opens the attribute named `name` on this dataset, or returns `None` if absent.
@@ -7061,8 +6967,7 @@ the same commit to replace it",
     /// metadata, searching attribute storage, or parsing the matched attribute message.
     pub fn attr(&self, name: &str) -> Result<Option<Attribute>, Error> {
         Ok(self
-            .file
-            .attr_message_of(&self.resolved()?.header, name)?
+            .with_state(|section, state| Ok(section.find_attribute(&state.header, name)?))?
             .map(|message| Attribute::new(Shared::clone(&self.file), message)))
     }
 
@@ -7097,7 +7002,7 @@ the same commit to replace it",
     pub(crate) fn attr_messages(
         &self,
     ) -> Result<Vec<hdf5_pure_format::__private::AttributeMessage>, Error> {
-        self.file.attr_messages_of(&self.resolved()?.header)
+        self.with_state(|section, state| Ok(section.attribute_messages(&state.header)?))
     }
 
     /// Reads this dataset's attributes with checked storage and creation metadata.
@@ -7106,8 +7011,7 @@ the same commit to replace it",
     ///
     /// Propagates object resolution, attribute-reading, and reconstruction-metadata errors.
     pub(crate) fn reconstruction_attributes(&self) -> Result<AttributeReconstruction, Error> {
-        self.file
-            .reconstruction_attributes_of(&self.resolved()?.header)
+        self.with_state(|section, state| section.attribute_reconstruction(&state.header))
     }
 
     /// Returns the exact HDF5 datatype, including compound field offsets and
@@ -7987,13 +7891,19 @@ the same commit to replace it",
     pub fn verify_provenance(&self) -> Result<crate::provenance::VerifyResult, Error> {
         use crate::provenance::{self, ATTR_SHA256, VerifyResult};
 
-        let attrs = self.attrs()?;
-        let stored = match attrs.get(ATTR_SHA256).and_then(AttrValue::as_str) {
-            Some(s) => s.trim_end_matches('\0').to_string(),
-            None => return Ok(VerifyResult::NoHash),
+        let hashed = self.with_state(|section, state| {
+            let attrs = section.attribute_values(&state.header)?;
+            let Some(stored) = attrs.get(ATTR_SHA256).and_then(AttrValue::as_str) else {
+                return Ok(None);
+            };
+            let reader = DatasetReader::stored(self, section, state);
+            let bytes = reader.read_bytes(reader.prepare()?.spec()?)?;
+            Ok(Some((stored.trim_end_matches('\0').to_string(), bytes)))
+        })?;
+        let Some((stored, bytes)) = hashed else {
+            return Ok(VerifyResult::NoHash);
         };
-
-        let computed = provenance::sha256_hex(&self.read_raw()?);
+        let computed = provenance::sha256_hex(&bytes);
         if computed == stored {
             Ok(VerifyResult::Ok)
         } else {

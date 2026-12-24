@@ -13,6 +13,8 @@ use hdf5_pure::{AttrValue, File, FileBuilder, VerifyResult};
 use rstest::rstest;
 use sha2::Digest;
 use sha2::Sha256;
+use test_util::object_header::{Message, MessageType, v2};
+use test_util_hdf5::storage;
 
 // The attribute name is an internal constant; mirror it here so the test
 // exercises the crate strictly through its public surface.
@@ -282,6 +284,32 @@ fn verify_no_hash_without_provenance() {
     let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("plain").unwrap();
     assert_eq!(ds.verify_provenance().unwrap(), VerifyResult::NoHash);
+}
+
+#[test]
+fn verification_without_a_hash_returns_no_hash_for_external_storage() {
+    let mut builder = FileBuilder::new();
+    builder.create_dataset("data").with_data(&[1i32, 2]);
+    let mut bytes = builder.finish().unwrap();
+    let file = File::from_bytes(bytes.clone()).unwrap();
+    let address = storage::root_object_address(&file, &bytes, "data");
+    v2::replace_record(
+        &mut bytes,
+        usize::try_from(address.get()).unwrap(),
+        MessageType::FILL_VALUE,
+        Message::new(MessageType::EXTERNAL_DATA_FILES, &[0; 2]),
+    );
+    let file = File::from_bytes(bytes).unwrap();
+    let dataset = file.dataset("data").unwrap();
+    let error = dataset.read_raw().unwrap_err();
+    assert!(
+        matches!(
+            error,
+            Error::Format(FormatError::UnsupportedExternalStorage)
+        ),
+        "{error:?}"
+    );
+    assert_eq!(dataset.verify_provenance().unwrap(), VerifyResult::NoHash);
 }
 
 #[test]

@@ -76,6 +76,80 @@ fn a_reference_count_query_returns_the_count_of_an_edit_before_its_only_session_
     );
 }
 
+#[rstest]
+#[case::attr(|dataset: &Dataset| format!("{:?}", dataset.attr("unit").unwrap()))]
+#[case::attr_datatypes(|dataset: &Dataset| format!("{:?}", dataset.attr_datatypes().unwrap()))]
+#[case::attrs(|dataset: &Dataset| format!("{:?}", dataset.attrs().unwrap()))]
+fn a_dataset_attribute_read_returns_the_attributes_of_an_edit_before_its_only_session_acquisition(
+    #[case] query: fn(&Dataset) -> String,
+    #[values(write_attributes::<2>, write_attributes::<12>)] write: fn(&mut FileBuilder),
+) {
+    assert_query_returns_edited_version(
+        write,
+        |file| {
+            let mut dataset = file.dataset("group/values").unwrap();
+            for (name, value) in edited_attributes() {
+                dataset.set_attr(name, value).unwrap();
+            }
+        },
+        |file| file.dataset("group/values").unwrap(),
+        query,
+    );
+}
+
+#[rstest]
+#[case::attr(|group: &Group| format!("{:?}", group.attr("unit").unwrap()))]
+#[case::attr_datatypes(|group: &Group| format!("{:?}", group.attr_datatypes().unwrap()))]
+#[case::attrs(|group: &Group| format!("{:?}", group.attrs().unwrap()))]
+fn a_group_attribute_read_returns_the_attributes_of_an_edit_before_its_only_session_acquisition(
+    #[case] query: fn(&Group) -> String,
+    #[values(write_attributes::<2>, write_attributes::<12>)] write: fn(&mut FileBuilder),
+) {
+    assert_query_returns_edited_version(
+        write,
+        |file| {
+            let group = file.group("group").unwrap();
+            for (name, value) in edited_attributes() {
+                group.set_attr(name, value).unwrap();
+            }
+        },
+        |file| file.group("group").unwrap(),
+        query,
+    );
+}
+
+#[cfg(feature = "provenance")]
+#[test]
+fn a_verification_compares_the_hash_and_elements_of_an_edit_before_its_only_session_acquisition() {
+    let write = |builder: &mut DatasetBuilder, seed: u32| {
+        builder
+            .with_data(&[seed; 100])
+            .with_provenance("test-suite", "2026-12-24T00:00:00Z", None);
+    };
+    let path = temp::temp_path("verified-dataset.h5");
+    let mut builder = FileBuilder::new();
+    write(builder.create_dataset("values"), 1);
+    builder.write(&path).unwrap();
+    let file = File::open_rw(&path).unwrap();
+    let dataset = file.dataset("values").unwrap();
+
+    let (editor, commit_file) = (file.root(), file.clone());
+    let (result, acquisitions) = session_observer::observe_acquisitions(
+        move |acquisition| {
+            if acquisition == 0 {
+                editor.delete("values").unwrap();
+                editor
+                    .create_dataset("values", |builder| write(builder, 2))
+                    .unwrap();
+                commit_file.commit().unwrap();
+            }
+        },
+        || dataset.verify_provenance().unwrap(),
+    );
+    assert_eq!(result, crate::VerifyResult::Ok);
+    assert_eq!(acquisitions, 1);
+}
+
 #[track_caller]
 fn assert_query_returns_edited_version<H>(
     write: fn(&mut FileBuilder),
@@ -112,4 +186,28 @@ fn assert_query_returns_edited_version<H>(
     assert_ne!(value, original);
     assert_eq!(value, query(&open(&file)));
     assert_eq!(acquisitions, 1);
+}
+
+fn write_attributes<const COUNT: usize>(builder: &mut FileBuilder) {
+    builder
+        .create_group_with("group", |group| {
+            let dataset = group.create_dataset("values").with_data(&[1i32]);
+            for index in 1..COUNT {
+                dataset.set_attr(&format!("index {index}"), AttrValue::I64(index as i64));
+            }
+            dataset.set_attr("unit", AttrValue::VarLenString("metre".into()));
+            for index in 1..COUNT {
+                group.set_attr(&format!("index {index}"), AttrValue::I64(index as i64));
+            }
+            group.set_attr("unit", AttrValue::VarLenString("metre".into()));
+            Ok(())
+        })
+        .unwrap();
+}
+
+fn edited_attributes() -> [(&'static str, AttrValue); 2] {
+    [
+        ("index 1", AttrValue::F64(0.5)),
+        ("unit", AttrValue::F64Array(vec![1.5, 2.5, 3.5])),
+    ]
 }

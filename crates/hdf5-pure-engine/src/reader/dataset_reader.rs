@@ -64,7 +64,22 @@ pub(crate) struct DatasetReader<'a> {
     record: DatasetRecord,
 }
 
-impl DatasetReader<'_> {
+impl<'a> DatasetReader<'a> {
+    /// Returns a reader of a dataset the file stores, whose header `state` is current in
+    /// `section`.
+    #[cfg(feature = "provenance")]
+    pub(super) const fn stored(
+        dataset: &'a Dataset,
+        section: &'a ReadSection<'a>,
+        state: Shared<DatasetState>,
+    ) -> Self {
+        Self {
+            section,
+            dataset,
+            record: DatasetRecord::Stored(state),
+        }
+    }
+
     pub(super) fn datatype(&self) -> Result<Datatype, Error> {
         match &self.record {
             DatasetRecord::Staged(meta) => Ok(meta.datatype.clone()),
