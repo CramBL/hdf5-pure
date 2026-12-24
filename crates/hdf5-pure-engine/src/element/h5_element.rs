@@ -26,7 +26,6 @@
     reason = "rustdoc's test mode collects a private item, so this example is compiled and run by `cargo test --doc`"
 )]
 
-use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 use hdf5_pure_core::Datatype;
@@ -35,7 +34,7 @@ use hdf5_pure_data::__private::StoredElement;
 
 use crate::dataset_request::StagedFill;
 use crate::error::{Error, FormatError};
-use crate::type_builders::DatasetBuilder;
+use crate::type_builders::{DatasetBuilder, DatasetContents, ReplaceableKind};
 
 mod sealed {
     use super::StoredElement;
@@ -226,8 +225,10 @@ impl DatasetBuilder {
     ///
     /// Type-construction errors are staged in the builder. File finalization and
     /// [`Group::create_dataset`](crate::Group::create_dataset) return them through
-    /// [`Error::Format`]. Element data or a data provider conflicts with unallocated storage
-    /// and is rejected during preparation with [`FormatError::ConflictingDatasetStorage`].
+    /// [`Error::Format`]. A later declaration replaces a failed one. Element data conflicts with a
+    /// declaration, as described on
+    /// [`with_unallocated_storage`](Self::with_unallocated_storage), and no later call then clears
+    /// the type-construction error.
     ///
     /// # Examples
     ///
@@ -272,10 +273,10 @@ impl DatasetBuilder {
     pub fn with_unallocated_storage_for<T: H5Element>(&mut self, dims: &[u64]) -> &mut Self {
         match T::datatype() {
             Ok(datatype) => self.with_unallocated_storage(datatype, dims),
-            Err(error) => {
-                self.data = Some(Err(Box::new(error)));
-                self
-            }
+            Err(error) => self.stage_contents(DatasetContents::Invalid {
+                replaced_by: Some(ReplaceableKind::Declaration),
+                error,
+            }),
         }
     }
 
@@ -368,7 +369,7 @@ fn write_element_into<T: StoredElement>(builder: &mut DatasetBuilder, data: &[T]
             builder.with_raw_data(datatype, T::encode_slice(data), data.len() as u64);
         }
         Err(error) => {
-            builder.stage_elements(Datatype::u8(), data.len() as u64, Err(error), None);
+            builder.stage_elements(data.len() as u64, Err(error));
         }
     }
 }

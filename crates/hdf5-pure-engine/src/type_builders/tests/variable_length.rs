@@ -22,6 +22,7 @@ use crate::Error;
 use crate::FileBuilder;
 use crate::file_writer::FileWriter;
 use crate::object_path::ObjectPath;
+use crate::type_builders::tests::contents;
 use crate::type_builders::{
     self, DatasetBuilder, DatasetBuilderExt, ObjectRefPatch, ObjectRefTarget, VlStringElement,
 };
@@ -79,8 +80,8 @@ fn a_sequence_setter_preserves_its_base_element_count() {
         )
         .unwrap();
     assert_eq!(
-        builder.data.unwrap().unwrap(),
-        vec![2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]
+        builder.staged_data().unwrap().unwrap(),
+        &[2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]
     );
 }
 
@@ -112,24 +113,23 @@ fn embedded_variable_length_elements_store_reference_targets_only_for_nonempty_p
     let mut builder = DatasetBuilder::new("records");
     builder.with_embedded_vlen_elements(
         datatype,
-        vec![0; 24],
+        [&2_u32.to_le_bytes()[..], &[0; 20]].concat(),
         1,
         &[0],
         &[VlStringElement::Bytes(b"ab".to_vec())],
         patches,
     );
-    assert_eq!(builder.reference_targets, expected);
-    assert_eq!(builder.vl_string_staging.unwrap().patch_offsets, [0]);
+    let elements = contents::staged_elements(&builder);
+    assert_eq!(elements.reference_targets(), expected.as_deref());
+    assert_eq!(elements.vl_patch_offsets(), Some(&[0][..]));
 }
 
 #[test]
 fn a_staged_count_error_reaches_the_public_file_builder() {
     let mut builder = FileBuilder::new();
     builder.create_dataset("text").stage_elements(
-        type_builders::make_vlen_string_type(CharacterSet::Utf8),
         1,
         type_builders::vl_element_count(4_294_967_296).map(|_| panic!("expected a count overflow")),
-        None,
     );
     let error = builder.finish().unwrap_err();
     let Error::Format(error) = error else {
@@ -167,16 +167,12 @@ fn a_staged_count_error_reaches_finish_even_for_an_empty_shape(#[case] empty: bo
     let dataset = writer.create_dataset("text");
     dataset.with_vlen_strings(&["previous"]);
     dataset.stage_elements(
-        type_builders::make_vlen_string_type(CharacterSet::Utf8),
         1,
         type_builders::vl_element_count(4_294_967_296).map(|_| panic!("expected a count overflow")),
-        None,
     );
     if empty {
         dataset.with_shape(&[0]);
     }
-    assert!(dataset.vl_string_staging.is_none());
-    assert!(dataset.reference_targets.is_none());
     assert_eq!(
         writer.finish().unwrap_err(),
         FormatError::ValueTooLargeForRepresentation {
@@ -193,10 +189,8 @@ fn replacing_element_data_clears_a_staged_count_error(#[case] strings: bool) {
     let mut writer = FileWriter::new();
     let dataset = writer.create_dataset("text");
     dataset.stage_elements(
-        type_builders::make_vlen_string_type(CharacterSet::Utf8),
         1,
         type_builders::vl_element_count(4_294_967_296).map(|_| panic!("expected a count overflow")),
-        None,
     );
     if strings {
         dataset.with_vlen_strings(&["é"]);
@@ -286,13 +280,9 @@ fn replacing_element_data_clears_a_staged_count_error(#[case] strings: bool) {
 fn a_string_datatype_mismatch_preserves_previous_staging() {
     let mut builder = DatasetBuilder::new("text");
     builder.with_vlen_strings(&["previous"]);
-    let data = builder.data.clone();
-    let offsets = builder
-        .vl_string_staging
-        .as_ref()
-        .unwrap()
-        .patch_offsets
-        .clone();
+    let elements = contents::staged_elements(&builder);
+    let data = elements.raw().to_vec();
+    let offsets = elements.vl_patch_offsets().unwrap().to_vec();
     let error = builder.with_vlen_string_elements(Datatype::u8(), &[]);
     let Err(error) = error else {
         panic!("expected TypeMismatch")
@@ -304,11 +294,9 @@ fn a_string_datatype_mismatch_preserves_previous_staging() {
             actual: "non-VariableLength string",
         }
     );
-    assert_eq!(builder.data, data);
-    assert_eq!(
-        builder.vl_string_staging.as_ref().unwrap().patch_offsets,
-        offsets
-    );
+    let elements = contents::staged_elements(&builder);
+    assert_eq!(elements.raw(), data);
+    assert_eq!(elements.vl_patch_offsets(), Some(offsets.as_slice()));
 }
 
 #[rstest]

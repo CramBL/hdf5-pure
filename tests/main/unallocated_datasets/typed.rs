@@ -240,17 +240,31 @@ fn typed_declarations_preserve_storage_conflicts(
     assert_format_error(error, FormatError::ConflictingDatasetStorage);
 }
 
+#[rstest]
+#[case::declaration(|schema: &mut DatasetBuilder| { schema.with_unallocated_storage_for::<u32>(&[3]); })]
+#[case::invalid_declaration(|schema: &mut DatasetBuilder| { schema.with_unallocated_storage_for::<[u8; 0]>(&[3]); })]
+fn a_later_declaration_sets_the_datatype_and_shape(#[case] declare: fn(&mut DatasetBuilder)) {
+    let mut builder = FileBuilder::new();
+    let schema = builder.create_dataset("schema");
+    declare(schema);
+    schema.with_unallocated_storage_for::<i16>(&[2]);
+    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    let schema = file.dataset("schema").unwrap();
+    assert_eq!(schema.datatype().unwrap(), i16::datatype().unwrap());
+    assert_eq!(schema.shape().unwrap(), [2]);
+}
+
 #[test]
-fn replacing_element_data_clears_a_staged_type_error() {
+fn an_invalid_declaration_is_reported_after_element_data_is_staged() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("values")
         .with_unallocated_storage_for::<[u8; 0]>(&[3])
         .with_data(&[1_u32, 2, 3]);
-    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
-    let values = file.dataset("values").unwrap();
-    assert_eq!(values.datatype().unwrap(), u32::datatype().unwrap());
-    assert_eq!(values.read::<u32>().unwrap(), [1, 2, 3]);
+    assert_format_error(
+        builder.finish().unwrap_err(),
+        FormatError::ZeroSizedDatatype { class: 10 },
+    );
 }
 
 #[rstest]

@@ -37,11 +37,8 @@ use hdf5_pure_metadata::__private::ObjectId;
 use rstest::rstest;
 
 use super::common;
-use crate::DatasetBlock;
-use crate::DatasetDataProducer;
 use crate::LibVer;
 use crate::chunked_write;
-use crate::chunked_write::ChunkProvider;
 use crate::edit;
 use crate::edit::AppendBuilder;
 use crate::edit::AppendTarget;
@@ -57,6 +54,7 @@ use crate::reader::{File, FileAccessProperties};
 use crate::source::PhysicalBytes;
 use crate::test_data as filters;
 use crate::type_builders;
+use crate::type_builders::test_util::UnreadProvider;
 use crate::type_builders::{DatasetBuilder, DatasetBuilderExt, GroupBuilderExt};
 use crate::writer::FileBuilder;
 
@@ -260,7 +258,7 @@ fn native_complex_editing_applies_ceilings_to_copied_group_attributes(
         Datatype::i32(),
         &[1],
         NonZeroU64::new(1).unwrap(),
-        Box::new(UnreadDatasetProvider),
+        Box::new(UnreadProvider),
     )
     .unwrap()
     .with_shape(&[2]);
@@ -1000,7 +998,7 @@ fn in_place_creation_rejects_provider_sources(
             ChunkedLayoutFlags::new(0),
             None,
             Vec::new(),
-            Box::new(UnreadDatasetProvider),
+            Box::new(UnreadProvider),
         );
     } else {
         builder
@@ -1008,7 +1006,7 @@ fn in_place_creation_rejects_provider_sources(
                 Datatype::i32(),
                 &shape,
                 NonZeroU64::new(1).unwrap(),
-                Box::new(UnreadDatasetProvider),
+                Box::new(UnreadProvider),
             )
             .unwrap();
     }
@@ -1025,24 +1023,6 @@ fn in_place_creation_rejects_provider_sources(
         panic!("expected an unsupported provider source, got {error:?}");
     };
     assert_eq!(reason, expected);
-}
-
-struct UnreadDatasetProvider;
-
-impl ChunkProvider for UnreadDatasetProvider {
-    fn chunk_bytes(&self, _: usize, _: &mut Vec<u8>) -> Result<(), FormatError> {
-        Err(FormatError::Internal(
-            "in-place creation read the provider".into(),
-        ))
-    }
-}
-
-impl DatasetDataProducer for UnreadDatasetProvider {
-    fn block_bytes(&self, _: DatasetBlock, _: &mut Vec<u8>) -> Result<(), FormatError> {
-        Err(FormatError::Internal(
-            "in-place creation read the provider".into(),
-        ))
-    }
 }
 
 #[test]

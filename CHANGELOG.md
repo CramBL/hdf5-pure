@@ -459,6 +459,8 @@ This is the first release in a long time to focus on API ergonomics and durabili
 
 #### Writing and repacking
 
+- Fixed `DatasetBuilder::with_unallocated_storage_for` losing its error when element data was
+  set afterwards.
 - Fixed `repack_to_path` and related repacking failing on chunked datasets of a `File::open_rw`
   file, which also truncated an existing destination
   ([#1660](https://github.com/CramBL/hdf5-pure/pull/1660)).

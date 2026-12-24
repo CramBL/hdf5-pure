@@ -6,6 +6,7 @@ use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::{Datatype, EnumTypeBuilder};
 use rstest::rstest;
 
+use crate::type_builders::tests::contents;
 use crate::type_builders::{self, DatasetBuilder, DatasetBuilderExt};
 
 macro_rules! encode_test {
@@ -25,18 +26,22 @@ macro_rules! encode_test {
 
             let mut dataset = DatasetBuilder::new("values");
             dataset.with_data(&values);
-            let datatype = dataset.datatype.clone().unwrap();
-            assert_eq!(dataset.data.as_ref().unwrap().as_ref().unwrap(), &expected);
+            let datatype = dataset.staged_datatype().unwrap().clone();
+            assert_eq!(dataset.staged_data().unwrap().unwrap(), &expected);
             assert_eq!(dataset.shape, Some(vec![count as u64]));
             dataset.with_vlen_strings(&["previous"]);
             dataset.with_data(&values);
-            assert!(dataset.vl_string_staging.is_none());
-            assert_eq!(dataset.data.as_ref().unwrap().as_ref().unwrap(), &expected);
+            assert!(dataset.staged_vl_collections().is_none());
+            assert_eq!(dataset.staged_data().unwrap().unwrap(), &expected);
             dataset.with_path_references(&["target"]);
             dataset.with_data(&values);
-            assert!(dataset.reference_targets.is_none());
-            assert_eq!(dataset.data.as_ref().unwrap().as_ref().unwrap(), &expected);
-            assert_eq!(dataset.datatype.as_ref(), Some(&datatype));
+            assert!(
+                contents::staged_elements(&dataset)
+                    .reference_targets()
+                    .is_none()
+            );
+            assert_eq!(dataset.staged_data().unwrap().unwrap(), &expected);
+            assert_eq!(dataset.staged_datatype(), Some(&datatype));
             assert_eq!(dataset.shape, Some(vec![count as u64]));
 
             let attr =
@@ -106,12 +111,12 @@ fn encode_i32_enum(#[case] values: Vec<i32>) {
     dataset.with_shape(&[values.len() as u64, 1]);
     dataset.with_vlen_strings(&["previous"]);
     dataset.with_enum_i32_data(datatype.clone(), &values);
-    assert!(dataset.vl_string_staging.is_none());
-    assert_eq!(dataset.datatype, Some(datatype));
+    assert!(dataset.staged_vl_collections().is_none());
+    assert_eq!(dataset.staged_datatype(), Some(&datatype));
     assert_eq!(dataset.shape, Some(vec![values.len() as u64, 1]));
     assert_eq!(
-        dataset.data.unwrap().unwrap(),
-        values
+        dataset.staged_data().unwrap().unwrap(),
+        &values
             .iter()
             .flat_map(|value| value.to_le_bytes())
             .collect::<Vec<_>>()
