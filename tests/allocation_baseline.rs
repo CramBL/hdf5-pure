@@ -43,13 +43,14 @@ static ALLOC: heapscope::Alloc = heapscope::Alloc::system();
 #[test]
 #[ignore = "Measures exact allocation counts in the pinned default-feature environment"]
 fn writing_and_reading_a_chunked_dataset_matches_its_recorded_figures() {
-    // The fixture's location is built *before* the profiler starts, so nothing
-    // it costs is in the baseline. A temporary directory's path length follows
-    // `TMPDIR`, and the figures here are exact: measured inside, a longer
-    // `TMPDIR` moved `currBytes` from 177 to 672 and reported it as "some path
-    // started allocating more", which is the wrong diagnosis for a machine.
+    const N0: usize = 1024 * 1024;
+    const CHUNK_ELEMS: u64 = 512;
+
+    // Set up before profiling to leave out the input and the `TMPDIR`-dependent path.
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("baseline.h5");
+    let data: Vec<f64> = (0..N0).map(|i| i as f64).collect();
+    let batch = &data[..CHUNK_ELEMS as usize];
 
     let _profiler = heapscope::Profiler::builder()
         .no_output()
@@ -62,11 +63,6 @@ fn writing_and_reading_a_chunked_dataset_matches_its_recorded_figures() {
                  overrides RUSTFLAGS drops them."
             )
         });
-
-    const N0: usize = 1024 * 1024;
-    const CHUNK_ELEMS: u64 = 512;
-
-    let data: Vec<f64> = (0..N0).map(|i| i as f64).collect();
 
     let mut builder = FileBuilder::new();
     builder
@@ -82,12 +78,11 @@ fn writing_and_reading_a_chunked_dataset_matches_its_recorded_figures() {
     // at all.
     builder
         .create_dataset("growing")
-        .with_data::<f64>(&data[..CHUNK_ELEMS as usize])
+        .with_data::<f64>(batch)
         .with_shape(&[CHUNK_ELEMS])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[CHUNK_ELEMS]);
     builder.write(&path).unwrap();
-    drop(data);
 
     let file = File::open(&path).unwrap();
     let all = file.dataset("t").unwrap().read_raw().unwrap();
@@ -116,9 +111,8 @@ fn writing_and_reading_a_chunked_dataset_matches_its_recorded_figures() {
         )
         .unwrap();
         let mut ds = file.dataset("growing").unwrap();
-        let batch: Vec<f64> = (0..CHUNK_ELEMS).map(|i| i as f64).collect();
         for _ in 0..16 {
-            ds.append(&batch).unwrap();
+            ds.append(batch).unwrap();
         }
     }
 
@@ -128,7 +122,6 @@ fn writing_and_reading_a_chunked_dataset_matches_its_recorded_figures() {
     {
         let file = File::open(&path).unwrap();
         let dataset = file.dataset("growing").unwrap();
-        let batch: Vec<_> = (0..CHUNK_ELEMS).map(|index| index as f64).collect();
         assert_eq!(dataset.shape().unwrap(), &[CHUNK_ELEMS * 17]);
         assert_eq!(dataset.read::<f64>().unwrap(), batch.repeat(17));
     }
