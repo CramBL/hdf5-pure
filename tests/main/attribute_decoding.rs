@@ -774,7 +774,7 @@ fn assert_unsupported_datatype_error(
     assert_eq!(
         error.to_string(),
         format!(
-            "attribute {expected_name:?} has datatype {expected_datatype}, which has no AttrValue representation"
+            "attribute {expected_name:?} has datatype {expected_datatype}, which cannot be represented as an attribute value"
         )
     );
     assert!(error.source().is_none());

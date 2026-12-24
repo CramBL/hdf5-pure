@@ -155,8 +155,7 @@ fn paged_non_persist_supports_staged_append() {
         };
         assert_eq!(
             reason,
-            "in-place append is not supported on a paged file \
-            (H5F_FSPACE_STRATEGY_PAGE) without persisted free space\n\
+            "in-place append is not supported on a paged file without persisted free space\n\
             HINT: create the file with persisted free space"
         );
         dataset

@@ -391,9 +391,7 @@ impl PreparedHeaderRevision {
                         .with_decrement(decrement),
                     SwitchStage::ReferenceCountIncrement | SwitchStage::ReferenceCountDecrement => {
                         return Err(FormatError::Internal(
-                            "PreparedHeaderRevision::plan only accepts ObjectAndLink or Unlink \
-                             stages"
-                                .into(),
+                            "a header revision was planned for a reference-count stage".into(),
                         )
                         .into());
                     }
@@ -433,9 +431,7 @@ impl PreparedHeaderRevision {
                         .with_decrement(decrement),
                     SwitchStage::ReferenceCountIncrement | SwitchStage::ReferenceCountDecrement => {
                         return Err(FormatError::Internal(
-                            "PreparedHeaderRevision::plan only accepts ObjectAndLink or Unlink \
-                             stages"
-                                .into(),
+                            "a header revision was planned for a reference-count stage".into(),
                         )
                         .into());
                     }
@@ -814,7 +810,7 @@ impl WriteEngine {
                     group_ops.decrement =
                         group_ops.decrement.checked_add(decrement).ok_or_else(|| {
                             FormatError::Internal(
-                                "merged group reference count decrement overflowed u32".into(),
+                                "merged group reference count decrement exceeds 32 bits".into(),
                             )
                         })?;
                     if group_ops.cached_chunks.is_none() {
@@ -826,7 +822,7 @@ impl WriteEngine {
                         .checked_add(decrement)
                         .ok_or_else(|| {
                             FormatError::Internal(
-                                "merged object reference count decrement overflowed u32".into(),
+                                "merged object reference count decrement exceeds 32 bits".into(),
                             )
                         })?;
                     if non_group_ops.cached_chunks.is_none() {
@@ -837,7 +833,7 @@ impl WriteEngine {
                     group_ops.decrement =
                         group_ops.decrement.checked_add(decrement).ok_or_else(|| {
                             FormatError::Internal(
-                                "merged group reference count decrement overflowed u32".into(),
+                                "merged group reference count decrement exceeds 32 bits".into(),
                             )
                         })?;
                     group_ops.cached_chunks = Some(chunks);
@@ -845,7 +841,7 @@ impl WriteEngine {
                     let entry = existing_non_groups.entry(target_addr).or_default();
                     entry.decrement = entry.decrement.checked_add(decrement).ok_or_else(|| {
                         FormatError::Internal(
-                            "merged object reference count decrement overflowed u32".into(),
+                            "merged object reference count decrement exceeds 32 bits".into(),
                         )
                     })?;
                     entry.cached_chunks = Some(chunks);
@@ -891,7 +887,7 @@ impl WriteEngine {
                         .decrement
                         .checked_add(ops.decrement)
                         .ok_or(FormatError::Internal(
-                            "merged group reference count decrement overflowed u32".into(),
+                            "merged group reference count decrement exceeds 32 bits".into(),
                         ))?;
                 if group_ops.cached_chunks.is_none() {
                     group_ops.cached_chunks = Some(chunks);
@@ -2619,7 +2615,7 @@ impl WriteEngine {
             }
             if entry.op.dt_conflict() {
                 return Err(Error::AppendUnsupported(
-                    "append mixes element types in one builder\n\
+                    "one append mixes element types\n\
                      HINT: use one element type per append",
                 ));
             }

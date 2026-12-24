@@ -280,7 +280,7 @@ impl ChunkIndexKind {
 
 fn chunk_element_size_u32(element_size: NonZeroUsize) -> Result<u32, FormatError> {
     element_size.get().narrow_or_else(|| {
-        FormatError::Internal("a chunked element size wider than its u32 dimension field".into())
+        FormatError::Internal("a chunked element size wider than its 32-bit dimension field".into())
     })
 }
 

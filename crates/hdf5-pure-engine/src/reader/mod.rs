@@ -5951,7 +5951,7 @@ impl Dataset {
         // [`has_external_storage`](Self::has_external_storage).
         if self.has_external_storage()? {
             return Err(Error::EditUnsupported(
-                "this dataset's elements live in external files (H5Pset_external), which this \
+                "this dataset's elements live in external files, which this \
                  engine does not write; writing them into the HDF5 file would leave it disagreeing \
                  with the external files about where the data is\n\
                  HINT: delete the dataset and create it again in the same commit to replace it",
@@ -6781,15 +6781,15 @@ impl Dataset {
             let datatype = reader.datatype()?;
             let Datatype::VariableLength(VariableLengthType::Sequence(sequence)) = datatype else {
                 return Err(FormatError::TypeMismatch {
-                    expected: "non-string VariableLength",
-                    actual: "non-VariableLength",
+                    expected: "non-string variable-length",
+                    actual: "non-variable-length",
                 }
                 .into());
             };
             if data::is_vlen_string_datatype(datatype) {
                 return Err(FormatError::TypeMismatch {
-                    expected: "non-string VariableLength",
-                    actual: "VariableLength string",
+                    expected: "non-string variable-length",
+                    actual: "variable-length string",
                 }
                 .into());
             }
@@ -7799,8 +7799,8 @@ fn require_vlen_string(datatype: &Datatype) -> Result<(), FormatError> {
         Ok(())
     } else {
         Err(FormatError::TypeMismatch {
-            expected: "VariableLength string",
-            actual: "non-VariableLength string",
+            expected: "variable-length string",
+            actual: "non-variable-length string",
         })
     }
 }

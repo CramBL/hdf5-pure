@@ -551,7 +551,7 @@ fn refuse_raw_wrong_length() {
     },
     "a staged variable-length-string or object-reference dataset cannot be appended to before it \
      is committed: its per-element side table is built with the dataset\n\
-     HINT: supply every element through the builder that creates it"
+     HINT: supply every element when the dataset is created"
 )]
 fn unsupported_append_to_a_staged_creation_is_rejected(
     #[case] create: fn(&mut DatasetBuilder),
@@ -577,7 +577,7 @@ fn refuse_mixed_element_types() {
         commit_append(&path, "d", |a| {
             a.append::<i32>(&[4, 5]).append::<i64>(&[6]);
         }),
-        "append mixes element types in one builder\nHINT: use one element type per append",
+        "one append mixes element types\nHINT: use one element type per append",
     );
     assert_eq!(
         dataset::read_pure::<i32>(&path, "d"),

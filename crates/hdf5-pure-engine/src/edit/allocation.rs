@@ -55,7 +55,9 @@ impl AllocationPublication {
         let generation = match self.state {
             State::Confirmed(confirmed) => {
                 let generation = self.sequence.checked_add(1).ok_or_else(|| {
-                    FormatError::Internal("allocation publication generation exceeds u64".into())
+                    FormatError::Internal(
+                        "allocation publication generation exceeds 64 bits".into(),
+                    )
                 })?;
                 self.sequence = generation;
                 self.state = State::Provisional {

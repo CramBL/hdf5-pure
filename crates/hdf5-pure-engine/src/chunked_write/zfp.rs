@@ -27,8 +27,8 @@ pub(super) fn filter_description(
 ) -> Result<FilterDescription, FormatError> {
     let elem_ty = ctx.element_type.ok_or_else(|| {
         FormatError::UnsupportedZfp(
-            "ZFP compression requires the dataset's datatype to be one \
-         of f32, f64, i32, or i64"
+            "ZFP compression requires the dataset's datatype to be a 32- or 64-bit floating-point \
+             or signed integer type"
                 .into(),
         )
     })?;

@@ -304,7 +304,7 @@ fn zfp_on_unsupported_scalar_errors_not_panics() {
         .finish()
         .expect_err("ZFP on u8 should error, not succeed");
     assert!(
-        matches!(err, Error::Format(FormatError::UnsupportedZfp(ref reason)) if reason == "ZFP compression requires the dataset's datatype to be one of f32, f64, i32, or i64"),
+        matches!(err, Error::Format(FormatError::UnsupportedZfp(ref reason)) if reason == "ZFP compression requires the dataset's datatype to be a 32- or 64-bit floating-point or signed integer type"),
         "unexpected error variant: {err:?}",
     );
 }

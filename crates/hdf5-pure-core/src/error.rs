@@ -2893,8 +2893,8 @@ impl fmt::Display for FormatError {
             Self::UnsupportedExternalStorage => {
                 write!(
                     f,
-                    "dataset stores its elements in external files (H5Pset_external), \
-                     which this reader does not follow"
+                    "dataset stores its elements in external files, which this reader does not \
+                     follow"
                 )
             }
             Self::InvalidAttributeVersion(v) => {

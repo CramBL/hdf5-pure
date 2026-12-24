@@ -52,6 +52,14 @@ fn utf8_decoding_errors_expose_their_source(#[case] make_error: fn(Utf8Error) ->
     );
 }
 
+#[test]
+fn unsupported_external_storage_formats_the_reason() {
+    assert_eq!(
+        FormatError::UnsupportedExternalStorage.to_string(),
+        "dataset stores its elements in external files, which this reader does not follow"
+    );
+}
+
 #[rstest::rstest]
 #[case::bounds(EditStorageConflict::Bounds { range: storage_range(4_294_967_600, 16), end: PhysicalAddress::new(4_294_967_608) }, "range 4294967600..4294967616 extends past 4294967608")]
 #[case::overlap(EditStorageConflict::Overlap { first: storage_range(4_294_967_600, 16), second: storage_range(4_294_967_608, 16) }, "ranges 4294967600..4294967616 and 4294967608..4294967624 overlap")]

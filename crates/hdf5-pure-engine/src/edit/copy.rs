@@ -1787,7 +1787,7 @@ fn reject_external_storage(region: &OhRegion) -> Result<(), Error> {
     while let Some((msg_type, _, body_end)) = region.next_message(p)? {
         if msg_type == MessageType::EXTERNAL_DATA_FILES {
             return Err(Error::EditUnsupported(
-                "a dataset stores its elements in external files (H5Pset_external), \
+                "a dataset stores its elements in external files, \
                  which a copy cannot reproduce -- its data lives in files this crate \
                  does not read",
             ));

@@ -172,7 +172,7 @@ fn repack_into_a_read_only_source_needs_its_writer_parse_opened_for_writing() {
     };
     assert_eq!(
         reason,
-        "reject_unknown_messages_only_a_writer_must_understand needs a source opened for writing"
+        "rejecting unknown messages that only a writer must understand requires a source opened for writing"
     );
     assert!(bytes.is_empty());
 }

@@ -379,7 +379,7 @@ pub(in crate::edit) fn build_v1_object_header_continuation_capable(
 ) -> Result<Vec<u8>, Error> {
     if !region.is_v1() {
         return Err(FormatError::Internal(
-            "version 1 object header builder requires a version 1 message region".into(),
+            "a version 1 object header requires a version 1 message region".into(),
         )
         .into());
     }

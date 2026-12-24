@@ -378,7 +378,8 @@ impl fmt::Display for Error {
             Error::AttributeDatatypeUnsupported { name, datatype } => {
                 write!(
                     f,
-                    "attribute {name:?} has datatype {datatype}, which has no AttrValue representation"
+                    "attribute {name:?} has datatype {datatype}, which cannot be represented as an \
+                     attribute value"
                 )
             }
             Error::AttributeDecode { name, source } => {
@@ -442,10 +443,9 @@ impl fmt::Display for Error {
             Error::NotANamedDatatype(path) => write!(f, "not a named datatype: {path:?}"),
             Error::MissingMessage(mt) => write!(f, "missing required message: {mt}"),
             Error::Shape(msg) => write!(f, "array shape error: {msg}"),
-            Error::SwmrUnsupported => write!(
-                f,
-                "refresh requires a file opened with File::open_swmr (live handle)"
-            ),
+            Error::SwmrUnsupported => {
+                write!(f, "only a file opened for SWMR reading can be refreshed")
+            }
             Error::HandlesOutstanding => write!(
                 f,
                 "operation needs exclusive file access\n\
@@ -504,7 +504,7 @@ impl fmt::Display for Error {
             ),
             Error::SwmrStagedUnsupported => write!(
                 f,
-                "a file opened with File::open_swmr_writer allows only immediate Dataset::append, not staged edits"
+                "a file opened for SWMR writing allows only immediate appends, not staged edits"
             ),
             Error::SwmrAppendUnsupported(reason) => {
                 write!(f, "unsupported SWMR append target: {reason}")
@@ -995,7 +995,15 @@ mod tests {
          path to re-resolve\n\
          HINT: dereference again"
     )]
-    fn error_formats_the_hint_on_its_own_line(#[case] error: Error, #[case] expected: &str) {
+    #[case::swmr_staged_unsupported(
+        Error::SwmrStagedUnsupported,
+        "a file opened for SWMR writing allows only immediate appends, not staged edits"
+    )]
+    #[case::swmr_unsupported(
+        Error::SwmrUnsupported,
+        "only a file opened for SWMR reading can be refreshed"
+    )]
+    fn error_formats_the_complete_message(#[case] error: Error, #[case] expected: &str) {
         assert_eq!(error.to_string(), expected);
     }
 

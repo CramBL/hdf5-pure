@@ -337,11 +337,10 @@ impl WriteEngine {
         let flat_block = match plan.blocks() {
             [] => None,
             [block] if block.kind() == ManagerKind::Flat => Some(block),
-            [block] => {
-                return Err(Error::Format(FormatError::Internal(format!(
-                    "flat free-space plan produced a {:?} manager",
-                    block.kind()
-                ))));
+            [_] => {
+                return Err(Error::Format(FormatError::Internal(
+                    "flat free-space plan produced a paged manager".into(),
+                )));
             }
             _ => {
                 return Err(Error::Format(FormatError::Internal(
@@ -920,9 +919,9 @@ impl WriteEngine {
     fn write_v0v1_root_entry(&mut self, new_root: RelativeAddress) -> Result<(), Error> {
         let offset_size = self.context.widths().offsets.get();
         let Some(oh_addr_offset) = self.v0v1_root_oh_addr_offset() else {
-            let version = self.context.superblock().version();
+            let version = self.context.superblock().version().get();
             return Err(FormatError::Internal(format!(
-                "v0/v1 root update called for superblock version {version:?}"
+                "root update for superblock version 0 or 1 applied to version {version}"
             ))
             .into());
         };
@@ -972,7 +971,8 @@ impl WriteEngine {
             SuperblockVersion::One => V1_FIXED_PREFIX_LEN,
             version => {
                 return Err(FormatError::Internal(format!(
-                    "v0/v1 EOF update called for superblock version {version:?}"
+                    "end-of-file update for superblock version 0 or 1 applied to version {}",
+                    version.get()
                 ))
                 .into());
             }

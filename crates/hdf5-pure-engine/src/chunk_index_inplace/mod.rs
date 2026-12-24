@@ -2700,9 +2700,9 @@ impl<'a, F: Store> UnpublishedChunkReference<'a, F> {
             .ea_insert(pending.file, pending.slot, record, block_bytes)?;
         let mut next = pending.slot;
         for record in following {
-            next = next
-                .checked_add(1)
-                .ok_or_else(|| FormatError::Internal("append record index exceeds u64".into()))?;
+            next = next.checked_add(1).ok_or_else(|| {
+                FormatError::Internal("append record index exceeds 64 bits".into())
+            })?;
             pending
                 .located
                 .ea_insert(pending.file, next, record?, block_bytes)?;

@@ -511,8 +511,8 @@ fn check_source_access_mode(source: &File, options: &RepackOptions) -> Result<()
         && source.access_mode() != AccessMode::ReadWrite
     {
         return Err(Error::RepackUnsupported(String::from(
-            "reject_unknown_messages_only_a_writer_must_understand needs a source opened for \
-             writing",
+            "rejecting unknown messages that only a writer must understand requires a source \
+             opened for writing",
         )));
     }
     Ok(())
@@ -792,7 +792,7 @@ fn emit_dataset(
     // would silently emit a schema-only dataset in place of one holding data.
     if ds.has_external_storage()? {
         return Err(Error::RepackUnsupported(format!(
-            "dataset {:?}: external data storage (H5Pset_external) cannot be repacked -- its \
+            "dataset {:?}: external data storage cannot be repacked -- its \
              element bytes live in files this crate does not read",
             path.to_string()
         )));

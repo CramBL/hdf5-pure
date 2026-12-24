@@ -391,7 +391,7 @@ impl WriteEngine {
         self.context.allocations.available()?;
         if b.dt_conflict() {
             return Err(Error::AppendInPlaceUnsupported(
-                "append mixes element types in one call\n\
+                "one append mixes element types\n\
                  HINT: use one element type per append",
             ));
         }
@@ -755,8 +755,7 @@ impl WriteEngine {
         // Non-persistent PAGE editing supports staged allocation in fresh typed pages.
         if self.space.is_paged() && self.persist.is_none() {
             return Err(Error::AppendInPlaceUnsupported(
-                "in-place append is not supported on a paged file \
-                 (H5F_FSPACE_STRATEGY_PAGE) without persisted free space\n\
+                "in-place append is not supported on a paged file without persisted free space\n\
                  HINT: create the file with persisted free space",
             ));
         }

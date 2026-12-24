@@ -1250,7 +1250,7 @@ impl WriteEngine {
                 "a staged variable-length-string or object-reference dataset cannot be appended \
                  to before it is committed: its per-element side table is built with the \
                  dataset\n\
-                 HINT: supply every element through the builder that creates it",
+                 HINT: supply every element when the dataset is created",
             ));
         }
         if let Some(dt) = builder.elem_dt() {
@@ -2090,7 +2090,7 @@ impl<'a> AppendHeaderInspection<'a> {
     pub(super) fn validate_builder(&self, ab: &AppendBuilder) -> Result<u64, Error> {
         if ab.dt_conflict() {
             return Err(Error::AppendUnsupported(
-                "append mixes element types in one builder\n\
+                "one append mixes element types\n\
                  HINT: use one element type per append",
             ));
         }

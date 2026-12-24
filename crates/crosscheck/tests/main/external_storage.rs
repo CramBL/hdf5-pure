@@ -89,7 +89,7 @@ fn repack_refuses_external_data_storage() {
     let err = hdf5_pure::repack(&src, &dst, &RepackOptions::new()).unwrap_err();
     assertion::repack_unsupported(
         err,
-        "dataset \"d\": external data storage (H5Pset_external) cannot be repacked -- its element bytes live in files this crate does not read",
+        "dataset \"d\": external data storage cannot be repacked -- its element bytes live in files this crate does not read",
     );
     assert!(!dst.exists(), "dst must not be created when repack refuses");
 }
@@ -162,7 +162,7 @@ fn no_write_reaches_an_external_dataset() {
     let refusal = |error| {
         assertion::edit_unsupported(
             error,
-            "this dataset's elements live in external files (H5Pset_external), which this engine does not write; writing them into the HDF5 file would leave it disagreeing with the external files about where the data is\nHINT: delete the dataset and create it again in the same commit to replace it",
+            "this dataset's elements live in external files, which this engine does not write; writing them into the HDF5 file would leave it disagreeing with the external files about where the data is\nHINT: delete the dataset and create it again in the same commit to replace it",
         );
     };
 
@@ -250,7 +250,7 @@ fn copy_refuses_an_external_dataset_by_name() {
     let expect = |err| {
         assertion::edit_unsupported(
             err,
-            "a dataset stores its elements in external files (H5Pset_external), which a copy cannot reproduce -- its data lives in files this crate does not read",
+            "a dataset stores its elements in external files, which a copy cannot reproduce -- its data lives in files this crate does not read",
         );
     };
 

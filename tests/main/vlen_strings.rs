@@ -130,8 +130,8 @@ fn vlen_specific_apis_reject_non_vlen_datasets() {
     assert!(matches!(
         numeric_dataset.vlen_string_payload_size(),
         Err(Error::Format(FormatError::TypeMismatch {
-            expected: "VariableLength string",
-            actual: "non-VariableLength string",
+            expected: "variable-length string",
+            actual: "non-variable-length string",
         }))
     ));
 }

@@ -2172,8 +2172,8 @@ impl DatasetBuilderExt for DatasetBuilder {
     ) -> Result<&mut Self, FormatError> {
         if !data::is_vlen_string_datatype(&datatype) {
             return Err(FormatError::TypeMismatch {
-                expected: "VariableLength string",
-                actual: "non-VariableLength string",
+                expected: "variable-length string",
+                actual: "non-variable-length string",
             });
         }
         self.stage_vlen_strings(datatype, elements)?;
@@ -2187,15 +2187,15 @@ impl DatasetBuilderExt for DatasetBuilder {
     ) -> Result<&mut Self, FormatError> {
         let Datatype::VariableLength(VariableLengthType::Sequence(sequence)) = &datatype else {
             return Err(FormatError::TypeMismatch {
-                expected: "non-string VariableLength",
-                actual: "non-VariableLength",
+                expected: "non-string variable-length",
+                actual: "non-variable-length",
             });
         };
         let base_type = sequence.element_type();
         if data::is_vlen_string_datatype(&datatype) {
             return Err(FormatError::TypeMismatch {
-                expected: "non-string VariableLength",
-                actual: "VariableLength string",
+                expected: "non-string variable-length",
+                actual: "variable-length string",
             });
         }
         let element_size = base_type
