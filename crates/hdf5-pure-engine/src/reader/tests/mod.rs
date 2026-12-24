@@ -35,6 +35,7 @@ mod commit_reads;
 mod concurrent_edits;
 mod concurrent_queries;
 mod opening;
+mod session_threads;
 mod shared_fill_value;
 mod storage;
 mod swmr_refresh;
@@ -759,11 +760,10 @@ fn every_write_entry_point_declares_what_it_changes() {
         file.close().unwrap();
     }
 
-    // `close` consumes the file, so it cannot be a row above. It is two
-    // operations: the commit it makes, which relocates like any other, and
+    // `close` consumes the file, so it cannot be a row above. It is one
+    // operation: the commit it makes, which relocates like any other, and
     // the teardown, which re-homes free space and releases status flags
-    // where they stand. Both counters therefore move, and the content one
-    // moves twice.
+    // where they stand. Both counters therefore move once.
     let path = dir.path().join("File_close.h5");
     revalidation_fixture(&path);
     let file = File::open_rw(&path).unwrap();
@@ -794,8 +794,8 @@ fn every_write_entry_point_declares_what_it_changes() {
     let after = (inner.content_revision(), inner.address_revision());
     assert_eq!(
         (after.0 - before.0, after.1 - before.1),
-        (2, 1),
-        "File::close is a Relocating commit and an InPlace teardown"
+        (1, 1),
+        "File::close is one Relocating operation"
     );
     assert_eq!(
         by_path.read::<i32>().unwrap(),

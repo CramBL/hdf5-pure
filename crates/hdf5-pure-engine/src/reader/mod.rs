@@ -1275,10 +1275,10 @@ impl FileInner {
     /// Gate a staged edit *without* taking the session lock: the backend must
     /// offer the staged surface, and the file must still be mutable.
     ///
-    /// This is the same gate the locking helpers apply before locking, split out
-    /// so a public method taking a user closure can report a read-only or sealed
-    /// file up front, run the closure with no lock held, and take the lock only
-    /// to record the result (issue #200).
+    /// [`with_engine_mut`](Self::with_engine_mut) checks the same conditions once it
+    /// holds the session lock. A public method that takes a user closure calls this
+    /// first to report a read-only or sealed file, runs the closure with no lock
+    /// held, and takes the lock only to record the result (issue #200).
     fn check_staged_writable(&self) -> Result<(), Error> {
         match &self.backend {
             Backend::Edit(_) => self.check_mutable(true),
@@ -1306,8 +1306,8 @@ impl FileInner {
         let Backend::Edit(m) = &self.backend else {
             return Err(Error::ReadOnly);
         };
-        self.check_mutable(matches!(change, Change::Relocating))?;
         m.with_mut(|engine| {
+            self.check_mutable(matches!(change, Change::Relocating))?;
             let root = engine.superblock().root_group_address();
             let out = f(engine);
             self.note(if root == engine.superblock().root_group_address() {
@@ -2313,15 +2313,16 @@ impl File {
     /// instead.
     ///
     /// After `close`, a write through any surviving [`Dataset`]/[`Group`] handle
-    /// or [`File`] clone returns [`Error::FileClosed`], and
-    /// reads still work. Under [`FileSpaceStrategy::Aggr`] or [`FileSpaceStrategy::FsmAggr`],
-    /// an ordinary read-write session releases unused aggregate tails after publishing the shorter
-    /// EOA with the current root, provided publication completed successfully. A persistent session
-    /// returns unused interior aggregate spare through replacement free-space managers, subject
-    /// to its free-section threshold. Under [`SyncPolicy::OnClose`], when deferred freed space is
-    /// pending, `close` synchronizes pending writes and releases it before finalizing persisted
-    /// free-space managers, unused aggregate tails, and file truncation with durability barriers,
-    /// then synchronizes before clearing session status flags.
+    /// or [`File`] clone returns [`Error::FileClosed`], as does a write on another thread that
+    /// waits for `close` to finish. Reads still work. Under [`FileSpaceStrategy::Aggr`] or
+    /// [`FileSpaceStrategy::FsmAggr`], an ordinary read-write session releases unused aggregate
+    /// tails after publishing the shorter EOA with the current root, provided publication completed
+    /// successfully. A persistent session returns unused interior aggregate spare through
+    /// replacement free-space managers, subject to its free-section threshold. Under
+    /// [`SyncPolicy::OnClose`], when deferred freed space is pending, `close` synchronizes pending
+    /// writes and releases it before finalizing persisted free-space managers, unused aggregate
+    /// tails, and file truncation with durability barriers, then synchronizes before clearing
+    /// session status flags.
     /// A handle reached by [`Dataset::dereference`] reports
     /// [`Error::StaleHandle`] after the commit, while a handle opened by path
     /// re-resolves and keeps reading.
@@ -2341,13 +2342,21 @@ impl File {
             // is nothing to commit, and it persists no free space, so there is
             // nothing to re-home.
             let swmr = self.inner.swmr_write;
-            if !swmr {
-                self.commit()?;
-            }
-            // Finalization preserves object addresses while updating free-space managers,
-            // aggregate tails, and status flags. Existing handles remain readable.
-            self.with_edit_session(Change::InPlace, |session| session.close_session(swmr))?;
-            self.inner.closed.mark_closed();
+            let change = if swmr {
+                Change::InPlace
+            } else {
+                Change::Relocating
+            };
+            self.with_edit_session(change, |session| {
+                if !swmr {
+                    session.commit()?;
+                }
+                // Finalization preserves object addresses while updating free-space managers,
+                // aggregate tails, and status flags. Existing handles remain readable.
+                session.close_session(swmr)?;
+                self.inner.closed.mark_closed();
+                Ok(())
+            })?;
         }
         Ok(())
     }
