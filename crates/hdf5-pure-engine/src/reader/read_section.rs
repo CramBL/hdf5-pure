@@ -25,8 +25,10 @@ use hdf5_pure_format::__private::SohmTable;
 use hdf5_pure_metadata::__private::attribute;
 use hdf5_pure_metadata::__private::chunk_index::{self, ChunkInfo};
 use hdf5_pure_metadata::__private::group::v1 as group_v1;
+use hdf5_pure_metadata::__private::group::v1::GroupEntry;
 use hdf5_pure_metadata::__private::group::v2 as group_v2;
 use hdf5_pure_metadata::__private::group::v2::ChildLookup;
+use hdf5_pure_metadata::__private::group::v2::GroupEntryProjection;
 use hdf5_pure_metadata::__private::object_header;
 use hdf5_pure_metadata::__private::shared_message::ResolvedBody;
 use hdf5_pure_metadata::__private::shared_message::SourceResolver;
@@ -204,6 +206,29 @@ impl<'a> ReadSection<'a> {
                 name,
             ),
             None => group_v2::find_child_target(physical, self.access_mode, group_address, k, name),
+        }
+    }
+
+    /// Returns one entry per hard link in the group `header` describes, with its stored address.
+    pub(super) fn group_children(
+        &self,
+        header: &ObjectHeader,
+        projection: GroupEntryProjection,
+    ) -> Result<Vec<GroupEntry>, FormatError> {
+        let k = group_v1::group_leaf_node_k(self.superblock);
+        let physical = self.source.physical_view();
+        match physical.resident() {
+            Some(bytes) => group_v2::resolve_group_entries_from_bytes(
+                bytes,
+                self.access_mode,
+                header,
+                self.format_widths(),
+                k,
+                projection,
+            ),
+            None => {
+                group_v2::resolve_group_entries(physical, self.access_mode, header, k, projection)
+            }
         }
     }
 

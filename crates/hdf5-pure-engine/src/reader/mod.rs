@@ -1665,41 +1665,6 @@ impl FileInner {
         }
     }
 
-    /// Returns one entry per hard link in the group `hdr` describes.
-    ///
-    /// Borrows resident metadata or reads through the opened source's metadata operation.
-    /// Each entry holds the child's stored address, which [`entry_address`](Self::entry_address)
-    /// converts to a physical position.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Format`] for malformed group metadata, a non-group header, address
-    /// resolution errors, or source metadata read errors.
-    fn group_children(
-        &self,
-        hdr: &ObjectHeader,
-        projection: group_v2::GroupEntryProjection,
-    ) -> Result<Vec<GroupEntry>, Error> {
-        let k = group_v1::group_leaf_node_k(&self.superblock);
-        self.try_with_read_section(|section| {
-            let physical = section.source().physical_view();
-            match physical.resident() {
-                Some(bytes) => group_v2::resolve_group_entries_from_bytes(
-                    bytes,
-                    self.access_mode,
-                    hdr,
-                    self.widths,
-                    k,
-                    projection,
-                ),
-                None => {
-                    group_v2::resolve_group_entries(physical, self.access_mode, hdr, k, projection)
-                }
-            }
-        })
-        .map_err(Error::Format)
-    }
-
     /// Reads encoded group links and their creation-order policy for reconstruction.
     ///
     /// # Errors
@@ -1724,18 +1689,6 @@ impl FileInner {
             ));
         }
         Ok(inspection.storage)
-    }
-
-    /// Returns the absolute file address of the object header `entry` names.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::OffsetOverflow`] if the base address cannot be added to it, which a
-    /// crafted entry naming `HADDR_UNDEF` in a file with a userblock arranges.
-    fn entry_address(&self, entry: &GroupEntry) -> Result<u64, FormatError> {
-        self.address_map()
-            .to_physical(entry.object_header_address)
-            .map(PhysicalAddress::get)
     }
 
     fn attr_value_of(&self, attr: &AttributeMessage) -> Result<AttrValue, Error> {
@@ -3121,9 +3074,9 @@ impl File {
         let parsed = self.inner.parse_header(header.get())?;
         let class = ObjectClass::from(&parsed);
         let links = match class {
-            ObjectClass::Group => self
-                .inner
-                .group_children(&parsed, group_v2::GroupEntryProjection::Discovery)?,
+            ObjectClass::Group => self.inner.try_with_read_section(|section| {
+                section.group_children(&parsed, group_v2::GroupEntryProjection::Discovery)
+            })?,
             ObjectClass::Dataset | ObjectClass::NamedDatatype | ObjectClass::Unknown => Vec::new(),
         };
         Ok((
@@ -3559,6 +3512,16 @@ impl StagedOp {
 /// handle goes on answering for the same group — see [`File::commit`] for the
 /// two cases that report instead. Cloning gives a second handle to the same
 /// group.
+///
+/// # Listings
+///
+/// [`datasets`](Self::datasets), [`groups`](Self::groups),
+/// [`named_datatypes`](Self::named_datatypes), [`iter_datasets`](Self::iter_datasets), and
+/// [`iter_groups`](Self::iter_groups) each read the group and its children from one version of the
+/// file. An edit on another thread waits until the call returns.
+///
+/// A reader opened with `File::open_swmr` is the exception: it reads each child header separately,
+/// and the writer can append between two of those reads.
 pub struct Group {
     file: Shared<FileInner>,
     /// Where this group's object header sits, as of the file revision it was
@@ -3720,20 +3683,9 @@ impl Group {
     /// once — a name that is both on disk and staged is the replacement of issue
     /// #305, and the staged object is what that name already resolves to.
     pub fn datasets(&self) -> Result<Vec<String>, Error> {
-        let (entries, staged) = self.children_and_staged()?;
-        let members = staged_members(&staged, StagedKind::Dataset, &entries);
-        let mut names = Vec::new();
-        for entry in &entries {
-            if superseded(&staged, &entry.name) {
-                continue;
-            }
-            let hdr = self.file.parse_header(self.file.entry_address(entry)?)?;
-            if hdr.has_message(MessageType::DATA_LAYOUT) {
-                names.push(entry.name.clone());
-            }
-        }
-        names.extend(members);
-        Ok(names)
+        self.member_names(Some(StagedKind::Dataset), |header| {
+            header.has_message(MessageType::DATA_LAYOUT)
+        })
     }
 
     /// Open every dataset in this group, each paired with its name.
@@ -3768,10 +3720,12 @@ impl Group {
     ///
     /// Members arrive in the order the group's link structure yields them — the
     /// same order [`datasets`](Self::datasets) reports, which is not necessarily
-    /// sorted, with this session's staged datasets after them. Each handle is a
-    /// snapshot taken when the iterator was built, so a [`File::commit`] that
-    /// runs mid-walk is not reflected in the members still to come; re-open the
-    /// group to see past it.
+    /// sorted, with this session's staged datasets after them.
+    ///
+    /// The members and their names are fixed when the iterator is built, and each handle follows
+    /// later edits as [`File::commit`] sets out. A group reached by object reference has no path to
+    /// give its members, so their handles return [`Error::StaleHandle`] after an edit is staged or
+    /// committed.
     ///
     /// ```no_run
     /// # use hdf5_pure_engine::File;
@@ -3786,25 +3740,11 @@ impl Group {
     pub fn iter_datasets(
         &self,
     ) -> Result<impl ExactSizeIterator<Item = (String, Dataset)> + use<>, Error> {
-        let revisions = self.file.revisions();
-        let (entries, staged) = self.children_and_staged()?;
-        // Taken before the entries are consumed below, since which staged
-        // members survive depends on the names the file already holds.
-        let staged_members = staged_members(&staged, StagedKind::Dataset, &entries);
-        // A member is either an on-disk header this walk read, or a staged
-        // creation with no header to read yet.
-        let mut members: Vec<(String, Option<(u64, ObjectHeader)>)> = Vec::new();
-        for entry in entries {
-            if superseded(&staged, &entry.name) {
-                continue;
-            }
-            let address = self.file.entry_address(&entry)?;
-            let hdr = self.file.parse_header(address)?;
-            if hdr.has_message(MessageType::DATA_LAYOUT) {
-                members.push((entry.name, Some((address, hdr))));
-            }
-        }
-        members.extend(staged_members.into_iter().map(|name| (name, None)));
+        let members = self.members(Some(StagedKind::Dataset), |at, header| {
+            header
+                .has_message(MessageType::DATA_LAYOUT)
+                .then_some((at, header))
+        })?;
         let file = Shared::clone(&self.file);
         let parent = self.path.clone();
         let chunk_cache = DatasetAccessProperties::new()
@@ -3812,13 +3752,9 @@ impl Group {
         Ok(members.into_iter().map(move |(name, on_disk)| {
             let path = LinkName::new(&name).and_then(|leaf| child_path_of(parent.as_ref(), leaf));
             let dataset = match on_disk {
-                Some((address, header)) => Dataset::new(
-                    Shared::clone(&file),
-                    revisions.at(address),
-                    header,
-                    chunk_cache,
-                    path,
-                ),
+                Some((at, header)) => {
+                    Dataset::new(Shared::clone(&file), at, header, chunk_cache, path)
+                }
                 // Only a group with a path of its own reports staged children,
                 // and a staged name is one path component, so a staged member
                 // always has a path of its own.
@@ -3842,15 +3778,7 @@ impl Group {
     ///
     /// Lists hard-linked committed datatypes and skips soft, external, and user-defined links.
     pub fn named_datatypes(&self) -> Result<Vec<String>, Error> {
-        let entries = self.children()?;
-        let mut names = Vec::new();
-        for entry in &entries {
-            let hdr = self.file.parse_header(self.file.entry_address(entry)?)?;
-            if hdr.is_named_datatype() {
-                names.push(entry.name.clone());
-            }
-        }
-        Ok(names)
+        self.member_names(None, ObjectHeader::is_named_datatype)
     }
 
     /// Returns the datatype the committed (`H5Tcommit`) object `path` names holds.
@@ -3926,20 +3854,7 @@ impl Group {
     /// A group this session has staged and not yet committed is listed too, on
     /// the terms [`datasets`](Self::datasets) sets out.
     pub fn groups(&self) -> Result<Vec<String>, Error> {
-        let (entries, staged) = self.children_and_staged()?;
-        let members = staged_members(&staged, StagedKind::Group, &entries);
-        let mut names = Vec::new();
-        for entry in &entries {
-            if superseded(&staged, &entry.name) {
-                continue;
-            }
-            let hdr = self.file.parse_header(self.file.entry_address(entry)?)?;
-            if hdr.is_group() {
-                names.push(entry.name.clone());
-            }
-        }
-        names.extend(members);
-        Ok(names)
+        self.member_names(Some(StagedKind::Group), ObjectHeader::is_group)
     }
 
     /// Open every subgroup of this group, each paired with its name.
@@ -3959,7 +3874,8 @@ impl Group {
     ///
     /// Members arrive in the order the group's link structure yields them — the
     /// same order [`groups`](Self::groups) reports, which is not necessarily
-    /// sorted, with this session's staged groups after them.
+    /// sorted, with this session's staged groups after them. The members are fixed and the handles
+    /// follow edits on the terms [`iter_datasets`](Self::iter_datasets) sets out.
     ///
     /// ```no_run
     /// # use hdf5_pure_engine::{Error, Group};
@@ -3974,32 +3890,15 @@ impl Group {
     pub fn iter_groups(
         &self,
     ) -> Result<impl ExactSizeIterator<Item = (String, Group)> + use<>, Error> {
-        let revisions = self.file.revisions();
-        let (entries, staged) = self.children_and_staged()?;
-        // Taken before the entries are consumed, as in `iter_datasets`.
-        let staged_members = staged_members(&staged, StagedKind::Group, &entries);
-        // `None` for a staged member, which has no address to resolve until the
-        // commit places its header.
-        let mut members: Vec<(String, Option<u64>)> = Vec::new();
-        for entry in entries {
-            if superseded(&staged, &entry.name) {
-                continue;
-            }
-            // A `Group` handle carries no parsed header, so the header that
-            // classified this child is dropped here rather than held for the
-            // length of the walk.
-            let address = self.file.entry_address(&entry)?;
-            if self.file.parse_header(address)?.is_group() {
-                members.push((entry.name, Some(address)));
-            }
-        }
-        members.extend(staged_members.into_iter().map(|name| (name, None)));
+        let members = self.members(Some(StagedKind::Group), |at, header| {
+            header.is_group().then_some(at)
+        })?;
         let file = Shared::clone(&self.file);
         let parent = self.path.clone();
-        Ok(members.into_iter().map(move |(name, address)| {
+        Ok(members.into_iter().map(move |(name, on_disk)| {
             let path = LinkName::new(&name).and_then(|leaf| child_path_of(parent.as_ref(), leaf));
-            let group = match address {
-                Some(address) => Group::new(Shared::clone(&file), revisions.at(address), path),
+            let group = match on_disk {
+                Some(at) => Group::new(Shared::clone(&file), at, path),
                 // As in `iter_datasets`: a staged member is one path component
                 // under a group that has a path of its own.
                 None => Group::pending(
@@ -4253,12 +4152,14 @@ impl Group {
         &self,
         mut read: impl FnMut(&ReadSection<'_>, &ObjectHeader) -> Result<R, Error>,
     ) -> Result<R, Error> {
-        self.file.try_with_read_section(|section| {
-            let header = match self.resolve_in(section)? {
-                (_, Some(header)) => header,
-                (address, None) => section.parse_header(address)?,
-            };
-            read(section, &header)
+        self.file
+            .try_with_read_section(|section| read(section, &self.header_in(section)?))
+    }
+
+    fn header_in(&self, section: &ReadSection<'_>) -> Result<ObjectHeader, Error> {
+        Ok(match self.resolve_in(section)? {
+            (_, Some(header)) => header,
+            (address, None) => section.parse_header(address)?,
         })
     }
 
@@ -4708,35 +4609,90 @@ impl Group {
             .with_engine_mut(Change::Relocating, |session| f(session, &path))
     }
 
-    fn children(&self) -> Result<Vec<GroupEntry>, Error> {
-        let hdr = self.file.parse_header(self.header_address()?)?;
-        self.file
-            .group_children(&hdr, group_v2::GroupEntryProjection::Text)
+    fn member_names(
+        &self,
+        staged_kind: Option<StagedKind>,
+        is_member: impl Fn(&ObjectHeader) -> bool,
+    ) -> Result<Vec<String>, Error> {
+        let members = self.members(staged_kind, |_, header| is_member(&header).then_some(()))?;
+        Ok(members.into_iter().map(|(name, _)| name).collect())
     }
 
-    /// This group's on-disk children, paired with the children the session has
-    /// staged under it.
-    ///
-    /// A staged name supersedes an on-disk link of the same name: the two can
-    /// coexist only as a replacement (issue #305), where the commit removes the
-    /// link before adding the new object, and every by-name lookup already
-    /// answers with the staged one. A group that is *itself* staged has no links
-    /// on disk to enumerate, and its members are exactly what is staged under
-    /// it.
-    fn children_and_staged(&self) -> Result<(Vec<GroupEntry>, StagedChildren), Error> {
-        let staged = match self.path.as_ref() {
-            Some(path) => self
+    /// Returns each child `select` accepts, and each staged `staged_kind` child with `None`.
+    fn members<T>(
+        &self,
+        staged_kind: Option<StagedKind>,
+        select: impl FnMut(Resolution, ObjectHeader) -> Option<T>,
+    ) -> Result<Vec<(String, Option<T>)>, Error> {
+        #[cfg(feature = "fs")]
+        if matches!(self.file.backend, Backend::Swmr(_)) {
+            // A SWMR writer runs unlocked beside its readers, so each child header is retried alone.
+            return self
                 .file
-                .with_read_section(|section| section.staged_children(path)),
-            // A group reached by object reference cannot name itself, so nothing
-            // can have been staged under it by name either.
+                .try_with_read_section(|section| self.children_in(section, staged_kind))?
+                .into_members(select, |address| self.file.parse_header(address));
+        }
+        self.file.with_read_section(|section| {
+            self.children_in(section, staged_kind)?
+                .into_members(select, |address| section.parse_header(address))
+        })
+    }
+
+    /// Returns links and staged `staged_kind` names, dropping replaced links unless it is `None`.
+    fn children_in(
+        &self,
+        section: &ReadSection<'_>,
+        staged_kind: Option<StagedKind>,
+    ) -> Result<Children, Error> {
+        let mut entries = match self.header_in(section) {
+            Ok(header) => section.group_children(&header, group_v2::GroupEntryProjection::Text)?,
+            Err(Error::NotCommitted(_)) if staged_kind.is_some() => Vec::new(),
+            Err(error) => return Err(error),
+        };
+        let staged = match staged_kind.zip(self.path.as_ref()) {
+            Some((kind, path)) => {
+                let staged = section.staged_children(path);
+                let members = staged_members(&staged, kind, &entries);
+                entries.retain(|entry| !superseded(&staged, &entry.name));
+                members
+            }
             None => Vec::new(),
         };
-        match self.children() {
-            Ok(entries) => Ok((entries, staged)),
-            Err(Error::NotCommitted(_)) => Ok((Vec::new(), staged)),
-            Err(e) => Err(e),
+        Ok(Children {
+            revisions: section.revisions(),
+            addresses: section.source().address_map(),
+            entries,
+            staged,
+        })
+    }
+}
+
+/// A group's children, with the revisions and address map they were read under.
+struct Children {
+    revisions: Revisions,
+    addresses: AddressMap,
+    entries: Vec<GroupEntry>,
+    staged: Vec<String>,
+}
+
+impl Children {
+    fn into_members<T>(
+        self,
+        mut select: impl FnMut(Resolution, ObjectHeader) -> Option<T>,
+        parse_header: impl Fn(u64) -> Result<ObjectHeader, FormatError>,
+    ) -> Result<Vec<(String, Option<T>)>, Error> {
+        let mut members = Vec::new();
+        for entry in self.entries {
+            let address = self
+                .addresses
+                .to_physical(entry.object_header_address)?
+                .get();
+            if let Some(member) = select(self.revisions.at(address), parse_header(address)?) {
+                members.push((entry.name, Some(member)));
+            }
         }
+        members.extend(self.staged.into_iter().map(|name| (name, None)));
+        Ok(members)
     }
 }
 
