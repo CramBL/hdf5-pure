@@ -110,7 +110,7 @@ fn typed_declarations_preserve_independently_configured_settings(
 fn invalid_typed_declarations_fail_before_whole_file_output(
     #[case] configure: fn(&mut DatasetBuilder) -> &mut DatasetBuilder,
     #[case] expected: FormatError,
-    #[values(false, true)] previous_metadata: bool,
+    #[values(false, true)] previous_declaration: bool,
     #[values(Output::Buffered, Output::Sink, Output::ExistingPath, Output::NewPath)] output: Output,
 ) {
     let mut builder = FileBuilder::new();
@@ -118,8 +118,8 @@ fn invalid_typed_declarations_fail_before_whole_file_output(
         .create_dataset("preserved")
         .with_data(&[1_u32, 2, 3]);
     let schema = builder.create_dataset("schema");
-    if previous_metadata {
-        schema.with_dtype(Datatype::u8()).with_shape(&[1]);
+    if previous_declaration {
+        schema.with_unallocated_storage(Datatype::u8(), &[1]);
     }
     configure(schema);
     let error = match output {

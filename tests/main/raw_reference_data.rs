@@ -63,7 +63,7 @@ fn finish_to_rejects_raw_reference_data_before_output(
 #[case::array_data(|dataset: &mut DatasetBuilder| { dataset.with_array_data(Datatype::Reference(REGION_REFERENCE), &[2], vec![0; 24], 1); })]
 #[case::chunked(|dataset: &mut DatasetBuilder| { dataset.with_raw_data(global_heap_fixture::object_reference(), vec![0; 16], 2).with_chunks(&[1]); })]
 #[case::after_path_references(|dataset: &mut DatasetBuilder| { dataset.with_path_references(&["target"]).with_raw_data(global_heap_fixture::object_reference(), vec![0; 8], 1); })]
-#[case::datatype_after_integers(|dataset: &mut DatasetBuilder| { dataset.with_data::<u64>(&[0x60]).with_dtype(global_heap_fixture::object_reference()); })]
+#[case::datatype_after_integers(|dataset: &mut DatasetBuilder| { #[expect(deprecated, reason = "verifies deprecated DatasetBuilder::with_dtype after element data")] dataset.with_data::<u64>(&[0x60]).with_dtype(global_heap_fixture::object_reference()); })]
 fn finish_rejects_raw_reference_data_from_builder_call_sequences(
     #[case] stage: fn(&mut DatasetBuilder),
 ) {

@@ -992,15 +992,13 @@ fn emit_dataset(
     // refuse a lossy pipeline before reading.
     let filters = check_pipeline(pipeline.as_ref(), path)?;
 
-    if n_elements == 0 {
-        // An empty dataset owns no element bytes: carry just the datatype and
-        // shape so the reconstructed dataset has the same signature.
-        db.with_dtype(datatype).with_shape(&dims);
+    let raw = if n_elements == 0 {
+        Vec::new()
     } else {
-        let raw = ds.read_raw()?;
-        db.with_raw_data(datatype, raw, n_elements)
-            .with_shape(&dims);
-    }
+        ds.read_raw()?
+    };
+    db.with_raw_data(datatype, raw, n_elements)
+        .with_shape(&dims);
 
     carry_shape_and_pipeline(
         db,

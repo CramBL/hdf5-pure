@@ -32,6 +32,10 @@ fn path_references_outside_the_object_references_of_the_datatype_are_rejected(
 
     let error = writer
         .create_references(&path, |dataset| {
+            #[expect(
+                deprecated,
+                reason = "verifies deprecated DatasetBuilder::with_dtype after path references"
+            )]
             dataset
                 .with_path_references(paths)
                 .with_shape(shape)
@@ -52,6 +56,10 @@ fn path_references_outside_the_object_references_of_the_datatype_are_rejected(
 fn finish_to_rejects_path_references_with_a_region_datatype_before_output() {
     let mut builder = FileBuilder::new();
     builder.create_dataset("target").with_data::<i32>(&[2]);
+    #[expect(
+        deprecated,
+        reason = "verifies deprecated DatasetBuilder::with_dtype after path references"
+    )]
     builder
         .create_dataset("refs")
         .with_path_references(&["target"; 3])
@@ -89,6 +97,10 @@ fn path_references_at_the_object_references_of_the_datatype_are_written(
 
     writer
         .create_references(&path, |dataset| {
+            #[expect(
+                deprecated,
+                reason = "verifies deprecated DatasetBuilder::with_dtype after path references"
+            )]
             dataset
                 .with_path_references(&["target", "other"])
                 .with_shape(shape)
@@ -106,6 +118,10 @@ fn path_references_at_the_object_references_of_the_datatype_are_written(
 #[test]
 fn empty_path_references_with_a_region_datatype_are_written() {
     let mut builder = FileBuilder::new();
+    #[expect(
+        deprecated,
+        reason = "verifies deprecated DatasetBuilder::with_dtype after path references"
+    )]
     builder
         .create_dataset("refs")
         .with_path_references(&[])

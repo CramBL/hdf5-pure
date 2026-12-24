@@ -209,6 +209,9 @@ This is the first release in a long time to focus on API ergonomics and durabili
   ([#1594](https://github.com/CramBL/hdf5-pure/pull/1594)).
 - `LibVer::V200` names HDF5 2.0 and is the new `LibVer::LATEST`, and an upper bound of `V200`
   allows native complex datatypes ([#1588](https://github.com/CramBL/hdf5-pure/pull/1588)).
+- `DatasetBuilder::with_vlen_ascii_strings` writes variable-length strings with the ASCII
+  character set, without checking that the text is ASCII
+  ([#1662](https://github.com/CramBL/hdf5-pure/pull/1662)).
 - `DatasetBuilder::with_data_producer` stages a contiguous dataset whose raw element bytes are
   generated on demand in fixed-element blocks during file emission, avoiding full-dataset
   buffering. It requires a fixed-size, self-contained datatype without variable-length or
@@ -415,6 +418,9 @@ This is the first release in a long time to focus on API ergonomics and durabili
   ([#1601](https://github.com/CramBL/hdf5-pure/pull/1601)).
 - `DatasetBuilder::with_f64_data` and the matching typed numeric dataset setters are deprecated in
   favor of `DatasetBuilder::with_data` ([#1601](https://github.com/CramBL/hdf5-pure/pull/1601)).
+- `DatasetBuilder::with_dtype` is deprecated in favor of setters that take the datatype with the
+  contents. Path references in arrays or compounds have no other setter
+  ([#1662](https://github.com/CramBL/hdf5-pure/pull/1662)).
 - `AppendBuilder::append_f64` and the matching typed numeric append methods are deprecated in favor
   of `AppendBuilder::append` ([#1601](https://github.com/CramBL/hdf5-pure/pull/1601)).
 - `DType` and `Dataset::dtype` are deprecated in favor of `Datatype` and `Datatype::numeric_kind`
@@ -460,7 +466,8 @@ This is the first release in a long time to focus on API ergonomics and durabili
 #### Writing and repacking
 
 - Fixed `DatasetBuilder::with_unallocated_storage_for` losing its error when element data was
-  set afterwards.
+  set afterwards
+  ([#1662](https://github.com/CramBL/hdf5-pure/pull/1662)).
 - Fixed `repack_to_path` and related repacking failing on chunked datasets of a `File::open_rw`
   file, which also truncated an existing destination
   ([#1660](https://github.com/CramBL/hdf5-pure/pull/1660)).

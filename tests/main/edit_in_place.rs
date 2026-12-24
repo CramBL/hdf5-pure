@@ -5684,9 +5684,8 @@ fn add_empty_chunked_datasets_of_every_flavor() {
                 .with_chunks(&[4, 3]);
         })
         .unwrap();
-        // A datatype and a shape without a data setter.
-        root.create_dataset("declared", |b| {
-            b.with_dtype(Datatype::u64())
+        root.create_dataset("raw", |b| {
+            b.with_raw_data(Datatype::u64(), vec![], 0)
                 .with_shape(&[0])
                 .with_maxshape(&[MaxExtent::unlimited()])
                 .with_chunks(&[512]);
@@ -5713,7 +5712,7 @@ fn add_empty_chunked_datasets_of_every_flavor() {
     };
     assert_eq!(index_of("fixed"), "FixedArray");
     assert_eq!(index_of("two_d"), "ExtensibleArray");
-    assert_eq!(index_of("declared"), "ExtensibleArray");
+    assert_eq!(index_of("raw"), "ExtensibleArray");
     assert_eq!(index_of("filtered"), "ExtensibleArray");
 
     let file = File::open(&path).unwrap();
@@ -5727,9 +5726,9 @@ fn add_empty_chunked_datasets_of_every_flavor() {
         file.dataset("two_d").unwrap().read::<f64>().unwrap(),
         Vec::<f64>::new()
     );
-    assert_eq!(file.dataset("declared").unwrap().shape().unwrap(), vec![0]);
+    assert_eq!(file.dataset("raw").unwrap().shape().unwrap(), vec![0]);
     assert_eq!(
-        file.dataset("declared").unwrap().read::<u64>().unwrap(),
+        file.dataset("raw").unwrap().read::<u64>().unwrap(),
         Vec::<u64>::new()
     );
     assert_eq!(file.dataset("filtered").unwrap().shape().unwrap(), vec![0]);

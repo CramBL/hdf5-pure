@@ -897,7 +897,7 @@ fn roundtrip_empty_dataset_zero_dims() {
     builder.set_attr("MATLAB_empty", AttrValue::U32(1));
     builder
         .create_dataset("empty")
-        .with_dtype(Datatype::f64())
+        .with_data::<f64>(&[])
         .with_shape(&[0, 0]);
     let bytes = builder.finish().unwrap();
 
@@ -1329,6 +1329,10 @@ fn zero_element_shape_without_data_is_accepted() {
                     if staged_empty_slice {
                         db.with_data::<i32>(&[]);
                     } else {
+                        #[expect(
+                            deprecated,
+                            reason = "verifies deprecated DatasetBuilder::with_dtype without data"
+                        )]
                         db.with_dtype(Datatype::i32());
                     }
                     db.with_shape(shape);

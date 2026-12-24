@@ -24,6 +24,10 @@ fn the_first_storage_call_sets_the_contents(
 ) {
     let mut builder = DatasetBuilder::new("values");
     if datatype_first {
+        #[expect(
+            deprecated,
+            reason = "verifies deprecated DatasetBuilder::with_dtype before a storage call"
+        )]
         builder.with_dtype(Datatype::f64());
     }
     call.stage(&mut builder).unwrap();
@@ -40,6 +44,10 @@ fn an_invalid_call_reports_its_error(
 ) {
     let mut builder = DatasetBuilder::new("values");
     if datatype_first {
+        #[expect(
+            deprecated,
+            reason = "verifies deprecated DatasetBuilder::with_dtype before a storage call"
+        )]
         builder.with_dtype(Datatype::f64());
     }
     call.stage(&mut builder).unwrap();
@@ -241,6 +249,10 @@ fn the_error_of_two_kinds_of_calls_remains_after_a_later_call(
     first.stage(&mut builder).unwrap();
     second.stage(&mut builder).unwrap();
     if sets_datatype {
+        #[expect(
+            deprecated,
+            reason = "verifies deprecated DatasetBuilder::with_dtype after conflicting calls"
+        )]
         builder.with_dtype(Datatype::u8());
     }
     third.stage(&mut builder).unwrap();
@@ -252,6 +264,10 @@ fn a_conflict_is_reported_after_an_unsuitable_string_datatype() {
     let mut builder = DatasetBuilder::new("values");
     builder.with_vlen_strings(&["a"]);
     StagingCall::Declaration.stage(&mut builder).unwrap();
+    #[expect(
+        deprecated,
+        reason = "verifies deprecated DatasetBuilder::with_dtype after conflicting calls"
+    )]
     builder.with_dtype(Datatype::u8());
     assert_eq!(
         staged_call(builder),
@@ -262,6 +278,10 @@ fn a_conflict_is_reported_after_an_unsuitable_string_datatype() {
 #[test]
 fn a_rejected_string_datatype_is_reported_after_a_declaration() {
     let mut builder = DatasetBuilder::new("values");
+    #[expect(
+        deprecated,
+        reason = "verifies deprecated DatasetBuilder::with_dtype after variable-length strings"
+    )]
     builder.with_vlen_strings(&["a"]).with_dtype(Datatype::u8());
     StagingCall::Declaration.stage(&mut builder).unwrap();
     assert_eq!(
@@ -310,6 +330,10 @@ fn a_producer_after_a_conflict_is_rejected() {
 #[test]
 fn a_datatype_and_an_empty_shape_prepare_an_empty_element_buffer() {
     let mut builder = DatasetBuilder::new("values");
+    #[expect(
+        deprecated,
+        reason = "verifies deprecated DatasetBuilder::with_dtype with an empty shape"
+    )]
     builder.with_dtype(Datatype::u8()).with_shape(&[0]);
     let storage = PreparedDataset::parse(LengthWidth::Eight, builder)
         .unwrap()
@@ -319,6 +343,19 @@ fn a_datatype_and_an_empty_shape_prepare_an_empty_element_buffer() {
     assert_eq!(storage.allocation(), StorageAllocation::Allocated);
     assert_eq!(storage.element_buffer(), Some(&Vec::new()));
     assert!(storage.elements_resolved());
+}
+
+#[test]
+fn a_datatype_after_a_declaration_replaces_the_declared_datatype() {
+    let mut builder = DatasetBuilder::new("values");
+    StagingCall::Declaration.stage(&mut builder).unwrap();
+    #[expect(
+        deprecated,
+        reason = "verifies deprecated DatasetBuilder::with_dtype after a declaration"
+    )]
+    builder.with_dtype(Datatype::u16());
+    assert_eq!(builder.staged_datatype(), Some(&Datatype::u16()));
+    assert_eq!(staged_call(builder), Ok(StagingCall::Declaration));
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

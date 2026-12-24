@@ -53,6 +53,10 @@ fn libhdf5_reads_variable_length_ascii_strings(
 }
 
 #[test]
+#[expect(
+    deprecated,
+    reason = "verifies deprecated DatasetBuilder::with_dtype after variable-length strings"
+)]
 fn libhdf5_reads_variable_length_strings_stored_in_other_datatypes() {
     #[derive(libhdf5::H5Type, Clone, Debug, PartialEq)]
     #[repr(C)]

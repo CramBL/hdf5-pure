@@ -2070,6 +2070,44 @@ fn repack_preserves_c_written_unallocated_storage_in_every_layout() {
     }
 }
 
+#[test]
+fn repack_writes_an_empty_compact_dataset_as_contiguous() {
+    let directory = tempfile::tempdir().unwrap();
+    let source_path = directory.path().join("source.h5");
+    let destination_path = directory.path().join("destination.h5");
+    let file = libhdf5::File::create(&source_path).unwrap();
+    file.new_dataset::<i32>()
+        .layout(libhdf5::plist::dataset_create::Layout::Compact)
+        .no_chunk()
+        .shape((0, 3))
+        .create("values")
+        .unwrap();
+    file.close().unwrap();
+    let source = File::open(&source_path).unwrap();
+    assert_eq!(
+        source.dataset("values").unwrap().layout().unwrap(),
+        hdf5_pure::Layout::Compact { size: 0 }
+    );
+    drop(source);
+
+    hdf5_pure::repack(&source_path, &destination_path, &RepackOptions::new()).unwrap();
+
+    let destination = File::open(&destination_path).unwrap();
+    assert_eq!(
+        destination.dataset("values").unwrap().layout().unwrap(),
+        hdf5_pure::Layout::Contiguous {
+            storage: hdf5_pure::ContiguousStorage::Unallocated,
+            size: 0,
+        }
+    );
+    drop(destination);
+    let destination = libhdf5::File::open(&destination_path).unwrap();
+    let values = destination.dataset("values").unwrap();
+    assert!(values.dtype().unwrap().is::<i32>());
+    assert_eq!(values.shape(), [0, 3]);
+    assert_eq!(values.read_raw::<i32>().unwrap(), Vec::<i32>::new());
+}
+
 /// The other side of the same predicate: a dataset that stores *some* of its
 /// chunks is not "unallocated", and repack must still carry every element it
 /// holds.

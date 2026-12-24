@@ -973,7 +973,7 @@ pub fn write_reference_address(raw: &mut [u8], byte_offset: usize, address: Rela
 /// | [`with_array_data`](Self::with_array_data) | Fixed-size array types |
 /// | [`with_path_references`](Self::with_path_references) | Object references (resolved by path) |
 /// | `with_data_producer` | Fixed-size, self-contained types (produced on demand by block) |
-/// | [`with_dtype`](Self::with_dtype) + [`with_shape`](Self::with_shape) | Empty / zero-dimension datasets |
+/// | [`with_data`](Self::with_data) / [`with_raw_data`](Self::with_raw_data) with no elements, and [`with_shape`](Self::with_shape) | Empty datasets |
 ///
 /// ```rust
 /// use hdf5_pure_engine::FileBuilder;
@@ -1041,9 +1041,9 @@ impl DatasetBuilder {
     /// Write this dataset's element type as a reference to the committed
     /// datatype at `path`.
     ///
-    /// The dataset still declares its element type the usual way (through
-    /// [`with_data`](Self::with_data), a specialized setter, or
-    /// [`with_dtype`](Self::with_dtype)). This sets where that
+    /// The dataset still declares its element type the usual way (through a data setter, such
+    /// as [`with_data`](Self::with_data), or through
+    /// [`with_unallocated_storage`](Self::with_unallocated_storage)). This sets where that
     /// type is *stored*. The two must agree. A dataset referencing a committed
     /// type it does not match is rejected when the file is written, because every
     /// reader would believe the committed one and read the element bytes wrong.
@@ -1208,11 +1208,13 @@ impl DatasetBuilder {
     ///
     /// The method sets the datatype to an 8-byte object reference. To store the references in
     /// arrays or compounds, call [`with_dtype`](Self::with_dtype) and
-    /// [`with_shape`](Self::with_shape) afterwards. File finalization and editor staging return
-    /// [`FormatError::LogicalShapeDataMismatch`] if the elements do not take up 8 bytes per path
-    /// in total. If they do and `paths` is nonempty, they return
-    /// [`FormatError::DatasetReferenceTargetMismatch`] for a datatype that is not made up
-    /// entirely of 8-byte object references.
+    /// [`with_shape`](Self::with_shape) afterwards. `with_dtype` is deprecated, and no other
+    /// method writes path references in arrays or compounds.
+    ///
+    /// File finalization and editor staging return [`FormatError::LogicalShapeDataMismatch`] if
+    /// the elements do not take up 8 bytes per path in total. If they do and `paths` is
+    /// nonempty, they return [`FormatError::DatasetReferenceTargetMismatch`] for a datatype that
+    /// is not made up entirely of 8-byte object references.
     ///
     /// A whole-file write resolves each path to the address of the object it identifies, and
     /// every spelling of one path identifies one object, as it does for
@@ -1400,10 +1402,8 @@ impl DatasetBuilder {
     /// [`with_vlen_ascii_strings`](Self::with_vlen_ascii_strings) for the ASCII character set.
     ///
     /// [`FileBuilder::finish`](crate::FileBuilder::finish) and related output methods report
-    /// [`FormatError::ValueTooLargeForRepresentation`] if a string exceeds [`u32::MAX`] bytes,
-    /// and [`FormatError::DatasetVariableLengthDatatypeMismatch`] if a later
-    /// [`with_dtype`](Self::with_dtype) sets a datatype that does not fit the strings.
-    /// A later data setter clears either error unless a declaration, such as
+    /// [`FormatError::ValueTooLargeForRepresentation`] if a string exceeds [`u32::MAX`] bytes.
+    /// A later data setter clears the error unless a declaration, such as
     /// [`with_unallocated_storage`](Self::with_unallocated_storage), or a data producer was also
     /// staged.
     pub fn with_vlen_strings(&mut self, values: &[&str]) -> &mut Self {
@@ -1636,8 +1636,8 @@ impl DatasetBuilder {
     ///
     /// The shape and the staged element data have to agree on the element
     /// count. The writer returns [`FormatError::LogicalShapeDataMismatch`] if
-    /// they differ. A shape with a zero dimension requires empty data, supplied
-    /// as an empty slice or omitted when using [`with_dtype`](Self::with_dtype).
+    /// they differ. A shape with a zero dimension requires empty data, such as
+    /// an empty slice passed to [`with_data`](Self::with_data).
     pub fn with_shape(&mut self, shape: &[u64]) -> &mut Self {
         self.shape = Some(shape.to_vec());
         self
@@ -1645,17 +1645,37 @@ impl DatasetBuilder {
 
     /// Sets the dataset's datatype without converting the staged element bytes.
     ///
-    /// Use it with [`with_shape`](Self::with_shape) for an empty dataset. Called after a data
-    /// setter, it replaces that setter's datatype. After
+    /// The replacements take the datatype together with the contents:
+    ///
+    /// - for an empty dataset, an empty slice to [`with_data`](Self::with_data), or an empty
+    ///   buffer to [`with_raw_data`](Self::with_raw_data) for a datatype known at run time, with
+    ///   [`with_shape`](Self::with_shape)
+    /// - for element bytes of another datatype, [`with_raw_data`](Self::with_raw_data)
+    /// - for the datatype of a declaration without element data, the `datatype` argument of
+    ///   [`with_unallocated_storage`](Self::with_unallocated_storage)
+    /// - for variable-length ASCII strings,
+    ///   [`with_vlen_ascii_strings`](Self::with_vlen_ascii_strings)
+    ///
+    /// No other method writes the references of
+    /// [`with_path_references`](Self::with_path_references) in arrays or compounds, or the
+    /// strings of [`with_vlen_strings`](Self::with_vlen_strings) under a datatype other than a
+    /// null-terminated variable-length string.
+    ///
+    /// Called after a data setter, `with_dtype` replaces that setter's datatype. After
     /// [`with_path_references`](Self::with_path_references) with a nonempty path list, `dt` must
     /// be made up entirely of 8-byte object references.
     ///
-    /// After [`with_vlen_strings`](Self::with_vlen_strings) with a nonempty list, `dt` must be
-    /// made up entirely of variable-length datatypes with a 1-byte base type. File finalization
-    /// and editor staging return [`FormatError::DatasetVariableLengthDatatypeMismatch`] for any
-    /// other datatype, even if a later call to `with_dtype` replaces it. A later data setter
-    /// clears the error unless a declaration, such as
+    /// After [`with_vlen_strings`](Self::with_vlen_strings) or
+    /// [`with_vlen_ascii_strings`](Self::with_vlen_ascii_strings) with a nonempty list, `dt`
+    /// must be made up entirely of variable-length datatypes with a 1-byte base type. File
+    /// finalization and editor staging return
+    /// [`FormatError::DatasetVariableLengthDatatypeMismatch`] for any other datatype, even if a
+    /// later call to `with_dtype` replaces it. A later data setter clears the error unless a
+    /// declaration, such as
     /// [`with_unallocated_storage`](Self::with_unallocated_storage), was also staged.
+    #[deprecated(
+        note = "use `with_data`, `with_raw_data`, `with_unallocated_storage` or `with_vlen_ascii_strings` instead"
+    )]
     pub fn with_dtype(&mut self, dt: Datatype) -> &mut Self {
         if let Err(error) = self.require_vlen_strings_fit(&dt) {
             return self.stage_contents(DatasetContents::Invalid {

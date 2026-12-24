@@ -67,6 +67,10 @@ fn variable_length_strings_with_an_unsuitable_datatype_are_rejected(
 
     let error = writer
         .write(&path, |dataset| {
+            #[expect(
+                deprecated,
+                reason = "verifies deprecated DatasetBuilder::with_dtype after variable-length strings"
+            )]
             dataset
                 .with_vlen_strings(strings)
                 .with_shape(shape)
@@ -98,6 +102,10 @@ fn variable_length_strings_with_another_string_datatype_are_written(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("strings.h5");
     let mut builder = FileBuilder::new();
+    #[expect(
+        deprecated,
+        reason = "verifies deprecated DatasetBuilder::with_dtype after variable-length strings"
+    )]
     builder
         .create_dataset("strings")
         .with_vlen_strings(&["before"; 3])
@@ -106,6 +114,10 @@ fn variable_length_strings_with_another_string_datatype_are_written(
 
     writer
         .write(&path, |dataset| {
+            #[expect(
+                deprecated,
+                reason = "verifies deprecated DatasetBuilder::with_dtype after variable-length strings"
+            )]
             dataset
                 .with_vlen_strings(&["alpha", "", "gamma"])
                 .with_dtype(datatype.clone());
@@ -129,6 +141,10 @@ fn zero_variable_length_strings_with_another_datatype_are_written(
     FileBuilder::new().write(&path).unwrap();
     writer
         .write(&path, |dataset| {
+            #[expect(
+                deprecated,
+                reason = "verifies deprecated DatasetBuilder::with_dtype after variable-length strings"
+            )]
             dataset.with_vlen_strings(&[]).with_dtype(datatype.clone());
         })
         .unwrap();
@@ -139,6 +155,10 @@ fn zero_variable_length_strings_with_another_datatype_are_written(
 }
 
 #[test]
+#[expect(
+    deprecated,
+    reason = "verifies deprecated DatasetBuilder::with_dtype after variable-length strings"
+)]
 fn data_staged_after_a_rejected_datatype_is_written() {
     let mut builder = FileBuilder::new();
     builder
@@ -161,6 +181,10 @@ fn data_staged_after_a_rejected_datatype_is_written() {
 #[test]
 fn a_rejected_datatype_is_reported_after_a_second_datatype() {
     let mut builder = FileBuilder::new();
+    #[expect(
+        deprecated,
+        reason = "verifies deprecated DatasetBuilder::with_dtype after variable-length strings"
+    )]
     builder
         .create_dataset("strings")
         .with_vlen_strings(&["a"])

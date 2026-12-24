@@ -209,7 +209,7 @@ Committed datatypes survive [`repack`](crate::repack()), but cannot be added to 
 
 ## Empty and zero-dimension datasets
 
-To create a dataset without supplying data, set the datatype and a zero-element shape with [`with_dtype`](crate::DatasetBuilder::with_dtype) and [`with_shape`](crate::DatasetBuilder::with_shape). A shape that has elements and no data behind it is rejected with [`FormatError::DatasetMissingData`](crate::FormatError::DatasetMissingData), a zero-dimension (scalar-shaped) dataset included:
+To create a dataset without elements, pass an empty slice to [`with_data`](crate::DatasetBuilder::with_data) and a zero-element shape to [`with_shape`](crate::DatasetBuilder::with_shape). For a datatype known only at run time, pass it to [`with_raw_data`](crate::DatasetBuilder::with_raw_data) with an empty buffer and an element count of 0:
 
 ```rust
 use hdf5_pure::{Datatype, FileBuilder};
@@ -218,25 +218,30 @@ let mut builder = FileBuilder::new();
 
 builder
     .create_dataset("placeholder")
-    .with_dtype(Datatype::f64())
+    .with_data::<f64>(&[])
+    .with_shape(&[0, 3]);
+
+let datatype = Datatype::i32();
+builder
+    .create_dataset("runtime")
+    .with_raw_data(datatype, Vec::new(), 0)
     .with_shape(&[0]);
 # let file = hdf5_pure::File::from_bytes(builder.finish()?)?;
-# assert_eq!(file.dataset("placeholder")?.shape()?, vec![0]);
+# assert_eq!(file.dataset("placeholder")?.shape()?, vec![0, 3]);
+# assert_eq!(file.dataset("runtime")?.datatype()?, Datatype::i32());
 # Ok::<(), hdf5_pure::Error>(())
 ```
-
-[`with_dtype`](crate::DatasetBuilder::with_dtype) takes a [`Datatype`](crate::Datatype), which constructors such as [`Datatype::f64()`](crate::Datatype::f64) produce.
 
 An empty dataset may also be **chunked and resizable**, which is how you declare a dataset up front and grow it later with [`Dataset::append_staged`](crate::Dataset::append_staged), as [Editing files](crate::_guide::editing#appending-to-an-unlimited-dataset) shows:
 
 ```rust
-use hdf5_pure::{Datatype, FileBuilder, MaxExtent};
+use hdf5_pure::{FileBuilder, MaxExtent};
 
 let mut builder = FileBuilder::new();
 
 builder
     .create_dataset("stream")
-    .with_dtype(Datatype::f64())
+    .with_data::<f64>(&[])
     .with_shape(&[0])
     .with_maxshape(&[MaxExtent::unlimited()])
     .with_chunks(&[512]);
@@ -247,7 +252,9 @@ builder
 
 [`with_chunks`](crate::DatasetBuilder::with_chunks) is required here: auto-chunking derives the chunk from the shape, and a zero-element shape has nothing to derive from. A dataset staged without it is rejected with [`FormatError::InvalidChunkGeometry`](crate::FormatError::InvalidChunkGeometry).
 
-A zero-element shape requires empty data. The writer returns [`FormatError::LogicalShapeDataMismatch`](crate::FormatError::LogicalShapeDataMismatch) if element data is supplied. Both examples above omit the data.
+The shape and the data have to agree on the element count. The writer returns [`FormatError::LogicalShapeDataMismatch`](crate::FormatError::LogicalShapeDataMismatch) if a zero-element shape has element data, or if a shape with elements has an empty slice. A zero-dimension (scalar) shape has one element.
+
+To declare a datatype and a shape without any data, use [`with_unallocated_storage`](crate::DatasetBuilder::with_unallocated_storage). For a zero-element chunked dataset with one unlimited dimension it differs from an empty slice: it also leaves the chunk index unallocated until the first nonempty append.
 
 ## Dataset creation properties
 
