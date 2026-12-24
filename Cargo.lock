@@ -647,6 +647,7 @@ dependencies = [
  "hdf5-pure-core",
  "hdf5-pure-engine",
  "hdf5-pure-fs",
+ "heapscope",
  "num-complex",
  "rstest",
  "serde",
