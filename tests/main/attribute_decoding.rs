@@ -576,7 +576,7 @@ fn attr_isolates_healthy_siblings_from_corrupt_vax_and_opaque_attributes(
 }
 
 #[test]
-fn attr_reads_committed_attributes_and_rejects_uncommitted_and_withdrawn_handles() {
+fn attr_reads_committed_attributes_and_rejects_uncommitted_and_discarded_handles() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("staged_attr.h5");
     std::fs::write(&path, attribute_values::file(Value::ImpliedTail)).unwrap();
@@ -615,13 +615,13 @@ fn attr_reads_committed_attributes_and_rejects_uncommitted_and_withdrawn_handles
 
     file.discard_staged_edits().unwrap();
     let group_err = staged_group.attr("k").unwrap_err();
-    let Error::StagingWithdrawn(group_path) = group_err else {
-        panic!("expected Error::StagingWithdrawn for withdrawn group, got {group_err:?}");
+    let Error::CreationDiscarded(group_path) = group_err else {
+        panic!("expected Error::CreationDiscarded for discarded group, got {group_err:?}");
     };
     assert_eq!(group_path, "pending_group");
     let dataset_err = staged_dataset.attr("k").unwrap_err();
-    let Error::StagingWithdrawn(dataset_path) = dataset_err else {
-        panic!("expected Error::StagingWithdrawn for withdrawn dataset, got {dataset_err:?}");
+    let Error::CreationDiscarded(dataset_path) = dataset_err else {
+        panic!("expected Error::CreationDiscarded for discarded dataset, got {dataset_err:?}");
     };
     assert_eq!(dataset_path, "pending_dataset");
 

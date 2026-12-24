@@ -407,23 +407,20 @@ impl Revisions {
 /// set, worked out by [`ReadSection::staged_standing`].
 ///
 /// A handle names its object by path, and a path can mean an object in the
-/// file, an object this session has staged, or — for a handle *born* onto a
-/// staged creation — nothing at all, once that creation is withdrawn. The third
-/// is why the handle carries a mark of its own: without one, a withdrawal is
-/// indistinguishable from a commit, and the handle would silently start
-/// answering for whatever the file holds at the path, which in the case that
-/// produces it is the object the session is deleting.
+/// file, an object this session has staged, or nothing, for a handle onto a
+/// staged creation that was discarded. The handle records the staged generation
+/// of its creation to distinguish a discard from a commit: both remove the staged
+/// entry, and the file can hold another object at the path.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Standing {
+    /// This handle was made onto a staged creation that has since been
+    /// discarded: [`Error::CreationDiscarded`].
+    Discarded,
     /// Resolve the path against the file, as a handle opened by name does.
     Live,
     /// A creation this session staged owns the path and no commit has written
     /// it: [`Error::NotCommitted`] for anything needing its bytes.
     Pending,
-    /// This handle was made onto a staged creation that has since been
-    /// withdrawn, by a deletion or by a discard of the staged set:
-    /// [`Error::StagingWithdrawn`].
-    Withdrawn,
 }
 
 /// File-access properties applied when opening an HDF5 file.
@@ -1924,7 +1921,7 @@ impl File {
     /// starts reading its object here. Until then it returns
     /// [`Error::NotCommitted`] for anything needing
     /// bytes. A commit that fails before it publishes discards the staged edits,
-    /// and the handle then reports [`Error::StagingWithdrawn`].
+    /// and the handle then reports [`Error::CreationDiscarded`].
     ///
     /// Under the default [`SyncPolicy::Always`], the commit is durable when it returns and the
     /// editor releases eligible freed space for session reuse or truncation immediately. Under
@@ -1973,7 +1970,7 @@ impl File {
     /// Discards every staged edit without applying it.
     ///
     /// Immediate [`Dataset::append`] calls are not staged, so their elements stay in the file.
-    /// A handle onto a staged creation reports [`Error::StagingWithdrawn`] afterwards, and a
+    /// A handle onto a staged creation reports [`Error::CreationDiscarded`] afterwards, and a
     /// handle onto an object in the file reads the file. A commit that fails before it publishes
     /// discards the staged edits in the same way. With nothing staged, this changes nothing.
     ///
@@ -3833,7 +3830,7 @@ impl Group {
     /// # Errors
     ///
     /// Returns [`Error::NotCommitted`] if this handle refers to a staged group that has not been
-    /// committed, or [`Error::StagingWithdrawn`] if its staged creation was discarded. Propagates
+    /// committed, or [`Error::CreationDiscarded`] if its staged creation was discarded. Propagates
     /// [`Error::Format`] and handle-resolution errors from resolving the group, reading its
     /// metadata, searching attribute storage, or parsing the matched attribute message.
     pub fn attr(&self, name: &str) -> Result<Option<Attribute>, Error> {
@@ -4112,12 +4109,11 @@ impl Group {
     /// — its attributes, or a member's data — reports
     /// [`Error::NotCommitted`] until the commit,
     /// after which the same handle answers for the group in the file. Deleting
-    /// it before the commit withdraws the staging, and the handle then reports
-    /// [`Error::StagingWithdrawn`] without
-    /// answering for whatever else the path may name.
+    /// it before the commit discards the creation, and the handle then reports
+    /// [`Error::CreationDiscarded`].
     ///
-    /// A commit that fails before it publishes withdraws the group as a deletion
-    /// does, and so does [`File::discard_staged_edits`].
+    /// A commit that fails before it publishes discards the creation too, and so
+    /// does [`File::discard_staged_edits`].
     ///
     /// **The handle keeps the file's exclusive OS lock alive**, as every
     /// [`Group`] and [`Dataset`] handle does, so `let g = root.create_group(..)?`
@@ -4141,7 +4137,7 @@ impl Group {
     /// whichever was staged first — while staging the same group twice is
     /// allowed and hands back another handle onto that one group, which is how
     /// attributes and children are added to a group already staged.
-    /// [`delete`](Self::delete) withdraws a staged creation, which frees the
+    /// [`delete`](Self::delete) discards a staged creation, which frees the
     /// name for another.
     ///
     /// ```no_run
@@ -4225,12 +4221,11 @@ impl Group {
     /// dataset's bytes ([`Dataset::read`] and related readers, its attributes,
     /// or an immediate [`append`](Dataset::append)) reports
     /// [`Error::NotCommitted`] until the commit, after which the same handle
-    /// reads the dataset in the file. Deleting it before the commit withdraws the
-    /// staging, and the handle then reports [`Error::StagingWithdrawn`] without
-    /// answering for whatever else the path may name.
+    /// reads the dataset in the file. Deleting it before the commit discards the
+    /// creation, and the handle then reports [`Error::CreationDiscarded`].
     ///
-    /// A commit that fails before it publishes withdraws the dataset as a deletion
-    /// does, and so does [`File::discard_staged_edits`].
+    /// A commit that fails before it publishes discards the creation too, and so
+    /// does [`File::discard_staged_edits`].
     ///
     /// **The handle keeps the file's exclusive OS lock alive**, as every
     /// [`Group`] and [`Dataset`] handle does, so `let ds = root.create_dataset(..)?`
@@ -4253,7 +4248,7 @@ impl Group {
     /// session already staged a creation at is refused for the same reason:
     /// two creations at one path are one name for two objects, and the handle
     /// would answer for whichever was staged first. [`delete`](Self::delete)
-    /// withdraws a staged creation, which frees the name for another.
+    /// discards a staged creation, which frees the name for another.
     ///
     /// # Errors
     ///
@@ -4316,13 +4311,11 @@ impl Group {
     /// rotation costs one commit and the path is never momentarily absent.
     ///
     /// Deleting an object this session **staged** and has not committed
-    /// withdraws that staging instead — its attributes, appends and staged
-    /// children go with it — since there is no link in the file to unlink. Where
+    /// discards the creation instead, with its attributes, appends and staged
+    /// children, since there is no link in the file to unlink. Where
     /// the deletion was part of a replacement, the plain deletion of the file's
-    /// own object is what remains. A handle onto the withdrawn creation reports
-    /// [`Error::StagingWithdrawn`] from then on:
-    /// it names nothing, and the object the file holds at that path is the one
-    /// this session is removing.
+    /// own object is what remains. A handle onto the discarded creation reports
+    /// [`Error::CreationDiscarded`] from then on.
     ///
     /// Deleting a group carries its whole subtree away, but only a commit that
     /// builds that group *again* can put anything back under it: staging a
@@ -4373,8 +4366,9 @@ impl Group {
     ///
     /// Returns [`Error::ReadOnly`] if the file is read-only or the handle has no path,
     /// [`Error::FileClosed`] if the file has been closed, [`Error::SwmrStagedUnsupported`] if the
-    /// file is a SWMR writer, [`Error::StagingWithdrawn`] if a staged creation was withdrawn, or
-    /// [`Error::EditUnsupported`] if a live [`BufferedAppender`] overlaps this group's path.
+    /// file is a SWMR writer, [`Error::CreationDiscarded`] if this handle's staged creation was
+    /// discarded, or [`Error::EditUnsupported`] if a live [`BufferedAppender`] overlaps this
+    /// group's path.
     pub fn set_attr(&self, name: &str, value: AttrValue) -> Result<(), Error> {
         self.with_own_session(|session, path| session.set_group_attr(path, name, value))
     }
@@ -4388,8 +4382,9 @@ impl Group {
     ///
     /// Returns [`Error::ReadOnly`] if the file is read-only or the handle has no path,
     /// [`Error::FileClosed`] if the file has been closed, [`Error::SwmrStagedUnsupported`] if the
-    /// file is a SWMR writer, [`Error::StagingWithdrawn`] if a staged creation was withdrawn, or
-    /// [`Error::EditUnsupported`] if a live [`BufferedAppender`] overlaps this group's path.
+    /// file is a SWMR writer, [`Error::CreationDiscarded`] if this handle's staged creation was
+    /// discarded, or [`Error::EditUnsupported`] if a live [`BufferedAppender`] overlaps this
+    /// group's path.
     pub fn remove_attr(&self, name: &str) -> Result<(), Error> {
         self.with_own_session(|session, path| session.remove_group_attr(path, name))
     }
@@ -4423,7 +4418,7 @@ impl Group {
     ///
     /// Costs nothing for a handle opened onto an object in the file: those carry
     /// no birth generation, so the session is never locked to answer.
-    fn refuse_if_withdrawn(&self) -> Result<(), Error> {
+    fn refuse_if_discarded(&self) -> Result<(), Error> {
         let Some(path) = self.path.as_ref().filter(|_| self.staged_birth.is_some()) else {
             return Ok(());
         };
@@ -4431,7 +4426,7 @@ impl Group {
             .file
             .with_read_section(|section| section.staged_standing(path, self.staged_birth))
         {
-            Standing::Withdrawn => Err(Error::StagingWithdrawn(path.to_string())),
+            Standing::Discarded => Err(Error::CreationDiscarded(path.to_string())),
             Standing::Live | Standing::Pending => Ok(()),
         }
     }
@@ -4451,10 +4446,10 @@ impl Group {
     /// file is read-only or
     /// this group has no path of its own, and the failures
     /// [`check_staged_writable`](FileInner::check_staged_writable) and
-    /// [`refuse_if_withdrawn`](Self::refuse_if_withdrawn) report.
+    /// [`refuse_if_discarded`](Self::refuse_if_discarded) report.
     fn child_edit_path(&self, path: &str) -> Result<ObjectPathBuf, Error> {
         self.file.check_staged_writable()?;
-        self.refuse_if_withdrawn()?;
+        self.refuse_if_discarded()?;
         let relative = ObjectPath::parse(path);
         if relative.components().is_empty() {
             // A write addresses a link, and a path that parses to no
@@ -4495,7 +4490,7 @@ impl Group {
         &self,
         f: impl FnOnce(&mut WriteEngine, &ObjectPathBuf) -> Result<R, Error>,
     ) -> Result<R, Error> {
-        self.refuse_if_withdrawn()?;
+        self.refuse_if_discarded()?;
         let path = self.path.clone().ok_or(Error::ReadOnly)?;
         self.file
             .with_engine_mut(Change::Relocating, |session| f(session, &path))
@@ -4880,8 +4875,8 @@ impl Dataset {
 
     /// What this dataset's staged creation says about itself, `Ok(None)` once it
     /// is committed (or when it never was staged), and
-    /// [`Error::StagingWithdrawn`] when the creation this handle was made onto
-    /// has been withdrawn — the one answer that is neither the staged record nor
+    /// [`Error::CreationDiscarded`] when the creation this handle was made onto
+    /// was discarded, the one result that is neither the staged record nor
     /// the file, because the object the file holds at that path is not the one
     /// this handle was made onto.
     ///
@@ -5575,7 +5570,7 @@ impl Dataset {
     /// Returns [`Error::ReadOnly`] if the file is read-only or the handle has no path,
     /// [`Error::FileClosed`] if the file has been closed, [`Error::SwmrStagedUnsupported`] if the
     /// file is a SWMR writer, [`Error::NotCommitted`] if this dataset was staged and not yet
-    /// committed, [`Error::StagingWithdrawn`] if its staged creation was withdrawn,
+    /// committed, [`Error::CreationDiscarded`] if its staged creation was discarded,
     /// [`Error::EditUnsupported`] if the dataset has a null dataspace, uses external storage, or
     /// overlaps a live [`BufferedAppender`], or [`Error::Format`] if `data`'s length disagrees
     /// with the dataset's shape ([`FormatError::LogicalShapeDataMismatch`]), `T`'s datatype is
@@ -5677,7 +5672,7 @@ impl Dataset {
     /// Returns [`Error::ReadOnly`] if the file is read-only or the handle has no path,
     /// [`Error::FileClosed`] if the file has been closed, [`Error::SwmrStagedUnsupported`] if the
     /// file is a SWMR writer, [`Error::NotCommitted`] if this dataset was staged and not yet
-    /// committed, [`Error::StagingWithdrawn`] if its staged creation was withdrawn, or
+    /// committed, [`Error::CreationDiscarded`] if its staged creation was discarded, or
     /// [`Error::EditUnsupported`] if the dataset uses external storage, overlaps a live
     /// [`BufferedAppender`], or if `build` sets an unsupported option. Returns [`Error::Format`]
     /// with [`FormatError::DatasetReferenceTargetMismatch`] if `build` stages path references at
@@ -5855,7 +5850,7 @@ impl Dataset {
     /// # Errors
     ///
     /// Returns [`Error::NotCommitted`] if this dataset was staged and not yet committed,
-    /// [`Error::StagingWithdrawn`] if its staged creation was withdrawn, [`Error::ReadOnly`] if
+    /// [`Error::CreationDiscarded`] if its staged creation was discarded, [`Error::ReadOnly`] if
     /// the file is read-only or the handle has no path, [`Error::FileClosed`] if the file has
     /// been closed, [`Error::SwmrStagedUnsupported`] if the file is a SWMR writer, or
     /// [`Error::EditUnsupported`] if a live [`BufferedAppender`] overlaps this dataset's path.
@@ -5872,7 +5867,7 @@ impl Dataset {
     /// # Errors
     ///
     /// Returns [`Error::NotCommitted`] if this dataset was staged and not yet committed,
-    /// [`Error::StagingWithdrawn`] if its staged creation was withdrawn, [`Error::ReadOnly`] if
+    /// [`Error::CreationDiscarded`] if its staged creation was discarded, [`Error::ReadOnly`] if
     /// the file is read-only or the handle has no path, [`Error::FileClosed`] if the file has
     /// been closed, [`Error::SwmrStagedUnsupported`] if the file is a SWMR writer, or
     /// [`Error::EditUnsupported`] if a live [`BufferedAppender`] overlaps this dataset's path.
@@ -6848,7 +6843,7 @@ the same commit to replace it",
     /// # Errors
     ///
     /// Returns [`Error::NotCommitted`] if this handle refers to a staged dataset that has not been
-    /// committed, or [`Error::StagingWithdrawn`] if its staged creation was discarded. Propagates
+    /// committed, or [`Error::CreationDiscarded`] if its staged creation was discarded. Propagates
     /// [`Error::Format`] and handle-resolution errors from resolving the dataset, reading its
     /// metadata, searching attribute storage, or parsing the matched attribute message.
     pub fn attr(&self, name: &str) -> Result<Option<Attribute>, Error> {

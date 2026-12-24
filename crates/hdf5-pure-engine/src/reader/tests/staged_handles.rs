@@ -58,28 +58,28 @@ fn a_handle_returned_by_a_creation_reads_the_object_after_a_commit(
 #[case::deletion(delete_objects)]
 #[case::discard(discard_staged_edits)]
 #[case::rejected_commit(reject_commit)]
-fn iterated_handles_onto_withdrawn_replacements_return_staging_withdrawn(
-    #[case] withdraw: fn(&File),
+fn iterated_handles_onto_discarded_replacements_return_creation_discarded(
+    #[case] discard: fn(&File),
 ) {
-    let path = temp::temp_path("withdrawn-replacements.h5");
+    let path = temp::temp_path("iterated-replacements.h5");
     let file = open_with_staged_replacements(&path);
-    let (dataset, group) = iterate_across_edit(&file, withdraw);
-    assert_staging_withdrawn(&dataset.attrs().unwrap_err(), "dataset");
-    assert_staging_withdrawn(&group.attrs().unwrap_err(), "group");
+    let (dataset, group) = iterate_across_edit(&file, discard);
+    assert_creation_discarded(&dataset.attrs().unwrap_err(), "dataset");
+    assert_creation_discarded(&group.attrs().unwrap_err(), "group");
 }
 
 #[rstest]
 #[case::discard(discard_staged_edits)]
 #[case::rejected_commit(reject_commit)]
-fn iterated_handles_onto_discarded_replacements_return_staging_withdrawn_after_a_commit(
+fn iterated_handles_onto_discarded_replacements_return_creation_discarded_after_a_commit(
     #[case] discard: fn(&File),
 ) {
     let path = temp::temp_path("discarded-replacements.h5");
     let file = open_with_staged_replacements(&path);
     let (dataset, group) = iterate_across_edit(&file, discard);
     file.commit().unwrap();
-    assert_staging_withdrawn(&dataset.attrs().unwrap_err(), "dataset");
-    assert_staging_withdrawn(&group.attrs().unwrap_err(), "group");
+    assert_creation_discarded(&dataset.attrs().unwrap_err(), "dataset");
+    assert_creation_discarded(&group.attrs().unwrap_err(), "group");
 }
 
 #[rstest]
@@ -159,9 +159,9 @@ fn created_attributes() -> BTreeMap<String, AttrValue> {
     BTreeMap::from([("value".into(), AttrValue::I64(2))])
 }
 
-fn assert_staging_withdrawn(err: &Error, expected: &str) {
-    let Error::StagingWithdrawn(object_path) = err else {
-        panic!("expected StagingWithdrawn, got {err:?}");
+fn assert_creation_discarded(err: &Error, expected: &str) {
+    let Error::CreationDiscarded(object_path) = err else {
+        panic!("expected CreationDiscarded, got {err:?}");
     };
     assert_eq!(object_path, expected);
 }

@@ -23,7 +23,7 @@ use crate::source::OriginalSource;
 impl WriteEngine {
     /// Rolls back the additions made by `f` if it returns an error.
     ///
-    /// Nested batches preserve the outer batch's restriction on modifying or withdrawing
+    /// Nested batches preserve the outer batch's restriction on modifying or discarding
     /// operations already staged. Rollback restores the operation counts and creation indexes.
     ///
     /// # Errors
@@ -62,9 +62,9 @@ impl WriteEngine {
         Ok(())
     }
 
-    /// Stages link removal or withdraws an uncommitted creation at `path`.
+    /// Stages link removal or discards an uncommitted creation at `path`.
     ///
-    /// Withdrawing a creation also removes its staged descendants and edits. Existing
+    /// Discarding a creation also removes its staged descendants and edits. Existing
     /// staged deletions are preserved, including a deletion paired with a replacement.
     /// For committed objects, the next [`commit`](Self::commit) checks the deletion and
     /// reclaims storage where ownership can be established.
@@ -72,7 +72,7 @@ impl WriteEngine {
     /// # Errors
     ///
     /// Returns [`Error::EditUnsupported`] if `path` is the root, overlaps a live buffered
-    /// appender, or withdraws a staged creation during an atomic batch.
+    /// appender, or discards a staged creation during an atomic batch.
     pub fn delete(&mut self, path: &ObjectPathBuf) -> Result<(), Error> {
         if path.is_empty() {
             return Err(Error::EditUnsupported(
@@ -82,8 +82,8 @@ impl WriteEngine {
         self.refuse_if_claimed(path)?;
         if self.staged.dataset_at(path).is_some() || self.staged.has_group_at(path) {
             self.refuse_mid_batch()?;
-            self.staged.withdraw_at(path);
-            // An existing deletion remains pending after its replacement is withdrawn.
+            self.staged.discard_creations_at(path);
+            // An existing deletion remains pending after its replacement is discarded.
             if self.staged.deletes_cover(path) || !self.path_in_file(path) {
                 return Ok(());
             }
@@ -92,10 +92,10 @@ impl WriteEngine {
         Ok(())
     }
 
-    /// Drops every staged operation without applying it.
+    /// Discards every staged operation without applying it.
     ///
     /// Records the current staged generation as discarded and advances it, so a handle born onto
-    /// a staged creation reports [`Error::StagingWithdrawn`]. Immediate appends are unaffected.
+    /// a staged creation reports [`Error::CreationDiscarded`]. Immediate appends are unaffected.
     pub(crate) fn discard_staged_edits(&mut self) {
         self.staged = StagedEdits::default();
         self.discarded_generations.insert(self.staged_generation);
@@ -165,8 +165,7 @@ impl WriteEngine {
         self.staged_generation
     }
 
-    /// Returns whether a commit that failed before its publish, or a discard, dropped the
-    /// staged set of `generation`.
+    /// Returns whether the whole staged set of `generation` was discarded.
     pub(crate) fn generation_discarded(&self, generation: u64) -> bool {
         self.discarded_generations.contains(&generation)
     }
@@ -511,7 +510,7 @@ impl StagedEdits {
     ///
     /// Existing staged records must remain unchanged between the mark and rollback.
     /// [`WriteEngine::refuse_mid_batch`] enforces this for pending dataset appends and
-    /// withdrawals.
+    /// discards.
     fn rewind(&mut self, mark: StagedMark) {
         for i in mark.datasets..self.datasets.len() {
             let key = {
@@ -561,7 +560,7 @@ impl StagedEdits {
     ///
     /// Returns whether any dataset or group creation was removed. Indexes are rebuilt after
     /// removing a creation because subsequent vector positions may have changed.
-    fn withdraw_at(&mut self, path: &ObjectPathBuf) -> bool {
+    fn discard_creations_at(&mut self, path: &ObjectPathBuf) -> bool {
         let before = {
             let Self {
                 datasets,
@@ -588,11 +587,11 @@ impl StagedEdits {
             let _ = &deletes;
             before
         };
-        let withdrew = self.datasets.len() + self.groups.len() < before;
-        if withdrew {
+        let discarded = self.datasets.len() + self.groups.len() < before;
+        if discarded {
             self.reindex();
         }
-        withdrew
+        discarded
     }
 
     /// Rebuilds creation indexes from the staged vectors, preserving each first occurrence.

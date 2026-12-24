@@ -109,6 +109,14 @@ pub enum Error {
         /// The failure the resolve or the parse returned.
         source: FormatError,
     },
+    /// A [`Dataset`](crate::Dataset) or [`Group`](crate::Group) handle was used after its staged
+    /// creation was discarded. The payload is the handle's path.
+    ///
+    /// [`Group::delete`](crate::Group::delete) of the creation or of a staged group above it,
+    /// [`File::discard_staged_edits`](crate::File::discard_staged_edits), and a commit that fails
+    /// before it publishes discard a creation. Only a handle onto a staged creation returns this
+    /// error. Open the path again to reach what is there.
+    CreationDiscarded(String),
     /// A physical bounds, overlap, or truncation conflict reported through [`EditStorageConflict`].
     ///
     /// The conflict is also available through [`core::error::Error::source`].
@@ -293,27 +301,6 @@ pub enum Error {
     /// static rank (e.g. `read_array::<_, Ix2>`) did not match the dataset's
     /// runtime rank. Only constructed when the `ndarray` feature is enabled.
     Shape(String),
-    /// A `Dataset` / `Group` handle onto a staged creation was
-    /// used after that creation was **withdrawn**, so it refers to nothing: the path
-    /// in the payload was staged when the handle was made, and this session has
-    /// since dropped that staging without publishing it.
-    ///
-    /// `Group::delete` of an object staged in the same session is what
-    /// withdraws one - including the second `delete` of a delete-then-create
-    /// *replacement*, which leaves the deletion of the file's own object
-    /// standing and the staged replacement gone. The handle is not retargeted at
-    /// whatever the file holds at that path, because that object is precisely
-    /// the one the session is removing. It reports this instead, and a fresh
-    /// lookup by name is how to reach whatever the path means now.
-    ///
-    /// A `File::commit` that fails before it publishes withdraws every staged
-    /// creation too, since it discards the staged edits, and so does
-    /// [`File::discard_staged_edits`](crate::File::discard_staged_edits).
-    ///
-    /// Only a handle *born* onto a staged creation can report it. One opened
-    /// onto an object in the file refers to that object however the staged set
-    /// changes around it.
-    StagingWithdrawn(String),
     /// A `Dataset` / `Group` handle reached by object
     /// reference (`Dataset::dereference`) was used after the file
     /// changed under it.
@@ -478,11 +465,10 @@ impl fmt::Display for Error {
                 f,
                 "\"{path}\" is staged and not written yet; File::commit publishes it"
             ),
-            Error::StagingWithdrawn(path) => write!(
+            Error::CreationDiscarded(path) => write!(
                 f,
-                "this handle was made onto the staged creation of \"{path}\", and that staging \
-                 was withdrawn without being published; look the path up again to reach what it \
-                 means now"
+                "{path:?} does not exist because its creation was discarded before it was written\n\
+                 HINT: open the path again to see what is there now"
             ),
             Error::FileClosed => write!(
                 f,
@@ -683,6 +669,7 @@ pub enum HeapCompactionState {
 #[cfg(test)]
 mod tests {
     use alloc::boxed::Box;
+    use alloc::format;
     use alloc::string::ToString;
     use core::error::Error as CoreError;
     #[cfg(feature = "std")]
@@ -694,6 +681,7 @@ mod tests {
     #[cfg(feature = "fs")]
     use hdf5_pure_fs::__private::FileError;
     use hdf5_pure_io::__private::StorageError;
+    use rstest::rstest;
 
     use super::Error;
     #[expect(
@@ -816,6 +804,22 @@ mod tests {
         assert_eq!(
             CoreError::source(&error).unwrap().to_string(),
             "cannot write to a read-only file; open it with File::open_rw"
+        );
+    }
+
+    #[rstest]
+    #[case::plain("results", r#""results""#)]
+    #[case::newline("run\n1", r#""run\n1""#)]
+    fn creation_discarded_formats_the_escaped_path_and_a_hint(
+        #[case] path: &str,
+        #[case] escaped: &str,
+    ) {
+        assert_eq!(
+            Error::CreationDiscarded(path.to_string()).to_string(),
+            format!(
+                "{escaped} does not exist because its creation was discarded before it was written\n\
+                 HINT: open the path again to see what is there now"
+            )
         );
     }
 
