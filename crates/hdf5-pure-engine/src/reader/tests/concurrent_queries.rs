@@ -241,6 +241,59 @@ fn a_shape_query_of_a_dataset_with_a_committed_datatype_acquires_no_session() {
     assert_eq!(acquisitions, 0);
 }
 
+#[test]
+fn a_chunk_listing_returns_the_chunks_of_an_edit_before_its_only_session_acquisition() {
+    assert_query_returns_edited_version(
+        |builder| {
+            builder
+                .create_dataset("values")
+                .with_data(&[1u32; 64])
+                .with_chunks(&[8])
+                .with_shuffle();
+        },
+        |file| {
+            file.root().delete("values").unwrap();
+            file.root()
+                .create_dataset("values", |builder| {
+                    builder.with_data(&[2u32; 60]).with_chunks(&[20]);
+                })
+                .unwrap();
+        },
+        |file| file.dataset("values").unwrap(),
+        |dataset| format!("{:?}", dataset.chunks().unwrap()),
+    );
+}
+
+#[test]
+fn a_dereference_returns_the_targets_of_an_edit_before_its_only_session_acquisition() {
+    assert_query_returns_edited_version(
+        |builder| {
+            builder.create_dataset("values").with_data(&[1i32]);
+            builder.create_group_with("group", |_| Ok(())).unwrap();
+            builder
+                .create_dataset("references")
+                .with_path_references(&["values", "values"]);
+        },
+        |file| {
+            file.root().delete("references").unwrap();
+            file.root()
+                .create_dataset("references", |builder| {
+                    builder.with_path_references(&["group", "values"]);
+                })
+                .unwrap();
+        },
+        |file| file.dataset("references").unwrap(),
+        |references| {
+            let objects = references.dereference().unwrap();
+            let addresses = objects.iter().map(|object| match object {
+                Object::Dataset(dataset) => ("dataset", dataset.header_address().unwrap()),
+                Object::Group(group) => ("group", group.header_address().unwrap()),
+            });
+            format!("{:?}", addresses.collect::<Vec<_>>())
+        },
+    );
+}
+
 #[track_caller]
 fn assert_query_returns_edited_version<H>(
     write: fn(&mut FileBuilder),

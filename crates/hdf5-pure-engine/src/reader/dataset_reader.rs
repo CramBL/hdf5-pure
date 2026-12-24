@@ -8,6 +8,8 @@ use hdf5_pure_core::__private::DataspaceExt;
 use hdf5_pure_core::__private::ElementCount;
 use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::Datatype;
+use hdf5_pure_core::OffsetWidth;
+use hdf5_pure_core::ReferenceKind;
 use hdf5_pure_core::VlenStringReadOptions;
 use hdf5_pure_data::__private::FillPattern;
 use hdf5_pure_data::__private::RawReadSpec;
@@ -57,7 +59,7 @@ impl Dataset {
 
 /// A dataset's staged creation or current header, with the section it was resolved in.
 pub(crate) struct DatasetReader<'a> {
-    section: &'a ReadSection<'a>,
+    pub(super) section: &'a ReadSection<'a>,
     dataset: &'a Dataset,
     record: DatasetRecord,
 }
@@ -112,7 +114,7 @@ impl<'a> DatasetReader<'a> {
             return Err(FormatError::UnsupportedExternalStorage.into());
         }
         let layout = messages.data_layout()?;
-        let pipeline = messages.filter_pipeline()?.map(|(pipeline, _)| pipeline);
+        let pipeline = messages.filter_pipeline()?;
         let widths = self.section.format_widths();
         let element_size =
             hdf5_pure_format::__private::stored_element_size_usize(&datatype, widths.offsets)?;
@@ -199,6 +201,50 @@ impl<'a> DatasetReader<'a> {
             bytes: self.read_region_bytes(&region)?,
             datatype: prepared.datatype,
         })
+    }
+
+    /// Reads the bytes of the object references in this dataset, with the width of each.
+    pub(super) fn read_object_references(&self) -> Result<(Vec<u8>, OffsetWidth), Error> {
+        let datatype = self.datatype()?;
+        let Datatype::Reference(reference) = &datatype else {
+            return Err(FormatError::TypeMismatch {
+                expected: "object reference",
+                actual: "non-reference datatype",
+            }
+            .into());
+        };
+        match reference.kind() {
+            ReferenceKind::Object => {}
+            ReferenceKind::DatasetRegion => {
+                return Err(FormatError::TypeMismatch {
+                    expected: "object reference",
+                    actual: "dataset region reference",
+                }
+                .into());
+            }
+            _ => {
+                return Err(FormatError::TypeMismatch {
+                    expected: "object reference",
+                    actual: "non-object reference",
+                }
+                .into());
+            }
+        }
+        let width = super::resolve_object_reference_width(
+            reference.size(),
+            self.section.format_widths().offsets,
+        )?;
+        let element_size = usize::from(width.get());
+        let prepared = self.prepare_storage(datatype, self.dataspace()?)?;
+        let bytes = self.read_bytes(prepared.spec()?)?;
+        if !bytes.len().is_multiple_of(element_size) {
+            return Err(FormatError::DataSizeMismatch {
+                expected: element_size,
+                actual: bytes.len(),
+            }
+            .into());
+        }
+        Ok((bytes, width))
     }
 
     pub(super) fn read_vlen_descriptors(

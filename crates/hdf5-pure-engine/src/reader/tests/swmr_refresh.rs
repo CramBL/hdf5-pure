@@ -393,6 +393,44 @@ fn swmr_object_header_read_retries_transient_checksum_mismatch(#[case] cached: b
 }
 
 #[rstest]
+#[case::uncached(false)]
+#[case::cached(true)]
+fn swmr_dereference_retries_a_transient_target_header_checksum_mismatch(#[case] cached: bool) {
+    let path = temp::temp_path("swmr-dereference.h5");
+    let mut builder = FileBuilder::new();
+    builder.create_dataset("values").with_data(&[1i32, 2]);
+    builder
+        .create_dataset("references")
+        .with_path_references(&["values"]);
+    builder.write(&path).unwrap();
+    let fault_reads = Arc::new(AtomicUsize::new(0));
+    let backend = ReadFaultBackend::flip_byte(
+        FileBackend::open(&path).unwrap(),
+        dataset_object_header_checksum_offset(&path, "values"),
+        3,
+        Arc::clone(&fault_reads),
+    );
+    let file = File {
+        inner: Arc::new(
+            FileInner::open_swmr_source(
+                backend,
+                swmr_access_properties(cached),
+                OpenTarget::path(&path),
+            )
+            .unwrap(),
+        ),
+    };
+    let objects = file.dataset("references").unwrap().dereference().unwrap();
+    let [Object::Dataset(values)] = objects.as_slice() else {
+        panic!("expected one dataset, got {objects:?}");
+    };
+    assert_eq!(values.read::<i32>().unwrap(), [1, 2]);
+    assert_eq!(fault_reads.load(Ordering::Relaxed), 4);
+    drop(objects);
+    file.close().unwrap();
+}
+
+#[rstest]
 #[case::persistent(usize::MAX, 100)]
 #[case::transient(3, 4)]
 fn swmr_dataset_read_retries_a_shared_fill_value_checksum_mismatch_before_ignoring_it(

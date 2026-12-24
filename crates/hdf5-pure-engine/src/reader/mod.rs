@@ -38,7 +38,6 @@ use hdf5_pure_core::MessageType;
 use hdf5_pure_core::MetadataBytes;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::ReferenceKind;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::Superblock;
 #[cfg(test)]
@@ -127,7 +126,7 @@ use crate::free_sections::PersistedFreeSections;
 use crate::free_sections::PersistedFreeSectionsExt;
 use crate::free_sections::ReusableSpaceStats;
 use crate::layout_info::{
-    Chunk, ChunkExt, ChunkIndex, ChunkIndexExt, ContiguousStorage, Filter, FilterExt, Layout,
+    Chunk, ChunkExt, ChunkIndex, ChunkIndexExt, ContiguousStorage, Filter, Layout,
 };
 use crate::libver::LibVer;
 use crate::link_phase_change::LinkPhaseChangeExt;
@@ -1610,7 +1609,7 @@ impl FileInner {
     /// Resolves a base-relative object-header address to a [`Dataset`] or [`Group`].
     fn object_at_relative(
         file: &Shared<FileInner>,
-        revisions: Revisions,
+        section: &ReadSection<'_>,
         rel_addr: RelativeAddress,
     ) -> Result<Object, Error> {
         if rel_addr == RelativeAddress::ZERO
@@ -1619,8 +1618,8 @@ impl FileInner {
             return Err(FormatError::InvalidObjectReference(rel_addr.get()).into());
         }
         let abs = file.address_map().to_physical(rel_addr)?.get();
-        let at = revisions.at(abs);
-        let hdr = file.parse_header(abs)?;
+        let at = section.revisions().at(abs);
+        let hdr = section.parse_header(abs)?;
         if hdr.has_message(MessageType::DATA_LAYOUT) {
             let chunk_cache = DatasetAccessProperties::new()
                 .resolved_chunk_cache(file.access_properties.chunk_cache);
@@ -6318,22 +6317,30 @@ the same commit to replace it",
     /// filter metadata is invalid. Propagates errors from resolving the dataset or reading
     /// its metadata.
     pub fn chunks(&self) -> Result<Vec<Chunk>, Error> {
-        let dataspace = self.dataspace()?;
+        let (dataspace, flags, chunk_dimensions, filters, records) =
+            self.with_state(|section, state| {
+                let messages = section.messages(&state.header);
+                let dataspace = messages.dataspace()?;
+                let DataLayout::Chunked {
+                    flags,
+                    chunk_dimensions,
+                    index,
+                    ..
+                } = messages.data_layout()?
+                else {
+                    return Err(FormatError::ChunkedReadError(
+                        "chunk enumeration requires a chunked dataset".into(),
+                    )
+                    .into());
+                };
+                let filters = messages.filters()?;
+                let records = section.chunk_records(&messages, index, &chunk_dimensions)?;
+                Ok((dataspace, flags, chunk_dimensions, filters, records))
+            })?;
         let rank = dataspace.dimensions().len();
-        let DataLayout::Chunked {
-            flags,
-            chunk_dimensions,
-            ..
-        } = self.data_layout()?
-        else {
-            return Err(FormatError::ChunkedReadError(
-                "chunk enumeration requires a chunked dataset".into(),
-            )
-            .into());
-        };
-        let filters: Arc<[Filter]> = self.filter_pipeline()?.into();
+        let filters: Arc<[Filter]> = filters.into();
         let addresses = self.file.address_map();
-        self.raw_chunks()?
+        records
             .into_iter()
             .map(|c| {
                 let bypasses_pipeline =
@@ -6380,12 +6387,7 @@ the same commit to replace it",
                 .collect::<Result<_, _>>()
                 .map_err(Error::from);
         }
-        self.filter_pipeline_parsed()?
-            .into_iter()
-            .flat_map(FilterPipeline::into_filters)
-            .map(Filter::from_description)
-            .collect::<Result<_, _>>()
-            .map_err(Error::from)
+        self.with_messages(|messages| messages.filters())
     }
 
     /// Returns the absolute file position of `address`, and `None` where a layout message stores
@@ -7053,7 +7055,7 @@ the same commit to replace it",
     }
 
     pub(crate) fn filter_pipeline_parsed(&self) -> Result<Option<FilterPipeline>, Error> {
-        self.with_messages(|messages| Ok(messages.filter_pipeline()?.map(|(pipeline, _)| pipeline)))
+        self.with_messages(|messages| messages.filter_pipeline())
     }
 
     /// Returns the current header, with the body of its Filter Pipeline message if that message is
@@ -7097,37 +7099,19 @@ the same commit to replace it",
     pub(crate) fn raw_chunks(
         &self,
     ) -> Result<Vec<hdf5_pure_metadata::__private::chunk_index::ChunkInfo>, Error> {
-        let DataLayout::Chunked {
-            chunk_dimensions,
-            index,
-            ..
-        } = self.data_layout()?
-        else {
-            return Err(Error::Format(crate::error::FormatError::ChunkedReadError(
-                "chunk enumeration requires a chunked dataset".into(),
-            )));
-        };
-        // An undefined index address means no storage is allocated yet.
-        if index.address().is_none() {
-            return Ok(Vec::new());
-        }
-        let dataspace = self.dataspace()?;
-        let elem_size = self.element_size()?;
-        // The chunk index stores base-relative addresses, in its root and in every internal
-        // node, so the walk runs over a view of the file framed at the base. Every address it
-        // reports stays in that frame.
-        self.file.try_with_read_section(|section| {
-            let indexes = section.source().physical_view().stored();
-            Ok(
-                hdf5_pure_metadata::__private::chunk_index::collect_chunks_for_layout(
-                    &indexes,
-                    index,
-                    &chunk_dimensions,
-                    &dataspace,
-                    elem_size,
-                    self.file.widths,
-                )?,
-            )
+        self.with_state(|section, state| {
+            let messages = section.messages(&state.header);
+            let DataLayout::Chunked {
+                chunk_dimensions,
+                index,
+                ..
+            } = messages.data_layout()?
+            else {
+                return Err(Error::Format(FormatError::ChunkedReadError(
+                    "chunk enumeration requires a chunked dataset".into(),
+                )));
+            };
+            section.chunk_records(&messages, index, &chunk_dimensions)
         })
     }
 
@@ -7784,60 +7768,23 @@ the same commit to replace it",
     ///
     /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_appendixd_encodedp
     pub fn dereference(&self) -> Result<Vec<Object>, Error> {
-        let dt = self.datatype()?;
-        let Datatype::Reference(reference) = dt else {
-            return Err(FormatError::TypeMismatch {
-                expected: "object reference",
-                actual: "non-reference datatype",
-            }
-            .into());
-        };
-        match reference.kind() {
-            ReferenceKind::Object => {}
-            ReferenceKind::DatasetRegion => {
-                return Err(FormatError::TypeMismatch {
-                    expected: "object reference",
-                    actual: "dataset region reference",
-                }
-                .into());
-            }
-            _ => {
-                return Err(FormatError::TypeMismatch {
-                    expected: "object reference",
-                    actual: "non-object reference",
-                }
-                .into());
-            }
+        #[cfg(feature = "fs")]
+        if matches!(self.file.backend, Backend::Swmr(_)) {
+            // A SWMR writer runs unlocked beside its readers, so each target header is retried alone.
+            return open_objects(
+                self.with_reader(|reader| reader.read_object_references())?,
+                |address| {
+                    self.file.try_with_read_section(|section| {
+                        FileInner::object_at_relative(&self.file, section, address)
+                    })
+                },
+            );
         }
-        let reference_width =
-            resolve_object_reference_width(reference.size(), self.file.widths.offsets)?;
-        let elem_size = usize::from(reference_width.get());
-        let raw = self.read_raw()?;
-        if raw.is_empty() {
-            return Ok(Vec::new());
-        }
-        if !raw.len().is_multiple_of(elem_size) {
-            return Err(FormatError::DataSizeMismatch {
-                expected: elem_size,
-                actual: raw.len(),
-            }
-            .into());
-        }
-        // Read after the element bytes the addresses came out of, which is the
-        // one place these could be taken too late: a commit landing between that
-        // read and this one would move the headers the addresses name, and a
-        // handle labelled with the later revisions would call them current.
-        let revisions = self.file.revisions();
-        let mut out = Vec::with_capacity(raw.len() / elem_size);
-        for chunk in raw.chunks_exact(elem_size) {
-            let addr = RelativeAddress::new(hdf5_pure_format::__private::read_offset_width(
-                chunk,
-                0,
-                reference_width,
-            )?);
-            out.push(FileInner::object_at_relative(&self.file, revisions, addr)?);
-        }
-        Ok(out)
+        self.with_reader(|reader| {
+            open_objects(reader.read_object_references()?, |address| {
+                FileInner::object_at_relative(&self.file, reader.section, address)
+            })
+        })
     }
 
     /// Decodes all elements of a compound dataset field by field.
@@ -7925,6 +7872,20 @@ fn require_vlen_string(datatype: &Datatype) -> Result<(), FormatError> {
             actual: "non-VariableLength string",
         })
     }
+}
+
+fn open_objects(
+    (bytes, width): (Vec<u8>, OffsetWidth),
+    mut open: impl FnMut(RelativeAddress) -> Result<Object, Error>,
+) -> Result<Vec<Object>, Error> {
+    let element_size = usize::from(width.get());
+    let mut objects = Vec::with_capacity(bytes.len() / element_size);
+    for element in bytes.chunks_exact(element_size) {
+        objects.push(open(RelativeAddress::new(
+            hdf5_pure_format::__private::read_offset_width(element, 0, width)?,
+        ))?);
+    }
+    Ok(objects)
 }
 
 fn find_message(
