@@ -39,6 +39,7 @@ mod kept_metadata;
 mod opening;
 mod session_threads;
 mod shared_fill_value;
+mod staged_handles;
 mod storage;
 mod swmr_refresh;
 

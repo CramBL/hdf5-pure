@@ -154,6 +154,7 @@ impl WriteEngine {
         Some(StagedObject {
             kind,
             replaces_link,
+            generation: self.staged_generation,
         })
     }
 
@@ -225,6 +226,7 @@ impl WriteEngine {
                         name: name.to_string(),
                         kind: StagedKind::Group,
                         replaces_link: base_deleted || deleted_here.contains(name),
+                        generation: self.staged_generation,
                     });
                 }
             }
@@ -235,6 +237,7 @@ impl WriteEngine {
                     name: fd.name.as_str().to_string(),
                     kind: StagedKind::Dataset,
                     replaces_link: base_deleted || deleted_here.contains(fd.name.as_str()),
+                    generation: self.staged_generation,
                 });
             }
         }
@@ -703,6 +706,8 @@ pub(crate) struct StagedObject {
     pub(crate) kind: StagedKind,
     /// Whether staged deletions permit replacement of a committed link at this path.
     pub(crate) replaces_link: bool,
+    /// The generation of the creation's staged set, see [`WriteEngine::staged_generation`].
+    pub(crate) generation: u64,
 }
 
 /// A direct child to merge into a group's committed listing.
@@ -713,6 +718,8 @@ pub(crate) struct StagedChild {
     pub(crate) kind: StagedKind,
     /// Whether the caller must replace the committed child with this creation.
     pub(crate) replaces_link: bool,
+    /// The generation of the creation's staged set, see [`WriteEngine::staged_generation`].
+    pub(crate) generation: u64,
 }
 
 /// Metadata copied from a prepared dataset creation for pending-handle queries.

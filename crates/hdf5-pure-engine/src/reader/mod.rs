@@ -2413,12 +2413,17 @@ impl File {
         match self
             .inner
             .with_read_section(|section| section.staged_object(&path))
-            .map(|o| o.kind)
+            .map(|o| (o.kind, o.generation))
         {
-            Some(StagedKind::Dataset) => {
-                return Ok(Dataset::pending(self.inner.clone(), chunk_cache, path));
+            Some((StagedKind::Dataset, generation)) => {
+                return Ok(Dataset::pending(
+                    self.inner.clone(),
+                    chunk_cache,
+                    path,
+                    generation,
+                ));
             }
-            Some(StagedKind::Group) => return Err(Error::NotADataset(path.to_string())),
+            Some((StagedKind::Group, _)) => return Err(Error::NotADataset(path.to_string())),
             None => {}
         }
         let revisions = self.inner.revisions();
@@ -2459,12 +2464,12 @@ impl File {
         match self
             .inner
             .with_read_section(|section| section.staged_object(&path))
-            .map(|o| o.kind)
+            .map(|o| (o.kind, o.generation))
         {
-            Some(StagedKind::Group) => {
-                return Ok(Group::pending(self.inner.clone(), path));
+            Some((StagedKind::Group, generation)) => {
+                return Ok(Group::pending(self.inner.clone(), path, generation));
             }
-            Some(StagedKind::Dataset) => return Err(Error::NotAGroup(path.to_string())),
+            Some((StagedKind::Dataset, _)) => return Err(Error::NotAGroup(path.to_string())),
             None => {}
         }
         let revisions = self.inner.revisions();
@@ -3542,11 +3547,11 @@ pub struct Group {
     /// it. `None` for a group reached by object reference
     /// ([`Dataset::dereference`]), which has no resolvable path.
     path: Option<ObjectPathBuf>,
-    /// The session's staged generation when this handle was made onto a staged
-    /// creation, and `None` for a handle opened onto a group in the file.
+    /// The staged generation of the creation this handle was made onto, and `None` for a handle
+    /// opened onto a group in the file.
     ///
-    /// It is what keeps such a handle from being retargeted at a different
-    /// object: see [`Standing`] and [`ReadSection::staged_standing`].
+    /// [`ReadSection::staged_standing`] compares it with the session's generation to decide the
+    /// handle's [`Standing`].
     staged_birth: Option<u64>,
 }
 
@@ -3598,12 +3603,12 @@ impl Group {
     /// resolves the path and the handle behaves as if it had been opened by
     /// name.
     ///
-    /// The session's staged generation is taken here so that the handle can tell
-    /// that commit from a *withdrawal* of the same staging, which leaves the
-    /// path meaning whatever the file holds — see [`Standing`].
-    fn pending(file: Shared<FileInner>, path: ObjectPathBuf) -> Self {
+    /// The caller reads `generation` while it holds the session lock to find, list, or stage the
+    /// group. If a commit publishes the staged set between that lock and this call, the handle
+    /// reads the file.
+    fn pending(file: Shared<FileInner>, path: ObjectPathBuf, generation: u64) -> Self {
         Self {
-            staged_birth: file.with_read_section(|section| section.staged_generation()),
+            staged_birth: Some(generation),
             file,
             state: ReadWriteLock::new(None),
             path: Some(path),
@@ -3749,19 +3754,20 @@ impl Group {
         let parent = self.path.clone();
         let chunk_cache = DatasetAccessProperties::new()
             .resolved_chunk_cache(self.file.access_properties.chunk_cache);
-        Ok(members.into_iter().map(move |(name, on_disk)| {
+        Ok(members.into_iter().map(move |(name, member)| {
             let path = LinkName::new(&name).and_then(|leaf| child_path_of(parent.as_ref(), leaf));
-            let dataset = match on_disk {
-                Some((at, header)) => {
+            let dataset = match member {
+                Member::Stored((at, header)) => {
                     Dataset::new(Shared::clone(&file), at, header, chunk_cache, path)
                 }
                 // Only a group with a path of its own reports staged children,
                 // and a staged name is one path component, so a staged member
                 // always has a path of its own.
-                None => Dataset::pending(
+                Member::Staged { generation } => Dataset::pending(
                     Shared::clone(&file),
                     chunk_cache,
                     path.expect("a staged member is a link name under a parent with a path"),
+                    generation,
                 ),
             };
             (name, dataset)
@@ -3895,15 +3901,16 @@ impl Group {
         })?;
         let file = Shared::clone(&self.file);
         let parent = self.path.clone();
-        Ok(members.into_iter().map(move |(name, on_disk)| {
+        Ok(members.into_iter().map(move |(name, member)| {
             let path = LinkName::new(&name).and_then(|leaf| child_path_of(parent.as_ref(), leaf));
-            let group = match on_disk {
-                Some(at) => Group::new(Shared::clone(&file), at, path),
+            let group = match member {
+                Member::Stored(at) => Group::new(Shared::clone(&file), at, path),
                 // As in `iter_datasets`: a staged member is one path component
                 // under a group that has a path of its own.
-                None => Group::pending(
+                Member::Staged { generation } => Group::pending(
                     Shared::clone(&file),
                     path.expect("a staged member is a link name under a parent with a path"),
+                    generation,
                 ),
             };
             (name, group)
@@ -4057,16 +4064,17 @@ impl Group {
             match self
                 .file
                 .with_read_section(|section| section.staged_object(child))
-                .map(|o| o.kind)
+                .map(|o| (o.kind, o.generation))
             {
-                Some(StagedKind::Dataset) => {
+                Some((StagedKind::Dataset, generation)) => {
                     return Ok(Dataset::pending(
                         self.file.clone(),
                         chunk_cache,
                         child.clone(),
+                        generation,
                     ));
                 }
-                Some(StagedKind::Group) => return Err(Error::NotADataset(child.to_string())),
+                Some((StagedKind::Group, _)) => return Err(Error::NotADataset(child.to_string())),
                 None => {}
             }
         }
@@ -4108,12 +4116,12 @@ impl Group {
             match self
                 .file
                 .with_read_section(|section| section.staged_object(child))
-                .map(|o| o.kind)
+                .map(|o| (o.kind, o.generation))
             {
-                Some(StagedKind::Group) => {
-                    return Ok(Group::pending(self.file.clone(), child.clone()));
+                Some((StagedKind::Group, generation)) => {
+                    return Ok(Group::pending(self.file.clone(), child.clone(), generation));
                 }
-                Some(StagedKind::Dataset) => return Err(Error::NotAGroup(child.to_string())),
+                Some((StagedKind::Dataset, _)) => return Err(Error::NotAGroup(child.to_string())),
                 None => {}
             }
         }
@@ -4327,8 +4335,8 @@ impl Group {
             ops: &mut ops,
             path: child.clone(),
         });
-        self.apply_staged(ops)?;
-        Ok(Group::pending(self.file.clone(), child))
+        let generation = self.apply_staged(ops)?;
+        Ok(Group::pending(self.file.clone(), child, generation))
     }
 
     /// Creates a dataset at `path` within this group, configuring it through `build`
@@ -4410,7 +4418,7 @@ impl Group {
         let child = self.child_edit_path(path)?;
         let mut builder = DatasetBuilder::new(path);
         build(&mut builder);
-        self.apply_staged(vec![StagedOp::CreateDataset {
+        let generation = self.apply_staged(vec![StagedOp::CreateDataset {
             path: child.clone(),
             builder: Box::new(builder),
         }])?;
@@ -4419,6 +4427,7 @@ impl Group {
             DatasetAccessProperties::new()
                 .resolved_chunk_cache(self.file.access_properties.chunk_cache),
             child,
+            generation,
         ))
     }
 
@@ -4582,13 +4591,13 @@ impl Group {
         self.child_path(&relative).ok_or(Error::ReadOnly)
     }
 
-    /// Record already-built edits on the writable session, holding the lock only
-    /// for the duration of the replay.
+    /// Records already-built edits on the writable session and returns their staged generation,
+    /// holding the lock only for the duration of the replay.
     ///
     /// The file is re-checked here because the closure that produced `ops` ran
     /// unlocked and could have closed the file in the meantime; staging into a
     /// sealed file would otherwise be silently accepted and then dropped.
-    fn apply_staged(&self, ops: Vec<StagedOp>) -> Result<(), Error> {
+    fn apply_staged(&self, ops: Vec<StagedOp>) -> Result<u64, Error> {
         self.file.with_engine_mut(Change::Relocating, |session| {
             // All or nothing: one call can carry a whole subtree, and each op is
             // validated as it is staged, so a refusal partway must not leave the
@@ -4597,7 +4606,7 @@ impl Group {
                 for op in ops {
                     op.apply(s)?;
                 }
-                Ok(())
+                Ok(s.staged_generation())
             })
         })
     }
@@ -4626,12 +4635,12 @@ impl Group {
         Ok(members.into_iter().map(|(name, _)| name).collect())
     }
 
-    /// Returns each child `select` accepts, and each staged `staged_kind` child with `None`.
+    /// Returns each child `select` accepts, and each staged `staged_kind` child.
     fn members<T>(
         &self,
         staged_kind: Option<StagedKind>,
         select: impl FnMut(Resolution, ObjectHeader) -> Option<T>,
-    ) -> Result<Vec<(String, Option<T>)>, Error> {
+    ) -> Result<Vec<(String, Member<T>)>, Error> {
         #[cfg(feature = "fs")]
         if matches!(self.file.backend, Backend::Swmr(_)) {
             // A SWMR writer runs unlocked beside its readers, so each child header is retried alone.
@@ -4646,7 +4655,8 @@ impl Group {
         })
     }
 
-    /// Returns links and staged `staged_kind` names, dropping replaced links unless it is `None`.
+    /// Returns the links and staged `staged_kind` children, dropping replaced links unless it is
+    /// `None`.
     fn children_in(
         &self,
         section: &ReadSection<'_>,
@@ -4660,9 +4670,8 @@ impl Group {
         let staged = match staged_kind.zip(self.path.as_ref()) {
             Some((kind, path)) => {
                 let staged = section.staged_children(path);
-                let members = staged_members(&staged, kind, &entries);
                 entries.retain(|entry| !superseded(&staged, &entry.name));
-                members
+                staged_members(staged, kind, &entries)
             }
             None => Vec::new(),
         };
@@ -4680,7 +4689,7 @@ struct Children {
     revisions: Revisions,
     addresses: AddressMap,
     entries: Vec<GroupEntry>,
-    staged: Vec<String>,
+    staged: StagedChildren,
 }
 
 impl Children {
@@ -4688,7 +4697,7 @@ impl Children {
         self,
         mut select: impl FnMut(Resolution, ObjectHeader) -> Option<T>,
         parse_header: impl Fn(u64) -> Result<ObjectHeader, FormatError>,
-    ) -> Result<Vec<(String, Option<T>)>, Error> {
+    ) -> Result<Vec<(String, Member<T>)>, Error> {
         let mut members = Vec::new();
         for entry in self.entries {
             let address = self
@@ -4696,12 +4705,20 @@ impl Children {
                 .to_physical(entry.object_header_address)?
                 .get();
             if let Some(member) = select(self.revisions.at(address), parse_header(address)?) {
-                members.push((entry.name, Some(member)));
+                members.push((entry.name, Member::Stored(member)));
             }
         }
-        members.extend(self.staged.into_iter().map(|name| (name, None)));
+        members.extend(self.staged.into_iter().map(|child| {
+            let generation = child.generation;
+            (child.name, Member::Staged { generation })
+        }));
         Ok(members)
     }
+}
+
+enum Member<T> {
+    Staged { generation: u64 },
+    Stored(T),
 }
 
 /// The children of one group this session has staged.
@@ -4718,13 +4735,16 @@ fn superseded(staged: &[StagedChild], name: &str) -> bool {
 
 /// The staged children of `kind` that own their names, given the on-disk links
 /// they sit beside, in the order they were staged.
-fn staged_members(staged: &[StagedChild], kind: StagedKind, entries: &[GroupEntry]) -> Vec<String> {
+fn staged_members(
+    staged: StagedChildren,
+    kind: StagedKind,
+    entries: &[GroupEntry],
+) -> StagedChildren {
     staged
-        .iter()
+        .into_iter()
         .filter(|c| c.kind == kind)
         // Either the file has no link of this name, or the commit removes it.
         .filter(|c| c.replaces_link || !entries.iter().any(|e| e.name == c.name))
-        .map(|c| c.name.clone())
         .collect()
 }
 
@@ -4821,11 +4841,11 @@ pub struct Dataset {
     /// it. `None` for a dataset reached by object reference
     /// ([`Dataset::dereference`]), which has no resolvable path.
     path: Option<ObjectPathBuf>,
-    /// The session's staged generation when this handle was made onto a staged
-    /// creation, and `None` for a handle opened onto a dataset in the file.
+    /// The staged generation of the creation this handle was made onto, and `None` for a handle
+    /// opened onto a dataset in the file.
     ///
-    /// It is what keeps such a handle from being retargeted at a different
-    /// object: see [`Standing`] and [`ReadSection::staged_standing`].
+    /// [`ReadSection::staged_standing`] compares it with the session's generation to decide the
+    /// handle's [`Standing`].
     staged_birth: Option<u64>,
 }
 
@@ -4951,13 +4971,16 @@ impl Dataset {
     /// that needs bytes reports [`Error::NotCommitted`] until [`File::commit`],
     /// after which the first use resolves the path and the handle behaves as if
     /// it had been opened by name.
+    ///
+    /// The caller reads `generation` as for [`Group::pending`].
     fn pending(
         file: Shared<FileInner>,
         chunk_cache_config: ChunkCacheConfig,
         path: ObjectPathBuf,
+        generation: u64,
     ) -> Self {
         Self {
-            staged_birth: file.with_read_section(|section| section.staged_generation()),
+            staged_birth: Some(generation),
             file,
             state: ReadWriteLock::new(None),
             chunk_cache: Shared::new(ChunkCache::with_config(chunk_cache_config)),

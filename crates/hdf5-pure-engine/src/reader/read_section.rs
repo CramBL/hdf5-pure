@@ -517,9 +517,8 @@ impl<'a> ReadSection<'a> {
     /// one the file holds, one this session has staged, or one whose staging has
     /// been withdrawn under it.
     ///
-    /// `birth` is the session's [staged generation](WriteEngine::staged_generation)
-    /// as of the moment the handle was made onto a staged creation, and `None`
-    /// for every handle opened onto an object in the file. It is what separates
+    /// `birth` is the [staged generation](WriteEngine::staged_generation) of the creation a handle
+    /// was made onto, and `None` for every handle opened onto an object in the file. It separates
     /// the two ways a staged path can stop being staged, which otherwise look
     /// identical from here and which a handle must not confuse: the commit
     /// published it, or a [`Group::delete`] or a discard of the staged set
@@ -542,9 +541,7 @@ impl<'a> ReadSection<'a> {
         let staged = engine.staged_object(path).is_some();
         match birth {
             Some(_) if discarded => Standing::Withdrawn,
-            // A commit has taken this session's staged set since the handle was
-            // made, so its object is in the file (or was deleted from it
-            // afterwards, which resolving the path reports).
+            // A commit has taken the staged set of `birth`, so the handle resolves its path.
             Some(birth) if birth != generation => Standing::Live,
             Some(_) if !staged => Standing::Withdrawn,
             _ if staged => Standing::Pending,
@@ -553,7 +550,7 @@ impl<'a> ReadSection<'a> {
     }
 
     /// What a dataset staged at `path` says about itself before it is written,
-    /// for a handle whose staged generation at birth was `birth`.
+    /// for a handle onto a creation of the staged generation `birth`.
     ///
     /// `Ok(None)` means the handle should read the file: either nothing is
     /// staged there, or a commit has published what was. The
@@ -578,13 +575,6 @@ impl<'a> ReadSection<'a> {
             Some(_) if meta.is_none() => Err(Error::StagingWithdrawn(path.to_string())),
             _ => Ok(meta),
         }
-    }
-
-    /// The session's staged generation now, for a handle being made onto a
-    /// creation staged in it. `None` on a file with no write session, which
-    /// stages nothing and so makes no such handle.
-    pub(super) fn staged_generation(&self) -> Option<u64> {
-        self.engine().map(WriteEngine::staged_generation)
     }
 
     /// The direct children `parent` gains from this session's staged creations.

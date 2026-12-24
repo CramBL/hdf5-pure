@@ -1,0 +1,150 @@
+use std::path::Path;
+
+use super::*;
+use crate::reader::session_observer;
+use crate::reader::test_util as reader_test_util;
+
+#[rstest]
+#[case::file_dataset(|file: &File| file.dataset("dataset")?.attrs())]
+#[case::file_group(|file: &File| file.group("group")?.attrs())]
+#[case::group_dataset(|file: &File| file.root().dataset("dataset")?.attrs())]
+#[case::group_group(|file: &File| file.root().group("group")?.attrs())]
+#[case::iter_datasets(|file: &File| file.root().iter_datasets()?.next().unwrap().1.attrs())]
+#[case::iter_groups(|file: &File| file.root().iter_groups()?.next().unwrap().1.attrs())]
+fn a_handle_opened_onto_a_staged_object_reads_it_after_a_commit(
+    #[case] read: fn(&File) -> Result<BTreeMap<String, AttrValue>, Error>,
+) {
+    let path = temp::temp_path("opened-staged-object.h5");
+    let file = open_empty(&path);
+    create_dataset(&file);
+    create_group(&file);
+
+    let editor = file.clone();
+    let (attributes, acquisitions) = session_observer::observe_acquisitions(
+        move |acquisition| {
+            if acquisition == 1 {
+                editor.commit().unwrap();
+            }
+        },
+        || read(&file),
+    );
+    assert_eq!(attributes.unwrap(), created_attributes());
+    assert_eq!(acquisitions, 2);
+}
+
+#[rstest]
+#[case::dataset(|file: &File| create_dataset(file).attrs())]
+#[case::group(|file: &File| create_group(file).attrs())]
+fn a_handle_returned_by_a_creation_reads_the_object_after_a_commit(
+    #[case] read: fn(&File) -> Result<BTreeMap<String, AttrValue>, Error>,
+) {
+    let path = temp::temp_path("created-object.h5");
+    let file = open_empty(&path);
+
+    let editor = file.clone();
+    let (attributes, acquisitions) = session_observer::observe_acquisitions(
+        move |acquisition| {
+            if acquisition == 0 {
+                editor.commit().unwrap();
+            }
+        },
+        || read(&file),
+    );
+    assert_eq!(attributes.unwrap(), created_attributes());
+    assert_eq!(acquisitions, 1);
+}
+
+#[rstest]
+#[case::deletion(delete_objects)]
+#[case::discard(discard_staged_edits)]
+#[case::rejected_commit(reject_commit)]
+fn iterated_handles_onto_withdrawn_replacements_return_staging_withdrawn(
+    #[case] withdraw: fn(&File),
+) {
+    let path = temp::temp_path("withdrawn-replacements.h5");
+    let file = open_with_staged_replacements(&path);
+    let (dataset, group) = iterate_across_edit(&file, withdraw);
+    assert_staging_withdrawn(&dataset.attrs().unwrap_err(), "dataset");
+    assert_staging_withdrawn(&group.attrs().unwrap_err(), "group");
+}
+
+#[rstest]
+#[case::discard(discard_staged_edits)]
+#[case::rejected_commit(reject_commit)]
+fn iterated_handles_onto_discarded_replacements_return_staging_withdrawn_after_a_commit(
+    #[case] discard: fn(&File),
+) {
+    let path = temp::temp_path("discarded-replacements.h5");
+    let file = open_with_staged_replacements(&path);
+    let (dataset, group) = iterate_across_edit(&file, discard);
+    file.commit().unwrap();
+    assert_staging_withdrawn(&dataset.attrs().unwrap_err(), "dataset");
+    assert_staging_withdrawn(&group.attrs().unwrap_err(), "group");
+}
+
+fn iterate_across_edit(file: &File, edit: fn(&File)) -> (Dataset, Group) {
+    let mut datasets = file.root().iter_datasets().unwrap();
+    let mut groups = file.root().iter_groups().unwrap();
+    edit(file);
+    (datasets.next().unwrap().1, groups.next().unwrap().1)
+}
+
+fn open_empty(path: &Path) -> File {
+    FileBuilder::new().write(path).unwrap();
+    File::open_rw(path).unwrap()
+}
+
+fn open_with_staged_replacements(path: &Path) -> File {
+    let mut builder = FileBuilder::new();
+    builder.create_dataset("dataset").with_data(&[1i32]);
+    builder.create_group_with("group", |_| Ok(())).unwrap();
+    builder.write(path).unwrap();
+    let file = File::open_rw(path).unwrap();
+    delete_objects(&file);
+    create_dataset(&file);
+    create_group(&file);
+    file
+}
+
+fn create_dataset(file: &File) -> Dataset {
+    file.root()
+        .create_dataset("dataset", |builder| {
+            builder
+                .with_data(&[2i32])
+                .set_attr("value", AttrValue::I64(2));
+        })
+        .unwrap()
+}
+
+fn create_group(file: &File) -> Group {
+    file.root()
+        .create_group_with("group", |group| {
+            group.set_attr("value", AttrValue::I64(2));
+        })
+        .unwrap()
+}
+
+fn delete_objects(file: &File) {
+    file.root().delete("dataset").unwrap();
+    file.root().delete("group").unwrap();
+}
+
+fn discard_staged_edits(file: &File) {
+    file.discard_staged_edits().unwrap();
+}
+
+fn reject_commit(file: &File) {
+    file.root().delete("missing").unwrap();
+    reader_test_util::assert_path_not_found(file.commit().unwrap_err(), "missing");
+}
+
+fn created_attributes() -> BTreeMap<String, AttrValue> {
+    BTreeMap::from([("value".into(), AttrValue::I64(2))])
+}
+
+fn assert_staging_withdrawn(err: &Error, expected: &str) {
+    let Error::StagingWithdrawn(object_path) = err else {
+        panic!("expected StagingWithdrawn, got {err:?}");
+    };
+    assert_eq!(object_path, expected);
+}
