@@ -239,7 +239,10 @@ fn repack_rejects_a_missing_drop_path_before_output(#[case] opened: bool) {
             }
         },
         |error| {
-            assertion::repack_unsupported(error, "drop path does not exist in the source: missing");
+            assertion::repack_unsupported(
+                error,
+                "drop path does not exist in the source: \"missing\"",
+            );
         },
     );
 }

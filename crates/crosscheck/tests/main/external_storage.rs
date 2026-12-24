@@ -89,7 +89,7 @@ fn repack_refuses_external_data_storage() {
     let err = hdf5_pure::repack(&src, &dst, &RepackOptions::new()).unwrap_err();
     assertion::repack_unsupported(
         err,
-        "dataset d: external data storage (H5Pset_external) cannot be repacked -- its element bytes live in files this crate does not read",
+        "dataset \"d\": external data storage (H5Pset_external) cannot be repacked -- its element bytes live in files this crate does not read",
     );
     assert!(!dst.exists(), "dst must not be created when repack refuses");
 }

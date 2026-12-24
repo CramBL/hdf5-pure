@@ -225,7 +225,7 @@ impl fmt::Display for OpenTarget<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         #[cfg(feature = "fs")]
         if let Some(path) = self.path {
-            return write!(f, "{}", path.display());
+            return write!(f, "{path:?}");
         }
         f.write_str("a byte source")
     }
@@ -479,7 +479,7 @@ mod tests {
             OpenTarget::path(path),
         )
         .unwrap_err();
-        assert_read_status_error(error, flags, Some(&path.display().to_string()));
+        assert_read_status_error(error, flags, Some(&format!("{path:?}")));
     }
 
     #[cfg(feature = "fs")]

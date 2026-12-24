@@ -68,8 +68,7 @@ pub fn file_locked(error: Error, path: &Path) {
     assert_eq!(
         actual,
         format!(
-            "{}: another process, or a handle still open in this one, holds a conflicting lock on the file\nHINT: close the other handle, or set HDF5_USE_FILE_LOCKING=FALSE to turn off locking",
-            path.display()
+            "{path:?}: another process, or a handle still open in this one, holds a conflicting lock on the file\nHINT: close the other handle, or set HDF5_USE_FILE_LOCKING=FALSE to turn off locking"
         )
     );
 }
@@ -150,7 +149,7 @@ impl StatusOpen<'_> {
     pub fn message(self, flags: SuperblockStatusFlags) -> String {
         let target = match self {
             StatusOpen::Read(path) | StatusOpen::SwmrRead(path) | StatusOpen::Write(path) => {
-                path.display().to_string()
+                format!("{path:?}")
             }
             StatusOpen::SourceRead => "a byte source".into(),
         };

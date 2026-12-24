@@ -437,9 +437,9 @@ impl fmt::Display for Error {
                     "storage extent at {address} of length {length} overlaps the previous end {previous_end} or exceeds logical EOF {logical_size}"
                 )
             }
-            Error::NotADataset(path) => write!(f, "not a dataset: {path}"),
-            Error::NotAGroup(path) => write!(f, "not a group: {path}"),
-            Error::NotANamedDatatype(path) => write!(f, "not a named datatype: {path}"),
+            Error::NotADataset(path) => write!(f, "not a dataset: {path:?}"),
+            Error::NotAGroup(path) => write!(f, "not a group: {path:?}"),
+            Error::NotANamedDatatype(path) => write!(f, "not a named datatype: {path:?}"),
             Error::MissingMessage(mt) => write!(f, "missing required message: {mt}"),
             Error::Shape(msg) => write!(f, "array shape error: {msg}"),
             Error::SwmrUnsupported => write!(
@@ -489,7 +489,7 @@ impl fmt::Display for Error {
             ),
             Error::NotCommitted(path) => write!(
                 f,
-                "\"{path}\" is staged and not written yet\n\
+                "{path:?} is staged and not written yet\n\
                  HINT: commit the staged edits first"
             ),
             Error::CreationDiscarded(path) => write!(
@@ -684,11 +684,10 @@ impl From<FileError<'_>> for Error {
                 Self::RepackUnsupported(format!("the destination {path:?} is the source file"))
             }
             FileError::WouldBlock(path) => Self::FileLocked(format!(
-                "{}: another process, or a handle still open in this one, holds a conflicting lock \
-                 on the file\n\
+                "{path:?}: another process, or a handle still open in this one, holds a \
+                 conflicting lock on the file\n\
                  HINT: close the other handle, or set HDF5_USE_FILE_LOCKING=FALSE to turn off \
-                 locking",
-                path.display(),
+                 locking"
             )),
         }
     }
@@ -1001,6 +1000,28 @@ mod tests {
     }
 
     #[rstest]
+    #[case::not_a_dataset(
+        Error::NotADataset("run\n1".to_string()),
+        r#"not a dataset: "run\n1""#
+    )]
+    #[case::not_a_group(
+        Error::NotAGroup("run\n1".to_string()),
+        r#"not a group: "run\n1""#
+    )]
+    #[case::not_a_named_datatype(
+        Error::NotANamedDatatype("run\n1".to_string()),
+        r#"not a named datatype: "run\n1""#
+    )]
+    #[case::not_committed(
+        Error::NotCommitted("run\n1".to_string()),
+        "\"run\\n1\" is staged and not written yet\n\
+         HINT: commit the staged edits first"
+    )]
+    fn error_formats_the_escaped_path(#[case] error: Error, #[case] expected: &str) {
+        assert_eq!(error.to_string(), expected);
+    }
+
+    #[rstest]
     #[case::plain("results", r#""results""#)]
     #[case::newline("run\n1", r#""run\n1""#)]
     fn creation_discarded_formats_the_escaped_path_and_a_hint(
@@ -1063,8 +1084,8 @@ mod tests {
         };
         assert_eq!(
             message,
-            "sample.h5: another process, or a handle still open in this one, holds a conflicting \
-             lock on the file\n\
+            "\"sample.h5\": another process, or a handle still open in this one, holds a \
+             conflicting lock on the file\n\
              HINT: close the other handle, or set HDF5_USE_FILE_LOCKING=FALSE to turn off locking"
         );
 

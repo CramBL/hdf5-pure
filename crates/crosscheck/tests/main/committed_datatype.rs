@@ -834,8 +834,8 @@ fn write_pure_committed_string_fixture(path: &Path) {
 /// still known. The unreferenced case is the control: with nothing naming it, the
 /// same drop is an ordinary one.
 #[rstest]
-#[case::dataset(Fixture { committed_dataset: true, ..Fixture::default() }, Some(r#"dataset typed: names the committed datatype "mytype", which this repack drops"#))]
-#[case::attribute(Fixture { committed_attrs: true, ..Fixture::default() }, Some(r#"dataset data attribute "shared_attr": names the committed datatype "mytype", which this repack drops"#))]
+#[case::dataset(Fixture { committed_dataset: true, ..Fixture::default() }, Some(r#"dataset "typed": names the committed datatype "mytype", which this repack drops"#))]
+#[case::attribute(Fixture { committed_attrs: true, ..Fixture::default() }, Some(r#"dataset "data" attribute "shared_attr": names the committed datatype "mytype", which this repack drops"#))]
 #[case::unused(Fixture::default(), None)]
 fn repack_refuses_dropping_a_committed_type_still_in_use(
     #[case] fixture: Fixture,
@@ -1085,7 +1085,7 @@ fn repack_refuses_dropping_the_group_a_named_type_lives_in() {
     let options = RepackOptions::new().drop_path("types");
     assertion::repack_unsupported(
         hdf5_pure::repack(&src, &dst, &options).unwrap_err(),
-        r#"dataset typed: names the committed datatype "types/mytype", which this repack drops"#,
+        r#"dataset "typed": names the committed datatype "types/mytype", which this repack drops"#,
     );
     assert!(!dst.exists());
 }

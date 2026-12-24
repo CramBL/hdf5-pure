@@ -143,7 +143,10 @@ fn a_failed_repack_into_writes_nothing() {
     let Error::RepackUnsupported(reason) = &err else {
         panic!("expected RepackUnsupported, got {err:?}");
     };
-    assert_eq!(reason, "drop path does not exist in the source: missing");
+    assert_eq!(
+        reason,
+        "drop path does not exist in the source: \"missing\""
+    );
     assert!(bytes.is_empty());
 }
 
@@ -939,7 +942,7 @@ fn rejects_nonexistent_drop_path() {
     let Error::RepackUnsupported(actual) = err else {
         panic!("unexpected error: {err:?}");
     };
-    assert_eq!(actual, "drop path does not exist in the source: absent");
+    assert_eq!(actual, "drop path does not exist in the source: \"absent\"");
     // Nothing should have been written to dst.
     assert!(
         !dst.exists(),

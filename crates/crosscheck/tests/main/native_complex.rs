@@ -449,7 +449,7 @@ fn native_complex_preserves_native_sequence_values(
         };
         assert_eq!(
             reason,
-            "dataset values: attribute \"values\" has a datatype that cannot be repacked faithfully yet"
+            "dataset \"values\": attribute \"values\" has a datatype that cannot be repacked faithfully yet"
         );
         assert!(!destination.exists());
     } else {

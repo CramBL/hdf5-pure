@@ -697,7 +697,7 @@ fn legacy_reference_creation_and_repack_check_the_offset_width(
         };
         assert_eq!(
             reason,
-            "dataset references: non-8-byte object reference datatype cannot be repacked faithfully yet"
+            "dataset \"references\": non-8-byte object reference datatype cannot be repacked faithfully yet"
         );
         assert!(!output.exists());
         return;

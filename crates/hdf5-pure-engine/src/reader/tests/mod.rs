@@ -865,7 +865,7 @@ fn reading_never_moves_the_file_on() {
             "many_attrs: error HDF5 format error: path not found: many_attrs",
             "missing: error HDF5 format error: path not found: missing",
             "g/missing: error HDF5 format error: path not found: g/missing",
-            "plain/nope: error not a group: plain",
+            "plain/nope: error not a group: \"plain\"",
         ]
     );
     let ds = file.dataset("log").unwrap();
@@ -1159,7 +1159,7 @@ fn a_path_through_a_non_group_reports_the_object_that_stopped_it(
         .map(|_| ())
         .unwrap_err()
         .to_string();
-    assert_eq!(printed, "not a group: g/inner");
+    assert_eq!(printed, "not a group: \"g/inner\"");
 
     assert_eq!(file.dataset("g/inner").unwrap().read::<i32>().unwrap(), [2]);
 
