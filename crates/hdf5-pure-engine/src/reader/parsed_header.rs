@@ -48,9 +48,7 @@ impl ParsedHeader {
                 .sum::<usize>()
     }
 
-    /// Returns the header if its recorded content revision is current.
-    ///
-    /// Returns [`None`] after an in-process content revision change.
+    /// Returns the header if its recorded content revision is `content_revision`.
     ///
     /// # Errors
     ///
@@ -59,6 +57,7 @@ impl ParsedHeader {
         self,
         file: &File,
         address: PhysicalAddress,
+        content_revision: u64,
     ) -> Result<Option<ObjectHeader>, FormatError> {
         let Self {
             file: owner,
@@ -71,6 +70,6 @@ impl ParsedHeader {
                 "a parsed object header belongs to another source or address".into(),
             ));
         }
-        Ok((revision == file.inner.content_revision()).then_some(header))
+        Ok((revision == content_revision).then_some(header))
     }
 }

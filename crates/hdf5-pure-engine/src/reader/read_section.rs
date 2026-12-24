@@ -1,13 +1,17 @@
 //! [`ReadSection`], one access to a file's opened backend, and the [`FileInner`] methods that
 //! lend one.
 
+use alloc::collections::BTreeMap;
+use alloc::string::String;
 use alloc::string::ToString;
 use alloc::vec::Vec;
 
+use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::Superblock;
 use hdf5_pure_data::__private::{RawReadSpec, ReadRegion};
 use hdf5_pure_format::__private::AccessMode;
+use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::HeaderMessage;
@@ -17,6 +21,7 @@ use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::SharedMessageRef;
 use hdf5_pure_format::__private::SharedResolver;
 use hdf5_pure_format::__private::SohmTable;
+use hdf5_pure_metadata::__private::attribute;
 use hdf5_pure_metadata::__private::group::v1 as group_v1;
 use hdf5_pure_metadata::__private::group::v2 as group_v2;
 use hdf5_pure_metadata::__private::group::v2::ChildLookup;
@@ -34,11 +39,13 @@ use crate::edit::StagedMeta;
 use crate::edit::StagedObject;
 use crate::edit::WriteEngine;
 use crate::error::{Error, FormatError};
+use crate::file_writer::source::AttributeReconstruction;
 use crate::object_path::{LinkName, ObjectPath, ObjectPathBuf};
 use crate::source::OpenedSource;
 use crate::source::OriginalSource;
 use crate::source::SourceReader;
 use crate::swmr_source::ChecksumMismatchError;
+use crate::types;
 
 impl FileInner {
     /// Calls `f` with a section, under the session lock if the file has an editing session.
@@ -186,6 +193,82 @@ impl<'a> ReadSection<'a> {
             ),
             None => group_v2::find_child_target(physical, self.access_mode, group_address, k, name),
         }
+    }
+
+    /// Reads the attribute of `header` named `attr_name` from compact or dense storage.
+    pub(super) fn find_attribute(
+        &self,
+        header: &ObjectHeader,
+        attr_name: &str,
+    ) -> Result<Option<AttributeMessage>, FormatError> {
+        let physical = self.source.physical_view();
+        match physical.resident() {
+            Some(bytes) => attribute::find_attribute_from_bytes(
+                bytes.stored()?,
+                self.access_mode,
+                header,
+                self.format_widths(),
+                self.sohm_table,
+                attr_name,
+            ),
+            None => attribute::find_attribute(
+                physical,
+                self.access_mode,
+                header,
+                self.sohm_table,
+                attr_name,
+            ),
+        }
+    }
+
+    /// Reads an object's compact and dense attributes, resolving shared messages.
+    pub(super) fn attribute_messages(
+        &self,
+        header: &ObjectHeader,
+    ) -> Result<Vec<AttributeMessage>, FormatError> {
+        let physical = self.source.physical_view();
+        match physical.resident() {
+            Some(bytes) => attribute::extract_attributes_full_from_bytes(
+                bytes.stored()?,
+                self.access_mode,
+                header,
+                self.format_widths(),
+                self.sohm_table,
+            ),
+            None => attribute::extract_attributes_full(
+                physical,
+                self.access_mode,
+                header,
+                self.sohm_table,
+            ),
+        }
+    }
+
+    /// Returns the attributes of `header` whose datatype has an [`AttrValue`] representation.
+    pub(super) fn attribute_values(
+        &self,
+        header: &ObjectHeader,
+    ) -> Result<BTreeMap<String, AttrValue>, Error> {
+        types::attrs_to_map(
+            &self.attribute_messages(header)?,
+            &self.source,
+            self.format_widths(),
+            self.source.address_map(),
+        )
+    }
+
+    /// Reads attributes in name order with checked reconstruction metadata.
+    pub(super) fn attribute_reconstruction(
+        &self,
+        header: &ObjectHeader,
+    ) -> Result<AttributeReconstruction, Error> {
+        let stored = attribute::extract_stored_attributes(
+            self.source.physical_view(),
+            self.access_mode,
+            header,
+            self.sohm_table,
+        )?;
+        AttributeReconstruction::new(header, stored, self.format_widths().offsets)
     }
 
     /// Parses the object header at the physical position `address`.
