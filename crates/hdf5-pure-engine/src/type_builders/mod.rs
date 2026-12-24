@@ -1942,6 +1942,9 @@ pub trait DatasetBuilderExt: Sized {
     /// embedded variable-length reference, paired in order with `elements`. The writer rewrites
     /// those references to point into this file's global heap during serialization. The shape
     /// defaults to `[num_elements]` unless [`DatasetBuilder::with_shape`] sets it.
+    ///
+    /// `patches` lists the object references in `raw` whose addresses the writer resolves. An
+    /// empty list is stored as `None`.
     fn with_embedded_vlen_elements(
         &mut self,
         datatype: Datatype,
@@ -1949,6 +1952,7 @@ pub trait DatasetBuilderExt: Sized {
         num_elements: u64,
         offsets: &[usize],
         elements: &[VlStringElement],
+        patches: Vec<ObjectRefPatch>,
     ) -> &mut Self;
 
     /// Attaches an encoded attribute message, written as given except for its datatype location.
@@ -2018,9 +2022,6 @@ pub trait DatasetBuilderExt: Sized {
 
     /// Replaces the staged fill value.
     fn set_fill(&mut self, fill: Option<StagedFill>);
-
-    /// Replaces the staged object-reference patches.
-    fn set_reference_targets(&mut self, targets: Option<Vec<ObjectRefPatch>>);
 }
 
 impl DatasetBuilderExt for DatasetBuilder {
@@ -2162,13 +2163,15 @@ impl DatasetBuilderExt for DatasetBuilder {
         num_elements: u64,
         offsets: &[usize],
         elements: &[VlStringElement],
+        patches: Vec<ObjectRefPatch>,
     ) -> &mut Self {
         self.stage_elements(
             datatype,
             num_elements,
             stage_embedded_vl_elements(raw, offsets, elements)
                 .map(|(raw, staging)| (raw, Some(staging))),
-            None,
+            // `PreparedBytes::elements_resolved` treats an empty list as unresolved.
+            (!patches.is_empty()).then_some(patches),
         )
     }
 
@@ -2243,10 +2246,6 @@ impl DatasetBuilderExt for DatasetBuilder {
 
     fn set_fill(&mut self, fill: Option<StagedFill>) {
         self.fill = fill;
-    }
-
-    fn set_reference_targets(&mut self, targets: Option<Vec<ObjectRefPatch>>) {
-        self.reference_targets = targets;
     }
 }
 

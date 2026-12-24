@@ -5,8 +5,8 @@ use core::num::NonZeroUsize;
 
 use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::{
-    AttrValue, CharacterSet, Datatype, FormatError, LengthWidth, MessageType, OffsetWidth,
-    VariableLengthType,
+    AttrValue, CharacterSet, CompoundTypeBuilder, Datatype, FormatError, LengthWidth, MessageType,
+    OffsetWidth, RelativeAddress, VariableLengthType,
 };
 use hdf5_pure_data::__private::{self as data, FillPattern, RawReadSpec, WholeReadPlan};
 use hdf5_pure_format::__private::{
@@ -22,7 +22,9 @@ use crate::Error;
 use crate::FileBuilder;
 use crate::file_writer::FileWriter;
 use crate::object_path::ObjectPath;
-use crate::type_builders::{self, DatasetBuilder, DatasetBuilderExt, VlStringElement};
+use crate::type_builders::{
+    self, DatasetBuilder, DatasetBuilderExt, ObjectRefPatch, ObjectRefTarget, VlStringElement,
+};
 
 #[rstest]
 #[case::empty(0, Ok(0))]
@@ -80,6 +82,44 @@ fn a_sequence_setter_preserves_its_base_element_count() {
         builder.data.unwrap().unwrap(),
         vec![2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]
     );
+}
+
+#[rstest]
+#[case::no_patches(vec![], None)]
+#[case::one_patch(
+    vec![ObjectRefPatch {
+        byte_offset: 16,
+        target: ObjectRefTarget::Raw(RelativeAddress::new(0x1234)),
+    }],
+    Some(vec![ObjectRefPatch {
+        byte_offset: 16,
+        target: ObjectRefTarget::Raw(RelativeAddress::new(0x1234)),
+    }]),
+)]
+fn embedded_variable_length_elements_store_reference_targets_only_for_nonempty_patches(
+    #[case] patches: Vec<ObjectRefPatch>,
+    #[case] expected: Option<Vec<ObjectRefPatch>>,
+) {
+    let datatype = CompoundTypeBuilder::new()
+        .field(
+            "text",
+            type_builders::make_vlen_string_type(CharacterSet::Utf8),
+        )
+        .field("reference", type_builders::make_object_reference_type())
+        .build()
+        .unwrap()
+        .into();
+    let mut builder = DatasetBuilder::new("records");
+    builder.with_embedded_vlen_elements(
+        datatype,
+        vec![0; 24],
+        1,
+        &[0],
+        &[VlStringElement::Bytes(b"ab".to_vec())],
+        patches,
+    );
+    assert_eq!(builder.reference_targets, expected);
+    assert_eq!(builder.vl_string_staging.unwrap().patch_offsets, [0]);
 }
 
 #[test]

@@ -1269,10 +1269,8 @@ fn emit_embedded_address_dataset(
             n_elements.get(),
             &vl_offsets,
             &vl_elements,
+            reference_patches,
         );
-        if !reference_patches.is_empty() {
-            db.set_reference_targets(Some(reference_patches));
-        }
     }
     db.with_shape(dims);
     carry_shape_and_pipeline(
