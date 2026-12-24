@@ -129,6 +129,7 @@ impl WriteEngine {
     pub fn commit(&mut self) -> Result<(), Error> {
         self.complete_previous_attempt()
             .inspect_err(|_| self.discard_staged_edits())?;
+        self.remove_recreated_from_discarded_creations();
         if self.staged.is_empty() {
             if self.fsm_dirty {
                 self.finalize_persist()?;

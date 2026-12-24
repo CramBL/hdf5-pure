@@ -44,14 +44,41 @@ fn a_handle_returned_by_a_creation_reads_the_object_after_a_commit(
     let editor = file.clone();
     let (attributes, acquisitions) = session_observer::observe_acquisitions(
         move |acquisition| {
-            if acquisition == 0 {
+            if acquisition == 1 {
                 editor.commit().unwrap();
             }
         },
         || read(&file),
     );
     assert_eq!(attributes.unwrap(), created_attributes());
-    assert_eq!(acquisitions, 1);
+    assert_eq!(acquisitions, 2);
+}
+
+#[rstest]
+#[case::attribute(|group: &Group| group.set_attr("value", AttrValue::I64(3)), 0)]
+#[case::attribute_removal(|group: &Group| group.remove_attr("value"), 0)]
+#[case::creation(|group: &Group| group.create_group("child").map(drop), 1)]
+#[case::deletion(|group: &Group| group.delete("child"), 1)]
+fn an_edit_is_rejected_if_the_creation_is_discarded_just_before_the_staging_acquisition(
+    #[case] edit: fn(&Group) -> Result<(), Error>,
+    #[case] staging_acquisition: usize,
+) {
+    let path = temp::temp_path("discarded-before-staging.h5");
+    let file = open_with_staged_replacements(&path);
+    let group = file.group("group").unwrap();
+
+    let editor = file.clone();
+    let (result, acquisitions) = session_observer::observe_acquisitions(
+        move |acquisition| {
+            if acquisition == staging_acquisition {
+                discard_staged_edits(&editor);
+            }
+        },
+        || edit(&group),
+    );
+    assert_creation_discarded(&result.unwrap_err(), "group");
+    assert_eq!(acquisitions, staging_acquisition + 1);
+    assert!(!file.has_staged_edits());
 }
 
 #[rstest]
@@ -69,6 +96,7 @@ fn iterated_handles_onto_discarded_replacements_return_creation_discarded(
 }
 
 #[rstest]
+#[case::deletion(delete_objects)]
 #[case::discard(discard_staged_edits)]
 #[case::rejected_commit(reject_commit)]
 fn iterated_handles_onto_discarded_replacements_return_creation_discarded_after_a_commit(

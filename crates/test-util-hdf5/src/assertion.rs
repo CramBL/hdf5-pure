@@ -33,6 +33,15 @@ pub fn edit_unsupported(error: Error, reason: &str) {
     assert_eq!(actual, reason);
 }
 
+/// Asserts [`Error::CreationDiscarded`] with the complete expected path.
+#[track_caller]
+pub fn creation_discarded(error: Error, path: &str) {
+    let Error::CreationDiscarded(actual) = error else {
+        panic!("expected CreationDiscarded for {path:?}, got {error:?}");
+    };
+    assert_eq!(actual, path);
+}
+
 /// Asserts [`Error::AppendInPlaceUnsupported`] with the complete expected reason.
 ///
 /// # Panics

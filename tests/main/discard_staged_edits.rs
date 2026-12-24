@@ -184,10 +184,10 @@ fn handles_to_discarded_creations_stay_rejected(#[case] discard: fn(&File)) {
         .unwrap();
 
     discard(&file);
-    assert_creation_discarded(created.shape().unwrap_err(), "created");
-    assert_creation_discarded(created.write(&[2]).unwrap_err(), "created");
-    assert_creation_discarded(group.create_group("child").unwrap_err(), "created_group");
-    assert_creation_discarded(
+    assertion::creation_discarded(created.shape().unwrap_err(), "created");
+    assertion::creation_discarded(created.write(&[2]).unwrap_err(), "created");
+    assertion::creation_discarded(group.create_group("child").unwrap_err(), "created_group");
+    assertion::creation_discarded(
         replacement
             .set_attr("label", AttrValue::I64(1))
             .unwrap_err(),
@@ -201,13 +201,13 @@ fn handles_to_discarded_creations_stay_rejected(#[case] discard: fn(&File)) {
         })
         .unwrap();
     assert_eq!(recreated.shape().unwrap(), [2]);
-    assert_creation_discarded(created.shape().unwrap_err(), "created");
+    assertion::creation_discarded(created.shape().unwrap_err(), "created");
     file.commit().unwrap();
     assert_eq!(recreated.read::<i32>().unwrap(), [3, 4]);
-    assert_creation_discarded(created.read::<i32>().unwrap_err(), "created");
-    assert_creation_discarded(looked_up.read::<i32>().unwrap_err(), "created");
-    assert_creation_discarded(group.attrs().unwrap_err(), "created_group");
-    assert_creation_discarded(replacement.read::<f64>().unwrap_err(), "values");
+    assertion::creation_discarded(created.read::<i32>().unwrap_err(), "created");
+    assertion::creation_discarded(looked_up.read::<i32>().unwrap_err(), "created");
+    assertion::creation_discarded(group.attrs().unwrap_err(), "created_group");
+    assertion::creation_discarded(replacement.read::<f64>().unwrap_err(), "values");
 }
 
 #[rstest]
@@ -316,13 +316,6 @@ fn write_original(path: &Path) {
 fn reject_commit(file: &File) {
     file.root().delete("missing").unwrap();
     assertion::path_not_found(file.commit().unwrap_err(), "missing");
-}
-
-fn assert_creation_discarded(error: Error, expected: &str) {
-    let Error::CreationDiscarded(path) = &error else {
-        panic!("expected CreationDiscarded, got {error:?}");
-    };
-    assert_eq!(path, expected);
 }
 
 const VALUES: [f64; 3] = [1.0, 2.0, 3.0];

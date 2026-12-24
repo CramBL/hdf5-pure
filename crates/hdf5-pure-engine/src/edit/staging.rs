@@ -82,6 +82,14 @@ impl WriteEngine {
         self.refuse_if_claimed(path)?;
         if self.staged.dataset_at(path).is_some() || self.staged.has_group_at(path) {
             self.refuse_mid_batch()?;
+            let discarded = [&self.staged.dataset_at, &self.staged.group_at]
+                .into_iter()
+                .flat_map(BTreeMap::keys)
+                .filter(|creation| creation.starts_with(path));
+            self.discarded_creations
+                .entry(self.staged_generation)
+                .or_default()
+                .extend(discarded.cloned());
             self.staged.discard_creations_at(path);
             // An existing deletion remains pending after its replacement is discarded.
             if self.staged.deletes_cover(path) || !self.path_in_file(path) {
@@ -100,6 +108,16 @@ impl WriteEngine {
         self.staged = StagedEdits::default();
         self.discarded_generations.insert(self.staged_generation);
         self.staged_generation += 1;
+    }
+
+    /// Removes from this generation's discarded creations each path staged again, so that the
+    /// handle of the new creation reads the committed object.
+    pub(super) fn remove_recreated_from_discarded_creations(&mut self) {
+        if let Some(paths) = self.discarded_creations.get_mut(&self.staged_generation) {
+            paths.retain(|path| {
+                self.staged.dataset_at(path).is_none() && !self.staged.has_group_at(path)
+            });
+        }
     }
 
     /// Returns whether any operation is pending for [`commit`](Self::commit).
@@ -168,6 +186,30 @@ impl WriteEngine {
     /// Returns whether the whole staged set of `generation` was discarded.
     pub(crate) fn generation_discarded(&self, generation: u64) -> bool {
         self.discarded_generations.contains(&generation)
+    }
+
+    /// Returns whether the creation staged at `path` in `generation` was discarded.
+    pub(crate) fn creation_discarded(&self, path: &ObjectPathBuf, generation: u64) -> bool {
+        if generation == self.staged_generation {
+            return self.staged_object(path).is_none();
+        }
+        self.generation_discarded(generation)
+            || self
+                .discarded_creations
+                .get(&generation)
+                .is_some_and(|paths| paths.contains(path))
+    }
+
+    /// Rejects a handle at `path` whose creation of the staged generation `birth` was discarded.
+    pub(crate) fn require_creation(
+        &self,
+        path: &ObjectPathBuf,
+        birth: Option<u64>,
+    ) -> Result<(), Error> {
+        if birth.is_some_and(|generation| self.creation_discarded(path, generation)) {
+            return Err(Error::CreationDiscarded(path.to_string()));
+        }
+        Ok(())
     }
 
     /// Returns metadata from the prepared dataset creation visible at `path`.

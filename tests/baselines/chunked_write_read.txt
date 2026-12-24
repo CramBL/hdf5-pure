@@ -5,5 +5,5 @@ currBytes 0
 currBlocks 0
 maxBytes 25334026
 maxBlocks 2097
-totalBytes 34623469
+totalBytes 34623493
 totalBlocks 4564

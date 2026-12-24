@@ -1,4 +1,4 @@
-//! Observes the session acquisitions that reads make on the current thread.
+//! Observes the session acquisitions that reads and `with_engine_mut` make on the current thread.
 
 use std::cell::RefCell;
 

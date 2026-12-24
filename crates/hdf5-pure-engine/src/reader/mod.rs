@@ -1249,6 +1249,8 @@ impl FileInner {
         let Backend::Edit(m) = &self.backend else {
             return Err(Error::ReadOnly);
         };
+        #[cfg(all(test, feature = "fs"))]
+        session_observer::notify_acquisition();
         m.write_with(|engine| {
             self.check_mutable(matches!(change, Change::Relocating))?;
             let root = engine.superblock().root_group_address();
@@ -4110,7 +4112,9 @@ impl Group {
     /// [`Error::NotCommitted`] until the commit,
     /// after which the same handle answers for the group in the file. Deleting
     /// it before the commit discards the creation, and the handle then reports
-    /// [`Error::CreationDiscarded`].
+    /// [`Error::CreationDiscarded`], also after the deletion is committed. The
+    /// handle refers to the group by its path, so if a creation is staged there again
+    /// before that commit, the handle can address the new object.
     ///
     /// A commit that fails before it publishes discards the creation too, and so
     /// does [`File::discard_staged_edits`].
@@ -4179,6 +4183,11 @@ impl Group {
     /// [`create_group`](Self::create_group)'s terms, for the group this creates
     /// and for everything the closure stages under it.
     ///
+    /// If this handle's staged creation is discarded before the call stages its
+    /// edits, as `build` can do, the call stages nothing and returns
+    /// [`Error::CreationDiscarded`]. See [`create_group`](Self::create_group)
+    /// for a second creation at this group's path.
+    ///
     /// ```no_run
     /// # use hdf5_pure_core::AttrValue;
     /// # use hdf5_pure_engine::File;
@@ -4222,7 +4231,9 @@ impl Group {
     /// or an immediate [`append`](Dataset::append)) reports
     /// [`Error::NotCommitted`] until the commit, after which the same handle
     /// reads the dataset in the file. Deleting it before the commit discards the
-    /// creation, and the handle then reports [`Error::CreationDiscarded`].
+    /// creation, and the handle then reports [`Error::CreationDiscarded`], also
+    /// after the deletion is committed. If a creation is staged at the path again
+    /// before that commit, the handle can address the new object.
     ///
     /// A commit that fails before it publishes discards the creation too, and so
     /// does [`File::discard_staged_edits`].
@@ -4258,6 +4269,10 @@ impl Group {
     /// [`FormatError::DatasetVariableLengthDatatypeMismatch`] if `build` stages
     /// [variable-length strings](DatasetBuilder::with_vlen_strings) and then sets a datatype that
     /// does not fit them.
+    ///
+    /// Returns [`Error::CreationDiscarded`] and stages nothing if this handle's staged creation is
+    /// discarded before the dataset is staged, as `build` can do.
+    /// See [`create_group`](Self::create_group) for a second creation at this group's path.
     ///
     /// # Examples
     ///
@@ -4315,7 +4330,9 @@ impl Group {
     /// children, since there is no link in the file to unlink. Where
     /// the deletion was part of a replacement, the plain deletion of the file's
     /// own object is what remains. A handle onto the discarded creation reports
-    /// [`Error::CreationDiscarded`] from then on.
+    /// [`Error::CreationDiscarded`], also after the next commit. If a creation is
+    /// staged at the path again before that commit, the handle can address the
+    /// new object.
     ///
     /// Deleting a group carries its whole subtree away, but only a commit that
     /// builds that group *again* can put anything back under it: staging a
@@ -4394,7 +4411,8 @@ impl Group {
     ///
     /// # Errors
     ///
-    /// Returns what [`child_edit_path`](Self::child_edit_path) returns for `path`, and whatever
+    /// Returns what [`child_edit_path`](Self::child_edit_path) returns for `path`,
+    /// [`Error::CreationDiscarded`] if this handle's staged creation was discarded, and whatever
     /// `f` returns.
     fn with_child_session<R>(
         &self,
@@ -4402,42 +4420,49 @@ impl Group {
         f: impl FnOnce(&mut WriteEngine, &ObjectPathBuf) -> Result<R, Error>,
     ) -> Result<R, Error> {
         let child = self.child_edit_path(path)?;
-        self.file
-            .with_engine_mut(Change::Relocating, |session| f(session, &child))
+        self.with_session_mut(|session| f(session, &child))
     }
 
-    /// Refuse an edit staged *through* a handle whose own staged creation has
-    /// been withdrawn.
-    ///
-    /// Every read through such a handle already reports it: they resolve the
-    /// path, and [`ReadSection::locate_staged`] is where that is decided. The
-    /// staging calls resolve nothing — they address the file by path — so this
-    /// is where they ask the same question, and without it an edit staged
-    /// through a withdrawn group would land under whatever the file holds at its
-    /// path.
-    ///
-    /// Costs nothing for a handle opened onto an object in the file: those carry
-    /// no birth generation, so the session is never locked to answer.
+    /// Rejects a discarded handle before a user closure runs, ahead of the check in
+    /// [`with_session_mut`](Self::with_session_mut).
     fn refuse_if_discarded(&self) -> Result<(), Error> {
-        let Some(path) = self.path.as_ref().filter(|_| self.staged_birth.is_some()) else {
+        if self.staged_birth.is_none() {
             return Ok(());
-        };
-        match self
-            .file
-            .with_read_section(|section| section.staged_standing(path, self.staged_birth))
-        {
-            Standing::Discarded => Err(Error::CreationDiscarded(path.to_string())),
-            Standing::Live | Standing::Pending => Ok(()),
+        }
+        self.file.with_read_section(|section| {
+            section
+                .engine()
+                .map_or(Ok(()), |engine| self.require_creation(engine))
+        })
+    }
+
+    /// Rejects this handle if its staged creation was discarded.
+    fn require_creation(&self, session: &WriteEngine) -> Result<(), Error> {
+        match &self.path {
+            Some(path) => session.require_creation(path, self.staged_birth),
+            None => Ok(()),
         }
     }
 
+    /// Runs `f` with the writable session, after [`require_creation`](Self::require_creation)
+    /// under the same lock.
+    fn with_session_mut<R>(
+        &self,
+        f: impl FnOnce(&mut WriteEngine) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        self.file.with_engine_mut(Change::Relocating, |session| {
+            self.require_creation(session)?;
+            f(session)
+        })
+    }
+
     /// Returns the root-relative path of the child `path` identifies, checked as the target of a
-    /// staged edit, *without* taking the session lock.
+    /// staged edit.
     ///
     /// Paired with [`apply_staged`](Self::apply_staged): the checks run first so
     /// a read-only or sealed file is reported before any user closure runs, the
-    /// closure then runs unlocked, and the lock is taken only to record what it
-    /// built (issue #200).
+    /// closure then runs unlocked, and `apply_staged` takes the lock to record what
+    /// it built (issue #200).
     ///
     /// # Errors
     ///
@@ -4464,11 +4489,10 @@ impl Group {
     /// Records already-built edits on the writable session and returns their staged generation,
     /// holding the lock only for the duration of the replay.
     ///
-    /// The file is re-checked here because the closure that produced `ops` ran
-    /// unlocked and could have closed the file in the meantime; staging into a
-    /// sealed file would otherwise be silently accepted and then dropped.
+    /// The file and this handle's creation are checked here because the closure that produced
+    /// `ops` ran unlocked and could have closed the file or discarded the creation.
     fn apply_staged(&self, ops: Vec<StagedOp>) -> Result<u64, Error> {
-        self.file.with_engine_mut(Change::Relocating, |session| {
+        self.with_session_mut(|session| {
             // All or nothing: one call can carry a whole subtree, and each op is
             // validated as it is staged, so a refusal partway must not leave the
             // ops before it recorded.
@@ -4484,16 +4508,14 @@ impl Group {
     /// Run `f` with the writable session and this group's *own* root-relative
     /// path (for attribute edits, which act on the group itself rather than a
     /// child). Returns [`Error::ReadOnly`] if the file is read-only or this
-    /// group has no resolvable path, and [`Error::FileClosed`] once the file is
-    /// sealed.
+    /// group has no resolvable path, [`Error::CreationDiscarded`] if its staged
+    /// creation was discarded, and [`Error::FileClosed`] once the file is sealed.
     fn with_own_session<R>(
         &self,
         f: impl FnOnce(&mut WriteEngine, &ObjectPathBuf) -> Result<R, Error>,
     ) -> Result<R, Error> {
-        self.refuse_if_discarded()?;
-        let path = self.path.clone().ok_or(Error::ReadOnly)?;
-        self.file
-            .with_engine_mut(Change::Relocating, |session| f(session, &path))
+        let path = self.path.as_ref().ok_or(Error::ReadOnly)?;
+        self.with_session_mut(|session| f(session, path))
     }
 
     fn member_names(
@@ -5754,6 +5776,10 @@ impl Dataset {
     /// resolving the dataset or checking for conflicting staged edits. [`File::commit`] reports
     /// unsupported storage geometry or growth beyond the maximum first dimension.
     ///
+    /// Returns [`Error::CreationDiscarded`] and stages nothing if this dataset's staged creation
+    /// is discarded before the elements are staged, as `build` can do.
+    /// [`Group::create_dataset`] covers a second creation at the same path.
+    ///
     /// # Examples
     ///
     /// ```
@@ -5799,6 +5825,10 @@ impl Dataset {
     /// if growing the partial tail requires lossy re-encoding that `options` rejects.
     /// Propagates errors from resolving the dataset or checking for conflicting staged edits.
     /// [`File::commit`] reports unsupported dataset geometry, datatypes, or filter pipelines.
+    ///
+    /// Returns [`Error::CreationDiscarded`] and stages nothing if this dataset's staged creation
+    /// is discarded before the elements are staged, as `build` can do.
+    /// [`Group::create_dataset`] covers a second creation at the same path.
     pub fn append_staged_with_options(
         &mut self,
         options: AppendOptions,
@@ -5824,8 +5854,10 @@ impl Dataset {
         if let Some(error) = builder.take_error() {
             return Err(error.into());
         }
+        let birth = self.staged_birth;
+        // Decided under the session lock, since `build` can commit the creation.
         self.with_session_mut(|session, path| {
-            if pending {
+            if birth == Some(session.staged_generation()) {
                 session.stage_dataset_append_pending(path, builder)
             } else {
                 session.stage_dataset_append(path, builder)
@@ -5918,18 +5950,19 @@ the same commit to replace it",
         Ok(())
     }
 
-    /// Run `f` with the writable session and this dataset's path, then refresh
-    /// the cached header so a later read on this handle reflects any immediate
-    /// change (e.g. an append's new dimension). Returns [`Error::ReadOnly`] if
-    /// the file is read-only or the handle has no resolvable path (reached by
-    /// object reference).
+    /// Runs `f` with the writable session and this dataset's path, after checking this handle's
+    /// creation under the same lock. Returns [`Error::ReadOnly`] if the file is read-only or the
+    /// handle has no resolvable path (reached by object reference), and
+    /// [`Error::CreationDiscarded`] if this handle's staged creation was discarded.
     fn with_session_mut<R>(
         &mut self,
         f: impl FnOnce(&mut WriteEngine, &ObjectPathBuf) -> Result<R, Error>,
     ) -> Result<R, Error> {
-        let path = self.path.clone().ok_or(Error::ReadOnly)?;
-        self.file
-            .with_engine_mut(Change::Relocating, |session| f(session, &path))
+        let path = self.path.as_ref().ok_or(Error::ReadOnly)?;
+        self.file.with_engine_mut(Change::Relocating, |session| {
+            session.require_creation(path, self.staged_birth)?;
+            f(session, path)
+        })
     }
 
     /// The effective raw chunk-cache configuration for this dataset.

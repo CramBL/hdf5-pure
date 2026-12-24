@@ -639,25 +639,25 @@ pub struct WriteEngine {
     /// How many times the staged set has left this session, consumed by a commit
     /// or discarded.
     ///
-    /// It is what tells a handle born onto a staged creation
-    /// ([`staged_generation`](Self::staged_generation)) which of two things has
-    /// happened since: the object it names was published, so it addresses the
-    /// file now — or the staging was withdrawn under it, and it names nothing.
-    /// Both leave the staged set without an entry at its path, and reading them
-    /// the same way is what let such a handle silently retarget onto whatever
-    /// the file held at that path.
+    /// A handle onto a staged creation records the
+    /// [staged generation](Self::staged_generation) it was made in. In a later
+    /// generation the handle addresses the committed object, unless
+    /// [`creation_discarded`](Self::creation_discarded) returns `true` for it.
     ///
     /// Every [`commit`](Self::commit) advances it. A commit that fails before
     /// its publish discards the staged set, and so does
     /// [`discard_staged_edits`](Self::discard_staged_edits): both also record the
     /// generation they end in `discarded_generations`.
     staged_generation: u64,
-    /// The generations whose staged set a commit that failed before its publish, or a discard,
-    /// dropped.
+    /// The generations whose whole staged set was discarded, by a commit that failed before its
+    /// publish or by [`discard_staged_edits`](Self::discard_staged_edits).
     ///
-    /// A handle born in one of them names nothing, where a handle born in any
-    /// other earlier generation addresses the file.
+    /// A handle born in one of them returns [`Error::CreationDiscarded`]. A handle born in any
+    /// other earlier generation addresses the file, unless `discarded_creations` lists its path
+    /// under that generation.
     discarded_generations: BTreeSet<u64>,
+    /// The paths of the creations that [`delete`](Self::delete) discarded, by staged generation.
+    discarded_creations: BTreeMap<u64, BTreeSet<ObjectPathBuf>>,
     /// Superblock status flags this session raised on the file and holds for its
     /// lifetime — the SWMR pair, or the page buffer's crash mark — or `0` when it
     /// holds none.
@@ -1480,6 +1480,7 @@ impl WriteEngine {
             staging_batch: false,
             staged_generation: 0,
             discarded_generations: BTreeSet::new(),
+            discarded_creations: BTreeMap::new(),
             held_status_flags: SuperblockStatusFlags::new(),
             object_changes: 0,
             sync_policy: SyncPolicy::Always,
