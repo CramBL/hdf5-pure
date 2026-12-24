@@ -262,7 +262,7 @@ fn verbatim_preparation_checks_stored_dimension_widths(
             error,
             FormatError::ValueTooLargeForRepresentation {
                 value: dimension,
-                target: "u32"
+                target: "32 bits"
             }
         );
     } else {

@@ -571,7 +571,7 @@ fn version_one_compound_construction_rejects_an_unrepresentable_member_count() {
         .unwrap_err(),
         FormatError::ValueTooLargeForRepresentation {
             value: u64::from(u16::MAX) + 1,
-            target: "u16"
+            target: "16 bits"
         },
     );
 }

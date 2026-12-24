@@ -329,7 +329,7 @@ fn compound_type_builder_rejects_offset_overflow_past_u32() {
         err,
         FormatError::ValueTooLargeForRepresentation {
             value: u64::from(u32::MAX) + 1,
-            target: "u32",
+            target: "32 bits",
         }
     );
 }

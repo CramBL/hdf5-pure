@@ -129,7 +129,7 @@ pub fn encode_attr_value(value: &AttrValue) -> Result<EncodedAttrValue, FormatEr
         }
         _ => {
             return Err(FormatError::Internal(
-                "unsupported attribute value variant".into(),
+                "unsupported kind of attribute value".into(),
             ));
         }
     })

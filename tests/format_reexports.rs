@@ -456,7 +456,7 @@ fn existing_error_signatures_and_shapes_compile() {
     };
     assert_eq!(
         invalid.to_string(),
-        "region dimension 0 has invalid range 5..3"
+        "region dimension 0 has an invalid range that starts at 5 and ends before 3"
     );
 }
 

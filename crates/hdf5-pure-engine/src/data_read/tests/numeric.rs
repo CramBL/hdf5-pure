@@ -229,7 +229,7 @@ fn rejects_nonnumeric_element_conversion(#[case] raw: &[u8]) {
         &datatype,
         FormatError::TypeMismatch {
             expected: "numeric",
-            actual: "String"
+            actual: "string"
         }
     );
 }

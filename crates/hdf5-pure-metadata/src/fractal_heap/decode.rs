@@ -267,7 +267,7 @@ impl<'h> HeapObjectState<'h> {
             for value in [reference.range().length(), reference.decoded_size()] {
                 isize::try_from(value).map_err(|_error| FormatError::ValueTooLargeForPlatform {
                     value,
-                    target: "isize",
+                    target: "a single allocation",
                 })?;
             }
         }

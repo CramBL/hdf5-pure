@@ -321,7 +321,7 @@ fn assert_format_error(error: Error, expected: FormatError) {
 fn width_error() -> FormatError {
     FormatError::ValueTooLargeForRepresentation {
         value: u64::from(u32::MAX) + 1,
-        target: "u32",
+        target: "32 bits",
     }
 }
 

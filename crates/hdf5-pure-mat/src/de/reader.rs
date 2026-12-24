@@ -1050,7 +1050,7 @@ mod tests {
         assert_eq!(
             message,
             "malformed enum instance: cannot read required dataset \"ValueNames\": \
-             HDF5 format error: path not found: ValueNames"
+             HDF5 format error: path not found: \"ValueNames\""
         );
     }
 

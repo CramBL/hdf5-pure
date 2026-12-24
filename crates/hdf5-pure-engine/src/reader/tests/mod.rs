@@ -861,10 +861,10 @@ fn reading_never_moves_the_file_on() {
             "plain: all Ok([7, 8, 9])",
             "plain: rows Ok([8, 9])",
             "plain: raw rows Ok([7, 0, 0, 0])",
-            "g/nested: error HDF5 format error: path not found: g/nested",
-            "many_attrs: error HDF5 format error: path not found: many_attrs",
-            "missing: error HDF5 format error: path not found: missing",
-            "g/missing: error HDF5 format error: path not found: g/missing",
+            "g/nested: error HDF5 format error: path not found: \"g/nested\"",
+            "many_attrs: error HDF5 format error: path not found: \"many_attrs\"",
+            "missing: error HDF5 format error: path not found: \"missing\"",
+            "g/missing: error HDF5 format error: path not found: \"g/missing\"",
             "plain/nope: error not a group: \"plain\"",
         ]
     );

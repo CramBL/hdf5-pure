@@ -381,7 +381,7 @@ impl<T: H5CompoundField, const N: usize> H5CompoundField for [T; N] {
             .checked_mul(N)
             .ok_or_else(|| FormatError::ValueTooLargeForPlatform {
                 value: (element_size as u64).saturating_mul(N as u64),
-                target: "usize",
+                target: "the address space",
             })
     }
 
@@ -393,7 +393,7 @@ impl<T: H5CompoundField, const N: usize> H5CompoundField for [T; N] {
                 .checked_mul(N)
                 .ok_or_else(|| FormatError::ValueTooLargeForPlatform {
                     value: (element_size as u64).saturating_mul(N as u64),
-                    target: "usize",
+                    target: "the address space",
                 })?;
         if output.len() != total_size {
             return Err(FormatError::DataSizeMismatch {
@@ -449,7 +449,7 @@ macro_rules! impl_compound_tuple {
                 let size = u32::try_from(offset).map_err(|_error| {
                     FormatError::ValueTooLargeForRepresentation {
                         value: offset,
-                        target: "u32",
+                        target: "32 bits",
                     }
                 })?;
                 let size = NonZeroU32::new(size).ok_or(FormatError::InvalidCompoundSize)?;
@@ -473,7 +473,7 @@ macro_rules! impl_compound_tuple {
                         let size = field_byte_size::<$type>(stringify!($index))?;
                         total = total.checked_add(size).ok_or(FormatError::ValueTooLargeForPlatform {
                             value: (total as u64).saturating_add(size as u64),
-                            target: "usize",
+                            target: "the address space",
                         })?;
                         size
                     },
@@ -530,7 +530,7 @@ macro_rules! impl_compound_tuple {
                     let size = field_byte_size::<$type>(stringify!($index))?;
                     total = total.checked_add(size).ok_or(FormatError::ValueTooLargeForPlatform {
                         value: (total as u64).saturating_add(size as u64),
-                        target: "usize",
+                        target: "the address space",
                     })?;
                 )+
                 Ok(total)
@@ -643,7 +643,7 @@ fn decode_ordered<const N: usize>(
 fn size_to_usize(size: u32) -> Result<usize, FormatError> {
     usize::try_from(size).map_err(|_error| FormatError::ValueTooLargeForPlatform {
         value: u64::from(size),
-        target: "usize",
+        target: "the address space",
     })
 }
 
@@ -724,7 +724,7 @@ fn decode_tuple_field<T: H5CompoundField>(
 fn array_len<const N: usize>() -> Result<NonZeroU32, FormatError> {
     let len = u32::try_from(N).map_err(|_error| FormatError::ValueTooLargeForRepresentation {
         value: u64::try_from(N).unwrap_or(u64::MAX),
-        target: "u32",
+        target: "32 bits",
     })?;
     NonZeroU32::new(len).ok_or(FormatError::ZeroSizedDatatype { class: ARRAY_CLASS })
 }

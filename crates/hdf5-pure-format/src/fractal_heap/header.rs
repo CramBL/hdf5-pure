@@ -748,7 +748,8 @@ impl FractalHeapHeaderFrame {
         lengths: LengthWidth,
         filter_encoded_len: u16,
     ) -> Result<Self, FormatError> {
-        let overflow = || FormatError::Internal("fractal heap header length exceeds u64".into());
+        let overflow =
+            || FormatError::Internal("fractal heap header length exceeds 64 bits".into());
         let length_fields_len = FRACTAL_HEAP_HEADER_LENGTH_FIELDS
             .checked_mul(u64::from(lengths.get()))
             .ok_or_else(overflow)?;

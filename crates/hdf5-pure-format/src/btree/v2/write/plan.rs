@@ -254,7 +254,7 @@ impl BTreeV2Plan {
             .total_records
             .checked_mul(u64::from(self.record_size.get()))
             .ok_or_else(|| {
-                FormatError::Internal("planned record buffer length exceeds u64::MAX".into())
+                FormatError::Internal("planned record buffer length exceeds 64 bits".into())
             })?;
         if records.len().to_u64() != expected {
             return Err(FormatError::Internal(

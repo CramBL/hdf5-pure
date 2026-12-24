@@ -112,7 +112,7 @@ impl Narrow for NonZeroU32 {
 /// diagnostic beyond the value and the target's name. Any other target, such as the `u16` size of
 /// an object header message, goes through [`Narrow::narrow_or_else`] with the caller's error.
 pub trait NarrowTarget {
-    /// The target's name in overflow diagnostics, `"usize"` for both [`usize`] and
+    /// The target's name in overflow diagnostics, `"the address space"` for both [`usize`] and
     /// [`NonZeroUsize`].
     const NAME: &'static str;
 
@@ -124,7 +124,7 @@ pub trait NarrowTarget {
 }
 
 impl NarrowTarget for usize {
-    const NAME: &'static str = "usize";
+    const NAME: &'static str = "the address space";
 
     fn overflow(value: u64) -> FormatError {
         FormatError::ValueTooLargeForPlatform {
@@ -135,7 +135,7 @@ impl NarrowTarget for usize {
 }
 
 impl NarrowTarget for u32 {
-    const NAME: &'static str = "u32";
+    const NAME: &'static str = "32 bits";
 
     fn overflow(value: u64) -> FormatError {
         FormatError::ValueTooLargeForRepresentation {
@@ -146,7 +146,7 @@ impl NarrowTarget for u32 {
 }
 
 impl NarrowTarget for NonZeroUsize {
-    const NAME: &'static str = "usize";
+    const NAME: &'static str = "the address space";
 
     fn overflow(value: u64) -> FormatError {
         FormatError::ValueTooLargeForPlatform {
@@ -203,7 +203,7 @@ mod tests {
             panic!("expected ValueTooLargeForRepresentation, got {err:?}");
         };
         assert_eq!(value, original);
-        assert_eq!(target, "u32");
+        assert_eq!(target, "32 bits");
     }
 
     #[test]
@@ -274,7 +274,7 @@ mod tests {
                 big.to_usize().unwrap_err(),
                 FormatError::ValueTooLargeForPlatform {
                     value: big,
-                    target: "usize",
+                    target: "the address space",
                 }
             );
         }

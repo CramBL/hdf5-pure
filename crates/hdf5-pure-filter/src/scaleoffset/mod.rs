@@ -342,7 +342,7 @@ impl Parms {
     fn parse(cd: &[u32]) -> Result<Parms, Error> {
         if cd.len() < CORE_NPARMS {
             return Err(Error::ScaleOffset(
-                "scaleoffset: too few cd_values".to_string(),
+                "scaleoffset: too few filter parameters".to_string(),
             ));
         }
         let class = cd[PARM_CLASS];
@@ -496,13 +496,13 @@ pub(crate) fn decompress<'a>(
     let minbits = u32::from_le_bytes([input[0], input[1], input[2], input[3]]);
     if minbits > full_bits {
         return Err(Error::ScaleOffset(
-            "scaleoffset: minbits exceeds datatype size".to_string(),
+            "scaleoffset: minimum bit width exceeds the datatype size".to_string(),
         ));
     }
     let minval_size = (input[4] as usize).min(8);
     if input.len() < 5 + minval_size {
         return Err(Error::ScaleOffset(
-            "scaleoffset: chunk too short for minval".to_string(),
+            "scaleoffset: chunk too short for the minimum value".to_string(),
         ));
     }
     let mut minval_bytes = [0u8; 8];
@@ -606,12 +606,12 @@ pub(crate) fn compress<'a>(
     // skip has to come above it.
     if p.class == CLS_INTEGER && p.scale_type != SO_INT {
         return Err(Error::ScaleOffset(
-            "scaleoffset: integer class requires integer scale type".to_string(),
+            "scaleoffset: fixed-point class requires integer scale type".to_string(),
         ));
     }
     if p.class == CLS_FLOAT && p.scale_type != SO_FLOAT_DSCALE {
         return Err(Error::ScaleOffset(
-            "scaleoffset: float class requires D-scale scale type".to_string(),
+            "scaleoffset: floating-point class requires D-scale scale type".to_string(),
         ));
     }
 
@@ -625,7 +625,7 @@ pub(crate) fn compress<'a>(
     let expected = to_usize(p.nelmts as u64 * p.size as u64)?;
     if input.len() != expected {
         return Err(Error::ScaleOffset(
-            "scaleoffset: chunk size does not match nelmts * datatype size".to_string(),
+            "scaleoffset: chunk size does not match element count times datatype size".to_string(),
         ));
     }
     if p.nelmts == 0 {
@@ -1413,7 +1413,7 @@ fn read_fill_bits(cd: &[u32], size: usize) -> Result<u64, Error> {
     let entries = size.div_ceil(4);
     if cd.len() < PARM_FILVAL + entries {
         return Err(Error::ScaleOffset(
-            "scaleoffset: cd_values missing fill value".to_string(),
+            "scaleoffset: filter parameters have no fill value".to_string(),
         ));
     }
     let mut bytes = [0u8; 8];
@@ -1525,7 +1525,7 @@ fn round_half_away_f32(x: f32) -> i64 {
 fn to_usize(value: u64) -> Result<usize, Error> {
     usize::try_from(value).map_err(|_conversion| Error::ScaleOffsetValueTooLargeForPlatform {
         value,
-        target: "usize",
+        target: "the address space",
     })
 }
 

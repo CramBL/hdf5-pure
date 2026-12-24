@@ -452,11 +452,11 @@ impl fmt::Display for FilterPipelineError {
                 maximum,
             } => write!(
                 f,
-                "filter pipeline {field:?} is {value}, above maximum {maximum}"
+                "filter pipeline {field} is {value}, above maximum {maximum}"
             ),
             Self::Format(error) => fmt::Display::fmt(error, f),
             Self::InvalidName { filter_id, reason } => {
-                write!(f, "invalid name for filter {filter_id}: {reason:?}")
+                write!(f, "invalid name for filter {filter_id}: {reason}")
             }
         }
     }

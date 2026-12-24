@@ -1494,7 +1494,7 @@ mod tests {
     #[case::end_overflow(1, usize::MAX, if usize::BITS == 64 {
         FormatError::OffsetOverflow { offset: 1, length: u64::MAX }
     } else {
-        FormatError::ValueTooLargeForPlatform { value: 0x1_0000_0000, target: "usize" }
+        FormatError::ValueTooLargeForPlatform { value: 0x1_0000_0000, target: "the address space" }
     })]
     fn slice_errors_preserve_conversion_precedence_and_position(
         #[case] position: usize,

@@ -197,7 +197,7 @@ fn array_type_validates_rank_extents_and_fixed_size_overflow() {
         ArrayType::new(base.clone(), vec![1; 256]).unwrap_err(),
         FormatError::ValueTooLargeForRepresentation {
             value: 256,
-            target: "u8",
+            target: "8 bits",
         }
     );
     assert_eq!(

@@ -467,7 +467,7 @@ fn datatype_enum_parser_checks_wide_value_bounds_before_copying() {
     } else {
         FormatError::ValueTooLargeForPlatform {
             value: end,
-            target: "usize",
+            target: "the address space",
         }
     };
     assert_eq!(DatatypeMessage::parse(&bytes).unwrap_err(), expected);
@@ -544,7 +544,7 @@ fn datatype_enum_construction_rejects_unencodable_member_counts() {
         .unwrap_err(),
         FormatError::ValueTooLargeForRepresentation {
             value: u64::try_from(count).unwrap(),
-            target: "u16"
+            target: "16 bits"
         }
     );
 }

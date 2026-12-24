@@ -42,7 +42,7 @@ fn fixed_ascii_width_rejects_width_exceeding_u32_max() {
         FixedAsciiWidth::<OVERFLOW>::parse().unwrap_err(),
         FormatError::ValueTooLargeForRepresentation {
             value: OVERFLOW as u64,
-            target: "u32",
+            target: "32 bits",
         }
     );
 }

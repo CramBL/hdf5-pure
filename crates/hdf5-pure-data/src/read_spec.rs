@@ -456,7 +456,7 @@ mod tests {
             spec.byte_len(),
             Err(FormatError::ValueTooLargeForPlatform {
                 value: expected,
-                target: "usize"
+                target: "the address space"
             }),
         );
         #[cfg(target_pointer_width = "64")]

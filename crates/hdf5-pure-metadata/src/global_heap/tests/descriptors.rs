@@ -124,11 +124,11 @@ fn descriptor_resolution_preserves_nonempty_zero_address_interpretation(
 #[case::missing(0, IndexFailure::Missing)]
 #[case::above_member_field(
     u32::from(u16::MAX) + 1,
-    IndexFailure::Wide("global heap object index 65536 does not fit u16")
+    IndexFailure::Wide("global heap object index 65536 does not fit 16 bits")
 )]
 #[case::full_wire_index(
     u32::MAX,
-    IndexFailure::Wide("global heap object index 4294967295 does not fit u16")
+    IndexFailure::Wide("global heap object index 4294967295 does not fit 16 bits")
 )]
 fn descriptor_resolution_rejects_invalid_member_indices(
     #[case] index: u32,
@@ -171,7 +171,9 @@ fn descriptor_resolution_reports_undefined_before_resolution_or_index_narrowing(
         .into_value();
     assert_eq!(
         GlobalHeapReference::resolve(descriptor, address_map(512)).unwrap_err(),
-        FormatError::VlDataError("non-empty VL element has an undefined heap address".into())
+        FormatError::VlDataError(
+            "non-empty variable-length element has an undefined heap address".into()
+        )
     );
 }
 

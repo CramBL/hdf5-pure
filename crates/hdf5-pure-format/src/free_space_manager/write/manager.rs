@@ -220,7 +220,7 @@ pub(super) fn slice_len(value: u64, width: LengthWidth) -> Result<usize, FormatE
     if len > isize::MAX.cast_unsigned() {
         return Err(FormatError::ValueTooLargeForPlatform {
             value,
-            target: "slice length",
+            target: "a single allocation",
         });
     }
     Ok(len)

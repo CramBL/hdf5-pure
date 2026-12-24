@@ -118,7 +118,7 @@ impl<'a> SectionInfo<'a> {
         let view = FreeSpaceManagerSectionListView::decode_frame(list, context)?;
         let start = context.prefix_len();
         let without_checksum = list.get(..start + view.records().len()).ok_or_else(|| {
-            FormatError::Internal("a parsed section list exceeds its input slice".into())
+            FormatError::Internal("a parsed section list exceeds its input".into())
         })?;
         Ok(Self {
             cursor: bytes::ByteCursor::with_position(without_checksum, start)?,

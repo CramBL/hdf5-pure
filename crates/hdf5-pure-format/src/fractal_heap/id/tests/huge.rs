@@ -133,7 +133,7 @@ fn a_published_spec_huge_key_requires_its_full_length_field() {
 
 #[rstest]
 #[case::spec(HugeIndirectKeyEncoding::PublishedSpec, Ok(5))]
-#[case::libhdf5(HugeIndirectKeyEncoding::Libhdf5, Err(FormatError::ValueTooLargeForRepresentation { value: 0x1_0005, target: "huge-object tracker key" }))]
+#[case::libhdf5(HugeIndirectKeyEncoding::Libhdf5, Err(FormatError::ValueTooLargeForRepresentation { value: 0x1_0005, target: "the huge-object tracker key" }))]
 fn indirect_huge_keys_never_truncate_to_the_tracker_width(
     #[case] encoding: HugeIndirectKeyEncoding,
     #[case] expected: Result<u64, FormatError>,

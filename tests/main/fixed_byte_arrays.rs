@@ -139,10 +139,10 @@ fn assert_type_mismatch(error: Error, datatype: &Datatype) {
     assert_eq!(
         actual,
         match datatype {
-            Datatype::Array(_) => "Array",
-            Datatype::String(_) => "String",
-            Datatype::Opaque(_) => "Opaque",
-            _ => "FixedPoint",
+            Datatype::Array(_) => "array",
+            Datatype::String(_) => "string",
+            Datatype::Opaque(_) => "opaque",
+            _ => "fixed-point",
         }
     );
 }
@@ -170,7 +170,7 @@ const ARRAY_CLASS: u8 = 10;
 #[case::zero_width(&[[]], FormatError::ZeroSizedDatatype { class: ARRAY_CLASS })]
 #[cfg_attr(target_pointer_width = "64", case::width_overflow(
     OVERFLOW_ELEMENTS,
-    FormatError::ValueTooLargeForRepresentation { value: OVERFLOW_WIDTH as u64, target: "u32" }
+    FormatError::ValueTooLargeForRepresentation { value: OVERFLOW_WIDTH as u64, target: "32 bits" }
 ))]
 fn invalid_byte_array_appends_preserve_target_state<const N: usize>(
     #[case] values: &[[u8; N]],

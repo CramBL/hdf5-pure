@@ -202,7 +202,7 @@ impl ChunkElementEncoding {
     pub fn filtered(offsets: OffsetWidth, chunk_size_len: u8) -> Result<Self, FormatError> {
         if !(1..=MAX_CHUNK_SIZE_LEN).contains(&chunk_size_len) {
             return Err(FormatError::InvalidChunkGeometry(
-                "filtered chunk size field width must be in 1..=8 bytes",
+                "filtered chunk size field width must be 1 to 8 bytes",
             ));
         }
         Ok(Self {

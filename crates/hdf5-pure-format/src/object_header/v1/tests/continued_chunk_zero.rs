@@ -313,7 +313,7 @@ fn continued_chunk_zero_rejects_total_message_count_overflow() {
             .unwrap_err(),
         FormatError::ValueTooLargeForRepresentation {
             value: u64::from(u16::MAX) + 1,
-            target: "version 1 object header message count",
+            target: "the version 1 object header message count",
         }
     );
 }

@@ -76,8 +76,8 @@ fn raw_payload_views_retain_storage_and_exclude_headers_and_trailing_bytes(
 
 #[rstest]
 #[case::short_header(&[8, 0, 0, 0], "scaleoffset: chunk shorter than header")]
-#[case::width_before_minval(&[9, 0, 0, 0, 8], "scaleoffset: minbits exceeds datatype size")]
-#[case::short_minval(&[8, 0, 0, 0, 8], "scaleoffset: chunk too short for minval")]
+#[case::width_before_minval(&[9, 0, 0, 0, 8], "scaleoffset: minimum bit width exceeds the datatype size")]
+#[case::short_minval(&[8, 0, 0, 0, 8], "scaleoffset: chunk too short for the minimum value")]
 #[case::short_raw_header(&[8, 0, 0, 0, 0], "scaleoffset: chunk too short for raw payload")]
 #[case::short_raw_payload(&[8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7], "scaleoffset: chunk too short for raw payload")]
 fn raw_payload_views_preserve_header_error_order(

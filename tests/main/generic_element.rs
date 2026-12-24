@@ -233,7 +233,7 @@ fn element_datatype_rejects_unrepresentable_width(#[case] result: Result<Datatyp
         result.unwrap_err(),
         FormatError::ValueTooLargeForRepresentation {
             value: u64::from(u32::MAX) + 1,
-            target: "u32",
+            target: "32 bits",
         }
     );
 }

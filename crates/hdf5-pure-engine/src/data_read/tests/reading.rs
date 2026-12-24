@@ -199,7 +199,7 @@ fn type_mismatch_f64_on_string() {
         err,
         FormatError::TypeMismatch {
             expected: "numeric",
-            actual: "String"
+            actual: "string"
         }
     );
 }
@@ -265,8 +265,8 @@ fn string_type_mismatch_on_read_as_strings() {
     assert_eq!(
         err,
         FormatError::TypeMismatch {
-            expected: "String",
-            actual: "FixedPoint"
+            expected: "string",
+            actual: "fixed-point"
         }
     );
 }
@@ -646,7 +646,7 @@ fn oversized_compact_contiguous_and_unallocated_reads_return_size_and_allocation
     {
         let expected_narrow = FormatError::ValueTooLargeForPlatform {
             value: 16_777_220_000,
-            target: "usize",
+            target: "the address space",
         };
         assert_eq!(
             data_read::read_raw_data_full(stored, spec, TEST_WIDTHS),

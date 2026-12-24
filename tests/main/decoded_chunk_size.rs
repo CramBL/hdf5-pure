@@ -222,13 +222,13 @@ fn damaged_datatype_size_field_in_chunked_fixture_is_rejected(
             panic!("expected ValueTooLargeForPlatform on 32-bit whole read, got {whole:?}");
         };
         assert_eq!(value, declared_total_bytes);
-        assert_eq!(target, "usize");
+        assert_eq!(target, "the address space");
 
         let declared_region_bytes = region_count * damaged_element_size;
         let expected_region_target = if declared_region_bytes > u64::from(u32::MAX) {
-            "usize"
+            "the address space"
         } else {
-            "isize"
+            "a single allocation"
         };
         for result in [
             dataset.read_raw_region((0..region_count,)),

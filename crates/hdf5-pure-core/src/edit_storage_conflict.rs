@@ -35,14 +35,14 @@ impl fmt::Display for EditStorageConflict {
         match self {
             Self::Bounds { range, end } => write!(
                 f,
-                "range {}..{} extends past {}",
+                "range {} to {} extends past {}",
                 range.start().get(),
                 range.end().get(),
                 end.get()
             ),
             Self::Overlap { first, second } => write!(
                 f,
-                "ranges {}..{} and {}..{} overlap",
+                "ranges {} to {} and {} to {} overlap",
                 first.start().get(),
                 first.end().get(),
                 second.start().get(),

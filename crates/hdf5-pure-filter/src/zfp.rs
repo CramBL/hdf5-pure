@@ -127,13 +127,12 @@ impl ResolvedZfpSettings {
         chunk_dims: &[u64],
         element_type: Option<ZfpElementType>,
     ) -> Result<Self, Error> {
-        let rate = zfp_header::zfp_rate_from_cd_values(cd_values)
-            .ok_or_else(|| Error::ZfpFilter("ZFP: invalid or non-rate cd_values".into()))?;
+        let rate = zfp_header::zfp_rate_from_cd_values(cd_values).ok_or_else(|| {
+            Error::ZfpFilter("ZFP: filter parameters are invalid or not fixed-rate".into())
+        })?;
         let rate = ZfpRate::try_from(rate).map_err(Error::ZfpConfiguration)?;
         let element_type = element_type.ok_or_else(|| {
-            Error::ZfpFilter(
-                "ZFP: element_type missing from ChunkContext (caller must set it)".into(),
-            )
+            Error::ZfpFilter("ZFP: the element type of the chunk is missing".into())
         })?;
         Self::new(rate, element_type, chunk_dims)
     }
@@ -223,7 +222,7 @@ impl ResolvedZfpSettings {
     pub(crate) fn compress(self, data: &[u8]) -> Result<Vec<u8>, Error> {
         if data.len() != self.decoded_bytes {
             return Err(Error::ZfpFilter(format!(
-                "ZFP: data length {} does not match dims product × element size ({})",
+                "ZFP: data length {} does not match dimensions product × element size ({})",
                 data.len(),
                 self.decoded_bytes,
             )));
@@ -2689,7 +2688,7 @@ fn checked_product(sizes: &[usize], blocks: bool) -> Result<usize, Error> {
 fn dimension_to_usize(value: u64) -> Result<usize, Error> {
     usize::try_from(value).map_err(|_error| Error::ValueTooLargeForPlatform {
         value,
-        target: "usize",
+        target: "the address space",
     })
 }
 
@@ -2733,7 +2732,7 @@ fn validate_metadata_dimensions(dims: &[u64]) -> Result<(), Error> {
     for &dimension in dims {
         if dimension == 0 || dimension > max {
             return Err(Error::UnsupportedZfp(format!(
-                "chunk dimension {dimension} does not fit the {rank}D ZFP metadata field (1..={max})"
+                "chunk dimension {dimension} does not fit the {rank}D ZFP metadata field (1 to {max})"
             )));
         }
     }
@@ -3341,11 +3340,11 @@ mod tests {
     #[rstest]
     #[case::short_buffer(
         12,
-        "ZFP: data length 12 does not match dims product × element size (16)"
+        "ZFP: data length 12 does not match dimensions product × element size (16)"
     )]
     #[case::long_buffer(
         20,
-        "ZFP: data length 20 does not match dims product × element size (16)"
+        "ZFP: data length 20 does not match dimensions product × element size (16)"
     )]
     fn compress_rejects_a_wrong_buffer_size(#[case] size: usize, #[case] reason: &str) {
         let data = vec![0u8; size];
@@ -3446,13 +3445,13 @@ mod tests {
         assert_eq!(
             compress_filter(&[0u8; 16], &[], &[4], Some(ZfpElementType::F32)),
             Err(Error::ZfpFilter(
-                "ZFP: invalid or non-rate cd_values".into()
+                "ZFP: filter parameters are invalid or not fixed-rate".into()
             ))
         );
         assert_eq!(
             compress_filter(&[0u8; 16], &cd_values, &[4], None),
             Err(Error::ZfpFilter(
-                "ZFP: element_type missing from ChunkContext (caller must set it)".into()
+                "ZFP: the element type of the chunk is missing".into()
             ))
         );
     }
@@ -3462,21 +3461,21 @@ mod tests {
         assert_eq!(
             zfp_cd_values_rate(ZfpRate::try_from(16.0).unwrap(), ZfpElementType::F32, &[0]),
             Err(Error::UnsupportedZfp(
-                "chunk dimension 0 does not fit the 1D ZFP metadata field (1..=281474976710656)"
+                "chunk dimension 0 does not fit the 1D ZFP metadata field (1 to 281474976710656)"
                     .into()
             ))
         );
         assert_eq!(
             zfp_cd_values_rate(ZfpRate::try_from(16.0).unwrap(), ZfpElementType::F32, &[(1u64 << 48) + 1]),
             Err(Error::UnsupportedZfp(
-                "chunk dimension 281474976710657 does not fit the 1D ZFP metadata field (1..=281474976710656)"
+                "chunk dimension 281474976710657 does not fit the 1D ZFP metadata field (1 to 281474976710656)"
                     .into()
             ))
         );
         assert_eq!(
             decompress(&[], &[1 << 24, 1 << 24, 1 << 16], 64.0, ZfpElementType::F64),
             Err(Error::UnsupportedZfp(
-                "chunk dimension 16777216 does not fit the 3D ZFP metadata field (1..=65536)"
+                "chunk dimension 16777216 does not fit the 3D ZFP metadata field (1 to 65536)"
                     .into()
             ))
         );

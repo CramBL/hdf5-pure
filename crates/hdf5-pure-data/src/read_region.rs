@@ -625,7 +625,7 @@ fn buffer_len(length: u64) -> Result<usize, FormatError> {
     if size > isize::MAX as usize {
         return Err(FormatError::ValueTooLargeForPlatform {
             value: length,
-            target: "isize",
+            target: "a single allocation",
         });
     }
     Ok(size)

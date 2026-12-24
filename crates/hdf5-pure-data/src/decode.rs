@@ -717,7 +717,7 @@ mod tests {
             &datatype,
             FormatError::TypeMismatch {
                 expected: "numeric",
-                actual: "String"
+                actual: "string"
             }
         );
     }
@@ -843,7 +843,7 @@ mod tests {
             super::read_as_u64(&[0u8; 16], &vlen).unwrap_err(),
             FormatError::TypeMismatch {
                 expected: "numeric",
-                actual: "VariableLength",
+                actual: "variable-length",
             }
         );
     }

@@ -34,7 +34,7 @@ use crate::type_builders::{
     u64::from(u32::MAX) + 1,
     Err(FormatError::ValueTooLargeForRepresentation {
         value: 4_294_967_296,
-        target: "u32",
+        target: "32 bits",
     })
 )]
 fn a_descriptor_count_uses_the_full_u32_range(
@@ -139,7 +139,7 @@ fn a_staged_count_error_reaches_the_public_file_builder() {
         error,
         FormatError::ValueTooLargeForRepresentation {
             value: 4_294_967_296,
-            target: "u32",
+            target: "32 bits",
         }
     );
 }
@@ -177,7 +177,7 @@ fn a_staged_count_error_reaches_finish_even_for_an_empty_shape(#[case] empty: bo
         writer.finish().unwrap_err(),
         FormatError::ValueTooLargeForRepresentation {
             value: 4_294_967_296,
-            target: "u32",
+            target: "32 bits",
         },
     );
 }
@@ -375,7 +375,7 @@ fn global_heap_preparation_rejects_a_collection_larger_than_the_host() {
         type_builders::build_global_heap_collections_from_bytes(&objects),
         Err(FormatError::ValueTooLargeForPlatform {
             value: 4_295_950_352,
-            target: "usize"
+            target: "the address space"
         }),
     );
 }

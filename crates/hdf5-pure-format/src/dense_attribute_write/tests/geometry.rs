@@ -7,6 +7,7 @@ use crate::btree::v2::write::BTREE_V2_NODE_SIZE;
 use crate::dense_attribute_write::plan::{DENSE_ATTR_LENGTH_WIDTH, DENSE_ATTR_OFFSET_WIDTH};
 use crate::dense_attribute_write::{DenseAttrCreationOrder, DenseAttrs, plan, test_support};
 use crate::error::FormatError;
+use crate::fractal_heap::write::ManagedHeapPlanError;
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
 #[test]
@@ -34,6 +35,25 @@ fn a_fixed_node_size_keeps_the_derived_count_width_at_one_byte() {
             "a {record_size}-byte record's leaf capacity must stay inside one byte"
         );
     }
+}
+
+#[rstest]
+#[case::block_geometry(
+    ManagedHeapPlanError::Geometry,
+    "the dense attribute heap geometry cannot represent its blocks and data"
+)]
+#[case::attribute_size(
+    ManagedHeapPlanError::ObjectSize { size: 9, maximum: 8 },
+    "a 9-byte dense attribute is outside the heap's range of 1 to 8 bytes"
+)]
+fn internal_heap_planning_errors_describe_their_cause(
+    #[case] error: ManagedHeapPlanError,
+    #[case] expected: &str,
+) {
+    assert_eq!(
+        super::dense_attr_heap_error(error),
+        FormatError::Internal(expected.into())
+    );
 }
 
 #[rstest]

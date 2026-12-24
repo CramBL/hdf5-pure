@@ -452,7 +452,7 @@ impl<'a> Members<'a> {
         if members.len() > GLOBAL_HEAP_MAX_OBJECTS {
             return Err(FormatError::ValueTooLargeForRepresentation {
                 value: members.len().to_u64(),
-                target: "u16",
+                target: "16 bits",
             });
         }
         if members.len() > 1 {

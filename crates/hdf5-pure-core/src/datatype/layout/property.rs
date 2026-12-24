@@ -34,17 +34,17 @@ pub enum NumericDatatypeProperty {
 impl fmt::Display for NumericDatatypeProperty {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::BitOffset => "bit_offset",
-            Self::BitPrecision => "bit_precision",
-            Self::ByteOrder => "byte_order",
-            Self::ExponentBias => "exponent_bias",
-            Self::ExponentLocation => "exponent_location",
-            Self::ExponentSize => "exponent_size",
-            Self::MantissaLocation => "mantissa_location",
-            Self::MantissaNormalization => "mantissa_normalization",
-            Self::MantissaSize => "mantissa_size",
-            Self::SignLocation => "sign_location",
-            Self::Signed => "signed",
+            Self::BitOffset => "bit offset",
+            Self::BitPrecision => "bit precision",
+            Self::ByteOrder => "byte order",
+            Self::ExponentBias => "exponent bias",
+            Self::ExponentLocation => "exponent location",
+            Self::ExponentSize => "exponent size",
+            Self::MantissaLocation => "mantissa location",
+            Self::MantissaNormalization => "mantissa normalization",
+            Self::MantissaSize => "mantissa size",
+            Self::SignLocation => "sign location",
+            Self::Signed => "signedness",
             Self::Size => "size",
         })
     }

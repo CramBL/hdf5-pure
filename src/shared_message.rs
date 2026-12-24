@@ -72,7 +72,7 @@ mod tests {
         let expected = if usize::try_from(address).is_err() {
             FormatError::ValueTooLargeForPlatform {
                 value: address,
-                target: "usize",
+                target: "the address space",
             }
         } else if maximum {
             FormatError::OffsetOverflow {

@@ -124,7 +124,7 @@ impl<const N: usize> FixedAsciiWidth<N> {
         let width =
             u32::try_from(N).map_err(|_error| FormatError::ValueTooLargeForRepresentation {
                 value: u64::try_from(N).unwrap_or(u64::MAX),
-                target: "u32",
+                target: "32 bits",
             })?;
         let width = NonZeroU32::new(width).ok_or(FormatError::ZeroFixedStringWidth)?;
         Ok(Self { width })

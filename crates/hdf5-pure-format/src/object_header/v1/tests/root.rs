@@ -219,7 +219,7 @@ fn root_block_rejects_message_count_above_u16_max() {
         ObjectHeaderV1RootBlock::with_minimum_len(1, &records).unwrap_err(),
         FormatError::ValueTooLargeForRepresentation {
             value: count.to_u64(),
-            target: "version 1 object header message count",
+            target: "the version 1 object header message count",
         }
     );
 }

@@ -840,11 +840,11 @@ fn heap_error(damage: Damage, image_len: usize) -> FormatError {
         Damage::PayloadExtent => {
             FormatError::VlDataError("a 4057-byte read exceeds global heap object size 4056".into())
         }
-        Damage::UndefinedHeap => {
-            FormatError::VlDataError("non-empty VL element has an undefined heap address".into())
-        }
+        Damage::UndefinedHeap => FormatError::VlDataError(
+            "non-empty variable-length element has an undefined heap address".into(),
+        ),
         Damage::WideIndex => {
-            FormatError::VlDataError("global heap object index 65536 does not fit u16".into())
+            FormatError::VlDataError("global heap object index 65536 does not fit 16 bits".into())
         }
         Damage::ZeroIndex => FormatError::GlobalHeapObjectNotFound {
             collection_address: 64,

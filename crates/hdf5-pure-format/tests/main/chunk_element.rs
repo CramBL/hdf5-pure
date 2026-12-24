@@ -204,7 +204,7 @@ fn filtered_encoding_rejects_out_of_range_chunk_size_widths(#[case] chunk_size_l
     };
     assert_eq!(
         reason,
-        "filtered chunk size field width must be in 1..=8 bytes"
+        "filtered chunk size field width must be 1 to 8 bytes"
     );
 }
 

@@ -338,9 +338,8 @@ impl<'a> ChunkDimensions<'a> {
         let ds_dims = dataspace.dimensions();
         if ds_dims.len() != self.rank() {
             return Err(FormatError::ChunkedReadError(format!(
-                "rank mismatch: dataspace has {} dims, layout has {} chunk dims (rank={})",
+                "rank mismatch: dataspace has {} dimensions, layout has {} chunk dimensions",
                 ds_dims.len(),
-                self.ndims(),
                 self.rank()
             )));
         }
@@ -380,21 +379,19 @@ pub(super) struct ChunkedLayout<'a> {
 impl<'a> ChunkedLayout<'a> {
     /// Extracts the chunk dimensions and index layout from `layout`.
     ///
-    /// `operation` identifies the caller in the error message when `layout` is not chunked.
-    ///
     /// # Errors
     ///
     /// Returns [`FormatError::ChunkedReadError`] if `layout` is not [`DataLayout::Chunked`].
-    pub(super) fn parse(layout: &'a DataLayout, operation: &str) -> Result<Self, FormatError> {
+    pub(super) fn parse(layout: &'a DataLayout) -> Result<Self, FormatError> {
         let DataLayout::Chunked {
             chunk_dimensions,
             index,
             ..
         } = layout
         else {
-            return Err(FormatError::ChunkedReadError(format!(
-                "{operation} called on a non-chunked layout"
-            )));
+            return Err(FormatError::ChunkedReadError(
+                "data layout is not chunked".into(),
+            ));
         };
         Ok(Self {
             chunk_dimensions,

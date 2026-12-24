@@ -38,7 +38,7 @@ impl From<GlobalHeapCollectionError> for FormatError {
             GlobalHeapCollectionError::TooManyObjects { count } => {
                 Self::ValueTooLargeForRepresentation {
                     value: count.to_u64(),
-                    target: "u16",
+                    target: "16 bits",
                 }
             }
         }

@@ -1129,12 +1129,12 @@ impl BorrowedMetadataSource {
         let start =
             usize::try_from(offset).map_err(|_error| FormatError::ValueTooLargeForPlatform {
                 value: offset,
-                target: "usize",
+                target: "the address space",
             })?;
         let end_index =
             usize::try_from(end).map_err(|_error| FormatError::ValueTooLargeForPlatform {
                 value: end,
-                target: "usize",
+                target: "the address space",
             })?;
         self.bytes
             .get(start..end_index)

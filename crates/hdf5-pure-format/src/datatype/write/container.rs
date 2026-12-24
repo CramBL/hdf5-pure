@@ -117,11 +117,11 @@ impl ContainerProperties<'_> {
             } => {
                 let rank: u8 = dimensions.len().narrow_or_else(|| {
                     if child_depth.is_some() {
-                        FormatError::Internal("a checked array rank exceeds u8".into())
+                        FormatError::Internal("a checked array rank exceeds 8 bits".into())
                     } else {
                         FormatError::ValueTooLargeForRepresentation {
                             value: dimensions.len().to_u64(),
-                            target: "u8",
+                            target: "8 bits",
                         }
                     }
                 })?;
@@ -279,7 +279,7 @@ fn check_member_count(count: usize, preserved: bool) -> Result<(), FormatError> 
         .map(|_| ())
         .map_err(|error| {
             if preserved {
-                FormatError::Internal("a checked datatype member count exceeds u16".into())
+                FormatError::Internal("a checked datatype member count exceeds 16 bits".into())
             } else {
                 error
             }

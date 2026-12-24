@@ -328,13 +328,14 @@ fn dense_attr_heap_error(error: ManagedHeapPlanError) -> FormatError {
         },
         ManagedHeapPlanError::Host { bytes } => FormatError::ValueTooLargeForPlatform {
             value: bytes,
-            target: "usize",
+            target: "the address space",
         },
-        ManagedHeapPlanError::Geometry | ManagedHeapPlanError::ObjectSize { .. } => {
-            FormatError::Internal(format!(
-                "dense attribute managed heap planning failed: {error:?}"
-            ))
-        }
+        ManagedHeapPlanError::Geometry => FormatError::Internal(
+            "the dense attribute heap geometry cannot represent its blocks and data".into(),
+        ),
+        ManagedHeapPlanError::ObjectSize { size, maximum } => FormatError::Internal(format!(
+            "a {size}-byte dense attribute is outside the heap's range of 1 to {maximum} bytes"
+        )),
     }
 }
 

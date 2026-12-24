@@ -114,6 +114,6 @@ fn record_check_rejects_an_overflowing_byte_length() {
     let error = plan.check_records(&[]).err().unwrap();
     assert_eq!(
         error,
-        FormatError::Internal("planned record buffer length exceeds u64::MAX".into())
+        FormatError::Internal("planned record buffer length exceeds 64 bits".into())
     );
 }

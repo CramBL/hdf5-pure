@@ -290,7 +290,7 @@ impl<'a> FractalHeapFreeSpaceManager<'a> {
             size: nonzero(self.usable_size(row)?)?,
             row,
             column: start.narrow_or_else(|| {
-                FormatError::InvalidFreeSpaceManager("a column exceeds u16".into())
+                FormatError::InvalidFreeSpaceManager("a column exceeds 16 bits".into())
             })?,
             blocks: row_block_count(end - start)?,
         })
@@ -923,13 +923,14 @@ impl<'a> RecordFields<'a> {
     }
 
     fn byte(&mut self) -> Result<u8, FormatError> {
-        self.uint(1)?
-            .narrow_or_else(|| FormatError::InvalidFreeSpaceManager("a class exceeds u8".into()))
+        self.uint(1)?.narrow_or_else(|| {
+            FormatError::InvalidFreeSpaceManager("a class exceeds 8 bits".into())
+        })
     }
 
     fn u16(&mut self) -> Result<u16, FormatError> {
         self.uint(2)?.narrow_or_else(|| {
-            FormatError::InvalidFreeSpaceManager("a row field exceeds u16".into())
+            FormatError::InvalidFreeSpaceManager("a row field exceeds 16 bits".into())
         })
     }
 
@@ -956,7 +957,7 @@ impl<'a> RecordFields<'a> {
 
 fn row_block_count(value: u64) -> Result<NonZeroU16, FormatError> {
     NonZeroU16::new(value.narrow_or_else(|| {
-        FormatError::InvalidFreeSpaceManager("a row block count exceeds u16".into())
+        FormatError::InvalidFreeSpaceManager("a row block count exceeds 16 bits".into())
     })?)
     .ok_or_else(|| FormatError::InvalidFreeSpaceManager("a row block count is zero".into()))
 }

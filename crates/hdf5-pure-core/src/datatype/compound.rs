@@ -81,7 +81,7 @@ impl CompoundType {
         if u16::try_from(members.len()).is_err() {
             return Err(FormatError::ValueTooLargeForRepresentation {
                 value: members.len() as u64,
-                target: "u16",
+                target: "16 bits",
             });
         }
         check_unique_member_names(&members)?;
@@ -119,7 +119,7 @@ impl CompoundType {
         if u16::try_from(members.len()).is_err() {
             return Err(FormatError::ValueTooLargeForRepresentation {
                 value: members.len() as u64,
-                target: "u16",
+                target: "16 bits",
             });
         }
         Ok(Self { size, members })
@@ -159,7 +159,7 @@ impl CheckedCompoundBuilder {
         if index >= usize::from(u16::MAX) {
             return Err(FormatError::ValueTooLargeForRepresentation {
                 value: (index + 1) as u64,
-                target: "u16",
+                target: "16 bits",
             });
         }
         let members = &self.members;

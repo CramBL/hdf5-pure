@@ -224,19 +224,19 @@ pub(crate) fn effective_numeric(mut dt: &Datatype) -> &Datatype {
 /// Returns the HDF5 datatype class name of `datatype` for [`FormatError::TypeMismatch`].
 pub(crate) fn datatype_class_name(datatype: &Datatype) -> &'static str {
     match datatype {
-        Datatype::FixedPoint(..) => "FixedPoint",
-        Datatype::FloatingPoint(..) => "FloatingPoint",
-        Datatype::String { .. } => "String",
-        Datatype::Time(..) => "Time",
-        Datatype::BitField(..) => "BitField",
-        Datatype::Opaque { .. } => "Opaque",
-        Datatype::Compound { .. } => "Compound",
-        Datatype::Reference { .. } => "Reference",
-        Datatype::Enumeration(_) => "Enumeration",
-        Datatype::VariableLength(_) => "VariableLength",
-        Datatype::Array { .. } => "Array",
-        Datatype::Complex(_) => "Complex",
-        _ => "Unknown",
+        Datatype::FixedPoint(..) => "fixed-point",
+        Datatype::FloatingPoint(..) => "floating-point",
+        Datatype::String { .. } => "string",
+        Datatype::Time(..) => "time",
+        Datatype::BitField(..) => "bit field",
+        Datatype::Opaque { .. } => "opaque",
+        Datatype::Compound { .. } => "compound",
+        Datatype::Reference { .. } => "reference",
+        Datatype::Enumeration(_) => "enumeration",
+        Datatype::VariableLength(_) => "variable-length",
+        Datatype::Array { .. } => "array",
+        Datatype::Complex(_) => "complex",
+        _ => "unknown",
     }
 }
 
@@ -263,7 +263,7 @@ impl NumericElementSize {
         let size =
             NonZeroUsize::try_from(size).map_err(|_| FormatError::ValueTooLargeForPlatform {
                 value: size.get().into(),
-                target: "usize",
+                target: "the address space",
             })?;
 
         if size.get() > Self::MAX {
@@ -451,7 +451,7 @@ mod tests {
             NumericDecodePlan::try_from(&datatype).unwrap_err(),
             FormatError::TypeMismatch {
                 expected: "numeric",
-                actual: "String",
+                actual: "string",
             }
         );
     }
@@ -504,8 +504,8 @@ mod tests {
             StringPadding::NullPad,
             CharacterSet::Ascii,
         ));
-        assert_eq!(numeric::datatype_class_name(&fixed), "FixedPoint");
-        assert_eq!(numeric::datatype_class_name(&float), "FloatingPoint");
-        assert_eq!(numeric::datatype_class_name(&string), "String");
+        assert_eq!(numeric::datatype_class_name(&fixed), "fixed-point");
+        assert_eq!(numeric::datatype_class_name(&float), "floating-point");
+        assert_eq!(numeric::datatype_class_name(&string), "string");
     }
 }

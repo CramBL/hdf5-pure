@@ -189,7 +189,7 @@ fn malformed_zfp_metadata_does_not_use_or_replace_prepared_settings() {
     assert_eq!(
         compress_chunk_with(&mut scratch, &[0; 16], &filters, ctx),
         Err(Error::ZfpFilter(
-            "ZFP: invalid or non-rate cd_values".into()
+            "ZFP: filter parameters are invalid or not fixed-rate".into()
         ))
     );
     assert_eq!(scratch.zfp_preparations, 1);

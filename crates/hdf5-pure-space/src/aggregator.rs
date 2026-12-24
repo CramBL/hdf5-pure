@@ -459,7 +459,7 @@ impl fmt::Display for AggregationError {
             ),
             Self::OffsetOverflow { offset, length } => write!(
                 f,
-                "aggregate range at {offset} with length {length} exceeds u64"
+                "aggregate range at {offset} with length {length} exceeds 64 bits"
             ),
         }
     }

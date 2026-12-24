@@ -301,7 +301,7 @@ fn nonempty_manager_placement_rejects_invalid_block_addresses(
     isize::MAX as u64 + 1,
     FormatError::ValueTooLargeForPlatform {
         value: isize::MAX as u64 + 1,
-        target: "slice length",
+        target: "a single allocation",
     }
 )]
 #[cfg(target_pointer_width = "32")]
@@ -309,7 +309,7 @@ fn nonempty_manager_placement_rejects_invalid_block_addresses(
     u64::from(u32::MAX) + 1,
     FormatError::ValueTooLargeForPlatform {
         value: u64::from(u32::MAX) + 1,
-        target: "usize",
+        target: "the address space",
     }
 )]
 fn manager_placement_rejects_unrepresentable_allocations(
@@ -376,7 +376,7 @@ fn header_decode_rejects_short_input_bad_signature_and_unsupported_version() {
     let mut bad_sig = header_bytes.clone();
     bad_sig[0] = b'X';
     let sig_error = FormatError::InvalidFreeSpaceManager(
-        r#"the header signature is b"XSHD", not b"FSHD""#.into(),
+        r#"the header signature is "XSHD", not "FSHD""#.into(),
     );
     assert_eq!(
         FreeSpaceManagerHeaderFrame::decode_prefix(&bad_sig, widths).unwrap_err(),
@@ -528,7 +528,7 @@ fn section_list_decode_frame_rejects_bad_signature_version_and_owner() {
     assert_eq!(
         FreeSpaceManagerSectionListView::decode_frame(&bad_sig, context).unwrap_err(),
         FormatError::InvalidFreeSpaceManager(
-            r#"the section list signature is b"XSSE", not b"FSSE""#.into()
+            r#"the section list signature is "XSSE", not "FSSE""#.into()
         )
     );
 

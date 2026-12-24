@@ -221,14 +221,14 @@ mod tests {
                 backend.set_len(above_usize).unwrap_err(),
                 FormatError::ValueTooLargeForPlatform {
                     value: above_usize,
-                    target: "usize",
+                    target: "the address space",
                 }
             );
             assert_eq!(
                 backend.write_all_at(above_usize, b"z").unwrap_err(),
                 FormatError::ValueTooLargeForPlatform {
                     value: above_usize,
-                    target: "usize",
+                    target: "the address space",
                 }
             );
         }

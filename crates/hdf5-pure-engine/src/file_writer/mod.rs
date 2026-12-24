@@ -839,7 +839,7 @@ fn dense_link_error(error: DenseLinkPlanError) -> FormatError {
         DenseLinkPlanError::Heap(ManagedHeapPlanError::Host { bytes }) => {
             FormatError::ValueTooLargeForPlatform {
                 value: bytes,
-                target: "usize",
+                target: "the address space",
             }
         }
         DenseLinkPlanError::Heap(ManagedHeapPlanError::HeapSpace)

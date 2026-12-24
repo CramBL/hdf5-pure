@@ -3,7 +3,7 @@ use crate::error::FormatError;
 pub(super) fn to_usize(value: u64) -> Result<usize, FormatError> {
     usize::try_from(value).map_err(|_error| FormatError::ValueTooLargeForPlatform {
         value,
-        target: "usize",
+        target: "the address space",
     })
 }
 
@@ -29,7 +29,7 @@ mod tests {
         } else {
             Err(FormatError::ValueTooLargeForPlatform {
                 value,
-                target: "usize",
+                target: "the address space",
             })
         };
         assert_eq!(ByteLength::new(value).to_usize(), expected);

@@ -1154,7 +1154,7 @@ fn huge_object_budgets_apply_before_payload_reads(
             } else {
                 decoded
             },
-            target: "isize",
+            target: "a single allocation",
         }
     } else if matches!(backend, ReadBackend::Streaming) {
         FormatError::Source("test payload range requested".into())

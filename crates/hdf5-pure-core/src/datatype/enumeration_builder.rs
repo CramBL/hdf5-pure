@@ -144,7 +144,7 @@ impl EnumTypeBuilder {
         let width =
             usize::try_from(size).map_err(|_error| FormatError::ValueTooLargeForPlatform {
                 value: u64::from(size),
-                target: "usize",
+                target: "the address space",
             })?;
 
         let mut members = Vec::with_capacity(self.members.len());

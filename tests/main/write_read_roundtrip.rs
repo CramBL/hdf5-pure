@@ -562,10 +562,10 @@ fn tuple_compound_size_overflow_reports_the_fixed_representation() {
         err,
         FormatError::ValueTooLargeForRepresentation {
             value: 4_294_967_296,
-            target: "u32",
+            target: "32 bits",
         }
     );
-    assert_eq!(err.to_string(), "value 4294967296 does not fit in \"u32\"");
+    assert_eq!(err.to_string(), "value 4294967296 does not fit in 32 bits");
 }
 
 #[test]

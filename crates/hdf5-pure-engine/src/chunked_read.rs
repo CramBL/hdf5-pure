@@ -4909,7 +4909,7 @@ mod tests {
     }
 
     #[rstest]
-    #[case::rank(vec![4, 8], FormatError::ChunkedReadError("rank mismatch: dataspace has 2 dims, layout has 2 chunk dims (rank=1)".into()))]
+    #[case::rank(vec![4, 8], FormatError::ChunkedReadError("rank mismatch: dataspace has 2 dimensions, layout has 1 chunk dimensions".into()))]
     #[case::no_dimensions(vec![], FormatError::ChunkedReadError("chunked layout has no dimensions".into()))]
     #[case::oversized_chunk(vec![u64::MAX, 2, 8], FormatError::InvalidChunkGeometry("chunk logical byte size exceeds the reader's single-chunk allocation limit"))]
     fn empty_chunked_reads_preserve_geometry_validation(
@@ -4975,7 +4975,7 @@ mod tests {
         let source = BytesSource::new(b"");
         let expected = FormatError::ValueTooLargeForPlatform {
             value: 34_359_739_392,
-            target: "usize",
+            target: "the address space",
         };
         assert_eq!(
             read_chunked_data_from_source(&source::zero_base_source(&source), spec, FORMAT_WIDTHS)

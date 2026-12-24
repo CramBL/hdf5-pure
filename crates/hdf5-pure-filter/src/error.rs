@@ -118,7 +118,7 @@ impl fmt::Display for Error {
                 "fletcher32 checksum mismatch: expected {expected}, computed {computed}"
             ),
             Self::InvalidDeflateLevel { level } => {
-                write!(f, "deflate level {level} is outside 0..=9")
+                write!(f, "deflate level {level} is outside 0 to 9")
             }
             Self::InvalidLzfStream(reason) => write!(f, "lzf: {reason}"),
             Self::Pipeline(error) => error.fmt(f),
@@ -158,7 +158,10 @@ impl fmt::Display for Error {
             ),
             #[cfg(feature = "zfp")]
             Self::ZfpSizeOverflow => {
-                write!(f, "ZFP: chunk dimensions or encoded size overflow usize")
+                write!(
+                    f,
+                    "ZFP: chunk dimensions or encoded size overflow the address space"
+                )
             }
         }
     }
@@ -206,9 +209,9 @@ impl From<Error> for FormatError {
                 "ZFP: encoded chunk needs {expected} bytes, got {actual}"
             )),
             #[cfg(feature = "zfp")]
-            Error::ZfpSizeOverflow => {
-                Self::FilterError("ZFP: chunk dimensions or encoded size overflow usize".into())
-            }
+            Error::ZfpSizeOverflow => Self::FilterError(
+                "ZFP: chunk dimensions or encoded size overflow the address space".into(),
+            ),
             #[cfg(feature = "zfp")]
             Error::ZfpHeaderTooLarge { budget, required } => Self::FilterError(format!(
                 "ZFP: nonzero float block needs {required} header bits, rate allows {budget} bits"

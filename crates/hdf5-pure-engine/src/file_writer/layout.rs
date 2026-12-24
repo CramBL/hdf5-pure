@@ -1197,7 +1197,7 @@ mod tests {
         if usize::BITS < u64::BITS {
             FormatError::ValueTooLargeForPlatform {
                 value: u64::MAX,
-                target: "usize",
+                target: "the address space",
             }
         } else {
             FormatError::InvalidFixedArrayGeometry

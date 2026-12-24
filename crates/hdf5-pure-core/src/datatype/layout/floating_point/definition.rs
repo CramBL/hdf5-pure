@@ -451,6 +451,17 @@ pub enum MantissaNormalization {
     ImpliedLeadingOne,
 }
 
+impl MantissaNormalization {
+    /// Returns the phrase that describes this normalization in error messages.
+    pub(crate) const fn label(self) -> &'static str {
+        match self {
+            Self::Unnormalized => "no normalization",
+            Self::LeadingOne => "a stored leading one",
+            Self::ImpliedLeadingOne => "an implied leading one",
+        }
+    }
+}
+
 /// A component of a floating-point element, used to report invalid field geometry.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FloatingPointField {
@@ -460,6 +471,17 @@ pub enum FloatingPointField {
     Exponent,
     /// The mantissa field.
     Mantissa,
+}
+
+impl FloatingPointField {
+    /// Returns the field's name in error messages.
+    pub(crate) const fn label(self) -> &'static str {
+        match self {
+            Self::Sign => "sign",
+            Self::Exponent => "exponent",
+            Self::Mantissa => "mantissa",
+        }
+    }
 }
 
 // The format specification, version 4.0, defines this class code in "The Datatype Message".

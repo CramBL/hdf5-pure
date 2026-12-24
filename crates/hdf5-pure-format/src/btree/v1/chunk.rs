@@ -385,7 +385,7 @@ impl ChunkNodeLayout {
 
     fn parse_key<'a>(&self, key: &'a [u8]) -> Result<BTreeV1ChunkKey<'a>, FormatError> {
         let internal =
-            || FormatError::Internal("a chunk node key slice does not match key_size".into());
+            || FormatError::Internal("a chunk node key does not match the key size".into());
         if key.len() != self.key_size {
             return Err(internal());
         }

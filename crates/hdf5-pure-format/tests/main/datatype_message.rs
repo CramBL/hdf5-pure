@@ -515,7 +515,7 @@ fn array_dimension_counts_must_fit_the_rank_field() {
         .unwrap_err(),
         FormatError::ValueTooLargeForRepresentation {
             value: 256,
-            target: "u8"
+            target: "8 bits"
         },
     );
 }

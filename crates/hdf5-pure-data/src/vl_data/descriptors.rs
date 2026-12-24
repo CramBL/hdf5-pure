@@ -38,7 +38,9 @@ impl CheckedVlDescriptors {
         check_vlen_element_limit(options, num_elements)?;
         let elem_size =
             ElementSize::new(VariableLengthDescriptor::serialized_size(offset_width) as u64)
-                .ok_or_else(|| FormatError::Internal("VL reference element size is zero".into()))?;
+                .ok_or_else(|| {
+                    FormatError::Internal("variable-length reference element size is zero".into())
+                })?;
         let total = elem_size
             .byte_length(num_elements)
             .ok_or(FormatError::OffsetOverflow {

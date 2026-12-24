@@ -166,13 +166,13 @@ impl CompoundTypeBuilder {
             let next_offset = offset.checked_add(u64::from(field_size)).ok_or(
                 FormatError::ValueTooLargeForRepresentation {
                     value: u64::MAX,
-                    target: "u32",
+                    target: "32 bits",
                 },
             )?;
             if u32::try_from(next_offset).is_err() {
                 return Err(FormatError::ValueTooLargeForRepresentation {
                     value: next_offset,
-                    target: "u32",
+                    target: "32 bits",
                 });
             }
             members.push(CompoundMember::new(name, offset, datatype));
@@ -182,7 +182,7 @@ impl CompoundTypeBuilder {
         let size = u32::try_from(offset).map_err(|_error| {
             FormatError::ValueTooLargeForRepresentation {
                 value: offset,
-                target: "u32",
+                target: "32 bits",
             }
         })?;
         let size = NonZeroU32::new(size).ok_or(FormatError::InvalidCompoundSize)?;

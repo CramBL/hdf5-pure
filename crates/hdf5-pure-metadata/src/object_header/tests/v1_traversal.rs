@@ -469,7 +469,7 @@ fn a_version_1_continuation_length_is_narrowed_only_for_materialization(
     let expected = if usize::BITS == 32 {
         FormatError::ValueTooLargeForPlatform {
             value: length,
-            target: "usize",
+            target: "the address space",
         }
     } else {
         FormatError::UnexpectedSourceEof {

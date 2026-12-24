@@ -149,7 +149,7 @@ fn incompatible_fixed_appends_preserve_file<T: H5Element>(
 #[case::zero_width(Vec::<FixedAscii<0>>::new(), FormatError::ZeroFixedStringWidth)]
 #[cfg_attr(target_pointer_width = "64", case::width_overflow(
     Vec::<FixedAscii<OVERFLOW_WIDTH>>::new(),
-    FormatError::ValueTooLargeForRepresentation { value: OVERFLOW_WIDTH as u64, target: "u32" }
+    FormatError::ValueTooLargeForRepresentation { value: OVERFLOW_WIDTH as u64, target: "32 bits" }
 ))]
 fn invalid_ascii_append_widths_preserve_target<T: H5Element>(
     #[case] values: Vec<T>,

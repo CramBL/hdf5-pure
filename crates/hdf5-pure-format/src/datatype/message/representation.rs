@@ -183,7 +183,7 @@ impl DatatypeMessage {
                 dimensions.len().narrow_or_else::<u8, _>(|| {
                     FormatError::ValueTooLargeForRepresentation {
                         value: dimensions.len().to_u64(),
-                        target: "u8",
+                        target: "8 bits",
                     }
                 })?;
                 stored_size::positive_size(
@@ -288,7 +288,7 @@ impl DatatypeMessage {
             DatatypeProperties::Complex { component } => {
                 let DatatypeProperties::FloatingPoint(component) = component.properties else {
                     return Err(FormatError::Internal(
-                        "a checked complex component is not floating point".into(),
+                        "a checked complex component is not floating-point".into(),
                     ));
                 };
                 Ok(ComplexType::new(component)?.size().get())
@@ -381,7 +381,7 @@ impl DatatypeMessage {
             DatatypeProperties::Complex { component } => {
                 let DatatypeProperties::FloatingPoint(component) = component.properties else {
                     return Err(FormatError::Internal(
-                        "a checked complex component is not floating point".into(),
+                        "a checked complex component is not floating-point".into(),
                     ));
                 };
                 Datatype::Complex(ComplexType::new(component)?)
@@ -743,7 +743,7 @@ fn enumeration_member_count(count: usize) -> Result<NonZeroU16, FormatError> {
 pub(in crate::datatype) fn member_count(count: usize) -> Result<u16, FormatError> {
     count.narrow_or_else(|| FormatError::ValueTooLargeForRepresentation {
         value: count.to_u64(),
-        target: "u16",
+        target: "16 bits",
     })
 }
 

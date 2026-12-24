@@ -477,7 +477,7 @@ fn array_datatype_size_checks_its_fixed_width_field() {
 
 #[rstest]
 #[case::exact(255, Ok(255))]
-#[case::beyond(256, Err(FormatError::ValueTooLargeForRepresentation { value: 256, target: "u8" }))]
+#[case::beyond(256, Err(FormatError::ValueTooLargeForRepresentation { value: 256, target: "8 bits" }))]
 fn array_datatype_rank_checks_its_fixed_width_field(
     #[case] rank: usize,
     #[case] expected: Result<u8, FormatError>,
@@ -501,7 +501,7 @@ fn array_datatype_rank_checks_its_fixed_width_field(
 
 #[rstest]
 #[case::exact(65_535, Ok(65_535))]
-#[case::beyond(65_536, Err(FormatError::ValueTooLargeForRepresentation { value: 65_536, target: "u16" }))]
+#[case::beyond(65_536, Err(FormatError::ValueTooLargeForRepresentation { value: 65_536, target: "16 bits" }))]
 fn datatype_member_counts_check_their_fixed_width_fields(
     #[case] count: usize,
     #[case] expected: Result<u16, FormatError>,

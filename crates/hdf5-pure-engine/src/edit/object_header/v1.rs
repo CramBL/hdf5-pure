@@ -473,7 +473,7 @@ fn validate_v1_frame_records(frame: ObjectHeaderV1ChunkFrame<'_>) -> Result<u16,
     }
     u16::try_from(count).map_err(|_error| FormatError::ValueTooLargeForRepresentation {
         value: count.to_u64(),
-        target: "version 1 object header message count",
+        target: "the version 1 object header message count",
     })
 }
 

@@ -224,7 +224,7 @@ impl FractalHeapHugeObjectLayout {
                 if !width::length_width_holds(self.context.widths.lengths, key.value()) {
                     return Err(FormatError::ValueTooLargeForRepresentation {
                         value: key.value(),
-                        target: "huge-object tracker key",
+                        target: "the huge-object tracker key",
                     });
                 }
                 FractalHeapHugeObjectId::Indirect(FractalHeapHugeObjectLookup {
@@ -402,7 +402,7 @@ impl FractalHeapHugeObjectLayout {
         if !width::length_width_holds(self.context.widths.lengths, location.decoded_size()) {
             return Err(FormatError::ValueTooLargeForRepresentation {
                 value: location.decoded_size(),
-                target: "huge-object decoded size",
+                target: "the huge-object decoded size",
             });
         }
         self.reference(
@@ -426,7 +426,7 @@ impl FractalHeapHugeObjectLayout {
         if !width::length_width_holds(self.context.widths.lengths, length) {
             return Err(FormatError::ValueTooLargeForRepresentation {
                 value: length,
-                target: "huge-object encoded size",
+                target: "the huge-object encoded size",
             });
         }
         Ok(FractalHeapHugeObjectRef {

@@ -399,7 +399,9 @@ fn a_pass_through_width_does_not_skip_the_class_check() {
     f[PARM_SCALEFACTOR] = 32;
     assert_eq!(
         support::compress(&raw, &f).unwrap_err(),
-        Error::ScaleOffset("scaleoffset: float class requires D-scale scale type".to_string())
+        Error::ScaleOffset(
+            "scaleoffset: floating-point class requires D-scale scale type".to_string()
+        )
     );
 
     // Integer class with float E-scale at the pass-through width.
@@ -408,7 +410,9 @@ fn a_pass_through_width_does_not_skip_the_class_check() {
     f[PARM_SCALEFACTOR] = 32;
     assert_eq!(
         support::compress(&raw, &f).unwrap_err(),
-        Error::ScaleOffset("scaleoffset: integer class requires integer scale type".to_string())
+        Error::ScaleOffset(
+            "scaleoffset: fixed-point class requires integer scale type".to_string()
+        )
     );
 }
 
@@ -441,7 +445,7 @@ fn decompress_rejects_oversized_minbits_header() {
     bad.extend_from_slice(&[0u8; 16]); // dummy payload
     assert_eq!(
         support::decompress(&bad, &f, None).unwrap_err(),
-        Error::ScaleOffset("scaleoffset: minbits exceeds datatype size".to_string())
+        Error::ScaleOffset("scaleoffset: minimum bit width exceeds the datatype size".to_string())
     );
 }
 

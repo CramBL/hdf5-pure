@@ -47,7 +47,7 @@ impl ArrayType {
         if u8::try_from(dimensions.len()).is_err() {
             return Err(FormatError::ValueTooLargeForRepresentation {
                 value: dimensions.len() as u64,
-                target: "u8",
+                target: "8 bits",
             });
         }
         if dimensions.contains(&0) {

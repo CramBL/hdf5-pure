@@ -124,14 +124,14 @@ impl GlobalHeapReference {
         }
         if undefined {
             return Err(FormatError::VlDataError(
-                "non-empty VL element has an undefined heap address".into(),
+                "non-empty variable-length element has an undefined heap address".into(),
             ));
         }
         let collection = addresses.to_physical(stored_collection)?;
         let object_index = descriptor.object_index();
         let index: u16 = object_index.narrow_or_else(|| {
             FormatError::VlDataError(format!(
-                "global heap object index {object_index} does not fit u16"
+                "global heap object index {object_index} does not fit 16 bits"
             ))
         })?;
         let index = NonZeroU16::new(index).ok_or(FormatError::GlobalHeapObjectNotFound {

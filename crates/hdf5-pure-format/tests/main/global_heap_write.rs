@@ -159,7 +159,7 @@ fn global_heap_rejects_more_than_the_member_index_domain() {
         .unwrap_err(),
         FormatError::ValueTooLargeForRepresentation {
             value: u64::from(u16::MAX) + 1,
-            target: "u16"
+            target: "16 bits"
         },
     );
 }
@@ -180,7 +180,7 @@ fn global_heap_checks_host_capacity_before_emission(#[case] capacity: u64) {
             result.unwrap_err(),
             FormatError::ValueTooLargeForPlatform {
                 value: capacity,
-                target: "usize",
+                target: "the address space",
             }
         ),
     }
