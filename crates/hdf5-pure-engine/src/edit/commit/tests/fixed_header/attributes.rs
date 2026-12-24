@@ -99,7 +99,6 @@ fn option_a_attribute_commit_performs_zero_allocations_and_one_single_sector_wri
     assert!(chunks_before[0].span.within_single_physical_sector());
     let len_before = engine.image.len();
     let reused_before = engine.space.reused_allocations();
-    let gen_before = engine.staged_generation();
 
     engine
         .set_dataset_attr(
@@ -129,7 +128,6 @@ fn option_a_attribute_commit_performs_zero_allocations_and_one_single_sector_wri
     assert!(support::write_event_indices_overlapping(&recording, sb_range).is_empty());
     assert_eq!(engine.image.len(), len_before);
     assert_eq!(engine.space.reused_allocations(), reused_before);
-    assert_eq!(engine.staged_generation(), gen_before + 1);
     assert!(!engine.has_staged_edits());
 
     let sync_count = support::sync_event_indices(&recording, Synchronization::All).len();
@@ -877,7 +875,6 @@ fn attribute_commit_rejects_sohm_referenced_header_and_missing_targets_in_phase_
         MetadataCacheConfig::disabled(),
     );
 
-    let gen0 = engine.staged_generation();
     engine
         .set_dataset_attr(&ObjectPathBuf::root(), "bad", AttrValue::I32(1))
         .unwrap();
@@ -899,10 +896,7 @@ fn attribute_commit_rejects_sohm_referenced_header_and_missing_targets_in_phase_
         "{err:?}"
     );
     assert!(!engine.has_staged_edits());
-    assert!(engine.generation_discarded(gen0));
-    assert_eq!(engine.staged_generation(), gen0 + 1);
 
-    let gen1 = engine.staged_generation();
     engine
         .set_dataset_attr(&ObjectPathBuf::parse("missing"), "k", AttrValue::I32(1))
         .unwrap();
@@ -919,9 +913,7 @@ fn attribute_commit_rejects_sohm_referenced_header_and_missing_targets_in_phase_
     };
     assert_eq!(missing_path, "missing");
     assert!(!engine.has_staged_edits());
-    assert!(engine.generation_discarded(gen1));
 
-    let gen2 = engine.staged_generation();
     engine
         .remove_dataset_attr(&ObjectPathBuf::parse("data"), "nonexistent")
         .unwrap();
@@ -941,7 +933,6 @@ fn attribute_commit_rejects_sohm_referenced_header_and_missing_targets_in_phase_
         "{err:?}"
     );
     assert!(!engine.has_staged_edits());
-    assert!(engine.generation_discarded(gen2));
 
     engine.close_session(false).unwrap();
     drop(engine);
@@ -1006,7 +997,6 @@ fn attribute_commit_rejects_sohm_referenced_header_and_missing_targets_in_phase_
         Some(WriteBuffering::Unbuffered),
         MetadataCacheConfig::disabled(),
     );
-    let sohm_gen = sohm_engine.staged_generation();
     sohm_engine
         .set_group_attr(&ObjectPathBuf::root(), "k", AttrValue::I32(1))
         .unwrap();
@@ -1026,7 +1016,6 @@ fn attribute_commit_rejects_sohm_referenced_header_and_missing_targets_in_phase_
         "{err:?}"
     );
     assert!(!sohm_engine.has_staged_edits());
-    assert!(sohm_engine.generation_discarded(sohm_gen));
     drop(sohm_engine);
     assert_eq!(fs::read(&sohm_path).unwrap(), sohm_img);
 }
@@ -1046,7 +1035,6 @@ fn attribute_commit_fault_injection_rolls_back_pre_mutation_and_interrupts_post_
     let addr = resolve_physical(&engine, "data");
     let before_bytes = engine.image.disk_bytes().unwrap();
 
-    let gen_pre = engine.staged_generation();
     engine
         .set_dataset_attr(
             &ObjectPathBuf::parse("data"),
@@ -1064,7 +1052,6 @@ fn attribute_commit_fault_injection_rolls_back_pre_mutation_and_interrupts_post_
     };
     assert_eq!(io_err.kind(), ErrorKind::Other);
     assert!(!engine.has_staged_edits());
-    assert!(engine.generation_discarded(gen_pre));
     assert_eq!(engine.image.disk_bytes().unwrap(), before_bytes);
 
     engine
@@ -1077,7 +1064,6 @@ fn attribute_commit_fault_injection_rolls_back_pre_mutation_and_interrupts_post_
     engine.commit().unwrap();
     assert_eq!(resolve_physical(&engine, "data"), addr);
 
-    let gen_post = engine.staged_generation();
     engine
         .set_dataset_attr(
             &ObjectPathBuf::parse("data"),
@@ -1141,7 +1127,6 @@ fn attribute_commit_fault_injection_rolls_back_pre_mutation_and_interrupts_post_
     };
     assert_eq!(io_err.kind(), ErrorKind::Other);
     assert!(!engine.has_staged_edits());
-    assert!(!engine.generation_discarded(gen_post));
 
     engine
         .set_dataset_attr(&ObjectPathBuf::parse("data"), "after", AttrValue::I32(1))

@@ -276,7 +276,7 @@
 #![allow(clippy::self_named_module_files)]
 
 use alloc::boxed::Box;
-use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::collections::BTreeMap;
 use alloc::format;
 #[cfg(all(test, feature = "std"))]
 use alloc::vec;
@@ -332,7 +332,7 @@ use self::free_snapshot::FreeSpaceSnapshot;
 #[cfg(all(test, feature = "std"))]
 use self::group::LinkCreationOrder;
 pub(crate) use self::object_header::OhRegion;
-use self::staging::StagedEdits;
+use self::staging::{CreationRegistry, StagedEdits};
 use crate::error::{Error, FormatError};
 #[cfg(any(feature = "fs", test))]
 use crate::file_create_properties::FileCreateProperties;
@@ -365,7 +365,9 @@ use crate::source::SourceReader;
 #[cfg(doc)]
 use crate::type_builders::ObjectRefTarget;
 
-pub(crate) use self::staging::{StagedChild, StagedKind, StagedMeta, StagedObject};
+pub(crate) use self::staging::{
+    CreationId, CreationState, StagedChild, StagedKind, StagedMeta, StagedObject,
+};
 
 use self::block::{BlockRequest, EncodingDependency, PlannedBlock};
 
@@ -636,28 +638,8 @@ pub struct WriteEngine {
     /// [`refuse_mid_batch`](Self::refuse_mid_batch) can keep
     /// [`StagedEdits::rewind`]'s truncation an exact undo.
     staging_batch: bool,
-    /// How many times the staged set has left this session, consumed by a commit
-    /// or discarded.
-    ///
-    /// A handle onto a staged creation records the
-    /// [staged generation](Self::staged_generation) it was made in. In a later
-    /// generation the handle addresses the committed object, unless
-    /// [`creation_discarded`](Self::creation_discarded) returns `true` for it.
-    ///
-    /// Every [`commit`](Self::commit) advances it. A commit that fails before
-    /// its publish discards the staged set, and so does
-    /// [`discard_staged_edits`](Self::discard_staged_edits): both also record the
-    /// generation they end in `discarded_generations`.
-    staged_generation: u64,
-    /// The generations whose whole staged set was discarded, by a commit that failed before its
-    /// publish or by [`discard_staged_edits`](Self::discard_staged_edits).
-    ///
-    /// A handle born in one of them returns [`Error::CreationDiscarded`]. A handle born in any
-    /// other earlier generation addresses the file, unless `discarded_creations` lists its path
-    /// under that generation.
-    discarded_generations: BTreeSet<u64>,
-    /// The paths of the creations that [`delete`](Self::delete) discarded, by staged generation.
-    discarded_creations: BTreeMap<u64, BTreeSet<ObjectPathBuf>>,
+    /// The state of every creation this session has staged.
+    creations: CreationRegistry,
     /// Superblock status flags this session raised on the file and holds for its
     /// lifetime — the SWMR pair, or the page buffer's crash mark — or `0` when it
     /// holds none.
@@ -1475,9 +1457,7 @@ impl WriteEngine {
             fsm_dirty: false,
             publication: PublicationState::Ready,
             staging_batch: false,
-            staged_generation: 0,
-            discarded_generations: BTreeSet::new(),
-            discarded_creations: BTreeMap::new(),
+            creations: CreationRegistry::default(),
             held_status_flags: SuperblockStatusFlags::new(),
             object_changes: 0,
             sync_policy: SyncPolicy::Always,

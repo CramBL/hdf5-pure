@@ -51,7 +51,7 @@ use crate::edit::object_header::fixed_v2_counts::{
 };
 use crate::edit::object_header::{self, ObjectHeaderChunks, OhRegion, TimestampUpdate};
 use crate::edit::reclaim;
-use crate::edit::staging::{StagedEdits, StagedFixedPayloads};
+use crate::edit::staging::{StagedDataset, StagedEdits, StagedFixedPayloads};
 use crate::edit::{
     AppendBuilder, REFERENCE_INTO_RECLAIMED_SPACE, REFERENCE_TO_A_MOVED_OBJECT, UNDEF, WriteEngine,
 };
@@ -677,7 +677,7 @@ struct GroupedStagedOps<'a> {
 
 impl WriteEngine {
     pub(super) fn plan_fixed_header_edits(&self) -> Result<FixedHeaderEditPlan, Error> {
-        self.check_libver_admits(self.staged.datasets().iter().map(|(_, fd)| fd))?;
+        self.check_libver_admits(self.staged.datasets().iter().map(|staged| &staged.dataset))?;
 
         let widths = self.context.widths();
         let base = self.context.address_map();
@@ -1025,7 +1025,7 @@ impl WriteEngine {
             }
         }
 
-        for (_, fd) in self.staged.datasets() {
+        for StagedDataset { dataset: fd, .. } in self.staged.datasets() {
             crate::edit::screen_resolved_references(&fd.dt, fd.storage.raw(), &invalidated)?;
         }
         for entry in self.staged.writes() {
@@ -2647,7 +2647,12 @@ impl WriteEngine {
             new_groups.insert(path.clone());
             add_targets.push(path.clone());
         }
-        for (parent, fd) in self.staged.datasets() {
+        for StagedDataset {
+            parent,
+            dataset: fd,
+            ..
+        } in self.staged.datasets()
+        {
             add_targets.push(parent.join(&fd.name));
         }
         for (_, dst) in self.staged.copies() {
@@ -2766,7 +2771,12 @@ impl WriteEngine {
             entry.added_groups.push((path.clone(), leaf));
         }
 
-        for (parent, fd) in self.staged.datasets() {
+        for StagedDataset {
+            parent,
+            dataset: fd,
+            ..
+        } in self.staged.datasets()
+        {
             if new_groups.contains(parent) {
                 continue;
             }

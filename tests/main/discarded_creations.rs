@@ -1,9 +1,10 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::thread;
 
 use hdf5_pure::{
-    AttrValue, Dataset, Error, File, FileAccessProperties, FileBuilder, FileLocking, Group,
-    MaxExtent,
+    AttrValue, Dataset, DatasetAccessProperties, Error, File, FileAccessProperties, FileBuilder,
+    FileLocking, Group, MaxExtent,
 };
 use rstest::rstest;
 use tempfile::TempDir;
@@ -93,7 +94,7 @@ fn append_staged_is_rejected_if_its_closure_commits_and_then_replaces_the_datase
     let error = append_staged(&mut created, &|| {
         file.commit().unwrap();
         file.root().delete("values").unwrap();
-        create_values(&file, &[5]);
+        create_dataset_at(&file, "values", &[5]);
     })
     .unwrap_err();
     assertion::edit_unsupported(
@@ -107,21 +108,149 @@ fn append_staged_is_rejected_if_its_closure_commits_and_then_replaces_the_datase
     assert_eq!(file.dataset("values").unwrap().read::<i32>().unwrap(), [5]);
 }
 
-#[test]
-fn append_staged_is_rejected_if_its_closure_replaces_the_creation_with_a_group() {
+#[rstest]
+#[case::with_a_dataset(Kind::Dataset)]
+#[case::with_a_group(Kind::Group)]
+fn append_staged_is_rejected_if_its_closure_replaces_the_creation(#[case] replacement: Kind) {
     let fixture = Fixture::new();
     let file = fixture.open();
     let mut created = Creations::replace_stored_objects(&file);
 
     let error = append_staged(&mut created, &|| {
         file.root().delete("values").unwrap();
-        file.root().create_group("values").unwrap();
+        Handle::create(&file, "values", replacement);
     })
     .unwrap_err();
     assertion::creation_discarded(error, "values");
 
     file.commit().unwrap();
-    assert!(file.group("values").unwrap().datasets().unwrap().is_empty());
+    Handle::open(&file, "values", replacement).assert_contents(&[7, 8], None);
+}
+
+#[rstest]
+#[case::cloned(|_: &File, created: Handle| created.clone())]
+#[case::returned_by_the_creation(|_: &File, created: Handle| created)]
+#[case::opened_from_the_file(|file: &File, created: Handle| {
+    Handle::open(file, "outer/object", created.kind())
+})]
+fn reads_and_edits_through_a_discarded_creation_are_rejected_after_a_later_creation_at_its_path(
+    #[case] obtain: fn(&File, Handle) -> Handle,
+    #[values(Kind::Dataset, Kind::Group)] first: Kind,
+    #[values(Kind::Dataset, Kind::Group)] second: Kind,
+    #[values(delete_object, delete_outer, discard_edits, reject_commit)] discard: fn(&File),
+) {
+    let fixture = Fixture::new();
+    let file = fixture.open();
+    file.root().create_group("outer").unwrap();
+    let created = Handle::create(&file, "outer/object", first);
+    let mut discarded = obtain(&file, created);
+    discard(&file);
+    file.root().create_group("outer").unwrap();
+    let mut later = Handle::create(&file, "outer/object", second);
+
+    assertion::creation_discarded(discarded.read().unwrap_err(), "outer/object");
+    assertion::creation_discarded(discarded.edit(9).unwrap_err(), "outer/object");
+    later.edit(9).unwrap();
+    file.commit().unwrap();
+    later.assert_contents(&[7, 8, 9], Some(9));
+
+    assertion::creation_discarded(discarded.read().unwrap_err(), "outer/object");
+    assertion::creation_discarded(discarded.edit(9).unwrap_err(), "outer/object");
+    assert!(!file.has_staged_edits());
+    later.edit(10).unwrap();
+    file.commit().unwrap();
+    later.assert_contents(&[7, 8, 9, 10], Some(10));
+}
+
+#[rstest]
+#[case::dataset(|group: &Group| group.dataset("dataset").map(drop))]
+#[case::dataset_by_absolute_path(|group: &Group| group.dataset("/outer/dataset").map(drop))]
+#[case::dataset_with_options(|group: &Group| {
+    group
+        .dataset_with_options("dataset", DatasetAccessProperties::new())
+        .map(drop)
+})]
+#[case::group(|group: &Group| group.group("group").map(drop))]
+#[case::group_by_absolute_path(|group: &Group| group.group("/outer/group").map(drop))]
+#[case::group_by_dot_path(|group: &Group| group.group(".").map(drop))]
+#[case::group_by_empty_path(|group: &Group| group.group("").map(drop))]
+#[case::root_group(|group: &Group| group.group("/").map(drop))]
+#[case::stored_dataset_outside_the_group(|group: &Group| group.dataset("/values").map(drop))]
+fn a_lookup_through_a_discarded_group_creation_is_rejected_after_a_later_creation_at_its_path(
+    #[case] look_up: fn(&Group) -> Result<(), Error>,
+) {
+    let fixture = Fixture::new();
+    let file = fixture.open();
+    let discarded = file.root().create_group("outer").unwrap();
+    file.root().delete("outer").unwrap();
+    let later = file.root().create_group("outer").unwrap();
+    create_dataset_at(&file, "outer/dataset", &[7, 8]);
+    later.create_group("group").unwrap();
+
+    assertion::creation_discarded(look_up(&discarded).unwrap_err(), "outer");
+    file.commit().unwrap();
+    assertion::creation_discarded(look_up(&discarded).unwrap_err(), "outer");
+    look_up(&later).unwrap();
+}
+
+#[test]
+fn every_discarded_creation_at_a_path_stays_discarded() {
+    let fixture = Fixture::new();
+    let file = fixture.open();
+    let first = Handle::create(&file, "object", Kind::Dataset);
+    file.root().delete("object").unwrap();
+    let second = Handle::create(&file, "object", Kind::Dataset);
+    file.root().delete("object").unwrap();
+    file.commit().unwrap();
+    let third = Handle::create(&file, "object", Kind::Dataset);
+    file.commit().unwrap();
+
+    assertion::creation_discarded(first.read().unwrap_err(), "object");
+    assertion::creation_discarded(second.read().unwrap_err(), "object");
+    third.assert_contents(&[7, 8], None);
+}
+
+#[test]
+fn the_handles_of_a_repeated_group_creation_address_one_creation_after_a_rejected_repeat_and_a_sibling_deletion()
+ {
+    let fixture = Fixture::new();
+    let file = fixture.open();
+    let root = file.root();
+    root.create_group("removed").unwrap();
+    let first = root.create_group("kept").unwrap();
+    let repeated = root.create_group("kept").unwrap();
+    let error = root
+        .create_group_with("kept", |group| {
+            group.create_group("");
+        })
+        .map(drop)
+        .unwrap_err();
+    assertion::edit_unsupported(error, "a write needs a link name, and this path holds none");
+    root.delete("removed").unwrap();
+
+    first.set_attr("first", AttrValue::I64(1)).unwrap();
+    repeated.set_attr("repeated", AttrValue::I64(2)).unwrap();
+    file.commit().unwrap();
+    let attributes = BTreeMap::from([
+        ("first".to_string(), AttrValue::I64(1)),
+        ("repeated".to_string(), AttrValue::I64(2)),
+    ]);
+    assert_eq!(first.attrs().unwrap(), attributes);
+    assert_eq!(repeated.attrs().unwrap(), attributes);
+}
+
+#[test]
+fn every_handle_to_a_repeated_group_creation_returns_creation_discarded_after_a_deletion_and_recreation()
+ {
+    let fixture = Fixture::new();
+    let file = fixture.open();
+    let first = file.root().create_group("repeated").unwrap();
+    let repeated = file.root().create_group("repeated").unwrap();
+    file.root().delete("repeated").unwrap();
+    file.root().create_group("repeated").unwrap();
+
+    assertion::creation_discarded(first.attrs().unwrap_err(), "repeated");
+    assertion::creation_discarded(repeated.attrs().unwrap_err(), "repeated");
 }
 
 #[rstest]
@@ -159,14 +288,20 @@ fn append_staged_is_rejected_if_its_closure_replaces_the_creation_with_a_group()
     |created: &mut Creations| created.nested.set_attr("label", AttrValue::I64(1)),
     "results/nested"
 )]
-fn an_edit_is_rejected_after_the_creation_is_deleted_and_the_deletion_committed(
+fn an_edit_is_rejected_after_the_creation_is_deleted_and_the_batch_committed(
     #[case] edit: fn(&mut Creations) -> Result<(), Error>,
     #[case] discarded: &str,
+    #[values(
+        delete_objects_and_commit,
+        recreate_objects_and_commit,
+        exchange_object_kinds_and_commit
+    )]
+    delete: fn(&File),
 ) {
     let fixture = Fixture::new();
     let file = fixture.open();
     let mut created = Creations::replace_stored_objects(&file);
-    delete_objects_and_commit(&file);
+    delete(&file);
 
     assertion::creation_discarded(edit(&mut created).unwrap_err(), discarded);
     assert!(!file.has_staged_edits());
@@ -267,15 +402,99 @@ fn delete_objects_and_commit(file: &File) {
     file.commit().unwrap();
 }
 
-fn create_values(file: &File, values: &[i32]) -> Dataset {
+fn recreate_objects_and_commit(file: &File) {
+    delete_objects(file);
+    Creations::create(file);
+    file.commit().unwrap();
+}
+
+fn exchange_object_kinds_and_commit(file: &File) {
+    delete_objects(file);
+    file.root().create_group("values").unwrap();
+    create_dataset_at(file, "results", &[7, 8]);
+    file.commit().unwrap();
+}
+
+fn delete_object(file: &File) {
+    file.root().delete("outer/object").unwrap();
+}
+
+fn delete_outer(file: &File) {
+    file.root().delete("outer").unwrap();
+}
+
+fn create_dataset_at(file: &File, path: &str, values: &[i32]) -> Dataset {
     file.root()
-        .create_dataset("values", |builder| {
+        .create_dataset(path, |builder| {
             builder
                 .with_data(values)
                 .with_chunks(&[2])
                 .with_maxshape(&[MaxExtent::unlimited()]);
         })
         .unwrap()
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Kind {
+    Dataset,
+    Group,
+}
+
+#[derive(Clone)]
+enum Handle {
+    Dataset(Dataset),
+    Group(Group),
+}
+
+impl Handle {
+    fn create(file: &File, path: &str, kind: Kind) -> Self {
+        match kind {
+            Kind::Dataset => Self::Dataset(create_dataset_at(file, path, &[7, 8])),
+            Kind::Group => Self::Group(file.root().create_group(path).unwrap()),
+        }
+    }
+
+    fn open(file: &File, path: &str, kind: Kind) -> Self {
+        match kind {
+            Kind::Dataset => Self::Dataset(file.dataset(path).unwrap()),
+            Kind::Group => Self::Group(file.group(path).unwrap()),
+        }
+    }
+
+    fn edit(&mut self, value: i32) -> Result<(), Error> {
+        match self {
+            Self::Dataset(dataset) => dataset.append_staged(|builder| {
+                builder.append(&[value]);
+            }),
+            Self::Group(group) => group.set_attr("label", AttrValue::I32(value)),
+        }
+    }
+
+    fn kind(&self) -> Kind {
+        match self {
+            Self::Dataset(_) => Kind::Dataset,
+            Self::Group(_) => Kind::Group,
+        }
+    }
+
+    fn read(&self) -> Result<(), Error> {
+        match self {
+            Self::Dataset(dataset) => dataset.shape().map(drop),
+            Self::Group(group) => group.attrs().map(drop),
+        }
+    }
+
+    fn assert_contents(&self, values: &[i32], label: Option<i32>) {
+        match self {
+            Self::Dataset(dataset) => assert_eq!(dataset.read::<i32>().unwrap(), values),
+            Self::Group(group) => assert_eq!(
+                group.attrs().unwrap(),
+                BTreeMap::from_iter(
+                    label.map(|value| ("label".to_string(), AttrValue::I32(value)))
+                )
+            ),
+        }
+    }
 }
 
 struct Creations {
@@ -295,7 +514,7 @@ impl Creations {
         Self {
             nested: results.create_group("nested").unwrap(),
             results,
-            values: create_values(file, &[7, 8]),
+            values: create_dataset_at(file, "values", &[7, 8]),
         }
     }
 }

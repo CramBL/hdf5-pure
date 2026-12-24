@@ -223,7 +223,7 @@ impl WriteEngine {
                 if let Some(aggregation) = &mut self.aggregation {
                     aggregation.publication_confirmed = true;
                 }
-                self.staged_generation += 1;
+                self.creations.mark_staged_committed();
                 self.object_changes += 1;
                 Ok(())
             }
@@ -238,7 +238,7 @@ impl WriteEngine {
             Err(error) => {
                 self.make_allocation_uncertain();
                 self.publication = PublicationState::Uncertain;
-                self.staged_generation += 1;
+                self.creations.mark_staged_committed();
                 self.object_changes += 1;
                 Err(Error::CommitInterrupted {
                     source: Box::new(error),

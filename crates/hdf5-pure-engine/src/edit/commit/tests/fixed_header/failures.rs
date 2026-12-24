@@ -1,5 +1,6 @@
 use core::error::Error as CoreError;
 use std::io::ErrorKind;
+use std::path::Path;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::PhysicalAddress;
@@ -12,11 +13,13 @@ use super::support::{
     sync_event_indices, write_event_indices_overlapping,
 };
 use crate::SyncPolicy;
+use crate::edit::CreationState;
 use crate::edit::commit::PublicationState;
 use crate::edit::commit::fixed_header::{FixedHeaderSwitches, LiveWrite};
 use crate::edit::{TRAILING_FREE_TRUNCATION_LIMIT, WriteEngine};
 use crate::error::Error;
 use crate::image::WriteBuffering;
+use crate::object_path::ObjectPathBuf;
 use crate::source::{MetadataCacheConfig, Source};
 
 fn assert_session_uncertain_and_blocks_subsequent_operations(
@@ -348,6 +351,80 @@ fn fault_at_or_after_first_live_mutation_marks_uncertain_and_returns_commit_inte
 
     assert_session_uncertain_and_blocks_subsequent_operations(&mut engine, slot);
     drop(engine);
+}
+
+#[test]
+fn a_commit_that_fails_before_publication_discards_its_creation() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("discarded_creation.h5");
+    build_fixture(&path, FixtureKind::NonPersistentNone, 128);
+    let mut engine = open_unbuffered_engine(&path);
+    let creation = engine
+        .create_group(&ObjectPathBuf::parse("created"))
+        .unwrap();
+
+    disk_log::start();
+    disk_log::fail_write_after(0, 0);
+    let error = engine.commit().unwrap_err();
+    disk_log::clear_failures();
+    disk_log::finish();
+
+    let Error::Io(io_error) = &error else {
+        panic!("expected Error::Io, got {error:?}");
+    };
+    assert_eq!(io_error.kind(), ErrorKind::Other);
+    assert_eq!(engine.creation_state(creation), CreationState::Discarded);
+}
+
+#[test]
+fn a_commit_interrupted_at_the_superblock_write_keeps_its_creation() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("interrupted_creation.h5");
+    build_fixture(&path, FixtureKind::NonPersistentNone, 128);
+    let control_path = dir.path().join("control.h5");
+    std::fs::copy(&path, &control_path).unwrap();
+
+    let mut control = open_unbuffered_engine(&control_path);
+    let superblock = superblock_range(&control);
+    control
+        .create_group(&ObjectPathBuf::parse("created"))
+        .unwrap();
+    disk_log::start();
+    control.commit().unwrap();
+    let recording = disk_log::finish();
+    let superblock_write = write_event_indices_overlapping(&recording, superblock)[0];
+    let completed_writes = recording.events[..superblock_write]
+        .iter()
+        .filter(|event| matches!(event, IoEvent::Write { .. }))
+        .count();
+
+    let mut engine = open_unbuffered_engine(&path);
+    let creation = engine
+        .create_group(&ObjectPathBuf::parse("created"))
+        .unwrap();
+    disk_log::start();
+    disk_log::fail_write_after(completed_writes, 0);
+    let error = engine.commit().unwrap_err();
+    disk_log::clear_failures();
+    disk_log::finish();
+
+    let Error::CommitInterrupted { source } = &error else {
+        panic!("expected Error::CommitInterrupted, got {error:?}");
+    };
+    let Error::Io(io_error) = source.as_ref() else {
+        panic!("expected Error::Io inside CommitInterrupted, got {source:?}");
+    };
+    assert_eq!(io_error.kind(), ErrorKind::Other);
+    assert_eq!(engine.creation_state(creation), CreationState::Committed);
+}
+
+fn open_unbuffered_engine(path: &Path) -> WriteEngine {
+    open_engine(
+        path,
+        SyncPolicy::Always,
+        Some(WriteBuffering::Unbuffered),
+        MetadataCacheConfig::disabled(),
+    )
 }
 
 #[test]

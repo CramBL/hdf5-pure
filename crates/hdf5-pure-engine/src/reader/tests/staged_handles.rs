@@ -85,6 +85,7 @@ fn an_edit_is_rejected_if_the_creation_is_discarded_just_before_the_staging_acqu
 #[case::deletion(delete_objects)]
 #[case::discard(discard_staged_edits)]
 #[case::rejected_commit(reject_commit)]
+#[case::second_replacement(replace_staged_objects)]
 fn iterated_handles_onto_discarded_replacements_return_creation_discarded(
     #[case] discard: fn(&File),
 ) {
@@ -99,6 +100,7 @@ fn iterated_handles_onto_discarded_replacements_return_creation_discarded(
 #[case::deletion(delete_objects)]
 #[case::discard(discard_staged_edits)]
 #[case::rejected_commit(reject_commit)]
+#[case::second_replacement(replace_staged_objects)]
 fn iterated_handles_onto_discarded_replacements_return_creation_discarded_after_a_commit(
     #[case] discard: fn(&File),
 ) {
@@ -172,6 +174,12 @@ fn create_group(file: &File) -> Group {
 fn delete_objects(file: &File) {
     file.root().delete("dataset").unwrap();
     file.root().delete("group").unwrap();
+}
+
+fn replace_staged_objects(file: &File) {
+    delete_objects(file);
+    create_dataset(file);
+    create_group(file);
 }
 
 fn discard_staged_edits(file: &File) {

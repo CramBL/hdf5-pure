@@ -119,12 +119,9 @@ pub enum Error {
     ///
     /// [`Group::delete`](crate::Group::delete) of the creation or of a staged group above it,
     /// [`File::discard_staged_edits`](crate::File::discard_staged_edits), and a commit that fails
-    /// before it publishes discard a creation. The handle keeps returning this error after the
-    /// deletion is committed. Only a handle onto a staged creation returns it. Open the path
-    /// again to reach what is there.
-    ///
-    /// The handle is recognized by its path. If a creation is staged at the path again before the
-    /// commit that follows the deletion, the handle can address the new object.
+    /// before it publishes discard a creation. Only a handle onto a staged creation returns this
+    /// error. A handle onto a discarded creation keeps returning it after another object is
+    /// created at its path. Open the path again to reach what is there.
     CreationDiscarded(String),
     /// A physical bounds, overlap, or truncation conflict reported through [`EditStorageConflict`].
     ///

@@ -430,7 +430,6 @@ fn same_length_contiguous_overwrite_writes_in_place_without_pre_read_or_phase_tw
     let sb_range = support::superblock_range(&engine);
     let len_before = engine.image.len();
     let reused_before = engine.space.reused_allocations();
-    let gen_before = engine.staged_generation();
 
     stage_i32_overwrite(&mut engine, "data", &[10, 20, 30, 40, 50, 60, 70, 80]);
     disk_log::start();
@@ -454,7 +453,6 @@ fn same_length_contiguous_overwrite_writes_in_place_without_pre_read_or_phase_tw
     assert!(support::write_event_indices_overlapping(&recording, sb_range).is_empty());
     assert_eq!(engine.image.len(), len_before);
     assert_eq!(engine.space.reused_allocations(), reused_before);
-    assert_eq!(engine.staged_generation(), gen_before + 1);
     let syncs = support::sync_event_indices(&recording, Synchronization::All).len();
     match policy {
         SyncPolicy::Always => assert_eq!(syncs, 1),
@@ -955,7 +953,6 @@ fn phase_zero_rejects_mismatches_groups_earlier_invalid_overwrites_and_sohm_with
         MetadataCacheConfig::disabled(),
     );
 
-    let gen_type = engine.staged_generation();
     let mut wrong_type = DatasetBuilder::new("");
     wrong_type.with_data::<f64>(&[1.0, 2.0, 3.0, 4.0]);
     engine
@@ -971,10 +968,8 @@ fn phase_zero_rejects_mismatches_groups_earlier_invalid_overwrites_and_sohm_with
             "dataset overwrite datatype does not match the on-disk dataset (overwrite, not retype)"
         )
     ));
-    assert!(engine.generation_discarded(gen_type));
     assert!(!engine.has_staged_edits());
 
-    let gen_shape = engine.staged_generation();
     stage_i32_overwrite(&mut engine, "data", &[1, 2]);
     stage_i32_overwrite(&mut engine, "data", &[5, 6, 7, 8]);
     disk_log::start();
@@ -987,7 +982,6 @@ fn phase_zero_rejects_mismatches_groups_earlier_invalid_overwrites_and_sohm_with
             "dataset overwrite shape does not match the on-disk dataset (overwrite, not reshape)"
         )
     ));
-    assert!(engine.generation_discarded(gen_shape));
 
     stage_i32_overwrite(&mut engine, "grp", &[1, 2, 3, 4]);
     disk_log::start();
@@ -1211,7 +1205,6 @@ fn dataset_overwrite_fault_injection_rolls_back_phase_one_and_interrupts_after_l
         Some(WriteBuffering::Unbuffered),
         MetadataCacheConfig::disabled(),
     );
-    let gen_pre = engine.staged_generation();
     stage_i32_overwrite(&mut engine, "data", &new_values);
     disk_log::start();
     disk_log::fail_write_after(0, 0);
@@ -1223,7 +1216,6 @@ fn dataset_overwrite_fault_injection_rolls_back_phase_one_and_interrupts_after_l
     };
     assert_eq!(io_err.kind(), ErrorKind::Other);
     assert!(!engine.has_staged_edits());
-    assert!(engine.generation_discarded(gen_pre));
     assert_eq!(engine.image.disk_bytes().unwrap(), before_bytes);
 
     let control_path = dir.path().join("overwrite_fault_control.h5");
@@ -1256,7 +1248,6 @@ fn dataset_overwrite_fault_injection_rolls_back_phase_one_and_interrupts_after_l
         Some(WriteBuffering::Unbuffered),
         MetadataCacheConfig::disabled(),
     );
-    let gen_post = engine.staged_generation();
     stage_i32_overwrite(&mut engine, "data", &new_values);
     disk_log::start();
     disk_log::fail_write_after(sb_write_index, 0);
@@ -1271,7 +1262,6 @@ fn dataset_overwrite_fault_injection_rolls_back_phase_one_and_interrupts_after_l
     };
     assert_eq!(io_err.kind(), ErrorKind::Other);
     assert!(!engine.has_staged_edits());
-    assert!(!engine.generation_discarded(gen_post));
 
     stage_i32_overwrite(&mut engine, "data", &new_values);
     assert!(matches!(

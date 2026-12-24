@@ -1128,7 +1128,6 @@ fn phase_zero_rejects_invalid_staged_appends_and_sohm_with_zero_writes() {
         MetadataCacheConfig::disabled(),
     );
 
-    let gen_max = engine.staged_generation();
     stage_i32_append(&mut engine, "capped", &[4, 5, 6, 7]);
     disk_log::start();
     let err = engine.commit().unwrap_err();
@@ -1138,10 +1137,8 @@ fn phase_zero_rejects_invalid_staged_appends_and_sohm_with_zero_writes() {
         err,
         Error::AppendUnsupported("append exceeds the dataset's maximum first dimension")
     ));
-    assert!(engine.generation_discarded(gen_max));
     assert!(!engine.has_staged_edits());
 
-    let gen_type = engine.staged_generation();
     let mut wrong_type = AppendBuilder::new();
     wrong_type.append::<f64>(&[1.0]);
     engine
@@ -1157,7 +1154,6 @@ fn phase_zero_rejects_invalid_staged_appends_and_sohm_with_zero_writes() {
             "append datatype does not match the on-disk dataset (wrong element type or byte order)"
         )
     ));
-    assert!(engine.generation_discarded(gen_type));
 
     stage_i32_append(&mut engine, "contig", &[5]);
     disk_log::start();
@@ -1289,7 +1285,6 @@ fn staged_append_fault_injection_rolls_back_phase_one_and_interrupts_after_live_
         Some(WriteBuffering::Unbuffered),
         MetadataCacheConfig::disabled(),
     );
-    let gen_pre = engine.staged_generation();
     stage_i32_append(&mut engine, "data", &(10..20).collect::<Vec<_>>());
     disk_log::start();
     disk_log::fail_write_after(0, 0);
@@ -1301,7 +1296,6 @@ fn staged_append_fault_injection_rolls_back_phase_one_and_interrupts_after_live_
     };
     assert_eq!(io_err.kind(), ErrorKind::Other);
     assert!(!engine.has_staged_edits());
-    assert!(engine.generation_discarded(gen_pre));
     assert_eq!(engine.image.disk_bytes().unwrap(), before_bytes);
 
     let control_path = dir.path().join("append_fault_control.h5");
@@ -1334,7 +1328,6 @@ fn staged_append_fault_injection_rolls_back_phase_one_and_interrupts_after_live_
         Some(WriteBuffering::Unbuffered),
         MetadataCacheConfig::disabled(),
     );
-    let gen_post = engine.staged_generation();
     stage_i32_append(&mut engine, "data", &(10..20).collect::<Vec<_>>());
     disk_log::start();
     disk_log::fail_write_after(sb_write_index, 0);
@@ -1349,7 +1342,6 @@ fn staged_append_fault_injection_rolls_back_phase_one_and_interrupts_after_live_
     };
     assert_eq!(io_err.kind(), ErrorKind::Other);
     assert!(!engine.has_staged_edits());
-    assert!(!engine.generation_discarded(gen_post));
 
     stage_i32_append(&mut engine, "data", &[99]);
     let err = engine.commit().unwrap_err();
