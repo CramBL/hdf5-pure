@@ -657,6 +657,8 @@ This is the first release in a long time to focus on API ergonomics and durabili
   header, chunk index, and affected chunks on finite-maxshape datasets, eliminating
   whole-file object-graph walks on first append and after commits
   ([#1619](https://github.com/CramBL/hdf5-pure/pull/1619)).
+- Reduced the time of repeated `Dataset::read_raw` and related reads through one handle
+  ([#1654](https://github.com/CramBL/hdf5-pure/pull/1654)).
 - Reduced temporary allocations when `FileBuilder::finish` writes version 2 or 3 superblocks,
   object headers, compact group links, and compact or dense attributes, and when preparing
   in-place attribute edits ([#1329](https://github.com/CramBL/hdf5-pure/pull/1329),

@@ -11,6 +11,8 @@ pub(super) use alloc::rc::Rc as Shared;
 #[cfg(feature = "std")]
 pub(super) use alloc::sync::Arc as Shared;
 #[cfg(not(feature = "std"))]
+pub(super) use core::cell::OnceCell as WriteOnce;
+#[cfg(not(feature = "std"))]
 use core::cell::{Cell, RefCell};
 #[cfg(feature = "std")]
 use core::mem;
@@ -20,6 +22,8 @@ use core::sync::atomic::AtomicBool;
 use core::sync::atomic::AtomicU64;
 #[cfg(feature = "std")]
 use core::sync::atomic::Ordering;
+#[cfg(feature = "std")]
+pub(super) use std::sync::OnceLock as WriteOnce;
 #[cfg(feature = "std")]
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, TryLockError};
 

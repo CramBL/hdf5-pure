@@ -111,19 +111,6 @@ impl<'a> HeaderMessages<'a> {
         )
     }
 
-    /// Returns `chunk_dimensions` truncated to the dataspace's rank, or `None` if it has no entry
-    /// beyond the rank.
-    pub(super) fn strip_element_dimension(
-        &self,
-        chunk_dimensions: &[u64],
-    ) -> Result<Option<Vec<u64>>, Error> {
-        let rank = self.dataspace()?.dimensions().len();
-        if chunk_dimensions.len() <= rank {
-            return Ok(None);
-        }
-        Ok(Some(chunk_dimensions[..rank].to_vec()))
-    }
-
     /// Reads Group Info, using defaults when the header omits the message.
     pub(super) fn group_info(&self) -> Result<GroupInfo, Error> {
         let mut messages = self

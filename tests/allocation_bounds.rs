@@ -78,7 +78,7 @@ use test_util::link_message::{HardLink, SymbolicLink};
 use test_util::object_header::Message;
 use test_util::object_header::MessageType;
 use test_util::object_header::v2;
-use test_util::object_header::v2::Header;
+use test_util::object_header::v2::{Header, HeaderFlags};
 use test_util::superblock::VERSION_3;
 use test_util::superblock::v2::Superblock;
 use test_util::temp::TempPath;
@@ -678,40 +678,7 @@ fn row_windows_preserve_the_whole_reads_allocation_count(
         let address = image.append(&bytes);
         data_layout::contiguous(address as u64, bytes.len() as u64)
     };
-    let dataset = image.append(
-        &Header::new()
-            .messages([
-                Message::new(
-                    MessageType::DATASPACE,
-                    &dataspace::v2(
-                        2,
-                        dataspace::Flags::NONE,
-                        dataspace::Kind::SIMPLE,
-                        &[8, 2],
-                        None,
-                    ),
-                ),
-                Message::new(MessageType::DATATYPE, &datatype::f64_le()),
-                Message::new(MessageType::DATA_LAYOUT, &layout),
-            ])
-            .build(),
-    );
-    let root = image.append(
-        &Header::new()
-            .message(Message::new(
-                MessageType::LINK,
-                &HardLink::new("data", dataset as u64).build(Widths::EIGHT),
-            ))
-            .build(),
-    );
-    image.place(
-        0,
-        &Superblock::new(Widths::EIGHT)
-            .root_header_address(root as u64)
-            .eof_address(image.as_bytes().len() as u64)
-            .build(),
-    );
-    let file = File::from_bytes(image.build()).unwrap();
+    let file = open_with_f64_dataset(image, [8, 2], &layout);
     let dataset = file.dataset("data").unwrap();
     assert_eq!(dataset.read_raw().unwrap(), bytes);
     let (whole, baseline) = allocation::measure(baseline_region, || dataset.read_raw().unwrap());
@@ -731,6 +698,62 @@ fn row_windows_preserve_the_whole_reads_allocation_count(
         measured.blocks <= baseline.blocks,
         "rows: {measured}; whole: {baseline}"
     );
+}
+
+#[test]
+fn a_first_compact_read_keeps_only_the_returned_copy_of_the_elements() {
+    let bytes: Vec<_> = (0..4_096)
+        .flat_map(|value| f64::from(value).to_le_bytes())
+        .collect();
+    let file = open_with_f64_dataset(
+        Image::starting_with(&[0; 64]),
+        [2_048, 2],
+        &data_layout::compact(&bytes),
+    );
+    let dataset = file.dataset("data").unwrap();
+    let (read, measured) =
+        allocation::measure("compact_first_read", || dataset.read_raw().unwrap());
+    assert_eq!(read, bytes);
+    assert!(measured.live_bytes >= bytes.len() as u64, "{measured}");
+    assert!(measured.live_bytes < 2 * bytes.len() as u64, "{measured}");
+}
+
+fn open_with_f64_dataset(mut image: Image, dimensions: [u64; 2], layout: &[u8]) -> File {
+    let dataset = image.append(
+        &Header::new()
+            .flags(HeaderFlags::CHUNK_SIZE_WIDTH)
+            .messages([
+                Message::new(
+                    MessageType::DATASPACE,
+                    &dataspace::v2(
+                        2,
+                        dataspace::Flags::NONE,
+                        dataspace::Kind::SIMPLE,
+                        &dimensions,
+                        None,
+                    ),
+                ),
+                Message::new(MessageType::DATATYPE, &datatype::f64_le()),
+                Message::new(MessageType::DATA_LAYOUT, layout),
+            ])
+            .build(),
+    );
+    let root = image.append(
+        &Header::new()
+            .message(Message::new(
+                MessageType::LINK,
+                &HardLink::new("data", dataset as u64).build(Widths::EIGHT),
+            ))
+            .build(),
+    );
+    image.place(
+        0,
+        &Superblock::new(Widths::EIGHT)
+            .root_header_address(root as u64)
+            .eof_address(image.as_bytes().len() as u64)
+            .build(),
+    );
+    File::from_bytes(image.build()).unwrap()
 }
 
 #[test]
