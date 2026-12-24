@@ -43,9 +43,9 @@ use hdf5_pure_format::__private::Narrow;
 use hdf5_pure_format::__private::VariableLengthDescriptor;
 
 use crate::LinkPhaseChange;
-use crate::chunked_write::{ChunkMeta, ChunkOptions, ChunkProvider, FilterKind, StorageAllocation};
+use crate::chunked_write::{ChunkMeta, ChunkOptions, ChunkProvider, FilterKind};
 use crate::creation_order::CreationOrder;
-use crate::dataset_request::StagedFill;
+use crate::dataset_request::{PreparedBytes, PreparedElements, PreparedStorage, StagedFill};
 use crate::error::FormatError;
 use crate::filter_pipeline::RetainedFilterPipeline;
 use crate::object_path::LinkName;
@@ -53,12 +53,16 @@ use crate::object_path::LinkNameBuf;
 use crate::object_path::ObjectPathBuf;
 use crate::object_path::ObjectTarget;
 
+mod contents;
 mod link_order;
 #[cfg(feature = "ndarray")]
 mod ndarray;
 mod producer;
+#[cfg(test)]
+pub(crate) mod test_util;
 mod zfp;
 
+pub(crate) use self::contents::{DatasetContents, ReplaceableKind};
 pub(crate) use self::link_order::{ChildLink, ChildLinkCounts, ChildLinkOrder};
 pub use self::producer::ContiguousProductionPlan;
 pub(crate) use self::producer::ProducedPayload;
@@ -436,10 +440,7 @@ pub(crate) const VL_REF_SIZE: usize = 16;
 /// object's 1-based index within its own collection, matching
 /// `build_global_heap_collections_from_bytes`. Null elements carry a zero
 /// address and object index 0, and are never patched so they read back as null.
-/// The element bytes this accompanies are returned beside it: they are the
-/// dataset's data, and the builder's `data` field is where
-/// they live. Carrying them in both places cost a copy of every reference in the
-/// dataset for a field nothing read afterwards (issue #228).
+/// The element bytes are returned beside this value. A dataset stores both in [`PreparedBytes`].
 pub struct VlStringStaging {
     /// The serialized global heap collections holding the non-null objects, in
     /// the order their objects appear. Empty when there are no such objects.
@@ -886,7 +887,7 @@ pub(crate) struct RawChunkPayload {
     ///
     /// Wrapped in [`AssertUnwindSafe`](core::panic::AssertUnwindSafe) so the
     /// boxed trait object does not strip `UnwindSafe` or `RefUnwindSafe` from
-    /// `DatasetBuilder::raw_chunks` or the containing [`crate::FileBuilder`]
+    /// `DatasetBuilder::contents` or the containing [`crate::FileBuilder`]
     /// and [`GroupBuilder`]. The assertion is sound:
     /// the provider performs only immutable reads and keeps state consistent on
     /// a panic. `ChunkProvider: Send + Sync` preserves `Send` and `Sync`.
@@ -1016,39 +1017,19 @@ pub fn write_reference_address(raw: &mut [u8], byte_offset: usize, address: Rela
 /// can be configured separately.
 pub struct DatasetBuilder {
     pub(crate) name: String,
-    pub(crate) datatype: Option<Datatype>,
+    /// The datatype, storage, or deferred error that preparation reads, or `None` before a setter
+    /// stages one.
+    pub(crate) contents: Option<DatasetContents>,
     pub(crate) shape: Option<Vec<u64>>,
     pub(crate) maxshape: Option<Vec<MaxExtent>>,
-    /// Staged element bytes or an error to report when serializing the dataset.
-    pub(crate) data: Option<Result<Vec<u8>, Box<FormatError>>>,
     pub(crate) attrs: AttributeSpecs,
     pub(crate) chunk_options: ChunkOptions,
-    /// Encoded chunks, their optional filter-pipeline message, and their geometry for verbatim
-    /// copying from a source file. The writer rejects a request that also stages element
-    /// bytes, a producer, or unallocated storage.
-    pub(crate) raw_chunks: Option<RawChunkPayload>,
-    /// When set, this dataset is contiguous and its element bytes are produced
-    /// at write time, while `data` stays `None`.
-    pub(crate) produced: Option<ProducedPayload>,
-    /// When set, this dataset is an object-reference dataset whose element
-    /// addresses are resolved (per-element by path, or written raw) during file
-    /// serialization once every object's destination address is known.
-    pub(crate) reference_targets: Option<Vec<ObjectRefPatch>>,
-    /// When set, this dataset stores variable-length strings: `data` holds the
-    /// 16-byte references with placeholder heap addresses, and this staging
-    /// carries the global heap collection plus the mask of references to patch
-    /// once the post-data cursor is known.
-    pub(crate) vl_string_staging: Option<VlStringStaging>,
     /// A fill element with its typed or source-derived storage encoding, pending preparation.
     /// The parser checks its encoding and byte width against the final dataset datatype.
     /// `None` selects the library-default fill value.
     pub(crate) fill: Option<StagedFill>,
     /// The fill time policy for the dataset. `None` defaults to [`FillTime::IfSet`].
     pub(crate) fill_time: Option<FillTime>,
-    /// Whether this dataset allocates storage at all. `Unallocated` declares the
-    /// shape, datatype, and fill value without allocating a data region, which
-    /// preserves a never-written dataset through a rewrite (issue #293).
-    pub(crate) allocation: StorageAllocation,
     /// The committed datatype target for this dataset's element type, or `None` to encode the
     /// type in the header.
     pub(crate) committed_datatype_target: Option<ObjectTarget>,
@@ -1303,7 +1284,7 @@ impl DatasetBuilder {
         raw_data: Vec<u8>,
         num_elements: u64,
     ) -> &mut Self {
-        self.stage_elements(datatype, num_elements, Ok((raw_data, None)), None)
+        self.stage_elements(num_elements, Ok((datatype, PreparedBytes::new(raw_data))))
     }
 
     /// Declares the datatype and shape without allocating element storage.
@@ -1318,9 +1299,11 @@ impl DatasetBuilder {
     /// nonempty [`Dataset::append`](crate::Dataset::append) or buffered flush. Empty appends leave
     /// storage unallocated. Dataset creation checks the schema before allocating storage.
     ///
-    /// File finalization and editor staging return [`FormatError::ConflictingDatasetStorage`]
-    /// if element data or a data provider is also supplied. Element checksums require data for a
-    /// nonempty dataset.
+    /// A later declaration replaces this one. Element data conflicts with it, in either order, and
+    /// so does a producer that [`with_data_producer`](Self::with_data_producer) staged before it.
+    /// File finalization and editor staging then return
+    /// [`FormatError::ConflictingDatasetStorage`], or the first error if either call failed. No
+    /// later call clears the error. Element checksums require data for a nonempty dataset.
     ///
     /// # Examples
     ///
@@ -1367,10 +1350,11 @@ impl DatasetBuilder {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn with_unallocated_storage(&mut self, datatype: Datatype, dims: &[u64]) -> &mut Self {
-        self.datatype = Some(datatype);
         self.shape = Some(dims.to_vec());
-        self.allocation = StorageAllocation::Unallocated;
-        self
+        self.stage_contents(DatasetContents::Staged {
+            datatype,
+            storage: PreparedStorage::Elements(PreparedElements::Unallocated),
+        })
     }
 
     /// Encodes a slice of compound values field by field.
@@ -1416,17 +1400,23 @@ impl DatasetBuilder {
     /// [`FormatError::ValueTooLargeForRepresentation`] if a string exceeds [`u32::MAX`] bytes,
     /// and [`FormatError::DatasetVariableLengthDatatypeMismatch`] if a later
     /// [`with_dtype`](Self::with_dtype) sets a datatype that does not fit the strings.
-    /// Replacing the element data clears a previously recorded error.
+    /// A later data setter clears either error unless a declaration, such as
+    /// [`with_unallocated_storage`](Self::with_unallocated_storage), or a data producer was also
+    /// staged.
     pub fn with_vlen_strings(&mut self, values: &[&str]) -> &mut Self {
         // Staged straight from the caller's strings: owning each one first would
         // copy the whole payload for nothing (see [`stage_vl_payloads`]). Each
         // string reference stores the byte count.
         self.stage_elements(
-            make_vlen_string_type(CharacterSet::Utf8),
             values.len() as u64,
-            stage_vl_payloads(values.iter().map(|s| Some(s.as_bytes())), NonZeroUsize::MIN)
-                .map(|(references, staging)| (references, Some(staging))),
-            None,
+            stage_vl_payloads(values.iter().map(|s| Some(s.as_bytes())), NonZeroUsize::MIN).map(
+                |(references, staging)| {
+                    (
+                        make_vlen_string_type(CharacterSet::Utf8),
+                        PreparedBytes::with_references(references, None, Some(staging)),
+                    )
+                },
+            ),
         )
     }
 
@@ -1593,10 +1583,11 @@ impl DatasetBuilder {
     ) -> Result<(), FormatError> {
         let (references, staging) = stage_vl_elements(elements, element_size)?;
         self.stage_elements(
-            datatype,
             elements.len() as u64,
-            Ok((references, Some(staging))),
-            None,
+            Ok((
+                datatype,
+                PreparedBytes::with_references(references, None, Some(staging)),
+            )),
         );
         Ok(())
     }
@@ -1614,12 +1605,7 @@ impl DatasetBuilder {
     ) -> &mut Self {
         match ArrayType::new(base_type, array_dims.to_vec()) {
             Ok(array) => self.with_raw_data(Datatype::Array(array), raw_data, num_elements),
-            Err(error) => {
-                self.datatype = None;
-                self.data = Some(Err(Box::new(error)));
-                self.shape.get_or_insert_with(|| vec![num_elements]);
-                self
-            }
+            Err(error) => self.stage_elements(num_elements, Err(error)),
         }
     }
 
@@ -1645,13 +1631,22 @@ impl DatasetBuilder {
     /// made up entirely of variable-length datatypes with a 1-byte base type. File finalization
     /// and editor staging return [`FormatError::DatasetVariableLengthDatatypeMismatch`] for any
     /// other datatype, even if a later call to `with_dtype` replaces it. A later data setter
-    /// clears the error.
+    /// clears the error unless a declaration, such as
+    /// [`with_unallocated_storage`](Self::with_unallocated_storage), was also staged.
     pub fn with_dtype(&mut self, dt: Datatype) -> &mut Self {
         if let Err(error) = self.require_vlen_strings_fit(&dt) {
-            self.data = Some(Err(Box::new(error)));
-            self.vl_string_staging = None;
+            return self.stage_contents(DatasetContents::Invalid {
+                replaced_by: Some(ReplaceableKind::ElementData),
+                error,
+            });
         }
-        self.datatype = Some(dt);
+        match &mut self.contents {
+            Some(
+                DatasetContents::DatatypeOnly(datatype) | DatasetContents::Staged { datatype, .. },
+            ) => *datatype = dt,
+            Some(DatasetContents::Invalid { .. }) => {}
+            None => self.contents = Some(DatasetContents::DatatypeOnly(dt)),
+        }
         self
     }
 
@@ -1790,29 +1785,31 @@ impl DatasetBuilder {
     /// `[num_elements]`.
     pub(crate) fn stage_elements(
         &mut self,
-        datatype: Datatype,
         num_elements: u64,
-        elements: Result<(Vec<u8>, Option<VlStringStaging>), FormatError>,
-        reference_targets: Option<Vec<ObjectRefPatch>>,
+        elements: Result<(Datatype, PreparedBytes), FormatError>,
     ) -> &mut Self {
-        let (data, vl_string_staging) = match elements {
-            Ok((bytes, staging)) => (Ok(bytes), staging),
-            Err(error) => (Err(Box::new(error)), None),
-        };
-        self.datatype = Some(datatype);
-        self.data = Some(data);
-        self.vl_string_staging = vl_string_staging;
-        self.reference_targets = reference_targets;
         self.shape.get_or_insert_with(|| vec![num_elements]);
-        self
+        self.stage_contents(match elements {
+            Ok((datatype, bytes)) => DatasetContents::Staged {
+                datatype,
+                storage: PreparedStorage::Elements(PreparedElements::Bytes(bytes)),
+            },
+            Err(error) => DatasetContents::Invalid {
+                replaced_by: Some(ReplaceableKind::ElementData),
+                error,
+            },
+        })
     }
 
     /// Checks that `datatype` fits the staged variable-length references, if there are any.
     fn require_vlen_strings_fit(&self, datatype: &Datatype) -> Result<(), FormatError> {
-        let (Some(_), Some(Ok(references))) = (&self.vl_string_staging, &self.data) else {
+        let Some(DatasetContents::Staged { storage, .. }) = &self.contents else {
             return Ok(());
         };
-        if !references.is_empty() && !datatype_holds_only_variable_length_bytes(datatype) {
+        if storage.has_staged_vl_references()
+            && !storage.raw().is_empty()
+            && !datatype_holds_only_variable_length_bytes(datatype)
+        {
             return Err(FormatError::DatasetVariableLengthDatatypeMismatch {
                 datatype: Box::new(datatype.clone()),
             });
@@ -2011,14 +2008,14 @@ pub trait DatasetBuilderExt: Sized {
     /// Returns the staged attribute specifications.
     fn attrs(&self) -> &AttributeSpecs;
 
-    /// Returns the staged raw element bytes or deferred encoding error.
-    fn staged_data(&self) -> Option<&Result<Vec<u8>, Box<FormatError>>>;
+    /// Returns the staged element bytes, or the deferred error of a failed or conflicting call.
+    fn staged_data(&self) -> Option<Result<&Vec<u8>, &FormatError>>;
 
-    /// Returns the staged datatype, if set.
+    /// Returns the staged datatype, or `None` if none is set or the builder holds a deferred error.
     fn staged_datatype(&self) -> Option<&Datatype>;
 
-    /// Returns the staged variable-length heap collections and patch locations, if any.
-    fn vl_string_staging(&self) -> Option<&VlStringStaging>;
+    /// Returns the staged variable-length heap collections, if any.
+    fn staged_vl_collections(&self) -> Option<&[Vec<u8>]>;
 
     /// Replaces the staged fill value.
     fn set_fill(&mut self, fill: Option<StagedFill>);
@@ -2028,19 +2025,13 @@ impl DatasetBuilderExt for DatasetBuilder {
     fn new(name: &str) -> Self {
         Self {
             name: name.to_string(),
-            datatype: None,
+            contents: None,
             shape: None,
             maxshape: None,
-            data: None,
             attrs: AttributeSpecs::default(),
             chunk_options: ChunkOptions::default(),
-            raw_chunks: None,
-            produced: None,
-            reference_targets: None,
-            vl_string_staging: None,
             fill: None,
             fill_time: None,
-            allocation: StorageAllocation::Allocated,
             committed_datatype_target: None,
             #[cfg(feature = "provenance")]
             provenance: None,
@@ -2077,7 +2068,13 @@ impl DatasetBuilderExt for DatasetBuilder {
         num_elements: u64,
         patches: Vec<ObjectRefPatch>,
     ) -> &mut Self {
-        self.stage_elements(datatype, num_elements, Ok((raw, None)), Some(patches))
+        self.stage_elements(
+            num_elements,
+            Ok((
+                datatype,
+                PreparedBytes::with_references(raw, Some(patches), None),
+            )),
+        )
     }
 
     fn with_complex_data<T: ComplexComponent>(&mut self, data: &[(T, T)]) -> &mut Self {
@@ -2097,7 +2094,6 @@ impl DatasetBuilderExt for DatasetBuilder {
         meta: Vec<ChunkMeta>,
         provider: Box<dyn ChunkProvider>,
     ) -> &mut Self {
-        self.datatype = Some(datatype);
         if self.shape.is_none() {
             self.shape = Some(dims.to_vec());
         }
@@ -2105,15 +2101,17 @@ impl DatasetBuilderExt for DatasetBuilder {
             self.maxshape = Some(ms.to_vec());
         }
         self.chunk_options.chunk_dims = Some(chunk_dims.to_vec());
-        self.raw_chunks = Some(RawChunkPayload {
-            chunk_dims: chunk_dims.to_vec(),
-            element_size,
-            flags,
-            pipeline_message,
-            meta,
-            provider: core::panic::AssertUnwindSafe(provider),
-        });
-        self
+        self.stage_contents(DatasetContents::Staged {
+            datatype,
+            storage: PreparedStorage::Chunks(RawChunkPayload {
+                chunk_dims: chunk_dims.to_vec(),
+                element_size,
+                flags,
+                pipeline_message,
+                meta,
+                provider: core::panic::AssertUnwindSafe(provider),
+            }),
+        })
     }
 
     fn with_vlen_string_elements(
@@ -2165,13 +2163,16 @@ impl DatasetBuilderExt for DatasetBuilder {
         elements: &[VlStringElement],
         patches: Vec<ObjectRefPatch>,
     ) -> &mut Self {
+        // `PreparedBytes::elements_resolved` treats an empty list as unresolved.
+        let patches = (!patches.is_empty()).then_some(patches);
         self.stage_elements(
-            datatype,
             num_elements,
-            stage_embedded_vl_elements(raw, offsets, elements)
-                .map(|(raw, staging)| (raw, Some(staging))),
-            // `PreparedBytes::elements_resolved` treats an empty list as unresolved.
-            (!patches.is_empty()).then_some(patches),
+            stage_embedded_vl_elements(raw, offsets, elements).map(|(raw, staging)| {
+                (
+                    datatype,
+                    PreparedBytes::with_references(raw, patches, Some(staging)),
+                )
+            }),
         )
     }
 
@@ -2214,10 +2215,11 @@ impl DatasetBuilderExt for DatasetBuilder {
         producer: Box<dyn DatasetDataProducer>,
     ) -> Result<&mut Self, FormatError> {
         self.check_data_producer_compatible()?;
-        self.datatype = Some(plan.datatype().clone());
         self.shape = Some(plan.shape().to_vec());
-        self.produced = Some(ProducedPayload::new(plan, producer));
-        Ok(self)
+        Ok(self.stage_contents(DatasetContents::Staged {
+            datatype: plan.datatype().clone(),
+            storage: PreparedStorage::Produced(ProducedPayload::new(plan, producer)),
+        }))
     }
 
     fn chunk_options(&self) -> &ChunkOptions {
@@ -2232,16 +2234,28 @@ impl DatasetBuilderExt for DatasetBuilder {
         &self.attrs
     }
 
-    fn staged_data(&self) -> Option<&Result<Vec<u8>, Box<FormatError>>> {
-        self.data.as_ref()
+    fn staged_data(&self) -> Option<Result<&Vec<u8>, &FormatError>> {
+        match self.contents.as_ref()? {
+            DatasetContents::Invalid { error, .. } => Some(Err(error)),
+            DatasetContents::Staged { storage, .. } => storage.element_buffer().map(Ok),
+            DatasetContents::DatatypeOnly(_) => None,
+        }
     }
 
     fn staged_datatype(&self) -> Option<&Datatype> {
-        self.datatype.as_ref()
+        match self.contents.as_ref()? {
+            DatasetContents::DatatypeOnly(datatype) | DatasetContents::Staged { datatype, .. } => {
+                Some(datatype)
+            }
+            DatasetContents::Invalid { .. } => None,
+        }
     }
 
-    fn vl_string_staging(&self) -> Option<&VlStringStaging> {
-        self.vl_string_staging.as_ref()
+    fn staged_vl_collections(&self) -> Option<&[Vec<u8>]> {
+        match self.contents.as_ref()? {
+            DatasetContents::Staged { storage, .. } => storage.staged_vl_collections(),
+            DatasetContents::DatatypeOnly(_) | DatasetContents::Invalid { .. } => None,
+        }
     }
 
     fn set_fill(&mut self, fill: Option<StagedFill>) {

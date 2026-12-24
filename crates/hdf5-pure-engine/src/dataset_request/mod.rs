@@ -22,8 +22,8 @@ use crate::object_path::ObjectTarget;
 #[cfg(feature = "provenance")]
 use crate::provenance::Provenance;
 use crate::type_builders::{
-    AttributeSpecs, DatasetBuilder, MAX_DATASET_RANK, ObjectRefPatch, ObjectRefTarget,
-    ProducedPayload, RawChunkPayload, UNLIMITED_DIMENSION, VlStringStaging,
+    AttributeSpecs, DatasetBuilder, DatasetContents, MAX_DATASET_RANK, ObjectRefPatch,
+    ObjectRefTarget, ProducedPayload, RawChunkPayload, UNLIMITED_DIMENSION, VlStringStaging,
 };
 
 mod fill;
@@ -44,14 +44,16 @@ impl PreparedDataset {
     /// Parses the common dataset invariants without resolving file addresses.
     ///
     /// At 2- and 4-byte `length_width`, each unlimited maximum becomes a fixed maximum at the
-    /// largest length the width holds.
+    /// largest length the width holds. An empty dataset with a datatype and no storage source gets
+    /// an empty element buffer.
     ///
     /// # Errors
     ///
-    /// Propagates an error staged in place of the element data before parsing metadata.
+    /// Propagates the deferred error of a failed or conflicting setter call before parsing metadata.
     ///
     /// Returns [`FormatError::DatasetMissingDatatype`] or [`FormatError::DatasetMissingShape`]
-    /// if required metadata is absent, [`FormatError::DatasetRankUnsupported`] if the rank exceeds
+    /// if required metadata is absent, [`FormatError::DatasetMissingData`] if a nonempty dataset
+    /// has no storage source, [`FormatError::DatasetRankUnsupported`] if the rank exceeds
     /// `MAX_DATASET_RANK`, or [`FormatError::DatasetDimensionUnlimited`] if a current dimension
     /// is unlimited. Returns [`FormatError::LengthTooLarge`] if the request has a maximum shape and
     /// a dimension exceeds `length_width`.
@@ -72,35 +74,31 @@ impl PreparedDataset {
     pub fn parse(length_width: LengthWidth, builder: DatasetBuilder) -> Result<Self, FormatError> {
         let DatasetBuilder {
             name: _,
-            datatype,
+            contents,
             shape,
             maxshape,
-            data,
             attrs,
             chunk_options,
-            raw_chunks,
-            produced,
-            reference_targets,
-            vl_string_staging,
             fill,
             fill_time,
-            allocation,
             committed_datatype_target,
             #[cfg(feature = "provenance")]
             provenance,
         } = builder;
-        let data = data.transpose().map_err(|error| *error)?;
-        let dt = datatype.ok_or(FormatError::DatasetMissingDatatype)?;
+        let (dt, storage) = match contents {
+            Some(DatasetContents::DatatypeOnly(datatype)) => (datatype, None),
+            Some(DatasetContents::Invalid { error, .. }) => return Err(error),
+            Some(DatasetContents::Staged { datatype, storage }) => (datatype, Some(storage)),
+            None => return Err(FormatError::DatasetMissingDatatype),
+        };
         let shape = shape.ok_or(FormatError::DatasetMissingShape)?;
-        let storage = PreparedStorage::parse(
-            data,
-            raw_chunks,
-            produced,
-            allocation,
-            shape.contains(&0),
-            reference_targets,
-            vl_string_staging,
-        )?;
+        let storage = match storage {
+            Some(storage) => storage,
+            None if shape.contains(&0) => {
+                PreparedStorage::Elements(PreparedElements::Bytes(PreparedBytes::new(Vec::new())))
+            }
+            None => return Err(FormatError::DatasetMissingData),
+        };
         if let Some(produced) = storage.produced() {
             if chunk_options.is_chunked()
                 || chunk_options.partial_edge_filtering.is_some()
@@ -469,10 +467,9 @@ impl ValueOverwrite {
     }
 }
 
-/// A dataset's single storage source after parsing its builder request.
+/// A dataset's single storage source.
 ///
-/// Deferred references are stored with their element bytes. An empty allocated dataset with
-/// no explicit source has an empty element buffer.
+/// Deferred references are stored with their element bytes.
 pub(crate) enum PreparedStorage {
     /// Encoded chunks read verbatim from a provider during emission.
     Chunks(RawChunkPayload),
@@ -483,59 +480,6 @@ pub(crate) enum PreparedStorage {
 }
 
 impl PreparedStorage {
-    /// Parses one storage source and its deferred references.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::ConflictingDatasetStorage`] if multiple sources are supplied,
-    /// unallocated storage is paired with a source, or deferred references lack an element
-    /// buffer. Returns [`FormatError::DatasetMissingData`] if a nonempty allocated dataset has
-    /// no source.
-    pub fn parse(
-        data: Option<Vec<u8>>,
-        chunks: Option<RawChunkPayload>,
-        produced: Option<ProducedPayload>,
-        allocation: StorageAllocation,
-        empty: bool,
-        reference_targets: Option<Vec<ObjectRefPatch>>,
-        vl_string_staging: Option<VlStringStaging>,
-    ) -> Result<Self, FormatError> {
-        let deferred = reference_targets.is_some() || vl_string_staging.is_some();
-        match (allocation, data, chunks, produced) {
-            (StorageAllocation::Unallocated, None, None, None) if !deferred => {
-                Ok(Self::Elements(PreparedElements::Unallocated))
-            }
-            (StorageAllocation::Allocated, Some(raw), None, None) => {
-                let (heap_collections, vl_patch_offsets) = match vl_string_staging {
-                    Some(VlStringStaging {
-                        collections,
-                        patch_offsets,
-                    }) => (Some(collections), Some(patch_offsets)),
-                    None => (None, None),
-                };
-                Ok(Self::Elements(PreparedElements::Bytes(PreparedBytes {
-                    raw,
-                    reference_targets,
-                    vl_patch_offsets,
-                    heap_collections,
-                })))
-            }
-            (StorageAllocation::Allocated, None, Some(chunks), None) if !deferred => {
-                Ok(Self::Chunks(chunks))
-            }
-            (StorageAllocation::Allocated, None, None, Some(produced)) if !deferred => {
-                Ok(Self::Produced(produced))
-            }
-            (StorageAllocation::Allocated, None, None, None) if empty && !deferred => Ok(
-                Self::Elements(PreparedElements::Bytes(PreparedBytes::new(Vec::new()))),
-            ),
-            (StorageAllocation::Allocated, None, None, None) if !deferred => {
-                Err(FormatError::DatasetMissingData)
-            }
-            _ => Err(FormatError::ConflictingDatasetStorage),
-        }
-    }
-
     /// Converts buffered canonical elements to the destination's stored representation.
     ///
     /// Unallocated and provider-backed storage are left unchanged.
@@ -593,6 +537,17 @@ impl PreparedStorage {
     /// Returns the element bytes, or an empty slice for storage with no element buffer.
     pub(crate) fn raw(&self) -> &[u8] {
         self.elements().map_or(&[], PreparedElements::raw)
+    }
+
+    /// Returns the element buffer, including unresolved references, or `None` for storage without
+    /// one.
+    pub(crate) fn element_buffer(&self) -> Option<&Vec<u8>> {
+        match self {
+            Self::Elements(PreparedElements::Bytes(bytes)) => Some(&bytes.raw),
+            Self::Chunks(_) | Self::Elements(PreparedElements::Unallocated) | Self::Produced(_) => {
+                None
+            }
+        }
     }
 
     /// Returns the element bytes once all deferred references are resolved, or an empty slice for
@@ -881,11 +836,29 @@ pub struct PreparedBytes {
 impl PreparedBytes {
     /// Creates an element buffer whose deferred-reference lists are empty.
     pub fn new(raw: Vec<u8>) -> Self {
+        Self::with_references(raw, None, None)
+    }
+
+    /// Creates an element buffer with the object-reference patches and variable-length staging to
+    /// resolve.
+    pub(crate) fn with_references(
+        raw: Vec<u8>,
+        reference_targets: Option<Vec<ObjectRefPatch>>,
+        vl_string_staging: Option<VlStringStaging>,
+    ) -> Self {
+        let (heap_collections, vl_patch_offsets) = vl_string_staging
+            .map(
+                |VlStringStaging {
+                     collections,
+                     patch_offsets,
+                 }| (collections, patch_offsets),
+            )
+            .unzip();
         Self {
             raw,
-            reference_targets: None,
-            vl_patch_offsets: None,
-            heap_collections: None,
+            reference_targets,
+            vl_patch_offsets,
+            heap_collections,
         }
     }
 
@@ -979,7 +952,6 @@ mod tests {
     use alloc::vec::Vec;
     use core::num::NonZeroU64;
     use core::num::NonZeroUsize;
-    use core::panic::AssertUnwindSafe;
 
     use hdf5_pure_core::Datatype;
     use hdf5_pure_core::FillTime;
@@ -990,95 +962,33 @@ mod tests {
     use rstest::rstest;
 
     use crate::Error;
-    use crate::chunked_write::{ChunkProvider, StorageAllocation};
+    use crate::chunked_write::StorageAllocation;
     use crate::error::FormatError;
+    use crate::type_builders::test_util::UnreadProvider;
     use crate::type_builders::{
-        DatasetBlock, DatasetBuilder, DatasetBuilderExt, DatasetDataProducer, ObjectRefPatch,
-        ObjectRefTarget, ProducedPayload, RawChunkPayload, VlStringStaging,
+        DatasetBuilder, DatasetBuilderExt, ObjectRefPatch, ObjectRefTarget, VlStringStaging,
     };
 
-    use super::PreparedDataset;
-    use super::PreparedStorage;
-
-    #[rstest]
-    #[case::bytes_and_chunks([true, true], StorageAllocation::Allocated, false)]
-    #[case::unallocated_bytes([true, false], StorageAllocation::Unallocated, false)]
-    #[case::unallocated_chunks([false, true], StorageAllocation::Unallocated, false)]
-    #[case::deferred_chunks([false, true], StorageAllocation::Allocated, true)]
-    #[case::deferred_unallocated([false, false], StorageAllocation::Unallocated, true)]
-    #[case::deferred_without_bytes([false, false], StorageAllocation::Allocated, true)]
-    fn conflicting_storage_sources_are_rejected(
-        #[case] sources: [bool; 2],
-        #[case] allocation: StorageAllocation,
-        #[case] deferred: bool,
-        #[values(false, true)] empty: bool,
-    ) {
-        let [bytes, chunks] = sources;
-        let result = PreparedStorage::parse(
-            bytes.then(Vec::new),
-            chunks.then(raw_chunks),
-            None,
-            allocation,
-            empty,
-            deferred.then(Vec::new),
-            None,
-        );
-        let Err(error) = result else {
-            panic!("expected conflicting storage sources");
-        };
-        assert_eq!(error, FormatError::ConflictingDatasetStorage);
-    }
-
-    #[rstest]
-    #[case::bytes_and_producer([true, false], StorageAllocation::Allocated, false)]
-    #[case::chunks_and_producer([false, true], StorageAllocation::Allocated, false)]
-    #[case::all_sources([true, true], StorageAllocation::Allocated, false)]
-    #[case::unallocated_producer([false, false], StorageAllocation::Unallocated, false)]
-    #[case::deferred_producer([false, false], StorageAllocation::Allocated, true)]
-    fn conflicting_produced_storage_sources_are_rejected(
-        #[case] sources: [bool; 2],
-        #[case] allocation: StorageAllocation,
-        #[case] deferred: bool,
-        #[values(false, true)] empty: bool,
-    ) {
-        let [bytes, chunks] = sources;
-        let result = PreparedStorage::parse(
-            bytes.then(Vec::new),
-            chunks.then(raw_chunks),
-            Some(produced_bytes()),
-            allocation,
-            empty,
-            deferred.then(Vec::new),
-            None,
-        );
-        let Err(error) = result else {
-            panic!("expected conflicting storage sources");
-        };
-        assert_eq!(error, FormatError::ConflictingDatasetStorage);
-    }
+    use super::{PreparedBytes, PreparedDataset, PreparedElements, PreparedStorage};
 
     #[rstest]
     #[case::object_references(true)]
     #[case::variable_length_references(false)]
     fn deferred_references_resolve_in_place_and_retain_heap_collections(#[case] object: bool) {
-        let mut storage = PreparedStorage::parse(
-            Some(vec![0; 16]),
-            None,
-            None,
-            StorageAllocation::Allocated,
-            false,
-            object.then(|| {
-                vec![ObjectRefPatch {
-                    byte_offset: 0,
-                    target: ObjectRefTarget::Raw(RelativeAddress::new(0x1234)),
-                }]
-            }),
-            (!object).then(|| VlStringStaging {
-                collections: vec![vec![1, 2, 3]],
-                patch_offsets: vec![0],
-            }),
-        )
-        .unwrap();
+        let mut storage =
+            PreparedStorage::Elements(PreparedElements::Bytes(PreparedBytes::with_references(
+                vec![0; 16],
+                object.then(|| {
+                    vec![ObjectRefPatch {
+                        byte_offset: 0,
+                        target: ObjectRefTarget::Raw(RelativeAddress::new(0x1234)),
+                    }]
+                }),
+                (!object).then(|| VlStringStaging {
+                    collections: vec![vec![1, 2, 3]],
+                    patch_offsets: vec![0],
+                }),
+            )));
         assert_eq!(storage.raw(), &[0; 16]);
         assert_eq!(storage.allocation(), StorageAllocation::Allocated);
         assert_eq!(storage.reference_targets().is_some(), object);
@@ -1132,22 +1042,18 @@ mod tests {
 
     #[test]
     fn compound_storage_stays_staged_until_both_reference_kinds_are_resolved() {
-        let mut storage = PreparedStorage::parse(
-            Some(vec![0; 24]),
-            None,
-            None,
-            StorageAllocation::Allocated,
-            false,
-            Some(vec![ObjectRefPatch {
-                byte_offset: 16,
-                target: ObjectRefTarget::Raw(RelativeAddress::new(0x1111)),
-            }]),
-            Some(VlStringStaging {
-                collections: vec![vec![9, 8]],
-                patch_offsets: vec![0],
-            }),
-        )
-        .unwrap();
+        let mut storage =
+            PreparedStorage::Elements(PreparedElements::Bytes(PreparedBytes::with_references(
+                vec![0; 24],
+                Some(vec![ObjectRefPatch {
+                    byte_offset: 16,
+                    target: ObjectRefTarget::Raw(RelativeAddress::new(0x1111)),
+                }]),
+                Some(VlStringStaging {
+                    collections: vec![vec![9, 8]],
+                    patch_offsets: vec![0],
+                }),
+            )));
         assert!(!storage.elements_resolved());
         storage
             .resolve_vl_references(OffsetWidth::Eight, &[0x2222])
@@ -1172,14 +1078,12 @@ mod tests {
         assert_eq!(&resolved[16..24], &0x1111_u64.to_le_bytes());
     }
 
-    #[rstest]
-    #[case::allocated(StorageAllocation::Allocated)]
-    #[case::unallocated(StorageAllocation::Unallocated)]
-    fn empty_storage_preserves_allocation(#[case] allocation: StorageAllocation) {
-        let storage =
-            PreparedStorage::parse(None, None, None, allocation, true, None, None).unwrap();
-        assert_eq!(storage.allocation(), allocation);
+    #[test]
+    fn unallocated_storage_has_no_element_bytes() {
+        let storage = PreparedStorage::Elements(PreparedElements::Unallocated);
+        assert_eq!(storage.allocation(), StorageAllocation::Unallocated);
         assert_eq!(storage.raw(), b"");
+        assert_eq!(storage.element_buffer(), None);
         assert!(storage.elements_resolved());
         assert_eq!(storage.resolved_bytes().unwrap(), b"");
         assert!(storage.reference_targets().is_none());
@@ -1209,37 +1113,22 @@ mod tests {
     #[rstest]
     #[case::chunks(true)]
     #[case::producer(false)]
-    fn typed_unallocated_declarations_reject_providers(
-        #[case] chunks: bool,
-        #[values(false, true)] declaration_first: bool,
-    ) {
-        let mut builder = DatasetBuilder::new("schema");
-        if declaration_first {
-            builder.with_unallocated_storage_for::<u8>(&[0]);
-        }
-        if chunks {
-            builder.raw_chunks = Some(raw_chunks());
-        } else {
-            builder.produced = Some(produced_bytes());
-        }
-        if !declaration_first {
-            builder.with_unallocated_storage_for::<u8>(&[0]);
-        }
-        let Err(error) = PreparedDataset::parse(LengthWidth::Eight, builder) else {
-            panic!("expected conflicting storage sources");
-        };
-        assert_eq!(error, FormatError::ConflictingDatasetStorage);
-    }
-
-    #[rstest]
-    #[case::chunks(true)]
-    #[case::producer(false)]
     fn incompatible_fills_are_rejected_without_reading_providers(#[case] chunks: bool) {
         let mut builder = DatasetBuilder::new("values");
         if chunks {
-            builder.with_data::<f32>(&[1.0]).with_fill_value([1_u8; 4]);
-            builder.data = None;
-            builder.raw_chunks = Some(raw_chunks());
+            builder
+                .with_raw_chunks_lazy(
+                    Datatype::f32(),
+                    &[1],
+                    None,
+                    &[1],
+                    NonZeroUsize::new(4).unwrap(),
+                    ChunkedLayoutFlags::new(0),
+                    None,
+                    Vec::new(),
+                    Box::new(UnreadProvider),
+                )
+                .with_fill_value([1_u8; 4]);
         } else {
             builder
                 .with_data_producer(
@@ -1255,47 +1144,5 @@ mod tests {
             panic!("expected an incompatible fill");
         };
         assert_eq!(error, FormatError::FillValueDatatypeMismatch);
-    }
-
-    struct UnreadProvider;
-
-    impl ChunkProvider for UnreadProvider {
-        fn chunk_bytes(&self, _: usize, _: &mut Vec<u8>) -> Result<(), FormatError> {
-            Err(FormatError::Internal(
-                "request parsing read the provider".into(),
-            ))
-        }
-    }
-
-    impl DatasetDataProducer for UnreadProvider {
-        fn block_bytes(&self, _: DatasetBlock, _: &mut Vec<u8>) -> Result<(), FormatError> {
-            Err(FormatError::Internal(
-                "request parsing read the provider".into(),
-            ))
-        }
-    }
-
-    fn raw_chunks() -> RawChunkPayload {
-        RawChunkPayload {
-            chunk_dims: vec![1],
-            element_size: NonZeroUsize::new(1).unwrap(),
-            flags: ChunkedLayoutFlags::new(0),
-            pipeline_message: None,
-            meta: Vec::new(),
-            provider: AssertUnwindSafe(Box::new(UnreadProvider)),
-        }
-    }
-
-    fn produced_bytes() -> ProducedPayload {
-        let mut builder = DatasetBuilder::new("values");
-        builder
-            .with_data_producer(
-                Datatype::u8(),
-                &[0],
-                NonZeroU64::new(1).unwrap(),
-                Box::new(UnreadProvider),
-            )
-            .unwrap();
-        builder.produced.take().unwrap()
     }
 }

@@ -11,10 +11,9 @@ use hdf5_pure_format::__private::Narrow;
 use hdf5_pure_io::__private::ByteWriter;
 use hdf5_pure_io::__private::EmissionError;
 
-use crate::chunked_write::StorageAllocation;
 use crate::error::FormatError;
 
-use super::{DatasetBuilder, MAX_DATASET_RANK, UNLIMITED_DIMENSION};
+use super::{DatasetBuilder, DatasetContents, MAX_DATASET_RANK, UNLIMITED_DIMENSION};
 
 /// Supplies raw element bytes for a contiguous dataset on demand, one block at a time.
 ///
@@ -97,13 +96,16 @@ impl DatasetBuilder {
     ///
     /// Do not change the dataset's datatype or shape or configure chunking, filters, a maximum
     /// shape, or an element checksum after staging a producer. File finalization rejects those
-    /// combinations before opening the output sink or invoking `producer`.
+    /// combinations before opening the output sink or invoking `producer`. A later data setter or
+    /// declaration of unallocated storage conflicts with the producer, which file finalization
+    /// reports as [`FormatError::ConflictingDatasetStorage`], or as the error of that call if it
+    /// failed.
     ///
     /// # Errors
     ///
-    /// - Returns [`FormatError::ConflictingDatasetStorage`] if element data, raw chunks, another
-    ///   producer, variable-length string staging, reference targets, or unallocated storage is
-    ///   already configured on this builder.
+    /// - Returns [`FormatError::ConflictingDatasetStorage`] if the builder already has element
+    ///   data, unallocated storage, a producer, or the deferred error of a data setter or
+    ///   declaration.
     /// - Returns [`FormatError::DatasetProducerRequiresContiguousStorage`] if chunking, filters,
     ///   partial-edge filtering, or a maximum shape is configured.
     /// - Returns [`FormatError::DatasetProducerProvenanceUnsupported`] if an element checksum is
@@ -117,6 +119,8 @@ impl DatasetBuilder {
     /// - Returns [`FormatError::DatasetSizeOverflow`] if the dataset extent or a block's byte
     ///   length overflows `u64`, or [`FormatError::ValueTooLargeForPlatform`] if the
     ///   element size, block count, or block byte length exceeds `usize::MAX`.
+    ///
+    /// A rejected call leaves the builder unchanged.
     ///
     /// # Examples
     ///
@@ -164,13 +168,7 @@ impl DatasetBuilder {
     }
 
     pub(super) fn check_data_producer_compatible(&self) -> Result<(), FormatError> {
-        if self.data.is_some()
-            || self.raw_chunks.is_some()
-            || self.produced.is_some()
-            || self.allocation == StorageAllocation::Unallocated
-            || self.vl_string_staging.is_some()
-            || self.reference_targets.is_some()
-        {
+        if !matches!(self.contents, None | Some(DatasetContents::DatatypeOnly(_))) {
             return Err(FormatError::ConflictingDatasetStorage);
         }
         if self.chunk_options.is_chunked()

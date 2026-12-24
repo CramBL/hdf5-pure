@@ -503,8 +503,8 @@ fn staging_preserves_payload_allocation_with_stored_variable_length_sizes(
     let widths = FormatWidths { offsets, lengths };
     let mut builder = DatasetBuilder::new("values");
     builder.with_vlen_strings(&["alpha", "", "gamma"]);
-    let pointer = builder.staged_data().unwrap().as_ref().unwrap().as_ptr();
-    let capacity = builder.staged_data().unwrap().as_ref().unwrap().capacity();
+    let pointer = builder.staged_data().unwrap().unwrap().as_ptr();
+    let capacity = builder.staged_data().unwrap().unwrap().capacity();
     let datatype = builder.staged_datatype().unwrap().clone();
     builder.set_fill(Some(StagedFill::source(datatype, vec![0; 16])));
     builder.set_attr(
@@ -537,7 +537,7 @@ fn overwrites_prepare_variable_length_bytes_once_before_application(
 ) {
     let mut builder = DatasetBuilder::new("values");
     builder.with_vlen_strings(&["first", "second"]);
-    let pointer = builder.staged_data().unwrap().as_ref().unwrap().as_ptr();
+    let pointer = builder.staged_data().unwrap().unwrap().as_ptr();
     let mut prepared = PreparedDataset::parse(LengthWidth::Two, builder)
         .unwrap()
         .into_overwrite()
@@ -620,7 +620,7 @@ fn staged_declarations_store_an_unlimited_maximum_as_the_length_width_maximum(
 fn dataset_preparation_rejects_unrepresentable_heap_collections(#[case] overwrite: bool) {
     let mut builder = DatasetBuilder::new("values");
     builder.with_vlen_strings(&[&"x".repeat(70_000)]);
-    let length = u64::try_from(builder.vl_string_staging().unwrap().collections[0].len()).unwrap();
+    let length = u64::try_from(builder.staged_vl_collections().unwrap()[0].len()).unwrap();
     assert!(length > u64::from(u16::MAX));
     let error = preparation_error(
         FormatWidths {

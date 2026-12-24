@@ -16,8 +16,12 @@ type Stage = fn(&mut DatasetBuilder) -> Result<&mut DatasetBuilder, FormatError>
 /// Returns the staged datatype and element bytes for width and stride comparisons.
 fn staged(builder: &DatasetBuilder) -> (Datatype, Vec<u8>) {
     (
-        builder.datatype.clone().expect("a datatype"),
-        builder.data.clone().expect("element bytes").unwrap(),
+        builder.staged_datatype().expect("a datatype").clone(),
+        builder
+            .staged_data()
+            .expect("element bytes")
+            .unwrap()
+            .clone(),
     )
 }
 
@@ -114,10 +118,7 @@ fn a_value_longer_than_the_declared_width_is_refused_not_truncated() {
         "{:?}",
         refused.map(|_| ())
     );
-    assert!(
-        b.datatype.is_none() && b.data.is_none(),
-        "a refused call stages nothing"
-    );
+    assert!(b.contents.is_none(), "a refused call stages nothing");
 }
 
 // Empty values isolate zero-width rejection from per-value overflow.

@@ -5684,9 +5684,7 @@ fn add_empty_chunked_datasets_of_every_flavor() {
                 .with_chunks(&[4, 3]);
         })
         .unwrap();
-        // The issue's own repro shape: a datatype and a shape, no data at all.
-        // `with_i64_data(&[])` reaches the same place by a different route, and
-        // only this one covers a builder whose `data` is `None`.
+        // A datatype and a shape without a data setter.
         root.create_dataset("declared", |b| {
             b.with_dtype(Datatype::u64())
                 .with_shape(&[0])
@@ -7058,21 +7056,7 @@ fn a_raw_bytes_write_stops_a_vlen_overwrite_from_reclaiming_its_collection() {
     );
 }
 
-/// A builder's variable-length staging describes the bytes in its `data` field,
-/// so replacing those bytes must drop it (issue #321).
-///
-/// This is the door that made the screen in
-/// [`a_raw_bytes_write_stops_a_vlen_overwrite_from_reclaiming_its_collection`]
-/// skippable. `with_raw_data` used to leave `vl_string_staging` in place, so a
-/// builder could carry a staging that owned one patch offset while `data` held a
-/// whole new array: the commit patched element 0 against a fresh collection and
-/// wrote the caller's own bytes into the rest. Because the builder still had a
-/// staging, the screen's `vl_string_staging.is_none()` test skipped the entry
-/// and the reclaim went ahead over an alias it had not seen.
-///
-/// Asserted on the *aliased* dataset after later rounds have had the chance to
-/// reuse the freed space, for the same reason as the tests above: a free alone
-/// leaves the bytes where they are.
+/// Reads the aliased element after later overwrites, which could reuse freed space (issue #321).
 #[test]
 fn replacing_a_builders_data_drops_the_vlen_staging_that_described_it() {
     let path = temp::temp_path("hdf5_pure_edit_raw_data_drops_staging.h5");
@@ -7091,8 +7075,7 @@ fn replacing_a_builders_data_drops_the_vlen_staging_that_described_it() {
             (ds.datatype().unwrap(), ds.read_raw().unwrap())
         };
 
-        // A builder carrying *both* a staging and raw bytes lifted from
-        // "labels". Its element 1 is "labels"'s own element reference.
+        // Strings, then raw bytes of "labels": element 1 is "labels"'s own element reference.
         session
             .root()
             .create_dataset("alias", |b| {
@@ -7131,17 +7114,7 @@ fn replacing_a_builders_data_drops_the_vlen_staging_that_described_it() {
     );
 }
 
-/// The crash half of the same defect: a builder whose staged element data is
-/// replaced by *fewer* bytes than the staging describes (issue #321).
-///
-/// `patch_vl_refs_masked` writes eight bytes at each staged offset without
-/// checking them against the buffer, so a surviving staging over a shorter
-/// replacement indexed out of bounds. On the whole-file writer that was a panic
-/// out of `FileBuilder::write` in every released version, reachable from a
-/// public builder with no unsafe and no malformed file involved.
-///
-/// Dropping the staging with the bytes it described removes the crash and the
-/// silent half together, which is why this asserts a plain successful write.
+/// The first data setter's string references are longer than the replacement bytes (issue #321).
 #[test]
 fn replacing_staged_data_with_fewer_bytes_does_not_panic() {
     let path = temp::temp_path("hdf5_pure_edit_short_raw_after_staging.h5");
@@ -7160,19 +7133,7 @@ fn replacing_staged_data_with_fewer_bytes_does_not_panic() {
     );
 }
 
-/// The object-reference half of the same builder invariant (issue #321).
-///
-/// `with_path_references` stages placeholder element bytes and a list of
-/// targets to patch into them. Replacing the bytes must drop that list too:
-/// patching is gated on the list being present, never on the datatype, so a
-/// surviving list writes resolved object addresses over whatever the second
-/// call supplied. Here that is ordinary `u64` data, and the file came back
-/// holding the target's header address twice instead of the values asked for.
-///
-/// Its own crash half is quieter than the variable-length one's:
-/// `write_reference_address` only `debug_assert!`s that the slot fits, so a
-/// shorter replacement is a panic in a debug build and a silent skip in a
-/// release one.
+/// Patching the path references would overwrite the `u64` values (issue #321).
 #[test]
 fn replacing_a_builders_data_drops_the_reference_targets_that_described_it() {
     let path = temp::temp_path("hdf5_pure_edit_raw_data_drops_reference_targets.h5");
