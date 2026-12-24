@@ -150,8 +150,8 @@ fn a_staged_numeric_dataset_returns_type_mismatch_to_a_string_read_and_not_commi
     let Error::Format(FormatError::TypeMismatch { expected, actual }) = &error else {
         panic!("expected TypeMismatch, got {error:?}");
     };
-    assert_eq!(*expected, "VariableLength string");
-    assert_eq!(*actual, "non-VariableLength string");
+    assert_eq!(*expected, "variable-length string");
+    assert_eq!(*actual, "non-variable-length string");
     let error = dataset.read_raw().unwrap_err();
     assert!(
         matches!(&error, Error::NotCommitted(path) if path == "staged"),
@@ -193,8 +193,8 @@ fn an_embedded_read_of_zero_elements_of_a_staged_dataset_returns_empty_data_outs
     write_numbers,
     VlenStringReadOptions::new(),
     FormatError::TypeMismatch {
-        expected: "VariableLength string",
-        actual: "non-VariableLength string",
+        expected: "variable-length string",
+        actual: "non-variable-length string",
     }
 )]
 #[case::element_limit(

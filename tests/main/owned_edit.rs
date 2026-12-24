@@ -409,7 +409,7 @@ fn write_on_multidimensional_dataset_rejects_datatype_mismatch_at_commit() {
     assert!(file.has_staged_edits());
     assertion::edit_unsupported(
         file.commit().unwrap_err(),
-        "write_dataset datatype does not match the on-disk dataset (overwrite, not retype)",
+        "dataset overwrite datatype does not match the on-disk dataset (overwrite, not retype)",
     );
     assert!(!file.has_staged_edits());
     drop(ds);

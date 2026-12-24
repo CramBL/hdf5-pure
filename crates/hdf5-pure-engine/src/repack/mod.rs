@@ -511,8 +511,8 @@ fn check_source_access_mode(source: &File, options: &RepackOptions) -> Result<()
         && source.access_mode() != AccessMode::ReadWrite
     {
         return Err(Error::RepackUnsupported(String::from(
-            "reject_unknown_messages_only_a_writer_must_understand needs a source opened for \
-             writing",
+            "rejecting unknown messages that only a writer must understand requires a source \
+             opened for writing",
         )));
     }
     Ok(())
@@ -622,7 +622,10 @@ impl ObjectSource for RepackSource {
             ObjectClass::NamedDatatype => {
                 let datatype = file
                     .named_datatype_at(object.id.header_address(), objects.take_header(index)?)?;
-                check_datatype(&datatype, &format!("committed datatype {path}"))?;
+                check_datatype(
+                    &datatype,
+                    &format!("committed datatype {:?}", path.to_string()),
+                )?;
                 Ok(Object::committed(datatype)?)
             }
             ObjectClass::Unknown => Err(Error::RepackUnsupported(format!(
@@ -746,7 +749,7 @@ fn group_owner(path: &ObjectPathBuf) -> String {
     if path.is_empty() {
         "root group".to_string()
     } else {
-        format!("group {path}")
+        format!("group {:?}", path.to_string())
     }
 }
 
@@ -770,7 +773,8 @@ fn emit_dataset(
     // it, which would read back correctly and still lose the name every C-library
     // reader reports.
     if let Some(address) = ds.committed_datatype_address()? {
-        let type_target = committed_type_target(address, &format!("dataset {path}"), objects)?;
+        let type_target =
+            committed_type_target(address, &format!("dataset {:?}", path.to_string()), objects)?;
         db.with_committed_datatype_target(type_target);
     }
 
@@ -780,7 +784,7 @@ fn emit_dataset(
     let (state, shared_body) = ds.filter_pipeline_source()?;
     let (pipeline, retained_pipeline) = state.filter_pipeline(shared_body)?.unzip();
 
-    check_datatype(&datatype, &format!("dataset {path}"))?;
+    check_datatype(&datatype, &format!("dataset {:?}", path.to_string()))?;
     check_layout(&layout, path)?;
     // An externally stored dataset carries a contiguous layout message with an
     // undefined data address, exactly as a never-written one does, and this crate
@@ -788,8 +792,9 @@ fn emit_dataset(
     // would silently emit a schema-only dataset in place of one holding data.
     if ds.has_external_storage()? {
         return Err(Error::RepackUnsupported(format!(
-            "dataset {path}: external data storage (H5Pset_external) cannot be repacked -- its \
-             element bytes live in files this crate does not read"
+            "dataset {:?}: external data storage cannot be repacked -- its \
+             element bytes live in files this crate does not read",
+            path.to_string()
         )));
     }
 
@@ -811,8 +816,9 @@ fn emit_dataset(
     // verbatim and fill-value paths below.
     let vlen_slots = data::embedded_vlen_slots(&datatype).ok_or_else(|| {
         Error::RepackUnsupported(format!(
-            "dataset {path}: datatype declares variable-length members its own element \
-             size cannot hold"
+            "dataset {:?}: datatype declares variable-length members its own element \
+             size cannot hold",
+            path.to_string()
         ))
     })?;
     // Likewise every object-header address it reaches. Both kinds of address are
@@ -820,9 +826,10 @@ fn emit_dataset(
     // element bytes unchanged.
     let reference_slots = datatype::embedded_reference_slots(&datatype).ok_or_else(|| {
         Error::RepackUnsupported(format!(
-            "dataset {path}: datatype declares object references this rewrite cannot locate in \
+            "dataset {:?}: datatype declares object references this rewrite cannot locate in \
              its element bytes -- a width other than eight, an enumeration over one, a \
-             variable-length sequence of them, or offsets its own element size cannot hold"
+             variable-length sequence of them, or offsets its own element size cannot hold",
+            path.to_string()
         ))
     })?;
 
@@ -837,8 +844,9 @@ fn emit_dataset(
     let fill_time = ds.fill_time()?;
     if fill.is_some() && !(vlen_slots.is_empty() && reference_slots.is_empty()) {
         return Err(Error::RepackUnsupported(format!(
-            "dataset {path}: a fill value on a variable-length or object-reference \
-             dataset cannot be repacked faithfully"
+            "dataset {:?}: a fill value on a variable-length or object-reference \
+             dataset cannot be repacked faithfully",
+            path.to_string()
         )));
     }
     db.with_fill_time(fill_time);
@@ -848,7 +856,8 @@ fn emit_dataset(
     if storage_is_unallocated(&layout, &source_chunks) {
         if pipeline.is_some() && !matches!(&layout, DataLayout::Chunked { .. }) {
             return Err(Error::RepackUnsupported(format!(
-                "dataset {path}: filter pipeline requires chunked storage"
+                "dataset {:?}: filter pipeline requires chunked storage",
+                path.to_string()
             )));
         }
         db.set_fill(fill.map(|bytes| StagedFill::source(datatype.clone(), bytes)));
@@ -1027,7 +1036,7 @@ fn copy_dataset_attrs(
         db,
         attributes.messages,
         || ds.attrs(),
-        &format!("dataset {path}"),
+        &format!("dataset {:?}", path.to_string()),
         objects,
     )?;
     Ok(attributes.header)
@@ -1718,13 +1727,15 @@ fn emit_object_reference_dataset(
 ) -> Result<(), Error> {
     if matches!(layout, DataLayout::Chunked { .. }) {
         return Err(Error::RepackUnsupported(format!(
-            "dataset {path}: chunked or filtered object-reference datasets cannot be repacked \
-             (their addresses live inside compressed chunks and would need rewriting in place)"
+            "dataset {:?}: chunked or filtered object-reference datasets cannot be repacked \
+             (their addresses live inside compressed chunks and would need rewriting in place)",
+            path.to_string()
         )));
     }
     if ds.dataspace()?.extensible_max_dimensions().is_some() {
         return Err(Error::RepackUnsupported(format!(
-            "dataset {path}: resizable object-reference datasets cannot be repacked"
+            "dataset {:?}: resizable object-reference datasets cannot be repacked",
+            path.to_string()
         )));
     }
     // Object references store addresses relative to the base address; the rewrite
@@ -1732,8 +1743,9 @@ fn emit_object_reference_dataset(
     // refused rather than risk a mis-resolved address.
     if !file.base_address().is_zero() {
         return Err(Error::RepackUnsupported(format!(
-            "dataset {path}: object references in a file with a non-zero base address (userblock) \
-             cannot be repacked yet"
+            "dataset {:?}: object references in a file with a non-zero base address (userblock) \
+             cannot be repacked yet",
+            path.to_string()
         )));
     }
 
@@ -1782,20 +1794,23 @@ fn check_embedded_reference_layout(
 ) -> Result<(), Error> {
     if matches!(layout, DataLayout::Chunked { .. }) {
         return Err(Error::RepackUnsupported(format!(
-            "dataset {path}: chunked or filtered datasets with an object-reference member cannot \
+            "dataset {:?}: chunked or filtered datasets with an object-reference member cannot \
              be repacked (their addresses live inside compressed chunks and would need rewriting \
-             in place)"
+             in place)",
+            path.to_string()
         )));
     }
     if dataspace.extensible_max_dimensions().is_some() {
         return Err(Error::RepackUnsupported(format!(
-            "dataset {path}: resizable datasets with an object-reference member cannot be repacked"
+            "dataset {:?}: resizable datasets with an object-reference member cannot be repacked",
+            path.to_string()
         )));
     }
     if !file.base_address().is_zero() {
         return Err(Error::RepackUnsupported(format!(
-            "dataset {path}: object references in a file with a non-zero base address (userblock) \
-             cannot be repacked yet"
+            "dataset {:?}: object references in a file with a non-zero base address (userblock) \
+             cannot be repacked yet",
+            path.to_string()
         )));
     }
     Ok(())
@@ -1816,12 +1831,14 @@ fn resolve_reference_address(
     match objects.placement(address)? {
         Some(Placement::Kept(index)) => Ok(ObjectRefTarget::SourceIndex(index)),
         Some(Placement::Dropped(target_path)) => Err(Error::RepackUnsupported(format!(
-            "dataset {path}: object reference to dropped object {} cannot be repacked",
+            "dataset {:?}: object reference to dropped object {} cannot be repacked",
+            path.to_string(),
             dropped_object(target_path.as_ref(), address)
         ))),
         None => Err(Error::RepackUnsupported(format!(
-            "dataset {path}: object reference to address {:#x} resolves to no hard-linked \
+            "dataset {:?}: object reference to address {:#x} resolves to no hard-linked \
              object in the source (dangling, or a region target not supported yet)",
+            path.to_string(),
             address.get()
         ))),
     }
@@ -1876,7 +1893,8 @@ fn check_layout(layout: &DataLayout, path: &ObjectPathBuf) -> Result<(), Error> 
             Ok(())
         }
         DataLayout::Virtual => Err(Error::RepackUnsupported(format!(
-            "dataset {path}: virtual data layout cannot be repacked"
+            "dataset {:?}: virtual data layout cannot be repacked",
+            path.to_string()
         ))),
     }
 }
@@ -1909,7 +1927,8 @@ fn check_pipeline(
     let has = |id| p.filters().iter().any(|f| f.filter_id == id);
     if has(FILTER_LZF) && has(FILTER_DEFLATE) {
         return Err(Error::RepackUnsupported(format!(
-            "dataset {path}: an lzf + deflate pipeline cannot be re-encoded faithfully"
+            "dataset {:?}: an lzf + deflate pipeline cannot be re-encoded faithfully",
+            path.to_string()
         )));
     }
     p.filters()
@@ -1919,12 +1938,10 @@ fn check_pipeline(
                 FILTER_SHUFFLE => FilterKind::Shuffle,
                 FILTER_FLETCHER32 => FilterKind::Fletcher32,
                 // Client-data[0] is the deflate level; default to 6 if absent.
-                FILTER_DEFLATE => FilterKind::Deflate(
-                    match f.client_data.first() {
-                        Some(&level) => DeflateLevel::try_from(level)?,
-                        None => DeflateLevel::Six,
-                    }
-                ),
+                FILTER_DEFLATE => FilterKind::Deflate(match f.client_data.first() {
+                    Some(&level) => DeflateLevel::try_from(level)?,
+                    None => DeflateLevel::Six,
+                }),
                 FILTER_LZF => FilterKind::Lzf,
                 // Only the lossless integer mode qualifies, re-applied with the
                 // source's minbits parameter. Its fill availability comes along
@@ -1941,13 +1958,15 @@ fn check_pipeline(
                     }
                     _ => {
                         return Err(Error::RepackUnsupported(format!(
-                            "dataset {path}: only lossless integer scale-offset can be repacked faithfully"
+                            "dataset {:?}: only lossless integer scale-offset can be repacked faithfully",
+                            path.to_string()
                         )));
                     }
                 },
                 other => {
                     return Err(Error::RepackUnsupported(format!(
-                        "dataset {path}: filter id {other} cannot be repacked yet"
+                        "dataset {:?}: filter id {other} cannot be repacked yet",
+                        path.to_string()
                     )));
                 }
             };

@@ -224,7 +224,7 @@ fn a_reference_into_a_dropped_chain_reports_the_path_of_its_target(#[case] dropp
     };
     assert_eq!(
         reason,
-        "dataset refs: object reference to dropped object \"g/g/g/leaf\" cannot be repacked"
+        "dataset \"refs\": object reference to dropped object \"g/g/g/leaf\" cannot be repacked"
     );
 }
 

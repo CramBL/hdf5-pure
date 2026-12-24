@@ -893,7 +893,7 @@ fn attribute_commit_rejects_sohm_referenced_header_and_missing_targets_in_phase_
         matches!(
             err,
             Error::EditUnsupported(
-                "cannot set a dataset attribute on the root group; use set_group_attr"
+                "cannot set a dataset attribute on the root group\nHINT: set a group attribute instead"
             )
         ),
         "{err:?}"

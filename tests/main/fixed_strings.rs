@@ -160,7 +160,7 @@ fn a_fixed_width_dataset_is_refused_by_the_vlen_reader() {
         matches!(
             ds.read_vlen_strings(VlenStringReadOptions::default()),
             Err(Error::Format(FormatError::TypeMismatch {
-                expected: "VariableLength string",
+                expected: "variable-length string",
                 ..
             }))
         ),

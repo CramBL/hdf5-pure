@@ -212,7 +212,7 @@ fn deprecated_append_methods_append_and_reject_mixed_datatypes() {
     };
     assert_eq!(
         reason,
-        "append mixes element types in one builder; use one element type per append_dataset call"
+        "one append mixes element types\nHINT: use one element type per append"
     );
     file.close().unwrap();
     dir.close().unwrap();

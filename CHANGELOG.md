@@ -400,6 +400,9 @@ This is the first release in a long time to focus on API ergonomics and durabili
 - Pure getters and query methods on `PhysicalAddress` and the related address, range, width,
   superblock, message-type, and filter-mask primitives are marked `#[must_use]`
   ([#1567](https://github.com/CramBL/hdf5-pure/pull/1567)).
+- Error messages put each hint on its own line after `HINT: `. More of them quote paths, and fewer
+  contain the names of types and functions
+  ([#1664](https://github.com/CramBL/hdf5-pure/pull/1664)).
 
 #### `no_std` and Cargo features
 

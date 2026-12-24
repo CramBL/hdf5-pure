@@ -626,7 +626,7 @@ fn append_onto_a_lossy_partial_tail_is_rejected() {
             matches!(
                 &err,
                 Error::AppendInPlaceUnsupported(
-                    "this dataset's filter pipeline is lossy (ZFP, or float D-scale scale-offset), and its length is not a whole multiple of the chunk length: growing that trailing chunk would decode and re-encode values that are already committed, changing them. Append whole chunks from a chunk-aligned length instead"
+                    "this dataset's filter pipeline is lossy (ZFP, or float D-scale scale-offset), and its length is not a whole multiple of the chunk length: growing that trailing chunk would decode and re-encode values that are already committed, changing them\nHINT: append whole chunks from a chunk-aligned length instead"
                 )
             ),
             "got: {err:?}"
@@ -692,7 +692,7 @@ fn append_onto_a_lossy_partial_tail_is_rejected() {
             matches!(
                 &err,
                 Error::AppendUnsupported(
-                    "this dataset's filter pipeline is lossy (ZFP, or float D-scale scale-offset), and its length is not a whole multiple of the chunk length: growing that trailing chunk would decode and re-encode values that are already committed, changing them. Append whole chunks from a chunk-aligned length instead"
+                    "this dataset's filter pipeline is lossy (ZFP, or float D-scale scale-offset), and its length is not a whole multiple of the chunk length: growing that trailing chunk would decode and re-encode values that are already committed, changing them\nHINT: append whole chunks from a chunk-aligned length instead"
                 )
             ),
             "got: {err:?}"
@@ -716,7 +716,7 @@ fn append_onto_a_lossy_partial_tail_is_rejected() {
             matches!(
                 &err,
                 Error::AppendInPlaceUnsupported(
-                    "this dataset's filter pipeline is lossy and its length is not a whole multiple of the chunk length, so a buffered appender's first write would have to re-encode already-committed values; append whole chunks from a chunk-aligned length instead"
+                    "this dataset's filter pipeline is lossy and its length is not a whole multiple of the chunk length, so a buffered appender's first write would have to re-encode already-committed values\nHINT: append whole chunks from a chunk-aligned length instead"
                 )
             ),
             "got: {err:?}"
@@ -755,7 +755,7 @@ fn a_lossy_scale_offset_mode_is_rejected_and_a_lossless_one_is_not() {
             matches!(
                 &err,
                 Error::AppendInPlaceUnsupported(
-                    "this dataset's filter pipeline is lossy (ZFP, or float D-scale scale-offset), and its length is not a whole multiple of the chunk length: growing that trailing chunk would decode and re-encode values that are already committed, changing them. Append whole chunks from a chunk-aligned length instead"
+                    "this dataset's filter pipeline is lossy (ZFP, or float D-scale scale-offset), and its length is not a whole multiple of the chunk length: growing that trailing chunk would decode and re-encode values that are already committed, changing them\nHINT: append whole chunks from a chunk-aligned length instead"
                 )
             ),
             "got: {err:?}"

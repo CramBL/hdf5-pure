@@ -19,7 +19,8 @@ pub(super) fn validate_replacement_conflicts(
         for (j, other) in delete_targets.iter().enumerate() {
             if i != j && other.starts_with(deleted) {
                 return Err(Error::EditUnsupported(
-                    "overlapping deletions in one commit; delete the common parent only",
+                    "overlapping deletions in one commit\n\
+                     HINT: delete the common parent only",
                 ));
             }
         }
@@ -34,8 +35,8 @@ pub(super) fn validate_replacement_conflicts(
                     if ancestor.starts_with(deleted) && !new_groups.contains(&ancestor) {
                         return Err(Error::EditUnsupported(
                             "a staged edit names a group at or under a replaced path that this \
-                             commit does not itself create; create it in the same commit, or use \
-                             separate commits",
+                             commit does not itself create\n\
+                             HINT: create it in the same commit, or use separate commits",
                         ));
                     }
                 }
@@ -46,8 +47,8 @@ pub(super) fn validate_replacement_conflicts(
                     if ancestor.starts_with(deleted) && !new_groups.contains(&ancestor) {
                         return Err(Error::EditUnsupported(
                             "a staged edit names a group at or under a replaced path that this \
-                             commit does not itself create; create it in the same commit, or use \
-                             separate commits",
+                             commit does not itself create\n\
+                             HINT: create it in the same commit, or use separate commits",
                         ));
                     }
                 }
@@ -58,8 +59,8 @@ pub(super) fn validate_replacement_conflicts(
                     if ancestor.starts_with(deleted) && !new_groups.contains(&ancestor) {
                         return Err(Error::EditUnsupported(
                             "a staged edit names a group at or under a replaced path that this \
-                             commit does not itself create; create it in the same commit, or use \
-                             separate commits",
+                             commit does not itself create\n\
+                             HINT: create it in the same commit, or use separate commits",
                         ));
                     }
                 }
@@ -75,8 +76,8 @@ pub(super) fn validate_replacement_conflicts(
                     if ancestor.starts_with(deleted) && !new_groups.contains(&ancestor) {
                         return Err(Error::EditUnsupported(
                             "a staged edit names a group at or under a replaced path that this \
-                             commit does not itself create; create it in the same commit, or use \
-                             separate commits",
+                             commit does not itself create\n\
+                             HINT: create it in the same commit, or use separate commits",
                         ));
                     }
                 }
@@ -84,8 +85,8 @@ pub(super) fn validate_replacement_conflicts(
             for (src, _) in staged.copies() {
                 if src.starts_with(deleted) {
                     return Err(Error::EditUnsupported(
-                        "a copy in this commit reads from a path the same commit replaces; use \
-                         separate commits",
+                        "a copy in this commit reads from a path the same commit replaces\n\
+                         HINT: use separate commits",
                     ));
                 }
             }
@@ -96,8 +97,8 @@ pub(super) fn validate_replacement_conflicts(
             }
             if added.starts_with(deleted) || deleted.starts_with(added) {
                 return Err(Error::EditUnsupported(
-                    "a deletion overlaps an addition in the same commit; \
-                     replace the path instead, or use separate commits",
+                    "a deletion overlaps an addition in the same commit\n\
+                     HINT: replace the path instead, or use separate commits",
                 ));
             }
         }
@@ -107,8 +108,8 @@ pub(super) fn validate_replacement_conflicts(
             }
             if path.starts_with(deleted) {
                 return Err(Error::EditUnsupported(
-                    "a deletion overlaps a group-attribute edit in the same commit; use separate \
-                     commits",
+                    "a deletion overlaps a group-attribute edit in the same commit\n\
+                     HINT: use separate commits",
                 ));
             }
         }
@@ -116,7 +117,8 @@ pub(super) fn validate_replacement_conflicts(
             if entry.path.starts_with(deleted) {
                 return Err(Error::EditUnsupported(
                     "a deletion overlaps a staged edit to a dataset in the same \
-                     commit; use separate commits",
+                     commit\n\
+                     HINT: use separate commits",
                 ));
             }
         }
@@ -124,7 +126,8 @@ pub(super) fn validate_replacement_conflicts(
             if !entry.op.raw().is_empty() && entry.path.starts_with(deleted) {
                 return Err(Error::EditUnsupported(
                     "a deletion overlaps a staged edit to a dataset in the same \
-                     commit; use separate commits",
+                     commit\n\
+                     HINT: use separate commits",
                 ));
             }
         }
@@ -132,7 +135,8 @@ pub(super) fn validate_replacement_conflicts(
             if path.starts_with(deleted) {
                 return Err(Error::EditUnsupported(
                     "a deletion overlaps a staged edit to a dataset in the same \
-                     commit; use separate commits",
+                     commit\n\
+                     HINT: use separate commits",
                 ));
             }
         }

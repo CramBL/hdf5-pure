@@ -317,7 +317,8 @@ impl WriteEngine {
             return Err(Error::EditUnsupported(
                 "a dataset is staged at this path in the same commit, so an append through a \
                  handle onto the object the file holds there could only grow the object being \
-                 replaced; append through the handle that staged the creation, or commit first",
+                 replaced\n\
+                 HINT: append through the handle that staged the creation, or commit first",
             ));
         }
         self.refuse_lossy_partial_tail(path, &builder)?;
@@ -390,7 +391,8 @@ impl WriteEngine {
         self.context.allocations.available()?;
         if b.dt_conflict() {
             return Err(Error::AppendInPlaceUnsupported(
-                "append mixes element types in one call; use one element type per append",
+                "one append mixes element types\n\
+                 HINT: use one element type per append",
             ));
         }
         self.append_inplace_bytes(target, b.options(), b.elem_dt(), b.raw())
@@ -746,16 +748,15 @@ impl WriteEngine {
         if !self.context.superblock().base_address().is_zero() {
             return Err(Error::AppendInPlaceUnsupported(
                 "in-place append does not support a file with a userblock (non-zero base \
-                 address); use Dataset::append_staged",
+                 address)\n\
+                 HINT: use append_staged",
             ));
         }
         // Non-persistent PAGE editing supports staged allocation in fresh typed pages.
         if self.space.is_paged() && self.persist.is_none() {
             return Err(Error::AppendInPlaceUnsupported(
-                "in-place append is not supported on a paged file \
-                 (H5F_FSPACE_STRATEGY_PAGE) without persisted free space; recreate the \
-                 file with with_file_space_settings(FileSpaceSettings::page()\
-                 .with_persistence(true))",
+                "in-place append is not supported on a paged file without persisted free space\n\
+                 HINT: use append_staged, or create the file with persisted free space",
             ));
         }
 
@@ -763,9 +764,8 @@ impl WriteEngine {
             AppendTarget::Path(dataset) => {
                 if self.append_conflicts_with_pending(dataset) {
                     return Err(Error::AppendInPlaceUnsupported(
-                        "the dataset or an ancestor has a staged edit pending in this session; \
-                         commit the staged edits before appending in place, or use \
-                         Dataset::append_staged",
+                        "the dataset or an ancestor has a staged edit pending in this session\n\
+                         HINT: commit the staged edits first, or use append_staged",
                     ));
                 }
             }
@@ -773,7 +773,8 @@ impl WriteEngine {
                 return Err(Error::AppendInPlaceUnsupported(
                     "this append target was reached by object reference, so it names a dataset \
                      by object-header address, and this session has staged or committed edits \
-                     that can move that header; re-open the dataset by path to append to it",
+                     that can move that header\n\
+                     HINT: re-open the dataset by path to append to it",
                 ));
             }
             AppendTarget::Header(_) => {}
@@ -997,7 +998,7 @@ enum ImmediatePlan {
 ///
 /// In persistent sessions, the editor publishes exact ownership through replacement free-space
 /// managers. Without persistence, the editor tries reusable space before classic aggregates, with
-/// raw aggregates for payloads and metadata aggregates for index blocks. In PAGE files, the editor
+/// raw aggregates for payloads and metadata aggregates for index blocks. In paged files, the editor
 /// reserves complete metadata blocks for index initialization and growth, and raw pages for chunk
 /// payloads.
 pub(super) struct EditStore<'a> {
@@ -1151,7 +1152,7 @@ impl EditStore<'_> {
 
     /// Prepares and places bytes in reusable space, a classic aggregate, or at end-of-file.
     ///
-    /// In PAGE files, reserves nonempty metadata as complete blocks in metadata pages and chunk
+    /// In paged files, reserves nonempty metadata as complete blocks in metadata pages and chunk
     /// payloads in raw pages. Uses [`append_into_raw_page`](Self::append_into_raw_page) for an
     /// empty
     /// allocation.
@@ -1468,9 +1469,9 @@ fn validate_append(
         None => {
             if !datatype_is_raw_appendable(&st.datatype) {
                 return Err(Error::AppendInPlaceUnsupported(
-                    "append_raw onto this dataset's datatype (non-little-endian, \
-                     variable-length, or reference) could misencode the bytes; use a \
-                     typed append",
+                    "a raw append to this dataset's datatype (non-little-endian, variable-length, \
+                     or reference) could misencode the bytes\n\
+                     HINT: use a typed append",
                 ));
             }
         }

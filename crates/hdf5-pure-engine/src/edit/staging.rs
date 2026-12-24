@@ -76,7 +76,8 @@ impl WriteEngine {
     pub fn delete(&mut self, path: &ObjectPathBuf) -> Result<(), Error> {
         if path.is_empty() {
             return Err(Error::EditUnsupported(
-                "cannot delete the root group; delete its members instead",
+                "cannot delete the root group\n\
+                 HINT: delete its members instead",
             ));
         }
         self.refuse_if_claimed(path)?;
@@ -295,8 +296,8 @@ impl WriteEngine {
     pub(super) fn refuse_mid_batch(&self) -> Result<(), Error> {
         if self.staging_batch {
             return Err(Error::EditUnsupported(
-                "an edit that changes or withdraws an already-staged object cannot be made \
-                 inside an atomic staging batch, whose undo drops additions only",
+                "an edit that changes or discards an already-staged object cannot be made inside \
+                 an atomic staging batch, whose undo drops additions only",
             ));
         }
         Ok(())
@@ -325,8 +326,8 @@ impl WriteEngine {
             || (kind == StagedKind::Dataset && self.staged.has_group_at(path))
         {
             return Err(Error::EditUnsupported(
-                "this session already stages an object with this name in the target group; \
-                 delete it to withdraw that staging before staging another in its place",
+                "this session already stages an object with this name in the target group\n\
+                 HINT: delete it to discard that creation before staging another in its place",
             ));
         }
         if self.staged.deletes_hand_over(path) || !self.path_in_file(path) {

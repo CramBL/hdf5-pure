@@ -143,7 +143,10 @@ fn a_failed_repack_into_writes_nothing() {
     let Error::RepackUnsupported(reason) = &err else {
         panic!("expected RepackUnsupported, got {err:?}");
     };
-    assert_eq!(reason, "drop path does not exist in the source: missing");
+    assert_eq!(
+        reason,
+        "drop path does not exist in the source: \"missing\""
+    );
     assert!(bytes.is_empty());
 }
 
@@ -169,7 +172,7 @@ fn repack_into_a_read_only_source_needs_its_writer_parse_opened_for_writing() {
     };
     assert_eq!(
         reason,
-        "reject_unknown_messages_only_a_writer_must_understand needs a source opened for writing"
+        "rejecting unknown messages that only a writer must understand requires a source opened for writing"
     );
     assert!(bytes.is_empty());
 }
@@ -939,7 +942,7 @@ fn rejects_nonexistent_drop_path() {
     let Error::RepackUnsupported(actual) = err else {
         panic!("unexpected error: {err:?}");
     };
-    assert_eq!(actual, "drop path does not exist in the source: absent");
+    assert_eq!(actual, "drop path does not exist in the source: \"absent\"");
     // Nothing should have been written to dst.
     assert!(
         !dst.exists(),

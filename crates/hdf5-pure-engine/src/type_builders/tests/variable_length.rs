@@ -290,8 +290,8 @@ fn a_string_datatype_mismatch_preserves_previous_staging() {
     assert_eq!(
         error,
         FormatError::TypeMismatch {
-            expected: "VariableLength string",
-            actual: "non-VariableLength string",
+            expected: "variable-length string",
+            actual: "non-variable-length string",
         }
     );
     let elements = contents::staged_elements(&builder);

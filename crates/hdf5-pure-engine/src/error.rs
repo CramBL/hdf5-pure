@@ -4,6 +4,8 @@ use alloc::boxed::Box;
 #[cfg(feature = "fs")]
 use alloc::format;
 use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec::Vec;
 use core::error::Error as CoreError;
 use core::fmt;
 
@@ -47,6 +49,9 @@ pub enum Error {
     /// so a caller can catch this fast-path rejection and fall back to the staged
     /// `Dataset::append_staged`. The payload is a
     /// human-readable reason.
+    ///
+    /// A `Page` file supports in-place appends if it was created with
+    /// [persisted free space](hdf5_pure_core::ManagedFileSpaceSettings::with_persistence).
     AppendInPlaceUnsupported(&'static str),
     /// The dataset or appended values are unsupported by
     /// `Dataset::append_staged`.
@@ -146,13 +151,24 @@ pub enum Error {
     /// it is dropped, or when the holding process exits. Locking can be disabled per open or
     /// creation with [`FileLocking::Disabled`](crate::FileLocking::Disabled) or globally with
     /// `HDF5_USE_FILE_LOCKING=FALSE`. The payload describes the lock conflict.
+    ///
+    /// Status flags that a crashed writer set outlast its lock, and `File::clear_status_flags`
+    /// clears them.
     FileLocked(String),
     /// The superblock status flags mark the file as open for writing.
     ///
     /// Ordinary and SWMR writers can leave these flags set after an interrupted session.
-    /// The payload describes the flags and the applicable read or recovery options.
-    /// `File::clear_status_flags` clears them after the writer has stopped, without
-    /// guaranteeing data integrity.
+    /// The payload describes the flags and suggests one or two ways out. The options for a marked
+    /// file are:
+    ///
+    /// - `File::open_swmr` follows a live SWMR writer
+    /// - [`WriteMarkPolicy::AllowSnapshot`](crate::WriteMarkPolicy::AllowSnapshot), set with
+    ///   [`with_write_mark_policy`](crate::FileAccessProperties::with_write_mark_policy), reads a
+    ///   file marked by a non-SWMR writer, on the caller's assertion that the writer has called
+    ///   [`File::sync`](crate::File::sync) or stopped after a flush
+    /// - [`File::from_bytes`](crate::File::from_bytes) reads the bytes as they stand
+    /// - `File::clear_status_flags` clears the flags after the writer has stopped, without
+    ///   guaranteeing data integrity
     FileMarkedInUse(String),
     /// A format, filter, or file-operation error reported through [`FormatError`].
     Format(FormatError),
@@ -356,12 +372,13 @@ impl fmt::Display for Error {
         match self {
             Error::AllocationPublicationUncertain => write!(
                 f,
-                "allocation publication is unconfirmed; close and reopen the file before editing"
+                "allocation publication is unconfirmed\n\
+                 HINT: close and reopen the file before editing"
             ),
             Error::AttributeDatatypeUnsupported { name, datatype } => {
                 write!(
                     f,
-                    "attribute {name:?} has datatype {datatype}, which has no AttrValue representation"
+                    "attribute {name:?} has datatype {datatype}, which has no attribute value representation"
                 )
             }
             Error::AttributeDecode { name, source } => {
@@ -384,9 +401,11 @@ impl fmt::Display for Error {
                         "restoration or allocation permission is uncertain"
                     }
                 };
+                let mut hints = Hints::default();
+                let source = hints.extract_from(source);
                 write!(
                     f,
-                    "global heap compaction failed after {completed} completed collections: {source}. {state}"
+                    "global heap compaction failed after {completed} completed collections: {source}. {state}{hints}"
                 )
             }
             #[cfg(feature = "std")]
@@ -418,18 +437,18 @@ impl fmt::Display for Error {
                     "storage extent at {address} of length {length} overlaps the previous end {previous_end} or exceeds logical EOF {logical_size}"
                 )
             }
-            Error::NotADataset(path) => write!(f, "not a dataset: {path}"),
-            Error::NotAGroup(path) => write!(f, "not a group: {path}"),
-            Error::NotANamedDatatype(path) => write!(f, "not a named datatype: {path}"),
+            Error::NotADataset(path) => write!(f, "not a dataset: {path:?}"),
+            Error::NotAGroup(path) => write!(f, "not a group: {path:?}"),
+            Error::NotANamedDatatype(path) => write!(f, "not a named datatype: {path:?}"),
             Error::MissingMessage(mt) => write!(f, "missing required message: {mt}"),
             Error::Shape(msg) => write!(f, "array shape error: {msg}"),
-            Error::SwmrUnsupported => write!(
-                f,
-                "refresh requires a file opened with File::open_swmr (live handle)"
-            ),
+            Error::SwmrUnsupported => {
+                write!(f, "only a file opened for SWMR reading can be refreshed")
+            }
             Error::HandlesOutstanding => write!(
                 f,
-                "operation needs exclusive file access: drop outstanding Dataset/Group handles and File clones first"
+                "operation needs exclusive file access\n\
+                 HINT: drop all other handles to the file first"
             ),
             Error::FreeSectionInspectionUnsupported => {
                 write!(
@@ -439,12 +458,14 @@ impl fmt::Display for Error {
             }
             Error::ReadOnly => write!(
                 f,
-                "cannot write to a read-only file; open it with File::open_rw"
+                "cannot write to a read-only file\n\
+                 HINT: open it with open_rw"
             ),
             Error::StaleHandle => write!(
                 f,
-                "this handle was reached by object reference and the file has changed since; \
-                 it has no path to re-resolve, so dereference again"
+                "this handle was reached by object reference and the file has changed since; it \
+                 has no path to re-resolve\n\
+                 HINT: dereference again"
             ),
             Error::OverlappingFreeSections {
                 address,
@@ -467,7 +488,8 @@ impl fmt::Display for Error {
             ),
             Error::NotCommitted(path) => write!(
                 f,
-                "\"{path}\" is staged and not written yet; File::commit publishes it"
+                "{path:?} is staged and not written yet\n\
+                 HINT: commit the staged edits first"
             ),
             Error::CreationDiscarded(path) => write!(
                 f,
@@ -476,11 +498,12 @@ impl fmt::Display for Error {
             ),
             Error::FileClosed => write!(
                 f,
-                "cannot write through a handle after File::close; re-open the file to modify it"
+                "cannot write through a handle after the file was closed\n\
+                 HINT: open the file again to modify it"
             ),
             Error::SwmrStagedUnsupported => write!(
                 f,
-                "a file opened with File::open_swmr_writer allows only immediate Dataset::append, not staged edits"
+                "a file opened for SWMR writing allows only immediate appends, not staged edits"
             ),
             Error::SwmrAppendUnsupported(reason) => {
                 write!(f, "unsupported SWMR append target: {reason}")
@@ -495,15 +518,21 @@ impl fmt::Display for Error {
             Error::EditUnsupported(reason) => {
                 write!(f, "unsupported in-place edit target: {reason}")
             }
-            Error::CopyScreenUnreadable { message, source } => write!(
-                f,
-                "a copy in this commit carries a {message} message that could not be read \
-                 ({source}), so its elements cannot be screened against the same commit's \
-                 deletions; stage the copy and the deletions in separate commits"
-            ),
+            Error::CopyScreenUnreadable { message, source } => {
+                let mut hints = Hints::default();
+                hints.push("stage the copy and the deletions in separate commits");
+                let source = hints.extract_from(source);
+                write!(
+                    f,
+                    "a copy in this commit carries a {message} message that could not be read \
+                     ({source}), so its elements cannot be screened against the same commit's \
+                     deletions{hints}"
+                )
+            }
             Error::RepackSourceChanged => write!(
                 f,
-                "the source file changed during the repack; repack it again while no edit changes it"
+                "the source file changed during the repack\n\
+                 HINT: repack it again while no edit changes it"
             ),
             Error::RepackUnsupported(reason) => {
                 write!(f, "cannot repack faithfully: {reason}")
@@ -522,18 +551,28 @@ impl fmt::Display for Error {
                 f,
                 "the object graph holds more than {maximum} {limit}, the most a traversal reads"
             ),
-            Error::CommitInterrupted { source } => write!(
-                f,
-                "commit failed after mutating live metadata; close and reopen the file before editing: {source}"
-            ),
+            Error::CommitInterrupted { source } => {
+                let mut hints = Hints::default();
+                hints.push("close and reopen the file before editing");
+                let source = hints.extract_from(source);
+                write!(
+                    f,
+                    "commit failed after mutating live metadata: {source}{hints}"
+                )
+            }
             #[expect(
                 deprecated,
                 reason = "formats deprecated Error::CommitPartiallyApplied for compatibility"
             )]
-            Error::CommitPartiallyApplied { refusal, restore } => write!(
-                f,
-                "an operation failed ({refusal}) and restoration could not be confirmed ({restore})"
-            ),
+            Error::CommitPartiallyApplied { refusal, restore } => {
+                let mut hints = Hints::default();
+                let refusal = hints.extract_from(refusal);
+                let restore = hints.extract_from(restore);
+                write!(
+                    f,
+                    "an operation failed ({refusal}) and restoration could not be confirmed ({restore}){hints}"
+                )
+            }
         }
     }
 }
@@ -644,16 +683,51 @@ impl From<FileError<'_>> for Error {
                 Self::RepackUnsupported(format!("the destination {path:?} is the source file"))
             }
             FileError::WouldBlock(path) => Self::FileLocked(format!(
-                "{}: another process, or a handle still open in this one, holds a conflicting \
-                 lock on the file. The lock is released when that handle is closed or its process \
-                 exits, also after a crash; status flags a crashed writer left behind can be \
-                 cleared with File::clear_status_flags. Set HDF5_USE_FILE_LOCKING=FALSE or pass \
-                 FileLocking::Disabled to bypass locking.",
-                path.display(),
+                "{path:?}: another process, or a handle still open in this one, holds a \
+                 conflicting lock on the file\n\
+                 HINT: close the other handle, or set HDF5_USE_FILE_LOCKING=FALSE to turn off \
+                 locking"
             )),
         }
     }
 }
+
+/// The hints to write after a message, each once and in the order they were added.
+#[derive(Default)]
+struct Hints(Vec<String>);
+
+impl Hints {
+    /// Appends `hint` unless an equal hint is present.
+    fn push(&mut self, hint: &str) {
+        if !self.0.iter().any(|known| known == hint) {
+            self.0.push(hint.to_string());
+        }
+    }
+
+    /// Returns the message of `error` without its hint lines, which are added to `self`.
+    fn extract_from(&mut self, error: &impl fmt::Display) -> String {
+        let message = error.to_string();
+        let mut statements = Vec::new();
+        for line in message.split('\n') {
+            match line.strip_prefix(HINT_PREFIX) {
+                Some(hint) => self.push(hint),
+                None => statements.push(line),
+            }
+        }
+        statements.join("\n")
+    }
+}
+
+impl fmt::Display for Hints {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0
+            .iter()
+            .try_for_each(|hint| write!(f, "\n{HINT_PREFIX}{hint}"))
+    }
+}
+
+/// The text that starts a hint line in an error message.
+const HINT_PREFIX: &str = "HINT: ";
 
 /// A deprecated restoration and allocation state for [`Error::HeapCompactionFailed`].
 ///
@@ -682,6 +756,7 @@ mod tests {
     use std::path::Path;
 
     use hdf5_pure_core::FormatError;
+    use hdf5_pure_core::MessageType;
     #[cfg(feature = "fs")]
     use hdf5_pure_fs::__private::FileError;
     use hdf5_pure_io::__private::StorageError;
@@ -742,8 +817,9 @@ mod tests {
         };
         assert_eq!(
             error.to_string(),
-            "commit failed after mutating live metadata; close and reopen the file before editing: \
-             HDF5 format error: unexpected source EOF: need end position 64, source extent is 32"
+            "commit failed after mutating live metadata: HDF5 format error: unexpected source EOF: \
+             need end position 64, source extent is 32\n\
+             HINT: close and reopen the file before editing"
         );
         let source = CoreError::source(&error).unwrap();
         assert_eq!(
@@ -765,13 +841,13 @@ mod tests {
         };
         assert_eq!(
             restored.to_string(),
-            "global heap compaction failed after 1 completed collections: \
-             cannot write to a read-only file; open it with File::open_rw. \
-             the failed collection is unchanged or restored"
+            "global heap compaction failed after 1 completed collections: cannot write to a \
+             read-only file. the failed collection is unchanged or restored\n\
+             HINT: open it with open_rw"
         );
         assert_eq!(
             CoreError::source(&restored).unwrap().to_string(),
-            "cannot write to a read-only file; open it with File::open_rw"
+            "cannot write to a read-only file\nHINT: open it with open_rw"
         );
 
         let uncertain = Error::HeapCompactionFailed {
@@ -781,13 +857,13 @@ mod tests {
         };
         assert_eq!(
             uncertain.to_string(),
-            "global heap compaction failed after 2 completed collections: \
-             cannot write to a read-only file; open it with File::open_rw. \
-             restoration or allocation permission is uncertain"
+            "global heap compaction failed after 2 completed collections: cannot write to a \
+             read-only file. restoration or allocation permission is uncertain\n\
+             HINT: open it with open_rw"
         );
         assert_eq!(
             CoreError::source(&uncertain).unwrap().to_string(),
-            "cannot write to a read-only file; open it with File::open_rw"
+            "cannot write to a read-only file\nHINT: open it with open_rw"
         );
     }
 
@@ -803,12 +879,153 @@ mod tests {
         };
         assert_eq!(
             error.to_string(),
-            "an operation failed (unsupported in-place edit target: rejected) and restoration could not be confirmed (cannot write to a read-only file; open it with File::open_rw)"
+            "an operation failed (unsupported in-place edit target: rejected) and restoration \
+             could not be confirmed (cannot write to a read-only file)\n\
+             HINT: open it with open_rw"
         );
         assert_eq!(
             CoreError::source(&error).unwrap().to_string(),
-            "cannot write to a read-only file; open it with File::open_rw"
+            "cannot write to a read-only file\nHINT: open it with open_rw"
         );
+    }
+
+    #[rstest]
+    #[case::distinct_hints(
+        Error::FileClosed,
+        "an operation failed (cannot write through a handle after the file was closed) and \
+         restoration could not be confirmed (cannot write to a read-only file)\n\
+         HINT: open the file again to modify it\n\
+         HINT: open it with open_rw"
+    )]
+    #[case::equal_hints(
+        Error::ReadOnly,
+        "an operation failed (cannot write to a read-only file) and restoration \
+         could not be confirmed (cannot write to a read-only file)\n\
+         HINT: open it with open_rw"
+    )]
+    fn deprecated_commit_partially_applied_formats_each_distinct_hint_once(
+        #[case] refusal: Error,
+        #[case] expected: &str,
+    ) {
+        #[expect(
+            deprecated,
+            reason = "verifies deprecated Error::CommitPartiallyApplied formatting for compatibility"
+        )]
+        let error = Error::CommitPartiallyApplied {
+            refusal: Box::new(refusal),
+            restore: Box::new(Error::ReadOnly),
+        };
+        assert_eq!(error.to_string(), expected);
+    }
+
+    #[rstest]
+    #[case::distinct_hint(
+        Error::ReadOnly,
+        "commit failed after mutating live metadata: cannot write to a read-only file\n\
+         HINT: close and reopen the file before editing\n\
+         HINT: open it with open_rw"
+    )]
+    #[case::equal_hint(
+        Error::AllocationPublicationUncertain,
+        "commit failed after mutating live metadata: allocation publication is unconfirmed\n\
+         HINT: close and reopen the file before editing"
+    )]
+    fn commit_interrupted_formats_each_distinct_hint_once(
+        #[case] source: Error,
+        #[case] expected: &str,
+    ) {
+        let error = Error::CommitInterrupted {
+            source: Box::new(source),
+        };
+        assert_eq!(error.to_string(), expected);
+    }
+
+    #[rstest]
+    #[case::source_without_hint(
+        "truncated",
+        "a copy in this commit carries a datatype message that could not be read \
+         (chunked read error: truncated), so its elements cannot be screened against the same \
+         commit's deletions\n\
+         HINT: stage the copy and the deletions in separate commits"
+    )]
+    #[case::source_with_hint(
+        "truncated\nHINT: rewrite the file",
+        "a copy in this commit carries a datatype message that could not be read \
+         (chunked read error: truncated), so its elements cannot be screened against the same \
+         commit's deletions\n\
+         HINT: stage the copy and the deletions in separate commits\n\
+         HINT: rewrite the file"
+    )]
+    fn copy_screen_unreadable_formats_hints_after_the_message(
+        #[case] reason: &str,
+        #[case] expected: &str,
+    ) {
+        let error = Error::CopyScreenUnreadable {
+            message: MessageType::DATATYPE,
+            source: FormatError::ChunkedReadError(reason.to_string()),
+        };
+        assert_eq!(error.to_string(), expected);
+    }
+
+    #[rstest]
+    #[case::file_closed(
+        Error::FileClosed,
+        "cannot write through a handle after the file was closed\n\
+         HINT: open the file again to modify it"
+    )]
+    #[case::handles_outstanding(
+        Error::HandlesOutstanding,
+        "operation needs exclusive file access\n\
+         HINT: drop all other handles to the file first"
+    )]
+    #[case::not_committed(
+        Error::NotCommitted("results".to_string()),
+        "\"results\" is staged and not written yet\n\
+         HINT: commit the staged edits first"
+    )]
+    #[case::repack_source_changed(
+        Error::RepackSourceChanged,
+        "the source file changed during the repack\n\
+         HINT: repack it again while no edit changes it"
+    )]
+    #[case::stale_handle(
+        Error::StaleHandle,
+        "this handle was reached by object reference and the file has changed since; it has no \
+         path to re-resolve\n\
+         HINT: dereference again"
+    )]
+    #[case::swmr_staged_unsupported(
+        Error::SwmrStagedUnsupported,
+        "a file opened for SWMR writing allows only immediate appends, not staged edits"
+    )]
+    #[case::swmr_unsupported(
+        Error::SwmrUnsupported,
+        "only a file opened for SWMR reading can be refreshed"
+    )]
+    fn error_formats_the_complete_message(#[case] error: Error, #[case] expected: &str) {
+        assert_eq!(error.to_string(), expected);
+    }
+
+    #[rstest]
+    #[case::not_a_dataset(
+        Error::NotADataset("run\n1".to_string()),
+        r#"not a dataset: "run\n1""#
+    )]
+    #[case::not_a_group(
+        Error::NotAGroup("run\n1".to_string()),
+        r#"not a group: "run\n1""#
+    )]
+    #[case::not_a_named_datatype(
+        Error::NotANamedDatatype("run\n1".to_string()),
+        r#"not a named datatype: "run\n1""#
+    )]
+    #[case::not_committed(
+        Error::NotCommitted("run\n1".to_string()),
+        "\"run\\n1\" is staged and not written yet\n\
+         HINT: commit the staged edits first"
+    )]
+    fn error_formats_the_escaped_path(#[case] error: Error, #[case] expected: &str) {
+        assert_eq!(error.to_string(), expected);
     }
 
     #[rstest]
@@ -874,11 +1091,9 @@ mod tests {
         };
         assert_eq!(
             message,
-            "sample.h5: another process, or a handle still open in this one, holds a conflicting \
-             lock on the file. The lock is released when that handle is closed or its process \
-             exits, also after a crash; status flags a crashed writer left behind can be cleared \
-             with File::clear_status_flags. Set HDF5_USE_FILE_LOCKING=FALSE or pass \
-             FileLocking::Disabled to bypass locking."
+            "\"sample.h5\": another process, or a handle still open in this one, holds a \
+             conflicting lock on the file\n\
+             HINT: close the other handle, or set HDF5_USE_FILE_LOCKING=FALSE to turn off locking"
         );
 
         let mapped = Error::from(FileError::Io(IoError::from_raw_os_error(13)));

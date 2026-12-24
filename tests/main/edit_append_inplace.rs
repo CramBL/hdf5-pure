@@ -30,7 +30,7 @@ fn allocation_publication_uncertainty_has_a_distinct_recovery_error() {
     let error = Error::AllocationPublicationUncertain;
     assert_eq!(
         error.to_string(),
-        "allocation publication is unconfirmed; close and reopen the file before editing"
+        "allocation publication is unconfirmed\nHINT: close and reopen the file before editing"
     );
     assert!(StdError::source(&error).is_none());
 }
@@ -331,7 +331,7 @@ fn guard_refuses_pending_delete() {
     let err = s.dataset("d").unwrap().append(&[4]).unwrap_err();
     test_util_hdf5::assertion::append_in_place_unsupported(
         err,
-        "the dataset or an ancestor has a staged edit pending in this session; commit the staged edits before appending in place, or use Dataset::append_staged",
+        "the dataset or an ancestor has a staged edit pending in this session\nHINT: commit the staged edits first, or use append_staged",
     );
 }
 
@@ -356,7 +356,7 @@ fn guard_refuses_append_after_staged_write() {
     let err = s.dataset("d").unwrap().append(&[6]).unwrap_err();
     test_util_hdf5::assertion::append_in_place_unsupported(
         err,
-        "the dataset or an ancestor has a staged edit pending in this session; commit the staged edits before appending in place, or use Dataset::append_staged",
+        "the dataset or an ancestor has a staged edit pending in this session\nHINT: commit the staged edits first, or use append_staged",
     );
 }
 
@@ -387,8 +387,8 @@ fn guard_refuses_ancestor_delete() {
     };
     assert_eq!(
         *reason,
-        "the dataset or an ancestor has a staged edit pending in this session; commit the \
-         staged edits before appending in place, or use Dataset::append_staged"
+        "the dataset or an ancestor has a staged edit pending in this session\n\
+         HINT: commit the staged edits first, or use append_staged"
     );
 }
 
@@ -434,7 +434,7 @@ fn userblock_refuses_inplace_but_staged_append_dataset_works() {
         let err = s.dataset("d").unwrap().append(&[8, 9, 10, 11]).unwrap_err();
         test_util_hdf5::assertion::append_in_place_unsupported(
             err,
-            "in-place append does not support a file with a userblock (non-zero base address); use Dataset::append_staged",
+            "in-place append does not support a file with a userblock (non-zero base address)\nHINT: use append_staged",
         );
         // The staged fallback handles it: rebuild the index, repoint last.
         s.dataset("d")

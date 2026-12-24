@@ -1107,7 +1107,7 @@ pub(super) fn assert_empty_operations(path: &Path, owned: bool, hole: &Coverage)
         };
         assert_eq!(
             reason,
-            "the buffered byte length is not a whole number of elements; append the rest of the trailing element before flushing"
+            "the buffered byte length is not a whole number of elements\nHINT: append the rest of the trailing element before flushing"
         );
         assert_eq!(file.disk_bytes().unwrap(), before);
         assert_eq!(buffer.discard(), [0]);

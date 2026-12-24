@@ -421,7 +421,7 @@ impl FileAllocation {
         } = &self.mode
         else {
             return Err(FormatError::Internal(
-                "paged file allocation must finalize through PagedLayout".into(),
+                "a paged file allocation was finalized without its page layout".into(),
             ));
         };
         let sections = space

@@ -96,9 +96,8 @@ fn explicit_page_buffers_drain_append_publication_after_rollback(
 #[case::durable(
     SyncPolicy::Always,
     usize::try_from(PAGE_BYTES).unwrap(),
-    "a page buffer does nothing under SyncPolicy::Always, whose every barrier is \
-     an fsync that flushes it; pair with_page_buffer_size with \
-     with_sync_policy(SyncPolicy::OnClose), or drop it"
+    "a page buffer has no effect under a sync policy that flushes it at every step\n\
+     HINT: sync only on close, or turn off the page buffer"
 )]
 fn rejected_page_buffers_preserve_physical_append_fixtures(
     #[case] policy: SyncPolicy,

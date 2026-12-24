@@ -235,7 +235,7 @@ fn userblock_file_rejects_immediate_append_and_commits_staged_append() {
     };
     assert_eq!(
         actual,
-        "in-place append does not support a file with a userblock (non-zero base address); use Dataset::append_staged"
+        "in-place append does not support a file with a userblock (non-zero base address)\nHINT: use append_staged"
     );
     ds.append_staged(|append| {
         append.append::<i32>(&[4, 5]);
@@ -406,7 +406,7 @@ fn paged_non_persist_rejects_immediate_append_and_commits_staged_append() {
     };
     assert_eq!(
         actual,
-        "in-place append is not supported on a paged file (H5F_FSPACE_STRATEGY_PAGE) without persisted free space; recreate the file with with_file_space_settings(FileSpaceSettings::page().with_persistence(true))"
+        "in-place append is not supported on a paged file without persisted free space\nHINT: use append_staged, or create the file with persisted free space"
     );
     ds.append_staged(|append| {
         append.append::<i32>(&[4, 5]);
