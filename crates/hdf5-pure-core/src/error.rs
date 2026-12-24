@@ -208,7 +208,7 @@ pub enum FormatError {
         maximum: u8,
     },
     /// A dataset staged on a `FileBuilder` has raw element bytes and a datatype that contains
-    /// variable-length data.
+    /// variable-length data or references.
     DatasetRawDataDatatypeUnsupported,
     /// A dataset's logical byte extent exceeds the range of a 64-bit unsigned integer.
     DatasetSizeOverflow {
@@ -3179,7 +3179,7 @@ impl fmt::Display for FormatError {
             Self::DatasetRawDataDatatypeUnsupported => {
                 write!(
                     f,
-                    "raw dataset bytes cannot supply variable-length data, which a new file stores in its own global heap"
+                    "raw dataset bytes cannot supply variable-length data or references, whose addresses are valid only in the file that contains them"
                 )
             }
             Self::DatasetSizeOverflow { size, dimension } => {

@@ -211,15 +211,17 @@ impl PreparedDataset {
     /// Returns [`FormatError::PartialEdgeSkipRequiresChunking`] if the request disables partial
     /// edge filtering on contiguous storage, or [`FormatError::DatasetRawDataDatatypeUnsupported`]
     /// if it has element bytes without staged heap references under a datatype that contains
-    /// variable-length data.
+    /// variable-length data, or without staged reference targets under one that contains
+    /// references.
     pub(crate) fn into_whole_file(self) -> Result<WholeFileDataset, FormatError> {
         self.metadata
             .chunk_options
             .validate_partial_edge_filtering(self.metadata.ds.max_dimensions())?;
-        if !self.storage.raw().is_empty()
-            && !self.storage.has_staged_vl_references()
-            && hdf5_pure_format::__private::datatype_holds_variable_length(&self.metadata.dt)
-        {
+        let has_raw_variable_length = !self.storage.has_staged_vl_references()
+            && hdf5_pure_format::__private::datatype_holds_variable_length(&self.metadata.dt);
+        let has_raw_references = self.storage.reference_targets().is_none()
+            && hdf5_pure_format::__private::datatype_holds_object_address(&self.metadata.dt);
+        if !self.storage.raw().is_empty() && (has_raw_variable_length || has_raw_references) {
             return Err(FormatError::DatasetRawDataDatatypeUnsupported);
         }
         Ok(WholeFileDataset {

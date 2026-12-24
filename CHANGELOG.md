@@ -46,6 +46,12 @@ This is the first release in a long time to focus on API ergonomics and durabili
   invalidating cached metadata on success ([#1515](https://github.com/CramBL/hdf5-pure/pull/1515)).
 - `File::as_bytes` is removed ([#1515](https://github.com/CramBL/hdf5-pure/pull/1515)).
 
+#### Writing and repacking
+
+- **Breaking:** `FileBuilder` rejects `DatasetBuilder::with_reference_data` and raw bytes of a
+  datatype that contains references. `DatasetBuilder::with_path_references` writes object
+  references in a new file ([#1655](https://github.com/CramBL/hdf5-pure/pull/1655)).
+
 #### In-place editing and durability
 
 - `File::open_rw` and related read-write and SWMR-writer constructors always edit

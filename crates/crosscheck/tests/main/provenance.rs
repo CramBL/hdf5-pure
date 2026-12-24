@@ -28,11 +28,11 @@ use rstest::rstest;
 
 #[cfg(feature = "__libhdf5-1.10")]
 #[rstest]
+#[case::chunked_references(Data::ChunkedReferences)]
 #[case::chunked_strings(Data::ChunkedStrings)]
 #[case::contiguous_strings(Data::ContiguousStrings)]
 #[case::deflated_strings(Data::DeflatedStrings)]
 #[case::path_references(Data::PathReferences)]
-#[case::resolved_references(Data::ResolvedReferences)]
 #[case::shuffled_deflated_strings(Data::ShuffledDeflatedStrings)]
 fn c_reads_values_and_final_provenance(
     #[case] data: Data,
@@ -41,14 +41,7 @@ fn c_reads_values_and_final_provenance(
     #[values(UserblockSize::NONE, UserblockSize::try_from(4096).unwrap())] userblock: UserblockSize,
     #[values(false, true)] write: bool,
 ) {
-    let build = |address| builder(data, page, dense, userblock, address);
-    let builder = if matches!(data, Data::ResolvedReferences) {
-        let probe = File::from_bytes(build(0).finish().unwrap()).unwrap();
-        let raw = probe.dataset("probe").unwrap().read_raw().unwrap();
-        build(u64::from_le_bytes(raw.try_into().unwrap()))
-    } else {
-        build(0)
-    };
+    let builder = builder(data, page, dense, userblock);
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("provenance.h5");
     if write {
@@ -112,7 +105,7 @@ fn c_reads_values_and_final_provenance(
             .as_str(),
         "fixture"
     );
-    if matches!(data, Data::PathReferences | Data::ResolvedReferences) {
+    if matches!(data, Data::ChunkedReferences | Data::PathReferences) {
         let values: Vec<_> = dataset
             .read_raw::<ObjectReference1>()
             .unwrap()
@@ -139,24 +132,20 @@ fn c_reads_values_and_final_provenance(
 }
 
 #[cfg(feature = "__libhdf5-1.10")]
-fn builder(
-    data: Data,
-    page: bool,
-    dense: bool,
-    userblock: UserblockSize,
-    address: u64,
-) -> FileBuilder {
+fn builder(data: Data, page: bool, dense: bool, userblock: UserblockSize) -> FileBuilder {
     let mut builder = FileBuilder::new();
     builder.with_userblock(userblock);
     if page {
         builder.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
     }
     builder.create_dataset("target").with_data::<i32>(&[7]);
-    builder
-        .create_dataset("probe")
-        .with_path_references(&["target"]);
     let dataset = builder.create_dataset("data");
     match data {
+        Data::ChunkedReferences => dataset
+            .with_path_references(&["target", "target"])
+            .with_chunks(&[1])
+            .with_shuffle()
+            .with_deflate(DeflateLevel::Six),
         Data::ChunkedStrings => dataset
             .with_vlen_strings(&["alpha", "beta", "gamma"])
             .with_chunks(&[2]),
@@ -166,11 +155,6 @@ fn builder(
             .with_chunks(&[2])
             .with_deflate(DeflateLevel::Six),
         Data::PathReferences => dataset.with_path_references(&["target", "target"]),
-        Data::ResolvedReferences => dataset
-            .with_reference_data(&[address, address])
-            .with_chunks(&[1])
-            .with_shuffle()
-            .with_deflate(DeflateLevel::Six),
         Data::ShuffledDeflatedStrings => dataset
             .with_vlen_strings(&["alpha", "beta", "gamma"])
             .with_chunks(&[2])
@@ -189,11 +173,11 @@ fn builder(
 #[cfg(feature = "__libhdf5-1.10")]
 #[derive(Clone, Copy, Debug)]
 enum Data {
+    ChunkedReferences,
     ChunkedStrings,
     ContiguousStrings,
     DeflatedStrings,
     PathReferences,
-    ResolvedReferences,
     ShuffledDeflatedStrings,
 }
 

@@ -1006,7 +1006,7 @@ pub fn write_reference_address(raw: &mut [u8], byte_offset: usize, address: Rela
 /// explicit datatype and its raw bytes verbatim, and
 /// [`with_compound_data`](Self::with_compound_data) delegates to it.
 /// [`FileBuilder`](crate::FileBuilder) rejects raw bytes of a datatype that contains
-/// variable-length data, as described on [`with_raw_data`](Self::with_raw_data).
+/// variable-length data or references, as described on [`with_raw_data`](Self::with_raw_data).
 ///
 /// `with_data_producer` stages a `DatasetDataProducer` that
 /// generates contiguous element bytes on demand during file emission, one block at a time.
@@ -1266,22 +1266,24 @@ impl DatasetBuilder {
         self
     }
 
-    /// Write an object reference dataset. Each address is an 8-byte object-header
-    /// address *relative to the file's base address*, which is the form HDF5
+    /// Writes an object reference dataset from 8-byte object header addresses.
+    ///
+    /// Each address is *relative to the file's base address*, which is the form HDF5
     /// stores and the form a reference read back out of a file carries. The two
     /// coincide on a file with no userblock. On one with a userblock (every
     /// MATLAB v7.3 `.mat`), an absolute offset here would be wrong by the
     /// userblock's size.
     ///
-    /// The addresses are written as given: nothing here resolves them, and
-    /// nothing checks that they refer to an object. Use
-    /// [`with_path_references`](Self::with_path_references) to identify targets by
-    /// path and have the writer resolve them. In a
-    /// `File::open_rw` session the addresses are checked
-    /// at `commit` against the objects that commit deletes and the headers it
-    /// rewrites elsewhere, so an address the commit is about to vacate is
-    /// rejected with a message referencing
-    /// [`with_path_references`](Self::with_path_references) as the alternative.
+    /// An address is valid only in the file that contains the object. For nonempty `addresses`,
+    /// [`FileBuilder::finish`](crate::FileBuilder::finish) and the other output methods report
+    /// [`FormatError::DatasetRawDataDatatypeUnsupported`]. Use
+    /// [`with_path_references`](Self::with_path_references) to write references in a new file.
+    ///
+    /// The editor writes the addresses as given for a file from `File::open_rw` or
+    /// `File::create` with 8-byte addresses, without checking that they refer to objects.
+    /// `File::commit` returns [`Error::EditUnsupported`](crate::Error::EditUnsupported) for the
+    /// address of an object that the same commit deletes or moves. In a file with 2- or 4-byte
+    /// addresses, staging returns [`FormatError::ReferenceWidthUnsupported`].
     pub fn with_reference_data(&mut self, addresses: &[u64]) -> &mut Self {
         self.datatype = Some(make_object_reference_type());
         let mut b = Vec::with_capacity(addresses.len() * 8);
@@ -1329,7 +1331,7 @@ impl DatasetBuilder {
     /// Writes a compound dataset from an explicit datatype and its raw element bytes.
     ///
     /// The requirements of [`with_raw_data`](Self::with_raw_data) apply, including the
-    /// restriction on members that contain variable-length data.
+    /// restriction on members that contain variable-length data or references.
     pub fn with_compound_data(
         &mut self,
         datatype: Datatype,
@@ -1347,14 +1349,21 @@ impl DatasetBuilder {
     /// endian, `num_elements` elements each of the datatype's size). The shape
     /// defaults to `[num_elements]` unless [`with_shape`](Self::with_shape) sets it.
     ///
-    /// A variable-length element refers to a global heap collection by its address, which is
-    /// valid only in the file that contains the collection. For nonempty `raw_data` of a datatype
-    /// that contains variable-length data, [`FileBuilder::finish`](crate::FileBuilder::finish)
-    /// and the other output methods report
+    /// A variable-length or reference element stores a file address, which is valid only in the
+    /// file that the bytes come from. For nonempty `raw_data` of a datatype that contains
+    /// variable-length data or references,
+    /// [`FileBuilder::finish`](crate::FileBuilder::finish) and the other output methods report
     /// [`FormatError::DatasetRawDataDatatypeUnsupported`]. Use
-    /// [`with_vlen_strings`](Self::with_vlen_strings) to write variable-length strings. The editor
-    /// accepts these bytes for a file from `File::open_rw` or `File::create`. Their addresses
-    /// must be valid in that file.
+    /// [`with_vlen_strings`](Self::with_vlen_strings) to write variable-length strings and
+    /// [`with_path_references`](Self::with_path_references) to write object references.
+    ///
+    /// The editor accepts raw bytes for a file from `File::open_rw` or `File::create`, and their
+    /// addresses must be valid in that file. It accepts variable-length data without references.
+    /// In a file with 8-byte addresses, it also accepts 8-byte object references stored directly
+    /// in the element, including compound members and array entries. `File::commit` returns
+    /// [`Error::EditUnsupported`](crate::Error::EditUnsupported) for other references. In a file
+    /// with 2- or 4-byte addresses, staging any reference datatype returns
+    /// [`FormatError::ReferenceWidthUnsupported`].
     pub fn with_raw_data(
         &mut self,
         datatype: Datatype,
@@ -1719,7 +1728,7 @@ impl DatasetBuilder {
     /// Writes an array dataset from its base datatype, dimensions, and raw element bytes.
     ///
     /// The requirements of [`with_raw_data`](Self::with_raw_data) apply, including the
-    /// restriction on a `base_type` that contains variable-length data.
+    /// restriction on a `base_type` that contains variable-length data or references.
     pub fn with_array_data(
         &mut self,
         base_type: Datatype,

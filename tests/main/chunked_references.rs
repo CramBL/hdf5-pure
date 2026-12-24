@@ -141,33 +141,23 @@ fn chunked_references_resolve_every_target(
     }
 }
 
-#[rstest]
-#[case::null_address(false, 0)]
-#[case::undefined_address(false, u64::MAX)]
-#[case::missing_path(true, u64::MAX)]
-fn chunked_references_preserve_null_and_undefined_values(
-    #[case] path: bool,
-    #[case] expected: u64,
-) {
+#[test]
+fn chunked_reference_to_a_missing_path_is_undefined() {
     let mut builder = FileBuilder::new();
-    let dataset = builder.create_dataset("refs");
-    if path {
-        dataset.with_path_references(&["missing"]);
-    } else {
-        dataset.with_reference_data(&[expected]);
-    }
-    dataset
+    builder
+        .create_dataset("refs")
+        .with_path_references(&["missing"])
         .with_chunks(&[1])
         .with_shuffle()
         .with_deflate(DeflateLevel::Six);
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();
     let dataset = file.dataset("refs").unwrap();
-    assert_eq!(dataset.read_raw().unwrap(), expected.to_le_bytes());
+    assert_eq!(dataset.read_raw().unwrap(), u64::MAX.to_le_bytes());
     let error = dataset.dereference().unwrap_err();
     let Error::Format(error) = error else {
         panic!("expected a format error, got {error:?}");
     };
-    assert_eq!(error, FormatError::InvalidObjectReference(expected));
+    assert_eq!(error, FormatError::InvalidObjectReference(u64::MAX));
 }
 
 #[rstest]

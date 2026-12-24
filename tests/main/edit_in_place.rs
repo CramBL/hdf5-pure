@@ -5116,15 +5116,8 @@ fn a_copied_groups_subtree_is_screened() {
 }
 
 /// Build a file with a *chunked* object-reference dataset `crefs` holding two
-/// references to `keep/survivor`, alongside the `probe` path-reference dataset
-/// the address is read back from and a deletable group `g`. Returns the address
-/// `keep/survivor` sits at.
-///
-/// Two passes because the address is only known once the layout is final: the
-/// second writes the same objects in the same order and changes eight data
-/// bytes per element, so it must not move anything, and the caller asserts that
-/// it did not.
-fn write_chunked_reference_file(path: &std::path::Path, stored: u64) -> u64 {
+/// references to `keep/survivor`, alongside a group `g` to delete.
+fn write_chunked_reference_file(path: &std::path::Path) {
     let mut b = FileBuilder::new();
     let mut g = b.create_group("g");
     g.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
@@ -5132,16 +5125,10 @@ fn write_chunked_reference_file(path: &std::path::Path, stored: u64) -> u64 {
     let mut keep = b.create_group("keep");
     keep.create_dataset("survivor").with_data::<i32>(&[4, 5, 6]);
     b.add_group(keep.finish());
-    b.create_dataset("probe")
-        .with_path_references(&["keep/survivor"]);
     b.create_dataset("crefs")
-        .with_reference_data(&[stored, stored])
+        .with_path_references(&["keep/survivor", "keep/survivor"])
         .with_chunks(&[1]);
     b.write(path).unwrap();
-
-    let file = File::open(path).unwrap();
-    let raw = file.dataset("probe").unwrap().read_raw().unwrap();
-    u64::from_le_bytes(raw[..8].try_into().unwrap())
 }
 
 /// A copy of a *chunked* object-reference dataset is refused beside a delete
@@ -5156,12 +5143,7 @@ fn write_chunked_reference_file(path: &std::path::Path, stored: u64) -> u64 {
 #[test]
 fn a_chunked_reference_copy_beside_a_delete_is_refused() {
     let path = temp::temp_path("hdf5_pure_edit_ref_copy_chunked.h5");
-    let survivor = write_chunked_reference_file(&path, 0);
-    assert_eq!(
-        write_chunked_reference_file(&path, survivor),
-        survivor,
-        "the second pass must not move keep/survivor"
-    );
+    write_chunked_reference_file(&path);
     let before = std::fs::read(&path).unwrap();
 
     {
@@ -5187,8 +5169,7 @@ fn a_chunked_reference_copy_beside_a_delete_is_refused() {
 #[test]
 fn a_chunked_reference_copy_without_a_delete_still_works() {
     let path = temp::temp_path("hdf5_pure_edit_ref_copy_chunked_ok.h5");
-    let survivor = write_chunked_reference_file(&path, 0);
-    assert_eq!(write_chunked_reference_file(&path, survivor), survivor);
+    write_chunked_reference_file(&path);
 
     {
         let session = File::open_rw(&path).unwrap();
@@ -5209,12 +5190,8 @@ fn a_chunked_reference_copy_without_a_delete_still_works() {
 }
 
 /// Build a file whose `crefs` dataset holds one object reference to `g/inner`
-/// through a **committed** (shared) datatype, and returns that address.
-///
-/// Two passes because the address is only known once the layout is final: the
-/// second writes the same objects in the same order and changes eight data
-/// bytes, so it must not move anything, and the caller asserts that it did not.
-fn write_committed_reference_file(path: &std::path::Path, stored: u64) -> u64 {
+/// through a **committed** (shared) datatype.
+fn write_committed_reference_file(path: &std::path::Path) {
     let mut b = FileBuilder::new();
     b.commit_datatype(
         "reftype",
@@ -5226,15 +5203,10 @@ fn write_committed_reference_file(path: &std::path::Path, stored: u64) -> u64 {
     let mut g = b.create_group("g");
     g.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
     b.add_group(g.finish());
-    b.create_dataset("probe").with_path_references(&["g/inner"]);
     b.create_dataset("crefs")
-        .with_reference_data(&[stored])
+        .with_path_references(&["g/inner"])
         .with_committed_datatype("reftype");
     b.write(path).unwrap();
-
-    let file = File::open(path).unwrap();
-    let raw = file.dataset("probe").unwrap().read_raw().unwrap();
-    u64::from_le_bytes(raw[..8].try_into().unwrap())
 }
 
 /// A committed (shared) datatype is *resolved* before the copy's elements are
@@ -5247,12 +5219,7 @@ fn write_committed_reference_file(path: &std::path::Path, stored: u64) -> u64 {
 #[test]
 fn a_copy_of_a_committed_reference_datatype_is_screened() {
     let path = temp::temp_path("hdf5_pure_edit_ref_copy_committed.h5");
-    let inner = write_committed_reference_file(&path, 0);
-    assert_eq!(
-        write_committed_reference_file(&path, inner),
-        inner,
-        "the second pass must not move g/inner"
-    );
+    write_committed_reference_file(&path);
     let before = std::fs::read(&path).unwrap();
 
     {

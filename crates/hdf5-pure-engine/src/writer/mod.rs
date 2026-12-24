@@ -425,7 +425,7 @@ impl FileBuilder {
     /// variable-length element count greater than [`u32::MAX`], a field that exceeds the
     /// configured address or length width, [`FormatError::DuplicateLinkName`] if two children in
     /// the same group share a name, or [`FormatError::DatasetRawDataDatatypeUnsupported`] for raw
-    /// bytes of a datatype that contains variable-length data.
+    /// bytes of a datatype that contains variable-length data or references.
     pub fn finish(self) -> Result<Vec<u8>, Error> {
         Ok(self.writer.finish()?)
     }
@@ -448,7 +448,7 @@ impl FileBuilder {
     /// [`Error::Format`] if the settings or data cannot be serialized, including
     /// [`FormatError::DuplicateLinkName`] for duplicate link names within a group and
     /// [`FormatError::DatasetRawDataDatatypeUnsupported`] for raw bytes of a datatype that
-    /// contains variable-length data.
+    /// contains variable-length data or references.
     ///
     /// # Examples
     ///
@@ -495,7 +495,7 @@ impl FileBuilder {
     /// [`Error::Io`] for other storage errors, or [`Error::Format`] if the settings or data are
     /// invalid, including [`FormatError::DuplicateLinkName`] for duplicate link names within a
     /// group and [`FormatError::DatasetRawDataDatatypeUnsupported`] for raw bytes of a datatype
-    /// that contains variable-length data.
+    /// that contains variable-length data or references.
     #[cfg(feature = "fs")]
     pub fn write<P: AsRef<Path>>(self, path: P) -> Result<(), Error> {
         let mut output = FileOutput::new(path.as_ref(), None);

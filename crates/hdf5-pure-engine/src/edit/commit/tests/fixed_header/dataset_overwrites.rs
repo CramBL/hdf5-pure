@@ -1530,10 +1530,10 @@ fn phase_zero_rejects_unreadable_reference_datatype_and_reclaimed_storage_refere
         .with_chunks(&[2]);
     builder
         .create_dataset("region_refs")
-        .with_raw_data(region_dt.clone(), vec![0_u8; 12], 1);
+        .with_unallocated_storage(region_dt.clone(), &[1]);
     builder
         .create_dataset("obj_refs")
-        .with_raw_data(obj_dt.clone(), vec![0_u8; 8], 1);
+        .with_path_references(&["chunked"]);
     builder.write(&path).unwrap();
 
     let old_chunk_addr = {
@@ -1610,7 +1610,7 @@ fn fixed_header_overwrite_accepts_object_reference_to_coedited_object() {
         .with_chunks(&[2]);
     builder
         .create_dataset("obj_refs")
-        .with_raw_data(obj_dt.clone(), vec![0_u8; 8], 1);
+        .with_path_references(&["obj_refs"]);
     builder.write(&path).unwrap();
 
     let chunked_addr = support::dataset_header_address(&path, "chunked");
