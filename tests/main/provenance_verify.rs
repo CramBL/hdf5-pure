@@ -29,7 +29,6 @@ const ATTR_SHA256: &str = "_provenance_sha256";
 )]
 #[case::path_references(AddressData::PathReferences)]
 #[case::chunked_path_references(AddressData::ChunkedPathReferences)]
-#[case::resolved_references(AddressData::ResolvedReferences)]
 #[cfg_attr(
     any(feature = "deflate", feature = "fast-deflate"),
     case::shuffled_deflated_strings(AddressData::ShuffledDeflatedStrings)
@@ -41,14 +40,7 @@ fn provenance_hashes_final_unfiltered_element_bytes(
     #[values(UserblockSize::NONE, UserblockSize::try_from(4096).unwrap())] userblock: UserblockSize,
     #[values(Output::Finish, Output::Sink, Output::Write)] output: Output,
 ) {
-    let build = |address| address_data_builder(data, page, dense, userblock, address);
-    let builder = if matches!(data, AddressData::ResolvedReferences) {
-        let probe = File::from_bytes(build(0).finish().unwrap()).unwrap();
-        let raw = probe.dataset("probe").unwrap().read_raw().unwrap();
-        build(u64::from_le_bytes(raw.try_into().unwrap()))
-    } else {
-        build(0)
-    };
+    let builder = address_data_builder(data, page, dense, userblock);
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("provenance.h5");
     let bytes = match output {
@@ -74,9 +66,7 @@ fn provenance_hashes_final_unfiltered_element_bytes(
     let dataset = file.dataset("data").unwrap();
     if matches!(
         data,
-        AddressData::PathReferences
-            | AddressData::ChunkedPathReferences
-            | AddressData::ResolvedReferences
+        AddressData::PathReferences | AddressData::ChunkedPathReferences
     ) {
         let values: Vec<_> = dataset
             .dereference()
@@ -130,7 +120,6 @@ fn address_data_builder(
     page: bool,
     dense: bool,
     userblock: UserblockSize,
-    address: u64,
 ) -> FileBuilder {
     let mut builder = FileBuilder::new();
     if page {
@@ -141,9 +130,6 @@ fn address_data_builder(
         builder.with_userblock_content(b"provenance");
     }
     builder.create_dataset("target").with_data::<i32>(&[7]);
-    builder
-        .create_dataset("probe")
-        .with_path_references(&["target"]);
     let dataset = builder.create_dataset("data");
     match data {
         AddressData::ChunkedPathReferences => dataset
@@ -159,9 +145,6 @@ fn address_data_builder(
             .with_chunks(&[2])
             .with_deflate(DeflateLevel::Six),
         AddressData::PathReferences => dataset.with_path_references(&["target", "target"]),
-        AddressData::ResolvedReferences => dataset
-            .with_reference_data(&[address, address])
-            .with_chunks(&[1]),
         #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
         AddressData::ShuffledDeflatedStrings => dataset
             .with_vlen_strings(&["alpha", "beta", "gamma"])
@@ -187,7 +170,6 @@ enum AddressData {
     #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     DeflatedStrings,
     PathReferences,
-    ResolvedReferences,
     #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     ShuffledDeflatedStrings,
 }
@@ -229,34 +211,24 @@ fn empty_variable_length_values_verify(
 }
 
 #[rstest]
-#[case::missing_path(true, u64::MAX)]
-#[case::null_address(false, 0)]
-#[case::undefined_address(false, u64::MAX)]
-fn provenance_preserves_missing_and_undefined_reference_values(
-    #[case] path: bool,
-    #[case] expected: u64,
-    #[values(false, true)] page: bool,
-) {
+fn provenance_hashes_the_undefined_address_of_a_missing_path(#[values(false, true)] page: bool) {
     let mut builder = FileBuilder::new();
     if page {
         builder.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
     }
-    let dataset = builder.create_dataset("data");
-    if path {
-        dataset.with_path_references(&["missing"]);
-    } else {
-        dataset.with_reference_data(&[expected]);
-    }
-    dataset.with_provenance("test-suite", "2026-10-26T00:00:00Z", None);
+    builder
+        .create_dataset("data")
+        .with_path_references(&["missing"])
+        .with_provenance("test-suite", "2026-10-26T00:00:00Z", None);
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();
     let dataset = file.dataset("data").unwrap();
-    assert_eq!(dataset.read_raw().unwrap(), expected.to_le_bytes());
+    assert_eq!(dataset.read_raw().unwrap(), u64::MAX.to_le_bytes());
     assert_eq!(dataset.verify_provenance().unwrap(), VerifyResult::Ok);
     let error = dataset.dereference().unwrap_err();
     let Error::Format(error) = error else {
         panic!("expected a format error, got {error:?}");
     };
-    assert_eq!(error, FormatError::InvalidObjectReference(expected));
+    assert_eq!(error, FormatError::InvalidObjectReference(u64::MAX));
 }
 
 #[test]

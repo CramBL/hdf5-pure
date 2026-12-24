@@ -896,8 +896,8 @@ fn unrepresentable_creation_settings_are_rejected_before_sink_output(
 enum ReferenceStorage {
     Committed,
     Nested,
+    Object,
     Paths,
-    Raw,
     Region,
 }
 
@@ -909,8 +909,8 @@ fn narrow_reference_creation_is_rejected_before_sink_output(
     #[values(
         ReferenceStorage::Committed,
         ReferenceStorage::Nested,
+        ReferenceStorage::Object,
         ReferenceStorage::Paths,
-        ReferenceStorage::Raw,
         ReferenceStorage::Region
     )]
     storage: ReferenceStorage,
@@ -926,11 +926,17 @@ fn narrow_reference_creation_is_rejected_before_sink_output(
             builder.commit_datatype("reference", datatype);
         }
         ReferenceStorage::Nested => {
-            builder.create_dataset("references").with_raw_data(
-                Datatype::Array(ArrayType::new(datatype, vec![1]).unwrap()),
-                vec![0; 8],
-                1,
-            );
+            builder
+                .create_dataset("references")
+                .with_unallocated_storage(
+                    Datatype::Array(ArrayType::new(datatype, vec![1]).unwrap()),
+                    &[1],
+                );
+        }
+        ReferenceStorage::Object => {
+            builder
+                .create_dataset("references")
+                .with_unallocated_storage(datatype, &[1]);
         }
         ReferenceStorage::Paths => {
             builder.create_dataset("target").with_data::<i32>(&[7]);
@@ -938,20 +944,16 @@ fn narrow_reference_creation_is_rejected_before_sink_output(
                 .create_dataset("references")
                 .with_path_references(&["target"]);
         }
-        ReferenceStorage::Raw => {
+        ReferenceStorage::Region => {
             builder
                 .create_dataset("references")
-                .with_reference_data(&[0]);
-        }
-        ReferenceStorage::Region => {
-            builder.create_dataset("references").with_raw_data(
-                Datatype::Reference(ReferenceType::new(
-                    const { NonZeroU32::new(12).unwrap() },
-                    ReferenceKind::DatasetRegion,
-                )),
-                vec![0; 12],
-                1,
-            );
+                .with_unallocated_storage(
+                    Datatype::Reference(ReferenceType::new(
+                        const { NonZeroU32::new(12).unwrap() },
+                        ReferenceKind::DatasetRegion,
+                    )),
+                    &[1],
+                );
         }
     }
     let mut output = Vec::new();
