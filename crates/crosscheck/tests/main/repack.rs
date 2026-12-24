@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use hdf5_pure::AttrValue;
+use hdf5_pure::ChunkIndex;
 use hdf5_pure::DeflateLevel;
 use hdf5_pure::FileAccessProperties;
 use hdf5_pure::FileSpacePageSize;
@@ -24,6 +25,7 @@ use libhdf5::plist::file_create::FileSpaceStrategy as CStrategy;
 use rstest::rstest;
 
 use test_util_hdf5::chunk_filter;
+use test_util_hdf5::chunk_index;
 use test_util_hdf5::file_space;
 use test_util_hdf5::{absence, assertion, file, fixtures};
 
@@ -2974,6 +2976,83 @@ fn assert_native_metadata_tree(
     drop(native);
     drop(output);
     drop(source);
+}
+
+#[rstest]
+#[case::version_1_btree(ChunkIndex::BTreeV1, false)]
+#[case::filtered_version_1_btree(ChunkIndex::BTreeV1, true)]
+#[case::single_chunk(ChunkIndex::SingleChunk, false)]
+#[case::filtered_single_chunk(ChunkIndex::SingleChunk, true)]
+#[case::implicit(ChunkIndex::Implicit, false)]
+#[case::fixed_array(ChunkIndex::FixedArray, false)]
+#[case::filtered_fixed_array(ChunkIndex::FixedArray, true)]
+#[case::extensible_array(ChunkIndex::ExtensibleArray, false)]
+#[case::filtered_extensible_array(ChunkIndex::ExtensibleArray, true)]
+fn repacks_of_native_chunks_write_the_same_bytes_from_an_editing_session(
+    #[case] index: ChunkIndex,
+    #[case] filtered: bool,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let source_path = directory.path().join("source.h5");
+    let expected_path = directory.path().join("expected.h5");
+    let output_path = directory.path().join("output.h5");
+    let values: Vec<i32> = (0..24).collect();
+    chunk_index::write_indexed_chunks(&source_path, index, [4, 6], [2, 2], filtered, &values);
+    let options = RepackOptions::new();
+    let source = File::open(&source_path).unwrap();
+    let written_index = source.dataset("d").unwrap().chunk_index().unwrap();
+    assert_eq!(written_index, Some(index));
+    hdf5_pure::repack_to_path(&source, &expected_path, &options).unwrap();
+    source.close().unwrap();
+
+    let source = File::open_rw(&source_path).unwrap();
+    let mut bytes = Vec::new();
+    hdf5_pure::repack_into(&source, &mut bytes, &options).unwrap();
+    hdf5_pure::repack_to_path(&source, &output_path, &options).unwrap();
+    source.close().unwrap();
+
+    let expected = std::fs::read(&expected_path).unwrap();
+    assert_eq!(bytes, expected);
+    assert_eq!(std::fs::read(&output_path).unwrap(), expected);
+    let native = libhdf5::File::open(&output_path).unwrap();
+    assert_eq!(
+        native.dataset("d").unwrap().read_raw::<i32>().unwrap(),
+        values
+    );
+}
+
+#[rstest]
+#[case::read_only(|path: &Path| File::open(path))]
+#[case::editing_session(|path: &Path| File::open_rw(path))]
+fn a_repack_rejects_a_native_version_2_btree_before_it_writes(
+    #[case] open: fn(&Path) -> Result<File, Error>,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let source_path = directory.path().join("source.h5");
+    chunk_index::write_indexed_chunks(
+        &source_path,
+        ChunkIndex::BTreeV2,
+        [4, 6],
+        [2, 2],
+        false,
+        &[0i32; 24],
+    );
+    let source = open(&source_path).unwrap();
+    let written_index = source.dataset("d").unwrap().chunk_index().unwrap();
+    assert_eq!(written_index, Some(ChunkIndex::BTreeV2));
+
+    let mut bytes = WRITER_CONTENT.to_vec();
+    let err = hdf5_pure::repack_into(&source, &mut bytes, &RepackOptions::new()).unwrap_err();
+
+    let Error::Format(FormatError::InvalidChunkGeometry(reason)) = &err else {
+        panic!("expected InvalidChunkGeometry, got {err:?}");
+    };
+    assert_eq!(
+        *reason,
+        "at most one dimension of a maxshape may be unlimited; the chunk index for more than one \
+         is a version-2 B-tree, which this crate cannot write"
+    );
+    assert_eq!(bytes, WRITER_CONTENT);
 }
 
 #[derive(Clone, Copy, Debug)]

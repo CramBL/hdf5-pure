@@ -68,6 +68,32 @@ Leading and trailing slashes in a drop path are ignored, so `"grp/old"` and `"/g
 
 **Every drop path must exist.** A drop path that matches no object in the source fails the repack, since a no-op drop is treated as a mistake. The error is reported as [`Error::RepackUnsupported`](crate::Error::RepackUnsupported), and no output file is written.
 
+## Repacking an open file
+
+[`repack_to_path`](crate::repack_to_path) repacks a [`File`](crate::File) that is already open into a file at a path, and [`repack_into`](crate::repack_into) into any [`std::io::Write`]. A file opened with [`File::open_rw`](crate::File::open_rw) is locked for editing, so repack it through its open handle. Commit or discard staged edits first, since a repack rejects them.
+
+```rust
+# let dir = tempfile::tempdir()?;
+# let input = dir.path().join("input.h5");
+# let compact = dir.path().join("compact.h5");
+# let mut builder = hdf5_pure::FileBuilder::new();
+# builder.create_dataset("keep").with_data(&[1.0, 2.0, 3.0]).with_chunks(&[2]);
+# builder.create_dataset("scratch").with_data(&vec![0.0; 1024]);
+# builder.write(&input)?;
+use hdf5_pure::{File, RepackOptions, repack_to_path};
+
+let file = File::open_rw(&input)?;
+file.root().delete("scratch")?;
+file.commit()?;
+repack_to_path(&file, &compact, &RepackOptions::new())?;
+file.close()?;
+
+let repacked = File::open(&compact)?;
+assert_eq!(repacked.root().datasets()?, ["keep"]);
+assert_eq!(repacked.dataset("keep")?.read::<f64>()?, [1.0, 2.0, 3.0]);
+# Ok::<(), hdf5_pure::Error>(())
+```
+
 ## File-space management
 
 By default, a repack preserves the source's recorded effective

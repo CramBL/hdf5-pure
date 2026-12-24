@@ -13,10 +13,6 @@ use core::ops::{Range, RangeBounds};
 
 use hdf5_pure_core::__private::DataspaceExt;
 use hdf5_pure_core::__private::ElementCount;
-#[cfg(any(feature = "std", test))]
-use hdf5_pure_core::__private::FileRange;
-#[cfg(any(feature = "std", test))]
-use hdf5_pure_core::__private::MetadataBytesExt;
 use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::BaseAddress;
@@ -35,6 +31,7 @@ use hdf5_pure_core::H5Compound;
 use hdf5_pure_core::Hyperslab;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::MessageType;
+#[cfg(not(feature = "std"))]
 use hdf5_pure_core::MetadataBytes;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
@@ -131,6 +128,7 @@ use crate::layout_info::{
 use crate::libver::LibVer;
 use crate::link_phase_change::LinkPhaseChangeExt;
 use crate::object_path::{LinkName, LinkNameBuf, ObjectPath, ObjectPathBuf};
+#[cfg(not(feature = "std"))]
 use crate::source::BytesSource;
 use crate::source::MetadataCacheConfig;
 use crate::source::MetadataCacheStats;
@@ -210,34 +208,20 @@ impl RawChunkSource {
         }
     }
 
-    pub(crate) fn len(&self) -> u64 {
+    /// Calls `f` with the file's byte source, holding an editing session's read lock meanwhile.
+    pub(crate) fn with_source<R>(&self, f: impl FnOnce(&dyn Source) -> R) -> R {
         #[cfg(feature = "std")]
         {
-            self.file.source().len()
+            self.file
+                .inner
+                .with_read_section(|section| f(section.source()))
         }
         #[cfg(not(feature = "std"))]
         {
             match &self.backing {
-                RawChunkBacking::Empty => 0,
-                RawChunkBacking::InMemory(bytes) => ReadAt::len(bytes.as_slice()),
-                RawChunkBacking::Streaming(source) => source.len(),
-            }
-        }
-    }
-
-    pub(crate) fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
-        #[cfg(feature = "std")]
-        {
-            self.file.source().read_at(offset, buf)
-        }
-        #[cfg(not(feature = "std"))]
-        {
-            match &self.backing {
-                RawChunkBacking::Empty => BytesSource::new(&[]).read_at(offset, buf),
-                RawChunkBacking::InMemory(bytes) => {
-                    BytesSource::new(bytes.as_slice()).read_at(offset, buf)
-                }
-                RawChunkBacking::Streaming(source) => source.read_at(offset, buf),
+                RawChunkBacking::Empty => f(&BytesSource::new(&[])),
+                RawChunkBacking::InMemory(bytes) => f(&BytesSource::new(bytes.as_slice())),
+                RawChunkBacking::Streaming(source) => f(source.as_ref()),
             }
         }
     }
@@ -440,72 +424,6 @@ enum Standing {
     /// withdrawn, by a deletion or by a discard of the staged set:
     /// [`Error::StagingWithdrawn`].
     Withdrawn,
-}
-
-/// A borrowed `Source` view over a [`File`]'s backend, used by the
-/// streaming-capable read paths so one call site serves both backends.
-#[cfg(any(feature = "std", test))]
-pub(crate) enum SourceView<'a> {
-    Mem(&'a [u8]),
-    #[cfg(feature = "std")]
-    Stream(&'a (dyn Source + Send + Sync)),
-    #[cfg(not(feature = "std"))]
-    Stream(&'a (dyn Source + Send)),
-}
-
-#[cfg(any(feature = "std", test))]
-impl Source for SourceView<'_> {
-    fn len(&self) -> u64 {
-        match self {
-            SourceView::Mem(b) => ReadAt::len(*b),
-            SourceView::Stream(s) => s.len(),
-        }
-    }
-    fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
-        match self {
-            SourceView::Mem(b) => BytesSource::new(*b).read_at(offset, buf),
-            SourceView::Stream(s) => s.read_at(offset, buf),
-        }
-    }
-
-    fn read_metadata_at(&self, offset: u64, len: usize) -> Result<Vec<u8>, FormatError> {
-        match self {
-            SourceView::Mem(b) => BytesSource::new(*b).read_metadata_at(offset, len),
-            SourceView::Stream(s) => s.read_metadata_at(offset, len),
-        }
-    }
-
-    fn metadata_origin(&self) -> Result<u64, FormatError> {
-        match self {
-            SourceView::Mem(_) => Ok(0),
-            SourceView::Stream(s) => s.metadata_origin(),
-        }
-    }
-
-    fn read_metadata(&self, offset: u64, len: usize) -> Result<MetadataBytes<'_>, FormatError> {
-        match self {
-            SourceView::Mem(bytes) => {
-                let range = FileRange::new(PhysicalAddress::new(offset), len.to_u64())?;
-                MetadataBytes::borrowed(range, range.slice(bytes)?)
-            }
-            SourceView::Stream(s) => s.read_metadata(offset, len),
-        }
-    }
-
-    fn metadata_cache_stats(&self) -> Option<MetadataCacheStats> {
-        match self {
-            // A whole-file buffer is already the cache, and holds no second one.
-            SourceView::Mem(_) => None,
-            SourceView::Stream(s) => s.metadata_cache_stats(),
-        }
-    }
-
-    fn reset_metadata_cache_stats(&self) {
-        match self {
-            SourceView::Mem(_) => {}
-            SourceView::Stream(s) => s.reset_metadata_cache_stats(),
-        }
-    }
 }
 
 /// File-access properties applied when opening an HDF5 file.
@@ -1389,24 +1307,6 @@ impl FileInner {
         Revisions {
             content: self.content_revision(),
             address: self.address_revision(),
-        }
-    }
-
-    /// A `Source` view over the backend, for the streaming-capable paths.
-    #[cfg(any(feature = "std", test))]
-    pub(crate) fn source(&self) -> SourceView<'_> {
-        match &self.backend {
-            Backend::InMemory(v) => SourceView::Mem(v.as_slice()),
-            #[cfg(feature = "std")]
-            Backend::Streaming(s) => SourceView::Stream(s.as_ref()),
-            #[cfg(not(feature = "std"))]
-            Backend::Streaming(s) => SourceView::Stream(s.as_source()),
-            #[cfg(feature = "fs")]
-            Backend::Swmr(s) => SourceView::Stream(s.as_ref()),
-            // An editing session's bytes live behind a lock and cannot be lent out as a
-            // borrowed view. Read paths that reach every backend use
-            // [`with_read_section`](Self::with_read_section).
-            Backend::Edit(_) => SourceView::Mem(&[]),
         }
     }
 
@@ -2958,12 +2858,6 @@ impl File {
     /// superblock version (the *low bound* of HDF5's `H5Fget_libver_bounds`).
     pub fn libver_bound(&self) -> LibVer {
         self.inner.libver_bound()
-    }
-
-    /// A `Source` view over the backend, for the streaming-capable paths.
-    #[cfg(any(feature = "std", test))]
-    pub(crate) fn source(&self) -> SourceView<'_> {
-        self.inner.source()
     }
 
     /// Returns an owned [`RawChunkSource`] for streaming encoded chunks from this file's backing

@@ -113,6 +113,7 @@ mod raw_variable_length_data;
 mod read_write_opens;
 mod repack;
 mod repack_attribute_policy;
+mod repack_editing_sources;
 mod repack_link_policy;
 mod roundtrip_properties;
 mod seals;
