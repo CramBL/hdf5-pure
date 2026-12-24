@@ -368,8 +368,7 @@ fn write_element_into<T: StoredElement>(builder: &mut DatasetBuilder, data: &[T]
             builder.with_raw_data(datatype, T::encode_slice(data), data.len() as u64);
         }
         Err(error) => {
-            builder.with_raw_data(Datatype::u8(), Vec::new(), data.len() as u64);
-            builder.data = Some(Err(Box::new(error)));
+            builder.stage_elements(Datatype::u8(), data.len() as u64, Err(error), None);
         }
     }
 }

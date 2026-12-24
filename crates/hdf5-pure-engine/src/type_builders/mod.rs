@@ -1215,16 +1215,11 @@ impl DatasetBuilder {
     /// address of an object that the same commit deletes or moves. In a file with 2- or 4-byte
     /// addresses, staging returns [`FormatError::ReferenceWidthUnsupported`].
     pub fn with_reference_data(&mut self, addresses: &[u64]) -> &mut Self {
-        self.datatype = Some(make_object_reference_type());
         let mut b = Vec::with_capacity(addresses.len() * 8);
         for &addr in addresses {
             b.extend_from_slice(&addr.to_le_bytes());
         }
-        self.set_element_bytes(b);
-        if self.shape.is_none() {
-            self.shape = Some(vec![addresses.len() as u64]);
-        }
-        self
+        self.with_raw_data(make_object_reference_type(), b, addresses.len() as u64)
     }
 
     /// Writes an object reference dataset whose elements refer to the objects `paths`
@@ -1308,24 +1303,7 @@ impl DatasetBuilder {
         raw_data: Vec<u8>,
         num_elements: u64,
     ) -> &mut Self {
-        self.datatype = Some(datatype);
-        self.set_element_bytes(raw_data);
-        if self.shape.is_none() {
-            self.shape = Some(vec![num_elements]);
-        }
-        self
-    }
-
-    /// Replaces the staged element bytes and clears any deferred reference staging for the
-    /// previous buffer.
-    ///
-    /// [`vl_string_staging`](Self::vl_string_staging) and
-    /// [`reference_targets`](Self::reference_targets) record byte offsets in [`data`](Self::data),
-    /// so every setter that replaces element bytes clears both before writing any new staging.
-    fn set_element_bytes(&mut self, data: Vec<u8>) {
-        self.data = Some(Ok(data));
-        self.vl_string_staging = None;
-        self.reference_targets = None;
+        self.stage_elements(datatype, num_elements, Ok((raw_data, None)), None)
     }
 
     /// Declares the datatype and shape without allocating element storage.
@@ -1418,24 +1396,14 @@ impl DatasetBuilder {
 
     /// Write an enum dataset with i32 values.
     pub fn with_enum_i32_data(&mut self, datatype: Datatype, values: &[i32]) -> &mut Self {
-        self.datatype = Some(datatype);
         let mut raw = Vec::with_capacity(values.len() * 4);
         i32::append_le(values, &mut raw);
-        self.set_element_bytes(raw);
-        if self.shape.is_none() {
-            self.shape = Some(vec![values.len() as u64]);
-        }
-        self
+        self.with_raw_data(datatype, raw, values.len() as u64)
     }
 
     /// Write an enum dataset with u8 values.
     pub fn with_enum_u8_data(&mut self, datatype: Datatype, values: &[u8]) -> &mut Self {
-        self.datatype = Some(datatype);
-        self.set_element_bytes(values.to_vec());
-        if self.shape.is_none() {
-            self.shape = Some(vec![values.len() as u64]);
-        }
-        self
+        self.with_raw_data(datatype, values.to_vec(), values.len() as u64)
     }
 
     /// Stages variable-length UTF-8 strings in global-heap objects.
@@ -1453,12 +1421,13 @@ impl DatasetBuilder {
         // Staged straight from the caller's strings: owning each one first would
         // copy the whole payload for nothing (see [`stage_vl_payloads`]). Each
         // string reference stores the byte count.
-        self.stage_vlen_result(
+        self.stage_elements(
             make_vlen_string_type(CharacterSet::Utf8),
             values.len() as u64,
-            stage_vl_payloads(values.iter().map(|s| Some(s.as_bytes())), NonZeroUsize::MIN),
-        );
-        self
+            stage_vl_payloads(values.iter().map(|s| Some(s.as_bytes())), NonZeroUsize::MIN)
+                .map(|(references, staging)| (references, Some(staging))),
+            None,
+        )
     }
 
     /// Write a fixed-width ASCII string dataset, sized to the longest value.
@@ -1622,47 +1591,14 @@ impl DatasetBuilder {
         elements: &[VlStringElement],
         element_size: NonZeroUsize,
     ) -> Result<(), FormatError> {
-        let staged = stage_vl_elements(elements, element_size)?;
-        self.stage_vlen(datatype, elements.len() as u64, staged);
+        let (references, staging) = stage_vl_elements(elements, element_size)?;
+        self.stage_elements(
+            datatype,
+            elements.len() as u64,
+            Ok((references, Some(staging))),
+            None,
+        );
         Ok(())
-    }
-
-    /// Records staged variable-length data or an error for file serialization.
-    ///
-    /// Replaces previous element data and clears its reference staging in either case.
-    fn stage_vlen_result(
-        &mut self,
-        datatype: Datatype,
-        num_elements: u64,
-        staged: Result<(Vec<u8>, VlStringStaging), FormatError>,
-    ) {
-        match staged {
-            Ok(staged) => self.stage_vlen(datatype, num_elements, staged),
-            Err(error) => {
-                self.datatype = Some(datatype);
-                self.set_element_bytes(Vec::new());
-                self.data = Some(Err(Box::new(error)));
-                if self.shape.is_none() {
-                    self.shape = Some(vec![num_elements]);
-                }
-            }
-        }
-    }
-
-    /// Record staged variable-length element bytes and their heap collections on
-    /// the builder.
-    fn stage_vlen(
-        &mut self,
-        datatype: Datatype,
-        num_elements: u64,
-        (element_bytes, staging): (Vec<u8>, VlStringStaging),
-    ) {
-        self.datatype = Some(datatype);
-        self.set_element_bytes(element_bytes);
-        self.vl_string_staging = Some(staging);
-        if self.shape.is_none() {
-            self.shape = Some(vec![num_elements]);
-        }
     }
 
     /// Writes an array dataset from its base datatype, dimensions, and raw element bytes.
@@ -1677,19 +1613,14 @@ impl DatasetBuilder {
         num_elements: u64,
     ) -> &mut Self {
         match ArrayType::new(base_type, array_dims.to_vec()) {
-            Ok(array) => {
-                self.datatype = Some(Datatype::Array(array));
-                self.set_element_bytes(raw_data);
-            }
+            Ok(array) => self.with_raw_data(Datatype::Array(array), raw_data, num_elements),
             Err(error) => {
                 self.datatype = None;
                 self.data = Some(Err(Box::new(error)));
+                self.shape.get_or_insert_with(|| vec![num_elements]);
+                self
             }
         }
-        if self.shape.is_none() {
-            self.shape = Some(vec![num_elements]);
-        }
-        self
     }
 
     /// Sets the dataset's dimensions.
@@ -1852,6 +1783,27 @@ impl DatasetBuilder {
             timestamp: timestamp.to_string(),
             source: source.map(|s| s.to_string()),
         });
+        self
+    }
+
+    /// Stages the element bytes, or the error of building them, and defaults the shape to
+    /// `[num_elements]`.
+    pub(crate) fn stage_elements(
+        &mut self,
+        datatype: Datatype,
+        num_elements: u64,
+        elements: Result<(Vec<u8>, Option<VlStringStaging>), FormatError>,
+        reference_targets: Option<Vec<ObjectRefPatch>>,
+    ) -> &mut Self {
+        let (data, vl_string_staging) = match elements {
+            Ok((bytes, staging)) => (Ok(bytes), staging),
+            Err(error) => (Err(Box::new(error)), None),
+        };
+        self.datatype = Some(datatype);
+        self.data = Some(data);
+        self.vl_string_staging = vl_string_staging;
+        self.reference_targets = reference_targets;
+        self.shape.get_or_insert_with(|| vec![num_elements]);
         self
     }
 
@@ -2100,22 +2052,21 @@ impl DatasetBuilderExt for DatasetBuilder {
     }
 
     fn with_object_references(&mut self, targets: Vec<ObjectRefTarget>) -> &mut Self {
-        self.datatype = Some(make_object_reference_type());
-        self.set_element_bytes(vec![0u8; targets.len() * 8]);
-        if self.shape.is_none() {
-            self.shape = Some(vec![targets.len() as u64]);
-        }
-        self.reference_targets = Some(
-            targets
-                .into_iter()
-                .enumerate()
-                .map(|(i, target)| ObjectRefPatch {
-                    byte_offset: i * 8,
-                    target,
-                })
-                .collect(),
-        );
-        self
+        let num_elements = targets.len();
+        let patches = targets
+            .into_iter()
+            .enumerate()
+            .map(|(i, target)| ObjectRefPatch {
+                byte_offset: i * 8,
+                target,
+            })
+            .collect();
+        self.with_embedded_object_references(
+            make_object_reference_type(),
+            vec![0u8; num_elements * 8],
+            num_elements as u64,
+            patches,
+        )
     }
 
     fn with_embedded_object_references(
@@ -2125,13 +2076,7 @@ impl DatasetBuilderExt for DatasetBuilder {
         num_elements: u64,
         patches: Vec<ObjectRefPatch>,
     ) -> &mut Self {
-        self.datatype = Some(datatype);
-        self.set_element_bytes(raw);
-        if self.shape.is_none() {
-            self.shape = Some(vec![num_elements]);
-        }
-        self.reference_targets = Some(patches);
-        self
+        self.stage_elements(datatype, num_elements, Ok((raw, None)), Some(patches))
     }
 
     fn with_complex_data<T: ComplexComponent>(&mut self, data: &[(T, T)]) -> &mut Self {
@@ -2218,9 +2163,13 @@ impl DatasetBuilderExt for DatasetBuilder {
         offsets: &[usize],
         elements: &[VlStringElement],
     ) -> &mut Self {
-        let staged = stage_embedded_vl_elements(raw, offsets, elements);
-        self.stage_vlen_result(datatype, num_elements, staged);
-        self
+        self.stage_elements(
+            datatype,
+            num_elements,
+            stage_embedded_vl_elements(raw, offsets, elements)
+                .map(|(raw, staging)| (raw, Some(staging))),
+            None,
+        )
     }
 
     fn set_attr_verbatim(

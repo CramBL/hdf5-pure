@@ -85,10 +85,11 @@ fn a_sequence_setter_preserves_its_base_element_count() {
 #[test]
 fn a_staged_count_error_reaches_the_public_file_builder() {
     let mut builder = FileBuilder::new();
-    builder.create_dataset("text").stage_vlen_result(
+    builder.create_dataset("text").stage_elements(
         type_builders::make_vlen_string_type(CharacterSet::Utf8),
         1,
         type_builders::vl_element_count(4_294_967_296).map(|_| panic!("expected a count overflow")),
+        None,
     );
     let error = builder.finish().unwrap_err();
     let Error::Format(error) = error else {
@@ -125,10 +126,11 @@ fn a_staged_count_error_reaches_finish_even_for_an_empty_shape(#[case] empty: bo
     let mut writer = FileWriter::new();
     let dataset = writer.create_dataset("text");
     dataset.with_vlen_strings(&["previous"]);
-    dataset.stage_vlen_result(
+    dataset.stage_elements(
         type_builders::make_vlen_string_type(CharacterSet::Utf8),
         1,
         type_builders::vl_element_count(4_294_967_296).map(|_| panic!("expected a count overflow")),
+        None,
     );
     if empty {
         dataset.with_shape(&[0]);
@@ -150,10 +152,11 @@ fn a_staged_count_error_reaches_finish_even_for_an_empty_shape(#[case] empty: bo
 fn replacing_element_data_clears_a_staged_count_error(#[case] strings: bool) {
     let mut writer = FileWriter::new();
     let dataset = writer.create_dataset("text");
-    dataset.stage_vlen_result(
+    dataset.stage_elements(
         type_builders::make_vlen_string_type(CharacterSet::Utf8),
         1,
         type_builders::vl_element_count(4_294_967_296).map(|_| panic!("expected a count overflow")),
+        None,
     );
     if strings {
         dataset.with_vlen_strings(&["é"]);
