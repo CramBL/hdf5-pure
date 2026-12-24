@@ -1,5 +1,5 @@
 heapscope-baseline 1
-# Written by heapscope 0.1.0. Rewrite with HEAPSCOPE_UPDATE_BASELINE=1.
+# Written by heapscope 0.3.0. Rewrite with HEAPSCOPE_UPDATE_BASELINE=1.
 mode heap
 currBytes 0
 currBlocks 0

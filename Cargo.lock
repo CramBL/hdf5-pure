@@ -689,9 +689,9 @@ dependencies = [
 
 [[package]]
 name = "heapscope"
-version = "0.1.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "49bd4b269441601fbd26a03a742df8b0541f085f5862f7127d0794e15718f2b2"
+checksum = "966069a5fc8b959e67842da5660e7b8f25ceaa9889bad4d703eb416a597bd45f"
 
 [[package]]
 name = "hybrid-array"
