@@ -167,7 +167,7 @@ impl WriteEngine {
 
     /// Writes dense attribute storage and returns its Attribute Info message.
     ///
-    /// In PAGE files, reserves and writes each heap and index block separately, using raw-data
+    /// In paged files, reserves and writes each heap and index block separately, using raw-data
     /// space for huge-object payloads and metadata space for the remaining blocks. Complete
     /// blocks smaller than a page stay within one page. Blocks at least one page long start at
     /// a page boundary.

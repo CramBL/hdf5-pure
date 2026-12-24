@@ -818,7 +818,7 @@ impl WriteEngine {
 
     /// Returns whether the whole index passes the shared eligibility checks for raw pages.
     ///
-    /// On PAGE files, a nonempty index must have a nonempty chunk data allocation touching either
+    /// On paged files, a nonempty index must have a nonempty chunk data allocation touching either
     /// edge of its enclosing range. Every index allocation must resolve to stored coordinates
     /// outside page zero, where the superblock occupies a metadata page. Adjacency at a page
     /// boundary satisfies the endpoint check.
@@ -827,7 +827,7 @@ impl WriteEngine {
     /// eligibility result and an independent witness for each contiguous run. Known class evidence
     /// is applied separately.
     ///
-    /// An empty index passes this screen. A non-PAGE file has no restriction on page classes.
+    /// An empty index passes this screen. A non-paged file has no restriction on page classes.
     pub(super) fn whole_index_is_eligible_for_raw(
         &self,
         data: &ChunkDataBoundaries<'_>,

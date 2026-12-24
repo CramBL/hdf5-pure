@@ -185,7 +185,7 @@ impl Chain {
 /// Native files have a separate seed allocation after the chunks. Pure flat files have an
 /// adjacent chunk-index allocation.
 ///
-/// Pure PAGE files have a separate seed before the chunks. Their complete array blocks precede
+/// Pure paged files have a separate seed before the chunks. Their complete array blocks precede
 /// the seed, fit within one page when smaller than a page, and otherwise start at page boundaries.
 pub struct Fixture {
     seed: Option<&'static str>,

@@ -735,8 +735,8 @@ closes. The final file bytes are independent of the buffering budget.
 
 A page buffer requires:
 
-- A budget of at least the file-space page size on PAGE files, or 4 KiB on other files
-- Persisted free space on PAGE files
+- A budget of at least the file-space page size on paged files, or 4 KiB on other files
+- Persisted free space on paged files
 - A version-3 superblock
 - [`SyncPolicy::OnClose`](crate::SyncPolicy::OnClose)
 
