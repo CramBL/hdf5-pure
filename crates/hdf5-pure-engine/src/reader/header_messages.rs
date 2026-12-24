@@ -21,7 +21,8 @@ use hdf5_pure_metadata::__private::shared_message::ResolvedBody;
 use super::read_section::ReadSection;
 use crate::LinkPhaseChange;
 use crate::error::{Error, FormatError};
-use crate::filter_pipeline::{FilterPipeline, RetainedFilterPipeline};
+use crate::filter_pipeline::FilterPipeline;
+use crate::layout_info::{Filter, FilterExt};
 use crate::link_phase_change::LinkPhaseChangeExt;
 
 /// Parsers of the messages in one object header, which follow a shared message only with a
@@ -148,16 +149,26 @@ impl<'a> HeaderMessages<'a> {
         self.message_body(entry).map(Some)
     }
 
-    pub(super) fn filter_pipeline(
-        &self,
-    ) -> Result<Option<(FilterPipeline, RetainedFilterPipeline<'a>)>, Error> {
-        let Ok(entry) = super::find_message_body(self.header, MessageType::FILTER_PIPELINE) else {
+    pub(super) fn filter_pipeline(&self) -> Result<Option<FilterPipeline>, Error> {
+        let Some(body) = self.filter_pipeline_body()? else {
             return Ok(None);
         };
-        let body = self.message_body(entry)?;
-        Ok(Some(RetainedFilterPipeline::from_resolved(body)?))
+        Ok(Some(
+            body.as_body().decode::<FilterPipeline>(())?.into_value(),
+        ))
     }
 
+    pub(super) fn filters(&self) -> Result<Vec<Filter>, Error> {
+        self.filter_pipeline()?
+            .into_iter()
+            .flat_map(FilterPipeline::into_filters)
+            .map(Filter::from_description)
+            .collect::<Result<_, _>>()
+            .map_err(Error::from)
+    }
+
+    /// Returns the header's stored reference count, or else that of its Object Reference Count
+    /// message, or else 1.
     pub(super) fn reference_count(&self) -> Result<u32, Error> {
         if let Some(count) = self.header.reference_count {
             return Ok(count);

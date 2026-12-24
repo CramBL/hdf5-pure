@@ -14,6 +14,7 @@ use hdf5_pure_data::__private::{RawReadSpec, ReadRegion};
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_format::__private::BorrowedBody;
+use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::MessageFilter;
 use hdf5_pure_format::__private::Narrow;
@@ -22,6 +23,7 @@ use hdf5_pure_format::__private::SharedMessageRef;
 use hdf5_pure_format::__private::SharedResolver;
 use hdf5_pure_format::__private::SohmTable;
 use hdf5_pure_metadata::__private::attribute;
+use hdf5_pure_metadata::__private::chunk_index::{self, ChunkInfo};
 use hdf5_pure_metadata::__private::group::v1 as group_v1;
 use hdf5_pure_metadata::__private::group::v2 as group_v2;
 use hdf5_pure_metadata::__private::group::v2::ChildLookup;
@@ -326,6 +328,33 @@ impl<'a> ReadSection<'a> {
                 filter,
             ),
         }
+    }
+
+    /// Returns the records of the allocated chunks in `index`, with base-relative addresses.
+    pub(super) fn chunk_records(
+        &self,
+        messages: &HeaderMessages<'_>,
+        index: ChunkIndexLayout,
+        chunk_dimensions: &[u64],
+    ) -> Result<Vec<ChunkInfo>, Error> {
+        // An undefined index address means no storage is allocated yet.
+        if index.address().is_none() {
+            return Ok(Vec::new());
+        }
+        let widths = self.format_widths();
+        let dataspace = messages.dataspace()?;
+        let element_size = messages.datatype()?.element_size_at(widths.offsets)?;
+        // The chunk index stores base-relative addresses, in its root and in every internal
+        // node, so the walk runs over a view of the file framed at the base. Every address it
+        // reports stays in that frame.
+        Ok(chunk_index::collect_chunks_for_layout(
+            &self.source.physical_view().stored(),
+            index,
+            chunk_dimensions,
+            &dataspace,
+            u64::from(element_size.get()),
+            widths,
+        )?)
     }
 
     pub(super) fn read_elements(
