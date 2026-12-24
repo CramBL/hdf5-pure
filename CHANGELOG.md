@@ -459,6 +459,12 @@ This is the first release in a long time to focus on API ergonomics and durabili
 
 #### Writing and repacking
 
+- Fixed `repack_to_path` and related repacking failing on chunked datasets of a `File::open_rw`
+  file, which also truncated an existing destination
+  ([#1660](https://github.com/CramBL/hdf5-pure/pull/1660)).
+- Fixed `repack_to_path` and related repacking writing a mix of two versions of a source edited
+  during the repack, which now returns `Error::RepackSourceChanged`
+  ([#1660](https://github.com/CramBL/hdf5-pure/pull/1660)).
 - Fixed `DatasetBuilder::with_path_references` writing object addresses as region references,
   integers, or parts of other elements after a later call set a datatype that contains anything
   other than 8-byte object references, which is now an error

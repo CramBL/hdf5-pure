@@ -673,6 +673,8 @@ pub struct WriteEngine {
     /// which is the one place this crate writes that byte, so the field cannot
     /// drift from what is on the disk.
     held_status_flags: SuperblockStatusFlags,
+    /// Counts the commits and append writes that change an object, for a repack to detect edits.
+    object_changes: u64,
     /// Who owns this session's `fsync` cadence, from the fapl's
     /// [`FileAccessProperties::with_sync_policy`]. Consulted by
     /// [`barrier`](Self::barrier) and [`barrier_data`](Self::barrier_data) —
@@ -1479,6 +1481,7 @@ impl WriteEngine {
             staged_generation: 0,
             discarded_generations: BTreeSet::new(),
             held_status_flags: SuperblockStatusFlags::new(),
+            object_changes: 0,
             sync_policy: SyncPolicy::Always,
             durable_eof: initial_eof,
             highest_superblock_eof_since_sync: initial_eof,
@@ -2074,6 +2077,11 @@ impl WriteEngine {
     /// subset of the ordinary ones (see `append_inplace_gathered`).
     pub(crate) fn is_swmr(&self) -> bool {
         self.swmr_mode
+    }
+
+    #[cfg(feature = "std")]
+    pub(crate) fn object_changes(&self) -> u64 {
+        self.object_changes
     }
 
     /// Returns a random-access [`Source`] view of this session's file image.

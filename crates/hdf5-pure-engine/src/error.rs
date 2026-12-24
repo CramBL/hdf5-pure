@@ -274,6 +274,16 @@ pub enum Error {
     /// A write (e.g. `Dataset::append`) was requested on a file opened
     /// read-only. Open it with `File::open_rw` to modify it in place.
     ReadOnly,
+    /// The source of a repack was edited while the repack ran.
+    ///
+    /// `repack_into` and `repack_to_path` return this error if the editing session of the source,
+    /// such as that of `File::open_rw`, commits staged edits or appends elements while the repack
+    /// runs, including a commit or an append that fails after it changes an object. Discard any
+    /// output written before the error, which can be incomplete or mix two versions of the source.
+    ///
+    /// A repack detects only the edits of that editing session, not changes by another process or
+    /// to the bytes behind a [`Source`](hdf5_pure_core::Source).
+    RepackSourceChanged,
     /// An object in the source file cannot be reproduced faithfully by
     /// `repack`, or the destination is the source file. The payload identifies the object or the
     /// destination, and the reason.
@@ -500,6 +510,10 @@ impl fmt::Display for Error {
                 "a copy in this commit carries a {message} message that could not be read \
                  ({source}), so its elements cannot be screened against the same commit's \
                  deletions; stage the copy and the deletions in separate commits"
+            ),
+            Error::RepackSourceChanged => write!(
+                f,
+                "the source file changed during the repack; repack it again while no edit changes it"
             ),
             Error::RepackUnsupported(reason) => {
                 write!(f, "cannot repack faithfully: {reason}")

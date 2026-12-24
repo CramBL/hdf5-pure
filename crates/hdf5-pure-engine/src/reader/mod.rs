@@ -168,7 +168,7 @@ pub use self::fs::is_hdf5;
 pub(crate) use parsed_header::ParsedHeader;
 
 #[cfg(all(test, feature = "fs"))]
-mod session_observer;
+pub(crate) mod session_observer;
 #[cfg(all(test, feature = "fs"))]
 pub(crate) mod test_util;
 
@@ -2923,6 +2923,15 @@ impl File {
     #[cfg(feature = "fs")]
     pub(crate) fn identity(&self) -> Option<FileIdentity> {
         self.inner.identity
+    }
+
+    /// Returns the editing session's object change count, or 0 for a file without one.
+    #[cfg(feature = "std")]
+    pub(crate) fn object_changes(&self) -> u64 {
+        match &self.inner.backend {
+            Backend::Edit(engine) => engine.read_with(WriteEngine::object_changes),
+            _ => 0,
+        }
     }
 
     /// Returns the effective base used to interpret stored metadata addresses in this image.

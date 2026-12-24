@@ -94,6 +94,8 @@ assert_eq!(repacked.dataset("keep")?.read::<f64>()?, [1.0, 2.0, 3.0]);
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
+The source must not change while the repack runs. A commit of staged edits or an append through its editing session fails the repack with [`Error::RepackSourceChanged`](crate::Error::RepackSourceChanged). An edit during planning leaves an existing destination unchanged. An edit during emission can leave an incomplete output, or one that mixes two versions of the source. If writing the output fails, the repack returns that error, even if the source was edited.
+
 ## File-space management
 
 By default, a repack preserves the source's recorded effective

@@ -224,6 +224,7 @@ impl WriteEngine {
                     aggregation.publication_confirmed = true;
                 }
                 self.staged_generation += 1;
+                self.object_changes += 1;
                 Ok(())
             }
             Err(error)
@@ -238,6 +239,7 @@ impl WriteEngine {
                 self.make_allocation_uncertain();
                 self.publication = PublicationState::Uncertain;
                 self.staged_generation += 1;
+                self.object_changes += 1;
                 Err(Error::CommitInterrupted {
                     source: Box::new(error),
                 })

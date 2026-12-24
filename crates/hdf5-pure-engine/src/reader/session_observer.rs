@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 
 /// Runs `operation` and counts its session acquisitions, calling `before` ahead of each.
-pub(super) fn observe_acquisitions<R>(
+pub(crate) fn observe_acquisitions<R>(
     before: impl FnMut(usize) + 'static,
     operation: impl FnOnce() -> R,
 ) -> (R, usize) {
