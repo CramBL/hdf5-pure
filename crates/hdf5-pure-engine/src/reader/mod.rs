@@ -4375,6 +4375,14 @@ impl Group {
     /// would answer for whichever was staged first. [`delete`](Self::delete)
     /// withdraws a staged creation, which frees the name for another.
     ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Format`] with [`FormatError::DatasetReferenceTargetMismatch`] if `build`
+    /// stages [path references](DatasetBuilder::with_path_references) at positions other than
+    /// those of the object references in the datatype it sets.
+    ///
+    /// # Examples
+    ///
     /// ```no_run
     /// # use hdf5_pure_core::MaxExtent;
     /// # use hdf5_pure_engine::File;
@@ -5759,7 +5767,9 @@ impl Dataset {
     /// file is a SWMR writer, [`Error::NotCommitted`] if this dataset was staged and not yet
     /// committed, [`Error::StagingWithdrawn`] if its staged creation was withdrawn, or
     /// [`Error::EditUnsupported`] if the dataset uses external storage, overlaps a live
-    /// [`BufferedAppender`], or if `build` sets an unsupported option.
+    /// [`BufferedAppender`], or if `build` sets an unsupported option. Returns [`Error::Format`]
+    /// with [`FormatError::DatasetReferenceTargetMismatch`] if `build` stages path references at
+    /// positions other than those of the object references in the datatype it sets.
     ///
     /// # Examples
     ///

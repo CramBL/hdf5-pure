@@ -1300,6 +1300,14 @@ impl DatasetBuilder {
     /// Writes an object reference dataset whose elements refer to the objects `paths`
     /// identifies, each path from the root group, such as `"#refs#/child1"`.
     ///
+    /// The method sets the datatype to an 8-byte object reference. To store the references in
+    /// arrays or compounds, call [`with_dtype`](Self::with_dtype) and
+    /// [`with_shape`](Self::with_shape) afterwards. File finalization and editor staging return
+    /// [`FormatError::LogicalShapeDataMismatch`] if the elements do not take up 8 bytes per path
+    /// in total. If they do and `paths` is nonempty, they return
+    /// [`FormatError::DatasetReferenceTargetMismatch`] for a datatype that is not made up
+    /// entirely of 8-byte object references.
+    ///
     /// A whole-file write resolves each path to the address of the object it identifies, and
     /// every spelling of one path identifies one object, as it does for
     /// `Group::dataset`. A path must identify an object of this
@@ -1763,8 +1771,12 @@ impl DatasetBuilder {
         self
     }
 
-    /// Set the datatype without providing data.
-    /// Use with `with_shape` for empty/zero-dimension datasets.
+    /// Sets the dataset's datatype and leaves its element data unchanged.
+    ///
+    /// Use it with [`with_shape`](Self::with_shape) for an empty dataset. Called after a data
+    /// setter, it replaces that setter's datatype without converting the element bytes. After
+    /// [`with_path_references`](Self::with_path_references) with a nonempty path list, `dt` must
+    /// be made up entirely of 8-byte object references.
     pub fn with_dtype(&mut self, dt: Datatype) -> &mut Self {
         self.datatype = Some(dt);
         self
