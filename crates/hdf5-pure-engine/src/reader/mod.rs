@@ -58,7 +58,6 @@ use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::DataLayout;
 use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::FillValueMessage;
-use hdf5_pure_format::__private::FillValueView;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::GroupInfo;
 use hdf5_pure_format::__private::GroupLinkStorage;
@@ -69,6 +68,7 @@ use hdf5_pure_format::__private::MessageFilter;
 use hdf5_pure_format::__private::Narrow;
 use hdf5_pure_format::__private::ObjectClass;
 use hdf5_pure_format::__private::ObjectHeader;
+use hdf5_pure_format::__private::OwnedBody;
 use hdf5_pure_format::__private::SharedMessageRef;
 #[cfg(feature = "fs")]
 use hdf5_pure_fs::__private::FileIdentity;
@@ -1721,8 +1721,8 @@ impl FileInner {
     /// stores it, or `None` if the message stores its content inline or refers to the
     /// shared-message heap.
     ///
-    /// [`Self::message_body`] answers what the message says; this answers which
-    /// object says it. A rewrite needs both: the content to reproduce the type,
+    /// [`HeaderMessages`] parses the content of the message, and the returned address is that of
+    /// the object header that stores it. A rewrite needs both: the content to reproduce the type,
     /// and the address to tell which users share one committed object rather than
     /// each naming a type of their own. A heap-stored message has no such object
     /// — it is one anonymous copy rather than a named one — so it answers `None`
@@ -1738,22 +1738,6 @@ impl FileInner {
         Ok(SharedMessageRef::decode_prefix(&msg.data, self.widths)?
             .into_value()
             .object_header_address())
-    }
-}
-
-impl HeaderMessages for FileInner {
-    fn format_widths(&self) -> FormatWidths {
-        self.widths
-    }
-
-    fn message_body<'m>(
-        &self,
-        (msg, body): (&HeaderMessage, BorrowedBody<'m>),
-    ) -> Result<ResolvedBody<'m>, Error> {
-        if !msg.flags.is_shared() {
-            return Ok(ResolvedBody::Inline(body));
-        }
-        self.try_with_read_section(|section| section.message_body((msg, body)))
     }
 }
 
@@ -3165,7 +3149,7 @@ impl File {
             )?;
             Ok((
                 section.attribute_reconstruction(&header)?,
-                section.group_info(&header)?,
+                section.messages(&header).group_info()?,
             ))
         })
     }
@@ -3230,7 +3214,7 @@ impl File {
     ) -> Result<Datatype, Error> {
         self.inner.try_with_read_section(|section| {
             let header = self.header_in(section, header, parsed.take(), MessageFilter::All)?;
-            Ok(section.datatype(&header)?.into_datatype())
+            Ok(section.messages(&header).datatype()?.into_datatype())
         })
     }
 
@@ -3679,7 +3663,7 @@ impl Group {
                 return Err(Error::NotAGroup(reported_path(self.path.as_ref())));
             }
             Ok(LinkPhaseChange::from_group_phase_change(
-                section.group_info(header)?.phase_change(),
+                section.messages(header).group_info()?.phase_change(),
             ))
         })
     }
@@ -3843,7 +3827,7 @@ impl Group {
     /// rejects one.
     pub fn named_datatype(&self, path: &str) -> Result<Datatype, Error> {
         self.with_named_datatype(path, |section, header| {
-            Ok(section.datatype(header)?.into_datatype())
+            Ok(section.messages(header).datatype()?.into_datatype())
         })
     }
 
@@ -3865,7 +3849,9 @@ impl Group {
     /// [`FormatError::UnexpectedEof`] for an Object Reference Count message too short to hold its
     /// count.
     pub fn named_datatype_references(&self, path: &str) -> Result<u32, Error> {
-        self.with_named_datatype(path, |section, header| section.reference_count(header))
+        self.with_named_datatype(path, |section, header| {
+            section.messages(header).reference_count()
+        })
     }
 
     /// Calls `read` with the object header of the committed datatype `path` identifies.
@@ -4748,31 +4734,29 @@ fn staged_members(staged: &[StagedChild], kind: StagedKind, entries: &[GroupEntr
 ///
 /// The handle names the dataset; this is a memo of what that name resolved to.
 /// See [`Dataset::resolved`].
-struct DatasetState {
+pub(crate) struct DatasetState {
     /// Where the header sits — [`Resolution::address`] is base-adjusted and
     /// file-absolute — and the revisions the address and the parse hold as of.
     at: Resolution,
     header: ObjectHeader,
 }
 
-/// A resolved dataset header and the file context needed to read its filter message.
-pub(crate) struct DatasetFilterPipelineSource<'a> {
-    file: &'a FileInner,
-    state: Shared<DatasetState>,
-}
-
-impl DatasetFilterPipelineSource<'_> {
-    /// Reads the pipeline and its original body, or returns [`None`] if the message is absent.
-    ///
-    /// For a shared message, retains the resolved body for copying into another file.
-    ///
-    /// # Errors
-    ///
-    /// Propagates errors from resolving a shared message or parsing the pipeline body.
-    pub(crate) fn read(
+impl DatasetState {
+    /// Parses `shared_body`, or else the header's Filter Pipeline message, and retains the body,
+    /// or returns [`None`] if there is neither.
+    pub(crate) fn filter_pipeline(
         &self,
+        shared_body: Option<OwnedBody>,
     ) -> Result<Option<(FilterPipeline, RetainedFilterPipeline<'_>)>, Error> {
-        self.file.filter_pipeline(&self.state.header)
+        let body = if let Some(body) = shared_body {
+            ResolvedBody::Shared(body)
+        } else if let Ok((_, body)) = find_message_body(&self.header, MessageType::FILTER_PIPELINE)
+        {
+            ResolvedBody::Inline(body)
+        } else {
+            return Ok(None);
+        };
+        Ok(Some(RetainedFilterPipeline::from_resolved(body)?))
     }
 }
 
@@ -5075,6 +5059,22 @@ impl Dataset {
     ) -> Result<R, Error> {
         self.file
             .try_with_read_section(|section| read(section, self.resolve_in(section)?))
+    }
+
+    /// Parses the current header's messages with `parse`, in a [`ReadSection`] only if the header
+    /// is outdated or a message is shared.
+    fn with_messages<R>(
+        &self,
+        mut parse: impl FnMut(&HeaderMessages<'_>) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        if let Some(state) = self.current_state(self.file.content_revision()) {
+            let messages = HeaderMessages::inline(&state.header, self.file.widths);
+            let parsed = parse(&messages);
+            if !messages.needs_section() {
+                return parsed;
+            }
+        }
+        self.with_state(|section, state| parse(&section.messages(&state.header)))
     }
 
     fn current_state(&self, content_revision: u64) -> Option<Shared<DatasetState>> {
@@ -6185,13 +6185,15 @@ the same commit to replace it",
         if let Some(meta) = self.staged_meta()? {
             return Ok(meta.chunked.map(|chunked| chunked.chunk_shape));
         }
-        let DataLayout::Chunked {
-            chunk_dimensions, ..
-        } = self.data_layout()?
-        else {
-            return Ok(None);
-        };
-        self.strip_element_dimension(&chunk_dimensions)
+        self.with_messages(|messages| {
+            let DataLayout::Chunked {
+                chunk_dimensions, ..
+            } = messages.data_layout()?
+            else {
+                return Ok(None);
+            };
+            messages.strip_element_dimension(&chunk_dimensions)
+        })
     }
 
     /// Returns the filter identifiers in application order.
@@ -6249,34 +6251,36 @@ the same commit to replace it",
         if let Some(meta) = self.staged_meta()? {
             return meta.layout();
         }
-        Ok(match self.data_layout()? {
-            DataLayout::Compact { data } => Layout::Compact {
-                size: data.len() as u64,
-            },
-            DataLayout::Contiguous { address, size } => {
-                let storage = if self.has_external_storage()? {
-                    ContiguousStorage::External
-                } else {
-                    match self.absolute_address(address)? {
-                        Some(addr) => ContiguousStorage::Allocated(addr),
-                        None => ContiguousStorage::Unallocated,
-                    }
-                };
-                Layout::Contiguous { storage, size }
-            }
-            DataLayout::Chunked {
-                flags,
-                chunk_dimensions,
-                index,
-                ..
-            } => Layout::Chunked {
-                chunk_shape: self
-                    .strip_element_dimension(&chunk_dimensions)?
-                    .unwrap_or_default(),
-                index: ChunkIndex::from_layout(index),
-                partial_edge_filtering: PartialEdgeFiltering::from_layout_flags(flags),
-            },
-            DataLayout::Virtual => Layout::Virtual,
+        self.with_messages(|messages| {
+            Ok(match messages.data_layout()? {
+                DataLayout::Compact { data } => Layout::Compact {
+                    size: data.len() as u64,
+                },
+                DataLayout::Contiguous { address, size } => {
+                    let storage = if messages.has_external_storage() {
+                        ContiguousStorage::External
+                    } else {
+                        match self.absolute_address(address)? {
+                            Some(addr) => ContiguousStorage::Allocated(addr),
+                            None => ContiguousStorage::Unallocated,
+                        }
+                    };
+                    Layout::Contiguous { storage, size }
+                }
+                DataLayout::Chunked {
+                    flags,
+                    chunk_dimensions,
+                    index,
+                    ..
+                } => Layout::Chunked {
+                    chunk_shape: messages
+                        .strip_element_dimension(&chunk_dimensions)?
+                        .unwrap_or_default(),
+                    index: ChunkIndex::from_layout(index),
+                    partial_edge_filtering: PartialEdgeFiltering::from_layout_flags(flags),
+                },
+                DataLayout::Virtual => Layout::Virtual,
+            })
         })
     }
 
@@ -6384,14 +6388,6 @@ the same commit to replace it",
             .map_err(Error::from)
     }
 
-    fn strip_element_dimension(&self, chunk_dimensions: &[u64]) -> Result<Option<Vec<u64>>, Error> {
-        let rank = self.dataspace()?.dimensions().len();
-        if chunk_dimensions.len() <= rank {
-            return Ok(None);
-        }
-        Ok(Some(chunk_dimensions[..rank].to_vec()))
-    }
-
     /// Returns the absolute file position of `address`, and `None` where a layout message stores
     /// the undefined address.
     ///
@@ -6438,9 +6434,7 @@ the same commit to replace it",
         let size = if let Some(meta) = self.staged_meta()? {
             hdf5_pure_format::__private::stored_element_size(&meta.datatype, width)?
         } else {
-            self.file
-                .datatype(&self.resolved()?.header)?
-                .element_size_at(width)?
+            self.with_messages(|messages| Ok(messages.datatype()?.element_size_at(width)?))?
         };
         Ok(u64::from(size.get()))
     }
@@ -6474,28 +6468,11 @@ the same commit to replace it",
     ///
     /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_fvmessage
     pub fn fill_time(&self) -> Result<FillTime, Error> {
-        let state = self.resolved()?;
-        let Ok(entry) = find_message_body(&state.header, MessageType::FILL_VALUE)
-            .or_else(|_| find_message_body(&state.header, MessageType::FILL_VALUE_OLD))
-        else {
-            return Ok(FillTime::IfSet);
-        };
-        let msg_type = entry.0.msg_type;
-        let body = self.file.message_body(entry)?;
-        let view = body
-            .as_body()
-            .decode::<FillValueView<'_>>(msg_type)?
-            .into_value();
-        Ok(view.fill_time())
-    }
-
-    /// Returns the dataset's parsed Fill Value message, or `None` when absent.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Format`] if the Fill Value message is malformed.
-    pub(crate) fn fill_value_message(&self) -> Result<Option<FillValueMessage>, Error> {
-        self.file.fill_value(&self.resolved()?.header)
+        self.with_messages(|messages| {
+            Ok(messages
+                .with_fill_value(|view| view.fill_time())?
+                .unwrap_or(FillTime::IfSet))
+        })
     }
 
     /// Returns the raw bytes of the dataset's user-defined fill value, or `None`
@@ -6508,10 +6485,24 @@ the same commit to replace it",
     ///
     /// Returns [`Error::Format`] if the Fill Value message is malformed.
     pub(crate) fn defined_fill_bytes(&self) -> Result<Option<Vec<u8>>, Error> {
-        let Some(msg) = self.fill_value_message()? else {
-            return Ok(None);
-        };
-        Ok(msg.into_value())
+        self.with_messages(|messages| {
+            Ok(messages
+                .fill_value()?
+                .and_then(FillValueMessage::into_value))
+        })
+    }
+
+    /// Returns the user-defined fill value with the datatype of the same header.
+    pub(crate) fn defined_fill_value(&self) -> Result<Option<(Vec<u8>, Datatype)>, Error> {
+        self.with_messages(|messages| {
+            let Some(bytes) = messages
+                .fill_value()?
+                .and_then(FillValueMessage::into_value)
+            else {
+                return Ok(None);
+            };
+            Ok(Some((bytes, messages.datatype()?.into_datatype())))
+        })
     }
 
     /// Reads numeric values in row windows with one parsed source encoding.
@@ -7036,8 +7027,7 @@ the same commit to replace it",
         if let Some(meta) = self.staged_meta()? {
             return Ok(meta.datatype);
         }
-        let state = self.resolved()?;
-        Ok(self.file.datatype(&state.header)?.into_datatype())
+        self.with_messages(|messages| Ok(messages.datatype()?.into_datatype()))
     }
 
     /// Returns the object-header address of this dataset's committed element type, as its
@@ -7055,29 +7045,28 @@ the same commit to replace it",
     }
 
     pub(crate) fn dataspace(&self) -> Result<Dataspace, Error> {
-        self.file.dataspace(&self.resolved()?.header)
+        self.with_messages(|messages| messages.dataspace())
     }
 
     pub(crate) fn data_layout(&self) -> Result<DataLayout, Error> {
-        self.file.data_layout(&self.resolved()?.header)
+        self.with_messages(|messages| messages.data_layout())
     }
 
     pub(crate) fn filter_pipeline_parsed(&self) -> Result<Option<FilterPipeline>, Error> {
-        Ok(self
-            .filter_pipeline_source()?
-            .read()?
-            .map(|(pipeline, _)| pipeline))
+        self.with_messages(|messages| Ok(messages.filter_pipeline()?.map(|(pipeline, _)| pipeline)))
     }
 
-    /// Resolves the dataset header for reading its filter message.
-    ///
-    /// # Errors
-    ///
-    /// Propagates errors from resolving the dataset.
-    pub(crate) fn filter_pipeline_source(&self) -> Result<DatasetFilterPipelineSource<'_>, Error> {
-        Ok(DatasetFilterPipelineSource {
-            file: &self.file,
-            state: self.resolved()?,
+    /// Returns the current header, with the body of its Filter Pipeline message if that message is
+    /// shared.
+    pub(crate) fn filter_pipeline_source(
+        &self,
+    ) -> Result<(Shared<DatasetState>, Option<OwnedBody>), Error> {
+        self.with_state(|section, state| {
+            let shared_body = match section.messages(&state.header).filter_pipeline_body()? {
+                Some(ResolvedBody::Shared(body)) => Some(body),
+                Some(ResolvedBody::Inline(_)) | None => None,
+            };
+            Ok((state, shared_body))
         })
     }
 
@@ -7091,12 +7080,7 @@ the same commit to replace it",
     /// safe result is an error: [`read_raw`](Self::read_raw) and `repack` both
     /// return one.
     pub(crate) fn has_external_storage(&self) -> Result<bool, Error> {
-        Ok(self
-            .resolved()?
-            .header
-            .messages
-            .iter()
-            .any(|m| m.msg_type == MessageType::EXTERNAL_DATA_FILES))
+        self.with_messages(|messages| Ok(messages.has_external_storage()))
     }
 
     /// Returns one [`ChunkInfo`](hdf5_pure_metadata::__private::chunk_index::ChunkInfo) per allocated chunk of this

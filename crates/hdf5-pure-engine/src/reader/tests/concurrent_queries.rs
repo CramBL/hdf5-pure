@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use super::*;
 use crate::reader::session_observer;
 
@@ -150,6 +152,95 @@ fn a_verification_compares_the_hash_and_elements_of_an_edit_before_its_only_sess
     assert_eq!(acquisitions, 1);
 }
 
+#[rstest]
+#[case::datatype(|dataset: &Dataset| format!("{:?}", dataset.datatype().unwrap()))]
+#[case::element_size(|dataset: &Dataset| dataset.element_size().unwrap().to_string())]
+#[case::fill_value(|dataset: &Dataset| format!("{:?}", dataset.fill_value::<f64>().unwrap()))]
+fn a_query_of_a_committed_datatype_returns_the_version_after_an_edit_before_its_only_acquisition(
+    #[case] query: fn(&Dataset) -> String,
+) {
+    assert_query_returns_edited_version(
+        |builder| {
+            builder.commit_datatype("type", Datatype::i32());
+            builder
+                .create_dataset("values")
+                .with_data(&[1i32])
+                .with_fill_value(2i32)
+                .with_committed_datatype("type");
+            builder.commit_datatype("other type", Datatype::f64());
+            builder
+                .create_dataset("replacement")
+                .with_data(&[1f64])
+                .with_fill_value(0.5f64)
+                .with_committed_datatype("other type");
+        },
+        |file| {
+            file.root().delete("values").unwrap();
+            file.root().delete("type").unwrap();
+            file.copy("replacement", "values").unwrap();
+        },
+        |file| file.dataset("values").unwrap(),
+        query,
+    );
+}
+
+#[rstest]
+#[case::chunk_shape(|dataset: &Dataset| format!("{:?}", dataset.chunk_shape().unwrap()))]
+#[case::layout(|dataset: &Dataset| format!("{:?}", dataset.layout().unwrap()))]
+#[case::shape(|dataset: &Dataset| format!("{:?}", dataset.shape().unwrap()))]
+fn a_query_of_a_shared_dataspace_returns_the_version_after_an_edit_before_its_only_acquisition(
+    #[case] query: fn(&Dataset) -> String,
+) {
+    let path = temp::temp_path("shared-dataspace.h5");
+    let mut builder = FileBuilder::new();
+    for name in ["values", "extent"] {
+        builder
+            .create_dataset(name)
+            .with_data(&[0u32; 8])
+            .with_shape(&[4, 2])
+            .with_chunks(&[2, 2]);
+    }
+    let mut bytes = builder.finish().unwrap();
+    shared_fill_value::share_message(
+        &mut bytes,
+        object_header::MessageType::DATASPACE,
+        "values",
+        "extent",
+    );
+    std::fs::write(&path, bytes).unwrap();
+    assert_file_query_returns_edited_version(
+        &path,
+        |file| {
+            file.root().delete("values").unwrap();
+            file.root()
+                .create_dataset("values", |builder| {
+                    builder.with_data(&[0u32; 9]).with_chunks(&[3]);
+                })
+                .unwrap();
+        },
+        |file| file.dataset("values").unwrap(),
+        query,
+    );
+}
+
+#[test]
+fn a_shape_query_of_a_dataset_with_a_committed_datatype_acquires_no_session() {
+    let path = temp::temp_path("committed-datatype.h5");
+    let mut builder = FileBuilder::new();
+    builder.commit_datatype("type", Datatype::i32());
+    builder
+        .create_dataset("values")
+        .with_data(&[1i32, 2])
+        .with_committed_datatype("type");
+    builder.write(&path).unwrap();
+    let file = File::open_rw(&path).unwrap();
+    let dataset = file.dataset("values").unwrap();
+    let (shape, acquisitions) =
+        session_observer::observe_acquisitions(|_| {}, || dataset.shape().unwrap());
+    assert_eq!(shape, [2]);
+    assert_eq!(acquisitions, 0);
+}
+
 #[track_caller]
 fn assert_query_returns_edited_version<H>(
     write: fn(&mut FileBuilder),
@@ -161,7 +252,17 @@ fn assert_query_returns_edited_version<H>(
     let mut builder = FileBuilder::new();
     write(&mut builder);
     builder.write(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    assert_file_query_returns_edited_version(&path, edit, open, query);
+}
+
+#[track_caller]
+fn assert_file_query_returns_edited_version<H>(
+    path: &Path,
+    edit: fn(&File),
+    open: fn(&File) -> H,
+    query: fn(&H) -> String,
+) {
+    let file = File::open_rw(path).unwrap();
     let handle = open(&file);
     let original = query(&handle);
 
