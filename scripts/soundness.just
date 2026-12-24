@@ -85,3 +85,4 @@ allocation-coverage CARGO_PROFILE="test": (filtered-chunk-memory CARGO_PROFILE)
     cargo nextest run --locked --cargo-profile {{ CARGO_PROFILE }} -p hdf5-pure-engine --features fs --lib --no-tests fail --ignore-default-filter --success-output immediate -E 'test(/^edit::copy::tests::allocation::/)'
     cargo nextest run --locked --cargo-profile {{ CARGO_PROFILE }} -p hdf5-pure-engine --features std --lib --no-tests fail --ignore-default-filter -E 'test(/^file_writer::tests::allocation::/)'
     cargo nextest run --locked --cargo-profile {{ CARGO_PROFILE }} -p hdf5-pure-engine --features std --lib --no-tests fail --ignore-default-filter -E 'test(/^chunked_read::tests::btree_v1_cached_acquisition_allocates_no_second_payload/)'
+    cargo nextest run --locked --cargo-profile {{ CARGO_PROFILE }} -p hdf5-pure-mat --features deflate,fs,serde --test allocation_bounds --no-tests fail --ignore-default-filter
