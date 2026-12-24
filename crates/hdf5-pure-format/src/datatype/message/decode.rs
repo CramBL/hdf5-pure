@@ -56,6 +56,7 @@ impl Layout {
     /// for the class, or [`FormatError::InvalidDatatypeFlags`] for set
     /// reserved compound, enumeration, or array flags in a retained description. Propagates
     /// variable-length metadata, descriptor size, and complex form errors.
+    #[inline(always)]
     pub(in crate::datatype) fn from_header(
         header: &Header,
         projection: Projection,

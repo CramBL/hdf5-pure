@@ -190,6 +190,7 @@ impl FloatingPointTypeBuilder {
     /// [`FormatError::InvalidFloatingPointRange`] if the significant bit range is empty or extends
     /// past the element, [`FormatError::InvalidFloatingPointField`] if a field is empty or extends
     /// outside that range, or [`FormatError::OverlappingFloatingPointFields`] if two fields overlap.
+    #[inline(always)]
     pub fn build(self) -> Result<FloatingPointType, FormatError> {
         let Self {
             size,

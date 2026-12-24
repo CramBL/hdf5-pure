@@ -135,6 +135,7 @@ impl FloatingPointType {
         self.layout
     }
 
+    #[inline(always)]
     pub(super) fn from_parts(
         size: u32,
         byte_order: DatatypeByteOrder,
@@ -246,6 +247,7 @@ impl FloatingPointLayout {
     /// Returns [`FormatError::InvalidFloatingPointField`] if any field is empty or extends
     /// outside the significant bit range, or [`FormatError::OverlappingFloatingPointFields`]
     /// if two fields overlap.
+    #[inline(always)]
     fn parse(
         mantissa_normalization: MantissaNormalization,
         sign_location: u8,

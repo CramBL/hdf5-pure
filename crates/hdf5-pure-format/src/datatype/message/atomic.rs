@@ -34,6 +34,7 @@ impl AtomicClass {
     ///
     /// Returns [`FormatError::UnexpectedEof`] if a property block is incomplete. Propagates
     /// class flag, element size, numeric layout, string metadata, and opaque tag errors.
+    #[inline(always)]
     pub(in crate::datatype) fn decode<'input>(
         self,
         cursor: &mut ByteCursor<'input>,
@@ -141,6 +142,7 @@ pub(in crate::datatype) enum DecodedAtomic<'input> {
 
 impl DecodedAtomic<'_> {
     /// Returns the semantic datatype, copying any opaque tag bytes.
+    #[inline(always)]
     pub(in crate::datatype) fn into_datatype(self) -> Result<Datatype, FormatError> {
         Ok(match self {
             Self::FixedPoint(datatype) => Datatype::FixedPoint(datatype),
@@ -190,6 +192,7 @@ impl DecodedAtomic<'_> {
 /// Returns [`FormatError::UnexpectedEof`] if the property block is incomplete. Propagates errors
 /// from [`FloatingPointByteOrder::parse`], mapping those errors through `context`, and errors
 /// checking the numeric layout and mantissa normalization.
+#[inline(always)]
 pub(in crate::datatype) fn decode_floating_point(
     cursor: &mut ByteCursor<'_>,
     fields: HeaderFields,
