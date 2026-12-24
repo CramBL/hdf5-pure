@@ -15,6 +15,7 @@ tests = [
   "crates/test-util-macros/**",
   "crates/benchmark-util/**",
   "crates/crosscheck/**",
+  "crates/no-std-test/**",
   "crates/wasm-test/**",
   "fuzz/**",
 ]

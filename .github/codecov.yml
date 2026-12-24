@@ -18,6 +18,7 @@ ignore:
   - "crates/*/examples/**"
   - "crates/benchmark-util/**"
   - "crates/crosscheck/**"
+  - "crates/no-std-test/**"
   - "crates/test-util/**"
   - "crates/test-util-hdf5/**"
   - "crates/test-util-macros/**"
