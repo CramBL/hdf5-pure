@@ -38,6 +38,7 @@ mod dense_attributes;
 mod dense_links;
 mod deprecated_numeric_methods;
 mod discard_staged_edits;
+mod discarded_creations;
 mod edit_append_inplace;
 mod edit_dataset_attr;
 mod edit_file_space_strategy;

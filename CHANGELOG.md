@@ -54,6 +54,8 @@ This is the first release in a long time to focus on API ergonomics and durabili
 
 #### In-place editing and durability
 
+- **Breaking:** `Error::StagingWithdrawn` is renamed to `Error::CreationDiscarded`
+  ([#1663](https://github.com/CramBL/hdf5-pure/pull/1663)).
 - `File::open_rw` and related read-write and SWMR-writer constructors always edit
   through bounded positioned I/O without buffering the whole file in memory, and read-write opens
   support files with version 0 or 1 superblocks, userblocks, and nonpersistent paged file-space
@@ -444,7 +446,7 @@ This is the first release in a long time to focus on API ergonomics and durabili
   kind, or failing while another thread commits edits to the same file
   ([#1657](https://github.com/CramBL/hdf5-pure/pull/1657)).
 - Fixed `Group::iter_datasets` and related methods returning handles that report
-  `Error::StagingWithdrawn` for a staged object committed before the handle is returned
+  a discarded creation for a staged object committed before the handle is returned
   ([#1659](https://github.com/CramBL/hdf5-pure/pull/1659)).
 - Fixed `File::dataset` and related lookups failing while another thread commits edits to the same
   file ([#1659](https://github.com/CramBL/hdf5-pure/pull/1659)).
@@ -499,6 +501,9 @@ This is the first release in a long time to focus on API ergonomics and durabili
 
 #### In-place editing and durability
 
+- Fixed a handle onto a staged creation editing an object created at its path after the creation was
+  deleted and the deletion committed. Such edits return `Error::CreationDiscarded`
+  ([#1663](https://github.com/CramBL/hdf5-pure/pull/1663)).
 - Fixed reads of one `File::open_rw` file on several threads taking turns, which could keep an
   append waiting indefinitely
   ([#1652](https://github.com/CramBL/hdf5-pure/pull/1652)).

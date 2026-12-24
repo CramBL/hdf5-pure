@@ -6,6 +6,7 @@
 
 use alloc::borrow::Cow;
 use alloc::format;
+use alloc::string::ToString;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::num::{NonZeroU32, NonZeroUsize};
@@ -187,17 +188,15 @@ impl WriteEngine {
 
     /// Extends a staged dataset creation with the appended elements.
     ///
-    /// The caller checks that its handle addresses a pending creation. If another thread
-    /// commits that creation before this call, the append is staged against the committed
-    /// dataset instead.
+    /// The caller holds the session lock and has found that its handle's creation belongs to the
+    /// current staged generation.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::EditUnsupported`] if a live buffered appender overlaps `path`, or if
-    /// an atomic batch is open while a creation is staged there. Returns the error from
-    /// [`extend_staged_dataset`](Self::extend_staged_dataset) for an incompatible pending
-    /// append, or from [`refuse_lossy_partial_tail`](Self::refuse_lossy_partial_tail) for a
-    /// committed dataset.
+    /// Returns [`Error::EditUnsupported`] if a live buffered appender overlaps `path` or an
+    /// atomic batch is open, and [`Error::CreationDiscarded`] if no dataset creation is staged at
+    /// `path`. Returns the error from [`extend_staged_dataset`](Self::extend_staged_dataset) for
+    /// an incompatible pending append.
     pub(crate) fn stage_dataset_append_pending(
         &mut self,
         path: &ObjectPathBuf,
@@ -205,10 +204,7 @@ impl WriteEngine {
     ) -> Result<(), Error> {
         self.refuse_if_claimed(path)?;
         if self.staged.dataset_at(path).is_none() {
-            self.refuse_lossy_partial_tail(path, &builder)?;
-            self.staged
-                .push(StagedOp::AppendDataset(path.clone(), builder));
-            return Ok(());
+            return Err(Error::CreationDiscarded(path.to_string()));
         }
         self.refuse_mid_batch()?;
         self.extend_staged_dataset(path, &builder)

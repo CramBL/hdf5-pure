@@ -558,16 +558,13 @@ impl<'a> ReadSection<'a> {
         let Some(engine) = self.engine() else {
             return Standing::Live;
         };
-        let generation = engine.staged_generation();
-        let discarded = birth.is_some_and(|birth| engine.generation_discarded(birth));
-        let staged = engine.staged_object(path).is_some();
-        match birth {
-            Some(_) if discarded => Standing::Discarded,
+        match birth.filter(|&birth| birth != engine.staged_generation()) {
+            Some(birth) if engine.creation_discarded(path, birth) => Standing::Discarded,
             // A commit has taken the staged set of `birth`, so the handle resolves its path.
-            Some(birth) if birth != generation => Standing::Live,
-            Some(_) if !staged => Standing::Discarded,
-            _ if staged => Standing::Pending,
-            _ => Standing::Live,
+            Some(_) => Standing::Live,
+            None if engine.staged_object(path).is_some() => Standing::Pending,
+            None if birth.is_some() => Standing::Discarded,
+            None => Standing::Live,
         }
     }
 
@@ -588,14 +585,13 @@ impl<'a> ReadSection<'a> {
         let Some(engine) = self.engine() else {
             return Ok(None);
         };
-        let generation = engine.staged_generation();
-        let discarded = birth.is_some_and(|birth| engine.generation_discarded(birth));
-        let meta = engine.staged_dataset_meta(path);
-        match birth {
-            Some(_) if discarded => Err(Error::CreationDiscarded(path.to_string())),
-            Some(birth) if birth != generation => Ok(None),
-            Some(_) if meta.is_none() => Err(Error::CreationDiscarded(path.to_string())),
-            _ => Ok(meta),
+        if birth.is_some_and(|birth| birth != engine.staged_generation()) {
+            engine.require_creation(path, birth)?;
+            return Ok(None);
+        }
+        match engine.staged_dataset_meta(path) {
+            None if birth.is_some() => Err(Error::CreationDiscarded(path.to_string())),
+            meta => Ok(meta),
         }
     }
 

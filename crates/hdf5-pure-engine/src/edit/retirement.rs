@@ -152,7 +152,7 @@ mod tests {
         let mut append = AppendBuilder::new();
         append.append::<i32>(&[3]);
         engine
-            .stage_dataset_append_pending(&ObjectPathBuf::parse("d"), append)
+            .stage_dataset_append(&ObjectPathBuf::parse("d"), append)
             .unwrap();
         engine.commit().unwrap();
         engine.storage_snapshot().assert_exact();
@@ -194,9 +194,7 @@ mod tests {
         let dataset_path = ObjectPathBuf::parse("d");
         let mut append = AppendBuilder::new();
         append.append::<i32>(&[3]);
-        engine
-            .stage_dataset_append_pending(&dataset_path, append)
-            .unwrap();
+        engine.stage_dataset_append(&dataset_path, append).unwrap();
         if !root {
             disk_log::fail_write_after(0, 0);
         }

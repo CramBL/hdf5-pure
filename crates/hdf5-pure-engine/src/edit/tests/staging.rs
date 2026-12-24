@@ -565,7 +565,7 @@ fn committed_dataset_appends_remain_separate_staged_operations() {
     assert_eq!(e.staged.appends().len(), 1);
     let mut b = AppendBuilder::new();
     b.append::<i32>(&[5]);
-    e.stage_dataset_append_pending(&ObjectPathBuf::parse("existing"), b)
+    e.stage_dataset_append(&ObjectPathBuf::parse("existing"), b)
         .unwrap();
     assert_eq!(e.staged.appends().len(), 2);
 }
