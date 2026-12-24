@@ -964,7 +964,7 @@ pub fn write_reference_address(raw: &mut [u8], byte_offset: usize, address: Rela
 /// |---|---|
 /// | [`with_data`](Self::with_data) (`f32`, `f64`, signed and unsigned 8/16/32/64-bit integers, `[u8; N]`, [`FixedAscii`](hdf5_pure_core::FixedAscii)) | Inferred from the element type |
 /// | [`with_ascii_strings`](Self::with_ascii_strings) / [`with_strings`](Self::with_strings) (and their `_sized` forms) | Fixed-width strings, null-padded, ASCII or UTF-8 |
-/// | [`with_vlen_strings`](Self::with_vlen_strings) | Variable-length UTF-8 strings (global heap) |
+/// | [`with_vlen_strings`](Self::with_vlen_strings) / [`with_vlen_ascii_strings`](Self::with_vlen_ascii_strings) | Variable-length strings, UTF-8 or ASCII (global heap) |
 /// | [`with_complex32_data`](Self::with_complex32_data) | Compound `{real: f32, imag: f32}` |
 /// | [`with_complex64_data`](Self::with_complex64_data) | Compound `{real: f64, imag: f64}` |
 /// | [`with_compound_data`](Self::with_compound_data) | Arbitrary compound types (explicit datatype + raw bytes) |
@@ -1268,8 +1268,10 @@ impl DatasetBuilder {
     /// variable-length data or references,
     /// [`FileBuilder::finish`](crate::FileBuilder::finish) and the other output methods report
     /// [`FormatError::DatasetRawDataDatatypeUnsupported`]. Use
-    /// [`with_vlen_strings`](Self::with_vlen_strings) to write variable-length strings and
-    /// [`with_path_references`](Self::with_path_references) to write object references.
+    /// [`with_vlen_strings`](Self::with_vlen_strings) or
+    /// [`with_vlen_ascii_strings`](Self::with_vlen_ascii_strings) to write variable-length
+    /// strings and [`with_path_references`](Self::with_path_references) to write object
+    /// references.
     ///
     /// The editor accepts raw bytes for a file from `File::open_rw` or `File::create`, and their
     /// addresses must be valid in that file. It accepts variable-length data without references.
@@ -1394,7 +1396,8 @@ impl DatasetBuilder {
     ///
     /// The shape defaults to `[values.len()]` unless [`with_shape`](Self::with_shape) sets it.
     /// For a multidimensional dataset, pass `values` in row-major order. Empty strings use
-    /// zero-length heap objects.
+    /// zero-length heap objects. Use
+    /// [`with_vlen_ascii_strings`](Self::with_vlen_ascii_strings) for the ASCII character set.
     ///
     /// [`FileBuilder::finish`](crate::FileBuilder::finish) and related output methods report
     /// [`FormatError::ValueTooLargeForRepresentation`] if a string exceeds [`u32::MAX`] bytes,
@@ -1404,6 +1407,25 @@ impl DatasetBuilder {
     /// [`with_unallocated_storage`](Self::with_unallocated_storage), or a data producer was also
     /// staged.
     pub fn with_vlen_strings(&mut self, values: &[&str]) -> &mut Self {
+        self.stage_vlen_strings_with_charset(values, CharacterSet::Utf8)
+    }
+
+    /// Stages variable-length ASCII strings in global-heap objects.
+    ///
+    /// The shape, the order of `values`, and the errors are those of
+    /// [`with_vlen_strings`](Self::with_vlen_strings). Like
+    /// [`with_ascii_strings`](Self::with_ascii_strings), the method does not check that the text
+    /// is ASCII, and it writes the bytes of each string as given.
+    pub fn with_vlen_ascii_strings(&mut self, values: &[&str]) -> &mut Self {
+        self.stage_vlen_strings_with_charset(values, CharacterSet::Ascii)
+    }
+
+    /// Stages `values` without terminators under a null-terminated variable-length string datatype.
+    fn stage_vlen_strings_with_charset(
+        &mut self,
+        values: &[&str],
+        charset: CharacterSet,
+    ) -> &mut Self {
         // Staged straight from the caller's strings: owning each one first would
         // copy the whole payload for nothing (see [`stage_vl_payloads`]). Each
         // string reference stores the byte count.
@@ -1412,7 +1434,7 @@ impl DatasetBuilder {
             stage_vl_payloads(values.iter().map(|s| Some(s.as_bytes())), NonZeroUsize::MIN).map(
                 |(references, staging)| {
                     (
-                        make_vlen_string_type(CharacterSet::Utf8),
+                        make_vlen_string_type(charset),
                         PreparedBytes::with_references(references, None, Some(staging)),
                     )
                 },
@@ -1434,8 +1456,9 @@ impl DatasetBuilder {
     /// [`with_shape`](Self::with_shape) sets it. Use
     /// [`with_ascii_strings_sized`](Self::with_ascii_strings_sized) to declare an
     /// explicit width, [`with_strings`](Self::with_strings) for
-    /// UTF-8, and [`with_vlen_strings`](Self::with_vlen_strings) when elements
-    /// should not share a width at all.
+    /// UTF-8, and [`with_vlen_strings`](Self::with_vlen_strings) or
+    /// [`with_vlen_ascii_strings`](Self::with_vlen_ascii_strings) when elements should not
+    /// share a width at all.
     ///
     /// # Errors
     ///
