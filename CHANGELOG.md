@@ -434,6 +434,9 @@ This is the first release in a long time to focus on API ergonomics and durabili
 - Fixed `Dataset::read` and other reads of datasets, attributes, and committed datatypes failing or
   returning wrong values while another thread edits the same file
   ([#1651](https://github.com/CramBL/hdf5-pure/pull/1651)).
+- Fixed `Group::datasets` and the other group listings omitting members, reporting them as another
+  kind, or failing while another thread commits edits to the same file
+  ([#1657](https://github.com/CramBL/hdf5-pure/pull/1657)).
 - Fixed `Dataset::dereference` rejecting 2-byte and 4-byte object references and checking
   undefined or out-of-range reference addresses only against `u64::MAX`
   ([#1617](https://github.com/CramBL/hdf5-pure/pull/1617)).

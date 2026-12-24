@@ -8,7 +8,7 @@ use test_util::dataspace::{self, Flags, Kind};
 use test_util::datatype::{self, Class};
 use test_util::fractal_heap;
 use test_util::image::Image;
-use test_util::link_message::{HardLink, UserDefinedLink};
+use test_util::link_message::{HardLink, SymbolicLink, UserDefinedLink};
 use test_util::object_header::{Message, MessageType, v2};
 use test_util::superblock::v2::Superblock;
 use test_util::widths::Widths;
@@ -54,6 +54,36 @@ fn group_listings_skip_and_lookups_report_user_defined_links_missing(
     assert_path_not_found(root.dataset("ud").err().unwrap(), "ud");
     assert_path_not_found(root.named_datatype("ud").unwrap_err(), "ud");
     assert_path_not_found(root.dataset("ud/child").err().unwrap(), "ud");
+
+    drop(root);
+    file.close().unwrap();
+}
+
+#[rstest]
+#[case::soft_to_dataset(SymbolicLink::soft("symbolic", "/ds"))]
+#[case::soft_to_group(SymbolicLink::soft("symbolic", "/sub"))]
+#[case::soft_to_missing_object(SymbolicLink::soft("symbolic", "/missing"))]
+#[case::external(SymbolicLink::external("symbolic", "other.h5", "/ds"))]
+fn group_listings_skip_soft_and_external_links(
+    #[case] link: SymbolicLink<'static>,
+    #[values(false, true)] dense: bool,
+    #[values(ReadBackend::Bytes, ReadBackend::Streaming)] backend: ReadBackend,
+) {
+    let image = build_group_with_extra_link("symbolic", &link.build(), dense);
+    let file = backend.open_image(image).unwrap();
+    let root = file.root();
+
+    assert_eq!(root.groups().unwrap(), ["sub"]);
+    assert_eq!(root.datasets().unwrap(), ["ds"]);
+    assert_eq!(root.named_datatypes().unwrap(), ["dt"]);
+    let iter_groups: Vec<String> = root.iter_groups().unwrap().map(|(name, _)| name).collect();
+    assert_eq!(iter_groups, ["sub"]);
+    let iter_datasets: Vec<String> = root
+        .iter_datasets()
+        .unwrap()
+        .map(|(name, _)| name)
+        .collect();
+    assert_eq!(iter_datasets, ["ds"]);
 
     drop(root);
     file.close().unwrap();

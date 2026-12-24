@@ -14,7 +14,7 @@ use crate::ContiguousStorage;
 use crate::Layout;
 use crate::ReadSeekSource;
 use crate::edit::SpaceOwnership;
-use crate::error::Error;
+use crate::error::{Error, FormatError};
 use crate::reader::File;
 
 /// Opens a file through the selected reader backend.
@@ -105,4 +105,12 @@ pub(in crate::reader) fn assert_space_ownership(
     let owned = ownership(file).unwrap();
     owned.assert_classified(expected);
     owned
+}
+
+#[track_caller]
+pub(crate) fn assert_path_not_found(err: Error, expected: &str) {
+    let Error::Format(FormatError::PathNotFound(missing)) = &err else {
+        panic!("expected PathNotFound({expected:?}), got {err:?}");
+    };
+    assert_eq!(missing, expected);
 }

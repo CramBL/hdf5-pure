@@ -34,6 +34,7 @@ use crate::writer::FileBuilderExt;
 mod commit_reads;
 mod concurrent_edits;
 mod concurrent_queries;
+mod group_listings;
 mod kept_metadata;
 mod opening;
 mod session_threads;

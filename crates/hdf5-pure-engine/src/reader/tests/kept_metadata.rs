@@ -213,19 +213,19 @@ fn replace_values_with_floats(file: &File) {
     file.commit().unwrap();
 }
 
-fn open_bytes(path: &Path) -> File {
+pub(super) fn open_bytes(path: &Path) -> File {
     File::from_bytes(std::fs::read(path).unwrap()).unwrap()
 }
 
-fn open_streaming(path: &Path) -> File {
+pub(super) fn open_streaming(path: &Path) -> File {
     File::open(path).unwrap()
 }
 
-fn open_editable(path: &Path) -> File {
+pub(super) fn open_editable(path: &Path) -> File {
     File::open_rw(path).unwrap()
 }
 
-fn open_swmr(path: &Path) -> File {
+pub(super) fn open_swmr(path: &Path) -> File {
     File::open_swmr(path).unwrap()
 }
 

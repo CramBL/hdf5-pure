@@ -16,6 +16,7 @@ use test_util::temp;
 use test_util::widths::Widths;
 use test_util_hdf5::dataset::Unlimited;
 
+use super::group_listings::Listing;
 use super::*;
 use crate::FileBuilder;
 use crate::swmr_source::{RefreshableSource, RefreshedSuperblock};
@@ -427,6 +428,57 @@ fn swmr_dereference_retries_a_transient_target_header_checksum_mismatch(#[case] 
     assert_eq!(values.read::<i32>().unwrap(), [1, 2]);
     assert_eq!(fault_reads.load(Ordering::Relaxed), 4);
     drop(objects);
+    file.close().unwrap();
+}
+
+#[rstest]
+fn swmr_group_listing_retries_only_the_child_header_with_a_transient_checksum_mismatch(
+    #[values(
+        Listing::Datasets,
+        Listing::Groups,
+        Listing::IterDatasets,
+        Listing::IterGroups,
+        Listing::NamedDatatypes
+    )]
+    listing: Listing,
+    #[values(false, true)] cached: bool,
+) {
+    let path = temp::temp_path("swmr-group-listing.h5");
+    let mut builder = FileBuilder::new();
+    builder.create_dataset("first").with_data(&[1i32]);
+    builder.create_dataset("second").with_data(&[2i32]);
+    builder.write(&path).unwrap();
+    let first_reads = Arc::new(AtomicUsize::new(0));
+    let second_reads = Arc::new(AtomicUsize::new(0));
+    let first = ReadFaultBackend::flip_byte(
+        FileBackend::open(&path).unwrap(),
+        dataset_object_header_checksum_offset(&path, "first"),
+        0,
+        Arc::clone(&first_reads),
+    );
+    let backend = ReadFaultBackend::flip_byte(
+        first,
+        dataset_object_header_checksum_offset(&path, "second"),
+        3,
+        Arc::clone(&second_reads),
+    );
+    let file = File {
+        inner: Arc::new(
+            FileInner::open_swmr_source(
+                backend,
+                swmr_access_properties(cached),
+                OpenTarget::path(&path),
+            )
+            .unwrap(),
+        ),
+    };
+    let expected: &[&str] = match listing {
+        Listing::Datasets | Listing::IterDatasets => &["first", "second"],
+        Listing::Groups | Listing::IterGroups | Listing::NamedDatatypes => &[],
+    };
+    assert_eq!(listing.names(&file.root()).unwrap(), expected);
+    assert_eq!(first_reads.load(Ordering::Relaxed), 1);
+    assert_eq!(second_reads.load(Ordering::Relaxed), 4);
     file.close().unwrap();
 }
 
@@ -1057,19 +1109,14 @@ enum ReadFault {
     IoErrorAt { offset: u64 },
 }
 
-struct ReadFaultBackend {
-    inner: FileBackend,
+struct ReadFaultBackend<S = FileBackend> {
+    inner: S,
     fault: ReadFault,
     fault_reads: Arc<AtomicUsize>,
 }
 
-impl ReadFaultBackend {
-    fn flip_byte(
-        inner: FileBackend,
-        offset: u64,
-        failures: usize,
-        fault_reads: Arc<AtomicUsize>,
-    ) -> Self {
+impl<S> ReadFaultBackend<S> {
+    fn flip_byte(inner: S, offset: u64, failures: usize, fault_reads: Arc<AtomicUsize>) -> Self {
         Self {
             inner,
             fault: ReadFault::FlipByte { offset, failures },
@@ -1077,7 +1124,7 @@ impl ReadFaultBackend {
         }
     }
 
-    fn io_error(inner: FileBackend, offset: u64, fault_reads: Arc<AtomicUsize>) -> Self {
+    fn io_error(inner: S, offset: u64, fault_reads: Arc<AtomicUsize>) -> Self {
         Self {
             inner,
             fault: ReadFault::IoErrorAt { offset },
@@ -1086,7 +1133,7 @@ impl ReadFaultBackend {
     }
 }
 
-impl Source for ReadFaultBackend {
+impl<S: Source> Source for ReadFaultBackend<S> {
     fn len(&self) -> u64 {
         self.inner.len()
     }
@@ -1118,11 +1165,11 @@ impl Source for ReadFaultBackend {
     }
 }
 
-impl RefreshableSource for ReadFaultBackend {
+impl<S: RefreshableSource> RefreshableSource for ReadFaultBackend<S> {
     fn try_refresh(
         &mut self,
         validate: &mut dyn FnMut(&dyn Source) -> Result<RefreshedSuperblock, Error>,
     ) -> io::Result<Result<RefreshedSuperblock, Error>> {
-        self.inner.try_refresh_len(validate)
+        self.inner.try_refresh(validate)
     }
 }

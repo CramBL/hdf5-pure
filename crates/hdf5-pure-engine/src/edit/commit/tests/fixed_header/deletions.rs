@@ -31,19 +31,13 @@ use crate::edit::{
 };
 use crate::error::{Error, FormatError};
 use crate::object_path::ObjectPathBuf;
+use crate::reader::test_util as reader_test_util;
 use crate::source::MetadataCacheConfig;
 use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
 use crate::{
     ContiguousStorage, File, FileBuilder, FileLocking, Layout, LibVer, LinkPhaseChange,
     PersistedFreeSpacePolicy, SyncPolicy,
 };
-
-fn assert_path_not_found(err: Error, expected: &str) {
-    let Error::Format(FormatError::PathNotFound(missing)) = &err else {
-        panic!("expected PathNotFound({expected:?}), got {err:?}");
-    };
-    assert_eq!(missing, expected);
-}
 
 fn open_rw_engine(path: &Path) -> WriteEngine {
     WriteEngine::open_rw(
@@ -297,7 +291,7 @@ fn deleting_nested_subtree_with_dense_and_chunked_storage_reclaims_contiguous_st
     drop(engine);
 
     let f = File::open(&path).unwrap();
-    assert_path_not_found(f.group("subtree").unwrap_err(), "subtree");
+    reader_test_util::assert_path_not_found(f.group("subtree").unwrap_err(), "subtree");
     assert_eq!(
         f.dataset("keep_a").unwrap().header_address().unwrap(),
         keep_addr
@@ -375,7 +369,7 @@ fn deleting_internal_diamond_dag_reclaims_shared_target_once() {
     drop(engine);
 
     let f = File::open(&path).unwrap();
-    assert_path_not_found(f.group("top").unwrap_err(), "top");
+    reader_test_util::assert_path_not_found(f.group("top").unwrap_err(), "top");
     assert_eq!(
         f.dataset("ceiling").unwrap().read::<i32>().unwrap(),
         vec![99; 256]
@@ -443,7 +437,7 @@ fn deleting_partially_external_diamond_dag_decrements_shared_target_by_two_and_k
     drop(engine);
 
     let f = File::open(&path).unwrap();
-    assert_path_not_found(f.group("top").unwrap_err(), "top");
+    reader_test_util::assert_path_not_found(f.group("top").unwrap_err(), "top");
     assert_eq!(
         f.dataset("keep_alias").unwrap().header_address().unwrap(),
         shared_addr
@@ -564,7 +558,7 @@ fn deleting_parent_link_to_hard_link_cycle_terminates_and_keeps_cycle_live(
     drop(engine);
 
     let f = File::open(&path).unwrap();
-    assert_path_not_found(f.group("cycle").unwrap_err(), "cycle");
+    reader_test_util::assert_path_not_found(f.group("cycle").unwrap_err(), "cycle");
     assert_eq!(f.dataset("keep").unwrap().read::<i32>().unwrap(), [1, 2, 3]);
     drop(f);
 }
@@ -721,8 +715,8 @@ fn deletion_merges_stage_3d_decrement_with_edits_to_surviving_shared_dataset_and
     drop(engine);
 
     let f = File::open(&path).unwrap();
-    assert_path_not_found(f.dataset("d1").unwrap_err(), "d1");
-    assert_path_not_found(f.group("g1").unwrap_err(), "g1");
+    reader_test_util::assert_path_not_found(f.dataset("d1").unwrap_err(), "d1");
+    reader_test_util::assert_path_not_found(f.group("g1").unwrap_err(), "g1");
     assert_eq!(f.dataset("d2").unwrap().header_address().unwrap(), ds_addr);
     assert_eq!(
         f.dataset("d2").unwrap().attrs().unwrap()["tag"],
@@ -1237,7 +1231,7 @@ fn deleting_v2_group_containing_v1_child_runs_on_fixed_header_path() {
     drop(engine);
 
     let f = File::open(&path).unwrap();
-    assert_path_not_found(f.group("doomed").unwrap_err(), "doomed");
+    reader_test_util::assert_path_not_found(f.group("doomed").unwrap_err(), "doomed");
     assert_eq!(f.dataset("keep").unwrap().read::<i32>().unwrap(), [1, 2]);
     drop(f);
 }
@@ -1677,6 +1671,9 @@ fn open_rw_and_commit_do_not_read_untouched_sibling_headers(#[case] kind: Fixtur
             .unwrap(),
         [300, 400]
     );
-    assert_path_not_found(f.dataset("target_delete").unwrap_err(), "target_delete");
+    reader_test_util::assert_path_not_found(
+        f.dataset("target_delete").unwrap_err(),
+        "target_delete",
+    );
     drop(f);
 }
