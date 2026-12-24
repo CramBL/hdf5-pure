@@ -61,7 +61,7 @@ fn native_complex_editing_applies_ceilings_to_new_datasets(
         let error = dataset.datatype().unwrap_err();
         let expected = if nested { "group/value" } else { "value" };
         assert!(
-            matches!(&error, Error::StagingWithdrawn(withdrawn) if withdrawn == expected),
+            matches!(&error, Error::CreationDiscarded(path) if path == expected),
             "{error:?}"
         );
         file.commit().unwrap();

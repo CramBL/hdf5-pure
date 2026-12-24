@@ -422,7 +422,7 @@ fn duplicate_name_is_rejected_without_writing() {
 
 /// The refusal above leaves the session holding exactly what it held before the
 /// second call: the first creation still commits, and its handle still addresses
-/// it. A rejected duplicate must not withdraw the staging it collided with.
+/// it. A rejected duplicate must not discard the creation it collided with.
 #[test]
 fn refused_duplicate_leaves_the_first_creation_standing() {
     let path = temp::temp_path("hdf5_pure_edit_dup_first_stands.h5");
@@ -465,12 +465,9 @@ fn refused_duplicate_leaves_the_first_creation_standing() {
     );
 }
 
-/// Deleting a staged creation withdraws it, which is what makes the path free
-/// again: stage, withdraw, stage another, and the second one is the one that
-/// commits.
 #[test]
-fn withdrawing_a_staged_creation_frees_its_name_again() {
-    let path = temp::temp_path("hdf5_pure_edit_dup_withdraw.h5");
+fn discarding_a_staged_creation_frees_its_name_again() {
+    let path = temp::temp_path("hdf5_pure_edit_dup_discard.h5");
     write_starter(&path);
 
     let session = File::open_rw(&path).unwrap();
@@ -7478,7 +7475,7 @@ fn listings_merge_staged_children_without_duplicating_them() {
 }
 
 #[test]
-fn a_rejected_commit_withdraws_the_staged_handle() {
+fn a_rejected_commit_discards_the_creation_of_a_staged_handle() {
     let path = temp::temp_path("hdf5_pure_staged_visible_refused.h5");
     write_starter(&path);
 
@@ -7493,19 +7490,19 @@ fn a_rejected_commit_withdraws_the_staged_handle() {
     test_util_hdf5::assertion::path_not_found(session.commit().unwrap_err(), "no_such_object");
     let error = ds.read::<i32>().unwrap_err();
     assert!(
-        matches!(&error, Error::StagingWithdrawn(p) if p == "added"),
+        matches!(&error, Error::CreationDiscarded(p) if p == "added"),
         "{error:?}"
     );
     let error = ds.shape().unwrap_err();
     assert!(
-        matches!(&error, Error::StagingWithdrawn(p) if p == "added"),
+        matches!(&error, Error::CreationDiscarded(p) if p == "added"),
         "{error:?}"
     );
 
     drop(session);
     let error = ds.read::<i32>().unwrap_err();
     assert!(
-        matches!(&error, Error::StagingWithdrawn(p) if p == "added"),
+        matches!(&error, Error::CreationDiscarded(p) if p == "added"),
         "{error:?}"
     );
     drop(ds);
@@ -7760,8 +7757,8 @@ fn the_root_group_cannot_be_deleted() {
 }
 
 #[test]
-fn deleting_a_staged_object_withdraws_it() {
-    let path = temp::temp_path("hdf5_pure_staged_visible_withdraw.h5");
+fn deleting_a_staged_object_discards_it() {
+    let path = temp::temp_path("hdf5_pure_staged_visible_discard.h5");
     write_starter(&path);
     let before = std::fs::read(&path).unwrap();
 
@@ -7783,28 +7780,25 @@ fn deleting_a_staged_object_withdraws_it() {
 
     root.delete("added").unwrap();
     root.delete("nested").unwrap();
-    assert!(!session.has_staged_edits(), "the staging was withdrawn");
+    assert!(!session.has_staged_edits(), "the creations were discarded");
 
-    // The handles name creations the session has dropped, and say exactly that
-    // rather than reporting the path as merely absent: a handle born onto a
-    // staged creation is never quietly retargeted at what the path means now.
-    assert!(matches!(ds.read::<i32>(), Err(Error::StagingWithdrawn(p)) if p == "added"));
-    assert!(matches!(grp.attrs(), Err(Error::StagingWithdrawn(p)) if p == "nested"));
-    // Nor may one go on *staging* through the withdrawn path, which is how an
-    // edit would end up landing under whatever the file holds there.
+    assert!(matches!(ds.read::<i32>(), Err(Error::CreationDiscarded(p)) if p == "added"));
+    assert!(matches!(grp.attrs(), Err(Error::CreationDiscarded(p)) if p == "nested"));
+    // Staging through a discarded creation must fail too, or the edit would land
+    // under what the file holds at the path.
     assert!(matches!(
         grp.create_dataset("late", |b| {
             b.with_data::<i32>(&[1]);
         }),
-        Err(Error::StagingWithdrawn(p)) if p == "nested"
+        Err(Error::CreationDiscarded(p)) if p == "nested"
     ));
     assert!(matches!(
         grp.set_attr("kind", AttrValue::I64(2)),
-        Err(Error::StagingWithdrawn(p)) if p == "nested"
+        Err(Error::CreationDiscarded(p)) if p == "nested"
     ));
     assert!(matches!(
         grp.delete("leaf"),
-        Err(Error::StagingWithdrawn(p)) if p == "nested"
+        Err(Error::CreationDiscarded(p)) if p == "nested"
     ));
     assert!(!session.has_staged_edits(), "and none of them recorded");
     // A fresh lookup of the same name is a different question, and answers the
@@ -7835,7 +7829,7 @@ fn deleting_a_staged_object_withdraws_it() {
 
 #[test]
 fn deleting_a_staged_replacement_leaves_the_deletion_it_replaced() {
-    let path = temp::temp_path("hdf5_pure_staged_visible_withdraw_replacement.h5");
+    let path = temp::temp_path("hdf5_pure_staged_visible_discard_replacement.h5");
     write_starter(&path);
 
     let session = File::open_rw(&path).unwrap();
@@ -7848,34 +7842,33 @@ fn deleting_a_staged_replacement_leaves_the_deletion_it_replaced() {
         .unwrap();
     assert_eq!(replacement.shape().unwrap(), vec![1], "the replacement's");
     // Changing one's mind about the replacement leaves the deletion that was
-    // asked for first, rather than a staged creation nothing can withdraw.
+    // requested first.
     root.delete("original").unwrap();
     // The handle was made onto that creation, and the file's own `original` is
-    // the object this session is *deleting* — so the handle reports the
-    // withdrawal rather than quietly answering, reading or editing for it
+    // the object this session is *deleting*, so the handle reports the discard
     // (issue #392).
     assert!(
-        matches!(replacement.shape(), Err(Error::StagingWithdrawn(p)) if p == "original"),
+        matches!(replacement.shape(), Err(Error::CreationDiscarded(p)) if p == "original"),
         "got: {:?}",
         replacement.shape()
     );
     assert!(matches!(
         replacement.read::<f64>(),
-        Err(Error::StagingWithdrawn(p)) if p == "original"
+        Err(Error::CreationDiscarded(p)) if p == "original"
     ));
     assert!(matches!(
         replacement.append_staged(|a| {
             a.append::<i32>(&[1]);
         }),
-        Err(Error::StagingWithdrawn(p)) if p == "original"
+        Err(Error::CreationDiscarded(p)) if p == "original"
     ));
     assert!(matches!(
         replacement.write(&[1i32]),
-        Err(Error::StagingWithdrawn(p)) if p == "original"
+        Err(Error::CreationDiscarded(p)) if p == "original"
     ));
     assert!(matches!(
         replacement.set_attr("kind", AttrValue::I64(1)),
-        Err(Error::StagingWithdrawn(p)) if p == "original"
+        Err(Error::CreationDiscarded(p)) if p == "original"
     ));
     // A staged deletion hides nothing, so a fresh lookup still means the object
     // in the file until the commit removes it — the answer it gave before the

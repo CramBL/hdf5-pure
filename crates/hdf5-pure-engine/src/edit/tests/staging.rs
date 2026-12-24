@@ -1,4 +1,4 @@
-//! Pending creation visibility, replacement, withdrawal, and batch rollback.
+//! Pending creation visibility, replacement, discard, and batch rollback.
 
 use std::path::Path;
 
@@ -274,7 +274,7 @@ fn a_second_creation_at_a_staged_path_is_rejected_where_it_is_staged() {
 }
 
 #[test]
-fn a_replacement_is_staged_once_and_a_withdrawal_frees_the_name_again() {
+fn a_replacement_is_staged_once_and_discarding_it_frees_the_name_again() {
     let dir = tempfile::tempdir().unwrap();
     let mut e = open_session(&dir.path().join("q.h5"));
     e.delete(&ObjectPathBuf::parse("existing")).unwrap();
@@ -571,7 +571,7 @@ fn committed_dataset_appends_remain_separate_staged_operations() {
 }
 
 #[test]
-fn deleting_a_staged_creation_withdraws_it() {
+fn deleting_a_staged_creation_discards_it() {
     let dir = tempfile::tempdir().unwrap();
     let mut e = open_session(&dir.path().join("q.h5"));
     e.stage_created_dataset(&ObjectPathBuf::parse("col"), i32_dataset(&[1, 2]))
@@ -584,7 +584,7 @@ fn deleting_a_staged_creation_withdraws_it() {
 }
 
 #[test]
-fn deleting_a_staged_group_withdraws_its_staged_subtree() {
+fn deleting_a_staged_group_discards_its_staged_subtree() {
     let dir = tempfile::tempdir().unwrap();
     let mut e = open_session(&dir.path().join("q.h5"));
     e.create_group(&ObjectPathBuf::parse("g")).unwrap();
@@ -678,10 +678,10 @@ fn an_edit_that_changes_staged_work_is_rejected_inside_a_batch() {
         "an edit that changes or withdraws an already-staged object cannot be made \
          inside an atomic staging batch, whose undo drops additions only",
     );
-    let withdrawn: Result<(), Error> =
+    let discarded: Result<(), Error> =
         e.stage_atomically(|s| s.delete(&ObjectPathBuf::parse("col")));
     common::assert_unsupported(
-        withdrawn.unwrap_err(),
+        discarded.unwrap_err(),
         "an edit that changes or withdraws an already-staged object cannot be made \
          inside an atomic staging batch, whose undo drops additions only",
     );

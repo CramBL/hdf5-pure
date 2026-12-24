@@ -165,7 +165,7 @@ fn discarding_on_a_swmr_writer_returns_swmr_staged_unsupported() {
 #[rstest]
 #[case::discard_call(|file: &File| file.discard_staged_edits().unwrap())]
 #[case::rejected_commit(reject_commit)]
-fn handles_to_discarded_creations_stay_withdrawn(#[case] discard: fn(&File)) {
+fn handles_to_discarded_creations_stay_rejected(#[case] discard: fn(&File)) {
     let fixture = Fixture::new();
     let file = fixture.open();
     let root = file.root();
@@ -184,10 +184,10 @@ fn handles_to_discarded_creations_stay_withdrawn(#[case] discard: fn(&File)) {
         .unwrap();
 
     discard(&file);
-    assert_withdrawn(created.shape().unwrap_err(), "created");
-    assert_withdrawn(created.write(&[2]).unwrap_err(), "created");
-    assert_withdrawn(group.create_group("child").unwrap_err(), "created_group");
-    assert_withdrawn(
+    assert_creation_discarded(created.shape().unwrap_err(), "created");
+    assert_creation_discarded(created.write(&[2]).unwrap_err(), "created");
+    assert_creation_discarded(group.create_group("child").unwrap_err(), "created_group");
+    assert_creation_discarded(
         replacement
             .set_attr("label", AttrValue::I64(1))
             .unwrap_err(),
@@ -201,13 +201,13 @@ fn handles_to_discarded_creations_stay_withdrawn(#[case] discard: fn(&File)) {
         })
         .unwrap();
     assert_eq!(recreated.shape().unwrap(), [2]);
-    assert_withdrawn(created.shape().unwrap_err(), "created");
+    assert_creation_discarded(created.shape().unwrap_err(), "created");
     file.commit().unwrap();
     assert_eq!(recreated.read::<i32>().unwrap(), [3, 4]);
-    assert_withdrawn(created.read::<i32>().unwrap_err(), "created");
-    assert_withdrawn(looked_up.read::<i32>().unwrap_err(), "created");
-    assert_withdrawn(group.attrs().unwrap_err(), "created_group");
-    assert_withdrawn(replacement.read::<f64>().unwrap_err(), "values");
+    assert_creation_discarded(created.read::<i32>().unwrap_err(), "created");
+    assert_creation_discarded(looked_up.read::<i32>().unwrap_err(), "created");
+    assert_creation_discarded(group.attrs().unwrap_err(), "created_group");
+    assert_creation_discarded(replacement.read::<f64>().unwrap_err(), "values");
 }
 
 #[rstest]
@@ -318,9 +318,9 @@ fn reject_commit(file: &File) {
     assertion::path_not_found(file.commit().unwrap_err(), "missing");
 }
 
-fn assert_withdrawn(error: Error, expected: &str) {
-    let Error::StagingWithdrawn(path) = &error else {
-        panic!("expected StagingWithdrawn, got {error:?}");
+fn assert_creation_discarded(error: Error, expected: &str) {
+    let Error::CreationDiscarded(path) = &error else {
+        panic!("expected CreationDiscarded, got {error:?}");
     };
     assert_eq!(path, expected);
 }

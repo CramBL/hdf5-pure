@@ -463,12 +463,12 @@ impl<'a> ReadSection<'a> {
 
     /// [`locate`](Self::locate), reported as [`Error::NotCommitted`] when this
     /// session has the path *staged*, and as
-    /// [`Error::StagingWithdrawn`] when the staging a handle was born onto is
-    /// gone.
+    /// [`Error::CreationDiscarded`] when the creation a handle was born onto was
+    /// discarded.
     ///
     /// Every handle onto a staged object comes through here, so the distinction
     /// between a missing object, one that `commit` has not written yet and one that
-    /// has been withdrawn is made in one place.
+    /// was discarded is made in one place.
     ///
     /// The staged set is consulted *before* the file for a handle that has never
     /// resolved, because a staged creation can sit on a path the file still
@@ -479,7 +479,7 @@ impl<'a> ReadSection<'a> {
     ///
     /// `birth` is the handle's own [`Standing`] input, and `None` for one opened
     /// onto an object in the file. This question is keyed by path alone, so a
-    /// born handle whose creation was withdrawn and replaced by one of the other
+    /// born handle whose creation was discarded and replaced by one of the other
     /// kind at the same path reports `NotCommitted` here where
     /// [`staged_dataset_view`](Self::staged_dataset_view) tells it apart.
     /// Both return an error, and neither reads the file.
@@ -492,7 +492,7 @@ impl<'a> ReadSection<'a> {
         if let (None, Some(named)) = (memo, path) {
             match self.staged_standing(named, birth) {
                 Standing::Pending => return Err(Error::NotCommitted(named.to_string())),
-                Standing::Withdrawn => return Err(Error::StagingWithdrawn(named.to_string())),
+                Standing::Discarded => return Err(Error::CreationDiscarded(named.to_string())),
                 Standing::Live => {}
             }
         }
@@ -536,16 +536,16 @@ impl<'a> ReadSection<'a> {
     }
 
     /// Where a handle naming `path` stands: whether the object it addresses is
-    /// one the file holds, one this session has staged, or one whose staging has
-    /// been withdrawn under it.
+    /// one the file holds, one this session has staged, or none, because its
+    /// staged creation was discarded.
     ///
     /// `birth` is the [staged generation](WriteEngine::staged_generation) of the creation a handle
     /// was made onto, and `None` for every handle opened onto an object in the file. It separates
     /// the two ways a staged path can stop being staged, which otherwise look
     /// identical from here and which a handle must not confuse: the commit
-    /// published it, or a [`Group::delete`] or a discard of the staged set
-    /// withdrew it. A withdrawn creation can leave the file's own object at that
-    /// path, and the handle must not resolve to it.
+    /// published it, or it was discarded, by a [`Group::delete`] or with the
+    /// whole staged set. A discarded creation can leave the file's own object at
+    /// that path, and the handle must not resolve to it.
     ///
     /// Both halves come from one lock, so a commit cannot land between them and
     /// pair a generation with a staged set from the other side of it.
@@ -562,10 +562,10 @@ impl<'a> ReadSection<'a> {
         let discarded = birth.is_some_and(|birth| engine.generation_discarded(birth));
         let staged = engine.staged_object(path).is_some();
         match birth {
-            Some(_) if discarded => Standing::Withdrawn,
+            Some(_) if discarded => Standing::Discarded,
             // A commit has taken the staged set of `birth`, so the handle resolves its path.
             Some(birth) if birth != generation => Standing::Live,
-            Some(_) if !staged => Standing::Withdrawn,
+            Some(_) if !staged => Standing::Discarded,
             _ if staged => Standing::Pending,
             _ => Standing::Live,
         }
@@ -576,9 +576,9 @@ impl<'a> ReadSection<'a> {
     ///
     /// `Ok(None)` means the handle should read the file: either nothing is
     /// staged there, or a commit has published what was. The
-    /// [`Error::StagingWithdrawn`] arm is [`staged_standing`](Self::staged_standing)'s,
+    /// [`Error::CreationDiscarded`] arm is [`staged_standing`](Self::staged_standing)'s,
     /// decided under the same lock. It is told apart by *kind* here, since a
-    /// dataset creation withdrawn and replaced by a group at the same path
+    /// dataset creation discarded and replaced by a group at the same path
     /// leaves nothing for this handle to read either.
     pub(super) fn staged_dataset_view(
         &self,
@@ -592,9 +592,9 @@ impl<'a> ReadSection<'a> {
         let discarded = birth.is_some_and(|birth| engine.generation_discarded(birth));
         let meta = engine.staged_dataset_meta(path);
         match birth {
-            Some(_) if discarded => Err(Error::StagingWithdrawn(path.to_string())),
+            Some(_) if discarded => Err(Error::CreationDiscarded(path.to_string())),
             Some(birth) if birth != generation => Ok(None),
-            Some(_) if meta.is_none() => Err(Error::StagingWithdrawn(path.to_string())),
+            Some(_) if meta.is_none() => Err(Error::CreationDiscarded(path.to_string())),
             _ => Ok(meta),
         }
     }
