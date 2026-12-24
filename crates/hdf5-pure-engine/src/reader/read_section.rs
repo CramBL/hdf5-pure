@@ -4,6 +4,7 @@
 use alloc::string::ToString;
 use alloc::vec::Vec;
 
+use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::Superblock;
 use hdf5_pure_data::__private::{RawReadSpec, ReadRegion};
 use hdf5_pure_format::__private::AccessMode;
@@ -16,7 +17,9 @@ use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::SharedMessageRef;
 use hdf5_pure_format::__private::SharedResolver;
 use hdf5_pure_format::__private::SohmTable;
+use hdf5_pure_metadata::__private::group::v1 as group_v1;
 use hdf5_pure_metadata::__private::group::v2 as group_v2;
+use hdf5_pure_metadata::__private::group::v2::ChildLookup;
 use hdf5_pure_metadata::__private::object_header;
 use hdf5_pure_metadata::__private::shared_message::ResolvedBody;
 use hdf5_pure_metadata::__private::shared_message::SourceResolver;
@@ -31,7 +34,7 @@ use crate::edit::StagedMeta;
 use crate::edit::StagedObject;
 use crate::edit::WriteEngine;
 use crate::error::{Error, FormatError};
-use crate::object_path::{ObjectPath, ObjectPathBuf};
+use crate::object_path::{LinkName, ObjectPath, ObjectPathBuf};
 use crate::source::OpenedSource;
 use crate::source::OriginalSource;
 use crate::source::SourceReader;
@@ -155,6 +158,36 @@ impl<'a> ReadSection<'a> {
         }?)
     }
 
+    /// Returns the current root's physical file position.
+    pub(super) fn root_address(&self) -> Result<u64, FormatError> {
+        self.source
+            .address_map()
+            .to_physical(self.superblock.root_group_address())
+            .map(PhysicalAddress::get)
+    }
+
+    /// Returns the parsed target of the child named `name` in the group whose header is at the
+    /// physical position `group_address`.
+    pub(super) fn find_child(
+        &self,
+        group_address: u64,
+        name: LinkName<'_>,
+    ) -> Result<ChildLookup, FormatError> {
+        let k = group_v1::group_leaf_node_k(self.superblock);
+        let physical = self.source.physical_view();
+        match physical.resident() {
+            Some(bytes) => group_v2::find_child_target_from_bytes(
+                bytes,
+                self.access_mode,
+                group_address,
+                self.format_widths(),
+                k,
+                name,
+            ),
+            None => group_v2::find_child_target(physical, self.access_mode, group_address, k, name),
+        }
+    }
+
     /// Parses the object header at the physical position `address`.
     pub(super) fn parse_header(&self, address: u64) -> Result<ObjectHeader, FormatError> {
         self.parse_header_filtered(address, MessageFilter::All)
@@ -247,9 +280,7 @@ impl<'a> ReadSection<'a> {
     ///
     /// The result is labeled with the section's revisions, which are read before
     /// the resolution. In an editing session they match the bytes the section
-    /// reads. [`Group::header_address`] parses the resolved header in a second
-    /// section, so a commit between the two can make the call return an error,
-    /// such as [`Error::NotAGroup`], for a live group.
+    /// reads.
     pub(super) fn locate(
         &self,
         path: Option<&ObjectPathBuf>,
