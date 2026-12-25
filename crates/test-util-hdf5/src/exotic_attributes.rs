@@ -2,16 +2,14 @@
 
 use std::path::Path;
 
-use libhdf5::Datatype;
 use libhdf5::H5Type as _;
 use libhdf5::Location;
 use libhdf5::dataset::Layout;
 use libhdf5::datatype::ByteOrder;
+use libhdf5::datatype::StringPadding;
 use libhdf5::types::FixedAscii;
 use libhdf5::types::FixedUnicode;
 use libhdf5::types::TypeDescriptor;
-use libhdf5_sys::h5t;
-use libhdf5_sys::h5t::H5T_str_t as NativePadding;
 
 use crate::numeric::ByteOrder as NumericOrder;
 
@@ -68,8 +66,8 @@ fn assert_attributes(owner: &Location) {
         TypeDescriptor::FixedAscii(16)
     );
     assert_eq!(
-        string_padding(&units.dtype().unwrap()),
-        NativePadding::H5T_STR_NULLTERM
+        units.dtype().unwrap().string_padding().unwrap(),
+        StringPadding::NullTerminated
     );
     assert_eq!(
         units.read_scalar::<FixedAscii<16>>().unwrap().as_str(),
@@ -82,8 +80,8 @@ fn assert_attributes(owner: &Location) {
         TypeDescriptor::FixedUnicode(8)
     );
     assert_eq!(
-        string_padding(&spaced.dtype().unwrap()),
-        NativePadding::H5T_STR_SPACEPAD
+        spaced.dtype().unwrap().string_padding().unwrap(),
+        StringPadding::SpacePadded
     );
     assert_eq!(
         spaced.read_scalar::<FixedUnicode<8>>().unwrap().as_str(),
@@ -134,11 +132,4 @@ fn assert_attributes(owner: &Location) {
     );
     assert_eq!(grid.dtype().unwrap().byte_order(), ByteOrder::LittleEndian);
     assert_eq!(grid.read_raw::<i32>().unwrap(), [1, 2, 3, 4, 5, 6]);
-}
-
-fn string_padding(datatype: &Datatype) -> NativePadding {
-    libhdf5::sync::sync(|| {
-        // SAFETY: The datatype owns a live HDF5 handle, and the library lock serializes access.
-        unsafe { h5t::H5Tget_strpad(datatype.id()) }
-    })
 }

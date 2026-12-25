@@ -1,6 +1,5 @@
 //! Numeric dataset fixtures written through the reference library.
 
-use alloc::ffi::CString;
 use core::ffi::CStr;
 use std::path::Path;
 
@@ -8,16 +7,15 @@ use std::path::Path;
 use hdf5_pure_core::DatatypeByteOrder;
 use libhdf5::Datatype;
 use libhdf5::H5Type;
-#[cfg(feature = "__libhdf5-1.10")]
+use libhdf5::datatype::BitfieldLayout;
 use libhdf5::datatype::ByteOrder as NativeByteOrder;
-use libhdf5::globals;
+use libhdf5::datatype::CompoundMember;
+use libhdf5::datatype::Padding;
 use libhdf5::types::TypeDescriptor;
 use libhdf5_sys::h5d;
 use libhdf5_sys::h5p::H5P_DEFAULT;
-use libhdf5_sys::h5s;
 use libhdf5_sys::h5s::H5S_ALL;
 use libhdf5_sys::h5t;
-use libhdf5_sys::h5t::H5T_class_t;
 use libhdf5_sys::h5t::H5T_order_t;
 use libhdf5_sys::h5t::H5T_pad_t;
 
@@ -93,17 +91,15 @@ pub fn write_stored(path: &Path, datatype: &Datatype, bytes: &[u8], count: usize
         .shape(count)
         .create("values")
         .unwrap();
+    assert!(
+        datatype.integer_layout().is_ok()
+            || datatype.float_layout().is_ok()
+            || datatype.encoded_enum_variants().is_ok(),
+        "fixture datatype must be fixed-point, floating-point, or enumeration"
+    );
     let status = libhdf5::sync::sync(|| {
-        // SAFETY: The lock serializes access, and `datatype` owns a live datatype.
-        let class = unsafe { h5t::H5Tget_class(datatype.id()) };
-        assert!(
-            matches!(
-                class,
-                H5T_class_t::H5T_INTEGER | H5T_class_t::H5T_FLOAT | H5T_class_t::H5T_ENUM
-            ),
-            "fixture datatype must be fixed-point, floating-point, or enumeration"
-        );
-        // SAFETY: `bytes` holds the `count` elements of the extent, whose type has no pointers.
+        // SAFETY: The lock serializes access, `dataset` and `datatype` are live handles, and
+        // `bytes` holds the `count` elements of the extent, whose type has no pointers.
         unsafe {
             h5d::H5Dwrite(
                 dataset.id(),
@@ -160,21 +156,12 @@ impl ByteOrder {
     }
 
     fn datatype<T: H5Type>(self) -> Datatype {
-        let datatype = Datatype::from_type::<T>().unwrap();
-        let order = match self {
-            Self::BigEndian => H5T_order_t::H5T_ORDER_BE,
-            Self::LittleEndian => H5T_order_t::H5T_ORDER_LE,
-        };
-        let status = libhdf5::sync::sync(|| {
-            // SAFETY: The library lock serializes access, and `datatype` owns a live
-            // transient datatype throughout the call.
-            unsafe { h5t::H5Tset_order(datatype.id(), order) }
-        });
-        assert_eq!(status, 0);
-        datatype
+        Datatype::from_type::<T>()
+            .unwrap()
+            .with_byte_order(self.native_order())
+            .unwrap()
     }
 
-    #[cfg(feature = "__libhdf5-1.10")]
     pub(crate) fn native_order(self) -> NativeByteOrder {
         match self {
             Self::BigEndian => NativeByteOrder::BigEndian,
@@ -221,13 +208,15 @@ impl NumericClass {
         match self {
             Self::FixedPoint => Datatype::from_type::<u16>().unwrap(),
             Self::FloatingPoint => Datatype::from_type::<f32>().unwrap(),
-            Self::BitField => libhdf5::sync::sync(|| {
-                // SAFETY: The lock serializes access to the predefined bit-field datatype.
-                let id = unsafe { h5t::H5Tcopy(*globals::H5T_STD_B16LE) };
-                assert!(id >= 0);
-                // SAFETY: The returned handle owns the copied datatype ID.
-                unsafe { libhdf5::from_id::<Datatype>(id) }.unwrap()
-            }),
+            Self::BitField => Datatype::from_bitfield_layout(
+                &BitfieldLayout::builder()
+                    .size(2)
+                    .byte_order(NativeByteOrder::LittleEndian)
+                    .bit_precision(16)
+                    .build()
+                    .unwrap(),
+            )
+            .unwrap(),
         }
     }
 }
@@ -272,45 +261,48 @@ pub fn bit_padding(one: bool) -> H5T_pad_t {
 /// Panics if `datatype` is not a compound with numeric members, a member name contains a null
 /// byte, or the reference library cannot describe or create a datatype or set its padding.
 pub fn padded_compound(datatype: &Datatype, padding: [bool; 3]) -> Datatype {
-    let TypeDescriptor::Compound(compound) = datatype.to_descriptor().unwrap() else {
-        panic!("expected compound datatype");
-    };
-    libhdf5::sync::sync(|| {
-        // SAFETY: The lock serializes access and the descriptor supplies the compound size.
-        let id = unsafe { h5t::H5Tcreate(H5T_class_t::H5T_COMPOUND, compound.size) };
-        assert!(id >= 0);
-        // SAFETY: The returned handle owns the newly created datatype ID.
-        let datatype = unsafe { libhdf5::from_id::<Datatype>(id) }.unwrap();
-        for field in compound.fields {
-            let member = Datatype::from_descriptor(&field.ty).unwrap();
-            let name = CString::new(field.name).unwrap();
-            assert_eq!(
-                // SAFETY: The lock serializes access, and `member` owns a live datatype.
-                unsafe {
-                    h5t::H5Tset_pad(
-                        member.id(),
-                        bit_padding(padding[0]),
-                        bit_padding(padding[1]),
-                    )
-                },
-                0
-            );
-            // SAFETY: The lock serializes access, and `member` owns a live datatype.
-            if unsafe { h5t::H5Tget_class(member.id()) } == H5T_class_t::H5T_FLOAT {
-                assert_eq!(
-                    // SAFETY: The lock serializes access, and `member` owns a live datatype.
-                    unsafe { h5t::H5Tset_inpad(member.id(), bit_padding(padding[2])) },
-                    0
-                );
+    let [low, high, internal] = padding.map(|one| if one { Padding::One } else { Padding::Zero });
+    let members: Vec<_> = datatype
+        .compound_members()
+        .unwrap()
+        .into_iter()
+        .map(|member| {
+            let datatype = if let Ok(layout) = member.datatype.integer_layout() {
+                let layout = layout
+                    .to_builder()
+                    .low_padding(low)
+                    .high_padding(high)
+                    .build()
+                    .unwrap();
+                member.datatype.with_integer_layout(&layout).unwrap()
+            } else if let Ok(layout) = member.datatype.float_layout() {
+                let layout = layout
+                    .to_builder()
+                    .low_padding(low)
+                    .high_padding(high)
+                    .internal_padding(internal)
+                    .build()
+                    .unwrap();
+                member.datatype.with_float_layout(&layout).unwrap()
+            } else if let Ok(layout) = member.datatype.bitfield_layout() {
+                let layout = layout
+                    .to_builder()
+                    .low_padding(low)
+                    .high_padding(high)
+                    .build()
+                    .unwrap();
+                member.datatype.with_bitfield_layout(&layout).unwrap()
+            } else {
+                panic!("expected numeric compound member");
+            };
+            CompoundMember {
+                name: member.name,
+                offset: member.offset,
+                datatype,
             }
-            assert_eq!(
-                // SAFETY: Both datatypes are live, and the name is null-terminated.
-                unsafe { h5t::H5Tinsert(datatype.id(), name.as_ptr(), field.offset, member.id()) },
-                0
-            );
-        }
-        datatype
-    })
+        })
+        .collect();
+    Datatype::compound_with_size(datatype.size(), &members).unwrap()
 }
 
 /// Creates a variable-length string datatype with `base` as its parent.
@@ -331,12 +323,8 @@ pub fn padded_compound(datatype: &Datatype, padding: [bool; 3]) -> Datatype {
 /// # Ok::<(), libhdf5::Error>(())
 /// ```
 pub fn variable_length_string(base: &Datatype) -> Datatype {
+    let sequence = Datatype::vlen(base).unwrap();
     libhdf5::sync::sync(|| {
-        // SAFETY: The lock serializes access and `base` owns a live datatype.
-        let id = unsafe { h5t::H5Tvlen_create(base.id()) };
-        assert!(id >= 0);
-        // SAFETY: The returned handle owns the newly created datatype ID.
-        let sequence = unsafe { libhdf5::from_id::<Datatype>(id) }.unwrap();
         let mut size = 0;
         assert_eq!(
             // SAFETY: The lock and live handle cover the call. A null buffer requests its encoded size.
@@ -383,34 +371,28 @@ pub fn variable_length_string(base: &Datatype) -> Datatype {
 pub fn write_variable_length_strings(dataset: &libhdf5::Dataset, values: &[&CStr]) {
     let datatype = dataset.dtype().unwrap();
     let space = dataset.space().unwrap();
+    assert!(matches!(
+        datatype.to_descriptor(),
+        Ok(TypeDescriptor::VarLenAscii | TypeDescriptor::VarLenUnicode)
+    ));
+    assert_eq!(datatype.size(), size_of::<*const core::ffi::c_char>());
+    assert_eq!(space.size(), values.len());
     let pointers: Vec<_> = values.iter().map(|value| value.as_ptr()).collect();
-    libhdf5::sync::sync(|| {
-        // SAFETY: The lock serializes access, and `datatype` owns a live datatype.
-        assert_eq!(unsafe { h5t::H5Tis_variable_str(datatype.id()) }, 1);
-        assert_eq!(
-            // SAFETY: The lock serializes access, and `datatype` owns a live datatype.
-            unsafe { h5t::H5Tget_size(datatype.id()) },
-            size_of::<*const core::ffi::c_char>()
-        );
-        // SAFETY: The lock serializes access, and `space` owns a live dataspace.
-        let count = unsafe { h5s::H5Sget_simple_extent_npoints(space.id()) };
-        assert_eq!(usize::try_from(count).unwrap(), values.len());
-        assert_eq!(
-            // SAFETY: The checked VL-string datatype has a pointer-sized memory representation.
-            // `pointers` contains one live NUL-terminated string per selected dataset element.
-            unsafe {
-                h5d::H5Dwrite(
-                    dataset.id(),
-                    datatype.id(),
-                    H5S_ALL,
-                    H5S_ALL,
-                    H5P_DEFAULT,
-                    pointers.as_ptr().cast(),
-                )
-            },
-            0
-        );
+    let status = libhdf5::sync::sync(|| {
+        // SAFETY: The checked VL-string datatype has a pointer-sized memory representation.
+        // `pointers` contains one live NUL-terminated string per selected dataset element.
+        unsafe {
+            h5d::H5Dwrite(
+                dataset.id(),
+                datatype.id(),
+                H5S_ALL,
+                H5S_ALL,
+                H5P_DEFAULT,
+                pointers.as_ptr().cast(),
+            )
+        }
     });
+    assert_eq!(status, 0);
 }
 
 // H5T_encode in H5T.c, libhdf5 1.14.6, prefixes a datatype message with two bytes.
