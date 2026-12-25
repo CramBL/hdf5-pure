@@ -120,7 +120,7 @@ fn data_as_dims_empty_marker_encoding() {
     let ds = f.dataset("v").unwrap();
     let attrs = ds.attrs().unwrap();
     let empty = match &attrs["MATLAB_empty"] {
-        AttrValue::U32(v) => *v as u64,
+        AttrValue::U32(v) => u64::from(*v),
         AttrValue::U64(v) => *v,
         AttrValue::I32(v) => *v as u64,
         other => panic!("unexpected: {other:?}"),

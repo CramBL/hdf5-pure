@@ -105,10 +105,10 @@ fn i32_to_u32_sign_loss(#[case] input: i32, #[case] expected: u32) {
 }
 
 #[rstest]
-#[case::min(i8::MIN, i8::MIN as i64)]
+#[case::min(i8::MIN, i64::from(i8::MIN))]
 #[case::negative_one(-1, -1)]
 #[case::zero(0, 0)]
-#[case::max(i8::MAX, i8::MAX as i64)]
+#[case::max(i8::MAX, i64::from(i8::MAX))]
 fn i8_to_i64_widening(#[case] input: i8, #[case] expected: i64) {
     assert_hdf5_conversion! {
         from: input    => i8,

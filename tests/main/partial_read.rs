@@ -119,7 +119,7 @@ fn check_u8(file: &File, name: &str, row_elems: usize, extra: &[(u64, u64)]) {
 
 #[test]
 fn contiguous_1d_f64() {
-    let data: Vec<f64> = (0..100).map(|i| i as f64 * 1.5).collect();
+    let data: Vec<f64> = (0..100).map(|i| f64::from(i) * 1.5).collect();
     let (buffered, streaming, _dir) = on_both_backends(|b| {
         b.create_dataset("x")
             .with_data::<f64>(&data)
@@ -145,7 +145,7 @@ fn contiguous_2d_f64_preserves_inner_shape() {
 #[test]
 fn chunked_1d_deflate_multi_chunk() {
     // 1000 rows in 64-row chunks -> many chunks; windows straddle boundaries.
-    let data: Vec<f64> = (0..1000).map(|i| i as f64 * 0.25).collect();
+    let data: Vec<f64> = (0..1000).map(|i| f64::from(i) * 0.25).collect();
     let (buffered, streaming, _dir) = on_both_backends(|b| {
         b.create_dataset("c")
             .with_data::<f64>(&data)
@@ -423,7 +423,7 @@ fn typed_readers_match_whole_dataset() {
 fn read_raw_rows_matches_read_raw() {
     // The raw-byte contract, independent of dtype decoding, on a compressed chunked
     // dataset large enough to span chunks.
-    let data: Vec<f64> = (0..500).map(|i| i as f64 * -0.5).collect();
+    let data: Vec<f64> = (0..500).map(|i| f64::from(i) * -0.5).collect();
     let (buffered, streaming, _dir) = on_both_backends(|b| {
         b.create_dataset("r")
             .with_data::<f64>(&data)
@@ -480,7 +480,7 @@ fn userblock_windows_go_through_base_framing() {
     // A userblock makes the superblock base non-zero, so reads route through the
     // base-framed source. Exercise that path for both contiguous and chunked
     // windowed reads, on both backends.
-    let chunked: Vec<f64> = (0..300).map(|i| i as f64 * 0.5).collect();
+    let chunked: Vec<f64> = (0..300).map(|i| f64::from(i) * 0.5).collect();
     let contig: Vec<f64> = (0..40).map(f64::from).collect();
     let (buffered, streaming, _dir) = on_both_backends(|b| {
         b.with_userblock(UserblockSize::MIN);

@@ -14,7 +14,7 @@ use test_util_hdf5::file_space;
 fn write_chunked(path: &std::path::Path) {
     let mut b = FileBuilder::new();
     b.create_dataset("data")
-        .with_data::<f64>(&(0..4096).map(|i| i as f64).collect::<Vec<_>>())
+        .with_data::<f64>(&(0..4096).map(f64::from).collect::<Vec<_>>())
         .with_shape(&[4096])
         .with_chunks(&[256]);
     b.write(path).unwrap();

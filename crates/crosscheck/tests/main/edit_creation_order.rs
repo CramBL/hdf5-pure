@@ -309,9 +309,9 @@ fn a_compact_set_crossing_the_threshold_carries_its_creation_order_into_the_heap
         g.remove_attr("a01").unwrap();
         d.remove_attr("a01").unwrap();
         for i in 8..14 {
-            g.set_attr(&format!("a{i:02}"), AttrValue::I64(i as i64))
+            g.set_attr(&format!("a{i:02}"), AttrValue::I64(i64::from(i)))
                 .unwrap();
-            d.set_attr(&format!("a{i:02}"), AttrValue::I64(i as i64))
+            d.set_attr(&format!("a{i:02}"), AttrValue::I64(i64::from(i)))
                 .unwrap();
         }
         s.commit().unwrap();
@@ -362,7 +362,7 @@ fn a_tracked_set_goes_dense_without_a_creation_order_index_when_the_object_has_n
         let s = File::open_rw(&p).unwrap();
         let mut d = s.dataset("d").unwrap();
         for i in 8..13 {
-            d.set_attr(&format!("a{i:02}"), AttrValue::I64(i as i64))
+            d.set_attr(&format!("a{i:02}"), AttrValue::I64(i64::from(i)))
                 .unwrap();
         }
         s.commit().unwrap();

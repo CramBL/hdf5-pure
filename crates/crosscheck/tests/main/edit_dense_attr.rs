@@ -657,7 +657,7 @@ fn attribute_holding_an_object_reference_promotes_to_dense_storage() {
                 .new_attr::<i64>()
                 .create(format!("a{i}").as_str())
                 .unwrap()
-                .write_scalar(&(i as i64))
+                .write_scalar(&i64::from(i))
                 .unwrap();
         }
         c.close().unwrap();

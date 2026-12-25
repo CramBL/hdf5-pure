@@ -400,7 +400,7 @@ fn inline_attrs_below_threshold() {
     let ds = fw.create_dataset("data");
     ds.with_data::<f64>(&[1.0]);
     for i in 0..5 {
-        ds.set_attr(&format!("a{i}"), AttrValue::F64(i as f64));
+        ds.set_attr(&format!("a{i}"), AttrValue::F64(f64::from(i)));
     }
     let bytes = fw.finish().unwrap();
     let sb = superblock::read(bytes.as_slice()).unwrap().superblock;

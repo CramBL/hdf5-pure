@@ -42,7 +42,7 @@ pub fn struct_array() -> Vec<u8> {
     let row = builder.data_array([6, 1]);
     let col = builder.data_array([1, 6]);
     let ids = (0..6)
-        .map(|i| builder.target(Value::Double((i / 3 * 10 + i % 3) as f64)))
+        .map(|i| builder.target(Value::Double(f64::from(i / 3 * 10 + i % 3))))
         .collect::<Vec<_>>();
     let tags = (b'a'..=b'f')
         .map(|c| builder.target(Value::Char(char::from(c))))
@@ -82,10 +82,10 @@ pub fn struct_array() -> Vec<u8> {
 pub fn mismatched_struct_array() -> Vec<u8> {
     let mut builder = Builder::new();
     let a = (0..6)
-        .map(|i| builder.target(Value::Double(i as f64)))
+        .map(|i| builder.target(Value::Double(f64::from(i))))
         .collect::<Vec<_>>();
     let b = (0..6)
-        .map(|i| builder.target(Value::Double(i as f64)))
+        .map(|i| builder.target(Value::Double(f64::from(i))))
         .collect::<Vec<_>>();
     let a = builder.references(&a, [3, 2]);
     let b = builder.references(&b, [2, 3]);
@@ -109,7 +109,7 @@ impl Builder {
 
     fn data_array(&mut self, shape: [u64; 2]) -> u64 {
         let a = (1..=6)
-            .map(|i| self.target(Value::Double(i as f64)))
+            .map(|i| self.target(Value::Double(f64::from(i))))
             .collect();
         let b = (b'a'..=b'f')
             .map(|c| self.target(Value::Char(char::from(c))))

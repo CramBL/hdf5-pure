@@ -1193,11 +1193,12 @@ fn partition_continuation_chunks(
     trailing_tail_records_len: Option<usize>,
 ) -> Result<Vec<Range<usize>>, Error> {
     let max_chunk_len = length_width_max(widths.lengths);
-    let tail_headroom = if trailing_tail_records_len.is_some() && max_chunk_len < u32::MAX as u64 {
-        3 * PHYSICAL_SECTOR_SIZE
-    } else {
-        0
-    };
+    let tail_headroom =
+        if trailing_tail_records_len.is_some() && max_chunk_len < u64::from(u32::MAX) {
+            3 * PHYSICAL_SECTOR_SIZE
+        } else {
+            0
+        };
     let single_len = MIN_CONTINUATION_CHUNK_LEN
         .checked_add(continuation_bytes.len().to_u64())
         .and_then(|len| len.checked_add(tail_headroom))

@@ -485,13 +485,13 @@ fn fast_path_big_endian_signed_matches_values() {
     }
     assert_eq!(
         data_read::read_as_i64(&raw, &dt).unwrap(),
-        vals.iter().map(|&v| v as i64).collect::<Vec<_>>()
+        vals.iter().map(|&v| i64::from(v)).collect::<Vec<_>>()
     );
     assert_eq!(data_read::read_as_i32(&raw, &dt).unwrap(), vals.to_vec());
     // Read big-endian i32 as f64 (FixedPoint -> f64 coercion).
     assert_eq!(
         data_read::read_as_f64(&raw, &dt).unwrap(),
-        vals.iter().map(|&v| v as f64).collect::<Vec<_>>()
+        vals.iter().map(|&v| f64::from(v)).collect::<Vec<_>>()
     );
 }
 

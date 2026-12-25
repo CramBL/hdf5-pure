@@ -878,7 +878,7 @@ fn fletcher32_compute(data: &[u8]) -> u32 {
         let tlen = core::cmp::min(words, 360);
         words -= tlen;
         for _ in 0..tlen {
-            let val = ((data[offset] as u32) << 8) | (data[offset + 1] as u32);
+            let val = (u32::from(data[offset]) << 8) | u32::from(data[offset + 1]);
             offset += 2;
             sum1 += val;
             sum2 += sum1;
@@ -888,7 +888,7 @@ fn fletcher32_compute(data: &[u8]) -> u32 {
     }
 
     if data.len() % 2 != 0 {
-        sum1 += (data[offset] as u32) << 8;
+        sum1 += u32::from(data[offset]) << 8;
         sum2 += sum1;
         sum1 = (sum1 & 0xffff) + (sum1 >> 16);
         sum2 = (sum2 & 0xffff) + (sum2 >> 16);

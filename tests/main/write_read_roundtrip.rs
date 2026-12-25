@@ -1136,7 +1136,7 @@ fn roundtrip_scale_offset_u16_lossless() {
 #[test]
 fn roundtrip_scale_offset_float_dscale_lossy() {
     let decimals = 3i32;
-    let data: Vec<f64> = (0..200).map(|i| 1.0 + (i as f64) * 0.001).collect();
+    let data: Vec<f64> = (0..200).map(|i| 1.0 + f64::from(i) * 0.001).collect();
 
     let mut builder = FileBuilder::new();
     builder
@@ -1461,7 +1461,7 @@ fn userblock_contiguous_read() {
 fn userblock_chunked_deflate_read() {
     // A multi-chunk deflate dataset: exercises the chunk-index walk plus per-chunk
     // data reads, all base-relative.
-    let data: Vec<f64> = (0..1000).map(|i| i as f64 * 0.5).collect();
+    let data: Vec<f64> = (0..1000).map(|i| f64::from(i) * 0.5).collect();
     let expect = data.clone();
     let file = userblock_roundtrip_f64(|b| {
         b.create_dataset("d")
@@ -1474,7 +1474,7 @@ fn userblock_chunked_deflate_read() {
 
 #[test]
 fn userblock_chunked_unfiltered_2d_read() {
-    let data: Vec<f64> = (0..64).map(|i| i as f64).collect();
+    let data: Vec<f64> = (0..64).map(f64::from).collect();
     let expect = data.clone();
     let file = userblock_roundtrip_f64(|b| {
         b.create_dataset("d")
@@ -1494,7 +1494,7 @@ fn userblock_chunked_deflate_streaming_read() {
     // checks it matches a buffered read byte-for-byte.
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ub_chunk_stream.h5");
-    let data: Vec<f64> = (0..1000).map(|i| (i % 19) as f64 * 0.25).collect();
+    let data: Vec<f64> = (0..1000).map(|i| f64::from(i % 19) * 0.25).collect();
 
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::MIN);

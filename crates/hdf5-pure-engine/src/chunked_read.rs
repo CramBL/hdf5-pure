@@ -3196,7 +3196,7 @@ mod tests {
 
     #[test]
     fn read_1d_two_chunks_no_compression() {
-        let values: Vec<f64> = (0..20).map(|i| i as f64).collect();
+        let values: Vec<f64> = (0..20).map(f64::from).collect();
         let (file_data, layout, dataspace) = build_1d_chunked_file(&values, 10);
         let datatype = make_f64_type();
 
@@ -3219,7 +3219,7 @@ mod tests {
     #[test]
     fn read_1d_three_chunks_partial_last() {
         // 25 elements, chunk size 10 => 3 chunks, last has only 5 valid
-        let values: Vec<f64> = (0..25).map(|i| i as f64).collect();
+        let values: Vec<f64> = (0..25).map(f64::from).collect();
         let (file_data, layout, dataspace) = build_1d_chunked_file(&values, 10);
         let datatype = make_f64_type();
 
@@ -3280,7 +3280,7 @@ mod tests {
 
     #[test]
     fn streaming_chunked_btree_v1_matches_buffered() {
-        let values: Vec<f64> = (0..25).map(|i| i as f64).collect();
+        let values: Vec<f64> = (0..25).map(f64::from).collect();
         let (file_data, layout, dataspace) = build_1d_chunked_file(&values, 10);
         let raw: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
         assert_eq!(
@@ -4197,7 +4197,7 @@ mod tests {
 
     #[test]
     fn cached_read_populates_index_and_returns_correct_data() {
-        let values: Vec<f64> = (0..20).map(|i| i as f64).collect();
+        let values: Vec<f64> = (0..20).map(f64::from).collect();
         let (file_data, layout, dataspace) = build_1d_chunked_file(&values, 10);
         let datatype = make_f64_type();
         let cache = ChunkCache::new();
@@ -4220,7 +4220,7 @@ mod tests {
 
     #[test]
     fn cached_read_second_call_uses_cache() {
-        let values: Vec<f64> = (0..20).map(|i| i as f64).collect();
+        let values: Vec<f64> = (0..20).map(f64::from).collect();
         let (file_data, layout, dataspace) = build_1d_chunked_file(&values, 10);
         let datatype = make_f64_type();
         let cache = ChunkCache::new();
@@ -4249,7 +4249,7 @@ mod tests {
 
     #[test]
     fn cached_read_with_partial_last_chunk() {
-        let values: Vec<f64> = (0..25).map(|i| i as f64).collect();
+        let values: Vec<f64> = (0..25).map(f64::from).collect();
         let (file_data, layout, dataspace) = build_1d_chunked_file(&values, 10);
         let datatype = make_f64_type();
         let cache = ChunkCache::new();

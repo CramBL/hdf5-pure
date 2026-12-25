@@ -530,7 +530,7 @@ fn a_failed_commit_that_reused_free_space_leaves_the_file_intact() {
 
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("reuse_failed_commit.h5");
-    let victim: Vec<f64> = (0..4096).map(|i| (i % 13) as f64).collect();
+    let victim: Vec<f64> = (0..4096).map(|i| f64::from(i % 13)).collect();
     let ceiling: Vec<i32> = (0..500).collect();
     let mut b = FileBuilder::new();
     b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);

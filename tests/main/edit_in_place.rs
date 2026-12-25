@@ -1416,7 +1416,7 @@ fn copy_filtered_chunked_dataset_preserves_pipeline_and_attrs() {
 #[test]
 fn copy_extensible_chunked_dataset() {
     let path = temp::temp_path("hdf5_pure_edit_copy_extensible.h5");
-    let data: Vec<f64> = (0..80).map(|i| i as f64 * 0.25).collect();
+    let data: Vec<f64> = (0..80).map(|i| f64::from(i) * 0.25).collect();
     write_starter(&path);
     {
         let session = File::open_rw(&path).unwrap();
@@ -2309,7 +2309,7 @@ fn add_chunked_dataset() {
     let path = temp::temp_path("hdf5_pure_edit_add_chunked.h5");
     write_starter(&path);
 
-    let data: Vec<f64> = (0..100).map(|i| i as f64 * 0.5).collect();
+    let data: Vec<f64> = (0..100).map(|i| f64::from(i) * 0.5).collect();
     {
         let session = File::open_rw(&path).unwrap();
         session
@@ -2342,7 +2342,7 @@ fn add_filtered_datasets() {
     let path = temp::temp_path("hdf5_pure_edit_add_filtered.h5");
     write_starter(&path);
 
-    let data: Vec<f64> = (0..200).map(|i| i as f64).collect();
+    let data: Vec<f64> = (0..200).map(f64::from).collect();
     {
         let session = File::open_rw(&path).unwrap();
         session
@@ -2472,7 +2472,7 @@ fn add_mixed_contiguous_and_chunked_in_group() {
     let path = temp::temp_path("hdf5_pure_edit_add_mixed.h5");
     write_starter(&path);
 
-    let wave: Vec<f64> = (0..512).map(|i| (i as f64 * 0.1).cos()).collect();
+    let wave: Vec<f64> = (0..512).map(|i| (f64::from(i) * 0.1).cos()).collect();
     {
         let session = File::open_rw(&path).unwrap();
         session.root().create_group("run").unwrap();
@@ -2550,7 +2550,7 @@ fn add_zfp_dataset() {
     let path = temp::temp_path("hdf5_pure_edit_add_zfp.h5");
     write_starter(&path);
 
-    let data: Vec<f64> = (0..256).map(|i| (i as f64 * 0.05).sin()).collect();
+    let data: Vec<f64> = (0..256).map(|i| (f64::from(i) * 0.05).sin()).collect();
     {
         let session = File::open_rw(&path).unwrap();
         session
@@ -2889,7 +2889,7 @@ fn write_dataset_overwrites_2d_edge_chunked_via_new_chunks() {
 #[test]
 fn write_dataset_overwrites_extensible_chunked_in_place() {
     let path = temp::temp_path("hdf5_pure_write_extensible_chunked.h5");
-    let orig: Vec<f64> = (0..60).map(|i| i as f64).collect();
+    let orig: Vec<f64> = (0..60).map(f64::from).collect();
     write_starter(&path);
     {
         let session = File::open_rw(&path).unwrap();
@@ -2923,7 +2923,7 @@ fn write_dataset_overwrites_extensible_chunked_in_place() {
 #[test]
 fn write_dataset_overwrites_fletcher32_chunked_via_new_chunks() {
     let path = temp::temp_path("hdf5_pure_write_fletcher_chunked.h5");
-    let orig: Vec<f64> = (0..128).map(|i| i as f64).collect();
+    let orig: Vec<f64> = (0..128).map(f64::from).collect();
     write_starter(&path);
     {
         let session = File::open_rw(&path).unwrap();
@@ -2968,7 +2968,7 @@ fn write_dataset_overwrites_fletcher32_chunked_via_new_chunks() {
 #[test]
 fn write_dataset_overwrites_deflate_chunked_equal_size_via_new_chunks() {
     let path = temp::temp_path("hdf5_pure_write_deflate_equal.h5");
-    let data: Vec<f64> = (0..200).map(|i| i as f64).collect();
+    let data: Vec<f64> = (0..200).map(f64::from).collect();
     {
         let mut b = FileBuilder::new();
         b.create_dataset("d")
@@ -3066,7 +3066,7 @@ fn write_dataset_chunked_relocate_then_reuse_stays_valid() {
     let updated: Vec<i32> = (0..4096i32)
         .map(|i| i.wrapping_mul(2_654_435_761u32 as i32) ^ (i << 3))
         .collect();
-    let filler: Vec<f64> = (0..64).map(|i| i as f64).collect();
+    let filler: Vec<f64> = (0..64).map(f64::from).collect();
     {
         let session = File::open_rw(&path).unwrap();
         session
@@ -3703,7 +3703,7 @@ fn add_chunked_dataset_with_variable_length_attribute_via_edit_session() {
     let path = temp::temp_path("hdf5_pure_edit_add_chunked_vlen_attr.h5");
     write_starter(&path);
 
-    let data: Vec<f64> = (0..100).map(|i| i as f64 * 0.5).collect();
+    let data: Vec<f64> = (0..100).map(|i| f64::from(i) * 0.5).collect();
     {
         let session = File::open_rw(&path).unwrap();
         session

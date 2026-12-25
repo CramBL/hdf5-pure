@@ -728,7 +728,7 @@ fn streamed_equals_buffered_across_index_variants() {
     assert_variant_streams_identically(vec![f64_chunk(&[1.0, 2.0])], &[2], &[2], None, &[1.0, 2.0]);
     assert_variant_streams_identically(
         (0..5)
-            .map(|i| f64_chunk(&[i as f64, i as f64 + 0.5]))
+            .map(|i| f64_chunk(&[f64::from(i), f64::from(i) + 0.5]))
             .collect(),
         &[10],
         &[2],

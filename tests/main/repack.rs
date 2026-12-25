@@ -406,7 +406,7 @@ fn a_repack_rejects_a_link_to_an_object_of_an_unknown_class() {
 fn preserves_chunked_and_compressed_dataset() {
     let src = temp::temp_path("hdf5_pure_repack_chunk_src.h5");
     let dst = temp::temp_path("hdf5_pure_repack_chunk_dst.h5");
-    let data: Vec<f64> = (0..2048).map(|i| i as f64 * 0.5).collect();
+    let data: Vec<f64> = (0..2048).map(|i| f64::from(i) * 0.5).collect();
     let mut b = FileBuilder::new();
     b.create_dataset("keep").with_data::<i32>(&[7]);
     b.create_dataset("comp")
@@ -500,7 +500,7 @@ fn roundtrips_lossy_float_scale_offset_verbatim() {
     // baked into the stored bytes and carried through unchanged).
     let src = temp::temp_path("hdf5_pure_repack_fso_src.h5");
     let dst = temp::temp_path("hdf5_pure_repack_fso_dst.h5");
-    let data: Vec<f64> = (0..1024).map(|i| (i as f64) * 0.01).collect();
+    let data: Vec<f64> = (0..1024).map(|i| f64::from(i) * 0.01).collect();
     let mut b = FileBuilder::new();
     b.create_dataset("vals")
         .with_data::<f64>(&data)
@@ -994,7 +994,7 @@ fn repacks_multichunk_2d_fixed_array() {
     let src = temp::temp_path("hdf5_pure_repack_fa_src.h5");
     let dst = temp::temp_path("hdf5_pure_repack_fa_dst.h5");
     // 4x4 grid, chunk 2x2 -> a 2x2 chunk grid (four chunks).
-    let data: Vec<f64> = (0..16).map(|i| i as f64 * 1.5).collect();
+    let data: Vec<f64> = (0..16).map(|i| f64::from(i) * 1.5).collect();
     let mut b = FileBuilder::new();
     b.create_dataset("grid")
         .with_data::<f64>(&data)
@@ -1042,7 +1042,7 @@ fn roundtrips_zfp_verbatim() {
     // back from the repacked file must equal those read back from the source.
     let src = temp::temp_path("hdf5_pure_repack_zfp_src.h5");
     let dst = temp::temp_path("hdf5_pure_repack_zfp_dst.h5");
-    let data: Vec<f64> = (0..1024).map(|i| (i as f64).sin()).collect();
+    let data: Vec<f64> = (0..1024).map(|i| f64::from(i).sin()).collect();
     let mut b = FileBuilder::new();
     b.create_dataset("vals")
         .with_data::<f64>(&data)
@@ -1102,7 +1102,7 @@ fn repacks_chunked_dataset_from_a_userblock_file() {
     // and produces a corrupt copy.
     let src = temp::temp_path("hdf5_pure_repack_ub_src.h5");
     let dst = temp::temp_path("hdf5_pure_repack_ub_dst.h5");
-    let data: Vec<f64> = (0..1000).map(|i| i as f64 * 0.25).collect();
+    let data: Vec<f64> = (0..1000).map(|i| f64::from(i) * 0.25).collect();
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::MIN);
     b.create_dataset("chk")
@@ -1196,7 +1196,7 @@ fn upgrades_only_where_the_source_format_cannot_hold_the_content() {
 fn an_explicit_bound_refuses_content_it_cannot_express() {
     let src = temp::temp_path("hdf5_pure_repack_libver_chunked_src.h5");
     let dst = temp::temp_path("hdf5_pure_repack_libver_chunked_dst.h5");
-    let data: Vec<f64> = (0..1000).map(|i| i as f64).collect();
+    let data: Vec<f64> = (0..1000).map(f64::from).collect();
     let mut b = FileBuilder::new();
     b.create_dataset("chk")
         .with_data::<f64>(&data)

@@ -149,7 +149,7 @@ fn string_object_emits_subsystem() {
     let attrs = ds.attrs().unwrap();
     let decode = match &attrs["MATLAB_object_decode"] {
         AttrValue::I64(v) => *v,
-        AttrValue::I32(v) => *v as i64,
+        AttrValue::I32(v) => i64::from(*v),
         other => panic!("unexpected: {other:?}"),
     };
     assert_eq!(decode, 3);
@@ -214,7 +214,7 @@ fn empty_marker_data_as_dims_default() {
     assert_eq!(ds.read::<u64>().unwrap(), vec![0, 0]);
     let attrs = ds.attrs().unwrap();
     let empty = match &attrs["MATLAB_empty"] {
-        AttrValue::U32(v) => *v as u64,
+        AttrValue::U32(v) => u64::from(*v),
         AttrValue::U64(v) => *v,
         AttrValue::I32(v) => *v as u64,
         other => panic!("unexpected: {other:?}"),

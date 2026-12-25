@@ -545,7 +545,7 @@ fn crosscheck_chunked_dataset() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("chunked.h5");
 
-    let data: Vec<f64> = (0..100).map(|i| i as f64 * 0.1).collect();
+    let data: Vec<f64> = (0..100).map(|i| f64::from(i) * 0.1).collect();
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
@@ -694,7 +694,7 @@ fn crosscheck_deflate_compressed() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("deflate.h5");
 
-    let data: Vec<f64> = (0..200).map(|i| i as f64).collect();
+    let data: Vec<f64> = (0..200).map(f64::from).collect();
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
@@ -717,7 +717,7 @@ fn crosscheck_shuffle_deflate() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("shuffle_deflate.h5");
 
-    let data: Vec<f64> = (0..100).map(|i| i as f64 * 0.01).collect();
+    let data: Vec<f64> = (0..100).map(|i| f64::from(i) * 0.01).collect();
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("data")
@@ -1242,7 +1242,7 @@ fn crosscheck_dense_attributes() {
     let ds = builder.create_dataset("data");
     ds.with_data::<f64>(&[1.0, 2.0, 3.0]);
     for i in 0..20 {
-        ds.set_attr(&format!("attr_{i:03}"), AttrValue::F64(i as f64 * 1.5));
+        ds.set_attr(&format!("attr_{i:03}"), AttrValue::F64(f64::from(i) * 1.5));
     }
     builder.write(&path).unwrap();
 
@@ -1842,7 +1842,7 @@ fn crosscheck_read_scale_offset_float_from_c_lib() {
     let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("data").unwrap();
     let got = ds.read::<f64>().unwrap();
-    let tol = 0.5 * 10f64.powi(-(decimals as i32));
+    let tol = 0.5 * 10f64.powi(-i32::from(decimals));
     assert_eq!(got.len(), n);
     for (g, w) in got.iter().zip(data.iter()) {
         assert!((g - w).abs() <= tol, "got {g}, want {w}");

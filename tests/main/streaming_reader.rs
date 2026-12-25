@@ -19,7 +19,7 @@ use test_util_hdf5::dataset::Unlimited;
 fn file_open_matches_in_memory_reads() {
     let path = test_util::temp::temp_path("streaming.h5");
 
-    let contig: Vec<f64> = (0..100).map(|i| i as f64 * 1.5).collect();
+    let contig: Vec<f64> = (0..100).map(|i| f64::from(i) * 1.5).collect();
     let fixed_chunked: Vec<i32> = (0..1000).collect();
     let unlimited_chunked: Vec<i32> = (0..500).map(|i| i * 3).collect();
     let inner: Vec<f64> = vec![10.0, 20.0, 30.0];

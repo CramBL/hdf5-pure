@@ -41,7 +41,6 @@
 #![warn(
     clippy::allow_attributes,
     clippy::allow_attributes_without_reason,
-    clippy::cast_lossless,
     clippy::cast_possible_wrap,
     clippy::cast_sign_loss,
     clippy::checked_conversions,

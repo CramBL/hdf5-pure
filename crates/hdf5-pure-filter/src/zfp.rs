@@ -334,7 +334,7 @@ impl BitWriter {
     /// the unary path doesn't need.
     #[inline]
     fn write_bit(&mut self, bit: bool) {
-        self.word |= (bit as u64) << self.bits;
+        self.word |= u64::from(bit) << self.bits;
         self.bits += 1;
         if self.bits == 64 {
             self.buf.extend_from_slice(&self.word.to_le_bytes());
@@ -602,7 +602,7 @@ fn fwd_cast_f32_slice(vals: &[f32], coeffs: &mut [i32]) -> u32 {
             reason = "scaled block coefficient is bounded to |x| <= 2^30 by construction, fits i32"
         )]
         {
-            coeffs[i] = (vals[i] as f64 * scale) as i32;
+            coeffs[i] = (f64::from(vals[i]) * scale) as i32;
         }
     }
     emax_biased
@@ -643,7 +643,7 @@ fn inv_cast_f32_slice(emax_biased: u32, coeffs: &[i32], out: &mut [f32]) {
             reason = "dequantized value is the original f32 magnitude, in range by construction"
         )]
         {
-            out[i] = ((c as f64) * scale) as f32;
+            out[i] = (f64::from(c) * scale) as f32;
         }
     }
 }
@@ -1126,7 +1126,7 @@ macro_rules! impl_few_ints {
                 // step 1: extract bit plane k into x (bit i = data[i] >> k & 1)
                 let mut x: u64 = 0;
                 for i in 0..size {
-                    x |= ((data[i] >> k) as u64 & 1) << i;
+                    x |= u64::from((data[i] >> k) & 1) << i;
                 }
                 // step 2: emit first n bits (refinement for already-sig coefs)
                 let m = n.min(bits);
@@ -1557,7 +1557,7 @@ macro_rules! impl_float_block_nd {
                 return;
             }
             w.write_bit(true);
-            w.write($ebits, emax_biased as u64);
+            w.write($ebits, u64::from(emax_biased));
             $fwd_xform(&mut icoeffs);
             let mut ucoeffs = [0 as $uint; $bs];
             for i in 0..$bs {
@@ -3293,7 +3293,7 @@ mod tests {
                 ZfpElementType::I64,
             ] {
                 let dims: Vec<u64> = (0..rank).map(|i| 4 + i as u64).collect();
-                let rate = 12.0 + rank as f64;
+                let rate = 12.0 + f64::from(rank);
                 let cd = zfp_cd_values_rate(ZfpRate::try_from(rate).unwrap(), elem, &dims).unwrap();
                 let fast = zfp_header::zfp_rate_from_cd_values(&cd)
                     .unwrap_or_else(|| panic!("fast parse failed for {elem:?} rank {rank}"));

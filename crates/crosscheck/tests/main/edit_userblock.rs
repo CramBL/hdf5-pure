@@ -169,8 +169,8 @@ fn userblock_chunked_add_and_overwrite_read_by_c_library() {
         .with_deflate(DeflateLevel::Six);
     std::fs::write(&path, b.finish().unwrap()).unwrap();
 
-    let added: Vec<f64> = (0..400).map(|i| (i % 11) as f64 * 0.5).collect();
-    let updated: Vec<f64> = (0..300).map(|i| (i as f64).cos()).collect();
+    let added: Vec<f64> = (0..400).map(|i| f64::from(i % 11) * 0.5).collect();
+    let updated: Vec<f64> = (0..300).map(|i| f64::from(i).cos()).collect();
     {
         let s = File::open_rw(&path).unwrap();
         // Add a new chunked dataset and relocate-overwrite the existing one.
@@ -230,8 +230,8 @@ fn userblock_chunked_reclaimed_space_reused_read_by_c_library() {
         .with_deflate(DeflateLevel::Six);
     std::fs::write(&path, b.finish().unwrap()).unwrap();
 
-    let updated: Vec<f64> = (0..600).map(|i| (i as f64) * 0.01).collect();
-    let reuse: Vec<f64> = (0..80).map(|i| (i as f64) + 0.5).collect();
+    let updated: Vec<f64> = (0..600).map(|i| f64::from(i) * 0.01).collect();
+    let reuse: Vec<f64> = (0..80).map(|i| f64::from(i) + 0.5).collect();
     {
         let s = File::open_rw(&path).unwrap();
         s.dataset("c")
@@ -379,7 +379,7 @@ fn userblock_delete_then_reuse_read_by_c_library() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ub_delete_reuse.h5");
     c_userblock_file(&path, |file| {
-        let big: Vec<f64> = (0..256).map(|i| i as f64).collect();
+        let big: Vec<f64> = (0..256).map(f64::from).collect();
         file.new_dataset::<f64>()
             .shape((256,))
             .create("doomed")
@@ -403,7 +403,7 @@ fn userblock_delete_then_reuse_read_by_c_library() {
             .unwrap();
     });
 
-    let reuse: Vec<f64> = (0..64).map(|i| (i as f64) * -1.5).collect();
+    let reuse: Vec<f64> = (0..64).map(|i| f64::from(i) * -1.5).collect();
     {
         let s = File::open_rw(&path).unwrap();
         s.root().delete("doomed").unwrap();
@@ -517,7 +517,7 @@ fn userblock_extensible_array_add_read_by_c_library() {
     b.create_dataset("keep").with_data::<i32>(&[7, 8, 9]);
     std::fs::write(&path, b.finish().unwrap()).unwrap();
 
-    let added: Vec<f64> = (0..500).map(|i| (i as f64).sin() * 1e3).collect();
+    let added: Vec<f64> = (0..500).map(|i| f64::from(i).sin() * 1e3).collect();
     {
         let s = File::open_rw(&path).unwrap();
         s.root()
