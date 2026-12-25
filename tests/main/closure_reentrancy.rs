@@ -8,10 +8,11 @@
 //! Every test here runs the closure on a worker thread and fails on a timeout,
 //! so a regression reports a failure instead of hanging the suite forever.
 
-use hdf5_pure::{AttrValue, File, FileBuilder, MaxExtent};
+use core::time::Duration;
 use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+
+use hdf5_pure::{AttrValue, File, FileBuilder, MaxExtent};
 
 /// Run `body` on a worker thread, failing if it has not finished in time.
 ///

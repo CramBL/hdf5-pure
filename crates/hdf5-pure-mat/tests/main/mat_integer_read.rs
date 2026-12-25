@@ -1,7 +1,7 @@
-use std::collections::BTreeMap;
-use std::fmt::{self, Debug};
-use std::marker::PhantomData;
-use std::num::NonZeroU8;
+use alloc::collections::BTreeMap;
+use core::fmt::{self, Debug};
+use core::marker::PhantomData;
+use core::num::NonZeroU8;
 
 use hdf5_pure_core::{AttrValue, Datatype, DatatypeByteOrder, EnumerationType, FixedPointType};
 use hdf5_pure_engine::{FileBuilder, H5Element};

@@ -1,8 +1,9 @@
-use std::collections::BTreeSet;
+use alloc::collections::BTreeSet;
+use alloc::sync::Arc;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 use hdf5_pure_core::__private::{ByteLength, FileRange};
 use hdf5_pure_core::AttrValue;

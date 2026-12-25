@@ -3,6 +3,8 @@
 //! stay separate top-level binaries in `tests/` since each installs its own
 //! process-wide `#[global_allocator]`.
 
+extern crate alloc;
+
 mod address_conversions;
 mod append;
 mod append_by_reference;

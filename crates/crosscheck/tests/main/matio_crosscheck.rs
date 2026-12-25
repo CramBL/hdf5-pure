@@ -20,7 +20,7 @@
     dead_code
 )]
 mod ffi {
-    use std::ffi::{c_char, c_int, c_uint, c_void};
+    use core::ffi::{c_char, c_int, c_uint, c_void};
 
     #[repr(C)]
     pub struct mat_t {
@@ -150,9 +150,10 @@ mod ffi {
 // lifetime discipline on borrowed struct-field pointers.
 // =======================================================================
 
-use std::ffi::{CString, c_void};
+use alloc::ffi::CString;
+use core::ffi::c_void;
+use core::ptr;
 use std::path::Path;
-use std::ptr;
 
 pub struct MatFile {
     ptr: *mut ffi::mat_t,
@@ -278,7 +279,7 @@ impl MatVar {
                 data_type,
                 dims.len() as i32,
                 dims.as_ptr(),
-                std::ptr::from_ref(&split) as *const c_void,
+                core::ptr::from_ref(&split) as *const c_void,
                 ffi::MAT_F_COMPLEX,
             )
         };
@@ -318,7 +319,7 @@ impl MatVar {
     pub fn dims(&self) -> Vec<usize> {
         let r = self.rank() as usize;
         let dp = unsafe { (*self.ptr).dims };
-        unsafe { std::slice::from_raw_parts(dp, r) }.to_vec()
+        unsafe { core::slice::from_raw_parts(dp, r) }.to_vec()
     }
     pub fn nelements(&self) -> usize {
         self.dims().iter().product()
@@ -332,7 +333,7 @@ impl MatVar {
     pub fn data_as<T: Copy>(&self) -> Vec<T> {
         let n = self.nelements();
         let p = unsafe { (*self.ptr).data } as *const T;
-        unsafe { std::slice::from_raw_parts(p, n) }.to_vec()
+        unsafe { core::slice::from_raw_parts(p, n) }.to_vec()
     }
 
     /// Read a complex variable's split real and imaginary planes. `T` must
@@ -341,8 +342,8 @@ impl MatVar {
         assert!(self.is_complex(), "variable is not complex");
         let n = self.nelements();
         let split = unsafe { &*((*self.ptr).data as *const ffi::mat_complex_split_t) };
-        let re = unsafe { std::slice::from_raw_parts(split.Re as *const T, n) }.to_vec();
-        let im = unsafe { std::slice::from_raw_parts(split.Im as *const T, n) }.to_vec();
+        let re = unsafe { core::slice::from_raw_parts(split.Re as *const T, n) }.to_vec();
+        let im = unsafe { core::slice::from_raw_parts(split.Im as *const T, n) }.to_vec();
         (re, im)
     }
 
@@ -390,9 +391,9 @@ impl MatVar {
             .iter()
             .map(|f| CString::new(*f).unwrap())
             .collect();
-        let mut cfield_ptrs: Vec<*const std::ffi::c_char> =
+        let mut cfield_ptrs: Vec<*const core::ffi::c_char> =
             cfields.iter().map(|c| c.as_ptr()).collect();
-        cfield_ptrs.push(std::ptr::null());
+        cfield_ptrs.push(core::ptr::null());
         let ptr = unsafe {
             ffi::Mat_VarCreateStruct2(c.as_ptr(), 2, dims.as_ptr(), cfield_ptrs.as_ptr())
         };
@@ -406,7 +407,7 @@ impl MatVar {
     pub fn empty_struct_array(name: &str) -> Self {
         let c = CString::new(name).unwrap();
         let dims = [0usize, 0];
-        let field_ptrs: [*const std::ffi::c_char; 1] = [std::ptr::null()];
+        let field_ptrs: [*const core::ffi::c_char; 1] = [core::ptr::null()];
         let ptr =
             unsafe { ffi::Mat_VarCreateStruct2(c.as_ptr(), 2, dims.as_ptr(), field_ptrs.as_ptr()) };
         assert!(!ptr.is_null(), "Mat_VarCreateStruct2({name}) failed");
@@ -419,7 +420,7 @@ impl MatVar {
         let raw = value.ptr;
         // After transfer, the struct owns the child. Prevent our Drop from
         // double-freeing.
-        std::mem::forget(value);
+        core::mem::forget(value);
         unsafe {
             ffi::Mat_VarSetStructFieldByName(self.ptr, c.as_ptr(), 0, raw);
         }

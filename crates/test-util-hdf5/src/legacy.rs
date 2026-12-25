@@ -21,7 +21,7 @@
 //! ```
 
 #[cfg(feature = "libhdf5")]
-use std::fmt::Debug;
+use core::fmt::Debug;
 #[cfg(feature = "libhdf5")]
 use std::path::Path;
 

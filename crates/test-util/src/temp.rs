@@ -67,7 +67,7 @@ fn fixture_in(dir: tempfile::TempDir, name: &str) -> TempPath {
     TempPath { _dir: dir, path }
 }
 
-impl std::ops::Deref for TempPath {
+impl core::ops::Deref for TempPath {
     type Target = Path;
 
     fn deref(&self) -> &Path {
@@ -81,8 +81,8 @@ impl AsRef<Path> for TempPath {
     }
 }
 
-impl std::fmt::Debug for TempPath {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        std::fmt::Debug::fmt(&self.path, f)
+impl core::fmt::Debug for TempPath {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        core::fmt::Debug::fmt(&self.path, f)
     }
 }

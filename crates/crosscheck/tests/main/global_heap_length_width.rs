@@ -1,5 +1,5 @@
 #![cfg(feature = "libhdf5")]
-use std::ops::Range;
+use core::ops::Range;
 use std::path::Path;
 
 use hdf5_pure_format::__private::LengthWidth;

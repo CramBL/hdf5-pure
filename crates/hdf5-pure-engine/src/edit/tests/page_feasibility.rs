@@ -1,6 +1,6 @@
 //! Tests non-persistent PAGE allocation and root publication through the write engine.
 
-use std::collections::BTreeSet;
+use alloc::collections::BTreeSet;
 use std::fs;
 
 use hdf5_pure_core::__private::ByteLength;

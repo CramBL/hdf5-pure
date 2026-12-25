@@ -4,8 +4,8 @@
 //! These exercise the generic path on default features (no `ndarray`), so they
 //! also prove the trait is available independently of that feature.
 
+use core::fmt::Debug;
 use core::num::NonZeroU32;
-use std::fmt::Debug;
 
 use hdf5_pure::{
     ArrayType, CharacterSet, Dataset, Datatype, DatatypeByteOrder, EnumerationType, Error, File,
@@ -19,7 +19,7 @@ use rstest::rstest;
 /// the element type, which is the capability issue #53 asks for.
 fn assert_round_trip<T>(name: &str, values: &[T])
 where
-    T: H5Element + PartialEq + std::fmt::Debug,
+    T: H5Element + PartialEq + core::fmt::Debug,
 {
     let mut fb = FileBuilder::new();
     fb.create_dataset(name).with_data(values);

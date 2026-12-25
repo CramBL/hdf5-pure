@@ -1,9 +1,10 @@
+use alloc::collections::BTreeSet;
+use alloc::sync::Arc;
 use core::num::NonZeroU32;
-use std::collections::BTreeSet;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::Datatype;

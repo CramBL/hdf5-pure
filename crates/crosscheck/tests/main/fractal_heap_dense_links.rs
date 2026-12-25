@@ -12,11 +12,11 @@
 //! signature, failing with `InvalidFractalHeapSignature`. These groups are read
 //! through both the buffered and the streaming reader.
 
-use std::collections::BTreeSet;
-use std::mem;
+use alloc::collections::BTreeSet;
+use alloc::sync::Arc;
+use core::mem;
+use core::sync::atomic::{AtomicUsize, Ordering};
 use std::path::Path;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use hdf5_pure::AttrValue;
 use hdf5_pure::Error;
@@ -134,12 +134,12 @@ fn borrowed_nodes_search_c_written_name_indexes(
             let mid = left + (right - left) / 2;
             let hash = u32::from_le_bytes(view.record(mid).unwrap()[..4].try_into().unwrap());
             match hash.cmp(&wanted) {
-                std::cmp::Ordering::Less => left = mid + 1,
-                std::cmp::Ordering::Equal => {
+                core::cmp::Ordering::Less => left = mid + 1,
+                core::cmp::Ordering::Equal => {
                     matched = true;
                     break;
                 }
-                std::cmp::Ordering::Greater => right = mid,
+                core::cmp::Ordering::Greater => right = mid,
             }
         }
         if matched {

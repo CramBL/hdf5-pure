@@ -1,5 +1,5 @@
+use core::cell::Cell;
 use core::num::NonZeroUsize;
-use std::cell::Cell;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::DecodedRelativeAddress;

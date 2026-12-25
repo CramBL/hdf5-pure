@@ -1,6 +1,6 @@
 //! Epoch fixtures, data checks, and layout coverage counters for the churn workload.
 
-use std::collections::{BTreeSet, VecDeque};
+use alloc::collections::{BTreeSet, VecDeque};
 
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::DeflateLevel;
@@ -338,7 +338,7 @@ fn validate_epoch(file: &File, spec: EpochSpec) -> Coverage {
         .map(|chunk| chunk.storage_size())
         .sum();
     assert!(
-        deflate_stored < u64::try_from(spec.len * std::mem::size_of::<i32>()).unwrap() / 2,
+        deflate_stored < u64::try_from(spec.len * core::mem::size_of::<i32>()).unwrap() / 2,
         "the compressible deflate lane must actually compress"
     );
     coverage.compressible_filtered += 1;
@@ -361,7 +361,7 @@ fn validate_epoch(file: &File, spec: EpochSpec) -> Coverage {
         .map(|chunk| chunk.storage_size())
         .sum();
     assert!(
-        shuffled_stored > u64::try_from(spec.len * std::mem::size_of::<i32>()).unwrap() / 2,
+        shuffled_stored > u64::try_from(spec.len * core::mem::size_of::<i32>()).unwrap() / 2,
         "the incompressible lane must stay materially raw-like after filtering"
     );
     coverage.incompressible_filtered += 1;

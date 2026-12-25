@@ -875,7 +875,7 @@ mod tests {
     #[case::section_list(AcquisitionFailure::SectionList)]
     #[case::section_extent(AcquisitionFailure::Extent)]
     fn acquisition_preserves_causes_and_manager_context(#[case] failure: AcquisitionFailure) {
-        use std::error::Error as StdError;
+        use core::error::Error as StdError;
         use std::io;
 
         use crate::error::Error;

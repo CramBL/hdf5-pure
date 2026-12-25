@@ -19,9 +19,9 @@
 //! # Ok::<(), hdf5_pure_engine::Error>(())
 //! ```
 
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
 #[cfg(feature = "libhdf5")]
-use std::fmt::Debug;
+use core::fmt::Debug;
 #[cfg(feature = "libhdf5")]
 use std::path::Path;
 

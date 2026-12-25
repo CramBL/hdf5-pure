@@ -3315,8 +3315,8 @@ fn paged_staged_append_churn_does_not_leak_the_old_index() {
 
     f.close().unwrap();
     let f = File::open(&path).unwrap();
-    let want: Vec<i32> = std::iter::repeat_n(0, ROWS)
-        .chain((0..FLUSHES).flat_map(|n| std::iter::repeat_n(n as i32, ROWS)))
+    let want: Vec<i32> = core::iter::repeat_n(0, ROWS)
+        .chain((0..FLUSHES).flat_map(|n| core::iter::repeat_n(n as i32, ROWS)))
         .collect();
     assert_eq!(f.dataset("d").unwrap().read::<i32>().unwrap(), want);
     drop(f);

@@ -1,8 +1,8 @@
 #![cfg(feature = "__libhdf5-1.10")]
 
-use std::fmt::Debug;
+use core::fmt::Debug;
+use core::ops::Range;
 use std::fs;
-use std::ops::Range;
 use std::path::Path;
 
 use hdf5_pure::File;

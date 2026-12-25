@@ -1,8 +1,9 @@
 //! Test wrappers around [`EditImage`] and [`FileImage`] for read counting and fault injection.
 
+use alloc::sync::Arc;
+use core::sync::atomic::{AtomicU64, Ordering};
 use std::io;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::{FormatError, PhysicalAddress, Source};

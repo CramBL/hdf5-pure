@@ -1,7 +1,7 @@
 //! Address intervals, byte coverages, and allocation observations.
 
-use std::error::Error as StdError;
-use std::fmt;
+use core::error::Error as StdError;
+use core::fmt;
 
 /// A checked half-open interval in a [`u64`] address space.
 ///

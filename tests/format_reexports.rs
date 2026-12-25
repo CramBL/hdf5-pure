@@ -1,8 +1,10 @@
+extern crate alloc;
+
+use alloc::collections::BTreeMap;
 use core::num::NonZeroU32;
 use core::num::NonZeroU64;
 use core::num::NonZeroUsize;
 use core::ops::Bound;
-use std::collections::BTreeMap;
 
 use hdf5_pure::AttrValue;
 use hdf5_pure::Attribute;

@@ -3,6 +3,8 @@
 
 #![cfg_attr(test, warn(clippy::tests_outside_test_module))]
 
+extern crate alloc;
+
 pub mod __private;
 #[cfg(feature = "libhdf5")]
 pub mod absence;

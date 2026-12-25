@@ -1,6 +1,6 @@
 //! Object-header addresses and header information read through libhdf5.
 
-use std::ffi::CString;
+use alloc::ffi::CString;
 use std::os::raw::c_uint;
 
 use libhdf5_sys::h5o::H5O_INFO_BASIC;

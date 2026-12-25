@@ -97,7 +97,7 @@ fn a_crashed_append_can_be_reopened_and_appended_to() {
                 .len() as i32;
             // Catch panics from following an uninitialized index pointer so the sweep records
             // every failing prefix.
-            let reopened = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let reopened = std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
                 let mut s = WriteEngine::open_with_locking(p, FileLocking::Enabled)?;
                 s.set_sync_policy(SyncPolicy::OnClose);
                 let mut b = AppendBuilder::new();

@@ -1,6 +1,6 @@
 #![cfg(feature = "__libhdf5-1.10")]
 
-use std::ops::Range;
+use core::ops::Range;
 use std::panic;
 use std::path::Path;
 

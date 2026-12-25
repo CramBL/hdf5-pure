@@ -1,6 +1,6 @@
 //! Object header rebuilding, attributes, links, and reference screening.
 
-use std::collections::BTreeSet;
+use alloc::collections::BTreeSet;
 use std::thread;
 
 use hdf5_pure_core::__private::FileRange;
@@ -885,7 +885,7 @@ fn a_commit_that_strands_a_shared_message_record_is_rejected() {
         base: AddressMap::from_effective_base(BaseAddress::ZERO),
     };
     let err =
-        edit::screen_shared_message_records(std::slice::from_ref(&named), &moved).unwrap_err();
+        edit::screen_shared_message_records(core::slice::from_ref(&named), &moved).unwrap_err();
     assert_eq!(
         err.to_string(),
         Error::EditUnsupported(SHARED_MESSAGE_INDEX_NAMES_A_MOVED_OBJECT).to_string()
@@ -896,7 +896,7 @@ fn a_commit_that_strands_a_shared_message_record_is_rejected() {
         moved: vec![PhysicalAddress::new(0x800)],
         base: AddressMap::from_effective_base(BaseAddress::ZERO),
     };
-    edit::screen_shared_message_records(std::slice::from_ref(&named), &elsewhere).unwrap();
+    edit::screen_shared_message_records(core::slice::from_ref(&named), &elsewhere).unwrap();
 }
 
 #[test]

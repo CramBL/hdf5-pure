@@ -1,8 +1,8 @@
 //! Checks allocation ownership while replacing partial chunks and flushing buffered appends.
 
-use core::cmp::Reverse;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
-use std::collections::BTreeSet;
+use alloc::collections::BTreeSet;
+use core::cmp::Reverse;
 use std::fs;
 use std::path::Path;
 

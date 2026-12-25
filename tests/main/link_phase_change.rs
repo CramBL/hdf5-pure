@@ -1,7 +1,7 @@
+use alloc::sync::Arc;
 use core::num::NonZeroU16;
+use core::sync::atomic::{AtomicBool, Ordering};
 use std::io::Cursor;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use hdf5_pure::FileAccessProperties;
 use hdf5_pure::FileCreateProperties;

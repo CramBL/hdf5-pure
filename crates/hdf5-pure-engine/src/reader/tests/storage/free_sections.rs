@@ -1,5 +1,5 @@
-use std::iter;
-use std::slice;
+use core::iter;
+use core::slice;
 
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::FileSpacePageSize;

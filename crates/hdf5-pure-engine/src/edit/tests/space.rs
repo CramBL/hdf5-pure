@@ -175,7 +175,7 @@ fn strict_persisted_failure_precedes_image_construction() {
     let checksum = u32::from_le_bytes(bytes[at + length - 4..at + length].try_into().unwrap());
     bytes[at + length - 4] ^= 1;
     std::fs::write(&path, &bytes).unwrap();
-    let built = std::cell::Cell::new(false);
+    let built = core::cell::Cell::new(false);
     let Err(error) = WriteEngine::open_imaged_with_policy(
         &path,
         FileLocking::Enabled,
@@ -851,7 +851,7 @@ fn deleting_a_compact_group_with_symbolic_links_reclaims_its_hard_linked_subtree
         &session,
         root_addr,
         &[PhysicalAddress::new(group)],
-        &std::collections::BTreeMap::new(),
+        &alloc::collections::BTreeMap::new(),
         |_| false,
         |_| None,
     )

@@ -1,6 +1,6 @@
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
+use core::str::FromStr;
 use std::path::Path;
-use std::str::FromStr;
 
 use hdf5_pure::{AttrValue, DatasetBuilder, File, FileBuilder, FillTime, MaxExtent, ScaleOffset};
 use libhdf5::Extent;

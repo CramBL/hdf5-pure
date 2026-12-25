@@ -134,7 +134,7 @@ impl PublicationFacts {
     }
     /// Replaces an operation index and adjusts subsequent indices for its removal.
     pub(super) fn fold_operation(&mut self, removed: usize, replacement: usize) {
-        for operation in std::iter::once(&mut self.operation)
+        for operation in core::iter::once(&mut self.operation)
             .chain(&mut self.prepared)
             .chain(&mut self.allocation_content)
             .chain(&mut self.references)

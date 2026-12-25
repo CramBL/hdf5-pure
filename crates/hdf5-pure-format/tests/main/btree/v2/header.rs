@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use core::cell::RefCell;
 
 use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, RelativeAddress};

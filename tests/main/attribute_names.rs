@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
 
 use hdf5_pure::AttrValue;
 use hdf5_pure::Error;

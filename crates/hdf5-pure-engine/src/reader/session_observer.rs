@@ -1,6 +1,6 @@
 //! Observes the session acquisitions that reads and `with_engine_mut` make on the current thread.
 
-use std::cell::RefCell;
+use core::cell::RefCell;
 
 /// Runs `operation` and counts its session acquisitions, calling `before` ahead of each.
 pub(crate) fn observe_acquisitions<R>(

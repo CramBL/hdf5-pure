@@ -2,7 +2,7 @@
 
 #[cfg(feature = "__libhdf5-1.10")]
 use core::ffi::c_int;
-use std::ops::Range;
+use core::ops::Range;
 use std::path::Path;
 
 use hdf5_pure_core::FileSpaceStrategy;
@@ -105,7 +105,7 @@ pub fn raw_extents(file: &File, dataset: &str) -> Vec<Range<u64>> {
         Layout::Contiguous {
             storage: ContiguousStorage::Allocated(address),
             size,
-        } => std::iter::once(address.get()..address.get() + size).collect(),
+        } => core::iter::once(address.get()..address.get() + size).collect(),
         Layout::Chunked { .. } => dataset
             .chunks()
             .unwrap()
@@ -162,7 +162,7 @@ pub fn libhdf5_free_sections(file: &Hdf5File) -> Result<Vec<(u64, u64)>, OracleE
         // SAFETY: The library lock serializes access and `file` keeps the file open. With a null
         // buffer and a count of zero the call writes nothing and returns the number of sections.
         let count =
-            unsafe { H5Fget_free_sections(file.id(), H5FD_MEM_DEFAULT, 0, std::ptr::null_mut()) };
+            unsafe { H5Fget_free_sections(file.id(), H5FD_MEM_DEFAULT, 0, core::ptr::null_mut()) };
         let count = crate::file_space_oracle::enumeration_count(count)?;
         if count == 0 {
             return Ok(Vec::new());

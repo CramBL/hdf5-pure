@@ -1,4 +1,4 @@
-use std::fmt::Debug;
+use core::fmt::Debug;
 
 use hdf5_pure_core::{AttrValue, CompoundTypeBuilder, Datatype};
 use hdf5_pure_engine::FileBuilder;

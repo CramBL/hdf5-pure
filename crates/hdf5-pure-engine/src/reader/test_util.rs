@@ -1,7 +1,7 @@
 //! Reader backend selection and storage-ownership inspection.
 
+use core::ops::Range;
 use std::fs;
-use std::ops::Range;
 use std::path::Path;
 
 use hdf5_pure_core::Source;
@@ -73,7 +73,7 @@ pub(in crate::reader) fn raw_extents(file: &File, path: &str) -> Vec<Range<u64>>
         Layout::Contiguous {
             storage: ContiguousStorage::Allocated(address),
             size,
-        } => std::iter::once(address.get()..address.get() + size).collect(),
+        } => core::iter::once(address.get()..address.get() + size).collect(),
         Layout::Chunked { .. } => dataset
             .chunks()
             .unwrap()

@@ -1,6 +1,6 @@
 #![cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 
-use std::marker::PhantomData;
+use core::marker::PhantomData;
 
 use hdf5_pure::{
     DeflateLevel, File, FileAccessProperties, FileBuilder, FormatError, MetadataCacheConfig, Source,
@@ -37,7 +37,7 @@ assert_not_implemented!(
     MetadataCachingSource<BytesSource<Vec<u8>>>: Sync,
     "`hdf5-pure-io` is built with `std`"
 );
-assert_not_implemented!(FilterError: std::error::Error, "`hdf5-pure-filter` is built with `std`");
+assert_not_implemented!(FilterError: core::error::Error, "`hdf5-pure-filter` is built with `std`");
 
 #[rstest]
 #[case::contiguous(

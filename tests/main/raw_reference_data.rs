@@ -1,4 +1,4 @@
-use std::num::NonZeroU32;
+use core::num::NonZeroU32;
 
 use hdf5_pure::{
     ContiguousStorage, DatasetBuilder, Datatype, Error, File, FileBuilder, FormatError, Layout,

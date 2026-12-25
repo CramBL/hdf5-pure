@@ -1,7 +1,7 @@
 //! Dataset and free-space crosschecks against libhdf5.
 
 #![cfg(test)]
-use std::sync::Arc;
+use alloc::sync::Arc;
 
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FormatError;

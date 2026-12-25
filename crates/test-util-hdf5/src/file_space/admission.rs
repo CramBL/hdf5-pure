@@ -3,9 +3,9 @@
 //! The helpers check publication and writable recovery against persisted sections and native reads.
 //! The benchmark and crosschecks share the same fixture and commit verification.
 
+use core::time::Duration;
 use std::fs;
 use std::path::Path;
-use std::time::Duration;
 use std::time::Instant;
 
 use hdf5_pure_core::__private::FileRange;

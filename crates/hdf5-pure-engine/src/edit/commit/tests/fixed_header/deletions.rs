@@ -1,7 +1,8 @@
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
+use alloc::sync::Arc;
 use std::fs;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 use hdf5_pure_core::__private::{FileRange, SuperblockExt};
 use hdf5_pure_core::{
@@ -1292,7 +1293,7 @@ fn session_local_vlen_heaps_are_reclaimed_while_pre_session_heaps_stay_untouched
     engine.delete(&ObjectPathBuf::parse("pre_session")).unwrap();
     engine.delete(&ObjectPathBuf::parse("g")).unwrap();
     engine.commit().unwrap();
-    let commit_reads = std::mem::take(&mut *reads.lock().unwrap());
+    let commit_reads = core::mem::take(&mut *reads.lock().unwrap());
 
     assert!(
         !extent_overlaps_reusable(&engine, pre_range),
@@ -1369,7 +1370,7 @@ fn deleting_subtree_never_reads_or_moves_untouched_siblings_or_ancestors() {
     engine.delete(&ObjectPathBuf::parse("doomed")).unwrap();
     reads.lock().unwrap().clear();
     engine.commit().unwrap();
-    let commit_reads = std::mem::take(&mut *reads.lock().unwrap());
+    let commit_reads = core::mem::take(&mut *reads.lock().unwrap());
     drop(engine);
 
     for (name, _, span) in &sibling_ranges {
@@ -1606,7 +1607,7 @@ fn open_rw_and_commit_do_not_read_untouched_sibling_headers(#[case] kind: Fixtur
 
     let reads: Arc<Mutex<Vec<FileRange>>> = Arc::new(Mutex::new(Vec::new()));
     let mut engine = edit::open_observed_engine(&path, Arc::clone(&reads));
-    let open_reads = std::mem::take(&mut *reads.lock().unwrap());
+    let open_reads = core::mem::take(&mut *reads.lock().unwrap());
     for (name, _, span) in &sibling_ranges {
         assert!(
             open_reads.iter().all(|read| !read.overlaps(*span)),
@@ -1635,7 +1636,7 @@ fn open_rw_and_commit_do_not_read_untouched_sibling_headers(#[case] kind: Fixtur
         .delete(&ObjectPathBuf::parse("target_delete"))
         .unwrap();
     engine.commit().unwrap();
-    let commit_reads = std::mem::take(&mut *reads.lock().unwrap());
+    let commit_reads = core::mem::take(&mut *reads.lock().unwrap());
     engine.finalize_persist().unwrap();
     drop(engine);
 

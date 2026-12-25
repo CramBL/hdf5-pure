@@ -235,4 +235,4 @@ pub const STRATEGY_DELETED_ELEMENTS: usize = 400;
 
 /// Byte length of the middle dataset in the strategy-reuse fixture.
 pub const STRATEGY_DELETED_LEN: u64 =
-    (STRATEGY_DELETED_ELEMENTS * std::mem::size_of::<i32>()) as u64;
+    (STRATEGY_DELETED_ELEMENTS * core::mem::size_of::<i32>()) as u64;

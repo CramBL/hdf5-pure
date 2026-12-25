@@ -21,9 +21,11 @@
 // startup.
 #![cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 
-use std::fmt::Debug;
+extern crate alloc;
+
+use core::fmt::Debug;
+use core::num::NonZeroU32;
 use std::fs::File as StdFile;
-use std::num::NonZeroU32;
 use std::path::Path;
 
 use hdf5_pure::AttrValue;
@@ -158,7 +160,7 @@ static ALLOC: heapscope::Alloc = heapscope::Alloc::system();
 fn parsing_ten_thousand_hard_link_messages_has_bounded_allocations() {
     const LINK_COUNT: usize = 10_000;
     let (probe, positive) = allocation::measure("hard_link_messages_control", || {
-        std::hint::black_box(vec![0u8; 1_024])
+        core::hint::black_box(vec![0u8; 1_024])
     });
     assert!(positive.blocks > 0, "{positive}");
     assert!(positive.bytes >= 1_024, "{positive}");
@@ -199,7 +201,7 @@ fn parsing_ten_thousand_hard_link_messages_has_bounded_allocations() {
     }
 
     let retained_floor = u64::try_from(
-        LINK_COUNT * std::mem::size_of::<OwnedLink>()
+        LINK_COUNT * core::mem::size_of::<OwnedLink>()
             + expected.iter().map(|(name, _)| name.len()).sum::<usize>(),
     )
     .unwrap();
@@ -634,14 +636,15 @@ fn reusable_space_stats_poll_without_allocating(
     );
     let expected = file.reusable_space_stats().unwrap();
     assert_eq!(expected.reusable_free_bytes(), sections.free_bytes());
-    let (probe, positive) = allocation::measure(control, || std::hint::black_box(vec![0u8; 1_024]));
+    let (probe, positive) =
+        allocation::measure(control, || core::hint::black_box(vec![0u8; 1_024]));
     assert!(positive.blocks > 0, "{positive}");
     assert!(positive.bytes >= 1_024, "{positive}");
     drop(probe);
     let (observed, measured) = allocation::measure(region, || {
         let mut observed = expected;
         for _ in 0..10_000 {
-            observed = std::hint::black_box(&file).reusable_space_stats().unwrap();
+            observed = core::hint::black_box(&file).reusable_space_stats().unwrap();
         }
         observed
     });
@@ -1014,7 +1017,7 @@ fn fixed_element_appends_bound_memory_to_one_batch<T>(
     let (copied, control) =
         allocation::measure(&format!("{region}_copy_control"), || values.clone());
     assert_eq!(copied, values);
-    let payload = std::mem::size_of_val(values.as_slice()) as u64;
+    let payload = core::mem::size_of_val(values.as_slice()) as u64;
     assert!(control.peak_bytes >= payload, "{control}");
     drop(copied);
     let directory = tempfile::tempdir().unwrap();
@@ -2805,7 +2808,7 @@ fn borrowed_external_link_decoding_allocates_nothing() {
     let object_path = [0xff; 2048];
     let bytes = SymbolicLink::external_bytes("x", b"source.h5", &object_path).build();
     let (control, measured) = allocation::measure("borrowed_link_control", || {
-        std::hint::black_box(object_path.to_vec())
+        core::hint::black_box(object_path.to_vec())
     });
     assert!(measured.blocks > 0, "{measured}");
     assert_eq!(measured.live_bytes, 2048, "{measured}");
@@ -2854,7 +2857,7 @@ fn borrowed_external_link_encoding_allocates_nothing() {
     let bytes = SymbolicLink::external_bytes("x", b"source.h5", &object_path).build();
     let view = LinkMessageView::parse_prefix(&bytes, OffsetWidth::Eight).unwrap();
     let (control, measured) = allocation::measure("borrowed_link_encode_control", || {
-        std::hint::black_box(bytes.clone())
+        core::hint::black_box(bytes.clone())
     });
     assert!(measured.blocks > 0, "{measured}");
     assert_eq!(
@@ -2880,7 +2883,7 @@ fn borrowed_external_link_encoding_allocates_nothing() {
 fn filter_pipeline_preparation_and_bounded_encoding_allocate_nothing() {
     let (version, filters, expected) = named_filter_pipeline();
     let (control, measured) = allocation::measure("filter_pipeline_bounded_control", || {
-        std::hint::black_box(expected.clone())
+        core::hint::black_box(expected.clone())
     });
     assert!(measured.blocks > 0, "{measured}");
     assert_eq!(
@@ -3153,7 +3156,7 @@ fn page_commit_memory_accounts_for_extension_reads(#[case] chunks: usize) {
     );
     assert_eq!(
         file.dataset("keep").unwrap().attrs().unwrap(),
-        std::collections::BTreeMap::from([("audit".to_string(), AttrValue::I32(7))]),
+        alloc::collections::BTreeMap::from([("audit".to_string(), AttrValue::I32(7))]),
     );
     file.close().unwrap();
 }
@@ -3171,7 +3174,7 @@ fn pad_page_extension(path: &Path, chunks: usize) -> u64 {
     let start = bytes.len();
     let flags = v2::HeaderFlags::CHUNK_SIZE_WIDTH;
     let nil = Message::nil(60_000);
-    let piece = v2::continuation_chunk(std::slice::from_ref(&nil), flags);
+    let piece = v2::continuation_chunk(core::slice::from_ref(&nil), flags);
     let mut header = Header::new()
         .flags(flags)
         .message(Message::new(

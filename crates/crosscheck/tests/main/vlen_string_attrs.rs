@@ -11,8 +11,8 @@
 //! same either way, so every assertion here is about the datatype the reader is
 //! handed — which is what decides whether the C library can convert it at all.
 
+use alloc::collections::BTreeMap;
 use core::num::NonZeroU32;
-use std::collections::BTreeMap;
 
 use hdf5_pure::FixedPointType;
 use hdf5_pure::StringType;

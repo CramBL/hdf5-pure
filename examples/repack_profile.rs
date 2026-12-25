@@ -16,6 +16,11 @@
 //!
 //! The optional arguments after the mode select the number of subtrees and timing rounds.
 
+#![expect(
+    clippy::std_instead_of_core,
+    reason = "users copy the examples into programs that use `std`"
+)]
+
 use std::error::Error as StdError;
 use std::fs::File as FsFile;
 use std::hint;

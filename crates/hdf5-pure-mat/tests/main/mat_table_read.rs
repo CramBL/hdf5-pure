@@ -143,7 +143,7 @@ fn table_meta_key_does_not_leak_into_plain_targets() {
     // The reserved metadata entry must be invisible to ordinary targets: a
     // `deny_unknown_fields` struct of just the columns deserializes, and a
     // homogeneous column map sees only the real columns.
-    use std::collections::BTreeMap;
+    use alloc::collections::BTreeMap;
 
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]

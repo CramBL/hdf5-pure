@@ -10,6 +10,11 @@
 //! cargo run --example file_space
 //! ```
 
+#![expect(
+    clippy::std_instead_of_core,
+    reason = "users copy the examples into programs that use `std`"
+)]
+
 use std::error::Error as StdError;
 use std::path::Path;
 

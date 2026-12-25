@@ -1,5 +1,5 @@
+use alloc::collections::BTreeMap;
 use core::num::NonZeroU64;
-use std::collections::BTreeMap;
 
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::LengthWidth;

@@ -1,7 +1,7 @@
 //! Decodes link names and object-header addresses from controlled symbol-table group fixtures.
 
-use std::collections::BTreeSet;
-use std::num::NonZeroU16;
+use alloc::collections::BTreeSet;
+use core::num::NonZeroU16;
 
 use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion};
 use hdf5_pure_core::BaseAddress;

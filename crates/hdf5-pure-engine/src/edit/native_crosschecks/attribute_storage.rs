@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
 
 use ::test_util::attribute_info::{AttributeInfo, CreationOrderIndex, Width};
 use hdf5_pure_core::MessageType;

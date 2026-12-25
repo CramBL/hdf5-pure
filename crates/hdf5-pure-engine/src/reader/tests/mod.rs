@@ -1,5 +1,5 @@
+use core::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ::test_util;
 use hdf5_pure_core::__private::SuperblockExt;
@@ -1393,7 +1393,7 @@ fn typed_sweeps_load_the_index_once_and_respect_cache_retention(#[case] config: 
     };
     let index = file.resolve_address(index).unwrap().get();
     let index_reads = || {
-        let reads = std::mem::take(&mut *requests.lock().unwrap());
+        let reads = core::mem::take(&mut *requests.lock().unwrap());
         reads
             .into_iter()
             .filter(|&(address, len)| address <= index && index - address < len as u64)
@@ -1592,7 +1592,7 @@ fn group_child_address_base_overflow_is_rejected() {
 }
 
 /// Updates chunk 0's checksum and returns the checksummed header range.
-fn refresh_v2_header_checksum(bytes: &mut [u8], header_addr: usize) -> std::ops::Range<usize> {
+fn refresh_v2_header_checksum(bytes: &mut [u8], header_addr: usize) -> core::ops::Range<usize> {
     assert_eq!(&bytes[header_addr..header_addr + 4], b"OHDR");
     let flags = bytes[header_addr + 5];
     let mut pos = header_addr + 6;
@@ -1946,7 +1946,7 @@ fn attr_datatypes_reports_the_byte_order_attrs_normalizes() {
         datatype_location: hdf5_pure_format::__private::DatatypeLocation::Inline,
     };
 
-    for c in attr_channels(&[("count", AttrValue::I32(-7))], std::slice::from_ref(&be)).owners {
+    for c in attr_channels(&[("count", AttrValue::I32(-7))], core::slice::from_ref(&be)).owners {
         assert_eq!(
             c.values.get("count"),
             Some(&AttrValue::I32(-7)),
@@ -2007,7 +2007,7 @@ fn attr_datatypes_reports_an_attribute_attrs_omits() {
         datatype_location: hdf5_pure_format::__private::DatatypeLocation::Inline,
     };
 
-    for c in attr_channels(&[("count", AttrValue::I32(1))], std::slice::from_ref(&raw)).owners {
+    for c in attr_channels(&[("count", AttrValue::I32(1))], core::slice::from_ref(&raw)).owners {
         assert!(
             !c.values.contains_key("raw"),
             "{}: an opaque attribute has no `AttrValue`, so `attrs` omits it — \
@@ -2079,7 +2079,12 @@ fn an_attribute_too_wide_to_decode_is_omitted_rather_than_truncated() {
         datatype_location: hdf5_pure_format::__private::DatatypeLocation::Inline,
     };
 
-    for c in attr_channels(&[("count", AttrValue::I32(1))], std::slice::from_ref(&huge)).owners {
+    for c in attr_channels(
+        &[("count", AttrValue::I32(1))],
+        core::slice::from_ref(&huge),
+    )
+    .owners
+    {
         assert!(
             !c.values.contains_key("huge"),
             "{}: decoding this attribute would report 0 for a value of 2^64",
@@ -3046,8 +3051,8 @@ fn paged_create_properties(page_size: FileSpacePageSize) -> crate::FileCreatePro
 // Count synchronization calls because a missing barrier does not change file bytes.
 #[test]
 fn close_and_drop_force_their_barrier_under_every_policy() {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
+    use alloc::sync::Arc;
+    use core::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 
     use crate::edit::WriteEngine;
 

@@ -1,6 +1,7 @@
-use std::mem;
+use alloc::sync::Arc;
+use core::mem;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::AttrValue;

@@ -1,7 +1,7 @@
 //! MAT v7.3 files, read through `hdf5-pure-engine`'s reader and assembled through its writer:
 //! the attributes MATLAB reads a variable's class from, and the object tree a file holds.
 
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
 use std::path::Path;
 
 use hdf5_pure_core::AttrValue;
@@ -15,7 +15,7 @@ use hdf5_pure_engine::{DatasetBuilder, File, FileBuilder};
 #[track_caller]
 pub fn decode_fixture<T, E>(path: impl AsRef<Path>, decode: impl FnOnce(&[u8]) -> Result<T, E>) -> T
 where
-    E: std::fmt::Display,
+    E: core::fmt::Display,
 {
     let path = path.as_ref();
     let bytes = read_fixture(path);

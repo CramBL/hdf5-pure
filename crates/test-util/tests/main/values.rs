@@ -1,4 +1,4 @@
-use std::num::{NonZeroU32, NonZeroU64};
+use core::num::{NonZeroU32, NonZeroU64};
 
 use test_util::values::{self, GOLDEN_RATIO_SEED, Xorshift32, Xorshift64};
 

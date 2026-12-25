@@ -1,7 +1,8 @@
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
+use alloc::sync::Arc;
 use std::fs;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 use hdf5_pure_core::__private::{FileRange, PHYSICAL_SECTOR_SIZE};
 #[cfg(feature = "deflate")]
@@ -453,7 +454,7 @@ fn creating_under_dense_parent_transitions_from_compact_reclaims_old_link_storag
         .unwrap();
     reads.lock().unwrap().clear();
     file.commit().unwrap();
-    let compact_to_dense_reads = std::mem::take(&mut *reads.lock().unwrap());
+    let compact_to_dense_reads = core::mem::take(&mut *reads.lock().unwrap());
     for &sibling in &sibling_addrs {
         let sig = FileRange::new(sibling, 4).unwrap();
         assert!(
@@ -512,7 +513,7 @@ fn creating_under_dense_parent_transitions_from_compact_reclaims_old_link_storag
         .unwrap();
     reads.lock().unwrap().clear();
     file.commit().unwrap();
-    let dense_update_reads = std::mem::take(&mut *reads.lock().unwrap());
+    let dense_update_reads = core::mem::take(&mut *reads.lock().unwrap());
     for &sibling in &sibling_addrs {
         let sig = FileRange::new(sibling, 4).unwrap();
         assert!(

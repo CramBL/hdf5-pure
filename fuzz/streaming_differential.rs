@@ -9,10 +9,10 @@
 //! and eight subgroup names per visited group. Name lists are collected and compared in full
 //! before child visits are limited.
 
+use alloc::collections::BTreeMap;
 use core::fmt::Debug;
 use core::mem;
 use core::mem::Discriminant;
-use std::collections::BTreeMap;
 
 use hdf5_pure::{
     AttrValue, Dataset, Error, File, FormatError, Group, SuperblockStatusFlag, SuperblockVersion,

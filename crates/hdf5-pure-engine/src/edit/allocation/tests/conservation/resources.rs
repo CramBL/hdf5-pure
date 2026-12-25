@@ -8,11 +8,11 @@
 //! Write measurements use a threshold of one byte and separate or batched full-chunk appends.
 //! Tests bound recorded metadata bytes and free-section counts and check allocation conservation.
 
+use alloc::sync::Arc;
+use core::sync::atomic::AtomicU64;
+use core::sync::atomic::Ordering;
 use std::fs;
 use std::path::Path;
-use std::sync::Arc;
-use std::sync::atomic::AtomicU64;
-use std::sync::atomic::Ordering;
 
 use rstest::rstest;
 use test_util::allocation_oracle::Coverage;
@@ -188,7 +188,7 @@ fn run(path: &Path, paged: bool, deferred: bool, retained_chunks: usize, appends
     engine
         .append_inplace_i32(
             "d",
-            &std::array::from_fn::<_, CHUNK, _>(|i| i32::try_from(next + i).unwrap()),
+            &core::array::from_fn::<_, CHUNK, _>(|i| i32::try_from(next + i).unwrap()),
         )
         .unwrap();
     let first = read_bytes.load(Ordering::Relaxed) - first;
@@ -223,7 +223,7 @@ fn run(path: &Path, paged: bool, deferred: bool, retained_chunks: usize, appends
         engine
             .append_inplace_i32(
                 "d",
-                &std::array::from_fn::<_, CHUNK, _>(|i| i32::try_from(next + i).unwrap()),
+                &core::array::from_fn::<_, CHUNK, _>(|i| i32::try_from(next + i).unwrap()),
             )
             .unwrap();
         next += CHUNK;
@@ -253,7 +253,7 @@ fn run(path: &Path, paged: bool, deferred: bool, retained_chunks: usize, appends
     engine
         .append_inplace_i32(
             "d",
-            &std::array::from_fn::<_, CHUNK, _>(|i| i32::try_from(next + i).unwrap()),
+            &core::array::from_fn::<_, CHUNK, _>(|i| i32::try_from(next + i).unwrap()),
         )
         .unwrap();
     reads.cold = read_bytes.load(Ordering::Relaxed) - before;

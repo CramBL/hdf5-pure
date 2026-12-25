@@ -1,9 +1,9 @@
 //! Allocation bounds and payload-read checks for paged file creation.
 
+use alloc::sync::Arc;
 use core::num::NonZeroU64;
-use std::sync::Arc;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
+use core::sync::atomic::AtomicUsize;
+use core::sync::atomic::Ordering;
 
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::FileSpacePageSize;

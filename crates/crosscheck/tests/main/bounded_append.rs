@@ -160,8 +160,8 @@ fn bounded_persist_on_c_created_file_reads_back() {
 #[test]
 #[cfg(target_endian = "little")]
 fn vlen_strings_read_in_rw_sessions_across_append() {
+    use core::str::FromStr;
     use libhdf5::types::VarLenUnicode;
-    use std::str::FromStr;
 
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("vlen.h5");

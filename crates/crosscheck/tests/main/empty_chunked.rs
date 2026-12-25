@@ -12,7 +12,7 @@
 //! first chunk is written, so *its* empty dataset names no index at all. Both are
 //! valid, and reading either has to yield an empty buffer rather than an error.
 
-use std::num::NonZeroU32;
+use core::num::NonZeroU32;
 
 use hdf5_pure::DeflateLevel;
 use hdf5_pure::{File, FileBuilder, FillTime, MaxExtent};
@@ -430,7 +430,7 @@ fn pure_fills_the_gaps_of_a_partially_written_chunked_dataset() {
             file.dataset("col").unwrap().read_raw::<i32>().unwrap()
         };
         let mut want = vec![1, 2, 3, 4, 5];
-        want.extend(std::iter::repeat_n(fill.unwrap_or(0), 5));
+        want.extend(core::iter::repeat_n(fill.unwrap_or(0), 5));
         assert_eq!(expected, want, "[{label}] C ground truth");
 
         for streaming in [false, true] {

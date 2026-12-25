@@ -5,8 +5,8 @@
 //! closes, another process uses normal read mode. The file-locking override
 //! applies only to the child processes.
 
+use core::time::Duration;
 use std::path::Path;
-use std::time::Duration;
 
 use hdf5_pure::{File, SuperblockStatusFlags};
 use hdf5_pure_core::__private::SuperblockStatusFlagsExt;

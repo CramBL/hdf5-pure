@@ -1035,7 +1035,7 @@ mod tests {
             create_persistent(&path, &base, CHUNK as u64);
             fs::copy(&path, &control).unwrap();
             let mut values = vec![7i32; CHUNK];
-            values.extend(std::iter::repeat_n(11, CHUNK));
+            values.extend(core::iter::repeat_n(11, CHUNK));
             values.extend([13, 17]);
             let bytes = values
                 .iter()

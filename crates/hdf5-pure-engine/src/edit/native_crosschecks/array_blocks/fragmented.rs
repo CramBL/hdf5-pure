@@ -1,5 +1,5 @@
-use std::collections::BTreeSet;
-use std::num::NonZeroU32;
+use alloc::collections::BTreeSet;
+use core::num::NonZeroU32;
 
 use ::test_util::range;
 use ::test_util::values::Xorshift32;

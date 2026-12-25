@@ -1,5 +1,5 @@
+use core::panic::AssertUnwindSafe;
 use std::panic;
-use std::panic::AssertUnwindSafe;
 
 use hdf5_pure::AttrValue;
 use hdf5_pure::Error;

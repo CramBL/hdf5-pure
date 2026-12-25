@@ -1,7 +1,7 @@
 //! Ownership and coverage checks for allocation publication tests.
 
-use std::error::Error as StdError;
-use std::fmt;
+use core::error::Error as StdError;
+use core::fmt;
 
 use super::observation::{Allocation, AllocationState, Coverage};
 

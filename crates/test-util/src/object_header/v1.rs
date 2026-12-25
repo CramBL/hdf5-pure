@@ -1,8 +1,8 @@
 //! Version 1 object headers: section
 //! `subsubsec_fmt4_dataobject_hdr_prefix_one`, version 4.0.
 
-use std::collections::{BTreeSet, VecDeque};
-use std::ops::Range;
+use alloc::collections::{BTreeSet, VecDeque};
+use core::ops::Range;
 
 use crate::bytes;
 use crate::object_header::{Message, MessageFlags, MessageType};

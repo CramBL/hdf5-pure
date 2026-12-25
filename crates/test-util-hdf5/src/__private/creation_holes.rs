@@ -1,6 +1,6 @@
 //! Native fixtures with persistent free sections and surviving datasets.
 
-use std::ops::Range;
+use core::ops::Range;
 use std::path::Path;
 
 use libhdf5::File as NativeFile;

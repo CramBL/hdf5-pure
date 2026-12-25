@@ -1,8 +1,8 @@
+use alloc::sync::Arc;
+use core::sync::atomic::{AtomicU64, Ordering};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::SuperblockExt;
@@ -847,7 +847,7 @@ fn page_manager_emission_orders_large_lists_before_later_continuations(#[case] s
     for (start, next) in owned
         .iter()
         .map(|block| (block.start().get(), block.end().get()))
-        .chain(std::iter::once((end, end)))
+        .chain(core::iter::once((end, end)))
     {
         assert!(cursor <= start, "{cursor}..{start}");
         let gap = &stored[usize::try_from(cursor).unwrap()..usize::try_from(start).unwrap()];

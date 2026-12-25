@@ -1,6 +1,6 @@
+use core::time::Duration;
 use std::fs;
 use std::path::Path;
-use std::time::Duration;
 
 use hdf5_pure_engine::File;
 use hdf5_pure_engine::FileBuilder;

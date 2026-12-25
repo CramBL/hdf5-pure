@@ -1,4 +1,4 @@
-use std::cell::Cell;
+use core::cell::Cell;
 
 use hdf5_pure_core::{FormatError, OffsetWidth, RelativeAddress};
 use hdf5_pure_format::__private::write;

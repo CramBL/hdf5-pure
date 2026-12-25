@@ -1,7 +1,7 @@
 #![cfg(feature = "__libhdf5-1.10")]
 //! Native reads and file status flags for owned SWMR writers.
 
-use std::time::Duration;
+use core::time::Duration;
 
 use hdf5_pure::File;
 use hdf5_pure::SuperblockStatusFlags;
@@ -97,7 +97,7 @@ fn both_libraries_refuse_a_file_a_crashed_swmr_writer_left_flagged() {
     // A crashed writer: leak the handle so neither `close` nor `Drop` clears the
     // flag it raised.
     #[expect(clippy::mem_forget, reason = "the test models a writer that crashed")]
-    std::mem::forget(File::open_swmr_writer(&path).unwrap());
+    core::mem::forget(File::open_swmr_writer(&path).unwrap());
 
     let c_err = libhdf5::File::open(&path).expect_err("libhdf5 refuses a flagged file");
     assertion::native_file_marked_in_use(&c_err);

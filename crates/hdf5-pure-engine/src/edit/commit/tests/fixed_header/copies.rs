@@ -1,6 +1,7 @@
+use alloc::sync::Arc;
 use std::fs;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 use hdf5_pure_core::__private::FileRange;
 #[cfg(feature = "deflate")]
@@ -647,7 +648,7 @@ fn same_file_copy_into_compact_dense_v1_symbol_table_and_new_parents() {
             .unwrap();
         reads.lock().unwrap().clear();
         engine.commit().unwrap();
-        let recorded_reads = std::mem::take(&mut *reads.lock().unwrap());
+        let recorded_reads = core::mem::take(&mut *reads.lock().unwrap());
         for &sib in &sibling_addrs {
             let sig = FileRange::new(sib, 4).unwrap();
             assert!(

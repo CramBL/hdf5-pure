@@ -1,9 +1,9 @@
 #![cfg(feature = "__libhdf5-1.10")]
 //! Native LZF decoding, pipeline metadata, and incompressible rewrites.
 
-use std::fmt::Debug;
+use core::fmt::Debug;
+use core::ptr;
 use std::path::Path;
-use std::ptr;
 
 use hdf5_pure::File;
 use hdf5_pure::FilterDisposition;

@@ -1,7 +1,7 @@
 #![cfg(feature = "__libhdf5-1.10")]
 
+use core::ops::Range;
 use std::fs;
-use std::ops::Range;
 use std::path::Path;
 
 use hdf5_pure::ChunkIndex;

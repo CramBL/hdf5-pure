@@ -1,7 +1,8 @@
+use alloc::sync::Arc;
 use std::io::Error as IoError;
 use std::io::ErrorKind;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::MaxExtent;
@@ -395,7 +396,7 @@ impl FileImage for BoundaryImage {
             return self.inner.write_at(offset, bytes);
         }
         self.events.lock().unwrap().push(Event::Superblock);
-        let failure = std::mem::replace(&mut self.failure, Failure::None);
+        let failure = core::mem::replace(&mut self.failure, Failure::None);
         match failure {
             Failure::BeforeWrite => return Err(injected()),
             Failure::PartialWrite => {

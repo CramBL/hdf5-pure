@@ -1,8 +1,9 @@
-use std::sync::atomic::AtomicBool;
+use alloc::sync::Arc;
+use core::sync::atomic::AtomicBool;
+use core::time::Duration;
+use std::sync::Condvar;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
-use std::sync::{Arc, Condvar};
 use std::thread;
-use std::time::Duration;
 
 use super::*;
 use crate::edit::PersistedFreeSpacePolicy;

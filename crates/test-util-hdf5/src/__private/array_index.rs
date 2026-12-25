@@ -1,7 +1,7 @@
 //! The datasets and the chunk comparison the Fixed Array and Extensible Array crosschecks share.
 
-use std::iter;
-use std::ops::Range;
+use core::iter;
+use core::ops::Range;
 use std::path::Path;
 
 use hdf5_pure_engine::File;

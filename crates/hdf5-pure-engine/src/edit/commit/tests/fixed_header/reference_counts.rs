@@ -1,5 +1,5 @@
-use std::collections::BTreeSet;
-use std::num::NonZeroU32;
+use alloc::collections::BTreeSet;
+use core::num::NonZeroU32;
 use std::path::Path;
 
 use hdf5_pure_core::__private::{FileRange, PHYSICAL_SECTOR_SIZE};

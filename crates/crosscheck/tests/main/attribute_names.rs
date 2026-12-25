@@ -1,6 +1,6 @@
 #![cfg(feature = "__libhdf5-1.10")]
 
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
 use std::path::Path;
 
 use hdf5_pure::AttrValue;

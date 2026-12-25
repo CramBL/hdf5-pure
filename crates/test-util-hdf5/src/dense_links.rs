@@ -1,7 +1,7 @@
 //! Dense group-link fixtures and observations through libhdf5.
 
 #[cfg(feature = "__libhdf5-1.10")]
-use std::ffi::CString;
+use alloc::ffi::CString;
 use std::path::Path;
 
 use hdf5_pure_core::Datatype;

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
 use std::path::Path;
 
 use hdf5_pure_core::CharacterSet;
@@ -120,7 +120,7 @@ fn filtered_compact_edits_preserve_the_pipeline_and_policy(#[case] thresholds: (
     assert_eq!((policy.max_compact, policy.min_dense), thresholds);
     let mut names = group.member_names().unwrap();
     names.sort();
-    let expected = std::iter::once("added".to_owned())
+    let expected = core::iter::once("added".to_owned())
         .chain((0..count - 1).map(|index| format!("link_{index:04}")))
         .collect::<Vec<_>>();
     assert_eq!(names, expected);

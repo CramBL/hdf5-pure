@@ -363,9 +363,9 @@ fn streaming_matches_buffered_modern_groups_without_attributes() {
 /// numbers; only the byte count separates that from reading on demand.
 #[test]
 fn from_source_matches_streaming_and_reads_on_demand() {
+    use alloc::sync::Arc;
+    use core::sync::atomic::{AtomicU64, Ordering};
     use hdf5_pure::{FormatError, Source};
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicU64, Ordering};
 
     struct Counting {
         bytes: Vec<u8>,

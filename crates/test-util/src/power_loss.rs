@@ -4,10 +4,10 @@
 //! [`AtomicUnit`]s partitioned by synchronization barriers. [`PowerLossTrace::for_each_state`]
 //! enumerates or samples reordered and torn file images per [`SyncEpoch`].
 
+use alloc::collections::BTreeSet;
 use core::error::Error as CoreError;
 use core::fmt;
 use core::ops::Range;
-use std::collections::BTreeSet;
 
 use crate::disk_log::DiskOp;
 use crate::disk_log::IoEvent;

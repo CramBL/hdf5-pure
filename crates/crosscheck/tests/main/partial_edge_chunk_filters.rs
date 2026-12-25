@@ -46,8 +46,8 @@
 //! offsets, the filter masks, and the unfiltered chunk sizes of the dataset libhdf5
 //! creates with the same elements.
 
-use std::cmp::Ordering;
-use std::ops::Range;
+use core::cmp::Ordering;
+use core::ops::Range;
 use std::path::Path;
 
 use hdf5_pure::AppendOptions;

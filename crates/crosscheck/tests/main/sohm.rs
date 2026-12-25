@@ -16,7 +16,7 @@
 //! count past the list maximum), and how many objects share one message.
 
 #[cfg(target_endian = "little")]
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 

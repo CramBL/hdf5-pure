@@ -1,5 +1,5 @@
+use core::error::Error as StdError;
 use std::env;
-use std::error::Error as StdError;
 
 use hdf5_pure_engine::{
     Error, File, FileAccessProperties, FileBuilder, FileCreateProperties, FileLocking,

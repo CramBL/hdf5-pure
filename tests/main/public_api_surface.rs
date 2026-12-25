@@ -619,7 +619,8 @@ fn free_section_reports_preserve_public_address_types() {
 
 #[test]
 fn dataset_data_producer_types_and_builder_method_are_public() {
-    use std::sync::{Arc, Mutex};
+    use alloc::sync::Arc;
+    use std::sync::Mutex;
 
     use hdf5_pure::{DatasetBlock, DatasetBuilder, DatasetDataProducer};
 

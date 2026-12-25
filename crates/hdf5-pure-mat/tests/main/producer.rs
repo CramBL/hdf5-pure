@@ -1,6 +1,7 @@
+use alloc::sync::Arc;
 use core::error::Error as CoreError;
 use core::fmt;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 #[cfg(target_pointer_width = "64")]
 use hdf5_pure_core::FormatError;

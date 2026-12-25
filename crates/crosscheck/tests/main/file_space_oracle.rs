@@ -194,7 +194,7 @@ fn extended_endurance_checkpoints_match_libhdf5(#[case] strategy: FileSpaceStrat
         steps,
         (1..=16)
             .map(|i| format!("reopen-{}", i * 64))
-            .chain(std::iter::once("final-close".to_owned()))
+            .chain(core::iter::once("final-close".to_owned()))
             .collect::<Vec<_>>()
     );
     oracle_test_util::snapshot(
@@ -520,7 +520,7 @@ fn rejects_c_api_error() {
         // SAFETY: The library lock serializes access. A null buffer and zero count write nothing.
         // The invalid identifier exercises the C API's argument error path.
         let count = unsafe {
-            h5f::H5Fget_free_sections(-1, h5f::H5FD_MEM_DEFAULT, 0, std::ptr::null_mut())
+            h5f::H5Fget_free_sections(-1, h5f::H5FD_MEM_DEFAULT, 0, core::ptr::null_mut())
         };
         file_space_oracle::enumeration_count(count).unwrap_err()
     });

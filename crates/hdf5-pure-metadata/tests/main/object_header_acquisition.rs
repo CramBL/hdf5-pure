@@ -1,5 +1,5 @@
-use std::cell::RefCell;
-use std::ops::Range;
+use core::cell::RefCell;
+use core::ops::Range;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::ReadAt;

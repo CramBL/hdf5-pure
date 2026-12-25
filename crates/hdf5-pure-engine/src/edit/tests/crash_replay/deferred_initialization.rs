@@ -25,7 +25,7 @@ fn deferred_initialization_survives_every_completed_write(
         operation.run(file.dataset("d").unwrap());
         file.close().unwrap();
     });
-    let states = std::cell::Cell::new(0_u8);
+    let states = core::cell::Cell::new(0_u8);
     recording.replay_every_prefix(
         directory.path(),
         |path| {

@@ -1,6 +1,6 @@
 //! Reference files and selections for dataset region crosschecks.
 
-use std::fmt::Debug;
+use core::fmt::Debug;
 use std::path::Path;
 
 use libhdf5::dataset::Layout;

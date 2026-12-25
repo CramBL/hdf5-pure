@@ -1,9 +1,9 @@
+use alloc::sync::Arc;
 use core::sync::atomic::AtomicBool;
 use core::sync::atomic::Ordering;
 use std::io::Error as IoError;
 use std::io::ErrorKind;
 use std::path::Path;
-use std::sync::Arc;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::AttrValue;

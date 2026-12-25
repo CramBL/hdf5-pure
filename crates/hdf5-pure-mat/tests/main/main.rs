@@ -1,3 +1,5 @@
+extern crate alloc;
+
 mod builder;
 #[cfg(feature = "serde")]
 mod complex_bulk_array;

@@ -1,6 +1,6 @@
 //! Attribute-value helpers shared by integration tests.
 
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
 
 use hdf5_pure_core::AttrValue;
 #[cfg(feature = "libhdf5")]

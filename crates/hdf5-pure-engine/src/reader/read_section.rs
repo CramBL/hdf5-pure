@@ -677,8 +677,9 @@ mod tests {
         let copy_region = format!("{region}_copy");
         let construction_region = format!("{region}_construction");
         let reads_region = format!("{region}_reads");
-        let (copy, control) =
-            test_util::allocation::measure(&copy_region, || std::hint::black_box(expected.clone()));
+        let (copy, control) = test_util::allocation::measure(&copy_region, || {
+            core::hint::black_box(expected.clone())
+        });
         assert_eq!(copy, expected);
         assert!(control.blocks > 0, "{control}");
         assert!(control.bytes >= expected.len() as u64, "{control}");

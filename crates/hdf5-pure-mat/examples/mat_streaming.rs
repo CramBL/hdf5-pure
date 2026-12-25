@@ -18,6 +18,11 @@
 //! cargo run -p hdf5-pure-mat --example mat_streaming --features fs
 //! ```
 
+#![expect(
+    clippy::std_instead_of_alloc,
+    reason = "users copy the examples into programs that use `std`"
+)]
+
 use std::sync::{Arc, Mutex};
 
 use hdf5_pure_core::DeflateLevel;

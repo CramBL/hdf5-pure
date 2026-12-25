@@ -3,7 +3,7 @@
 //! Each case builds a whole in-memory file with `FileBuilder` or opens one with
 //! `File::from_bytes` and reads the dataset back. Throughput counts decoded dataset bytes.
 
-use std::hint::black_box;
+use core::hint::black_box;
 
 use benchmark_util::{WorkloadAxis, benchmark_case_name, benchmark_entry_point};
 use criterion::{BatchSize, Criterion, Throughput};

@@ -5,7 +5,7 @@
 //! hdf5-pure — including a persisted (persist=true) file whose File Space Info
 //! message carries free-space-manager addresses.
 
-use std::ops::Range;
+use core::ops::Range;
 use std::path::Path;
 
 use hdf5_pure::AddressRange;
@@ -5271,7 +5271,7 @@ fn c_library_reads_our_file_after_an_append_reused_free_space(#[case] paged: boo
 
         let after_second = std::fs::metadata(&path).unwrap().len();
         // The file growth must be less than half the payload's byte length.
-        let payload_bytes = std::mem::size_of_val(&payload[..]) as u64;
+        let payload_bytes = core::mem::size_of_val(&payload[..]) as u64;
         assert!(
             after_second < after_first + payload_bytes / 2,
             "{label}: the second append should have reused the hole (was \

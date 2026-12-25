@@ -1,6 +1,6 @@
 //! Sorted free-space section maps, enumeration counts, and oracle errors.
 
-use std::collections::BTreeSet;
+use alloc::collections::BTreeSet;
 
 /// A sorted list of positive, disjoint sections within a base-relative allocation boundary.
 ///

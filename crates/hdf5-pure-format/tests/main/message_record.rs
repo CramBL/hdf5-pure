@@ -1,4 +1,4 @@
-use std::ops::Range;
+use core::ops::Range;
 
 use hdf5_pure_format::__private::write::{self, HeaderMessage, HeaderMessageRef};
 use hdf5_pure_format::__private::{

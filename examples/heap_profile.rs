@@ -20,6 +20,11 @@
 //! are the same, but its call stacks are full of the inlining that did not
 //! happen, so the profile reads as a list of iterator adapters.
 
+#![expect(
+    clippy::std_instead_of_core,
+    reason = "users copy the examples into programs that use `std`"
+)]
+
 use hdf5_pure::{File, FileBuilder, MaxExtent};
 
 #[global_allocator]

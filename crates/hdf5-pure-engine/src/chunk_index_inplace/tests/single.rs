@@ -908,7 +908,7 @@ fn single_chunk_planning_retains_one_logical_chunk(
     drop(warm);
     let chunk_bytes = usize::try_from(chunk).unwrap() * 4;
     let (control, positive) = allocation::measure(control_region, || {
-        std::hint::black_box(vec![0_u8; chunk_bytes])
+        core::hint::black_box(vec![0_u8; chunk_bytes])
     });
     assert!(positive.blocks > 0, "{positive}");
     assert!(

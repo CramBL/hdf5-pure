@@ -431,7 +431,7 @@ fn streamed_fixed_arrays_use_bounded_heap(
     let addresses = engine.context.address_map();
     let start = engine.image.len();
     let (control, positive) = allocation::measure(control_region, || {
-        std::hint::black_box(vec![0_u8; usize::try_from(length).unwrap()])
+        core::hint::black_box(vec![0_u8; usize::try_from(length).unwrap()])
     });
     assert!(positive.blocks > 0, "{positive}");
     assert!(positive.peak_bytes >= length, "{positive}");

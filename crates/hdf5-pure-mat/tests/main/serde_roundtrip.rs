@@ -3,7 +3,7 @@
 //! Checks the HDF5 layout written by the serializer and round-trip deserialization through
 //! `hdf5_pure_mat::from_bytes`.
 
-use std::fmt::Debug;
+use core::fmt::Debug;
 
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::Datatype;
@@ -321,7 +321,7 @@ fn option_none_is_rejected_under_the_error_policy() {
 /// fail at its only purpose.
 #[test]
 fn a_root_null_writes_the_same_empty_workspace_every_legitimate_route_does() {
-    use std::collections::BTreeMap;
+    use alloc::collections::BTreeMap;
 
     #[derive(Serialize)]
     struct Fieldless {}
@@ -1051,7 +1051,7 @@ fn bool_fields_are_logical_uint8() {
 // Full roundtrip: serialize then deserialize back, assert equality.
 // ---------------------------------------------------------------------------
 
-fn rt<T: Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug>(value: T) {
+fn rt<T: Serialize + serde::de::DeserializeOwned + PartialEq + core::fmt::Debug>(value: T) {
     let bytes = hdf5_pure_mat::to_bytes(&value).expect("serialize");
     let back: T = hdf5_pure_mat::from_bytes(&bytes).expect("deserialize");
     assert_eq!(back, value);
@@ -1322,7 +1322,7 @@ fn roundtrip_matrix_complex32_single_element() {
 /// dtype check and the roundtrip into a single serialization.
 fn assert_empty_complex_compound_roundtrip<T>(value: T)
 where
-    T: Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
+    T: Serialize + serde::de::DeserializeOwned + PartialEq + core::fmt::Debug,
 {
     let bytes = hdf5_pure_mat::to_bytes(&value).expect("serialize");
     let file = File::from_bytes(bytes.clone()).unwrap();

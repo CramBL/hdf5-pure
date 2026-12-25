@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
 
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_format::__private::OwnedLinkTarget;

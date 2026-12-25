@@ -1939,15 +1939,15 @@ mod tests {
     use alloc::boxed::Box;
     use alloc::format;
     use alloc::string::{String, ToString};
+    use alloc::sync::Arc;
     use alloc::vec;
     use alloc::vec::Vec;
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     use core::mem;
     use core::num::NonZeroUsize;
-    use std::sync::Arc;
+    use core::sync::atomic::AtomicUsize;
+    use core::sync::atomic::Ordering;
     use std::sync::Mutex;
-    use std::sync::atomic::AtomicUsize;
-    use std::sync::atomic::Ordering;
 
     use hdf5_pure_core::__private::ByteLength;
     use hdf5_pure_core::AttrValue;

@@ -1,6 +1,6 @@
 //! File-builder fixtures reopened through `hdf5-pure`'s reader.
 
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
 use std::path::Path;
 
 use hdf5_pure_core::{AttrValue, FileSpaceSettings};

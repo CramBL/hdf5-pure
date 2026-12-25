@@ -11,8 +11,8 @@
 //! sources, copy them, and verify every attribute (name + value) survives, in
 //! this crate's reader and libhdf5.
 
+use alloc::collections::BTreeMap;
 use hdf5_pure::{AttrValue, File, FileBuilder};
-use std::collections::BTreeMap;
 
 use test_util::fractal_heap;
 use test_util_hdf5::assertion;

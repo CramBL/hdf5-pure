@@ -1,8 +1,8 @@
 //! Native empty-dataset fixtures with an unallocated Extensible Array index.
 
 use core::num::NonZeroUsize;
+use core::ops::Range;
 use std::fs;
-use std::ops::Range;
 use std::path::Path;
 
 use hdf5_pure_core::__private::FileRegion;

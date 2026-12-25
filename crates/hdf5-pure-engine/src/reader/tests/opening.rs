@@ -1,3 +1,6 @@
+use alloc::sync::Arc;
+use core::sync::atomic::AtomicU64;
+use core::sync::atomic::Ordering;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use std::io;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
@@ -6,9 +9,6 @@ use std::io::Read;
 use std::io::Seek;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use std::path::Path;
-use std::sync::Arc;
-use std::sync::atomic::AtomicU64;
-use std::sync::atomic::Ordering;
 
 use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_core::DecodedRelativeAddress;

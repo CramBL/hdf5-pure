@@ -3,7 +3,8 @@
 //! `tests/data/matlab/NOTICE.md`). Expected values come from the generator
 //! `tests/data/generators/test_maps_gen.m` and the `test_containermap.py` oracle.
 
-use std::collections::{BTreeMap, HashMap};
+use alloc::collections::BTreeMap;
+use std::collections::HashMap;
 
 use serde::Deserialize;
 use test_util_hdf5::mat_file;

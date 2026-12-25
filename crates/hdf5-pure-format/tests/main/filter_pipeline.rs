@@ -1,5 +1,5 @@
+use alloc::collections::TryReserveError;
 use core::error::Error;
-use std::collections::TryReserveError;
 
 use hdf5_pure_format::__private::write::{self, HeaderMessage};
 use hdf5_pure_format::__private::{

@@ -95,7 +95,7 @@ fn read_and_locate_superblock(path: &Path) -> (Vec<u8>, usize) {
     let file = crate::read_file(path);
     // "Format Signature and Superblock" of the format specification, version 4.0, defines the
     // valid superblock offsets as 0, 512, and successive powers of two.
-    let at = std::iter::once(0)
+    let at = core::iter::once(0)
         .chain((0..).map(|doubling| 512usize << doubling))
         .take_while(|at| *at < file.len())
         .find(|at| {

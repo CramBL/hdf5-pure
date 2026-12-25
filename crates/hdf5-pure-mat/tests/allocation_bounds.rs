@@ -4,7 +4,9 @@
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 
-use std::collections::BTreeMap;
+extern crate alloc;
+
+use alloc::collections::BTreeMap;
 
 use hdf5_pure_mat::{Complex64, Matrix, Options, complex};
 use rstest::rstest;

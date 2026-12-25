@@ -20,7 +20,7 @@ use test_util_hdf5::dense_attr;
 /// it. Which one it picks is a datatype question and not what these tests are
 /// about; the content is.
 #[track_caller]
-fn text<'a>(attrs: &'a std::collections::BTreeMap<String, AttrValue>, name: &str) -> &'a str {
+fn text<'a>(attrs: &'a alloc::collections::BTreeMap<String, AttrValue>, name: &str) -> &'a str {
     match attrs.get(name) {
         Some(AttrValue::AsciiString(s) | AttrValue::String(s)) => s,
         other => panic!("expected string attribute {name:?}, got {other:?}"),

@@ -102,7 +102,7 @@ pub(crate) fn group_with_messages(
     links: &[(&str, u64)],
     messages: &[Message],
 ) -> u64 {
-    let names: Vec<_> = std::iter::once("")
+    let names: Vec<_> = core::iter::once("")
         .chain(links.iter().map(|(name, _)| *name))
         .collect();
     let mut segment = Segment::of_names(0, &names);
@@ -330,7 +330,7 @@ mod tests {
         assert_eq!(leaves, expected_leaves);
         let names = Segment::of_names(
             0,
-            &std::iter::once("")
+            &core::iter::once("")
                 .chain(names.iter().map(String::as_str))
                 .collect::<Vec<_>>(),
         );

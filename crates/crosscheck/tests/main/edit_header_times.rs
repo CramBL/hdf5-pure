@@ -3,7 +3,7 @@
 //!
 //! Fixtures are created and inspected through libhdf5.
 
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -125,7 +125,7 @@ fn an_in_place_edit_keeps_a_headers_times_and_phase_change_thresholds() {
     // one" and "the edit left that one alone" to be different claims. One second
     // of wall clock buys both; there is no other way to age a time the C library
     // stamps itself.
-    std::thread::sleep(std::time::Duration::from_millis(1100));
+    std::thread::sleep(core::time::Duration::from_millis(1100));
     let edit_started = now_secs();
 
     {
@@ -236,7 +236,7 @@ fn attribute_lifecycles_preserve_timestamps_through_repack() {
                 } else {
                     pure.dataset(object).unwrap().attrs().unwrap()
                 };
-                let expected: BTreeMap<_, _> = std::iter::once(("kept".into(), AttrValue::I32(1)))
+                let expected: BTreeMap<_, _> = core::iter::once(("kept".into(), AttrValue::I32(1)))
                     .chain((1..count).map(|index| {
                         (
                             format!("value{index:03}"),

@@ -1,4 +1,4 @@
-use std::num::NonZeroU32;
+use core::num::NonZeroU32;
 use std::path::Path;
 
 use hdf5_pure::{

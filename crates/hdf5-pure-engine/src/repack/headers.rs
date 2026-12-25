@@ -194,7 +194,7 @@ mod tests {
             payload * retained.max(1) + entries * mem::size_of::<Entry>() - shortfall
         };
         let (control, positive) =
-            allocation::measure(control_region, || std::hint::black_box(vec![0_u8; 1024]));
+            allocation::measure(control_region, || core::hint::black_box(vec![0_u8; 1024]));
         assert!(positive.blocks > 0, "{positive}");
         assert!(positive.peak_bytes >= 1024, "{positive}");
         drop(control);

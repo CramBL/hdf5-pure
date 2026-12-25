@@ -14,6 +14,12 @@
 //! % Then run the commands printed by the example.
 //! ```
 
+#![expect(
+    clippy::std_instead_of_alloc,
+    clippy::std_instead_of_core,
+    reason = "users copy the examples into programs that use `std`"
+)]
+
 use std::path::{Path, PathBuf};
 
 use hdf5_pure_engine::LibVer;

@@ -167,7 +167,7 @@ pub fn raw_manager_eight(
     list_address: u64,
     sections: &[(u64, u64)],
 ) -> (Vec<u8>, Vec<u8>) {
-    use std::collections::BTreeMap;
+    use alloc::collections::BTreeMap;
 
     /// The file client's simple section class, `H5MF_FSPACE_SECT_SIMPLE` in `H5MFpkg.h`,
     /// HDF5 2.2.0.

@@ -30,7 +30,8 @@ fn finite_appends_skip_unrelated_groups_before_and_after_commit(
     #[case] groups: usize,
     #[values(FiniteChunkIndex::Fixed, FiniteChunkIndex::Single)] index: FiniteChunkIndex,
 ) {
-    use std::sync::{Arc, Mutex};
+    use alloc::sync::Arc;
+    use std::sync::Mutex;
 
     use hdf5_pure_core::__private::FileRange;
 
@@ -67,7 +68,7 @@ fn finite_appends_skip_unrelated_groups_before_and_after_commit(
         let mut dataset = file.dataset(name).unwrap();
         reads.lock().unwrap().clear();
         dataset.append(&[value]).unwrap();
-        let observed = std::mem::take(&mut *reads.lock().unwrap());
+        let observed = core::mem::take(&mut *reads.lock().unwrap());
         observed.iter().any(|read| read.overlaps(witness))
     };
     assert!(!append("d", 1));

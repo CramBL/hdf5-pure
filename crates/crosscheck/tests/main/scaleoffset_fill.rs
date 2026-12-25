@@ -2,7 +2,7 @@
 //! Crosschecks scale-offset fill parameters, decoded values, and encoded chunks against libhdf5.
 
 #[cfg(target_endian = "little")]
-use std::fmt::Debug;
+use core::fmt::Debug;
 
 #[cfg(target_endian = "little")]
 use hdf5_pure::FillTime;
@@ -393,7 +393,7 @@ fn c_create_typed<T: libhdf5::H5Type + Copy>(
 /// case twenty times.
 fn assert_one_byte_identical_chunk<T, A>(mode: ScaleOffset, values: &[T], append: A)
 where
-    T: libhdf5::H5Type + Copy + PartialEq + std::fmt::Debug,
+    T: libhdf5::H5Type + Copy + PartialEq + core::fmt::Debug,
     A: Fn(&std::path::Path, &[T]),
 {
     let dir = tempfile::tempdir().unwrap();
@@ -429,7 +429,7 @@ fn assert_byte_identical_encoding<T, A>(
     values_for: impl Fn(u64) -> Vec<T>,
     append: A,
 ) where
-    T: libhdf5::H5Type + Copy + PartialEq + std::fmt::Debug,
+    T: libhdf5::H5Type + Copy + PartialEq + core::fmt::Debug,
     A: Fn(&std::path::Path, &[T]),
 {
     for span in 1..=20u64 {

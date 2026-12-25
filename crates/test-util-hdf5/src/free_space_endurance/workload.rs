@@ -1,7 +1,7 @@
 //! Small-file free-space endurance workload driver and survivor checks.
 
-use std::collections::BTreeMap;
-use std::fmt::{self, Debug, Display, Formatter};
+use alloc::collections::BTreeMap;
+use core::fmt::{self, Debug, Display, Formatter};
 use std::fs;
 use std::path::Path;
 

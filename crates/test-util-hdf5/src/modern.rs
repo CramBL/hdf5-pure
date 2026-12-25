@@ -23,7 +23,7 @@
 use std::path::Path;
 
 #[cfg(feature = "libhdf5")]
-use std::fmt::Debug;
+use core::fmt::Debug;
 
 #[cfg(feature = "libhdf5")]
 use libhdf5::Dataset;

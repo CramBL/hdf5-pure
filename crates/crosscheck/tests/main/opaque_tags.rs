@@ -2,9 +2,9 @@
 
 #![cfg(feature = "libhdf5")]
 
+use alloc::ffi::CString;
+use core::ffi::CStr;
 use core::num::NonZeroU32;
-use std::ffi::CStr;
-use std::ffi::CString;
 use std::path::Path;
 
 use hdf5_pure::ArrayType;

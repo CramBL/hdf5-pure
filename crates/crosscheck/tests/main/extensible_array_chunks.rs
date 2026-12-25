@@ -1,7 +1,7 @@
 #![cfg(feature = "__libhdf5-1.10")]
 //! The Extensible Array chunk index of the files libhdf5 writes, read back by hdf5-pure.
 
-use std::ops::Range;
+use core::ops::Range;
 use std::path::Path;
 
 use hdf5_pure::ChunkIndex;

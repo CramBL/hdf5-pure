@@ -3,7 +3,7 @@
 //! Offsets are absolute byte positions. Each byte slice contains a complete file image,
 //! including any userblock.
 
-use std::collections::BTreeSet;
+use alloc::collections::BTreeSet;
 
 use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::AddressRange;
@@ -169,7 +169,7 @@ pub fn header_extents(
         )
         .unwrap(),
     ];
-    let mut regions = std::iter::once(at + prefix.consumed()..chunk0_end).collect::<Vec<_>>();
+    let mut regions = core::iter::once(at + prefix.consumed()..chunk0_end).collect::<Vec<_>>();
     let mut seen = BTreeSet::from([address]);
     while let Some(region) = regions.pop() {
         let records = &bytes[region];

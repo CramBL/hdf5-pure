@@ -1,6 +1,6 @@
 //! Deterministic inputs and filter cases for creation and pipeline measurements.
 
-use std::num::NonZeroU32;
+use core::num::NonZeroU32;
 
 use crate::values::Xorshift32;
 

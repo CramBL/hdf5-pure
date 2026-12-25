@@ -1,5 +1,5 @@
+use core::fmt::Debug;
 use core::num::NonZeroU32;
-use std::fmt::Debug;
 use std::path::Path;
 
 use hdf5_pure::{

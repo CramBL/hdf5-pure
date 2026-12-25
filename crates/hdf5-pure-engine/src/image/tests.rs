@@ -1,4 +1,4 @@
-use std::error::Error as StdError;
+use core::error::Error as StdError;
 use std::fs;
 use std::io::Error as IoError;
 use std::io::ErrorKind;

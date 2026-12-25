@@ -5,8 +5,8 @@
 //! from parsed standard metadata and inspect stored EA pointers before final dataspace growth.
 //! Native crosschecks compare normalized free ranges and chunk records with libhdf5.
 
+use core::cell::Cell;
 use core::num::NonZeroU64;
-use std::cell::Cell;
 use std::fs;
 use std::path::Path;
 

@@ -149,7 +149,7 @@ fn clear_status_flags_recovers_a_stale_flag() {
     let file = File::open_swmr_writer(&path).unwrap();
     // Drop never runs, so the flag is left set.
     #[expect(clippy::mem_forget, reason = "the test models a writer that crashed")]
-    std::mem::forget(file);
+    core::mem::forget(file);
     assert_eq!(superblock::consistency_flags(&path), SWMR_WRITE_FLAGS);
 
     File::clear_status_flags(&path).unwrap();

@@ -159,7 +159,7 @@ fn ea_stats(bytes: &[u8], at: usize) -> [u64; 6] {
     ExtensibleArrayHeader::parse_at(bytes, at, FormatWidths::from_sizes(8, 8).unwrap()).unwrap();
     let fields = ExtensibleArrayStats::fields_range(LengthWidth::Eight);
     let start = at + usize::try_from(fields.start).unwrap();
-    std::array::from_fn(|field| {
+    core::array::from_fn(|field| {
         let offset = start + field * 8;
         u64::from_le_bytes(bytes[offset..offset + 8].try_into().unwrap())
     })

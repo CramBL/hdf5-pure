@@ -1,7 +1,7 @@
 //! libhdf5 fixtures that track creation order.
 
 #[cfg(feature = "__libhdf5-1.10")]
-use std::ffi::CString;
+use alloc::ffi::CString;
 use std::path::Path;
 
 #[cfg(feature = "__libhdf5-1.10")]

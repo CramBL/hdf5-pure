@@ -1,6 +1,6 @@
 //! Deterministic value sequences for tests and benchmarks.
 
-use std::num::{NonZeroU32, NonZeroU64};
+use core::num::{NonZeroU32, NonZeroU64};
 
 /// 2^64 divided by the golden ratio, a conventional seed with well-spread bits.
 pub const GOLDEN_RATIO_SEED: NonZeroU64 = NonZeroU64::new(0x9e37_79b9_7f4a_7c15).unwrap();
