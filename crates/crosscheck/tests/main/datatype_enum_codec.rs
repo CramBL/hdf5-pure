@@ -13,7 +13,6 @@ use hdf5_pure_format::__private::{AccessMode, DatatypeMessage, DatatypeVersion, 
 use libhdf5::Datatype as NativeDatatype;
 use libhdf5::datatype::{ByteOrder, EncodedEnumVariant};
 use libhdf5::file::LibraryVersion;
-use libhdf5::globals;
 use libhdf5_sys::h5i::hid_t;
 use libhdf5_sys::h5t;
 use rstest::rstest;
@@ -198,14 +197,17 @@ enum Shape {
 
 impl Shape {
     fn native(self, big_endian: bool, name: &[u8]) -> NativeDatatype {
-        libhdf5::sync::sync(|| {
-            let base = if big_endian {
-                *globals::H5T_STD_I16BE
+        let base = NativeDatatype::from_type::<i16>()
+            .unwrap()
+            .with_byte_order(if big_endian {
+                ByteOrder::BigEndian
             } else {
-                *globals::H5T_STD_I16LE
-            };
-            // SAFETY: The predefined integer parent is live and the call creates a new ID.
-            let enumeration = owned(unsafe { h5t::H5Tenum_create(base) });
+                ByteOrder::LittleEndian
+            })
+            .unwrap();
+        let enumeration = libhdf5::sync::sync(|| {
+            // SAFETY: The integer parent is live and the call creates a new ID.
+            let enumeration = owned(unsafe { h5t::H5Tenum_create(base.id()) });
             let negative = CString::new("negative").unwrap();
             let positive = CString::new(name).unwrap();
             let negative_value = value(-3, big_endian);
@@ -232,20 +234,18 @@ impl Shape {
                 },
                 0,
             );
-            match self {
-                Self::Array => {
-                    let dimensions = [2];
-                    // SAFETY: The parent is live. The dimension array has one entry for the
-                    // declared rank.
-                    owned(unsafe {
-                        h5t::H5Tarray_create2(enumeration.id(), 1, dimensions.as_ptr())
-                    })
-                }
-                Self::Direct => enumeration,
-                // SAFETY: The parent is live and the call creates a new ID.
-                Self::Sequence => owned(unsafe { h5t::H5Tvlen_create(enumeration.id()) }),
-            }
-        })
+            enumeration
+        });
+        match self {
+            Self::Array => libhdf5::sync::sync(|| {
+                let dimensions = [2];
+                // SAFETY: The parent is live. The dimension array has one entry for the
+                // declared rank.
+                owned(unsafe { h5t::H5Tarray_create2(enumeration.id(), 1, dimensions.as_ptr()) })
+            }),
+            Self::Direct => enumeration,
+            Self::Sequence => NativeDatatype::vlen(&enumeration).unwrap(),
+        }
     }
 
     fn semantic(self, big_endian: bool, name: &[u8]) -> Datatype {

@@ -17,6 +17,7 @@ use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::read;
 use hdf5_pure_format::__private::{DatatypeMessage, DatatypeProperties, OffsetWidth};
 use libhdf5::Datatype as NativeDatatype;
+use libhdf5::datatype::{BitfieldLayout, ByteOrder, StringPadding as NativeStringPadding};
 use libhdf5::file::LibraryVersion;
 use libhdf5::globals;
 use libhdf5::types::CompoundField;
@@ -25,7 +26,6 @@ use libhdf5::types::FloatSize;
 use libhdf5::types::TypeDescriptor;
 use libhdf5_sys::h5i::hid_t;
 use libhdf5_sys::h5t;
-use libhdf5_sys::h5t::{H5T_class_t, H5T_cset_t, H5T_str_t};
 use rstest::rstest;
 use test_util::datatype::leaf::Version;
 use test_util::datatype::{self, Class};
@@ -246,55 +246,47 @@ enum Leaf {
 
 impl Leaf {
     fn native(self) -> NativeDatatype {
-        libhdf5::sync::sync(|| {
-            let id = match self {
-                // SAFETY: Each predefined datatype ID is live, and copying transfers a new ID.
-                Self::Integer => unsafe { h5t::H5Tcopy(*globals::H5T_STD_I16BE) },
+        match self {
+            Self::Integer => NativeDatatype::from_type::<i16>()
+                .unwrap()
+                .with_byte_order(ByteOrder::BigEndian)
+                .unwrap(),
+            Self::Float => NativeDatatype::from_type::<f64>()
+                .unwrap()
+                .with_byte_order(ByteOrder::BigEndian)
+                .unwrap(),
+            Self::Vax => NativeDatatype::vax_f64().unwrap(),
+            Self::Time => libhdf5::sync::sync(|| {
                 // SAFETY: The predefined datatype is live and H5Tcopy returns a new owned ID.
-                Self::Float => unsafe { h5t::H5Tcopy(*globals::H5T_IEEE_F64BE) },
-                // SAFETY: The predefined VAX datatype is live and H5Tcopy returns a new owned ID.
-                Self::Vax => unsafe { h5t::H5Tcopy(*globals::H5T_VAX_F64) },
-                // SAFETY: The predefined datatype is live and H5Tcopy returns a new owned ID.
-                Self::Time => unsafe { h5t::H5Tcopy(*globals::H5T_UNIX_D32BE) },
-                // SAFETY: The predefined datatype is live and H5Tcopy returns a new owned ID.
-                Self::String => unsafe { h5t::H5Tcopy(*globals::H5T_C_S1) },
-                // SAFETY: The predefined datatype is live and H5Tcopy returns a new owned ID.
-                Self::Bitfield => unsafe { h5t::H5Tcopy(*globals::H5T_STD_B32BE) },
-                // SAFETY: Opaque is a defined pointer-free class and three is a positive size.
-                Self::Opaque(_) => unsafe { h5t::H5Tcreate(H5T_class_t::H5T_OPAQUE, 3) },
-            };
-            let datatype = owned(id);
-            match self {
-                Self::String => {
-                    assert_eq!(
-                        // SAFETY: The lock is held, and `datatype` is a live handle.
-                        unsafe { h5t::H5Tset_size(datatype.id(), 7) },
-                        0
-                    );
-                    assert_eq!(
-                        // SAFETY: The lock is held, and `datatype` is a live handle.
-                        unsafe { h5t::H5Tset_cset(datatype.id(), H5T_cset_t::H5T_CSET_UTF8) },
-                        0
-                    );
-                    assert_eq!(
-                        // SAFETY: The lock is held, and `datatype` is a live handle.
-                        unsafe { h5t::H5Tset_strpad(datatype.id(), H5T_str_t::H5T_STR_SPACEPAD) },
-                        0
-                    );
-                }
-                Self::Opaque(tag) => {
-                    let tag = CString::new(tag.bytes()).unwrap();
+                owned(unsafe { h5t::H5Tcopy(*globals::H5T_UNIX_D32BE) })
+            }),
+            Self::String => NativeDatatype::from_descriptor(&TypeDescriptor::FixedUnicode(7))
+                .unwrap()
+                .with_string_padding(NativeStringPadding::SpacePadded)
+                .unwrap(),
+            Self::Bitfield => NativeDatatype::from_bitfield_layout(
+                &BitfieldLayout::builder()
+                    .size(4)
+                    .byte_order(ByteOrder::BigEndian)
+                    .bit_precision(32)
+                    .build()
+                    .unwrap(),
+            )
+            .unwrap(),
+            Self::Opaque(tag) => {
+                let datatype = NativeDatatype::opaque(3).unwrap();
+                let tag = CString::new(tag.bytes()).unwrap();
+                libhdf5::sync::sync(|| {
                     assert_eq!(
                         // SAFETY: The opaque type is live. The tag owns terminated bytes
                         // for this synchronous call.
                         unsafe { h5t::H5Tset_tag(datatype.id(), tag.as_ptr()) },
                         0
                     );
-                }
-                Self::Integer | Self::Float | Self::Vax | Self::Time | Self::Bitfield => {}
+                });
+                datatype
             }
-            datatype
-        })
+        }
     }
 
     fn class(self) -> u8 {
