@@ -1,7 +1,7 @@
 //! Dataset requests, backend preparation, and deferred element references.
 
 use alloc::vec::Vec;
-use core::num::NonZeroUsize;
+use core::num::{NonZeroU64, NonZeroUsize};
 
 use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::DataspaceType;
@@ -132,7 +132,7 @@ impl PreparedDataset {
         } else {
             shape
                 .iter()
-                .try_fold(u64::from(width.get()), |size, &dimension| {
+                .try_fold(NonZeroU64::from(width).get(), |size, &dimension| {
                     size.checked_mul(dimension)
                         .ok_or(FormatError::DatasetSizeOverflow { size, dimension })
                 })?

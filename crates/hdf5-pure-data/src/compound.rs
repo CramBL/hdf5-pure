@@ -3,7 +3,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 use core::mem;
-use core::num::{NonZeroU32, NonZeroUsize};
+use core::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 
 use hdf5_pure_core::{
     CompoundMember, CompoundType, Datatype, DatatypeByteOrder, DatatypeMemberName, FixedPointType,
@@ -25,7 +25,7 @@ pub fn encode_compound_slice<T: H5Compound>(
     let element_size = compound.size().get().to_usize()?;
     let total_bytes = values.len().checked_mul(element_size).ok_or_else(|| {
         FormatError::ValueTooLargeForPlatform {
-            value: (values.len() as u64).saturating_mul(u64::from(compound.size().get())),
+            value: (values.len() as u64).saturating_mul(NonZeroU64::from(compound.size()).get()),
             target: "usize",
         }
     })?;

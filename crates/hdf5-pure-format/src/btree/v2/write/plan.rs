@@ -1,5 +1,5 @@
 use alloc::vec::Vec;
-use core::num::NonZeroU16;
+use core::num::{NonZeroU16, NonZeroU64, NonZeroUsize};
 
 use crate::btree::v2::BTreeV2NodeInfo;
 use crate::btree::v2::node::NODE_CHECKSUM_LEN;
@@ -58,7 +58,7 @@ impl PlannedNode {
     ) -> Option<usize> {
         self.records
             .len()
-            .checked_mul(usize::from(record_size.get()))?
+            .checked_mul(NonZeroUsize::from(record_size).get())?
             .checked_add(self.children.len().checked_mul(pointer_width)?)?
             .checked_add(NODE_PREFIX_LEN)?
             .checked_add(NODE_CHECKSUM_LEN)
@@ -254,7 +254,7 @@ impl BTreeV2Plan {
     ) -> Result<CheckedRecords<'a>, FormatError> {
         let expected = self
             .total_records
-            .checked_mul(u64::from(self.record_size.get()))
+            .checked_mul(NonZeroU64::from(self.record_size).get())
             .ok_or_else(|| {
                 FormatError::Internal("planned record buffer length exceeds u64".into())
             })?;

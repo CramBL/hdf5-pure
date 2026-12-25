@@ -157,6 +157,7 @@ imprecise_flops = "warn"
 invalid_upcast_comparisons = "warn"
 large_digit_groups = "warn"
 manual_is_power_of_two = "warn"
+non_zero_suggestions = "warn"
 precedence_bits = "warn"
 suspicious_xor_used_as_pow = "warn"
 
@@ -255,8 +256,6 @@ unwrap_in_result = "allow"
 panic = "allow"
 # TODO: the `.ok()` rule.
 let_underscore_must_use = "allow"
-# TODO
-non_zero_suggestions = "allow"
 
 # Lint attributes.
 # TODO: each attribute becomes an `expect` with a reason, or goes.

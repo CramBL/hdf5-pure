@@ -1,5 +1,6 @@
 use core::cmp::Ordering;
 use core::num::NonZeroU8;
+use core::num::NonZeroU64;
 use core::num::NonZeroUsize;
 use core::ops::Range;
 
@@ -214,7 +215,7 @@ impl FixedArrayPageRef {
             self.encoding.require_record_fits(record)?;
         }
         let slots = self.slots()?;
-        let stride = u64::from(self.encoding.stride().get());
+        let stride = NonZeroU64::from(self.encoding.stride()).get();
         let empty = write::ChunkElement::new(self.encoding, ChunkElement::Unallocated)?;
         let mut checksum = JenkinsLookup3::new(self.checksummed_range()?.length());
         emit::emit_repeated(
@@ -328,7 +329,10 @@ impl FixedArrayPageRef {
             return Ok(None);
         }
         let entries = (slots.end - first).min(maximum.get().to_u64());
-        let offset = geometry::product(first - first_slot, u64::from(encoding.stride().get()))?;
+        let offset = geometry::product(
+            first - first_slot,
+            NonZeroU64::from(encoding.stride()).get(),
+        )?;
         Ok(Some(FixedArrayEntryWindow::new(
             range.start().checked_add(offset)?,
             first,
@@ -353,7 +357,7 @@ impl FixedArrayPageRef {
             .length()
             .checked_sub(CHECKSUM_LEN)
             .ok_or(FormatError::InvalidFixedArrayGeometry)?;
-        let entries = body / u64::from(encoding.stride().get());
+        let entries = body / NonZeroU64::from(encoding.stride()).get();
         Ok(first_slot..geometry::sum([first_slot, entries])?)
     }
 }
@@ -585,7 +589,7 @@ impl PagedBlock {
         geometry::sum([
             geometry::product(
                 entries,
-                u64::from(self.block.geometry().encoding().stride().get()),
+                NonZeroU64::from(self.block.geometry().encoding().stride()).get(),
             )?,
             CHECKSUM_LEN,
         ])

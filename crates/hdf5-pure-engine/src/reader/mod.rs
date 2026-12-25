@@ -6378,7 +6378,7 @@ impl Dataset {
                 Ok(state.datatype(messages)?.element_size_at(width)?)
             })?
         };
-        Ok(u64::from(size.get()))
+        Ok(NonZeroU64::from(size).get())
     }
 
     /// Returns the dataset's fill time policy.

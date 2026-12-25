@@ -12,7 +12,7 @@ extern crate alloc;
 #[cfg(not(feature = "std"))]
 use alloc::{format, vec, vec::Vec};
 
-use core::num::NonZeroU16;
+use core::num::{NonZeroU16, NonZeroU64, NonZeroUsize};
 
 use hdf5_pure_core::{FormatError, ZfpRate};
 
@@ -111,7 +111,7 @@ impl ResolvedZfpSettings {
             .ok_or(Error::ZfpSizeOverflow)?;
         let bits = dims
             .checked_block_count()?
-            .checked_mul(usize::from(maxbits.get()))
+            .checked_mul(NonZeroUsize::from(maxbits).get())
             .ok_or(Error::ZfpSizeOverflow)?;
         Ok(Self {
             dims,
@@ -145,7 +145,7 @@ impl ResolvedZfpSettings {
             encoded_bytes: _,
             decoded_bytes: _,
         } = self;
-        let maxbits = u64::from(maxbits.get());
+        let maxbits = NonZeroU64::from(maxbits).get();
         // Encode header bits into a buffer.
         let mut w = BitWriter::new();
         w.write(8, u64::from(b'z'));
@@ -226,7 +226,11 @@ impl ResolvedZfpSettings {
                 self.decoded_bytes,
             )));
         }
-        reject_short_float_header(data, usize::from(self.maxbits.get()), self.element_type)?;
+        reject_short_float_header(
+            data,
+            NonZeroUsize::from(self.maxbits).get(),
+            self.element_type,
+        )?;
         match self.element_type {
             ZfpElementType::F32 => codec_f32::compress(data, self),
             ZfpElementType::F64 => codec_f64::compress(data, self),
@@ -1926,7 +1930,7 @@ macro_rules! impl_codec {
                     encoded_bytes: _,
                     decoded_bytes: _,
                 } = settings;
-                let maxbits = usize::from(maxbits.get());
+                let maxbits = NonZeroUsize::from(maxbits).get();
                 match dims {
                     ZfpChunkDims::One([nx]) => compress_1d(data, nx, maxbits),
                     ZfpChunkDims::Two([ny, nx]) => compress_2d(data, ny, nx, maxbits),
@@ -1948,7 +1952,7 @@ macro_rules! impl_codec {
                     encoded_bytes: _,
                     decoded_bytes: _,
                 } = settings;
-                let maxbits = usize::from(maxbits.get());
+                let maxbits = NonZeroUsize::from(maxbits).get();
                 match dims {
                     ZfpChunkDims::One([nx]) => decompress_1d(compressed, nx, maxbits),
                     ZfpChunkDims::Two([ny, nx]) => decompress_2d(compressed, ny, nx, maxbits),

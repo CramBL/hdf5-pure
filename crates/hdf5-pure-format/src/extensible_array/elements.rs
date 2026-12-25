@@ -1,3 +1,5 @@
+use core::num::NonZeroUsize;
+
 use super::block::Owner;
 use crate::chunk_record::{ChunkElementEncoding, ChunkRecord};
 use crate::convert::Narrow as _;
@@ -21,7 +23,7 @@ impl<'a> ExtensibleArrayElements<'a> {
             .saturating_sub(first_slot)
             .to_usize()
             .ok()
-            .and_then(|count| count.checked_mul(usize::from(encoding.stride().get())))
+            .and_then(|count| count.checked_mul(NonZeroUsize::from(encoding.stride()).get()))
             .map_or(bytes.len(), |len| len.min(bytes.len()));
         // `len` is at most `bytes.len()`, so the split is inside `bytes`.
         let (bytes, _at_or_past_max_index_set) = bytes.split_at(len);

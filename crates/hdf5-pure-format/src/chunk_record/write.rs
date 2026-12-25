@@ -1,6 +1,6 @@
 //! Checked encoder for Fixed Array and Extensible Array chunk elements.
 
-use core::num::NonZeroU8;
+use core::num::{NonZeroU8, NonZeroUsize};
 
 use super::element::{self, ChunkElementEncoding, MAX_ELEMENT_LEN};
 use crate::bytes::UnexpectedEof;
@@ -38,7 +38,7 @@ impl ChunkElement {
             length: encoding.stride(),
         };
         encoding.write_checked_element(
-            &mut encoded.bytes[..usize::from(encoding.stride().get())],
+            &mut encoded.bytes[..NonZeroUsize::from(encoding.stride()).get()],
             element,
         );
         Ok(encoded)
@@ -55,7 +55,7 @@ impl Encode for ChunkElement {
     type Error = UnexpectedEof;
 
     fn encoded_len(&self) -> usize {
-        usize::from(self.length.get())
+        NonZeroUsize::from(self.length).get()
     }
 
     fn encode_into(&self, output: &mut [u8]) -> Result<usize, Self::Error> {

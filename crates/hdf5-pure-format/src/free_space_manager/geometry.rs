@@ -192,9 +192,10 @@ impl SectionFields {
     /// Returns the widths of the fields of the section list [`super::serialize_free_space_manager`]
     /// writes at `widths` for a manager of `sections` sections.
     fn written(widths: FormatWidths, sections: u64) -> Self {
+        let max_section_size = written_max_section_size(widths.lengths).get();
         Self {
             count: enc_size(sections),
-            size: enc_size(written_max_section_size(widths.lengths).get()),
+            size: enc_size(max_section_size),
             offset: AddressSpaceBits::written(widths.offsets).offset_width(),
         }
     }

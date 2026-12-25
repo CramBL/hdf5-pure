@@ -4,7 +4,7 @@
 
 use alloc::ffi::CString;
 use core::ffi::CStr;
-use core::num::NonZeroU32;
+use core::num::{NonZeroU32, NonZeroU64};
 use std::path::Path;
 
 use hdf5_pure::ArrayType;
@@ -395,7 +395,7 @@ fn observe_pure(
     );
     assert_eq!(
         dataset.element_size().unwrap(),
-        u64::from(expected.fixed_size().unwrap().get())
+        NonZeroU64::from(expected.fixed_size().unwrap()).get()
     );
     assert_eq!(dataset.read_raw().unwrap(), shape.values());
     if attribute {

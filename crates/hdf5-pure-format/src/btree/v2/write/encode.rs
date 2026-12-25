@@ -1,6 +1,6 @@
 use alloc::vec;
 use alloc::vec::Vec;
-use core::num::NonZeroU16;
+use core::num::{NonZeroU16, NonZeroUsize};
 
 use crate::address::RelativeAddress;
 use crate::btree::v2;
@@ -180,7 +180,7 @@ impl Encode for BTreeV2NodeEncoding<'_> {
             .ok_or_else(|| UnexpectedEof::new(required, available))?;
         let plan = self.encoding.plan();
         let node = &plan.nodes()[self.index];
-        let record_size = usize::from(plan.record_size().get());
+        let record_size = NonZeroUsize::from(plan.record_size()).get();
         let used_len = {
             let mut writer = SliceWriter::new(node_buf);
             writer.write_bytes(if node.depth() == 0 {

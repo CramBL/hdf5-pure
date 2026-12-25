@@ -1,3 +1,5 @@
+use core::num::NonZeroU64;
+
 use super::data_block;
 use super::framing::CHECKSUM_LEN;
 use crate::chunk_record::ChunkElementEncoding;
@@ -59,7 +61,7 @@ impl Geometry {
             page_bits: _,
             paging,
         } = *self;
-        let elements = product(entries, u64::from(encoding.stride().get()))?;
+        let elements = product(entries, NonZeroU64::from(encoding.stride()).get())?;
         match paging {
             Some(paging) => sum([
                 paging.pages_offset(encoding.offsets())?,
