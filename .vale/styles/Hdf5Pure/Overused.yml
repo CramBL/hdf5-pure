@@ -10,7 +10,7 @@ level: error
 ignorecase: true
 nonword: true
 exceptions:
-  - 'hyphen(?:,?\s+(?:and\s+)?|/)underscores?'
+  - 'hyphens?(?:,?\s+(?:and\s+)?|/)underscores?'
   - 'underscores?,\s+and'
   - 'letter\s+or\s+underscore'
   - 'digits,\s+or\s+underscores'
