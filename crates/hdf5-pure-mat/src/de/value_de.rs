@@ -5,6 +5,7 @@
 //! and strips internal table metadata when deserializing a MATLAB table into a plain struct or
 //! map.
 
+use alloc::borrow::Cow;
 use alloc::collections::VecDeque;
 use alloc::format;
 use alloc::string::String;
@@ -921,7 +922,8 @@ impl<'de> MapAccess<'de> for StructMap {
         match self.fields.pop_front() {
             Some((k, v)) => {
                 self.pending_value = Some(v);
-                seed.deserialize(StringDeserializer(k)).map(Some)
+                seed.deserialize(StringDeserializer(Cow::Owned(k)))
+                    .map(Some)
             }
             None => Ok(None),
         }
@@ -939,13 +941,16 @@ impl<'de> MapAccess<'de> for StructMap {
     }
 }
 
-struct StringDeserializer(String);
+struct StringDeserializer(Cow<'static, str>);
 
 impl<'de> Deserializer<'de> for StringDeserializer {
     type Error = MatError;
 
     fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, MatError> {
-        visitor.visit_string(self.0)
+        match self.0 {
+            Cow::Borrowed(s) => visitor.visit_str(s),
+            Cow::Owned(s) => visitor.visit_string(s),
+        }
     }
 
     forward_to_deserialize_any! {
@@ -1001,7 +1006,7 @@ impl<'de> MapAccess<'de> for MatrixStructMap {
             }
         };
         self.state = next_state;
-        seed.deserialize(StringDeserializer(String::from(key)))
+        seed.deserialize(StringDeserializer(Cow::Borrowed(key)))
             .map(Some)
     }
 
@@ -1093,7 +1098,7 @@ impl<'de> MapAccess<'de> for ComplexStructMap {
             }
         };
         self.state = next;
-        seed.deserialize(StringDeserializer(String::from(key)))
+        seed.deserialize(StringDeserializer(Cow::Borrowed(key)))
             .map(Some)
     }
 
@@ -1147,7 +1152,7 @@ impl<'de> EnumAccess<'de> for UnitVariantAccess {
         seed: V,
     ) -> Result<(V::Value, UnitVariantOnly), MatError> {
         let value = match self {
-            Self::Name(s) => seed.deserialize(StringDeserializer(s))?,
+            Self::Name(s) => seed.deserialize(StringDeserializer(Cow::Owned(s)))?,
             Self::Index(i) => seed.deserialize(VariantIndexDe(i))?,
         };
         Ok((value, UnitVariantOnly))
