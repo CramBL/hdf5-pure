@@ -139,6 +139,7 @@ allow_attributes = "warn"
 allow_attributes_without_reason = "warn"
 
 # unsafe.
+multiple_unsafe_ops_per_block = "warn"
 undocumented_unsafe_blocks = "warn"
 unnecessary_safety_comment = "warn"
 unnecessary_safety_doc = "warn"
@@ -263,10 +264,6 @@ expect_used = "allow"
 unwrap_in_result = "allow"
 # TODO
 panic = "allow"
-
-# unsafe.
-# TODO
-multiple_unsafe_ops_per_block = "allow"
 
 # Casts. A widening is `From`, a narrowing is `TryFrom`, and `as` is left for
 # the cast whose loss is the point, marked as such.

@@ -56,20 +56,27 @@ fn reads_c_variable_length_string_metadata(
         H5T_order_t::H5T_ORDER_LE
     };
     libhdf5::sync::sync(|| {
-        // SAFETY: The lock serializes access and `datatype` owns a live transient string type.
-        // Both padding and byte order are defined values accepted by these setters.
-        unsafe {
-            assert_eq!(h5t::H5Tset_strpad(datatype.id(), c_padding), 0);
-            assert_eq!(h5t::H5Tset_order(datatype.id(), order), 0);
-            assert_eq!(
+        assert_eq!(
+            // SAFETY: The lock is held, and `datatype` is a live handle.
+            unsafe { h5t::H5Tset_strpad(datatype.id(), c_padding) },
+            0
+        );
+        assert_eq!(
+            // SAFETY: The lock is held, and `datatype` is a live handle.
+            unsafe { h5t::H5Tset_order(datatype.id(), order) },
+            0
+        );
+        assert_eq!(
+            // SAFETY: The lock is held, and `datatype` is a live handle.
+            unsafe {
                 h5t::H5Tset_pad(
                     datatype.id(),
                     numeric::bit_padding(low_padding),
-                    numeric::bit_padding(high_padding)
-                ),
-                0
-            );
-        }
+                    numeric::bit_padding(high_padding),
+                )
+            },
+            0
+        );
     });
     {
         let file = libhdf5::File::create(&path).unwrap();
@@ -304,37 +311,46 @@ fn preserves_c_variable_length_integer_string_bases(
 ) {
     let datatype = CDatatype::from_descriptor(&TypeDescriptor::VarLenAscii).unwrap();
     libhdf5::sync::sync(|| {
-        // SAFETY: The lock and live datatype cover the setters, whose values describe a valid integer parent.
-        unsafe {
-            assert_eq!(
-                h5t::H5Tset_precision(datatype.id(), usize::from(precision)),
-                0
-            );
-            assert_eq!(h5t::H5Tset_offset(datatype.id(), usize::from(offset)), 0);
-            assert_eq!(
+        assert_eq!(
+            // SAFETY: The lock is held, and `datatype` is a live handle.
+            unsafe { h5t::H5Tset_precision(datatype.id(), usize::from(precision)) },
+            0
+        );
+        assert_eq!(
+            // SAFETY: The lock is held, and `datatype` is a live handle.
+            unsafe { h5t::H5Tset_offset(datatype.id(), usize::from(offset)) },
+            0
+        );
+        assert_eq!(
+            // SAFETY: The lock is held, and `datatype` is a live handle.
+            unsafe {
                 h5t::H5Tset_sign(
                     datatype.id(),
                     if signed {
                         H5T_sign_t::H5T_SGN_2
                     } else {
                         H5T_sign_t::H5T_SGN_NONE
-                    }
-                ),
-                0
-            );
-            assert_eq!(
+                    },
+                )
+            },
+            0
+        );
+        assert_eq!(
+            // SAFETY: The lock is held, and `datatype` is a live handle.
+            unsafe {
                 h5t::H5Tset_pad(
                     datatype.id(),
                     numeric::bit_padding(low_padding),
-                    numeric::bit_padding(high_padding)
-                ),
-                0
-            );
-            assert_eq!(
-                h5t::H5Tset_order(datatype.id(), numeric::byte_order(big_endian)),
-                0
-            );
-        }
+                    numeric::bit_padding(high_padding),
+                )
+            },
+            0
+        );
+        assert_eq!(
+            // SAFETY: The lock is held, and `datatype` is a live handle.
+            unsafe { h5t::H5Tset_order(datatype.id(), numeric::byte_order(big_endian)) },
+            0
+        );
     });
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("strings.h5");

@@ -327,7 +327,10 @@ impl MatVar {
     pub(crate) fn complex_data_as<T: Copy>(&self) -> (Vec<T>, Vec<T>) {
         assert!(self.is_complex(), "variable is not complex");
         let n = self.nelements();
-        let split = unsafe { &*((*self.ptr).data as *const ffi::ComplexSplit) };
+        // SAFETY: `ptr` is a live variable.
+        let data = unsafe { (*self.ptr).data } as *const ffi::ComplexSplit;
+        // SAFETY: The data of a complex variable is a live `mat_complex_split_t`.
+        let split = unsafe { &*data };
         let re = unsafe { core::slice::from_raw_parts(split.re as *const T, n) }.to_vec();
         let im = unsafe { core::slice::from_raw_parts(split.im as *const T, n) }.to_vec();
         (re, im)

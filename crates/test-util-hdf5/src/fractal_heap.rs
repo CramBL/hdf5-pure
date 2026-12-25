@@ -63,38 +63,49 @@ pub fn write_filtered_huge(path: &Path, direct: bool) {
         let mut address = 0;
         let mut decoded = vec![0; payload.len()];
         let level = 6;
-        // SAFETY: The file remains live under H5Literate's library lock and API context, and
-        // the native VOL check precedes use of its underlying file pointer.
-        // Parameters match the bundled 2.3.0 ABI, ID capacity is checked before insertion, and
-        // the readback buffer has the inserted payload's length.
-        unsafe {
-            let object = H5VL_vol_object(file.id());
-            assert!(!object.is_null());
-            let mut native = false;
-            assert!(H5VL_object_is_native(object, &mut native) >= 0);
-            assert!(native);
-            let internal = H5VL_object(file.id());
-            assert!(!internal.is_null());
-            assert!(H5AC_ignore_tags(internal) >= 0);
-            assert!(H5Z_append(&mut parameters.pipeline, FILTER_DEFLATE, 0, 1, &level) >= 0);
-            let heap = H5HF_create(internal, &parameters);
-            assert!(!heap.is_null());
-            assert!(H5HF_get_id_len(heap, &mut id_len) >= 0);
-            assert!(id_len <= id.len());
-            assert!(H5HF_get_heap_addr(heap, &mut address) >= 0);
-            assert!(
+        // The bindings match the bundled 2.3.0 ABI, and H5Literate holds the lock and API context.
+        // SAFETY: The file remains live.
+        let object = unsafe { H5VL_vol_object(file.id()) };
+        assert!(!object.is_null());
+        let mut native = false;
+        // SAFETY: `object` is the VOL object of the live file.
+        assert!(unsafe { H5VL_object_is_native(object, &mut native) } >= 0);
+        assert!(native);
+        // SAFETY: The file remains live and uses the native VOL connector.
+        let internal = unsafe { H5VL_object(file.id()) };
+        assert!(!internal.is_null());
+        // SAFETY: `internal` is the native file pointer of the live file.
+        assert!(unsafe { H5AC_ignore_tags(internal) } >= 0);
+        // SAFETY: `pipeline` is initialized, and `level` is the one filter value.
+        assert!(unsafe { H5Z_append(&mut parameters.pipeline, FILTER_DEFLATE, 0, 1, &level) } >= 0);
+        // SAFETY: `internal` is the native file pointer, and `parameters` is initialized.
+        let heap = unsafe { H5HF_create(internal, &parameters) };
+        assert!(!heap.is_null());
+        // SAFETY: `heap` is the open heap.
+        assert!(unsafe { H5HF_get_id_len(heap, &mut id_len) } >= 0);
+        assert!(id_len <= id.len());
+        // SAFETY: `heap` is the open heap.
+        assert!(unsafe { H5HF_get_heap_addr(heap, &mut address) } >= 0);
+        assert!(
+            // SAFETY: `heap` is open, `payload` has the length passed, and an ID fits in `id`.
+            unsafe {
                 H5HF_insert(
                     heap,
                     payload.len(),
                     payload.as_ptr().cast(),
-                    id.as_mut_ptr()
-                ) >= 0
-            );
-            assert!(H5HF_read(heap, id.as_ptr(), decoded.as_mut_ptr().cast()) >= 0);
-            assert_eq!(decoded, payload);
-            assert!(H5HF_close(heap) >= 0);
-            assert!(H5O_msg_reset(FILTER_PIPELINE_MESSAGE_ID, &mut parameters.pipeline) >= 0);
-        }
+                    id.as_mut_ptr(),
+                )
+            } >= 0
+        );
+        // SAFETY: `heap` is open, `id` is the inserted ID, and `decoded` has the payload's length.
+        assert!(unsafe { H5HF_read(heap, id.as_ptr(), decoded.as_mut_ptr().cast()) } >= 0);
+        assert_eq!(decoded, payload);
+        // SAFETY: `heap` is open, and nothing uses it after this call.
+        assert!(unsafe { H5HF_close(heap) } >= 0);
+        assert!(
+            // SAFETY: `pipeline` is the initialized message of the ID's message type.
+            unsafe { H5O_msg_reset(FILTER_PIPELINE_MESSAGE_ID, &mut parameters.pipeline) } >= 0
+        );
         result = Some((address, id[..id_len].to_vec()));
         Ok(())
     })

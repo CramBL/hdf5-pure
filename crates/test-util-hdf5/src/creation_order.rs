@@ -172,17 +172,17 @@ pub fn write_link_fixture(
     let access = builder.fapl().finish().unwrap();
     let filename = CString::new(path.to_str().unwrap()).unwrap();
     let file = libhdf5::sync::sync(|| {
-        // SAFETY: The lock serializes access, all input handles remain live, and `from_id`
-        // takes ownership of the new file handle.
-        unsafe {
-            libhdf5::from_id::<File>(libhdf5_sys::h5f::H5Fcreate(
+        // SAFETY: The lock serializes access, and the filename and property lists remain live.
+        let id = unsafe {
+            libhdf5_sys::h5f::H5Fcreate(
                 filename.as_ptr(),
                 libhdf5_sys::h5f::H5F_ACC_TRUNC,
                 properties.id(),
                 access.id(),
-            ))
-            .unwrap()
-        }
+            )
+        };
+        // SAFETY: The returned handle owns the newly created file ID.
+        unsafe { libhdf5::from_id::<File>(id) }.unwrap()
     });
     let group = if group_path == "/" {
         file.group("/").unwrap()

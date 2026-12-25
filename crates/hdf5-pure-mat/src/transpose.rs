@@ -57,10 +57,11 @@ fn transpose_2d<T: Copy>(rows: usize, cols: usize, row_major: &[T]) -> Vec<T> {
                 let src_row_base = r * cols;
                 for c in cb..c_end {
                     let value = row_major[src_row_base + c];
-                    // SAFETY: `c < cols` and `r < rows` imply `c * rows + r < total`, and `out`
-                    // has capacity `total` without overflow.
+                    // SAFETY: `c < cols` and `r < rows` place the index within the capacity.
+                    let slot = unsafe { dst.add(c * rows + r) };
+                    // SAFETY: `slot` is an aligned element of `out` that nothing borrows.
                     unsafe {
-                        dst.add(c * rows + r).write(value);
+                        slot.write(value);
                     }
                 }
             }

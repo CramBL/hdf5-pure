@@ -135,15 +135,21 @@ fn reads_c_offset_integers(
     let path = dir.path().join("offset.h5");
     let datatype = CDatatype::from_type::<u8>().unwrap();
     libhdf5::sync::sync(|| {
-        // SAFETY: The lock serializes access and `datatype` owns a live transient integer type.
-        unsafe {
-            assert_eq!(h5t::H5Tset_precision(datatype.id(), 4), 0);
-            assert_eq!(h5t::H5Tset_offset(datatype.id(), 4), 0);
-            assert_eq!(
-                h5t::H5Tset_order(datatype.id(), numeric::byte_order(big_endian)),
-                0
-            );
-        }
+        assert_eq!(
+            // SAFETY: The lock is held, and `datatype` is a live handle.
+            unsafe { h5t::H5Tset_precision(datatype.id(), 4) },
+            0
+        );
+        assert_eq!(
+            // SAFETY: The lock is held, and `datatype` is a live handle.
+            unsafe { h5t::H5Tset_offset(datatype.id(), 4) },
+            0
+        );
+        assert_eq!(
+            // SAFETY: The lock is held, and `datatype` is a live handle.
+            unsafe { h5t::H5Tset_order(datatype.id(), numeric::byte_order(big_endian)) },
+            0
+        );
     });
     let datatype = if enumeration {
         libhdf5::sync::sync(|| {
@@ -152,26 +158,28 @@ fn reads_c_offset_integers(
             assert!(id >= 0);
             // SAFETY: `id` is the newly created datatype ID and ownership transfers to its handle.
             let enumeration = unsafe { libhdf5::from_id::<CDatatype>(id) }.unwrap();
-            // SAFETY: Both names are NUL-terminated and both values have the base type's one-byte
-            // width. The live enum handle and lock cover both calls.
-            unsafe {
-                assert_eq!(
+            assert_eq!(
+                // SAFETY: The enumeration is live, and the value has the one byte of its base type.
+                unsafe {
                     h5t::H5Tenum_insert(
                         enumeration.id(),
                         c"eleven".as_ptr(),
-                        [0xB0u8].as_ptr().cast()
-                    ),
-                    0
-                );
-                assert_eq!(
+                        [0xB0u8].as_ptr().cast(),
+                    )
+                },
+                0
+            );
+            assert_eq!(
+                // SAFETY: The enumeration is live, and the value has the one byte of its base type.
+                unsafe {
                     h5t::H5Tenum_insert(
                         enumeration.id(),
                         c"three".as_ptr(),
-                        [0x30u8].as_ptr().cast()
-                    ),
-                    0
-                );
-            }
+                        [0x30u8].as_ptr().cast(),
+                    )
+                },
+                0
+            );
             enumeration
         })
     } else {
@@ -218,16 +226,26 @@ fn reads_c_signed_bit_ranges(
     let path = dir.path().join("signed-range.h5");
     let datatype = CDatatype::from_type::<i64>().unwrap();
     libhdf5::sync::sync(|| {
-        // SAFETY: The lock serializes access and `datatype` owns a live transient integer type.
-        unsafe {
-            assert_eq!(h5t::H5Tset_precision(datatype.id(), precision.into()), 0);
-            assert_eq!(h5t::H5Tset_offset(datatype.id(), offset.into()), 0);
-            assert_eq!(h5t::H5Tset_size(datatype.id(), size as usize), 0);
-            assert_eq!(
-                h5t::H5Tset_order(datatype.id(), numeric::byte_order(big_endian)),
-                0
-            );
-        }
+        assert_eq!(
+            // SAFETY: The lock is held, and `datatype` is a live handle.
+            unsafe { h5t::H5Tset_precision(datatype.id(), precision.into()) },
+            0
+        );
+        assert_eq!(
+            // SAFETY: The lock is held, and `datatype` is a live handle.
+            unsafe { h5t::H5Tset_offset(datatype.id(), offset.into()) },
+            0
+        );
+        assert_eq!(
+            // SAFETY: The lock is held, and `datatype` is a live handle.
+            unsafe { h5t::H5Tset_size(datatype.id(), size as usize) },
+            0
+        );
+        assert_eq!(
+            // SAFETY: The lock is held, and `datatype` is a live handle.
+            unsafe { h5t::H5Tset_order(datatype.id(), numeric::byte_order(big_endian)) },
+            0
+        );
     });
     let raw = [-5i64, 7]
         .into_iter()
@@ -322,50 +340,63 @@ fn reads_only_supported_c_floats(
         numeric::byte_order(big_endian)
     };
     libhdf5::sync::sync(|| {
-        // SAFETY: The lock and live transient floating-point handle cover each setter. Each
-        // field position and size fits within the type. The fields do not overlap.
-        unsafe {
-            assert_eq!(h5t::H5Tset_order(datatype.id(), order), 0);
-            match encoding {
-                FloatLayout::Bias => {
-                    exponent_bias += 1;
-                    assert_eq!(h5t::H5Tset_ebias(datatype.id(), exponent_bias as usize), 0);
-                }
-                FloatLayout::LeadingOne => {
-                    normalization = MantissaNormalization::LeadingOne;
-                    assert_eq!(
-                        h5t::H5Tset_norm(datatype.id(), H5T_norm_t::H5T_NORM_MSBSET),
-                        0
-                    );
-                }
-                FloatLayout::Sign => {
-                    sign_location = 0;
-                    mantissa_location = 1;
-                    mantissa_size -= 1;
-                    assert_eq!(
+        assert_eq!(
+            // SAFETY: The lock is held, and `datatype` is a live handle.
+            unsafe { h5t::H5Tset_order(datatype.id(), order) },
+            0
+        );
+        match encoding {
+            FloatLayout::Bias => {
+                exponent_bias += 1;
+                assert_eq!(
+                    // SAFETY: The lock is held, and `datatype` is a live handle.
+                    unsafe { h5t::H5Tset_ebias(datatype.id(), exponent_bias as usize) },
+                    0
+                );
+            }
+            FloatLayout::LeadingOne => {
+                normalization = MantissaNormalization::LeadingOne;
+                assert_eq!(
+                    // SAFETY: The lock is held, and `datatype` is a live handle.
+                    unsafe { h5t::H5Tset_norm(datatype.id(), H5T_norm_t::H5T_NORM_MSBSET) },
+                    0
+                );
+            }
+            FloatLayout::Sign => {
+                sign_location = 0;
+                mantissa_location = 1;
+                mantissa_size -= 1;
+                assert_eq!(
+                    // SAFETY: The lock is held, and `datatype` is a live handle.
+                    unsafe {
                         h5t::H5Tset_fields(
                             datatype.id(),
                             0,
                             layout.exponent_location().into(),
                             layout.exponent_size().into(),
                             1,
-                            mantissa_size.into()
-                        ),
-                        0
-                    );
-                }
-                FloatLayout::Unnormalized => {
-                    normalization = MantissaNormalization::Unnormalized;
-                    assert_eq!(
-                        h5t::H5Tset_norm(datatype.id(), H5T_norm_t::H5T_NORM_NONE),
-                        0
-                    );
-                }
-                FloatLayout::Vax => {
-                    assert_eq!(h5t::H5Tset_ebias(datatype.id(), exponent_bias as usize), 0);
-                }
-                FloatLayout::Standard => {}
+                            mantissa_size.into(),
+                        )
+                    },
+                    0
+                );
             }
+            FloatLayout::Unnormalized => {
+                normalization = MantissaNormalization::Unnormalized;
+                assert_eq!(
+                    // SAFETY: The lock is held, and `datatype` is a live handle.
+                    unsafe { h5t::H5Tset_norm(datatype.id(), H5T_norm_t::H5T_NORM_NONE) },
+                    0
+                );
+            }
+            FloatLayout::Vax => {
+                assert_eq!(
+                    // SAFETY: The lock is held, and `datatype` is a live handle.
+                    unsafe { h5t::H5Tset_ebias(datatype.id(), exponent_bias as usize) },
+                    0
+                );
+            }
+            FloatLayout::Standard => {}
         }
     });
     let raw = if wide {

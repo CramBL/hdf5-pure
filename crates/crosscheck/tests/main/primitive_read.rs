@@ -154,15 +154,20 @@ fn converts_fill_across_numeric_readers(
     let path = temp::temp_path("fill_windows.h5");
     let count = 600_003;
     let status = libhdf5::sync::sync(|| {
-        // SAFETY: The library lock and live transient numeric datatype cover the calls.
-        // The optional twelve-bit range fits within the sixteen-bit integer representation.
-        unsafe {
-            if offset {
-                assert_eq!(h5t::H5Tset_precision(datatype.id(), 12), 0);
-                assert_eq!(h5t::H5Tset_offset(datatype.id(), 4), 0);
-            }
-            h5t::H5Tset_order(datatype.id(), numeric::byte_order(big_endian))
+        if offset {
+            assert_eq!(
+                // SAFETY: The lock is held, and `datatype` is a live handle.
+                unsafe { h5t::H5Tset_precision(datatype.id(), 12) },
+                0
+            );
+            assert_eq!(
+                // SAFETY: The lock is held, and `datatype` is a live handle.
+                unsafe { h5t::H5Tset_offset(datatype.id(), 4) },
+                0
+            );
         }
+        // SAFETY: The lock is held, and `datatype` is a live handle.
+        unsafe { h5t::H5Tset_order(datatype.id(), numeric::byte_order(big_endian)) }
     });
     assert_eq!(status, 0);
     {

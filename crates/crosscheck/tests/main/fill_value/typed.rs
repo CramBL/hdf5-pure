@@ -249,16 +249,21 @@ fn repack_preserves_source_string_fill_bytes(
     let datatype = NativeDatatype::from_type::<NativeAscii<4>>().unwrap();
     let properties = DatasetCreate::try_new().unwrap();
     libhdf5::sync::sync(|| {
-        // SAFETY: The library lock and live transient handles cover each call. The datatype is
-        // a fixed four-byte string, and `fill` contains one complete element with no pointers.
-        unsafe {
-            assert_eq!(h5t::H5Tset_strpad(datatype.id(), native_padding), 0);
-            assert_eq!(h5t::H5Tset_cset(datatype.id(), native_charset), 0);
-            assert_eq!(
-                h5p::H5Pset_fill_value(properties.id(), datatype.id(), fill.as_ptr().cast()),
-                0
-            );
-        }
+        assert_eq!(
+            // SAFETY: The lock is held, and `datatype` is a live handle.
+            unsafe { h5t::H5Tset_strpad(datatype.id(), native_padding) },
+            0
+        );
+        assert_eq!(
+            // SAFETY: The lock is held, and `datatype` is a live handle.
+            unsafe { h5t::H5Tset_cset(datatype.id(), native_charset) },
+            0
+        );
+        assert_eq!(
+            // SAFETY: Both handles are live, and `fill` holds one four-byte string.
+            unsafe { h5p::H5Pset_fill_value(properties.id(), datatype.id(), fill.as_ptr().cast()) },
+            0
+        );
     });
     let native = file::libhdf5_create_v110(&source);
     let mut builder = native
@@ -474,11 +479,16 @@ fn assert_source_string(
     let dataset = native.dataset("values").unwrap();
     let dtype = dataset.dtype().unwrap();
     libhdf5::sync::sync(|| {
-        // SAFETY: The library lock serializes access, and `dtype` owns the live string type.
-        unsafe {
-            assert_eq!(h5t::H5Tget_strpad(dtype.id()), native_padding);
-            assert_eq!(h5t::H5Tget_cset(dtype.id()), native_charset);
-        }
+        assert_eq!(
+            // SAFETY: The lock serializes access, and `dtype` owns the live string type.
+            unsafe { h5t::H5Tget_strpad(dtype.id()) },
+            native_padding
+        );
+        assert_eq!(
+            // SAFETY: The lock serializes access, and `dtype` owns the live string type.
+            unsafe { h5t::H5Tget_cset(dtype.id()) },
+            native_charset
+        );
     });
     assert_eq!(native_fill_bytes(&dataset), fill);
     assert_eq!(native_element_bytes(&dataset), expected);
