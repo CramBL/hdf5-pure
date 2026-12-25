@@ -199,7 +199,8 @@ mod headers;
 #[cfg(feature = "fs")]
 mod native_crosschecks;
 mod objects;
-#[cfg(all(test, feature = "std"))]
+#[cfg(test)]
+#[cfg(feature = "std")]
 mod test_util;
 
 #[cfg(feature = "fs")]

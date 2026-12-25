@@ -1,3 +1,4 @@
+#![cfg(test)]
 #![cfg(target_arch = "wasm32")]
 
 use hdf5_pure::ContiguousStorage;

@@ -107,7 +107,8 @@ use crate::source::PhysicalView;
 mod fixed;
 mod metadata;
 mod single;
-#[cfg(all(test, feature = "std"))]
+#[cfg(test)]
+#[cfg(feature = "std")]
 pub(crate) mod test_allocations;
 
 pub(crate) use fixed::FixedAppend;

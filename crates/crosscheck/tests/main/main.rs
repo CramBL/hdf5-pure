@@ -2,6 +2,8 @@
 //! so the suite links once. `fail_if_unknown/` stays a directory module: its
 //! three files share one pair of `cfg` gates, stated once on the `mod` item.
 
+#![cfg(test)]
+
 extern crate alloc;
 
 #[cfg(feature = "__libhdf5-1.10")]
