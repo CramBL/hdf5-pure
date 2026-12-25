@@ -89,9 +89,10 @@ fn native_chunked_collections_survive_deletion_of_another_reference(
 ) {
     let directory = TempDir::new().unwrap();
     let path = directory.path().join("liveness_chunked.h5");
-    let low = match index {
-        ChunkIndex::BTreeV1 => LibraryVersion::Earliest,
-        _ => LibraryVersion::V110,
+    let low = if index == ChunkIndex::BTreeV1 {
+        LibraryVersion::Earliest
+    } else {
+        LibraryVersion::V110
     };
     let file = libhdf5_file(&path, low);
     write_chunked(&file, "strings", index, filtered, &strings());
@@ -105,7 +106,11 @@ fn native_chunked_collections_survive_deletion_of_another_reference(
         let allocated = match index {
             ChunkIndex::SingleChunk => 1,
             ChunkIndex::Implicit => 4,
-            _ => 2,
+            ChunkIndex::BTreeV1
+            | ChunkIndex::FixedArray
+            | ChunkIndex::ExtensibleArray
+            | ChunkIndex::BTreeV2
+            | _ => 2,
         };
         assert_eq!(dataset.chunks().unwrap().len(), allocated);
     }
@@ -197,7 +202,9 @@ fn write_chunked<T: H5Type>(
             .chunk((1, 2))
             .shape((1, 7))
             .alloc_time(Some(AllocTime::Early)),
-        _ => group.new_dataset::<T>().chunk((1, 2)).shape((1, 7)),
+        ChunkIndex::BTreeV1 | ChunkIndex::FixedArray | _ => {
+            group.new_dataset::<T>().chunk((1, 2)).shape((1, 7))
+        }
     };
     let builder = if filtered {
         builder.deflate(6)
@@ -269,9 +276,10 @@ impl Form {
                 write_attribute(&dense, values);
             }
             Self::CompactDataset | Self::ContiguousDataset => {
-                let layout = match self {
-                    Self::CompactDataset => Layout::Compact,
-                    _ => Layout::Contiguous,
+                let layout = if matches!(self, Self::CompactDataset) {
+                    Layout::Compact
+                } else {
+                    Layout::Contiguous
                 };
                 group
                     .new_dataset::<T>()

@@ -190,7 +190,7 @@ fn completed_writes(events: &[IoEvent]) -> Vec<(u64, u64)> {
             IoEvent::Write {
                 offset, written, ..
             } if *written != 0 => Some((*offset, u64::try_from(*written).unwrap())),
-            _ => None,
+            IoEvent::Resize { .. } | IoEvent::Synchronize { .. } | IoEvent::Write { .. } => None,
         })
         .collect()
 }

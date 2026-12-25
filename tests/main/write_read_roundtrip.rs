@@ -323,15 +323,14 @@ fn roundtrip_compound_complex64() {
 
     let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("complex").unwrap();
-    match ds.datatype().unwrap() {
-        Datatype::Compound(compound) => {
-            let members = compound.members();
-            assert_eq!(members.len(), 2);
-            assert_eq!(members[0].name().as_bytes(), b"real");
-            assert_eq!(members[1].name().as_bytes(), b"imag");
-        }
-        other => panic!("expected compound, got {other}"),
-    }
+    let datatype = ds.datatype().unwrap();
+    let Datatype::Compound(compound) = datatype else {
+        panic!("expected compound, got {datatype}");
+    };
+    let members = compound.members();
+    assert_eq!(members.len(), 2);
+    assert_eq!(members[0].name().as_bytes(), b"real");
+    assert_eq!(members[1].name().as_bytes(), b"imag");
 }
 
 #[test]
@@ -350,20 +349,19 @@ fn roundtrip_compound_tuple_field_wise() {
     assert_eq!(ds.read_compound::<(i8, u64, f32)>().unwrap(), values);
     assert_eq!(ds.read_raw().unwrap().len(), values.len() * 13);
 
-    match ds.datatype().unwrap() {
-        Datatype::Compound(compound) => {
-            assert_eq!(compound.size().get(), 13);
-            assert_eq!(
-                compound
-                    .members()
-                    .iter()
-                    .map(|member| (member.name().as_str().unwrap(), member.byte_offset()))
-                    .collect::<Vec<_>>(),
-                vec![("0", 0), ("1", 1), ("2", 9)]
-            );
-        }
-        other => panic!("expected compound, got {other:?}"),
-    }
+    let datatype = ds.datatype().unwrap();
+    let Datatype::Compound(compound) = datatype else {
+        panic!("expected compound, got {datatype:?}");
+    };
+    assert_eq!(compound.size().get(), 13);
+    assert_eq!(
+        compound
+            .members()
+            .iter()
+            .map(|member| (member.name().as_str().unwrap(), member.byte_offset()))
+            .collect::<Vec<_>>(),
+        vec![("0", 0), ("1", 1), ("2", 9)]
+    );
 }
 
 #[test]
@@ -635,12 +633,10 @@ fn nested_compound_type_mismatch_shows_hierarchical_path() {
     let ds = file.dataset("nested_mismatched").unwrap();
 
     let err = ds.read_compound::<((i8, u64), f32)>().unwrap_err();
-    match err {
-        Error::Format(FormatError::CompoundFieldTypeMismatch(ref path)) => {
-            assert_eq!(path, "0.1");
-        }
-        other => panic!("expected CompoundFieldTypeMismatch(\"0.1\"), got {other:?}"),
-    }
+    let Error::Format(FormatError::CompoundFieldTypeMismatch(path)) = err else {
+        panic!("expected CompoundFieldTypeMismatch(\"0.1\"), got {err:?}");
+    };
+    assert_eq!(path, "0.1");
 }
 
 #[test]
@@ -753,17 +749,16 @@ fn roundtrip_complex32_convenience() {
 
     let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("z").unwrap();
-    match ds.datatype().unwrap() {
-        Datatype::Compound(compound) => {
-            let members = compound.members();
-            assert_eq!(members.len(), 2);
-            assert_eq!(members[0].name(), &DatatypeMemberName::from(c"real"));
-            assert_eq!(members[0].datatype(), &Datatype::f32());
-            assert_eq!(members[1].name(), &DatatypeMemberName::from(c"imag"));
-            assert_eq!(members[1].datatype(), &Datatype::f32());
-        }
-        other => panic!("expected compound, got {other}"),
-    }
+    let datatype = ds.datatype().unwrap();
+    let Datatype::Compound(compound) = datatype else {
+        panic!("expected compound, got {datatype}");
+    };
+    let members = compound.members();
+    assert_eq!(members.len(), 2);
+    assert_eq!(members[0].name(), &DatatypeMemberName::from(c"real"));
+    assert_eq!(members[0].datatype(), &Datatype::f32());
+    assert_eq!(members[1].name(), &DatatypeMemberName::from(c"imag"));
+    assert_eq!(members[1].datatype(), &Datatype::f32());
     assert_eq!(ds.shape().unwrap(), vec![2]);
 }
 
@@ -777,17 +772,16 @@ fn roundtrip_complex64_convenience() {
 
     let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("z").unwrap();
-    match ds.datatype().unwrap() {
-        Datatype::Compound(compound) => {
-            let members = compound.members();
-            assert_eq!(members.len(), 2);
-            assert_eq!(members[0].name(), &DatatypeMemberName::from(c"real"));
-            assert_eq!(members[0].datatype(), &Datatype::f64());
-            assert_eq!(members[1].name(), &DatatypeMemberName::from(c"imag"));
-            assert_eq!(members[1].datatype(), &Datatype::f64());
-        }
-        other => panic!("expected compound, got {other}"),
-    }
+    let datatype = ds.datatype().unwrap();
+    let Datatype::Compound(compound) = datatype else {
+        panic!("expected compound, got {datatype}");
+    };
+    let members = compound.members();
+    assert_eq!(members.len(), 2);
+    assert_eq!(members[0].name(), &DatatypeMemberName::from(c"real"));
+    assert_eq!(members[0].datatype(), &Datatype::f64());
+    assert_eq!(members[1].name(), &DatatypeMemberName::from(c"imag"));
+    assert_eq!(members[1].datatype(), &Datatype::f64());
 }
 
 #[test]

@@ -1764,15 +1764,14 @@ fn power_loss_multi_stage_increment_edit_unlink_decrement_maintains_stored_count
         if values != vec![10, 20, 30, 40] {
             return Err(format!("corrupt dataset values: {values:?}"));
         }
-        let tag = match ds
+        let value = ds
             .attr("tag")
             .map_err(|error| format!("attr failed: {error:?}"))?
             .unwrap()
             .value()
-            .map_err(|error| format!("attr value failed: {error:?}"))?
-        {
-            AttrValue::String(value) => value,
-            other => return Err(format!("unexpected tag value: {other:?}")),
+            .map_err(|error| format!("attr value failed: {error:?}"))?;
+        let AttrValue::String(tag) = value else {
+            return Err(format!("unexpected tag value: {value:?}"));
         };
         observed.insert((stored_count, live_links, tag));
         Ok(())

@@ -36,17 +36,16 @@ fn parses_array_dimensions_and_base_type() {
     buf.extend_from_slice(&fixtures::build_fixed_point(4, false, true, 0, 32));
 
     let dt = read::Datatype::from_record(&buf).unwrap().into_datatype();
-    match dt {
-        Datatype::Array(array) => {
-            assert_eq!(array.dimensions(), &[3, 4]);
-            match array.base_type() {
-                Datatype::FixedPoint(numeric)
-                    if numeric.size().get() == 4 && numeric.layout().signed() => {}
-                other => panic!("expected i32, got {other:?}"),
-            }
-        }
-        _ => panic!("expected Array"),
-    }
+    let Datatype::Array(array) = dt else {
+        panic!("expected Array, got {dt:?}");
+    };
+    assert_eq!(array.dimensions(), &[3, 4]);
+    assert!(
+        matches!(array.base_type(), Datatype::FixedPoint(numeric)
+            if numeric.size().get() == 4 && numeric.layout().signed()),
+        "expected i32, got {:?}",
+        array.base_type()
+    );
 }
 
 #[test]

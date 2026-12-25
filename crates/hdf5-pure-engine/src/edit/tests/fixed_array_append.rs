@@ -107,7 +107,7 @@ fn measure(entries: u64, chunks: u32) -> Measured {
             {
                 Some(u64::try_from(bytes.len()).unwrap())
             }
-            _ => None,
+            DiskOp::Write { .. } | DiskOp::SetLen(_) => None,
         })
         .collect::<Vec<_>>();
     let remaining_entries = 1_024 - u64::from(chunks);

@@ -303,16 +303,16 @@ fn an_attribute_name_too_long_for_its_length_field_is_refused() {
     }
     builder.create_dataset("x").with_data::<f64>(&[1.0]);
 
-    match builder.finish().unwrap_err() {
-        Error::Format(FormatError::AttributeFieldTooLong {
-            field, size, limit, ..
-        }) => {
-            assert_eq!(field, "name");
-            assert_eq!(size, 70_001, "the null terminator counts toward the field");
-            assert_eq!(limit, u16::MAX as usize);
-        }
-        other => panic!("expected AttributeFieldTooLong, got {other:?}"),
-    }
+    let error = builder.finish().unwrap_err();
+    let Error::Format(FormatError::AttributeFieldTooLong {
+        field, size, limit, ..
+    }) = error
+    else {
+        panic!("expected AttributeFieldTooLong, got {error:?}");
+    };
+    assert_eq!(field, "name");
+    assert_eq!(size, 70_001, "the null terminator counts toward the field");
+    assert_eq!(limit, u16::MAX as usize);
 
     // A name one byte inside the field is written, and comes back intact.
     let name = "n".repeat(u16::MAX as usize - 1);

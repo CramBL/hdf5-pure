@@ -264,7 +264,10 @@ fn attribute_names_retain_encoding_across_staging_forms(
         | AttributeForm::CommittedVarLenVerbatim
         | AttributeForm::VarLenValue
         | AttributeForm::VarLenVerbatim => AttrValue::VarLenString("value-42".into()),
-        _ => AttrValue::I32(42),
+        AttributeForm::Committed
+        | AttributeForm::CommittedVerbatim
+        | AttributeForm::Value
+        | AttributeForm::Verbatim => AttrValue::I32(42),
     };
     for attributes in [
         file.root().attrs().unwrap(),
@@ -614,7 +617,10 @@ impl AttributeOwner<'_> {
             | AttributeForm::CommittedVarLenVerbatim
             | AttributeForm::VarLenValue
             | AttributeForm::VarLenVerbatim => AttrValue::VarLenString(format!("value-{value}")),
-            _ => AttrValue::I32(value),
+            AttributeForm::Committed
+            | AttributeForm::CommittedVerbatim
+            | AttributeForm::Value
+            | AttributeForm::Verbatim => AttrValue::I32(value),
         };
         match form {
             AttributeForm::Value | AttributeForm::VarLenValue => match self {

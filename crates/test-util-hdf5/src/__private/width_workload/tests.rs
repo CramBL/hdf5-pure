@@ -215,18 +215,19 @@ fn lifecycle(case: Case) {
     case.verify(&file, Phase::Append);
     let retired = (0..4)
         .map(|index| {
-            match file
+            let layout = file
                 .dataset(&format!("holes/scratch_{index}"))
                 .unwrap()
                 .layout()
-                .unwrap()
-            {
-                Layout::Contiguous {
-                    storage: ContiguousStorage::Allocated(address),
-                    size,
-                } => address.get()..address.get() + size,
-                layout => panic!("unexpected scratch layout: {layout:?}"),
-            }
+                .unwrap();
+            let Layout::Contiguous {
+                storage: ContiguousStorage::Allocated(address),
+                size,
+            } = layout
+            else {
+                panic!("unexpected scratch layout: {layout:?}");
+            };
+            address.get()..address.get() + size
         })
         .collect::<Vec<_>>();
     case.stage_reclamation(&file).unwrap();

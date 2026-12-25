@@ -92,7 +92,7 @@ impl Scalar {
             Self::F64 => Some(ZfpElementType::F64),
             Self::I32 => Some(ZfpElementType::I32),
             Self::I64 => Some(ZfpElementType::I64),
-            _ => None,
+            Self::I16 | Self::I8 | Self::U16 | Self::U32 | Self::U64 | Self::U8 => None,
         }
     }
 }

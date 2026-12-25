@@ -105,9 +105,10 @@ impl ScaleOffsetWriter {
         };
         match self {
             Self::Buffered | Self::Streaming => {
-                let writer = match self {
-                    Self::Buffered => DatasetWriter::Buffered,
-                    _ => DatasetWriter::Streaming,
+                let writer = if matches!(self, Self::Buffered) {
+                    DatasetWriter::Buffered
+                } else {
+                    DatasetWriter::Streaming
                 };
                 writer.create(path, "col", |dataset| configure(dataset, values));
             }
@@ -125,7 +126,10 @@ impl ScaleOffsetWriter {
                         file.commit().unwrap();
                         file.dataset("col").unwrap().append(values).unwrap();
                     }
-                    _ => file
+                    Self::Buffered
+                    | Self::CreateAppendStaged
+                    | Self::StagedAppend
+                    | Self::Streaming => file
                         .dataset("col")
                         .unwrap()
                         .append_staged(|builder| {

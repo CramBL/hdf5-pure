@@ -1069,7 +1069,10 @@ fn reclaimed_page_header_continuations_remain_compatible_with_c_mutation(
         HeaderReclamation::DeleteDenseGroup
         | HeaderReclamation::DeleteGroup
         | HeaderReclamation::RebuildGroup => "group",
-        _ => "target",
+        HeaderReclamation::DeleteDataset
+        | HeaderReclamation::EditDatasetAttribute
+        | HeaderReclamation::ReplaceDataset
+        | HeaderReclamation::UnlinkDataset => "target",
     };
     let address = storage::root_object_address(&file, &original, owner);
     let continuations = storage::header_extents(&file, &original, address)
@@ -6105,7 +6108,9 @@ fn object_extent(file_path: &Path, object_path: &str) -> Range<u64> {
             size,
         } => address.get()..address.get() + size,
         Layout::Compact { .. } => header_extent(file_path, &file, object_path),
-        layout => panic!("expected contiguous or compact storage, got {layout:?}"),
+        layout @ (Layout::Contiguous { .. } | Layout::Chunked { .. } | Layout::Virtual | _) => {
+            panic!("expected contiguous or compact storage, got {layout:?}")
+        }
     }
 }
 

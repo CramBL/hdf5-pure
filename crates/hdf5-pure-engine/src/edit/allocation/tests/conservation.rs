@@ -958,7 +958,10 @@ impl Observation {
                             stored.parsed = allocation.parsed;
                         }
                     }
-                    _ => {}
+                    DataLayout::Compact { .. }
+                    | DataLayout::Contiguous { .. }
+                    | DataLayout::Chunked { .. }
+                    | DataLayout::Virtual => {}
                 }
             }
         }

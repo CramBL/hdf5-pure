@@ -337,9 +337,12 @@ fn c_library_can_open_cell_array_file() {
     assert_eq!(references.len(), names.len());
     let observed: Vec<_> = references
         .iter()
-        .map(|reference| match file.dereference(reference).unwrap() {
-            ReferencedObject::Group(group) => read_c_point(&group),
-            other => panic!("expected a referenced struct group, got {other:?}"),
+        .map(|reference| {
+            let object = file.dereference(reference).unwrap();
+            let ReferencedObject::Group(group) = object else {
+                panic!("expected a referenced struct group, got {object:?}");
+            };
+            read_c_point(&group)
         })
         .collect();
     assert_eq!(
@@ -378,9 +381,8 @@ fn cell_references_resolve_in_element_order() {
 
     for (i, r) in refs.iter().enumerate() {
         let target = file.dereference(r).unwrap();
-        let g = match target {
-            ReferencedObject::Group(g) => g,
-            other => panic!("ref {i} dereferenced to non-group: {other:?}"),
+        let ReferencedObject::Group(g) = target else {
+            panic!("ref {i} dereferenced to non-group: {target:?}");
         };
         assert_eq!(read_c_point(&g), inputs[i], "cell slot {i}");
     }

@@ -40,9 +40,10 @@ fn mixed_overwrites_preserve_native_values_after_payload_transfer(#[case] layout
             .write(&[1, 2, 3])
             .unwrap();
         let strings = file.new_dataset::<VarLenUnicode>().shape([3]);
-        let strings = match layout {
-            CLayout::Chunked => strings.chunk([2]).deflate(6),
-            layout => strings.layout(layout),
+        let strings = if layout == CLayout::Chunked {
+            strings.chunk([2]).deflate(6)
+        } else {
+            strings.layout(layout)
         };
         let values: Vec<VarLenUnicode> = ["old", "values", "here"]
             .into_iter()

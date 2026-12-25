@@ -279,9 +279,10 @@ fn pipeline_reuse_bounds_size_changes_masks_and_errors(#[case] case: PipelineCas
         measured.blocks >= u64::try_from(observed.outputs.len()).unwrap(),
         "{measured}"
     );
-    let error_bytes = match &observed.codec_error {
-        Error::FilterError(reason) => reason.capacity(),
-        _ => 0,
+    let error_bytes = if let Error::FilterError(reason) = &observed.codec_error {
+        reason.capacity()
+    } else {
+        0
     };
     let container = observed.outputs.capacity() * size_of::<Vec<u8>>();
     assert!(

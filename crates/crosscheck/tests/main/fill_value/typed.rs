@@ -446,7 +446,11 @@ impl Schema {
         match self {
             Self::Scalar => &[],
             Self::Deferred => &[0],
-            _ => &[3],
+            Self::Allocated
+            | Self::AllocatedFiltered
+            | Self::Chunked
+            | Self::Contiguous
+            | Self::Filtered => &[3],
         }
     }
     fn elements(self) -> usize {
@@ -569,10 +573,15 @@ fn native_element_bytes(dataset: &libhdf5::Dataset) -> Vec<u8> {
 
 fn fixed_datatype(dataset: &libhdf5::Dataset) -> NativeDatatype {
     let datatype = dataset.dtype().unwrap();
-    match datatype.to_descriptor().unwrap() {
-        TypeDescriptor::FixedAscii(_) | TypeDescriptor::FixedUnicode(_) => (),
-        TypeDescriptor::FixedArray(base, _) if *base == TypeDescriptor::Unsigned(IntSize::U1) => (),
-        actual => panic!("expected a fixed string or byte array, got {actual:?}"),
-    }
+    let descriptor = datatype.to_descriptor().unwrap();
+    let is_byte_array = matches!(&descriptor, TypeDescriptor::FixedArray(base, _) if **base == TypeDescriptor::Unsigned(IntSize::U1));
+    assert!(
+        is_byte_array
+            || matches!(
+                descriptor,
+                TypeDescriptor::FixedAscii(_) | TypeDescriptor::FixedUnicode(_)
+            ),
+        "expected a fixed string or byte array, got {descriptor:?}"
+    );
     datatype
 }

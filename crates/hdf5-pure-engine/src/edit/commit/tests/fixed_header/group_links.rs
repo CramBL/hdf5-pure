@@ -1038,7 +1038,7 @@ fn multi_stage_revision_reclaims_intermediate_continuation_chunk_past_pre_phase_
             IoEvent::Write {
                 offset, written, ..
             } => Some(*offset + *written as u64),
-            _ => None,
+            IoEvent::Resize { .. } | IoEvent::Synchronize { .. } => None,
         })
         .max()
         .unwrap();

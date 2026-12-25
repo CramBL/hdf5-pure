@@ -126,7 +126,7 @@ fn append_keeps_the_published_extent_at_each_completed_write(
             if paged {
                 match support::persisted_free_space_holds_nothing_live(path) {
                     Verdict::Clean => {}
-                    other => return other,
+                    other @ (Verdict::Loud(_) | Verdict::Silent(_)) => return other,
                 }
             }
             Verdict::of(read(path), |(extent, values)| {

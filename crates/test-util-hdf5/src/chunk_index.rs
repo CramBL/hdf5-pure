@@ -16,9 +16,10 @@ pub fn write_indexed_chunks<T: H5Type>(
     filtered: bool,
     values: &[T],
 ) {
-    let file = match index {
-        ChunkIndex::BTreeV1 => file::libhdf5_create_earliest(path),
-        _ => file::libhdf5_create_v110(path),
+    let file = if index == ChunkIndex::BTreeV1 {
+        file::libhdf5_create_earliest(path)
+    } else {
+        file::libhdf5_create_v110(path)
     };
     let builder = file.new_dataset::<T>();
     let builder = match index {
@@ -31,7 +32,7 @@ pub fn write_indexed_chunks<T: H5Type>(
             .alloc_time(Some(AllocTime::Early))
             .shape(shape),
         ChunkIndex::SingleChunk => builder.chunk(shape).shape(shape),
-        _ => builder.chunk(chunk).shape(shape),
+        ChunkIndex::BTreeV1 | ChunkIndex::FixedArray | _ => builder.chunk(chunk).shape(shape),
     };
     let builder = if filtered {
         builder.deflate(6)

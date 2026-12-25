@@ -511,7 +511,9 @@ fn validate_dataset(
                 ChunkIndex::SingleChunk => coverage.single_chunk += 1,
                 ChunkIndex::FixedArray => coverage.fixed_array += 1,
                 ChunkIndex::ExtensibleArray => coverage.extensible_array += 1,
-                other => panic!("{path}: unexpected chunk index {other:?}"),
+                other @ (ChunkIndex::BTreeV1 | ChunkIndex::Implicit | ChunkIndex::BTreeV2 | _) => {
+                    panic!("{path}: unexpected chunk index {other:?}")
+                }
             }
             if shape
                 .iter()

@@ -64,9 +64,11 @@ fn assert_file_has_fractal_heap(path: &std::path::Path) {
 fn i64_attrs(attrs: &BTreeMap<String, AttrValue>) -> BTreeMap<String, i64> {
     attrs
         .iter()
-        .filter_map(|(k, v)| match v {
-            AttrValue::I64(n) => Some((k.clone(), *n)),
-            _ => None,
+        .filter_map(|(k, v)| {
+            let AttrValue::I64(n) = v else {
+                return None;
+            };
+            Some((k.clone(), *n))
         })
         .collect()
 }

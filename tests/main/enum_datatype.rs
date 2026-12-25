@@ -42,28 +42,27 @@ fn i32_enum_dataset_preserves_members_and_values() {
 
     // The datatype round-trips as an Enumeration carrying its i32 base and the
     // full (name, value) member list.
-    match ds.datatype().unwrap() {
-        Datatype::Enumeration(datatype) => {
-            assert_eq!(
-                datatype.base_type(),
-                &Datatype::FixedPoint(FixedPointType::i32())
-            );
-            let pairs: Vec<(&str, &[u8])> = datatype
-                .members()
-                .iter()
-                .map(|m| (m.name().as_str().unwrap(), m.value()))
-                .collect();
-            assert_eq!(
-                pairs,
-                vec![
-                    ("RED", &0i32.to_le_bytes()[..]),
-                    ("GREEN", &1i32.to_le_bytes()[..]),
-                    ("BLUE", &2i32.to_le_bytes()[..]),
-                ]
-            );
-        }
-        other => panic!("expected Enumeration, got {other:?}"),
-    }
+    let datatype = ds.datatype().unwrap();
+    let Datatype::Enumeration(datatype) = datatype else {
+        panic!("expected Enumeration, got {datatype:?}");
+    };
+    assert_eq!(
+        datatype.base_type(),
+        &Datatype::FixedPoint(FixedPointType::i32())
+    );
+    let pairs: Vec<(&str, &[u8])> = datatype
+        .members()
+        .iter()
+        .map(|m| (m.name().as_str().unwrap(), m.value()))
+        .collect();
+    assert_eq!(
+        pairs,
+        vec![
+            ("RED", &0i32.to_le_bytes()[..]),
+            ("GREEN", &1i32.to_le_bytes()[..]),
+            ("BLUE", &2i32.to_le_bytes()[..]),
+        ]
+    );
 }
 
 #[test]
@@ -310,16 +309,15 @@ fn enum_over_u16_base_round_trips() {
     b.write(&path).unwrap();
 
     let file = File::open(&path).unwrap();
-    match file.dataset("e").unwrap().datatype().unwrap() {
-        Datatype::Enumeration(datatype) => {
-            assert_eq!(datatype.size().get(), 2);
-            let members = datatype.members();
-            assert_eq!(members.len(), 2);
-            assert_eq!(members[1].name().as_bytes(), b"high");
-            assert_eq!(members[1].value(), 40_000u16.to_le_bytes());
-        }
-        other => panic!("expected an Enumeration, got {other:?}"),
-    }
+    let datatype = file.dataset("e").unwrap().datatype().unwrap();
+    let Datatype::Enumeration(datatype) = datatype else {
+        panic!("expected an Enumeration, got {datatype:?}");
+    };
+    assert_eq!(datatype.size().get(), 2);
+    let members = datatype.members();
+    assert_eq!(members.len(), 2);
+    assert_eq!(members[1].name().as_bytes(), b"high");
+    assert_eq!(members[1].value(), 40_000u16.to_le_bytes());
 }
 
 #[test]

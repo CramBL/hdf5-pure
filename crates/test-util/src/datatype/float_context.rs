@@ -82,10 +82,12 @@ impl Context {
                 }],
             ),
             Self::EnumerationOne | Self::EnumerationTwo | Self::EnumerationThree => {
-                let version = match self {
-                    Self::EnumerationOne => Version::One,
-                    Self::EnumerationTwo => Version::Two,
-                    _ => Version::Three,
+                let version = if matches!(self, Self::EnumerationOne) {
+                    Version::One
+                } else if matches!(self, Self::EnumerationTwo) {
+                    Version::Two
+                } else {
+                    Version::Three
                 };
                 let mut bytes = super::header(Class::ENUMERATED, version.get(), [1, 0, 0], 8);
                 bytes.extend_from_slice(parent);

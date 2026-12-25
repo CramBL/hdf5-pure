@@ -208,7 +208,7 @@ impl ArrayCase {
                     .with_unallocated_storage(Datatype::i32(), &[self.count() as u64])
                     .with_maxshape(&[MaxExtent::unlimited()]);
             }
-            _ => {
+            Self::Extensible(_) | Self::Fixed(_) | Self::FixedEmpty => {
                 builder
                     .with_data::<i32>(&self.values())
                     .with_shape(&[self.count() as u64]);
@@ -251,7 +251,7 @@ impl ArrayCase {
         match self {
             Self::Fixed(0 | 1) | Self::FixedEmpty | Self::UnallocatedEmpty => false,
             Self::Extensible(0) => !source_backed,
-            _ => true,
+            Self::Extensible(_) | Self::Fixed(_) | Self::Unallocated => true,
         }
     }
 }

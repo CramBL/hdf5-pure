@@ -553,7 +553,7 @@ impl Case {
                         .into_iter()
                         .map(|chunk| chunk.storage_size())
                         .try_fold(0, add)?,
-                    _ => {
+                    Layout::Compact { .. } | Layout::Contiguous { .. } | Layout::Virtual | _ => {
                         return Err(Error::EditUnsupported(
                             "width workload has unexpected dataset storage",
                         ));

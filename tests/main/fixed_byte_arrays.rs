@@ -142,7 +142,18 @@ fn assert_type_mismatch(error: Error, datatype: &Datatype) {
             Datatype::Array(_) => "array",
             Datatype::String(_) => "string",
             Datatype::Opaque(_) => "opaque",
-            _ => "fixed-point",
+            Datatype::FixedPoint(_) => "fixed-point",
+            Datatype::FloatingPoint(_)
+            | Datatype::Time(_)
+            | Datatype::BitField(_)
+            | Datatype::Compound(_)
+            | Datatype::Reference(_)
+            | Datatype::Enumeration(_)
+            | Datatype::VariableLength(_)
+            | Datatype::Complex(_)
+            | _ => {
+                panic!("no expected type name for {datatype:?}")
+            }
         }
     );
 }

@@ -815,9 +815,8 @@ fn portable_facade_builds_and_reads_files_via_bytes_and_source() {
         assert!(speeds.attr("missing").unwrap().is_none());
 
         let group_object = Object::Group(file.group("produced").unwrap());
-        let produced_group = match group_object {
-            Object::Group(group) => group,
-            other => panic!("expected Object::Group, got {other:?}"),
+        let Object::Group(produced_group) = group_object else {
+            panic!("expected Object::Group, got {group_object:?}");
         };
         let sequence: Dataset = produced_group.dataset("sequence").unwrap();
         let produced_values: Vec<i32> = sequence.read().unwrap();

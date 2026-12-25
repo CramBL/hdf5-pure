@@ -134,12 +134,11 @@ fn libhdf5_reads_staged_appends_and_unchanged_object_and_region_references() {
         .unwrap()
         .read_raw::<ObjectReference1>()
         .unwrap();
-    match refs[1].dereference(&native).unwrap() {
-        ReferencedObject::Dataset(ds) => {
-            assert_eq!(ds.read_raw::<i32>().unwrap(), expected);
-        }
-        other => panic!("expected dereferenced dataset, got {other:?}"),
-    }
+    let object = refs[1].dereference(&native).unwrap();
+    let ReferencedObject::Dataset(ds) = object else {
+        panic!("expected dereferenced dataset, got {object:?}");
+    };
+    assert_eq!(ds.read_raw::<i32>().unwrap(), expected);
     let dim_list = native
         .dataset("dim_holder")
         .unwrap()
@@ -147,12 +146,11 @@ fn libhdf5_reads_staged_appends_and_unchanged_object_and_region_references() {
         .unwrap()
         .read_raw::<VarLenArray<ObjectReference1>>()
         .unwrap();
-    match dim_list[0][0].dereference(&native).unwrap() {
-        ReferencedObject::Dataset(ds) => {
-            assert_eq!(ds.read_raw::<i32>().unwrap(), expected);
-        }
-        other => panic!("expected DIMENSION_LIST dataset, got {other:?}"),
-    }
+    let object = dim_list[0][0].dereference(&native).unwrap();
+    let ReferencedObject::Dataset(ds) = object else {
+        panic!("expected DIMENSION_LIST dataset, got {object:?}");
+    };
+    assert_eq!(ds.read_raw::<i32>().unwrap(), expected);
     native.close().unwrap();
 }
 

@@ -44,7 +44,10 @@ impl core::fmt::Display for Failure {
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match &self.kind {
             FailureKind::Json(error) => write!(formatter, "invalid reader JSON: {error}")?,
-            kind => write!(formatter, "{kind:?}")?,
+            kind @ (FailureKind::Exit
+            | FailureKind::Handshake
+            | FailureKind::Mode
+            | FailureKind::Shape) => write!(formatter, "{kind:?}")?,
         }
         write!(
             formatter,

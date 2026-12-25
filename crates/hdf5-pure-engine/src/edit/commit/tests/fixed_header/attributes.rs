@@ -120,7 +120,7 @@ fn option_a_attribute_commit_performs_zero_allocations_and_one_single_sector_wri
             IoEvent::Write {
                 offset, requested, ..
             } => Some((offset, requested)),
-            _ => None,
+            IoEvent::Resize { .. } | IoEvent::Synchronize { .. } => None,
         })
         .collect();
     assert_eq!(write_events.len(), 1, "expected 1 write: {write_events:?}");

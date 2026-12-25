@@ -111,9 +111,14 @@ fn every_read_path_refuses_external_data_storage() {
         c.close().unwrap();
     }
 
-    let refusal = |what: &str, err: hdf5_pure::Error| match err {
-        hdf5_pure::Error::Format(hdf5_pure::FormatError::UnsupportedExternalStorage) => {}
-        other => panic!("{what}: expected UnsupportedExternalStorage, got {other:?}"),
+    let refusal = |what: &str, err: hdf5_pure::Error| {
+        assert!(
+            matches!(
+                err,
+                hdf5_pure::Error::Format(hdf5_pure::FormatError::UnsupportedExternalStorage)
+            ),
+            "{what}: expected UnsupportedExternalStorage, got {err:?}"
+        );
     };
 
     let f = File::from_bytes(std::fs::read(&src).unwrap()).unwrap();

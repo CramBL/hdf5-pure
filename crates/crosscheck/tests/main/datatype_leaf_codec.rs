@@ -288,7 +288,7 @@ impl Leaf {
                         0
                     );
                 }
-                _ => {}
+                Self::Integer | Self::Float | Self::Vax | Self::Time | Self::Bitfield => {}
             }
             datatype
         })

@@ -502,7 +502,12 @@ impl Allocation {
         );
         let class = match kind {
             AllocationKind::HugeObject => AllocationClass::RawData,
-            _ => AllocationClass::Metadata,
+            AllocationKind::DirectBlock
+            | AllocationKind::Header
+            | AllocationKind::HugeIndex
+            | AllocationKind::IndirectBlock
+            | AllocationKind::ManagerHeader
+            | AllocationKind::ManagerSectionList => AllocationClass::Metadata,
         };
         Self { range, class, kind }
     }

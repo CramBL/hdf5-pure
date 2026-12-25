@@ -579,9 +579,10 @@ fn completeness_fixture(
         .with_fapl(|properties| {
             properties.libver_bounds(
                 low,
-                match low {
-                    LibraryVersion::Earliest | LibraryVersion::V18 => LibraryVersion::V18,
-                    _ => low,
+                if matches!(low, LibraryVersion::Earliest | LibraryVersion::V18) {
+                    LibraryVersion::V18
+                } else {
+                    low
                 },
             )
         })

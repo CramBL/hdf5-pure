@@ -278,16 +278,15 @@ fn c_contiguous_classifies() {
 
     let f = File::open(&path).unwrap();
     let ds = f.dataset("d").unwrap();
-    match ds.layout().unwrap() {
-        Layout::Contiguous { storage, size } => {
-            assert_eq!(size, 6 * 4);
-            assert!(matches!(
-                storage,
-                hdf5_pure::ContiguousStorage::Allocated(a) if a.get() != 0
-            ));
-        }
-        other => panic!("expected contiguous, got {other:?}"),
-    }
+    let layout = ds.layout().unwrap();
+    let Layout::Contiguous { storage, size } = layout else {
+        panic!("expected contiguous, got {layout:?}");
+    };
+    assert_eq!(size, 6 * 4);
+    assert!(matches!(
+        storage,
+        hdf5_pure::ContiguousStorage::Allocated(a) if a.get() != 0
+    ));
     assert_eq!(ds.chunk_index().unwrap(), None);
     let error = ds.chunks().unwrap_err();
     let Error::Format(FormatError::ChunkedReadError(reason)) = error else {

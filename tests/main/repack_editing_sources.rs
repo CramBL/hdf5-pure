@@ -47,7 +47,11 @@ fn repacks_of_a_chunked_dataset_write_the_same_bytes_from_read_only_and_editing_
             .with_chunks(&[4])
             .with_maxshape(&[MaxExtent::unlimited()]),
         ChunkIndex::FixedArray => dataset.with_chunks(&[4]),
-        _ => dataset.with_chunks(&[10]),
+        ChunkIndex::BTreeV1
+        | ChunkIndex::SingleChunk
+        | ChunkIndex::Implicit
+        | ChunkIndex::BTreeV2
+        | _ => dataset.with_chunks(&[10]),
     };
     if filtered {
         dataset

@@ -104,7 +104,11 @@ impl FirstWrite {
     fn run(self, file: &File, mut target: Dataset, before: &[u8]) -> i32 {
         let count = match self {
             Self::BorrowedAutomatic | Self::OwnedAutomatic => 4,
-            _ => 3,
+            Self::BorrowedManual
+            | Self::BorrowedTerminal
+            | Self::Immediate
+            | Self::OwnedManual
+            | Self::OwnedTerminal => 3,
         };
         let values: Vec<i32> = (0..count).collect();
         match self {

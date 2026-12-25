@@ -150,7 +150,7 @@ impl WritePath {
         let before = file.disk_bytes().unwrap();
         let length = match self {
             Self::BorrowedFlush | Self::OwnedFlush => 137,
-            _ => 2 * CHUNK,
+            Self::BorrowedWrite | Self::Immediate | Self::OwnedWrite => 2 * CHUNK,
         };
         let values = values(start, length);
         let expected_bytes = values

@@ -183,7 +183,9 @@ fn dataset_with_malformed_filter(malformed: MalformedFilter) -> (Dataset, Format
         MalformedFilter::ReservedFlags => body[5] = 1,
         MalformedFilter::ReservedId => body[2] = 0,
         MalformedFilter::UnknownVersion => body[0] = 99,
-        _ => {}
+        MalformedFilter::ExcessDeflateParameters
+        | MalformedFilter::InvalidDeflateLevel
+        | MalformedFilter::ZeroShuffleSize => {}
     }
     replace_pipeline(&mut bytes, &body);
     let dataset = File::from_bytes(bytes).unwrap().dataset("data").unwrap();

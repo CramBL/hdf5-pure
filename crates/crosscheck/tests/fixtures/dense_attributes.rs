@@ -82,13 +82,15 @@ fn execute(path: &Path, operation: Operation) -> Result<Response, Failure> {
                     .size()
                     .checked_mul(attribute.size())
                     .ok_or_else(|| Failure::Infrastructure("attribute size overflows".into()))?;
-                attributes.push(match native(Stage::AttributeType, dtype.to_descriptor())? {
-                    TypeDescriptor::Integer(IntSize::U8) => Attribute::Integer {
+                let descriptor = native(Stage::AttributeType, dtype.to_descriptor())?;
+                attributes.push(if descriptor == TypeDescriptor::Integer(IntSize::U8) {
+                    Attribute::Integer {
                         name,
                         size,
                         sum: sum(&native(Stage::AttributeRead, attribute.read_raw::<i64>())?),
-                    },
-                    _ => Attribute::Other { name, size },
+                    }
+                } else {
+                    Attribute::Other { name, size }
                 });
             }
             Response::Details(attributes)

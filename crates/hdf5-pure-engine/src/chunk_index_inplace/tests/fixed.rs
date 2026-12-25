@@ -1175,7 +1175,7 @@ fn fixture_with_geometry(
 ) -> WindowProbeStore {
     let maximum = match source {
         FixedSource::Allocated | FixedSource::Unallocated => 12,
-        _ => entries.to_u64() * 4,
+        FixedSource::HeaderOnly | FixedSource::SparsePages => entries.to_u64() * 4,
     };
     let values = if matches!(source, FixedSource::Allocated) {
         &[0][..]

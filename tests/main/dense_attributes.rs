@@ -62,7 +62,10 @@ fn dense_attribute_nodes_reject_structural_corruption_at_attribute_loading(
     let (stored, computed) = node_checksums(&image, corruption);
     match corruption {
         NodeCorruption::ClientType(ChecksumUpdate::Keep) => assert_ne!(stored, computed),
-        _ => assert_eq!(stored, computed),
+        NodeCorruption::Checksum
+        | NodeCorruption::ClientType(_)
+        | NodeCorruption::Signature
+        | NodeCorruption::Version => assert_eq!(stored, computed),
     }
     assert_node_error(&image, expected);
 }
@@ -78,7 +81,9 @@ fn dense_attribute_nodes_report_the_complete_checksum_mismatch() {
 fn node_checksums(image: &[u8], corruption: NodeCorruption) -> (u32, u32) {
     let signature = match corruption {
         NodeCorruption::Signature => btree_v2::INTERNAL_SIGNATURE,
-        _ => btree_v2::LEAF_SIGNATURE,
+        NodeCorruption::Checksum | NodeCorruption::ClientType(_) | NodeCorruption::Version => {
+            btree_v2::LEAF_SIGNATURE
+        }
     };
     let leaf = test_util::bytes::sole_signature(image, signature);
     let end = leaf + DATASET_NODE_ENCODED_LEN;

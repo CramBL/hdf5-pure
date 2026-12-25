@@ -86,7 +86,12 @@ fn pure_written_managed_heaps_have_exact_allocations(#[case] nested: bool) {
                 AllocationKind::Header => FractalHeapAllocation::Header,
                 AllocationKind::DirectBlock => FractalHeapAllocation::DirectBlock,
                 AllocationKind::IndirectBlock => FractalHeapAllocation::IndirectBlock,
-                kind => panic!("unexpected managed fixture allocation: {kind:?}"),
+                kind @ (AllocationKind::HugeIndex
+                | AllocationKind::HugeObject
+                | AllocationKind::ManagerHeader
+                | AllocationKind::ManagerSectionList) => {
+                    panic!("unexpected managed fixture allocation: {kind:?}")
+                }
             },
         )
     });

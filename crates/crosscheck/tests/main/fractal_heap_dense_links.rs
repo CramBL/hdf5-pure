@@ -447,7 +447,7 @@ fn dense_operations_reject_malformed_name_indexes(
         at,
         match fault {
             NameIndexFault::Client(kind) => kind,
-            _ => BTREE_V2_LINK_NAME,
+            NameIndexFault::HeapIdLength(_) | NameIndexFault::ShortRecord => BTREE_V2_LINK_NAME,
         },
         &records,
     );

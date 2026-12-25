@@ -104,7 +104,9 @@ pub(super) fn reject(path: &Path, damage: Damage, writer: WritePath) {
         Damage::DirectChecksum | Damage::DirectSignature => {
             index.data_blocks().next().unwrap().unwrap().parse_range()
         }
-        _ => reference.parse_range(),
+        Damage::IndexChecksum | Damage::IndexOwner | Damage::IndexSignature => {
+            reference.parse_range()
+        }
     };
     let at = usize::try_from(range.start().get()).unwrap();
     let length = usize::try_from(range.length()).unwrap();

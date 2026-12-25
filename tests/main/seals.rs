@@ -89,18 +89,39 @@ fn sealed_enums_still_require_a_wildcard_arm() {
 
     fn attr_value(a: &AttrValue) {
         match a {
-            AttrValue::F64(_)
+            AttrValue::F32(_)
+            | AttrValue::F32Array(_)
+            | AttrValue::F64(_)
             | AttrValue::F64Array(_)
+            | AttrValue::I8(_)
+            | AttrValue::I8Array(_)
+            | AttrValue::I16(_)
+            | AttrValue::I16Array(_)
             | AttrValue::I32(_)
+            | AttrValue::I32Array(_)
             | AttrValue::I64(_)
             | AttrValue::I64Array(_)
+            | AttrValue::U8(_)
+            | AttrValue::U8Array(_)
+            | AttrValue::U16(_)
+            | AttrValue::U16Array(_)
             | AttrValue::U32(_)
+            | AttrValue::U32Array(_)
             | AttrValue::U64(_)
+            | AttrValue::U64Array(_)
             | AttrValue::String(_)
+            | AttrValue::StringSized { .. }
             | AttrValue::StringArray(_)
+            | AttrValue::StringArraySized { .. }
             | AttrValue::AsciiString(_)
+            | AttrValue::AsciiStringSized { .. }
             | AttrValue::AsciiStringArray(_)
-            | AttrValue::VarLenAsciiCharArray(_) => {}
+            | AttrValue::AsciiStringArraySized { .. }
+            | AttrValue::VarLenAsciiCharArray(_)
+            | AttrValue::VarLenString(_)
+            | AttrValue::VarLenStringArray(_)
+            | AttrValue::VarLenAsciiString(_)
+            | AttrValue::VarLenAsciiStringArray(_) => {}
             _ => panic!("unlisted variant"),
         }
     }
@@ -228,13 +249,14 @@ fn sealed_variants_keep_their_attribute() {
     // Named so a rename breaks the build here rather than silently skipping the
     // assertion below.
     fn _live(v: &AttrValue) -> Option<u32> {
-        match v {
-            AttrValue::AsciiStringSized { width, .. }
-            | AttrValue::AsciiStringArraySized { width, .. }
-            | AttrValue::StringSized { width, .. }
-            | AttrValue::StringArraySized { width, .. } => Some(width.get()),
-            _ => None,
-        }
+        let (AttrValue::AsciiStringSized { width, .. }
+        | AttrValue::AsciiStringArraySized { width, .. }
+        | AttrValue::StringSized { width, .. }
+        | AttrValue::StringArraySized { width, .. }) = v
+        else {
+            return None;
+        };
+        Some(width.get())
     }
 
     let file = "crates/hdf5-pure-core/src/attr_value/value.rs";

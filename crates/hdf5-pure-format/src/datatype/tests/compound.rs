@@ -97,27 +97,27 @@ fn parses_version_three_compound_member_names_offsets_and_types() {
     buf.extend_from_slice(&fixtures::build_float(8, 52, 11, 0, 52, 1023));
 
     let dt = read::Datatype::from_record(&buf).unwrap().into_datatype();
-    match dt {
-        Datatype::Compound(compound) => {
-            let members = compound.members();
-            assert_eq!(compound.size().get(), 12);
-            assert_eq!(members.len(), 2);
-            assert_eq!(members[0].name().as_bytes(), b"x");
-            assert_eq!(members[0].byte_offset(), 0);
-            assert_eq!(members[1].name().as_bytes(), b"y");
-            assert_eq!(members[1].byte_offset(), 4);
-            match members[0].datatype() {
-                Datatype::FixedPoint(numeric)
-                    if numeric.size().get() == 4 && !numeric.layout().signed() => {}
-                other => panic!("expected u32, got {other:?}"),
-            }
-            match members[1].datatype() {
-                Datatype::FloatingPoint(numeric) if numeric.size().get() == 8 => {}
-                other => panic!("expected f64, got {other:?}"),
-            }
-        }
-        _ => panic!("expected Compound"),
-    }
+    let Datatype::Compound(compound) = dt else {
+        panic!("expected Compound, got {dt:?}");
+    };
+    let members = compound.members();
+    assert_eq!(compound.size().get(), 12);
+    assert_eq!(members.len(), 2);
+    assert_eq!(members[0].name().as_bytes(), b"x");
+    assert_eq!(members[0].byte_offset(), 0);
+    assert_eq!(members[1].name().as_bytes(), b"y");
+    assert_eq!(members[1].byte_offset(), 4);
+    assert!(
+        matches!(members[0].datatype(), Datatype::FixedPoint(numeric)
+            if numeric.size().get() == 4 && !numeric.layout().signed()),
+        "expected u32, got {:?}",
+        members[0].datatype()
+    );
+    assert!(
+        matches!(members[1].datatype(), Datatype::FloatingPoint(numeric) if numeric.size().get() == 8),
+        "expected f64, got {:?}",
+        members[1].datatype()
+    );
 }
 
 #[test]
@@ -134,24 +134,22 @@ fn parses_version_one_compound_with_real_and_imaginary_members() {
     }
 
     let dt = read::Datatype::from_record(&buf).unwrap().into_datatype();
-    match dt {
-        Datatype::Compound(compound) => {
-            let members = compound.members();
-            assert_eq!(compound.size().get(), 16);
-            assert_eq!(members.len(), 2);
-            assert_eq!(members[0].name().as_bytes(), b"real");
-            assert_eq!(members[0].byte_offset(), 0);
-            assert_eq!(members[1].name().as_bytes(), b"imag");
-            assert_eq!(members[1].byte_offset(), 8);
-            for m in members {
-                assert!(
-                    matches!(m.datatype(), Datatype::FloatingPoint(numeric) if numeric.size().get() == 8),
-                    "expected f64 member, got {:?}",
-                    m.datatype()
-                );
-            }
-        }
-        _ => panic!("expected Compound"),
+    let Datatype::Compound(compound) = dt else {
+        panic!("expected Compound");
+    };
+    let members = compound.members();
+    assert_eq!(compound.size().get(), 16);
+    assert_eq!(members.len(), 2);
+    assert_eq!(members[0].name().as_bytes(), b"real");
+    assert_eq!(members[0].byte_offset(), 0);
+    assert_eq!(members[1].name().as_bytes(), b"imag");
+    assert_eq!(members[1].byte_offset(), 8);
+    for m in members {
+        assert!(
+            matches!(m.datatype(), Datatype::FloatingPoint(numeric) if numeric.size().get() == 8),
+            "expected f64 member, got {:?}",
+            m.datatype()
+        );
     }
 }
 
@@ -463,29 +461,23 @@ fn parses_an_array_of_enumerations_in_a_compound_member() {
     buf.extend_from_slice(&array_bytes);
 
     let dt = read::Datatype::from_record(&buf).unwrap().into_datatype();
-    match dt {
-        Datatype::Compound(compound) => {
-            let members = compound.members();
-            assert_eq!(members.len(), 1);
-            assert_eq!(members[0].name().as_bytes(), b"data");
-            match members[0].datatype() {
-                Datatype::Array(array) => {
-                    assert_eq!(array.dimensions(), &[2]);
-                    match array.base_type() {
-                        Datatype::Enumeration(datatype) => {
-                            let members = datatype.members();
-                            assert_eq!(members.len(), 2);
-                            assert_eq!(members[0].name().as_bytes(), b"A");
-                            assert_eq!(members[1].name().as_bytes(), b"B");
-                        }
-                        other => panic!("expected Enum, got {other:?}"),
-                    }
-                }
-                other => panic!("expected Array, got {other:?}"),
-            }
-        }
-        _ => panic!("expected Compound"),
-    }
+    let Datatype::Compound(compound) = dt else {
+        panic!("expected Compound, got {dt:?}");
+    };
+    let members = compound.members();
+    assert_eq!(members.len(), 1);
+    assert_eq!(members[0].name().as_bytes(), b"data");
+    let Datatype::Array(array) = members[0].datatype() else {
+        panic!("expected Array, got {:?}", members[0].datatype());
+    };
+    assert_eq!(array.dimensions(), &[2]);
+    let Datatype::Enumeration(datatype) = array.base_type() else {
+        panic!("expected Enum, got {:?}", array.base_type());
+    };
+    let members = datatype.members();
+    assert_eq!(members.len(), 2);
+    assert_eq!(members[0].name().as_bytes(), b"A");
+    assert_eq!(members[1].name().as_bytes(), b"B");
 }
 
 #[test]

@@ -175,7 +175,9 @@ fn parses_c_written_managed_free_space(
                 FractalHeapFreeSection::FirstRow { row, indirect } if row.offset() == 0 => {
                     Some(*indirect)
                 }
-                _ => None,
+                FractalHeapFreeSection::Single { .. } | FractalHeapFreeSection::FirstRow { .. } => {
+                    None
+                }
             })
             .expect("a proxy covers the root direct rows");
         assert_eq!(
@@ -202,7 +204,9 @@ fn parses_c_written_managed_free_space(
                 FractalHeapFreeSection::FirstRow { row, indirect } if row.offset() == 524288 => {
                     Some(*indirect)
                 }
-                _ => None,
+                FractalHeapFreeSection::Single { .. } | FractalHeapFreeSection::FirstRow { .. } => {
+                    None
+                }
             })
             .expect("a proxy covers the first indirect child");
         assert_eq!(

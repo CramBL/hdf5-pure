@@ -23,24 +23,22 @@ fn parses_enumeration_base_names_and_values() {
     buf.extend_from_slice(&2i32.to_le_bytes());
 
     let dt = read::Datatype::from_record(&buf).unwrap().into_datatype();
-    match dt {
-        Datatype::Enumeration(datatype) => {
-            assert_eq!(
-                datatype.base_type(),
-                &Datatype::FixedPoint(FixedPointType::i32())
-            );
-            assert_eq!(datatype.size().get(), 4);
-            let members = datatype.members();
-            assert_eq!(members.len(), 3);
-            assert_eq!(members[0].name().as_bytes(), b"RED");
-            assert_eq!(members[0].value(), 0i32.to_le_bytes());
-            assert_eq!(members[1].name().as_bytes(), b"GREEN");
-            assert_eq!(members[1].value(), 1i32.to_le_bytes());
-            assert_eq!(members[2].name().as_bytes(), b"BLUE");
-            assert_eq!(members[2].value(), 2i32.to_le_bytes());
-        }
-        _ => panic!("expected Enumeration"),
-    }
+    let Datatype::Enumeration(datatype) = dt else {
+        panic!("expected Enumeration");
+    };
+    assert_eq!(
+        datatype.base_type(),
+        &Datatype::FixedPoint(FixedPointType::i32())
+    );
+    assert_eq!(datatype.size().get(), 4);
+    let members = datatype.members();
+    assert_eq!(members.len(), 3);
+    assert_eq!(members[0].name().as_bytes(), b"RED");
+    assert_eq!(members[0].value(), 0i32.to_le_bytes());
+    assert_eq!(members[1].name().as_bytes(), b"GREEN");
+    assert_eq!(members[1].value(), 1i32.to_le_bytes());
+    assert_eq!(members[2].name().as_bytes(), b"BLUE");
+    assert_eq!(members[2].value(), 2i32.to_le_bytes());
 }
 
 #[test]
@@ -79,14 +77,12 @@ fn serialize_parse_enum_large_member_count() {
     let bytes = semantic::serialize_datatype(&dt).unwrap();
     let parsed = read::Datatype::from_record(&bytes).unwrap().into_datatype();
     assert_eq!(parsed, dt);
-    match parsed {
-        Datatype::Enumeration(datatype) => {
-            let members = datatype.members();
-            assert_eq!(members.len(), 300);
-            assert_eq!(members[299].name().as_bytes(), b"M299");
-        }
-        other => panic!("expected Enumeration, got {other:?}"),
-    }
+    let Datatype::Enumeration(datatype) = parsed else {
+        panic!("expected Enumeration, got {parsed:?}");
+    };
+    let members = datatype.members();
+    assert_eq!(members.len(), 300);
+    assert_eq!(members[299].name().as_bytes(), b"M299");
 }
 
 /// Builds a fixed-point base with the full element width as its precision.

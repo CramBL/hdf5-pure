@@ -186,7 +186,7 @@ fn creation_write_failures_restore_reuse_without_publishing(
                 outcome: IoOutcome::Failed(ErrorKind::Other),
                 ..
             } => Some((*requested, *written)),
-            _ => None,
+            IoEvent::Resize { .. } | IoEvent::Synchronize { .. } | IoEvent::Write { .. } => None,
         })
         .collect();
     assert_eq!(failed, [(requested, prefix)]);

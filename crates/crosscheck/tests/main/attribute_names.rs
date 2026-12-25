@@ -204,16 +204,17 @@ fn staged_attribute_names_declare_encoding_independently_of_value_type(
                     CharEncoding::Utf8
                 }
             );
-            match &value {
-                AttrValue::I32(value) => {
-                    assert_eq!(attribute.read_scalar::<i32>().unwrap(), *value);
-                    assert_eq!(attribute.dtype().unwrap().is_committed(), committed);
-                }
-                AttrValue::VarLenString(value) => assert_eq!(
+            if let AttrValue::I32(value) = &value {
+                assert_eq!(attribute.read_scalar::<i32>().unwrap(), *value);
+                assert_eq!(attribute.dtype().unwrap().is_committed(), committed);
+            } else {
+                let AttrValue::VarLenString(value) = &value else {
+                    panic!("unexpected attribute value {value:?}");
+                };
+                assert_eq!(
                     attribute.read_scalar::<VarLenUnicode>().unwrap().as_str(),
                     value
-                ),
-                _ => panic!("unexpected attribute value {value:?}"),
+                );
             }
             if dense {
                 assert_eq!(
@@ -329,13 +330,16 @@ fn c_reads_attribute_name_encoding_after_compact_edits(
                 CharEncoding::Utf8
             }
         );
-        match &value {
-            AttrValue::I32(value) => assert_eq!(attribute.read_scalar::<i32>().unwrap(), *value),
-            AttrValue::VarLenString(value) => assert_eq!(
+        if let AttrValue::I32(value) = &value {
+            assert_eq!(attribute.read_scalar::<i32>().unwrap(), *value);
+        } else {
+            let AttrValue::VarLenString(value) = &value else {
+                panic!("unexpected attribute value {value:?}");
+            };
+            assert_eq!(
                 attribute.read_scalar::<VarLenUnicode>().unwrap().as_str(),
                 value
-            ),
-            _ => panic!("unexpected attribute value {value:?}"),
+            );
         }
     }
 }

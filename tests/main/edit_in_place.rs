@@ -3857,10 +3857,10 @@ fn add_reference_dataset_targeting_preexisting_object_via_edit_session() {
     let file = File::open(&path).unwrap();
     let targets = file.dataset("refs").unwrap().dereference().unwrap();
     assert_eq!(targets.len(), 1);
-    match &targets[0] {
-        Object::Dataset(ds) => assert_eq!(ds.read::<f64>().unwrap(), vec![1.0, 2.0, 3.0, 4.0]),
-        other => panic!("expected a dataset reference, got {other:?}"),
-    }
+    let Object::Dataset(ds) = &targets[0] else {
+        panic!("expected a dataset reference, got {:?}", targets[0]);
+    };
+    assert_eq!(ds.read::<f64>().unwrap(), vec![1.0, 2.0, 3.0, 4.0]);
 }
 
 /// A reference dataset may target a sibling dataset added in the **same**
@@ -3894,10 +3894,10 @@ fn add_reference_dataset_targeting_sibling_added_in_same_commit() {
     let file = File::open(&path).unwrap();
     let targets = file.dataset("refs").unwrap().dereference().unwrap();
     assert_eq!(targets.len(), 1);
-    match &targets[0] {
-        Object::Dataset(ds) => assert_eq!(ds.read::<i32>().unwrap(), vec![7, 8, 9]),
-        other => panic!("expected a dataset reference, got {other:?}"),
-    }
+    let Object::Dataset(ds) = &targets[0] else {
+        panic!("expected a dataset reference, got {:?}", targets[0]);
+    };
+    assert_eq!(ds.read::<i32>().unwrap(), vec![7, 8, 9]);
 }
 
 /// A path with no object anywhere — neither pre-existing nor added in this
@@ -4051,18 +4051,18 @@ fn add_reference_dataset_with_multiple_elements_via_edit_session() {
     let file = File::open(&path).unwrap();
     let targets = file.dataset("refs").unwrap().dereference().unwrap();
     assert_eq!(targets.len(), 3);
-    match &targets[0] {
-        Object::Dataset(ds) => assert_eq!(ds.read::<f64>().unwrap(), vec![1.0, 2.0, 3.0, 4.0]),
-        other => panic!("expected a dataset reference, got {other:?}"),
-    }
-    match &targets[1] {
-        Object::Dataset(ds) => assert_eq!(ds.read::<i32>().unwrap(), vec![42]),
-        other => panic!("expected a dataset reference, got {other:?}"),
-    }
-    match &targets[2] {
-        Object::Dataset(ds) => assert_eq!(ds.read::<f64>().unwrap(), vec![1.0, 2.0, 3.0, 4.0]),
-        other => panic!("expected a dataset reference, got {other:?}"),
-    }
+    let Object::Dataset(ds) = &targets[0] else {
+        panic!("expected a dataset reference, got {:?}", targets[0]);
+    };
+    assert_eq!(ds.read::<f64>().unwrap(), vec![1.0, 2.0, 3.0, 4.0]);
+    let Object::Dataset(ds) = &targets[1] else {
+        panic!("expected a dataset reference, got {:?}", targets[1]);
+    };
+    assert_eq!(ds.read::<i32>().unwrap(), vec![42]);
+    let Object::Dataset(ds) = &targets[2] else {
+        panic!("expected a dataset reference, got {:?}", targets[2]);
+    };
+    assert_eq!(ds.read::<f64>().unwrap(), vec![1.0, 2.0, 3.0, 4.0]);
 }
 
 /// A reference can resolve to a **group**, not just a dataset — the existing
@@ -4094,16 +4094,14 @@ fn add_reference_dataset_targeting_a_group_via_edit_session() {
     let file = File::open(&path).unwrap();
     let targets = file.dataset("refs").unwrap().dereference().unwrap();
     assert_eq!(targets.len(), 1);
-    match &targets[0] {
-        Object::Group(g) => {
-            assert_eq!(
-                g.dataset("inner").unwrap().read::<i32>().unwrap(),
-                vec![5, 6]
-            );
-            assert_eq!(g.attrs().unwrap().get("tag"), Some(&AttrValue::I64(7)));
-        }
-        other => panic!("expected a group reference, got {other:?}"),
-    }
+    let Object::Group(g) = &targets[0] else {
+        panic!("expected a group reference, got {:?}", targets[0]);
+    };
+    assert_eq!(
+        g.dataset("inner").unwrap().read::<i32>().unwrap(),
+        vec![5, 6]
+    );
+    assert_eq!(g.attrs().unwrap().get("tag"), Some(&AttrValue::I64(7)));
 }
 
 /// `with_path_references(&[])` is a valid degenerate case, consistent with
@@ -4262,10 +4260,10 @@ fn a_delete_elsewhere_does_not_block_an_unrelated_reference() {
     let file = File::open(&path).unwrap();
     let targets = file.dataset("refs").unwrap().dereference().unwrap();
     assert_eq!(targets.len(), 1);
-    match &targets[0] {
-        Object::Dataset(ds) => assert_eq!(ds.read::<i32>().unwrap(), vec![4, 5, 6]),
-        other => panic!("expected a dataset reference, got {other:?}"),
-    }
+    let Object::Dataset(ds) = &targets[0] else {
+        panic!("expected a dataset reference, got {:?}", targets[0]);
+    };
+    assert_eq!(ds.read::<i32>().unwrap(), vec![4, 5, 6]);
     drop(file);
 }
 
@@ -4311,11 +4309,11 @@ fn a_reference_to_a_replaced_paths_new_child_resolves_to_the_replacement() {
     let file = File::open(&path).unwrap();
     let targets = file.dataset("refs").unwrap().dereference().unwrap();
     assert_eq!(targets.len(), 1);
-    match &targets[0] {
-        // The replacement, not the [7, 7, 7] the commit removed.
-        Object::Dataset(ds) => assert_eq!(ds.read::<i32>().unwrap(), vec![9, 9]),
-        other => panic!("expected a dataset reference, got {other:?}"),
-    }
+    let Object::Dataset(ds) = &targets[0] else {
+        panic!("expected a dataset reference, got {:?}", targets[0]);
+    };
+    // The replacement, not the [7, 7, 7] the commit removed.
+    assert_eq!(ds.read::<i32>().unwrap(), vec![9, 9]);
     drop(file);
 }
 
@@ -4579,10 +4577,10 @@ fn a_reference_address_to_a_surviving_object_is_accepted_beside_a_delete() {
     let file = File::open(&path).unwrap();
     let targets = file.dataset("added").unwrap().dereference().unwrap();
     assert_eq!(targets.len(), 1);
-    match &targets[0] {
-        Object::Dataset(ds) => assert_eq!(ds.read::<i32>().unwrap(), vec![4, 5, 6]),
-        other => panic!("expected a dataset reference, got {other:?}"),
-    }
+    let Object::Dataset(ds) = &targets[0] else {
+        panic!("expected a dataset reference, got {:?}", targets[0]);
+    };
+    assert_eq!(ds.read::<i32>().unwrap(), vec![4, 5, 6]);
     drop(file);
 }
 
@@ -4633,12 +4631,10 @@ fn a_copy_of_a_reference_dataset_without_a_delete_still_works() {
     for name in ["refs", "refs_copy"] {
         let targets = file.dataset(name).unwrap().dereference().unwrap();
         assert_eq!(targets.len(), 1, "{name}");
-        match &targets[0] {
-            Object::Dataset(ds) => {
-                assert_eq!(ds.read::<i32>().unwrap().len(), 512, "{name}");
-            }
-            other => panic!("{name}: expected a dataset reference, got {other:?}"),
-        }
+        let Object::Dataset(ds) = &targets[0] else {
+            panic!("{name}: expected a dataset reference, got {:?}", targets[0]);
+        };
+        assert_eq!(ds.read::<i32>().unwrap().len(), 512, "{name}");
     }
     drop(file);
 }
@@ -4674,10 +4670,10 @@ fn a_copy_of_a_reference_dataset_is_allowed_beside_an_unrelated_delete() {
 
     let file = File::open(&path).unwrap();
     let targets = file.dataset("refs_copy").unwrap().dereference().unwrap();
-    match &targets[0] {
-        Object::Dataset(ds) => assert_eq!(ds.read::<i32>().unwrap(), vec![1, 2, 3]),
-        other => panic!("expected a dataset reference, got {other:?}"),
-    }
+    let Object::Dataset(ds) = &targets[0] else {
+        panic!("expected a dataset reference, got {:?}", targets[0]);
+    };
+    assert_eq!(ds.read::<i32>().unwrap(), vec![1, 2, 3]);
     drop(file);
 }
 
@@ -4722,18 +4718,17 @@ fn a_reference_address_to_an_edited_group_resolves_after_commit() {
 
     let file = File::open(&path).unwrap();
     for ds_name in ["refs", "added_raw", "added_path"] {
-        match &file.dataset(ds_name).unwrap().dereference().unwrap()[0] {
-            Object::Group(g) => {
-                let mut names = g.datasets().unwrap();
-                names.sort();
-                assert_eq!(
-                    names,
-                    vec!["inner".to_owned(), "newthing".to_owned()],
-                    "{ds_name}"
-                );
-            }
-            other => panic!("{ds_name}: expected a group reference, got {other:?}"),
-        }
+        let target = &file.dataset(ds_name).unwrap().dereference().unwrap()[0];
+        let Object::Group(g) = target else {
+            panic!("{ds_name}: expected a group reference, got {target:?}");
+        };
+        let mut names = g.datasets().unwrap();
+        names.sort();
+        assert_eq!(
+            names,
+            vec!["inner".to_owned(), "newthing".to_owned()],
+            "{ds_name}"
+        );
     }
     drop(file);
 }
@@ -4792,13 +4787,12 @@ fn a_reference_address_to_a_dataset_with_edited_attributes_resolves_after_commit
 
     let file = File::open(&path).unwrap();
     for ds_name in ["refs", "added_raw"] {
-        match &file.dataset(ds_name).unwrap().dereference().unwrap()[0] {
-            Object::Dataset(ds) => {
-                assert_eq!(ds.read::<i32>().unwrap(), vec![11, 22, 33], "{ds_name}");
-                assert_eq!(ds.attrs().unwrap()["tag"], AttrValue::I32(1), "{ds_name}");
-            }
-            other => panic!("{ds_name}: expected a dataset reference, got {other:?}"),
-        }
+        let target = &file.dataset(ds_name).unwrap().dereference().unwrap()[0];
+        let Object::Dataset(ds) = target else {
+            panic!("{ds_name}: expected a dataset reference, got {target:?}");
+        };
+        assert_eq!(ds.read::<i32>().unwrap(), vec![11, 22, 33], "{ds_name}");
+        assert_eq!(ds.attrs().unwrap()["tag"], AttrValue::I32(1), "{ds_name}");
     }
     drop(file);
 }
@@ -4985,12 +4979,11 @@ fn a_reference_address_to_a_written_dataset_resolves_after_commit(
 
     let file = File::open(&path).unwrap();
     for ds_name in ["refs", "added"] {
-        match &file.dataset(ds_name).unwrap().dereference().unwrap()[0] {
-            Object::Dataset(ds) => {
-                assert_eq!(ds.read::<i32>().unwrap(), expected, "{ds_name}");
-            }
-            other => panic!("{ds_name}: expected a dataset reference, got {other:?}"),
-        }
+        let target = &file.dataset(ds_name).unwrap().dereference().unwrap()[0];
+        let Object::Dataset(ds) = target else {
+            panic!("{ds_name}: expected a dataset reference, got {target:?}");
+        };
+        assert_eq!(ds.read::<i32>().unwrap(), expected, "{ds_name}");
     }
     drop(file);
 }
@@ -5029,10 +5022,11 @@ fn a_reference_address_to_an_object_this_commit_leaves_alone_is_accepted() {
     }
 
     let file = File::open(&path).unwrap();
-    match &file.dataset("added").unwrap().dereference().unwrap()[0] {
-        Object::Dataset(ds) => assert_eq!(ds.read::<i32>().unwrap(), vec![11, 22, 33]),
-        other => panic!("expected a dataset reference, got {other:?}"),
-    }
+    let target = &file.dataset("added").unwrap().dereference().unwrap()[0];
+    let Object::Dataset(ds) = target else {
+        panic!("expected a dataset reference, got {target:?}");
+    };
+    assert_eq!(ds.read::<i32>().unwrap(), vec![11, 22, 33]);
     drop(file);
 }
 
@@ -5178,10 +5172,10 @@ fn a_chunked_reference_copy_without_a_delete_still_works() {
     for name in ["crefs", "dup"] {
         let targets = file.dataset(name).unwrap().dereference().unwrap();
         assert_eq!(targets.len(), 2, "{name}");
-        match &targets[0] {
-            Object::Dataset(ds) => assert_eq!(ds.read::<i32>().unwrap(), vec![4, 5, 6], "{name}"),
-            other => panic!("{name}: expected a dataset reference, got {other:?}"),
-        }
+        let Object::Dataset(ds) = &targets[0] else {
+            panic!("{name}: expected a dataset reference, got {:?}", targets[0]);
+        };
+        assert_eq!(ds.read::<i32>().unwrap(), vec![4, 5, 6], "{name}");
     }
     drop(file);
 }
@@ -5441,10 +5435,10 @@ fn write_dataset_rejects_object_references_without_writing() {
     // unrefused write left behind.
     let targets = file.dataset("refs").unwrap().dereference().unwrap();
     assert_eq!(targets.len(), 1);
-    match &targets[0] {
-        Object::Dataset(ds) => assert_eq!(ds.read::<i32>().unwrap(), vec![1]),
-        other => panic!("expected a dataset reference, got {other:?}"),
-    }
+    let Object::Dataset(ds) = &targets[0] else {
+        panic!("expected a dataset reference, got {:?}", targets[0]);
+    };
+    assert_eq!(ds.read::<i32>().unwrap(), vec![1]);
     drop(file);
 }
 
@@ -5494,10 +5488,10 @@ fn write_dataset_accepts_resolved_reference_addresses() {
     let file = File::open(&path).unwrap();
     let targets = file.dataset("refs").unwrap().dereference().unwrap();
     assert_eq!(targets.len(), 1);
-    match &targets[0] {
-        Object::Dataset(ds) => assert_eq!(ds.read::<i32>().unwrap(), vec![2]),
-        other => panic!("expected a dataset reference, got {other:?}"),
-    }
+    let Object::Dataset(ds) = &targets[0] else {
+        panic!("expected a dataset reference, got {:?}", targets[0]);
+    };
+    assert_eq!(ds.read::<i32>().unwrap(), vec![2]);
     drop(file);
 }
 
@@ -6522,19 +6516,15 @@ fn a_reference_datasets_placement_order_is_the_order_the_preflight_proved() {
     let file = File::open(&path).unwrap();
     let via_second = file.dataset("second").unwrap().dereference().unwrap();
     assert_eq!(via_second.len(), 1);
-    match &via_second[0] {
-        Object::Dataset(ds) => {
-            let via_first = ds.dereference().unwrap();
-            assert_eq!(via_first.len(), 1);
-            match &via_first[0] {
-                Object::Dataset(d) => {
-                    assert_eq!(d.read::<f64>().unwrap(), vec![1.0, 2.0, 3.0, 4.0]);
-                }
-                other => panic!("expected a dataset reference, got {other:?}"),
-            }
-        }
-        other => panic!("expected a dataset reference, got {other:?}"),
-    }
+    let Object::Dataset(ds) = &via_second[0] else {
+        panic!("expected a dataset reference, got {:?}", via_second[0]);
+    };
+    let via_first = ds.dereference().unwrap();
+    assert_eq!(via_first.len(), 1);
+    let Object::Dataset(d) = &via_first[0] else {
+        panic!("expected a dataset reference, got {:?}", via_first[0]);
+    };
+    assert_eq!(d.read::<f64>().unwrap(), vec![1.0, 2.0, 3.0, 4.0]);
 }
 
 /// A group gains its new links in the order the commit places them: copied

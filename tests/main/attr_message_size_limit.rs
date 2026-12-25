@@ -35,9 +35,9 @@ fn oversized_fixed() -> AttrValue {
 /// builds that heap after those references have real addresses.
 #[test]
 fn root_vlen_attr_past_the_limit_moves_to_heap_storage() {
-    let expected = match oversized_vlen() {
-        AttrValue::VarLenAsciiCharArray(v) => v,
-        other => panic!("fixture changed shape: {other:?}"),
+    let value = oversized_vlen();
+    let AttrValue::VarLenAsciiCharArray(expected) = value else {
+        panic!("fixture changed shape: {value:?}");
     };
 
     let mut builder = FileBuilder::new();
@@ -60,9 +60,9 @@ fn root_vlen_attr_past_the_limit_moves_to_heap_storage() {
 /// choice by a different route.
 #[test]
 fn fixed_width_attrs_past_the_limit_move_to_heap_storage() {
-    let expected = match oversized_fixed() {
-        AttrValue::StringArray(v) => v,
-        other => panic!("fixture changed shape: {other:?}"),
+    let value = oversized_fixed();
+    let AttrValue::StringArray(expected) = value else {
+        panic!("fixture changed shape: {value:?}");
     };
 
     let mut builder = FileBuilder::new();

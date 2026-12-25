@@ -573,7 +573,7 @@ fn failed_narrow_commits_keep_the_published_root_and_live_values(
                 outcome: IoOutcome::Failed(ErrorKind::Other),
                 ..
             } => Some((*requested, *written)),
-            _ => None,
+            IoEvent::Resize { .. } | IoEvent::Synchronize { .. } | IoEvent::Write { .. } => None,
         })
         .collect::<Vec<_>>();
     assert_eq!(failed.len(), 1);
@@ -893,7 +893,7 @@ fn numeric_lifecycle(
     create(&path, widths, settings(strategy), producer, index, filtered);
     let ends = match index {
         Index::Finite(FiniteChunkIndex::Single) => [2, 3, 4],
-        _ => [3, 6, 9],
+        Index::Extensible | Index::Finite(_) => [3, 6, 9],
     };
     let mut current = 1;
     for (cycle, end) in ends.into_iter().enumerate() {
@@ -939,7 +939,7 @@ fn numeric_lifecycle(
                     buffered.append(&values).unwrap();
                     buffered.finish().unwrap();
                 }
-                _ => {
+                Index::Extensible | Index::Finite(_) => {
                     let mut buffered = series.clone().into_buffered_appender().unwrap();
                     buffered.append(&values).unwrap();
                     buffered.finish().unwrap();

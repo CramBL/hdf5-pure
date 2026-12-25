@@ -389,14 +389,14 @@ fn userblock_add_reference_dataset_roundtrip() {
     let file = File::open(&path).unwrap();
     let targets = file.dataset("refs").unwrap().dereference().unwrap();
     assert_eq!(targets.len(), 1);
-    match &targets[0] {
-        Object::Dataset(ds) => assert_eq!(
-            ds.read::<f64>().unwrap(),
-            vec![1.0, 2.0, 3.0, 4.0],
-            "reference should resolve to `alpha`'s original contents"
-        ),
-        other => panic!("expected a dataset reference, got {other:?}"),
-    }
+    let Object::Dataset(ds) = &targets[0] else {
+        panic!("expected a dataset reference, got {:?}", targets[0]);
+    };
+    assert_eq!(
+        ds.read::<f64>().unwrap(),
+        vec![1.0, 2.0, 3.0, 4.0],
+        "reference should resolve to `alpha`'s original contents"
+    );
     userblock.assert_unchanged(&path);
 }
 

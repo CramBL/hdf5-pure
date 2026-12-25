@@ -99,9 +99,11 @@ fn attribute_field_truncation_precedes_datatype_decoding(
         ),
         Check::Read(backend) => {
             let file = backend.open_image(image).unwrap();
-            let actual = file.root().attrs().map_err(|error| match error {
-                Error::Format(error) => error,
-                error => panic!("expected an attribute format error, got {error:?}"),
+            let actual = file.root().attrs().map_err(|error| {
+                let Error::Format(error) = error else {
+                    panic!("expected an attribute format error, got {error:?}");
+                };
+                error
             });
             assert_eq!(actual, case.expected(body.len()));
             file.close().unwrap();

@@ -19,10 +19,11 @@ use libhdf5_sys::{h5d, h5p, h5s, h5t};
 fn c_enum_descriptor(path: &std::path::Path, name: &str) -> libhdf5::types::EnumType {
     let file = libhdf5::File::open(path).expect("libhdf5 should open the file");
     let ds = file.dataset(name).expect("dataset should exist");
-    match ds.dtype().unwrap().to_descriptor().unwrap() {
-        TypeDescriptor::Enum(e) => e,
-        other => panic!("the C library read a non-enumeration datatype: {other:?}"),
-    }
+    let descriptor = ds.dtype().unwrap().to_descriptor().unwrap();
+    let TypeDescriptor::Enum(e) = descriptor else {
+        panic!("the C library read a non-enumeration datatype: {descriptor:?}");
+    };
+    e
 }
 
 #[test]

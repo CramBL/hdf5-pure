@@ -169,20 +169,17 @@ fn assert_compound_of(dt: &Datatype, size: u32, signed: bool) {
     assert_eq!(members[1].name().as_bytes(), b"imag");
     assert_eq!(members[1].byte_offset(), u64::from(size));
     for m in members {
-        match m.datatype() {
-            Datatype::FixedPoint(numeric) => {
-                assert_eq!(numeric.size().get(), size);
-                assert_eq!(numeric.byte_order(), DatatypeByteOrder::LittleEndian);
-                assert_eq!(numeric.layout().signed(), signed);
-                assert_eq!(numeric.layout().bit_offset(), 0);
-                assert_eq!(
-                    NonZeroU32::from(numeric.layout().bit_precision()).get(),
-                    size * 8
-                );
-            }
-
-            other => panic!("expected a fixed-point component, got {other:?}"),
-        }
+        let Datatype::FixedPoint(numeric) = m.datatype() else {
+            panic!("expected a fixed-point component, got {:?}", m.datatype());
+        };
+        assert_eq!(numeric.size().get(), size);
+        assert_eq!(numeric.byte_order(), DatatypeByteOrder::LittleEndian);
+        assert_eq!(numeric.layout().signed(), signed);
+        assert_eq!(numeric.layout().bit_offset(), 0);
+        assert_eq!(
+            NonZeroU32::from(numeric.layout().bit_precision()).get(),
+            size * 8
+        );
     }
 }
 

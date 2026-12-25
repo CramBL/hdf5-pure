@@ -171,7 +171,20 @@ fn numbers(dataset: &libhdf5::Dataset) -> Vec<f64> {
             .into_iter()
             .map(f64::from)
             .collect(),
-        other => panic!("{}: unexpected element type {other:?}", dataset.name()),
+        other @ (TypeDescriptor::Integer(_)
+        | TypeDescriptor::Unsigned(_)
+        | TypeDescriptor::Boolean
+        | TypeDescriptor::Enum(_)
+        | TypeDescriptor::Compound(_)
+        | TypeDescriptor::FixedArray(..)
+        | TypeDescriptor::FixedAscii(_)
+        | TypeDescriptor::FixedUnicode(_)
+        | TypeDescriptor::VarLenArray(_)
+        | TypeDescriptor::VarLenAscii
+        | TypeDescriptor::VarLenUnicode
+        | TypeDescriptor::Reference(_)) => {
+            panic!("{}: unexpected element type {other:?}", dataset.name())
+        }
     }
 }
 
@@ -771,10 +784,10 @@ fn check_c_written(path: &Path) {
         matches!(refs[0], hdf5_pure::Object::Group(_)),
         "refs[0] is the group"
     );
-    match &refs[1] {
-        hdf5_pure::Object::Dataset(d) => assert_eq!(d.read::<f64>().unwrap(), [1.0, 2.0, 3.0]),
-        other => panic!("refs[1] is {other:?}, not the values dataset"),
-    }
+    let hdf5_pure::Object::Dataset(d) = &refs[1] else {
+        panic!("refs[1] is {:?}, not the values dataset", refs[1]);
+    };
+    assert_eq!(d.read::<f64>().unwrap(), [1.0, 2.0, 3.0]);
 }
 
 /// The compound in the C library's file, read through its declared members.

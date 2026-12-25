@@ -566,7 +566,7 @@ impl Value {
     fn shape(&self) -> Vec<u64> {
         match self {
             Self::F64Array(values) => vec![values.len() as u64],
-            _ => Vec::new(),
+            Self::Ascii(_) | Self::F64(_) | Self::I64(_) | Self::Unicode(_) => Vec::new(),
         }
     }
 }

@@ -272,28 +272,35 @@ enum Failure<'a> {
 
 impl<'a> Failure<'a> {
     fn of(operation: Operation, error: &'a Error) -> Self {
-        match error {
-            Error::Io(_) | Error::Format(FormatError::Source(_)) => {
-                panic!("{operation:?}: infrastructure failure: {error:?}")
-            }
-            Error::Format(FormatError::Internal(_)) => {
-                panic!("{operation:?}: internal failure: {error:?}")
-            }
-            Error::Format(
-                FormatError::InsufficientRegion { .. }
-                | FormatError::UnexpectedEof { .. }
-                | FormatError::UnexpectedSourceEof { .. },
-            ) => Self::OutsideInput,
-            Error::Format(FormatError::OffsetOverflow { offset, length })
-                if offset.checked_add(*length).is_none() =>
-            {
-                Self::OutsideInput
-            }
-            Error::Format(error) => Self::Format(error),
-            _ => Self::File {
+        assert!(
+            !matches!(error, Error::Io(_) | Error::Format(FormatError::Source(_))),
+            "{operation:?}: infrastructure failure: {error:?}"
+        );
+        assert!(
+            !matches!(error, Error::Format(FormatError::Internal(_))),
+            "{operation:?}: internal failure: {error:?}"
+        );
+        let Error::Format(format_error) = error else {
+            return Self::File {
                 kind: mem::discriminant(error),
                 description: format!("{error:?}"),
-            },
+            };
+        };
+        let range_end_overflows = matches!(
+            format_error,
+            FormatError::OffsetOverflow { offset, length } if offset.checked_add(*length).is_none()
+        );
+        if range_end_overflows
+            || matches!(
+                format_error,
+                FormatError::InsufficientRegion { .. }
+                    | FormatError::UnexpectedEof { .. }
+                    | FormatError::UnexpectedSourceEof { .. }
+            )
+        {
+            Self::OutsideInput
+        } else {
+            Self::Format(format_error)
         }
     }
 }

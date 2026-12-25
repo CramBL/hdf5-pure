@@ -166,7 +166,17 @@ fn assert_native(
                 }
             );
         }
-        _ => panic!("{parsed:?}"),
+        DatatypeProperties::FixedPoint(_)
+        | DatatypeProperties::FloatingPoint(_)
+        | DatatypeProperties::Time(_)
+        | DatatypeProperties::String { .. }
+        | DatatypeProperties::BitField(_)
+        | DatatypeProperties::Opaque { .. }
+        | DatatypeProperties::Compound { .. }
+        | DatatypeProperties::CompoundV1 { .. }
+        | DatatypeProperties::Enumeration { .. }
+        | DatatypeProperties::VariableLengthSequence { .. }
+        | DatatypeProperties::VariableLengthString { .. } => panic!("{parsed:?}"),
     }
     if matches!(semantic, Datatype::Complex(_)) {
         assert_eq!(message.version(), DatatypeVersion::Five);

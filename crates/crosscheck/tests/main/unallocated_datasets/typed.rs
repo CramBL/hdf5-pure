@@ -381,7 +381,7 @@ impl Schema {
         match self {
             Self::Scalar => &[],
             Self::EmptyChunked | Self::EmptyUnlimited | Self::FilteredEmptyUnlimited => &[0],
-            _ => &[3],
+            Self::Contiguous | Self::FilteredChunked | Self::FixedChunked | Self::Unlimited => &[3],
         }
     }
 
@@ -415,7 +415,9 @@ impl Schema {
             Self::EmptyChunked | Self::FixedChunked | Self::FilteredChunked => {
                 Some(MaxExtent::fixed(4).unwrap())
             }
-            _ => Some(MaxExtent::unlimited()),
+            Self::EmptyUnlimited | Self::FilteredEmptyUnlimited | Self::Unlimited => {
+                Some(MaxExtent::unlimited())
+            }
         }
     }
 

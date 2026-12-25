@@ -120,7 +120,7 @@ pub(crate) fn storage_snapshot(
                                 AddressRange::new(chunk.address(), chunk.storage_size()).unwrap()
                             }));
                     }
-                    _ => {}
+                    Layout::Compact { .. } | Layout::Contiguous { .. } | Layout::Virtual => {}
                 }
                 if matches!(dataset.datatype().unwrap(), Datatype::VariableLength(_)) {
                     fixture.references(&dataset.read_raw().unwrap());

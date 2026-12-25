@@ -820,25 +820,22 @@ fn hdf5_pure_reads_complex_int16_written_by_matio() {
     // compound, `real` at 0 and `imag` at 2, both 2-byte signed integers.
     let file = hdf5_pure::File::open(&path).unwrap();
     let ds = file.dataset("samples").unwrap();
-    match ds.datatype().unwrap() {
-        hdf5_pure::Datatype::Compound(compound) => {
-            assert_eq!(compound.size().get(), 4);
-            let members = compound.members();
-            assert_eq!(members[0].name().as_bytes(), b"real");
-            assert_eq!(members[0].byte_offset(), 0);
-            assert_eq!(members[1].name().as_bytes(), b"imag");
-            assert_eq!(members[1].byte_offset(), 2);
-            for m in members {
-                match m.datatype() {
-                    hdf5_pure::Datatype::FixedPoint(numeric) => {
-                        assert_eq!(numeric.size().get(), 2);
-                        assert!(numeric.layout().signed());
-                    }
-                    other => panic!("expected a fixed-point component, got {other:?}"),
-                }
-            }
-        }
-        other => panic!("expected a compound datatype, got {other:?}"),
+    let datatype = ds.datatype().unwrap();
+    let hdf5_pure::Datatype::Compound(compound) = datatype else {
+        panic!("expected a compound datatype, got {datatype:?}");
+    };
+    assert_eq!(compound.size().get(), 4);
+    let members = compound.members();
+    assert_eq!(members[0].name().as_bytes(), b"real");
+    assert_eq!(members[0].byte_offset(), 0);
+    assert_eq!(members[1].name().as_bytes(), b"imag");
+    assert_eq!(members[1].byte_offset(), 2);
+    for m in members {
+        let hdf5_pure::Datatype::FixedPoint(numeric) = m.datatype() else {
+            panic!("expected a fixed-point component, got {:?}", m.datatype());
+        };
+        assert_eq!(numeric.size().get(), 2);
+        assert!(numeric.layout().signed());
     }
 
     // And so are the attribute conventions: the class names the component,

@@ -677,13 +677,15 @@ fn failed_contiguous_overwrite_reports_commit_interrupted() {
     b.write(&path).unwrap();
     let victim_block = {
         let f = File::open(&path).unwrap();
-        match f.dataset("victim").unwrap().layout().unwrap() {
-            Layout::Contiguous {
-                storage: ContiguousStorage::Allocated(a),
-                size,
-            } => a.get()..a.get() + size,
-            other => panic!("expected a contiguous victim: {other:?}"),
-        }
+        let layout = f.dataset("victim").unwrap().layout().unwrap();
+        let Layout::Contiguous {
+            storage: ContiguousStorage::Allocated(a),
+            size,
+        } = layout
+        else {
+            panic!("expected a contiguous victim: {layout:?}");
+        };
+        a.get()..a.get() + size
     };
 
     let mut s = WriteEngine::open_torn_writes(&path, victim_block).unwrap();
