@@ -1,0 +1,16 @@
+# Abbreviations in Vale's dictionary, which Hdf5Pure.Spelling accepts.
+extends: substitution
+message: "Abbreviation '%[2]s': write '%[1]s'."
+level: error
+ignorecase: true
+swap:
+  dedupe: deduplicate
+  deduped: deduplicated
+  distro: distribution
+  distros: distributions
+  param: parameter
+  params: parameters
+  repo: repository
+  repos: repositories
+  stdlib: standard library
+  venv: virtual environment
