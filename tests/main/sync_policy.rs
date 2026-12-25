@@ -63,10 +63,7 @@ fn on_close_writes_the_same_content_as_always() {
             f.dataset("g/inner").unwrap().read::<f64>().unwrap(),
             vec![2.5; 4]
         );
-        assert_eq!(
-            f.root().attrs().unwrap().get("tag").unwrap().as_i64(),
-            Some(7)
-        );
+        assert_eq!(f.root().attrs().unwrap()["tag"].as_i64(), Some(7));
     }
 }
 

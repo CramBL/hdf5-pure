@@ -18,16 +18,13 @@
     clippy::cast_possible_wrap,
     clippy::cast_sign_loss,
     clippy::derive_partial_eq_without_eq,
-    clippy::get_unwrap,
     clippy::items_after_statements,
-    clippy::iter_over_hash_type,
     clippy::let_underscore_must_use,
     clippy::manual_let_else,
     clippy::match_same_arms,
     clippy::missing_errors_doc,
     clippy::missing_fields_in_debug,
     clippy::missing_panics_doc,
-    clippy::same_item_push,
     clippy::string_slice
 )]
 #![cfg_attr(
