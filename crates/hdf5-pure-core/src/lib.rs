@@ -20,7 +20,6 @@
     clippy::manual_let_else,
     clippy::match_same_arms,
     clippy::missing_errors_doc,
-    clippy::missing_fields_in_debug,
     clippy::missing_panics_doc,
     clippy::string_slice,
     clippy::unwrap_in_result,

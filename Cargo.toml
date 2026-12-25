@@ -177,6 +177,7 @@ large_types_passed_by_value = "warn"
 linkedlist = "warn"
 macro_use_imports = "warn"
 mismatching_type_param_order = "warn"
+missing_fields_in_debug = "warn"
 pub_without_shorthand = "warn"
 rc_mutex = "warn"
 same_name_method = "warn"
@@ -294,8 +295,6 @@ unnecessary_wraps = "allow"
 needless_pass_by_value = "allow"
 # TODO
 ref_option = "allow"
-# TODO
-missing_fields_in_debug = "allow"
 # TODO: a dropped handle or shape is a bug.
 must_use_candidate = "allow"
 # TODO
