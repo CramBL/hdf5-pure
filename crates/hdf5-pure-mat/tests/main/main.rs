@@ -27,6 +27,8 @@ mod mat_string_read;
 mod mat_struct_array_read;
 #[cfg(feature = "serde")]
 mod mat_table_read;
+#[cfg(feature = "serde")]
+mod matrix_rows;
 #[cfg(feature = "fs")]
 mod overwrite;
 mod producer;

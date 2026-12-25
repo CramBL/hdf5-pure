@@ -180,30 +180,6 @@ impl NumVec {
         Ok(())
     }
 
-    /// Removes and returns up to `count` leading elements.
-    pub(crate) fn split_off_front(&mut self, count: usize) -> Self {
-        macro_rules! split {
-            ($variant:ident, $vec:expr) => {{
-                let take = count.min($vec.len());
-                let tail = $vec.split_off(take);
-                Self::$variant(mem::replace($vec, tail))
-            }};
-        }
-        match self {
-            Self::Bool(v) => split!(Bool, v),
-            Self::F32(v) => split!(F32, v),
-            Self::F64(v) => split!(F64, v),
-            Self::I8(v) => split!(I8, v),
-            Self::I16(v) => split!(I16, v),
-            Self::I32(v) => split!(I32, v),
-            Self::I64(v) => split!(I64, v),
-            Self::U8(v) => split!(U8, v),
-            Self::U16(v) => split!(U16, v),
-            Self::U32(v) => split!(U32, v),
-            Self::U64(v) => split!(U64, v),
-        }
-    }
-
     pub(crate) fn len(&self) -> usize {
         match self {
             Self::Bool(v) => v.len(),
@@ -484,17 +460,6 @@ macro_rules! complex_kinds {
                 Ok(())
             }
 
-            /// Removes and returns up to `count` leading pairs.
-            pub(crate) fn split_off_front(&mut self, count: usize) -> Self {
-                match self {
-                    $(Self::$variant(v) => {
-                        let take = count.min(v.len());
-                        let tail = v.split_off(take);
-                        Self::$variant(mem::replace(v, tail))
-                    })*
-                }
-            }
-
             pub(crate) fn len(&self) -> usize {
                 match self {
                     $(Self::$variant(v) => v.len(),)*
@@ -531,6 +496,18 @@ macro_rules! complex_kinds {
                 }
             }
         }
+
+        impl RemainingElements<ComplexVec> {
+            /// Removes and returns up to `count` leading pairs.
+            pub(crate) fn split_off_front(&mut self, count: usize) -> ComplexVec {
+                let start = &mut self.start;
+                match &mut self.values {
+                    $(ComplexVec::$variant(v) => {
+                        ComplexVec::$variant(split_off_front(v, start, count))
+                    })*
+                }
+            }
+        }
     };
 }
 
@@ -545,6 +522,55 @@ complex_kinds! {
     U16 => u16, UInt16,
     U32 => u32, UInt32,
     U64 => u64, UInt64,
+}
+
+/// The elements of `values` from index `start` on, which a caller splits off from the front.
+pub(crate) struct RemainingElements<V> {
+    values: V,
+    start: usize,
+}
+
+impl<V> RemainingElements<V> {
+    pub(crate) fn new(values: V) -> Self {
+        Self { values, start: 0 }
+    }
+}
+
+impl RemainingElements<NumVec> {
+    /// Removes and returns up to `count` leading elements.
+    pub(crate) fn split_off_front(&mut self, count: usize) -> NumVec {
+        let start = &mut self.start;
+        match &mut self.values {
+            NumVec::Bool(v) => NumVec::Bool(split_off_front(v, start, count)),
+            NumVec::F32(v) => NumVec::F32(split_off_front(v, start, count)),
+            NumVec::F64(v) => NumVec::F64(split_off_front(v, start, count)),
+            NumVec::I8(v) => NumVec::I8(split_off_front(v, start, count)),
+            NumVec::I16(v) => NumVec::I16(split_off_front(v, start, count)),
+            NumVec::I32(v) => NumVec::I32(split_off_front(v, start, count)),
+            NumVec::I64(v) => NumVec::I64(split_off_front(v, start, count)),
+            NumVec::U8(v) => NumVec::U8(split_off_front(v, start, count)),
+            NumVec::U16(v) => NumVec::U16(split_off_front(v, start, count)),
+            NumVec::U32(v) => NumVec::U32(split_off_front(v, start, count)),
+            NumVec::U64(v) => NumVec::U64(split_off_front(v, start, count)),
+        }
+    }
+}
+
+/// Removes and returns up to `count` leading elements of `values[*start..]`.
+fn split_off_front<T: Copy>(values: &mut Vec<T>, start: &mut usize, count: usize) -> Vec<T> {
+    let count = count.min(values.len() - *start);
+    if *start == 0 && count >= values.len() - count {
+        let tail = values.split_off(count);
+        return mem::replace(values, tail);
+    }
+    let front = values[*start..][..count].to_vec();
+    *start += count;
+    // Freeing the front only once it is at least half of `values` keeps the total work linear.
+    if *start >= values.len() - *start {
+        values.drain(..mem::take(start));
+        values.shrink_to_fit();
+    }
+    front
 }
 
 /// Decoded MAT v7.3 value tree produced by the reader before `serde` deserialization.
