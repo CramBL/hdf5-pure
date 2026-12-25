@@ -17,6 +17,7 @@ use hdf5_pure::LibVer;
 use hdf5_pure::OpaqueType;
 use hdf5_pure::RepackOptions;
 use libhdf5::Datatype as NativeDatatype;
+use libhdf5::datatype::CompoundMember;
 use libhdf5_sys::h5;
 use libhdf5_sys::h5a;
 use libhdf5_sys::h5d;
@@ -24,7 +25,6 @@ use libhdf5_sys::h5i::hid_t;
 use libhdf5_sys::h5p::H5P_DEFAULT;
 use libhdf5_sys::h5s::H5S_ALL;
 use libhdf5_sys::h5t;
-use libhdf5_sys::h5t::H5T_class_t;
 use rstest::rstest;
 use test_util_hdf5::file;
 use test_util_hdf5::lock;
@@ -277,29 +277,29 @@ impl Shape {
 
     fn native_type(self, tag: &[u8]) -> NativeDatatype {
         let base = native_opaque(tag, 4);
-        libhdf5::sync::sync(|| match self {
-            Self::Array => {
+        match self {
+            Self::Array => libhdf5::sync::sync(|| {
                 // SAFETY: The live base type and one initialized dimension cover the call.
                 owned_type(unsafe { h5t::H5Tarray_create2(base.id(), 1, [2].as_ptr()) })
-            }
-            Self::Compound => {
-                // SAFETY: The library lock covers creating a five-byte compound datatype.
-                let datatype = owned_type(unsafe { h5t::H5Tcreate(H5T_class_t::H5T_COMPOUND, 5) });
-                let next = native_opaque(b"NEXT", 1);
-                assert_eq!(
-                    // SAFETY: Both datatypes are live, and the name is null-terminated.
-                    unsafe { h5t::H5Tinsert(datatype.id(), c"blob".as_ptr(), 0, base.id()) },
-                    0
-                );
-                assert_eq!(
-                    // SAFETY: Both datatypes are live, and the name is null-terminated.
-                    unsafe { h5t::H5Tinsert(datatype.id(), c"next".as_ptr(), 4, next.id()) },
-                    0
-                );
-                datatype
-            }
+            }),
+            Self::Compound => NativeDatatype::compound_with_size(
+                5,
+                &[
+                    CompoundMember {
+                        name: "blob".into(),
+                        offset: 0,
+                        datatype: base,
+                    },
+                    CompoundMember {
+                        name: "next".into(),
+                        offset: 4,
+                        datatype: native_opaque(b"NEXT", 1),
+                    },
+                ],
+            )
+            .unwrap(),
             Self::Opaque => base,
-        })
+        }
     }
 
     fn count(self) -> usize {
@@ -319,32 +319,25 @@ impl Shape {
     fn assert_native_type(self, datatype: &NativeDatatype, tag: &[u8]) {
         match self {
             Self::Opaque => assert_eq!(native_tag(datatype), tag),
-            Self::Array => libhdf5::sync::sync(|| {
-                // SAFETY: The live datatype is an array, and the returned type receives ownership.
-                let base = owned_type(unsafe { h5t::H5Tget_super(datatype.id()) });
+            Self::Array => {
+                let base = datatype.base().unwrap();
                 assert_eq!(base.size(), 4);
                 assert_eq!(native_tag(&base), tag);
-            }),
-            Self::Compound => libhdf5::sync::sync(|| {
-                // SAFETY: The two member indexes exist in the live compound datatype.
-                let blob = owned_type(unsafe { h5t::H5Tget_member_type(datatype.id(), 0) });
-                // SAFETY: The second member exists and the returned handle receives ownership.
-                let next = owned_type(unsafe { h5t::H5Tget_member_type(datatype.id(), 1) });
-                assert_eq!(blob.size(), 4);
-                assert_eq!(next.size(), 1);
-                assert_eq!(native_tag(&blob), tag);
-                assert_eq!(native_tag(&next), b"NEXT");
-                assert_eq!(
-                    // SAFETY: The first member exists in the live compound datatype.
-                    unsafe { h5t::H5Tget_member_offset(datatype.id(), 0) },
-                    0
-                );
-                assert_eq!(
-                    // SAFETY: The second member exists in the live compound datatype.
-                    unsafe { h5t::H5Tget_member_offset(datatype.id(), 1) },
-                    4
-                );
-            }),
+            }
+            Self::Compound => {
+                let members = datatype.compound_members().unwrap();
+                let [blob, next] = members.as_slice() else {
+                    panic!("expected two compound members, got {members:?}");
+                };
+                assert_eq!(blob.name, "blob");
+                assert_eq!(blob.offset, 0);
+                assert_eq!(blob.datatype.size(), 4);
+                assert_eq!(native_tag(&blob.datatype), tag);
+                assert_eq!(next.name, "next");
+                assert_eq!(next.offset, 4);
+                assert_eq!(next.datatype.size(), 1);
+                assert_eq!(native_tag(&next.datatype), b"NEXT");
+            }
         }
     }
 }
@@ -468,14 +461,13 @@ fn observe_native(path: &Path, shape: Shape, tag: &[u8], committed: bool, attrib
 }
 
 fn native_opaque(tag: &[u8], size: usize) -> NativeDatatype {
+    let datatype = NativeDatatype::opaque(size).unwrap();
     let tag = CString::new(tag).unwrap();
     libhdf5::sync::sync(|| {
-        // SAFETY: The library lock covers creating a pointer-free opaque datatype.
-        let datatype = owned_type(unsafe { h5t::H5Tcreate(H5T_class_t::H5T_OPAQUE, size) });
         // SAFETY: The datatype is live and `tag` is a terminated string for the synchronous call.
         assert_eq!(unsafe { h5t::H5Tset_tag(datatype.id(), tag.as_ptr()) }, 0);
-        datatype
-    })
+    });
+    datatype
 }
 
 fn owned_type(id: hid_t) -> NativeDatatype {

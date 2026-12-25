@@ -12,12 +12,12 @@ use hdf5_pure::{
 use hdf5_pure_format::__private as format_private;
 use libhdf5::Datatype as CDatatype;
 use libhdf5::Extents;
-use libhdf5::globals;
+use libhdf5::Location;
+use libhdf5::datatype::{
+    ByteOrder, CompoundMember as NativeCompoundMember, FloatLayout, Normalization,
+};
 use libhdf5_sys::h5a;
-use libhdf5_sys::h5i::hid_t;
-use libhdf5_sys::h5p::H5P_DEFAULT;
-use libhdf5_sys::h5s;
-use libhdf5_sys::h5t::{self, H5T_class_t, H5T_norm_t, H5T_order_t};
+use libhdf5_sys::h5t;
 use rstest::rstest;
 use test_util::attribute::Attribute as RawAttribute;
 use test_util::btree::v1 as btree_v1;
@@ -260,21 +260,9 @@ fn libhdf5_dense_and_committed_attributes_open_individually(
     {
         let native = file::libhdf5_create_v18(&path);
         let committed_type = CDatatype::from_type::<i32>().unwrap();
-        let status = libhdf5::sync::sync(|| {
-            let name = CString::new("shared_i32").unwrap();
-            // SAFETY: The library lock and live file/datatype handles cover the call.
-            unsafe {
-                h5t::H5Tcommit2(
-                    native.id(),
-                    name.as_ptr(),
-                    committed_type.id(),
-                    H5P_DEFAULT,
-                    H5P_DEFAULT,
-                    H5P_DEFAULT,
-                )
-            }
-        });
-        assert_eq!(status, 0);
+        native
+            .commit_datatype("shared_i32", &committed_type)
+            .unwrap();
 
         let group = native
             .create_group_builder()
@@ -451,20 +439,13 @@ fn libhdf5_unsupported_float_compound_and_opaque_attributes_are_omitted_and_insp
         let ds = native.new_dataset::<i32>().shape([1]).create("d").unwrap();
         ds.write_raw(&[1]).unwrap();
 
-        for target_id in [group.id(), ds.id()] {
+        for target in [&*group, &*ds] {
             for spec in &float_specs {
                 let raw = vec![0u8; spec.size as usize];
-                write_raw_c_attr(target_id, spec.name, &spec.to_c_datatype(), &raw);
+                write_raw_c_attr(target, spec.name, &spec.to_c_datatype(), &raw);
             }
-            write_raw_c_attr(
-                target_id,
-                "opaque_rgb",
-                &create_c_opaque(3, "rgb"),
-                &[1, 2, 3],
-            );
-            write_raw_c_attr(target_id, "pair", &create_c_compound_i32_u32(), &[0u8; 8]);
-        }
-        for target in [&*group, &*ds] {
+            write_raw_c_attr(target, "opaque_rgb", &create_c_opaque(3, "rgb"), &[1, 2, 3]);
+            write_raw_c_attr(target, "pair", &create_c_compound_i32_u32(), &[0u8; 8]);
             target
                 .new_attr::<f64>()
                 .shape(())
@@ -603,122 +584,74 @@ impl FloatSpec {
     }
 
     fn to_c_datatype(&self) -> CDatatype {
-        libhdf5::sync::sync(|| {
-            // SAFETY: The lock serializes access, and the predefined datatype is live.
-            let tid = unsafe { h5t::H5Tcopy(*globals::H5T_IEEE_F32LE) };
-            assert!(tid >= 0);
-            assert_eq!(
-                // SAFETY: The lock serializes access, and `tid` is a live transient datatype.
-                unsafe { h5t::H5Tset_order(tid, H5T_order_t::H5T_ORDER_LE) },
-                0
-            );
-            assert_eq!(
-                // SAFETY: The lock serializes access, and `tid` is a live transient datatype.
-                unsafe {
-                    h5t::H5Tset_fields(
-                        tid,
-                        usize::from(self.sign_location),
-                        usize::from(self.exponent_location),
-                        usize::from(self.exponent_size),
-                        usize::from(self.mantissa_location),
-                        usize::from(self.mantissa_size),
-                    )
-                },
-                0
-            );
-            assert_eq!(
-                // SAFETY: The lock serializes access, and `tid` is a live transient datatype.
-                unsafe { h5t::H5Tset_ebias(tid, self.exponent_bias as usize) },
-                0
-            );
-            assert_eq!(
-                // SAFETY: The lock serializes access, and `tid` is a live transient datatype.
-                unsafe { h5t::H5Tset_norm(tid, H5T_norm_t::H5T_NORM_IMPLIED) },
-                0
-            );
-            assert_eq!(
-                // SAFETY: The lock serializes access, and `tid` is a live transient datatype.
-                unsafe { h5t::H5Tset_precision(tid, usize::from(self.bit_precision)) },
-                0
-            );
-            assert_eq!(
-                // SAFETY: The lock serializes access, and `tid` is a live transient datatype.
-                unsafe { h5t::H5Tset_size(tid, self.size as usize) },
-                0
-            );
-            // SAFETY: `tid` is a newly created transient datatype identifier owned by this call.
-            unsafe { libhdf5::from_id::<CDatatype>(tid) }.unwrap()
-        })
+        let layout = FloatLayout::builder()
+            .size(self.size)
+            .byte_order(ByteOrder::LittleEndian)
+            .bit_precision(self.bit_precision)
+            .sign_position(self.sign_location)
+            .exponent_position(self.exponent_location)
+            .exponent_size(self.exponent_size)
+            .mantissa_position(self.mantissa_location)
+            .mantissa_size(self.mantissa_size)
+            .exponent_bias(self.exponent_bias)
+            .normalization(Normalization::Implied)
+            .build()
+            .unwrap();
+        CDatatype::from_float_layout(&layout).unwrap()
     }
 }
 
 fn create_c_opaque(size: usize, tag: &str) -> CDatatype {
+    let datatype = CDatatype::opaque(size).unwrap();
     let tag = CString::new(tag).unwrap();
     libhdf5::sync::sync(|| {
-        // SAFETY: The lock serializes access, and every argument is a plain value.
-        let tid = unsafe { h5t::H5Tcreate(H5T_class_t::H5T_OPAQUE, size) };
-        assert!(tid >= 0);
-        // SAFETY: `tid` is a live opaque datatype, and `tag` is null-terminated.
-        assert_eq!(unsafe { h5t::H5Tset_tag(tid, tag.as_ptr()) }, 0);
-        // SAFETY: `tid` is a newly created transient datatype identifier owned by this call.
-        unsafe { libhdf5::from_id::<CDatatype>(tid) }.unwrap()
-    })
+        // SAFETY: The lock serializes access, `datatype` is a live opaque datatype, and `tag`
+        // is null-terminated.
+        assert_eq!(unsafe { h5t::H5Tset_tag(datatype.id(), tag.as_ptr()) }, 0);
+    });
+    datatype
 }
 
 fn create_c_compound_i32_u32() -> CDatatype {
-    let a = CString::new("a").unwrap();
-    let b = CString::new("b").unwrap();
-    libhdf5::sync::sync(|| {
-        // SAFETY: The lock serializes access, and every argument is a plain value.
-        let tid = unsafe { h5t::H5Tcreate(H5T_class_t::H5T_COMPOUND, 8) };
-        assert!(tid >= 0);
-        assert_eq!(
-            // SAFETY: Both datatypes are live, and the name is null-terminated.
-            unsafe { h5t::H5Tinsert(tid, a.as_ptr(), 0, *globals::H5T_STD_I32LE) },
-            0
-        );
-        assert_eq!(
-            // SAFETY: Both datatypes are live, and the name is null-terminated.
-            unsafe { h5t::H5Tinsert(tid, b.as_ptr(), 4, *globals::H5T_STD_U32LE) },
-            0
-        );
-        // SAFETY: `tid` is a newly created transient datatype identifier owned by this call.
-        unsafe { libhdf5::from_id::<CDatatype>(tid) }.unwrap()
-    })
+    let a = CDatatype::from_type::<i32>()
+        .unwrap()
+        .with_byte_order(ByteOrder::LittleEndian)
+        .unwrap();
+    let b = CDatatype::from_type::<u32>()
+        .unwrap()
+        .with_byte_order(ByteOrder::LittleEndian)
+        .unwrap();
+    CDatatype::compound_with_size(
+        8,
+        &[
+            NativeCompoundMember {
+                name: "a".into(),
+                offset: 0,
+                datatype: a,
+            },
+            NativeCompoundMember {
+                name: "b".into(),
+                offset: 4,
+                datatype: b,
+            },
+        ],
+    )
+    .unwrap()
 }
 
-fn write_raw_c_attr(loc_id: hid_t, name: &str, dtype: &CDatatype, raw_bytes: &[u8]) {
-    let cname = CString::new(name).unwrap();
-    let dtype_id = dtype.id();
+fn write_raw_c_attr(location: &Location, name: &str, dtype: &CDatatype, raw_bytes: &[u8]) {
+    assert_eq!(dtype.size(), raw_bytes.len());
+    let attr = location
+        .new_attr_builder()
+        .empty_as(dtype)
+        .shape(())
+        .create(name)
+        .unwrap();
     libhdf5::sync::sync(|| {
         assert_eq!(
-            // SAFETY: The lock serializes access, and `dtype` owns a live datatype.
-            unsafe { h5t::H5Tget_size(dtype_id) },
-            raw_bytes.len()
-        );
-        // SAFETY: The lock serializes access, and every argument is a plain value.
-        let sid = unsafe { h5s::H5Screate(h5s::H5S_class_t::H5S_SCALAR) };
-        assert!(sid >= 0);
-        // SAFETY: Every handle is live, and the name is null-terminated.
-        let aid = unsafe {
-            h5a::H5Acreate2(
-                loc_id,
-                cname.as_ptr(),
-                dtype_id,
-                sid,
-                H5P_DEFAULT,
-                H5P_DEFAULT,
-            )
-        };
-        assert!(aid >= 0);
-        assert_eq!(
             // SAFETY: Both handles are live, and `raw_bytes` holds one element.
-            unsafe { h5a::H5Awrite(aid, dtype_id, raw_bytes.as_ptr().cast()) },
+            unsafe { h5a::H5Awrite(attr.id(), dtype.id(), raw_bytes.as_ptr().cast()) },
             0
         );
-        // SAFETY: This function owns `aid` and does not use it again.
-        assert_eq!(unsafe { h5a::H5Aclose(aid) }, 0);
-        // SAFETY: This function owns `sid` and does not use it again.
-        assert_eq!(unsafe { h5s::H5Sclose(sid) }, 0);
     });
 }
