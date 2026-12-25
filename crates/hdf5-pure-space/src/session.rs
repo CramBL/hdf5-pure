@@ -1,3 +1,4 @@
+use alloc::vec::Vec;
 use core::iter::Peekable;
 
 use hdf5_pure_core::__private::ByteLength;
@@ -1349,23 +1350,62 @@ impl SessionSpace {
 
     /// Returns the first tracked or deferred free extent that overlaps `extent`.
     pub fn overlapping_tracked_or_deferred(&self, extent: Extent) -> Option<Extent> {
-        match self {
-            Self::Disabled => None,
-            Self::Flat(space) => space
-                .free
-                .overlapping(extent)
-                .or_else(|| space.tail_drops.overlapping(extent))
-                .or_else(|| space.deferred.overlapping(extent)),
-            Self::Paged(space) => space
-                .paged
-                .overlapping_tracked(extent)
-                .or_else(|| space.deferred.overlapping(extent)),
-        }
+        self.overlapping_tracked(extent)
+            .or_else(|| self.deferred()?.overlapping(extent))
     }
 
     /// Returns `true` if `extent` overlaps tracked or deferred free space.
     pub fn overlaps_tracked_or_deferred(&self, extent: Extent) -> bool {
         self.overlapping_tracked_or_deferred(extent).is_some()
+    }
+
+    /// Returns one of `extents` and the tracked or deferred free extent it overlaps, if any does.
+    pub fn overlapping_any(&self, mut extents: Vec<Extent>) -> Option<(Extent, Extent)> {
+        if let Some(overlap) = extents
+            .iter()
+            .find_map(|&extent| Some((extent, self.overlapping_tracked(extent)?)))
+        {
+            return Some(overlap);
+        }
+        extents.sort_unstable_by_key(|extent| extent.start());
+        // Dropping the covered extents leaves the ends sorted for `partition_point`.
+        let mut reach = None;
+        extents.retain(|extent| {
+            let extends = reach.is_none_or(|reach| extent.end() > reach);
+            if extends {
+                reach = Some(extent.end());
+            }
+            extends
+        });
+        self.deferred()?
+            .entries()
+            .iter()
+            .find_map(|&(deferred, _)| {
+                let index = extents.partition_point(|extent| extent.end() <= deferred.start());
+                extents
+                    .get(index)
+                    .filter(|extent| extent.overlaps(deferred))
+                    .map(|&extent| (extent, deferred))
+            })
+    }
+
+    fn overlapping_tracked(&self, extent: Extent) -> Option<Extent> {
+        match self {
+            Self::Disabled => None,
+            Self::Flat(space) => space
+                .free
+                .overlapping(extent)
+                .or_else(|| space.tail_drops.overlapping(extent)),
+            Self::Paged(space) => space.paged.overlapping_tracked(extent),
+        }
+    }
+
+    fn deferred(&self) -> Option<&DeferredFrees> {
+        match self {
+            Self::Disabled => None,
+            Self::Flat(space) => Some(&space.deferred),
+            Self::Paged(space) => Some(&space.deferred),
+        }
     }
 }
 
@@ -2131,6 +2171,32 @@ mod tests {
             assert!(space.overlaps_tracked_or_deferred(deferred));
             assert!(!space.overlaps_tracked_or_deferred(disjoint));
         }
+    }
+
+    #[rstest]
+    #[case::disjoint(&[(0, 100), (132, 100)], None)]
+    #[case::tracked(&[(110, 8), (310, 8)], Some(((310, 8), (300, 32))))]
+    #[case::deferred(&[(0, 50), (131, 8)], Some(((131, 8), (100, 32))))]
+    #[case::enclosing_a_nested_extent(&[(10, 110), (20, 10)], Some(((10, 110), (100, 32))))]
+    #[case::after_overlapping_extents(&[(20, 85), (10, 80)], Some(((20, 85), (100, 32))))]
+    fn batch_overlap_queries_return_an_overlapping_pair_or_none(
+        #[case] extents: &[(u64, u64)],
+        #[case] expected: Option<((u64, u64), (u64, u64))>,
+    ) {
+        let extent = |(start, length)| {
+            Extent::new(RelativeAddress::new(start), ByteLength::new(length)).unwrap()
+        };
+        let mut space = SessionSpace::from_strategy(
+            Some(FileSpaceStrategy::FsmAggr),
+            ByteLength::new(1),
+            FileSpacePageSize::DEFAULT,
+        );
+        space.seed_persisted(None, extent((300, 32)));
+        space.defer_freed(extent((100, 32)), FreeClass::Dead);
+        assert_eq!(
+            space.overlapping_any(extents.iter().copied().map(extent).collect()),
+            expected.map(|(queried, free)| (extent(queried), extent(free)))
+        );
     }
 
     #[rstest]

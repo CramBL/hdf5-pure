@@ -602,6 +602,8 @@ This is the first release in a long time to focus on API ergonomics and durabili
 
 #### Format validation
 
+- Fixed a panic when deleting datasets that share storage in a damaged file
+  ([#1684](https://github.com/CramBL/hdf5-pure/pull/1684)).
 - Fixed `Dataset::read_raw` and related dataset read methods allocating output buffers before
   checking chunk sizes and storage bounds, or aborting when reserving an output buffer fails
   ([#1597](https://github.com/CramBL/hdf5-pure/pull/1597)).

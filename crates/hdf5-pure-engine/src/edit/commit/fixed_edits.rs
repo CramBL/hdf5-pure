@@ -869,6 +869,7 @@ impl WriteEngine {
 
         let mut modified_existing_paths: BTreeSet<ObjectPathBuf> = BTreeSet::new();
         let mut non_group_objects = Vec::with_capacity(existing_non_groups.len());
+        let mut superseded_heaps: Vec<FileRange> = Vec::new();
         let mut relocation_state = GroupRelocationState::default();
 
         for (addr, mut ops) in existing_non_groups {
@@ -895,6 +896,12 @@ impl WriteEngine {
             }
             modified_existing_paths.extend(ops.paths.iter().cloned());
             relocation_state.planned_objects.insert(addr);
+            if !invalidates_heap_provenance
+                && !ops.dataset_ops.is_empty()
+                && let Some(heaps) = self.vl_overwrite_heaps.get(&addr)
+            {
+                superseded_heaps.extend(heaps);
+            }
             if let Some(update) = self.plan_existing_non_group(
                 addr,
                 chunks,
@@ -963,6 +970,8 @@ impl WriteEngine {
                 planned_existing_groups.push(planned_group);
             }
         }
+
+        self.require_disjoint_allocations(removed.iter().copied().chain(superseded_heaps))?;
 
         let mut invalidated = InvalidatedAddresses {
             removed,

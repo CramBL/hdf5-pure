@@ -221,7 +221,7 @@ pub enum Error {
         address: u64,
         /// The length of the invalid extent in bytes.
         length: u64,
-        /// The end of the preceding extent in address order.
+        /// The end of the overlapped extent, if the invalid extent overlaps one.
         previous_end: u64,
         /// The end-of-file position stored in the superblock.
         logical_size: u64,

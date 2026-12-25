@@ -1960,6 +1960,10 @@ impl File {
     /// operations and explicit synchronization in the session with
     /// [`Error::AllocationPublicationUncertain`] until the file is closed and reopened.
     ///
+    /// Returns [`Error::InvalidSpaceOwnershipExtent`] if storage the commit would free overlaps
+    /// free space, the superblock, the superblock extension, or a free-space manager block, as in
+    /// a damaged file.
+    ///
     /// Returns [`Error::EditUnsupported`] if the file or staged edits use an unsupported
     /// structure, such as copying a version 1 object or relocating an undersized header with
     /// multiple hard links. Returns [`Error::CopyScreenUnreadable`] if an in-file copy contains an
@@ -5328,7 +5332,8 @@ impl Dataset {
     /// append conflicts with staged edits, or [`Error::AppendUnsupported`] if finite-index
     /// inspection rejects the stored reference count or a local metadata overlap. Returns
     /// [`Error::SwmrAppendUnsupported`] for filtered or unaligned SWMR appends. Propagates
-    /// metadata, allocation, encoding, and I/O errors.
+    /// metadata, allocation, encoding, and I/O errors. Returns
+    /// [`Error::InvalidSpaceOwnershipExtent`] as [`append`](Self::append) does.
     pub fn append_with_options<T: H5Element>(
         &mut self,
         options: AppendOptions,
@@ -5376,7 +5381,8 @@ impl Dataset {
     /// the append conflicts with staged edits, or [`Error::AppendUnsupported`] if finite-index
     /// inspection rejects the stored reference count or a local metadata overlap. Returns
     /// [`Error::SwmrAppendUnsupported`] for filtered or unaligned SWMR appends. Propagates
-    /// metadata, allocation, encoding, and I/O errors.
+    /// metadata, allocation, encoding, and I/O errors. Returns
+    /// [`Error::InvalidSpaceOwnershipExtent`] as [`append`](Self::append) does.
     pub fn append_raw_with_options(
         &mut self,
         options: AppendOptions,
