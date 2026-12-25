@@ -748,10 +748,8 @@ fn a_real_scalar_of_another_class_is_not_promoted() {
     struct Real {
         x: f64,
     }
-    #[derive(Deserialize, Debug)]
+    #[derive(Deserialize, Debug, PartialEq)]
     struct Cplx {
-        // Never read: the point is that deserializing into it fails.
-        #[allow(dead_code)]
         x: ComplexI16,
     }
 

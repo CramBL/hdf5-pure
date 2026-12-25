@@ -273,7 +273,10 @@
 //! freed them is durable. Whole-file compaction that reclaims every hole at once
 //! is still the separate repack path.
 
-#![allow(clippy::self_named_module_files)]
+#![expect(
+    clippy::self_named_module_files,
+    reason = "this module contains code and child modules, and `CODE_STYLE.md` limits a `mod.rs` to a module index"
+)]
 
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;

@@ -15,11 +15,9 @@ struct Variable<T> {
 #[derive(Debug, Deserialize, PartialEq)]
 struct Pair(i32, i32);
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, PartialEq)]
 struct NamedPair {
-    #[allow(dead_code)]
     first: i32,
-    #[allow(dead_code)]
     second: i32,
 }
 

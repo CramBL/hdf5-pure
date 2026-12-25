@@ -134,6 +134,10 @@ alloc_instead_of_core = "warn"
 std_instead_of_core = "warn"
 std_instead_of_alloc = "warn"
 
+# A lint attribute is an `expect` with a reason.
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+
 # unsafe.
 undocumented_unsafe_blocks = "warn"
 unnecessary_safety_comment = "warn"
@@ -259,12 +263,6 @@ expect_used = "allow"
 unwrap_in_result = "allow"
 # TODO
 panic = "allow"
-
-# Lint attributes.
-# TODO: each attribute becomes an `expect` with a reason, or goes.
-allow_attributes = "allow"
-# TODO
-allow_attributes_without_reason = "allow"
 
 # unsafe.
 # TODO

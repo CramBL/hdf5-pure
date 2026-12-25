@@ -12,11 +12,11 @@ use test_util::mat_struct_array;
 use test_util_hdf5::reader::ReadBackend;
 
 #[derive(Deserialize, Debug, PartialEq)]
-#[allow(non_snake_case)]
+#[serde(rename_all = "camelCase")]
 struct Data {
-    fieldA: u64,
-    fieldB: String,
-    fieldC: Vec<i64>,
+    field_a: u64,
+    field_b: String,
+    field_c: Vec<i64>,
 }
 
 #[derive(Deserialize, Debug, PartialEq)]
@@ -31,17 +31,17 @@ struct Inner {
 }
 
 #[derive(Deserialize, Debug, PartialEq)]
-#[allow(non_snake_case)]
+#[serde(rename_all = "camelCase")]
 struct Nested {
-    fieldA: f64,
+    field_a: f64,
     inner: Inner,
 }
 
 fn expected_data(n: u64) -> Data {
     Data {
-        fieldA: n,
-        fieldB: ((b'a' + (n as u8) - 1) as char).to_string(),
-        fieldC: vec![-6, -5, -4, -3, -2, -1],
+        field_a: n,
+        field_b: ((b'a' + (n as u8) - 1) as char).to_string(),
+        field_c: vec![-6, -5, -4, -3, -2, -1],
     }
 }
 
@@ -133,11 +133,11 @@ fn nested_scalar_struct_in_array_decodes() {
         nested,
         vec![
             Nested {
-                fieldA: 1.0,
+                field_a: 1.0,
                 inner: Inner { p: 0.0 }
             },
             Nested {
-                fieldA: 2.0,
+                field_a: 2.0,
                 inner: Inner { p: 100.0 }
             },
         ]
@@ -178,9 +178,8 @@ fn scalar_struct_is_not_treated_as_array() {
 
 #[test]
 fn struct_array_into_single_struct_errors() {
-    #[derive(Deserialize, Debug)]
+    #[derive(Deserialize, Debug, PartialEq)]
     struct File {
-        #[allow(dead_code)]
         row: Data,
     }
     let bytes = mat_struct_array::struct_array();

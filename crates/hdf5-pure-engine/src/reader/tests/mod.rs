@@ -2105,14 +2105,8 @@ fn attr_datatypes_covers_dense_attribute_storage() {
     let names: Vec<String> = (0..12).map(|i| format!("a{i:02}")).collect();
     let values: Vec<(&str, AttrValue)> = names
         .iter()
-        .enumerate()
-        .map(|(i, n)| {
-            (
-                n.as_str(),
-                #[expect(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
-                AttrValue::I32(i as i32),
-            )
-        })
+        .zip(0..)
+        .map(|(n, i)| (n.as_str(), AttrValue::I32(i)))
         .collect();
 
     let f = attr_channels(&values, &[]);

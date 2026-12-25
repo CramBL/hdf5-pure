@@ -768,7 +768,6 @@ fn pow2_f64(exp: i32) -> f64 {
 
 macro_rules! impl_lift {
     ($fwd:ident, $inv:ident, $int:ty) => {
-        #[allow(clippy::many_single_char_names)]
         fn $fwd(p: &mut [$int; BLOCK_SIZE]) {
             let mut x = p[0];
             let mut y = p[1];
@@ -793,7 +792,6 @@ macro_rules! impl_lift {
             p[2] = z;
             p[3] = w;
         }
-        #[allow(clippy::many_single_char_names)]
         fn $inv(p: &mut [$int; BLOCK_SIZE]) {
             let mut x = p[0];
             let mut y = p[1];

@@ -321,10 +321,12 @@ impl<'a> ChunkFilterView<'a> {
     }
 }
 
-#[allow(
-    variant_size_differences,
-    reason = "inline coordinates for ranks up to 4 avoid a heap allocation for the common case; \
-              Box<[u64]> is smaller on 32-bit targets"
+#[cfg_attr(
+    target_pointer_width = "32",
+    expect(
+        variant_size_differences,
+        reason = "inline coordinates for ranks up to 4 avoid a heap allocation for the common case"
+    )
 )]
 #[derive(Clone, Debug)]
 enum ChunkOffset {
