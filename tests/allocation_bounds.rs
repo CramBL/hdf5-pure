@@ -1116,6 +1116,8 @@ fn windowed_row_read_allocates_on_the_order_of_the_window() {
     const ROW_ELEMS: usize = 32 * 8;
     const DATASET_BYTES: usize = N0 * ROW_ELEMS * 8;
 
+    const WINDOW_BYTES: usize = 64 * ROW_ELEMS * 8;
+
     let data: Vec<f64> = (0..N0 * ROW_ELEMS).map(|i| i as f64).collect();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("test.h5");
@@ -1152,7 +1154,6 @@ fn windowed_row_read_allocates_on_the_order_of_the_window() {
     // The read's own output is in this measurement, so its size is a floor a
     // measurement of nothing cannot reach. Without it the ceiling above passes
     // on a read whose work moved to a thread this region does not see.
-    const WINDOW_BYTES: usize = 64 * ROW_ELEMS * 8;
     assert!(
         measured.live_bytes >= WINDOW_BYTES as u64,
         "the window this read returned is not in its own measurement, so the \
@@ -1175,6 +1176,8 @@ fn windowed_vlen_string_read_allocates_on_the_order_of_the_window() {
     const N0: usize = 32 * 1024;
     const STR_LEN: usize = 128;
     const PAYLOAD_BYTES: usize = N0 * STR_LEN;
+
+    const WINDOW_TEXT_BYTES: usize = 256 * STR_LEN;
 
     let strings: Vec<String> = (0..N0).map(|i| format!("{i:0>STR_LEN$}")).collect();
     let refs: Vec<&str> = strings.iter().map(String::as_str).collect();
@@ -1237,7 +1240,6 @@ fn windowed_vlen_string_read_allocates_on_the_order_of_the_window() {
 
     // The strings this read returned are in the measurement, so their size is a
     // floor a measurement of nothing cannot reach.
-    const WINDOW_TEXT_BYTES: usize = 256 * STR_LEN;
     assert!(
         measured.live_bytes >= WINDOW_TEXT_BYTES as u64,
         "the strings this read returned are not in its own measurement, so the \
@@ -1274,6 +1276,8 @@ fn whole_read_of_adjacent_chunks_costs_a_constant_per_chunk() {
     const DATASET_BYTES: usize = N0 * 8;
     const CHUNK_ELEMS: usize = 512;
     const CHUNKS: u64 = (N0 / CHUNK_ELEMS) as u64;
+
+    const BLOCKS_PER_CHUNK: u64 = 3;
 
     let data: Vec<f64> = (0..N0).map(|i| i as f64).collect();
     let dir = tempfile::tempdir().unwrap();
@@ -1315,7 +1319,6 @@ fn whole_read_of_adjacent_chunks_costs_a_constant_per_chunk() {
     // Per-chunk *count*, which neither byte figure can see: a `Vec` of the
     // chunk's coordinates costs 32 bytes and is invisible next to 8 MiB, but it
     // is an allocator round trip per chunk of every dataset this crate reads.
-    const BLOCKS_PER_CHUNK: u64 = 3;
     assert!(
         measured.blocks <= BLOCKS_PER_CHUNK * CHUNKS + 256,
         "a whole read must cost a small constant number of allocations per chunk, \
@@ -1588,6 +1591,9 @@ fn typed_whole_read_costs_its_output_and_a_window() {
     const DATASET_BYTES: usize = N0 * 8;
     const CHUNK_ELEMS: usize = 512;
 
+    const BLOCKS_PER_CHUNK: u64 = 5;
+    const CHUNKS: u64 = (N0 / CHUNK_ELEMS) as u64;
+
     let data: Vec<f64> = (0..N0).map(|i| i as f64).collect();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("test.h5");
@@ -1631,8 +1637,6 @@ fn typed_whole_read_costs_its_output_and_a_window() {
     // index out of the cache to find the chunks it overlaps allocates per chunk
     // of the *dataset* per window, and this read visits each chunk once through
     // eight windows.
-    const BLOCKS_PER_CHUNK: u64 = 5;
-    const CHUNKS: u64 = (N0 / CHUNK_ELEMS) as u64;
     assert!(
         measured.blocks <= BLOCKS_PER_CHUNK * CHUNKS + 256,
         "a typed whole read must cost a small constant number of allocations \
@@ -1672,6 +1676,8 @@ fn chunked_write_costs_a_constant_per_chunk() {
     const CHUNK_ELEMS: u64 = 512;
     const CHUNKS: u64 = (N0 as u64) / CHUNK_ELEMS;
 
+    const BLOCKS_PER_TWO_CHUNKS: u64 = 3;
+
     let data: Vec<f64> = (0..N0).map(|i| i as f64).collect();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("write.h5");
@@ -1705,7 +1711,6 @@ fn chunked_write_costs_a_constant_per_chunk() {
     // chunk — what this allowed first — is exactly what *one* restored scratch
     // `Vec` in the splitter loop costs, so a bound there absorbs the defect it
     // names: the splitter kept three, and only restoring all three failed it.
-    const BLOCKS_PER_TWO_CHUNKS: u64 = 3;
     assert!(
         measured.blocks <= BLOCKS_PER_TWO_CHUNKS * CHUNKS / 2 + 256,
         "a chunked write must cost a small constant number of allocations per \

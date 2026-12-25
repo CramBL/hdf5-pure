@@ -113,6 +113,16 @@ fn our_refs_objects_carry_their_own_path() {
         // Drives the MCOS subsystem, whose helper refs follow the same rule.
         text: String,
     }
+
+    // The default-options document drops the two fields that need a non-default
+    // option, so `to_bytes` still exercises interned structs and cells.
+    #[derive(Serialize)]
+    struct Plain {
+        elements: Vec<Element>,
+        ragged: Vec<Vec<i32>>,
+        optional: Vec<Option<f64>>,
+    }
+
     let doc = Doc {
         elements: vec![
             Element {
@@ -135,14 +145,6 @@ fn our_refs_objects_carry_their_own_path() {
         .with_empty_sequence_policy(EmptySequencePolicy::Cell)
         .with_string_class(StringClass::String);
 
-    // The default-options document drops the two fields that need a non-default
-    // option, so `to_bytes` still exercises interned structs and cells.
-    #[derive(Serialize)]
-    struct Plain {
-        elements: Vec<Element>,
-        ragged: Vec<Vec<i32>>,
-        optional: Vec<Option<f64>>,
-    }
     let plain = Plain {
         elements: vec![
             Element {

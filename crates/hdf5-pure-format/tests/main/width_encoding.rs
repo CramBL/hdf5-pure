@@ -311,6 +311,11 @@ fn bounded_dataspace_encoding_checks_capacity_before_writing(
     #[values(LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight)] width: LengthWidth,
     #[values(false, true)] store_maxima: bool,
 ) {
+    const MAX_BODY_WITH_GUARDS: usize = dataspace::V2_HEADER_LEN + 4 * 8 + 3;
+
+    #[repr(C, align(8))]
+    struct Aligned([u8; MAX_BODY_WITH_GUARDS]);
+
     let dimensions = [0x1234, 0];
     let maxima = [0x2345, 3];
     let dataspace = Dataspace::simple(
@@ -326,10 +331,6 @@ fn bounded_dataspace_encoding_checks_capacity_before_writing(
     .build();
     let encoded = format::write::Dataspace::new(&dataspace, width).unwrap();
     assert_eq!(encoded.encoded_size(), expected.len());
-
-    const MAX_BODY_WITH_GUARDS: usize = dataspace::V2_HEADER_LEN + 4 * 8 + 3;
-    #[repr(C, align(8))]
-    struct Aligned([u8; MAX_BODY_WITH_GUARDS]);
 
     let guard = 0xa5;
     let mut storage = Aligned([guard; MAX_BODY_WITH_GUARDS]);

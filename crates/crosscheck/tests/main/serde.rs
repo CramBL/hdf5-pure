@@ -126,6 +126,13 @@ struct Waves {
 
 #[test]
 fn c_library_reads_complex_as_compound() {
+    #[repr(C)]
+    #[derive(libhdf5::H5Type, Clone, Copy, Debug)]
+    struct Pair {
+        real: f64,
+        imag: f64,
+    }
+
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("waves.mat");
 
@@ -143,12 +150,6 @@ fn c_library_reads_complex_as_compound() {
     assert_eq!(ds.shape(), vec![1, 3]);
 
     // Read as a compound {real: f64, imag: f64} type.
-    #[repr(C)]
-    #[derive(libhdf5::H5Type, Clone, Copy, Debug)]
-    struct Pair {
-        real: f64,
-        imag: f64,
-    }
     let pairs: Vec<Pair> = ds.read_raw().unwrap();
     assert_eq!(pairs.len(), 3);
     assert_eq!(pairs[0].real, 1.0);
@@ -176,6 +177,13 @@ struct Capture {
 /// offsets 0 and 2, and four bytes per sample rather than eight.
 #[test]
 fn c_library_reads_complex_int16_as_a_four_byte_compound() {
+    #[repr(C)]
+    #[derive(libhdf5::H5Type, Clone, Copy, Debug)]
+    struct Pair {
+        real: i16,
+        imag: i16,
+    }
+
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("capture.mat");
 
@@ -192,12 +200,6 @@ fn c_library_reads_complex_int16_as_a_four_byte_compound() {
     let ds = file.dataset("samples").unwrap();
     assert_eq!(ds.shape(), vec![1, 3]);
 
-    #[repr(C)]
-    #[derive(libhdf5::H5Type, Clone, Copy, Debug)]
-    struct Pair {
-        real: i16,
-        imag: i16,
-    }
     assert_eq!(ds.dtype().unwrap().size(), 4);
     assert_eq!(ds.storage_size(), 4 * 3);
 

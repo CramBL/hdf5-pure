@@ -555,11 +555,12 @@ fn f64_committed_attribute() -> AttributeMessage {
 }
 
 fn assert_bounded_encoding(body: &write::AttributeBody<'_>, expected: &[u8]) {
+    #[repr(C, align(8))]
+    struct Aligned([u8; 128]);
+
     let len = expected.len();
     assert_eq!(body.encoded_size(), len);
     assert_eq!(body.to_bytes().unwrap(), expected);
-    #[repr(C, align(8))]
-    struct Aligned([u8; 128]);
     let mut storage = Aligned([0xa5; 128]);
     let output = &mut storage.0[..len + 3];
     for available in [0, len - 1] {

@@ -213,6 +213,8 @@ fn delete_subtree_reclaims_all_members() {
 
 #[test]
 fn trailing_slack_past_recorded_eof_stays_readable() {
+    const SLACK: u64 = 4096;
+
     // `commit` makes the superblock recording the smaller end-of-file durable
     // *before* it physically `set_len`s the file, so a crash in that window leaves
     // a durable, smaller superblock EOF plus the not-yet-removed trailing bytes.
@@ -254,7 +256,6 @@ fn trailing_slack_past_recorded_eof_stays_readable() {
     // Simulate the crash: the smaller-EOF superblock is already durable, but the
     // process died before `set_len`, so the freed tail is still on disk. Re-append
     // leftover bytes to reproduce that physical state.
-    const SLACK: u64 = 4096;
     {
         use std::io::Write as _;
         let mut handle = std::fs::OpenOptions::new()
@@ -912,6 +913,8 @@ fn f64_data_bytes(elems: usize) -> u64 {
 
 #[test]
 fn chunked_dataset_reuses_the_hole_a_chunked_delete_left() {
+    const ELEMS: usize = 32768; // 256 KiB of raw data
+
     // The headline of issue #261. A chunked dataset's data region — chunk bytes
     // plus the index that addresses them — used to be *appended* unconditionally,
     // because its embedded addresses were computed from the end-of-file it was
@@ -921,7 +924,6 @@ fn chunked_dataset_reuses_the_hole_a_chunked_delete_left() {
     // The hole is interior on purpose: `tail` sits above the deleted dataset, so
     // truncation cannot be what keeps the file small.
     let path = temp::temp_path("hdf5_pure_fs_chunked_reuse.h5");
-    const ELEMS: usize = 32768; // 256 KiB of raw data
     let mut b = FileBuilder::new();
     b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     b.create_dataset("big")
@@ -969,11 +971,12 @@ fn chunked_dataset_reuses_the_hole_a_chunked_delete_left() {
 
 #[test]
 fn filtered_chunked_dataset_reuses_freed_space() {
+    const ELEMS: usize = 32768;
+
     // Same as above for a *filtered* dataset, whose compressed size is not known
     // until the pipeline has run: the placement is chosen from the compressed
     // set's size, so the filter pass still happens exactly once.
     let path = temp::temp_path("hdf5_pure_fs_chunked_reuse_filtered.h5");
-    const ELEMS: usize = 32768;
     let mut b = FileBuilder::new();
     b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     b.create_dataset("big")
@@ -1020,12 +1023,13 @@ fn filtered_chunked_dataset_reuses_freed_space() {
 
 #[test]
 fn reusing_a_chunked_hole_keeps_its_neighbors_byte_exact() {
+    const ELEMS: usize = 16384;
+
     // Reuse writes over a dead interior region, so the test that matters is what
     // happens to the *live* bytes on either side of it. Both neighbors — one
     // below the hole, one above — must read back exactly, and every chunk of the
     // dataset written into the hole must too.
     let path = temp::temp_path("hdf5_pure_fs_chunked_reuse_neighbors.h5");
-    const ELEMS: usize = 16384;
     let below: Vec<f64> = (0..2048).map(|i| f64::from(i) * 0.5).collect();
     let above: Vec<i32> = (0..2048).map(|i| i * 3).collect();
     let mut b = FileBuilder::new();
@@ -1061,6 +1065,8 @@ fn reusing_a_chunked_hole_keeps_its_neighbors_byte_exact() {
 
 #[test]
 fn paged_commit_reuses_freed_space_within_its_page_type() {
+    const ELEMS: usize = 32768;
+
     // A paged file segregates metadata and raw data by page, so it tracks free
     // space per page type and a commit may only draw from the list matching what
     // it is placing. It used to draw from none of them and always append.
@@ -1069,7 +1075,6 @@ fn paged_commit_reuses_freed_space_within_its_page_type() {
     // suite reads these files with libhdf5, which is where a
     // mixed page would show up.
     let path = temp::temp_path("hdf5_pure_fs_paged_reuse.h5");
-    const ELEMS: usize = 32768;
     let mut b = FileBuilder::new();
     b.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
     b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
@@ -1117,12 +1122,13 @@ fn paged_commit_reuses_freed_space_within_its_page_type() {
 
 #[test]
 fn persisted_chunked_free_space_is_reused_after_a_reopen() {
+    const ELEMS: usize = 32768;
+
     // The cross-session case: one session deletes a chunked dataset, a *later*
     // one writes a fresh one. The second session only knows about the hole from
     // the on-disk managers it seeds its free list from, so this pins the seeding
     // and the chunked placement together.
     let path = temp::temp_path("hdf5_pure_fs_chunked_persist_reuse.h5");
-    const ELEMS: usize = 32768;
     let mut b = FileBuilder::new();
     b.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
@@ -1210,6 +1216,10 @@ fn edit_session_reuses_a_freed_hole() {
 
 #[test]
 fn churn_of_groups_attributes_and_datasets_stays_bounded() {
+    const ROUNDS: usize = 5;
+    const GROUPS: usize = 4;
+    const ELEMS: usize = 8192; // 64 KiB per dataset
+
     // Each round changes attribute and dataset values while preserving their shapes.
     // The final file size must remain below `baseline + baseline / 4`.
     //
@@ -1217,9 +1227,6 @@ fn churn_of_groups_attributes_and_datasets_stays_bounded() {
     // of *reuse*. Without it every freed round would reach end-of-file and be
     // truncated away, which keeps the file just as small while reusing nothing.
     let path = temp::temp_path("hdf5_pure_fs_full_churn.h5");
-    const ROUNDS: usize = 5;
-    const GROUPS: usize = 4;
-    const ELEMS: usize = 8192; // 64 KiB per dataset
 
     let write_round = |s: &File, round: usize| {
         for g in 0..GROUPS {

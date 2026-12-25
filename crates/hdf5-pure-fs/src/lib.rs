@@ -13,7 +13,6 @@
     clippy::allow_attributes_without_reason,
     clippy::cast_possible_wrap,
     clippy::cast_sign_loss,
-    clippy::items_after_statements,
     clippy::match_same_arms,
     clippy::missing_errors_doc,
     clippy::missing_panics_doc

@@ -132,21 +132,25 @@ fn core_types_keep_their_original_paths() {
     const _: Option<hdf5_pure::Hyperslab> = None::<hdf5_pure_engine::Hyperslab>;
     const _: Option<hdf5_pure::PartialEdgeFiltering> =
         None::<hdf5_pure_engine::PartialEdgeFiltering>;
+
     fn require_core_source<T: hdf5_pure_core::Source + ?Sized>() {}
     fn require_facade_source<T: hdf5_pure::Source + ?Sized>() {
         require_core_source::<T>();
     }
-    require_facade_source::<dyn hdf5_pure::Source>();
-    require_facade_source::<&dyn hdf5_pure::Source>();
-    require_facade_source::<Box<dyn hdf5_pure::Source>>();
+
     fn require_core_compound_field<T: hdf5_pure_core::H5CompoundField>() {}
     fn require_facade_compound_field<T: hdf5_pure::H5CompoundField>() {
         require_core_compound_field::<T>();
     }
+
     fn require_core_compound_type<T: hdf5_pure_core::H5Compound>() {}
     fn require_facade_compound_type<T: hdf5_pure::H5Compound>() {
         require_core_compound_type::<T>();
     }
+
+    require_facade_source::<dyn hdf5_pure::Source>();
+    require_facade_source::<&dyn hdf5_pure::Source>();
+    require_facade_source::<Box<dyn hdf5_pure::Source>>();
     require_facade_compound_field::<i32>();
     require_facade_compound_type::<(i32, f64)>();
 }
@@ -908,18 +912,21 @@ fn mat_reexport_matches_hdf5_pure_mat_and_builds_in_memory() {
     const _: Option<mat::Blocking> = None::<hdf5_pure_mat::Blocking>;
 
     const OPTIONS: mat::Options = mat::Options::new().with_libver(LibVer::V18);
-    let copied = OPTIONS;
-    assert_eq!(copied.libver(), LibVer::V18);
 
     fn require_block_element<T: hdf5_pure_mat::BlockElement>() {}
     fn require_facade_block_element<T: mat::BlockElement>() {
         require_block_element::<T>();
     }
-    require_facade_block_element::<f64>();
+
     fn require_data_producer<T: hdf5_pure_mat::DataProducer + ?Sized>() {}
     fn require_facade_data_producer<T: mat::DataProducer + ?Sized>() {
         require_data_producer::<T>();
     }
+
+    let copied = OPTIONS;
+    assert_eq!(copied.libver(), LibVer::V18);
+
+    require_facade_block_element::<f64>();
     require_facade_data_producer::<dyn mat::DataProducer>();
 
     let verify_fn: fn(&[u8]) -> Result<(), mat::MatError> = userblock::verify_header;
@@ -990,22 +997,25 @@ fn mat_reexport_with_serde_roundtrips_in_memory() {
     const _: Option<mat::MatColumn> = None::<hdf5_pure_mat::MatColumn>;
     const _: Option<mat::MatTable> = None::<hdf5_pure_mat::MatTable>;
     const _: Option<mat::MatTimetable> = None::<hdf5_pure_mat::MatTimetable>;
+
     fn require_mat_element<T: hdf5_pure_mat::MatElement>() {}
     fn require_facade_mat_element<T: mat::MatElement>() {
         require_mat_element::<T>();
     }
-    require_facade_mat_element::<f64>();
+
     fn require_complex_element<T: hdf5_pure_mat::ComplexElement>() {}
     fn require_facade_complex_element<T: mat::ComplexElement>() {
         require_complex_element::<T>();
     }
-    require_facade_complex_element::<mat::Complex64>();
 
     #[derive(Debug, Deserialize, PartialEq, Serialize)]
     struct Sample {
         grid: mat::Matrix<f64>,
         phasor: mat::Complex64,
     }
+
+    require_facade_mat_element::<f64>();
+    require_facade_complex_element::<mat::Complex64>();
 
     let sample = Sample {
         grid: mat::Matrix::from_row_major(2, 2, vec![1.0, 2.0, 3.0, 4.0]),
@@ -1070,7 +1080,6 @@ fn num_complex_feature_enables_mat_complex_element_in_memory() {
     use serde::{Deserialize, Serialize};
 
     fn require_complex_element<T: ComplexElement>() {}
-    require_complex_element::<Complex<f64>>();
 
     #[derive(Serialize)]
     struct Out<'a> {
@@ -1082,6 +1091,8 @@ fn num_complex_feature_enables_mat_complex_element_in_memory() {
     struct In {
         samples: Vec<Complex64>,
     }
+
+    require_complex_element::<Complex<f64>>();
 
     let input = [Complex::new(1.0, -2.0), Complex::new(3.5, 4.25)];
     let bytes = mat::to_bytes(&Out { samples: &input }).unwrap();

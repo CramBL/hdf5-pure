@@ -205,6 +205,7 @@ index_refutable_slice = "warn"
 inefficient_to_string = "warn"
 infallible_try_from = "warn"
 infinite_loop = "warn"
+items_after_statements = "warn"
 iter_on_empty_collections = "warn"
 iter_on_single_items = "warn"
 iter_over_hash_type = "warn"
@@ -319,8 +320,6 @@ match_same_arms = "allow"
 wildcard_enum_match_arm = "allow"
 # TODO
 shadow_unrelated = "allow"
-# TODO
-items_after_statements = "allow"
 
 [workspace.lints.rustdoc]
 missing_crate_level_docs = "deny"

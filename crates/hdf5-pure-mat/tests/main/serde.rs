@@ -501,6 +501,21 @@ fn to_bytes_with_options_rejects_compression_on_v18() {
 
 #[test]
 fn root_and_unsupported_types_return_expected_errors() {
+    #[derive(Serialize)]
+    struct WithI128 {
+        v: i128,
+    }
+
+    #[derive(Serialize)]
+    enum ComplexEnum {
+        Pair(u32, u32),
+    }
+
+    #[derive(Serialize)]
+    struct WithEnum {
+        e: ComplexEnum,
+    }
+
     let err = hdf5_pure_mat::to_bytes(&42u32).unwrap_err();
     assert!(matches!(err, MatError::RootMustBeStruct), "{err:?}");
     let err = hdf5_pure_mat::to_bytes(&vec![1.0f64, 2.0]).unwrap_err();
@@ -514,10 +529,6 @@ fn root_and_unsupported_types_return_expected_errors() {
         "{err:?}"
     );
 
-    #[derive(Serialize)]
-    struct WithI128 {
-        v: i128,
-    }
     let err = hdf5_pure_mat::to_bytes(&WithI128 { v: 1 }).unwrap_err();
     assert!(
         matches!(
@@ -527,14 +538,6 @@ fn root_and_unsupported_types_return_expected_errors() {
         "{err:?}"
     );
 
-    #[derive(Serialize)]
-    enum ComplexEnum {
-        Pair(u32, u32),
-    }
-    #[derive(Serialize)]
-    struct WithEnum {
-        e: ComplexEnum,
-    }
     let err = hdf5_pure_mat::to_bytes(&WithEnum {
         e: ComplexEnum::Pair(1, 2),
     })
