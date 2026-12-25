@@ -250,8 +250,8 @@ fn persistent_free(path: &Path) -> Vec<(u64, u64)> {
         .unwrap()
         .sections()
         .map(|section| {
-            let _: RelativeAddress = section.address();
-            (section.address().get(), section.length().get())
+            let address: RelativeAddress = section.address();
+            (address.get(), section.length().get())
         })
         .collect()
 }

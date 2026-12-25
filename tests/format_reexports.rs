@@ -66,71 +66,72 @@ fn file_region_failures_use_the_public_error() {
 
 #[test]
 fn core_types_keep_their_original_paths() {
-    let _: Option<hdf5_pure::AttrValue> = None::<hdf5_pure_core::AttrValue>;
-    let _: Option<hdf5_pure::Datatype> = None::<hdf5_pure_core::Datatype>;
-    let _: Option<hdf5_pure::Datatype> = None::<hdf5_pure_format::Datatype>;
-    let _: Option<hdf5_pure::FormatError> = None::<hdf5_pure_core::FormatError>;
-    let _: Option<hdf5_pure::FormatError> = None::<hdf5_pure_format::FormatError>;
-    let _: Option<hdf5_pure::CompoundMember> = None::<hdf5_pure_core::CompoundMember>;
-    let _: Option<hdf5_pure::FillTime> = None::<hdf5_pure_core::FillTime>;
-    let _: Option<hdf5_pure::FillTime> = None::<hdf5_pure_format::FillTime>;
-    let _: Option<hdf5_pure::EnumMember> = None::<hdf5_pure_core::EnumMember>;
-    let _: Option<hdf5_pure::FixedPointType> = None::<hdf5_pure_core::FixedPointType>;
-    let _: Option<hdf5_pure::FixedPointType> = None::<hdf5_pure_format::FixedPointType>;
-    let _: Option<hdf5_pure::FloatingPointType> = None::<hdf5_pure_core::FloatingPointType>;
-    let _: Option<hdf5_pure::FloatingPointType> = None::<hdf5_pure_format::FloatingPointType>;
-    let _: Option<hdf5_pure::BitFieldType> = None::<hdf5_pure_core::BitFieldType>;
-    let _: Option<hdf5_pure::BitFieldType> = None::<hdf5_pure_format::BitFieldType>;
-    let _: Option<hdf5_pure::TimeType> = None::<hdf5_pure_core::TimeType>;
-    let _: Option<hdf5_pure::TimeType> = None::<hdf5_pure_format::TimeType>;
-    let _: Option<hdf5_pure::FloatingPointField> = None::<hdf5_pure_core::FloatingPointField>;
-    let _: Option<hdf5_pure::FloatingPointField> = None::<hdf5_pure_format::FloatingPointField>;
-    let _: Option<hdf5_pure::FixedPointLayout> = None::<hdf5_pure_core::FixedPointLayout>;
-    let _: Option<hdf5_pure::FloatingPointLayout> = None::<hdf5_pure_core::FloatingPointLayout>;
-    let _: Option<hdf5_pure::DatatypeByteOrder> = None::<hdf5_pure_core::DatatypeByteOrder>;
-    let _: Option<hdf5_pure::NumericKind> = None::<hdf5_pure_core::NumericKind>;
-    let _: Option<hdf5_pure::StringType> = None::<hdf5_pure_core::StringType>;
-    let _: Option<hdf5_pure::StringType> = None::<hdf5_pure_format::StringType>;
-    let _: Option<hdf5_pure::OpaqueType> = None::<hdf5_pure_core::OpaqueType>;
-    let _: Option<hdf5_pure::OpaqueType> = None::<hdf5_pure_format::OpaqueType>;
-    let _: Option<hdf5_pure::CompoundType> = None::<hdf5_pure_core::CompoundType>;
-    let _: Option<hdf5_pure::CompoundType> = None::<hdf5_pure_format::CompoundType>;
-    let _: Option<hdf5_pure::ReferenceKind> = None::<hdf5_pure_core::ReferenceKind>;
-    let _: Option<hdf5_pure::ReferenceKind> = None::<hdf5_pure_format::ReferenceKind>;
-    let _: Option<hdf5_pure::ReferenceType> = None::<hdf5_pure_core::ReferenceType>;
-    let _: Option<hdf5_pure::ReferenceType> = None::<hdf5_pure_format::ReferenceType>;
-    let _: Option<hdf5_pure::ArrayType> = None::<hdf5_pure_core::ArrayType>;
-    let _: Option<hdf5_pure::ArrayType> = None::<hdf5_pure_format::ArrayType>;
-    let _: Option<hdf5_pure::VariableLengthSequenceType> =
+    const _: Option<hdf5_pure::AttrValue> = None::<hdf5_pure_core::AttrValue>;
+    const _: Option<hdf5_pure::Datatype> = None::<hdf5_pure_core::Datatype>;
+    const _: Option<hdf5_pure::Datatype> = None::<hdf5_pure_format::Datatype>;
+    const _: Option<hdf5_pure::FormatError> = None::<hdf5_pure_core::FormatError>;
+    const _: Option<hdf5_pure::FormatError> = None::<hdf5_pure_format::FormatError>;
+    const _: Option<hdf5_pure::CompoundMember> = None::<hdf5_pure_core::CompoundMember>;
+    const _: Option<hdf5_pure::FillTime> = None::<hdf5_pure_core::FillTime>;
+    const _: Option<hdf5_pure::FillTime> = None::<hdf5_pure_format::FillTime>;
+    const _: Option<hdf5_pure::EnumMember> = None::<hdf5_pure_core::EnumMember>;
+    const _: Option<hdf5_pure::FixedPointType> = None::<hdf5_pure_core::FixedPointType>;
+    const _: Option<hdf5_pure::FixedPointType> = None::<hdf5_pure_format::FixedPointType>;
+    const _: Option<hdf5_pure::FloatingPointType> = None::<hdf5_pure_core::FloatingPointType>;
+    const _: Option<hdf5_pure::FloatingPointType> = None::<hdf5_pure_format::FloatingPointType>;
+    const _: Option<hdf5_pure::BitFieldType> = None::<hdf5_pure_core::BitFieldType>;
+    const _: Option<hdf5_pure::BitFieldType> = None::<hdf5_pure_format::BitFieldType>;
+    const _: Option<hdf5_pure::TimeType> = None::<hdf5_pure_core::TimeType>;
+    const _: Option<hdf5_pure::TimeType> = None::<hdf5_pure_format::TimeType>;
+    const _: Option<hdf5_pure::FloatingPointField> = None::<hdf5_pure_core::FloatingPointField>;
+    const _: Option<hdf5_pure::FloatingPointField> = None::<hdf5_pure_format::FloatingPointField>;
+    const _: Option<hdf5_pure::FixedPointLayout> = None::<hdf5_pure_core::FixedPointLayout>;
+    const _: Option<hdf5_pure::FloatingPointLayout> = None::<hdf5_pure_core::FloatingPointLayout>;
+    const _: Option<hdf5_pure::DatatypeByteOrder> = None::<hdf5_pure_core::DatatypeByteOrder>;
+    const _: Option<hdf5_pure::NumericKind> = None::<hdf5_pure_core::NumericKind>;
+    const _: Option<hdf5_pure::StringType> = None::<hdf5_pure_core::StringType>;
+    const _: Option<hdf5_pure::StringType> = None::<hdf5_pure_format::StringType>;
+    const _: Option<hdf5_pure::OpaqueType> = None::<hdf5_pure_core::OpaqueType>;
+    const _: Option<hdf5_pure::OpaqueType> = None::<hdf5_pure_format::OpaqueType>;
+    const _: Option<hdf5_pure::CompoundType> = None::<hdf5_pure_core::CompoundType>;
+    const _: Option<hdf5_pure::CompoundType> = None::<hdf5_pure_format::CompoundType>;
+    const _: Option<hdf5_pure::ReferenceKind> = None::<hdf5_pure_core::ReferenceKind>;
+    const _: Option<hdf5_pure::ReferenceKind> = None::<hdf5_pure_format::ReferenceKind>;
+    const _: Option<hdf5_pure::ReferenceType> = None::<hdf5_pure_core::ReferenceType>;
+    const _: Option<hdf5_pure::ReferenceType> = None::<hdf5_pure_format::ReferenceType>;
+    const _: Option<hdf5_pure::ArrayType> = None::<hdf5_pure_core::ArrayType>;
+    const _: Option<hdf5_pure::ArrayType> = None::<hdf5_pure_format::ArrayType>;
+    const _: Option<hdf5_pure::VariableLengthSequenceType> =
         None::<hdf5_pure_core::VariableLengthSequenceType>;
-    let _: Option<hdf5_pure::VariableLengthSequenceType> =
+    const _: Option<hdf5_pure::VariableLengthSequenceType> =
         None::<hdf5_pure_format::VariableLengthSequenceType>;
-    let _: Option<hdf5_pure::CharacterSet> = None::<hdf5_pure_core::CharacterSet>;
-    let _: Option<hdf5_pure::StringPadding> = None::<hdf5_pure_core::StringPadding>;
-    let _: Option<hdf5_pure::Dataspace> = None::<hdf5_pure_core::Dataspace>;
-    let _: Option<hdf5_pure::Dataspace> = None::<hdf5_pure_format::Dataspace>;
-    let _: Option<hdf5_pure::DataspaceType> = None::<hdf5_pure_core::DataspaceType>;
-    let _: Option<hdf5_pure::DataspaceType> = None::<hdf5_pure_format::DataspaceType>;
-    let _: Option<hdf5_pure::MaxExtent> = None::<hdf5_pure_core::MaxExtent>;
-    let _: Option<hdf5_pure::MaxExtent> = None::<hdf5_pure_format::MaxExtent>;
-    let _: Option<hdf5_pure::FileSpaceInfo> = None::<hdf5_pure_core::FileSpaceInfo>;
-    let _: Option<hdf5_pure::FileSpaceInfo> = None::<hdf5_pure_format::FileSpaceInfo>;
-    let _: Option<hdf5_pure::FileSpaceSettings> = None::<hdf5_pure_core::FileSpaceSettings>;
-    let _: Option<hdf5_pure::ManagedFileSpaceSettings> =
+    const _: Option<hdf5_pure::CharacterSet> = None::<hdf5_pure_core::CharacterSet>;
+    const _: Option<hdf5_pure::StringPadding> = None::<hdf5_pure_core::StringPadding>;
+    const _: Option<hdf5_pure::Dataspace> = None::<hdf5_pure_core::Dataspace>;
+    const _: Option<hdf5_pure::Dataspace> = None::<hdf5_pure_format::Dataspace>;
+    const _: Option<hdf5_pure::DataspaceType> = None::<hdf5_pure_core::DataspaceType>;
+    const _: Option<hdf5_pure::DataspaceType> = None::<hdf5_pure_format::DataspaceType>;
+    const _: Option<hdf5_pure::MaxExtent> = None::<hdf5_pure_core::MaxExtent>;
+    const _: Option<hdf5_pure::MaxExtent> = None::<hdf5_pure_format::MaxExtent>;
+    const _: Option<hdf5_pure::FileSpaceInfo> = None::<hdf5_pure_core::FileSpaceInfo>;
+    const _: Option<hdf5_pure::FileSpaceInfo> = None::<hdf5_pure_format::FileSpaceInfo>;
+    const _: Option<hdf5_pure::FileSpaceSettings> = None::<hdf5_pure_core::FileSpaceSettings>;
+    const _: Option<hdf5_pure::ManagedFileSpaceSettings> =
         None::<hdf5_pure_core::ManagedFileSpaceSettings>;
-    let _: Option<hdf5_pure::FileSpaceStrategy> = None::<hdf5_pure_core::FileSpaceStrategy>;
-    let _: Option<hdf5_pure::OffsetWidth> = None::<hdf5_pure_core::OffsetWidth>;
-    let _: Option<hdf5_pure::OffsetWidth> = None::<hdf5_pure_format::OffsetWidth>;
-    let _: Option<hdf5_pure::LengthWidth> = None::<hdf5_pure_core::LengthWidth>;
-    let _: Option<hdf5_pure::LengthWidth> = None::<hdf5_pure_format::LengthWidth>;
-    let _: Option<hdf5_pure::MetadataCacheConfig> = None::<hdf5_pure_core::MetadataCacheConfig>;
-    let _: Option<hdf5_pure::MetadataCacheStats> = None::<hdf5_pure_core::MetadataCacheStats>;
-    let _: Option<hdf5_pure::ContiguousStorage> = None::<hdf5_pure_engine::ContiguousStorage>;
-    let _: Option<hdf5_pure::Attribute> = None::<hdf5_pure_engine::Attribute>;
-    let _: Option<hdf5_pure::CreationOrder> = None::<hdf5_pure_engine::CreationOrder>;
-    let _: Option<hdf5_pure::Hyperslab> = None::<hdf5_pure_core::Hyperslab>;
-    let _: Option<hdf5_pure::Hyperslab> = None::<hdf5_pure_engine::Hyperslab>;
-    let _: Option<hdf5_pure::PartialEdgeFiltering> = None::<hdf5_pure_engine::PartialEdgeFiltering>;
+    const _: Option<hdf5_pure::FileSpaceStrategy> = None::<hdf5_pure_core::FileSpaceStrategy>;
+    const _: Option<hdf5_pure::OffsetWidth> = None::<hdf5_pure_core::OffsetWidth>;
+    const _: Option<hdf5_pure::OffsetWidth> = None::<hdf5_pure_format::OffsetWidth>;
+    const _: Option<hdf5_pure::LengthWidth> = None::<hdf5_pure_core::LengthWidth>;
+    const _: Option<hdf5_pure::LengthWidth> = None::<hdf5_pure_format::LengthWidth>;
+    const _: Option<hdf5_pure::MetadataCacheConfig> = None::<hdf5_pure_core::MetadataCacheConfig>;
+    const _: Option<hdf5_pure::MetadataCacheStats> = None::<hdf5_pure_core::MetadataCacheStats>;
+    const _: Option<hdf5_pure::ContiguousStorage> = None::<hdf5_pure_engine::ContiguousStorage>;
+    const _: Option<hdf5_pure::Attribute> = None::<hdf5_pure_engine::Attribute>;
+    const _: Option<hdf5_pure::CreationOrder> = None::<hdf5_pure_engine::CreationOrder>;
+    const _: Option<hdf5_pure::Hyperslab> = None::<hdf5_pure_core::Hyperslab>;
+    const _: Option<hdf5_pure::Hyperslab> = None::<hdf5_pure_engine::Hyperslab>;
+    const _: Option<hdf5_pure::PartialEdgeFiltering> =
+        None::<hdf5_pure_engine::PartialEdgeFiltering>;
     fn require_core_source<T: hdf5_pure_core::Source + ?Sized>() {}
     fn require_facade_source<T: hdf5_pure::Source + ?Sized>() {
         require_core_source::<T>();
@@ -235,16 +236,18 @@ fn creation_order_api_is_public() {
 
 #[test]
 fn message_type_reexport_and_base_address_get_are_public() {
-    let _: Option<hdf5_pure::FixedAscii<4>> = None::<hdf5_pure_core::FixedAscii<4>>;
-    let _: Option<hdf5_pure::VlenStringReadOptions> = None::<hdf5_pure_core::VlenStringReadOptions>;
-    let _: Option<hdf5_pure::MessageType> = None::<hdf5_pure_core::MessageType>;
-    let _: Option<hdf5_pure::BaseAddress> = None::<hdf5_pure_core::BaseAddress>;
-    let _: Option<hdf5_pure::BaseAddress> = None::<hdf5_pure_format::BaseAddress>;
-    let _: Option<hdf5_pure::Superblock> = None::<hdf5_pure_core::Superblock>;
-    let _: Option<hdf5_pure::Superblock> = None::<hdf5_pure_format::Superblock>;
-    let _: Option<hdf5_pure::SuperblockVersion> = None::<hdf5_pure_core::SuperblockVersion>;
-    let _: Option<hdf5_pure::SuperblockStatusFlags> = None::<hdf5_pure_core::SuperblockStatusFlags>;
-    let _: Option<hdf5_pure::SuperblockStatusFlag> = None::<hdf5_pure_core::SuperblockStatusFlag>;
+    const _: Option<hdf5_pure::FixedAscii<4>> = None::<hdf5_pure_core::FixedAscii<4>>;
+    const _: Option<hdf5_pure::VlenStringReadOptions> =
+        None::<hdf5_pure_core::VlenStringReadOptions>;
+    const _: Option<hdf5_pure::MessageType> = None::<hdf5_pure_core::MessageType>;
+    const _: Option<hdf5_pure::BaseAddress> = None::<hdf5_pure_core::BaseAddress>;
+    const _: Option<hdf5_pure::BaseAddress> = None::<hdf5_pure_format::BaseAddress>;
+    const _: Option<hdf5_pure::Superblock> = None::<hdf5_pure_core::Superblock>;
+    const _: Option<hdf5_pure::Superblock> = None::<hdf5_pure_format::Superblock>;
+    const _: Option<hdf5_pure::SuperblockVersion> = None::<hdf5_pure_core::SuperblockVersion>;
+    const _: Option<hdf5_pure::SuperblockStatusFlags> =
+        None::<hdf5_pure_core::SuperblockStatusFlags>;
+    const _: Option<hdf5_pure::SuperblockStatusFlag> = None::<hdf5_pure_core::SuperblockStatusFlag>;
     fn get(base: hdf5_pure::BaseAddress) -> u64 {
         base.get()
     }
@@ -607,7 +610,7 @@ fn facade_address_constructors_and_base_queries_work_in_const() {
     const BASE_AT_IS_ZERO: bool = BASE_AT.is_zero();
     const EOF_AT: hdf5_pure::EofAddress = hdf5_pure::EofAddress::new(4096);
     const EOF_RAW: u64 = EOF_AT.get();
-    let _: Option<hdf5_pure::EofAddress> = None::<hdf5_pure_core::EofAddress>;
+    const _: Option<hdf5_pure::EofAddress> = None::<hdf5_pure_core::EofAddress>;
 
     assert_eq!(PHYSICAL_ZERO.get(), 0);
     assert_eq!(PHYSICAL_AT.get(), 512);
@@ -887,26 +890,27 @@ fn mat_reexport_matches_hdf5_pure_mat_and_builds_in_memory() {
     use hdf5_pure::LibVer;
     use hdf5_pure::mat::{self, userblock};
 
+    const _: Option<mat::MatBuilder> = None::<hdf5_pure_mat::MatBuilder>;
+    const _: Option<mat::StructWriter<'static>> = None::<hdf5_pure_mat::StructWriter<'static>>;
+    const _: Option<mat::CellWriter<'static>> = None::<hdf5_pure_mat::CellWriter<'static>>;
+    const _: Option<mat::MatClass> = None::<hdf5_pure_mat::MatClass>;
+    const _: Option<mat::MatError> = None::<hdf5_pure_mat::MatError>;
+    const _: Option<mat::Options> = None::<hdf5_pure_mat::Options>;
+    const _: Option<mat::Compression> = None::<hdf5_pure_mat::Compression>;
+    const _: Option<mat::EmptyMarkerEncoding> = None::<hdf5_pure_mat::EmptyMarkerEncoding>;
+    const _: Option<mat::EmptySequencePolicy> = None::<hdf5_pure_mat::EmptySequencePolicy>;
+    const _: Option<mat::InvalidNamePolicy> = None::<hdf5_pure_mat::InvalidNamePolicy>;
+    const _: Option<mat::NullPolicy> = None::<hdf5_pure_mat::NullPolicy>;
+    const _: Option<mat::OneDimensionalMode> = None::<hdf5_pure_mat::OneDimensionalMode>;
+    const _: Option<mat::StringClass> = None::<hdf5_pure_mat::StringClass>;
+    const _: Option<mat::UnitVariantEncoding> = None::<hdf5_pure_mat::UnitVariantEncoding>;
+    const _: Option<mat::Block> = None::<hdf5_pure_mat::Block>;
+    const _: Option<mat::Blocking> = None::<hdf5_pure_mat::Blocking>;
+
     const OPTIONS: mat::Options = mat::Options::new().with_libver(LibVer::V18);
     let copied = OPTIONS;
     assert_eq!(copied.libver(), LibVer::V18);
 
-    let _: Option<mat::MatBuilder> = None::<hdf5_pure_mat::MatBuilder>;
-    let _: Option<mat::StructWriter<'_>> = None::<hdf5_pure_mat::StructWriter<'_>>;
-    let _: Option<mat::CellWriter<'_>> = None::<hdf5_pure_mat::CellWriter<'_>>;
-    let _: Option<mat::MatClass> = None::<hdf5_pure_mat::MatClass>;
-    let _: Option<mat::MatError> = None::<hdf5_pure_mat::MatError>;
-    let _: Option<mat::Options> = None::<hdf5_pure_mat::Options>;
-    let _: Option<mat::Compression> = None::<hdf5_pure_mat::Compression>;
-    let _: Option<mat::EmptyMarkerEncoding> = None::<hdf5_pure_mat::EmptyMarkerEncoding>;
-    let _: Option<mat::EmptySequencePolicy> = None::<hdf5_pure_mat::EmptySequencePolicy>;
-    let _: Option<mat::InvalidNamePolicy> = None::<hdf5_pure_mat::InvalidNamePolicy>;
-    let _: Option<mat::NullPolicy> = None::<hdf5_pure_mat::NullPolicy>;
-    let _: Option<mat::OneDimensionalMode> = None::<hdf5_pure_mat::OneDimensionalMode>;
-    let _: Option<mat::StringClass> = None::<hdf5_pure_mat::StringClass>;
-    let _: Option<mat::UnitVariantEncoding> = None::<hdf5_pure_mat::UnitVariantEncoding>;
-    let _: Option<mat::Block> = None::<hdf5_pure_mat::Block>;
-    let _: Option<mat::Blocking> = None::<hdf5_pure_mat::Blocking>;
     fn require_block_element<T: hdf5_pure_mat::BlockElement>() {}
     fn require_facade_block_element<T: mat::BlockElement>() {
         require_block_element::<T>();
@@ -976,16 +980,16 @@ fn mat_reexport_with_serde_roundtrips_in_memory() {
     use hdf5_pure::mat;
     use serde::{Deserialize, Serialize};
 
-    let _: Option<mat::Complex32> = None::<hdf5_pure_mat::Complex32>;
-    let _: Option<mat::Complex64> = None::<hdf5_pure_mat::Complex64>;
-    let _: Option<mat::Matrix<f64>> = None::<hdf5_pure_mat::Matrix<f64>>;
-    let _: Option<mat::MatDatetime> = None::<hdf5_pure_mat::MatDatetime>;
-    let _: Option<mat::MatDuration> = None::<hdf5_pure_mat::MatDuration>;
-    let _: Option<mat::MatCategorical> = None::<hdf5_pure_mat::MatCategorical>;
-    let _: Option<mat::MatEnum> = None::<hdf5_pure_mat::MatEnum>;
-    let _: Option<mat::MatColumn> = None::<hdf5_pure_mat::MatColumn>;
-    let _: Option<mat::MatTable> = None::<hdf5_pure_mat::MatTable>;
-    let _: Option<mat::MatTimetable> = None::<hdf5_pure_mat::MatTimetable>;
+    const _: Option<mat::Complex32> = None::<hdf5_pure_mat::Complex32>;
+    const _: Option<mat::Complex64> = None::<hdf5_pure_mat::Complex64>;
+    const _: Option<mat::Matrix<f64>> = None::<hdf5_pure_mat::Matrix<f64>>;
+    const _: Option<mat::MatDatetime> = None::<hdf5_pure_mat::MatDatetime>;
+    const _: Option<mat::MatDuration> = None::<hdf5_pure_mat::MatDuration>;
+    const _: Option<mat::MatCategorical> = None::<hdf5_pure_mat::MatCategorical>;
+    const _: Option<mat::MatEnum> = None::<hdf5_pure_mat::MatEnum>;
+    const _: Option<mat::MatColumn> = None::<hdf5_pure_mat::MatColumn>;
+    const _: Option<mat::MatTable> = None::<hdf5_pure_mat::MatTable>;
+    const _: Option<mat::MatTimetable> = None::<hdf5_pure_mat::MatTimetable>;
     fn require_mat_element<T: hdf5_pure_mat::MatElement>() {}
     fn require_facade_mat_element<T: mat::MatElement>() {
         require_mat_element::<T>();

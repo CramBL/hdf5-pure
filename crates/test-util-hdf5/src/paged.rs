@@ -203,11 +203,8 @@ pub fn assert_consistent(path: &Path, page_size: u64) {
     sections.sort_by_key(FreeSection::address);
     let mut previous_end = 0u64;
     for section in sections {
-        let _: RelativeAddress = section.address();
-        assert!(
-            section.address().get() >= previous_end,
-            "sections do not overlap"
-        );
+        let address: RelativeAddress = section.address();
+        assert!(address.get() >= previous_end, "sections do not overlap");
         assert!(
             section.end_address().get() <= eoa,
             "section within the file"

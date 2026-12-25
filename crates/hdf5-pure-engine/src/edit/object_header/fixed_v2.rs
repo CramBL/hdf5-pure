@@ -578,7 +578,7 @@ impl PostSplitChunkZeroState {
             layout.keep_retained,
             retention,
         )?;
-        let _ = partition_continuation_chunks(
+        partition_continuation_chunks(
             self.new_prefix.layout,
             self.widths,
             &continuation_bytes,

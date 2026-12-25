@@ -542,8 +542,8 @@ fn persisting_file_takes_both_inplace_and_staged_appends() {
     let size = reopened.file_size();
     let report = reopened.persisted_free_sections().unwrap().unwrap();
     for section in report.sections() {
-        let (addr, len) = (section.address().get(), section.length().get());
-        let _: RelativeAddress = section.address();
+        let address: RelativeAddress = section.address();
+        let (addr, len) = (address.get(), section.length().get());
         assert!(
             addr + len <= size,
             "free region {addr}+{len} runs past the {size}-byte file"

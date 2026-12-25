@@ -98,8 +98,8 @@ macro_rules! assert_free_sections_consistent {
                 .all(|pair| pair[0].end_address() <= pair[1].address())
         );
         ::core::assert!(sections.sections().iter().all(|section| {
-            let _: $address = section.address();
-            section.end_address().get() <= stats.logical_size()
+            let end: $address = section.end_address();
+            end.get() <= stats.logical_size()
         }));
     }};
 }

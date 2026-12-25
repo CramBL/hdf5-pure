@@ -274,9 +274,9 @@ proptest! {
         if let Some(report) = &sections {
             for extent in &dropped {
                 for section in report.sections() {
-                    let _: RelativeAddress = section.address();
+                    let address: RelativeAddress = section.address();
                     prop_assert!(
-                        section.end_address().get() <= extent.start || section.address().get() >= extent.end,
+                        section.end_address().get() <= extent.start || address.get() >= extent.end,
                         "stored section {section:?} overlaps {extent:?}"
                     );
                 }

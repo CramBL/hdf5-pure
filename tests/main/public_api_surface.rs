@@ -72,26 +72,28 @@ const fn superblock_accessor_types(sb: &Superblock) {
         hdf5_pure::RelativeAddress::is_undefined;
     let _: fn(u64) -> hdf5_pure::EofAddress = hdf5_pure::EofAddress::new;
     let _: fn(hdf5_pure::EofAddress) -> u64 = hdf5_pure::EofAddress::get;
-    let _: hdf5_pure::SuperblockVersion = sb.version();
-    let _: hdf5_pure_core::SuperblockVersion = sb.version();
-    let _: hdf5_pure::OffsetWidth = sb.offset_size();
-    let _: LengthWidth = sb.length_size();
-    let _: BaseAddress = sb.base_address();
-    let _: hdf5_pure::EofAddress = sb.eof_address();
-    let _: hdf5_pure_core::EofAddress = sb.eof_address();
-    let _: hdf5_pure::RelativeAddress = sb.root_group_address();
-    let _: Option<u16> = sb.group_leaf_node_k();
-    let _: Option<u16> = sb.group_internal_node_k();
-    let _: Option<u16> = sb.indexed_storage_internal_node_k();
-    let _: Option<hdf5_pure::RelativeAddress> = sb.free_space_address();
-    let _: Option<hdf5_pure::RelativeAddress> = sb.driver_info_address();
-    let _: hdf5_pure::SuperblockStatusFlags = sb.consistency_flags();
-    let _: hdf5_pure_core::SuperblockStatusFlags = sb.consistency_flags();
+    require_type::<hdf5_pure::SuperblockVersion>(sb.version());
+    require_type::<hdf5_pure_core::SuperblockVersion>(sb.version());
+    require_type::<hdf5_pure::OffsetWidth>(sb.offset_size());
+    require_type::<LengthWidth>(sb.length_size());
+    require_type::<BaseAddress>(sb.base_address());
+    require_type::<hdf5_pure::EofAddress>(sb.eof_address());
+    require_type::<hdf5_pure_core::EofAddress>(sb.eof_address());
+    require_type::<hdf5_pure::RelativeAddress>(sb.root_group_address());
+    require_type::<Option<u16>>(sb.group_leaf_node_k());
+    require_type::<Option<u16>>(sb.group_internal_node_k());
+    require_type::<Option<u16>>(sb.indexed_storage_internal_node_k());
+    require_type::<Option<hdf5_pure::RelativeAddress>>(sb.free_space_address());
+    require_type::<Option<hdf5_pure::RelativeAddress>>(sb.driver_info_address());
+    require_type::<hdf5_pure::SuperblockStatusFlags>(sb.consistency_flags());
+    require_type::<hdf5_pure_core::SuperblockStatusFlags>(sb.consistency_flags());
     let _: fn(hdf5_pure::SuperblockStatusFlags, SuperblockStatusFlag) -> bool =
         hdf5_pure::SuperblockStatusFlags::contains;
-    let _: Option<hdf5_pure::RelativeAddress> = sb.superblock_extension_address();
-    let _: Option<u32> = sb.checksum();
+    require_type::<Option<hdf5_pure::RelativeAddress>>(sb.superblock_extension_address());
+    require_type::<Option<u32>>(sb.checksum());
 }
+
+const fn require_type<T: Copy>(_: T) {}
 
 #[test]
 fn the_superblock_and_its_base_address_can_both_be_named() {
@@ -302,7 +304,8 @@ fn numeric_datatype_payloads_and_accessors_are_public() {
     };
 
     let integer = FixedPointType::new(2, DatatypeByteOrder::BigEndian, true, 3, 9).unwrap();
-    let _: NonZeroU32 = integer.size();
+    let size: NonZeroU32 = integer.size();
+    assert_eq!(size.get(), 2);
     let layout: FixedPointLayout = integer.layout();
     let fixed_precision: NonZeroU16 = layout.bit_precision();
     assert!(integer.signed());
@@ -416,7 +419,8 @@ fn creation_properties_use_public_file_space_settings() {
         hdf5_pure::FileSpaceInfo::manager_addrs;
     let _: fn(&hdf5_pure::FileSpaceInfo) -> hdf5_pure::FileSpaceSettings =
         hdf5_pure::FileSpaceInfo::settings;
-    let _: fn(&hdf5_pure::FileSpaceInfo) -> hdf5_pure::FileSpaceSettings = |info| info.into();
+    let _: fn(&'static hdf5_pure::FileSpaceInfo) -> hdf5_pure::FileSpaceSettings =
+        hdf5_pure::FileSpaceSettings::from;
     let _: fn(FileSpacePageSize) -> u64 = u64::from;
     assert_eq!(FileSpacePageSize::DEFAULT.to_string(), "4096");
     assert_eq!(

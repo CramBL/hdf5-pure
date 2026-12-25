@@ -1913,8 +1913,8 @@ fn failed_persistent_commit_preserves_live_bytes_and_reusable_space(
             .read_exact_at(0, usize::try_from(eof.get()).unwrap())
             .unwrap();
         for section in free.sections() {
-            let _: PhysicalAddress = section.address();
-            let at = usize::try_from(section.address().get()).unwrap();
+            let address: PhysicalAddress = section.address();
+            let at = usize::try_from(address.get()).unwrap();
             bytes[at..at + usize::try_from(section.length().get()).unwrap()].fill(0);
         }
         bytes

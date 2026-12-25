@@ -745,7 +745,7 @@ impl V1PostSplitChunkZeroState {
         } else {
             (Vec::new(), scanned.non_nil.into_owned())
         };
-        let _ = partition_v1_continuation_chunks(widths, &continuation_bytes)?;
+        partition_v1_continuation_chunks(widths, &continuation_bytes)?;
         Ok(())
     }
 }

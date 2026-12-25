@@ -285,7 +285,7 @@ fn deleting_nested_subtree_with_dense_and_chunked_storage_reclaims_contiguous_st
 
     let mut engine = open_rw_engine(&path);
     engine.delete(&ObjectPathBuf::parse("subtree")).unwrap();
-    let _ = engine.plan_fixed_header_edits().unwrap();
+    engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
     assert!(extent_is_reusable(&engine, contig_range));
     engine.finalize_persist().unwrap();
@@ -364,7 +364,7 @@ fn deleting_internal_diamond_dag_reclaims_shared_target_once() {
 
     let mut engine = open_rw_engine(&path);
     engine.delete(&ObjectPathBuf::parse("top")).unwrap();
-    let _ = engine.plan_fixed_header_edits().unwrap();
+    engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
     assert!(extent_is_reusable(&engine, shared_raw));
     drop(engine);
@@ -427,7 +427,7 @@ fn deleting_partially_external_diamond_dag_decrements_shared_target_by_two_and_k
 
     let mut engine = open_rw_engine(&path);
     engine.delete(&ObjectPathBuf::parse("top")).unwrap();
-    let _ = engine.plan_fixed_header_edits().unwrap();
+    engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
     assert!(!extent_overlaps_reusable(&engine, shared_raw));
     let shared_chunks = support::read_object_chunks(&engine, PhysicalAddress::new(shared_addr));
@@ -548,7 +548,7 @@ fn deleting_parent_link_to_hard_link_cycle_terminates_and_keeps_cycle_live(
 
     let mut engine = open_rw_engine(&path);
     engine.delete(&ObjectPathBuf::parse("cycle")).unwrap();
-    let _ = engine.plan_fixed_header_edits().unwrap();
+    engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
     assert!(!extent_overlaps_reusable(&engine, cycle_entry_span));
     let chunks = support::read_object_chunks(&engine, PhysicalAddress::new(cycle_entry_addr));
@@ -604,7 +604,7 @@ fn same_commit_replacement_of_non_empty_group_publishes_atomically_and_reclaims_
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("box/new_leaf"), fresh)
         .unwrap();
-    let _ = engine.plan_fixed_header_edits().unwrap();
+    engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
     let recording = disk_log::finish();
     assert!(extent_is_reusable(&engine, old_leaf_range));
@@ -695,7 +695,7 @@ fn deletion_merges_stage_3d_decrement_with_edits_to_surviving_shared_dataset_and
         .stage_created_dataset(&ObjectPathBuf::parse("fresh"), root_added)
         .unwrap();
 
-    let _ = engine.plan_fixed_header_edits().unwrap();
+    engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
     assert_eq!(
         reference_count::reference_count_in_chunks(&support::read_object_chunks(
@@ -1227,7 +1227,7 @@ fn deleting_v2_group_containing_v1_child_runs_on_fixed_header_path() {
 
     let mut engine = open_rw_engine(&path);
     engine.delete(&ObjectPathBuf::parse("doomed")).unwrap();
-    let _ = engine.plan_fixed_header_edits().unwrap();
+    engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
     drop(engine);
 

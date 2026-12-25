@@ -1246,7 +1246,7 @@ fn non_symbol_table_v1_group_supports_creations_replacements_and_deletions_on_fi
         .stage_created_dataset(&ObjectPathBuf::parse("created"), created)
         .unwrap();
     engine.delete(&ObjectPathBuf::parse("old_leaf")).unwrap();
-    let _ = engine.plan_fixed_header_edits().unwrap();
+    engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
     drop(engine);
 
@@ -1275,7 +1275,7 @@ fn non_symbol_table_v1_group_supports_creations_replacements_and_deletions_on_fi
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("created"), replacement)
         .unwrap();
-    let _ = engine.plan_fixed_header_edits().unwrap();
+    engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
     drop(engine);
 
@@ -1346,7 +1346,7 @@ fn symbol_table_v1_group_routes_attribute_edits_link_mutations_and_deletions_fix
             AttrValue::I32(2),
         )
         .unwrap();
-    let _ = engine.plan_fixed_header_edits().unwrap();
+    engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
     drop(engine);
 
@@ -1377,7 +1377,7 @@ fn symbol_table_v1_group_routes_attribute_edits_link_mutations_and_deletions_fix
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("legacy_group/child"), ds)
         .unwrap();
-    let _ = engine.plan_fixed_header_edits().unwrap();
+    engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
     drop(engine);
 
@@ -1405,7 +1405,7 @@ fn symbol_table_v1_group_routes_attribute_edits_link_mutations_and_deletions_fix
     engine
         .delete(&ObjectPathBuf::parse("legacy_group"))
         .unwrap();
-    let _ = engine.plan_fixed_header_edits().unwrap();
+    engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
     drop(engine);
 
@@ -1483,7 +1483,7 @@ fn symbol_table_v1_group_routes_attribute_edits_link_mutations_and_deletions_fix
     engine
         .set_dataset_attr(&ObjectPathBuf::parse("entry"), "k", AttrValue::I32(5))
         .unwrap();
-    let _ = engine.plan_fixed_header_edits().unwrap();
+    engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
     drop(engine);
 

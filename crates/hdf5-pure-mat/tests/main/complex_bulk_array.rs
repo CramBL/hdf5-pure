@@ -504,7 +504,8 @@ fn an_impl_that_lies_about_its_width_is_caught() {
         data: Wrong<'a>,
     }
 
-    let _ = hdf5_pure_mat::to_bytes(&Root {
+    hdf5_pure_mat::to_bytes(&Root {
         data: Wrong(&[TooWide { re: 1, im: 2 }]),
-    });
+    })
+    .unwrap();
 }

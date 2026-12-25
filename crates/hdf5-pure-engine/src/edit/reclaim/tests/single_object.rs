@@ -134,8 +134,22 @@ fn unaccounted_objects_return_no_reclaimed_storage(#[case] failure: ObjectFailur
     };
     let engine = edit_test_util::open_engine(&path);
     match failure {
-        ObjectFailure::Absent | ObjectFailure::Continuation => {
-            let _ = collect_dying(&engine, address).unwrap_err();
+        ObjectFailure::Absent => {
+            let err = collect_dying(&engine, address).unwrap_err();
+            assert!(
+                matches!(err, Error::EditUnsupported("truncated object header")),
+                "{err:?}"
+            );
+        }
+        ObjectFailure::Continuation => {
+            let err = collect_dying(&engine, address).unwrap_err();
+            assert!(
+                matches!(
+                    err,
+                    Error::EditUnsupported("invalid continuation block signature")
+                ),
+                "{err:?}"
+            );
         }
         ObjectFailure::Unsupported => {
             let dying = collect_dying(&engine, address).unwrap();

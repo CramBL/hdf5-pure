@@ -59,15 +59,15 @@ fn a_session_reuses_the_free_space_an_earlier_session_persisted(
     let mut stored_sections: Vec<_> = persisted.sections().copied().collect();
     stored_sections.sort_by_key(FreeSection::address);
     for (physical, stored) in reusable.sections().iter().zip(&stored_sections) {
-        let _: PhysicalAddress = physical.address();
-        let _: RelativeAddress = stored.address();
+        let physical_address: PhysicalAddress = physical.address();
+        let stored_address: RelativeAddress = stored.address();
         assert_eq!(
             second
                 .inner
                 .address_map()
-                .to_physical(stored.address())
+                .to_physical(stored_address)
                 .unwrap(),
-            physical.address()
+            physical_address
         );
         assert_eq!(
             second
@@ -165,11 +165,11 @@ fn every_commit_keeps_the_userblock_and_writes_stored_manager_addresses(
         let mut stored_sections: Vec<_> = stored_free.sections().copied().collect();
         stored_sections.sort_by_key(FreeSection::address);
         for (section, physical) in stored_sections.iter().zip(reusable.sections()) {
-            let _: RelativeAddress = section.address();
-            let _: PhysicalAddress = physical.address();
+            let stored_address: RelativeAddress = section.address();
+            let physical_address: PhysicalAddress = physical.address();
             assert_eq!(
-                section.address().get(),
-                physical.address().get() - userblock,
+                stored_address.get(),
+                physical_address.get() - userblock,
                 "{step:?}"
             );
             assert_eq!(section.length(), physical.length(), "{step:?}");

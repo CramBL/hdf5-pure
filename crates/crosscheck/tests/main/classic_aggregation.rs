@@ -71,8 +71,8 @@ fn libhdf5_recovers_and_reuses_new_file_aggregate_spare(
             assert!(address >= previous_end);
             previous_end = address.checked_add(length).unwrap();
             assert!(previous_end <= file.size() - userblock);
-            let _: RelativeAddress = section.address();
-            assert_eq!(section.address().get(), address);
+            let stored_address: RelativeAddress = section.address();
+            assert_eq!(stored_address.get(), address);
             assert_eq!(section.length().get(), length);
         }
         let added = file.new_dataset::<i32>().shape(16).create("added").unwrap();
@@ -655,8 +655,8 @@ fn libhdf5_fsm_file_reuses_deleted_storage_before_aggregate_spare(
             section.address().get() <= hole && hole + 4096 <= section.end_address().get()
         })
         .unwrap();
-    let _: PhysicalAddress = free.address();
-    let free_start = free.address().get();
+    let free_address: PhysicalAddress = free.address();
+    let free_start = free_address.get();
     let free_size = free.length().get();
     file.root()
         .create_dataset("replacement", |dataset| {
@@ -682,8 +682,8 @@ fn libhdf5_fsm_file_reuses_deleted_storage_before_aggregate_spare(
         .sections()
         .iter()
         .map(|section| {
-            let _: PhysicalAddress = section.address();
-            section.address().get()..section.end_address().get()
+            let address: PhysicalAddress = section.address();
+            address.get()..section.end_address().get()
         })
         .collect::<Vec<_>>();
     file.dataset("values")
@@ -956,10 +956,7 @@ fn assert_classic_fixture_partition(file: &File, bytes: &[u8], datasets: &[&str]
             .unwrap()
             .sections()
             .iter()
-            .map(|section| {
-                let _: PhysicalAddress = section.address();
-                section.range()
-            }),
+            .map(|section| -> AddressRange<PhysicalAddress> { section.range() }),
     );
     let userblock = file.superblock().base_address().get();
     if userblock > 0 {

@@ -170,8 +170,8 @@ pub(super) fn section_pairs<'a>(
     sections
         .into_iter()
         .map(|section| {
-            let _: RelativeAddress = section.address();
-            (section.address().get(), section.length().get())
+            let address: RelativeAddress = section.address();
+            (address.get(), section.length().get())
         })
         .collect()
 }
