@@ -209,7 +209,7 @@ impl fmt::Debug for Observation {
             .field("final_length", &self.final_bytes.len())
             .field("events", &self.trace.events)
             .field("facts", &self.facts)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

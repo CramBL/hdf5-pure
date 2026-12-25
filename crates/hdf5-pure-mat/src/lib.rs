@@ -47,7 +47,6 @@
     clippy::let_underscore_must_use,
     clippy::manual_let_else,
     clippy::match_same_arms,
-    clippy::missing_fields_in_debug,
     clippy::string_slice
 )]
 #![cfg_attr(

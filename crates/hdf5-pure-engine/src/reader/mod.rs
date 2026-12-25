@@ -1649,7 +1649,7 @@ impl fmt::Debug for FileInner {
         f.debug_struct("File")
             .field("size", &self.file_size())
             .field("superblock_version", &self.superblock.version())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -3230,7 +3230,7 @@ impl fmt::Debug for Attribute {
             .field("name", &self.message.name)
             .field("datatype", &self.message.datatype)
             .field("dataspace", &self.message.dataspace)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -3450,7 +3450,7 @@ impl fmt::Debug for Group {
         f.debug_struct("Group")
             .field("path", &self.path)
             .field("staged", &(self.creation.is_some() && is_staged))
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -4771,8 +4771,11 @@ impl fmt::Debug for Dataset {
             Some(state) => f
                 .debug_struct("Dataset")
                 .field("messages", &state.header.messages.len())
-                .finish(),
-            None => f.debug_struct("Dataset").field("staged", &true).finish(),
+                .finish_non_exhaustive(),
+            None => f
+                .debug_struct("Dataset")
+                .field("staged", &true)
+                .finish_non_exhaustive(),
         })
     }
 }
