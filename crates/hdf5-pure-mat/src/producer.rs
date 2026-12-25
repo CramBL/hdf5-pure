@@ -307,6 +307,10 @@ impl ProducerErrorSlot {
             .compare_exchange(ptr::null_mut(), boxed, Ordering::AcqRel, Ordering::Acquire)
             .is_err()
         {
+            #[expect(
+                unsafe_code,
+                reason = "reclaims the unshared Box allocation after a losing compare-exchange"
+            )]
             // SAFETY: `boxed` came from `Box::into_raw` above and the failed exchange did not
             // publish it to another owner.
             drop(unsafe { Box::from_raw(boxed) });
@@ -318,6 +322,10 @@ impl ProducerErrorSlot {
         if raw.is_null() {
             return None;
         }
+        #[expect(
+            unsafe_code,
+            reason = "takes ownership of the stored Box allocation after an atomic swap"
+        )]
         // SAFETY: `raw` is a non-null pointer produced by `Box::into_raw` in `record_first`,
         // `MatError` is `Send`, and `swap` with `Ordering::AcqRel` transfers sole ownership to
         // this call.
@@ -329,6 +337,10 @@ impl Drop for ProducerErrorSlot {
     fn drop(&mut self) {
         let raw = *self.error.get_mut();
         if !raw.is_null() {
+            #[expect(
+                unsafe_code,
+                reason = "reclaims the stored Box allocation when the error slot drops"
+            )]
             // SAFETY: `&mut self` guarantees exclusive access on drop, `MatError` is `Send`, and
             // `raw` is a stored pointer produced by `Box::into_raw` in `record_first`.
             drop(unsafe { Box::from_raw(raw) });

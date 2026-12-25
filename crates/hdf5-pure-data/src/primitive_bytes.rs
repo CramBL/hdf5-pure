@@ -22,6 +22,10 @@ pub trait PrimitiveBytes: Copy + sealed::Sealed {
     /// Panics if the new capacity exceeds [`isize::MAX`] bytes.
     #[cfg(target_endian = "little")]
     fn append_le(src: &[Self], dst: &mut Vec<u8>) {
+        #[expect(
+            unsafe_code,
+            reason = "reinterprets a slice of padding-free numeric primitives as bytes without copying"
+        )]
         // SAFETY: Sealing restricts `Self` to numeric primitives with initialized, padding-free
         // representations, and `size_of_val` covers exactly the live slice within one allocation.
         let bytes = unsafe { slice::from_raw_parts(src.as_ptr().cast::<u8>(), size_of_val(src)) };
@@ -61,6 +65,10 @@ pub trait PrimitiveBytes: Copy + sealed::Sealed {
         let count = src.len() / size_of::<Self>();
         let len = dst.len();
         dst.reserve(count);
+        #[expect(
+            unsafe_code,
+            reason = "copies raw bytes into reserved vector capacity without intermediate zeroing"
+        )]
         // SAFETY: `reserve` provides `src.len()` writable bytes disjoint from `src`.
         unsafe {
             ptr::copy_nonoverlapping(
@@ -69,6 +77,10 @@ pub trait PrimitiveBytes: Copy + sealed::Sealed {
                 src.len(),
             );
         }
+        #[expect(
+            unsafe_code,
+            reason = "commits the elements initialized by the copy above"
+        )]
         // SAFETY: The copy filled `count` elements of the reserved capacity with valid values.
         unsafe {
             dst.set_len(len + count);

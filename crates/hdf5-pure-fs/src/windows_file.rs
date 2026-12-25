@@ -15,6 +15,7 @@ use windows_sys::Win32::Storage::FileSystem::{
 ///
 /// Returns an [`io::Error`] if the query fails.
 pub(crate) fn file_type(file: &File) -> io::Result<FILE_TYPE> {
+    #[expect(unsafe_code, reason = "queries the Win32 file type through FFI")]
     // SAFETY: `file` is borrowed for the call, so its handle stays open.
     let file_type = unsafe { file_system::GetFileType(file.as_raw_handle()) };
     if file_type == FILE_TYPE_UNKNOWN {
@@ -35,6 +36,7 @@ pub(crate) fn file_type(file: &File) -> io::Result<FILE_TYPE> {
 /// Returns an [`io::Error`] if the query fails.
 pub(crate) fn id_64(file: &File) -> io::Result<(u32, u64)> {
     let mut information = BY_HANDLE_FILE_INFORMATION::default();
+    #[expect(unsafe_code, reason = "queries Win32 64-bit file identity through FFI")]
     // SAFETY: `file` keeps the handle open, and `information` is writable for the whole call.
     let succeeded = unsafe {
         file_system::GetFileInformationByHandle(file.as_raw_handle(), &raw mut information)
@@ -57,6 +59,10 @@ pub(crate) fn id_64(file: &File) -> io::Result<(u32, u64)> {
 pub(crate) fn id_128(file: &File) -> io::Result<(u64, [u8; 16])> {
     let mut information = FILE_ID_INFO::default();
     let size = u32::try_from(size_of::<FILE_ID_INFO>()).map_err(io::Error::other)?;
+    #[expect(
+        unsafe_code,
+        reason = "queries Win32 128-bit file identity through FFI"
+    )]
     // SAFETY: `file` keeps the handle open, `FileIdInfo` fills a `FILE_ID_INFO`, and `size` is the
     // size of `information`, which is writable for the whole call.
     let succeeded = unsafe {
