@@ -40,7 +40,7 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Publish labels and summary with groma
-        uses: CramBL/groma-action@ae4972129909b6165ee0196187e39f4ce7fcbc20 # v1.0.0
+        uses: CramBL/groma-action@f4d52064e1b6de54b5ff18ed49a69c710b4899dc # v1.0.1
         with:
           command: publish
           # Runs from the default branch, so a pull request that bumps `groma` is still

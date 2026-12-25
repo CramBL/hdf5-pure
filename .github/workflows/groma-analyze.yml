@@ -32,7 +32,7 @@ jobs:
           persist-credentials: false
 
       - name: Analyze pull request with groma
-        uses: CramBL/groma-action@ae4972129909b6165ee0196187e39f4ce7fcbc20 # v1.0.0
+        uses: CramBL/groma-action@f4d52064e1b6de54b5ff18ed49a69c710b4899dc # v1.0.1
         with:
           command: analyze
           # Keep in step with the publish workflow, which runs from the default branch.
