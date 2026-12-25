@@ -658,6 +658,39 @@ impl WriteEngine {
     /// Rejects `range` if it overlaps the superblock, superblock extension, persisted free-space
     /// manager blocks, session free space, or unused classic aggregates.
     fn require_disjoint_storage(&self, range: FileRange) -> Result<(), Error> {
+        self.require_unreserved_storage(range)?;
+        let stored_start = self.context.address_map().to_stored(range.start())?;
+        if let Some(conflict) = Extent::new(stored_start, ByteLength::new(range.length()))
+            .and_then(|extent| self.space.overlapping_tracked_or_deferred(extent))
+        {
+            return Err(self.storage_overlap_error(range, conflict)?);
+        }
+        Ok(())
+    }
+
+    /// Rejects `allocations` if one of them overlaps reserved storage or free space.
+    pub(in crate::edit) fn require_disjoint_allocations(
+        &self,
+        allocations: impl IntoIterator<Item = FileRange>,
+    ) -> Result<(), Error> {
+        let addresses = self.context.address_map();
+        let mut extents = Vec::new();
+        for range in allocations {
+            self.require_unreserved_storage(range)?;
+            extents.extend(Extent::new(
+                addresses.to_stored(range.start())?,
+                ByteLength::new(range.length()),
+            ));
+        }
+        if let Some((extent, conflict)) = self.space.overlapping_any(extents) {
+            let range = FileRange::new(addresses.to_physical(extent.start())?, extent.len().get())?;
+            return Err(self.storage_overlap_error(range, conflict)?);
+        }
+        Ok(())
+    }
+
+    /// Rejects `range` over the superblock, its extension, manager blocks, or unused aggregates.
+    fn require_unreserved_storage(&self, range: FileRange) -> Result<(), Error> {
         let logical_size = self.context.superblock().eof_address().get();
         let superblock_len = format::superblock_encoded_len(
             self.context.superblock().version(),
@@ -706,47 +739,31 @@ impl WriteEngine {
                 .copied()
                 .find(|block| block.overlaps(extent))
         {
-            let previous_end = self
-                .context
-                .address_map()
-                .to_physical(conflict.end())?
-                .get();
-            return Err(Error::InvalidSpaceOwnershipExtent {
-                address: range.start().get(),
-                length: range.length(),
-                previous_end,
-                logical_size,
-            });
-        }
-        if let Some(conflict) = self.space.overlapping_tracked_or_deferred(extent) {
-            let previous_end = self
-                .context
-                .address_map()
-                .to_physical(conflict.end())?
-                .get();
-            return Err(Error::InvalidSpaceOwnershipExtent {
-                address: range.start().get(),
-                length: range.length(),
-                previous_end,
-                logical_size,
-            });
+            return Err(self.storage_overlap_error(range, conflict)?);
         }
         if let Some(aggregation) = &self.aggregation
             && let Some(conflict) = aggregation.unused().find(|unused| unused.overlaps(extent))
         {
-            let previous_end = self
+            return Err(self.storage_overlap_error(range, conflict)?);
+        }
+        Ok(())
+    }
+
+    fn storage_overlap_error(
+        &self,
+        range: FileRange,
+        conflict: Extent,
+    ) -> Result<Error, FormatError> {
+        Ok(Error::InvalidSpaceOwnershipExtent {
+            address: range.start().get(),
+            length: range.length(),
+            previous_end: self
                 .context
                 .address_map()
                 .to_physical(conflict.end())?
-                .get();
-            return Err(Error::InvalidSpaceOwnershipExtent {
-                address: range.start().get(),
-                length: range.length(),
-                previous_end,
-                logical_size,
-            });
-        }
-        Ok(())
+                .get(),
+            logical_size: self.context.superblock().eof_address().get(),
+        })
     }
 
     /// Resolves an eligible append target and caches its metadata.

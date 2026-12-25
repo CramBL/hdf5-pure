@@ -15,10 +15,13 @@ use hdf5_pure::DeflateLevel;
 use hdf5_pure::RelativeAddress;
 use hdf5_pure::UserblockSize;
 use hdf5_pure::{
-    AttrValue, Error, File, FileAccessProperties, FileBuilder, FormatError, MaxExtent, ScaleOffset,
-    SyncPolicy,
+    AttrValue, BaseAddress, Error, File, FileAccessProperties, FileBuilder, FileSpaceSettings,
+    FormatError, ManagedFileSpaceSettings, MaxExtent, PhysicalAddress, ScaleOffset, SyncPolicy,
 };
-use hdf5_pure_format::__private::{ExtensibleArrayHeader, FormatWidths};
+use hdf5_pure_core::__private::{FileRange, FileRegion};
+use hdf5_pure_format::__private::{
+    ExtensibleArrayHeader, ExtensibleArrayHeaderLocator, FormatWidths,
+};
 use rstest::rstest;
 
 use test_util::checksum;
@@ -254,6 +257,97 @@ fn append_to_malformed_ea_bit_geometry_returns_a_format_error_and_preserves_the_
             "{err:?}"
         );
     }
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+}
+
+#[rstest]
+fn append_to_a_partial_chunk_stored_in_persisted_free_space_is_rejected(
+    #[values(FileSpaceSettings::fsm_aggr(), FileSpaceSettings::page())]
+    settings: ManagedFileSpaceSettings,
+    #[values(SyncPolicy::Always, SyncPolicy::OnClose)] policy: SyncPolicy,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("d.h5");
+    let mut builder = FileBuilder::new();
+    builder.with_file_space_settings(settings.with_persistence(true));
+    Unlimited::new("d", &[0_i32, 1], 4).add_to(&mut builder);
+    builder
+        .create_dataset("deleted")
+        .with_data::<i32>(&[7; 128]);
+    builder.create_dataset("after").with_data::<i32>(&[8; 128]);
+    builder.write(&path).unwrap();
+    let file = File::open_rw(&path).unwrap();
+    file.root().delete("deleted").unwrap();
+    file.commit().unwrap();
+    file.close().unwrap();
+
+    let file = File::open(&path).unwrap();
+    let logical_size = file.superblock().eof_address().get();
+    let chunk = file.dataset("d").unwrap().chunks().unwrap()[0]
+        .address()
+        .get();
+    let free = file
+        .persisted_free_sections()
+        .unwrap()
+        .unwrap()
+        .sections()
+        .max_by_key(|section| section.length())
+        .copied()
+        .unwrap();
+    file.close().unwrap();
+    assert!(free.length().get() >= 16);
+
+    let mut bytes = fs::read(&path).unwrap();
+    let header = bytes
+        .windows(EA_HEADER_SIGNATURE.len())
+        .position(|signature| signature == EA_HEADER_SIGNATURE)
+        .unwrap();
+    let index_block = ExtensibleArrayHeaderLocator::new(
+        FormatWidths::from_sizes(8, 8).unwrap(),
+        BaseAddress::ZERO,
+        RelativeAddress::new(u64::try_from(header).unwrap()),
+    )
+    .parse(
+        FileRegion::new(
+            FileRange::new(PhysicalAddress::ZERO, u64::try_from(bytes.len()).unwrap()).unwrap(),
+            &bytes,
+        )
+        .unwrap(),
+    )
+    .unwrap()
+    .index_block()
+    .unwrap()
+    .range();
+    let at = usize::try_from(index_block.start().get()).unwrap();
+    let length = usize::try_from(index_block.length()).unwrap();
+    let element = at
+        + bytes[at..at + length]
+            .windows(8)
+            .position(|window| window == chunk.to_le_bytes())
+            .unwrap();
+    bytes[element..element + 8].copy_from_slice(&free.address().get().to_le_bytes());
+    checksum::restamp(&mut bytes, at, length);
+    fs::write(&path, &bytes).unwrap();
+
+    let file =
+        File::open_rw_with_options(&path, FileAccessProperties::new().with_sync_policy(policy))
+            .unwrap();
+    let error = file.dataset("d").unwrap().append(&[2_i32]).unwrap_err();
+    assert!(
+        matches!(
+            error,
+            Error::InvalidSpaceOwnershipExtent {
+                address,
+                length: 16,
+                previous_end,
+                logical_size: actual_size,
+            } if address == free.address().get()
+                && previous_end == free.end_address().get()
+                && actual_size == logical_size
+        ),
+        "{error:?}"
+    );
+    file.close().unwrap();
     assert_eq!(fs::read(&path).unwrap(), bytes);
 }
 
