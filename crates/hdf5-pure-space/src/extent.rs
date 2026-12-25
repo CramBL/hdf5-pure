@@ -104,6 +104,16 @@ impl Extent {
                 || (self.start() == other.end() && other.end().get().is_multiple_of(unit.get())))
     }
 
+    /// Returns the smallest extent containing both this extent and `other`.
+    #[expect(
+        clippy::expect_used,
+        reason = "the interval from the lower start to the higher end contains both nonempty extents"
+    )]
+    pub(super) fn enclosing(self, other: Self) -> Self {
+        Self::between(self.start().min(other.start()), self.end().max(other.end()))
+            .expect("the enclosing interval is nonempty")
+    }
+
     /// Returns the overlap of this extent and `other`, or `None` when they are disjoint.
     pub(super) fn intersection(self, other: Self) -> Option<Self> {
         let common = self.range().intersection(other.range())?;
@@ -138,9 +148,7 @@ impl Extent {
 
     /// Returns the longest contiguous part of this extent inside one physical sector at `phase`.
     pub(crate) fn single_sector_capacity(self, phase: SectorPhase) -> ByteLength {
-        let length = self.len().get();
-        let head = length.min(phase.remaining_at(self.start()));
-        ByteLength::new(head.max((length - head).min(PHYSICAL_SECTOR_SIZE)))
+        ByteLength::new(phase.capacity_within_window(self.start(), self.len().get()))
     }
 
     /// Returns the longest contiguous part of this extent inside both one page and one physical sector at `phase`.
@@ -152,33 +160,22 @@ impl Extent {
         let page = page_size.get();
         let length = self.len().get();
         let head = length.min(page - self.start().get() % page);
-        let first = Self::new(self.start(), ByteLength::new(head))
-            .expect("the leading page window is nonempty and inside this extent");
-        let mut best = first.single_sector_capacity(phase).get();
+        let mut best = phase.capacity_within_window(self.start(), head);
         if best == PHYSICAL_SECTOR_SIZE || head == length {
             return ByteLength::new(best);
         }
-        let mut pos = self
-            .start()
-            .checked_add(head)
-            .expect("the next page boundary lies strictly before the extent end");
+        let mut pos = self.start().get() + head;
         let mut remaining = length - head;
         let period = SectorPhase::page_period(page_size);
         let mut pages_checked = 0;
         while remaining > 0 && pages_checked < period {
             let window_len = remaining.min(page);
-            let window = Self::new(pos, ByteLength::new(window_len))
-                .expect("a page window inside this extent is nonempty");
-            best = best.max(window.single_sector_capacity(phase).get());
+            best = best.max(phase.capacity_within_window(RelativeAddress::new(pos), window_len));
             if best == PHYSICAL_SECTOR_SIZE {
                 break;
             }
             remaining -= window_len;
-            if remaining > 0 {
-                pos = pos
-                    .checked_add(window_len)
-                    .expect("subsequent page boundaries lie strictly before the extent end");
-            }
+            pos += window_len;
             pages_checked += 1;
         }
         ByteLength::new(best)

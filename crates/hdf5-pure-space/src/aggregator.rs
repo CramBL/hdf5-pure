@@ -299,19 +299,17 @@ impl ClassicAggregators {
                 } else {
                     AGGREGATE_BLOCK_SIZE
                 };
-                let end = eoa.checked_add(growth).map_err(|_overflow| {
+                let extension = Extent::new(eoa, ByteLength::new(growth)).ok_or(
                     AggregationError::OffsetOverflow {
                         offset: eoa.get(),
                         length: growth,
-                    }
-                })?;
-                // The checked end extends the existing nonempty aggregate.
-                window.range = Extent::between(window.range.start(), end)
-                    .expect("an extended aggregate retains its checked start and end");
+                    },
+                )?;
+                window.range = window.range.enclosing(extension);
                 let (extent, alignment_gap) = window.take_aligned(size, sector_phase)?;
                 return Ok(AggregationAllocation {
                     extent,
-                    eoa: end,
+                    eoa: extension.end(),
                     released: None,
                     alignment_gap,
                 });

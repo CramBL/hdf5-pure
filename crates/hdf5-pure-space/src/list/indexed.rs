@@ -257,12 +257,7 @@ impl IndexedRegions {
             .sizes
             .range((size.length(), RelativeAddress::new(0))..)
             .next()?;
-        let region = self.regions[&start];
-        // The size index selects a nonempty extent at least as long as the request.
-        Some(
-            Extent::new(region.start(), size.length())
-                .expect("the allocation fits inside the indexed extent"),
-        )
+        Extent::new(start, size.length())
     }
 
     fn allocate(&mut self, size: NonZeroByteLength) -> Option<Extent> {
@@ -271,11 +266,7 @@ impl IndexedRegions {
         if let Some(remainder) = Extent::between(allocation.end(), region.end()) {
             self.insert(remainder);
         }
-        // The selected allocation is included in the indexed free-byte total.
-        self.total_bytes = self
-            .total_bytes
-            .checked_sub(allocation.len())
-            .expect("the indexed total includes the selected allocation");
+        self.subtract_bytes(allocation.len());
         Some(allocation)
     }
 
@@ -354,10 +345,9 @@ impl IndexedRegions {
         let page = page_size.get();
         if page >= 2 * PHYSICAL_SECTOR_SIZE - 1 || page == PHYSICAL_SECTOR_SIZE {
             let page_len = NonZeroByteLength::new(page)?;
-            let claimed = self.allocate_whole_units(page_len)?;
-            let allocation = claimed
-                .place_in_paged_sector(size, page_size, phase)
-                .expect("every whole page contains a single-sector slot for this geometry");
+            let (region, claimed) = self.find_whole_units(page_len)?;
+            let allocation = claimed.place_in_paged_sector(size, page_size, phase)?;
+            self.take_from(region, claimed);
             return Some((claimed, allocation));
         }
         let mut chosen = None;
@@ -379,6 +369,12 @@ impl IndexedRegions {
     }
 
     fn allocate_whole_units(&mut self, size: NonZeroByteLength) -> Option<Extent> {
+        let (region, allocation) = self.find_whole_units(size)?;
+        self.take_from(region, allocation);
+        Some(allocation)
+    }
+
+    fn find_whole_units(&self, size: NonZeroByteLength) -> Option<(Extent, Extent)> {
         let alignment = self.alignment?;
         debug_assert_eq!(size.get() % alignment.get(), 0);
         let &(_, start) = self
@@ -386,43 +382,32 @@ impl IndexedRegions {
             .range((size.length(), RelativeAddress::new(0))..)
             .next()?;
         let region = self.regions[&start];
-        // Entries in the interior index have a checked aligned interior of sufficient length.
-        let interior = region
-            .aligned_interior(alignment.length())
-            .expect("the indexed region contains whole units");
-        let allocation = Extent::new(interior.start(), size.length())
-            .expect("the allocation fits inside the indexed interior");
-        self.take_from(region, allocation);
-        Some(allocation)
+        let interior = region.aligned_interior(alignment.length())?;
+        Some((region, Extent::new(interior.start(), size.length())?))
     }
 
     fn free(&mut self, extent: Extent) {
-        let mut start = extent.start();
-        let mut end = extent.end();
-        if let Some((&previous, region)) = self.regions.range(..start).next_back() {
+        let mut merged = extent;
+        if let Some((&previous, region)) = self.regions.range(..extent.start()).next_back() {
             assert!(
-                region.end() <= start,
+                region.end() <= extent.start(),
                 "returned allocation overlaps free space"
             );
-            if region.end() == start {
-                start = self.remove(previous).start();
+            if region.end() == extent.start() {
+                merged = merged.enclosing(self.remove(previous));
             }
         }
-        if let Some((&next, region)) = self.regions.range(start..).next() {
+        if let Some((&next, region)) = self.regions.range(extent.start()..).next() {
             assert!(
-                end <= region.start(),
+                extent.end() <= region.start(),
                 "returned allocation overlaps free space"
             );
-            if end == region.start() {
-                end = self.remove(next).end();
+            if extent.end() == region.start() {
+                merged = merged.enclosing(self.remove(next));
             }
         }
-        // The disjoint allocation and its adjacent free regions have a checked enclosing range.
-        self.insert(Extent::between(start, end).expect("the merged extent is nonempty"));
-        self.total_bytes = self
-            .total_bytes
-            .checked_add(extent.len())
-            .expect("disjoint free extents fit in the address space");
+        self.insert(merged);
+        self.add_bytes(extent.len());
     }
 
     fn take_trailing(&mut self, eoa: RelativeAddress) -> Option<RelativeAddress> {
@@ -431,10 +416,7 @@ impl IndexedRegions {
             return None;
         }
         self.remove(start);
-        self.total_bytes = self
-            .total_bytes
-            .checked_sub(last.len())
-            .expect("the indexed total includes the trailing extent");
+        self.subtract_bytes(last.len());
         Some(start)
     }
 
@@ -450,11 +432,29 @@ impl IndexedRegions {
         if let Some(tail) = Extent::between(taken.end(), region.end()) {
             self.insert(tail);
         }
-        // The taken extent is contained in `region` and included in the indexed free-byte total.
+        self.subtract_bytes(taken.len());
+    }
+
+    #[expect(
+        clippy::expect_used,
+        reason = "each caller removes bytes of indexed regions, which the indexed total includes"
+    )]
+    fn subtract_bytes(&mut self, length: ByteLength) {
         self.total_bytes = self
             .total_bytes
-            .checked_sub(taken.len())
-            .expect("the indexed total includes the taken extent");
+            .checked_sub(length)
+            .expect("the indexed total includes the removed bytes");
+    }
+
+    #[expect(
+        clippy::expect_used,
+        reason = "disjoint regions have exclusive ends at most `u64::MAX`, so their total fits"
+    )]
+    fn add_bytes(&mut self, length: ByteLength) {
+        self.total_bytes = self
+            .total_bytes
+            .checked_add(length)
+            .expect("disjoint free extents fit in the address space");
     }
 
     fn ensure_sector_blocks(
@@ -468,20 +468,18 @@ impl IndexedRegions {
                 .is_none_or(|index| index.page_size == page_size),
             "an indexed free list uses one constant page size across its lifetime"
         );
-        let rebuild = self
+        let index = self
             .sector_blocks
-            .as_ref()
-            .is_none_or(|index| index.phase != phase);
-        if rebuild {
-            let mut index = SectorBlockIndex::new(phase, page_size);
-            for &extent in self.regions.values() {
-                index.insert(extent);
-            }
-            self.sector_blocks = Some(Box::new(index));
-        }
-        self.sector_blocks
-            .as_deref()
-            .expect("the sector index was initialized above")
+            .take()
+            .filter(|index| index.phase == phase)
+            .unwrap_or_else(|| {
+                let mut index = SectorBlockIndex::new(phase, page_size);
+                for &extent in self.regions.values() {
+                    index.insert(extent);
+                }
+                Box::new(index)
+            });
+        self.sector_blocks.insert(index)
     }
 
     fn insert(&mut self, extent: Extent) {
@@ -519,7 +517,10 @@ impl IndexedRegions {
             sector_blocks,
             total_bytes: _,
         } = self;
-        // Every start in either lookup index has an entry in the address map.
+        #[expect(
+            clippy::expect_used,
+            reason = "every start in either lookup index has an entry in the address map"
+        )]
         let extent = regions.remove(&start).expect("the indexed extent exists");
         if let Some(blocks) = blocks {
             blocks.remove(extent);

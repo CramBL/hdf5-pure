@@ -151,6 +151,7 @@ impl ReservationRequest {
     /// Returns [`FormatError::OffsetOverflow`] if the padding, the alignment or the allocation ends
     /// past [`u64::MAX`].
     #[expect(
+        clippy::expect_used,
         clippy::missing_panics_doc,
         reason = "a cursor inside a page is below the end of that page"
     )]
@@ -394,12 +395,11 @@ impl<'a> ReservationBatch<'a> {
         page_size: FileSpacePageSize,
         reused_allocations: &'a mut u64,
     ) -> Self {
-        // FileSpacePageSize construction requires at least 512 bytes.
-        let alignment = NonZeroByteLength::new(page_size.get()).expect("the page size is nonzero");
+        let alignment = NonZeroByteLength::new(page_size.get());
         Self {
             state: ReservationState::Paged {
-                meta: IndexedFreeList::new(meta, Some(alignment)),
-                raw: IndexedFreeList::new(raw, Some(alignment)),
+                meta: IndexedFreeList::new(meta, alignment),
+                raw: IndexedFreeList::new(raw, alignment),
                 page_size,
                 reused_allocations,
             },
@@ -418,6 +418,7 @@ impl<'a> ReservationBatch<'a> {
     /// Returns [`None`] if no eligible region fits, including when the required PAGE rounding
     /// exceeds [`u64::MAX`]. Prior successful reservations remain unavailable after a failed request.
     #[expect(
+        clippy::expect_used,
         clippy::missing_panics_doc,
         reason = "each allocator returns an extent that holds the request at its legal start"
     )]
@@ -601,7 +602,10 @@ fn reserve_paged_indexed(
                 let span =
                     NonZeroByteLength::new(size.get().checked_next_multiple_of(page_size.get())?)?;
                 let claimed = other.allocate_whole_units(span)?;
-                // The claimed whole-page extent is at least as long as the nonempty request.
+                #[expect(
+                    clippy::expect_used,
+                    reason = "the claimed pages hold the nonempty request"
+                )]
                 let extent = Extent::new(claimed.start(), size.length())
                     .expect("the allocation fits inside the claimed pages");
                 if let Some(remainder) = Extent::between(extent.end(), claimed.end()) {

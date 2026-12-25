@@ -379,14 +379,15 @@ impl PagedEdit {
         }
         let span = ByteLength::new(len.get().checked_next_multiple_of(self.page_size.get())?);
         let claimed = other.alloc_whole_units(span, ByteLength::new(self.page_size.get()))?;
-        if span == len {
-            return Some(claimed);
-        }
+        #[expect(
+            clippy::expect_used,
+            reason = "the claimed pages hold the nonempty request"
+        )]
         let allocation = Extent::new(claimed.start(), len)
             .expect("the allocation is a non-empty prefix of the claimed extent");
-        let remainder = Extent::new(allocation.end(), ByteLength::new(span.get() - len.get()))
-            .expect("the remainder is a non-empty suffix of the claimed extent");
-        own.free(remainder);
+        if let Some(remainder) = Extent::between(allocation.end(), claimed.end()) {
+            own.free(remainder);
+        }
         Some(allocation)
     }
 
@@ -425,7 +426,10 @@ impl PagedEdit {
             .checked_next_multiple_of(self.page_size.get())
             .map(ByteLength::new)?;
         let claimed = other.alloc_whole_units(span, ByteLength::new(self.page_size.get()))?;
-        // Whole-page claims start at a page boundary and contain the complete request.
+        #[expect(
+            clippy::expect_used,
+            reason = "whole-page claims start at a page boundary and contain the complete request"
+        )]
         let allocation = request
             .place_after(claimed.start(), Some(self.page_size))
             .expect("the block fits in the claimed pages")
@@ -448,10 +452,7 @@ impl PagedEdit {
             }
             let span = ByteLength::new(len.get().checked_next_multiple_of(self.page_size.get())?);
             let claimed = other.find_whole_units(span, ByteLength::new(self.page_size.get()))?;
-            return Some(
-                Extent::new(claimed.start(), len)
-                    .expect("the allocation is a non-empty prefix of the claimed extent"),
-            );
+            return Extent::new(claimed.start(), len);
         }
         if let Some(phase) = request.sector_phase() {
             if !phase.fits_in_some_page(self.page_size, request.size().get()) {
@@ -473,12 +474,10 @@ impl PagedEdit {
             .checked_next_multiple_of(self.page_size.get())
             .map(ByteLength::new)?;
         let claimed = other.find_whole_units(span, ByteLength::new(self.page_size.get()))?;
-        Some(
-            request
-                .place_after(claimed.start(), Some(self.page_size))
-                .expect("the block fits in the claimed pages")
-                .extent(),
-        )
+        let placement = request
+            .place_after(claimed.start(), Some(self.page_size))
+            .ok()?;
+        Some(placement.extent())
     }
 
     /// Returns the longest run that [`Self::allocate`] can serve for `ty`.
@@ -809,6 +808,10 @@ impl PagedEdit {
     ///
     /// Panics if multiple padding extents overlap each other or `list`. A scalar tail overlapping
     /// `list` can panic in debug builds.
+    #[expect(
+        clippy::expect_used,
+        reason = "padding is made of distinct allocation remainders, which no tracked extent overlaps"
+    )]
     fn with_padding(list: &FreeList, padding: &[Extent]) -> FreeList {
         if padding.len() <= 1 {
             let mut list = list.clone();
@@ -817,12 +820,10 @@ impl PagedEdit {
             }
             return list;
         }
-        // Padding consists of distinct allocation-created remainders, already admitted as tails.
         let padding = OrderedReturns::new(padding.iter().map(|&extent| (extent, ())).collect())
             .expect("allocation padding is disjoint");
         let padding = FreeList::from_sorted(padding.into_iter().map(|(extent, ())| extent))
             .expect("ordered padding is sorted and disjoint");
-        // Allocation padding excludes all previously tracked free space.
         FreeList::from_lists([list, &padding])
             .expect("allocation padding is disjoint from tracked free space")
     }
@@ -848,13 +849,16 @@ impl PagedEdit {
     /// Promotes complete aligned interiors of adjacent metadata, raw, and dead regions to raw space.
     ///
     /// Retains each partial edge's original class. Runs in linear time in the number of extents.
+    #[expect(
+        clippy::expect_used,
+        reason = "the PAGE classes track disjoint bytes, and the whole pages are subtracted before they are merged"
+    )]
     fn promote_whole_free_pages(
         meta: &mut FreeList,
         raw: &mut FreeList,
         dead: &mut FreeList,
         page_size: FileSpacePageSize,
     ) {
-        // The PAGE classes track disjoint bytes, and each list is canonical.
         let runs = FreeList::from_lists([&*meta, &*raw, &*dead])
             .expect("PAGE classes have disjoint free extents");
         // Aligned interiors stay inside their sorted, disjoint containing runs.
@@ -867,7 +871,6 @@ impl PagedEdit {
         meta.take_ranges(&whole_pages);
         raw.take_ranges(&whole_pages);
         dead.take_ranges(&whole_pages);
-        // The subtraction removes every whole-page interior from the raw list before this merge.
         *raw = FreeList::from_lists([&*raw, &whole_pages])
             .expect("retained raw fragments are disjoint from promoted pages");
     }
@@ -1108,8 +1111,9 @@ impl PagedPostFree {
             };
             published_eoa
         };
-        let released = Extent::between(published_eoa, eoa)
-            .expect("the released range ends at the current end of allocation");
+        let Some(released) = Extent::between(published_eoa, eoa) else {
+            return eoa;
+        };
         self.meta.take_range(released);
         self.raw.take_range(released);
         self.dead.take_range(released);
@@ -1161,7 +1165,7 @@ impl PagedPostFree {
             .map(|addr| RelativeAddress::new(addr / page_size * page_size))
             .filter_map(|page| Extent::new(page, ByteLength::new(page_size)))
             .collect();
-        // The PAGE classes track disjoint bytes, and adjacent bytes form one canonical run.
+        #[expect(clippy::expect_used, reason = "the PAGE classes track disjoint bytes")]
         let runs = FreeList::from_lists([&self.meta, &self.raw, &self.dead])
             .expect("PAGE classes have disjoint free extents");
         let mut runs = runs.extents().iter().peekable();
@@ -1184,7 +1188,10 @@ impl PagedPostFree {
         pages: BTreeSet<Extent>,
     ) -> Vec<(Extent, FreeClass)> {
         let pages: Vec<_> = pages.into_iter().collect();
-        // The set contains distinct whole pages in ascending address order.
+        #[expect(
+            clippy::expect_used,
+            reason = "the set holds distinct whole pages in ascending address order"
+        )]
         let removed = FreeList::from_sorted(pages.iter().copied())
             .expect("completed pages are sorted and disjoint");
         for list in [&mut self.meta, &mut self.raw, &mut self.dead] {
@@ -1207,13 +1214,13 @@ impl PagedPostFree {
         dropped.retain(|&(extent, _)| extent.len() >= ByteLength::new(page_size));
         dropped.sort_unstable_by_key(|&(extent, _)| Reverse(extent.start()));
         let mut start = eoa;
-        let mut head = None;
+        let mut first_class = None;
         for (extent, class) in dropped {
             if extent.end() != start {
                 break;
             }
             start = extent.start();
-            head = Some(class);
+            first_class = Some(class);
         }
         let Some(aligned) = start
             .get()
@@ -1222,10 +1229,8 @@ impl PagedPostFree {
         else {
             return eoa;
         };
-        if let Some(class) = head.filter(|_| start != aligned) {
-            let head =
-                Extent::between(start, aligned).expect("page alignment leaves a non-empty prefix");
-            self.track(head, class);
+        if let (Some(class), Some(prefix)) = (first_class, Extent::between(start, aligned)) {
+            self.track(prefix, class);
         }
         aligned
     }
