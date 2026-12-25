@@ -9,7 +9,6 @@
 //! follow its compatibility policy. Workspace crates use the hidden [`__private`] module, whose
 //! contents may change in any release.
 
-#![cfg_attr(test, warn(clippy::tests_outside_test_module))]
 #![cfg_attr(not(any(test, feature = "std")), no_std)]
 
 extern crate alloc;

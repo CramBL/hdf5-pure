@@ -109,8 +109,7 @@ variant_size_differences = "warn"
 # Most sites are fields, variants and getters that their names describe.
 missing_docs = "allow"
 
-# Allowed today and to be turned on.
-# TODO: each site carries an `expect` with the reason.
+# Most sites are libhdf5 FFI in tests. `just portability::cast-gate` checks library code.
 unsafe_code = "allow"
 
 [workspace.lints.clippy]
@@ -153,8 +152,8 @@ self_named_module_files = "warn"
 # Test child processes use explicit fixture binaries.
 disallowed_methods = "warn"
 
-# Numeric casts and float comparisons. The truncating casts are denied on a 32-bit target by
-# `just portability::cast-gate`, where they can fire.
+# Numeric casts and float comparisons. Lossy casts are checked in library code by
+# `just portability::cast-gate`.
 as_ptr_cast_mut = "warn"
 cast_lossless = "warn"
 char_lit_as_u8 = "warn"
@@ -271,22 +270,15 @@ shadow_unrelated = "allow"
 # Most sites are tests that build and check a file step by step.
 too_many_lines = "allow"
 
-# Allowed today and to be turned on.
-# Panics and error handling.
-# TODO
-unwrap_in_result = "allow"
-# TODO
+# Checked in library code by `just portability::cast-gate`. Tests and helpers stay exempt.
 panic = "allow"
+unwrap_in_result = "allow"
 
-# Casts. A widening is `From`, a narrowing is `TryFrom`, and `as` is left for
-# the cast whose loss is the point, marked as such.
-# TODO: more sites on a 32-bit host, which `just portability::cast-gate` denies.
+# Checked in library code on host and i686 by `just portability::cast-gate`. Clippy has no test
+# exemption for casts.
 cast_possible_truncation = "allow"
-# TODO
 cast_possible_wrap = "allow"
-# TODO
 cast_sign_loss = "allow"
-# TODO
 cast_precision_loss = "allow"
 
 # Report direct assertions on `Result` states.
@@ -297,6 +289,8 @@ ignore_without_reason = "warn"
 items_after_test_module = "warn"
 # Panic tests identify the expected panic message.
 should_panic_without_expect = "warn"
+# Keep unit tests inside `#[cfg(test)]` modules.
+tests_outside_test_module = "warn"
 
 [workspace.lints.rustdoc]
 missing_crate_level_docs = "deny"

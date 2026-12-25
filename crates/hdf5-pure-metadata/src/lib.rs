@@ -5,14 +5,7 @@
 //! The project supports `hdf5-pure` as its public API entry point. Workspace crates use the hidden
 //! [`__private`] module, whose contents may change in any release.
 
-#![cfg_attr(test, warn(clippy::tests_outside_test_module))]
 #![cfg_attr(not(test), no_std)]
-#![deny(clippy::panic)]
-#![warn(clippy::cast_possible_wrap, clippy::cast_sign_loss)]
-#![cfg_attr(
-    not(test),
-    warn(clippy::cast_possible_truncation, clippy::unwrap_in_result)
-)]
 
 extern crate alloc;
 

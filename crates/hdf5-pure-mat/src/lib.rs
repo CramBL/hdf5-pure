@@ -35,14 +35,7 @@
 //! - `MatDatetime`, `MatDuration`, `MatCategorical`, `MatEnum`, `MatColumn`, `MatTable`, and
 //!   `MatTimetable` for deserializing decoded MATLAB MCOS objects and tables (behind `serde`)
 
-#![cfg_attr(test, warn(clippy::tests_outside_test_module))]
 #![cfg_attr(not(any(test, feature = "std")), no_std)]
-#![deny(clippy::panic)]
-#![warn(clippy::cast_possible_wrap, clippy::cast_sign_loss)]
-#![cfg_attr(
-    not(test),
-    warn(clippy::cast_possible_truncation, clippy::unwrap_in_result)
-)]
 
 extern crate alloc;
 

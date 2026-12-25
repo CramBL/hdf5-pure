@@ -1425,12 +1425,7 @@ fn try_plan_dense_chunks(
 /// Nested occurrences count: a compound with a variable-length member, or an
 /// array of references, embeds the same address inside each element.
 ///
-/// Every class is named rather than defaulted through a `_` arm, so adding one to
-/// [`Datatype`] stops the build here and forces the question to be answered. A
-/// wrong answer in the permissive direction writes a dangling address into the
-/// copy and returns `Ok`, which is precisely the failure this function exists to
-/// prevent, so the compiler is the right place to catch a new class rather than
-/// a default that silently picks a side.
+/// The `_` arm treats a new [`Datatype`] variant as position-dependent.
 fn attr_bytes_are_position_independent(dt: &Datatype) -> bool {
     match dt {
         Datatype::FixedPoint(..)

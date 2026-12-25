@@ -31,8 +31,8 @@ use crate::file_space;
 
 /// Creates a writable fixture with a 4 MiB reusable hole below a live dataset.
 ///
-/// Uses persistent [`FileSpaceStrategy::FsmAggr`] with a threshold of one byte
-/// and [`SyncPolicy::OnClose`]. Dataset `d` contains one
+/// Uses persistent [`FileSpaceStrategy::FsmAggr`](hdf5_pure_core::FileSpaceStrategy::FsmAggr)
+/// with a threshold of one byte and [`SyncPolicy::OnClose`]. Dataset `d` contains one
 /// [`CHUNK`] of consecutive integers starting at zero and has an unlimited extent.
 /// Dataset `ceiling` contains 8192 bytes equal to nine above the reusable hole.
 ///
