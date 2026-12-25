@@ -1476,7 +1476,7 @@ fn decode_block_f64(r: &mut BitReader<'_>, maxbits: usize) -> Result<[f64; BLOCK
 }
 
 /// Integer-path block encoder — no block-float header, coefficients are the
-/// input values cast directly. Covers i32 (u32 coeff) and i64 (u64 coeff).
+/// input values cast directly. Covers i32 (u32 coefficients) and i64 (u64 coefficients).
 macro_rules! impl_int_block_codec {
     ($enc:ident, $dec:ident, $int:ty, $uint:ty, $fwd_lift:ident, $inv_lift:ident,
      $to_uint:ident, $to_int:ident, $enc_ints:ident, $dec_ints:ident, $intprec:expr) => {

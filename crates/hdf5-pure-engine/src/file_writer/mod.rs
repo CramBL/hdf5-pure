@@ -2866,7 +2866,7 @@ impl FileWriter {
                 .put_zeros(writer.remaining_to(root_physical)?.to_usize()?)
                 .map_err(EmissionError::Writer)?;
 
-            // Root group OH + dense blob.
+            // Root group object header and dense blob.
             let tables = LinkTables {
                 all_ds: &all_ds,
                 committed: &committed,
@@ -2914,7 +2914,7 @@ impl FileWriter {
                 root_link_span.map(|(address, _)| address),
                 root_link_image.as_ref().map(|image| image.bytes.as_slice()),
             )?;
-            // Group OHs + dense blobs.
+            // Group object headers and dense blobs.
             for (gi, g) in groups.iter().enumerate() {
                 let links = tables.links(
                     &g.ds_indices,
@@ -2960,11 +2960,11 @@ impl FileWriter {
                         .map(|image| image.bytes.as_slice()),
                 )?;
             }
-            // Committed datatype OHs, at the addresses their references name.
+            // Committed datatype object headers, at the addresses their references store.
             for (&address, oh) in committed_addrs.iter().zip(&committed_oh) {
                 put_at(writer, base, address, oh)?;
             }
-            // Dataset OHs + dense blobs.
+            // Dataset object headers and dense blobs.
             for (i, oh) in ds_oh_bytes.iter().enumerate() {
                 put_at(writer, base, ds_oh_addrs2[i], oh)?;
                 put_optional_at(

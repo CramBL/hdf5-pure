@@ -459,7 +459,7 @@ fn from_source_matches_streaming_and_reads_on_demand() {
 /// cannot come back short, but they are overridable, and a source that batches
 /// or coalesces remote reads is exactly the caller with a reason to override
 /// them. The parsers index what comes back at offsets computed from the length
-/// they *asked* for, so an unchecked short buffer is a slice panic inside the
+/// they requested, so an unchecked short buffer is a slice panic inside the
 /// object-header parser, blaming the file format for what the source did.
 #[test]
 fn a_source_that_returns_a_short_buffer_is_refused() {

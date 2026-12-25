@@ -20,17 +20,19 @@ The retained `f32_1d_2_partial_rate32_zfp_deflate.h5` container covers a partial
 ZFP block followed by deflate in `tests/main/zfp_roundtrip.rs`.
 
 Regenerate these retained vectors on a little-endian host. The arrays use
-native byte order, and the Rust consumers decode multibyte raw values as
+native byte order, and the Rust consumers decode multi-byte raw values as
 little-endian.
 
 The pinned versions above are the exact toolchain that produced the committed
 fixtures: hdf5plugin 6.0.0 bundles H5Z-ZFP 1.1.1 / ZFP 1.0.1, matching the
 `filter_name` recorded in `manifest.json`. Keep them in sync if you bump either.
 
-Run from the repo root with uv (resolves the pins above automatically):
+Run from the repository root with uv (resolves the pins above automatically):
+
     uv run tests/data/h5py/zfp/regen.py
 
-Or in a venv pinned from the sibling requirements file:
+Or in a virtual environment pinned from the sibling requirements file:
+
     python -m venv tests/data/h5py/zfp/.venv
     tests/data/h5py/zfp/.venv/bin/pip install -r tests/data/h5py/zfp/requirements.txt
     tests/data/h5py/zfp/.venv/bin/python tests/data/h5py/zfp/regen.py
