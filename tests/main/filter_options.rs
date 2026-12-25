@@ -9,7 +9,7 @@ use hdf5_pure::FormatError;
 use hdf5_pure::ScaleOffset;
 #[cfg(feature = "zfp")]
 use hdf5_pure::ZfpRate;
-use hdf5_pure::{CustomFilterId, Dataset, Error, FilterId, FilterParameters};
+use hdf5_pure::{CustomFilterId, Dataset, Error, Filter, FilterId, FilterParameters};
 use rstest::rstest;
 use test_util::filter_pipeline::{Pipeline, Version};
 use test_util::object_header::v2;
@@ -418,21 +418,15 @@ fn staged_filter_pipeline_reports_configured_parameters_before_commit(
     assert_eq!(dataset.filters().unwrap(), expected_ids);
     let staged = dataset.filter_pipeline().unwrap();
     assert_eq!(
-        staged.iter().map(|filter| filter.id()).collect::<Vec<_>>(),
+        staged.iter().map(Filter::id).collect::<Vec<_>>(),
         expected_ids
     );
     assert_eq!(
-        staged
-            .iter()
-            .map(|filter| filter.parameters())
-            .collect::<Vec<_>>(),
+        staged.iter().map(Filter::parameters).collect::<Vec<_>>(),
         expected_parameters
     );
     assert_eq!(
-        staged
-            .iter()
-            .map(|filter| filter.is_optional())
-            .collect::<Vec<_>>(),
+        staged.iter().map(Filter::is_optional).collect::<Vec<_>>(),
         expected_optional
     );
     for filter in &staged {
@@ -444,28 +438,16 @@ fn staged_filter_pipeline_reports_configured_parameters_before_commit(
     file.commit().unwrap();
     let committed = dataset.filter_pipeline().unwrap();
     assert_eq!(
-        committed
-            .iter()
-            .map(|filter| filter.id())
-            .collect::<Vec<_>>(),
+        committed.iter().map(Filter::id).collect::<Vec<_>>(),
         expected_ids
     );
     assert_eq!(
-        committed
-            .iter()
-            .map(|filter| filter.parameters())
-            .collect::<Vec<_>>(),
+        committed.iter().map(Filter::parameters).collect::<Vec<_>>(),
         expected_parameters
     );
     assert_eq!(
-        committed
-            .iter()
-            .map(|filter| filter.flags())
-            .collect::<Vec<_>>(),
-        staged
-            .iter()
-            .map(|filter| filter.flags())
-            .collect::<Vec<_>>()
+        committed.iter().map(Filter::flags).collect::<Vec<_>>(),
+        staged.iter().map(Filter::flags).collect::<Vec<_>>()
     );
 }
 

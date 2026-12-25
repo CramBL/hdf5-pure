@@ -32,6 +32,7 @@ use test_util::disk_log::IoOutcome;
 use test_util::disk_log::Recording;
 use test_util::extensible_array as extensible_array_fixture;
 
+use super::super::reservation::PlannedReservation;
 use super::ArrayIndexPlan;
 use crate::File;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
@@ -220,7 +221,7 @@ fn array_emission_rejects_incompatible_reservations(#[case] mismatch: Mismatch) 
     let owned: Vec<_> = reservations
         .reservations()
         .iter()
-        .map(|reservation| reservation.range())
+        .map(PlannedReservation::range)
         .collect();
     let error = index.write(&slots, &mut reservations).unwrap_err();
     let Error::Format(FormatError::Internal(reason)) = error else {
@@ -240,7 +241,7 @@ fn array_emission_rejects_incompatible_reservations(#[case] mismatch: Mismatch) 
         reservations
             .reservations()
             .iter()
-            .map(|reservation| reservation.range())
+            .map(PlannedReservation::range)
             .collect::<Vec<_>>()
     );
     drop(reservations);

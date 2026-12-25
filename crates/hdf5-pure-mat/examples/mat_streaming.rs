@@ -146,7 +146,7 @@ fn main() {
         Acquisition::sample(edge as u64 % CHANNELS as u64, edge as u64 / CHANNELS as u64)
     );
 
-    println!("read back {} samples across {} channels", SAMPLES, CHANNELS);
+    println!("read back {SAMPLES} samples across {CHANNELS} channels");
 
     // ---- Same bytes as the buffered path --------------------------------
     // The point of the produced path is that it is not a *different* way to

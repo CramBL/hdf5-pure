@@ -255,7 +255,7 @@ fn a_chunked_overwrite_keeps_the_header_fixed_and_reclaims_old_storage() {
             .sections()
             .iter()
             .filter_map(|section| section.range().intersection(range))
-            .map(|range| range.length())
+            .map(AddressRange::length)
             .sum::<u64>();
         assert_eq!(
             reclaimed,

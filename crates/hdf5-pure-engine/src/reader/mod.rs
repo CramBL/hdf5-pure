@@ -86,7 +86,6 @@ use hdf5_pure_metadata::__private::shared_message::ResolvedBody;
 use hdf5_pure_metadata::__private::superblock;
 use hdf5_pure_metadata::__private::superblock::LocatedSuperblock;
 
-#[cfg(feature = "provenance")]
 use self::dataset_reader::DatasetReader;
 use self::dataset_reader::ElementRead;
 use self::dataset_state::DatasetState;
@@ -1957,7 +1956,7 @@ impl File {
     /// unreadable message whose references cannot be screened against the same commit's deletions
     /// or relocations.
     pub fn commit(&self) -> Result<(), Error> {
-        self.with_edit_session(Change::Relocating, |session| session.commit())
+        self.with_edit_session(Change::Relocating, WriteEngine::commit)
     }
 
     /// Discards every staged edit without applying it.
@@ -2166,7 +2165,7 @@ impl File {
     /// Returns [`Error::Format`] if an internal allocation batch remains provisional.
     #[doc(alias = "fsync")]
     pub fn sync(&self) -> Result<(), Error> {
-        self.with_edit_session(Change::Nothing, |session| session.force_sync())
+        self.with_edit_session(Change::Nothing, WriteEngine::force_sync)
     }
 
     /// Commits any staged edits and seals this file. The OS lock is
@@ -3809,7 +3808,7 @@ impl Group {
     /// through [`core::error::Error::source`]. Propagates errors from resolving the group,
     /// reading its metadata, or parsing attribute messages.
     pub fn attrs(&self) -> Result<BTreeMap<String, AttrValue>, Error> {
-        self.with_header(|section, header| section.attribute_values(header))
+        self.with_header(|section: &ReadSection<'_>, header| section.attribute_values(header))
     }
 
     /// Opens the attribute named `name` on this group, or returns `None` if absent.
@@ -4353,7 +4352,7 @@ impl Group {
     /// # }
     /// ```
     pub fn delete(&self, path: &str) -> Result<(), Error> {
-        self.with_child_session(path, |session, child| session.delete(child))
+        self.with_child_session(path, WriteEngine::delete)
     }
 
     /// Stages adding or updating an attribute on this group for the next [`File::commit`].
@@ -6463,7 +6462,7 @@ impl Dataset {
     ///
     /// Panics if the output capacity of a single-window read exceeds [`isize::MAX`] bytes.
     pub(crate) fn read_whole_decoded<T, D: ElementDecoder<T>>(&self) -> Result<Vec<T>, Error> {
-        self.with_reader(|reader| reader.read_decoded::<T, D>())?
+        self.with_reader(|reader: &DatasetReader<'_>| reader.read_decoded::<T, D>())?
             .into_values::<D>()
     }
 
@@ -7683,7 +7682,7 @@ impl Dataset {
         if matches!(self.file.backend, Backend::Swmr(_)) {
             // A SWMR writer runs unlocked beside its readers, so each target header is retried alone.
             return open_objects(
-                self.with_reader(|reader| reader.read_object_references())?,
+                self.with_reader(|reader: &DatasetReader<'_>| reader.read_object_references())?,
                 |address| {
                     self.file.try_with_read_section(|section| {
                         FileInner::object_at_relative(&self.file, section, address)

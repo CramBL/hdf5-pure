@@ -11,6 +11,7 @@ use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_engine::File;
 use hdf5_pure_engine::FileBuilder;
+use hdf5_pure_engine::FreeSection;
 use test_util::btree::v2 as btree_v2;
 use test_util::{
     bytes, fractal_heap, free_space, global_heap, local_heap, object_header, symbol_table,
@@ -199,7 +200,7 @@ pub fn assert_consistent(path: &Path, page_size: u64) {
 
     let free = file.persisted_free_sections().unwrap().unwrap();
     let mut sections: Vec<_> = free.sections().copied().collect();
-    sections.sort_by_key(|section| section.address());
+    sections.sort_by_key(FreeSection::address);
     let mut previous_end = 0u64;
     for section in sections {
         let _: RelativeAddress = section.address();

@@ -567,6 +567,8 @@ mod tests {
     use hdf5_pure_core::RelativeAddress;
     use hdf5_pure_core::UserblockSize;
     use hdf5_pure_format::__private::HDF5_SIGNATURE;
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+    use hdf5_pure_metadata::__private::PhysicalBytes;
     use rstest::rstest;
     use test_util_hdf5::reader::ReadBackend;
 
@@ -689,7 +691,7 @@ mod tests {
             let ((stored, resident), construction) =
                 test_util::allocation::measure(&construction_region, || {
                     let physical = source.physical_view();
-                    let resident = physical.resident().map(|resident| resident.stored());
+                    let resident = physical.resident().map(PhysicalBytes::stored);
                     (physical.stored(), resident)
                 });
             assert_eq!(resident.is_none(), source_backed);

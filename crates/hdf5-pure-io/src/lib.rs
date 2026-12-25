@@ -16,10 +16,8 @@
     clippy::cast_possible_wrap,
     clippy::cast_sign_loss,
     clippy::checked_conversions,
-    clippy::collapsible_if,
     clippy::derive_partial_eq_without_eq,
     clippy::doc_markdown,
-    clippy::explicit_iter_loop,
     clippy::get_unwrap,
     clippy::items_after_statements,
     clippy::iter_over_hash_type,
@@ -30,10 +28,8 @@
     clippy::missing_errors_doc,
     clippy::missing_fields_in_debug,
     clippy::missing_panics_doc,
-    clippy::redundant_closure_for_method_calls,
     clippy::same_item_push,
-    clippy::string_slice,
-    clippy::uninlined_format_args
+    clippy::string_slice
 )]
 #![cfg_attr(
     not(test),

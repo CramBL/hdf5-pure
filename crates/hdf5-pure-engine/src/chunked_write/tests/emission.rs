@@ -311,7 +311,7 @@ fn direct_emission_uses_retained_chunks_and_matches_assembly(
     }
     options.partial_edge_filtering = Some(edges);
     let raw: Vec<_> = (0..shape.iter().product::<u64>())
-        .flat_map(|value| value.to_le_bytes())
+        .flat_map(u64::to_le_bytes)
         .collect();
     let set = chunked_write::compress_chunks(
         chunked_write::DEFAULT_WIDTHS,

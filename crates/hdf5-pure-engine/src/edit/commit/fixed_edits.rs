@@ -708,7 +708,7 @@ impl WriteEngine {
 
         if !self.staged.deletes().is_empty() {
             let mut initial_targets: Vec<PhysicalAddress> = Vec::new();
-            for (&group_addr, group_ops) in existing_groups.iter_mut() {
+            for (&group_addr, group_ops) in &mut existing_groups {
                 if group_ops.deleted_leaves.is_empty() {
                     continue;
                 }

@@ -19,6 +19,8 @@ use test_util_hdf5::global_heap_fixture::Form;
 use test_util_hdf5::userblock;
 
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+use crate::Chunk;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use crate::File;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use crate::FileBuilder;
@@ -161,7 +163,7 @@ fn chunk_storage_uses_encoded_lengths_and_keeps_index_allocations(#[case] filter
     let address = reader.dataset("d").unwrap().header_address().unwrap();
     let chunks = reader.dataset("d").unwrap().chunks().unwrap();
     assert_eq!(chunks.len(), 4);
-    let encoded_bytes = chunks.iter().map(|chunk| chunk.storage_size()).sum::<u64>();
+    let encoded_bytes = chunks.iter().map(Chunk::storage_size).sum::<u64>();
     if filtered {
         assert!(encoded_bytes < 1_024);
     } else {

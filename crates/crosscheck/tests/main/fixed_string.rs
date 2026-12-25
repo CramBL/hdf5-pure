@@ -78,7 +78,7 @@ fn the_c_library_reads_back_every_value() {
         .unwrap()
         .to_vec();
     assert_eq!(
-        derived.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
+        derived.iter().map(FixedAscii::as_str).collect::<Vec<_>>(),
         fixed_string::MATRIX_VALUES
     );
 
@@ -89,7 +89,7 @@ fn the_c_library_reads_back_every_value() {
         .unwrap()
         .to_vec();
     assert_eq!(
-        sized.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
+        sized.iter().map(FixedAscii::as_str).collect::<Vec<_>>(),
         fixed_string::MATRIX_VALUES
     );
 
@@ -100,7 +100,7 @@ fn the_c_library_reads_back_every_value() {
         .unwrap()
         .to_vec();
     assert_eq!(
-        utf8.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
+        utf8.iter().map(FixedUnicode::as_str).collect::<Vec<_>>(),
         fixed_string::MATRIX_VALUES
     );
 }
@@ -182,7 +182,7 @@ fn the_c_library_reads_a_multi_byte_value_whole() {
     );
     let read: Vec<FixedUnicode<6>> = ds.read_1d::<FixedUnicode<6>>().unwrap().to_vec();
     assert_eq!(
-        read.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
+        read.iter().map(FixedUnicode::as_str).collect::<Vec<_>>(),
         fixed_string::UTF8_VALUES
     );
 }
@@ -207,7 +207,7 @@ fn the_c_library_opens_an_all_empty_fixed_string_dataset() {
     );
     let read: Vec<FixedAscii<1>> = ds.read_1d::<FixedAscii<1>>().unwrap().to_vec();
     assert_eq!(
-        read.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
+        read.iter().map(FixedAscii::as_str).collect::<Vec<_>>(),
         ["", "", ""]
     );
 }

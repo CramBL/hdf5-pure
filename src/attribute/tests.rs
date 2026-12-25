@@ -421,7 +421,7 @@ fn a_managed_dense_walk_ignores_an_unreadable_huge_tracker() {
 fn extract_attributes_from_header() {
     let mut msgs = Vec::new();
     for i in 0..3 {
-        let name = format!("attr{}\0", i);
+        let name = format!("attr{i}\0");
         let dt_bytes = datatype::f64_le();
         let ds_bytes = dataspace::scalar();
 

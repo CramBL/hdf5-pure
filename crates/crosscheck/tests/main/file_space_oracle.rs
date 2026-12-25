@@ -11,7 +11,10 @@ use std::panic;
 use std::path::Path;
 
 use hdf5_pure::FreeSpaceManagerRole;
-use hdf5_pure::{File, FileBuilder, FileSpacePageSize, FileSpaceStrategy, UserblockSize};
+use hdf5_pure::{
+    File, FileBuilder, FileSpacePageSize, FileSpaceStrategy, FreeSpaceManagerSections,
+    UserblockSize,
+};
 use libhdf5::plist::file_create::FileSpaceStrategy as CStrategy;
 use libhdf5::{MajorErrorCode, MinorErrorCode};
 use libhdf5_sys::h5f;
@@ -73,7 +76,7 @@ fn c_created_sections_have_supported_manager_attribution(
         let roles = report
             .managers()
             .iter()
-            .map(|manager| manager.role())
+            .map(FreeSpaceManagerSections::role)
             .collect::<Vec<_>>();
         assert!(
             roles.contains(&FreeSpaceManagerRole::PageSmallRawData),

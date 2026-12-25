@@ -34,6 +34,7 @@ use crate::edit::AppendBuilder;
 use crate::edit::AppendTarget;
 use crate::edit::WriteEngine;
 use crate::free_sections::FreeSpaceManagerRole;
+use crate::free_sections::FreeSpaceManagerSections;
 use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
 use crate::type_builders::{DatasetBuilder, DatasetBuilderExt as _};
@@ -390,8 +391,7 @@ impl Payload {
         assert_eq!(
             self.bytes_in(image),
             Some(bytes.as_slice()),
-            "payload {:?}",
-            fact
+            "payload {fact:?}"
         );
     }
 
@@ -440,7 +440,7 @@ impl Space {
         let roles = persisted
             .managers()
             .iter()
-            .map(|manager| manager.role())
+            .map(FreeSpaceManagerSections::role)
             .collect();
         Self {
             info,

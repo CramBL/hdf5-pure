@@ -21,7 +21,7 @@ use test_util::disk_log;
 use test_util::disk_log::DiskOp;
 use test_util_hdf5::file_space;
 
-use super::{AppendCursor, ReservationPlan};
+use super::{AppendCursor, PlannedReservation, ReservationPlan};
 use crate::FileBuilder;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::FileLocking;
@@ -144,7 +144,7 @@ fn deferred_reservations_keep_owned_ranges_disjoint_before_emission(
     assert_eq!(
         plan.reservations()
             .iter()
-            .map(|entry| entry.range())
+            .map(PlannedReservation::range)
             .collect::<Vec<_>>(),
         requests
             .iter()
@@ -485,7 +485,7 @@ fn streamed_reservations_keep_complete_capacity_and_following_blocks(
     let ranges: Vec<_> = plan
         .reservations()
         .iter()
-        .map(|reservation| reservation.range())
+        .map(PlannedReservation::range)
         .collect();
     let result = plan
         .write_next_with(|writer| {
@@ -1240,7 +1240,11 @@ fn single_sector_plan_places_and_writes_blocks_inside_one_physical_sector(
         })
         .collect();
     let mut plan = planned(&mut engine, &requests);
-    let ranges: Vec<_> = plan.reservations().iter().map(|r| r.range()).collect();
+    let ranges: Vec<_> = plan
+        .reservations()
+        .iter()
+        .map(PlannedReservation::range)
+        .collect();
     for (&size, &range) in sizes.iter().zip(&ranges) {
         assert_eq!(range.length(), size);
         if size <= 512 {

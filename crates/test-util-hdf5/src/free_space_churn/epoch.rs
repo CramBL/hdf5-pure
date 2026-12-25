@@ -8,6 +8,7 @@ use hdf5_pure_core::FilterId;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::ScaleOffset;
+use hdf5_pure_engine::Chunk;
 use hdf5_pure_engine::ChunkIndex;
 use hdf5_pure_engine::Error;
 use hdf5_pure_engine::File;
@@ -335,7 +336,7 @@ fn validate_epoch(file: &File, spec: EpochSpec) -> Coverage {
         .chunks()
         .unwrap()
         .iter()
-        .map(|chunk| chunk.storage_size())
+        .map(Chunk::storage_size)
         .sum();
     assert!(
         deflate_stored < u64::try_from(spec.len * size_of::<i32>()).unwrap() / 2,
@@ -358,7 +359,7 @@ fn validate_epoch(file: &File, spec: EpochSpec) -> Coverage {
         .chunks()
         .unwrap()
         .iter()
-        .map(|chunk| chunk.storage_size())
+        .map(Chunk::storage_size)
         .sum();
     assert!(
         shuffled_stored > u64::try_from(spec.len * size_of::<i32>()).unwrap() / 2,

@@ -4680,7 +4680,7 @@ mod tests {
         datatype: &Datatype,
         values: core::ops::Range<i32>,
     ) {
-        let raw: Vec<u8> = values.clone().flat_map(|v| v.to_le_bytes()).collect();
+        let raw: Vec<u8> = values.clone().flat_map(i32::to_le_bytes).collect();
         let new_elems = (values.end - values.start) as u64;
         let spatial = vec![loc.chunk_elems];
         let plan = plan_ea_append(

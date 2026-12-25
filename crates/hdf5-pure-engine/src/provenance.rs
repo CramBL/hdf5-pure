@@ -30,7 +30,7 @@ pub(crate) const ATTR_SOURCE: &str = "_provenance_source";
 pub fn sha256_hex(data: &[u8]) -> String {
     let hash = Sha256::digest(data);
     let mut hex = String::with_capacity(64);
-    for byte in hash.iter() {
+    for byte in &hash {
         hex.push_str(&format!("{byte:02x}"));
     }
     hex

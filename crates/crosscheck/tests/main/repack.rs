@@ -2436,7 +2436,7 @@ fn a_vlen_string_dataset_keeps_its_pipeline_order_and_optional_flags() {
         .unwrap()
         .read_vlen_strings(VlenStringReadOptions::default())
         .unwrap();
-    let expected: Vec<String> = words.iter().map(|w| w.to_string()).collect();
+    let expected: Vec<String> = words.iter().map(ToString::to_string).collect();
     assert_eq!(read, expected);
 
     let c = libhdf5::File::open(&dst).unwrap();
@@ -2446,7 +2446,7 @@ fn a_vlen_string_dataset_keeps_its_pipeline_order_and_optional_flags() {
         .read_raw::<libhdf5::types::VarLenUnicode>()
         .unwrap();
     assert_eq!(
-        c_read.iter().map(|w| w.to_string()).collect::<Vec<_>>(),
+        c_read.iter().map(ToString::to_string).collect::<Vec<_>>(),
         expected
     );
 }

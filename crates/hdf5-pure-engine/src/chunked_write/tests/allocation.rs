@@ -67,7 +67,7 @@ fn filtered_creation_bounds_raw_staging_and_retains_encoded_output(
         dataset.with_lzf();
     }
     let (image, final_output) = allocation::measure(names[4], || builder.finish().unwrap());
-    eprintln!("{}: final output {final_output}", name);
+    eprintln!("{name}: final output {final_output}");
     assert_eq!(
         final_output.live_bytes,
         u64::try_from(image.capacity()).unwrap()
@@ -156,8 +156,7 @@ fn measure_staging(workload: Workload, raw: &[u8], names: [&'static str; 2]) {
     drop(gathered);
 
     eprintln!(
-        "{}: raw payload {staged} -> {scratch} bytes; collected raw phase {collected_raw}; incremental raw phase {incremental_raw}",
-        name
+        "{name}: raw payload {staged} -> {scratch} bytes; collected raw phase {collected_raw}; incremental raw phase {incremental_raw}"
     );
 }
 
@@ -268,8 +267,7 @@ fn measure_encoding(workload: Workload, raw: &[u8], names: [&'static str; 2]) {
     drop(encoded);
 
     eprintln!(
-        "{}: collected encoding {collected_encoding}; incremental encoding {encoding}; retained encoded {retained} bytes",
-        name
+        "{name}: collected encoding {collected_encoding}; incremental encoding {encoding}; retained encoded {retained} bytes"
     );
 }
 

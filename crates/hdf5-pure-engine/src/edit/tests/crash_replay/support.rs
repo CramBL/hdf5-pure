@@ -689,9 +689,8 @@ pub(super) fn persisted_free_space_holds_nothing_live(path: &Path) -> Verdict {
                 let (addr, end) = (section.address().get(), section.end_address().get());
                 if addr < hi && lo < end {
                     return Err(std::format!(
-                        "the managers advertise [{addr}, {}) as free, which overlaps a live \
-                         chunk of `d` at [{lo}, {hi})",
-                        end
+                        "the managers advertise [{addr}, {end}) as free, which overlaps a live \
+                         chunk of `d` at [{lo}, {hi})"
                     ));
                 }
             }

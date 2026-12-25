@@ -12,6 +12,7 @@ use hdf5_pure::File;
 use hdf5_pure::FileBuilder;
 use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::FileSpaceStrategy;
+use hdf5_pure::FreeSection;
 use hdf5_pure::Layout;
 use hdf5_pure::MaxExtent;
 use hdf5_pure::PhysicalAddress;
@@ -63,7 +64,7 @@ fn libhdf5_recovers_and_reuses_new_file_aggregate_spare(
             expected.iter().map(|&(_, length)| length).sum::<u64>()
         );
         let mut sorted_sections: Vec<_> = sections.sections().copied().collect();
-        sorted_sections.sort_by_key(|section| section.address());
+        sorted_sections.sort_by_key(FreeSection::address);
         let mut previous_end = 0;
         for (section, (address, length)) in sorted_sections.iter().zip(expected) {
             assert!(length > 0);

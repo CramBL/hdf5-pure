@@ -13,6 +13,7 @@ use hdf5_pure::{
     AttrValue, Error, File, FileAccessProperties, FileBuilder, FormatError, MaxExtent, SyncPolicy,
 };
 
+use libhdf5::types::FixedAscii;
 use test_util::fractal_heap;
 use test_util_hdf5::file;
 
@@ -380,7 +381,7 @@ fn a_variable_length_attribute_survives_a_dense_rebuild() {
     // strings, which is the type named here; what the read proves is that the
     // element references the rebuild patched resolve to the right heap bytes.
     let c = libhdf5::File::open(&p).unwrap();
-    let got: Vec<libhdf5::types::VarLenArray<libhdf5::types::FixedAscii<1>>> = c
+    let got: Vec<libhdf5::types::VarLenArray<FixedAscii<1>>> = c
         .dataset("d")
         .unwrap()
         .attr("names")
@@ -392,7 +393,7 @@ fn a_variable_length_attribute_survives_a_dense_rebuild() {
             .map(|word| word
                 .as_slice()
                 .iter()
-                .map(|c| c.as_str())
+                .map(FixedAscii::as_str)
                 .collect::<String>())
             .collect::<Vec<_>>(),
         strings,

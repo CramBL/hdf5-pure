@@ -18,6 +18,7 @@ use test_util_hdf5::reader::ReadBackend;
 use crate::Error;
 use crate::File;
 use crate::FileAccessProperties;
+use crate::FreeSection;
 use crate::chunk_cache::ChunkCacheConfig;
 use crate::reader::dataset_state::DatasetState;
 use crate::reader::test_util as reader_test_util;
@@ -132,7 +133,7 @@ fn native_persisted_sections_preserve_stored_and_physical_coordinates(
             .sum::<usize>()
     );
     let mut report_sections: Vec<_> = report.sections().copied().collect();
-    report_sections.sort_by_key(|section| section.address());
+    report_sections.sort_by_key(FreeSection::address);
     for (section, &(address, length)) in report_sections.iter().zip(&expected) {
         let stored: RelativeAddress = section.address();
         let end: RelativeAddress = section.end_address();

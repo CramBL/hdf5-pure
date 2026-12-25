@@ -15,6 +15,7 @@ use test_util::userblock::Userblock;
 
 use crate::File;
 use crate::FileBuilder;
+use crate::FreeSection;
 use crate::edit::SpaceOwnership;
 use crate::reader::test_util as reader_test_util;
 
@@ -56,7 +57,7 @@ fn a_session_reuses_the_free_space_an_earlier_session_persisted(
     let reusable = second.reusable_free_sections().unwrap();
     assert_eq!(reusable.section_count(), persisted.section_count());
     let mut stored_sections: Vec<_> = persisted.sections().copied().collect();
-    stored_sections.sort_by_key(|section| section.address());
+    stored_sections.sort_by_key(FreeSection::address);
     for (physical, stored) in reusable.sections().iter().zip(&stored_sections) {
         let _: PhysicalAddress = physical.address();
         let _: RelativeAddress = stored.address();
@@ -162,7 +163,7 @@ fn every_commit_keeps_the_userblock_and_writes_stored_manager_addresses(
             "{step:?}"
         );
         let mut stored_sections: Vec<_> = stored_free.sections().copied().collect();
-        stored_sections.sort_by_key(|section| section.address());
+        stored_sections.sort_by_key(FreeSection::address);
         for (section, physical) in stored_sections.iter().zip(reusable.sections()) {
             let _: RelativeAddress = section.address();
             let _: PhysicalAddress = physical.address();

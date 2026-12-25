@@ -22,14 +22,13 @@ impl FilterScratch {
         client_data: &[u32],
         index: usize,
     ) -> Result<ResolvedZfpSettings, Error> {
-        if let Some(entry) = self.zfp.iter().find(|entry| entry.index == index) {
-            if entry.client_data == client_data
-                && entry
-                    .settings
-                    .matches_context(ctx.chunk_dims, ctx.element_type)
-            {
-                return Ok(entry.settings);
-            }
+        if let Some(entry) = self.zfp.iter().find(|entry| entry.index == index)
+            && entry.client_data == client_data
+            && entry
+                .settings
+                .matches_context(ctx.chunk_dims, ctx.element_type)
+        {
+            return Ok(entry.settings);
         }
         let settings =
             ResolvedZfpSettings::from_filter(client_data, ctx.chunk_dims, ctx.element_type)?;

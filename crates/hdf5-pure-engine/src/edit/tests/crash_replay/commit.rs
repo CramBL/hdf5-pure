@@ -158,21 +158,21 @@ fn commit_state_is_one_or_the_other(path: &Path) -> Verdict {
         }
 
         for r in 0..CHURN {
-            if let Some(a) = &added[r as usize] {
-                if *a != added_values(r) {
-                    return Err(std::format!(
-                        "`added{r}` is present with the wrong bytes (len {}, wanted {})",
-                        a.len(),
-                        added_values(r).len()
-                    ));
-                }
+            if let Some(a) = &added[r as usize]
+                && *a != added_values(r)
+            {
+                return Err(std::format!(
+                    "`added{r}` is present with the wrong bytes (len {}, wanted {})",
+                    a.len(),
+                    added_values(r).len()
+                ));
             }
-            if let Some(x) = &doomed[r as usize] {
-                if *x != doomed_values(r) {
-                    return Err(std::format!(
-                        "`doomed{r}` is still present but its bytes have changed"
-                    ));
-                }
+            if let Some(x) = &doomed[r as usize]
+                && *x != doomed_values(r)
+            {
+                return Err(std::format!(
+                    "`doomed{r}` is still present but its bytes have changed"
+                ));
             }
             // One superblock write commits the create and delete together.
             if added[r as usize].is_some() != doomed[r as usize].is_none() {

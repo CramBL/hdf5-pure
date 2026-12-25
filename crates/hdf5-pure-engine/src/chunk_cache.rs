@@ -551,7 +551,7 @@ impl<L: CacheLock<CacheInner>> ChunkCache<L> {
         }
         inner.tick += 1;
         let tick = inner.tick;
-        for slot in inner.slots.iter_mut() {
+        for slot in &mut inner.slots {
             if slot.coord.as_slice() == coord {
                 slot.last_access = tick;
                 // A pass that has been served a chunk owns it for the rest of
@@ -606,7 +606,7 @@ impl<L: CacheLock<CacheInner>> ChunkCache<L> {
         // Check if already present
         inner.tick += 1;
         let tick = inner.tick;
-        for slot in inner.slots.iter_mut() {
+        for slot in &mut inner.slots {
             if slot.coord == coord {
                 slot.last_access = tick;
                 return false; // already cached

@@ -70,18 +70,14 @@ impl PagedPersistencePlan {
             .map(|range| *range.start())
             .min()
             .ok_or_else(|| FormatError::Internal("a PAGE extension has no root encoding".into()))?;
-        if let Some(tail) = space.plan_paged_tail(
-            eoa,
-            freed,
-            old_blocks,
-            ByteLength::new(extension_len),
-            false,
-        )? {
-            if tail.post.admitted_snapshot().sections().next().is_none() {
-                let managers = ManagerProjection::new(tail.post.admitted_snapshot(), widths)?;
-                if let Some(extension) = contiguous_extension(&tail, &managers, geometry, page)? {
-                    return Self::contiguous(tail, managers, extension).map(Some);
-                }
+        let extension_length = ByteLength::new(extension_len);
+        if let Some(tail) =
+            space.plan_paged_tail(eoa, freed, old_blocks, extension_length, false)?
+            && tail.post.admitted_snapshot().sections().next().is_none()
+        {
+            let managers = ManagerProjection::new(tail.post.admitted_snapshot(), widths)?;
+            if let Some(extension) = contiguous_extension(&tail, &managers, geometry, page)? {
+                return Self::contiguous(tail, managers, extension).map(Some);
             }
         }
         let section_limit = space.paged_tail_section_limit(
@@ -107,18 +103,14 @@ impl PagedPersistencePlan {
         } else {
             None
         };
-        if rejected.is_some_and(|allocation| {
-            capacity.bytes.length() < ByteLength::new(page.get())
-                && allocation.start().get() / page.get()
-                    != (allocation.end().get() - 1) / page.get()
-        }) {
-            if let Some(tail) =
+        if let Some(rejected) = rejected
+            && capacity.bytes.length() < ByteLength::new(page.get())
+            && rejected.start().get() / page.get() != (rejected.end().get() - 1) / page.get()
+            && let Some(tail) =
                 space.plan_paged_block_tail(eoa, freed, old_blocks, capacity.bytes)?
-            {
-                if let Some(plan) = Self::from_reusable_tail(tail, geometry, page, widths)? {
-                    return Ok(Some(plan));
-                }
-            }
+            && let Some(plan) = Self::from_reusable_tail(tail, geometry, page, widths)?
+        {
+            return Ok(Some(plan));
         }
         if reuse_only {
             return Ok(None);

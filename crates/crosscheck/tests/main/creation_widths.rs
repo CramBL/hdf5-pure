@@ -17,6 +17,7 @@ use hdf5_pure::LengthWidth;
 use hdf5_pure::MaxExtent;
 use hdf5_pure::Object;
 use hdf5_pure::OffsetWidth;
+use hdf5_pure::PersistedFreeSections;
 use hdf5_pure::RepackOptions;
 use hdf5_pure::UserblockSize;
 use hdf5_pure_format::__private::BTREE_V2_HUGE_OBJECT;
@@ -357,7 +358,7 @@ fn assert_creates_file(
         .persisted_free_sections()
         .unwrap()
         .as_ref()
-        .map_or(0, |report| report.free_bytes());
+        .map_or(0, PersistedFreeSections::free_bytes);
     assert_eq!(file.dataset("scalar").unwrap().read::<i32>().unwrap(), [11]);
     assert_eq!(
         file.dataset("empty").unwrap().read::<i32>().unwrap(),

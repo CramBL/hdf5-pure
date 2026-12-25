@@ -371,7 +371,7 @@ pub(crate) fn build_attr_message(
 pub(crate) fn build_global_heap_collections(
     strings: &[String],
 ) -> Result<Vec<Vec<u8>>, FormatError> {
-    let objects: Vec<&[u8]> = strings.iter().map(|s| s.as_bytes()).collect();
+    let objects: Vec<&[u8]> = strings.iter().map(String::as_bytes).collect();
     build_global_heap_collections_from_bytes(&objects)
 }
 
@@ -764,13 +764,13 @@ impl SharedHeapCollections {
     /// Returns the errors of [`GlobalHeapCollectionWriter::push`] and
     /// [`GlobalHeapCollectionWriter::finish`].
     pub(crate) fn add(&mut self, object: &[u8]) -> Result<HeapLocation, FormatError> {
-        if let Some(newest) = &mut self.newest {
-            if let Some(index) = newest.push(object)? {
-                return Ok(HeapLocation {
-                    collection: self.full.len(),
-                    index,
-                });
-            }
+        if let Some(newest) = &mut self.newest
+            && let Some(index) = newest.push(object)?
+        {
+            return Ok(HeapLocation {
+                collection: self.full.len(),
+                index,
+            });
         }
         let mut newest = Self::collection();
         let index = newest.push(object)?.ok_or_else(|| {

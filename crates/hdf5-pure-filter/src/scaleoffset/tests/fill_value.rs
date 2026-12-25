@@ -404,7 +404,7 @@ fn a_defined_fill_value_reserves_exactly_one_code_point() {
         };
 
         // Without a defined fill value, `fill` would widen the span, so use a separate buffer.
-        let plain: Vec<u8> = (0..span).flat_map(|v| v.to_le_bytes()).collect();
+        let plain: Vec<u8> = (0..span).flat_map(u32::to_le_bytes).collect();
         let packed =
             support::compress(&plain, &support::int_filter(4, false, ORDER_LE, span)).unwrap();
         let plain_minbits = u32::from_le_bytes(packed[..4].try_into().unwrap());

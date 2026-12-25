@@ -26,6 +26,7 @@ use crate::File;
 use crate::FileAccessProperties;
 use crate::FileBuilder;
 use crate::FreeSections;
+use crate::FreeSpaceManagerSections;
 use crate::Layout;
 use crate::ReusableSpaceStats;
 use crate::SyncPolicy;
@@ -220,7 +221,7 @@ fn stored_and_reusable_views_have_distinct_coordinates(
         report
             .managers()
             .iter()
-            .map(|manager| manager.metadata_bytes())
+            .map(FreeSpaceManagerSections::metadata_bytes)
             .sum::<u64>()
     );
     assert!(report.section_count() > 0);
