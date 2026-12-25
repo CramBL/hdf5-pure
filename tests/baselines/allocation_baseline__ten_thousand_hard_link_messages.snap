@@ -2,8 +2,15 @@
 source: tests/allocation_baseline.rs
 expression: report
 ---
-Hard-link messages: 10,000
-Allocation count:         11,667
-Cumulative bytes:      1,162,720
-Peak bytes:            1,162,720
-Retained bytes:          820,000
+Parse and assemble hard links
+
+links
+      10,000  total
+
+allocations
+      11,667  total
+
+bytes
+   1,162,720  total
+   1,162,720  peak
+     820,000  retained

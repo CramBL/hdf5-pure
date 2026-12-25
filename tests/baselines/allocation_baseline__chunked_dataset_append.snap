@@ -1,11 +1,17 @@
 ---
 source: tests/allocation_baseline.rs
-expression: append_report
+expression: report
 ---
-Operation: Append one f64 chunk through an open session
-Existing elements: 16,384
-Appended elements: 512
-Allocation count:             45
-Cumulative bytes:         15,421
-Peak bytes:               13,639
-Retained bytes:            1,287
+Append one f64 chunk through an open session
+
+elements
+      16,384  existing
+         512  appended
+
+allocations
+          45  total
+
+bytes
+      15,421  total
+      13,639  peak
+       1,287  retained

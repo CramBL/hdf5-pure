@@ -1,0 +1,17 @@
+---
+source: tests/allocation_baseline.rs
+expression: read_report
+---
+Open a file and read its Fixed Array f64 dataset as bytes
+
+elements
+   1,048,576  total
+         512  per chunk
+
+allocations
+       2,162  total
+
+bytes
+   9,064,914  total
+   8,866,900  peak
+   8,388,608  retained

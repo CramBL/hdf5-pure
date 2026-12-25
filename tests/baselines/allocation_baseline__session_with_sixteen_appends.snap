@@ -1,0 +1,20 @@
+---
+source: tests/allocation_baseline.rs
+expression: report
+---
+Open a session, append f64 chunks one at a time and close it
+
+elements
+         512  existing
+         512  per chunk
+
+chunks
+          16  appended
+
+allocations
+         262  total
+
+bytes
+     216,912  total
+      17,415  peak
+           0  retained

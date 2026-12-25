@@ -1,11 +1,17 @@
 ---
 source: tests/allocation_baseline.rs
-expression: creation_report
+expression: report
 ---
-Operation: Create an unlimited f64 dataset in memory
-Elements: 16,384
-Chunk elements: 512
-Allocation count:             95
-Cumulative bytes:        405,149
-Peak bytes:              402,171
-Retained bytes:          133,966
+Create an unlimited f64 dataset in memory
+
+elements
+      16,384  total
+         512  per chunk
+
+allocations
+          95  total
+
+bytes
+     405,149  total
+     402,171  peak
+     133,966  retained
