@@ -15,7 +15,7 @@ use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::FreeSpaceManagerHeader;
 use libhdf5_sys::h5f::{self, H5F_info2_t};
 
-use super::section_map::{self, OracleError, SectionMap};
+use super::section_map::SectionMap;
 use crate::file_space;
 
 /// Asserts persisted manager allocation sizes against file headers and a fresh C handle.
@@ -128,8 +128,11 @@ pub fn assert_persisted_sections(path: &Path) {
     let rust = SectionMap::new("supported API", rust, boundary).unwrap();
     rust.compare(&c)
         .unwrap_or_else(|error| panic!("supported all-manager sections; {path:?}: {error:?}"));
-    let (c_bytes, _) = c_sizes(&file).unwrap();
-    assert_eq!(rust.bytes(), c_bytes, "H5Fget_freespace; {path:?}");
+    assert_eq!(
+        rust.bytes(),
+        file.free_space(),
+        "H5Fget_freespace; {path:?}"
+    );
     if let Some(report) = report {
         assert_eq!(
             report.section_count(),
@@ -174,28 +177,6 @@ pub(super) fn section_pairs<'a>(
             (address.get(), section.length().get())
         })
         .collect()
-}
-
-/// Returns the C free-space total followed by the physical file length, in bytes.
-///
-/// Calls `H5Fget_freespace` and `H5Fget_filesize` independently of section enumeration.
-///
-/// # Errors
-///
-/// Returns [`OracleError::C`] if either C call fails.
-pub(super) fn c_sizes(file: &libhdf5::File) -> Result<(u64, u64), OracleError> {
-    libhdf5::sync::sync(|| {
-        // SAFETY: The library lock serializes access and `file` retains a live file identifier.
-        let free = unsafe { h5f::H5Fget_freespace(file.id()) };
-        let free =
-            u64::try_from(free).map_err(|_error| section_map::c_error("H5Fget_freespace"))?;
-        let mut size = 0;
-        // SAFETY: The library lock serializes access, the file is live and `size` is writable.
-        if unsafe { h5f::H5Fget_filesize(file.id(), &mut size) } < 0 {
-            return Err(section_map::c_error("H5Fget_filesize"));
-        }
-        Ok((free, size))
-    })
 }
 
 fn c_manager_metadata_bytes(file: &libhdf5::File) -> libhdf5::Result<u64> {

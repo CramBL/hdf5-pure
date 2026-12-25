@@ -1,7 +1,5 @@
 //! File-space inspection helpers for pure-Rust and libhdf5 files.
 
-#[cfg(feature = "__libhdf5-1.10")]
-use core::ffi::c_int;
 use core::ops::Range;
 use std::path::Path;
 
@@ -153,46 +151,20 @@ pub fn libhdf5_contiguous_extent(dataset: &Hdf5Dataset) -> Range<u64> {
 ///
 /// # Errors
 ///
-/// Returns [`OracleError::C`] if a C call fails, [`OracleError::Allocation`] if the section
-/// buffer cannot be allocated, or [`OracleError::Enumeration`] if the two calls report different
-/// section counts.
+/// Returns [`OracleError::C`] if [`Hdf5File::free_sections`] fails.
 #[cfg(feature = "__libhdf5-1.10")]
 pub fn libhdf5_free_sections(file: &Hdf5File) -> Result<Vec<(u64, u64)>, OracleError> {
-    libhdf5::sync::sync(|| {
-        // SAFETY: The library lock serializes access and `file` keeps the file open. With a null
-        // buffer and a count of zero the call writes nothing and returns the number of sections.
-        let count =
-            unsafe { H5Fget_free_sections(file.id(), H5FD_MEM_DEFAULT, 0, core::ptr::null_mut()) };
-        let count = crate::file_space_oracle::enumeration_count(count)?;
-        if count == 0 {
-            return Ok(Vec::new());
-        }
-        let mut sections = Vec::new();
-        sections
-            .try_reserve_exact(count)
-            .map_err(|_error| OracleError::Allocation { count })?;
-        sections.resize(count, SectionInfo { addr: 0, size: 0 });
-        // SAFETY: The library lock serializes access, `file` keeps the file open, and
-        // `sections` holds `count` writable records of the layout `H5F_sect_info_t` has.
-        let written = unsafe {
-            H5Fget_free_sections(file.id(), H5FD_MEM_DEFAULT, count, sections.as_mut_ptr())
-        };
-        crate::file_space_oracle::enumeration_complete(count, written)?;
-        Ok(sections
-            .into_iter()
-            .map(|section| (section.addr, section.size))
-            .collect())
-    })
-}
-
-// `H5F_sect_info_t` in `H5Fpublic.h`, HDF5 1.14.6: a `haddr_t` address and an `hsize_t` size,
-// both 64-bit.
-#[cfg(feature = "__libhdf5-1.10")]
-#[derive(Clone, Copy)]
-#[repr(C)]
-struct SectionInfo {
-    addr: u64,
-    size: u64,
+    file.free_sections()
+        .map(|sections| {
+            sections
+                .into_iter()
+                .map(|section| (section.addr, section.size))
+                .collect()
+        })
+        .map_err(|source| OracleError::C {
+            operation: "H5Fget_free_sections",
+            source,
+        })
 }
 
 // `H5O__fsinfo_encode` in `H5Ofsinfo.c`, HDF5 2.2.0, writes the `H5F_MEM_PAGE_META` address first.
@@ -207,20 +179,3 @@ const PAGE_GENERIC_LARGE_SLOT: usize = 6;
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_infra_freespaceindex
 const SECTION_LIST_CHECKSUM_LEN: usize = 4;
-
-// `H5FD_MEM_DEFAULT` of the `H5F_mem_t` enumeration in `H5Fpublic.h`, HDF5 1.14.6, which selects
-// the sections of every allocation type.
-#[cfg(feature = "__libhdf5-1.10")]
-const H5FD_MEM_DEFAULT: c_int = 0;
-
-// `H5Fget_free_sections` in `H5F.c`, HDF5 1.14.6, takes a 64-bit file ID, an `H5F_mem_t`
-// enumeration, a `size_t` count and a section buffer, and returns an `ssize_t`.
-#[cfg(feature = "__libhdf5-1.10")]
-unsafe extern "C" {
-    fn H5Fget_free_sections(
-        file_id: i64,
-        mem_type: c_int,
-        nsects: usize,
-        sect_info: *mut SectionInfo,
-    ) -> isize;
-}
