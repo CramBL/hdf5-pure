@@ -94,7 +94,7 @@ pub enum Synchronization {
 }
 
 /// An I/O call with its reported outcome and completed byte operation, if any.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum IoEvent {
     /// A request to change the file length.
     Resize {

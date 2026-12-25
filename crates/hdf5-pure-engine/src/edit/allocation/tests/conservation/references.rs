@@ -298,7 +298,7 @@ fn reference_controls_reject_readable_completed_files(
             assert!(affected > 0);
         }
         Control::Count => {
-            let mut repeated = workload.events[roles.positions[roles.count]].clone();
+            let mut repeated = workload.events[roles.positions[roles.count]];
             let operation = repeated.operation().unwrap();
             let replacement = workload.operations.len();
             workload

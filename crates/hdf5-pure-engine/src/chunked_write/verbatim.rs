@@ -31,7 +31,7 @@ use crate::error::FormatError;
 ///
 /// `compressed_size` is the exact byte count the matching [`ChunkProvider::chunk_bytes`] call must
 /// return.
-#[derive(Debug, Clone)]
+#[derive(Clone, Copy, Debug)]
 pub struct ChunkMeta {
     /// Compressed on-disk size of this chunk, in bytes.
     pub compressed_size: u64,

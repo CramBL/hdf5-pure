@@ -22,6 +22,10 @@ use crate::width::OffsetWidth;
 /// version 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_boot_super
+#[expect(
+    missing_copy_implementations,
+    reason = "`Copy` would rule out a later field that owns memory"
+)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Superblock {
     status: SuperblockStatus,
@@ -246,6 +250,7 @@ impl SuperblockExt for Superblock {
 /// Supply the version and its width-checked consistency flags together in [`SuperblockStatus`].
 /// The base and end-of-file addresses are absolute, and the other addresses are base-relative.
 /// Use `None` for fields absent from the selected version.
+#[derive(Clone, Copy)]
 pub struct SuperblockFields {
     pub status: SuperblockStatus,
     /// The width of file addresses in bytes.

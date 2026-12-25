@@ -13,7 +13,7 @@ use super::header::FreeSpaceManagerHeaderFrame;
 
 /// A free-space manager header, signature `FSHD`, with the fields a reader of its section list
 /// needs.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FreeSpaceManagerHeader {
     /// The number of free bytes the manager tracks, the "Total Space Tracked" field.
     total_space: u64,

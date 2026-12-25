@@ -89,7 +89,7 @@ impl ObjectReferenceCountField {
 ///
 /// Retains four count bytes and, for a version 2 header, four checksum bytes.
 /// Applying the writes requires separate source and publication permissions.
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ObjectReferenceCountUpdate {
     count: (FileRange, [u8; COUNT_LENGTH]),
     checksum: Option<(FileRange, [u8; CHECKSUM_LEN])>,

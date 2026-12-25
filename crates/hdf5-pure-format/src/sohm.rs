@@ -174,7 +174,7 @@ pub enum SohmIndexKind {
 /// specification, version 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_infra_sohm
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SohmIndexHeader {
     /// The message types of the index, with the bit of each message type ID set, as in the
     /// `H5O_SHMESG_*_FLAG` macros of `H5Opublic.h` (HDF5 2.2.0): bit 1 for the dataspace, 3 for
@@ -421,7 +421,7 @@ const fn index_header_len(offset_width: OffsetWidth) -> usize {
 }
 
 /// The location of a shared message, as a record of its index gives it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SohmLocation {
     /// The message is in the fractal heap of the index.
     Heap {
@@ -450,7 +450,7 @@ pub enum SohmLocation {
 /// version 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_infra_sohm
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SohmRecord {
     /// The hash of the encoded message, which the index sorts and searches by.
     pub hash: u32,

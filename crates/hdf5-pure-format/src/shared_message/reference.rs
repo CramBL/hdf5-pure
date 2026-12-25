@@ -24,7 +24,7 @@ pub(super) const REF_TYPE_SOHM: u8 = 1;
 pub(super) const REF_TYPE_COMMITTED: u8 = 2;
 
 /// Where a shared message actually lives.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SharedLocation {
     /// In another object header, at this address. A committed (`H5Tcommit`)
     /// datatype is stored this way, as is every version 1 reference.
@@ -51,7 +51,7 @@ pub enum SharedLocation {
 /// HDF5 2.2.0).
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_dataobject_hdr_msg
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SharedMessageRef {
     /// Version of the shared message encoding (1, 2, or 3).
     pub version: u8,
@@ -152,7 +152,7 @@ impl Sealed for SharedMessageRef {}
 /// [`Datatype`](crate::Datatype) for both forms, and `h5dump` reports which form a message has.
 ///
 /// The type does not implement `Default`, so a caller chooses the variant at every construction.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DatatypeLocation {
     /// Not in a committed datatype: encoded in the message, or in the file's shared-message heap.
     /// A serializer encodes it in the message.
