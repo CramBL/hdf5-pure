@@ -76,13 +76,12 @@ use libhdf5::Extent;
 use libhdf5::Hyperslab;
 use libhdf5::SliceOrIndex;
 use libhdf5::dataset::ChunkOpts;
+use libhdf5::datatype::ByteOrder as NativeByteOrder;
 use libhdf5::filters::Filter as CFilter;
 #[cfg(target_endian = "little")]
 use libhdf5::types::VarLenArray;
 #[cfg(target_endian = "little")]
 use libhdf5::types::VarLenUnicode;
-use libhdf5_sys::h5t;
-use libhdf5_sys::h5t::H5T_order_t;
 use ndarray::ArrayD;
 use ndarray::IxDyn;
 use ndarray::Slice;
@@ -630,13 +629,10 @@ fn append_c_lossy_tail(path: &Path, values: &[f64]) {
 }
 
 fn little_endian_f64() -> CDatatype {
-    let datatype = CDatatype::from_type::<f64>().unwrap();
-    libhdf5::sync::sync(|| {
-        // SAFETY: The lock serializes access and `datatype` owns a live floating-point type.
-        let status = unsafe { h5t::H5Tset_order(datatype.id(), H5T_order_t::H5T_ORDER_LE) };
-        assert_eq!(status, 0);
-    });
-    datatype
+    CDatatype::from_type::<f64>()
+        .unwrap()
+        .with_byte_order(NativeByteOrder::LittleEndian)
+        .unwrap()
 }
 
 fn append_lossy_tail(path: &Path, values: &[f64], staged: bool) {

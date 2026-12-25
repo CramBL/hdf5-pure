@@ -5,7 +5,7 @@
 //! `EnumTypeBuilder::new` constructs enumerations over any `FixedPointType`,
 //! and the writer encodes the base type and each member's raw bytes. These
 //! tests check that libhdf5 recovers the same base width, signedness, and
-//! member values through `H5Tget_super`, `H5Tget_member_value`, and `H5Dread`.
+//! member values through `hdf5-metno` and `H5Dread`.
 //!
 //! Safe `hdf5-metno` calls serialize through its internal lock, and direct
 //! `libhdf5_sys` calls run inside `libhdf5::sync::sync`.
@@ -13,7 +13,7 @@
 use hdf5_pure::{DatatypeByteOrder, EnumTypeBuilder, FileBuilder, FixedPointType};
 use libhdf5::globals;
 use libhdf5::types::TypeDescriptor;
-use libhdf5_sys::{h5d, h5p, h5s, h5t};
+use libhdf5_sys::{h5d, h5p, h5s};
 
 /// Read the enumeration descriptor the C library recovers for dataset `name`.
 fn c_enum_descriptor(path: &std::path::Path, name: &str) -> libhdf5::types::EnumType {
@@ -170,26 +170,19 @@ fn c_library_agrees_on_u64_max_enum_value() {
 fn c_enum_member_bytes(
     path: &std::path::Path,
     name: &str,
-    count: u32,
+    count: usize,
     width: usize,
 ) -> Vec<Vec<u8>> {
     let file = libhdf5::File::open(path).expect("libhdf5 should open the file");
     let ds = file.dataset(name).expect("dataset should exist");
     let dtype = ds.dtype().unwrap();
     assert_eq!(dtype.size(), width);
-    libhdf5::sync::sync(|| {
-        let mut out = Vec::with_capacity(count as usize);
-        for index in 0..count {
-            let mut buf = vec![0u8; width];
-            // SAFETY: The library lock is held, `dtype.id()` is a live enum datatype, and `buf`
-            // has `width` bytes matching the enum's element size.
-            let status =
-                unsafe { h5t::H5Tget_member_value(dtype.id(), index, buf.as_mut_ptr().cast()) };
-            assert!(status >= 0, "H5Tget_member_value failed for member {index}");
-            out.push(buf);
-        }
-        out
-    })
+    let variants = dtype.encoded_enum_variants().unwrap();
+    assert_eq!(variants.len(), count);
+    variants
+        .into_iter()
+        .map(|variant| variant.value.into_vec())
+        .collect()
 }
 
 #[test]

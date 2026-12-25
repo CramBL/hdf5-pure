@@ -10,10 +10,8 @@ use hdf5_pure::FloatingPointType;
 use hdf5_pure::LibVer;
 use hdf5_pure::VariableLengthType;
 use libhdf5::Datatype as CDatatype;
-use libhdf5_sys::h5p::H5P_DEFAULT;
-use libhdf5_sys::h5t;
+use libhdf5::datatype::{ByteOrder, Padding};
 use rstest::rstest;
-use test_util_hdf5::numeric;
 use test_util_hdf5::numeric::NumericClass;
 
 #[rstest]
@@ -32,39 +30,60 @@ fn preserves_c_padding_through_nested_types(
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("source.h5");
     let destination = dir.path().join("destination.h5");
-    let datatype = (0..depth).fold(class.datatype(), |element_type, _| {
-        libhdf5::sync::sync(|| {
-            // SAFETY: The lock serializes access and `element_type` owns a live datatype.
-            let id = unsafe { h5t::H5Tvlen_create(element_type.id()) };
-            assert!(id >= 0);
-            // SAFETY: The returned handle owns the newly created datatype ID.
-            unsafe { libhdf5::from_id::<CDatatype>(id) }.unwrap()
-        })
-    });
-    libhdf5::sync::sync(|| {
-        assert_eq!(
-            // SAFETY: The lock is held, and `datatype` is a live handle.
-            unsafe {
-                h5t::H5Tset_pad(
-                    datatype.id(),
-                    numeric::bit_padding(low),
-                    numeric::bit_padding(high),
-                )
-            },
-            0
-        );
-        assert_eq!(
-            // SAFETY: The lock is held, and `datatype` is a live handle.
-            unsafe { h5t::H5Tset_order(datatype.id(), numeric::byte_order(big_endian)) },
-            0
-        );
-        if matches!(class, NumericClass::FloatingPoint) {
-            assert_eq!(
-                // SAFETY: The lock is held, and `datatype` is a live handle.
-                unsafe { h5t::H5Tset_inpad(datatype.id(), numeric::bit_padding(internal)) },
-                0
-            );
+    let order = if big_endian {
+        ByteOrder::BigEndian
+    } else {
+        ByteOrder::LittleEndian
+    };
+    let low_padding = if low { Padding::One } else { Padding::Zero };
+    let high_padding = if high { Padding::One } else { Padding::Zero };
+    let internal_padding = if internal {
+        Padding::One
+    } else {
+        Padding::Zero
+    };
+    let base = class.datatype();
+    let base = match class {
+        NumericClass::FixedPoint => {
+            let layout = base
+                .integer_layout()
+                .unwrap()
+                .to_builder()
+                .byte_order(order)
+                .low_padding(low_padding)
+                .high_padding(high_padding)
+                .build()
+                .unwrap();
+            base.with_integer_layout(&layout).unwrap()
         }
+        NumericClass::FloatingPoint => {
+            let layout = base
+                .float_layout()
+                .unwrap()
+                .to_builder()
+                .byte_order(order)
+                .low_padding(low_padding)
+                .high_padding(high_padding)
+                .internal_padding(internal_padding)
+                .build()
+                .unwrap();
+            base.with_float_layout(&layout).unwrap()
+        }
+        NumericClass::BitField => {
+            let layout = base
+                .bitfield_layout()
+                .unwrap()
+                .to_builder()
+                .byte_order(order)
+                .low_padding(low_padding)
+                .high_padding(high_padding)
+                .build()
+                .unwrap();
+            base.with_bitfield_layout(&layout).unwrap()
+        }
+    };
+    let datatype = (0..depth).fold(base, |element_type, _| {
+        CDatatype::vlen(&element_type).unwrap()
     });
     {
         let file = libhdf5::File::create(&source).unwrap();
@@ -100,15 +119,8 @@ fn preserves_c_padding_through_nested_types(
     builder.commit_datatype("padded", actual);
     builder.write(&destination).unwrap();
     let file = libhdf5::File::open(&destination).unwrap();
-    libhdf5::sync::sync(|| {
-        // SAFETY: The file and lock cover the call, and the datatype name is NUL-terminated.
-        let id = unsafe { h5t::H5Topen2(file.id(), c"padded".as_ptr(), H5P_DEFAULT) };
-        assert!(id >= 0);
-        // SAFETY: The returned handle owns the newly opened datatype ID.
-        let written = unsafe { libhdf5::from_id::<CDatatype>(id) }.unwrap();
-        // SAFETY: Both handles remain live and the lock serializes access.
-        assert_eq!(unsafe { h5t::H5Tequal(datatype.id(), written.id()) }, 1);
-    });
+    let written = file.committed_datatype("padded").unwrap();
+    assert_eq!(datatype, *written.as_datatype());
 }
 
 fn padded_datatype(

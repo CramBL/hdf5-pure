@@ -7,8 +7,7 @@ use hdf5_pure::{
 use hdf5_pure::{EnumTypeBuilder, FileBuilder, LibVer};
 use hdf5_pure::{FixedPointType, FloatingPointType};
 use libhdf5::Datatype as CDatatype;
-use libhdf5::globals;
-use libhdf5_sys::h5t::{self, H5T_norm_t, H5T_order_t};
+use libhdf5::datatype::{ByteOrder as NativeByteOrder, EnumVariant, IntegerLayout, Normalization};
 use rstest::rstest;
 use test_util::temp;
 use test_util_hdf5::numeric;
@@ -26,12 +25,14 @@ fn reads_c_scalar_fill(
 ) {
     let path = temp::temp_path("scalar_fill.h5");
     {
-        let datatype = CDatatype::from_type::<u16>().unwrap();
-        let status = libhdf5::sync::sync(|| {
-            // SAFETY: The library lock and live transient integer datatype cover the call.
-            unsafe { h5t::H5Tset_order(datatype.id(), numeric::byte_order(big_endian)) }
-        });
-        assert_eq!(status, 0);
+        let datatype = CDatatype::from_type::<u16>()
+            .unwrap()
+            .with_byte_order(if big_endian {
+                NativeByteOrder::BigEndian
+            } else {
+                NativeByteOrder::LittleEndian
+            })
+            .unwrap();
         let reference = libhdf5::File::create(&path).unwrap();
         let dataset = reference
             .new_dataset_builder()
@@ -133,55 +134,34 @@ fn reads_c_offset_integers(
 ) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("offset.h5");
-    let datatype = CDatatype::from_type::<u8>().unwrap();
-    libhdf5::sync::sync(|| {
-        assert_eq!(
-            // SAFETY: The lock is held, and `datatype` is a live handle.
-            unsafe { h5t::H5Tset_precision(datatype.id(), 4) },
-            0
-        );
-        assert_eq!(
-            // SAFETY: The lock is held, and `datatype` is a live handle.
-            unsafe { h5t::H5Tset_offset(datatype.id(), 4) },
-            0
-        );
-        assert_eq!(
-            // SAFETY: The lock is held, and `datatype` is a live handle.
-            unsafe { h5t::H5Tset_order(datatype.id(), numeric::byte_order(big_endian)) },
-            0
-        );
-    });
-    let datatype = if enumeration {
-        libhdf5::sync::sync(|| {
-            // SAFETY: The lock serializes access and the live integer type is a valid enum base.
-            let id = unsafe { h5t::H5Tenum_create(datatype.id()) };
-            assert!(id >= 0);
-            // SAFETY: `id` is the newly created datatype ID and ownership transfers to its handle.
-            let enumeration = unsafe { libhdf5::from_id::<CDatatype>(id) }.unwrap();
-            assert_eq!(
-                // SAFETY: The enumeration is live, and the value has the one byte of its base type.
-                unsafe {
-                    h5t::H5Tenum_insert(
-                        enumeration.id(),
-                        c"eleven".as_ptr(),
-                        [0xB0u8].as_ptr().cast(),
-                    )
-                },
-                0
-            );
-            assert_eq!(
-                // SAFETY: The enumeration is live, and the value has the one byte of its base type.
-                unsafe {
-                    h5t::H5Tenum_insert(
-                        enumeration.id(),
-                        c"three".as_ptr(),
-                        [0x30u8].as_ptr().cast(),
-                    )
-                },
-                0
-            );
-            enumeration
+    let layout = IntegerLayout::builder()
+        .size(1)
+        .byte_order(if big_endian {
+            NativeByteOrder::BigEndian
+        } else {
+            NativeByteOrder::LittleEndian
         })
+        .signed(false)
+        .bit_offset(4)
+        .bit_precision(4)
+        .build()
+        .unwrap();
+    let datatype = CDatatype::from_integer_layout(&layout).unwrap();
+    let datatype = if enumeration {
+        CDatatype::enumeration(
+            &datatype,
+            &[
+                EnumVariant {
+                    name: "eleven".into(),
+                    value: 11,
+                },
+                EnumVariant {
+                    name: "three".into(),
+                    value: 3,
+                },
+            ],
+        )
+        .unwrap()
     } else {
         datatype
     };
@@ -224,29 +204,19 @@ fn reads_c_signed_bit_ranges(
 ) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("signed-range.h5");
-    let datatype = CDatatype::from_type::<i64>().unwrap();
-    libhdf5::sync::sync(|| {
-        assert_eq!(
-            // SAFETY: The lock is held, and `datatype` is a live handle.
-            unsafe { h5t::H5Tset_precision(datatype.id(), precision.into()) },
-            0
-        );
-        assert_eq!(
-            // SAFETY: The lock is held, and `datatype` is a live handle.
-            unsafe { h5t::H5Tset_offset(datatype.id(), offset.into()) },
-            0
-        );
-        assert_eq!(
-            // SAFETY: The lock is held, and `datatype` is a live handle.
-            unsafe { h5t::H5Tset_size(datatype.id(), size as usize) },
-            0
-        );
-        assert_eq!(
-            // SAFETY: The lock is held, and `datatype` is a live handle.
-            unsafe { h5t::H5Tset_order(datatype.id(), numeric::byte_order(big_endian)) },
-            0
-        );
-    });
+    let layout = IntegerLayout::builder()
+        .size(size)
+        .byte_order(if big_endian {
+            NativeByteOrder::BigEndian
+        } else {
+            NativeByteOrder::LittleEndian
+        })
+        .signed(true)
+        .bit_offset(offset)
+        .bit_precision(precision)
+        .build()
+        .unwrap();
+    let datatype = CDatatype::from_integer_layout(&layout).unwrap();
     let raw = [-5i64, 7]
         .into_iter()
         .flat_map(|value| {
@@ -307,18 +277,11 @@ fn reads_only_supported_c_floats(
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("float.h5");
     let datatype = if matches!(encoding, FloatLayout::Vax) {
-        libhdf5::sync::sync(|| {
-            let predefined = if wide {
-                *globals::H5T_VAX_F64
-            } else {
-                *globals::H5T_VAX_F32
-            };
-            // SAFETY: The lock serializes access and `predefined` is a live predefined float type.
-            let id = unsafe { h5t::H5Tcopy(predefined) };
-            assert!(id >= 0);
-            // SAFETY: The returned handle owns the newly copied datatype ID.
-            unsafe { libhdf5::from_id::<CDatatype>(id) }.unwrap()
-        })
+        if wide {
+            CDatatype::vax_f64().unwrap()
+        } else {
+            CDatatype::vax_f32().unwrap()
+        }
     } else if wide {
         CDatatype::from_type::<f64>().unwrap()
     } else {
@@ -334,71 +297,46 @@ fn reads_only_supported_c_floats(
     let mut sign_location = layout.sign_location();
     let mut mantissa_location = layout.mantissa_location();
     let mut mantissa_size = layout.mantissa_size();
-    let order = if matches!(encoding, FloatLayout::Vax) {
-        H5T_order_t::H5T_ORDER_VAX
+    let mut builder = datatype.float_layout().unwrap().to_builder();
+    builder.byte_order(if matches!(encoding, FloatLayout::Vax) {
+        NativeByteOrder::Vax
+    } else if big_endian {
+        NativeByteOrder::BigEndian
     } else {
-        numeric::byte_order(big_endian)
-    };
-    libhdf5::sync::sync(|| {
-        assert_eq!(
-            // SAFETY: The lock is held, and `datatype` is a live handle.
-            unsafe { h5t::H5Tset_order(datatype.id(), order) },
-            0
-        );
-        match encoding {
-            FloatLayout::Bias => {
-                exponent_bias += 1;
-                assert_eq!(
-                    // SAFETY: The lock is held, and `datatype` is a live handle.
-                    unsafe { h5t::H5Tset_ebias(datatype.id(), exponent_bias as usize) },
-                    0
-                );
-            }
-            FloatLayout::LeadingOne => {
-                normalization = MantissaNormalization::LeadingOne;
-                assert_eq!(
-                    // SAFETY: The lock is held, and `datatype` is a live handle.
-                    unsafe { h5t::H5Tset_norm(datatype.id(), H5T_norm_t::H5T_NORM_MSBSET) },
-                    0
-                );
-            }
-            FloatLayout::Sign => {
-                sign_location = 0;
-                mantissa_location = 1;
-                mantissa_size -= 1;
-                assert_eq!(
-                    // SAFETY: The lock is held, and `datatype` is a live handle.
-                    unsafe {
-                        h5t::H5Tset_fields(
-                            datatype.id(),
-                            0,
-                            layout.exponent_location().into(),
-                            layout.exponent_size().into(),
-                            1,
-                            mantissa_size.into(),
-                        )
-                    },
-                    0
-                );
-            }
-            FloatLayout::Unnormalized => {
-                normalization = MantissaNormalization::Unnormalized;
-                assert_eq!(
-                    // SAFETY: The lock is held, and `datatype` is a live handle.
-                    unsafe { h5t::H5Tset_norm(datatype.id(), H5T_norm_t::H5T_NORM_NONE) },
-                    0
-                );
-            }
-            FloatLayout::Vax => {
-                assert_eq!(
-                    // SAFETY: The lock is held, and `datatype` is a live handle.
-                    unsafe { h5t::H5Tset_ebias(datatype.id(), exponent_bias as usize) },
-                    0
-                );
-            }
-            FloatLayout::Standard => {}
-        }
+        NativeByteOrder::LittleEndian
     });
+    match encoding {
+        FloatLayout::Bias => {
+            exponent_bias += 1;
+            builder.exponent_bias(exponent_bias);
+        }
+        FloatLayout::LeadingOne => {
+            normalization = MantissaNormalization::LeadingOne;
+            builder.normalization(Normalization::MsbSet);
+        }
+        FloatLayout::Sign => {
+            sign_location = 0;
+            mantissa_location = 1;
+            mantissa_size -= 1;
+            builder
+                .sign_position(0)
+                .exponent_position(layout.exponent_location())
+                .exponent_size(layout.exponent_size())
+                .mantissa_position(1)
+                .mantissa_size(mantissa_size);
+        }
+        FloatLayout::Unnormalized => {
+            normalization = MantissaNormalization::Unnormalized;
+            builder.normalization(Normalization::None);
+        }
+        FloatLayout::Vax => {
+            builder.exponent_bias(exponent_bias);
+        }
+        FloatLayout::Standard => {}
+    }
+    let datatype = datatype
+        .with_float_layout(&builder.build().unwrap())
+        .unwrap();
     let raw = if wide {
         [11.0f64, 3.0]
             .into_iter()
