@@ -4462,8 +4462,8 @@ fn c_library_reads_our_paged_chunked_file() {
     let path = dir.path().join("ours_paged_chunked.h5");
 
     paged::write_chunked_f64(&path, 16384);
-    let small: Vec<f64> = (0..64).map(|i| i as f64).collect();
-    let big: Vec<f64> = (0..8000).map(|i| i as f64 * 0.5).collect();
+    let small: Vec<f64> = (0..64).map(f64::from).collect();
+    let big: Vec<f64> = (0..8000).map(|i| f64::from(i) * 0.5).collect();
 
     let ours = File::open(&path).unwrap();
     let total_ours: u64 = ours
@@ -4679,7 +4679,7 @@ fn c_library_reads_our_paged_file_after_free_space_reuse() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ours_paged_reused.h5");
 
-    let kept: Vec<f64> = (0..4096).map(|i| (i % 17) as f64).collect();
+    let kept: Vec<f64> = (0..4096).map(|i| f64::from(i % 17)).collect();
     {
         let mut b = FileBuilder::new();
         b.create_dataset("victim")
@@ -4696,7 +4696,7 @@ fn c_library_reads_our_paged_file_after_free_space_reuse() {
     }
     let size_before = std::fs::metadata(&path).unwrap().len();
 
-    let replacement: Vec<f64> = (0..8192).map(|i| (i % 29) as f64).collect();
+    let replacement: Vec<f64> = (0..8192).map(|i| f64::from(i % 29)).collect();
     {
         let file = File::open_rw(&path).unwrap();
         file.root().delete("victim").unwrap();
@@ -4793,7 +4793,7 @@ fn c_library_reads_our_paged_file_after_a_cross_page_type_claim() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ours_paged_crosstype.h5");
 
-    let kept: Vec<f64> = (0..512).map(|i| (i % 17) as f64).collect();
+    let kept: Vec<f64> = (0..512).map(|i| f64::from(i % 17)).collect();
     {
         let mut b = FileBuilder::new();
         b.create_dataset("victim")

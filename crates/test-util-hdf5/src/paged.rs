@@ -129,8 +129,8 @@ pub fn write_metadata_tail(
 /// `s` uses 16-element chunks. `big` uses 1000-element chunks with shuffle and deflate,
 /// so the fixture exercises compressed raw pages and their chunk index together.
 pub fn write_chunked_f64(path: &Path, page_size: u64) {
-    let small: Vec<f64> = (0..64).map(|i| i as f64).collect();
-    let big: Vec<f64> = (0..8000).map(|i| i as f64 * 0.5).collect();
+    let small: Vec<f64> = (0..64).map(f64::from).collect();
+    let big: Vec<f64> = (0..8000).map(|i| f64::from(i) * 0.5).collect();
 
     let mut builder = FileBuilder::new();
     builder

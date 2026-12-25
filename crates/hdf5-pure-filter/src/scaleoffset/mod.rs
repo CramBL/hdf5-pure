@@ -561,7 +561,7 @@ pub(crate) fn decompress<'a>(
     // caller to not read past the end. Compare in `u64` so the bit counts
     // (`nelmts` is file-derived, `minbits` up to 64) cannot overflow a 32-bit
     // `usize` and falsely pass the check.
-    if (payload.len() as u64) * 8 < p.nelmts as u64 * minbits as u64 {
+    if (payload.len() as u64) * 8 < p.nelmts as u64 * u64::from(minbits) {
         return Err(Error::ScaleOffset(
             "scaleoffset: payload too short for packed data".to_owned(),
         ));
@@ -719,18 +719,18 @@ fn precompress_integer(
     let read_as_i128 = |i: usize| -> i128 {
         let bits = read_value(&input[i * p.size..(i + 1) * p.size], p.size, p.order);
         if signed {
-            sign_extend(bits, p.size) as i128
+            i128::from(sign_extend(bits, p.size))
         } else {
-            bits as i128
+            i128::from(bits)
         }
     };
     // Compare the fill value the way the elements are read, so the equality
     // test compares values across widths.
     let filval = filval.map(|bits| {
         if signed {
-            sign_extend(bits, p.size) as i128
+            i128::from(sign_extend(bits, p.size))
         } else {
-            (bits & p.width_mask()) as i128
+            i128::from(bits & p.width_mask())
         }
     });
 
@@ -762,7 +762,7 @@ fn precompress_integer(
         // A decoder ignores `minval` once `minbits` is the full width, so none of
         // this changes what any reader returns. it is what writing the same bytes
         // as the reference costs.
-        let width_max: u128 = p.width_mask() as u128;
+        let width_max: u128 = u128::from(p.width_mask());
         let spread = (max - min) as u128;
         if spread > width_max.saturating_sub(2) {
             let schar_quirk = signed && p.size == 1 && filval.is_none();
@@ -941,7 +941,7 @@ fn reconstruct_float(
             let bits = if let Some(fv) = filval.filter(|_| d == sentinel) {
                 fv
             } else {
-                ((d as i64 as f32) / pow + min).to_bits() as u64
+                u64::from(((d as i64 as f32) / pow + min).to_bits())
             };
             write_value(out, bits, 4, p.order);
         }
@@ -1051,7 +1051,7 @@ fn precompress_float(input: &[u8], p: &Parms, filval: Option<u64>) -> (u32, u64,
         let min_scaled = min * pow;
         // check_3: residual span beyond signed 32-bit range → store raw.
         let residual = max * pow - min_scaled;
-        let minval = min.to_bits() as u64;
+        let minval = u64::from(min.to_bits());
         // `check_3` jumps past the `save_min` at the end of the reference's
         // precompress, so the header keeps the zero set on entry. Same as the
         // integer guard above.
@@ -1198,7 +1198,7 @@ fn pack_offsets(offsets: &[u64], minbits: u32, nelmts: usize) -> Result<Vec<u8>,
     // it in `u64` (cannot overflow there: `nelmts` originates from a `u32` and
     // `minbits` is <= 64) and narrow the resulting byte length to `usize`,
     // reporting an error when the value exceeds `usize` on a 32-bit host.
-    let payload_len = to_usize(nelmts as u64 * minbits as u64 / 8 + 1)?;
+    let payload_len = to_usize(nelmts as u64 * u64::from(minbits) / 8 + 1)?;
     if minbits == 0 {
         // All offsets are zero. the reference layout is just `payload_len`
         // zero bytes.
@@ -1220,7 +1220,7 @@ fn pack_offsets(offsets: &[u64], minbits: u32, nelmts: usize) -> Result<Vec<u8>,
         }
         // Merge in `minbits` bits. Work in u128 because `acc << 64` would be
         // UB in u64 (we'd hit it when minbits == 64 and nbits == 0).
-        let combined = ((acc as u128) << minbits) | (v & mask) as u128;
+        let combined = (u128::from(acc) << minbits) | u128::from(v & mask);
         let total = nbits + minbits;
         if total <= 64 {
             #[expect(
@@ -1301,14 +1301,14 @@ impl<'a> BitReader<'a> {
         // remaining and we can read directly. Tail: zero-pad a stack buffer.
         let (hi, lo) = if byte + 9 <= self.payload.len() {
             let hi = u64::from_be_bytes(self.payload[byte..byte + 8].try_into().unwrap());
-            let lo = self.payload[byte + 8] as u64;
+            let lo = u64::from(self.payload[byte + 8]);
             (hi, lo)
         } else {
             let mut window = [0u8; 9];
             let take = self.payload.len().saturating_sub(byte).min(9);
             window[..take].copy_from_slice(&self.payload[byte..byte + take]);
             let hi = u64::from_be_bytes(window[..8].try_into().unwrap());
-            let lo = window[8] as u64;
+            let lo = u64::from(window[8]);
             (hi, lo)
         };
 

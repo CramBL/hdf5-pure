@@ -762,7 +762,7 @@ fn long_flat_numeric_sequence_still_lowers_to_one_array() {
         items: Vec<f64>,
     }
     let v = S {
-        items: (0..10_000).map(|i| i as f64).collect(),
+        items: (0..10_000).map(f64::from).collect(),
     };
     let bytes = hdf5_pure_mat::to_bytes(&v).unwrap();
     let file = File::from_bytes(bytes.clone()).unwrap();

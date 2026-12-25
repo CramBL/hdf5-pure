@@ -349,7 +349,7 @@ fn split_1d_single_chunk() {
 
 #[test]
 fn split_1d_multiple_chunks() {
-    let values: Vec<f64> = (0..10).map(|i| i as f64).collect();
+    let values: Vec<f64> = (0..10).map(f64::from).collect();
     let data = support::f64_to_bytes(&values);
     let result = chunked_write::split_into_chunks(
         &data,
@@ -370,7 +370,7 @@ fn split_1d_multiple_chunks() {
 #[test]
 fn split_2d_chunks() {
     // 4x4 dataset, 2x2 chunks -> 4 chunks
-    let values: Vec<f64> = (0..16).map(|i| i as f64).collect();
+    let values: Vec<f64> = (0..16).map(f64::from).collect();
     let data = support::f64_to_bytes(&values);
     let result = chunked_write::split_into_chunks(
         &data,

@@ -236,7 +236,7 @@ fn verify_ok_on_roundtrip() {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("sensor")
-        .with_data::<f64>(&(0..24).map(|v| v as f64).collect::<Vec<_>>())
+        .with_data::<f64>(&(0..24).map(f64::from).collect::<Vec<_>>())
         .with_provenance("test-suite", "2026-02-19T12:00:00Z", None);
     let bytes = builder.finish().unwrap();
 

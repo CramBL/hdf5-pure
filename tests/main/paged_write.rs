@@ -218,8 +218,8 @@ fn paged_metadata_only() {
 fn paged_chunked_roundtrip() {
     let path = temp::repo_temp_path("pure_paged_b1_chunked.h5");
     paged::write_chunked_f64(&path, PAGE);
-    let small: Vec<f64> = (0..64).map(|i| i as f64).collect();
-    let big: Vec<f64> = (0..8000).map(|i| i as f64 * 0.5).collect();
+    let small: Vec<f64> = (0..64).map(f64::from).collect();
+    let big: Vec<f64> = (0..8000).map(|i| f64::from(i) * 0.5).collect();
 
     let bytes = std::fs::read(&path).unwrap();
     assert_eq!(bytes.len() as u64 % PAGE, 0);

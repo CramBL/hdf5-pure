@@ -96,9 +96,9 @@ impl Write for CountingSink {
 
 #[test]
 fn primitive_and_compound_produced_datasets_match_materialized_bytes_across_finalizers() {
-    let f64_values: Vec<f64> = (0..13).map(|i| i as f64 * 0.5 - 10.0).collect();
+    let f64_values: Vec<f64> = (0..13).map(|i| f64::from(i) * 0.5 - 10.0).collect();
     let complex_pairs: Vec<(f64, f64)> = (0..11)
-        .map(|i| (i as f64 * 1.25, -(i as f64) * 0.75))
+        .map(|i| (f64::from(i) * 1.25, -f64::from(i) * 0.75))
         .collect();
     let complex_dt: Datatype = CompoundTypeBuilder::new()
         .f64_field("real")
@@ -296,7 +296,7 @@ fn geometry_variants_match_materialized_output_and_callback_schedule(
 
 #[test]
 fn paged_and_libver_18_files_support_produced_datasets() {
-    let values: Vec<f64> = (0..50).map(|i| i as f64 * 0.5 - 10.0).collect();
+    let values: Vec<f64> = (0..50).map(|i| f64::from(i) * 0.5 - 10.0).collect();
 
     let mut mat_paged = FileBuilder::new();
     mat_paged.with_file_space_settings(FileSpaceSettings::page());

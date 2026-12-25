@@ -35,7 +35,7 @@ fn userblock_chunked_add_roundtrip() {
         .with_data::<f64>(&[1.0, 2.0, 3.0, 4.0]);
     let userblock = userblock::write(&path, b, UB, MARKER);
 
-    let added: Vec<f64> = (0..1000).map(|i| (i % 13) as f64 * 0.25).collect();
+    let added: Vec<f64> = (0..1000).map(|i| f64::from(i % 13) * 0.25).collect();
     {
         let s = File::open_rw(&path).unwrap();
         s.root()
@@ -64,7 +64,7 @@ fn userblock_chunked_add_roundtrip() {
 #[test]
 fn userblock_chunked_unfiltered_overwrite() {
     let path = temp::temp_path("hdf5_pure_ub_chunk_inplace.h5");
-    let original: Vec<f64> = (0..200).map(|i| i as f64).collect();
+    let original: Vec<f64> = (0..200).map(f64::from).collect();
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::try_from(UB as u64).unwrap());
     b.create_dataset("c")
@@ -78,7 +78,7 @@ fn userblock_chunked_unfiltered_overwrite() {
         "c",
     );
 
-    let updated: Vec<f64> = (0..200).map(|i| (i as f64) * -2.0 + 1.0).collect();
+    let updated: Vec<f64> = (0..200).map(|i| f64::from(i) * -2.0 + 1.0).collect();
     {
         let s = File::open_rw(&path).unwrap();
         s.dataset("c")
@@ -112,7 +112,7 @@ fn userblock_chunked_unfiltered_overwrite() {
 #[test]
 fn userblock_chunked_shrinking_overwrite() {
     let path = temp::temp_path("hdf5_pure_ub_chunk_shrink.h5");
-    let original: Vec<f64> = (0..400).map(|i| (i as f64).sin() * 1e6).collect();
+    let original: Vec<f64> = (0..400).map(|i| f64::from(i).sin() * 1e6).collect();
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::try_from(UB as u64).unwrap());
     b.create_dataset("c")
@@ -166,7 +166,7 @@ fn real_mat_add_chunked_dataset_preserves_userblock() {
         .read::<u32>()
         .unwrap();
 
-    let added: Vec<f64> = (0..600).map(|i| (i % 17) as f64 * 0.5).collect();
+    let added: Vec<f64> = (0..600).map(|i| f64::from(i % 17) * 0.5).collect();
     {
         let s = File::open_rw(&path).unwrap();
         s.root()
@@ -214,7 +214,7 @@ fn userblock_extensible_array_add_and_overwrite_roundtrip() {
     b.create_dataset("keep").with_data::<i32>(&[7, 8, 9]);
     let userblock = userblock::write(&path, b, UB, MARKER);
 
-    let added: Vec<f64> = (0..500).map(|i| (i as f64).sin() * 1e3).collect();
+    let added: Vec<f64> = (0..500).map(|i| f64::from(i).sin() * 1e3).collect();
     {
         let s = File::open_rw(&path).unwrap();
         s.root()
@@ -240,7 +240,7 @@ fn userblock_extensible_array_add_and_overwrite_roundtrip() {
 
     // Relocating overwrite of the extensible-array dataset (different compressed
     // sizes), which rebuilds the EA index + chunk blob and reclaims the old storage.
-    let updated: Vec<f64> = (0..500).map(|i| (i as f64) * 0.001).collect();
+    let updated: Vec<f64> = (0..500).map(|i| f64::from(i) * 0.001).collect();
     {
         let s = File::open_rw(&path).unwrap();
         s.dataset("ea")
@@ -271,7 +271,7 @@ fn userblock_single_chunk_index_add_and_overwrite() {
     b.with_userblock(UserblockSize::try_from(UB as u64).unwrap());
     let userblock = userblock::write(&path, b, UB, MARKER);
 
-    let added: Vec<f64> = (0..50).map(|i| i as f64 * 0.5).collect();
+    let added: Vec<f64> = (0..50).map(|i| f64::from(i) * 0.5).collect();
     {
         let s = File::open_rw(&path).unwrap();
         s.root()
@@ -294,7 +294,7 @@ fn userblock_single_chunk_index_add_and_overwrite() {
         added
     );
 
-    let updated: Vec<f64> = (0..50).map(|i| (i as f64).cos()).collect();
+    let updated: Vec<f64> = (0..50).map(|i| f64::from(i).cos()).collect();
     {
         let s = File::open_rw(&path).unwrap();
         s.dataset("sc")
@@ -329,7 +329,7 @@ fn userblock_chunked_relocating_overwrite_roundtrip() {
         .with_deflate(DeflateLevel::Six);
     let userblock = userblock::write(&path, b, UB, MARKER);
 
-    let updated: Vec<f64> = (0..500).map(|i| (i as f64).sin()).collect();
+    let updated: Vec<f64> = (0..500).map(|i| f64::from(i).sin()).collect();
     {
         let s = File::open_rw(&path).unwrap();
         s.dataset("c")
@@ -360,7 +360,7 @@ fn userblock_chunked_add_reuses_a_freed_chunk_hole() {
     // index catches it. So delete a chunked dataset, write another into the hole
     // it left, and read every chunk of it.
     let path = temp::temp_path("hdf5_pure_ub_chunk_hole.h5");
-    let victim: Vec<f64> = (0..2048).map(|i| (i % 11) as f64).collect();
+    let victim: Vec<f64> = (0..2048).map(|i| f64::from(i % 11)).collect();
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::try_from(UB as u64).unwrap());
     b.create_dataset("victim")
@@ -373,7 +373,7 @@ fn userblock_chunked_add_reuses_a_freed_chunk_hole() {
     let userblock = userblock::write(&path, b, UB, MARKER);
     let len_start = std::fs::metadata(&path).unwrap().len();
 
-    let replacement: Vec<f64> = (0..2048).map(|i| (i as f64) * 0.25 - 3.0).collect();
+    let replacement: Vec<f64> = (0..2048).map(|i| f64::from(i) * 0.25 - 3.0).collect();
     {
         let s = File::open_rw(&path).unwrap();
         s.root().delete("victim").unwrap();
@@ -422,7 +422,7 @@ fn userblock_chunked_overwrite_reuses_reclaimed_space() {
     // A moderately-compressible original lays down a sizeable contiguous chunk blob
     // (the hole that will be reclaimed). The high-entropy replacement re-encodes to
     // chunks that no longer fit those slots, forcing the relocating path.
-    let original: Vec<f64> = (0..1200).map(|i| (i % 3) as f64).collect();
+    let original: Vec<f64> = (0..1200).map(|i| f64::from(i % 3)).collect();
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::try_from(UB as u64).unwrap());
     b.create_dataset("keep")
@@ -434,8 +434,8 @@ fn userblock_chunked_overwrite_reuses_reclaimed_space() {
         .with_deflate(DeflateLevel::Six);
     let userblock = userblock::write(&path, b, UB, MARKER);
 
-    let updated: Vec<f64> = (0..1200).map(|i| (i as f64).sin() * 1e9).collect();
-    let reuse: Vec<f64> = (0..32).map(|i| (i as f64) - 7.0).collect();
+    let updated: Vec<f64> = (0..1200).map(|i| f64::from(i).sin() * 1e9).collect();
+    let reuse: Vec<f64> = (0..32).map(|i| f64::from(i) - 7.0).collect();
     let reuse_data_bytes = (reuse.len() * 8) as u64;
     let len_after_commit1;
     {

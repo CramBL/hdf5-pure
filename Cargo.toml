@@ -149,6 +149,7 @@ disallowed_methods = "warn"
 # Numeric casts and float comparisons. The truncating casts are denied on a 32-bit target by
 # `just portability::cast-gate`, where they can fire.
 as_ptr_cast_mut = "warn"
+cast_lossless = "warn"
 char_lit_as_u8 = "warn"
 float_cmp_const = "warn"
 fn_to_numeric_cast_any = "warn"
@@ -279,8 +280,6 @@ cast_possible_truncation = "allow"
 cast_possible_wrap = "allow"
 # TODO
 cast_sign_loss = "allow"
-# TODO: each site is a `From` conversion.
-cast_lossless = "allow"
 # TODO
 cast_precision_loss = "allow"
 # TODO: most sites are loop counters. Turned on per file in the

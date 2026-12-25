@@ -203,17 +203,17 @@ fn append_f64_pure_file() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("f.h5");
     {
-        let data: Vec<f64> = (0..5).map(|i| i as f64).collect();
+        let data: Vec<f64> = (0..5).map(f64::from).collect();
         Unlimited::new("d", &data, 1).pure_create(&path);
     }
     {
         let w = File::open_swmr_writer(&path).unwrap();
-        let more: Vec<f64> = (5..400).map(|i| i as f64).collect();
+        let more: Vec<f64> = (5..400).map(f64::from).collect();
         w.dataset("d").unwrap().append(&more).unwrap();
     }
     let f = libhdf5::File::open(&path).unwrap();
     let v = f.dataset("d").unwrap().read_raw::<f64>().unwrap();
-    let expected: Vec<f64> = (0..400).map(|i| i as f64).collect();
+    let expected: Vec<f64> = (0..400).map(f64::from).collect();
     assert_eq!(v, expected);
 }
 

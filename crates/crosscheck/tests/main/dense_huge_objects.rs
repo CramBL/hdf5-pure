@@ -172,7 +172,7 @@ fn reads_dense_attributes_stored_as_huge_objects() {
                 .shape(())
                 .create(name.as_str())
                 .unwrap()
-                .write_scalar(&(i as i64))
+                .write_scalar(&i64::from(i))
                 .unwrap();
         }
         file.close().unwrap();
@@ -212,7 +212,7 @@ fn c_written_dense_attribute_huge_storage_stays_unavailable() {
                 .shape(())
                 .create(name.as_str())
                 .unwrap()
-                .write_scalar(&(i as i64))
+                .write_scalar(&i64::from(i))
                 .unwrap();
         }
         file.close().unwrap();

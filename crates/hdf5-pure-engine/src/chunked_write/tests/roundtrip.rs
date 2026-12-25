@@ -25,7 +25,7 @@ use crate::source;
 
 #[test]
 fn roundtrip_1d_single_chunk_no_compression() {
-    let values: Vec<f64> = (0..10).map(|i| i as f64).collect();
+    let values: Vec<f64> = (0..10).map(f64::from).collect();
     let options = ChunkOptions {
         chunk_dims: Some(vec![10]),
         ..Default::default()
@@ -37,7 +37,7 @@ fn roundtrip_1d_single_chunk_no_compression() {
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[test]
 fn roundtrip_1d_single_chunk_deflate() {
-    let values: Vec<f64> = (0..100).map(|i| i as f64).collect();
+    let values: Vec<f64> = (0..100).map(f64::from).collect();
     let options = support::chunked(&[100], &[FilterKind::Deflate(DeflateLevel::Six)]);
     let result = roundtrip_chunked(&values, &[100], &[100], &options);
     assert_eq!(result, values);
@@ -45,7 +45,7 @@ fn roundtrip_1d_single_chunk_deflate() {
 
 #[test]
 fn roundtrip_1d_multi_chunk_no_compression() {
-    let values: Vec<f64> = (0..20).map(|i| i as f64).collect();
+    let values: Vec<f64> = (0..20).map(f64::from).collect();
     let options = ChunkOptions {
         chunk_dims: Some(vec![8]),
         ..Default::default()
@@ -57,7 +57,7 @@ fn roundtrip_1d_multi_chunk_no_compression() {
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[test]
 fn roundtrip_1d_multi_chunk_deflate() {
-    let values: Vec<f64> = (0..100).map(|i| i as f64).collect();
+    let values: Vec<f64> = (0..100).map(f64::from).collect();
     let options = support::chunked(&[20], &[FilterKind::Deflate(DeflateLevel::Six)]);
     let result = roundtrip_chunked(&values, &[100], &[20], &options);
     assert_eq!(result, values);
@@ -66,7 +66,7 @@ fn roundtrip_1d_multi_chunk_deflate() {
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[test]
 fn roundtrip_1d_shuffle_deflate() {
-    let values: Vec<f64> = (0..100).map(|i| i as f64).collect();
+    let values: Vec<f64> = (0..100).map(f64::from).collect();
     let options = support::chunked(
         &[50],
         &[FilterKind::Shuffle, FilterKind::Deflate(DeflateLevel::Six)],
@@ -78,7 +78,7 @@ fn roundtrip_1d_shuffle_deflate() {
 #[test]
 fn roundtrip_2d_chunks() {
     // 6x4 dataset, 3x2 chunks
-    let values: Vec<f64> = (0..24).map(|i| i as f64).collect();
+    let values: Vec<f64> = (0..24).map(f64::from).collect();
     let options = ChunkOptions {
         chunk_dims: Some(vec![3, 2]),
         ..Default::default()
@@ -89,21 +89,21 @@ fn roundtrip_2d_chunks() {
 
 #[test]
 fn ea_roundtrip_1d_inline_only() {
-    let values: Vec<f64> = (0..10).map(|i| i as f64).collect();
+    let values: Vec<f64> = (0..10).map(f64::from).collect();
     let result = roundtrip_ea(&values, &[10], &[10], &[MaxExtent::unlimited()]);
     assert_eq!(result, values);
 }
 
 #[test]
 fn ea_roundtrip_1d_multi_chunks() {
-    let values: Vec<f64> = (0..20).map(|i| i as f64).collect();
+    let values: Vec<f64> = (0..20).map(f64::from).collect();
     let result = roundtrip_ea(&values, &[20], &[5], &[MaxExtent::unlimited()]);
     assert_eq!(result, values);
 }
 
 #[test]
 fn ea_roundtrip_1d_many_chunks() {
-    let values: Vec<f64> = (0..100).map(|i| i as f64).collect();
+    let values: Vec<f64> = (0..100).map(f64::from).collect();
     let result = roundtrip_ea(&values, &[100], &[10], &[MaxExtent::unlimited()]);
     assert_eq!(result, values);
 }

@@ -29,7 +29,7 @@ fn lzf_i32_roundtrip() {
 
 #[test]
 fn lzf_shuffle_f64_roundtrip() {
-    let vals: Vec<f64> = (0..512).map(|i| (i as f64 * 0.05).sin()).collect();
+    let vals: Vec<f64> = (0..512).map(|i| (f64::from(i) * 0.05).sin()).collect();
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("v")
@@ -248,7 +248,7 @@ fn reads_h5py_lzf_multichunk() {
 fn repack_roundtrips_lzf() {
     let src = temp::temp_path("hdf5_pure_repack_lzf_src.h5");
     let dst = temp::temp_path("hdf5_pure_repack_lzf_dst.h5");
-    let data: Vec<f64> = (0..1024).map(|i| (i as f64).cos()).collect();
+    let data: Vec<f64> = (0..1024).map(|i| f64::from(i).cos()).collect();
     let mut b = FileBuilder::new();
     b.create_dataset("vals")
         .with_data::<f64>(&data)

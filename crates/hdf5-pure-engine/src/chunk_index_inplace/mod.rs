@@ -1189,7 +1189,7 @@ impl Located {
         let csz = usize::from(self.ea_elem_size) - os - 4;
         let mut stored_size = 0u64;
         for i in 0..csz {
-            stored_size |= (elem[os + i] as u64) << (8 * i);
+            stored_size |= u64::from(elem[os + i]) << (8 * i);
         }
         let fm = os + csz;
         let filter_mask = u32::from_le_bytes([elem[fm], elem[fm + 1], elem[fm + 2], elem[fm + 3]]);

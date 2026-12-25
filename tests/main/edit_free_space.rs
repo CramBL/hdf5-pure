@@ -100,7 +100,7 @@ fn churn_within_session_stays_bounded() {
         for i in 0..8 {
             s.root()
                 .create_dataset("scratch", |b| {
-                    b.with_data::<f64>(&vec![i as f64; 512]);
+                    b.with_data::<f64>(&vec![f64::from(i); 512]);
                 })
                 .unwrap();
             s.commit().unwrap();
@@ -538,7 +538,7 @@ fn chunked_churn_within_session_stays_bounded() {
         for i in 0..8 {
             s.root()
                 .create_dataset("scratch", |b| {
-                    b.with_data::<f64>(&vec![i as f64; 2048])
+                    b.with_data::<f64>(&vec![f64::from(i); 2048])
                         .with_chunks(&[256])
                         .with_deflate(DeflateLevel::Four);
                 })
@@ -1025,7 +1025,7 @@ fn reusing_a_chunked_hole_keeps_its_neighbors_byte_exact() {
     // dataset written into the hole must too.
     let path = temp::temp_path("hdf5_pure_fs_chunked_reuse_neighbors.h5");
     const ELEMS: usize = 16384;
-    let below: Vec<f64> = (0..2048).map(|i| i as f64 * 0.5).collect();
+    let below: Vec<f64> = (0..2048).map(|i| f64::from(i) * 0.5).collect();
     let above: Vec<i32> = (0..2048).map(|i| i * 3).collect();
     let mut b = FileBuilder::new();
     b.create_dataset("below").with_data::<f64>(&below);

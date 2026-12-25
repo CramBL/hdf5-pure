@@ -259,7 +259,7 @@ fn c_adds_a_huge_attribute_to_a_heap_this_crate_wrote() {
     let mut builder = FileBuilder::new();
     builder.set_attr("big", counting_attr(0, len));
     for i in 0..8 {
-        builder.set_attr(&format!("a{i}"), AttrValue::I64(i as i64));
+        builder.set_attr(&format!("a{i}"), AttrValue::I64(i64::from(i)));
     }
     builder.create_dataset("x").with_data::<f64>(&[1.0]);
     builder.write(&path).unwrap();
@@ -288,12 +288,12 @@ fn c_reads_a_heap_mixing_managed_and_huge_objects() {
 
     let mut builder = FileBuilder::new();
     for i in 0..6 {
-        builder.set_attr(&format!("small{i}"), counting_attr(i as i64 * 100, 10));
+        builder.set_attr(&format!("small{i}"), counting_attr(i64::from(i) * 100, 10));
     }
     for i in 0..3 {
         builder.set_attr(
             &format!("big{i}"),
-            counting_attr(i as i64 * 100_000, 10_000),
+            counting_attr(i64::from(i) * 100_000, 10_000),
         );
     }
     builder.create_dataset("x").with_data::<f64>(&[1.0]);
@@ -308,14 +308,17 @@ fn c_reads_a_heap_mixing_managed_and_huge_objects() {
     for i in 0..6 {
         let name = format!("small{i}");
         assert_eq!(detail.size_of(&name), Some(10 * 8));
-        assert_eq!(detail.sum_of(&name), Some(counting_sum(i as i64 * 100, 10)));
+        assert_eq!(
+            detail.sum_of(&name),
+            Some(counting_sum(i64::from(i) * 100, 10))
+        );
     }
     for i in 0..3 {
         let name = format!("big{i}");
         assert_eq!(detail.size_of(&name), Some(10_000 * 8));
         assert_eq!(
             detail.sum_of(&name),
-            Some(counting_sum(i as i64 * 100_000, 10_000)),
+            Some(counting_sum(i64::from(i) * 100_000, 10_000)),
             "libhdf5 read the wrong bytes for huge object {i}"
         );
     }

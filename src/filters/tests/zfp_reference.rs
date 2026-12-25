@@ -164,7 +164,7 @@ impl SupportedFixture {
                     .as_chunks::<4>()
                     .0
                     .iter()
-                    .map(|c| i32::from_le_bytes(*c).unsigned_abs() as f64)
+                    .map(|c| f64::from(i32::from_le_bytes(*c).unsigned_abs()))
                     .fold(0f64, f64::max);
                 (max_abs / 2.0).max(1.0)
             }
@@ -374,7 +374,7 @@ fn decode_and_max_err(
             let max = expected
                 .iter()
                 .zip(got.iter())
-                .map(|(&a, &b)| (a as f64 - b as f64).abs())
+                .map(|(&a, &b)| (f64::from(a) - f64::from(b)).abs())
                 .fold(0f64, f64::max);
             Ok(max)
         }

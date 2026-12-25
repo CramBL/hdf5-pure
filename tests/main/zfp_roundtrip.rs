@@ -53,7 +53,7 @@ fn dataset_resolution_rejects_zero_bit_zfp_budgets() {
 fn max_abs_err(a: &[f32], b: &[f32]) -> f64 {
     a.iter()
         .zip(b.iter())
-        .map(|(&x, &y)| (x as f64 - y as f64).abs())
+        .map(|(&x, &y)| (f64::from(x) - f64::from(y)).abs())
         .fold(0f64, f64::max)
 }
 
@@ -92,7 +92,7 @@ fn zfp_f32_roundtrip_rate16() {
 
 #[test]
 fn zfp_f64_roundtrip_rate32() {
-    let vals: Vec<f64> = (0..32).map(|i| i as f64 * 0.25).collect();
+    let vals: Vec<f64> = (0..32).map(|i| f64::from(i) * 0.25).collect();
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("v")

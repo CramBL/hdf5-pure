@@ -129,7 +129,7 @@ fn fortran_order_array_is_written_row_major() {
 #[test]
 fn read_array_wrong_rank_errors() {
     let a: Array3<f64> =
-        Array3::from_shape_vec((2, 2, 2), (0..8).map(|x| x as f64).collect()).unwrap();
+        Array3::from_shape_vec((2, 2, 2), (0..8).map(f64::from).collect()).unwrap();
     let file = write_then_open("cube", |fb| {
         fb.create_dataset("cube").with_ndarray(&a);
     });

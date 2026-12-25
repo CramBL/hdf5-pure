@@ -93,12 +93,12 @@ fn append_scale_offset_f64() {
     let path = dir.path().join("d.h5");
     // Float D-scale is lossy, so the length has to be chunk-aligned: growing a
     // partial trailing chunk is refused (see the test below).
-    let init: Vec<f64> = (0..6).map(|i| i as f64 * 0.25).collect();
+    let init: Vec<f64> = (0..6).map(|i| f64::from(i) * 0.25).collect();
     Unlimited::new("d", &init, 3)
         .filters(&[Filter::ScaleOffset(ScaleOffset::FloatDScale(2))])
         .pure_create(&path);
 
-    let more: Vec<f64> = (6..14).map(|i| i as f64 * 0.25).collect();
+    let more: Vec<f64> = (6..14).map(|i| f64::from(i) * 0.25).collect();
     {
         let s = File::open_rw(&path).unwrap();
         s.dataset("d")
@@ -115,7 +115,7 @@ fn append_scale_offset_f64() {
         .unwrap()
         .read::<f64>()
         .unwrap();
-    let expected: Vec<f64> = (0..14).map(|i| i as f64 * 0.25).collect();
+    let expected: Vec<f64> = (0..14).map(|i| f64::from(i) * 0.25).collect();
     assert_eq!(back.len(), expected.len());
     for (a, b) in back.iter().zip(expected.iter()) {
         assert!((a - b).abs() < 1e-9, "{a} != {b}");

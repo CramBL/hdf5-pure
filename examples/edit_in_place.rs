@@ -55,7 +55,7 @@ fn main() {
         .unwrap();
     // A chunked, shuffled, deflate-compressed dataset can be added in place too;
     // its chunk data and index are appended just like a contiguous blob.
-    let waveform: Vec<f64> = (0..4096).map(|i| (i as f64 * 0.01).sin()).collect();
+    let waveform: Vec<f64> = (0..4096).map(|i| (f64::from(i) * 0.01).sin()).collect();
     session
         .root()
         .create_dataset("run2/waveform", |b| {

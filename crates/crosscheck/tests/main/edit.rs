@@ -283,7 +283,7 @@ fn c_multichunk_group_header_is_collapsed_and_edited() {
                 .shape(())
                 .create(format!("meta{i}").as_str())
                 .unwrap();
-            a.write_scalar(&(i as i64 * 100)).unwrap();
+            a.write_scalar(&(i64::from(i) * 100)).unwrap();
         }
         file.close().unwrap();
     }
@@ -303,7 +303,7 @@ fn c_multichunk_group_header_is_collapsed_and_edited() {
         let v: i64 = c.attr(&format!("meta{i}")).unwrap().read_scalar().unwrap();
         assert_eq!(
             v,
-            i as i64 * 100,
+            i64::from(i) * 100,
             "root attribute meta{i} lost or corrupted"
         );
     }
@@ -579,7 +579,7 @@ fn a_chunked_dataset_written_into_a_freed_hole_stays_c_readable() {
     .close()
     .unwrap();
 
-    let filtered: Vec<f64> = (0..4096).map(|i| (i % 37) as f64).collect();
+    let filtered: Vec<f64> = (0..4096).map(|i| f64::from(i % 37)).collect();
     let size_before;
     {
         let session = File::open_rw(&path).unwrap();
@@ -655,7 +655,7 @@ fn chunked_and_filtered_datasets_added_in_place_are_c_readable() {
     .close()
     .unwrap();
 
-    let f64_data: Vec<f64> = (0..400).map(|i| i as f64 * 0.25).collect();
+    let f64_data: Vec<f64> = (0..400).map(|i| f64::from(i) * 0.25).collect();
     let i32_data: Vec<i32> = (0..256).map(|i| 1000 + (i % 11)).collect();
     let ext_data: Vec<i32> = (0..128).collect();
 
@@ -1579,7 +1579,7 @@ fn cross_file_copy_from_reproduces_c_written_dense_attributes() {
                 .shape(())
                 .create(format!("a{i}").as_str())
                 .unwrap()
-                .write_scalar(&(i as i64))
+                .write_scalar(&i64::from(i))
                 .unwrap();
         }
         file.close().unwrap();
@@ -1605,7 +1605,7 @@ fn cross_file_copy_from_reproduces_c_written_dense_attributes() {
     assert_eq!(ds.read_raw::<i32>().unwrap(), vec![1]);
     for i in 0..12 {
         let got: i64 = ds.attr(&format!("a{i}")).unwrap().read_scalar().unwrap();
-        assert_eq!(got, i as i64, "dense attr a{i} mismatch");
+        assert_eq!(got, i64::from(i), "dense attr a{i} mismatch");
     }
 }
 

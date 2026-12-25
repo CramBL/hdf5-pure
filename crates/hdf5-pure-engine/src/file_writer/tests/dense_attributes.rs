@@ -22,7 +22,7 @@ fn dense_attrs_self_roundtrip() {
     let ds = fw.create_dataset("data");
     ds.with_data::<f64>(&[1.0, 2.0, 3.0]);
     for i in 0..20 {
-        ds.set_attr(&format!("attr_{i:03}"), AttrValue::F64(i as f64 * 1.5));
+        ds.set_attr(&format!("attr_{i:03}"), AttrValue::F64(f64::from(i) * 1.5));
     }
     let bytes = fw.finish().unwrap();
     let sb = superblock::read(bytes.as_slice()).unwrap().superblock;
@@ -59,7 +59,7 @@ fn dense_attrs_self_roundtrip() {
             .find(|a| a.name == format!("attr_{i:03}"))
             .unwrap();
         let v = data_read::read_as_f64(&attr.raw_data, &attr.datatype).unwrap();
-        assert!((v[0] - i as f64 * 1.5).abs() < 1e-10);
+        assert!((v[0] - f64::from(i) * 1.5).abs() < 1e-10);
     }
     assert_eq!(
         support::read_dataset_f64(&bytes, "data"),
@@ -72,7 +72,7 @@ fn dense_attrs_root_group_self_roundtrip() {
     let mut fw = FileWriter::new();
     fw.create_dataset("dummy").with_data::<f64>(&[0.0]);
     for i in 0..15 {
-        fw.set_root_attr(&format!("root_{i:02}"), AttrValue::F64(i as f64 * 2.0));
+        fw.set_root_attr(&format!("root_{i:02}"), AttrValue::F64(f64::from(i) * 2.0));
     }
     let bytes = fw.finish().unwrap();
     let sb = superblock::read(bytes.as_slice()).unwrap().superblock;

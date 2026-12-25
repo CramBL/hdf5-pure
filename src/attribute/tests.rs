@@ -434,7 +434,7 @@ fn extract_attributes_from_header() {
         attr_data.extend_from_slice(name.as_bytes());
         attr_data.extend_from_slice(&dt_bytes);
         attr_data.extend_from_slice(&ds_bytes);
-        attr_data.extend_from_slice(&((i as f64) * 1.0).to_le_bytes());
+        attr_data.extend_from_slice(&(f64::from(i) * 1.0).to_le_bytes());
 
         msgs.push(crate::object_header::HeaderMessage {
             msg_type: MessageType::ATTRIBUTE,

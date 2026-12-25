@@ -107,13 +107,13 @@ fn fletcher32_chunk_aligned() {
 fn scale_offset_f64_chunk_aligned() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("d.h5");
-    let init: Vec<f64> = (0..8).map(|i| i as f64 * 0.25).collect();
+    let init: Vec<f64> = (0..8).map(|i| f64::from(i) * 0.25).collect();
     Unlimited::new("d", &init, 4)
         .filters(&[Filter::ScaleOffset(ScaleOffset::FloatDScale(2))])
         .pure_create(&path);
 
     // 8 -> 16, two whole chunks (filtered => chunk-aligned).
-    let more: Vec<f64> = (8..16).map(|i| i as f64 * 0.25).collect();
+    let more: Vec<f64> = (8..16).map(|i| f64::from(i) * 0.25).collect();
     with_writer(&path, |w| w.dataset("d").unwrap().append(&more).unwrap());
 
     let back = File::open(&path)
@@ -122,7 +122,7 @@ fn scale_offset_f64_chunk_aligned() {
         .unwrap()
         .read::<f64>()
         .unwrap();
-    let expected: Vec<f64> = (0..16).map(|i| i as f64 * 0.25).collect();
+    let expected: Vec<f64> = (0..16).map(|i| f64::from(i) * 0.25).collect();
     assert_eq!(back.len(), expected.len());
     for (a, e) in back.iter().zip(expected.iter()) {
         assert!((a - e).abs() < 1e-9, "{a} != {e}");

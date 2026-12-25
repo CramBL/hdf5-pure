@@ -85,7 +85,7 @@ fn userblock_delete_chunked_dataset_roundtrip() {
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::try_from(UB as u64).unwrap());
     b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
-    let chunked: Vec<f64> = (0..800).map(|i| (i % 7) as f64 * 0.5).collect();
+    let chunked: Vec<f64> = (0..800).map(|i| f64::from(i % 7) * 0.5).collect();
     b.create_dataset("c")
         .with_data::<f64>(&chunked)
         .with_shape(&[800])
@@ -118,12 +118,12 @@ fn userblock_delete_then_reuse_freed_space() {
     let path = temp::temp_path("hdf5_pure_ub_fu_delete_reuse.h5");
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::try_from(UB as u64).unwrap());
-    let big: Vec<f64> = (0..256).map(|i| i as f64).collect();
+    let big: Vec<f64> = (0..256).map(f64::from).collect();
     b.create_dataset("big").with_data::<f64>(&big);
     b.create_dataset("keep").with_data::<i32>(&[7, 8, 9]);
     let userblock = userblock::write(&path, b, UB, MARKER);
 
-    let reuse: Vec<f64> = (0..64).map(|i| (i as f64) * -1.5).collect();
+    let reuse: Vec<f64> = (0..64).map(|i| f64::from(i) * -1.5).collect();
     {
         let s = File::open_rw(&path).unwrap();
         s.root().delete("big").unwrap();
@@ -263,7 +263,7 @@ fn userblock_copy_chunked_dataset_roundtrip() {
     let path = temp::temp_path("hdf5_pure_ub_fu_copy_chunk.h5");
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::try_from(UB as u64).unwrap());
-    let data: Vec<f64> = (0..600).map(|i| (i % 9) as f64 * 0.25).collect();
+    let data: Vec<f64> = (0..600).map(|i| f64::from(i % 9) * 0.25).collect();
     b.create_dataset("c")
         .with_data::<f64>(&data)
         .with_shape(&[600])

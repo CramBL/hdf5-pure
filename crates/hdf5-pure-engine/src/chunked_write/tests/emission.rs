@@ -199,7 +199,7 @@ fn measuring_a_chunked_region_agrees_with_assembling_it() {
 // Seven f64 elements occupy 56 bytes, exposing padding between chunks or before the index.
 #[test]
 fn chunks_are_stored_back_to_back() {
-    let values: Vec<f64> = (0..21).map(|i| i as f64).collect();
+    let values: Vec<f64> = (0..21).map(f64::from).collect();
     let raw = support::f64_to_bytes(&values);
     let options = ChunkOptions {
         chunk_dims: Some(vec![7]),
