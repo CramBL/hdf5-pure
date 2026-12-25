@@ -31,6 +31,7 @@ impl DatatypeOffsets {
     }
 
     /// Keeps the widths from the base. The enumeration has a declared element size.
+    #[must_use]
     pub const fn in_enumeration(self) -> Self {
         Self {
             element: None,

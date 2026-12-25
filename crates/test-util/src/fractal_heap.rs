@@ -73,11 +73,13 @@ impl Header {
     }
 
     /// Sets the encoded heap-ID length in bytes.
+    #[must_use]
     pub fn heap_id_length(mut self, length: u16) -> Self {
         self.heap_id_len = length;
         self
     }
 
+    #[must_use]
     pub fn managed_object_count(mut self, count: u64) -> Self {
         self.managed_object_count = count;
         self
@@ -87,6 +89,7 @@ impl Header {
     ///
     /// `root_size` is the size in bytes of the root direct block after filtering, and `mask`
     /// identifies the skipped filters. An empty `pipeline` produces an unfiltered header.
+    #[must_use]
     pub fn filtering(mut self, root_size: u64, mask: u32, pipeline: Vec<u8>) -> Self {
         self.filtered_root_size = root_size;
         self.root_filter_mask = mask;

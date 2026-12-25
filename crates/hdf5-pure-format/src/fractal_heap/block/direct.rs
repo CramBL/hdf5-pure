@@ -638,6 +638,7 @@ impl FractalHeapDirectBlockContext {
     }
 
     /// Returns a copy of this context with `checksum_policy`.
+    #[must_use]
     pub const fn with_checksum_policy(
         mut self,
         checksum_policy: FractalHeapChecksumPolicy,

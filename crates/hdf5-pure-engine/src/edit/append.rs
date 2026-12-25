@@ -82,6 +82,7 @@ impl AppendOptions {
     /// Sets whether the append may re-encode an existing lossy partial tail.
     ///
     /// [`LossyTailReencoding::Allow`] permits changes to previously published tail values.
+    #[must_use]
     pub const fn with_lossy_tail_reencoding(mut self, reencoding: LossyTailReencoding) -> Self {
         self.lossy_tail_reencoding = reencoding;
         self

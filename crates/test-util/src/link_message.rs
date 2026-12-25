@@ -38,6 +38,7 @@ impl<'n> HardLink<'n> {
     /// How many bytes the message spends on the name's length, which its flags
     /// encode as the base-two logarithm of this.
     #[track_caller]
+    #[must_use]
     pub fn name_size_width(mut self, width: usize) -> Self {
         assert!(
             width.is_power_of_two() && width <= 8,
@@ -47,6 +48,7 @@ impl<'n> HardLink<'n> {
         self
     }
 
+    #[must_use]
     pub fn creation_order(mut self, creation_order: u64) -> Self {
         self.creation_order = Some(creation_order);
         self
@@ -54,6 +56,7 @@ impl<'n> HardLink<'n> {
 
     /// Writes the character set byte, which a message omits when the name is
     /// ASCII.
+    #[must_use]
     pub fn character_set(mut self, character_set: CharacterSet) -> Self {
         self.character_set = Some(character_set);
         self
@@ -134,11 +137,13 @@ impl<'n> SymbolicLink<'n> {
         }
     }
 
+    #[must_use]
     pub fn creation_order(mut self, creation_order: u64) -> Self {
         self.creation_order = Some(creation_order);
         self
     }
 
+    #[must_use]
     pub fn character_set(mut self, character_set: CharacterSet) -> Self {
         self.character_set = Some(character_set);
         self

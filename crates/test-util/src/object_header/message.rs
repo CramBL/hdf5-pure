@@ -84,12 +84,14 @@ impl Message {
     }
 
     /// Sets the message flags byte.
+    #[must_use]
     pub fn with_flags(mut self, flags: MessageFlags) -> Self {
         self.flags = flags;
         self
     }
 
     /// Sets the message creation-order index.
+    #[must_use]
     pub fn with_creation_order(mut self, creation_order: u16) -> Self {
         self.creation_order = creation_order;
         self

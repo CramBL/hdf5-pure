@@ -43,6 +43,7 @@ impl Superblock {
     /// # Panics
     ///
     /// Panics if `version` is outside the range 2 through 3.
+    #[must_use]
     pub fn version(mut self, version: u8) -> Self {
         assert!(matches!(version, VERSION_2 | VERSION_3));
         self.version = version;
@@ -50,6 +51,7 @@ impl Superblock {
     }
 
     /// Sets all bits of the stored consistency byte.
+    #[must_use]
     pub fn consistency_flags(mut self, flags: u8) -> Self {
         self.consistency_flags = flags;
         self
@@ -60,6 +62,7 @@ impl Superblock {
     /// # Panics
     ///
     /// Panics if `address` is at or above the selected offset width's undefined marker.
+    #[must_use]
     pub fn base_address(mut self, address: u64) -> Self {
         self.assert_defined_address(address);
         self.base_address = address;
@@ -73,6 +76,7 @@ impl Superblock {
     /// # Panics
     ///
     /// Panics if `address` is at or above the selected offset width's undefined marker.
+    #[must_use]
     pub fn extension_address(mut self, address: u64) -> Self {
         self.assert_defined_address(address);
         self.extension_address = Some(address);
@@ -84,6 +88,7 @@ impl Superblock {
     /// # Panics
     ///
     /// Panics if `address` is at or above the selected offset width's undefined marker.
+    #[must_use]
     pub fn eof_address(mut self, address: u64) -> Self {
         self.assert_defined_address(address);
         self.eof_address = address;
@@ -95,6 +100,7 @@ impl Superblock {
     /// # Panics
     ///
     /// Panics if `address` is at or above the selected offset width's undefined marker.
+    #[must_use]
     pub fn root_header_address(mut self, address: u64) -> Self {
         self.assert_defined_address(address);
         self.root_header_address = address;

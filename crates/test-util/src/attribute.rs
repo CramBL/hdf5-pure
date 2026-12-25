@@ -187,12 +187,14 @@ impl<'a> Attribute<'a> {
     /// Says which of the datatype and the dataspace fields hold a reference to
     /// a shared message. Version 1 has no such byte, so setting this moves the
     /// message to version 2.
+    #[must_use]
     pub fn flags(mut self, flags: Flags) -> Self {
         self.version = self.version.max(2);
         self.flags = flags;
         self
     }
 
+    #[must_use]
     pub fn character_set(mut self, character_set: u8) -> Self {
         self.version = self.version.max(3);
         self.character_set = character_set;

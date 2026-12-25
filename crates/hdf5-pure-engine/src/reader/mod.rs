@@ -555,6 +555,7 @@ impl FileAccessProperties {
 
     /// Configure the bounded streaming metadata cache.
     #[doc(alias = "H5Pset_mdc_config")]
+    #[must_use]
     pub const fn with_metadata_cache(mut self, metadata_cache: MetadataCacheConfig) -> Self {
         self.metadata_cache = metadata_cache;
         self
@@ -563,6 +564,7 @@ impl FileAccessProperties {
     /// Configure the per-dataset raw chunk cache used by datasets opened from
     /// this file. This is the `H5Pset_cache`-style file-wide default.
     #[doc(alias = "H5Pset_cache")]
+    #[must_use]
     pub const fn with_chunk_cache(mut self, chunk_cache: ChunkCacheConfig) -> Self {
         self.chunk_cache = chunk_cache;
         self
@@ -585,6 +587,7 @@ impl FileAccessProperties {
     /// `File::open_swmr_with_options`, `File::open_swmr_writer_with_options`, and
     /// [`File::from_source_with_options`] run without a lock and ignore this.
     #[doc(alias = "H5Pset_file_locking")]
+    #[must_use]
     pub const fn with_locking(mut self, locking: FileLocking) -> Self {
         self.locking = Some(locking);
         self
@@ -662,6 +665,7 @@ impl FileAccessProperties {
     /// # Ok::<(), hdf5_pure_engine::Error>(())
     /// ```
     #[doc(alias = "H5Pset_libver_bounds")]
+    #[must_use]
     pub const fn with_libver_bounds(mut self, low: LibVer, high: LibVer) -> Self {
         self.libver_bounds = Some((low, high));
         self
@@ -677,6 +681,7 @@ impl FileAccessProperties {
     /// returning.
     ///
     /// Read-only opens ignore this setting.
+    #[must_use]
     pub const fn with_sync_policy(mut self, sync_policy: SyncPolicy) -> Self {
         self.sync_policy = sync_policy;
         self
@@ -723,6 +728,7 @@ impl FileAccessProperties {
     /// `File::create_with_options` rejects an incompatible creation/access pair before
     /// writing the file. Read-only opens ignore this setting.
     #[doc(alias = "H5Pset_page_buffer_size")]
+    #[must_use]
     pub const fn with_page_buffer_size(mut self, bytes: usize) -> Self {
         self.page_buffer_size = bytes;
         self
@@ -787,6 +793,7 @@ impl FileAccessProperties {
     /// writer of a marked file can hold its exclusive lock. `File::open_rw` can then change an
     /// unmarked file while such a reader has it open. A reader that does take the shared lock
     /// returns [`Error::FileLocked`] while a writer holds the exclusive one.
+    #[must_use]
     pub const fn with_write_mark_policy(mut self, policy: WriteMarkPolicy) -> Self {
         self.write_mark_policy = policy;
         self
@@ -818,6 +825,7 @@ impl FileAccessProperties {
     /// );
     /// # Ok::<(), hdf5_pure_engine::Error>(())
     /// ```
+    #[must_use]
     pub const fn with_persisted_free_space_policy(
         mut self,
         policy: PersistedFreeSpacePolicy,
@@ -937,6 +945,7 @@ impl DatasetAccessProperties {
     /// Override the raw chunk cache for this one dataset, ignoring the file-wide
     /// default. This is the `H5Pset_chunk_cache` analogue.
     #[doc(alias = "H5Pset_chunk_cache")]
+    #[must_use]
     pub const fn with_chunk_cache(mut self, chunk_cache: ChunkCacheConfig) -> Self {
         self.chunk_cache = Some(chunk_cache);
         self

@@ -204,18 +204,21 @@ impl<'a, T: Copy> Unlimited<'a, T> {
     }
 
     /// Sets the filter pipeline applied to the dataset.
+    #[must_use]
     pub fn filters(mut self, filters: &[Filter]) -> Self {
         self.filters = filters.to_vec();
         self
     }
 
     /// Sets the dataset's fill value.
+    #[must_use]
     pub fn fill_value(mut self, fill: T) -> Self {
         self.fill = Some(fill);
         self
     }
 
     /// Sets the dataset to store each partial edge chunk without the filter pipeline.
+    #[must_use]
     pub fn partial_edge_chunks_unfiltered(mut self) -> Self {
         self.partial_edge_chunks_unfiltered = true;
         self
@@ -225,6 +228,7 @@ impl<'a, T: Copy> Unlimited<'a, T> {
     ///
     /// Only [`Self::libhdf5_create`] writes the setting.
     #[cfg(feature = "__libhdf5-1.10")]
+    #[must_use]
     pub fn stored_as(mut self, datatype: Datatype) -> Self {
         self.stored = Some(datatype);
         self

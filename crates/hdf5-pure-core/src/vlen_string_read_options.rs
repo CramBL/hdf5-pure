@@ -19,12 +19,14 @@ impl VlenStringReadOptions {
     }
 
     /// Sets the maximum number of VL elements that may be read.
+    #[must_use]
     pub const fn with_max_elements(mut self, max_elements: usize) -> Self {
         self.max_elements = Some(max_elements);
         self
     }
 
     /// Sets the maximum total string payload size in bytes.
+    #[must_use]
     pub const fn with_max_payload_bytes(mut self, max_payload_bytes: usize) -> Self {
         self.max_payload_bytes = Some(max_payload_bytes);
         self

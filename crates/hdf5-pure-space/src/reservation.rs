@@ -52,6 +52,7 @@ impl ReservationRequest {
     /// With PAGE allocation, a block smaller than a page fits within one page. A block of at least
     /// one page starts on a page boundary. These rules apply to the complete reserved length,
     /// including capacity beyond the encoded bytes.
+    #[must_use]
     pub fn for_block(self) -> Self {
         let sector_phase = match self.kind {
             ReservationKind::Block { sector_phase } => sector_phase,
@@ -64,6 +65,7 @@ impl ReservationRequest {
     }
 
     /// Returns a block request placed within one physical sector at `base` when its length is at most one sector.
+    #[must_use]
     pub fn within_physical_sector(self, base: BaseAddress) -> Self {
         let sector_phase =
             (self.size.get() <= PHYSICAL_SECTOR_SIZE).then(|| SectorPhase::from_base(base));

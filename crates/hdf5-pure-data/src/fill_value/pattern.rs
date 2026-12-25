@@ -74,6 +74,7 @@ impl<'a> FillPattern<'a> {
     /// Applies a fill-write policy to this pattern.
     ///
     /// Returns [`Self::ZERO`] for [`FillTime::Never`], and `self` otherwise.
+    #[must_use]
     pub fn for_fill_time(self, fill_time: FillTime) -> Self {
         if fill_time == FillTime::Never {
             Self::ZERO

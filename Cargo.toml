@@ -180,6 +180,7 @@ mismatching_type_param_order = "warn"
 missing_fields_in_debug = "warn"
 pub_without_shorthand = "warn"
 rc_mutex = "warn"
+return_self_not_must_use = "warn"
 same_name_method = "warn"
 use_self = "warn"
 
@@ -297,8 +298,6 @@ needless_pass_by_value = "allow"
 ref_option = "allow"
 # TODO: a dropped handle or shape is a bug.
 must_use_candidate = "allow"
-# TODO
-return_self_not_must_use = "allow"
 
 # Documentation.
 # TODO: functions without an Errors section.

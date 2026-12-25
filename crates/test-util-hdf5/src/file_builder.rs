@@ -46,11 +46,13 @@ impl<'a> MultiObjectTree<'a> {
         }
     }
 
+    #[must_use]
     pub const fn with_file_space_settings(mut self, settings: FileSpaceSettings) -> Self {
         self.file_space = Some(settings);
         self
     }
 
+    #[must_use]
     pub const fn with_payload_attribute(mut self, payload: &'a [u8]) -> Self {
         self.payload_attribute = Some(payload);
         self

@@ -43,32 +43,38 @@ impl Superblock {
 
     /// Writes version 1, which adds the indexed-storage B-tree K value and its
     /// reserved bytes between the consistency flags and the addresses.
+    #[must_use]
     pub fn version_1(mut self) -> Self {
         self.version = VERSION_1;
         self
     }
 
+    #[must_use]
     pub fn consistency_flags(mut self, flags: u32) -> Self {
         self.consistency_flags = flags;
         self
     }
 
+    #[must_use]
     pub fn group_leaf_node_k(mut self, k: u16) -> Self {
         self.group_leaf_node_k = k;
         self
     }
 
+    #[must_use]
     pub fn indexed_storage_internal_node_k(mut self, k: u16) -> Self {
         self.indexed_storage_internal_node_k = k;
         self
     }
 
     /// The offset every other address in the file is measured from.
+    #[must_use]
     pub fn base_address(mut self, address: u64) -> Self {
         self.base_address = address;
         self
     }
 
+    #[must_use]
     pub fn eof_address(mut self, address: u64) -> Self {
         self.eof_address = address;
         self
@@ -76,6 +82,7 @@ impl Superblock {
 
     /// The address of the root group's object header, and its name's offset in
     /// the enclosing local heap.
+    #[must_use]
     pub fn root_group(mut self, link_name_offset: u64, header_address: u64) -> Self {
         self.root_link_name_offset = link_name_offset;
         self.root_header_address = header_address;

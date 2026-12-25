@@ -240,6 +240,7 @@ impl ObjectTimes {
     /// The access and birth times keep their values. On a version 2 header, `H5O_touch_oh` sets
     /// the access and change times, with a source comment that the modification time needs code to
     /// update it (`H5Oint.c`, HDF5 2.2.0).
+    #[must_use]
     pub fn touched(self, now: u32) -> Self {
         Self {
             modification: now,

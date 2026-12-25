@@ -40,6 +40,7 @@ impl Header {
         }
     }
 
+    #[must_use]
     pub fn node_size(mut self, node_size: u32) -> Self {
         self.node_size = node_size;
         self
@@ -47,11 +48,13 @@ impl Header {
 
     /// How many levels of internal nodes sit above the leaves, which decides
     /// the width of the record counts a child pointer carries.
+    #[must_use]
     pub fn depth(mut self, depth: u16) -> Self {
         self.depth = depth;
         self
     }
 
+    #[must_use]
     pub fn total_records(mut self, total_records: u64) -> Self {
         self.total_records = total_records;
         self

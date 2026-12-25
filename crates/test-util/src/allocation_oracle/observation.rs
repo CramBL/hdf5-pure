@@ -93,6 +93,7 @@ impl Coverage {
     }
 
     /// Returns the bytes covered by `self` and excluded from `other`.
+    #[must_use]
     pub fn difference(&self, other: &Self) -> Self {
         let mut remainder = Vec::new();
         let mut excluded = other.intervals.iter().peekable();
@@ -130,6 +131,7 @@ impl Coverage {
     }
 
     /// Returns the bytes covered by both unions.
+    #[must_use]
     pub fn intersection(&self, other: &Self) -> Self {
         let mut shared = Vec::new();
         let mut left = self.intervals.iter().peekable();

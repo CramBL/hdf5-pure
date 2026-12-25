@@ -477,6 +477,7 @@ impl<'a> AttributeContext<'a> {
     /// );
     /// # Ok::<(), FormatError>(())
     /// ```
+    #[must_use]
     pub fn screening_datatype(
         self,
         screen: &'a mut dyn FnMut(&Datatype) -> Result<(), FormatError>,

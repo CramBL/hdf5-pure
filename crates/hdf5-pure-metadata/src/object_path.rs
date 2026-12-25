@@ -110,6 +110,7 @@ impl<'a> ObjectPath<'a> {
     ///
     /// An absolute `rest` walks from the root group wherever this path ends, so it is the result
     /// on its own.
+    #[must_use]
     pub fn join_path(&self, rest: &Self) -> Self {
         if rest.absolute {
             return rest.clone();
@@ -130,6 +131,7 @@ impl<'a> ObjectPath<'a> {
     ///
     /// A walk that stops partway reports the object it had reached by this whole prefix, which is
     /// a path the caller can go on to open: `a/b/c` stopped by a dataset at `a/b` reports `a/b`.
+    #[must_use]
     pub fn prefix(&self, count: usize) -> Self {
         Self {
             components: self.components.iter().copied().take(count).collect(),
@@ -198,6 +200,7 @@ impl ObjectPathBuf {
     }
 
     /// Returns the path of the child `name` of the object this path identifies.
+    #[must_use]
     pub fn join(&self, name: &LinkNameBuf) -> Self {
         let mut components = self.components.clone();
         components.push(name.clone());
@@ -207,12 +210,14 @@ impl ObjectPathBuf {
     /// Resolves `rest` from the object this path identifies, as [`ObjectPath::join_path`] does.
     ///
     /// An absolute `rest` walks from the root group, so its components alone are the result.
+    #[must_use]
     pub fn join_path(&self, rest: &ObjectPath<'_>) -> Self {
         self.as_path().join_path(rest).to_path_buf()
     }
 
     /// Returns the path a walk has reached after `count` components, or this whole path where it
     /// has fewer than that.
+    #[must_use]
     pub fn prefix(&self, count: usize) -> Self {
         Self {
             components: self.components.iter().take(count).cloned().collect(),
