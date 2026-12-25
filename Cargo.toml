@@ -120,6 +120,7 @@ unsafe_code = "allow"
 # allows unwrap, expect, indexing and panic in tests.
 dbg_macro = "warn"
 exit = "warn"
+get_unwrap = "warn"
 mem_forget = "warn"
 panic_in_result_fn = "warn"
 todo = "warn"
@@ -200,6 +201,7 @@ infallible_try_from = "warn"
 infinite_loop = "warn"
 iter_on_empty_collections = "warn"
 iter_on_single_items = "warn"
+iter_over_hash_type = "warn"
 literal_string_with_formatting_args = "warn"
 manual_assert = "warn"
 manual_clamp = "warn"
@@ -216,6 +218,7 @@ needless_raw_string_hashes = "warn"
 negative_feature_names = "warn"
 redundant_closure_for_method_calls = "warn"
 rest_pat_in_fully_bound_structs = "warn"
+same_item_push = "warn"
 semicolon_inside_block = "warn"
 str_to_string = "warn"
 uninlined_format_args = "warn"
@@ -236,8 +239,6 @@ exhaustive_enums = "allow"
 exhaustive_structs = "allow"
 
 # Allowed today and to be turned on.
-# TODO
-same_item_push = "allow"
 # TODO: the default threshold is 7. clippy.toml raises it to 10 for the format
 # code, which has many fields per call site.
 too_many_arguments = "allow"
@@ -251,14 +252,10 @@ expect_used = "allow"
 unwrap_in_result = "allow"
 # TODO
 panic = "allow"
-# TODO
-get_unwrap = "allow"
 # TODO: a slice of a string panics off a character boundary.
 string_slice = "allow"
 # TODO: the `.ok()` rule.
 let_underscore_must_use = "allow"
-# TODO: the determinism rule.
-iter_over_hash_type = "allow"
 # TODO
 non_zero_suggestions = "allow"
 

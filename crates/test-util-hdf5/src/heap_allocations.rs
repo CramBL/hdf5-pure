@@ -67,8 +67,7 @@ impl<'a> Heap<'a> {
         if !manager.is_undefined(OffsetWidth::Eight) {
             let at = usize::try_from(manager.get()).unwrap();
             let widths = FormatWidths::from_sizes(8, 8).unwrap();
-            let frame =
-                FreeSpaceManagerHeaderFrame::parse(widths, bytes.get(at..).unwrap()).unwrap();
+            let frame = FreeSpaceManagerHeaderFrame::parse(widths, &bytes[at..]).unwrap();
             heap.push(
                 bytes,
                 manager.get(),
@@ -292,10 +291,10 @@ impl<'a> Heap<'a> {
             .iter()
             .find(|allocation| allocation.extent().0 == address)
             .unwrap();
-        let bytes = bytes.get(allocation.range.clone()).unwrap();
+        let bytes = &bytes[allocation.range.clone()];
         let mut cursor = 0usize;
         let end = cursor.checked_add(signature.len()).unwrap();
-        assert_eq!(bytes.get(cursor..end).unwrap(), signature);
+        assert_eq!(&bytes[cursor..end], signature);
         cursor = end;
         assert_eq!(
             read_integer(bytes, &mut cursor, 1),
@@ -382,9 +381,7 @@ impl<'a> Heap<'a> {
             u64::from(node_size),
             AllocationKind::HugeIndex,
         );
-        let view = node
-            .parse(bytes.get(allocation.range.clone()).unwrap())
-            .unwrap();
+        let view = node.parse(&bytes[allocation.range.clone()]).unwrap();
         self.allocations.push(allocation);
         for index in 0..=view.record_count() {
             if let Some(child) = view.child(index).unwrap() {
@@ -498,7 +495,10 @@ impl Allocation {
         assert_ne!(length, 0, "empty allocation at {address}");
         let end = address.checked_add(length).unwrap();
         let range = usize::try_from(address).unwrap()..usize::try_from(end).unwrap();
-        bytes.get(range.clone()).unwrap();
+        assert!(
+            range.end <= bytes.len(),
+            "allocation at {address} ends beyond the file"
+        );
         let class = match kind {
             AllocationKind::HugeObject => AllocationClass::RawData,
             _ => AllocationClass::Metadata,
@@ -601,7 +601,7 @@ fn read_integer(bytes: &[u8], cursor: &mut usize, width: usize) -> u64 {
     encoded
         .get_mut(..width)
         .unwrap()
-        .copy_from_slice(bytes.get(*cursor..end).unwrap());
+        .copy_from_slice(&bytes[*cursor..end]);
     *cursor = end;
     u64::from_le_bytes(encoded)
 }
