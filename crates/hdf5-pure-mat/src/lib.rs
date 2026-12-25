@@ -46,8 +46,7 @@
     clippy::items_after_statements,
     clippy::let_underscore_must_use,
     clippy::manual_let_else,
-    clippy::match_same_arms,
-    clippy::string_slice
+    clippy::match_same_arms
 )]
 #![cfg_attr(
     not(test),

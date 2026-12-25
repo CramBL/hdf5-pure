@@ -21,7 +21,6 @@
     clippy::match_same_arms,
     clippy::missing_errors_doc,
     clippy::missing_panics_doc,
-    clippy::string_slice,
     clippy::unwrap_in_result,
     clippy::wildcard_enum_match_arm
 )]

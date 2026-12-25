@@ -189,10 +189,10 @@ fn sealed_in_source(file: &str, decl: &str) -> bool {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let src = std::fs::read_to_string(root.join(file))
         .unwrap_or_else(|e| panic!("cannot read {file}: {e}"));
-    let at = src
-        .find(decl)
+    let (before, _) = src
+        .split_once(decl)
         .unwrap_or_else(|| panic!("{file} no longer declares `{decl}` — update this guard"));
-    src[..at]
+    before
         .lines()
         .rev()
         .take_while(|l| {

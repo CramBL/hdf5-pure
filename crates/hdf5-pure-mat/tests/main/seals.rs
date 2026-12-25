@@ -220,10 +220,10 @@ fn sealed_in_source(file: &str, decl: &str) -> bool {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let src = fs::read_to_string(root.join(file))
         .unwrap_or_else(|error| panic!("cannot read {file}: {error}"));
-    let at = src
-        .find(decl)
+    let (before, _) = src
+        .split_once(decl)
         .unwrap_or_else(|| panic!("{file} no longer declares `{decl}`"));
-    src[..at]
+    before
         .lines()
         .rev()
         .take_while(|line| {

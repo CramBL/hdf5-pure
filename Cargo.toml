@@ -121,6 +121,7 @@ exit = "warn"
 get_unwrap = "warn"
 mem_forget = "warn"
 panic_in_result_fn = "warn"
+string_slice = "warn"
 todo = "warn"
 unimplemented = "warn"
 unreachable = "warn"
@@ -252,8 +253,6 @@ expect_used = "allow"
 unwrap_in_result = "allow"
 # TODO
 panic = "allow"
-# TODO: a slice of a string panics off a character boundary.
-string_slice = "allow"
 # TODO: the `.ok()` rule.
 let_underscore_must_use = "allow"
 # TODO
