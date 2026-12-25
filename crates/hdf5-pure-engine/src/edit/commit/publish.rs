@@ -969,7 +969,7 @@ impl WriteEngine {
         let fixed_prefix_len = match self.context.superblock().version() {
             SuperblockVersion::Zero => V0_FIXED_PREFIX_LEN,
             SuperblockVersion::One => V1_FIXED_PREFIX_LEN,
-            version => {
+            version @ (SuperblockVersion::Two | SuperblockVersion::Three) => {
                 return Err(FormatError::Internal(format!(
                     "v0/v1 EOF update called for superblock version {}",
                     version.get()

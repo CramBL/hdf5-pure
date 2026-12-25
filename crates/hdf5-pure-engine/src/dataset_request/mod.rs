@@ -159,16 +159,18 @@ impl PreparedDataset {
         } else {
             DataspaceType::Simple
         };
-        let ds = Dataspace::new(space_type, shape, maxshape).map_err(|error| match error {
-            FormatError::InvalidDataspaceDimensionCount { .. } => {
+        let ds = Dataspace::new(space_type, shape, maxshape).map_err(|error| {
+            if matches!(error, FormatError::InvalidDataspaceDimensionCount { .. }) {
                 FormatError::InvalidChunkGeometry(
                     "maxshape must have the same rank as the dataset shape",
                 )
+            } else if matches!(error, FormatError::DataspaceMaximumTooSmall { .. }) {
+                FormatError::InvalidChunkGeometry(
+                    "maxshape must be at least the current shape in every dimension",
+                )
+            } else {
+                error
             }
-            FormatError::DataspaceMaximumTooSmall { .. } => FormatError::InvalidChunkGeometry(
-                "maxshape must be at least the current shape in every dimension",
-            ),
-            error => error,
         })?;
         if chunk_options.is_chunked() || ds.max_dimensions().is_some() {
             chunk_options
@@ -1016,9 +1018,11 @@ mod tests {
 
         if object {
             storage
-                .resolve_object_references::<FormatError>(|target| match target {
-                    ObjectRefTarget::Raw(address) => Ok(*address),
-                    other => panic!("unexpected object reference target: {other:?}"),
+                .resolve_object_references::<FormatError>(|target| {
+                    let ObjectRefTarget::Raw(address) = target else {
+                        panic!("unexpected object reference target: {target:?}");
+                    };
+                    Ok(*address)
                 })
                 .unwrap();
             assert!(storage.reference_targets().is_none());
@@ -1082,9 +1086,11 @@ mod tests {
         );
 
         storage
-            .resolve_object_references::<FormatError>(|target| match target {
-                ObjectRefTarget::Raw(address) => Ok(*address),
-                other => panic!("unexpected object reference target: {other:?}"),
+            .resolve_object_references::<FormatError>(|target| {
+                let ObjectRefTarget::Raw(address) = target else {
+                    panic!("unexpected object reference target: {target:?}");
+                };
+                Ok(*address)
             })
             .unwrap();
         assert!(storage.elements_resolved());

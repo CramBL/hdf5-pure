@@ -436,7 +436,7 @@ impl SessionSpace {
                 space.threshold,
                 &mut space.reused_allocations,
             ),
-            _ => self.reservation_batch(requests),
+            Self::Disabled | Self::Paged(_) => self.reservation_batch(requests),
         }
     }
 

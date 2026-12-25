@@ -16,40 +16,34 @@ use crate::numeric;
 /// [`FormatError::ValueTooLargeForPlatform`] if the element width exceeds [`usize::MAX`],
 /// or [`FormatError::DataSizeMismatch`] if `src` contains an incomplete element.
 pub fn read_as_strings(src: &[u8], datatype: &Datatype) -> Result<Vec<String>, FormatError> {
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "Only fixed-length string datatypes decode as fixed-width strings"
-    )]
-    match datatype {
-        Datatype::String(string) => {
-            let size = string.size().get();
-            let padding = string.padding();
-            let Ok(size_usize) = usize::try_from(size) else {
-                return Err(FormatError::ValueTooLargeForPlatform {
-                    value: u64::from(size),
-                    target: "usize",
-                });
-            };
-            let Some(elem_size) = NonZeroUsize::new(size_usize) else {
-                return Ok(Vec::new());
-            };
-            if !src.len().is_multiple_of(elem_size.get()) {
-                return Err(FormatError::DataSizeMismatch {
-                    expected: 0,
-                    actual: src.len(),
-                });
-            }
-            let mut result = Vec::with_capacity(src.len() / elem_size);
-            for chunk in src.chunks_exact(elem_size.get()) {
-                result.push(decode_fixed_string(chunk, &padding));
-            }
-            Ok(result)
-        }
-        _ => Err(FormatError::TypeMismatch {
+    let Datatype::String(string) = datatype else {
+        return Err(FormatError::TypeMismatch {
             expected: "string",
             actual: numeric::datatype_class_name(datatype),
-        }),
+        });
+    };
+    let size = string.size().get();
+    let padding = string.padding();
+    let Ok(size_usize) = usize::try_from(size) else {
+        return Err(FormatError::ValueTooLargeForPlatform {
+            value: u64::from(size),
+            target: "usize",
+        });
+    };
+    let Some(elem_size) = NonZeroUsize::new(size_usize) else {
+        return Ok(Vec::new());
+    };
+    if !src.len().is_multiple_of(elem_size.get()) {
+        return Err(FormatError::DataSizeMismatch {
+            expected: 0,
+            actual: src.len(),
+        });
     }
+    let mut result = Vec::with_capacity(src.len() / elem_size);
+    for chunk in src.chunks_exact(elem_size.get()) {
+        result.push(decode_fixed_string(chunk, &padding));
+    }
+    Ok(result)
 }
 
 fn decode_fixed_string(bytes: &[u8], padding: &StringPadding) -> String {

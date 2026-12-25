@@ -315,20 +315,14 @@ impl<'a, 'e> ManagedStorageWalk<'a, 'e> {
     ) -> Result<(), FractalHeapStorageError> {
         let heap_source = HeapSource::new(self.source);
         let encoded = heap_source.read_range(reference.range())?;
-        let decoded =
-            fractal_heap::decode_direct_block(&encoded, filters, block.decoded_size())
-                .map_err(|error| {
-                    #[expect(
-                        clippy::wildcard_enum_match_arm,
-                        reason = "FormatError is non_exhaustive and only UnsupportedFilter maps to a dedicated variant"
-                    )]
-                    match error {
-                        FormatError::UnsupportedFilter { id, .. } => {
-                            FractalHeapStorageError::UnsupportedFilter(id)
-                        }
-                        error => FractalHeapStorageError::Format(error),
-                    }
-                })?;
+        let decoded = fractal_heap::decode_direct_block(&encoded, filters, block.decoded_size())
+            .map_err(|error| {
+                if let FormatError::UnsupportedFilter { id, .. } = error {
+                    FractalHeapStorageError::UnsupportedFilter(id)
+                } else {
+                    FractalHeapStorageError::Format(error)
+                }
+            })?;
         reference.parse_decoded_checked(&decoded)?;
         Ok(())
     }

@@ -287,7 +287,8 @@ impl PreparedV1ObjectRevision {
                         .copied()
                         .chain(plan.reclaimed_tail()),
                 ),
-                _ => None,
+                PlannedV1Stage::DeferredAfterContinuationSwitch { .. }
+                | PlannedV1Stage::Ready { .. } => None,
             })
             .flatten()
     }

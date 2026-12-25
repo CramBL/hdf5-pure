@@ -4377,7 +4377,9 @@ mod tests {
                 let slot_of: Vec<_> = slots.iter().map(|slot| slot.slot).collect();
                 let array = match kind {
                     GridIndex::ExtensibleArray => ChunkArrayKind::ExtensibleArray,
-                    _ => ChunkArrayKind::FixedArray,
+                    GridIndex::BTreeV1 | GridIndex::FixedArray | GridIndex::Implicit => {
+                        ChunkArrayKind::FixedArray
+                    }
                 };
                 array_index(
                     array,

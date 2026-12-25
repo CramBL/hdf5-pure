@@ -1448,9 +1448,10 @@ impl Store for EditStore<'_> {
 ///
 /// I/O and format errors are returned unchanged.
 pub(crate) fn as_inplace_error(e: Error) -> Error {
-    match e {
-        Error::AppendUnsupported(m) => Error::AppendInPlaceUnsupported(m),
-        other => other,
+    if let Error::AppendUnsupported(m) = e {
+        Error::AppendInPlaceUnsupported(m)
+    } else {
+        e
     }
 }
 

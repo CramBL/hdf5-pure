@@ -1219,7 +1219,12 @@ impl WriteEngine {
                         decrement_revision: None,
                     })
                 }
-                _ => None,
+                PlannedDatasetWrite::Chunked { .. }
+                | PlannedDatasetWrite::ChunkedAppend { .. }
+                | PlannedDatasetWrite::CompactDeferred { .. }
+                | PlannedDatasetWrite::CompactReady(_)
+                | PlannedDatasetWrite::ContiguousAllocate { .. }
+                | PlannedDatasetWrite::None => None,
             });
         }
 
@@ -1251,7 +1256,12 @@ impl WriteEngine {
                     write,
                     decrement_revision: Some(revision),
                 },
-                _ => PlannedObjectUpdate::ReadyHeader {
+                PlannedDatasetWrite::Chunked { .. }
+                | PlannedDatasetWrite::ChunkedAppend { .. }
+                | PlannedDatasetWrite::CompactDeferred { .. }
+                | PlannedDatasetWrite::CompactReady(_)
+                | PlannedDatasetWrite::ContiguousAllocate { .. }
+                | PlannedDatasetWrite::None => PlannedObjectUpdate::ReadyHeader {
                     revision,
                     contiguous_write: None,
                     old_dense_spans: Vec::new(),

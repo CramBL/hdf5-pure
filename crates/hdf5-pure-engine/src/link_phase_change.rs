@@ -149,15 +149,19 @@ impl LinkPhaseChangeExt for LinkPhaseChange {
         if header_version == ObjectHeaderVersion::One {
             GroupInfo::decode_prefix(bytes, ()).map(Parsed::into_value)
         } else {
-            GroupInfo::decode_frame(bytes, ()).map_err(|error| match error {
-                FormatError::TrailingMetadataBytes {
+            GroupInfo::decode_frame(bytes, ()).map_err(|error| {
+                if let FormatError::TrailingMetadataBytes {
                     consumed,
                     frame_len,
-                } => FormatError::InvalidGroupInfoLength {
-                    expected: consumed,
-                    actual: frame_len,
-                },
-                other => other,
+                } = error
+                {
+                    FormatError::InvalidGroupInfoLength {
+                        expected: consumed,
+                        actual: frame_len,
+                    }
+                } else {
+                    error
+                }
             })
         }
     }

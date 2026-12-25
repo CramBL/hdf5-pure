@@ -3233,9 +3233,10 @@ fn walk_v2_object_header_from_head<A: ReadAt<PhysicalAddress> + ?Sized>(
         }
         let block = source.read_metadata_bytes(PhysicalAddress::new(cont_off), cont_len)?;
         let frame = ObjectHeaderChunkFrame::parse_continuation(&block, layout).map_err(|err| {
-            Error::Format(match err {
-                FormatError::UnexpectedEof { .. } => FormatError::InvalidObjectHeaderSignature,
-                err => err,
+            Error::Format(if matches!(err, FormatError::UnexpectedEof { .. }) {
+                FormatError::InvalidObjectHeaderSignature
+            } else {
+                err
             })
         })?;
         continuation_chunks.push(FileRange::new(
@@ -3648,16 +3649,24 @@ mod tests {
         ) else {
             panic!("an unrepresentable allocation end must be rejected");
         };
-        match error {
-            Error::Format(FormatError::DefinedAddressIsUndefined {
+        if end == 65_535 {
+            let Error::Format(FormatError::DefinedAddressIsUndefined {
                 address,
                 offset_size,
-            }) if end == 65_535 => assert_eq!((address, offset_size), (end, 2)),
-            Error::Format(FormatError::AddressTooLarge {
+            }) = error
+            else {
+                panic!("expected an undefined address at {end}, got {error:?}");
+            };
+            assert_eq!((address, offset_size), (end, 2));
+        } else {
+            let Error::Format(FormatError::AddressTooLarge {
                 address,
                 offset_size,
-            }) if end == 65_536 => assert_eq!((address, offset_size), (end, 2)),
-            error => panic!("expected a width error at {end}, got {error:?}"),
+            }) = error
+            else {
+                panic!("expected an address past the width at {end}, got {error:?}");
+            };
+            assert_eq!((address, offset_size), (end, 2));
         }
         assert_eq!(store.data, original);
         assert_eq!(store.appends.get(), 0);

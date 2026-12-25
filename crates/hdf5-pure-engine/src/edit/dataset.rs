@@ -2162,7 +2162,11 @@ impl<'a> AppendHeaderInspection<'a> {
                     .is_filtered(),
             ),
             ChunkIndexLayout::SingleChunk { filtered, .. } => Some(filtered.is_some()),
-            _ => None,
+            ChunkIndexLayout::BTreeV1 { .. }
+            | ChunkIndexLayout::Implicit { .. }
+            | ChunkIndexLayout::FixedArray { .. }
+            | ChunkIndexLayout::ExtensibleArray { .. }
+            | ChunkIndexLayout::BTreeV2 { .. } => None,
         };
         if filtered_index.is_some_and(|filtered| filtered != self.has_filters()) {
             return Err(Error::AppendUnsupported(

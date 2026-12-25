@@ -161,6 +161,14 @@ pub(crate) fn classify_datatype(dt: &Datatype) -> DType {
         Datatype::Reference(reference) if reference.kind() == ReferenceKind::Object => {
             DType::ObjectReference
         }
-        _ => DType::Other(Box::new(dt.clone())),
+        Datatype::FixedPoint(_)
+        | Datatype::FloatingPoint(_)
+        | Datatype::Time(_)
+        | Datatype::BitField(_)
+        | Datatype::Opaque(_)
+        | Datatype::Reference(_)
+        | Datatype::VariableLength(_)
+        | Datatype::Complex(_)
+        | _ => DType::Other(Box::new(dt.clone())),
     }
 }

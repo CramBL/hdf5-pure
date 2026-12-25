@@ -898,7 +898,7 @@ impl CopyNode {
                 }
                 region
             }
-            _ => self.region().clone(),
+            Self::DatasetContiguous { .. } | Self::DatasetVerbatim { .. } => self.region().clone(),
         };
         count.apply(&mut region)?;
         if let Some(plan) = self.dense_attrs().clone().into_plan()? {

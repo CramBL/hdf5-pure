@@ -58,11 +58,14 @@ impl PreparedHardLinkRecord {
             creation_order,
             CharacterSet::Ascii,
         )?;
-        let map_size_err = |error| match error {
-            FormatError::ObjectHeaderMessageTooLarge { .. } => Error::EditUnsupported(
-                "a new hard link message exceeds the object-header message size limit",
-            ),
-            error => error.into(),
+        let map_size_err = |error| {
+            if matches!(error, FormatError::ObjectHeaderMessageTooLarge { .. }) {
+                Error::EditUnsupported(
+                    "a new hard link message exceeds the object-header message size limit",
+                )
+            } else {
+                error.into()
+            }
         };
         let (record, target, _prefix_len) = match format {
             HeaderRecordFormat::V1 => {

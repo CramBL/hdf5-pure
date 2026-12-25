@@ -505,8 +505,10 @@ impl ChunkOptions {
     /// `allocation`.
     pub fn has_filters(&self, allocation: StorageAllocation) -> bool {
         match allocation {
-            StorageAllocation::Unallocated if self.unallocated_pipeline.is_some() => true,
-            _ => !self.filters.is_empty(),
+            StorageAllocation::Allocated => !self.filters.is_empty(),
+            StorageAllocation::Unallocated => {
+                self.unallocated_pipeline.is_some() || !self.filters.is_empty()
+            }
         }
     }
 

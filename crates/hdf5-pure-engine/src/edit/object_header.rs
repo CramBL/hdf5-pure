@@ -564,12 +564,17 @@ pub(super) fn oh_region_at(
 ) -> Result<(FileRange, ObjectHeaderPrefix), Error> {
     let addr = addr.get();
     let file_len = file_end.get();
-    let parsed = ParsedObjectHeaderPrefix::parse_prefix(prefix).map_err(|err| match err {
-        FormatError::InvalidObjectHeaderSignature | FormatError::InvalidObjectHeaderVersion(_) => {
+    let parsed = ParsedObjectHeaderPrefix::parse_prefix(prefix).map_err(|err| {
+        if matches!(
+            err,
+            FormatError::InvalidObjectHeaderSignature | FormatError::InvalidObjectHeaderVersion(_)
+        ) {
             Error::EditUnsupported(VERSION_TWO_REQUIRED)
+        } else if matches!(err, FormatError::UnexpectedEof { .. }) {
+            Error::EditUnsupported("truncated object header")
+        } else {
+            Error::Format(err)
         }
-        FormatError::UnexpectedEof { .. } => Error::EditUnsupported("truncated object header"),
-        err => Error::Format(err),
     })?;
     let region_start = addr
         .checked_add(parsed.consumed().to_u64())
@@ -913,11 +918,12 @@ impl ContinuationChunk {
     /// Reads and verifies the continuation block, returning its complete bytes and message bounds.
     fn read<S: Source + ?Sized>(self, src: &S) -> Result<OhChunk, Error> {
         let buf = src.read_metadata_at(self.span.start().get(), self.span.length().to_usize()?)?;
-        OhChunk::from_continuation_bytes(self.span, buf, self.props).map_err(|err| match err {
-            FormatError::InvalidObjectHeaderSignature => {
+        OhChunk::from_continuation_bytes(self.span, buf, self.props).map_err(|err| {
+            if err == FormatError::InvalidObjectHeaderSignature {
                 Error::EditUnsupported("invalid continuation block signature")
+            } else {
+                Error::Format(err)
             }
-            err => Error::Format(err),
         })
     }
 }
@@ -945,11 +951,10 @@ pub(crate) fn next_record(
 
 /// Maps a truncated record to [`Error::EditUnsupported`] and other failures to [`Error::Format`].
 pub(super) fn record_error(err: FormatError) -> Error {
-    match err {
-        FormatError::UnexpectedEof { .. } => {
-            Error::EditUnsupported("malformed object header message")
-        }
-        err => Error::Format(err),
+    if matches!(err, FormatError::UnexpectedEof { .. }) {
+        Error::EditUnsupported("malformed object header message")
+    } else {
+        Error::Format(err)
     }
 }
 

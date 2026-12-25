@@ -1905,7 +1905,16 @@ fn datatype_holds_only_variable_length_bytes(datatype: &Datatype) -> bool {
                     .then_some(total + u64::from(size.get()))
             }) == Some(u64::from(compound.size().get()))
         }
-        _ => false,
+        Datatype::FixedPoint(_)
+        | Datatype::FloatingPoint(_)
+        | Datatype::Time(_)
+        | Datatype::String(_)
+        | Datatype::BitField(_)
+        | Datatype::Opaque(_)
+        | Datatype::Reference(_)
+        | Datatype::Enumeration(_)
+        | Datatype::Complex(_)
+        | _ => false,
     }
 }
 
