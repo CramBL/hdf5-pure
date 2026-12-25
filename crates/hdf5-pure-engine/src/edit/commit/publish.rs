@@ -231,7 +231,10 @@ impl WriteEngine {
         let widths = self.context.widths();
         let offset_width = widths.offsets;
         let (strategy, threshold, page_size, mut old_blocks) = {
-            // Only persistent commit paths call this method.
+            #[expect(
+                clippy::expect_used,
+                reason = "only persistent commit paths call this method"
+            )]
             let ps = self
                 .persist
                 .as_ref()
@@ -466,6 +469,10 @@ impl WriteEngine {
     /// # Panics
     ///
     /// Panics if the session does not use a flat free-space strategy.
+    #[expect(
+        clippy::expect_used,
+        reason = "PAGE sessions are dispatched before a flat tail is planned"
+    )]
     pub(in crate::edit) fn flat_post_free(
         &self,
         eof: RelativeAddress,
@@ -477,7 +484,6 @@ impl WriteEngine {
             .iter()
             .map(|&(extent, _)| extent)
             .chain(old_blocks.iter().copied());
-        // PAGE sessions are dispatched before a flat tail is planned.
         self.space
             .flat_post_free(eof, extents)
             .expect("the flat commit tail requires a flat session strategy")
@@ -609,7 +615,10 @@ impl WriteEngine {
         let widths = self.context.widths();
         let offset_width = widths.offsets;
         let (strategy, threshold, page_size, old_blocks) = {
-            // Only persistent commit paths call this method.
+            #[expect(
+                clippy::expect_used,
+                reason = "only persistent commit paths call this method"
+            )]
             let ps = self
                 .persist
                 .as_ref()

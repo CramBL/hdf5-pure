@@ -2497,6 +2497,7 @@ impl GroupBuilder {
     /// [`FormatError::DuplicateLinkName`] if another child in this group has the same name.
     #[expect(
         clippy::missing_panics_doc,
+        clippy::unwrap_used,
         reason = "the vector holds the dataset just pushed"
     )]
     pub fn create_dataset(&mut self, name: &str) -> &mut DatasetBuilder {

@@ -1326,7 +1326,10 @@ impl Store for EditStore<'_> {
             self.engine.space.defer_freed(extent, class);
             return;
         }
-        // Opening checks the base against the image length, and editor truncation preserves it.
+        #[expect(
+            clippy::expect_used,
+            reason = "opening checks the base against the image length, and no truncation cuts below it"
+        )]
         let eoa = self
             .engine
             .context

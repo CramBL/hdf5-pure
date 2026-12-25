@@ -1263,6 +1263,10 @@ impl FileWriter {
     }
 
     /// Stages a dataset in the root group under `name` and returns its builder.
+    #[expect(
+        clippy::unwrap_used,
+        reason = "the vector holds the dataset just pushed"
+    )]
     pub(crate) fn create_dataset(&mut self, name: &str) -> &mut DatasetBuilder {
         self.root_link_order.record_dataset(ChildLinkCounts {
             datasets: self.root_datasets.len(),
@@ -2168,10 +2172,9 @@ impl FileWriter {
             let committed_location =
                 |target: &ObjectTarget| -> Result<DatatypeLocation, FormatError> {
                     let path = target.path()?;
-                    let ci = *committed_by_path.get(path).expect(
-                        "every committed-datatype path was resolved against this same map \
-                     before any header was sized",
-                    );
+                    let ci = *committed_by_path.get(path).ok_or_else(|| {
+                        FormatError::Internal("a committed datatype has no planned address".into())
+                    })?;
                     Ok(DatatypeLocation::Committed(committed_addrs[ci]))
                 };
             let resolve_attrs = |attrs: &mut [AttributeMessage],
@@ -2359,9 +2362,9 @@ impl FileWriter {
                 );
                 file_space_extension_oh(widths, &info)?
             } else {
-                ext_oh
-                    .clone()
-                    .expect("a paged file always emits a File Space Info message")
+                ext_oh.clone().ok_or_else(|| {
+                    FormatError::Internal("a paged file has no superblock extension".into())
+                })?
             };
             debug_assert_eq!(ByteLength::new(real_ext_oh.len().to_u64()), ext_len);
 
@@ -2715,13 +2718,8 @@ impl FileWriter {
 
         let early_count = early_gcol
             .iter()
-            .map(|&i| {
-                all_ds[i]
-                    .storage
-                    .heap_collections()
-                    .expect("early_gcol only holds datasets with heap collections")
-                    .len()
-            })
+            .filter_map(|&i| all_ds[i].storage.heap_collections())
+            .map(<[_]>::len)
             .sum::<usize>();
         let (early_addresses, late_addresses) =
             aggregate_collection_addresses.split_at(if aggregated { early_count } else { 0 });
@@ -2729,13 +2727,8 @@ impl FileWriter {
         let mut late_addresses = late_addresses.iter();
         let mut early_collections = early_gcol
             .iter()
-            .flat_map(|&i| {
-                all_ds[i]
-                    .storage
-                    .heap_collections()
-                    .expect("early_gcol only holds datasets with heap collections")
-                    .iter()
-            })
+            .filter_map(|&i| all_ds[i].storage.heap_collections())
+            .flatten()
             .scan(
                 RelativeAddress::new(superblock_size as u64),
                 |cursor, collection| {

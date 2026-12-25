@@ -1011,6 +1011,10 @@ impl<K: Ord, V> SessionCache<K, V> {
 impl<K: Ord, V> Index<&K> for SessionCache<K, V> {
     type Output = V;
 
+    #[expect(
+        clippy::expect_used,
+        reason = "indexing panics on a missing key, as it does for `BTreeMap`"
+    )]
     fn index(&self, key: &K) -> &V {
         self.get(key).expect("no entry found for key")
     }
