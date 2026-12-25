@@ -31,23 +31,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Install groma
-        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+      - name: Analyze pull request with groma
+        uses: CramBL/groma-action@ae4972129909b6165ee0196187e39f4ce7fcbc20 # v1.0.0
         with:
+          command: analyze
           # Keep in step with the publish workflow, which runs from the default branch.
-          tool: groma@0.6.0
-
-      # `groma` reads BASE_REF, HEAD_SHA and PULL_REQUEST_NUMBER from the environment.
-      - name: Analyze
-        env:
-          BASE_REF: ${{ github.event.pull_request.base.ref }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number }}
-        run: groma analyze --output groma-analysis.json
-
-      - name: Upload analysis
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: groma-analysis
-          path: groma-analysis.json
-          retention-days: 1
+          version: "0.7.0"

@@ -39,27 +39,10 @@ jobs:
           sparse-checkout: .github/groma.toml
           sparse-checkout-cone-mode: false
 
-      # Download outside the checkout so an untrusted artifact cannot replace the trusted config.
-      - name: Download analysis
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Publish labels and summary with groma
+        uses: CramBL/groma-action@ae4972129909b6165ee0196187e39f4ce7fcbc20 # v1.0.0
         with:
-          name: groma-analysis
-          path: ${{ runner.temp }}/groma-analysis
-          run-id: ${{ github.event.workflow_run.id }}
-          github-token: ${{ github.token }}
-
-      - name: Install groma
-        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
-        with:
+          command: publish
           # Runs from the default branch, so a pull request that bumps `groma` is still
           # published by the old version. It rejects analyses with a newer schema.
-          tool: groma@0.6.0
-
-      - name: Publish
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-        run: >-
-          groma publish
-          --artifact "$RUNNER_TEMP/groma-analysis/groma-analysis.json"
-          --expected-head "$HEAD_SHA"
+          version: "0.7.0"
