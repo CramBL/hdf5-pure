@@ -403,10 +403,13 @@ fn from_bytes_rejects_strings_without_exactly_one_character(
 }
 
 #[rstest]
-#[case::fraction(1.5)]
-#[case::negative(-1.0)]
-#[case::logical(true)]
-fn from_bytes_rejects_enum_values_from_invalid_indexes(#[case] state: impl Serialize) {
+#[case::fraction(1.5, "invalid value: 1.5, expected enum State")]
+#[case::negative(-1.0, "invalid value: -1.0, expected enum State")]
+#[case::logical(true, "invalid value: true, expected enum State")]
+fn from_bytes_rejects_enum_values_from_invalid_indexes(
+    #[case] state: impl Serialize,
+    #[case] expected: &str,
+) {
     #[derive(Debug, Deserialize)]
     enum State {
         On,
@@ -419,8 +422,8 @@ fn from_bytes_rejects_enum_values_from_invalid_indexes(#[case] state: impl Seria
 
     let bytes = hdf5_pure_mat::to_bytes(&BTreeMap::from([("state", state)])).unwrap();
     let error = hdf5_pure_mat::from_bytes::<Machine>(&bytes).unwrap_err();
-    let MatError::UnsupportedType(reason) = &error else {
-        panic!("expected UnsupportedType, got {error:?}");
+    let MatError::Custom(reason) = &error else {
+        panic!("expected Custom, got {error:?}");
     };
-    assert_eq!(*reason, "enum variant from a non-index scalar");
+    assert_eq!(reason, expected);
 }

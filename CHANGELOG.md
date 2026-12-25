@@ -581,6 +581,8 @@ This is the first release in a long time to focus on API ergonomics and durabili
 
 #### MATLAB (.mat)
 
+- Fixed `mat::from_file` and related deserialization returning a wrong integer, such as 44 for
+  300 read as `u8`. Such a read returns an error.
 - Fixed `mat::from_file` and related deserialization failing on a file that holds an anonymous
   function, which also made its other variables unreadable
   ([#1291](https://github.com/CramBL/hdf5-pure/pull/1291)).

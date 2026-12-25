@@ -14,6 +14,8 @@ mod mat_empty_marker_conformance;
 #[cfg(feature = "serde")]
 mod mat_enum_read;
 #[cfg(feature = "serde")]
+mod mat_integer_read;
+#[cfg(feature = "serde")]
 mod mat_nested_mcos_read;
 #[cfg(feature = "serde")]
 mod mat_opaque_read;

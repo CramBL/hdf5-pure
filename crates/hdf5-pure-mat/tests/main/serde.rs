@@ -584,6 +584,19 @@ fn opaque_views_deserialize_and_compute_derived_values() {
     assert!(empty_enum.is_empty());
 }
 
+#[rstest]
+#[case::fraction(2.5, "invalid value: floating point `2.5`, expected a number of rows")]
+#[case::negative(-1.0, "invalid value: floating point `-1.0`, expected a number of rows")]
+#[case::above_the_largest_usize(
+    1e20,
+    "invalid value: floating point `1e+20`, expected a number of rows"
+)]
+fn mat_table_rejects_an_invalid_row_count(#[case] num_rows: f64, #[case] expected: &str) {
+    let table = serde_json::json!({ "@__hdf5_pure_table_meta__": { "num_rows": num_rows } });
+    let err = serde_json::from_value::<MatTable>(table).unwrap_err();
+    assert_eq!(err.to_string(), expected);
+}
+
 #[test]
 fn mat_table_and_timetable_deserialize_columns_and_metadata() {
     let table_json = r#"{
