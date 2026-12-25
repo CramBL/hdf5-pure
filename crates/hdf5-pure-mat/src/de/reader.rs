@@ -950,8 +950,7 @@ fn read_complex(
         )));
     };
     validate_complex_datatype(datatype, tag)?;
-    let bytes = ds.read_raw().map_err(MatError::Hdf5)?;
-    let pairs = ComplexVec::from_le_bytes(tag, total, &bytes)?;
+    let pairs = ComplexVec::from_le_bytes(tag, total, &ds.read_raw().map_err(MatError::Hdf5)?)?;
 
     if total == 1 {
         return pairs.get(0).map(MatValue::ComplexScalar).ok_or_else(|| {
