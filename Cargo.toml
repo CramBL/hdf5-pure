@@ -87,6 +87,7 @@ tempfile = "3"
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
 
 [workspace.lints.rust]
+elided_lifetimes_in_paths = "warn"
 macro_use_extern_crate = "warn"
 meta_variable_misuse = "warn"
 non_ascii_idents = "warn"
@@ -107,8 +108,6 @@ missing_docs = "allow"
 missing_debug_implementations = "allow"
 # TODO
 missing_copy_implementations = "allow"
-# TODO
-elided_lifetimes_in_paths = "allow"
 # TODO: each item becomes `pub(crate)`. The crate root is the API.
 unreachable_pub = "allow"
 # TODO
