@@ -11,7 +11,10 @@ use hdf5_pure_mat::{
 };
 #[cfg(feature = "std")]
 use hdf5_pure_mat::{OneDimensionalMode, StringClass};
-use serde::Serialize;
+use rstest::rstest;
+use serde::de::IntoDeserializer;
+use serde::de::value::{BytesDeserializer, Error as ValueError, MapDeserializer};
+use serde::{Deserialize, Serialize};
 
 use crate::support;
 
@@ -312,6 +315,39 @@ fn complex_i16_roundtrips_through_json() {
     assert_eq!(json, r#"{"real":-12,"imag":34}"#);
     let parsed: ComplexI16 = serde_json::from_str(&json).unwrap();
     assert_eq!(parsed, value);
+}
+
+#[rstest]
+#[case::reversed_strings([("imag", 34), ("real", -12)])]
+#[case::strings_with_an_unknown_name([("real", -12), ("phase", 1), ("imag", 34)])]
+#[case::bytes([
+    (BytesDeserializer::new(b"real"), -12),
+    (BytesDeserializer::new(b"imag"), 34),
+])]
+fn complex_i16_deserializes_from_map_keys<K, const N: usize>(#[case] entries: [(K, i16); N])
+where
+    K: IntoDeserializer<'static, ValueError>,
+{
+    assert_eq!(
+        ComplexI16::deserialize(MapDeserializer::new(entries.into_iter())).unwrap(),
+        ComplexI16::new(-12, 34)
+    );
+}
+
+#[rstest]
+#[case::integer(0_u64, "invalid type: integer `0`, expected a string")]
+#[case::invalid_utf8(
+    BytesDeserializer::new(b"\xff"),
+    "invalid value: byte array, expected a string"
+)]
+#[case::unknown_string("phase", "missing field `real`")]
+fn complex_i16_rejects_a_map_with_key(
+    #[case] key: impl IntoDeserializer<'static, ValueError>,
+    #[case] expected: &str,
+) {
+    let error =
+        ComplexI16::deserialize(MapDeserializer::new([(key, 1_i16)].into_iter())).unwrap_err();
+    assert_eq!(error.to_string(), expected);
 }
 
 #[test]

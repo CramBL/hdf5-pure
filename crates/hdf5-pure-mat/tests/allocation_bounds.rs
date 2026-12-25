@@ -22,49 +22,42 @@ static ALLOC: heapscope::Alloc = heapscope::Alloc::system();
     |bytes| values::noisy_sine_f64(bytes / 8),
     Copies { peak: 2, total: 3 },
     Copies { peak: 3, total: 4 },
-    0,
 )]
 #[case::i16_vector(
     "i16_vector",
     |bytes| (0..=i16::MAX).cycle().take(bytes / 2).collect::<Vec<_>>(),
     Copies { peak: 2, total: 3 },
     Copies { peak: 3, total: 4 },
-    0,
 )]
 #[case::f64_matrix(
     "f64_matrix",
     |bytes| Matrix::from_row_major(bytes / 1024, 128, values::noisy_sine_f64(bytes / 8)),
     Copies { peak: 3, total: 4 },
     Copies { peak: 3, total: 5 },
-    0,
 )]
 #[case::ascii_string(
     "ascii_string",
     |bytes| "waveform".repeat(bytes / 8),
     Copies { peak: 5, total: 7 },
     Copies { peak: 6, total: 7 },
-    0,
 )]
 #[case::complex_vector(
     "complex_vector",
     complex_values,
     Copies { peak: 2, total: 3 },
-    Copies { peak: 3, total: 5 },
-    ADDED_COMPLEX_FIELD_NAMES,
+    Copies { peak: 3, total: 4 },
 )]
 #[case::complex_matrix(
     "complex_matrix",
     |bytes| Matrix::from_row_major(bytes / 2048, 128, complex_values(bytes)),
     Copies { peak: 2, total: 4 },
-    Copies { peak: 4, total: 6 },
-    ADDED_COMPLEX_FIELD_NAMES,
+    Copies { peak: 4, total: 5 },
 )]
 fn array_roundtrip_allocations_and_copies_are_bounded<T>(
     #[case] region: &str,
     #[case] build: fn(usize) -> T,
     #[case] write_copies: Copies,
     #[case] read_copies: Copies,
-    #[case] added_read_blocks: usize,
     #[values(Emitter::Default, Emitter::WithOptions)] emitter: Emitter,
 ) where
     T: DeserializeOwned + PartialEq + Serialize,
@@ -88,7 +81,7 @@ fn array_roundtrip_allocations_and_copies_are_bounded<T>(
         .assert_bounds(large.read, LARGE);
 
     assert_added_blocks(small.write, large.write, 0);
-    assert_added_blocks(small.read, large.read, added_read_blocks);
+    assert_added_blocks(small.read, large.read, 0);
 }
 
 #[test]
@@ -568,8 +561,6 @@ fn assert_added_blocks(small: Measured, large: Measured, expected: usize) {
 
 const SMALL: usize = 128 * 1024;
 const LARGE: usize = 4 * 1024 * 1024;
-// Reading a complex number allocates a `String` for each of its field names, `real` and `imag`.
-const ADDED_COMPLEX_FIELD_NAMES: usize = 2 * (LARGE - SMALL) / size_of::<Complex64>();
 const METADATA: usize = 32 * 1024;
 const GROWTH_BLOCKS: usize = 8;
 const FEW_ITEMS: u32 = 64;

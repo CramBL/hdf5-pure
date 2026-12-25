@@ -5,12 +5,12 @@
 //! attribute. The `*_array` functions serialize a slice of [`ComplexElement`] values as a single
 //! native-endian byte payload.
 
-use alloc::string::String;
 use core::fmt;
 use core::mem;
 use core::slice;
+use core::str;
 
-use serde::de::{self, MapAccess, Visitor};
+use serde::de::{self, MapAccess, Unexpected, Visitor};
 use serde::ser::SerializeStruct;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -100,11 +100,11 @@ macro_rules! complex_types {
                         ) -> Result<$name, A::Error> {
                             let mut re: Option<$scalar> = None;
                             let mut im: Option<$scalar> = None;
-                            while let Some(key) = map.next_key::<String>()? {
-                                match key.as_str() {
-                                    "real" => re = Some(map.next_value()?),
-                                    "imag" => im = Some(map.next_value()?),
-                                    _ => {
+                            while let Some(field) = map.next_key::<ComplexField>()? {
+                                match field {
+                                    ComplexField::Real => re = Some(map.next_value()?),
+                                    ComplexField::Imag => im = Some(map.next_value()?),
+                                    ComplexField::Unknown => {
                                         let _: de::IgnoredAny = map.next_value()?;
                                     }
                                 }
@@ -216,6 +216,43 @@ complex_types! {
     ComplexU32 => u32, COMPLEX_U32_SENTINEL, COMPLEX_U32_ARRAY_SENTINEL, u32_array, U32, Eq;
     ComplexU16 => u16, COMPLEX_U16_SENTINEL, COMPLEX_U16_ARRAY_SENTINEL, u16_array, U16, Eq;
     ComplexU8 => u8, COMPLEX_U8_SENTINEL, COMPLEX_U8_ARRAY_SENTINEL, u8_array, U8, Eq;
+}
+
+enum ComplexField {
+    Imag,
+    Real,
+    Unknown,
+}
+
+impl<'de> Deserialize<'de> for ComplexField {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct ComplexFieldVisitor;
+
+        impl Visitor<'_> for ComplexFieldVisitor {
+            type Value = ComplexField;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a string")
+            }
+
+            fn visit_str<E: de::Error>(self, field_name: &str) -> Result<ComplexField, E> {
+                Ok(match field_name {
+                    "real" => ComplexField::Real,
+                    "imag" => ComplexField::Imag,
+                    _ => ComplexField::Unknown,
+                })
+            }
+
+            fn visit_bytes<E: de::Error>(self, field_name: &[u8]) -> Result<ComplexField, E> {
+                match str::from_utf8(field_name) {
+                    Ok(field_name) => self.visit_str(field_name),
+                    Err(_) => Err(E::invalid_value(Unexpected::Bytes(field_name), &self)),
+                }
+            }
+        }
+
+        deserializer.deserialize_string(ComplexFieldVisitor)
+    }
 }
 
 struct RawComplexBytes<'a>(&'a [u8]);

@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::fmt;
 
 use hdf5_pure_core::{
     AttrValue, CompoundMember, Datatype, DatatypeMemberName, FormatError, UserblockSize,
@@ -12,6 +13,7 @@ use hdf5_pure_mat::ComplexI16;
 use hdf5_pure_mat::Matrix;
 use hdf5_pure_mat::{Complex64, MatError, OneDimensionalMode, Options, userblock};
 use rstest::rstest;
+use serde::de::{Deserializer, MapAccess, Visitor};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
@@ -321,6 +323,54 @@ fn from_bytes_rejects_reversed_complex_compound_fields() {
     assert_eq!(
         message,
         "complex double compound is ordered {imag, real}, expected {real, imag}"
+    );
+}
+
+#[test]
+fn from_bytes_rejects_complex_field_names_as_enum_keys() {
+    #[derive(Debug, Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    enum Component {
+        Imag,
+        Real,
+    }
+
+    #[derive(Debug)]
+    struct FirstComponent;
+
+    impl<'de> Deserialize<'de> for FirstComponent {
+        fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            struct FirstComponentVisitor;
+
+            impl<'de> Visitor<'de> for FirstComponentVisitor {
+                type Value = FirstComponent;
+
+                fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                    f.write_str("a complex value")
+                }
+
+                fn visit_map<A: MapAccess<'de>>(
+                    self,
+                    mut map: A,
+                ) -> Result<FirstComponent, A::Error> {
+                    map.next_key::<Component>()?;
+                    Ok(FirstComponent)
+                }
+            }
+
+            deserializer.deserialize_any(FirstComponentVisitor)
+        }
+    }
+
+    let bytes =
+        hdf5_pure_mat::to_bytes(&BTreeMap::from([("z", Complex64::new(1.0, 2.0))])).unwrap();
+    let error = hdf5_pure_mat::from_bytes::<BTreeMap<String, FirstComponent>>(&bytes).unwrap_err();
+    let MatError::Custom(reason) = &error else {
+        panic!("expected Custom, got {error:?}");
+    };
+    assert_eq!(
+        reason,
+        "invalid type: string \"real\", expected enum Component"
     );
 }
 
