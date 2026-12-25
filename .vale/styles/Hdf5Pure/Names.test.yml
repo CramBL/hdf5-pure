@@ -1,0 +1,31 @@
+- name: a pointer that names a block
+  input: An index pointer names a block outside the file.
+  contains: Hdf5Pure.Names
+
+- name: a pronoun that names a file
+  input: The error lists the group and the file it names.
+  contains: Hdf5Pure.Names
+
+- name: a participle
+  input: The reader returns an error naming the object.
+  contains: Hdf5Pure.Names
+
+- name: a pointer that refers to a block
+  input: An index pointer refers to a block outside the file.
+  want: ""
+
+- name: a naming convention
+  input: The files follow the naming convention of the C library.
+  want: ""
+
+- name: a naming scheme
+  input: The naming scheme of the groups is stable.
+  want: ""
+
+- name: a naming rule
+  input: The naming rules apply to each group.
+  want: ""
+
+- name: the names of objects
+  input: The method returns the names of the datasets.
+  want: ""

@@ -1,0 +1,47 @@
+- name: writes no
+  input: The writer writes no data region.
+  contains: Hdf5Pure.NegatedAction
+
+- name: holds no
+  input: The dataset holds no chunks yet.
+  contains: Hdf5Pure.NegatedAction
+
+- name: report no
+  input: The tests report no error.
+  contains: Hdf5Pure.NegatedAction
+
+- name: a state with has
+  input: The header of the group has no link message.
+  want: ""
+
+- name: a state with needs
+  input: The window needs no padding.
+  want: ""
+
+- name: a requirement on the caller
+  input: The caller must not write a header.
+  want: ""
+
+- name: no longer
+  input: The bound holds no longer than one commit.
+  want: ""
+
+- name: no more
+  input: The reader loads no more than one window at once.
+  want: ""
+
+- name: no matter
+  input: A chunk loads no matter which thread requests it.
+  want: ""
+
+- name: no one
+  input: The lock leaves no one waiting.
+  want: ""
+
+- name: no further
+  input: The reader reads no further than the end of the header.
+  want: ""
+
+- name: no such
+  input: The lookup finds no such link.
+  want: ""

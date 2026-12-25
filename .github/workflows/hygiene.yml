@@ -117,6 +117,9 @@ jobs:
       - name: Sync Vale packages
         run: just prose::sync
 
+      - name: Test cases of the Vale rules
+        run: just prose::test
+
       # A pull request is gated against its base. A push to main is a merged
       # pull request, gated against the commit before it.
       - name: Prose on added lines and commit messages

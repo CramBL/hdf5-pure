@@ -1,0 +1,18 @@
+- name: each verb
+  rule: IndirectContainment.yml
+  input: |
+    The builder transitively holds a boxed producer.
+
+    The types that transitively contain it lose the property. The file transitively owns the source.
+  contains:
+    - "'transitively holds'"
+    - "'transitively contain'"
+    - "'transitively owns'"
+
+- name: a verb in a document
+  input: The builder transitively holds a boxed producer.
+  contains: Hdf5Pure.IndirectContainment
+
+- name: the containing field
+  input: The field `producer` of the builder holds a boxed producer, so the builder is not `Sync`.
+  want: ""

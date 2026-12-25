@@ -1,0 +1,43 @@
+- name: an em dash between clauses
+  input: The writer never walks the chunk index — it reads only the message.
+  contains: Hdf5Pure.Dash
+
+- name: a spaced en dash between clauses
+  input: The writer never walks the chunk index – it reads only the message.
+  contains: Hdf5Pure.Dash
+
+- name: an en dash after a space
+  input: The reader accepts files of HDF5 1.8 –2.2.
+  contains: Hdf5Pure.Dash
+
+- name: an en dash before a space
+  input: The reader accepts files of HDF5 1.8– 2.2.
+  contains: Hdf5Pure.Dash
+
+- name: a header of double lines
+  input: "══ Chunk index ══"
+  contains: Hdf5Pure.Dash
+
+- name: a header of single lines
+  input: "── Chunk index ──"
+  contains: Hdf5Pure.Dash
+
+- name: a range of numbers
+  input: The reader accepts superblock versions 0–3.
+  want: ""
+
+- name: a range of versions
+  input: The reader accepts files of HDF5 1.8–2.2.
+  want: ""
+
+- name: a range of numbers with a unit
+  input: The filter supports datasets in 1D–4D.
+  want: ""
+
+- name: three ranges in a paragraph
+  input: Versions 0–3 and 4–5 of the header support datasets in 1D–4D.
+  want: ""
+
+- name: a hyphen
+  input: The filter has a fixed-rate mode.
+  want: ""

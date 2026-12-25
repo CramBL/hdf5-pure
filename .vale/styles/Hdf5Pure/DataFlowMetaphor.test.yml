@@ -1,0 +1,25 @@
+- name: each phrase
+  rule: DataFlowMetaphor.yml
+  input: |
+    Both filters consume the raw elements and hand on something else.
+
+    The filters that sit on top of them have nothing left to work with.
+
+    A value does not change shape by moving to an attribute.
+
+    The file holds nothing at that address, and the file that lands has no group.
+  contains:
+    - "'hand on something else'"
+    - "'sit on top of'"
+    - "'nothing left to work with'"
+    - "'change shape by moving'"
+    - "'holds nothing at'"
+    - "'file that lands'"
+
+- name: a phrase in a document
+  input: Both filters consume the raw elements and hand on something else.
+  contains: Hdf5Pure.DataFlowMetaphor
+
+- name: the input and the output
+  input: Both filters read the raw elements and return packed bits.
+  want: ""

@@ -213,6 +213,27 @@ def test_ensure_synced_exits_when_the_sync_fails(tmp_path: Path) -> None:
     assert str(raised.value) == "error: vale could not sync the packages .vale.ini pins"
 
 
+@pytest.mark.parametrize("status", [0, 1, 2])
+def test_test_rules_requires_coverage_and_returns_the_status_of_vale(
+    tmp_path: Path, status: int
+) -> None:
+    engine = _shell_engine(f'echo "$@" > arguments; exit {status}')
+
+    assert prose._test_rules(engine, tmp_path) == status
+    assert (tmp_path / "arguments").read_text() == (
+        "test --no-skip --coverage .vale/styles/Hdf5Pure\n"
+    )
+
+
+def test_style_rule_counts_leaves_out_the_case_files(tmp_path: Path) -> None:
+    style = tmp_path / ".vale" / "styles" / "Hdf5Pure"
+    style.mkdir(parents=True)
+    (style / "Dash.yml").touch()
+    (style / "Dash.test.yml").touch()
+
+    assert prose._style_rule_counts(tmp_path, ["Hdf5Pure"]) == ["style Hdf5Pure: 1 rule file"]
+
+
 @pytest.mark.parametrize(
     "lint",
     [

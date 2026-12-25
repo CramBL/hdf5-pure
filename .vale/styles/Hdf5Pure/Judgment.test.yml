@@ -1,0 +1,26 @@
+- name: each phrase
+  rule: Judgment.yml
+  input: |
+    A second pass is worth one retry, and the arithmetic deserves a test.
+
+    The reader earns the error, and the crate is happy with the file.
+
+    The parser trusts the length.
+  contains:
+    - "'worth one'"
+    - "'deserves'"
+    - "'earns'"
+    - "'is happy with'"
+    - "'trusts'"
+
+- name: a phrase in a document
+  input: The reader trusts the length in the header.
+  contains: Hdf5Pure.Judgment
+
+- name: the rule
+  input: The reader compares the length in the header with the size of the file.
+  want: ""
+
+- name: words that contain a listed one
+  input: The reader learns the size from the header of an untrusted file.
+  want: ""

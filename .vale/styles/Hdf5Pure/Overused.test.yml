@@ -1,0 +1,80 @@
+- name: each word
+  rule: Overused.yml
+  input: |
+    robust, seamlessly, holistic, myriad, plethora, cutting-edge, state-of-the-art, comprehensive,
+    meticulous, profound, transformative, unprecedented, intricate, multifaceted, nuanced, pivotal,
+    crucially, vital, elevates, empowers, fosters, facilitates, underscores, leverages, utilizes,
+    showcases, spearheads, streamlines, bolsters, garners, gleans
+  contains:
+    - "'robust'"
+    - "'seamlessly'"
+    - "'holistic'"
+    - "'myriad'"
+    - "'plethora'"
+    - "'cutting-edge'"
+    - "'state-of-the-art'"
+    - "'comprehensive'"
+    - "'meticulous'"
+    - "'profound'"
+    - "'transformative'"
+    - "'unprecedented'"
+    - "'intricate'"
+    - "'multifaceted'"
+    - "'nuanced'"
+    - "'pivotal'"
+    - "'crucially'"
+    - "'vital'"
+    - "'elevates'"
+    - "'empowers'"
+    - "'fosters'"
+    - "'facilitates'"
+    - "'underscores'"
+    - "'leverages'"
+    - "'utilizes'"
+    - "'showcases'"
+    - "'spearheads'"
+    - "'streamlines'"
+    - "'bolsters'"
+    - "'garners'"
+    - "'gleans'"
+
+- name: each phrase
+  rule: Overused.yml
+  input: |
+    The crate has a wealth of readers. The cache plays a key role.
+
+    The alias serves as a check. The type stands as a guard in the world of files.
+  contains:
+    - "'a wealth of'"
+    - "'plays a key role'"
+    - "'serves as a'"
+    - "'stands as a'"
+    - "'in the world of'"
+
+- name: a word in a document
+  input: The function serves as a signature check at compile time.
+  contains: Hdf5Pure.Overused
+
+- name: the capability
+  input: The function checks the signature at compile time.
+  want: ""
+
+- name: underscores after hyphens
+  input: A tag contains letters, hyphens and underscores.
+  want: ""
+
+- name: an underscore after a hyphen
+  input: The separator is a hyphen/underscore.
+  want: ""
+
+- name: an underscore in a list
+  input: A tag contains letters, underscores, and periods.
+  want: ""
+
+- name: a letter or underscore
+  input: An identifier starts with a letter or underscore.
+  want: ""
+
+- name: digits, or underscores
+  input: The other characters are letters, digits, or underscores.
+  want: ""

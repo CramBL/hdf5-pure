@@ -2,12 +2,16 @@ set working-directory := ".."
 
 uv := "uv run --project scripts/python --locked"
 
-# The gate CI runs: alerts on lines added since BASE, and every commit message in the range.
-default BASE="origin/main": (added BASE)
+# The gate CI runs: the rule cases, the lines added since BASE and the commit messages in the range.
+default BASE="origin/main": test (added BASE)
 
 # Download the style and the grammars .vale.ini pins into .vale/styles/.
 sync:
     {{ uv }} lint-prose sync
+
+# The cases in the .test.yml files beside the rules of .vale/styles/Hdf5Pure.
+test:
+    {{ uv }} lint-prose test
 
 # The tracked Markdown files, the whole backlog.
 docs:

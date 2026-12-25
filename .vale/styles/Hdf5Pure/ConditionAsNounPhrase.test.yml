@@ -1,0 +1,19 @@
+- name: a condition after for
+  input: This is the value the library reports for no dataset.
+  contains: Hdf5Pure.ConditionAsNounPhrase
+
+- name: the condition as a clause
+  input: This is the value the library reports when there is no dataset.
+  want: ""
+
+- name: with no
+  input: The reader returns an empty list for a group with no links.
+  want: ""
+
+- name: without
+  input: The reader returns an empty list for a group without links.
+  want: ""
+
+- name: whose
+  input: The reader returns an error for a group whose heap is damaged.
+  want: ""

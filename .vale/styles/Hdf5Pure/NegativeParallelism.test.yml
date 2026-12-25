@@ -1,0 +1,23 @@
+- name: is not just, but
+  input: The type is not just a wrapper, but a guard.
+  contains: Hdf5Pure.NegativeParallelism
+
+- name: is not only, it is
+  input: "The lock is not only advisory: it is optional."
+  contains: Hdf5Pure.NegativeParallelism
+
+- name: not only, but also
+  input: The check covers not only the root group but also its children.
+  contains: Hdf5Pure.NegativeParallelism
+
+- name: not just a, but
+  input: The test reads not just the header, but the data.
+  contains: Hdf5Pure.NegativeParallelism
+
+- name: two unrelated sentences
+  input: The block is not aligned. It is part of the heap.
+  want: ""
+
+- name: not only without a contrast
+  input: The check applies at every level, not only at the root.
+  want: ""

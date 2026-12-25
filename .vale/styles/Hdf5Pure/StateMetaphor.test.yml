@@ -1,0 +1,32 @@
+- name: each phrase
+  rule: StateMetaphor.yml
+  input: |
+    The first value is the version, checked shape-wise. The filter is belt-and-braces.
+
+    No reader can follow half a pair.
+
+    A block from freed space may land either side of the end, or land on top of the heap.
+
+    Here any address beats naming nothing.
+
+    The error describes the bytes, not the door they came through.
+
+    A test that went in by the front door would miss it. This is the whole free-space story.
+  contains:
+    - "'shape-wise'"
+    - "'belt-and-braces'"
+    - "'half a pair'"
+    - "'land either side'"
+    - "'land on top of'"
+    - "'any address beats naming nothing'"
+    - "'door they came through'"
+    - "'front door'"
+    - "'whole free-space story'"
+
+- name: a phrase in a document
+  input: The filter is belt-and-braces.
+  contains: Hdf5Pure.StateMetaphor
+
+- name: the condition
+  input: The filter repeats the check of the parser.
+  want: ""
