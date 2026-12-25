@@ -344,9 +344,10 @@ fn a_group_leaf_node_k_of_zero_is_rejected(
     #[values(SuperblockVersion::Zero, SuperblockVersion::One)] version: SuperblockVersion,
 ) {
     let builder = v0::Superblock::new(Widths::EIGHT).group_leaf_node_k(0);
-    let data = match version {
-        SuperblockVersion::One => builder.version_1(),
-        _ => builder,
+    let data = if version == SuperblockVersion::One {
+        builder.version_1()
+    } else {
+        builder
     }
     .build();
     let image = region(&data);
@@ -555,7 +556,7 @@ fn assert_parses_at(
             assert_eq!(parsed.consistency_flags().bits(), 1);
             assert_eq!(parsed.checksum(), None);
         }
-        _ => {
+        SuperblockVersion::Two | SuperblockVersion::Three => {
             assert_eq!(parsed.group_leaf_node_k(), None);
             assert_eq!(parsed.consistency_flags().bits(), 1);
             assert_eq!(
@@ -593,7 +594,9 @@ fn search(
         };
         match locator.parse(read).unwrap() {
             SuperblockCandidate::Absent(next) => locator = next,
-            outcome => return (visited, outcome),
+            outcome @ (SuperblockCandidate::Exhausted | SuperblockCandidate::Present(_)) => {
+                return (visited, outcome);
+            }
         }
     }
 }
@@ -663,13 +666,14 @@ fn build(version: SuperblockVersion, offsets: OffsetWidth, lengths: LengthWidth)
                 .indexed_storage_internal_node_k(64)
                 .eof_address(4096)
                 .root_group(0, 96);
-            match version {
-                SuperblockVersion::One => builder.version_1(),
-                _ => builder,
-            }
-            .build()
+            let builder = if version == SuperblockVersion::One {
+                builder.version_1()
+            } else {
+                builder
+            };
+            builder.build()
         }
-        _ => v2::Superblock::new(widths)
+        SuperblockVersion::Two | SuperblockVersion::Three => v2::Superblock::new(widths)
             .version(version.get())
             .consistency_flags(1)
             .eof_address(4096)

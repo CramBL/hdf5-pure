@@ -170,7 +170,7 @@ fn ordinary_editor_headers_obey_page_geometry_and_native_reads(
             Operation::Create => Observation::Added,
             Operation::Attribute => Observation::Attribute,
             Operation::Copy | Operation::CopyFrom => Observation::Copied,
-            _ => Observation::Values,
+            Operation::Append | Operation::Compact | Operation::Overwrite => Observation::Values,
         },
     );
     directory.close().unwrap();

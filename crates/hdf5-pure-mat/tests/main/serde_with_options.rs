@@ -119,13 +119,7 @@ fn data_as_dims_empty_marker_encoding() {
     let f = File::from_bytes(bytes).unwrap();
     let ds = f.dataset("v").unwrap();
     let attrs = ds.attrs().unwrap();
-    let empty = match &attrs["MATLAB_empty"] {
-        AttrValue::U32(v) => u64::from(*v),
-        AttrValue::U64(v) => *v,
-        AttrValue::I32(v) => *v as u64,
-        other => panic!("unexpected: {other:?}"),
-    };
-    assert_eq!(empty, 1);
+    assert_eq!(attrs["MATLAB_empty"], AttrValue::U32(1));
     // The data-as-dims encoding stores the dimension vector as the data. An
     // empty vector is `0x0` — MATLAB's `[]` — under either 1-D mode, because the
     // mode orients a vector and an empty one has no orientation to preserve.

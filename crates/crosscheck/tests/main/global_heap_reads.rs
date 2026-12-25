@@ -28,9 +28,10 @@ fn hdf5_pure_reads_the_strings_libhdf5_writes(
             ("compact", CLayout::Compact),
         ] {
             let dataset = file.new_dataset::<VarLenUnicode>().shape([STRING_COUNT]);
-            let dataset = match layout {
-                CLayout::Chunked => dataset.chunk([STRING_COUNT / 3]),
-                layout => dataset.layout(layout),
+            let dataset = if layout == CLayout::Chunked {
+                dataset.chunk([STRING_COUNT / 3])
+            } else {
+                dataset.layout(layout)
             };
             dataset.create(name).unwrap().write(&values).unwrap();
         }

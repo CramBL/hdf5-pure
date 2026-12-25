@@ -231,7 +231,7 @@ pub fn root_object_address(file: &File, bytes: &[u8], link_name: &str) -> Physic
             } if link.name == link_name => {
                 Some(file.resolve_address(object_header_address).unwrap())
             }
-            _ => None,
+            LinkTarget::Hard { .. } | LinkTarget::Indirect(_) => None,
         })
         .unwrap_or_else(|| panic!("missing compact root hard link {link_name:?}"))
 }
@@ -284,7 +284,10 @@ pub fn empty_extensible_array_extents(
                         },
                     ..
                 } => Some(address),
-                _ => None,
+                DataLayout::Compact { .. }
+                | DataLayout::Contiguous { .. }
+                | DataLayout::Chunked { .. }
+                | DataLayout::Virtual => None,
             }
         })
         .collect();

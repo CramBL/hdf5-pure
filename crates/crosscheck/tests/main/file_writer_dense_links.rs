@@ -138,7 +138,9 @@ fn crosscheck(
                 let byte_order = match byte_order {
                     CByteOrder::BigEndian => DatatypeByteOrder::BigEndian,
                     CByteOrder::LittleEndian => DatatypeByteOrder::LittleEndian,
-                    other => panic!("expected an integer byte order, got {other:?}"),
+                    other @ (CByteOrder::Vax | CByteOrder::Mixed | CByteOrder::None) => {
+                        panic!("expected an integer byte order, got {other:?}")
+                    }
                 };
                 assert_eq!(
                     pure.group(group_path)

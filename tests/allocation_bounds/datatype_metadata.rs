@@ -37,13 +37,14 @@ use test_util::widths::Widths;
 #[case::wide_compound(Shape::Compound(256))]
 fn canonical_datatype_encoding_has_bounded_allocations(#[case] shape: Shape) {
     let datatype = shape.datatype();
-    let names = match &datatype {
-        Datatype::Compound(compound) => compound
+    let names = if let Datatype::Compound(compound) = &datatype {
+        compound
             .members()
             .iter()
             .map(|member| member.name().as_str().unwrap())
-            .collect::<Vec<_>>(),
-        _ => Vec::new(),
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
     };
     let region = format!("datatype_metadata_{shape:?}");
     let (control, control_metrics) =

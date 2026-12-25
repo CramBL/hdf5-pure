@@ -116,7 +116,7 @@ fn partial_provider_writes_retain_payload_and_complete_index_reservations(
                 outcome: IoOutcome::Failed(ErrorKind::Other),
                 ..
             } => Some((*requested, *written)),
-            _ => None,
+            IoEvent::Resize { .. } | IoEvent::Synchronize { .. } | IoEvent::Write { .. } => None,
         })
         .collect();
     assert_eq!(failed, [(requested, 3)]);
@@ -242,7 +242,7 @@ fn failed_staged_chunk_copy_restores_original_free_space_before_publication() {
                 outcome: IoOutcome::Failed(ErrorKind::Other),
                 ..
             } => Some(*requested),
-            _ => None,
+            IoEvent::Resize { .. } | IoEvent::Synchronize { .. } | IoEvent::Write { .. } => None,
         })
         .collect();
     assert_eq!(failed, [16]);

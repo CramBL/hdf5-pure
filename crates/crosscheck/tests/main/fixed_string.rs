@@ -139,8 +139,8 @@ fn the_c_library_holds_each_charset_to_its_own_reader(
     let destination = Datatype::from_descriptor(&destination).unwrap();
     assert_eq!(datatype.conv_path(&destination), None);
     assert_eq!(dataset.shape(), [1]);
-    match source {
-        TypeDescriptor::FixedAscii(5) => assert_eq!(
+    if source == TypeDescriptor::FixedAscii(5) {
+        assert_eq!(
             dataset
                 .read_raw::<FixedAscii<5>>()
                 .unwrap()
@@ -148,8 +148,10 @@ fn the_c_library_holds_each_charset_to_its_own_reader(
                 .map(FixedAscii::as_str)
                 .collect::<Vec<_>>(),
             ["north"]
-        ),
-        TypeDescriptor::FixedUnicode(5) => assert_eq!(
+        );
+    } else {
+        assert_eq!(source, TypeDescriptor::FixedUnicode(5));
+        assert_eq!(
             dataset
                 .read_raw::<FixedUnicode<5>>()
                 .unwrap()
@@ -157,8 +159,7 @@ fn the_c_library_holds_each_charset_to_its_own_reader(
                 .map(FixedUnicode::as_str)
                 .collect::<Vec<_>>(),
             ["north"]
-        ),
-        other => panic!("unexpected source datatype {other:?}"),
+        );
     }
 }
 

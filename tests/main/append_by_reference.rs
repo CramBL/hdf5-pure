@@ -18,10 +18,11 @@ fn build(path: &std::path::Path) {
 
 fn deref_dataset(file: &File) -> hdf5_pure::Dataset {
     let mut objs = file.dataset("refs").unwrap().dereference().unwrap();
-    match objs.remove(0) {
-        Object::Dataset(ds) => *ds,
-        other => panic!("expected a dataset, got {other:?}"),
-    }
+    let object = objs.remove(0);
+    let Object::Dataset(ds) = object else {
+        panic!("expected a dataset, got {object:?}");
+    };
+    *ds
 }
 
 /// The capability itself: a path-less handle can append, and the rows land in the

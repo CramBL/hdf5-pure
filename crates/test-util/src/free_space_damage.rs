@@ -119,7 +119,15 @@ impl ManagerLayout {
             | Damage::ListOwner
             | Damage::ListSignature
             | Damage::ListVersion => (list, used),
-            _ => (header, HEADER_BYTES),
+            Damage::AllocatedLength
+            | Damage::HeaderBits
+            | Damage::HeaderChecksum
+            | Damage::HeaderClient
+            | Damage::HeaderSignature
+            | Damage::HeaderVersion
+            | Damage::ListAddress
+            | Damage::UndefinedList
+            | Damage::UsedLength => (header, HEADER_BYTES),
         };
         match damage {
             Damage::HeaderSignature | Damage::ListSignature => bytes[at] = 0,

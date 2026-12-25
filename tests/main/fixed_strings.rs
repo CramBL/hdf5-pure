@@ -297,12 +297,10 @@ fn a_slot_read_back_can_be_rewritten_without_measuring_it() {
     let rewritten = {
         let file = File::open(&path).unwrap();
         let attrs = file.dataset("d").unwrap().attrs().unwrap();
-        match &attrs["units"] {
-            AttrValue::AsciiStringSized { width, .. } => {
-                AttrValue::ascii_string_sized("feet", width.get()).unwrap()
-            }
-            other => panic!("expected a sized ASCII string, got {other:?}"),
-        }
+        let AttrValue::AsciiStringSized { width, .. } = &attrs["units"] else {
+            panic!("expected a sized ASCII string, got {:?}", attrs["units"]);
+        };
+        AttrValue::ascii_string_sized("feet", width.get()).unwrap()
     };
 
     {

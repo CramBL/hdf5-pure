@@ -164,7 +164,12 @@ impl PipelineCase {
             Self::ShuffleDeflate => Some(Self::Deflate),
             Self::ShuffleDeflateFletcher32 => Some(Self::DeflateFletcher32),
             Self::ShuffleLzf => Some(Self::Lzf),
-            _ => None,
+            Self::Deflate
+            | Self::DeflateFletcher32
+            | Self::Fletcher32
+            | Self::Lzf
+            | Self::Shuffle
+            | Self::ShuffleFletcher32 => None,
         }
     }
 }

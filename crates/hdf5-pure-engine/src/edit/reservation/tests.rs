@@ -550,12 +550,16 @@ fn incomplete_streamed_encodings_retain_their_failed_reservation(
             }
         })
         .unwrap_err();
-    match error {
-        Error::Format(FormatError::Internal(reason)) if suppress => assert_eq!(reason, expected),
-        Error::Format(FormatError::SerializationError(reason)) if !suppress => {
-            assert_eq!(reason, expected)
-        }
-        error => panic!("unexpected error: {error:?}"),
+    if suppress {
+        let Error::Format(FormatError::Internal(reason)) = error else {
+            panic!("unexpected error: {error:?}");
+        };
+        assert_eq!(reason, expected);
+    } else {
+        let Error::Format(FormatError::SerializationError(reason)) = error else {
+            panic!("unexpected error: {error:?}");
+        };
+        assert_eq!(reason, expected);
     }
     assert_eq!(plan.next, 0);
     assert!(plan.failed);
@@ -620,15 +624,17 @@ fn failed_streamed_writes_keep_source_prefixes_after_allocator_rollback(
         })
         .unwrap_err();
     let operations = disk_log::take();
-    match error {
-        Error::Format(FormatError::Internal(reason)) if suppress => {
-            assert_eq!(reason, "reserved encoding has an earlier failed write");
-        }
-        Error::Io(error) if !suppress => {
-            assert_eq!(error.kind(), ErrorKind::Other);
-            assert_eq!(error.to_string(), "injected disk write failure");
-        }
-        error => panic!("unexpected error: {error:?}"),
+    if suppress {
+        let Error::Format(FormatError::Internal(reason)) = error else {
+            panic!("unexpected error: {error:?}");
+        };
+        assert_eq!(reason, "reserved encoding has an earlier failed write");
+    } else {
+        let Error::Io(error) = error else {
+            panic!("unexpected error: {error:?}");
+        };
+        assert_eq!(error.kind(), ErrorKind::Other);
+        assert_eq!(error.to_string(), "injected disk write failure");
     }
     assert_eq!(
         operations,

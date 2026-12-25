@@ -152,9 +152,13 @@ fn write_dataset<T: H5Type>(path: &Path, layout: Layout, shape: &[usize], values
                 .map(|(_, edge)| edge)
                 .collect::<Vec<_>>(),
         );
-        match T::type_descriptor() {
-            TypeDescriptor::VarLenAscii | TypeDescriptor::VarLenUnicode => builder,
-            _ => builder.shuffle().deflate(4).fletcher32(),
+        if matches!(
+            T::type_descriptor(),
+            TypeDescriptor::VarLenAscii | TypeDescriptor::VarLenUnicode
+        ) {
+            builder
+        } else {
+            builder.shuffle().deflate(4).fletcher32()
         }
     } else {
         builder.layout(layout)
@@ -181,7 +185,16 @@ pub fn numeric_bytes(datatype: &libhdf5::Datatype, values: &[u8]) -> Vec<u8> {
                 }
                 TypeDescriptor::Float(FloatSize::U4) => f32::from(value).to_le_bytes().to_vec(),
                 TypeDescriptor::Float(FloatSize::U8) => f64::from(value).to_le_bytes().to_vec(),
-                _ => panic!("expected a numeric reference datatype"),
+                TypeDescriptor::Boolean
+                | TypeDescriptor::Enum(_)
+                | TypeDescriptor::Compound(_)
+                | TypeDescriptor::FixedArray(..)
+                | TypeDescriptor::FixedAscii(_)
+                | TypeDescriptor::FixedUnicode(_)
+                | TypeDescriptor::VarLenArray(_)
+                | TypeDescriptor::VarLenAscii
+                | TypeDescriptor::VarLenUnicode
+                | TypeDescriptor::Reference(_) => panic!("expected a numeric reference datatype"),
             };
             if datatype.byte_order() == ByteOrder::BigEndian {
                 bytes.reverse();

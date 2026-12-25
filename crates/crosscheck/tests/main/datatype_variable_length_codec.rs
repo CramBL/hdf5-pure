@@ -141,7 +141,9 @@ impl Kind {
                 // SAFETY: The predefined string type is live and the copy returns a new ID.
                 Self::Ascii | Self::Utf8 => unsafe { h5t::H5Tcopy(source) },
                 // SAFETY: The predefined base is live and H5Tvlen_create returns a new ID.
-                _ => unsafe { h5t::H5Tvlen_create(source) },
+                Self::Float | Self::Integer | Self::Nested | Self::Vax => unsafe {
+                    h5t::H5Tvlen_create(source)
+                },
             };
             assert!(id >= 0);
             // SAFETY: The creation call transfers a newly created datatype ID exactly once.
@@ -176,7 +178,7 @@ impl Kind {
                     // SAFETY: The creation call transfers a newly created datatype ID once.
                     unsafe { libhdf5::from_id::<NativeDatatype>(id) }.unwrap()
                 }
-                _ => datatype,
+                Self::Float | Self::Integer | Self::Vax => datatype,
             }
         })
     }

@@ -118,7 +118,9 @@ fn append_publication_preserves_configured_section_threshold(
                 assert!(after.free.intersection(&hole).is_empty());
                 assert!(after.free.is_empty());
             }
-            _ => panic!("unexpected strategy {strategy:?}"),
+            FileSpaceStrategy::Aggr | FileSpaceStrategy::None => {
+                panic!("unexpected strategy {strategy:?}")
+            }
         }
     }
     let reader = File::open(&path).unwrap();

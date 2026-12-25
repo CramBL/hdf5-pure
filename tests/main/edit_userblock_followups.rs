@@ -437,10 +437,10 @@ fn userblock_reference_to_an_object_the_same_commit_places() {
         "base-relative: {stored}"
     );
     let targets = file.dataset("refs").unwrap().dereference().unwrap();
-    match &targets[0] {
-        hdf5_pure::Object::Dataset(ds) => assert_eq!(ds.read::<i32>().unwrap(), vec![7, 8, 9]),
-        other => panic!("expected a dataset reference, got {other:?}"),
-    }
+    let hdf5_pure::Object::Dataset(ds) = &targets[0] else {
+        panic!("expected a dataset reference, got {:?}", targets[0]);
+    };
+    assert_eq!(ds.read::<i32>().unwrap(), vec![7, 8, 9]);
     drop(file);
     userblock.assert_unchanged(&path);
 }

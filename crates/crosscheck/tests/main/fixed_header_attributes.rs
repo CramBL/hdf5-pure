@@ -346,19 +346,17 @@ fn libhdf5_reads_stored_object_and_region_references_unchanged_after_fixed_heade
         .unwrap()
         .read_raw::<ObjectReference1>()
         .unwrap();
-    match refs[0].dereference(&native).unwrap() {
-        ReferencedObject::Dataset(ds) => {
-            assert_eq!(ds.read_raw::<i32>().unwrap(), [7, 11, 13, 17]);
-            assert_eq!(ds.attr("step1").unwrap().read_scalar::<i64>().unwrap(), 1);
-        }
-        other => panic!("expected dereferenced dataset, got {other:?}"),
-    }
-    match refs[1].dereference(&native).unwrap() {
-        ReferencedObject::Group(grp) => {
-            assert_eq!(grp.attr("state").unwrap().read_scalar::<i32>().unwrap(), 2);
-        }
-        other => panic!("expected dereferenced group, got {other:?}"),
-    }
+    let object = refs[0].dereference(&native).unwrap();
+    let ReferencedObject::Dataset(ds) = object else {
+        panic!("expected dereferenced dataset, got {object:?}");
+    };
+    assert_eq!(ds.read_raw::<i32>().unwrap(), [7, 11, 13, 17]);
+    assert_eq!(ds.attr("step1").unwrap().read_scalar::<i64>().unwrap(), 1);
+    let object = refs[1].dereference(&native).unwrap();
+    let ReferencedObject::Group(grp) = object else {
+        panic!("expected dereferenced group, got {object:?}");
+    };
+    assert_eq!(grp.attr("state").unwrap().read_scalar::<i32>().unwrap(), 2);
     let dim_list = native
         .dataset("dim_holder")
         .unwrap()
@@ -366,12 +364,11 @@ fn libhdf5_reads_stored_object_and_region_references_unchanged_after_fixed_heade
         .unwrap()
         .read_raw::<VarLenArray<ObjectReference1>>()
         .unwrap();
-    match dim_list[0][0].dereference(&native).unwrap() {
-        ReferencedObject::Dataset(ds) => {
-            assert_eq!(ds.read_raw::<i32>().unwrap(), [7, 11, 13, 17]);
-        }
-        other => panic!("expected DIMENSION_LIST dataset, got {other:?}"),
-    }
+    let object = dim_list[0][0].dereference(&native).unwrap();
+    let ReferencedObject::Dataset(ds) = object else {
+        panic!("expected DIMENSION_LIST dataset, got {object:?}");
+    };
+    assert_eq!(ds.read_raw::<i32>().unwrap(), [7, 11, 13, 17]);
     native.close().unwrap();
 }
 
@@ -483,13 +480,12 @@ fn libhdf5_reads_interleaved_fixed_header_attribute_and_legacy_commits_with_refe
         .unwrap()
         .read_raw::<ObjectReference1>()
         .unwrap();
-    match refs[0].dereference(&native).unwrap() {
-        ReferencedObject::Dataset(ds) => {
-            assert_eq!(ds.read_raw::<i32>().unwrap(), [42]);
-            assert_eq!(ds.attr("phase").unwrap().read_scalar::<i64>().unwrap(), 2);
-        }
-        other => panic!("expected dereferenced dataset, got {other:?}"),
-    }
+    let object = refs[0].dereference(&native).unwrap();
+    let ReferencedObject::Dataset(ds) = object else {
+        panic!("expected dereferenced dataset, got {object:?}");
+    };
+    assert_eq!(ds.read_raw::<i32>().unwrap(), [42]);
+    assert_eq!(ds.attr("phase").unwrap().read_scalar::<i64>().unwrap(), 2);
     assert_eq!(
         native
             .dataset("g/sibling")

@@ -804,7 +804,9 @@ fn finite_index_locate_and_append_skips_unrelated_dataset_bytes(
                 .unwrap();
             fixed.apply(&mut store, plan).unwrap();
         }
-        _ => panic!("expected a finite index"),
+        AppendIndex::Allocated(_) | AppendIndex::Unallocated(_) => {
+            panic!("expected a finite index")
+        }
     }
     let reads = store.reads.borrow();
     for &(offset, length) in reads.iter() {

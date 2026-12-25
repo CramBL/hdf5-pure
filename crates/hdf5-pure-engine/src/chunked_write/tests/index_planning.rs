@@ -135,7 +135,10 @@ fn chunk_index_storage_matches_the_requested_allocation(
             assert!(maxshape.is_none());
             assert_eq!(address, None);
         }
-        other => panic!("unexpected index {other:?}"),
+        other @ (ChunkIndexLayout::BTreeV1 { .. }
+        | ChunkIndexLayout::SingleChunk { .. }
+        | ChunkIndexLayout::Implicit { .. }
+        | ChunkIndexLayout::BTreeV2 { .. }) => panic!("unexpected index {other:?}"),
     }
 }
 

@@ -222,39 +222,39 @@ fn strict_persisted_corruption_has_context_and_preserves_the_file(
             section
         )
     );
-    match expected {
-        Error::Format(expected) => {
-            let Error::Format(actual) = *source else {
-                panic!("{source:?}")
-            };
-            assert_eq!(actual, expected);
-        }
-        Error::OverlappingFreeSections {
+    if let Error::Format(expected) = expected {
+        let Error::Format(actual) = *source else {
+            panic!("{source:?}")
+        };
+        assert_eq!(actual, expected);
+    } else {
+        let Error::OverlappingFreeSections {
             address,
             length,
             previous_address,
             previous_length,
-        } => {
-            let Error::OverlappingFreeSections {
-                address: actual_address,
-                length: actual_length,
-                previous_address: actual_previous,
-                previous_length: actual_previous_length,
-            } = *source
-            else {
-                panic!("{source:?}")
-            };
-            assert_eq!(
-                (
-                    actual_address,
-                    actual_length,
-                    actual_previous,
-                    actual_previous_length
-                ),
-                (address, length, previous_address, previous_length)
-            );
-        }
-        error => panic!("{error:?}"),
+        } = expected
+        else {
+            panic!("{expected:?}")
+        };
+        let Error::OverlappingFreeSections {
+            address: actual_address,
+            length: actual_length,
+            previous_address: actual_previous,
+            previous_length: actual_previous_length,
+        } = *source
+        else {
+            panic!("{source:?}")
+        };
+        assert_eq!(
+            (
+                actual_address,
+                actual_length,
+                actual_previous,
+                actual_previous_length
+            ),
+            (address, length, previous_address, previous_length)
+        );
     }
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
     assert_eq!(

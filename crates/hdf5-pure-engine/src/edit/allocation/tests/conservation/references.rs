@@ -239,12 +239,28 @@ fn reference_controls_reject_readable_completed_files(
                 reference,
             ))
         }
-        _ => None,
+        Control::ChildrenBarrier
+        | Control::Count
+        | Control::CountBarrier
+        | Control::Dataspace
+        | Control::IncompleteWrite
+        | Control::LayoutBarrier
+        | Control::SyncFailure
+        | Control::WriteFailure => None,
     };
     let failed_event = match control {
         Control::WriteFailure | Control::IncompleteWrite => Some(roles.positions[roles.superblock]),
         Control::SyncFailure => Some(roles.sync_target(&workload, SyncTarget::Ownership)),
-        _ => None,
+        Control::ChildrenBarrier
+        | Control::Count
+        | Control::CountBarrier
+        | Control::Dataspace
+        | Control::Indirect
+        | Control::LateHeader
+        | Control::LateIndex
+        | Control::LatePayload
+        | Control::LayoutBarrier
+        | Control::Secondary => None,
     };
     match control {
         Control::LatePayload | Control::LateHeader | Control::LateIndex => {
@@ -725,7 +741,15 @@ impl Roles {
                     }
                     indirect.get_or_insert(operation);
                 }
-                _ => panic!("the case selects a different operation"),
+                WriteTarget::Count
+                | WriteTarget::Dataspace
+                | WriteTarget::Extension
+                | WriteTarget::LaterPayload
+                | WriteTarget::Layout
+                | WriteTarget::ManagerHeader
+                | WriteTarget::Payload
+                | WriteTarget::SectionList
+                | WriteTarget::Superblock => panic!("the case selects a different operation"),
             }
             pointers.push((interval(range), vec![preparation], operation));
         }
@@ -959,7 +983,11 @@ impl Roles {
             .map_err(|error| match error {
                 PublicationError::ContentBarrier { .. }
                 | PublicationError::PublicationBarrier { .. } => OrderError::Barrier,
-                error => OrderError::Io(error),
+                error @ (PublicationError::EmptyContent
+                | PublicationError::FailedIo { .. }
+                | PublicationError::InvalidWrite { .. }
+                | PublicationError::ReferenceOrder { .. }
+                | PublicationError::UnlistedContent { .. }) => OrderError::Io(error),
             })?;
         }
         barrier(self.layout, self.payload)?;
@@ -1370,7 +1398,11 @@ fn assert_torn(image: &[u8], workload: &Workload, target: WriteTarget, range: In
                 index.parse(region(image, index.parse_range())).map(|_| ())
             }
         }
-        _ => panic!("the case selects a different operation"),
+        WriteTarget::Extension
+        | WriteTarget::LaterPayload
+        | WriteTarget::ManagerHeader
+        | WriteTarget::Payload
+        | WriteTarget::SectionList => panic!("the case selects a different operation"),
     };
     assert_eq!(
         result.unwrap_err(),

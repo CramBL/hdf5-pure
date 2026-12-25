@@ -361,7 +361,9 @@ impl Storage {
     fn attrs(self) -> BTreeMap<String, AttrValue> {
         match self {
             Self::Empty => BTreeMap::new(),
-            _ => BTreeMap::from([("a".to_owned(), AttrValue::I32(7))]),
+            Self::Dense | Self::Inline | Self::Modern => {
+                BTreeMap::from([("a".to_owned(), AttrValue::I32(7))])
+            }
         }
     }
 }

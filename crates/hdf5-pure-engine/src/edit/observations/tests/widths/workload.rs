@@ -93,18 +93,19 @@ pub(super) fn run(
     );
     let dead = (0..holes)
         .map(|index| {
-            match file
+            let layout = file
                 .dataset(&format!("g/hole_{index:02}"))
                 .unwrap()
                 .layout()
-                .unwrap()
-            {
-                Layout::Contiguous {
-                    storage: ContiguousStorage::Allocated(address),
-                    size,
-                } => (address.get(), size),
-                layout => panic!("expected contiguous hole storage, got {layout:?}"),
-            }
+                .unwrap();
+            let Layout::Contiguous {
+                storage: ContiguousStorage::Allocated(address),
+                size,
+            } = layout
+            else {
+                panic!("expected contiguous hole storage, got {layout:?}");
+            };
+            (address.get(), size)
         })
         .collect::<Vec<_>>();
     let reads = Arc::new(AtomicU64::new(0));
@@ -300,7 +301,7 @@ fn completed_writes(events: Vec<IoEvent>) -> impl Iterator<Item = (u64, u64)> {
         IoEvent::Write {
             offset, written, ..
         } if written > 0 => Some((offset, u64::try_from(written).unwrap())),
-        _ => None,
+        IoEvent::Resize { .. } | IoEvent::Synchronize { .. } | IoEvent::Write { .. } => None,
     })
 }
 

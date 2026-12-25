@@ -514,7 +514,7 @@ fn subsequent_switches_update_continuation_chunk_in_place_when_fitting_and_recla
                 let range = FileRange::new(PhysicalAddress::new(offset), requested as u64).ok()?;
                 range.overlaps(root_span).then_some(range)
             }
-            _ => None,
+            IoEvent::Resize { .. } | IoEvent::Synchronize { .. } => None,
         })
         .collect();
     assert_eq!(chunk_zero_writes.len(), 1);
@@ -950,7 +950,7 @@ fn oversized_chunk_zero_shrinks_to_single_sector_chunk_zero_and_reclaims_tail_in
                 let range = FileRange::new(PhysicalAddress::new(offset), requested as u64).ok()?;
                 range.overlaps(old_span).then_some(range)
             }
-            _ => None,
+            IoEvent::Resize { .. } | IoEvent::Synchronize { .. } => None,
         })
         .collect();
     assert_eq!(chunk_zero_writes.len(), 1);

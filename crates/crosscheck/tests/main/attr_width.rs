@@ -186,7 +186,18 @@ fn c_reads_every_width_this_crate_writes() {
                 value.to_f64s().unwrap(),
                 "attribute {name} holds wrong values"
             ),
-            other => panic!("attribute {name} expects an unhandled descriptor {other:?}"),
+            other @ (TypeDescriptor::Boolean
+            | TypeDescriptor::Enum(_)
+            | TypeDescriptor::Compound(_)
+            | TypeDescriptor::FixedArray(..)
+            | TypeDescriptor::FixedAscii(_)
+            | TypeDescriptor::FixedUnicode(_)
+            | TypeDescriptor::VarLenArray(_)
+            | TypeDescriptor::VarLenAscii
+            | TypeDescriptor::VarLenUnicode
+            | TypeDescriptor::Reference(_)) => {
+                panic!("attribute {name} expects an unhandled descriptor {other:?}")
+            }
         }
     }
     file.close().unwrap();

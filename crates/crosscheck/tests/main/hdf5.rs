@@ -898,20 +898,19 @@ fn pure_reader_decodes_c_written_padded_compound(
         ds.read_compound::<(i8, u64, f32, f64)>().unwrap(),
         expected.map(|value| (value.0, value.1, value.2, value.3))
     );
-    match ds.datatype().unwrap() {
-        Datatype::Compound(compound) => {
-            assert_eq!(compound.size().get() as usize, size_of::<PaddedTuple>());
-            assert_eq!(
-                compound
-                    .members()
-                    .iter()
-                    .map(|member| (member.name().as_str().unwrap(), member.byte_offset()))
-                    .collect::<Vec<_>>(),
-                vec![("0", 0), ("1", 8), ("2", 16), ("3", 24)]
-            );
-        }
-        other => panic!("expected compound, got {other:?}"),
-    }
+    let datatype = ds.datatype().unwrap();
+    let Datatype::Compound(compound) = datatype else {
+        panic!("expected compound, got {datatype:?}");
+    };
+    assert_eq!(compound.size().get() as usize, size_of::<PaddedTuple>());
+    assert_eq!(
+        compound
+            .members()
+            .iter()
+            .map(|member| (member.name().as_str().unwrap(), member.byte_offset()))
+            .collect::<Vec<_>>(),
+        vec![("0", 0), ("1", 8), ("2", 16), ("3", 24)]
+    );
 }
 
 #[repr(C)]

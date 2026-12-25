@@ -777,10 +777,11 @@ fn an_already_dense_object_keeps_its_reference_attribute_through_a_rebuild() {
         .unwrap()
         .read_raw::<ObjectReference1>()
         .unwrap();
-    match refs[0].dereference(&c).unwrap() {
-        ReferencedObject::Group(_) => {}
-        other => panic!("the rebuilt heap lost the reference: {other:?}"),
-    }
+    let object = refs[0].dereference(&c).unwrap();
+    assert!(
+        matches!(object, ReferencedObject::Group(_)),
+        "the rebuilt heap lost the reference: {object:?}"
+    );
 }
 
 /// A `DIMENSION_LIST` attribute holding a variable length of object references
@@ -829,8 +830,9 @@ fn a_variable_length_of_references_does_not_block_the_move_to_a_heap() {
         .unwrap()
         .read_raw::<VarLenArray<ObjectReference1>>()
         .unwrap();
-    match lists[0][0].dereference(&c).unwrap() {
-        ReferencedObject::Group(_) => {}
-        other => panic!("the rebuilt heap lost the reference list: {other:?}"),
-    }
+    let object = lists[0][0].dereference(&c).unwrap();
+    assert!(
+        matches!(object, ReferencedObject::Group(_)),
+        "the rebuilt heap lost the reference list: {object:?}"
+    );
 }

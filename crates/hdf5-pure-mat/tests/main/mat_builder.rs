@@ -147,12 +147,7 @@ fn string_object_emits_subsystem() {
     assert_eq!(mat_file::class(&f, "greeting").as_deref(), Some("string"));
     let ds = f.dataset("greeting").unwrap();
     let attrs = ds.attrs().unwrap();
-    let decode = match &attrs["MATLAB_object_decode"] {
-        AttrValue::I64(v) => *v,
-        AttrValue::I32(v) => i64::from(*v),
-        other => panic!("unexpected: {other:?}"),
-    };
-    assert_eq!(decode, 3);
+    assert_eq!(attrs["MATLAB_object_decode"], AttrValue::I32(3));
     // Subsystem must be present.
     let sub = f.dataset("#subsystem#/MCOS").unwrap();
     assert_eq!(
@@ -213,13 +208,7 @@ fn empty_marker_data_as_dims_default() {
     assert_eq!(ds.shape().unwrap(), vec![2]);
     assert_eq!(ds.read::<u64>().unwrap(), vec![0, 0]);
     let attrs = ds.attrs().unwrap();
-    let empty = match &attrs["MATLAB_empty"] {
-        AttrValue::U32(v) => u64::from(*v),
-        AttrValue::U64(v) => *v,
-        AttrValue::I32(v) => *v as u64,
-        other => panic!("unexpected: {other:?}"),
-    };
-    assert_eq!(empty, 1);
+    assert_eq!(attrs["MATLAB_empty"], AttrValue::U32(1));
 }
 
 /// A `.mat` file's whole purpose is to be read by MATLAB, and MATLAB reads MAT

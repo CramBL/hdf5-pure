@@ -21,13 +21,11 @@ fn overflowing_root_address_file() -> Vec<u8> {
 }
 
 fn assert_root_address_overflow(err: Error) {
-    match err {
-        Error::Format(FormatError::OffsetOverflow { offset, length }) => {
-            assert_eq!(offset, u64::MAX);
-            assert_eq!(length, 512);
-        }
-        other => panic!("expected root-group address overflow, got {other:?}"),
-    }
+    let Error::Format(FormatError::OffsetOverflow { offset, length }) = err else {
+        panic!("expected root-group address overflow, got {err:?}");
+    };
+    assert_eq!(offset, u64::MAX);
+    assert_eq!(length, 512);
 }
 
 #[rstest]

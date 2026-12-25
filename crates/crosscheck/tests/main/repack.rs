@@ -624,29 +624,28 @@ fn repack_roundtrips_c_object_reference_dataset(#[case] strategy: Option<FileSpa
     let cds = c.dataset("refs").unwrap();
     let cvals = cds.read_raw::<ObjectReference1>().unwrap();
     assert_eq!(cvals.len(), 5);
-    match cvals[0].dereference(&c).unwrap() {
-        ReferencedObject::Dataset(d) => {
-            assert_eq!(d.read_raw::<f64>().unwrap(), vec![1.0, 2.0, 3.0]);
-        }
-        other => panic!("ref 0 should resolve to a dataset, got {other:?}"),
-    }
-    match cvals[1].dereference(&c).unwrap() {
-        ReferencedObject::Dataset(d) => {
-            assert_eq!(d.read_raw::<i32>().unwrap(), vec![10, 20, 30, 40]);
-        }
-        other => panic!("ref 1 should resolve to a dataset, got {other:?}"),
-    }
-    match cvals[2].dereference(&c).unwrap() {
-        ReferencedObject::Group(_) => {}
-        other => panic!("ref 2 should resolve to the root group, got {other:?}"),
-    }
-    let raw = match cvals[3].dereference(&c).unwrap() {
-        ReferencedObject::Dataset(dataset) => dataset,
-        other => panic!("expected a dataset, got {other:?}"),
+    let object = cvals[0].dereference(&c).unwrap();
+    let ReferencedObject::Dataset(alpha) = object else {
+        panic!("ref 0 should resolve to a dataset, got {object:?}");
     };
-    let utf8 = match cvals[4].dereference(&c).unwrap() {
-        ReferencedObject::Dataset(dataset) => dataset,
-        other => panic!("expected a dataset, got {other:?}"),
+    assert_eq!(alpha.read_raw::<f64>().unwrap(), vec![1.0, 2.0, 3.0]);
+    let object = cvals[1].dereference(&c).unwrap();
+    let ReferencedObject::Dataset(beta) = object else {
+        panic!("ref 1 should resolve to a dataset, got {object:?}");
+    };
+    assert_eq!(beta.read_raw::<i32>().unwrap(), vec![10, 20, 30, 40]);
+    let root = cvals[2].dereference(&c).unwrap();
+    assert!(
+        matches!(root, ReferencedObject::Group(_)),
+        "ref 2 should resolve to the root group, got {root:?}"
+    );
+    let object = cvals[3].dereference(&c).unwrap();
+    let ReferencedObject::Dataset(raw) = object else {
+        panic!("expected a dataset, got {object:?}");
+    };
+    let object = cvals[4].dereference(&c).unwrap();
+    let ReferencedObject::Dataset(utf8) = object else {
+        panic!("expected a dataset, got {object:?}");
     };
     assert_eq!(raw.read_raw::<i32>().unwrap(), [31]);
     assert_eq!(utf8.read_raw::<i32>().unwrap(), [47]);
@@ -654,6 +653,9 @@ fn repack_roundtrips_c_object_reference_dataset(#[case] strategy: Option<FileSpa
         raw.loc_info().unwrap().token,
         utf8.loc_info().unwrap().token
     );
+    drop(alpha);
+    drop(beta);
+    drop(root);
     drop(raw);
     drop(utf8);
     drop(cvals);
@@ -1253,19 +1255,18 @@ fn repack_roundtrips_c_compound_with_vlen_string_member() {
     // be flattened or converted.
     let f = File::open(&dst).unwrap();
     let ds = f.dataset("rows").unwrap();
-    match ds.datatype().unwrap() {
-        hdf5_pure::Datatype::Compound(compound) => {
-            assert_eq!(compound.members().len(), 2);
-            assert!(
-                matches!(
-                    compound.members()[1].datatype(),
-                    hdf5_pure::Datatype::VariableLength(_)
-                ),
-                "the label member must stay variable-length"
-            );
-        }
-        other => panic!("expected a compound datatype, got {other:?}"),
-    }
+    let datatype = ds.datatype().unwrap();
+    let hdf5_pure::Datatype::Compound(compound) = datatype else {
+        panic!("expected a compound datatype, got {datatype:?}");
+    };
+    assert_eq!(compound.members().len(), 2);
+    assert!(
+        matches!(
+            compound.members()[1].datatype(),
+            hdf5_pure::Datatype::VariableLength(_)
+        ),
+        "the label member must stay variable-length"
+    );
 
     // libhdf5 reads every row back - the interop proof that the
     // embedded heap references name collections in the *destination*.
@@ -1468,14 +1469,15 @@ fn repack_roundtrips_c_compound_with_object_reference_member() {
     // that target must still hold the right data.
     let expected: [&[i32]; 2] = [&[1, 2, 3], &[40, 50]];
     for (i, row) in cvals.iter().enumerate() {
-        match row.target.dereference(&c).unwrap() {
-            ReferencedObject::Dataset(ds) => assert_eq!(
-                ds.read_raw::<i32>().unwrap(),
-                expected[i],
-                "row {i} reference resolves to the wrong dataset"
-            ),
-            other => panic!("row {i}: expected a dataset, got {other:?}"),
-        }
+        let object = row.target.dereference(&c).unwrap();
+        let ReferencedObject::Dataset(ds) = object else {
+            panic!("row {i}: expected a dataset, got {object:?}");
+        };
+        assert_eq!(
+            ds.read_raw::<i32>().unwrap(),
+            expected[i],
+            "row {i} reference resolves to the wrong dataset"
+        );
     }
 }
 
@@ -1587,14 +1589,15 @@ fn repack_roundtrips_c_compound_with_both_vlen_and_reference_members() {
     for (i, row) in cvals.iter().enumerate() {
         assert_eq!(row.label.as_str(), labels[i], "row {i} label differs");
         assert_eq!(row.id, i as i32, "row {i} id differs");
-        match row.target.dereference(&c).unwrap() {
-            ReferencedObject::Dataset(ds) => assert_eq!(
-                ds.read_raw::<i32>().unwrap(),
-                vec![11, 22, 33],
-                "row {i} reference resolves to the wrong data"
-            ),
-            other => panic!("row {i}: expected a dataset, got {other:?}"),
-        }
+        let object = row.target.dereference(&c).unwrap();
+        let ReferencedObject::Dataset(ds) = object else {
+            panic!("row {i}: expected a dataset, got {object:?}");
+        };
+        assert_eq!(
+            ds.read_raw::<i32>().unwrap(),
+            vec![11, 22, 33],
+            "row {i} reference resolves to the wrong data"
+        );
     }
 }
 
@@ -2020,7 +2023,9 @@ fn repack_preserves_c_written_unallocated_storage_in_every_layout() {
                 0,
                 "[{layout}] the destination wrote chunks"
             ),
-            other => panic!("[{layout}] unexpected destination layout: {other:?}"),
+            other @ (hdf5_pure::Layout::Compact { .. } | hdf5_pure::Layout::Virtual | _) => {
+                panic!("[{layout}] unexpected destination layout: {other:?}")
+            }
         }
 
         if layout == "filtered" {

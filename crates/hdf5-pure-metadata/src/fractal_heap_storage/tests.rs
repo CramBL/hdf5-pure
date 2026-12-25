@@ -1563,7 +1563,12 @@ fn malformed_filtered_direct_blocks_are_rejected(#[case] damage: FilteredDamage)
         FilteredDamage::ShortDecodedBlock => {
             block_a.pop();
         }
-        _ => {}
+        FilteredDamage::OverlappingHeader
+        | FilteredDamage::OverlappingSibling
+        | FilteredDamage::PastTheEndOfTheFile
+        | FilteredDamage::Undecodable
+        | FilteredDamage::ZeroChildSize
+        | FilteredDamage::ZeroRootSize => {}
     }
     let mut encoded_a = test_data::encode_block(&block_a, &test_data::deflate_pipeline());
     if damage == FilteredDamage::Undecodable {
@@ -1582,13 +1587,23 @@ fn malformed_filtered_direct_blocks_are_rejected(#[case] damage: FilteredDamage)
             0xb00
         }
         FilteredDamage::OverlappingHeader => STORAGE_HEAP_AT - size_a,
-        _ => STORAGE_ROOT_AT,
+        FilteredDamage::BadChecksum
+        | FilteredDamage::OverlappingSibling
+        | FilteredDamage::ShortDecodedBlock
+        | FilteredDamage::Undecodable
+        | FilteredDamage::WrongOwner
+        | FilteredDamage::ZeroChildSize
+        | FilteredDamage::ZeroRootSize => STORAGE_ROOT_AT,
     };
     match damage {
         FilteredDamage::ZeroRootSize | FilteredDamage::ZeroChildSize => size_a = 0,
         FilteredDamage::OverlappingSibling => size_a = DIRECT_B - DIRECT_A + 1,
         FilteredDamage::OverlappingHeader => size_a += 1,
-        _ => {}
+        FilteredDamage::BadChecksum
+        | FilteredDamage::PastTheEndOfTheFile
+        | FilteredDamage::ShortDecodedBlock
+        | FilteredDamage::Undecodable
+        | FilteredDamage::WrongOwner => {}
     }
     let header = filtered_header(
         FractalHeapHeader {

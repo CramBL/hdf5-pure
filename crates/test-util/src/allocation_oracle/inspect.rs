@@ -133,7 +133,9 @@ pub fn inspect<'a>(
                     missing,
                 })
             }
-            _ => None,
+            AllocationState::Provisional
+            | AllocationState::Retired
+            | AllocationState::Uncertain => None,
         };
         if let Some(violation) = violation {
             return Err(Failure { context, violation });

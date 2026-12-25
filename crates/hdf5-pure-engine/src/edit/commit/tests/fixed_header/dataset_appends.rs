@@ -295,7 +295,10 @@ fn staged_append_power_loss_replay_preserves_all_old_or_all_new_values(
         AppendIndexCase::SingleChunkUnfiltered | AppendIndexCase::SingleChunkFiltered => {
             ((0..6).collect(), (6..16).collect(), 16)
         }
-        _ => ((0..22).collect(), (22..54).collect(), 16),
+        AppendIndexCase::ExtensibleArrayFiltered
+        | AppendIndexCase::ExtensibleArrayUnfiltered
+        | AppendIndexCase::FixedArrayFiltered
+        | AppendIndexCase::FixedArrayUnfiltered => ((0..22).collect(), (22..54).collect(), 16),
     };
     let expected: Vec<i32> = initial.iter().chain(&appended).copied().collect();
     build_appendable_file(&path, case, kind, &initial, chunk_elems);
@@ -387,7 +390,10 @@ fn staged_append_from_empty_dataset_keeps_header_fixed_and_replays_cleanly(
         AppendIndexCase::SingleChunkUnfiltered | AppendIndexCase::SingleChunkFiltered => {
             (0..5).collect()
         }
-        _ => (0..19).collect(),
+        AppendIndexCase::ExtensibleArrayFiltered
+        | AppendIndexCase::ExtensibleArrayUnfiltered
+        | AppendIndexCase::FixedArrayFiltered
+        | AppendIndexCase::FixedArrayUnfiltered => (0..19).collect(),
     };
     build_appendable_file(&path, case, kind, &[], chunk_elems);
 
@@ -852,7 +858,7 @@ fn immediate_append_and_buffered_appender_on_split_chunk_zero_dataspace_update_c
             {
                 Some((offset, requested))
             }
-            _ => None,
+            IoEvent::Resize { .. } | IoEvent::Synchronize { .. } | IoEvent::Write { .. } => None,
         })
         .collect();
     assert_eq!(chunk0_writes.len(), 1);
@@ -909,7 +915,10 @@ fn immediate_append_and_buffered_appender_on_split_chunk_zero_dataspace_update_c
             AppendIndexCase::SingleChunkUnfiltered | AppendIndexCase::SingleChunkFiltered => {
                 vec![30, 40]
             }
-            _ => (30..130).step_by(10).collect(),
+            AppendIndexCase::ExtensibleArrayFiltered
+            | AppendIndexCase::ExtensibleArrayUnfiltered
+            | AppendIndexCase::FixedArrayFiltered
+            | AppendIndexCase::FixedArrayUnfiltered => (30..130).step_by(10).collect(),
         };
         expected.extend_from_slice(&second);
         let mut appender = ds.buffered_appender().unwrap();

@@ -354,12 +354,11 @@ fn malformed_authoritative_managers_reject_allocation_before_mutation(
         usize::try_from(format::free_space_manager_header_len(context.widths())).unwrap();
     let expected = match damage {
         ManagerDamage::HeaderChecksum | ManagerDamage::SectionsChecksum => {
-            let end = match damage {
-                ManagerDamage::SectionsChecksum => {
-                    usize::try_from(header.section_list_addr().get() + header.section_list_used())
-                        .unwrap()
-                }
-                _ => at + header_length,
+            let end = if matches!(damage, ManagerDamage::SectionsChecksum) {
+                usize::try_from(header.section_list_addr().get() + header.section_list_used())
+                    .unwrap()
+            } else {
+                at + header_length
             };
             let checksum_length = size_of::<u32>();
             let original =
@@ -396,7 +395,9 @@ fn malformed_authoritative_managers_reject_allocation_before_mutation(
                     extension.start().get(),
                     (extension.start().get(), extension.length()),
                 ),
-                _ => panic!("checksum damage has no overlapping allocation"),
+                ManagerDamage::HeaderChecksum | ManagerDamage::SectionsChecksum => {
+                    panic!("checksum damage has no overlapping allocation")
+                }
             };
             let (mut encoded_header, list) = format::serialize_free_space_manager(
                 context.widths(),

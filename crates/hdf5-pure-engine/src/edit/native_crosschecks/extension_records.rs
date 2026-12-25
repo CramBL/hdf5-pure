@@ -53,7 +53,9 @@ fn native_extension_opening_facts_retain_complete_allocations(#[case] fixture: F
         match fixture {
             Fixture::GenericLarge => 512,
             Fixture::PagedIndex => 4_096,
-            _ => panic!("fixture has no recorded page size: {fixture:?}"),
+            Fixture::CommittedDatatypeV1 | Fixture::HardLinkUndo | Fixture::HugeLinks12 => {
+                panic!("fixture has no recorded page size: {fixture:?}")
+            }
         }
     );
     let expected = object_header::read_oh_chunks(

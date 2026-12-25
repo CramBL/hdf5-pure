@@ -756,7 +756,7 @@ fn undersized_child_relocation_preserves_edits_on_hard_linked_dense_parent_at_de
                 let end = *offset + *written as u64;
                 *offset < parent_span.end().get() && end > parent_span.start().get()
             }
-            _ => false,
+            IoEvent::Resize { .. } | IoEvent::Synchronize { .. } => false,
         })
         .count();
     assert_eq!(

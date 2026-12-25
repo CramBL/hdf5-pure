@@ -35,11 +35,11 @@ fn deferred_initialization_survives_every_completed_write(
             }
             match support::appended_prefix_is_intact(path, 0, 11) {
                 Verdict::Clean => {}
-                other => return other,
+                other @ (Verdict::Loud(_) | Verdict::Silent(_)) => return other,
             }
             match support::persisted_free_space_holds_nothing_live(path) {
                 Verdict::Clean => {}
-                other => return other,
+                other @ (Verdict::Loud(_) | Verdict::Silent(_)) => return other,
             }
             let before = std::fs::read(path).unwrap();
             let file = crate::File::open(path).unwrap();

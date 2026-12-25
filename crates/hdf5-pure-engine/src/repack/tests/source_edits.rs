@@ -262,7 +262,7 @@ fn fail_first_write_after_superblock(file: &File, edit: fn(&File) -> Result<(), 
         .iter()
         .filter_map(|event| match event {
             IoEvent::Write { offset, .. } => Some(*offset),
-            _ => None,
+            IoEvent::Resize { .. } | IoEvent::Synchronize { .. } => None,
         })
         .collect();
     let completed_writes = write_offsets

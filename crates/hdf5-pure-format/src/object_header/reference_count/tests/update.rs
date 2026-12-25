@@ -290,7 +290,11 @@ fn fixture(form: Form, bias: u64) -> (ObjectReferenceCountField, Vec<u8>) {
     };
     let field = match observed {
         ObjectReferenceCount::Version1(field) | ObjectReferenceCount::Version2(field) => field,
-        other => panic!("expected an explicit count field, got {other:?}"),
+        other @ (ObjectReferenceCount::Ambiguous
+        | ObjectReferenceCount::ImplicitOne
+        | ObjectReferenceCount::Unsupported(_)) => {
+            panic!("expected an explicit count field, got {other:?}")
+        }
     };
     (field, child.unwrap_or(root))
 }

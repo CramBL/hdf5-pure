@@ -172,7 +172,9 @@ fn a_native_header_preserves_its_records_in_a_bounded_allocation(
     let addresses = match chunks {
         NativeChunkGeometry::Separated => [ROOT_ADDRESS, 4_096, 8_192],
         NativeChunkGeometry::Backward => [ROOT_ADDRESS, 8_192, 4_096],
-        _ => [0; 3],
+        NativeChunkGeometry::Automatic
+        | NativeChunkGeometry::Pages
+        | NativeChunkGeometry::ShortGaps => [0; 3],
     };
     let plan = if matches!(
         chunks,

@@ -147,7 +147,7 @@ fn allocations(
                 match contents {
                     Contents::Huge => 10,
                     Contents::Mixed => 5,
-                    _ => 0,
+                    Contents::Empty | Contents::Managed | Contents::Promote | Contents::Revert => 0,
                 }
             );
             allocations.extend(heap.allocations().iter().map(|&(extent, _)| extent));

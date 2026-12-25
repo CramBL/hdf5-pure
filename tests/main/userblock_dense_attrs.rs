@@ -79,9 +79,11 @@ fn assert_all_attrs_readable(file: &File) {
     ] {
         let got: std::collections::HashMap<String, i64> = attrs
             .iter()
-            .filter_map(|(k, v)| match v {
-                AttrValue::I64(n) => Some((k.clone(), *n)),
-                _ => None,
+            .filter_map(|(k, v)| {
+                let AttrValue::I64(n) = v else {
+                    return None;
+                };
+                Some((k.clone(), *n))
             })
             .collect();
         assert_eq!(got, expected);
@@ -142,9 +144,11 @@ fn same_file_copy_reproduces_dense_attributes_past_a_userblock() {
     let copied = file.dataset("payload_copy").unwrap().attrs().unwrap();
     let got: std::collections::HashMap<String, i64> = copied
         .iter()
-        .filter_map(|(k, v)| match v {
-            AttrValue::I64(n) => Some((k.clone(), *n)),
-            _ => None,
+        .filter_map(|(k, v)| {
+            let AttrValue::I64(n) = v else {
+                return None;
+            };
+            Some((k.clone(), *n))
         })
         .collect();
     assert_eq!(got, expected);

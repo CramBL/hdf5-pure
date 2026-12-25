@@ -446,9 +446,10 @@ fn decode_prefix_and_frame_check_widths_before_body_bytes(
 #[case::version_1(SuperblockVersion::One)]
 fn decode_prefix_and_frame_reject_zero_group_leaf_node_k(#[case] version: SuperblockVersion) {
     let builder = v0::Superblock::new(Widths::EIGHT).group_leaf_node_k(0);
-    let encoded = match version {
-        SuperblockVersion::One => builder.version_1(),
-        _ => builder,
+    let encoded = if version == SuperblockVersion::One {
+        builder.version_1()
+    } else {
+        builder
     }
     .build();
 
@@ -574,14 +575,16 @@ fn encoded_superblock(version: SuperblockVersion, widths: FormatWidths) -> (Vec<
                 .base_address(ADDRESSES.base)
                 .eof_address(ADDRESSES.eof)
                 .root_group(0, ADDRESSES.root);
-            let encoded = match version {
-                SuperblockVersion::One => builder.version_1(),
-                _ => builder,
+            let encoded = if version == SuperblockVersion::One {
+                builder.version_1()
+            } else {
+                builder
             }
             .build();
-            let status = match version {
-                SuperblockVersion::Zero => SuperblockStatus::Zero(u32::from(FLAGS)),
-                _ => SuperblockStatus::One(u32::from(FLAGS)),
+            let status = if version == SuperblockVersion::Zero {
+                SuperblockStatus::Zero(u32::from(FLAGS))
+            } else {
+                SuperblockStatus::One(u32::from(FLAGS))
             };
             let expected = SuperblockFields {
                 status,
@@ -610,9 +613,10 @@ fn encoded_superblock(version: SuperblockVersion, widths: FormatWidths) -> (Vec<
                     FLAGS,
                 )
                 .build();
-            let status = match version {
-                SuperblockVersion::Two => SuperblockStatus::Two(FLAGS),
-                _ => SuperblockStatus::Three(FLAGS),
+            let status = if version == SuperblockVersion::Two {
+                SuperblockStatus::Two(FLAGS)
+            } else {
+                SuperblockStatus::Three(FLAGS)
             };
             let mut expected = ADDRESSES.superblock(widths, status);
             expected.set_checksum(Some(stored_checksum(&encoded)));

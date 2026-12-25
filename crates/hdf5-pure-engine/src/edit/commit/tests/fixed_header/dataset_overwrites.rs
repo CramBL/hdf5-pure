@@ -444,7 +444,7 @@ fn same_length_contiguous_overwrite_writes_in_place_without_pre_read_or_phase_tw
             IoEvent::Write {
                 offset, requested, ..
             } => Some((offset, requested)),
-            _ => None,
+            IoEvent::Resize { .. } | IoEvent::Synchronize { .. } => None,
         })
         .collect();
     assert_eq!(
@@ -699,7 +699,7 @@ fn compact_dataset_overwrite_updates_option_a_and_continuation_switch_at_fixed_a
             IoEvent::Write {
                 offset, requested, ..
             } => Some((offset, requested)),
-            _ => None,
+            IoEvent::Resize { .. } | IoEvent::Synchronize { .. } => None,
         })
         .collect();
     assert_eq!(writes.len(), 1);

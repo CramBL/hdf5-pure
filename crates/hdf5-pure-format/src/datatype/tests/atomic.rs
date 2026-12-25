@@ -36,15 +36,14 @@ fn preserves_low_and_high_padding(
     let (decoded, consumed) = read::Datatype::parse_prefix(&bytes).unwrap();
     let datatype = decoded.into_datatype();
     assert_eq!(consumed, bytes.len());
-    match &datatype {
-        Datatype::FixedPoint(numeric) => {
-            let layout = numeric.layout();
-            assert_eq!((layout.low_padding(), layout.high_padding()), (low, high));
-        }
-        Datatype::BitField(numeric) => {
-            assert_eq!((numeric.low_padding(), numeric.high_padding()), (low, high));
-        }
-        other => panic!("expected an integer or bit-field datatype, got {other:?}"),
+    if let Datatype::FixedPoint(numeric) = &datatype {
+        let layout = numeric.layout();
+        assert_eq!((layout.low_padding(), layout.high_padding()), (low, high));
+    } else {
+        let Datatype::BitField(numeric) = &datatype else {
+            panic!("expected an integer or bit-field datatype, got {datatype:?}");
+        };
+        assert_eq!((numeric.low_padding(), numeric.high_padding()), (low, high));
     }
     assert_eq!(semantic::serialize_datatype(&datatype).unwrap(), bytes);
 }
@@ -108,14 +107,12 @@ fn test_fixed_point_i16_le() {
 fn test_fixed_point_u32_be() {
     let data = fixtures::build_fixed_point(4, true, false, 0, 32);
     let dt = read::Datatype::from_record(&data).unwrap().into_datatype();
-    match &dt {
-        Datatype::FixedPoint(numeric) => {
-            assert_eq!(numeric.byte_order(), DatatypeByteOrder::BigEndian);
-            assert!(!numeric.layout().signed());
-            assert_eq!(numeric.size().get(), 4);
-        }
-        _ => panic!("expected FixedPoint"),
-    }
+    let Datatype::FixedPoint(numeric) = &dt else {
+        panic!("expected FixedPoint");
+    };
+    assert_eq!(numeric.byte_order(), DatatypeByteOrder::BigEndian);
+    assert!(!numeric.layout().signed());
+    assert_eq!(numeric.size().get(), 4);
 }
 
 #[test]

@@ -115,7 +115,13 @@ fn strict_open_preserves_bytes_after_manager_rejection(
         | Damage::HeaderChecksum
         | Damage::UsedLength
         | Damage::UndefinedList => None,
-        _ => Some(
+        Damage::AllocatedLength
+        | Damage::HeaderClient
+        | Damage::ListAddress
+        | Damage::ListChecksum
+        | Damage::ListOwner
+        | Damage::ListSignature
+        | Damage::ListVersion => Some(
             u64::try_from(if matches!(damage, Damage::ListAddress) {
                 damaged.len()
             } else {

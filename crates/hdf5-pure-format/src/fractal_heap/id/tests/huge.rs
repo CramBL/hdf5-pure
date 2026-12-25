@@ -149,9 +149,11 @@ fn indirect_huge_keys_never_truncate_to_the_tracker_width(
         encoding,
     )
     .parse(&[FractalHeapIdType::Huge.first_byte(), 5, 0, 1, 0, 0, 0, 0])
-    .map(|view| match view.kind() {
-        FractalHeapIdKind::Huge(HugeObjectReference::FilteredIndexed(key)) => key.value(),
-        other => panic!("expected filtered indirect huge ID, got {other:?}"),
+    .map(|view| {
+        let FractalHeapIdKind::Huge(HugeObjectReference::FilteredIndexed(key)) = view.kind() else {
+            panic!("expected filtered indirect huge ID, got {:?}", view.kind());
+        };
+        key.value()
     });
     assert_eq!(parsed, expected);
 }

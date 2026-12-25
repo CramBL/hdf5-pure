@@ -559,7 +559,7 @@ fn failed_staged_array_writes_restore_reusable_state_and_predecessor_values(#[ca
                 outcome: IoOutcome::Failed(ErrorKind::Other),
                 ..
             } => Some(*requested),
-            _ => None,
+            IoEvent::Resize { .. } | IoEvent::Synchronize { .. } | IoEvent::Write { .. } => None,
         })
         .collect();
     let expected = if writes == 0 {

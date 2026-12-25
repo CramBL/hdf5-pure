@@ -150,7 +150,7 @@ fn buffered_replacement_failure_keeps_landed_prefix_and_live_storage(
             {
                 Some(*offset)
             }
-            _ => None,
+            DiskOp::Write { .. } | DiskOp::SetLen(_) => None,
         })
         .unwrap();
     let failure_write = operations
@@ -547,16 +547,16 @@ fn a_reference_handle_reads_until_a_commit_could_have_moved_its_object() {
     b.write(&path).unwrap();
 
     let file = File::open_rw(&path).unwrap();
-    let mut by_ref = match file
+    let object = file
         .dataset("refs")
         .unwrap()
         .dereference()
         .unwrap()
-        .remove(0)
-    {
-        Object::Dataset(ds) => *ds,
-        other => panic!("expected a dataset, got {other:?}"),
+        .remove(0);
+    let Object::Dataset(ds) = object else {
+        panic!("expected a dataset, got {object:?}");
     };
+    let mut by_ref = *ds;
     assert_eq!(by_ref.read::<i32>().unwrap(), vec![0, 1]);
 
     // An in-place append rewrites the header where it stands, so the address
@@ -576,16 +576,16 @@ fn a_reference_handle_reads_until_a_commit_could_have_moved_its_object() {
 
     // And the recovery the error names: dereference again, against the file
     // the commit left.
-    let fresh = match file
+    let object = file
         .dataset("refs")
         .unwrap()
         .dereference()
         .unwrap()
-        .remove(0)
-    {
-        Object::Dataset(ds) => *ds,
-        other => panic!("expected a dataset, got {other:?}"),
+        .remove(0);
+    let Object::Dataset(ds) = object else {
+        panic!("expected a dataset, got {object:?}");
     };
+    let fresh = *ds;
     assert_eq!(fresh.read::<i32>().unwrap(), vec![0, 1, 2, 3]);
     file.close().unwrap();
 }
@@ -742,16 +742,16 @@ fn every_write_entry_point_declares_what_it_changes() {
         let refs_path = dir.path().join("File_close_refs.h5");
         b.write(&refs_path).unwrap();
         let refs = File::open_rw(&refs_path).unwrap();
-        let handle = match refs
+        let object = refs
             .dataset("refs")
             .unwrap()
             .dereference()
             .unwrap()
-            .remove(0)
-        {
-            Object::Dataset(ds) => *ds,
-            other => panic!("expected a dataset, got {other:?}"),
+            .remove(0);
+        let Object::Dataset(ds) = object else {
+            panic!("expected a dataset, got {object:?}");
         };
+        let handle = *ds;
         refs.close().unwrap();
         handle
     };
@@ -797,16 +797,16 @@ fn an_edit_that_moves_no_header_leaves_a_reference_handle_reading(
     b.write(&path).unwrap();
 
     let file = File::open_rw(&path).unwrap();
-    let by_ref = match file
+    let object = file
         .dataset("refs")
         .unwrap()
         .dereference()
         .unwrap()
-        .remove(0)
-    {
-        Object::Dataset(ds) => *ds,
-        other => panic!("expected a dataset, got {other:?}"),
+        .remove(0);
+    let Object::Dataset(ds) = object else {
+        panic!("expected a dataset, got {object:?}");
     };
+    let by_ref = *ds;
     assert_eq!(by_ref.read::<i32>().unwrap(), vec![0, 1], "before the edit");
     edit(&file);
     assert_eq!(by_ref.read::<i32>().unwrap(), expected);
@@ -2600,9 +2600,9 @@ fn members_of_a_dereferenced_group_have_no_path() {
 
     let file = File::open_rw(&path).unwrap();
     let mut objects = file.dataset("refs").unwrap().dereference().unwrap();
-    let group = match objects.remove(0) {
-        Object::Group(g) => g,
-        other => panic!("expected a group, got {other:?}"),
+    let object = objects.remove(0);
+    let Object::Group(group) = object else {
+        panic!("expected a group, got {object:?}");
     };
 
     // Writable root objects share these member names.
@@ -2686,9 +2686,11 @@ fn every_read_write_open_carries_the_fapl_sync_policy() {
         path
     };
     let props = || FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose);
-    let policy_of = |file: &File| match &file.inner.backend {
-        Backend::Edit(m) => m.read_with(WriteEngine::sync_policy),
-        _ => panic!("a read-write open must build an editing session"),
+    let policy_of = |file: &File| {
+        let Backend::Edit(m) = &file.inner.backend else {
+            panic!("a read-write open must build an editing session");
+        };
+        m.read_with(WriteEngine::sync_policy)
     };
 
     let opened = File::open_rw_with_options(fixture("open_rw.h5"), props()).unwrap();

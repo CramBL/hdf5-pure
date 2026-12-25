@@ -299,12 +299,11 @@ fn verify_mismatch_on_wrong_stored_hash() {
 
     let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("data").unwrap();
-    match ds.verify_provenance().unwrap() {
-        VerifyResult::Mismatch { stored, computed } => {
-            assert_eq!(stored, bogus);
-            assert_ne!(computed, bogus);
-            assert_eq!(computed.len(), 64);
-        }
-        other => panic!("expected Mismatch, got {other:?}"),
-    }
+    let result = ds.verify_provenance().unwrap();
+    let VerifyResult::Mismatch { stored, computed } = result else {
+        panic!("expected Mismatch, got {result:?}");
+    };
+    assert_eq!(stored, bogus);
+    assert_ne!(computed, bogus);
+    assert_eq!(computed.len(), 64);
 }

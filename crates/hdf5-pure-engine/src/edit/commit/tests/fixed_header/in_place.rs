@@ -207,7 +207,7 @@ fn option_a_single_sector_chunk_zero_rewrite_updates_attribute_with_one_write_ze
             IoEvent::Write {
                 offset, requested, ..
             } => Some((index, offset, requested)),
-            _ => None,
+            IoEvent::Resize { .. } | IoEvent::Synchronize { .. } => None,
         })
         .collect();
     assert_eq!(

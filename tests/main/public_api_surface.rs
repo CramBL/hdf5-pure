@@ -138,10 +138,10 @@ fn the_superblock_and_its_base_address_can_both_be_named() {
 /// variant and answer a question about it. Naming the type is what lets this be
 /// a function at all rather than an arm that can only format its binding.
 fn missing_message_id(e: &Error) -> Option<u16> {
-    match e {
-        Error::MissingMessage(t) => Some(t.to_u16()),
-        _ => None,
-    }
+    let Error::MissingMessage(t) = e else {
+        return None;
+    };
+    Some(t.to_u16())
 }
 
 #[test]

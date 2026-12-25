@@ -1619,13 +1619,11 @@ fn edit_session_reports_root_address_overflow_when_resolving_a_path() {
     )
     .map_err(Error::from)
     .unwrap_err();
-    match err {
-        Error::Format(FormatError::OffsetOverflow { offset, length }) => {
-            assert_eq!(offset, u64::MAX - 1);
-            assert_eq!(length, UB);
-        }
-        other => panic!("expected root-group address overflow, got {other:?}"),
-    }
+    let Error::Format(FormatError::OffsetOverflow { offset, length }) = err else {
+        panic!("expected root-group address overflow, got {err:?}");
+    };
+    assert_eq!(offset, u64::MAX - 1);
+    assert_eq!(length, UB);
 }
 
 #[test]

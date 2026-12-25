@@ -544,13 +544,12 @@ fn libhdf5_reads_combined_hard_link_overwrites_and_unchanged_object_and_region_r
         .unwrap()
         .read_raw::<ObjectReference1>()
         .unwrap();
-    match refs[1].dereference(&native).unwrap() {
-        ReferencedObject::Dataset(ds) => {
-            assert_eq!(ds.read_raw::<i32>().unwrap(), shared_final);
-            assert_eq!(ds.attr("from_a").unwrap().read_scalar::<i64>().unwrap(), 1);
-        }
-        other => panic!("expected dereferenced dataset, got {other:?}"),
-    }
+    let object = refs[1].dereference(&native).unwrap();
+    let ReferencedObject::Dataset(ds) = object else {
+        panic!("expected dereferenced dataset, got {object:?}");
+    };
+    assert_eq!(ds.read_raw::<i32>().unwrap(), shared_final);
+    assert_eq!(ds.attr("from_a").unwrap().read_scalar::<i64>().unwrap(), 1);
     let dim_list = native
         .dataset("dim_holder")
         .unwrap()
@@ -558,12 +557,11 @@ fn libhdf5_reads_combined_hard_link_overwrites_and_unchanged_object_and_region_r
         .unwrap()
         .read_raw::<VarLenArray<ObjectReference1>>()
         .unwrap();
-    match dim_list[0][0].dereference(&native).unwrap() {
-        ReferencedObject::Dataset(ds) => {
-            assert_eq!(ds.read_raw::<i32>().unwrap(), shared_final);
-        }
-        other => panic!("expected DIMENSION_LIST dataset, got {other:?}"),
-    }
+    let object = dim_list[0][0].dereference(&native).unwrap();
+    let ReferencedObject::Dataset(ds) = object else {
+        panic!("expected DIMENSION_LIST dataset, got {object:?}");
+    };
+    assert_eq!(ds.read_raw::<i32>().unwrap(), shared_final);
     native.close().unwrap();
 }
 

@@ -91,7 +91,7 @@ fn a_crashed_append_can_be_reopened_and_appended_to() {
         |p| {
             match support::appended_prefix_is_intact(p, WARMUP, hi) {
                 Verdict::Clean => {}
-                other => return other,
+                other @ (Verdict::Loud(_) | Verdict::Silent(_)) => return other,
             }
             let before = crate::reader::File::open(p)
                 .and_then(|f| f.dataset("d")?.read::<i32>())
@@ -229,7 +229,7 @@ fn warmed_base_with_a_persisted_hole(path: &Path) {
 fn inspect_reused_append_prefix(path: &Path, lo: i32, hi: i32) -> Verdict {
     match support::appended_prefix_is_intact(path, lo, hi) {
         Verdict::Clean => {}
-        other => return other,
+        other @ (Verdict::Loud(_) | Verdict::Silent(_)) => return other,
     }
     let ceiling = crate::reader::File::open(path).and_then(|f| f.dataset("ceiling")?.read::<i32>());
     match ceiling {

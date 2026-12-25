@@ -209,7 +209,12 @@ fn empty_page_creation_reserves_only_defined_index_storage(
     let address = match index {
         ChunkIndexLayout::FixedArray { address, .. } if !unlimited => address,
         ChunkIndexLayout::ExtensibleArray { address, .. } if unlimited => address,
-        index => panic!("unexpected chunk index: {index:?}"),
+        index @ (ChunkIndexLayout::BTreeV1 { .. }
+        | ChunkIndexLayout::SingleChunk { .. }
+        | ChunkIndexLayout::Implicit { .. }
+        | ChunkIndexLayout::FixedArray { .. }
+        | ChunkIndexLayout::ExtensibleArray { .. }
+        | ChunkIndexLayout::BTreeV2 { .. }) => panic!("unexpected chunk index: {index:?}"),
     };
     let has_index = unlimited && allocated;
     assert_eq!(address.is_some(), has_index);
@@ -315,7 +320,10 @@ fn staged_page_creation_preserves_values_and_complete_index_allocations(
     match creation {
         Creation::Fixed(0 | 1) => assert!(index.is_empty()),
         Creation::Fixed(_) | Creation::FixedSparse => assert_eq!(index.len(), 2),
-        _ => assert!(index.len() >= 2),
+        Creation::Extensible(_)
+        | Creation::Pending
+        | Creation::Rotated(_)
+        | Creation::Unallocated => assert!(index.len() >= 2),
     }
     if matches!(creation, Creation::Fixed(1_025) | Creation::Rotated(20_000)) {
         assert!(index.iter().any(|range| range.length() > page));
@@ -390,7 +398,7 @@ fn failed_page_creation_preserves_reusable_state_and_existing_values(
                 outcome: IoOutcome::Failed(ErrorKind::Other),
                 ..
             } => Some(*requested),
-            _ => None,
+            IoEvent::Resize { .. } | IoEvent::Synchronize { .. } | IoEvent::Write { .. } => None,
         })
         .collect();
     assert_eq!(failed, [requested]);

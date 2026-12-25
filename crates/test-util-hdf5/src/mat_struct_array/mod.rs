@@ -352,31 +352,29 @@ impl<'a> Observation<'a> {
         assert_eq!(attrs.len(), expected.len());
         for (name, value) in expected {
             let attr = &attrs[name];
-            match value {
-                AttrValue::AsciiString(value) => {
-                    assert_eq!(attr.datatype, ascii(value.len() as u32));
-                    assert!(attr.dataspace.dimensions().is_empty());
-                    assert_eq!(attr.raw_data, value.as_bytes());
-                }
-                AttrValue::VarLenAsciiCharArray(fields) => {
-                    assert_eq!(
-                        attr.datatype,
-                        Datatype::VariableLength(VariableLengthType::sequence(ascii(1)))
-                    );
-                    assert_eq!(attr.dataspace.dimensions(), [fields.len() as u64]);
-                }
-                AttrValue::I32(value) => {
-                    assert_eq!(
-                        attr.datatype,
-                        Datatype::FixedPoint(
-                            FixedPointType::new(4, DatatypeByteOrder::LittleEndian, true, 0, 32)
-                                .unwrap()
-                        )
-                    );
-                    assert!(attr.dataspace.dimensions().is_empty());
-                    assert_eq!(attr.raw_data, value.to_le_bytes());
-                }
-                other => panic!("unsupported expected attribute {other:?}"),
+            if let AttrValue::AsciiString(value) = value {
+                assert_eq!(attr.datatype, ascii(value.len() as u32));
+                assert!(attr.dataspace.dimensions().is_empty());
+                assert_eq!(attr.raw_data, value.as_bytes());
+            } else if let AttrValue::VarLenAsciiCharArray(fields) = value {
+                assert_eq!(
+                    attr.datatype,
+                    Datatype::VariableLength(VariableLengthType::sequence(ascii(1)))
+                );
+                assert_eq!(attr.dataspace.dimensions(), [fields.len() as u64]);
+            } else {
+                let AttrValue::I32(value) = value else {
+                    panic!("unsupported expected attribute {value:?}");
+                };
+                assert_eq!(
+                    attr.datatype,
+                    Datatype::FixedPoint(
+                        FixedPointType::new(4, DatatypeByteOrder::LittleEndian, true, 0, 32)
+                            .unwrap()
+                    )
+                );
+                assert!(attr.dataspace.dimensions().is_empty());
+                assert_eq!(attr.raw_data, value.to_le_bytes());
             }
         }
     }

@@ -140,16 +140,15 @@ fn contiguous_fixed_dataset() {
     let f = File::open(&p).unwrap();
     let ds = open(&f, "d");
 
-    match ds.layout().unwrap() {
-        Layout::Contiguous { storage, size } => {
-            assert_eq!(size, 12 * 4, "12 i32 elements");
-            assert!(
-                matches!(storage, ContiguousStorage::Allocated(a) if a.get() != 0),
-                "allocated address"
-            );
-        }
-        other => panic!("expected contiguous, got {other:?}"),
-    }
+    let layout = ds.layout().unwrap();
+    let Layout::Contiguous { storage, size } = layout else {
+        panic!("expected contiguous, got {layout:?}");
+    };
+    assert_eq!(size, 12 * 4, "12 i32 elements");
+    assert!(
+        matches!(storage, ContiguousStorage::Allocated(a) if a.get() != 0),
+        "allocated address"
+    );
     assert!(!ds.is_chunked());
     assert_eq!(ds.chunk_index().unwrap(), None);
     let error = ds.chunks().unwrap_err();

@@ -108,7 +108,11 @@ impl AppendMethod {
     fn run(self, target: Dataset) -> i32 {
         let count = match self {
             Self::BorrowedAutomatic | Self::OwnedAutomatic => 4,
-            _ => 3,
+            Self::BorrowedManual
+            | Self::BorrowedTerminal
+            | Self::Immediate
+            | Self::OwnedManual
+            | Self::OwnedTerminal => 3,
         };
         self.write(target, &(0..count).collect::<Vec<_>>());
         count
@@ -290,7 +294,7 @@ impl Fixture {
     fn write(self, path: &Path, filtered: bool, paged: bool) -> (usize, [u8; 5]) {
         let parameters = match self {
             Self::NativeCustom => [24, 8, 2, 8, 8],
-            _ => [32, 4, 4, 16, 10],
+            Self::NativeDefault | Self::Pure(_) => [32, 4, 4, 16, 10],
         };
         match self {
             Self::NativeDefault | Self::NativeCustom => (

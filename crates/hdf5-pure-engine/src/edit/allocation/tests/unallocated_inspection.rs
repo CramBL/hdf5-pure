@@ -166,7 +166,12 @@ impl EmptyAppendOperation {
                             [7_i32.to_le_bytes(), 9_i32.to_le_bytes()].concat()
                         );
                     }
-                    _ => {}
+                    Self::BorrowedDrop
+                    | Self::Immediate
+                    | Self::OwnedDrop
+                    | Self::OwnedFinish
+                    | Self::OwnedFlush
+                    | Self::OwnedPending => {}
                 }
             }
             Self::OwnedDrop | Self::OwnedFinish | Self::OwnedFlush | Self::OwnedPending => {
@@ -185,7 +190,12 @@ impl EmptyAppendOperation {
                             [7_i32.to_le_bytes(), 9_i32.to_le_bytes()].concat()
                         );
                     }
-                    _ => {}
+                    Self::BorrowedDrop
+                    | Self::BorrowedFinish
+                    | Self::BorrowedFlush
+                    | Self::BorrowedPending
+                    | Self::Immediate
+                    | Self::OwnedDrop => {}
                 }
             }
         }

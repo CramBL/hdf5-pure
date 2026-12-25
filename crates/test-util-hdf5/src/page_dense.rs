@@ -43,7 +43,7 @@ impl Contents {
         match self {
             Self::Huge => 70_000,
             Self::Mixed if index.is_multiple_of(2) => 70_000,
-            _ => 48,
+            Self::Empty | Self::Managed | Self::Mixed | Self::Promote | Self::Revert => 48,
         }
     }
 
@@ -52,7 +52,7 @@ impl Contents {
         match self {
             Self::Empty => 9,
             Self::Revert => 4,
-            _ => 0,
+            Self::Huge | Self::Managed | Self::Mixed | Self::Promote => 0,
         }
     }
 
@@ -62,7 +62,7 @@ impl Contents {
     pub fn end(self) -> usize {
         match self {
             Self::Empty | Self::Promote | Self::Revert => 9,
-            _ => 10,
+            Self::Huge | Self::Managed | Self::Mixed => 10,
         }
     }
 }

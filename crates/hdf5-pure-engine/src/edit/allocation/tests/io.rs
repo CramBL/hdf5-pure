@@ -405,7 +405,11 @@ impl FileImage for BoundaryImage {
                 self.inner.write_at(offset, bytes)?;
                 return Err(injected());
             }
-            other => self.failure = other,
+            other @ (Failure::AllocationDrain
+            | Failure::ContentSync
+            | Failure::None
+            | Failure::PublicationSync
+            | Failure::RollbackTruncate) => self.failure = other,
         }
         self.inner.write_at(offset, bytes)?;
         self.published = true;

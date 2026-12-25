@@ -191,7 +191,7 @@ impl Action {
             Self::Borrowed(Flush::Automatic) | Self::Immediate | Self::Owned(Flush::Automatic) => {
                 CHUNK
             }
-            _ => 17,
+            Self::Borrowed(_) | Self::Owned(_) => 17,
         }
     }
 
@@ -471,7 +471,9 @@ impl Fault {
             Self::Content(WriteFault::After) | Self::Ownership(FailurePoint::After) => *requested,
             Self::Content(WriteFault::Before) | Self::Ownership(FailurePoint::Before) => 0,
             Self::Content(WriteFault::Partial) => requested / 2,
-            _ => panic!("a synchronization has no write prefix"),
+            Self::ContentSync(_) | Self::FinalSync(_) | Self::OwnershipSync(_) => {
+                panic!("a synchronization has no write prefix")
+            }
         }
     }
 }
@@ -481,13 +483,13 @@ fn open(path: &Path, policy: SyncPolicy) -> File {
 }
 
 fn assert_io(error: Error, synchronization: bool) {
-    let error = match error {
-        Error::Io(error) => error,
-        Error::CommitInterrupted { source } => match *source {
-            Error::Io(error) => error,
-            other => panic!("expected injected I/O inside CommitInterrupted, got {other:?}"),
-        },
-        other => panic!("expected injected I/O, got {other:?}"),
+    let cause = if let Error::CommitInterrupted { source } = error {
+        *source
+    } else {
+        error
+    };
+    let Error::Io(error) = cause else {
+        panic!("expected injected I/O, got {cause:?}");
     };
     assert_eq!(error.kind(), ErrorKind::Other);
     assert_eq!(

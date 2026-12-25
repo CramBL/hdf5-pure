@@ -1094,7 +1094,7 @@ fn data_barrier_prefix_op_end(pending: &[PendingOp<'_>]) -> usize {
         .rev()
         .find_map(|(index, entry)| match entry.operation {
             DiskOp::SetLen(length) if max_write_end_after[index] > *length => Some(index + 1),
-            _ => None,
+            DiskOp::Write { .. } | DiskOp::SetLen(_) => None,
         })
         .unwrap_or(0)
 }
