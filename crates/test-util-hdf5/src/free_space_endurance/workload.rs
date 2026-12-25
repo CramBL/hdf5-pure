@@ -435,7 +435,7 @@ impl GroupSpec {
     }
 
     fn attribute_count(&self) -> usize {
-        if self.pattern % 4 == 0 {
+        if self.pattern.is_multiple_of(4) {
             12
         } else {
             2 + self.pattern % 4

@@ -887,7 +887,7 @@ fn fletcher32_compute(data: &[u8]) -> u32 {
         sum2 = (sum2 & 0xffff) + (sum2 >> 16);
     }
 
-    if data.len() % 2 != 0 {
+    if !data.len().is_multiple_of(2) {
         sum1 += u32::from(data[offset]) << 8;
         sum2 += sum1;
         sum1 = (sum1 & 0xffff) + (sum1 >> 16);

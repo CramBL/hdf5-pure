@@ -135,7 +135,7 @@ fn append_member_name(bytes: &mut Vec<u8>, version: u8, name: &[u8]) {
     bytes.extend_from_slice(name);
     bytes.push(0);
     if version <= Version::Two.get() {
-        while (bytes.len() - start) % MEMBER_NAME_ALIGNMENT != 0 {
+        while !(bytes.len() - start).is_multiple_of(MEMBER_NAME_ALIGNMENT) {
             bytes.push(0);
         }
     }

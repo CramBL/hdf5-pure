@@ -52,7 +52,7 @@ impl PageLayout {
         base: &ManagerProjection,
         controls: bool,
     ) -> Result<Option<Self>, FormatError> {
-        if end.is_none() && start.get() % page.get() != 0 {
+        if end.is_none() && !start.get().is_multiple_of(page.get()) {
             return Err(FormatError::Internal(
                 "an appended PAGE reservation is not aligned".into(),
             ));
@@ -416,7 +416,7 @@ fn padding_chunks(
         }
         let remaining = distance(cursor, allocation.end())?;
         let partial = page.get() - cursor.get() % page.get();
-        let segment = if cursor.get() % page.get() != 0 {
+        let segment = if !cursor.get().is_multiple_of(page.get()) {
             remaining.min(partial)
         } else if page.get() <= maximum {
             let whole = maximum / page.get() * page.get();

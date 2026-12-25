@@ -1274,7 +1274,7 @@ impl WriteEngine {
             ));
         }
         let bytes = builder.raw();
-        if bytes.len() as u64 % row_bytes != 0 {
+        if !(bytes.len() as u64).is_multiple_of(row_bytes) {
             return Err(Error::AppendUnsupported(
                 "appended byte length is not a whole number of rows of the staged dataset",
             ));
@@ -2197,7 +2197,7 @@ impl<'a> AppendHeaderInspection<'a> {
         let current_dim0 = self.current_dim0();
         let chunk_elems = self.spatial[0];
         let n_full = (current_dim0 / chunk_elems).to_usize()?;
-        let has_partial = current_dim0 % chunk_elems != 0;
+        let has_partial = !current_dim0.is_multiple_of(chunk_elems);
 
         let mut kept_chunks = Vec::with_capacity(n_full);
         for ci in grid_order.iter().take(n_full) {
@@ -2219,7 +2219,7 @@ impl<'a> AppendHeaderInspection<'a> {
 
     /// Rejects a partly filled last chunk under a version 1 B-tree index.
     pub(super) fn require_partial_tail_index(&self) -> Result<(), Error> {
-        if self.uses_v1_btree() && self.current_dim0() % self.chunk_elems() != 0 {
+        if self.uses_v1_btree() && !self.current_dim0().is_multiple_of(self.chunk_elems()) {
             return Err(Error::AppendUnsupported(
                 "append to a partly filled last chunk requires a single-chunk, Fixed Array, or \
                  Extensible Array index",
@@ -2233,7 +2233,7 @@ impl<'a> AppendHeaderInspection<'a> {
         current_dim: u64,
         options: AppendOptions,
     ) -> Result<(), Error> {
-        let has_partial = current_dim % self.spatial[0] != 0;
+        let has_partial = !current_dim.is_multiple_of(self.spatial[0]);
         if has_partial
             && !self.flags.partial_edge_chunks_stored_unfiltered()
             && options.lossy_tail_reencoding() == LossyTailReencoding::Reject

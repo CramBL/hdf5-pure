@@ -234,7 +234,7 @@ fn run_churn_inner(
             }
         } else if lifecycle == Lifecycle::ReopenFrequently
             && first_delete_after.is_none()
-            && epochs_written % INITIAL_REOPEN_INTERVAL == 0
+            && epochs_written.is_multiple_of(INITIAL_REOPEN_INTERVAL)
         {
             reopen_session(
                 &path,

@@ -551,7 +551,7 @@ pub(super) struct EpochSpec {
 
 impl EpochSpec {
     pub(super) fn new(sequence: usize) -> Self {
-        let len = if sequence % 2 == 0 {
+        let len = if sequence.is_multiple_of(2) {
             CHUNK * WHOLE_CHUNKS
         } else {
             CHUNK * WHOLE_CHUNKS + 137

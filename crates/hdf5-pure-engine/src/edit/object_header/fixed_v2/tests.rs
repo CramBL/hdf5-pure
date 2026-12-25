@@ -1225,7 +1225,7 @@ fn length_width_two_split_preserves_trailing_layout_and_dataspace_with_headroom(
     let terminal_slice = &switch_plan.continuation_bytes[terminal_range];
     assert!(terminal_slice.len() >= trailing.record_len as usize);
     assert!(
-        8 + terminal_slice.len() as u64 + 3 * PHYSICAL_SECTOR_SIZE <= u64::from(u16::MAX),
+        u16::try_from(8 + terminal_slice.len() as u64 + 3 * PHYSICAL_SECTOR_SIZE).is_ok(),
         "terminal chunk len {} leaves insufficient NIL headroom",
         terminal_slice.len()
     );

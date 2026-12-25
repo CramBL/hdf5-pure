@@ -2430,7 +2430,7 @@ impl WriteEngine {
             target.require_chunked_storage()?;
         }
         let new_dim = grown_dim.unwrap_or(committed_dim0);
-        if new_dim % inspection.chunk_elems() != 0 && inspection.padding_is_unknown() {
+        if !new_dim.is_multiple_of(inspection.chunk_elems()) && inspection.padding_is_unknown() {
             return Err(FormatError::UnreadableFillValue.into());
         }
 

@@ -129,7 +129,7 @@ impl Extent {
         let head = length.min(page_size - self.start().get() % page_size);
         ByteLength::new(if size < ByteLength::new(page_size) {
             head.max((length - head).min(page_size))
-        } else if self.start().get() % page_size == 0 {
+        } else if self.start().get().is_multiple_of(page_size) {
             length
         } else {
             length - head

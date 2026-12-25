@@ -42,7 +42,7 @@ impl Contents {
     pub fn length(self, index: usize) -> usize {
         match self {
             Self::Huge => 70_000,
-            Self::Mixed if index % 2 == 0 => 70_000,
+            Self::Mixed if index.is_multiple_of(2) => 70_000,
             _ => 48,
         }
     }

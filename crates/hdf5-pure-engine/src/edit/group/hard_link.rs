@@ -337,7 +337,7 @@ mod tests {
                 Self::Ascii => "x".repeat(byte_len),
                 Self::Utf8 => {
                     let mut name = "é".repeat(byte_len / "é".len());
-                    if byte_len % "é".len() != 0 {
+                    if !byte_len.is_multiple_of("é".len()) {
                         name.push('x');
                     }
                     name

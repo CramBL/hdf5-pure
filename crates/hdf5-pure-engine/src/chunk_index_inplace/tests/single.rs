@@ -69,7 +69,7 @@ fn unallocated_finite_chunks_are_bounded_before_materialization(
     let before = store.data.clone();
     let address = dataset_address(&store);
     let result = edit::locate_dataset_state(&store, address);
-    if supported && u64::from(elements) <= isize::MAX as u64 {
+    if supported && isize::try_from(elements).is_ok() {
         let state = result.unwrap();
         assert_eq!(
             state.index.chunk_bytes().to_u64(),

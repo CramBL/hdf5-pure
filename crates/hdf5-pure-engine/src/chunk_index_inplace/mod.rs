@@ -2225,7 +2225,7 @@ pub(crate) fn plan_ea_append<F: Store>(
     loc.check_append_metadata(file, n_full, new_num_chunks)?;
     let stats = loc.planned_allocation_stats(file, n_full, new_num_chunks)?;
     let fields = AppendFields::new(file.widths(), new_dim, stats)?;
-    let has_partial = current_dim % chunk_elems != 0;
+    let has_partial = !current_dim.is_multiple_of(chunk_elems);
 
     // `ChunkEncoding::decodable_by` selects bytes readable at both the old and new extents.
     // The index record and its checksum are published together by `Store::publish_checksummed`.

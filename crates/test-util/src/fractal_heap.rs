@@ -106,7 +106,7 @@ impl Header {
         header.extend_from_slice(&self.heap_id_len.to_le_bytes());
         // "Fractal Heap", format specification version 4.0, defines a two-byte pipeline length.
         assert!(
-            self.filter_pipeline.len() <= usize::from(u16::MAX),
+            u16::try_from(self.filter_pipeline.len()).is_ok(),
             "fixture pipeline fits u16"
         );
         #[expect(
