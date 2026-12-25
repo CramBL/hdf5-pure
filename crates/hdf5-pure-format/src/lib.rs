@@ -18,7 +18,6 @@
     clippy::cast_possible_wrap,
     clippy::cast_sign_loss,
     clippy::derive_partial_eq_without_eq,
-    clippy::doc_markdown,
     clippy::get_unwrap,
     clippy::items_after_statements,
     clippy::iter_over_hash_type,

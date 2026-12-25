@@ -180,6 +180,9 @@ rc_mutex = "warn"
 same_name_method = "warn"
 use_self = "warn"
 
+# Documentation.
+doc_markdown = "warn"
+
 # Expressions.
 collapsible_if = "warn"
 debug_assert_with_mut_call = "warn"
@@ -303,8 +306,6 @@ must_use_candidate = "allow"
 return_self_not_must_use = "allow"
 
 # Documentation.
-# TODO: doc comments with an identifier outside backticks.
-doc_markdown = "allow"
 # TODO: functions without an Errors section.
 missing_errors_doc = "allow"
 # TODO: functions without a Panics section.

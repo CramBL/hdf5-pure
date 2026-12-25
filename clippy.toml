@@ -5,6 +5,9 @@ disallowed-methods = [
     { path = "std::env::current_exe", reason = "Use explicit CARGO_BIN_EXE helper binaries for test subprocesses" },
 ]
 
+# Proper names written without backticks, in addition to the default list.
+doc-valid-idents = ["..", "MacPorts", "MathWorks", "RustyStack"]
+
 allow-dbg-in-tests = true
 allow-expect-in-tests = true
 allow-indexing-slicing-in-tests = true

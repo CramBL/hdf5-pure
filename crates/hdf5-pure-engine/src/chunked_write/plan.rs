@@ -66,9 +66,9 @@ pub(super) const DEFAULT_WIDTHS: FormatWidths = FormatWidths {
 pub(crate) struct ChunkedDataResult {
     /// Encoded chunk payloads followed by their index bytes.
     pub data_bytes: Vec<u8>,
-    /// The DataLayout v4 message bytes.
+    /// The `DataLayout` v4 message bytes.
     pub layout_message: Vec<u8>,
-    /// The FilterPipeline message bytes, if any.
+    /// The `FilterPipeline` message bytes, if any.
     pub pipeline_message: Option<Vec<u8>>,
 }
 
