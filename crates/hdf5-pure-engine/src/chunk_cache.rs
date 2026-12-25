@@ -764,6 +764,10 @@ impl<L: CacheLock<CacheInner>> ChunkCache<L> {
     /// # Panics
     ///
     /// Panics if [`CacheLock::lock`] returns an error.
+    #[expect(
+        clippy::expect_used,
+        reason = "no method locks the cache while it holds a guard"
+    )]
     fn lock(&self) -> L::Guard<'_> {
         // No method of the cache locks it while holding a guard, and the closure that
         // `with_decompressed` runs under its guard only copies bytes out, so the lock is free here.

@@ -83,10 +83,7 @@ impl OverwritePayloads {
         reason = "`take` consumes the ID, so its payload is taken once"
     )]
     pub(in crate::edit) fn take(&mut self, id: OverwriteId) -> OverwriteBytes {
-        let (_, values) = self
-            .writes
-            .get_mut(id.index)
-            .expect("a prepared overwrite belongs to its staged set");
+        let (_, values) = &mut self.writes[id.index];
         let (raw, staging) = values.take_payload();
         OverwriteBytes::new(raw, staging)
     }
@@ -302,11 +299,7 @@ impl AppendPayloads {
     }
 
     fn take_raw(&mut self, id: AppendId) -> Vec<u8> {
-        let builder = self
-            .appends
-            .get_mut(id.index)
-            .expect("a prepared append belongs to its staged set");
-        core::mem::take(builder.raw_mut())
+        core::mem::take(self.appends[id.index].raw_mut())
     }
 
     fn take_concatenated(&mut self, ids: &[AppendId]) -> Vec<u8> {
@@ -929,7 +922,7 @@ impl WriteEngine {
 
         let mut planned_existing_groups = Vec::with_capacity(existing_groups.len());
         let mut scratch_pad_clears = Vec::new();
-        while let Some(&next_addr) = existing_groups
+        while let Some((next_addr, mut group_ops)) = existing_groups
             .iter()
             .min_by_key(|&(&addr, ops)| {
                 (
@@ -938,11 +931,9 @@ impl WriteEngine {
                     Reverse(addr),
                 )
             })
-            .map(|(addr, _)| addr)
+            .map(|(&addr, _)| addr)
+            .and_then(|addr| existing_groups.remove_entry(&addr))
         {
-            let mut group_ops = existing_groups
-                .remove(&next_addr)
-                .expect("selected existing group is present");
             relocation_state.planned_objects.insert(next_addr);
             modified_existing_paths.extend(group_ops.paths.iter().cloned());
             let chunks = match group_ops.cached_chunks.take() {

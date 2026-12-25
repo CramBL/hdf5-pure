@@ -17,6 +17,7 @@ impl DatasetBuilder {
     /// The writer copies elements in row-major (C) order. For nonstandard layouts, it first
     /// copies the input into a temporary row-major array.
     #[expect(
+        clippy::expect_used,
         clippy::missing_panics_doc,
         reason = "an array in standard layout is contiguous"
     )]

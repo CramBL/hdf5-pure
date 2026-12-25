@@ -165,10 +165,11 @@ impl Located {
                             continue;
                         }
                         let address = self.super_block_addr(file, sblk_j)?;
-                        let offset = self.dblk_ptr_off(
-                            Some(address),
-                            &position,
+                        let offset = super::sb_dblk_slot_off(
                             usize::from(self.offset_width.get()),
+                            address,
+                            dblk_local,
+                            position.super_block(self.creation.bit_geometry().page_nelmts()),
                             self.creation.bit_geometry().block_offset_width(),
                         );
                         let address = file.read_addr_at(offset)?;

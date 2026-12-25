@@ -3653,6 +3653,7 @@ impl Group {
     /// Returns [`Error::Format`] if this group's links or a member's object header cannot be
     /// parsed.
     #[expect(
+        clippy::expect_used,
         clippy::missing_panics_doc,
         reason = "only a group with a path reports staged members, and a staged name is one path component"
     )]
@@ -3823,6 +3824,7 @@ impl Group {
     /// Returns [`Error::Format`] if this group's links or a member's object header cannot be
     /// parsed.
     #[expect(
+        clippy::expect_used,
         clippy::missing_panics_doc,
         reason = "only a group with a path reports staged members, and a staged name is one path component"
     )]

@@ -643,6 +643,10 @@ impl ObjectHeaderField {
         PhysicalAddress::new(self.chunk.start().get() + u64::from(self.field_offset))
     }
 
+    #[expect(
+        clippy::expect_used,
+        reason = "`new` accepts only a checked range inside the chunk"
+    )]
     fn field_range(&self) -> FileRange {
         FileRange::new(self.field_start(), u64::from(self.field_len))
             .expect("ObjectHeaderField::new checked field_range lies within chunk")
@@ -1225,17 +1229,22 @@ impl Located {
 
         // Resolve the owning super block (if any) and the data-block pointer,
         // returning None if either is unallocated.
-        let sblk_addr = match region.parent {
-            Parent::Super { sblk_j, .. } => {
-                let a = self.super_block_addr(file, sblk_j)?;
-                if a.is_undefined(file.widths().offsets) {
+        let dblk_ptr_off = match region.parent {
+            Parent::Super { sblk_j, dblk_local } => {
+                let sblk_addr = self.super_block_addr(file, sblk_j)?;
+                if sblk_addr.is_undefined(file.widths().offsets) {
                     return Ok(None);
                 }
-                Some(a)
+                sb_dblk_slot_off(
+                    os,
+                    sblk_addr,
+                    dblk_local,
+                    region.super_block(page_nelmts),
+                    blk_off,
+                )
             }
-            Parent::IndexDirect { .. } => None,
+            Parent::IndexDirect { ordinal } => self.direct_dblk_ptr_off(ordinal, os),
         };
-        let dblk_ptr_off = self.dblk_ptr_off(sblk_addr, &region, os, blk_off);
         let dblk_addr = file.read_addr_at(dblk_ptr_off)?;
         if dblk_addr.is_undefined(file.widths().offsets) {
             return Ok(None);
@@ -1256,34 +1265,13 @@ impl Located {
         Ok(Some(off))
     }
 
-    /// File offset of the data-block-pointer slot for `region` (either a direct
-    /// pointer in the index block or a pointer inside the resolved super block).
-    fn dblk_ptr_off(
-        &self,
-        sblk_addr: Option<RelativeAddress>,
-        region: &DataBlockLoc,
-        os: usize,
-        blk_off: BlockOffsetWidth,
-    ) -> u64 {
-        match region.parent {
-            Parent::IndexDirect { ordinal } => {
-                let ib_prefix = (4 + 1 + 1 + os) as u64;
-                self.index_block_addr.get()
-                    + ib_prefix
-                    + self.idx_blk_elmts * u64::from(self.ea_elem_size)
-                    + (ordinal * os) as u64
-            }
-            Parent::Super { dblk_local, .. } => {
-                let sblk_addr = sblk_addr.expect("super-block address resolved for a Super parent");
-                sb_dblk_slot_off(
-                    os,
-                    sblk_addr,
-                    dblk_local,
-                    region.super_block(self.creation.bit_geometry().page_nelmts()),
-                    blk_off,
-                )
-            }
-        }
+    /// Returns the file offset of the direct data-block pointer at `ordinal` in the index block.
+    fn direct_dblk_ptr_off(&self, ordinal: usize, os: usize) -> u64 {
+        let ib_prefix = (4 + 1 + 1 + os) as u64;
+        self.index_block_addr.get()
+            + ib_prefix
+            + self.idx_blk_elmts * u64::from(self.ea_elem_size)
+            + (ordinal * os) as u64
     }
 
     /// Read element `e`, or `None` if its slot is not allocated / is undefined.
@@ -1355,18 +1343,21 @@ impl Located {
         let block_offset_rel = region.db_start - idx;
 
         // Ensure the owning super block exists (idempotent) for a Super parent.
-        let sblk_addr = match region.parent {
-            Parent::Super { sblk_j, .. } => {
-                Some(self.ensure_super_block(file, sblk_j, block_bytes)?)
+        let (super_block, dblk_ptr_off) = match region.parent {
+            Parent::Super { sblk_j, dblk_local } => {
+                let sblk_addr = self.ensure_super_block(file, sblk_j, block_bytes)?;
+                (
+                    Some((sblk_addr, dblk_local)),
+                    sb_dblk_slot_off(os, sblk_addr, dblk_local, sb_geom, blk_off),
+                )
             }
-            Parent::IndexDirect { .. } => None,
+            Parent::IndexDirect { ordinal } => (None, self.direct_dblk_ptr_off(ordinal, os)),
         };
 
         // Resolve the data-block address, allocating a fresh block when the
         // parent pointer is undefined (first touch of the block). Keying on the
         // pointer being undefined -- rather than on `slot == 0` -- makes an
         // in-place element update reuse the existing block instead of leaking it.
-        let dblk_ptr_off = self.dblk_ptr_off(sblk_addr, &region, os, blk_off);
         let existing = file.read_addr_at(dblk_ptr_off)?;
         let dblk_addr = if existing.is_undefined(file.widths().offsets) {
             let new_addr = self.alloc_undef_data_block(file, block_offset_rel, block_bytes)?;
@@ -1377,17 +1368,17 @@ impl Located {
             let allocation = publication.confirm(new_addr)?;
             let range = file.allocation_publication().require(&allocation)?;
             let new_addr = file.address_map().to_stored(range.start())?;
-            match region.parent {
-                Parent::IndexDirect { .. } => {
+            match super_block {
+                None => {
                     self.publish_index_block(
                         file,
                         dblk_ptr_off,
                         &self.address_bytes(new_addr)?[..os],
                     )?;
                 }
-                Parent::Super { .. } => self.publish_super_block(
+                Some((sblk_addr, _)) => self.publish_super_block(
                     file,
-                    sblk_addr.unwrap(),
+                    sblk_addr,
                     sb_geom,
                     blk_off,
                     dblk_ptr_off,
@@ -1421,14 +1412,17 @@ impl Located {
             file.publish_checksummed(page_off, page_cks_off, elem_off, &buf[..n])?;
 
             if slot_in_page == 0 {
+                let Some((sblk_addr, dblk_local)) = super_block else {
+                    return Err(FormatError::Internal(
+                        "a paged data block has no secondary block".into(),
+                    )
+                    .into());
+                };
                 file.sync()?;
-                let sblk_addr = sblk_addr.unwrap();
                 let npages = dblk_nelmts / page_nelmts;
-                if let Parent::Super { dblk_local, .. } = region.parent {
-                    let global_page = dblk_local as u64 * npages + page;
-                    let (byte, set) = sb_page_bit(file, sblk_addr, blk_off, global_page)?;
-                    self.publish_super_block(file, sblk_addr, sb_geom, blk_off, byte, &[set])?;
-                }
+                let global_page = dblk_local as u64 * npages + page;
+                let (byte, set) = sb_page_bit(file, sblk_addr, blk_off, global_page)?;
+                self.publish_super_block(file, sblk_addr, sb_geom, blk_off, byte, &[set])?;
             }
         }
         Ok(())
@@ -1719,30 +1713,32 @@ impl Located {
         let mut element = first_chunk.max(self.idx_blk_elmts);
         while element < num_chunks {
             let region = locate_data_block(&self.geom, self.idx_blk_elmts, element)?;
-            let secondary = match region.parent {
-                Parent::IndexDirect { .. } => None,
-                Parent::Super { sblk_j, .. } => {
-                    let addr = self.super_block_addr(file, sblk_j)?;
-                    if addr.is_undefined(self.offset_width) && last_new_secondary != Some(sblk_j) {
-                        self.add_super_block(
-                            &mut stats,
-                            region.super_block(self.creation.bit_geometry().page_nelmts()),
-                        )?;
-                        last_new_secondary = Some(sblk_j);
+            let os = usize::from(self.offset_width.get());
+            let dblk_ptr_off = match region.parent {
+                Parent::IndexDirect { ordinal } => Some(self.direct_dblk_ptr_off(ordinal, os)),
+                Parent::Super { sblk_j, dblk_local } => {
+                    let sblk_addr = self.super_block_addr(file, sblk_j)?;
+                    let sb_geom = region.super_block(self.creation.bit_geometry().page_nelmts());
+                    if sblk_addr.is_undefined(self.offset_width) {
+                        if last_new_secondary != Some(sblk_j) {
+                            self.add_super_block(&mut stats, sb_geom)?;
+                            last_new_secondary = Some(sblk_j);
+                        }
+                        None
+                    } else {
+                        Some(sb_dblk_slot_off(
+                            os,
+                            sblk_addr,
+                            dblk_local,
+                            sb_geom,
+                            self.creation.bit_geometry().block_offset_width(),
+                        ))
                     }
-                    Some(addr)
                 }
             };
-            let missing = if secondary.is_some_and(|addr| addr.is_undefined(self.offset_width)) {
-                true
-            } else {
-                file.read_addr_at(self.dblk_ptr_off(
-                    secondary,
-                    &region,
-                    usize::from(self.offset_width.get()),
-                    self.creation.bit_geometry().block_offset_width(),
-                ))?
-                .is_undefined(self.offset_width)
+            let missing = match dblk_ptr_off {
+                Some(offset) => file.read_addr_at(offset)?.is_undefined(self.offset_width),
+                None => true,
             };
             if missing {
                 self.add_data_blocks(&mut stats, region.dblk_nelmts, 1)?;

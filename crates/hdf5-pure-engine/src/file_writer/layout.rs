@@ -370,21 +370,10 @@ impl PagedCollections {
             large,
         } = sections;
         let start = align(*cursor, *page)?;
-        if start > *cursor {
-            // The comparison orders the endpoints of this padding.
-            metadata.push(FreeSection {
-                addr: *cursor,
-                size: start.checked_distance_from(*cursor).unwrap(),
-            });
-        }
+        metadata.extend(section_between(*cursor, start));
         let end = start.checked_add(length.get())?;
         *cursor = align(end, *page)?;
-        if *cursor > end {
-            // Alignment advances the end, so the padding length is positive.
-            let section = FreeSection {
-                addr: end,
-                size: cursor.checked_distance_from(end).unwrap(),
-            };
+        if let Some(section) = section_between(end, *cursor) {
             if length >= ByteLength::new(page.get()) {
                 large.push(section);
             } else {
@@ -561,12 +550,8 @@ impl<T> PagedLayout<T> {
         let small_end = raw_start.checked_add(small_total.get())?;
         let mut small_cursor = raw_start;
         let mut cursor = align(small_end, page)?;
-        if !small_total.is_zero() && cursor > small_end {
-            // Alignment advances the nonempty raw region past its end.
-            raw_sections.push(FreeSection {
-                addr: small_end,
-                size: cursor.checked_distance_from(small_end).unwrap(),
-            });
+        if !small_total.is_zero() {
+            raw_sections.extend(section_between(small_end, cursor));
         }
         let mut data = Vec::with_capacity(measurements.len());
         let mut array_placements = arrays.iter().peekable();
@@ -582,13 +567,7 @@ impl<T> PagedLayout<T> {
                 let start = align(cursor, page)?;
                 let end = start.checked_add(length.get())?;
                 cursor = align(end, page)?;
-                if cursor > end {
-                    // The aligned cursor follows this large allocation.
-                    large_sections.push(FreeSection {
-                        addr: end,
-                        size: cursor.checked_distance_from(end).unwrap(),
-                    });
-                }
+                large_sections.extend(section_between(end, cursor));
                 Some(Allocation {
                     address: start,
                     length,
@@ -896,14 +875,7 @@ impl MetadataArena {
         self.cursor = end;
         if length >= ByteLength::new(self.page.get()) {
             self.cursor = align(end, self.page)?;
-            if self.cursor > end {
-                self.large.push(FreeSection {
-                    addr: end,
-                    size: self.cursor.checked_distance_from(end).ok_or_else(|| {
-                        FormatError::Internal("PAGE padding ends before its allocation".into())
-                    })?,
-                });
-            }
+            self.large.extend(section_between(end, self.cursor));
         }
         Ok(Allocation { address, length })
     }
@@ -1113,6 +1085,13 @@ fn checked_count(count: u64, additional: u64) -> Result<u64, FormatError> {
             offset: count,
             length: additional,
         })
+}
+
+fn section_between(start: RelativeAddress, end: RelativeAddress) -> Option<FreeSection> {
+    Some(FreeSection {
+        addr: start,
+        size: end.checked_distance_from(start).filter(|&size| size > 0)?,
+    })
 }
 
 fn align(offset: RelativeAddress, page: FileSpacePageSize) -> Result<RelativeAddress, FormatError> {

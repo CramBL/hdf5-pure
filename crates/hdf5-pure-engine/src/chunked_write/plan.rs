@@ -317,6 +317,10 @@ impl<'a> ChunkedLayout<'a> {
     }
 
     /// Returns a [`write::DataLayout`] borrowing this layout's chunk dimensions.
+    #[expect(
+        clippy::expect_used,
+        reason = "`new` built the same layout from these fields"
+    )]
     pub(crate) fn as_prepared(&self) -> write::DataLayout<'_> {
         write::DataLayout::chunked(
             self.flags,
