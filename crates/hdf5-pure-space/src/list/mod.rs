@@ -68,6 +68,10 @@ impl FreeList {
     /// assert_eq!(free.extents(), [Extent::new(first.start(), ByteLength::new(50)).unwrap()]);
     /// assert_eq!(free.total_bytes(), ByteLength::new(50));
     /// ```
+    #[expect(
+        clippy::missing_panics_doc,
+        reason = "sorted, disjoint extents have a representable sum, and adjacent ones a representable union"
+    )]
     pub fn from_sorted(extents: impl IntoIterator<Item = Extent>) -> Result<Self, FreeListError> {
         let mut list = Self::new();
         let mut previous: Option<Extent> = None;
@@ -133,6 +137,10 @@ impl FreeList {
     ///
     /// Overlapping an already-free region is a caller bug (a double-free). Debug builds panic.
     /// Release builds absorb the overlap into the merge and keep the list canonical.
+    #[expect(
+        clippy::missing_panics_doc,
+        reason = "the cached total includes every merged region, and disjoint regions have a representable sum"
+    )]
     pub fn free(&mut self, extent: Extent) {
         // Find the first region that ends at or after `extent.start()`. This is the leftmost one
         // that could touch or overlap the freed range. Everything before it is strictly to the
@@ -216,6 +224,10 @@ impl FreeList {
     /// Best-fit uses the smallest region that fits to keep large runs intact. The allocation is
     /// taken from the low end of the chosen region. Any remainder stays free. `len` of 0 returns
     /// `None` (nothing to allocate).
+    #[expect(
+        clippy::missing_panics_doc,
+        reason = "the remainder is a nonempty suffix of the selected region"
+    )]
     pub fn alloc(&mut self, len: ByteLength) -> Option<Extent> {
         let (i, allocation) = self.find_alloc_index(len)?;
         let region = self.regions[i];
@@ -524,6 +536,10 @@ impl FreeList {
     /// its fate and uses this method to update the list. The paged editor uses it to lift a whole
     /// free page out of the per-page-type lists before
     /// re-filing it as one free page without a page-type classification.
+    #[expect(
+        clippy::missing_panics_doc,
+        reason = "the cached total includes the removed bytes, and each remainder is nonempty"
+    )]
     pub fn take_range(&mut self, extent: Extent) {
         let mut out = Vec::with_capacity(self.regions.len() + 1);
         let mut total_bytes = self.total_bytes;
@@ -578,6 +594,10 @@ impl FreeList {
     /// assert_eq!(free.extents(), [extent(100, 20), extent(130, 20), extent(170, 30)]);
     /// assert_eq!(free.total_bytes(), ByteLength::new(70));
     /// ```
+    #[expect(
+        clippy::missing_panics_doc,
+        reason = "the cached total includes the removed bytes, and each removal intersects its region"
+    )]
     pub fn take_ranges(&mut self, ranges: &Self) {
         if self.is_empty() || ranges.is_empty() {
             return;
@@ -641,6 +661,10 @@ impl FreeList {
     /// assert_eq!(common.total_bytes(), ByteLength::new(20));
     /// ```
     #[must_use]
+    #[expect(
+        clippy::missing_panics_doc,
+        reason = "intersections of canonical lists are sorted and disjoint"
+    )]
     pub fn intersection(&self, other: &Self) -> Self {
         let mut right = other.regions.iter().peekable();
         let mut intersections = Vec::new();

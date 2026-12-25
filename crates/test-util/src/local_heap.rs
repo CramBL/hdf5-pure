@@ -56,6 +56,10 @@ impl Segment {
 
     /// The offset within the segment of the `index`th name given to
     /// [`Self::of_names`], which is what a symbol-table entry stores.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `index` is not below the number of names.
     #[track_caller]
     pub fn offset_of(&self, index: usize) -> u64 {
         *self.offsets.get(index).unwrap_or_else(|| {

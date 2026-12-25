@@ -35,6 +35,10 @@ pub fn float_enum_body(size: u32) -> Vec<u8> {
 }
 
 /// Builds a file with a compact dataset whose datatype comes from [`float_enum_body`].
+///
+/// # Panics
+///
+/// Panics if an address exceeds [`u64::MAX`].
 pub fn float_enum_dataset(size: u32) -> Vec<u8> {
     let mut image = Image::starting_with(&[0; ENUM_FIXTURE_SUPERBLOCK_SIZE]);
     let datatype = float_enum_body(size);

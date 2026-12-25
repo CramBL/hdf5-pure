@@ -1065,7 +1065,7 @@ impl PagedPostFree {
     }
 
     /// Releases the trailing whole-page run while retaining manager-tail reserve space.
-    pub fn release_trailing(
+    pub(crate) fn release_trailing(
         &mut self,
         threshold: ByteLength,
         eoa: RelativeAddress,

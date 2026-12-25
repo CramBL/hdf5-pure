@@ -109,6 +109,10 @@ pub fn edit_repack_starter(builder: &mut FileBuilder, doomed: &[i32]) {
 /// Creates a bounded libhdf5 file containing the common edit/repack starter topology.
 ///
 /// The returned file remains open so a specialized fixture can add metadata before closing it.
+///
+/// # Panics
+///
+/// Panics if the file cannot be created or populated.
 #[cfg(feature = "libhdf5")]
 pub fn libhdf5_edit_repack_starter(
     path: &Path,
@@ -125,6 +129,10 @@ pub fn libhdf5_edit_repack_starter(
 }
 
 /// Populates an open libhdf5 file with the common edit/repack starter topology.
+///
+/// # Panics
+///
+/// Panics if an object cannot be created or written.
 #[cfg(feature = "libhdf5")]
 pub fn populate_libhdf5_edit_repack_starter(file: &Hdf5File, doomed: &[i32]) {
     file.new_dataset::<f64>()

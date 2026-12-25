@@ -2290,6 +2290,10 @@ impl File {
     /// the properties' chunk cache corresponds to `H5Pset_chunk_cache` and takes
     /// precedence, for this dataset only, over the `H5Pset_cache`-style
     /// file-wide default.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`dataset`](Self::dataset).
     pub fn dataset_with_options(
         &self,
         path: &str,
@@ -3577,6 +3581,11 @@ impl Group {
     /// A dataset this session has staged and not yet committed is listed too,
     /// once — a name that is both on disk and staged is the replacement of issue
     /// #305, and the staged object is what that name already resolves to.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Format`] if this group's links or a member's object header cannot be
+    /// parsed.
     pub fn datasets(&self) -> Result<Vec<String>, Error> {
         self.member_names(Some(StagedKind::Dataset), |header| {
             header.has_message(MessageType::DATA_LAYOUT)
@@ -3632,6 +3641,15 @@ impl Group {
     /// # Ok(())
     /// # }
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Format`] if this group's links or a member's object header cannot be
+    /// parsed.
+    #[expect(
+        clippy::missing_panics_doc,
+        reason = "only a group with a path reports staged members, and a staged name is one path component"
+    )]
     pub fn iter_datasets(
         &self,
     ) -> Result<impl ExactSizeIterator<Item = (String, Dataset)> + use<>, Error> {
@@ -3673,6 +3691,11 @@ impl Group {
     /// the type itself with [`named_datatype`](Self::named_datatype).
     ///
     /// Lists hard-linked committed datatypes and skips soft, external, and user-defined links.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::NotCommitted`] if the group is staged and not yet committed, or
+    /// [`Error::Format`] if this group's links or a member's object header cannot be parsed.
     pub fn named_datatypes(&self) -> Result<Vec<String>, Error> {
         self.member_names(None, ObjectHeader::is_named_datatype)
     }
@@ -3749,6 +3772,11 @@ impl Group {
     ///
     /// A group this session has staged and not yet committed is listed too, on
     /// the terms [`datasets`](Self::datasets) sets out.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Format`] if this group's links or a member's object header cannot be
+    /// parsed.
     pub fn groups(&self) -> Result<Vec<String>, Error> {
         self.member_names(Some(StagedKind::Group), ObjectHeader::is_group)
     }
@@ -3783,6 +3811,15 @@ impl Group {
     ///     Ok(n)
     /// }
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Format`] if this group's links or a member's object header cannot be
+    /// parsed.
+    #[expect(
+        clippy::missing_panics_doc,
+        reason = "only a group with a path reports staged members, and a staged name is one path component"
+    )]
     pub fn iter_groups(
         &self,
     ) -> Result<impl ExactSizeIterator<Item = (String, Self)> + use<>, Error> {
@@ -4171,6 +4208,12 @@ impl Group {
     /// # Ok(())
     /// # }
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`set_attr`](Self::set_attr), checked for `path`, and
+    /// [`Error::EditUnsupported`] if `path` has no link name or its name is taken by an existing
+    /// link or a staged dataset.
     pub fn create_group(&self, path: &str) -> Result<Self, Error> {
         self.create_group_with(path, |_| {})
     }
@@ -4215,6 +4258,11 @@ impl Group {
     /// # Ok(())
     /// # }
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`create_group`](Self::create_group), or an error if an edit `build`
+    /// makes cannot be staged.
     pub fn create_group_with(
         &self,
         path: &str,
@@ -4369,6 +4417,11 @@ impl Group {
     /// # Ok(())
     /// # }
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`set_attr`](Self::set_attr), checked for `path`, and
+    /// [`Error::EditUnsupported`] if `path` has no link name.
     pub fn delete(&self, path: &str) -> Result<(), Error> {
         self.with_child_session(path, WriteEngine::delete)
     }
@@ -6027,6 +6080,11 @@ impl Dataset {
     /// A dataset this session has staged and not yet committed answers from what
     /// was staged, which includes the elements
     /// [`append_staged`](Self::append_staged) has folded into it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::MissingMessage`] if the object header has no Dataspace message, or
+    /// [`Error::Format`] if the message is malformed.
     pub fn shape(&self) -> Result<Vec<u64>, Error> {
         if let Some(meta) = self.staged_meta()? {
             return Ok(meta.dimensions);
@@ -6351,6 +6409,10 @@ impl Dataset {
     ///
     /// A dataset this session has staged and not yet committed answers with the
     /// datatype its builder settled on.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`datatype`](Self::datatype).
     #[deprecated(note = "use `Dataset::datatype()` and `Datatype::numeric_kind()` instead")]
     #[expect(deprecated, reason = "returns deprecated DType for compatibility")]
     pub fn dtype(&self) -> Result<DType, Error> {
@@ -6682,6 +6744,11 @@ impl Dataset {
     /// Fixed-length and variable-length HDF5 string datasets are both
     /// supported. Use [`read_vlen_strings`](Self::read_vlen_strings) when
     /// variable-length allocation limits are required.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::NotCommitted`] if the dataset is staged and not yet committed, or
+    /// [`FormatError::TypeMismatch`] if the elements are not strings.
     pub fn read_string(&self) -> Result<Vec<String>, Error> {
         self.with_reader(|reader| {
             if data::is_vlen_string_datatype(reader.datatype()?) {
@@ -6701,6 +6768,11 @@ impl Dataset {
     ///
     /// This is the payload equivalent of HDF5's `H5Dvlen_get_buf_size`: it
     /// excludes `Vec<String>` and `String` allocation metadata.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::NotCommitted`] if the dataset is staged and not yet committed, or
+    /// [`FormatError::TypeMismatch`] if the elements are not variable-length strings.
     pub fn vlen_string_payload_size(&self) -> Result<u64, Error> {
         let (bytes, count) = self.with_reader(|reader| {
             require_vlen_string(reader.datatype()?)?;
@@ -6718,6 +6790,13 @@ impl Dataset {
     /// Read a VL string dataset with explicit allocation limits.
     ///
     /// Both limits are checked before any string payload is materialized.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::NotCommitted`] if the dataset is staged and not yet committed,
+    /// [`FormatError::TypeMismatch`] if the elements are not variable-length strings, or
+    /// [`FormatError::VariableLengthElementLimitExceeded`] or
+    /// [`FormatError::VariableLengthByteLimitExceeded`] if the data exceeds a limit in `options`.
     pub fn read_vlen_strings(&self, options: VlenStringReadOptions) -> Result<Vec<String>, Error> {
         self.with_reader(|reader| {
             require_vlen_string(reader.datatype()?)?;
@@ -6734,6 +6813,13 @@ impl Dataset {
     /// locked for reading, so it must not read or edit the file through any of its handles. An
     /// edit from the visitor deadlocks, and so does a read while an edit on another thread
     /// waits. Collect values and act on them after the call instead.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::NotCommitted`] if the dataset is staged and not yet committed,
+    /// [`FormatError::TypeMismatch`] if the elements are not variable-length strings, or
+    /// [`FormatError::VariableLengthElementLimitExceeded`] or
+    /// [`FormatError::VariableLengthByteLimitExceeded`] if the data exceeds a limit in `options`.
     pub fn visit_vlen_strings<F>(
         &self,
         options: VlenStringReadOptions,
@@ -7058,6 +7144,11 @@ impl Dataset {
     /// unallocated storage, which is what its layout message alone says. This
     /// applies to every read here; its shape, datatype, and
     /// [`layout`](Self::layout) still read.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::NotCommitted`] if the dataset is staged and not yet committed, or
+    /// [`Error::Format`] if its stored bytes cannot be decoded.
     pub fn read_raw(&self) -> Result<Vec<u8>, Error> {
         self.with_reader(|reader| reader.read_bytes(reader.prepare()?.spec()?))
     }
@@ -7751,6 +7842,11 @@ impl Dataset {
     /// Returns [`VerifyResult::NoHash`](crate::VerifyResult::NoHash) when the
     /// dataset carries no provenance hash, so a missing hash is distinguishable
     /// from an actual mismatch.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::NotCommitted`] if the dataset is staged and not yet committed, or
+    /// [`Error::Format`] if the attributes or the data cannot be decoded.
     #[cfg(feature = "provenance")]
     pub fn verify_provenance(&self) -> Result<crate::provenance::VerifyResult, Error> {
         use crate::provenance::{self, ATTR_SHA256, VerifyResult};

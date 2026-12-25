@@ -37,6 +37,10 @@ pub fn read_fixture(path: impl AsRef<Path>) -> Vec<u8> {
 ///
 /// `File::open` skips the userblock without reading it, so a file that lost its MATLAB
 /// signature still opens here, and MATLAB rejects it.
+///
+/// # Panics
+///
+/// Panics if the file cannot be read, has no MATLAB v7.3 userblock or cannot be opened.
 #[track_caller]
 pub fn open(path: &Path) -> File {
     let bytes = std::fs::read(path).unwrap_or_else(|e| panic!("read {path:?}: {e}"));
@@ -46,6 +50,10 @@ pub fn open(path: &Path) -> File {
 }
 
 /// The `MATLAB_class` attribute of the dataset at `path`, or `None` where it carries none.
+///
+/// # Panics
+///
+/// Panics if the attributes of `path` cannot be read.
 #[track_caller]
 pub fn class(file: &File, path: &str) -> Option<String> {
     let attrs = file
@@ -56,6 +64,10 @@ pub fn class(file: &File, path: &str) -> Option<String> {
 }
 
 /// The `MATLAB_class` attribute of the group at `path`, or `None` where it carries none.
+///
+/// # Panics
+///
+/// Panics if the attributes of `path` cannot be read.
 #[track_caller]
 pub fn group_class(file: &File, path: &str) -> Option<String> {
     let attrs = file
@@ -111,6 +123,10 @@ pub fn object_file(
 
 /// A file holding several MATLAB objects, each a `(variable, class name, metadata)` triple, in
 /// one MCOS subsystem, as [`object_file`] holds one.
+///
+/// # Panics
+///
+/// Panics if the file cannot be serialized.
 #[track_caller]
 pub fn objects_file(
     variables: &[(&str, &str, &[u32])],

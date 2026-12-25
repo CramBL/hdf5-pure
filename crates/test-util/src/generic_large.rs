@@ -26,6 +26,10 @@ use crate::widths::Widths;
 /// The header has a 268-byte initial chunk and a 4,158-byte continuation. The file
 /// has a version 3 superblock, eight-byte addresses and lengths, and a sub-page
 /// fragment in the generic-large free-space manager.
+///
+/// # Panics
+///
+/// Panics if an encoded header chunk differs from its expected length.
 pub fn generic_large() -> Vec<u8> {
     let mut image = Image::starting_with(&vec![0; EOF]);
     image.place(

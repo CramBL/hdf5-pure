@@ -208,8 +208,10 @@ impl Direction {
 
 /// Returns `elements` four-byte little-endian values cycling from zero through 31.
 pub fn pipeline_data(elements: usize) -> Vec<u8> {
-    (0..elements)
-        .flat_map(|index| u32::try_from(index % 32).unwrap().to_le_bytes())
+    (0..32_u32)
+        .cycle()
+        .take(elements)
+        .flat_map(u32::to_le_bytes)
         .collect()
 }
 

@@ -22,6 +22,10 @@ pub fn nine_attrs(payload: usize) -> FileBuilder {
 ///
 /// The threshold applies to the serialized attribute, whose overhead is internal,
 /// so the fixture probes the boundary rather than assuming it.
+///
+/// # Panics
+///
+/// Panics if no payload up to 70,000 bytes is stored as a managed object.
 pub fn largest_managed_payload() -> usize {
     for payload in (1..=70_000).rev() {
         let bytes = nine_attrs(payload)

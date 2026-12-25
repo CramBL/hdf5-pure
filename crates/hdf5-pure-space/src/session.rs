@@ -737,6 +737,10 @@ impl SessionSpace {
     }
 
     /// Truncates trailing flat space to the reclaimable start, admits surviving interior aggregate spare, and returns the cut address.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`ClassicAggregators::reset`].
     pub fn truncate_non_persistent_tail(
         &mut self,
         eoa: RelativeAddress,
@@ -1143,6 +1147,10 @@ impl SessionSpace {
     }
 
     /// Returns the transition required before appending `ty`, or `None` for an unpaged strategy.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::OffsetOverflow`] if the padding ends past [`u64::MAX`].
     pub fn plan_transition(
         &self,
         eoa: RelativeAddress,
@@ -1162,6 +1170,10 @@ impl SessionSpace {
     }
 
     /// Returns PAGE-boundary padding, or `None` for an unpaged or aligned file.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::OffsetOverflow`] if the padding ends past [`u64::MAX`].
     pub fn page_padding(
         &self,
         eoa: RelativeAddress,
@@ -1180,6 +1192,10 @@ impl SessionSpace {
     }
 
     /// Plans an end-of-file allocation from `cursor` under the session's PAGE and sector rules.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`ReservationRequest::place_at_eof`].
     pub fn plan_eof_placement(
         &self,
         cursor: RelativeAddress,

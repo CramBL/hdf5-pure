@@ -155,6 +155,10 @@ pub fn message_records(messages: &[Message], flags: HeaderFlags) -> Vec<u8> {
 
 /// One record: type(1) + size(2) + flags(1) + creation order(2, optional),
 /// then the body.
+///
+/// # Panics
+///
+/// Panics if the message type exceeds [`u8::MAX`] or the body exceeds [`u16::MAX`] bytes.
 pub fn message_record(message: &Message, flags: HeaderFlags) -> Vec<u8> {
     let mut record = Vec::new();
     record

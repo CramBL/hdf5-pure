@@ -9,6 +9,11 @@ use std::path::Path;
 
 use hdf5_pure_engine::{Error, File, FileAccessProperties, FileLocking, SyncPolicy};
 
+/// Writes `template` to `path` and opens that copy with [`open_rw`].
+///
+/// # Errors
+///
+/// Returns [`Error::Io`] if the file cannot be written, or an error documented in [`open_rw`].
 pub fn open_rw_copy(path: &Path, template: &[u8]) -> Result<File, Error> {
     fs::write(path, template)?;
     open_rw(path)

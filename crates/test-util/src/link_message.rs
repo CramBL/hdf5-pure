@@ -37,6 +37,10 @@ impl<'n> HardLink<'n> {
 
     /// How many bytes the message spends on the name's length, which its flags
     /// encode as the base-two logarithm of this.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `width` is not 1, 2, 4 or 8.
     #[track_caller]
     #[must_use]
     pub fn name_size_width(mut self, width: usize) -> Self {
@@ -149,6 +153,11 @@ impl<'n> SymbolicLink<'n> {
         self
     }
 
+    /// Encodes the body of the Link message.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the name exceeds [`u8::MAX`] bytes or the value exceeds [`u16::MAX`] bytes.
     pub fn build(&self) -> Vec<u8> {
         let mut flags = STORES_LINK_TYPE;
         if self.creation_order.is_some() {

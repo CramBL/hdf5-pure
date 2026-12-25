@@ -97,6 +97,10 @@ impl Userblock {
 /// Builds a file whose root and `child` group contain `messages`.
 ///
 /// The file uses eight-byte addresses and lengths. The root also contains a hard link to `child`.
+///
+/// # Panics
+///
+/// Panics if a message body exceeds [`u16::MAX`] bytes.
 pub fn file(messages: &[Message], version: HeaderVersion, userblock: Userblock) -> Vec<u8> {
     let userblock = userblock.offset();
     let superblock_size = Superblock::new(Widths::EIGHT).build().len();
@@ -164,6 +168,10 @@ pub enum NameCollision {
 }
 
 /// Builds two child objects whose encoded names have the same lossy UTF-8 display spelling.
+///
+/// # Panics
+///
+/// Panics if an address exceeds [`u64::MAX`].
 pub fn colliding_link_file(collision: NameCollision) -> Vec<u8> {
     let mut image = Image::starting_with(&Superblock::new(Widths::EIGHT).build());
     let first = image.append(&header(&[], HeaderVersion::V2, None));

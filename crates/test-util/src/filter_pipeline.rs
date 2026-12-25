@@ -10,6 +10,10 @@ pub fn empty() -> Vec<u8> {
 /// The client data values are 7 and the maximum 32-bit unsigned integer. The message is defined in
 /// "The Data Storage - Filter Pipeline Message" of the [format specification, version 4.0][spec].
 ///
+/// # Panics
+///
+/// Panics if the pipeline rejects the filter.
+///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_filter
 pub fn user_filter(optional: bool) -> Vec<u8> {
     let mut pipeline = Pipeline::new(Version::Two);
@@ -107,6 +111,10 @@ impl<'a> Pipeline<'a> {
     }
 
     /// Builds the complete message body, including any required zero padding.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the filter count exceeds [`u8::MAX`].
     pub fn build(&self) -> Vec<u8> {
         let filter_count = u8::try_from(self.filters.len()).unwrap();
         let mut bytes = vec![self.version.byte(), filter_count];

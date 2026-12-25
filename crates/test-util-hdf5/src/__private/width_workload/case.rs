@@ -115,6 +115,10 @@ impl Case {
     /// # Errors
     ///
     /// Returns [`Error`] if fixture creation or writing fails.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a maximum extent is invalid.
     pub fn create(&self, path: &Path) -> Result<(), Error> {
         let Self {
             offsets,

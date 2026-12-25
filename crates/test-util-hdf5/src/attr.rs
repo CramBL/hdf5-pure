@@ -12,6 +12,10 @@ use libhdf5::types::VarLenUnicode;
 ///
 /// Accepts either variable-length ASCII character arrays or fixed-width string arrays, since the
 /// reader may represent equivalent HDF5 string-array datatypes with either variant.
+///
+/// # Panics
+///
+/// Panics if the attribute `name` is absent or does not hold an array of strings.
 #[track_caller]
 pub fn string_array(attrs: &BTreeMap<String, AttrValue>, name: &str) -> Vec<String> {
     match attrs.get(name) {

@@ -29,6 +29,11 @@ pub fn uint_at(bytes: &[u8], at: usize, width: usize) -> u64 {
         .fold(0, |value, &byte| (value << 8) | u64::from(byte))
 }
 
+/// Returns the `len` bytes of `bytes` that start at `at`.
+///
+/// # Panics
+///
+/// Panics if the field ends past the end of `bytes`.
 #[track_caller]
 pub fn slice_at(bytes: &[u8], at: usize, len: usize) -> &[u8] {
     let available = bytes.len();
@@ -56,6 +61,11 @@ pub fn set_uint_at(bytes: &mut [u8], at: usize, width: usize, value: u64) {
     set_slice_at(bytes, at, &uint_field(value, width)[..width]);
 }
 
+/// Overwrites the bytes of `bytes` that start at `at` with `values`.
+///
+/// # Panics
+///
+/// Panics if the field ends past the end of `bytes`.
 #[track_caller]
 pub fn set_slice_at(bytes: &mut [u8], at: usize, values: &[u8]) {
     let available = bytes.len();
@@ -120,6 +130,11 @@ pub fn signature_offsets<const N: usize>(bytes: &[u8], signature: &[u8; N]) -> V
         .collect()
 }
 
+/// Returns the offset of the only occurrence of `signature`.
+///
+/// # Panics
+///
+/// Panics unless `signature` occurs exactly once in `bytes`.
 #[track_caller]
 pub fn sole_signature<const N: usize>(bytes: &[u8], signature: &[u8; N]) -> usize {
     let offsets = signature_offsets(bytes, signature);

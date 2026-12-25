@@ -62,6 +62,10 @@ pub fn v2_groups() -> Vec<u8> {
 ///
 /// Each dataset contains its index as one [`f64`] value. The links are stored in
 /// a fractal heap with a version 2 B-tree name index.
+///
+/// # Panics
+///
+/// Panics if a link offset or length does not fit its field.
 pub fn v2_many_links() -> Vec<u8> {
     let mut image = Image::starting_with(&[0; SUPERBLOCK_SIZE]);
     let links: Vec<_> = (0..20)
@@ -177,6 +181,10 @@ pub fn v2_symbolic_links() -> Vec<u8> {
 /// Each name is `d{index}_` followed by 5,000 `x` characters. Each dataset contains
 /// its index, from 0 through 11, as one [`i32`] value. The heap has separate
 /// version 2 B-tree indexes for link names and huge objects, with no managed blocks.
+///
+/// # Panics
+///
+/// Panics if an object ID does not fit its field.
 pub fn huge_links_12() -> Vec<u8> {
     let mut image = Image::starting_with(&[0; SUPERBLOCK_SIZE]);
     let mut huge_records = Vec::new();

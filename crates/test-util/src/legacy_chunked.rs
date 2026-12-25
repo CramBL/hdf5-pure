@@ -20,6 +20,10 @@ use crate::widths::Widths;
 ///
 /// Each chunk contains twenty little-endian values. The filter pipeline declares
 /// deflate level 6.
+///
+/// # Panics
+///
+/// Panics if a chunk does not compress to fewer bytes.
 pub fn chunked_deflate() -> Vec<u8> {
     let mut image = Image::starting_with(&[0; 96]);
     let chunks: Vec<_> = (0..5)

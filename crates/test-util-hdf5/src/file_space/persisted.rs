@@ -169,6 +169,10 @@ impl PersistedImage {
     }
 
     /// Resizes the image to `eof` bytes and updates the superblock and file-space message.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the file-space message is not version 1, or `eof` exceeds [`usize::MAX`].
     pub fn set_eof(&mut self, eof: u64) {
         self.superblock.set_eof_address(EofAddress::new(eof));
         self.info.version_1.as_mut().unwrap().eoa_pre_fsm =

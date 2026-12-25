@@ -57,6 +57,11 @@ impl FileWrapper {
         self
     }
 
+    /// Encodes the blob that the MCOS `FileWrapper__` object refers to.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a region of the blob exceeds [`u32::MAX`] bytes.
     pub fn build(&self) -> Vec<u8> {
         let Self {
             names,
@@ -136,7 +141,7 @@ pub fn object_metadata(object: u32, class: u32) -> Vec<u32> {
 
 /// A property block: its property count, then a `(name index, field type, value)` triple per
 /// property, padded to a whole number of eight-byte units.
-pub fn property_block(properties: &[(u32, u32, u32)]) -> Vec<u32> {
+fn property_block(properties: &[(u32, u32, u32)]) -> Vec<u32> {
     let mut block = vec![u32::try_from(properties.len()).expect("fewer than 2^32 properties")];
     for &(name, field_type, value) in properties {
         block.extend_from_slice(&[name, field_type, value]);

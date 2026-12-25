@@ -194,6 +194,8 @@ use_self = "warn"
 
 # Documentation.
 doc_markdown = "warn"
+missing_errors_doc = "warn"
+missing_panics_doc = "warn"
 
 # Expressions.
 collapsible_if = "warn"
@@ -285,12 +287,6 @@ arithmetic_side_effects = "allow"
 # API shape.
 # TODO: a dropped handle or shape is a bug.
 must_use_candidate = "allow"
-
-# Documentation.
-# TODO: functions without an Errors section.
-missing_errors_doc = "allow"
-# TODO: functions without a Panics section.
-missing_panics_doc = "allow"
 
 # Report direct assertions on `Result` states.
 assertions_on_result_states = "warn"

@@ -75,6 +75,10 @@ impl ClassicAggregators {
     }
 
     /// Reserves space for `request` from the selected aggregate or at EOA.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`allocate`](Self::allocate).
     pub fn allocate_request(
         &mut self,
         eoa: RelativeAddress,
