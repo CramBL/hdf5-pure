@@ -736,12 +736,20 @@ fn expand_row_times(row_times: MatValue, num_rows: Option<&MatValue>) -> MatValu
     let offsets: Vec<f64> = match (field("specifiedAsRate"), field("sampleRate")) {
         (Some(MatValue::Scalar(ScalarNum::Bool(true))), Some(MatValue::Scalar(fs))) => {
             let fs = scalar_to_f64(*fs);
+            #[expect(
+                clippy::cast_precision_loss,
+                reason = "row indices of an in-memory timetable fit within f64 mantissa precision"
+            )]
             (0..n).map(|k| k as f64 * 1000.0 / fs).collect()
         }
         (Some(MatValue::Scalar(ScalarNum::Bool(false))), _) => {
             let Some(step) = first(field("stepSize"), "duration", "millis") else {
                 return row_times;
             };
+            #[expect(
+                clippy::cast_precision_loss,
+                reason = "row indices of an in-memory timetable fit within f64 mantissa precision"
+            )]
             (0..n).map(|k| k as f64 * step).collect()
         }
         _ => return row_times,
@@ -1228,10 +1236,18 @@ fn numvec_to_f64(v: NumVec) -> Vec<f64> {
     match v {
         NumVec::F64(x) => x,
         NumVec::F32(x) => x.into_iter().map(f64::from).collect(),
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "MATLAB represents MCOS numeric vectors as f64"
+        )]
         NumVec::I64(x) => x.into_iter().map(|v| v as f64).collect(),
         NumVec::I32(x) => x.into_iter().map(f64::from).collect(),
         NumVec::I16(x) => x.into_iter().map(f64::from).collect(),
         NumVec::I8(x) => x.into_iter().map(f64::from).collect(),
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "MATLAB represents MCOS numeric vectors as f64"
+        )]
         NumVec::U64(x) => x.into_iter().map(|v| v as f64).collect(),
         NumVec::U32(x) => x.into_iter().map(f64::from).collect(),
         NumVec::U16(x) => x.into_iter().map(f64::from).collect(),
@@ -1244,10 +1260,18 @@ fn scalar_to_f64(s: ScalarNum) -> f64 {
     match s {
         ScalarNum::F64(x) => x,
         ScalarNum::F32(x) => f64::from(x),
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "MATLAB represents MCOS numeric scalars as f64"
+        )]
         ScalarNum::I64(x) => x as f64,
         ScalarNum::I32(x) => f64::from(x),
         ScalarNum::I16(x) => f64::from(x),
         ScalarNum::I8(x) => f64::from(x),
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "MATLAB represents MCOS numeric scalars as f64"
+        )]
         ScalarNum::U64(x) => x as f64,
         ScalarNum::U32(x) => f64::from(x),
         ScalarNum::U16(x) => f64::from(x),
