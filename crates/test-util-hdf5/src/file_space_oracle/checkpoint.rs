@@ -65,11 +65,10 @@ impl FreeSpaceOracleCheckpoint {
     /// # Errors
     ///
     /// Returns [`OracleError::Io`], [`OracleError::Rust`], or [`OracleError::C`] if an operation
-    /// fails. Returns [`OracleError::Allocation`] if the section buffer cannot be allocated,
-    /// [`OracleError::Enumeration`] if the enumeration count changes, or [`OracleError::Extent`]
-    /// if either section map is invalid. Returns [`OracleError::Properties`] if creation settings
-    /// disagree, [`OracleError::Size`] if a size is inconsistent with the base or physical length,
-    /// or [`OracleError::ChangedBytes`] if observation changes the file.
+    /// fails, or [`OracleError::Extent`] if either section map is invalid. Returns
+    /// [`OracleError::Properties`] if creation settings disagree, [`OracleError::Size`] if a size
+    /// is inconsistent with the base or physical length, or [`OracleError::ChangedBytes`] if
+    /// observation changes the file.
     pub fn observe(path: &Path, case: &str, step: &str) -> Result<Self, OracleError> {
         let before = fs::read(path).map_err(OracleError::Io)?;
         let reader = File::open(path).map_err(OracleError::Rust)?;
@@ -111,7 +110,8 @@ impl FreeSpaceOracleCheckpoint {
             file_space::libhdf5_free_sections(&file)?,
             boundary,
         )?;
-        let (c_reported_freespace, c_file_size) = inspect::c_sizes(&file)?;
+        let c_reported_freespace = file.free_space();
+        let c_file_size = file.size();
         let properties = file.create_plist().map_err(|source| OracleError::C {
             operation: "H5Fget_create_plist",
             source,
