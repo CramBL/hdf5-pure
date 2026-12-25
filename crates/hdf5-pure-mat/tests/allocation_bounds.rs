@@ -51,7 +51,7 @@ static ALLOC: heapscope::Alloc = heapscope::Alloc::system();
     "complex_matrix",
     |bytes| Matrix::from_row_major(bytes / 2048, 128, complex_values(bytes)),
     Copies { peak: 2, total: 4 },
-    Copies { peak: 4, total: 5 },
+    Copies { peak: 3, total: 5 },
 )]
 fn array_roundtrip_allocations_and_copies_are_bounded<T>(
     #[case] region: &str,
