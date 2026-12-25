@@ -89,6 +89,7 @@ GCOLs
 getters
 gitignored
 globals
+groma
 growable
 hardcoded
 hardcodes
