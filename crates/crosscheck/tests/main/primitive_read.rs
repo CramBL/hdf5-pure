@@ -4,7 +4,7 @@ use hdf5_pure::Error;
 use hdf5_pure::FormatError;
 use libhdf5::Datatype;
 use libhdf5::dataset::Layout;
-use libhdf5_sys::h5t;
+use libhdf5::datatype::{ByteOrder, EnumVariant};
 use rstest::rstest;
 use test_util::temp;
 use test_util_hdf5::file;
@@ -153,23 +153,25 @@ fn converts_fill_across_numeric_readers(
 ) {
     let path = temp::temp_path("fill_windows.h5");
     let count = 600_003;
-    let status = libhdf5::sync::sync(|| {
-        if offset {
-            assert_eq!(
-                // SAFETY: The lock is held, and `datatype` is a live handle.
-                unsafe { h5t::H5Tset_precision(datatype.id(), 12) },
-                0
-            );
-            assert_eq!(
-                // SAFETY: The lock is held, and `datatype` is a live handle.
-                unsafe { h5t::H5Tset_offset(datatype.id(), 4) },
-                0
-            );
-        }
-        // SAFETY: The lock is held, and `datatype` is a live handle.
-        unsafe { h5t::H5Tset_order(datatype.id(), numeric::byte_order(big_endian)) }
-    });
-    assert_eq!(status, 0);
+    let order = if big_endian {
+        ByteOrder::BigEndian
+    } else {
+        ByteOrder::LittleEndian
+    };
+    let datatype = if offset {
+        let layout = datatype
+            .integer_layout()
+            .unwrap()
+            .to_builder()
+            .bit_precision(12)
+            .bit_offset(4)
+            .byte_order(order)
+            .build()
+            .unwrap();
+        datatype.with_integer_layout(&layout).unwrap()
+    } else {
+        datatype.with_byte_order(order).unwrap()
+    };
     {
         let reference = file::libhdf5_create_v18(&path);
         let dataset = reference
@@ -259,24 +261,22 @@ enum NumericSelection {
 
 fn i32_enumeration() -> Datatype {
     let base = Datatype::from_type::<i32>().unwrap();
-    libhdf5::sync::sync(|| {
-        // SAFETY: The library lock serializes access and `base` owns a live integer datatype.
-        let id = unsafe { h5t::H5Tenum_create(base.id()) };
-        assert!(id >= 0);
-        // SAFETY: The returned handle owns the newly created enumeration datatype.
-        let datatype = unsafe { libhdf5::from_id::<Datatype>(id) }.unwrap();
-        for (name, value) in [(c"min", i32::MIN), (c"zero", 0), (c"max", i32::MAX)] {
-            // SAFETY: The lock and live handle cover the call, and `value` has the enumeration's
-            // native `i32` representation. Each name is a distinct, null-terminated string.
-            let status = unsafe {
-                h5t::H5Tenum_insert(
-                    datatype.id(),
-                    name.as_ptr(),
-                    core::ptr::from_ref(&value).cast(),
-                )
-            };
-            assert_eq!(status, 0);
-        }
-        datatype
-    })
+    Datatype::enumeration(
+        &base,
+        &[
+            EnumVariant {
+                name: "min".into(),
+                value: i128::from(i32::MIN),
+            },
+            EnumVariant {
+                name: "zero".into(),
+                value: 0,
+            },
+            EnumVariant {
+                name: "max".into(),
+                value: i128::from(i32::MAX),
+            },
+        ],
+    )
+    .unwrap()
 }
