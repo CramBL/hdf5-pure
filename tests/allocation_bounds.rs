@@ -47,7 +47,7 @@ use hdf5_pure::RepackOptions;
 use hdf5_pure::StringPadding;
 use hdf5_pure::UserblockSize;
 use hdf5_pure::{
-    ChunkCacheStats, File, FileAccessProperties, FileBuilder, FileSpaceStrategy, MaxExtent,
+    Chunk, ChunkCacheStats, File, FileAccessProperties, FileBuilder, FileSpaceStrategy, MaxExtent,
     SyncPolicy,
 };
 use hdf5_pure_core::__private::SuperblockExt as _;
@@ -1176,9 +1176,7 @@ fn windowed_vlen_string_read_allocates_on_the_order_of_the_window() {
     const STR_LEN: usize = 128;
     const PAYLOAD_BYTES: usize = N0 * STR_LEN;
 
-    let strings: Vec<String> = (0..N0)
-        .map(|i| format!("{i:0>width$}", width = STR_LEN))
-        .collect();
+    let strings: Vec<String> = (0..N0).map(|i| format!("{i:0>STR_LEN$}")).collect();
     let refs: Vec<&str> = strings.iter().map(String::as_str).collect();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("test.h5");
@@ -1249,7 +1247,7 @@ fn windowed_vlen_string_read_allocates_on_the_order_of_the_window() {
     // The window must still be the right strings.
     assert_eq!(window.len(), 256);
     let expected: Vec<String> = (15_000..15_000 + 256)
-        .map(|i| format!("{i:0>width$}", width = STR_LEN))
+        .map(|i| format!("{i:0>STR_LEN$}"))
         .collect();
     assert_eq!(window, expected);
 }
@@ -1415,10 +1413,7 @@ fn resident_whole_reads_borrow_large_unfiltered_chunks(
     let chunks = dataset.chunks().unwrap();
     assert_eq!(chunks.len(), 2);
     assert_eq!(
-        chunks
-            .iter()
-            .map(|chunk| chunk.storage_size())
-            .collect::<Vec<_>>(),
+        chunks.iter().map(Chunk::storage_size).collect::<Vec<_>>(),
         vec![CHUNK_ELEMENTS * 4; 2]
     );
     assert_eq!(dataset.read_raw().unwrap(), expected);
@@ -1929,9 +1924,7 @@ fn vlen_string_write_does_not_own_each_string_before_staging_it() {
 
     // Built before the measurement: these are the caller's strings, and the
     // question is what the writer adds to them.
-    let strings: Vec<String> = (0..N0)
-        .map(|i| format!("{i:0>width$}", width = STR_LEN))
-        .collect();
+    let strings: Vec<String> = (0..N0).map(|i| format!("{i:0>STR_LEN$}")).collect();
     let refs: Vec<&str> = strings.iter().map(String::as_str).collect();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("vlen.h5");

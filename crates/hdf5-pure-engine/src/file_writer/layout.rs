@@ -1145,6 +1145,8 @@ mod tests {
     use crate::file_allocation::FileAllocation;
     use crate::file_space_info::FileSpacePageSize;
     use crate::file_writer::WIDTHS;
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+    use crate::free_space_manager::EncodedManager;
 
     #[rstest]
     #[case::fixed(ChunkArrayKind::FixedArray, &[0, 1024], 1025, &[28, 8227])]
@@ -1903,7 +1905,7 @@ mod tests {
             + managers
                 .iter()
                 .flatten()
-                .map(|manager| manager.section_list_capacity())
+                .map(EncodedManager::section_list_capacity)
                 .sum::<usize>();
         assert_eq!(arrays.len(), 1);
         assert_eq!(arrays[0].1.addresses.len(), blocks);
@@ -2003,7 +2005,7 @@ mod tests {
             + managers
                 .iter()
                 .flatten()
-                .map(|manager| manager.section_list_capacity())
+                .map(EncodedManager::section_list_capacity)
                 .sum::<usize>();
         assert_eq!(calls, count);
         assert_eq!(data.len(), count);

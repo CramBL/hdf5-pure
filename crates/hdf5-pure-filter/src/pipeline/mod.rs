@@ -572,12 +572,12 @@ fn decompress_with(
     // means a corrupt or hostile filter stream. The error prevents silently
     // zero-filling (when short) or dropping (when long) data during chunk
     // assembly, which copies only the in-range overlap.
-    if let Some(expected) = expected {
-        if current.as_slice().len() != expected {
-            let actual = current.as_slice().len();
-            current.recycle_larger(&mut scratch.spare);
-            return Err(Error::DataSizeMismatch { expected, actual });
-        }
+    if let Some(expected) = expected
+        && current.as_slice().len() != expected
+    {
+        let actual = current.as_slice().len();
+        current.recycle_larger(&mut scratch.spare);
+        return Err(Error::DataSizeMismatch { expected, actual });
     }
     Ok(current.into_owned())
 }

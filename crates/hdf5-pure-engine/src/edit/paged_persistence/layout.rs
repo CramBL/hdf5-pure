@@ -270,10 +270,10 @@ impl Arena {
             gaps.push(extent(gap_start, 1)?);
             cursor = cell.end();
         }
-        if let Some(last) = cells.last() {
-            if let Some(owned) = Extent::between(cursor, last.end()) {
-                padding_chunks(page, geometry, owned, false, &mut extension)?;
-            }
+        if let Some(last) = cells.last()
+            && let Some(owned) = Extent::between(cursor, last.end())
+        {
+            padding_chunks(page, geometry, owned, false, &mut extension)?;
         }
         padding_chunks(page, geometry, suffix, true, &mut extension)?;
         Ok((extension, gaps))

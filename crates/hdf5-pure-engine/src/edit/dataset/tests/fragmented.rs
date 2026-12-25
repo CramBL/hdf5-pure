@@ -9,6 +9,7 @@ use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::RelativeAddress;
+use hdf5_pure_data::__private::EncodedChunk;
 use hdf5_pure_metadata::__private::ObjectId;
 use hdf5_pure_space::__private::{Extent, ManagerKind, SessionSpace};
 use rstest::rstest;
@@ -82,7 +83,9 @@ fn fragmented_creation_uses_original_holes_and_accounts_for_metadata_growth(
     file.commit().unwrap();
     let chunks = dataset.chunks().unwrap();
     assert_eq!(chunks.len(), chunk_holes::APPENDED_CHUNKS);
-    let encoded_payload = chunks.iter().map(|chunk| chunk.storage_size()).sum::<u64>();
+    let encoded_payload = chunks
+        .iter()
+        .fold(0, |sum, chunk| sum + chunk.storage_size());
     assert!(
         available
             .iter()
@@ -360,7 +363,7 @@ fn metadata_only_page_space_keeps_one_compound_payload_request() {
     let length = ByteLength::new(
         set.chunks()
             .iter()
-            .map(|chunk| chunk.stored_size())
+            .map(EncodedChunk::stored_size)
             .sum::<u64>(),
     );
     let (choice, plan) = engine

@@ -16,7 +16,9 @@ use hdf5_pure::FilterId;
 use hdf5_pure::FormatError;
 use hdf5_pure::PartialEdgeFiltering;
 use hdf5_pure::UserblockSize;
-use hdf5_pure::{ChunkIndex, ContiguousStorage, Dataset, File, FileBuilder, Layout, MaxExtent};
+use hdf5_pure::{
+    Chunk, ChunkIndex, ContiguousStorage, Dataset, File, FileBuilder, Filter, Layout, MaxExtent,
+};
 
 #[rstest::rstest]
 #[case::btree_v1(ChunkIndex::BTreeV1, false)]
@@ -385,7 +387,7 @@ fn shuffle_then_deflate_pipeline_order() {
         .filter_pipeline()
         .unwrap()
         .iter()
-        .map(|flt| flt.id())
+        .map(Filter::id)
         .collect();
     assert_eq!(
         ids,
@@ -810,7 +812,7 @@ fn chunk_getters_and_filter_view_cover_inline_and_five_dimensional_datasets() {
     let mut chunks_2d = file.dataset("d2").unwrap().chunks().unwrap();
     chunks_2d.sort_by(|a, b| a.offset().cmp(b.offset()));
     assert_eq!(
-        chunks_2d.iter().map(|c| c.offset()).collect::<Vec<_>>(),
+        chunks_2d.iter().map(Chunk::offset).collect::<Vec<_>>(),
         vec![&[0, 0][..], &[0, 2], &[1, 0], &[1, 2]]
     );
     assert_eq!(chunks_2d[0].filters(), chunks_2d[1].filters());

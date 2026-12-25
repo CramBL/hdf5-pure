@@ -782,16 +782,13 @@ impl Roles {
                 continue;
             };
             workload.operations[operation].apply(&mut image);
-            if let Some(stored) = image.get(
-                usize::try_from(header.parsed.start()).unwrap()
-                    ..usize::try_from(header.parsed.end()).unwrap(),
-            ) {
-                if ExtensibleArrayHeader::decode_frame(stored, located.widths).is_ok_and(|parsed| {
-                    parsed.stored_statistics().max_idx_set
-                        == u64::try_from(extents::ROUNDS).unwrap()
-                }) {
-                    count.get_or_insert(operation);
-                }
+            let header_range = usize::try_from(header.parsed.start()).unwrap()
+                ..usize::try_from(header.parsed.end()).unwrap();
+            if let Some(stored) = image.get(header_range)
+                && let Ok(parsed) = ExtensibleArrayHeader::decode_frame(stored, located.widths)
+                && parsed.stored_statistics().max_idx_set == u64::try_from(extents::ROUNDS).unwrap()
+            {
+                count.get_or_insert(operation);
             }
             if Dataspace::from_record(bytes(&image, dataspace_body), located.widths.lengths)
                 .unwrap()
@@ -1162,17 +1159,22 @@ impl Workload {
                     outcome: entry.outcome(),
                 });
             }
-            if let IoEvent::Write {
+            let IoEvent::Write {
                 offset,
                 requested,
                 written,
                 operation,
                 ..
             } = entry
+            else {
+                continue;
+            };
+            let recorded = operation.and_then(|operation| self.operations.get(operation));
+            if requested != written
+                || *written == 0
+                || !matches!(recorded, Some(DiskOp::Write { offset: at, bytes }) if at == offset && bytes.len() == *written)
             {
-                if requested != written || *written == 0 || !operation.is_some_and(|operation| matches!(self.operations.get(operation), Some(DiskOp::Write { offset: at, bytes }) if at == offset && bytes.len() == *written)) {
-                    return Err(PublicationError::InvalidWrite { event });
-                }
+                return Err(PublicationError::InvalidWrite { event });
             }
         }
         Ok(Recording {

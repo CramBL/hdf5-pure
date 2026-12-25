@@ -751,7 +751,7 @@ mod tests {
             .map(|link| link.unwrap().link.into_owned())
             .collect::<Vec<_>>();
         assert_eq!(
-            links.iter().map(|link| link.name()).collect::<Vec<_>>(),
+            links.iter().map(OwnedLink::name).collect::<Vec<_>>(),
             [b"external".as_slice(), b"soft".as_slice()]
         );
         assert_eq!(

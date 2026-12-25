@@ -17,7 +17,7 @@ use std::path::Path;
 use hdf5_pure::DeflateLevel;
 use hdf5_pure::FilterId;
 use hdf5_pure::FilterParameters;
-use hdf5_pure::{Chunk, ChunkIndex, File, FileBuilder, Layout, MaxExtent, MessageType};
+use hdf5_pure::{Chunk, ChunkIndex, File, FileBuilder, Filter, Layout, MaxExtent, MessageType};
 use hdf5_pure::{Error, FormatError};
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::{FormatWidths, LengthWidth, OffsetWidth};
@@ -475,7 +475,7 @@ fn c_shuffle_then_deflate_pipeline() {
     let ds = f.dataset("d").unwrap();
 
     let pipeline = ds.filter_pipeline().unwrap();
-    let ids: Vec<FilterId> = pipeline.iter().map(|flt| flt.id()).collect();
+    let ids: Vec<FilterId> = pipeline.iter().map(Filter::id).collect();
     assert_eq!(
         ids,
         vec![FilterId::Shuffle, FilterId::Deflate],

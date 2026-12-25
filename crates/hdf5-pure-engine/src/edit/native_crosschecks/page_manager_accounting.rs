@@ -112,8 +112,7 @@ fn persisted_page_workloads_keep_live_free_and_padding_accounting_disjoint(
         );
         file_space_oracle::assert_persisted_sections(path);
         eprintln!(
-            "ACCOUNTING {workload:?}/{step}: size={} base={base} raw={raw} metadata={metadata} managers={managers} free={free} unclassified={unclassified} last_raw={last_raw} last_metadata={last_metadata} last_manager={last_manager}",
-            logical_size
+            "ACCOUNTING {workload:?}/{step}: size={logical_size} base={base} raw={raw} metadata={metadata} managers={managers} free={free} unclassified={unclassified} last_raw={last_raw} last_metadata={last_metadata} last_manager={last_manager}"
         );
     };
     match workload {

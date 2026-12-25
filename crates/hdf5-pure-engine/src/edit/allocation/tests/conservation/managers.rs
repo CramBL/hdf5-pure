@@ -8,6 +8,7 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::FreeSpaceManagerHeaderRef;
 use hdf5_pure_metadata::__private::ImageFormat;
 use rstest::rstest;
@@ -125,7 +126,7 @@ fn strict_open_preserves_bytes_after_manager_rejection(
         ),
     };
     assert_eq!(
-        section_list_address.map(|address| address.get()),
+        section_list_address.map(RelativeAddress::get),
         expected_list
     );
     assert!(
@@ -160,7 +161,7 @@ fn supplied_manager_bytes_and_physical_truncation_have_distinct_errors(
     let frame = reference.parse(region(&bytes, header_range)).unwrap();
     let list = frame
         .section_list_ref(
-            hdf5_pure_core::RelativeAddress::new(u64::try_from(manager.header).unwrap()),
+            RelativeAddress::new(u64::try_from(manager.header).unwrap()),
             PhysicalAddress::new(u64::try_from(manager.list).unwrap()),
         )
         .unwrap();

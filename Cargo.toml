@@ -180,9 +180,11 @@ same_name_method = "warn"
 use_self = "warn"
 
 # Expressions.
+collapsible_if = "warn"
 debug_assert_with_mut_call = "warn"
 equatable_if_let = "warn"
 explicit_deref_methods = "warn"
+explicit_iter_loop = "warn"
 fallible_impl_from = "warn"
 filter_map_next = "warn"
 flat_map_option = "warn"
@@ -207,9 +209,11 @@ needless_continue = "warn"
 needless_for_each = "warn"
 needless_raw_string_hashes = "warn"
 negative_feature_names = "warn"
+redundant_closure_for_method_calls = "warn"
 rest_pat_in_fully_bound_structs = "warn"
 semicolon_inside_block = "warn"
 str_to_string = "warn"
+uninlined_format_args = "warn"
 unused_trait_names = "warn"
 
 # Style-preference lints muted crate-wide, with the reason.
@@ -227,8 +231,6 @@ exhaustive_enums = "allow"
 exhaustive_structs = "allow"
 
 # Allowed today and to be turned on.
-# TODO: let chains make the collapsed form read well.
-collapsible_if = "allow"
 # TODO
 manual_is_multiple_of = "allow"
 # TODO
@@ -328,12 +330,6 @@ missing_assert_message = "allow"
 too_many_lines = "allow"
 # TODO
 manual_let_else = "allow"
-# TODO
-uninlined_format_args = "allow"
-# TODO
-redundant_closure_for_method_calls = "allow"
-# TODO
-explicit_iter_loop = "allow"
 # TODO
 match_same_arms = "allow"
 # TODO: a variant added to a format enum is then a compile

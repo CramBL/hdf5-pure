@@ -10,6 +10,7 @@ use std::path::Path;
 
 use hdf5_pure::AddressRange;
 use hdf5_pure::AttrValue;
+use hdf5_pure::Chunk;
 use hdf5_pure::ChunkIndex;
 use hdf5_pure::Error;
 use hdf5_pure::File;
@@ -21,6 +22,7 @@ use hdf5_pure::FileSpacePageSize;
 use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::FileSpaceStrategy;
 use hdf5_pure::FormatError;
+use hdf5_pure::FreeSection;
 use hdf5_pure::FreeSpaceManagerRole;
 use hdf5_pure::Layout;
 use hdf5_pure::MaxExtent;
@@ -115,7 +117,7 @@ fn relocated_native_sections_use_file_context_conversions(
     let report = file.persisted_free_sections().unwrap().unwrap();
     assert_eq!(report.section_count(), expected.len());
     let mut report_sections: Vec<_> = report.sections().copied().collect();
-    report_sections.sort_by_key(|section| section.address());
+    report_sections.sort_by_key(FreeSection::address);
     for (section, (address, length)) in report_sections.iter().zip(expected) {
         assert_eq!(section.address().get(), address);
         assert_eq!(section.length().get(), length);
@@ -231,7 +233,7 @@ fn c_written_fixed_width_root_updates_reach_stable_physical_length(
         assert_eq!(persisted.section_count(), sections.section_count());
         assert_eq!(persisted.free_bytes(), sections.free_bytes());
         let mut stored_sections: Vec<_> = persisted.sections().copied().collect();
-        stored_sections.sort_by_key(|section| section.address());
+        stored_sections.sort_by_key(FreeSection::address);
         let mut previous_end = 0;
         for (stored, physical) in stored_sections.iter().zip(sections.sections()) {
             let _: RelativeAddress = stored.address();
@@ -2137,17 +2139,12 @@ fn c_library_accepts_reclaimed_v2_btree_chunk_storage_and_allocates_afterward() 
         let filtered = before.dataset("filtered").unwrap();
         assert_eq!(raw.chunk_index().unwrap(), Some(ChunkIndex::BTreeV2));
         assert_eq!(filtered.chunk_index().unwrap(), Some(ChunkIndex::BTreeV2));
-        let raw_bytes: u64 = raw
-            .chunks()
-            .unwrap()
-            .iter()
-            .map(|chunk| chunk.storage_size())
-            .sum();
+        let raw_bytes: u64 = raw.chunks().unwrap().iter().map(Chunk::storage_size).sum();
         let filtered_bytes: u64 = filtered
             .chunks()
             .unwrap()
             .iter()
-            .map(|chunk| chunk.storage_size())
+            .map(Chunk::storage_size)
             .sum();
         (raw_bytes, filtered_bytes)
     };
@@ -3933,7 +3930,7 @@ fn libhdf5_reads_its_file_after_an_edit_reuses_the_free_space_it_persisted(
     let reusable = session.reusable_free_sections().unwrap();
     assert_eq!(reusable.section_count(), persisted.section_count());
     let mut stored_sections: Vec<_> = persisted.sections().copied().collect();
-    stored_sections.sort_by_key(|section| section.address());
+    stored_sections.sort_by_key(FreeSection::address);
     for (physical, stored) in reusable.sections().iter().zip(&stored_sections) {
         let _: PhysicalAddress = physical.address();
         let _: RelativeAddress = stored.address();
@@ -4103,7 +4100,7 @@ fn libhdf5_reads_its_paged_file_after_an_edit_reuses_the_free_space_it_persisted
                 || section.length().get() != last_page_of_big.1
         })
         .collect();
-    recovered.sort_by_key(|section| section.address());
+    recovered.sort_by_key(FreeSection::address);
     assert_eq!(reusable.section_count(), recovered.len());
     for (physical, stored) in reusable.sections().iter().zip(&recovered) {
         let _: PhysicalAddress = physical.address();
@@ -6192,7 +6189,7 @@ fn assert_section_map(sections: &PersistedFreeSections, expected: &[(u64, u64)],
         expected.iter().map(|&(_, length)| length).sum::<u64>()
     );
     let mut sorted_sections: Vec<_> = sections.sections().copied().collect();
-    sorted_sections.sort_by_key(|section| section.address());
+    sorted_sections.sort_by_key(FreeSection::address);
     let mut previous_end = 0;
     for (section, (address, length)) in sorted_sections.iter().zip(expected) {
         assert!(length > 0);

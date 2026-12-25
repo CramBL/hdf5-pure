@@ -178,7 +178,7 @@ fn copy_octave_helpers(out: &Path) {
     // list above, so generated fixture directories include every helper.
     let mut missed: Vec<String> = std::fs::read_dir(&src)
         .expect("the examples/octave directory")
-        .filter_map(|e| e.ok())
+        .filter_map(Result::ok)
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .filter(|n| n.ends_with(".m") && !copied.contains(n.as_str()))
         .collect();

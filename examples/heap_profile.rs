@@ -103,9 +103,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // The strings are built outside the region: this profile is of what the
         // crate allocates, and 32k `format!` calls would otherwise be four fifths
         // of this phase's blocks and read as the writer's.
-        let strings: Vec<String> = (0..LABELS)
-            .map(|i| format!("{i:0>width$}", width = LABEL_LEN))
-            .collect();
+        let strings: Vec<String> = (0..LABELS).map(|i| format!("{i:0>LABEL_LEN$}")).collect();
         let refs: Vec<&str> = strings.iter().map(String::as_str).collect();
         let _region = heapscope::region("write vlen strings");
         let mut builder = FileBuilder::new();

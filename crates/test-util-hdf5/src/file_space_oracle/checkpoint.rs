@@ -3,6 +3,7 @@
 use std::fs;
 use std::path::Path;
 
+use hdf5_pure_core::FileSpaceInfo;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_engine::File;
 use hdf5_pure_format::__private::DEFAULT_THRESHOLD;
@@ -154,15 +155,17 @@ impl FreeSpaceOracleCheckpoint {
         })?;
         let expected = match info
             .as_ref()
-            .map(|i| i.strategy())
+            .map(FileSpaceInfo::strategy)
             .unwrap_or(FileSpaceStrategy::FsmAggr)
         {
             FileSpaceStrategy::FsmAggr | FileSpaceStrategy::Page => CStrategy::FreeSpaceManager {
                 paged: info
                     .as_ref()
                     .is_some_and(|i| i.strategy() == FileSpaceStrategy::Page),
-                persist: info.as_ref().is_some_and(|i| i.persist()),
-                threshold: info.as_ref().map_or(DEFAULT_THRESHOLD, |i| i.threshold()),
+                persist: info.as_ref().is_some_and(FileSpaceInfo::persist),
+                threshold: info
+                    .as_ref()
+                    .map_or(DEFAULT_THRESHOLD, FileSpaceInfo::threshold),
             },
             FileSpaceStrategy::Aggr => CStrategy::PageAggregation,
             FileSpaceStrategy::None => CStrategy::None,
@@ -189,8 +192,10 @@ impl FreeSpaceOracleCheckpoint {
         let properties = CreationProperties {
             rust: PropertyValues {
                 strategy: strategy_name(&expected),
-                persist: info.as_ref().is_some_and(|i| i.persist()),
-                threshold: info.as_ref().map_or(DEFAULT_THRESHOLD, |i| i.threshold()),
+                persist: info.as_ref().is_some_and(FileSpaceInfo::persist),
+                threshold: info
+                    .as_ref()
+                    .map_or(DEFAULT_THRESHOLD, FileSpaceInfo::threshold),
                 page_size: info.as_ref().map(|i| i.settings().page_size().get()),
                 base,
             },

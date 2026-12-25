@@ -304,10 +304,10 @@ impl Object {
             let attribute = self.attributes().get(*index).ok_or_else(inconsistent)?;
             use_type(target, &attribute.datatype)?;
         }
-        if let Kind::Dataset(dataset) = &self.kind {
-            if let Some(target) = &dataset.committed_datatype_target {
-                use_type(target, dataset.datatype())?;
-            }
+        if let Kind::Dataset(dataset) = &self.kind
+            && let Some(target) = &dataset.committed_datatype_target
+        {
+            use_type(target, dataset.datatype())?;
         }
         Ok(())
     }
@@ -550,15 +550,15 @@ impl Object {
                 &patch.locations,
             )?;
         }
-        if let Kind::Dataset(dataset) = &mut *kind {
-            if let Some(collections) = dataset.storage.staged_vl_collections() {
-                let end = cursor + collections.len();
-                let target_addresses = addresses.get(cursor..end).ok_or_else(inconsistent)?;
-                dataset
-                    .storage
-                    .resolve_vl_references(OffsetWidth::Eight, target_addresses)?;
-                cursor = end;
-            }
+        if let Kind::Dataset(dataset) = &mut *kind
+            && let Some(collections) = dataset.storage.staged_vl_collections()
+        {
+            let end = cursor + collections.len();
+            let target_addresses = addresses.get(cursor..end).ok_or_else(inconsistent)?;
+            dataset
+                .storage
+                .resolve_vl_references(OffsetWidth::Eight, target_addresses)?;
+            cursor = end;
         }
         if cursor != spans.len()
             || self
@@ -934,15 +934,14 @@ impl<S: ObjectSource> Plan<S> {
             let start = range.start();
             let end = range.end();
             pad(writer, start)?;
-            if let Some(index) = part.object() {
-                if !working
+            if let Some(index) = part.object()
+                && !working
                     .as_ref()
                     .is_some_and(|(current, _, _)| *current == index)
-                {
-                    drop(working.take());
-                    let object = self.load(index)?;
-                    working = Some((index, object, None));
-                }
+            {
+                drop(working.take());
+                let object = self.load(index)?;
+                working = Some((index, object, None));
             }
             match part {
                 Part::Array(index) => self.records[index].emit_array(writer)?,
@@ -1184,10 +1183,10 @@ impl<S: ObjectSource> Plan<S> {
                         }
                     })
                     .transpose()?;
-                if let Some(measured) = &measured {
-                    if ByteLength::new(measured.data_len) != record.data_measure.length()? {
-                        return Err(inconsistent().into());
-                    }
+                if let Some(measured) = &measured
+                    && ByteLength::new(measured.data_len) != record.data_measure.length()?
+                {
+                    return Err(inconsistent().into());
                 }
                 dataset.build_header_with_nil_padding(
                     address,
@@ -1778,26 +1777,25 @@ impl FileLayout {
                     .map(|bytes| ByteLength::new(bytes.len().to_u64())),
                 settings.is_some_and(|settings| settings.persist()),
             )?;
-            let info =
-                settings
-                    .filter(|settings| settings.persist())
-                    .map(|settings| match &manager {
-                        Some(manager) => file_space_info::persistent_single_manager(
-                            super::OFFSET_WIDTH,
-                            settings.strategy(),
-                            settings.threshold_length(),
-                            settings.page_size(),
-                            manager.header_address,
-                            end,
-                        ),
-                        None => file_space_info::persistent_empty(
-                            super::OFFSET_WIDTH,
-                            settings.strategy(),
-                            settings.threshold_length(),
-                            settings.page_size(),
-                            end,
-                        ),
-                    });
+            let info = settings
+                .filter(FileSpaceSettings::persist)
+                .map(|settings| match &manager {
+                    Some(manager) => file_space_info::persistent_single_manager(
+                        super::OFFSET_WIDTH,
+                        settings.strategy(),
+                        settings.threshold_length(),
+                        settings.page_size(),
+                        manager.header_address,
+                        end,
+                    ),
+                    None => file_space_info::persistent_empty(
+                        super::OFFSET_WIDTH,
+                        settings.strategy(),
+                        settings.threshold_length(),
+                        settings.page_size(),
+                        end,
+                    ),
+                });
             (span, end, manager.into_iter().collect(), info)
         };
         let extension = extension_info
@@ -2624,7 +2622,7 @@ mod tests {
             + plan
                 .managers
                 .iter()
-                .map(|manager| manager.section_list_capacity())
+                .map(EncodedManager::section_list_capacity)
                 .sum::<usize>()
     }
 

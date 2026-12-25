@@ -635,7 +635,7 @@ impl ObjectSource for RepackSource {
                 group_owner(&objects.parent_path(index)?),
                 path.components()
                     .last()
-                    .map(|name| name.as_str())
+                    .map(LinkNameBuf::as_str)
                     .unwrap_or("")
             ))),
         }

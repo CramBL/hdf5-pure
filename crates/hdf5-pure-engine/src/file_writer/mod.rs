@@ -2811,7 +2811,7 @@ impl FileWriter {
                 libver,
             )?;
             debug_assert_eq!(
-                ds_oh_bytes.iter().map(|b| b.len()).collect::<Vec<_>>(),
+                ds_oh_bytes.iter().map(Vec::len).collect::<Vec<_>>(),
                 actual_ds_oh_sizes
             );
 
@@ -3147,7 +3147,7 @@ impl FileWriter {
             libver,
         )?;
 
-        let actual_ds_oh_sizes2: Vec<usize> = ds_oh_bytes2.iter().map(|b| b.len()).collect();
+        let actual_ds_oh_sizes2: Vec<usize> = ds_oh_bytes2.iter().map(Vec::len).collect();
         debug_assert_eq!(actual_ds_oh_sizes, actual_ds_oh_sizes2);
 
         // Reserve the superblock extension as metadata after reserving the global heaps.

@@ -7,7 +7,7 @@ use hdf5_pure_core::{
 };
 use hdf5_pure_space::__private::{
     AllocationClass, Extent, FreeClass, ManagerKind, ManagerSections, PageTransition, PageType,
-    ReservationRequest, RetainedKind, SessionSpace,
+    ReservationRequest, RetainedKind, ReusableReservation, SessionSpace,
 };
 use proptest::prelude::*;
 use proptest::test_runner::FileFailurePersistence;
@@ -171,10 +171,7 @@ fn indexed_batch_matches_scalar_reservations_and_restoration(
             request.page_type(),
         );
         let actual = batch.reserve(request);
-        assert_eq!(
-            actual.as_ref().map(|allocation| allocation.extent()),
-            expected
-        );
+        assert_eq!(actual.as_ref().map(ReusableReservation::extent), expected);
         if let Some(allocation) = actual {
             successes.push(allocation);
         }
@@ -239,7 +236,7 @@ fn contiguous_batches_preserve_the_scalar_fast_path(#[case] initial: &[(u64, u64
     let mut batch = space.reservation_batch(100);
     let allocation = batch.reserve(request(10, PageType::Raw));
     assert_eq!(
-        allocation.as_ref().map(|allocation| allocation.extent()),
+        allocation.as_ref().map(ReusableReservation::extent),
         initial.first().map(|_| extent(100, 10))
     );
     batch.finish();
@@ -569,7 +566,7 @@ fn block_reservations_keep_alignment_remainders_and_compact_runs(
     let mut batch = space.reservation_batch(count);
     let reservation = batch.reserve(request);
     assert_eq!(
-        reservation.as_ref().map(|reservation| reservation.extent()),
+        reservation.as_ref().map(ReusableReservation::extent),
         expected.map(|start| extent(start, size))
     );
     if let Some(reservation) = reservation {
@@ -971,7 +968,7 @@ fn flat_single_sector_reservations_split_remainders_and_respect_base_phase(
     let mut batch = space.reservation_batch(count);
     let reserved = batch.reserve(req);
     assert_eq!(
-        reserved.as_ref().map(|r| r.extent()),
+        reserved.as_ref().map(ReusableReservation::extent),
         expected.map(|addr| extent(addr, size))
     );
     if let Some(reserved) = reserved

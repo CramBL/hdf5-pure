@@ -3,6 +3,7 @@ use core::num::NonZeroUsize;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::DecodedRelativeAddress;
+use hdf5_pure_core::FileSpaceInfo;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
@@ -627,7 +628,7 @@ fn previous_opening_extension(source: &impl Source, context: &FileContext) -> Op
                 .into_value()
         });
     drop(header);
-    let allocations = if info.as_ref().is_some_and(|info| info.persist()) {
+    let allocations = if info.as_ref().is_some_and(FileSpaceInfo::persist) {
         read_oh_chunks(
             source,
             PhysicalAddress::new(address),

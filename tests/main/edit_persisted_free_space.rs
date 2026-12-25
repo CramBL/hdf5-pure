@@ -11,6 +11,7 @@ use hdf5_pure::FileBuilder;
 use hdf5_pure::FileSpacePageSize;
 use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::FormatError;
+use hdf5_pure::FreeSection;
 use hdf5_pure::PersistedFreeSpacePolicy;
 use hdf5_pure::PhysicalAddress;
 use hdf5_pure::RelativeAddress;
@@ -644,7 +645,7 @@ fn a_session_reuses_the_free_space_an_earlier_session_persisted(
             + metadata
                 .iter()
                 .filter_map(|range| range.intersection(requested))
-                .map(|range| range.length())
+                .map(AddressRange::length)
                 .sum::<u64>(),
         HOLE_BYTES
     );
@@ -661,7 +662,7 @@ fn a_session_reuses_the_free_space_an_earlier_session_persisted(
     let reusable = second.reusable_free_sections().unwrap();
     assert_eq!(reusable.section_count(), persisted.section_count());
     let mut stored_sections: Vec<_> = persisted.sections().copied().collect();
-    stored_sections.sort_by_key(|section| section.address());
+    stored_sections.sort_by_key(FreeSection::address);
     for (physical, stored) in reusable.sections().iter().zip(&stored_sections) {
         let _: PhysicalAddress = physical.address();
         let _: RelativeAddress = stored.address();
@@ -755,7 +756,7 @@ fn every_commit_keeps_the_userblock_and_writes_stored_manager_addresses(
             "{step:?}"
         );
         let mut stored_sections: Vec<_> = stored_free.sections().copied().collect();
-        stored_sections.sort_by_key(|section| section.address());
+        stored_sections.sort_by_key(FreeSection::address);
         for (section, physical) in stored_sections.iter().zip(reusable.sections()) {
             let stored_range: AddressRange<RelativeAddress> = section.range();
             let physical_range: AddressRange<PhysicalAddress> = physical.range();

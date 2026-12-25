@@ -27,9 +27,9 @@ use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::{BaseAddress, RelativeAddress};
 use hdf5_pure_format::__private::{
     BTREE_V2_ATTRIBUTE_NAME, BTREE_V2_LINK_CREATION_ORDER, BTREE_V2_LINK_NAME, BTreeV2Header,
-    BTreeV2Layout, FormatWidths, FractalHeapBlock, FractalHeapBlockLayout, FractalHeapGeometry,
-    FractalHeapHeader, FractalHeapHeaderLocator, FractalHeapIdKind, FractalHeapIdLayout,
-    FractalHeapLayout, LengthWidth, LinkMessage, ManagedHeapPlan, OffsetWidth,
+    BTreeV2Layout, FormatWidths, FractalHeapBlock, FractalHeapBlockLayout, FractalHeapDirectBlock,
+    FractalHeapGeometry, FractalHeapHeader, FractalHeapHeaderLocator, FractalHeapIdKind,
+    FractalHeapIdLayout, FractalHeapLayout, LengthWidth, LinkMessage, ManagedHeapPlan, OffsetWidth,
 };
 use rstest::rstest;
 use test_util_hdf5::heap_interop;
@@ -1159,7 +1159,7 @@ fn c_written_managed_ids_use_the_shared_geometry_and_field_encoding(
             (vec![block.address()], directs)
         }
     };
-    addresses.extend(directs.iter().map(|block| block.address()));
+    addresses.extend(directs.iter().map(FractalHeapDirectBlock::address));
     let placement = plan.place(&addresses).unwrap();
     let expected_lengths: Vec<_> = match root {
         FractalHeapBlock::Direct(_) => Vec::new(),
@@ -1172,7 +1172,7 @@ fn c_written_managed_ids_use_the_shared_geometry_and_field_encoding(
         ],
     }
     .into_iter()
-    .chain(directs.iter().map(|block| block.decoded_size()))
+    .chain(directs.iter().map(FractalHeapDirectBlock::decoded_size))
     .collect();
     assert_eq!(plan.block_lengths().collect::<Vec<_>>(), expected_lengths);
     let allocations: Vec<_> = placement.blocks().collect();

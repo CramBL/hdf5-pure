@@ -14,6 +14,7 @@ use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_engine::Error;
 use hdf5_pure_engine::File;
+use hdf5_pure_engine::FreeSection;
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::ChunkIndexLayout;
@@ -335,7 +336,7 @@ pub fn assert_unavailable(file: &File, extents: &[AddressRange<PhysicalAddress>]
         Ok(sections) => sections
             .sections()
             .iter()
-            .map(|section| section.range())
+            .map(FreeSection::range)
             .collect::<Vec<_>>(),
         Err(Error::ReadOnly) => file
             .persisted_free_sections()

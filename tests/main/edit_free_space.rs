@@ -16,6 +16,7 @@ use hdf5_pure::FileSpacePageSize;
 use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::FileSpaceStrategy;
 use hdf5_pure::FormatError;
+use hdf5_pure::FreeSection;
 use hdf5_pure::FreeSpaceManagerRole;
 use hdf5_pure::MaxExtent;
 use hdf5_pure::RelativeAddress;
@@ -637,7 +638,7 @@ fn persisted_chunked_reclaim_is_disjoint_and_reusable() {
     assert!(f.file_space_info().unwrap().unwrap().persist());
     let free = f.persisted_free_sections().unwrap().unwrap();
     let mut sections: Vec<_> = free.sections().copied().collect();
-    sections.sort_by_key(|section| section.address());
+    sections.sort_by_key(FreeSection::address);
     for w in sections.windows(2) {
         assert!(
             w[0].end_address() <= w[1].address(),
@@ -874,7 +875,7 @@ fn persisted_managers_stay_consistent_across_many_commits() {
         assert!(f.file_space_info().unwrap().unwrap().persist());
         let free = f.persisted_free_sections().unwrap().unwrap();
         let mut sections: Vec<_> = free.sections().copied().collect();
-        sections.sort_by_key(|section| section.address());
+        sections.sort_by_key(FreeSection::address);
         for w in sections.windows(2) {
             assert!(
                 w[0].end_address() <= w[1].address(),

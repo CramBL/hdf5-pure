@@ -20,7 +20,7 @@ use hdf5_pure_space::__private as free_space;
 use hdf5_pure_space::__private::SessionSpace;
 use hdf5_pure_space::__private::{
     AllocationClass, Extent as FreeExtent, FreeClass, FreeList, ManagerKind, PageType,
-    ReturnedExtents,
+    ReturnedExtents, ReusableReservation,
 };
 
 use super::{PublicationPurpose, PublicationState};
@@ -720,7 +720,7 @@ impl WriteEngine {
                 .space
                 .reservation_batch(1)
                 .reserve(tail.reservation_request());
-            if reserved.as_ref().map(|reservation| reservation.extent()) != Some(tail.allocation) {
+            if reserved.as_ref().map(ReusableReservation::extent) != Some(tail.allocation) {
                 return Err(FormatError::Internal(
                     "a PAGE tail reservation differs from its pure plan".into(),
                 )

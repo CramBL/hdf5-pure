@@ -147,10 +147,8 @@ fn complete_typed_fills_preserve_metadata_and_unwritten_elements<T, N>(
     if fill_time != FillTime::Never {
         assert_eq!(dataset.read_raw().unwrap(), initial_bytes);
     }
-    if !schema.allocated() {
-        if schema.chunked() {
-            assert!(dataset.chunks().unwrap().is_empty());
-        }
+    if !schema.allocated() && schema.chunked() {
+        assert!(dataset.chunks().unwrap().is_empty());
     }
     drop(dataset);
     pure.close().unwrap();

@@ -1244,12 +1244,12 @@ impl WriteEngine {
                  HINT: supply every element when the dataset is created",
             ));
         }
-        if let Some(dt) = builder.elem_dt() {
-            if !append::datatypes_match(&fd.dt, dt) {
-                return Err(Error::AppendUnsupported(
-                    "appended element datatype does not match the staged dataset's datatype",
-                ));
-            }
+        if let Some(dt) = builder.elem_dt()
+            && !append::datatypes_match(&fd.dt, dt)
+        {
+            return Err(Error::AppendUnsupported(
+                "appended element datatype does not match the staged dataset's datatype",
+            ));
         }
         let Some((lead, inner)) = fd.ds.dimensions().split_first() else {
             return Err(Error::AppendUnsupported(

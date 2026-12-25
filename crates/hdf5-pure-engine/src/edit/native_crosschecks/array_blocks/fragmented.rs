@@ -15,6 +15,7 @@ use test_util_hdf5::file;
 use test_util_hdf5::file_space::persisted::PersistedStrategy;
 use test_util_hdf5::file_space_oracle;
 
+use crate::Chunk;
 use crate::DatasetCreateProperties;
 use crate::File;
 use crate::FileAccessProperties;
@@ -320,7 +321,7 @@ fn creation_preserves_sparse_slots_variable_filters_and_reuse_policy(
     let header = created.header_address().unwrap();
     let chunks = created.chunks().unwrap();
     assert_eq!(chunks.len(), 32);
-    let payload = chunks.iter().map(|chunk| chunk.storage_size()).sum::<u64>();
+    let payload = chunks.iter().map(Chunk::storage_size).sum::<u64>();
     assert!(
         available
             .iter()
@@ -341,7 +342,7 @@ fn creation_preserves_sparse_slots_variable_filters_and_reuse_policy(
     }
     let sizes = chunks
         .iter()
-        .map(|chunk| chunk.storage_size())
+        .map(Chunk::storage_size)
         .collect::<BTreeSet<_>>();
     assert!(sizes.len() >= 3, "{sizes:?}");
     let offsets = if rotated {

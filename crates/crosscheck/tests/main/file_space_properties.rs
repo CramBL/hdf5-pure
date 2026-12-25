@@ -10,7 +10,7 @@ use hdf5_pure::FileSpacePageSize;
 use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::PhysicalAddress;
 use hdf5_pure::RelativeAddress;
-use hdf5_pure::{File, FileBuilder, FileSpaceStrategy};
+use hdf5_pure::{File, FileBuilder, FileSpaceStrategy, PersistedFreeSections};
 use libhdf5::plist::file_create::FileSpaceStrategy as CStrategy;
 
 use proptest::prelude::*;
@@ -107,7 +107,7 @@ proptest! {
             }
             let report = ours.persisted_free_sections().unwrap();
             prop_assert_eq!(report.is_some(), persist && matches!(strategy, FileSpaceStrategy::FsmAggr | FileSpaceStrategy::Page));
-            report.as_ref().map_or(0, |report| report.free_bytes())
+            report.as_ref().map_or(0, PersistedFreeSections::free_bytes)
         };
 
         // libhdf5 recovers the strategy and reads every dataset.
@@ -288,6 +288,6 @@ proptest! {
             let got = f.dataset(&format!("d{i}")).unwrap().read_raw::<i32>().unwrap();
             prop_assert_eq!(&got, values);
         }
-        prop_assert_eq!(f.free_space(), sections.as_ref().map_or(0, |report| report.free_bytes()));
+        prop_assert_eq!(f.free_space(), sections.as_ref().map_or(0, PersistedFreeSections::free_bytes));
     }
 }

@@ -187,7 +187,7 @@ fn vlen_strings_read_in_rw_sessions_across_append() {
         ds.write(&[0i32, 1, 2, 3]).unwrap();
         file.close().unwrap();
     }
-    let expected: Vec<String> = words.iter().map(|s| s.to_string()).collect();
+    let expected: Vec<String> = words.map(str::to_owned).to_vec();
 
     {
         let file = session::open_rw(&path).unwrap();

@@ -226,7 +226,7 @@ fn independent_allocations_retain_complete_capacity_and_manager_identity(
         .unwrap();
     assert_eq!(plan.end_of_managers.get(), 3107 + padding);
     assert_eq!(
-        plan.slots.map(|address| address.get()),
+        plan.slots.map(RelativeAddress::get),
         [
             512,
             u64::MAX,
