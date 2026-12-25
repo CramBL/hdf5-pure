@@ -2,15 +2,15 @@
 
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
-use alloc::string::{String, ToString};
+use alloc::string::{String, ToString as _};
 use alloc::vec;
 use alloc::vec::Vec;
 use core::ops::Range;
 
-use hdf5_pure_core::__private::BaseAddressExt;
+use hdf5_pure_core::__private::BaseAddressExt as _;
 use hdf5_pure_core::__private::ByteLength;
-use hdf5_pure_core::__private::DataspaceExt;
-use hdf5_pure_core::__private::FileSpaceSettingsExt;
+use hdf5_pure_core::__private::DataspaceExt as _;
+use hdf5_pure_core::__private::FileSpaceSettingsExt as _;
 use hdf5_pure_core::__private::PHYSICAL_SECTOR_SIZE;
 use hdf5_pure_core::__private::SuperblockStatus;
 use hdf5_pure_core::AttrValue;
@@ -39,7 +39,7 @@ use hdf5_pure_format::__private::DenseAttrPlan;
 use hdf5_pure_format::__private::DenseLinkImage;
 use hdf5_pure_format::__private::DenseLinkPlan;
 use hdf5_pure_format::__private::DenseLinkPlanError;
-use hdf5_pure_format::__private::Encode;
+use hdf5_pure_format::__private::Encode as _;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::GroupInfo;
 use hdf5_pure_format::__private::GroupLinkStorage;
@@ -53,7 +53,7 @@ use hdf5_pure_format::__private::LinkTarget;
 use hdf5_pure_format::__private::ManagedHeapPlanError;
 use hdf5_pure_format::__private::MessageFlags;
 use hdf5_pure_format::__private::ModernSuperblockLayout;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_format::__private::ObjectHeaderContinuedChunkZero;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use hdf5_pure_format::__private::ObjectHeaderWriter;
@@ -80,7 +80,7 @@ use crate::creation_order::CreationOrder;
 use crate::error::{FormatError, OBJECT_HEADER_MESSAGE_MAX};
 use crate::file_allocation::FileAllocation;
 use crate::file_create_properties::FileCreateProperties;
-use crate::file_create_properties::FileCreatePropertiesExt;
+use crate::file_create_properties::FileCreatePropertiesExt as _;
 use crate::file_space_info;
 use crate::file_space_info::DEFAULT_THRESHOLD;
 use crate::file_space_info::FileSpaceInfo;
@@ -89,14 +89,14 @@ use crate::file_space_info::FileSpacePageSize;
 use crate::file_space_info::FileSpaceStrategy;
 use crate::free_space_manager::EncodedManager;
 use crate::libver::{LibVer, WritableTarget};
-use crate::link_phase_change::LinkPhaseChangeExt;
+use crate::link_phase_change::LinkPhaseChangeExt as _;
 use crate::link_phase_change::LinkStorage;
 use crate::object_path::ObjectTarget;
 use crate::object_path::{LinkNameBuf, ObjectPathBuf};
 use crate::type_builders::{
     self, AttrSpec, AttributeSpecs, ChildLink, ChildLinkCounts, ChildLinkOrder, CommittedDatatype,
-    DatasetBuilder, DatasetBuilderExt, FinishedGroup, FinishedGroupExt, FinishedGroupParts,
-    GroupBuilder, GroupBuilderExt, SharedHeapCollections,
+    DatasetBuilder, DatasetBuilderExt as _, FinishedGroup, FinishedGroupExt as _,
+    FinishedGroupParts, GroupBuilder, GroupBuilderExt as _, SharedHeapCollections,
 };
 
 mod layout;

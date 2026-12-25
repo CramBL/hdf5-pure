@@ -5,7 +5,7 @@ use rstest::rstest;
 use crate::address::RelativeAddress;
 use crate::attribute_info::AttributeInfoMessage;
 use crate::attribute_message::AttributeMessage;
-use crate::codec::{DecodeFrame, Encode};
+use crate::codec::{DecodeFrame as _, Encode as _};
 use crate::dense_attribute_write::{DenseAttrCreationOrder, DenseAttrs, test_support};
 use crate::error::FormatError;
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};

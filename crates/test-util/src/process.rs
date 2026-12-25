@@ -9,7 +9,7 @@ use core::fmt;
 use core::time::Duration;
 use std::env;
 use std::ffi::OsStr;
-use std::io::{self, Read};
+use std::io::{self, Read as _};
 use std::process::{Child, Command, Output, Stdio};
 use std::thread;
 use std::time::Instant;
@@ -315,7 +315,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn rejects_non_unicode_runners() {
-        use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::ffi::OsStrExt as _;
 
         let error = command_with_runner(OsStr::new("fixture"), Some(OsStr::from_bytes(&[0xff])))
             .unwrap_err();

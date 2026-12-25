@@ -1,7 +1,7 @@
 use super::reference::*;
 use super::write;
 use crate::address::RelativeAddress;
-use crate::codec::{DecodePrefix, Encode};
+use crate::codec::{DecodePrefix as _, Encode as _};
 use crate::error::FormatError;
 use crate::message_type::MessageType;
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};

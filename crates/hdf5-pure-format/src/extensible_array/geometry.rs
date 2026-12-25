@@ -6,7 +6,7 @@ use super::creation::{ExtensibleArrayCreationParameters, PageElementCount};
 use super::header::ExtensibleArrayHeader;
 use super::index_block::INDEX_BLOCK_SIGNATURE;
 use crate::chunk_record::ChunkElementEncoding;
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 
 // Super block `u` holds `2^floor(u/2)` data blocks of `min << ceil(u/2)` elements each, as

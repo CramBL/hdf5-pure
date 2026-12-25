@@ -10,10 +10,10 @@ pub(crate) use hdf5_pure_metadata::__private::shared_message::SourceResolver;
 
 #[cfg(all(test, feature = "std"))]
 mod tests {
-    use hdf5_pure_engine::__private::reader::FileExt;
+    use hdf5_pure_engine::__private::reader::FileExt as _;
     use hdf5_pure_format::__private::AttributeContext;
     use hdf5_pure_format::__private::BorrowedBody;
-    use hdf5_pure_format::__private::Encode;
+    use hdf5_pure_format::__private::Encode as _;
     use hdf5_pure_format::__private::ObjectHeaderPrefix;
     use hdf5_pure_format::__private::ObjectHeaderVersion;
     use hdf5_pure_format::__private::SohmIndexHeader;
@@ -49,7 +49,7 @@ mod tests {
     use crate::source;
     use crate::source::BytesSource;
     use crate::source::OpenedSource;
-    use crate::source::OriginalSource;
+    use crate::source::OriginalSource as _;
     use crate::width::FormatWidths;
     use crate::width::{LengthWidth, OffsetWidth};
 

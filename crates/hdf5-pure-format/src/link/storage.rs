@@ -15,7 +15,7 @@ use core::fmt;
 use super::creation_order::LinkCreationPolicy;
 use crate::address::RelativeAddress;
 use crate::codec::{DecodeFrame, DecodePrefix, Parsed, Sealed};
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::datatype::CharacterSet;
 use crate::error::FormatError;
 use crate::link::LinkMessage;

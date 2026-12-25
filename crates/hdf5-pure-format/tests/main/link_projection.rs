@@ -1,4 +1,4 @@
-use core::error::Error;
+use core::error::Error as _;
 use core::str::Utf8Error;
 
 use hdf5_pure_core::{CharacterSet, FormatError, OffsetWidth, RelativeAddress};

@@ -21,20 +21,20 @@ use hdf5_pure_core::MessageType;
 use hdf5_pure_core::MetadataBytes;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_data::__private::PaddingFill;
-use hdf5_pure_data::__private::PrimitiveBytes;
+use hdf5_pure_data::__private::PrimitiveBytes as _;
 use hdf5_pure_data::__private::StoredElement;
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::ChunkedGeometry;
 use hdf5_pure_format::__private::DataLayout;
-use hdf5_pure_format::__private::DataspaceFormatExt;
-use hdf5_pure_format::__private::DecodePrefix;
+use hdf5_pure_format::__private::DataspaceFormatExt as _;
+use hdf5_pure_format::__private::DecodePrefix as _;
 use hdf5_pure_format::__private::ExtensibleArrayInitialization;
 use hdf5_pure_format::__private::FixedArrayHeader;
 use hdf5_pure_format::__private::FixedArrayPlan;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::IndexSlots;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_format::__private::Parsed;
 use hdf5_pure_format::__private::read;
 use hdf5_pure_metadata::__private::AddressMap;
@@ -56,7 +56,7 @@ use crate::chunk_index_inplace::{self, AppendIndex, Located, RetiredChunk, Store
 use crate::error::{Error, FormatError};
 use crate::filter_pipeline::FilterPipeline;
 use crate::object_path::ObjectPathBuf;
-use crate::source::OriginalSource;
+use crate::source::OriginalSource as _;
 use crate::source::SourceReader;
 
 /// Options for immediate, staged, or buffered appends.

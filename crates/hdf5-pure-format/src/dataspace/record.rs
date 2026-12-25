@@ -1,7 +1,7 @@
 use alloc::vec::Vec;
 use core::ops::Range;
 
-use hdf5_pure_core::__private::DataspaceExt;
+use hdf5_pure_core::__private::DataspaceExt as _;
 use hdf5_pure_core::Dataspace;
 
 use crate::bytes;
@@ -103,7 +103,8 @@ impl<'a> DataspaceRecord<'a> {
     ///
     /// Returns [`FormatError::DataspaceMaximumTooSmall`] if `current` exceeds the maximum,
     /// or [`FormatError::LengthTooLarge`] if it exceeds the file's length width.
-    /// Propagates the dimension errors of [`DataspaceExt::set_first_dimension`].
+    /// Propagates the dimension errors of
+    /// [`DataspaceExt::set_first_dimension`](hdf5_pure_core::__private::DataspaceExt::set_first_dimension).
     pub fn with_first_dimension(self, current: u64) -> Result<Vec<u8>, FormatError> {
         let Self {
             body,

@@ -65,7 +65,7 @@ use crate::source::OpenedSource;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::test_data as filters;
 use crate::type_builders;
-use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt as _};
 use crate::writer::FileBuilder;
 
 mod contiguous;

@@ -7,7 +7,7 @@ use crate::address::RelativeAddress;
 use crate::attribute_info::AttributeInfoMessage;
 use crate::attribute_message::AttributeMessage;
 use crate::bytes;
-use crate::codec::Encode;
+use crate::codec::Encode as _;
 use crate::datatype::Datatype;
 use crate::error::FormatError;
 use crate::shared_message;

@@ -11,7 +11,7 @@ use hdf5_pure::UserblockSize;
 use hdf5_pure::VlenStringReadOptions;
 use hdf5_pure::{AttrValue, File, FileBuilder, VerifyResult};
 use rstest::rstest;
-use sha2::Digest;
+use sha2::Digest as _;
 use sha2::Sha256;
 use test_util::object_header::{Message, MessageType, v2};
 use test_util_hdf5::storage;

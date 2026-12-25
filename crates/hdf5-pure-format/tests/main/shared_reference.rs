@@ -1,8 +1,8 @@
 use hdf5_pure_core::{LengthWidth, OffsetWidth, RelativeAddress};
 use hdf5_pure_format::__private::write::HeaderMessage;
 use hdf5_pure_format::__private::{
-    DecodePrefix, Encode, FormatWidths, MessageFlags, MessageRecordLayout, ShareableMessageType,
-    SharedLocation, SharedMessageRef, write,
+    DecodePrefix as _, Encode as _, FormatWidths, MessageFlags, MessageRecordLayout,
+    ShareableMessageType, SharedLocation, SharedMessageRef, write,
 };
 use hdf5_pure_format::FormatError;
 use rstest::rstest;

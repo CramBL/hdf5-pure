@@ -13,7 +13,7 @@ use hdf5_pure_core::ReferenceKind;
 use hdf5_pure_core::ReferenceType;
 use hdf5_pure_core::StringPadding;
 use hdf5_pure_core::VariableLengthType;
-use hdf5_pure_format::__private::{self as format, Encode};
+use hdf5_pure_format::__private::{self as format, Encode as _};
 use test_util::attribute::Attribute;
 use test_util::data_layout;
 use test_util::dataspace;

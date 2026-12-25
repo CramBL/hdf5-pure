@@ -11,7 +11,7 @@ use hdf5_pure_core::{
 use hdf5_pure_format::__private::{
     self, AccessMode, BTREE_V2_HUGE_OBJECT, BTREE_V2_HUGE_OBJECT_DIRECT, FilterDescription,
     FilterPipeline, FormatWidths, FractalHeapFiltering, FractalHeapHeader, FractalHeapLayout,
-    FractalHeapSectionClass, HugeObjectRecord, Narrow,
+    FractalHeapSectionClass, HugeObjectRecord, Narrow as _,
 };
 use test_util::btree::v2 as btree_v2;
 use test_util::fractal_heap;

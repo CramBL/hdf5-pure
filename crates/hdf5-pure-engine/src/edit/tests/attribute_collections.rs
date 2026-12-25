@@ -2,7 +2,7 @@ use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::CharacterSet;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_format::__private::{self as format, Encode};
+use hdf5_pure_format::__private::{self as format, Encode as _};
 use rstest::rstest;
 use test_util::attribute::Attribute;
 use test_util::dataspace;
@@ -18,7 +18,7 @@ use crate::File;
 use crate::edit::test_util as edit_test_util;
 use crate::object_path::ObjectPathBuf;
 use crate::type_builders;
-use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt as _};
 
 #[rstest]
 #[case::shared_attribute(Survivor::Attribute)]

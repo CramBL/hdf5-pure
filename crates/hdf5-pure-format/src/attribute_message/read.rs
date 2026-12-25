@@ -2,7 +2,7 @@
 
 use core::num::NonZeroU64;
 
-use hdf5_pure_core::__private::{DataspaceExt, ElementSize};
+use hdf5_pure_core::__private::{DataspaceExt as _, ElementSize};
 
 use super::message::{
     self, Acquisition, AttributeContext, AttributeFieldRanges, AttributeMessage, DecodedFields,

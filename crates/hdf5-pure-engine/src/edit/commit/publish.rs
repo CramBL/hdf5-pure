@@ -6,13 +6,13 @@ use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_core::__private::SuperblockExt;
+use hdf5_pure_core::__private::SuperblockExt as _;
 use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::EofAddress;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::SuperblockVersion;
-use hdf5_pure_format::__private::Encode;
+use hdf5_pure_format::__private::Encode as _;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::ObjectHeaderAllocation;
 use hdf5_pure_space::__private as free_space;

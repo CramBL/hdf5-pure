@@ -12,7 +12,7 @@ use test_util_hdf5::userblock;
 
 use crate::FileBuilder;
 use crate::edit::test_util as edit_test_util;
-use crate::source::Source;
+use crate::source::Source as _;
 
 #[rstest]
 #[case::small(99)]

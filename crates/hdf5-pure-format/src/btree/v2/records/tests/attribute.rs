@@ -7,7 +7,6 @@ use test_util::widths::Widths;
 
 use super::*;
 use crate::btree::v2::BTREE_V2_LINK_NAME;
-use crate::codec::{DecodeFrame, DecodePrefix};
 use crate::error::FormatError;
 use crate::fractal_heap::FractalHeapHeader;
 use crate::fractal_heap::FractalHeapIdKind;

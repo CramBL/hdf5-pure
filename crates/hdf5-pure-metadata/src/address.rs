@@ -1,6 +1,6 @@
 //! Address interpretation for an opened HDF5 image.
 
-use hdf5_pure_core::__private::BaseAddressExt;
+use hdf5_pure_core::__private::BaseAddressExt as _;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::BaseAddress;

@@ -5,7 +5,7 @@ use std::fs;
 use hdf5_pure::{Error, File, FileBuilder};
 use hdf5_pure_core::{MessageType, RelativeAddress};
 use hdf5_pure_format::__private::{
-    AccessMode, DecodePrefix, FormatWidths, MessageFlags, ObjectHeader, SharedLocation,
+    AccessMode, DecodePrefix as _, FormatWidths, MessageFlags, ObjectHeader, SharedLocation,
     SharedMessageRef,
 };
 use hdf5_pure_format::{LengthWidth, OffsetWidth};

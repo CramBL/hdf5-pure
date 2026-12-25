@@ -5,7 +5,7 @@ use test_util_hdf5::page_object_headers::{self, Observation, SourceLayout};
 
 use crate::File;
 use crate::edit::test_util;
-use crate::source::Source;
+use crate::source::Source as _;
 
 #[rstest]
 #[case::new_contiguous(Operation::Create, SourceLayout::Contiguous)]

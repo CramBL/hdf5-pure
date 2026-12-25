@@ -1,7 +1,7 @@
 use test_util::object_header::Message;
 use test_util::object_header::v2::{self as independent, HeaderFlags};
 
-use crate::codec::{DecodeFrame, DecodePrefix};
+use crate::codec::{DecodeFrame as _, DecodePrefix as _};
 use crate::message_type::MessageType;
 use crate::object_header::{
     HeaderMessage, MessageRecordLayout, ObjectHeader, ObjectHeaderChunkFrame,

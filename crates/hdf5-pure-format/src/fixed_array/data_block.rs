@@ -16,7 +16,7 @@ use super::page::FixedArrayPageBitmap;
 use super::page::FixedArrayPageRef;
 use super::page::PagedBlock;
 use crate::address::BaseAddress;
-use crate::address::BaseAddressExt;
+use crate::address::BaseAddressExt as _;
 use crate::bytes;
 use crate::bytes::UnexpectedEof;
 use crate::checksum;
@@ -26,7 +26,7 @@ use crate::chunk_record::ChunkRecord;
 use crate::codec::DecodeFrame;
 use crate::codec::Encode;
 use crate::codec::Sealed;
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::width::OffsetWidth;
 

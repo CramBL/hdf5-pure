@@ -14,7 +14,7 @@ use core::ops::Range;
 use core::sync::atomic::AtomicU64;
 use std::path::Path;
 
-use hdf5_pure_core::__private::SuperblockStatusFlagsExt;
+use hdf5_pure_core::__private::SuperblockStatusFlagsExt as _;
 use hdf5_pure_core::SuperblockStatusFlags;
 use hdf5_pure_core::SuperblockVersion;
 

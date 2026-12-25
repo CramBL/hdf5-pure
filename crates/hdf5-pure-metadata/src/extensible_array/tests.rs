@@ -7,7 +7,9 @@ use hdf5_pure_core::{
     RelativeAddress,
 };
 use hdf5_pure_format::__private;
-use hdf5_pure_format::__private::{ChunkRecord, FormatWidths, IndexSlots, Narrow, SlotOccupancy};
+use hdf5_pure_format::__private::{
+    ChunkRecord, FormatWidths, IndexSlots, Narrow as _, SlotOccupancy,
+};
 use rstest::rstest;
 use test_util::checksum;
 

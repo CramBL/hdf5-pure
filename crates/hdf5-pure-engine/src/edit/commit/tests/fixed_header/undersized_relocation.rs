@@ -34,7 +34,7 @@ use crate::edit::attributes;
 use crate::edit::object_header::{self, reference_count};
 use crate::error::Error;
 use crate::object_path::ObjectPathBuf;
-use crate::source::{BytesSource, MetadataCacheConfig, OpenedSource, OriginalSource};
+use crate::source::{BytesSource, MetadataCacheConfig, OpenedSource, OriginalSource as _};
 use crate::{File, FileLocking, PersistedFreeSpacePolicy, SyncPolicy};
 
 fn open_rw_engine(path: &Path) -> WriteEngine {

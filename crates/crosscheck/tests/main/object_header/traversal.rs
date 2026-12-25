@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use hdf5_pure::File;
-use hdf5_pure_core::__private::BaseAddressExt;
+use hdf5_pure_core::__private::BaseAddressExt as _;
 use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::{BaseAddress, PhysicalAddress};
 use hdf5_pure_format::__private::{

@@ -19,8 +19,8 @@ use crate::edit::attributes::DenseAttrSet;
 use crate::edit::object_header::OhRegion;
 use crate::edit::test_util as edit_test_util;
 use crate::image::WriteBuffering;
-use crate::source::OriginalSource;
-use crate::source::Source;
+use crate::source::OriginalSource as _;
+use crate::source::Source as _;
 use crate::type_builders;
 use crate::{Error, FileBuilder};
 

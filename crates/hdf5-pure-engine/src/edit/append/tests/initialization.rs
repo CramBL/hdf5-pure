@@ -25,7 +25,7 @@ use crate::edit::test_util as edit_test_util;
 use crate::error::Error;
 use crate::error::FormatError;
 use crate::image::WriteBuffering;
-use crate::source::Source;
+use crate::source::Source as _;
 
 #[rstest]
 #[case::small_append(Placement::Append, [32, 4, 4, 16, 10])]

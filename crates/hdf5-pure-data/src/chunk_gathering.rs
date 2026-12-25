@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 use core::num::NonZeroUsize;
 
 use hdf5_pure_core::FormatError;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_metadata::__private::chunk_index;
 
 use crate::data_geometry::{self, DenseGridGeometry, LogicalChunkSize};

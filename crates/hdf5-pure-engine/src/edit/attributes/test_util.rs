@@ -4,7 +4,7 @@ use hdf5_pure_core::__private as core_private;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_format::__private::MessageRecordLayout;
-use hdf5_pure_format::__private::{Encode, write};
+use hdf5_pure_format::__private::{Encode as _, write};
 
 use super::{AttrOp, CompactBatch, EditedAttrs, parse_compact_attr_name};
 use crate::attribute_request::AttributeName;

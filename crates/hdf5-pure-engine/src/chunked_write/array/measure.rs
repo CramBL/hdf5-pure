@@ -8,7 +8,7 @@ use hdf5_pure_format::__private::ExtensibleArrayCreationParameters;
 use hdf5_pure_format::__private::ExtensibleArrayPlan;
 use hdf5_pure_format::__private::FixedArrayPlan;
 use hdf5_pure_format::__private::IndexSlots;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_format::__private::SlotOccupancy;
 use hdf5_pure_io::__private::EmissionError;
 

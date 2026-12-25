@@ -11,7 +11,7 @@ use crate::file_lock::FileLocking;
 use crate::file_space_info::FileSpacePageSize;
 use crate::object_path::ObjectPathBuf;
 use crate::source::MetadataCacheConfig;
-use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt as _};
 use crate::writer::FileBuilder;
 
 // Sweeps staged commits with default and paged file space, with and without a metadata cache.

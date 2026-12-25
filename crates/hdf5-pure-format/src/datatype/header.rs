@@ -11,7 +11,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 #[cfg(test)]
-use byteorder::{ByteOrder, LittleEndian};
+use byteorder::{ByteOrder as _, LittleEndian};
 
 use super::message::DatatypeVersion;
 use crate::bytes::ByteCursor;

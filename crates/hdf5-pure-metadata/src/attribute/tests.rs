@@ -13,7 +13,7 @@ use hdf5_pure_format::__private::AttributeInfoMessage;
 use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_format::__private::AttributeRecord;
 use hdf5_pure_format::__private::BorrowedBody;
-use hdf5_pure_format::__private::Encode;
+use hdf5_pure_format::__private::Encode as _;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::MessageFlags;
 use hdf5_pure_format::__private::SohmIndexHeader;

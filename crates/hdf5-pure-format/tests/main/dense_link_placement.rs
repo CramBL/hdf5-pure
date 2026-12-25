@@ -4,7 +4,7 @@ use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::DenseLinkBlockEncoding;
 use hdf5_pure_format::__private::DenseLinkPlan;
-use hdf5_pure_format::__private::Encode;
+use hdf5_pure_format::__private::Encode as _;
 use hdf5_pure_format::__private::GroupLinkStorage;
 use hdf5_pure_format::__private::LinkInfoMessage;
 use hdf5_pure_format::__private::OwnedLink;

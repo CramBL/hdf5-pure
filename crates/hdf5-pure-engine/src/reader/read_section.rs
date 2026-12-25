@@ -3,7 +3,7 @@
 
 use alloc::collections::BTreeMap;
 use alloc::string::String;
-use alloc::string::ToString;
+use alloc::string::ToString as _;
 use alloc::vec::Vec;
 
 use hdf5_pure_core::AttrValue;
@@ -17,10 +17,10 @@ use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::MessageFilter;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::SharedMessageRef;
-use hdf5_pure_format::__private::SharedResolver;
+use hdf5_pure_format::__private::SharedResolver as _;
 use hdf5_pure_format::__private::SohmTable;
 use hdf5_pure_metadata::__private::attribute;
 use hdf5_pure_metadata::__private::chunk_index::{self, ChunkInfo};
@@ -49,7 +49,7 @@ use crate::error::{Error, FormatError};
 use crate::file_writer::source::AttributeReconstruction;
 use crate::object_path::{LinkName, ObjectPath, ObjectPathBuf};
 use crate::source::OpenedSource;
-use crate::source::OriginalSource;
+use crate::source::OriginalSource as _;
 use crate::source::SourceReader;
 use crate::swmr_source::ChecksumMismatchError;
 use crate::types;
@@ -562,7 +562,7 @@ impl<'a> ReadSection<'a> {
 #[cfg(test)]
 #[cfg(feature = "std")]
 mod tests {
-    use hdf5_pure_core::__private::ReadAt;
+    use hdf5_pure_core::__private::ReadAt as _;
     use hdf5_pure_core::AddressRange;
     use hdf5_pure_core::RelativeAddress;
     use hdf5_pure_core::UserblockSize;
@@ -578,7 +578,7 @@ mod tests {
     use crate::reader::test_util as reader_test_util;
     #[cfg(all(feature = "std", any(target_arch = "x86_64", target_arch = "aarch64")))]
     use crate::source::{BytesSource, MetadataCacheConfig};
-    use crate::source::{OriginalSource, RangeReader, Source};
+    use crate::source::{RangeReader as _, Source as _};
 
     #[rstest]
     #[case::zero_base(0, 0)]

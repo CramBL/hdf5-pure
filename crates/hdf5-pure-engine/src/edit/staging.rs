@@ -1,11 +1,11 @@
 //! Pending editor operations, path indexes, and batch rollback.
 
 use alloc::collections::{BTreeMap, BTreeSet};
-use alloc::string::{String, ToString};
+use alloc::string::{String, ToString as _};
 use alloc::vec::Vec;
 use core::mem;
 
-use hdf5_pure_core::__private::DataspaceExt;
+use hdf5_pure_core::__private::DataspaceExt as _;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_format::__private::AccessMode;
@@ -20,7 +20,7 @@ use crate::dataset_request::ValueOverwrite;
 use crate::error::Error;
 use crate::layout_info::{ChunkIndex, ContiguousStorage, Layout};
 use crate::object_path::{LinkNameBuf, ObjectPathBuf};
-use crate::source::OriginalSource;
+use crate::source::OriginalSource as _;
 
 mod identity;
 

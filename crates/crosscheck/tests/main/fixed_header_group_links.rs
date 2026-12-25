@@ -10,7 +10,7 @@ use hdf5_pure::{
 use hdf5_pure_core::{CharacterSet, RelativeAddress, SuperblockVersion};
 use hdf5_pure_format::__private::{OffsetWidth, write};
 use libhdf5::types::VarLenUnicode;
-use libhdf5::{ObjectReference, ObjectReference1, ReferencedObject};
+use libhdf5::{ObjectReference as _, ObjectReference1, ReferencedObject};
 use rstest::rstest;
 use test_util::btree::v2 as btree_v2;
 use test_util::checksum;

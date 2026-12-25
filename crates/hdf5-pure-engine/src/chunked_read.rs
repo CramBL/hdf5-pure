@@ -66,7 +66,7 @@ use hdf5_pure_format::__private::FilterPipeline;
 use hdf5_pure_format::__private::FormatWidths;
 #[cfg(test)]
 use hdf5_pure_format::__private::LayoutVersion;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 #[cfg(test)]
 use hdf5_pure_metadata::__private::chunk_grid::{ChunkGrid, GridOrder};
 use hdf5_pure_metadata::__private::chunk_index;
@@ -828,7 +828,7 @@ mod tests {
     use std::io::Cursor;
 
     #[cfg(feature = "std")]
-    use hdf5_pure_core::__private::MetadataBytesExt;
+    use hdf5_pure_core::__private::MetadataBytesExt as _;
     use hdf5_pure_core::BaseAddress;
     use hdf5_pure_core::Datatype;
     use hdf5_pure_core::DatatypeByteOrder;
@@ -842,7 +842,7 @@ mod tests {
     use hdf5_pure_data::__private::LogicalChunkSize;
     use hdf5_pure_filter::__private::FILTER_SHUFFLE;
     use hdf5_pure_format::__private::DONT_FILTER_PARTIAL_BOUND_CHUNKS;
-    use hdf5_pure_format::__private::DecodeFrame;
+    use hdf5_pure_format::__private::DecodeFrame as _;
     use hdf5_pure_format::__private::FilterDescription;
     use hdf5_pure_format::__private::FilteredSingleChunk;
     use hdf5_pure_metadata::__private::AddressMap;

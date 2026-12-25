@@ -4,7 +4,7 @@ use std::fs;
 use std::path::Path;
 use std::sync::Mutex;
 
-use hdf5_pure_core::__private::{FileRange, SuperblockExt};
+use hdf5_pure_core::__private::{FileRange, SuperblockExt as _};
 use hdf5_pure_core::{
     AttrValue, CharacterSet, FileSpaceSettings, MaxExtent, MessageType, OffsetWidth,
     PhysicalAddress, RelativeAddress,
@@ -34,7 +34,7 @@ use crate::error::{Error, FormatError};
 use crate::object_path::ObjectPathBuf;
 use crate::reader::test_util as reader_test_util;
 use crate::source::MetadataCacheConfig;
-use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt as _};
 use crate::{
     ContiguousStorage, File, FileBuilder, FileLocking, Layout, LibVer, LinkPhaseChange,
     PersistedFreeSpacePolicy, SyncPolicy,

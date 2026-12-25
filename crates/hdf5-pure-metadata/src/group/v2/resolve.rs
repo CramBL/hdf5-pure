@@ -1,4 +1,4 @@
-use alloc::string::{String, ToString};
+use alloc::string::{String, ToString as _};
 use alloc::vec::Vec;
 use core::cmp::Ordering;
 use core::num::NonZeroU16;
@@ -21,7 +21,7 @@ use hdf5_pure_format::__private::LinkMessageView;
 use hdf5_pure_format::__private::LinkTarget;
 use hdf5_pure_format::__private::LinkTargetView;
 use hdf5_pure_format::__private::MessageFilter;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::SymbolTableMessage;
 use hdf5_pure_format::__private::SymbolicLinkTarget;

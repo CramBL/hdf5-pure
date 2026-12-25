@@ -6,7 +6,7 @@ use hdf5_pure_core::{
     RelativeAddress,
 };
 use hdf5_pure_format::__private::{
-    AttributeMessage, DatatypeLocation, Encode, FormatWidths, write,
+    AttributeMessage, DatatypeLocation, Encode as _, FormatWidths, write,
 };
 use hdf5_pure_format::Datatype;
 use libhdf5::types::{FloatSize, TypeDescriptor};

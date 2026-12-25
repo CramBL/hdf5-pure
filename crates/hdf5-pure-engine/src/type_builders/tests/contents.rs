@@ -9,7 +9,7 @@ use rstest::rstest;
 use crate::chunked_write::StorageAllocation;
 use crate::dataset_request::{PreparedDataset, PreparedElements, PreparedStorage};
 use crate::type_builders::test_util::UnreadProvider;
-use crate::type_builders::{DatasetBuilder, DatasetBuilderExt, DatasetContents};
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt as _, DatasetContents};
 
 #[rstest]
 fn the_first_storage_call_sets_the_contents(

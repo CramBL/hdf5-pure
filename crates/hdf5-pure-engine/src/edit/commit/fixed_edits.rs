@@ -1,7 +1,7 @@
 use alloc::boxed::Box;
 use alloc::collections::btree_map::Entry;
 use alloc::collections::{BTreeMap, BTreeSet};
-use alloc::string::{String, ToString};
+use alloc::string::{String, ToString as _};
 use alloc::vec;
 use alloc::vec::Vec;
 use core::cmp::Reverse;
@@ -57,7 +57,7 @@ use crate::edit::{
 };
 use crate::error::{Error, FormatError};
 use crate::object_path::{LinkNameBuf, ObjectPathBuf};
-use crate::source::{OpenedSource, OriginalSource, Source};
+use crate::source::{OpenedSource, OriginalSource as _, Source as _};
 
 #[cfg(test)]
 pub(in crate::edit) mod creations;

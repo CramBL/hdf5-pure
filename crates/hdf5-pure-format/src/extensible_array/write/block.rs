@@ -11,7 +11,7 @@ use crate::chunk_record::{
     self, ArrayClient, ChunkElement, ChunkElementEncoding, IndexSlots, InvalidElementEncoding,
 };
 use crate::codec::{Encode, Sealed};
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::extensible_array::geometry::{self, DataBlock, Layout, SuperBlock};
 use crate::extensible_array::{self, ExtensibleArrayCreationParameters};

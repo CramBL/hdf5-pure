@@ -8,7 +8,7 @@ pub(crate) use hdf5_pure_metadata::__private::sohm::read_table_from_source;
 
 #[cfg(all(test, feature = "std"))]
 mod tests {
-    use hdf5_pure_core::__private::ReadAt;
+    use hdf5_pure_core::__private::ReadAt as _;
     use hdf5_pure_format::__private::SohmIndexKind;
     use rstest::rstest;
     use test_util::sohm;

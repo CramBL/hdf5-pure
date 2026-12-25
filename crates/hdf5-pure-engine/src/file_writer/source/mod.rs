@@ -8,7 +8,7 @@
 
 use alloc::borrow::Cow;
 use alloc::boxed::Box;
-use alloc::string::ToString;
+use alloc::string::ToString as _;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::num::NonZeroU64;
@@ -17,9 +17,9 @@ use std::io::{BufWriter, Write};
 #[cfg(feature = "fs")]
 use std::path::Path;
 
-use hdf5_pure_core::__private::BaseAddressExt;
+use hdf5_pure_core::__private::BaseAddressExt as _;
 use hdf5_pure_core::__private::ByteLength;
-use hdf5_pure_core::__private::FileSpaceSettingsExt;
+use hdf5_pure_core::__private::FileSpaceSettingsExt as _;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::FileSpaceSettings;
@@ -40,7 +40,7 @@ use hdf5_pure_format::__private::LinkCreationOrderIndex;
 use hdf5_pure_format::__private::LinkCreationPolicy;
 use hdf5_pure_format::__private::LinkInfoMessage;
 use hdf5_pure_format::__private::ModernSuperblockLayout;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_format::__private::OwnedLink;
 use hdf5_pure_format::__private::OwnedLinkTarget;
 use hdf5_pure_format::__private::write;
@@ -74,7 +74,7 @@ use crate::file_space_info::FileSpaceStrategy;
 use crate::free_space_manager::EncodedManager;
 use crate::libver::LibVer;
 use crate::libver::WritableTarget;
-use crate::link_phase_change::{LinkPhaseChange, LinkPhaseChangeExt, LinkStorage};
+use crate::link_phase_change::{LinkPhaseChange, LinkPhaseChangeExt as _, LinkStorage};
 use crate::object_path::ObjectPathBuf;
 use crate::object_path::ObjectTarget;
 use crate::type_builders;
@@ -1938,7 +1938,7 @@ mod tests {
     use alloc::borrow::Cow;
     use alloc::boxed::Box;
     use alloc::format;
-    use alloc::string::{String, ToString};
+    use alloc::string::{String, ToString as _};
     use alloc::sync::Arc;
     use alloc::vec;
     use alloc::vec::Vec;
@@ -1995,12 +1995,12 @@ mod tests {
     use crate::file_writer;
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     use crate::free_space_manager::EncodedManager;
-    use crate::link_phase_change::LinkPhaseChangeExt;
+    use crate::link_phase_change::LinkPhaseChangeExt as _;
     use crate::object_path::ObjectPathBuf;
     use crate::type_builders::DatasetBuilder;
-    use crate::type_builders::DatasetBuilderExt;
-    use crate::type_builders::FinishedGroupExt;
-    use crate::type_builders::GroupBuilderExt;
+    use crate::type_builders::DatasetBuilderExt as _;
+    use crate::type_builders::FinishedGroupExt as _;
+    use crate::type_builders::GroupBuilderExt as _;
 
     #[rstest]
     #[case::zero(Some(0))]

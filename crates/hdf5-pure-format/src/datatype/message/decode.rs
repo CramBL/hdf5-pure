@@ -17,7 +17,7 @@ use super::compound_layout::CompoundFields;
 use super::name_layout::NameLayout;
 use super::version::DatatypeVersion;
 use crate::bytes::ByteCursor;
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::datatype::header::{
     ARRAY_CLASS, AtomicClass, COMPLEX_CLASS, Context, DatatypeClass, Header,
 };

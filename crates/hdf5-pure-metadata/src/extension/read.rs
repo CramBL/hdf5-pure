@@ -6,7 +6,7 @@ use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::MessageFilter;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_format::__private::SharedMessageTableMessage;
 use hdf5_pure_format::__private::SohmTable;
 use hdf5_pure_format::__private::TypedBody;

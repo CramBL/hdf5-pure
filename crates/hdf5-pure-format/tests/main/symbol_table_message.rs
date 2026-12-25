@@ -3,7 +3,8 @@ use hdf5_pure_core::MessageType;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::{
-    BodyOrigin, BorrowedBody, DecodeFrame, DecodePrefix, ObjectHeaderVersion, SymbolTableMessage,
+    BodyOrigin, BorrowedBody, DecodeFrame as _, DecodePrefix as _, ObjectHeaderVersion,
+    SymbolTableMessage,
 };
 use rstest::rstest;
 use test_util::bytes;

@@ -163,12 +163,12 @@ fn output(status: ExitStatus, body: &[u8]) -> Output {
 fn exit(code: i32) -> ExitStatus {
     #[cfg(unix)]
     {
-        use std::os::unix::process::ExitStatusExt;
+        use std::os::unix::process::ExitStatusExt as _;
         ExitStatus::from_raw(code << 8)
     }
     #[cfg(windows)]
     {
-        use std::os::windows::process::ExitStatusExt;
+        use std::os::windows::process::ExitStatusExt as _;
         ExitStatus::from_raw(u32::try_from(code).unwrap())
     }
 }
@@ -176,7 +176,7 @@ fn exit(code: i32) -> ExitStatus {
 fn aborted() -> ExitStatus {
     #[cfg(unix)]
     {
-        use std::os::unix::process::ExitStatusExt;
+        use std::os::unix::process::ExitStatusExt as _;
         ExitStatus::from_raw(6)
     }
     #[cfg(windows)]

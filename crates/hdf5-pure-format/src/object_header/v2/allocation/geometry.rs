@@ -1,6 +1,6 @@
 use core::ops::RangeInclusive;
 
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::{FormatError, OBJECT_HEADER_MESSAGE_MAX};
 use crate::object_header::header::OHDR_SIGNATURE;
 use crate::object_header::v2::MAX_OBJECT_HEADER_V2_CONTINUATIONS;

@@ -13,7 +13,7 @@ use core::fmt;
 use core::marker::PhantomData;
 
 use serde::de::{self, MapAccess, Visitor};
-use serde::ser::SerializeStruct;
+use serde::ser::SerializeStruct as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::complex::numbers::{
@@ -295,7 +295,7 @@ pub(crate) const MATRIX_SENTINEL: &str = "__hdf5_pure_mat_Matrix__";
 #[cfg(test)]
 mod tests {
     use alloc::format;
-    use alloc::string::ToString;
+    use alloc::string::ToString as _;
     use alloc::vec;
 
     use serde_json::error::Category as JsonCategory;

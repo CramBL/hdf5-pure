@@ -10,7 +10,7 @@ use super::super::{REPACK_BUDGET, RepackOptions};
 use crate::error::{Error, FormatError};
 use crate::reader::{File, FileAccessProperties};
 use crate::source::{BytesSource, MetadataCacheConfig};
-use crate::type_builders::{GroupBuilder, GroupBuilderExt};
+use crate::type_builders::{GroupBuilder, GroupBuilderExt as _};
 use crate::writer::FileBuilder;
 
 #[rstest]

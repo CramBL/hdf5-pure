@@ -3,7 +3,7 @@ use core::ops::Range;
 use super::geometry::{DataBlock, Layout, SuperBlock};
 use super::header::HEADER_PREFIX_LEN;
 use crate::bytes;
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::width::{FormatWidths, LengthWidth};
 

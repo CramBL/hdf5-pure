@@ -16,7 +16,7 @@ use super::view::{
 use super::wire::{EXTERNAL_LINK, HARD_LINK, SOFT_LINK};
 use crate::address::{DecodedRelativeAddress, RelativeAddress};
 use crate::codec::{Encode, Sealed};
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::datatype::CharacterSet;
 use crate::error::FormatError;
 use crate::width::{OffsetWidth, UintWidth};

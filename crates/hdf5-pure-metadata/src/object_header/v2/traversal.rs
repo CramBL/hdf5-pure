@@ -1,8 +1,8 @@
 use hdf5_pure_core::__private::{FileRange, ReadAt};
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_format::__private::Narrow;
-use hdf5_pure_format::__private::{DecodePrefix, Parsed};
+use hdf5_pure_format::__private::Narrow as _;
+use hdf5_pure_format::__private::{DecodePrefix as _, Parsed};
 use hdf5_pure_format::__private::{
     MessageFilter, OBJECT_HEADER_PREFIX_MAX_LEN, ObjectHeader, ObjectHeaderRootChunk,
     ParsedObjectHeaderPrefix,

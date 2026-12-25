@@ -44,7 +44,7 @@ impl<T> CacheLock<T> for Mutex<T> {
 #[cfg(test)]
 mod tests {
     use super::Mutex;
-    use crate::chunk_cache::CacheLock;
+    use crate::chunk_cache::CacheLock as _;
 
     #[test]
     fn a_second_guard_is_rejected_while_the_first_is_live() {

@@ -19,8 +19,8 @@ use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeInfoMessage;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::DataLayout;
-use hdf5_pure_format::__private::DataspaceFormatExt;
-use hdf5_pure_format::__private::DecodePrefix;
+use hdf5_pure_format::__private::DataspaceFormatExt as _;
+use hdf5_pure_format::__private::DecodePrefix as _;
 use hdf5_pure_format::__private::LinkInfoMessage;
 use hdf5_pure_format::__private::LinkMessage;
 use hdf5_pure_format::__private::MessageFlags;
@@ -43,7 +43,7 @@ use super::object_header::ObjectHeaderChunks;
 use super::{OhRegion, WriteEngine};
 use crate::error::{Error, FormatError};
 use crate::file_space_info::FileSpacePageSize;
-use crate::source::OriginalSource;
+use crate::source::OriginalSource as _;
 
 #[cfg(test)]
 #[cfg(feature = "std")]

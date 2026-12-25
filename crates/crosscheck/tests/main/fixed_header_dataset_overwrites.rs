@@ -10,7 +10,7 @@ use libhdf5::file::LibraryVersion;
 use libhdf5::filters::Filter;
 use libhdf5::plist::dataset_create::AllocTime;
 use libhdf5::types::{VarLenArray, VarLenUnicode};
-use libhdf5::{Extents, ObjectReference, ObjectReference1, ReferencedObject};
+use libhdf5::{Extents, ObjectReference as _, ObjectReference1, ReferencedObject};
 use rstest::rstest;
 use test_util::global_heap;
 use test_util::widths::Widths;

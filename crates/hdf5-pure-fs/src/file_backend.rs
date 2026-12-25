@@ -2,13 +2,13 @@
 
 use std::fs::{self, OpenOptions};
 #[cfg(not(any(unix, windows)))]
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::io::{self, Read as _, Seek as _, SeekFrom, Write as _};
 #[cfg(any(unix, windows))]
-use std::io::{self, Write};
+use std::io::{self, Write as _};
 #[cfg(unix)]
-use std::os::unix::fs::FileExt;
+use std::os::unix::fs::FileExt as _;
 #[cfg(windows)]
-use std::os::windows::fs::FileExt;
+use std::os::windows::fs::FileExt as _;
 use std::path::Path;
 #[cfg(not(any(unix, windows)))]
 use std::sync::{Mutex, PoisonError};
@@ -373,7 +373,7 @@ fn write_all_loop(
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::io::{self, ErrorKind, Read, Seek, SeekFrom, Write};
+    use std::io::{self, ErrorKind, Read as _, Seek as _, SeekFrom, Write};
 
     use hdf5_pure_core::{FormatError, Source};
     use hdf5_pure_io::__private::StorageBackend;

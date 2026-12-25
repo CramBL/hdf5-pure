@@ -5,7 +5,7 @@ use core::cell::Cell;
 
 use hdf5_pure_core::__private::{MetadataFrame, ReadAt};
 use hdf5_pure_core::{AddressRange, BaseAddress, FormatError, PhysicalAddress, RelativeAddress};
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_metadata::__private::AddressMap;
 #[cfg(feature = "std")]
 use hdf5_pure_metadata::__private::ImageBounds;
@@ -344,7 +344,7 @@ fn metadata_readers_match_across_slice_custom_and_session_acquisitions(#[case] b
 
     use super::OpenedSource;
     use crate::free_sections::PersistedFreeSections;
-    use crate::free_sections::PersistedFreeSectionsExt;
+    use crate::free_sections::PersistedFreeSectionsExt as _;
     use crate::free_space_manager;
     use crate::object_path::ObjectPath;
     use crate::writer::FileBuilder;

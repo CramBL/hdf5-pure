@@ -1,8 +1,8 @@
-use core::hash::{Hash, Hasher};
+use core::hash::{Hash, Hasher as _};
 use std::hash::DefaultHasher;
 
 use hdf5_pure_core::__private::{
-    SuperblockExt, SuperblockFields, SuperblockStatus, SuperblockStatusFlagsExt,
+    SuperblockExt as _, SuperblockFields, SuperblockStatus, SuperblockStatusFlagsExt as _,
 };
 use hdf5_pure_core::{
     BaseAddress, EofAddress, FormatError, LengthWidth, OffsetWidth, RelativeAddress, Superblock,

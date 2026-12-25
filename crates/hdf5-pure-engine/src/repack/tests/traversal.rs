@@ -2,11 +2,11 @@ use alloc::sync::Arc;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
-use hdf5_pure_core::__private::SuperblockExt;
+use hdf5_pure_core::__private::SuperblockExt as _;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::TraversalLimit;
-use hdf5_pure_format::__private::Encode;
+use hdf5_pure_format::__private::Encode as _;
 use hdf5_pure_metadata::__private::superblock::LocatedSuperblock;
 use rstest::rstest;
 

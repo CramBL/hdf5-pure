@@ -4,7 +4,7 @@ use test_util::widths::Widths;
 
 use super::*;
 use crate::address::RelativeAddress;
-use crate::codec::DecodeFrame;
+use crate::codec::DecodeFrame as _;
 use crate::fractal_heap::FractalHeapHeader;
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 

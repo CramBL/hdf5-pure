@@ -10,7 +10,7 @@ use hdf5_pure_core::{
 };
 use hdf5_pure_data::__private::{self as data, FillPattern, RawReadSpec, WholeReadPlan};
 use hdf5_pure_format::__private::{
-    AccessMode, DataLayout, DataspaceFormatExt, DecodeFrame, FormatWidths,
+    AccessMode, DataLayout, DataspaceFormatExt as _, DecodeFrame as _, FormatWidths,
     VariableLengthDescriptor, read,
 };
 use hdf5_pure_metadata::__private::{
@@ -24,7 +24,7 @@ use crate::file_writer::FileWriter;
 use crate::object_path::ObjectPath;
 use crate::type_builders::tests::contents;
 use crate::type_builders::{
-    self, DatasetBuilder, DatasetBuilderExt, ObjectRefPatch, ObjectRefTarget, VlStringElement,
+    self, DatasetBuilder, DatasetBuilderExt as _, ObjectRefPatch, ObjectRefTarget, VlStringElement,
 };
 
 #[rstest]

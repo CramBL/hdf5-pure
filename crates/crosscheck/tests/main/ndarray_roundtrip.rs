@@ -3,7 +3,7 @@
 #[cfg(feature = "__libhdf5-1.10")]
 use hdf5_pure::DeflateLevel;
 use hdf5_pure::{Error, File, FileBuilder};
-use ndarray::{Array1, Array2, Array3, ArrayD, ShapeBuilder, array};
+use ndarray::{Array1, Array2, Array3, ArrayD, ShapeBuilder as _, array};
 use test_util_hdf5::file_builder;
 
 /// Build a one-dataset file from an ndarray and reopen it in memory.

@@ -7,7 +7,7 @@ use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::BTreeV2Header;
-use hdf5_pure_format::__private::DecodeFrame;
+use hdf5_pure_format::__private::DecodeFrame as _;
 use hdf5_pure_format::__private::FHEAP_ID_LEN;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::FractalHeapIdLayout;

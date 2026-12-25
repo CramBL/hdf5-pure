@@ -1,10 +1,10 @@
 use std::path::Path;
 
 use hdf5_pure_core::__private::ByteLength;
-use hdf5_pure_core::__private::SuperblockExt;
+use hdf5_pure_core::__private::SuperblockExt as _;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::RelativeAddress;
-use hdf5_pure_format::__private::{Encode, write};
+use hdf5_pure_format::__private::{Encode as _, write};
 use hdf5_pure_space::__private::Extent;
 use rstest::rstest;
 use test_util::object_header::Message as WireMessage;

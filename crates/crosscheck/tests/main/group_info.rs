@@ -3,8 +3,8 @@
 use hdf5_pure::{File, MessageType, OffsetWidth};
 use hdf5_pure_format::__private::write::HeaderMessage;
 use hdf5_pure_format::__private::{
-    AccessMode, Encode, FormatWidths, GroupInfo, GroupPhaseChange, LinkInfoMessage, MessageFlags,
-    MessageRecordLayout, ObjectHeaderPrefix,
+    AccessMode, Encode as _, FormatWidths, GroupInfo, GroupPhaseChange, LinkInfoMessage,
+    MessageFlags, MessageRecordLayout, ObjectHeaderPrefix,
 };
 use libhdf5::file::LibraryVersion;
 use libhdf5::plist::group_create::LinkPhaseChange;

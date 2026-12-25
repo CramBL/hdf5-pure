@@ -9,7 +9,7 @@ use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::{FileSpacePageSize, PhysicalAddress};
 use hdf5_pure_format::__private::HeaderTailSectorPlan;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_metadata::__private::AddressMap;
 use hdf5_pure_space::__private::{
     AllocationClass, EofPlacement, PageTransition, PageType, ReservationBatch, ReservationRequest,

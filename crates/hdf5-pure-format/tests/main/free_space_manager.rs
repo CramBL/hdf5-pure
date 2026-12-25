@@ -1,7 +1,7 @@
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::{
-    DecodeFrame, DecodePrefix, Encode, FormatWidths, FractalHeapFreeSection,
+    DecodeFrame as _, DecodePrefix as _, Encode, FormatWidths, FractalHeapFreeSection,
     FractalHeapFreeSpaceManager, FractalHeapHeader, FractalHeapSectionClass, FreeSection,
     FreeSpaceManagerHeader, FreeSpaceManagerHeaderFrame, FreeSpaceManagerSectionListContext,
     FreeSpaceManagerSectionListView, UnexpectedEof,

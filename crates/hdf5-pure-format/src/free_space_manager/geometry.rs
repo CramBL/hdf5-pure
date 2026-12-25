@@ -1,7 +1,7 @@
 use alloc::collections::BTreeSet;
 use core::num::NonZeroU64;
 
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::width::{self, FormatWidths, LengthWidth, OffsetWidth};
 

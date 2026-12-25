@@ -2,7 +2,7 @@ use core::num::NonZeroU16;
 
 use crate::bytes::UnexpectedEof;
 use crate::codec::{Encode, Sealed};
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::object_header::v1::chunk::OBJECT_HEADER_V1_MESSAGE_PREFIX_LEN;
 use crate::object_header::v1::encode::{self, ObjectHeaderV1ChunkEncoding};

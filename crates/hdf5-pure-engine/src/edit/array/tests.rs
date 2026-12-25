@@ -51,7 +51,7 @@ use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::source::MetadataCacheConfig;
-use crate::source::OriginalSource;
+use crate::source::OriginalSource as _;
 use crate::writer::FileBuilder;
 
 #[rstest]

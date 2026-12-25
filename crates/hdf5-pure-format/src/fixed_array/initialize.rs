@@ -3,7 +3,7 @@ use crate::bytes;
 use crate::checksum::JenkinsLookup3;
 use crate::chunk_record::ChunkElement;
 use crate::chunk_record::write;
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::fixed_array::data_block;
 use crate::fixed_array::data_block::DATA_BLOCK_SIGNATURE;

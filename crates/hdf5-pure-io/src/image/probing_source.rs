@@ -79,7 +79,7 @@ mod tests {
     use alloc::format;
     use core::fmt;
 
-    use hdf5_pure_core::{FormatError, Source};
+    use hdf5_pure_core::{FormatError, Source as _};
 
     use super::ProbingSource;
     use crate::image::{InMemoryBackend, StorageBackend};

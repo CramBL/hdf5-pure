@@ -5,7 +5,7 @@ use std::path::Path;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::NonZeroByteLength;
-use hdf5_pure_core::__private::SuperblockExt;
+use hdf5_pure_core::__private::SuperblockExt as _;
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::BaseAddress;
@@ -23,7 +23,7 @@ use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::BTreeV2Layout;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
-use hdf5_pure_format::__private::DecodeFrame;
+use hdf5_pure_format::__private::DecodeFrame as _;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::FractalHeapHeader;
 use hdf5_pure_format::__private::FreeSpaceManagerHeader;
@@ -31,8 +31,8 @@ use hdf5_pure_format::__private::FreeSpaceManagerHeader;
 use hdf5_pure_format::__private::HugeObjectRecord;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_format::__private::HugeObjectRecordContext;
-use hdf5_pure_format::__private::Narrow;
-use hdf5_pure_format::__private::{self as format, Encode};
+use hdf5_pure_format::__private::Narrow as _;
+use hdf5_pure_format::__private::{self as format, Encode as _};
 use hdf5_pure_metadata::__private::AddressMap;
 use hdf5_pure_metadata::__private::ObjectId;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
@@ -61,7 +61,7 @@ use test_util_hdf5::file_space::persisted::ManagerSlot;
 
 use super::common;
 use crate::PersistedFreeSpacePolicy;
-use crate::chunk_index_inplace::Store;
+use crate::chunk_index_inplace::Store as _;
 use crate::edit;
 use crate::edit::AppendBuilder;
 use crate::edit::AppendTarget;
@@ -83,8 +83,8 @@ use crate::file_writer::OFFSET_SIZE;
 use crate::free_space_manager;
 use crate::object_path::ObjectPath;
 use crate::object_path::ObjectPathBuf;
-use crate::source::{self, BytesSource, MetadataCacheConfig, OriginalSource};
-use crate::type_builders::DatasetBuilderExt;
+use crate::source::{self, BytesSource, MetadataCacheConfig, OriginalSource as _};
+use crate::type_builders::DatasetBuilderExt as _;
 use crate::writer::FileBuilder;
 
 #[test]

@@ -1,5 +1,5 @@
 use hdf5_pure_format::__private::{
-    DecodeFrame, DecodePrefix, FormatWidths, HeaderMessage, OHDR_SIGNATURE, ObjectHeader,
+    DecodeFrame as _, DecodePrefix as _, FormatWidths, HeaderMessage, OHDR_SIGNATURE, ObjectHeader,
     ObjectHeaderChunkFrame, ObjectHeaderContinuation, ObjectHeaderRootChunk,
     ObjectHeaderV1RootChunk, ObjectHeaderVersion,
 };

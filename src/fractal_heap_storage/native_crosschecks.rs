@@ -5,18 +5,18 @@
 use core::num::NonZeroU64;
 
 use hdf5_pure_core::__private::NonEmptyRange;
-use hdf5_pure_engine::__private::reader::FileExt;
+use hdf5_pure_engine::__private::reader::FileExt as _;
 use hdf5_pure_format::__private::{FormatWidths, FractalHeapHeader, FractalHeapIdLayout};
 use test_util_hdf5::heap_allocations::{AllocationKind, Heap};
 
 use crate::access_mode::AccessMode;
 use crate::address::RelativeAddress;
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::fractal_heap;
 use crate::fractal_heap::HeapObjectReader;
 use crate::fractal_heap::HeapSource;
 use crate::fractal_heap_storage::{self, FractalHeapAllocation};
-use crate::source::OriginalSource;
+use crate::source::OriginalSource as _;
 use crate::width::{LengthWidth, OffsetWidth};
 
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]

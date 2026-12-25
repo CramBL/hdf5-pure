@@ -15,7 +15,7 @@ use crate::edit::{PersistedFreeSpacePolicy, WriteEngine};
 use crate::error::{Error, FormatError};
 use crate::image::InMemoryBackend;
 use crate::source::{BytesSource, MetadataCacheConfig};
-use crate::type_builders::{GroupBuilder, GroupBuilderExt};
+use crate::type_builders::{GroupBuilder, GroupBuilderExt as _};
 use crate::writer::FileBuilder;
 
 #[rstest]

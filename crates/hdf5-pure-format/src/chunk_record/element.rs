@@ -10,7 +10,7 @@ use crate::codec::DecodeFrame;
 use crate::codec::DecodePrefix;
 use crate::codec::Parsed;
 use crate::codec::Sealed;
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::width::OffsetWidth;
 

@@ -9,7 +9,7 @@ use hdf5_pure_core::{
 };
 use hdf5_pure_format::__private::write::{self, HeaderMessageV1};
 use hdf5_pure_format::__private::{
-    AttributeMessage, DatatypeLocation, DecodeFrame, Encode, FormatWidths, GroupInfo,
+    AttributeMessage, DatatypeLocation, DecodeFrame as _, Encode as _, FormatWidths, GroupInfo,
     LayoutVersion, LinkInfoMessage, MessageFlags, ObjectHeaderContinuation,
     ObjectHeaderV1ContinuationChunk, ObjectHeaderV1ContinuedChunkZero,
     ObjectHeaderV1ReferenceCountPatch, ObjectHeaderV1RootBlock, ObjectHeaderV1RootChunk,

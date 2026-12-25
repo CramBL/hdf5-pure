@@ -13,14 +13,14 @@ use hdf5_pure_metadata::__private::ImageFormat;
 use hdf5_pure_space::__private::AllocationClass;
 use rstest::rstest;
 
-use crate::chunk_index_inplace::Store;
+use crate::chunk_index_inplace::Store as _;
 use crate::edit::context::FileContext;
 use crate::edit::object_header;
 use crate::edit::{AppendBuilder, AppendTarget, WriteEngine};
 use crate::free_sections::{FreeSpaceManagerRole, PersistedManagerSet};
 use crate::object_path::ObjectPathBuf;
 use crate::source::{BytesSource, MetadataCacheConfig};
-use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt as _};
 use crate::{Error, File, FileBuilder, FileLocking, PersistedFreeSpacePolicy, SyncPolicy};
 
 #[rstest]

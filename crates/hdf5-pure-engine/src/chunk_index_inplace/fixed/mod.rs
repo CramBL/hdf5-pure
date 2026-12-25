@@ -24,7 +24,7 @@ use hdf5_pure_format::__private::FixedArrayPlacement;
 use hdf5_pure_format::__private::FixedArrayPlan;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::IndexAddressField;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_metadata::__private::AddressMap;
 use hdf5_pure_metadata::__private::chunk_index::ChunkInfo;
 use hdf5_pure_metadata::__private::chunk_index::StoredChunkSize;

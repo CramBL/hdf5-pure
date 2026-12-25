@@ -16,7 +16,7 @@ use super::message::{self, NUM_FILE_FSM_MANAGERS, VERSION_0, VERSION_1};
 use super::write;
 use crate::address::DecodedRelativeAddress;
 use crate::address::RelativeAddress;
-use crate::codec::{DecodePrefix, Encode, Parsed};
+use crate::codec::{DecodePrefix as _, Encode as _, Parsed};
 use crate::error::FormatError;
 use crate::width::FormatWidths;
 use crate::width::LengthWidth;

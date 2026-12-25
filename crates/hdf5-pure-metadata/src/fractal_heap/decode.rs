@@ -1,7 +1,7 @@
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
-use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion};
+use hdf5_pure_core::__private::{BaseAddressExt as _, FileRange, FileRegion};
 use hdf5_pure_core::{BaseAddress, FormatError, MetadataBytes, RelativeAddress};
 use hdf5_pure_filter::__private::Error as FilterError;
 use hdf5_pure_filter::__private::{FILTER_DEFLATE, FILTER_LZF, MetadataFilterContext};
@@ -9,7 +9,7 @@ use hdf5_pure_format::__private::{
     AccessMode, BTreeV2Layout, FilterPipeline, FormatWidths, FractalHeapBlock,
     FractalHeapBlockFilters, FractalHeapBlockLayout, FractalHeapHeader, FractalHeapHugeObjectId,
     FractalHeapHugeObjectLayout, FractalHeapHugeObjectRef, FractalHeapIdView,
-    HugeIndirectKeyEncoding, Narrow,
+    HugeIndirectKeyEncoding, Narrow as _,
 };
 
 use crate::filter_steps::FilterStepsRef;

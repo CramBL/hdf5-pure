@@ -55,7 +55,7 @@ use hdf5_pure_format::__private::AttributeContext;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::read;
 #[cfg(feature = "__libhdf5-1.10")]
-use libhdf5::H5Type;
+use libhdf5::H5Type as _;
 #[cfg(feature = "__libhdf5-1.10")]
 use libhdf5::dataset::Layout as NativeLayout;
 #[cfg(feature = "__libhdf5-1.10")]

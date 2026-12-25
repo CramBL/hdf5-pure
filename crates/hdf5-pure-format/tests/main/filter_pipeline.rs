@@ -3,9 +3,9 @@ use core::error::Error;
 
 use hdf5_pure_format::__private::write::{self, HeaderMessage};
 use hdf5_pure_format::__private::{
-    BodyOrigin, BorrowedBody, DecodeFrame, DecodePrefix, FilterDescription, FilterPipeline,
-    FilterPipelineError, FilterPipelineOutputTooSmall, MessageFlags, MessageRecordLayout,
-    ObjectHeaderVersion,
+    BodyOrigin, BorrowedBody, DecodeFrame as _, DecodePrefix as _, FilterDescription,
+    FilterPipeline, FilterPipelineError, FilterPipelineOutputTooSmall, MessageFlags,
+    MessageRecordLayout, ObjectHeaderVersion,
 };
 use hdf5_pure_format::{FormatError, MessageType};
 use rstest::rstest;

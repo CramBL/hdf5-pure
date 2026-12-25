@@ -7,7 +7,7 @@ use hdf5_pure_core::DeflateLevel;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_format::__private::Encode;
+use hdf5_pure_format::__private::Encode as _;
 use hdf5_pure_space::__private::FreeClass;
 use hdf5_pure_space::__private::PageType;
 use rstest::rstest;

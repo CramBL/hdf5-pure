@@ -9,7 +9,7 @@ use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::SuperblockVersion;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_fs::__private::FileBackend;
-use hdf5_pure_io::__private::StorageBackend;
+use hdf5_pure_io::__private::StorageBackend as _;
 use hdf5_pure_metadata::__private::superblock;
 
 use super::Backend;
@@ -28,7 +28,7 @@ use crate::error::Error;
 use crate::error::FormatError;
 use crate::file_create_properties::FileCreateProperties;
 use crate::file_lock::{self, OpenIntent, OpenTarget};
-use crate::libver::{LibVer, LibVerExt};
+use crate::libver::{LibVer, LibVerExt as _};
 #[cfg(doc)]
 use crate::source::MetadataCacheConfig;
 use crate::source::SourceReader;

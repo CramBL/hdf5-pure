@@ -2,7 +2,7 @@
 
 use alloc::vec::Vec;
 
-use hdf5_pure_core::__private::{ByteLength, FileRange, MetadataBytesExt};
+use hdf5_pure_core::__private::{ByteLength, FileRange, MetadataBytesExt as _};
 use hdf5_pure_core::{FormatError, MetadataBytes, PhysicalAddress, Source};
 
 use crate::source;
@@ -125,7 +125,7 @@ mod tests {
     use rstest::rstest;
 
     use super::InMemoryBackend;
-    use crate::image::{BufferedStorage, FileImage, StorageBackend, WriteBuffering};
+    use crate::image::{BufferedStorage, FileImage as _, StorageBackend, WriteBuffering};
 
     #[test]
     fn in_memory_backend_constructors_and_conversions_preserve_bytes() {

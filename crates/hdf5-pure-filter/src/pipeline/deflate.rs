@@ -12,7 +12,7 @@ use alloc::format;
 use alloc::vec::Vec;
 use core::num::NonZeroUsize;
 #[cfg(feature = "fast-deflate")]
-use std::io::Write;
+use std::io::Write as _;
 
 #[cfg(feature = "fast-deflate")]
 use flate2::write::ZlibEncoder as Flate2ZlibEncoder;

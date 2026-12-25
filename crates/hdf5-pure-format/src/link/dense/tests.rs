@@ -14,7 +14,7 @@ use crate::btree::v2::BTreeV2Header;
 use crate::btree::v2::BTreeV2Layout;
 use crate::btree::v2::BTreeV2Node;
 use crate::checksum;
-use crate::codec::DecodePrefix;
+use crate::codec::DecodePrefix as _;
 use crate::datatype::CharacterSet;
 use crate::error::FormatError;
 use crate::fractal_heap::FractalHeapHeader;

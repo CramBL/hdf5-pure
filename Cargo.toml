@@ -209,6 +209,7 @@ needless_raw_string_hashes = "warn"
 negative_feature_names = "warn"
 rest_pat_in_fully_bound_structs = "warn"
 semicolon_inside_block = "warn"
+unused_trait_names = "warn"
 
 # Style-preference lints muted crate-wide, with the reason.
 # Incremental byte stream construction reads more naturally as
@@ -326,8 +327,6 @@ should_panic_without_expect = "warn"
 missing_assert_message = "allow"
 
 # Expressions.
-# TODO: each import is a `use Trait as _`.
-unused_trait_names = "allow"
 # TODO: functions over 100 lines.
 too_many_lines = "allow"
 # TODO

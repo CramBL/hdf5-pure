@@ -1,6 +1,7 @@
 use hdf5_pure_core::{FormatError, OffsetWidth};
 use hdf5_pure_format::__private::{
-    DecodeFrame, DecodePrefix, Encode, LinkInfoMessage, LinkMessageView, LinkWireError, Parsed,
+    DecodeFrame as _, DecodePrefix as _, Encode as _, LinkInfoMessage, LinkMessageView,
+    LinkWireError, Parsed,
 };
 use test_util::link_info::{Body, CreationIndex, Width};
 use test_util::link_message::HardLink;

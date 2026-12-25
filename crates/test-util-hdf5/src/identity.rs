@@ -31,7 +31,7 @@ use hdf5_pure_engine::File;
 use hdf5_pure_engine::Layout;
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::AccessMode;
-use hdf5_pure_format::__private::DecodePrefix;
+use hdf5_pure_format::__private::DecodePrefix as _;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::ObjectHeaderVersion;

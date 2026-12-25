@@ -1,9 +1,9 @@
 use hdf5_pure_core::__private::{FileRange, FileRegion};
 use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, PhysicalAddress, RelativeAddress};
 use hdf5_pure_format::__private::{
-    DecodeFrame, DecodePrefix, Encode, FilterDescription, FilterPipeline, FormatWidths,
-    FractalHeapFiltering, FractalHeapHeader, FractalHeapHeaderEncoding, FractalHeapHeaderFrame,
-    FractalHeapHeaderLocator,
+    DecodeFrame as _, DecodePrefix as _, Encode as _, FilterDescription, FilterPipeline,
+    FormatWidths, FractalHeapFiltering, FractalHeapHeader, FractalHeapHeaderEncoding,
+    FractalHeapHeaderFrame, FractalHeapHeaderLocator,
 };
 use rstest::rstest;
 use test_util::checksum;

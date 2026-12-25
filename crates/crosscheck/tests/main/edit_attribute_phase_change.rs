@@ -1,7 +1,7 @@
 #![cfg(feature = "__libhdf5-1.10")]
 
 use alloc::collections::BTreeMap;
-use core::str::FromStr;
+use core::str::FromStr as _;
 use std::path::Path;
 
 use hdf5_pure::{AttrValue, Error, File, FormatError, MessageType, PhysicalAddress};
@@ -15,7 +15,7 @@ use libhdf5::plist::file_access::LibraryVersion;
 use libhdf5::plist::file_create::FileSpaceStrategy as NativeSpace;
 use libhdf5::plist::group_create::{AttrCreationOrder, GroupCreateBuilder};
 use libhdf5::types::{VarLenAscii, VarLenUnicode};
-use libhdf5::{H5Type, ObjectReference, ObjectReference1, ReferencedObject};
+use libhdf5::{H5Type as _, ObjectReference as _, ObjectReference1, ReferencedObject};
 use rstest::rstest;
 
 use test_util_hdf5::heap_allocations;

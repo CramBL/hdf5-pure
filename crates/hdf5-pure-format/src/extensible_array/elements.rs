@@ -1,6 +1,6 @@
 use super::block::Owner;
 use crate::chunk_record::{ChunkElementEncoding, ChunkRecord};
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 
 /// The elements of an Extensible Array index block, unpaged data block, or page.

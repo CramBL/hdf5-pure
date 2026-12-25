@@ -2,8 +2,8 @@
 
 use std::io::ErrorKind;
 
-use hdf5_pure_core::__private::SuperblockExt;
-use hdf5_pure_core::__private::SuperblockStatusFlagsExt;
+use hdf5_pure_core::__private::SuperblockExt as _;
+use hdf5_pure_core::__private::SuperblockStatusFlagsExt as _;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FileSpaceSettings;
@@ -13,7 +13,7 @@ use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::SuperblockStatusFlags;
 use hdf5_pure_core::SuperblockVersion;
 use hdf5_pure_core::UserblockSize;
-use hdf5_pure_format::__private::Encode;
+use hdf5_pure_format::__private::Encode as _;
 use hdf5_pure_metadata::__private::ObjectId;
 use hdf5_pure_metadata::__private::superblock::LocatedSuperblock;
 use rstest::rstest;
@@ -38,7 +38,7 @@ use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
 use crate::reader::File;
 use crate::source::MetadataCacheConfig;
-use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt as _};
 use crate::writer::FileBuilder;
 
 #[test]

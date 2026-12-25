@@ -3,8 +3,9 @@ use core::ops::Range;
 
 use hdf5_pure_core::{Dataspace, FormatError, LengthWidth, OffsetWidth, RelativeAddress};
 use hdf5_pure_format::__private::{
-    AttributeContext, AttributeMessage, BorrowedBody, DatatypeLocation, DecodeFrame, DecodePrefix,
-    FormatWidths, OwnedBody, Parsed, SharedLocation, SharedMessageRef, SharedResolver, read,
+    AttributeContext, AttributeMessage, BorrowedBody, DatatypeLocation, DecodeFrame as _,
+    DecodePrefix as _, FormatWidths, OwnedBody, Parsed, SharedLocation, SharedMessageRef,
+    SharedResolver, read,
 };
 use hdf5_pure_format::{Datatype, MessageType};
 use rstest::rstest;

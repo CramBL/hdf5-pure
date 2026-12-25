@@ -2,8 +2,8 @@ use alloc::vec::Vec;
 
 use crate::attribute_message::write::AttributeBody;
 use crate::attribute_message::{AttributeFieldRanges, AttributeMessage};
-use crate::codec::Encode;
-use crate::convert::Narrow;
+use crate::codec::Encode as _;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::width::FormatWidths;
 

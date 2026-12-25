@@ -122,12 +122,12 @@
 use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
-use alloc::string::{String, ToString};
+use alloc::string::{String, ToString as _};
 use alloc::vec::Vec;
 #[cfg(feature = "std")]
 use std::io::Write;
 
-use hdf5_pure_core::__private::DataspaceExt;
+use hdf5_pure_core::__private::DataspaceExt as _;
 use hdf5_pure_core::__private::ElementCount;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::Dataspace;
@@ -152,13 +152,14 @@ use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_format::__private::DataLayout;
 use hdf5_pure_format::__private::DatatypeLocation;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_format::__private::ObjectClass;
 use hdf5_pure_metadata::__private::TraversalBudget;
 use hdf5_pure_metadata::__private::chunk_index::ChunkInfo;
 
 use crate::chunked_write::{
-    ChunkMeta, ChunkProvider, FilterKind, FilterSpec, PartialEdgeFiltering, PartialEdgeFilteringExt,
+    ChunkMeta, ChunkProvider, FilterKind, FilterSpec, PartialEdgeFiltering,
+    PartialEdgeFilteringExt as _,
 };
 use crate::dataset_request::StagedFill;
 use crate::error::{Error, FormatError};
@@ -183,11 +184,11 @@ use crate::repack::objects::Placement;
 use crate::repack::objects::SourceObjects;
 use crate::scaleoffset;
 use crate::type_builders::{
-    DatasetBuilder, DatasetBuilderExt, FinishedGroupExt, GroupBuilder, GroupBuilderExt,
-    ObjectRefPatch, ObjectRefTarget, VlStringElement,
+    DatasetBuilder, DatasetBuilderExt as _, FinishedGroupExt as _, GroupBuilder,
+    GroupBuilderExt as _, ObjectRefPatch, ObjectRefTarget, VlStringElement,
 };
 use crate::writer::FileBuilder;
-use crate::writer::FileBuilderExt;
+use crate::writer::FileBuilderExt as _;
 
 #[cfg(feature = "fs")]
 mod fs;

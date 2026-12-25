@@ -21,7 +21,7 @@ use core::marker::PhantomData;
 use std::path::Path;
 
 #[cfg(feature = "fs")]
-use hdf5_pure_core::__private::SuperblockExt;
+use hdf5_pure_core::__private::SuperblockExt as _;
 use hdf5_pure_core::Superblock;
 use hdf5_pure_core::SuperblockStatusFlag;
 #[cfg(any(feature = "fs", test))]
@@ -32,7 +32,7 @@ use hdf5_pure_format::__private::write;
 #[cfg(feature = "fs")]
 use hdf5_pure_fs::__private::{FileBackend, LockMode};
 #[cfg(feature = "fs")]
-use hdf5_pure_io::__private::{ProbingSource, SourceReader, StorageBackend};
+use hdf5_pure_io::__private::{ProbingSource, SourceReader, StorageBackend as _};
 #[cfg(feature = "fs")]
 use hdf5_pure_metadata::__private::superblock::{self, LocatedSuperblock};
 
@@ -361,18 +361,20 @@ mod tests {
     use alloc::format;
     #[cfg(feature = "fs")]
     use alloc::string::String;
-    use alloc::string::ToString;
+    use alloc::string::ToString as _;
     #[cfg(feature = "fs")]
     use alloc::vec::Vec;
 
-    use hdf5_pure_core::__private::{SuperblockFields, SuperblockStatus, SuperblockStatusFlagsExt};
+    use hdf5_pure_core::__private::{
+        SuperblockFields, SuperblockStatus, SuperblockStatusFlagsExt as _,
+    };
     use hdf5_pure_core::BaseAddress;
     use hdf5_pure_core::EofAddress;
     use hdf5_pure_core::LengthWidth;
     use hdf5_pure_core::OffsetWidth;
     use hdf5_pure_core::RelativeAddress;
     #[cfg(feature = "fs")]
-    use hdf5_pure_format::__private::Encode;
+    use hdf5_pure_format::__private::Encode as _;
     #[cfg(feature = "fs")]
     use test_util_hdf5::assertion::StatusOpen;
 

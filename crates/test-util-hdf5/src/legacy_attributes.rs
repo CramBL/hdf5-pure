@@ -28,7 +28,7 @@ use std::path::Path;
 #[cfg(feature = "libhdf5")]
 use libhdf5::GroupStorageType;
 #[cfg(feature = "libhdf5")]
-use libhdf5::H5Type;
+use libhdf5::H5Type as _;
 #[cfg(feature = "libhdf5")]
 use libhdf5::Location;
 #[cfg(feature = "libhdf5")]
@@ -61,7 +61,7 @@ use hdf5_pure_engine::ContiguousStorage;
 use hdf5_pure_engine::File;
 use hdf5_pure_engine::Layout;
 use hdf5_pure_format::__private::AttributeContext;
-use hdf5_pure_format::__private::DecodePrefix;
+use hdf5_pure_format::__private::DecodePrefix as _;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::GlobalHeapCollectionLocator;
 use hdf5_pure_format::__private::read;

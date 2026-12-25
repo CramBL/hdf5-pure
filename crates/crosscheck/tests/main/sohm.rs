@@ -30,7 +30,7 @@ use hdf5_pure::{AttrValue, Datatype, DatatypeByteOrder, File};
 use hdf5_pure_core::RelativeAddress;
 #[cfg(target_endian = "little")]
 use hdf5_pure_format::__private::{
-    AccessMode, DecodePrefix, FormatWidths, ObjectHeader, ObjectHeaderVersion, SharedLocation,
+    AccessMode, DecodePrefix as _, FormatWidths, ObjectHeader, ObjectHeaderVersion, SharedLocation,
     SharedMessageRef,
 };
 #[cfg(target_endian = "little")]

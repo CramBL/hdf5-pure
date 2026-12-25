@@ -15,7 +15,7 @@ use crate::edit::WriteEngine;
 use crate::edit::test_util as edit_test_util;
 use crate::error::Error;
 use crate::image::WriteBuffering;
-use crate::source::Source;
+use crate::source::Source as _;
 
 #[derive(Clone, Copy, Debug)]
 enum Padding {

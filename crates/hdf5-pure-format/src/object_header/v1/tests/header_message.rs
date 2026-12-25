@@ -7,7 +7,7 @@ use super::*;
 use crate::address::RelativeAddress;
 use crate::attribute_message::AttributeMessage;
 use crate::attribute_message::write::AttributeBody;
-use crate::codec::DecodePrefix;
+use crate::codec::DecodePrefix as _;
 use crate::error::OBJECT_HEADER_MESSAGE_MAX;
 use crate::group_info::GroupInfo;
 use crate::link::write::Link;

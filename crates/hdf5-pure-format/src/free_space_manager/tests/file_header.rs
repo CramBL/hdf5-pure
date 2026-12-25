@@ -46,7 +46,7 @@ fn region_sequence_parses_c_library_manager(
     #[case] header_at: u64,
     #[case] list_at: u64,
 ) {
-    use hdf5_pure_core::__private::BaseAddressExt;
+    use hdf5_pure_core::__private::BaseAddressExt as _;
     use hdf5_pure_core::BaseAddress;
 
     use crate::__private::FreeSpaceManagerHeaderRef;

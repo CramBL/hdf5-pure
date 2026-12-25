@@ -15,7 +15,7 @@ use crate::chunk_record::ChunkElement;
 use crate::chunk_record::IndexSlots;
 use crate::codec::Encode;
 use crate::codec::Sealed;
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::width::FormatWidths;
 use crate::width::OffsetWidth;

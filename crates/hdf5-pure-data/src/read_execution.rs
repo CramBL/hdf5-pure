@@ -15,7 +15,7 @@ use core::num::NonZeroUsize;
 
 use hdf5_pure_core::{AddressRange, FormatError, RelativeAddress};
 use hdf5_pure_filter::__private::{ChunkContext, FilterScratch};
-use hdf5_pure_format::__private::{ChunkedLayoutFlags, FilterPipeline, Narrow};
+use hdf5_pure_format::__private::{ChunkedLayoutFlags, FilterPipeline, Narrow as _};
 use hdf5_pure_metadata::__private::chunk_index::{ChunkFiltering, ChunkInfo};
 
 use crate::data_geometry::{

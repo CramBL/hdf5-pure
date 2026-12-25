@@ -2,7 +2,7 @@
 use core::cell::RefCell;
 
 #[cfg(feature = "std")]
-use hdf5_pure_core::__private::ReadAt;
+use hdf5_pure_core::__private::ReadAt as _;
 use hdf5_pure_data::__private as data_read;
 use hdf5_pure_format::__private::AttributeContext;
 #[cfg(feature = "std")]
@@ -38,7 +38,7 @@ use crate::address::RelativeAddress;
 #[cfg(feature = "std")]
 use crate::attribute_info::AttributeCreationOrderIndex;
 use crate::attribute_info::AttributeInfoMessage;
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::fractal_heap::FractalHeapHeader;
 use crate::fractal_heap::test_source::ObservedSource;

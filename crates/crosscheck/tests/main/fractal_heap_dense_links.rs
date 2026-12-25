@@ -22,7 +22,7 @@ use hdf5_pure::Error;
 use hdf5_pure::File;
 use hdf5_pure::FormatError;
 use hdf5_pure::Source;
-use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion};
+use hdf5_pure_core::__private::{BaseAddressExt as _, FileRange, FileRegion};
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::{BaseAddress, RelativeAddress};
 use hdf5_pure_format::__private::{

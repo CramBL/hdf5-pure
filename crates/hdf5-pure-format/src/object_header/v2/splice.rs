@@ -1,6 +1,6 @@
 //! The replacement of one message record in the message region of a version 2 object header.
 
-use alloc::borrow::ToOwned;
+use alloc::borrow::ToOwned as _;
 use alloc::vec::Vec;
 use core::ops::Range;
 

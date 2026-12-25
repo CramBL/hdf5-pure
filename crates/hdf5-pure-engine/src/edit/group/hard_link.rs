@@ -11,7 +11,7 @@ use hdf5_pure_format::__private::LinkMessage;
 #[cfg(test)]
 use hdf5_pure_format::__private::OBJECT_HEADER_V1_MESSAGE_PREFIX_LEN;
 use hdf5_pure_format::__private::write::{self, HeaderMessage, HeaderMessageV1};
-use hdf5_pure_format::__private::{Encode, MessageFlags};
+use hdf5_pure_format::__private::{Encode as _, MessageFlags};
 
 use crate::edit::object_header::HeaderRecordFormat;
 use crate::error::Error;

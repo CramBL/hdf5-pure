@@ -2,10 +2,10 @@
 
 use alloc::vec::Vec;
 
-use hdf5_pure_core::__private::BaseAddressExt;
+use hdf5_pure_core::__private::BaseAddressExt as _;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
-use hdf5_pure_core::__private::MetadataBytesExt;
+use hdf5_pure_core::__private::MetadataBytesExt as _;
 use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::BaseAddress;
@@ -19,7 +19,7 @@ use hdf5_pure_format::__private::FractalHeapHeader;
 use hdf5_pure_format::__private::FractalHeapHeaderLocator;
 use hdf5_pure_format::__private::FractalHeapIdKind;
 use hdf5_pure_format::__private::FractalHeapIdView;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 
 use crate::view::StoredBytes;
 

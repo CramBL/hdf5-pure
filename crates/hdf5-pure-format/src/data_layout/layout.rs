@@ -7,7 +7,7 @@ use super::write::ChunkIndexV4;
 use crate::address::RelativeAddress;
 use crate::bytes::{self, UnexpectedEof};
 use crate::chunk_record::ChunkRecord;
-use crate::codec::{DecodeFrame, DecodePrefix, Encode, Parsed, Sealed};
+use crate::codec::{DecodeFrame as _, DecodePrefix as _, Encode, Parsed, Sealed};
 use crate::error::FormatError;
 use crate::extensible_array::ExtensibleArrayCreationParameters;
 use crate::object_header::{BorrowedBody, TypedBody};

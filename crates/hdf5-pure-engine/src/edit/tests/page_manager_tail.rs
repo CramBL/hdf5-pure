@@ -5,7 +5,7 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 use hdf5_pure_core::__private::ByteLength;
-use hdf5_pure_core::__private::SuperblockExt;
+use hdf5_pure_core::__private::SuperblockExt as _;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::EofAddress;
@@ -16,7 +16,7 @@ use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::UserblockSize;
-use hdf5_pure_format::__private::Encode;
+use hdf5_pure_format::__private::Encode as _;
 use hdf5_pure_format::__private::HDF5_SIGNATURE;
 use hdf5_pure_space::__private::AllocationClass;
 use hdf5_pure_space::__private::FreeList;
@@ -30,7 +30,7 @@ use test_util::snapshot::text::{Report, Value};
 use test_util_hdf5::file_space::persisted::{ManagerSlot, PersistedImage, PersistedStrategy};
 
 use crate::PersistedFreeSpacePolicy;
-use crate::chunk_index_inplace::Store;
+use crate::chunk_index_inplace::Store as _;
 use crate::edit::commit::PublicationPurpose;
 use crate::edit::object_header as edit_header;
 use crate::edit::test_util as edit_test_util;
@@ -38,8 +38,8 @@ use crate::edit::{TailPlacement, WriteEngine};
 use crate::image::{CountingImage, WriteBuffering};
 use crate::object_path::ObjectPathBuf;
 use crate::source::MetadataCacheConfig;
-use crate::source::OriginalSource;
-use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
+use crate::source::OriginalSource as _;
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt as _};
 use crate::{Error, File, FileBuilder, FileLocking, SyncPolicy};
 
 #[rstest]

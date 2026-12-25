@@ -15,7 +15,7 @@ use crate::error::Error;
 use crate::error::FormatError;
 use crate::file_lock::FileLocking;
 use crate::object_path::ObjectPath;
-use crate::source::OriginalSource;
+use crate::source::OriginalSource as _;
 
 /// A group's stored address, link metadata, and Group Info message body.
 pub(super) struct GroupLinkInspection {

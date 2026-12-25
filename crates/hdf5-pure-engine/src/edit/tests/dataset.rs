@@ -55,7 +55,9 @@ use crate::source::PhysicalBytes;
 use crate::test_data as filters;
 use crate::type_builders;
 use crate::type_builders::test_util::UnreadProvider;
-use crate::type_builders::{DatasetBuilder, DatasetBuilderExt, GroupBuilderExt, VlStringElement};
+use crate::type_builders::{
+    DatasetBuilder, DatasetBuilderExt as _, GroupBuilderExt as _, VlStringElement,
+};
 use crate::writer::FileBuilder;
 
 #[rstest]

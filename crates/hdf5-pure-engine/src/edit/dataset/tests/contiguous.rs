@@ -11,7 +11,7 @@ use hdf5_pure_core::UserblockSize;
 use hdf5_pure_data::__private::FillPattern;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use hdf5_pure_format::__private::DataLayout;
-use hdf5_pure_format::__private::Encode;
+use hdf5_pure_format::__private::Encode as _;
 use hdf5_pure_space::__private::AllocationClass;
 use rstest::rstest;
 use test_util::disk_log;
@@ -33,7 +33,7 @@ use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::test_data as filters;
-use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt as _};
 use crate::writer::FileBuilder;
 
 #[rstest]

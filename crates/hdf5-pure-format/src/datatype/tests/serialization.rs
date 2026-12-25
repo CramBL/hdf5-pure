@@ -152,7 +152,7 @@ fn canonical_enumeration_version_supports_the_base_datatype(
 #[case::vax(sequence_bytes(vax_float(), DATATYPE_VERSION_THREE))]
 #[case::complex(mixed_bytes())]
 fn bounded_datatype_writes_preserve_earlier_headers(#[case] nested: Vec<u8>) {
-    use crate::codec::Encode;
+    use crate::codec::Encode as _;
 
     let first = Datatype::Opaque(
         OpaqueType::new(const { NonZeroU32::new(4).unwrap() }, b"first".to_vec()).unwrap(),

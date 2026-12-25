@@ -10,7 +10,7 @@ use hdf5_pure::DeflateLevel;
 use hdf5_pure::SuperblockStatusFlags;
 use hdf5_pure::{AttrValue, Error, File};
 #[cfg(unix)]
-use hdf5_pure_core::__private::SuperblockStatusFlagsExt;
+use hdf5_pure_core::__private::SuperblockStatusFlagsExt as _;
 
 use test_util::superblock;
 #[cfg(unix)]

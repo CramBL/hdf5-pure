@@ -22,7 +22,7 @@ use crate::FileBuilder;
 use crate::FileLocking;
 use crate::PersistedFreeSpacePolicy;
 use crate::SyncPolicy;
-use crate::chunk_index_inplace::Store;
+use crate::chunk_index_inplace::Store as _;
 use crate::edit::AppendBuilder;
 use crate::edit::AppendTarget;
 use crate::edit::aggregation::AggregateSpace;

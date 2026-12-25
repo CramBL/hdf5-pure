@@ -1,4 +1,4 @@
-use alloc::borrow::ToOwned;
+use alloc::borrow::ToOwned as _;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use alloc::format;
 use alloc::vec;

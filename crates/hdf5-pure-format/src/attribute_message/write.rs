@@ -6,7 +6,7 @@ use super::message::{
 };
 use crate::bytes;
 use crate::codec::{Encode, Sealed};
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::dataspace;
 use crate::datatype::{self, CharacterSet};
 use crate::error::FormatError;

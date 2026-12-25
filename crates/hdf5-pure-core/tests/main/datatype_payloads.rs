@@ -1,4 +1,4 @@
-use core::hash::{Hash, Hasher};
+use core::hash::{Hash as _, Hasher as _};
 use core::num::NonZeroU32;
 
 use hdf5_pure_core::{

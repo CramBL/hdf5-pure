@@ -13,7 +13,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use hdf5_pure_core::{FormatError, MaxExtent};
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 
 /// The dimension order a chunk index uses to number its element slots.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

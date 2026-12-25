@@ -6,7 +6,7 @@ use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::UserblockSize;
-use hdf5_pure_format::__private::Encode;
+use hdf5_pure_format::__private::Encode as _;
 use hdf5_pure_format::__private::ObjectHeaderContinuation;
 use hdf5_pure_format::__private::ObjectHeaderContinuationChunk;
 use hdf5_pure_format::__private::ObjectHeaderContinuedChunkZero;
@@ -20,7 +20,7 @@ use crate::edit::commit::fixed_header::FixedHeaderSwitches;
 use crate::edit::object_header::in_place::{InPlaceDecline, InPlaceOutcome, V2HeaderBlock};
 use crate::edit::object_header::{self, TimestampUpdate};
 use crate::image::WriteBuffering;
-use crate::source::{BytesSource, MetadataCacheConfig, Source};
+use crate::source::{BytesSource, MetadataCacheConfig, Source as _};
 use crate::{File, FileBuilder, LibVer, SyncPolicy};
 
 fn build_single_sector_dataset_file(path: &Path, kind: FixtureKind, userblock: u64) {

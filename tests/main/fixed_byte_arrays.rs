@@ -2,7 +2,7 @@ use core::num::NonZeroU32;
 
 use hdf5_pure::{
     ArrayType, CharacterSet, Datatype, DatatypeByteOrder, Error, File, FileBuilder, FixedPointType,
-    FormatError, H5Element, OpaqueType, StringPadding, StringType,
+    FormatError, H5Element as _, OpaqueType, StringPadding, StringType,
 };
 use rstest::rstest;
 

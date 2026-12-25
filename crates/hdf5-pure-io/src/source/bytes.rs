@@ -1,6 +1,6 @@
 //! An in-memory [`Source`] backed by an owned or borrowed byte buffer.
 
-use hdf5_pure_core::__private::{FileRange, MetadataBytesExt};
+use hdf5_pure_core::__private::{FileRange, MetadataBytesExt as _};
 use hdf5_pure_core::{FormatError, MetadataBytes, PhysicalAddress, Source};
 
 /// A [`Source`] over an owned or borrowed byte buffer.

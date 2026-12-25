@@ -1,13 +1,14 @@
 use core::num::NonZeroUsize;
 
-use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion};
+use hdf5_pure_core::__private::{BaseAddressExt as _, FileRange, FileRegion};
 use hdf5_pure_core::{
     BaseAddress, FormatError, LengthWidth, OffsetWidth, PhysicalAddress, RelativeAddress,
 };
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::{
-    ChunkRecord, DecodeFrame, DecodePrefix, Encode, FixedArrayDataBlock, FixedArrayHeader,
-    FixedArrayHeaderLocator, FixedArrayPage, FixedArrayPlan, FormatWidths, IndexSlots,
+    ChunkRecord, DecodeFrame as _, DecodePrefix as _, Encode as _, FixedArrayDataBlock,
+    FixedArrayHeader, FixedArrayHeaderLocator, FixedArrayPage, FixedArrayPlan, FormatWidths,
+    IndexSlots,
 };
 use rstest::rstest;
 use test_util::checksum;

@@ -21,7 +21,7 @@ use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::LinkInfoMessage;
 use hdf5_pure_format::__private::MessageFlags;
-use hdf5_pure_format::__private::{self as format, DecodePrefix};
+use hdf5_pure_format::__private::{self as format, DecodePrefix as _};
 use hdf5_pure_metadata::__private::AddressMap;
 use hdf5_pure_metadata::__private::ImageFormat;
 use hdf5_pure_metadata::__private::ObjectId;
@@ -53,11 +53,11 @@ use crate::object_path::ObjectPath;
 use crate::object_path::ObjectPathBuf;
 use crate::reader::File;
 use crate::source::MetadataCacheConfig;
-use crate::source::OriginalSource;
+use crate::source::OriginalSource as _;
 use crate::source::PhysicalView;
 use crate::source::Source;
 use crate::source::SourceReader;
-use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt as _};
 
 /// Builds independent record bytes with empty flags and a tracked creation index of zero.
 ///

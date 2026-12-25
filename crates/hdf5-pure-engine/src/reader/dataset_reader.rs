@@ -3,7 +3,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use hdf5_pure_core::__private::DataspaceExt;
+use hdf5_pure_core::__private::DataspaceExt as _;
 use hdf5_pure_core::__private::ElementCount;
 use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::Datatype;
@@ -30,7 +30,7 @@ use crate::chunked_read::ChunkRead;
 use crate::data_read;
 use crate::edit::StagedMeta;
 use crate::error::{Error, FormatError};
-use crate::source::OriginalSource;
+use crate::source::OriginalSource as _;
 use crate::source::SourceReader;
 
 impl Dataset {

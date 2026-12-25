@@ -2,7 +2,7 @@ use core::ptr;
 
 use hdf5_pure_core::FormatError;
 use hdf5_pure_format::__private::{
-    DecodeFrame, FormatWidths, FractalHeapHeader, FractalHeapIdKind, FractalHeapIdLayout,
+    DecodeFrame as _, FormatWidths, FractalHeapHeader, FractalHeapIdKind, FractalHeapIdLayout,
     LengthWidth, OffsetWidth, TinyHeapIdEncoding,
 };
 use rstest::rstest;

@@ -17,7 +17,7 @@ use hdf5_pure_format::__private::FixedArrayHeaderLocator;
 use hdf5_pure_format::__private::FixedArrayUnpaged;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::JenkinsLookup3;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 
 use crate::address::AddressMap;
 

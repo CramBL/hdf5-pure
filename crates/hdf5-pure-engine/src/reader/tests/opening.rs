@@ -10,12 +10,8 @@ use std::io::Seek;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use std::path::Path;
 
-use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::EofAddress;
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-use hdf5_pure_format::__private::DecodePrefix;
-use hdf5_pure_format::__private::Encode;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use hdf5_pure_format::__private::SharedMessageTableMessage;
 use hdf5_pure_format::__private::SohmIndexHeader;

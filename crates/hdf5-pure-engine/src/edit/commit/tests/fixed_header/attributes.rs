@@ -14,7 +14,7 @@ use hdf5_pure_core::MessageType;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::RelativeAddress;
-use hdf5_pure_format::__private::Encode;
+use hdf5_pure_format::__private::Encode as _;
 use hdf5_pure_metadata::__private::group::v2 as group_v2;
 use hdf5_pure_space::__private::{Extent, FreeClass};
 use rstest::rstest;
@@ -37,7 +37,7 @@ use crate::edit::{SHARED_MESSAGE_INDEX_NAMES_A_MOVED_OBJECT, WriteEngine};
 use crate::error::{Error, FormatError};
 use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
-use crate::source::{BytesSource, MetadataCacheConfig, OriginalSource};
+use crate::source::{BytesSource, MetadataCacheConfig, OriginalSource as _};
 use crate::{File, FileAccessProperties, FileBuilder, LibVer, Object, SyncPolicy};
 
 fn resolve_physical(engine: &WriteEngine, path: &str) -> PhysicalAddress {

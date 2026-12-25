@@ -2,8 +2,8 @@ use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::MetadataBytes;
 use hdf5_pure_core::{FormatError, OffsetWidth, RelativeAddress};
 use hdf5_pure_format::__private::{
-    self, DecodeFrame, DecodePrefix, FHEAP_ID_LEN, SharedMessageTableMessage, SohmIndexHeader,
-    SohmIndexKind, SohmList, SohmListContext, SohmLocation, SohmRecord, SohmTable,
+    self, DecodeFrame as _, DecodePrefix as _, FHEAP_ID_LEN, SharedMessageTableMessage,
+    SohmIndexHeader, SohmIndexKind, SohmList, SohmListContext, SohmLocation, SohmRecord, SohmTable,
     SohmTableContext,
 };
 use rstest::rstest;

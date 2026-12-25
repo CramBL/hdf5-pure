@@ -15,7 +15,7 @@
 //! library independently validates that the addresses name real collections at
 //! offsets it computes itself, in a file it did not write.
 
-use core::str::FromStr;
+use core::str::FromStr as _;
 
 use hdf5_pure::DeflateLevel;
 use hdf5_pure::FileSpacePageSize;

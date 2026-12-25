@@ -13,7 +13,7 @@ use hdf5_pure_format::__private::FixedArrayDataBlockRef;
 use hdf5_pure_format::__private::FixedArrayEntryWindow;
 use hdf5_pure_format::__private::FixedArrayPageRef;
 use hdf5_pure_format::__private::JenkinsLookup3;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 
 use super::super::FiniteGeometry;
 use super::super::HeaderChunks;

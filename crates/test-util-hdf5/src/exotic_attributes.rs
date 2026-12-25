@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use libhdf5::Datatype;
-use libhdf5::H5Type;
+use libhdf5::H5Type as _;
 use libhdf5::Location;
 use libhdf5::dataset::Layout;
 use libhdf5::datatype::ByteOrder;

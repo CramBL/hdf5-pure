@@ -7,7 +7,7 @@ use super::object::{GlobalHeapMemberHeaderContext, GlobalHeapSpan};
 use super::read::{GlobalHeapLookup, GlobalHeapWalk};
 use crate::bytes;
 use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::width::LengthWidth;
 

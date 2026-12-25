@@ -6,7 +6,7 @@ use core::cell::RefCell;
 use hdf5_pure_core::__private::{FileRange, ReadAt};
 use hdf5_pure_core::{BaseAddress, FormatError, MessageType, MetadataBytes, PhysicalAddress};
 use hdf5_pure_format::__private::{
-    AccessMode, BorrowedBody, FormatWidths, MessageFilter, MessageRecordLayout, Narrow,
+    AccessMode, BorrowedBody, FormatWidths, MessageFilter, MessageRecordLayout, Narrow as _,
 };
 use rstest::rstest;
 use test_util::checksum;

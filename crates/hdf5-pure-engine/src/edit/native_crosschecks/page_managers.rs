@@ -14,8 +14,8 @@ use crate::edit::object_header;
 use crate::free_space_manager;
 use crate::object_path::ObjectPathBuf;
 use crate::source::MetadataCacheConfig;
-use crate::source::OriginalSource;
-use crate::source::Source;
+use crate::source::OriginalSource as _;
+use crate::source::Source as _;
 
 #[rstest]
 #[case::small(page_managers::Geometry::Small)]

@@ -10,7 +10,7 @@ use alloc::vec::Vec;
 
 use crate::address::PhysicalAddress;
 use crate::error::FormatError;
-use crate::metadata_bytes::{MetadataBytes, MetadataBytesExt, MetadataFrame};
+use crate::metadata_bytes::{MetadataBytes, MetadataBytesExt as _, MetadataFrame};
 use crate::read_at::ReadAt;
 use crate::region::FileRange;
 
@@ -556,7 +556,7 @@ const DEFAULT_METADATA_CACHE_MAX_ENTRY_BYTES: usize = 64 * 1024;
 #[cfg(test)]
 mod tests {
     use alloc::format;
-    use alloc::string::ToString;
+    use alloc::string::ToString as _;
     use alloc::vec;
     use alloc::vec::Vec;
     use core::cell::Cell;

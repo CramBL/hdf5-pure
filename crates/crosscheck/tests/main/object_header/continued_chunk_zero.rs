@@ -6,7 +6,7 @@ use hdf5_pure::{AttrValue, File};
 use hdf5_pure_core::{CharacterSet, Dataspace, Datatype, FillTime, RelativeAddress};
 use hdf5_pure_format::__private::write::{self, HeaderMessage};
 use hdf5_pure_format::__private::{
-    AttributeMessage, DatatypeLocation, Encode, FormatWidths, GroupInfo, LayoutVersion,
+    AttributeMessage, DatatypeLocation, Encode as _, FormatWidths, GroupInfo, LayoutVersion,
     LinkInfoMessage, MessageFlags, MessageRecordLayout, ObjectHeaderContinuation,
     ObjectHeaderContinuationChunk, ObjectHeaderContinuedChunkZero, ObjectHeaderPrefix,
     ObjectHeaderRootChunk, ObjectTimes,

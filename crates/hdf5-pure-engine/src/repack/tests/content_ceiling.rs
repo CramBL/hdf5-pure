@@ -8,8 +8,8 @@ use rstest::rstest;
 
 use super::super::test_util as repack_test_util;
 use crate::error::{Error, FormatError};
-use crate::type_builders::{self, DatasetBuilderExt, GroupBuilderExt};
-use crate::writer::FileBuilderExt;
+use crate::type_builders::{self, DatasetBuilderExt as _, GroupBuilderExt as _};
+use crate::writer::FileBuilderExt as _;
 use crate::{File, FileBuilder, LibVer, RepackOptions};
 
 #[rstest]

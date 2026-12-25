@@ -5,7 +5,7 @@ use hdf5_pure_core::PhysicalAddress;
 
 use crate::bytes::UnexpectedEof;
 use crate::codec::{Encode, Sealed};
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::{FormatError, OBJECT_HEADER_MESSAGE_MAX};
 use crate::object_header::v2::continuation::MIN_CONTINUATION_CHUNK_LEN;
 use crate::object_header::v2::{

@@ -8,7 +8,7 @@ use crate::btree::v2::write::{BTreeV2HeaderEncoding, BTreeV2NodeEncoding, BTreeV
 use crate::btree::v2::{HugeObjectDirectRecord, HugeObjectRecord};
 use crate::bytes::UnexpectedEof;
 use crate::codec::{Encode, Sealed};
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::fractal_heap::write::{ManagedHeapBlockEncoding, ManagedHeapPlacement};
 use crate::fractal_heap::{

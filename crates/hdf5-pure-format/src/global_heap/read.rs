@@ -5,7 +5,7 @@ use hdf5_pure_core::__private::{FileRange, FileRegion};
 use super::collection::GlobalHeapCollection;
 use super::index::IndexSet;
 use super::object::{GlobalHeapMemberHeader, GlobalHeapObject, GlobalHeapSpan};
-use crate::codec::DecodeFrame;
+use crate::codec::DecodeFrame as _;
 use crate::error::FormatError;
 
 /// A lookup of the object at one index of a global heap collection.

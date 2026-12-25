@@ -3,14 +3,14 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use hdf5_pure_core::__private::DataspaceExt;
+use hdf5_pure_core::__private::DataspaceExt as _;
 use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::DataspaceType;
 use hdf5_pure_core::{
     AttrValue, CharacterSet, Datatype, FormatError, OffsetWidth, VariableLengthType,
     VlenStringReadOptions,
 };
-use hdf5_pure_format::__private::{Narrow, VariableLengthDescriptor};
+use hdf5_pure_format::__private::{Narrow as _, VariableLengthDescriptor};
 
 use crate::decode;
 use crate::fixed_string;

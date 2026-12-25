@@ -3,9 +3,9 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::num::NonZeroU64;
 
-use hdf5_pure_core::__private::BaseAddressExt;
+use hdf5_pure_core::__private::BaseAddressExt as _;
 use hdf5_pure_core::__private::DecodedRelativeAddress;
-use hdf5_pure_core::__private::MetadataBytesExt;
+use hdf5_pure_core::__private::MetadataBytesExt as _;
 use hdf5_pure_core::__private::NonEmptyRange;
 use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::BaseAddress;
@@ -27,7 +27,7 @@ use hdf5_pure_format::__private::FreeSpaceManagerHeaderRef;
 use hdf5_pure_format::__private::HugeObjectRecordContext;
 use hdf5_pure_format::__private::HugeObjectRecordDecoder;
 use hdf5_pure_format::__private::HugeObjectTrackerRecord;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 
 use crate::fractal_heap;
 use crate::fractal_heap::HeapSource;

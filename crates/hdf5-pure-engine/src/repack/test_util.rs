@@ -13,8 +13,8 @@ use hdf5_pure_format::__private::AttributeMessage;
 
 use crate::File;
 use crate::FileBuilder;
-use crate::type_builders::DatasetBuilderExt;
-use crate::writer::FileBuilderExt;
+use crate::type_builders::DatasetBuilderExt as _;
+use crate::writer::FileBuilderExt as _;
 
 /// Fixed string layouts, a null dataspace, a big-endian scalar, and a matrix.
 ///

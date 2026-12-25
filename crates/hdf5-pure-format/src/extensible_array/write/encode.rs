@@ -9,7 +9,7 @@ use crate::address::RelativeAddress;
 use crate::bytes::UnexpectedEof;
 use crate::chunk_record::IndexSlots;
 use crate::codec::{Encode, Sealed};
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 
 impl ExtensibleArrayPlacement<'_> {
@@ -286,7 +286,7 @@ pub(super) struct Pointer {
 mod tests {
     use alloc::vec;
 
-    use hdf5_pure_core::__private::BaseAddressExt;
+    use hdf5_pure_core::__private::BaseAddressExt as _;
     use hdf5_pure_core::__private::FileRange;
     use hdf5_pure_core::__private::FileRegion;
     use hdf5_pure_core::BaseAddress;

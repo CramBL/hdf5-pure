@@ -4,7 +4,7 @@
 
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
-use alloc::string::{String, ToString};
+use alloc::string::{String, ToString as _};
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -29,17 +29,17 @@ use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::ScaleOffset;
 use hdf5_pure_core::StringPadding;
 use hdf5_pure_core::VariableLengthType;
-use hdf5_pure_data::__private::{self as data, ComplexComponent, PrimitiveBytes};
+use hdf5_pure_data::__private::{self as data, ComplexComponent, PrimitiveBytes as _};
 use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_format::__private::ChunkedLayoutFlags;
 use hdf5_pure_format::__private::DatatypeLocation;
-use hdf5_pure_format::__private::DecodeFrame;
-use hdf5_pure_format::__private::Encode;
+use hdf5_pure_format::__private::DecodeFrame as _;
+use hdf5_pure_format::__private::Encode as _;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::GLOBAL_HEAP_MAX_OBJECTS;
 use hdf5_pure_format::__private::GLOBAL_HEAP_MIN_COLLECTION_SIZE;
 use hdf5_pure_format::__private::GlobalHeapCollectionWriter;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_format::__private::VariableLengthDescriptor;
 
 use crate::LinkPhaseChange;

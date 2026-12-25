@@ -1,6 +1,6 @@
 use alloc::vec::Vec;
 
-use byteorder::{ByteOrder, LittleEndian};
+use byteorder::{ByteOrder as _, LittleEndian};
 use hdf5_pure_core::{
     BitFieldType, CharacterSet, Datatype, DatatypeByteOrder, FixedPointType, FloatingPointField,
     FloatingPointLayout, FloatingPointType, FormatError, MantissaNormalization, StringPadding,

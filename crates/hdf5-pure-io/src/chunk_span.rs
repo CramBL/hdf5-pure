@@ -12,7 +12,7 @@
 
 use alloc::vec::Vec;
 
-use hdf5_pure_core::__private::AddressRangeExt;
+use hdf5_pure_core::__private::AddressRangeExt as _;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::AddressRange;

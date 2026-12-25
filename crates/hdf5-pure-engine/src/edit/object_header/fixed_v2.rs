@@ -15,7 +15,7 @@ use hdf5_pure_core::MessageType;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::DataspaceRecord;
-use hdf5_pure_format::__private::Encode;
+use hdf5_pure_format::__private::Encode as _;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::HeaderTailSectorPlan;
 use hdf5_pure_format::__private::LengthWidth;

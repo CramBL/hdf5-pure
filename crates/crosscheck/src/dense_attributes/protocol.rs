@@ -218,7 +218,7 @@ pub fn observe(
 fn is_abort(status: std::process::ExitStatus) -> bool {
     #[cfg(unix)]
     {
-        use std::os::unix::process::ExitStatusExt;
+        use std::os::unix::process::ExitStatusExt as _;
         status.signal() == Some(ABORT_SIGNAL)
     }
     #[cfg(windows)]

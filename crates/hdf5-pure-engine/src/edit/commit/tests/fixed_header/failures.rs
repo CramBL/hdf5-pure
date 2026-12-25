@@ -20,7 +20,7 @@ use crate::edit::{TRAILING_FREE_TRUNCATION_LIMIT, WriteEngine};
 use crate::error::Error;
 use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
-use crate::source::{MetadataCacheConfig, Source};
+use crate::source::{MetadataCacheConfig, Source as _};
 
 fn assert_session_uncertain_and_blocks_subsequent_operations(
     engine: &mut WriteEngine,

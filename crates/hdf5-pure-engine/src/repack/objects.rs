@@ -9,7 +9,7 @@ use alloc::collections::BTreeMap;
 use alloc::collections::BTreeSet;
 use alloc::collections::VecDeque;
 use alloc::format;
-use alloc::string::{String, ToString};
+use alloc::string::{String, ToString as _};
 use alloc::vec::Vec;
 use core::cell::RefCell;
 use core::ops::Range;
@@ -685,7 +685,7 @@ mod tests {
     use super::*;
     use crate::FileBuilder;
     use crate::GroupBuilder;
-    use crate::type_builders::GroupBuilderExt;
+    use crate::type_builders::GroupBuilderExt as _;
 
     #[rstest]
     #[case::raw_and_utf8(NameCollision::Utf8AndRaw, false)]

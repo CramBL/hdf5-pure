@@ -18,7 +18,7 @@ use hdf5_pure::{
     Error, File, FillTime, FormatError, MaxExtent, RepackOptions, VlenStringReadOptions,
 };
 use libhdf5::GroupStorageType;
-use libhdf5::ObjectReference;
+use libhdf5::ObjectReference as _;
 use libhdf5::ObjectReference1;
 use libhdf5::ReferencedObject;
 use libhdf5::plist::file_create::FileSpaceStrategy as CStrategy;
@@ -330,7 +330,7 @@ fn c_reads_repacked_scale_offset() {
 #[case::page(Some(FileSpaceStrategy::Page))]
 #[case::none(Some(FileSpaceStrategy::None))]
 fn repack_roundtrips_c_vlen_string_dataset(#[case] strategy: Option<FileSpaceStrategy>) {
-    use core::str::FromStr;
+    use core::str::FromStr as _;
     use libhdf5::types::VarLenUnicode;
 
     let dir = tempfile::tempdir().unwrap();
@@ -401,7 +401,7 @@ fn repack_roundtrips_c_vlen_string_dataset(#[case] strategy: Option<FileSpaceStr
 /// collection along with its index.
 #[test]
 fn repack_roundtrips_c_vlen_dataset_spanning_many_collections() {
-    use core::str::FromStr;
+    use core::str::FromStr as _;
     use libhdf5::types::VarLenUnicode;
 
     let dir = tempfile::tempdir().unwrap();
@@ -451,7 +451,7 @@ fn repack_roundtrips_c_vlen_dataset_spanning_many_collections() {
 
 #[test]
 fn repack_roundtrips_vlen_string_2d() {
-    use core::str::FromStr;
+    use core::str::FromStr as _;
     use libhdf5::types::VarLenUnicode;
 
     let dir = tempfile::tempdir().unwrap();
@@ -549,7 +549,7 @@ fn repack_roundtrips_c_vlen_sequence_dataset() {
 #[case::page(Some(FileSpaceStrategy::Page))]
 #[case::none(Some(FileSpaceStrategy::None))]
 fn repack_roundtrips_c_object_reference_dataset(#[case] strategy: Option<FileSpaceStrategy>) {
-    use libhdf5::{ObjectReference, ObjectReference1, ReferencedObject};
+    use libhdf5::{ObjectReference as _, ObjectReference1, ReferencedObject};
 
     let dir = tempfile::tempdir().unwrap();
     let src = dir.path().join("c_refs.h5");
@@ -665,7 +665,7 @@ fn repack_roundtrips_c_object_reference_dataset(#[case] strategy: Option<FileSpa
 
 #[test]
 fn repack_refuses_reference_to_dropped_object() {
-    use libhdf5::{ObjectReference, ObjectReference1};
+    use libhdf5::{ObjectReference as _, ObjectReference1};
 
     let dir = tempfile::tempdir().unwrap();
     let src = dir.path().join("c_refs_drop.h5");
@@ -705,7 +705,7 @@ fn repack_refuses_reference_to_dropped_object() {
 /// that those rebuilt addresses are real.
 #[test]
 fn repack_roundtrips_chunked_vlen_string_dataset() {
-    use core::str::FromStr;
+    use core::str::FromStr as _;
     use libhdf5::types::VarLenUnicode;
 
     let dir = tempfile::tempdir().unwrap();
@@ -959,7 +959,7 @@ fn repack_carries_an_attribute_attr_value_cannot_express_faithfully() {
 /// that line for attributes.
 #[test]
 fn repack_refuses_an_attribute_whose_address_it_cannot_rewrite() {
-    use libhdf5::{ObjectReference, ObjectReference1};
+    use libhdf5::{ObjectReference as _, ObjectReference1};
 
     let dir = tempfile::tempdir().unwrap();
     let src = dir.path().join("c_refattr.h5");
@@ -1207,7 +1207,7 @@ fn c_sparse_chunked_lossy_repack_refused() {
 /// embedded addresses, so a self-round-trip alone would not catch a stale one.
 #[test]
 fn repack_roundtrips_c_compound_with_vlen_string_member() {
-    use core::str::FromStr;
+    use core::str::FromStr as _;
     use libhdf5::types::VarLenUnicode;
 
     #[derive(libhdf5::H5Type, Clone, Debug, PartialEq)]
@@ -1284,7 +1284,7 @@ fn repack_roundtrips_c_compound_with_vlen_string_member() {
 /// straight per member, not per dataset.
 #[test]
 fn repack_roundtrips_c_compound_with_two_vlen_members() {
-    use core::str::FromStr;
+    use core::str::FromStr as _;
     use libhdf5::types::{VarLenArray, VarLenUnicode};
 
     #[derive(libhdf5::H5Type, Clone, Debug)]
@@ -1344,7 +1344,7 @@ fn repack_roundtrips_c_compound_with_two_vlen_members() {
 /// collections have to be placed before the chunks are encoded (issue #109).
 #[test]
 fn repack_roundtrips_c_chunked_compound_with_vlen_member() {
-    use core::str::FromStr;
+    use core::str::FromStr as _;
     use libhdf5::types::VarLenUnicode;
 
     #[derive(libhdf5::H5Type, Clone, Debug)]
@@ -1409,7 +1409,7 @@ fn repack_roundtrips_c_chunked_compound_with_vlen_member() {
 /// rather than merely reading the rows.
 #[test]
 fn repack_roundtrips_c_compound_with_object_reference_member() {
-    use libhdf5::{ObjectReference, ObjectReference1, ReferencedObject};
+    use libhdf5::{ObjectReference as _, ObjectReference1, ReferencedObject};
 
     #[derive(libhdf5::H5Type, Clone, Debug)]
     #[repr(C)]
@@ -1485,7 +1485,7 @@ fn repack_roundtrips_c_compound_with_object_reference_member() {
 /// dangling address.
 #[test]
 fn repack_refuses_compound_reference_to_dropped_object() {
-    use libhdf5::{ObjectReference, ObjectReference1};
+    use libhdf5::{ObjectReference as _, ObjectReference1};
 
     #[derive(libhdf5::H5Type, Clone, Debug)]
     #[repr(C)]
@@ -1536,9 +1536,9 @@ fn repack_refuses_compound_reference_to_dropped_object() {
 /// address reads as a perfectly ordinary 8 bytes.
 #[test]
 fn repack_roundtrips_c_compound_with_both_vlen_and_reference_members() {
-    use core::str::FromStr;
+    use core::str::FromStr as _;
     use libhdf5::types::VarLenUnicode;
-    use libhdf5::{ObjectReference, ObjectReference1, ReferencedObject};
+    use libhdf5::{ObjectReference as _, ObjectReference1, ReferencedObject};
 
     #[derive(libhdf5::H5Type, Clone, Debug)]
     #[repr(C)]
@@ -1603,9 +1603,9 @@ fn repack_roundtrips_c_compound_with_both_vlen_and_reference_members() {
 /// to anything meaningful whatever else the compound carries.
 #[test]
 fn repack_refuses_dropped_target_in_a_compound_that_also_has_a_vlen_member() {
-    use core::str::FromStr;
+    use core::str::FromStr as _;
     use libhdf5::types::VarLenUnicode;
-    use libhdf5::{ObjectReference, ObjectReference1};
+    use libhdf5::{ObjectReference as _, ObjectReference1};
 
     #[derive(libhdf5::H5Type, Clone, Debug)]
     #[repr(C)]
@@ -1652,9 +1652,9 @@ fn repack_refuses_dropped_target_in_a_compound_that_also_has_a_vlen_member() {
 /// not make that possible.
 #[test]
 fn repack_refuses_chunked_compound_with_both_vlen_and_reference_members() {
-    use core::str::FromStr;
+    use core::str::FromStr as _;
     use libhdf5::types::VarLenUnicode;
-    use libhdf5::{ObjectReference, ObjectReference1};
+    use libhdf5::{ObjectReference as _, ObjectReference1};
 
     #[derive(libhdf5::H5Type, Clone, Debug)]
     #[repr(C)]
@@ -1710,7 +1710,7 @@ fn repack_refuses_chunked_compound_with_both_vlen_and_reference_members() {
 /// what a consumer sees rather than what this crate's reader reports.
 #[test]
 fn c_written_attribute_encodings_survive_a_repack() {
-    use core::str::FromStr;
+    use core::str::FromStr as _;
     use libhdf5::types::{FixedAscii, FloatSize, IntSize, TypeDescriptor, VarLenUnicode};
 
     let dir = tempfile::tempdir().unwrap();

@@ -9,7 +9,7 @@ use core::num::{NonZeroU32, NonZeroUsize};
 use hdf5_pure_core::__private::PipelineFilterMask;
 use hdf5_pure_core::{FillTime, FormatError};
 use hdf5_pure_filter::__private::{ChunkContext, FilterScratch};
-use hdf5_pure_format::__private::{ChunkedLayoutFlags, FilterPipeline, Narrow};
+use hdf5_pure_format::__private::{ChunkedLayoutFlags, FilterPipeline, Narrow as _};
 use hdf5_pure_metadata::__private::FilterStepsRef;
 use hdf5_pure_metadata::__private::chunk_index::ChunkFiltering;
 

@@ -11,7 +11,7 @@ use rstest::rstest;
 use super::FlatAdmission;
 use super::FreeList;
 use crate::admission::Release;
-use crate::admission::TrackedSpace;
+use crate::admission::TrackedSpace as _;
 use crate::extent::Extent;
 
 #[rstest]

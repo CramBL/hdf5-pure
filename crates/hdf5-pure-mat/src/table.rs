@@ -12,7 +12,7 @@ use serde::de::{self, Deserializer, MapAccess, Unexpected, Visitor};
 
 use crate::matrix::Matrix;
 use crate::opaque::{MatCategorical, MatDatetime, MatDuration};
-use crate::value::Integer;
+use crate::value::Integer as _;
 
 /// One column of a decoded [`MatTable`] or [`MatTimetable`].
 ///

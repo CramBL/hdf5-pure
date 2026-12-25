@@ -1,6 +1,6 @@
 use alloc::vec::Vec;
 
-use hdf5_pure_core::__private::FileSpaceInfoExt;
+use hdf5_pure_core::__private::FileSpaceInfoExt as _;
 use hdf5_pure_core::__private::FileSpaceInfoFields;
 use hdf5_pure_core::__private::FileSpaceInfoVersion1Fields;
 use hdf5_pure_core::FileSpaceInfo;

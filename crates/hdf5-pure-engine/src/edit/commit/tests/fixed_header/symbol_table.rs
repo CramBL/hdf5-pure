@@ -8,8 +8,8 @@ use hdf5_pure_core::{
     RelativeAddress, SuperblockVersion,
 };
 use hdf5_pure_format::__private::{
-    Encode, FormatWidths, LinkInfoMessage, MessageFlags, ObjectHeaderV1RootBlock, SymbolTableEntry,
-    write,
+    Encode as _, FormatWidths, LinkInfoMessage, MessageFlags, ObjectHeaderV1RootBlock,
+    SymbolTableEntry, write,
 };
 use rstest::rstest;
 use test_util::btree::v1 as btree_v1;
@@ -33,7 +33,7 @@ use crate::error::{Error, FormatError};
 use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
 use crate::source::{BytesSource, MetadataCacheConfig};
-use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt as _};
 use crate::{File, SyncPolicy};
 
 const WIDTHS: FormatWidths = FormatWidths::EIGHT;

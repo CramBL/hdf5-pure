@@ -1,10 +1,10 @@
 use ::test_util;
 #[cfg(feature = "std")]
-use hdf5_pure_core::__private::SuperblockExt;
+use hdf5_pure_core::__private::SuperblockExt as _;
 use hdf5_pure_data::__private as data_read;
 use hdf5_pure_data::__private::{FillPattern, RawReadSpec};
 use hdf5_pure_engine::__private::data_read as engine_data_read;
-use hdf5_pure_format::__private::DataspaceFormatExt;
+use hdf5_pure_format::__private::DataspaceFormatExt as _;
 use hdf5_pure_format::__private::read;
 
 use super::super::*;
@@ -22,7 +22,7 @@ use crate::address::AddressMap;
 #[cfg(feature = "std")]
 use crate::address::{BaseAddress, ImageFormat};
 #[cfg(feature = "std")]
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::data_layout::DataLayout;
 use crate::dataspace::Dataspace;
 use crate::datatype::Datatype;

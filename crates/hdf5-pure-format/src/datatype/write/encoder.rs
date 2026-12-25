@@ -8,8 +8,8 @@ use hdf5_pure_core::FormatError;
 
 use super::output::Output;
 use super::source::{Body, Description};
-use crate::codec::Encode;
-use crate::convert::Narrow;
+use crate::codec::Encode as _;
+use crate::convert::Narrow as _;
 use crate::datatype::header::DATATYPE_HEADER_SIZE;
 use crate::datatype::message::DatatypeMessage;
 use crate::datatype::nesting::MessageDepth;

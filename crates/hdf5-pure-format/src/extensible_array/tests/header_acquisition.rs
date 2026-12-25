@@ -2,7 +2,7 @@ use rstest::rstest;
 
 use super::support::{ARRAY_AT, FILTER_MASK_BYTES, Fixture, HEADER_MINIMUM_POINTERS};
 use crate::address::RelativeAddress;
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::extensible_array::block::CHECKSUM_LEN;
 use crate::extensible_array::header::HEADER_PREFIX_LEN;

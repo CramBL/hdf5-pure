@@ -26,7 +26,7 @@ use super::geometry::FractalHeapLayoutError;
 use super::header::FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED;
 use super::header::FractalHeapHeader;
 use super::layout::FractalHeapLayout;
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::free_space_manager::FreeSpaceManagerHeaderFrame;
 use crate::free_space_manager::FreeSpaceManagerSectionListRef;

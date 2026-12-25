@@ -341,7 +341,7 @@ impl<'a> MetadataFrame<'a> {
 mod tests {
     use rstest::rstest;
 
-    use super::{MetadataBytes, MetadataBytesExt, MetadataFrame};
+    use super::{MetadataBytes, MetadataBytesExt as _, MetadataFrame};
     use crate::address::{BaseAddress, PhysicalAddress};
     use crate::error::FormatError;
     use crate::region::{FileRange, FileRegion};

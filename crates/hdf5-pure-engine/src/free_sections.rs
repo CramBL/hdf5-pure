@@ -630,7 +630,7 @@ mod tests {
     #[cfg(feature = "std")]
     use hdf5_pure_format::__private::FreeSection as StoredSection;
     #[cfg(feature = "std")]
-    use hdf5_pure_format::__private::Narrow;
+    use hdf5_pure_format::__private::Narrow as _;
     #[cfg(feature = "std")]
     use hdf5_pure_metadata::__private::AddressMap;
     use rstest::rstest;
@@ -874,7 +874,7 @@ mod tests {
     #[case::section_list(AcquisitionFailure::SectionList)]
     #[case::section_extent(AcquisitionFailure::Extent)]
     fn acquisition_preserves_causes_and_manager_context(#[case] failure: AcquisitionFailure) {
-        use core::error::Error as StdError;
+        use core::error::Error as _;
         use std::io;
 
         use crate::error::Error;

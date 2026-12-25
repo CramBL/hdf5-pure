@@ -2,12 +2,12 @@
 
 use std::path::Path;
 
-use hdf5_pure_core::__private::SuperblockExt;
+use hdf5_pure_core::__private::SuperblockExt as _;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::EofAddress;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_engine::{File, FileBuilder};
-use hdf5_pure_format::__private::{self as format, Encode};
+use hdf5_pure_format::__private::{self as format, Encode as _};
 use test_util::superblock;
 
 pub use test_util::userblock::Userblock;

@@ -22,8 +22,8 @@ use super::read_section::ReadSection;
 use crate::LinkPhaseChange;
 use crate::error::{Error, FormatError};
 use crate::filter_pipeline::FilterPipeline;
-use crate::layout_info::{Filter, FilterExt};
-use crate::link_phase_change::LinkPhaseChangeExt;
+use crate::layout_info::{Filter, FilterExt as _};
+use crate::link_phase_change::LinkPhaseChangeExt as _;
 
 /// Parsers of the messages in one object header, which follow a shared message only with a
 /// [`ReadSection`].

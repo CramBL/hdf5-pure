@@ -3,7 +3,7 @@ use core::cell::Cell;
 
 use super::*;
 use crate::address::RelativeAddress;
-use crate::codec::DecodeFrame;
+use crate::codec::DecodeFrame as _;
 use crate::data_layout::{
     ChunkIndexV4, ChunkedLayoutFlags, FilteredSingleChunk, LayoutVersion, read, write,
 };

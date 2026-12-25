@@ -10,7 +10,7 @@ use core::mem;
 use core::num::{NonZeroU64, NonZeroUsize};
 
 use hdf5_pure_core::MaxExtent;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 
 use crate::edit::{AppendBuilder, AppendGeometry, AppendOptions, LossyTailReencoding};
 use crate::element::H5Element;

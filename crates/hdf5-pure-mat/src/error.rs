@@ -3,7 +3,7 @@
 use alloc::boxed::Box;
 use alloc::string::String;
 #[cfg(feature = "serde")]
-use alloc::string::ToString;
+use alloc::string::ToString as _;
 use alloc::vec::Vec;
 use core::error::Error as CoreError;
 use core::fmt;
@@ -246,7 +246,6 @@ impl serde::de::Error for MatError {
 #[cfg(test)]
 mod tests {
     use alloc::boxed::Box;
-    use alloc::string::ToString;
     use core::error::Error as CoreError;
     use core::fmt;
 

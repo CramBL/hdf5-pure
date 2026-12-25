@@ -1,7 +1,7 @@
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::FormatError;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_format::__private::ObjectHeaderChunkFrame;
 
 /// A borrowed message region and its complete physical chunk range.

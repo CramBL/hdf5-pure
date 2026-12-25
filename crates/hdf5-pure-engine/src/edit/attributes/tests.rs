@@ -4,7 +4,7 @@ use hdf5_pure_core::MessageType;
 use hdf5_pure_format::__private::MessageFlags;
 use hdf5_pure_format::__private::ParsedObjectHeaderPrefix;
 use hdf5_pure_format::__private::{
-    AttributeContext, AttributePhaseChange, BorrowedBody, Encode, MessageRecordLayout,
+    AttributeContext, AttributePhaseChange, BorrowedBody, Encode as _, MessageRecordLayout,
     ObjectHeaderPrefix, write,
 };
 use rstest::rstest;

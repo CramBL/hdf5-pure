@@ -2,10 +2,10 @@ use core::ptr;
 
 use hdf5_pure_core::{FormatError, RelativeAddress};
 use hdf5_pure_format::__private::{
-    DecodeFrame, DecodePrefix, Encode, FILTER_PIPELINE_VERSION_TWO, FilterDescription,
-    FilterPipeline, FormatWidths, FractalHeapFiltering, FractalHeapHeader, FractalHeapIdKind,
-    FractalHeapIdLayout, FractalHeapIdView, HugeHeapIdEncoding, HugeIndirectKeyEncoding,
-    HugeObjectReference, LengthWidth, ManagedHeapIdEncoding, OffsetWidth,
+    DecodeFrame as _, DecodePrefix as _, Encode as _, FILTER_PIPELINE_VERSION_TWO,
+    FilterDescription, FilterPipeline, FormatWidths, FractalHeapFiltering, FractalHeapHeader,
+    FractalHeapIdKind, FractalHeapIdLayout, FractalHeapIdView, HugeHeapIdEncoding,
+    HugeIndirectKeyEncoding, HugeObjectReference, LengthWidth, ManagedHeapIdEncoding, OffsetWidth,
 };
 use rstest::rstest;
 use test_util::fractal_heap::{Header, TinyId};

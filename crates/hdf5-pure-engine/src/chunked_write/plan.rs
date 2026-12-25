@@ -24,14 +24,14 @@ use hdf5_pure_format::__private::ChunkIndexV4;
 use hdf5_pure_format::__private::ChunkRecord;
 use hdf5_pure_format::__private::ChunkedLayoutFlags;
 #[cfg(test)]
-use hdf5_pure_format::__private::Encode;
+use hdf5_pure_format::__private::Encode as _;
 use hdf5_pure_format::__private::ExtensibleArrayCreationParameters;
 use hdf5_pure_format::__private::FIXED_ARRAY_PAGE_BITS;
 use hdf5_pure_format::__private::FilterPipeline;
 use hdf5_pure_format::__private::FilteredSingleChunk;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::IndexSlots;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_format::__private::SlotOccupancy;
 use hdf5_pure_format::__private::write;
 use hdf5_pure_io::__private::ByteWriter;

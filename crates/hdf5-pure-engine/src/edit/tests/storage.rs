@@ -5,7 +5,7 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use hdf5_pure_core::__private::SuperblockStatusFlagsExt;
+use hdf5_pure_core::__private::SuperblockStatusFlagsExt as _;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::Datatype;
@@ -20,10 +20,10 @@ use hdf5_pure_core::SuperblockStatusFlags;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_format::__private::DataLayout;
-use hdf5_pure_format::__private::DataspaceFormatExt;
+use hdf5_pure_format::__private::DataspaceFormatExt as _;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::ObjectHeader;
-use hdf5_pure_format::__private::{DecodePrefix, read};
+use hdf5_pure_format::__private::{DecodePrefix as _, read};
 use hdf5_pure_metadata::__private::AddressMap;
 use hdf5_pure_metadata::__private::attribute;
 use hdf5_pure_metadata::__private::group::v2 as group_v2;
@@ -39,7 +39,7 @@ use crate::file_space_info::FileSpaceInfo;
 use crate::image::InMemoryBackend;
 use crate::object_path::{ObjectPath, ObjectPathBuf};
 use crate::source::{self, MetadataCacheConfig, PhysicalBytes};
-use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt as _};
 use crate::writer::FileBuilder;
 
 #[test]

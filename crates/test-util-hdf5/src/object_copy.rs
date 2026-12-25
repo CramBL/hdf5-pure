@@ -10,7 +10,7 @@ use hdf5_pure_engine::FileBuilder;
 #[cfg(feature = "libhdf5")]
 use libhdf5::File as NativeFile;
 #[cfg(feature = "libhdf5")]
-use libhdf5::ObjectReference;
+use libhdf5::ObjectReference as _;
 #[cfg(feature = "libhdf5")]
 use libhdf5::ObjectReference1;
 #[cfg(feature = "libhdf5")]

@@ -1,7 +1,7 @@
 //! Checks manager rejection, retained values, and source error propagation.
 
 use std::fs;
-use std::io::Read;
+use std::io::Read as _;
 use std::path::Path;
 
 use hdf5_pure_core::__private::FileRange;
@@ -32,7 +32,7 @@ use crate::free_sections::PersistedManagerSet;
 use crate::free_sections::PersistedManagerSource;
 use crate::source::BytesSource;
 use crate::source::ReadSeekSource;
-use crate::source::Source;
+use crate::source::Source as _;
 
 #[rstest]
 #[case::header_signature(Damage::HeaderSignature)]

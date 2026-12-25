@@ -9,7 +9,7 @@ use core::time::Duration;
 use std::path::Path;
 
 use hdf5_pure::{File, SuperblockStatusFlags};
-use hdf5_pure_core::__private::SuperblockStatusFlagsExt;
+use hdf5_pure_core::__private::SuperblockStatusFlagsExt as _;
 use hdf5_pure_crosscheck::swmr_reader::{self, Mode, Observation};
 use test_util::process::{self, Fixture};
 use test_util::superblock;

@@ -4,7 +4,7 @@ use crate::address::RelativeAddress;
 use crate::bytes::UnexpectedEof;
 use crate::checksum;
 use crate::codec::{Encode, Sealed};
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::free_space_manager::address_space::AddressSpaceBits;
 use crate::free_space_manager::file_header::{
     FILE_FSM_CLIENT_ID, FILE_FSM_EXPAND_PCT, FILE_FSM_SHRINK_PCT,

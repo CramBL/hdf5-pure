@@ -6,7 +6,6 @@ use hdf5_pure_core::{
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeContext;
 use hdf5_pure_format::__private::AttributeInfoMessage;
-use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::write;
 use hdf5_pure_metadata::__private::AddressMap;
@@ -24,7 +23,7 @@ use crate::object_path::ObjectPathBuf;
 use crate::object_path::ObjectTarget;
 use crate::source::PhysicalBytes;
 use crate::type_builders;
-use crate::type_builders::{DatasetBuilder, DatasetBuilderExt, GroupBuilder, GroupBuilderExt};
+use crate::type_builders::{DatasetBuilder, GroupBuilder};
 use crate::{File, LibVer};
 
 #[test]

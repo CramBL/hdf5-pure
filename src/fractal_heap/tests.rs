@@ -3,7 +3,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 #[cfg(feature = "std")]
-use hdf5_pure_core::__private::{FileRange, MetadataBytesExt};
+use hdf5_pure_core::__private::{FileRange, MetadataBytesExt as _};
 #[cfg(feature = "std")]
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::{FractalHeapHeader, FractalHeapIdLayout, FractalHeapIdView};
@@ -21,7 +21,7 @@ use crate::address::RelativeAddress;
 #[cfg(feature = "std")]
 use crate::address::{AddressMap, BaseAddress};
 #[cfg(feature = "std")]
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 #[cfg(feature = "std")]
 use crate::error::FormatError;
 use crate::source;

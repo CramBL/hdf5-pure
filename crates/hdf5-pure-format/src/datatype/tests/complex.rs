@@ -1,7 +1,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use byteorder::{ByteOrder, LittleEndian};
+use byteorder::{ByteOrder as _, LittleEndian};
 use hdf5_pure_core::{
     ComplexType, CompoundMember, Datatype, DatatypeByteOrder, DatatypeMemberName,
     FloatingPointType, FormatError, OffsetWidth, VariableLengthType,

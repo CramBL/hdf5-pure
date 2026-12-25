@@ -11,7 +11,7 @@ use hdf5_pure::AttrValue;
 use hdf5_pure::File;
 use hdf5_pure::FreeSpaceManagerRole;
 use hdf5_pure::PersistedFreeSections;
-use hdf5_pure_core::__private::BaseAddressExt;
+use hdf5_pure_core::__private::BaseAddressExt as _;
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::{FormatWidths, FreeSpaceManagerHeader};
 use libhdf5::plist::file_create::FileSpaceStrategy as NativeStrategy;

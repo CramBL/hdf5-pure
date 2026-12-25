@@ -104,7 +104,7 @@ mod tests {
     use hdf5_pure_core::{AttrValue, DecodedRelativeAddress, MessageType, RelativeAddress};
     use hdf5_pure_format::__private::{
         AccessMode, AttributeCreationOrderIndex, AttributeInfoMessage, AttributePhaseChange,
-        Encode, MessageFlags, MessageRecordLayout, ObjectHeaderWriter, write,
+        Encode as _, MessageFlags, MessageRecordLayout, ObjectHeaderWriter, write,
     };
     use hdf5_pure_metadata::__private::object_header;
     use rstest::rstest;
@@ -113,7 +113,7 @@ mod tests {
     use super::*;
     use crate::error::FormatError;
     use crate::file_writer::source::Object;
-    use crate::type_builders::{self, DatasetBuilder, DatasetBuilderExt};
+    use crate::type_builders::{self, DatasetBuilder, DatasetBuilderExt as _};
 
     #[rstest]
     #[case::custom_compact(Some((32, 24)), false, 10, false)]

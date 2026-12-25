@@ -5,7 +5,7 @@ use core::ops::Range;
 
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::RelativeAddress;
-use hdf5_pure_format::__private::{DecodePrefix, LinkMessageView, LinkTargetView};
+use hdf5_pure_format::__private::{DecodePrefix as _, LinkMessageView, LinkTargetView};
 
 use crate::edit::object_header::{OhRegion, V1_MESSAGE_ALIGNMENT};
 use crate::error::Error;

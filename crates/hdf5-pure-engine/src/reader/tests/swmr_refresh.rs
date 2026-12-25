@@ -4,9 +4,8 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::Path;
 
-use hdf5_pure_core::__private::SuperblockExt;
 use hdf5_pure_core::EofAddress;
-use hdf5_pure_format::__private::{Encode, ExtensibleArrayHeader, SohmIndexKind, write};
+use hdf5_pure_format::__private::{ExtensibleArrayHeader, SohmIndexKind, write};
 use hdf5_pure_format::__private::{SohmIndexHeader, SohmTable};
 use hdf5_pure_fs::__private::FileBackend;
 use rstest::rstest;

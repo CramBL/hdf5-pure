@@ -19,7 +19,7 @@ use hdf5_pure_format::__private::ExtensibleArrayHeaderLocator;
 use hdf5_pure_format::__private::ExtensibleArrayPageRef;
 use hdf5_pure_format::__private::ExtensibleArrayPages;
 use hdf5_pure_format::__private::FormatWidths;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 
 use crate::address::AddressMap;
 

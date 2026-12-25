@@ -3,9 +3,9 @@
 use alloc::vec::Vec;
 
 use crate::address::{Address, PhysicalAddress};
-use crate::address_range::{AddressRange, AddressRangeExt};
+use crate::address_range::{AddressRange, AddressRangeExt as _};
 use crate::error::FormatError;
-use crate::metadata_bytes::{MetadataBytes, MetadataBytesExt, MetadataFrame};
+use crate::metadata_bytes::{MetadataBytes, MetadataBytesExt as _, MetadataFrame};
 use crate::region::FileRange;
 
 /// Random-access reads of raw bytes and metadata addressed by `A`.
@@ -229,10 +229,10 @@ mod tests {
     use alloc::vec;
     use alloc::vec::Vec;
 
-    use super::{ReadAt, ResidentReadAt};
+    use super::{ReadAt, ResidentReadAt as _};
     use crate::address::PhysicalAddress;
     use crate::error::FormatError;
-    use crate::metadata_bytes::{MetadataBytesExt, MetadataFrame};
+    use crate::metadata_bytes::{MetadataBytesExt as _, MetadataFrame};
     use crate::region::FileRange;
 
     struct MismatchedMetadataReader {

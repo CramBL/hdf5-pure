@@ -8,7 +8,7 @@ use test_util::checksum;
 use test_util::widths::Widths;
 
 use crate::address::BaseAddress;
-use crate::address::BaseAddressExt;
+use crate::address::BaseAddressExt as _;
 use crate::address::RelativeAddress;
 use crate::chunk_record;
 use crate::chunk_record::ChunkRecord;

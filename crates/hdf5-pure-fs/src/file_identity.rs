@@ -1,7 +1,7 @@
 use std::fs::File;
 use std::io;
 #[cfg(unix)]
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::MetadataExt as _;
 
 #[cfg(windows)]
 use crate::windows_file;

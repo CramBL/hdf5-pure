@@ -17,7 +17,7 @@ use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_format::__private::DataLayout;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::LinkInfoMessage;
-use hdf5_pure_format::__private::{AttributeContext, BorrowedBody, DecodePrefix};
+use hdf5_pure_format::__private::{AttributeContext, BorrowedBody, DecodePrefix as _};
 use hdf5_pure_metadata::__private::attribute;
 use hdf5_pure_metadata::__private::fractal_heap_storage;
 use hdf5_pure_metadata::__private::group;

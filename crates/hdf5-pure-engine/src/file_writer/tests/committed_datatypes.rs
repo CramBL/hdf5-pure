@@ -1,6 +1,5 @@
 use hdf5_pure_core::Datatype;
 use hdf5_pure_format::__private::AccessMode;
-use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::write;
 use hdf5_pure_metadata::__private::PhysicalBytes;
 use hdf5_pure_metadata::__private::group::v2 as group_v2;

@@ -21,8 +21,8 @@ use crate::error::ResolveError;
 use crate::file_lock::FileLocking;
 use crate::object_path::ObjectPath;
 use crate::object_path::ObjectPathBuf;
-use crate::source::OriginalSource;
-use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
+use crate::source::OriginalSource as _;
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt as _};
 
 #[test]
 fn overwriting_the_root_group_is_rejected_at_staging() {

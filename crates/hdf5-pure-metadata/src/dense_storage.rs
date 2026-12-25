@@ -96,7 +96,7 @@ mod tests {
     use hdf5_pure_core::BaseAddress;
     use hdf5_pure_core::LengthWidth;
     use hdf5_pure_core::OffsetWidth;
-    use hdf5_pure_format::__private::Narrow;
+    use hdf5_pure_format::__private::Narrow as _;
     use hdf5_pure_format::__private::{BTREE_V2_LINK_CREATION_ORDER, BTREE_V2_LINK_NAME};
     use test_util::btree::v2 as btree_v2;
     use test_util::widths::Widths;

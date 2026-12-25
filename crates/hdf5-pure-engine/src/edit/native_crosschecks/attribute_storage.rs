@@ -16,7 +16,7 @@ use crate::edit::attributes::AttrOp;
 use crate::edit::object_header::OhRegion;
 use crate::edit::test_util;
 use crate::object_path::ObjectPath;
-use crate::source::OriginalSource;
+use crate::source::OriginalSource as _;
 
 #[test]
 fn dense_reversion_preserves_encoded_records_and_prefix() {

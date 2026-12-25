@@ -29,14 +29,14 @@ use crate::File;
 use crate::FileBuilder;
 use crate::FileLocking;
 use crate::SyncPolicy;
-use crate::chunk_index_inplace::Store;
+use crate::chunk_index_inplace::Store as _;
 use crate::edit::AppendBuilder;
 use crate::edit::AppendTarget;
 use crate::edit::WriteEngine;
 use crate::free_sections::FreeSpaceManagerRole;
 use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
-use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt as _};
 
 #[rstest]
 #[case::every_section(1)]

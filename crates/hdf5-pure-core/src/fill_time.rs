@@ -36,7 +36,7 @@ pub enum FillTime {
 
 #[cfg(test)]
 mod tests {
-    use core::hash::{Hash, Hasher};
+    use core::hash::{Hash as _, Hasher as _};
     use std::hash::DefaultHasher;
 
     use super::*;

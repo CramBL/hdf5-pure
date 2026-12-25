@@ -1,7 +1,7 @@
 use alloc::collections::BTreeMap;
 
 use hdf5_pure::{AttrValue, Error, File, FileBuilder, FormatError, SuperblockStatusFlags};
-use hdf5_pure_core::__private::SuperblockStatusFlagsExt;
+use hdf5_pure_core::__private::SuperblockStatusFlagsExt as _;
 use rstest::rstest;
 use test_util::attribute;
 use test_util::dataspace;

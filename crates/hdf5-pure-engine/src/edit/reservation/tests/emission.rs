@@ -1,13 +1,13 @@
 use hdf5_pure_core::__private::ByteLength;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-use hdf5_pure_core::__private::MetadataBytesExt;
+use hdf5_pure_core::__private::MetadataBytesExt as _;
 use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_space::__private::AllocationClass;
 use rstest::rstest;
 use test_util::disk_log;
 use test_util_hdf5::file_space;
 
-use crate::chunk_index_inplace::Store;
+use crate::chunk_index_inplace::Store as _;
 use crate::image::WriteBuffering;
 
 use super::*;

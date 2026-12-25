@@ -14,7 +14,7 @@ use std::path::Path;
 
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::UserblockSize;
-use hdf5_pure_engine::__private::type_builders::{DatasetBuilderExt, GroupBuilderExt};
+use hdf5_pure_engine::__private::type_builders::{DatasetBuilderExt as _, GroupBuilderExt as _};
 use hdf5_pure_engine::DatasetBuilder;
 use hdf5_pure_engine::FileBuilder;
 use hdf5_pure_engine::FinishedGroup;

@@ -4,7 +4,7 @@ use hdf5_pure_core::__private::DecodedRelativeAddress;
 
 use crate::address::RelativeAddress;
 use crate::bytes;
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::fractal_heap::{
     FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED, FractalHeapFiltering, FractalHeapHeader,

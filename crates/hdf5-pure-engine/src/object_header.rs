@@ -18,7 +18,7 @@ mod tests {
     #[cfg(feature = "std")]
     use hdf5_pure_format::__private::ObjectHeaderPrefix;
     use hdf5_pure_format::__private::{
-        AccessMode, FormatWidths, Narrow, ObjectHeaderVersion, ObjectReferenceCount,
+        AccessMode, FormatWidths, Narrow as _, ObjectHeaderVersion, ObjectReferenceCount,
     };
     use hdf5_pure_metadata::__private::object_header;
     use hdf5_pure_metadata::__private::{

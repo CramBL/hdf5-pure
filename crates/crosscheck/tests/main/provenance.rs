@@ -1,6 +1,6 @@
 #![cfg(all(feature = "libhdf5", feature = "provenance"))]
 
-use core::str::FromStr;
+use core::str::FromStr as _;
 
 #[cfg(feature = "__libhdf5-1.10")]
 use hdf5_pure::AttrValue;
@@ -16,7 +16,7 @@ use hdf5_pure::Object;
 use hdf5_pure::UserblockSize;
 use hdf5_pure::VerifyResult;
 use hdf5_pure::VlenStringReadOptions;
-use libhdf5::ObjectReference;
+use libhdf5::ObjectReference as _;
 use libhdf5::ObjectReference1;
 #[cfg(feature = "__libhdf5-1.10")]
 use libhdf5::ReferencedObject;

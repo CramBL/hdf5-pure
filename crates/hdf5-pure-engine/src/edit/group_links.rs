@@ -3,8 +3,8 @@
 use alloc::vec::Vec;
 
 use hdf5_pure_core::MessageType;
-use hdf5_pure_format::__private::DecodeFrame;
-use hdf5_pure_format::__private::DecodePrefix;
+use hdf5_pure_format::__private::DecodeFrame as _;
+use hdf5_pure_format::__private::DecodePrefix as _;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::GroupInfo;
 use hdf5_pure_format::__private::GroupLinkStorage;

@@ -14,7 +14,7 @@ use super::super::ObjectReferenceCountField;
 use super::super::ObjectReferenceCountMessage;
 use super::super::ObjectReferenceCountUpdate;
 use super::super::ObjectReferenceCountUpdateError;
-use crate::codec::Encode;
+use crate::codec::Encode as _;
 use crate::error::FormatError;
 
 #[rstest]

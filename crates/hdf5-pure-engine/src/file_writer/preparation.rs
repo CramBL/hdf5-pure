@@ -20,7 +20,7 @@ use hdf5_pure_format::__private::DatatypeLocation;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::HeaderTailSectorPlan;
 use hdf5_pure_format::__private::IndexSlots;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_format::__private::write;
 use hdf5_pure_io::__private::ByteWriter;
 use hdf5_pure_io::__private::EmissionError;
@@ -1402,7 +1402,7 @@ impl VlPatch {
 
 #[cfg(test)]
 mod tests {
-    use alloc::string::ToString;
+    use alloc::string::ToString as _;
     use alloc::sync::Arc;
     use alloc::vec;
     use alloc::vec::Vec;
@@ -1428,10 +1428,10 @@ mod tests {
     use hdf5_pure_format::__private::ChunkedLayoutFlags;
     use hdf5_pure_format::__private::DataLayout;
     use hdf5_pure_format::__private::DatatypeLocation;
-    use hdf5_pure_format::__private::Encode;
+    use hdf5_pure_format::__private::Encode as _;
     use hdf5_pure_format::__private::FormatWidths;
     use hdf5_pure_format::__private::IndexSlots;
-    use hdf5_pure_format::__private::Narrow;
+    use hdf5_pure_format::__private::Narrow as _;
     use hdf5_pure_format::__private::OwnedBody;
     use hdf5_pure_io::__private::ByteWriter;
     use hdf5_pure_io::__private::EmissionError;
@@ -1446,7 +1446,7 @@ mod tests {
     use crate::filter_pipeline::RetainedFilterPipeline;
     use crate::libver::LibVer;
     use crate::type_builders::DatasetBuilder;
-    use crate::type_builders::DatasetBuilderExt;
+    use crate::type_builders::DatasetBuilderExt as _;
     use crate::type_builders::SharedHeapCollections;
     use crate::type_builders::{DatasetBlock, DatasetDataProducer};
 

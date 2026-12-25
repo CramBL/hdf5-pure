@@ -11,7 +11,7 @@ use hdf5_pure_core::{
     PhysicalAddress, RelativeAddress,
 };
 use hdf5_pure_format::__private::{
-    Encode, FormatWidths, MessageFlags, ObjectHeaderContinuedChunkZero, ObjectHeaderPrefix,
+    Encode as _, FormatWidths, MessageFlags, ObjectHeaderContinuedChunkZero, ObjectHeaderPrefix,
     SymbolTableEntry, write,
 };
 use test_util::btree::v1 as btree_v1;
@@ -35,7 +35,7 @@ use crate::edit::{self, AppendBuilder, WriteEngine};
 use crate::error::{Error, FormatError};
 use crate::object_path::ObjectPathBuf;
 use crate::source::MetadataCacheConfig;
-use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt as _};
 use crate::{
     File, FileBuilder, FileLocking, Layout, LibVer, LinkPhaseChange, PersistedFreeSpacePolicy,
 };

@@ -359,7 +359,7 @@ fn deserialize_deflate_level<'de, D: Deserializer<'de>>(
 #[cfg(test)]
 mod tests {
     #[cfg(feature = "serde")]
-    use alloc::string::ToString;
+    use alloc::string::ToString as _;
 
     #[cfg(feature = "serde")]
     use hdf5_pure_core::FormatError;

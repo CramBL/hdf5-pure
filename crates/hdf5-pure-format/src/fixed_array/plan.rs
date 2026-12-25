@@ -7,7 +7,7 @@ use crate::chunk_record::ChunkElement;
 use crate::chunk_record::ChunkElementEncoding;
 use crate::chunk_record::ChunkRecord;
 use crate::chunk_record::write;
-use crate::codec::Encode;
+use crate::codec::Encode as _;
 use crate::error::FormatError;
 use crate::width;
 use crate::width::FormatWidths;

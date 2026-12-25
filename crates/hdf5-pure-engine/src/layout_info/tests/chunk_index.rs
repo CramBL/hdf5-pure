@@ -3,7 +3,7 @@ use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::ExtensibleArrayCreationParameters;
 use rstest::rstest;
 
-use super::super::{ChunkIndex, ChunkIndexExt};
+use super::super::{ChunkIndex, ChunkIndexExt as _};
 
 #[rstest]
 #[case::btree_v1(ChunkIndexLayout::BTreeV1 { address: None }, ChunkIndex::BTreeV1)]

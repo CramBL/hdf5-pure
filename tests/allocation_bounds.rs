@@ -50,7 +50,7 @@ use hdf5_pure::{
     ChunkCacheStats, File, FileAccessProperties, FileBuilder, FileSpaceStrategy, MaxExtent,
     SyncPolicy,
 };
-use hdf5_pure_core::__private::SuperblockExt;
+use hdf5_pure_core::__private::SuperblockExt as _;
 use hdf5_pure_core::__private::SuperblockStatus;
 use hdf5_pure_core::{BaseAddress, EofAddress, PhysicalAddress};
 use hdf5_pure_data::__private::{FillPattern, RawReadSpec, ReadRegion};
@@ -58,7 +58,7 @@ use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::ChunkIndexFields;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::DataLayout;
-use hdf5_pure_format::__private::Encode;
+use hdf5_pure_format::__private::Encode as _;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::GroupLinkStorage;
 use hdf5_pure_format::__private::LinkInfoMessage;

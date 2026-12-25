@@ -8,7 +8,7 @@ use test_util::widths::Widths;
 
 use crate::address::RelativeAddress;
 use crate::btree::v1::{BTreeV1ChunkNode, BTreeV1ChunkNodeBytes};
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::width::OffsetWidth;
 

@@ -6,7 +6,7 @@ use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::{
     BaseAddress, FormatError, LengthWidth, OffsetWidth, PhysicalAddress, RelativeAddress,
 };
-use hdf5_pure_format::__private::{DecodePrefix, FormatWidths, VariableLengthDescriptor};
+use hdf5_pure_format::__private::{DecodePrefix as _, FormatWidths, VariableLengthDescriptor};
 use rstest::rstest;
 use test_util::bytes;
 use test_util::global_heap;

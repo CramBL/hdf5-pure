@@ -2,17 +2,17 @@ use std::io::Cursor;
 
 use hdf5_pure_format::__private::BTREE_V2_NODE_SIZE;
 use hdf5_pure_format::__private::BTreeV2Layout;
-use hdf5_pure_format::__private::DecodePrefix;
+use hdf5_pure_format::__private::DecodePrefix as _;
 use test_util::btree::v2 as btree_v2;
 use test_util::image::Image;
 use test_util::widths::Widths;
 
 use super::*;
 use crate::address::{AddressMap, BaseAddress, RelativeAddress};
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::source::{
-    self, BytesSource, MetadataCacheConfig, MetadataCachingSource, ReadSeekSource, Source,
+    self, BytesSource, MetadataCacheConfig, MetadataCachingSource, ReadSeekSource, Source as _,
 };
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 

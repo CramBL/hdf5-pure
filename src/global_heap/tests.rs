@@ -1,6 +1,6 @@
 use std::io::Cursor;
 
-use hdf5_pure_format::__private::DecodePrefix;
+use hdf5_pure_format::__private::DecodePrefix as _;
 use hdf5_pure_format::__private::VariableLengthDescriptor;
 use hdf5_pure_metadata::__private::global_heap::GlobalHeapPayload;
 use test_util::global_heap;

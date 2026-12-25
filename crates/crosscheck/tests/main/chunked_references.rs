@@ -12,7 +12,7 @@ use hdf5_pure::Object;
 use hdf5_pure::UserblockSize;
 #[cfg(feature = "provenance")]
 use hdf5_pure::VerifyResult;
-use libhdf5::ObjectReference;
+use libhdf5::ObjectReference as _;
 use libhdf5::ObjectReference1;
 use libhdf5::ReferencedObject;
 use libhdf5::types::IntSize;

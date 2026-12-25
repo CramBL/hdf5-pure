@@ -1,7 +1,7 @@
 use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, RelativeAddress};
 use hdf5_pure_format::__private::{
     BTreeV1ChunkNode, BTreeV1ChunkNodeContext, BTreeV1Node, BTreeV1NodeHeader, BTreeV1NodeType,
-    DecodeFrame, DecodePrefix, FormatWidths, Narrow,
+    DecodeFrame as _, DecodePrefix as _, FormatWidths, Narrow as _,
 };
 use rstest::rstest;
 use test_util::btree::v1 as btree_v1;

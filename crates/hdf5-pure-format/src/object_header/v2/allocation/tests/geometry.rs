@@ -7,8 +7,8 @@ use test_util::object_header::{Message, MessageFlags as RecordFlags, MessageType
 use super::super::{ObjectHeaderAllocation, ObjectHeaderAllocationGeometry};
 use super::support::{self, EmptyRecords, TRACKED_FLAGS};
 use crate::address::RelativeAddress;
-use crate::codec::Encode;
-use crate::convert::Narrow;
+use crate::codec::Encode as _;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::message_type::MessageType;
 use crate::object_header::MessageRecordLayout;

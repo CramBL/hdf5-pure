@@ -4,7 +4,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::num::NonZeroU32;
 
-use hdf5_pure_core::__private::ReadAt;
+use hdf5_pure_core::__private::ReadAt as _;
 use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::MessageType;
@@ -30,13 +30,13 @@ use hdf5_pure_format::__private::LinkMessageView;
 use hdf5_pure_format::__private::LinkProjectionError;
 use hdf5_pure_format::__private::LinkTargetView;
 use hdf5_pure_format::__private::MessageFlags;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_format::__private::SharedLocation;
 use hdf5_pure_format::__private::SharedMessageRef;
 use hdf5_pure_format::__private::SharedResolver;
 use hdf5_pure_format::__private::SohmTable;
 use hdf5_pure_format::__private::read;
-use hdf5_pure_format::__private::{AttributeContext, DecodeFrame, DecodePrefix};
+use hdf5_pure_format::__private::{AttributeContext, DecodeFrame as _, DecodePrefix as _};
 use hdf5_pure_metadata::__private::Expansion;
 use hdf5_pure_metadata::__private::GraphObject;
 use hdf5_pure_metadata::__private::HardLink;
@@ -61,7 +61,7 @@ use crate::chunked_write::{ChunkMeta, ChunkProvider};
 use crate::error::{Error, FormatError};
 use crate::libver::WritableTarget;
 use crate::object_path::ObjectPathBuf;
-use crate::source::{OpenedSource, OriginalSource, Source};
+use crate::source::{OpenedSource, OriginalSource, Source as _};
 
 pub(super) mod datatype_users;
 

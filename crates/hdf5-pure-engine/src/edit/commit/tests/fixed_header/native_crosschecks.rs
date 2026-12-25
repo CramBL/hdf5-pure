@@ -18,7 +18,7 @@ use crate::error::Error;
 use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
 use crate::source::{BytesSource, MetadataCacheConfig};
-use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt as _};
 use crate::{ChunkIndex, File, FileBuilder, SyncPolicy};
 
 #[rstest]

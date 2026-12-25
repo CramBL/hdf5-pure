@@ -8,7 +8,8 @@ use core::mem::size_of;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, RelativeAddress};
 use hdf5_pure_space::__private::{
-    Extent, FreeClass, FreeList, ManagerKind, PageType, PagedPostFree, SessionSpace, TrackedSpace,
+    Extent, FreeClass, FreeList, ManagerKind, PageType, PagedPostFree, SessionSpace,
+    TrackedSpace as _,
 };
 use rstest::rstest;
 use test_util::allocation::{Measured, measure};

@@ -1,6 +1,7 @@
 use hdf5_pure_format::__private::write::HeaderMessage;
 use hdf5_pure_format::__private::{
-    BorrowedBody, Encode, FormatWidths, MessageFlags, MessageRecordLayout, ObjectHeaderContinuation,
+    BorrowedBody, Encode as _, FormatWidths, MessageFlags, MessageRecordLayout,
+    ObjectHeaderContinuation,
 };
 use hdf5_pure_format::{FormatError, MessageType};
 use rstest::rstest;

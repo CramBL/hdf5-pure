@@ -4,7 +4,7 @@ use alloc::collections::BTreeSet;
 use std::thread;
 
 use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_core::__private::SuperblockExt;
+use hdf5_pure_core::__private::SuperblockExt as _;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::CharacterSet;
@@ -27,7 +27,7 @@ use hdf5_pure_format::__private::AttributeInfoMessage;
 use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_format::__private::AttributePhaseChange;
 use hdf5_pure_format::__private::COMPACT_DATA_OFFSET;
-use hdf5_pure_format::__private::Encode;
+use hdf5_pure_format::__private::Encode as _;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::LayoutVersion;
 use hdf5_pure_format::__private::LinkMessage;
@@ -94,7 +94,7 @@ use crate::object_path::ObjectPathBuf;
 use crate::reader::File;
 use crate::source::BytesSource;
 use crate::source::OpenedSource;
-use crate::source::OriginalSource;
+use crate::source::OriginalSource as _;
 use crate::type_builders::ObjectRefTarget;
 use crate::writer::FileBuilder;
 

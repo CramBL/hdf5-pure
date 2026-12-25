@@ -24,7 +24,7 @@ use hdf5_pure_format::__private::BTREE_V2_HUGE_OBJECT_DIRECT;
 use hdf5_pure_format::__private::BTreeV2Header;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::FractalHeapHeader;
-use libhdf5::ObjectReference;
+use libhdf5::ObjectReference as _;
 use libhdf5::ObjectReference1;
 use libhdf5::ReferencedObject;
 use libhdf5::plist::file_create::Sizeof;

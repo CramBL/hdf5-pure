@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use hdf5_pure::{Error, File, FormatError, MessageType};
-use hdf5_pure_core::__private::BaseAddressExt;
+use hdf5_pure_core::__private::BaseAddressExt as _;
 use hdf5_pure_format::__private;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::FormatWidths;

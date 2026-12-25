@@ -4,7 +4,7 @@ use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::write;
-use hdf5_pure_format::__private::{Encode, FormatWidths, FreeSection};
+use hdf5_pure_format::__private::{Encode as _, FormatWidths, FreeSection};
 use hdf5_pure_space::__private::Extent;
 use hdf5_pure_space::__private::FreeClass;
 use hdf5_pure_space::__private::ManagerKind;

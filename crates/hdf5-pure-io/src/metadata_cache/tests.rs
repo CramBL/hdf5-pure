@@ -10,7 +10,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 use std::io::Cursor;
 
 use hdf5_pure_core::__private::{
-    FileRange, FileRegion, MetadataBytesExt, MetadataCacheStatsFields, ReadAt,
+    FileRange, FileRegion, MetadataBytesExt as _, MetadataCacheStatsFields, ReadAt as _,
 };
 use hdf5_pure_core::{
     BaseAddress, FormatError, MetadataBytes, MetadataCacheConfig, MetadataCacheStats,
