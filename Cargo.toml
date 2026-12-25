@@ -106,9 +106,10 @@ unused_lifetimes = "warn"
 unused_qualifications = "warn"
 variant_size_differences = "warn"
 
-# Allowed today and to be turned on.
-# TODO: public items.
+# Most sites are fields, variants and getters that their names describe.
 missing_docs = "allow"
+
+# Allowed today and to be turned on.
 # TODO: each site carries an `expect` with the reason.
 unsafe_code = "allow"
 
@@ -255,6 +256,18 @@ approx_constant = "allow"
 # or a field added to one is a compile error in the workspace's own tests.
 exhaustive_enums = "allow"
 exhaustive_structs = "allow"
+# Most sites are counters and known sizes.
+arithmetic_side_effects = "allow"
+# The `cast_*` lints below cover the casts that can lose a value.
+as_conversions = "allow"
+# Most sites are `assert_eq!` in tests, which prints both values.
+missing_assert_message = "allow"
+# It reports nearly every getter, and `return_self_not_must_use` covers the builders.
+must_use_candidate = "allow"
+# Most sites reuse a name for the next step of a test or for a closure parameter.
+shadow_unrelated = "allow"
+# Most sites are tests that build and check a file step by step.
+too_many_lines = "allow"
 
 # Allowed today and to be turned on.
 # Panics and error handling.
@@ -269,8 +282,6 @@ panic = "allow"
 
 # Casts. A widening is `From`, a narrowing is `TryFrom`, and `as` is left for
 # the cast whose loss is the point, marked as such.
-# TODO
-as_conversions = "allow"
 # TODO: more sites on a 32-bit host, which `just portability::cast-gate` denies.
 cast_possible_truncation = "allow"
 # TODO
@@ -279,14 +290,6 @@ cast_possible_wrap = "allow"
 cast_sign_loss = "allow"
 # TODO
 cast_precision_loss = "allow"
-# TODO: most sites are loop counters. Turned on per file in the
-# byte-level parsers, where every operand comes off the disk, with
-# `#![warn(clippy::arithmetic_side_effects)]`.
-arithmetic_side_effects = "allow"
-
-# API shape.
-# TODO: a dropped handle or shape is a bug.
-must_use_candidate = "allow"
 
 # Report direct assertions on `Result` states.
 assertions_on_result_states = "warn"
@@ -296,16 +299,6 @@ ignore_without_reason = "warn"
 items_after_test_module = "warn"
 # Panic tests identify the expected panic message.
 should_panic_without_expect = "warn"
-
-# Tests.
-# TODO: assertions without a message.
-missing_assert_message = "allow"
-
-# Expressions.
-# TODO: functions over 100 lines.
-too_many_lines = "allow"
-# TODO
-shadow_unrelated = "allow"
 
 [workspace.lints.rustdoc]
 missing_crate_level_docs = "deny"
