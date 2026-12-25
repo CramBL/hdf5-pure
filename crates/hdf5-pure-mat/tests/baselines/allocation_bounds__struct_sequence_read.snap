@@ -1,0 +1,16 @@
+---
+source: crates/hdf5-pure-mat/tests/allocation_bounds.rs
+expression: read_report
+---
+Read a sequence of structs of 3 fields from a `.mat` file in memory
+
+structs
+          64  total
+
+allocations
+      19,930  total
+
+bytes
+   2,171,991  total
+     114,674  peak
+       5,750  retained

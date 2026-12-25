@@ -1,0 +1,17 @@
+---
+source: crates/hdf5-pure-mat/tests/allocation_bounds.rs
+expression: report
+---
+Read a matrix of complex f64 from a `.mat` file in memory
+
+elements
+       8,192  total
+         128  per row
+
+allocations
+      16,473  total
+
+bytes
+     731,445  total
+     530,451  peak
+     131,072  retained

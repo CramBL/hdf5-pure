@@ -106,10 +106,9 @@ jobs:
           MIRI_IMAGE: ${{ steps.image.outputs.image }}
         run: bash scripts/ci/run-miri.sh just soundness::miri
 
-  # The exact allocation figures under `tests/baselines/`. One host and one
-  # feature set, because an exact count is a property of both; the scaling
-  # rules run everywhere in the `test` matrix. The figures are tied to the
-  # toolchain, which `rust-toolchain.toml` pins.
+  # The exact allocation figures under each `tests/baselines/`. One host and one
+  # feature set per test binary, because an exact count is a property of both. The
+  # figures are tied to the toolchain, which `rust-toolchain.toml` pins.
   heap-baseline:
     name: heap baseline / ubuntu x86_64
     runs-on: ubuntu-latest

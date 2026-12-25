@@ -1,0 +1,17 @@
+---
+source: crates/hdf5-pure-mat/tests/allocation_bounds.rs
+expression: report
+---
+Read a matrix of f64 into nested vectors from a `.mat` file in memory
+
+elements
+      16,384  total
+         128  per row
+
+allocations
+         333  total
+
+bytes
+   8,991,177  total
+     399,067  peak
+     134,144  retained

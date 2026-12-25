@@ -1,0 +1,16 @@
+---
+source: crates/hdf5-pure-mat/tests/allocation_bounds.rs
+expression: write_report
+---
+Write a vector of f64 to a `.mat` file in memory
+
+elements
+      16,384  total
+
+allocations
+          53  total
+
+bytes
+     404,731  total
+     268,825  peak
+     133,680  retained
