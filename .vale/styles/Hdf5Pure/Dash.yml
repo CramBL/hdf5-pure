@@ -6,7 +6,7 @@ message: "Dash '%s': split independent clauses into sentences. Use an en dash on
 level: error
 nonword: true
 tokens:
-  - '[—═]'
+  - '[─═]'
   - '—'
   # Flags an en dash ONLY if it touches a space/punctuation
   - '(?<!\w)–|–(?!\w)'
