@@ -20,23 +20,25 @@ ends. The retained containers cover optional-filter fallback, a shuffle/LZF
 pipeline, and a dataset with a partial edge chunk.
 
 Regenerate these retained vectors on a little-endian host. The arrays use
-native byte order, and the Rust consumers decode multibyte raw values as
+native byte order, and the Rust consumers decode multi-byte raw values as
 little-endian.
 
 `src/filters/tests/lzf_reference.rs` checks extracted streams against the raw bytes and
 writer pipeline parameters against the manifest. When h5py skips its optional
 LZF filter, the extracted chunk contains raw bytes and the manifest records
-its filter mask. Chained and multichunk reference files are read through the
+its filter mask. Chained and multi-chunk reference files are read through the
 complete HDF5 reader in `tests/main/lzf_roundtrip.rs`.
 
 The native tests in `crates/crosscheck/tests/main/lzf.rs` read fresh pure writer
 output and exercise native rewrites with optional-filter fallback. This
 generator produces independent decoder evidence without a pure writer file.
 
-Run from the repo root with uv (resolves the pins above automatically):
+Run from the repository root with uv (resolves the pins above automatically):
+
     uv run tests/data/h5py/lzf/regen.py
 
-Or in a venv pinned from the sibling requirements file:
+Or in a virtual environment pinned from the sibling requirements file:
+
     python -m venv tests/data/h5py/lzf/.venv
     tests/data/h5py/lzf/.venv/bin/pip install -r tests/data/h5py/lzf/requirements.txt
     tests/data/h5py/lzf/.venv/bin/python tests/data/h5py/lzf/regen.py

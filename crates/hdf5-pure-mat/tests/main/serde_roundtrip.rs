@@ -1772,8 +1772,8 @@ fn vec_of_unit_enums_roundtrips() {
 // ---------------------------------------------------------------------------
 
 /// `to_bytes` and `to_bytes_with_options(&Options::default())` run through
-/// *different emitters* — `ser::emit` and `ser::emit_with_builder` — and each
-/// carries its own copy of every file-level setting. So a new default applied to
+/// different emitters, `ser::emit` and `ser::emit_with_builder`, and each has
+/// its own copy of every file-level setting. So a new default applied to
 /// one silently leaves the other behind, which is what happened when the HDF5
 /// 1.8 format became the MAT default: `to_file` kept writing a version 3
 /// superblock, and `to_file` is the entry point a `.mat` file is usually
