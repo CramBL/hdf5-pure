@@ -94,6 +94,10 @@ impl ScalarNum {
             | Self::U32(_)
             | Self::U64(_) => {
                 let integer = self.to_integer::<i128>()?;
+                #[expect(
+                    clippy::cast_precision_loss,
+                    reason = "the round-trip check below rejects any integer that loses precision in f64"
+                )]
                 let nearest = integer as f64;
                 (i128::from_whole_f64(nearest) == Some(integer)).then_some(nearest)
             }
@@ -148,8 +152,9 @@ macro_rules! impl_integer {
         #[expect(
             clippy::cast_lossless,
             clippy::cast_possible_truncation,
+            clippy::cast_precision_loss,
             clippy::cast_sign_loss,
-            reason = "`x < above_max` excludes values cut to `MAX`, and `integer as f64 == x` all others that the cast changes"
+            reason = "`x < above_max` excludes values cut to `MAX`, and `integer as f64 == x` rejects any value that the cast changes"
         )]
         const _: () = {
             $(

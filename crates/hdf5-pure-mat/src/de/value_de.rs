@@ -583,10 +583,18 @@ fn to_f64(v: MatValue, expected: &'static str) -> Result<f64, MatError> {
     match v {
         MatValue::Scalar(ScalarNum::F64(x)) => Ok(x),
         MatValue::Scalar(ScalarNum::F32(x)) => Ok(f64::from(x)),
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "a caller that requests floating-point deserialization accepts f64 precision"
+        )]
         MatValue::Scalar(ScalarNum::I64(x)) => Ok(x as f64),
         MatValue::Scalar(ScalarNum::I32(x)) => Ok(f64::from(x)),
         MatValue::Scalar(ScalarNum::I16(x)) => Ok(f64::from(x)),
         MatValue::Scalar(ScalarNum::I8(x)) => Ok(f64::from(x)),
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "a caller that requests floating-point deserialization accepts f64 precision"
+        )]
         MatValue::Scalar(ScalarNum::U64(x)) => Ok(x as f64),
         MatValue::Scalar(ScalarNum::U32(x)) => Ok(f64::from(x)),
         MatValue::Scalar(ScalarNum::U16(x)) => Ok(f64::from(x)),
