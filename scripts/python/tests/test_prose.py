@@ -5,7 +5,7 @@ are captured replies.
 """
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import pytest
@@ -211,6 +211,25 @@ def test_ensure_synced_exits_when_the_sync_fails(tmp_path: Path) -> None:
         prose._ensure_synced(_shell_engine("exit 2"), tmp_path)
 
     assert str(raised.value) == "error: vale could not sync the packages .vale.ini pins"
+
+
+@pytest.mark.parametrize(
+    "lint",
+    [
+        lambda engine, root: prose._lint_whole_files(engine, root, ["README.md"]),
+        lambda engine, root: prose._lint_comments(engine, root, "justfile"),
+        lambda engine, root: prose._lint_commit(engine, root, prose.Commit("8250d2ea", "Root\n")),
+    ],
+    ids=["whole_files", "comments", "commit"],
+)
+def test_lint_runs_vale_with_no_skip(
+    tmp_path: Path, lint: Callable[[prose.Engine, Path], list[prose.Alert]]
+) -> None:
+    (tmp_path / "justfile").write_text(_JUST_SOURCE)
+
+    lint(_shell_engine('echo "$@" > arguments; echo "{}"'), tmp_path)
+
+    assert "--no-skip" in (tmp_path / "arguments").read_text().split()
 
 
 def test_summary_counts_what_the_run_covered_and_found() -> None:

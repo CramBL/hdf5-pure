@@ -25,6 +25,9 @@ from hdf5_pure_scripts import REPRODUCIBLE_DIFF, repo_root
 PINNED_VERSION = "3.33.1"
 _IMAGE = "docker.io/jdkato/vale:v" + PINNED_VERSION
 
+# Without `--no-skip`, vale exits 0 when it skips a rule or does not find a grammar.
+_LINT_FLAGS = ("--no-skip", "--no-exit", "--output=JSON")
+
 # A long file list goes in batches: an argument list is bounded by the OS.
 _BATCH = 200
 
@@ -205,13 +208,13 @@ def _lint_whole_files(engine: Engine, root: Path, paths: Sequence[str]) -> list[
     found: list[Alert] = []
     for start in range(0, len(paths), _BATCH):
         batch = paths[start : start + _BATCH]
-        found.extend(parse_alerts(_run_vale(engine, root, ["--no-exit", "--output=JSON", *batch])))
+        found.extend(parse_alerts(_run_vale(engine, root, [*_LINT_FLAGS, *batch])))
     return found
 
 
 def _lint_comments(engine: Engine, root: Path, path: str) -> list[Alert]:
     text = comment_text((root / path).read_text(errors="replace"))
-    output = _run_vale(engine, root, ["--no-exit", "--output=JSON", "--ext=.md"], stdin=text)
+    output = _run_vale(engine, root, [*_LINT_FLAGS, "--ext=.md"], stdin=text)
     return parse_alerts(output, where=path)
 
 
@@ -300,7 +303,7 @@ def _lint_commit(engine: Engine, root: Path, commit: Commit) -> list[Alert]:
     message = commit.message_to_lint()
     if not message.strip():
         return []
-    output = _run_vale(engine, root, ["--no-exit", "--output=JSON", "--ext=.commit"], stdin=message)
+    output = _run_vale(engine, root, [*_LINT_FLAGS, "--ext=.commit"], stdin=message)
     return parse_alerts(output, where=commit.hash, commit=True)
 
 
