@@ -1023,9 +1023,8 @@ fn in_place_creation_rejects_provider_sources(
         builder,
         LinkName::new("provider").unwrap().into(),
     );
-    let error = match result {
-        Err(error) => error,
-        Ok(_) => panic!("expected an unsupported provider source"),
+    let Err(error) = result else {
+        panic!("expected an unsupported provider source");
     };
     let Error::EditUnsupported(reason) = error else {
         panic!("expected an unsupported provider source, got {error:?}");
@@ -1046,9 +1045,8 @@ fn in_place_creation_preserves_the_missing_data_cause() {
         builder,
         LinkName::new("missing").unwrap().into(),
     );
-    let error = match result {
-        Err(error) => error,
-        Ok(_) => panic!("expected a missing data error"),
+    let Err(error) = result else {
+        panic!("expected a missing data error");
     };
     let Error::Format(error) = error else {
         panic!("expected a format error, got {error:?}");

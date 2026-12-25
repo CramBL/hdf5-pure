@@ -77,9 +77,8 @@ fn unallocated_finite_chunks_are_bounded_before_materialization(
         );
         assert_eq!(state.index.current_dim(), 0);
     } else {
-        let error = match result {
-            Ok(_) => panic!("an oversized finite chunk is accepted"),
-            Err(error) => error,
+        let Err(error) = result else {
+            panic!("an oversized finite chunk is accepted");
         };
         let expected = if supported {
             FormatError::ValueTooLargeForPlatform {
@@ -269,7 +268,7 @@ fn single_chunk_filtered_lengths_fail_before_payload_allocation() {
     };
     let before = store.data.clone();
     store.reset_counters();
-    let error = match index.plan(
+    let Err(error) = index.plan(
         &store,
         &state.datatype,
         &state.spatial,
@@ -278,9 +277,8 @@ fn single_chunk_filtered_lengths_fail_before_payload_allocation() {
         &bytes[20_000..],
         NonZeroU64::new(3).unwrap(),
         state.fill.pattern(state.element_size),
-    ) {
-        Ok(_) => panic!("encoded length exceeds its field"),
-        Err(error) => error,
+    ) else {
+        panic!("encoded length exceeds its field");
     };
     let Error::Format(FormatError::LengthTooLarge {
         length,
@@ -338,9 +336,8 @@ fn single_chunk_barrier_failures_keep_unconfirmed_extents_unavailable(
     assert_eq!(error.kind(), std::io::ErrorKind::Other);
     assert_eq!(error.to_string(), "injected synchronization failure");
     assert_eq!(store.retired.len(), retired);
-    let error = match store.allocate(&[0; 16], AllocationClass::Raw) {
-        Ok(_) => panic!("uncertain allocation succeeds"),
-        Err(error) => error,
+    let Err(error) = store.allocate(&[0; 16], AllocationClass::Raw) else {
+        panic!("uncertain allocation succeeds");
     };
     assert!(
         matches!(error, Error::AllocationPublicationUncertain),
@@ -404,9 +401,8 @@ fn single_chunk_storage_overlapping_its_header_is_rejected() {
         usize::try_from(message.chunk_start).unwrap(),
         usize::try_from(message.chunk_msg_end - message.chunk_start + EA_CHECKSUM_SIZE).unwrap(),
     );
-    let error = match edit::locate_dataset_state(&store, address) {
-        Ok(_) => panic!("header storage is accepted as a chunk"),
-        Err(error) => error,
+    let Err(error) = edit::locate_dataset_state(&store, address) else {
+        panic!("header storage is accepted as a chunk");
     };
     assert!(
         matches!(&error,Error::AppendUnsupported(reason) if *reason=="chunk storage overlaps its dataset's object header"),
@@ -576,9 +572,8 @@ fn finite_index_rejects_zero_or_invalid_reference_count_headers(
 
     let store = WindowProbeStore::open(before.clone());
     let address = dataset_address(&store);
-    let locate_error = match edit::locate_dataset_state(&store, address) {
-        Ok(_) => panic!("expected reference-count rejection"),
-        Err(error) => error,
+    let Err(locate_error) = edit::locate_dataset_state(&store, address) else {
+        panic!("expected reference-count rejection");
     };
     assert!(
         matches!(locate_error, Error::AppendUnsupported(reason) if reason == expected_reason),
@@ -666,9 +661,8 @@ fn finite_index_rejects_overlapping_object_header_continuation_chunks(
 
     let store = WindowProbeStore::open(before.clone());
     let address = dataset_address(&store);
-    let locate_error = match edit::locate_dataset_state(&store, address) {
-        Ok(_) => panic!("overlapping object header chunks were accepted"),
-        Err(error) => error,
+    let Err(locate_error) = edit::locate_dataset_state(&store, address) else {
+        panic!("overlapping object header chunks were accepted");
     };
     let Error::InvalidSpaceOwnershipExtent {
         address: locate_address,

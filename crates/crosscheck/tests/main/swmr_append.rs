@@ -180,9 +180,8 @@ fn rejects_and_preserves_non_latest_format_file() {
         "test precondition: expected a v0/v1 superblock, got version {version}"
     );
 
-    let err = match File::open_swmr_writer(&path) {
-        Ok(_) => panic!("expected open() to reject a v0/v1 superblock file"),
-        Err(e) => e,
+    let Err(err) = File::open_swmr_writer(&path) else {
+        panic!("expected open() to reject a v0/v1 superblock file");
     };
     assertion::swmr_append_unsupported(
         err,

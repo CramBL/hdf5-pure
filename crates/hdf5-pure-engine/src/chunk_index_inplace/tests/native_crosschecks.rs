@@ -496,7 +496,7 @@ fn fixed_array_appends_preserve_native_values_pages_and_widths(
         panic!("expected a Fixed Array index")
     };
     let before = store.data.clone();
-    let error = match index.plan(
+    let Err(error) = index.plan(
         &store,
         &state.datatype,
         &state.spatial,
@@ -505,9 +505,8 @@ fn fixed_array_appends_preserve_native_values_pages_and_widths(
         &i32_bytes(&[i32::try_from(maximum).unwrap()]),
         NonZeroU64::new(1).unwrap(),
         state.fill.pattern(state.element_size),
-    ) {
-        Ok(_) => panic!("a Fixed Array grows beyond its maximum"),
-        Err(error) => error,
+    ) else {
+        panic!("a Fixed Array grows beyond its maximum");
     };
     assert!(
         matches!(
@@ -824,7 +823,7 @@ fn single_chunk_appends_preserve_native_values_and_widths(
     let AppendIndex::Single(index) = &state.index else {
         panic!("expected a Single Chunk index")
     };
-    let error = match index.plan(
+    let Err(error) = index.plan(
         &store,
         &state.datatype,
         &state.spatial,
@@ -833,9 +832,8 @@ fn single_chunk_appends_preserve_native_values_and_widths(
         &i32_bytes(&[4]),
         NonZeroU64::new(1).unwrap(),
         state.fill.pattern(state.element_size),
-    ) {
-        Ok(_) => panic!("append exceeds its finite maximum"),
-        Err(error) => error,
+    ) else {
+        panic!("append exceeds its finite maximum");
     };
     assert!(
         matches!(&error,Error::AppendUnsupported(reason) if *reason=="append exceeds the dataset's maximum first dimension"),

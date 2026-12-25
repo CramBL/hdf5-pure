@@ -985,14 +985,13 @@ fn finite_chunk_overlapping_v1_persisting_superblock_extension_is_rejected(
     let before = bytes;
     std::fs::write(&path, &before).unwrap();
 
-    let strict_error = match WriteEngine::open_rw(
+    let Err(strict_error) = WriteEngine::open_rw(
         &path,
         MetadataCacheConfig::disabled(),
         FileLocking::Enabled,
         PersistedFreeSpacePolicy::Strict,
-    ) {
-        Ok(_) => panic!("strict open accepted a v1 superblock extension"),
-        Err(error) => error,
+    ) else {
+        panic!("strict open accepted a v1 superblock extension");
     };
     let Error::EditUnsupported(reason) = strict_error else {
         panic!("expected EditUnsupported, got {strict_error:?}");

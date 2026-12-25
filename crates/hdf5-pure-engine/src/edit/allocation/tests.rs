@@ -89,9 +89,8 @@ fn allocation_permission_is_bound_to_its_session_and_publication(#[case] unrelat
     let next = source
         .provision(FileRange::new(PhysicalAddress::new(96), 16).unwrap())
         .unwrap();
-    let error = match confirmed.confirm(next) {
-        Ok(_) => panic!("expected a mismatched allocation publication"),
-        Err(error) => error,
+    let Err(error) = confirmed.confirm(next) else {
+        panic!("expected a mismatched allocation publication");
     };
     let Error::Format(FormatError::Internal(reason)) = error else {
         panic!("expected an allocation publication mismatch, got {error:?}");
@@ -121,9 +120,8 @@ fn an_empty_publication_cannot_authorize_a_later_allocation() {
     let allocation = publication
         .provision(FileRange::new(PhysicalAddress::new(64), 16).unwrap())
         .unwrap();
-    let error = match empty.confirm(allocation) {
-        Ok(_) => panic!("expected a mismatched allocation publication"),
-        Err(error) => error,
+    let Err(error) = empty.confirm(allocation) else {
+        panic!("expected a mismatched allocation publication");
     };
     let Error::Format(FormatError::Internal(reason)) = error else {
         panic!("expected an allocation publication mismatch, got {error:?}");
@@ -154,9 +152,8 @@ fn later_batch_confirmation_rejects_canceled_allocations(#[case] attempted: bool
         panic!("expected a replacement publication attempt");
     };
     let publication = state.complete(attempt).unwrap();
-    let error = match publication.confirm(discarded) {
-        Ok(_) => panic!("a canceled allocation was confirmed"),
-        Err(error) => error,
+    let Err(error) = publication.confirm(discarded) else {
+        panic!("a canceled allocation was confirmed");
     };
     let Error::Format(FormatError::Internal(reason)) = error else {
         panic!("expected an allocation generation mismatch, got {error:?}");

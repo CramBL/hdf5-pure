@@ -262,9 +262,8 @@ fn fixed_array_barrier_failures_preserve_live_allocations(#[case] barrier: usize
     assert_eq!(error.kind(), ErrorKind::Other);
     assert_eq!(error.to_string(), "injected synchronization failure");
     assert_eq!(store.retired.len(), usize::from(barrier == 4));
-    let error = match store.allocate(&[0], AllocationClass::Raw) {
-        Ok(_) => panic!("uncertain storage accepts an allocation"),
-        Err(error) => error,
+    let Err(error) = store.allocate(&[0], AllocationClass::Raw) else {
+        panic!("uncertain storage accepts an allocation");
     };
     assert!(
         matches!(error, Error::AllocationPublicationUncertain),
@@ -773,9 +772,8 @@ fn fixed_array_rejects_index_overlapping_header_or_self(#[case] overlap: IndexOv
     let before = image.build();
 
     let store = WindowProbeStore::open(before.clone());
-    let error = match edit::locate_dataset_state(&store, dataset_address(&store)) {
-        Ok(_) => panic!("overlapping Fixed Array metadata was accepted"),
-        Err(error) => error,
+    let Err(error) = edit::locate_dataset_state(&store, dataset_address(&store)) else {
+        panic!("overlapping Fixed Array metadata was accepted");
     };
     let expected = match overlap {
         IndexOverlap::HeaderInObject => "fixed-array header overlaps its dataset's object header",
@@ -1053,7 +1051,7 @@ fn fixed_array_filtered_lengths_fail_before_allocating_payloads() {
     };
     let before = store.data.clone();
     store.reset_counters();
-    let error = match index.plan(
+    let Err(error) = index.plan(
         &store,
         &state.datatype,
         &state.spatial,
@@ -1062,9 +1060,8 @@ fn fixed_array_filtered_lengths_fail_before_allocating_payloads() {
         &bytes[20_000..],
         NonZeroU64::new(3).unwrap(),
         state.fill.pattern(state.element_size),
-    ) {
-        Ok(_) => panic!("an encoded chunk exceeds its field"),
-        Err(error) => error,
+    ) else {
+        panic!("an encoded chunk exceeds its field");
     };
     let Error::Format(FormatError::LengthTooLarge {
         length,

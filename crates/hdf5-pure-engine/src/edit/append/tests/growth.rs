@@ -128,12 +128,11 @@ fn failed_metadata_growth_restores_the_prior_tail_and_bytes(
         .read_exact_at(0, usize::try_from(length).unwrap())
         .unwrap();
     disk_log::fail_write_after(writes, prefix);
-    let error = match engine
+    let Err(error) = engine
         .store()
         .allocate(&[31; 64], AllocationClass::Metadata)
-    {
-        Ok(_) => panic!("expected metadata write error"),
-        Err(error) => error,
+    else {
+        panic!("expected metadata write error");
     };
     let Error::Io(error) = error else {
         panic!("expected I/O error, got {error:?}");
@@ -159,12 +158,11 @@ fn uncertain_publication_rejects_metadata_growth_before_io() {
     let length = engine.image.len();
     engine.make_allocation_uncertain();
     disk_log::start();
-    let error = match engine
+    let Err(error) = engine
         .store()
         .allocate(&[31; 64], AllocationClass::Metadata)
-    {
-        Ok(_) => panic!("expected uncertain publication"),
-        Err(error) => error,
+    else {
+        panic!("expected uncertain publication");
     };
     let operations = disk_log::finish().operations;
     assert!(

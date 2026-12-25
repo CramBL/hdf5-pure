@@ -145,9 +145,8 @@ fn uncertain_ownership_prevents_later_allocation_and_reference_writes(#[case] fa
     let mut engine = open(&path, SyncPolicy::Always, failure, &events);
     let mut store = engine.store();
     store.allocate(&[7; 128], AllocationClass::Raw).unwrap();
-    let error = match store.publish_allocations() {
-        Ok(_) => panic!("expected an injected publication failure: {failure:?}"),
-        Err(error) => error,
+    let Err(error) = store.publish_allocations() else {
+        panic!("expected an injected publication failure: {failure:?}");
     };
     let Error::Io(error) = error else {
         panic!("expected the injected storage error for {failure:?}, got {error:?}");
@@ -181,9 +180,8 @@ fn an_uncertain_preallocation_drain_prevents_further_writes() {
     let events = Arc::new(Mutex::new(Vec::new()));
     let mut engine = open(&path, SyncPolicy::Always, Failure::AllocationDrain, &events);
     let mut store = engine.store();
-    let error = match store.allocate(&[7; 128], AllocationClass::Raw) {
-        Ok(_) => panic!("allocation proceeded after a failed prior-publication drain"),
-        Err(error) => error,
+    let Err(error) = store.allocate(&[7; 128], AllocationClass::Raw) else {
+        panic!("allocation proceeded after a failed prior-publication drain");
     };
     let Error::Io(error) = error else {
         panic!("expected injected drain failure, got {error:?}");

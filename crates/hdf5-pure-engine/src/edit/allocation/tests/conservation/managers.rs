@@ -88,12 +88,11 @@ fn strict_open_preserves_bytes_after_manager_rejection(
     let (damaged, expected) = self::damage(&original, damage);
     fs::write(&path, &damaged).unwrap();
     disk_log::start();
-    let error = match File::open_rw_with_options(
+    let Err(error) = File::open_rw_with_options(
         &path,
         options().with_persisted_free_space_policy(PersistedFreeSpacePolicy::Strict),
-    ) {
-        Ok(_) => panic!("a malformed manager was accepted"),
-        Err(error) => error,
+    ) else {
+        panic!("a malformed manager was accepted");
     };
     let recording = disk_log::finish();
     let Error::PersistedFreeSpace {

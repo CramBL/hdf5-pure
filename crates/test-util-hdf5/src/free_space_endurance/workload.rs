@@ -237,9 +237,8 @@ impl<'a> Context<'a> {
         }
         for sequence in 0..self.iteration {
             let path = GroupSpec::new(sequence).path();
-            let error = match self.file.group(&path) {
-                Ok(_) => panic!("deleted group {path:?} must be absent; {self}"),
-                Err(error) => error,
+            let Err(error) = self.file.group(&path) else {
+                panic!("deleted group {path:?} must be absent; {self}");
             };
             let Error::Format(FormatError::PathNotFound(missing)) = &error else {
                 panic!("expected PathNotFound, got {error:?}; {self}");

@@ -72,12 +72,11 @@ fn filtered_lossy_tails_reject_growth(
     {
         let file = File::open_rw(&path).unwrap();
         let err = append.write(&file, &[1.0]).unwrap_err();
-        let reason = match (&err, append) {
-            (Error::AppendUnsupported(reason), Append::Staged)
-            | (Error::AppendInPlaceUnsupported(reason), Append::Buffered | Append::Immediate) => {
-                reason
-            }
-            _ => panic!("expected the lossy tail rejection, got {err:?}"),
+        let ((Error::AppendUnsupported(reason), Append::Staged)
+        | (Error::AppendInPlaceUnsupported(reason), Append::Buffered | Append::Immediate)) =
+            (&err, append)
+        else {
+            panic!("expected the lossy tail rejection, got {err:?}");
         };
         let expected_reason = match append {
             Append::Buffered => {

@@ -212,6 +212,7 @@ literal_string_with_formatting_args = "warn"
 manual_assert = "warn"
 manual_clamp = "warn"
 manual_is_multiple_of = "warn"
+manual_let_else = "warn"
 manual_ok_or = "warn"
 manual_string_new = "warn"
 map_flatten = "warn"
@@ -310,8 +311,6 @@ missing_assert_message = "allow"
 # Expressions.
 # TODO: functions over 100 lines.
 too_many_lines = "allow"
-# TODO
-manual_let_else = "allow"
 # TODO
 match_same_arms = "allow"
 # TODO: a variant added to a format enum is then a compile

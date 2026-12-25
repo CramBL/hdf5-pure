@@ -233,7 +233,7 @@ fn persistent_stream_failures_restore_prior_root_allocator_and_eof(
     let mut engine = edit_test_util::open_engine(&path);
     let before = engine.disk_bytes().unwrap();
     let free = engine.space.reusable_sections().collect::<Vec<_>>();
-    let error = match engine.store().allocate_emitted(
+    let Err(error) = engine.store().allocate_emitted(
         NonZeroByteLength::new(128).unwrap(),
         AllocationClass::Metadata,
         |_, write| {
@@ -246,9 +246,8 @@ fn persistent_stream_failures_restore_prior_root_allocator_and_eof(
             }
             .into())
         },
-    ) {
-        Ok(_) => panic!("producer failure returns an allocation"),
-        Err(error) => error,
+    ) else {
+        panic!("producer failure returns an allocation");
     };
     assert!(
         matches!(
@@ -314,7 +313,7 @@ fn nonpersistent_stream_failures_block_dependent_publication(#[case] strategy: F
         .set_write_buffering(WriteBuffering::Unbuffered)
         .unwrap();
     let prior = engine.disk_bytes().unwrap();
-    let error = match engine.store().allocate_emitted(
+    let Err(error) = engine.store().allocate_emitted(
         NonZeroByteLength::new(16).unwrap(),
         AllocationClass::Metadata,
         |_, write| {
@@ -325,9 +324,8 @@ fn nonpersistent_stream_failures_block_dependent_publication(#[case] strategy: F
             }
             .into())
         },
-    ) {
-        Ok(_) => panic!("producer failure returns an allocation"),
-        Err(error) => error,
+    ) else {
+        panic!("producer failure returns an allocation");
     };
     assert!(
         matches!(
@@ -340,21 +338,19 @@ fn nonpersistent_stream_failures_block_dependent_publication(#[case] strategy: F
         "{error:?}"
     );
     let mut store = engine.store();
-    let error = match store.allocate_emitted(
+    let Err(error) = store.allocate_emitted(
         NonZeroByteLength::new(16).unwrap(),
         AllocationClass::Metadata,
         |_, _| panic!("uncertain allocation invokes a producer"),
-    ) {
-        Ok(_) => panic!("uncertain state returns another allocation"),
-        Err(error) => error,
+    ) else {
+        panic!("uncertain state returns another allocation");
     };
     assert!(
         matches!(error, Error::AllocationPublicationUncertain),
         "{error:?}"
     );
-    let error = match store.publish_allocations() {
-        Ok(_) => panic!("uncertain allocation publishes ownership"),
-        Err(error) => error,
+    let Err(error) = store.publish_allocations() else {
+        panic!("uncertain allocation publishes ownership");
     };
     assert!(
         matches!(error, Error::AllocationPublicationUncertain),
