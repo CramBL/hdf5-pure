@@ -93,12 +93,13 @@ impl ResolvedZfpSettings {
                 },
             ));
         }
-        let block_values = BLOCK_SIZE.pow(dims.rank());
+        let block_values = BLOCK_SIDE.pow(dims.rank());
         #[expect(
             clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
             reason = "the finite positive rate is at most 64 and a block contains at most 256 scalars"
         )]
-        let budget = (rate.get() * block_values as f64) as u16;
+        let budget = (rate.get() * f64::from(block_values)) as u16;
         let maxbits = NonZeroU16::new(budget).ok_or(Error::ZfpConfiguration(
             FormatError::InvalidZfpBitBudget {
                 rate_bits: rate.get().to_bits(),
@@ -257,6 +258,7 @@ impl ResolvedZfpSettings {
 
 /// Number of values per ZFP block (1D).
 const BLOCK_SIZE: usize = 4;
+const BLOCK_SIDE: u32 = 4;
 
 /// Exponent bits in the block-float header, per scalar type.
 const EBITS_F32: u32 = 8;
@@ -581,13 +583,9 @@ fn fwd_cast_f32(vals: &[f32; BLOCK_SIZE]) -> (u64, [i32; BLOCK_SIZE]) {
 /// N-D variant: fills `coeffs` in-place and returns `emax_biased`.
 fn fwd_cast_f32_slice(vals: &[f32], coeffs: &mut [i32]) -> u64 {
     debug_assert_eq!(vals.len(), coeffs.len());
-    let mut ieee_max: i32 = 0;
+    let mut ieee_max: u8 = 0;
     for &v in vals {
-        #[expect(
-            clippy::cast_possible_wrap,
-            reason = "8-bit IEEE-754 f32 exponent field (0..=255) cast to i32 never wraps"
-        )]
-        let e = ((v.to_bits() >> 23) & 0xFF) as i32;
+        let e = ((v.to_bits() >> 23) & 0xFF) as u8;
         if e > ieee_max {
             ieee_max = e;
         }
@@ -598,8 +596,8 @@ fn fwd_cast_f32_slice(vals: &[f32], coeffs: &mut [i32]) -> u64 {
         }
         return 0;
     }
-    let emax_biased = (ieee_max + 1) as u64;
-    let scale_exp = 30 + EBIAS_F32 - 1 - ieee_max;
+    let emax_biased = u64::from(ieee_max) + 1;
+    let scale_exp = 30 + EBIAS_F32 - 1 - i32::from(ieee_max);
     let scale = pow2_f64(scale_exp);
     for i in 0..vals.len() {
         #[expect(
@@ -667,9 +665,9 @@ fn fwd_cast_f64(vals: &[f64; BLOCK_SIZE]) -> (u64, [i64; BLOCK_SIZE]) {
 
 fn fwd_cast_f64_slice(vals: &[f64], coeffs: &mut [i64]) -> u64 {
     debug_assert_eq!(vals.len(), coeffs.len());
-    let mut ieee_max: i32 = 0;
+    let mut ieee_max: u16 = 0;
     for &v in vals {
-        let e = ((v.to_bits() >> 52) & 0x7FF) as i32;
+        let e = ((v.to_bits() >> 52) & 0x7FF) as u16;
         if e > ieee_max {
             ieee_max = e;
         }
@@ -680,8 +678,8 @@ fn fwd_cast_f64_slice(vals: &[f64], coeffs: &mut [i64]) -> u64 {
         }
         return 0;
     }
-    let emax_biased = (ieee_max + 1) as u64;
-    let scale = pow2_f64_wide(1084 - ieee_max);
+    let emax_biased = u64::from(ieee_max) + 1;
+    let scale = pow2_f64_wide(1084 - i32::from(ieee_max));
     for i in 0..vals.len() {
         #[expect(
             clippy::cast_possible_truncation,
@@ -719,7 +717,13 @@ fn inv_cast_f64_slice(emax_biased: u64, coeffs: &[i64], out: &mut [f64]) {
         if c == 0 {
             continue;
         }
-        out[i] = (c as f64) * scale;
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "inverse ZFP dequantization converts the 64-bit integer coefficient to f64"
+        )]
+        {
+            out[i] = (c as f64) * scale;
+        }
     }
 }
 
@@ -756,7 +760,7 @@ fn pow2_f64(exp: i32) -> f64 {
         (-1022..=1023).contains(&exp),
         "pow2_f64 out of normal range"
     );
-    let biased = (exp + 1023) as u64;
+    let biased = u64::from(exp.abs_diff(-1023));
     f64::from_bits(biased << 52)
 }
 
@@ -1063,27 +1067,19 @@ const PERM_4: [u8; 256] = [
 
 #[inline]
 fn int2uint_i32(x: i32) -> u32 {
-    ((x as u32).wrapping_add(NBMASK_U32)) ^ NBMASK_U32
+    x.cast_unsigned().wrapping_add(NBMASK_U32) ^ NBMASK_U32
 }
 #[inline]
-#[expect(
-    clippy::cast_possible_wrap,
-    reason = "negabinary-to-signed conversion: the u32 bit pattern is reinterpreted as i32 by design"
-)]
 fn uint2int_i32(x: u32) -> i32 {
-    ((x ^ NBMASK_U32).wrapping_sub(NBMASK_U32)) as i32
+    (x ^ NBMASK_U32).wrapping_sub(NBMASK_U32).cast_signed()
 }
 #[inline]
 fn int2uint_i64(x: i64) -> u64 {
-    ((x as u64).wrapping_add(NBMASK_U64)) ^ NBMASK_U64
+    x.cast_unsigned().wrapping_add(NBMASK_U64) ^ NBMASK_U64
 }
 #[inline]
-#[expect(
-    clippy::cast_possible_wrap,
-    reason = "negabinary-to-signed conversion: the u64 bit pattern is reinterpreted as i64 by design"
-)]
 fn uint2int_i64(x: u64) -> i64 {
-    ((x ^ NBMASK_U64).wrapping_sub(NBMASK_U64)) as i64
+    (x ^ NBMASK_U64).wrapping_sub(NBMASK_U64).cast_signed()
 }
 
 // ---------------------------------------------------------------------------
