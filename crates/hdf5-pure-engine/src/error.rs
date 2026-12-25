@@ -427,14 +427,13 @@ impl fmt::Display for Error {
             Self::InvalidSpaceOwnershipExtent {
                 address,
                 length,
-                previous_end,
+                previous_end: _,
                 logical_size,
-            } => {
-                write!(
-                    f,
-                    "storage extent at {address} of length {length} overlaps the previous end {previous_end} or exceeds logical EOF {logical_size}"
-                )
-            }
+            } => write!(
+                f,
+                "storage at {address} of length {length} overlaps other storage or exceeds the \
+                 end of the file at {logical_size}"
+            ),
             Self::NotADataset(path) => write!(f, "not a dataset: {path:?}"),
             Self::NotAGroup(path) => write!(f, "not a group: {path:?}"),
             Self::NotANamedDatatype(path) => write!(f, "not a named datatype: {path:?}"),
@@ -975,6 +974,16 @@ mod tests {
         Error::HandlesOutstanding,
         "operation needs exclusive file access\n\
          HINT: drop all other handles to the file first"
+    )]
+    #[case::invalid_space_ownership_extent(
+        Error::InvalidSpaceOwnershipExtent {
+            address: 1024,
+            length: 512,
+            previous_end: 1280,
+            logical_size: 2048,
+        },
+        "storage at 1024 of length 512 overlaps other storage or exceeds the end of the file at \
+         2048"
     )]
     #[case::not_committed(
         Error::NotCommitted("results".to_owned()),
