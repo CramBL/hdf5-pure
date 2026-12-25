@@ -5,6 +5,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::fmt;
 use core::mem;
 
 use crate::class::MatClass;
@@ -43,7 +44,81 @@ impl ScalarNum {
             Self::U64(_) => ScalarTag::U64,
         }
     }
+
+    /// Returns the number as a `T` if `T` holds its exact value, and `None` otherwise.
+    pub(crate) fn to_integer<T: Integer>(&self) -> Option<T> {
+        match *self {
+            Self::Bool(x) => Some(T::from(x)),
+            Self::F32(x) => T::from_whole_f64(f64::from(x)),
+            // MATLAB stores numbers as `double` by default: https://www.mathworks.com/help/releases/R2025a/matlab/matlab_prog/integers.html
+            Self::F64(x) => T::from_whole_f64(x),
+            Self::I8(x) => T::try_from(x).ok(),
+            Self::I16(x) => T::try_from(x).ok(),
+            Self::I32(x) => T::try_from(x).ok(),
+            Self::I64(x) => T::try_from(x).ok(),
+            Self::U8(x) => T::try_from(x).ok(),
+            Self::U16(x) => T::try_from(x).ok(),
+            Self::U32(x) => T::try_from(x).ok(),
+            Self::U64(x) => T::try_from(x).ok(),
+        }
+    }
 }
+
+impl fmt::Display for ScalarNum {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Bool(x) => write!(f, "{x}"),
+            Self::F32(x) => write!(f, "{x:?}"),
+            Self::F64(x) => write!(f, "{x:?}"),
+            Self::I8(x) => write!(f, "{x}"),
+            Self::I16(x) => write!(f, "{x}"),
+            Self::I32(x) => write!(f, "{x}"),
+            Self::I64(x) => write!(f, "{x}"),
+            Self::U8(x) => write!(f, "{x}"),
+            Self::U16(x) => write!(f, "{x}"),
+            Self::U32(x) => write!(f, "{x}"),
+            Self::U64(x) => write!(f, "{x}"),
+        }
+    }
+}
+
+pub(crate) trait Integer:
+    From<bool>
+    + TryFrom<i8>
+    + TryFrom<i16>
+    + TryFrom<i32>
+    + TryFrom<i64>
+    + TryFrom<u8>
+    + TryFrom<u16>
+    + TryFrom<u32>
+    + TryFrom<u64>
+{
+    fn from_whole_f64(x: f64) -> Option<Self>;
+}
+
+macro_rules! impl_integer {
+    ($($ty:ty),+ $(,)?) => {
+        #[expect(
+            clippy::cast_lossless,
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "`x < above_max` excludes values cut to `MAX`, and `integer as f64 == x` all others that the cast changes"
+        )]
+        const _: () = {
+            $(
+                impl Integer for $ty {
+                    fn from_whole_f64(x: f64) -> Option<Self> {
+                        let above_max = Self::MAX as f64 + 1.0;
+                        let integer = x as Self;
+                        (x < above_max && integer as f64 == x).then_some(integer)
+                    }
+                }
+            )+
+        };
+    };
+}
+
+impl_integer!(i8, i16, i32, i64, i128, u8, u16, u32, u64, u128, usize);
 
 /// Element class tag for [`ScalarNum`] and [`NumVec`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -216,6 +291,7 @@ impl NumVec {
         }
     }
 
+    #[inline]
     pub(crate) fn get(&self, index: usize) -> Option<ScalarNum> {
         match self {
             Self::Bool(v) => v.get(index).copied().map(ScalarNum::Bool),

@@ -8,10 +8,11 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use serde::Deserialize;
-use serde::de::{self, Deserializer, MapAccess, Visitor};
+use serde::de::{self, Deserializer, MapAccess, Unexpected, Visitor};
 
 use crate::matrix::Matrix;
 use crate::opaque::{MatCategorical, MatDatetime, MatDuration};
+use crate::value::Integer;
 
 /// One column of a decoded [`MatTable`] or [`MatTimetable`].
 ///
@@ -324,28 +325,18 @@ impl<'de> Visitor<'de> for TabularVisitor {
                 columns.push((key, map.next_value()?));
             }
         }
-        let num_rows = meta
-            .num_rows
-            .and_then(rows_from_f64)
-            .unwrap_or_else(|| columns.first().map_or(0, |(_, column)| column_len(column)));
+        let num_rows = match meta.num_rows {
+            Some(count) => usize::from_whole_f64(count).ok_or_else(|| {
+                de::Error::invalid_value(Unexpected::Float(count), &"a number of rows")
+            })?,
+            None => columns.first().map_or(0, |(_, column)| column_len(column)),
+        };
         Ok(TabularParts {
             columns,
             num_rows,
             meta,
         })
     }
-}
-
-fn rows_from_f64(count: f64) -> Option<usize> {
-    if !count.is_finite() || count < 0.0 {
-        return None;
-    }
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "the guard above ensures count is finite and non-negative; values above usize::MAX saturate"
-    )]
-    Some(count as usize)
 }
 
 fn column_len(column: &MatColumn) -> usize {

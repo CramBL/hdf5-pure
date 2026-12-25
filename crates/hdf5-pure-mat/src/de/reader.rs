@@ -34,6 +34,12 @@ use crate::value::{ComplexTag, ComplexVec, MatValue, NumVec, ScalarNum, ScalarTa
 /// map. Internal HDF5 groups and datasets whose names start with `#` (such as `#refs#` and
 /// `#subsystem#`) are skipped as root variables.
 ///
+/// A number deserializes into an integer type only if the type holds its exact value. For `u8`,
+/// a `double` of `3.0` gives 3, while `2.5`, `300`, and NaN return an error. Deserializing into
+/// `f32` or `f64` rounds a number that the type cannot represent exactly. Where `serde` buffers a
+/// value before converting it, as for `#[serde(flatten)]` and for untagged and internally tagged
+/// enums, an integer type rejects a floating-point number, even a whole one.
+///
 /// # Errors
 ///
 /// Returns [`MatError::Hdf5`] if `bytes` cannot be parsed as an HDF5 file or reading a dataset
@@ -43,7 +49,7 @@ use crate::value::{ComplexTag, ComplexVec, MatValue, NumVec, ScalarNum, ScalarTa
 /// [`MatError::StructArrayFieldShape`] if struct-array fields have mismatched dimensions,
 /// [`MatError::Utf16Decode`] for invalid UTF-16 text, [`MatError::UnsupportedType`] if `T`
 /// requests an unsupported enum representation, or [`MatError::Custom`] for malformed MAT
-/// metadata or `serde` deserialization errors.
+/// metadata, a number that its integer type in `T` cannot hold, or `serde` deserialization errors.
 ///
 /// # Examples
 ///

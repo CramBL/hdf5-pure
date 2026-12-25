@@ -730,16 +730,9 @@ fn expand_row_times(row_times: MatValue, num_rows: Option<&MatValue>) -> MatValu
             *v = MatValue::Vec1D(NumVec::F64(values));
         }
     };
-    let count_f64 = scalar_to_f64(count.clone());
-    if !count_f64.is_finite() || count_f64 < 0.0 {
+    let Some(n) = count.to_integer::<usize>() else {
         return row_times;
-    }
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "the guard above restricts count_f64 to finite non-negative row counts that MATLAB stores as doubles"
-    )]
-    let n = count_f64 as usize;
+    };
     let offsets: Vec<f64> = match (field("specifiedAsRate"), field("sampleRate")) {
         (Some(MatValue::Scalar(ScalarNum::Bool(true))), Some(MatValue::Scalar(fs))) => {
             let fs = scalar_to_f64(fs.clone());
@@ -1391,6 +1384,8 @@ mod tests {
     use alloc::vec;
     use alloc::vec::Vec;
 
+    use rstest::rstest;
+
     use super::*;
     use crate::string_object;
 
@@ -1594,6 +1589,41 @@ mod tests {
             }
             other => panic!("expected lossless opaque, got {}", other.kind()),
         }
+    }
+
+    #[rstest]
+    #[case::fraction(2.5)]
+    #[case::negative(-1.0)]
+    #[case::nan(f64::NAN)]
+    #[case::infinity(f64::INFINITY)]
+    fn row_times_stay_a_descriptor_for_an_invalid_row_count(#[case] count: f64) {
+        let descriptor = MatValue::Struct(vec![
+            (
+                String::from("origin"),
+                MatValue::Opaque {
+                    class_name: String::from("duration"),
+                    fields: vec![(
+                        String::from("millis"),
+                        MatValue::Vec1D(NumVec::F64(vec![0.0])),
+                    )],
+                },
+            ),
+            (
+                String::from("sampleRate"),
+                MatValue::Scalar(ScalarNum::F64(1.0)),
+            ),
+            (
+                String::from("specifiedAsRate"),
+                MatValue::Scalar(ScalarNum::Bool(true)),
+            ),
+        ]);
+        assert_eq!(
+            expand_row_times(
+                descriptor.clone(),
+                Some(&MatValue::Scalar(ScalarNum::F64(count)))
+            ),
+            descriptor
+        );
     }
 
     // Expected bits from MATLAB `timetable(zeros(3,1), 'SampleRate', 3, 'StartTime', datetime(2026,1,15,8,0,0.1234567))`.

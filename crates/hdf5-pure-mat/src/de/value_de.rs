@@ -8,13 +8,14 @@
 use alloc::borrow::Cow;
 use alloc::collections::VecDeque;
 use alloc::format;
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
+use core::fmt;
 
 use serde::de::{
-    DeserializeSeed, Deserializer, EnumAccess, IntoDeserializer, MapAccess, SeqAccess,
-    VariantAccess, Visitor,
+    DeserializeSeed, Deserializer, EnumAccess, Error as _, Expected, IntoDeserializer, MapAccess,
+    SeqAccess, Unexpected, VariantAccess, Visitor,
 };
 use serde::forward_to_deserialize_any;
 
@@ -22,7 +23,9 @@ use crate::complex;
 use crate::error::MatError;
 use crate::matrix::{self, MATRIX_SENTINEL};
 use crate::table::{MATCOLUMN_SENTINEL, MATTABLE_SENTINEL, TABLE_META_KEY};
-use crate::value::{ComplexNum, ComplexVec, MatValue, NumVec, RemainingElements, ScalarNum};
+use crate::value::{
+    ComplexNum, ComplexVec, Integer, MatValue, NumVec, RemainingElements, ScalarNum,
+};
 
 /// `serde` [`Deserializer`] backed by a decoded [`MatValue`].
 pub(super) struct MatValueDeserializer {
@@ -62,72 +65,60 @@ impl<'de> Deserializer<'de> for MatValueDeserializer {
     }
 
     fn deserialize_i8<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, MatError> {
-        let v = to_i64(self.value, "i8")?;
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "deserialize_i8 narrows the MAT scalar to the i8 the visitor requested; lossy by the serde contract"
-        )]
-        visitor.visit_i8(v as i8)
+        let number = convert_to_integer(&self.value, &visitor)?;
+        visitor.visit_i8(number)
     }
 
     fn deserialize_i16<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, MatError> {
-        let v = to_i64(self.value, "i16")?;
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "deserialize_i16 narrows the MAT scalar to the i16 the visitor requested; lossy by the serde contract"
-        )]
-        visitor.visit_i16(v as i16)
+        let number = convert_to_integer(&self.value, &visitor)?;
+        visitor.visit_i16(number)
     }
 
     fn deserialize_i32<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, MatError> {
-        let v = to_i64(self.value, "i32")?;
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "deserialize_i32 narrows the MAT scalar to the i32 the visitor requested; lossy by the serde contract"
-        )]
-        visitor.visit_i32(v as i32)
+        let number = convert_to_integer(&self.value, &visitor)?;
+        visitor.visit_i32(number)
     }
 
     fn deserialize_i64<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, MatError> {
-        visitor.visit_i64(to_i64(self.value, "i64")?)
+        let number = convert_to_integer(&self.value, &visitor)?;
+        visitor.visit_i64(number)
+    }
+
+    fn deserialize_i128<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, MatError> {
+        let number = convert_to_integer(&self.value, &visitor)?;
+        visitor.visit_i128(number)
     }
 
     fn deserialize_u8<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, MatError> {
-        let v = to_u64(self.value, "u8")?;
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "deserialize_u8 narrows the MAT scalar to the u8 the visitor requested; lossy by the serde contract"
-        )]
-        visitor.visit_u8(v as u8)
+        let number = convert_to_integer(&self.value, &visitor)?;
+        visitor.visit_u8(number)
     }
 
     fn deserialize_u16<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, MatError> {
-        let v = to_u64(self.value, "u16")?;
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "deserialize_u16 narrows the MAT scalar to the u16 the visitor requested; lossy by the serde contract"
-        )]
-        visitor.visit_u16(v as u16)
+        let number = convert_to_integer(&self.value, &visitor)?;
+        visitor.visit_u16(number)
     }
 
     fn deserialize_u32<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, MatError> {
-        let v = to_u64(self.value, "u32")?;
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "deserialize_u32 narrows the MAT scalar to the u32 the visitor requested; lossy by the serde contract"
-        )]
-        visitor.visit_u32(v as u32)
+        let number = convert_to_integer(&self.value, &visitor)?;
+        visitor.visit_u32(number)
     }
 
     fn deserialize_u64<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, MatError> {
-        visitor.visit_u64(to_u64(self.value, "u64")?)
+        let number = convert_to_integer(&self.value, &visitor)?;
+        visitor.visit_u64(number)
+    }
+
+    fn deserialize_u128<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, MatError> {
+        let number = convert_to_integer(&self.value, &visitor)?;
+        visitor.visit_u128(number)
     }
 
     fn deserialize_f32<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, MatError> {
         let v = to_f64(self.value, "f32")?;
         #[expect(
             clippy::cast_possible_truncation,
-            reason = "deserialize_f32 narrows the MAT scalar to the f32 the visitor requested; lossy by the serde contract"
+            reason = "a caller that requests `f32` accepts its precision and range"
         )]
         visitor.visit_f32(v as f32)
     }
@@ -433,9 +424,7 @@ impl<'de> Deserializer<'de> for MatValueDeserializer {
             MatValue::String(s) => visitor.visit_enum(UnitVariantAccess::Name(s)),
             MatValue::Scalar(s) => match variant_index(&s) {
                 Some(i) => visitor.visit_enum(UnitVariantAccess::Index(i)),
-                None => Err(MatError::UnsupportedType(
-                    "enum variant from a non-index scalar",
-                )),
+                None => Err(invalid_number(&s, &visitor)),
             },
             MatValue::Struct(_) => Err(MatError::UnsupportedType("struct enum variant")),
             MatValue::Cell(_)
@@ -455,7 +444,7 @@ impl<'de> Deserializer<'de> for MatValueDeserializer {
             MatValue::String(s) => visitor.visit_string(s),
             MatValue::Scalar(s) => match variant_index(&s) {
                 Some(i) => visitor.visit_u64(i),
-                None => mismatch("identifier", MatValue::Scalar(s)),
+                None => Err(invalid_number(&s, &visitor)),
             },
             other @ (MatValue::Cell(_)
             | MatValue::ComplexMatrix { .. }
@@ -533,10 +522,11 @@ fn strip_table_meta(
 }
 
 fn mismatch<T>(expected: &'static str, got: MatValue) -> Result<T, MatError> {
-    Err(MatError::Custom(format!(
-        "expected {expected}, got {}",
-        got.kind()
-    )))
+    Err(unexpected_kind(&expected, &got))
+}
+
+fn unexpected_kind(expected: &dyn fmt::Display, got: &MatValue) -> MatError {
+    MatError::Custom(format!("expected {expected}, got {}", got.kind()))
 }
 
 fn classify_column(value: MatValue) -> (&'static str, MatValue) {
@@ -571,92 +561,22 @@ fn classify_column(value: MatValue) -> (&'static str, MatValue) {
     (kind, payload)
 }
 
-fn to_i64(v: MatValue, expected: &'static str) -> Result<i64, MatError> {
-    match v {
-        MatValue::Scalar(ScalarNum::I8(x)) => Ok(i64::from(x)),
-        MatValue::Scalar(ScalarNum::I16(x)) => Ok(i64::from(x)),
-        MatValue::Scalar(ScalarNum::I32(x)) => Ok(i64::from(x)),
-        MatValue::Scalar(ScalarNum::I64(x)) => Ok(x),
-        MatValue::Scalar(ScalarNum::U8(x)) => Ok(i64::from(x)),
-        MatValue::Scalar(ScalarNum::U16(x)) => Ok(i64::from(x)),
-        MatValue::Scalar(ScalarNum::U32(x)) => Ok(i64::from(x)),
-        MatValue::Scalar(ScalarNum::U64(x)) => match i64::try_from(x) {
-            Ok(v) => Ok(v),
-            Err(_) => mismatch(expected, MatValue::Scalar(ScalarNum::U64(x))),
-        },
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "coercing a MAT F64 scalar to the requested i64; float->int truncation is the intended numeric conversion"
-        )]
-        MatValue::Scalar(ScalarNum::F64(x)) => Ok(x as i64),
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "coercing a MAT F32 scalar to the requested i64; float->int truncation is the intended numeric conversion"
-        )]
-        MatValue::Scalar(ScalarNum::F32(x)) => Ok(x as i64),
-        MatValue::Scalar(ScalarNum::Bool(b)) => Ok(i64::from(b)),
-        other @ (MatValue::Cell(_)
-        | MatValue::ComplexMatrix { .. }
-        | MatValue::ComplexScalar(_)
-        | MatValue::ComplexVec1D(_)
-        | MatValue::EmptyStructArray
-        | MatValue::Matrix { .. }
-        | MatValue::Opaque { .. }
-        | MatValue::String(_)
-        | MatValue::Struct(_)
-        | MatValue::StructArray { .. }
-        | MatValue::Vec1D(_)) => mismatch(expected, other),
-    }
+fn convert_to_integer<'de, T: Integer>(
+    value: &MatValue,
+    visitor: &impl Visitor<'de>,
+) -> Result<T, MatError> {
+    let expected: &dyn Expected = visitor;
+    let MatValue::Scalar(number) = value else {
+        return Err(unexpected_kind(&expected, value));
+    };
+    number
+        .to_integer()
+        .ok_or_else(|| invalid_number(number, expected))
 }
 
-fn to_u64(v: MatValue, expected: &'static str) -> Result<u64, MatError> {
-    match v {
-        MatValue::Scalar(ScalarNum::U8(x)) => Ok(u64::from(x)),
-        MatValue::Scalar(ScalarNum::U16(x)) => Ok(u64::from(x)),
-        MatValue::Scalar(ScalarNum::U32(x)) => Ok(u64::from(x)),
-        MatValue::Scalar(ScalarNum::U64(x)) => Ok(x),
-        MatValue::Scalar(ScalarNum::I8(x)) => match u64::try_from(x) {
-            Ok(v) => Ok(v),
-            Err(_) => mismatch(expected, MatValue::Scalar(ScalarNum::I8(x))),
-        },
-        MatValue::Scalar(ScalarNum::I16(x)) => match u64::try_from(x) {
-            Ok(v) => Ok(v),
-            Err(_) => mismatch(expected, MatValue::Scalar(ScalarNum::I16(x))),
-        },
-        MatValue::Scalar(ScalarNum::I32(x)) => match u64::try_from(x) {
-            Ok(v) => Ok(v),
-            Err(_) => mismatch(expected, MatValue::Scalar(ScalarNum::I32(x))),
-        },
-        MatValue::Scalar(ScalarNum::I64(x)) => match u64::try_from(x) {
-            Ok(v) => Ok(v),
-            Err(_) => mismatch(expected, MatValue::Scalar(ScalarNum::I64(x))),
-        },
-        #[expect(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "the `x >= 0.0` guard keeps the F64 non-negative; float->int truncation to u64 is the intended numeric conversion"
-        )]
-        MatValue::Scalar(ScalarNum::F64(x)) if x >= 0.0 => Ok(x as u64),
-        #[expect(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "the `x >= 0.0` guard keeps the F32 non-negative; float->int truncation to u64 is the intended numeric conversion"
-        )]
-        MatValue::Scalar(ScalarNum::F32(x)) if x >= 0.0 => Ok(x as u64),
-        MatValue::Scalar(ScalarNum::Bool(b)) => Ok(u64::from(b)),
-        other @ (MatValue::Cell(_)
-        | MatValue::ComplexMatrix { .. }
-        | MatValue::ComplexScalar(_)
-        | MatValue::ComplexVec1D(_)
-        | MatValue::EmptyStructArray
-        | MatValue::Matrix { .. }
-        | MatValue::Opaque { .. }
-        | MatValue::Scalar(ScalarNum::F32(_) | ScalarNum::F64(_))
-        | MatValue::String(_)
-        | MatValue::Struct(_)
-        | MatValue::StructArray { .. }
-        | MatValue::Vec1D(_)) => mismatch(expected, other),
-    }
+#[cold]
+fn invalid_number(number: &ScalarNum, expected: &dyn Expected) -> MatError {
+    MatError::invalid_value(Unexpected::Other(&number.to_string()), expected)
 }
 
 fn to_f64(v: MatValue, expected: &'static str) -> Result<f64, MatError> {
@@ -703,33 +623,11 @@ fn struct_array_seq(rows: usize, cols: usize, elements: Vec<Vec<(String, MatValu
     CellSeq::new(rows_vec)
 }
 
-fn variant_index(s: &ScalarNum) -> Option<u64> {
-    fn whole(x: f64) -> Option<u64> {
-        if !(0.0..TWO_POW_64).contains(&x) {
-            return None;
-        }
-        #[expect(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "the guard restricts x to [0, 2^64), so truncating to u64 stays in range and loses only any fractional part checked below"
-        )]
-        let integer = x as u64;
-        (integer as f64 == x).then_some(integer)
+fn variant_index(number: &ScalarNum) -> Option<u64> {
+    if matches!(number, ScalarNum::Bool(_)) {
+        return None;
     }
-
-    match *s {
-        ScalarNum::U64(x) => Some(x),
-        ScalarNum::U32(x) => Some(u64::from(x)),
-        ScalarNum::U16(x) => Some(u64::from(x)),
-        ScalarNum::U8(x) => Some(u64::from(x)),
-        ScalarNum::I64(x) => u64::try_from(x).ok(),
-        ScalarNum::I32(x) => u64::try_from(x).ok(),
-        ScalarNum::I16(x) => u64::try_from(x).ok(),
-        ScalarNum::I8(x) => u64::try_from(x).ok(),
-        ScalarNum::F64(x) => whole(x),
-        ScalarNum::F32(x) => whole(f64::from(x)),
-        ScalarNum::Bool(_) => None,
-    }
+    number.to_integer()
 }
 
 struct Vec1DSeq {
@@ -1209,9 +1107,6 @@ impl<'de> VariantAccess<'de> for UnitVariantOnly {
     }
 }
 
-/// Exclusive upper bound (`2^64`) for `f64` values that fit in `u64`.
-const TWO_POW_64: f64 = 18_446_744_073_709_551_616.0;
-
 #[cfg(test)]
 mod tests {
     use alloc::collections::BTreeMap;
@@ -1274,7 +1169,7 @@ mod tests {
     #[case::just_below_two_pow_52(4_503_599_627_370_495.5, None)]
     #[case::min_positive(f64::MIN_POSITIVE, None)]
     #[case::negative(-1.0, None)]
-    #[case::two_pow_64(TWO_POW_64, None)]
+    #[case::two_pow_64(18_446_744_073_709_551_616.0, None)]
     #[case::nan(f64::NAN, None)]
     #[case::infinity(f64::INFINITY, None)]
     fn variant_index_validates_whole_non_negative_f64_values(

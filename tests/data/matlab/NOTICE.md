@@ -18,7 +18,7 @@ object metadata or malformed conditions. Ordinary tests never regenerate these f
 | `test_enum_v73.mat` | `mat_enum_read.rs`, `src/superblock/mod.rs` | Scalar enums, uint32 bases, arrays, nested enums, and user-block-relative parsing |
 | `test_maps_v73.mat` | `mat_containers_map_read.rs` | Map and dictionary keys and values, including nested mappings |
 | `test_string_v73.mat` | `mat_opaque_real_read.rs`, `edit_userblock.rs`, `edit_userblock_chunked.rs`, `crates/crosscheck/tests/main/edit_userblock.rs` | MCOS strings and user-block preservation |
-| `test_struct_unset_field_v73.mat` | `mat_empty_marker_conformance.rs` | Unset structure field refers to the canonical empty placeholder |
+| `test_struct_unset_field_v73.mat` | `mat_empty_marker_conformance.rs`, `mat_integer_read.rs` | Unset structure field refers to the canonical empty placeholder, and a set `double` field deserializes into an integer |
 | `test_tables_v73.mat` | `mat_opaque_real_read.rs`, `mat_table_read.rs`, `mat_nested_mcos_read.rs` | Tables, timetables, categorical and nested MCOS columns, row and variable metadata |
 | `test_time_v73.mat` | `mat_opaque_real_read.rs` | Datetime and duration values, dimensions, classes, and timezone metadata |
 
