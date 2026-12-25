@@ -34,6 +34,10 @@ pub fn edit_unsupported(error: &Error, reason: &str) {
 }
 
 /// Asserts [`Error::CreationDiscarded`] with the complete expected path.
+///
+/// # Panics
+///
+/// Panics if `error` is another variant or its path differs from `path`.
 #[track_caller]
 pub fn creation_discarded(error: Error, path: &str) {
     let Error::CreationDiscarded(actual) = error else {

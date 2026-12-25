@@ -96,6 +96,11 @@ pub struct PowerLossTrace {
 
 impl PowerLossTrace {
     /// Partitions `recording` into synchronization epochs starting from `base`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`PowerLossTraceError`] if the events do not refer to each operation exactly once,
+    /// or an operation is an empty write or reaches past [`usize::MAX`] bytes.
     pub fn parse(base: Vec<u8>, recording: &Recording) -> Result<Self, PowerLossTraceError> {
         let mut seen = vec![false; recording.operations.len()];
         let mut durable_image = base.clone();
@@ -675,7 +680,7 @@ impl AtomicUnit {
         &self.effect
     }
 
-    pub fn apply(&self, image: &mut Vec<u8>) {
+    fn apply(&self, image: &mut Vec<u8>) {
         match &self.effect {
             AtomicEffect::SectorWrite { offset, bytes, .. } => {
                 let start = usize::try_from(*offset).expect("the sector offset fits in usize");
@@ -872,7 +877,11 @@ impl PowerLossReport {
         self.failures.is_empty()
     }
 
-    /// Panics with up to 10 failing state descriptions if any checked state failed.
+    /// Asserts that every checked state passed.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a checked state failed, with the descriptions of up to 10 failing states.
     pub fn assert_clean(&self, label: &str) {
         if self.failures.is_empty() {
             return;

@@ -1523,11 +1523,7 @@ impl DatasetBuilder {
     /// also how a rewrite reproduces a source dataset's own `STRSIZE`, and how a
     /// writer matches a column width taken from a schema.
     ///
-    /// A value longer than `width` is rejected with
-    /// [`FormatError::FixedStringTooLong`], and a
-    /// `width` of zero with [`FormatError::ZeroFixedStringWidth`], since no HDF5
-    /// string datatype may be zero bytes wide. Shorter values are zero-padded,
-    /// as `NULLPAD` declares.
+    /// Shorter values are zero-padded, as `NULLPAD` declares.
     ///
     /// ```
     /// use hdf5_pure_core::FormatError;
@@ -1547,6 +1543,11 @@ impl DatasetBuilder {
     ///     Err(FormatError::FixedStringTooLong { index: 0, .. })
     /// ));
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::ZeroFixedStringWidth`] if `width` is zero, or
+    /// [`FormatError::FixedStringTooLong`] if a value is longer than `width`.
     pub fn with_ascii_strings_sized(
         &mut self,
         values: &[&str],
@@ -1564,6 +1565,10 @@ impl DatasetBuilder {
     /// same encoding under a different charset bit. The width is a count of
     /// *bytes*, so a value with multi-byte characters takes more of it than its
     /// character count suggests.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::FixedStringTooLong`] if a value is longer than [`u32::MAX`] bytes.
     pub fn with_strings(&mut self, values: &[&str]) -> Result<&mut Self, FormatError> {
         self.stage_fixed_strings(
             values,
@@ -1579,6 +1584,10 @@ impl DatasetBuilder {
     /// the same two ways. `width` counts bytes (not characters), and a
     /// value is measured whole: this never splits one across the width boundary,
     /// because it never truncates at all.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`with_ascii_strings_sized`](Self::with_ascii_strings_sized).
     pub fn with_strings_sized(
         &mut self,
         values: &[&str],
@@ -2486,6 +2495,10 @@ impl GroupBuilder {
     /// `name` is one link name: not empty, not `.`, and holding no `/`. The write reports
     /// [`FormatError::InvalidLinkName`] for a name that is not a component of an object path, and
     /// [`FormatError::DuplicateLinkName`] if another child in this group has the same name.
+    #[expect(
+        clippy::missing_panics_doc,
+        reason = "the vector holds the dataset just pushed"
+    )]
     pub fn create_dataset(&mut self, name: &str) -> &mut DatasetBuilder {
         self.link_order.record_dataset(ChildLinkCounts {
             datasets: self.datasets.len(),

@@ -27,6 +27,10 @@ use libhdf5::MinorErrorCode;
 /// `crates/crosscheck/tests/main/c_absence_predicate.rs` guards that this stays able to tell the
 /// two apart; read it before changing either condition.
 ///
+/// # Panics
+///
+/// Panics if `err` does not report an absent object.
+///
 /// [#201]: https://github.com/CramBL/hdf5-pure/issues/201
 #[track_caller]
 pub fn assert_libhdf5_absent(err: &libhdf5::Error, what: &str) {

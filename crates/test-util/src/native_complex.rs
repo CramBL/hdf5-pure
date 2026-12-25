@@ -102,6 +102,10 @@ impl Container {
     }
 
     /// Builds a datatype message for the selected component layout.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the component size exceeds [`u8::MAX`].
     pub fn message(self, component: Component) -> Vec<u8> {
         let size = 2 * component.size();
         let mut native =
@@ -139,6 +143,10 @@ impl Container {
     /// Builds a contiguous `values` dataset with matching dataset and root attributes.
     ///
     /// The dataset and both attributes contain the bytes returned by [`Component::values`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if an address or length exceeds [`u64::MAX`].
     pub fn file(self, component: Component) -> Vec<u8> {
         let mut image = Image::starting_with(&[0; SUPERBLOCK_SIZE]);
         let raw = component.values();

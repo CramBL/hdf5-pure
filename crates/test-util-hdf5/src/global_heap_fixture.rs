@@ -202,6 +202,10 @@ fn superblock() -> Superblock {
 }
 
 /// Returns the datatype and dataspace messages of a dataset object header.
+///
+/// # Panics
+///
+/// Panics if `datatype` cannot be serialized.
 pub fn dataset_messages(datatype: &Datatype, space: &[u8]) -> Vec<Message> {
     vec![
         Message::new(
@@ -248,6 +252,10 @@ pub fn with_integer(member: Datatype) -> Datatype {
 }
 
 /// Returns an array datatype with two elements of `base_type`.
+///
+/// # Panics
+///
+/// Panics if the array datatype is rejected.
 pub fn array_of(base_type: Datatype) -> Datatype {
     Datatype::Array(ArrayType::new(base_type, vec![2]).unwrap())
 }

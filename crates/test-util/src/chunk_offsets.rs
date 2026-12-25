@@ -24,6 +24,10 @@ impl MalformedChunk {
     /// Encodes the dataset `data` with one chunk at the malformed offset.
     ///
     /// The chunk contains sequential [`f64`] values starting at 11.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a chunk dimension or the payload length exceeds [`u32::MAX`].
     pub fn build(self) -> Vec<u8> {
         let chunks = self.chunk_shape();
         let shape = self.shape();

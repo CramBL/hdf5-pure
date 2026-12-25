@@ -49,6 +49,10 @@ pub const METADATA_SIGNATURES: &[&[u8; 4]] = &[
 ///
 /// The file contains `a = 0..100`, `b = 0..400`, and `big = 0..5000`. The `big` dataset
 /// is large enough to exercise a dedicated raw run for the page sizes used by the tests.
+///
+/// # Panics
+///
+/// Panics if `page_size` is not a valid page size or the file cannot be written.
 pub fn write_small_large_i32(path: &Path, page_size: u64) {
     let small_a: Vec<i32> = (0..100).collect();
     let small_b: Vec<i32> = (0..400).collect();
@@ -129,6 +133,10 @@ pub fn write_metadata_tail(
 ///
 /// `s` uses 16-element chunks. `big` uses 1000-element chunks with shuffle and deflate,
 /// so the fixture exercises compressed raw pages and their chunk index together.
+///
+/// # Panics
+///
+/// Panics if `page_size` is not a valid page size or the file cannot be written.
 pub fn write_chunked_f64(path: &Path, page_size: u64) {
     let small: Vec<f64> = (0..64).map(f64::from).collect();
     let big: Vec<f64> = (0..8000).map(|i| f64::from(i) * 0.5).collect();
@@ -151,6 +159,10 @@ pub fn write_chunked_f64(path: &Path, page_size: u64) {
 }
 
 /// Writes a paged unlimited rank-1 `i32` dataset `d` seeded with `0..len`.
+///
+/// # Panics
+///
+/// Panics if `page_size` is not a valid page size or the file cannot be written.
 pub fn write_unlimited_i32(path: &Path, page_size: u64, persist: bool, len: i32, chunk: u64) {
     let data: Vec<i32> = (0..len).collect();
     let mut builder = FileBuilder::new();
@@ -160,6 +172,10 @@ pub fn write_unlimited_i32(path: &Path, page_size: u64, persist: bool, len: i32,
 }
 
 /// Writes a paged contiguous rank-1 `i32` dataset `d` seeded with `0..len`.
+///
+/// # Panics
+///
+/// Panics if `page_size` is not a valid page size or the file cannot be written.
 pub fn write_contiguous_i32(path: &Path, page_size: u64, persist: bool, len: i32) {
     let data: Vec<i32> = (0..len).collect();
     let mut builder = FileBuilder::new();
@@ -176,6 +192,10 @@ pub fn write_contiguous_i32(path: &Path, page_size: u64, persist: bool, len: i32
 /// The file length less the userblock is a whole number of pages and equals the end-of-allocation,
 /// the recorded page size matches `page_size`, and persisted free sections do not overlap and end
 /// at or before the end-of-allocation.
+///
+/// # Panics
+///
+/// Panics if the file cannot be read or an invariant does not hold.
 pub fn assert_consistent(path: &Path, page_size: u64) {
     let file = File::open(path).unwrap();
     let eoa = std::fs::metadata(path).unwrap().len() - file.superblock().base_address().get();
@@ -221,6 +241,10 @@ pub fn assert_consistent(path: &Path, page_size: u64) {
 /// library cannot report on, since it reads such a file happily either way. Raw
 /// extents come from the public layout introspection; a page that overlaps one
 /// must contain none of [`METADATA_SIGNATURES`].
+///
+/// # Panics
+///
+/// Panics if the file cannot be read, no dataset has a raw extent, or a page holds both kinds.
 pub fn assert_pages_homogeneous(path: &Path, page: u64, datasets: &[&str]) {
     let bytes = std::fs::read(path).unwrap();
     let f = File::open(path).unwrap();

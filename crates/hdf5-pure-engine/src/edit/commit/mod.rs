@@ -126,6 +126,11 @@ impl WriteEngine {
         result
     }
 
+    /// Publishes the staged edits, discarding them if the commit fails.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the staged edits cannot be planned, written or synchronized.
     pub fn commit(&mut self) -> Result<(), Error> {
         self.complete_previous_attempt()
             .inspect_err(|_| self.discard_staged_edits())?;

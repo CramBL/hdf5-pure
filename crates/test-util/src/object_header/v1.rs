@@ -68,6 +68,12 @@ impl Header {
         self
     }
 
+    /// Encodes chunk zero with its prefix.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a message body, or an undeclared message count or chunk size, does not fit its
+    /// field.
     pub fn build(&self) -> Vec<u8> {
         let records = message_records(&self.messages);
         let message_count = self
@@ -102,6 +108,10 @@ pub fn message_records(messages: &[Message]) -> Vec<u8> {
 }
 
 /// One record: type(2) + size(2) + flags(1) + reserved(3), then the body.
+///
+/// # Panics
+///
+/// Panics if the message body exceeds [`u16::MAX`] bytes.
 pub fn message_record(message: &Message) -> Vec<u8> {
     let mut record = Vec::new();
     record.extend_from_slice(&message.msg_type.0.to_le_bytes());
@@ -116,8 +126,11 @@ pub fn message_record(message: &Message) -> Vec<u8> {
 /// Every chunk of the header at `at`: chunk zero first, then the chunk each
 /// Object Header Continuation message names, in the order the walk meets them.
 ///
-/// Panics on a chunk reached twice, since a fixture with a continuation cycle
-/// would otherwise walk forever.
+/// # Panics
+///
+/// Panics if the header's version is not 1, a chunk ends past the end of `file`, a record ends
+/// past its chunk, or a chunk is reached twice, since a fixture with a continuation cycle would
+/// otherwise walk forever.
 #[track_caller]
 pub fn chunks(file: &[u8], at: usize, widths: Widths) -> Vec<Chunk> {
     let version = bytes::u8_at(file, at);
@@ -164,6 +177,10 @@ pub fn chunks(file: &[u8], at: usize, widths: Widths) -> Vec<Chunk> {
 
 /// Every chunk of the root group's header, in a file whose version 0 or 1 superblock begins it
 /// and whose base address is zero, so that every address is a file offset.
+///
+/// # Panics
+///
+/// Panics if the superblock's base address is not zero, or as [`chunks`] does.
 #[track_caller]
 pub fn root_group_chunks(file: &[u8]) -> Vec<Chunk> {
     let superblock = v0::Fields::read(file, 0);

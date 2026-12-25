@@ -332,6 +332,10 @@ pub fn link_name(index: usize) -> String {
 }
 
 /// Returns the signed little-endian 32-bit datatype used by fixture children.
+///
+/// # Panics
+///
+/// Panics if the datatype is rejected.
 pub fn integer_type() -> Datatype {
     Datatype::FixedPoint(
         FixedPointType::new(4, DatatypeByteOrder::LittleEndian, true, 0, 32).unwrap(),

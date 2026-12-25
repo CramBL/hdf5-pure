@@ -50,6 +50,10 @@ impl Indexing {
 /// supplied order, with values equal to their positions. The root group tracks the
 /// same order. When `persist_free_space` is true, the file also uses the persistent
 /// free-space manager required by reclamation tests.
+///
+/// # Panics
+///
+/// Panics if the file cannot be created, written or closed.
 pub fn write_attribute_fixture(
     path: &Path,
     names: &[String],
@@ -108,6 +112,10 @@ pub fn write_attribute_fixture(
 /// Builds group creation properties that track attribute creation order.
 ///
 /// Link creation order is tracked too when `links` is true.
+///
+/// # Panics
+///
+/// Panics if libhdf5 rejects the properties.
 pub fn group_properties(indexing: Indexing, links: bool) -> GroupCreate {
     let mut builder = GroupCreateBuilder::new();
     builder.attr_creation_order(indexing.attr_order());

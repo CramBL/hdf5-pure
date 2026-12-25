@@ -581,6 +581,13 @@ impl File {
     /// [`RepackOptions::with_libver_bounds`](crate::RepackOptions::with_libver_bounds). To edit a
     /// paged file without persisted free space, open it with [`open_rw`](Self::open_rw) and commit
     /// staged edits.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::SwmrAppendUnsupported`] if the file does not meet the requirements above,
+    /// [`Error::FileMarkedInUse`] if the superblock marks it as open for writing,
+    /// [`Error::Format`] if its metadata is malformed, or [`Error::Io`] if opening, reading,
+    /// writing or syncing fails.
     #[doc(alias = "H5F_ACC_SWMR_WRITE")]
     pub fn open_swmr_writer<P: AsRef<Path>>(path: P) -> Result<Self, Error> {
         Self::open_swmr_writer_with_options(path, FileAccessProperties::new())

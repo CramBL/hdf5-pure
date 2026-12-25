@@ -68,6 +68,10 @@ pub fn truncated_group_btree_header() -> Vec<u8> {
 /// Constructs a dataset file whose group B-tree root points twice to one leaf.
 ///
 /// Uses the dataset from [`legacy::simple_dataset`] and duplicates its B-tree leaf reference.
+///
+/// # Panics
+///
+/// Panics if the source fixture has no symbol table message or too little room for the new node.
 pub fn repeated_group_btree_leaf() -> Vec<u8> {
     let mut image = legacy::simple_dataset();
     let Fields {

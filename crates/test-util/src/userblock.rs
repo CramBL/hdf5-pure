@@ -12,6 +12,12 @@ impl Userblock {
         Self(bytes::slice_at(&file, 0, size).to_vec())
     }
 
+    /// Writes `marker` at the start of `file` and `FAR_END` at byte `size - 1`, and returns the
+    /// first `size` bytes.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `size` does not exceed the length of `marker` or exceeds the length of `file`.
     #[track_caller]
     pub fn stamp(file: &mut [u8], size: usize, marker: &[u8]) -> Self {
         assert!(
@@ -24,6 +30,11 @@ impl Userblock {
         Self(bytes::slice_at(file, 0, size).to_vec())
     }
 
+    /// Asserts that the file at `path` starts with these userblock bytes.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the file cannot be read or its userblock bytes differ.
     #[track_caller]
     pub fn assert_unchanged(&self, path: impl AsRef<Path>) {
         let file = crate::read_file(path.as_ref());

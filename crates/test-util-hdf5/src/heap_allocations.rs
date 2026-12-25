@@ -518,6 +518,10 @@ impl Allocation {
     }
 
     /// Returns the base-relative address and allocated length.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the address or the length exceeds [`u64::MAX`].
     pub fn extent(&self) -> (u64, u64) {
         (
             u64::try_from(self.range.start).unwrap(),

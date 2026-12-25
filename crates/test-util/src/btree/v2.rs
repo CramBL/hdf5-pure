@@ -234,6 +234,11 @@ fn name_index_records(bytes: &[u8], first: usize, count: usize) -> Vec<(u32, u32
 /// Only meaningful for an index small enough to be a single leaf, and for the
 /// 8-byte heap IDs a dense attribute name index uses (record layout: heap ID(8) +
 /// message flags(1) + creation order(4) + name hash(4)).
+///
+/// # Panics
+///
+/// Panics if `bytes` has no version 2 B-tree leaf node, or ends before record `count` of the first
+/// one.
 pub fn name_index_leaf_records(bytes: &[u8], count: usize) -> Vec<(u32, u32)> {
     let leaf = bytes::find_signature(bytes, LEAF_SIGNATURE)
         .expect("a dense attribute name index has a leaf node");
@@ -332,6 +337,10 @@ impl Chain {
     /// Builds a type-5 tree with `depth` internal levels and one record in its root.
     ///
     /// Uses eight-byte addresses and lengths. Every byte of the root record is 42.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a node does not fit in 64 bytes.
     pub fn new(depth: NonZeroU16) -> Self {
         let depth = depth.get();
         let node_size = 64;

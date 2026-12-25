@@ -100,6 +100,10 @@ impl Fragmentation {
     }
 
     /// Returns the raw-data byte count freed by deleting one dataset from each pair.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the byte count exceeds [`u64::MAX`].
     pub fn raw_free_bytes(self) -> u64 {
         u64::try_from(self.holes())
             .unwrap()

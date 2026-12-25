@@ -112,6 +112,10 @@ pub fn sequence_member(offset_width: usize, offset: u32, shape: SequenceMemberSh
 }
 
 /// Builds an empty `value` dataset with a sequence member and two-byte offsets and lengths.
+///
+/// # Panics
+///
+/// Panics if an address does not fit in two bytes.
 pub fn narrow_sequence_file(shape: SequenceMemberShape) -> Vec<u8> {
     let widths = Widths::new(2, 2);
     let datatype = sequence_member(widths.offset, 0, shape);

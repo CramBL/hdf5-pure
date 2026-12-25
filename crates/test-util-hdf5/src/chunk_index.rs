@@ -8,6 +8,10 @@ use libhdf5::dataset::AllocTime;
 use crate::file;
 
 /// Writes `values` as the dataset `d` of a new file, configured for libhdf5 to select `index`.
+///
+/// # Panics
+///
+/// Panics if the file cannot be created, written or closed.
 pub fn write_indexed_chunks<T: H5Type>(
     path: &Path,
     index: ChunkIndex,

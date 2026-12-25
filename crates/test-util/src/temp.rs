@@ -31,6 +31,10 @@ pub struct TempPath {
 /// Bind the result for as long as the file is needed. The directory is removed
 /// when the returned value drops, so passing this straight into a call rather
 /// than through a `let` leaves nothing behind for the next statement to open.
+///
+/// # Panics
+///
+/// Panics if the temporary directory cannot be created.
 pub fn temp_path(name: &str) -> TempPath {
     let dir = tempfile::tempdir().expect("create a temporary directory for a fixture");
     fixture_in(dir, name)
@@ -47,6 +51,10 @@ pub fn temp_path_with_extension(name: &str, extension: &str) -> TempPath {
 ///
 /// For the fixtures that have to sit on the same filesystem as the
 /// repository.
+///
+/// # Panics
+///
+/// Panics if either directory cannot be created.
 pub fn repo_temp_path(name: &str) -> TempPath {
     let parent = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmp");
     std::fs::create_dir_all(&parent)

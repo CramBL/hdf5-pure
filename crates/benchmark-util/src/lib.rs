@@ -95,10 +95,14 @@ impl WorkloadAxis for ObjectScale {
     }
 }
 
-/// Panics unless cargo set the allocator options from `.cargo/config.toml`.
+/// Asserts that cargo set the allocator options from `.cargo/config.toml`.
 ///
 /// Benchmarks run on `mimalloc` with purging disabled, so that a measured iteration reuses the
 /// memory of the ones before it. A binary started outside cargo would silently measure otherwise.
+///
+/// # Panics
+///
+/// Panics if `MIMALLOC_PURGE_DELAY` is not `-1`.
 pub fn assert_mimalloc_purging_disabled() {
     assert_eq!(
         std::env::var("MIMALLOC_PURGE_DELAY").as_deref(),

@@ -43,6 +43,10 @@ impl Image {
 
     /// Writes `block` at the next offset that is a multiple of `alignment` and
     /// returns it, for the structures a file keeps aligned.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `alignment` is zero.
     #[track_caller]
     pub fn append_aligned(&mut self, block: &[u8], alignment: usize) -> usize {
         assert!(alignment > 0, "an alignment is at least one byte");

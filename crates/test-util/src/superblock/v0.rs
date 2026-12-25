@@ -145,6 +145,10 @@ pub struct Fields {
 
 impl Fields {
     /// The fields of the superblock beginning at `at` in `file`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the version is not 0 or 1, or the superblock ends past the end of `file`.
     #[track_caller]
     pub fn read(file: &[u8], at: usize) -> Self {
         let version = superblock::version_at(file, at);

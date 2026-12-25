@@ -66,18 +66,33 @@ impl<'a> MultiObjectTree<'a> {
         self.datasets_per_group
     }
 
+    /// Returns the number of datasets over all groups.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the count exceeds [`usize::MAX`].
     pub const fn dataset_count(&self) -> usize {
         self.group_count
             .checked_mul(self.datasets_per_group)
             .expect("multi-object dataset count fits usize")
     }
 
+    /// Returns the number of groups and datasets, excluding the root group.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the count exceeds [`usize::MAX`].
     pub const fn object_count(&self) -> usize {
         self.group_count
             .checked_add(self.dataset_count())
             .expect("multi-object count fits usize")
     }
 
+    /// Stages every group, dataset and attribute of the tree in a new [`FileBuilder`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if a group cannot be built or an index exceeds [`i64::MAX`].
     pub fn build(&self) -> FileBuilder {
         let mut builder = FileBuilder::new();
         if let Some(settings) = self.file_space {
@@ -122,6 +137,11 @@ impl<'a> MultiObjectTree<'a> {
         builder
     }
 
+    /// Asserts that `file` matches what [`build`](Self::build) stages.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `file` cannot be read or its contents differ from the ones this builds.
     #[track_caller]
     pub fn assert_contents(&self, file: &File, context: &str) {
         if let Some(expected_settings) = self.file_space {
@@ -203,6 +223,10 @@ impl<'a> MultiObjectTree<'a> {
 }
 
 /// Builds a file with `build`, serializes it, and opens the serialized bytes through the reader.
+///
+/// # Panics
+///
+/// Panics if the file cannot be serialized or opened.
 #[track_caller]
 pub fn build_and_open(build: impl FnOnce(&mut FileBuilder)) -> File {
     let mut builder = FileBuilder::new();
@@ -264,6 +288,10 @@ pub fn set_string_attrs(
 }
 
 /// Writes a one-dimensional `i32` dataset to `path`.
+///
+/// # Panics
+///
+/// Panics if the file cannot be written.
 #[track_caller]
 pub fn write_i32_dataset(path: &Path, dataset_name: &str, data: &[i32]) {
     let mut builder = FileBuilder::new();

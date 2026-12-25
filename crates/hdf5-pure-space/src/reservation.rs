@@ -145,6 +145,15 @@ impl ReservationRequest {
     }
 
     /// Places the allocation at or after `cursor`, planning any PAGE transition and alignment gap.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::OffsetOverflow`] if the padding, the alignment or the allocation ends
+    /// past [`u64::MAX`].
+    #[expect(
+        clippy::missing_panics_doc,
+        reason = "a cursor inside a page is below the end of that page"
+    )]
     pub fn place_at_eof(
         self,
         cursor: RelativeAddress,
@@ -408,6 +417,10 @@ impl<'a> ReservationBatch<'a> {
     ///
     /// Returns [`None`] if no eligible region fits, including when the required PAGE rounding
     /// exceeds [`u64::MAX`]. Prior successful reservations remain unavailable after a failed request.
+    #[expect(
+        clippy::missing_panics_doc,
+        reason = "each allocator returns an extent that holds the request at its legal start"
+    )]
     pub fn reserve(&mut self, request: ReservationRequest) -> Option<ReusableReservation> {
         let ReservationRequest {
             size,

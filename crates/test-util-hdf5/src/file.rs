@@ -124,6 +124,11 @@ pub fn libhdf5_create_v18(path: &Path) -> libhdf5::File {
     create_bounded(path, LibraryVersion::V18)
 }
 
+/// Creates a file with both of the C library's version bounds at 1.8.
+///
+/// # Panics
+///
+/// Panics if the C library cannot create the file.
 #[track_caller]
 pub fn libhdf5_create_v18_only(path: &Path) -> libhdf5::File {
     libhdf5::File::with_options()

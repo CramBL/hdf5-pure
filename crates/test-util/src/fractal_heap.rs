@@ -433,6 +433,10 @@ pub fn root_indirect_rows(bytes: &[u8]) -> u16 {
 
 /// Returns the length of the heap header at `header` in `bytes`, with its filter fields when it
 /// stores them.
+///
+/// # Panics
+///
+/// Panics if `bytes` ends before the filter length field.
 pub fn encoded_header_len(bytes: &[u8], header: usize) -> u64 {
     let filter_info_len = usize::from(bytes::u16_at(bytes, header + FILTER_INFO_LEN_AT));
     let filter_fields_len = if filter_info_len == 0 {

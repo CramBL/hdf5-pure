@@ -72,6 +72,10 @@ pub fn prepend(path: &Path, userblock: &[u8]) {
 }
 
 /// Finishes `builder`, stamps its userblock, writes it to `path`, and returns the stamped bytes.
+///
+/// # Panics
+///
+/// Panics if the file cannot be serialized, stamped or written.
 #[track_caller]
 pub fn write(path: &Path, builder: FileBuilder, size: usize, marker: &[u8]) -> Userblock {
     let mut bytes = builder
@@ -83,6 +87,10 @@ pub fn write(path: &Path, builder: FileBuilder, size: usize, marker: &[u8]) -> U
 }
 
 /// Writes the standard userblock edit fixture and returns its stamped userblock.
+///
+/// # Panics
+///
+/// Panics if `size` is not a valid userblock size, or as [`write()`] does.
 #[track_caller]
 pub fn write_edit_fixture(path: &Path, size: usize, marker: &[u8]) -> Userblock {
     let mut builder = FileBuilder::new();

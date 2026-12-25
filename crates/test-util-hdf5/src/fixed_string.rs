@@ -46,6 +46,10 @@ pub fn read_libhdf5_attribute<const N: usize>(location: &libhdf5::Location, name
 }
 
 /// Adds derived and explicit-width ASCII and UTF-8 datasets.
+///
+/// # Panics
+///
+/// Panics if a value does not fit its width.
 pub fn matrix(builder: &mut FileBuilder) {
     builder
         .create_dataset("derived_ascii")
@@ -69,6 +73,10 @@ pub fn matrix(builder: &mut FileBuilder) {
 pub const MATRIX_VALUES: [&str; 4] = ["north", "s", "", "east"];
 
 /// Adds a UTF-8 dataset whose longest value is wider in bytes than in characters.
+///
+/// # Panics
+///
+/// Panics if a value does not fit its width.
 pub fn utf8_units(builder: &mut FileBuilder) {
     builder
         .create_dataset("units")
@@ -80,6 +88,10 @@ pub fn utf8_units(builder: &mut FileBuilder) {
 pub const UTF8_VALUES: [&str; 3] = ["mètre", "K", "°C"];
 
 /// Adds an ASCII dataset whose values are all empty strings.
+///
+/// # Panics
+///
+/// Panics if a value does not fit its width.
 pub fn empty_ascii(builder: &mut FileBuilder) {
     builder
         .create_dataset("blank")
@@ -88,6 +100,10 @@ pub fn empty_ascii(builder: &mut FileBuilder) {
 }
 
 /// Adds an extensible ASCII dataset with an explicit 16-byte element width.
+///
+/// # Panics
+///
+/// Panics if a value does not fit its width.
 pub fn extensible_ascii(builder: &mut FileBuilder) {
     builder
         .create_dataset("station")

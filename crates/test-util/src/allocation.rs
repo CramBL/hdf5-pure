@@ -39,6 +39,10 @@ pub struct Measured {
 
 impl Measured {
     /// Formats a snapshot of `operation`, its sizes as `(heading, [(value, label)])`, and figures.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `operation` allocated nothing.
     #[track_caller]
     pub fn snapshot_report(
         &self,
@@ -111,6 +115,10 @@ fn start_profiling() {
 ///
 /// `name` must be unique within the binary: heapscope interns region names, so
 /// two measurements sharing one would be added together.
+///
+/// # Panics
+///
+/// Panics if the profiler has no exact figures for `name`.
 #[track_caller]
 pub fn measure<R>(name: &str, work: impl FnOnce() -> R) -> (R, Measured) {
     start_profiling();
