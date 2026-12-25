@@ -192,7 +192,7 @@ impl PreparedDataset {
         let patches = VlPatch::add_strings(&attribute_specs, attr_heap)?;
         #[cfg(feature = "provenance")]
         let pending_hash =
-            provenance.map(|provenance| PendingHash::reserve(&mut attrs, provenance));
+            provenance.map(|provenance| PendingHash::reserve(&mut attrs, &provenance));
         Ok((
             Self {
                 widths,
@@ -855,7 +855,7 @@ impl PendingHash {
     /// Appends hash metadata with a 64-byte digest placeholder.
     pub(super) fn reserve(
         attrs: &mut Vec<AttributeMessage>,
-        provenance: crate::provenance::Provenance,
+        provenance: &crate::provenance::Provenance,
     ) -> Self {
         let attribute = attrs.len();
         attrs.extend(provenance.deferred_attrs());

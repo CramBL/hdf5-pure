@@ -373,7 +373,7 @@ impl Object {
                         (
                             Vec::new(),
                             Some(
-                                DenseLinkPlan::new(storage, super::LENGTH_WIDTH)
+                                DenseLinkPlan::new(&storage, super::LENGTH_WIDTH)
                                     .map_err(super::dense_link_error)?,
                             ),
                         )
@@ -1271,7 +1271,7 @@ impl<S: ObjectSource> Plan<S> {
             return Err(inconsistent().into());
         }
         let plan = DenseLinkPlan::new(
-            link_storage(links, geometry.creation_order)?,
+            &link_storage(links, geometry.creation_order)?,
             super::LENGTH_WIDTH,
         )
         .map_err(super::dense_link_error)?;
@@ -2082,7 +2082,7 @@ mod tests {
             })
             .collect();
         DenseLinkPlan::new(
-            super::link_storage(links, LinkCreationPolicy::from_info(&info).unwrap()).unwrap(),
+            &super::link_storage(links, LinkCreationPolicy::from_info(&info).unwrap()).unwrap(),
             super::super::LENGTH_WIDTH,
         )
         .unwrap()

@@ -20,21 +20,21 @@ fn parser_reports_continuation_truncation_before_checking_the_address(#[case] av
         available,
     };
 
-    assert_header_error(message, widths, expected);
+    assert_header_error(message, widths, &expected);
 }
 
 #[test]
 fn a_complete_continuation_with_an_undefined_address_is_rejected() {
     let widths = FormatWidths::from_sizes(2, 2).unwrap();
     let message = Message::undefined_continuation(0x3456, Widths::new(2, 2));
-    assert_header_error(message, widths, FormatError::UndefinedContinuationAddress);
+    assert_header_error(message, widths, &FormatError::UndefinedContinuationAddress);
 }
 
-fn assert_header_error(message: Message, widths: FormatWidths, expected: FormatError) {
+fn assert_header_error(message: Message, widths: FormatWidths, expected: &FormatError) {
     let header = Header::new().message(message).build();
     assert_eq!(
         object_header::parse(&header, AccessMode::ReadOnly, 0, widths).unwrap_err(),
-        expected
+        *expected
     );
     assert_eq!(
         object_header::parse_from_source(
@@ -45,6 +45,6 @@ fn assert_header_error(message: Message, widths: FormatWidths, expected: FormatE
             BaseAddress::ZERO,
         )
         .unwrap_err(),
-        expected
+        *expected
     );
 }

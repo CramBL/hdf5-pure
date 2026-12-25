@@ -158,35 +158,35 @@ fn address_constructors_zero_and_is_zero_evaluate_in_const() {
 
 #[test]
 fn core_address_and_width_primitives_hash_consistently_with_equality() {
-    assert_hash_matches_eq(PhysicalAddress::ZERO, PhysicalAddress::new(0));
-    assert_hash_matches_eq(PhysicalAddress::new(512), PhysicalAddress::new(512));
-    assert_hash_matches_eq(RelativeAddress::ZERO, RelativeAddress::new(0));
-    assert_hash_matches_eq(RelativeAddress::new(512), RelativeAddress::new(512));
-    assert_hash_matches_eq(BaseAddress::ZERO, BaseAddress::new(0));
-    assert_hash_matches_eq(BaseAddress::new(512), BaseAddress::new(512));
-    assert_hash_matches_eq(EofAddress::new(0), EofAddress::new(0));
-    assert_hash_matches_eq(EofAddress::new(4096), EofAddress::new(4096));
+    assert_hash_matches_eq(&PhysicalAddress::ZERO, &PhysicalAddress::new(0));
+    assert_hash_matches_eq(&PhysicalAddress::new(512), &PhysicalAddress::new(512));
+    assert_hash_matches_eq(&RelativeAddress::ZERO, &RelativeAddress::new(0));
+    assert_hash_matches_eq(&RelativeAddress::new(512), &RelativeAddress::new(512));
+    assert_hash_matches_eq(&BaseAddress::ZERO, &BaseAddress::new(0));
+    assert_hash_matches_eq(&BaseAddress::new(512), &BaseAddress::new(512));
+    assert_hash_matches_eq(&EofAddress::new(0), &EofAddress::new(0));
+    assert_hash_matches_eq(&EofAddress::new(4096), &EofAddress::new(4096));
     assert_hash_matches_eq(
-        DecodedRelativeAddress::Undefined,
-        DecodedRelativeAddress::Undefined,
+        &DecodedRelativeAddress::Undefined,
+        &DecodedRelativeAddress::Undefined,
     );
     assert_hash_matches_eq(
-        DecodedRelativeAddress::Defined(RelativeAddress::new(512)),
-        DecodedRelativeAddress::Defined(RelativeAddress::new(512)),
+        &DecodedRelativeAddress::Defined(RelativeAddress::new(512)),
+        &DecodedRelativeAddress::Defined(RelativeAddress::new(512)),
     );
     assert_hash_matches_eq(
-        AddressRange::new(PhysicalAddress::new(512), 96).unwrap(),
-        AddressRange::new(PhysicalAddress::new(512), 96).unwrap(),
+        &AddressRange::new(PhysicalAddress::new(512), 96).unwrap(),
+        &AddressRange::new(PhysicalAddress::new(512), 96).unwrap(),
     );
     assert_hash_matches_eq(
-        AddressRange::new(RelativeAddress::new(512), 96).unwrap(),
-        AddressRange::new(RelativeAddress::new(512), 96).unwrap(),
+        &AddressRange::new(RelativeAddress::new(512), 96).unwrap(),
+        &AddressRange::new(RelativeAddress::new(512), 96).unwrap(),
     );
     for width in [OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight] {
-        assert_hash_matches_eq(width, width);
+        assert_hash_matches_eq(&width, &width);
     }
     for width in [LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight] {
-        assert_hash_matches_eq(width, width);
+        assert_hash_matches_eq(&width, &width);
     }
 }
 
@@ -226,7 +226,7 @@ fn eof_address_ordering_matches_numeric_order(#[case] left: u64, #[case] right: 
     );
 }
 
-fn assert_hash_matches_eq<T: Eq + Hash>(left: T, right: T) {
+fn assert_hash_matches_eq<T: Eq + Hash>(left: &T, right: &T) {
     assert!(left == right);
     assert_eq!(hash_of(&left), hash_of(&right));
 }

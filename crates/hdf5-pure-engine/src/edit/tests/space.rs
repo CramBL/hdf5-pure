@@ -1849,7 +1849,7 @@ fn failed_paged_commit_leaves_the_free_lists_untouched() {
     s.stage_created_dataset(&ObjectPathBuf::parse("/added"), added)
         .unwrap();
     common::assert_unsupported(
-        s.commit().unwrap_err(),
+        &s.commit().unwrap_err(),
         "an object does not use a version 2 object header",
     );
 
@@ -2011,7 +2011,7 @@ fn a_failed_commit_leaves_no_reusable_span_the_image_names() {
     })
     .unwrap();
     common::assert_unsupported(
-        s.commit().unwrap_err(),
+        &s.commit().unwrap_err(),
         "an object does not use a version 2 object header",
     );
     let mut superblock = s.context.superblock().clone();

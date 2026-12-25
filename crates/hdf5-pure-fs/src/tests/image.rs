@@ -662,7 +662,7 @@ fn a_failed_truncate_keeps_the_writes_it_would_have_discarded() {
 
     assert_io_error(
         writes.set_len(8).unwrap_err(),
-        File::open(&path).unwrap().set_len(8).unwrap_err(),
+        &File::open(&path).unwrap().set_len(8).unwrap_err(),
     );
     assert_eq!(
         writes.pending_bytes(),
@@ -717,8 +717,8 @@ fn a_failed_flush_keeps_its_writes_pending() {
 
     let write_error = || Write::write(&mut File::open(&path).unwrap(), b"ZZ").unwrap_err();
     img.write_at(0, b"ZZ").unwrap();
-    assert_io_error(img.sync_all().unwrap_err(), write_error());
-    assert_io_error(img.sync_all().unwrap_err(), write_error());
+    assert_io_error(img.sync_all().unwrap_err(), &write_error());
+    assert_io_error(img.sync_all().unwrap_err(), &write_error());
     assert_eq!(
         fs::read(&path).unwrap(),
         b"abcdefgh",
@@ -742,8 +742,8 @@ fn a_failed_flush_keeps_its_writes_pending() {
         )
         .unwrap_err()
     };
-    assert_source_error(gapped.sync_all().unwrap_err(), read_error());
-    assert_source_error(gapped.sync_all().unwrap_err(), read_error());
+    assert_source_error(gapped.sync_all().unwrap_err(), &read_error());
+    assert_source_error(gapped.sync_all().unwrap_err(), &read_error());
     assert_eq!(
         fs::read(&path).unwrap(),
         b"abcdefgh",
@@ -756,7 +756,7 @@ fn a_failed_flush_keeps_its_writes_pending() {
     w.set_mode(GATHERED).unwrap();
     w.write_at(0, b"X").unwrap();
     w.write_at(4, b"Y").unwrap();
-    assert_source_error(w.flush().unwrap_err(), read_error());
+    assert_source_error(w.flush().unwrap_err(), &read_error());
     assert_eq!(
         w.pending_bytes(),
         2,
@@ -947,7 +947,7 @@ fn every_window_over_a_buffered_image_matches_the_model() {
 }
 
 /// Asserts [`FormatError::Source`] with the complete message from `expected`.
-fn assert_source_error(error: StorageError<IoError>, expected: IoError) {
+fn assert_source_error(error: StorageError<IoError>, expected: &IoError) {
     let StorageError::Format(FormatError::Source(message)) = error else {
         panic!("expected source read error, got {error:?}");
     };
@@ -956,7 +956,7 @@ fn assert_source_error(error: StorageError<IoError>, expected: IoError) {
 }
 
 /// Asserts [`StorageError::Backend`] with the kind and raw OS code of `expected`.
-fn assert_io_error(error: StorageError<IoError>, expected: IoError) {
+fn assert_io_error(error: StorageError<IoError>, expected: &IoError) {
     let StorageError::Backend(error) = error else {
         panic!("expected I/O error, got {error:?}");
     };

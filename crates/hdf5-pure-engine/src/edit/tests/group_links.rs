@@ -195,7 +195,7 @@ fn inspection_preserves_encoded_names_and_targets(
         .unwrap(),
     ];
     let storage = GroupLinkStorage::new(&info, links.clone()).unwrap();
-    let (bytes, region) = fixture(storage, dense);
+    let (bytes, region) = fixture(&storage, dense);
     assert_eq!(region.widths(), widths);
     let mut source = vec![0xAC; usize::try_from(effective_base).unwrap()];
     source.extend_from_slice(&bytes[512..]);
@@ -251,7 +251,7 @@ fn dense_inspection_preserves_metadata_ownership_and_cache_admission(
     #[case] base: u64,
 ) {
     let expected = one_link_storage().links().to_vec();
-    let (image, region) = fixture(one_link_storage(), true);
+    let (image, region) = fixture(&one_link_storage(), true);
     let mut physical = vec![0xAC; usize::try_from(base).unwrap()];
     physical.extend_from_slice(&image[512..]);
     let borrowed = BytesSource::new(&physical);
@@ -341,7 +341,7 @@ impl Source for CountingSource {
 #[case::overflow_zero(true, 0)]
 #[case::overflow_userblock(true, 512)]
 fn dense_inspection_preserves_node_range_errors(#[case] overflow: bool, #[case] base: u64) {
-    let (image, region) = fixture(one_link_storage(), true);
+    let (image, region) = fixture(&one_link_storage(), true);
     let mut physical = vec![0xAC; usize::try_from(base).unwrap()];
     physical.extend_from_slice(&image[512..]);
     let (_, start, end) = find_message(&region, MessageType::LINK_INFO);
@@ -409,7 +409,7 @@ fn dense_inspection_rejects_unsupported_heap_configurations(
     #[case] change: fn(&mut FractalHeapHeader),
     #[case] reason: &str,
 ) {
-    let (mut bytes, region) = fixture(one_link_storage(), true);
+    let (mut bytes, region) = fixture(&one_link_storage(), true);
     let mut header = FractalHeapHeader::parse_at(&bytes, 512, widths()).unwrap();
     change(&mut header);
     let encoded = header
@@ -475,7 +475,7 @@ fn dense_inspection_rejects_inconsistent_index_metadata(
     #[case] reason: Option<&str>,
 ) {
     let (mut bytes, region) = fixture(
-        if count == 1 {
+        &if count == 1 {
             one_link_storage()
         } else {
             multilevel_storage(count)
@@ -510,7 +510,7 @@ fn dense_inspection_rejects_inconsistent_index_metadata(
 
 #[test]
 fn dense_group_inspector_reports_reserved_bits_in_managed_heap_ids() {
-    let (mut bytes, region) = fixture(one_link_storage(), true);
+    let (mut bytes, region) = fixture(&one_link_storage(), true);
     let (_, start, end) = find_message(&region, MessageType::LINK_INFO);
     let info = LinkInfoMessage::decode_prefix(&region[start..end], OffsetWidth::Eight)
         .unwrap()
@@ -566,7 +566,7 @@ fn compact_inspection_rejects_inconsistent_metadata(
     #[case] change: fn(&mut OhRegion),
     #[case] reason: &str,
 ) {
-    let (bytes, mut region) = fixture(one_link_storage(), false);
+    let (bytes, mut region) = fixture(&one_link_storage(), false);
     change(&mut region);
     let error = group_links::inspect(
         &OpenedSource::from_source(
@@ -810,7 +810,7 @@ fn update_checksum(bytes: &mut [u8], at: usize, record_size: usize) {
     bytes[checksum_at..checksum_at + 4].copy_from_slice(&checksum.to_le_bytes());
 }
 
-fn fixture(storage: GroupLinkStorage, dense: bool) -> (Vec<u8>, OhRegion) {
+fn fixture(storage: &GroupLinkStorage, dense: bool) -> (Vec<u8>, OhRegion) {
     let offset_width = storage.offset_width();
     let mut region = OhRegion::empty(
         FormatWidths {
@@ -1025,7 +1025,7 @@ fn track_dense_root(path: &Path, indexed: bool) {
     );
     let storage = GroupLinkStorage::new(&info, links).unwrap();
     let mut bytes = std::fs::read(path).unwrap();
-    let plan = DenseLinkPlan::new(storage, LengthWidth::Eight).unwrap();
+    let plan = DenseLinkPlan::new(&storage, LengthWidth::Eight).unwrap();
     let image = plan
         .serialize(RelativeAddress::new(u64::try_from(bytes.len()).unwrap()))
         .unwrap();

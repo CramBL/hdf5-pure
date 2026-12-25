@@ -191,10 +191,10 @@ fn complete_post_free_preserves_individual_completed_pages_and_original_classes(
         &mut reference,
         threshold,
         RelativeAddress::new(4 * PAGE),
-        freed
+        &freed
             .into_iter()
             .chain(old_blocks.into_iter().map(|extent| (extent, META)))
-            .collect(),
+            .collect::<Vec<_>>(),
     );
     normalization::normalize_reference(
         &mut reference.meta,

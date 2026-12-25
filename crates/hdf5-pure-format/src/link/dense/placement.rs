@@ -148,7 +148,7 @@ impl<'a> DenseLinkPlacement<'a> {
     ///     None,
     /// )?];
     /// let info = LinkInfoMessage::compact(OffsetWidth::Eight, None, false);
-    /// let plan = DenseLinkPlan::new(GroupLinkStorage::new(&info, links)?, LengthWidth::Eight)?;
+    /// let plan = DenseLinkPlan::new(&GroupLinkStorage::new(&info, links)?, LengthWidth::Eight)?;
     /// let mut cursor = 4096;
     /// let addresses: Vec<_> = plan
     ///     .block_lengths()

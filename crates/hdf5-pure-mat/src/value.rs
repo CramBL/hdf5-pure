@@ -13,7 +13,7 @@ use crate::error::MatError;
 use crate::transpose;
 
 /// Typed numeric or logical scalar value.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum ScalarNum {
     Bool(bool),
     F32(f32),
@@ -46,8 +46,8 @@ impl ScalarNum {
     }
 
     /// Returns the number as a `T` if `T` holds its exact value, and `None` otherwise.
-    pub(crate) fn to_integer<T: Integer>(&self) -> Option<T> {
-        match *self {
+    pub(crate) fn to_integer<T: Integer>(self) -> Option<T> {
+        match self {
             Self::Bool(x) => Some(T::from(x)),
             Self::F32(x) => T::from_whole_f64(f64::from(x)),
             // MATLAB stores numbers as `double` by default: https://www.mathworks.com/help/releases/R2025a/matlab/matlab_prog/integers.html
@@ -64,7 +64,7 @@ impl ScalarNum {
     }
 
     /// Returns the number in the numeric type of `class` if that type holds its exact value.
-    fn to_class(&self, class: MatClass) -> Option<Self> {
+    fn to_class(self, class: MatClass) -> Option<Self> {
         match class {
             MatClass::Double => self.to_exact_f64().map(Self::F64),
             MatClass::Single => self.to_exact_f32().map(Self::F32),
@@ -80,8 +80,8 @@ impl ScalarNum {
         }
     }
 
-    fn to_exact_f64(&self) -> Option<f64> {
-        match *self {
+    fn to_exact_f64(self) -> Option<f64> {
+        match self {
             Self::F32(x) => Some(f64::from(x)),
             Self::F64(x) => Some(x),
             Self::Bool(_)
@@ -100,7 +100,7 @@ impl ScalarNum {
         }
     }
 
-    fn to_exact_f32(&self) -> Option<f32> {
+    fn to_exact_f32(self) -> Option<f32> {
         let x = self.to_exact_f64()?;
         #[expect(
             clippy::cast_possible_truncation,

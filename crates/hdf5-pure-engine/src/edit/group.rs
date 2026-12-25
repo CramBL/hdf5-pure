@@ -298,7 +298,7 @@ impl WriteEngine {
                     "a group's link filters cannot be reproduced in dense storage",
                 ));
             }
-            dense_link_plan(links, self.context.widths().lengths)?;
+            dense_link_plan(&links, self.context.widths().lengths)?;
         }
         Ok(dense)
     }
@@ -324,8 +324,10 @@ impl WriteEngine {
         if !dense {
             return Ok(());
         }
-        let storage = group_links::inspect(&self.opened_source(), self.context.widths(), region)?;
-        let plan = dense_link_plan(storage, self.context.widths().lengths)?;
+        let plan = dense_link_plan(
+            &group_links::inspect(&self.opened_source(), self.context.widths(), region)?,
+            self.context.widths().lengths,
+        )?;
         let info = if self.space.is_paged() {
             let requests = plan
                 .block_lengths()
@@ -378,7 +380,7 @@ impl WriteEngine {
 }
 
 fn dense_link_plan(
-    storage: GroupLinkStorage,
+    storage: &GroupLinkStorage,
     length_width: LengthWidth,
 ) -> Result<DenseLinkPlan, Error> {
     DenseLinkPlan::new(storage, length_width).map_err(dense_link_error)
@@ -620,7 +622,7 @@ impl OhRegion {
         let mut record = PreparedHardLinkRecord::new(
             self.widths().offsets,
             self.record_format(),
-            name,
+            &name,
             creation_order,
         )?;
         record.patch_target(addr)?;

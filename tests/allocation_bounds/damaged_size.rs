@@ -199,7 +199,7 @@ fn damaged_oversized_contiguous_and_compact_reads_fail_before_output_allocation(
     let element_size = 16_777_220u32;
     let directory = tempfile::tempdir().unwrap();
 
-    let compact = build_dataset_image(element_size, 4, data_layout::compact(&[0u8; 16]));
+    let compact = build_dataset_image(element_size, 4, &data_layout::compact(&[0u8; 16]));
     let file = open_bytes(compact, mode, &directory);
     let dataset = file.dataset("d").unwrap();
     let ((compact_whole, compact_region), measured) =
@@ -223,7 +223,7 @@ fn damaged_oversized_contiguous_and_compact_reads_fail_before_output_allocation(
     drop(file);
 
     let mismatched_contiguous =
-        build_dataset_image(element_size, 1_000, data_layout::contiguous(256, 4_000));
+        build_dataset_image(element_size, 1_000, &data_layout::contiguous(256, 4_000));
     let file = open_bytes(mismatched_contiguous, mode, &directory);
     let dataset = file.dataset("d").unwrap();
     let (result, measured) = allocation::measure("damaged_contiguous_mismatch", || {
@@ -247,7 +247,7 @@ fn damaged_oversized_contiguous_and_compact_reads_fail_before_output_allocation(
     let eof_contiguous = build_dataset_image(
         element_size,
         1_000,
-        data_layout::contiguous(256, 1_000 * u64::from(element_size)),
+        &data_layout::contiguous(256, 1_000 * u64::from(element_size)),
     );
     let available = eof_contiguous.len() as u64;
     let file = open_bytes(eof_contiguous, mode, &directory);
@@ -305,12 +305,12 @@ fn unallocatable_unbacked_and_sparse_datasets_return_allocation_failed(
         UnallocatableLayout::ContiguousUnallocated => build_dataset_image(
             1,
             total_elements,
-            data_layout::contiguous(UNDEFINED_ADDRESS, 0),
+            &data_layout::contiguous(UNDEFINED_ADDRESS, 0),
         ),
         UnallocatableLayout::ChunkedUnallocated => build_dataset_image(
             1,
             total_elements,
-            data_layout::chunked(UNDEFINED_ADDRESS, &[1_024], 1),
+            &data_layout::chunked(UNDEFINED_ADDRESS, &[1_024], 1),
         ),
         UnallocatableLayout::ChunkedEmptyBTree => {
             build_unfiltered_chunked_image(1, total_elements, 1_024, &[], None)
@@ -350,7 +350,7 @@ fn unallocatable_unbacked_and_sparse_datasets_return_allocation_failed(
     drop(file);
 }
 
-fn build_dataset_image(element_size: u32, extent: u64, layout: Vec<u8>) -> Vec<u8> {
+fn build_dataset_image(element_size: u32, extent: u64, layout: &[u8]) -> Vec<u8> {
     let superblock = || {
         Superblock::new(Widths::EIGHT)
             .version(SUPERBLOCK_VERSION)
@@ -375,7 +375,7 @@ fn build_dataset_image(element_size: u32, extent: u64, layout: Vec<u8>) -> Vec<u
                 None,
             ),
         ))
-        .message(Message::new(MessageType::DATA_LAYOUT, &layout));
+        .message(Message::new(MessageType::DATA_LAYOUT, layout));
     let dataset = u64::try_from(image.append(&header.build())).unwrap();
     image.place(
         usize::try_from(ROOT_HEADER_ADDRESS).unwrap(),

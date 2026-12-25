@@ -317,7 +317,7 @@ impl Case {
         for value in 0_u32..9 {
             assert_schema(
                 &metadata.dataset(&format!("member_{value}")).unwrap(),
-                Datatype::FixedPoint(FixedPointType::u32()),
+                &Datatype::FixedPoint(FixedPointType::u32()),
                 3,
             );
             assert_eq!(
@@ -357,7 +357,7 @@ impl Case {
         let series = file.dataset("data/series").unwrap();
         assert_schema(
             &series,
-            Datatype::FixedPoint(FixedPointType::i32()),
+            &Datatype::FixedPoint(FixedPointType::i32()),
             if phase == Phase::Create { 8 } else { 12 },
         );
         assert_eq!(
@@ -387,7 +387,7 @@ impl Case {
         let single = file.dataset("data/single").unwrap();
         assert_schema(
             &single,
-            Datatype::FixedPoint(FixedPointType::i32()),
+            &Datatype::FixedPoint(FixedPointType::i32()),
             if phase == Phase::Create { 1 } else { 2 },
         );
         assert_eq!(
@@ -412,7 +412,11 @@ impl Case {
             }
         );
         let contiguous = file.dataset("data/contiguous").unwrap();
-        assert_schema(&contiguous, Datatype::FixedPoint(FixedPointType::i32()), 32);
+        assert_schema(
+            &contiguous,
+            &Datatype::FixedPoint(FixedPointType::i32()),
+            32,
+        );
         assert_eq!(
             contiguous.read::<i32>().unwrap(),
             [13; 32],
@@ -421,7 +425,7 @@ impl Case {
         let strings = file.dataset("data/strings").unwrap();
         assert_schema(
             &strings,
-            Datatype::VariableLength(VariableLengthType::string(
+            &Datatype::VariableLength(VariableLengthType::string(
                 StringPadding::NullTerminate,
                 CharacterSet::Utf8,
             )),
@@ -454,7 +458,7 @@ impl Case {
         for link_name in &members {
             assert_schema(
                 &holes.dataset(link_name).unwrap(),
-                Datatype::FixedPoint(FixedPointType::u8()),
+                &Datatype::FixedPoint(FixedPointType::u8()),
                 if link_name.starts_with("spacer_") {
                     64
                 } else {
@@ -626,10 +630,10 @@ pub struct Unsupported {
     pub lengths: LengthWidth,
 }
 
-pub(super) fn assert_schema(dataset: &Dataset, datatype: Datatype, length: u64) {
+pub(super) fn assert_schema(dataset: &Dataset, datatype: &Datatype, length: u64) {
     assert_eq!(
         dataset.datatype().unwrap(),
-        datatype,
+        *datatype,
         "width workload datatype differs"
     );
     assert_eq!(

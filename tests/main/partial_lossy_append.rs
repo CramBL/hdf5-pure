@@ -199,7 +199,7 @@ fn lossy_tail_permission_applies_only_to_one_append(
     append.write(&file, options, &[2.5]).unwrap();
     assert_lossy_rejection(
         append,
-        append
+        &append
             .write(&file, AppendOptions::new(), &[2.0])
             .unwrap_err(),
     );
@@ -212,7 +212,7 @@ fn lossy_tail_permission_applies_only_to_one_append(
     let file = File::open_rw(&path).unwrap();
     assert_lossy_rejection(
         append,
-        append
+        &append
             .write(&file, AppendOptions::new(), &[2.0])
             .unwrap_err(),
     );
@@ -365,12 +365,12 @@ fn buffered_lossy_tails_reencode_after_flushes_reopening_and_automatic_writes(
             file.dataset("d").unwrap().read::<f64>().unwrap(),
             [1.5, 2.5, 1.0, 2.0, 3.5, 4.5, 5.5]
         );
-        assert_buffered_lossy_rejection(dataset.buffered_appender().unwrap_err());
+        assert_buffered_lossy_rejection(&dataset.buffered_appender().unwrap_err());
     }
     let file = File::open_rw(&path).unwrap();
     let mut dataset = file.dataset("d").unwrap();
     assert_buffered_lossy_rejection(
-        dataset
+        &dataset
             .buffered_appender_with_options(AppendOptions::new())
             .unwrap_err(),
     );
@@ -569,12 +569,12 @@ impl BufferedInput {
     }
 }
 
-fn assert_buffered_lossy_rejection(error: Error) {
+fn assert_buffered_lossy_rejection(error: &Error) {
     let Error::AppendInPlaceUnsupported(reason) = error else {
         panic!("expected a buffered lossy-tail rejection, got {error:?}");
     };
     assert_eq!(
-        reason,
+        *reason,
         "this dataset's filter pipeline is lossy and its length is not a whole multiple \
          of the chunk length, so a buffered appender's first write would have to \
          re-encode already-committed values\n\
@@ -626,7 +626,7 @@ impl AppendWithOptions {
     }
 }
 
-fn assert_lossy_rejection(append: AppendWithOptions, error: Error) {
+fn assert_lossy_rejection(append: AppendWithOptions, error: &Error) {
     let reason = match (append, &error) {
         (
             AppendWithOptions::Immediate | AppendWithOptions::Raw,
@@ -748,13 +748,15 @@ fn owned_default_lossy_flush_is_recoverable_until_terminal_completion(#[case] fi
         [1.5, 2.5, 1.0, 2.0, 3.5]
     );
     assert_buffered_lossy_rejection(
-        file.dataset("d")
+        &file
+            .dataset("d")
             .unwrap()
             .into_buffered_appender()
             .unwrap_err(),
     );
     assert_buffered_lossy_rejection(
-        file.dataset("d")
+        &file
+            .dataset("d")
             .unwrap()
             .into_buffered_appender_with_options(AppendOptions::new())
             .unwrap_err(),

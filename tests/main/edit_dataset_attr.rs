@@ -154,7 +154,7 @@ fn guard_refuses_append_after_staged_dataset_attr() {
     // append planned against.
     let err = s.dataset("d").unwrap().append(&[8]).unwrap_err();
     test_util_hdf5::assertion::append_in_place_unsupported(
-        err,
+        &err,
         "the dataset or an ancestor has a staged edit pending in this session\nHINT: commit the staged edits first, or use append_staged",
     );
 }

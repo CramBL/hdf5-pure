@@ -383,11 +383,11 @@ fn write_rejects_null_dataspace_dataset_before_staging() {
     let file = File::open_rw(&path).unwrap();
     let mut ds = file.dataset("d").unwrap();
     assertion::edit_unsupported(
-        ds.write::<f64>(&[]).unwrap_err(),
+        &ds.write::<f64>(&[]).unwrap_err(),
         "cannot overwrite a dataset with a null dataspace",
     );
     assertion::edit_unsupported(
-        ds.write(&[1.0_f64]).unwrap_err(),
+        &ds.write(&[1.0_f64]).unwrap_err(),
         "cannot overwrite a dataset with a null dataspace",
     );
     assert!(!file.has_staged_edits());
@@ -408,7 +408,7 @@ fn write_on_multidimensional_dataset_rejects_datatype_mismatch_at_commit() {
     ds.write(&[1_i32, 2, 3, 4]).unwrap();
     assert!(file.has_staged_edits());
     assertion::edit_unsupported(
-        file.commit().unwrap_err(),
+        &file.commit().unwrap_err(),
         "dataset overwrite datatype does not match the on-disk dataset (overwrite, not retype)",
     );
     assert!(!file.has_staged_edits());

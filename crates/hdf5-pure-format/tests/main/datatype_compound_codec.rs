@@ -56,7 +56,7 @@ fn datatype_compound_codecs_preserve_compound_properties(
         },
     )
     .unwrap();
-    assert_encoding(&bytes, expected, OffsetWidth::Eight);
+    assert_encoding(&bytes, &expected, OffsetWidth::Eight);
 }
 
 #[rstest]
@@ -98,7 +98,7 @@ fn datatype_compound_codecs_preserve_member_offset_widths(
         bytes[10..10 + width.get()],
         offset.to_le_bytes()[..width.get()]
     );
-    assert_encoding(&bytes, expected, OffsetWidth::Eight);
+    assert_encoding(&bytes, &expected, OffsetWidth::Eight);
 }
 
 #[test]
@@ -811,7 +811,7 @@ fn datatype_compound_codecs_preserve_float_member_versions(
         },
     )
     .unwrap();
-    assert_encoding(&bytes, expected, OffsetWidth::Eight);
+    assert_encoding(&bytes, &expected, OffsetWidth::Eight);
 }
 
 #[test]
@@ -949,11 +949,11 @@ fn datatype_compound_codecs_preserve_a_version_one_compound_in_a_version_three_c
     assert_eq!(retained.serialize(OffsetWidth::Eight).unwrap(), bytes,);
 }
 
-fn assert_encoding(bytes: &[u8], expected: DatatypeMessage, width: OffsetWidth) {
+fn assert_encoding(bytes: &[u8], expected: &DatatypeMessage, width: OffsetWidth) {
     let mut input = bytes.to_vec();
     input.push(0xff);
     let (message, consumed) = DatatypeMessage::parse_prefix(&input).unwrap();
     assert_eq!(consumed, bytes.len());
-    assert_eq!(message, expected);
+    assert_eq!(message, *expected);
     assert_eq!(message.serialize(width).unwrap(), bytes);
 }

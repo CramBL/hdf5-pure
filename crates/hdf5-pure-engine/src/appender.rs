@@ -809,7 +809,7 @@ enum Lifecycle {
 }
 
 /// Whether another write can follow a flush under the captured lossy-tail policy.
-#[derive(Eq, PartialEq)]
+#[derive(Clone, Copy, Eq, PartialEq)]
 enum FlushMode {
     Continue,
     /// Permits a partial tail because the appender is consumed after the flush.
@@ -893,12 +893,12 @@ mod tests {
                 appender.append(&[7i32]).unwrap();
             }
             fail_other_append(&file);
-            assert_uncertain(appender.append::<i32>(&[]).unwrap_err());
-            assert_uncertain(appender.append_raw(&[]).unwrap_err());
-            assert_uncertain(appender.append(&[8i32]).unwrap_err());
-            assert_uncertain(appender.flush().unwrap_err());
+            assert_uncertain(&appender.append::<i32>(&[]).unwrap_err());
+            assert_uncertain(&appender.append_raw(&[]).unwrap_err());
+            assert_uncertain(&appender.append(&[8i32]).unwrap_err());
+            assert_uncertain(&appender.flush().unwrap_err());
             assert_eq!(appender.unwritten(), expected);
-            assert_uncertain(appender.finish().unwrap_err());
+            assert_uncertain(&appender.finish().unwrap_err());
             assert!(matches!(
                 file.dataset("d").unwrap().into_buffered_appender(),
                 Err(Error::AllocationPublicationUncertain)
@@ -910,12 +910,12 @@ mod tests {
                 appender.append(&[7i32]).unwrap();
             }
             fail_other_append(&file);
-            assert_uncertain(appender.append::<i32>(&[]).unwrap_err());
-            assert_uncertain(appender.append_raw(&[]).unwrap_err());
-            assert_uncertain(appender.append(&[8i32]).unwrap_err());
-            assert_uncertain(appender.flush().unwrap_err());
+            assert_uncertain(&appender.append::<i32>(&[]).unwrap_err());
+            assert_uncertain(&appender.append_raw(&[]).unwrap_err());
+            assert_uncertain(&appender.append(&[8i32]).unwrap_err());
+            assert_uncertain(&appender.flush().unwrap_err());
             assert_eq!(appender.unwritten(), expected);
-            assert_uncertain(appender.finish().unwrap_err());
+            assert_uncertain(&appender.finish().unwrap_err());
             assert!(matches!(
                 dataset.buffered_appender(),
                 Err(Error::AllocationPublicationUncertain)
@@ -923,8 +923,8 @@ mod tests {
             drop(dataset);
         }
         disk_log::start();
-        assert_uncertain(file.sync().unwrap_err());
-        assert_uncertain(file.clone().close().unwrap_err());
+        assert_uncertain(&file.sync().unwrap_err());
+        assert_uncertain(&file.clone().close().unwrap_err());
         drop(file);
         assert!(disk_log::take().is_empty());
         assert_eq!(fs::read(&path).unwrap(), before);
@@ -944,7 +944,7 @@ mod tests {
         assert_eq!(error.to_string(), "injected disk write failure");
     }
 
-    fn assert_uncertain(error: Error) {
+    fn assert_uncertain(error: &Error) {
         assert!(
             matches!(error, Error::AllocationPublicationUncertain),
             "{error:?}"
@@ -968,11 +968,11 @@ mod tests {
         assert_write_error(appender.append_raw(&failure.bytes[5..]).unwrap_err());
         assert_eq!(appender.unwritten(), failure.pending());
         assert_eq!(appender.buffered_elements(), failure.pending_elements());
-        assert_poisoned(appender.append(&[19i32]).unwrap_err());
-        assert_poisoned(appender.append_raw(&[0]).unwrap_err());
-        assert_poisoned(appender.flush().unwrap_err());
+        assert_poisoned(&appender.append(&[19i32]).unwrap_err());
+        assert_poisoned(&appender.append_raw(&[0]).unwrap_err());
+        assert_poisoned(&appender.flush().unwrap_err());
         assert_eq!(appender.unwritten(), failure.pending());
-        assert_poisoned(appender.finish().unwrap_err());
+        assert_poisoned(&appender.finish().unwrap_err());
 
         let expected = failure.assert_publication(&file, &dataset, before);
         dataset.buffered_appender().unwrap().finish().unwrap();
@@ -998,7 +998,7 @@ mod tests {
         assert_write_error(appender.append_raw(&failure.bytes[5..]).unwrap_err());
         assert_eq!(appender.unwritten(), failure.pending());
         assert_eq!(appender.buffered_elements(), failure.pending_elements());
-        assert_poisoned(appender.flush().unwrap_err());
+        assert_poisoned(&appender.flush().unwrap_err());
         assert_eq!(appender.discard(), failure.pending());
 
         let expected = failure.assert_publication(&file, &dataset, before);
@@ -1229,12 +1229,12 @@ mod tests {
         ));
     }
 
-    fn assert_poisoned(error: Error) {
+    fn assert_poisoned(error: &Error) {
         let Error::AppendInPlaceUnsupported(reason) = error else {
             panic!("expected poisoned appender error, got {error:?}");
         };
         assert_eq!(
-            reason,
+            *reason,
             "this buffered appender failed a write and holds unwritten elements\n\
                      HINT: take the unwritten elements and append them with a new appender"
         );

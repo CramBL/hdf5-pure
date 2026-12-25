@@ -184,7 +184,7 @@ impl Drop for Fixture {
 /// assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
 /// # Ok::<(), std::io::Error>(())
 /// ```
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct Readiness<'a>(&'a [u8]);
 
 impl<'a> TryFrom<&'a [u8]> for Readiness<'a> {

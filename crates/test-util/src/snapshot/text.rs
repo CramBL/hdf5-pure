@@ -185,9 +185,9 @@ pub enum Value {
 }
 
 impl Value {
-    /// Creates a text cell from a value's string representation.
-    pub fn text(value: impl ToString) -> Self {
-        Self::Text(value.to_string())
+    /// Creates a text cell that contains `value`.
+    pub fn text(value: impl Into<String>) -> Self {
+        Self::Text(value.into())
     }
 
     fn render(self) -> String {

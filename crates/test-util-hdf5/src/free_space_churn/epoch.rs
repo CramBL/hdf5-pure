@@ -290,7 +290,7 @@ fn validate_epoch(file: &File, spec: EpochSpec) -> Coverage {
     coverage.add(validate_dataset(
         file,
         &spec.dataset_path(CONTIGUOUS),
-        spec.data(0),
+        &spec.data(0),
         &[u64::try_from(spec.len).unwrap()],
         None,
         None,
@@ -315,7 +315,7 @@ fn validate_epoch(file: &File, spec: EpochSpec) -> Coverage {
     coverage.add(validate_dataset(
         file,
         &spec.dataset_path(CHUNKED),
-        spec.data(1),
+        &spec.data(1),
         &[u64::try_from(spec.len).unwrap()],
         Some(&[u64::try_from(CHUNK).unwrap()]),
         Some(ChunkIndex::FixedArray),
@@ -324,7 +324,7 @@ fn validate_epoch(file: &File, spec: EpochSpec) -> Coverage {
     coverage.add(validate_dataset(
         file,
         &spec.dataset_path(DEFLATE),
-        spec.compressible_data(),
+        &spec.compressible_data(),
         &[u64::try_from(spec.len).unwrap()],
         Some(&[u64::try_from(CHUNK).unwrap()]),
         Some(ChunkIndex::FixedArray),
@@ -347,7 +347,7 @@ fn validate_epoch(file: &File, spec: EpochSpec) -> Coverage {
     coverage.add(validate_dataset(
         file,
         &spec.dataset_path(SHUFFLE_DEFLATE),
-        spec.data(3),
+        &spec.data(3),
         &[u64::try_from(spec.len).unwrap()],
         Some(&[u64::try_from(CHUNK).unwrap()]),
         Some(ChunkIndex::FixedArray),
@@ -370,7 +370,7 @@ fn validate_epoch(file: &File, spec: EpochSpec) -> Coverage {
     coverage.add(validate_dataset(
         file,
         &spec.dataset_path(SCALE_OFFSET),
-        spec.scale_offset_data(),
+        &spec.scale_offset_data(),
         &[u64::try_from(spec.len).unwrap()],
         Some(&[u64::try_from(CHUNK).unwrap()]),
         Some(ChunkIndex::FixedArray),
@@ -384,7 +384,7 @@ fn validate_epoch(file: &File, spec: EpochSpec) -> Coverage {
             coverage.add(validate_dataset(
                 file,
                 &dense_path,
-                spec.dense_attr_data(),
+                &spec.dense_attr_data(),
                 &[u64::try_from(spec.dense_attr_data().len()).unwrap()],
                 None,
                 None,
@@ -435,7 +435,7 @@ fn validate_epoch(file: &File, spec: EpochSpec) -> Coverage {
             coverage.add(validate_dataset(
                 file,
                 &path,
-                expected.clone(),
+                &expected,
                 &[u64::try_from(expected.len()).unwrap()],
                 Some(&[u64::try_from(CHUNK).unwrap()]),
                 Some(ChunkIndex::ExtensibleArray),
@@ -450,7 +450,7 @@ fn validate_epoch(file: &File, spec: EpochSpec) -> Coverage {
             coverage.add(validate_dataset(
                 file,
                 &spec.dataset_path(RANK2),
-                spec.rank2_data(),
+                &spec.rank2_data(),
                 &[
                     u64::try_from(RANK2_ROWS).unwrap(),
                     u64::try_from(RANK2_COLS).unwrap(),
@@ -462,7 +462,7 @@ fn validate_epoch(file: &File, spec: EpochSpec) -> Coverage {
             coverage.add(validate_dataset(
                 file,
                 &spec.dataset_path(SINGLE_CHUNK),
-                spec.single_chunk_data(),
+                &spec.single_chunk_data(),
                 &[u64::try_from(SINGLE_CHUNK_LEN).unwrap()],
                 Some(&[u64::try_from(SINGLE_CHUNK_LEN).unwrap()]),
                 Some(ChunkIndex::SingleChunk),
@@ -476,7 +476,7 @@ fn validate_epoch(file: &File, spec: EpochSpec) -> Coverage {
 fn validate_dataset(
     file: &File,
     path: &str,
-    expected: Vec<i32>,
+    expected: &[i32],
     expected_shape: &[u64],
     expected_chunk_shape: Option<&[u64]>,
     expected_index: Option<ChunkIndex>,

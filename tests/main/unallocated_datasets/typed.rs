@@ -145,7 +145,7 @@ fn invalid_typed_declarations_fail_before_whole_file_output(
             error
         }
     };
-    assert_format_error(error, expected);
+    assert_format_error(error, &expected);
 }
 
 #[rstest]
@@ -183,7 +183,7 @@ fn invalid_typed_declarations_preserve_edit_state(
             configure(schema);
         })
         .unwrap_err();
-    assert_format_error(error, expected);
+    assert_format_error(error, &expected);
     assert!(!file.has_staged_edits());
     assert_eq!(
         parent.datasets().unwrap(),
@@ -237,7 +237,7 @@ fn typed_declarations_preserve_storage_conflicts(
             }
         }
     };
-    assert_format_error(error, FormatError::ConflictingDatasetStorage);
+    assert_format_error(error, &FormatError::ConflictingDatasetStorage);
 }
 
 #[rstest]
@@ -263,7 +263,7 @@ fn an_invalid_declaration_is_reported_after_element_data_is_staged() {
         .with_data(&[1_u32, 2, 3]);
     assert_format_error(
         builder.finish().unwrap_err(),
-        FormatError::ZeroSizedDatatype { class: 10 },
+        &FormatError::ZeroSizedDatatype { class: 10 },
     );
 }
 
@@ -310,11 +310,11 @@ fn declare<T: H5Element>(schema: &mut DatasetBuilder) -> &mut DatasetBuilder {
     schema.with_unallocated_storage_for::<T>(&[3])
 }
 
-fn assert_format_error(error: Error, expected: FormatError) {
+fn assert_format_error(error: Error, expected: &FormatError) {
     let Error::Format(actual) = error else {
         panic!("expected {expected:?}, got {error:?}");
     };
-    assert_eq!(actual, expected);
+    assert_eq!(actual, *expected);
 }
 
 #[cfg(target_pointer_width = "64")]

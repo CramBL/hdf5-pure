@@ -124,7 +124,7 @@ fn checks_signature_then_version_before_checksum(
     for &(at, value) in mutations {
         body[at] = value;
     }
-    assert_both_errors(&surrounded(&body, &[]), widths, expected);
+    assert_both_errors(&surrounded(&body, &[]), widths, &expected);
 }
 
 #[rstest]
@@ -140,7 +140,7 @@ fn checks_client_before_creation_geometry(
     }
     let length = body.len();
     checksum::restamp(&mut body, 0, length);
-    assert_both_errors(&surrounded(&body, &[]), widths, expected);
+    assert_both_errors(&surrounded(&body, &[]), widths, &expected);
 }
 
 #[rstest]
@@ -156,7 +156,7 @@ fn verification_covers_the_complete_header_body(#[case] at: usize, #[case] byte:
     assert_both_errors(
         &surrounded(&body, &[0xe9; 10]),
         widths,
-        FormatError::ChecksumMismatch { expected, computed },
+        &FormatError::ChecksumMismatch { expected, computed },
     );
 }
 
@@ -216,12 +216,12 @@ fn parse_region(image: &[u8], widths: FormatWidths) -> Result<ExtensibleArray, F
     locator.parse(region)
 }
 
-fn assert_both_errors(image: &[u8], widths: FormatWidths, expected: FormatError) {
+fn assert_both_errors(image: &[u8], widths: FormatWidths, expected: &FormatError) {
     assert_eq!(
         ExtensibleArrayHeader::parse_at(image, HEADER_OFFSET, widths).unwrap_err(),
-        expected,
+        *expected,
     );
-    assert_eq!(parse_region(image, widths).unwrap_err(), expected);
+    assert_eq!(parse_region(image, widths).unwrap_err(), *expected);
 }
 
 const BASE: u64 = 1 << 40;

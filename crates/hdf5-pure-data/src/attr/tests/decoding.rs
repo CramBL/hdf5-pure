@@ -255,12 +255,12 @@ fn unsigned_integer_narrowing_keeps_the_wider_fallback(
 #[test]
 fn a_slot_narrower_than_its_decoded_text_is_not_reported_as_padded() {
     let value = decode_raw(
-        Datatype::String(StringType::new(
+        &Datatype::String(StringType::new(
             NonZeroU32::new(2).unwrap(),
             StringPadding::NullPad,
             CharacterSet::Ascii,
         )),
-        vec![0xB0, b'C'],
+        &[0xB0, b'C'],
         vec![],
     )
     .expect("a fixed ASCII attribute decodes");
@@ -289,12 +289,9 @@ fn an_enum_attribute_decodes_as_its_base_type() {
         .unwrap(),
     );
 
+    assert_eq!(decode_raw(&h5py_bool, &[1], vec![]), Some(AttrValue::I8(1)));
     assert_eq!(
-        decode_raw(h5py_bool.clone(), vec![1], vec![]),
-        Some(AttrValue::I8(1))
-    );
-    assert_eq!(
-        decode_raw(h5py_bool, vec![1, 0, 1], vec![3]),
+        decode_raw(&h5py_bool, &[1, 0, 1], vec![3]),
         Some(AttrValue::I8Array(vec![1, 0, 1]))
     );
 }
@@ -316,7 +313,7 @@ fn an_unsigned_enum_attribute_keeps_its_base_signedness_and_width() {
     );
 
     assert_eq!(
-        decode_raw(mode, 40_000_u16.to_le_bytes().to_vec(), vec![]),
+        decode_raw(&mode, &40_000_u16.to_le_bytes(), vec![]),
         Some(AttrValue::U16(40_000))
     );
 }
@@ -388,11 +385,11 @@ fn a_width_with_no_rust_integer_widens() {
         FixedPointType::new(3, DatatypeByteOrder::LittleEndian, false, 0, 24).unwrap(),
     );
     assert_eq!(
-        decode_raw(three_byte.clone(), vec![0xFF, 0xFF, 0xFF], vec![]),
+        decode_raw(&three_byte, &[0xFF, 0xFF, 0xFF], vec![]),
         Some(AttrValue::U64(0x00FF_FFFF))
     );
     assert_eq!(
-        decode_raw(three_byte, vec![1, 0, 0, 2, 0, 0], vec![2]),
+        decode_raw(&three_byte, &[1, 0, 0, 2, 0, 0], vec![2]),
         Some(AttrValue::U64Array(vec![1, 2]))
     );
 }
@@ -445,16 +442,16 @@ fn make_vlen_string_type(charset: CharacterSet) -> Datatype {
     ))
 }
 
-fn decode_raw(datatype: Datatype, raw_data: Vec<u8>, dimensions: Vec<u64>) -> Option<AttrValue> {
+fn decode_raw(datatype: &Datatype, raw_data: &[u8], dimensions: Vec<u64>) -> Option<AttrValue> {
     let dataspace = if dimensions.is_empty() {
         Dataspace::scalar()
     } else {
         Dataspace::simple(dimensions, None).unwrap()
     };
     match decode::decode_stored_attr_value(
-        &datatype,
+        datatype,
         &dataspace,
-        &raw_data,
+        raw_data,
         OffsetWidth::Eight,
         |_, _| panic!("unexpected variable-length payload resolution"),
     )

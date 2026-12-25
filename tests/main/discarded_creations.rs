@@ -98,7 +98,7 @@ fn append_staged_is_rejected_if_its_closure_commits_and_then_replaces_the_datase
     })
     .unwrap_err();
     assertion::edit_unsupported(
-        error,
+        &error,
         "a dataset is staged at this path in the same commit, so an append through a handle onto \
          the object the file holds there could only grow the object being replaced\n\
          HINT: append through the handle that staged the creation, or commit first",
@@ -225,7 +225,10 @@ fn the_handles_of_a_repeated_group_creation_address_one_creation_after_a_rejecte
         })
         .map(drop)
         .unwrap_err();
-    assertion::edit_unsupported(error, "a write needs a link name, and this path holds none");
+    assertion::edit_unsupported(
+        &error,
+        "a write needs a link name, and this path holds none",
+    );
     root.delete("removed").unwrap();
 
     first.set_attr("first", AttrValue::I64(1)).unwrap();

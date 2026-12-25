@@ -97,7 +97,7 @@ fn oversized_destinations_reject_every_staged_insertion(
         Destination::SameFileCopy => file.copy("template", &path_name).unwrap(),
         Destination::CrossFileCopy => file.copy_from(&source, "template", &path_name).unwrap(),
     }
-    assert_link_size_error(file.commit().unwrap_err());
+    assert_link_size_error(&file.commit().unwrap_err());
     drop(file);
     drop(source);
     assert_eq!(std::fs::read(&path).unwrap(), before);
@@ -228,7 +228,7 @@ fn destination_path(parent: &str, name: &str) -> String {
     }
 }
 
-fn assert_link_size_error(error: Error) {
+fn assert_link_size_error(error: &Error) {
     assert!(
         matches!(
             error,

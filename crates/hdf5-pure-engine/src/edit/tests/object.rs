@@ -208,7 +208,7 @@ fn a_copied_compact_reference_dataset_is_screened(#[case] address: u64, #[case] 
         ),
     );
     if rejected {
-        common::assert_unsupported(got.unwrap_err(), REFERENCE_INTO_RECLAIMED_SPACE);
+        common::assert_unsupported(&got.unwrap_err(), REFERENCE_INTO_RECLAIMED_SPACE);
     } else {
         got.unwrap();
     }
@@ -243,7 +243,7 @@ fn a_copied_reference_dataset_without_layout_is_rejected() {
     )
     .unwrap_err();
     common::assert_unsupported(
-        err,
+        &err,
         "a compact object-reference dataset's elements could not be read to screen \
          them against this commit's deletions\n\
          HINT: use separate commits",
@@ -312,7 +312,7 @@ fn unreadable_reference_slots_are_rejected(
         base: AddressMap::from_effective_base(BaseAddress::ZERO),
     };
     common::assert_unsupported(
-        edit::screen_resolved_references(&datatype, &raw, &invalidated).unwrap_err(),
+        &edit::screen_resolved_references(&datatype, &raw, &invalidated).unwrap_err(),
         "a reference this commit writes sits in a datatype whose addresses this screen \
          cannot read — a width other than eight, a dataset-region reference, a \
          variable length of them, or a compound holding one beside a reference it can \
@@ -363,11 +363,11 @@ fn a_raw_reference_target_is_screened_like_a_path_one() {
     };
 
     common::assert_unsupported(
-        resolve(300, vec![(248, 71)], Vec::new()).unwrap_err(),
+        &resolve(300, vec![(248, 71)], Vec::new()).unwrap_err(),
         REFERENCE_INTO_RECLAIMED_SPACE,
     );
     common::assert_unsupported(
-        resolve(300, Vec::new(), vec![300]).unwrap_err(),
+        &resolve(300, Vec::new(), vec![300]).unwrap_err(),
         REFERENCE_TO_A_MOVED_OBJECT,
     );
     assert_eq!(
@@ -489,7 +489,7 @@ fn a_copied_reference_attribute_is_screened_in_both_storages(
         ),
     );
     if rejected {
-        common::assert_unsupported(result.unwrap_err(), REFERENCE_INTO_RECLAIMED_SPACE);
+        common::assert_unsupported(&result.unwrap_err(), REFERENCE_INTO_RECLAIMED_SPACE);
     } else {
         result.unwrap();
     }
@@ -665,7 +665,7 @@ fn a_copied_hard_link_with_bytes_past_its_address_is_rejected() {
         panic!("expected the group to be rejected");
     };
     common::assert_unsupported(
-        err,
+        &err,
         "a group's links or link-info metadata cannot be reproduced",
     );
 }
@@ -692,7 +692,7 @@ fn a_copied_dataset_header_with_a_link_message_is_rejected() {
     ]) else {
         panic!("expected the dataset to be rejected");
     };
-    common::assert_unsupported(err, "a dataset header holds link messages");
+    common::assert_unsupported(&err, "a dataset header holds link messages");
 }
 
 fn read_group_with_link(link: &[u8]) -> Result<ObjModel, Error> {
@@ -936,7 +936,7 @@ fn reject_foreign_addresses_rejects_any_shared_message() {
     shared[3] = MessageFlags::SHARED.get(); // set the message's shared flag
     let err = copy::reject_foreign_addresses(&plain_region(shared)).unwrap_err();
     common::assert_unsupported(
-        err,
+        &err,
         "a shared (committed/SOHM) object-header message cannot be copied to another file yet",
     );
 
@@ -1131,7 +1131,7 @@ fn a_truncated_prefix_with_optional_blocks_is_rejected(#[case] cut: usize) {
     let region = attr_region_in(props, &[("alpha", 0)], 1);
     let header = v2_header_bytes(props, &region);
     common::assert_unsupported(
-        edit::object_header::oh_region_at(
+        &edit::object_header::oh_region_at(
             &header[..cut],
             PhysicalAddress::new(0),
             PhysicalAddress::new(header.len() as u64),
@@ -1639,7 +1639,7 @@ fn malformed_message_region_returns_a_header_build_error() {
         ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
     ))
     .unwrap_err();
-    common::assert_unsupported(err, "malformed object header message");
+    common::assert_unsupported(&err, "malformed object header message");
 }
 
 #[test]
@@ -1891,7 +1891,7 @@ fn chunked_copies_reject_invalid_payload_extents(
     ) else {
         panic!("expected an invalid chunk extent to be rejected");
     };
-    common::assert_unsupported(error, "chunk data is out of bounds");
+    common::assert_unsupported(&error, "chunk data is out of bounds");
 }
 
 fn copy_reader<'a>(src: &'a BytesSource<&'a [u8]>) -> CopyReader<'a> {

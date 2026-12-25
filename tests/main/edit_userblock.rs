@@ -149,7 +149,7 @@ fn userblock_cross_file_copy_from_userblock_source_is_refused() {
     // The eager read happens in `copy_from`, so the refusal surfaces there.
     let error = s.copy_from(&source, "alpha", "imported").unwrap_err();
     test_util_hdf5::assertion::edit_unsupported(
-        error,
+        &error,
         "cross-file copy requires the source file to have no userblock (base address 0)",
     );
     drop(s);

@@ -21,7 +21,7 @@ use test_util_hdf5::assertion;
         })
         .unwrap(),
     |error| assertion::edit_unsupported(
-        error,
+        &error,
         "dataset overwrite shape does not match the on-disk dataset (overwrite, not reshape)",
     )
 )]

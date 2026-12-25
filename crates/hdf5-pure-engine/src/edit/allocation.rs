@@ -136,7 +136,11 @@ impl AllocationPublication {
     /// Returns [`FormatError::Internal`] if the attempt belongs to another session or generation,
     /// or the session has no corresponding uncertain attempt.
     fn cancel(&mut self, attempt: PublicationAttempt) -> Result<(), Error> {
-        if !Arc::ptr_eq(&self.session, &attempt.session) {
+        let PublicationAttempt {
+            session,
+            generation: attempted,
+        } = attempt;
+        if !Arc::ptr_eq(&self.session, &session) {
             return Err(mismatched_publication());
         }
         let State::Uncertain {
@@ -146,7 +150,7 @@ impl AllocationPublication {
         else {
             return Err(mismatched_publication());
         };
-        if generation != attempt.generation {
+        if generation != attempted {
             return Err(mismatched_publication());
         }
         self.state = State::Confirmed(confirmed);

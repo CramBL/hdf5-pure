@@ -30,7 +30,7 @@ enum CReads {
 }
 
 fn c_reads(path: &Path) -> CReads {
-    c_child(path, Operation::Count, AbortPolicy::Forbid).verdict
+    c_child(path, &Operation::Count, AbortPolicy::Forbid).verdict
 }
 
 struct CDetail {
@@ -62,10 +62,10 @@ impl CDetail {
 }
 
 fn c_reads_in_detail(path: &Path) -> CDetail {
-    c_child(path, Operation::Details, AbortPolicy::Forbid)
+    c_child(path, &Operation::Details, AbortPolicy::Forbid)
 }
 
-fn c_child(path: &Path, operation: Operation, abort: AbortPolicy) -> CDetail {
+fn c_child(path: &Path, operation: &Operation, abort: AbortPolicy) -> CDetail {
     assert!(path.is_file(), "missing dense-attribute fixture: {path:?}");
     let mut command = process::command(env!("CARGO_BIN_EXE_dense-attributes")).unwrap();
     command
@@ -75,7 +75,7 @@ fn c_child(path: &Path, operation: Operation, abort: AbortPolicy) -> CDetail {
         .unwrap()
         .finish()
         .unwrap_or_else(|error| panic!("dense-attribute fixture failed: {error}"));
-    let outcome = dense_attributes::observe(&operation, abort, output)
+    let outcome = dense_attributes::observe(operation, abort, output)
         .unwrap_or_else(|error| panic!("dense-attribute protocol failed: {error}"));
     match outcome {
         Outcome::Aborted => CDetail::new(CReads::Aborted),
@@ -112,15 +112,19 @@ fn c_child(path: &Path, operation: Operation, abort: AbortPolicy) -> CDetail {
 }
 
 fn c_looks_up_by_name(path: &Path, names: &[String]) -> CDetail {
-    c_child(path, Operation::Lookup(names.to_vec()), AbortPolicy::Forbid)
+    c_child(
+        path,
+        &Operation::Lookup(names.to_vec()),
+        AbortPolicy::Forbid,
+    )
 }
 
 fn c_inserts_then_reads(path: &Path) -> CDetail {
-    c_child(path, Operation::InsertHuge, AbortPolicy::Forbid)
+    c_child(path, &Operation::InsertHuge, AbortPolicy::Forbid)
 }
 
 fn c_inserts_managed_then_reads(path: &Path) -> CDetail {
-    c_child(path, Operation::InsertManaged, AbortPolicy::Forbid)
+    c_child(path, &Operation::InsertManaged, AbortPolicy::Forbid)
 }
 
 /// Both sides of the managed/huge threshold, against the library that has to read
@@ -543,7 +547,7 @@ fn c_observes_checksum_and_managed_limit_corruption(#[case] corruption: HeapCorr
 /// assertion abort permitted by the child protocol. Acceptance requires every
 /// attribute name, data size, and integer sum to match the valid control.
 fn assert_native_corruption(path: &Path, corruption: HeapCorruption, payload: usize) {
-    let detail = c_child(path, Operation::Count, AbortPolicy::AttributeRelease);
+    let detail = c_child(path, &Operation::Count, AbortPolicy::AttributeRelease);
     match (corruption, detail.verdict) {
         (_, CReads::Aborted) => {}
         (HeapCorruption::Checksum, CReads::Error(rejection)) => {

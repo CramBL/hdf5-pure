@@ -431,7 +431,7 @@ fn enumeration_rejects_descriptor_width_mismatch_with_equal_parent_size(
         &datatype,
         &retained,
         destination,
-        FormatError::EnumBaseOffsetWidthMismatch {
+        &FormatError::EnumBaseOffsetWidthMismatch {
             source_offset_size: 4,
             destination_offset_size: destination.get(),
         },
@@ -462,7 +462,7 @@ fn nested_enumeration_base_rejects_every_destination_for_mixed_offsets(
         &datatype,
         &retained,
         destination,
-        FormatError::EnumBaseOffsetWidthMismatch {
+        &FormatError::EnumBaseOffsetWidthMismatch {
             source_offset_size,
             destination_offset_size: destination.get(),
         },
@@ -489,7 +489,7 @@ fn enumeration_rejects_inner_sequence_descriptor_width_mismatch() {
         &datatype,
         &retained,
         OffsetWidth::Eight,
-        FormatError::EnumBaseOffsetWidthMismatch {
+        &FormatError::EnumBaseOffsetWidthMismatch {
             source_offset_size: 4,
             destination_offset_size: 8,
         },
@@ -582,14 +582,14 @@ fn assert_enum_destination_error(
     datatype: &Datatype,
     retained: &DatatypeMessage,
     destination: OffsetWidth,
-    expected: FormatError,
+    expected: &FormatError,
 ) {
     assert_eq!(
         format::write::Datatype::new(datatype, destination).unwrap_err(),
-        expected
+        *expected
     );
-    assert_eq!(retained.stored_size(destination).unwrap_err(), expected);
-    assert_eq!(retained.serialize(destination).unwrap_err(), expected);
+    assert_eq!(retained.stored_size(destination).unwrap_err(), *expected);
+    assert_eq!(retained.serialize(destination).unwrap_err(), *expected);
 }
 
 #[derive(Clone, Copy, Debug)]

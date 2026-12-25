@@ -92,7 +92,7 @@ impl ContinuationTree {
             ),
         };
         continuation_image(
-            v2_bytes::Header::new()
+            &v2_bytes::Header::new()
                 .continuation(BLOCK_A, &a, WIDTHS)
                 .continuation(BLOCK_B, &b, WIDTHS),
             &[
@@ -106,7 +106,7 @@ impl ContinuationTree {
 }
 
 /// Returns the bytes of `header`, with each block of `blocks` placed at its offset.
-pub(super) fn continuation_image(header: v2_bytes::Header, blocks: &[(usize, &[u8])]) -> Vec<u8> {
+pub(super) fn continuation_image(header: &v2_bytes::Header, blocks: &[(usize, &[u8])]) -> Vec<u8> {
     let mut image = Image::starting_with(&header.build());
     for &(at, block) in blocks {
         image.place(at, block);

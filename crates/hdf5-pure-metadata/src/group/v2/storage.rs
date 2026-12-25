@@ -666,7 +666,7 @@ mod tests {
         ];
         let info = LinkInfoMessage::compact(OffsetWidth::Eight, Some(2), true);
         let storage = GroupLinkStorage::new(&info, links).unwrap();
-        let plan = DenseLinkPlan::new(storage, widths().lengths).unwrap();
+        let plan = DenseLinkPlan::new(&storage, widths().lengths).unwrap();
         let heap_address = RelativeAddress::new(0x100);
         let image = plan.serialize(heap_address).unwrap();
         let mut bytes = vec![0u8; 0x100];

@@ -193,6 +193,7 @@ impl<'a> Fixture<'a> {
 }
 
 /// A defined address within the file, in encoded and physical coordinates.
+#[derive(Clone, Copy)]
 struct Address {
     encoded: RelativeAddress,
     physical: PhysicalAddress,

@@ -288,7 +288,7 @@ impl<T> NumericOutput<T> for &mut Vec<T> {
         src: &[u8],
         order: FixedWidthByteOrder,
     ) -> Result<(), FormatError> {
-        primitive::decode_fixed_width_into::<W, S, T, C>(src, order, C::default(), self)
+        primitive::decode_fixed_width_into::<W, S, T, C>(src, order, &C::default(), self)
     }
 
     fn fixed_point<S>(

@@ -170,7 +170,7 @@ fn schema_validation_detects_equal_values_with_a_different_datatype() {
     let file = File::open(&path).unwrap();
     let dataset = file.dataset("different").unwrap();
     assert_eq!(dataset.read::<i32>().unwrap(), [13; 32]);
-    case::assert_schema(&dataset, Datatype::FixedPoint(FixedPointType::i32()), 32);
+    case::assert_schema(&dataset, &Datatype::FixedPoint(FixedPointType::i32()), 32);
 }
 
 #[test]
@@ -187,7 +187,7 @@ fn schema_validation_detects_equal_values_with_a_different_shape() {
     let file = File::open(&path).unwrap();
     let dataset = file.dataset("different").unwrap();
     assert_eq!(dataset.read::<i32>().unwrap(), [13; 32]);
-    case::assert_schema(&dataset, Datatype::FixedPoint(FixedPointType::i32()), 32);
+    case::assert_schema(&dataset, &Datatype::FixedPoint(FixedPointType::i32()), 32);
 }
 
 fn lifecycle(case: Case) {

@@ -72,9 +72,9 @@ pub(super) fn gather_fixture(path: &Path, tables: usize, paged: bool) {
 }
 
 /// Asserts [`Error::EditUnsupported`] with the complete expected reason.
-pub(super) fn assert_unsupported(error: Error, expected: &str) {
+pub(super) fn assert_unsupported(error: &Error, expected: &str) {
     let Error::EditUnsupported(reason) = error else {
         panic!("expected EditUnsupported, got {error:?}");
     };
-    assert_eq!(reason, expected);
+    assert_eq!(*reason, expected);
 }

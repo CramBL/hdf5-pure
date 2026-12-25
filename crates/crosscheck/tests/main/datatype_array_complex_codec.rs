@@ -53,7 +53,7 @@ fn datatype_array_complex_codecs_preserve_native_arrays(
             LibraryVersion::V110
         },
         datatype,
-        Datatype::Array(ArrayType::new(semantic, vec![2, 3]).unwrap()),
+        &Datatype::Array(ArrayType::new(semantic, vec![2, 3]).unwrap()),
     );
 }
 
@@ -75,7 +75,7 @@ fn datatype_array_complex_codecs_preserve_native_complex(#[case] parent: Complex
         OffsetWidth::Eight,
         LibraryVersion::latest(),
         datatype,
-        Datatype::Complex(ComplexType::new(component).unwrap()),
+        &Datatype::Complex(ComplexType::new(component).unwrap()),
     );
 }
 
@@ -83,7 +83,7 @@ fn assert_native(
     width: OffsetWidth,
     version: LibraryVersion,
     datatype: NativeDatatype,
-    semantic: Datatype,
+    semantic: &Datatype,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("datatype.h5");
@@ -137,13 +137,13 @@ fn assert_native(
         (decoded.into_datatype(), bytes_read),
         (message.to_datatype().unwrap(), consumed)
     );
-    assert_eq!(message.to_datatype().unwrap(), semantic);
+    assert_eq!(message.to_datatype().unwrap(), *semantic);
     assert_eq!(message.serialize(width).unwrap(), bytes[..consumed]);
     assert_eq!(&bytes[consumed..], vec![0; bytes.len() - consumed]);
-    let canonical = format::serialize_datatype_with_offset_width(&semantic, width).unwrap();
+    let canonical = format::serialize_datatype_with_offset_width(semantic, width).unwrap();
     let (parsed, consumed) = DatatypeMessage::parse_prefix(&canonical).unwrap();
     assert_eq!(consumed, canonical.len());
-    assert_eq!(parsed.to_datatype().unwrap(), semantic);
+    assert_eq!(parsed.to_datatype().unwrap(), *semantic);
     match parsed.properties() {
         DatatypeProperties::Array {
             base_type,

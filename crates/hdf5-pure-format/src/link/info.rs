@@ -350,6 +350,7 @@ impl LinkCreationOrderIndex {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(crate) enum LinkInfoAddressField {
     Heap,
     NameIndex,

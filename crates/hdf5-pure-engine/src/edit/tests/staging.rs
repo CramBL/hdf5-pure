@@ -40,7 +40,7 @@ fn overwriting_the_root_group_is_rejected_at_staging() {
     let err = s
         .stage_dataset_write(&ObjectPathBuf::parse("/"), db)
         .unwrap_err();
-    common::assert_unsupported(err, "cannot overwrite the root group");
+    common::assert_unsupported(&err, "cannot overwrite the root group");
     assert!(!s.has_staged_edits());
 }
 
@@ -215,11 +215,11 @@ fn a_creation_colliding_with_a_surviving_link_is_rejected_where_it_is_staged() {
         .stage_created_dataset(&ObjectPathBuf::parse("existing"), i32_dataset(&[9]))
         .unwrap_err();
     common::assert_unsupported(
-        err,
+        &err,
         "a link with this name already exists in the target group",
     );
     common::assert_unsupported(
-        e.create_group(&ObjectPathBuf::parse("existing"))
+        &e.create_group(&ObjectPathBuf::parse("existing"))
             .unwrap_err(),
         "a link with this name already exists in the target group",
     );
@@ -242,7 +242,7 @@ fn a_second_creation_at_a_staged_path_is_rejected_where_it_is_staged() {
         .stage_created_dataset(&ObjectPathBuf::parse("fresh"), i32_dataset(&[9]))
         .unwrap_err();
     common::assert_unsupported(
-        err,
+        &err,
         "this session already stages an object with this name in the target group\n\
          HINT: delete it to discard that creation before staging another in its place",
     );
@@ -257,13 +257,13 @@ fn a_second_creation_at_a_staged_path_is_rejected_where_it_is_staged() {
         vec![("fresh".to_owned(), StagedKind::Dataset)]
     );
     common::assert_unsupported(
-        e.create_group(&ObjectPathBuf::parse("fresh")).unwrap_err(),
+        &e.create_group(&ObjectPathBuf::parse("fresh")).unwrap_err(),
         "this session already stages an object with this name in the target group\n\
          HINT: delete it to discard that creation before staging another in its place",
     );
     e.create_group(&ObjectPathBuf::parse("g")).unwrap();
     common::assert_unsupported(
-        e.stage_created_dataset(&ObjectPathBuf::parse("g"), i32_dataset(&[9]))
+        &e.stage_created_dataset(&ObjectPathBuf::parse("g"), i32_dataset(&[9]))
             .unwrap_err(),
         "this session already stages an object with this name in the target group\n\
          HINT: delete it to discard that creation before staging another in its place",
@@ -281,7 +281,7 @@ fn a_replacement_is_staged_once_and_discarding_it_frees_the_name_again() {
     e.stage_created_dataset(&ObjectPathBuf::parse("existing"), i32_dataset(&[9]))
         .unwrap();
     common::assert_unsupported(
-        e.stage_created_dataset(&ObjectPathBuf::parse("existing"), i32_dataset(&[8, 8]))
+        &e.stage_created_dataset(&ObjectPathBuf::parse("existing"), i32_dataset(&[8, 8]))
             .unwrap_err(),
         "this session already stages an object with this name in the target group\n\
          HINT: delete it to discard that creation before staging another in its place",
@@ -342,7 +342,7 @@ fn deleting_an_ancestor_alone_preserves_committed_child_visibility() {
         .stage_created_dataset(&ObjectPathBuf::parse("g/inner"), i32_dataset(&[9]))
         .unwrap_err();
     common::assert_unsupported(
-        err,
+        &err,
         "a link with this name already exists in the target group",
     );
     assert_eq!(kind(&e, "g/inner"), None, "the file's own dataset");
@@ -353,7 +353,7 @@ fn deleting_an_ancestor_alone_preserves_committed_child_visibility() {
         "nothing rebuilds `g`, so its names are not handed over"
     );
     common::assert_unsupported(
-        e.commit().unwrap_err(),
+        &e.commit().unwrap_err(),
         "a deletion overlaps an addition in the same commit\n\
          HINT: replace the path instead, or use separate commits",
     );
@@ -442,7 +442,7 @@ fn an_append_onto_a_staged_dataset_grows_the_pending_creation() {
 
     let mut b = AppendBuilder::new();
     b.append::<i32>(&[3, 4]);
-    e.stage_dataset_append_pending(&ObjectPathBuf::parse("col"), b)
+    e.stage_dataset_append_pending(&ObjectPathBuf::parse("col"), &b)
         .unwrap();
     assert_eq!(
         e.staged_dataset_meta(&ObjectPathBuf::parse("col"))
@@ -473,7 +473,7 @@ fn an_append_through_a_handle_onto_the_replaced_object_is_rejected() {
     let mut b = AppendBuilder::new();
     b.append::<i32>(&[200]);
     common::assert_unsupported(
-        e.stage_dataset_append(&ObjectPathBuf::parse("existing"), b)
+        &e.stage_dataset_append(&ObjectPathBuf::parse("existing"), b)
             .unwrap_err(),
         "a dataset is staged at this path in the same commit, so an append through a \
          handle onto the object the file holds there could only grow the object being \
@@ -500,7 +500,7 @@ fn incompatible_staged_appends_preserve_pending_dataset_shape() {
     let mut wrong_type = AppendBuilder::new();
     wrong_type.append::<f64>(&[1.0]);
     let error = e
-        .stage_dataset_append_pending(&ObjectPathBuf::parse("col"), wrong_type)
+        .stage_dataset_append_pending(&ObjectPathBuf::parse("col"), &wrong_type)
         .unwrap_err();
     let Error::AppendUnsupported(reason) = error else {
         panic!("expected AppendUnsupported, got {error:?}");
@@ -513,7 +513,7 @@ fn incompatible_staged_appends_preserve_pending_dataset_shape() {
     let mut partial = AppendBuilder::new();
     partial.append_raw(&[0u8, 1, 2]);
     let error = e
-        .stage_dataset_append_pending(&ObjectPathBuf::parse("col"), partial)
+        .stage_dataset_append_pending(&ObjectPathBuf::parse("col"), &partial)
         .unwrap_err();
     let Error::AppendUnsupported(reason) = error else {
         panic!("expected AppendUnsupported, got {error:?}");
@@ -532,7 +532,7 @@ fn incompatible_staged_appends_preserve_pending_dataset_shape() {
     let mut over = AppendBuilder::new();
     over.append::<i32>(&[3, 4]);
     let error = e
-        .stage_dataset_append_pending(&ObjectPathBuf::parse("capped"), over)
+        .stage_dataset_append_pending(&ObjectPathBuf::parse("capped"), &over)
         .unwrap_err();
     let Error::AppendUnsupported(reason) = error else {
         panic!("expected AppendUnsupported, got {error:?}");
@@ -641,7 +641,7 @@ fn a_batch_that_fails_leaves_the_staged_index_matching_the_staged_set() {
         s.stage_created_dataset(&ObjectPathBuf::parse("gone/col"), i32_dataset(&[2]))?;
         Err(Error::EditUnsupported("refused on purpose"))
     });
-    common::assert_unsupported(refused.unwrap_err(), "refused on purpose");
+    common::assert_unsupported(&refused.unwrap_err(), "refused on purpose");
     assert_eq!(kind(&e, "gone"), None);
     assert_eq!(kind(&e, "gone/col"), None);
     assert_eq!(kind(&e, "kept"), Some(StagedKind::Dataset));
@@ -672,17 +672,17 @@ fn an_edit_that_changes_staged_work_is_rejected_inside_a_batch() {
     let folded: Result<(), Error> = e.stage_atomically(|s| {
         let mut b = AppendBuilder::new();
         b.append::<i32>(&[3]);
-        s.stage_dataset_append_pending(&ObjectPathBuf::parse("col"), b)
+        s.stage_dataset_append_pending(&ObjectPathBuf::parse("col"), &b)
     });
     common::assert_unsupported(
-        folded.unwrap_err(),
+        &folded.unwrap_err(),
         "an edit that changes or discards an already-staged object cannot be made inside an atomic \
          staging batch, whose undo drops additions only",
     );
     let discarded: Result<(), Error> =
         e.stage_atomically(|s| s.delete(&ObjectPathBuf::parse("col")));
     common::assert_unsupported(
-        discarded.unwrap_err(),
+        &discarded.unwrap_err(),
         "an edit that changes or discards an already-staged object cannot be made inside an atomic \
          staging batch, whose undo drops additions only",
     );

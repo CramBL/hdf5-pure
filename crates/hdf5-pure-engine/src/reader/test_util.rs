@@ -38,8 +38,8 @@ pub(crate) fn ownership(file: &File) -> Result<SpaceOwnership, Error> {
         source.read_exact_at(0, usize::try_from(source.len()).unwrap())
     })?;
     Ok(crate::edit::storage_snapshot(
-        image,
-        file.reusable_free_sections()?,
+        &image,
+        &file.reusable_free_sections()?,
     ))
 }
 
@@ -108,7 +108,7 @@ pub(in crate::reader) fn assert_space_ownership(
 }
 
 #[track_caller]
-pub(crate) fn assert_path_not_found(err: Error, expected: &str) {
+pub(crate) fn assert_path_not_found(err: &Error, expected: &str) {
     let Error::Format(FormatError::PathNotFound(missing)) = &err else {
         panic!("expected PathNotFound({expected:?}), got {err:?}");
     };

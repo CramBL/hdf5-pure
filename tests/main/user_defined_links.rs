@@ -103,13 +103,13 @@ fn group_listings_and_lookups_reject_reserved_link_classes(
     let file = backend.open_image(image).unwrap();
     let root = file.root();
 
-    assert_invalid_link_type(root.groups().unwrap_err(), kind);
-    assert_invalid_link_type(root.datasets().unwrap_err(), kind);
-    assert_invalid_link_type(root.named_datatypes().unwrap_err(), kind);
-    assert_invalid_link_type(root.iter_groups().err().unwrap(), kind);
-    assert_invalid_link_type(root.iter_datasets().err().unwrap(), kind);
-    assert_invalid_link_type(root.dataset("bad").err().unwrap(), kind);
-    assert_invalid_link_type(root.group("bad").err().unwrap(), kind);
+    assert_invalid_link_type(&root.groups().unwrap_err(), kind);
+    assert_invalid_link_type(&root.datasets().unwrap_err(), kind);
+    assert_invalid_link_type(&root.named_datatypes().unwrap_err(), kind);
+    assert_invalid_link_type(&root.iter_groups().err().unwrap(), kind);
+    assert_invalid_link_type(&root.iter_datasets().err().unwrap(), kind);
+    assert_invalid_link_type(&root.dataset("bad").err().unwrap(), kind);
+    assert_invalid_link_type(&root.group("bad").err().unwrap(), kind);
 
     drop(root);
     file.close().unwrap();
@@ -208,11 +208,11 @@ fn assert_path_not_found(err: Error, expected: &str) {
     assert_eq!(path, expected);
 }
 
-fn assert_invalid_link_type(err: Error, expected: u8) {
+fn assert_invalid_link_type(err: &Error, expected: u8) {
     let Error::Format(FormatError::InvalidLinkType(kind)) = err else {
         panic!("expected InvalidLinkType({expected}), got {err:?}");
     };
-    assert_eq!(kind, expected);
+    assert_eq!(*kind, expected);
 }
 
 fn build_group_with_extra_link(extra_name: &str, extra_body: &[u8], dense: bool) -> Vec<u8> {

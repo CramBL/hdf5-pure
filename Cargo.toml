@@ -223,6 +223,7 @@ mut_mut = "warn"
 mutex_integer = "warn"
 needless_continue = "warn"
 needless_for_each = "warn"
+needless_pass_by_value = "warn"
 needless_raw_string_hashes = "warn"
 negative_feature_names = "warn"
 redundant_closure_for_method_calls = "warn"
@@ -287,8 +288,6 @@ cast_precision_loss = "allow"
 arithmetic_side_effects = "allow"
 
 # API shape.
-# TODO
-needless_pass_by_value = "allow"
 # TODO: a dropped handle or shape is a bug.
 must_use_candidate = "allow"
 

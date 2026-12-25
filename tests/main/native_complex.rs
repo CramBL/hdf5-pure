@@ -257,19 +257,19 @@ fn native_complex_public_inspection_preserves_type_and_extent(
 fn native_complex_numeric_readers_report_the_complex_class(#[case] component: Component) {
     let file = File::from_bytes(Container::Native.file(component)).unwrap();
     let dataset = file.dataset("values").unwrap();
-    numeric_mismatch(dataset.read::<f64>().unwrap_err());
-    numeric_mismatch(dataset.read::<f32>().unwrap_err());
-    numeric_mismatch(dataset.read::<i64>().unwrap_err());
-    numeric_mismatch(dataset.read::<i32>().unwrap_err());
-    numeric_mismatch(dataset.read::<i16>().unwrap_err());
-    numeric_mismatch(dataset.read::<i8>().unwrap_err());
-    numeric_mismatch(dataset.read::<u64>().unwrap_err());
-    numeric_mismatch(dataset.read::<u32>().unwrap_err());
-    numeric_mismatch(dataset.read::<u16>().unwrap_err());
-    numeric_mismatch(dataset.read::<u8>().unwrap_err());
-    numeric_mismatch(dataset.read::<f64>().unwrap_err());
-    numeric_mismatch(dataset.read_rows::<f64>(0..1).unwrap_err());
-    numeric_mismatch(dataset.read_region::<f64>((0..1,)).unwrap_err());
+    numeric_mismatch(&dataset.read::<f64>().unwrap_err());
+    numeric_mismatch(&dataset.read::<f32>().unwrap_err());
+    numeric_mismatch(&dataset.read::<i64>().unwrap_err());
+    numeric_mismatch(&dataset.read::<i32>().unwrap_err());
+    numeric_mismatch(&dataset.read::<i16>().unwrap_err());
+    numeric_mismatch(&dataset.read::<i8>().unwrap_err());
+    numeric_mismatch(&dataset.read::<u64>().unwrap_err());
+    numeric_mismatch(&dataset.read::<u32>().unwrap_err());
+    numeric_mismatch(&dataset.read::<u16>().unwrap_err());
+    numeric_mismatch(&dataset.read::<u8>().unwrap_err());
+    numeric_mismatch(&dataset.read::<f64>().unwrap_err());
+    numeric_mismatch(&dataset.read_rows::<f64>(0..1).unwrap_err());
+    numeric_mismatch(&dataset.read_region::<f64>((0..1,)).unwrap_err());
 }
 
 #[rstest]
@@ -772,7 +772,7 @@ fn dtype(component: Component, container: Container) -> DType {
     }
 }
 
-fn numeric_mismatch(err: Error) {
+fn numeric_mismatch(err: &Error) {
     let Error::Format(FormatError::TypeMismatch { expected, actual }) = &err else {
         panic!("{err:?}");
     };

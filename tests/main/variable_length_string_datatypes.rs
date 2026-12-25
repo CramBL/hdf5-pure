@@ -77,7 +77,7 @@ fn variable_length_strings_with_an_unsuitable_datatype_are_rejected(
                 .with_dtype(datatype.clone());
         })
         .unwrap_err();
-    assert_datatype_mismatch(error, datatype);
+    assert_datatype_mismatch(error, &datatype);
     assert_eq!(std::fs::read(&path).unwrap(), original);
 }
 
@@ -190,7 +190,7 @@ fn a_rejected_datatype_is_reported_after_a_second_datatype() {
         .with_vlen_strings(&["a"])
         .with_dtype(Datatype::u64())
         .with_dtype(global_heap_fixture::vlen_string());
-    assert_datatype_mismatch(builder.finish().unwrap_err(), Datatype::u64());
+    assert_datatype_mismatch(builder.finish().unwrap_err(), &Datatype::u64());
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -235,10 +235,10 @@ impl Writer {
 }
 
 #[track_caller]
-fn assert_datatype_mismatch(error: Error, expected: Datatype) {
+fn assert_datatype_mismatch(error: Error, expected: &Datatype) {
     let Error::Format(FormatError::DatasetVariableLengthDatatypeMismatch { datatype }) = error
     else {
         panic!("expected DatasetVariableLengthDatatypeMismatch, got {error:?}");
     };
-    assert_eq!(*datatype, expected);
+    assert_eq!(*datatype, *expected);
 }

@@ -78,6 +78,10 @@ impl OverwritePayloads {
         Self { writes }
     }
 
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "`take` consumes the ID, so its payload is taken once"
+    )]
     pub(in crate::edit) fn take(&mut self, id: OverwriteId) -> OverwriteBytes {
         let (_, values) = self
             .writes
@@ -1738,7 +1742,7 @@ impl WriteEngine {
                 let record = PreparedHardLinkRecord::new(
                     dry_run_links.widths().offsets,
                     dry_run_links.record_format(),
-                    leaf,
+                    &leaf,
                     order.take()?,
                 )?;
                 dry_run_links.push_bytes(record.as_bytes());

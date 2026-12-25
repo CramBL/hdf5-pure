@@ -12,7 +12,7 @@ use proc_macro::{Delimiter, Group, Ident, Literal, Punct, Spacing, Span, TokenSt
 /// release feature of its own.
 #[proc_macro_attribute]
 pub fn hdf5_1_10_tests(attr: TokenStream, item: TokenStream) -> TokenStream {
-    gate(attr, item, cfg!(feature = "__libhdf5-1.10"))
+    gate(&attr, item, cfg!(feature = "__libhdf5-1.10"))
 }
 
 /// Includes the annotated item when only the helper's HDF5 1.10 release tier is enabled.
@@ -22,7 +22,7 @@ pub fn hdf5_1_10_tests(attr: TokenStream, item: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn hdf5_1_10_series_tests(attr: TokenStream, item: TokenStream) -> TokenStream {
     gate(
-        attr,
+        &attr,
         item,
         cfg!(all(
             feature = "__libhdf5-1.10",
@@ -38,7 +38,7 @@ pub fn hdf5_1_10_series_tests(attr: TokenStream, item: TokenStream) -> TokenStre
 /// release feature of its own.
 #[proc_macro_attribute]
 pub fn hdf5_1_12_tests(attr: TokenStream, item: TokenStream) -> TokenStream {
-    gate(attr, item, cfg!(feature = "__libhdf5-1.12"))
+    gate(&attr, item, cfg!(feature = "__libhdf5-1.12"))
 }
 
 /// Includes the annotated item when the helper's `__libhdf5-bundled` feature is enabled.
@@ -46,10 +46,10 @@ pub fn hdf5_1_12_tests(attr: TokenStream, item: TokenStream) -> TokenStream {
 /// The invoking crate can use this attribute without defining a matching feature of its own.
 #[proc_macro_attribute]
 pub fn hdf5_bundled_tests(attr: TokenStream, item: TokenStream) -> TokenStream {
-    gate(attr, item, cfg!(feature = "__libhdf5-bundled"))
+    gate(&attr, item, cfg!(feature = "__libhdf5-bundled"))
 }
 
-fn gate(attr: TokenStream, item: TokenStream, enabled: bool) -> TokenStream {
+fn gate(attr: &TokenStream, item: TokenStream, enabled: bool) -> TokenStream {
     if !attr.is_empty() {
         return reject_arguments();
     }

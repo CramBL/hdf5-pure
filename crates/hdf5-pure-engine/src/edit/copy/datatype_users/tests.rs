@@ -46,7 +46,7 @@ fn copied_users_combine_dataset_compact_and_normalized_dense_types(#[case] versi
         attr.build()
     };
     let tree = tree(
-        vec![
+        &[
             shared_datatype(&reference),
             Message::new(MessageType::ATTRIBUTE, &attr),
         ],
@@ -60,15 +60,15 @@ fn copied_users_combine_dataset_compact_and_normalized_dense_types(#[case] versi
 fn copied_users_count_each_emitted_node_and_sort_distinct_targets() {
     let mut nodes = CopyTreeBuilder::default();
     nodes.push(node(
-        vec![shared_datatype(&datatype::committed_reference(900))],
+        &[shared_datatype(&datatype::committed_reference(900))],
         Vec::new(),
     ));
     nodes.push(node(
-        vec![shared_datatype(&datatype::committed_reference(500))],
+        &[shared_datatype(&datatype::committed_reference(500))],
         Vec::new(),
     ));
     let tree = nodes.finish(node(
-        vec![shared_datatype(&datatype::committed_reference(900))],
+        &[shared_datatype(&datatype::committed_reference(900))],
         Vec::new(),
     ));
     assert_eq!(
@@ -83,7 +83,7 @@ fn copied_users_count_each_emitted_node_and_sort_distinct_targets() {
 #[case::anonymous_heap(vec![shared_datatype(&sohm::heap_reference([0; sohm::HEAP_ID_LEN]))])]
 #[case::anonymous_shared_space(vec![shared_record(MessageType::DATASPACE, &sohm::heap_reference([0; sohm::HEAP_ID_LEN]))])]
 fn copied_users_complete_inline_and_anonymous_references(#[case] records: Vec<Message>) {
-    let tree = tree(records, Vec::new());
+    let tree = tree(&records, Vec::new());
     assert_eq!(
         counts(&tree.datatype_users(WIDTHS).unwrap().unwrap()),
         Vec::new()
@@ -97,7 +97,7 @@ fn copied_users_complete_inline_and_anonymous_references(#[case] records: Vec<Me
 #[case::unknown_shared(shared_record(MessageType(0xfe), &sohm::heap_reference([0; sohm::HEAP_ID_LEN])))]
 fn copied_user_completeness_requires_supported_reference_messages(#[case] message: Message) {
     let tree = tree(
-        vec![
+        &[
             shared_datatype(&datatype::committed_reference(900)),
             message,
         ],
@@ -121,7 +121,7 @@ fn copied_users_classify_undefined_fields_at_their_encoded_width(
     reference.truncate(
         reference.len() - usize::from(OffsetWidth::Eight.get()) + usize::from(width.get()),
     );
-    let tree = tree(vec![shared_datatype(&reference)], Vec::new());
+    let tree = tree(&[shared_datatype(&reference)], Vec::new());
     let users = tree
         .datatype_users(FormatWidths {
             offsets: width,
@@ -137,9 +137,9 @@ fn copied_users_classify_undefined_fields_at_their_encoded_width(
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 #[test]
 fn copied_user_lookup_storage_starts_with_a_committed_target() {
-    let empty_tree = tree(Vec::new(), Vec::new());
+    let empty_tree = tree(&[], Vec::new());
     let control_tree = tree(
-        vec![shared_datatype(&datatype::committed_reference(900))],
+        &[shared_datatype(&datatype::committed_reference(900))],
         Vec::new(),
     );
     let (empty, measured) = allocation::measure("empty_copied_type_users", || {
@@ -190,10 +190,7 @@ fn copied_users_preserve_attribute_framing_errors() {
         .flags(attribute::Flags::SHARED_DATATYPE)
         .build();
     attr.pop();
-    let tree = tree(
-        vec![Message::new(MessageType::ATTRIBUTE, &attr)],
-        Vec::new(),
-    );
+    let tree = tree(&[Message::new(MessageType::ATTRIBUTE, &attr)], Vec::new());
     let Err(error) = tree.datatype_users(WIDTHS) else {
         panic!("expected malformed copy metadata to be rejected")
     };
@@ -234,7 +231,7 @@ fn copied_users_report_record_framing_errors() {
 fn copied_users_preserve_reference_framing_errors() {
     let mut reference = datatype::committed_reference(900);
     reference.pop();
-    let tree = tree(vec![shared_datatype(&reference)], Vec::new());
+    let tree = tree(&[shared_datatype(&reference)], Vec::new());
     let Err(error) = tree.datatype_users(WIDTHS) else {
         panic!("expected malformed copy metadata to be rejected")
     };
@@ -307,8 +304,8 @@ fn foreign_copy_qualification_rejects_unclassified_or_committed_descendants(
     #[case] expected: &str,
 ) {
     let mut builder = CopyTreeBuilder::default();
-    builder.push(node(vec![message], Vec::new()));
-    let tree = builder.finish(node(Vec::new(), Vec::new()));
+    builder.push(node(&[message], Vec::new()));
+    let tree = builder.finish(node(&[], Vec::new()));
     let error = tree.require_foreign_datatype_users_absent().unwrap_err();
     let Error::EditUnsupported(reason) = error else {
         panic!("unexpected qualification error: {error:?}");
@@ -318,7 +315,7 @@ fn foreign_copy_qualification_rejects_unclassified_or_committed_descendants(
 
 #[test]
 fn foreign_copy_qualification_rejects_committed_dense_attribute_types() {
-    let tree = tree(Vec::new(), vec![dense_attribute("shared", Some(900))]);
+    let tree = tree(&[], vec![dense_attribute("shared", Some(900))]);
     let error = tree.require_foreign_datatype_users_absent().unwrap_err();
     assert!(
         matches!(
@@ -336,15 +333,15 @@ fn counts(users: &CopiedDatatypeUsers<'_>) -> Vec<(u64, u64)> {
         .collect()
 }
 
-fn tree(records: Vec<Message>, attrs: Vec<AttributeMessage>) -> CopyTree {
+fn tree(records: &[Message], attrs: Vec<AttributeMessage>) -> CopyTree {
     CopyTreeBuilder::default().finish(node(records, attrs))
 }
 
-fn node(records: Vec<Message>, attrs: Vec<AttributeMessage>) -> CopyNode {
+fn node(records: &[Message], attrs: Vec<AttributeMessage>) -> CopyNode {
     CopyNode::DatasetVerbatim {
         region: OhRegion::new(
             WIDTHS,
-            v2::message_records(&records, HeaderFlags::default()),
+            v2::message_records(records, HeaderFlags::default()),
             ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         ),
         dense_attrs: DenseAttrSet::new(WIDTHS, attrs, DenseAttrCreationOrder::Untracked, [])

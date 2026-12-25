@@ -367,6 +367,7 @@ fn heap_header(block: u64, used: usize) -> Vec<u8> {
     header
 }
 
+#[derive(Clone, Copy)]
 enum Values<'a> {
     F64(&'a [f64]),
     I32(&'a [i32]),

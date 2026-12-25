@@ -279,7 +279,7 @@ impl SharedTableSummary {
 }
 
 /// Whether the selected extension query decodes File Space Info.
-#[derive(Eq, PartialEq)]
+#[derive(Clone, Copy, Eq, PartialEq)]
 enum FileSpaceRead {
     Decode,
     Skip,

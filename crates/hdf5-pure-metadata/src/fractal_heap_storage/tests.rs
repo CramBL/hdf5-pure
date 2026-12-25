@@ -1702,18 +1702,16 @@ enum FilteredDamage {
 }
 
 fn filtered_header(
-    header: FractalHeapHeader,
+    mut header: FractalHeapHeader,
     root_direct_block_size: u64,
     pipeline: FilterPipeline,
 ) -> FractalHeapHeader {
-    FractalHeapHeader {
-        filtering: FractalHeapFiltering::Filtered {
-            root_direct_block_size,
-            root_filter_mask: 0,
-            pipeline,
-        },
-        ..header
-    }
+    header.filtering = FractalHeapFiltering::Filtered {
+        root_direct_block_size,
+        root_filter_mask: 0,
+        pipeline,
+    };
+    header
 }
 
 /// Writes the filtered `header` at [`STORAGE_HEAP_AT`] and returns its encoded length.

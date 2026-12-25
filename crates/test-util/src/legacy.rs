@@ -254,6 +254,7 @@ pub(crate) fn i32_datatype() -> Vec<u8> {
     datatype
 }
 
+#[derive(Clone, Copy)]
 enum Values<'a> {
     F32(&'a [f32]),
     F64(&'a [f64]),

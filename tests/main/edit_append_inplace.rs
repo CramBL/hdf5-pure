@@ -330,7 +330,7 @@ fn guard_refuses_pending_delete() {
     s.root().delete("d").unwrap();
     let err = s.dataset("d").unwrap().append(&[4]).unwrap_err();
     test_util_hdf5::assertion::append_in_place_unsupported(
-        err,
+        &err,
         "the dataset or an ancestor has a staged edit pending in this session\nHINT: commit the staged edits first, or use append_staged",
     );
 }
@@ -355,7 +355,7 @@ fn guard_refuses_append_after_staged_write() {
         .unwrap();
     let err = s.dataset("d").unwrap().append(&[6]).unwrap_err();
     test_util_hdf5::assertion::append_in_place_unsupported(
-        err,
+        &err,
         "the dataset or an ancestor has a staged edit pending in this session\nHINT: commit the staged edits first, or use append_staged",
     );
 }
@@ -409,7 +409,7 @@ fn fallback_non_extensible_array_refused() {
     let s = File::open_rw(&p).unwrap();
     let err = s.dataset("d").unwrap().append(&[5]).unwrap_err();
     test_util_hdf5::assertion::append_in_place_unsupported(
-        err,
+        &err,
         "append requires a single-chunk, Fixed Array, or Extensible Array index",
     );
     s.close().unwrap();
@@ -433,7 +433,7 @@ fn userblock_refuses_inplace_but_staged_append_dataset_works() {
         // catchable error.
         let err = s.dataset("d").unwrap().append(&[8, 9, 10, 11]).unwrap_err();
         test_util_hdf5::assertion::append_in_place_unsupported(
-            err,
+            &err,
             "in-place append does not support a file with a userblock (non-zero base address)\nHINT: use append_staged",
         );
         // The staged fallback handles it: rebuild the index, repoint last.
@@ -463,7 +463,7 @@ fn refusal_leaves_session_usable() {
         // A datatype mismatch is refused...
         let err = s.dataset("d").unwrap().append(&[1.0]).unwrap_err();
         test_util_hdf5::assertion::append_in_place_unsupported(
-            err,
+            &err,
             "append datatype does not match the on-disk dataset (wrong element type or byte order)",
         );
         // ...and the session keeps working for a correct append afterward.

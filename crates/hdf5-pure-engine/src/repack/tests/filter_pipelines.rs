@@ -22,8 +22,7 @@ fn repack_preserves_an_unallocated_unknown_filter(
 ) {
     let mut pipeline = test_util::filter_pipeline::user_filter(optional);
     pipeline.extend_from_slice(trailing_bytes);
-    let source =
-        File::from_bytes(unallocated_pipeline_source(pipeline.clone(), &[17], &[8])).unwrap();
+    let source = File::from_bytes(unallocated_pipeline_source(&pipeline, &[17], &[8])).unwrap();
     assert_eq!(source.dataset("d").unwrap().chunks().unwrap(), []);
 
     let destination = File::from_bytes(
@@ -48,7 +47,7 @@ fn repack_preserves_an_unallocated_unknown_filter(
 #[case::optional(true)]
 fn repack_rejects_an_unallocated_contiguous_filter(#[case] optional: bool) {
     let pipeline = test_util::filter_pipeline::user_filter(optional);
-    let mut bytes = unallocated_pipeline_source(pipeline.clone(), &[17, 1], &[8, 1]);
+    let mut bytes = unallocated_pipeline_source(&pipeline, &[17, 1], &[8, 1]);
     let source = File::from_bytes(bytes.clone()).unwrap();
     let header = source.dataset("d").unwrap().header_address().unwrap();
     drop(source);
@@ -94,7 +93,7 @@ fn repack_rejects_an_unallocated_contiguous_filter(#[case] optional: bool) {
 #[test]
 fn repack_rejects_an_unallocated_pipeline_with_reserved_flags() {
     let mut pipeline = test_util::filter_pipeline::user_filter(false);
-    let mut bytes = unallocated_pipeline_source(pipeline.clone(), &[17], &[8]);
+    let mut bytes = unallocated_pipeline_source(&pipeline, &[17], &[8]);
     let source = File::from_bytes(bytes.clone()).unwrap();
     let header_at = source.dataset("d").unwrap().header_address().unwrap();
     drop(source);
@@ -279,9 +278,9 @@ fn lzf_plus_deflate_pipeline_is_rejected() {
     );
 }
 
-fn unallocated_pipeline_source(pipeline: Vec<u8>, shape: &[u64], chunks: &[u64]) -> Vec<u8> {
+fn unallocated_pipeline_source(pipeline: &[u8], shape: &[u64], chunks: &[u64]) -> Vec<u8> {
     let header_bytes = v2::Header::new()
-        .message(Message::new(MessageType::FILTER_PIPELINE, &pipeline))
+        .message(Message::new(MessageType::FILTER_PIPELINE, pipeline))
         .build();
     let header = hdf5_pure_metadata::__private::object_header::parse(
         &header_bytes,

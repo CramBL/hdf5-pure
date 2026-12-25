@@ -399,15 +399,15 @@ impl Fixture {
             admitted.free_bytes()
         );
         file.close().unwrap();
-        self.inspect(path, elapsed, admitted, unclassified)
+        self.inspect(path, elapsed, &admitted, &unclassified)
     }
 
     fn inspect(
         self,
         path: &Path,
         elapsed: Duration,
-        admitted: FreeSections<PhysicalAddress>,
-        unclassified: Coverage,
+        admitted: &FreeSections<PhysicalAddress>,
+        unclassified: &Coverage,
     ) -> Observation {
         let Self {
             seed: _,
@@ -497,7 +497,7 @@ impl Fixture {
             FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
         )
         .unwrap();
-        assert_eq!(recovered.reusable_free_sections().unwrap(), admitted);
+        assert_eq!(recovered.reusable_free_sections().unwrap(), *admitted);
         assert_eq!(
             recovered
                 .reusable_space_stats()

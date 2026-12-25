@@ -30,7 +30,7 @@ pub struct FreeSpaceManagerEncoding<'a> {
 }
 
 impl<'a> FreeSpaceManagerEncoding<'a> {
-    pub(super) fn new(placement: Placement<'a>) -> Self {
+    pub(super) fn new(placement: &Placement<'a>) -> Self {
         let plan = placement.plan();
         Self {
             header: FreeSpaceManagerHeaderEncoding {

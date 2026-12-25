@@ -377,7 +377,7 @@ fn cross_file_copy_refuses_variable_length_dense_attrs() {
         .copy_from(&source, "vds", "vds")
         .expect_err("variable-length dense attrs must be refused cross-file");
     assertion::edit_unsupported(
-        err,
+        &err,
         "variable-length or reference dense (fractal-heap) attributes cannot be copied to another file yet",
     );
 }

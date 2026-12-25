@@ -271,7 +271,7 @@ fn v1_prepared_hard_link_and_link_patches_preserve_eight_byte_alignment() {
     let mut record = PreparedHardLinkRecord::new(
         OffsetWidth::Eight,
         HeaderRecordFormat::V1,
-        LinkNameBuf::new("child").unwrap(),
+        &LinkNameBuf::new("child").unwrap(),
         None,
     )
     .unwrap();

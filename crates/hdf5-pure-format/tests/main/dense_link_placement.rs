@@ -200,7 +200,7 @@ fn plan(count: usize, width: OffsetWidth, indexed: bool) -> DenseLinkPlan {
         })
         .collect();
     DenseLinkPlan::new(
-        GroupLinkStorage::new(&info, links).unwrap(),
+        &GroupLinkStorage::new(&info, links).unwrap(),
         LengthWidth::Eight,
     )
     .unwrap()

@@ -82,7 +82,7 @@ fn short_array_pages_preserve_values_with_supported_native_buffered_reads(
         &native,
         &pure,
         None,
-        Some(tail..expected.len()),
+        Some(&(tail..expected.len())),
         &expected[tail..],
     );
     if matches!(
@@ -94,11 +94,11 @@ fn short_array_pages_preserve_values_with_supported_native_buffered_reads(
             &native,
             &pure,
             Some(buffer),
-            Some(tail..expected.len()),
+            Some(&(tail..expected.len())),
             &expected[tail..],
         );
     }
-    compare_reads(&native, &pure, Some(buffer), Some(0..4), &expected[..4]);
+    compare_reads(&native, &pure, Some(buffer), Some(&(0..4)), &expected[..4]);
     assert_eq!(fs::read(&native).unwrap(), native_bytes);
     assert_eq!(fs::read(&pure).unwrap(), pure_bytes);
     dataset::pure_append(&pure, "d", &[31_i32, 37, 41]);
@@ -157,17 +157,17 @@ fn compare_reads(
     native: &Path,
     pure: &Path,
     capacity: Option<NonZeroUsize>,
-    range: Option<Range<usize>>,
+    range: Option<&Range<usize>>,
     expected: &[i32],
 ) {
     assert_eq!(
-        observe(native, capacity, range.clone()),
+        observe(native, capacity, range.cloned()),
         ReadOutcome::Values(expected.to_vec()),
         "native producer, HDF5 {:?}, capacity {capacity:?}, range {range:?}",
         unallocated_append::library_version(),
     );
     assert_eq!(
-        observe(pure, capacity, range.clone()),
+        observe(pure, capacity, range.cloned()),
         ReadOutcome::Values(expected.to_vec()),
         "pure producer, HDF5 {:?}, capacity {capacity:?}, range {range:?}",
         unallocated_append::library_version(),

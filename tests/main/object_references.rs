@@ -33,7 +33,7 @@ fn dereference_resolves_object_references_at_file_offset_width_and_eight_bytes(
         offsets,
         lengths,
         0,
-        datatype::object_reference(ref_width),
+        &datatype::object_reference(ref_width),
         |addresses| {
             let values = [addresses.target, addresses.subgroup, addresses.target];
             (
@@ -80,7 +80,7 @@ fn dereference_applies_userblock_base_address_at_each_offset_width(
         offsets,
         lengths,
         512,
-        datatype::object_reference(ref_width),
+        &datatype::object_reference(ref_width),
         |addresses| {
             let values = [addresses.target, addresses.subgroup];
             (
@@ -123,7 +123,7 @@ fn dereference_returns_empty_vec_for_empty_reference_dataset(
         offsets,
         LengthWidth::Eight,
         0,
-        datatype::object_reference(ref_width),
+        &datatype::object_reference(ref_width),
         |_| (Vec::new(), None),
     );
     let file = File::from_bytes(file_bytes).unwrap();
@@ -155,7 +155,7 @@ fn dereference_rejects_null_undefined_and_out_of_range_addresses(
         offsets,
         LengthWidth::Eight,
         0,
-        datatype::object_reference(ref_width),
+        &datatype::object_reference(ref_width),
         |_| (encode_references(&[address], ref_width as usize), Some(1)),
     );
     let file = File::from_bytes(file_bytes).unwrap();
@@ -182,7 +182,7 @@ fn dereference_rejects_committed_datatype_target(
         offsets,
         LengthWidth::Eight,
         0,
-        datatype::object_reference(ref_width),
+        &datatype::object_reference(ref_width),
         |addresses| {
             (
                 encode_references(&[addresses.committed], ref_width as usize),
@@ -226,7 +226,7 @@ fn dereference_rejects_unsupported_object_reference_element_widths(
         offsets,
         LengthWidth::Eight,
         0,
-        datatype::object_reference(ref_width),
+        &datatype::object_reference(ref_width),
         |_| (vec![0u8; ref_width as usize], Some(1)),
     );
     let file = File::from_bytes(file_bytes).unwrap();
@@ -263,7 +263,7 @@ fn dereference_rejects_non_object_reference_datatypes(
         OffsetWidth::Four,
         LengthWidth::Four,
         0,
-        reference_datatype,
+        &reference_datatype,
         |_| (payload, Some(1)),
     );
     let file = File::from_bytes(file_bytes).unwrap();
@@ -288,7 +288,7 @@ fn build_reference_fixture(
     offsets: OffsetWidth,
     lengths: LengthWidth,
     userblock_size: usize,
-    reference_datatype: Vec<u8>,
+    reference_datatype: &[u8],
     build_payload: impl FnOnce(&ReferenceFixtureAddresses) -> (Vec<u8>, Option<u64>),
 ) -> (Vec<u8>, ReferenceFixtureAddresses) {
     let widths = Widths::new(usize::from(offsets.get()), usize::from(lengths.get()));
@@ -358,7 +358,7 @@ fn build_reference_fixture(
     };
     let references = image.append(
         &ObjectHeaderV2::new()
-            .message(Message::new(MessageType::DATATYPE, &reference_datatype))
+            .message(Message::new(MessageType::DATATYPE, reference_datatype))
             .message(Message::new(MessageType::DATASPACE, &dataspace))
             .message(Message::new(
                 MessageType::DATA_LAYOUT,

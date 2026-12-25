@@ -199,11 +199,11 @@ impl WriteEngine {
     pub(crate) fn stage_dataset_append_pending(
         &mut self,
         path: &ObjectPathBuf,
-        builder: AppendBuilder,
+        builder: &AppendBuilder,
     ) -> Result<(), Error> {
         self.refuse_if_claimed(path)?;
         self.refuse_mid_batch()?;
-        self.extend_staged_dataset(path, &builder)
+        self.extend_staged_dataset(path, builder)
     }
 
     /// Places staged attribute heap collections and patches their references.
@@ -920,7 +920,7 @@ impl WriteEngine {
         let Some(prepared) = fd.dense_attrs.take() else {
             return Ok(None);
         };
-        self.place_dense_attrs(file_writer::finalize_dense_attrs(prepared, &fd.attrs)?)
+        self.place_dense_attrs(&file_writer::finalize_dense_attrs(prepared, &fd.attrs)?)
             .map(Some)
     }
 

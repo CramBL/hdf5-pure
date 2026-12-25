@@ -164,7 +164,7 @@ fn no_write_reaches_an_external_dataset() {
     write_external_fixture(&src, payload.to_str().unwrap());
     let before = std::fs::metadata(&src).unwrap().len();
 
-    let refusal = |error| {
+    let refusal = |error: &hdf5_pure::Error| {
         assertion::edit_unsupported(
             error,
             "this dataset's elements live in external files, which this engine does not write; writing them into the HDF5 file would leave it disagreeing with the external files about where the data is\nHINT: delete the dataset and create it again in the same commit to replace it",
@@ -172,9 +172,9 @@ fn no_write_reaches_an_external_dataset() {
     };
 
     let f = File::open_rw(&src).unwrap();
-    refusal(f.dataset("d").unwrap().write(&[100i32; N]).unwrap_err());
+    refusal(&f.dataset("d").unwrap().write(&[100i32; N]).unwrap_err());
     refusal(
-        f.dataset("d")
+        &f.dataset("d")
             .unwrap()
             .write_staged(|b| {
                 b.with_data::<i32>(&[100i32; N]);
@@ -182,7 +182,7 @@ fn no_write_reaches_an_external_dataset() {
             .unwrap_err(),
     );
     refusal(
-        f.dataset("d")
+        &f.dataset("d")
             .unwrap()
             .append_staged(|b| {
                 b.append::<i32>(&[100]);
@@ -263,7 +263,7 @@ fn copy_refuses_an_external_dataset_by_name() {
     f.copy("d", "d_copy").unwrap();
     let err = f.commit().unwrap_err();
     drop(f);
-    expect(err);
+    expect(&err);
     assertion::path_not_found(
         File::open(&src).unwrap().dataset("d_copy").unwrap_err(),
         "d_copy",
@@ -281,7 +281,7 @@ fn copy_refuses_an_external_dataset_by_name() {
     let err = f.copy_from(&source, "d", "d_copy").unwrap_err();
     f.commit().unwrap();
     drop(f);
-    expect(err);
+    expect(&err);
     let after = File::open(&dst).unwrap();
     assertion::path_not_found(after.dataset("d_copy").unwrap_err(), "d_copy");
     assert_eq!(

@@ -383,6 +383,10 @@ impl<'a> ReservationPlan<'a> {
     ///
     /// Returns [`Error::Format`] with placement errors from [`PlannedBlock::placed`] or address
     /// errors from [`super::context::require_range`].
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "`reused` consumes the reservation, so its range is planned once"
+    )]
     fn reused(
         addresses: AddressMap,
         offsets: OffsetWidth,

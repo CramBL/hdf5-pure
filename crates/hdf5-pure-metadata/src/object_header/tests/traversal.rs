@@ -129,7 +129,7 @@ fn a_version_2_header_parse_accepts_at_most_256_continuation_messages(
     // Every continuation message refers to the same block, which the parse reads once per message.
     let block = support::continuation_block(&[support::named(b"a")]);
     let data = support::continuation_image(
-        v2_bytes::Header::new()
+        &v2_bytes::Header::new()
             .flags(v2_bytes::HeaderFlags(0x01))
             .messages((0..count).map(|_| support::continuation_to(BLOCK_PAST_THE_HEADER, &block))),
         &[(BLOCK_PAST_THE_HEADER, &block)],

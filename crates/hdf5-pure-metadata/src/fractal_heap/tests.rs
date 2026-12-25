@@ -1290,7 +1290,7 @@ fn huge_index_rejects_missing_and_duplicate_keys(
     let mut heap = HugeHeap::new(false, None, 0);
     heap.id[1] = key;
     if duplicate {
-        heap.write_tracker(vec![heap.record.clone(), heap.record.clone()]);
+        heap.write_tracker(&[heap.record.clone(), heap.record.clone()]);
     }
     assert_eq!(
         heap.read(backend, HugeObjectReadLimits::UNLIMITED)
@@ -1355,7 +1355,7 @@ fn huge_index_caches_belong_to_the_bound_sources(#[case] filtered: bool, #[case]
     second.decoded.fill(b'z');
     second.image.extend_from_slice(&second.decoded);
     second.record[..8].copy_from_slice(&payload_at.to_le_bytes());
-    second.write_tracker(vec![second.record.clone()]);
+    second.write_tracker(&[second.record.clone()]);
     let first_source = ObservedSource::new(&first.image);
     let second_source = ObservedSource::new(&second.image);
     let first_stored = zero_base_source(&first_source);
@@ -1745,11 +1745,11 @@ impl HugeHeap {
                 (true, true) => hdf5_pure_format::__private::BTREE_V2_FILTERED_HUGE_OBJECT_DIRECT,
             },
         };
-        fixture.write_tracker(vec![fixture.record.clone()]);
+        fixture.write_tracker(&[fixture.record.clone()]);
         fixture
     }
 
-    fn write_tracker(&mut self, records: Vec<Vec<u8>>) {
+    fn write_tracker(&mut self, records: &[Vec<u8>]) {
         let header = test_util::btree::v2::Header::new(
             self.tree_type,
             u16::try_from(records[0].len()).unwrap(),
@@ -1758,7 +1758,7 @@ impl HugeHeap {
         )
         .node_size(256)
         .build(Widths::EIGHT);
-        let node = test_util::btree::v2::leaf(self.tree_type, &records);
+        let node = test_util::btree::v2::leaf(self.tree_type, records);
         let at = (self.base + HUGE_TRACKER_AT) as usize;
         self.image[at..at + header.len()].copy_from_slice(&header);
         let at = (self.base + HUGE_NODE_AT) as usize;
@@ -1771,7 +1771,8 @@ impl HugeHeap {
         if self.header.huge_ids_direct_with_widths(FORMAT_WIDTHS) {
             self.id[1..29].copy_from_slice(&self.record);
         }
-        self.write_tracker(vec![self.record.clone()]);
+        let record = self.record.clone();
+        self.write_tracker(&[record]);
     }
 
     fn read(

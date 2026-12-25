@@ -67,7 +67,7 @@ fn conversion_rejection_preserves_bytes_and_values_and_discards_the_batch(
     disk_log::start();
     let error = engine.commit().unwrap_err();
     let io = disk_log::finish();
-    assert_conversion_error(error);
+    assert_conversion_error(&error);
     assert!(io.events.is_empty(), "{io:?}");
     assert_eq!(engine.disk_bytes().unwrap(), before);
     assert_eq!(engine.image.len(), size);
@@ -129,7 +129,7 @@ fn public_commit_rejection_discards_both_staged_datasets() {
             builder.with_data::<i32>(&[23]);
         })
         .unwrap();
-    assert_conversion_error(session.commit().unwrap_err());
+    assert_conversion_error(&session.commit().unwrap_err());
     assert!(!session.has_staged_edits());
     let error = session.dataset("g/d").unwrap_err();
     let Error::Format(FormatError::PathNotFound(missing)) = error else {
@@ -376,12 +376,12 @@ enum Unrelated {
     Values,
 }
 
-fn assert_conversion_error(error: Error) {
+fn assert_conversion_error(error: &Error) {
     let Error::EditUnsupported(reason) = error else {
         panic!("expected EditUnsupported, got {error:?}");
     };
     assert_eq!(
-        reason,
+        *reason,
         "a version 1 group's Attribute Info message cannot be preserved by conversion"
     );
 }

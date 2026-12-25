@@ -184,7 +184,7 @@ fn rejects_and_preserves_non_latest_format_file() {
         panic!("expected open() to reject a v0/v1 superblock file");
     };
     assertion::swmr_append_unsupported(
-        err,
+        &err,
         "SWMR writing requires a version 3 superblock, and this file's is older\nHINT: write or repack the file in the HDF5 1.10 format",
     );
 
@@ -247,7 +247,7 @@ fn append_chunk_size_greater_than_one() {
             Err(e) => e,
         };
         assertion::swmr_append_unsupported(
-            err,
+            &err,
             "SWMR append must be chunk-aligned: the current length and the appended length must both be whole multiples of the chunk length",
         );
     }
@@ -401,7 +401,7 @@ fn rejects_filtered_pure_dataset() {
             Err(e) => e,
         };
         assertion::swmr_append_unsupported(
-            err,
+            &err,
             "filtered datasets are not supported for SWMR append",
         );
     }
@@ -443,7 +443,7 @@ fn rejects_filtered_pure_dataset_with_a_partial_trailing_chunk() {
             .append(&(105..115).collect::<Vec<_>>())
             .expect_err("a SWMR writer must not re-encode a visible filtered chunk");
         assertion::swmr_append_unsupported(
-            err,
+            &err,
             "filtered datasets are not supported for SWMR append",
         );
     }
