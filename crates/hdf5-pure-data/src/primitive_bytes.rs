@@ -1,9 +1,9 @@
 //! Byte copies for native and little-endian numeric representations.
 
 use alloc::vec::Vec;
+use core::ptr;
 #[cfg(target_endian = "little")]
 use core::slice;
-use core::{mem, ptr};
 
 use hdf5_pure_core::FormatError;
 
@@ -24,8 +24,7 @@ pub trait PrimitiveBytes: Copy + sealed::Sealed {
     fn append_le(src: &[Self], dst: &mut Vec<u8>) {
         // SAFETY: Sealing restricts `Self` to numeric primitives with initialized, padding-free
         // representations, and `size_of_val` covers exactly the live slice within one allocation.
-        let bytes =
-            unsafe { slice::from_raw_parts(src.as_ptr().cast::<u8>(), mem::size_of_val(src)) };
+        let bytes = unsafe { slice::from_raw_parts(src.as_ptr().cast::<u8>(), size_of_val(src)) };
         dst.extend_from_slice(bytes);
     }
 
@@ -51,7 +50,7 @@ pub trait PrimitiveBytes: Copy + sealed::Sealed {
     ///
     /// Panics if the new capacity exceeds [`isize::MAX`] bytes.
     fn append_native(src: &[u8], dst: &mut Vec<Self>) -> Result<(), FormatError> {
-        let remainder = src.len() % mem::size_of::<Self>();
+        let remainder = src.len() % size_of::<Self>();
         if remainder != 0 {
             return Err(FormatError::DataSizeMismatch {
                 expected: src.len() - remainder,
@@ -59,7 +58,7 @@ pub trait PrimitiveBytes: Copy + sealed::Sealed {
             });
         }
 
-        let count = src.len() / mem::size_of::<Self>();
+        let count = src.len() / size_of::<Self>();
         let len = dst.len();
         dst.reserve(count);
         // SAFETY: Sealing restricts `Self` to padding-free numeric primitives for which every bit
@@ -84,7 +83,7 @@ macro_rules! impl_primitive_bytes {
             impl PrimitiveBytes for $ty {
                 #[cfg(target_endian = "big")]
                 fn append_le(src: &[Self], dst: &mut Vec<u8>) {
-                    dst.reserve(mem::size_of_val(src));
+                    dst.reserve(size_of_val(src));
                     for &value in src {
                         dst.extend_from_slice(&value.to_le_bytes());
                     }
@@ -108,7 +107,6 @@ mod sealed {
 mod tests {
     use alloc::vec;
     use alloc::vec::Vec;
-    use core::mem;
 
     use hdf5_pure_core::FormatError;
     use rstest::rstest;
@@ -194,7 +192,7 @@ mod tests {
     #[test]
     fn append_native_rejects_incomplete_elements_without_mutating_dst() {
         fn check_incomplete<T: PrimitiveBytes + PartialEq + core::fmt::Debug>(initial: T) {
-            let width = mem::size_of::<T>();
+            let width = size_of::<T>();
             let raw = vec![0u8; width + 1];
             let mut dst = vec![initial];
             assert_eq!(

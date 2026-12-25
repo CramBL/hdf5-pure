@@ -823,7 +823,7 @@ fn colliding_attrs(total: usize) -> (FileBuilder, Vec<String>, Vec<i64>) {
 
 /// Have libhdf5 open each colliding name and check it got that name's own value.
 #[track_caller]
-fn c_finds_each(path: &std::path::Path, names: &[String], values: &[i64], context: &str) {
+fn c_finds_each(path: &Path, names: &[String], values: &[i64], context: &str) {
     let detail = c_looks_up_by_name(path, names);
     assert_eq!(
         detail.verdict,

@@ -1,7 +1,5 @@
 //! Physical file ranges and borrowed bytes associated with them.
 
-use core::mem;
-
 use crate::address::{BaseAddress, BaseAddressExt, PhysicalAddress, RelativeAddress};
 use crate::address_range::{AddressRange, AddressRangeExt};
 use crate::error::FormatError;
@@ -213,7 +211,7 @@ impl FileRange {
 pub const PHYSICAL_SECTOR_SIZE: u64 = 512;
 
 const _: () = {
-    assert!(mem::size_of::<FileRange>() == 16);
+    assert!(size_of::<FileRange>() == 16);
 };
 
 #[cfg(test)]

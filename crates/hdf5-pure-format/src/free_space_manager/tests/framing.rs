@@ -474,8 +474,5 @@ fn a_header_holds_one_offset_and_seven_length_fields(
     #[case] widths: FormatWidths,
     #[case] expected: u64,
 ) {
-    assert_eq!(
-        free_space_manager::free_space_manager_header_len(widths),
-        expected
-    );
+    assert_eq!(free_space_manager_header_len(widths), expected);
 }

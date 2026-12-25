@@ -991,7 +991,7 @@ fn filtered_huge_objects_reject_incorrect_decoded_sizes(
     let error = if delta < 0 {
         let output_limit = expected
             + if checksum_before_deflate {
-                core::mem::size_of::<u32>().to_u64()
+                size_of::<u32>().to_u64()
             } else {
                 0
             };

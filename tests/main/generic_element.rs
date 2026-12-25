@@ -19,7 +19,7 @@ use rstest::rstest;
 /// the element type, which is the capability issue #53 asks for.
 fn assert_round_trip<T>(name: &str, values: &[T])
 where
-    T: H5Element + PartialEq + core::fmt::Debug,
+    T: H5Element + PartialEq + Debug,
 {
     let mut fb = FileBuilder::new();
     fb.create_dataset(name).with_data(values);

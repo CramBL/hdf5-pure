@@ -250,7 +250,7 @@ fn libhdf5_groups_retain_links_policy_and_thresholds(
 ) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("group.h5");
-    test_util_hdf5::dense_links::write_inspection_fixture(&path, order);
+    dense_links::write_inspection_fixture(&path, order);
     let group_path = format!("{}_{}", form.0, order.label());
     let info = group_inspection::inspect_group_links(&path, &group_path).unwrap();
     assert_eq!(info.links.links().len(), form.1);
@@ -333,7 +333,7 @@ fn libhdf5_groups_retain_links_policy_and_thresholds(
 fn dense_root_edits_preserve_untracked_and_tracked_group_policies(#[case] parent: &str) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("group.h5");
-    test_util_hdf5::dense_links::write_inspection_fixture(&path, GroupOrder::Indexed);
+    dense_links::write_inspection_fixture(&path, GroupOrder::Indexed);
     let before = group_inspection::inspect_group_links(&path, parent).unwrap();
     let file = group_inspection::open_group_inspection(&path).unwrap();
     file.group(parent).unwrap().create_group("added").unwrap();
@@ -360,10 +360,7 @@ fn dense_root_edits_preserve_untracked_and_tracked_group_policies(#[case] parent
             .max_creation_order()
             .map(|counter| counter + 1)
     );
-    assert_eq!(
-        test_util_hdf5::dense_links::added_group_link_count(&path, parent),
-        0
-    );
+    assert_eq!(dense_links::added_group_link_count(&path, parent), 0);
     dir.close().unwrap();
 }
 
@@ -386,9 +383,9 @@ fn unsupported_heap_preflight_rejects_mutation_before_writing(
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("group.h5");
     if huge_objects {
-        test_util_hdf5::dense_links::write_huge_inspection_fixture(&path);
+        dense_links::write_huge_inspection_fixture(&path);
     } else {
-        test_util_hdf5::dense_links::write_inspection_fixture(&path, GroupOrder::Indexed);
+        dense_links::write_inspection_fixture(&path, GroupOrder::Indexed);
     }
     let original = std::fs::read(&path).unwrap();
     let error = group_inspection::inspect_group_links(&path, group_path)

@@ -168,7 +168,7 @@ fn recovered_metadata_tail_can_hold_a_rebuilt_header() {
     engine.space = hdf5_pure_space::__private::SessionSpace::from_strategy(
         Some(FileSpaceStrategy::Page),
         ByteLength::new(1),
-        hdf5_pure_core::FileSpacePageSize::DEFAULT,
+        FileSpacePageSize::DEFAULT,
     );
     let root = engine
         .context

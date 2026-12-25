@@ -9,8 +9,6 @@
 //!
 //! [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_boot_super
 
-use core::mem;
-
 use crate::error::FormatError;
 use crate::width::OffsetWidth;
 
@@ -524,10 +522,10 @@ mod sealed {
 }
 
 const _: () = {
-    assert!(mem::size_of::<RelativeAddress>() == 8);
-    assert!(mem::size_of::<PhysicalAddress>() == 8);
-    assert!(mem::size_of::<BaseAddress>() == 8);
-    assert!(mem::size_of::<EofAddress>() == 8);
+    assert!(size_of::<RelativeAddress>() == 8);
+    assert!(size_of::<PhysicalAddress>() == 8);
+    assert!(size_of::<BaseAddress>() == 8);
+    assert!(size_of::<EofAddress>() == 8);
 };
 
 #[cfg(test)]

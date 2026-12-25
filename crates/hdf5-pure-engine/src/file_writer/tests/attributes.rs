@@ -230,12 +230,12 @@ fn attribute_names_retain_encoding_across_staging_forms(
             .find(|message| message.name == name)
             .unwrap();
         let encoded = if dense {
-            write::AttributeBody::v3(message, crate::file_writer::WIDTHS)
+            write::AttributeBody::v3(message, WIDTHS)
                 .unwrap()
                 .to_bytes()
                 .unwrap()
         } else {
-            write::AttributeBody::new(message, crate::file_writer::WIDTHS)
+            write::AttributeBody::new(message, WIDTHS)
                 .unwrap()
                 .to_bytes()
                 .unwrap()
@@ -451,7 +451,7 @@ fn compact_attr_at_the_message_size_limit_is_written() {
     let attr =
         type_builders::build_attr_message("boundary", &AttrValue::I64Array(vec![7i64; n])).unwrap();
     // Pin the probe to the boundary so one more element exceeds the compact message limit.
-    let size = write::AttributeBody::new(&attr, crate::file_writer::WIDTHS)
+    let size = write::AttributeBody::new(&attr, WIDTHS)
         .unwrap()
         .encoded_size();
     assert!(size <= OBJECT_HEADER_MESSAGE_MAX);
@@ -465,7 +465,7 @@ fn compact_attr_at_the_message_size_limit_is_written() {
     fw.create_dataset("d").with_data::<f64>(&[1.0]);
     let bytes = fw.finish().unwrap();
 
-    let file = crate::reader::File::from_bytes(bytes).unwrap();
+    let file = File::from_bytes(bytes).unwrap();
     let attrs = file.root().attrs().unwrap();
     assert_eq!(attrs.len(), 1);
 }
@@ -478,7 +478,7 @@ fn an_attr_past_the_message_size_limit_moves_to_dense_storage() {
         type_builders::build_attr_message("boundary", &AttrValue::I64Array(vec![0i64; n])).unwrap(),
     ];
     assert!(
-        write::AttributeBody::new(&attrs[0], crate::file_writer::WIDTHS)
+        write::AttributeBody::new(&attrs[0], WIDTHS)
             .unwrap()
             .encoded_size()
             > OBJECT_HEADER_MESSAGE_MAX
@@ -493,7 +493,7 @@ fn an_attr_past_the_message_size_limit_moves_to_dense_storage() {
     fw.create_dataset("d").with_data::<f64>(&[1.0]);
     let bytes = fw.finish().expect("written, not refused");
 
-    let file = crate::reader::File::from_bytes(bytes).unwrap();
+    let file = File::from_bytes(bytes).unwrap();
     let attrs = file.root().attrs().unwrap();
     assert_eq!(attrs.len(), 1);
     match attrs.get("boundary") {
@@ -588,7 +588,7 @@ fn replacement_attrs(
 fn largest_fitting_i64_attr_elements() -> usize {
     let one =
         type_builders::build_attr_message("boundary", &AttrValue::I64Array(vec![0i64; 1])).unwrap();
-    let overhead = write::AttributeBody::new(&one, crate::file_writer::WIDTHS)
+    let overhead = write::AttributeBody::new(&one, WIDTHS)
         .unwrap()
         .encoded_size()
         - 8;

@@ -424,8 +424,7 @@ fn strict_persisted_open_rejects_invalid_checksums_without_writes(
             None
         )
     );
-    let Error::Format(hdf5_pure::FormatError::ChecksumMismatch { expected, computed }) = *source
-    else {
+    let Error::Format(FormatError::ChecksumMismatch { expected, computed }) = *source else {
         panic!("{source:?}");
     };
     assert_eq!((expected, computed), (checksum ^ 1, checksum));
@@ -462,7 +461,7 @@ fn strict_persisted_open_rejects_a_truncated_logical_file() {
             .with_persisted_free_space_policy(PersistedFreeSpacePolicy::Strict),
     )
     .unwrap_err();
-    let Error::Format(hdf5_pure::FormatError::TruncatedFile {
+    let Error::Format(FormatError::TruncatedFile {
         expected_eof,
         actual_len: observed,
     }) = error
@@ -865,7 +864,7 @@ fn a_deletion_that_frees_the_end_of_the_file_truncates_it(
         assert_eq!(
             file.file_space_info().unwrap().unwrap().eoa_pre_fsm(),
             Some(hdf5_pure::DecodedRelativeAddress::Defined(
-                hdf5_pure::RelativeAddress::new(truncated - userblock)
+                RelativeAddress::new(truncated - userblock)
             ))
         );
         assert_eq!((truncated - userblock) % PAGE, 0);

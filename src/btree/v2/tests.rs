@@ -56,13 +56,13 @@ fn storage_walk_matches_memory_and_seek_sources() {
     let memory = BytesSource::new(&tree.file);
     let seek = ReadSeekSource::new(Cursor::new(tree.file.clone())).unwrap();
     let memory_extents = collect_btree_v2_storage_extents(
-        &crate::source::zero_base_source(&memory),
+        &source::zero_base_source(&memory),
         RelativeAddress::new(0),
         FORMAT_WIDTHS,
     )
     .unwrap();
     let seek_extents = collect_btree_v2_storage_extents(
-        &crate::source::zero_base_source(&seek),
+        &source::zero_base_source(&seek),
         RelativeAddress::new(0),
         FORMAT_WIDTHS,
     )
@@ -85,7 +85,7 @@ fn streaming_btree_matches_buffered() {
         .unwrap()
         .into_value();
     let buffered: Vec<_> = collect_btree_v2_records(
-        crate::source::zero_base_bytes(&file_data),
+        source::zero_base_bytes(&file_data),
         &hdr,
         OffsetWidth::Eight,
     )
@@ -96,14 +96,14 @@ fn streaming_btree_matches_buffered() {
 
     let mem = BytesSource::new(&file_data);
     let hdr_mem = BTreeV2Header::parse_from_source(
-        &crate::source::zero_base_source(&mem),
+        &source::zero_base_source(&mem),
         RelativeAddress::ZERO,
         FORMAT_WIDTHS,
     )
     .unwrap();
     assert_eq!(hdr_mem.root_node_address, hdr.root_node_address);
     let from_mem: Vec<_> = collect_btree_v2_records_from_source(
-        &BTreeV2Source::new(&crate::source::zero_base_source(&mem)),
+        &BTreeV2Source::new(&source::zero_base_source(&mem)),
         &hdr_mem,
         OffsetWidth::Eight,
     )
@@ -114,13 +114,13 @@ fn streaming_btree_matches_buffered() {
 
     let seek = ReadSeekSource::new(Cursor::new(file_data)).unwrap();
     let hdr_seek = BTreeV2Header::parse_from_source(
-        &crate::source::zero_base_source(&seek),
+        &source::zero_base_source(&seek),
         RelativeAddress::ZERO,
         FORMAT_WIDTHS,
     )
     .unwrap();
     let from_seek: Vec<_> = collect_btree_v2_records_from_source(
-        &BTreeV2Source::new(&crate::source::zero_base_source(&seek)),
+        &BTreeV2Source::new(&source::zero_base_source(&seek)),
         &hdr_seek,
         OffsetWidth::Eight,
     )

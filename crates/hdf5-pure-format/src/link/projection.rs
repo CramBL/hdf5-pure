@@ -66,7 +66,7 @@ impl LinkTarget {
 }
 
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::size_of::<LinkTarget>() == 16);
+const _: () = assert!(size_of::<LinkTarget>() == 16);
 
 /// The target of a soft or an external link.
 #[derive(Clone, Debug, Eq, PartialEq)]

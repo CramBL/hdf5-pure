@@ -1,7 +1,6 @@
 //! Stored-value encoding and decoding for numeric scalars, fixed byte arrays, and fixed ASCII strings.
 
 use alloc::vec::Vec;
-use core::mem;
 use core::num::NonZeroU32;
 
 use hdf5_pure_core::__private::FixedAsciiWidth;
@@ -35,7 +34,7 @@ pub trait StoredElement: Copy {
 
     /// Encodes `data` into a newly allocated byte buffer.
     fn encode_slice(data: &[Self]) -> Vec<u8> {
-        let mut output = Vec::with_capacity(mem::size_of_val(data));
+        let mut output = Vec::with_capacity(size_of_val(data));
         Self::append_encoded(data, &mut output);
         output
     }
@@ -217,7 +216,7 @@ impl<const N: usize> StoredElement for FixedAscii<N> {
     }
 
     fn append_encoded(data: &[Self], output: &mut Vec<u8>) {
-        output.reserve(mem::size_of_val(data));
+        output.reserve(size_of_val(data));
         for value in data {
             output.extend_from_slice(value.as_bytes());
         }

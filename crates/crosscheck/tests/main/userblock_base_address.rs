@@ -633,7 +633,7 @@ fn editor_rejects_relocated_image(#[case] stored_base: usize, #[case] signature_
 const UB: u64 = 512;
 
 /// Returns sorted root dataset names from buffered, streaming, and byte-image reads of `path`.
-fn names_via_every_backend(path: &std::path::Path) -> Vec<(&'static str, Vec<String>)> {
+fn names_via_every_backend(path: &Path) -> Vec<(&'static str, Vec<String>)> {
     let sorted = |f: &File| -> Vec<String> {
         let mut v = f.root().datasets().expect("list the root group");
         v.sort();
@@ -648,7 +648,7 @@ fn names_via_every_backend(path: &std::path::Path) -> Vec<(&'static str, Vec<Str
     ]
 }
 
-fn assert_every_backend_sees(path: &std::path::Path, expected: &[&str]) {
+fn assert_every_backend_sees(path: &Path, expected: &[&str]) {
     let mut want: Vec<String> = expected.iter().map(|s| (*s).to_string()).collect();
     want.sort();
     for (backend, got) in names_via_every_backend(path) {
@@ -657,7 +657,7 @@ fn assert_every_backend_sees(path: &std::path::Path, expected: &[&str]) {
 }
 
 /// Create a file with the C library, with or without a userblock.
-fn c_file(path: &std::path::Path, userblock: u64, build: impl FnOnce(&libhdf5::File)) {
+fn c_file(path: &Path, userblock: u64, build: impl FnOnce(&libhdf5::File)) {
     let file = libhdf5::File::with_options()
         .with_fcpl(|p| {
             if userblock > 0 {
@@ -898,7 +898,7 @@ fn a_mat_file_repacked_by_the_c_library_still_reads() {
 // ---------------------------------------------------------------------------
 
 /// Compares `read` results from buffered, streaming, and byte-image reads of `path`.
-fn every_backend(path: &std::path::Path, what: &str, read: impl Fn(&File) -> String) {
+fn every_backend(path: &Path, what: &str, read: impl Fn(&File) -> String) {
     let expected = read(&File::open(path).unwrap());
     for (backend, file) in [
         ("open", File::open(path).unwrap()),

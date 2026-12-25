@@ -1,6 +1,5 @@
 use hdf5_pure::{
-    File, FileAccessProperties, FileBuilder, FormatError, MetadataBytes, MetadataCacheConfig,
-    Source,
+    File, FileAccessProperties, FileBuilder, FormatError, MetadataCacheConfig, Source,
 };
 
 use rstest::rstest;
@@ -22,9 +21,13 @@ impl<T: AsRef<[u8]>> Source for BorrowedSource<T> {
         Err(FormatError::Source("unexpected owned metadata read".into()))
     }
 
-    fn read_metadata(&self, offset: u64, len: usize) -> Result<MetadataBytes<'_>, FormatError> {
+    fn read_metadata(
+        &self,
+        offset: u64,
+        len: usize,
+    ) -> Result<hdf5_pure::MetadataBytes<'_>, FormatError> {
         let start = usize::try_from(offset).unwrap();
-        MetadataBytes::from_slice(offset, &self.0.as_ref()[start..start + len])
+        hdf5_pure::MetadataBytes::from_slice(offset, &self.0.as_ref()[start..start + len])
     }
 }
 
@@ -42,7 +45,7 @@ fn source_metadata_owners_preserve_borrows_through_trait_objects() {
 
 #[test]
 fn owned_metadata_clones_keep_bytes_after_the_original_is_dropped() {
-    let original = MetadataBytes::from_vec(512, vec![1, 2, 3]).unwrap();
+    let original = hdf5_pure::MetadataBytes::from_vec(512, vec![1, 2, 3]).unwrap();
     let retained = original.clone();
     let pointer = original.as_ptr();
     drop(original);

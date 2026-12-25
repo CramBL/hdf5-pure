@@ -31,7 +31,7 @@ fn vlen_string_dataset_preserves_null_vs_empty() {
 
     use crate::type_builders::VlStringElement;
 
-    let dt = crate::type_builders::make_vlen_string_type(CharacterSet::Utf8);
+    let dt = type_builders::make_vlen_string_type(CharacterSet::Utf8);
     let elements = vec![
         VlStringElement::Bytes(b"hi".to_vec()),
         VlStringElement::Null,
@@ -61,7 +61,7 @@ fn vlen_string_dataset_preserves_embedded_nul() {
 
     use crate::type_builders::VlStringElement;
 
-    let dt = crate::type_builders::make_vlen_string_type(CharacterSet::Ascii);
+    let dt = type_builders::make_vlen_string_type(CharacterSet::Ascii);
     let payload = b"a\0b\0c".to_vec();
     let elements = vec![VlStringElement::Bytes(payload.clone())];
     let mut fw = FileWriter::new();
@@ -80,7 +80,7 @@ fn vlen_string_dataset_preserves_non_utf8_bytes() {
 
     use crate::type_builders::VlStringElement;
 
-    let dt = crate::type_builders::make_vlen_string_type(CharacterSet::Ascii);
+    let dt = type_builders::make_vlen_string_type(CharacterSet::Ascii);
     let payload = vec![0xffu8, 0xfe, 0x80, 0x00, 0x41];
     let elements = vec![VlStringElement::Bytes(payload.clone())];
     let mut fw = FileWriter::new();
@@ -115,7 +115,7 @@ fn vlen_string_dataset_all_null_no_heap() {
 
     use crate::type_builders::VlStringElement;
 
-    let dt = crate::type_builders::make_vlen_string_type(CharacterSet::Utf8);
+    let dt = type_builders::make_vlen_string_type(CharacterSet::Utf8);
     let elements = vec![VlStringElement::Null, VlStringElement::Null];
     let mut fw = FileWriter::new();
     fw.create_dataset("nulls")
@@ -143,7 +143,7 @@ fn vlen_string_dataset_with_nulls_spans_multiple_heap_collections() {
             }
         })
         .collect();
-    let dt = crate::type_builders::make_vlen_string_type(CharacterSet::Utf8);
+    let dt = type_builders::make_vlen_string_type(CharacterSet::Utf8);
     let mut fw = FileWriter::new();
     fw.create_dataset("mixed")
         .with_vlen_string_elements(dt, &elements)
@@ -214,7 +214,7 @@ fn chunked_vlen_string_dataset_preserves_nulls() {
 
     use crate::type_builders::VlStringElement;
 
-    let dt = crate::type_builders::make_vlen_string_type(CharacterSet::Utf8);
+    let dt = type_builders::make_vlen_string_type(CharacterSet::Utf8);
     let elements = vec![
         VlStringElement::Bytes(b"set".to_vec()),
         VlStringElement::Null,
@@ -310,7 +310,7 @@ fn vlen_sequence_dataset_roundtrips_i32() {
 #[test]
 fn vlen_sequence_rejects_string_datatype() {
     use crate::type_builders::VlStringElement;
-    let dt = crate::type_builders::make_vlen_string_type(CharacterSet::Utf8);
+    let dt = type_builders::make_vlen_string_type(CharacterSet::Utf8);
     assert!(matches!(
         &dt,
         Datatype::VariableLength(VariableLengthType::String(_))

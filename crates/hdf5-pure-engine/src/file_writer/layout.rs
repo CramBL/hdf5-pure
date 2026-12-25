@@ -1833,8 +1833,6 @@ mod tests {
         #[case] region: &'static str,
         #[case] control_region: &'static str,
     ) {
-        use core::mem;
-
         use test_util::allocation;
 
         let measurement = DataMeasure::chunked(
@@ -1895,13 +1893,13 @@ mod tests {
             small_end: _,
             end,
         } = plan;
-        let retained = data.capacity() * mem::size_of_val(data.first().unwrap())
-            + arrays.capacity() * mem::size_of_val(arrays.first().unwrap())
+        let retained = data.capacity() * size_of_val(data.first().unwrap())
+            + arrays.capacity() * size_of_val(arrays.first().unwrap())
             + arrays
                 .iter()
-                .map(|(_, array)| array.addresses.capacity() * mem::size_of::<RelativeAddress>())
+                .map(|(_, array)| array.addresses.capacity() * size_of::<RelativeAddress>())
                 .sum::<usize>()
-            + (small.capacity() + large.capacity()) * mem::size_of::<usize>()
+            + (small.capacity() + large.capacity()) * size_of::<usize>()
             + managers
                 .iter()
                 .flatten()
@@ -1919,7 +1917,7 @@ mod tests {
         assert_eq!(end.checked_distance_from(raw_start), Some(512));
         assert_eq!(measured.live_bytes, retained as u64, "{measured}");
         assert!(
-            measured.live_bytes >= (blocks * mem::size_of::<RelativeAddress>()) as u64,
+            measured.live_bytes >= (blocks * size_of::<RelativeAddress>()) as u64,
             "{measured}"
         );
         assert!(
@@ -1959,8 +1957,6 @@ mod tests {
         #[case] region: &'static str,
         #[case] control_region: &'static str,
     ) {
-        use core::mem;
-
         use test_util::allocation;
 
         let (control, positive) = allocation::measure(control_region, || {
@@ -2002,8 +1998,8 @@ mod tests {
             small_end: _,
             end: _,
         } = plan;
-        let retained = data.capacity() * mem::size_of_val(data.first().unwrap())
-            + (small.capacity() + large.capacity()) * mem::size_of::<usize>()
+        let retained = data.capacity() * size_of_val(data.first().unwrap())
+            + (small.capacity() + large.capacity()) * size_of::<usize>()
             + managers
                 .iter()
                 .flatten()
@@ -2011,7 +2007,7 @@ mod tests {
                 .sum::<usize>();
         assert_eq!(calls, count);
         assert_eq!(data.len(), count);
-        assert_eq!(small, (0..count).collect::<alloc::vec::Vec<_>>());
+        assert_eq!(small, (0..count).collect::<Vec<_>>());
         assert!(large.is_empty());
         for (index, (actual, allocation, bytes)) in data.iter().enumerate() {
             assert_eq!(*actual, index);

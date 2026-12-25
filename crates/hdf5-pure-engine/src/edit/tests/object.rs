@@ -108,7 +108,7 @@ fn a_continuation_to_the_undefined_address_fails_the_chunk_walk() {
         &BytesSource::new(header.as_slice()),
         PhysicalAddress::new(0),
         AddressMap::from_effective_base(BaseAddress::ZERO),
-        crate::file_writer::WIDTHS,
+        file_writer::WIDTHS,
     ) else {
         panic!("expected the chunk walk to fail");
     };
@@ -146,7 +146,7 @@ fn editor_reports_a_missing_continuation_length_before_an_undefined_address() {
 #[test]
 fn shared_attribute_detection_uses_attribute_message_flags() {
     let message = crate::type_builders::build_attr_message("a", &AttrValue::I64(1)).unwrap();
-    let body = write::AttributeBody::new(&message, crate::file_writer::WIDTHS)
+    let body = write::AttributeBody::new(&message, file_writer::WIDTHS)
         .unwrap()
         .to_bytes()
         .unwrap();
@@ -200,11 +200,11 @@ fn a_copied_compact_reference_dataset_is_screened(#[case] address: u64, #[case] 
     let tree = verbatim_copy(compact_reference_region(address), DenseAttrSet::default());
     let got = copy::screen_copied_references(
         &tree,
-        crate::file_writer::WIDTHS,
+        file_writer::WIDTHS,
         &invalidated,
         &OpenedSource::from_source(
             &empty,
-            ImageFormat::new(crate::file_writer::WIDTHS, invalidated.base),
+            ImageFormat::new(file_writer::WIDTHS, invalidated.base),
         ),
     );
     if rejected {
@@ -234,11 +234,11 @@ fn a_copied_reference_dataset_without_layout_is_rejected() {
     );
     let err = copy::screen_copied_references(
         &no_layout,
-        crate::file_writer::WIDTHS,
+        file_writer::WIDTHS,
         &invalidated,
         &OpenedSource::from_source(
             &empty,
-            ImageFormat::new(crate::file_writer::WIDTHS, invalidated.base),
+            ImageFormat::new(file_writer::WIDTHS, invalidated.base),
         ),
     )
     .unwrap_err();
@@ -260,24 +260,21 @@ fn a_copy_whose_committed_datatype_cannot_be_read_reports_the_read_failure() {
     };
     let mut bytes = message_record(
         MessageType::DATATYPE,
-        &write::SharedReference::object_header(
-            crate::file_writer::OFFSET_WIDTH,
-            RelativeAddress::new(248),
-        )
-        .unwrap()
-        .to_bytes()
-        .unwrap(),
+        &write::SharedReference::object_header(OFFSET_WIDTH, RelativeAddress::new(248))
+            .unwrap()
+            .to_bytes()
+            .unwrap(),
     );
     bytes[3] = MessageFlags::SHARED.get();
     let tree = verbatim_copy(plain_region(bytes), DenseAttrSet::default());
 
     let err = copy::screen_copied_references(
         &tree,
-        crate::file_writer::WIDTHS,
+        file_writer::WIDTHS,
         &invalidated,
         &OpenedSource::from_source(
             &empty,
-            ImageFormat::new(crate::file_writer::WIDTHS, invalidated.base),
+            ImageFormat::new(file_writer::WIDTHS, invalidated.base),
         ),
     )
     .unwrap_err();
@@ -340,7 +337,7 @@ fn a_variable_length_string_is_screened_without_object_references() {
 fn a_raw_reference_target_is_screened_like_a_path_one() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("raw_target.h5");
-    let mut b = crate::writer::FileBuilder::new();
+    let mut b = FileBuilder::new();
     b.create_dataset("d").with_data::<i32>(&[1, 2, 3]);
     b.write(&path).unwrap();
     let engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
@@ -401,7 +398,7 @@ fn a_raw_reference_target_is_screened_like_a_path_one() {
 fn reference_targets_resolve_equivalent_path_spellings(#[case] spelling: &str) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("path_target.h5");
-    let mut b = crate::writer::FileBuilder::new();
+    let mut b = FileBuilder::new();
     b.create_dataset("d").with_data::<i32>(&[1, 2, 3]);
     b.write(&path).unwrap();
     let engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
@@ -472,7 +469,7 @@ fn a_copied_reference_attribute_is_screened_in_both_storages(
         verbatim_copy(
             OhRegion::default(),
             DenseAttrSet::new(
-                crate::file_writer::WIDTHS,
+                file_writer::WIDTHS,
                 vec![attr],
                 DenseAttrCreationOrder::Untracked,
                 [],
@@ -484,11 +481,11 @@ fn a_copied_reference_attribute_is_screened_in_both_storages(
     };
     let result = copy::screen_copied_references(
         &tree,
-        crate::file_writer::WIDTHS,
+        file_writer::WIDTHS,
         &invalidated,
         &OpenedSource::from_source(
             &empty,
-            ImageFormat::new(crate::file_writer::WIDTHS, invalidated.base),
+            ImageFormat::new(file_writer::WIDTHS, invalidated.base),
         ),
     );
     if rejected {
@@ -514,11 +511,11 @@ fn a_copy_nested_past_the_native_stack_is_screened_written_and_dropped() {
             };
             let err = copy::screen_copied_references(
                 &tree,
-                crate::file_writer::WIDTHS,
+                file_writer::WIDTHS,
                 &invalidated,
                 &OpenedSource::from_source(
                     &BytesSource::new(Vec::new()),
-                    ImageFormat::new(crate::file_writer::WIDTHS, invalidated.base),
+                    ImageFormat::new(file_writer::WIDTHS, invalidated.base),
                 ),
             )
             .unwrap_err();
@@ -714,20 +711,20 @@ fn read_object_with_messages(
         &OpenedSource::from_source(
             &BytesSource::new(header.as_slice()),
             ImageFormat::new(
-                crate::file_writer::WIDTHS,
+                file_writer::WIDTHS,
                 AddressMap::from_effective_base(BaseAddress::ZERO),
             ),
         ),
         AccessMode::ReadWrite,
         ObjectId::new(PhysicalAddress::new(0)),
-        crate::file_writer::WIDTHS,
+        file_writer::WIDTHS,
         copy::SharedCopyMode::InlineSharedHeap(None),
     )
 }
 
 #[test]
 fn fresh_group_region_pairs_link_info_with_group_info() {
-    let types = region_types(&edit::group::fresh_group_region(crate::file_writer::WIDTHS).unwrap());
+    let types = region_types(&edit::group::fresh_group_region(file_writer::WIDTHS).unwrap());
     assert_eq!(types, vec![MessageType::LINK_INFO, MessageType::GROUP_INFO]);
 }
 
@@ -835,7 +832,7 @@ fn link_creation_indexing_preserves_index_addresses_while_updating_the_counter()
 
 #[test]
 fn an_untracked_group_numbers_none_of_its_links() {
-    let mut region = edit::group::fresh_group_region(crate::file_writer::WIDTHS).unwrap();
+    let mut region = edit::group::fresh_group_region(file_writer::WIDTHS).unwrap();
     let before = region.clone();
     let mut order = LinkCreationOrder::for_region(&region).unwrap();
     assert_eq!(order.take().unwrap(), None);
@@ -863,7 +860,7 @@ fn a_tracked_group_that_gains_no_link_keeps_its_maximum_byte_for_byte() {
 
 #[test]
 fn ensure_group_info_is_idempotent() {
-    let mut region = edit::group::fresh_group_region(crate::file_writer::WIDTHS).unwrap();
+    let mut region = edit::group::fresh_group_region(file_writer::WIDTHS).unwrap();
     let before = region.clone();
     edit::group::ensure_group_info(&mut region).unwrap();
     assert_eq!(*region, *before);
@@ -919,7 +916,7 @@ fn a_heap_stored_shared_message_record_is_not_screened_for_addresses() {
 #[test]
 fn a_rewrapped_shared_message_keeps_its_flag() {
     let mut region = OhRegion::empty(
-        crate::file_writer::WIDTHS,
+        file_writer::WIDTHS,
         ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
     );
     region.push_bytes(&edit_test_util::fixture_record(
@@ -968,7 +965,7 @@ fn a_record_walk_steps_by_the_width_the_header_declares() {
     }
     let tracked = attr_region(TRACKED, &[("alpha", 0), ("beta", 7)], 8);
     let misread = OhRegion::new(
-        crate::file_writer::WIDTHS,
+        file_writer::WIDTHS,
         tracked.to_vec(),
         ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
     );
@@ -1001,7 +998,7 @@ fn a_rebuilt_header_declares_the_record_layout_it_used() {
             "the flags lost the layout"
         );
         let round_tripped = OhRegion::new(
-            crate::file_writer::WIDTHS,
+            file_writer::WIDTHS,
             header[range.start().get() as usize..range.end().get() as usize].to_vec(),
             read_back,
         );
@@ -1034,7 +1031,7 @@ fn a_headers_optional_prefix_blocks_survive_a_rebuild() {
                 .expect("the hand-built header parses");
                 assert_eq!(read_back, props, "the prefix lost a block");
                 let parsed = OhRegion::new(
-                    crate::file_writer::WIDTHS,
+                    file_writer::WIDTHS,
                     header[range.start().get() as usize..range.end().get() as usize].to_vec(),
                     read_back,
                 );
@@ -1237,7 +1234,7 @@ fn an_attribute_info_rewrite_preserves_record_metadata_and_unrelated_bytes(
         .concat()
     };
     let source = OhRegion::new(
-        crate::file_writer::WIDTHS,
+        file_writer::WIDTHS,
         [records(1, false), vec![0xCD; 2]].concat(),
         props,
     );
@@ -1341,7 +1338,7 @@ fn a_deletion_leaves_the_creation_index_counter_where_it_was() {
 #[test]
 fn a_tracked_header_without_an_info_message_gains_one() {
     let mut region = OhRegion::empty(
-        crate::file_writer::WIDTHS,
+        file_writer::WIDTHS,
         ObjectHeaderPrefix::with_layout(TRACKED),
     );
     for (name, index) in [("alpha", 0u16), ("beta", 4)] {
@@ -1414,7 +1411,7 @@ fn rebuild_compact_layout_replaces_only_the_first_layout(
     };
 
     let out = edit::object_header::rebuild_compact_layout_region(
-        &OhRegion::new(crate::file_writer::WIDTHS, region(&[1, 2, 3, 4]), props),
+        &OhRegion::new(file_writer::WIDTHS, region(&[1, 2, 3, 4]), props),
         &[9, 8, 7, 6, 5],
     )
     .unwrap();
@@ -1610,10 +1607,7 @@ fn edit_session_reports_root_address_overflow_when_resolving_a_path() {
         "userblock file must have base == UB"
     );
     sb.set_root_group_address(RelativeAddress::new(u64::MAX - 1));
-    let bytes = hdf5_pure_format::__private::write::Superblock::new(&sb)
-        .unwrap()
-        .to_bytes()
-        .unwrap();
+    let bytes = write::Superblock::new(&sb).unwrap().to_bytes().unwrap();
     data[off..off + bytes.len()].copy_from_slice(&bytes);
     std::fs::write(&path, &data).unwrap();
 
@@ -1647,7 +1641,7 @@ fn malformed_message_region_returns_a_header_build_error() {
     region.extend_from_slice(&[0u8; 4]); // a body far shorter than declared
 
     let err = edit::object_header::build_v2_object_header(&OhRegion::new(
-        crate::file_writer::WIDTHS,
+        file_writer::WIDTHS,
         region,
         ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
     ))
@@ -1664,7 +1658,7 @@ fn rebuilt_inline_attributes_include_attribute_info() {
     region.extend_from_slice(&body);
 
     let oh = edit::object_header::build_v2_object_header(&OhRegion::new(
-        crate::file_writer::WIDTHS,
+        file_writer::WIDTHS,
         region.clone(),
         ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
     ))
@@ -1728,7 +1722,7 @@ impl UnreadableReference {
 }
 
 /// Constructs an object-reference attribute by replacing a `u64` attribute's datatype.
-fn reference_attr(name: &str, address: u64) -> hdf5_pure_format::__private::AttributeMessage {
+fn reference_attr(name: &str, address: u64) -> AttributeMessage {
     let mut attr =
         crate::type_builders::build_attr_message(name, &AttrValue::U64(address)).unwrap();
     attr.datatype = Datatype::Reference(ReferenceType::new(
@@ -1753,7 +1747,7 @@ fn group_of_three_datasets() -> (Vec<u8>, u64) {
     }
     builder.add_group(group.finish());
     let bytes = builder.finish().unwrap();
-    let addr = crate::reader::File::from_bytes(bytes.clone())
+    let addr = File::from_bytes(bytes.clone())
         .unwrap()
         .group("g")
         .unwrap()
@@ -1891,7 +1885,7 @@ fn chunked_copies_reject_invalid_payload_extents(
     let source = OpenedSource::from_source(
         &source,
         ImageFormat::new(
-            crate::file_writer::WIDTHS,
+            file_writer::WIDTHS,
             AddressMap::from_effective_base(BaseAddress::new(base)),
         ),
     );
@@ -1912,13 +1906,13 @@ fn copy_reader<'a>(src: &'a BytesSource<&'a [u8]>) -> CopyReader<'a> {
         src: OpenedSource::from_source(
             src,
             ImageFormat::new(
-                crate::file_writer::WIDTHS,
+                file_writer::WIDTHS,
                 AddressMap::from_effective_base(BaseAddress::ZERO),
             ),
         ),
         access_mode: AccessMode::ReadWrite,
         shared_mode: copy::SharedCopyMode::RejectForeign,
-        widths: crate::file_writer::WIDTHS,
+        widths: file_writer::WIDTHS,
     }
 }
 
@@ -1932,10 +1926,10 @@ fn verbatim_copy(region: OhRegion, dense_attrs: DenseAttrSet) -> CopyTree {
 fn nested_groups(depth: usize, leaf_attr: AttributeMessage) -> CopyTree {
     let mut nodes = CopyTreeBuilder::default();
     let leaf = CopyNode::Group {
-        region: edit::group::fresh_group_region(crate::file_writer::WIDTHS).unwrap(),
+        region: edit::group::fresh_group_region(file_writer::WIDTHS).unwrap(),
         links: Vec::new(),
         dense_attrs: DenseAttrSet::new(
-            crate::file_writer::WIDTHS,
+            file_writer::WIDTHS,
             vec![leaf_attr],
             DenseAttrCreationOrder::Untracked,
             [],
@@ -1943,7 +1937,7 @@ fn nested_groups(depth: usize, leaf_attr: AttributeMessage) -> CopyTree {
         .unwrap(),
     };
     let root = (0..depth).fold(leaf, |child, _| {
-        let mut region = edit::group::fresh_group_region(crate::file_writer::WIDTHS).unwrap();
+        let mut region = edit::group::fresh_group_region(file_writer::WIDTHS).unwrap();
         region.push_fixture_message(
             MessageType::LINK,
             &HardLink::new("g", UNDEF).build(Widths::EIGHT),
@@ -1989,7 +1983,7 @@ fn message_record(msg_type: MessageType, body: &[u8]) -> Vec<u8> {
 
 fn plain_region(bytes: Vec<u8>) -> OhRegion {
     OhRegion::new(
-        crate::file_writer::WIDTHS,
+        file_writer::WIDTHS,
         bytes,
         ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
     )
@@ -1997,16 +1991,16 @@ fn plain_region(bytes: Vec<u8>) -> OhRegion {
 
 fn hard_link_region(trailing: &[u8]) -> OhRegion {
     let mut body = file_writer::make_link("child", RelativeAddress::new(0x1000))
-        .serialize(crate::file_writer::OFFSET_WIDTH)
+        .serialize(OFFSET_WIDTH)
         .unwrap();
     body.extend_from_slice(trailing);
     plain_region(message_record(MessageType::LINK, &body))
 }
 
-fn inline_attr_region(attr: &hdf5_pure_format::__private::AttributeMessage) -> OhRegion {
+fn inline_attr_region(attr: &AttributeMessage) -> OhRegion {
     plain_region(message_record(
         MessageType::ATTRIBUTE,
-        &write::AttributeBody::v3(attr, crate::file_writer::WIDTHS)
+        &write::AttributeBody::v3(attr, file_writer::WIDTHS)
             .unwrap()
             .to_bytes()
             .unwrap(),
@@ -2059,7 +2053,7 @@ fn link_tracked_region(max: u64, indexed: bool, links: &[&str]) -> OhRegion {
         li.extend_from_slice(&u64::MAX.to_le_bytes()); // b-tree creation order
     }
     let mut region = OhRegion::empty(
-        crate::file_writer::WIDTHS,
+        file_writer::WIDTHS,
         ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
     );
     region.push_fixture_message(MessageType::LINK_INFO, &li);
@@ -2100,7 +2094,7 @@ fn recorded_link_max(region: &OhRegion) -> Option<u64> {
 const TRACKED: MessageRecordLayout = MessageRecordLayout::from_header_flags(0x0C);
 fn attr_body(name: &str, value: i64) -> Vec<u8> {
     let message = crate::type_builders::build_attr_message(name, &AttrValue::I64(value)).unwrap();
-    write::AttributeBody::new(&message, crate::file_writer::WIDTHS)
+    write::AttributeBody::new(&message, file_writer::WIDTHS)
         .unwrap()
         .to_bytes()
         .unwrap()
@@ -2113,9 +2107,9 @@ fn attr_region(layout: MessageRecordLayout, attrs: &[(&str, u16)], max: u16) -> 
 /// Constructs inline attributes, recording creation indexes and `max` when tracking is enabled.
 fn attr_region_in(props: ObjectHeaderPrefix, attrs: &[(&str, u16)], max: u16) -> OhRegion {
     let layout = props.layout;
-    let mut region = OhRegion::empty(crate::file_writer::WIDTHS, props);
+    let mut region = OhRegion::empty(file_writer::WIDTHS, props);
     let info = AttributeInfoMessage::compact(
-        crate::file_writer::OFFSET_WIDTH,
+        OFFSET_WIDTH,
         layout.tracks_creation_order().then_some(max),
         layout.indexes_creation_order(),
     );
@@ -2206,7 +2200,7 @@ fn v2_header_bytes(props: ObjectHeaderPrefix, region: &OhRegion) -> Vec<u8> {
 
 fn rewrite_fixture(record_layout: MessageRecordLayout, bytes: Vec<u8>) -> OhRegion {
     OhRegion::new(
-        crate::file_writer::WIDTHS,
+        file_writer::WIDTHS,
         bytes,
         ObjectHeaderPrefix {
             layout: record_layout,

@@ -164,7 +164,7 @@ pub const HEADER_BYTES: usize = 82;
 /// Defined in "Free-space Index" of the [format specification, version 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_infra_freespaceindex
-pub const CHECKSUM_BYTES: usize = core::mem::size_of::<u32>();
+pub const CHECKSUM_BYTES: usize = size_of::<u32>();
 // The field layout is defined in "Free-space Index" of the format specification, version 4.0.
 const SIGNATURE_BYTES: usize = 4;
 // The field layout is defined in "Free-space Index" of the format specification, version 4.0.
@@ -178,7 +178,7 @@ const SECTION_COUNT: usize = 14;
 // The field layout is defined in "Free-space Index" of the format specification, version 4.0.
 const ADDRESS_BITS: usize = 44;
 // The field width is defined in "Free-space Index" of the format specification, version 4.0.
-const ADDRESS_BITS_BYTES: usize = core::mem::size_of::<u16>();
+const ADDRESS_BITS_BYTES: usize = size_of::<u16>();
 // The field layout is defined in "Free-space Index" of the format specification, version 4.0.
 const LIST_ADDRESS: usize = 54;
 // The field layout is defined in "Free-space Index" of the format specification, version 4.0.
@@ -186,4 +186,4 @@ const USED_LENGTH: usize = 62;
 // The field layout is defined in "Free-space Index" of the format specification, version 4.0.
 const ALLOCATED_LENGTH: usize = 70;
 // The field layout is defined in "Free-space Index" of the format specification, version 4.0.
-const WORD_BYTES: usize = core::mem::size_of::<u64>();
+const WORD_BYTES: usize = size_of::<u64>();

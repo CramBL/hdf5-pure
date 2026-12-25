@@ -177,11 +177,7 @@ fn extract_dataset(
     _file_data: &[u8],
     hdr: &crate::object_header::ObjectHeader,
     widths: FormatWidths,
-) -> (
-    crate::datatype::Datatype,
-    crate::dataspace::Dataspace,
-    crate::data_layout::DataLayout,
-) {
+) -> (Datatype, Dataspace, DataLayout) {
     let dt_data = &hdr
         .messages
         .iter()
@@ -203,8 +199,8 @@ fn extract_dataset(
     let dt = read::Datatype::from_record(dt_data)
         .unwrap()
         .into_datatype();
-    let ds = crate::dataspace::Dataspace::from_record(ds_data, widths.lengths).unwrap();
-    let dl = crate::data_layout::DataLayout::decode_prefix(dl_data, widths)
+    let ds = Dataspace::from_record(ds_data, widths.lengths).unwrap();
+    let dl = DataLayout::decode_prefix(dl_data, widths)
         .unwrap()
         .into_value()
         .into_layout();

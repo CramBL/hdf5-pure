@@ -123,7 +123,7 @@ fn gathering_verifies_the_checksum_of_each_chunk(
         &source,
         PhysicalAddress::new(fixture.root),
         fixture.addresses,
-        crate::file_writer::WIDTHS,
+        WIDTHS,
     )
     .unwrap_err();
     assert!(
@@ -136,7 +136,7 @@ fn gathering_verifies_the_checksum_of_each_chunk(
     let expected_bytes = OBJECT_HEADER_PREFIX_MAX_LEN
         + fixture.chunks[..=damaged]
             .iter()
-            .map(core::ops::Range::len)
+            .map(Range::len)
             .sum::<usize>();
     assert_eq!(source.bytes.get(), u64::try_from(expected_bytes).unwrap());
 }
@@ -156,7 +156,7 @@ fn compact_reconstruction_preserves_records_and_optional_prefixes(
         &source,
         PhysicalAddress::new(fixture.root),
         fixture.addresses,
-        crate::file_writer::WIDTHS,
+        WIDTHS,
     )
     .unwrap();
     assert_eq!(&prepared.region[..], &fixture.records);
@@ -228,7 +228,7 @@ fn compact_reconstruction_preserves_records_and_optional_prefixes(
         &source,
         PhysicalAddress::new(fixture.root),
         fixture.addresses,
-        crate::file_writer::WIDTHS,
+        WIDTHS,
     )
     .unwrap();
     assert!(raw.len() >= chunks * 60_000);
@@ -237,7 +237,7 @@ fn compact_reconstruction_preserves_records_and_optional_prefixes(
         &source,
         PhysicalAddress::new(fixture.root),
         fixture.addresses,
-        crate::file_writer::WIDTHS,
+        WIDTHS,
     )
     .unwrap();
     assert_eq!(collected.len(), chunks);
@@ -261,7 +261,7 @@ fn compact_reconstruction_checks_records_after_nil_and_file_space_info(#[case] f
         &source,
         PhysicalAddress::new(fixture.root),
         fixture.addresses,
-        crate::file_writer::WIDTHS,
+        WIDTHS,
     )
     .err()
     .unwrap();
@@ -284,7 +284,7 @@ fn compact_reconstruction_bounds_retained_and_peak_bytes(#[case] chunks: usize) 
             &source,
             PhysicalAddress::new(fixture.root),
             fixture.addresses,
-            crate::file_writer::WIDTHS,
+            WIDTHS,
         )
         .unwrap()
     });
@@ -295,7 +295,7 @@ fn compact_reconstruction_bounds_retained_and_peak_bytes(#[case] chunks: usize) 
             &source,
             PhysicalAddress::new(fixture.root),
             fixture.addresses,
-            crate::file_writer::WIDTHS,
+            WIDTHS,
         )
         .unwrap()
     });
@@ -506,8 +506,8 @@ fn opening_without_retirement_facts_skips_owned_range_storage(
     }
     eprintln!(
         "{case:?}, {chunks} chunks: inline scratch size={}, candidate size={}",
-        core::mem::size_of::<ExtensionRanges>(),
-        core::mem::size_of::<ExtensionAllocations>()
+        size_of::<ExtensionRanges>(),
+        size_of::<ExtensionAllocations>()
     );
 }
 
@@ -675,7 +675,7 @@ struct Predecessor {
     records: Vec<u8>,
     props: ObjectHeaderPrefix,
     read_bytes: u64,
-    chunks: Vec<core::ops::Range<usize>>,
+    chunks: Vec<Range<usize>>,
 }
 
 impl Predecessor {

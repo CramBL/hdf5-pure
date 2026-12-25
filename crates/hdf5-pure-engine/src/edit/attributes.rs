@@ -1280,7 +1280,7 @@ fn read_attr_slots(
     let mut bodies = Vec::new();
     let mut visit = |body: BorrowedBody<'_>, creation_index| {
         stored.push(StoredAttribute {
-            message: hdf5_pure_metadata::__private::attribute::decode_attribute(
+            message: attribute::decode_attribute(
                 body,
                 AttributeContext::new(region.widths(), &resolver),
             )?,
@@ -1314,7 +1314,7 @@ fn read_attr_slots(
     if let Some(info) = info
         && let Some(heap) = info.fractal_heap_address()
     {
-        hdf5_pure_metadata::__private::attribute::visit_dense_attribute_messages_from_source(
+        attribute::visit_dense_attribute_messages_from_source(
             &src.physical_view().stored(),
             AccessMode::ReadWrite,
             &info,
@@ -1521,7 +1521,7 @@ pub(super) fn read_object_attrs(
     widths: FormatWidths,
     shared_table: Option<&hdf5_pure_format::__private::SohmTable>,
     inspect: impl FnMut(&Datatype) -> Result<(), FormatError>,
-) -> Result<Vec<hdf5_pure_metadata::__private::attribute::StoredAttribute>, Error> {
+) -> Result<Vec<StoredAttribute>, Error> {
     let base = src.address_map();
     let header = hdf5_pure_metadata::__private::object_header::parse_from_source(
         &SourceReader::new(src),
@@ -1535,7 +1535,7 @@ pub(super) fn read_object_attrs(
             "this file's userblock is larger than the file itself",
         ));
     }
-    hdf5_pure_metadata::__private::attribute::extract_stored_attributes_with(
+    attribute::extract_stored_attributes_with(
         src.physical_view(),
         access_mode,
         &header,
@@ -1556,7 +1556,7 @@ pub(super) fn read_object_attrs(
 /// index cannot be represented.
 pub(super) fn dense_attr_set(
     region: &OhRegion,
-    stored: Vec<hdf5_pure_metadata::__private::attribute::StoredAttribute>,
+    stored: Vec<StoredAttribute>,
 ) -> Result<StoredAttrSet, Error> {
     let layout = region.v2_layout().ok_or_else(|| {
         FormatError::Internal("dense attribute sets require a version 2 object header".into())
@@ -1659,7 +1659,7 @@ pub(super) fn next_attr_creation_index(region: &OhRegion) -> Result<u16, Error> 
 /// Returns [`Error::EditUnsupported`] if a record extends past the region.
 pub(super) fn find_attribute_info(
     region: &OhRegion,
-) -> Result<Option<(usize, core::ops::Range<usize>, AttributeInfoMessage)>, Error> {
+) -> Result<Option<(usize, Range<usize>, AttributeInfoMessage)>, Error> {
     let mut p = 0;
     while let Some((msg_type, body, body_end)) = region.next_message(p)? {
         if msg_type == MessageType::ATTRIBUTE_INFO
@@ -1719,7 +1719,7 @@ fn parse_compact_attr_name_from_record(record: RegionRecord<'_>) -> Result<Strin
     if record.flags().get() != 0 {
         return Err(Error::EditUnsupported(SHARED_ATTRIBUTE_MESSAGE));
     }
-    hdf5_pure_format::__private::AttributeMessage::parse_name(record.body())
+    AttributeMessage::parse_name(record.body())
         .map(AttributeInspection::into_value)
         .map_err(Error::Format)
 }
@@ -1751,7 +1751,7 @@ pub(super) fn parse_compact_attr_name(
         return Err(Error::EditUnsupported(SHARED_ATTRIBUTE_MESSAGE));
     }
     // Parse the name without resolving committed datatype or dataspace fields.
-    hdf5_pure_format::__private::AttributeMessage::parse_name(&region[body..body_end])
+    AttributeMessage::parse_name(&region[body..body_end])
         .map(AttributeInspection::into_value)
         .map_err(Error::Format)
 }

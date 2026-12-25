@@ -1942,8 +1942,6 @@ mod tests {
     use alloc::sync::Arc;
     use alloc::vec;
     use alloc::vec::Vec;
-    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-    use core::mem;
     use core::num::NonZeroUsize;
     use core::sync::atomic::AtomicUsize;
     use core::sync::atomic::Ordering;
@@ -2013,7 +2011,7 @@ mod tests {
             .map(|index| file_writer::make_link(&format!("d{index:04}"), RelativeAddress::new(100)))
             .collect();
         let plan = file_writer::dense_links_plan(
-            crate::file_writer::WIDTHS,
+            file_writer::WIDTHS,
             &links,
             LinkPhaseChange::default().group_phase_change(),
             CreationOrder::Untracked,
@@ -2151,7 +2149,7 @@ mod tests {
             .map(|index| file_writer::make_link(&format!("d{index:04}"), RelativeAddress::new(100)))
             .collect();
         let plan = file_writer::dense_links_plan(
-            crate::file_writer::WIDTHS,
+            file_writer::WIDTHS,
             &links,
             LinkPhaseChange::default().group_phase_change(),
             CreationOrder::Untracked,
@@ -2286,8 +2284,8 @@ mod tests {
             )
             .unwrap()
         });
-        let retained = (plan.records.capacity() * mem::size_of::<Record>()
-            + page_metadata_capacity(&plan)) as u64;
+        let retained =
+            (plan.records.capacity() * size_of::<Record>() + page_metadata_capacity(&plan)) as u64;
         assert_eq!(measured.live_bytes, retained, "{measured}");
         assert!(measured.peak_bytes >= retained, "{measured}");
         assert!(measured.peak_bytes <= retained + 262_144, "{measured}");
@@ -2440,7 +2438,7 @@ mod tests {
         let (plan, measured) = allocation::measure(region, || {
             Plan::new(AttributeSource { count }, None, None, LibVer::V110).unwrap()
         });
-        let retained = (plan.records.capacity() * mem::size_of::<Record>()) as u64;
+        let retained = (plan.records.capacity() * size_of::<Record>()) as u64;
         assert_eq!(measured.live_bytes, retained, "{measured}");
         assert!(measured.peak_bytes >= 9 * 16_384, "{measured}");
         assert!(measured.peak_bytes <= retained + 1_048_576, "{measured}");
@@ -2579,10 +2577,10 @@ mod tests {
             )
             .unwrap()
         });
-        let descriptors = chunks * (mem::size_of::<ChunkRecord>() + mem::size_of::<u64>());
-        let retained = plan.records.capacity() * mem::size_of::<Record>()
+        let descriptors = chunks * (size_of::<ChunkRecord>() + size_of::<u64>());
+        let retained = plan.records.capacity() * size_of::<Record>()
             + descriptors
-            + mem::size_of::<VerbatimPayload>()
+            + size_of::<VerbatimPayload>()
             + page_metadata_capacity(&plan);
         let payload_bytes = chunks * 128 * 4;
         assert_eq!(measured.live_bytes, retained as u64, "{measured}");
@@ -2612,15 +2610,14 @@ mod tests {
             .iter()
             .filter_map(|record| record.array.as_deref())
             .map(|array| {
-                mem::size_of_val(array)
-                    + array.addresses.capacity() * mem::size_of::<RelativeAddress>()
+                size_of_val(array) + array.addresses.capacity() * size_of::<RelativeAddress>()
             })
             .sum::<usize>()
             + plan
                 .extension
                 .as_ref()
                 .map_or(0, |(_, bytes)| bytes.capacity())
-            + plan.managers.capacity() * mem::size_of::<EncodedManager>()
+            + plan.managers.capacity() * size_of::<EncodedManager>()
             + plan
                 .managers
                 .iter()

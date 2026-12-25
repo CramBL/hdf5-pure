@@ -51,7 +51,7 @@ pub(super) fn dataset_addr(engine: &WriteEngine) -> u64 {
 /// Writes `tables` unlimited datasets with optional persistent PAGE storage.
 ///
 /// Paged fixtures use 16 KiB pages to distinguish the file's page size from the gather default.
-pub(super) fn gather_fixture(path: &std::path::Path, tables: usize, paged: bool) {
+pub(super) fn gather_fixture(path: &Path, tables: usize, paged: bool) {
     use crate::writer::FileBuilder;
     let mut b = FileBuilder::new();
     if paged {

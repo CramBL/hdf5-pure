@@ -103,7 +103,7 @@ pub fn manager_extents(file: &File, bytes: &[u8]) -> Vec<AddressRange<PhysicalAd
         return Vec::new();
     };
     let superblock = file.superblock();
-    let widths = format::FormatWidths {
+    let widths = FormatWidths {
         offsets: superblock.offset_size(),
         lengths: superblock.length_size(),
     };
@@ -155,7 +155,7 @@ pub fn header_extents(
     address: PhysicalAddress,
 ) -> Vec<AddressRange<PhysicalAddress>> {
     let superblock = file.superblock();
-    let widths = format::FormatWidths {
+    let widths = FormatWidths {
         offsets: superblock.offset_size(),
         lengths: superblock.length_size(),
     };
@@ -213,7 +213,7 @@ pub fn root_object_address(file: &File, bytes: &[u8], link_name: &str) -> Physic
         bytes,
         AccessMode::ReadOnly,
         usize::try_from(file.resolve_address(sb.root_group_address()).unwrap().get()).unwrap(),
-        format::FormatWidths {
+        FormatWidths {
             offsets: sb.offset_size(),
             lengths: sb.length_size(),
         },

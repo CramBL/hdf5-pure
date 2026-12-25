@@ -358,7 +358,7 @@ fn the_index_spans_reject_a_corrupted_checksum(#[case] start: u64, #[case] len: 
     let end = start + usize::try_from(len).unwrap();
     bytes[end - 1] ^= 0x01;
     let stored = u32::from_le_bytes(bytes[end - 4..end].try_into().unwrap());
-    let computed = hdf5_pure_format::__private::jenkins_lookup3(&bytes[start..end - 4]);
+    let computed = __private::jenkins_lookup3(&bytes[start..end - 4]);
     assert_eq!(
         super::index_spans(
             &PhysicalView::with_format(

@@ -19,7 +19,7 @@ fn fresh_copy_counts_allocate_one_u32_per_descendant(#[case] count: usize, #[cas
     assert_eq!(measured.blocks, 1, "{measured}");
     assert_eq!(
         measured.bytes,
-        u64::try_from(count * core::mem::size_of::<u32>()).unwrap(),
+        u64::try_from(count * size_of::<u32>()).unwrap(),
         "{measured}"
     );
     assert_eq!(measured.live_bytes, measured.bytes, "{measured}");

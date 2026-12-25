@@ -483,7 +483,7 @@ fn indexed_node_reports_checksum_mismatch() {
     let checksum_at = bytes.len() - 4;
     let expected = u32::from_le_bytes(bytes[checksum_at..].try_into().unwrap());
     bytes[6] ^= 1;
-    let computed = crate::checksum::jenkins_lookup3(&bytes[..checksum_at]);
+    let computed = checksum::jenkins_lookup3(&bytes[..checksum_at]);
     let Err(error) = layout.root().unwrap().parse(&bytes) else {
         panic!("expected checksum mismatch");
     };

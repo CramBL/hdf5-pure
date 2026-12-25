@@ -472,7 +472,7 @@ impl From<AttributeInfoOutputTooSmall> for FormatError {
 /// [format specification, version 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_attrinfo
-const PREFIX_FIELD_SIZE: usize = core::mem::size_of::<u8>();
+const PREFIX_FIELD_SIZE: usize = size_of::<u8>();
 /// The combined size of the Version and Flags fields in "The Attribute Info Message" of the
 /// [format specification, version 4.0][spec].
 ///
@@ -487,7 +487,7 @@ const REQUIRED_ADDRESS_COUNT: usize = 2;
 /// [format specification, version 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_attrinfo
-const MAXIMUM_INDEX_SIZE: usize = core::mem::size_of::<u16>();
+const MAXIMUM_INDEX_SIZE: usize = size_of::<u16>();
 
 /// The version defined in "The Attribute Info Message" of the [format specification,
 /// version 4.0][spec].

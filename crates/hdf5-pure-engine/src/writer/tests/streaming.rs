@@ -487,13 +487,13 @@ struct NonseekableSink {
 }
 
 impl Write for NonseekableSink {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         let count = bytes.len().min(17);
         self.bytes.extend_from_slice(&bytes[..count]);
         Ok(count)
     }
 
-    fn flush(&mut self) -> std::io::Result<()> {
+    fn flush(&mut self) -> io::Result<()> {
         Ok(())
     }
 }
@@ -749,15 +749,15 @@ struct FailAfter {
     remaining: usize,
 }
 impl Write for FailAfter {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         if self.remaining == 0 {
-            return Err(std::io::Error::other("write limit reached"));
+            return Err(io::Error::other("write limit reached"));
         }
         let n = buf.len().min(self.remaining);
         self.remaining -= n;
         Ok(n)
     }
-    fn flush(&mut self) -> std::io::Result<()> {
+    fn flush(&mut self) -> io::Result<()> {
         Ok(())
     }
 }

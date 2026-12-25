@@ -65,7 +65,7 @@ fn extensible_array_stats_matches_what_it_builds() {
             max_idx_set: stat(4),
             nelmts: stat(5),
         };
-        let computed = crate::extensible_array::extensible_array_layout(
+        let computed = extensible_array::extensible_array_layout(
             SlotOccupancy::Dense(n),
             n,
             8,
@@ -153,7 +153,7 @@ fn extensible_array_len_matches_what_it_builds() {
     let widths: Vec<u8> = chunk_record::CHUNK_BYTES
         .iter()
         .map(|&chunk_bytes| {
-            crate::extensible_array::extensible_array_layout(
+            extensible_array::extensible_array_layout(
                 SlotOccupancy::Dense(0),
                 0,
                 chunk_bytes,

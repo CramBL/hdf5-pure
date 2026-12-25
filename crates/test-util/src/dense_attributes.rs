@@ -245,10 +245,10 @@ impl NodeCorruption {
         let leaf = bytes::sole_signature(&image, btree_v2::LEAF_SIGNATURE);
         let encoded_len = btree_v2::NODE_PREFIX
             + usize::from(Fixture::Dataset.attribute_count()) * usize::from(ATTRIBUTE_RECORD_SIZE)
-            + core::mem::size_of::<u32>();
+            + size_of::<u32>();
         let update = match self {
             Self::Checksum => {
-                image[leaf + encoded_len - core::mem::size_of::<u32>()] ^= 1;
+                image[leaf + encoded_len - size_of::<u32>()] ^= 1;
                 ChecksumUpdate::Keep
             }
             Self::ClientType(update) => {

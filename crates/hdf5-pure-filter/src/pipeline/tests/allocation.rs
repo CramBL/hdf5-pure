@@ -7,8 +7,6 @@
 //! Output capacity, general spare capacity, and initialized extent are reported separately.
 //! General spare capacity includes storage acquired during warmup and excludes codec state.
 
-use core::mem;
-
 use hdf5_pure_core::FilterId;
 use rstest::rstest;
 use test_util::allocation;
@@ -78,7 +76,7 @@ fn pipeline_allocations_separate_setup_outputs_and_scratch(
     });
     assert_outputs(&outputs, expected);
     let escaping = outputs.iter().map(Vec::capacity).sum::<usize>();
-    let container = outputs.capacity() * mem::size_of::<Vec<u8>>();
+    let container = outputs.capacity() * size_of::<Vec<u8>>();
     let spare = intermediate_capacity(&scratch);
     measurement.report("reused", warm, escaping, &scratch);
     assert!(warm.blocks >= u64::try_from(REPEATS).unwrap(), "{warm}");
@@ -285,7 +283,7 @@ fn pipeline_reuse_bounds_size_changes_masks_and_errors(#[case] case: PipelineCas
         Error::FilterError(reason) => reason.capacity(),
         _ => 0,
     };
-    let container = observed.outputs.capacity() * mem::size_of::<Vec<u8>>();
+    let container = observed.outputs.capacity() * size_of::<Vec<u8>>();
     assert!(
         measured.live_bytes <= u64::try_from(escaping + container + error_bytes + bound).unwrap(),
         "{measured}"
@@ -327,7 +325,7 @@ fn pipeline_reuse_bounds_size_changes_masks_and_errors(#[case] case: PipelineCas
         });
     assert_encoded_sequence(&encoded, &fixtures);
     let escaping = encoded.outputs.iter().map(Vec::capacity).sum::<usize>();
-    let container = encoded.outputs.capacity() * mem::size_of::<Vec<u8>>();
+    let container = encoded.outputs.capacity() * size_of::<Vec<u8>>();
     assert!(encoded.max_spare <= bound);
     assert!(escaping <= encoded.outputs.len() * bound);
     assert!(encoded_metrics.blocks >= u64::try_from(encoded.outputs.len()).unwrap());

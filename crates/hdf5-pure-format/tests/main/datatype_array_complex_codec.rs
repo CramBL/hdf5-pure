@@ -169,7 +169,7 @@ fn datatype_array_complex_parser_rejects_incompatible_layout_versions(
     #[case] class: u8,
     #[case] version: u8,
 ) {
-    let bytes = datatype::header(datatype::Class(class), version, [0; 3], 16);
+    let bytes = datatype::header(Class(class), version, [0; 3], 16);
     assert_eq!(
         DatatypeMessage::parse(&bytes).unwrap_err(),
         FormatError::InvalidDatatypeVersion { class, version }

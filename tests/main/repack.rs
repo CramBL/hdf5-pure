@@ -60,7 +60,7 @@ fn carries_a_variable_length_attribute_without_re_encoding_it() {
 
     hdf5_pure::repack(&src, &dst, &RepackOptions::new()).unwrap();
 
-    let f = hdf5_pure::File::open(&dst).unwrap();
+    let f = File::open(&dst).unwrap();
     assert_eq!(
         f.root().attrs().unwrap().get("fields"),
         Some(&AttrValue::VarLenAsciiCharArray(fields.clone())),
@@ -91,7 +91,7 @@ fn drops_object_and_shrinks_file() {
         "dropping the bulk dataset should shrink the file (src {src_size}, dst {dst_size})"
     );
 
-    let f = hdf5_pure::File::open(&dst).unwrap();
+    let f = File::open(&dst).unwrap();
     assert_eq!(f.root().datasets().unwrap(), vec!["keep".to_string()]);
     assert_eq!(
         f.dataset("keep").unwrap().read::<i32>().unwrap(),
@@ -194,7 +194,7 @@ fn pure_compaction_preserves_everything() {
 
     hdf5_pure::repack(&src, &dst, &RepackOptions::new()).unwrap();
 
-    let f = hdf5_pure::File::open(&dst).unwrap();
+    let f = File::open(&dst).unwrap();
     assert_eq!(
         f.dataset("ints").unwrap().read::<i64>().unwrap(),
         vec![10, 20, 30, 40]
@@ -232,11 +232,11 @@ fn repacks_v1_symbol_table_source_with_attributes() {
 
     hdf5_pure::repack(&src, &dst, &RepackOptions::new()).unwrap();
 
-    let f = hdf5_pure::File::open(&dst).unwrap();
+    let f = File::open(&dst).unwrap();
     test_util_hdf5::legacy_attributes::assert_contents(
         &f,
         test_util::legacy_attributes::Fixture::CompactAttributes,
-        hdf5_pure::DatatypeByteOrder::LittleEndian,
+        DatatypeByteOrder::LittleEndian,
     );
 }
 
@@ -251,7 +251,7 @@ fn repacks_v1_nested_symbol_table_groups() {
 
     hdf5_pure::repack(&src, &dst, &RepackOptions::new()).unwrap();
 
-    let f = hdf5_pure::File::open(&dst).unwrap();
+    let f = File::open(&dst).unwrap();
     let mut groups = f.root().groups().unwrap();
     groups.sort();
     assert_eq!(groups, vec!["group1".to_string(), "group2".to_string()]);
@@ -266,7 +266,7 @@ fn repacks_v1_nested_symbol_table_groups() {
     test_util_hdf5::legacy::assert_contents(
         &f,
         test_util::legacy::Fixture::TwoGroups,
-        hdf5_pure::DatatypeByteOrder::LittleEndian,
+        DatatypeByteOrder::LittleEndian,
     );
     drop(f);
 }
@@ -284,7 +284,7 @@ fn carries_dataset_attributes() {
 
     hdf5_pure::repack(&src, &dst, &RepackOptions::new()).unwrap();
 
-    let f = hdf5_pure::File::open(&dst).unwrap();
+    let f = File::open(&dst).unwrap();
     let attrs = f.dataset("signal").unwrap().attrs().unwrap();
     assert_eq!(attrs.get("sample_rate"), Some(&AttrValue::F64(44100.0)));
     assert_eq!(
@@ -311,7 +311,7 @@ fn drops_whole_group_subtree() {
 
     hdf5_pure::repack(&src, &dst, &RepackOptions::new().drop_path("/doomed")).unwrap();
 
-    let f = hdf5_pure::File::open(&dst).unwrap();
+    let f = File::open(&dst).unwrap();
     assert_eq!(f.root().datasets().unwrap(), vec!["root_ds".to_string()]);
     test_util_hdf5::assertion::path_not_found(f.group("doomed").unwrap_err(), "doomed");
     test_util_hdf5::assertion::path_not_found(f.dataset("doomed/a").unwrap_err(), "doomed");
@@ -420,7 +420,7 @@ fn preserves_chunked_and_compressed_dataset() {
     // byte-exact values.
     hdf5_pure::repack(&src, &dst, &RepackOptions::new()).unwrap();
 
-    let f = hdf5_pure::File::open(&dst).unwrap();
+    let f = File::open(&dst).unwrap();
     assert_eq!(f.dataset("comp").unwrap().read::<f64>().unwrap(), data);
     assert_eq!(f.dataset("keep").unwrap().read::<i32>().unwrap(), vec![7]);
 }
@@ -439,7 +439,7 @@ fn preserves_multidim_and_maxshape() {
 
     hdf5_pure::repack(&src, &dst, &RepackOptions::new()).unwrap();
 
-    let f = hdf5_pure::File::open(&dst).unwrap();
+    let f = File::open(&dst).unwrap();
     let ds = f.dataset("grid").unwrap();
     assert_eq!(ds.shape().unwrap(), vec![2, 3]);
     assert_eq!(
@@ -478,7 +478,7 @@ fn roundtrips_integer_scale_offset() {
     hdf5_pure::repack(&plain_src, &plain_dst, &RepackOptions::new()).unwrap();
 
     // Values survive byte-exact.
-    let f = hdf5_pure::File::open(&so_dst).unwrap();
+    let f = File::open(&so_dst).unwrap();
     assert_eq!(f.dataset("vals").unwrap().read::<i32>().unwrap(), data);
 
     // The filter survived the repack: had it been dropped, the scale-offset copy
@@ -510,13 +510,13 @@ fn roundtrips_lossy_float_scale_offset_verbatim() {
 
     hdf5_pure::repack(&src, &dst, &RepackOptions::new()).unwrap();
 
-    let src_vals = hdf5_pure::File::open(&src)
+    let src_vals = File::open(&src)
         .unwrap()
         .dataset("vals")
         .unwrap()
         .read::<f64>()
         .unwrap();
-    let dst_f = hdf5_pure::File::open(&dst).unwrap();
+    let dst_f = File::open(&dst).unwrap();
     let dst_ds = dst_f.dataset("vals").unwrap();
     assert_eq!(
         dst_ds.read::<f64>().unwrap(),
@@ -624,7 +624,7 @@ fn roundtrips_opaque_and_bitfield_datatypes() {
 
     hdf5_pure::repack(&src, &dst, &RepackOptions::new()).unwrap();
 
-    let f = hdf5_pure::File::open(&dst).unwrap();
+    let f = File::open(&dst).unwrap();
     let blob = f.dataset("blob").unwrap();
     assert_eq!(blob.datatype().unwrap(), opaque_dt);
     assert_eq!(blob.read_raw().unwrap(), opaque_raw);
@@ -721,7 +721,7 @@ fn preserves_effective_file_space_settings(
 
     hdf5_pure::repack(&src, &dst, &RepackOptions::new().drop_path("drop_me")).unwrap();
 
-    let f = hdf5_pure::File::open(&dst).unwrap();
+    let f = File::open(&dst).unwrap();
     assert_eq!(f.file_space_settings().unwrap(), Some(settings));
     assert_eq!(
         f.dataset("keep").unwrap().read::<i32>().unwrap(),
@@ -852,7 +852,7 @@ fn incompatible_file_space_bounds_fail_before_output(
     #[case] settings: FileSpaceSettings,
     #[values(false, true)] into_writer: bool,
 ) {
-    let path = test_util::temp::temp_path("destination.h5");
+    let path = temp::temp_path("destination.h5");
     let mut builder = FileBuilder::new();
     builder.create_dataset("d").with_data::<i32>(&[1, 2, 3]);
     let source = File::from_bytes(builder.finish().unwrap()).unwrap();
@@ -922,7 +922,7 @@ fn a_repack_asked_to_reject_unknown_messages_only_a_writer_must_understand_repac
     )
     .unwrap();
 
-    let f = hdf5_pure::File::open(&dst).unwrap();
+    let f = File::open(&dst).unwrap();
     assert_eq!(
         f.dataset("values").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
@@ -969,7 +969,7 @@ fn verbatim_chunk_copy_preserves_compressed_bytes() {
 
     hdf5_pure::repack(&src, &dst, &RepackOptions::new()).unwrap();
 
-    let f = hdf5_pure::File::open(&dst).unwrap();
+    let f = File::open(&dst).unwrap();
     let ds = f.dataset("vals").unwrap();
     assert_eq!(
         ds.read::<i32>().unwrap(),
@@ -1005,7 +1005,7 @@ fn repacks_multichunk_2d_fixed_array() {
 
     hdf5_pure::repack(&src, &dst, &RepackOptions::new()).unwrap();
 
-    let f = hdf5_pure::File::open(&dst).unwrap();
+    let f = File::open(&dst).unwrap();
     let ds = f.dataset("grid").unwrap();
     assert_eq!(ds.shape().unwrap(), vec![4, 4]);
     assert_eq!(ds.read::<f64>().unwrap(), data);
@@ -1025,7 +1025,7 @@ fn repacks_resizable_extensible_array() {
 
     hdf5_pure::repack(&src, &dst, &RepackOptions::new()).unwrap();
 
-    let f = hdf5_pure::File::open(&dst).unwrap();
+    let f = File::open(&dst).unwrap();
     let ds = f.dataset("series").unwrap();
     assert_eq!(ds.read::<i64>().unwrap(), data);
     // Maxshape (resizability) is carried through.
@@ -1052,13 +1052,13 @@ fn roundtrips_zfp_verbatim() {
 
     hdf5_pure::repack(&src, &dst, &RepackOptions::new()).unwrap();
 
-    let src_vals = hdf5_pure::File::open(&src)
+    let src_vals = File::open(&src)
         .unwrap()
         .dataset("vals")
         .unwrap()
         .read::<f64>()
         .unwrap();
-    let dst_f = hdf5_pure::File::open(&dst).unwrap();
+    let dst_f = File::open(&dst).unwrap();
     let dst_ds = dst_f.dataset("vals").unwrap();
     assert_eq!(
         dst_ds.read::<f64>().unwrap(),
@@ -1088,7 +1088,7 @@ fn repacks_single_chunk_filtered_verbatim() {
 
     hdf5_pure::repack(&src, &dst, &RepackOptions::new()).unwrap();
 
-    let f = hdf5_pure::File::open(&dst).unwrap();
+    let f = File::open(&dst).unwrap();
     let ds = f.dataset("vals").unwrap();
     assert_eq!(ds.read::<i32>().unwrap(), data);
     assert!(ds.chunk_cache_stats().index_loaded());
@@ -1114,7 +1114,7 @@ fn repacks_chunked_dataset_from_a_userblock_file() {
 
     hdf5_pure::repack(&src, &dst, &RepackOptions::new()).unwrap();
 
-    let f = hdf5_pure::File::open(&dst).unwrap();
+    let f = File::open(&dst).unwrap();
     assert_eq!(f.dataset("chk").unwrap().read::<f64>().unwrap(), data);
     assert_eq!(
         f.dataset("plain").unwrap().read::<f64>().unwrap(),
@@ -1144,7 +1144,7 @@ fn preserves_the_source_on_disk_format() {
 
     assert_eq!(superblock::version(&dst), 2, "repack rewrote the format");
     assert_eq!(
-        hdf5_pure::File::open(&dst)
+        File::open(&dst)
             .unwrap()
             .dataset("values")
             .unwrap()
@@ -1244,7 +1244,7 @@ fn every_spelling_of_a_drop_path_drops_one_object(#[case] spelling: &str) {
 
     hdf5_pure::repack(&src, &dst, &RepackOptions::new().drop_path(spelling)).unwrap();
 
-    let f = hdf5_pure::File::open(&dst).unwrap();
+    let f = File::open(&dst).unwrap();
     assert_eq!(
         f.group("doomed").unwrap().datasets().unwrap(),
         vec!["b".to_string()]
@@ -1272,7 +1272,7 @@ fn a_drop_of_the_root_group_is_rejected(#[case] spelling: &str) {
     b.write(&src).unwrap();
 
     let err = hdf5_pure::repack(&src, &dst, &RepackOptions::new().drop_path(spelling)).unwrap_err();
-    let hdf5_pure::Error::RepackUnsupported(reason) = &err else {
+    let Error::RepackUnsupported(reason) = &err else {
         panic!("expected RepackUnsupported, got {err:?}");
     };
     assert_eq!(reason, "a repack cannot drop the root group");
@@ -1292,7 +1292,7 @@ fn a_source_link_whose_name_is_not_a_path_component_is_rejected() {
     )
     .unwrap();
     let err = hdf5_pure::repack(&src, &dst, &RepackOptions::new()).unwrap_err();
-    let hdf5_pure::Error::RepackUnsupported(reason) = &err else {
+    let Error::RepackUnsupported(reason) = &err else {
         panic!("expected RepackUnsupported, got {err:?}");
     };
     assert_eq!(

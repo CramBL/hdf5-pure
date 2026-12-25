@@ -273,7 +273,7 @@ fn pure_rejects_a_corrupted_fixed_array_libhdf5_writes(
         },
         0,
     );
-    let mut bytes = std::fs::read(&path).unwrap();
+    let mut bytes = fs::read(&path).unwrap();
     let header = bytes::sole_signature(&bytes, b"FAHD");
     let data_block = bytes::sole_signature(&bytes, b"FADB");
     let entries = u64::try_from(len).unwrap();
@@ -298,7 +298,7 @@ fn pure_rejects_a_corrupted_fixed_array_libhdf5_writes(
             }
         }
     };
-    std::fs::write(&path, &bytes).unwrap();
+    fs::write(&path, &bytes).unwrap();
 
     let err = backend
         .open(&path)

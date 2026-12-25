@@ -14,7 +14,6 @@
 
 use alloc::collections::BTreeSet;
 use alloc::sync::Arc;
-use core::mem;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use std::path::Path;
 
@@ -38,7 +37,7 @@ use test_util_hdf5::reader::ReadBackend;
 
 /// Write a group of `n` single-i32 datasets `g/d{i}` with the latest format, so
 /// the C library stores the links densely in a fractal heap.
-fn write_dense_group(path: &std::path::Path, n: usize) {
+fn write_dense_group(path: &Path, n: usize) {
     let file = libhdf5::FileBuilder::new()
         .with_fapl(|fapl| fapl.libver_latest())
         .create(path)
@@ -978,8 +977,7 @@ const DIRECT_BLOCK_CHECKSUM_LEN: usize = 4;
 
 // "Fractal Heap" of the format specification, version 4.0, places the ID length after the
 // signature and version.
-const HEAP_ID_LENGTH_OFFSET: usize =
-    test_util::fractal_heap::SIGNATURE.len() + mem::size_of::<u8>();
+const HEAP_ID_LENGTH_OFFSET: usize = test_util::fractal_heap::SIGNATURE.len() + size_of::<u8>();
 
 // "Version 2 B-trees" in the format specification, version 4.0, defines the four-byte name hash
 // of type 5 records and the trailing checksum width.

@@ -494,7 +494,7 @@ fn screen_native_legacy_reference(widths: FormatWidths, site: ReferenceSite) {
         }
     }
     object_copy::assert_legacy_reference(&path, site, 7);
-    let bytes = std::fs::read(&path).unwrap();
+    let bytes = fs::read(&path).unwrap();
     let source = BytesSource::new(bytes.as_slice());
     let located = superblock::read(bytes.as_slice()).unwrap();
     assert_eq!(located.superblock.offset_size().get(), widths.offsets.get());
@@ -549,7 +549,7 @@ fn screen_native_legacy_reference(widths: FormatWidths, site: ReferenceSite) {
             "{error:?}"
         );
     }
-    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    assert_eq!(fs::read(&path).unwrap(), bytes);
     object_copy::assert_legacy_reference(&path, site, 7);
     directory.close().unwrap();
 }
@@ -578,8 +578,8 @@ fn cross_file_width_mismatch_preserves_both_files(
     let mut builder = FileBuilder::new();
     builder.create_dataset("retained").with_data::<u32>(&[7]);
     builder.write(&destination_path).unwrap();
-    let before_source = std::fs::read(&source_path).unwrap();
-    let before_destination = std::fs::read(&destination_path).unwrap();
+    let before_source = fs::read(&source_path).unwrap();
+    let before_destination = fs::read(&destination_path).unwrap();
     let source = File::open(&source_path).unwrap();
     let destination = File::open_rw(&destination_path).unwrap();
     let error = destination
@@ -594,11 +594,8 @@ fn cross_file_width_mismatch_preserves_both_files(
     );
     source.close().unwrap();
     destination.close().unwrap();
-    assert_eq!(std::fs::read(&source_path).unwrap(), before_source);
-    assert_eq!(
-        std::fs::read(&destination_path).unwrap(),
-        before_destination
-    );
+    assert_eq!(fs::read(&source_path).unwrap(), before_source);
+    assert_eq!(fs::read(&destination_path).unwrap(), before_destination);
     assert_contents(&source_path, "tree", Fixture::Native, lengths);
     {
         let native = file::libhdf5_open(&destination_path);
@@ -645,7 +642,7 @@ fn supported_copy_commits_preserve_native_values(#[case] mode: CopySourceMode) {
     let destination = File::open_rw(output).unwrap();
     match mode {
         CopySourceMode::OtherFileBuffered => {
-            let source = File::from_bytes(std::fs::read(&source_path).unwrap()).unwrap();
+            let source = File::from_bytes(fs::read(&source_path).unwrap()).unwrap();
             destination.copy_from(&source, "tree", "copied").unwrap();
             source.close().unwrap();
         }

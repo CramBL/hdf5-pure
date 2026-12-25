@@ -4,14 +4,14 @@ use super::*;
 
 #[test]
 fn bit_geometry_stores_two_bytes_with_byte_alignment() {
-    assert_eq!(core::mem::size_of::<MaxIndexBits>(), 1);
-    assert_eq!(core::mem::align_of::<MaxIndexBits>(), 1);
-    assert_eq!(core::mem::size_of::<PageElementCount>(), 1);
-    assert_eq!(core::mem::align_of::<PageElementCount>(), 1);
-    assert_eq!(core::mem::size_of::<ExtensibleArrayBitGeometry>(), 2);
-    assert_eq!(core::mem::align_of::<ExtensibleArrayBitGeometry>(), 1);
-    assert_eq!(core::mem::size_of::<BlockOffsetWidth>(), 1);
-    assert_eq!(core::mem::align_of::<BlockOffsetWidth>(), 1);
+    assert_eq!(size_of::<MaxIndexBits>(), 1);
+    assert_eq!(align_of::<MaxIndexBits>(), 1);
+    assert_eq!(size_of::<PageElementCount>(), 1);
+    assert_eq!(align_of::<PageElementCount>(), 1);
+    assert_eq!(size_of::<ExtensibleArrayBitGeometry>(), 2);
+    assert_eq!(align_of::<ExtensibleArrayBitGeometry>(), 1);
+    assert_eq!(size_of::<BlockOffsetWidth>(), 1);
+    assert_eq!(align_of::<BlockOffsetWidth>(), 1);
 }
 
 #[rstest]

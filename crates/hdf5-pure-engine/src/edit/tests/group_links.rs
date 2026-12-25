@@ -607,9 +607,7 @@ fn bounded_dense_mutation_preserves_existing_children() {
     )
     .unwrap();
     let region = chunks.to_region(engine.widths()).unwrap();
-    let links =
-        crate::edit::group_links::inspect(&engine.opened_source(), engine.widths(), &region)
-            .unwrap();
+    let links = group_links::inspect(&engine.opened_source(), engine.widths(), &region).unwrap();
     assert_eq!(links.links().len(), 12);
     engine.create_group(&ObjectPathBuf::parse("added")).unwrap();
     engine.commit().unwrap();
@@ -625,9 +623,7 @@ fn bounded_dense_mutation_preserves_existing_children() {
     )
     .unwrap();
     let region = chunks.to_region(engine.widths()).unwrap();
-    let links =
-        crate::edit::group_links::inspect(&engine.opened_source(), engine.widths(), &region)
-            .unwrap();
+    let links = group_links::inspect(&engine.opened_source(), engine.widths(), &region).unwrap();
     assert!(links.info().fractal_heap_address().is_some());
     let mut names = links
         .links()
@@ -883,8 +879,7 @@ fn replaced_dense_metadata_is_reclaimed_after_publication(
     let mut engine = if bounded {
         super::common::open_bounded_session(&path)
     } else {
-        crate::edit::WriteEngine::open_with_locking(&path, crate::file_lock::FileLocking::Enabled)
-            .unwrap()
+        WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap()
     };
     let old_root = engine
         .address_map()
@@ -899,8 +894,7 @@ fn replaced_dense_metadata_is_reclaimed_after_publication(
     .unwrap();
     let region = chunks.to_region(engine.widths()).unwrap();
     let old_links =
-        crate::edit::group_links::inspect(&engine.opened_source(), engine.widths(), &region)
-            .unwrap();
+        group_links::inspect(&engine.opened_source(), engine.widths(), &region).unwrap();
     let header = engine.oh_chunk_spans(old_root).unwrap();
     let storage = engine
         .dense_group_storage_spans(&header, None, &old_links.info())
@@ -960,8 +954,7 @@ fn dense_metadata_write_failure_preserves_the_published_tree(
     let mut engine = if bounded {
         super::common::open_bounded_session(&path)
     } else {
-        crate::edit::WriteEngine::open_with_locking(&path, crate::file_lock::FileLocking::Enabled)
-            .unwrap()
+        WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap()
     };
     engine
         .set_write_buffering(crate::image::WriteBuffering::Unbuffered)
@@ -1009,8 +1002,7 @@ fn track_dense_root(path: &Path, indexed: bool) {
     .unwrap();
     let region = chunks.to_region(engine.widths()).unwrap();
     let inspected_links =
-        crate::edit::group_links::inspect(&engine.opened_source(), engine.widths(), &region)
-            .unwrap();
+        group_links::inspect(&engine.opened_source(), engine.widths(), &region).unwrap();
     drop(engine);
     let links = inspected_links
         .links()

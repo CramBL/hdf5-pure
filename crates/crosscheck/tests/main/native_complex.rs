@@ -512,7 +512,7 @@ fn observe_sequence(
     assert_eq!(dataset.dtype().unwrap(), *stored);
     let space = dataset.space().unwrap();
     assert_eq!(element_count(&space), 1);
-    assert_eq!(memory.size(), core::mem::size_of::<hvl_t>());
+    assert_eq!(memory.size(), size_of::<hvl_t>());
     let mut value = hvl_t {
         len: 0,
         p: core::ptr::null_mut(),
@@ -681,13 +681,13 @@ fn observe_fixed(
         element_count(&dataset.space().unwrap())
             .checked_mul(memory.size())
             .unwrap(),
-        core::mem::size_of_val(&data)
+        size_of_val(&data)
     );
     assert_eq!(
         element_count(&attribute.space().unwrap())
             .checked_mul(memory.size())
             .unwrap(),
-        core::mem::size_of_val(&attr)
+        size_of_val(&attr)
     );
     libhdf5::sync::sync(|| {
         // SAFETY: The handles and lock cover both calls. Each output holds the four f64

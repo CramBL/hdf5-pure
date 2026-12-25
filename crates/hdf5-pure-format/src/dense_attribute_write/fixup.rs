@@ -228,9 +228,8 @@ impl DenseAttrs {
     ) -> Result<DenseAttrPlan, FormatError> {
         let Self { mut plan, fixups } = self;
         let widths = plan.geometry().widths();
-        let reference_size = DENSE_ATTR_VL_ADDRESS_OFFSET
-            + usize::from(widths.offsets.get())
-            + core::mem::size_of::<u32>();
+        let reference_size =
+            DENSE_ATTR_VL_ADDRESS_OFFSET + usize::from(widths.offsets.get()) + size_of::<u32>();
         for fixup in fixups {
             match fixup {
                 BoundAttrFixup::CommittedDatatype(ref field) => {

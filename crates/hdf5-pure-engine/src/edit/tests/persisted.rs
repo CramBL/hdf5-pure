@@ -109,7 +109,7 @@ fn legacy_extension_allocation_errors_preserve_recovery_policy(
     superblock.set_superblock_extension_address(Some(RelativeAddress::new(
         u64::try_from(address).unwrap(),
     )));
-    let block = hdf5_pure_format::__private::write::Superblock::new(&superblock)
+    let block = write::Superblock::new(&superblock)
         .unwrap()
         .to_bytes()
         .unwrap();

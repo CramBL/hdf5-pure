@@ -1587,7 +1587,7 @@ impl FileInner {
     /// means.
     pub(crate) fn shared_target_address(
         &self,
-        msg: &hdf5_pure_format::__private::HeaderMessage,
+        msg: &HeaderMessage,
     ) -> Result<Option<RelativeAddress>, Error> {
         if !msg.flags.is_shared() {
             return Ok(None);
@@ -3879,9 +3879,7 @@ impl Group {
     /// encoding; this keeps it. Repack copies from here so an attribute survives
     /// a rewrite unchanged, and falls back to the decoded map only where the
     /// bytes are not position-independent.
-    pub(crate) fn attr_messages(
-        &self,
-    ) -> Result<Vec<hdf5_pure_format::__private::AttributeMessage>, Error> {
+    pub(crate) fn attr_messages(&self) -> Result<Vec<AttributeMessage>, Error> {
         self.with_header(|section, header| Ok(section.attribute_messages(header)?))
     }
 
@@ -6909,9 +6907,7 @@ impl Dataset {
     ///
     /// See [`Group::attr_messages`] for why repack reads these rather than the
     /// decoded map.
-    pub(crate) fn attr_messages(
-        &self,
-    ) -> Result<Vec<hdf5_pure_format::__private::AttributeMessage>, Error> {
+    pub(crate) fn attr_messages(&self) -> Result<Vec<AttributeMessage>, Error> {
         self.with_state(|section, state| Ok(section.attribute_messages(&state.header)?))
     }
 
@@ -7812,10 +7808,7 @@ fn open_objects(
     Ok(objects)
 }
 
-fn find_message(
-    header: &ObjectHeader,
-    msg_type: MessageType,
-) -> Result<&hdf5_pure_format::__private::HeaderMessage, Error> {
+fn find_message(header: &ObjectHeader, msg_type: MessageType) -> Result<&HeaderMessage, Error> {
     header
         .messages
         .iter()

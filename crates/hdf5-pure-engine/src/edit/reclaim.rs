@@ -783,7 +783,7 @@ impl WriteEngine {
         // Resolve each range for physical ownership checks before converting it to an allocator
         // extent during reclamation.
         let base = self.context.address_map();
-        let split = hdf5_pure_metadata::__private::chunk_index::collect_chunked_storage_spans(
+        let split = chunk_index::collect_chunked_storage_spans(
             &self.opened_source().physical_view().stored(),
             layout,
             dataspace,

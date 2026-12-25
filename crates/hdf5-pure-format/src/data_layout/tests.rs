@@ -156,9 +156,9 @@ fn single_chunk_fields_preserve_independent_widths(
     let widths = FormatWidths { offsets, lengths };
     let fixture_widths =
         test_util::widths::Widths::new(usize::from(offsets.get()), usize::from(lengths.get()));
-    let original = test_util::data_layout::single_chunk(
+    let original = data_layout::single_chunk(
         fixture_widths,
-        filtered.then_some(test_util::data_layout::FilteredChunk {
+        filtered.then_some(data_layout::FilteredChunk {
             size: 0x1234,
             mask: 0x5566_7788,
         }),
@@ -171,7 +171,7 @@ fn single_chunk_fields_preserve_independent_widths(
     else {
         panic!("expected Single Chunk fields");
     };
-    let start = test_util::data_layout::ONE_DIMENSION_INDEX_INFO_OFFSET;
+    let start = data_layout::ONE_DIMENSION_INDEX_INFO_OFFSET;
     assert_eq!(
         field.range(),
         start
@@ -189,9 +189,9 @@ fn single_chunk_fields_preserve_independent_widths(
         filter_mask: 0x3344_aabb,
     });
     let encoded = field.encode(record).unwrap();
-    let expected = test_util::data_layout::single_chunk(
+    let expected = data_layout::single_chunk(
         fixture_widths,
-        filtered.then_some(test_util::data_layout::FilteredChunk {
+        filtered.then_some(data_layout::FilteredChunk {
             size: if allocated { 0x2345 } else { 0 },
             mask: if allocated { 0x3344_aabb } else { 0 },
         }),
@@ -205,10 +205,10 @@ fn single_chunk_fields_preserve_independent_widths(
 }
 
 #[rstest]
-#[case::fixed(test_util::data_layout::ArrayIndex::Fixed { page_bits: 9 }, FIXED_ARRAY_INFO_LEN)]
-#[case::extensible(test_util::data_layout::ArrayIndex::Extensible { parameters: [32, 4, 4, 16, 10] }, EXTENSIBLE_ARRAY_INFO_LEN)]
+#[case::fixed(data_layout::ArrayIndex::Fixed { page_bits: 9 }, FIXED_ARRAY_INFO_LEN)]
+#[case::extensible(data_layout::ArrayIndex::Extensible { parameters: [32, 4, 4, 16, 10] }, EXTENSIBLE_ARRAY_INFO_LEN)]
 fn array_address_fields_preserve_selected_offset_width(
-    #[case] index: test_util::data_layout::ArrayIndex,
+    #[case] index: data_layout::ArrayIndex,
     #[case] info_length: usize,
     #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] offsets: OffsetWidth,
     #[values(false, true)] allocated: bool,
@@ -218,7 +218,7 @@ fn array_address_fields_preserve_selected_offset_width(
         lengths: LengthWidth::Two,
     };
     let fixture_widths = test_util::widths::Widths::new(usize::from(offsets.get()), 2);
-    let original = test_util::data_layout::array_chunk(fixture_widths, index, None);
+    let original = data_layout::array_chunk(fixture_widths, index, None);
     let (_, fields) = DataLayout::decode_frame(&original, widths)
         .unwrap()
         .into_parts();
@@ -230,13 +230,12 @@ fn array_address_fields_preserve_selected_offset_width(
         ChunkIndexFields::ExtensibleArray(address) => address,
         fields => panic!("expected array fields, got {fields:?}"),
     };
-    let start = test_util::data_layout::ONE_DIMENSION_INDEX_INFO_OFFSET + info_length;
+    let start = data_layout::ONE_DIMENSION_INDEX_INFO_OFFSET + info_length;
     assert_eq!(field.range(), start..start + usize::from(offsets.get()));
     let encoded = field
         .encode(allocated.then_some(RelativeAddress::new(0x3456)))
         .unwrap();
-    let expected =
-        test_util::data_layout::array_chunk(fixture_widths, index, allocated.then_some(0x3456));
+    let expected = data_layout::array_chunk(fixture_widths, index, allocated.then_some(0x3456));
     let mut output = original;
     output[field.range()].copy_from_slice(encoded.as_bytes());
     assert_eq!(output, expected);
@@ -254,9 +253,9 @@ fn single_chunk_fields_encode_exact_width_limits(
 ) {
     let fixture_widths =
         test_util::widths::Widths::new(usize::from(offsets.get()), usize::from(lengths.get()));
-    let fixture = test_util::data_layout::single_chunk(
+    let fixture = data_layout::single_chunk(
         fixture_widths,
-        Some(test_util::data_layout::FilteredChunk { size: 0, mask: 0 }),
+        Some(data_layout::FilteredChunk { size: 0, mask: 0 }),
         None,
     );
     let (_, Some(ChunkIndexFields::SingleChunk(field))) =
@@ -273,9 +272,9 @@ fn single_chunk_fields_encode_exact_width_limits(
             filter_mask: u32::MAX,
         }))
         .unwrap();
-    let expected = test_util::data_layout::single_chunk(
+    let expected = data_layout::single_chunk(
         fixture_widths,
-        Some(test_util::data_layout::FilteredChunk {
+        Some(data_layout::FilteredChunk {
             size,
             mask: u32::MAX,
         }),
@@ -283,7 +282,7 @@ fn single_chunk_fields_encode_exact_width_limits(
     );
     assert_eq!(
         encoded.as_bytes(),
-        &expected[test_util::data_layout::ONE_DIMENSION_INDEX_INFO_OFFSET..]
+        &expected[data_layout::ONE_DIMENSION_INDEX_INFO_OFFSET..]
     );
 }
 
@@ -299,9 +298,9 @@ fn single_chunk_fields_reject_unrepresentable_records(
     #[case] stored_size: u64,
     #[case] expected: FormatError,
 ) {
-    let fixture = test_util::data_layout::single_chunk(
+    let fixture = data_layout::single_chunk(
         test_util::widths::Widths::new(usize::from(offsets.get()), usize::from(lengths.get())),
-        Some(test_util::data_layout::FilteredChunk { size: 1, mask: 0 }),
+        Some(data_layout::FilteredChunk { size: 1, mask: 0 }),
         None,
     );
     let (_, Some(ChunkIndexFields::SingleChunk(field))) =

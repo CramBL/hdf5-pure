@@ -1,5 +1,3 @@
-use core::mem;
-
 use rstest::rstest;
 use test_util::fractal_heap;
 use test_util::widths::Widths;
@@ -582,7 +580,7 @@ fn a_header_checksum_error_reports_the_final_checksum(#[case] filtered: bool) {
     }
     let mut bytes = builder.build(Widths::EIGHT);
     let checksum_pos = bytes.len() - FRACTAL_HEAP_CHECKSUM_LEN;
-    let computed = crate::checksum::jenkins_lookup3(&bytes[..checksum_pos]);
+    let computed = checksum::jenkins_lookup3(&bytes[..checksum_pos]);
     let expected = computed ^ 1;
     bytes[checksum_pos..].copy_from_slice(&expected.to_le_bytes());
     let error = FormatError::ChecksumMismatch { expected, computed };
@@ -770,8 +768,8 @@ fn header_with_prefix(signature: [u8; 4], version: u8) -> Vec<u8> {
     bytes
 }
 
-const HEADER_VERSION_END: usize = FRACTAL_HEAP_SIGNATURE.len() + mem::size_of::<u8>();
-const HEADER_ID_LENGTH_END: usize = HEADER_VERSION_END + mem::size_of::<u16>();
+const HEADER_VERSION_END: usize = FRACTAL_HEAP_SIGNATURE.len() + size_of::<u8>();
+const HEADER_ID_LENGTH_END: usize = HEADER_VERSION_END + size_of::<u16>();
 const UNSUPPORTED_HEADER_VERSION: u8 = FRACTAL_HEAP_VERSION + 1;
 // "The Data Storage - Filter Pipeline Message", format specification version 4.0, limits
 // pipelines to 32 filters.

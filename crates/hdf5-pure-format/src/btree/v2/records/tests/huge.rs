@@ -38,7 +38,7 @@ fn huge_tracker_records_select_the_heap_encoding(
     header.heap_id_length = if direct { 29 } else { 3 };
     let decoded_size = if filter_count == 0 { 17 } else { 1024 };
     if filtered {
-        header.filtering = crate::fractal_heap::FractalHeapFiltering::Filtered {
+        header.filtering = FractalHeapFiltering::Filtered {
             root_direct_block_size: 0,
             root_filter_mask: 0,
             pipeline: crate::filter_pipeline::FilterPipeline::new(

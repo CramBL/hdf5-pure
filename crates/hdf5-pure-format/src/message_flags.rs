@@ -140,8 +140,8 @@ impl fmt::Debug for MessageFlags {
 }
 
 const _: () = {
-    assert!(core::mem::size_of::<MessageFlags>() == core::mem::size_of::<u8>());
-    assert!(core::mem::align_of::<MessageFlags>() == core::mem::align_of::<u8>());
+    assert!(size_of::<MessageFlags>() == size_of::<u8>());
+    assert!(align_of::<MessageFlags>() == align_of::<u8>());
 };
 
 #[cfg(test)]

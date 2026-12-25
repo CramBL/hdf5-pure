@@ -1184,9 +1184,9 @@ mod tests {
             Box::new(BytesSource::new(&file_data))
         };
         let cache = ChunkCache::with_config(if cached {
-            crate::ChunkCacheConfig::new()
+            ChunkCacheConfig::new()
         } else {
-            crate::ChunkCacheConfig::disabled()
+            ChunkCacheConfig::disabled()
         });
         let read = || {
             read_chunked_region_from_source(
@@ -2987,7 +2987,7 @@ mod tests {
         let (cold, admission) = test_util::allocation::measure(cold_region, || {
             BTreeV1ChunkNodeBytes::read_from_source(
                 &metadata,
-                hdf5_pure_core::PhysicalAddress::new(0),
+                PhysicalAddress::new(0),
                 OffsetWidth::Eight,
                 2,
             )
@@ -3003,7 +3003,7 @@ mod tests {
         let (warm, measured) = test_util::allocation::measure(warm_region, || {
             BTreeV1ChunkNodeBytes::read_from_source(
                 &metadata,
-                hdf5_pure_core::PhysicalAddress::new(0),
+                PhysicalAddress::new(0),
                 OffsetWidth::Eight,
                 2,
             )

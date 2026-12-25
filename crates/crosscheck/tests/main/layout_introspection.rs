@@ -241,7 +241,7 @@ fn chunk_dimension_encoding_length(file: &libhdf5::File, path: &Path, name: &str
 /// A reference-library file whose datasets are created under the given libver
 /// bounds. `V18/V18` forces the classic (v1 B-tree) chunked format; `V110/latest`
 /// enables the v4 indices (single-chunk, fixed array, extensible array, v2 B-tree).
-fn c_file(path: &std::path::Path, low: LibraryVersion, high: LibraryVersion) -> libhdf5::File {
+fn c_file(path: &Path, low: LibraryVersion, high: LibraryVersion) -> libhdf5::File {
     libhdf5::File::with_options()
         .with_fapl(|p| p.libver_bounds(low, high))
         .create(path)
@@ -251,7 +251,7 @@ fn c_file(path: &std::path::Path, low: LibraryVersion, high: LibraryVersion) -> 
 /// Decode the raw (unfiltered) i32 bytes a chunk occupies, read straight from the
 /// file at the address the pure reader reported. Proves the address is an
 /// absolute file offset and `storage_size` is exact.
-fn chunk_i32_at(path: &std::path::Path, chunk: &Chunk) -> Vec<i32> {
+fn chunk_i32_at(path: &Path, chunk: &Chunk) -> Vec<i32> {
     let bytes = std::fs::read(path).unwrap();
     let start = chunk.address().get() as usize;
     let end = start + chunk.storage_size() as usize;

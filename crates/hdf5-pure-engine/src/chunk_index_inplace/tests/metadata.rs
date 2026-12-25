@@ -142,7 +142,7 @@ fn secondary_block_verification_rejects_checksum_damage_after_prefix_parsing() {
     let mut fixture = Fixture::new(Role::Secondary);
     let array =
         super::super::metadata::read_header(&fixture.store, fixture.located.ea_addr).unwrap();
-    let bytes = super::super::metadata::IndexBlockBytes::read(&fixture.store, &array).unwrap();
+    let bytes = IndexBlockBytes::read(&fixture.store, &array).unwrap();
     let index = bytes.parse().unwrap();
     let framing = index.super_blocks().next().unwrap().unwrap().framing();
     let expected = fixture.damage(Damage::Checksum);
@@ -254,7 +254,7 @@ impl Fixture {
         let dataset = dataset_address(&store);
         let (located, _) = locate(&mut store);
         let array = super::super::metadata::read_header(&store, located.ea_addr).unwrap();
-        let bytes = super::super::metadata::IndexBlockBytes::read(&store, &array).unwrap();
+        let bytes = IndexBlockBytes::read(&store, &array).unwrap();
         let index = bytes.parse().unwrap();
         let (parse, complete, block_offset) = match role {
             Role::Header => (array.range(), array.range(), None),

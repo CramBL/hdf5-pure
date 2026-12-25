@@ -1051,7 +1051,7 @@ fn bool_fields_are_logical_uint8() {
 // Full roundtrip: serialize then deserialize back, assert equality.
 // ---------------------------------------------------------------------------
 
-fn rt<T: Serialize + serde::de::DeserializeOwned + PartialEq + core::fmt::Debug>(value: T) {
+fn rt<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: T) {
     let bytes = hdf5_pure_mat::to_bytes(&value).expect("serialize");
     let back: T = hdf5_pure_mat::from_bytes(&bytes).expect("deserialize");
     assert_eq!(back, value);
@@ -1322,7 +1322,7 @@ fn roundtrip_matrix_complex32_single_element() {
 /// dtype check and the roundtrip into a single serialization.
 fn assert_empty_complex_compound_roundtrip<T>(value: T)
 where
-    T: Serialize + serde::de::DeserializeOwned + PartialEq + core::fmt::Debug,
+    T: Serialize + DeserializeOwned + PartialEq + Debug,
 {
     let bytes = hdf5_pure_mat::to_bytes(&value).expect("serialize");
     let file = File::from_bytes(bytes.clone()).unwrap();

@@ -41,7 +41,7 @@ fn editor_lock_blocks_a_second_editor() {
     let session = File::open_rw(&path).unwrap(); // holds the exclusive lock
 
     // A second editor cannot open the file while the first is alive.
-    test_util_hdf5::assertion::file_locked(File::open_rw(&path).unwrap_err(), &path);
+    assertion::file_locked(File::open_rw(&path).unwrap_err(), &path);
 
     drop(session); // releases the lock
 
@@ -59,7 +59,7 @@ fn dataset_outliving_file_close_holds_the_lock() {
     let file = File::open_rw(&path).unwrap();
     let dataset = file.dataset("d").unwrap();
     file.close().unwrap();
-    test_util_hdf5::assertion::file_locked(File::open_rw(&path).unwrap_err(), &path);
+    assertion::file_locked(File::open_rw(&path).unwrap_err(), &path);
 
     drop(dataset);
     File::open_rw(&path).unwrap().close().unwrap();
@@ -116,14 +116,14 @@ fn clear_status_flags_rejects_a_locked_file() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("locked.h5");
     write_starter(&path);
-    let before = std::fs::read(&path).unwrap();
+    let before = fs::read(&path).unwrap();
     let writer = File::open_rw(&path).unwrap();
     let err = File::clear_status_flags(&path).unwrap_err();
-    test_util_hdf5::assertion::file_locked(err, &path);
+    assertion::file_locked(err, &path);
     writer.close().unwrap();
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(fs::read(&path).unwrap(), before);
     File::clear_status_flags(&path).unwrap();
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(fs::read(&path).unwrap(), before);
 }
 
 #[rstest]

@@ -1385,7 +1385,7 @@ impl DatasetBuilder {
     pub fn with_compound_values<T: H5Compound>(
         &mut self,
         values: &[T],
-    ) -> Result<&mut Self, crate::error::FormatError> {
+    ) -> Result<&mut Self, FormatError> {
         let (datatype, raw) = data::encode_compound_slice(values)?;
         Ok(self.with_compound_data(datatype, raw, values.len() as u64))
     }

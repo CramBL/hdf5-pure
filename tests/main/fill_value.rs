@@ -68,7 +68,7 @@ fn no_fill_value_reports_none() {
 
 #[test]
 fn fill_value_across_datatypes() {
-    fn check<T: H5Element + PartialEq + core::fmt::Debug>(
+    fn check<T: H5Element + PartialEq + Debug>(
         write: impl Fn(&mut hdf5_pure::DatasetBuilder),
         expect: T,
     ) {
@@ -311,7 +311,7 @@ fn write_dataset_refuses_a_fill_value() {
 
 /// A convenience shared with the crosscheck test: assert the fill value of a
 /// dataset read from `file`.
-fn assert_fill<T: H5Element + PartialEq + core::fmt::Debug>(ds: &Dataset, expect: Option<T>) {
+fn assert_fill<T: H5Element + PartialEq + Debug>(ds: &Dataset, expect: Option<T>) {
     assert_eq!(ds.fill_value::<T>().unwrap(), expect);
 }
 
@@ -334,7 +334,7 @@ fn repack_preserves_fill_value() {
         fb.write(&src).unwrap();
     }
 
-    hdf5_pure::repack(&src, &dst, &hdf5_pure::RepackOptions::default()).unwrap();
+    hdf5_pure::repack(&src, &dst, &RepackOptions::default()).unwrap();
 
     let file = File::open(&dst).unwrap();
     assert_fill(&file.dataset("contig").unwrap(), Some(-7_i32));
@@ -379,7 +379,7 @@ fn fill_time_never_with_defined_fill_retains_metadata() {
     test_util::object_header::v2::replace_message(
         &mut bytes,
         header_at,
-        test_util::object_header::MessageType::FILL_VALUE,
+        MessageType::FILL_VALUE,
         &body,
     );
 
@@ -406,7 +406,7 @@ fn fill_time_invalid_flag_is_rejected() {
     test_util::object_header::v2::replace_message(
         &mut bytes,
         header_at,
-        test_util::object_header::MessageType::FILL_VALUE,
+        MessageType::FILL_VALUE,
         &body,
     );
 

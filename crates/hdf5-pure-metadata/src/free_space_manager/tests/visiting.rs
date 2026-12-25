@@ -4,8 +4,6 @@ use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::RefCell;
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-use core::mem;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::BaseAddress;
@@ -148,7 +146,7 @@ fn semantic_visiting_avoids_owned_records_and_preserves_sparse_addresses(#[case]
     });
     assert_eq!(owned.len(), count);
     assert_eq!(owned.capacity(), count);
-    assert!(owned_cost.live_bytes >= u64::try_from(count * mem::size_of::<FreeSection>()).unwrap());
+    assert!(owned_cost.live_bytes >= u64::try_from(count * size_of::<FreeSection>()).unwrap());
     let mut visited = 0;
     let ((), visitor_cost) = allocation::measure(&format!("manager_visitor_{count}"), || {
         hdf5_pure_format::__private::visit_section_info(
@@ -388,7 +386,7 @@ fn owned_records_are_allocated_after_the_prefix_and_dropped_on_late_failure(
     assert_eq!(visited, prefix);
     assert_eq!(owned.live_bytes, visitor.live_bytes);
     let record_bytes = match failure {
-        SectionFailure::Class => count * u64::try_from(mem::size_of::<FreeSection>()).unwrap(),
+        SectionFailure::Class => count * u64::try_from(size_of::<FreeSection>()).unwrap(),
         SectionFailure::Prefix => 0,
     };
     assert_eq!(owned.bytes, visitor.bytes + record_bytes);

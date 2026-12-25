@@ -1113,7 +1113,7 @@ fn c_sparse_chunked_scale_offset_repacks_with_its_fill_value() {
         file.close().unwrap();
     }
 
-    let parms = |path: &std::path::Path| {
+    let parms = |path: &Path| {
         File::open(path)
             .unwrap()
             .dataset("data")
@@ -1928,7 +1928,7 @@ fn repack_preserves_c_written_unallocated_storage_in_every_layout() {
     // before the fix, the *filtered* destination was 665 B, well inside it,
     // because deflate had squeezed a thousand copies of the fill value. What
     // catches that arm is the chunk count below.
-    const MATERIALIZED: u64 = (N * core::mem::size_of::<i32>()) as u64;
+    const MATERIALIZED: u64 = (N * size_of::<i32>()) as u64;
 
     for layout in ["contiguous", "chunked", "filtered", "extensible"] {
         let dir = tempfile::tempdir().unwrap();
@@ -1994,7 +1994,7 @@ fn repack_preserves_c_written_unallocated_storage_in_every_layout() {
             ds.attrs().unwrap().get("units"),
             // libhdf5 wrote it as a 4-byte signed integer, and it keeps
             // that width through the repack and back out of the reader (#350).
-            Some(&hdf5_pure::AttrValue::I32(42)),
+            Some(&AttrValue::I32(42)),
             "[{layout}] the attribute survived the new path"
         );
 
@@ -2044,10 +2044,7 @@ fn repack_preserves_c_written_unallocated_storage_in_every_layout() {
             // already. That costs a few hundred bytes of index and still stores
             // no chunk, which is the part this test is about.
             assert!(
-                matches!(
-                    ds.chunk_index().unwrap(),
-                    Some(hdf5_pure::ChunkIndex::ExtensibleArray)
-                ),
+                matches!(ds.chunk_index().unwrap(), Some(ChunkIndex::ExtensibleArray)),
                 "[{layout}] a resizable destination keeps its growable index"
             );
         }
@@ -2267,7 +2264,7 @@ fn repack_preserves_native_unallocated_lossy_float_datasets(
 /// A dataset's pipeline as `(filter id, is_optional)`, in stored order — the
 /// two properties issue #333 is about, and the pair `h5dump` and `H5Pget_filter2`
 /// report.
-fn pipeline_of(path: &std::path::Path, dataset: &str) -> Vec<(FilterId, bool)> {
+fn pipeline_of(path: &Path, dataset: &str) -> Vec<(FilterId, bool)> {
     File::open(path)
         .unwrap()
         .dataset(dataset)
@@ -2683,10 +2680,7 @@ fn the_c_library_reads_the_dense_groups_of_a_repack(
 
     let c = libhdf5::File::open(&dst).unwrap();
     let group = c.group(group_path).unwrap();
-    assert_eq!(
-        group.info().unwrap().storage_type,
-        libhdf5::GroupStorageType::Dense
-    );
+    assert_eq!(group.info().unwrap().storage_type, GroupStorageType::Dense);
     let mut names = group.member_names().unwrap();
     names.sort();
     assert_eq!(

@@ -1,7 +1,6 @@
 #![cfg(feature = "__libhdf5-1.10")]
 //! Crosschecks scale-offset fill parameters, decoded values, and encoded chunks against libhdf5.
 
-#[cfg(target_endian = "little")]
 use core::fmt::Debug;
 
 #[cfg(target_endian = "little")]
@@ -13,7 +12,6 @@ use hdf5_pure::{H5Element, ScaleOffset};
 use libhdf5::Extent;
 #[cfg(target_endian = "little")]
 use libhdf5::File as NativeFile;
-#[cfg(target_endian = "little")]
 use libhdf5::H5Type;
 #[cfg(target_endian = "little")]
 use libhdf5::dataset::FillTime as NativeFillTime;
@@ -350,7 +348,7 @@ fn raw_chunks(path: &std::path::Path) -> Vec<Vec<u8>> {
 /// library. `fill` chooses only which *value* the filter records — not whether
 /// it records one, which the C library always does; see
 /// [`the_c_library_records_a_defined_fill_value_even_without_one`].
-fn c_create_typed<T: libhdf5::H5Type + Copy>(
+fn c_create_typed<T: H5Type + Copy>(
     path: &std::path::Path,
     data: &[T],
     chunk: usize,
@@ -393,7 +391,7 @@ fn c_create_typed<T: libhdf5::H5Type + Copy>(
 /// case twenty times.
 fn assert_one_byte_identical_chunk<T, A>(mode: ScaleOffset, values: &[T], append: A)
 where
-    T: libhdf5::H5Type + Copy + PartialEq + core::fmt::Debug,
+    T: H5Type + Copy + PartialEq + Debug,
     A: Fn(&std::path::Path, &[T]),
 {
     let dir = tempfile::tempdir().unwrap();
@@ -429,7 +427,7 @@ fn assert_byte_identical_encoding<T, A>(
     values_for: impl Fn(u64) -> Vec<T>,
     append: A,
 ) where
-    T: libhdf5::H5Type + Copy + PartialEq + core::fmt::Debug,
+    T: H5Type + Copy + PartialEq + Debug,
     A: Fn(&std::path::Path, &[T]),
 {
     for span in 1..=20u64 {
@@ -687,7 +685,7 @@ fn the_float_full_precision_fallback_header_matches_the_c_library() {
 
 /// Rewrites `col` through libhdf5, which encodes its chunks again with the `cd_values` the file
 /// stores.
-fn c_reencode_in_place<T: libhdf5::H5Type + Copy>(path: &std::path::Path, data: &[T]) {
+fn c_reencode_in_place<T: H5Type + Copy>(path: &std::path::Path, data: &[T]) {
     let f = libhdf5::File::open_rw(path).unwrap();
     f.dataset("col").unwrap().write_raw(data).unwrap();
     f.close().unwrap();

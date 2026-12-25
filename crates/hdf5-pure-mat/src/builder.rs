@@ -10,7 +10,6 @@ use alloc::format;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use core::mem;
 use core::num::NonZeroU64;
 #[cfg(feature = "std")]
 use std::io::Write;
@@ -1131,7 +1130,7 @@ impl MatBuilder {
     {
         let compression = self.options.compression();
         let target = self.resolve_target(name)?;
-        let mut raw = Vec::with_capacity(mem::size_of_val(data));
+        let mut raw = Vec::with_capacity(size_of_val(data));
         for &(real, imag) in data {
             real.append_le_bytes(&mut raw);
             imag.append_le_bytes(&mut raw);

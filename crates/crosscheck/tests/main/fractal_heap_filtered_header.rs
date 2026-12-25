@@ -108,7 +108,7 @@ fn a_c_written_filtered_link_heap_is_parsed_and_its_links_are_listed(
     names.sort();
     assert_eq!(names, expected_names);
     c_file.close().unwrap();
-    let mut buffered = File::from_bytes(std::fs::read(&path).unwrap())
+    let mut buffered = File::from_bytes(fs::read(&path).unwrap())
         .unwrap()
         .group("g")
         .unwrap()

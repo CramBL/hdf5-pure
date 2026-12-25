@@ -21,27 +21,16 @@ use core::num::NonZeroU64;
 
 use hdf5_pure::AddressRange;
 use hdf5_pure::CharacterSet;
-use hdf5_pure::Datatype;
-use hdf5_pure::EofAddress;
-use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::FilterDisposition;
 use hdf5_pure::FilterId;
 use hdf5_pure::FilterParameters;
-use hdf5_pure::FormatError;
 use hdf5_pure::LengthWidth;
-use hdf5_pure::OffsetWidth;
-use hdf5_pure::RelativeAddress;
 use hdf5_pure::StringPadding;
 use hdf5_pure::SuperblockStatusFlag;
-use hdf5_pure::SuperblockStatusFlags;
-use hdf5_pure::SuperblockVersion;
 use hdf5_pure::TraversalLimit;
-use hdf5_pure::UserblockSize;
-use hdf5_pure::VariableLengthStringType;
-use hdf5_pure::VariableLengthType;
 use hdf5_pure::{
     Address, FreeSection, FreeSections, FreeSpaceManagerRole, FreeSpaceManagerSections,
-    PersistedFreeSections, PhysicalAddress,
+    PersistedFreeSections,
 };
 use hdf5_pure::{BaseAddress, Error, File, FileBuilder, LibVer, MessageType, Superblock};
 use rstest::rstest;
@@ -50,7 +39,7 @@ use test_util::temp;
 
 #[test]
 fn file_space_settings_have_one_type_across_facade_and_core() {
-    let settings: FileSpaceSettings = hdf5_pure_core::FileSpaceSettings::default();
+    let settings: hdf5_pure::FileSpaceSettings = hdf5_pure_core::FileSpaceSettings::default();
     let copied = settings;
     assert_eq!(settings, copied);
     assert_eq!(settings, Clone::clone(&settings));
@@ -71,32 +60,36 @@ fn format_of(sb: &Superblock) -> LibVer {
 
 /// Checks public superblock accessor and address-helper signatures through consumer bindings.
 const fn superblock_accessor_types(sb: &Superblock) {
-    let _: fn(RelativeAddress) -> u64 = RelativeAddress::get;
-    let _: fn(hdf5_pure_core::RelativeAddress) -> u64 = RelativeAddress::get;
-    let _: fn(OffsetWidth) -> RelativeAddress = RelativeAddress::undefined;
-    let _: fn(RelativeAddress, OffsetWidth) -> bool = RelativeAddress::is_undefined;
-    let _: fn(hdf5_pure_core::OffsetWidth) -> RelativeAddress = RelativeAddress::undefined;
-    let _: fn(RelativeAddress, hdf5_pure_core::OffsetWidth) -> bool = RelativeAddress::is_undefined;
-    let _: fn(u64) -> EofAddress = EofAddress::new;
-    let _: fn(EofAddress) -> u64 = EofAddress::get;
-    let _: SuperblockVersion = sb.version();
+    let _: fn(hdf5_pure::RelativeAddress) -> u64 = hdf5_pure::RelativeAddress::get;
+    let _: fn(hdf5_pure_core::RelativeAddress) -> u64 = hdf5_pure::RelativeAddress::get;
+    let _: fn(hdf5_pure::OffsetWidth) -> hdf5_pure::RelativeAddress =
+        hdf5_pure::RelativeAddress::undefined;
+    let _: fn(hdf5_pure::RelativeAddress, hdf5_pure::OffsetWidth) -> bool =
+        hdf5_pure::RelativeAddress::is_undefined;
+    let _: fn(hdf5_pure_core::OffsetWidth) -> hdf5_pure::RelativeAddress =
+        hdf5_pure::RelativeAddress::undefined;
+    let _: fn(hdf5_pure::RelativeAddress, hdf5_pure_core::OffsetWidth) -> bool =
+        hdf5_pure::RelativeAddress::is_undefined;
+    let _: fn(u64) -> hdf5_pure::EofAddress = hdf5_pure::EofAddress::new;
+    let _: fn(hdf5_pure::EofAddress) -> u64 = hdf5_pure::EofAddress::get;
+    let _: hdf5_pure::SuperblockVersion = sb.version();
     let _: hdf5_pure_core::SuperblockVersion = sb.version();
-    let _: OffsetWidth = sb.offset_size();
+    let _: hdf5_pure::OffsetWidth = sb.offset_size();
     let _: LengthWidth = sb.length_size();
     let _: BaseAddress = sb.base_address();
-    let _: EofAddress = sb.eof_address();
+    let _: hdf5_pure::EofAddress = sb.eof_address();
     let _: hdf5_pure_core::EofAddress = sb.eof_address();
-    let _: RelativeAddress = sb.root_group_address();
+    let _: hdf5_pure::RelativeAddress = sb.root_group_address();
     let _: Option<u16> = sb.group_leaf_node_k();
     let _: Option<u16> = sb.group_internal_node_k();
     let _: Option<u16> = sb.indexed_storage_internal_node_k();
-    let _: Option<RelativeAddress> = sb.free_space_address();
-    let _: Option<RelativeAddress> = sb.driver_info_address();
-    let _: SuperblockStatusFlags = sb.consistency_flags();
+    let _: Option<hdf5_pure::RelativeAddress> = sb.free_space_address();
+    let _: Option<hdf5_pure::RelativeAddress> = sb.driver_info_address();
+    let _: hdf5_pure::SuperblockStatusFlags = sb.consistency_flags();
     let _: hdf5_pure_core::SuperblockStatusFlags = sb.consistency_flags();
-    let _: fn(SuperblockStatusFlags, SuperblockStatusFlag) -> bool =
-        SuperblockStatusFlags::contains;
-    let _: Option<RelativeAddress> = sb.superblock_extension_address();
+    let _: fn(hdf5_pure::SuperblockStatusFlags, SuperblockStatusFlag) -> bool =
+        hdf5_pure::SuperblockStatusFlags::contains;
+    let _: Option<hdf5_pure::RelativeAddress> = sb.superblock_extension_address();
     let _: Option<u32> = sb.checksum();
 }
 
@@ -104,7 +97,7 @@ const fn superblock_accessor_types(sb: &Superblock) {
 fn the_superblock_and_its_base_address_can_both_be_named() {
     let path = temp::temp_path("hdf5_pure_api_surface_superblock.h5");
     let mut b = FileBuilder::new();
-    b.with_userblock(UserblockSize::MIN);
+    b.with_userblock(hdf5_pure::UserblockSize::MIN);
     b.create_dataset("alpha").with_data::<f64>(&[1.0]);
     std::fs::write(&path, b.finish().unwrap()).unwrap();
 
@@ -115,7 +108,7 @@ fn the_superblock_and_its_base_address_can_both_be_named() {
     assert_eq!(base.get(), 512, "the base is the userblock size");
     assert_eq!(
         sb.version(),
-        SuperblockVersion::Three,
+        hdf5_pure::SuperblockVersion::Three,
         "the default writer emits a version 3 superblock"
     );
     assert_eq!(format_of(sb), LibVer::V110);
@@ -205,24 +198,27 @@ fn a_traversal_limit_displays_the_count_it_bounds(
 }
 
 #[rstest::rstest]
-#[case::version_zero(SuperblockVersion::Zero, 0, LibVer::Earliest)]
-#[case::version_one(SuperblockVersion::One, 1, LibVer::Earliest)]
-#[case::version_two(SuperblockVersion::Two, 2, LibVer::V18)]
-#[case::version_three(SuperblockVersion::Three, 3, LibVer::V110)]
+#[case::version_zero(hdf5_pure::SuperblockVersion::Zero, 0, LibVer::Earliest)]
+#[case::version_one(hdf5_pure::SuperblockVersion::One, 1, LibVer::Earliest)]
+#[case::version_two(hdf5_pure::SuperblockVersion::Two, 2, LibVer::V18)]
+#[case::version_three(hdf5_pure::SuperblockVersion::Three, 3, LibVer::V110)]
 fn a_public_superblock_version_has_a_wire_value_and_a_library_bound(
-    #[case] version: SuperblockVersion,
+    #[case] version: hdf5_pure::SuperblockVersion,
     #[case] byte: u8,
     #[case] bound: LibVer,
 ) {
-    assert_eq!(SuperblockVersion::try_from(byte).unwrap(), version);
+    assert_eq!(
+        hdf5_pure::SuperblockVersion::try_from(byte).unwrap(),
+        version
+    );
     assert_eq!(version.get(), byte);
     assert_eq!(LibVer::from_superblock_version(version), bound);
     assert_eq!(
         match version {
-            SuperblockVersion::Zero => 0,
-            SuperblockVersion::One => 1,
-            SuperblockVersion::Two => 2,
-            SuperblockVersion::Three => 3,
+            hdf5_pure::SuperblockVersion::Zero => 0,
+            hdf5_pure::SuperblockVersion::One => 1,
+            hdf5_pure::SuperblockVersion::Two => 2,
+            hdf5_pure::SuperblockVersion::Three => 3,
         },
         byte
     );
@@ -243,8 +239,8 @@ fn a_public_superblock_version_has_a_wire_value_and_a_library_bound(
 #[case::maximum_byte(u8::MAX)]
 fn public_superblock_versions_reject_unsupported_bytes(#[case] byte: u8) {
     assert_eq!(
-        SuperblockVersion::try_from(byte).unwrap_err(),
-        FormatError::UnsupportedVersion(byte)
+        hdf5_pure::SuperblockVersion::try_from(byte).unwrap_err(),
+        hdf5_pure::FormatError::UnsupportedVersion(byte)
     );
     assert_eq!(
         hdf5_pure_core::SuperblockVersion::try_from(byte).unwrap_err(),
@@ -254,7 +250,7 @@ fn public_superblock_versions_reject_unsupported_bytes(#[case] byte: u8) {
 
 #[test]
 fn empty_status_flags_support_public_const_queries() {
-    const EMPTY: SuperblockStatusFlags = SuperblockStatusFlags::new();
+    const EMPTY: hdf5_pure::SuperblockStatusFlags = hdf5_pure::SuperblockStatusFlags::new();
     const IS_EMPTY: bool = EMPTY.is_empty();
     const HAS_WRITE: bool = EMPTY.contains(SuperblockStatusFlag::WriteAccess);
     const HAS_SWMR: bool = EMPTY.contains(SuperblockStatusFlag::SwmrWriteAccess);
@@ -271,7 +267,7 @@ fn empty_status_flags_support_public_const_queries() {
         assert!(UNKNOWN_BITS == 0);
     }
     assert_eq!(u8::try_from(EMPTY).unwrap(), 0);
-    assert_eq!(EMPTY, SuperblockStatusFlags::default());
+    assert_eq!(EMPTY, hdf5_pure::SuperblockStatusFlags::default());
 }
 
 #[test]
@@ -282,22 +278,18 @@ fn filter_metadata_types_are_public() {
     let _: fn(&hdf5_pure::Filter) -> FilterParameters = hdf5_pure::Filter::parameters;
     let _: fn(&hdf5_pure::Filter) -> u16 = hdf5_pure::Filter::flags;
     let _: fn(&hdf5_pure::Filter) -> &[u32] = hdf5_pure::Filter::client_data;
-    let _: fn(&hdf5_pure::Dataset) -> Result<Vec<hdf5_pure::FilterId>, Error> =
-        hdf5_pure::Dataset::filters;
+    let _: fn(&hdf5_pure::Dataset) -> Result<Vec<FilterId>, Error> = hdf5_pure::Dataset::filters;
     let _: fn(&hdf5_pure::Dataset) -> Result<Vec<hdf5_pure::Filter>, Error> =
         hdf5_pure::Dataset::filter_pipeline;
     let id: hdf5_pure::CustomFilterId = 40000_u16.try_into().unwrap();
-    let id: hdf5_pure::FilterId = hdf5_pure::FilterId::Custom(id);
+    let id: FilterId = FilterId::Custom(id);
     assert_eq!(id.get(), 40000);
     fn assert_copy<T: Copy>() {}
     assert_copy::<FilterParameters>();
-    let _: hdf5_pure::FilterParameters =
-        hdf5_pure::FilterParameters::Deflate(hdf5_pure::DeflateLevel::Six);
-    let _: hdf5_pure::FilterParameters =
-        hdf5_pure::FilterParameters::ScaleOffset(hdf5_pure::ScaleOffset::Integer(0));
-    let _: hdf5_pure::FilterParameters = hdf5_pure::FilterParameters::Lzf;
-    let _: hdf5_pure::FilterParameters =
-        hdf5_pure::FilterParameters::Zfp(hdf5_pure::ZfpRate::try_from(16.0).unwrap());
+    let _: FilterParameters = FilterParameters::Deflate(hdf5_pure::DeflateLevel::Six);
+    let _: FilterParameters = FilterParameters::ScaleOffset(hdf5_pure::ScaleOffset::Integer(0));
+    let _: FilterParameters = FilterParameters::Lzf;
+    let _: FilterParameters = FilterParameters::Zfp(hdf5_pure::ZfpRate::try_from(16.0).unwrap());
 }
 
 #[test]
@@ -372,14 +364,15 @@ fn numeric_datatype_payloads_and_accessors_are_public() {
 fn userblock_properties_use_the_public_domain_type() {
     use hdf5_pure::FileCreateProperties;
 
-    let _: fn(UserblockSize) -> u64 = UserblockSize::get;
-    let _: fn(hdf5_pure_core::UserblockSize) -> u64 = UserblockSize::get;
-    let _: fn(&mut FileBuilder, UserblockSize) -> &mut FileBuilder = FileBuilder::with_userblock;
-    let _: fn(FileCreateProperties, UserblockSize) -> FileCreateProperties =
+    let _: fn(hdf5_pure::UserblockSize) -> u64 = hdf5_pure::UserblockSize::get;
+    let _: fn(hdf5_pure_core::UserblockSize) -> u64 = hdf5_pure::UserblockSize::get;
+    let _: fn(&mut FileBuilder, hdf5_pure::UserblockSize) -> &mut FileBuilder =
+        FileBuilder::with_userblock;
+    let _: fn(FileCreateProperties, hdf5_pure::UserblockSize) -> FileCreateProperties =
         FileCreateProperties::with_userblock;
-    let properties = FileCreateProperties::new().with_userblock(UserblockSize::MIN);
-    let size: UserblockSize = properties.userblock();
-    assert_eq!(size, UserblockSize::MIN);
+    let properties = FileCreateProperties::new().with_userblock(hdf5_pure::UserblockSize::MIN);
+    let size: hdf5_pure::UserblockSize = properties.userblock();
+    assert_eq!(size, hdf5_pure::UserblockSize::MIN);
 }
 
 #[test]
@@ -388,23 +381,23 @@ fn creation_properties_use_public_file_space_settings() {
         FileCreateProperties, FileSpacePageSize, ManagedFileSpaceSettings, RepackOptions,
     };
 
-    let _: fn(&mut FileBuilder, FileSpaceSettings) -> &mut FileBuilder =
+    let _: fn(&mut FileBuilder, hdf5_pure::FileSpaceSettings) -> &mut FileBuilder =
         FileBuilder::with_file_space_settings;
     let _: fn(&mut FileBuilder, ManagedFileSpaceSettings) -> &mut FileBuilder =
         FileBuilder::with_file_space_settings;
-    let _: fn(FileCreateProperties, FileSpaceSettings) -> FileCreateProperties =
+    let _: fn(FileCreateProperties, hdf5_pure::FileSpaceSettings) -> FileCreateProperties =
         FileCreateProperties::with_file_space_settings;
-    let _: fn(RepackOptions, FileSpaceSettings) -> RepackOptions =
+    let _: fn(RepackOptions, hdf5_pure::FileSpaceSettings) -> RepackOptions =
         RepackOptions::with_file_space_settings;
     let _: fn(RepackOptions, ManagedFileSpaceSettings) -> RepackOptions =
         RepackOptions::with_file_space_settings;
-    let _: fn(&FileCreateProperties) -> Option<FileSpaceSettings> =
+    let _: fn(&FileCreateProperties) -> Option<hdf5_pure::FileSpaceSettings> =
         FileCreateProperties::file_space_settings;
-    let managed: ManagedFileSpaceSettings = FileSpaceSettings::page()
+    let managed: ManagedFileSpaceSettings = hdf5_pure::FileSpaceSettings::page()
         .with_persistence(true)
         .with_threshold(16)
         .with_page_size(FileSpacePageSize::DEFAULT);
-    let settings: FileSpaceSettings = managed.into();
+    let settings: hdf5_pure::FileSpaceSettings = managed.into();
     assert_eq!(settings, managed.build());
     let properties = FileCreateProperties::new().with_file_space_settings(managed.build());
     assert_eq!(properties.file_space_settings(), Some(settings));
@@ -421,8 +414,9 @@ fn creation_properties_use_public_file_space_settings() {
         hdf5_pure::FileSpaceInfo::eoa_pre_fsm;
     let _: fn(&hdf5_pure::FileSpaceInfo) -> &[hdf5_pure::DecodedRelativeAddress] =
         hdf5_pure::FileSpaceInfo::manager_addrs;
-    let _: fn(&hdf5_pure::FileSpaceInfo) -> FileSpaceSettings = hdf5_pure::FileSpaceInfo::settings;
-    let _: fn(&hdf5_pure::FileSpaceInfo) -> FileSpaceSettings = |info| info.into();
+    let _: fn(&hdf5_pure::FileSpaceInfo) -> hdf5_pure::FileSpaceSettings =
+        hdf5_pure::FileSpaceInfo::settings;
+    let _: fn(&hdf5_pure::FileSpaceInfo) -> hdf5_pure::FileSpaceSettings = |info| info.into();
     let _: fn(FileSpacePageSize) -> u64 = u64::from;
     assert_eq!(FileSpacePageSize::DEFAULT.to_string(), "4096");
     assert_eq!(
@@ -434,11 +428,12 @@ fn creation_properties_use_public_file_space_settings() {
 #[cfg(feature = "zfp")]
 #[test]
 fn zfp_rates_are_public_checked_builder_inputs() {
-    use hdf5_pure::{DatasetBuilder, ZfpRate};
+    use hdf5_pure::DatasetBuilder;
 
-    let _: fn(hdf5_pure_core::ZfpRate) -> f64 = ZfpRate::get;
-    let _: fn(&mut DatasetBuilder, ZfpRate) -> &mut DatasetBuilder = DatasetBuilder::with_zfp;
-    assert_eq!(ZfpRate::try_from(16.0).unwrap().get(), 16.0);
+    let _: fn(hdf5_pure_core::ZfpRate) -> f64 = hdf5_pure::ZfpRate::get;
+    let _: fn(&mut DatasetBuilder, hdf5_pure::ZfpRate) -> &mut DatasetBuilder =
+        DatasetBuilder::with_zfp;
+    assert_eq!(hdf5_pure::ZfpRate::try_from(16.0).unwrap().get(), 16.0);
 }
 
 #[test]
@@ -451,13 +446,13 @@ fn chunk_filter_metadata_types_are_public() {
     let _: fn(
         hdf5_pure::ChunkFilterView<'static>,
         usize,
-    ) -> Option<(&'static hdf5_pure::Filter, hdf5_pure::FilterDisposition)> =
+    ) -> Option<(&'static hdf5_pure::Filter, FilterDisposition)> =
         hdf5_pure::ChunkFilterView::<'static>::filter;
     let _: fn(hdf5_pure::ChunkFilterView<'static>) -> u32 =
         hdf5_pure::ChunkFilterView::<'static>::uninterpreted_bits;
     let _: fn(hdf5_pure::ChunkFilterView<'static>) -> bool =
         hdf5_pure::ChunkFilterView::<'static>::bypasses_pipeline;
-    let _: hdf5_pure::FilterDisposition = hdf5_pure::FilterDisposition::PipelineBypassed;
+    let _: FilterDisposition = FilterDisposition::PipelineBypassed;
     assert_eq!(hdf5_pure::FilterMask::NONE.raw_bits(), 0);
 }
 
@@ -538,21 +533,22 @@ fn filter_dispositions_can_be_matched_exhaustively(
 #[test]
 fn variable_length_kinds_and_string_metadata_are_public() {
     let sequence: hdf5_pure_core::VariableLengthType =
-        hdf5_pure_format::VariableLengthType::sequence(Datatype::u32());
-    let Datatype::VariableLength(VariableLengthType::Sequence(sequence)) =
-        Datatype::VariableLength(sequence)
+        hdf5_pure_format::VariableLengthType::sequence(hdf5_pure::Datatype::u32());
+    let hdf5_pure::Datatype::VariableLength(hdf5_pure::VariableLengthType::Sequence(sequence)) =
+        hdf5_pure::Datatype::VariableLength(sequence)
     else {
         panic!("expected a variable-length sequence");
     };
-    assert_eq!(sequence.element_type(), &Datatype::u32());
+    assert_eq!(sequence.element_type(), &hdf5_pure::Datatype::u32());
 
     let string: hdf5_pure_core::VariableLengthStringType =
         hdf5_pure_format::VariableLengthStringType::new(
             StringPadding::SpacePad,
             CharacterSet::Utf8,
         );
-    let _: &VariableLengthStringType = &string;
-    let datatype = Datatype::VariableLength(VariableLengthType::String(string));
+    let _: &hdf5_pure::VariableLengthStringType = &string;
+    let datatype =
+        hdf5_pure::Datatype::VariableLength(hdf5_pure::VariableLengthType::String(string));
     let hdf5_pure_format::Datatype::VariableLength(hdf5_pure_format::VariableLengthType::String(
         string,
     )) = datatype
@@ -561,7 +557,7 @@ fn variable_length_kinds_and_string_metadata_are_public() {
     };
     assert_eq!(string.padding(), StringPadding::SpacePad);
     assert_eq!(string.charset(), CharacterSet::Utf8);
-    assert_eq!(string.base_type(), &Datatype::u8());
+    assert_eq!(string.base_type(), &hdf5_pure::Datatype::u8());
 }
 
 #[test]
@@ -570,49 +566,72 @@ fn free_section_reports_preserve_public_address_types() {
         (section.address(), section.length())
     }
 
-    let _: fn(&File, RelativeAddress) -> Result<PhysicalAddress, FormatError> =
-        File::resolve_address;
-    let _: fn(&File, PhysicalAddress) -> Result<RelativeAddress, FormatError> =
-        File::relative_address;
-    let _ = inspect::<PhysicalAddress>;
-    let _ = inspect::<RelativeAddress>;
-    let _: fn(&FreeSection<RelativeAddress>) -> AddressRange<RelativeAddress> =
-        FreeSection::<RelativeAddress>::range;
-    let _: fn(&FreeSection<PhysicalAddress>) -> AddressRange<PhysicalAddress> =
-        FreeSection::<PhysicalAddress>::range;
-    let _: fn(PhysicalAddress) -> u64 = hdf5_pure_core::PhysicalAddress::get;
-    let _: fn(u64) -> PhysicalAddress = hdf5_pure_core::PhysicalAddress::new;
-    let _: fn(PhysicalAddress, u64) -> Result<PhysicalAddress, FormatError> =
-        PhysicalAddress::checked_add;
-    let _: fn(&FreeSection<RelativeAddress>) -> RelativeAddress =
-        FreeSection::<RelativeAddress>::address;
-    let _: fn(&FreeSection<RelativeAddress>) -> RelativeAddress =
-        FreeSection::<RelativeAddress>::end_address;
-    let _: fn(&FreeSection<PhysicalAddress>) -> PhysicalAddress =
-        FreeSection::<PhysicalAddress>::address;
-    let _: fn(&FreeSection<PhysicalAddress>) -> PhysicalAddress =
-        FreeSection::<PhysicalAddress>::end_address;
-    let _: fn(&FreeSection<RelativeAddress>) -> NonZeroU64 = FreeSection::<RelativeAddress>::length;
-    let _: fn(&FreeSection<PhysicalAddress>) -> NonZeroU64 = FreeSection::<PhysicalAddress>::length;
-    let _: fn(&FreeSections<RelativeAddress>) -> &[FreeSection<RelativeAddress>] =
-        FreeSections::<RelativeAddress>::sections;
-    let _: fn(&FreeSections<PhysicalAddress>) -> &[FreeSection<PhysicalAddress>] =
-        FreeSections::<PhysicalAddress>::sections;
-    let _: fn(&FreeSections<RelativeAddress>) -> bool = FreeSections::<RelativeAddress>::is_empty;
-    let _: fn(&FreeSections<PhysicalAddress>) -> bool = FreeSections::<PhysicalAddress>::is_empty;
     let _: fn(
-        &FreeSections<RelativeAddress>,
-    ) -> core::slice::Iter<'_, FreeSection<RelativeAddress>> =
-        FreeSections::<RelativeAddress>::iter;
+        &File,
+        hdf5_pure::RelativeAddress,
+    ) -> Result<hdf5_pure::PhysicalAddress, hdf5_pure::FormatError> = File::resolve_address;
+    let _: fn(
+        &File,
+        hdf5_pure::PhysicalAddress,
+    ) -> Result<hdf5_pure::RelativeAddress, hdf5_pure::FormatError> = File::relative_address;
+    let _ = inspect::<hdf5_pure::PhysicalAddress>;
+    let _ = inspect::<hdf5_pure::RelativeAddress>;
+    let _: fn(
+        &FreeSection<hdf5_pure::RelativeAddress>,
+    ) -> AddressRange<hdf5_pure::RelativeAddress> =
+        FreeSection::<hdf5_pure::RelativeAddress>::range;
+    let _: fn(
+        &FreeSection<hdf5_pure::PhysicalAddress>,
+    ) -> AddressRange<hdf5_pure::PhysicalAddress> =
+        FreeSection::<hdf5_pure::PhysicalAddress>::range;
+    let _: fn(hdf5_pure::PhysicalAddress) -> u64 = hdf5_pure_core::PhysicalAddress::get;
+    let _: fn(u64) -> hdf5_pure::PhysicalAddress = hdf5_pure_core::PhysicalAddress::new;
+    let _: fn(
+        hdf5_pure::PhysicalAddress,
+        u64,
+    ) -> Result<hdf5_pure::PhysicalAddress, hdf5_pure::FormatError> =
+        hdf5_pure::PhysicalAddress::checked_add;
+    let _: fn(&FreeSection<hdf5_pure::RelativeAddress>) -> hdf5_pure::RelativeAddress =
+        FreeSection::<hdf5_pure::RelativeAddress>::address;
+    let _: fn(&FreeSection<hdf5_pure::RelativeAddress>) -> hdf5_pure::RelativeAddress =
+        FreeSection::<hdf5_pure::RelativeAddress>::end_address;
+    let _: fn(&FreeSection<hdf5_pure::PhysicalAddress>) -> hdf5_pure::PhysicalAddress =
+        FreeSection::<hdf5_pure::PhysicalAddress>::address;
+    let _: fn(&FreeSection<hdf5_pure::PhysicalAddress>) -> hdf5_pure::PhysicalAddress =
+        FreeSection::<hdf5_pure::PhysicalAddress>::end_address;
+    let _: fn(&FreeSection<hdf5_pure::RelativeAddress>) -> NonZeroU64 =
+        FreeSection::<hdf5_pure::RelativeAddress>::length;
+    let _: fn(&FreeSection<hdf5_pure::PhysicalAddress>) -> NonZeroU64 =
+        FreeSection::<hdf5_pure::PhysicalAddress>::length;
+    let _: fn(
+        &FreeSections<hdf5_pure::RelativeAddress>,
+    ) -> &[FreeSection<hdf5_pure::RelativeAddress>] =
+        FreeSections::<hdf5_pure::RelativeAddress>::sections;
+    let _: fn(
+        &FreeSections<hdf5_pure::PhysicalAddress>,
+    ) -> &[FreeSection<hdf5_pure::PhysicalAddress>] =
+        FreeSections::<hdf5_pure::PhysicalAddress>::sections;
+    let _: fn(&FreeSections<hdf5_pure::RelativeAddress>) -> bool =
+        FreeSections::<hdf5_pure::RelativeAddress>::is_empty;
+    let _: fn(&FreeSections<hdf5_pure::PhysicalAddress>) -> bool =
+        FreeSections::<hdf5_pure::PhysicalAddress>::is_empty;
+    let _: fn(
+        &FreeSections<hdf5_pure::RelativeAddress>,
+    ) -> core::slice::Iter<'_, FreeSection<hdf5_pure::RelativeAddress>> =
+        FreeSections::<hdf5_pure::RelativeAddress>::iter;
     let _: fn(&PersistedFreeSections) -> u64 = PersistedFreeSections::free_bytes;
     let _: fn(&PersistedFreeSections) -> usize = PersistedFreeSections::section_count;
     let _: fn(&PersistedFreeSections) -> bool = PersistedFreeSections::is_empty;
-    let _: fn(&FreeSpaceManagerSections) -> &FreeSections<RelativeAddress> =
+    let _: fn(&FreeSpaceManagerSections) -> &FreeSections<hdf5_pure::RelativeAddress> =
         FreeSpaceManagerSections::free_sections;
     assert_eq!(FreeSpaceManagerRole::FsmAggr.to_string(), "fsm-aggr");
-    let _: fn(&File) -> Result<FreeSections<PhysicalAddress>, Error> = File::reusable_free_sections;
+    let _: fn(&File) -> Result<FreeSections<hdf5_pure::PhysicalAddress>, Error> =
+        File::reusable_free_sections;
     assert_eq!(
-        PhysicalAddress::new(512).checked_add(32).unwrap().get(),
+        hdf5_pure::PhysicalAddress::new(512)
+            .checked_add(32)
+            .unwrap()
+            .get(),
         544
     );
 }
@@ -629,7 +648,11 @@ fn dataset_data_producer_types_and_builder_method_are_public() {
     }
 
     impl DatasetDataProducer for SingleElementProducer {
-        fn block_bytes(&self, block: DatasetBlock, out: &mut Vec<u8>) -> Result<(), FormatError> {
+        fn block_bytes(
+            &self,
+            block: DatasetBlock,
+            out: &mut Vec<u8>,
+        ) -> Result<(), hdf5_pure::FormatError> {
             *self.observed.lock().unwrap() = Some(block);
             out.extend_from_slice(&42i32.to_le_bytes());
             Ok(())
@@ -638,11 +661,11 @@ fn dataset_data_producer_types_and_builder_method_are_public() {
 
     fn stage_producer<'a>(
         builder: &'a mut DatasetBuilder,
-        datatype: Datatype,
+        datatype: hdf5_pure::Datatype,
         shape: &[u64],
         block_elements: NonZeroU64,
         producer: Box<dyn DatasetDataProducer>,
-    ) -> Result<&'a mut DatasetBuilder, FormatError> {
+    ) -> Result<&'a mut DatasetBuilder, hdf5_pure::FormatError> {
         builder.with_data_producer(datatype, shape, block_elements, producer)
     }
 
@@ -650,7 +673,7 @@ fn dataset_data_producer_types_and_builder_method_are_public() {
     let mut builder = FileBuilder::new();
     stage_producer(
         builder.create_dataset("scalar"),
-        Datatype::i32(),
+        hdf5_pure::Datatype::i32(),
         &[],
         NonZeroU64::new(1).unwrap(),
         Box::new(SingleElementProducer {

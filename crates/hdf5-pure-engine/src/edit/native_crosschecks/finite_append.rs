@@ -561,7 +561,7 @@ fn append_with_variable_length_siblings(
         .with_chunks(&[4])
         .with_maxshape(&[MaxExtent::fixed(4).unwrap()]);
     builder.write(path).unwrap();
-    let original = std::fs::read(path).unwrap();
+    let original = fs::read(path).unwrap();
     let heap_ranges = test_util::global_heap::collection_ranges(
         &original,
         test_util::widths::Widths {
@@ -608,7 +608,7 @@ fn append_with_variable_length_siblings(
             AttrValue::VarLenStringArray(labels.clone())
         );
         file.close().unwrap();
-        let current = std::fs::read(path).unwrap();
+        let current = fs::read(path).unwrap();
         assert_eq!(
             &current[9..11],
             &[widths.offsets.get(), widths.lengths.get()]

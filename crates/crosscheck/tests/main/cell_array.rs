@@ -45,7 +45,7 @@ fn vec_of_struct_writes_cell_array_with_refs_group() {
     let cls = cell
         .attr("MATLAB_class")
         .unwrap()
-        .read_scalar::<libhdf5::types::FixedAscii<32>>()
+        .read_scalar::<FixedAscii<32>>()
         .unwrap();
     assert_eq!(cls.as_str(), "cell");
 
@@ -62,7 +62,7 @@ fn vec_of_struct_writes_cell_array_with_refs_group() {
         let cls = g
             .attr("MATLAB_class")
             .unwrap()
-            .read_scalar::<libhdf5::types::FixedAscii<32>>()
+            .read_scalar::<FixedAscii<32>>()
             .unwrap();
         assert_eq!(cls.as_str(), "struct");
         // Two fields, "x" and "y", both length-1 doubles.
@@ -102,7 +102,7 @@ fn vec_of_option_with_none_uses_empty_struct_marker() {
     let cls = cell
         .attr("MATLAB_class")
         .unwrap()
-        .read_scalar::<libhdf5::types::FixedAscii<32>>()
+        .read_scalar::<FixedAscii<32>>()
         .unwrap();
     assert_eq!(cls.as_str(), "cell");
 
@@ -119,7 +119,7 @@ fn vec_of_option_with_none_uses_empty_struct_marker() {
             let cls = g
                 .attr("MATLAB_class")
                 .unwrap()
-                .read_scalar::<libhdf5::types::FixedAscii<32>>()
+                .read_scalar::<FixedAscii<32>>()
                 .unwrap();
             assert_eq!(cls.as_str(), "struct");
             observed.push(read_c_point(&g));
@@ -128,7 +128,7 @@ fn vec_of_option_with_none_uses_empty_struct_marker() {
             let cls = ds
                 .attr("MATLAB_class")
                 .unwrap()
-                .read_scalar::<libhdf5::types::FixedAscii<32>>()
+                .read_scalar::<FixedAscii<32>>()
                 .unwrap();
             assert_eq!(cls.as_str(), "struct");
             let empty = ds
@@ -192,7 +192,7 @@ fn nested_vec_of_vec_produces_cell_of_cells() {
     let cls = outer
         .attr("MATLAB_class")
         .unwrap()
-        .read_scalar::<libhdf5::types::FixedAscii<32>>()
+        .read_scalar::<FixedAscii<32>>()
         .unwrap();
     assert_eq!(cls.as_str(), "cell");
 
@@ -210,7 +210,7 @@ fn nested_vec_of_vec_produces_cell_of_cells() {
             assert_eq!(
                 g.attr("MATLAB_class")
                     .unwrap()
-                    .read_scalar::<libhdf5::types::FixedAscii<32>>()
+                    .read_scalar::<FixedAscii<32>>()
                     .unwrap()
                     .as_str(),
                 "struct"
@@ -221,7 +221,7 @@ fn nested_vec_of_vec_produces_cell_of_cells() {
             let cls = ds
                 .attr("MATLAB_class")
                 .unwrap()
-                .read_scalar::<libhdf5::types::FixedAscii<32>>()
+                .read_scalar::<FixedAscii<32>>()
                 .unwrap();
             match cls.as_str() {
                 "cell" => outer_cell_count += 1,
@@ -258,7 +258,7 @@ fn ragged_vec_of_vec_falls_back_to_cell() {
     let cls = cell
         .attr("MATLAB_class")
         .unwrap()
-        .read_scalar::<libhdf5::types::FixedAscii<32>>()
+        .read_scalar::<FixedAscii<32>>()
         .unwrap();
     assert_eq!(cls.as_str(), "cell");
     assert_eq!(cell.shape(), vec![1, 2]);
@@ -286,7 +286,7 @@ fn empty_vec_of_struct_serializes_as_empty_double() {
     let cls = ds
         .attr("MATLAB_class")
         .unwrap()
-        .read_scalar::<libhdf5::types::FixedAscii<32>>()
+        .read_scalar::<FixedAscii<32>>()
         .unwrap();
     assert_eq!(cls.as_str(), "double");
 }

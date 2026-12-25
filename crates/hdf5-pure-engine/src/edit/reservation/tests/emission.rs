@@ -527,7 +527,7 @@ fn streamed_reservations_issue_each_fragment_once(#[case] fragments: u64) {
     for (index, operation) in operations.into_iter().enumerate() {
         assert_eq!(
             operation,
-            disk_log::DiskOp::Write {
+            DiskOp::Write {
                 offset: start + u64::try_from(index).unwrap() * 1_024,
                 bytes: vec![41; 1_024]
             }

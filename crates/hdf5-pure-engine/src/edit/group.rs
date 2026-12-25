@@ -734,7 +734,7 @@ mod tests {
         #[values(HeaderFlags::default(), HeaderFlags::TRACKS_CREATION_ORDER)] flags: HeaderFlags,
     ) {
         let mut before = OhRegion::empty(
-            crate::file_writer::WIDTHS,
+            file_writer::WIDTHS,
             ObjectHeaderPrefix::with_layout(MessageRecordLayout::from_header_flags(flags.0)),
         );
         before.push_fixture_message(MessageType::ATTRIBUTE, b"retained\0");
@@ -762,7 +762,7 @@ mod tests {
 
     #[test]
     fn bulk_link_deletion_rejects_an_absent_name() {
-        let region = super::fresh_group_region(crate::file_writer::WIDTHS).unwrap();
+        let region = super::fresh_group_region(file_writer::WIDTHS).unwrap();
         let error =
             super::remove_links_from_region(&region, &[LinkNameBuf::new("absent").unwrap()])
                 .unwrap_err();
@@ -790,7 +790,7 @@ mod tests {
         FileBuilder::new().write(&path).unwrap();
         let engine = edit_test_util::open_engine(&path);
         let mut region = OhRegion::empty(
-            crate::file_writer::WIDTHS,
+            file_writer::WIDTHS,
             ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         );
         region

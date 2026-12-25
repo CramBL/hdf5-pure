@@ -92,7 +92,7 @@ fn create_group_and_delete_object() {
 
     file.root().delete("d").unwrap();
     file.commit().unwrap();
-    test_util_hdf5::assertion::path_not_found(file.dataset("d").unwrap_err(), "d");
+    assertion::path_not_found(file.dataset("d").unwrap_err(), "d");
 }
 
 #[test]
@@ -100,7 +100,7 @@ fn writes_on_readonly_file_are_refused() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("d.h5");
     file_builder::write_i32_dataset(&path, "d", &[1, 2, 3]);
-    let bytes = std::fs::read(&path).unwrap();
+    let bytes = fs::read(&path).unwrap();
     let file = File::from_bytes(bytes).unwrap();
     let mut ds = file.dataset("d").unwrap();
     assert!(matches!(ds.write(&[9i32]), Err(Error::ReadOnly)));

@@ -6,6 +6,7 @@ use hdf5_pure_filter::__private::{ChunkContext, FilterScratch};
 use hdf5_pure_format::__private::FilterPipeline;
 use hdf5_pure_metadata::__private::FilterStepsRef;
 
+use crate::filters::zfp;
 use crate::scaleoffset;
 
 /// Derives a [`ChunkContext`] from `datatype`, `chunk_dims`, and `offset_width`.
@@ -35,15 +36,9 @@ pub fn chunk_context_from_stored_datatype<'a>(
     ChunkContext {
         chunk_dims,
         element_size,
-        element_type: super::zfp_element_type_from_datatype(datatype),
+        element_type: zfp::zfp_element_type_from_datatype(datatype),
         scale_offset_type: scaleoffset::scale_offset_type_from_datatype(datatype),
     }
-}
-
-/// Returns `None` when the `zfp` feature is disabled.
-#[cfg(not(feature = "zfp"))]
-pub fn zfp_element_type_from_datatype(_: &Datatype) -> Option<core::convert::Infallible> {
-    None
 }
 
 /// Reverses the active filters on a stored chunk using reusable scratch state.

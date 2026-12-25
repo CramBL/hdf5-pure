@@ -74,7 +74,7 @@ fn group_storage_lists_children_separately_from_own_spans() {
     let owner = fixture.append_header(vec![
         Message::new(
             MessageType::LINK_INFO,
-            &crate::file_writer::compact_link_info(file_writer::OFFSET_WIDTH)
+            &file_writer::compact_link_info(file_writer::OFFSET_WIDTH)
                 .to_bytes()
                 .unwrap(),
         ),

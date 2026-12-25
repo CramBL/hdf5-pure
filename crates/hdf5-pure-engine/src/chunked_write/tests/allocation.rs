@@ -4,8 +4,6 @@
 //! filter scratch, and retained chunks. File-output measurements start after builder setup.
 //! Input buffers are allocated before measurement. Each phase is measured separately.
 
-use core::mem;
-
 use hdf5_pure_core::FillTime;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_data::__private::ChunkEncoding;
@@ -116,7 +114,7 @@ fn measure_staging(workload: Workload, raw: &[u8], names: [&'static str; 2]) {
     let staged = collected.iter().map(Vec::capacity).sum::<usize>();
     assert_eq!(
         collected_raw.live_bytes,
-        u64::try_from(staged + collected.capacity() * mem::size_of::<Vec<u8>>()).unwrap()
+        u64::try_from(staged + collected.capacity() * size_of::<Vec<u8>>()).unwrap()
     );
     assert_eq!(
         collected_raw.blocks,
@@ -255,7 +253,7 @@ fn measure_encoding(workload: Workload, raw: &[u8], names: [&'static str; 2]) {
         .iter()
         .map(EncodedChunk::storage_capacity)
         .sum::<usize>()
-        + encoded.capacity() * mem::size_of::<EncodedChunk>();
+        + encoded.capacity() * size_of::<EncodedChunk>();
     assert_eq!(encoding.live_bytes, u64::try_from(retained).unwrap());
     assert!(
         encoding.blocks + u64::try_from(chunks - 1).unwrap() <= collected_encoding.blocks,
@@ -336,7 +334,7 @@ fn verbatim_preparation_retains_records_without_materializing_payloads(#[case] c
     assert_eq!(prepared.payload_len(), shape[0]);
     assert_eq!(prepared.records().len(), count);
     assert!(
-        measured.live_bytes >= u64::try_from(count * mem::size_of::<ChunkRecord>()).unwrap(),
+        measured.live_bytes >= u64::try_from(count * size_of::<ChunkRecord>()).unwrap(),
         "{measured:?}"
     );
     assert!(

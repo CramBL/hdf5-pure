@@ -25,7 +25,7 @@ use crate::fractal_heap::{HeapObjectReader, HeapSource};
 use crate::view::{PhysicalBytes, PhysicalView, StoredView};
 
 fn stamp_trailing(buf: &mut [u8], start: usize, len: usize) {
-    let checksum = hdf5_pure_format::__private::jenkins_lookup3(&buf[start..start + len - 4]);
+    let checksum = __private::jenkins_lookup3(&buf[start..start + len - 4]);
     buf[start + len - 4..start + len].copy_from_slice(&checksum.to_le_bytes());
 }
 
@@ -191,7 +191,7 @@ fn collect_storage(file: &[u8]) -> Result<FractalHeapStorage, FractalHeapStorage
 #[case::corrupt(true)]
 fn checksummed_direct_ownership_requires_complete_checksum_validation(#[case] corrupt: bool) {
     let header = FractalHeapHeader {
-        flags: hdf5_pure_format::__private::FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED,
+        flags: __private::FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED,
         root_block_address: RelativeAddress::new(STORAGE_ROOT_AT),
         managed_space: 128,
         allocated_managed_space: 128,
@@ -199,7 +199,7 @@ fn checksummed_direct_ownership_requires_complete_checksum_validation(#[case] co
     };
     let mut block = direct_block(0, 128);
     block[19..].fill(0x5A);
-    let stored = hdf5_pure_format::__private::jenkins_lookup3(&block);
+    let stored = __private::jenkins_lookup3(&block);
     block[15..19].copy_from_slice(&stored.to_le_bytes());
     if corrupt {
         block[127] ^= 1;
@@ -222,7 +222,7 @@ fn checksummed_direct_ownership_requires_complete_checksum_validation(#[case] co
             result.unwrap_err(),
             FractalHeapStorageError::Format(FormatError::ChecksumMismatch {
                 expected: stored,
-                computed: hdf5_pure_format::__private::jenkins_lookup3(&block),
+                computed: __private::jenkins_lookup3(&block),
             })
         );
     } else {
@@ -274,7 +274,7 @@ fn ownership_reads_only_prefixes_of_unchecksummed_direct_blocks() {
         vec![
             (
                 STORAGE_HEAP_AT,
-                hdf5_pure_format::__private::FractalHeapHeaderFrame::PREFIX_LEN
+                __private::FractalHeapHeaderFrame::PREFIX_LEN
             ),
             (
                 STORAGE_HEAP_AT,
@@ -477,11 +477,7 @@ fn region_traversal_reads_managed_objects_at_the_effective_base(
     let mut id = vec![0];
     id.extend_from_slice(&u16::try_from(offset + 15).unwrap().to_le_bytes());
     id.extend_from_slice(&3u32.to_le_bytes());
-    let ids = hdf5_pure_format::__private::FractalHeapIdLayout::new(
-        &header,
-        OffsetWidth::Eight,
-        LengthWidth::Eight,
-    );
+    let ids = __private::FractalHeapIdLayout::new(&header, OffsetWidth::Eight, LengthWidth::Eight);
     let parsed = ids.parse(&id).unwrap();
     let addresses = ImageBounds::reconcile(
         BaseAddress::new(512),
@@ -826,7 +822,7 @@ fn a_filtered_direct_root_is_owned_at_its_stored_sizes() {
     let encoded = test_data::encode_block(&block, &test_data::deflate_pipeline());
     let header = filtered_header(
         FractalHeapHeader {
-            flags: hdf5_pure_format::__private::FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED,
+            flags: __private::FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED,
             root_block_address: RelativeAddress::new(STORAGE_ROOT_AT),
             managed_space: 128,
             allocated_managed_space: 128,
@@ -867,7 +863,7 @@ fn a_filtered_direct_root_is_owned_at_its_stored_sizes() {
         vec![
             (
                 STORAGE_HEAP_AT,
-                hdf5_pure_format::__private::FractalHeapHeaderFrame::PREFIX_LEN
+                __private::FractalHeapHeaderFrame::PREFIX_LEN
             ),
             (STORAGE_HEAP_AT, usize::try_from(header_len).unwrap()),
             (STORAGE_ROOT_AT, encoded.len()),
@@ -1110,9 +1106,9 @@ fn filtered_huge_ownership_rejects_invalid_record_fields(
 ) {
     let mut fixture = FilteredHugeStorage::new(direct, false, false);
     let width = if at == FILTERED_HUGE_MASK_AT {
-        core::mem::size_of::<u32>()
+        size_of::<u32>()
     } else {
-        core::mem::size_of::<u64>()
+        size_of::<u64>()
     };
     fixture.records[0][at..at + width].copy_from_slice(&value.to_le_bytes()[..width]);
     fixture.write();
@@ -1377,9 +1373,9 @@ impl FilteredHugeStorage {
         .to_vec();
         let mut fixture = Self {
             tree_type: if direct {
-                hdf5_pure_format::__private::BTREE_V2_FILTERED_HUGE_OBJECT_DIRECT
+                __private::BTREE_V2_FILTERED_HUGE_OBJECT_DIRECT
             } else {
-                hdf5_pure_format::__private::BTREE_V2_FILTERED_HUGE_OBJECT
+                __private::BTREE_V2_FILTERED_HUGE_OBJECT
             },
             record_size: u16::try_from(records[0].len()).unwrap(),
             tree_count: 3,
@@ -1485,7 +1481,7 @@ const FILTERED_HUGE_ENCODED_AT: usize = OffsetWidth::Eight.get() as usize;
 /// The filter-mask offset at the widths used by [`FILTERED_HUGE_ENCODED_AT`].
 const FILTERED_HUGE_MASK_AT: usize = FILTERED_HUGE_ENCODED_AT + LengthWidth::Eight.get() as usize;
 /// The decoded-size offset at the widths used by [`FILTERED_HUGE_ENCODED_AT`].
-const FILTERED_HUGE_DECODED_AT: usize = FILTERED_HUGE_MASK_AT + core::mem::size_of::<u32>();
+const FILTERED_HUGE_DECODED_AT: usize = FILTERED_HUGE_MASK_AT + size_of::<u32>();
 /// The numeric-key offset in an indirect record at these widths.
 const FILTERED_HUGE_KEY_AT: usize = FILTERED_HUGE_DECODED_AT + LengthWidth::Eight.get() as usize;
 /// The direct filtered huge-ID length at these widths, including its initial ID byte.
@@ -1562,7 +1558,7 @@ fn malformed_filtered_direct_blocks_are_rejected(#[case] damage: FilteredDamage)
             *block_a.last_mut().unwrap() ^= 1;
             let mut zeroed = block_a.clone();
             zeroed[checksum].fill(0);
-            computed = hdf5_pure_format::__private::jenkins_lookup3(&zeroed);
+            computed = __private::jenkins_lookup3(&zeroed);
         }
         FilteredDamage::ShortDecodedBlock => {
             block_a.pop();
@@ -1596,7 +1592,7 @@ fn malformed_filtered_direct_blocks_are_rejected(#[case] damage: FilteredDamage)
     }
     let header = filtered_header(
         FractalHeapHeader {
-            flags: hdf5_pure_format::__private::FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED,
+            flags: __private::FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED,
             root_block_address: RelativeAddress::new(root_at),
             current_rows_in_root_indirect_block: if indirect { 2 } else { 0 },
             managed_space: if indirect { 1024 } else { 128 },
@@ -1736,7 +1732,7 @@ fn place_filtered_storage_header(file: &mut [u8], header: &FractalHeapHeader) ->
 fn checksummed_direct_block(heap_offset: u64, size: usize) -> Vec<u8> {
     let mut block = direct_block(heap_offset, size);
     block[fractal_heap::DIRECT_BLOCK_DATA_AT..].fill(0x5A);
-    let checksum = hdf5_pure_format::__private::jenkins_lookup3(&block);
+    let checksum = __private::jenkins_lookup3(&block);
     block[fractal_heap::DIRECT_BLOCK_CHECKSUM_AT..fractal_heap::DIRECT_BLOCK_DATA_AT]
         .copy_from_slice(&checksum.to_le_bytes());
     block
@@ -1812,7 +1808,7 @@ fn managed_fsm_ownership_reads_only_used_section_list_bytes() {
         vec![
             (
                 STORAGE_HEAP_AT,
-                hdf5_pure_format::__private::FractalHeapHeaderFrame::PREFIX_LEN
+                __private::FractalHeapHeaderFrame::PREFIX_LEN
             ),
             (
                 STORAGE_HEAP_AT,
@@ -1832,7 +1828,7 @@ fn managed_fsm_ownership_requires_valid_checksums(#[case] at: u64, #[case] len: 
     let (mut file, _) = managed_fsm_image(64);
     let at = usize::try_from(at).unwrap();
     let checksum_at = at + len - 4;
-    let computed = hdf5_pure_format::__private::jenkins_lookup3(&file[at..checksum_at]);
+    let computed = __private::jenkins_lookup3(&file[at..checksum_at]);
     file[checksum_at] ^= 1;
     assert_eq!(
         collect_storage(&file),
@@ -1959,7 +1955,7 @@ fn managed_fsm_image(spare: u64) -> (Vec<u8>, u64) {
     list.extend_from_slice(&16u16.to_le_bytes());
     list.extend_from_slice(&18u16.to_le_bytes());
     list.push(FractalHeapSectionClass::Single as u8);
-    list.extend_from_slice(&hdf5_pure_format::__private::jenkins_lookup3(&list).to_le_bytes());
+    list.extend_from_slice(&__private::jenkins_lookup3(&list).to_le_bytes());
     let used = u64::try_from(list.len()).unwrap();
     let mut manager = free_space::SIGNATURE.to_vec();
     manager.extend_from_slice(&[FSM_VERSION, FRACTAL_HEAP_FSM_CLIENT_ID]);
@@ -1978,8 +1974,7 @@ fn managed_fsm_image(spare: u64) -> (Vec<u8>, u64) {
     manager.extend_from_slice(&MANAGED_FSSE_AT.to_le_bytes());
     manager.extend_from_slice(&used.to_le_bytes());
     manager.extend_from_slice(&(used + spare).to_le_bytes());
-    manager
-        .extend_from_slice(&hdf5_pure_format::__private::jenkins_lookup3(&manager).to_le_bytes());
+    manager.extend_from_slice(&__private::jenkins_lookup3(&manager).to_le_bytes());
     let mut file = vec![0; 0x1000];
     place_storage_header(&mut file, &header);
     place(&mut file, STORAGE_ROOT_AT, &direct_block(0, 128));

@@ -20,7 +20,7 @@ use test_util_hdf5::{file, fixtures};
 /// that real MATLAB and matio emit, so reading via `VarLenArray<FixedAscii<1>>`
 /// matches. Returns the decoded strings in order.
 fn read_vl_ascii_attr(attr: &libhdf5::Attribute) -> Vec<String> {
-    let raw: Vec<libhdf5::types::VarLenArray<libhdf5::types::FixedAscii<1>>> =
+    let raw: Vec<libhdf5::types::VarLenArray<FixedAscii<1>>> =
         attr.read_raw().expect("VLEN{string,1} attr");
     raw.iter()
         .map(|vl| vl.iter().flat_map(|c| c.as_str().chars()).collect())
@@ -640,7 +640,7 @@ fn crosscheck_read_paged_fixed_array_from_c_lib() {
     }
 
     let bytes = std::fs::read(&path).unwrap();
-    let file = hdf5_pure::File::from_bytes(bytes).unwrap();
+    let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("data").unwrap();
     let values = ds.read::<f64>().unwrap();
     assert_eq!(values.len(), n);
@@ -676,7 +676,7 @@ fn crosscheck_read_paged_fixed_array_with_uninitialized_page() {
     }
 
     let bytes = std::fs::read(&path).unwrap();
-    let file = hdf5_pure::File::from_bytes(bytes).unwrap();
+    let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("data").unwrap();
     let values = ds.read::<f64>().unwrap();
     assert_eq!(values.len(), n);
@@ -900,10 +900,7 @@ fn pure_reader_decodes_c_written_padded_compound(
     );
     match ds.datatype().unwrap() {
         Datatype::Compound(compound) => {
-            assert_eq!(
-                compound.size().get() as usize,
-                core::mem::size_of::<PaddedTuple>()
-            );
+            assert_eq!(compound.size().get() as usize, size_of::<PaddedTuple>());
             assert_eq!(
                 compound
                     .members()
@@ -970,7 +967,7 @@ struct AsciiCompoundRecord {
     #[hdf5(rename = "0")]
     id: i32,
     #[hdf5(rename = "1")]
-    label: libhdf5::types::FixedAscii<8>,
+    label: FixedAscii<8>,
 }
 
 #[test]
@@ -987,15 +984,15 @@ fn compound_fixed_ascii_field_roundtrips_with_libhdf5() {
     let expected_c = [
         AsciiCompoundRecord {
             id: 1,
-            label: libhdf5::types::FixedAscii::<8>::from_ascii("alpha").unwrap(),
+            label: FixedAscii::<8>::from_ascii("alpha").unwrap(),
         },
         AsciiCompoundRecord {
             id: 2,
-            label: libhdf5::types::FixedAscii::<8>::from_ascii("12345678").unwrap(),
+            label: FixedAscii::<8>::from_ascii("12345678").unwrap(),
         },
         AsciiCompoundRecord {
             id: 3,
-            label: libhdf5::types::FixedAscii::<8>::from_ascii("").unwrap(),
+            label: FixedAscii::<8>::from_ascii("").unwrap(),
         },
     ];
 
@@ -1035,7 +1032,7 @@ struct ArrayCompoundRecord {
     #[hdf5(rename = "0")]
     coords: [i32; 3],
     #[hdf5(rename = "1")]
-    tags: [libhdf5::types::FixedAscii<4>; 2],
+    tags: [FixedAscii<4>; 2],
 }
 
 #[test]
@@ -1064,15 +1061,15 @@ fn compound_array_and_ascii_array_fields_roundtrip_with_libhdf5() {
         ArrayCompoundRecord {
             coords: [1, -2, 3],
             tags: [
-                libhdf5::types::FixedAscii::<4>::from_ascii("ab").unwrap(),
-                libhdf5::types::FixedAscii::<4>::from_ascii("wxyz").unwrap(),
+                FixedAscii::<4>::from_ascii("ab").unwrap(),
+                FixedAscii::<4>::from_ascii("wxyz").unwrap(),
             ],
         },
         ArrayCompoundRecord {
             coords: [4, 5, -6],
             tags: [
-                libhdf5::types::FixedAscii::<4>::from_ascii("").unwrap(),
-                libhdf5::types::FixedAscii::<4>::from_ascii("k").unwrap(),
+                FixedAscii::<4>::from_ascii("").unwrap(),
+                FixedAscii::<4>::from_ascii("k").unwrap(),
             ],
         },
     ];
@@ -1316,9 +1313,7 @@ fn crosscheck_matlab_empty_shape_marker() {
 
     // Verify dataset-level attributes
     let class_attr = ds.attr("MATLAB_class").unwrap();
-    let class_val = class_attr
-        .read_scalar::<libhdf5::types::FixedAscii<32>>()
-        .unwrap();
+    let class_val = class_attr.read_scalar::<FixedAscii<32>>().unwrap();
     assert_eq!(class_val.as_str(), "double");
 
     let empty_attr = ds.attr("MATLAB_empty").unwrap();
@@ -1384,9 +1379,7 @@ fn crosscheck_matlab_refs_subsystem_pattern() {
 
     // Dataset-level attribute
     let class_attr = data.attr("MATLAB_class").unwrap();
-    let class_val = class_attr
-        .read_scalar::<libhdf5::types::FixedAscii<32>>()
-        .unwrap();
+    let class_val = class_attr.read_scalar::<FixedAscii<32>>().unwrap();
     assert_eq!(class_val.as_str(), "string");
 }
 
@@ -1467,9 +1460,7 @@ fn crosscheck_varlen_ascii_on_nested_group() {
 
     // Verify ASCII attr
     let class_attr = grp.attr("MATLAB_class").unwrap();
-    let class_val = class_attr
-        .read_scalar::<libhdf5::types::FixedAscii<32>>()
-        .unwrap();
+    let class_val = class_attr.read_scalar::<FixedAscii<32>>().unwrap();
     assert_eq!(class_val.as_str(), "struct");
 
     // Verify datasets
@@ -1543,9 +1534,7 @@ fn crosscheck_userblock_all_address_types() {
 
     // Root ASCII attr
     let class = file.attr("MATLAB_class").unwrap();
-    let cv = class
-        .read_scalar::<libhdf5::types::FixedAscii<32>>()
-        .unwrap();
+    let cv = class.read_scalar::<FixedAscii<32>>().unwrap();
     assert_eq!(cv.as_str(), "struct");
 
     // Contiguous datasets
@@ -1598,9 +1587,7 @@ fn crosscheck_group_only_no_datasets() {
     assert_eq!(members, ["a", "b"]);
 
     let class = outer.attr("MATLAB_class").unwrap();
-    let cv = class
-        .read_scalar::<libhdf5::types::FixedAscii<32>>()
-        .unwrap();
+    let cv = class.read_scalar::<FixedAscii<32>>().unwrap();
     assert_eq!(cv.as_str(), "struct");
 
     // Leaf data
@@ -1621,9 +1608,7 @@ fn crosscheck_group_only_no_datasets() {
 
     // Sub-group attrs
     let a_class = file.group("outer/a").unwrap().attr("MATLAB_class").unwrap();
-    let acv = a_class
-        .read_scalar::<libhdf5::types::FixedAscii<32>>()
-        .unwrap();
+    let acv = a_class.read_scalar::<FixedAscii<32>>().unwrap();
     assert_eq!(acv.as_str(), "double");
 }
 
@@ -1654,9 +1639,7 @@ fn crosscheck_long_ascii_class_attr() {
         TypeDescriptor::FixedAscii(15)
     );
 
-    let val = attr
-        .read_scalar::<libhdf5::types::FixedAscii<32>>()
-        .unwrap();
+    let val = attr.read_scalar::<FixedAscii<32>>().unwrap();
     assert_eq!(val.as_str(), "canonical empty");
 }
 
@@ -1688,9 +1671,7 @@ fn crosscheck_matlab_struct_pattern() {
 
     // Struct class
     let class = grp.attr("MATLAB_class").unwrap();
-    let cv = class
-        .read_scalar::<libhdf5::types::FixedAscii<32>>()
-        .unwrap();
+    let cv = class.read_scalar::<FixedAscii<32>>().unwrap();
     assert_eq!(cv.as_str(), "struct");
 
     // Field list
@@ -1711,7 +1692,7 @@ fn crosscheck_matlab_struct_pattern() {
         .unwrap()
         .attr("MATLAB_class")
         .unwrap()
-        .read_scalar::<libhdf5::types::FixedAscii<32>>()
+        .read_scalar::<FixedAscii<32>>()
         .unwrap();
     assert_eq!(f1_class.as_str(), "double");
 
@@ -1752,7 +1733,7 @@ fn crosscheck_matlab_cell_array() {
     let cell_class = mycell
         .attr("MATLAB_class")
         .unwrap()
-        .read_scalar::<libhdf5::types::FixedAscii<32>>()
+        .read_scalar::<FixedAscii<32>>()
         .unwrap();
     assert_eq!(cell_class.as_str(), "cell");
 
@@ -1829,7 +1810,7 @@ fn crosscheck_read_scale_offset_int_from_c_lib() {
     }
 
     let bytes = std::fs::read(&path).unwrap();
-    let file = hdf5_pure::File::from_bytes(bytes).unwrap();
+    let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("data").unwrap();
     assert_eq!(ds.read::<i32>().unwrap(), data);
 }
@@ -1858,7 +1839,7 @@ fn crosscheck_read_scale_offset_float_from_c_lib() {
     }
 
     let bytes = std::fs::read(&path).unwrap();
-    let file = hdf5_pure::File::from_bytes(bytes).unwrap();
+    let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("data").unwrap();
     let got = ds.read::<f64>().unwrap();
     let tol = 0.5 * 10f64.powi(-(decimals as i32));
@@ -2053,10 +2034,7 @@ fn an_empty_string_attribute_does_not_hide_its_neighbours() {
     // The neighbour opens and reads.
     let healthy = file.attr("healthy").unwrap();
     assert_eq!(
-        healthy
-            .read_scalar::<libhdf5::types::FixedAscii<1>>()
-            .unwrap()
-            .as_str(),
+        healthy.read_scalar::<FixedAscii<1>>().unwrap().as_str(),
         "v"
     );
 
@@ -2065,7 +2043,7 @@ fn an_empty_string_attribute_does_not_hide_its_neighbours() {
     let utf8 = file.attr("empty_utf8").unwrap();
     assert_eq!(utf8.size(), 1);
     assert!(
-        utf8.read_scalar::<libhdf5::types::FixedUnicode<1>>()
+        utf8.read_scalar::<FixedUnicode<1>>()
             .unwrap()
             .as_str()
             .is_empty()
@@ -2074,7 +2052,7 @@ fn an_empty_string_attribute_does_not_hide_its_neighbours() {
     assert_eq!(ascii.size(), 1);
     assert!(
         ascii
-            .read_scalar::<libhdf5::types::FixedAscii<1>>()
+            .read_scalar::<FixedAscii<1>>()
             .unwrap()
             .as_str()
             .is_empty()

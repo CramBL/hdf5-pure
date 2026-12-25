@@ -181,7 +181,7 @@ fn failed_mixed_overwrites_restore_old_values_before_publication_and_keep_new_va
         .unwrap();
     let error = if published {
         disk_log::start();
-        disk_log::fail_sync_after(2, test_util::disk_log::FailurePoint::Before);
+        disk_log::fail_sync_after(2, disk_log::FailurePoint::Before);
         let err = engine.commit().unwrap_err();
         let _ = disk_log::finish();
         err
@@ -263,7 +263,7 @@ fn failed_flag_publication_preserves_the_confirmed_context(
             .unwrap();
     }
     let before = engine.context.superblock().clone();
-    test_util::disk_log::fail_write_after(0, prefix);
+    disk_log::fail_write_after(0, prefix);
     let error = if clearing {
         engine.release_status_flags()
     } else {
@@ -273,7 +273,7 @@ fn failed_flag_publication_preserves_the_confirmed_context(
     let Error::Io(error) = error else {
         panic!("expected injected disk write failure, got {error:?}");
     };
-    assert_eq!(error.kind(), std::io::ErrorKind::Other);
+    assert_eq!(error.kind(), ErrorKind::Other);
     assert_eq!(error.to_string(), "injected disk write failure");
     assert_eq!(engine.context.superblock(), &before);
     if clearing {
@@ -290,7 +290,7 @@ fn failed_flag_publication_preserves_the_confirmed_context(
             SuperblockStatusFlags::new()
         );
         drop(engine);
-        let file = crate::reader::File::open(&path).unwrap();
+        let file = File::open(&path).unwrap();
         assert_eq!(
             file.superblock().consistency_flags(),
             SuperblockStatusFlags::new()
@@ -351,7 +351,7 @@ fn publication_encodes_the_physical_root_once(
     );
     assert_eq!(engine.context.superblock().eof_address().get(), eof);
     drop(engine);
-    let file = crate::reader::File::open(&path).unwrap();
+    let file = File::open(&path).unwrap();
     assert_eq!(file.superblock().root_group_address(), stored_root);
     assert_eq!(file.superblock().eof_address().get(), eof);
     assert_eq!(
@@ -450,7 +450,7 @@ fn context_tracks_root_publication_and_ordered_append(
         published.eof_address()
     );
     drop(engine);
-    let file = crate::reader::File::open(&path).unwrap();
+    let file = File::open(&path).unwrap();
     assert_eq!(
         file.dataset("d").unwrap().read::<i32>().unwrap(),
         vec![0, 1, 2, 3, 5, 6, 7, 8]
@@ -475,7 +475,7 @@ fn failed_commit_restores_heap_collection_ownership_records() {
 
     let mut s = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     s.stage_dataset_write(&ObjectPathBuf::parse("/labels"), {
-        let mut db = crate::type_builders::DatasetBuilder::new("");
+        let mut db = DatasetBuilder::new("");
         db.with_vlen_strings(&["round-one-aaaa", "round-one-bbbb"]);
         db
     })
@@ -489,7 +489,7 @@ fn failed_commit_restores_heap_collection_ownership_records() {
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
     s.stage_dataset_write(&ObjectPathBuf::parse("/labels"), {
-        let mut db = crate::type_builders::DatasetBuilder::new("");
+        let mut db = DatasetBuilder::new("");
         db.with_vlen_strings(&["round-two-aaaa", "round-two-bbbb"]);
         db
     })
@@ -508,7 +508,7 @@ fn failed_commit_restores_heap_collection_ownership_records() {
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
     s.stage_dataset_write(&ObjectPathBuf::parse("/labels"), {
-        let mut db = crate::type_builders::DatasetBuilder::new("");
+        let mut db = DatasetBuilder::new("");
         db.with_vlen_strings(&["round-three-a", "round-three-b"]);
         db
     })
@@ -517,7 +517,7 @@ fn failed_commit_restores_heap_collection_ownership_records() {
         .expect("the session is usable after a failed commit");
     drop(s);
 
-    let f = crate::reader::File::open(&path).unwrap();
+    let f = File::open(&path).unwrap();
     assert_eq!(
         f.dataset("labels").unwrap().read_string().unwrap(),
         vec!["round-three-a".to_string(), "round-three-b".to_string()]
@@ -560,7 +560,7 @@ fn a_failed_commit_that_reused_free_space_leaves_the_file_intact() {
     superblock.set_superblock_extension_address(Some(RelativeAddress::ZERO));
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
-    let mut db = crate::type_builders::DatasetBuilder::new("fresh");
+    let mut db = DatasetBuilder::new("fresh");
     db.with_data::<f64>(&vec![7.5f64; 4096])
         .with_shape(&[4096])
         .with_chunks(&[512]);
@@ -577,7 +577,7 @@ fn a_failed_commit_that_reused_free_space_leaves_the_file_intact() {
     );
     drop(s);
     assert_eq!(std::fs::metadata(&path).unwrap().len(), len_before);
-    let f = crate::reader::File::open(&path).unwrap();
+    let f = File::open(&path).unwrap();
     assert_eq!(f.file_size(), len_before);
     assert_eq!(
         f.dataset("keep").unwrap().read::<i32>().unwrap(),
@@ -622,13 +622,13 @@ fn a_failed_commit_puts_back_the_value_it_overwrote() {
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
     s.stage_dataset_write(&ObjectPathBuf::parse("/nums"), {
-        let mut db = crate::type_builders::DatasetBuilder::new("");
+        let mut db = DatasetBuilder::new("");
         db.with_data::<i32>(&[9, 9, 9]);
         db
     })
     .unwrap();
     s.stage_created_dataset(&ObjectPathBuf::parse("/extra"), {
-        let mut db = crate::type_builders::DatasetBuilder::new("");
+        let mut db = DatasetBuilder::new("");
         db.with_data::<i32>(&[42]);
         db
     })
@@ -642,7 +642,7 @@ fn a_failed_commit_puts_back_the_value_it_overwrote() {
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
     s.stage_created_dataset(&ObjectPathBuf::parse("/later"), {
-        let mut db = crate::type_builders::DatasetBuilder::new("");
+        let mut db = DatasetBuilder::new("");
         db.with_data::<i32>(&[7]);
         db
     })
@@ -651,7 +651,7 @@ fn a_failed_commit_puts_back_the_value_it_overwrote() {
         .expect("the session is usable after a failed commit");
     drop(s);
 
-    let f = crate::reader::File::open(&path).unwrap();
+    let f = File::open(&path).unwrap();
     assert_eq!(
         f.dataset("nums").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3],
@@ -676,9 +676,9 @@ fn failed_contiguous_overwrite_reports_commit_interrupted() {
     b.create_dataset("victim").with_data::<i32>(&[4, 5, 6]);
     b.write(&path).unwrap();
     let victim_block = {
-        let f = crate::reader::File::open(&path).unwrap();
+        let f = File::open(&path).unwrap();
         match f.dataset("victim").unwrap().layout().unwrap() {
-            crate::Layout::Contiguous {
+            Layout::Contiguous {
                 storage: ContiguousStorage::Allocated(a),
                 size,
             } => a.get()..a.get() + size,
@@ -689,7 +689,7 @@ fn failed_contiguous_overwrite_reports_commit_interrupted() {
     let mut s = WriteEngine::open_torn_writes(&path, victim_block).unwrap();
     for (name, data) in [("/kept", [9, 9, 9]), ("/victim", [8, 8, 8])] {
         s.stage_dataset_write(&ObjectPathBuf::parse(name), {
-            let mut db = crate::type_builders::DatasetBuilder::new("");
+            let mut db = DatasetBuilder::new("");
             db.with_data::<i32>(&data);
             db
         })
@@ -706,7 +706,7 @@ fn failed_contiguous_overwrite_reports_commit_interrupted() {
     ));
     drop(s);
 
-    let f = crate::reader::File::open(&path).unwrap();
+    let f = File::open(&path).unwrap();
     assert_eq!(
         f.dataset("kept").unwrap().read::<i32>().unwrap(),
         vec![9, 9, 9]
@@ -731,13 +731,13 @@ fn a_commit_that_fails_past_its_repoint_keeps_the_value_it_published() {
 
     let mut s = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     s.stage_dataset_write(&ObjectPathBuf::parse("/nums"), {
-        let mut db = crate::type_builders::DatasetBuilder::new("");
+        let mut db = DatasetBuilder::new("");
         db.with_data::<i32>(&[9, 9, 9]);
         db
     })
     .unwrap();
     s.stage_created_dataset(&ObjectPathBuf::parse("/extra"), {
-        let mut db = crate::type_builders::DatasetBuilder::new("");
+        let mut db = DatasetBuilder::new("");
         db.with_data::<i32>(&[42]);
         db
     })
@@ -764,7 +764,7 @@ fn a_commit_that_fails_past_its_repoint_keeps_the_value_it_published() {
     );
     drop(s);
 
-    let f = crate::reader::File::open(&path).unwrap();
+    let f = File::open(&path).unwrap();
     assert_eq!(
         f.dataset("nums").unwrap().read::<i32>().unwrap(),
         vec![9, 9, 9],
@@ -925,7 +925,7 @@ fn a_stale_consistency_flag_is_rejected_then_cleared_by_a_commit() {
 fn bounded_persist_append_without_finalize_is_readable() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("persist_crash.h5");
-    let mut b = crate::writer::FileBuilder::new();
+    let mut b = FileBuilder::new();
     b.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     b.create_dataset("d")
         .with_data::<i32>(&(0..6).collect::<Vec<i32>>())
@@ -946,7 +946,7 @@ fn bounded_persist_append_without_finalize_is_readable() {
             )
             .unwrap();
     }
-    let got = crate::File::open(&p)
+    let got = File::open(&p)
         .unwrap()
         .dataset("d")
         .unwrap()
@@ -959,7 +959,7 @@ fn bounded_persist_append_without_finalize_is_readable() {
 fn bounded_paged_reopen_after_publication_stays_aligned_and_readable() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("paged_crash.h5");
-    let mut b = crate::writer::FileBuilder::new();
+    let mut b = FileBuilder::new();
     b.with_file_space_settings(
         FileSpaceSettings::page()
             .with_persistence(true)
@@ -1008,7 +1008,7 @@ fn bounded_paged_reopen_after_publication_stays_aligned_and_readable() {
         0,
         "reopen + append + finalize re-aligns the paged file"
     );
-    let got = crate::File::open(&p)
+    let got = File::open(&p)
         .unwrap()
         .dataset("d")
         .unwrap()
@@ -1122,7 +1122,7 @@ fn a_status_flag_write_leaves_a_userblock_files_root_alone() {
         "raising and clearing the flags must leave the file as it was"
     );
     assert_eq!(
-        crate::reader::File::open(&path)
+        File::open(&path)
             .unwrap()
             .dataset("d")
             .unwrap()
@@ -1155,7 +1155,7 @@ fn a_page_buffered_session_flushes_when_it_exceeds_its_budget() {
          closed, so the budget it was given is not the one it asked for"
     );
     assert_eq!(
-        crate::reader::File::open(&path)
+        File::open(&path)
             .unwrap()
             .dataset("t0")
             .unwrap()
@@ -1300,7 +1300,7 @@ fn a_page_buffer_marks_a_userblock_file_without_repointing_its_root(
         "a page-buffered session must hold the crash mark"
     );
     for t in 0..3 {
-        let mut db = crate::type_builders::DatasetBuilder::new(&std::format!("n{t}"));
+        let mut db = DatasetBuilder::new(&std::format!("n{t}"));
         db.with_data::<f64>(&[2.5f64; 32]).with_shape(&[32]);
         s.stage_created_dataset(&ObjectPathBuf::parse(&std::format!("/n{t}")), db)
             .unwrap();
@@ -1315,7 +1315,7 @@ fn a_page_buffer_marks_a_userblock_file_without_repointing_its_root(
         &userblock_before[..],
         "the page-buffered session rewrote the userblock"
     );
-    let f = crate::reader::File::open(&path).unwrap();
+    let f = File::open(&path).unwrap();
     assert_eq!(
         f.dataset("t0").unwrap().read::<i32>().unwrap(),
         (0..256).collect::<Vec<_>>(),
@@ -1373,7 +1373,7 @@ fn append_publication_drains_explicit_page_buffers(#[case] paged: bool) {
 fn a_page_buffer_below_the_gather_budget_writes_the_same_file() {
     let dir = tempfile::tempdir().unwrap();
     let run = |path: &std::path::Path, budget: usize| -> Vec<i32> {
-        let file = crate::reader::File::create_with_options(
+        let file = File::create_with_options(
             path,
             crate::FileCreateProperties::new().with_file_space_settings(
                 FileSpaceSettings::page()
@@ -1407,7 +1407,7 @@ fn a_page_buffer_below_the_gather_budget_writes_the_same_file() {
         file.commit().unwrap();
         file.close().unwrap();
 
-        let reopened = crate::reader::File::open(path).unwrap();
+        let reopened = File::open(path).unwrap();
         assert_eq!(
             reopened.dataset("added").unwrap().read::<f64>().unwrap(),
             vec![2.5f64; 32],
@@ -1451,7 +1451,7 @@ fn a_barrier_orders_the_publish_point_last_under_every_policy() {
         let mut s = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
         s.set_sync_policy(policy);
 
-        let mut db = crate::type_builders::DatasetBuilder::new("added");
+        let mut db = DatasetBuilder::new("added");
         db.with_data::<f64>(&[2.5f64; 64]).with_shape(&[64]);
         s.stage_created_dataset(&ObjectPathBuf::parse("/added"), db)
             .unwrap();
@@ -1568,7 +1568,7 @@ fn a_finished_operation_has_nothing_left_to_write() {
         "a finished append left writes in this process's memory"
     );
 
-    let mut db = crate::type_builders::DatasetBuilder::new("added");
+    let mut db = DatasetBuilder::new("added");
     db.with_data::<f64>(&[1.5f64; 8]).with_shape(&[8]);
     s.stage_created_dataset(&ObjectPathBuf::parse("/added"), db)
         .unwrap();
@@ -1585,7 +1585,7 @@ fn a_finished_operation_has_nothing_left_to_write() {
         "a finished commit left writes in this process's memory"
     );
     drop(s);
-    let f = crate::reader::File::open(&path).unwrap();
+    let f = File::open(&path).unwrap();
     assert_eq!(f.dataset("t0").unwrap().read::<i32>().unwrap().len(), 320);
     assert_eq!(
         f.dataset("added").unwrap().read::<f64>().unwrap(),
@@ -1762,13 +1762,13 @@ fn sync_policy_governs_every_barrier() {
         let mut s = WriteEngine::open_sync_counting(&path, policy, Arc::clone(&syncs)).unwrap();
         s.append_inplace_i32("d", &[8, 9, 10, 11]).unwrap();
         let after_append = syncs.load(Ordering::Relaxed);
-        let mut db = crate::type_builders::DatasetBuilder::new("added");
+        let mut db = DatasetBuilder::new("added");
         db.with_data::<f64>(&[2.5f64; 8]).with_shape(&[8]);
         s.stage_created_dataset(&ObjectPathBuf::parse("/added"), db)
             .unwrap();
         s.commit().unwrap();
         let after_commit = syncs.load(Ordering::Relaxed);
-        let mut ow = crate::type_builders::DatasetBuilder::new("added");
+        let mut ow = DatasetBuilder::new("added");
         ow.with_data::<f64>(&[4.5f64; 8]).with_shape(&[8]);
         s.stage_dataset_write(&ObjectPathBuf::parse("/added"), ow)
             .unwrap();
@@ -1781,7 +1781,7 @@ fn sync_policy_governs_every_barrier() {
         s.force_sync().unwrap();
         let after_forced = syncs.load(Ordering::Relaxed);
         drop(s);
-        let f = crate::reader::File::open(&path).unwrap();
+        let f = File::open(&path).unwrap();
         assert_eq!(
             f.dataset("d").unwrap().read::<i32>().unwrap(),
             (0..12).collect::<Vec<_>>(),
@@ -1888,7 +1888,7 @@ fn sync_policy_governs_the_persisting_and_flag_barriers() {
         let after_close = syncs.load(Ordering::Relaxed) - before_close;
 
         drop(s);
-        let f = crate::reader::File::open(&path).unwrap();
+        let f = File::open(&path).unwrap();
         let error = f.dataset("victim").unwrap_err();
         let Error::Format(FormatError::PathNotFound(path)) = error else {
             panic!("expected PathNotFound, got {error:?}");
@@ -1948,13 +1948,13 @@ fn a_commit_whose_publish_write_fails_rolls_nothing_back() {
         .get();
     let mut s = WriteEngine::open_torn_writes(&path, root_addr..root_addr + 8).unwrap();
     s.stage_dataset_write(&ObjectPathBuf::parse("/nums"), {
-        let mut db = crate::type_builders::DatasetBuilder::new("");
+        let mut db = DatasetBuilder::new("");
         db.with_data::<i32>(&[9, 9, 9]);
         db
     })
     .unwrap();
     s.stage_created_dataset(&ObjectPathBuf::parse("/extra"), {
-        let mut db = crate::type_builders::DatasetBuilder::new("");
+        let mut db = DatasetBuilder::new("");
         db.with_data::<i32>(&[42]);
         db
     })
@@ -1970,7 +1970,7 @@ fn a_commit_whose_publish_write_fails_rolls_nothing_back() {
     assert_device_write_failure(*source);
     drop(s);
 
-    let f = crate::reader::File::open(&path).unwrap();
+    let f = File::open(&path).unwrap();
     assert_eq!(
         f.dataset("nums").unwrap().read::<i32>().unwrap(),
         vec![9, 9, 9]
@@ -2006,13 +2006,13 @@ fn a_failed_commit_puts_back_every_chunk_it_overwrote() {
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
     s.stage_dataset_write(&ObjectPathBuf::parse("/grid"), {
-        let mut db = crate::type_builders::DatasetBuilder::new("");
+        let mut db = DatasetBuilder::new("");
         db.with_data::<i32>(&vec![0i32; 4096]);
         db
     })
     .unwrap();
     s.stage_created_dataset(&ObjectPathBuf::parse("/extra"), {
-        let mut db = crate::type_builders::DatasetBuilder::new("");
+        let mut db = DatasetBuilder::new("");
         db.with_data::<i32>(&[42]);
         db
     })
@@ -2023,7 +2023,7 @@ fn a_failed_commit_puts_back_every_chunk_it_overwrote() {
     );
     drop(s);
 
-    let f = crate::reader::File::open(&path).unwrap();
+    let f = File::open(&path).unwrap();
     assert_eq!(
         f.dataset("grid").unwrap().read::<i32>().unwrap(),
         original,
@@ -2050,7 +2050,7 @@ fn a_bounded_contiguous_overwrite_skips_reading_replaced_values() {
     let mut engine = WriteEngine::open_bounded_counting(&p, Arc::clone(&read_bytes)).unwrap();
     engine
         .stage_dataset_write(&ObjectPathBuf::parse("/nums"), {
-            let mut db = crate::type_builders::DatasetBuilder::new("");
+            let mut db = DatasetBuilder::new("");
             db.with_data::<i32>(&data);
             db
         })
@@ -2076,7 +2076,7 @@ fn gather_workload(session: &mut WriteEngine) -> (usize, usize) {
         }
     }
     for t in 0..8 {
-        let mut db = crate::type_builders::DatasetBuilder::new(&std::format!("n{t}"));
+        let mut db = DatasetBuilder::new(&std::format!("n{t}"));
         db.with_data::<f64>(&[2.5f64; 32]).with_shape(&[32]);
         session
             .stage_created_dataset(&ObjectPathBuf::parse(&std::format!("/n{t}")), db)

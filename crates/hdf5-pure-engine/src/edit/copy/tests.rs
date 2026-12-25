@@ -139,7 +139,7 @@ fn dense_copy_inspects_datatypes_before_short_values(
     } else {
         datatype::f64_le()
     };
-    let message = Attribute::new("value", &datatype, &test_util::dataspace::scalar(), &[]).build();
+    let message = Attribute::new("value", &datatype, &dataspace::scalar(), &[]).build();
     let bytes = dense_attributes::one_message(
         &message,
         Widths::new(usize::from(offsets.get()), usize::from(lengths.get())),
@@ -171,7 +171,7 @@ fn dense_copy_inspects_datatypes_before_short_values(
         );
     } else {
         assert!(
-            matches!(error, Error::Format(FormatError::UnexpectedEof { expected, available }) if expected == message.len() + core::mem::size_of::<f64>() && available == message.len()),
+            matches!(error, Error::Format(FormatError::UnexpectedEof { expected, available }) if expected == message.len() + size_of::<f64>() && available == message.len()),
             "{error:?}"
         );
     }

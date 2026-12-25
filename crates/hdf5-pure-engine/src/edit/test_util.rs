@@ -251,13 +251,13 @@ pub(crate) fn open_observed_engine(path: &Path, reads: Arc<Mutex<Vec<FileRange>>
 /// Panics if metadata cannot be read, storage accounting or the reclaim plan differs,
 /// deletion or commit fails, or `g` remains accessible.
 pub(in crate::edit) fn assert_huge_subtree_reclaimed(path: &Path) {
-    let reader = crate::reader::File::open(path).unwrap();
+    let reader = File::open(path).unwrap();
     let link_names = reader.group("g").unwrap().datasets().unwrap();
     assert_eq!(link_names.len(), 12);
     let data_blocks: Vec<(FileRange, FreeClass)> = link_names
         .iter()
         .map(|link_name| {
-            let crate::Layout::Contiguous {
+            let Layout::Contiguous {
                 storage: ContiguousStorage::Allocated(data_addr),
                 size,
             } = reader
@@ -341,7 +341,7 @@ pub(in crate::edit) fn assert_huge_subtree_reclaimed(path: &Path) {
         );
     }
 
-    let chunks = crate::edit::object_header::read_header_chunks(
+    let chunks = object_header::read_header_chunks(
         &session.image(),
         PhysicalAddress::new(addr),
         session.address_map(),
@@ -372,7 +372,7 @@ pub(in crate::edit) fn assert_huge_subtree_reclaimed(path: &Path) {
     expected.sort_unstable_by_key(|&(range, _)| range.start());
     let mut planned = own_storage;
     for child in dying_group.child_hard_links {
-        let child_chunks = crate::edit::object_header::read_header_chunks(
+        let child_chunks = object_header::read_header_chunks(
             &session.image(),
             child,
             session.address_map(),
@@ -393,10 +393,7 @@ pub(in crate::edit) fn assert_huge_subtree_reclaimed(path: &Path) {
     session.delete(&object).unwrap();
     session.commit().unwrap();
     drop(session);
-    let err = crate::reader::File::open(path)
-        .unwrap()
-        .group("g")
-        .unwrap_err();
+    let err = File::open(path).unwrap().group("g").unwrap_err();
     let Error::Format(FormatError::PathNotFound(missing)) = &err else {
         panic!("expected PathNotFound for g, got {err:?}");
     };
@@ -506,7 +503,7 @@ pub(in crate::edit) fn assert_generic_large_sections(
     policy: PersistedFreeSpacePolicy,
 ) -> Vec<(u64, u64)> {
     const PAGE: u64 = 512;
-    let opened = crate::reader::File::open(path).unwrap();
+    let opened = File::open(path).unwrap();
     let info = opened
         .file_space_info()
         .unwrap()
@@ -640,9 +637,9 @@ pub(in crate::edit) fn assert_index_reclamation(path: &Path, order: DatatypeByte
         .unwrap();
     s.commit().unwrap();
     drop(s);
-    let f = crate::reader::File::open(path).unwrap();
+    let f = File::open(path).unwrap();
     let added = f.dataset("added").unwrap();
-    let crate::Layout::Contiguous {
+    let Layout::Contiguous {
         storage: ContiguousStorage::Allocated(addr),
         size,
     } = added.layout().unwrap()

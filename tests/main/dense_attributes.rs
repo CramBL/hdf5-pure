@@ -82,7 +82,7 @@ fn node_checksums(image: &[u8], corruption: NodeCorruption) -> (u32, u32) {
     };
     let leaf = test_util::bytes::sole_signature(image, signature);
     let end = leaf + DATASET_NODE_ENCODED_LEN;
-    let checksum_at = end - core::mem::size_of::<u32>();
+    let checksum_at = end - size_of::<u32>();
     let stored = u32::from_le_bytes(image[checksum_at..end].try_into().unwrap());
     (stored, checksum::lookup3(&image[leaf..checksum_at]))
 }

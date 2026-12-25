@@ -448,7 +448,7 @@ fn two_unlimited_dimensions_are_refused_in_a_session_too() {
     // Scoped, so the session's file lock is gone before either library reopens
     // the file below.
     {
-        let session = hdf5_pure::File::open_rw(&path).unwrap();
+        let session = File::open_rw(&path).unwrap();
         let err = session
             .root()
             .create_dataset("d", |b| {
@@ -658,14 +658,14 @@ fn a_shrinking_chunked_overwrite_keeps_its_header_fixed() {
         .with_deflate(DeflateLevel::Six);
     b.write(&path).unwrap();
     let header_before = test_util_hdf5::storage::root_object_address(
-        &hdf5_pure::File::open(&path).unwrap(),
+        &File::open(&path).unwrap(),
         &std::fs::read(&path).unwrap(),
         "d",
     );
 
     let tidy: Vec<u32> = (1..=64).collect();
     {
-        let session = hdf5_pure::File::open_rw(&path).unwrap();
+        let session = File::open_rw(&path).unwrap();
         session
             .dataset("d")
             .unwrap()
@@ -677,7 +677,7 @@ fn a_shrinking_chunked_overwrite_keeps_its_header_fixed() {
     }
     assert_eq!(
         test_util_hdf5::storage::root_object_address(
-            &hdf5_pure::File::open(&path).unwrap(),
+            &File::open(&path).unwrap(),
             &std::fs::read(&path).unwrap(),
             "d",
         ),
@@ -740,7 +740,7 @@ fn pure_reads_a_c_written_block_whose_pages_are_not_leading() {
     );
 
     assert_eq!(
-        hdf5_pure::File::from_bytes(std::fs::read(&path).unwrap())
+        File::from_bytes(std::fs::read(&path).unwrap())
             .unwrap()
             .dataset("d")
             .unwrap()
@@ -750,7 +750,7 @@ fn pure_reads_a_c_written_block_whose_pages_are_not_leading() {
         "buffered reader"
     );
     assert_eq!(
-        hdf5_pure::File::open(&path)
+        File::open(&path)
             .unwrap()
             .dataset("d")
             .unwrap()
@@ -778,7 +778,7 @@ fn a_shrinking_ea_chunked_overwrite_keeps_its_header_fixed() {
         .with_deflate(DeflateLevel::Six);
     b.write(&path).unwrap();
     assert_eq!(
-        hdf5_pure::File::open(&path)
+        File::open(&path)
             .unwrap()
             .dataset("d")
             .unwrap()
@@ -788,14 +788,14 @@ fn a_shrinking_ea_chunked_overwrite_keeps_its_header_fixed() {
         "this fixture exists to exercise the extensible arm"
     );
     let header_before = test_util_hdf5::storage::root_object_address(
-        &hdf5_pure::File::open(&path).unwrap(),
+        &File::open(&path).unwrap(),
         &std::fs::read(&path).unwrap(),
         "d",
     );
 
     let tidy: Vec<u32> = (1..=64).collect();
     {
-        let session = hdf5_pure::File::open_rw(&path).unwrap();
+        let session = File::open_rw(&path).unwrap();
         session
             .dataset("d")
             .unwrap()
@@ -807,7 +807,7 @@ fn a_shrinking_ea_chunked_overwrite_keeps_its_header_fixed() {
     }
     assert_eq!(
         test_util_hdf5::storage::root_object_address(
-            &hdf5_pure::File::open(&path).unwrap(),
+            &File::open(&path).unwrap(),
             &std::fs::read(&path).unwrap(),
             "d",
         ),

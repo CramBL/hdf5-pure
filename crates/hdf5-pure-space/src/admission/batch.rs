@@ -73,7 +73,7 @@ mod tests {
         }
         let ordered = OrderedReturns::new(entries).unwrap();
         assert_eq!(
-            ordered.into_iter().collect::<alloc::vec::Vec<_>>(),
+            ordered.into_iter().collect::<vec::Vec<_>>(),
             [(first, 1), (second, 2)]
         );
     }

@@ -1,7 +1,6 @@
 //! Bounded retention of parsed discovery headers for consumption during planning.
 
 use alloc::vec::Vec;
-use core::mem;
 
 use hdf5_pure_metadata::__private::ObjectId;
 
@@ -52,13 +51,13 @@ impl HeaderCache {
             let growth = entries
                 .capacity()
                 .max(INITIAL_ENTRIES)
-                .min(spare / mem::size_of::<Entry>());
+                .min(spare / size_of::<Entry>());
             if growth == 0 {
                 return;
             }
             let previous = entries.capacity();
             entries.reserve_exact(growth);
-            *bytes += (entries.capacity() - previous) * mem::size_of::<Entry>();
+            *bytes += (entries.capacity() - previous) * size_of::<Entry>();
         }
         *bytes += payload;
         *remaining += 1;
@@ -141,7 +140,6 @@ const INITIAL_ENTRIES: usize = 16;
 #[cfg(test)]
 #[cfg(all(feature = "std", any(target_arch = "x86_64", target_arch = "aarch64")))]
 mod tests {
-    use core::mem;
 
     use hdf5_pure_core::AttrValue;
     use hdf5_pure_core::PhysicalAddress;
@@ -191,7 +189,7 @@ mod tests {
         let budget = if entries == 0 {
             0
         } else {
-            payload * retained.max(1) + entries * mem::size_of::<Entry>() - shortfall
+            payload * retained.max(1) + entries * size_of::<Entry>() - shortfall
         };
         let (control, positive) =
             allocation::measure(control_region, || core::hint::black_box(vec![0_u8; 1024]));

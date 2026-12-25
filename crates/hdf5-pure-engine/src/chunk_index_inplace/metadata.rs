@@ -1,7 +1,5 @@
 //! Verifies Extensible Array metadata and allocation extents before append publication.
 
-use core::mem;
-
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::BaseAddress;
@@ -296,7 +294,7 @@ fn compare_checksum(expected: u32, computed: u32) -> Result<(), Error> {
 
 const INDEX_READ_BYTES: usize = 8192;
 // Section `subsec_fmt4_appendixc_extarr`, version 4.0, defines the checksum width.
-const CHECKSUM_BYTES: usize = mem::size_of::<u32>();
+const CHECKSUM_BYTES: usize = size_of::<u32>();
 // The header fields use at most eight-byte addresses and lengths, as section
 // `subsec_fmt4_appendixc_extarr`, version 4.0, defines them.
 const MAX_HEADER_BYTES: usize = 12 + 6 * 8 + 8 + CHECKSUM_BYTES;

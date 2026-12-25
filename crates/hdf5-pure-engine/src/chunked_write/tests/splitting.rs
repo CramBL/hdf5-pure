@@ -400,7 +400,7 @@ fn split_2d_chunks() {
 #[test]
 fn compressed_chunk_set_preserves_compact_size() {
     #[cfg(target_pointer_width = "64")]
-    assert_eq!(core::mem::size_of::<CompressedChunkSet>(), 120);
+    assert_eq!(size_of::<CompressedChunkSet>(), 120);
 }
 
 #[test]

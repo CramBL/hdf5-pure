@@ -23,7 +23,7 @@ pub enum Error {
         required: usize,
     },
     /// Reports malformed Deflate or Shuffle input, or a filter operation that failed.
-    FilterError(alloc::string::String),
+    FilterError(String),
     /// Reports a Fletcher32 checksum that differs from the stored checksum.
     Fletcher32Mismatch {
         /// Checksum stored after the payload.
@@ -48,7 +48,7 @@ pub enum Error {
     /// Reports a pipeline whose filter count exceeds the mask's 32 positions.
     Pipeline(FormatError),
     /// Reports invalid scale-offset parameters or input bytes.
-    ScaleOffset(alloc::string::String),
+    ScaleOffset(String),
     /// Reports a scale-offset element count that exceeds the platform's index width.
     ScaleOffsetValueTooLargeForPlatform {
         /// Element count read from the filter parameters.
@@ -73,7 +73,7 @@ pub enum Error {
     },
     /// Reports a ZFP configuration the codec cannot encode.
     #[cfg(feature = "zfp")]
-    UnsupportedZfp(alloc::string::String),
+    UnsupportedZfp(String),
     /// Reports a dimension that does not fit the platform's index width.
     #[cfg(feature = "zfp")]
     ValueTooLargeForPlatform {
@@ -87,7 +87,7 @@ pub enum Error {
     ZfpConfiguration(FormatError),
     /// Reports invalid ZFP parameters or input bytes.
     #[cfg(feature = "zfp")]
-    ZfpFilter(alloc::string::String),
+    ZfpFilter(String),
     /// Reports a float block whose header exceeds the fixed-rate bit budget.
     #[cfg(feature = "zfp")]
     ZfpHeaderTooLarge {

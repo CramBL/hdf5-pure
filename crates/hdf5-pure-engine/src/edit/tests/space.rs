@@ -90,7 +90,7 @@ use crate::writer::FileBuilder;
 #[test]
 fn strict_persisted_recovery_retains_complete_metadata_allocations() {
     let path = test_util::temp::temp_path("manager-capacity.h5");
-    test_util_hdf5::file_space::write_persisted_interior_hole(&path);
+    file_space::write_persisted_interior_hole(&path);
     let file = crate::File::open(&path).unwrap();
     let report = file.persisted_free_sections().unwrap().unwrap();
     let address = report.managers()[0].address();
@@ -165,7 +165,7 @@ fn strict_persisted_recovery_retains_complete_metadata_allocations() {
 #[test]
 fn strict_persisted_failure_precedes_image_construction() {
     let path = test_util::temp::temp_path("manager-failure.h5");
-    test_util_hdf5::file_space::write_persisted_interior_hole(&path);
+    file_space::write_persisted_interior_hole(&path);
     let mut bytes = std::fs::read(&path).unwrap();
     let at = test_util::bytes::find_signature(&bytes, test_util::free_space::SIGNATURE).unwrap();
     let length = usize::try_from(format::free_space_manager_header_len(
@@ -210,9 +210,7 @@ fn strict_persisted_failure_precedes_image_construction() {
             None
         )
     );
-    let Error::Format(hdf5_pure_core::FormatError::ChecksumMismatch { expected, computed }) =
-        *source
-    else {
+    let Error::Format(FormatError::ChecksumMismatch { expected, computed }) = *source else {
         panic!("{source:?}");
     };
     assert_eq!((expected, computed), (checksum ^ 1, checksum));
@@ -339,7 +337,7 @@ fn deleting_a_dense_attribute_owner_reclaims_its_heap_as_metadata(
     let path = dir.path().join("dense_attribute_reclaim.h5");
     write_dense_attribute_owner(&path, huge_attrs, FileSpaceStrategy::Page);
     assert_eq!(
-        test_util::fractal_heap::huge_object_count(&std::fs::read(&path).unwrap()),
+        fractal_heap::huge_object_count(&std::fs::read(&path).unwrap()),
         u64::try_from(huge_attrs).unwrap()
     );
     prepend_userblock(&path, userblock);
@@ -367,7 +365,7 @@ fn deleting_a_dense_attribute_owner_reclaims_its_heap_as_metadata(
 
         session.assert_ownership_covers_storage(&storage, false);
 
-        let chunks = crate::edit::object_header::read_header_chunks(
+        let chunks = edit::object_header::read_header_chunks(
             &session.image(),
             PhysicalAddress::new(addr),
             session.address_map(),
@@ -531,7 +529,7 @@ fn reclamation_retains_storage_after_heap_validation_fails(#[case] damage: HeapD
     } = write_rejected_heap_owner(&path, &object, damage);
 
     let mut session = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
-    let chunks = crate::edit::object_header::read_header_chunks(
+    let chunks = edit::object_header::read_header_chunks(
         &session.image(),
         header_spans[0].start(),
         session.address_map(),
@@ -628,7 +626,7 @@ fn deleting_the_owner_of_a_filtered_attribute_heap_reclaims_its_storage(
             "the filtered heap allocation ({addr}, {len}) is in {storage:?}"
         );
     }
-    let chunks = crate::edit::object_header::read_header_chunks(
+    let chunks = edit::object_header::read_header_chunks(
         &session.image(),
         PhysicalAddress::new(addr),
         session.address_map(),
@@ -847,7 +845,7 @@ fn deleting_a_compact_group_with_symbolic_links_reclaims_its_hard_linked_subtree
         .address_map()
         .to_physical(session.superblock().root_group_address())
         .unwrap();
-    let mut planned = crate::edit::commit::fixed_edits::deletions::plan_deleted_subtrees(
+    let mut planned = edit::commit::fixed_edits::deletions::plan_deleted_subtrees(
         &session,
         root_addr,
         &[PhysicalAddress::new(group)],
@@ -1275,7 +1273,7 @@ fn padding_a_tail_page_of_unknown_type_records_nothing() {
     const PAGE: u64 = 4096;
     let dir = tempfile::tempdir().unwrap();
 
-    let build = |path: &std::path::Path| {
+    let build = |path: &Path| {
         let mut b = FileBuilder::new();
         b.create_dataset("d")
             .with_data::<i32>(&(0..1000).collect::<Vec<i32>>())
@@ -1337,7 +1335,7 @@ fn a_generic_large_section_is_only_reusable_as_whole_pages(
     let path = test_util::temp::temp_path("generic_large.h5");
     std::fs::write(&path, test_util::generic_large::generic_large()).unwrap();
     assert_eq!(
-        crate::edit::test_util::assert_generic_large_sections(&path, policy),
+        edit::test_util::assert_generic_large_sections(&path, policy),
         [(5_694, 450)]
     );
 }
@@ -1347,11 +1345,7 @@ fn a_paged_allocation_only_crosses_page_types_over_whole_free_pages() {
     use crate::writer::FileBuilder;
 
     const PAGE: u64 = 4096;
-    fn session(
-        path: &std::path::Path,
-        meta: Option<(u64, u64)>,
-        raw: Option<(u64, u64)>,
-    ) -> WriteEngine {
+    fn session(path: &Path, meta: Option<(u64, u64)>, raw: Option<(u64, u64)>) -> WriteEngine {
         let mut b = FileBuilder::new();
         b.create_dataset("d")
             .with_data::<i32>(&(0..4000).collect::<Vec<i32>>())
@@ -1537,7 +1531,7 @@ fn flat_tail_reservation_reduces_a_section_to_a_storable_size() {
     const EXTENSION_LEN: u64 = 100;
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("flat_tail_narrow_lengths.h5");
-    let mut builder = crate::writer::FileBuilder::new();
+    let mut builder = FileBuilder::new();
     builder
         .create_dataset("values")
         .with_data::<i32>(&vec![0; 16_384])
@@ -2048,7 +2042,7 @@ fn a_commit_after_an_append_preserves_published_raw_page_tails() {
     const END: i32 = 1900;
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("paged_interleave.h5");
-    let mut b = crate::writer::FileBuilder::new();
+    let mut b = FileBuilder::new();
     b.with_file_space_settings(
         FileSpaceSettings::page()
             .with_persistence(true)
@@ -2130,7 +2124,7 @@ fn inplace_appends_keep_new_index_allocations_in_metadata_pages() {
     const PAGE: u64 = 4096;
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("paged_raw.h5");
-    let mut b = crate::writer::FileBuilder::new();
+    let mut b = FileBuilder::new();
     b.with_file_space_settings(
         FileSpaceSettings::page()
             .with_persistence(true)
@@ -2728,8 +2722,7 @@ fn write_rejected_heap_owner(
 /// [format specification, version 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_infra_fractalheap
-const DIRECT_BLOCK_HEAP_ADDRESS_AT: usize =
-    test_util::fractal_heap::DIRECT_BLOCK_SIGNATURE.len() + 1;
+const DIRECT_BLOCK_HEAP_ADDRESS_AT: usize = fractal_heap::DIRECT_BLOCK_SIGNATURE.len() + 1;
 
 /// Adds a deflate pipeline and moves the root direct block after the expanded heap header.
 ///

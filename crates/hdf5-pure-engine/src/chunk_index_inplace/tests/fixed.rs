@@ -211,7 +211,7 @@ fn fixed_array_interruptions_preserve_visible_values_and_retirement(
     let widths = FormatWidths { offsets, lengths };
     let (bytes, initial, end) = match source {
         FixedSource::Allocated => (
-            super::finite_interruptions::allocated(widths, 12, filtered),
+            finite_interruptions::allocated(widths, 12, filtered),
             &[0][..],
             9,
         ),
@@ -219,7 +219,7 @@ fn fixed_array_interruptions_preserve_visible_values_and_retirement(
         FixedSource::HeaderOnly => (fixture(widths, filtered, source).data, &[][..], 21),
         FixedSource::SparsePages => (fixture(widths, filtered, source).data, &[0, 0, 0][..], 21),
     };
-    super::finite_interruptions::check(&bytes, widths, crate::ChunkIndex::FixedArray, initial, end);
+    finite_interruptions::check(&bytes, widths, crate::ChunkIndex::FixedArray, initial, end);
 }
 
 #[rstest]
@@ -905,7 +905,7 @@ fn fixed_array_plans_reject_changed_source_fields(#[case] stale: Stale) {
                 .unwrap();
             let start = message.data_off.to_usize().unwrap() + test_util::dataspace::V2_HEADER_LEN;
             store.data[start..start + 8].copy_from_slice(&2_u64.to_le_bytes());
-            test_util::checksum::restamp(
+            checksum::restamp(
                 &mut store.data,
                 message.chunk_start.to_usize().unwrap(),
                 (message.chunk_msg_end - message.chunk_start + EA_CHECKSUM_SIZE)
@@ -937,7 +937,7 @@ fn fixed_array_plans_reject_changed_source_fields(#[case] stale: Stale) {
                 .to_usize()
                 .unwrap();
             store.data[start..start + 8].copy_from_slice(&32_u64.to_le_bytes());
-            test_util::checksum::restamp(
+            checksum::restamp(
                 &mut store.data,
                 block.range().start().get().to_usize().unwrap(),
                 block.range().length().to_usize().unwrap(),
@@ -957,7 +957,7 @@ fn fixed_array_plans_reject_changed_source_fields(#[case] stale: Stale) {
             let (range, mask) = block.page_bitmap_byte(0).unwrap().unwrap();
             store.data[range.start().get().to_usize().unwrap()] |= mask.get();
             let prefix = block.parse_range().unwrap();
-            test_util::checksum::restamp(
+            checksum::restamp(
                 &mut store.data,
                 prefix.start().get().to_usize().unwrap(),
                 prefix.length().to_usize().unwrap(),
@@ -986,7 +986,7 @@ fn fixed_array_filtered_lengths_fail_before_allocating_payloads() {
         .create_dataset("d")
         .with_raw_data(
             Datatype::Opaque(hdf5_pure_core::OpaqueType::untagged(
-                const { core::num::NonZeroU32::new(20_000).unwrap() },
+                const { NonZeroU32::new(20_000).unwrap() },
             )),
             bytes[..20_000].to_vec(),
             1,

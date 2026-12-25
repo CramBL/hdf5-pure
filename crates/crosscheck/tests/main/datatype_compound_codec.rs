@@ -214,7 +214,7 @@ impl Shape {
             ),
             Self::Sequence => (
                 u32::try_from(placement.size()).unwrap()
-                    - u32::try_from(core::mem::size_of::<h5t::hvl_t>()).unwrap()
+                    - u32::try_from(size_of::<h5t::hvl_t>()).unwrap()
                     + 8
                     + u32::from(width.get()),
                 Datatype::VariableLength(VariableLengthType::sequence(Datatype::FloatingPoint(

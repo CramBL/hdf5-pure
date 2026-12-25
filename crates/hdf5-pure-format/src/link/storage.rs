@@ -713,7 +713,7 @@ impl OwnedLinkTarget {
 }
 
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::size_of::<OwnedLinkTarget>() == 16);
+const _: () = assert!(size_of::<OwnedLinkTarget>() == 16);
 
 /// The undecoded target bytes of an [`OwnedLinkTarget::Indirect`] link.
 #[derive(Clone, Debug, Eq, PartialEq)]

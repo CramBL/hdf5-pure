@@ -1,6 +1,5 @@
 //! Checked byte intervals with endpoints in one address coordinate system.
 
-use core::mem;
 use core::num::NonZeroU64;
 
 use crate::address::Address;
@@ -261,12 +260,12 @@ impl<A: Address> NonEmptyRange<A> {
 const _: () = {
     use crate::address::{PhysicalAddress, RelativeAddress};
 
-    assert!(mem::size_of::<AddressRange<RelativeAddress>>() == 16);
-    assert!(mem::size_of::<AddressRange<PhysicalAddress>>() == 16);
-    assert!(mem::size_of::<NonEmptyRange<RelativeAddress>>() == 16);
-    assert!(mem::size_of::<NonEmptyRange<PhysicalAddress>>() == 16);
-    assert!(mem::size_of::<Option<NonEmptyRange<RelativeAddress>>>() == 16);
-    assert!(mem::size_of::<Option<NonEmptyRange<PhysicalAddress>>>() == 16);
+    assert!(size_of::<AddressRange<RelativeAddress>>() == 16);
+    assert!(size_of::<AddressRange<PhysicalAddress>>() == 16);
+    assert!(size_of::<NonEmptyRange<RelativeAddress>>() == 16);
+    assert!(size_of::<NonEmptyRange<PhysicalAddress>>() == 16);
+    assert!(size_of::<Option<NonEmptyRange<RelativeAddress>>>() == 16);
+    assert!(size_of::<Option<NonEmptyRange<PhysicalAddress>>>() == 16);
 };
 
 #[cfg(test)]

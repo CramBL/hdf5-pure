@@ -3416,7 +3416,7 @@ enum ManagerBlock {
 
 /// Returns the range of the file at `path` that `block` takes, of the manager libhdf5 wrote at
 /// 8-byte widths for the 1600 bytes of the deleted dataset.
-fn deleted_dataset_manager_block(path: &std::path::Path, block: ManagerBlock) -> Range<usize> {
+fn deleted_dataset_manager_block(path: &Path, block: ManagerBlock) -> Range<usize> {
     let manager_addrs = File::open(path)
         .unwrap()
         .file_space_info()
@@ -3455,7 +3455,7 @@ fn deleted_dataset_manager_block(path: &std::path::Path, block: ManagerBlock) ->
 }
 
 /// Returns the free regions an editable open of the file at `path` seeds its session with.
-fn reusable_free_space(path: &std::path::Path) -> Vec<(u64, u64)> {
+fn reusable_free_space(path: &Path) -> Vec<(u64, u64)> {
     File::open_rw(path)
         .unwrap()
         .reusable_free_sections()
@@ -3482,7 +3482,7 @@ enum Driver {
 /// at the widths `sizeof_addr` and `sizeof_size` and after a userblock of `userblock` bytes, and
 /// returns the file offset of the 1600 bytes the deleted dataset `b` held.
 fn write_c_persisted_with_a_hole(
-    path: &std::path::Path,
+    path: &Path,
     driver: Driver,
     sizeof_addr: Sizeof,
     sizeof_size: Sizeof,
@@ -3533,7 +3533,7 @@ fn we_read_c_library_strategy() {
     // Each case: a C-written strategy and what hdf5-pure should report. The C
     // library only writes a File Space Info message for non-default settings, so
     // these all differ from the default (FSM_AGGR, non-persistent).
-    let write_c = |path: &std::path::Path, strategy: CStrategy| {
+    let write_c = |path: &Path, strategy: CStrategy| {
         let file = libhdf5::FileBuilder::new()
             .with_fapl(|fapl| fapl.libver_v110())
             .with_fcpl(move |fcpl| fcpl.file_space_strategy(strategy))
@@ -4993,7 +4993,7 @@ fn c_library_reads_our_paged_file_after_group_churn() {
     {
         let file = File::open_rw_with_options(
             &path,
-            FileAccessProperties::new().with_sync_policy(hdf5_pure::SyncPolicy::OnClose),
+            FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
         )
         .unwrap();
         for cycle in 0..20 {
@@ -5271,7 +5271,7 @@ fn c_library_reads_our_file_after_an_append_reused_free_space(#[case] paged: boo
 
         let after_second = std::fs::metadata(&path).unwrap().len();
         // The file growth must be less than half the payload's byte length.
-        let payload_bytes = core::mem::size_of_val(&payload[..]) as u64;
+        let payload_bytes = size_of_val(&payload[..]) as u64;
         assert!(
             after_second < after_first + payload_bytes / 2,
             "{label}: the second append should have reused the hole (was \
@@ -5664,7 +5664,7 @@ fn a_persisting_edit_that_tracks_no_free_space_records_the_end_of_allocation_for
         ),
         (
             Some(hdf5_pure::DecodedRelativeAddress::Defined(
-                hdf5_pure::RelativeAddress::new(len)
+                RelativeAddress::new(len)
             )),
             len,
             vec![hdf5_pure::DecodedRelativeAddress::Undefined; NUM_FILE_FSM_MANAGERS],
@@ -6027,7 +6027,7 @@ fn a_paged_persisting_edit_that_tracks_no_free_space_records_the_end_of_allocati
         ),
         (
             Some(hdf5_pure::DecodedRelativeAddress::Defined(
-                hdf5_pure::RelativeAddress::new(len)
+                RelativeAddress::new(len)
             )),
             len,
             vec![hdf5_pure::DecodedRelativeAddress::Undefined; NUM_FILE_FSM_MANAGERS],
@@ -6268,8 +6268,7 @@ fn fsm_aggr(persist: bool, threshold: u64) -> CStrategy {
 
 /// The offset of the "Address of Serialized Section List" field in a manager header with 8-byte
 /// addresses and lengths.
-const SECTION_LIST_ADDR_AT: usize =
-    test_util::free_space::SIGNATURE.len() + 1 + 1 + 4 * 8 + 4 * 2 + 8;
+const SECTION_LIST_ADDR_AT: usize = free_space::SIGNATURE.len() + 1 + 1 + 4 * 8 + 4 * 2 + 8;
 /// The offset of the "Size of Serialized Section List Used" field in a manager header with 8-byte
 /// addresses and lengths.
 const SECTION_LIST_USED_AT: usize = SECTION_LIST_ADDR_AT + 8;
@@ -6277,7 +6276,7 @@ const SECTION_LIST_USED_AT: usize = SECTION_LIST_ADDR_AT + 8;
 /// 8-byte addresses and lengths.
 const SECTION_LIST_ALLOCATED_AT: usize = SECTION_LIST_USED_AT + 8;
 /// The offset of the "Free-space Manager Header Address" field in a section list.
-const SECTION_LIST_HEADER_ADDR_AT: usize = test_util::free_space::SECTIONS_SIGNATURE.len() + 1;
+const SECTION_LIST_HEADER_ADDR_AT: usize = free_space::SECTIONS_SIGNATURE.len() + 1;
 
 const DELETED_LEN: u64 = file_space::STRATEGY_DELETED_LEN;
 const THRESHOLD_ELEMENTS: usize = 1024;

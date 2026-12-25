@@ -361,7 +361,7 @@ fn malformed_authoritative_managers_reject_allocation_before_mutation(
                 }
                 _ => at + header_length,
             };
-            let checksum_length = core::mem::size_of::<u32>();
+            let checksum_length = size_of::<u32>();
             let original =
                 u32::from_le_bytes(bytes[end - checksum_length..end].try_into().unwrap());
             bytes[end - 1] ^= 1;
@@ -415,7 +415,7 @@ fn malformed_authoritative_managers_reject_allocation_before_mutation(
             assert!(u64::try_from(list.len()).unwrap() < capacity - 16);
             assert!(list_address + capacity <= hole.1);
             let length_width = usize::from(context.widths().lengths.get());
-            let allocated_at = encoded_header.len() - core::mem::size_of::<u32>() - length_width;
+            let allocated_at = encoded_header.len() - size_of::<u32>() - length_width;
             encoded_header[allocated_at..allocated_at + length_width]
                 .copy_from_slice(&capacity.to_le_bytes()[..length_width]);
             let encoded_length = encoded_header.len();

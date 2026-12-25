@@ -1293,7 +1293,7 @@ impl FileWriter {
     pub fn set_root_attr_committed(&mut self, name: &str, value: AttrValue, path: &str) {
         self.root_attrs.insert(
             name.to_string(),
-            crate::type_builders::committed_attr_spec(value, path),
+            type_builders::committed_attr_spec(value, path),
         );
     }
 
@@ -2560,15 +2560,13 @@ impl FileWriter {
                     continue;
                 }
                 d.storage.resolve_object_references(|target| match target {
-                    crate::type_builders::ObjectRefTarget::Path(path) => {
+                    type_builders::ObjectRefTarget::Path(path) => {
                         Ok(path_map.get(path).copied().unwrap_or(UNDEF_ADDRESS))
                     }
-                    crate::type_builders::ObjectRefTarget::Raw(addr) => Ok(*addr),
-                    crate::type_builders::ObjectRefTarget::SourceIndex(_) => {
-                        Err(FormatError::Internal(
-                            "a source object index reaches a whole-file reference writer".into(),
-                        ))
-                    }
+                    type_builders::ObjectRefTarget::Raw(addr) => Ok(*addr),
+                    type_builders::ObjectRefTarget::SourceIndex(_) => Err(FormatError::Internal(
+                        "a source object index reaches a whole-file reference writer".into(),
+                    )),
                 })?;
                 #[cfg(feature = "provenance")]
                 if d.storage.elements_resolved()

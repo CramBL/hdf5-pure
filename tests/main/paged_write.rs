@@ -205,7 +205,7 @@ fn paged_metadata_only() {
     let f = File::open(&path).unwrap();
     let info = f.file_space_info().unwrap().unwrap();
     assert!(info.persist());
-    let Some(hdf5_pure::DecodedRelativeAddress::Defined(eoa)) = info.eoa_pre_fsm() else {
+    let Some(DecodedRelativeAddress::Defined(eoa)) = info.eoa_pre_fsm() else {
         panic!("expected Defined eoa_pre_fsm");
     };
     assert_eq!(eoa.get() % PAGE, 0);
@@ -227,7 +227,7 @@ fn paged_chunked_roundtrip() {
     let f = File::open(&path).unwrap();
     let info = f.file_space_info().unwrap().unwrap();
     assert!(info.persist());
-    let Some(hdf5_pure::DecodedRelativeAddress::Defined(eoa)) = info.eoa_pre_fsm() else {
+    let Some(DecodedRelativeAddress::Defined(eoa)) = info.eoa_pre_fsm() else {
         panic!("expected Defined eoa_pre_fsm");
     };
     assert_eq!(eoa.get() % PAGE, 0);
@@ -259,7 +259,7 @@ fn paged_exact_page_multiple_large_block() {
     // No large fragment: the generic-large manager (slot 6) is undefined.
     assert_eq!(
         f.file_space_info().unwrap().unwrap().manager_addrs()[6],
-        hdf5_pure::DecodedRelativeAddress::Undefined
+        DecodedRelativeAddress::Undefined
     );
 }
 

@@ -878,7 +878,7 @@ mod tests {
             .with_chunks(&[4])
             .with_maxshape(&[MaxExtent::unlimited()]);
         builder.write(&path).unwrap();
-        let before = std::fs::read(&path).unwrap();
+        let before = fs::read(&path).unwrap();
         let file =
             File::open_rw_with_options(&path, FileAccessProperties::new().with_sync_policy(policy))
                 .unwrap();
@@ -927,7 +927,7 @@ mod tests {
         assert_uncertain(file.clone().close().unwrap_err());
         drop(file);
         assert!(disk_log::take().is_empty());
-        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert_eq!(fs::read(&path).unwrap(), before);
     }
 
     fn fail_other_append(file: &File) {

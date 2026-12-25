@@ -234,5 +234,4 @@ pub fn write_persisting_unlimited_i32(path: &Path, len: i32, chunk: u64, thresho
 pub const STRATEGY_DELETED_ELEMENTS: usize = 400;
 
 /// Byte length of the middle dataset in the strategy-reuse fixture.
-pub const STRATEGY_DELETED_LEN: u64 =
-    (STRATEGY_DELETED_ELEMENTS * core::mem::size_of::<i32>()) as u64;
+pub const STRATEGY_DELETED_LEN: u64 = (STRATEGY_DELETED_ELEMENTS * size_of::<i32>()) as u64;

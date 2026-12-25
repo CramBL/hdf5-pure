@@ -167,12 +167,7 @@ fn fill_committed_fixture(file: &libhdf5::File, fixture: Fixture) {
 /// Create a one-element i32 attribute on `owner`. `committed` names the
 /// committed type when the attribute is to reference one. `None` uses a fresh
 /// transient copy, whose encoding the C library stores inline in the message.
-fn write_attr(
-    owner: &libhdf5::Location,
-    name: &str,
-    committed: Option<&libhdf5::Datatype>,
-    value: i32,
-) {
+fn write_attr(owner: &Location, name: &str, committed: Option<&libhdf5::Datatype>, value: i32) {
     let builder = match committed {
         // ASCII, because the wrapper's attribute builder defaults to UTF-8.
         // `H5A__set_version` in `H5Aint.c` of HDF5 2.2.0 encodes version 3
@@ -418,7 +413,7 @@ fn a_cross_file_copy_refuses_a_committed_attribute() {
     let src_path = dir.path().join("committed.h5");
     let dst_path = dir.path().join("dest.h5");
     write_committed_fixture(&src_path, EVERYTHING);
-    hdf5_pure::FileBuilder::new().write(&dst_path).unwrap();
+    FileBuilder::new().write(&dst_path).unwrap();
 
     let source = File::open(&src_path).unwrap();
     let dest = File::open_rw(&dst_path).unwrap();
@@ -512,7 +507,7 @@ fn dataset_type_is_committed(file: &libhdf5::File, path: &str) -> bool {
 /// attribute message rather than in a header message record — a separate encoding
 /// with a separate flag.
 fn attr_type_is_committed(file: &libhdf5::File, owner: &str, attr: &str) -> bool {
-    let owner: libhdf5::Location = if owner.is_empty() {
+    let owner: Location = if owner.is_empty() {
         (*file.group("/").expect("open root group")).clone()
     } else {
         (**file.dataset(owner).expect("open attribute owner")).clone()
@@ -749,7 +744,7 @@ fn a_committed_string_attribute_stays_committed_across_a_repack(#[case] write: f
 fn a_committed_char_sequence_attribute_on_a_dataset_stays_committed_across_a_repack() {
     let dir = tempfile::tempdir().unwrap();
     let (src, dst) = (dir.path().join("src.h5"), dir.path().join("dst.h5"));
-    let mut builder = hdf5_pure::FileBuilder::new();
+    let mut builder = FileBuilder::new();
     let char_sequence = Datatype::VariableLength(VariableLengthType::sequence(Datatype::String(
         StringType::new(
             const { NonZeroU32::new(1).unwrap() },
@@ -813,7 +808,7 @@ fn write_c_committed_string_fixture(path: &Path) {
 /// Writes the attribute and the committed type of [`write_c_committed_string_fixture`] through
 /// this crate.
 fn write_pure_committed_string_fixture(path: &Path) {
-    let mut builder = hdf5_pure::FileBuilder::new();
+    let mut builder = FileBuilder::new();
     let strtype = Datatype::VariableLength(VariableLengthType::String(
         VariableLengthStringType::with_base_type(
             StringPadding::NullTerminate,
@@ -880,7 +875,7 @@ fn a_committed_datatype_this_crate_writes_reads_back_as_committed() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("written.h5");
 
-    let mut builder = hdf5_pure::FileBuilder::new();
+    let mut builder = FileBuilder::new();
     builder.commit_datatype("mytype", committed_i32());
     builder.set_attr_committed("root_attr", AttrValue::I32(ATTR_VALUE), "mytype");
     builder
@@ -995,7 +990,7 @@ fn the_reference_count_matches_what_the_c_library_writes() {
 
     // And a file built from scratch with the same shape.
     let written = dir.path().join("written.h5");
-    let mut builder = hdf5_pure::FileBuilder::new();
+    let mut builder = FileBuilder::new();
     builder.commit_datatype("mytype", committed_i32());
     builder.set_attr_committed("shared_attr", AttrValue::I32(ATTR_VALUE), "mytype");
     builder
@@ -1023,7 +1018,7 @@ fn the_reference_count_matches_what_the_c_library_writes() {
 /// as many of them, with nothing anywhere reporting a problem.
 #[test]
 fn a_dataset_naming_a_type_it_does_not_match_is_refused() {
-    let mut builder = hdf5_pure::FileBuilder::new();
+    let mut builder = FileBuilder::new();
     builder.commit_datatype("mytype", Datatype::f64());
     builder
         .create_dataset("typed")
@@ -1046,7 +1041,7 @@ fn a_dataset_naming_a_type_it_does_not_match_is_refused() {
 /// reference would name nothing.
 #[test]
 fn a_dataset_naming_a_type_the_file_does_not_commit_is_refused() {
-    let mut builder = hdf5_pure::FileBuilder::new();
+    let mut builder = FileBuilder::new();
     builder
         .create_dataset("typed")
         .with_data::<i32>(&DATASET_VALUES)
@@ -1149,7 +1144,7 @@ fn an_in_place_edit_refuses_a_committed_datatype(#[case] attribute: bool) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("edit.h5");
 
-    let mut builder = hdf5_pure::FileBuilder::new();
+    let mut builder = FileBuilder::new();
     builder.commit_datatype("mytype", committed_i32());
     builder
         .create_dataset("seed")
@@ -1227,7 +1222,7 @@ fn only_what_the_c_library_calls_a_named_datatype_is_accepted() {
             assert_eq!(root.named_datatype_references(name).unwrap(), 4);
         } else {
             assert!(
-                matches!(&got, Err(hdf5_pure::Error::NotANamedDatatype(p)) if p == name),
+                matches!(&got, Err(Error::NotANamedDatatype(p)) if p == name),
                 "{name} is {c_says:?} to the C library, and answered {got:?}"
             );
             let error = root.named_datatype_references(name).unwrap_err();
@@ -1549,7 +1544,7 @@ struct NestedRecord {
 #[cfg(target_endian = "little")]
 fn nested_record_type() -> Datatype {
     let inner = Datatype::Array(ArrayType::new(Datatype::i32(), vec![2]).unwrap());
-    CompoundTypeBuilder::with_size(const { core::num::NonZeroU32::new(20).unwrap() })
+    CompoundTypeBuilder::with_size(const { NonZeroU32::new(20).unwrap() })
         .field(
             "values",
             0,

@@ -384,7 +384,7 @@ pub fn write_variable_length_strings(dataset: &libhdf5::Dataset, values: &[&CStr
             assert_eq!(h5t::H5Tis_variable_str(datatype.id()), 1);
             assert_eq!(
                 h5t::H5Tget_size(datatype.id()),
-                core::mem::size_of::<*const core::ffi::c_char>()
+                size_of::<*const core::ffi::c_char>()
             );
             h5s::H5Sget_simple_extent_npoints(space.id())
         };

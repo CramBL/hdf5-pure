@@ -154,9 +154,9 @@ pub fn jenkins_lookup3(data: &[u8]) -> u32 {
 /// Returns [`FormatError::UnexpectedEof`](crate::FormatError::UnexpectedEof) if `block` is
 /// shorter than four bytes, or [`FormatError::ChecksumMismatch`](crate::FormatError::ChecksumMismatch)
 /// if the stored checksum differs from the computed one.
-pub(crate) fn verify_trailing(block: &[u8]) -> Result<(), crate::error::FormatError> {
+pub(crate) fn verify_trailing(block: &[u8]) -> Result<(), error::FormatError> {
     let Some((body, stored)) = block.split_last_chunk::<4>() else {
-        return Err(crate::error::FormatError::UnexpectedEof {
+        return Err(error::FormatError::UnexpectedEof {
             expected: 4,
             available: block.len(),
         });
@@ -164,7 +164,7 @@ pub(crate) fn verify_trailing(block: &[u8]) -> Result<(), crate::error::FormatEr
     let stored = u32::from_le_bytes(*stored);
     let computed = jenkins_lookup3(body);
     if computed != stored {
-        return Err(crate::error::FormatError::ChecksumMismatch {
+        return Err(error::FormatError::ChecksumMismatch {
             expected: stored,
             computed,
         });
@@ -182,14 +182,11 @@ pub(crate) fn verify_trailing(block: &[u8]) -> Result<(), crate::error::FormatEr
 /// Returns [`FormatError::UnexpectedEof`](crate::FormatError::UnexpectedEof) if the checksum
 /// field is incomplete, or [`FormatError::ChecksumMismatch`](crate::FormatError::ChecksumMismatch)
 /// if the stored checksum differs from the computed one.
-pub(crate) fn verify_zeroed(
-    block: &[u8],
-    checksum_at: usize,
-) -> Result<(), crate::error::FormatError> {
+pub(crate) fn verify_zeroed(block: &[u8], checksum_at: usize) -> Result<(), error::FormatError> {
     let stored = u32::from_le_bytes(*crate::bytes::array_at(block, checksum_at)?);
     let computed = hashlittle_zeroed::<true>(block, 0, checksum_at);
     if stored != computed {
-        return Err(crate::error::FormatError::ChecksumMismatch {
+        return Err(error::FormatError::ChecksumMismatch {
             expected: stored,
             computed,
         });
