@@ -18,8 +18,8 @@ use hdf5_pure_format::__private::{
     AccessMode, DatatypeMessage, DatatypeVersion, FormatWidths, OffsetWidth,
 };
 use libhdf5::Datatype as NativeDatatype;
+use libhdf5::datatype::ByteOrder;
 use libhdf5::file::LibraryVersion;
-use libhdf5::globals;
 use libhdf5::plist::file_create::{Sizeof, SizeofInfo};
 use libhdf5_sys::h5i::hid_t;
 use libhdf5_sys::h5t::{self, H5T_class_t};
@@ -160,25 +160,29 @@ enum Shape {
 
 impl Shape {
     fn native(self, placement: Placement, big_endian: bool) -> NativeDatatype {
-        libhdf5::sync::sync(|| {
-            let base = if big_endian {
-                *globals::H5T_IEEE_F64BE
+        let base = NativeDatatype::from_type::<f64>()
+            .unwrap()
+            .with_byte_order(if big_endian {
+                ByteOrder::BigEndian
             } else {
-                *globals::H5T_IEEE_F64LE
-            };
-            let child = match self {
-                #[cfg(feature = "__libhdf5-2")]
-                // SAFETY: The predefined floating parent is live and the call creates a new ID.
-                Self::Complex => owned(unsafe { h5t::H5Tcomplex_create(base) }),
-                // SAFETY: The predefined parent is live and the call creates a new ID.
-                Self::Sequence => owned(unsafe { h5t::H5Tvlen_create(base) }),
-            };
+                ByteOrder::LittleEndian
+            })
+            .unwrap();
+        let child = match self {
+            #[cfg(feature = "__libhdf5-2")]
+            Self::Complex => libhdf5::sync::sync(|| {
+                // SAFETY: The floating-point parent is live and the call creates a new ID.
+                owned(unsafe { h5t::H5Tcomplex_create(base.id()) })
+            }),
+            Self::Sequence => NativeDatatype::vlen(&base).unwrap(),
+        };
+        libhdf5::sync::sync(|| {
             // SAFETY: Compound is a defined class. Both fields fit within the element.
             let datatype =
                 owned(unsafe { h5t::H5Tcreate(H5T_class_t::H5T_COMPOUND, placement.size()) });
             assert_eq!(
                 // SAFETY: Both IDs and the terminated name are live. The eight-byte field fits.
-                unsafe { h5t::H5Tinsert(datatype.id(), c"first".as_ptr(), 0, base) },
+                unsafe { h5t::H5Tinsert(datatype.id(), c"first".as_ptr(), 0, base.id()) },
                 0,
             );
             assert_eq!(

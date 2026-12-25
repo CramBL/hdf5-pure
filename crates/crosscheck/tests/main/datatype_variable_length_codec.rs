@@ -11,11 +11,10 @@ use hdf5_pure_format::__private::{
     AccessMode, DatatypeMessage, DatatypeVersion, FormatWidths, OffsetWidth,
 };
 use libhdf5::Datatype as NativeDatatype;
+use libhdf5::datatype::{ByteOrder, StringPadding as NativeStringPadding};
 use libhdf5::file::LibraryVersion;
-use libhdf5::globals;
 use libhdf5::plist::file_create::{Sizeof, SizeofInfo};
-use libhdf5_sys::h5t;
-use libhdf5_sys::h5t::{H5T_cset_t, H5T_str_t};
+use libhdf5::types::TypeDescriptor;
 use rstest::rstest;
 use test_util_hdf5::{lock, storage};
 
@@ -130,57 +129,36 @@ enum Kind {
 
 impl Kind {
     fn native(self) -> NativeDatatype {
-        libhdf5::sync::sync(|| {
-            let source = match self {
-                Self::Ascii | Self::Utf8 => *globals::H5T_C_S1,
-                Self::Float => *globals::H5T_IEEE_F64BE,
-                Self::Integer | Self::Nested => *globals::H5T_STD_I16BE,
-                Self::Vax => *globals::H5T_VAX_F64,
-            };
-            let id = match self {
-                // SAFETY: The predefined string type is live and the copy returns a new ID.
-                Self::Ascii | Self::Utf8 => unsafe { h5t::H5Tcopy(source) },
-                // SAFETY: The predefined base is live and H5Tvlen_create returns a new ID.
-                Self::Float | Self::Integer | Self::Nested | Self::Vax => unsafe {
-                    h5t::H5Tvlen_create(source)
-                },
-            };
-            assert!(id >= 0);
-            // SAFETY: The creation call transfers a newly created datatype ID exactly once.
-            let datatype = unsafe { libhdf5::from_id::<NativeDatatype>(id) }.unwrap();
-            match self {
-                Self::Ascii | Self::Utf8 => {
-                    assert_eq!(
-                        // SAFETY: The owned string ID is live and H5T_VARIABLE selects a VL string.
-                        unsafe { h5t::H5Tset_size(datatype.id(), h5t::H5T_VARIABLE) },
-                        0,
-                    );
-                    if matches!(self, Self::Utf8) {
-                        assert_eq!(
-                            // SAFETY: The owned string ID is live and UTF-8 is a defined charset.
-                            unsafe { h5t::H5Tset_cset(datatype.id(), H5T_cset_t::H5T_CSET_UTF8) },
-                            0,
-                        );
-                        assert_eq!(
-                            // SAFETY: The owned string ID is live and space padding is defined.
-                            unsafe {
-                                h5t::H5Tset_strpad(datatype.id(), H5T_str_t::H5T_STR_SPACEPAD)
-                            },
-                            0,
-                        );
-                    }
-                    datatype
-                }
-                Self::Nested => {
-                    // SAFETY: The owned base is live and H5Tvlen_create returns a new ID.
-                    let id = unsafe { h5t::H5Tvlen_create(datatype.id()) };
-                    assert!(id >= 0);
-                    // SAFETY: The creation call transfers a newly created datatype ID once.
-                    unsafe { libhdf5::from_id::<NativeDatatype>(id) }.unwrap()
-                }
-                Self::Float | Self::Integer | Self::Vax => datatype,
+        match self {
+            Self::Ascii => NativeDatatype::from_descriptor(&TypeDescriptor::VarLenAscii).unwrap(),
+            Self::Utf8 => NativeDatatype::from_descriptor(&TypeDescriptor::VarLenUnicode)
+                .unwrap()
+                .with_string_padding(NativeStringPadding::SpacePadded)
+                .unwrap(),
+            Self::Float => {
+                let base = NativeDatatype::from_type::<f64>()
+                    .unwrap()
+                    .with_byte_order(ByteOrder::BigEndian)
+                    .unwrap();
+                NativeDatatype::vlen(&base).unwrap()
             }
-        })
+            Self::Integer => {
+                let base = NativeDatatype::from_type::<i16>()
+                    .unwrap()
+                    .with_byte_order(ByteOrder::BigEndian)
+                    .unwrap();
+                NativeDatatype::vlen(&base).unwrap()
+            }
+            Self::Nested => {
+                let base = NativeDatatype::from_type::<i16>()
+                    .unwrap()
+                    .with_byte_order(ByteOrder::BigEndian)
+                    .unwrap();
+                let inner = NativeDatatype::vlen(&base).unwrap();
+                NativeDatatype::vlen(&inner).unwrap()
+            }
+            Self::Vax => NativeDatatype::vlen(&NativeDatatype::vax_f64().unwrap()).unwrap(),
+        }
     }
 
     // `H5T__set_size` in `H5T.c`, HDF5 1.10.11 and 2.2.0, copies `H5T_NATIVE_UCHAR`

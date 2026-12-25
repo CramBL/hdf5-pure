@@ -12,8 +12,8 @@ use hdf5_pure_format::__private::{
     AccessMode, DatatypeMessage, DatatypeProperties, DatatypeVersion, FormatWidths, OffsetWidth,
 };
 use libhdf5::Datatype as NativeDatatype;
+use libhdf5::datatype::ByteOrder;
 use libhdf5::file::LibraryVersion;
-use libhdf5::globals;
 use libhdf5::plist::file_create::{Sizeof, SizeofInfo};
 use libhdf5_sys::h5i::hid_t;
 use libhdf5_sys::h5t;
@@ -32,10 +32,7 @@ fn datatype_array_complex_codecs_preserve_native_arrays(
     let mut semantic = Datatype::FloatingPoint(component(big_endian));
     let parent = if sequence {
         semantic = Datatype::VariableLength(VariableLengthType::sequence(semantic));
-        libhdf5::sync::sync(|| {
-            // SAFETY: The floating-point parent is live and the call returns a new ID.
-            owned(unsafe { h5t::H5Tvlen_create(parent.id()) })
-        })
+        NativeDatatype::vlen(&parent).unwrap()
     } else {
         parent
     };
@@ -200,10 +197,7 @@ impl ComplexParent {
         match self {
             Self::Big => native_float(true),
             Self::Little => native_float(false),
-            Self::Vax => libhdf5::sync::sync(|| {
-                // SAFETY: The predefined VAX datatype is live and the call returns a new ID.
-                owned(unsafe { h5t::H5Tcopy(*globals::H5T_VAX_F64) })
-            }),
+            Self::Vax => NativeDatatype::vax_f64().unwrap(),
         }
     }
 
@@ -230,15 +224,14 @@ impl ComplexParent {
 }
 
 fn native_float(big_endian: bool) -> NativeDatatype {
-    libhdf5::sync::sync(|| {
-        let source = if big_endian {
-            *globals::H5T_IEEE_F64BE
+    NativeDatatype::from_type::<f64>()
+        .unwrap()
+        .with_byte_order(if big_endian {
+            ByteOrder::BigEndian
         } else {
-            *globals::H5T_IEEE_F64LE
-        };
-        // SAFETY: The predefined floating-point ID is live and the copy returns a new ID.
-        owned(unsafe { h5t::H5Tcopy(source) })
-    })
+            ByteOrder::LittleEndian
+        })
+        .unwrap()
 }
 
 fn component(big_endian: bool) -> FloatingPointType {
