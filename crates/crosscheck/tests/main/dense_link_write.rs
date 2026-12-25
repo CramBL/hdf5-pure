@@ -455,7 +455,7 @@ enum LinkLookup {
     Payload,
 }
 
-fn ordered_btree_records(bytes: &[u8], node: BTreeV2Node) -> Vec<u8> {
+fn ordered_btree_records(bytes: &[u8], node: BTreeV2Node<'_>) -> Vec<u8> {
     let view = node
         .parse(&bytes[usize::try_from(node.address().get()).unwrap()..])
         .unwrap();
