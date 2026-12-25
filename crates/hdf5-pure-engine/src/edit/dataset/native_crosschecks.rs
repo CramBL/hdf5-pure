@@ -551,13 +551,11 @@ fn staged_variable_length_storage_is_native_readable_at_independent_widths(
         &dataset.dt,
         &DatatypeLocation::Inline,
         &dataset.ds,
-        data,
-        dataset.extent,
+        file_writer::contiguous_data_layout(LibVer::V110, data, dataset.extent, widths).unwrap(),
         &dataset.attrs,
         None,
         dataset.fill_time,
         dataset.fill.as_ref().map(PreparedFill::as_bytes),
-        LibVer::V110,
         file_writer::HeaderOptions::UNTRACKED_WITHOUT_OPTIONAL_FIELDS.with_widths(widths),
     )
     .unwrap();

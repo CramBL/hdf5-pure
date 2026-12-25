@@ -719,7 +719,7 @@ mod tests {
         let mut expanded = Vec::new();
         let graph = ObjectGraph::discover(UNLIMITED, object(edges[0].0), |id| {
             expanded.push(id.header_address().get());
-            expand(&edges, id)
+            Ok::<_, Infallible>(expand(&edges, id))
         })
         .unwrap();
         expanded.sort_unstable();
@@ -910,21 +910,18 @@ mod tests {
         edges: &[(u64, Vec<u64>)],
         budget: TraversalBudget,
     ) -> Result<ObjectGraph<ObjectId, String>, TraversalError<Infallible>> {
-        ObjectGraph::discover(budget, object(edges[0].0), |id| expand(edges, id))
+        ObjectGraph::discover(budget, object(edges[0].0), |id| Ok(expand(edges, id)))
     }
 
-    fn expand(
-        edges: &[(u64, Vec<u64>)],
-        id: ObjectId,
-    ) -> Result<Expansion<ObjectId, String>, Infallible> {
+    fn expand(edges: &[(u64, Vec<u64>)], id: ObjectId) -> Expansion<ObjectId, String> {
         let (_, targets) = edges
             .iter()
             .find(|(address, _)| *address == id.header_address().get())
             .unwrap();
-        Ok(Expansion {
+        Expansion {
             value: id,
             links: targets.iter().map(|&target| link(target)).collect(),
-        })
+        }
     }
 
     fn summary(object: &GraphObject<ObjectId, String>) -> (u64, Vec<usize>) {

@@ -170,7 +170,7 @@ impl Located {
                             &position,
                             usize::from(self.offset_width.get()),
                             self.creation.bit_geometry().block_offset_width(),
-                        )?;
+                        );
                         let address = file.read_addr_at(offset)?;
                         if !address.is_undefined(self.offset_width) {
                             found = Some(reference.data_block_framing(

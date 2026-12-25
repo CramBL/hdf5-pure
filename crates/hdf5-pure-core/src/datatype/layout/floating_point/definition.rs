@@ -135,6 +135,10 @@ impl FloatingPointType {
         self.layout
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each argument is one field of the floating-point datatype"
+    )]
     #[inline(always)]
     pub(super) fn from_parts(
         size: u32,

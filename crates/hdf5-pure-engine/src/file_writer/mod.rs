@@ -142,10 +142,6 @@ pub(crate) struct DatasetHeaderDraft<'ds, 'layout> {
 }
 
 impl<'ds, 'layout> DatasetHeaderDraft<'ds, 'layout> {
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "mirrors build_chunked_dataset_oh to prepare a single-build dataset object header"
-    )]
     pub(crate) fn new(
         dt: &Datatype,
         dt_location: &DatatypeLocation,
@@ -463,8 +459,7 @@ pub(crate) fn contiguous_layout_version(libver: LibVer) -> LayoutVersion {
     }
 }
 
-/// Builds a contiguous dataset's object header, whose data layout message stores
-/// `data_addr` and the `data_size` bytes there.
+/// Builds a contiguous dataset's object header with `layout`.
 ///
 /// # Errors
 ///
@@ -473,24 +468,14 @@ pub(crate) fn build_dataset_oh(
     dt: &Datatype,
     dt_location: &DatatypeLocation,
     ds: &Dataspace,
-    data_addr: RelativeAddress,
-    data_size: u64,
+    layout: write::DataLayout<'_>,
     attrs: &[AttributeMessage],
     attr_info: Option<&AttributeInfoMessage>,
     fill_time: FillTime,
     fill: Option<&[u8]>,
-    libver: LibVer,
     header: HeaderOptions<'_>,
 ) -> Result<Vec<u8>, FormatError> {
     let records = DatasetHeaderRecords::new(dt, dt_location, ds, fill_time, fill, header.widths)?;
-    let address = (data_addr != UNDEF_ADDRESS && !data_addr.is_undefined(header.widths.offsets))
-        .then_some(data_addr);
-    let layout = write::DataLayout::contiguous(
-        contiguous_layout_version(libver),
-        address,
-        data_size,
-        header.widths,
-    )?;
     let mut w = records.into_writer(header.prefix, layout, None)?;
     add_attributes(&mut w, attrs, attr_info, header)?;
     w.serialize_continuation_capable(header.widths)

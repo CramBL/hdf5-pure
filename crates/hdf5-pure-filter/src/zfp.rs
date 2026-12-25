@@ -1378,7 +1378,7 @@ fn encode_block_f32(w: &mut BitWriter, vals: &[f32; BLOCK_SIZE], maxbits: usize)
 }
 
 /// Decode a single block of 4 f32 values from the bit stream.
-fn decode_block_f32(r: &mut BitReader<'_>, maxbits: usize) -> Result<[f32; BLOCK_SIZE], Error> {
+fn decode_block_f32(r: &mut BitReader<'_>, maxbits: usize) -> [f32; BLOCK_SIZE] {
     // Read empty-block flag
     let nonempty = r.read_bit();
     if !nonempty {
@@ -1392,7 +1392,7 @@ fn decode_block_f32(r: &mut BitReader<'_>, maxbits: usize) -> Result<[f32; BLOCK
         if remaining > 64 {
             skip_bits(r, remaining - 64);
         }
-        return Ok([0.0f32; BLOCK_SIZE]);
+        return [0.0f32; BLOCK_SIZE];
     }
 
     // Read exponent — the stored value is `emax + 1` (see encode_block_f32).
@@ -1418,7 +1418,7 @@ fn decode_block_f32(r: &mut BitReader<'_>, maxbits: usize) -> Result<[f32; BLOCK
     inv_lift_i32(&mut icoeffs);
 
     // Inverse block-floating-point cast
-    Ok(inv_cast_f32(emax_biased, &icoeffs))
+    inv_cast_f32(emax_biased, &icoeffs)
 }
 
 fn encode_block_f64(w: &mut BitWriter, vals: &[f64; BLOCK_SIZE], maxbits: usize) {
@@ -1443,7 +1443,7 @@ fn encode_block_f64(w: &mut BitWriter, vals: &[f64; BLOCK_SIZE], maxbits: usize)
     pad_bits(w, maxbits.saturating_sub(used));
 }
 
-fn decode_block_f64(r: &mut BitReader<'_>, maxbits: usize) -> Result<[f64; BLOCK_SIZE], Error> {
+fn decode_block_f64(r: &mut BitReader<'_>, maxbits: usize) -> [f64; BLOCK_SIZE] {
     let nonempty = r.read_bit();
     if !nonempty {
         let remaining = maxbits.saturating_sub(1);
@@ -1455,7 +1455,7 @@ fn decode_block_f64(r: &mut BitReader<'_>, maxbits: usize) -> Result<[f64; BLOCK
         if remaining > 64 {
             skip_bits(r, remaining - 64);
         }
-        return Ok([0.0f64; BLOCK_SIZE]);
+        return [0.0f64; BLOCK_SIZE];
     }
     let emax_biased = r.read(EBITS_F64);
     let header_bits = 1 + EBITS_F64 as usize;
@@ -1468,7 +1468,7 @@ fn decode_block_f64(r: &mut BitReader<'_>, maxbits: usize) -> Result<[f64; BLOCK
         icoeffs[i] = uint2int_i64(ucoeffs[i]);
     }
     inv_lift_i64(&mut icoeffs);
-    Ok(inv_cast_f64(emax_biased, &icoeffs))
+    inv_cast_f64(emax_biased, &icoeffs)
 }
 
 /// Integer-path block encoder — no block-float header, coefficients are the
@@ -1488,7 +1488,7 @@ macro_rules! impl_int_block_codec {
             let used = w.position() - start;
             pad_bits(w, maxbits.saturating_sub(used));
         }
-        fn $dec(r: &mut BitReader<'_>, maxbits: usize) -> Result<[$int; BLOCK_SIZE], Error> {
+        fn $dec(r: &mut BitReader<'_>, maxbits: usize) -> [$int; BLOCK_SIZE] {
             let mut ucoeffs: [$uint; BLOCK_SIZE] = [0; BLOCK_SIZE];
             let bits_consumed = $dec_ints(r, maxbits, $intprec, &mut ucoeffs, BLOCK_SIZE);
             skip_bits(r, maxbits.saturating_sub(bits_consumed));
@@ -1497,7 +1497,7 @@ macro_rules! impl_int_block_codec {
                 icoeffs[i] = $to_int(ucoeffs[i]);
             }
             $inv_lift(&mut icoeffs);
-            Ok(icoeffs)
+            icoeffs
         }
     };
 }
@@ -1566,13 +1566,13 @@ macro_rules! impl_float_block_nd {
             pad_bits(w, maxbits.saturating_sub(used));
         }
 
-        fn $dec(r: &mut BitReader<'_>, maxbits: usize) -> Result<[$scalar; $bs], Error> {
+        fn $dec(r: &mut BitReader<'_>, maxbits: usize) -> [$scalar; $bs] {
             let nonempty = r.read_bit();
             if !nonempty {
                 let remaining = maxbits.saturating_sub(1);
                 // skip_bits handles > 64 bits
                 skip_bits(r, remaining);
-                return Ok([$zero; $bs]);
+                return [$zero; $bs];
             }
             let emax_biased = r.read($ebits);
             let header_bits = 1 + ($ebits as usize);
@@ -1587,7 +1587,7 @@ macro_rules! impl_float_block_nd {
             $inv_xform(&mut icoeffs);
             let mut out = [$zero; $bs];
             $inv_cast_slice(emax_biased, &icoeffs, &mut out);
-            Ok(out)
+            out
         }
     };
 }
@@ -1609,7 +1609,7 @@ macro_rules! impl_int_block_nd {
             let used = w.position() - start;
             pad_bits(w, maxbits.saturating_sub(used));
         }
-        fn $dec(r: &mut BitReader<'_>, maxbits: usize) -> Result<[$int; $bs], Error> {
+        fn $dec(r: &mut BitReader<'_>, maxbits: usize) -> [$int; $bs] {
             let mut ucoeffs: [$uint; $bs] = [0; $bs];
             let bits_consumed = $dec_ints(r, maxbits, $intprec, &mut ucoeffs, $bs);
             skip_bits(r, maxbits.saturating_sub(bits_consumed));
@@ -1618,7 +1618,7 @@ macro_rules! impl_int_block_nd {
                 icoeffs[$perm[i] as usize] = $uint2int(ucoeffs[i]);
             }
             $inv_xform(&mut icoeffs);
-            Ok(icoeffs)
+            icoeffs
         }
     };
 }
@@ -1992,7 +1992,7 @@ macro_rules! impl_codec {
                 let mut output = Vec::with_capacity(n * $esz);
                 let mut i = 0;
                 while i < n {
-                    let block = $dec1(&mut r, maxbits)?;
+                    let block = $dec1(&mut r, maxbits);
                     let c = (n - i).min(4);
                     for j in 0..c {
                         output.extend_from_slice(&block[j].to_le_bytes());
@@ -2055,7 +2055,7 @@ macro_rules! impl_codec {
                     for b0 in 0..nb0 {
                         let y0 = b1 * 4;
                         let x0 = b0 * 4;
-                        let block = $dec2(&mut r, maxbits)?;
+                        let block = $dec2(&mut r, maxbits);
                         let ry = (n1 - y0).min(4);
                         let rx = (n0 - x0).min(4);
                         for y in 0..ry {
@@ -2161,7 +2161,7 @@ macro_rules! impl_codec {
                             let z0 = b2 * 4;
                             let y0 = b1 * 4;
                             let x0 = b0 * 4;
-                            let block = $dec3(&mut r, maxbits)?;
+                            let block = $dec3(&mut r, maxbits);
                             let rz = (n2 - z0).min(4);
                             let ry = (n1 - y0).min(4);
                             let rx = (n0 - x0).min(4);
@@ -2339,7 +2339,7 @@ macro_rules! impl_codec {
                                 let z0 = b2 * 4;
                                 let y0 = b1 * 4;
                                 let x0 = b0 * 4;
-                                let block = $dec4(&mut r, maxbits)?;
+                                let block = $dec4(&mut r, maxbits);
                                 let rw = (n3 - w0).min(4);
                                 let rz = (n2 - z0).min(4);
                                 let ry = (n1 - y0).min(4);

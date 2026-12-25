@@ -477,10 +477,6 @@ fn visit_links<E: From<FormatError>>(
     )
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "shares the single-pass symbol-table reader across resident, source, and storage-collecting callers"
-)]
 fn visit_links_with_storage<E: From<FormatError>>(
     file: &(impl RangeReader + ?Sized),
     sym_table_msg: &SymbolTableMessage,

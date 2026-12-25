@@ -1854,10 +1854,6 @@ impl WriteEngine {
         }
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "locates any parent SNOD or superblock scratch-pad tail using Phase 0 caches"
-    )]
     fn plan_symbol_table_parent_scratch_pad_clear(
         &self,
         addr: PhysicalAddress,

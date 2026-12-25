@@ -210,48 +210,33 @@ fn builders_default_to_zero_padding_and_allow_replacing_properties() {
     DatatypeByteOrder::BigEndian,
     MantissaNormalization::LeadingOne,
     25,
-    3,
-    23,
-    17,
-    5,
-    3,
-    11,
+    (3, 23),
+    (17, 5),
+    (3, 11),
     15,
-    true,
-    true,
-    true
+    (true, true, true)
 )]
 #[case::vax(
     4,
     DatatypeByteOrder::Vax,
     MantissaNormalization::Unnormalized,
     31,
-    0,
-    32,
-    23,
-    8,
-    0,
-    23,
+    (0, 32),
+    (23, 8),
+    (0, 23),
     127,
-    true,
-    false,
-    true
+    (true, false, true)
 )]
 fn floating_point_builder_preserves_named_properties(
     #[case] size: u32,
     #[case] byte_order: DatatypeByteOrder,
     #[case] mantissa_normalization: MantissaNormalization,
     #[case] sign_location: u8,
-    #[case] bit_offset: u16,
-    #[case] bit_precision: u16,
-    #[case] exponent_location: u8,
-    #[case] exponent_size: u8,
-    #[case] mantissa_location: u8,
-    #[case] mantissa_size: u8,
+    #[case] (bit_offset, bit_precision): (u16, u16),
+    #[case] (exponent_location, exponent_size): (u8, u8),
+    #[case] (mantissa_location, mantissa_size): (u8, u8),
     #[case] exponent_bias: u32,
-    #[case] low_padding: bool,
-    #[case] high_padding: bool,
-    #[case] internal_padding: bool,
+    #[case] (low_padding, high_padding, internal_padding): (bool, bool, bool),
 ) {
     let datatype = FloatingPointType::builder()
         .size(size)

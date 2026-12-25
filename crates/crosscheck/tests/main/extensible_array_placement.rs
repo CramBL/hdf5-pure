@@ -450,19 +450,19 @@ fn assert_plan(observed: &[ObservedBlock], plan: &ExtensibleArrayPlan) {
                  kind,
                  slots,
                  allocation,
-             }| (key(*kind, slots), allocation.length()),
+             }| (key(*kind, slots.as_ref()), allocation.length()),
         )
         .collect();
     let mut expected: Vec<_> = plan
         .blocks()
-        .map(|block| (key(block.kind(), &block.slots()), block.length()))
+        .map(|block| (key(block.kind(), block.slots().as_ref()), block.length()))
         .collect();
     actual.sort_unstable();
     expected.sort_unstable();
     assert_eq!(actual, expected);
 }
 
-fn key(kind: ExtensibleArrayBlockKind, slots: &Option<Range<u64>>) -> (u8, u64, u64) {
+fn key(kind: ExtensibleArrayBlockKind, slots: Option<&Range<u64>>) -> (u8, u64, u64) {
     let kind = match kind {
         ExtensibleArrayBlockKind::Header => 0,
         ExtensibleArrayBlockKind::Index => 1,
@@ -471,8 +471,8 @@ fn key(kind: ExtensibleArrayBlockKind, slots: &Option<Range<u64>>) -> (u8, u64, 
     };
     (
         kind,
-        slots.as_ref().map_or(0, |slots| slots.start),
-        slots.as_ref().map_or(0, |slots| slots.end),
+        slots.map_or(0, |slots| slots.start),
+        slots.map_or(0, |slots| slots.end),
     )
 }
 

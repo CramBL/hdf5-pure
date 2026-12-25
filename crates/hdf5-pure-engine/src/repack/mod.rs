@@ -884,7 +884,7 @@ fn emit_dataset(
     // each element's exact heap bytes and re-staging them, not by copying raw
     // element bytes (whose stored heap addresses would go stale on rewrite).
     if data::is_vlen_string_datatype(&datatype) {
-        emit_vlen_string_dataset(db, ds, path, &datatype, &dims, &layout, &pipeline)?;
+        emit_vlen_string_dataset(db, ds, path, &datatype, &dims, &layout, pipeline.as_ref())?;
         return Ok(());
     }
 
@@ -894,7 +894,7 @@ fn emit_dataset(
     // rebuilt rather than copied stale. Routed here before the verbatim chunk-copy
     // path so a chunked one is refused (not copied with stale references).
     if is_nonstring_vlen(&datatype) {
-        emit_vlen_sequence_dataset(db, ds, path, &datatype, &dims, &layout, &pipeline)?;
+        emit_vlen_sequence_dataset(db, ds, path, &datatype, &dims, &layout, pipeline.as_ref())?;
         return Ok(());
     }
 
@@ -926,6 +926,10 @@ fn emit_dataset(
                 path.to_string()
             )));
         }
+        let filters = check_pipeline(pipeline.as_ref(), path)?;
+        if !reference_slots.is_empty() {
+            check_embedded_reference_layout(&dataspace, path, &layout, file)?;
+        }
         emit_embedded_address_dataset(
             db,
             ds,
@@ -933,10 +937,9 @@ fn emit_dataset(
             &datatype,
             &dataspace,
             &layout,
-            &pipeline,
+            &filters,
             &vlen_slots,
             &reference_slots,
-            file,
             objects,
         )?;
         return Ok(());
@@ -1114,11 +1117,11 @@ fn emit_vlen_string_dataset(
     datatype: &Datatype,
     dims: &[u64],
     layout: &DataLayout,
-    pipeline: &Option<FilterPipeline>,
+    pipeline: Option<&FilterPipeline>,
 ) -> Result<(), Error> {
     // A lossy pipeline cannot be reproduced, so refuse it before reading — the
     // same guard the fixed-size re-encode path applies.
-    let filters = check_pipeline(pipeline.as_ref(), path)?;
+    let filters = check_pipeline(pipeline, path)?;
 
     // Read each element's exact heap bytes, preserving the null-vs-empty
     // distinction. Reading bytes (not the lossily UTF-8-decoded `String`) keeps
@@ -1163,9 +1166,9 @@ fn emit_vlen_sequence_dataset(
     datatype: &Datatype,
     dims: &[u64],
     layout: &DataLayout,
-    pipeline: &Option<FilterPipeline>,
+    pipeline: Option<&FilterPipeline>,
 ) -> Result<(), Error> {
-    let filters = check_pipeline(pipeline.as_ref(), path)?;
+    let filters = check_pipeline(pipeline, path)?;
 
     // Read each element's exact heap bytes (preserving the null-vs-empty
     // distinction and any embedded NULs), then re-stage with the source datatype.
@@ -1208,7 +1211,6 @@ fn emit_vlen_sequence_dataset(
 /// each, and they patch disjoint byte ranges of the same buffer. Everything
 /// outside those ranges is carried byte-for-byte, so the fixed-size members keep
 /// their exact stored bytes and byte order.
-#[allow(clippy::too_many_arguments)]
 fn emit_embedded_address_dataset(
     db: &mut DatasetBuilder,
     ds: &Dataset,
@@ -1216,25 +1218,11 @@ fn emit_embedded_address_dataset(
     datatype: &Datatype,
     dataspace: &Dataspace,
     layout: &DataLayout,
-    pipeline: &Option<FilterPipeline>,
+    filters: &[FilterSpec],
     vlen_slots: &EmbeddedVlenSlots,
     reference_slots: &datatype::EmbeddedReferenceSlots,
-    file: &File,
     objects: &SourceObjects,
 ) -> Result<(), Error> {
-    // This path re-encodes, so a lossy filter cannot be reproduced — the same
-    // guard the other re-staging paths apply.
-    let filters = check_pipeline(pipeline.as_ref(), path)?;
-
-    // An embedded object address is resolved as the elements are re-staged, which
-    // a compressed chunk would need rewritten in place, so the layout guards that
-    // protect a top-level object-reference dataset apply here too. They are
-    // checked before anything is read, and before the variable-length work, so a
-    // compound carrying both kinds is refused rather than half-rewritten.
-    if !reference_slots.is_empty() {
-        check_embedded_reference_layout(dataspace, path, layout, file)?;
-    }
-
     let dims = dataspace.dimensions();
     let n_elements = dataspace.element_count()?;
 
@@ -1290,7 +1278,7 @@ fn emit_embedded_address_dataset(
         dims,
         dataspace.extensible_max_dimensions(),
         layout,
-        &filters,
+        filters,
     );
     Ok(())
 }
@@ -1720,7 +1708,6 @@ fn dropped_object(path: Option<&ObjectPathBuf>, address: RelativeAddress) -> Str
 /// base address, a reference to a dropped object, and a reference whose target is
 /// not a hard-linked group or dataset in the source (dangling, or a named
 /// datatype / region target not modelled yet).
-#[allow(clippy::too_many_arguments)]
 fn emit_object_reference_dataset(
     db: &mut DatasetBuilder,
     ds: &Dataset,

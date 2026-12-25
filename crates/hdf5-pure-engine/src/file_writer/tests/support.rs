@@ -66,13 +66,12 @@ pub(super) fn test_dataset_header(
         dt,
         location,
         ds,
-        RelativeAddress::new(0x4321),
-        3,
+        contiguous_data_layout(LibVer::V18, RelativeAddress::new(0x4321), 3, header.widths)
+            .unwrap(),
         &[],
         None,
         FillTime::IfSet,
         None,
-        LibVer::V18,
         header,
     )
     .unwrap()

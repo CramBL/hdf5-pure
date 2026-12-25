@@ -1347,10 +1347,6 @@ impl WholeScatter {
 ///
 /// Returns [`FormatError::Internal`] if the ranks differ or a copy exceeds the source or
 /// destination extent, and [`FormatError::OffsetOverflow`] if placement arithmetic overflows.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "shared scatter helper takes precomputed host strides and reusable scratch buffers"
-)]
 fn place_chunk(
     chunk_data: &[u8],
     mut output: ScatterDestination<'_>,

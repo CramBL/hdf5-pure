@@ -448,11 +448,6 @@ impl PlannedCreations {
     }
 }
 
-#[allow(
-    clippy::too_many_arguments,
-    reason = "borrows independent Phase 0 planning sets without allocating a wrapper struct per \
-              reference entry"
-)]
 pub(in crate::edit) fn resolve_fixed_reference_target(
     target: &ObjectRefTarget,
     prior_paths: &BTreeSet<ObjectPathBuf>,
