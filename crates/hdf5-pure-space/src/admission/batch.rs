@@ -88,9 +88,8 @@ mod tests {
         if reverse {
             entries.reverse();
         }
-        let error = match OrderedReturns::new(entries) {
-            Ok(_) => panic!("overlapping returned allocations were accepted"),
-            Err(error) => error,
+        let Err(error) = OrderedReturns::new(entries) else {
+            panic!("overlapping returned allocations were accepted");
         };
         assert_eq!(error, FreeListError::Overlap { previous, next });
     }

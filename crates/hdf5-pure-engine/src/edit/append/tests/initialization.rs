@@ -113,12 +113,11 @@ fn failed_initialization_restores_unpublished_allocation_state(
         .set_write_buffering(WriteBuffering::Unbuffered)
         .unwrap();
     disk_log::fail_write_after(writes, prefix);
-    let error = match engine
+    let Err(error) = engine
         .store()
         .allocate_paged_initialization(&initialization)
-    {
-        Ok(_) => panic!("expected initialization write error"),
-        Err(error) => error,
+    else {
+        panic!("expected initialization write error");
     };
     let Error::Io(error) = error else {
         panic!("expected I/O error, got {error:?}");
@@ -138,12 +137,11 @@ fn uncertain_publication_rejects_initialization_before_allocating() {
     let length = engine.image.len();
     engine.make_allocation_uncertain();
     disk_log::start();
-    let error = match engine
+    let Err(error) = engine
         .store()
         .allocate_paged_initialization(&initialization)
-    {
-        Ok(_) => panic!("expected uncertain publication"),
-        Err(error) => error,
+    else {
+        panic!("expected uncertain publication");
     };
     let operations = disk_log::finish().operations;
     assert!(

@@ -3788,9 +3788,8 @@ mod tests {
         let store = unallocated_index_store(3, filtered);
         let before = store.data.clone();
         let address = dataset_address(&store);
-        let error = match edit::locate_dataset_state(&store, address) {
-            Ok(_) => panic!("expected an unsupported nonempty unallocated extent"),
-            Err(error) => error,
+        let Err(error) = edit::locate_dataset_state(&store, address) else {
+            panic!("expected an unsupported nonempty unallocated extent");
         };
         let Error::AppendInPlaceUnsupported(reason) = error else {
             panic!("expected AppendInPlaceUnsupported, got {error:?}");
@@ -3860,9 +3859,8 @@ mod tests {
         }
         let original = store.data.clone();
         let address = dataset_address(&store);
-        let error = match edit::locate_dataset_state(&store, address) {
-            Ok(_) => panic!("expected unsupported dataset geometry"),
-            Err(error) => error,
+        let Err(error) = edit::locate_dataset_state(&store, address) else {
+            panic!("expected unsupported dataset geometry");
         };
         let Error::AppendInPlaceUnsupported(reason) = error else {
             panic!("expected AppendInPlaceUnsupported, got {error:?}");
@@ -4115,9 +4113,8 @@ mod tests {
         let header = range_header(bits, inline, minimum);
         let geom = ExtensibleArrayGeometry::from_header(&header).unwrap();
         let inline = u64::from(inline);
-        let error = match locate_data_block(&geom, inline, element) {
-            Ok(_) => panic!("expected a range error"),
-            Err(error) => error,
+        let Err(error) = locate_data_block(&geom, inline, element) else {
+            panic!("expected a range error");
         };
         assert!(
             matches!(
@@ -4187,7 +4184,7 @@ mod tests {
         loc.creation = header.creation_parameters();
         loc.current_dim = dimension;
         store.reset_counters();
-        let error = match plan_ea_append(
+        let Err(error) = plan_ea_append(
             &store,
             &loc,
             &datatype,
@@ -4198,9 +4195,8 @@ mod tests {
             &9i32.to_le_bytes(),
             1,
             FillPattern::ZERO,
-        ) {
-            Ok(_) => panic!("expected a range error"),
-            Err(error) => error,
+        ) else {
+            panic!("expected a range error");
         };
         assert!(
             matches!(

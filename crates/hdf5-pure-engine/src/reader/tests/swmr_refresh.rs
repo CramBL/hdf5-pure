@@ -294,13 +294,12 @@ fn swmr_open_exhausts_retries_on_persistent_superblock_checksum_mismatch(#[case]
         usize::MAX,
         Arc::clone(&fault_reads),
     );
-    let err = match FileInner::open_swmr_source(
+    let Err(err) = FileInner::open_swmr_source(
         backend,
         swmr_access_properties(cached),
         OpenTarget::path(&path),
-    ) {
-        Ok(_) => panic!("expected Error::Format({expected_error:?}), got Ok"),
-        Err(err) => err,
+    ) else {
+        panic!("expected Error::Format({expected_error:?}), got Ok");
     };
     let Error::Format(format_err) = err else {
         panic!("expected Error::Format({expected_error:?}), got {err:?}");
@@ -736,13 +735,12 @@ fn swmr_open_stops_on_first_io_error() {
         0,
         Arc::clone(&fault_reads),
     );
-    let err = match FileInner::open_swmr_source(
+    let Err(err) = FileInner::open_swmr_source(
         backend,
         swmr_access_properties(true),
         OpenTarget::path(&path),
-    ) {
-        Ok(_) => panic!("expected FormatError::Source, got Ok"),
-        Err(err) => err,
+    ) else {
+        panic!("expected FormatError::Source, got Ok");
     };
     let Error::Format(FormatError::Source(message)) = err else {
         panic!("expected FormatError::Source, got {err:?}");
@@ -764,9 +762,8 @@ fn non_swmr_opens_stop_on_first_checksum_mismatch() {
         1,
         Arc::clone(&open_reads),
     );
-    let err = match File::from_source(open_source) {
-        Ok(_) => panic!("expected Error::Format({superblock_error:?}), got Ok"),
-        Err(err) => err,
+    let Err(err) = File::from_source(open_source) else {
+        panic!("expected Error::Format({superblock_error:?}), got Ok");
     };
     let Error::Format(format_err) = err else {
         panic!("expected Error::Format({superblock_error:?}), got {err:?}");

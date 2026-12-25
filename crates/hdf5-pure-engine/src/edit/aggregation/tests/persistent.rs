@@ -397,9 +397,8 @@ fn ownership_publication_failure_preserves_known_free_space(
     let mut store = engine.store();
     let allocation = store.allocate(&[13; 64], AllocationClass::Raw).unwrap();
     armed.store(true, Ordering::Relaxed);
-    let error = match store.publish_allocations() {
-        Ok(_) => panic!("expected ownership publication failure"),
-        Err(error) => error,
+    let Err(error) = store.publish_allocations() else {
+        panic!("expected ownership publication failure");
     };
     let Error::Io(error) = error else {
         panic!("expected ownership publication failure, got {error:?}");

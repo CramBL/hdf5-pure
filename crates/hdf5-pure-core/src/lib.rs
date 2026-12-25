@@ -16,7 +16,6 @@
     clippy::cast_sign_loss,
     clippy::indexing_slicing,
     clippy::items_after_statements,
-    clippy::manual_let_else,
     clippy::match_same_arms,
     clippy::missing_errors_doc,
     clippy::missing_panics_doc,

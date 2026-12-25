@@ -453,9 +453,8 @@ fn malformed_authoritative_managers_reject_allocation_before_mutation(
     fs::write(&path, &bytes).unwrap();
     let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     let mut store = engine.store();
-    let error = match store.allocate(&[17; 16], AllocationClass::Raw) {
-        Ok(_) => panic!("a malformed manager authorized an allocation"),
-        Err(error) => error,
+    let Err(error) = store.allocate(&[17; 16], AllocationClass::Raw) else {
+        panic!("a malformed manager authorized an allocation");
     };
     let Error::Format(actual) = error else {
         panic!("expected malformed manager rejection, got {error:?}");

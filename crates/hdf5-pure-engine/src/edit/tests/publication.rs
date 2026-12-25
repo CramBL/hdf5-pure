@@ -811,16 +811,15 @@ fn open_rejection_precedes_image_construction() {
 
     for path in [&flagged, &ancient] {
         let built = core::cell::Cell::new(false);
-        let err = match WriteEngine::open_imaged(path, FileLocking::Enabled, |h, len| {
+        let Err(err) = WriteEngine::open_imaged(path, FileLocking::Enabled, |h, len| {
             built.set(true);
             Ok(WriteEngine::handle_image(
                 h,
                 len,
                 MetadataCacheConfig::disabled(),
             ))
-        }) {
-            Err(e) => e,
-            Ok(_) => panic!("{} must be refused", path.display()),
+        }) else {
+            panic!("{} must be refused", path.display());
         };
         assert!(
             !built.get(),
@@ -871,9 +870,8 @@ fn a_stale_consistency_flag_is_rejected_then_cleared_by_a_commit() {
             SuperblockStatusFlags::swmr_write_marked()
         );
     }
-    let error = match WriteEngine::open_with_locking(&path, FileLocking::Enabled) {
-        Err(error) => error,
-        Ok(_) => panic!("a flagged file must not be edited in place"),
+    let Err(error) = WriteEngine::open_with_locking(&path, FileLocking::Enabled) else {
+        panic!("a flagged file must not be edited in place");
     };
     let Error::FileMarkedInUse(reason) = error else {
         panic!("expected FileMarkedInUse, got {error:?}");

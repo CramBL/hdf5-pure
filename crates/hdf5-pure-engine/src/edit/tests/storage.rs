@@ -295,13 +295,12 @@ fn in_memory_storage_page_buffer_sets_and_clears_status_flags_and_flushes_on_clo
         SuperblockStatusFlags::write_marked()
     );
 
-    let err = match WriteEngine::open_storage(
+    let Err(err) = WriteEngine::open_storage(
         InMemoryBackend::from_vec(marked_bytes),
         MetadataCacheConfig::default(),
         PersistedFreeSpacePolicy::Strict,
-    ) {
-        Ok(_) => panic!("expected write-marked in-memory image to be rejected"),
-        Err(err) => err,
+    ) else {
+        panic!("expected write-marked in-memory image to be rejected");
     };
     let Error::FileMarkedInUse(message) = err else {
         panic!("expected FileMarkedInUse, got {err:?}");
@@ -384,13 +383,12 @@ fn in_memory_storage_rejects_corrupt_persisted_managers_under_strict_and_ignores
     let offset = usize::try_from(manager_addr).unwrap();
     bytes[offset] ^= 0xFF;
 
-    let err = match WriteEngine::open_storage(
+    let Err(err) = WriteEngine::open_storage(
         InMemoryBackend::from_vec(bytes.clone()),
         MetadataCacheConfig::default(),
         PersistedFreeSpacePolicy::Strict,
-    ) {
-        Ok(_) => panic!("expected corrupt persisted manager to fail under Strict"),
-        Err(err) => err,
+    ) else {
+        panic!("expected corrupt persisted manager to fail under Strict");
     };
     let Error::PersistedFreeSpace {
         manager_slot,
