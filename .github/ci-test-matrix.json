@@ -63,7 +63,7 @@
       "extended-recipe": "ci-test-extended",
       "doctest-recipe": "ci-doctest",
       "upload-codecov": false,
-      "allocation-coverage": true
+      "allocation-coverage": false
     },
     {
       "os": "windows-latest",

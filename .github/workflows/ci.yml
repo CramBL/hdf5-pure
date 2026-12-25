@@ -172,7 +172,7 @@ jobs:
           files: target/nextest/extended/junit.xml
           flags: extended
 
-      # Execute each allocation suite on non-Linux default-feature hosts. Linux runs in `subfeature-checks`.
+      # Execute each allocation suite on macOS. Linux runs in `subfeature-checks`, Windows in `allocation-checks`.
       - name: Check allocation coverage
         if: matrix.allocation-coverage && (runner.arch == 'X64' || runner.arch == 'ARM64')
         env:
@@ -252,6 +252,32 @@ jobs:
       # Execute each allocation suite on Linux x86_64/aarch64.
       - name: Check allocation coverage
         if: runner.arch == 'X64' || runner.arch == 'ARM64'
+        run: just soundness::allocation-coverage ci-test-optimized
+
+  # Windows allocation checks, kept out of `test / windows-latest / default`.
+  allocation-checks:
+    name: allocation checks / windows-latest
+    runs-on: windows-latest
+    timeout-minutes: 30
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    env: *test-env
+
+    steps:
+      - *test-checkout
+      - *test-rust
+
+      # `test / windows-latest / full` writes this cache on main.
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          shared-key: ci-test-opt1
+          cache-bin: false
+          save-if: false
+
+      - *test-tools
+
+      - name: Check allocation coverage
         run: just soundness::allocation-coverage ci-test-optimized
 
   lint:
@@ -389,7 +415,7 @@ jobs:
     name: ci-ci-guard
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    needs: [changes, test, feature-tests, subfeature-checks, lint, feature-topology, docs-rs]
+    needs: [changes, test, feature-tests, subfeature-checks, allocation-checks, lint, feature-topology, docs-rs]
     permissions:
       contents: none
     if: always()
