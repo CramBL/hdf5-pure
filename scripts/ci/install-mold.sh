@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-version=3.0.0
-sha256=6c90d4a474c7c0409dfb575be03a5345878ac14fdba18de8b40fa58c60121189
+version=3.1.0
+sha256=9254744b9abdc64614d3a1fdd9b651344f5e41d2519e1a17dc41ff65a37bd76d
 
 if [[ ${1:-} == --identity && $# == 1 ]]; then
     printf 'mold-%s-%s\n' "$version" "$sha256"
