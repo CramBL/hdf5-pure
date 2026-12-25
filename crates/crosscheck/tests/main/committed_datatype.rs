@@ -274,9 +274,10 @@ fn committed_datatypes_resolve_in_dense_attribute_storage(
     )]
     backend: ReadBackend,
 ) {
+    const DENSE: usize = 40;
+
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("dense.h5");
-    const DENSE: usize = 40;
     let file = NativeFile::with_options()
         .with_fapl(|properties| {
             properties.libver_bounds(LibraryVersion::V18, LibraryVersion::latest())

@@ -116,6 +116,8 @@ mod tests {
 
     #[test]
     fn matches_the_published_self_test_vector() {
+        const PROBE: [u8; 13] = [1, 8, 15, 22, 29, 36, 43, 50, 57, 64, 71, 78, 85];
+
         // `lookup3.c`'s own `driver5` prints this for a zero seed, and the
         // twelve- and thirteen-byte results pin the boundary between the
         // block loop and the tail.
@@ -125,7 +127,6 @@ mod tests {
         );
         assert_eq!(checksum::lookup3(b""), 0xDEAD_BEEF);
 
-        const PROBE: [u8; 13] = [1, 8, 15, 22, 29, 36, 43, 50, 57, 64, 71, 78, 85];
         assert_eq!(checksum::lookup3(&PROBE[..12]), 0x3891_9C27);
         assert_eq!(checksum::lookup3(&PROBE), 0xE1F0_CBAE);
     }

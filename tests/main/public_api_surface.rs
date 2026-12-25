@@ -146,14 +146,14 @@ fn missing_message_id(e: &Error) -> Option<u16> {
 
 #[test]
 fn a_header_message_type_can_be_named_where_an_error_hands_one_over() {
+    const UNKNOWN_TYPE: u16 = 0x7FFF;
+
     let named = MessageType::from_u16(0x0008);
     assert_eq!(named, MessageType::DATA_LAYOUT);
     assert_eq!(
         missing_message_id(&Error::MissingMessage(named)),
         Some(0x0008)
     );
-
-    const UNKNOWN_TYPE: u16 = 0x7FFF;
 
     let unknown = MessageType::from_u16(UNKNOWN_TYPE);
     assert_eq!(unknown.unknown_id(), Some(UNKNOWN_TYPE));
@@ -274,6 +274,8 @@ fn empty_status_flags_support_public_const_queries() {
 
 #[test]
 fn filter_metadata_types_are_public() {
+    fn assert_copy<T: Copy>() {}
+
     let _: fn(&hdf5_pure::Filter) -> FilterId = hdf5_pure::Filter::id;
     let _: fn(&hdf5_pure::Filter) -> Option<&str> = hdf5_pure::Filter::recorded_name;
     let _: fn(&hdf5_pure::Filter) -> bool = hdf5_pure::Filter::is_optional;
@@ -286,7 +288,6 @@ fn filter_metadata_types_are_public() {
     let id: hdf5_pure::CustomFilterId = 40000_u16.try_into().unwrap();
     let id: FilterId = FilterId::Custom(id);
     assert_eq!(id.get(), 40000);
-    fn assert_copy<T: Copy>() {}
     assert_copy::<FilterParameters>();
     let _: FilterParameters = FilterParameters::Deflate(hdf5_pure::DeflateLevel::Six);
     let _: FilterParameters = FilterParameters::ScaleOffset(hdf5_pure::ScaleOffset::Integer(0));

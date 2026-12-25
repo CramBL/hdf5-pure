@@ -508,6 +508,8 @@ fn reads_match_streaming_capabilities() {
 
 #[test]
 fn unaligned_filtered_multi_batch_append_lands_every_element() {
+    const ADDED: i32 = 524_288; // ~2 MiB of i32, several batches
+
     // A filtered append onto a partial trailing chunk, larger than the internal
     // batch budget. Only the first batch may re-encode the trailing chunk: it
     // fills to the boundary, and every batch after it starts aligned. Each
@@ -518,7 +520,6 @@ fn unaligned_filtered_multi_batch_append_lands_every_element() {
     Unlimited::new("d", &(0..257).collect::<Vec<i32>>(), 256)
         .filters(&[Filter::Deflate(DeflateLevel::Six)])
         .pure_create(&p); // one element past a chunk boundary
-    const ADDED: i32 = 524_288; // ~2 MiB of i32, several batches
     {
         let file = session::open_rw(&p).unwrap();
         let mut ds = file.dataset("d").unwrap();

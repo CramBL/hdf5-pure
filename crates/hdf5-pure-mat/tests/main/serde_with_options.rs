@@ -169,6 +169,12 @@ fn the_one_dimensional_mode_orients_a_cell_array() {
         nums: Vec<f64>,
         cells: Vec<Vec<i32>>,
     }
+
+    #[derive(Serialize)]
+    struct Empty {
+        cells: Vec<Vec<i32>>,
+    }
+
     // Ragged on purpose: equal-length inner vectors unify to a *matrix*, whose
     // shape is 2-D and has no orientation to take, so a rectangular fixture
     // would measure the numeric path twice and never reach a cell at all. The
@@ -208,10 +214,6 @@ fn the_one_dimensional_mode_orients_a_cell_array() {
 
     // And an empty cell has no orientation to take, under either mode, the same
     // rule `vector_dims` applies to every other empty.
-    #[derive(Serialize)]
-    struct Empty {
-        cells: Vec<Vec<i32>>,
-    }
     for mode in [
         OneDimensionalMode::ColumnVector,
         OneDimensionalMode::RowVector,

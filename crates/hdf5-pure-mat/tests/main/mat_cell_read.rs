@@ -170,6 +170,9 @@ fn self_referential_cell_errors_instead_of_overflowing() {
     use hdf5_pure_core::AttrValue;
     use hdf5_pure_engine::FileBuilder;
 
+    #[derive(Deserialize, Debug)]
+    struct Any {}
+
     // Hand-craft a malformed cell whose single object reference points back at
     // itself. A real `.mat` file never does this, but a hostile one could; the
     // reader must follow it to a bounded depth and return a typed error, not
@@ -182,8 +185,6 @@ fn self_referential_cell_errors_instead_of_overflowing() {
         .set_attr("MATLAB_class", AttrValue::String("cell".into()));
     let bytes = builder.finish().unwrap();
 
-    #[derive(Deserialize, Debug)]
-    struct Any {}
     let result: Result<Any, _> = hdf5_pure_mat::from_bytes(&bytes);
     let err = result.expect_err("a self-referential cell must be rejected");
     assert!(

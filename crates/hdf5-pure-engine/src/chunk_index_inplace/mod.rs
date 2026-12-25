@@ -5457,6 +5457,8 @@ mod tests {
     /// once, and never the whole file.
     #[test]
     fn append_reads_stay_bounded_windows() {
+        const WINDOW: usize = 16 * 1024;
+
         // ~400 KiB of data: far larger than any single bounded window below.
         let n = 100_000i32;
         let mut store = WindowProbeStore::open(build_unlimited(n, 256));
@@ -5468,7 +5470,6 @@ mod tests {
 
         let (mut loc, datatype) = locate(&mut store);
         // Setup (locate + datatype) already obeys the window bound.
-        const WINDOW: usize = 16 * 1024;
         assert!(
             store.max_read.get() <= WINDOW,
             "locate read a {}-byte window (> {WINDOW})",

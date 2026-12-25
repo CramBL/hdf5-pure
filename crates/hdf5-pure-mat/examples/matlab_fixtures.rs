@@ -351,6 +351,12 @@ struct Config {
 }
 
 fn write_nested_struct(dir: &Path) {
+    // Wrap in a struct so the file has one top-level variable named `e`.
+    #[derive(Serialize)]
+    struct Wrap<'a> {
+        e: &'a Experiment,
+    }
+
     announce(
         "nested.mat",
         &[
@@ -377,11 +383,6 @@ fn write_nested_struct(dir: &Path) {
         },
         samples: vec![10.0, 20.0, 30.0, 40.0],
     };
-    // Wrap in a struct so the file has one top-level variable named `e`.
-    #[derive(Serialize)]
-    struct Wrap<'a> {
-        e: &'a Experiment,
-    }
     hdf5_pure_mat::to_file(&Wrap { e: &v }, dir.join("nested.mat")).unwrap();
     println!("wrote: nested.mat");
 }

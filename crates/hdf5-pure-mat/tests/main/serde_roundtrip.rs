@@ -526,6 +526,16 @@ fn an_empty_struct_array_field_reads_back_only_into_these_targets() {
     struct Writer {
         v: Option<f64>,
     }
+
+    // `#[serde(default)]` does not rescue a scalar: the field is present, not
+    // missing, so serde never reaches for the default. This is the hazard.
+    #[derive(Deserialize, Debug)]
+    struct WithDefault {
+        #[serde(default)]
+        #[allow(dead_code)]
+        v: u32,
+    }
+
     let bytes = hdf5_pure_mat::to_bytes(&Writer { v: None }).unwrap();
 
     macro_rules! reads_as {
@@ -543,14 +553,6 @@ fn an_empty_struct_array_field_reads_back_only_into_these_targets() {
     reads_as!(serde_json::Value, serde_json::Value::Null);
     reads_as!((), ());
 
-    // `#[serde(default)]` does not rescue a scalar: the field is present, not
-    // missing, so serde never reaches for the default. This is the hazard.
-    #[derive(Deserialize, Debug)]
-    struct WithDefault {
-        #[serde(default)]
-        #[allow(dead_code)]
-        v: u32,
-    }
     let error = hdf5_pure_mat::from_bytes::<WithDefault>(&bytes).unwrap_err();
     assert!(
         matches!(&error, MatError::Custom(reason) if reason == "expected u32, got empty struct array"),

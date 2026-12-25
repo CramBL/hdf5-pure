@@ -1449,144 +1449,12 @@ impl FileWriter {
         let nonpaged_persist = file_space.filter(|settings| {
             settings.strategy() != FileSpaceStrategy::Page && settings.persist()
         });
-        struct GrpFlat {
-            /// Link name in the owning group.
-            name: LinkNameBuf,
-            link_phase_change: LinkPhaseChange,
-            link_creation_order: CreationOrder,
-            attrs: Vec<AttributeMessage>,
-            /// Attribute indices paired with committed datatype targets for address resolution.
-            attr_committed_datatype_targets: Vec<(usize, ObjectTarget)>,
-            ds_indices: Vec<usize>,
-            sub_group_indices: Vec<usize>,
-            committed_indices: Vec<usize>,
-            link_order: ChildLinkOrder,
-        }
-
-        /// One committed datatype object, flattened out of the group tree.
-        struct CtFlat {
-            /// Link name in the owning group.
-            name: LinkNameBuf,
-            dt: Datatype,
-        }
 
         let mut all_ds: Vec<PreparedDataset> = Vec::new();
         let mut groups: Vec<GrpFlat> = Vec::new();
         let mut committed: Vec<CtFlat> = Vec::new();
         let mut root_ds_indices: Vec<usize> = Vec::new();
         let mut root_group_indices: Vec<usize> = Vec::new();
-
-        /// Prepares a dataset and appends its metadata and attribute heap patches.
-        ///
-        /// Returns its index in `datasets`.
-        ///
-        /// # Errors
-        ///
-        /// Propagates errors from [`PreparedDataset::prepare`].
-        fn flatten_dataset(
-            widths: FormatWidths,
-            builder: DatasetBuilder,
-            datasets: &mut Vec<PreparedDataset>,
-            heaps: &mut Vec<Vec<VlPatch>>,
-            attr_heap: &mut SharedHeapCollections,
-        ) -> Result<usize, FormatError> {
-            let (dataset, patches) =
-                PreparedDataset::prepare_with_widths(widths, builder, attr_heap)?;
-            let index = datasets.len();
-            datasets.push(dataset);
-            heaps.push(patches);
-            Ok(index)
-        }
-
-        /// Prepares committed datatype objects and returns their indices in `committed`.
-        ///
-        /// # Errors
-        ///
-        /// Returns [`FormatError::ZeroSizedDatatype`] if a datatype has zero element width.
-        /// Propagates datatype-size and link-name errors.
-        fn flatten_committed(
-            offset_width: OffsetWidth,
-            types: Vec<CommittedDatatype>,
-            committed: &mut Vec<CtFlat>,
-        ) -> Result<Vec<usize>, FormatError> {
-            types
-                .into_iter()
-                .map(|ct| {
-                    let _ = ct.datatype.stored_size(offset_width)?;
-                    committed.push(CtFlat {
-                        name: link_name(ct.name)?,
-                        dt: ct.datatype,
-                    });
-                    Ok(committed.len() - 1)
-                })
-                .collect()
-        }
-
-        fn flatten_group(
-            widths: FormatWidths,
-            g: FinishedGroup,
-            all_ds: &mut Vec<PreparedDataset>,
-            groups: &mut Vec<GrpFlat>,
-            committed: &mut Vec<CtFlat>,
-            grp_vl: &mut Vec<Vec<VlPatch>>,
-            ds_vl: &mut Vec<Vec<VlPatch>>,
-            attr_heap: &mut SharedHeapCollections,
-        ) -> Result<usize, FormatError> {
-            let FinishedGroupParts {
-                name,
-                link_phase_change,
-                link_creation_order,
-                datasets,
-                sub_groups,
-                attrs,
-                committed: group_committed,
-                link_order,
-            } = g.into_parts();
-            let name = name?;
-            let PreparedAttributes {
-                messages: gattrs,
-                committed_datatype_targets: attr_committed_datatype_targets,
-                heaps: patches,
-            } = PreparedAttributes::with_widths(widths, &attrs, attr_heap)?;
-            let committed_idx = flatten_committed(widths.offsets, group_committed, committed)?;
-            let mut ds_idx = Vec::new();
-            for db in datasets {
-                ds_idx.push(flatten_dataset(widths, db, all_ds, ds_vl, attr_heap)?);
-            }
-            let mut sub_grp_idx = Vec::new();
-            for sg in sub_groups {
-                sub_grp_idx.push(flatten_group(
-                    widths, sg, all_ds, groups, committed, grp_vl, ds_vl, attr_heap,
-                )?);
-            }
-            let global_link_order =
-                link_order.resolve(link_creation_order, &ds_idx, &committed_idx, &sub_grp_idx)?;
-            require_unique_link_names(
-                ds_idx
-                    .iter()
-                    .map(|&index| all_ds[index].name.as_str())
-                    .chain(
-                        committed_idx
-                            .iter()
-                            .map(|&index| committed[index].name.as_str()),
-                    )
-                    .chain(sub_grp_idx.iter().map(|&index| groups[index].name.as_str())),
-            )?;
-            let gi = groups.len();
-            groups.push(GrpFlat {
-                name,
-                link_phase_change,
-                link_creation_order,
-                attrs: gattrs,
-                attr_committed_datatype_targets,
-                ds_indices: ds_idx,
-                sub_group_indices: sub_grp_idx,
-                committed_indices: committed_idx,
-                link_order: global_link_order,
-            });
-            grp_vl.push(patches);
-            Ok(gi)
-        }
 
         let mut grp_vl: Vec<Vec<VlPatch>> = Vec::new();
         let mut ds_vl: Vec<Vec<VlPatch>> = Vec::new();
@@ -1642,61 +1510,6 @@ impl FileWriter {
                         .map(|&index| groups[index].name.as_str()),
                 ),
         )?;
-
-        /// Points the references of each attribute of `patches` at its strings in the shared
-        /// collections at `addresses`.
-        ///
-        /// # Errors
-        ///
-        /// Returns the errors of [`type_builders::patch_vl_refs_at`].
-        fn patch_shared_vl_refs(
-            offsets: OffsetWidth,
-            patches: &[VlPatch],
-            attrs: &mut [AttributeMessage],
-            addresses: &[u64],
-        ) -> Result<(), FormatError> {
-            for patch in patches {
-                let attr = attrs.get_mut(patch.attr_index).ok_or_else(|| {
-                    FormatError::Internal("a variable-length attribute is absent".into())
-                })?;
-                type_builders::patch_vl_refs_at(
-                    offsets,
-                    &mut attr.raw_data,
-                    addresses,
-                    &patch.locations,
-                )?;
-            }
-            Ok(())
-        }
-
-        /// Reserves raw collection allocations and returns addresses for reference patching.
-        ///
-        /// If `retain` is set, appends the addresses to `retained` for address-ordered emission.
-        /// Under direct placement, the writer derives emission addresses from collection lengths.
-        ///
-        /// # Errors
-        ///
-        /// Returns [`FormatError::OffsetOverflow`] if a reservation exceeds [`u64::MAX`], or
-        /// [`FormatError::Internal`] if an aggregate extends beyond the writer's EOA.
-        fn place_collections(
-            collections: &[Vec<u8>],
-            allocation: &mut FileAllocation,
-            retained: &mut Vec<RelativeAddress>,
-            retain: bool,
-        ) -> Result<Vec<u64>, FormatError> {
-            let mut addresses = Vec::with_capacity(collections.len());
-            for collection in collections {
-                let address = allocation.reserve(
-                    ByteLength::new(collection.len().to_u64()),
-                    AllocationClass::Raw,
-                )?;
-                if retain {
-                    retained.push(address);
-                }
-                addresses.push(address.get());
-            }
-            Ok(addresses)
-        }
 
         let PreparedAttributes {
             messages: mut root_attrs,
@@ -1762,40 +1575,6 @@ impl FileWriter {
             out
         };
 
-        /// Counts a shared reference after checking the datatype at the destination offset width.
-        ///
-        /// The object header stores a shared reference to the committed datatype body. The reader
-        /// uses that body to interpret the dataset or attribute values.
-        ///
-        /// # Errors
-        ///
-        /// Returns [`FormatError::UnknownCommittedDatatype`] if the target path is absent from
-        /// the committed datatype index, or [`FormatError::CommittedDatatypeMismatch`] if the
-        /// encoded bodies differ.
-        /// Calls `user` for the name in the mismatch error. Propagates path resolution and
-        /// datatype preparation errors.
-        fn register_committed_use(
-            committed: &mut [(write::Datatype<'_>, u32)],
-            by_path: &BTreeMap<ObjectPathBuf, usize>,
-            target: &ObjectTarget,
-            dt: &Datatype,
-            user: impl FnOnce() -> String,
-        ) -> Result<(), FormatError> {
-            let path = target.path()?;
-            let Some(&ci) = by_path.get(path) else {
-                return Err(FormatError::UnknownCommittedDatatype(path.to_string()));
-            };
-            let (body, references) = &mut committed[ci];
-            if !body.matches_datatype(dt)? {
-                return Err(FormatError::CommittedDatatypeMismatch {
-                    path: path.to_string(),
-                    user: user(),
-                });
-            }
-            *references = references.saturating_add(1);
-            Ok(())
-        }
-
         let mut committed_bodies = committed
             .iter()
             .map(|ct| {
@@ -1857,79 +1636,6 @@ impl FileWriter {
             .map(|(body, references)| build_committed_datatype_oh(widths, body, references))
             .collect::<Result<_, _>>()?;
 
-        /// Everything a link can name, paired with the address assigned to it.
-        ///
-        /// The sizing pass and the two emission paths differ only in which
-        /// addresses they hold (dummy zeros against real ones), so they build
-        /// this and share one link assembly path.
-        struct LinkTables<'a> {
-            all_ds: &'a [PreparedDataset],
-            committed: &'a [CtFlat],
-            groups: &'a [GrpFlat],
-            ds_addrs: &'a [RelativeAddress],
-            committed_addrs: &'a [RelativeAddress],
-            group_addrs: &'a [RelativeAddress],
-        }
-
-        impl LinkTables<'_> {
-            /// Builds the [`LinkMessage`] sequence for one group.
-            ///
-            /// Under [`CreationOrder::Untracked`], lists datasets, committed datatypes, then
-            /// subgroups without creation-order values. Under [`CreationOrder::Tracked`] or
-            /// [`CreationOrder::Indexed`], lists children in `link_order` with zero-based
-            /// creation-order values.
-            ///
-            /// The sizing pass and both emission paths call this method so they produce the
-            /// exact same messages and header length.
-            fn links(
-                &self,
-                ds_indices: &[usize],
-                committed_indices: &[usize],
-                sub_group_indices: &[usize],
-                link_order: &ChildLinkOrder,
-                creation_order: CreationOrder,
-            ) -> Vec<LinkMessage> {
-                let tracked = creation_order != CreationOrder::Untracked;
-                if let (true, Some(entries)) = (tracked, link_order.explicit()) {
-                    return entries
-                        .iter()
-                        .enumerate()
-                        .map(|(order, &entry)| {
-                            let (name, addr) = match entry {
-                                ChildLink::Dataset(i) => {
-                                    (self.all_ds[i].name.as_str(), self.ds_addrs[i])
-                                }
-                                ChildLink::Committed(ci) => {
-                                    (self.committed[ci].name.as_str(), self.committed_addrs[ci])
-                                }
-                                ChildLink::Group(gi) => {
-                                    (self.groups[gi].name.as_str(), self.group_addrs[gi])
-                                }
-                            };
-                            make_hard_link(name, addr, Some(order.to_u64()))
-                        })
-                        .collect();
-                }
-                let mut links = Vec::with_capacity(
-                    ds_indices.len() + committed_indices.len() + sub_group_indices.len(),
-                );
-                let mut push_link = |name: &str, addr: RelativeAddress| {
-                    let order = tracked.then_some(links.len().to_u64());
-                    links.push(make_hard_link(name, addr, order));
-                };
-                for &i in ds_indices {
-                    push_link(self.all_ds[i].name.as_str(), self.ds_addrs[i]);
-                }
-                for &ci in committed_indices {
-                    push_link(self.committed[ci].name.as_str(), self.committed_addrs[ci]);
-                }
-                for &gi in sub_group_indices {
-                    push_link(self.groups[gi].name.as_str(), self.group_addrs[gi]);
-                }
-                links
-            }
-        }
-
         // Addresses the sizing pass uses. A link's byte length does not depend on
         // the address it carries, so zeros give the real header size.
         let dummy_ds_addrs = vec![RelativeAddress::new(0); all_ds.len()];
@@ -1946,35 +1652,6 @@ impl FileWriter {
             .map(|d| needs_dense_attrs_with_widths(widths, &d.attrs))
             .collect::<Result<_, _>>()?;
 
-        /// Prepares dense geometry and deferred updates.
-        ///
-        /// # Errors
-        ///
-        /// Propagates errors from [`write::DenseAttrs::with_widths`].
-        fn prepare_dense(
-            widths: FormatWidths,
-            attrs: &[AttributeMessage],
-            dense: bool,
-            patches: &[VlPatch],
-            payload: Option<usize>,
-        ) -> Result<Option<write::DenseAttrs>, FormatError> {
-            if !dense {
-                return Ok(None);
-            }
-            let fixups = patches
-                .iter()
-                .map(|patch| DenseAttrFixup::GlobalHeap {
-                    attribute: patch.attr_index,
-                })
-                .chain(attrs.iter().enumerate().filter_map(|(attribute, attr)| {
-                    attr.datatype_location
-                        .is_committed()
-                        .then_some(DenseAttrFixup::CommittedDatatype { attribute })
-                }))
-                .chain(payload.map(|attribute| DenseAttrFixup::Payload { attribute }));
-            write::DenseAttrs::with_widths(widths, attrs, DenseAttrCreationOrder::Untracked, fixups)
-                .map(Some)
-        }
         let root_dense_plan = prepare_dense(widths, &root_attrs, root_dense, &vl_root, None)?;
         let group_dense_plans = groups
             .iter()
@@ -2106,109 +1783,6 @@ impl FileWriter {
                 }
             })
             .collect::<Result<_, FormatError>>()?;
-
-        /// Prepared dense storage paired with its reserved file address for each object.
-        struct DenseReservations {
-            root: Option<(RelativeAddress, write::DenseAttrs)>,
-            groups: Vec<Option<(RelativeAddress, write::DenseAttrs)>>,
-            datasets: Vec<Option<(RelativeAddress, write::DenseAttrs)>>,
-        }
-
-        /// File addresses of the emitted dense heaps, in object order.
-        struct DenseSpans {
-            root: Option<RelativeAddress>,
-            groups: Vec<Option<RelativeAddress>>,
-            datasets: Vec<Option<RelativeAddress>>,
-        }
-
-        /// Serialized dense heaps and Attribute Info messages, in object order.
-        struct DenseBlobs {
-            root: Option<DenseAttrBlob>,
-            groups: Vec<Option<DenseAttrBlob>>,
-            datasets: Vec<Option<DenseAttrBlob>>,
-        }
-
-        impl DenseReservations {
-            /// Finalizes and serializes each heap at its reserved address.
-            ///
-            /// The caller completes attribute references and element digests before emission.
-            /// Each prepared value retains the geometry used to reserve its file space.
-            ///
-            /// # Errors
-            ///
-            /// Returns [`FormatError::Internal`] if an element digest is pending. Propagates
-            /// errors from [`finalize_dense_attrs`] and [`DenseAttrPlan::build`], including an
-            /// emitted length that differs from its reservation.
-            fn build(
-                self,
-                root_attrs: &[AttributeMessage],
-                groups: &[GrpFlat],
-                datasets: &[PreparedDataset],
-            ) -> Result<(DenseSpans, DenseBlobs), FormatError> {
-                let Self {
-                    root,
-                    groups: group_reservations,
-                    datasets: dataset_reservations,
-                } = self;
-                #[cfg(feature = "provenance")]
-                if datasets
-                    .iter()
-                    .any(|dataset| dataset.pending_hash.is_some())
-                {
-                    return Err(FormatError::Internal(
-                        "a provenance digest is incomplete before attribute encoding".into(),
-                    ));
-                }
-                fn one(
-                    attrs: &[AttributeMessage],
-                    span: Option<(RelativeAddress, write::DenseAttrs)>,
-                ) -> Result<Option<DenseEmission>, FormatError> {
-                    match span {
-                        Some((address, prepared)) => {
-                            let blob = finalize_dense_attrs(prepared, attrs)?.build(address)?;
-                            Ok(Some(DenseEmission { address, blob }))
-                        }
-                        None => Ok(None),
-                    }
-                }
-                let split = |emission: Option<DenseEmission>| match emission {
-                    Some(DenseEmission { address, blob }) => (Some(address), Some(blob)),
-                    None => (None, None),
-                };
-                let (root_span, root_blob) = split(one(root_attrs, root)?);
-                let mut group_spans = Vec::with_capacity(groups.len());
-                let mut group_blobs = Vec::with_capacity(groups.len());
-                for (group, reservation) in groups.iter().zip(group_reservations) {
-                    let (address, blob) = split(one(&group.attrs, reservation)?);
-                    group_spans.push(address);
-                    group_blobs.push(blob);
-                }
-                let mut dataset_spans = Vec::with_capacity(datasets.len());
-                let mut dataset_blobs = Vec::with_capacity(datasets.len());
-                for (dataset, reservation) in datasets.iter().zip(dataset_reservations) {
-                    let (address, blob) = split(one(&dataset.attrs, reservation)?);
-                    dataset_spans.push(address);
-                    dataset_blobs.push(blob);
-                }
-                Ok((
-                    DenseSpans {
-                        root: root_span,
-                        groups: group_spans,
-                        datasets: dataset_spans,
-                    },
-                    DenseBlobs {
-                        root: root_blob,
-                        groups: group_blobs,
-                        datasets: dataset_blobs,
-                    },
-                ))
-            }
-        }
-
-        struct DenseEmission {
-            address: RelativeAddress,
-            blob: DenseAttrBlob,
-        }
 
         // Size object headers at provisional addresses using the prepared dense metadata.
         // Borrow the object tables after variable-length staging and chunk compression.
@@ -2603,50 +2177,6 @@ impl FileWriter {
                 }
                 resolve_attrs(&mut d.attrs, &d.attr_committed_datatype_targets)?;
             }
-        }
-
-        struct DsLayout<'a> {
-            data: DsData<'a>,
-            data_addr: RelativeAddress,
-            chunked_msgs: Option<(ChunkedLayout<'a>, Option<Vec<u8>>)>,
-        }
-
-        /// Build every dataset's object header from its final layout.
-        ///
-        /// The paged and non-paged paths reach this point with different
-        /// addresses and the same datasets, so they share the build: a header
-        /// field added on one path and missed on the other would be a file that
-        /// changes shape with a property that is supposed to change only where
-        /// its bytes land.
-        fn build_ds_ohs(
-            widths: FormatWidths,
-            all_ds: &[PreparedDataset],
-            ds_layouts: &[DsLayout<'_>],
-            ds_dense_blobs: &[Option<DenseAttrBlob>],
-            ds_header_nil_paddings: &[(usize, usize)],
-            libver: LibVer,
-        ) -> Result<Vec<Vec<u8>>, FormatError> {
-            let mut oh_bytes: Vec<Vec<u8>> = Vec::with_capacity(all_ds.len());
-            let mut next_nil = ds_header_nil_paddings.iter().copied().peekable();
-            for (i, d) in all_ds.iter().enumerate() {
-                let layout = &ds_layouts[i];
-                let nil_padding = next_nil
-                    .next_if(|&(index, _)| index == i)
-                    .map_or(0, |(_, padding)| padding);
-                let oh = d.build_header_with_nil_padding(
-                    layout.data_addr,
-                    layout
-                        .chunked_msgs
-                        .as_ref()
-                        .map(|(chunked, pipeline)| (chunked.as_prepared(), pipeline.as_deref())),
-                    ds_dense_blobs[i].as_ref().map(|blob| &blob.attribute_info),
-                    libver,
-                    HeaderOptions::UNTRACKED_WITHOUT_OPTIONAL_FIELDS.with_widths(widths),
-                    nil_padding,
-                )?;
-                oh_bytes.push(oh);
-            }
-            Ok(oh_bytes)
         }
 
         let tables = LinkTables {
@@ -3168,13 +2698,6 @@ impl FileWriter {
         Self::put_userblock(writer, ub, &self.userblock_content)?;
         put_superblock(writer, &superblock)?;
 
-        /// Identifies borrowed bytes or a deferred dataset or group serialization.
-        enum FileData<'a> {
-            Bytes(&'a [u8]),
-            Dataset(usize),
-            Group(usize),
-        }
-
         let early_count = early_gcol
             .iter()
             .map(|&i| {
@@ -3523,6 +3046,472 @@ impl fmt::Debug for FileWriter {
             .field("file_space_settings", &self.file_space_settings)
             .finish_non_exhaustive()
     }
+}
+
+struct GrpFlat {
+    /// Link name in the owning group.
+    name: LinkNameBuf,
+    link_phase_change: LinkPhaseChange,
+    link_creation_order: CreationOrder,
+    attrs: Vec<AttributeMessage>,
+    /// Attribute indices paired with committed datatype targets for address resolution.
+    attr_committed_datatype_targets: Vec<(usize, ObjectTarget)>,
+    ds_indices: Vec<usize>,
+    sub_group_indices: Vec<usize>,
+    committed_indices: Vec<usize>,
+    link_order: ChildLinkOrder,
+}
+
+/// One committed datatype object, flattened out of the group tree.
+struct CtFlat {
+    /// Link name in the owning group.
+    name: LinkNameBuf,
+    dt: Datatype,
+}
+
+/// Prepares a dataset and appends its metadata and attribute heap patches.
+///
+/// Returns its index in `datasets`.
+///
+/// # Errors
+///
+/// Propagates errors from [`PreparedDataset::prepare_with_widths`].
+fn flatten_dataset(
+    widths: FormatWidths,
+    builder: DatasetBuilder,
+    datasets: &mut Vec<PreparedDataset>,
+    heaps: &mut Vec<Vec<VlPatch>>,
+    attr_heap: &mut SharedHeapCollections,
+) -> Result<usize, FormatError> {
+    let (dataset, patches) = PreparedDataset::prepare_with_widths(widths, builder, attr_heap)?;
+    let index = datasets.len();
+    datasets.push(dataset);
+    heaps.push(patches);
+    Ok(index)
+}
+
+/// Prepares committed datatype objects and returns their indices in `committed`.
+///
+/// # Errors
+///
+/// Returns [`FormatError::ZeroSizedDatatype`] if a datatype has zero element width.
+/// Propagates datatype-size and link-name errors.
+fn flatten_committed(
+    offset_width: OffsetWidth,
+    types: Vec<CommittedDatatype>,
+    committed: &mut Vec<CtFlat>,
+) -> Result<Vec<usize>, FormatError> {
+    types
+        .into_iter()
+        .map(|ct| {
+            let _ = ct.datatype.stored_size(offset_width)?;
+            committed.push(CtFlat {
+                name: link_name(ct.name)?,
+                dt: ct.datatype,
+            });
+            Ok(committed.len() - 1)
+        })
+        .collect()
+}
+
+fn flatten_group(
+    widths: FormatWidths,
+    g: FinishedGroup,
+    all_ds: &mut Vec<PreparedDataset>,
+    groups: &mut Vec<GrpFlat>,
+    committed: &mut Vec<CtFlat>,
+    grp_vl: &mut Vec<Vec<VlPatch>>,
+    ds_vl: &mut Vec<Vec<VlPatch>>,
+    attr_heap: &mut SharedHeapCollections,
+) -> Result<usize, FormatError> {
+    let FinishedGroupParts {
+        name,
+        link_phase_change,
+        link_creation_order,
+        datasets,
+        sub_groups,
+        attrs,
+        committed: group_committed,
+        link_order,
+    } = g.into_parts();
+    let name = name?;
+    let PreparedAttributes {
+        messages: gattrs,
+        committed_datatype_targets: attr_committed_datatype_targets,
+        heaps: patches,
+    } = PreparedAttributes::with_widths(widths, &attrs, attr_heap)?;
+    let committed_idx = flatten_committed(widths.offsets, group_committed, committed)?;
+    let mut ds_idx = Vec::new();
+    for db in datasets {
+        ds_idx.push(flatten_dataset(widths, db, all_ds, ds_vl, attr_heap)?);
+    }
+    let mut sub_grp_idx = Vec::new();
+    for sg in sub_groups {
+        sub_grp_idx.push(flatten_group(
+            widths, sg, all_ds, groups, committed, grp_vl, ds_vl, attr_heap,
+        )?);
+    }
+    let global_link_order =
+        link_order.resolve(link_creation_order, &ds_idx, &committed_idx, &sub_grp_idx)?;
+    require_unique_link_names(
+        ds_idx
+            .iter()
+            .map(|&index| all_ds[index].name.as_str())
+            .chain(
+                committed_idx
+                    .iter()
+                    .map(|&index| committed[index].name.as_str()),
+            )
+            .chain(sub_grp_idx.iter().map(|&index| groups[index].name.as_str())),
+    )?;
+    let gi = groups.len();
+    groups.push(GrpFlat {
+        name,
+        link_phase_change,
+        link_creation_order,
+        attrs: gattrs,
+        attr_committed_datatype_targets,
+        ds_indices: ds_idx,
+        sub_group_indices: sub_grp_idx,
+        committed_indices: committed_idx,
+        link_order: global_link_order,
+    });
+    grp_vl.push(patches);
+    Ok(gi)
+}
+
+/// Points the references of each attribute of `patches` at its strings in the shared
+/// collections at `addresses`.
+///
+/// # Errors
+///
+/// Returns the errors of [`type_builders::patch_vl_refs_at`].
+fn patch_shared_vl_refs(
+    offsets: OffsetWidth,
+    patches: &[VlPatch],
+    attrs: &mut [AttributeMessage],
+    addresses: &[u64],
+) -> Result<(), FormatError> {
+    for patch in patches {
+        let attr = attrs
+            .get_mut(patch.attr_index)
+            .ok_or_else(|| FormatError::Internal("a variable-length attribute is absent".into()))?;
+        type_builders::patch_vl_refs_at(offsets, &mut attr.raw_data, addresses, &patch.locations)?;
+    }
+    Ok(())
+}
+
+/// Reserves raw collection allocations and returns addresses for reference patching.
+///
+/// If `retain` is set, appends the addresses to `retained` for address-ordered emission.
+/// Under direct placement, the writer derives emission addresses from collection lengths.
+///
+/// # Errors
+///
+/// Returns [`FormatError::OffsetOverflow`] if a reservation exceeds [`u64::MAX`], or
+/// [`FormatError::Internal`] if an aggregate extends beyond the writer's EOA.
+fn place_collections(
+    collections: &[Vec<u8>],
+    allocation: &mut FileAllocation,
+    retained: &mut Vec<RelativeAddress>,
+    retain: bool,
+) -> Result<Vec<u64>, FormatError> {
+    let mut addresses = Vec::with_capacity(collections.len());
+    for collection in collections {
+        let address = allocation.reserve(
+            ByteLength::new(collection.len().to_u64()),
+            AllocationClass::Raw,
+        )?;
+        if retain {
+            retained.push(address);
+        }
+        addresses.push(address.get());
+    }
+    Ok(addresses)
+}
+
+/// Counts a shared reference after checking the datatype at the destination offset width.
+///
+/// The object header stores a shared reference to the committed datatype body. The reader
+/// uses that body to interpret the dataset or attribute values.
+///
+/// # Errors
+///
+/// Returns [`FormatError::UnknownCommittedDatatype`] if the target path is absent from
+/// the committed datatype index, or [`FormatError::CommittedDatatypeMismatch`] if the
+/// encoded bodies differ.
+/// Calls `user` for the name in the mismatch error. Propagates path resolution and
+/// datatype preparation errors.
+fn register_committed_use(
+    committed: &mut [(write::Datatype<'_>, u32)],
+    by_path: &BTreeMap<ObjectPathBuf, usize>,
+    target: &ObjectTarget,
+    dt: &Datatype,
+    user: impl FnOnce() -> String,
+) -> Result<(), FormatError> {
+    let path = target.path()?;
+    let Some(&ci) = by_path.get(path) else {
+        return Err(FormatError::UnknownCommittedDatatype(path.to_string()));
+    };
+    let (body, references) = &mut committed[ci];
+    if !body.matches_datatype(dt)? {
+        return Err(FormatError::CommittedDatatypeMismatch {
+            path: path.to_string(),
+            user: user(),
+        });
+    }
+    *references = references.saturating_add(1);
+    Ok(())
+}
+
+/// Everything a link can name, paired with the address assigned to it.
+///
+/// The sizing pass and the two emission paths differ only in which
+/// addresses they hold (dummy zeros against real ones), so they build
+/// this and share one link assembly path.
+struct LinkTables<'a> {
+    all_ds: &'a [PreparedDataset],
+    committed: &'a [CtFlat],
+    groups: &'a [GrpFlat],
+    ds_addrs: &'a [RelativeAddress],
+    committed_addrs: &'a [RelativeAddress],
+    group_addrs: &'a [RelativeAddress],
+}
+
+impl LinkTables<'_> {
+    /// Builds the [`LinkMessage`] sequence for one group.
+    ///
+    /// Under [`CreationOrder::Untracked`], lists datasets, committed datatypes, then
+    /// subgroups without creation-order values. Under [`CreationOrder::Tracked`] or
+    /// [`CreationOrder::Indexed`], lists children in `link_order` with zero-based
+    /// creation-order values.
+    ///
+    /// The sizing pass and both emission paths call this method so they produce the
+    /// exact same messages and header length.
+    fn links(
+        &self,
+        ds_indices: &[usize],
+        committed_indices: &[usize],
+        sub_group_indices: &[usize],
+        link_order: &ChildLinkOrder,
+        creation_order: CreationOrder,
+    ) -> Vec<LinkMessage> {
+        let tracked = creation_order != CreationOrder::Untracked;
+        if let (true, Some(entries)) = (tracked, link_order.explicit()) {
+            return entries
+                .iter()
+                .enumerate()
+                .map(|(order, &entry)| {
+                    let (name, addr) = match entry {
+                        ChildLink::Dataset(i) => (self.all_ds[i].name.as_str(), self.ds_addrs[i]),
+                        ChildLink::Committed(ci) => {
+                            (self.committed[ci].name.as_str(), self.committed_addrs[ci])
+                        }
+                        ChildLink::Group(gi) => {
+                            (self.groups[gi].name.as_str(), self.group_addrs[gi])
+                        }
+                    };
+                    make_hard_link(name, addr, Some(order.to_u64()))
+                })
+                .collect();
+        }
+        let mut links = Vec::with_capacity(
+            ds_indices.len() + committed_indices.len() + sub_group_indices.len(),
+        );
+        let mut push_link = |name: &str, addr: RelativeAddress| {
+            let order = tracked.then_some(links.len().to_u64());
+            links.push(make_hard_link(name, addr, order));
+        };
+        for &i in ds_indices {
+            push_link(self.all_ds[i].name.as_str(), self.ds_addrs[i]);
+        }
+        for &ci in committed_indices {
+            push_link(self.committed[ci].name.as_str(), self.committed_addrs[ci]);
+        }
+        for &gi in sub_group_indices {
+            push_link(self.groups[gi].name.as_str(), self.group_addrs[gi]);
+        }
+        links
+    }
+}
+
+/// Prepares dense geometry and deferred updates.
+///
+/// # Errors
+///
+/// Propagates errors from [`write::DenseAttrs::with_widths`].
+fn prepare_dense(
+    widths: FormatWidths,
+    attrs: &[AttributeMessage],
+    dense: bool,
+    patches: &[VlPatch],
+    payload: Option<usize>,
+) -> Result<Option<write::DenseAttrs>, FormatError> {
+    if !dense {
+        return Ok(None);
+    }
+    let fixups = patches
+        .iter()
+        .map(|patch| DenseAttrFixup::GlobalHeap {
+            attribute: patch.attr_index,
+        })
+        .chain(attrs.iter().enumerate().filter_map(|(attribute, attr)| {
+            attr.datatype_location
+                .is_committed()
+                .then_some(DenseAttrFixup::CommittedDatatype { attribute })
+        }))
+        .chain(payload.map(|attribute| DenseAttrFixup::Payload { attribute }));
+    write::DenseAttrs::with_widths(widths, attrs, DenseAttrCreationOrder::Untracked, fixups)
+        .map(Some)
+}
+
+/// Prepared dense storage paired with its reserved file address for each object.
+struct DenseReservations {
+    root: Option<(RelativeAddress, write::DenseAttrs)>,
+    groups: Vec<Option<(RelativeAddress, write::DenseAttrs)>>,
+    datasets: Vec<Option<(RelativeAddress, write::DenseAttrs)>>,
+}
+
+/// File addresses of the emitted dense heaps, in object order.
+struct DenseSpans {
+    root: Option<RelativeAddress>,
+    groups: Vec<Option<RelativeAddress>>,
+    datasets: Vec<Option<RelativeAddress>>,
+}
+
+/// Serialized dense heaps and Attribute Info messages, in object order.
+struct DenseBlobs {
+    root: Option<DenseAttrBlob>,
+    groups: Vec<Option<DenseAttrBlob>>,
+    datasets: Vec<Option<DenseAttrBlob>>,
+}
+
+impl DenseReservations {
+    /// Finalizes and serializes each heap at its reserved address.
+    ///
+    /// The caller completes attribute references and element digests before emission.
+    /// Each prepared value retains the geometry used to reserve its file space.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::Internal`] if an element digest is pending. Propagates
+    /// errors from [`finalize_dense_attrs`] and [`DenseAttrPlan::build`], including an
+    /// emitted length that differs from its reservation.
+    fn build(
+        self,
+        root_attrs: &[AttributeMessage],
+        groups: &[GrpFlat],
+        datasets: &[PreparedDataset],
+    ) -> Result<(DenseSpans, DenseBlobs), FormatError> {
+        fn one(
+            attrs: &[AttributeMessage],
+            span: Option<(RelativeAddress, write::DenseAttrs)>,
+        ) -> Result<Option<DenseEmission>, FormatError> {
+            match span {
+                Some((address, prepared)) => {
+                    let blob = finalize_dense_attrs(prepared, attrs)?.build(address)?;
+                    Ok(Some(DenseEmission { address, blob }))
+                }
+                None => Ok(None),
+            }
+        }
+
+        let Self {
+            root,
+            groups: group_reservations,
+            datasets: dataset_reservations,
+        } = self;
+        #[cfg(feature = "provenance")]
+        if datasets
+            .iter()
+            .any(|dataset| dataset.pending_hash.is_some())
+        {
+            return Err(FormatError::Internal(
+                "a provenance digest is incomplete before attribute encoding".into(),
+            ));
+        }
+        let split = |emission: Option<DenseEmission>| match emission {
+            Some(DenseEmission { address, blob }) => (Some(address), Some(blob)),
+            None => (None, None),
+        };
+        let (root_span, root_blob) = split(one(root_attrs, root)?);
+        let mut group_spans = Vec::with_capacity(groups.len());
+        let mut group_blobs = Vec::with_capacity(groups.len());
+        for (group, reservation) in groups.iter().zip(group_reservations) {
+            let (address, blob) = split(one(&group.attrs, reservation)?);
+            group_spans.push(address);
+            group_blobs.push(blob);
+        }
+        let mut dataset_spans = Vec::with_capacity(datasets.len());
+        let mut dataset_blobs = Vec::with_capacity(datasets.len());
+        for (dataset, reservation) in datasets.iter().zip(dataset_reservations) {
+            let (address, blob) = split(one(&dataset.attrs, reservation)?);
+            dataset_spans.push(address);
+            dataset_blobs.push(blob);
+        }
+        Ok((
+            DenseSpans {
+                root: root_span,
+                groups: group_spans,
+                datasets: dataset_spans,
+            },
+            DenseBlobs {
+                root: root_blob,
+                groups: group_blobs,
+                datasets: dataset_blobs,
+            },
+        ))
+    }
+}
+
+struct DenseEmission {
+    address: RelativeAddress,
+    blob: DenseAttrBlob,
+}
+
+struct DsLayout<'a> {
+    data: DsData<'a>,
+    data_addr: RelativeAddress,
+    chunked_msgs: Option<(ChunkedLayout<'a>, Option<Vec<u8>>)>,
+}
+
+/// Builds every dataset's object header from its paged or non-paged layout.
+fn build_ds_ohs(
+    widths: FormatWidths,
+    all_ds: &[PreparedDataset],
+    ds_layouts: &[DsLayout<'_>],
+    ds_dense_blobs: &[Option<DenseAttrBlob>],
+    ds_header_nil_paddings: &[(usize, usize)],
+    libver: LibVer,
+) -> Result<Vec<Vec<u8>>, FormatError> {
+    let mut oh_bytes: Vec<Vec<u8>> = Vec::with_capacity(all_ds.len());
+    let mut next_nil = ds_header_nil_paddings.iter().copied().peekable();
+    for (i, d) in all_ds.iter().enumerate() {
+        let layout = &ds_layouts[i];
+        let nil_padding = next_nil
+            .next_if(|&(index, _)| index == i)
+            .map_or(0, |(_, padding)| padding);
+        let oh = d.build_header_with_nil_padding(
+            layout.data_addr,
+            layout
+                .chunked_msgs
+                .as_ref()
+                .map(|(chunked, pipeline)| (chunked.as_prepared(), pipeline.as_deref())),
+            ds_dense_blobs[i].as_ref().map(|blob| &blob.attribute_info),
+            libver,
+            HeaderOptions::UNTRACKED_WITHOUT_OPTIONAL_FIELDS.with_widths(widths),
+            nil_padding,
+        )?;
+        oh_bytes.push(oh);
+    }
+    Ok(oh_bytes)
+}
+
+/// Identifies borrowed bytes or a deferred dataset or group serialization.
+enum FileData<'a> {
+    Bytes(&'a [u8]),
+    Dataset(usize),
+    Group(usize),
 }
 
 /// Returns the File Space Info message used to size the superblock extension.

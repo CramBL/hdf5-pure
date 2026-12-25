@@ -129,6 +129,12 @@ fn unsupported_object_decode_is_refused_by_name() {
     use hdf5_pure_engine::FileBuilder;
     use hdf5_pure_mat::MatError;
 
+    #[derive(Deserialize, Debug)]
+    struct Root {
+        #[allow(dead_code)]
+        f: f64,
+    }
+
     // `MATLAB_object_decode == 1` marks a function handle, whose on-disk layout
     // differs from MCOS opaque objects and is not yet decoded. It must refuse by
     // name rather than misread or panic. (MCOS classes — `datetime`,
@@ -143,11 +149,6 @@ fn unsupported_object_decode_is_refused_by_name() {
         .set_attr("MATLAB_object_decode", AttrValue::I32(1));
     let bytes = builder.finish().unwrap();
 
-    #[derive(Deserialize, Debug)]
-    struct Root {
-        #[allow(dead_code)]
-        f: f64,
-    }
     let err = hdf5_pure_mat::from_bytes::<Root>(&bytes)
         .expect_err("function_handle is not yet supported");
     assert!(

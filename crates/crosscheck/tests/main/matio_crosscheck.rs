@@ -718,6 +718,11 @@ fn full_roundtrip_via_matio() {
 /// datasets with a unit dimension into `Vec1D` and lose the orientation.
 #[test]
 fn hdf5_pure_reads_column_vector_matrix_from_matio() {
+    #[derive(serde::Deserialize)]
+    struct ColOnly {
+        m: Matrix<f64>,
+    }
+
     let _g = lock::matio_lock();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("colvec.mat");
@@ -727,10 +732,6 @@ fn hdf5_pure_reads_column_vector_matrix_from_matio() {
         f.write(MatVar::f64_matrix("m", 3, 1, &[10.0, 20.0, 30.0]));
     }
 
-    #[derive(serde::Deserialize)]
-    struct ColOnly {
-        m: Matrix<f64>,
-    }
     let parsed: ColOnly = hdf5_pure_mat::from_file(&path).unwrap();
     assert_eq!(parsed.m.rows(), 3);
     assert_eq!(parsed.m.cols(), 1);
@@ -740,6 +741,11 @@ fn hdf5_pure_reads_column_vector_matrix_from_matio() {
 /// Companion: row-vector matrix from matio round-trips as (1, N).
 #[test]
 fn hdf5_pure_reads_row_vector_matrix_from_matio() {
+    #[derive(serde::Deserialize)]
+    struct RowOnly {
+        m: Matrix<f64>,
+    }
+
     let _g = lock::matio_lock();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("rowvec.mat");
@@ -749,10 +755,6 @@ fn hdf5_pure_reads_row_vector_matrix_from_matio() {
         f.write(MatVar::f64_matrix("m", 1, 4, &[10.0, 20.0, 30.0, 40.0]));
     }
 
-    #[derive(serde::Deserialize)]
-    struct RowOnly {
-        m: Matrix<f64>,
-    }
     let parsed: RowOnly = hdf5_pure_mat::from_file(&path).unwrap();
     assert_eq!(parsed.m.rows(), 1);
     assert_eq!(parsed.m.cols(), 4);

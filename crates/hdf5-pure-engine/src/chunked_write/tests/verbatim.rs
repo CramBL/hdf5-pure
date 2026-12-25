@@ -320,6 +320,15 @@ fn verbatim_preparation_rejects_payload_length_overflow() {
 
 #[test]
 fn a_verbatim_plan_reserves_only_the_chunks_and_the_index() {
+    struct SizedChunks<'a>(&'a [u64]);
+
+    impl ChunkProvider for SizedChunks<'_> {
+        fn chunk_bytes(&self, index: usize, out: &mut Vec<u8>) -> Result<(), FormatError> {
+            out.resize(self.0[index] as usize, 0xAB);
+            Ok(())
+        }
+    }
+
     let meta: Vec<ChunkMeta> = [37u64, 111, 5]
         .into_iter()
         .map(|compressed_size| ChunkMeta {
@@ -344,13 +353,6 @@ fn a_verbatim_plan_reserves_only_the_chunks_and_the_index() {
     assert_eq!(planned, vec![37, 111, 5]);
 
     // Compare the planned length with bytes written by an independent chunk provider.
-    struct SizedChunks<'a>(&'a [u64]);
-    impl ChunkProvider for SizedChunks<'_> {
-        fn chunk_bytes(&self, index: usize, out: &mut Vec<u8>) -> Result<(), FormatError> {
-            out.resize(self.0[index] as usize, 0xAB);
-            Ok(())
-        }
-    }
     let sizes: Vec<u64> = meta.iter().map(|m| m.compressed_size).collect();
     let mut emitted: Vec<u8> = Vec::new();
     chunked_write::emit_chunked_data_verbatim(&mut emitted, &layout.plan, &SizedChunks(&sizes))

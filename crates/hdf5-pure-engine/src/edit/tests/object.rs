@@ -1579,10 +1579,11 @@ fn replace_dataspace_message_rejects_a_header_without_a_dataspace() {
 fn edit_session_reports_root_address_overflow_when_resolving_a_path() {
     use crate::writer::FileBuilder;
 
+    const UB: u64 = 512;
+
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("edit_root_overflow.h5");
 
-    const UB: u64 = 512;
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::try_from(UB).unwrap());
     b.create_dataset("d").with_data::<i32>(&[1, 2, 3]);

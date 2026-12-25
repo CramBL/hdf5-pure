@@ -20,6 +20,11 @@ use test_util_hdf5::mat_file::{self, Cell};
 
 #[test]
 fn datetime_decodes_millis_and_sub_ms() {
+    #[derive(Deserialize)]
+    struct Doc {
+        ts: MatDatetime,
+    }
+
     // datetime with one object whose `data` property is a 1x2 complex double:
     // 1000 ms (whole) and 2000 ms + 0.5 ms sub-millisecond.
     let blob = FileWrapper::new(&["datetime", "data"])
@@ -40,10 +45,6 @@ fn datetime_decodes_millis_and_sub_ms() {
         &[],
     );
 
-    #[derive(Deserialize)]
-    struct Doc {
-        ts: MatDatetime,
-    }
     let doc: Doc = hdf5_pure_mat::from_bytes(&bytes).expect("decode datetime");
     assert_eq!(doc.ts.millis_utc, vec![1000.0, 2000.0]);
     assert_eq!(doc.ts.sub_ms, vec![0.0, 0.5]);
@@ -52,6 +53,11 @@ fn datetime_decodes_millis_and_sub_ms() {
 
 #[test]
 fn datetime_carries_format_string() {
+    #[derive(Deserialize)]
+    struct Doc {
+        t: MatDatetime,
+    }
+
     let blob = FileWrapper::new(&["datetime", "data", "fmt"])
         .class(0, 1)
         .object(1, 0, 1)
@@ -71,10 +77,6 @@ fn datetime_carries_format_string() {
         &[],
     );
 
-    #[derive(Deserialize)]
-    struct Doc {
-        t: MatDatetime,
-    }
     let doc: Doc = hdf5_pure_mat::from_bytes(&bytes).expect("decode datetime with fmt");
     assert_eq!(doc.t.millis_utc, vec![0.0]);
     assert_eq!(doc.t.fmt.as_deref(), Some("uuuu-MM-dd"));
@@ -82,6 +84,11 @@ fn datetime_carries_format_string() {
 
 #[test]
 fn duration_decodes_milliseconds() {
+    #[derive(Deserialize)]
+    struct Doc {
+        elapsed: MatDuration,
+    }
+
     let blob = FileWrapper::new(&["duration", "millis"])
         .class(0, 1)
         .object(1, 0, 1)
@@ -100,10 +107,6 @@ fn duration_decodes_milliseconds() {
         &[],
     );
 
-    #[derive(Deserialize)]
-    struct Doc {
-        elapsed: MatDuration,
-    }
     let doc: Doc = hdf5_pure_mat::from_bytes(&bytes).expect("decode duration");
     assert_eq!(doc.elapsed.millis, vec![1000.0, 2000.0, 60_000.0]);
     assert_eq!(doc.elapsed.seconds(), vec![1.0, 2.0, 60.0]);
@@ -111,6 +114,11 @@ fn duration_decodes_milliseconds() {
 
 #[test]
 fn categorical_decodes_codes_categories_and_flags() {
+    #[derive(Deserialize)]
+    struct Doc {
+        grade: MatCategorical,
+    }
+
     // codes 1-based with a 0 = <undefined>; two categories; ordinal, unprotected.
     let blob = FileWrapper::new(&[
         "categorical",
@@ -148,10 +156,6 @@ fn categorical_decodes_codes_categories_and_flags() {
         ],
     );
 
-    #[derive(Deserialize)]
-    struct Doc {
-        grade: MatCategorical,
-    }
     let doc: Doc = hdf5_pure_mat::from_bytes(&bytes).expect("decode categorical");
     assert_eq!(doc.grade.codes, vec![1, 2, 1, 0]);
     assert_eq!(
@@ -173,6 +177,16 @@ fn categorical_decodes_codes_categories_and_flags() {
 
 #[test]
 fn unknown_opaque_class_is_lossless() {
+    #[derive(Deserialize)]
+    struct Inner {
+        value: f64,
+    }
+
+    #[derive(Deserialize)]
+    struct Doc {
+        m: Inner,
+    }
+
     // A class without a dedicated decoder (here a namespaced `containers.Map`)
     // surfaces its raw properties so it still deserializes as a struct.
     let blob = FileWrapper::new(&["containers", "Map", "value"])
@@ -193,20 +207,18 @@ fn unknown_opaque_class_is_lossless() {
         &[],
     );
 
-    #[derive(Deserialize)]
-    struct Inner {
-        value: f64,
-    }
-    #[derive(Deserialize)]
-    struct Doc {
-        m: Inner,
-    }
     let doc: Doc = hdf5_pure_mat::from_bytes(&bytes).expect("decode unknown opaque as struct");
     assert_eq!(doc.m.value, 42.0);
 }
 
 #[test]
 fn string_after_a_duration_decodes() {
+    #[derive(Deserialize)]
+    struct Doc {
+        d: MatDuration,
+        s: String,
+    }
+
     // The layout MATLAB R2026b writes for `d = seconds(1); s = "x"`. The
     // duration is object 1 and its two properties take heap cells 0 and 1, so
     // the payload of the string, object 2, is in heap cell 2.
@@ -234,11 +246,6 @@ fn string_after_a_duration_decodes() {
         &[],
     );
 
-    #[derive(Deserialize)]
-    struct Doc {
-        d: MatDuration,
-        s: String,
-    }
     let doc: Doc = hdf5_pure_mat::from_bytes(&bytes).expect("decode a string after a duration");
     assert_eq!(doc.d.millis, [1_000.0]);
     assert_eq!(doc.d.fmt.as_deref(), Some("s"));
@@ -247,6 +254,12 @@ fn string_after_a_duration_decodes() {
 
 #[test]
 fn dangling_heap_reference_is_an_error_not_a_panic() {
+    #[derive(Deserialize)]
+    struct Doc {
+        #[allow(dead_code)]
+        ts: MatDatetime,
+    }
+
     // A property points at heap value 5 (MCOS cell 7), which does not exist.
     let blob = FileWrapper::new(&["datetime", "data"])
         .class(0, 1)
@@ -262,11 +275,6 @@ fn dangling_heap_reference_is_an_error_not_a_panic() {
         &[],
     );
 
-    #[derive(Deserialize)]
-    struct Doc {
-        #[allow(dead_code)]
-        ts: MatDatetime,
-    }
     let result: Result<Doc, _> = hdf5_pure_mat::from_bytes(&bytes);
     let error = result.err().unwrap();
     assert!(

@@ -157,14 +157,16 @@ fn table_meta_key_does_not_leak_into_plain_targets() {
     struct File {
         table_numeric: Strict,
     }
-    let f = mat_file::decode_fixture(test_util::data(FIXTURE), hdf5_pure_mat::from_bytes::<File>);
-    assert_eq!(f.table_numeric.var1, vec![1.1, 2.2, 3.3]);
-    assert_eq!(f.table_numeric.var2, vec![4.4, 5.5, 6.6]);
 
     #[derive(Deserialize)]
     struct MapFile {
         table_numeric: BTreeMap<String, Vec<f64>>,
     }
+
+    let f = mat_file::decode_fixture(test_util::data(FIXTURE), hdf5_pure_mat::from_bytes::<File>);
+    assert_eq!(f.table_numeric.var1, vec![1.1, 2.2, 3.3]);
+    assert_eq!(f.table_numeric.var2, vec![4.4, 5.5, 6.6]);
+
     let m = mat_file::decode_fixture(
         test_util::data(FIXTURE),
         hdf5_pure_mat::from_bytes::<MapFile>,

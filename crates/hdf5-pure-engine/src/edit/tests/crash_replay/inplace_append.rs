@@ -65,14 +65,16 @@ fn appending_to_a_paged_file_survives_a_crash_at_every_write() {
 
 #[test]
 fn a_crashed_append_can_be_reopened_and_appended_to() {
+    const RECOVER_ROUNDS: i32 = ROUNDS;
+
+    // Appends 40 full chunks on recovery to reach past the interrupted allocation boundary.
+    const RECOVER_CHUNKS: i32 = 40;
+    const RECOVER_APPEND: i32 = RECOVER_CHUNKS * ROUND;
+
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("recover.h5");
     support::warmed_base(&path, false);
 
-    const RECOVER_ROUNDS: i32 = ROUNDS;
-    // Appends 40 full chunks on recovery to reach past the interrupted allocation boundary.
-    const RECOVER_CHUNKS: i32 = 40;
-    const RECOVER_APPEND: i32 = RECOVER_CHUNKS * ROUND;
     let rec = Recording::of("recover", &path, |p| {
         let mut s = WriteEngine::open_with_locking(p, FileLocking::Enabled).unwrap();
         s.set_sync_policy(SyncPolicy::OnClose);

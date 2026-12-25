@@ -1210,6 +1210,12 @@ fn multi_link_or_zero_count_symbol_table_rejects_conversion_in_phase_zero_with_z
     #[case] reference_count: u32,
     #[case] expected_reason: &str,
 ) {
+    #[derive(Clone, Copy, Debug)]
+    enum LinkOp {
+        Add,
+        Delete,
+    }
+
     let dir = tempfile::tempdir().unwrap();
     let path = dir
         .path()
@@ -1267,11 +1273,6 @@ fn multi_link_or_zero_count_symbol_table_rejects_conversion_in_phase_zero_with_z
     );
     let before = fs::read(&path).unwrap();
 
-    #[derive(Clone, Copy, Debug)]
-    enum LinkOp {
-        Add,
-        Delete,
-    }
     for operation in [LinkOp::Add, LinkOp::Delete] {
         let mut engine = open_always_unbuffered(&path);
         match operation {

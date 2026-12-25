@@ -593,9 +593,10 @@ fn a_reference_handle_reads_until_a_commit_could_have_moved_its_object() {
 // `Relocating` advances both revisions, `InPlace` content only, and `Nothing` neither.
 #[test]
 fn every_write_entry_point_declares_what_it_changes() {
+    type Step = (&'static str, Change, fn(&File));
+
     let dir = tempfile::tempdir().unwrap();
 
-    type Step = (&'static str, Change, fn(&File));
     let steps: Vec<Step> = vec![
         ("File::sync", Change::Nothing, |f| {
             f.sync().unwrap();

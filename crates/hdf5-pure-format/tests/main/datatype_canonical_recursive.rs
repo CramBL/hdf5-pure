@@ -107,12 +107,12 @@ fn nested_array_datatype_checks_capacity_before_writing(
 }
 
 fn assert_encoded_capacity(datatype: &Datatype, width: OffsetWidth, expected: &[u8]) {
+    #[repr(C, align(8))]
+    struct Aligned([u8; 128]);
+
     let encoded = format::write::Datatype::new(datatype, width).unwrap();
     assert_eq!(encoded.encoded_size(), expected.len());
     assert_eq!(encoded.to_bytes(), expected);
-
-    #[repr(C, align(8))]
-    struct Aligned([u8; 128]);
 
     let guard = 0xa5;
     let mut storage = Aligned([guard; 128]);

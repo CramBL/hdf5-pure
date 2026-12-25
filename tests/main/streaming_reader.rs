@@ -151,8 +151,10 @@ fn write_many_datasets(path: &std::path::Path, count: usize) {
 /// (issue #353).
 #[test]
 fn metadata_cache_stats_report_what_the_budget_bought() {
-    let path = test_util::temp::temp_path("mdc_stats.h5");
     const DATASETS: usize = 32;
+    const BUDGET: usize = 1 << 20;
+
+    let path = test_util::temp::temp_path("mdc_stats.h5");
     write_many_datasets(&path, DATASETS);
 
     let read_every = |file: &File| {
@@ -168,7 +170,6 @@ fn metadata_cache_stats_report_what_the_budget_bought() {
     read_every(&uncached);
     assert_eq!(uncached.metadata_cache_stats(), None);
 
-    const BUDGET: usize = 1 << 20;
     let in_memory = File::from_bytes_with_options(
         std::fs::read(&path).unwrap(),
         FileAccessProperties::new().with_metadata_cache(MetadataCacheConfig::new(BUDGET)),
@@ -227,11 +228,12 @@ fn metadata_cache_stats_report_what_the_budget_bought() {
 /// set says so, in the one figure that means "raising this would help".
 #[test]
 fn a_budget_too_small_for_the_file_reports_evictions() {
-    let path = test_util::temp::temp_path("mdc_tight.h5");
     const DATASETS: usize = 32;
+    const BUDGET: usize = 1024;
+
+    let path = test_util::temp::temp_path("mdc_tight.h5");
     write_many_datasets(&path, DATASETS);
 
-    const BUDGET: usize = 1024;
     let file = File::open_with_options(
         &path,
         FileAccessProperties::new().with_metadata_cache(MetadataCacheConfig::new(BUDGET)),

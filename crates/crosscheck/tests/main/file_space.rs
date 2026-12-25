@@ -5100,8 +5100,9 @@ fn c_library_reads_our_paged_file_after_group_churn() {
 /// file and hdf5-pure reads the result.
 #[test]
 fn c_library_reads_our_file_after_a_release_shortened_it() {
-    let dir = tempfile::tempdir().unwrap();
     const ROWS: usize = 65536;
+
+    let dir = tempfile::tempdir().unwrap();
     let payload: Vec<i32> = (0..ROWS as i32).collect();
 
     for (label, strategy, paged) in [
@@ -5937,6 +5938,10 @@ fn a_page_tail_short_of_the_threshold_stays_tracked_as_libhdf5_tracks_it(
 
 #[test]
 fn a_paged_persisting_edit_that_tracks_no_free_space_records_the_end_of_allocation_for_libhdf5() {
+    // Probe at `TWO_BYTE_CHUNK0_THRESHOLD` so the writer uses a 2-byte "Size of Chunk #0" field
+    // for both the probe and the final root object header.
+    const PROBE_FILL_LEN: u64 = 512;
+
     let dir = tempfile::tempdir().unwrap();
     let base = dir.path().join("base.h5");
     let path = dir.path().join("ours.h5");
@@ -5973,9 +5978,6 @@ fn a_paged_persisting_edit_that_tracks_no_free_space_records_the_end_of_allocati
         file.close().unwrap();
         parse_v2_object_header_len(&base_bytes, ext_addr)
     };
-    // Probe at `TWO_BYTE_CHUNK0_THRESHOLD` so the writer uses a 2-byte "Size of Chunk #0" field
-    // for both the probe and the final root object header.
-    const PROBE_FILL_LEN: u64 = 512;
     write_fill_attribute(PROBE_FILL_LEN);
     let fill_len = {
         let probe_bytes = std::fs::read(&path).unwrap();

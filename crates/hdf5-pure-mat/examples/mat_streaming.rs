@@ -66,11 +66,12 @@ impl DataProducer for Acquisition {
 }
 
 fn main() {
+    const CHANNELS: usize = 4;
+    const SAMPLES: usize = 500_000;
+
     let dir = tempfile::tempdir().expect("temp dir");
     let path = dir.path().join("capture.mat");
 
-    const CHANNELS: usize = 4;
-    const SAMPLES: usize = 500_000;
     // `[channels, samples]`, not the transpose. MATLAB is column-major, so this
     // shape puts one timestep's channels next to each other and the blocks run
     // forward through time — the order an acquisition produces them in. The
