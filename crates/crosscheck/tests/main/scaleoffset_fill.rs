@@ -685,15 +685,8 @@ fn the_float_full_precision_fallback_header_matches_the_c_library() {
     assert_one_byte_identical_chunk(ScaleOffset::FloatDScale(0), &f32_values, append_to_col);
 }
 
-/// A **fill-undefined** fixture, which the C library's own API cannot create:
-/// `H5P_fill_value_defined` answers `DEFAULT` for an untouched fill value, so
-/// every dataset it builds records `FILL_DEFINED`. The only route is to let
-/// this crate create the dataset — its builder always records
-/// `FILL_UNDEFINED` — and then have the C library rewrite the data through the
-/// file's own `cd_values`, which re-runs its encoder on them.
-///
-/// Without this, the whole fill-undefined half of the encoder has no
-/// byte-level oracle at all.
+/// Rewrites `col` through libhdf5, which encodes its chunks again with the `cd_values` the file
+/// stores.
 fn c_reencode_in_place<T: libhdf5::H5Type + Copy>(path: &std::path::Path, data: &[T]) {
     let f = libhdf5::File::open_rw(path).unwrap();
     f.dataset("col").unwrap().write_raw(data).unwrap();
@@ -709,90 +702,74 @@ fn first_chunk_header(path: &std::path::Path) -> Vec<u8> {
     bytes[s..s + 21].to_vec()
 }
 
-/// The full-precision fallback header, at every integer width this crate
-/// writes and in both signednesses, against the C library re-encoding the same
-/// chunk through the same `cd_values`.
+/// The full-precision fallback header of 1- and 2-byte integers, against the C library
+/// re-encoding the same chunk through the same `cd_values`.
 ///
-/// The reference reaches that path by an early `return` that skips the
-/// `*minval = min` its packed paths end with, so every one of these carries a
-/// zero where the chunk's minimum would otherwise be — and every fixture's
-/// minimum is deliberately non-zero, so an encoder that wrote the minimum here
-/// fails rather than agreeing by luck.
+/// Both encoders store a zero minimum, except that libhdf5 stores the chunk's minimum for `i16`
+/// from HDF5 2.3.0 on. Every fixture's minimum is non-zero, so the two cannot be confused.
 ///
-/// One width is the exception, and only in the *other* fill mode: `signed char`
-/// is the one type `H5Z__scaleoffset_precompress_i` hand-expands rather than
-/// routing through the `H5Z_scaleoffset_check_2` macro, and the expansion
-/// assigns `*minval` in its fill-**undefined** early return. Nothing this crate
-/// writes records an undefined fill value any more — the reference records a
-/// defined one for every scale-offset dataset, and so does this crate — so that
-/// branch is reachable only by re-encoding a file that already carries one, and
-/// `the_fill_undefined_fallback_carries_the_signed_char_minimum` covers it
-/// against the encoder directly.
+/// With an undefined fill value, libhdf5 also stores the minimum for `signed char`. This crate's
+/// builder writes no such dataset, so
+/// `the_fill_undefined_fallback_carries_the_signed_char_minimum` covers that case against the
+/// encoder directly.
 ///
-/// `i32`/`i64` are left out on purpose. The reference's `max - min` overflows
-/// signed arithmetic at their extremes, and this build traps inside
-/// `H5Dwrite` rather than returning a comparison.
+/// `i32` and `i64` are left out: in HDF5 2.2.0 and earlier, `max - min` overflows signed
+/// arithmetic for a chunk that needs the fallback.
+#[cfg(target_endian = "little")]
+#[rstest::rstest]
+#[case::i8([-128_i8, 126, -128, 126, -1, -2, -3, -4], 0)]
+#[case::u8([1_u8, 255, 1, 255, 2, 3, 4, 5], 0)]
+#[case::i16([-32768_i16, 32766, -32768, 32766, -1, -2, -3, -4], native_i16_fallback_minimum())]
+#[case::u16([1_u16, 65535, 1, 65535, 2, 3, 4, 5], 0)]
+fn one_and_two_byte_fallback_headers_have_the_expected_minimum<T: H5Element + H5Type + Copy>(
+    #[case] data: [T; 8],
+    #[case] native_minimum: u64,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("fallback.h5");
+    let mut builder = hdf5_pure::FileBuilder::new();
+    builder
+        .create_dataset("col")
+        .with_data(&data)
+        .with_shape(&[8])
+        .with_chunks(&[8])
+        .with_scale_offset(ScaleOffset::Integer(0));
+    builder.write(&path).unwrap();
+    let full_width = u32::try_from(8 * size_of::<T>()).unwrap();
+    assert_eq!(first_chunk_header(&path), chunk_header(full_width, 0));
+
+    c_reencode_in_place(&path, &data);
+    assert_eq!(
+        first_chunk_header(&path),
+        chunk_header(full_width, native_minimum)
+    );
+}
+
+// `H5Z_scaleoffset_check_2` in `H5Zscaleoffset.c`, HDF5 2.3.0 and 2.3.1, converts both bounds to
+// `unsigned short` before subtracting them. C promotes them to `int`, so the negative difference
+// does not exceed the full-precision threshold, and `H5Z_scaleoffset_precompress_2` stores the
+// minimum. HDF5 2.2.0 and earlier return at the threshold and store zero.
+#[cfg(target_endian = "little")]
+fn native_i16_fallback_minimum() -> u64 {
+    if libhdf5::library_version() >= (2, 3, 0) {
+        i64::from(i16::MIN).cast_unsigned()
+    } else {
+        0
+    }
+}
+
+#[cfg(target_endian = "little")]
+fn chunk_header(minbits: u32, minimum: u64) -> Vec<u8> {
+    let mut header = minbits.to_le_bytes().to_vec();
+    header.push(8);
+    header.extend(minimum.to_le_bytes());
+    header.extend([0; 8]);
+    header
+}
+
 #[test]
 #[cfg(target_endian = "little")]
-fn the_fallback_header_matches_the_c_library_at_every_width() {
-    let dir = tempfile::tempdir().unwrap();
-
-    // Each fixture spreads past `width_max - 2` for its width, so the
-    // full-precision fallback fires, with a minimum that is not zero.
-    let i8_data: Vec<i8> = vec![-128, 126, -128, 126, -1, -2, -3, -4];
-    let u8_data: Vec<u8> = vec![1, 255, 1, 255, 2, 3, 4, 5];
-    let i16_data: Vec<i16> = vec![-32768, 32766, -32768, 32766, -1, -2, -3, -4];
-    let u16_data: Vec<u16> = vec![1, 65535, 1, 65535, 2, 3, 4, 5];
-
-    let check = |name: &str, want_minval: u64, build: &dyn Fn(&std::path::Path)| {
-        let path = dir.path().join(format!("{name}.h5"));
-        build(&path);
-        let ours = first_chunk_header(&path);
-        assert_eq!(
-            u32::from_le_bytes(ours[..4].try_into().unwrap()),
-            u32::from(name[1..].parse::<u8>().unwrap()),
-            "{name}: the fixture must reach the full-precision fallback",
-        );
-        assert_eq!(
-            u64::from_le_bytes(ours[5..13].try_into().unwrap()),
-            want_minval,
-            "{name}: minval on the fallback path",
-        );
-        ours
-    };
-
-    macro_rules! case {
-        ($name:literal, $data:expr, $want:expr) => {{
-            let header = check($name, $want, &|p: &std::path::Path| {
-                let mut b = hdf5_pure::FileBuilder::new();
-                b.create_dataset("col")
-                    .with_data(&$data)
-                    .with_shape(&[$data.len() as u64])
-                    .with_chunks(&[$data.len() as u64])
-                    .with_scale_offset(ScaleOffset::Integer(0));
-                b.write(p).unwrap();
-            });
-            let path = dir.path().join(format!("{}.h5", $name));
-            c_reencode_in_place(&path, &$data);
-            assert_eq!(
-                header,
-                first_chunk_header(&path),
-                "{}, fill undefined",
-                $name
-            );
-        }};
-    }
-
-    // The fill value these are written with is the defined default, so all four
-    // take the macro-driven path and carry zero.
-    case!("i8", i8_data, 0);
-    case!("u8", u8_data, 0);
-    case!("i16", i16_data, 0);
-    case!("u16", u16_data, 0);
-
-    // The same holds for a fill value the caller chose, on the one width whose
-    // hand-expanded branch could have differed. Non-fill values spread
-    // -128..127, past the fallback threshold.
+fn the_i8_fallback_chunk_with_a_chosen_fill_value_matches_the_c_library() {
     assert_one_byte_identical_chunk(
         ScaleOffset::Integer(0),
         &[5i8, -128, 127, 5, -128, 127, 0, 1],

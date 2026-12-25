@@ -147,7 +147,8 @@ fn extend_last_record_past_chunk(path: &Path, image: &mut [u8], continuation: bo
 // The chunk decoder in `H5Ocache.c` rejects the overrun before decoding the message body
 // in HDF5 1.8.23 (`H5O_chunk_deserialize`) and HDF5 1.10.11, 1.12.3, and 1.14.6
 // (`H5O__chunk_deserialize`). In HDF5 2.2.0, `H5O__chunk_deserialize` rejects the chunk
-// when it checks that the checksum bytes are available.
+// when it checks that the checksum bytes are available. In HDF5 2.3.1, it rejects the record
+// itself, whose body ends past the last byte before the checksum.
 fn assert_native_record_overrun(error: &libhdf5::Error) {
     let version = libhdf5::library_version();
     let function = if version < (1, 10, 0) {
@@ -155,7 +156,12 @@ fn assert_native_record_overrun(error: &libhdf5::Error) {
     } else {
         "H5O__chunk_deserialize"
     };
-    let (minor, description) = if version >= (2, 2, 0) {
+    let (minor, description) = if version >= (2, 3, 1) {
+        (
+            MinorErrorCode::Overflow,
+            "decoding pointer advanced too far",
+        )
+    } else if version >= (2, 2, 0) {
         (
             MinorErrorCode::Overflow,
             "ran off end of input buffer while decoding",

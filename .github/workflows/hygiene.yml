@@ -69,14 +69,14 @@ jobs:
       - name: Justfiles
         run: just hygiene::justfiles
 
-      # The interop matrix must include the release `hdf5-metno` bundles, which
-      # the crosschecks in `ci.yml` link.
-      - name: Interop matrix lists the bundled release
+      # The interop matrix must include the release series of the libhdf5 that `hdf5-metno`
+      # bundles, whose patch release can be older than the one the matrix builds.
+      - name: Interop matrix lists the bundled release series
         run: |
           version="$(just interop::hdf5-bundled-version)"
           echo "hdf5-metno bundles $version"
-          if ! just interop::hdf5-versions | grep -qxF "$version"; then
-            echo "::error::$version is not in scripts/hdf5-releases.toml."
+          if ! just interop::hdf5-versions | grep -q "^${version%.*}\."; then
+            echo "::error::The series of $version is not in scripts/hdf5-releases.toml."
             exit 1
           fi
 
