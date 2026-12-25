@@ -1435,13 +1435,13 @@ fn surviving_hard_linked_session_local_vlen_dataset_keeps_heap() {
     let target_chunks = support::read_object_chunks(&engine, vl_addr);
     let mut target_region = OhRegion::from_chunks(&target_chunks, widths).unwrap();
     target_region.reference_count_mut().unwrap().set(2).unwrap();
-    let target_bytes = crate::edit::object_header::build_v2_object_header(&target_region).unwrap();
+    let target_bytes = object_header::build_v2_object_header(&target_region).unwrap();
     let new_target_addr = engine
         .place_sector_aligned_object_header(&target_bytes)
         .unwrap();
     let root_chunks = support::read_object_chunks(&engine, root_addr);
     let mut root_region = OhRegion::from_chunks(&root_chunks, widths).unwrap();
-    root_region = crate::edit::group::remove_links_from_region(
+    root_region = edit::group::remove_links_from_region(
         &root_region,
         [crate::object_path::LinkNameBuf::new("vl").unwrap()].iter(),
     )
@@ -1468,7 +1468,7 @@ fn surviving_hard_linked_session_local_vlen_dataset_keeps_heap() {
     root_region
         .push_message(&link_b, hdf5_pure_format::__private::MessageFlags::NONE, 0)
         .unwrap();
-    let new_root = crate::edit::object_header::build_v2_object_header(&root_region).unwrap();
+    let new_root = object_header::build_v2_object_header(&root_region).unwrap();
     let new_root_id = engine
         .place_sector_aligned_object_header(&new_root)
         .unwrap();

@@ -245,10 +245,7 @@ pub fn write_limit_fixture(path: &Path, link_name: &str, producer: Producer) {
 /// Panics if libhdf5 cannot open the file or group.
 pub fn group(path: &Path, group_path: &str) -> GroupOracle {
     GroupOracle {
-        group: libhdf5::File::open(path)
-            .unwrap()
-            .group(group_path)
-            .unwrap(),
+        group: File::open(path).unwrap().group(group_path).unwrap(),
     }
 }
 
@@ -258,7 +255,7 @@ pub fn group(path: &Path, group_path: &str) -> GroupOracle {
 ///
 /// Panics if libhdf5 cannot open, inspect, or read the file or dataset.
 pub fn observe_dataset(path: &Path, link_name: &str) -> DatasetObservation {
-    let file = libhdf5::File::open(path).unwrap();
+    let file = File::open(path).unwrap();
     DatasetObservation {
         storage: file.info().unwrap().storage_type,
         values: file.dataset(link_name).unwrap().read_raw::<i32>().unwrap(),

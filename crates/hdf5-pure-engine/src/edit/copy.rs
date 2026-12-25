@@ -791,7 +791,7 @@ pub(super) enum CopyNode {
     /// filter masks. Dense attributes are written into separate replacement storage.
     DatasetChunked {
         region: OhRegion,
-        geometry: dataset::ChunkGeometry,
+        geometry: ChunkGeometry,
         flags: ChunkedLayoutFlags,
         pipeline_message: Option<Vec<u8>>,
         meta: Vec<ChunkMeta>,
@@ -1458,7 +1458,7 @@ impl CopySource {
 
 /// Parsed dataset metadata with the filter pipeline preserved as stored bytes.
 struct ChunkedHeaderParts {
-    dt: hdf5_pure_core::Datatype,
+    dt: Datatype,
     ds: Dataspace,
     layout: DataLayout,
     pipeline_message: Option<Vec<u8>>,
@@ -1832,9 +1832,7 @@ pub(super) fn reject_foreign_addresses(region: &OhRegion) -> Result<(), Error> {
             }
             MessageType::ATTRIBUTE => {
                 // Shared datatype and dataspace fields are separate from a shared attribute record.
-                if hdf5_pure_format::__private::AttributeMessage::shares_a_field(
-                    &region[body..body_end],
-                ) {
+                if AttributeMessage::shares_a_field(&region[body..body_end]) {
                     return Err(Error::EditUnsupported(
                         "an attribute with a committed (shared) datatype cannot be copied to another file yet",
                     ));
@@ -1866,9 +1864,7 @@ pub(super) fn reject_foreign_addresses(region: &OhRegion) -> Result<(), Error> {
 ///
 /// Returns [`Error::EditUnsupported`] if an attribute datatype contains variable-length values
 /// or references, including nested occurrences.
-fn reject_foreign_dense_attrs(
-    attrs: &[hdf5_pure_format::__private::AttributeMessage],
-) -> Result<(), Error> {
+fn reject_foreign_dense_attrs(attrs: &[AttributeMessage]) -> Result<(), Error> {
     for attr in attrs {
         if datatype::datatype_holds_file_address(&attr.datatype) {
             return Err(Error::EditUnsupported(

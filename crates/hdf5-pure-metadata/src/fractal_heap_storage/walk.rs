@@ -316,7 +316,7 @@ impl<'a, 'e> ManagedStorageWalk<'a, 'e> {
         let heap_source = HeapSource::new(self.source);
         let encoded = heap_source.read_range(reference.range())?;
         let decoded =
-            crate::fractal_heap::decode_direct_block(&encoded, filters, block.decoded_size())
+            fractal_heap::decode_direct_block(&encoded, filters, block.decoded_size())
                 .map_err(|error| {
                     #[expect(
                         clippy::wildcard_enum_match_arm,

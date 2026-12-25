@@ -214,7 +214,7 @@ impl WriteEngine {
         let mut builder = DatasetBuilder::new("added");
         builder.with_data::<u8>(&[9; 64]);
         let dataset = edit::dataset::flatten_dataset(
-            crate::file_writer::WIDTHS,
+            file_writer::WIDTHS,
             builder,
             LinkNameBuf::new("added").unwrap(),
         )

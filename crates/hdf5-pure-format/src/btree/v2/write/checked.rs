@@ -90,6 +90,5 @@ impl<'a> CheckedNodeEncoding<'a> {
 }
 
 pub(super) fn count_fits(value: u64, width: usize) -> bool {
-    width <= core::mem::size_of::<u64>()
-        && (width == core::mem::size_of::<u64>() || value >> (width * 8) == 0)
+    width <= size_of::<u64>() && (width == size_of::<u64>() || value >> (width * 8) == 0)
 }

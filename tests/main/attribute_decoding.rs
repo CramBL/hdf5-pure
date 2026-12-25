@@ -77,9 +77,9 @@ fn attrs_preserves_values_and_omits_only_unsupported_representations(
         DatatypeByteOrder::LittleEndian,
     ));
     let datatype = match value {
-        Value::Opaque => Datatype::Opaque(OpaqueType::untagged(
-            const { core::num::NonZeroU32::new(1).unwrap() },
-        )),
+        Value::Opaque => {
+            Datatype::Opaque(OpaqueType::untagged(const { NonZeroU32::new(1).unwrap() }))
+        }
         Value::ImpliedTail | Value::Null => Datatype::VariableLength(VariableLengthType::String(
             VariableLengthStringType::new(StringPadding::NullTerminate, CharacterSet::Utf8),
         )),

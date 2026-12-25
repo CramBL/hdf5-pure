@@ -217,7 +217,7 @@ fn assert_reads_back(path: &Path, count: usize) {
     for (label, file) in [
         (
             "in-memory",
-            File::from_bytes(std::fs::read(path).unwrap())
+            File::from_bytes(fs::read(path).unwrap())
                 .expect("hdf5-pure opens an in-memory file with shared messages"),
         ),
         (
@@ -316,10 +316,7 @@ fn a_btree_indexed_shared_message_file_reads_back_whole() {
     let image = fs::read(&fixture.path).unwrap();
     let index = bytes::sole_signature(&image, btree_v2::SIGNATURE);
     assert_eq!(
-        bytes::u8_at(
-            &image,
-            index + btree_v2::SIGNATURE.len() + core::mem::size_of::<u8>()
-        ),
+        bytes::u8_at(&image, index + btree_v2::SIGNATURE.len() + size_of::<u8>()),
         SHARED_MESSAGE_INDEX_TYPE,
     );
 
@@ -357,8 +354,8 @@ fn libhdf5_declares_a_seventeen_byte_shared_message_btree_stride_at_narrow_offse
 
     let image = fs::read(&fixture.path).unwrap();
     let header = bytes::sole_signature(&image, btree_v2::SIGNATURE);
-    let tree_type = header + btree_v2::SIGNATURE.len() + core::mem::size_of::<u8>();
-    let record_size = tree_type + core::mem::size_of::<u8>() + core::mem::size_of::<u32>();
+    let tree_type = header + btree_v2::SIGNATURE.len() + size_of::<u8>();
+    let record_size = tree_type + size_of::<u8>() + size_of::<u32>();
     assert_eq!(bytes::u8_at(&image, tree_type), SHARED_MESSAGE_INDEX_TYPE);
     assert_eq!(
         bytes::u16_at(&image, record_size),

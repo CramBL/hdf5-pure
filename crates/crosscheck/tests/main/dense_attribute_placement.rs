@@ -150,7 +150,7 @@ fn libhdf5_reads_independently_placed_dense_attributes(
     superblock.set_root_group_address(RelativeAddress::new(bytes.len() as u64 - userblock));
     bytes.extend(header.serialize().unwrap());
     superblock.set_eof_address(EofAddress::new(bytes.len() as u64));
-    let encoded = hdf5_pure_format::__private::write::Superblock::new(&superblock)
+    let encoded = write::Superblock::new(&superblock)
         .unwrap()
         .to_bytes()
         .unwrap();

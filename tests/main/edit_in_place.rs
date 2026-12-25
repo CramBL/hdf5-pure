@@ -22,7 +22,7 @@ use test_util_hdf5::dataset::{self, Filter, Unlimited};
 use test_util_hdf5::global_heap_fixture::{self, Fixture, Form};
 
 /// Write a starter file with one dataset, returning its path.
-fn write_starter(path: &std::path::Path) {
+fn write_starter(path: &Path) {
     let mut b = FileBuilder::new();
     b.create_dataset("original")
         .with_data::<f64>(&[1.0, 2.0, 3.0, 4.0]);
@@ -4458,7 +4458,7 @@ fn add_reference_dataset_targeting_write_overwrite_target_is_rejected_without_wr
 ///
 /// `inner` is deliberately large enough that the group's reclaimed span is wide
 /// and unmistakable; the assertions below do not depend on its contents.
-fn write_reference_fixture(path: &std::path::Path) -> u64 {
+fn write_reference_fixture(path: &Path) -> u64 {
     let mut b = FileBuilder::new();
     let mut g = b.create_group("g");
     g.create_dataset("inner")
@@ -5114,7 +5114,7 @@ fn a_copied_groups_subtree_is_screened() {
 
 /// Build a file with a *chunked* object-reference dataset `crefs` holding two
 /// references to `keep/survivor`, alongside a group `g` to delete.
-fn write_chunked_reference_file(path: &std::path::Path) {
+fn write_chunked_reference_file(path: &Path) {
     let mut b = FileBuilder::new();
     let mut g = b.create_group("g");
     g.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
@@ -5188,7 +5188,7 @@ fn a_chunked_reference_copy_without_a_delete_still_works() {
 
 /// Build a file whose `crefs` dataset holds one object reference to `g/inner`
 /// through a **committed** (shared) datatype.
-fn write_committed_reference_file(path: &std::path::Path) {
+fn write_committed_reference_file(path: &Path) {
     let mut b = FileBuilder::new();
     b.commit_datatype(
         "reftype",
@@ -5772,7 +5772,7 @@ fn add_empty_chunked_datasets_of_every_flavor() {
 
 /// A file holding one dataset and one populated group, both at the root, for the
 /// replacement tests below to rotate.
-fn write_rotation_starter(path: &std::path::Path) {
+fn write_rotation_starter(path: &Path) {
     let mut b = FileBuilder::new();
     b.create_dataset("slot").with_data::<f64>(&[1.0, 2.0, 3.0]);
     b.create_dataset("bystander").with_data::<i32>(&[42]);

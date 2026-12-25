@@ -307,7 +307,7 @@ fn preferred_scalar_paths_avoid_batch_storage(#[case] reuse: bool, #[case] appen
     assert_eq!(
         cost.bytes,
         if append {
-            u64::try_from(core::mem::size_of::<BlockRequest>()).unwrap()
+            u64::try_from(size_of::<BlockRequest>()).unwrap()
         } else {
             0
         }

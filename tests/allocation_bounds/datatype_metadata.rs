@@ -134,7 +134,7 @@ fn retained_compound_encoding_matches_fixture_and_retains_only_output() {
         .map(|member| member.name().as_str().unwrap())
         .collect::<Vec<_>>();
     let (expected, _) = encode_with_child_buffers(shape, &names);
-    let (datatype, consumed) = format::DatatypeMessage::parse_prefix(&expected).unwrap();
+    let (datatype, consumed) = DatatypeMessage::parse_prefix(&expected).unwrap();
     assert_eq!(consumed, expected.len());
 
     let region = "datatype_metadata_retained_compound";
@@ -162,7 +162,7 @@ fn unterminated_first_enum_name_does_not_allocate_members() {
     );
     let ((message, consumed), control) =
         allocation::measure("valid_enum_allocates_members", || {
-            format::DatatypeMessage::parse_prefix(&valid).unwrap()
+            DatatypeMessage::parse_prefix(&valid).unwrap()
         });
     assert!(control.blocks > 0, "{control}");
     assert_eq!(consumed, valid.len());
@@ -178,9 +178,8 @@ fn unterminated_first_enum_name_does_not_allocate_members() {
     bytes.truncate(first_name);
     bytes.resize(first_name + usize::from(count), b'a');
 
-    let (result, measured) = allocation::measure("unterminated_enum_name", || {
-        format::DatatypeMessage::parse(&bytes)
-    });
+    let (result, measured) =
+        allocation::measure("unterminated_enum_name", || DatatypeMessage::parse(&bytes));
     assert_eq!(
         result.unwrap_err(),
         FormatError::UnexpectedEof {

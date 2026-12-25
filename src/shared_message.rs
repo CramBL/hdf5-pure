@@ -87,7 +87,7 @@ mod tests {
         };
         let file = File::from_bytes(image).unwrap();
         let widths = FormatWidths::from_sizes(8, 8).unwrap();
-        let reference = test_util::datatype::committed_reference(address);
+        let reference = datatype::committed_reference(address);
         let error = file.borrow_opened_source(|source| {
             SourceResolver::with_resident(source.physical_view(), AccessMode::ReadOnly, None)
                 .unwrap()

@@ -2199,7 +2199,7 @@ fn a_never_written_dataset_is_copied_as_the_storage_it_never_had() {
         assert!(
             matches!(
                 before.dataset("d").unwrap().layout().unwrap(),
-                hdf5_pure::Layout::Contiguous {
+                Layout::Contiguous {
                     storage: hdf5_pure::ContiguousStorage::Unallocated,
                     ..
                 }
@@ -2220,7 +2220,7 @@ fn a_never_written_dataset_is_copied_as_the_storage_it_never_had() {
         assert!(
             matches!(
                 ds.layout().unwrap(),
-                hdf5_pure::Layout::Contiguous {
+                Layout::Contiguous {
                     storage: hdf5_pure::ContiguousStorage::Unallocated,
                     ..
                 }
@@ -2253,7 +2253,7 @@ fn a_never_written_dataset_is_copied_as_the_storage_it_never_had() {
     // smaller than the run of bytes one copy of them would occupy. Stated as a
     // rule against the dataset's own size so it holds whatever the surrounding
     // metadata costs.
-    let materialized = (N * core::mem::size_of::<i32>()) as u64;
+    let materialized = (N * size_of::<i32>()) as u64;
     let len = std::fs::metadata(&path).unwrap().len();
     assert!(
         len < materialized,
@@ -2298,7 +2298,7 @@ fn a_never_written_dataset_is_copied_as_the_storage_it_never_had() {
     assert!(
         matches!(
             ds.layout().unwrap(),
-            hdf5_pure::Layout::Contiguous {
+            Layout::Contiguous {
                 storage: hdf5_pure::ContiguousStorage::Unallocated,
                 ..
             }
@@ -2377,7 +2377,7 @@ fn a_never_written_reference_dataset_copies_beside_a_delete() {
         assert!(
             matches!(
                 ds.layout().unwrap(),
-                hdf5_pure::Layout::Contiguous {
+                Layout::Contiguous {
                     storage: hdf5_pure::ContiguousStorage::Unallocated,
                     ..
                 }

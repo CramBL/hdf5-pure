@@ -1,6 +1,5 @@
 //! C-library fixtures with applied and skipped filters in the same chunk.
 
-use core::mem;
 use std::path::Path;
 
 use libhdf5::Extent;
@@ -32,7 +31,7 @@ pub fn write_masked_chunks(path: &Path, mask: u32, chunks: &[[i32; 4]]) {
         .create("d")
         .unwrap();
     for (index, chunk) in chunks.iter().enumerate() {
-        let shuffled: Vec<u8> = (0..mem::size_of::<i32>())
+        let shuffled: Vec<u8> = (0..size_of::<i32>())
             .flat_map(|byte| chunk.iter().map(move |value| value.to_le_bytes()[byte]))
             .collect();
         let offset = [u64::try_from(index * 4).unwrap()];

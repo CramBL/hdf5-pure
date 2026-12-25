@@ -243,8 +243,8 @@ impl fmt::Display for MessageType {
 // `repr(transparent)` guarantees these properties. The assertions make the representation
 // requirement explicit at compile time.
 const _: () = {
-    assert!(core::mem::size_of::<MessageType>() == core::mem::size_of::<u16>());
-    assert!(core::mem::align_of::<MessageType>() == core::mem::align_of::<u16>());
+    assert!(size_of::<MessageType>() == size_of::<u16>());
+    assert!(align_of::<MessageType>() == align_of::<u16>());
 };
 
 #[cfg(test)]

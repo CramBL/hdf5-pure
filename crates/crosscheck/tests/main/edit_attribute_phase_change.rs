@@ -379,7 +379,7 @@ fn dense_attribute_deletions_use_stored_policy(
                 location
                     .attr(&attr_name(index))
                     .unwrap()
-                    .read_scalar::<libhdf5::types::VarLenUnicode>()
+                    .read_scalar::<VarLenUnicode>()
                     .unwrap()
                     .as_str(),
                 "new variable-length value"
@@ -937,10 +937,7 @@ fn repack_keeps_an_oversized_survivor_dense_until_it_is_removed(
     let destination = directory.path().join("output.h5");
     create_fixture(&source, owner, order, 32, 24, 33);
     let data: Vec<i64> = (0..10_000).collect();
-    assert!(
-        data.len() * core::mem::size_of::<i64>()
-            > hdf5_pure_core::__private::OBJECT_HEADER_MESSAGE_MAX
-    );
+    assert!(data.len() * size_of::<i64>() > hdf5_pure_core::__private::OBJECT_HEADER_MESSAGE_MAX);
     {
         let native = libhdf5::File::open_rw(&source).unwrap();
         let location = owner.location(&native);

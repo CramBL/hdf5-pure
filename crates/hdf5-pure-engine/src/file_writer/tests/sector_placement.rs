@@ -22,7 +22,7 @@ use crate::object_path::ObjectPath;
 use crate::source::BytesSource;
 use crate::{
     File, FileAccessProperties, FileBuilder, FileCreateProperties, FileLocking,
-    FreeSpaceManagerRole, LibVer, PersistedFreeSpacePolicy, RepackOptions, repack,
+    FreeSpaceManagerRole, LibVer, PersistedFreeSpacePolicy, RepackOptions,
 };
 
 #[rstest]
@@ -172,7 +172,7 @@ fn repack_places_all_headers_continuation_capable_and_within_sectors(
     let output_path = dir.path().join("repacked.h5");
     write_multi_object_file(&source_path, FileSpaceSettings::none(), 0, None);
 
-    repack::repack(
+    crate::repack(
         &source_path,
         &output_path,
         &RepackOptions::new().with_file_space_settings(settings),
@@ -233,7 +233,7 @@ fn repack_upgrades_undersized_v1_root_to_continuation_capable_single_sector_v2_h
     image.extend_from_slice(&lheap);
     std::fs::write(&source_path, &image).unwrap();
 
-    repack::repack(&source_path, &output_path, &RepackOptions::new()).unwrap();
+    crate::repack(&source_path, &output_path, &RepackOptions::new()).unwrap();
     let observed = inspect_object_headers(&output_path, &["/"], None);
     assert_eq!(observed.len(), 1);
     assert!(observed[0].1 >= 31);
@@ -889,7 +889,7 @@ fn repack_places_extensible_dataspace_last_with_single_sector_tail(
     let repacked = dir.path().join("repacked.h5");
     write_extensible_dataset_suite(&source, FileSpaceSettings::none(), 0, extra_attr_len);
 
-    repack::repack(
+    crate::repack(
         &source,
         &repacked,
         &RepackOptions::new().with_file_space_settings(settings),

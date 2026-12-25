@@ -303,12 +303,10 @@ impl FixtureStorage<'_> {
                             None,
                             |_| true,
                             |data, _| {
-                                messages.push(
-                                    hdf5_pure_metadata::__private::attribute::decode_attribute(
-                                        BorrowedBody::exact_object(data),
-                                        AttributeContext::without_resolver(self.widths),
-                                    )?,
-                                );
+                                messages.push(attribute::decode_attribute(
+                                    BorrowedBody::exact_object(data),
+                                    AttributeContext::without_resolver(self.widths),
+                                )?);
                                 Ok(())
                             },
                         )
@@ -319,7 +317,7 @@ impl FixtureStorage<'_> {
                     }
                 }
                 MessageType::ATTRIBUTE => self.attribute(
-                    hdf5_pure_metadata::__private::attribute::decode_attribute(
+                    attribute::decode_attribute(
                         body,
                         AttributeContext::without_resolver(self.widths),
                     )

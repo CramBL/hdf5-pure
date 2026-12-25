@@ -536,10 +536,10 @@ impl DecodeFrame<'_> for SymbolTableNode {
         let symbol_count = usize::from(prefix.symbol_count());
         let expected_len = symbol_count
             .checked_mul(entry_len_usize(widths))
-            .ok_or_else(|| bytes::UnexpectedEof::new(usize::MAX, frame.len()))?;
+            .ok_or_else(|| UnexpectedEof::new(usize::MAX, frame.len()))?;
         match frame.len().cmp(&expected_len) {
             Ordering::Less => {
-                return Err(bytes::UnexpectedEof::new(expected_len, frame.len()).into());
+                return Err(UnexpectedEof::new(expected_len, frame.len()).into());
             }
             Ordering::Greater => {
                 return Err(FormatError::TrailingMetadataBytes {

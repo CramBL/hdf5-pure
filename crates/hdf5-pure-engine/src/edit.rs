@@ -779,8 +779,8 @@ pub(crate) fn create_would_refuse_reopen(
         // Unsatisfiable bounds are left to the builder, which reports which
         // format it can write; this is not the place to restate that.
         if matches!(
-            crate::libver::LibVer::resolve_writable(create.libver_bounds()),
-            Ok(v) if v < crate::libver::LibVer::V110
+            LibVer::resolve_writable(create.libver_bounds()),
+            Ok(v) if v < LibVer::V110
         ) {
             return Some(
                 "a page buffer requires a version 3 superblock, and the library-version bounds \
@@ -1026,7 +1026,7 @@ struct OpeningExtension {
     /// Empty when persistence is absent or disabled.
     allocations: Result<Vec<FileRange>, Error>,
     /// Observed physical ranges of the superblock extension chunks.
-    extension_ranges: self::object_header::ExtensionRanges,
+    extension_ranges: object_header::ExtensionRanges,
     /// The first Shared Message Table message, or its independent decoding error.
     shared_table: Result<Option<SharedMessageTableMessage>, FormatError>,
 }
@@ -1041,7 +1041,7 @@ impl OpeningExtension {
     /// Returns errors from [`WriteEngine::extension_summary`] and the first File Space Info
     /// decoding outcome. Allocation and Shared Message Table errors remain in the result.
     fn read(source: &(impl Source + ?Sized), context: &FileContext) -> Result<Self, FormatError> {
-        let mut allocations = self::object_header::ExtensionAllocations::new();
+        let mut allocations = object_header::ExtensionAllocations::new();
         let summary = WriteEngine::extension_summary(
             source,
             context,
@@ -1614,7 +1614,7 @@ impl WriteEngine {
         file_space_info: Option<(u64, FileSpaceInfo)>,
         recovered: Option<PersistedRecovery>,
         extension_allocations: Option<Vec<FileRange>>,
-        extension_ranges: self::object_header::ExtensionRanges,
+        extension_ranges: object_header::ExtensionRanges,
     ) -> Result<(), Error> {
         let Some((_, info)) = file_space_info else {
             self.extension_chunks = extension_ranges.into_vec();

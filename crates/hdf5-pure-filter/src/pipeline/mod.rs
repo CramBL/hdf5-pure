@@ -218,9 +218,7 @@ pub fn filters_reencodable(filters: &(impl FilterSteps + ?Sized)) -> bool {
 pub fn filters_lossless(filters: &(impl FilterSteps + ?Sized)) -> bool {
     (0..filters.len()).all(|index| match filters.id(index) {
         FILTER_DEFLATE | FILTER_SHUFFLE | FILTER_FLETCHER32 | FILTER_LZF => true,
-        FILTER_SCALEOFFSET => {
-            crate::scaleoffset::scale_offset_is_lossless(filters.client_data(index))
-        }
+        FILTER_SCALEOFFSET => scaleoffset::scale_offset_is_lossless(filters.client_data(index)),
         _ => false,
     })
 }
@@ -2671,7 +2669,7 @@ mod tests {
     #[test]
     fn edit_classification_distinguishes_lossless_scale_offset() {
         let scalar = ScaleOffsetType::integer(false, ScaleOffsetByteOrder::LittleEndian);
-        let auto_integer = crate::scaleoffset::build_cd_values(
+        let auto_integer = scaleoffset::build_cd_values(
             ScaleOffset::Integer(0),
             scalar,
             4,
@@ -2687,7 +2685,7 @@ mod tests {
         assert!(filters_reencodable(&auto_integer_pipeline));
         assert!(filters_lossless(&auto_integer_pipeline));
 
-        let full_width_integer = crate::scaleoffset::build_cd_values(
+        let full_width_integer = scaleoffset::build_cd_values(
             ScaleOffset::Integer(32),
             scalar,
             4,
@@ -2703,7 +2701,7 @@ mod tests {
         assert!(filters_reencodable(&full_width_pipeline));
         assert!(filters_lossless(&full_width_pipeline));
 
-        let truncated_integer = crate::scaleoffset::build_cd_values(
+        let truncated_integer = scaleoffset::build_cd_values(
             ScaleOffset::Integer(8),
             scalar,
             4,
@@ -2720,7 +2718,7 @@ mod tests {
         assert!(!filters_lossless(&truncated_pipeline));
 
         let scalar = ScaleOffsetType::floating(ScaleOffsetByteOrder::LittleEndian);
-        let float = crate::scaleoffset::build_cd_values(
+        let float = scaleoffset::build_cd_values(
             ScaleOffset::FloatDScale(2),
             scalar,
             4,

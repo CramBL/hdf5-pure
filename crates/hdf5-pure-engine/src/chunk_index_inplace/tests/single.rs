@@ -112,8 +112,8 @@ fn single_chunk_interruptions_preserve_the_published_prefix(
     #[values(false, true)] filtered: bool,
 ) {
     let widths = FormatWidths { offsets, lengths };
-    let bytes = super::finite_interruptions::allocated(widths, 4, filtered);
-    super::finite_interruptions::check(&bytes, widths, crate::ChunkIndex::SingleChunk, &[0], 2);
+    let bytes = finite_interruptions::allocated(widths, 4, filtered);
+    finite_interruptions::check(&bytes, widths, crate::ChunkIndex::SingleChunk, &[0], 2);
 }
 
 #[rstest]
@@ -253,7 +253,7 @@ fn single_chunk_filtered_lengths_fail_before_payload_allocation() {
         .create_dataset("d")
         .with_raw_data(
             Datatype::Opaque(hdf5_pure_core::OpaqueType::untagged(
-                const { core::num::NonZeroU32::new(20_000).unwrap() },
+                const { NonZeroU32::new(20_000).unwrap() },
             )),
             bytes[..20_000].to_vec(),
             1,

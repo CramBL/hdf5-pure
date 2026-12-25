@@ -38,7 +38,6 @@ use crate::WriteMarkPolicy;
 use crate::edit::{DEFERRED_FREE_SYNC_LIMIT, WriteEngine, object_header};
 use crate::error::Error;
 use crate::error::FormatError;
-use crate::repack;
 use crate::source::BytesSource;
 
 #[rstest]
@@ -1522,7 +1521,7 @@ fn build_extensible_samples_dataset(
                 index_kind,
                 extra_attr_len,
             );
-            repack::repack(
+            crate::repack(
                 &source,
                 path,
                 &RepackOptions::new().with_file_space_settings(settings),

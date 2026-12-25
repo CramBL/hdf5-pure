@@ -96,6 +96,7 @@ unexpected_cfgs = "warn"
 unnameable_types = "warn"
 unused_import_braces = "warn"
 unused_lifetimes = "warn"
+unused_qualifications = "warn"
 variant_size_differences = "warn"
 
 # Allowed today and to be turned on.
@@ -113,8 +114,6 @@ single_use_lifetimes = "allow"
 unreachable_pub = "allow"
 # TODO
 trivial_numeric_casts = "allow"
-# TODO
-unused_qualifications = "allow"
 # TODO
 let_underscore_drop = "allow"
 # TODO: each site carries an `expect` with the reason.

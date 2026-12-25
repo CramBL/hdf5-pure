@@ -321,7 +321,7 @@ fn append_native_dataset(widths: FormatWidths, index_case: IndexCase, filtered: 
             (1..=u32::try_from(index_case.grown()).unwrap()).collect::<Vec<_>>()
         );
     }
-    let reopened = crate::File::from_bytes(bytes).unwrap();
+    let reopened = File::from_bytes(bytes).unwrap();
     assert_eq!(
         reopened.dataset("values").unwrap().read::<u32>().unwrap(),
         (1..=u32::try_from(index_case.grown()).unwrap()).collect::<Vec<_>>()
@@ -589,7 +589,7 @@ fn staged_variable_length_storage_is_native_readable_at_independent_widths(
         let dataset = native.dataset("values").unwrap();
         assert_eq!(attr::unicode_array(&dataset, "label"), ["payload"]);
     }
-    let reopened = crate::File::from_bytes(bytes).unwrap();
+    let reopened = File::from_bytes(bytes).unwrap();
     assert_eq!(
         reopened.dataset("values").unwrap().read_string().unwrap(),
         ["alpha", "", "ζ"]

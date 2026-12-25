@@ -364,8 +364,8 @@ fn superseded_oversized_values_preserve_the_full_attribute_parsing_boundary(
         crate::file_writer::WIDTHS,
         ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
     );
-    let datatype = test_util::datatype::f64_le();
-    let dataspace = test_util::dataspace::scalar();
+    let datatype = datatype::f64_le();
+    let dataspace = dataspace::scalar();
     let mut body =
         test_util::attribute::Attribute::new("kept", &datatype, &dataspace, &1f64.to_le_bytes())
             .flags(test_util::attribute::Flags::NONE)

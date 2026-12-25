@@ -636,7 +636,7 @@ fn nested_compound_type_mismatch_shows_hierarchical_path() {
 
     let err = ds.read_compound::<((i8, u64), f32)>().unwrap_err();
     match err {
-        hdf5_pure::Error::Format(FormatError::CompoundFieldTypeMismatch(ref path)) => {
+        Error::Format(FormatError::CompoundFieldTypeMismatch(ref path)) => {
             assert_eq!(path, "0.1");
         }
         other => panic!(

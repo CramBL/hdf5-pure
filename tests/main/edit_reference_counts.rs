@@ -87,7 +87,7 @@ fn public_commits_retire_only_zero_count_allocations(
             v2::replace_message(
                 &mut expected,
                 start,
-                test_util::object_header::MessageType::OBJECT_REFERENCE_COUNT,
+                MessageType::OBJECT_REFERENCE_COUNT,
                 &Message::reference_count(remaining).data,
             );
             assert_eq!(

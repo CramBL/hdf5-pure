@@ -176,9 +176,8 @@ mod tests {
             );
         }
 
-        let payload = (chunk_holes::CHUNK_ELEMENTS
-            * chunk_holes::APPENDED_CHUNKS
-            * core::mem::size_of::<i32>()) as u64;
+        let payload =
+            (chunk_holes::CHUNK_ELEMENTS * chunk_holes::APPENDED_CHUNKS * size_of::<i32>()) as u64;
         let raw_sections = resolve_persisted_sections(&snapshot, &persisted, |role| {
             matches!(
                 role,

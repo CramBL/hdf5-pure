@@ -386,7 +386,7 @@ mod tests {
 
     fn datatype(size: u32) -> Datatype {
         Datatype::Opaque(hdf5_pure_core::OpaqueType::untagged(
-            core::num::NonZeroU32::new(size).unwrap(),
+            NonZeroU32::new(size).unwrap(),
         ))
     }
 

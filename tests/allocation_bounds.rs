@@ -201,7 +201,7 @@ fn parsing_ten_thousand_hard_link_messages_has_bounded_allocations() {
     }
 
     let retained_floor = u64::try_from(
-        LINK_COUNT * core::mem::size_of::<OwnedLink>()
+        LINK_COUNT * size_of::<OwnedLink>()
             + expected.iter().map(|(name, _)| name.len()).sum::<usize>(),
     )
     .unwrap();
@@ -1017,7 +1017,7 @@ fn fixed_element_appends_bound_memory_to_one_batch<T>(
     let (copied, control) =
         allocation::measure(&format!("{region}_copy_control"), || values.clone());
     assert_eq!(copied, values);
-    let payload = core::mem::size_of_val(values.as_slice()) as u64;
+    let payload = size_of_val(values.as_slice()) as u64;
     assert!(control.peak_bytes >= payload, "{control}");
     drop(copied);
     let directory = tempfile::tempdir().unwrap();
@@ -2007,9 +2007,9 @@ fn one_append_costs_its_batch_not_the_dataset() {
         // One barrier at close rather than one per append: an `fsync` apiece
         // would make this test's runtime, not its allocations, the thing to look
         // at (see `.config/nextest.toml`, which fails the run on either).
-        let file = hdf5_pure::File::open_rw_with_options(
+        let file = File::open_rw_with_options(
             &path,
-            hdf5_pure::FileAccessProperties::new().with_sync_policy(hdf5_pure::SyncPolicy::OnClose),
+            FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
         )
         .unwrap();
         let mut ds = file.dataset("t").unwrap();
@@ -2102,7 +2102,7 @@ fn gathering_writes_does_not_recopy_what_it_holds() {
     let measured = {
         let file = File::open_rw_with_options(
             &path,
-            hdf5_pure::FileAccessProperties::new().with_sync_policy(hdf5_pure::SyncPolicy::OnClose),
+            FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
         )
         .unwrap();
         let mut ds = file.dataset("growing").unwrap();
@@ -2178,8 +2178,8 @@ fn a_page_buffer_does_not_recopy_what_it_holds_across_operations() {
     let measured = {
         let file = File::open_rw_with_options(
             &path,
-            hdf5_pure::FileAccessProperties::new()
-                .with_sync_policy(hdf5_pure::SyncPolicy::OnClose)
+            FileAccessProperties::new()
+                .with_sync_policy(SyncPolicy::OnClose)
                 .with_page_buffer_size(1 << 20),
         )
         .unwrap();
@@ -2454,7 +2454,7 @@ fn repeated_staged_append_commits_retain_nothing_per_commit() {
 
 /// `datasets` rank-1 unlimited f64 datasets of one `chunk_elems` chunk each, and
 /// the batch the tests above append to them.
-fn write_growing_fixture(path: &std::path::Path, datasets: usize, chunk_elems: u64) -> Vec<f64> {
+fn write_growing_fixture(path: &Path, datasets: usize, chunk_elems: u64) -> Vec<f64> {
     let mut builder = FileBuilder::new();
     let initial = vec![0.0f64; chunk_elems as usize];
     for i in 0..datasets {
@@ -2484,12 +2484,7 @@ fn commit_one_batch_per_dataset(file: &File, datasets: usize, batch: &[f64]) {
 }
 
 /// Checks every dataset's shape and complete initial and appended values.
-fn assert_growing_fixture_contents(
-    path: &std::path::Path,
-    datasets: usize,
-    chunk_elems: u64,
-    commits: usize,
-) {
+fn assert_growing_fixture_contents(path: &Path, datasets: usize, chunk_elems: u64, commits: usize) {
     let file = File::open(path).unwrap();
     for i in 0..datasets {
         let dataset = file.dataset(&format!("d{i}")).unwrap();
@@ -2607,7 +2602,7 @@ fn writing_large_attributes_has_bounded_allocations(
         builder.commit_datatype(
             "schema",
             Datatype::String(hdf5_pure::StringType::new(
-                core::num::NonZeroU32::new(payload_len).unwrap(),
+                NonZeroU32::new(payload_len).unwrap(),
                 StringPadding::NullPad,
                 CharacterSet::Ascii,
             )),
@@ -3172,14 +3167,14 @@ fn pad_page_extension(path: &Path, chunks: usize) -> u64 {
     file.close().unwrap();
     let mut bytes = std::fs::read(path).unwrap();
     let start = bytes.len();
-    let flags = v2::HeaderFlags::CHUNK_SIZE_WIDTH;
+    let flags = HeaderFlags::CHUNK_SIZE_WIDTH;
     let nil = Message::nil(60_000);
     let piece = v2::continuation_chunk(core::slice::from_ref(&nil), flags);
     let mut header = Header::new()
         .flags(flags)
         .message(Message::new(
             MessageType::FILE_SPACE_INFO,
-            &hdf5_pure_format::__private::write::FileSpaceInfo::new(widths, &info)
+            &write::FileSpaceInfo::new(widths, &info)
                 .unwrap()
                 .to_bytes()
                 .unwrap(),
@@ -3208,7 +3203,7 @@ fn pad_page_extension(path: &Path, chunks: usize) -> u64 {
         .flags(flags)
         .message(Message::new(
             MessageType::FILE_SPACE_INFO,
-            &hdf5_pure_format::__private::write::FileSpaceInfo::new(widths, &info)
+            &write::FileSpaceInfo::new(widths, &info)
                 .unwrap()
                 .to_bytes()
                 .unwrap(),
@@ -3287,7 +3282,7 @@ fn large_page_small_creation_bounds_padding_allocation(#[case] page: u64) {
 #[test]
 fn file_open_bounds_memory_without_buffering_the_file() {
     const ELEMENTS: usize = 512 * 1024;
-    const PAYLOAD_BYTES: u64 = (ELEMENTS * core::mem::size_of::<f64>()) as u64;
+    const PAYLOAD_BYTES: u64 = (ELEMENTS * size_of::<f64>()) as u64;
 
     let data: Vec<f64> = (0..ELEMENTS).map(|index| index as f64).collect();
     let dir = tempfile::tempdir().unwrap();
@@ -3327,7 +3322,7 @@ fn file_open_bounds_memory_without_buffering_the_file() {
 fn file_open_swmr_and_refresh_bound_memory_without_buffering_the_file() {
     const ELEMENTS: usize = 512 * 1024;
     const CHUNK: usize = 1024;
-    const PAYLOAD_BYTES: u64 = (ELEMENTS * core::mem::size_of::<f64>()) as u64;
+    const PAYLOAD_BYTES: u64 = (ELEMENTS * size_of::<f64>()) as u64;
 
     let data: Vec<f64> = (0..ELEMENTS).map(|index| index as f64).collect();
     let dir = tempfile::tempdir().unwrap();

@@ -6,17 +6,9 @@ use core::num::NonZeroU64;
 use core::num::NonZeroUsize;
 use core::ops::Bound;
 
-use hdf5_pure::AttrValue;
-use hdf5_pure::Attribute;
-use hdf5_pure::CompoundMember;
-use hdf5_pure::ContiguousStorage;
-use hdf5_pure::CreationOrder;
 use hdf5_pure::Dataset;
 use hdf5_pure::DatasetBlock;
 use hdf5_pure::DatasetDataProducer;
-use hdf5_pure::Dataspace;
-use hdf5_pure::DataspaceType;
-use hdf5_pure::Datatype;
 use hdf5_pure::DatatypeMemberName;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure::DeflateLevel;
@@ -24,39 +16,27 @@ use hdf5_pure::Error;
 use hdf5_pure::File;
 use hdf5_pure::FileBuilder;
 use hdf5_pure::FileCreateProperties;
-use hdf5_pure::FillTime;
 use hdf5_pure::FilterId;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure::FilterParameters;
-use hdf5_pure::FixedPointType;
-use hdf5_pure::FormatError;
 use hdf5_pure::Group;
 use hdf5_pure::H5Element;
-use hdf5_pure::Hyperslab;
 use hdf5_pure::Layout;
-use hdf5_pure::LengthWidth;
-use hdf5_pure::MaxExtent;
-use hdf5_pure::NumericKind;
 use hdf5_pure::Object;
-use hdf5_pure::OffsetWidth;
 use hdf5_pure::RepackOptions;
-use hdf5_pure::Source;
-use hdf5_pure::Superblock;
 #[cfg(feature = "provenance")]
 use hdf5_pure::VerifyResult;
-use hdf5_pure::ZfpRate;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
-use hdf5_pure_core::PhysicalAddress;
 
 #[test]
 fn file_region_failures_use_the_public_error() {
-    let range = FileRange::new(PhysicalAddress::new(u64::MAX - 4), 4).unwrap();
-    let mismatch: FormatError = FileRegion::new(range, &[1, 2]).unwrap_err();
+    let range = FileRange::new(hdf5_pure::PhysicalAddress::new(u64::MAX - 4), 4).unwrap();
+    let mismatch: hdf5_pure::FormatError = FileRegion::new(range, &[1, 2]).unwrap_err();
     assert_eq!(
         mismatch,
-        FormatError::FileRegionLengthMismatch {
+        hdf5_pure::FormatError::FileRegionLengthMismatch {
             range_length: 4,
             bytes_length: 2,
         }
@@ -66,11 +46,11 @@ fn file_region_failures_use_the_public_error() {
         "file region length is 4 bytes, supplied buffer has 2 bytes"
     );
     let region = FileRegion::new(range, &[1, 2, 3, 4]).unwrap();
-    let required = FileRange::new(PhysicalAddress::new(u64::MAX - 5), 2).unwrap();
-    let insufficient: FormatError = region.subregion(required).unwrap_err();
+    let required = FileRange::new(hdf5_pure::PhysicalAddress::new(u64::MAX - 5), 2).unwrap();
+    let insufficient: hdf5_pure::FormatError = region.subregion(required).unwrap_err();
     assert_eq!(
         insufficient,
-        FormatError::InsufficientRegion {
+        hdf5_pure::FormatError::InsufficientRegion {
             required_start: u64::MAX - 5,
             required_length: 2,
             provided_start: u64::MAX - 4,
@@ -87,13 +67,13 @@ fn file_region_failures_use_the_public_error() {
 #[test]
 fn core_types_keep_their_original_paths() {
     let _: Option<hdf5_pure::AttrValue> = None::<hdf5_pure_core::AttrValue>;
-    let _: Option<Datatype> = None::<hdf5_pure_core::Datatype>;
-    let _: Option<Datatype> = None::<hdf5_pure_format::Datatype>;
-    let _: Option<FormatError> = None::<hdf5_pure_core::FormatError>;
-    let _: Option<FormatError> = None::<hdf5_pure_format::FormatError>;
-    let _: Option<CompoundMember> = None::<hdf5_pure_core::CompoundMember>;
-    let _: Option<FillTime> = None::<hdf5_pure_core::FillTime>;
-    let _: Option<FillTime> = None::<hdf5_pure_format::FillTime>;
+    let _: Option<hdf5_pure::Datatype> = None::<hdf5_pure_core::Datatype>;
+    let _: Option<hdf5_pure::Datatype> = None::<hdf5_pure_format::Datatype>;
+    let _: Option<hdf5_pure::FormatError> = None::<hdf5_pure_core::FormatError>;
+    let _: Option<hdf5_pure::FormatError> = None::<hdf5_pure_format::FormatError>;
+    let _: Option<hdf5_pure::CompoundMember> = None::<hdf5_pure_core::CompoundMember>;
+    let _: Option<hdf5_pure::FillTime> = None::<hdf5_pure_core::FillTime>;
+    let _: Option<hdf5_pure::FillTime> = None::<hdf5_pure_format::FillTime>;
     let _: Option<hdf5_pure::EnumMember> = None::<hdf5_pure_core::EnumMember>;
     let _: Option<hdf5_pure::FixedPointType> = None::<hdf5_pure_core::FixedPointType>;
     let _: Option<hdf5_pure::FixedPointType> = None::<hdf5_pure_format::FixedPointType>;
@@ -108,7 +88,7 @@ fn core_types_keep_their_original_paths() {
     let _: Option<hdf5_pure::FixedPointLayout> = None::<hdf5_pure_core::FixedPointLayout>;
     let _: Option<hdf5_pure::FloatingPointLayout> = None::<hdf5_pure_core::FloatingPointLayout>;
     let _: Option<hdf5_pure::DatatypeByteOrder> = None::<hdf5_pure_core::DatatypeByteOrder>;
-    let _: Option<NumericKind> = None::<hdf5_pure_core::NumericKind>;
+    let _: Option<hdf5_pure::NumericKind> = None::<hdf5_pure_core::NumericKind>;
     let _: Option<hdf5_pure::StringType> = None::<hdf5_pure_core::StringType>;
     let _: Option<hdf5_pure::StringType> = None::<hdf5_pure_format::StringType>;
     let _: Option<hdf5_pure::OpaqueType> = None::<hdf5_pure_core::OpaqueType>;
@@ -127,12 +107,12 @@ fn core_types_keep_their_original_paths() {
         None::<hdf5_pure_format::VariableLengthSequenceType>;
     let _: Option<hdf5_pure::CharacterSet> = None::<hdf5_pure_core::CharacterSet>;
     let _: Option<hdf5_pure::StringPadding> = None::<hdf5_pure_core::StringPadding>;
-    let _: Option<Dataspace> = None::<hdf5_pure_core::Dataspace>;
-    let _: Option<Dataspace> = None::<hdf5_pure_format::Dataspace>;
-    let _: Option<DataspaceType> = None::<hdf5_pure_core::DataspaceType>;
-    let _: Option<DataspaceType> = None::<hdf5_pure_format::DataspaceType>;
-    let _: Option<MaxExtent> = None::<hdf5_pure_core::MaxExtent>;
-    let _: Option<MaxExtent> = None::<hdf5_pure_format::MaxExtent>;
+    let _: Option<hdf5_pure::Dataspace> = None::<hdf5_pure_core::Dataspace>;
+    let _: Option<hdf5_pure::Dataspace> = None::<hdf5_pure_format::Dataspace>;
+    let _: Option<hdf5_pure::DataspaceType> = None::<hdf5_pure_core::DataspaceType>;
+    let _: Option<hdf5_pure::DataspaceType> = None::<hdf5_pure_format::DataspaceType>;
+    let _: Option<hdf5_pure::MaxExtent> = None::<hdf5_pure_core::MaxExtent>;
+    let _: Option<hdf5_pure::MaxExtent> = None::<hdf5_pure_format::MaxExtent>;
     let _: Option<hdf5_pure::FileSpaceInfo> = None::<hdf5_pure_core::FileSpaceInfo>;
     let _: Option<hdf5_pure::FileSpaceInfo> = None::<hdf5_pure_format::FileSpaceInfo>;
     let _: Option<hdf5_pure::FileSpaceSettings> = None::<hdf5_pure_core::FileSpaceSettings>;
@@ -145,11 +125,11 @@ fn core_types_keep_their_original_paths() {
     let _: Option<hdf5_pure::LengthWidth> = None::<hdf5_pure_format::LengthWidth>;
     let _: Option<hdf5_pure::MetadataCacheConfig> = None::<hdf5_pure_core::MetadataCacheConfig>;
     let _: Option<hdf5_pure::MetadataCacheStats> = None::<hdf5_pure_core::MetadataCacheStats>;
-    let _: Option<ContiguousStorage> = None::<hdf5_pure_engine::ContiguousStorage>;
-    let _: Option<Attribute> = None::<hdf5_pure_engine::Attribute>;
-    let _: Option<CreationOrder> = None::<hdf5_pure_engine::CreationOrder>;
-    let _: Option<Hyperslab> = None::<hdf5_pure_core::Hyperslab>;
-    let _: Option<Hyperslab> = None::<hdf5_pure_engine::Hyperslab>;
+    let _: Option<hdf5_pure::ContiguousStorage> = None::<hdf5_pure_engine::ContiguousStorage>;
+    let _: Option<hdf5_pure::Attribute> = None::<hdf5_pure_engine::Attribute>;
+    let _: Option<hdf5_pure::CreationOrder> = None::<hdf5_pure_engine::CreationOrder>;
+    let _: Option<hdf5_pure::Hyperslab> = None::<hdf5_pure_core::Hyperslab>;
+    let _: Option<hdf5_pure::Hyperslab> = None::<hdf5_pure_engine::Hyperslab>;
     let _: Option<hdf5_pure::PartialEdgeFiltering> = None::<hdf5_pure_engine::PartialEdgeFiltering>;
     fn require_core_source<T: hdf5_pure_core::Source + ?Sized>() {}
     fn require_facade_source<T: hdf5_pure::Source + ?Sized>() {
@@ -175,8 +155,12 @@ fn fill_time_api_is_public() {
     use core::hash::{Hash, Hasher};
     use std::hash::DefaultHasher;
 
-    assert_eq!(FillTime::default(), FillTime::IfSet);
-    for policy in [FillTime::Alloc, FillTime::Never, FillTime::IfSet] {
+    assert_eq!(hdf5_pure::FillTime::default(), hdf5_pure::FillTime::IfSet);
+    for policy in [
+        hdf5_pure::FillTime::Alloc,
+        hdf5_pure::FillTime::Never,
+        hdf5_pure::FillTime::IfSet,
+    ] {
         let mut left = DefaultHasher::new();
         policy.hash(&mut left);
         let mut right = DefaultHasher::new();
@@ -191,37 +175,40 @@ fn creation_order_api_is_public() {
     use std::hash::DefaultHasher;
 
     const DEFAULT_PROPERTIES: FileCreateProperties = FileCreateProperties::new();
-    const TRACKED_PROPERTIES: FileCreateProperties =
-        FileCreateProperties::new().with_root_group_link_creation_order(CreationOrder::Tracked);
-    const INDEXED_PROPERTIES: FileCreateProperties =
-        FileCreateProperties::new().with_root_group_link_creation_order(CreationOrder::Indexed);
+    const TRACKED_PROPERTIES: FileCreateProperties = FileCreateProperties::new()
+        .with_root_group_link_creation_order(hdf5_pure::CreationOrder::Tracked);
+    const INDEXED_PROPERTIES: FileCreateProperties = FileCreateProperties::new()
+        .with_root_group_link_creation_order(hdf5_pure::CreationOrder::Indexed);
 
     const {
         assert!(matches!(
             DEFAULT_PROPERTIES.root_group_link_creation_order(),
-            CreationOrder::Untracked
+            hdf5_pure::CreationOrder::Untracked
         ));
         assert!(matches!(
             TRACKED_PROPERTIES.root_group_link_creation_order(),
-            CreationOrder::Tracked
+            hdf5_pure::CreationOrder::Tracked
         ));
         assert!(matches!(
             INDEXED_PROPERTIES.root_group_link_creation_order(),
-            CreationOrder::Indexed
+            hdf5_pure::CreationOrder::Indexed
         ));
     }
 
-    assert_eq!(CreationOrder::default(), CreationOrder::Untracked);
+    assert_eq!(
+        hdf5_pure::CreationOrder::default(),
+        hdf5_pure::CreationOrder::Untracked
+    );
     for order in [
-        CreationOrder::Untracked,
-        CreationOrder::Tracked,
-        CreationOrder::Indexed,
+        hdf5_pure::CreationOrder::Untracked,
+        hdf5_pure::CreationOrder::Tracked,
+        hdf5_pure::CreationOrder::Indexed,
     ] {
         let copied = order;
         let expected = match copied {
-            CreationOrder::Untracked => 0,
-            CreationOrder::Tracked => 1,
-            CreationOrder::Indexed => 2,
+            hdf5_pure::CreationOrder::Untracked => 0,
+            hdf5_pure::CreationOrder::Tracked => 1,
+            hdf5_pure::CreationOrder::Indexed => 2,
         };
         assert!(expected <= 2);
         let mut left = DefaultHasher::new();
@@ -236,7 +223,7 @@ fn creation_order_api_is_public() {
     builder.create_dataset("z").with_data::<i32>(&[1]);
     builder
         .create_group_with("a", |group| {
-            group.with_link_creation_order(CreationOrder::Tracked);
+            group.with_link_creation_order(hdf5_pure::CreationOrder::Tracked);
             group.create_dataset("child").with_data::<i32>(&[2]);
             Ok(())
         })
@@ -253,8 +240,8 @@ fn message_type_reexport_and_base_address_get_are_public() {
     let _: Option<hdf5_pure::MessageType> = None::<hdf5_pure_core::MessageType>;
     let _: Option<hdf5_pure::BaseAddress> = None::<hdf5_pure_core::BaseAddress>;
     let _: Option<hdf5_pure::BaseAddress> = None::<hdf5_pure_format::BaseAddress>;
-    let _: Option<Superblock> = None::<hdf5_pure_core::Superblock>;
-    let _: Option<Superblock> = None::<hdf5_pure_format::Superblock>;
+    let _: Option<hdf5_pure::Superblock> = None::<hdf5_pure_core::Superblock>;
+    let _: Option<hdf5_pure::Superblock> = None::<hdf5_pure_format::Superblock>;
     let _: Option<hdf5_pure::SuperblockVersion> = None::<hdf5_pure_core::SuperblockVersion>;
     let _: Option<hdf5_pure::SuperblockStatusFlags> = None::<hdf5_pure_core::SuperblockStatusFlags>;
     let _: Option<hdf5_pure::SuperblockStatusFlag> = None::<hdf5_pure_core::SuperblockStatusFlag>;
@@ -305,16 +292,16 @@ fn deprecated_address_aliases_match_relative_address_types() {
 )]
 #[test]
 fn deprecated_make_type_helpers_match_datatype_constructors() {
-    assert_eq!(hdf5_pure::make_f32_type(), Datatype::f32());
-    assert_eq!(hdf5_pure::make_f64_type(), Datatype::f64());
-    assert_eq!(hdf5_pure::make_i8_type(), Datatype::i8());
-    assert_eq!(hdf5_pure::make_i16_type(), Datatype::i16());
-    assert_eq!(hdf5_pure::make_i32_type(), Datatype::i32());
-    assert_eq!(hdf5_pure::make_i64_type(), Datatype::i64());
-    assert_eq!(hdf5_pure::make_u8_type(), Datatype::u8());
-    assert_eq!(hdf5_pure::make_u16_type(), Datatype::u16());
-    assert_eq!(hdf5_pure::make_u32_type(), Datatype::u32());
-    assert_eq!(hdf5_pure::make_u64_type(), Datatype::u64());
+    assert_eq!(hdf5_pure::make_f32_type(), hdf5_pure::Datatype::f32());
+    assert_eq!(hdf5_pure::make_f64_type(), hdf5_pure::Datatype::f64());
+    assert_eq!(hdf5_pure::make_i8_type(), hdf5_pure::Datatype::i8());
+    assert_eq!(hdf5_pure::make_i16_type(), hdf5_pure::Datatype::i16());
+    assert_eq!(hdf5_pure::make_i32_type(), hdf5_pure::Datatype::i32());
+    assert_eq!(hdf5_pure::make_i64_type(), hdf5_pure::Datatype::i64());
+    assert_eq!(hdf5_pure::make_u8_type(), hdf5_pure::Datatype::u8());
+    assert_eq!(hdf5_pure::make_u16_type(), hdf5_pure::Datatype::u16());
+    assert_eq!(hdf5_pure::make_u32_type(), hdf5_pure::Datatype::u32());
+    assert_eq!(hdf5_pure::make_u64_type(), hdf5_pure::Datatype::u64());
 }
 
 #[expect(
@@ -338,14 +325,14 @@ fn deprecated_dtype_and_dataset_dtype_remain_callable() {
 )]
 #[test]
 fn deprecated_heap_compaction_error_and_state_remain_exported() {
-    let error = hdf5_pure::Error::HeapCompactionFailed {
+    let error = Error::HeapCompactionFailed {
         completed: 0,
         state: hdf5_pure::HeapCompactionState::Restored,
-        source: Box::new(hdf5_pure::Error::ReadOnly),
+        source: Box::new(Error::ReadOnly),
     };
     assert!(matches!(
         error,
-        hdf5_pure::Error::HeapCompactionFailed {
+        Error::HeapCompactionFailed {
             completed: 0,
             state: hdf5_pure::HeapCompactionState::Restored,
             ..
@@ -359,23 +346,20 @@ fn deprecated_heap_compaction_error_and_state_remain_exported() {
 )]
 #[test]
 fn deprecated_commit_and_reference_count_errors_remain_exported() {
-    let partial = hdf5_pure::Error::CommitPartiallyApplied {
-        refusal: Box::new(hdf5_pure::Error::ReadOnly),
-        restore: Box::new(hdf5_pure::Error::FileClosed),
+    let partial = Error::CommitPartiallyApplied {
+        refusal: Box::new(Error::ReadOnly),
+        restore: Box::new(Error::FileClosed),
     };
-    assert!(matches!(
-        partial,
-        hdf5_pure::Error::CommitPartiallyApplied { .. }
-    ));
+    assert!(matches!(partial, Error::CommitPartiallyApplied { .. }));
 
-    let count = hdf5_pure::Error::InconsistentReferenceCount {
+    let count = Error::InconsistentReferenceCount {
         address: 4096,
         observed: 1,
         minimum: 2,
     };
     assert!(matches!(
         count,
-        hdf5_pure::Error::InconsistentReferenceCount {
+        Error::InconsistentReferenceCount {
             address: 4096,
             observed: 1,
             minimum: 2,
@@ -385,13 +369,13 @@ fn deprecated_commit_and_reference_count_errors_remain_exported() {
 
 #[test]
 fn existing_error_signatures_and_shapes_compile() {
-    fn stored_size(datatype: &Datatype) -> Result<NonZeroU32, FormatError> {
+    fn stored_size(datatype: &hdf5_pure::Datatype) -> Result<NonZeroU32, hdf5_pure::FormatError> {
         datatype.stored_size(hdf5_pure::OffsetWidth::Eight)
     }
     fn display_and_clone<T: core::fmt::Display + Clone>(value: &T) -> String {
         value.clone().to_string()
     }
-    let datatype = Datatype::String(hdf5_pure::StringType::new(
+    let datatype = hdf5_pure::Datatype::String(hdf5_pure::StringType::new(
         const { NonZeroU32::new(4).unwrap() },
         hdf5_pure::StringPadding::NullPad,
         hdf5_pure::CharacterSet::Utf8,
@@ -401,7 +385,7 @@ fn existing_error_signatures_and_shapes_compile() {
         datatype.fixed_size().unwrap()
     );
     assert_eq!(display_and_clone(&datatype), "string[4] utf8 null-pad");
-    let fixed = FixedPointType::i16().layout();
+    let fixed = hdf5_pure::FixedPointType::i16().layout();
     assert_eq!(fixed.bit_precision().get(), 16);
     let float = hdf5_pure::FloatingPointLayout::IEEE754_BINARY32;
     assert_eq!(float.exponent_location(), 23);
@@ -409,8 +393,13 @@ fn existing_error_signatures_and_shapes_compile() {
     assert_eq!(float.mantissa_location(), 0);
     assert_eq!(float.mantissa_size(), 23);
     assert_eq!(float.exponent_bias(), 127);
-    let integer = Datatype::FixedPoint(
-        FixedPointType::from_layout(2, hdf5_pure::DatatypeByteOrder::LittleEndian, fixed).unwrap(),
+    let integer = hdf5_pure::Datatype::FixedPoint(
+        hdf5_pure::FixedPointType::from_layout(
+            2,
+            hdf5_pure::DatatypeByteOrder::LittleEndian,
+            fixed,
+        )
+        .unwrap(),
     );
     assert_eq!(integer.fixed_size().unwrap().get(), 2);
     assert_eq!(
@@ -425,33 +414,33 @@ fn existing_error_signatures_and_shapes_compile() {
         hdf5_pure::StringPadding::SpacePad,
         hdf5_pure_core::StringPadding::SpacePad
     );
-    assert_eq!(MaxExtent::unlimited().size(), None);
-    assert!(MaxExtent::unlimited().is_unlimited());
-    assert_eq!(MaxExtent::fixed(3).unwrap().size(), Some(3));
-    assert!(!MaxExtent::fixed(3).unwrap().is_unlimited());
+    assert_eq!(hdf5_pure::MaxExtent::unlimited().size(), None);
+    assert!(hdf5_pure::MaxExtent::unlimited().is_unlimited());
+    assert_eq!(hdf5_pure::MaxExtent::fixed(3).unwrap().size(), Some(3));
+    assert!(!hdf5_pure::MaxExtent::fixed(3).unwrap().is_unlimited());
     assert_eq!(
-        MaxExtent::fixed(u64::MAX),
-        Err(FormatError::InvalidMaxExtent)
+        hdf5_pure::MaxExtent::fixed(u64::MAX),
+        Err(hdf5_pure::FormatError::InvalidMaxExtent)
     );
     assert_eq!(
-        FormatError::SignatureNotFound,
+        hdf5_pure::FormatError::SignatureNotFound,
         hdf5_pure_core::FormatError::SignatureNotFound
     );
-    let error = FormatError::UnexpectedEof {
+    let error = hdf5_pure::FormatError::UnexpectedEof {
         expected: 8,
         available: 4,
     };
     assert!(matches!(
         error,
-        FormatError::UnexpectedEof {
+        hdf5_pure::FormatError::UnexpectedEof {
             expected: 8,
             available: 4
         }
     ));
-    let slab = Hyperslab::new([0..3, 1..4]);
-    let copied: Hyperslab = slab;
+    let slab = hdf5_pure::Hyperslab::new([0..3, 1..4]);
+    let copied: hdf5_pure::Hyperslab = slab;
     assert_eq!(slab, copied);
-    let invalid = FormatError::InvalidRegionRange {
+    let invalid = hdf5_pure::FormatError::InvalidRegionRange {
         dimension: 0,
         start: Bound::Included(5),
         end: Bound::Excluded(3),
@@ -464,15 +453,15 @@ fn existing_error_signatures_and_shapes_compile() {
 
 #[rstest::rstest]
 #[case::source_eof(
-    FormatError::UnexpectedSourceEof { expected: 4_294_967_600, available: 4_294_967_552 },
+    hdf5_pure::FormatError::UnexpectedSourceEof { expected: 4_294_967_600, available: 4_294_967_552 },
     "unexpected source EOF: need end position 4294967600, source extent is 4294967552"
 )]
 #[case::missing_heap_block(
-    FormatError::MissingFractalHeapBlock { heap_offset: 4_294_967_536, object_length: 64 },
+    hdf5_pure::FormatError::MissingFractalHeapBlock { heap_offset: 4_294_967_536, object_length: 64 },
     "no allocated fractal heap block contains object at heap offset 4294967536 with length 64"
 )]
 fn source_and_heap_diagnostics_preserve_full_width_positions(
-    #[case] error: FormatError,
+    #[case] error: hdf5_pure::FormatError,
     #[case] expected: &str,
 ) {
     assert_eq!(error.to_string(), expected);
@@ -480,34 +469,38 @@ fn source_and_heap_diagnostics_preserve_full_width_positions(
 
 #[test]
 fn public_member_accessors_remain_callable() {
-    fn compound(member: &CompoundMember) -> (&DatatypeMemberName, u64, &Datatype) {
+    fn compound(
+        member: &hdf5_pure::CompoundMember,
+    ) -> (&DatatypeMemberName, u64, &hdf5_pure::Datatype) {
         (member.name(), member.byte_offset(), member.datatype())
     }
-    fn enumeration(member: &hdf5_pure::EnumMember) -> (&hdf5_pure::DatatypeMemberName, &[u8]) {
+    fn enumeration(member: &hdf5_pure::EnumMember) -> (&DatatypeMemberName, &[u8]) {
         (member.name(), member.value())
     }
-    let _: fn(&CompoundMember) -> (&DatatypeMemberName, u64, &Datatype) = compound;
-    let _: fn(&hdf5_pure::EnumMember) -> (&hdf5_pure::DatatypeMemberName, &[u8]) = enumeration;
+    let _: fn(&hdf5_pure::CompoundMember) -> (&DatatypeMemberName, u64, &hdf5_pure::Datatype) =
+        compound;
+    let _: fn(&hdf5_pure::EnumMember) -> (&DatatypeMemberName, &[u8]) = enumeration;
 }
 
 #[test]
 fn zfp_rate_reexport_is_available_without_zfp_feature() {
-    let rate = ZfpRate::try_from(16.0).unwrap();
+    let rate = hdf5_pure::ZfpRate::try_from(16.0).unwrap();
     let core_rate: hdf5_pure_core::ZfpRate = rate;
     assert_eq!(core_rate.get(), 16.0);
-    assert_eq!(ZfpRate::MAX.get(), 64.0);
+    assert_eq!(hdf5_pure::ZfpRate::MAX.get(), 64.0);
 }
 
 #[test]
 fn filter_errors_convert_to_the_public_error() {
-    let filter_error: FormatError = hdf5_pure_filter::__private::Error::UnsupportedFilter {
-        id: FilterId::Deflate,
-        name: None,
-    }
-    .into();
+    let filter_error: hdf5_pure::FormatError =
+        hdf5_pure_filter::__private::Error::UnsupportedFilter {
+            id: FilterId::Deflate,
+            name: None,
+        }
+        .into();
     assert_eq!(
         filter_error,
-        FormatError::UnsupportedFilter {
+        hdf5_pure::FormatError::UnsupportedFilter {
             id: FilterId::Deflate,
             name: None,
         }
@@ -530,7 +523,7 @@ fn width_and_undefined_address_apis_are_public() {
     );
     assert_eq!(
         hdf5_pure::OffsetWidth::try_from(1),
-        Err(FormatError::InvalidOffsetSize(1))
+        Err(hdf5_pure::FormatError::InvalidOffsetSize(1))
     );
     assert_eq!(hdf5_pure::OffsetWidth::Two.get(), 2);
     assert_eq!(hdf5_pure::OffsetWidth::Four.get(), 4);
@@ -550,7 +543,7 @@ fn width_and_undefined_address_apis_are_public() {
     );
     assert_eq!(
         hdf5_pure::LengthWidth::try_from(1),
-        Err(FormatError::InvalidLengthSize(1))
+        Err(hdf5_pure::FormatError::InvalidLengthSize(1))
     );
     assert_eq!(hdf5_pure::LengthWidth::Two.get(), 2);
     assert_eq!(hdf5_pure::LengthWidth::Four.get(), 4);
@@ -634,11 +627,11 @@ fn facade_address_constructors_and_base_queries_work_in_const() {
 
 #[rstest::rstest]
 #[case::logical_data(
-    FormatError::LogicalDataSizeMismatch { expected: 4_294_967_312, actual: 4_294_967_328 },
+    hdf5_pure::FormatError::LogicalDataSizeMismatch { expected: 4_294_967_312, actual: 4_294_967_328 },
     "data size mismatch: expected 4294967312 bytes, got 4294967328 bytes"
 )]
 #[case::logical_shape(
-    FormatError::LogicalShapeDataMismatch {
+    hdf5_pure::FormatError::LogicalShapeDataMismatch {
         expected: 8_589_934_592,
         actual: 4_294_967_296,
         element_size: NonZeroU64::new(4_294_967_296).unwrap(),
@@ -647,11 +640,11 @@ fn facade_address_constructors_and_base_queries_work_in_const() {
      (4294967296 bytes) were supplied"
 )]
 #[case::buffer_data(
-    FormatError::DataSizeMismatch { expected: 16, actual: 8 },
+    hdf5_pure::FormatError::DataSizeMismatch { expected: 16, actual: 8 },
     "data size mismatch: expected 16 bytes, got 8 bytes"
 )]
 #[case::buffer_shape(
-    FormatError::ShapeDataMismatch {
+    hdf5_pure::FormatError::ShapeDataMismatch {
         expected: 32,
         actual: 24,
         element_size: NonZeroUsize::new(8).unwrap(),
@@ -660,7 +653,7 @@ fn facade_address_constructors_and_base_queries_work_in_const() {
      were supplied"
 )]
 fn size_mismatch_diagnostics_preserve_counts_and_element_widths(
-    #[case] error: FormatError,
+    #[case] error: hdf5_pure::FormatError,
     #[case] expected: &str,
 ) {
     assert_eq!(error.to_string(), expected);
@@ -671,7 +664,11 @@ fn portable_facade_builds_and_reads_files_via_bytes_and_source() {
     struct SequenceProducer;
 
     impl DatasetDataProducer for SequenceProducer {
-        fn block_bytes(&self, block: DatasetBlock, out: &mut Vec<u8>) -> Result<(), FormatError> {
+        fn block_bytes(
+            &self,
+            block: DatasetBlock,
+            out: &mut Vec<u8>,
+        ) -> Result<(), hdf5_pure::FormatError> {
             let start = block.first_element();
             for offset in 0..block.element_count() {
                 let value = i32::try_from(start + offset).unwrap() * 10;
@@ -683,32 +680,32 @@ fn portable_facade_builds_and_reads_files_via_bytes_and_source() {
 
     struct MemorySource(Vec<u8>);
 
-    impl Source for MemorySource {
+    impl hdf5_pure::Source for MemorySource {
         fn len(&self) -> u64 {
             self.0.len() as u64
         }
 
-        fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
-            let end = offset
-                .checked_add(buf.len() as u64)
-                .ok_or(FormatError::OffsetOverflow {
+        fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), hdf5_pure::FormatError> {
+            let end = offset.checked_add(buf.len() as u64).ok_or(
+                hdf5_pure::FormatError::OffsetOverflow {
                     offset,
                     length: buf.len() as u64,
-                })?;
+                },
+            )?;
             if end > self.len() {
-                return Err(FormatError::UnexpectedSourceEof {
+                return Err(hdf5_pure::FormatError::UnexpectedSourceEof {
                     expected: end,
                     available: self.len(),
                 });
             }
             let Ok(start) = usize::try_from(offset) else {
-                return Err(FormatError::UnexpectedSourceEof {
+                return Err(hdf5_pure::FormatError::UnexpectedSourceEof {
                     expected: end,
                     available: self.len(),
                 });
             };
             let Ok(end_index) = usize::try_from(end) else {
-                return Err(FormatError::UnexpectedSourceEof {
+                return Err(hdf5_pure::FormatError::UnexpectedSourceEof {
                     expected: end,
                     available: self.len(),
                 });
@@ -726,17 +723,17 @@ fn portable_facade_builds_and_reads_files_via_bytes_and_source() {
         builder
             .create_dataset(dataset_name)
             .with_data(values)
-            .set_attr("unit", AttrValue::String("m/s".into()));
+            .set_attr("unit", hdf5_pure::AttrValue::String("m/s".into()));
     }
 
     let mut builder = FileBuilder::new();
-    builder.set_attr("version", AttrValue::I64(2));
+    builder.set_attr("version", hdf5_pure::AttrValue::I64(2));
     stage_typed_dataset(&mut builder, "speeds", &[1_i32, 2, 3]);
     let mut group = builder.create_group("produced");
     group
         .create_dataset("sequence")
         .with_data_producer(
-            Datatype::i32(),
+            hdf5_pure::Datatype::i32(),
             &[4],
             NonZeroU64::new(2).unwrap(),
             Box::new(SequenceProducer),
@@ -754,7 +751,10 @@ fn portable_facade_builds_and_reads_files_via_bytes_and_source() {
 
     let empty_err: Error = File::from_bytes(Vec::new()).unwrap_err();
     assert!(
-        matches!(empty_err, Error::Format(FormatError::SignatureNotFound)),
+        matches!(
+            empty_err,
+            Error::Format(hdf5_pure::FormatError::SignatureNotFound)
+        ),
         "{empty_err:?}"
     );
 
@@ -762,17 +762,20 @@ fn portable_facade_builds_and_reads_files_via_bytes_and_source() {
     let from_source = File::from_source(MemorySource(bytes)).unwrap();
 
     for file in [from_bytes, from_source] {
-        let superblock: &Superblock = file.superblock();
-        assert_eq!(superblock.offset_size(), OffsetWidth::Eight);
-        assert_eq!(superblock.length_size(), LengthWidth::Eight);
+        let superblock: &hdf5_pure::Superblock = file.superblock();
+        assert_eq!(superblock.offset_size(), hdf5_pure::OffsetWidth::Eight);
+        assert_eq!(superblock.length_size(), hdf5_pure::LengthWidth::Eight);
 
         let root: Group = file.root();
-        let root_attrs: BTreeMap<String, AttrValue> = root.attrs().unwrap();
-        assert_eq!(root_attrs.get("version"), Some(&AttrValue::I64(2)));
-        let version_attr: Attribute = root.attr("version").unwrap().unwrap();
-        assert_eq!(version_attr.dataspace(), &Dataspace::scalar());
-        assert_eq!(version_attr.datatype(), &Datatype::i64());
-        assert_eq!(version_attr.value().unwrap(), AttrValue::I64(2));
+        let root_attrs: BTreeMap<String, hdf5_pure::AttrValue> = root.attrs().unwrap();
+        assert_eq!(
+            root_attrs.get("version"),
+            Some(&hdf5_pure::AttrValue::I64(2))
+        );
+        let version_attr: hdf5_pure::Attribute = root.attr("version").unwrap().unwrap();
+        assert_eq!(version_attr.dataspace(), &hdf5_pure::Dataspace::scalar());
+        assert_eq!(version_attr.datatype(), &hdf5_pure::Datatype::i64());
+        assert_eq!(version_attr.value().unwrap(), hdf5_pure::AttrValue::I64(2));
         assert!(root.attr("missing").unwrap().is_none());
         assert_eq!(root.groups().unwrap(), vec!["produced"]);
         assert_eq!(root.datasets().unwrap(), vec!["speeds"]);
@@ -780,25 +783,28 @@ fn portable_facade_builds_and_reads_files_via_bytes_and_source() {
         let speeds: Dataset = file.dataset("speeds").unwrap();
         assert_eq!(
             speeds.datatype().unwrap().numeric_kind(),
-            Some(NumericKind::I32)
+            Some(hdf5_pure::NumericKind::I32)
         );
         assert!(matches!(
             speeds.layout().unwrap(),
             Layout::Contiguous {
-                storage: ContiguousStorage::Allocated(_),
+                storage: hdf5_pure::ContiguousStorage::Allocated(_),
                 size: 12,
             }
         ));
         let values: Vec<i32> = speeds.read().unwrap();
         assert_eq!(values, vec![1, 2, 3]);
-        let dataset_attrs: BTreeMap<String, AttrValue> = speeds.attrs().unwrap();
+        let dataset_attrs: BTreeMap<String, hdf5_pure::AttrValue> = speeds.attrs().unwrap();
         assert_eq!(
             dataset_attrs.get("unit"),
-            Some(&AttrValue::String("m/s".into()))
+            Some(&hdf5_pure::AttrValue::String("m/s".into()))
         );
-        let unit_attr: Attribute = speeds.attr("unit").unwrap().unwrap();
-        assert_eq!(unit_attr.dataspace(), &Dataspace::scalar());
-        assert_eq!(unit_attr.value().unwrap(), AttrValue::String("m/s".into()));
+        let unit_attr: hdf5_pure::Attribute = speeds.attr("unit").unwrap().unwrap();
+        assert_eq!(unit_attr.dataspace(), &hdf5_pure::Dataspace::scalar());
+        assert_eq!(
+            unit_attr.value().unwrap(),
+            hdf5_pure::AttrValue::String("m/s".into())
+        );
         assert!(speeds.attr("missing").unwrap().is_none());
 
         let group_object = Object::Group(file.group("produced").unwrap());
@@ -879,45 +885,40 @@ fn deflate_facade_writes_and_reads_compressed_chunked_dataset() {
 #[test]
 fn mat_reexport_matches_hdf5_pure_mat_and_builds_in_memory() {
     use hdf5_pure::LibVer;
-    use hdf5_pure::mat::{
-        self, Block, BlockElement, Blocking, CellWriter, Compression, DataProducer,
-        EmptyMarkerEncoding, EmptySequencePolicy, InvalidNamePolicy, MatBuilder, MatClass,
-        MatError, NullPolicy, OneDimensionalMode, Options, StringClass, StructWriter,
-        UnitVariantEncoding, userblock,
-    };
+    use hdf5_pure::mat::{self, userblock};
 
-    const OPTIONS: Options = Options::new().with_libver(LibVer::V18);
+    const OPTIONS: mat::Options = mat::Options::new().with_libver(LibVer::V18);
     let copied = OPTIONS;
     assert_eq!(copied.libver(), LibVer::V18);
 
-    let _: Option<MatBuilder> = None::<hdf5_pure_mat::MatBuilder>;
-    let _: Option<StructWriter<'_>> = None::<hdf5_pure_mat::StructWriter<'_>>;
-    let _: Option<CellWriter<'_>> = None::<hdf5_pure_mat::CellWriter<'_>>;
-    let _: Option<MatClass> = None::<hdf5_pure_mat::MatClass>;
-    let _: Option<MatError> = None::<hdf5_pure_mat::MatError>;
-    let _: Option<Options> = None::<hdf5_pure_mat::Options>;
-    let _: Option<Compression> = None::<hdf5_pure_mat::Compression>;
-    let _: Option<EmptyMarkerEncoding> = None::<hdf5_pure_mat::EmptyMarkerEncoding>;
-    let _: Option<EmptySequencePolicy> = None::<hdf5_pure_mat::EmptySequencePolicy>;
-    let _: Option<InvalidNamePolicy> = None::<hdf5_pure_mat::InvalidNamePolicy>;
-    let _: Option<NullPolicy> = None::<hdf5_pure_mat::NullPolicy>;
-    let _: Option<OneDimensionalMode> = None::<hdf5_pure_mat::OneDimensionalMode>;
-    let _: Option<StringClass> = None::<hdf5_pure_mat::StringClass>;
-    let _: Option<UnitVariantEncoding> = None::<hdf5_pure_mat::UnitVariantEncoding>;
-    let _: Option<Block> = None::<hdf5_pure_mat::Block>;
-    let _: Option<Blocking> = None::<hdf5_pure_mat::Blocking>;
+    let _: Option<mat::MatBuilder> = None::<hdf5_pure_mat::MatBuilder>;
+    let _: Option<mat::StructWriter<'_>> = None::<hdf5_pure_mat::StructWriter<'_>>;
+    let _: Option<mat::CellWriter<'_>> = None::<hdf5_pure_mat::CellWriter<'_>>;
+    let _: Option<mat::MatClass> = None::<hdf5_pure_mat::MatClass>;
+    let _: Option<mat::MatError> = None::<hdf5_pure_mat::MatError>;
+    let _: Option<mat::Options> = None::<hdf5_pure_mat::Options>;
+    let _: Option<mat::Compression> = None::<hdf5_pure_mat::Compression>;
+    let _: Option<mat::EmptyMarkerEncoding> = None::<hdf5_pure_mat::EmptyMarkerEncoding>;
+    let _: Option<mat::EmptySequencePolicy> = None::<hdf5_pure_mat::EmptySequencePolicy>;
+    let _: Option<mat::InvalidNamePolicy> = None::<hdf5_pure_mat::InvalidNamePolicy>;
+    let _: Option<mat::NullPolicy> = None::<hdf5_pure_mat::NullPolicy>;
+    let _: Option<mat::OneDimensionalMode> = None::<hdf5_pure_mat::OneDimensionalMode>;
+    let _: Option<mat::StringClass> = None::<hdf5_pure_mat::StringClass>;
+    let _: Option<mat::UnitVariantEncoding> = None::<hdf5_pure_mat::UnitVariantEncoding>;
+    let _: Option<mat::Block> = None::<hdf5_pure_mat::Block>;
+    let _: Option<mat::Blocking> = None::<hdf5_pure_mat::Blocking>;
     fn require_block_element<T: hdf5_pure_mat::BlockElement>() {}
-    fn require_facade_block_element<T: BlockElement>() {
+    fn require_facade_block_element<T: mat::BlockElement>() {
         require_block_element::<T>();
     }
     require_facade_block_element::<f64>();
     fn require_data_producer<T: hdf5_pure_mat::DataProducer + ?Sized>() {}
-    fn require_facade_data_producer<T: DataProducer + ?Sized>() {
+    fn require_facade_data_producer<T: mat::DataProducer + ?Sized>() {
         require_data_producer::<T>();
     }
-    require_facade_data_producer::<dyn DataProducer>();
+    require_facade_data_producer::<dyn mat::DataProducer>();
 
-    let verify_fn: fn(&[u8]) -> Result<(), MatError> = userblock::verify_header;
+    let verify_fn: fn(&[u8]) -> Result<(), mat::MatError> = userblock::verify_header;
     let _: fn(&[u8]) -> Result<(), hdf5_pure_mat::MatError> = verify_fn;
 
     let mut builder = mat::MatBuilder::new(OPTIONS);
@@ -926,7 +927,7 @@ fn mat_reexport_matches_hdf5_pure_mat_and_builds_in_memory() {
 
     userblock::verify_header(&bytes).unwrap();
     let short_error = userblock::verify_header(&[0u8; 4]).unwrap_err();
-    let MatError::InvalidUserblock(reason) = short_error else {
+    let mat::MatError::InvalidUserblock(reason) = short_error else {
         panic!("expected InvalidUserblock, got {short_error:?}");
     };
     assert_eq!(reason, "file too short for MAT v7.3 userblock");
@@ -972,42 +973,39 @@ fn mat_reexport_with_std_writes_to_writer_and_path() {
 #[cfg(all(feature = "mat", feature = "serde"))]
 #[test]
 fn mat_reexport_with_serde_roundtrips_in_memory() {
-    use hdf5_pure::mat::{
-        self, Complex32, Complex64, ComplexElement, MatCategorical, MatColumn, MatDatetime,
-        MatDuration, MatElement, MatEnum, MatTable, MatTimetable, Matrix,
-    };
+    use hdf5_pure::mat;
     use serde::{Deserialize, Serialize};
 
-    let _: Option<Complex32> = None::<hdf5_pure_mat::Complex32>;
-    let _: Option<Complex64> = None::<hdf5_pure_mat::Complex64>;
-    let _: Option<Matrix<f64>> = None::<hdf5_pure_mat::Matrix<f64>>;
-    let _: Option<MatDatetime> = None::<hdf5_pure_mat::MatDatetime>;
-    let _: Option<MatDuration> = None::<hdf5_pure_mat::MatDuration>;
-    let _: Option<MatCategorical> = None::<hdf5_pure_mat::MatCategorical>;
-    let _: Option<MatEnum> = None::<hdf5_pure_mat::MatEnum>;
-    let _: Option<MatColumn> = None::<hdf5_pure_mat::MatColumn>;
-    let _: Option<MatTable> = None::<hdf5_pure_mat::MatTable>;
-    let _: Option<MatTimetable> = None::<hdf5_pure_mat::MatTimetable>;
+    let _: Option<mat::Complex32> = None::<hdf5_pure_mat::Complex32>;
+    let _: Option<mat::Complex64> = None::<hdf5_pure_mat::Complex64>;
+    let _: Option<mat::Matrix<f64>> = None::<hdf5_pure_mat::Matrix<f64>>;
+    let _: Option<mat::MatDatetime> = None::<hdf5_pure_mat::MatDatetime>;
+    let _: Option<mat::MatDuration> = None::<hdf5_pure_mat::MatDuration>;
+    let _: Option<mat::MatCategorical> = None::<hdf5_pure_mat::MatCategorical>;
+    let _: Option<mat::MatEnum> = None::<hdf5_pure_mat::MatEnum>;
+    let _: Option<mat::MatColumn> = None::<hdf5_pure_mat::MatColumn>;
+    let _: Option<mat::MatTable> = None::<hdf5_pure_mat::MatTable>;
+    let _: Option<mat::MatTimetable> = None::<hdf5_pure_mat::MatTimetable>;
     fn require_mat_element<T: hdf5_pure_mat::MatElement>() {}
-    fn require_facade_mat_element<T: MatElement>() {
+    fn require_facade_mat_element<T: mat::MatElement>() {
         require_mat_element::<T>();
     }
     require_facade_mat_element::<f64>();
     fn require_complex_element<T: hdf5_pure_mat::ComplexElement>() {}
-    fn require_facade_complex_element<T: ComplexElement>() {
+    fn require_facade_complex_element<T: mat::ComplexElement>() {
         require_complex_element::<T>();
     }
-    require_facade_complex_element::<Complex64>();
+    require_facade_complex_element::<mat::Complex64>();
 
     #[derive(Debug, Deserialize, PartialEq, Serialize)]
     struct Sample {
-        grid: Matrix<f64>,
-        phasor: Complex64,
+        grid: mat::Matrix<f64>,
+        phasor: mat::Complex64,
     }
 
     let sample = Sample {
-        grid: Matrix::from_row_major(2, 2, vec![1.0, 2.0, 3.0, 4.0]),
-        phasor: Complex64::new(1.5, -2.5),
+        grid: mat::Matrix::from_row_major(2, 2, vec![1.0, 2.0, 3.0, 4.0]),
+        phasor: mat::Complex64::new(1.5, -2.5),
     };
     let bytes = mat::to_bytes(&sample).unwrap();
     let decoded: Sample = mat::from_bytes(&bytes).unwrap();

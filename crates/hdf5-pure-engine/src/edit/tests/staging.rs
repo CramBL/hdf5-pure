@@ -35,7 +35,7 @@ fn overwriting_the_root_group_is_rejected_at_staging() {
     b.write(&path).unwrap();
 
     let mut s = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
-    let mut db = crate::type_builders::DatasetBuilder::new("whatever");
+    let mut db = DatasetBuilder::new("whatever");
     db.with_data::<i32>(&[1]);
     let err = s
         .stage_dataset_write(&ObjectPathBuf::parse("/"), db)
@@ -55,7 +55,7 @@ fn staging_unallocated_storage_into_an_existing_file_preserves_the_schema() {
     b.write(&path).unwrap();
 
     let mut s = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
-    let mut db = crate::type_builders::DatasetBuilder::new("sparse");
+    let mut db = DatasetBuilder::new("sparse");
     db.with_unallocated_storage(Datatype::i32(), &[1000]);
     db.with_chunks(&[100]);
     s.stage_created_dataset(&ObjectPathBuf::parse("/sparse"), db)

@@ -109,7 +109,7 @@ pub trait ComplexComponent: complex_component::Sealed + Copy {
 /// Encodes `(real, imag)` component pairs into a `{real, imag}` compound [`Datatype`] and
 /// little-endian element bytes.
 pub fn encode_complex_pairs<T: ComplexComponent>(data: &[(T, T)]) -> (Datatype, Vec<u8>) {
-    let mut raw = Vec::with_capacity(mem::size_of_val(data));
+    let mut raw = Vec::with_capacity(size_of_val(data));
     for &(re, im) in data {
         re.append_le_bytes(&mut raw);
         im.append_le_bytes(&mut raw);
@@ -196,7 +196,6 @@ impl_complex_component! {
 mod tests {
     use alloc::vec;
     use alloc::vec::Vec;
-    use core::mem;
     use core::sync::atomic::{AtomicUsize, Ordering};
 
     use hdf5_pure_core::{
@@ -328,7 +327,7 @@ mod tests {
     where
         T: ComplexComponent,
     {
-        let width = mem::size_of::<T>();
+        let width = size_of::<T>();
         let (datatype, raw) = compound::encode_complex_pairs(pairs);
         assert_eq!(datatype, super::complex_pair_datatype::<T>());
         let Datatype::Compound(compound) = &datatype else {

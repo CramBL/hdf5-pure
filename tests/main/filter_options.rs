@@ -588,7 +588,7 @@ fn replace_pipeline(bytes: &mut [u8], body: &[u8]) {
         .windows(v2::SIGNATURE.len())
         .rposition(|window| window == v2::SIGNATURE)
         .unwrap();
-    test_util::object_header::v2::replace_message(
+    v2::replace_message(
         bytes,
         header,
         test_util::object_header::MessageType::FILTER_PIPELINE,

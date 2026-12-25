@@ -553,7 +553,7 @@ fn copy_preserves_external_alias_counts_and_internal_hard_link_sharing() {
     let err = engine.commit().unwrap_err();
     let recording = disk_log::finish();
     assert!(
-        matches!(err, Error::EditUnsupported(reason) if reason == crate::edit::copy::COPY_REPEATED_OBJECT),
+        matches!(err, Error::EditUnsupported(reason) if reason == edit::copy::COPY_REPEATED_OBJECT),
         "{err:?}"
     );
     assert_recording_has_no_writes(&recording);

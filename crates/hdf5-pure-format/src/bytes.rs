@@ -541,7 +541,7 @@ impl<'a> SliceWriter<'a> {
     /// In debug builds, asserts that `width` is at most 8 and that bytes above `width` are zero
     /// when `width` is nonzero.
     pub(crate) fn write_uint_le(&mut self, value: u64, width: usize) {
-        debug_assert!(width <= core::mem::size_of::<u64>());
+        debug_assert!(width <= size_of::<u64>());
         debug_assert!(width == 0 || value.to_le_bytes()[width..].iter().all(|&byte| byte == 0));
         self.write_bytes(&value.to_le_bytes()[..width]);
     }

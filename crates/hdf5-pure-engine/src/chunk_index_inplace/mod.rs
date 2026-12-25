@@ -3762,8 +3762,7 @@ mod tests {
         test_util::checksum::restamp(
             &mut store.data,
             usize::try_from(layout.chunk_start).unwrap(),
-            usize::try_from(layout.chunk_msg_end - layout.chunk_start).unwrap()
-                + core::mem::size_of::<u32>(),
+            usize::try_from(layout.chunk_msg_end - layout.chunk_start).unwrap() + size_of::<u32>(),
         );
         let before = store.data.clone();
         store.reset_counters();
@@ -3835,8 +3834,7 @@ mod tests {
         test_util::checksum::restamp(
             &mut store.data,
             usize::try_from(layout.chunk_start).unwrap(),
-            usize::try_from(layout.chunk_msg_end - layout.chunk_start).unwrap()
-                + core::mem::size_of::<u32>(),
+            usize::try_from(layout.chunk_msg_end - layout.chunk_start).unwrap() + size_of::<u32>(),
         );
     }
 
@@ -4633,7 +4631,7 @@ mod tests {
 
     /// Drive the full located-append path (`locate_at` + `plan_ea_append` +
     /// `apply_ea_append`) through the probe store and return the located state.
-    fn locate(store: &mut WindowProbeStore) -> (Located, hdf5_pure_core::Datatype) {
+    fn locate(store: &mut WindowProbeStore) -> (Located, Datatype) {
         let address = dataset_address(store);
         let result = Located::locate_at(store, address, Error::AppendUnsupported).unwrap();
         (result.located.into_allocated().unwrap(), result.datatype)
@@ -4680,7 +4678,7 @@ mod tests {
     fn append_i32s(
         store: &mut WindowProbeStore,
         loc: &mut Located,
-        datatype: &hdf5_pure_core::Datatype,
+        datatype: &Datatype,
         values: core::ops::Range<i32>,
     ) {
         let raw: Vec<u8> = values.clone().flat_map(|v| v.to_le_bytes()).collect();
@@ -5558,7 +5556,7 @@ mod tests {
     fn a_filtered_element_width_beyond_the_geometry_limit_is_rejected() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("wide_elem.h5");
-        let mut b = crate::writer::FileBuilder::new();
+        let mut b = FileBuilder::new();
         b.create_dataset("d")
             .with_data::<i32>(&(0..4096).collect::<Vec<_>>())
             .with_shape(&[4096])

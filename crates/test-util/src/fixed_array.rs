@@ -5,8 +5,6 @@
 //!
 //! [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_appendixc_fixedarr
 
-use core::mem;
-
 use crate::bytes;
 use crate::checksum;
 use crate::widths::Widths;
@@ -29,7 +27,7 @@ impl Client {
         match self {
             Self::Unfiltered => widths.offset,
             Self::Filtered { size_bytes } => {
-                widths.offset + usize::from(size_bytes) + mem::size_of::<u32>()
+                widths.offset + usize::from(size_bytes) + size_of::<u32>()
             }
         }
     }
@@ -96,10 +94,7 @@ pub fn empty_data_block(
         for _ in 0..entries {
             bytes::push_undefined_address(&mut output, widths.offset);
             if let Client::Filtered { size_bytes } = client {
-                output.resize(
-                    output.len() + usize::from(size_bytes) + mem::size_of::<u32>(),
-                    0,
-                );
+                output.resize(output.len() + usize::from(size_bytes) + size_of::<u32>(), 0);
             }
         }
         checksum::append(&mut output);
@@ -111,7 +106,7 @@ pub fn empty_data_block(
         );
         checksum::append(&mut output);
         output.resize(
-            output.len() + entries * client.stride(widths) + pages * mem::size_of::<u32>(),
+            output.len() + entries * client.stride(widths) + pages * size_of::<u32>(),
             0,
         );
     }
@@ -139,7 +134,7 @@ pub fn data_block(
     let page_entries = 1_usize.checked_shl(u32::from(page_bits)).unwrap();
     if records.len() <= page_entries {
         let entries = page(widths, client, records);
-        output.extend_from_slice(&entries[..entries.len() - mem::size_of::<u32>()]);
+        output.extend_from_slice(&entries[..entries.len() - size_of::<u32>()]);
         checksum::append(&mut output);
     } else {
         let pages = records.len().div_ceil(page_entries);

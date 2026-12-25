@@ -1,4 +1,3 @@
-use core::mem;
 use core::num::NonZeroU64;
 
 use hdf5_pure_core::__private::ByteLength;
@@ -241,8 +240,8 @@ impl Extent {
 }
 
 const _: () = {
-    assert!(mem::size_of::<Extent>() == 16);
-    assert!(mem::size_of::<Option<Extent>>() == 16);
+    assert!(size_of::<Extent>() == 16);
+    assert!(size_of::<Option<Extent>>() == 16);
 };
 
 #[cfg(test)]

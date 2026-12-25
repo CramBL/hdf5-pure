@@ -163,7 +163,7 @@ impl Fixture {
             links,
             root_count,
         } = self;
-        let link_info = format::LinkInfoMessage::compact(format::OffsetWidth::Eight, None, false);
+        let link_info = format::LinkInfoMessage::compact(OffsetWidth::Eight, None, false);
         let root = Header::new()
             .message(Message::new(
                 MessageType::LINK_INFO,

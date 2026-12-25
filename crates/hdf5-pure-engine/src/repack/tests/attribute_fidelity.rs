@@ -177,14 +177,13 @@ fn a_nested_address_makes_the_whole_datatype_position_dependent() {
         i32_type(),
         Datatype::String(StringType::new(
             const { NonZeroU32::new(8).unwrap() },
-            hdf5_pure_core::StringPadding::NullPad,
+            StringPadding::NullPad,
             CharacterSet::Utf8,
         )),
         compound_of(i32_type()),
         array_of(i32_type()),
         Datatype::Enumeration(
-            hdf5_pure_core::EnumerationType::new(hdf5_pure_core::FixedPointType::i32(), Vec::new())
-                .unwrap(),
+            hdf5_pure_core::EnumerationType::new(FixedPointType::i32(), Vec::new()).unwrap(),
         ),
     ] {
         assert!(

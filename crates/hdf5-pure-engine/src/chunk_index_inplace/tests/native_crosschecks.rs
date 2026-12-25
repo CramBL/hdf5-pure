@@ -645,7 +645,7 @@ fn fixed_array_appends_preserve_source_page_parameters(
     let widths = FormatWidths { offsets, lengths };
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("source-pages.h5");
-    let store = super::fixed::fixture(widths, filtered, source);
+    let store = fixed::fixture(widths, filtered, source);
     let header = fixed_header(&store).unwrap();
     assert_eq!(header.page_bits(), 2);
     assert_eq!(header.entries(), 17);
@@ -931,13 +931,13 @@ fn finite_chunk_lossy_completion_preserves_raw_prefix_until_extent_publication(
         .with_data::<f32>(&expected[..1])
         .with_maxshape(&[MaxExtent::fixed(kind.maximum()).unwrap()])
         .with_create_properties(
-            crate::DatasetCreateProperties::new()
+            DatasetCreateProperties::new()
                 .with_chunks(&[4])
-                .with_scale_offset(hdf5_pure_core::ScaleOffset::FloatDScale(2))
-                .with_partial_edge_filtering(crate::PartialEdgeFiltering::Skip),
+                .with_scale_offset(ScaleOffset::FloatDScale(2))
+                .with_partial_edge_filtering(PartialEdgeFiltering::Skip),
         );
     builder.write(&path).unwrap();
-    let file = super::append_records::open(&path);
+    let file = append_records::open(&path);
     let mut image = fs::read(&path).unwrap();
     let mut target = file.dataset("d").unwrap();
     let index = match kind {

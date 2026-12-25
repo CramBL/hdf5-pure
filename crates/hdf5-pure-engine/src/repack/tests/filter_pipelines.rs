@@ -151,7 +151,7 @@ fn rejects_invalid_deflate_metadata_without_truncation(#[case] level: u32) {
 // Synthetic filter parameters cover both defined and undefined fill availability.
 #[test]
 fn a_repacked_scale_offset_filter_keeps_the_sources_fill_availability() {
-    let ty = crate::scaleoffset::scale_offset_type_from_datatype(&Datatype::i32())
+    let ty = scaleoffset::scale_offset_type_from_datatype(&Datatype::i32())
         .expect("i32 is a scale-offset type");
     let carried = |fill: ScaleOffsetFill<'_>| {
         let pipeline = Some(
@@ -219,7 +219,7 @@ fn a_repacked_scale_offset_filter_keeps_the_sources_fill_availability() {
 
 #[test]
 fn repack_rejects_lossy_explicit_integer_scale_offset_minbits() {
-    let ty = crate::scaleoffset::scale_offset_type_from_datatype(&Datatype::i32())
+    let ty = scaleoffset::scale_offset_type_from_datatype(&Datatype::i32())
         .expect("i32 is a scale-offset type");
     let pipeline = FilterPipeline::new(
         FILTER_PIPELINE_VERSION_TWO,

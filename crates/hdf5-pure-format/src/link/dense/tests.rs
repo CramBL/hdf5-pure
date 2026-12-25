@@ -555,7 +555,7 @@ fn parse(
         ids.sort_by_key(|&(order, _)| order);
         assert_eq!(creation.len(), ids.len());
         for (record, (order, id)) in creation.into_iter().zip(ids) {
-            let (index, encoded_id) = record.split_at(core::mem::size_of::<u64>());
+            let (index, encoded_id) = record.split_at(size_of::<u64>());
             assert_eq!(index, order.unwrap().to_le_bytes());
             assert_eq!(encoded_id, id);
         }

@@ -571,7 +571,7 @@ fn overwrite_preserves_the_on_disk_one_byte_order(#[case] vlen: bool, #[case] ch
     }
     builder.write(&path).unwrap();
     {
-        let file = crate::File::open_rw(&path).unwrap();
+        let file = File::open_rw(&path).unwrap();
         file.dataset("data")
             .unwrap()
             .write_staged(|dataset| {
@@ -584,7 +584,7 @@ fn overwrite_preserves_the_on_disk_one_byte_order(#[case] vlen: bool, #[case] ch
             .unwrap();
         file.commit().unwrap();
     }
-    let file = crate::File::open(&path).unwrap();
+    let file = File::open(&path).unwrap();
     let dataset = file.dataset("data").unwrap();
     assert_eq!(dataset.datatype().unwrap(), datatype);
     if vlen {
@@ -616,7 +616,7 @@ fn append_onto_a_lossy_partial_tail_is_rejected() {
     build(&p);
     let before = std::fs::read(&p).unwrap();
     {
-        let f = crate::reader::File::open_rw(&p).unwrap();
+        let f = File::open_rw(&p).unwrap();
         let err = f
             .dataset("d")
             .unwrap()
@@ -658,7 +658,7 @@ fn append_onto_a_lossy_partial_tail_is_rejected() {
         b.write(&p).unwrap();
     }
     {
-        let f = crate::reader::File::open_rw(&p).unwrap();
+        let f = File::open_rw(&p).unwrap();
         f.dataset("d").unwrap().append(&[9.5f64, 8.5, 7.5]).unwrap();
     }
     {
@@ -680,7 +680,7 @@ fn append_onto_a_lossy_partial_tail_is_rejected() {
     build(&p);
     let before = std::fs::read(&p).unwrap();
     {
-        let f = crate::reader::File::open_rw(&p).unwrap();
+        let f = File::open_rw(&p).unwrap();
         let err = f
             .dataset("d")
             .unwrap()
@@ -707,7 +707,7 @@ fn append_onto_a_lossy_partial_tail_is_rejected() {
     let p = dir.path().join("buffered.h5");
     build(&p);
     {
-        let f = crate::reader::File::open_rw(&p).unwrap();
+        let f = File::open_rw(&p).unwrap();
         let mut ds = f.dataset("d").unwrap();
         let err = ds
             .buffered_appender()
@@ -745,7 +745,7 @@ fn a_lossy_scale_offset_mode_is_rejected_and_a_lossless_one_is_not() {
         b.write(&p).unwrap();
     }
     {
-        let f = crate::reader::File::open_rw(&p).unwrap();
+        let f = File::open_rw(&p).unwrap();
         let err = f
             .dataset("d")
             .unwrap()
@@ -774,7 +774,7 @@ fn a_lossy_scale_offset_mode_is_rejected_and_a_lossless_one_is_not() {
         b.write(&p).unwrap();
     }
     {
-        let f = crate::reader::File::open_rw(&p).unwrap();
+        let f = File::open_rw(&p).unwrap();
         let mut ds = f.dataset("d").unwrap();
         ds.append(&[6i32, 7, 8]).unwrap();
         ds.append(&[9i32]).unwrap();
@@ -805,7 +805,7 @@ fn raw_appendable_recurses_into_aggregates() {
     assert!(edit::datatype_is_raw_appendable(&big_endian_u8_type()));
     let be_member = Datatype::Compound(
         hdf5_pure_core::CompoundType::new(
-            const { core::num::NonZeroU32::new(8).unwrap() },
+            const { NonZeroU32::new(8).unwrap() },
             vec![CompoundMember::new(
                 DatatypeMemberName::from(c"x"),
                 0,
@@ -817,7 +817,7 @@ fn raw_appendable_recurses_into_aggregates() {
     assert!(!edit::datatype_is_raw_appendable(&be_member));
     let le_member = Datatype::Compound(
         hdf5_pure_core::CompoundType::new(
-            const { core::num::NonZeroU32::new(8).unwrap() },
+            const { NonZeroU32::new(8).unwrap() },
             vec![CompoundMember::new(
                 DatatypeMemberName::from(c"x"),
                 0,
@@ -835,7 +835,7 @@ fn raw_appendable_recurses_into_aggregates() {
     ));
     assert!(!edit::datatype_is_raw_appendable(&Datatype::Reference(
         hdf5_pure_core::ReferenceType::new(
-            const { core::num::NonZeroU32::new(8).unwrap() },
+            const { NonZeroU32::new(8).unwrap() },
             hdf5_pure_core::ReferenceKind::Object,
         ),
     )));
@@ -852,7 +852,7 @@ fn add_vlen_string_dataset_with_null_elements_via_edit_session() {
     b.create_dataset("seed").with_data::<i32>(&[0]);
     b.write(&path).unwrap();
 
-    let datatype = crate::type_builders::make_vlen_string_type(hdf5_pure_core::CharacterSet::Utf8);
+    let datatype = type_builders::make_vlen_string_type(CharacterSet::Utf8);
     let elements = vec![
         VlStringElement::Bytes(b"alpha".to_vec()),
         VlStringElement::Null,
@@ -868,7 +868,7 @@ fn add_vlen_string_dataset_with_null_elements_via_edit_session() {
         s.commit().unwrap();
     }
 
-    let file = crate::reader::File::open(&path).unwrap();
+    let file = File::open(&path).unwrap();
     let ds = file.dataset("labels").unwrap();
     assert_eq!(
         ds.read_string().unwrap(),
@@ -894,7 +894,7 @@ fn bounded_multi_batch_append_commits_every_batch() {
             )
             .unwrap();
     }
-    let got = crate::File::open(&p)
+    let got = File::open(&p)
         .unwrap()
         .dataset("d")
         .unwrap()
@@ -952,7 +952,7 @@ fn array_type(base: Datatype, dimensions: Vec<u32>) -> Datatype {
 fn single_member_compound_type(base: Datatype, size: u32, name: &str, offset: u64) -> Datatype {
     Datatype::Compound(
         hdf5_pure_core::CompoundType::new(
-            core::num::NonZeroU32::new(size).unwrap(),
+            NonZeroU32::new(size).unwrap(),
             vec![CompoundMember::new(
                 DatatypeMemberName::new(name).unwrap(),
                 offset,

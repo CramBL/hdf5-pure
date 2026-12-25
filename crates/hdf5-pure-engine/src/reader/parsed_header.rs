@@ -1,7 +1,5 @@
 //! Parsed object headers bound to their owning [`FileInner`], physical address, and revision.
 
-use core::mem;
-
 use hdf5_pure_core::{FormatError, PhysicalAddress};
 use hdf5_pure_format::__private::{HeaderMessage, ObjectHeader};
 
@@ -39,7 +37,7 @@ impl ParsedHeader {
 
     /// Returns the allocated capacities of the message vector and message bodies, in bytes.
     pub(crate) fn allocation_bytes(&self) -> usize {
-        self.header.messages.capacity() * mem::size_of::<HeaderMessage>()
+        self.header.messages.capacity() * size_of::<HeaderMessage>()
             + self
                 .header
                 .messages

@@ -3,7 +3,6 @@ use alloc::vec::Vec;
 use rstest::rstest;
 
 use super::*;
-use crate::extensible_array;
 use crate::extensible_array::write::{ExtensibleArrayBlockKind, test_support};
 
 #[rstest]
@@ -145,7 +144,7 @@ fn sparse_region_iteration_visits_only_selected_data_blocks(#[case] local: &[u64
 #[case::far_sparse(&[4_294_967_284], 4_294_967_285)]
 fn canonical_planning_preserves_contiguous_geometry(#[case] slots: &[u64], #[case] count: u64) {
     let planned = test_support::plan(&[32, 4, 4, 16, 10], slots, count, 8);
-    let measured = extensible_array::extensible_array_layout(
+    let measured = extensible_array_layout(
         SlotOccupancy::Slots(slots),
         count,
         8,

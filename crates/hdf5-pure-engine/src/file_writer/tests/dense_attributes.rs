@@ -109,11 +109,7 @@ fn dense_attribute_preparation_accepts_managed_and_huge_messages() {
         .collect();
     let total: usize = many
         .iter()
-        .map(|a| {
-            write::AttributeBody::v3(a, crate::file_writer::WIDTHS)
-                .unwrap()
-                .encoded_size()
-        })
+        .map(|a| write::AttributeBody::v3(a, WIDTHS).unwrap().encoded_size())
         .sum();
     assert!(total > 2_000_000, "expected a multi-megabyte set");
     write::DenseAttrs::new(&many, DenseAttrCreationOrder::Untracked, []).unwrap();
@@ -468,7 +464,7 @@ fn dense_attr_of_size(name: &str, size: usize) -> AttributeMessage {
     // An empty fixed string includes padding, so measure overhead with a one-byte value.
     let probe =
         type_builders::build_attr_message(name, &AttrValue::AsciiString("y".to_string())).unwrap();
-    let overhead = write::AttributeBody::v3(&probe, crate::file_writer::WIDTHS)
+    let overhead = write::AttributeBody::v3(&probe, WIDTHS)
         .unwrap()
         .encoded_size()
         - 1;
@@ -478,7 +474,7 @@ fn dense_attr_of_size(name: &str, size: usize) -> AttributeMessage {
     )
     .unwrap();
     assert_eq!(
-        write::AttributeBody::v3(&attr, crate::file_writer::WIDTHS)
+        write::AttributeBody::v3(&attr, WIDTHS)
             .unwrap()
             .encoded_size(),
         size

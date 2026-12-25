@@ -3,7 +3,6 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::Cell;
 use core::cmp::Ordering;
-use core::mem;
 use core::num::NonZeroU64;
 
 use hdf5_pure_core::__private::NonEmptyRange;
@@ -81,7 +80,7 @@ fn indexed_search_reads_only_the_selected_path(
     let layout = BTreeV2Layout::new(&header, OffsetWidth::Eight).unwrap();
     let source = CountingSource {
         bytes: &tree.file,
-        reads: core::cell::Cell::new(0),
+        reads: Cell::new(0),
         read_bytes: Cell::new(0),
     };
     let addresses = AddressMap::from_effective_base(BaseAddress::ZERO);
@@ -115,7 +114,7 @@ fn indexed_search_of_an_empty_tree_returns_none_with_zero_reads() {
     let layout = BTreeV2Layout::new(&header, OffsetWidth::Eight).unwrap();
     let source = CountingSource {
         bytes: &bytes,
-        reads: core::cell::Cell::new(0),
+        reads: Cell::new(0),
         read_bytes: Cell::new(0),
     };
     assert_eq!(
@@ -185,15 +184,12 @@ fn indexed_search_binary_searches_nodes_with_multiple_records(
 }
 
 #[rstest::rstest]
-#[case::links(
-    hdf5_pure_format::__private::BTREE_V2_LINK_NAME,
-    btree_v2::LINK_NAME_RECORD_SIZE
-)]
+#[case::links(BTREE_V2_LINK_NAME, btree_v2::LINK_NAME_RECORD_SIZE)]
 #[case::attributes(
     hdf5_pure_format::__private::BTREE_V2_ATTRIBUTE_NAME,
     hdf5_pure_format::__private::AttributeRecord::name_record_size(8)
 )]
-#[case::chunks(hdf5_pure_format::__private::BTREE_V2_CHUNK, u16::try_from(WIDTHS.offset + 2 * mem::size_of::<u64>()).unwrap())]
+#[case::chunks(hdf5_pure_format::__private::BTREE_V2_CHUNK, u16::try_from(WIDTHS.offset + 2 * size_of::<u64>()).unwrap())]
 fn full_collections_read_each_node_and_preserve_records(
     #[case] tree_type: u8,
     #[case] record_size: u16,
@@ -430,7 +426,7 @@ impl Drop for TrackedNode<'_> {
 
 struct CountingSource<'a> {
     bytes: &'a [u8],
-    reads: core::cell::Cell<usize>,
+    reads: Cell<usize>,
     read_bytes: Cell<usize>,
 }
 
@@ -1594,7 +1590,7 @@ impl NodePosition {
                 btree_v2::NODE_PREFIX
                     + rec(0).len()
                     + 2 * (WIDTHS.offset + 1 + 2)
-                    + core::mem::size_of::<u32>(),
+                    + size_of::<u32>(),
             ),
             Self::ChildLeaf => (0, leaf_extent),
             Self::RootInternal => (
@@ -1602,7 +1598,7 @@ impl NodePosition {
                 btree_v2::NODE_PREFIX
                     + rec(0).len()
                     + 2 * (WIDTHS.offset + 1 + 2)
-                    + core::mem::size_of::<u32>(),
+                    + size_of::<u32>(),
             ),
             Self::RootLeaf => {
                 let (image, root) = single_leaf_tree(WIDTHS);
@@ -1733,9 +1729,9 @@ fn a_wider_record_reaches_depth_sooner() {
 
 // "Version 2 B-trees" of the format specification, version 4.0, defines the header fields.
 const HEADER_LENGTH: usize = btree_v2::SIGNATURE.len()
-    + 4 * mem::size_of::<u8>()
-    + mem::size_of::<u32>()
-    + 3 * mem::size_of::<u16>()
+    + 4 * size_of::<u8>()
+    + size_of::<u32>()
+    + 3 * size_of::<u16>()
     + WIDTHS.offset
     + WIDTHS.length
     + test_util::checksum::CHECKSUM;

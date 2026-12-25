@@ -1874,8 +1874,6 @@ mod tests {
         #[case] region: &str,
         #[case] control: &str,
     ) {
-        use core::mem;
-
         use test_util::allocation;
 
         let values: Vec<_> = (0..i32::try_from(count * 2).unwrap()).collect();
@@ -1906,7 +1904,7 @@ mod tests {
                 .unwrap()
         });
         let retained = built.pipeline_message.as_ref().map_or(0, Vec::capacity);
-        let records = count * mem::size_of::<ChunkRecord>();
+        let records = count * size_of::<ChunkRecord>();
         assert!(planned.peak_bytes >= retained as u64, "{planned}");
         assert!(planned.peak_bytes <= retained as u64 + 1_024, "{planned}");
         assert_eq!(planned.live_bytes, retained as u64, "{planned}");

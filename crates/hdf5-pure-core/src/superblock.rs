@@ -623,9 +623,8 @@ mod tests {
         #[values(SuperblockVersion::Zero, SuperblockVersion::One)] legacy: SuperblockVersion,
         #[values(SuperblockVersion::Two, SuperblockVersion::Three)] modern: SuperblockVersion,
     ) {
-        let mut superblock = superblock(
-            SuperblockStatus::new(legacy, super::superblock_status_flags(bits)).unwrap(),
-        );
+        let mut superblock =
+            superblock(SuperblockStatus::new(legacy, superblock_status_flags(bits)).unwrap());
         let before = superblock.clone();
         assert_eq!(
             superblock.set_version(modern),
@@ -646,7 +645,7 @@ mod tests {
         let mut superblock = superblock(status);
         let before = superblock.clone();
         assert_eq!(
-            superblock.set_consistency_flags(super::superblock_status_flags(bits)),
+            superblock.set_consistency_flags(superblock_status_flags(bits)),
             Err(FormatError::SuperblockStatusFlagsTooWide { bits })
         );
         assert_eq!(superblock, before);
@@ -683,7 +682,7 @@ mod tests {
         #[values(SuperblockVersion::Two, SuperblockVersion::Three)] version: SuperblockVersion,
     ) {
         assert_eq!(
-            SuperblockStatus::new(version, super::superblock_status_flags(bits)),
+            SuperblockStatus::new(version, superblock_status_flags(bits)),
             Err(FormatError::SuperblockStatusFlagsTooWide { bits })
         );
     }
@@ -721,7 +720,7 @@ mod tests {
         #[case] bits: u32,
         #[case] expected: (bool, bool, bool, bool, u32),
     ) {
-        let flags = super::superblock_status_flags(bits);
+        let flags = superblock_status_flags(bits);
         assert_eq!(flags.bits(), bits);
         assert_eq!(
             (

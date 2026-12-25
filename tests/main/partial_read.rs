@@ -754,7 +754,7 @@ fn nonempty_row_windows_report_the_materialized_byte_length(
     }
     .unwrap();
     let err = file.dataset("d").unwrap().read_raw_rows(1..2).unwrap_err();
-    let hdf5_pure::Error::Format(err) = err else {
+    let Error::Format(err) = err else {
         panic!("expected format error, got {err:?}");
     };
     assert_eq!(
@@ -956,7 +956,7 @@ fn region_requests_return_exact_rank_and_bounds_errors(
     let error = dataset
         .read_raw_region(Hyperslab::starting_at(start).with_count(count))
         .unwrap_err();
-    let hdf5_pure::Error::Format(error) = error else {
+    let Error::Format(error) = error else {
         panic!("expected format error, got {error:?}")
     };
     assert_eq!(error, expected);
@@ -1147,7 +1147,7 @@ fn oversized_region_buffers_return_a_platform_error(#[case] rows: u64) {
         .unwrap()
         .read_raw_region([0..rows, 0..columns])
         .unwrap_err();
-    let hdf5_pure::Error::Format(error) = error else {
+    let Error::Format(error) = error else {
         panic!("expected format error, got {error:?}")
     };
     assert_eq!(

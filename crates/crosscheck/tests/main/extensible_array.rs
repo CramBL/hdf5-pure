@@ -154,7 +154,7 @@ const SIZES: &[usize] = &[20, 300, 2000, 50000, 140000];
 
 /// Create a 1-D unlimited, chunked i32 dataset with libhdf5,
 /// using the latest format so the chunk index is an Extensible Array.
-fn write_with_c(path: &std::path::Path, n: usize) {
+fn write_with_c(path: &Path, n: usize) {
     let file = file::libhdf5_create_v110(path);
     let ds = file
         .new_dataset::<i32>()
@@ -168,7 +168,7 @@ fn write_with_c(path: &std::path::Path, n: usize) {
 }
 
 /// Create the same dataset with hdf5-pure.
-fn write_with_pure(path: &std::path::Path, n: usize) {
+fn write_with_pure(path: &Path, n: usize) {
     let data: Vec<i32> = (0..n as i32).collect();
     Unlimited::new("d", &data, 1).pure_create(path);
 }

@@ -242,8 +242,7 @@ fn checked_address_bits(address: DecodedRelativeAddress) -> u64 {
 
 fn invalid_manager_count(count: usize) -> FormatError {
     FormatError::InvalidFreeSpaceManager(format!(
-        "a persisting version 1 message requires {} manager addresses, but {} were provided",
-        message::NUM_FILE_FSM_MANAGERS,
-        count
+        "a persisting version 1 message requires {NUM_FILE_FSM_MANAGERS} manager addresses, \
+         but {count} were provided"
     ))
 }

@@ -95,7 +95,7 @@ fn path_navigation_uses_the_opened_image_context(#[case] source_backed: bool) {
     .unwrap();
     let (datatype, dataspace, layout) = extract_dataset(&bytes, &header, test_widths(&superblock));
     let raw = read_raw_data(
-        source::PhysicalBytes::new(&bytes, addresses)
+        PhysicalBytes::new(&bytes, addresses)
             .stored()
             .unwrap()
             .metadata_frame()
@@ -393,7 +393,7 @@ fn a_link_target_that_overflows_the_base_address_is_refused() {
     }
 
     let chunk = hdf5_pure_engine::__private::edit::object_header::read_oh_chunks(
-        &crate::source::BytesSource::new(&bytes[..]),
+        &source::BytesSource::new(&bytes[..]),
         PhysicalAddress::new(root_oh as u64),
         AddressMap::from_effective_base(BaseAddress::new(0)),
         TEST_WIDTHS,

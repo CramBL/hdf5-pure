@@ -19,7 +19,7 @@ fn a_fixed_node_size_keeps_the_derived_count_width_at_one_byte() {
         let (info, depth) = format_boundary::BTreeV2NodeInfo::for_record_count(
             BTREE_V2_NODE_SIZE,
             record_size,
-            format_boundary::OffsetWidth::Eight,
+            OffsetWidth::Eight,
             0,
         )
         .expect("the emitted geometry is plannable");

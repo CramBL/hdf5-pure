@@ -1267,7 +1267,7 @@ mod tests {
     fn the_cache_over_the_std_mutex_is_send_and_sync() {
         fn assert_send_sync<T: Send + Sync>() {}
 
-        assert_send_sync::<ChunkCache<std::sync::Mutex<CacheInner>>>();
+        assert_send_sync::<ChunkCache<Mutex<CacheInner>>>();
     }
 
     #[test]
@@ -1286,6 +1286,6 @@ mod tests {
     }
 
     #[cfg(feature = "std")]
-    const STD_MUTEX: PhantomData<std::sync::Mutex<CacheInner>> = PhantomData;
+    const STD_MUTEX: PhantomData<Mutex<CacheInner>> = PhantomData;
     const NOSYNC_MUTEX: PhantomData<nosync::Mutex<CacheInner>> = PhantomData;
 }

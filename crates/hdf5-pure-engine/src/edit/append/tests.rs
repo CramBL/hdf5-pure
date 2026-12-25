@@ -516,7 +516,7 @@ fn fixed_array_cross_window_alias_across_consecutive_appends_is_rejected(
     let reader = File::from_bytes(bytes.clone()).unwrap();
     let ds_addr = PhysicalAddress::new(reader.dataset("d").unwrap().header_address().unwrap());
     let address_map = reader.address_map();
-    let widths = hdf5_pure_format::__private::FormatWidths {
+    let widths = FormatWidths {
         offsets: reader.superblock().offset_size(),
         lengths: reader.superblock().length_size(),
     };

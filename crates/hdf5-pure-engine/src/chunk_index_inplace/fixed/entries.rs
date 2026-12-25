@@ -377,9 +377,7 @@ struct ChecksumTarget {
 
 impl ChecksumTarget {
     fn read(file: &impl Store, body: FileRange, checksum: FileRange) -> Result<Self, Error> {
-        if body.end() != checksum.start()
-            || checksum.length() != core::mem::size_of::<u32>().to_u64()
-        {
+        if body.end() != checksum.start() || checksum.length() != size_of::<u32>().to_u64() {
             return Err(FormatError::InvalidFixedArrayGeometry.into());
         }
         let range = FileRange::new(
@@ -389,7 +387,7 @@ impl ChecksumTarget {
                 .ok_or(FormatError::InvalidFixedArrayGeometry)?,
         )?;
         metadata::verify_range(file, range)?;
-        let mut bytes = [0; core::mem::size_of::<u32>()];
+        let mut bytes = [0; size_of::<u32>()];
         file.read_into(checksum.start(), &mut bytes)?;
         Ok(Self {
             body,
@@ -399,7 +397,7 @@ impl ChecksumTarget {
     }
 
     fn require_current(&self, file: &impl Store) -> Result<(), Error> {
-        let mut bytes = [0; core::mem::size_of::<u32>()];
+        let mut bytes = [0; size_of::<u32>()];
         file.read_into(self.checksum.start(), &mut bytes)?;
         if u32::from_le_bytes(bytes) != self.expected {
             return Err(Error::AppendUnsupported(
@@ -525,7 +523,7 @@ impl ChecksumTarget {
         let checksum = replacement.finish()?;
         suffix
             .get_mut(body_tail..)
-            .filter(|slice| slice.len() == core::mem::size_of::<u32>())
+            .filter(|slice| slice.len() == size_of::<u32>())
             .ok_or(FormatError::InvalidFixedArrayGeometry)?
             .copy_from_slice(&checksum.to_le_bytes());
         file.write_at(first.get(), &suffix)

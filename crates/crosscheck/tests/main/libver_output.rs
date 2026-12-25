@@ -33,7 +33,6 @@
 //! must read the file. An overwrite under an upper bound of `LibVer::V18` must not replace a
 //! version 1 chunk B-tree with a 1.10 chunk index.
 
-#[cfg(feature = "__libhdf5-1.10")]
 use std::path::Path;
 
 use hdf5_pure::UserblockSize;
@@ -57,7 +56,7 @@ use test_util_hdf5::numeric::ByteOrder;
 /// A file exercising everything the 1.8 format still carries: contiguous
 /// datasets of two types, compact attributes on all three kinds of object, a
 /// subgroup, and a userblock (the MAT v7.3 shape).
-fn write_v18(path: &std::path::Path) {
+fn write_v18(path: &Path) {
     let mut b = FileBuilder::new();
     b.with_libver_bounds(LibVer::Earliest, LibVer::V18);
     b.with_userblock(UserblockSize::MIN);

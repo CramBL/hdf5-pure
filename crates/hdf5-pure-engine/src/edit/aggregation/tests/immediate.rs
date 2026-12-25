@@ -414,7 +414,7 @@ fn failed_commit_restores_spare_returned_during_refill() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("failed_refill.h5");
     FileBuilder::new().write(&path).unwrap();
-    let start = std::fs::metadata(&path).unwrap().len();
+    let start = fs::metadata(&path).unwrap().len();
     let mut engine = WriteEngine::open_imaged(&path, FileLocking::Enabled, |handle, len| {
         Ok(Box::new(FailureImage {
             inner: BufferedStorage::new(

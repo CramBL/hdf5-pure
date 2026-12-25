@@ -2000,11 +2000,7 @@ mod tests {
             ]
             .concat()
         };
-        let source = OhRegion::new(
-            crate::file_writer::WIDTHS,
-            region_bytes(&source_body),
-            props,
-        );
+        let source = OhRegion::new(WIDTHS, region_bytes(&source_body), props);
 
         let rewritten = rewrite_extension_region_bytes(&source, &info).unwrap();
 
@@ -2026,17 +2022,16 @@ mod tests {
         let mut image = vec![0; usize::try_from(physical.get()).unwrap()];
         image.extend(encoded);
         let src = BytesSource::new(&image);
-        let chunks = read_oh_chunks(&src, physical, addresses, crate::file_writer::WIDTHS).unwrap();
+        let chunks = read_oh_chunks(&src, physical, addresses, WIDTHS).unwrap();
         assert!(chunks.len() > 1);
         assert_eq!(
             chunks.iter().map(|chunk| chunk.span.length()).sum::<u64>(),
             allocation.len().get()
         );
-        let actual =
-            WriteEngine::gather_oh_messages(&src, physical, addresses, crate::file_writer::WIDTHS)
-                .unwrap()
-                .without_nil()
-                .unwrap();
+        let actual = WriteEngine::gather_oh_messages(&src, physical, addresses, WIDTHS)
+            .unwrap()
+            .without_nil()
+            .unwrap();
         assert_eq!(&actual[..], &rewritten.without_nil().unwrap()[..]);
         let actual_props = actual.v2_prefix().unwrap();
         assert_eq!(actual_props.layout, props.layout);
@@ -2063,7 +2058,7 @@ mod tests {
             .to_bytes()
             .unwrap();
         let region = OhRegion::new(
-            crate::file_writer::WIDTHS,
+            WIDTHS,
             edit_test_util::fixture_record(
                 layout,
                 MessageType::ATTRIBUTE,
@@ -2085,7 +2080,7 @@ mod tests {
             &BytesSource::new(expected),
             PhysicalAddress::new(0),
             addresses,
-            crate::file_writer::WIDTHS,
+            WIDTHS,
         )
         .unwrap();
         let header = NormalizedHeader::new(&region).unwrap();
@@ -2100,7 +2095,7 @@ mod tests {
             &BytesSource::new(bytes),
             PhysicalAddress::new(0),
             addresses,
-            crate::file_writer::WIDTHS,
+            WIDTHS,
         )
         .unwrap()
         .without_nil()
@@ -2132,7 +2127,7 @@ mod tests {
             &[u64::MAX; info_bytes::VERSION_0_MANAGERS],
         );
         let source = OhRegion::new(
-            crate::file_writer::WIDTHS,
+            WIDTHS,
             [
                 edit_test_util::fixture_message(layout, MessageType::FILE_SPACE_INFO, &old_body),
                 edit_test_util::fixture_message(layout, MessageType::NIL, &[0; 2]),
@@ -2187,11 +2182,7 @@ mod tests {
             edit_test_util::fixture_message(layout, MessageType::GROUP_INFO, &[0; 2]);
         malformed.pop();
         bytes.extend_from_slice(&malformed);
-        let source = OhRegion::new(
-            crate::file_writer::WIDTHS,
-            bytes,
-            ObjectHeaderPrefix::with_layout(layout),
-        );
+        let source = OhRegion::new(WIDTHS, bytes, ObjectHeaderPrefix::with_layout(layout));
 
         let err = rewrite_extension_region_bytes(&source, &info).unwrap_err();
 
@@ -2212,7 +2203,7 @@ mod tests {
             FileSpacePageSize::DEFAULT,
         );
         let source = OhRegion::new(
-            crate::file_writer::WIDTHS,
+            WIDTHS,
             edit_test_util::fixture_message(layout, MessageType::GROUP_INFO, &[0; 2]),
             ObjectHeaderPrefix::with_layout(layout),
         );

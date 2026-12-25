@@ -724,8 +724,7 @@ fn c_write(path: &Path, low: LibraryVersion, high: LibraryVersion) {
 
 /// What this crate must find in the C library's file, the compound aside.
 fn check_c_written(path: &Path) {
-    let f =
-        hdf5_pure::File::open(path).unwrap_or_else(|e| panic!("open {}: {e:?}", path.display()));
+    let f = File::open(path).unwrap_or_else(|e| panic!("open {}: {e:?}", path.display()));
     assert_eq!(
         f.dataset("values").unwrap().read::<f64>().unwrap(),
         [1.0, 2.0, 3.0]
@@ -780,9 +779,9 @@ fn check_c_written(path: &Path) {
 
 /// The compound in the C library's file, read through its declared members.
 fn check_compound(path: &Path) {
-    let f = hdf5_pure::File::open(path).unwrap();
+    let f = File::open(path).unwrap();
     let signal = f.dataset("signal").unwrap();
-    let hdf5_pure::Datatype::Compound(compound) = signal.datatype().unwrap() else {
+    let Datatype::Compound(compound) = signal.datatype().unwrap() else {
         panic!("signal is not a compound datatype");
     };
     assert_eq!(compound.members().len(), 2);

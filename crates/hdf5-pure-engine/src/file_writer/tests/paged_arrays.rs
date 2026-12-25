@@ -16,7 +16,6 @@ use crate::FreeSpaceManagerRole;
 use crate::PersistedFreeSpacePolicy;
 use crate::RepackOptions;
 use crate::edit::WriteEngine;
-use crate::repack;
 use crate::source::OriginalSource;
 use crate::type_builders::DatasetBuilder;
 
@@ -52,7 +51,7 @@ fn page_arrays_preserve_complete_allocations_through_reopen_and_edits(
     array.configure(builder.create_dataset("values"), filtered);
     builder.write(&initial).unwrap();
     let path = if source_backed {
-        repack::repack(&initial, &output, &RepackOptions::new()).unwrap();
+        crate::repack(&initial, &output, &RepackOptions::new()).unwrap();
         &output
     } else {
         &initial

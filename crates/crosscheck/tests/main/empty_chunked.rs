@@ -597,7 +597,7 @@ fn repack_preserves_a_never_written_dataset() {
     // The elements are absent rather than merely compressed: the whole file is
     // smaller than the run of bytes they would occupy. Stated as a rule against
     // the dataset's own size so it holds whatever the surrounding metadata costs.
-    let materialized = (N * core::mem::size_of::<i32>()) as u64;
+    let materialized = (N * size_of::<i32>()) as u64;
     let dst_len = std::fs::metadata(&dst).unwrap().len();
     assert!(
         dst_len < materialized,

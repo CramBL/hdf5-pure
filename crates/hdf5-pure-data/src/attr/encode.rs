@@ -199,7 +199,7 @@ fn numeric_array_value<T: PrimitiveBytes>(
     datatype: Datatype,
     values: &[T],
 ) -> Result<EncodedAttrValue, FormatError> {
-    let mut raw_data = Vec::with_capacity(core::mem::size_of_val(values));
+    let mut raw_data = Vec::with_capacity(size_of_val(values));
     T::append_le(values, &mut raw_data);
     Ok(EncodedAttrValue {
         datatype,

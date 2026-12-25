@@ -348,7 +348,7 @@ impl ChunkOptions {
                             ty,
                             element_size,
                             nelmts,
-                            crate::scaleoffset::scale_offset_fill_with_value(fill_avail, fill)?,
+                            scaleoffset::scale_offset_fill_with_value(fill_avail, fill)?,
                         )?,
                     }
                 }

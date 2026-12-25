@@ -3,7 +3,6 @@
 use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
-use core::mem;
 use core::num::NonZeroU64;
 use core::slice;
 
@@ -604,10 +603,10 @@ impl<A: Address> FreeSectionExt<A> for FreeSection<A> {
 }
 
 const _: () = {
-    assert!(mem::size_of::<FreeSection<RelativeAddress>>() == 16);
-    assert!(mem::size_of::<FreeSection<PhysicalAddress>>() == 16);
-    assert!(mem::size_of::<Option<FreeSection<RelativeAddress>>>() == 16);
-    assert!(mem::size_of::<Option<FreeSection<PhysicalAddress>>>() == 16);
+    assert!(size_of::<FreeSection<RelativeAddress>>() == 16);
+    assert!(size_of::<FreeSection<PhysicalAddress>>() == 16);
+    assert!(size_of::<Option<FreeSection<RelativeAddress>>>() == 16);
+    assert!(size_of::<Option<FreeSection<PhysicalAddress>>>() == 16);
 };
 
 #[cfg(test)]

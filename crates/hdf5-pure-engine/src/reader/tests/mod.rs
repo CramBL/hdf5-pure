@@ -981,7 +981,7 @@ fn header_of(types: &[MessageType]) -> ObjectHeader {
         prefix: Some(ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS),
         messages: types
             .iter()
-            .map(|&msg_type| hdf5_pure_format::__private::HeaderMessage {
+            .map(|&msg_type| HeaderMessage {
                 msg_type,
                 size: 0,
                 flags: MessageFlags::NONE,
@@ -1210,7 +1210,7 @@ fn a_root_that_is_not_a_group_reports_an_empty_path() {
         address,
         superblock: mut sb,
         ..
-    } = hdf5_pure_metadata::__private::superblock::read(bytes.as_slice()).unwrap();
+    } = superblock::read(bytes.as_slice()).unwrap();
     let sig = usize::try_from(address.get()).unwrap();
     assert_eq!(sb.base_address(), BaseAddress::ZERO);
     let addresses = AddressMap::from_effective_base(sb.base_address());
@@ -1592,7 +1592,7 @@ fn group_child_address_base_overflow_is_rejected() {
 }
 
 /// Updates chunk 0's checksum and returns the checksummed header range.
-fn refresh_v2_header_checksum(bytes: &mut [u8], header_addr: usize) -> core::ops::Range<usize> {
+fn refresh_v2_header_checksum(bytes: &mut [u8], header_addr: usize) -> Range<usize> {
     assert_eq!(&bytes[header_addr..header_addr + 4], b"OHDR");
     let flags = bytes[header_addr + 5];
     let mut pos = header_addr + 6;
@@ -1618,7 +1618,7 @@ fn refresh_v2_header_checksum(bytes: &mut [u8], header_addr: usize) -> core::ops
 fn a_layout_size_disagreeing_with_the_dataspace_is_refused_at_every_dataset_size() {
     for n in [1000usize, 200_000] {
         let data: Vec<f64> = (0..n).map(|i| i as f64).collect();
-        let mut b = crate::writer::FileBuilder::new();
+        let mut b = FileBuilder::new();
         b.create_dataset("t")
             .with_data::<f64>(&data)
             .with_shape(&[n as u64]);
@@ -1892,10 +1892,7 @@ struct AttrFile {
 }
 
 /// Writes the same attributes on the root and dataset and reads values and datatypes.
-fn attr_channels(
-    values: &[(&str, AttrValue)],
-    verbatim: &[hdf5_pure_format::__private::AttributeMessage],
-) -> AttrFile {
+fn attr_channels(values: &[(&str, AttrValue)], verbatim: &[AttributeMessage]) -> AttrFile {
     let mut b = FileBuilder::new();
     for (name, value) in values {
         b.set_attr(name, value.clone());
@@ -1936,7 +1933,7 @@ fn attr_channels(
 // Both integer attributes decode to `I32`, despite different byte orders.
 #[test]
 fn attr_datatypes_reports_the_byte_order_attrs_normalizes() {
-    let be = hdf5_pure_format::__private::AttributeMessage {
+    let be = AttributeMessage {
         name: "be".into(),
         datatype: Datatype::FixedPoint(
             FixedPointType::new(4, DatatypeByteOrder::BigEndian, true, 0, 32).unwrap(),
@@ -1993,13 +1990,10 @@ fn attr_datatypes_reports_the_byte_order_attrs_normalizes() {
 #[test]
 fn attr_datatypes_reports_an_attribute_attrs_omits() {
     let opaque = Datatype::Opaque(
-        hdf5_pure_core::OpaqueType::new(
-            const { core::num::NonZeroU32::new(3).unwrap() },
-            b"rgb".to_vec(),
-        )
-        .unwrap(),
+        hdf5_pure_core::OpaqueType::new(const { NonZeroU32::new(3).unwrap() }, b"rgb".to_vec())
+            .unwrap(),
     );
-    let raw = hdf5_pure_format::__private::AttributeMessage {
+    let raw = AttributeMessage {
         name: "raw".into(),
         datatype: opaque.clone(),
         dataspace: Dataspace::scalar(),
@@ -2071,7 +2065,7 @@ fn an_attribute_too_wide_to_decode_is_omitted_rather_than_truncated() {
     // 2^64 exactly, so every one of the low 64 bits is zero.
     let mut raw_data = vec![0u8; 9];
     raw_data[8] = 1;
-    let huge = hdf5_pure_format::__private::AttributeMessage {
+    let huge = AttributeMessage {
         name: "huge".into(),
         datatype: wide.clone(),
         dataspace: Dataspace::scalar(),
@@ -2816,7 +2810,7 @@ fn a_page_buffer_is_rejected_where_it_cannot_be_honored() {
             address,
             superblock: mut sb,
             ..
-        } = hdf5_pure_metadata::__private::superblock::read(bytes.as_slice()).unwrap();
+        } = superblock::read(bytes.as_slice()).unwrap();
         let sig = usize::try_from(address.get()).unwrap();
         assert_eq!(
             sb.version(),
@@ -2958,12 +2952,12 @@ fn default_access_properties_open_without_a_page_buffer(#[case] mode: DefaultOpe
     "the page buffer is smaller than the file-space page size, so the file could be created but not opened\nHINT: use a larger page buffer",
 )]
 #[case::v18(
-    crate::FileCreateProperties::new().with_libver_bounds(crate::LibVer::Earliest, crate::LibVer::V18),
+    crate::FileCreateProperties::new().with_libver_bounds(LibVer::Earliest, LibVer::V18),
     1 << 20, SyncPolicy::OnClose,
     "a page buffer requires a version 3 superblock, and the library-version bounds select the 1.8 format, so the file could be created but not opened\nHINT: raise the lower version bound to HDF5 1.10, or turn off the page buffer",
 )]
 #[case::v18_to_latest(
-    crate::FileCreateProperties::new().with_libver_bounds(crate::LibVer::V18, crate::LibVer::LATEST),
+    crate::FileCreateProperties::new().with_libver_bounds(LibVer::V18, LibVer::LATEST),
     1 << 20, SyncPolicy::OnClose,
     "a page buffer requires a version 3 superblock, and the library-version bounds select the 1.8 format, so the file could be created but not opened\nHINT: raise the lower version bound to HDF5 1.10, or turn off the page buffer",
 )]

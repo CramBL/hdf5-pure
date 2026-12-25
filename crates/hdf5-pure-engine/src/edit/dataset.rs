@@ -1552,7 +1552,7 @@ impl AppendIndex {
 /// A staged dataset's values, metadata, and unresolved references.
 pub(super) struct FlatDataset {
     pub(super) name: LinkNameBuf,
-    pub(super) dt: hdf5_pure_core::Datatype,
+    pub(super) dt: Datatype,
     pub(super) ds: Dataspace,
     pub(super) storage: PreparedElements,
     /// The logical byte length of all elements, including unwritten values.
@@ -1710,7 +1710,7 @@ pub(super) fn flatten_dataset(
         }
     });
     let attrs_are_dense =
-        crate::file_writer::needs_dense_attrs_with_widths(widths, &attrs).map_err(Error::Format)?;
+        file_writer::needs_dense_attrs_with_widths(widths, &attrs).map_err(Error::Format)?;
     let dense_attrs = if attrs_are_dense {
         let fixups = vl_attrs
             .iter()

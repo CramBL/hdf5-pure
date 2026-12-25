@@ -279,7 +279,7 @@ impl MatVar {
                 data_type,
                 dims.len() as i32,
                 dims.as_ptr(),
-                core::ptr::from_ref(&split) as *const c_void,
+                ptr::from_ref(&split) as *const c_void,
                 ffi::MAT_F_COMPLEX,
             )
         };
@@ -393,7 +393,7 @@ impl MatVar {
             .collect();
         let mut cfield_ptrs: Vec<*const core::ffi::c_char> =
             cfields.iter().map(|c| c.as_ptr()).collect();
-        cfield_ptrs.push(core::ptr::null());
+        cfield_ptrs.push(ptr::null());
         let ptr = unsafe {
             ffi::Mat_VarCreateStruct2(c.as_ptr(), 2, dims.as_ptr(), cfield_ptrs.as_ptr())
         };
@@ -407,7 +407,7 @@ impl MatVar {
     pub fn empty_struct_array(name: &str) -> Self {
         let c = CString::new(name).unwrap();
         let dims = [0usize, 0];
-        let field_ptrs: [*const core::ffi::c_char; 1] = [core::ptr::null()];
+        let field_ptrs: [*const core::ffi::c_char; 1] = [ptr::null()];
         let ptr =
             unsafe { ffi::Mat_VarCreateStruct2(c.as_ptr(), 2, dims.as_ptr(), field_ptrs.as_ptr()) };
         assert!(!ptr.is_null(), "Mat_VarCreateStruct2({name}) failed");
