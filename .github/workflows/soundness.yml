@@ -50,6 +50,8 @@ jobs:
               - .cargo/**
               - .config/nextest.toml
               - tests/allocation_baseline.rs
+              - tests/allocation_bounds.rs
+              - tests/allocation_bounds/**
               - tests/baselines/**
               - justfile
               - scripts/constants.just

@@ -1,0 +1,16 @@
+---
+source: tests/allocation_bounds/fragmented_session.rs
+expression: report
+---
+Commit a new dataset of 64 i32 in a file with the FSM_AGGR strategy
+
+free sections
+       3,840  total
+
+allocations
+         163  total
+
+bytes
+     723,560  total
+     316,751  peak
+      65,920  retained

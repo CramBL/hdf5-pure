@@ -132,6 +132,64 @@ fn opening_an_editing_session_bounds_allocations_per_section(
     limit.assert_covers(few, many);
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[rstest]
+#[case::page_open(
+    "page_open",
+    "Open an editing session on a file with the PAGE strategy",
+    PersistedStrategy::Page,
+    Edit::Overwrite,
+    SyncPolicy::Always,
+    |costs: SessionCosts| costs.open,
+)]
+#[case::fsm_aggr_overwrite_commit(
+    "fsm_aggr_overwrite_commit",
+    "Commit an overwrite of a dataset of 64 i32 in a file with the FSM_AGGR strategy",
+    PersistedStrategy::FsmAggr,
+    Edit::Overwrite,
+    SyncPolicy::Always,
+    |costs: SessionCosts| costs.commits[0],
+)]
+#[case::fsm_aggr_creation_commit(
+    "fsm_aggr_creation_commit",
+    "Commit a new dataset of 64 i32 in a file with the FSM_AGGR strategy",
+    PersistedStrategy::FsmAggr,
+    Edit::Create,
+    SyncPolicy::Always,
+    |costs: SessionCosts| costs.commits[0],
+)]
+#[case::page_close_after_deletions(
+    "page_close_after_deletions",
+    "Close a session after 3 deferred deletions in a file with the PAGE strategy",
+    PersistedStrategy::Page,
+    Edit::Delete,
+    SyncPolicy::OnClose,
+    |costs: SessionCosts| costs.close,
+)]
+#[ignore = "Measures exact allocation counts in the pinned default-feature environment"]
+fn session_with_many_free_sections_matches_its_snapshot(
+    #[case] snapshot_name: &str,
+    #[case] operation: &str,
+    #[case] strategy: PersistedStrategy,
+    #[case] edit: Edit,
+    #[case] sync_policy: SyncPolicy,
+    #[case] operation_cost: fn(SessionCosts) -> Measured,
+) {
+    let region = format!("snapshot_{snapshot_name}");
+    let measured = operation_cost(measure_session(
+        &region,
+        strategy,
+        edit,
+        sync_policy,
+        MANY_SECTIONS,
+    ));
+    let report =
+        measured.snapshot_report(operation, &[("free sections", &[(MANY_SECTIONS, "total")])]);
+    insta::with_settings!({snapshot_path => "../baselines"}, {
+        insta::assert_snapshot!(snapshot_name, report);
+    });
+}
+
 // Each byte limit is below the measured growth plus one more copy of the section list.
 #[derive(Clone, Copy, Debug)]
 struct GrowthLimit {
