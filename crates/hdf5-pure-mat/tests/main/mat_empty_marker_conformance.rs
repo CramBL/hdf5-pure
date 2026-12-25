@@ -132,7 +132,7 @@ fn our_empty_markers_carry_the_same_attributes_matlab_writes() {
         got.sort();
         assert_eq!(
             got,
-            vec!["MATLAB_class".to_string(), "MATLAB_empty".to_string()],
+            vec!["MATLAB_class".to_owned(), "MATLAB_empty".to_owned()],
             "{class:?} empty marker carries the wrong attribute set"
         );
     }
@@ -185,7 +185,7 @@ fn the_serde_emitters_write_matlab_conformant_empties() {
         for (class, attrs, dims) in markers {
             assert_eq!(
                 attrs,
-                vec!["MATLAB_class".to_string(), "MATLAB_empty".to_string()],
+                vec!["MATLAB_class".to_owned(), "MATLAB_empty".to_owned()],
                 "{label}: {class} empty carries a non-MATLAB attribute set"
             );
             assert_eq!(dims, vec![0, 0], "{label}: {class} empty is not 0x0");

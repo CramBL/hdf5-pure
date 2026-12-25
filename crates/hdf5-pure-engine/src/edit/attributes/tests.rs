@@ -50,7 +50,7 @@ fn attribute_edit_rejects_invalid_stored_thresholds(
         },
     );
     let operation = AttrOp::Set {
-        name: "added".to_string(),
+        name: "added".to_owned(),
         value: AttrValue::I64(7),
     };
     let Err(error) = super::plan_attr_ops(&engine.opened_source(), &region, &[&operation]) else {
@@ -94,7 +94,7 @@ fn compact_overwrite_preserves_storage_above_the_stored_maximum() {
         &encode_attr_body("changed", &AttrValue::I64(3)).unwrap(),
     );
     let operation = AttrOp::Set {
-        name: "changed".to_string(),
+        name: "changed".to_owned(),
         value: AttrValue::I64(9),
     };
     let result = super::plan_attr_ops(&engine.opened_source(), &region, &[&operation]).unwrap();

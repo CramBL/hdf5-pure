@@ -67,7 +67,7 @@ struct Demo {
 fn demo() -> Demo {
     Demo {
         values: vec![1.0, 2.0, 3.0],
-        label: "demo".to_string(),
+        label: "demo".to_owned(),
         nested: Inner {
             count: 7,
             flag: true,
@@ -189,7 +189,7 @@ fn fixed_string(location: &libhdf5::Location, attr: &str) -> String {
         .read_scalar::<FixedAscii<64>>()
         .unwrap_or_else(|e| panic!("the C library reads attribute {attr}: {e}"))
         .as_str()
-        .to_string()
+        .to_owned()
 }
 
 /// The paths the object references in `path` resolve to.
@@ -283,7 +283,7 @@ fn check_mat(c: &libhdf5::File) {
         .read_raw::<VarLenArray<FixedAscii<1>>>()
         .expect("the C library reads MATLAB_fields")
         .iter()
-        .map(|chars| chars.iter().map(|ch| ch.as_str().to_string()).collect())
+        .map(|chars| chars.iter().map(|ch| ch.as_str().to_owned()).collect())
         .collect();
     assert_eq!(fields, ["count", "flag"]);
 

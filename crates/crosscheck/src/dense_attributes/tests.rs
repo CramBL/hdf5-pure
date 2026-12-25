@@ -8,12 +8,12 @@ use super::*;
 #[rstest]
 #[case::count(Operation::Count, br#"{"Count":9}"#, Response::Count(9))]
 #[case::integer(Operation::Details, br#"{"Details":[{"Integer":{"name":"big","size":16,"sum":-7}}]}"#,
-    Response::Details(vec![Attribute::Integer { name: "big".to_string(), size: 16, sum: -7 }]))]
+    Response::Details(vec![Attribute::Integer { name: "big".to_owned(), size: 16, sum: -7 }]))]
 #[case::other(Operation::Details, br#"{"Details":[{"Other":{"name":"text","size":4}}]}"#,
-    Response::Details(vec![Attribute::Other { name: "text".to_string(), size: 4 }]))]
-#[case::lookup(Operation::Lookup(vec!["found".to_string(), "missing".to_string()]),
+    Response::Details(vec![Attribute::Other { name: "text".to_owned(), size: 4 }]))]
+#[case::lookup(Operation::Lookup(vec!["found".to_owned(), "missing".to_owned()]),
     br#"{"Lookup":[{"Found":{"name":"found","sum":5}},{"Missing":"missing"}]}"#,
-    Response::Lookup(vec![Lookup::Found { name: "found".to_string(), sum: 5 }, Lookup::Missing("missing".to_string())]))]
+    Response::Lookup(vec![Lookup::Found { name: "found".to_owned(), sum: 5 }, Lookup::Missing("missing".to_owned())]))]
 fn parses_complete_native_observations(
     #[case] operation: Operation,
     #[case] body: &[u8],
@@ -57,8 +57,8 @@ fn parses_complete_native_observations(
     br#"{"Details":[{"Other":{"name":"a","size":1}},{"Other":{"name":"a","size":2}}]}"#,
     Invalid::Shape
 )]
-#[case::wrong_lookup_name(Operation::Lookup(vec!["a".to_string()]), br#"{"Lookup":[{"Missing":"b"}]}"#, Invalid::Shape)]
-#[case::incomplete_lookup(Operation::Lookup(vec!["a".to_string()]), br#"{"Lookup":[]}"#, Invalid::Shape)]
+#[case::wrong_lookup_name(Operation::Lookup(vec!["a".to_owned()]), br#"{"Lookup":[{"Missing":"b"}]}"#, Invalid::Shape)]
+#[case::incomplete_lookup(Operation::Lookup(vec!["a".to_owned()]), br#"{"Lookup":[]}"#, Invalid::Shape)]
 fn rejects_incomplete_or_malformed_responses(
     #[case] operation: Operation,
     #[case] body: &[u8],
@@ -99,10 +99,10 @@ fn preserves_native_rejection_frames() {
         Rejection {
             stage: Stage::Names,
             frames: vec![Frame {
-                function: "H5Aiterate2".to_string(),
-                major: "Attribute".to_string(),
-                minor: "CantLoad".to_string(),
-                description: "metadata checksum".to_string(),
+                function: "H5Aiterate2".to_owned(),
+                major: "Attribute".to_owned(),
+                minor: "CantLoad".to_owned(),
+                description: "metadata checksum".to_owned(),
             }],
         }
     );

@@ -202,7 +202,7 @@ fn commit_state_is_one_or_the_other(path: &Path) -> Verdict {
         if slot.is_empty() {
             return Err("`slot` is not in the file, though every commit that \
                         removes it puts its replacement back in the same commit"
-                .to_string());
+                .to_owned());
         }
         let c = committed.iter().filter(|&&b| b).count() as i32;
         if slot != slot_values(c) {

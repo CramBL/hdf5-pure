@@ -91,11 +91,11 @@ fn staged_queries_report_only_explicit_creations() {
 
     assert_eq!(
         child_names(&e, ""),
-        vec![("a".to_string(), StagedKind::Group)]
+        vec![("a".to_owned(), StagedKind::Group)]
     );
     assert_eq!(
         child_names(&e, "a/b"),
-        vec![("col".to_string(), StagedKind::Dataset)]
+        vec![("col".to_owned(), StagedKind::Dataset)]
     );
     assert!(child_names(&e, "a").is_empty());
     assert!(child_names(&e, "existing").is_empty());
@@ -103,7 +103,7 @@ fn staged_queries_report_only_explicit_creations() {
     assert_eq!(kind(&e, "a/b"), Some(StagedKind::Group));
     assert_eq!(
         child_names(&e, "a"),
-        vec![("b".to_string(), StagedKind::Group)]
+        vec![("b".to_owned(), StagedKind::Group)]
     );
 }
 
@@ -254,7 +254,7 @@ fn a_second_creation_at_a_staged_path_is_rejected_where_it_is_staged() {
     );
     assert_eq!(
         child_names(&e, ""),
-        vec![("fresh".to_string(), StagedKind::Dataset)]
+        vec![("fresh".to_owned(), StagedKind::Dataset)]
     );
     common::assert_unsupported(
         e.create_group(&ObjectPathBuf::parse("fresh")).unwrap_err(),
@@ -313,7 +313,7 @@ fn a_group_staged_twice_is_one_group_and_stays_allowed() {
     assert_eq!(kind(&e, "g"), Some(StagedKind::Group));
     assert_eq!(
         child_names(&e, ""),
-        vec![("g".to_string(), StagedKind::Group)]
+        vec![("g".to_owned(), StagedKind::Group)]
     );
     e.stage_created_dataset(&ObjectPathBuf::parse("g/inner"), i32_dataset(&[7]))
         .unwrap();

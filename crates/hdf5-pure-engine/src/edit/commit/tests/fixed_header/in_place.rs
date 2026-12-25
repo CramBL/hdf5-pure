@@ -584,7 +584,7 @@ fn option_a_single_sector_chunk_zero_rewrite_survives_power_loss_without_tearing
         observed,
         ["alpha_01", "gamma_02"]
             .into_iter()
-            .map(str::to_string)
+            .map(str::to_owned)
             .collect::<BTreeSet<_>>()
     );
 }
@@ -689,7 +689,7 @@ fn option_a_ochk_continuation_block_rewrite_survives_power_loss_without_tearing(
         observed,
         ["old_val!", "new_val!"]
             .into_iter()
-            .map(str::to_string)
+            .map(str::to_owned)
             .collect::<BTreeSet<_>>()
     );
 }
@@ -841,7 +841,7 @@ fn option_a_multi_block_commit_survives_power_loss_with_per_object_atomicity() {
             ("new1", "new2"),
         ]
         .into_iter()
-        .map(|(a, b)| (a.to_string(), b.to_string()))
+        .map(|(a, b)| (a.to_owned(), b.to_owned()))
         .collect::<BTreeSet<_>>()
     );
 }

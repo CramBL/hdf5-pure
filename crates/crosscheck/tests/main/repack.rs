@@ -386,7 +386,7 @@ fn repack_roundtrips_c_vlen_string_dataset(#[case] strategy: Option<FileSpaceStr
     let c = libhdf5::File::open(&dst).unwrap();
     let cds = c.dataset("labels").unwrap();
     let cvals = cds.read_raw::<VarLenUnicode>().unwrap();
-    let cstrings: Vec<String> = cvals.iter().map(|v| v.as_str().to_string()).collect();
+    let cstrings: Vec<String> = cvals.iter().map(|v| v.as_str().to_owned()).collect();
     assert_eq!(cstrings, words);
     assert!(
         cds.dtype().unwrap().is::<VarLenUnicode>(),
@@ -491,7 +491,7 @@ fn repack_roundtrips_vlen_string_2d() {
     let cds = c.dataset("grid").unwrap();
     assert_eq!(cds.shape(), vec![2, 3]);
     let cvals = cds.read_raw::<VarLenUnicode>().unwrap();
-    let cstrings: Vec<String> = cvals.iter().map(|v| v.as_str().to_string()).collect();
+    let cstrings: Vec<String> = cvals.iter().map(|v| v.as_str().to_owned()).collect();
     assert_eq!(cstrings, words);
 }
 

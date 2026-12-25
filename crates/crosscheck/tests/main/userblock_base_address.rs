@@ -649,7 +649,7 @@ fn names_via_every_backend(path: &Path) -> Vec<(&'static str, Vec<String>)> {
 }
 
 fn assert_every_backend_sees(path: &Path, expected: &[&str]) {
-    let mut want: Vec<String> = expected.iter().map(|s| (*s).to_string()).collect();
+    let mut want: Vec<String> = expected.iter().map(|s| (*s).to_owned()).collect();
     want.sort();
     for (backend, got) in names_via_every_backend(path) {
         assert_eq!(got, want, "backend `{backend}` read the wrong link set");

@@ -33,7 +33,7 @@ pub fn assert_libhdf5_absent(err: &libhdf5::Error, what: &str) {
     if let Some(reason) = not_absent_because(err) {
         let stack: Vec<String> = match err.stack() {
             Some(s) => s.minor_codes().map(|c| format!("{c:?}")).collect(),
-            None => vec!["<no HDF5 error stack>".to_string()],
+            None => vec!["<no HDF5 error stack>".to_owned()],
         };
         panic!("`{what}` {reason}: {err}\n  minor codes: {stack:?}");
     }
@@ -54,7 +54,7 @@ fn not_absent_because(err: &libhdf5::Error) -> Option<String> {
         return Some(
             "was expected to be absent, but the C library did not report it \
                      as not found"
-                .to_string(),
+                .to_owned(),
         );
     }
     for code in LOAD_FAILURES {

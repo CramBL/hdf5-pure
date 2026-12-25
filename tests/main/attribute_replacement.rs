@@ -53,11 +53,11 @@ fn replaced_attributes_discard_unresolved_committed_paths(
     };
     let mut expected = BTreeMap::from([
         (
-            "first".to_string(),
+            "first".to_owned(),
             AttrValue::VarLenString("preserved".into()),
         ),
-        ("replace".to_string(), value),
-        ("last".to_string(), AttrValue::I32(3)),
+        ("replace".to_owned(), value),
+        ("last".to_owned(), AttrValue::I32(3)),
     ]);
     if dense {
         expected.extend((0..10).map(|index| (format!("filler{index}"), AttrValue::I32(index))));

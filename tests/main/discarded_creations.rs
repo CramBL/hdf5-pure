@@ -232,8 +232,8 @@ fn the_handles_of_a_repeated_group_creation_address_one_creation_after_a_rejecte
     repeated.set_attr("repeated", AttrValue::I64(2)).unwrap();
     file.commit().unwrap();
     let attributes = BTreeMap::from([
-        ("first".to_string(), AttrValue::I64(1)),
-        ("repeated".to_string(), AttrValue::I64(2)),
+        ("first".to_owned(), AttrValue::I64(1)),
+        ("repeated".to_owned(), AttrValue::I64(2)),
     ]);
     assert_eq!(first.attrs().unwrap(), attributes);
     assert_eq!(repeated.attrs().unwrap(), attributes);
@@ -489,9 +489,7 @@ impl Handle {
             Self::Dataset(dataset) => assert_eq!(dataset.read::<i32>().unwrap(), values),
             Self::Group(group) => assert_eq!(
                 group.attrs().unwrap(),
-                BTreeMap::from_iter(
-                    label.map(|value| ("label".to_string(), AttrValue::I32(value)))
-                )
+                BTreeMap::from_iter(label.map(|value| ("label".to_owned(), AttrValue::I32(value))))
             ),
         }
     }

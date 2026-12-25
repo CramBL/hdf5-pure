@@ -1,5 +1,6 @@
 //! Pending editor operations, path indexes, and batch rollback.
 
+use alloc::borrow::ToOwned as _;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::{String, ToString as _};
 use alloc::vec::Vec;
@@ -226,7 +227,7 @@ impl WriteEngine {
                 let name = name.as_str();
                 if seen.insert(name) {
                     out.push(StagedChild {
-                        name: name.to_string(),
+                        name: name.to_owned(),
                         kind: StagedKind::Group,
                         replaces_link: base_deleted || deleted_here.contains(name),
                         creation,
@@ -238,7 +239,7 @@ impl WriteEngine {
             let name = staged.dataset.name.as_str();
             if staged.parent == *parent && seen.insert(name) {
                 out.push(StagedChild {
-                    name: name.to_string(),
+                    name: name.to_owned(),
                     kind: StagedKind::Dataset,
                     replaces_link: base_deleted || deleted_here.contains(name),
                     creation: staged.creation,

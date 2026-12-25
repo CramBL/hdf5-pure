@@ -60,7 +60,7 @@ fn failed_batch_restores_every_staged_operation() {
             .into_iter()
             .map(|child| (child.name, child.kind, child.replaces_link))
             .collect::<Vec<_>>(),
-        vec![("retained".to_string(), StagedKind::Dataset, false)]
+        vec![("retained".to_owned(), StagedKind::Dataset, false)]
     );
 
     engine.stage_operations(&source).unwrap();

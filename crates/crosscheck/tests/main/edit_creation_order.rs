@@ -386,7 +386,7 @@ fn an_object_already_dense_keeps_its_creation_order_across_an_edit() {
     set_on_both(&p, "added", 42);
 
     let mut expected: Vec<String> = creation_order::names(12);
-    expected.push("added".to_string());
+    expected.push("added".to_owned());
     for object in OBJECTS {
         let owner = Owner::open(&p, object);
         assert_eq!(
@@ -477,11 +477,7 @@ fn a_tracked_group_leaves_a_deletion_gap_and_adds_past_it() {
     assert_eq!(
         links_in_creation_order(&p),
         (
-            vec![
-                "first".to_string(),
-                "middle".to_string(),
-                "last".to_string()
-            ],
+            vec!["first".to_owned(), "middle".to_owned(), "last".to_owned()],
             3
         ),
         "the fixture does not track link creation order",
@@ -599,11 +595,7 @@ fn a_copied_group_keeps_its_link_creation_order() {
     assert_eq!(
         links_in_creation_order_of(&p, "g2"),
         (
-            vec![
-                "first".to_string(),
-                "second".to_string(),
-                "third".to_string()
-            ],
+            vec!["first".to_owned(), "second".to_owned(), "third".to_owned()],
             3
         ),
         "the copy lost the source's link creation order",

@@ -312,7 +312,7 @@ fn assert_group_parity(buffered: &File, streaming: &File, path: &str) -> usize {
 
 fn child_path(parent: &str, name: &str) -> String {
     if parent.is_empty() {
-        name.to_string()
+        name.to_owned()
     } else {
         format!("{parent}/{name}")
     }

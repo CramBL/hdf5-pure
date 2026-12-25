@@ -97,11 +97,7 @@ fn stage_attributes(
 }
 
 fn assert_attributes(owner: &libhdf5::Location, after: AttributeForm, dense: bool) {
-    let mut expected = vec![
-        "first".to_string(),
-        "last".to_string(),
-        "replace".to_string(),
-    ];
+    let mut expected = vec!["first".to_owned(), "last".to_owned(), "replace".to_owned()];
     if dense {
         expected.extend((0..10).map(|index| format!("filler{index}")));
         for index in 0..10 {

@@ -104,7 +104,7 @@ struct FormatControlInner {
 fn write_format_control(dir: &Path) {
     let value = || FormatControl {
         values: vec![1.0, 2.0, 3.0],
-        label: "demo".to_string(),
+        label: "demo".to_owned(),
         count: 7,
         flag: true,
         empty: Vec::new(),
@@ -980,7 +980,7 @@ fn write_cell_shapes(dir: &Path) {
         ragged: vec![vec![1.0, 2.0, 3.0], vec![4.0, 5.0]],
         records: vec![Point { x: 1.0, y: 2.0 }, Point { x: 3.0, y: 4.0 }],
         optionals: vec![Some(10.0), None],
-        name: "sensor-1".to_string(),
+        name: "sensor-1".to_owned(),
     };
 
     let opts = Options::new()

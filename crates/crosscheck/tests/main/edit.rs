@@ -1970,7 +1970,7 @@ fn editing_a_hard_linked_group_preserves_both_links() {
         members.sort();
         assert_eq!(
             members,
-            vec!["extra".to_string(), "inner".to_string()],
+            vec!["extra".to_owned(), "inner".to_owned()],
             "{name} must observe the added dataset"
         );
         assert_eq!(
@@ -2091,7 +2091,7 @@ fn deleting_a_link_to_a_hard_linked_group_still_works() {
     absence::assert_libhdf5_absent(&c.group("alias").unwrap_err(), "alias");
     assert_eq!(
         c.group("g").unwrap().member_names().unwrap(),
-        vec!["inner".to_string()],
+        vec!["inner".to_owned()],
         "the object survives its other link"
     );
 }

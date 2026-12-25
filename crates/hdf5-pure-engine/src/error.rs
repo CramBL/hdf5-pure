@@ -1,5 +1,6 @@
 //! Errors from HDF5 file operations and their format and filter dependencies.
 
+use alloc::borrow::ToOwned as _;
 use alloc::boxed::Box;
 #[cfg(feature = "fs")]
 use alloc::format;
@@ -697,7 +698,7 @@ impl Hints {
     /// Appends `hint` unless an equal hint is present.
     fn push(&mut self, hint: &str) {
         if !self.0.iter().any(|known| known == hint) {
-            self.0.push(hint.to_string());
+            self.0.push(hint.to_owned());
         }
     }
 
@@ -959,7 +960,7 @@ mod tests {
     ) {
         let error = Error::CopyScreenUnreadable {
             message: MessageType::DATATYPE,
-            source: FormatError::ChunkedReadError(reason.to_string()),
+            source: FormatError::ChunkedReadError(reason.to_owned()),
         };
         assert_eq!(error.to_string(), expected);
     }
@@ -976,7 +977,7 @@ mod tests {
          HINT: drop all other handles to the file first"
     )]
     #[case::not_committed(
-        Error::NotCommitted("results".to_string()),
+        Error::NotCommitted("results".to_owned()),
         "\"results\" is staged and not written yet\n\
          HINT: commit the staged edits first"
     )]
@@ -1005,19 +1006,19 @@ mod tests {
 
     #[rstest]
     #[case::not_a_dataset(
-        Error::NotADataset("run\n1".to_string()),
+        Error::NotADataset("run\n1".to_owned()),
         r#"not a dataset: "run\n1""#
     )]
     #[case::not_a_group(
-        Error::NotAGroup("run\n1".to_string()),
+        Error::NotAGroup("run\n1".to_owned()),
         r#"not a group: "run\n1""#
     )]
     #[case::not_a_named_datatype(
-        Error::NotANamedDatatype("run\n1".to_string()),
+        Error::NotANamedDatatype("run\n1".to_owned()),
         r#"not a named datatype: "run\n1""#
     )]
     #[case::not_committed(
-        Error::NotCommitted("run\n1".to_string()),
+        Error::NotCommitted("run\n1".to_owned()),
         "\"run\\n1\" is staged and not written yet\n\
          HINT: commit the staged edits first"
     )]
@@ -1033,7 +1034,7 @@ mod tests {
         #[case] escaped: &str,
     ) {
         assert_eq!(
-            Error::CreationDiscarded(path.to_string()).to_string(),
+            Error::CreationDiscarded(path.to_owned()).to_string(),
             format!(
                 "{escaped} does not exist because its creation was discarded before it was written\n\
                  HINT: open the path again to see what is there now"

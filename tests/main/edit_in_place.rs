@@ -69,7 +69,7 @@ fn add_dataset_preserves_original_and_adds_new() {
     // Root group lists exactly the two datasets.
     let mut names = file.root().datasets().unwrap();
     names.sort();
-    assert_eq!(names, vec!["added".to_string(), "original".to_string()]);
+    assert_eq!(names, vec!["added".to_owned(), "original".to_owned()]);
 }
 
 #[test]
@@ -197,7 +197,7 @@ fn create_group_at_root() {
     }
 
     let file = File::open(&path).unwrap();
-    assert_eq!(file.root().groups().unwrap(), vec!["results".to_string()]);
+    assert_eq!(file.root().groups().unwrap(), vec!["results".to_owned()]);
     // The new group is empty and openable.
     assert!(
         file.group("results")
@@ -237,7 +237,7 @@ fn add_dataset_into_new_nested_group() {
     // Ancestors and the original survive.
     assert_eq!(
         file.group("measurements").unwrap().groups().unwrap(),
-        vec!["run1".to_string()]
+        vec!["run1".to_owned()]
     );
     assert_eq!(
         file.dataset("original").unwrap().read::<f64>().unwrap(),
@@ -281,7 +281,7 @@ fn add_into_existing_group_across_commits() {
     );
     let mut names = file.group("g").unwrap().datasets().unwrap();
     names.sort();
-    assert_eq!(names, vec!["a".to_string(), "b".to_string()]);
+    assert_eq!(names, vec!["a".to_owned(), "b".to_owned()]);
 }
 
 #[test]
@@ -546,7 +546,7 @@ fn delete_dataset_from_root() {
     }
 
     let file = File::open(&path).unwrap();
-    assert_eq!(file.root().datasets().unwrap(), vec!["keep".to_string()]);
+    assert_eq!(file.root().datasets().unwrap(), vec!["keep".to_owned()]);
     assert_eq!(
         file.dataset("keep").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
@@ -597,7 +597,7 @@ fn delete_nested_group_subtree() {
     );
     let mut roots = file.root().datasets().unwrap();
     roots.sort();
-    assert_eq!(roots, vec!["original".to_string(), "sibling".to_string()]);
+    assert_eq!(roots, vec!["original".to_owned(), "sibling".to_owned()]);
     assert!(file.root().groups().unwrap().is_empty());
 }
 
@@ -633,7 +633,7 @@ fn delete_one_of_nested_then_keep_group() {
     assert_eq!(file.dataset("g/b").unwrap().read::<i32>().unwrap(), vec![2]);
     assert_eq!(
         file.group("g").unwrap().datasets().unwrap(),
-        vec!["b".to_string()]
+        vec!["b".to_owned()]
     );
 }
 
@@ -657,7 +657,7 @@ fn add_and_delete_in_one_commit() {
     }
 
     let file = File::open(&path).unwrap();
-    assert_eq!(file.root().datasets().unwrap(), vec!["new".to_string()]);
+    assert_eq!(file.root().datasets().unwrap(), vec!["new".to_owned()]);
     assert_eq!(file.dataset("new").unwrap().read::<i32>().unwrap(), vec![2]);
     test_util_hdf5::assertion::path_not_found(file.dataset("old").unwrap_err(), "old");
 }
@@ -780,7 +780,7 @@ fn copy_group_subtree() {
     );
     assert_eq!(
         file.group("run1").unwrap().groups().unwrap(),
-        vec!["inner".to_string()]
+        vec!["inner".to_owned()]
     );
     // Original subtree untouched.
     assert_eq!(
@@ -947,7 +947,7 @@ fn edit_existing_group_attributes() {
     assert!(!grp_attrs.contains_key("drop"));
     assert_eq!(
         file.group("grp").unwrap().datasets().unwrap(),
-        vec!["data".to_string()]
+        vec!["data".to_owned()]
     );
     assert_eq!(
         file.root().attrs().unwrap().get("root_tag"),
@@ -1490,7 +1490,7 @@ fn edit_preserves_multiple_root_datasets() {
             vec![i as i32]
         );
     }
-    assert_eq!(file.root().groups().unwrap(), vec!["extra".to_string()]);
+    assert_eq!(file.root().groups().unwrap(), vec!["extra".to_owned()]);
 }
 
 #[test]
@@ -1623,7 +1623,7 @@ fn copy_from_file_group_subtree() {
     );
     assert_eq!(
         file.group("run1").unwrap().groups().unwrap(),
-        vec!["inner".to_string()]
+        vec!["inner".to_owned()]
     );
 }
 
@@ -1927,7 +1927,7 @@ fn copy_from_positioned_source_matches_buffered_copy(#[case] source_kind: Positi
     );
     assert_eq!(
         positioned.group("template_copy").unwrap().groups().unwrap(),
-        vec!["inner".to_string()]
+        vec!["inner".to_owned()]
     );
     assert_eq!(
         positioned
@@ -3801,7 +3801,7 @@ fn add_vlen_string_dataset_via_edit_session() {
     let ds = file.dataset("labels").unwrap();
     assert_eq!(
         ds.read_string().unwrap(),
-        vec!["alpha".to_string(), String::new(), "gamma".to_string()]
+        vec!["alpha".to_owned(), String::new(), "gamma".to_owned()]
     );
     // The original, pre-existing dataset is untouched.
     assert_eq!(
@@ -4728,7 +4728,7 @@ fn a_reference_address_to_an_edited_group_resolves_after_commit() {
                 names.sort();
                 assert_eq!(
                     names,
-                    vec!["inner".to_string(), "newthing".to_string()],
+                    vec!["inner".to_owned(), "newthing".to_owned()],
                     "{ds_name}"
                 );
             }
@@ -5372,7 +5372,7 @@ fn overwriting_a_vlen_string_dataset_leaves_no_placeholder_address() {
     let ds = file.dataset("labels").unwrap();
     assert_eq!(
         ds.read_string().unwrap(),
-        vec!["x".to_string(), "y".to_string()]
+        vec!["x".to_owned(), "y".to_owned()]
     );
 
     // A variable-length element reference is `[4-byte length][8-byte global
@@ -6582,9 +6582,9 @@ fn a_group_gains_its_new_links_in_placement_order() {
     assert_eq!(
         file.group("g").unwrap().datasets().unwrap(),
         vec![
-            "m_copied".to_string(),
-            "a_from_other".to_string(),
-            "z_added".to_string()
+            "m_copied".to_owned(),
+            "a_from_other".to_owned(),
+            "z_added".to_owned()
         ]
     );
     drop(file);
@@ -6689,7 +6689,7 @@ fn overwriting_a_vlen_string_dataset_replaces_its_strings() {
     let file = File::open(&path).unwrap();
     assert_eq!(
         file.dataset("labels").unwrap().read_string().unwrap(),
-        vec!["alpha".to_string(), "beta".to_string(), "gamma".to_string()]
+        vec!["alpha".to_owned(), "beta".to_owned(), "gamma".to_owned()]
     );
 }
 
@@ -6723,10 +6723,10 @@ fn overwriting_a_chunked_vlen_string_dataset_replaces_its_strings() {
     assert_eq!(
         file.dataset("labels").unwrap().read_string().unwrap(),
         vec![
-            "alpha".to_string(),
-            "beta".to_string(),
-            "gamma".to_string(),
-            "delta".to_string()
+            "alpha".to_owned(),
+            "beta".to_owned(),
+            "gamma".to_owned(),
+            "delta".to_owned()
         ]
     );
 }
@@ -6786,7 +6786,7 @@ fn a_rejected_commit_places_no_collection_for_a_staged_vlen_overwrite() {
     let file = File::open(&path).unwrap();
     assert_eq!(
         file.dataset("labels").unwrap().read_string().unwrap(),
-        vec!["a".to_string(), "b".to_string()]
+        vec!["a".to_owned(), "b".to_owned()]
     );
 }
 
@@ -7276,7 +7276,7 @@ fn a_staged_subtree_is_addressable_before_the_commit() {
 
     // The same handles now read the objects in the file.
     assert_eq!(col.read::<u64>().unwrap(), vec![1, 2, 3]);
-    assert_eq!(epoch.datasets().unwrap(), vec!["sys_time".to_string()]);
+    assert_eq!(epoch.datasets().unwrap(), vec!["sys_time".to_owned()]);
     // The handles keep the session's exclusive lock alive; drop them before
     // reopening, since that lock is mandatory on Windows.
     drop(col);
@@ -7408,7 +7408,7 @@ fn a_replaced_path_resolves_to_the_object_replacing_it() {
     // Listed once, not twice.
     assert_eq!(
         session.root().datasets().unwrap(),
-        vec!["original".to_string()]
+        vec!["original".to_owned()]
     );
 
     session.commit().unwrap();
@@ -7446,10 +7446,10 @@ fn listings_merge_staged_children_without_duplicating_them() {
 
     let mut datasets = root.datasets().unwrap();
     datasets.sort();
-    assert_eq!(datasets, vec!["added".to_string(), "kept".to_string()]);
+    assert_eq!(datasets, vec!["added".to_owned(), "kept".to_owned()]);
     let mut groups = root.groups().unwrap();
     groups.sort();
-    assert_eq!(groups, vec!["nested".to_string(), "shed".to_string()]);
+    assert_eq!(groups, vec!["nested".to_owned(), "shed".to_owned()]);
 
     // The iterating forms agree, and hand back usable handles.
     let mut walked: Vec<String> = root.iter_datasets().unwrap().map(|(n, _)| n).collect();
@@ -7461,7 +7461,7 @@ fn listings_merge_staged_children_without_duplicating_them() {
 
     // A staged group lists its staged members, having no on-disk links at all.
     let nested = root.group("nested").unwrap();
-    assert_eq!(nested.datasets().unwrap(), vec!["leaf".to_string()]);
+    assert_eq!(nested.datasets().unwrap(), vec!["leaf".to_owned()]);
     assert!(nested.groups().unwrap().is_empty());
 
     session.commit().unwrap();
@@ -7658,7 +7658,7 @@ fn a_creation_colliding_with_a_surviving_link_is_refused_at_the_call() {
     );
     assert_eq!(
         session.root().datasets().unwrap(),
-        vec!["original".to_string()]
+        vec!["original".to_owned()]
     );
     assert!(session.root().groups().unwrap().is_empty());
     assert!(!session.has_staged_edits());
@@ -7813,7 +7813,7 @@ fn deleting_a_staged_object_discards_it() {
     ));
     assert_eq!(
         session.root().datasets().unwrap(),
-        vec!["original".to_string()]
+        vec!["original".to_owned()]
     );
 
     // A commit of nothing leaves the file byte-identical.

@@ -173,7 +173,7 @@ fn dense_attr_plan_length_matches_what_it_builds() {
     // Objects this size need a block from a row past the last direct one, so
     // the heap reaches them through nested indirect blocks.
     shapes.push((
-        "40 x 60,000B".to_string(),
+        "40 x 60,000B".to_owned(),
         (0..40)
             .map(|i| dense_attr_of_size(&format!("big{i}"), 60_000))
             .collect(),
@@ -182,11 +182,11 @@ fn dense_attr_plan_length_matches_what_it_builds() {
     // The managed/huge boundary, from both sides and mixed. "One past" also
     // leaves the doubling table with no managed objects at all.
     shapes.push((
-        "at the managed limit".to_string(),
+        "at the managed limit".to_owned(),
         vec![dense_attr_of_size("edge", DENSE_ATTR_MAX_MANAGED_OBJECT)],
     ));
     shapes.push((
-        "one past the managed limit".to_string(),
+        "one past the managed limit".to_owned(),
         vec![dense_attr_of_size(
             "edge",
             DENSE_ATTR_MAX_MANAGED_OBJECT + 1,
@@ -207,7 +207,7 @@ fn dense_attr_plan_length_matches_what_it_builds() {
         DENSE_ATTR_MAX_MANAGED_OBJECT * 4,
     ));
     mixed.extend((10..20).map(|i| dense_attr_of_size(&format!("small{i}"), 300)));
-    shapes.push(("managed and huge mixed".to_string(), mixed));
+    shapes.push(("managed and huge mixed".to_owned(), mixed));
 
     for (label, attrs) in shapes {
         let plan =
@@ -463,7 +463,7 @@ fn attributes_survive_a_heap_with_nested_indirect_blocks() {
 fn dense_attr_of_size(name: &str, size: usize) -> AttributeMessage {
     // An empty fixed string includes padding, so measure overhead with a one-byte value.
     let probe =
-        type_builders::build_attr_message(name, &AttrValue::AsciiString("y".to_string())).unwrap();
+        type_builders::build_attr_message(name, &AttrValue::AsciiString("y".to_owned())).unwrap();
     let overhead = write::AttributeBody::v3(&probe, WIDTHS)
         .unwrap()
         .encoded_size()

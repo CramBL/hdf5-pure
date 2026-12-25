@@ -18,7 +18,7 @@ fn vlen_string_dataset_roundtrips_values() {
             hdf5_pure_data::__private::VlByteObject::Bytes(b) => {
                 String::from_utf8(b.clone()).unwrap()
             }
-            hdf5_pure_data::__private::VlByteObject::Null => "<null>".to_string(),
+            hdf5_pure_data::__private::VlByteObject::Null => "<null>".to_owned(),
         })
         .collect();
     assert_eq!(got, vec!["alpha", "beta", "gamma"]);

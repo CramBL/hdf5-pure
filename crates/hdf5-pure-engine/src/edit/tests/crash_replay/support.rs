@@ -90,7 +90,7 @@ impl Recording {
             "{label}: recorded nothing, so there is no crash point to replay"
         );
         Self {
-            label: label.to_string(),
+            label: label.to_owned(),
             base,
             real: path.to_path_buf(),
             ops,
@@ -214,7 +214,7 @@ impl Recording {
                 }
             }
             let after = if k == 0 {
-                "the starting file".to_string()
+                "the starting file".to_owned()
             } else {
                 self.ops[k - 1].describe()
             };

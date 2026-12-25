@@ -209,6 +209,7 @@ needless_raw_string_hashes = "warn"
 negative_feature_names = "warn"
 rest_pat_in_fully_bound_structs = "warn"
 semicolon_inside_block = "warn"
+str_to_string = "warn"
 unused_trait_names = "warn"
 
 # Style-preference lints muted crate-wide, with the reason.
@@ -343,8 +344,6 @@ match_same_arms = "allow"
 wildcard_enum_match_arm = "allow"
 # TODO
 shadow_unrelated = "allow"
-# TODO
-str_to_string = "allow"
 # TODO
 items_after_statements = "allow"
 

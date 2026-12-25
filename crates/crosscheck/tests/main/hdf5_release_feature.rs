@@ -19,7 +19,7 @@ fn claimed() -> &'static str {
 /// The series of the linked library, with `2` for every 2.x release.
 fn linked() -> String {
     match libhdf5::library_version() {
-        (2, _, _) => "2".to_string(),
+        (2, _, _) => "2".to_owned(),
         (major, minor, _) => format!("{major}.{minor}"),
     }
 }

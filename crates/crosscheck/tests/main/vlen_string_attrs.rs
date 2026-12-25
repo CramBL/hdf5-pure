@@ -211,7 +211,7 @@ fn libhdf5_reads_string_attributes_that_share_heap_collections() {
 fn the_matlab_shape_keeps_its_own_datatype() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("both.h5");
-    let words = vec!["alpha".to_string(), "beta".to_string()];
+    let words = vec!["alpha".to_owned(), "beta".to_owned()];
 
     let mut b = FileBuilder::new();
     b.create_dataset("d").with_data::<f64>(&[1.0]);

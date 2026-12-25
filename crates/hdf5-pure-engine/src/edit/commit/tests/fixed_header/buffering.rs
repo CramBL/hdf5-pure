@@ -355,7 +355,7 @@ fn pre_mutation_rollback_under_session_buffering_preserves_earlier_committed_wri
     let reopened = File::open(&path).unwrap();
     assert_eq!(
         reopened.root().groups().unwrap(),
-        vec!["committed_earlier".to_string()]
+        vec!["committed_earlier".to_owned()]
     );
     drop(reopened);
 }

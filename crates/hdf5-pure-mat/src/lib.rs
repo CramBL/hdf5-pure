@@ -59,7 +59,6 @@
     clippy::missing_fields_in_debug,
     clippy::redundant_closure_for_method_calls,
     clippy::same_item_push,
-    clippy::str_to_string,
     clippy::string_slice,
     clippy::uninlined_format_args
 )]

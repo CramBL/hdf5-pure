@@ -332,7 +332,7 @@ fn nested_groups_keep_independent_creation_order_policies(
             .enumerate()
             .map(|(index, name)| {
                 (
-                    name.to_string(),
+                    name.to_owned(),
                     (order != CreationOrder::Untracked).then_some(index as u64),
                 )
             })
@@ -481,7 +481,7 @@ fn creation_order_writes_and_reads_across_offset_and_length_widths(
             actual,
             expected
                 .into_iter()
-                .map(|(name, corder)| (name.to_string(), Some(corder)))
+                .map(|(name, corder)| (name.to_owned(), Some(corder)))
                 .collect::<Vec<_>>()
         );
     }

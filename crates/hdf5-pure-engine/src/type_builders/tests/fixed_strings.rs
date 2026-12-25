@@ -1,4 +1,4 @@
-use alloc::string::{String, ToString as _};
+use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -164,7 +164,7 @@ fn each_entry_point_declares_its_own_charset_and_null_padding() {
 #[test]
 fn a_fixed_string_dataset_matches_the_attribute_encoding_of_the_same_values() {
     const VALUES: [&str; 3] = ["north", "s", ""];
-    let owned: Vec<String> = VALUES.iter().map(|s| (*s).to_string()).collect();
+    let owned: Vec<String> = VALUES.iter().map(|s| (*s).to_owned()).collect();
 
     let cases: [(AttrValue, Stage); 4] = [
         (AttrValue::AsciiStringArray(owned.clone()), |b| {

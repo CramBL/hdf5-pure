@@ -608,7 +608,7 @@ impl OhRegion {
         creation_order: Option<u64>,
     ) -> Result<(), Error> {
         let name =
-            LinkNameBuf::new(name).ok_or_else(|| FormatError::InvalidLinkName(name.to_string()))?;
+            LinkNameBuf::new(name).ok_or_else(|| FormatError::InvalidLinkName(name.to_owned()))?;
         let mut record = PreparedHardLinkRecord::new(
             self.widths().offsets,
             self.record_format(),

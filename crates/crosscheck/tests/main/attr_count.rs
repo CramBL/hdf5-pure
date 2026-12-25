@@ -41,7 +41,7 @@ fn declared_and_iterated(obj: &libhdf5::Location) -> (usize, Vec<String>) {
 #[track_caller]
 fn assert_count_agrees(obj: &libhdf5::Location, expected: &[&str]) {
     let (declared, iterated) = declared_and_iterated(obj);
-    let mut expected: Vec<String> = expected.iter().map(|s| (*s).to_string()).collect();
+    let mut expected: Vec<String> = expected.iter().map(|s| (*s).to_owned()).collect();
     expected.sort();
     assert_eq!(iterated, expected, "the C library found other attributes");
     assert_eq!(

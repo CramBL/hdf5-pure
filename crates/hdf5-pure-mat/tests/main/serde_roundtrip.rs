@@ -1830,7 +1830,7 @@ fn both_emit_paths_produce_the_same_bytes() {
     let value = Every {
         scalar: 1.5,
         vector: vec![1, 2, 3],
-        text: "hello".to_string(),
+        text: "hello".to_owned(),
         matrix: Matrix::from_row_major(2, 2, vec![1.0, 2.0, 3.0, 4.0]),
         nested: Inner {
             flag: true,
@@ -1878,7 +1878,7 @@ fn the_streaming_emit_paths_match_the_buffered_ones() {
     }
     let value = Small {
         values: vec![1.0, 2.0, 3.0],
-        label: "demo".to_string(),
+        label: "demo".to_owned(),
     };
 
     let buffered = hdf5_pure_mat::to_bytes(&value).unwrap();

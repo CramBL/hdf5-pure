@@ -3151,7 +3151,7 @@ fn page_commit_memory_accounts_for_extension_reads(#[case] chunks: usize) {
     );
     assert_eq!(
         file.dataset("keep").unwrap().attrs().unwrap(),
-        alloc::collections::BTreeMap::from([("audit".to_string(), AttrValue::I32(7))]),
+        alloc::collections::BTreeMap::from([("audit".to_owned(), AttrValue::I32(7))]),
     );
     file.close().unwrap();
 }

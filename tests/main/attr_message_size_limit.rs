@@ -140,7 +140,7 @@ fn a_small_vlen_attribute_swept_into_the_heap_keeps_its_values() {
     builder.set_attr("big", oversized_fixed());
     builder.set_attr(
         "labels",
-        AttrValue::VarLenAsciiCharArray(vec!["a".to_string(), "b".to_string()]),
+        AttrValue::VarLenAsciiCharArray(vec!["a".to_owned(), "b".to_owned()]),
     );
     builder.create_dataset("x").with_data::<f64>(&[1.0]);
 

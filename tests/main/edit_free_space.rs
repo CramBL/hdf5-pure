@@ -77,7 +77,7 @@ fn delete_then_truncate_shrinks_within_session() {
 
     file_space::assert_eof_matches_physical_size(&path);
     let file = File::open(&path).unwrap();
-    assert_eq!(file.root().datasets().unwrap(), vec!["keep".to_string()]);
+    assert_eq!(file.root().datasets().unwrap(), vec!["keep".to_owned()]);
     assert_eq!(
         file.dataset("keep").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0, 4.0]
@@ -121,7 +121,7 @@ fn churn_within_session_stays_bounded() {
 
     file_space::assert_eof_matches_physical_size(&path);
     let file = File::open(&path).unwrap();
-    assert_eq!(file.root().datasets().unwrap(), vec!["keep".to_string()]);
+    assert_eq!(file.root().datasets().unwrap(), vec!["keep".to_owned()]);
     assert_eq!(
         file.dataset("keep").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
@@ -154,7 +154,7 @@ fn reuse_keeps_survivors_byte_exact() {
     let file = File::open(&path).unwrap();
     let mut names = file.root().datasets().unwrap();
     names.sort();
-    assert_eq!(names, vec!["a".to_string(), "c".to_string()]);
+    assert_eq!(names, vec!["a".to_owned(), "c".to_owned()]);
     assert_eq!(
         file.dataset("a").unwrap().read::<i32>().unwrap(),
         vec![10, 20, 30]
@@ -278,7 +278,7 @@ fn trailing_slack_past_recorded_eof_stays_readable() {
         physical + SLACK,
         "the physical file carries the leftover bytes the crash left behind"
     );
-    assert_eq!(f.root().datasets().unwrap(), vec!["keep".to_string()]);
+    assert_eq!(f.root().datasets().unwrap(), vec!["keep".to_owned()]);
     assert_eq!(
         f.dataset("keep").unwrap().read::<i32>().unwrap(),
         vec![11, 22, 33]
@@ -327,7 +327,7 @@ fn deleting_filtered_chunked_dataset_reclaims_storage() {
 
     file_space::assert_eof_matches_physical_size(&path);
     let file = File::open(&path).unwrap();
-    assert_eq!(file.root().datasets().unwrap(), vec!["keep".to_string()]);
+    assert_eq!(file.root().datasets().unwrap(), vec!["keep".to_owned()]);
     assert_eq!(
         file.dataset("keep").unwrap().read::<i32>().unwrap(),
         vec![42, 43, 44]
@@ -374,7 +374,7 @@ fn deleting_unfiltered_chunked_dataset_truncates_fully() {
 
     file_space::assert_eof_matches_physical_size(&path);
     let file = File::open(&path).unwrap();
-    assert_eq!(file.root().datasets().unwrap(), vec!["keep".to_string()]);
+    assert_eq!(file.root().datasets().unwrap(), vec!["keep".to_owned()]);
     assert_eq!(
         file.dataset("keep").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
@@ -420,7 +420,7 @@ fn deleting_paged_fixed_array_dataset_reclaims_storage() {
 
     file_space::assert_eof_matches_physical_size(&path);
     let file = File::open(&path).unwrap();
-    assert_eq!(file.root().datasets().unwrap(), vec!["keep".to_string()]);
+    assert_eq!(file.root().datasets().unwrap(), vec!["keep".to_owned()]);
     assert_eq!(
         file.dataset("keep").unwrap().read::<i32>().unwrap(),
         vec![7]
@@ -467,7 +467,7 @@ fn deleting_extensible_dataset_reclaims_storage() {
 
     file_space::assert_eof_matches_physical_size(&path);
     let file = File::open(&path).unwrap();
-    assert_eq!(file.root().datasets().unwrap(), vec!["keep".to_string()]);
+    assert_eq!(file.root().datasets().unwrap(), vec!["keep".to_owned()]);
     assert_eq!(
         file.dataset("keep").unwrap().read::<i32>().unwrap(),
         vec![9]
@@ -515,7 +515,7 @@ fn deleting_single_chunk_dataset_reclaims_storage() {
 
     file_space::assert_eof_matches_physical_size(&path);
     let file = File::open(&path).unwrap();
-    assert_eq!(file.root().datasets().unwrap(), vec!["keep".to_string()]);
+    assert_eq!(file.root().datasets().unwrap(), vec!["keep".to_owned()]);
     assert_eq!(
         file.dataset("keep").unwrap().read::<i32>().unwrap(),
         vec![5, 6]
@@ -558,7 +558,7 @@ fn chunked_churn_within_session_stays_bounded() {
 
     file_space::assert_eof_matches_physical_size(&path);
     let file = File::open(&path).unwrap();
-    assert_eq!(file.root().datasets().unwrap(), vec!["keep".to_string()]);
+    assert_eq!(file.root().datasets().unwrap(), vec!["keep".to_owned()]);
     assert_eq!(
         file.dataset("keep").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]

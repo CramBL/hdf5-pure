@@ -363,7 +363,7 @@ fn userblock_add_vlen_string_dataset_roundtrip() {
     let ds = file.dataset("labels").unwrap();
     assert_eq!(
         ds.read_string().unwrap(),
-        vec!["alpha".to_string(), String::new(), "gamma".to_string()]
+        vec!["alpha".to_owned(), String::new(), "gamma".to_owned()]
     );
     userblock.assert_unchanged(&path);
 }
