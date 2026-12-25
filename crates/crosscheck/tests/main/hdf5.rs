@@ -1187,7 +1187,7 @@ fn crosscheck_varlen_ascii_array_attr_in_dense_storage() {
     let mut builder = FileBuilder::new();
     builder.set_attr(
         "MATLAB_fields",
-        AttrValue::VarLenAsciiCharArray(expected.iter().map(|s| (*s).to_string()).collect()),
+        AttrValue::VarLenAsciiCharArray(expected.iter().map(|s| (*s).to_owned()).collect()),
     );
     // Past the eight-attribute threshold, so the set is stored in a fractal heap.
     for i in 0..12 {
@@ -1390,7 +1390,7 @@ fn crosscheck_varlen_ascii_array_encoding_vs_metno() {
     let dir = tempfile::tempdir().unwrap();
     let forge_path = dir.path().join("forge_vl.h5");
 
-    let fields = vec!["x".to_string(), "y".to_string(), "z".to_string()];
+    let fields = vec!["x".to_owned(), "y".to_owned(), "z".to_owned()];
 
     // --- Write with hdf5-pure ---
     let mut builder = FileBuilder::new();
@@ -1954,7 +1954,7 @@ fn crosscheck_vlen_string_dataset() {
     let file = libhdf5::File::open(&path).unwrap();
     let ds = file.dataset("labels").unwrap();
     let vals = ds.read_raw::<VarLenUnicode>().unwrap();
-    let got: Vec<String> = vals.iter().map(|v| v.as_str().to_string()).collect();
+    let got: Vec<String> = vals.iter().map(|v| v.as_str().to_owned()).collect();
     assert_eq!(got, words);
     assert!(
         ds.dtype().unwrap().is::<VarLenUnicode>(),
@@ -2024,10 +2024,10 @@ fn an_empty_string_attribute_does_not_hide_its_neighbours() {
     assert_eq!(
         names,
         vec![
-            "all_empty".to_string(),
-            "empty_ascii".to_string(),
-            "empty_utf8".to_string(),
-            "healthy".to_string(),
+            "all_empty".to_owned(),
+            "empty_ascii".to_owned(),
+            "empty_utf8".to_owned(),
+            "healthy".to_owned(),
         ]
     );
 

@@ -397,7 +397,7 @@ fn a_padded_slot_the_c_library_wrote_reads_back_carrying_its_width() {
         matches!(
             &attrs["padded_utf8"],
             AttrValue::StringArraySized { values, width, .. }
-                if values == &["mètre".to_string(), "K".to_string()] && width.get() == 32
+                if values == &["mètre".to_owned(), "K".to_owned()] && width.get() == 32
         ),
         "a padded UTF-8 array must keep its width, got {:?}",
         attrs["padded_utf8"]

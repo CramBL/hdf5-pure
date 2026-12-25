@@ -292,7 +292,7 @@ fn libhdf5_verifies_in_place_edits_and_continues_creation_order_on_written_group
     file.close().unwrap();
 
     let native_group_path = if matches!(target, Target::Root) {
-        "b_added_by_libhdf5".to_string()
+        "b_added_by_libhdf5".to_owned()
     } else {
         format!("{}/b_added_by_libhdf5", target.path())
     };

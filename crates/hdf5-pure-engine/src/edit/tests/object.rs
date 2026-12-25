@@ -780,11 +780,11 @@ fn links_added_to_a_tracked_group_take_consecutive_creation_indexes() {
     assert_eq!(
         region_links(&region),
         vec![
-            ("a".to_string(), Some(0)),
-            ("b".to_string(), Some(1)),
-            ("c".to_string(), Some(2)),
-            ("d".to_string(), Some(3)),
-            ("e".to_string(), Some(4)),
+            ("a".to_owned(), Some(0)),
+            ("b".to_owned(), Some(1)),
+            ("c".to_owned(), Some(2)),
+            ("d".to_owned(), Some(3)),
+            ("e".to_owned(), Some(4)),
         ],
     );
     assert_eq!(recorded_link_max(&region), Some(5));
@@ -805,7 +805,7 @@ fn a_tracked_group_resumes_past_a_gap_a_deletion_left() {
 
     assert_eq!(
         region_links(&region),
-        vec![("b".to_string(), Some(1)), ("d".to_string(), Some(3))],
+        vec![("b".to_owned(), Some(1)), ("d".to_owned(), Some(3))],
     );
     assert_eq!(recorded_link_max(&region), Some(4));
 }
@@ -841,7 +841,7 @@ fn an_untracked_group_numbers_none_of_its_links() {
         .unwrap();
     order.record(&mut region).unwrap();
 
-    assert_eq!(region_links(&region), vec![("d".to_string(), None)]);
+    assert_eq!(region_links(&region), vec![("d".to_owned(), None)]);
     assert_eq!(recorded_link_max(&region), None);
     assert_eq!(&region[..before.len()], &*before);
 }
@@ -952,11 +952,11 @@ fn a_record_walk_steps_by_the_width_the_header_declares() {
             walk_attrs(&region),
             vec![
                 (
-                    "alpha".to_string(),
+                    "alpha".to_owned(),
                     layout.tracks_creation_order().then_some(0)
                 ),
                 (
-                    "beta".to_string(),
+                    "beta".to_owned(),
                     layout.tracks_creation_order().then_some(7)
                 ),
             ],
@@ -1155,9 +1155,9 @@ fn a_new_compact_attribute_takes_the_next_creation_index() {
     assert_eq!(
         walk_attrs(&out),
         vec![
-            ("alpha".to_string(), Some(0)),
-            ("beta".to_string(), Some(1)),
-            ("gamma".to_string(), Some(2)),
+            ("alpha".to_owned(), Some(0)),
+            ("beta".to_owned(), Some(1)),
+            ("gamma".to_owned(), Some(2)),
         ],
     );
     let (record, _, info) = edit::attributes::find_attribute_info(&out)
@@ -1283,10 +1283,7 @@ fn an_overwritten_compact_attribute_keeps_its_creation_index() {
     .unwrap();
     assert_eq!(
         walk_attrs(&out),
-        vec![
-            ("beta".to_string(), Some(1)),
-            ("alpha".to_string(), Some(0))
-        ],
+        vec![("beta".to_owned(), Some(1)), ("alpha".to_owned(), Some(0))],
     );
     let (_, _, info) = edit::attributes::find_attribute_info(&out)
         .unwrap()
@@ -1310,10 +1307,7 @@ fn a_deletion_leaves_the_creation_index_counter_where_it_was() {
     .unwrap();
     assert_eq!(
         walk_attrs(&after),
-        vec![
-            ("alpha".to_string(), Some(0)),
-            ("beta".to_string(), Some(1))
-        ],
+        vec![("alpha".to_owned(), Some(0)), ("beta".to_owned(), Some(1))],
     );
     assert_eq!(
         edit::attributes::next_attr_creation_index(&after).unwrap(),

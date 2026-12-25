@@ -258,8 +258,8 @@ fn oversized_attributes_override_compact_policy(
     assert_eq!(
         owner.attributes(&File::open(&path).unwrap()),
         BTreeMap::from([
-            ("a000".to_string(), AttrValue::I64(0)),
-            ("large".to_string(), AttrValue::I64Array(value.clone())),
+            ("a000".to_owned(), AttrValue::I64(0)),
+            ("large".to_owned(), AttrValue::I64Array(value.clone())),
         ])
     );
     let file = libhdf5::File::open(&path).unwrap();

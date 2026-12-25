@@ -32,7 +32,7 @@ fn root_with_vlen(others: usize, labels: &[&str]) -> FileBuilder {
 }
 
 fn vlen(labels: &[&str]) -> AttrValue {
-    AttrValue::VarLenAsciiCharArray(labels.iter().map(|s| (*s).to_string()).collect())
+    AttrValue::VarLenAsciiCharArray(labels.iter().map(|s| (*s).to_owned()).collect())
 }
 
 #[test]

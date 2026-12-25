@@ -429,12 +429,12 @@ fn a_handle_follows_its_object_across_a_commit() {
 
     assert_eq!(
         format_attrs(ds.attrs()),
-        vec![r#"units=AsciiString("m")"#.to_string()],
+        vec![r#"units=AsciiString("m")"#.to_owned()],
         "the dataset handle must report the attribute the commit added"
     );
     assert_eq!(
         group.datasets().unwrap(),
-        vec!["child".to_string()],
+        vec!["child".to_owned()],
         "the group handle must report the child the commit added"
     );
     assert_eq!(ds.read::<i32>().unwrap(), vec![7, 8, 9]);
@@ -503,7 +503,7 @@ fn a_clone_is_a_second_handle_to_the_same_object() {
     root.create_group("later").unwrap();
     file.commit().unwrap();
     assert!(
-        root_copy.groups().unwrap().contains(&"later".to_string()),
+        root_copy.groups().unwrap().contains(&"later".to_owned()),
         "a cloned group handle follows its group across a commit too"
     );
     file.close().unwrap();
@@ -1528,7 +1528,7 @@ fn group_child_address_base_overflow_is_rejected() {
 
     // Baseline: the file reads and the subgroup is listed.
     let file = File::from_bytes(bytes.clone()).unwrap();
-    assert_eq!(file.root().groups().unwrap(), vec!["child".to_string()]);
+    assert_eq!(file.root().groups().unwrap(), vec!["child".to_owned()]);
 
     // Rewrite the child's stored object-header address to HADDR_UNDEF. It is
     // stored base-relative (absolute minus the userblock base) and, for this
@@ -2494,7 +2494,7 @@ fn the_member_iterators_sort_the_child_kinds_apart() {
     assert_eq!(groups, ["g0", "g1"]);
     assert_eq!(root.named_datatypes().unwrap(), ["a_type"]);
     assert!(
-        !datasets.contains(&"a_type".to_string()) && !groups.contains(&"a_type".to_string()),
+        !datasets.contains(&"a_type".to_owned()) && !groups.contains(&"a_type".to_owned()),
         "a committed datatype is neither a dataset nor a group"
     );
 }

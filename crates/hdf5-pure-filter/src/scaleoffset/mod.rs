@@ -7,8 +7,8 @@
 //! passes the input through without a header. The dataset's byte order applies to element bytes,
 //! while the packed offsets have the same bit order for every dataset.
 
+use alloc::borrow::ToOwned as _;
 use alloc::format;
-use alloc::string::ToString as _;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -155,12 +155,12 @@ pub fn build_cd_values(
         (ScaleOffset::FloatDScale(decimals), CLS_FLOAT) => (SO_FLOAT_DSCALE, decimals as u32),
         (ScaleOffset::Integer(_), _) => {
             return Err(Error::ScaleOffset(
-                "scaleoffset: integer mode requires an integer dataset".to_string(),
+                "scaleoffset: integer mode requires an integer dataset".to_owned(),
             ));
         }
         (ScaleOffset::FloatDScale(_), _) => {
             return Err(Error::ScaleOffset(
-                "scaleoffset: float D-scale mode requires a floating-point dataset".to_string(),
+                "scaleoffset: float D-scale mode requires a floating-point dataset".to_owned(),
             ));
         }
     };
@@ -342,31 +342,29 @@ impl Parms {
     fn parse(cd: &[u32]) -> Result<Self, Error> {
         if cd.len() < CORE_NPARMS {
             return Err(Error::ScaleOffset(
-                "scaleoffset: too few cd_values".to_string(),
+                "scaleoffset: too few cd_values".to_owned(),
             ));
         }
         let class = cd[PARM_CLASS];
         if class != CLS_INTEGER && class != CLS_FLOAT {
             return Err(Error::ScaleOffset(
-                "scaleoffset: unsupported datatype class".to_string(),
+                "scaleoffset: unsupported datatype class".to_owned(),
             ));
         }
         let size = cd[PARM_SIZE] as usize;
         if size == 0 || size > 8 {
             return Err(Error::ScaleOffset(
-                "scaleoffset: unsupported datatype size".to_string(),
+                "scaleoffset: unsupported datatype size".to_owned(),
             ));
         }
         if class == CLS_FLOAT && size != 4 && size != 8 {
             return Err(Error::ScaleOffset(
-                "scaleoffset: float size must be 4 or 8".to_string(),
+                "scaleoffset: float size must be 4 or 8".to_owned(),
             ));
         }
         let order = cd[PARM_ORDER];
         if order != ORDER_LE && order != ORDER_BE {
-            return Err(Error::ScaleOffset(
-                "scaleoffset: bad byte order".to_string(),
-            ));
+            return Err(Error::ScaleOffset("scaleoffset: bad byte order".to_owned()));
         }
         Ok(Self {
             scale_type: cd[PARM_SCALETYPE],
@@ -450,7 +448,7 @@ pub(crate) fn decompress<'a>(
 
     if p.scale_type == SO_FLOAT_ESCALE {
         return Err(Error::ScaleOffset(
-            "scaleoffset: float E-scale method is not supported".to_string(),
+            "scaleoffset: float E-scale method is not supported".to_owned(),
         ));
     }
 
@@ -490,19 +488,19 @@ pub(crate) fn decompress<'a>(
     // Header: minbits + minval.
     if input.len() < 5 {
         return Err(Error::ScaleOffset(
-            "scaleoffset: chunk shorter than header".to_string(),
+            "scaleoffset: chunk shorter than header".to_owned(),
         ));
     }
     let minbits = u32::from_le_bytes([input[0], input[1], input[2], input[3]]);
     if minbits > full_bits {
         return Err(Error::ScaleOffset(
-            "scaleoffset: minbits exceeds datatype size".to_string(),
+            "scaleoffset: minbits exceeds datatype size".to_owned(),
         ));
     }
     let minval_size = (input[4] as usize).min(8);
     if input.len() < 5 + minval_size {
         return Err(Error::ScaleOffset(
-            "scaleoffset: chunk too short for minval".to_string(),
+            "scaleoffset: chunk too short for minval".to_owned(),
         ));
     }
     let mut minval_bytes = [0u8; 8];
@@ -516,7 +514,7 @@ pub(crate) fn decompress<'a>(
             .checked_add(size_out)
             .filter(|&end| end <= input.len())
             .ok_or_else(|| {
-                Error::ScaleOffset("scaleoffset: chunk too short for raw payload".to_string())
+                Error::ScaleOffset("scaleoffset: chunk too short for raw payload".to_owned())
             })?;
         return current.narrow(start..end);
     }
@@ -555,7 +553,7 @@ pub(crate) fn decompress<'a>(
 
     if input.len() < HEADER_LEN {
         return Err(Error::ScaleOffset(
-            "scaleoffset: chunk too short for packed payload".to_string(),
+            "scaleoffset: chunk too short for packed payload".to_owned(),
         ));
     }
     let payload = &input[HEADER_LEN..];
@@ -565,7 +563,7 @@ pub(crate) fn decompress<'a>(
     // `usize` and falsely pass the check.
     if (payload.len() as u64) * 8 < p.nelmts as u64 * minbits as u64 {
         return Err(Error::ScaleOffset(
-            "scaleoffset: payload too short for packed data".to_string(),
+            "scaleoffset: payload too short for packed data".to_owned(),
         ));
     }
     let mut reader = BitReader::new(payload);
@@ -606,12 +604,12 @@ pub(crate) fn compress<'a>(
     // skip has to come above it.
     if p.class == CLS_INTEGER && p.scale_type != SO_INT {
         return Err(Error::ScaleOffset(
-            "scaleoffset: integer class requires integer scale type".to_string(),
+            "scaleoffset: integer class requires integer scale type".to_owned(),
         ));
     }
     if p.class == CLS_FLOAT && p.scale_type != SO_FLOAT_DSCALE {
         return Err(Error::ScaleOffset(
-            "scaleoffset: float class requires D-scale scale type".to_string(),
+            "scaleoffset: float class requires D-scale scale type".to_owned(),
         ));
     }
 
@@ -625,7 +623,7 @@ pub(crate) fn compress<'a>(
     let expected = to_usize(p.nelmts as u64 * p.size as u64)?;
     if input.len() != expected {
         return Err(Error::ScaleOffset(
-            "scaleoffset: chunk size does not match nelmts * datatype size".to_string(),
+            "scaleoffset: chunk size does not match nelmts * datatype size".to_owned(),
         ));
     }
     if p.nelmts == 0 {
@@ -1334,7 +1332,7 @@ fn unpack_bits(payload: &[u8], nelmts: usize, minbits: u32) -> Result<Vec<u64>, 
     let total_bits = nelmts * minbits as usize;
     if payload.len() * 8 < total_bits {
         return Err(Error::ScaleOffset(
-            "scaleoffset: payload too short for packed data".to_string(),
+            "scaleoffset: payload too short for packed data".to_owned(),
         ));
     }
     let mut reader = BitReader::new(payload);
@@ -1413,7 +1411,7 @@ fn read_fill_bits(cd: &[u32], size: usize) -> Result<u64, Error> {
     let entries = size.div_ceil(4);
     if cd.len() < PARM_FILVAL + entries {
         return Err(Error::ScaleOffset(
-            "scaleoffset: cd_values missing fill value".to_string(),
+            "scaleoffset: cd_values missing fill value".to_owned(),
         ));
     }
     let mut bytes = [0u8; 8];

@@ -31,7 +31,6 @@
     clippy::missing_panics_doc,
     clippy::redundant_closure_for_method_calls,
     clippy::same_item_push,
-    clippy::str_to_string,
     clippy::string_slice,
     clippy::uninlined_format_args
 )]

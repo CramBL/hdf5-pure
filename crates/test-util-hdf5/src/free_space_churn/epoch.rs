@@ -404,7 +404,7 @@ fn validate_epoch(file: &File, spec: EpochSpec) -> Coverage {
             let fanout_path = format!("{}/fanout", spec.name());
             let fanout = file.group(&fanout_path).unwrap();
             assert_eq!(fanout.datasets().unwrap().len(), FANOUT_CHILDREN);
-            assert_eq!(fanout.groups().unwrap(), vec!["nested".to_string()]);
+            assert_eq!(fanout.groups().unwrap(), vec!["nested".to_owned()]);
             for index in 0..FANOUT_CHILDREN {
                 assert_eq!(
                     file.dataset(&format!("{fanout_path}/child{index:02}"))

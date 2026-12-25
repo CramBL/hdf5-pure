@@ -115,10 +115,10 @@ fn native<T>(stage: Stage, result: libhdf5::Result<T>) -> Result<T, Failure> {
                 frames: stack
                     .iter()
                     .map(|frame| Frame {
-                        function: frame.func().to_string(),
+                        function: frame.func().to_owned(),
                         major: format!("{:?}", frame.major_code()),
                         minor: format!("{:?}", frame.minor_code()),
-                        description: frame.desc().to_string(),
+                        description: frame.desc().to_owned(),
                     })
                     .collect(),
             }),

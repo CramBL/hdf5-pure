@@ -370,7 +370,7 @@ fn v1_single_sector_root_option_a_skips_allocations_and_survives_power_loss() {
     report.assert_clean("v1-root-option-a");
     assert_eq!(
         observed,
-        BTreeSet::from(["alpha1".to_string(), "bravo2".to_string()])
+        BTreeSet::from(["alpha1".to_owned(), "bravo2".to_owned()])
     );
     assert_eq!(support::dataset_header_address(&path, "data"), ds_addr);
 }

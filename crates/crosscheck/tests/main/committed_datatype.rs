@@ -384,9 +384,9 @@ fn an_edit_passes_over_a_committed_attribute_it_does_not_touch() {
     assert_eq!(
         names,
         vec![
-            "added".to_string(),
-            "plain".to_string(),
-            "shared_attr".to_string()
+            "added".to_owned(),
+            "plain".to_owned(),
+            "shared_attr".to_owned()
         ]
     );
     assert_eq!(
@@ -689,7 +689,7 @@ fn users_of_one_committed_type_still_share_one_object() {
     let out = File::open(&dst).unwrap();
     assert_eq!(
         out.root().named_datatypes().unwrap(),
-        vec!["mytype".to_string()],
+        vec!["mytype".to_owned()],
         "the output must hold exactly one committed object"
     );
     // With one committed object in the file and the C library calling both users'
@@ -732,7 +732,7 @@ fn a_committed_string_attribute_stays_committed_across_a_repack(#[case] write: f
     let out = File::open(&dst).unwrap();
     assert_eq!(
         out.root().named_datatypes().unwrap(),
-        vec!["strtype".to_string()]
+        vec!["strtype".to_owned()]
     );
     assert_eq!(
         out.root().attrs().unwrap().get("label"),
@@ -778,7 +778,7 @@ fn a_committed_char_sequence_attribute_on_a_dataset_stays_committed_across_a_rep
     let out = File::open(&dst).unwrap();
     assert_eq!(
         out.root().named_datatypes().unwrap(),
-        vec!["fields".to_string()]
+        vec!["fields".to_owned()]
     );
     assert_eq!(
         out.dataset("data").unwrap().attrs().unwrap().get("names"),
@@ -914,7 +914,7 @@ fn a_committed_datatype_this_crate_writes_reads_back_as_committed() {
     // The type object is a real child of the root group, not a stranded header.
     assert_eq!(
         File::open(&path).unwrap().root().named_datatypes().unwrap(),
-        vec!["mytype".to_string()]
+        vec!["mytype".to_owned()]
     );
 }
 
@@ -1171,7 +1171,7 @@ fn an_in_place_edit_refuses_a_committed_datatype(#[case] attribute: bool) {
 
     // The file is unchanged: a refused edit adds nothing.
     let out = File::open(&path).unwrap();
-    assert_eq!(out.root().datasets().unwrap(), vec!["seed".to_string()]);
+    assert_eq!(out.root().datasets().unwrap(), vec!["seed".to_owned()]);
 }
 
 /// What the C library calls a named datatype is what this crate's by-name

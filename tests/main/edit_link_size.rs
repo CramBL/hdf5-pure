@@ -168,9 +168,9 @@ fn oversized_dataset_staging_preserves_accepted_names_and_pending_edits(#[case] 
     groups.sort();
     assert_eq!(groups, ["parent", "retained", "template"]);
     let expected = if parent.is_empty() {
-        vec!["original".to_string(), accepted, "short".into()]
+        vec!["original".to_owned(), accepted, "short".into()]
     } else {
-        vec!["nested".to_string(), accepted, "short".into()]
+        vec!["nested".to_owned(), accepted, "short".into()]
     };
     assert_eq!(file.group(parent).unwrap().datasets().unwrap(), expected);
     assert_destination_values(&file);
@@ -222,7 +222,7 @@ fn assert_destination_values(file: &File) {
 
 fn destination_path(parent: &str, name: &str) -> String {
     if parent.is_empty() {
-        name.to_string()
+        name.to_owned()
     } else {
         format!("{parent}/{name}")
     }

@@ -57,7 +57,7 @@ fn c_library_agrees_on_an_unsigned_16_bit_enum() {
         .collect();
     assert_eq!(
         members,
-        vec![("low".to_string(), 1u64), ("high".to_string(), 40_000u64)],
+        vec![("low".to_owned(), 1u64), ("high".to_owned(), 40_000u64)],
         "H5Tget_member_value should recover both members verbatim"
     );
 }
@@ -123,7 +123,7 @@ fn c_library_agrees_on_a_64_bit_enum_built_from_raw_bytes() {
     assert!(!e.signed);
     assert_eq!(
         e.members.iter().map(|m| m.name.clone()).collect::<Vec<_>>(),
-        vec!["max".to_string(), "zero".to_string()]
+        vec!["max".to_owned(), "zero".to_owned()]
     );
     // `u64::MAX` is read back through the descriptor's unsigned accessor.
     assert_eq!(e.members[0].value, u64::MAX);

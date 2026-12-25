@@ -520,7 +520,7 @@ fn failed_commit_restores_heap_collection_ownership_records() {
     let f = File::open(&path).unwrap();
     assert_eq!(
         f.dataset("labels").unwrap().read_string().unwrap(),
-        vec!["round-three-a".to_string(), "round-three-b".to_string()]
+        vec!["round-three-a".to_owned(), "round-three-b".to_owned()]
     );
 }
 

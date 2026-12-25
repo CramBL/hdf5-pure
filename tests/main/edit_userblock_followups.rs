@@ -48,7 +48,7 @@ fn userblock_delete_dataset_roundtrip() {
     );
     let mut datasets = file.root().datasets().unwrap();
     datasets.sort();
-    assert_eq!(datasets, vec!["beta".to_string()]);
+    assert_eq!(datasets, vec!["beta".to_owned()]);
     userblock.assert_unchanged(&path);
 }
 
@@ -252,7 +252,7 @@ fn userblock_copy_group_subtree_roundtrip() {
     );
     let mut groups = file.root().groups().unwrap();
     groups.sort();
-    assert_eq!(groups, vec!["grp".to_string(), "grp_copy".to_string()]);
+    assert_eq!(groups, vec!["grp".to_owned(), "grp_copy".to_owned()]);
     userblock.assert_unchanged(&path);
 }
 

@@ -328,7 +328,7 @@ fn a_variable_length_attribute_survives_a_dense_rebuild() {
     let p = dir.path().join("d.h5");
     write_compact(&p);
 
-    let strings = vec!["alpha".to_string(), "beta".to_string(), "gamma".to_string()];
+    let strings = vec!["alpha".to_owned(), "beta".to_owned(), "gamma".to_owned()];
     {
         let s = File::open_rw(&p).unwrap();
         let mut d = s.dataset("d").unwrap();

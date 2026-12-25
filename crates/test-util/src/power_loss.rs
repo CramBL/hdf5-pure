@@ -789,9 +789,9 @@ impl<'a> PowerLossState<'a> {
         let barrier = match (self.epoch.barrier, self.epoch.barrier_event) {
             (Some(Synchronization::All), Some(event)) => format!("sync_all at event {event}"),
             (Some(Synchronization::Data), Some(event)) => format!("sync_data at event {event}"),
-            (Some(Synchronization::All), None) => "sync_all".to_string(),
-            (Some(Synchronization::Data), None) => "sync_data".to_string(),
-            (None, _) => "unsynced tail".to_string(),
+            (Some(Synchronization::All), None) => "sync_all".to_owned(),
+            (Some(Synchronization::Data), None) => "sync_data".to_owned(),
+            (None, _) => "unsynced tail".to_owned(),
         };
         let units_summary = self.epoch.summarize_applied_units(self.applied_units);
         let torn = self.torn_operations();
@@ -1810,7 +1810,7 @@ mod tests {
             if state.bytes()[480..540] == [0xAA; 60] || state.bytes()[480..540] == [0xBB; 60] {
                 Ok(())
             } else {
-                Err("checksum mismatch after torn write".to_string())
+                Err("checksum mismatch after torn write".to_owned())
             }
         });
 
@@ -1881,7 +1881,7 @@ mod tests {
         assert_eq!(trace.base(), base.as_slice());
         assert_eq!(trace.final_image(), base.as_slice());
         let report = trace.check_states(&PowerLossConfig::default(), |_| {
-            Err("unexpected state".to_string())
+            Err("unexpected state".to_owned())
         });
         assert!(report.is_clean());
         assert_eq!(report.total_states, 0);

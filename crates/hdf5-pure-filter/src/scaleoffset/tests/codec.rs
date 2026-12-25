@@ -1,5 +1,4 @@
 use alloc::format;
-use alloc::string::ToString as _;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -258,7 +257,7 @@ fn decompress_rejects_chunk_shorter_than_packed_header() {
     // Only 13 bytes total: shorter than the 21-byte header.
     assert_eq!(
         support::decompress(&bad, &f, None).unwrap_err(),
-        Error::ScaleOffset("scaleoffset: chunk too short for packed payload".to_string())
+        Error::ScaleOffset("scaleoffset: chunk too short for packed payload".to_owned())
     );
 }
 
@@ -292,7 +291,7 @@ fn decompress_rejects_declared_size_above_output_cap() {
         Error::ScaleOffset(
             "scaleoffset: chunk declares 2147483648 decoded bytes, more than the \
              4096 the chunk can hold"
-                .to_string()
+                .to_owned()
         )
     );
 
@@ -326,7 +325,7 @@ fn build_cd_values_rejects_mismatched_mode() {
         )
         .unwrap_err(),
         Error::ScaleOffset(
-            "scaleoffset: float D-scale mode requires a floating-point dataset".to_string()
+            "scaleoffset: float D-scale mode requires a floating-point dataset".to_owned()
         )
     );
     let float_ty = ScaleOffsetType {
@@ -343,7 +342,7 @@ fn build_cd_values_rejects_mismatched_mode() {
             ScaleOffsetFill::Undefined
         )
         .unwrap_err(),
-        Error::ScaleOffset("scaleoffset: integer mode requires an integer dataset".to_string())
+        Error::ScaleOffset("scaleoffset: integer mode requires an integer dataset".to_owned())
     );
 }
 
@@ -399,7 +398,7 @@ fn a_pass_through_width_does_not_skip_the_class_check() {
     f[PARM_SCALEFACTOR] = 32;
     assert_eq!(
         support::compress(&raw, &f).unwrap_err(),
-        Error::ScaleOffset("scaleoffset: float class requires D-scale scale type".to_string())
+        Error::ScaleOffset("scaleoffset: float class requires D-scale scale type".to_owned())
     );
 
     // Integer class with float E-scale at the pass-through width.
@@ -408,7 +407,7 @@ fn a_pass_through_width_does_not_skip_the_class_check() {
     f[PARM_SCALEFACTOR] = 32;
     assert_eq!(
         support::compress(&raw, &f).unwrap_err(),
-        Error::ScaleOffset("scaleoffset: integer class requires integer scale type".to_string())
+        Error::ScaleOffset("scaleoffset: integer class requires integer scale type".to_owned())
     );
 }
 
@@ -425,7 +424,7 @@ fn decompress_rejects_escale() {
     let chunk = vec![0u8; HEADER_LEN + 4];
     assert_eq!(
         support::decompress(&chunk, &f, None).unwrap_err(),
-        Error::ScaleOffset("scaleoffset: float E-scale method is not supported".to_string())
+        Error::ScaleOffset("scaleoffset: float E-scale method is not supported".to_owned())
     );
 }
 
@@ -441,7 +440,7 @@ fn decompress_rejects_oversized_minbits_header() {
     bad.extend_from_slice(&[0u8; 16]); // dummy payload
     assert_eq!(
         support::decompress(&bad, &f, None).unwrap_err(),
-        Error::ScaleOffset("scaleoffset: minbits exceeds datatype size".to_string())
+        Error::ScaleOffset("scaleoffset: minbits exceeds datatype size".to_owned())
     );
 }
 

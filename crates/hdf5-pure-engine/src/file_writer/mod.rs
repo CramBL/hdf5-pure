@@ -1,5 +1,6 @@
 //! HDF5 file creation with compact or dense group links and attributes.
 
+use alloc::borrow::ToOwned as _;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::{String, ToString as _};
@@ -956,7 +957,7 @@ pub(crate) fn make_link(name: &str, addr: RelativeAddress) -> LinkMessage {
 
 fn make_hard_link(name: &str, addr: RelativeAddress, creation_order: Option<u64>) -> LinkMessage {
     LinkMessage {
-        name: name.to_string(),
+        name: name.to_owned(),
         link_target: LinkTarget::Hard {
             object_header_address: addr,
         },
@@ -1281,7 +1282,7 @@ impl FileWriter {
             groups: self.groups.len(),
         });
         self.root_committed.push(CommittedDatatype {
-            name: name.to_string(),
+            name: name.to_owned(),
             datatype,
         });
     }
@@ -1292,7 +1293,7 @@ impl FileWriter {
     /// See [`Self::set_root_attr`] for replacement and ordering.
     pub(crate) fn set_root_attr_committed(&mut self, name: &str, value: AttrValue, path: &str) {
         self.root_attrs.insert(
-            name.to_string(),
+            name.to_owned(),
             type_builders::committed_attr_spec(value, path),
         );
     }
@@ -1303,7 +1304,7 @@ impl FileWriter {
     /// position. The replacement includes its value and datatype information.
     pub(crate) fn set_root_attr(&mut self, name: &str, value: AttrValue) {
         self.root_attrs
-            .insert(name.to_string(), AttrSpec::Value(value));
+            .insert(name.to_owned(), AttrSpec::Value(value));
     }
 
     /// Attaches an already-encoded attribute message to the root group, written as given except
@@ -3578,7 +3579,7 @@ fn require_unique_link_names<'a>(
         return Ok(());
     };
     if first == second {
-        return Err(FormatError::DuplicateLinkName(second.to_string()));
+        return Err(FormatError::DuplicateLinkName(second.to_owned()));
     }
     let Some(third) = names.next() else {
         return Ok(());
@@ -3586,7 +3587,7 @@ fn require_unique_link_names<'a>(
     let mut seen = BTreeSet::from([first, second]);
     for name in core::iter::once(third).chain(names) {
         if !seen.insert(name) {
-            return Err(FormatError::DuplicateLinkName(name.to_string()));
+            return Err(FormatError::DuplicateLinkName(name.to_owned()));
         }
     }
     Ok(())

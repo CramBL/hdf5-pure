@@ -120,8 +120,7 @@ fn a_crashed_append_can_be_reopened_and_appended_to() {
                         .downcast_ref::<String>()
                         .map(String::as_str)
                         .or_else(|| panic.downcast_ref::<&str>().copied())
-                        .unwrap_or("(non-string panic)")
-                        .to_string();
+                        .unwrap_or("(non-string panic)").to_owned();
                     return Verdict::Silent(std::format!(
                         "reads cleanly at {before} elements, but reopening and appending panics: {why}"
                     ));

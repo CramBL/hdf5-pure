@@ -1,9 +1,9 @@
 //! Attribute edit preparation and compact and dense storage placement.
 
+use alloc::borrow::ToOwned as _;
 use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
-use alloc::string::ToString as _;
 use alloc::vec::Vec;
 use core::ops::Range;
 
@@ -72,7 +72,7 @@ impl WriteEngine {
         self.staged.push(StagedOp::EditGroupAttribute(
             path.clone(),
             AttrOp::Set {
-                name: name.to_string(),
+                name: name.to_owned(),
                 value,
             },
         ));
@@ -91,7 +91,7 @@ impl WriteEngine {
         self.staged.push(StagedOp::EditGroupAttribute(
             path.clone(),
             AttrOp::Remove {
-                name: name.to_string(),
+                name: name.to_owned(),
             },
         ));
         Ok(())
@@ -116,7 +116,7 @@ impl WriteEngine {
         self.staged.push(StagedOp::EditDatasetAttribute(
             path.clone(),
             AttrOp::Set {
-                name: name.to_string(),
+                name: name.to_owned(),
                 value,
             },
         ));
@@ -137,7 +137,7 @@ impl WriteEngine {
         self.staged.push(StagedOp::EditDatasetAttribute(
             path.clone(),
             AttrOp::Remove {
-                name: name.to_string(),
+                name: name.to_owned(),
             },
         ));
         Ok(())

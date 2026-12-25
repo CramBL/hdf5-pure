@@ -119,6 +119,7 @@
 //! final layout checks and emission. [`repack`](fn@repack) opens the source with positioned I/O
 //! and reads it on demand.
 
+use alloc::borrow::ToOwned as _;
 use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
@@ -748,7 +749,7 @@ impl AttrSink for DatasetBuilder {
 /// Returns how an error message identifies the group at `path`.
 fn group_owner(path: &ObjectPathBuf) -> String {
     if path.is_empty() {
-        "root group".to_string()
+        "root group".to_owned()
     } else {
         format!("group {:?}", path.to_string())
     }

@@ -2,9 +2,10 @@
 //!
 //! Extracted from `file_writer.rs` to keep modules under the line limit.
 
+use alloc::borrow::ToOwned as _;
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
-use alloc::string::{String, ToString as _};
+use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -334,7 +335,7 @@ pub(crate) fn fixed_string_scalar_attr(
 ) -> AttributeMessage {
     let encoded = data::encode_fixed_string_scalar(value, width, charset);
     AttributeMessage {
-        name: name.to_string(),
+        name: name.to_owned(),
         datatype: encoded.datatype,
         dataspace: encoded.dataspace,
         raw_data: encoded.raw_data,
@@ -354,7 +355,7 @@ pub(crate) fn build_attr_message(
 ) -> Result<AttributeMessage, FormatError> {
     let encoded = data::encode_attr_value(value)?;
     Ok(AttributeMessage {
-        name: name.to_string(),
+        name: name.to_owned(),
         datatype: encoded.datatype,
         dataspace: encoded.dataspace,
         raw_data: encoded.raw_data,
@@ -1108,7 +1109,7 @@ impl DatasetBuilder {
     /// attribute to an open file. Write it in a new file with [`FileBuilder`](crate::FileBuilder).
     pub fn set_attr_committed(&mut self, name: &str, value: AttrValue, path: &str) -> &mut Self {
         self.attrs
-            .insert(name.to_string(), committed_attr_spec(value, path));
+            .insert(name.to_owned(), committed_attr_spec(value, path));
         self
     }
 
@@ -1739,7 +1740,7 @@ impl DatasetBuilder {
     /// The writer replaces a staged attribute with the same name and preserves its first insertion
     /// position. The replacement includes its value and datatype information.
     pub fn set_attr(&mut self, name: &str, value: AttrValue) -> &mut Self {
-        self.attrs.insert(name.to_string(), AttrSpec::Value(value));
+        self.attrs.insert(name.to_owned(), AttrSpec::Value(value));
         self
     }
 
@@ -1834,9 +1835,9 @@ impl DatasetBuilder {
         source: Option<&str>,
     ) -> &mut Self {
         self.provenance = Some(ProvenanceConfig {
-            creator: creator.to_string(),
-            timestamp: timestamp.to_string(),
-            source: source.map(|s| s.to_string()),
+            creator: creator.to_owned(),
+            timestamp: timestamp.to_owned(),
+            source: source.map(str::to_owned),
         });
         self
     }
@@ -2084,7 +2085,7 @@ pub trait DatasetBuilderExt: Sized {
 impl DatasetBuilderExt for DatasetBuilder {
     fn new(name: &str) -> Self {
         Self {
-            name: name.to_string(),
+            name: name.to_owned(),
             contents: None,
             shape: None,
             maxshape: None,
@@ -2534,7 +2535,7 @@ impl GroupBuilder {
     /// The writer replaces a staged attribute with the same name and preserves its first insertion
     /// position. The replacement includes its value and datatype information.
     pub fn set_attr(&mut self, name: &str, value: AttrValue) {
-        self.attrs.insert(name.to_string(), AttrSpec::Value(value));
+        self.attrs.insert(name.to_owned(), AttrSpec::Value(value));
     }
 
     /// Stages an attribute using the committed datatype at `path`.
@@ -2543,7 +2544,7 @@ impl GroupBuilder {
     /// See [`Self::set_attr`] for replacement and ordering.
     pub fn set_attr_committed(&mut self, name: &str, value: AttrValue, path: &str) {
         self.attrs
-            .insert(name.to_string(), committed_attr_spec(value, path));
+            .insert(name.to_owned(), committed_attr_spec(value, path));
     }
 
     /// Commits `datatype` in this group under `name`, the way `H5Tcommit` does.
@@ -2562,7 +2563,7 @@ impl GroupBuilder {
             groups: self.sub_groups.len(),
         });
         self.committed.push(CommittedDatatype {
-            name: name.to_string(),
+            name: name.to_owned(),
             datatype,
         });
     }
@@ -2605,7 +2606,7 @@ impl GroupBuilder {
         configure: impl FnOnce(&mut Self) -> Result<(), FormatError>,
     ) -> Result<FinishedGroup, FormatError> {
         let name =
-            LinkName::new(name).ok_or_else(|| FormatError::InvalidLinkName(name.to_string()))?;
+            LinkName::new(name).ok_or_else(|| FormatError::InvalidLinkName(name.to_owned()))?;
         let mut builder = Self::from_name(Ok(LinkNameBuf::from(name)));
         configure(&mut builder)?;
         if builder.name.as_ref().ok().map(LinkNameBuf::as_link_name) != Some(name) {
@@ -2657,7 +2658,7 @@ pub trait GroupBuilderExt: Sized {
 impl GroupBuilderExt for GroupBuilder {
     fn new(name: &str) -> Self {
         Self::from_name(
-            LinkNameBuf::new(name).ok_or_else(|| FormatError::InvalidLinkName(name.to_string())),
+            LinkNameBuf::new(name).ok_or_else(|| FormatError::InvalidLinkName(name.to_owned())),
         )
     }
 

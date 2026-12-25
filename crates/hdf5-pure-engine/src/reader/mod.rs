@@ -1,5 +1,6 @@
 //! Reading API: File, Dataset, and Group handles for reading HDF5 files.
 
+use alloc::borrow::ToOwned as _;
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::format;
@@ -3265,7 +3266,7 @@ impl StagedGroup<'_> {
     pub fn set_attr(&mut self, name: &str, value: AttrValue) -> &mut Self {
         self.ops.push(StagedOp::SetGroupAttr {
             path: self.path.clone(),
-            name: name.to_string(),
+            name: name.to_owned(),
             value,
         });
         self
@@ -7739,7 +7740,7 @@ impl Dataset {
             };
             let reader = DatasetReader::stored(self, section, state);
             let bytes = reader.read_bytes(reader.prepare()?.spec()?)?;
-            Ok(Some((stored.trim_end_matches('\0').to_string(), bytes)))
+            Ok(Some((stored.trim_end_matches('\0').to_owned(), bytes)))
         })?;
         let Some((stored, bytes)) = hashed else {
             return Ok(VerifyResult::NoHash);

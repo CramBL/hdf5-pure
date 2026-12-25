@@ -69,7 +69,7 @@ fn attribute_name_punctuation_whitespace_and_maximum_length_round_trip(
     } else {
         write_pure(&path, name, dense);
     }
-    let mut names = vec![name.to_string()];
+    let mut names = vec![name.to_owned()];
     if dense {
         names.extend((0..10).map(|index| format!("filler{index}")));
     }
@@ -185,7 +185,7 @@ fn staged_attribute_names_declare_encoding_independently_of_value_type(
         let group = file.group("group").unwrap();
         let dataset = file.dataset("data").unwrap();
         let owners: [&Location; 3] = [&file, &group, &dataset];
-        let mut expected = vec![name.to_string()];
+        let mut expected = vec![name.to_owned()];
         if dense {
             expected.extend((0..10).map(|index| format!("filler{index}")));
         }

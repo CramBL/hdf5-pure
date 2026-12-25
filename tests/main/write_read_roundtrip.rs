@@ -533,19 +533,19 @@ fn tuple_compound_size_overflow_reports_the_fixed_representation() {
 
         fn field_decoder(_datatype: &Datatype) -> Result<Self::Decoder, FormatError> {
             Err(FormatError::Internal(
-                "only datatype construction is used".to_string(),
+                "only datatype construction is used".to_owned(),
             ))
         }
 
         fn encode_field(&self, _output: &mut [u8]) -> Result<(), FormatError> {
             Err(FormatError::Internal(
-                "only datatype construction is used".to_string(),
+                "only datatype construction is used".to_owned(),
             ))
         }
 
         fn decode_field(_decoder: &Self::Decoder, _bytes: &[u8]) -> Result<Self, FormatError> {
             Err(FormatError::Internal(
-                "only datatype construction is used".to_string(),
+                "only datatype construction is used".to_owned(),
             ))
         }
     }

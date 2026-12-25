@@ -229,7 +229,7 @@ fn libhdf5_reads_planned_dense_links_and_creation_indexes(
     assert_eq!(
         pure.group("/").unwrap().datasets().unwrap(),
         if count > 0 {
-            vec!["payload".to_string()]
+            vec!["payload".to_owned()]
         } else {
             Vec::<String>::new()
         }

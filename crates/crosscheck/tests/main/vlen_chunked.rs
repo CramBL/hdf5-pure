@@ -310,9 +310,9 @@ fn c_library_reads_an_overwritten_contiguous_vlen_string_dataset() {
     // Deliberately longer than the originals: the element references keep their
     // width, so the data block does not move and only the heap collection grows.
     let after = vec![
-        "replacement-one".to_string(),
-        "replacement-two".to_string(),
-        "replacement-three".to_string(),
+        "replacement-one".to_owned(),
+        "replacement-two".to_owned(),
+        "replacement-three".to_owned(),
     ];
     {
         let session = File::open_rw(&path).unwrap();
@@ -403,11 +403,7 @@ fn a_c_written_vlen_string_dataset_can_be_overwritten() {
             .unwrap();
     }
 
-    let after = vec![
-        "delta".to_string(),
-        "epsilon".to_string(),
-        "zeta".to_string(),
-    ];
+    let after = vec!["delta".to_owned(), "epsilon".to_owned(), "zeta".to_owned()];
     {
         let session = File::open_rw(&path).unwrap();
         session
@@ -466,9 +462,9 @@ fn c_library_reads_an_overwritten_compact_vlen_string_dataset() {
     }
 
     let after = vec![
-        "replacement-one".to_string(),
-        "replacement-two".to_string(),
-        "replacement-three".to_string(),
+        "replacement-one".to_owned(),
+        "replacement-two".to_owned(),
+        "replacement-three".to_owned(),
     ];
     {
         let session = File::open_rw(&path).unwrap();

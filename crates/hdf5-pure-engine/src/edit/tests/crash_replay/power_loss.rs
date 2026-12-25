@@ -300,21 +300,21 @@ fn on_close_deferred_frees_preserve_pre_session_state_under_power_loss() {
             .and_then(|dataset| dataset.read::<i32>())
             .map_err(|error| format!("keep: {error:?}"))?;
         if observed_keep != keep {
-            return Err("pre-session dataset `keep` was overwritten".to_string());
+            return Err("pre-session dataset `keep` was overwritten".to_owned());
         }
         let observed_ceiling = file
             .dataset("ceiling")
             .and_then(|dataset| dataset.read::<i32>())
             .map_err(|error| format!("ceiling: {error:?}"))?;
         if observed_ceiling != ceiling {
-            return Err("pre-session dataset `ceiling` was overwritten".to_string());
+            return Err("pre-session dataset `ceiling` was overwritten".to_owned());
         }
         let observed_doomed = file
             .dataset("doomed")
             .and_then(|dataset| dataset.read::<i32>())
             .map_err(|error| format!("doomed: {error:?}"))?;
         if observed_doomed != doomed {
-            return Err("pre-session dataset `doomed` was overwritten".to_string());
+            return Err("pre-session dataset `doomed` was overwritten".to_owned());
         }
         Ok(())
     });
@@ -416,21 +416,21 @@ fn on_close_tail_truncation_waits_for_sync_under_power_loss() {
             .and_then(|dataset| dataset.read::<i32>())
             .map_err(|error| format!("keep: {error:?}"))?;
         if observed_keep != keep {
-            return Err("pre-session dataset `keep` was corrupted".to_string());
+            return Err("pre-session dataset `keep` was corrupted".to_owned());
         }
         let observed_hole = file
             .dataset("hole")
             .and_then(|dataset| dataset.read::<i32>())
             .map_err(|error| format!("hole: {error:?}"))?;
         if observed_hole != hole {
-            return Err("pre-session dataset `hole` was corrupted".to_string());
+            return Err("pre-session dataset `hole` was corrupted".to_owned());
         }
         let observed_tail = file
             .dataset("tail")
             .and_then(|dataset| dataset.read::<i32>())
             .map_err(|error| format!("tail: {error:?}"))?;
         if observed_tail != tail {
-            return Err("pre-session dataset `tail` was corrupted".to_string());
+            return Err("pre-session dataset `tail` was corrupted".to_owned());
         }
         Ok(())
     });
@@ -554,9 +554,9 @@ fn on_close_persisted_freed_and_manager_blocks_survive_power_loss(#[case] paged:
         let managers = file
             .persisted_free_sections()
             .map_err(|error| format!("persisted_free_sections: {error:?}"))?
-            .ok_or_else(|| "pre-session persisted free sections missing".to_string())?;
+            .ok_or_else(|| "pre-session persisted free sections missing".to_owned())?;
         if managers.is_empty() {
-            return Err("pre-session persisted free sections became empty".to_string());
+            return Err("pre-session persisted free sections became empty".to_owned());
         }
         require_dataset_i32(&file, "keep", &keep)?;
         require_dataset_i32(&file, "doomed", &doomed)?;
@@ -866,7 +866,7 @@ fn on_close_auto_sync_threshold_drains_deferred_frees_across_power_loss() {
                     || mid != 0x2233_4455i32.to_le_bytes()
                     || tail != 0x3344_5566i32.to_le_bytes()
                 {
-                    return Err("pre-session `giant` bytes were overwritten".to_string());
+                    return Err("pre-session `giant` bytes were overwritten".to_owned());
                 }
             }
             1 => {
@@ -1297,7 +1297,7 @@ fn inspect_commit_file(file: &File, paged: bool) -> Result<i32, String> {
         .map_err(|error| format!("keep: {error:?}"))?;
     let expected_keep: Vec<i32> = (0..512).collect();
     if keep != expected_keep {
-        return Err("dataset `keep` values changed".to_string());
+        return Err("dataset `keep` values changed".to_owned());
     }
 
     let mut committed = Vec::with_capacity(COMMIT_ROUNDS as usize);
@@ -1342,7 +1342,7 @@ fn inspect_commit_file(file: &File, paged: bool) -> Result<i32, String> {
         .root()
         .attr("generation")
         .map_err(|error| format!("generation attr: {error:?}"))?
-        .ok_or_else(|| "root `generation` attribute is missing".to_string())?;
+        .ok_or_else(|| "root `generation` attribute is missing".to_owned())?;
     let attr_value = attr
         .value()
         .map_err(|error| format!("generation value: {error:?}"))?;

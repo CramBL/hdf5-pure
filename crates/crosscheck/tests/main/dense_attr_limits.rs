@@ -226,8 +226,8 @@ fn c_reads_a_lone_huge_attribute(#[case] producer: Producer, #[case] others: usi
 
     let detail = c_reads_in_detail(&path);
     assert_eq!(detail.verdict, CReads::Attrs(others + 1));
-    let mut sizes = BTreeMap::from([("big".to_string(), len * size_of::<i64>())]);
-    let mut sums = BTreeMap::from([("big".to_string(), counting_sum(0, len))]);
+    let mut sizes = BTreeMap::from([("big".to_owned(), len * size_of::<i64>())]);
+    let mut sums = BTreeMap::from([("big".to_owned(), counting_sum(0, len))]);
     for i in 0..others {
         sizes.insert(format!("a{i}"), size_of::<i64>());
         sums.insert(format!("a{i}"), i as i64);
@@ -586,7 +586,7 @@ fn assert_nine_native_attributes(path: &Path, payload: usize) {
         sums,
     } = c_reads_in_detail(path);
     assert_eq!(verdict, CReads::Attrs(9));
-    let mut expected_sizes = BTreeMap::from([("big".to_string(), payload)]);
+    let mut expected_sizes = BTreeMap::from([("big".to_owned(), payload)]);
     for i in 0..8 {
         expected_sizes.insert(format!("a{i}"), size_of::<i64>());
     }
@@ -809,7 +809,7 @@ fn colliding_attrs(total: usize) -> (FileBuilder, Vec<String>, Vec<i64>) {
         for name in [first, second] {
             let value = names.len() as i64;
             builder.set_attr(name, AttrValue::I64(value));
-            names.push(name.to_string());
+            names.push(name.to_owned());
             values.push(value);
         }
     }
@@ -1026,7 +1026,7 @@ fn c_finds_attributes_whose_names_hash_alike() {
     let path = dir.path().join("colliding_names.h5");
     builder.write(&path).unwrap();
 
-    let names = [FIRST.to_string(), SECOND.to_string()];
+    let names = [FIRST.to_owned(), SECOND.to_owned()];
     let detail = c_looks_up_by_name(&path, &names);
     assert_eq!(
         detail.verdict,

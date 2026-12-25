@@ -541,7 +541,7 @@ fn append_with_variable_length_siblings(
             })
             .with_page_size(FileSpacePageSize::try_from(512).unwrap()),
         );
-    let labels = vec!["alpha".to_string(), String::new(), "ζ".to_string()];
+    let labels = vec!["alpha".to_owned(), String::new(), "ζ".to_owned()];
     builder.set_attr("labels", AttrValue::VarLenStringArray(labels.clone()));
     for value in 0..9 {
         builder.set_attr(&format!("number_{value}"), AttrValue::I32(value));

@@ -309,7 +309,7 @@ fn assert_all_ordered_prefix_kills_valid(
         observed_tags,
         [old_tag, new_tag]
             .into_iter()
-            .map(str::to_string)
+            .map(str::to_owned)
             .collect::<BTreeSet<_>>()
     );
 }
@@ -1311,7 +1311,7 @@ fn straddling_and_timestamped_headers_succeed_and_survive_crash_replay(
             let actual_times = chunks[0]
                 .props()
                 .times
-                .ok_or_else(|| "missing object timestamps".to_string())?;
+                .ok_or_else(|| "missing object timestamps".to_owned())?;
             let file = File::from_bytes(state.bytes().to_vec())
                 .map_err(|err| format!("File::from_bytes failed: {err:?}"))?;
             let dataset = file
@@ -1327,7 +1327,7 @@ fn straddling_and_timestamped_headers_succeed_and_survive_crash_replay(
             let AttrValue::String(tag) = dataset
                 .attr("tag")
                 .map_err(|err| format!("attr open failed: {err:?}"))?
-                .ok_or_else(|| "missing tag attribute".to_string())?
+                .ok_or_else(|| "missing tag attribute".to_owned())?
                 .value()
                 .map_err(|err| format!("attr decode failed: {err:?}"))?
             else {
@@ -1414,7 +1414,7 @@ fn split_timestamped_persistent_high_threshold_updates_keep_file_length_constant
         support::set_compact_attribute(
             &mut split_msgs,
             "tag",
-            &AttrValue::String("seed_payload_".to_string() + &"a".repeat(200)),
+            &AttrValue::String("seed_payload_".to_owned() + &"a".repeat(200)),
         );
         assert!(!commit_v2_header_update(
             &mut engine,
@@ -1615,7 +1615,7 @@ fn power_loss_replay_for_first_split_and_subsequent_continuation_switch_reads_co
         observed_1,
         ["state_0", state_1.as_str()]
             .into_iter()
-            .map(str::to_string)
+            .map(str::to_owned)
             .collect::<BTreeSet<_>>()
     );
 

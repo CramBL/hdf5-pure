@@ -93,18 +93,18 @@ fn c_reads_every_part_of_a_1_8_format_file() {
     let f = libhdf5::File::open(&path).unwrap();
     let d = f.dataset("values").unwrap();
     assert_eq!(d.read_raw::<f64>().unwrap(), vec![1.0, 2.0, 3.0]);
-    assert_eq!(d.attr_names().unwrap(), vec!["MATLAB_class".to_string()]);
+    assert_eq!(d.attr_names().unwrap(), vec!["MATLAB_class".to_owned()]);
     assert_eq!(d.loc_info().unwrap().num_attrs, 1);
 
     let g = f.group("grp").unwrap();
-    assert_eq!(g.attr_names().unwrap(), vec!["tag".to_string()]);
+    assert_eq!(g.attr_names().unwrap(), vec!["tag".to_owned()]);
     assert_eq!(g.loc_info().unwrap().num_attrs, 1);
     assert_eq!(
         g.dataset("inner").unwrap().read_raw::<i32>().unwrap(),
         vec![7, 8]
     );
 
-    assert_eq!(f.attr_names().unwrap(), vec!["root_attr".to_string()]);
+    assert_eq!(f.attr_names().unwrap(), vec!["root_attr".to_owned()]);
     assert_eq!(f.loc_info().unwrap().num_attrs, 1);
 }
 
@@ -286,7 +286,7 @@ fn c_reads_a_file_written_at_a_lower_bound_of_latest() {
             "{}",
             path.display()
         );
-        assert_eq!(f.attr_names().unwrap(), vec!["root_attr".to_string()]);
+        assert_eq!(f.attr_names().unwrap(), vec!["root_attr".to_owned()]);
     }
 }
 

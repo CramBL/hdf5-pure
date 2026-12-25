@@ -92,7 +92,7 @@ fn drops_object_and_shrinks_file() {
     );
 
     let f = File::open(&dst).unwrap();
-    assert_eq!(f.root().datasets().unwrap(), vec!["keep".to_string()]);
+    assert_eq!(f.root().datasets().unwrap(), vec!["keep".to_owned()]);
     assert_eq!(
         f.dataset("keep").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
@@ -185,10 +185,10 @@ fn pure_compaction_preserves_everything() {
     b.create_dataset("ints").with_data::<i64>(&[10, 20, 30, 40]);
     b.create_dataset("floats")
         .with_data::<f64>(&[1.5, 2.5, 3.5]);
-    b.set_attr("title", AttrValue::String("experiment".to_string()));
+    b.set_attr("title", AttrValue::String("experiment".to_owned()));
     let mut g = b.create_group("grp");
     g.create_dataset("inner").with_data::<f32>(&[0.25, 0.5]);
-    g.set_attr("units", AttrValue::AsciiString("m/s".to_string()));
+    g.set_attr("units", AttrValue::AsciiString("m/s".to_owned()));
     b.add_group(g.finish());
     b.write(&src).unwrap();
 
@@ -211,7 +211,7 @@ fn pure_compaction_preserves_everything() {
     let root_attrs = f.root().attrs().unwrap();
     assert_eq!(
         root_attrs.get("title"),
-        Some(&AttrValue::String("experiment".to_string()))
+        Some(&AttrValue::String("experiment".to_owned()))
     );
     let grp_attrs = f.group("grp").unwrap().attrs().unwrap();
     // The charset survives too: repack reads each attribute and writes it back,
@@ -219,7 +219,7 @@ fn pure_compaction_preserves_everything() {
     // dropped the distinction. It is written as ASCII here.
     assert_eq!(
         grp_attrs.get("units"),
-        Some(&AttrValue::AsciiString("m/s".to_string()))
+        Some(&AttrValue::AsciiString("m/s".to_owned()))
     );
 }
 
@@ -254,14 +254,14 @@ fn repacks_v1_nested_symbol_table_groups() {
     let f = File::open(&dst).unwrap();
     let mut groups = f.root().groups().unwrap();
     groups.sort();
-    assert_eq!(groups, vec!["group1".to_string(), "group2".to_string()]);
+    assert_eq!(groups, vec!["group1".to_owned(), "group2".to_owned()]);
     assert_eq!(
         f.dataset("group1/values").unwrap().read::<i32>().unwrap(),
         vec![10, 20, 30]
     );
     assert_eq!(
         f.group("group2").unwrap().datasets().unwrap(),
-        vec!["temps".to_string()]
+        vec!["temps".to_owned()]
     );
     test_util_hdf5::legacy::assert_contents(
         &f,
@@ -279,7 +279,7 @@ fn carries_dataset_attributes() {
     let ds = b.create_dataset("signal");
     ds.with_data::<f64>(&[1.0, 2.0, 3.0]);
     ds.set_attr("sample_rate", AttrValue::F64(44100.0));
-    ds.set_attr("label", AttrValue::String("voltage".to_string()));
+    ds.set_attr("label", AttrValue::String("voltage".to_owned()));
     b.write(&src).unwrap();
 
     hdf5_pure::repack(&src, &dst, &RepackOptions::new()).unwrap();
@@ -289,7 +289,7 @@ fn carries_dataset_attributes() {
     assert_eq!(attrs.get("sample_rate"), Some(&AttrValue::F64(44100.0)));
     assert_eq!(
         attrs.get("label"),
-        Some(&AttrValue::String("voltage".to_string()))
+        Some(&AttrValue::String("voltage".to_owned()))
     );
     assert_eq!(
         f.dataset("signal").unwrap().read::<f64>().unwrap(),
@@ -312,7 +312,7 @@ fn drops_whole_group_subtree() {
     hdf5_pure::repack(&src, &dst, &RepackOptions::new().drop_path("/doomed")).unwrap();
 
     let f = File::open(&dst).unwrap();
-    assert_eq!(f.root().datasets().unwrap(), vec!["root_ds".to_string()]);
+    assert_eq!(f.root().datasets().unwrap(), vec!["root_ds".to_owned()]);
     test_util_hdf5::assertion::path_not_found(f.group("doomed").unwrap_err(), "doomed");
     test_util_hdf5::assertion::path_not_found(f.dataset("doomed/a").unwrap_err(), "doomed");
 }
@@ -1247,7 +1247,7 @@ fn every_spelling_of_a_drop_path_drops_one_object(#[case] spelling: &str) {
     let f = File::open(&dst).unwrap();
     assert_eq!(
         f.group("doomed").unwrap().datasets().unwrap(),
-        vec!["b".to_string()]
+        vec!["b".to_owned()]
     );
 }
 
