@@ -164,20 +164,23 @@ pub(super) fn phase_change(bytes: &[u8]) -> Result<GroupPhaseChange, Error> {
 }
 
 pub(super) fn group_info_error(error: FormatError) -> Error {
-    match error {
-        FormatError::InvalidGroupInfoLength { expected, actual } if actual < expected => {
-            Error::EditUnsupported("a group's group-info message is truncated")
-        }
-        FormatError::InvalidGroupInfoThresholds { .. } => Error::EditUnsupported(
+    if matches!(error, FormatError::InvalidGroupInfoLength { expected, actual } if actual < expected)
+    {
+        Error::EditUnsupported("a group's group-info message is truncated")
+    } else if matches!(error, FormatError::InvalidGroupInfoThresholds { .. }) {
+        Error::EditUnsupported(
             "a group's minimum dense threshold exceeds its maximum compact threshold",
-        ),
+        )
+    } else if matches!(
+        error,
         FormatError::InvalidGroupInfoFlags(_)
-        | FormatError::InvalidGroupInfoVersion(_)
-        | FormatError::InvalidGroupInfoLength { .. }
-        | FormatError::TrailingMetadataBytes { .. } => {
-            Error::EditUnsupported("a group's group-info message uses an unsupported encoding")
-        }
-        error => error.into(),
+            | FormatError::InvalidGroupInfoVersion(_)
+            | FormatError::InvalidGroupInfoLength { .. }
+            | FormatError::TrailingMetadataBytes { .. }
+    ) {
+        Error::EditUnsupported("a group's group-info message uses an unsupported encoding")
+    } else {
+        error.into()
     }
 }
 

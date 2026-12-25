@@ -672,16 +672,21 @@ fn class_from_datatype(datatype: &Datatype) -> MatClass {
 /// Returns the class for the numbers of `datatype`, the widest one for a non-standard layout.
 fn class_of_stored_numbers(datatype: &Datatype) -> Option<MatClass> {
     let Some(kind) = datatype.numeric_kind() else {
-        #[expect(
-            clippy::wildcard_enum_match_arm,
-            reason = "only integers, floating-point numbers and enumerations are read as numbers"
-        )]
         return match datatype {
             Datatype::Enumeration(enumeration) => class_of_stored_numbers(enumeration.base_type()),
             Datatype::FixedPoint(integer) if integer.layout().signed() => Some(MatClass::Int64),
             Datatype::FixedPoint(_) => Some(MatClass::UInt64),
             Datatype::FloatingPoint(_) => Some(MatClass::Double),
-            _ => None,
+            Datatype::Time(_)
+            | Datatype::String(_)
+            | Datatype::BitField(_)
+            | Datatype::Opaque(_)
+            | Datatype::Compound(_)
+            | Datatype::Reference(_)
+            | Datatype::VariableLength(_)
+            | Datatype::Array(_)
+            | Datatype::Complex(_)
+            | _ => None,
         };
     };
     Some(match kind {

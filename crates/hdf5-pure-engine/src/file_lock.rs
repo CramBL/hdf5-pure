@@ -310,7 +310,7 @@ pub(crate) fn check_status_flags(
              HINT: clear the status flags if the writer crashed",
             flags = flags.bits(),
         ),
-        _ => return Ok(()),
+        OpenIntent::Read(_) | OpenIntent::SwmrRead | OpenIntent::Write => return Ok(()),
     };
     Err(Error::FileMarkedInUse(format!("{target}: {reason}")))
 }

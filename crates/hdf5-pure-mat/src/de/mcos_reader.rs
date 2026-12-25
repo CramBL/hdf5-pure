@@ -1548,14 +1548,12 @@ mod tests {
             String::from("containers.Map"),
             serialization(str_cell(&["a", "b"]), f64_cell(&[1.0, 2.0])),
         );
-        match v {
-            MatValue::Opaque { fields, .. } => {
-                let names: Vec<&str> = fields.iter().map(|(n, _)| n.as_str()).collect();
-                assert_eq!(names, ["a", "b"]);
-                assert!(!names.contains(&"serialization"));
-            }
-            other => panic!("expected re-keyed opaque, got {}", other.kind()),
-        }
+        let MatValue::Opaque { fields, .. } = v else {
+            panic!("expected re-keyed opaque, got {}", v.kind());
+        };
+        let names: Vec<&str> = fields.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, ["a", "b"]);
+        assert!(!names.contains(&"serialization"));
     }
 
     #[test]
@@ -1564,13 +1562,11 @@ mod tests {
             String::from("containers.Map"),
             serialization(str_cell(&["a", "b"]), f64_cell(&[1.0])),
         );
-        match v {
-            MatValue::Opaque { fields, .. } => {
-                assert_eq!(fields.len(), 1);
-                assert_eq!(fields[0].0, "serialization");
-            }
-            other => panic!("expected lossless opaque, got {}", other.kind()),
-        }
+        let MatValue::Opaque { fields, .. } = v else {
+            panic!("expected lossless opaque, got {}", v.kind());
+        };
+        assert_eq!(fields.len(), 1);
+        assert_eq!(fields[0].0, "serialization");
     }
 
     #[test]
@@ -1579,13 +1575,11 @@ mod tests {
             String::from("containers.Map"),
             serialization(f64_cell(&[1.0, 1.0]), str_cell(&["x", "y"])),
         );
-        match v {
-            MatValue::Opaque { fields, .. } => {
-                assert_eq!(fields.len(), 1);
-                assert_eq!(fields[0].0, "serialization");
-            }
-            other => panic!("expected lossless opaque, got {}", other.kind()),
-        }
+        let MatValue::Opaque { fields, .. } = v else {
+            panic!("expected lossless opaque, got {}", v.kind());
+        };
+        assert_eq!(fields.len(), 1);
+        assert_eq!(fields[0].0, "serialization");
     }
 
     #[rstest]
@@ -1650,9 +1644,12 @@ mod tests {
         else {
             panic!("row times were not expanded");
         };
-        let bits = |name: &str| match &fields.iter().find(|(f, _)| f == name).unwrap().1 {
-            MatValue::Vec1D(NumVec::F64(x)) => x.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
-            other => panic!("unexpected {}", other.kind()),
+        let bits = |name: &str| {
+            let value = &fields.iter().find(|(f, _)| f == name).unwrap().1;
+            let MatValue::Vec1D(NumVec::F64(x)) = value else {
+                panic!("unexpected {}", value.kind());
+            };
+            x.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
         };
         assert_eq!(
             bits("millis_utc"),

@@ -51,10 +51,6 @@ pub fn decode_stored_attr_value(
 ) -> Result<DecodedAttrValue, FormatError> {
     let scalar = dataspace.space_type() == DataspaceType::Scalar;
 
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "datatypes outside numeric, string, and variable-length string report Unsupported"
-    )]
     Ok(DecodedAttrValue::Value(
         match numeric::effective_numeric(datatype) {
             Datatype::FixedPoint(numeric) if numeric.size().get() > 8 => {
@@ -127,7 +123,16 @@ pub fn decode_stored_attr_value(
                     (VlenStringShape::Utf8, false) => AttrValue::VarLenStringArray(strings),
                 }
             }
-            _ => return Ok(DecodedAttrValue::Unsupported),
+            Datatype::Time(_)
+            | Datatype::BitField(_)
+            | Datatype::Opaque(_)
+            | Datatype::Compound(_)
+            | Datatype::Reference(_)
+            | Datatype::Enumeration(_)
+            | Datatype::VariableLength(_)
+            | Datatype::Array(_)
+            | Datatype::Complex(_)
+            | _ => return Ok(DecodedAttrValue::Unsupported),
         },
     ))
 }

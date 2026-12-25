@@ -232,6 +232,7 @@ semicolon_inside_block = "warn"
 str_to_string = "warn"
 uninlined_format_args = "warn"
 unused_trait_names = "warn"
+wildcard_enum_match_arm = "warn"
 
 # Style-preference lints muted crate-wide, with the reason.
 # Incremental byte stream construction reads more naturally as
@@ -313,10 +314,6 @@ missing_assert_message = "allow"
 # Expressions.
 # TODO: functions over 100 lines.
 too_many_lines = "allow"
-# TODO: a variant added to a format enum is then a compile
-# error at every match. A match over a `non_exhaustive` enum of another crate
-# keeps its wildcard.
-wildcard_enum_match_arm = "allow"
 # TODO
 shadow_unrelated = "allow"
 

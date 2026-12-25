@@ -554,11 +554,14 @@ fn stage(
     }
     let settings = match *file_space_settings {
         Some(settings) => Some(settings),
-        None => file.file_space_settings().map_err(|err| match err {
-            Error::Format(err) => Error::RepackUnsupported(format!(
-                "the File Space Info of the source cannot be read: {err}"
-            )),
-            err => err,
+        None => file.file_space_settings().map_err(|err| {
+            if let Error::Format(err) = err {
+                Error::RepackUnsupported(format!(
+                    "the File Space Info of the source cannot be read: {err}"
+                ))
+            } else {
+                err
+            }
         })?,
     };
     let objects = SourceObjects::discover(&file, &drop, budget)?;
@@ -812,7 +815,9 @@ fn emit_dataset(
     // the answer both of them want for one.
     let source_chunks = match &layout {
         DataLayout::Chunked { .. } => ds.raw_chunks()?,
-        _ => Vec::new(),
+        DataLayout::Compact { .. } | DataLayout::Contiguous { .. } | DataLayout::Virtual => {
+            Vec::new()
+        }
     };
 
     // Every variable-length reference the datatype reaches, whether it *is*

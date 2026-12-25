@@ -238,7 +238,14 @@ fn contains_complex(datatype: &Datatype) -> bool {
             .iter()
             .any(|member| contains_complex(member.datatype())),
         Datatype::VariableLength(kind) => contains_complex(kind.base_type()),
-        _ => false,
+        Datatype::FixedPoint(_)
+        | Datatype::FloatingPoint(_)
+        | Datatype::Time(_)
+        | Datatype::String(_)
+        | Datatype::BitField(_)
+        | Datatype::Opaque(_)
+        | Datatype::Reference(_)
+        | _ => false,
     }
 }
 

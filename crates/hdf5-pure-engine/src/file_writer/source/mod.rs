@@ -486,7 +486,7 @@ impl Object {
         attr_collections.iter().chain(
             match kind {
                 Kind::Dataset(dataset) => dataset.storage.heap_collections(),
-                _ => None,
+                Kind::Committed(_) | Kind::Group { .. } => None,
             }
             .into_iter()
             .flatten(),
@@ -638,7 +638,7 @@ impl Object {
             {
                 dataset.compress_chunks().map(Some)
             }
-            _ => Ok(None),
+            Kind::Committed(_) | Kind::Dataset(_) | Kind::Group { .. } => Ok(None),
         }
     }
 }
@@ -969,7 +969,7 @@ impl<S: ObjectSource> Plan<S> {
                 Part::ManagerSections(index) => writer
                     .put(managers[index].section_list())
                     .map_err(SourceEmissionError::Writer)?,
-                part => {
+                Part::Attributes(_) | Part::Data(_) | Part::Header(_) | Part::Heap(..) => {
                     let (index, object, chunks) = working.as_mut().ok_or_else(inconsistent)?;
                     if chunks.is_none() && matches!(part, Part::Header(_) | Part::Data(_)) {
                         *chunks = object.chunks()?;
@@ -996,7 +996,12 @@ impl<S: ObjectSource> Plan<S> {
                             };
                             self.records[*index].emit_data(writer, dataset, chunks.as_ref())?;
                         }
-                        _ => return Err(inconsistent().into()),
+                        Part::Array(_)
+                        | Part::EmptyIndex(_)
+                        | Part::Extension
+                        | Part::Links(_)
+                        | Part::ManagerHeader(_)
+                        | Part::ManagerSections(_) => return Err(inconsistent().into()),
                     }
                 }
             }
@@ -2414,7 +2419,7 @@ mod tests {
                     .storage
                     .heap_collections()
                     .and_then(|collections| collections.first()),
-                _ => None,
+                super::Kind::Committed(_) | super::Kind::Group { .. } => None,
             },
             _ => None,
         };

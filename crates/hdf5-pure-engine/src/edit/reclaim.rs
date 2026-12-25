@@ -966,8 +966,17 @@ impl PageAllocation {
 pub(super) fn chunk_index_free_class(index: ChunkIndexLayout, provably_raw: bool) -> FreeClass {
     match index {
         ChunkIndexLayout::BTreeV2 { .. } => FreeClass::Page(PageType::Meta),
-        _ if provably_raw => FreeClass::Page(PageType::Raw),
-        _ => FreeClass::Dead,
+        ChunkIndexLayout::BTreeV1 { .. }
+        | ChunkIndexLayout::SingleChunk { .. }
+        | ChunkIndexLayout::Implicit { .. }
+        | ChunkIndexLayout::FixedArray { .. }
+        | ChunkIndexLayout::ExtensibleArray { .. } => {
+            if provably_raw {
+                FreeClass::Page(PageType::Raw)
+            } else {
+                FreeClass::Dead
+            }
+        }
     }
 }
 

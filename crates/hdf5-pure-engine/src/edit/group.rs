@@ -129,11 +129,14 @@ impl WriteEngine {
                 .map_err(group_links::storage_error)?;
             region
                 .push_message(link, MessageFlags::NONE, 0)
-                .map_err(|error| match error {
-                    FormatError::ObjectHeaderMessageTooLarge { .. } => Error::EditUnsupported(
-                        "a version 1 group's link is too large to convert in place",
-                    ),
-                    error => error.into(),
+                .map_err(|error| {
+                    if matches!(error, FormatError::ObjectHeaderMessageTooLarge { .. }) {
+                        Error::EditUnsupported(
+                            "a version 1 group's link is too large to convert in place",
+                        )
+                    } else {
+                        error.into()
+                    }
                 })?;
         }
         let links = group_links::inspect(&source, widths, &region)?;
@@ -384,7 +387,12 @@ fn dense_link_plan(
 fn dense_link_error(error: DenseLinkPlanError) -> Error {
     match error {
         DenseLinkPlanError::Format(error) => error.into(),
-        _ => Error::EditUnsupported("a group's resulting links cannot be encoded in dense storage"),
+        DenseLinkPlanError::Heap(_)
+        | DenseLinkPlanError::IndexGeometry
+        | DenseLinkPlanError::LengthOverflow
+        | DenseLinkPlanError::Link(_) => {
+            Error::EditUnsupported("a group's resulting links cannot be encoded in dense storage")
+        }
     }
 }
 

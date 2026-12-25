@@ -847,7 +847,22 @@ fn link_storage_error(error: LinkStorageError) -> FormatError {
         LinkStorageError::InvalidName(name) => {
             FormatError::InvalidLinkName(String::from_utf8_lossy(&name).into_owned())
         }
-        error => {
+        error @ (LinkStorageError::CreationOrderCounter { .. }
+        | LinkStorageError::CreationOrderCounterRange { .. }
+        | LinkStorageError::CreationOrderExhausted
+        | LinkStorageError::CreationOrderPresence
+        | LinkStorageError::DuplicateCreationOrder(_)
+        | LinkStorageError::ExternalValue
+        | LinkStorageError::ExternalVersionFlags(_)
+        | LinkStorageError::Flags(_)
+        | LinkStorageError::IndexingWithoutTracking
+        | LinkStorageError::InvalidTarget
+        | LinkStorageError::LengthOverflow
+        | LinkStorageError::NotHardLink
+        | LinkStorageError::StorageAddresses
+        | LinkStorageError::TargetLength(_)
+        | LinkStorageError::TrailingBytes
+        | LinkStorageError::UndefinedAddress) => {
             FormatError::Internal(format!("generated group link metadata is invalid: {error}"))
         }
     }

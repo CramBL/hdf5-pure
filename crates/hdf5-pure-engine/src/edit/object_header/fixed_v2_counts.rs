@@ -280,7 +280,8 @@ impl PreparedV2ObjectRevision {
                         .copied()
                         .chain(plan.reclaimed_tail()),
                 ),
-                _ => None,
+                PlannedRevisionStage::DeferredAfterContinuationSwitch { .. }
+                | PlannedRevisionStage::Ready { .. } => None,
             })
             .flatten()
     }

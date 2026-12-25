@@ -11,8 +11,7 @@
 //! **Enums** are checked semantically, by `#![deny(unreachable_patterns)]` plus a
 //! match that names every variant *and* a `_` arm. That arm is reachable only
 //! while the enum is sealed; delete the seal and the `_` becomes unreachable and
-//! this file fails to compile. Adding a variant later needs no change here — the
-//! `_` simply keeps covering it — so the guard costs nothing to carry.
+//! this file fails to compile.
 //!
 //! **Sealed enum *variants*** have no equivalent positive signal (a pattern needs
 //! `..` while the seal is present, and a redundant `..` is not linted), so their

@@ -278,12 +278,15 @@ impl ChecksumMismatchError for FormatError {
 
 impl ChecksumMismatchError for Error {
     fn is_checksum_mismatch(&self) -> bool {
-        match self {
-            Self::Format(error)
-            | Self::AttributeDecode { source: error, .. }
-            | Self::CopyScreenUnreadable { source: error, .. } => error.is_checksum_mismatch(),
-            Self::PersistedFreeSpace { source, .. } => source.is_checksum_mismatch(),
-            _ => false,
+        if let Self::Format(error)
+        | Self::AttributeDecode { source: error, .. }
+        | Self::CopyScreenUnreadable { source: error, .. } = self
+        {
+            error.is_checksum_mismatch()
+        } else if let Self::PersistedFreeSpace { source, .. } = self {
+            source.is_checksum_mismatch()
+        } else {
+            false
         }
     }
 }

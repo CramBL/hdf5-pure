@@ -235,7 +235,7 @@ impl FilterParameters {
                 Some(rate) => Self::Zfp(rate),
                 None => Self::Opaque,
             },
-            _ => Self::Opaque,
+            FilterId::Szip | FilterId::Nbit | FilterId::Custom(_) | _ => Self::Opaque,
         })
     }
 }

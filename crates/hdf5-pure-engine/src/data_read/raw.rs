@@ -79,7 +79,10 @@ pub(crate) fn read_raw_data_cached(
         RawReadStorage::Chunked { .. } => {
             chunked_read::read_chunked_data_cached(file_data, spec, widths, cache)
         }
-        _ => read_raw_data_full(file_data, spec, widths),
+        RawReadStorage::Compact { .. }
+        | RawReadStorage::Contiguous { .. }
+        | RawReadStorage::ContiguousUnallocated
+        | RawReadStorage::Virtual => read_raw_data_full(file_data, spec, widths),
     }
 }
 
@@ -123,7 +126,10 @@ pub(crate) fn read_raw_data_cached_from_source(
         RawReadStorage::Chunked { .. } => {
             chunked_read::read_chunked_data_cached_from_source(source, spec, widths, cache)
         }
-        _ => read_raw_data_full_from_source(source, spec, widths),
+        RawReadStorage::Compact { .. }
+        | RawReadStorage::Contiguous { .. }
+        | RawReadStorage::ContiguousUnallocated
+        | RawReadStorage::Virtual => read_raw_data_full_from_source(source, spec, widths),
     }
 }
 

@@ -79,11 +79,8 @@ impl TryFrom<&Datatype> for NumericDecodePlan {
     /// [`FormatError::UnsupportedFloatingPointLayout`] if a floating-point layout is neither
     /// IEEE 754 binary32 nor binary64, or [`FormatError::TypeMismatch`] for any other datatype.
     fn try_from(datatype: &Datatype) -> Result<Self, Self::Error> {
-        #[expect(
-            clippy::wildcard_enum_match_arm,
-            reason = "Only fixed-point and floating-point datatypes have numeric decode plans"
-        )]
-        match effective_numeric(datatype) {
+        let element_datatype = effective_numeric(datatype);
+        match element_datatype {
             Datatype::FixedPoint(numeric) => Self::fixed_point(*numeric),
             Datatype::FloatingPoint(numeric) => {
                 let element_size = NumericElementSize::new(numeric.size())?;
@@ -104,9 +101,19 @@ impl TryFrom<&Datatype> for NumericDecodePlan {
                     encoding,
                 })
             }
-            other => Err(FormatError::TypeMismatch {
+            Datatype::Time(_)
+            | Datatype::String(_)
+            | Datatype::BitField(_)
+            | Datatype::Opaque(_)
+            | Datatype::Compound(_)
+            | Datatype::Reference(_)
+            | Datatype::Enumeration(_)
+            | Datatype::VariableLength(_)
+            | Datatype::Array(_)
+            | Datatype::Complex(_)
+            | _ => Err(FormatError::TypeMismatch {
                 expected: "numeric",
-                actual: datatype_class_name(other),
+                actual: datatype_class_name(element_datatype),
             }),
         }
     }

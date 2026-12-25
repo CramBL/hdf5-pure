@@ -1382,12 +1382,13 @@ mod tests {
             .reserve_in_physical_sector(ByteLength::new(31), AllocationClass::Metadata)
             .unwrap();
         assert_eq!(reused, RelativeAddress::new(992));
-        let in_memory: Vec<_> = match &allocation.mode {
-            AllocationMode::Classic {
-                space: Some(space), ..
-            } => space.reusable_sections().collect(),
-            _ => panic!("expected indexed flat space"),
+        let AllocationMode::Classic {
+            space: Some(space), ..
+        } = &allocation.mode
+        else {
+            panic!("expected indexed flat space");
         };
+        let in_memory: Vec<_> = space.reusable_sections().collect();
         assert!(in_memory.windows(2).all(|w| w[0].end() < w[1].start()));
         let (_, manager) = allocation.finish_persisted().unwrap();
         let manager = manager.unwrap();

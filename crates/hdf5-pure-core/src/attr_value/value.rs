@@ -489,10 +489,6 @@ impl AttrValue {
     /// Widths go through `i128` for the same reason as
     /// [`single_int`](AttrValue::single_int), converting each element once.
     fn int_elements<T: TryFrom<i128>>(&self) -> Option<Vec<T>> {
-        #[expect(
-            clippy::wildcard_enum_match_arm,
-            reason = "non-array variants delegate to single_int, which matches all variants explicitly"
-        )]
         match self {
             Self::I8Array(v) => many_ints(v),
             Self::I16Array(v) => many_ints(v),
@@ -502,9 +498,31 @@ impl AttrValue {
             Self::U16Array(v) => many_ints(v),
             Self::U32Array(v) => many_ints(v),
             Self::U64Array(v) => many_ints(v),
-            // Non-array variants hold at most one integer, and `single_int`
-            // returns `None` for non-integer variants.
-            _ => Some(vec![self.single_int()?]),
+            Self::I8(_)
+            | Self::I16(_)
+            | Self::I32(_)
+            | Self::I64(_)
+            | Self::U8(_)
+            | Self::U16(_)
+            | Self::U32(_)
+            | Self::U64(_) => Some(vec![self.single_int()?]),
+            Self::F32(_)
+            | Self::F32Array(_)
+            | Self::F64(_)
+            | Self::F64Array(_)
+            | Self::String(_)
+            | Self::StringSized { .. }
+            | Self::StringArray(_)
+            | Self::StringArraySized { .. }
+            | Self::AsciiString(_)
+            | Self::AsciiStringSized { .. }
+            | Self::AsciiStringArray(_)
+            | Self::AsciiStringArraySized { .. }
+            | Self::VarLenAsciiCharArray(_)
+            | Self::VarLenString(_)
+            | Self::VarLenStringArray(_)
+            | Self::VarLenAsciiString(_)
+            | Self::VarLenAsciiStringArray(_) => None,
         }
     }
 

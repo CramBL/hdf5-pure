@@ -312,7 +312,9 @@ impl ZlibEncoder {
             match status {
                 TDEFLStatus::Done => break,
                 TDEFLStatus::Okay if consumed > 0 => {}
-                _ => return Err(filter_error("deflate compression error")),
+                TDEFLStatus::BadParam | TDEFLStatus::PutBufFailed | TDEFLStatus::Okay => {
+                    return Err(filter_error("deflate compression error"));
+                }
             }
         }
         if !remaining.is_empty() {

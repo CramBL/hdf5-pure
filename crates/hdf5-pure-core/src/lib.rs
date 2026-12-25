@@ -17,8 +17,7 @@
     clippy::indexing_slicing,
     clippy::missing_errors_doc,
     clippy::missing_panics_doc,
-    clippy::unwrap_in_result,
-    clippy::wildcard_enum_match_arm
+    clippy::unwrap_in_result
 )]
 extern crate alloc;
 

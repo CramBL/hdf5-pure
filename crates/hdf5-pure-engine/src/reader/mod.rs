@@ -1222,9 +1222,10 @@ impl FileInner {
     /// first to report a read-only or sealed file, runs the closure with no lock
     /// held, and takes the lock only to record the result (issue #200).
     fn check_staged_writable(&self) -> Result<(), Error> {
-        match &self.backend {
-            Backend::Edit(_) => self.check_mutable(true),
-            _ => Err(Error::ReadOnly),
+        if matches!(self.backend, Backend::Edit(_)) {
+            self.check_mutable(true)
+        } else {
+            Err(Error::ReadOnly)
         }
     }
 
@@ -2094,10 +2095,10 @@ impl File {
     /// A `commit` that returns an error clears the staged edits, so this returns `false`
     /// afterwards, as it does after [`discard_staged_edits`](Self::discard_staged_edits).
     pub fn has_staged_edits(&self) -> bool {
-        match &self.inner.backend {
-            Backend::Edit(m) => m.read_with(WriteEngine::has_staged_edits),
-            _ => false,
-        }
+        let Backend::Edit(m) = &self.inner.backend else {
+            return false;
+        };
+        m.read_with(WriteEngine::has_staged_edits)
     }
 
     /// Returns a snapshot of this writable session's logical size and reusable free bytes.
@@ -2143,10 +2144,10 @@ impl File {
     /// # Ok::<(), hdf5_pure_engine::Error>(())
     /// ```
     pub fn reusable_space_stats(&self) -> Result<ReusableSpaceStats, Error> {
-        match &self.inner.backend {
-            Backend::Edit(engine) => Ok(engine.read_with(WriteEngine::reusable_space_stats)?),
-            _ => Err(Error::ReadOnly),
-        }
+        let Backend::Edit(engine) = &self.inner.backend else {
+            return Err(Error::ReadOnly);
+        };
+        Ok(engine.read_with(WriteEngine::reusable_space_stats)?)
     }
 
     /// Issues pending writes and synchronizes file content and metadata to durable storage.
@@ -2837,10 +2838,10 @@ impl File {
     /// # Ok::<(), hdf5_pure_engine::Error>(())
     /// ```
     pub fn reusable_free_sections(&self) -> Result<FreeSections<PhysicalAddress>, Error> {
-        match &self.inner.backend {
-            Backend::Edit(engine) => Ok(engine.read_with(WriteEngine::reusable_free_sections)?),
-            _ => Err(Error::ReadOnly),
-        }
+        let Backend::Edit(engine) = &self.inner.backend else {
+            return Err(Error::ReadOnly);
+        };
+        engine.read_with(WriteEngine::reusable_free_sections)
     }
 
     /// Returns the physical byte length of the backing store.
@@ -2926,10 +2927,10 @@ impl File {
     /// Returns the editing session's object change count, or 0 for a file without one.
     #[cfg(feature = "std")]
     pub(crate) fn object_changes(&self) -> u64 {
-        match &self.inner.backend {
-            Backend::Edit(engine) => engine.read_with(WriteEngine::object_changes),
-            _ => 0,
-        }
+        let Backend::Edit(engine) = &self.inner.backend else {
+            return 0;
+        };
+        engine.read_with(WriteEngine::object_changes)
     }
 
     /// Returns the effective base used to interpret stored metadata addresses in this image.
@@ -5485,10 +5486,10 @@ impl Dataset {
     /// a strict subset of the ordinary ones. `false` for a read-only file, which
     /// has no session to ask.
     pub(crate) fn session_is_swmr(&self) -> bool {
-        match &self.file.backend {
-            Backend::Edit(m) => m.read_with(WriteEngine::is_swmr),
-            _ => false,
-        }
+        let Backend::Edit(m) = &self.file.backend else {
+            return false;
+        };
+        m.read_with(WriteEngine::is_swmr)
     }
 
     /// Immediate in-place append of an already-gathered builder, used by
@@ -6238,7 +6239,9 @@ impl Dataset {
         }
         match self.data_layout()? {
             DataLayout::Chunked { index, .. } => Ok(Some(ChunkIndex::from_layout(index))),
-            _ => Ok(None),
+            DataLayout::Compact { .. } | DataLayout::Contiguous { .. } | DataLayout::Virtual => {
+                Ok(None)
+            }
         }
     }
 
@@ -7942,7 +7945,21 @@ fn repack_link_error(error: LinkStorageError) -> Error {
         | LinkStorageError::IndexingWithoutTracking => Error::RepackUnsupported(
             "a group's link creation-order policy cannot be reproduced".into(),
         ),
-        _ => Error::RepackUnsupported(
+        LinkStorageError::CreationOrderCounter { .. }
+        | LinkStorageError::CreationOrderExhausted
+        | LinkStorageError::CreationOrderPresence
+        | LinkStorageError::DuplicateCreationOrder(_)
+        | LinkStorageError::DuplicateName(_)
+        | LinkStorageError::ExternalValue
+        | LinkStorageError::ExternalVersionFlags(_)
+        | LinkStorageError::Flags(_)
+        | LinkStorageError::InvalidTarget
+        | LinkStorageError::LengthOverflow
+        | LinkStorageError::NotHardLink
+        | LinkStorageError::StorageAddresses
+        | LinkStorageError::TargetLength(_)
+        | LinkStorageError::TrailingBytes
+        | LinkStorageError::UndefinedAddress => Error::RepackUnsupported(
             "a group's links or link-info metadata cannot be reproduced".into(),
         ),
     }

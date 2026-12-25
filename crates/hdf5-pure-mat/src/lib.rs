@@ -46,11 +46,7 @@
 )]
 #![cfg_attr(
     not(test),
-    warn(
-        clippy::cast_possible_truncation,
-        clippy::unwrap_in_result,
-        clippy::wildcard_enum_match_arm
-    )
+    warn(clippy::cast_possible_truncation, clippy::unwrap_in_result)
 )]
 
 extern crate alloc;
