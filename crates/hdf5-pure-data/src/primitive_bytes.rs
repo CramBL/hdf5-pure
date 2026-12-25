@@ -61,15 +61,16 @@ pub trait PrimitiveBytes: Copy + sealed::Sealed {
         let count = src.len() / size_of::<Self>();
         let len = dst.len();
         dst.reserve(count);
-        // SAFETY: Sealing restricts `Self` to padding-free numeric primitives for which every bit
-        // pattern is valid. The whole-element check and `reserve` provide `count` aligned slots after
-        // the existing elements, and the disjoint source initializes those slots before `set_len`.
+        // SAFETY: `reserve` provides `src.len()` writable bytes disjoint from `src`.
         unsafe {
             ptr::copy_nonoverlapping(
                 src.as_ptr(),
                 dst.spare_capacity_mut().as_mut_ptr().cast::<u8>(),
                 src.len(),
             );
+        }
+        // SAFETY: The copy filled `count` elements of the reserved capacity with valid values.
+        unsafe {
             dst.set_len(len + count);
         }
         Ok(())

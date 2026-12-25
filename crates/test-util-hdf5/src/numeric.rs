@@ -94,16 +94,17 @@ pub fn write_stored(path: &Path, datatype: &Datatype, bytes: &[u8], count: usize
         .create("values")
         .unwrap();
     let status = libhdf5::sync::sync(|| {
-        // SAFETY: The lock and live handles cover the calls, and the checked numeric type has
-        // no pointer fields. `bytes` holds `count` complete elements, matching the dataset extent.
+        // SAFETY: The lock serializes access, and `datatype` owns a live datatype.
+        let class = unsafe { h5t::H5Tget_class(datatype.id()) };
+        assert!(
+            matches!(
+                class,
+                H5T_class_t::H5T_INTEGER | H5T_class_t::H5T_FLOAT | H5T_class_t::H5T_ENUM
+            ),
+            "fixture datatype must be fixed-point, floating-point, or enumeration"
+        );
+        // SAFETY: `bytes` holds the `count` elements of the extent, whose type has no pointers.
         unsafe {
-            assert!(
-                matches!(
-                    h5t::H5Tget_class(datatype.id()),
-                    H5T_class_t::H5T_INTEGER | H5T_class_t::H5T_FLOAT | H5T_class_t::H5T_ENUM
-                ),
-                "fixture datatype must be fixed-point, floating-point, or enumeration"
-            );
             h5d::H5Dwrite(
                 dataset.id(),
                 datatype.id(),
@@ -283,25 +284,30 @@ pub fn padded_compound(datatype: &Datatype, padding: [bool; 3]) -> Datatype {
         for field in compound.fields {
             let member = Datatype::from_descriptor(&field.ty).unwrap();
             let name = CString::new(field.name).unwrap();
-            // SAFETY: The lock and live handles cover the calls. Numeric fields admit zero
-            // and one padding, and the descriptor supplies each member's offset and name.
-            unsafe {
-                assert_eq!(
+            assert_eq!(
+                // SAFETY: The lock serializes access, and `member` owns a live datatype.
+                unsafe {
                     h5t::H5Tset_pad(
                         member.id(),
                         bit_padding(padding[0]),
-                        bit_padding(padding[1])
-                    ),
-                    0
-                );
-                if h5t::H5Tget_class(member.id()) == H5T_class_t::H5T_FLOAT {
-                    assert_eq!(h5t::H5Tset_inpad(member.id(), bit_padding(padding[2])), 0);
-                }
+                        bit_padding(padding[1]),
+                    )
+                },
+                0
+            );
+            // SAFETY: The lock serializes access, and `member` owns a live datatype.
+            if unsafe { h5t::H5Tget_class(member.id()) } == H5T_class_t::H5T_FLOAT {
                 assert_eq!(
-                    h5t::H5Tinsert(datatype.id(), name.as_ptr(), field.offset, member.id()),
+                    // SAFETY: The lock serializes access, and `member` owns a live datatype.
+                    unsafe { h5t::H5Tset_inpad(member.id(), bit_padding(padding[2])) },
                     0
                 );
             }
+            assert_eq!(
+                // SAFETY: Both datatypes are live, and the name is null-terminated.
+                unsafe { h5t::H5Tinsert(datatype.id(), name.as_ptr(), field.offset, member.id()) },
+                0
+            );
         }
         datatype
     })
@@ -379,15 +385,15 @@ pub fn write_variable_length_strings(dataset: &libhdf5::Dataset, values: &[&CStr
     let space = dataset.space().unwrap();
     let pointers: Vec<_> = values.iter().map(|value| value.as_ptr()).collect();
     libhdf5::sync::sync(|| {
-        // SAFETY: The lock serializes access and the handles remain live throughout the calls.
-        let count = unsafe {
-            assert_eq!(h5t::H5Tis_variable_str(datatype.id()), 1);
-            assert_eq!(
-                h5t::H5Tget_size(datatype.id()),
-                size_of::<*const core::ffi::c_char>()
-            );
-            h5s::H5Sget_simple_extent_npoints(space.id())
-        };
+        // SAFETY: The lock serializes access, and `datatype` owns a live datatype.
+        assert_eq!(unsafe { h5t::H5Tis_variable_str(datatype.id()) }, 1);
+        assert_eq!(
+            // SAFETY: The lock serializes access, and `datatype` owns a live datatype.
+            unsafe { h5t::H5Tget_size(datatype.id()) },
+            size_of::<*const core::ffi::c_char>()
+        );
+        // SAFETY: The lock serializes access, and `space` owns a live dataspace.
+        let count = unsafe { h5s::H5Sget_simple_extent_npoints(space.id()) };
         assert_eq!(usize::try_from(count).unwrap(), values.len());
         assert_eq!(
             // SAFETY: The checked VL-string datatype has a pointer-sized memory representation.

@@ -42,27 +42,28 @@ fn preserves_c_padding_through_nested_types(
         })
     });
     libhdf5::sync::sync(|| {
-        // SAFETY: The lock and live transient datatype cover the setters. The padding values
-        // and byte order are defined for the numeric parent reached through its VL wrappers.
-        unsafe {
-            assert_eq!(
+        assert_eq!(
+            // SAFETY: The lock is held, and `datatype` is a live handle.
+            unsafe {
                 h5t::H5Tset_pad(
                     datatype.id(),
                     numeric::bit_padding(low),
-                    numeric::bit_padding(high)
-                ),
-                0
-            );
+                    numeric::bit_padding(high),
+                )
+            },
+            0
+        );
+        assert_eq!(
+            // SAFETY: The lock is held, and `datatype` is a live handle.
+            unsafe { h5t::H5Tset_order(datatype.id(), numeric::byte_order(big_endian)) },
+            0
+        );
+        if matches!(class, NumericClass::FloatingPoint) {
             assert_eq!(
-                h5t::H5Tset_order(datatype.id(), numeric::byte_order(big_endian)),
+                // SAFETY: The lock is held, and `datatype` is a live handle.
+                unsafe { h5t::H5Tset_inpad(datatype.id(), numeric::bit_padding(internal)) },
                 0
             );
-            if matches!(class, NumericClass::FloatingPoint) {
-                assert_eq!(
-                    h5t::H5Tset_inpad(datatype.id(), numeric::bit_padding(internal)),
-                    0
-                );
-            }
         }
     });
     {

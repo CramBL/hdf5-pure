@@ -266,18 +266,21 @@ impl Leaf {
             let datatype = owned(id);
             match self {
                 Self::String => {
-                    // SAFETY: The copied datatype is live and mutable. All properties are valid.
-                    unsafe {
-                        assert_eq!(h5t::H5Tset_size(datatype.id(), 7), 0);
-                        assert_eq!(
-                            h5t::H5Tset_cset(datatype.id(), H5T_cset_t::H5T_CSET_UTF8),
-                            0
-                        );
-                        assert_eq!(
-                            h5t::H5Tset_strpad(datatype.id(), H5T_str_t::H5T_STR_SPACEPAD),
-                            0
-                        );
-                    }
+                    assert_eq!(
+                        // SAFETY: The lock is held, and `datatype` is a live handle.
+                        unsafe { h5t::H5Tset_size(datatype.id(), 7) },
+                        0
+                    );
+                    assert_eq!(
+                        // SAFETY: The lock is held, and `datatype` is a live handle.
+                        unsafe { h5t::H5Tset_cset(datatype.id(), H5T_cset_t::H5T_CSET_UTF8) },
+                        0
+                    );
+                    assert_eq!(
+                        // SAFETY: The lock is held, and `datatype` is a live handle.
+                        unsafe { h5t::H5Tset_strpad(datatype.id(), H5T_str_t::H5T_STR_SPACEPAD) },
+                        0
+                    );
                 }
                 Self::Opaque(tag) => {
                     let tag = CString::new(tag.bytes()).unwrap();

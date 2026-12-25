@@ -21,11 +21,11 @@ pub fn create(file: &libhdf5::File, name: &CStr, value: &[u8]) {
         ..H5L_class_t::default()
     };
     libhdf5::sync::sync(|| {
-        // SAFETY: The library lock serializes the calls, the file identifier stays open, and
-        // the class, null-terminated name and value buffer remain readable during each call.
-        unsafe {
-            assert!(h5l::H5Lregister(&class) >= 0);
-            assert!(
+        // SAFETY: The lock serializes access, and `class` is initialized for its declared version.
+        assert!(unsafe { h5l::H5Lregister(&class) } >= 0);
+        assert!(
+            // SAFETY: The file is open, `name` is null-terminated, and `value.len()` bounds `value`.
+            unsafe {
                 h5l::H5Lcreate_ud(
                     file.id(),
                     name.as_ptr(),
@@ -34,10 +34,11 @@ pub fn create(file: &libhdf5::File, name: &CStr, value: &[u8]) {
                     value.len(),
                     H5P_DEFAULT,
                     H5P_DEFAULT,
-                ) >= 0
-            );
-            assert!(h5l::H5Lunregister(H5L_type_t::H5L_TYPE_MAX) >= 0);
-        }
+                )
+            } >= 0
+        );
+        // SAFETY: The lock serializes access, and every argument is a plain value.
+        assert!(unsafe { h5l::H5Lunregister(H5L_type_t::H5L_TYPE_MAX) } >= 0);
     });
 }
 

@@ -266,11 +266,9 @@ fn native_complex_preserves_native_dataset_and_attribute_values(
             .create("values")
             .unwrap();
         libhdf5::sync::sync(|| {
-            // SAFETY: Live handles and the library lock cover both calls. The memory datatype and
-            // each object's element count describe the four f64 components in `VALUES`, with no
-            // pointer fields.
-            unsafe {
-                assert_eq!(
+            assert_eq!(
+                // SAFETY: Both handles are live, and `VALUES` holds every element.
+                unsafe {
                     h5d::H5Dwrite(
                         dataset.id(),
                         memory.id(),
@@ -278,14 +276,15 @@ fn native_complex_preserves_native_dataset_and_attribute_values(
                         H5S_ALL,
                         H5P_DEFAULT,
                         VALUES.as_ptr().cast(),
-                    ),
-                    0,
-                );
-                assert_eq!(
-                    h5a::H5Awrite(attribute.id(), memory.id(), VALUES.as_ptr().cast()),
-                    0
-                );
-            }
+                    )
+                },
+                0
+            );
+            assert_eq!(
+                // SAFETY: Both handles are live, and `VALUES` holds every element.
+                unsafe { h5a::H5Awrite(attribute.id(), memory.id(), VALUES.as_ptr().cast()) },
+                0
+            );
         });
         drop(attribute);
         drop(dataset);
@@ -628,15 +627,16 @@ impl FixedShape {
                     // SAFETY: The lock serializes access, and each member fits the new compound.
                     let id = unsafe { h5t::H5Tcreate(H5T_class_t::H5T_COMPOUND, 2 * base.size()) };
                     let datatype = owned_type(id);
-                    // SAFETY: The handles remain live, both names are NUL-terminated, and the
-                    // members occupy two disjoint, complete floating-point slots.
-                    unsafe {
-                        assert_eq!(h5t::H5Tinsert(id, c"real".as_ptr(), 0, base.id()), 0);
-                        assert_eq!(
-                            h5t::H5Tinsert(id, c"imag".as_ptr(), base.size(), base.id()),
-                            0
-                        );
-                    }
+                    assert_eq!(
+                        // SAFETY: Both datatypes are live, and the name is null-terminated.
+                        unsafe { h5t::H5Tinsert(id, c"real".as_ptr(), 0, base.id()) },
+                        0
+                    );
+                    assert_eq!(
+                        // SAFETY: Both datatypes are live, and the name is null-terminated.
+                        unsafe { h5t::H5Tinsert(id, c"imag".as_ptr(), base.size(), base.id()) },
+                        0
+                    );
                     datatype
                 })
             }
@@ -691,25 +691,25 @@ fn observe_fixed(
         size_of_val(&attr)
     );
     libhdf5::sync::sync(|| {
-        // SAFETY: The handles and lock cover both calls. Each output holds the four f64
-        // components described by the memory datatype and the complete object extent.
-        unsafe {
-            assert_eq!(
+        assert_eq!(
+            // SAFETY: Both handles are live, and `data` has the checked size of the extent.
+            unsafe {
                 h5d::H5Dread(
                     dataset.id(),
                     memory.id(),
                     H5S_ALL,
                     H5S_ALL,
                     H5P_DEFAULT,
-                    data.as_mut_ptr().cast()
-                ),
-                0
-            );
-            assert_eq!(
-                h5a::H5Aread(attribute.id(), memory.id(), attr.as_mut_ptr().cast()),
-                0
-            );
-        }
+                    data.as_mut_ptr().cast(),
+                )
+            },
+            0
+        );
+        assert_eq!(
+            // SAFETY: Both handles are live, and `attr` has the checked size of the extent.
+            unsafe { h5a::H5Aread(attribute.id(), memory.id(), attr.as_mut_ptr().cast()) },
+            0
+        );
     });
     assert_eq!(data, expected_data);
     assert_eq!(attr, expected_attribute);

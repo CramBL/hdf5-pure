@@ -604,13 +604,17 @@ impl FloatSpec {
 
     fn to_c_datatype(&self) -> CDatatype {
         libhdf5::sync::sync(|| {
-            // SAFETY: The library lock covers these HDF5 datatype creation and setter calls on the
-            // newly copied transient datatype identifier.
-            let tid = unsafe {
-                let tid = h5t::H5Tcopy(*globals::H5T_IEEE_F32LE);
-                assert!(tid >= 0);
-                assert_eq!(h5t::H5Tset_order(tid, H5T_order_t::H5T_ORDER_LE), 0);
-                assert_eq!(
+            // SAFETY: The lock serializes access, and the predefined datatype is live.
+            let tid = unsafe { h5t::H5Tcopy(*globals::H5T_IEEE_F32LE) };
+            assert!(tid >= 0);
+            assert_eq!(
+                // SAFETY: The lock serializes access, and `tid` is a live transient datatype.
+                unsafe { h5t::H5Tset_order(tid, H5T_order_t::H5T_ORDER_LE) },
+                0
+            );
+            assert_eq!(
+                // SAFETY: The lock serializes access, and `tid` is a live transient datatype.
+                unsafe {
                     h5t::H5Tset_fields(
                         tid,
                         usize::from(self.sign_location),
@@ -618,18 +622,30 @@ impl FloatSpec {
                         usize::from(self.exponent_size),
                         usize::from(self.mantissa_location),
                         usize::from(self.mantissa_size),
-                    ),
-                    0
-                );
-                assert_eq!(h5t::H5Tset_ebias(tid, self.exponent_bias as usize), 0);
-                assert_eq!(h5t::H5Tset_norm(tid, H5T_norm_t::H5T_NORM_IMPLIED), 0);
-                assert_eq!(
-                    h5t::H5Tset_precision(tid, usize::from(self.bit_precision)),
-                    0
-                );
-                assert_eq!(h5t::H5Tset_size(tid, self.size as usize), 0);
-                tid
-            };
+                    )
+                },
+                0
+            );
+            assert_eq!(
+                // SAFETY: The lock serializes access, and `tid` is a live transient datatype.
+                unsafe { h5t::H5Tset_ebias(tid, self.exponent_bias as usize) },
+                0
+            );
+            assert_eq!(
+                // SAFETY: The lock serializes access, and `tid` is a live transient datatype.
+                unsafe { h5t::H5Tset_norm(tid, H5T_norm_t::H5T_NORM_IMPLIED) },
+                0
+            );
+            assert_eq!(
+                // SAFETY: The lock serializes access, and `tid` is a live transient datatype.
+                unsafe { h5t::H5Tset_precision(tid, usize::from(self.bit_precision)) },
+                0
+            );
+            assert_eq!(
+                // SAFETY: The lock serializes access, and `tid` is a live transient datatype.
+                unsafe { h5t::H5Tset_size(tid, self.size as usize) },
+                0
+            );
             // SAFETY: `tid` is a newly created transient datatype identifier owned by this call.
             unsafe { libhdf5::from_id::<CDatatype>(tid) }.unwrap()
         })
@@ -639,13 +655,11 @@ impl FloatSpec {
 fn create_c_opaque(size: usize, tag: &str) -> CDatatype {
     let tag = CString::new(tag).unwrap();
     libhdf5::sync::sync(|| {
-        // SAFETY: The library lock covers creating and tagging a transient opaque datatype.
-        let tid = unsafe {
-            let tid = h5t::H5Tcreate(H5T_class_t::H5T_OPAQUE, size);
-            assert!(tid >= 0);
-            assert_eq!(h5t::H5Tset_tag(tid, tag.as_ptr()), 0);
-            tid
-        };
+        // SAFETY: The lock serializes access, and every argument is a plain value.
+        let tid = unsafe { h5t::H5Tcreate(H5T_class_t::H5T_OPAQUE, size) };
+        assert!(tid >= 0);
+        // SAFETY: `tid` is a live opaque datatype, and `tag` is null-terminated.
+        assert_eq!(unsafe { h5t::H5Tset_tag(tid, tag.as_ptr()) }, 0);
         // SAFETY: `tid` is a newly created transient datatype identifier owned by this call.
         unsafe { libhdf5::from_id::<CDatatype>(tid) }.unwrap()
     })
@@ -655,21 +669,19 @@ fn create_c_compound_i32_u32() -> CDatatype {
     let a = CString::new("a").unwrap();
     let b = CString::new("b").unwrap();
     libhdf5::sync::sync(|| {
-        // SAFETY: The library lock covers creating a transient compound datatype and inserting
-        // two fixed-size integer members within its 8-byte extent.
-        let tid = unsafe {
-            let tid = h5t::H5Tcreate(H5T_class_t::H5T_COMPOUND, 8);
-            assert!(tid >= 0);
-            assert_eq!(
-                h5t::H5Tinsert(tid, a.as_ptr(), 0, *globals::H5T_STD_I32LE),
-                0
-            );
-            assert_eq!(
-                h5t::H5Tinsert(tid, b.as_ptr(), 4, *globals::H5T_STD_U32LE),
-                0
-            );
-            tid
-        };
+        // SAFETY: The lock serializes access, and every argument is a plain value.
+        let tid = unsafe { h5t::H5Tcreate(H5T_class_t::H5T_COMPOUND, 8) };
+        assert!(tid >= 0);
+        assert_eq!(
+            // SAFETY: Both datatypes are live, and the name is null-terminated.
+            unsafe { h5t::H5Tinsert(tid, a.as_ptr(), 0, *globals::H5T_STD_I32LE) },
+            0
+        );
+        assert_eq!(
+            // SAFETY: Both datatypes are live, and the name is null-terminated.
+            unsafe { h5t::H5Tinsert(tid, b.as_ptr(), 4, *globals::H5T_STD_U32LE) },
+            0
+        );
         // SAFETY: `tid` is a newly created transient datatype identifier owned by this call.
         unsafe { libhdf5::from_id::<CDatatype>(tid) }.unwrap()
     })
@@ -679,25 +691,34 @@ fn write_raw_c_attr(loc_id: hid_t, name: &str, dtype: &CDatatype, raw_bytes: &[u
     let cname = CString::new(name).unwrap();
     let dtype_id = dtype.id();
     libhdf5::sync::sync(|| {
-        // SAFETY: The library lock covers creating a scalar dataspace, creating the attribute on
-        // the live location handle, writing `raw_bytes` whose length matches the fixed-size
-        // datatype, and closing both temporary handles.
-        unsafe {
-            assert_eq!(h5t::H5Tget_size(dtype_id), raw_bytes.len());
-            let sid = h5s::H5Screate(h5s::H5S_class_t::H5S_SCALAR);
-            assert!(sid >= 0);
-            let aid = h5a::H5Acreate2(
+        assert_eq!(
+            // SAFETY: The lock serializes access, and `dtype` owns a live datatype.
+            unsafe { h5t::H5Tget_size(dtype_id) },
+            raw_bytes.len()
+        );
+        // SAFETY: The lock serializes access, and every argument is a plain value.
+        let sid = unsafe { h5s::H5Screate(h5s::H5S_class_t::H5S_SCALAR) };
+        assert!(sid >= 0);
+        // SAFETY: Every handle is live, and the name is null-terminated.
+        let aid = unsafe {
+            h5a::H5Acreate2(
                 loc_id,
                 cname.as_ptr(),
                 dtype_id,
                 sid,
                 H5P_DEFAULT,
                 H5P_DEFAULT,
-            );
-            assert!(aid >= 0);
-            assert_eq!(h5a::H5Awrite(aid, dtype_id, raw_bytes.as_ptr().cast()), 0);
-            assert_eq!(h5a::H5Aclose(aid), 0);
-            assert_eq!(h5s::H5Sclose(sid), 0);
-        }
+            )
+        };
+        assert!(aid >= 0);
+        assert_eq!(
+            // SAFETY: Both handles are live, and `raw_bytes` holds one element.
+            unsafe { h5a::H5Awrite(aid, dtype_id, raw_bytes.as_ptr().cast()) },
+            0
+        );
+        // SAFETY: This function owns `aid` and does not use it again.
+        assert_eq!(unsafe { h5a::H5Aclose(aid) }, 0);
+        // SAFETY: This function owns `sid` and does not use it again.
+        assert_eq!(unsafe { h5s::H5Sclose(sid) }, 0);
     });
 }

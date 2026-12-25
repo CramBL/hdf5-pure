@@ -286,18 +286,16 @@ impl Shape {
                 // SAFETY: The library lock covers creating a five-byte compound datatype.
                 let datatype = owned_type(unsafe { h5t::H5Tcreate(H5T_class_t::H5T_COMPOUND, 5) });
                 let next = native_opaque(b"NEXT", 1);
-                // SAFETY: Live handles and terminated names cover the calls. Both complete fields
-                // occupy disjoint ranges within the five-byte compound.
-                unsafe {
-                    assert_eq!(
-                        h5t::H5Tinsert(datatype.id(), c"blob".as_ptr(), 0, base.id()),
-                        0
-                    );
-                    assert_eq!(
-                        h5t::H5Tinsert(datatype.id(), c"next".as_ptr(), 4, next.id()),
-                        0
-                    );
-                }
+                assert_eq!(
+                    // SAFETY: Both datatypes are live, and the name is null-terminated.
+                    unsafe { h5t::H5Tinsert(datatype.id(), c"blob".as_ptr(), 0, base.id()) },
+                    0
+                );
+                assert_eq!(
+                    // SAFETY: Both datatypes are live, and the name is null-terminated.
+                    unsafe { h5t::H5Tinsert(datatype.id(), c"next".as_ptr(), 4, next.id()) },
+                    0
+                );
                 datatype
             }
             Self::Opaque => base,
@@ -336,11 +334,16 @@ impl Shape {
                 assert_eq!(next.size(), 1);
                 assert_eq!(native_tag(&blob), tag);
                 assert_eq!(native_tag(&next), b"NEXT");
-                // SAFETY: Both member indexes exist in the live compound datatype.
-                unsafe {
-                    assert_eq!(h5t::H5Tget_member_offset(datatype.id(), 0), 0);
-                    assert_eq!(h5t::H5Tget_member_offset(datatype.id(), 1), 4);
-                }
+                assert_eq!(
+                    // SAFETY: The first member exists in the live compound datatype.
+                    unsafe { h5t::H5Tget_member_offset(datatype.id(), 0) },
+                    0
+                );
+                assert_eq!(
+                    // SAFETY: The second member exists in the live compound datatype.
+                    unsafe { h5t::H5Tget_member_offset(datatype.id(), 1) },
+                    4
+                );
             }),
         }
     }
