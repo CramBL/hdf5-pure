@@ -1890,8 +1890,7 @@ fn read_region_and_read_rows_read_scalar_null_and_rank_32_and_reject_rank_33() {
 
     let rank32 = file.dataset("rank32").unwrap();
     let ranges_32: [Range<u64>; 32] = core::array::from_fn(|dimension| match dimension {
-        0 => 1..2,
-        31 => 1..2,
+        0 | 31 => 1..2,
         _ => 0..1,
     });
     assert_eq!(rank32.read_region::<i32>(ranges_32).unwrap(), [40]);

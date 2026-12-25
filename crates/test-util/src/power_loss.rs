@@ -140,12 +140,6 @@ impl PowerLossTrace {
                     });
                     has_new_ops = true;
                 }
-                IoEvent::Write {
-                    operation: None, ..
-                }
-                | IoEvent::Resize {
-                    operation: None, ..
-                } => {}
                 IoEvent::Synchronize {
                     kind,
                     outcome: IoOutcome::Succeeded,
@@ -188,7 +182,13 @@ impl PowerLossTrace {
                         }
                     }
                 },
-                IoEvent::Synchronize {
+                IoEvent::Write {
+                    operation: None, ..
+                }
+                | IoEvent::Resize {
+                    operation: None, ..
+                }
+                | IoEvent::Synchronize {
                     outcome: IoOutcome::Failed(_),
                     ..
                 } => {}

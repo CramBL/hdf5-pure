@@ -959,7 +959,6 @@ impl<K: Ord, V> SessionCache<K, V> {
 
     fn remove(&mut self, key: &K) -> Option<V> {
         match self {
-            Self::Empty => None,
             Self::Many(map) => map.remove(key),
             Self::One(existing_key, _) if existing_key == key => {
                 let Self::One(_, value) = mem::replace(self, Self::Empty) else {
@@ -967,7 +966,7 @@ impl<K: Ord, V> SessionCache<K, V> {
                 };
                 Some(value)
             }
-            Self::One(_, _) => None,
+            Self::Empty | Self::One(_, _) => None,
         }
     }
 
@@ -981,10 +980,9 @@ impl<K: Ord, V> SessionCache<K, V> {
 
     fn get(&self, key: &K) -> Option<&V> {
         match self {
-            Self::Empty => None,
             Self::Many(map) => map.get(key),
             Self::One(existing, value) if existing == key => Some(value),
-            Self::One(_, _) => None,
+            Self::Empty | Self::One(_, _) => None,
         }
     }
 

@@ -36,8 +36,7 @@ fn local_heap_header_decodes_independent_widths_and_reserved_bytes(
     let (wire_widths, format_widths) = widths(offsets, lengths);
     let data_segment_size: usize = match lengths {
         LengthWidth::Two => 0x1234,
-        LengthWidth::Four => 0x0012_3456,
-        LengthWidth::Eight => 0x0012_3456,
+        LengthWidth::Four | LengthWidth::Eight => 0x0012_3456,
     };
     let free_list_head: u64 = match lengths {
         LengthWidth::Two => 0x0567,

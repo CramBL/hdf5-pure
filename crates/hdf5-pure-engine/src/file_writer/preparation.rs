@@ -1023,8 +1023,9 @@ impl DsData<'_> {
     /// Returns the combined payload and array byte length.
     pub(super) fn len(&self) -> u64 {
         match self {
-            DsData::Encoded { len, .. } | DsData::Streamed { len, .. } => *len,
-            DsData::InMemory { len } => *len,
+            DsData::Encoded { len, .. }
+            | DsData::InMemory { len }
+            | DsData::Streamed { len, .. } => *len,
             DsData::Produced { total_bytes, .. } => *total_bytes,
         }
     }

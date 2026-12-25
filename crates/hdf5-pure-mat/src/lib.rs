@@ -42,8 +42,7 @@
     clippy::allow_attributes,
     clippy::allow_attributes_without_reason,
     clippy::cast_possible_wrap,
-    clippy::cast_sign_loss,
-    clippy::match_same_arms
+    clippy::cast_sign_loss
 )]
 #![cfg_attr(
     not(test),

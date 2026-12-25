@@ -51,7 +51,7 @@ fn sealed_enums_still_require_a_wildcard_arm() {
             | LibVer::V112
             | LibVer::V114
             | LibVer::V200 => {}
-            _ => {}
+            _ => panic!("unlisted variant"),
         }
     }
 
@@ -69,21 +69,21 @@ fn sealed_enums_still_require_a_wildcard_arm() {
             | Datatype::VariableLength(_)
             | Datatype::Array(..)
             | Datatype::Complex(_) => {}
-            _ => {}
+            _ => panic!("unlisted variant"),
         }
     }
 
     fn sync_policy(p: SyncPolicy) {
         match p {
             SyncPolicy::Always | SyncPolicy::OnClose => {}
-            _ => {}
+            _ => panic!("unlisted variant"),
         }
     }
 
     fn reference_kind(r: &ReferenceKind) {
         match r {
             ReferenceKind::Object | ReferenceKind::DatasetRegion => {}
-            _ => {}
+            _ => panic!("unlisted variant"),
         }
     }
 
@@ -101,7 +101,7 @@ fn sealed_enums_still_require_a_wildcard_arm() {
             | AttrValue::AsciiString(_)
             | AttrValue::AsciiStringArray(_)
             | AttrValue::VarLenAsciiCharArray(_) => {}
-            _ => {}
+            _ => panic!("unlisted variant"),
         }
     }
 
@@ -128,14 +128,14 @@ fn sealed_enums_still_require_a_wildcard_arm() {
             | DType::VariableLengthString
             | DType::ObjectReference
             | DType::Other(_) => {}
-            _ => {}
+            _ => panic!("unlisted variant"),
         }
     }
 
     fn object(o: &Object) {
         match o {
             Object::Group(_) | Object::Dataset(_) => {}
-            _ => {}
+            _ => panic!("unlisted variant"),
         }
     }
 
@@ -146,7 +146,7 @@ fn sealed_enums_still_require_a_wildcard_arm() {
             | FreeSpaceManagerRole::PageSmallMetadata
             | FreeSpaceManagerRole::PageSmallRawData
             | FreeSpaceManagerRole::Unknown => {}
-            _ => {}
+            _ => panic!("unlisted variant"),
         }
     }
 
@@ -174,7 +174,7 @@ fn sealed_verify_result_still_requires_a_wildcard_arm() {
     fn verify(v: &VerifyResult) {
         match v {
             VerifyResult::Ok | VerifyResult::Mismatch { .. } | VerifyResult::NoHash => {}
-            _ => {}
+            _ => panic!("unlisted variant"),
         }
     }
     verify(&VerifyResult::Ok);
