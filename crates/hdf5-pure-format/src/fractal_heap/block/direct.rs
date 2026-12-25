@@ -5,7 +5,7 @@ use crate::address::RelativeAddress;
 use crate::bytes;
 use crate::checksum;
 use crate::codec::{DecodeFrame, Sealed};
-use crate::convert::{self, Narrow};
+use crate::convert::{self, Narrow as _};
 use crate::error::FormatError;
 use crate::filter_pipeline::FilterPipeline;
 use crate::fractal_heap::FractalHeapFiltering;

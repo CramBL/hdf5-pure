@@ -3,15 +3,15 @@
 use alloc::collections::BTreeSet;
 use core::num::NonZeroU16;
 
-use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion};
+use hdf5_pure_core::__private::{BaseAddressExt as _, FileRange, FileRegion};
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_engine::File;
 use hdf5_pure_format::__private::{
-    AccessMode, BTreeV1Node, DecodePrefix, FormatWidths, LocalHeapDataSegment, LocalHeapLocator,
-    SymbolTableMessage, SymbolTableNode, SymbolTableNodeLocator,
+    AccessMode, BTreeV1Node, DecodePrefix as _, FormatWidths, LocalHeapDataSegment,
+    LocalHeapLocator, SymbolTableMessage, SymbolTableNode, SymbolTableNodeLocator,
 };
 
 /// A complete file image and format parameters for symbol-table group fixtures.

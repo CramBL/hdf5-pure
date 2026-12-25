@@ -7,7 +7,7 @@ use super::secondary_block::ExtensibleArraySuperBlockRef;
 use crate::address::RelativeAddress;
 use crate::checksum;
 use crate::codec::{DecodeFrame, Sealed};
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 
 /// The position and the layout of an Extensible Array index block, from

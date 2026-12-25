@@ -8,7 +8,7 @@ use hdf5_pure_core::{
     PhysicalAddress, RelativeAddress, SuperblockVersion,
 };
 use hdf5_pure_format::__private::{
-    DecodeFrame, Encode, FormatWidths, LinkInfoMessage, LinkMessageView, MessageFlags,
+    DecodeFrame as _, Encode as _, FormatWidths, LinkInfoMessage, LinkMessageView, MessageFlags,
     OBJECT_HEADER_V1_REFERENCE_COUNT_OFFSET, ObjectHeaderContinuation,
     ObjectHeaderV1ContinuationChunk, ObjectHeaderV1ContinuedChunkZero, ObjectHeaderV1RootBlock,
     write,
@@ -39,7 +39,7 @@ use crate::error::{Error, FormatError};
 use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
 use crate::source::{BytesSource, MetadataCacheConfig};
-use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt as _};
 use crate::{ContiguousStorage, File, FileBuilder, Layout, LibVer, SyncPolicy};
 
 const WIDTHS: FormatWidths = FormatWidths::EIGHT;

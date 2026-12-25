@@ -10,7 +10,7 @@ use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::FreeSection;
 use hdf5_pure_format::__private::HeaderTailSectorPlan;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_format::__private::SectionInfoCounts;
 use hdf5_pure_format::__private::write;
 use hdf5_pure_io::__private::Reservation;

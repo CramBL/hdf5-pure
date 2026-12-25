@@ -3,7 +3,7 @@ use hdf5_pure_core::{
     BaseAddress, FormatError, LengthWidth, OffsetWidth, PhysicalAddress, RelativeAddress,
 };
 use hdf5_pure_format::__private::{
-    DecodeFrame, DecodePrefix, FormatWidths, LocalHeapHeader, LocalHeapLocator,
+    DecodeFrame as _, DecodePrefix as _, FormatWidths, LocalHeapHeader, LocalHeapLocator,
 };
 use rstest::rstest;
 use test_util::local_heap::{self, Segment};

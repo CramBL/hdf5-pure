@@ -10,8 +10,8 @@ use test_util::widths::Widths;
 use super::super::{ObjectHeaderContinuationChunk, ObjectHeaderContinuedChunkZero};
 use super::support::{self, TRACKED, TRACKED_FLAGS};
 use crate::address::RelativeAddress;
-use crate::codec::Encode;
-use crate::convert::Narrow;
+use crate::codec::Encode as _;
+use crate::convert::Narrow as _;
 use crate::error::{FormatError, OBJECT_HEADER_MESSAGE_MAX};
 use crate::message_type::MessageType;
 use crate::object_header::v2::{

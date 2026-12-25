@@ -1,7 +1,7 @@
 #![cfg(feature = "libhdf5")]
 
 use hdf5_pure::{
-    Datatype, DatatypeByteOrder, Error, File, FloatingPointLayout, FormatError, H5Element,
+    Datatype, DatatypeByteOrder, Error, File, FloatingPointLayout, FormatError, H5Element as _,
     MantissaNormalization,
 };
 use hdf5_pure::{EnumTypeBuilder, FileBuilder, LibVer};

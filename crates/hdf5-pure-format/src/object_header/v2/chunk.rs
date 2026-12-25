@@ -17,7 +17,7 @@ use hdf5_pure_core::__private::FileRegion;
 use crate::bytes::ByteCursor;
 use crate::checksum::{self, JenkinsLookup3};
 use crate::codec::{DecodeFrame, DecodePrefix, Parsed, Sealed};
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::object_header::OHDR_SIGNATURE;
 use crate::object_header::v2::MessageRecordLayout;

@@ -2,7 +2,7 @@ use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::{AddressRange, FormatError, RelativeAddress};
-use hdf5_pure_format::__private::{BTreeV1Node, FormatWidths, Narrow};
+use hdf5_pure_format::__private::{BTreeV1Node, FormatWidths, Narrow as _};
 
 use super::visit::{AdmittedV1Node, V1InternalNode, V1NodeLevel, V1TreeVisitState};
 use crate::view::PhysicalBytes;

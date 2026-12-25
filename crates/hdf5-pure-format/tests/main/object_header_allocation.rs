@@ -1,7 +1,7 @@
 use hdf5_pure_core::{AddressRange, FormatError, RelativeAddress};
 use hdf5_pure_format::__private::{
-    self, AttributePhaseChange, DecodeFrame, DecodePrefix, Encode, FormatWidths, MessageFlags,
-    MessageRecordEntry, MessageRecordLayout, ObjectHeaderAllocation,
+    self, AttributePhaseChange, DecodeFrame as _, DecodePrefix as _, Encode as _, FormatWidths,
+    MessageFlags, MessageRecordEntry, MessageRecordLayout, ObjectHeaderAllocation,
     ObjectHeaderAllocationGeometry, ObjectHeaderChunkFrame, ObjectHeaderPrefix,
     ObjectHeaderRootChunk, ObjectTimes, ParsedObjectHeaderPrefix,
 };

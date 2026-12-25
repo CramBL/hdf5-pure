@@ -8,12 +8,12 @@ use super::creation::{
 };
 use super::geometry::{ExtensibleArrayGeometry, Layout};
 use super::statistics::ExtensibleArrayStats;
-use crate::address::{BaseAddress, BaseAddressExt, RelativeAddress};
+use crate::address::{BaseAddress, BaseAddressExt as _, RelativeAddress};
 use crate::bytes;
 use crate::checksum;
 use crate::chunk_record::{ArrayClient, ChunkElementEncoding, InvalidElementEncoding};
 use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::width::FormatWidths;
 

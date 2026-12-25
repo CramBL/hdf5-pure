@@ -20,7 +20,7 @@ use crate::Error;
 use crate::chunked_write::{ChunkMeta, ChunkProvider};
 use crate::layout_info::{ContiguousStorage, Layout};
 use crate::test_data as convert;
-use crate::type_builders::{DatasetBlock, DatasetBuilderExt, DatasetDataProducer};
+use crate::type_builders::{DatasetBlock, DatasetBuilderExt as _, DatasetDataProducer};
 
 type Calls = Arc<Mutex<Vec<usize>>>;
 

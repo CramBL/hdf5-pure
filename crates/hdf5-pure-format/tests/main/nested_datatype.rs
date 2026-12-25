@@ -15,7 +15,7 @@ use hdf5_pure_core::ReferenceKind;
 use hdf5_pure_core::ReferenceType;
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::read;
-use hdf5_pure_format::__private::{DecodePrefix, Encode};
+use hdf5_pure_format::__private::{DecodePrefix as _, Encode as _};
 use rstest::rstest;
 use test_util::dataspace;
 use test_util::datatype;

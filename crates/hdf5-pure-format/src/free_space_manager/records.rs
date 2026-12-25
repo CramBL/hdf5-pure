@@ -4,8 +4,8 @@ use core::num::NonZeroU64;
 
 use crate::address::RelativeAddress;
 use crate::bytes;
-use crate::codec::DecodeFrame;
-use crate::convert::Narrow;
+use crate::codec::DecodeFrame as _;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::width::FormatWidths;
 

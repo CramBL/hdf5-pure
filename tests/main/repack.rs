@@ -23,7 +23,7 @@ use hdf5_pure::{
     AttrValue, Datatype, DatatypeByteOrder, FileBuilder, FileSpaceStrategy, LibVer, MaxExtent,
     OpaqueType, RepackOptions, ScaleOffset,
 };
-use hdf5_pure_core::__private::BaseAddressExt;
+use hdf5_pure_core::__private::BaseAddressExt as _;
 use rstest::rstest;
 use test_util::bytes;
 use test_util::file_space_info;

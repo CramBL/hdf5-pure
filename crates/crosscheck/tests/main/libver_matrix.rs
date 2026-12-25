@@ -27,7 +27,7 @@ use hdf5_pure::{
 use hdf5_pure_mat::{Complex64, Options};
 use libhdf5::file::LibraryVersion;
 use libhdf5::types::{FixedAscii, VarLenArray};
-use libhdf5::{H5Type, ObjectReference, ObjectReference1, ReferencedObject};
+use libhdf5::{H5Type, ObjectReference as _, ObjectReference1, ReferencedObject};
 #[cfg(not(feature = "__libhdf5-1.10"))]
 use libhdf5::{MajorErrorCode, MinorErrorCode};
 use rstest::rstest;

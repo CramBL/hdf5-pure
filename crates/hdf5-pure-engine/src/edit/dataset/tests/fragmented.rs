@@ -26,7 +26,7 @@ use crate::edit::test_util as edit_test_util;
 use crate::error::{Error, FormatError};
 use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
-use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt as _};
 
 #[rstest]
 #[case::fixed(None, 1_024)]

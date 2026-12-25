@@ -8,7 +8,7 @@ use test_util::widths::Widths;
 use super::support;
 use crate::address::RelativeAddress;
 use crate::checksum;
-use crate::codec::DecodeFrame;
+use crate::codec::DecodeFrame as _;
 use crate::error::FormatError;
 use crate::filter_pipeline::{FilterDescription, FilterPipeline, VERSION_TWO};
 use crate::fractal_heap::block::{DIRECT_SIGNATURE, FractalHeapBlockLayout};

@@ -13,7 +13,7 @@ use super::layout::{
 use crate::address::{DecodedRelativeAddress, RelativeAddress};
 use crate::bytes::{self, SliceWriter, UnexpectedEof};
 use crate::codec::{Encode, Sealed};
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::{FormatError, OBJECT_HEADER_MESSAGE_MAX};
 use crate::extensible_array::ExtensibleArrayCreationParameters;
 use crate::message_type::MessageType;

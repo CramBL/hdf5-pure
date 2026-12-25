@@ -1,7 +1,7 @@
 use alloc::vec::Vec;
 
 use crate::address::RelativeAddress;
-use crate::codec::Encode;
+use crate::codec::Encode as _;
 use crate::error::FormatError;
 use crate::free_space_manager::FreeSection;
 use crate::width::FormatWidths;

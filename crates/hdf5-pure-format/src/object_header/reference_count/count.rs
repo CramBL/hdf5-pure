@@ -3,7 +3,7 @@ use hdf5_pure_core::__private::FileRegion;
 
 use crate::bytes::{ByteCursor, UnexpectedEof};
 use crate::codec::{DecodePrefix, Encode, Parsed, Sealed};
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::message_flags::MessageFlags;
 use crate::object_header::MessageRecord;

@@ -3,7 +3,7 @@
 use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
-use alloc::string::ToString;
+use alloc::string::ToString as _;
 use alloc::vec::Vec;
 use core::ops::Range;
 
@@ -19,11 +19,11 @@ use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::MessageFlags;
 use hdf5_pure_format::__private::MessageRecordLayout;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_format::__private::OBJECT_HEADER_V1_MESSAGE_BODY_MAX;
 use hdf5_pure_format::__private::write::{self, HeaderMessage, HeaderMessageV1};
-use hdf5_pure_format::__private::{AttributeContext, BorrowedBody, DecodePrefix};
-use hdf5_pure_format::__private::{DenseAttrBlockKind, DenseAttrFixup, DenseAttrPlan, Encode};
+use hdf5_pure_format::__private::{AttributeContext, BorrowedBody, DecodePrefix as _};
+use hdf5_pure_format::__private::{DenseAttrBlockKind, DenseAttrFixup, DenseAttrPlan, Encode as _};
 use hdf5_pure_metadata::__private::attribute;
 use hdf5_pure_metadata::__private::attribute::StoredAttribute;
 use hdf5_pure_metadata::__private::shared_message::SourceResolver;

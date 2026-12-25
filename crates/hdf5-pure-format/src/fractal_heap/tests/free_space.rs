@@ -3,7 +3,7 @@ use test_util::fractal_heap;
 use test_util::widths::Widths;
 
 use crate::checksum;
-use crate::codec::DecodeFrame;
+use crate::codec::DecodeFrame as _;
 use crate::free_space_manager::FreeSpaceManagerHeader;
 use crate::free_space_manager::FreeSpaceManagerHeaderRef;
 use crate::width::FormatWidths;

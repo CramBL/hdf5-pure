@@ -6,7 +6,7 @@ use core::slice;
 
 use crate::address::RelativeAddress;
 use crate::bytes;
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::free_space_manager::file_header::FILE_FSM_CLIENT_ID;
 use crate::free_space_manager::file_section::FILE_FSM_NUM_CLASSES;

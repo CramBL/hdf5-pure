@@ -4,7 +4,7 @@ use core::num::NonZeroU16;
 use super::collection;
 use super::error::GlobalHeapCollectionError;
 use super::write;
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::width::LengthWidth;
 

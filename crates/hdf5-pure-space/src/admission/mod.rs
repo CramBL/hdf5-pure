@@ -194,7 +194,7 @@ mod tests {
     use hdf5_pure_core::RelativeAddress;
     use rstest::rstest;
 
-    use super::{Release, ReturnedExtents, TrackedSpace};
+    use super::{Release, ReturnedExtents, TrackedSpace as _};
     use crate::extent::Extent;
     use crate::list::FreeList;
     use crate::list::FreeListError;

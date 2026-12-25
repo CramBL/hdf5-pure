@@ -5,7 +5,7 @@ use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 use core::num::NonZeroU16;
 
-use hdf5_pure_core::__private::{BaseAddressExt, FileRange, ReadAt, ResidentReadAt};
+use hdf5_pure_core::__private::{BaseAddressExt as _, FileRange, ReadAt, ResidentReadAt};
 use hdf5_pure_core::{BaseAddress, FormatError, MessageType, RelativeAddress};
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::AccessMode;
@@ -15,8 +15,8 @@ use hdf5_pure_format::__private::BTreeV2Layout;
 use hdf5_pure_format::__private::BTreeV2LinkNameIndex;
 use hdf5_pure_format::__private::BTreeV2Node;
 use hdf5_pure_format::__private::BorrowedBody;
-use hdf5_pure_format::__private::DecodeFrame;
-use hdf5_pure_format::__private::DecodePrefix;
+use hdf5_pure_format::__private::DecodeFrame as _;
+use hdf5_pure_format::__private::DecodePrefix as _;
 use hdf5_pure_format::__private::FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED;
 use hdf5_pure_format::__private::FilterPipeline;
 use hdf5_pure_format::__private::FormatWidths;
@@ -31,7 +31,7 @@ use hdf5_pure_format::__private::LinkMessageView;
 use hdf5_pure_format::__private::LinkProjectionError;
 use hdf5_pure_format::__private::LinkStorageError;
 use hdf5_pure_format::__private::LinkWireError;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
 use hdf5_pure_format::__private::OwnedLink;
@@ -507,7 +507,7 @@ mod tests {
 
     use hdf5_pure_core::{CharacterSet, OffsetWidth};
     use hdf5_pure_format::__private::DenseLinkPlan;
-    use hdf5_pure_format::__private::Encode;
+    use hdf5_pure_format::__private::Encode as _;
     use hdf5_pure_format::__private::LinkCreationOrderIndex;
     use hdf5_pure_format::__private::LinkInfoMessage;
     use hdf5_pure_format::__private::OwnedLink;

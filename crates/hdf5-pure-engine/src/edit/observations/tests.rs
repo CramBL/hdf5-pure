@@ -19,7 +19,7 @@ use crate::edit::block::{BlockRequest, EncodingDependency};
 use crate::edit::test_util as edit_test_util;
 use crate::free_space_manager::ManagerProjection;
 use crate::image::WriteBuffering;
-use crate::source::Source;
+use crate::source::Source as _;
 
 mod large_page;
 mod widths;

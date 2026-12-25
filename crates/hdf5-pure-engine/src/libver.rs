@@ -246,7 +246,7 @@ fn contains_complex(datatype: &Datatype) -> bool {
 mod tests {
     use hdf5_pure_core::FormatError;
 
-    use super::{LibVer, LibVerExt};
+    use super::{LibVer, LibVerExt as _};
 
     #[rstest::rstest]
     #[case::unbounded(None, LibVer::V110)]

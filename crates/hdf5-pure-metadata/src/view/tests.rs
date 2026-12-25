@@ -2,7 +2,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::Cell;
 
-use hdf5_pure_core::__private::{FileRange, MetadataBytesExt, ReadAt};
+use hdf5_pure_core::__private::{FileRange, MetadataBytesExt as _, ReadAt};
 use hdf5_pure_core::{AddressRange, BaseAddress, FormatError, PhysicalAddress, RelativeAddress};
 use hdf5_pure_format::__private::FormatWidths;
 use rstest::rstest;

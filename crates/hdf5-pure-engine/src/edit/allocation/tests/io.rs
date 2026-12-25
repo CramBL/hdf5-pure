@@ -12,7 +12,7 @@ use rstest::rstest;
 use crate::FileBuilder;
 use crate::FileLocking;
 use crate::SyncPolicy;
-use crate::chunk_index_inplace::Store;
+use crate::chunk_index_inplace::Store as _;
 use crate::edit::WriteEngine;
 use crate::error::{Error, FormatError};
 use crate::image::{

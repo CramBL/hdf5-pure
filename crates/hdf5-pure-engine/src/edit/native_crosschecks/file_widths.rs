@@ -1,5 +1,5 @@
 use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_core::__private::SuperblockExt;
+use hdf5_pure_core::__private::SuperblockExt as _;
 use hdf5_pure_core::EofAddress;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::MessageType;
@@ -7,7 +7,7 @@ use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::AttributeCreationOrderIndex;
 use hdf5_pure_format::__private::AttributeInfoMessage;
-use hdf5_pure_format::__private::Encode;
+use hdf5_pure_format::__private::Encode as _;
 use hdf5_pure_format::__private::LinkMessage;
 use hdf5_pure_format::__private::LinkTarget;
 use hdf5_pure_metadata::__private::AddressMap;

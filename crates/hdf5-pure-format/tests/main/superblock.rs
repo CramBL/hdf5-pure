@@ -1,5 +1,5 @@
 use hdf5_pure_core::__private::{
-    FileRange, FileRegion, SuperblockExt, SuperblockFields, SuperblockStatus,
+    FileRange, FileRegion, SuperblockExt as _, SuperblockFields, SuperblockStatus,
 };
 use hdf5_pure_core::{
     BaseAddress, EofAddress, LengthWidth, OffsetWidth, PhysicalAddress, RelativeAddress,
@@ -7,8 +7,8 @@ use hdf5_pure_core::{
 };
 use hdf5_pure_format::__private::write;
 use hdf5_pure_format::__private::{
-    DecodeFrame, DecodePrefix, Encode, FormatWidths, HDF5_SIGNATURE, ModernSuperblockLayout,
-    SuperblockCandidate, SuperblockCandidateRead, SuperblockLocator,
+    DecodeFrame as _, DecodePrefix as _, Encode as _, FormatWidths, HDF5_SIGNATURE,
+    ModernSuperblockLayout, SuperblockCandidate, SuperblockCandidateRead, SuperblockLocator,
 };
 use hdf5_pure_format::FormatError;
 use rstest::rstest;

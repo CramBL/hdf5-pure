@@ -5,7 +5,7 @@ use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_core::__private::PHYSICAL_SECTOR_SIZE;
 use hdf5_pure_core::{BaseAddress, FileSpacePageSize, FormatError, RelativeAddress};
 
-use crate::admission::TrackedSpace;
+use crate::admission::TrackedSpace as _;
 use crate::allocation::AllocationClass;
 use crate::extent::Extent;
 use crate::list::FreeList;

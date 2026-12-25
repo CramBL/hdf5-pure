@@ -1,4 +1,4 @@
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::width::LengthWidth;
 

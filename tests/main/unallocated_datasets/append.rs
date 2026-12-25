@@ -7,7 +7,7 @@ use hdf5_pure::FileBuilder;
 use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::FileSpaceStrategy;
 use hdf5_pure::FormatError;
-use hdf5_pure::H5Element;
+use hdf5_pure::H5Element as _;
 use hdf5_pure::MaxExtent;
 use hdf5_pure::MessageType;
 use hdf5_pure::ScaleOffset;

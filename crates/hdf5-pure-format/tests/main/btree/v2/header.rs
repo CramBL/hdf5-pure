@@ -4,7 +4,7 @@ use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, RelativeAddress};
 use hdf5_pure_core::{MetadataBytes, PhysicalAddress};
 use hdf5_pure_format::__private::{
-    self as format, BTreeV2Header, DecodeFrame, DecodePrefix, FormatWidths,
+    self as format, BTreeV2Header, DecodeFrame as _, DecodePrefix as _, FormatWidths,
 };
 use rstest::rstest;
 use test_util::btree::v2 as btree_v2;

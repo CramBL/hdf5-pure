@@ -1,10 +1,11 @@
 use hdf5_pure_core::__private::{FileRange, FileRegion};
 use hdf5_pure_core::{FormatError, PhysicalAddress, RelativeAddress};
 use hdf5_pure_format::__private::{
-    DecodeFrame, Encode, FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED, FormatWidths, FractalHeapBlock,
-    FractalHeapBlockLayout, FractalHeapChecksumPolicy, FractalHeapDirectBlockView,
-    FractalHeapGeometry, FractalHeapHeader, FractalHeapIndirectBlockView, LengthWidth,
-    ManagedHeapBlockEncoding, ManagedHeapPlan, OffsetWidth, UnexpectedEof,
+    DecodeFrame as _, Encode, FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED, FormatWidths,
+    FractalHeapBlock, FractalHeapBlockLayout, FractalHeapChecksumPolicy,
+    FractalHeapDirectBlockView, FractalHeapGeometry, FractalHeapHeader,
+    FractalHeapIndirectBlockView, LengthWidth, ManagedHeapBlockEncoding, ManagedHeapPlan,
+    OffsetWidth, UnexpectedEof,
 };
 use rstest::rstest;
 use test_util::checksum as independent_checksum;

@@ -3,13 +3,13 @@ use alloc::vec::Vec;
 use core::num::NonZeroU64;
 use core::ops::Range;
 
-use hdf5_pure_core::__private::{DataspaceExt, ElementSize};
+use hdf5_pure_core::__private::{DataspaceExt as _, ElementSize};
 use hdf5_pure_core::Dataspace;
 
 use crate::bytes::{ByteCursor, UnexpectedEof};
-use crate::codec::{DecodeFrame, DecodePrefix};
-use crate::convert::Narrow;
-use crate::dataspace::{DataspaceFormatExt, DataspaceRecord, StoredDataspace};
+use crate::codec::{DecodeFrame as _, DecodePrefix as _};
+use crate::convert::Narrow as _;
+use crate::dataspace::{DataspaceFormatExt as _, DataspaceRecord, StoredDataspace};
 use crate::datatype::{self, CharacterSet, Datatype};
 use crate::error::FormatError;
 use crate::message_type::MessageType;

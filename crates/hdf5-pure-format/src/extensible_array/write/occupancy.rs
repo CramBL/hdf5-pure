@@ -1,5 +1,5 @@
 use crate::chunk_record::{ChunkElementEncoding, IndexSlots};
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::extensible_array::geometry::{DataBlock, Layout, SuperBlock};
 use crate::extensible_array::{ExtensibleArrayCreationParameters, ExtensibleArrayStats};

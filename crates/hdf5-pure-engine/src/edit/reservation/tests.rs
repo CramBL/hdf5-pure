@@ -34,7 +34,7 @@ use crate::error::{Error, FormatError};
 use crate::image::WriteBuffering;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::source::MetadataCacheConfig;
-use crate::source::Source;
+use crate::source::Source as _;
 
 mod emission;
 mod preferred;

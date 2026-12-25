@@ -24,7 +24,7 @@
 use std::error::Error as StdError;
 use std::fs::File as FsFile;
 use std::hint;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{Read as _, Seek as _, SeekFrom};
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::time::Instant;

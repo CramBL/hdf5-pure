@@ -2,7 +2,7 @@ use alloc::format;
 use alloc::vec::Vec;
 
 #[cfg(test)]
-use hdf5_pure_core::__private::BaseAddressExt;
+use hdf5_pure_core::__private::BaseAddressExt as _;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::ReadAt;
 #[cfg(test)]
@@ -15,7 +15,7 @@ use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::FreeSection;
 use hdf5_pure_format::__private::FreeSpaceManagerHeader;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 
 use crate::view::PhysicalView;
 

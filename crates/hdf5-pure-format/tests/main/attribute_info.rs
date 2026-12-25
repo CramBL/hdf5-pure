@@ -3,7 +3,7 @@ use hdf5_pure_core::{
 };
 use hdf5_pure_format::__private::{
     AttributeCreationOrderIndex, AttributeInfoMessage, AttributeInfoOutputTooSmall, BodyOrigin,
-    BorrowedBody, DecodeFrame, DecodePrefix, Encode, ObjectHeaderVersion,
+    BorrowedBody, DecodeFrame as _, DecodePrefix as _, Encode as _, ObjectHeaderVersion,
 };
 use hdf5_pure_format::MessageType;
 use rstest::rstest;

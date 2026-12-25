@@ -3,7 +3,7 @@ use alloc::vec::Vec;
 use core::cell::RefCell;
 use core::num::NonZeroU64;
 
-use hdf5_pure_core::__private::{NonEmptyRange, ReadAt};
+use hdf5_pure_core::__private::{NonEmptyRange, ReadAt as _};
 use hdf5_pure_core::{MetadataBytes, PhysicalAddress};
 use hdf5_pure_format::__private::{
     self, FormatWidths, FractalHeapFiltering, FractalHeapHeader, FractalHeapLayout,
@@ -13,7 +13,7 @@ use test_util::fractal_heap;
 use test_util::free_space;
 
 use crate::address::{AddressMap, BaseAddress, RelativeAddress};
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::fractal_heap_storage::{self, FractalHeapAllocation};
 use crate::source::{self, MetadataCacheConfig, MetadataCachingSource, Source};

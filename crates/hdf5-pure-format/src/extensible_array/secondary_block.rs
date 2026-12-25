@@ -9,7 +9,7 @@ use super::geometry::SuperBlock;
 use super::page::PageBitmap;
 use crate::checksum;
 use crate::codec::{DecodeFrame, Sealed};
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 
 /// The position and the layout of an Extensible Array super block, from

@@ -4,7 +4,7 @@ use alloc::format;
 use alloc::sync::Arc;
 
 use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_core::__private::SuperblockExt;
+use hdf5_pure_core::__private::SuperblockExt as _;
 use hdf5_pure_core::EofAddress;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::SuperblockVersion;
@@ -17,7 +17,7 @@ use super::commit::{PublicationPurpose, PublicationState};
 use super::{SyncPolicy, TailPlacement, WriteEngine};
 use crate::error::{Error, FormatError};
 use crate::free_sections::PersistedManagerSet;
-use crate::source::Source;
+use crate::source::Source as _;
 use crate::source::SourceReader;
 
 /// The allocation publication state of one editing session.

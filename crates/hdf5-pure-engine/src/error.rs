@@ -4,7 +4,7 @@ use alloc::boxed::Box;
 #[cfg(feature = "fs")]
 use alloc::format;
 use alloc::string::String;
-use alloc::string::ToString;
+use alloc::string::ToString as _;
 use alloc::vec::Vec;
 use core::error::Error as CoreError;
 use core::fmt;
@@ -745,7 +745,7 @@ pub enum HeapCompactionState {
 mod tests {
     use alloc::boxed::Box;
     use alloc::format;
-    use alloc::string::ToString;
+    use alloc::string::ToString as _;
     use core::error::Error as CoreError;
     #[cfg(feature = "std")]
     use std::io::{Error as IoError, ErrorKind};

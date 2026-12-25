@@ -7,7 +7,7 @@ use core::panic::AssertUnwindSafe;
 
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::OffsetWidth;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_io::__private::ByteWriter;
 use hdf5_pure_io::__private::EmissionError;
 

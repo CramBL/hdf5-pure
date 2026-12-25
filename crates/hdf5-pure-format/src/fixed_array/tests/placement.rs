@@ -10,7 +10,7 @@ use super::super::FixedArrayDataBlock;
 use super::super::FixedArrayHeaderLocator;
 use super::super::FixedArrayPlan;
 use crate::address::BaseAddress;
-use crate::address::BaseAddressExt;
+use crate::address::BaseAddressExt as _;
 use crate::address::RelativeAddress;
 use crate::chunk_record::ChunkRecord;
 use crate::chunk_record::IndexSlots;

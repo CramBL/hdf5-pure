@@ -5,7 +5,7 @@ use std::fs;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_core::__private::SuperblockExt;
+use hdf5_pure_core::__private::SuperblockExt as _;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::EofAddress;
@@ -16,7 +16,7 @@ use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::DatatypeLocation;
-use hdf5_pure_format::__private::Encode;
+use hdf5_pure_format::__private::Encode as _;
 use hdf5_pure_metadata::__private::AddressMap;
 use hdf5_pure_metadata::__private::ObjectId;
 use hdf5_pure_metadata::__private::superblock;
@@ -39,8 +39,8 @@ use crate::file_writer;
 use crate::object_path::{LinkNameBuf, ObjectPathBuf};
 use crate::reader::File;
 use crate::source::MetadataCacheConfig;
-use crate::source::OriginalSource;
-use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
+use crate::source::OriginalSource as _;
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt as _};
 use crate::writer::FileBuilder;
 use crate::{ContiguousStorage, FileLocking, Layout, SyncPolicy};
 

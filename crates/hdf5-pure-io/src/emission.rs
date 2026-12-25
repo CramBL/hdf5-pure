@@ -3,7 +3,7 @@
 use alloc::format;
 use core::convert::Infallible;
 
-use hdf5_pure_core::__private::BaseAddressExt;
+use hdf5_pure_core::__private::BaseAddressExt as _;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::BaseAddress;

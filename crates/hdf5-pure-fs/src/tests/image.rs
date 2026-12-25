@@ -3,7 +3,7 @@ use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{Error as IoError, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 
-use hdf5_pure_core::{FormatError, MetadataCacheConfig, Source};
+use hdf5_pure_core::{FormatError, MetadataCacheConfig, Source as _};
 use hdf5_pure_io::__private::{
     BufferedStorage, BufferedWrites, FileImage, StorageError, WriteBuffering,
 };

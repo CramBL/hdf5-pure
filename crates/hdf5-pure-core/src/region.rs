@@ -1,10 +1,10 @@
 //! Physical file ranges and borrowed bytes associated with them.
 
-use crate::address::{BaseAddress, BaseAddressExt, PhysicalAddress, RelativeAddress};
-use crate::address_range::{AddressRange, AddressRangeExt};
+use crate::address::{BaseAddress, BaseAddressExt as _, PhysicalAddress, RelativeAddress};
+use crate::address_range::{AddressRange, AddressRangeExt as _};
 use crate::error::FormatError;
 use crate::metadata_bytes::MetadataBytes;
-use crate::metadata_bytes::MetadataBytesExt;
+use crate::metadata_bytes::MetadataBytesExt as _;
 
 /// Borrowed bytes associated with a physical file range.
 ///

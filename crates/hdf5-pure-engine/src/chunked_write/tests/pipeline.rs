@@ -19,11 +19,11 @@ use super::super::ChunkOptions;
 use super::super::FilterKind;
 use super::super::FilterSpec;
 use super::super::PartialEdgeFiltering;
-use super::super::PartialEdgeFilteringExt;
+use super::super::PartialEdgeFilteringExt as _;
 use super::support;
 use crate::error::FormatError;
 use crate::scaleoffset::FillAvailability;
-use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt as _};
 
 #[test]
 fn chunk_writer_reports_the_filter_count_and_limit() {

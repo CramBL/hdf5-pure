@@ -2,7 +2,7 @@
 
 use core::error::Error as StdError;
 use std::env;
-use std::io::{self, Write};
+use std::io::{self, Write as _};
 
 use libhdf5::file::LibraryVersion;
 

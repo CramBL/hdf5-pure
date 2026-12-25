@@ -1,10 +1,10 @@
-use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion};
+use hdf5_pure_core::__private::{BaseAddressExt as _, FileRange, FileRegion};
 use hdf5_pure_core::{
     BaseAddress, FormatError, LengthWidth, OffsetWidth, PhysicalAddress, RelativeAddress,
 };
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::{
-    ChunkRecord, DecodeFrame, DecodePrefix, ExtensibleArrayCreationParameters,
+    ChunkRecord, DecodeFrame as _, DecodePrefix as _, ExtensibleArrayCreationParameters,
     ExtensibleArrayDataBlock, ExtensibleArrayDataBlockRef, ExtensibleArrayHeader,
     ExtensibleArrayHeaderLocator, ExtensibleArrayIndexBlock, ExtensibleArrayPage,
     ExtensibleArrayPlan, ExtensibleArraySuperBlock, FormatWidths, IndexSlots, SlotOccupancy,

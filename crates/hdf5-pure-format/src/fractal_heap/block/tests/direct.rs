@@ -6,7 +6,7 @@ use rstest::rstest;
 
 use super::support;
 use crate::checksum;
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::fractal_heap::FractalHeapFiltering;
 use crate::fractal_heap::block::{CHECKSUM_LEN, FractalHeapBlockFilters};

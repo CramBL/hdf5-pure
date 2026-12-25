@@ -1,4 +1,4 @@
-use core::error::Error as StdError;
+use core::error::Error as _;
 use std::fs;
 use std::io::Error as IoError;
 use std::io::ErrorKind;
@@ -18,11 +18,11 @@ use test_util::disk_log;
 
 use super::{
     BufferedStorage, EditImage, FileBackend, LoggedStore, PersistedHandle, ProbingSource,
-    StorageBackend, WriteBuffering,
+    StorageBackend as _, WriteBuffering,
 };
 use crate::error::{Error, FormatError};
 use crate::free_sections::{self, PersistedManagerSet};
-use crate::source::{MetadataCacheConfig, Source};
+use crate::source::{MetadataCacheConfig, Source as _};
 
 #[rstest]
 #[case::actual_short_read(4, 4)]

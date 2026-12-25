@@ -7,7 +7,7 @@
 
 use alloc::vec::Vec;
 
-use byteorder::{ByteOrder, LittleEndian};
+use byteorder::{ByteOrder as _, LittleEndian};
 use hdf5_pure_core::{Datatype, DatatypeByteOrder, FixedPointType};
 
 use super::super::header;

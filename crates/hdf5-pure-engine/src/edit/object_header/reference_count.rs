@@ -3,7 +3,7 @@
 use core::num::NonZeroU32;
 
 use hdf5_pure_core::MessageType;
-use hdf5_pure_format::__private::Encode;
+use hdf5_pure_format::__private::Encode as _;
 use hdf5_pure_format::__private::MessageFlags;
 use hdf5_pure_format::__private::MessageRecord;
 use hdf5_pure_format::__private::ObjectReferenceCountIssue;

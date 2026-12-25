@@ -7,9 +7,9 @@ use super::data_block::DATA_BLOCK_SIGNATURE;
 use super::geometry::{DataBlock, Layout};
 use super::header::ExtensibleArrayHeader;
 use super::secondary_block::{ExtensibleArraySuperBlockRef, SUPER_BLOCK_SIGNATURE};
-use crate::address::{BaseAddress, BaseAddressExt, DecodedRelativeAddress, RelativeAddress};
+use crate::address::{BaseAddress, BaseAddressExt as _, DecodedRelativeAddress, RelativeAddress};
 use crate::bytes;
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 
 /// The expected prefix fields and physical ranges of a version 0 secondary or data block.

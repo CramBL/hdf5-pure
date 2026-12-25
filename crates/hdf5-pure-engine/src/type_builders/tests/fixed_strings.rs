@@ -1,4 +1,4 @@
-use alloc::string::{String, ToString};
+use alloc::string::{String, ToString as _};
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -6,7 +6,7 @@ use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::DataspaceType;
 
 use super::super::{
-    CharacterSet, DatasetBuilder, DatasetBuilderExt, Datatype, FormatError, StringPadding,
+    CharacterSet, DatasetBuilder, DatasetBuilderExt as _, Datatype, FormatError, StringPadding,
 };
 
 /// One fixed-width string entry point as a value, so a case table can name

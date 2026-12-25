@@ -1,14 +1,14 @@
 use hdf5_pure_data::__private as data_read;
 use hdf5_pure_data::__private::{FillPattern, RawReadSpec};
 use hdf5_pure_engine::__private::data_read as engine_data_read;
-use hdf5_pure_format::__private::DataspaceFormatExt;
+use hdf5_pure_format::__private::DataspaceFormatExt as _;
 use hdf5_pure_format::__private::read;
 
 use super::*;
 use crate::access_mode::AccessMode;
 use crate::address::AddressMap;
 use crate::address::BaseAddress;
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::data_layout::DataLayout;
 use crate::dataspace::Dataspace;
 use crate::datatype::Datatype;
@@ -34,7 +34,7 @@ fn group_reads_preserve_metadata_ownership_and_cache_admission(
     use core::cell::Cell;
     use core::num::NonZeroU16;
 
-    use hdf5_pure_core::__private::ReadAt;
+    use hdf5_pure_core::__private::ReadAt as _;
     use hdf5_pure_format::__private::{OwnedLink, OwnedLinkTarget};
     use test_util::btree::v1 as btree_v1;
     use test_util::image::Image;

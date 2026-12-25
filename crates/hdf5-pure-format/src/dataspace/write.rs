@@ -3,7 +3,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use hdf5_pure_core::__private::DataspaceTypeExt;
+use hdf5_pure_core::__private::DataspaceTypeExt as _;
 use hdf5_pure_core::Dataspace as CoreDataspace;
 
 use super::stored::{MAX_DIMENSIONS_FLAG, V2_HEADER_SIZE, VERSION_TWO};

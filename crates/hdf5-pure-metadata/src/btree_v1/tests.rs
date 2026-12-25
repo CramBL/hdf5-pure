@@ -2,7 +2,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use hdf5_pure_core::{BaseAddress, FormatError, OffsetWidth, RelativeAddress};
-use hdf5_pure_format::__private::{BTreeV1NodeHeader, FormatWidths, Narrow};
+use hdf5_pure_format::__private::{BTreeV1NodeHeader, FormatWidths, Narrow as _};
 use rstest::rstest;
 use test_util::btree::v1 as btree_v1;
 use test_util::btree::v1::{TraversalShape, TraversalTree};

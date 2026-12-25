@@ -12,7 +12,7 @@ use crate::chunked_write::CompressedChunkSet;
 use crate::dataset_request::PreparedFill;
 use crate::file_writer;
 use crate::object_path::LinkNameBuf;
-use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt as _};
 
 pub(in crate::edit) mod lifecycle;
 

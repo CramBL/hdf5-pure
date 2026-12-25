@@ -12,7 +12,7 @@ use hdf5_pure_core::{
     PhysicalAddress, UserblockSize,
 };
 use hdf5_pure_format::__private::{
-    DecodeFrame, LinkInfoMessage, MessageFlags, ObjectHeaderContinuedChunkZero, write,
+    DecodeFrame as _, LinkInfoMessage, MessageFlags, ObjectHeaderContinuedChunkZero, write,
 };
 use hdf5_pure_metadata::__private::AddressMap;
 use rstest::rstest;
@@ -28,7 +28,7 @@ use crate::edit::{WriteEngine, open_observed_engine};
 use crate::error::{Error, FormatError};
 use crate::object_path::ObjectPathBuf;
 use crate::source::{BytesSource, MetadataCacheConfig};
-use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt as _};
 use crate::{
     AppendBuilder, ContiguousStorage, File, FileAccessProperties, FileBuilder, FileLocking, Layout,
     LibVer, LinkPhaseChange, Object, PersistedFreeSpacePolicy, SyncPolicy,

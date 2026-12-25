@@ -3,7 +3,7 @@ use alloc::vec;
 use crate::address::RelativeAddress;
 use crate::btree::v2::write::{BTREE_V2_NODE_SIZE, BTreeV2Plan, BTreeV2WriteDialect};
 use crate::btree::v2::{self as btree_v2, BTreeV2Header};
-use crate::codec::DecodePrefix;
+use crate::codec::DecodePrefix as _;
 use crate::error::FormatError;
 use crate::link::dense::NAME_RECORD_LEN;
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};

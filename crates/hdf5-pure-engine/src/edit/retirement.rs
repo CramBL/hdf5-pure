@@ -90,7 +90,7 @@ mod tests {
     use crate::error::{Error, FormatError};
     use crate::image::WriteBuffering;
     use crate::object_path::{ObjectPath, ObjectPathBuf};
-    use crate::source::{OriginalSource, SourceReader};
+    use crate::source::{OriginalSource as _, SourceReader};
     use crate::{AppendBuilder, File, FileBuilder};
 
     #[rstest]

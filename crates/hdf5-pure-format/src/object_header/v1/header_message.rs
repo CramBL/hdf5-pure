@@ -4,7 +4,7 @@ use core::ops::Range;
 use crate::attribute_message;
 use crate::bytes::UnexpectedEof;
 use crate::codec::{Encode, Sealed};
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::link;
 use crate::message_flags::MessageFlags;

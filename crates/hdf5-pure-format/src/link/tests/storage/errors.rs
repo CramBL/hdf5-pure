@@ -1,5 +1,5 @@
-use alloc::string::ToString;
-use core::error::Error;
+use alloc::string::ToString as _;
+use core::error::Error as _;
 
 use rstest::rstest;
 

@@ -1,7 +1,7 @@
 //! Read-only opening of a file under a shared lock.
 
 use std::fs::File;
-use std::io::Read;
+use std::io::Read as _;
 use std::path::Path;
 
 use crate::error::FileError;
@@ -61,8 +61,8 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn read_file_reads_a_pipe_without_locking_it() {
-        use std::io::Write;
-        use std::os::fd::{AsRawFd, OwnedFd};
+        use std::io::Write as _;
+        use std::os::fd::{AsRawFd as _, OwnedFd};
         use std::path::Path;
 
         let (reader, mut writer) = std::io::pipe().unwrap();

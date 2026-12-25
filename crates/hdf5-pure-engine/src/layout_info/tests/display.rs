@@ -7,7 +7,8 @@ use hdf5_pure_filter::__private::H5Z_FLAG_OPTIONAL;
 use hdf5_pure_format::__private::FilterDescription;
 
 use super::super::{
-    Chunk, ChunkExt, ChunkIndex, ContiguousStorage, Filter, FilterDisposition, FilterExt, Layout,
+    Chunk, ChunkExt as _, ChunkIndex, ContiguousStorage, Filter, FilterDisposition, FilterExt as _,
+    Layout,
 };
 use crate::PartialEdgeFiltering;
 

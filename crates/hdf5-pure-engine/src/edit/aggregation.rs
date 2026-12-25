@@ -1,14 +1,14 @@
 //! Classic aggregate reservations for staged edits and immediate appends.
 
 use alloc::format;
-use alloc::string::ToString;
+use alloc::string::ToString as _;
 use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::RelativeAddress;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_metadata::__private::AddressMap;
 use hdf5_pure_space::__private::AggregationError;
 use hdf5_pure_space::__private::AllocationClass;

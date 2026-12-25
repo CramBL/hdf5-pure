@@ -1,4 +1,4 @@
-use alloc::string::ToString;
+use alloc::string::ToString as _;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::RefCell;
@@ -14,7 +14,7 @@ use hdf5_pure_filter::__private::{FILTER_DEFLATE, FILTER_LZF, FILTER_SHUFFLE};
 use hdf5_pure_format::__private::{
     AccessMode, FilterDescription, FilterPipeline, FormatWidths, FractalHeapBlock,
     FractalHeapBlockFilters, FractalHeapBlockLayout, FractalHeapFiltering, FractalHeapHeader,
-    FractalHeapHeaderFrame, FractalHeapIdKind, FractalHeapIdLayout, FractalHeapIdView, Narrow,
+    FractalHeapHeaderFrame, FractalHeapIdKind, FractalHeapIdLayout, FractalHeapIdView, Narrow as _,
 };
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_format::__private::{

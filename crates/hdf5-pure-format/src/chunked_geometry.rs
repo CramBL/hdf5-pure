@@ -7,10 +7,10 @@
 
 use core::num::{NonZeroU32, NonZeroUsize};
 
-use hdf5_pure_core::__private::DataspaceExt;
+use hdf5_pure_core::__private::DataspaceExt as _;
 use hdf5_pure_core::{Dataspace, DataspaceType};
 
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::data_layout::{DataLayout, read};
 use crate::datatype::{self, read as datatype_read};
 use crate::width::OffsetWidth;
@@ -229,7 +229,7 @@ mod tests {
     use super::*;
     use crate::VariableLengthType;
     use crate::address::RelativeAddress;
-    use crate::codec::{DecodeFrame, Encode};
+    use crate::codec::{DecodeFrame as _, Encode as _};
     use crate::data_layout::{ChunkIndexLayout, ChunkedLayoutFlags, LayoutVersion, write};
     use crate::width::{FormatWidths, LengthWidth};
 

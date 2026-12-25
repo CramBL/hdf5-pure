@@ -13,7 +13,7 @@ use alloc::vec::Vec;
 
 use hdf5_pure_core::CharacterSet;
 use hdf5_pure_format::__private::AttributeMessage;
-use sha2::{Digest, Sha256};
+use sha2::{Digest as _, Sha256};
 
 use crate::type_builders;
 

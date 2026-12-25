@@ -27,7 +27,7 @@ use crate::chunk_record::write;
 use crate::codec::DecodeFrame;
 use crate::codec::Encode;
 use crate::codec::Sealed;
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 
 /// The page-init bitmap of a paged Fixed Array data block, which marks the pages that hold

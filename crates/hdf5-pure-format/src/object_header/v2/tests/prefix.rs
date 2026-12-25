@@ -4,7 +4,6 @@ use test_util::object_header::MessageType as RecordType;
 use test_util::object_header::v2 as v2_bytes;
 
 use super::*;
-use crate::codec::DecodePrefix;
 use crate::object_header::ObjectHeaderRootChunk;
 
 #[test]

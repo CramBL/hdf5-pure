@@ -8,7 +8,7 @@ use crate::address::RelativeAddress;
 use crate::bytes;
 use crate::checksum;
 use crate::codec::{DecodeFrame, Sealed};
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::width::{FormatWidths, OffsetWidth};
 

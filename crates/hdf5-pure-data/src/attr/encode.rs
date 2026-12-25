@@ -11,7 +11,7 @@ use hdf5_pure_core::{
     AttrValue, CharacterSet, Datatype, DatatypeByteOrder, FixedPointType, FloatingPointType,
     FormatError, StringPadding, StringType, VariableLengthType,
 };
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 
 use crate::fixed_string;
 use crate::primitive_bytes::PrimitiveBytes;

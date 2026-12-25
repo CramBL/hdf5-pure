@@ -5,7 +5,7 @@ use crate::access_mode::AccessMode;
 use crate::address::AddressMap;
 use crate::address::BaseAddress;
 use crate::address::RelativeAddress;
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::fractal_heap::FractalHeapHeader;
 use crate::fractal_heap::test_source::ObservedSource;
 use crate::group::v2 as group_v2;

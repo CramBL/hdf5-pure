@@ -13,7 +13,7 @@ use crate::btree::v2::HugeObjectRecord;
 use crate::btree::v2::write::BTREE_V2_NODE_SIZE;
 use crate::btree::v2::write::BTreeV2Plan;
 use crate::bytes;
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::fractal_heap::FractalHeapHeader;
 use crate::fractal_heap::write::ATTRIBUTE_HEAP_MAX_DIRECT_BLOCK_SIZE;

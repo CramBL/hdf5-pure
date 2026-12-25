@@ -15,13 +15,13 @@ use rstest::rstest;
 use test_util::disk_log;
 
 use crate::FileBuilder;
-use crate::chunk_index_inplace::Store;
+use crate::chunk_index_inplace::Store as _;
 use crate::edit::SyncPolicy;
 use crate::edit::WriteEngine;
 use crate::edit::test_util as edit_test_util;
 use crate::error::Error;
 use crate::image::WriteBuffering;
-use crate::source::Source;
+use crate::source::Source as _;
 
 #[rstest]
 #[case::small(PageType::Meta, Block::Small)]

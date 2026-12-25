@@ -4,7 +4,7 @@ use core::num::NonZeroU16;
 use crate::btree::v2::BTreeV2NodeInfo;
 use crate::btree::v2::node::NODE_CHECKSUM_LEN;
 use crate::btree::v2::node::NODE_PREFIX_LEN;
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::width::OffsetWidth;
 

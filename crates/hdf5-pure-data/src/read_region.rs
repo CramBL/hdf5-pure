@@ -4,12 +4,12 @@ use core::num::{NonZeroU64, NonZeroUsize};
 use core::ops::{Bound, RangeBounds};
 
 use hdf5_pure_core::__private as core_private;
-use hdf5_pure_core::__private::{HyperslabExt, MAX_HYPERSLAB_RANK, ResolvedAxis};
+use hdf5_pure_core::__private::{HyperslabExt as _, MAX_HYPERSLAB_RANK, ResolvedAxis};
 use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::DataspaceType;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::Hyperslab;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 
 use crate::data_geometry;
 use crate::read_spec::RawReadSpec;

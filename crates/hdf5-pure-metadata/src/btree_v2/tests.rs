@@ -13,7 +13,7 @@ use hdf5_pure_core::{
 };
 use hdf5_pure_format::__private::{
     BTREE_V2_LINK_NAME, BTREE_V2_NODE_SIZE, BTreeV2Header, BTreeV2Layout, BTreeV2Plan,
-    BTreeV2Record, DecodeFrame, DecodePrefix, FormatWidths, Narrow,
+    BTreeV2Record, DecodeFrame as _, DecodePrefix as _, FormatWidths, Narrow as _,
 };
 use test_util::btree::v2 as btree_v2;
 use test_util::image::Image;

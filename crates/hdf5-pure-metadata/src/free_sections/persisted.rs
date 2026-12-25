@@ -13,7 +13,7 @@ use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::RelativeAddress;
-use hdf5_pure_format::__private::{self as format, FreeSpaceManagerHeaderRef, Narrow};
+use hdf5_pure_format::__private::{self as format, FreeSpaceManagerHeaderRef, Narrow as _};
 
 use crate::address::ImageFormat;
 

@@ -2,11 +2,11 @@ use core::num::NonZeroU32;
 
 use hdf5_pure::{
     ArrayType, CharacterSet, Datatype, Error, File, FileBuilder, FillTime, FixedAscii, FormatError,
-    H5Element, StringPadding, StringType,
+    H5Element as _, StringPadding, StringType,
 };
 use rstest::rstest;
 
-use hdf5_pure_format::__private::{self as format, Encode};
+use hdf5_pure_format::__private::{self as format, Encode as _};
 use test_util::data_layout;
 use test_util::dataspace;
 use test_util::datatype;

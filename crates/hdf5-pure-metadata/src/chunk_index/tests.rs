@@ -13,7 +13,7 @@ use hdf5_pure_format::__private::{
     BTREE_V2_CHUNK, BTREE_V2_FILTERED_CHUNK, BTreeV2ChunkRecordContext, ChunkIndexLayout,
     ChunkRecord, ChunkedLayoutFlags, DONT_FILTER_PARTIAL_BOUND_CHUNKS, DataLayout,
     ExtensibleArrayCreationParameters, FilteredSingleChunk, FormatWidths, IndexSlots,
-    LayoutVersion, Narrow,
+    LayoutVersion, Narrow as _,
 };
 use rstest::rstest;
 use test_util::btree::v1 as btree_v1;

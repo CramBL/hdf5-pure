@@ -4,7 +4,7 @@ use hdf5_pure::{
     AttrValue, DeflateLevel, File, FileBuilder, FileSpaceSettings, LibVer, MaxExtent, Object,
 };
 use libhdf5::types::VarLenArray;
-use libhdf5::{ObjectReference, ObjectReference1, ReferencedObject};
+use libhdf5::{ObjectReference as _, ObjectReference1, ReferencedObject};
 use test_util_hdf5::__private::heap_members::MemberLifetime;
 use test_util_hdf5::file;
 use test_util_hdf5::numeric::ByteOrder;

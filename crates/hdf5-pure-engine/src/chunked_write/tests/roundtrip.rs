@@ -10,7 +10,7 @@ use hdf5_pure_data::__private::FillPattern;
 use hdf5_pure_data::__private::RawReadSpec;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::DataLayout;
-use hdf5_pure_format::__private::DecodeFrame;
+use hdf5_pure_format::__private::DecodeFrame as _;
 use hdf5_pure_format::__private::FilterPipeline;
 
 use super::super::ChunkOptions;

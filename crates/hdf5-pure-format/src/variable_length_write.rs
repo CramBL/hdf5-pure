@@ -7,8 +7,8 @@ use hdf5_pure_core::Datatype;
 use hdf5_pure_core::RelativeAddress;
 
 use crate::bytes;
-use crate::codec::{DecodeFrame, Encode};
-use crate::convert::Narrow;
+use crate::codec::{DecodeFrame as _, Encode as _};
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::variable_length_descriptor::VariableLengthDescriptor;
 use crate::width::OffsetWidth;

@@ -5,7 +5,7 @@ use core::num::NonZeroUsize;
 use hdf5_pure_core::{FillTime, FormatError, MessageType};
 use hdf5_pure_format::__private;
 use hdf5_pure_format::__private::{
-    Encode, FillValueMessage, FillValueView, V3_FLAGS_DEFAULT, write,
+    Encode as _, FillValueMessage, FillValueView, V3_FLAGS_DEFAULT, write,
 };
 
 use super::{FillPattern, PaddingFill};

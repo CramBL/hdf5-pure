@@ -9,7 +9,6 @@ use super::*;
 use crate::address::RelativeAddress;
 use crate::btree::v2::BTREE_V2_ATTRIBUTE_NAME;
 use crate::btree::v2::BTreeV2Record;
-use crate::codec::{DecodeFrame, DecodePrefix};
 use crate::data_layout::LayoutVersion;
 use crate::error::FormatError;
 use crate::width::OffsetWidth;

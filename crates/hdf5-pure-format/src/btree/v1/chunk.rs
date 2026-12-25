@@ -5,7 +5,7 @@ use super::header::{self, BTreeV1NodeHeader, BTreeV1NodeType};
 use crate::address::RelativeAddress;
 use crate::bytes;
 use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::width::OffsetWidth;
 

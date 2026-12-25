@@ -12,7 +12,7 @@ use hdf5_pure_format::__private::LinkTarget;
 use hdf5_pure_format::__private::LocalHeap;
 use hdf5_pure_format::__private::LocalHeapDataSegment;
 use hdf5_pure_format::__private::LocalHeapLocator;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_format::__private::OwnedLink;
 use hdf5_pure_format::__private::OwnedLinkTarget;
 use hdf5_pure_format::__private::SymbolTableEntry;

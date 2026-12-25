@@ -4,7 +4,7 @@ use super::super::header;
 use super::super::message::DatatypeMessage;
 use super::super::message::version::DATATYPE_VERSION_ONE;
 use super::super::read;
-use crate::codec::{DecodeFrame, DecodePrefix};
+use crate::codec::{DecodeFrame as _, DecodePrefix as _};
 
 #[test]
 fn rejects_zero_element_size_in_the_header() {

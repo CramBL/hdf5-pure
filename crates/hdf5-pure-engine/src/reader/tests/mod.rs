@@ -2,7 +2,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use ::test_util;
-use hdf5_pure_core::__private::SuperblockExt;
+use hdf5_pure_core::__private::SuperblockExt as _;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DatatypeByteOrder;
 use hdf5_pure_core::DecodedRelativeAddress;
@@ -12,7 +12,7 @@ use hdf5_pure_core::SuperblockVersion;
 use hdf5_pure_data::__private::{FillPattern, RawReadSpec};
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::ChunkedLayoutFlags;
-use hdf5_pure_format::__private::Encode;
+use hdf5_pure_format::__private::Encode as _;
 use hdf5_pure_format::__private::MessageFlags;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
@@ -29,7 +29,7 @@ use crate::image::WriteBuffering;
 use crate::source;
 use crate::source::BytesSource;
 use crate::source::PhysicalBytes;
-use crate::writer::FileBuilderExt;
+use crate::writer::FileBuilderExt as _;
 
 mod commit_reads;
 mod concurrent_edits;

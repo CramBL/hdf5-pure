@@ -10,7 +10,7 @@ use test_util::disk_log::{self, DiskOp};
 use crate::edit::WriteEngine;
 use crate::edit::block::{BlockRequest, EncodingDependency};
 use crate::image::WriteBuffering;
-use crate::source::{MetadataCacheConfig, Source};
+use crate::source::{MetadataCacheConfig, Source as _};
 use crate::{FileBuilder, FileLocking, PersistedFreeSpacePolicy};
 
 #[rstest]

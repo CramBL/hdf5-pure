@@ -14,7 +14,7 @@ use hdf5_pure_core::MantissaNormalization;
 use hdf5_pure_core::StringPadding;
 use rstest::rstest;
 
-use crate::{Error, H5Element};
+use crate::{Error, H5Element as _};
 
 macro_rules! assert_targets {
     ($assertion:ident, $($args:expr),+) => {

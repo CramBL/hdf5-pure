@@ -2,7 +2,7 @@
 
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_format::__private::LinkInfoMessage;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 
 /// The creation-order tracking and indexing policy for links in a new group.
 ///

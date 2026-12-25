@@ -6,7 +6,7 @@
 
 use alloc::sync::Arc;
 
-use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion};
+use hdf5_pure_core::__private::{BaseAddressExt as _, FileRange, FileRegion};
 use hdf5_pure_core::BaseAddress;
 
 use crate::address::RelativeAddress;
@@ -14,7 +14,7 @@ use crate::btree::v2::{
     self as btree_v2, BTreeV2Header, HugeObjectRecordContext, HugeObjectRecordDecoder,
     HugeObjectTrackerRecord,
 };
-use crate::codec::DecodeFrame;
+use crate::codec::DecodeFrame as _;
 use crate::error::FormatError;
 use crate::filter_pipeline::FilterPipeline;
 use crate::fractal_heap::{

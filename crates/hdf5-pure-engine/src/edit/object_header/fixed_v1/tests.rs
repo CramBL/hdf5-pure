@@ -6,9 +6,9 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::{Dataspace, MessageType, PhysicalAddress, RelativeAddress};
 use hdf5_pure_format::__private::write::{self, HeaderMessageV1};
 use hdf5_pure_format::__private::{
-    DecodeFrame, Encode, FormatWidths, MessageFlags, ObjectHeaderContinuation,
-    ObjectHeaderV1ContinuationChunk, ObjectHeaderV1ContinuedChunkZero,
-    ObjectHeaderV1ReferenceCountPatch, ObjectHeaderV1RootBlock, ObjectHeaderV1RootChunk,
+    FormatWidths, MessageFlags, ObjectHeaderContinuation, ObjectHeaderV1ContinuationChunk,
+    ObjectHeaderV1ContinuedChunkZero, ObjectHeaderV1ReferenceCountPatch, ObjectHeaderV1RootBlock,
+    ObjectHeaderV1RootChunk,
 };
 
 use super::*;

@@ -9,7 +9,7 @@ use super::write;
 use crate::address::{DecodedRelativeAddress, RelativeAddress};
 use crate::bytes::{ByteCursor, UnexpectedEof};
 use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::datatype::CharacterSet;
 use crate::error::FormatError;
 use crate::width::{OffsetWidth, UintWidth};

@@ -9,7 +9,7 @@ use crate::address::RelativeAddress;
 use crate::bytes::{self, SliceWriter, UnexpectedEof};
 use crate::checksum;
 use crate::codec::{self, DecodeFrame, DecodePrefix, Encode, Parsed, Sealed};
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::filter_pipeline::FilterPipeline;
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};

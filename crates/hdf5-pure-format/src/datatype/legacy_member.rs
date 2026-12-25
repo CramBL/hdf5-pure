@@ -1,6 +1,6 @@
 use core::num::NonZeroU32;
 
-use byteorder::ByteOrder;
+use byteorder::ByteOrder as _;
 use byteorder::LittleEndian;
 
 use hdf5_pure_core::ArrayType;

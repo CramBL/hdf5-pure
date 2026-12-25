@@ -40,12 +40,12 @@ use hdf5_pure_engine::Layout;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::DataLayout;
-use hdf5_pure_format::__private::DataspaceFormatExt;
+use hdf5_pure_format::__private::DataspaceFormatExt as _;
 use hdf5_pure_format::__private::ExtensibleArrayDataBlock;
 use hdf5_pure_format::__private::ExtensibleArrayHeaderLocator;
 use hdf5_pure_format::__private::FormatWidths;
 #[cfg(feature = "__libhdf5-1.10")]
-use libhdf5::H5Type;
+use libhdf5::H5Type as _;
 #[cfg(feature = "__libhdf5-1.10")]
 use libhdf5::dataset::Layout as NativeLayout;
 #[cfg(feature = "__libhdf5-1.10")]

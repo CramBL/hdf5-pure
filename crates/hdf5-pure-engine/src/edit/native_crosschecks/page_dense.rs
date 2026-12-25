@@ -17,7 +17,7 @@ use crate::edit::attributes;
 use crate::edit::group_links;
 use crate::edit::test_util;
 use crate::object_path::ObjectPath;
-use crate::source::OriginalSource;
+use crate::source::OriginalSource as _;
 
 #[rstest]
 #[case::managed(Contents::Managed)]

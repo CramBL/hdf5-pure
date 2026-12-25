@@ -1,5 +1,5 @@
 use core::fmt::Debug;
-use core::hash::{Hash, Hasher};
+use core::hash::{Hash, Hasher as _};
 use std::hash::DefaultHasher;
 
 use hdf5_pure_core::{

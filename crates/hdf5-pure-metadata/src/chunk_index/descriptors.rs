@@ -9,7 +9,7 @@ use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::ChunkRecord;
 use hdf5_pure_format::__private::ChunkedLayoutFlags;
 use hdf5_pure_format::__private::DataLayout;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 
 use crate::chunk_grid::ChunkGrid;
 use crate::chunk_window::ChunkWindow;

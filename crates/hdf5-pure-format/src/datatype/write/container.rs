@@ -9,7 +9,7 @@ use hdf5_pure_core::{CharacterSet, EnumMember, FormatError, StringPadding};
 use super::encoder::EncodingPlan;
 use super::output::{NodeHeader, Output};
 use super::source::{CompoundMemberSource, CompoundMembers, Description};
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::datatype::header::{
     ARRAY_CLASS, COMPLEX_CLASS, COMPOUND_CLASS, ENUMERATION_CLASS, VARIABLE_LENGTH_CLASS,
 };

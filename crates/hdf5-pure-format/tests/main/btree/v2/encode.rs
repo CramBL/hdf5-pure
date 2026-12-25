@@ -3,7 +3,7 @@ use alloc::collections::BTreeMap;
 use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, RelativeAddress};
 use hdf5_pure_format::__private::{
     self as format, BTREE_V2_LINK_NAME, BTreeV2Header, BTreeV2Layout, BTreeV2NodeView, BTreeV2Plan,
-    BTreeV2WriteDialect, DecodeFrame, Encode, FormatWidths,
+    BTreeV2WriteDialect, DecodeFrame as _, Encode as _, FormatWidths,
 };
 use rstest::rstest;
 

@@ -14,7 +14,7 @@ use super::PageType;
 use super::PagedPostFree;
 use crate::admission::OrderedReturns;
 use crate::admission::Release;
-use crate::admission::TrackedSpace;
+use crate::admission::TrackedSpace as _;
 use crate::extent::Extent;
 use crate::list::FreeList;
 
@@ -25,7 +25,8 @@ impl PagedPostFree {
     /// address order. The caller supplies returns disjoint from each other and tracked space.
     /// Existing tracked space and individually eligible originals seed admission.
     ///
-    /// Empty input leaves the lists unchanged. A single return uses [`TrackedSpace::release`].
+    /// Empty input leaves the lists unchanged. A single return uses
+    /// [`TrackedSpace::release`](crate::admission::TrackedSpace::release).
     /// Multiple returns share class indexes and one queue. Unclassified sections remain borrowed
     /// and unchanged, and can establish adjacency for returns at least one page long.
     ///

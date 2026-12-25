@@ -2,10 +2,10 @@
 
 use alloc::vec::Vec;
 
-use hdf5_pure_core::__private::BaseAddressExt;
+use hdf5_pure_core::__private::BaseAddressExt as _;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::MessageType;
-use hdf5_pure_format::__private::DecodeFrame;
+use hdf5_pure_format::__private::DecodeFrame as _;
 use hdf5_pure_format::__private::HeaderMessage;
 use hdf5_pure_format::__private::MessageFilter;
 use hdf5_pure_format::__private::MessageRecord;

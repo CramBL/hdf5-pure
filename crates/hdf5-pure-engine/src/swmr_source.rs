@@ -12,7 +12,7 @@ use std::io;
 use std::thread;
 
 #[cfg(feature = "std")]
-use hdf5_pure_core::__private::{FileRange, MetadataBytesExt};
+use hdf5_pure_core::__private::{FileRange, MetadataBytesExt as _};
 #[cfg(feature = "std")]
 use hdf5_pure_core::MetadataBytes;
 #[cfg(feature = "std")]
@@ -305,7 +305,7 @@ mod tests {
     use hdf5_pure_core::{Datatype, MessageType, RelativeAddress};
     use rstest::rstest;
 
-    use super::ChecksumMismatchError;
+    use super::ChecksumMismatchError as _;
     use crate::error::{Error, FormatError};
 
     #[rstest]

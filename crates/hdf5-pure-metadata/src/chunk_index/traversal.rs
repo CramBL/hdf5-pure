@@ -17,7 +17,7 @@ use hdf5_pure_format::__private::DataLayout;
 use hdf5_pure_format::__private::FilteredSingleChunk;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::LayoutVersion;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 
 use crate::btree_v1::visit::{AdmittedV1Node, V1InternalNode, V1NodeLevel, V1TreeVisitState};
 use crate::btree_v2;

@@ -12,7 +12,7 @@ use hdf5_pure_format::__private::ChunkRecord;
 use hdf5_pure_format::__private::ChunkedLayoutFlags;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::IndexSlots;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 #[cfg(doc)]
 use hdf5_pure_format::__private::write;
 use hdf5_pure_io::__private::ByteWriter;

@@ -97,14 +97,14 @@ mod tests {
     use alloc::vec;
     use core::cell::Cell;
 
-    use hdf5_pure_core::__private::ReadAt;
+    use hdf5_pure_core::__private::ReadAt as _;
     use hdf5_pure_core::{AddressRange, BaseAddress, MetadataCacheStats, RelativeAddress};
     use hdf5_pure_format::__private::FormatWidths;
     use hdf5_pure_metadata::__private::ImageBounds;
     use rstest::rstest;
 
     use super::*;
-    use crate::source::RangeReader;
+    use crate::source::RangeReader as _;
 
     #[rstest]
     #[case::zero_base(0, 0)]

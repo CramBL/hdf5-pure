@@ -29,7 +29,7 @@ use hdf5_pure_format::__private::DONT_FILTER_PARTIAL_BOUND_CHUNKS;
 use hdf5_pure_format::__private::FILTER_PIPELINE_VERSION_TWO;
 use hdf5_pure_format::__private::FilterDescription;
 use hdf5_pure_format::__private::FilterPipeline;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 
 use super::StorageAllocation;
 #[cfg(feature = "zfp")]

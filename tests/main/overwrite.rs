@@ -385,8 +385,8 @@ fn a_full_device_returns_storage_full(#[case] writer: Writer) {
 #[cfg(target_os = "linux")]
 #[test]
 fn file_builder_writes_to_a_pipe_without_locking_it() {
-    use std::io::Read;
-    use std::os::fd::{AsRawFd, OwnedFd};
+    use std::io::Read as _;
+    use std::os::fd::{AsRawFd as _, OwnedFd};
 
     let (reader, writer) = std::io::pipe().unwrap();
     let mut reader = fs::File::from(OwnedFd::from(reader));
@@ -407,7 +407,7 @@ fn file_builder_writes_to_a_pipe_without_locking_it() {
 #[case::repack(Writer::Repack)]
 #[case::repack_to_path(Writer::RepackToPath)]
 fn a_destination_without_read_permission_is_overwritten(#[case] writer: Writer) {
-    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::fs::PermissionsExt as _;
 
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("data.h5");

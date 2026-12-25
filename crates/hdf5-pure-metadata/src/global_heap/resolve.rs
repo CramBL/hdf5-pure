@@ -5,7 +5,7 @@ use core::num::NonZeroU16;
 use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_format::__private::VariableLengthDescriptor;
 
 use crate::address::{AddressMap, ImageFormat};

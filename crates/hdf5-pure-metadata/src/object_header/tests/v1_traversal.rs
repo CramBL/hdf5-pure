@@ -9,7 +9,7 @@ use hdf5_pure_core::{MetadataBytes, PhysicalAddress};
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::FormatWidths;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
 use hdf5_pure_format::__private::{MessageFilter, ObjectHeader};
 use rstest::rstest;

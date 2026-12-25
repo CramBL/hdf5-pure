@@ -14,7 +14,7 @@ use hdf5_pure::SuperblockStatusFlags;
 #[cfg(unix)]
 use hdf5_pure::SyncPolicy;
 use hdf5_pure::{File, FileAccessProperties, FileBuilder, FileLocking, WriteMarkPolicy};
-use hdf5_pure_core::__private::SuperblockStatusFlagsExt;
+use hdf5_pure_core::__private::SuperblockStatusFlagsExt as _;
 
 use test_util::superblock;
 use test_util_hdf5::assertion::StatusOpen;

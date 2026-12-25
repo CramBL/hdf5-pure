@@ -6,11 +6,11 @@ use core::borrow::Borrow;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::RelativeAddress;
-use hdf5_pure_format::__private::Encode;
+use hdf5_pure_format::__private::Encode as _;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::FreeSection;
 use hdf5_pure_format::__private::FreeSpaceManagerHeaderEncoding;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_format::__private::SectionInfoCounts;
 use hdf5_pure_format::__private::write;
 use hdf5_pure_space::__private::Extent;

@@ -6,7 +6,7 @@ use rstest::rstest;
 use super::support;
 use crate::address::RelativeAddress;
 use crate::bytes::ByteCursor;
-use crate::codec::{DecodeFrame, DecodePrefix};
+use crate::codec::{DecodeFrame as _, DecodePrefix as _};
 use crate::datatype::CharacterSet;
 use crate::error::FormatError;
 use crate::link::storage::{LinkStorageError, OwnedLink, OwnedLinkTarget};

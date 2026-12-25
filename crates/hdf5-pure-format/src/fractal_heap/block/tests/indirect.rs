@@ -8,7 +8,7 @@ use test_util::widths::Widths;
 use super::super::FILTER_MASK_LEN;
 use super::support;
 use crate::checksum;
-use crate::codec::DecodeFrame;
+use crate::codec::DecodeFrame as _;
 use crate::error::FormatError;
 use crate::fractal_heap::block::{CHECKSUM_LEN, FractalHeapBlock};
 use crate::fractal_heap::{FractalHeapHeader, FractalHeapLayout};

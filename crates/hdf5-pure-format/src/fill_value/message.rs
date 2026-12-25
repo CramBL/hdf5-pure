@@ -6,8 +6,8 @@ use hdf5_pure_core::FillTime;
 
 use super::write;
 use crate::bytes::ByteCursor;
-use crate::codec::{self, DecodeFrame, DecodePrefix, Encode, Parsed, Sealed};
-use crate::convert::Narrow;
+use crate::codec::{self, DecodeFrame, DecodePrefix, Encode as _, Parsed, Sealed};
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::message_type::MessageType;
 

@@ -1,7 +1,7 @@
 use core::hint;
 use std::path::Path;
 
-use benchmark_util::{ObjectScale, WorkloadAxis, benchmark_case_name, benchmark_entry_point};
+use benchmark_util::{ObjectScale, WorkloadAxis as _, benchmark_case_name, benchmark_entry_point};
 use criterion::{Criterion, Throughput};
 use hdf5_pure::File;
 use test_util::temp;

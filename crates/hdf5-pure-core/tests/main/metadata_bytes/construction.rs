@@ -1,4 +1,4 @@
-use hdf5_pure_core::__private::{FileRange, MetadataBytesExt};
+use hdf5_pure_core::__private::{FileRange, MetadataBytesExt as _};
 use hdf5_pure_core::{FormatError, MetadataBytes, PhysicalAddress};
 use rstest::rstest;
 

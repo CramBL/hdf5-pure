@@ -1,6 +1,6 @@
 //! Checked encoder for version 2 and 3 superblocks.
 
-use hdf5_pure_core::__private::{SuperblockExt, SuperblockStatus};
+use hdf5_pure_core::__private::{SuperblockExt as _, SuperblockStatus};
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::Superblock as CoreSuperblock;
 

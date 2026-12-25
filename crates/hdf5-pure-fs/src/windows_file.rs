@@ -2,7 +2,7 @@
 
 use std::fs::File;
 use std::io;
-use std::os::windows::io::AsRawHandle;
+use std::os::windows::io::AsRawHandle as _;
 
 use windows_sys::Win32::Storage::FileSystem::{
     self as file_system, BY_HANDLE_FILE_INFORMATION, FILE_ID_INFO, FILE_TYPE, FILE_TYPE_UNKNOWN,

@@ -10,11 +10,11 @@ use hdf5_pure_core::MessageType;
 use hdf5_pure_core::OffsetWidth;
 #[cfg(test)]
 use hdf5_pure_core::RelativeAddress;
-use hdf5_pure_format::__private::DecodeFrame;
-use hdf5_pure_format::__private::DecodePrefix;
+use hdf5_pure_format::__private::DecodeFrame as _;
+use hdf5_pure_format::__private::DecodePrefix as _;
 use hdf5_pure_format::__private::DenseLinkPlan;
 use hdf5_pure_format::__private::DenseLinkPlanError;
-use hdf5_pure_format::__private::Encode;
+use hdf5_pure_format::__private::Encode as _;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::GroupInfo as GroupInfoMessage;
 use hdf5_pure_format::__private::GroupLinkStorage;
@@ -35,9 +35,9 @@ use super::object_header::{OhRegion, V1_MESSAGE_ALIGNMENT};
 use crate::error::Error;
 use crate::error::FormatError;
 use crate::filter_pipeline::FilterPipeline;
-use crate::link_phase_change::{LinkPhaseChange, LinkPhaseChangeExt, LinkStorage};
+use crate::link_phase_change::{LinkPhaseChange, LinkPhaseChangeExt as _, LinkStorage};
 use crate::object_path::LinkNameBuf;
-use crate::source::OriginalSource;
+use crate::source::OriginalSource as _;
 
 mod hard_link;
 mod link_patches;
@@ -651,7 +651,7 @@ mod tests {
     use hdf5_pure_core::MessageType;
     #[cfg(test)]
     use hdf5_pure_core::RelativeAddress;
-    use hdf5_pure_format::__private::Encode;
+    use hdf5_pure_format::__private::Encode as _;
     use hdf5_pure_format::__private::MessageFlags;
     use hdf5_pure_format::__private::MessageRecordLayout;
     use hdf5_pure_format::__private::ObjectHeaderPrefix;
@@ -665,7 +665,7 @@ mod tests {
     use crate::LinkPhaseChange;
     use crate::edit::test_util as edit_test_util;
     use crate::file_writer;
-    use crate::link_phase_change::LinkPhaseChangeExt;
+    use crate::link_phase_change::LinkPhaseChangeExt as _;
     use crate::object_path::LinkNameBuf;
 
     #[test]

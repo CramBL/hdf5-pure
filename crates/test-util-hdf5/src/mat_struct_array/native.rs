@@ -25,7 +25,7 @@ use libhdf5::GroupStorageType;
 use libhdf5::H5Type;
 use libhdf5::Location;
 use libhdf5::LocationType;
-use libhdf5::ObjectReference;
+use libhdf5::ObjectReference as _;
 use libhdf5::ObjectReference1;
 use libhdf5::ReferencedObject;
 use libhdf5::dataset::Layout;

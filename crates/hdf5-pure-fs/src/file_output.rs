@@ -2,7 +2,7 @@
 //! ready, locks it, and only then truncates it.
 
 use std::fs::{File, OpenOptions};
-use std::io::{self, BufWriter, Write};
+use std::io::{self, BufWriter, Write as _};
 use std::path::Path;
 
 use hdf5_pure_core::PhysicalAddress;
@@ -129,7 +129,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     use std::path::Path;
 
-    use hdf5_pure_io::__private::ByteWriter;
+    use hdf5_pure_io::__private::ByteWriter as _;
 
     use super::FileOutput;
     use crate::error::FileError;

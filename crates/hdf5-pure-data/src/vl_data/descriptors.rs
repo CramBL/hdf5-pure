@@ -6,7 +6,8 @@ use hdf5_pure_core::__private::ElementSize;
 use hdf5_pure_core::{Datatype, FormatError, OffsetWidth, RelativeAddress, VlenStringReadOptions};
 pub use hdf5_pure_format::__private::EmbeddedVlenSlots;
 use hdf5_pure_format::__private::{
-    self as format, DecodePrefix, Encode, GLOBAL_HEAP_MAX_OBJECTS, Narrow, VariableLengthDescriptor,
+    self as format, DecodePrefix as _, Encode as _, GLOBAL_HEAP_MAX_OBJECTS, Narrow as _,
+    VariableLengthDescriptor,
 };
 
 /// Parsed variable-length descriptors checked against [`VlenStringReadOptions`].

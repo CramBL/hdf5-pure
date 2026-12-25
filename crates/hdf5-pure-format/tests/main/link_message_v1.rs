@@ -1,4 +1,4 @@
-use core::error::Error;
+use core::error::Error as _;
 
 use hdf5_pure_core::{CharacterSet, FormatError, OffsetWidth, RelativeAddress};
 use hdf5_pure_format::__private::write::{self, HeaderMessage};

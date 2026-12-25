@@ -9,7 +9,7 @@ use hdf5_pure_core::{
     CompoundMember, CompoundType, Datatype, DatatypeByteOrder, DatatypeMemberName, FixedPointType,
     FloatingPointType, FormatError, H5Compound,
 };
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 
 /// Encodes `values` into their compound [`Datatype`] and packed element bytes.
 ///

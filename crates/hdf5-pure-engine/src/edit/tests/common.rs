@@ -12,7 +12,7 @@ use crate::error::Error;
 use crate::file_lock::FileLocking;
 use crate::file_space_info::FileSpacePageSize;
 use crate::object_path::ObjectPath;
-use crate::source::OriginalSource;
+use crate::source::OriginalSource as _;
 
 /// Writes an unlimited, chunked `i32` dataset named `d`, initialized with `0..n`.
 pub(super) fn build_appendable(path: &Path, n: i32, chunk: u64) {

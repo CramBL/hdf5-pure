@@ -5,7 +5,7 @@ use hdf5_pure_format::__private::FormatWidths;
 #[cfg(test)]
 use hdf5_pure_format::__private::MessageFlags;
 use hdf5_pure_format::__private::MessageRecordLayout;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_format::__private::ObjectHeaderAllocationGeometry;
 #[cfg(test)]
 use hdf5_pure_format::__private::ObjectHeaderContinuation;

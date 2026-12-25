@@ -4,7 +4,7 @@ use alloc::vec;
 use rstest::rstest;
 
 use crate::address::RelativeAddress;
-use crate::codec::Encode;
+use crate::codec::Encode as _;
 use crate::dense_attribute_write::{DenseAttrCreationOrder, DenseAttrs, test_support};
 
 #[rstest]

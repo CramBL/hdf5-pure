@@ -10,7 +10,7 @@ use super::WriteEngine;
 use super::aggregation::AggregateSpace;
 use crate::error::FormatError;
 use crate::free_sections::ReusableSpaceStats;
-use crate::free_sections::ReusableSpaceStatsExt;
+use crate::free_sections::ReusableSpaceStatsExt as _;
 use crate::free_space_manager::ManagerProjection;
 
 /// Reusable space and physical file geometry borrowed from one editing session.

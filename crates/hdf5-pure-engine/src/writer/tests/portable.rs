@@ -5,7 +5,7 @@ use hdf5_pure_core::{AttrValue, PhysicalAddress, UserblockSize};
 use hdf5_pure_io::__private::{ByteWriter, EmissionError};
 use hdf5_pure_metadata::__private::superblock;
 
-use super::super::{FileBuilder, FileBuilderExt};
+use super::super::{FileBuilder, FileBuilderExt as _};
 
 #[test]
 fn file_builder_finish_and_finish_to_writer_emit_identical_bytes() {

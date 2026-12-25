@@ -2,12 +2,12 @@
 
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
-use alloc::string::ToString;
+use alloc::string::ToString as _;
 use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::{ByteLength, FileRange};
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_space::__private::{Extent, FreeClass, ReturnedExtents, SessionAppendSnapshot};
 
 use super::{PublicationPurpose, PublicationState};

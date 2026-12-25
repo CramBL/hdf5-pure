@@ -7,7 +7,7 @@ use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::RelativeAddress;
 
-use super::admission::TrackedSpace;
+use super::admission::TrackedSpace as _;
 use super::aggregator::{AggregationError, ClassicAggregators};
 use super::allocation::AllocationClass;
 use super::deferred::DeferredFrees;

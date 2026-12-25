@@ -4,7 +4,7 @@ use hdf5_pure::FileBuilder;
 use hdf5_pure::FormatError;
 use hdf5_pure::RepackOptions;
 use hdf5_pure_format::__private::AccessMode;
-use hdf5_pure_format::__private::DecodeFrame;
+use hdf5_pure_format::__private::DecodeFrame as _;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::GroupInfo;
 use hdf5_pure_format::__private::OwnedLink;

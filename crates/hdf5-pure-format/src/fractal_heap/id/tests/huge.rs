@@ -3,7 +3,7 @@ use test_util::fractal_heap;
 use test_util::widths::Widths;
 
 use super::*;
-use crate::codec::DecodeFrame;
+use crate::codec::DecodeFrame as _;
 use crate::fractal_heap::{
     FractalHeapIdKind, FractalHeapIdLayout, FractalHeapIdView, test_support,
 };

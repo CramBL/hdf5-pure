@@ -11,7 +11,7 @@ use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::FormatWidths;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_format::__private::write;
 
 use crate::attribute_request::{self, PreparedAttributes};
@@ -974,7 +974,7 @@ mod tests {
     use crate::error::FormatError;
     use crate::type_builders::test_util::UnreadProvider;
     use crate::type_builders::{
-        DatasetBuilder, DatasetBuilderExt, ObjectRefPatch, ObjectRefTarget, VlStringStaging,
+        DatasetBuilder, DatasetBuilderExt as _, ObjectRefPatch, ObjectRefTarget, VlStringStaging,
     };
 
     use super::{PreparedBytes, PreparedDataset, PreparedElements, PreparedStorage};

@@ -15,7 +15,7 @@ use hdf5_pure_filter::__private::{
 use hdf5_pure_format::__private::FilterDescription;
 use rstest::rstest;
 
-use super::super::{Filter, FilterExt, FilterParameters};
+use super::super::{Filter, FilterExt as _, FilterParameters};
 use crate::chunked_write::{FilterKind, FilterSpec};
 
 #[rstest]

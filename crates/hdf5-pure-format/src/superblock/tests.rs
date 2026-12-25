@@ -1,7 +1,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use hdf5_pure_core::__private::{FileRange, FileRegion, SuperblockExt, SuperblockStatus};
+use hdf5_pure_core::__private::{FileRange, FileRegion, SuperblockExt as _, SuperblockStatus};
 use hdf5_pure_core::{PhysicalAddress, Superblock, SuperblockVersion};
 use rstest::rstest;
 use test_util::superblock::v0;
@@ -12,8 +12,8 @@ use super::parse::{FIRST_CANDIDATE, SECOND_CANDIDATE, V1_FIELDS_LEN};
 use super::*;
 use crate::address::{BaseAddress, RelativeAddress};
 use crate::bytes;
-use crate::codec::Encode;
-use crate::convert::Narrow;
+use crate::codec::Encode as _;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::signature::HDF5_SIGNATURE;
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};

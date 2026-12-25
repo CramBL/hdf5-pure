@@ -636,7 +636,7 @@ fn an_attribute_name_past_its_length_field_is_refused_without_writing() {
 
 #[test]
 fn attribute_holding_an_object_reference_promotes_to_dense_storage() {
-    use libhdf5::{ObjectReference, ObjectReference1, ReferencedObject};
+    use libhdf5::{ObjectReference as _, ObjectReference1, ReferencedObject};
 
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("ref_attr.h5");
@@ -724,7 +724,7 @@ fn attribute_holding_an_object_reference_promotes_to_dense_storage() {
 /// intact when a subsequent edit rebuilds the fractal heap.
 #[test]
 fn an_already_dense_object_keeps_its_reference_attribute_through_a_rebuild() {
-    use libhdf5::{ObjectReference, ObjectReference1, ReferencedObject};
+    use libhdf5::{ObjectReference as _, ObjectReference1, ReferencedObject};
 
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("dense_ref_attr.h5");
@@ -788,7 +788,7 @@ fn an_already_dense_object_keeps_its_reference_attribute_through_a_rebuild() {
 #[test]
 fn a_variable_length_of_references_does_not_block_the_move_to_a_heap() {
     use libhdf5::types::VarLenArray;
-    use libhdf5::{ObjectReference, ObjectReference1, ReferencedObject};
+    use libhdf5::{ObjectReference as _, ObjectReference1, ReferencedObject};
 
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("dimension_list.h5");

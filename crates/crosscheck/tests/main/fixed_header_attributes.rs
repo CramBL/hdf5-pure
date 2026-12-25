@@ -2,7 +2,7 @@
 
 use hdf5_pure::{AttrValue, File, FileBuilder, FileSpaceSettings, LibVer, MaxExtent, Object};
 use libhdf5::types::{VarLenArray, VarLenUnicode};
-use libhdf5::{ObjectReference, ObjectReference1, ReferencedObject};
+use libhdf5::{ObjectReference as _, ObjectReference1, ReferencedObject};
 use test_util_hdf5::__private::heap_members::MemberLifetime;
 use test_util_hdf5::absence;
 use test_util_hdf5::file;

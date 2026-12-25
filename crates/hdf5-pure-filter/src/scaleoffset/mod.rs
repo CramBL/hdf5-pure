@@ -8,7 +8,7 @@
 //! while the packed offsets have the same bit order for every dataset.
 
 use alloc::format;
-use alloc::string::ToString;
+use alloc::string::ToString as _;
 use alloc::vec;
 use alloc::vec::Vec;
 

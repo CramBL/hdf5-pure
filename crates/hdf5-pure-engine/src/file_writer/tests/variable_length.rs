@@ -4,7 +4,6 @@ use hdf5_pure_core::{CharacterSet, Datatype, FormatError, MaxExtent, VariableLen
 use hdf5_pure_format::__private::ModernSuperblockLayout;
 
 use super::super::*;
-use crate::type_builders::DatasetBuilderExt;
 
 #[test]
 fn vlen_string_dataset_roundtrips_values() {

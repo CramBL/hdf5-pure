@@ -19,7 +19,7 @@ use crate::File;
 use crate::FileBuilder;
 use crate::FileLocking;
 use crate::PersistedFreeSpacePolicy;
-use crate::chunk_index_inplace::Store;
+use crate::chunk_index_inplace::Store as _;
 use crate::edit::AppendBuilder;
 use crate::edit::AppendTarget;
 use crate::edit::WriteEngine;
@@ -35,7 +35,7 @@ use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
 use crate::source::MetadataCacheConfig;
 use crate::source::Source;
-use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt as _};
 
 #[rstest]
 fn persistent_reuse_precedes_aggregates(

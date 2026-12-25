@@ -17,7 +17,7 @@ use crate::edit::staging::StagedDataset;
 use crate::edit::{UNDEF, WriteEngine};
 use crate::error::{Error, FormatError};
 use crate::object_path::{LinkNameBuf, ObjectPathBuf};
-use crate::source::OriginalSource;
+use crate::source::OriginalSource as _;
 use crate::type_builders::{self, ObjectRefTarget};
 
 pub(super) struct PreparedReference {

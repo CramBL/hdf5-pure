@@ -3,8 +3,8 @@ use alloc::vec::Vec;
 
 use super::{CHECKSUM_LEN, MessageRecordLayout, ObjectHeaderChunkEncoding};
 use crate::bytes::{self, ByteCursor};
-use crate::codec::{DecodePrefix, Encode, Parsed, Sealed};
-use crate::convert::Narrow;
+use crate::codec::{DecodePrefix, Encode as _, Parsed, Sealed};
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::object_header::HeaderMessage;
 use crate::object_header::ObjectHeader;

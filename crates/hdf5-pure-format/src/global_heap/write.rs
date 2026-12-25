@@ -12,7 +12,7 @@ use super::index::{GLOBAL_HEAP_MAX_OBJECTS, IndexSet};
 use super::object::OBJECT_RESERVED_LEN;
 use crate::bytes::UnexpectedEof;
 use crate::codec::{Encode, Sealed};
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::width;
 use crate::width::LengthWidth;

@@ -11,7 +11,7 @@ use hdf5_pure_data::__private::FillPattern;
 use hdf5_pure_data::__private::LogicalChunkSize;
 use hdf5_pure_filter::__private::{FILTER_SHUFFLE, FilterScratch};
 use hdf5_pure_format::__private::{
-    FILTER_PIPELINE_VERSION_TWO, FilterDescription, FilterPipeline, Narrow, OwnedBody,
+    FILTER_PIPELINE_VERSION_TWO, FilterDescription, FilterPipeline, Narrow as _, OwnedBody,
 };
 use hdf5_pure_metadata::__private::shared_message::ResolvedBody;
 use rstest::rstest;

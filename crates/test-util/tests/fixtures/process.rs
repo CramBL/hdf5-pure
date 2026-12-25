@@ -2,7 +2,7 @@
 
 use core::error::Error as StdError;
 use std::env;
-use std::io::{self, Write};
+use std::io::{self, Write as _};
 
 fn main() -> Result<(), Box<dyn StdError>> {
     let operation = Operation::parse(env::args().nth(1).as_deref())?;

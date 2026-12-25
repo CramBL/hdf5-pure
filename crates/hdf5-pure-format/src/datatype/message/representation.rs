@@ -17,7 +17,7 @@ use hdf5_pure_core::{
 use super::compound_layout::CompoundLayout;
 use super::parse::ParsedProperties;
 use super::version::{DatatypeVersion, FloatingPointByteOrder};
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::datatype::header::{
     ARRAY_CLASS, BIT_FIELD_CLASS, COMPLEX_CLASS, COMPOUND_CLASS, ENUMERATION_CLASS,
     FIXED_POINT_CLASS, FLOATING_POINT_CLASS, OPAQUE_CLASS, STRING_CLASS, TIME_CLASS,

@@ -4,7 +4,7 @@ use test_util::widths::Widths;
 
 use crate::address::RelativeAddress;
 use crate::btree::v1::{BTreeV1Node, BTreeV1NodeHeader};
-use crate::codec::DecodeFrame;
+use crate::codec::DecodeFrame as _;
 use crate::error::FormatError;
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 

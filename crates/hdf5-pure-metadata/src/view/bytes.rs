@@ -3,12 +3,13 @@
 use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::{
-    AddressRangeExt, BaseAddressExt, FileRange, MetadataBytesExt, MetadataFrame, ReadAt,
+    AddressRangeExt as _, BaseAddressExt as _, FileRange, MetadataBytesExt as _, MetadataFrame,
+    ReadAt,
 };
 use hdf5_pure_core::{
     AddressRange, BaseAddress, FormatError, MetadataBytes, PhysicalAddress, RelativeAddress,
 };
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 
 use super::PhysicalBytes;
 

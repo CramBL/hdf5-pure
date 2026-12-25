@@ -2,7 +2,7 @@ use rstest::rstest;
 
 use super::*;
 use crate::address::RelativeAddress;
-use crate::codec::DecodeFrame;
+use crate::codec::DecodeFrame as _;
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
 use crate::object_header::v1::chunk::OBJECT_HEADER_V1_MESSAGE_PREFIX_LEN;

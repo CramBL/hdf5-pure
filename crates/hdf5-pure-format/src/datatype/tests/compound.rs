@@ -1,7 +1,7 @@
 use alloc::vec;
 use core::num::NonZeroU32;
 
-use byteorder::{ByteOrder, LittleEndian};
+use byteorder::{ByteOrder as _, LittleEndian};
 use hdf5_pure_core::{
     ArrayType, CompoundMember, CompoundType, Datatype, DatatypeByteOrder, DatatypeMemberName,
     FixedPointType, FloatingPointLayout, FloatingPointType, FormatError,

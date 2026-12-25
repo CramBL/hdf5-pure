@@ -1,6 +1,6 @@
 use hdf5_pure_format::__private::{
-    BodyOrigin, BorrowedBody, DecodeFrame, DecodePrefix, Encode, GroupEstimates, GroupInfo,
-    GroupInfoOutputTooSmall, GroupPhaseChange, LinkStorage, ObjectHeaderVersion,
+    BodyOrigin, BorrowedBody, DecodeFrame as _, DecodePrefix as _, Encode as _, GroupEstimates,
+    GroupInfo, GroupInfoOutputTooSmall, GroupPhaseChange, LinkStorage, ObjectHeaderVersion,
 };
 use hdf5_pure_format::{FormatError, MessageType};
 use rstest::rstest;

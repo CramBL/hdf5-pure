@@ -2,7 +2,7 @@ use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::{FileRange, ReadAt, ResidentReadAt};
 use hdf5_pure_core::{AddressRange, FormatError, MetadataBytes, PhysicalAddress, RelativeAddress};
-use hdf5_pure_format::__private::{FormatWidths, Narrow};
+use hdf5_pure_format::__private::{FormatWidths, Narrow as _};
 
 use crate::address::{AddressMap, ImageFormat};
 

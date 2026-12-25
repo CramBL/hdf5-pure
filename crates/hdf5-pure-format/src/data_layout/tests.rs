@@ -14,7 +14,7 @@ use super::*;
 use crate::address::RelativeAddress;
 use crate::bytes::UnexpectedEof;
 use crate::chunk_record::ChunkRecord;
-use crate::codec::{DecodeFrame, DecodePrefix, Encode};
+use crate::codec::{DecodeFrame as _, DecodePrefix as _, Encode as _};
 use crate::error::{FormatError, OBJECT_HEADER_MESSAGE_MAX};
 use crate::extensible_array::ExtensibleArrayCreationParameters;
 use crate::fixed_array::FIXED_ARRAY_PAGE_BITS;

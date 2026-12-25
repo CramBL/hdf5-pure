@@ -10,7 +10,7 @@ use super::META;
 use super::PAGE;
 use super::RAW;
 use super::normalization;
-use crate::admission::TrackedSpace;
+use crate::admission::TrackedSpace as _;
 use crate::list::FreeList;
 use crate::paged::FreeClass;
 use crate::paged::PagedEdit;

@@ -21,7 +21,7 @@ use crate::edit::commit::fixed_header::{FixedHeaderSwitches, LiveWrite, SwitchSt
 use crate::edit::object_header::fixed_v2::V2HeaderUpdateOutput;
 use crate::error::Error;
 use crate::image::WriteBuffering;
-use crate::source::{MetadataCacheConfig, Source};
+use crate::source::{MetadataCacheConfig, Source as _};
 use crate::{File, FileAccessProperties, FileBuilder, SyncPolicy};
 
 #[rstest]

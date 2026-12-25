@@ -1,5 +1,5 @@
 use alloc::collections::BTreeMap;
-use core::error::Error as StdError;
+use core::error::Error as _;
 use core::num::NonZeroU32;
 use std::io::Cursor;
 

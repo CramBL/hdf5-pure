@@ -261,7 +261,7 @@ fn a_reader_without_a_lock_admits_an_editor(#[case] open: impl Fn(PathBuf) -> Re
 #[case::best_effort(FileAccessProperties::new().with_locking(FileLocking::BestEffort))]
 #[case::enabled(FileAccessProperties::new().with_locking(FileLocking::Enabled))]
 fn open_reads_a_read_only_file_in_a_read_only_directory(#[case] properties: FileAccessProperties) {
-    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::fs::PermissionsExt as _;
 
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("read_only.h5");

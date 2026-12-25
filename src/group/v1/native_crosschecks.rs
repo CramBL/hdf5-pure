@@ -4,7 +4,7 @@
 use alloc::collections::BTreeMap;
 
 use hdf5_pure_format::__private::{
-    BTreeV1ChunkNode, BTreeV1ChunkNodeContext, BTreeV1Node, DecodePrefix, OwnedLink,
+    BTreeV1ChunkNode, BTreeV1ChunkNodeContext, BTreeV1Node, DecodePrefix as _, OwnedLink,
     OwnedLinkTarget, OwnedSymbolicLinkTarget,
 };
 use hdf5_pure_metadata::__private::group::v1 as group_v1;

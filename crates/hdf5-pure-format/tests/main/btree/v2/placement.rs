@@ -9,7 +9,7 @@ use hdf5_pure_format::__private::BTreeV2Layout;
 use hdf5_pure_format::__private::BTreeV2Node;
 use hdf5_pure_format::__private::BTreeV2Plan;
 use hdf5_pure_format::__private::BTreeV2WriteDialect;
-use hdf5_pure_format::__private::DecodeFrame;
+use hdf5_pure_format::__private::DecodeFrame as _;
 use hdf5_pure_format::__private::FormatWidths;
 use rstest::rstest;
 

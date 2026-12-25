@@ -14,7 +14,7 @@ use hdf5_pure_core::MessageType;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_format::__private as format;
-use hdf5_pure_format::__private::Encode;
+use hdf5_pure_format::__private::Encode as _;
 use hdf5_pure_format::__private::MessageFlags;
 use hdf5_pure_format::__private::ObjectHeaderContinuation;
 use hdf5_pure_format::__private::ObjectHeaderContinuationChunk;
@@ -39,7 +39,7 @@ use crate::error::{Error, FormatError};
 use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
 use crate::source::{BytesSource, MetadataCacheConfig};
-use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt as _};
 use crate::{File, FileBuilder, LibVer, Object, SyncPolicy};
 
 #[derive(Clone, Copy, Debug)]

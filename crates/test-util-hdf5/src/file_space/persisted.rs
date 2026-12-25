@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use hdf5_pure_core::__private::FileSpaceInfoFields;
-use hdf5_pure_core::__private::SuperblockExt;
+use hdf5_pure_core::__private::SuperblockExt as _;
 use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::EofAddress;
 use hdf5_pure_core::FileSpaceSettings;
@@ -11,7 +11,7 @@ use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::Superblock;
 use hdf5_pure_engine::File;
 use hdf5_pure_engine::FileBuilder;
-use hdf5_pure_format::__private::{self as format, Encode};
+use hdf5_pure_format::__private::{self as format, Encode as _};
 
 use crate::storage;
 

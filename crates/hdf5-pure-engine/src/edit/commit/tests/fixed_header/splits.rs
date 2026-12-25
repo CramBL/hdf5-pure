@@ -5,7 +5,7 @@ use std::path::Path;
 use hdf5_pure_core::__private::{FileRange, NonZeroByteLength, PHYSICAL_SECTOR_SIZE};
 use hdf5_pure_core::{AttrValue, FileSpaceSettings, MessageType, PhysicalAddress, UserblockSize};
 use hdf5_pure_format::__private::{
-    Encode, MessageFlags, ObjectHeaderContinuation, ObjectHeaderContinuationChunk,
+    Encode as _, MessageFlags, ObjectHeaderContinuation, ObjectHeaderContinuationChunk,
     ObjectHeaderContinuedChunkZero, ObjectHeaderPrefix, ObjectTimes,
 };
 use hdf5_pure_space::__private::{AllocationClass, ReservationRequest};
@@ -22,7 +22,7 @@ use crate::edit::commit::fixed_header::SwitchStage;
 use crate::edit::object_header::fixed_v2::{ChunkZeroRetention, V2HeaderUpdatePlan};
 use crate::edit::object_header::{self, OhChunk, OhRegion, TimestampUpdate};
 use crate::image::WriteBuffering;
-use crate::source::{BytesSource, MetadataCacheConfig, Source};
+use crate::source::{BytesSource, MetadataCacheConfig, Source as _};
 use crate::{File, FileBuilder, LibVer, SyncPolicy};
 
 const SAMPLE_TIMES: ObjectTimes = ObjectTimes {

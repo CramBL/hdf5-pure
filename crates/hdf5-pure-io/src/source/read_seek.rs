@@ -83,7 +83,7 @@ mod tests {
     use alloc::vec::Vec;
     use std::io::{self, Cursor, Read, Seek, SeekFrom};
 
-    use hdf5_pure_core::{FormatError, Source};
+    use hdf5_pure_core::{FormatError, Source as _};
     use rstest::rstest;
 
     use super::ReadSeekSource;

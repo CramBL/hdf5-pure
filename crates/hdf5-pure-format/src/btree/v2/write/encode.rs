@@ -13,7 +13,7 @@ use crate::btree::v2::node::NODE_VERSION;
 use crate::bytes::{SliceWriter, UnexpectedEof};
 use crate::checksum;
 use crate::codec::{Encode, Sealed};
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::width;
 use crate::width::FormatWidths;

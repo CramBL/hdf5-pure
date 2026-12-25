@@ -6,7 +6,7 @@
 //! writes from stored pointer fields, then compare their event positions with ownership publication
 //! in each trace.
 
-use hdf5_pure_core::__private::BaseAddressExt;
+use hdf5_pure_core::__private::BaseAddressExt as _;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::DecodedRelativeAddress;

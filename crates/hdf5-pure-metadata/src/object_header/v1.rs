@@ -1,13 +1,13 @@
 use alloc::vec::Vec;
 
-use hdf5_pure_core::__private::BaseAddressExt;
+use hdf5_pure_core::__private::BaseAddressExt as _;
 use hdf5_pure_core::__private::{FileRange, FileRegion, ReadAt};
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_format::__private::DecodeFrame;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::DecodeFrame as _;
+use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_format::__private::{
     HeaderMessage, MessageFilter, OBJECT_HEADER_V1_MESSAGE_PREFIX_LEN, OBJECT_HEADER_V1_PROBE_LEN,
     ObjectHeader, ObjectHeaderContinuation, ObjectHeaderV1ChunkFrame, ObjectHeaderV1LengthProbe,

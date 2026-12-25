@@ -14,7 +14,7 @@ use hdf5_pure_mat::{OneDimensionalMode, StringClass};
 use rstest::rstest;
 use serde::de::IntoDeserializer;
 use serde::de::value::{BytesDeserializer, Error as ValueError, MapDeserializer};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize as _, Serialize};
 
 use crate::support;
 

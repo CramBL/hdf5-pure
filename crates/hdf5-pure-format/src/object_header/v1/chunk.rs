@@ -2,7 +2,7 @@ use core::iter::FusedIterator;
 
 use crate::bytes::ByteCursor;
 use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;

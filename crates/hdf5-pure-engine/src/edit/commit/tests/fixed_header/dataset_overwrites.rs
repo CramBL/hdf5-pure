@@ -37,7 +37,7 @@ use crate::error::{Error, FormatError};
 use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
 use crate::source::{BytesSource, MetadataCacheConfig};
-use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt as _};
 use crate::{ContiguousStorage, File, FileBuilder, Layout, LibVer, Object, SyncPolicy};
 
 #[derive(Clone, Copy, Debug)]

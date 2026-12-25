@@ -7,7 +7,7 @@ use core::ops::Range;
 use hdf5_pure_core::{__private, Datatype, ReferenceKind, VariableLengthType};
 
 use super::references;
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::variable_length_descriptor::VariableLengthDescriptor;
 use crate::width::OffsetWidth;

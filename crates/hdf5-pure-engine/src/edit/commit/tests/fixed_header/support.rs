@@ -7,7 +7,7 @@ use hdf5_pure_core::{
     SuperblockVersion,
 };
 use hdf5_pure_format::__private::AttributeMessage;
-use hdf5_pure_format::__private::Encode;
+use hdf5_pure_format::__private::Encode as _;
 use hdf5_pure_format::__private::MessageFlags;
 use hdf5_pure_format::__private::write;
 use hdf5_pure_metadata::__private::superblock;

@@ -20,7 +20,7 @@ use hdf5_pure::FreeSpaceManagerRole;
 use hdf5_pure::MaxExtent;
 use hdf5_pure::RelativeAddress;
 use hdf5_pure::SyncPolicy;
-use hdf5_pure_core::__private::BaseAddressExt;
+use hdf5_pure_core::__private::BaseAddressExt as _;
 
 use hdf5_pure_core::__private::FileSpaceInfoFields;
 use hdf5_pure_format::__private::NUM_FILE_FSM_MANAGERS;
@@ -255,7 +255,7 @@ fn trailing_slack_past_recorded_eof_stays_readable() {
     // leftover bytes to reproduce that physical state.
     const SLACK: u64 = 4096;
     {
-        use std::io::Write;
+        use std::io::Write as _;
         let mut handle = std::fs::OpenOptions::new()
             .append(true)
             .open(&path)

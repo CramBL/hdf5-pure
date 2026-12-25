@@ -2,7 +2,7 @@ use alloc::sync::Arc;
 use core::sync::atomic::AtomicU64;
 use core::sync::atomic::Ordering;
 use std::fs::OpenOptions;
-use std::io::Seek;
+use std::io::Seek as _;
 use std::io::SeekFrom;
 
 use hdf5_pure_core::__private::FileRange;

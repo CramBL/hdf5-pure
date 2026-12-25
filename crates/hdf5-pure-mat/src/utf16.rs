@@ -3,7 +3,7 @@
 #[cfg(any(test, feature = "serde"))]
 use alloc::string::String;
 #[cfg(any(test, feature = "serde"))]
-use alloc::string::ToString;
+use alloc::string::ToString as _;
 use alloc::vec::Vec;
 
 #[cfg(any(test, feature = "serde"))]

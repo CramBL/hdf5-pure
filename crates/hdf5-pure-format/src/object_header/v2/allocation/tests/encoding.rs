@@ -12,7 +12,7 @@ use super::support::{
     self, EmptyRecords, FOUR_BYTE_CHUNK_SIZE, TRACKED, TRACKED_FLAGS, TWO_BYTE_CHUNK_SIZE,
 };
 use crate::address::RelativeAddress;
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::OBJECT_HEADER_MESSAGE_MAX;
 use crate::message_flags::MessageFlags;
 use crate::object_header::v2::{CHECKSUM_LEN, ObjectHeaderPrefix, ParsedObjectHeaderPrefix};

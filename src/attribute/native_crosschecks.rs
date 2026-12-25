@@ -1,19 +1,19 @@
 #![cfg(test)]
 
-use hdf5_pure_format::__private::{AttributeContext, DecodePrefix, ObjectHeaderVersion, read};
+use hdf5_pure_format::__private::{AttributeContext, DecodePrefix as _, ObjectHeaderVersion, read};
 use rstest::rstest;
 use test_util::object_header::v1;
 use test_util_hdf5::attribute_versions::{self, NativeAttribute, Storage};
 
 use crate::access_mode::AccessMode;
 use crate::address::{AddressMap, ImageFormat};
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::extension::OpeningMetadata;
 use crate::message_type::MessageType;
 use crate::shared_message::SourceResolver;
 use crate::source::BytesSource;
 use crate::source::OpenedSource;
-use crate::source::OriginalSource;
+use crate::source::OriginalSource as _;
 use crate::superblock;
 
 // Each case lists the first two bytes of every attribute message libhdf5 writes: the version, and

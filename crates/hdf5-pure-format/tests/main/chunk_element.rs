@@ -1,7 +1,7 @@
 use hdf5_pure_core::{FormatError, OffsetWidth, RelativeAddress};
 use hdf5_pure_format::__private::{
-    ChunkElement, ChunkElementContext, ChunkElementEncoding, ChunkRecord, DecodeFrame,
-    DecodePrefix, Encode, write,
+    ChunkElement, ChunkElementContext, ChunkElementEncoding, ChunkRecord, DecodeFrame as _,
+    DecodePrefix as _, Encode as _, write,
 };
 use rstest::rstest;
 

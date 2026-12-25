@@ -4,7 +4,7 @@ use hdf5_pure_core::FormatError;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::FormatWidths;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_format::__private::{MessageFilter, OHDR_SIGNATURE, ObjectHeader};
 
 use super::ObjectHeaderChunk;

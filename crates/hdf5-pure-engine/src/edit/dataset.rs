@@ -12,7 +12,7 @@ use core::num::{NonZeroU32, NonZeroUsize};
 use core::ops::Range;
 
 use hdf5_pure_core::__private::ByteLength;
-use hdf5_pure_core::__private::DataspaceExt;
+use hdf5_pure_core::__private::DataspaceExt as _;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_core::CharacterSet;
@@ -43,17 +43,17 @@ use hdf5_pure_format::__private::ChunkedGeometry;
 use hdf5_pure_format::__private::ChunkedLayoutFlags;
 use hdf5_pure_format::__private::DataLayout;
 use hdf5_pure_format::__private::DataLayoutInspection;
-use hdf5_pure_format::__private::DataspaceFormatExt;
+use hdf5_pure_format::__private::DataspaceFormatExt as _;
 use hdf5_pure_format::__private::DataspaceRecord;
 use hdf5_pure_format::__private::DatatypeLocation;
-use hdf5_pure_format::__private::DecodePrefix;
+use hdf5_pure_format::__private::DecodePrefix as _;
 use hdf5_pure_format::__private::DenseAttrFixup;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::HeaderTailSectorPlan;
 use hdf5_pure_format::__private::IndexSlots;
 use hdf5_pure_format::__private::LayoutVersion;
 use hdf5_pure_format::__private::MessageFlags;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_format::__private::Parsed;
 use hdf5_pure_format::__private::SlotOccupancy;
 use hdf5_pure_format::__private::read;
@@ -100,7 +100,7 @@ use crate::file_writer::DenseAttrCreationOrder;
 use crate::filter_pipeline::FilterPipeline;
 use crate::object_path::{LinkNameBuf, ObjectPathBuf};
 use crate::source::OpenedSource;
-use crate::source::{OriginalSource, Source};
+use crate::source::{OriginalSource as _, Source as _};
 use crate::type_builders::{self, DatasetBuilder, VlStringStaging};
 
 #[cfg(test)]

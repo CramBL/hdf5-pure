@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 use core::num::NonZeroUsize;
 
 use hdf5_pure_core::{FillTime, FormatError, MessageType};
-use hdf5_pure_format::__private::{DecodePrefix, FillValueMessage, FillValueView};
+use hdf5_pure_format::__private::{DecodePrefix as _, FillValueMessage, FillValueView};
 
 /// A dataset's fill bytes, with zero and unknown patterns represented separately.
 ///

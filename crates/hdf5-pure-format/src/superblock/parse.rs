@@ -13,7 +13,7 @@ use crate::address::BaseAddress;
 use crate::bytes;
 use crate::checksum;
 use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::signature::HDF5_SIGNATURE;
 use crate::width::FormatWidths;

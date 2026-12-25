@@ -1,7 +1,7 @@
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::RelativeAddress;
-use hdf5_pure_format::__private::{DecodeFrame, DecodePrefix, VariableLengthDescriptor};
+use hdf5_pure_format::__private::{DecodeFrame as _, DecodePrefix as _, VariableLengthDescriptor};
 use rstest::rstest;
 use test_util::variable_length_descriptor::Address;
 

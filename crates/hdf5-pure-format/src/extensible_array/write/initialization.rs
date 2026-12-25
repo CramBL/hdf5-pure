@@ -4,7 +4,7 @@ use super::occupancy::SlotOccupancy;
 use super::plan::ExtensibleArrayPlan;
 use crate::address::RelativeAddress;
 use crate::chunk_record::{ChunkElementEncoding, IndexSlots};
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::extensible_array::{ExtensibleArrayCreationParameters, ExtensibleArrayGeometry};
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};

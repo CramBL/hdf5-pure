@@ -9,7 +9,7 @@ use hdf5_pure::{
 use libhdf5::Datatype as NativeDatatype;
 use libhdf5::Extent as NativeExtent;
 use libhdf5::H5Type;
-use libhdf5::ObjectReference;
+use libhdf5::ObjectReference as _;
 use libhdf5::ObjectReference1;
 use libhdf5::plist::dataset_create::{
     DatasetCreate, FillTime as NativeFillTime, FillValue as NativeFillValue,

@@ -22,11 +22,11 @@ use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::ChunkedLayoutFlags;
 use hdf5_pure_format::__private::DONT_FILTER_PARTIAL_BOUND_CHUNKS;
 use hdf5_pure_format::__private::DataLayout;
-use hdf5_pure_format::__private::DecodeFrame;
-use hdf5_pure_format::__private::Encode;
+use hdf5_pure_format::__private::DecodeFrame as _;
+use hdf5_pure_format::__private::Encode as _;
 use hdf5_pure_format::__private::FilterPipeline;
 use hdf5_pure_format::__private::FilteredSingleChunk;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_format::__private::SINGLE_INDEX_WITH_FILTER;
 use rstest::rstest;
 
@@ -43,11 +43,11 @@ use crate::chunk_cache::ChunkCache;
 use crate::chunked_read;
 use crate::chunked_write;
 use crate::reader::Dataset;
-use crate::reader::DatasetExt;
+use crate::reader::DatasetExt as _;
 use crate::reader::Object;
 use crate::source;
 use crate::type_builders::DatasetBuilder;
-use crate::type_builders::DatasetBuilderExt;
+use crate::type_builders::DatasetBuilderExt as _;
 
 #[rstest]
 #[case::one_dimension(&[10], &[4], &[false, false, true])]

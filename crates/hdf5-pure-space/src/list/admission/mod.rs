@@ -8,7 +8,7 @@ use hdf5_pure_core::__private::ByteLength;
 use super::FreeList;
 use crate::admission::OrderedReturns;
 use crate::admission::Release;
-use crate::admission::TrackedSpace;
+use crate::admission::TrackedSpace as _;
 use crate::extent::Extent;
 
 impl FreeList {
@@ -18,7 +18,8 @@ impl FreeList {
     /// `threshold` bytes long. Returns the original allocations of seedless runs in address order.
     /// The caller supplies returns disjoint from each other and existing free space.
     ///
-    /// Empty input leaves the list unchanged. A single return uses [`TrackedSpace::release`].
+    /// Empty input leaves the list unchanged. A single return uses
+    /// [`TrackedSpace::release`](crate::admission::TrackedSpace::release).
     /// Multi-allocation batches are ordered once when needed, then merged with existing extents
     /// in one sweep before canonical construction.
     ///

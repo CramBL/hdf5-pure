@@ -16,7 +16,7 @@ use hdf5_pure_data::__private::FillPattern;
 use hdf5_pure_filter::__private::FilterScratch;
 use hdf5_pure_format::__private::ChunkRecord;
 use hdf5_pure_format::__private::FormatWidths;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_format::__private::SingleChunkField;
 use hdf5_pure_metadata::__private::chunk_index::ChunkInfo;
 use hdf5_pure_metadata::__private::chunk_index::StoredChunkSize;

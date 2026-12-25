@@ -5,7 +5,7 @@ use core::cell::RefCell;
 
 use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::{BaseAddress, FormatError, PhysicalAddress};
-use hdf5_pure_format::__private::{FormatWidths, Narrow};
+use hdf5_pure_format::__private::{FormatWidths, Narrow as _};
 
 use crate::address::{AddressMap, ImageFormat};
 use crate::view::{PhysicalView, StoredView};

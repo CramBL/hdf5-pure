@@ -705,7 +705,7 @@ mod tests {
 
     use rstest::rstest;
 
-    use super::{Hyperslab, HyperslabExt, MAX_HYPERSLAB_RANK, ResolvedAxis};
+    use super::{Hyperslab, HyperslabExt as _, MAX_HYPERSLAB_RANK, ResolvedAxis};
     use crate::error::FormatError;
 
     const fn axis(start: u64, count: u64, stride: u64) -> ResolvedAxis {

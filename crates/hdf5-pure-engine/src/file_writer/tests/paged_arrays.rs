@@ -16,7 +16,7 @@ use crate::FreeSpaceManagerRole;
 use crate::PersistedFreeSpacePolicy;
 use crate::RepackOptions;
 use crate::edit::WriteEngine;
-use crate::source::OriginalSource;
+use crate::source::OriginalSource as _;
 use crate::type_builders::DatasetBuilder;
 
 #[rstest]

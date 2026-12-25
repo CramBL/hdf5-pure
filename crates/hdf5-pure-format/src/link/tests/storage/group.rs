@@ -5,7 +5,7 @@ use rstest::rstest;
 
 use super::support;
 use crate::address::RelativeAddress;
-use crate::codec::Encode;
+use crate::codec::Encode as _;
 use crate::error::FormatError;
 use crate::link::creation_order::{LinkCreationCounter, LinkCreationPolicy};
 use crate::link::info::{LinkCreationOrderIndex, LinkInfoMessage};

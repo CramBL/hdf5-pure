@@ -11,7 +11,7 @@ use test_util::sohm;
 use super::message::*;
 use super::read;
 use crate::address::RelativeAddress;
-use crate::codec::{DecodePrefix, Encode};
+use crate::codec::{DecodePrefix as _, Encode as _};
 use crate::datatype::byte_order::DatatypeByteOrder;
 use crate::datatype::{CharacterSet, Datatype};
 use crate::error::FormatError;

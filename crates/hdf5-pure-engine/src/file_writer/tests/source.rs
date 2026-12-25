@@ -1,6 +1,6 @@
 use alloc::borrow::Cow;
 use alloc::format;
-use alloc::string::{String, ToString};
+use alloc::string::{String, ToString as _};
 use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -37,13 +37,13 @@ use crate::file_writer::source::Object;
 use crate::file_writer::source::ObjectSource;
 use crate::file_writer::source::Plan;
 use crate::file_writer::source::SourceLink;
-use crate::link_phase_change::LinkPhaseChangeExt;
+use crate::link_phase_change::LinkPhaseChangeExt as _;
 use crate::object_path::ObjectPathBuf;
-use crate::reader::DatasetExt;
+use crate::reader::DatasetExt as _;
 use crate::type_builders::DatasetBuilder;
-use crate::type_builders::DatasetBuilderExt;
-use crate::type_builders::FinishedGroupExt;
-use crate::type_builders::GroupBuilderExt;
+use crate::type_builders::DatasetBuilderExt as _;
+use crate::type_builders::FinishedGroupExt as _;
+use crate::type_builders::GroupBuilderExt as _;
 
 #[rstest]
 #[case::classic(None)]

@@ -6,8 +6,8 @@ use core::iter;
 use hdf5_pure_core::AddressRange;
 
 use crate::address::RelativeAddress;
-use crate::codec::Encode;
-use crate::convert::Narrow;
+use crate::codec::Encode as _;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::object_header::v2::MAX_OBJECT_HEADER_V2_CONTINUATIONS;
 use crate::object_header::v2::{ObjectHeaderContinuation, ObjectHeaderPrefix};
@@ -150,8 +150,9 @@ impl<'a> ObjectHeaderAllocation<'a> {
     /// Returns each stored chunk address with a bounded encoder for its complete chunk.
     ///
     /// Yields chunks in continuation order, beginning with chunk 0. Each
-    /// [`ObjectHeaderChunkEncoding`] implements [`Encode`] and writes one complete chunk,
-    /// including its prefix or `OCHK` signature, padding, continuation record, and checksum.
+    /// [`ObjectHeaderChunkEncoding`] implements [`Encode`](crate::codec::Encode) and writes
+    /// one complete chunk, including its prefix or `OCHK` signature, padding, continuation record,
+    /// and checksum.
     ///
     /// # Examples
     ///

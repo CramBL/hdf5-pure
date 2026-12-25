@@ -3,9 +3,10 @@ use core::cell::Cell;
 use hdf5_pure_core::{FormatError, OffsetWidth, RelativeAddress};
 use hdf5_pure_format::__private::write;
 use hdf5_pure_format::__private::{
-    AttributeInfoMessage, BodyOrigin, BorrowedBody, DecodeFrame, DecodePrefix, Encode,
-    GroupEstimates, GroupInfo, GroupPhaseChange, LinkCreationOrderIndex, LinkInfoMessage,
-    MessageFlags, MessageRecordLayout, ObjectHeaderPrefix, ObjectHeaderVersion, ObjectHeaderWriter,
+    AttributeInfoMessage, BodyOrigin, BorrowedBody, DecodeFrame as _, DecodePrefix as _,
+    Encode as _, GroupEstimates, GroupInfo, GroupPhaseChange, LinkCreationOrderIndex,
+    LinkInfoMessage, MessageFlags, MessageRecordLayout, ObjectHeaderPrefix, ObjectHeaderVersion,
+    ObjectHeaderWriter,
 };
 use hdf5_pure_format::CharacterSet;
 use hdf5_pure_format::MessageType;

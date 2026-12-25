@@ -11,7 +11,7 @@ use core::slice;
 use core::str;
 
 use serde::de::{self, MapAccess, Unexpected, Visitor};
-use serde::ser::SerializeStruct;
+use serde::ser::SerializeStruct as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::value::ComplexTag;

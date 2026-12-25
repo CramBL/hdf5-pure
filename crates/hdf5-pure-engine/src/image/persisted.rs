@@ -8,7 +8,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::{ByteLength, FileRange};
-use hdf5_pure_core::{FormatError, Source};
+use hdf5_pure_core::{FormatError, Source as _};
 use hdf5_pure_io::__private as image_io;
 
 use crate::error::Error;

@@ -4,7 +4,7 @@ use core::ops::Range;
 use std::fs;
 use std::path::Path;
 
-use hdf5_pure_core::Source;
+use hdf5_pure_core::Source as _;
 use test_util_hdf5::reader::ReadBackend;
 
 pub(in crate::reader) use test_util_hdf5::file_space::assert_eof_matches_physical_size;

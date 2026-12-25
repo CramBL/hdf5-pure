@@ -11,7 +11,7 @@ use hdf5_pure_format::__private::ExtensibleArrayHeaderLocator;
 use hdf5_pure_format::__private::ExtensibleArrayIndexBlock;
 use hdf5_pure_format::__private::ExtensibleArrayIndexBlockRef;
 use hdf5_pure_format::__private::JenkinsLookup3;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 
 use super::EA_CHECKSUM_SIZE;
 use super::EA_POINTER_BATCH_BYTES;

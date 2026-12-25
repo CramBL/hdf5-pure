@@ -12,7 +12,7 @@ use hdf5_pure::{
     Dataset, Datatype, DatatypeByteOrder, Error, File, FileBuilder, FillTime, FixedPointType,
     FormatError, H5Element, MaxExtent, RepackOptions,
 };
-use hdf5_pure_format::__private::{self as format, Encode};
+use hdf5_pure_format::__private::{self as format, Encode as _};
 use rstest::rstest;
 
 use test_util::data_layout;

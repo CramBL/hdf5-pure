@@ -39,7 +39,7 @@ use std::path::Path;
 
 use hdf5_pure::{ChunkIndex, File, FileBuilder, MaxExtent, OffsetWidth, RelativeAddress};
 use hdf5_pure_format::__private::{
-    Encode, GroupLinkStorage, LinkInfoMessage, OwnedLink, OwnedLinkTarget,
+    Encode as _, GroupLinkStorage, LinkInfoMessage, OwnedLink, OwnedLinkTarget,
 };
 use test_util::allocation;
 use test_util::link_message::HardLink;

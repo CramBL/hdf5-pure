@@ -14,7 +14,7 @@ use crate::edit::commit::fixed_header::{FixedHeaderSwitches, LiveWrite};
 use crate::error::{Error, FormatError};
 use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
-use crate::source::{MetadataCacheConfig, Source};
+use crate::source::{MetadataCacheConfig, Source as _};
 use crate::{File, SyncPolicy};
 
 #[test]

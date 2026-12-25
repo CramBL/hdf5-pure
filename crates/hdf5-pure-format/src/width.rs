@@ -23,7 +23,7 @@ pub use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::RelativeAddress;
 
 use crate::bytes;
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 
 /// The width of a file's addresses and the width of its lengths, as its superblock stores them.

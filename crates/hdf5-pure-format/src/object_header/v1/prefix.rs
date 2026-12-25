@@ -3,7 +3,7 @@ use hdf5_pure_core::PhysicalAddress;
 
 use crate::bytes::ByteCursor;
 use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 
 /// The complete prefix of a version 1 object header, from the version byte to the first message

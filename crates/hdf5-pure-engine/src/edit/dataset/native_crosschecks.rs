@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_core::__private::SuperblockExt;
+use hdf5_pure_core::__private::SuperblockExt as _;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::DeflateLevel;
@@ -18,9 +18,9 @@ use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::ChunkRecord;
 use hdf5_pure_format::__private::DataLayout;
-use hdf5_pure_format::__private::DataspaceFormatExt;
+use hdf5_pure_format::__private::DataspaceFormatExt as _;
 use hdf5_pure_format::__private::DatatypeLocation;
-use hdf5_pure_format::__private::Encode;
+use hdf5_pure_format::__private::Encode as _;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::LinkMessage;
 use hdf5_pure_format::__private::LinkTarget;
@@ -42,8 +42,8 @@ use crate::error::Error;
 use crate::file_writer;
 use crate::object_path::LinkNameBuf;
 use crate::source::OpenedSource;
-use crate::source::{BytesSource, OriginalSource, SourceReader};
-use crate::type_builders::{self, DatasetBuilderExt};
+use crate::source::{BytesSource, OriginalSource as _, SourceReader};
+use crate::type_builders::{self, DatasetBuilderExt as _};
 use crate::{DatasetBuilder, File, FileBuilder, LibVer};
 
 #[derive(Clone, Copy, Debug)]

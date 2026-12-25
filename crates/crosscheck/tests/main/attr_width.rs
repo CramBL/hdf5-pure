@@ -21,7 +21,7 @@
 //! `H5Tset_size(N)` is the slot this crate had no way to write before issue
 //! #359, and the one it now has to read back without losing the N.
 
-use core::str::FromStr;
+use core::str::FromStr as _;
 use hdf5_pure::{AttrValue, File, FileBuilder};
 use libhdf5::types::{FixedAscii, FixedUnicode, FloatSize, IntSize, TypeDescriptor};
 

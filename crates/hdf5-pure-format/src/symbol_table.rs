@@ -17,12 +17,12 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 
 use crate::address::BaseAddress;
-use crate::address::BaseAddressExt;
+use crate::address::BaseAddressExt as _;
 use crate::address::RelativeAddress;
 use crate::bytes;
 use crate::bytes::UnexpectedEof;
 use crate::codec::{self, DecodeFrame, DecodePrefix, Encode, Parsed, Sealed};
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::width::{FormatWidths, OffsetWidth};
 

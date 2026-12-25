@@ -1,7 +1,7 @@
 use hdf5_pure_format::__private::write::{self, HeaderMessage};
 use hdf5_pure_format::__private::{
-    BodyOrigin, BorrowedBody, DecodeFrame, DecodePrefix, Encode, FillValueView, MessageFlags,
-    MessageRecordLayout, ObjectHeaderVersion,
+    BodyOrigin, BorrowedBody, DecodeFrame as _, DecodePrefix as _, Encode as _, FillValueView,
+    MessageFlags, MessageRecordLayout, ObjectHeaderVersion,
 };
 use hdf5_pure_format::{FillTime, FormatError, MessageType};
 use rstest::rstest;

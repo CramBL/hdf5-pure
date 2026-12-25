@@ -12,10 +12,10 @@ use hdf5_pure_data::__private::FillPattern;
 use hdf5_pure_filter::__private::{FILTER_DEFLATE, FILTER_SHUFFLE};
 use hdf5_pure_format::__private::ChunkedLayoutFlags;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
-use hdf5_pure_format::__private::DecodeFrame;
+use hdf5_pure_format::__private::DecodeFrame as _;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_format::__private::FilterPipeline;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_io::__private::ByteWriter;
 use hdf5_pure_io::__private::EmissionError;
 use rstest::rstest;

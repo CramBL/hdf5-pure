@@ -6,8 +6,8 @@ use crate::chunk_record::ChunkElement;
 use crate::chunk_record::ChunkElementEncoding;
 use crate::chunk_record::ChunkRecord;
 use crate::chunk_record::write;
-use crate::codec::Encode;
-use crate::convert::Narrow;
+use crate::codec::Encode as _;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 
 /// Reserves capacity for `length` bytes in an empty buffer.

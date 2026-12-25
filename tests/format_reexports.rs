@@ -152,7 +152,7 @@ fn core_types_keep_their_original_paths() {
 
 #[test]
 fn fill_time_api_is_public() {
-    use core::hash::{Hash, Hasher};
+    use core::hash::{Hash as _, Hasher as _};
     use std::hash::DefaultHasher;
 
     assert_eq!(hdf5_pure::FillTime::default(), hdf5_pure::FillTime::IfSet);
@@ -171,7 +171,7 @@ fn fill_time_api_is_public() {
 
 #[test]
 fn creation_order_api_is_public() {
-    use core::hash::{Hash, Hasher};
+    use core::hash::{Hash as _, Hasher as _};
     use std::hash::DefaultHasher;
 
     const DEFAULT_PROPERTIES: FileCreateProperties = FileCreateProperties::new();

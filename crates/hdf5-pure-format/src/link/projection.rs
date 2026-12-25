@@ -12,7 +12,7 @@ use super::view::{LinkMessageView, LinkPrefix, LinkTargetView};
 use super::wire::LinkMessageV1;
 use super::write;
 use crate::address::RelativeAddress;
-use crate::codec::DecodePrefix;
+use crate::codec::DecodePrefix as _;
 use crate::datatype::CharacterSet;
 use crate::error::FormatError;
 use crate::width::OffsetWidth;

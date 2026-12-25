@@ -27,7 +27,7 @@
 )]
 
 use hdf5_pure_data::__private::StoredElement;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 use ndarray::{Array, ArrayD, Dimension, IxDyn};
 
 use crate::element::H5Element;

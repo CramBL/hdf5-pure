@@ -22,7 +22,7 @@ use super::sync::{Shared, WriteOnce};
 use crate::error::{Error, FormatError};
 use crate::filter_pipeline::FilterPipeline;
 use crate::filter_pipeline::RetainedFilterPipeline;
-use crate::swmr_source::ChecksumMismatchError;
+use crate::swmr_source::ChecksumMismatchError as _;
 
 /// A [`Dataset`] handle's object header, its address, and the values decoded from that header.
 pub(crate) struct DatasetState {

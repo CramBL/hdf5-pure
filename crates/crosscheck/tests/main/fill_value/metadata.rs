@@ -1,5 +1,5 @@
 use alloc::collections::BTreeMap;
-use core::str::FromStr;
+use core::str::FromStr as _;
 use std::path::Path;
 
 use hdf5_pure::{AttrValue, DatasetBuilder, File, FileBuilder, FillTime, MaxExtent, ScaleOffset};

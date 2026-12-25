@@ -2,7 +2,7 @@ use rstest::rstest;
 
 use super::{DenseAttrCreationOrder, EncodedDenseAttrs};
 use crate::attribute_message::write::AttributeBody;
-use crate::codec::Encode;
+use crate::codec::Encode as _;
 use crate::dense_attribute_write::{
     plan::{DENSE_ATTR_LENGTH_WIDTH, DENSE_ATTR_OFFSET_WIDTH},
     test_support,

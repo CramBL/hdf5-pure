@@ -8,7 +8,7 @@ use rstest::rstest;
 use test_util::disk_log::{self, DiskOp};
 
 use super::persistent::{self, PersistentStrategy};
-use crate::chunk_index_inplace::Store;
+use crate::chunk_index_inplace::Store as _;
 use crate::edit::WriteEngine;
 use crate::image::WriteBuffering;
 use crate::{Error, File, SyncPolicy};

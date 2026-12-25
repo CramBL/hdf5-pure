@@ -5,7 +5,7 @@ use hdf5_pure_core::PhysicalAddress;
 use super::super::v2::{CHECKSUM_LEN, ObjectHeaderChunkFrame};
 use super::count::{COUNT_LENGTH, MESSAGE_COUNT_OFFSET, MESSAGE_LENGTH};
 use super::{ObjectReferenceCountField, ObjectReferenceCountMessage};
-use crate::codec::Encode;
+use crate::codec::Encode as _;
 use crate::error::FormatError;
 
 impl ObjectReferenceCountField {

@@ -2,7 +2,7 @@ use rstest::rstest;
 use test_util::object_header::Message;
 
 use crate::bytes::UnexpectedEof;
-use crate::codec::{self, Encode, ExactError};
+use crate::codec::{self, Encode as _, ExactError};
 use crate::object_header::{ObjectReferenceCountIssue, ObjectReferenceCountMessage};
 
 #[rstest]

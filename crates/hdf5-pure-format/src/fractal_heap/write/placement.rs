@@ -2,8 +2,8 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::address::RelativeAddress;
-use crate::codec::Encode;
-use crate::convert::Narrow;
+use crate::codec::Encode as _;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 
 use super::encode::{CheckedBlockAddresses, ManagedHeapBlockEncoding};
@@ -76,8 +76,8 @@ impl ManagedHeapPlan {
         })
     }
 
-    /// Returns a bounded [`Encode`] value for each block placed contiguously from
-    /// `region_address`.
+    /// Returns a bounded [`Encode`](crate::codec::Encode) value for each block placed contiguously
+    /// from `region_address`.
     ///
     /// Each item pairs the block's stored address with a [`ManagedHeapBlockEncoding`] in the order
     /// returned by [`Self::block_lengths`], with each block's owner set to `heap_header_address`.
@@ -190,7 +190,7 @@ impl ManagedHeapPlacement<'_> {
             .map(|(index, address)| (address, self.plan.block_length(index)))
     }
 
-    /// Returns a bounded [`Encode`] value for each block with its owner set to
+    /// Returns a bounded [`Encode`](crate::codec::Encode) value for each block with its owner set to
     /// `heap_header_address`.
     ///
     /// Each item pairs the block's stored address with a [`ManagedHeapBlockEncoding`] in the order

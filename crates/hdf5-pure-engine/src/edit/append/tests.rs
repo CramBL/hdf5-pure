@@ -20,7 +20,7 @@ use crate::edit::WriteEngine;
 use crate::edit::test_util as edit_test_util;
 use crate::error::{Error, FormatError};
 use crate::image::WriteBuffering;
-use crate::source::Source;
+use crate::source::Source as _;
 use crate::{File, FileBuilder};
 
 #[rstest]
@@ -114,7 +114,7 @@ fn finite_appends_succeed_with_unrelated_objects_and_interleaved_commits(
     use hdf5_pure_core::AttrValue;
     use hdf5_pure_format::__private as format;
     use hdf5_pure_format::__private::AccessMode;
-    use hdf5_pure_format::__private::Encode;
+    use hdf5_pure_format::__private::Encode as _;
     use hdf5_pure_format::__private::FormatWidths;
     use hdf5_pure_metadata::__private::object_header;
     use test_util::data_layout;
@@ -387,7 +387,7 @@ fn finite_chunk_overlapping_free_space_superblock_or_manager_is_rejected(
     )]
     target: SystemOverlapTarget,
 ) {
-    use hdf5_pure_format::__private::Narrow;
+    use hdf5_pure_format::__private::Narrow as _;
 
     use crate::FileAccessProperties;
 
@@ -495,7 +495,7 @@ fn fixed_array_cross_window_alias_across_consecutive_appends_is_rejected(
     use hdf5_pure_format::__private::ChunkIndexLayout;
     use hdf5_pure_format::__private::DataLayout;
     use hdf5_pure_format::__private::FixedArrayHeaderLocator;
-    use hdf5_pure_format::__private::Narrow;
+    use hdf5_pure_format::__private::Narrow as _;
     use test_util::widths::Widths;
 
     use crate::FileAccessProperties;
@@ -638,7 +638,7 @@ fn fixed_array_data_block_overlapping_superblock_free_space_or_manager_is_reject
     use hdf5_pure_format::__private::ChunkIndexLayout;
     use hdf5_pure_format::__private::DataLayout;
     use hdf5_pure_format::__private::FixedArrayHeaderLocator;
-    use hdf5_pure_format::__private::Narrow;
+    use hdf5_pure_format::__private::Narrow as _;
     use test_util::widths::Widths;
 
     use crate::edit::object_header;
@@ -776,7 +776,7 @@ fn retarget_finite_chunk(
     use hdf5_pure_format::__private::ChunkRecord;
     use hdf5_pure_format::__private::DataLayout;
     use hdf5_pure_format::__private::FixedArrayHeaderLocator;
-    use hdf5_pure_format::__private::Narrow;
+    use hdf5_pure_format::__private::Narrow as _;
     use test_util::checksum;
     use test_util::fixed_array;
     use test_util::widths::Widths;
@@ -923,9 +923,9 @@ fn finite_chunk_overlapping_non_persistent_superblock_extension_is_rejected(
 fn finite_chunk_overlapping_v1_persisting_superblock_extension_is_rejected(
     #[values(FiniteChunkIndex::Single, FiniteChunkIndex::Fixed)] index: FiniteChunkIndex,
 ) {
-    use hdf5_pure_core::__private::{FileRange, SuperblockExt};
+    use hdf5_pure_core::__private::{FileRange, SuperblockExt as _};
     use hdf5_pure_core::EofAddress;
-    use hdf5_pure_format::__private::{Encode, write};
+    use hdf5_pure_format::__private::{Encode as _, write};
     use hdf5_pure_metadata::__private::superblock;
     use test_util::object_header::{Message as WireMessage, MessageType as WireType, v1};
 

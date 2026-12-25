@@ -109,12 +109,12 @@ fn rejects_unsuccessful_exit_with_valid_response(#[case] code: i32) {
 fn output(code: i32, body: &[u8]) -> Output {
     #[cfg(unix)]
     let status = {
-        use std::os::unix::process::ExitStatusExt;
+        use std::os::unix::process::ExitStatusExt as _;
         ExitStatus::from_raw(code << 8)
     };
     #[cfg(windows)]
     let status = {
-        use std::os::windows::process::ExitStatusExt;
+        use std::os::windows::process::ExitStatusExt as _;
         ExitStatus::from_raw(u32::try_from(code).unwrap())
     };
     Output {

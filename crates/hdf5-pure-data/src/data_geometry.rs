@@ -9,7 +9,7 @@ use core::num::NonZeroUsize;
 use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_filter::__private::ChunkContext;
-use hdf5_pure_format::__private::{ChunkIndexLayout, ChunkedLayoutFlags, Narrow};
+use hdf5_pure_format::__private::{ChunkIndexLayout, ChunkedLayoutFlags, Narrow as _};
 use hdf5_pure_metadata::__private::chunk_index::{
     ChunkDimensions, ChunkFiltering, ChunkInfo, ChunkedExtent,
 };

@@ -6,7 +6,7 @@ use test_util::widths::Widths;
 
 use super::super::{ObjectHeaderAllocation, ObjectHeaderAllocationGeometry};
 use crate::address::RelativeAddress;
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::object_header::v2::ObjectHeaderPrefix;
 use crate::width::FormatWidths;

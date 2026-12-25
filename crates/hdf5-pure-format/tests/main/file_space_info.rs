@@ -5,8 +5,9 @@ use hdf5_pure_core::{
     LengthWidth, OffsetWidth, RelativeAddress,
 };
 use hdf5_pure_format::__private::{
-    self as format, BodyOrigin, BorrowedBody, DecodeFrame, DecodePrefix, Encode, FormatWidths,
-    MessageFlags, MessageRecordLayout, NUM_FILE_FSM_MANAGERS, ObjectHeaderVersion, write,
+    self as format, BodyOrigin, BorrowedBody, DecodeFrame as _, DecodePrefix as _, Encode as _,
+    FormatWidths, MessageFlags, MessageRecordLayout, NUM_FILE_FSM_MANAGERS, ObjectHeaderVersion,
+    write,
 };
 use hdf5_pure_format::MessageType;
 use rstest::rstest;

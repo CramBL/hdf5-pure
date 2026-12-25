@@ -3,14 +3,14 @@
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::format;
-use alloc::string::{String, ToString};
+use alloc::string::{String, ToString as _};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt;
 use core::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 use core::ops::{Range, RangeBounds};
 
-use hdf5_pure_core::__private::DataspaceExt;
+use hdf5_pure_core::__private::DataspaceExt as _;
 use hdf5_pure_core::__private::ElementCount;
 use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::AttrValue;
@@ -51,7 +51,7 @@ use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::DataLayout;
-use hdf5_pure_format::__private::DecodePrefix;
+use hdf5_pure_format::__private::DecodePrefix as _;
 use hdf5_pure_format::__private::FillValueMessage;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::GroupInfo;
@@ -60,7 +60,7 @@ use hdf5_pure_format::__private::HeaderMessage;
 use hdf5_pure_format::__private::LinkProjectionError;
 use hdf5_pure_format::__private::LinkStorageError;
 use hdf5_pure_format::__private::MessageFilter;
-use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::Narrow as _;
 use hdf5_pure_format::__private::ObjectClass;
 use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::OwnedBody;
@@ -95,7 +95,7 @@ use self::sync::{ClosedFlag, ReadWriteLock, RevisionCounter, Shared};
 use crate::LinkPhaseChange;
 use crate::appender::{BufferedAppender, OwnedBufferedAppender};
 use crate::chunk_cache::{CachePass, ChunkCache, ChunkCacheConfig, ChunkCacheStats};
-use crate::chunked_write::{PartialEdgeFiltering, PartialEdgeFilteringExt};
+use crate::chunked_write::{PartialEdgeFiltering, PartialEdgeFilteringExt as _};
 use crate::data_read;
 use crate::edit::AppendBuilder;
 use crate::edit::AppendGeometry;
@@ -121,13 +121,13 @@ use crate::file_writer::source::AttributeReconstruction;
 use crate::filter_pipeline::FilterPipeline;
 use crate::free_sections::FreeSections;
 use crate::free_sections::PersistedFreeSections;
-use crate::free_sections::PersistedFreeSectionsExt;
+use crate::free_sections::PersistedFreeSectionsExt as _;
 use crate::free_sections::ReusableSpaceStats;
 use crate::layout_info::{
-    Chunk, ChunkExt, ChunkIndex, ChunkIndexExt, ContiguousStorage, Filter, Layout,
+    Chunk, ChunkExt as _, ChunkIndex, ChunkIndexExt as _, ContiguousStorage, Filter, Layout,
 };
 use crate::libver::LibVer;
-use crate::link_phase_change::LinkPhaseChangeExt;
+use crate::link_phase_change::LinkPhaseChangeExt as _;
 use crate::object_path::{LinkName, LinkNameBuf, ObjectPath, ObjectPathBuf};
 #[cfg(not(feature = "std"))]
 use crate::source::BytesSource;
@@ -135,7 +135,7 @@ use crate::source::MetadataCacheConfig;
 use crate::source::MetadataCacheStats;
 use crate::source::MetadataCachingSource;
 use crate::source::OpenedSource;
-use crate::source::OriginalSource;
+use crate::source::OriginalSource as _;
 #[cfg(test)]
 use crate::source::PhysicalView;
 #[cfg(all(feature = "std", any(test, doc)))]
@@ -147,7 +147,7 @@ use crate::source::ValidatedSource;
 use crate::swmr_source::SWMR_METADATA_READ_ATTEMPTS;
 #[cfg(feature = "fs")]
 use crate::swmr_source::SwmrSource;
-use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt as _};
 use crate::types;
 #[expect(
     deprecated,

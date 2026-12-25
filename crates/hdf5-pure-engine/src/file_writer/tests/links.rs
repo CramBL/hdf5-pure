@@ -5,7 +5,6 @@ use hdf5_pure_core::{
 use hdf5_pure_format::__private::{
     AccessMode, BTREE_V2_LINK_CREATION_ORDER, BTreeV2Header, FormatWidths, FractalHeapHeader,
     GroupInfo, LinkCreationOrderIndex, LinkInfoMessage, LinkMessage, LinkMessageView, LinkTarget,
-    Narrow,
 };
 use hdf5_pure_metadata::__private::{AddressMap, PhysicalBytes, group, object_header, superblock};
 use rstest::rstest;

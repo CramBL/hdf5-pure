@@ -1,6 +1,6 @@
 use core::cell::Cell;
 
-use hdf5_pure_core::__private::ReadAt;
+use hdf5_pure_core::__private::ReadAt as _;
 use rstest::rstest;
 use test_util::btree::v2 as btree_v2;
 
@@ -8,7 +8,7 @@ use crate::access_mode::AccessMode;
 use crate::address::AddressMap;
 use crate::address::BaseAddress;
 use crate::address::ImageFormat;
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::group::v2 as group_v2;
 use crate::link_info::LinkInfoMessage;
@@ -18,7 +18,7 @@ use crate::source::BytesSource;
 use crate::source::MetadataCacheConfig;
 use crate::source::MetadataCachingSource;
 use crate::source::OpenedSource;
-use crate::source::OriginalSource;
+use crate::source::OriginalSource as _;
 use crate::source::Source;
 use crate::width::FormatWidths;
 

@@ -2,8 +2,8 @@ use core::num::NonZeroU16;
 
 use hdf5_pure_format::__private::write::HeaderMessage;
 use hdf5_pure_format::__private::{
-    BTreeKValues, BTreeKValuesOutputTooSmall, BodyOrigin, BorrowedBody, DecodeFrame, DecodePrefix,
-    Encode, MessageFlags, MessageRecordLayout, ObjectHeaderVersion,
+    BTreeKValues, BTreeKValuesOutputTooSmall, BodyOrigin, BorrowedBody, DecodeFrame as _,
+    DecodePrefix as _, Encode as _, MessageFlags, MessageRecordLayout, ObjectHeaderVersion,
 };
 use hdf5_pure_format::{FormatError, MessageType};
 use rstest::{fixture, rstest};

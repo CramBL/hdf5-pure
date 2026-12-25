@@ -22,7 +22,7 @@
 use std::path::Path;
 
 #[cfg(feature = "libhdf5")]
-use libhdf5::H5Type;
+use libhdf5::H5Type as _;
 #[cfg(feature = "libhdf5")]
 use libhdf5::dataset::Layout as NativeLayout;
 #[cfg(feature = "libhdf5")]
@@ -45,7 +45,7 @@ use hdf5_pure_format::__private::BTreeV1ChunkNode;
 use hdf5_pure_format::__private::BTreeV1ChunkNodeContext;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::DataLayout;
-use hdf5_pure_format::__private::DecodePrefix;
+use hdf5_pure_format::__private::DecodePrefix as _;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::LayoutVersion;
 use hdf5_pure_format::__private::ObjectHeaderVersion;

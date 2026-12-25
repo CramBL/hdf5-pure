@@ -7,7 +7,7 @@ use test_util::widths::Widths;
 use super::*;
 use crate::btree::v2::BTREE_V2_ATTRIBUTE_NAME;
 use crate::btree::v2::BTreeV2Header;
-use crate::codec::{DecodeFrame, DecodePrefix};
+use crate::codec::DecodeFrame as _;
 use crate::error::FormatError;
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 

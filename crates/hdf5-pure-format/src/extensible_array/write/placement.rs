@@ -6,7 +6,7 @@ use super::plan::ExtensibleArrayPlan;
 use crate::address::{DecodedRelativeAddress, RelativeAddress};
 use crate::chunk_record::IndexSlots;
 use crate::codec::Encode;
-use crate::convert::Narrow;
+use crate::convert::Narrow as _;
 use crate::error::FormatError;
 use crate::width::OffsetWidth;
 
