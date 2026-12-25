@@ -1,0 +1,16 @@
+---
+source: tests/allocation_baseline.rs
+expression: report
+---
+Create a contiguous f64 dataset in memory
+
+elements
+      16,384  total
+
+allocations
+          36  total
+
+bytes
+     270,127  total
+     267,546  peak
+     133,168  retained

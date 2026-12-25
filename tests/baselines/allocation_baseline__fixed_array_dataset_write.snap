@@ -1,0 +1,17 @@
+---
+source: tests/allocation_baseline.rs
+expression: write_report
+---
+Write a file with a Fixed Array f64 dataset
+
+elements
+   1,048,576  total
+         512  per chunk
+
+allocations
+       2,103  total
+
+bytes
+  16,938,948  total
+  16,936,270  peak
+           0  retained

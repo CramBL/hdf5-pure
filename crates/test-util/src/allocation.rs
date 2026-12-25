@@ -38,18 +38,37 @@ pub struct Measured {
 }
 
 impl Measured {
-    /// Formats allocation metrics as an aligned report with comma-separated numbers across multiple lines.
-    pub fn snapshot_report(&self) -> String {
-        format!(
-            "Allocation count:  {:>13}\n\
-             Cumulative bytes:  {:>13}\n\
-             Peak bytes:        {:>13}\n\
-             Retained bytes:    {:>13}",
-            number::grouped_decimal(self.blocks),
-            number::grouped_decimal(self.bytes),
-            number::grouped_decimal(self.peak_bytes),
-            number::grouped_decimal(self.live_bytes),
-        )
+    /// Formats a snapshot of `operation`, its sizes as `(heading, [(value, label)])`, and figures.
+    #[track_caller]
+    pub fn snapshot_report(
+        &self,
+        operation: &str,
+        size_sections: &[(&str, &[(u64, &str)])],
+    ) -> String {
+        assert!(
+            self.blocks > 0 && self.bytes > 0 && self.peak_bytes > 0,
+            "{operation:?} allocated nothing: {self}"
+        );
+        let figure_sections: [(&str, &[(u64, &str)]); 2] = [
+            ("allocations", &[(self.blocks, "total")]),
+            (
+                "bytes",
+                &[
+                    (self.bytes, "total"),
+                    (self.peak_bytes, "peak"),
+                    (self.live_bytes, "retained"),
+                ],
+            ),
+        ];
+        let mut report = operation.to_owned();
+        for (heading, rows) in size_sections.iter().chain(&figure_sections) {
+            report.push_str(&format!("\n\n{heading}"));
+            for &(value, label) in *rows {
+                let value = number::grouped_decimal(value);
+                report.push_str(&format!("\n{value:>12}  {label}"));
+            }
+        }
+        report
     }
 }
 
@@ -96,27 +115,6 @@ fn start_profiling() {
 pub fn measure<R>(name: &str, work: impl FnOnce() -> R) -> (R, Measured) {
     start_profiling();
 
-    measure_region(name, work)
-}
-
-/// Runs `work` inside a named region using an already running profiler.
-///
-/// The `_profiler` argument borrows an active profiler. Uses the same region
-/// measurement and safety checks as [`measure`].
-///
-/// `name` must be unique within the binary: measurements with the same region
-/// name are accumulated.
-#[track_caller]
-pub fn measure_with_profiler<R>(
-    _profiler: &heapscope::Profiler,
-    name: &str,
-    work: impl FnOnce() -> R,
-) -> (R, Measured) {
-    measure_region(name, work)
-}
-
-#[track_caller]
-fn measure_region<R>(name: &str, work: impl FnOnce() -> R) -> (R, Measured) {
     let result = {
         let _region = heapscope::region(name);
         work()
@@ -151,22 +149,54 @@ fn measure_region<R>(name: &str, work: impl FnOnce() -> R) -> (R, Measured) {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::Measured;
 
     #[test]
-    fn snapshot_report_labels_and_aligns_allocation_metrics() {
-        let measured = Measured {
-            blocks: 11_668,
-            bytes: 1_082_754,
-            peak_bytes: 1_082_720,
-            live_bytes: 740_000,
-        };
+    fn snapshot_report_lists_size_sections_before_allocations_and_bytes() {
         assert_eq!(
-            measured.snapshot_report(),
-            "Allocation count:         11,668\n\
-             Cumulative bytes:      1,082,754\n\
-             Peak bytes:            1,082,720\n\
-             Retained bytes:          740,000"
+            MEASURED.snapshot_report(
+                "Append chunks",
+                &[
+                    ("elements", &[(16_384, "existing"), (512, "per chunk")]),
+                    ("chunks", &[(16, "appended")]),
+                ],
+            ),
+            concat!(
+                "Append chunks\n",
+                "\n",
+                "elements\n",
+                "      16,384  existing\n",
+                "         512  per chunk\n",
+                "\n",
+                "chunks\n",
+                "          16  appended\n",
+                "\n",
+                "allocations\n",
+                "      11,668  total\n",
+                "\n",
+                "bytes\n",
+                "   1,082,754  total\n",
+                "   1,082,720  peak\n",
+                "           0  retained",
+            )
         );
     }
+
+    #[rstest]
+    #[case::blocks(Measured { blocks: 0, ..MEASURED })]
+    #[case::bytes(Measured { bytes: 0, ..MEASURED })]
+    #[case::peak_bytes(Measured { peak_bytes: 0, ..MEASURED })]
+    #[should_panic(expected = "\"Open a file\" allocated nothing")]
+    fn snapshot_report_rejects_zero_blocks_bytes_or_peak_bytes(#[case] measured: Measured) {
+        measured.snapshot_report("Open a file", &[]);
+    }
+
+    const MEASURED: Measured = Measured {
+        blocks: 11_668,
+        bytes: 1_082_754,
+        peak_bytes: 1_082_720,
+        live_bytes: 0,
+    };
 }

@@ -1,11 +1,17 @@
 ---
 source: tests/allocation_baseline.rs
-expression: read_report
+expression: report
 ---
-Operation: Read a cold chunked f64 dataset through a streaming file
-Elements: 16,384
-Chunk elements: 512
-Allocation count:            103
-Cumulative bytes:        465,150
-Peak bytes:              330,544
-Retained bytes:          199,312
+Read a cold chunked f64 dataset through a streaming file
+
+elements
+      16,384  total
+         512  per chunk
+
+allocations
+         103  total
+
+bytes
+     465,150  total
+     330,544  peak
+     199,312  retained

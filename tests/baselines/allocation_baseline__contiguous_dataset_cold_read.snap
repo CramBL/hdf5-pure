@@ -1,0 +1,16 @@
+---
+source: tests/allocation_baseline.rs
+expression: report
+---
+Read a cold contiguous f64 dataset through a streaming file
+
+elements
+      16,384  total
+
+allocations
+           4  total
+
+bytes
+     262,216  total
+     262,216  peak
+     131,144  retained

@@ -58,13 +58,12 @@ miri $MIRIFLAGS="-Zmiri-strict-provenance": miri-toolchain
 miri-toolchain:
     if [ -z "${MIRI_SYSROOT:-}" ]; then rustup toolchain install --no-self-update --profile minimal {{ NIGHTLY }} --component miri,rust-src; fi
 
-# Check exact allocation figures in the default feature configuration.
-heap-baseline:
-    cargo nextest run --locked -p hdf5-pure --test allocation_baseline --run-ignored only --no-tests fail
+# Compare the exact allocation figures with the recorded snapshots.
+heap-baseline $INSTA_UPDATE="no":
+    cargo nextest run --locked -p hdf5-pure --test allocation_baseline --run-ignored only --no-tests fail --no-fail-fast
 
-# Record exact allocation figures in the default feature configuration.
-heap-baseline-record:
-    HEAPSCOPE_UPDATE_BASELINE=1 INSTA_UPDATE=always cargo nextest run --locked -p hdf5-pure --test allocation_baseline --run-ignored only --no-tests fail
+# Record the exact allocation figures as snapshots.
+heap-baseline-record: (heap-baseline "always")
 
 heap-profile:
     cargo run --release --example heap_profile

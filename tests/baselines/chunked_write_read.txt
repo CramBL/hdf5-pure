@@ -1,9 +1,0 @@
-heapscope-baseline 1
-# Written by heapscope 0.3.0. Rewrite with HEAPSCOPE_UPDATE_BASELINE=1.
-mode heap
-currBytes 0
-currBlocks 0
-maxBytes 16945418
-maxBlocks 2096
-totalBytes 26230773
-totalBlocks 4562

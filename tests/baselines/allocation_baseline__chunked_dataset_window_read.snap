@@ -1,0 +1,18 @@
+---
+source: tests/allocation_baseline.rs
+expression: report
+---
+Read a window of a cold chunked f64 dataset through a streaming file
+
+elements
+      16,384  total
+         512  per chunk
+       1,024  in the window
+
+allocations
+          71  total
+
+bytes
+      46,558  total
+      35,536  peak
+      23,080  retained
