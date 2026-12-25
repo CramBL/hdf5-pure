@@ -134,7 +134,7 @@ fn assert_manager_fields(widths: FormatWidths, wire: Widths, entries: u64, mixed
         .collect();
     let mut expected_list = b"FSSE\0".to_vec();
     push_uint(&mut expected_list, HEADER, wire.offset);
-    let count_width = if entries <= u64::from(u8::MAX) { 1 } else { 2 };
+    let count_width = if u8::try_from(entries).is_ok() { 1 } else { 2 };
     for size in [16, 24] {
         let same_size = sections.iter().filter(|section| section.size == size);
         let count = same_size.clone().count();

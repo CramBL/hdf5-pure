@@ -599,7 +599,7 @@ fn place_in_page(
 ) -> Result<RelativeAddress, FormatError> {
     let page = page_size.get();
     let remaining = page - start.get() % page;
-    if start.get() % page != 0 && (size >= page || size > remaining) {
+    if !start.get().is_multiple_of(page) && (size >= page || size > remaining) {
         start.checked_add(remaining)
     } else {
         Ok(start)

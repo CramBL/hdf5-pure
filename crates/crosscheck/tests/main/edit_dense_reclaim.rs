@@ -885,7 +885,7 @@ fn assert_released(
 // An allocation libhdf5 makes through the generic large manager is a page or more and begins on a
 // page boundary (`H5MF__alloc_to_fs_type` and `H5MF__alloc_pagefs`, `H5MF.c`, libhdf5 2.2.0).
 fn is_page_aligned_large(page_size: u64, addr: u64, len: u64) -> bool {
-    len >= page_size && addr % page_size == 0
+    len >= page_size && addr.is_multiple_of(page_size)
 }
 
 fn manager_sections(path: &Path, manager: usize) -> Vec<(u64, u64)> {

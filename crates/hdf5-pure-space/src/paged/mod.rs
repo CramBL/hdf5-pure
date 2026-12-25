@@ -231,7 +231,7 @@ impl PagedEdit {
         ty: PageType,
     ) -> Result<PageTransition, FormatError> {
         let page_size = self.page_size.get();
-        if eoa.get() % page_size == 0 || self.last == Some(ty) {
+        if eoa.get().is_multiple_of(page_size) || self.last == Some(ty) {
             return Ok(PageTransition::Unchanged);
         }
         let pad_len = page_size - eoa.get() % page_size;
@@ -260,7 +260,7 @@ impl PagedEdit {
         eoa: RelativeAddress,
     ) -> Result<Option<PageTransition>, FormatError> {
         let page_size = self.page_size.get();
-        if eoa.get() % page_size == 0 {
+        if eoa.get().is_multiple_of(page_size) {
             return Ok(None);
         }
         let pad_len = page_size - eoa.get() % page_size;

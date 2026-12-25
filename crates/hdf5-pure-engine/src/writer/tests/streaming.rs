@@ -933,7 +933,12 @@ fn a_produced_contiguous_dataset_matches_a_materialized_one() {
     // Every block once, ascending, with a short tail at the end.
     let n = TOTAL.div_ceil(BLOCK);
     assert_eq!(*calls.lock().unwrap(), (0..n).collect::<Vec<_>>());
-    const { assert!(TOTAL % BLOCK != 0, "the fixture must leave a short tail") };
+    const {
+        assert!(
+            !TOTAL.is_multiple_of(BLOCK),
+            "the fixture must leave a short tail"
+        )
+    };
 
     let calls = Calls::default();
     let mut streamed = Vec::new();

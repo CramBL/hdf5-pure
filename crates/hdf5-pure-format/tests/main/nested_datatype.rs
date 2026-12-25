@@ -205,7 +205,7 @@ fn nested_datatype_retains_attribute_field_length_checks(#[case] count: usize) {
     attribute.raw_data.clear();
     let length = 8 + count * (6 + 2 + 13 + 12);
     let result = serialize(&attribute, 2);
-    if length <= usize::from(u16::MAX) {
+    if u16::try_from(length).is_ok() {
         let encoded = result.unwrap();
         assert_eq!(
             usize::from(u16::from_le_bytes([encoded[4], encoded[5]])),

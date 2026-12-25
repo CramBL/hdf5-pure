@@ -151,6 +151,7 @@ as_ptr_cast_mut = "warn"
 cast_lossless = "warn"
 char_lit_as_u8 = "warn"
 float_cmp_const = "warn"
+checked_conversions = "warn"
 fn_to_numeric_cast_any = "warn"
 imprecise_flops = "warn"
 invalid_upcast_comparisons = "warn"
@@ -199,6 +200,7 @@ iter_on_single_items = "warn"
 literal_string_with_formatting_args = "warn"
 manual_assert = "warn"
 manual_clamp = "warn"
+manual_is_multiple_of = "warn"
 manual_ok_or = "warn"
 manual_string_new = "warn"
 map_flatten = "warn"
@@ -232,8 +234,6 @@ exhaustive_structs = "allow"
 
 # Allowed today and to be turned on.
 # TODO
-manual_is_multiple_of = "allow"
-# TODO
 same_item_push = "allow"
 # TODO: the default threshold is 7. clippy.toml raises it to 10 for the format
 # code, which has many fields per call site.
@@ -256,8 +256,6 @@ string_slice = "allow"
 let_underscore_must_use = "allow"
 # TODO: the determinism rule.
 iter_over_hash_type = "allow"
-# TODO
-checked_conversions = "allow"
 # TODO
 non_zero_suggestions = "allow"
 

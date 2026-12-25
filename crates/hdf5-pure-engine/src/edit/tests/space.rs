@@ -1727,7 +1727,7 @@ fn paged_tail_allocation_releases_unused_page_bytes() {
 
     let after = std::fs::metadata(&path).unwrap().len();
     assert!(
-        after > before && (after - before) % PAGE == 0,
+        after > before && (after - before).is_multiple_of(PAGE),
         "the commit opened whole pages ({before} -> {after})"
     );
     let sections = s.space.paged_sections().expect("still paged");

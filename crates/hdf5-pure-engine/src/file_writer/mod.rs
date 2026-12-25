@@ -1438,7 +1438,7 @@ impl FileWriter {
                 // below is base-relative, so base-relative boundaries coincide
                 // with absolute ones only when the userblock is a whole number of
                 // pages (zero trivially qualifies).
-                if self.userblock_size.get() % page_size.get() != 0 {
+                if !self.userblock_size.get().is_multiple_of(page_size.get()) {
                     return Err(FormatError::UserblockNotPageAligned(
                         self.userblock_size.get(),
                         page_size.get(),

@@ -465,7 +465,9 @@ impl WriteEngine {
                 ));
             }
             let chunk_elems = st.index.chunk_elems();
-            if st.index.current_dim() % chunk_elems != 0 || new_elems % chunk_elems != 0 {
+            if !st.index.current_dim().is_multiple_of(chunk_elems)
+                || !new_elems.is_multiple_of(chunk_elems)
+            {
                 return Err(Error::SwmrAppendUnsupported(
                     "SWMR append must be chunk-aligned: the current length and the appended \
                      length must both be whole multiples of the chunk length",
