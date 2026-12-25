@@ -26,7 +26,7 @@ use super::plan::{
 /// [`finalize`](Self::finalize).
 ///
 /// Cloning copies encoded messages and deferred updates while sharing immutable geometry.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct DenseAttrs {
     plan: DenseAttrPlan,
     fixups: Vec<BoundAttrFixup>,

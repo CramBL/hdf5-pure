@@ -35,6 +35,7 @@ pub(super) const DENSE_ATTR_CORDER_BTREE_RECORD: u16 =
     AttributeRecord::creation_order_record_size(DENSE_ATTR_HEAP_ID_LENGTH);
 
 /// Heap classification, index ordering, and relative offsets retained during finalization.
+#[derive(Debug)]
 pub(super) struct DenseAttrGeometry {
     widths: FormatWidths,
     max_managed: u32,
@@ -55,6 +56,7 @@ pub(super) struct DenseAttrGeometry {
 }
 
 /// Byte offsets from the heap header for a contiguous allocation, with its total length.
+#[derive(Debug)]
 pub(super) struct DenseAttrOffsets {
     #[cfg(test)]
     pub(super) managed_off: u64,

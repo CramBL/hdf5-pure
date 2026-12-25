@@ -2,6 +2,7 @@ use alloc::string::String;
 #[cfg(test)]
 use alloc::vec;
 use alloc::vec::Vec;
+use core::fmt;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use core::mem;
 use core::num::NonZeroU32;
@@ -327,6 +328,12 @@ impl FilterScratch {
             slot => *slot = Some(ZlibDecoder::new()),
         }
         self.decoder.as_mut().expect("built directly above")
+    }
+}
+
+impl fmt::Debug for FilterScratch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FilterScratch").finish_non_exhaustive()
     }
 }
 

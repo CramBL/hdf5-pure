@@ -37,6 +37,7 @@ pub fn sha256_hex(data: &[u8]) -> String {
 }
 
 /// The creator, timestamp, and source recorded with a dataset's content hash.
+#[derive(Debug)]
 pub struct Provenance {
     /// The tool or user that produced the dataset.
     pub creator: String,

@@ -43,6 +43,7 @@ enum FillEncoding {
 /// One complete fill element with an encoding compatible with its dataset datatype.
 ///
 /// The parser checks the staged encoding and width before retaining the bytes for emission.
+#[derive(Debug)]
 pub struct PreparedFill {
     bytes: Vec<u8>,
 }

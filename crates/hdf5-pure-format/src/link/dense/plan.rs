@@ -88,6 +88,7 @@ use crate::width::OffsetWidth;
 /// ```
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_infra_btrees_v2
+#[derive(Debug)]
 pub struct DenseLinkPlan {
     offset_width: OffsetWidth,
     length_width: LengthWidth,
@@ -474,6 +475,7 @@ impl DenseLinkPlan {
 }
 
 /// A serialized dense group heap and its indexes, with matching Link Info metadata.
+#[derive(Debug)]
 pub struct DenseLinkImage {
     /// The heap header, heap blocks, and indexes in one contiguous allocation.
     pub bytes: Vec<u8>,

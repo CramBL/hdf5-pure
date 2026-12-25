@@ -93,7 +93,7 @@ impl Sealed for FixedArrayHeaderEncoding {}
 /// version 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_appendixc_fixedarr
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct FixedArrayDataBlockEncoding<'a> {
     header: RelativeAddress,
     geometry: Geometry,
@@ -299,7 +299,7 @@ impl FixedArrayPlacement {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct CheckedPaging {
     pages: usize,
     bitmap_len: usize,

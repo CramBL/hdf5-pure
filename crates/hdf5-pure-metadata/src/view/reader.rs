@@ -13,7 +13,7 @@ use super::StoredBytes;
 /// Reads forward to the wrapped [`ReadAt`]. Metadata reads retain the reader's
 /// ownership and physical ranges, including any [`ReadAt::metadata_origin`]. Call
 /// [`stored`](Self::stored) to switch to stored-coordinate reads using the captured address map.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct PhysicalView<R: ReadAt<PhysicalAddress>> {
     inner: R,
     format: ImageFormat,
@@ -181,7 +181,7 @@ impl<'a> PhysicalBytes<'a> {
 /// Each read adds the captured effective base to its [`RelativeAddress`] before forwarding to the
 /// wrapped [`PhysicalView`]. Metadata reads retain the reader's ownership
 /// and physical ranges.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct StoredView<R: ReadAt<PhysicalAddress>> {
     physical: PhysicalView<R>,
 }

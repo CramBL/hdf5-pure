@@ -274,6 +274,7 @@ impl Sealed for BTreeV2LinkRecord<'_> {}
 /// The record is defined in "Version 2 B-trees" of the [format specification, version 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_infra_btrees_v2
+#[derive(Debug)]
 pub struct BTreeV2LinkNameIndex {
     nodes: BTreeV2Layout,
     records: BTreeV2LinkRecordContext,

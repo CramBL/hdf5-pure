@@ -34,6 +34,7 @@ const _: () = assert!(DISPLAY_MAX_MEMBERS <= 64);
 const _: () = assert!(DISPLAY_MAX_NAME_CHARS <= 256);
 
 /// A dimension list, as `4` or `2x3`.
+#[derive(Debug)]
 pub struct Dims<'a, T>(pub &'a [T]);
 
 impl<T: fmt::Display> fmt::Display for Dims<'_, T> {
@@ -49,6 +50,7 @@ impl<T: fmt::Display> fmt::Display for Dims<'_, T> {
 }
 
 /// Arbitrary file bytes, quoted, with anything outside printable ASCII escaped.
+#[derive(Debug)]
 pub struct QuotedBytes<'a>(pub &'a [u8]);
 
 impl fmt::Display for QuotedBytes<'_> {
@@ -76,6 +78,7 @@ impl fmt::Display for QuotedBytes<'_> {
 /// name unambiguous  -  one holding `, ` still reads like two, and one written in
 /// a right-to-left script still reorders the text around it  -  so a caller that
 /// needs to tell two names apart wants `Debug`.
+#[derive(Debug)]
 pub struct EscapedName<'a>(pub &'a str);
 
 impl fmt::Display for EscapedName<'_> {

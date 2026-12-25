@@ -32,7 +32,7 @@ pub const DENSE_ATTR_MAX_MANAGED_OBJECT: usize =
 /// The heap and index offsets, creation metadata, and total length are independent of the
 /// heap's file address. [`build`](Self::build) writes the retained layout at a chosen address.
 /// Cloning copies encoded messages while sharing immutable geometry.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct DenseAttrPlan {
     /// Each attribute's version 3 message bytes and creation index, in the caller's order.
     attributes: Vec<EncodedDenseAttribute>,

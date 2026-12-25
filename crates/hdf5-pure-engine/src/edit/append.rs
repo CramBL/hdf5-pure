@@ -6,6 +6,7 @@
 use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::fmt;
 use core::num::NonZeroU64;
 use core::num::NonZeroUsize;
 
@@ -257,6 +258,17 @@ impl AppendBuilder {
             Err(error) => self.set_error(error),
         }
         self
+    }
+}
+
+impl fmt::Debug for AppendBuilder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AppendBuilder")
+            .field("byte_len", &self.raw.len())
+            .field("datatype", &self.elem_dt)
+            .field("error", &self.error)
+            .field("options", &self.options)
+            .finish_non_exhaustive()
     }
 }
 

@@ -83,7 +83,7 @@ pub enum Stage {
 }
 
 /// The native assertion abort permitted for an observation.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum AbortPolicy {
     /// Permits an abort with `H5A__attr_release_table` in standard error and no response body.
     AttributeRelease,

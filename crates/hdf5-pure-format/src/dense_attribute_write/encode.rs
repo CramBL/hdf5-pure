@@ -26,6 +26,7 @@ use super::geometry::{
 use super::plan::{self, DenseAttrPlan};
 
 /// Serialized dense attribute storage and its object-header message.
+#[derive(Debug)]
 pub struct DenseAttrBlob {
     /// The checked object-header message for the placed storage.
     pub attribute_info: AttributeInfoMessage,

@@ -2,6 +2,7 @@ use std::path::Path;
 
 use crate::bytes;
 
+#[derive(Debug)]
 pub struct Userblock(Vec<u8>);
 
 impl Userblock {

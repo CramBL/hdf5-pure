@@ -288,6 +288,7 @@ impl ParsedChunkIndex {
 /// Constructed by [`ParsedChunkIndex::select`]. Selected ordinals are in ascending descriptor
 /// order, and each intersection has one `ClippedAxis` per dataset dimension. Borrows the region
 /// used to establish these intersections and coverage.
+#[derive(Debug)]
 pub struct ChunkSelection<'a, 'spec> {
     index: &'a ParsedChunkIndex,
     region: &'a ReadRegion<'spec>,
@@ -381,6 +382,7 @@ pub(crate) enum SelectionCoverage {
 }
 
 /// A borrowed descriptor and its intersection with the selected region.
+#[derive(Debug)]
 pub struct SelectedChunk<'a> {
     /// The selected chunk descriptor and its coordinate.
     pub chunk: IndexedChunk<'a>,
@@ -389,6 +391,7 @@ pub struct SelectedChunk<'a> {
 }
 
 /// Clipped selection coordinates along one dimension for a single chunk.
+#[derive(Debug)]
 pub(crate) struct ClippedAxis {
     first_coord: u64,
     first_output_index: u64,

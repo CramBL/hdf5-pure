@@ -29,6 +29,7 @@ use super::zeros;
 ///
 /// Every read overlays pending writes from [`BufferedWrites`] onto bytes read from the backing
 /// store until those writes are flushed.
+#[derive(Debug)]
 pub struct BufferedStorage<S: StorageBackend> {
     writes: BufferedWrites<S>,
     /// Logical end-of-file, initialized from the store length at open.

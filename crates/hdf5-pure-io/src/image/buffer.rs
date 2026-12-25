@@ -67,6 +67,7 @@ impl WriteBuffering {
 /// Exceeding the byte budget drains every pending run. Operation buffering also drains at
 /// general ordering barriers. Session buffering retains bytes at those barriers, while append
 /// publication and explicit synchronization drain both modes.
+#[derive(Debug)]
 pub struct BufferedWrites<S: StorageBackend> {
     store: S,
     mode: WriteBuffering,
@@ -417,6 +418,7 @@ impl<S: StorageBackend> Drop for BufferedWrites<S> {
 ///
 /// Adjacent and overlapping inserts merge into one run, keeping every stored run separated by at
 /// least one byte. `pending_bytes` equals the total byte length of all runs in `runs`.
+#[derive(Debug)]
 struct PendingWrites {
     runs: BTreeMap<u64, Vec<u8>>,
     pending_bytes: usize,

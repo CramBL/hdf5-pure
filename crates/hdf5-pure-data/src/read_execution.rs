@@ -31,6 +31,7 @@ use crate::read_region::{ReadRegion, RowRegion};
 use crate::read_spec::{RawReadSpec, RawReadStorage};
 
 /// The execution plan [`plan_whole_read`] returns for a whole-dataset read.
+#[derive(Debug)]
 pub enum WholeReadPlan {
     /// Nonempty chunked storage, dispatched to the chunked read path.
     Chunked,
@@ -80,6 +81,7 @@ pub fn plan_whole_read(spec: RawReadSpec<'_>) -> Result<WholeReadPlan, FormatErr
 }
 
 /// The execution plan [`plan_region_read`] returns for a region read.
+#[derive(Debug)]
 pub enum RegionReadPlan<'a, 'spec> {
     /// Nonempty chunked storage, dispatched to the chunked read path.
     Chunked,
@@ -131,6 +133,7 @@ pub fn plan_region_read<'a, 'spec>(
 }
 
 /// A stored-coordinate run plan for reading a contiguous dataset region.
+#[derive(Debug)]
 pub struct ContiguousRegionPlan<'a, 'spec> {
     address: RelativeAddress,
     end: RelativeAddress,
@@ -378,6 +381,7 @@ impl ChunkDecoding {
 }
 
 /// The execution plan [`plan_chunked_region`] returns before accessing the chunk index.
+#[derive(Debug)]
 pub enum ChunkedRegionPlan<'a> {
     /// Complete output bytes for an empty region or an unallocated chunk index.
     Ready(Vec<u8>),
@@ -418,6 +422,7 @@ pub fn plan_chunked_region<'a>(
 /// output buffer on the first chunk whose length matches the logical chunk size, and
 /// [`Self::finish`] allocates a fill-initialized buffer when no chunks intersect a nonempty
 /// selection. Dense storage stays at length zero until every selected contribution is initialized.
+#[derive(Debug)]
 pub struct SelectedAssembly<'a, 'spec> {
     selection: ChunkSelection<'a, 'spec>,
     placed: usize,
@@ -598,6 +603,7 @@ impl<'a, 'spec> SelectedAssembly<'a, 'spec> {
 }
 
 /// Placement geometry shared across the selected chunks.
+#[derive(Debug)]
 enum RegionCopy<'a> {
     Band { rows: &'a RowRegion, edge: u64 },
     Scatter(RegionScatter),
@@ -639,6 +645,7 @@ impl RegionCopy<'_> {
 }
 
 /// Element strides and reusable intersection buffers for multidimensional placement.
+#[derive(Debug)]
 struct RegionScatter {
     /// Chunk dimensions followed by their row-major element strides.
     chunk_geometry: Vec<usize>,
@@ -827,6 +834,7 @@ fn materialized_dims(dims: &[u64]) -> Result<Vec<usize>, FormatError> {
 /// complete in-extent contribution before advancing to the next descriptor. Finalization requires
 /// every descriptor to be placed. An incomplete dense buffer has length zero and can be dropped
 /// safely.
+#[derive(Debug)]
 pub struct WholeAssembly<'a> {
     index: &'a ParsedChunkIndex,
     placed: usize,
@@ -970,6 +978,7 @@ impl<'a> WholeAssembly<'a> {
 
 /// Output storage and remaining-chunk counter shared by [`WholeAssembly`] and
 /// [`SelectedAssembly`].
+#[derive(Debug)]
 struct AssemblyBuffer<'a> {
     storage: AssemblyStorage<'a>,
     remaining: usize,
@@ -1096,6 +1105,7 @@ impl<'a> AssemblyBuffer<'a> {
     }
 }
 
+#[derive(Debug)]
 enum AssemblyStorage<'a> {
     Dense {
         bytes: Vec<u8>,
@@ -1268,6 +1278,7 @@ impl ScatterByte for MaybeUninit<u8> {
 }
 
 /// Host-sized row-major geometry and reusable coordinates for whole-dataset placement.
+#[derive(Debug)]
 struct WholeScatter {
     chunk_dims: Vec<usize>,
     ds_dims: Vec<usize>,

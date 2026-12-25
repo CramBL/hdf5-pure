@@ -15,7 +15,7 @@ use crate::data_geometry;
 use crate::read_spec::RawReadSpec;
 
 /// A caller's region bounds or leading-dimension row request.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum RegionRequest<'a> {
     /// A leading-dimension row window clamped to the dataset's first dimension.
     ClampedRows {
@@ -55,7 +55,7 @@ impl RegionRequest<'_> {
 ///
 /// Nonempty selections have checked byte strides and a result length at most [`isize::MAX`].
 /// Coordinates remain file-width integers until a backend converts them to memory indices.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct ReadRegion<'a> {
     spec: RawReadSpec<'a>,
     element_size: NonZeroUsize,
@@ -438,14 +438,14 @@ impl<'a> ReadRegion<'a> {
     clippy::large_enum_variant,
     reason = "Elements stores up to 32 axes inline to avoid heap allocation"
 )]
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 enum Selection {
     Elements { axes: InlineAxes, byte_len: usize },
     Empty,
     Rows(RowRegion),
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 struct InlineAxes {
     axes: [RegionAxis; MAX_HYPERSLAB_RANK],
     len: usize,
@@ -497,7 +497,7 @@ impl InlineAxes {
 }
 
 /// Complete rows represented without allocating per-dimension geometry.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(crate) struct RowRegion {
     start: u64,
     end: u64,
@@ -524,7 +524,7 @@ impl RowRegion {
 
 /// Checked coordinates, selection stride, input byte stride, and output element stride for one
 /// selected dimension.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct RegionAxis {
     start: u64,
     end: u64,

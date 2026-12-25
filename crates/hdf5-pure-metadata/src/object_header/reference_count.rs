@@ -76,6 +76,7 @@ use super::ObjectHeaderChunk;
 /// assert!(writes.next().is_none());
 /// # Ok::<(), FormatError>(())
 /// ```
+#[derive(Debug)]
 pub struct ObjectReferenceCountObserver {
     address: PhysicalAddress,
     initial: Cell<Option<FileRange>>,

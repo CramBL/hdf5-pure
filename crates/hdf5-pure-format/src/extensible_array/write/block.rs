@@ -23,7 +23,7 @@ use crate::width::OffsetWidth;
 /// Index" of the [format specification, version 4.0][spec] defines the version 0 block fields.
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_appendixc_extarr
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct ExtensibleArrayBlockWriter {
     layout: Layout,
     owner: RelativeAddress,
@@ -376,6 +376,7 @@ impl ExtensibleArrayBlockWriter {
 /// Callers encode it into supplied storage through [`Encode`] or [`Self::write_into`]. Borrows
 /// any chunk records, child addresses, and bitmap bytes from preparation. A paged data block
 /// includes its prefix and all pages.
+#[derive(Debug)]
 pub struct ExtensibleArrayBlockEncoding<'a> {
     writer: ExtensibleArrayBlockWriter,
     length: usize,
@@ -517,7 +518,7 @@ impl Encode for ExtensibleArrayBlockEncoding<'_> {
 impl Sealed for ExtensibleArrayBlockEncoding<'_> {}
 
 /// A data block page with borrowed chunk records and a checked encoded size.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct ExtensibleArrayPageEncoding<'a> {
     elements: Elements<'a>,
     length: usize,
@@ -565,6 +566,7 @@ impl Encode for ExtensibleArrayPageEncoding<'_> {
 
 impl Sealed for ExtensibleArrayPageEncoding<'_> {}
 
+#[derive(Debug)]
 enum Body<'a> {
     Data {
         offset: u64,
@@ -588,6 +590,7 @@ enum Body<'a> {
     },
 }
 
+#[derive(Debug)]
 struct Pages<'a> {
     first: ExtensibleArrayPageEncoding<'a>,
     count: usize,
@@ -603,7 +606,7 @@ impl<'a> Pages<'a> {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct Elements<'a> {
     slots: &'a IndexSlots<'a>,
     encoding: ChunkElementEncoding,
@@ -625,6 +628,7 @@ impl Elements<'_> {
 }
 
 /// The source of the block's child address table.
+#[derive(Debug)]
 pub(super) enum Addresses<'a> {
     Empty,
     Placed {
@@ -659,6 +663,7 @@ impl Addresses<'_> {
 }
 
 /// The source of a secondary block's page initialization bits.
+#[derive(Debug)]
 pub(super) enum Bitmap<'a> {
     Occupied {
         slots: &'a IndexSlots<'a>,

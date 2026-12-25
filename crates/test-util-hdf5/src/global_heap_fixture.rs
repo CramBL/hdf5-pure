@@ -104,6 +104,7 @@ impl Form {
 /// Builds a file with version 2 object headers under a version 3 superblock.
 ///
 /// The root group refers to each linked object through a hard link.
+#[derive(Debug)]
 pub struct Fixture {
     /// The bytes of the file, including unlinked global heap collections and object headers.
     pub image: Image,

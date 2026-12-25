@@ -15,6 +15,7 @@ use hdf5_pure_format::__private::{
 };
 
 /// A complete file image and format parameters for symbol-table group fixtures.
+#[derive(Debug)]
 pub struct Fixture<'a> {
     region: FileRegion<'a>,
     base: BaseAddress,

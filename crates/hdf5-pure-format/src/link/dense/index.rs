@@ -17,6 +17,7 @@ use crate::link::storage::OwnedLink;
 use crate::width::FormatWidths;
 
 /// Sorted index records, their B-tree layout, and the offset of the header.
+#[derive(Debug)]
 pub(super) struct PlannedIndex {
     plan: BTreeV2Plan,
     records: Vec<u8>,

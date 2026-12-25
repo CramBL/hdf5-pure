@@ -54,6 +54,7 @@ pub fn compound(
 }
 
 /// A compound member's raw property fields.
+#[derive(Debug)]
 pub struct CompoundField<'a> {
     /// The name bytes without the appended NUL terminator.
     pub name: &'a [u8],
@@ -150,6 +151,7 @@ const MEMBER_NAME_ALIGNMENT: usize = 8;
 const COMPOUND_DIMENSION_BLOCK_LEN: usize = 28;
 
 /// An enumeration member's raw name and stored value bytes.
+#[derive(Debug)]
 pub struct EnumValue<'a> {
     /// The name bytes without the appended NUL terminator.
     pub name: &'a [u8],

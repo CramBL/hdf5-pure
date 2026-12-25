@@ -22,6 +22,7 @@ pub enum ManagerKind {
 }
 
 /// Holds the free regions assigned to one persistence manager.
+#[derive(Debug)]
 pub struct ManagerSections {
     kind: ManagerKind,
     sections: Vec<Extent>,

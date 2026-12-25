@@ -9,7 +9,7 @@ use libhdf5::plist::file_create::FileSpaceStrategy as NativeStrategy;
 use crate::numeric::ByteOrder;
 
 /// The dataset layout in a native source fixture.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum SourceLayout {
     Chunked,
     Compact,
@@ -17,7 +17,7 @@ pub enum SourceLayout {
 }
 
 /// The additional edit checked alongside source values and group attributes.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum Observation {
     /// A newly created dataset and its padding attribute.
     Added,

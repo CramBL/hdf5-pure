@@ -72,6 +72,7 @@ pub enum PersistedStrategy {
 /// assert_eq!(std::fs::read(&path)?, bytes);
 /// # Ok::<(), std::io::Error>(())
 /// ```
+#[derive(Debug)]
 pub struct PersistedImage {
     /// The complete physical file image, including edited manager bytes.
     pub bytes: Vec<u8>,

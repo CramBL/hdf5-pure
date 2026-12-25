@@ -19,7 +19,7 @@ use crate::fill_value::FillPattern;
 ///
 /// Construction derives the stored element size from the datatype and selected offset width.
 /// The reader resolves file addresses with its file context.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct RawReadSpec<'a> {
     /// Storage properties after dataset-level consistency has been established.
     storage: RawReadStorage<'a>,
@@ -211,7 +211,7 @@ impl<'a> RawReadSpec<'a> {
 /// The raw contiguous `size` is deliberately absent. Construction returns an
 /// allocated contiguous variant only when that size equals the dataset's logical
 /// byte length. Downstream readers therefore have no unchecked storage extent.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum RawReadStorage<'a> {
     Compact {
         data: &'a [u8],

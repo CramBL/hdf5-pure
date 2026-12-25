@@ -22,6 +22,7 @@ use crate::width::OffsetWidth;
 /// version 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_infra_btrees_v2
+#[derive(Debug)]
 pub struct BTreeV2Layout {
     tree_type: u8,
     node_size: usize,
@@ -364,6 +365,7 @@ impl core::fmt::Debug for BTreeV2Node<'_> {
 /// owner type, and complete encoded extent have been checked. [`record`](Self::record) returns
 /// slices of the supplied node bytes. [`child`](Self::child) decodes and validates one selected
 /// pointer using the same owner.
+#[derive(Debug)]
 pub struct BTreeV2NodeView<'a, 'b> {
     node: BTreeV2Node<'a>,
     records: &'b [u8],
@@ -528,7 +530,7 @@ impl<'layout, 'input> DecodeFrame<'input> for BTreeV2NodeView<'layout, 'input> {
 impl Sealed for BTreeV2NodeView<'_, '_> {}
 
 /// Header root fields checked for address width and agreement on zero counts.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 enum BTreeV2RootState {
     Empty,
     LegacyEmpty(BTreeV2NodeFrame),

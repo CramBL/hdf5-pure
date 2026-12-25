@@ -74,6 +74,7 @@ impl ExtensibleArrayPlacement<'_> {
 /// assert_eq!(emitted, 370);
 /// # Ok::<(), hdf5_pure_core::FormatError>(())
 /// ```
+#[derive(Debug)]
 pub struct ExtensibleArrayEncoding<'a> {
     placement: &'a ExtensibleArrayPlacement<'a>,
     slots: &'a IndexSlots<'a>,
@@ -173,6 +174,7 @@ impl<'a> ExtensibleArrayEncoding<'a> {
 ///
 /// Each handle borrows the encoding from which it was produced. The caller establishes allocation
 /// ownership and resolves its stored address for physical I/O.
+#[derive(Debug)]
 pub struct ExtensibleArrayEmission<'a> {
     encoding: &'a ExtensibleArrayEncoding<'a>,
     index: usize,
@@ -276,6 +278,7 @@ impl Encode for ExtensibleArrayEmission<'_> {
 impl Sealed for ExtensibleArrayEmission<'_> {}
 
 /// The parent and child descriptor indices and the encoded pointer slot between them.
+#[derive(Debug)]
 pub(super) struct Pointer {
     pub(super) parent: usize,
     pub(super) slot: u64,

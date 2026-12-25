@@ -146,8 +146,7 @@ fn numeric_decoder_converts_big_endian_u16_to_u8() {
 fn numeric_decoder_rejects_incompatible_datatype() {
     let datatype = ascii_datatype(4);
     let error = <<i32 as StoredElement>::Decoder as ElementDecoder<i32>>::parse_decoder(&datatype)
-        .err()
-        .expect("expected TypeMismatch");
+        .expect_err("expected TypeMismatch");
     assert_eq!(
         error,
         FormatError::TypeMismatch {
@@ -288,9 +287,7 @@ fn byte_array_decoder_rejects_incompatible_datatype(
     #[case] datatype: Datatype,
     #[case] actual: &'static str,
 ) {
-    let error = ByteArrayDecoder::<3>::parse_decoder(&datatype)
-        .err()
-        .expect("expected TypeMismatch");
+    let error = ByteArrayDecoder::<3>::parse_decoder(&datatype).expect_err("expected TypeMismatch");
     assert_eq!(
         error,
         FormatError::TypeMismatch {
@@ -317,8 +314,7 @@ fn byte_array_rejects_zero_width_and_incomplete_bytes() {
             1,
             DatatypeByteOrder::LittleEndian
         ))
-        .err()
-        .expect("expected ZeroSizedDatatype"),
+        .expect_err("expected ZeroSizedDatatype"),
         FormatError::ZeroSizedDatatype { class: 10 }
     );
 
@@ -413,9 +409,7 @@ fn fixed_ascii_decoder_rejects_incompatible_datatype(
     #[case] datatype: Datatype,
     #[case] actual: &'static str,
 ) {
-    let error = AsciiDecoder::<4>::parse_decoder(&datatype)
-        .err()
-        .expect("expected TypeMismatch");
+    let error = AsciiDecoder::<4>::parse_decoder(&datatype).expect_err("expected TypeMismatch");
     assert_eq!(
         error,
         FormatError::TypeMismatch {
@@ -433,8 +427,7 @@ fn fixed_ascii_rejects_zero_width_incomplete_and_non_ascii_bytes() {
     );
     assert_eq!(
         AsciiDecoder::<0>::parse_decoder(&ascii_datatype(1))
-            .err()
-            .expect("expected ZeroFixedStringWidth"),
+            .expect_err("expected ZeroFixedStringWidth"),
         FormatError::ZeroFixedStringWidth
     );
 
@@ -494,8 +487,7 @@ fn fixed_width_elements_reject_widths_exceeding_u32_max() {
             1,
             DatatypeByteOrder::LittleEndian,
         ))
-        .err()
-        .expect("expected ValueTooLargeForRepresentation"),
+        .expect_err("expected ValueTooLargeForRepresentation"),
         expected
     );
     assert_eq!(
@@ -504,8 +496,7 @@ fn fixed_width_elements_reject_widths_exceeding_u32_max() {
     );
     assert_eq!(
         AsciiDecoder::<OVERFLOW>::parse_decoder(&ascii_datatype(1))
-            .err()
-            .expect("expected ValueTooLargeForRepresentation"),
+            .expect_err("expected ValueTooLargeForRepresentation"),
         expected
     );
 }

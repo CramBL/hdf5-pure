@@ -320,6 +320,7 @@ pub fn attribute_name_record(heap_id: &[u8], flags: u8, creation_order: u32, has
 }
 
 /// A tree with one root record above two chains of zero-record nodes.
+#[derive(Debug)]
 pub struct Chain {
     /// The header followed by complete 64-byte node allocations.
     pub bytes: Vec<u8>,

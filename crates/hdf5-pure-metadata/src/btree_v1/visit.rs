@@ -9,6 +9,7 @@ use hdf5_pure_core::{FormatError, OffsetWidth, RelativeAddress};
 ///
 /// Charges one unit for each admitted node and each queued child pointer. Leaf payload
 /// addresses are outside this stack.
+#[derive(Debug)]
 pub struct V1TreeVisitState {
     width: OffsetWidth,
     visited: BTreeSet<RelativeAddress>,
@@ -109,6 +110,7 @@ impl V1TreeVisitState {
     }
 }
 
+#[derive(Debug)]
 struct PendingV1Node {
     address: RelativeAddress,
     expected_level: Option<u8>,
@@ -153,6 +155,7 @@ impl AdmittedV1Node {
 }
 
 /// A checked leaf level or an internal level with its expected child level.
+#[derive(Debug)]
 pub enum V1NodeLevel {
     /// An internal node with its expected child level.
     Internal(V1InternalNode),
@@ -165,6 +168,7 @@ pub enum V1NodeLevel {
     missing_copy_implementations,
     reason = "`push_children` consumes the level, so a node's children are pushed once"
 )]
+#[derive(Debug)]
 pub struct V1InternalNode {
     child_level: u8,
 }

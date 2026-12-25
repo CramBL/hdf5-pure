@@ -42,6 +42,7 @@ pub fn run_churn_observed(
 }
 
 /// The allocation, lifecycle, and coverage observations from a churn run.
+#[derive(Debug)]
 pub struct ChurnReport {
     pub(super) lifecycle: Lifecycle,
     pub(super) epochs_written: usize,
@@ -571,6 +572,7 @@ struct ChurnSample {
     cumulative_epochs_deleted: usize,
 }
 
+#[derive(Debug)]
 pub(super) struct DeletionWave {
     pub(super) index: usize,
     pub(super) after_epoch: usize,
@@ -583,6 +585,7 @@ pub(super) struct DeletionWave {
     pub(super) pressure: u64,
 }
 
+#[derive(Debug)]
 pub(super) struct ReopenCheckpoint {
     pub(super) index: usize,
     pub(super) reason: ReopenReason,
@@ -592,6 +595,7 @@ pub(super) struct ReopenCheckpoint {
     pub(super) recovered_free: u64,
 }
 
+#[derive(Debug)]
 pub(super) struct FinalState {
     pub(super) physical_size: u64,
     pub(super) logical_size: u64,

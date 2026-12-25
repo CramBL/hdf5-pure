@@ -33,6 +33,7 @@ mod dataset_data_producer;
 mod dataspace_decoding;
 mod datatype_decoding;
 mod datatype_geometry;
+mod debug_output;
 mod decoded_chunk_size;
 mod dense_attr_limits;
 mod dense_attr_vlen;

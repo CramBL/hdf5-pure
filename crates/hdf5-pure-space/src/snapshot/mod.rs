@@ -26,7 +26,7 @@ pub use retained::RetainedKind;
 ///
 /// The allocator remains borrowed while the snapshot or its iterators are used. The caller
 /// establishes source consistency separately.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct AdmittedFreeSnapshot<'a> {
     lists: [Option<&'a FreeList>; 3],
     page_size: Option<FileSpacePageSize>,

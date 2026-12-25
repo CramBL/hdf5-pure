@@ -32,6 +32,7 @@ pub struct GlobalHeapId {
 /// The reader walks a collection at the first read of one of its objects and keeps the range of
 /// the data of each object the caller passed. The walk parses every object header of the
 /// collection, so a read rejects a collection that is malformed past the object it reads.
+#[derive(Debug)]
 pub struct GlobalHeapReader<'s, A: ReadAt<PhysicalAddress> + ?Sized> {
     source: &'s A,
     lengths: LengthWidth,
@@ -125,6 +126,7 @@ impl<'s, A: ReadAt<PhysicalAddress> + ?Sized> GlobalHeapReader<'s, A> {
 }
 
 /// The objects a caller passed to [`GlobalHeapReader::new`] in one collection.
+#[derive(Debug)]
 struct Directory {
     /// The indices in ascending order, each with the range of its object's data, or `None` before
     /// the walk and where the collection does not hold an object at the index.

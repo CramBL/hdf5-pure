@@ -93,7 +93,7 @@ pub fn create(path: &Path, paged: bool, layout: HoleLayout) -> Vec<Range<u64>> {
 }
 
 /// The scratch allocations and surviving spacers written by [`create`].
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum HoleLayout {
     /// One 32 KiB scratch allocation followed by a 1 KiB spacer.
     Contiguous,

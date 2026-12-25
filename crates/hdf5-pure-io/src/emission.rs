@@ -2,6 +2,7 @@
 
 use alloc::format;
 use core::convert::Infallible;
+use core::fmt;
 
 use hdf5_pure_core::__private::BaseAddressExt as _;
 use hdf5_pure_core::__private::ByteLength;
@@ -102,6 +103,12 @@ impl<'a, T, const N: usize> Emission<'a, T, N> {
     }
 }
 
+impl<T, const N: usize> fmt::Debug for Emission<'_, T, N> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Emission").finish_non_exhaustive()
+    }
+}
+
 /// A failure during output planning, serialization, or writing.
 ///
 /// Format failures include capacity errors from [`ByteWriter::reserve`]. Writer failures hold the
@@ -131,6 +138,7 @@ impl<E> From<FormatError> for EmissionError<E> {
 }
 
 /// Associates an output value with its checked physical output range.
+#[derive(Debug)]
 pub struct Reservation<T> {
     range: FileRange,
     value: T,

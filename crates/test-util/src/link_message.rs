@@ -178,6 +178,7 @@ impl<'n> SymbolicLink<'n> {
 }
 
 /// A version 1 Link message fixture with a borrowed name and user-defined value.
+#[derive(Debug)]
 pub struct UserDefinedLink<'a> {
     name: &'a [u8],
     name_len: u8,

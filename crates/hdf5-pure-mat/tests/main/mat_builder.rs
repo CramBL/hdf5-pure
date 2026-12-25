@@ -301,3 +301,52 @@ fn compression_under_the_1_8_default_is_refused_by_name() {
         );
     }
 }
+
+#[test]
+fn builder_debug_excludes_element_data() {
+    let mut builder = MatBuilder::new(Options::default());
+    builder.write_f64("values", &[1, 64], &[1.5; 64]).unwrap();
+
+    assert_eq!(
+        format!("{builder:?}"),
+        format!(
+            "MatBuilder {{ file: FileBuilder {{ datasets: 1, groups: 0, named_datatypes: 0, \
+             attributes: 0, userblock_size: UserblockSize(512), \
+             libver_bounds: Some((V18, V18)), file_space_settings: None, .. }}, \
+             options: {:?}, open_structs: 0, .. }}",
+            Options::default()
+        )
+    );
+}
+
+#[test]
+fn struct_writer_debug_shows_builder() {
+    let mut builder = MatBuilder::new(Options::default());
+    let mut output = String::new();
+    let mut expected = String::new();
+    builder
+        .struct_("fields", |writer| {
+            output = format!("{writer:?}");
+            expected = format!("StructWriter {{ mb: {:?} }}", writer.builder());
+            Ok(())
+        })
+        .unwrap();
+
+    assert_eq!(output, expected);
+}
+
+#[test]
+fn cell_writer_debug_counts_elements() {
+    let mut builder = MatBuilder::new(Options::default());
+    let expected = format!("CellWriter {{ mb: {builder:?}, elements: 2 }}");
+    let mut output = String::new();
+    builder
+        .cell("values", &[1, 2], |cell| {
+            cell.push_scalar_f64(1.5)?.push_scalar_f64(2.5)?;
+            output = format!("{cell:?}");
+            Ok(())
+        })
+        .unwrap();
+
+    assert_eq!(output, expected);
+}

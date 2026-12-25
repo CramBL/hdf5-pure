@@ -61,6 +61,7 @@ pub enum PageTransition {
 }
 
 /// Snapshots the checked free extents that map to PAGE managers.
+#[derive(Debug)]
 pub struct PagedSections {
     metadata: Vec<Extent>,
     raw: Vec<Extent>,
@@ -85,6 +86,7 @@ impl PagedSections {
 }
 
 /// Stores reusable allocation state for rollback after a failed commit attempt.
+#[derive(Debug)]
 pub struct PagedAllocationSnapshot {
     meta: FreeList,
     raw: FreeList,
@@ -93,12 +95,13 @@ pub struct PagedAllocationSnapshot {
 /// Stores the complete PAGE state for an append rollback after truncation.
 ///
 /// Includes all free lists, their cached totals, the tail page type, and pending padding.
+#[derive(Debug)]
 pub struct PagedAppendSnapshot {
     paged: PagedEdit,
 }
 
 /// Tracks reusable-space state for a paged editing session.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(crate) struct PagedEdit {
     page_size: FileSpacePageSize,
     meta: FreeList,
@@ -875,6 +878,7 @@ impl PagedEdit {
 /// The allocation's endpoints and EOA are [`RelativeAddress`] values relative to the file's address
 /// base. Planning leaves the session unchanged, and the caller adopts [`Self::post`] after
 /// successful publication.
+#[derive(Debug)]
 pub struct PagedTail {
     /// The complete metadata allocation, including any owned padding.
     pub allocation: Extent,
@@ -974,6 +978,7 @@ impl PagedTail {
 /// assert_eq!(space.admitted_snapshot().reusable_bytes()?, ByteLength::new(0));
 /// # Ok::<(), hdf5_pure_core::FormatError>(())
 /// ```
+#[derive(Debug)]
 pub struct PagedAppend {
     eoa: RelativeAddress,
     post: PagedPostFree,
@@ -1035,6 +1040,7 @@ impl PagedAppend {
 }
 
 /// Holds the free-space state a paged commit is preparing to publish.
+#[derive(Debug)]
 pub struct PagedPostFree {
     page_size: FileSpacePageSize,
     meta: FreeList,

@@ -91,6 +91,7 @@ elided_lifetimes_in_paths = "warn"
 macro_use_extern_crate = "warn"
 meta_variable_misuse = "warn"
 missing_copy_implementations = "warn"
+missing_debug_implementations = "warn"
 non_ascii_idents = "warn"
 redundant_lifetimes = "warn"
 single_use_lifetimes = "warn"
@@ -107,8 +108,6 @@ variant_size_differences = "warn"
 # Allowed today and to be turned on.
 # TODO: public items.
 missing_docs = "allow"
-# TODO
-missing_debug_implementations = "allow"
 # TODO
 let_underscore_drop = "allow"
 # TODO: each site carries an `expect` with the reason.

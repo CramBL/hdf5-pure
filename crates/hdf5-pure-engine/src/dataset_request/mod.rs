@@ -34,6 +34,7 @@ pub use fill::{PreparedFill, StagedFill};
 ///
 /// Explicit creation options are preserved until conversion to a backend operation. Deferred
 /// object and heap references remain unresolved.
+#[derive(Debug)]
 pub struct PreparedDataset {
     metadata: DatasetMetadata,
     storage: PreparedStorage,
@@ -387,6 +388,7 @@ impl PreparedDataset {
 }
 
 /// Common metadata with checked dimensions and explicit fill settings.
+#[derive(Debug)]
 pub struct DatasetMetadata {
     /// The element datatype, including the definition of a requested committed datatype.
     pub dt: Datatype,
@@ -418,6 +420,7 @@ pub(crate) struct WholeFileDataset {
 }
 
 /// A creation request with inline datatypes and storage without providers.
+#[derive(Debug)]
 pub struct InPlaceDataset {
     pub metadata: DatasetMetadata,
     pub storage: PreparedElements,
@@ -426,6 +429,7 @@ pub struct InPlaceDataset {
 }
 
 /// Replacement values without creation options, pending compatibility with an existing dataset.
+#[derive(Debug)]
 pub struct ValueOverwrite {
     pub dt: Datatype,
     pub ds: Dataspace,
@@ -478,6 +482,7 @@ impl ValueOverwrite {
 /// A dataset's single storage source.
 ///
 /// Deferred references are stored with their element bytes.
+#[derive(Debug)]
 pub(crate) enum PreparedStorage {
     /// Encoded chunks read verbatim from a provider during emission.
     Chunks(RawChunkPayload),
@@ -676,6 +681,7 @@ impl PreparedStorage {
 /// Element storage supported by in-place dataset creation.
 ///
 /// Providers are represented separately in `PreparedStorage`.
+#[derive(Debug)]
 pub enum PreparedElements {
     /// An element buffer and its deferred references.
     Bytes(PreparedBytes),
@@ -830,6 +836,7 @@ impl PreparedElements {
 }
 
 /// An element buffer with optional object targets and variable-length heap collections.
+#[derive(Debug)]
 pub struct PreparedBytes {
     raw: Vec<u8>,
     /// Object-reference patches awaiting target-address resolution.

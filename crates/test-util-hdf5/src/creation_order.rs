@@ -18,7 +18,7 @@ use libhdf5::plist::group_create::{
 use libhdf5::{File, Location};
 
 /// Controls whether tracked creation order is also indexed.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Indexing {
     /// Tracks creation order without building its index.
     No,

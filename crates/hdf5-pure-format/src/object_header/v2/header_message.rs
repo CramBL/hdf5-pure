@@ -6,6 +6,7 @@
 //! [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_prefix_two
 
 use alloc::vec::Vec;
+use core::fmt;
 use core::ops::Range;
 
 use crate::attribute_info::AttributeInfoMessage;
@@ -443,6 +444,14 @@ impl HeaderMessageRef<'_> {
     /// and propagates body encoding errors. Leaves `output` unchanged on error.
     pub(crate) fn write_into(&self, output: &mut [u8]) -> Result<usize, FormatError> {
         self.encoding.encode_into(output)
+    }
+}
+
+impl fmt::Debug for HeaderMessageRef<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HeaderMessageRef")
+            .field("prefix", &self.prefix)
+            .finish_non_exhaustive()
     }
 }
 

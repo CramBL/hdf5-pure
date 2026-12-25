@@ -440,6 +440,7 @@ impl Iterator for ChunkElementSequence<'_> {
 ///
 /// The slots borrow the chunks. A table of scattered slots is built only where the chunks do
 /// not fill slots `0..n` in order.
+#[derive(Debug)]
 pub struct IndexSlots<'a> {
     chunks: &'a [ChunkRecord],
     /// The `(slot, index into chunks)` pairs, ascending by slot, or empty where chunk `i`

@@ -39,6 +39,7 @@ pub trait OriginalSource: sealed::Sealed + Source {
 /// Adapts a borrowed [`OriginalSource`] to [`ReadAt`] and [`ResidentReadAt`].
 ///
 /// Forwards reads to the wrapped [`Source`] and exposes its resident bytes when available.
+#[derive(Debug)]
 pub struct OriginalSourceReader<'a, S: OriginalSource + ?Sized> {
     inner: &'a S,
 }

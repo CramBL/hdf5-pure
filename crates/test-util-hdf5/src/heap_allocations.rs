@@ -22,6 +22,7 @@ use test_util::fractal_heap;
 /// encoded lengths, and manager section lists include their full allocated capacity.
 /// The fixture reader decodes huge-object payload records independently of the production
 /// huge-record decoder.
+#[derive(Debug)]
 pub struct Heap<'a> {
     /// The caller's parsed heap header.
     pub header: &'a FractalHeapHeader,

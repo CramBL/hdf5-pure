@@ -2,6 +2,7 @@
 
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::fmt;
 #[cfg(feature = "std")]
 use std::io::{BufWriter, Write};
 #[cfg(feature = "fs")]
@@ -599,6 +600,12 @@ impl FileBuilderExt for FileBuilder {
 impl Default for FileBuilder {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+impl fmt::Debug for FileBuilder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(&self.writer, f)
     }
 }
 

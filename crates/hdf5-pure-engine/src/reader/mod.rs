@@ -3351,6 +3351,14 @@ impl StagedGroup<'_> {
     }
 }
 
+impl fmt::Debug for StagedGroup<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("StagedGroup")
+            .field("path", &self.path)
+            .finish_non_exhaustive()
+    }
+}
+
 /// One edit recorded by a [`StagedGroup`] closure, replayed onto the writable
 /// session after the closure returns.
 ///

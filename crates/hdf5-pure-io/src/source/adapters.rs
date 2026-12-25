@@ -15,6 +15,7 @@ use hdf5_pure_core::{
 ///
 /// Metadata parsers index returned bytes using the length passed to the read. A source that
 /// returns a different extent or origin is rejected with [`FormatError::Source`] before parsing.
+#[derive(Debug)]
 pub struct ValidatedSource<S>(S);
 
 impl<S> ValidatedSource<S> {
@@ -83,6 +84,7 @@ impl<S: Source> Source for ValidatedSource<S> {
 /// Read offsets are relative to `base` in the inner source. Metadata reads use its cache and
 /// retain its physical metadata ranges. Payload reads use [`Source::read_exact_at`] on the inner
 /// source after checking the base-relative extent.
+#[derive(Debug)]
 pub struct BaseOffsetSource<'a, S: Source + ?Sized> {
     /// The inner [`Source`] read from after adding [`base`](Self::base).
     pub inner: &'a S,
@@ -146,6 +148,7 @@ impl<S: Source + ?Sized> Source for BaseOffsetSource<'_, S> {
 /// Adapts a borrowed [`Source`] to [`ReadAt`] and [`ResidentReadAt`].
 ///
 /// Each method forwards to the matching [`Source`] method without exposing resident bytes.
+#[derive(Debug)]
 pub struct SourceReader<'a, S: Source + ?Sized> {
     inner: &'a S,
 }

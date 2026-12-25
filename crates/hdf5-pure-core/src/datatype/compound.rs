@@ -126,6 +126,7 @@ impl CompoundType {
     }
 }
 
+#[derive(Debug)]
 pub struct CheckedCompoundBuilder {
     size: NonZeroU32,
     expected_count: usize,
@@ -200,6 +201,7 @@ impl CheckedCompoundBuilder {
     }
 }
 
+#[derive(Debug)]
 struct CompoundExtentTracker {
     size: NonZeroU32,
     extents: BTreeMap<u64, MemberExtent>,
@@ -255,6 +257,7 @@ impl CompoundExtentTracker {
     }
 }
 
+#[derive(Debug)]
 struct MemberExtent {
     end: u64,
     index: usize,

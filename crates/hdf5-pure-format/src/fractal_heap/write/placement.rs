@@ -168,6 +168,7 @@ impl ManagedHeapPlan {
 /// Created by [`ManagedHeapPlan::place`]. Object heap offsets and heap statistics are those of
 /// the borrowed plan. The caller allocates storage for each complete block and writes the heap
 /// header separately.
+#[derive(Debug)]
 pub struct ManagedHeapPlacement<'a> {
     plan: &'a ManagedHeapPlan,
     addresses: Vec<RelativeAddress>,

@@ -90,6 +90,7 @@ impl ByteWriter for Vec<u8> {
 /// and writes zero padding in 4 KiB blocks without flushing the wrapped writer. [`ByteWriter::put`]
 /// and [`ByteWriter::put_zeros`] return the underlying [`std::io::Error`] on failure.
 #[cfg(feature = "std")]
+#[derive(Debug)]
 pub struct IoWriter<W: Write> {
     inner: W,
     written: u64,

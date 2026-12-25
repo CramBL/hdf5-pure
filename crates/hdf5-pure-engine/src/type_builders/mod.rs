@@ -9,6 +9,7 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
+use core::fmt;
 use core::slice;
 
 use core::num::{NonZeroU16, NonZeroU32, NonZeroUsize};
@@ -137,7 +138,7 @@ pub(crate) fn make_vlen_string_type(charset: CharacterSet) -> Datatype {
 }
 
 /// One attribute specification per staged name, in first insertion order.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct AttributeSpecs {
     entries: Vec<(String, AttrSpec)>,
     indices: BTreeMap<String, usize>,
@@ -221,6 +222,7 @@ impl<'a> IntoIterator for &'a AttributeSpecs {
 /// a global-heap reference or an object address must not take this path, since
 /// those addresses point into the *source*. Repack decides that with
 /// `attr_bytes_are_position_independent`.
+#[derive(Debug)]
 pub enum AttrSpec {
     /// A decoded value whose attribute refers to a committed datatype.
     CommittedValue {
@@ -447,6 +449,7 @@ pub(crate) const VL_REF_SIZE: usize = 16;
 /// `build_global_heap_collections_from_bytes`. Null elements carry a zero
 /// address and object index 0, and are never patched so they read back as null.
 /// The element bytes are returned beside this value. A dataset stores both in [`PreparedBytes`].
+#[derive(Debug)]
 pub struct VlStringStaging {
     /// The serialized global heap collections holding the non-null objects, in
     /// the order their objects appear. Empty when there are no such objects.
@@ -898,6 +901,14 @@ pub(crate) struct RawChunkPayload {
     /// the provider performs only immutable reads and keeps state consistent on
     /// a panic. `ChunkProvider: Send + Sync` preserves `Send` and `Sync`.
     pub provider: core::panic::AssertUnwindSafe<Box<dyn ChunkProvider>>,
+}
+
+impl fmt::Debug for RawChunkPayload {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RawChunkPayload")
+            .field("chunk_dims", &self.chunk_dims)
+            .finish_non_exhaustive()
+    }
 }
 
 /// One element of an object-reference dataset written through the builder.
@@ -2324,6 +2335,18 @@ impl DatasetBuilderExt for DatasetBuilder {
     }
 }
 
+impl fmt::Debug for DatasetBuilder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DatasetBuilder")
+            .field("name", &self.name)
+            .field("shape", &self.shape)
+            .field("maxshape", &self.maxshape)
+            .field("chunk_dims", &self.chunk_options.chunk_dims)
+            .field("attributes", &self.attrs.len())
+            .finish_non_exhaustive()
+    }
+}
+
 // ---- Group builder ----
 
 /// Builder for HDF5 groups.
@@ -2695,6 +2718,18 @@ impl GroupBuilderExt for GroupBuilder {
     }
 }
 
+impl fmt::Debug for GroupBuilder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GroupBuilder")
+            .field("name", &self.name)
+            .field("datasets", &self.datasets.len())
+            .field("groups", &self.sub_groups.len())
+            .field("named_datatypes", &self.committed.len())
+            .field("attributes", &self.attrs.len())
+            .finish_non_exhaustive()
+    }
+}
+
 /// A finished group ready for the file writer.
 #[must_use = "add the finished group to its parent"]
 pub struct FinishedGroup {
@@ -2757,6 +2792,18 @@ impl FinishedGroupExt for FinishedGroup {
             committed,
             link_order,
         }
+    }
+}
+
+impl fmt::Debug for FinishedGroup {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FinishedGroup")
+            .field("name", &self.name)
+            .field("datasets", &self.datasets.len())
+            .field("groups", &self.sub_groups.len())
+            .field("named_datatypes", &self.committed.len())
+            .field("attributes", &self.attrs.len())
+            .finish_non_exhaustive()
     }
 }
 

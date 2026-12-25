@@ -18,6 +18,7 @@ use crate::reservation::ReservationRequest;
 use crate::sector::SectorPhase;
 
 /// Tracks reusable unpaged free extents by address, size, and single-sector capacity.
+#[derive(Debug)]
 pub struct IndexedFlatSpace {
     threshold: ByteLength,
     indexed: IndexedRegions,
@@ -100,6 +101,7 @@ impl IndexedFlatSpace {
 /// Lookup ties use the containing extent's stored start address. The caller restores unused extents
 /// before releasing the borrow. Successful allocations remain excluded from the owning list.
 /// The PAGE block indexes are built on the first block request.
+#[derive(Debug)]
 pub(crate) struct IndexedFreeList<'a> {
     owner: &'a mut FreeList,
     indexed: IndexedRegions,
@@ -226,6 +228,7 @@ impl TrackedSpace for IndexedFreeList<'_> {
     }
 }
 
+#[derive(Debug)]
 struct IndexedRegions {
     regions: BTreeMap<RelativeAddress, Extent>,
     sizes: BTreeSet<(ByteLength, RelativeAddress)>,
@@ -551,6 +554,7 @@ impl TrackedSpace for IndexedRegions {
 }
 
 /// Indexes single-page capacities and page-aligned suffix lengths by containing extent start.
+#[derive(Debug)]
 struct BlockIndex {
     page_size: FileSpacePageSize,
     small: BTreeSet<(ByteLength, RelativeAddress)>,
@@ -602,6 +606,7 @@ impl BlockIndex {
 }
 
 /// Indexes single-sector capacities by containing extent start.
+#[derive(Debug)]
 struct SectorBlockIndex {
     phase: SectorPhase,
     page_size: Option<FileSpacePageSize>,

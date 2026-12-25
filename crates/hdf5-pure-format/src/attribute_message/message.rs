@@ -1,5 +1,6 @@
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::fmt;
 use core::num::NonZeroU64;
 use core::ops::Range;
 
@@ -486,6 +487,14 @@ impl<'a> AttributeContext<'a> {
             acquisition: Acquisition::DatatypeFirst(screen),
             ..self
         }
+    }
+}
+
+impl fmt::Debug for AttributeContext<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AttributeContext")
+            .field("widths", &self.widths)
+            .finish_non_exhaustive()
     }
 }
 

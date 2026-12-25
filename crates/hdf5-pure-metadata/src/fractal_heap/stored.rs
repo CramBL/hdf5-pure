@@ -1,6 +1,7 @@
 //! Reads fractal heaps through stored sources and resident file bytes.
 
 use alloc::vec::Vec;
+use core::fmt;
 
 use hdf5_pure_core::__private::BaseAddressExt as _;
 use hdf5_pure_core::__private::FileRange;
@@ -30,6 +31,7 @@ use super::decode::HugeObjectReadLimits;
 ///
 /// The reader preserves physical ranges, borrows resident bytes, and retains any shared ownership
 /// returned by [`ReadAt::read_metadata`].
+#[derive(Debug)]
 pub struct HeapSource<'a> {
     backing: Backing<'a>,
 }
@@ -105,6 +107,15 @@ enum Backing<'a> {
     Stored(&'a dyn ReadAt<RelativeAddress>),
 }
 
+impl fmt::Debug for Backing<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Resident(_) => "Resident(..)",
+            Self::Stored(_) => "Stored(..)",
+        })
+    }
+}
+
 /// Reads a heap header and returns the physical range of its encoded bytes.
 ///
 /// Resolves `address` against the source's metadata origin. The encoded range includes any
@@ -145,6 +156,7 @@ pub fn read_header_and_range_from_source(
 /// Read-write lookups require complete validation of checksummed direct blocks. For filtered
 /// objects, the reader decodes the complete direct block or huge-object allocation before
 /// returning its bytes. Tiny-object bytes are copied from the parsed ID.
+#[derive(Debug)]
 pub struct HeapObjectReader<'a, 'h> {
     source: HeapSource<'a>,
     reader: HeapObjectState<'h>,

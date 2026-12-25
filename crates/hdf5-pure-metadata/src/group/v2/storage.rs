@@ -47,6 +47,7 @@ use crate::view::PhysicalView;
 
 /// The checked link storage of a group and whether its header has a nonempty Filter Pipeline
 /// message.
+#[derive(Debug)]
 pub struct GroupLinkInspection {
     /// The group's Link Info metadata and decoded links.
     pub storage: GroupLinkStorage,

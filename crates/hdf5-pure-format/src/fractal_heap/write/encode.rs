@@ -18,7 +18,7 @@ use super::plan::{Child, ManagedHeapPlan};
 /// 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_infra_fractalheap
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum ManagedHeapBlockEncoding<'a> {
     /// An unfiltered direct block (`FHDB`).
     Direct(ManagedHeapDirectBlockEncoding<'a>),
@@ -93,7 +93,7 @@ impl Sealed for ManagedHeapBlockEncoding<'_> {}
 /// 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_infra_fractalheap
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct ManagedHeapDirectBlockEncoding<'a> {
     plan: &'a ManagedHeapPlan,
     objects: &'a [&'a [u8]],
@@ -184,7 +184,7 @@ impl Sealed for ManagedHeapDirectBlockEncoding<'_> {}
 /// 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_infra_fractalheap
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct ManagedHeapIndirectBlockEncoding<'a> {
     plan: &'a ManagedHeapPlan,
     addresses: CheckedBlockAddresses<'a>,
@@ -264,7 +264,7 @@ impl Encode for ManagedHeapIndirectBlockEncoding<'_> {
 
 impl Sealed for ManagedHeapIndirectBlockEncoding<'_> {}
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(super) enum CheckedBlockAddresses<'a> {
     Contiguous(RelativeAddress),
     Placed(&'a [RelativeAddress]),

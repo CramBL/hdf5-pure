@@ -132,7 +132,7 @@ pub fn native_file_marked_in_use(error: &libhdf5::Error) {
 }
 
 /// The open operation and target used in a status-flag rejection.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum StatusOpen<'a> {
     /// A buffered or streaming read from a filesystem path.
     Read(&'a Path),

@@ -39,6 +39,7 @@ use crate::sohm;
 use crate::view::{PhysicalView, StoredBytes};
 
 /// Checked attribute metadata, storage kind, sorted messages, and creation-order state.
+#[derive(Debug)]
 pub struct InspectedAttributeCollection {
     /// The object header prefix, or [`ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS`] for
     /// version 1 headers.

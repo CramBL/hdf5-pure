@@ -12,6 +12,7 @@ use super::storage::{self, StorageBackend, StorageError};
 /// Performs positioned reads through the borrowed [`StorageBackend`] within the recorded byte
 /// length. Call [`finish`](Self::finish) after a fallible traversal to recover any captured
 /// [`StorageBackend::Error`].
+#[derive(Debug)]
 pub struct ProbingSource<'a, S: StorageBackend> {
     backend: &'a S,
     len: u64,

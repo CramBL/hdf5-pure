@@ -9,6 +9,7 @@ use crate::error::FormatError;
 ///
 /// The writer computes subtree totals with checked arithmetic in child-before-parent order.
 /// Each child count fits its field in the parent. The root total equals the tree's record count.
+#[derive(Debug)]
 pub(super) struct CheckedNodeEncoding<'a> {
     plan: &'a BTreeV2Plan,
     node_size: usize,

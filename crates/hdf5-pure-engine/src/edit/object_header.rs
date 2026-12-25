@@ -598,7 +598,7 @@ pub(in crate::edit) enum OhChunkKind {
 }
 
 /// A bounded version 2 header chunk and its full on-disk extent.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct OhChunk {
     /// The complete physical range, including the trailing checksum.
     pub span: FileRange,

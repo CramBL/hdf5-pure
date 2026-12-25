@@ -66,7 +66,7 @@ use crate::numeric::ByteOrder as NumericOrder;
 use crate::storage;
 
 /// The expected hierarchy before or after root-attribute and dataset-deletion edits.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum State {
     /// The root attribute `probe` equals 9 and `d` is absent.
     Deleted,

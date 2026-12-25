@@ -1,6 +1,7 @@
 //! Borrowed original backends paired with their [`ImageFormat`].
 
 use alloc::vec::Vec;
+use core::fmt;
 
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::MetadataBytes;
@@ -12,7 +13,7 @@ use super::{BytesSource, MetadataCacheStats, OriginalSource, Source};
 ///
 /// Reader dispatch and the write engine construct this value from the backend they own.
 /// Reads preserve the backend's metadata ownership, physical ranges, and cache behavior.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct OpenedSource<'a> {
     backing: Backing<'a>,
     format: ImageFormat,
@@ -90,6 +91,15 @@ impl Source for OpenedSource<'_> {
 enum Backing<'a> {
     Bytes(BytesSource<&'a [u8]>),
     Source(&'a dyn Source),
+}
+
+impl fmt::Debug for Backing<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Bytes(_) => "Bytes(..)",
+            Self::Source(_) => "Source(..)",
+        })
+    }
 }
 
 #[cfg(test)]

@@ -173,6 +173,7 @@ impl EncodedChunkPayload {
 }
 
 /// Owned fields extracted from [`EncodedChunkPayload`] for chunk-index assembly.
+#[derive(Debug)]
 pub struct EncodedChunkPayloadParts {
     pub chunks: Vec<EncodedChunk>,
     pub chunk_dims_u32: Vec<u32>,
@@ -688,6 +689,7 @@ impl<'a> CheckedAppendTail<'a> {
 }
 
 /// Parameters for encoding the chunk slots touched by a rank-1 append.
+#[derive(Debug)]
 pub struct AppendTailRequest<'a> {
     /// Layout flags governing whether partial edge chunks skip the filter pipeline.
     pub flags: ChunkedLayoutFlags,

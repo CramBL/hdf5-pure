@@ -11,7 +11,7 @@ use crate::global_heap::attributes;
 use crate::numeric::ByteOrder;
 
 /// The opaque dataset-region token returned by the fixture's native reference creation.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct RegionToken(h5r::hdset_reg_ref_t);
 
 impl RegionToken {
@@ -62,7 +62,7 @@ impl RegionToken {
 }
 
 /// Native region tokens for a lifetime control.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct MemberLifetime {
     original: RegionToken,
     retained: RegionToken,
