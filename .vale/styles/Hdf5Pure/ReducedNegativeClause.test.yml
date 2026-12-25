@@ -1,0 +1,15 @@
+- name: a dataset does not have a type
+  input: The builder takes its elements from a type the dataset does not have.
+  contains: Hdf5Pure.ReducedNegativeClause
+
+- name: a reader does not know a message
+  input: The parser skips a message the reader does not know.
+  contains: Hdf5Pure.ReducedNegativeClause
+
+- name: the condition as an adjective
+  input: The parser skips an unknown message.
+  want: ""
+
+- name: a full sentence
+  input: The dataset does not have a fill value.
+  want: ""

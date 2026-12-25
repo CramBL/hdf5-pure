@@ -5,6 +5,8 @@ them as GitHub annotations, closes with a summary line and exits non-zero on an
 error-level alert. `VALE_VERBOSE=1`, and `GITHUB_ACTIONS` on its own, add the
 detail of the run in GitHub log groups.
 
+`test` runs the test cases of the project's own rules, and exits non-zero if one fails.
+
 The other commands list the whole backlog of their surface and always exit 0.
 """
 
@@ -32,6 +34,8 @@ _LINT_FLAGS = ("--no-skip", "--no-exit", "--output=JSON")
 _BATCH = 200
 
 _DEFAULT_BASE = "origin/main"
+
+_OWN_STYLE = ".vale/styles/Hdf5Pure"
 
 
 @dataclass(frozen=True)
@@ -470,7 +474,11 @@ def _collect_run(engine: Engine, root: Path, base: str) -> Run:
 def _style_rule_counts(root: Path, styles: Sequence[str]) -> list[str]:
     counts = []
     for style in styles:
-        rules = sorted((root / ".vale" / "styles" / style).glob("*.yml"))
+        rules = [
+            path
+            for path in (root / ".vale" / "styles" / style).glob("*.yml")
+            if not path.name.endswith(".test.yml")
+        ]
         if rules:
             counts.append(f"style {style}: {_plural(len(rules), 'rule file')}")
         else:
@@ -533,6 +541,12 @@ def cmd_added(engine: Engine, root: Path, base: str) -> int:
     return 1 if totals.errors else 0
 
 
+def _test_rules(engine: Engine, root: Path) -> int:
+    # `--coverage` fails for a rule that no case triggers.
+    args = ["test", "--no-skip", "--coverage", _OWN_STYLE]
+    return subprocess.run([*engine.argv, *args], cwd=root).returncode
+
+
 def _print_listing(alerts: Iterable[Alert]) -> None:
     for alert in alerts:
         print(alert.listing())
@@ -554,6 +568,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("sync", help="download the style and the grammars .vale.ini pins")
+    sub.add_parser("test", help=f"run the test cases of the rules in {_OWN_STYLE}")
     sub.add_parser("docs", help="lint the tracked Markdown files")
     sub.add_parser("source", help="lint the comments of the Rust and Python sources")
     sub.add_parser("scripts", help="lint the comments of justfiles, TOML files and workflows")
@@ -569,7 +584,9 @@ def main() -> None:
         sys.exit(_sync(engine, root))
 
     _ensure_synced(engine, root)
-    if args.cmd == "docs":
+    if args.cmd == "test":
+        sys.exit(_test_rules(engine, root))
+    elif args.cmd == "docs":
         _print_listing(_lint_whole_files(engine, root, docs_files(root)))
     elif args.cmd == "source":
         _print_listing(_lint_whole_files(engine, root, source_files(root)))

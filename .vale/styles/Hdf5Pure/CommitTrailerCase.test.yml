@@ -1,0 +1,30 @@
+- name: a known trailer in another casing
+  format: commit
+  input: |
+    Read datatype message version 5
+
+    Co-Authored-By: Mona Lisa <mona@example.com>
+  contains: Hdf5Pure.CommitTrailerCase
+
+- name: a known trailer in lowercase
+  format: commit
+  input: |
+    Read datatype message version 5
+
+    signed-off-by: Mona Lisa <mona@example.com>
+  contains: Hdf5Pure.CommitTrailerCase
+
+- name: a known trailer as the log spells it
+  format: commit
+  input: |
+    Read datatype message version 5
+
+    Signed-off-by: Mona Lisa <mona@example.com>
+  want: ""
+
+- name: another casing in a document
+  input: |
+    Some tools write this line.
+
+    Co-Authored-By: a name and an address
+  want: ""

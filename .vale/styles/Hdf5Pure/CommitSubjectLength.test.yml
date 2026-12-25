@@ -1,0 +1,21 @@
+- name: a subject of 73 characters
+  format: commit
+  input: Check each property that the tests rely on in the files written by HDF5 C
+  contains: Hdf5Pure.CommitSubjectLength
+
+- name: a subject of 72 characters
+  format: commit
+  input: Check each property that the tests rely on in the files that HDF5 writes
+  want: ""
+
+- name: a longer line in the body
+  format: commit
+  input: |
+    Read datatype message version 5
+
+    The reader now accepts version 5 of the datatype message, which HDF5 2.0 writes.
+  want: ""
+
+- name: a longer first line in a document
+  input: The reader now accepts version 5 of the datatype message, which HDF5 2.0 writes.
+  want: ""

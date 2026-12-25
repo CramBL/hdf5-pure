@@ -1,0 +1,38 @@
+- name: a tool by the name of its model
+  format: commit
+  input: |
+    Read datatype message version 5
+
+    Co-authored-by: Opus 4.8 (1M context) <noreply@example.com>
+  contains: Hdf5Pure.CommitCoauthorTool
+
+- name: a tool by the name of its vendor
+  format: commit
+  input: |
+    Read datatype message version 5
+
+    Co-Authored-By: Assistant <noreply@anthropic.com>
+  contains: Hdf5Pure.CommitCoauthorTool
+
+- name: a person
+  format: commit
+  input: |
+    Read datatype message version 5
+
+    Co-authored-by: Mona Lisa <mona@example.com>
+  want: ""
+
+- name: a tool in the trailer for tools
+  format: commit
+  input: |
+    Read datatype message version 5
+
+    Assisted-by: Claude Opus 5.5 <noreply@anthropic.com>
+  want: ""
+
+- name: a tool in a document
+  input: |
+    Some tools write this line.
+
+    Co-authored-by: Claude and an address
+  want: ""

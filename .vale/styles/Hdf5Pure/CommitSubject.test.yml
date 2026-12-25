@@ -1,0 +1,54 @@
+- name: a lowercase first letter
+  format: commit
+  input: read datatype message version 5
+  contains: "Hdf5Pure.CommitSubject:"
+
+- name: a lowercase first letter after a tag
+  format: commit
+  input: "mat: read matrices into nested vectors in linear time"
+  contains: "Hdf5Pure.CommitSubject:"
+
+- name: a trailing period
+  format: commit
+  input: Read datatype message version 5.
+  contains: "Hdf5Pure.CommitSubject:"
+
+- name: a trailing period before a body
+  format: commit
+  input: |
+    Read datatype message version 5.
+
+    HDF5 2.0 writes it.
+  contains: "Hdf5Pure.CommitSubject:"
+
+- name: a capital first letter
+  format: commit
+  input: Read datatype message version 5
+  want: ""
+
+- name: a capital first letter after a tag
+  format: commit
+  input: "mat: Read matrices into nested vectors in linear time"
+  want: ""
+
+- name: a tag of several words
+  format: commit
+  input: "object-header: Keep the header's timestamps"
+  want: ""
+
+- name: inline code at the start
+  format: commit
+  input: "`Group::attrs` reads dense attributes"
+  want: ""
+
+- name: a period in the body
+  format: commit
+  input: |
+    Read datatype message version 5
+
+    HDF5 2.0 writes it.
+  want: ""
+
+- name: a lowercase first letter in a document
+  input: read datatype message version 5
+  want: ""

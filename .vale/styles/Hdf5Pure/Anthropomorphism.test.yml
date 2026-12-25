@@ -1,0 +1,27 @@
+- name: knows
+  input: A handle knows only its own address.
+  contains: Hdf5Pure.Anthropomorphism
+
+- name: know about
+  input: The layouts know about the filter pipeline.
+  contains: Hdf5Pure.Anthropomorphism
+
+- name: is aware of
+  input: The reader is aware of both byte orders.
+  contains: Hdf5Pure.Anthropomorphism
+
+- name: a verb of intention before an article
+  input: The function expects a null-terminated array of C strings.
+  contains: Hdf5Pure.Anthropomorphism
+
+- name: a verb of intention before an infinitive
+  input: This is for code that wants to size a buffer.
+  contains: Hdf5Pure.Anthropomorphism
+
+- name: an invariant that the caller upholds
+  input: The caller is responsible for the two agreeing.
+  want: ""
+
+- name: know without about or how to
+  input: The callers know the element type from the datatype of the dataset.
+  want: ""

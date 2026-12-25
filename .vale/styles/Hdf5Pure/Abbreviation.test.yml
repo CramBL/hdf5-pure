@@ -1,0 +1,29 @@
+- name: each short form
+  rule: Abbreviation.yml
+  input: |
+    The distro packages the repo, and the venv holds its stdlib. Dedupe the param.
+
+    The distros package the repos. The deduped params stay.
+  contains:
+    - "'distro'"
+    - "'repo'"
+    - "'venv'"
+    - "'stdlib'"
+    - "'Dedupe'"
+    - "'param'"
+    - "'distros'"
+    - "'repos'"
+    - "'deduped'"
+    - "'params'"
+
+- name: a short form that the spelling rule accepts
+  input: These files are needed only for the maintainers and stay in the git repo for that purpose.
+  contains: Hdf5Pure.Abbreviation
+
+- name: the full word
+  input: These files are needed only for the maintainers and stay in the git repository for that purpose.
+  want: ""
+
+- name: a short form in a path
+  input: Run `tests/data/h5py/zfp/.venv/bin/python` to write the files again.
+  want: ""

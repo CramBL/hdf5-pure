@@ -1,0 +1,28 @@
+- name: a line of 101 characters
+  format: commit
+  input: |
+    Read datatype message version 5
+
+    The reader accepts version 5 of the datatype message, which HDF5 2.0 writes for files with new types.
+  contains: Hdf5Pure.CommitBodyLength
+
+- name: a line of 100 characters
+  format: commit
+  input: |
+    Read datatype message version 5
+
+    The reader accepts version 5 of the datatype message, which HDF5 2.0 writes for files with new types
+    or a new layout.
+  want: ""
+
+- name: a longer line without whitespace
+  format: commit
+  input: |
+    Read datatype message version 5
+
+    https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_dtmessage
+  want: ""
+
+- name: a longer line in a document
+  input: The reader now accepts version 5 of the datatype message, which HDF5 2.0 writes for a file with the latest bounds.
+  want: ""

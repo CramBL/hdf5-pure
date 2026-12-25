@@ -1,0 +1,37 @@
+- name: a semicolon between clauses
+  input: The file has a userblock; the reader skips it.
+  contains: Hdf5Pure.Semicolon
+
+- name: two sentences
+  input: The file has a userblock. The reader skips it.
+  want: ""
+
+- name: a semicolon in inline code
+  input: The header ends with `u16 version;` in the C source.
+  want: ""
+
+- name: a semicolon in inline code in a Rust comment
+  format: rs
+  input: |
+    /// The C source declares `u16 version;` at the end of the header.
+    struct Header;
+  want: ""
+
+- name: a semicolon in inline code in a Python comment
+  format: py
+  input: |
+    # The C source declares `u16 version;` at the end of the header.
+    size = 2
+  want: ""
+
+- name: a semicolon in inline code in a commit message
+  format: commit
+  input: Read `u16 version;` at the end of the header
+  want: ""
+
+- name: a semicolon in Rust code
+  format: rs
+  input: |
+    // The reader skips the userblock.
+    let start = userblock.len();
+  want: ""

@@ -1,0 +1,37 @@
+- name: an unknown word
+  input: The reader skips the usrblock.
+  contains: Hdf5Pure.Spelling
+
+- name: an unknown word in a Rust comment
+  format: rs
+  input: |
+    /// The reader skips the usrblock.
+    fn skip() {}
+  contains: Hdf5Pure.Spelling
+
+- name: an unknown word in a Python comment
+  format: py
+  input: |
+    # The reader skips the usrblock.
+    offset = 512
+  contains: Hdf5Pure.Spelling
+
+- name: a word of the vocabulary
+  input: The dataspace has two dimensions.
+  want: ""
+
+- name: a word of the vocabulary in another casing
+  input: Btree nodes have a fixed size.
+  want: ""
+
+- name: a possessive
+  input: The files contain zfpy's version and Metno’s name.
+  want: ""
+
+- name: an identifier in inline code
+  input: The field `nmembs` contains the number of members.
+  want: ""
+
+- name: an identifier outside inline code
+  input: The field nmembs contains the number of members.
+  contains: Hdf5Pure.Spelling

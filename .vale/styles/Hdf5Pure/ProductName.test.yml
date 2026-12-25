@@ -1,0 +1,17 @@
+- name: each casing
+  rule: ProductName.yml
+  input: |
+    HDF5-pure, HDF5-Pure, Hdf5-pure and Hdf5-Pure read HDF5 files.
+  contains:
+    - "'HDF5-pure'"
+    - "'HDF5-Pure'"
+    - "'Hdf5-pure'"
+    - "'Hdf5-Pure'"
+
+- name: another casing in a document
+  input: HDF5-pure reads and writes HDF5 files.
+  contains: Hdf5Pure.ProductName
+
+- name: the name of the crate
+  input: The crate hdf5-pure reads and writes HDF5 files.
+  want: ""

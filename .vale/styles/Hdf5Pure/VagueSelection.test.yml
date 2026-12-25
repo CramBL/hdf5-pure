@@ -1,0 +1,19 @@
+- name: each phrase
+  rule: VagueSelection.yml
+  input: |
+    The module has curated introspection of the layout, the curated analogue of the C class.
+
+    The public API is a curated surface, with a curated, named form of each filter.
+  contains:
+    - "'curated introspection'"
+    - "'curated analogue'"
+    - "'curated surface'"
+    - "'curated, named form'"
+
+- name: a phrase in a document
+  input: The public API is now a curated surface.
+  contains: Hdf5Pure.VagueSelection
+
+- name: the information included
+  input: The type `Layout` contains the storage class, the chunk shape and the filters.
+  want: ""

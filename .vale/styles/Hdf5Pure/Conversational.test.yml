@@ -1,0 +1,36 @@
+- name: each verb
+  rule: Conversational.yml
+  input: |
+    Both callers ask whether the file asks for more, and each asked for two answers.
+
+    The message tells the reader what the header told it, and the index answers.
+
+    The source talks to the backend.
+  contains:
+    - "'ask'"
+    - "'asks'"
+    - "'asked'"
+    - "'answers'"
+    - "'tells'"
+    - "'told'"
+    - "'talks to'"
+
+- name: a method that asks
+  input: This is all the reader ever asks of a file.
+  contains: Hdf5Pure.Conversational
+
+- name: tell apart
+  input: The layout alone cannot tell the two apart.
+  want: ""
+
+- name: tell apart around a possessive
+  input: The reader cannot tell the file's two groups apart.
+  want: ""
+
+- name: a user who asks
+  input: The editor saves the file only when the user asks for it.
+  want: ""
+
+- name: a request to the user
+  input: The program asks the user before it deletes a file.
+  want: ""

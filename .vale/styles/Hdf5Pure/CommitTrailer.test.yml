@@ -1,0 +1,78 @@
+- name: an unknown key of two words
+  format: commit
+  input: |
+    Read datatype message version 5
+
+    Change-Id: I8d1f0c2
+  contains: "Hdf5Pure.CommitTrailer:"
+
+- name: a link to an agent session
+  format: commit
+  input: |
+    Read datatype message version 5
+
+    Written in claude.ai/code/session_0123456789
+  contains: "Hdf5Pure.CommitTrailer:"
+
+- name: a reference key of another tool
+  format: commit
+  input: |
+    Read datatype message version 5
+
+    Issue: #198
+  contains: "Hdf5Pure.CommitTrailer:"
+
+- name: an issue reference without a number
+  format: commit
+  input: |
+    Read datatype message version 5
+
+    Closes the datatype issue
+  contains: "Hdf5Pure.CommitTrailer:"
+
+- name: an issue reference with a trailing period
+  format: commit
+  input: |
+    Read datatype message version 5
+
+    Refs #198.
+  contains: "Hdf5Pure.CommitTrailer:"
+
+- name: the trailers for people and tools
+  format: commit
+  input: |
+    Read datatype message version 5
+
+    Signed-off-by: Mona Lisa <mona@example.com>
+    Co-authored-by: Mona Lisa <mona@example.com>
+    Reviewed-by: Mona Lisa <mona@example.com>
+    Tested-by: Mona Lisa <mona@example.com>
+    Acked-by: Mona Lisa <mona@example.com>
+    Assisted-by: Claude Opus 5.5 <noreply@anthropic.com>
+  want: ""
+
+- name: an issue number after each reference key
+  format: commit
+  input: |
+    Read datatype message version 5
+
+    Closes #26
+    Fixes #32
+    Resolves: #198
+    Refs #269, #288
+  want: ""
+
+- name: an issue URL
+  format: commit
+  input: |
+    Read datatype message version 5
+
+    Closes https://github.com/CramBL/hdf5-pure/issues/26
+  want: ""
+
+- name: a reference key in a document
+  input: |
+    The reader fails here.
+
+    Issue: #198
+  want: ""

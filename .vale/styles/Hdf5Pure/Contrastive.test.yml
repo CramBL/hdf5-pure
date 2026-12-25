@@ -1,0 +1,20 @@
+- name: rather than
+  input: The error states the source rather than the parser.
+  contains: Hdf5Pure.Contrastive
+
+- name: instead of
+  input: The writer compresses each chunk once instead of twice.
+  contains: Hdf5Pure.Contrastive
+
+- name: as opposed to
+  input: The lock is advisory, as opposed to mandatory.
+  contains: Hdf5Pure.Contrastive
+
+- name: the current behavior on its own
+  input: The writer compresses each chunk once.
+  want: ""
+
+- name: a commit message that describes the change
+  format: commit
+  input: Compress each chunk once instead of twice
+  want: ""

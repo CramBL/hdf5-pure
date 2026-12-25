@@ -1,0 +1,26 @@
+- name: a body right after the subject
+  format: commit
+  input: |
+    Read datatype message version 5
+    HDF5 2.0 writes it.
+  contains: Hdf5Pure.CommitSubjectBlankLine
+
+- name: a blank line after the subject
+  format: commit
+  input: |
+    Read datatype message version 5
+
+    HDF5 2.0 writes it.
+  want: ""
+
+- name: a subject alone
+  format: commit
+  input: |
+    Read datatype message version 5
+  want: ""
+
+- name: a paragraph of two lines in a document
+  input: |
+    The reader accepts version 5 of the datatype message.
+    HDF5 2.0 writes it.
+  want: ""

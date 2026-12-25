@@ -1,0 +1,31 @@
+- name: a name without an address
+  format: commit
+  input: |
+    Read datatype message version 5
+
+    Co-authored-by: Mona Lisa
+  contains: Hdf5Pure.CommitCoauthorAddress
+
+- name: an address without its domain
+  format: commit
+  input: |
+    Read datatype message version 5
+
+    Co-authored-by: Mona Lisa <mona>
+  contains: Hdf5Pure.CommitCoauthorAddress
+
+- name: a name and an address
+  format: commit
+  input: |
+    Read datatype message version 5
+
+    Co-authored-by: Mona Lisa <mona@example.com>
+  want: ""
+
+- name: a GitHub noreply address
+  format: commit
+  input: |
+    Read datatype message version 5
+
+    Co-authored-by: Mona Lisa <583231+octocat@users.noreply.github.com>
+  want: ""

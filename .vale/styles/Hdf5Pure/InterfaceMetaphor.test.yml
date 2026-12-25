@@ -1,0 +1,24 @@
+- name: each phrase
+  rule: InterfaceMetaphor.yml
+  input: |
+    The error passes through the provider seam.
+
+    The public surface is not welded to the parser.
+
+    This is the type channel to the value channel of the attributes.
+
+    The contract travels with the request.
+  contains:
+    - "'provider seam'"
+    - "'public surface is not welded'"
+    - "'type channel'"
+    - "'value channel'"
+    - "'contract travels'"
+
+- name: a phrase in a document
+  input: The error passes through the provider seam.
+  contains: Hdf5Pure.InterfaceMetaphor
+
+- name: the method and its result
+  input: The method `attr_datatypes` returns the datatype of each attribute.
+  want: ""

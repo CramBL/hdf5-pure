@@ -1,0 +1,36 @@
+- name: each phrase
+  rule: CostMetaphor.yml
+  input: |
+    The cache reports what it bought, and the second pass strikes the same bargain.
+
+    A typed read costs about what its result costs. The overhead is negligible.
+
+    The block is small enough to be an unremarkable allocation.
+
+    A dataset of any size costs nothing to generate.
+
+    The rule would also buy nothing, and giving it back buys the same nothing.
+
+    A write above the budget gains nothing from the buffer. There is nothing to gain.
+  contains:
+    - "'what it bought'"
+    - "'same bargain'"
+    - "'costs about what its result costs'"
+    - "'overhead is negligible'"
+    - "'unremarkable allocation'"
+    - "'costs nothing to generate'"
+    - "'buy nothing'"
+    - "'buys the same nothing'"
+    - "'gains nothing'"
+    - "'nothing to gain'"
+
+- name: a phrase in a Rust comment
+  format: rs
+  input: |
+    /// A dataset of any size costs nothing to produce.
+    fn dataset() {}
+  contains: Hdf5Pure.CostMetaphor
+
+- name: the resource and the work
+  input: A typed read allocates one window of stored bytes, at most 1 MiB, and the returned vector.
+  want: ""

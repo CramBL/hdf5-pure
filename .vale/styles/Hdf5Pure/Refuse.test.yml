@@ -1,0 +1,28 @@
+- name: each form
+  rule: Refuse.yml
+  input: |
+    The editors refuse the file, and the reader refuses it too.
+
+    The refused file stays. Refusing it is a refusal.
+  contains:
+    - "'refuse'"
+    - "'refuses'"
+    - "'refused'"
+    - "'Refusing'"
+    - "'refusal'"
+
+- name: code that rejects input
+  input: The function `repack` refuses a dataset with external storage.
+  contains: Hdf5Pure.Refuse
+
+- name: a host that refuses
+  input: The download fails when the host refuses the request.
+  want: ""
+
+- name: a request refused by a server
+  input: The download was refused by the server.
+  want: ""
+
+- name: a refused connection
+  input: Connection refused is a network error.
+  want: ""

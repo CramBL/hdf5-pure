@@ -1,0 +1,36 @@
+- name: the past tense
+  format: commit
+  input: Added support for datatype message version 5
+  contains: Hdf5Pure.CommitSubjectMood
+
+- name: the third person
+  format: commit
+  input: Fixes the byte order of a compound member
+  contains: Hdf5Pure.CommitSubjectMood
+
+- name: the gerund
+  format: commit
+  input: Moving the fractal heap into its own module
+  contains: Hdf5Pure.CommitSubjectMood
+
+- name: the past tense after a tag
+  format: commit
+  input: "mat: Updated the reader of cell arrays"
+  contains: Hdf5Pure.CommitSubjectMood
+
+- name: the imperative
+  format: commit
+  input: Add support for datatype message version 5
+  want: ""
+
+- name: the third person in the body
+  format: commit
+  input: |
+    Read datatype message version 5
+
+    Adds the version that HDF5 2.0 writes.
+  want: ""
+
+- name: the third person in a document
+  input: Adds a dataset to the group.
+  want: ""
