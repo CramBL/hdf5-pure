@@ -22,12 +22,8 @@ from pathlib import Path
 
 from hdf5_pure_scripts import REPRODUCIBLE_DIFF, repo_root
 
-PINNED_VERSION = "3.20.0"
+PINNED_VERSION = "3.33.1"
 _IMAGE = "docker.io/jdkato/vale:v" + PINNED_VERSION
-
-# The one style package .vale.ini pins. Its directory under .vale/styles/ is
-# what a completed sync leaves behind.
-_PINNED_STYLE_PACKAGE = "Slop"
 
 # A long file list goes in batches: an argument list is bounded by the OS.
 _BATCH = 200
@@ -539,19 +535,22 @@ def _print_listing(alerts: Iterable[Alert]) -> None:
         print(alert.listing())
 
 
-def _sync(engine: Engine, root: Path) -> int:
-    return subprocess.run(engine.argv + ["sync"], cwd=root).returncode
+def _sync(engine: Engine, root: Path, flags: Sequence[str] = ()) -> int:
+    return subprocess.run([*engine.argv, "sync", *flags], cwd=root).returncode
 
 
 def _ensure_synced(engine: Engine, root: Path) -> None:
-    if not (root / ".vale" / "styles" / _PINNED_STYLE_PACKAGE).is_dir():
-        _sync(engine, root)
+    # `--if-needed` compares the pins and looks for the style directories, not for the grammars.
+    grammars = root / ".vale" / "styles" / "config" / "grammars"
+    flags = ["--if-needed"] if grammars.is_dir() else []
+    if _sync(engine, root, flags) != 0:
+        raise SystemExit("error: vale could not sync the packages .vale.ini pins")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("sync", help="download the style packages .vale.ini pins")
+    sub.add_parser("sync", help="download the style and the grammars .vale.ini pins")
     sub.add_parser("docs", help="lint the tracked Markdown files")
     sub.add_parser("source", help="lint the comments of the Rust and Python sources")
     sub.add_parser("scripts", help="lint the comments of justfiles, TOML files and workflows")
