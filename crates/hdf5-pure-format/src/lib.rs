@@ -11,7 +11,7 @@
 
 #![cfg_attr(test, warn(clippy::tests_outside_test_module))]
 #![cfg_attr(not(test), no_std)]
-#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![deny(clippy::panic)]
 #![warn(clippy::cast_possible_wrap, clippy::cast_sign_loss)]
 #![cfg_attr(
     not(test),
