@@ -1,0 +1,17 @@
+---
+source: crates/no-std-test/tests/no_std_allocation_bounds.rs
+expression: creation_report
+---
+Create a shuffled and deflated f64 dataset in memory
+
+elements
+      16,384  total
+         512  per chunk
+
+allocations
+         102  total
+
+bytes
+     683,667  total
+     567,069  peak
+     111,461  retained
