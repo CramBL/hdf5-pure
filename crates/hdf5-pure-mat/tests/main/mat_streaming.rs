@@ -11,7 +11,8 @@
 //!   per block, into a buffer it shares with every other call. A refactor that
 //!   reintroduced buffering would leave every correctness test green.
 
-use std::sync::{Arc, Mutex};
+use alloc::sync::Arc;
+use std::sync::Mutex;
 
 use hdf5_pure_core::{DeflateLevel, FormatError};
 use hdf5_pure_engine::File;
@@ -501,15 +502,15 @@ fn a_producers_own_error_is_surfaced_verbatim() {
 #[cfg(feature = "std")]
 #[test]
 fn a_producers_error_keeps_its_own_type() {
-    use std::error::Error;
+    use core::error::Error;
 
     #[derive(Debug, PartialEq)]
     struct AcquisitionStopped {
         channel: u32,
     }
 
-    impl std::fmt::Display for AcquisitionStopped {
-        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    impl core::fmt::Display for AcquisitionStopped {
+        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
             write!(f, "channel {} stopped", self.channel)
         }
     }

@@ -1,4 +1,4 @@
-use std::hint::black_box;
+use core::hint::black_box;
 
 use benchmark_util::{WorkloadAxis, benchmark_case_name, benchmark_entry_point};
 use criterion::{BatchSize, Criterion, Throughput};

@@ -469,7 +469,7 @@ fn encode_with_child_buffers(shape: Shape, names: &[&str]) -> (Vec<u8>, u64) {
             encoded
         }
     };
-    (std::hint::black_box(encoded), copied)
+    (core::hint::black_box(encoded), copied)
 }
 
 fn control_header(class: Class, version: u8, flags: [u8; 3], size: u32) -> Vec<u8> {

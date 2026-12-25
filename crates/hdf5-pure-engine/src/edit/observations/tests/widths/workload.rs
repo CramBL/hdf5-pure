@@ -1,6 +1,6 @@
+use alloc::sync::Arc;
+use core::sync::atomic::{AtomicU64, Ordering};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceStrategy;
@@ -279,7 +279,7 @@ fn measure_commit<T>(region: &str, scale: u64, holes: usize, commit: impl FnOnce
             "{measured}"
         );
         let (control, positive) = allocation::measure(&format!("{region}_control"), || {
-            std::hint::black_box(vec![0_u8; usize::try_from(bound).unwrap()])
+            core::hint::black_box(vec![0_u8; usize::try_from(bound).unwrap()])
         });
         assert!(
             positive.peak_bytes >= bound && positive.blocks > 0,

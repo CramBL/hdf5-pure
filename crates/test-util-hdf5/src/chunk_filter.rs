@@ -1,6 +1,6 @@
 //! C-library fixtures with applied and skipped filters in the same chunk.
 
-use std::mem;
+use core::mem;
 use std::path::Path;
 
 use libhdf5::Extent;

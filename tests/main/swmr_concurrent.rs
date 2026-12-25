@@ -48,7 +48,7 @@ fn swmr_flag_lifecycle() {
         w.dataset("d").unwrap().append(&[8]).unwrap();
         // Skipping Drop leaves the flag set, as a crash would.
         #[expect(clippy::mem_forget, reason = "the test models a writer that crashed")]
-        std::mem::forget(w);
+        core::mem::forget(w);
     }
     assert_eq!(
         superblock::consistency_flags(&path),

@@ -1,7 +1,7 @@
 //! A native reader process for SWMR and normal file observations.
 
+use core::error::Error as StdError;
 use std::env;
-use std::error::Error as StdError;
 use std::io::{self, Write};
 
 use hdf5_pure_crosscheck::swmr_reader::{self, Mode, Observation};

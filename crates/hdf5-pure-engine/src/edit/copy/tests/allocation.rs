@@ -26,7 +26,7 @@ fn fresh_copy_counts_allocate_one_u32_per_descendant(#[case] count: usize, #[cas
     let (control_counts, control) = allocation::measure(&format!("{name}_control"), || {
         let retained = vec![0_u32; count];
         let counts = tree.fresh_counts().unwrap();
-        std::hint::black_box(retained);
+        core::hint::black_box(retained);
         counts
     });
     assert_eq!(control_counts.len(), counts.len());

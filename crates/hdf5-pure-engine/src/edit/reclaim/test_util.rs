@@ -4,7 +4,7 @@
 //! Variable-length values in the fixtures store top-level global heap references. Free space
 //! comes from the live editing handle.
 
-use std::collections::BTreeSet;
+use alloc::collections::BTreeSet;
 
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::Datatype;

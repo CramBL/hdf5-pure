@@ -1,7 +1,7 @@
-use std::collections::BTreeSet;
+use alloc::collections::BTreeSet;
+use alloc::sync::Arc;
+use core::sync::atomic::{AtomicU64, Ordering};
 use std::path::Path;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use hdf5_pure_core::__private::PHYSICAL_SECTOR_SIZE;
 use hdf5_pure_core::AttrValue;
@@ -1199,7 +1199,7 @@ fn always_policy_close_incurs_no_extra_sync(#[case] settings: FileSpaceSettings)
     );
 }
 
-fn root_chunk_range(image: &[u8]) -> std::ops::Range<usize> {
+fn root_chunk_range(image: &[u8]) -> core::ops::Range<usize> {
     let file = File::from_bytes(image.to_vec()).unwrap();
     let root_start = usize::try_from(
         file.superblock().base_address().get() + file.superblock().root_group_address().get(),
@@ -1211,7 +1211,7 @@ fn root_chunk_range(image: &[u8]) -> std::ops::Range<usize> {
     root_start..root_start + len
 }
 
-fn contiguous_range(file: &File, path: &str) -> std::ops::Range<u64> {
+fn contiguous_range(file: &File, path: &str) -> core::ops::Range<u64> {
     let layout = file.dataset(path).unwrap().layout().unwrap();
     let Layout::Contiguous {
         storage: ContiguousStorage::Allocated(start),
@@ -1223,7 +1223,7 @@ fn contiguous_range(file: &File, path: &str) -> std::ops::Range<u64> {
     start.get()..start.get() + size
 }
 
-fn reusable_covers(file: &File, target: &std::ops::Range<u64>) -> bool {
+fn reusable_covers(file: &File, target: &core::ops::Range<u64>) -> bool {
     file.reusable_free_sections()
         .unwrap()
         .sections()

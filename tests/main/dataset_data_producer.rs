@@ -1,8 +1,9 @@
+use alloc::sync::Arc;
 use core::num::{NonZeroU32, NonZeroU64};
 use core::panic::{RefUnwindSafe, UnwindSafe};
+use core::sync::atomic::{AtomicUsize, Ordering};
 use std::io::{self, Write};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 use hdf5_pure::{
     ArrayType, AttrValue, CharacterSet, ComplexType, CompoundTypeBuilder, DatasetBlock,

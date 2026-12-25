@@ -7,12 +7,12 @@
 
 use alloc::boxed::Box;
 #[cfg(test)]
+use alloc::sync::Arc;
+#[cfg(test)]
 use core::ops::Range;
+#[cfg(test)]
+use core::sync::atomic::AtomicU64;
 use std::path::Path;
-#[cfg(test)]
-use std::sync::Arc;
-#[cfg(test)]
-use std::sync::atomic::AtomicU64;
 
 use hdf5_pure_core::__private::SuperblockStatusFlagsExt;
 use hdf5_pure_core::SuperblockStatusFlags;

@@ -1,7 +1,7 @@
 //! Numeric dataset fixtures written through the reference library.
 
-use std::ffi::CStr;
-use std::ffi::CString;
+use alloc::ffi::CString;
+use core::ffi::CStr;
 use std::path::Path;
 
 #[cfg(feature = "__libhdf5-1.10")]

@@ -1,4 +1,4 @@
-use std::borrow::Cow;
+use alloc::borrow::Cow;
 
 use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::FormatError;

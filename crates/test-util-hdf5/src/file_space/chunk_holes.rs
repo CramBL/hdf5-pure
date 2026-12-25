@@ -1,6 +1,6 @@
 //! Persistent file fixtures with separated raw-data holes for staged appends.
 
-use std::ops::Range;
+use core::ops::Range;
 use std::path::Path;
 
 use hdf5_pure_core::{AttrValue, FileSpaceSettings};
@@ -101,7 +101,7 @@ pub const METADATA_BYTES: usize = 1_536;
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
+    use alloc::collections::BTreeSet;
 
     use hdf5_pure_engine::{File, FreeSpaceManagerRole, PersistedFreeSections};
     use test_util::range;
@@ -178,7 +178,7 @@ mod tests {
 
         let payload = (chunk_holes::CHUNK_ELEMENTS
             * chunk_holes::APPENDED_CHUNKS
-            * std::mem::size_of::<i32>()) as u64;
+            * core::mem::size_of::<i32>()) as u64;
         let raw_sections = resolve_persisted_sections(&snapshot, &persisted, |role| {
             matches!(
                 role,

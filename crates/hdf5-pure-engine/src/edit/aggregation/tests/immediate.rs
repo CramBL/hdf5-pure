@@ -1,7 +1,7 @@
+use core::ops::Range;
 use std::fs;
 use std::io::Error as IoError;
 use std::io::ErrorKind;
-use std::ops::Range;
 use std::path::Path;
 
 use hdf5_pure_core::__private::ByteLength;

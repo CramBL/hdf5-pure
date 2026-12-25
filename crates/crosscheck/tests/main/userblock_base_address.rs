@@ -4,9 +4,9 @@
 //! Exercises object-header continuations, dense storage, dataset layouts, and address
 //! resolution through each reader backend.
 
+use alloc::sync::Arc;
+use core::sync::atomic::{AtomicU64, Ordering};
 use std::path::Path;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use hdf5_pure::ChunkIndex;
 use hdf5_pure::Error;
@@ -843,7 +843,7 @@ fn c_written_nested_dense_group_in_a_userblock_file() {
 #[cfg(feature = "serde")]
 #[test]
 fn a_mat_file_repacked_by_the_c_library_still_reads() {
-    use std::collections::BTreeMap;
+    use alloc::collections::BTreeMap;
 
     const VARS: usize = 12;
 

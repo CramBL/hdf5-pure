@@ -1,6 +1,6 @@
 //! Read-only backends for exercising HDF5 file loading through different sources.
 
-use std::ops::Deref;
+use core::ops::Deref;
 use std::path::Path;
 
 use hdf5_pure_engine::Error;

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
 
 use hdf5_pure_core::{AttrValue, DeflateLevel, FormatError};
 use hdf5_pure_engine::Error as Hdf5Error;

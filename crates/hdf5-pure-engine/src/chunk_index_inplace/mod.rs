@@ -3342,8 +3342,8 @@ const EA_POINTER_BATCH_BYTES: usize = 1_024;
 #[cfg(test)]
 #[cfg(feature = "std")]
 mod tests {
-    use std::cell::Cell;
-    use std::cell::RefCell;
+    use core::cell::Cell;
+    use core::cell::RefCell;
 
     use hdf5_pure_core::__private::FileRange;
     use hdf5_pure_core::__private::FileRegion;
@@ -4681,7 +4681,7 @@ mod tests {
         store: &mut WindowProbeStore,
         loc: &mut Located,
         datatype: &hdf5_pure_core::Datatype,
-        values: std::ops::Range<i32>,
+        values: core::ops::Range<i32>,
     ) {
         let raw: Vec<u8> = values.clone().flat_map(|v| v.to_le_bytes()).collect();
         let new_elems = (values.end - values.start) as u64;

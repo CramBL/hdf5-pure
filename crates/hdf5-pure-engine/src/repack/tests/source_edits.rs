@@ -1,5 +1,5 @@
+use core::ops::Range;
 use std::fs;
-use std::ops::Range;
 use std::path::Path;
 
 use hdf5_pure_core::AttrValue;

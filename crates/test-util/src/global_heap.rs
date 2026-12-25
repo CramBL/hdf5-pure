@@ -4,7 +4,7 @@
 //!
 //! [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_infra_globalheap
 
-use std::ops::Range;
+use core::ops::Range;
 
 use crate::bytes;
 use crate::widths::Widths;

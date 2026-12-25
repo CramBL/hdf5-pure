@@ -1,8 +1,8 @@
 #![cfg(feature = "__libhdf5-1.10")]
 
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
+use core::str::FromStr;
 use std::path::Path;
-use std::str::FromStr;
 
 use hdf5_pure::{AttrValue, Error, File, FormatError, MessageType, PhysicalAddress};
 use hdf5_pure_core::BaseAddress;
@@ -938,7 +938,7 @@ fn repack_keeps_an_oversized_survivor_dense_until_it_is_removed(
     create_fixture(&source, owner, order, 32, 24, 33);
     let data: Vec<i64> = (0..10_000).collect();
     assert!(
-        data.len() * std::mem::size_of::<i64>()
+        data.len() * core::mem::size_of::<i64>()
             > hdf5_pure_core::__private::OBJECT_HEADER_MESSAGE_MAX
     );
     {

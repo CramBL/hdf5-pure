@@ -973,7 +973,9 @@ mod tests {
     use alloc::string::String;
     use alloc::vec;
     #[cfg(debug_assertions)]
-    use std::panic::{self, AssertUnwindSafe};
+    use core::panic::AssertUnwindSafe;
+    #[cfg(debug_assertions)]
+    use std::panic;
 
     use hdf5_pure_core::__private::ByteLength;
     use hdf5_pure_core::RelativeAddress;

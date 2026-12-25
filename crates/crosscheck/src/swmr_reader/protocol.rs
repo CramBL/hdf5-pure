@@ -40,8 +40,8 @@ pub enum FailureKind {
     Shape,
 }
 
-impl std::fmt::Display for Failure {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Display for Failure {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match &self.kind {
             FailureKind::Json(error) => write!(formatter, "invalid reader JSON: {error}")?,
             kind => write!(formatter, "{kind:?}")?,

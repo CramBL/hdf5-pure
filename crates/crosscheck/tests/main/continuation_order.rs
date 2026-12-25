@@ -365,7 +365,7 @@ fn referenced_blocks(
     widths: FormatWidths,
     records_start: usize,
 ) -> Vec<ObjectHeaderContinuation> {
-    std::iter::successors(
+    core::iter::successors(
         layout.next_message(region, records_start).unwrap(),
         |record| {
             layout

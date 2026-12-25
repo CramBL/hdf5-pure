@@ -116,7 +116,7 @@ fn append_keeps_the_published_extent_at_each_completed_write(
         drop(dataset);
         file.close().unwrap();
     });
-    let saw_extent_change = std::cell::Cell::new(false);
+    let saw_extent_change = core::cell::Cell::new(false);
     recording.replay_every_prefix(
         directory.path(),
         |path| {
@@ -180,7 +180,7 @@ fn interrupted_append_can_be_reopened_with_different_values() {
     assert_eq!(max_index(&recording.base), 50);
     assert_eq!(max_index(&std::fs::read(&path).unwrap()), 250);
 
-    let retried_after_index_growth = std::cell::Cell::new(false);
+    let retried_after_index_growth = core::cell::Cell::new(false);
     recording.replay_every_prefix(
         directory.path(),
         |path| {
@@ -372,7 +372,7 @@ fn record_fixed_append(label: &str, path: &Path, gathered: bool, values: &[i32])
 fn replay_fixed_append(directory: &Path, recording: &Recording, initial: i32, end: i32) {
     let before = Payload::Unfiltered.encode(0..initial);
     let after = Payload::Unfiltered.encode(0..end);
-    let saw_extent_change = std::cell::Cell::new(false);
+    let saw_extent_change = core::cell::Cell::new(false);
     recording.replay_every_prefix(
         directory,
         |path| {
@@ -517,7 +517,7 @@ enum Payload {
 }
 
 impl Payload {
-    fn encode(&self, values: std::ops::Range<i32>) -> Vec<u8> {
+    fn encode(&self, values: core::ops::Range<i32>) -> Vec<u8> {
         if matches!(self, Self::Compound) {
             values
                 .flat_map(|value| {

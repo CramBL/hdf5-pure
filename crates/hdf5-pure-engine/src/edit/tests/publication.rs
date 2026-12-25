@@ -810,7 +810,7 @@ fn open_rejection_precedes_image_construction() {
     }
 
     for path in [&flagged, &ancient] {
-        let built = std::cell::Cell::new(false);
+        let built = core::cell::Cell::new(false);
         let err = match WriteEngine::open_imaged(path, FileLocking::Enabled, |h, len| {
             built.set(true);
             Ok(WriteEngine::handle_image(
@@ -1019,8 +1019,8 @@ fn bounded_paged_reopen_after_publication_stays_aligned_and_readable() {
 
 #[test]
 fn a_bounded_commit_reads_far_less_than_the_file() {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use alloc::sync::Arc;
+    use core::sync::atomic::{AtomicU64, Ordering};
 
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("bulk.h5");
@@ -1423,7 +1423,7 @@ fn a_page_buffer_below_the_gather_budget_writes_the_same_file() {
 
     let mut expected: Vec<i32> = (0..64).collect();
     for round in 0..8i32 {
-        expected.extend(std::iter::repeat_n(round, 64));
+        expected.extend(core::iter::repeat_n(round, 64));
     }
     assert_eq!(
         from_small, expected,
@@ -1742,8 +1742,8 @@ fn swmr_issues_payload_before_the_eof_that_covers_it() {
 
 #[test]
 fn sync_policy_governs_every_barrier() {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use alloc::sync::Arc;
+    use core::sync::atomic::{AtomicU64, Ordering};
 
     use crate::writer::FileBuilder;
 
@@ -1833,8 +1833,8 @@ fn sync_policy_governs_every_barrier() {
 
 #[test]
 fn sync_policy_governs_the_persisting_and_flag_barriers() {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use alloc::sync::Arc;
+    use core::sync::atomic::{AtomicU64, Ordering};
 
     use crate::writer::FileBuilder;
 
@@ -2033,8 +2033,8 @@ fn a_failed_commit_puts_back_every_chunk_it_overwrote() {
 
 #[test]
 fn a_bounded_contiguous_overwrite_skips_reading_replaced_values() {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use alloc::sync::Arc;
+    use core::sync::atomic::{AtomicU64, Ordering};
 
     use crate::writer::FileBuilder;
 

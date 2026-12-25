@@ -1,5 +1,5 @@
-use std::collections::BTreeMap;
-use std::fmt;
+use alloc::collections::BTreeMap;
+use core::fmt;
 
 use hdf5_pure_core::{
     AttrValue, CompoundMember, Datatype, DatatypeMemberName, FormatError, UserblockSize,

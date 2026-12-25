@@ -1,6 +1,6 @@
 //! Allocation ranges decoded from controlled fractal-heap fixtures.
 
-use std::ops::Range;
+use core::ops::Range;
 
 use hdf5_pure_core::__private::DecodedRelativeAddress;
 use hdf5_pure_core::AddressRange;

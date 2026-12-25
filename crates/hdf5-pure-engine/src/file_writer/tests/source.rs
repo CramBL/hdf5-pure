@@ -1,13 +1,13 @@
 use alloc::borrow::Cow;
 use alloc::format;
 use alloc::string::{String, ToString};
+use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::num::NonZeroUsize;
-use std::sync::Arc;
+use core::sync::atomic::AtomicUsize;
+use core::sync::atomic::Ordering;
 use std::sync::Mutex;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
 
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::CharacterSet;

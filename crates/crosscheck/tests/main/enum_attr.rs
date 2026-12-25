@@ -12,7 +12,7 @@
 //! Every call here goes through the safe `hdf5-metno` API, which serializes its
 //! own C calls through an internal lock, so these tests need no extra guard.
 
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
 
 use hdf5_pure::{AttrValue, Datatype, File};
 

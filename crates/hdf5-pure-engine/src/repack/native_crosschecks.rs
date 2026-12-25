@@ -544,7 +544,7 @@ fn repack_preserves_complete_link_metadata(
     let mut identities = Vec::new();
     for link in &expected {
         if matches!(link.target(), OwnedLinkTarget::Hard { .. }) {
-            let name = std::str::from_utf8(link.name()).unwrap();
+            let name = core::str::from_utf8(link.name()).unwrap();
             let identity = group.loc_info_by_name(name).unwrap().token;
             assert!(
                 !identities.contains(&identity),

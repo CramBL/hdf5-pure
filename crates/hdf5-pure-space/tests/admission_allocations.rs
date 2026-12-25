@@ -2,8 +2,8 @@
 
 #![cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 
-use std::hint::black_box;
-use std::mem::size_of;
+use core::hint::black_box;
+use core::mem::size_of;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, RelativeAddress};
@@ -118,7 +118,7 @@ struct FragmentedReturns {
 
 fn fragmented_returns(count: u64, size: u64) -> FragmentedReturns {
     let seed = (count + 1) * size;
-    let tracked: Vec<_> = std::iter::once(extent(seed, size))
+    let tracked: Vec<_> = core::iter::once(extent(seed, size))
         .chain((0..count / 2).map(|index| extent(seed + (3 + 2 * index) * size, size)))
         .collect();
     let returned = (1..=count)

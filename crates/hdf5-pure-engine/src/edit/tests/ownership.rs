@@ -1,4 +1,4 @@
-use std::ops::Range;
+use core::ops::Range;
 use std::path::Path;
 
 use hdf5_pure_core::AttrValue;

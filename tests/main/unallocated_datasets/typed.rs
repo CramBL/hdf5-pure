@@ -1,4 +1,4 @@
-use std::fmt::Debug;
+use core::fmt::Debug;
 
 use hdf5_pure::AttrValue;
 use hdf5_pure::ContiguousStorage;

@@ -1,4 +1,4 @@
-use std::hint;
+use core::hint;
 use std::path::Path;
 
 use benchmark_util::{ObjectScale, WorkloadAxis, benchmark_case_name, benchmark_entry_point};

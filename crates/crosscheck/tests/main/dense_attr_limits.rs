@@ -6,9 +6,9 @@
 //! observed attributes. Native rejection and an explicitly permitted assertion
 //! abort are distinct from infrastructure or protocol failures.
 
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
+use core::time::Duration;
 use std::path::Path;
-use std::time::Duration;
 
 use hdf5_pure::{AttrValue, FileBuilder};
 use hdf5_pure_crosscheck::dense_attributes::{
@@ -375,7 +375,7 @@ enum HeapCorruption {
 /// A valid dense-attribute image with a managed object larger than the lowered limit.
 struct DenseHeapFixture {
     bytes: Vec<u8>,
-    header: std::ops::Range<usize>,
+    header: core::ops::Range<usize>,
     max_managed: u32,
     payload: usize,
 }

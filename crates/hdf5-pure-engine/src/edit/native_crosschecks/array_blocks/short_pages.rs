@@ -1,6 +1,6 @@
 use core::num::NonZeroUsize;
+use core::ops::Range;
 use std::fs;
-use std::ops::Range;
 use std::path::Path;
 
 use ::test_util::extensible_array;

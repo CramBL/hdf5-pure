@@ -28,7 +28,7 @@ fn strict_persisted_later_failure_precedes_allocator_construction() {
     fixture.manager(ManagerSlot::Metadata, &[(SECTION, 32)]);
     fixture.manager(ManagerSlot::Unknown, &[(EOF - 16, 32)]);
     let bytes = fixture.write(&path);
-    let built = std::cell::Cell::new(false);
+    let built = core::cell::Cell::new(false);
     let Err(error) = WriteEngine::open_imaged_with_policy(
         &path,
         FileLocking::Enabled,

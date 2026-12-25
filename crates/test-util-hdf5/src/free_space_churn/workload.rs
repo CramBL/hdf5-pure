@@ -1,6 +1,6 @@
 //! Free-space churn workload driver, session reopen checkpoints, and run metrics.
 
-use std::collections::{BTreeSet, VecDeque};
+use alloc::collections::{BTreeSet, VecDeque};
 use std::path::Path;
 
 use hdf5_pure_core::PhysicalAddress;

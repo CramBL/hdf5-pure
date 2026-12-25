@@ -1,6 +1,6 @@
 #![cfg(feature = "__libhdf5-1.10")]
 
-use std::num::NonZeroU32;
+use core::num::NonZeroU32;
 use std::path::Path;
 
 use hdf5_pure::{

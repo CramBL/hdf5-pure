@@ -531,7 +531,7 @@ fn open_bytes(bytes: Vec<u8>, mode: OpenMode, directory: &tempfile::TempDir) -> 
 }
 
 fn assert_allocator_active(label: &str) {
-    let (probe, positive) = allocation::measure(label, || std::hint::black_box(vec![0u8; 4_096]));
+    let (probe, positive) = allocation::measure(label, || core::hint::black_box(vec![0u8; 4_096]));
     assert!(positive.blocks > 0, "{positive}");
     assert!(positive.bytes >= 4_096, "{positive}");
     assert!(positive.peak_bytes >= 4_096, "{positive}");

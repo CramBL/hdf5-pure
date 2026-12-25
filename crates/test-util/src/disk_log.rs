@@ -7,7 +7,7 @@
 //! modeling physical power loss or torn metadata writes. [`crate::power_loss`] builds
 //! epoch-reordered and 512-byte torn-write replay states from a [`Recording`].
 
-use std::cell::RefCell;
+use core::cell::RefCell;
 use std::fs::File;
 use std::io;
 use std::io::Write;
@@ -561,7 +561,7 @@ thread_local! {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
+    use core::cell::Cell;
     use std::io;
     use std::io::ErrorKind;
     use std::io::Write;

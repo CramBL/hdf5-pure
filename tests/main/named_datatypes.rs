@@ -1,7 +1,7 @@
 //! Committed datatype inspection and in-place creation restrictions.
 
+use alloc::collections::BTreeMap;
 use core::num::NonZeroU32;
-use std::collections::BTreeMap;
 
 use hdf5_pure::CompoundMember;
 use hdf5_pure::CompoundType;

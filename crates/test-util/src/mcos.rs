@@ -70,7 +70,7 @@ impl FileWrapper {
         name_table.resize(name_table.len().next_multiple_of(8), 0);
 
         let class_table = words(
-            &std::iter::once([0; 4])
+            &core::iter::once([0; 4])
                 .chain(
                     classes
                         .iter()
@@ -80,7 +80,7 @@ impl FileWrapper {
                 .collect::<Vec<_>>(),
         );
         let object_table = words(
-            &std::iter::once([0; 6])
+            &core::iter::once([0; 6])
                 .chain(
                     objects
                         .iter()
@@ -144,7 +144,7 @@ pub fn property_block(properties: &[(u32, u32, u32)]) -> Vec<u32> {
 // A segment of property blocks, led by the reserved empty block 0.
 fn segment(blocks: &[Vec<(u32, u32, u32)>]) -> Vec<u8> {
     words(
-        &std::iter::once(property_block(&[]))
+        &core::iter::once(property_block(&[]))
             .chain(blocks.iter().map(|block| property_block(block)))
             .flatten()
             .collect::<Vec<_>>(),

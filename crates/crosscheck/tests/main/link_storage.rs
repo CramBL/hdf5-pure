@@ -1,6 +1,6 @@
 #![cfg(feature = "libhdf5")]
 
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
 use std::path::Path;
 
 use hdf5_pure::{AttrValue, CharacterSet, Error, File, MessageType};
@@ -302,7 +302,7 @@ fn write_counter_fixture(path: &Path, order: LinkCreationOrder, counter: u64) {
     let prefix = ParsedObjectHeaderPrefix::parse_prefix(&bytes[root_at..]).unwrap();
     let end = root_at + prefix.consumed() + usize::try_from(prefix.chunk0_size()).unwrap();
     let layout = prefix.prefix().layout;
-    let record = std::iter::successors(
+    let record = core::iter::successors(
         layout
             .next_message(&bytes[..end], root_at + prefix.consumed())
             .unwrap(),

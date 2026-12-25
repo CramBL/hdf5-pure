@@ -1,7 +1,7 @@
 //! Editing fixtures and storage-ownership assertions for private tests.
 
+use alloc::sync::Arc;
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::Mutex;
 
 use hdf5_pure_core::__private::ByteLength;

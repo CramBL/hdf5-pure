@@ -72,8 +72,8 @@ impl Measured {
     }
 }
 
-impl std::fmt::Display for Measured {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Display for Measured {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         write!(
             f,
             "{} allocations, {} bytes allocated, {} bytes at peak, {} still live",
@@ -103,7 +103,7 @@ fn start_profiling() {
         // it to be `Sync`. Nothing is lost by forgetting it — the builder above
         // asks for no output, so its drop had nothing left to do.
         #[expect(clippy::mem_forget, reason = "the profiler outlives the test binary")]
-        std::mem::forget(profiler);
+        core::mem::forget(profiler);
     });
 }
 

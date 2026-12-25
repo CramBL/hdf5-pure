@@ -5,13 +5,14 @@
 //! Dropping the fixture attempts to kill and reap the direct child, including during
 //! unwinding. Call [`Fixture::finish`] or [`Fixture::interrupt`] to check cleanup errors.
 
+use core::fmt;
+use core::time::Duration;
 use std::env;
 use std::ffi::OsStr;
-use std::fmt;
 use std::io::{self, Read};
 use std::process::{Child, Command, Output, Stdio};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use tempfile::NamedTempFile;
 
@@ -237,7 +238,7 @@ impl fmt::Display for Failure {
     }
 }
 
-impl std::error::Error for Failure {}
+impl core::error::Error for Failure {}
 
 /// Configures a fixture command with the optional `CROSS_TARGET_RUNNER` wrapper.
 ///

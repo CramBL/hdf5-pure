@@ -1,6 +1,6 @@
+use core::num::NonZeroU64;
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{Error as IoError, ErrorKind, Read, Write};
-use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 
 use hdf5_pure_core::{FormatError, MetadataCacheConfig, Source};

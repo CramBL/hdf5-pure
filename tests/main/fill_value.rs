@@ -6,7 +6,7 @@
 //! value" default, the datatype/size validation, and that a fill value set on an
 //! `File::open_rw`-created dataset is honored.
 
-use std::fmt::Debug;
+use core::fmt::Debug;
 
 use hdf5_pure::{
     Dataset, Datatype, DatatypeByteOrder, Error, File, FileBuilder, FillTime, FixedPointType,
@@ -68,7 +68,7 @@ fn no_fill_value_reports_none() {
 
 #[test]
 fn fill_value_across_datatypes() {
-    fn check<T: H5Element + PartialEq + std::fmt::Debug>(
+    fn check<T: H5Element + PartialEq + core::fmt::Debug>(
         write: impl Fn(&mut hdf5_pure::DatasetBuilder),
         expect: T,
     ) {
@@ -311,7 +311,7 @@ fn write_dataset_refuses_a_fill_value() {
 
 /// A convenience shared with the crosscheck test: assert the fill value of a
 /// dataset read from `file`.
-fn assert_fill<T: H5Element + PartialEq + std::fmt::Debug>(ds: &Dataset, expect: Option<T>) {
+fn assert_fill<T: H5Element + PartialEq + core::fmt::Debug>(ds: &Dataset, expect: Option<T>) {
     assert_eq!(ds.fill_value::<T>().unwrap(), expect);
 }
 

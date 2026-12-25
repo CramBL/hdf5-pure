@@ -1,4 +1,4 @@
-use std::ops::Range;
+use core::ops::Range;
 
 use hdf5_pure_core::{BaseAddress, PhysicalAddress};
 use hdf5_pure_format::__private::{

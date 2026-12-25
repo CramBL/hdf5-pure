@@ -1,7 +1,7 @@
 //! Native attribute reads and writes for dense-storage interoperability tests.
 
+use core::error::Error as StdError;
 use std::env;
-use std::error::Error as StdError;
 use std::io::{self, Write};
 use std::path::Path;
 

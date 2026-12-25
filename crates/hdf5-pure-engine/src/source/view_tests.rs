@@ -98,7 +98,7 @@ fn stored_metadata_borrows_without_copying_or_cache_admission() {
     let range = AddressRange::new(RelativeAddress::new(0), 1_048_576).unwrap();
     let expected = &data[512..];
     let (copy, control) = test_util::allocation::measure("stored_source_metadata_copy", || {
-        std::hint::black_box(expected.to_vec())
+        core::hint::black_box(expected.to_vec())
     });
     assert_eq!(copy, expected);
     assert!(control.blocks > 0, "{control}");
@@ -249,7 +249,7 @@ fn resident_range_reads_borrow_without_allocating() {
     let range = AddressRange::new(RelativeAddress::new(0), 1_048_576).unwrap();
     let expected = &data[512..];
     let (copy, control) = test_util::allocation::measure("resident_range_copy", || {
-        std::hint::black_box(expected.to_vec())
+        core::hint::black_box(expected.to_vec())
     });
     assert_eq!(copy, expected);
     assert!(control.blocks > 0, "{control}");

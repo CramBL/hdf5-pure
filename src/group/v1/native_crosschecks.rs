@@ -1,7 +1,7 @@
 //! Version 1 group and chunk trees in files written by libhdf5.
 
 #![cfg(test)]
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
 
 use hdf5_pure_format::__private::{
     BTreeV1ChunkNode, BTreeV1ChunkNodeContext, BTreeV1Node, DecodePrefix, OwnedLink,

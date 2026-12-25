@@ -1,6 +1,6 @@
 //! Verbatim attribute fixtures and complete-message observations for private repack tests.
 
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
 use std::path::Path;
 
 use hdf5_pure_core::CharacterSet;

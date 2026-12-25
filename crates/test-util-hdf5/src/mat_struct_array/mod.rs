@@ -20,8 +20,8 @@
 //! # Ok::<(), hdf5_pure_engine::Error>(())
 //! ```
 
-use std::collections::BTreeMap;
-use std::collections::BTreeSet;
+use alloc::collections::BTreeMap;
+use alloc::collections::BTreeSet;
 
 use core::num::NonZeroU32;
 use hdf5_pure_core::AttrValue;

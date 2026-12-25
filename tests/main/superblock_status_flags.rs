@@ -30,7 +30,7 @@ fn build_swmr(path: &std::path::Path) {
 /// Leave the file flagged exactly as a crashed writer would: leak the writer so
 /// neither `close` nor `Drop` clears the byte.
 fn flag_as_if_crashed(path: &std::path::Path) {
-    std::mem::forget(File::open_swmr_writer(path).unwrap());
+    core::mem::forget(File::open_swmr_writer(path).unwrap());
     assert_eq!(
         superblock::consistency_flags(path),
         0x05,
@@ -304,8 +304,8 @@ fn a_crashed_page_buffered_session_leaves_a_file_every_open_refuses() {
     let file = File::open_rw_with_options(&path, session::page_buffered()).unwrap();
     let mut ds = file.dataset("d").unwrap();
     ds.append(&[7i32; 64]).unwrap();
-    std::mem::forget(ds);
-    std::mem::forget(file);
+    core::mem::forget(ds);
+    core::mem::forget(file);
     assert_eq!(
         superblock::consistency_flags(&path),
         0x01,
@@ -360,8 +360,8 @@ fn live_page_buffered_writer(path: &std::path::Path) {
     let mut ds = file.dataset("d").unwrap();
     ds.append(&[7i32; 64]).unwrap();
     file.sync().unwrap();
-    std::mem::forget(ds);
-    std::mem::forget(file);
+    core::mem::forget(ds);
+    core::mem::forget(file);
     assert_eq!(
         superblock::consistency_flags(path),
         0x01,

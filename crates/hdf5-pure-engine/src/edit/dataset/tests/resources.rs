@@ -1,8 +1,8 @@
 //! Allocation and I/O bounds for complete creation operations and repeated edits.
 
+use alloc::sync::Arc;
+use core::sync::atomic::{AtomicU64, Ordering};
 use std::path::Path;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::MaxExtent;

@@ -1,7 +1,7 @@
-use std::collections::BTreeMap;
-use std::error::Error as StdError;
+use alloc::collections::BTreeMap;
+use core::error::Error as StdError;
+use core::num::NonZeroU32;
 use std::io::Cursor;
-use std::num::NonZeroU32;
 
 use hdf5_pure::{
     AttrValue, Attribute, Dataspace, DataspaceType, Error, File, FileBuilder, FixedPointType,

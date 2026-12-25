@@ -1,4 +1,4 @@
-use std::fmt;
+use core::fmt;
 use std::fs;
 use std::path::Path;
 
@@ -117,7 +117,7 @@ impl Observation {
         assert!(!self.trace.events.is_empty());
         assert!(!self.trace.operations.is_empty());
         let mut replay = self.base.clone();
-        let mut used = std::collections::BTreeSet::new();
+        let mut used = alloc::collections::BTreeSet::new();
         for event in &self.trace.events {
             if let Some(operation) = event.operation() {
                 assert!(

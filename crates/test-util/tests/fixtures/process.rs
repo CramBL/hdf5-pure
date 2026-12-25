@@ -1,7 +1,7 @@
 //! Explicit child operations for fixture lifecycle tests.
 
+use core::error::Error as StdError;
 use std::env;
-use std::error::Error as StdError;
 use std::io::{self, Write};
 
 fn main() -> Result<(), Box<dyn StdError>> {
@@ -32,7 +32,7 @@ fn main() -> Result<(), Box<dyn StdError>> {
         Operation::Fragmented => {
             io::stdout().write_all(b"RE")?;
             io::stdout().flush()?;
-            std::thread::sleep(std::time::Duration::from_millis(20));
+            std::thread::sleep(core::time::Duration::from_millis(20));
             io::stdout().write_all(b"ADY\n")?;
             io::stdout().flush()?;
             io::stdin().read_line(&mut String::new())?;

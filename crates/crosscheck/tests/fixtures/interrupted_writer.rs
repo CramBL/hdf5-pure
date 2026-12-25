@@ -1,7 +1,7 @@
 //! A libhdf5 writer process for tests that interrupt ordinary and SWMR sessions.
 
+use core::error::Error as StdError;
 use std::env;
-use std::error::Error as StdError;
 use std::io::{self, Write};
 
 use libhdf5::file::LibraryVersion;

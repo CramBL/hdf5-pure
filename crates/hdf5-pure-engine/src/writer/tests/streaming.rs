@@ -1,8 +1,9 @@
-use std::error::Error as StdError;
-use std::fmt;
+use alloc::sync::Arc;
+use core::error::Error as StdError;
+use core::fmt;
+use core::num::NonZeroU64;
 use std::io::{self, Write};
-use std::num::NonZeroU64;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::{
@@ -641,7 +642,8 @@ fn streamed_output_matches_buffered_and_streams_one_chunk_at_a_time() {
 #[test]
 fn file_builder_keeps_its_auto_traits() {
     // Check the public builder's auto traits with boxed lazy providers.
-    fn assert_auto_traits<T: Send + Sync + std::panic::UnwindSafe + std::panic::RefUnwindSafe>() {}
+    fn assert_auto_traits<T: Send + Sync + core::panic::UnwindSafe + core::panic::RefUnwindSafe>() {
+    }
     assert_auto_traits::<FileBuilder>();
 }
 

@@ -1,6 +1,6 @@
 #![cfg(all(feature = "libhdf5", feature = "provenance"))]
 
-use std::str::FromStr;
+use core::str::FromStr;
 
 #[cfg(feature = "__libhdf5-1.10")]
 use hdf5_pure::AttrValue;

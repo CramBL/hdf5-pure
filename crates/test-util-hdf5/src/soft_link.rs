@@ -1,7 +1,7 @@
 //! Reference files with soft links in compact, dense, or symbol table groups.
 
 #[cfg(feature = "__libhdf5-1.10")]
-use std::ffi::CString;
+use alloc::ffi::CString;
 use std::path::Path;
 
 #[cfg(feature = "__libhdf5-1.10")]

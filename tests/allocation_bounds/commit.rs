@@ -117,7 +117,7 @@ fn staged_overwrite_commits_avoid_copying_large_replacement_buffers(
 
     let region = format!("large_staged_overwrite_{storage:?}_{mebibytes}_mib");
     let (copy, positive) = allocation::measure(&format!("{region}_copy"), || {
-        std::hint::black_box(replacement.clone())
+        core::hint::black_box(replacement.clone())
     });
     assert_eq!(copy, replacement);
     assert!(positive.blocks > 0, "{positive}");

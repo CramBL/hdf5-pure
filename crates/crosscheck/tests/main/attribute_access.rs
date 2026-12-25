@@ -1,8 +1,8 @@
 #![cfg(feature = "libhdf5")]
 
-use std::collections::BTreeMap;
-use std::ffi::CString;
-use std::num::NonZeroU32;
+use alloc::collections::BTreeMap;
+use alloc::ffi::CString;
+use core::num::NonZeroU32;
 
 use hdf5_pure::{
     AttrValue, Attribute, CompoundMember, CompoundType, Dataspace, DataspaceType, Datatype,

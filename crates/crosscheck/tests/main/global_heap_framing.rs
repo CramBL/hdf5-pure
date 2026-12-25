@@ -1,7 +1,7 @@
 #![cfg(feature = "libhdf5")]
 
-use std::collections::BTreeMap;
-use std::num::NonZeroU16;
+use alloc::collections::BTreeMap;
+use core::num::NonZeroU16;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;

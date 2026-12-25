@@ -1,9 +1,9 @@
 //! Dataset region and row-window reads across layouts and reader backends.
 
+use alloc::sync::Arc;
 use core::num::NonZeroU32;
 use core::ops::{Bound, Range, RangeFull};
 use std::io::Cursor;
-use std::sync::Arc;
 use std::sync::Mutex;
 
 use hdf5_pure::CharacterSet;
@@ -1042,7 +1042,7 @@ fn region_reads_fetch_only_intersecting_payload(#[case] chunked: bool) {
         let address = address.get();
         (
             vec![(address + 2218 * 4, 12), (address + 2346 * 4, 12)],
-            std::iter::once(address..address + size).collect(),
+            core::iter::once(address..address + size).collect(),
         )
     };
     reads.lock().unwrap().clear();

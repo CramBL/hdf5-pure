@@ -1,6 +1,6 @@
 #![cfg(feature = "libhdf5")]
 
-use std::fmt::Debug;
+use core::fmt::Debug;
 
 use hdf5_pure::DatatypeByteOrder;
 use hdf5_pure::File;

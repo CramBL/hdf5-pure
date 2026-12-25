@@ -330,8 +330,8 @@ fn c_reads_repacked_scale_offset() {
 #[case::page(Some(FileSpaceStrategy::Page))]
 #[case::none(Some(FileSpaceStrategy::None))]
 fn repack_roundtrips_c_vlen_string_dataset(#[case] strategy: Option<FileSpaceStrategy>) {
+    use core::str::FromStr;
     use libhdf5::types::VarLenUnicode;
-    use std::str::FromStr;
 
     let dir = tempfile::tempdir().unwrap();
     let src = dir.path().join("c_vlen.h5");
@@ -401,8 +401,8 @@ fn repack_roundtrips_c_vlen_string_dataset(#[case] strategy: Option<FileSpaceStr
 /// collection along with its index.
 #[test]
 fn repack_roundtrips_c_vlen_dataset_spanning_many_collections() {
+    use core::str::FromStr;
     use libhdf5::types::VarLenUnicode;
-    use std::str::FromStr;
 
     let dir = tempfile::tempdir().unwrap();
     let src = dir.path().join("c_vlen_many.h5");
@@ -451,8 +451,8 @@ fn repack_roundtrips_c_vlen_dataset_spanning_many_collections() {
 
 #[test]
 fn repack_roundtrips_vlen_string_2d() {
+    use core::str::FromStr;
     use libhdf5::types::VarLenUnicode;
-    use std::str::FromStr;
 
     let dir = tempfile::tempdir().unwrap();
     let src = dir.path().join("c_vlen_2d.h5");
@@ -705,8 +705,8 @@ fn repack_refuses_reference_to_dropped_object() {
 /// that those rebuilt addresses are real.
 #[test]
 fn repack_roundtrips_chunked_vlen_string_dataset() {
+    use core::str::FromStr;
     use libhdf5::types::VarLenUnicode;
-    use std::str::FromStr;
 
     let dir = tempfile::tempdir().unwrap();
     let src = dir.path().join("c_vlen_chunked.h5");
@@ -1207,8 +1207,8 @@ fn c_sparse_chunked_lossy_repack_refused() {
 /// embedded addresses, so a self-round-trip alone would not catch a stale one.
 #[test]
 fn repack_roundtrips_c_compound_with_vlen_string_member() {
+    use core::str::FromStr;
     use libhdf5::types::VarLenUnicode;
-    use std::str::FromStr;
 
     #[derive(libhdf5::H5Type, Clone, Debug, PartialEq)]
     #[repr(C)]
@@ -1284,8 +1284,8 @@ fn repack_roundtrips_c_compound_with_vlen_string_member() {
 /// straight per member, not per dataset.
 #[test]
 fn repack_roundtrips_c_compound_with_two_vlen_members() {
+    use core::str::FromStr;
     use libhdf5::types::{VarLenArray, VarLenUnicode};
-    use std::str::FromStr;
 
     #[derive(libhdf5::H5Type, Clone, Debug)]
     #[repr(C)]
@@ -1344,8 +1344,8 @@ fn repack_roundtrips_c_compound_with_two_vlen_members() {
 /// collections have to be placed before the chunks are encoded (issue #109).
 #[test]
 fn repack_roundtrips_c_chunked_compound_with_vlen_member() {
+    use core::str::FromStr;
     use libhdf5::types::VarLenUnicode;
-    use std::str::FromStr;
 
     #[derive(libhdf5::H5Type, Clone, Debug)]
     #[repr(C)]
@@ -1536,9 +1536,9 @@ fn repack_refuses_compound_reference_to_dropped_object() {
 /// address reads as a perfectly ordinary 8 bytes.
 #[test]
 fn repack_roundtrips_c_compound_with_both_vlen_and_reference_members() {
+    use core::str::FromStr;
     use libhdf5::types::VarLenUnicode;
     use libhdf5::{ObjectReference, ObjectReference1, ReferencedObject};
-    use std::str::FromStr;
 
     #[derive(libhdf5::H5Type, Clone, Debug)]
     #[repr(C)]
@@ -1603,9 +1603,9 @@ fn repack_roundtrips_c_compound_with_both_vlen_and_reference_members() {
 /// to anything meaningful whatever else the compound carries.
 #[test]
 fn repack_refuses_dropped_target_in_a_compound_that_also_has_a_vlen_member() {
+    use core::str::FromStr;
     use libhdf5::types::VarLenUnicode;
     use libhdf5::{ObjectReference, ObjectReference1};
-    use std::str::FromStr;
 
     #[derive(libhdf5::H5Type, Clone, Debug)]
     #[repr(C)]
@@ -1652,9 +1652,9 @@ fn repack_refuses_dropped_target_in_a_compound_that_also_has_a_vlen_member() {
 /// not make that possible.
 #[test]
 fn repack_refuses_chunked_compound_with_both_vlen_and_reference_members() {
+    use core::str::FromStr;
     use libhdf5::types::VarLenUnicode;
     use libhdf5::{ObjectReference, ObjectReference1};
-    use std::str::FromStr;
 
     #[derive(libhdf5::H5Type, Clone, Debug)]
     #[repr(C)]
@@ -1710,8 +1710,8 @@ fn repack_refuses_chunked_compound_with_both_vlen_and_reference_members() {
 /// what a consumer sees rather than what this crate's reader reports.
 #[test]
 fn c_written_attribute_encodings_survive_a_repack() {
+    use core::str::FromStr;
     use libhdf5::types::{FixedAscii, FloatSize, IntSize, TypeDescriptor, VarLenUnicode};
-    use std::str::FromStr;
 
     let dir = tempfile::tempdir().unwrap();
     let src = dir.path().join("c_attr_src.h5");

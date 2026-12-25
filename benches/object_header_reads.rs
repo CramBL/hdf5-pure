@@ -1,6 +1,8 @@
-use std::collections::BTreeMap;
+extern crate alloc;
+
+use alloc::collections::BTreeMap;
+use core::hint;
 use std::fs;
-use std::hint;
 use std::path::Path;
 
 use benchmark_util::{ObjectScale, WorkloadAxis, benchmark_case_name, benchmark_entry_point};

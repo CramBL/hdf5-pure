@@ -1,6 +1,6 @@
 //! Native construction of opaque user-defined links.
 
-use std::ffi::{CStr, c_char, c_void};
+use core::ffi::{CStr, c_char, c_void};
 
 use libhdf5_sys::h5i::hid_t;
 use libhdf5_sys::h5l::{self, H5L_class_t, H5L_type_t};

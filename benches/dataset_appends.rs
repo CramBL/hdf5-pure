@@ -4,7 +4,7 @@
 //! `Dataset::append` per batch or through a `BufferedAppender`. Opening the session and closing it
 //! happen outside the measurement. Throughput counts appended decoded bytes.
 
-use std::num::NonZeroU32;
+use core::num::NonZeroU32;
 use std::path::Path;
 
 use benchmark_util::{WorkloadAxis, benchmark_case_name, benchmark_entry_point};

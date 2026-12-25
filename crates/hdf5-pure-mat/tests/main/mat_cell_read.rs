@@ -8,7 +8,7 @@
 //! reconstructs the cell. They use only pure-Rust workspace crates (no reference C library), so
 //! they run without cmake.
 
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
 
 use hdf5_pure_core::FormatError;
 use hdf5_pure_mat::MatError;

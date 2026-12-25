@@ -52,8 +52,8 @@ fn the_c_library_refuses_a_file_a_crashed_page_buffered_session_left_marked() {
         let file = File::open_rw_with_options(&path, session::page_buffered()).unwrap();
         let mut ds = file.dataset("d").unwrap();
         ds.append(&[7i32; 64]).unwrap();
-        std::mem::forget(ds);
-        std::mem::forget(file);
+        core::mem::forget(ds);
+        core::mem::forget(file);
     }
     // Only what the C library can settle. That the byte is `0x01`, and that this
     // crate refuses it and recovers from it, are `superblock_status_flags`'
@@ -114,7 +114,7 @@ fn the_c_library_reads_a_file_written_through_a_page_buffer() {
         let d = f.dataset("d").unwrap().read_raw::<i32>().unwrap();
         let mut expected: Vec<i32> = (0..64).collect();
         for round in 0..4i32 {
-            expected.extend(std::iter::repeat_n(round, 64));
+            expected.extend(core::iter::repeat_n(round, 64));
         }
         assert_eq!(
             d, expected,

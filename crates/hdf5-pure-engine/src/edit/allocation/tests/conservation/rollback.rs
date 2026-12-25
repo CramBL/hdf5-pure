@@ -1,5 +1,5 @@
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
-use std::collections::BTreeSet;
+use alloc::collections::BTreeSet;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;

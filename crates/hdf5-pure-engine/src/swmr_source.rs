@@ -5,11 +5,11 @@ use alloc::boxed::Box;
 #[cfg(feature = "std")]
 use alloc::vec::Vec;
 #[cfg(feature = "std")]
+use core::time::Duration;
+#[cfg(feature = "std")]
 use std::io;
 #[cfg(feature = "std")]
 use std::thread;
-#[cfg(feature = "std")]
-use std::time::Duration;
 
 #[cfg(feature = "std")]
 use hdf5_pure_core::__private::{FileRange, MetadataBytesExt};

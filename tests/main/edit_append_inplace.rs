@@ -6,10 +6,10 @@
 //! hard-link aliasing and a combined mixed-edit file) lives in
 //! `crates/crosscheck/tests/main/edit.rs`.
 
-use std::error::Error as StdError;
+use core::error::Error as StdError;
+use core::panic::AssertUnwindSafe;
 use std::fs;
 use std::panic;
-use std::panic::AssertUnwindSafe;
 
 use hdf5_pure::DeflateLevel;
 use hdf5_pure::RelativeAddress;

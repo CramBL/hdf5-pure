@@ -17,7 +17,7 @@
 //! # Ok::<(), hdf5_pure_engine::Error>(())
 //! ```
 
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
 
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DatatypeByteOrder;

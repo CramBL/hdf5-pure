@@ -7,6 +7,11 @@
 //! cargo run --example groups_and_attributes
 //! ```
 
+#![expect(
+    clippy::std_instead_of_alloc,
+    reason = "users copy the examples into programs that use `std`"
+)]
+
 use std::collections::BTreeMap;
 
 use hdf5_pure::{AttrValue, File, FileBuilder};

@@ -1,6 +1,6 @@
 //! Counts publication, allocation-content, and EOF-padding writes from parsed fixture ranges.
 
-use std::collections::BTreeSet;
+use alloc::collections::BTreeSet;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::PhysicalAddress;

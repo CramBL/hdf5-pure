@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use alloc::collections::BTreeSet;
 use std::path::Path;
 
 use hdf5_pure_core::AttrValue;

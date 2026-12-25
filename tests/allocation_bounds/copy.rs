@@ -171,7 +171,7 @@ fn measure_copy(
     });
     assert!(file.has_staged_edits());
     let (retained, commit) = allocation::measure(&format!("{region}_commit"), || {
-        let retained = extra_header.map(|bytes| std::hint::black_box(bytes.to_vec()));
+        let retained = extra_header.map(|bytes| core::hint::black_box(bytes.to_vec()));
         file.commit().unwrap();
         retained
     });

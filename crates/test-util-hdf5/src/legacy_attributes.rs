@@ -20,8 +20,8 @@
 //! # Ok::<(), hdf5_pure_engine::Error>(())
 //! ```
 
-use std::collections::BTreeMap;
-use std::num::{NonZeroU16, NonZeroU32};
+use alloc::collections::BTreeMap;
+use core::num::{NonZeroU16, NonZeroU32};
 #[cfg(feature = "libhdf5")]
 use std::path::Path;
 

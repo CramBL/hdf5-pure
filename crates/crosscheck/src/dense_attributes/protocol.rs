@@ -113,8 +113,8 @@ pub enum FailureKind {
     Shape,
 }
 
-impl std::fmt::Display for Failure {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Display for Failure {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match &self.kind {
             FailureKind::Json(error) => write!(formatter, "invalid fixture JSON: {error}")?,
             kind => write!(formatter, "{kind:?}")?,
@@ -191,7 +191,7 @@ pub fn observe(
             Operation::Details | Operation::InsertHuge | Operation::InsertManaged,
             Response::Details(attributes),
         ) => {
-            let names: std::collections::BTreeSet<_> =
+            let names: alloc::collections::BTreeSet<_> =
                 attributes.iter().map(Attribute::name).collect();
             names.len() == attributes.len()
         }

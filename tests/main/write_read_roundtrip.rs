@@ -1099,7 +1099,7 @@ fn roundtrip_scale_offset_integer_lossless() {
 fn roundtrip_scale_offset_integer_negative_and_constant() {
     // Negative values plus an all-equal chunk (exercises minbits == 0).
     let mut data: Vec<i32> = (0..50).map(|i| -100 + i).collect();
-    data.extend(std::iter::repeat_n(7, 50)); // constant chunk
+    data.extend(core::iter::repeat_n(7, 50)); // constant chunk
 
     let mut builder = FileBuilder::new();
     builder
