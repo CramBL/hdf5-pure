@@ -27,6 +27,10 @@ use crate::value::ComplexTag;
 /// An implementing type must have a guaranteed layout (`#[repr(C)]` or `#[repr(transparent)]`) of
 /// two contiguous [`Self::Component`] fields (real part first, imaginary part second) with no
 /// padding, uninitialized bytes, pointers, references, or interior mutability.
+#[expect(
+    unsafe_code,
+    reason = "implementing types must uphold the padding-free two-component memory layout"
+)]
 pub unsafe trait ComplexElement: Copy {
     /// Scalar type of the real and imaginary parts.
     type Component;
@@ -162,6 +166,10 @@ macro_rules! complex_types {
                         ": ComplexElement impl has the wrong element size",
                     ),
                 );
+                #[expect(
+                    unsafe_code,
+                    reason = "reinterprets a slice of layout-checked complex values as bytes without copying"
+                )]
                 // SAFETY: `T: ComplexElement<Component = $scalar>` guarantees an initialized,
                 // padding-free layout of two `$scalar` values, with size verified by the assertion
                 // above. `u8` has alignment 1 and `data.as_ptr()` is valid for
@@ -172,15 +180,23 @@ macro_rules! complex_types {
                 serializer.serialize_newtype_struct($array_sentinel, &RawComplexBytes(raw))
             }
 
+            #[expect(
+                unsafe_code,
+                reason = "generated Complex* types use repr(C) with two contiguous scalar fields"
+            )]
             // SAFETY: `$name` is `#[repr(C)]` with two `$scalar` fields (`re`, `im`) and no
             // padding.
             unsafe impl ComplexElement for $name {
                 type Component = $scalar;
             }
 
+            #[cfg(feature = "num-complex")]
+            #[expect(
+                unsafe_code,
+                reason = "num_complex::Complex uses repr(C) with two contiguous scalar fields"
+            )]
             // SAFETY: `num_complex::Complex<$scalar>` is `#[repr(C)]` with two `$scalar` fields
             // (`re`, `im`) and no padding.
-            #[cfg(feature = "num-complex")]
             unsafe impl ComplexElement for num_complex::Complex<$scalar> {
                 type Component = $scalar;
             }

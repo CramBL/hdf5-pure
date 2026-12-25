@@ -57,8 +57,16 @@ fn transpose_2d<T: Copy>(rows: usize, cols: usize, row_major: &[T]) -> Vec<T> {
                 let src_row_base = r * cols;
                 for c in cb..c_end {
                     let value = row_major[src_row_base + c];
+                    #[expect(
+                        unsafe_code,
+                        reason = "computes the destination slot pointer within reserved output capacity"
+                    )]
                     // SAFETY: `c < cols` and `r < rows` place the index within the capacity.
                     let slot = unsafe { dst.add(c * rows + r) };
+                    #[expect(
+                        unsafe_code,
+                        reason = "writes each transposed element directly into uninitialized capacity"
+                    )]
                     // SAFETY: `slot` is an aligned element of `out` that nothing borrows.
                     unsafe {
                         slot.write(value);
@@ -67,6 +75,10 @@ fn transpose_2d<T: Copy>(rows: usize, cols: usize, row_major: &[T]) -> Vec<T> {
             }
         }
     }
+    #[expect(
+        unsafe_code,
+        reason = "commits the fully initialized transposed output buffer"
+    )]
     // SAFETY: every index in `0..total` was initialized once because `(r, c) -> c * rows + r` is a
     // bijection onto `0..total`.
     unsafe {

@@ -1085,6 +1085,10 @@ impl<'a> AssemblyBuffer<'a> {
                         "dense output buffer was not allocated".into(),
                     ));
                 }
+                #[expect(
+                    unsafe_code,
+                    reason = "commits the dense output bytes initialized by the covering chunk writes"
+                )]
                 // SAFETY: Dense storage is constructed only with a coverage proof that the bound
                 // descriptors partition all `length` bytes of the output. The first
                 // `write_contribution` reserves at least `length` bytes of capacity, and each
