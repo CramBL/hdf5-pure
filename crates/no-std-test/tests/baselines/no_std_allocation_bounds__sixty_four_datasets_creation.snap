@@ -1,0 +1,16 @@
+---
+source: crates/no-std-test/tests/no_std_allocation_bounds.rs
+expression: creation_report
+---
+Create datasets of one u32 in memory
+
+datasets
+          64  total
+
+allocations
+       1,022  total
+
+bytes
+     263,089  total
+      98,946  peak
+       8,222  retained

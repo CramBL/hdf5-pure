@@ -18,6 +18,7 @@ hdf5-pure = { workspace = true, features = ["deflate"] }
 hdf5-pure-filter.workspace = true
 hdf5-pure-io.workspace = true
 heapscope.workspace = true
+insta.workspace = true
 rstest.workspace = true
 test-util.workspace = true
 

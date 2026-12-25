@@ -1,0 +1,16 @@
+---
+source: crates/no-std-test/tests/no_std_allocation_bounds.rs
+expression: read_report
+---
+Open a file in memory and read its datasets of one u32
+
+datasets
+          64  total
+
+allocations
+       1,987  total
+
+bytes
+     189,208  total
+       2,445  peak
+         256  retained

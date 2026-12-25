@@ -1,0 +1,17 @@
+---
+source: crates/no-std-test/tests/no_std_allocation_bounds.rs
+expression: read_report
+---
+Open a file in memory and read its shuffled and deflated f64 dataset
+
+elements
+      16,384  total
+         512  per chunk
+
+allocations
+         131  total
+
+bytes
+     447,869  total
+     332,796  peak
+     131,072  retained

@@ -678,6 +678,7 @@ dependencies = [
  "hdf5-pure-filter",
  "hdf5-pure-io",
  "heapscope",
+ "insta",
  "rstest",
  "test-util",
 ]

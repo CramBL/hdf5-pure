@@ -210,8 +210,8 @@ fn roundtrip_allocations_are_bounded_per_dataset() {
     const READ_BLOCKS: u64 = 31;
     const READ_BYTES: u64 = 3072;
 
-    let few = measure_datasets(FEW);
-    let many = measure_datasets(MANY);
+    let few = measure_datasets("datasets", FEW);
+    let many = measure_datasets("datasets", MANY);
 
     let added = u64::from(MANY - FEW);
     assert!(few.write.blocks > u64::from(FEW), "{}", few.write);
@@ -256,9 +256,9 @@ fn roundtrip_allocations_are_bounded_per_dataset() {
     );
 }
 
-fn measure_datasets(count: u32) -> Roundtrip {
+fn measure_datasets(region: &str, count: u32) -> Roundtrip {
     let names: Vec<String> = (0..count).map(|index| format!("d{index:04}")).collect();
-    let (image, write) = allocation::measure(&format!("datasets_{count}_write"), || {
+    let (image, write) = allocation::measure(&format!("{region}_{count}_write"), || {
         let mut builder = FileBuilder::new();
         for (name, element) in names.iter().zip(0..) {
             builder.create_dataset(name).with_data::<u32>(&[element]);
@@ -266,7 +266,7 @@ fn measure_datasets(count: u32) -> Roundtrip {
         builder.finish().unwrap()
     });
     let mut elements = Vec::new();
-    let ((), read) = allocation::measure(&format!("datasets_{count}_read"), || {
+    let ((), read) = allocation::measure(&format!("{region}_{count}_read"), || {
         let file = File::from_bytes(image).unwrap();
         elements.reserve_exact(names.len());
         for name in &names {
@@ -290,6 +290,62 @@ fn opening_from_bytes_copies_no_file_data(#[case] bytes: usize) {
     assert!(measured.blocks > 0, "{measured}");
     assert!(measured.blocks <= 2, "{measured}");
     assert!(measured.bytes <= 512, "{measured}");
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+#[ignore = "Measures exact allocation counts in the pinned environment"]
+fn deflated_dataset_creation_and_read_match_their_snapshots() {
+    const ELEMENTS: usize = 16_384;
+    const CHUNK_ELEMENTS: usize = 512;
+
+    let Roundtrip { write, read } = measure_roundtrip(
+        "snapshot_deflated",
+        Storage::Deflate,
+        Backend::Bytes,
+        ELEMENTS * size_of::<f64>(),
+        CHUNK_ELEMENTS * size_of::<f64>(),
+    );
+    let sizes = [
+        (ELEMENTS as u64, "total"),
+        (CHUNK_ELEMENTS as u64, "per chunk"),
+    ];
+
+    let creation_report = write.snapshot_report(
+        "Create a shuffled and deflated f64 dataset in memory",
+        &[("elements", &sizes)],
+    );
+    let read_report = read.snapshot_report(
+        "Open a file in memory and read its shuffled and deflated f64 dataset",
+        &[("elements", &sizes)],
+    );
+    insta::with_settings!({snapshot_path => "baselines"}, {
+        insta::assert_snapshot!("deflated_dataset_creation", creation_report);
+        insta::assert_snapshot!("deflated_dataset_read", read_report);
+    });
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+#[ignore = "Measures exact allocation counts in the pinned environment"]
+fn creation_and_read_of_sixty_four_datasets_match_their_snapshots() {
+    const DATASETS: u32 = 64;
+
+    let Roundtrip { write, read } = measure_datasets("snapshot_datasets", DATASETS);
+    let sizes = [(u64::from(DATASETS), "total")];
+
+    let creation_report = write.snapshot_report(
+        "Create datasets of one u32 in memory",
+        &[("datasets", &sizes)],
+    );
+    let read_report = read.snapshot_report(
+        "Open a file in memory and read its datasets of one u32",
+        &[("datasets", &sizes)],
+    );
+    insta::with_settings!({snapshot_path => "baselines"}, {
+        insta::assert_snapshot!("sixty_four_datasets_creation", creation_report);
+        insta::assert_snapshot!("sixty_four_datasets_read", read_report);
+    });
 }
 
 #[derive(Clone, Copy, Debug)]
