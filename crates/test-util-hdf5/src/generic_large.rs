@@ -80,7 +80,7 @@ pub enum State {
 ///
 /// Equality compares every encoded byte, including attribute records and padding,
 /// as well as each chunk's address.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Eq, PartialEq)]
 pub struct HeaderImage(Vec<(PhysicalAddress, Vec<u8>)>);
 
 impl HeaderImage {

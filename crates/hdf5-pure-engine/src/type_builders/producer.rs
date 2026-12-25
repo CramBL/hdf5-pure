@@ -186,7 +186,7 @@ impl DatasetBuilder {
 }
 
 /// Precomputed block geometry for a producer-backed contiguous dataset.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ContiguousProductionPlan {
     datatype: Datatype,
     shape: Vec<u64>,

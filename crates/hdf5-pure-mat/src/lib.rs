@@ -43,7 +43,6 @@
     clippy::allow_attributes_without_reason,
     clippy::cast_possible_wrap,
     clippy::cast_sign_loss,
-    clippy::derive_partial_eq_without_eq,
     clippy::items_after_statements,
     clippy::let_underscore_must_use,
     clippy::manual_let_else,

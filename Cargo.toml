@@ -163,6 +163,7 @@ suspicious_xor_used_as_pow = "warn"
 
 # API shape.
 default_trait_access = "warn"
+derive_partial_eq_without_eq = "warn"
 empty_drop = "warn"
 empty_enums = "warn"
 enum_glob_use = "warn"
@@ -293,8 +294,6 @@ unnecessary_wraps = "allow"
 needless_pass_by_value = "allow"
 # TODO
 ref_option = "allow"
-# TODO
-derive_partial_eq_without_eq = "allow"
 # TODO
 missing_fields_in_debug = "allow"
 # TODO: a dropped handle or shape is a bug.
