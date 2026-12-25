@@ -49,7 +49,7 @@ fn planned_links_parse_at_each_supported_address_width(
 ) {
     let storage = storage(12, policy, offsets, 0);
     let mut expected = storage.links().to_vec();
-    let plan = DenseLinkPlan::new(storage.clone(), lengths).unwrap();
+    let plan = DenseLinkPlan::new(&storage, lengths).unwrap();
     let base = RelativeAddress::new(1024);
     let image = plan.serialize(base).unwrap();
     assert_eq!(image.bytes.len() as u64, plan.serialized_len());
@@ -76,7 +76,7 @@ fn heap_blocks_indexes_and_statistics_conform_to_the_parser(
     #[case] minimum_depth: u16,
 ) {
     let storage = storage(count, 2, OffsetWidth::Eight, name_len);
-    let plan = DenseLinkPlan::new(storage.clone(), LengthWidth::Eight).unwrap();
+    let plan = DenseLinkPlan::new(&storage, LengthWidth::Eight).unwrap();
     let base = RelativeAddress::new(0x1_0000_1000);
     let image = plan.serialize(base).unwrap();
     let (links, direct, indirect) =
@@ -169,7 +169,7 @@ fn real_name_hash_collisions_are_sorted_by_raw_name_bytes() {
         })
         .collect();
     let storage = GroupLinkStorage::new(&info, links).unwrap();
-    let plan = DenseLinkPlan::new(storage, LengthWidth::Eight).unwrap();
+    let plan = DenseLinkPlan::new(&storage, LengthWidth::Eight).unwrap();
     let image = plan.serialize(RelativeAddress::new(0)).unwrap();
     let (links, _, _) = parse(
         &image,
@@ -193,7 +193,7 @@ fn invalid_output_addresses_are_rejected_before_emission(
     #[case] base: u64,
     #[case] mut expected: FormatError,
 ) {
-    let plan = DenseLinkPlan::new(storage(1, 2, offsets, 0), LengthWidth::Eight).unwrap();
+    let plan = DenseLinkPlan::new(&storage(1, 2, offsets, 0), LengthWidth::Eight).unwrap();
     if let FormatError::OffsetOverflow { length, .. } = &mut expected {
         *length = plan.serialized_len();
     }
@@ -205,7 +205,7 @@ fn invalid_output_addresses_are_rejected_before_emission(
 
 #[test]
 fn output_extent_is_checked_at_the_address_field_boundary() {
-    let plan = DenseLinkPlan::new(storage(1, 0, OffsetWidth::Two, 0), LengthWidth::Eight).unwrap();
+    let plan = DenseLinkPlan::new(&storage(1, 0, OffsetWidth::Two, 0), LengthWidth::Eight).unwrap();
     let base = u64::from(u16::MAX) - plan.serialized_len() + 1;
     assert_eq!(
         plan.link_info(RelativeAddress::new(base)).unwrap_err(),
@@ -214,7 +214,7 @@ fn output_extent_is_checked_at_the_address_field_boundary() {
             offset_size: 2
         })
     );
-    let plan = DenseLinkPlan::new(storage(0, 2, OffsetWidth::Two, 0), LengthWidth::Eight).unwrap();
+    let plan = DenseLinkPlan::new(&storage(0, 2, OffsetWidth::Two, 0), LengthWidth::Eight).unwrap();
     let base = RelativeAddress::new(u64::from(u16::MAX) - plan.serialized_len());
     assert_eq!(
         plan.serialize(base).unwrap().bytes.len() as u64,
@@ -230,7 +230,7 @@ fn group_heap_direct_block_sizes_fit_the_length_width(
     #[case] lengths: LengthWidth,
     #[case] maximum: u64,
 ) {
-    let plan = DenseLinkPlan::new(storage(0, 0, OffsetWidth::Eight, 0), lengths).unwrap();
+    let plan = DenseLinkPlan::new(&storage(0, 0, OffsetWidth::Eight, 0), lengths).unwrap();
     let image = plan.serialize(RelativeAddress::new(0)).unwrap();
     let header = FractalHeapHeader::decode_prefix(
         &image.bytes,
@@ -249,7 +249,7 @@ fn group_heap_direct_block_sizes_fit_the_length_width(
 fn oversized_link_messages_are_rejected_during_planning() {
     let storage = storage(1, 0, OffsetWidth::Eight, 5000);
     let size = storage.links()[0].encoded_len(OffsetWidth::Eight).unwrap() as u64;
-    let error = DenseLinkPlan::new(storage, LengthWidth::Eight)
+    let error = DenseLinkPlan::new(&storage, LengthWidth::Eight)
         .err()
         .unwrap();
     assert_eq!(
@@ -288,7 +288,7 @@ fn creation_records_preserve_all_eight_bytes_and_preexisting_addresses_are_repla
         })
         .collect();
     let storage = GroupLinkStorage::new(&info, links).unwrap();
-    let plan = DenseLinkPlan::new(storage, LengthWidth::Eight).unwrap();
+    let plan = DenseLinkPlan::new(&storage, LengthWidth::Eight).unwrap();
     let image = plan.serialize(RelativeAddress::new(4096)).unwrap();
     assert_eq!(image.info.max_creation_order(), Some(next));
     assert_eq!(
@@ -356,7 +356,7 @@ fn maximum_size_managed_hard_link_round_trips() {
     );
     let info = LinkInfoMessage::compact(OffsetWidth::Eight, None, false);
     let storage = GroupLinkStorage::new(&info, vec![link.clone()]).unwrap();
-    let plan = DenseLinkPlan::new(storage, LengthWidth::Eight).unwrap();
+    let plan = DenseLinkPlan::new(&storage, LengthWidth::Eight).unwrap();
     let image = plan.serialize(RelativeAddress::new(0)).unwrap();
     let (links, _, _) = parse(
         &image,
@@ -381,7 +381,7 @@ fn independently_placed_dense_links_preserve_encoded_records(
 ) {
     let storage = storage(count, policy, OffsetWidth::Eight, name_len);
     let mut expected = storage.links().to_vec();
-    let plan = DenseLinkPlan::new(storage, LengthWidth::Eight).unwrap();
+    let plan = DenseLinkPlan::new(&storage, LengthWidth::Eight).unwrap();
     let base = RelativeAddress::new(4096);
     let lengths: Vec<_> = plan.block_lengths().collect();
     assert_eq!(lengths.iter().sum::<u64>(), plan.serialized_len());

@@ -82,7 +82,7 @@ impl FreeSpaceManager {
             });
         }
         let allocation_len = manager::slice_len(allocated, lengths)?;
-        Ok(FreeSpaceManagerEncoding::new(Placement {
+        Ok(FreeSpaceManagerEncoding::new(&Placement {
             plan: self,
             header_address,
             section_list_address,

@@ -45,15 +45,15 @@ use crate::width::OffsetWidth;
 #[case::enumeration_empty(enum_bytes(0))]
 #[case::enumeration_three_hundred(enum_bytes(300))]
 #[case::variable_sequence(sequence_bytes(
-    fixtures::build_fixed_point(1, false, false, 0, 8),
+    &fixtures::build_fixed_point(1, false, false, 0, 8),
     DATATYPE_VERSION_ONE
 ))]
 #[case::variable_string(variable_string_bytes())]
-#[case::array(array_bytes(fixtures::build_fixed_point(1, false, false, 0, 8), &[2, 3], 6, DATATYPE_VERSION_THREE))]
+#[case::array(array_bytes(&fixtures::build_fixed_point(1, false, false, 0, 8), &[2, 3], 6, DATATYPE_VERSION_THREE))]
 #[case::complex(complex_bytes())]
 #[case::mixed_containers(mixed_bytes())]
-#[case::vax_sequence(sequence_bytes(vax_float(), DATATYPE_VERSION_THREE))]
-#[case::vax_array_sequence(sequence_bytes(array_bytes(vax_float(), &[3], 12, DATATYPE_VERSION_THREE), DATATYPE_VERSION_THREE))]
+#[case::vax_sequence(sequence_bytes(&vax_float(), DATATYPE_VERSION_THREE))]
+#[case::vax_array_sequence(sequence_bytes(&array_bytes(&vax_float(), &[3], 12, DATATYPE_VERSION_THREE), DATATYPE_VERSION_THREE))]
 fn canonical_messages_preserve_bytes_and_extent(#[case] expected: Vec<u8>) {
     let (decoded, consumed) = read::Datatype::parse_prefix(&expected).unwrap();
     let datatype = decoded.into_datatype();
@@ -90,7 +90,7 @@ fn canonical_compound_array_offsets(#[case] size: u32, #[case] width: usize) {
     expected.extend_from_slice(b"last\0");
     expected.extend_from_slice(&(size - 2).to_le_bytes()[..width]);
     expected.extend_from_slice(&array_bytes(
-        fixtures::build_fixed_point(1, false, false, 0, 8),
+        &fixtures::build_fixed_point(1, false, false, 0, 8),
         &[2],
         2,
         DATATYPE_VERSION_THREE,
@@ -118,8 +118,8 @@ fn canonical_nested_array_sizes_preserve_constructed_models() {
     );
     let expected_size = size * 3;
     let expected = array_bytes(
-        array_bytes(
-            fixtures::build_fixed_point(1, false, false, 0, 8),
+        &array_bytes(
+            &fixtures::build_fixed_point(1, false, false, 0, 8),
             &dimensions,
             size,
             DATATYPE_VERSION_THREE,
@@ -149,7 +149,7 @@ fn canonical_enumeration_version_supports_the_base_datatype(
 }
 
 #[rstest]
-#[case::vax(sequence_bytes(vax_float(), DATATYPE_VERSION_THREE))]
+#[case::vax(sequence_bytes(&vax_float(), DATATYPE_VERSION_THREE))]
 #[case::complex(mixed_bytes())]
 fn bounded_datatype_writes_preserve_earlier_headers(#[case] nested: Vec<u8>) {
     use crate::codec::Encode as _;
@@ -260,7 +260,7 @@ fn nested_opaque_tags_keep_their_encoding_boundaries(
             );
             enumeration.extend_from_slice(&opaque);
             expected.extend_from_slice(&sequence_bytes(
-                array_bytes(enumeration, &[2], 8, DATATYPE_VERSION_THREE),
+                &array_bytes(&enumeration, &[2], 8, DATATYPE_VERSION_THREE),
                 DATATYPE_VERSION_THREE,
             ));
             assert_eq!(encoded.unwrap(), expected);
@@ -332,19 +332,19 @@ fn variable_string_bytes() -> Vec<u8> {
     bytes
 }
 
-fn sequence_bytes(child: Vec<u8>, version: u8) -> Vec<u8> {
+fn sequence_bytes(child: &[u8], version: u8) -> Vec<u8> {
     let mut bytes = header::build_datatype_header(VARIABLE_LENGTH_CLASS, version, [0, 0, 0], 16);
-    bytes.extend_from_slice(&child);
+    bytes.extend_from_slice(child);
     bytes
 }
 
-fn array_bytes(child: Vec<u8>, dimensions: &[u32], size: u32, version: u8) -> Vec<u8> {
+fn array_bytes(child: &[u8], dimensions: &[u32], size: u32, version: u8) -> Vec<u8> {
     let mut bytes = header::build_datatype_header(ARRAY_CLASS, version, [0, 0, 0], size);
     bytes.push(u8::try_from(dimensions.len()).unwrap());
     for dimension in dimensions {
         bytes.extend_from_slice(&dimension.to_le_bytes());
     }
-    bytes.extend_from_slice(&child);
+    bytes.extend_from_slice(child);
     bytes
 }
 
@@ -360,7 +360,7 @@ fn mixed_bytes() -> Vec<u8> {
         header::build_datatype_header(COMPOUND_CLASS, DATATYPE_VERSION_FIVE, [3, 0, 0], 44);
     bytes.extend_from_slice(b"items\0\0");
     bytes.extend_from_slice(&array_bytes(
-        sequence_bytes(enum_bytes(3), DATATYPE_VERSION_THREE),
+        &sequence_bytes(&enum_bytes(3), DATATYPE_VERSION_THREE),
         &[2],
         32,
         DATATYPE_VERSION_THREE,
@@ -383,7 +383,7 @@ fn variable_length_datatype_sizes_follow_offset_width(
     let datatype =
         Datatype::VariableLength(VariableLengthType::sequence(fixtures::byte_member_type()));
     let mut expected = sequence_bytes(
-        fixtures::build_fixed_point(1, false, false, 0, 8),
+        &fixtures::build_fixed_point(1, false, false, 0, 8),
         DATATYPE_VERSION_ONE,
     );
     expected[4..8].copy_from_slice(&size.to_le_bytes());
@@ -426,7 +426,7 @@ fn variable_length_datatype_sizes_follow_offset_width(
         32
     );
     let array = Datatype::Array(ArrayType::new(datatype, vec![2, 3]).unwrap());
-    let expected = array_bytes(expected, &[2, 3], 6 * size, DATATYPE_VERSION_THREE);
+    let expected = array_bytes(&expected, &[2, 3], 6 * size, DATATYPE_VERSION_THREE);
     assert_eq!(
         semantic::serialize_datatype_with_offset_width(&array, offset_width).unwrap(),
         expected

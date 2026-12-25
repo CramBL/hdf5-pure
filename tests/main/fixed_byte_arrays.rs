@@ -60,14 +60,15 @@ fn typed_byte_arrays_reject_incompatible_datatypes(
     );
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();
     assert_type_mismatch(
-        file.dataset("values")
+        &file
+            .dataset("values")
             .unwrap()
             .read::<[u8; 2]>()
             .unwrap_err(),
         &datatype,
     );
     assert_type_mismatch(
-        <[u8; 2]>::convert_raw(&[], &datatype).unwrap_err(),
+        &<[u8; 2]>::convert_raw(&[], &datatype).unwrap_err(),
         &datatype,
     );
 }
@@ -128,16 +129,16 @@ fn array_type(width: u32) -> Datatype {
     Datatype::Array(ArrayType::new(Datatype::u8(), vec![width]).unwrap())
 }
 
-fn assert_type_mismatch(error: Error, datatype: &Datatype) {
+fn assert_type_mismatch(error: &Error, datatype: &Datatype) {
     let Error::Format(FormatError::TypeMismatch { expected, actual }) = error else {
         panic!("expected TypeMismatch, got {error:?}");
     };
     assert_eq!(
-        expected,
+        *expected,
         "one-dimensional array of full-width unsigned bytes with matching width"
     );
     assert_eq!(
-        actual,
+        *actual,
         match datatype {
             Datatype::Array(_) => "array",
             Datatype::String(_) => "string",
@@ -231,7 +232,7 @@ fn invalid_byte_array_appends_preserve_target_state<const N: usize>(
                 error
             }
         };
-        assert_format_error(error, expected);
+        assert_format_error(error, &expected);
         assert!(!file.has_staged_edits());
         assert_eq!(dataset.shape().unwrap(), [2]);
         assert_eq!(dataset.read::<u8>().unwrap(), [11, 22]);
@@ -263,7 +264,10 @@ fn zero_width_appends_preserve_a_staged_creation() {
                 append.append(&[[]]).append::<u8>(&[33]);
             })
             .unwrap_err();
-        assert_format_error(error, FormatError::ZeroSizedDatatype { class: ARRAY_CLASS });
+        assert_format_error(
+            error,
+            &FormatError::ZeroSizedDatatype { class: ARRAY_CLASS },
+        );
         file.commit().unwrap();
         assert_eq!(dataset.shape().unwrap(), [2]);
         assert_eq!(dataset.read::<u8>().unwrap(), [11, 22]);
@@ -291,7 +295,10 @@ fn zero_width_appends_preserve_buffered_input_and_allow_recovery() {
     let mut appender = dataset.buffered_appender().unwrap();
     appender.append(&[33u8]).unwrap();
     let error = appender.append(&[[]]).unwrap_err();
-    assert_format_error(error, FormatError::ZeroSizedDatatype { class: ARRAY_CLASS });
+    assert_format_error(
+        error,
+        &FormatError::ZeroSizedDatatype { class: ARRAY_CLASS },
+    );
     assert_eq!(appender.buffered_elements(), 1);
     assert_eq!(appender.unwritten(), [33]);
     appender.append(&[44u8]).unwrap();
@@ -299,11 +306,11 @@ fn zero_width_appends_preserve_buffered_input_and_allow_recovery() {
     assert_eq!(dataset.read::<u8>().unwrap(), [11, 22, 33, 44]);
 }
 
-fn assert_format_error(error: Error, expected: FormatError) {
+fn assert_format_error(error: Error, expected: &FormatError) {
     let Error::Format(actual) = error else {
         panic!("expected Format, got {error:?}");
     };
-    assert_eq!(actual, expected);
+    assert_eq!(actual, *expected);
 }
 
 #[cfg(target_pointer_width = "64")]

@@ -72,7 +72,7 @@ fn a_dataset_iterator_yields_handles_that_follow_commits_made_in_the_loop() {
     assert_eq!((kept.as_str(), first.unwrap()), ("kept", vec![1]));
     assert_eq!((replaced.as_str(), second.unwrap()), ("replaced", vec![20]));
     assert_eq!(deleted, "deleted");
-    reader_test_util::assert_path_not_found(third.unwrap_err(), "deleted");
+    reader_test_util::assert_path_not_found(&third.unwrap_err(), "deleted");
 }
 
 #[test]
@@ -117,7 +117,7 @@ fn a_group_iterator_yields_handles_that_follow_commits_made_in_the_loop() {
         ("replaced", vec!["new".into()])
     );
     assert_eq!(deleted, "deleted");
-    reader_test_util::assert_path_not_found(third.unwrap_err(), "deleted");
+    reader_test_util::assert_path_not_found(&third.unwrap_err(), "deleted");
 }
 
 #[rstest]

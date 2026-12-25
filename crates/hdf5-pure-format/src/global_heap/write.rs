@@ -490,6 +490,7 @@ impl<'a> Members<'a> {
 }
 
 /// An exact allocation size or a derived size with room for an explicit free-space header.
+#[derive(Clone, Copy)]
 enum Capacity {
     Derived,
     Exact(u64),

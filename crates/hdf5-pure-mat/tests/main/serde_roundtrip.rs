@@ -1053,15 +1053,15 @@ fn bool_fields_are_logical_uint8() {
 // Full roundtrip: serialize then deserialize back, assert equality.
 // ---------------------------------------------------------------------------
 
-fn rt<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: T) {
+fn rt<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: &T) {
     let bytes = hdf5_pure_mat::to_bytes(&value).expect("serialize");
     let back: T = hdf5_pure_mat::from_bytes(&bytes).expect("deserialize");
-    assert_eq!(back, value);
+    assert_eq!(back, *value);
 }
 
 #[test]
 fn roundtrip_simple_primitives() {
-    rt(SimpleRoot {
+    rt(&SimpleRoot {
         trial: 9,
         temperature: 273.15,
         name: "hello".into(),
@@ -1070,7 +1070,7 @@ fn roundtrip_simple_primitives() {
 
 #[test]
 fn roundtrip_vectors() {
-    rt(Vecs {
+    rt(&Vecs {
         xs: vec![1.0, 2.0, 3.0, 4.0],
         ns: vec![-1, 0, 1],
         bytes: vec![0xDE, 0xAD, 0xBE, 0xEF],
@@ -1079,7 +1079,7 @@ fn roundtrip_vectors() {
 
 #[test]
 fn roundtrip_matrix_f64() {
-    rt(WithMatrix {
+    rt(&WithMatrix {
         m: Matrix::from_row_major(
             3,
             4,
@@ -1093,21 +1093,21 @@ fn roundtrip_matrix_f64() {
 #[test]
 fn roundtrip_matrix_f64_column_vector() {
     // N×1 column vector: shape must round-trip distinctly from 1×N.
-    rt(WithMatrix {
+    rt(&WithMatrix {
         m: Matrix::from_row_major(4, 1, vec![1.0, 2.0, 3.0, 4.0]),
     });
 }
 
 #[test]
 fn roundtrip_matrix_f64_row_vector() {
-    rt(WithMatrix {
+    rt(&WithMatrix {
         m: Matrix::from_row_major(1, 4, vec![1.0, 2.0, 3.0, 4.0]),
     });
 }
 
 #[test]
 fn roundtrip_nested() {
-    rt(WithNested {
+    rt(&WithNested {
         x: 1.5,
         inner: Inner {
             y: 42,
@@ -1118,11 +1118,11 @@ fn roundtrip_nested() {
 
 #[test]
 fn roundtrip_option_some_and_none() {
-    rt(WithOption {
+    rt(&WithOption {
         required: 1.0,
         maybe: Some("world".into()),
     });
-    rt(WithOption {
+    rt(&WithOption {
         required: 2.5,
         maybe: None,
     });
@@ -1130,7 +1130,7 @@ fn roundtrip_option_some_and_none() {
 
 #[test]
 fn roundtrip_complex_scalar_and_vec() {
-    rt(WithComplex {
+    rt(&WithComplex {
         z: Complex64::new(2.0, -1.0),
         zs: vec![
             Complex64::new(1.0, 0.0),
@@ -1142,13 +1142,13 @@ fn roundtrip_complex_scalar_and_vec() {
 
 #[test]
 fn roundtrip_unit_enum() {
-    rt(WithEnum { state: Flag::On });
-    rt(WithEnum { state: Flag::Off });
+    rt(&WithEnum { state: Flag::On });
+    rt(&WithEnum { state: Flag::Off });
 }
 
 #[test]
 fn roundtrip_bool() {
-    rt(WithBool {
+    rt(&WithBool {
         flag: true,
         flags: vec![false, true, false, true],
     });
@@ -1161,7 +1161,7 @@ struct WithStringUnicode {
 
 #[test]
 fn roundtrip_non_ascii_string() {
-    rt(WithStringUnicode {
+    rt(&WithStringUnicode {
         tag: "résumé 💡 αβγ".into(),
     });
 }
@@ -1173,7 +1173,7 @@ struct VecOfVec {
 
 #[test]
 fn roundtrip_vec_of_vec_as_matrix() {
-    rt(VecOfVec {
+    rt(&VecOfVec {
         grid: vec![vec![1.0, 2.0, 3.0], vec![4.0, 5.0, 6.0]],
     });
 }
@@ -1185,7 +1185,7 @@ struct ComplexMat {
 
 #[test]
 fn roundtrip_complex_matrix() {
-    rt(ComplexMat {
+    rt(&ComplexMat {
         m: vec![
             vec![Complex64::new(1.0, 0.0), Complex64::new(0.0, 1.0)],
             vec![Complex64::new(-1.0, 0.0), Complex64::new(0.0, -1.0)],
@@ -1205,7 +1205,7 @@ struct WithMatrixComplex32 {
 
 #[test]
 fn roundtrip_matrix_complex64_2d() {
-    rt(WithMatrixComplex64 {
+    rt(&WithMatrixComplex64 {
         m: Matrix::from_row_major(
             2,
             3,
@@ -1225,7 +1225,7 @@ fn roundtrip_matrix_complex64_2d() {
 fn roundtrip_matrix_complex64_column_vector() {
     // N×1 column vector: the orientation a downstream caller might choose
     // when they need the legacy `[N, 1]` MATLAB shape for 1-D complex data.
-    rt(WithMatrixComplex64 {
+    rt(&WithMatrixComplex64 {
         m: Matrix::from_row_major(
             4,
             1,
@@ -1241,7 +1241,7 @@ fn roundtrip_matrix_complex64_column_vector() {
 
 #[test]
 fn roundtrip_matrix_complex64_row_vector() {
-    rt(WithMatrixComplex64 {
+    rt(&WithMatrixComplex64 {
         m: Matrix::from_row_major(
             1,
             3,
@@ -1256,7 +1256,7 @@ fn roundtrip_matrix_complex64_row_vector() {
 
 #[test]
 fn roundtrip_matrix_complex64_single_element() {
-    rt(WithMatrixComplex64 {
+    rt(&WithMatrixComplex64 {
         m: Matrix::from_row_major(1, 1, vec![Complex64::new(1.5, -2.5)]),
     });
 }
@@ -1265,7 +1265,7 @@ fn roundtrip_matrix_complex64_single_element() {
 fn roundtrip_matrix_complex32_2d() {
     // Asymmetric shape (3×2) so a row/col swap or transpose regression fails
     // distinctly from the Complex64 2×3 pin above.
-    rt(WithMatrixComplex32 {
+    rt(&WithMatrixComplex32 {
         m: Matrix::from_row_major(
             3,
             2,
@@ -1283,7 +1283,7 @@ fn roundtrip_matrix_complex32_2d() {
 
 #[test]
 fn roundtrip_matrix_complex32_column_vector() {
-    rt(WithMatrixComplex32 {
+    rt(&WithMatrixComplex32 {
         m: Matrix::from_row_major(
             4,
             1,
@@ -1299,7 +1299,7 @@ fn roundtrip_matrix_complex32_column_vector() {
 
 #[test]
 fn roundtrip_matrix_complex32_row_vector() {
-    rt(WithMatrixComplex32 {
+    rt(&WithMatrixComplex32 {
         m: Matrix::from_row_major(
             1,
             3,
@@ -1314,7 +1314,7 @@ fn roundtrip_matrix_complex32_row_vector() {
 
 #[test]
 fn roundtrip_matrix_complex32_single_element() {
-    rt(WithMatrixComplex32 {
+    rt(&WithMatrixComplex32 {
         m: Matrix::from_row_major(1, 1, vec![Complex32::new(1.5, -2.5)]),
     });
 }
@@ -1322,7 +1322,7 @@ fn roundtrip_matrix_complex32_single_element() {
 /// Serialize once, assert the on-disk dtype is compound (real/imag), then
 /// deserialize from those same bytes and assert value equality. Folds the
 /// dtype check and the roundtrip into a single serialization.
-fn assert_empty_complex_compound_roundtrip<T>(value: T)
+fn assert_empty_complex_compound_roundtrip<T>(value: &T)
 where
     T: Serialize + DeserializeOwned + PartialEq + Debug,
 {
@@ -1334,7 +1334,7 @@ where
         "expected compound (real/imag) datatype for empty complex Matrix, got {dt:?}"
     );
     let back: T = hdf5_pure_mat::from_bytes(&bytes).expect("deserialize");
-    assert_eq!(back, value);
+    assert_eq!(back, *value);
 }
 
 #[test]
@@ -1343,14 +1343,14 @@ fn empty_matrix_complex64_writes_compound_dataset() {
     // observe, so without the dedicated sentinel the Vec<Complex64> would
     // collapse to an f64-empty default and write as a numeric (non-complex)
     // dataset. The sentinel name preserves the element class.
-    assert_empty_complex_compound_roundtrip(WithMatrixComplex64 {
+    assert_empty_complex_compound_roundtrip(&WithMatrixComplex64 {
         m: Matrix::from_row_major(0, 0, Vec::<Complex64>::new()),
     });
 }
 
 #[test]
 fn empty_matrix_complex32_writes_compound_dataset() {
-    assert_empty_complex_compound_roundtrip(WithMatrixComplex32 {
+    assert_empty_complex_compound_roundtrip(&WithMatrixComplex32 {
         m: Matrix::from_row_major(0, 0, Vec::<Complex32>::new()),
     });
 }
@@ -1373,7 +1373,7 @@ fn roundtrip_int_matrices() {
         m_u32: Matrix<u32>,
         m_u64: Matrix<u64>,
     }
-    rt(Ints {
+    rt(&Ints {
         m_i8: Matrix::from_row_major(2, 2, vec![-128_i8, 127, 0, -1]),
         m_i16: Matrix::from_row_major(2, 2, vec![-32768_i16, 32767, 0, -1]),
         m_i32: Matrix::from_row_major(2, 3, vec![-1_i32, 2, 3, 4, 5, 6]),
@@ -1391,7 +1391,7 @@ fn roundtrip_bool_matrix() {
     struct BoolMat {
         m: Matrix<bool>,
     }
-    rt(BoolMat {
+    rt(&BoolMat {
         m: Matrix::from_row_major(
             3,
             3,
@@ -1413,7 +1413,7 @@ fn roundtrip_matrix_shape_edges() {
         b_3x1: Matrix<bool>,
         b_1x3: Matrix<bool>,
     }
-    rt(Shapes {
+    rt(&Shapes {
         m_1x1: Matrix::from_row_major(1, 1, vec![42.0]),
         m_1x5: Matrix::from_row_major(1, 5, vec![10.0, 20.0, 30.0, 40.0, 50.0]),
         m_5x1: Matrix::from_row_major(5, 1, vec![10.0, 20.0, 30.0, 40.0, 50.0]),
@@ -1476,7 +1476,7 @@ fn roundtrip_integer_extremes() {
         i8_max: i8,
         vals: Vec<i64>,
     }
-    rt(Ex {
+    rt(&Ex {
         i64_min: i64::MIN,
         i64_max: i64::MAX,
         u64_max: u64::MAX,
@@ -1513,7 +1513,7 @@ fn roundtrip_deep_nested() {
     struct Root {
         root: L1,
     }
-    rt(Root {
+    rt(&Root {
         root: L1 {
             label: "top".into(),
             l2: L2 {
@@ -1538,7 +1538,7 @@ fn roundtrip_surrogate_pair() {
         party: String,
         mixed: String,
     }
-    rt(Emoji {
+    rt(&Emoji {
         party: "🎉".into(),
         mixed: "é日🎉A".into(),
     });
@@ -1556,7 +1556,7 @@ fn roundtrip_empty_variants() {
         e_bool: Vec<bool>,
         e_str: String,
     }
-    rt(E {
+    rt(&E {
         e_f64: vec![],
         e_f32: vec![],
         e_i32: vec![],
@@ -1581,7 +1581,7 @@ fn roundtrip_large_matrix() {
             data.push((r * 1000 + c) as f64);
         }
     }
-    rt(Big {
+    rt(&Big {
         m: Matrix::from_row_major(rows, cols, data),
     });
 }
@@ -1594,7 +1594,7 @@ fn roundtrip_complex32() {
         z: Complex32,
         v: Vec<Complex32>,
     }
-    rt(C32 {
+    rt(&C32 {
         z: Complex32::new(1.25, -0.5),
         v: vec![
             Complex32::new(0.0, 0.0),
@@ -1644,7 +1644,7 @@ fn roundtrip_option_complex_inner() {
         some_vec: Option<Vec<f64>>,
         none_vec: Option<Vec<f64>>,
     }
-    rt(Outer {
+    rt(&Outer {
         some_struct: Some(Inner { k: 7, v: 3.14 }),
         none_struct: None,
         some_vec: Some(vec![1.0, 2.0, 3.0]),
@@ -1753,7 +1753,7 @@ fn renamed_enum_variant_uses_serde_name() {
 #[test]
 fn all_enum_variants_roundtrip() {
     for c in [Color::Red, Color::Green, Color::Blue] {
-        rt(Palette { c });
+        rt(&Palette { c });
     }
 }
 
@@ -1764,7 +1764,7 @@ struct FlagList {
 
 #[test]
 fn vec_of_unit_enums_roundtrips() {
-    rt(FlagList {
+    rt(&FlagList {
         states: vec![Flag::On, Flag::Off, Flag::On],
     });
 }

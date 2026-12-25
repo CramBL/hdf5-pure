@@ -64,7 +64,7 @@ use crate::width::OffsetWidth;
 /// )?];
 /// let info = LinkInfoMessage::compact(OffsetWidth::Eight, None, false);
 /// let storage = GroupLinkStorage::new(&info, links)?;
-/// let plan = DenseLinkPlan::new(storage, LengthWidth::Eight)?;
+/// let plan = DenseLinkPlan::new(&storage, LengthWidth::Eight)?;
 /// let allocation_len = plan.serialized_len();
 /// let heap_address = RelativeAddress::new(4096);
 /// let image = plan.serialize(heap_address)?;
@@ -118,7 +118,7 @@ impl DenseLinkPlan {
     /// [`DenseLinkPlanError::Link`] if link encoding fails, or
     /// [`DenseLinkPlanError::IndexGeometry`] if the index geometry cannot represent the links.
     pub fn new(
-        storage: GroupLinkStorage,
+        storage: &GroupLinkStorage,
         length_width: LengthWidth,
     ) -> Result<Self, DenseLinkPlanError> {
         let offset_width = storage.offset_width();

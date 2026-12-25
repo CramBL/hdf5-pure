@@ -317,7 +317,7 @@ fn native_complex_propagates_versions_through_containers(
     let (datatype, expected) = containers
         .into_iter()
         .fold((datatype, expected), |(datatype, encoded), container| {
-            container.wrap(datatype, encoded)
+            container.wrap(datatype, &encoded)
         });
     let encoded = semantic::serialize_datatype(&datatype).unwrap();
     assert_eq!(encoded, expected);
@@ -336,7 +336,7 @@ enum ComplexContainer {
 }
 
 impl ComplexContainer {
-    fn wrap(self, child: Datatype, encoded: Vec<u8>) -> (Datatype, Vec<u8>) {
+    fn wrap(self, child: Datatype, encoded: &[u8]) -> (Datatype, Vec<u8>) {
         let child_size = LittleEndian::read_u32(&encoded[4..8]);
         let (datatype, mut expected) = match self {
             Self::Array => {
@@ -389,7 +389,7 @@ impl ComplexContainer {
                 ),
             ),
         };
-        expected.extend_from_slice(&encoded);
+        expected.extend_from_slice(encoded);
         if matches!(self, Self::Compound) {
             expected.extend_from_slice(b"tag\0");
             expected.push(u8::try_from(child_size).unwrap());

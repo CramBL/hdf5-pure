@@ -120,13 +120,13 @@ impl FractalHeapHeader {
     ///
     /// Returns [`FormatError::ChecksumMismatch`] if the stored checksum differs from the computed
     /// one. Propagates the errors of [`FractalHeapFiltering::parse`].
-    fn parse_framed(data: &[u8], prefix: FractalHeapHeaderPrefix) -> Result<Self, FormatError> {
+    fn parse_framed(data: &[u8], prefix: &FractalHeapHeaderPrefix) -> Result<Self, FormatError> {
         let FractalHeapHeaderPrefix {
             heap_id_length,
             filter_encoded_len,
             frame: _,
             widths: FormatWidths { offsets, lengths },
-        } = prefix;
+        } = *prefix;
         let (payload, _) = data.split_last_chunk::<FRACTAL_HEAP_CHECKSUM_LEN>().ok_or(
             FormatError::UnexpectedEof {
                 expected: FRACTAL_HEAP_CHECKSUM_LEN,
@@ -254,7 +254,7 @@ impl DecodePrefix<'_> for FractalHeapHeader {
                     expected: prefix.frame.encoded_len(),
                     available: input.len(),
                 })?;
-        let header = Self::parse_framed(header_bytes, prefix)?;
+        let header = Self::parse_framed(header_bytes, &prefix)?;
         Ok(Parsed::from_prefix(header, header_bytes))
     }
 }

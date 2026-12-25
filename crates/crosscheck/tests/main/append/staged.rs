@@ -143,7 +143,7 @@ fn btree_v1_partial_tail_rejects_staged_append_and_keeps_file_bytes(
             builder.append(&vec![-1_i32; appended_len]);
         })
         .unwrap();
-    assert_btree_v1_partial_tail_unsupported(file.commit().unwrap_err());
+    assert_btree_v1_partial_tail_unsupported(&file.commit().unwrap_err());
     assert_eq!(dataset.read::<i32>().unwrap(), stored);
     drop(dataset);
     file.close().unwrap();
@@ -164,7 +164,7 @@ fn session_commits_overwrite_and_append_after_rejecting_btree_v1_partial_tail() 
             builder.append(&[-1_i32]);
         })
         .unwrap();
-    assert_btree_v1_partial_tail_unsupported(file.commit().unwrap_err());
+    assert_btree_v1_partial_tail_unsupported(&file.commit().unwrap_err());
 
     dataset.write(&[10_i32, 11, 12, 13, 14, 15]).unwrap();
     dataset
@@ -219,12 +219,12 @@ fn create_btree_v1_dataset(path: &Path, values: &[i32], deflate: Option<u8>) {
 }
 
 #[track_caller]
-fn assert_btree_v1_partial_tail_unsupported(error: Error) {
+fn assert_btree_v1_partial_tail_unsupported(error: &Error) {
     let Error::AppendUnsupported(reason) = error else {
         panic!("expected AppendUnsupported, got {error:?}");
     };
     assert_eq!(
-        reason,
+        *reason,
         "append to a partly filled last chunk requires a single-chunk, Fixed Array, or \
          Extensible Array index"
     );

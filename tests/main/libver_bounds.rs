@@ -391,7 +391,7 @@ fn swmr_writing_rejects_a_file_written_under_a_lower_bound_below_v110(#[case] lo
     write_resizable(&path, low);
     let original = std::fs::read(&path).unwrap();
     assertion::swmr_append_unsupported(
-        File::open_swmr_writer(&path).unwrap_err(),
+        &File::open_swmr_writer(&path).unwrap_err(),
         "SWMR writing requires a version 3 superblock, and this file's is older\n\
          HINT: write or repack the file in the HDF5 1.10 format",
     );
@@ -425,7 +425,7 @@ fn swmr_writing_rejects_an_upper_bound_below_v110() {
     write_resizable(&path, LibVer::V110);
     let original = std::fs::read(&path).unwrap();
     assertion::edit_unsupported(
-        File::open_swmr_writer_with_options(&path, access(LibVer::Earliest, LibVer::V18))
+        &File::open_swmr_writer_with_options(&path, access(LibVer::Earliest, LibVer::V18))
             .unwrap_err(),
         "the SWMR writer requires a version 3 superblock, which is the v1.10 format\n\
          HINT: allow the HDF5 1.10 format or newer",
@@ -447,7 +447,7 @@ fn a_page_buffer_is_rejected_on_a_file_written_under_a_lower_bound_below_v110() 
     )
     .unwrap_err();
     assertion::edit_unsupported(
-        error,
+        &error,
         "a page buffer requires a version 3 superblock, and this file's is older\n\
          HINT: write or repack the file in the HDF5 1.10 format, or turn off the page buffer",
     );

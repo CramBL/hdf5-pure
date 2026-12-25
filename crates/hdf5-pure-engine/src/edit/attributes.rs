@@ -160,7 +160,7 @@ impl WriteEngine {
         let Some(plan) = set.into_plan()? else {
             return Ok(());
         };
-        let info = self.place_dense_attrs(plan)?;
+        let info = self.place_dense_attrs(&plan)?;
         region.push_message(info, MessageFlags::NONE, 0)?;
         Ok(())
     }
@@ -182,7 +182,7 @@ impl WriteEngine {
     /// errors. Returns [`Error::Io`] if writing the heap, indexes, or allocation padding fails.
     pub(super) fn place_dense_attrs(
         &mut self,
-        plan: DenseAttrPlan,
+        plan: &DenseAttrPlan,
     ) -> Result<AttributeInfoMessage, Error> {
         if !self.space.is_paged() {
             let (_, info) = self.place_relocatable(

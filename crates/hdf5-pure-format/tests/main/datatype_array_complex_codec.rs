@@ -34,7 +34,7 @@ fn datatype_array_complex_codecs_preserve_array_properties(
         },
     )
     .unwrap();
-    assert_encoding(&bytes, expected, width);
+    assert_encoding(&bytes, &expected, width);
 }
 
 #[rstest]
@@ -66,7 +66,7 @@ fn datatype_array_complex_codecs_preserve_nested_versions(
         },
     )
     .unwrap();
-    assert_encoding(&bytes, expected, OffsetWidth::Eight);
+    assert_encoding(&bytes, &expected, OffsetWidth::Eight);
 }
 
 #[rstest]
@@ -544,11 +544,11 @@ fn assert_complex(parent: &[u8]) {
         },
     )
     .unwrap();
-    assert_encoding(&bytes, complex.clone(), OffsetWidth::Eight);
+    assert_encoding(&bytes, &complex, OffsetWidth::Eight);
     let array = datatype::array(5, [0; 3], 32, 1, &[2], &bytes);
     assert_encoding(
         &array,
-        DatatypeMessage::new(
+        &DatatypeMessage::new(
             DatatypeVersion::Five,
             DatatypeProperties::Array {
                 base_type: Box::new(complex),
@@ -560,12 +560,12 @@ fn assert_complex(parent: &[u8]) {
     );
 }
 
-fn assert_encoding(bytes: &[u8], expected: DatatypeMessage, width: OffsetWidth) {
+fn assert_encoding(bytes: &[u8], expected: &DatatypeMessage, width: OffsetWidth) {
     let mut input = bytes.to_vec();
     input.push(0xff);
     let (message, consumed) = DatatypeMessage::parse_prefix(&input).unwrap();
     assert_eq!(consumed, bytes.len());
-    assert_eq!(message, expected);
+    assert_eq!(message, *expected);
     assert_eq!(message.serialize(width).unwrap(), bytes);
 }
 

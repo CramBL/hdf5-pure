@@ -514,7 +514,7 @@ fn unsupported_descriptions_have_explicit_reasons_and_cannot_verify_evidence(
     #[case] changes: serde_json::Value,
     #[case] expected: UnsupportedReason,
 ) {
-    let fixture = fixture_description(changes);
+    let fixture = fixture_description(&changes);
     let FixtureCase::Unsupported { name, reason } = FixtureCase::try_from(fixture.clone()).unwrap()
     else {
         panic!("expected unsupported description")
@@ -547,7 +547,7 @@ fn malformed_descriptions_fail_before_verification(
     #[case] changes: serde_json::Value,
     #[case] expected: MalformedDescription,
 ) {
-    let fixture = fixture_description(changes);
+    let fixture = fixture_description(&changes);
     let name = fixture.name.clone();
     assert_eq!(
         verify_manifest(
@@ -590,7 +590,7 @@ fn unknown_description_values_are_malformed(
 #[case::nothing_verified(0)]
 #[case::one_verified(1)]
 fn verifier_failures_cannot_be_counted_as_verified_evidence(#[case] successful: usize) {
-    let fixture = fixture_description(serde_json::json!({}));
+    let fixture = fixture_description(&serde_json::json!({}));
     let mut calls = 0;
     let result = verify_manifest(
         Manifest {
@@ -636,7 +636,7 @@ fn reconstruction_error_retains_non_finite_differences<T: Copy + Into<f64>>(
     assert_eq!(maximum_error(&reference, &reconstructed), expected);
 }
 
-fn fixture_description(changes: serde_json::Value) -> Fixture {
+fn fixture_description(changes: &serde_json::Value) -> Fixture {
     let mut description = fixture_json();
     for (key, value) in changes.as_object().unwrap() {
         description[key] = value.clone();

@@ -188,7 +188,7 @@ fn discard_staged_edits(file: &File) {
 
 fn reject_commit(file: &File) {
     file.root().delete("missing").unwrap();
-    reader_test_util::assert_path_not_found(file.commit().unwrap_err(), "missing");
+    reader_test_util::assert_path_not_found(&file.commit().unwrap_err(), "missing");
 }
 
 fn created_attributes() -> BTreeMap<String, AttrValue> {

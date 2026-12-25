@@ -133,15 +133,15 @@ fn uncertain_manager_publication_excludes_teardown_writes(
     let issued = engine.disk_bytes().unwrap();
     disk_log::start();
     assert_uncertain(
-        engine
+        &engine
             .store()
             .allocate(&[83; 8192], AllocationClass::Raw)
             .err()
             .unwrap(),
     );
-    assert_uncertain(engine.commit().unwrap_err());
-    assert_uncertain(engine.finalize_persist().unwrap_err());
-    assert_uncertain(engine.force_sync().unwrap_err());
+    assert_uncertain(&engine.commit().unwrap_err());
+    assert_uncertain(&engine.finalize_persist().unwrap_err());
+    assert_uncertain(&engine.force_sync().unwrap_err());
     drop(engine);
     assert!(disk_log::take().is_empty());
     assert_eq!(fs::read(&path).unwrap(), issued);
@@ -196,7 +196,7 @@ fn uncertain_reference_io_discards_pending_writes(#[case] barrier: bool) {
     }
     let issued = engine.disk_bytes().unwrap();
     disk_log::start();
-    assert_uncertain(engine.force_sync().unwrap_err());
+    assert_uncertain(&engine.force_sync().unwrap_err());
     drop(engine);
     assert!(disk_log::take().is_empty());
     assert_eq!(fs::read(&path).unwrap(), issued);
@@ -223,7 +223,7 @@ fn assert_injected(error: Error) {
     assert_eq!(error.to_string(), "injected disk write failure");
 }
 
-fn assert_uncertain(error: Error) {
+fn assert_uncertain(error: &Error) {
     assert!(
         matches!(error, Error::AllocationPublicationUncertain),
         "{error:?}"

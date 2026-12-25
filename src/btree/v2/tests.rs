@@ -140,15 +140,15 @@ fn rec(id: u8) -> Vec<u8> {
     record
 }
 
-fn node_allocation(node: Vec<u8>) -> Vec<u8> {
+fn node_allocation(node: &[u8]) -> Vec<u8> {
     assert!(node.len() <= BTREE_V2_NODE_SIZE as usize);
     let mut allocation = vec![0u8; BTREE_V2_NODE_SIZE as usize];
-    allocation[..node.len()].copy_from_slice(&node);
+    allocation[..node.len()].copy_from_slice(node);
     allocation
 }
 
 fn put_leaf(file: &mut Image, tree_type: u8, records: &[Vec<u8>]) -> u64 {
-    file.append(&node_allocation(btree_v2::leaf(tree_type, records)))
+    file.append(&node_allocation(&btree_v2::leaf(tree_type, records)))
         .to_u64()
 }
 
@@ -172,7 +172,7 @@ fn put_internal(
             }),
         })
         .collect();
-    file.append(&node_allocation(btree_v2::internal(
+    file.append(&node_allocation(&btree_v2::internal(
         tree_type, records, &children, WIDTHS,
     )))
     .to_u64()

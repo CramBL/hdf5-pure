@@ -26,11 +26,11 @@ pub fn path_not_found(error: Error, path: &str) {
 ///
 /// Panics if `error` is another variant or its reason differs from `reason`.
 #[track_caller]
-pub fn edit_unsupported(error: Error, reason: &str) {
+pub fn edit_unsupported(error: &Error, reason: &str) {
     let Error::EditUnsupported(actual) = error else {
         panic!("expected EditUnsupported, got {error:?}");
     };
-    assert_eq!(actual, reason);
+    assert_eq!(*actual, reason);
 }
 
 /// Asserts [`Error::CreationDiscarded`] with the complete expected path.
@@ -48,11 +48,11 @@ pub fn creation_discarded(error: Error, path: &str) {
 ///
 /// Panics if `error` is another variant or its reason differs from `reason`.
 #[track_caller]
-pub fn append_in_place_unsupported(error: Error, reason: &str) {
+pub fn append_in_place_unsupported(error: &Error, reason: &str) {
     let Error::AppendInPlaceUnsupported(actual) = error else {
         panic!("expected AppendInPlaceUnsupported, got {error:?}");
     };
-    assert_eq!(actual, reason);
+    assert_eq!(*actual, reason);
 }
 
 /// Asserts [`Error::FileLocked`] with the complete contention diagnostic for `path`.
@@ -92,11 +92,11 @@ pub fn repack_unsupported(error: Error, reason: &str) {
 ///
 /// Panics if `error` is another variant or its reason differs from `reason`.
 #[track_caller]
-pub fn swmr_append_unsupported(error: Error, reason: &str) {
+pub fn swmr_append_unsupported(error: &Error, reason: &str) {
     let Error::SwmrAppendUnsupported(actual) = error else {
         panic!("expected SwmrAppendUnsupported, got {error:?}");
     };
-    assert_eq!(actual, reason);
+    assert_eq!(*actual, reason);
 }
 
 // H5F_open in H5Fint.c, HDF5 1.10.11, 1.12.3, 1.14.6 and 2.2.0, reports

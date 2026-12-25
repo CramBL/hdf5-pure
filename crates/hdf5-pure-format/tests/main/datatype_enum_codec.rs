@@ -45,7 +45,7 @@ fn datatype_enum_codecs_preserve_versions_and_integer_properties(
     ];
     let bytes = containers::enumeration(version.get(), [2, 0, 0], 4, &child, &members);
     let expected = checked(version, &child, &members).unwrap();
-    assert_encoding(&bytes, expected);
+    assert_encoding(&bytes, &expected);
 }
 
 #[test]
@@ -59,7 +59,7 @@ fn datatype_enum_codecs_preserve_wide_values() {
     let bytes = containers::enumeration(5, [1, 0, 0], 16, &child, &members);
     assert_encoding(
         &bytes,
-        checked(DatatypeVersion::Five, &child, &members).unwrap(),
+        &checked(DatatypeVersion::Five, &child, &members).unwrap(),
     );
 }
 
@@ -86,7 +86,7 @@ fn datatype_enum_codecs_preserve_member_counts(#[case] count: u16) {
     let bytes = containers::enumeration(3, [low, high, 0], 4, &child, &members);
     assert_encoding(
         &bytes,
-        checked(DatatypeVersion::Three, &child, &members).unwrap(),
+        &checked(DatatypeVersion::Three, &child, &members).unwrap(),
     );
 }
 
@@ -363,7 +363,7 @@ fn datatype_enum_codecs_preserve_name_bytes(#[case] version: DatatypeVersion) {
     let bytes = containers::enumeration(version.get(), [9, 0, 0], 4, &child, &members);
     let expected = checked(version, &child, &members).unwrap();
     assert_bounded_encoding(&expected, OffsetWidth::Eight, &bytes);
-    assert_encoding(&bytes, expected);
+    assert_encoding(&bytes, &expected);
     let semantic = read::Datatype::from_record(&bytes).unwrap().into_datatype();
     let canonical = containers::enumeration(3, [9, 0, 0], 4, &child, &members);
     assert_eq!(format::serialize_datatype(&semantic).unwrap(), canonical);
@@ -494,12 +494,12 @@ fn checked(
     )
 }
 
-fn assert_encoding(bytes: &[u8], expected: DatatypeMessage) {
+fn assert_encoding(bytes: &[u8], expected: &DatatypeMessage) {
     let mut input = bytes.to_vec();
     input.push(0xff);
     let (message, consumed) = DatatypeMessage::parse_prefix(&input).unwrap();
     assert_eq!(consumed, bytes.len());
-    assert_eq!(message, expected);
+    assert_eq!(message, *expected);
     let (decoded, bytes_read) = read::Datatype::parse_prefix(&input).unwrap();
     assert_eq!(
         (decoded.into_datatype(), bytes_read),

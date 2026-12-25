@@ -138,6 +138,10 @@ impl HeaderCollector<'_, '_> {
         Ok(())
     }
 
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "`follow` consumes the permit, so an admitted continuation is followed once"
+    )]
     fn follow<S: ReadAt<PhysicalAddress> + ?Sized>(
         &mut self,
         source: &S,

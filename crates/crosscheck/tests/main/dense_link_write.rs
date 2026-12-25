@@ -108,12 +108,12 @@ fn libhdf5_reads_planned_dense_links_and_creation_indexes(
         count,
         policy,
         superblock.offset_size(),
-        target,
+        &target,
         maximum_object,
     );
     let expected = storage.links().to_vec();
     let expected_counter = storage.info().max_creation_order();
-    let plan = DenseLinkPlan::new(storage, superblock.length_size()).unwrap();
+    let plan = DenseLinkPlan::new(&storage, superblock.length_size()).unwrap();
     let stored = RelativeAddress::new(bytes.len() as u64 - userblock);
     let info = if independently_placed {
         let mut cursor = bytes.len() as u64;
@@ -295,7 +295,7 @@ fn rebuilt_libhdf5_dense_links_preserve_metadata_and_creation_policy(
     assert!(info.fractal_heap_address().is_some());
     let links = dense_links(&bytes, &info, offsets, lengths);
     let storage = GroupLinkStorage::new(&info, links.clone()).unwrap();
-    let plan = DenseLinkPlan::new(storage, lengths).unwrap();
+    let plan = DenseLinkPlan::new(&storage, lengths).unwrap();
     let image = if independently_placed {
         let mut cursor = 0;
         let addresses: Vec<_> = plan
@@ -511,7 +511,7 @@ fn planned_storage(
     count: usize,
     policy: LinkCreationOrder,
     offsets: OffsetWidth,
-    target: OwnedLinkTarget,
+    target: &OwnedLinkTarget,
     maximum_object: bool,
 ) -> GroupLinkStorage {
     let tracked = policy != LinkCreationOrder::Untracked;

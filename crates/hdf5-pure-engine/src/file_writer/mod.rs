@@ -808,7 +808,7 @@ fn dense_links_plan(
         links,
     )
     .map_err(link_storage_error)?;
-    DenseLinkPlan::new(storage, widths.lengths)
+    DenseLinkPlan::new(&storage, widths.lengths)
         .map(Some)
         .map_err(dense_link_error)
 }

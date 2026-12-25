@@ -49,7 +49,7 @@ fn incomplete_datatype_headers_precede_version_and_class_errors(
     let header = datatype::header(class, version, [0; 3], 4);
     assert_decode_error(
         &header[..available],
-        FormatError::UnexpectedEof {
+        &FormatError::UnexpectedEof {
             expected: header.len(),
             available,
         },
@@ -63,7 +63,7 @@ fn datatype_header_checks_version_before_unknown_class(
     #[case] version: u8,
     #[case] error: FormatError,
 ) {
-    assert_decode_error(&datatype::header(Class(13), version, [0; 3], 4), error);
+    assert_decode_error(&datatype::header(Class(13), version, [0; 3], 4), &error);
 }
 
 #[rstest]
@@ -72,7 +72,7 @@ fn datatype_header_checks_version_before_unknown_class(
 #[case::fifteen(15)]
 fn complete_complex_headers_reject_unsupported_message_versions(#[case] version: u8) {
     let bytes = datatype::header(Class::COMPLEX, version, [0; 3], 16);
-    assert_decode_error(&bytes, FormatError::InvalidDatatypeMessageVersion(version));
+    assert_decode_error(&bytes, &FormatError::InvalidDatatypeMessageVersion(version));
 }
 
 #[rstest]
@@ -87,7 +87,7 @@ fn incomplete_complex_parent_headers_precede_version_and_class_errors(
     let bytes = Context::Complex.bytes(&parent[..available]);
     assert_decode_error(
         &bytes,
-        FormatError::UnexpectedEof {
+        &FormatError::UnexpectedEof {
             expected: bytes.len() - available + parent.len(),
             available: bytes.len(),
         },
@@ -105,13 +105,13 @@ fn complex_parent_header_checks_class_before_version(
 ) {
     assert_decode_error(
         &Context::Complex.bytes(&datatype::header(class, version, [0; 3], 8)),
-        error,
+        &error,
     );
 }
 
-fn assert_decode_error(bytes: &[u8], expected: FormatError) {
-    assert_eq!(read::Datatype::parse_prefix(bytes).unwrap_err(), expected);
-    assert_eq!(DatatypeMessage::parse(bytes).unwrap_err(), expected);
+fn assert_decode_error(bytes: &[u8], expected: &FormatError) {
+    assert_eq!(read::Datatype::parse_prefix(bytes).unwrap_err(), *expected);
+    assert_eq!(DatatypeMessage::parse(bytes).unwrap_err(), *expected);
 }
 
 #[rstest]
@@ -799,7 +799,7 @@ fn incomplete_enumeration_values_report_the_full_value_list_extent() {
     bytes.truncate(expected - 6);
     assert_decode_error(
         &bytes,
-        FormatError::UnexpectedEof {
+        &FormatError::UnexpectedEof {
             expected,
             available: bytes.len(),
         },
@@ -814,7 +814,7 @@ fn incomplete_array_dimensions_report_the_full_dimension_list_extent() {
     bytes.truncate(expected - 5);
     assert_decode_error(
         &bytes,
-        FormatError::UnexpectedEof {
+        &FormatError::UnexpectedEof {
             expected,
             available: bytes.len(),
         },
@@ -864,7 +864,7 @@ fn datatype_parsers_report_member_eof_from_the_compound_start() {
     bytes.truncate(expected - 1);
     assert_decode_error(
         &bytes,
-        FormatError::UnexpectedEof {
+        &FormatError::UnexpectedEof {
             expected,
             available: bytes.len(),
         },
@@ -891,7 +891,7 @@ fn datatype_parsers_report_nested_eof_from_the_supplied_subslice(
     enclosing.extend_from_slice(&[0x5a; 3]);
     assert_decode_error(
         &enclosing[start..start + body.len()],
-        FormatError::UnexpectedEof {
+        &FormatError::UnexpectedEof {
             expected: body.len() + 1,
             available: body.len(),
         },

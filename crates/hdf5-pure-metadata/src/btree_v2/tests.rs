@@ -712,16 +712,16 @@ fn rec(id: u8) -> Vec<u8> {
 }
 
 /// Pads one encoded node to its full allocation size.
-fn node_allocation(node: Vec<u8>) -> Vec<u8> {
+fn node_allocation(node: &[u8]) -> Vec<u8> {
     assert!(node.len() <= BTREE_V2_NODE_SIZE as usize);
     let mut allocation = vec![0u8; BTREE_V2_NODE_SIZE as usize];
-    allocation[..node.len()].copy_from_slice(&node);
+    allocation[..node.len()].copy_from_slice(node);
     allocation
 }
 
 /// Appends one full leaf-node allocation and returns its address.
 fn put_leaf(file: &mut Image, tree_type: u8, records: &[Vec<u8>]) -> u64 {
-    file.append(&node_allocation(btree_v2::leaf(tree_type, records)))
+    file.append(&node_allocation(&btree_v2::leaf(tree_type, records)))
         .to_u64()
 }
 
@@ -750,7 +750,7 @@ fn put_internal(
             }),
         })
         .collect();
-    file.append(&node_allocation(btree_v2::internal(
+    file.append(&node_allocation(&btree_v2::internal(
         tree_type, records, &children, WIDTHS,
     )))
     .to_u64()
@@ -1260,11 +1260,11 @@ fn storage_walk_rejects_overlapping_node_allocations() {
     let second = 320u64;
     image.place(
         first.to_usize().unwrap(),
-        &node_allocation(btree_v2::leaf(5, &[rec(0)])),
+        &node_allocation(&btree_v2::leaf(5, &[rec(0)])),
     );
     image.place(
         second.to_usize().unwrap(),
-        &node_allocation(btree_v2::leaf(5, &[rec(2)])),
+        &node_allocation(&btree_v2::leaf(5, &[rec(2)])),
     );
     let root = put_internal(
         &mut image,
@@ -1405,7 +1405,7 @@ fn tree_with_one_invalid_child(child_address: u64) -> (Vec<u8>, u64) {
     let mut image = Image::new();
     image.place(0, &[0u8; 64]);
     let leaf = image
-        .append(&node_allocation(btree_v2::leaf(5, &[rec(0)])))
+        .append(&node_allocation(&btree_v2::leaf(5, &[rec(0)])))
         .to_u64();
     let root = put_internal(
         &mut image,

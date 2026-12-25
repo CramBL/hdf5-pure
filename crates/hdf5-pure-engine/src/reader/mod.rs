@@ -5871,7 +5871,7 @@ impl Dataset {
         // Decided under the session lock, since `build` can commit the creation.
         self.with_session_mut(|session, path| {
             if creation.is_some_and(|id| session.creation_state(id) == CreationState::Staged) {
-                session.stage_dataset_append_pending(path, builder)
+                session.stage_dataset_append_pending(path, &builder)
             } else {
                 session.stage_dataset_append(path, builder)
             }

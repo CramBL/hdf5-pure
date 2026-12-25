@@ -374,13 +374,13 @@ fn overwrite_ignores_one_byte_order_and_requires_matching_layout(
     false
 )]
 #[case::enum_base(
-    single_member_enumeration_type(big_endian_u8_type(), 1),
-    single_member_enumeration_type(Datatype::u8(), 1),
+    single_member_enumeration_type(&big_endian_u8_type(), 1),
+    single_member_enumeration_type(&Datatype::u8(), 1),
     true
 )]
 #[case::enum_value(
-    single_member_enumeration_type(big_endian_u8_type(), 1),
-    single_member_enumeration_type(Datatype::u8(), 2),
+    single_member_enumeration_type(&big_endian_u8_type(), 1),
+    single_member_enumeration_type(&Datatype::u8(), 2),
     false
 )]
 #[case::vlen_string(
@@ -965,11 +965,11 @@ fn single_member_compound_type(base: Datatype, size: u32, name: &str, offset: u6
     )
 }
 
-fn single_member_enumeration_type(base: Datatype, value: u8) -> Datatype {
+fn single_member_enumeration_type(base: &Datatype, value: u8) -> Datatype {
     let Datatype::FixedPoint(base) = base else {
         panic!("expected fixed-point base, got {base:?}");
     };
-    hdf5_pure_core::EnumTypeBuilder::new(base)
+    hdf5_pure_core::EnumTypeBuilder::new(*base)
         .u8_value("x", value)
         .build()
         .unwrap()

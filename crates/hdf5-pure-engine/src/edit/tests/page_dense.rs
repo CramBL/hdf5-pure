@@ -45,7 +45,7 @@ fn dense_attribute_blocks_reuse_only_their_page_class(#[case] lengths: &[usize])
     let expected_bytes = plan.block_lengths().sum::<u64>();
     let before = engine.space.reusable_bytes().unwrap();
     let end = engine.image.len();
-    let info = engine.place_dense_attrs(plan).unwrap();
+    let info = engine.place_dense_attrs(&plan).unwrap();
     assert_eq!(engine.image.len(), end);
     assert_eq!(
         engine.space.reusable_bytes().unwrap(),
@@ -135,7 +135,7 @@ fn failed_dense_block_emission_keeps_all_reservations_unavailable() {
     let before = engine.space.reusable_bytes().unwrap();
     let length = engine.image.len();
     disk_log::fail_write_after(1, 7);
-    let error = engine.place_dense_attrs(plan).unwrap_err();
+    let error = engine.place_dense_attrs(&plan).unwrap_err();
     disk_log::clear_failures();
     let Error::Io(error) = error else {
         panic!("expected I/O error, got {error:?}")

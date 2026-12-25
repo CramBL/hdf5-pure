@@ -60,7 +60,7 @@ impl<'de> Deserializer<'de> for MatValueDeserializer {
             | MatValue::String(_)
             | MatValue::Struct(_)
             | MatValue::StructArray { .. }
-            | MatValue::Vec1D(_)) => mismatch("bool", other),
+            | MatValue::Vec1D(_)) => mismatch("bool", &other),
         }
     }
 
@@ -151,7 +151,7 @@ impl<'de> Deserializer<'de> for MatValueDeserializer {
             | MatValue::Scalar(_)
             | MatValue::Struct(_)
             | MatValue::StructArray { .. }
-            | MatValue::Vec1D(_)) => mismatch("char", other),
+            | MatValue::Vec1D(_)) => mismatch("char", &other),
         }
     }
 
@@ -172,7 +172,7 @@ impl<'de> Deserializer<'de> for MatValueDeserializer {
             | MatValue::Scalar(_)
             | MatValue::Struct(_)
             | MatValue::StructArray { .. }
-            | MatValue::Vec1D(_)) => mismatch("string", other),
+            | MatValue::Vec1D(_)) => mismatch("string", &other),
         }
     }
 
@@ -194,7 +194,7 @@ impl<'de> Deserializer<'de> for MatValueDeserializer {
             | MatValue::String(_)
             | MatValue::Struct(_)
             | MatValue::StructArray { .. }
-            | MatValue::Vec1D(_)) => mismatch("bytes", other),
+            | MatValue::Vec1D(_)) => mismatch("bytes", &other),
         }
     }
 
@@ -228,7 +228,7 @@ impl<'de> Deserializer<'de> for MatValueDeserializer {
             | MatValue::String(_)
             | MatValue::Struct(_)
             | MatValue::StructArray { .. }
-            | MatValue::Vec1D(_)) => mismatch("unit", other),
+            | MatValue::Vec1D(_)) => mismatch("unit", &other),
         }
     }
 
@@ -276,7 +276,7 @@ impl<'de> Deserializer<'de> for MatValueDeserializer {
                 visitor.visit_seq(ComplexPairsSeq::new(ComplexVec::from_single(n)))
             }
             other @ (MatValue::Opaque { .. } | MatValue::String(_) | MatValue::Struct(_)) => {
-                mismatch("sequence", other)
+                mismatch("sequence", &other)
             }
         }
     }
@@ -313,7 +313,7 @@ impl<'de> Deserializer<'de> for MatValueDeserializer {
             | MatValue::Scalar(_)
             | MatValue::String(_)
             | MatValue::StructArray { .. }
-            | MatValue::Vec1D(_)) => mismatch("map/struct", other),
+            | MatValue::Vec1D(_)) => mismatch("map/struct", &other),
         }
     }
 
@@ -384,7 +384,7 @@ impl<'de> Deserializer<'de> for MatValueDeserializer {
                     | MatValue::Opaque { .. }
                     | MatValue::String(_)
                     | MatValue::Struct(_)
-                    | MatValue::StructArray { .. }) => mismatch("matrix", other),
+                    | MatValue::StructArray { .. }) => mismatch("matrix", &other),
                 }
             }
             MATCOLUMN_SENTINEL => {
@@ -408,7 +408,7 @@ impl<'de> Deserializer<'de> for MatValueDeserializer {
                 | MatValue::Scalar(_)
                 | MatValue::String(_)
                 | MatValue::StructArray { .. }
-                | MatValue::Vec1D(_)) => mismatch("table", other),
+                | MatValue::Vec1D(_)) => mismatch("table", &other),
             },
             _ => self.deserialize_map(visitor),
         }
@@ -455,7 +455,7 @@ impl<'de> Deserializer<'de> for MatValueDeserializer {
             | MatValue::Opaque { .. }
             | MatValue::Struct(_)
             | MatValue::StructArray { .. }
-            | MatValue::Vec1D(_)) => mismatch("identifier", other),
+            | MatValue::Vec1D(_)) => mismatch("identifier", &other),
         }
     }
 
@@ -521,8 +521,8 @@ fn strip_table_meta(
     fields
 }
 
-fn mismatch<T>(expected: &'static str, got: MatValue) -> Result<T, MatError> {
-    Err(unexpected_kind(&expected, &got))
+fn mismatch<T>(expected: &'static str, got: &MatValue) -> Result<T, MatError> {
+    Err(unexpected_kind(&expected, got))
 }
 
 fn unexpected_kind(expected: &dyn fmt::Display, got: &MatValue) -> MatError {
@@ -602,7 +602,7 @@ fn to_f64(v: MatValue, expected: &'static str) -> Result<f64, MatError> {
         | MatValue::String(_)
         | MatValue::Struct(_)
         | MatValue::StructArray { .. }
-        | MatValue::Vec1D(_)) => mismatch(expected, other),
+        | MatValue::Vec1D(_)) => mismatch(expected, &other),
     }
 }
 
@@ -1008,11 +1008,11 @@ impl<'de> MapAccess<'de> for ComplexStructMap {
         let component = match self.state {
             ComplexState::NeedRealValue => {
                 self.state = ComplexState::NeedImagKey;
-                self.re.clone()
+                self.re
             }
             ComplexState::NeedImagValue => {
                 self.state = ComplexState::Done;
-                self.im.clone()
+                self.im
             }
             ComplexState::NeedRealKey | ComplexState::NeedImagKey | ComplexState::Done => {
                 return Err(MatError::Custom(String::from(

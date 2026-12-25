@@ -48,7 +48,7 @@ impl EnduranceReport {
                 Value::text("strategy"),
                 Value::text(format!("{strategy:?}")),
             ],
-            [Value::text("persistence"), Value::text(persist)],
+            [Value::text("persistence"), Value::text(persist.to_string())],
             [Value::text("threshold (bytes)"), Value::Number(threshold)],
         ];
         if let Some(page_size) = page_size {

@@ -324,7 +324,7 @@ fn generic_and_raw_append() {
 /// Panics if `r` is successful, contains another error variant, or contains a reason
 /// that differs from `expected`.
 fn assert_unsupported(r: Result<(), Error>, expected: &str) {
-    test_util_hdf5::assertion::append_in_place_unsupported(r.unwrap_err(), expected);
+    test_util_hdf5::assertion::append_in_place_unsupported(&r.unwrap_err(), expected);
 }
 
 #[test]

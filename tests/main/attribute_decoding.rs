@@ -53,7 +53,7 @@ fn attrs_preserves_heap_errors_with_attribute_context(
     let image = attribute_values::damaged_file(damage);
     let expected = heap_error(damage, image.len());
     let file = backend.open_image(image).unwrap();
-    assert_decode_error(attrs(&file, dataset).unwrap_err(), &expected);
+    assert_decode_error(&attrs(&file, dataset).unwrap_err(), &expected);
     file.close().unwrap();
 }
 
@@ -105,7 +105,7 @@ fn attrs_preserves_numeric_decoding_errors(
         .open_image(attribute_values::file(Value::VaxFloat))
         .unwrap();
     assert_decode_error(
-        attrs(&file, dataset).unwrap_err(),
+        &attrs(&file, dataset).unwrap_err(),
         &FormatError::UnsupportedVaxByteOrder,
     );
     file.close().unwrap();
@@ -127,7 +127,7 @@ fn attrs_propagates_failures_and_values_from_edit_sessions(
     let file = File::open_rw(&path).unwrap();
     if damaged {
         assert_decode_error(
-            attrs(&file, dataset).unwrap_err(),
+            &attrs(&file, dataset).unwrap_err(),
             &heap_error(Damage::PayloadExtent, 0),
         );
     } else {
@@ -152,7 +152,7 @@ fn attrs_preserves_source_failures(#[case] fail_at: u64, #[values(false, true)] 
     })
     .unwrap();
     assert_decode_error(
-        attrs(&file, dataset).unwrap_err(),
+        &attrs(&file, dataset).unwrap_err(),
         &FormatError::Source(format!("backend read failed at {fail_at}")),
     );
     file.close().unwrap();
@@ -477,7 +477,7 @@ fn unsupported_float_attributes_are_omitted_by_attrs_and_inspectable_via_attr(
             .unwrap();
         assert_eq!(attr.dataspace(), &Dataspace::scalar());
         assert_eq!(attr.datatype(), expected_datatype);
-        assert_unsupported_datatype_error(attr.value().unwrap_err(), name, expected_datatype);
+        assert_unsupported_datatype_error(&attr.value().unwrap_err(), name, expected_datatype);
     }
     let ok_attr = open_root_or_dataset_attr(&file, dataset, "ok")
         .unwrap()
@@ -520,7 +520,7 @@ fn attr_isolates_healthy_siblings_from_corrupt_vax_and_opaque_attributes(
         &Datatype::FloatingPoint(FloatingPointType::ieee754_binary64(DatatypeByteOrder::Vax))
     );
     assert_decode_error(
-        vax_attr.value().unwrap_err(),
+        &vax_attr.value().unwrap_err(),
         &FormatError::UnsupportedVaxByteOrder,
     );
     vax_file.close().unwrap();
@@ -549,7 +549,7 @@ fn attr_isolates_healthy_siblings_from_corrupt_vax_and_opaque_attributes(
             .unwrap()
             .unwrap();
     assert_decode_error(
-        damaged_attr.value().unwrap_err(),
+        &damaged_attr.value().unwrap_err(),
         &heap_error(Damage::PayloadExtent, 0),
     );
     drop(damaged_attr);
@@ -567,7 +567,7 @@ fn attr_isolates_healthy_siblings_from_corrupt_vax_and_opaque_attributes(
     assert_eq!(opaque_attr.dataspace(), &Dataspace::scalar());
     assert_eq!(opaque_attr.datatype(), &expected_opaque);
     assert_unsupported_datatype_error(
-        opaque_attr.value().unwrap_err(),
+        &opaque_attr.value().unwrap_err(),
         attribute_values::ATTRIBUTE_NAME,
         &expected_opaque,
     );
@@ -762,7 +762,7 @@ fn image_with_raw_attributes(raw_attrs: &[Vec<u8>]) -> Vec<u8> {
 }
 
 fn assert_unsupported_datatype_error(
-    error: Error,
+    error: &Error,
     expected_name: &str,
     expected_datatype: &Datatype,
 ) {
@@ -853,7 +853,7 @@ fn heap_error(damage: Damage, image_len: usize) -> FormatError {
     }
 }
 
-fn assert_decode_error(error: Error, expected: &FormatError) {
+fn assert_decode_error(error: &Error, expected: &FormatError) {
     let Error::AttributeDecode { name, source } = &error else {
         panic!("expected AttributeDecode, got {error:?}");
     };

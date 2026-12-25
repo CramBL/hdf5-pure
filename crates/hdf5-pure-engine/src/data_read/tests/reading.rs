@@ -105,7 +105,7 @@ fn read_u8_data() {
     assert_eq!(result, vec![10, 20, 30, 40, 50]);
 }
 
-fn make_enum_type(base: Datatype, members: &[(&str, i64)]) -> Datatype {
+fn make_enum_type(base: &Datatype, members: &[(&str, i64)]) -> Datatype {
     let Datatype::FixedPoint(base) = base else {
         panic!("expected fixed-point base, got {base:?}");
     };
@@ -119,12 +119,12 @@ fn make_enum_type(base: Datatype, members: &[(&str, i64)]) -> Datatype {
             )
         })
         .collect();
-    Datatype::Enumeration(EnumerationType::new(base, members).unwrap())
+    Datatype::Enumeration(EnumerationType::new(*base, members).unwrap())
 }
 
 #[test]
 fn read_enum_decodes_through_base_type() {
-    let dt = make_enum_type(make_i32_le_type(), &[("A", 0), ("B", 1), ("C", 2)]);
+    let dt = make_enum_type(&make_i32_le_type(), &[("A", 0), ("B", 1), ("C", 2)]);
     let mut raw = Vec::new();
     for v in [0i32, 2, 1, 0] {
         raw.extend_from_slice(&v.to_le_bytes());
@@ -133,7 +133,7 @@ fn read_enum_decodes_through_base_type() {
     assert_eq!(data_read::read_as_i64(&raw, &dt).unwrap(), vec![0, 2, 1, 0]);
 
     // A u8-based enum decodes unsigned through its u8 base.
-    let dt8 = make_enum_type(make_u8_type(), &[("OFF", 0), ("ON", 1)]);
+    let dt8 = make_enum_type(&make_u8_type(), &[("OFF", 0), ("ON", 1)]);
     let raw8 = vec![0u8, 1, 1, 0];
     assert_eq!(
         data_read::read_as_u64(&raw8, &dt8).unwrap(),

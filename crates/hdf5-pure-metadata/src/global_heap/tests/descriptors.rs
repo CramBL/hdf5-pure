@@ -261,7 +261,7 @@ fn payload_resolution_returns_requested_objects(
         &descriptors_for(requests),
         lengths,
         BaseAddress::ZERO,
-        Ok(expected.iter().copied().map(payload).collect()),
+        &Ok(expected.iter().copied().map(payload).collect()),
     );
 }
 
@@ -281,7 +281,7 @@ fn payload_resolution_returns_an_object_before_an_implied_free_tail(
         &descriptors_for(&[(1, 4056)]),
         lengths,
         BaseAddress::ZERO,
-        Ok(vec![payload(&object)]),
+        &Ok(vec![payload(&object)]),
     );
 }
 
@@ -302,7 +302,7 @@ fn payload_resolution_finds_objects_among_many(
         &descriptors_for(&requests),
         lengths,
         BaseAddress::ZERO,
-        Ok(requested
+        &Ok(requested
             .iter()
             .map(|index| payload(&index.to_le_bytes()))
             .collect()),
@@ -319,7 +319,7 @@ fn payload_resolution_returns_an_object_larger_than_a_two_byte_length(
         &descriptors_for(&[(1, 70_000)]),
         lengths,
         BaseAddress::ZERO,
-        Ok(vec![payload(&large)]),
+        &Ok(vec![payload(&large)]),
     );
 }
 
@@ -386,7 +386,7 @@ fn payload_resolution_rejects_malformed_collections_and_absent_objects(
         &descriptors_for(&[(index, 1)]),
         lengths,
         BaseAddress::ZERO,
-        Err(expected),
+        &Err(expected),
     );
 }
 
@@ -399,7 +399,7 @@ fn payload_resolution_reports_unexpected_eof_for_truncated_collection() {
         &descriptors_for(&[(1, 5)]),
         8,
         BaseAddress::ZERO,
-        Err(FormatError::UnexpectedSourceEof {
+        &Err(FormatError::UnexpectedSourceEof {
             expected: 4608,
             available: 4600,
         }),
@@ -426,7 +426,7 @@ fn payload_resolution_relocates_collection_by_base_address(
         &descriptors,
         8,
         BaseAddress::new(USERBLOCK as u64),
-        expected,
+        &expected,
     );
 }
 
@@ -541,10 +541,10 @@ fn assert_every_reader_returns(
     descriptors: &[VariableLengthDescriptor],
     lengths: usize,
     base: BaseAddress,
-    expected: Result<Vec<GlobalHeapPayload>, FormatError>,
+    expected: &Result<Vec<GlobalHeapPayload>, FormatError>,
 ) {
     let format = image_format(length_width(lengths), base);
-    assert_eq!(collect_payloads(&file, format, descriptors, 1), expected);
+    assert_eq!(collect_payloads(&file, format, descriptors, 1), *expected);
 }
 
 fn collection_file(
@@ -582,6 +582,7 @@ enum IndexFailure {
     Wide(&'static str),
 }
 
+#[derive(Clone, Copy)]
 enum Patch {
     Length { at: usize, value: u64 },
     None,

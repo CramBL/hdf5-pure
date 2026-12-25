@@ -23,7 +23,7 @@ use crate::primitive_bytes::PrimitiveBytes;
 pub(crate) fn decode_fixed_width_into<const W: usize, S, T, C>(
     src: &[u8],
     order: FixedWidthByteOrder,
-    conversion: C,
+    conversion: &C,
     dst: &mut Vec<T>,
 ) -> Result<(), FormatError>
 where
@@ -564,7 +564,7 @@ mod tests {
                 super::decode_fixed_width_into::<{ mem::size_of::<$ty>() }, $ty, $ty, _>(
                     &raw,
                     order,
-                    NoOpConversion,
+                    &NoOpConversion,
                     &mut dst,
                 )
                 .unwrap();
@@ -644,7 +644,7 @@ mod tests {
         let initial = T::from_le_slice(&[0; W]);
         let mut dst = vec![initial];
         let error =
-            super::decode_fixed_width_into::<W, T, T, _>(&raw, order, NoOpConversion, &mut dst)
+            super::decode_fixed_width_into::<W, T, T, _>(&raw, order, &NoOpConversion, &mut dst)
                 .unwrap_err();
         assert_eq!(
             error,
@@ -678,7 +678,7 @@ mod tests {
             } else {
                 FixedWidthByteOrder::BigEndian
             },
-            DifferentTypes,
+            &DifferentTypes,
             &mut dst,
         )
         .unwrap();

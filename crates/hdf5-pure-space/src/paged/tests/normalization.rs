@@ -124,10 +124,10 @@ proptest! {
             &mut reference,
             threshold,
             eoa,
-            freed
+            &freed
                 .into_iter()
                 .chain(old_blocks.into_iter().map(|extent| (extent, META)))
-                .collect(),
+                .collect::<Vec<_>>(),
         );
         normalize_reference(
             &mut reference.meta,
@@ -351,7 +351,7 @@ pub(super) fn release_reference(
     post: &mut PagedPostFree,
     threshold: u64,
     eoa: RelativeAddress,
-    extents: Vec<(Extent, FreeClass)>,
+    extents: &[(Extent, FreeClass)],
 ) -> RelativeAddress {
     let mut dropped = release_each_reference(post, threshold, extents.iter().copied());
     let page_size = post.page_size.get();

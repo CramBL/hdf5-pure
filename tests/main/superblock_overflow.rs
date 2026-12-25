@@ -20,12 +20,12 @@ fn overflowing_root_address_file() -> Vec<u8> {
     image
 }
 
-fn assert_root_address_overflow(err: Error) {
+fn assert_root_address_overflow(err: &Error) {
     let Error::Format(FormatError::OffsetOverflow { offset, length }) = err else {
         panic!("expected root-group address overflow, got {err:?}");
     };
-    assert_eq!(offset, u64::MAX);
-    assert_eq!(length, 512);
+    assert_eq!(*offset, u64::MAX);
+    assert_eq!(*length, 512);
 }
 
 #[rstest]
@@ -37,9 +37,9 @@ fn root_address_overflow_is_reported_when_navigation_resolves_it(#[case] backend
     let file = backend.open_image(overflowing_root_address_file()).unwrap();
     assert_eq!(file.superblock().base_address().get(), 512);
     assert_eq!(file.superblock().root_group_address().get(), u64::MAX);
-    assert_root_address_overflow(file.group("/").unwrap_err());
-    assert_root_address_overflow(file.root().groups().unwrap_err());
-    assert_root_address_overflow(file.dataset("child").unwrap_err());
+    assert_root_address_overflow(&file.group("/").unwrap_err());
+    assert_root_address_overflow(&file.root().groups().unwrap_err());
+    assert_root_address_overflow(&file.dataset("child").unwrap_err());
 }
 
 #[rstest]

@@ -422,7 +422,7 @@ fn a_cross_file_copy_refuses_a_committed_attribute() {
         .copy_from(&source, "data", "data")
         .expect_err("a committed attribute must not cross files");
     assertion::edit_unsupported(
-        err,
+        &err,
         "an attribute with a committed (shared) datatype cannot be copied to another file yet",
     );
 }
@@ -449,7 +449,7 @@ fn an_in_place_append_refuses_a_committed_element_type() {
         .append(&[40i32])
         .expect_err("an append must not size its elements from a reference");
     assertion::append_in_place_unsupported(
-        err,
+        &err,
         "dataset has a committed (shared) datatype, dataspace, or filter pipeline",
     );
 }
@@ -1165,7 +1165,7 @@ fn an_in_place_edit_refuses_a_committed_datatype(#[case] attribute: bool) {
         })
         .unwrap_err();
     assertion::edit_unsupported(
-        error,
+        &error,
         "a dataset or attribute naming a committed (shared) datatype cannot be added in place\nHINT: write a new file instead",
     );
     file.close().unwrap();

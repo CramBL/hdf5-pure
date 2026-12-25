@@ -74,7 +74,7 @@ impl FreeSpaceOracleCheckpoint {
             ["measurement", "value"],
             [[
                 Value::text("exact section map equal"),
-                Value::text(rust.sections() == c.sections()),
+                Value::text((rust.sections() == c.sections()).to_string()),
             ]],
         );
         format!("{}\n\n", report.finish())
@@ -155,7 +155,7 @@ impl PropertyValues {
         } = *self;
         [
             Value::text(strategy),
-            Value::text(persist),
+            Value::text(persist.to_string()),
             Value::Number(threshold),
             page_size.map_or_else(|| Value::text("not stored"), Value::Number),
             Value::Number(base),

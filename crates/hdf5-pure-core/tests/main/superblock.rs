@@ -112,13 +112,13 @@ fn superblock_version_and_status_flag_hash_consistently_with_equality() {
         SuperblockVersion::Two,
         SuperblockVersion::Three,
     ] {
-        assert_hash_matches_eq(version, version);
+        assert_hash_matches_eq(&version, &version);
     }
     for flag in [
         SuperblockStatusFlag::WriteAccess,
         SuperblockStatusFlag::SwmrWriteAccess,
     ] {
-        assert_hash_matches_eq(flag, flag);
+        assert_hash_matches_eq(&flag, &flag);
     }
 }
 
@@ -212,7 +212,7 @@ fn sample_superblock(status: SuperblockStatus) -> Superblock {
     .build()
 }
 
-fn assert_hash_matches_eq<T: Eq + Hash>(left: T, right: T) {
+fn assert_hash_matches_eq<T: Eq + Hash>(left: &T, right: &T) {
     assert!(left == right);
     assert_eq!(hash_of(&left), hash_of(&right));
 }

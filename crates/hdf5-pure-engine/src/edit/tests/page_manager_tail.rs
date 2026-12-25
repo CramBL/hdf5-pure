@@ -1127,6 +1127,7 @@ fn fragmented_page_file_with_page(path: &Path, scale: FragmentedSections, page: 
         .unwrap();
 }
 
+#[derive(Clone, Copy)]
 enum FragmentedSections {
     Continued,
     Large,

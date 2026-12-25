@@ -190,9 +190,9 @@ fn fragmented_replacements_preserve_uncertain_ownership(
         }
         let issued = engine.image.disk_bytes().unwrap();
         disk_log::start();
-        assert_uncertain(engine.commit().unwrap_err());
-        assert_uncertain(engine.force_sync().unwrap_err());
-        assert_uncertain(engine.finalize_persist().unwrap_err());
+        assert_uncertain(&engine.commit().unwrap_err());
+        assert_uncertain(&engine.force_sync().unwrap_err());
+        assert_uncertain(&engine.finalize_persist().unwrap_err());
         drop(engine);
         assert_eq!(disk_log::finish(), Recording::default());
         assert_eq!(fs::read(&path).unwrap(), issued);
@@ -263,7 +263,7 @@ impl Fault {
     }
 }
 
-fn assert_uncertain(error: Error) {
+fn assert_uncertain(error: &Error) {
     assert!(
         matches!(error, Error::AllocationPublicationUncertain),
         "{error:?}"

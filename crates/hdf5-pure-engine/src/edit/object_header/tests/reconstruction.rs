@@ -429,7 +429,7 @@ fn opening_non_persistent_extension_retains_chunks_past_editor_limit() {
         WireType::FILE_SPACE_INFO,
         &info_bytes::non_persistent_version_1(Widths::EIGHT, info_bytes::PAGE, 9, 4_096),
     );
-    let fixture = OpeningFixture::new(NonZeroUsize::new(257).unwrap(), Some(message));
+    let fixture = OpeningFixture::new(NonZeroUsize::new(257).unwrap(), Some(&message));
     let source = BytesSource::new(&fixture.bytes);
     let facts = OpeningExtension::read(&source, &fixture.context).unwrap();
     assert!(!facts.info.unwrap().1.persist());
@@ -459,7 +459,7 @@ fn opening_without_retirement_facts_skips_owned_range_storage(
             &info_bytes::non_persistent_version_1(Widths::EIGHT, info_bytes::PAGE, 9, 4_096),
         )),
     };
-    let fixture = OpeningFixture::new(NonZeroUsize::new(chunks).unwrap(), message);
+    let fixture = OpeningFixture::new(NonZeroUsize::new(chunks).unwrap(), message.as_ref());
     let source = CountedSource::new(&fixture.bytes);
     let context = &fixture.context;
     let (facts, measured) = allocation::measure(&format!("opening_skip_{case:?}_{chunks}"), || {
@@ -524,7 +524,7 @@ fn a_late_persisting_message_keeps_all_preceding_allocation_ranges(#[case] chunk
             &[u64::MAX; info_bytes::VERSION_0_MANAGERS],
         ),
     );
-    let fixture = OpeningFixture::new(NonZeroUsize::new(chunks).unwrap(), Some(message));
+    let fixture = OpeningFixture::new(NonZeroUsize::new(chunks).unwrap(), Some(&message));
     let source = CountedSource::new(&fixture.bytes);
     let facts = OpeningExtension::read(&source, &fixture.context).unwrap();
     let (address, info) = facts.info.unwrap();
@@ -542,12 +542,12 @@ struct OpeningFixture {
 }
 
 impl OpeningFixture {
-    fn new(chunks: NonZeroUsize, message: Option<Message>) -> Self {
+    fn new(chunks: NonZeroUsize, message: Option<&Message>) -> Self {
         let chunks = chunks.get();
         let flags = HeaderFlags::CHUNK_SIZE_WIDTH;
         let mut header = Header::new().flags(flags).message(Message::nil(128));
         if chunks == 1
-            && let Some(message) = &message
+            && let Some(message) = message
         {
             header = header.message(message.clone());
         }
@@ -555,7 +555,7 @@ impl OpeningFixture {
         for index in 1..chunks {
             let mut messages = vec![Message::nil(128)];
             if index == chunks - 1
-                && let Some(message) = &message
+                && let Some(message) = message
             {
                 messages.push(message.clone());
             }

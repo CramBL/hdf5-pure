@@ -120,6 +120,7 @@ struct NewGroupPlan {
     order: LinkCreationOrder,
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct CreationPlanInputs<'a> {
     pub(super) new_group_paths: &'a BTreeSet<ObjectPathBuf>,
     pub(super) new_group_attrs: &'a BTreeMap<ObjectPathBuf, Vec<&'a AttrOp>>,
@@ -273,7 +274,7 @@ impl PlannedCreations {
                     let record = PreparedHardLinkRecord::new(
                         dry_run.widths().offsets,
                         dry_run.record_format(),
-                        name.clone(),
+                        name,
                         order.take()?,
                     )?;
                     dry_run.push_bytes(record.as_bytes());

@@ -58,8 +58,8 @@ fn datatype_leaf_codecs_preserve_vax_metadata(
     #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] offsets: OffsetWidth,
 ) {
     assert_leaf_bytes(
-        leaf::vax_bytes(version),
-        floating_properties(
+        &leaf::vax_bytes(version),
+        &floating_properties(
             DatatypeByteOrder::Vax,
             MantissaNormalization::LeadingOne,
             [true; 3],
@@ -177,7 +177,7 @@ fn datatype_leaf_parser_reports_truncated_fields(
     let bytes = Leaf::Float(Order::Little).bytes(Version::Three);
     assert_leaf_errors(
         &bytes[..available],
-        FormatError::UnexpectedEof {
+        &FormatError::UnexpectedEof {
             expected,
             available,
         },
@@ -194,7 +194,7 @@ fn incomplete_atomic_property_blocks_report_eof_with_reserved_bits_set(#[case] l
     bytes[3] = 0x01;
     assert_leaf_errors(
         &bytes[..bytes.len() - 1],
-        FormatError::UnexpectedEof {
+        &FormatError::UnexpectedEof {
             expected: bytes.len(),
             available: bytes.len() - 1,
         },
@@ -239,7 +239,7 @@ fn retained_parser_rejects_reserved_bits_accepted_by_semantic_parser(
 fn datatype_leaf_parser_rejects_zero_element_sizes(#[case] leaf: Leaf, #[case] class: u8) {
     let mut bytes = leaf.bytes(Version::Three);
     bytes[4..8].fill(0);
-    assert_leaf_errors(&bytes, FormatError::ZeroSizedDatatype { class });
+    assert_leaf_errors(&bytes, &FormatError::ZeroSizedDatatype { class });
 }
 
 #[test]
@@ -262,7 +262,7 @@ fn datatype_leaf_parser_rejects_nonzero_opaque_padding() {
     bytes[11] = 1;
     assert_leaf_errors(
         &bytes,
-        FormatError::InvalidOpaqueTagPadding { offset: 3, byte: 1 },
+        &FormatError::InvalidOpaqueTagPadding { offset: 3, byte: 1 },
     );
 }
 
@@ -273,7 +273,7 @@ fn incomplete_opaque_property_precedes_invalid_padding() {
     let available = bytes.len() - 1;
     assert_leaf_errors(
         &bytes[..available],
-        FormatError::UnexpectedEof {
+        &FormatError::UnexpectedEof {
             expected: bytes.len(),
             available,
         },
@@ -284,7 +284,7 @@ fn incomplete_opaque_property_precedes_invalid_padding() {
 fn invalid_opaque_length_precedes_property_acquisition() {
     let mut bytes = Leaf::Opaque(OpaqueTag::Empty).bytes(Version::One);
     bytes[1] = 9;
-    assert_leaf_errors(&bytes, FormatError::InvalidOpaqueTagLength { length: 9 });
+    assert_leaf_errors(&bytes, &FormatError::InvalidOpaqueTagLength { length: 9 });
 }
 
 #[test]
@@ -295,7 +295,7 @@ fn incomplete_complex_parent_properties_precede_invalid_flags() {
     let bytes = Context::Complex.bytes(&parent[..parent_size - 1]);
     assert_leaf_errors(
         &bytes,
-        FormatError::UnexpectedEof {
+        &FormatError::UnexpectedEof {
             expected: bytes.len() + 1,
             available: bytes.len(),
         },
@@ -361,7 +361,7 @@ fn incomplete_reference_header_reports_eof_in_both_parsers() {
     bytes.truncate(expected - 1);
     assert_leaf_errors(
         &bytes,
-        FormatError::UnexpectedEof {
+        &FormatError::UnexpectedEof {
             expected,
             available: bytes.len(),
         },
@@ -393,9 +393,9 @@ const REVISED_OBJECT_REFERENCE_FLAGS: u8 = (REVISED_REFERENCE_ENCODING_VERSION
     << REFERENCE_ENCODING_VERSION_SHIFT)
     | REVISED_OBJECT_REFERENCE_KIND;
 
-fn assert_leaf_errors(bytes: &[u8], expected: FormatError) {
-    assert_eq!(read::Datatype::parse_prefix(bytes).unwrap_err(), expected);
-    assert_eq!(DatatypeMessage::parse(bytes).unwrap_err(), expected);
+fn assert_leaf_errors(bytes: &[u8], expected: &FormatError) {
+    assert_eq!(read::Datatype::parse_prefix(bytes).unwrap_err(), *expected);
+    assert_eq!(DatatypeMessage::parse(bytes).unwrap_err(), *expected);
 }
 
 #[rstest]
@@ -440,22 +440,22 @@ fn datatype_leaf_parser_retains_versions_in_full_opaque_properties(
 }
 
 fn assert_leaf(leaf: &Leaf, version: Version, offsets: OffsetWidth) {
-    assert_leaf_bytes(leaf.bytes(version), properties(leaf), offsets);
+    assert_leaf_bytes(&leaf.bytes(version), &properties(leaf), offsets);
 }
 
-fn assert_leaf_bytes(expected: Vec<u8>, properties: DatatypeProperties, offsets: OffsetWidth) {
+fn assert_leaf_bytes(expected: &[u8], properties: &DatatypeProperties, offsets: OffsetWidth) {
     let message = DatatypeMessage::new(
         DatatypeVersion::try_from(expected[0] >> 4).unwrap(),
         properties.clone(),
     )
     .unwrap();
     assert_eq!(message.serialize(offsets).unwrap(), expected);
-    let mut input = expected.clone();
+    let mut input = expected.to_owned();
     input.extend_from_slice(b"next");
     let (parsed, consumed) = DatatypeMessage::parse_prefix(&input).unwrap();
     assert_eq!(consumed, expected.len());
     assert_eq!(parsed, message);
-    assert_eq!(parsed.properties(), &properties);
+    assert_eq!(parsed.properties(), properties);
     assert_eq!(parsed.serialize(offsets).unwrap(), expected);
     let (decoded, bytes_read) = read::Datatype::parse_prefix(&input).unwrap();
     assert_eq!(

@@ -53,7 +53,7 @@ fn datatype_variable_length_codecs_preserve_parent_properties(
         },
     )
     .unwrap();
-    assert_encoding(&bytes, expected, width);
+    assert_encoding(&bytes, &expected, width);
 }
 
 #[rstest]
@@ -99,7 +99,7 @@ fn datatype_variable_length_codecs_preserve_string_metadata(
         },
     )
     .unwrap();
-    assert_encoding(&bytes, expected, width);
+    assert_encoding(&bytes, &expected, width);
 }
 
 #[rstest]
@@ -116,7 +116,7 @@ fn datatype_variable_length_codecs_preserve_vax_parent(#[case] version: VaxVersi
         },
     )
     .unwrap();
-    assert_encoding(&bytes, expected, OffsetWidth::Eight);
+    assert_encoding(&bytes, &expected, OffsetWidth::Eight);
 }
 
 #[rstest]
@@ -182,7 +182,7 @@ fn datatype_variable_length_codecs_preserve_nested_string_parents(#[case] string
     };
     assert_encoding(
         &bytes,
-        DatatypeMessage::new(DatatypeVersion::Five, properties).unwrap(),
+        &DatatypeMessage::new(DatatypeVersion::Five, properties).unwrap(),
         OffsetWidth::Four,
     );
 }
@@ -313,11 +313,11 @@ fn descriptor_size(width: OffsetWidth) -> u32 {
     8 + u32::from(width.get())
 }
 
-fn assert_encoding(bytes: &[u8], expected: DatatypeMessage, width: OffsetWidth) {
+fn assert_encoding(bytes: &[u8], expected: &DatatypeMessage, width: OffsetWidth) {
     let mut input = bytes.to_vec();
     input.push(0xff);
     let (message, consumed) = DatatypeMessage::parse_prefix(&input).unwrap();
     assert_eq!(consumed, bytes.len());
-    assert_eq!(message, expected);
+    assert_eq!(message, *expected);
     assert_eq!(message.serialize(width).unwrap(), bytes);
 }

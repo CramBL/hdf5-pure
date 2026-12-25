@@ -157,7 +157,7 @@ fn index_reader_rejects_an_unpadded_btree_stride_before_reading_nodes(
         SohmIndexKind::BTree,
         1,
         offsets,
-        Err(FormatError::DataSizeMismatch {
+        &Err(FormatError::DataSizeMismatch {
             expected: usize::from(sohm::RECORD_SIZE),
             actual: usize::from(stride),
         }),
@@ -199,7 +199,7 @@ fn index_reader_decodes_the_same_mixed_records_from_lists_and_btrees(
         SohmIndexKind::List,
         2,
         offsets,
-        Ok(expected.clone()),
+        &Ok(expected.clone()),
     );
     let mut list_with_reserved_capacity = sohm::list(&records);
     list_with_reserved_capacity.extend_from_slice(&vec![0xA5; 3 * usize::from(sohm::RECORD_SIZE)]);
@@ -208,14 +208,14 @@ fn index_reader_decodes_the_same_mixed_records_from_lists_and_btrees(
         SohmIndexKind::List,
         2,
         offsets,
-        Ok(expected.clone()),
+        &Ok(expected.clone()),
     );
     assert_index_records(
         &single_leaf_btree(widths, sohm::RECORD_SIZE, &records),
         SohmIndexKind::BTree,
         2,
         offsets,
-        Ok(expected),
+        &Ok(expected),
     );
 }
 
@@ -229,7 +229,7 @@ fn index_reader_verifies_btree_header_checksum_before_checking_the_stride() {
         SohmIndexKind::BTree,
         1,
         OffsetWidth::Eight,
-        Err(checksum_error),
+        &Err(checksum_error),
     );
 }
 
@@ -246,9 +246,9 @@ fn shared_message_index_reader_verifies_checksum_before_decoding_locations(
     #[case] container_at: usize,
 ) {
     let location_error = FormatError::InvalidSohmRecordLocation(INVALID_LOCATION);
-    assert_index_records(&image, kind, 1, OffsetWidth::Eight, Err(location_error));
+    assert_index_records(&image, kind, 1, OffsetWidth::Eight, &Err(location_error));
     let checksum_error = damage_checksum(&mut image[container_at..]);
-    assert_index_records(&image, kind, 1, OffsetWidth::Eight, Err(checksum_error));
+    assert_index_records(&image, kind, 1, OffsetWidth::Eight, &Err(checksum_error));
 }
 
 fn record_with_invalid_location() -> Vec<u8> {
@@ -279,7 +279,7 @@ fn assert_index_records(
     kind: SohmIndexKind,
     message_count: u16,
     offsets: OffsetWidth,
-    expected: Result<Vec<SohmRecord>, FormatError>,
+    expected: &Result<Vec<SohmRecord>, FormatError>,
 ) {
     let index = SohmIndexHeader {
         message_type_flags: 1 << MessageType::ATTRIBUTE.to_u16(),
@@ -298,12 +298,12 @@ fn assert_index_records(
     let bytes = zero_base_bytes(image);
     assert_eq!(
         read::read_index_records_from_source(&bytes, &index, widths),
-        expected,
+        *expected,
     );
     let view = stored_view(image, 0, widths);
     assert_eq!(
         read::read_index_records_from_source(&view, &index, widths),
-        expected,
+        *expected,
     );
 }
 

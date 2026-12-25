@@ -25,17 +25,17 @@ use crate::width::FormatWidths;
 /// Panics if metadata cannot be read, the names or addresses differ, the
 /// source walk requests the tracker more than once, or the allocation bound
 /// fails. Each caller supplies a distinct allocation region name.
-pub(super) fn assert_dense_walk(bytes: Vec<u8>, region: &str) {
+pub(super) fn assert_dense_walk(bytes: &[u8], region: &str) {
     const COUNT: usize = 12;
-    let (header, link_info, fh_addr, widths) = dense_link_info(&bytes);
+    let (header, link_info, fh_addr, widths) = dense_link_info(bytes);
 
     let heap =
-        FractalHeapHeader::parse_at(&bytes, fh_addr.get().to_usize().unwrap(), widths).unwrap();
+        FractalHeapHeader::parse_at(bytes, fh_addr.get().to_usize().unwrap(), widths).unwrap();
     assert_eq!(heap.huge_objects_count, COUNT as u64);
 
     let walk_resident = || {
         group_v2::resolve_group_entries_from_bytes(
-            PhysicalBytes::new(&bytes, AddressMap::from_effective_base(BaseAddress::new(0))),
+            PhysicalBytes::new(bytes, AddressMap::from_effective_base(BaseAddress::new(0))),
             AccessMode::ReadOnly,
             &header,
             widths,
@@ -58,7 +58,7 @@ pub(super) fn assert_dense_walk(bytes: Vec<u8>, region: &str) {
         walk_resident()
     };
     assert_eq!(buffered.len(), COUNT, "the walk must still read every link");
-    let source = ObservedSource::new(&bytes);
+    let source = ObservedSource::new(bytes);
     let streamed = group_v2::resolve_dense_entries_from_source(
         &source::stored_view(
             &source,

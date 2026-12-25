@@ -1641,7 +1641,7 @@ impl WriteEngine {
             return Ok(());
         }
         if let Some(recovered) = recovered {
-            return self.install_persisted_free_space(info, recovered);
+            return self.install_persisted_free_space(&info, recovered);
         }
         let widths = self.context.widths();
         let Ok(eoa) = self.end_of_allocation() else {
@@ -1767,7 +1767,7 @@ impl WriteEngine {
     /// represented as allocator extents or canonical free lists.
     fn install_persisted_free_space(
         &mut self,
-        info: FileSpaceInfo,
+        info: &FileSpaceInfo,
         recovered: PersistedRecovery,
     ) -> Result<(), Error> {
         let PersistedRecovery {

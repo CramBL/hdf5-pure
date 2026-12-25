@@ -354,7 +354,7 @@ fn duplicate_name_is_rejected_without_writing() {
             })
             .unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "a link with this name already exists in the target group",
         );
     }
@@ -380,7 +380,7 @@ fn duplicate_name_is_rejected_without_writing() {
             })
             .unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "this session already stages an object with this name in the target group\nHINT: delete it to discard that creation before staging another in its place",
         );
     }
@@ -399,7 +399,7 @@ fn duplicate_name_is_rejected_without_writing() {
             .unwrap();
         let err = session.root().create_group("mixed").unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "this session already stages an object with this name in the target group\nHINT: delete it to discard that creation before staging another in its place",
         );
     }
@@ -413,7 +413,7 @@ fn duplicate_name_is_rejected_without_writing() {
             })
             .unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "this session already stages an object with this name in the target group\nHINT: delete it to discard that creation before staging another in its place",
         );
     }
@@ -442,7 +442,7 @@ fn refused_duplicate_leaves_the_first_creation_standing() {
         })
         .unwrap_err();
     test_util_hdf5::assertion::edit_unsupported(
-        err,
+        &err,
         "this session already stages an object with this name in the target group\nHINT: delete it to discard that creation before staging another in its place",
     );
 
@@ -698,7 +698,7 @@ fn delete_missing_or_overlapping_is_rejected() {
             .unwrap();
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "a deletion overlaps an addition in the same commit\nHINT: replace the path instead, or use separate commits",
         );
     }
@@ -845,7 +845,7 @@ fn copy_rejects_missing_source_and_cycle() {
         session.copy("g", "g/inside").unwrap();
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "cannot copy an object into itself or its own subtree",
         );
     }
@@ -1297,7 +1297,7 @@ fn deleting_group_with_attribute_edit_is_rejected_without_writing() {
             .unwrap();
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "a deletion overlaps a group-attribute edit in the same commit\nHINT: use separate commits",
         );
     }
@@ -1713,7 +1713,7 @@ fn copy_from_file_rejects_variable_length() {
         let session = File::open_rw(&dst_path).unwrap();
         let err = session.copy_from(&source, "src", "dup").unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "variable-length or reference attributes cannot be copied to another file yet",
         );
         // Nothing was staged successfully, so a commit is a no-op.
@@ -1747,7 +1747,7 @@ fn copy_from_file_rejects_reference_dataset() {
         let session = File::open_rw(&dst_path).unwrap();
         let err = session.copy_from(&source, "refs", "dup").unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "variable-length or reference datasets cannot be copied to another file yet",
         );
     }
@@ -1794,7 +1794,7 @@ fn copy_from_file_rejects_destination_collision() {
         session.copy_from(&source, "payload", "original").unwrap();
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "a link with this name already exists in the target group",
         );
     }
@@ -2075,7 +2075,7 @@ fn copy_from_positioned_source_rejects_unsupported_sources_and_paths(
     let err = destination
         .copy_from(&source, source_object_path, destination_object_path)
         .unwrap_err();
-    test_util_hdf5::assertion::edit_unsupported(err, expected_reason);
+    test_util_hdf5::assertion::edit_unsupported(&err, expected_reason);
     assert!(!destination.has_staged_edits());
     source.close().unwrap();
     destination.close().unwrap();
@@ -2145,7 +2145,7 @@ fn copy_from_positioned_source_rejects_destination_collision(
         .unwrap();
     let err = destination.commit().unwrap_err();
     test_util_hdf5::assertion::edit_unsupported(
-        err,
+        &err,
         "a link with this name already exists in the target group",
     );
     source.close().unwrap();
@@ -2659,7 +2659,7 @@ fn write_dataset_resize_keeping_shape_is_a_reshape_and_refused() {
             .unwrap();
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "dataset overwrite shape does not match the on-disk dataset (overwrite, not reshape)",
         );
     }
@@ -2716,7 +2716,7 @@ fn write_dataset_rejects_datatype_mismatch() {
             .unwrap();
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "dataset overwrite datatype does not match the on-disk dataset (overwrite, not retype)",
         );
     }
@@ -2751,7 +2751,7 @@ fn write_dataset_rejects_shape_mismatch() {
             .unwrap();
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "dataset overwrite shape does not match the on-disk dataset (overwrite, not reshape)",
         );
     }
@@ -3219,7 +3219,7 @@ fn write_dataset_rejects_filtered_request() {
             })
             .unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "an overwrite changes values only; it cannot make a dataset chunked, filtered, or extensible",
         );
         assert!(
@@ -3247,7 +3247,7 @@ fn write_dataset_rejects_staged_attributes() {
             })
             .unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "an overwrite changes values only; it cannot set attributes\nHINT: set them with a separate edit",
         );
         assert!(
@@ -3825,7 +3825,7 @@ fn add_chunked_vlen_string_dataset_is_rejected_without_writing() {
             })
             .unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "chunked or extensible variable-length-string datasets cannot be added in place yet",
         );
         session.commit().unwrap();
@@ -3950,7 +3950,7 @@ fn add_reference_dataset_targeting_unprocessed_ancestor_is_rejected_without_writ
             .unwrap(); // root, its own parent
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "an object-reference dataset targets a path this commit is still writing\nHINT: use separate commits",
         );
     }
@@ -3981,7 +3981,7 @@ fn add_reference_dataset_targeting_unprocessed_sibling_group_is_rejected_without
             .unwrap();
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "an object-reference dataset targets a path this commit is still writing\nHINT: use separate commits",
         );
     }
@@ -4162,7 +4162,7 @@ fn add_reference_dataset_targeting_same_commit_delete_is_rejected_without_writin
             .unwrap();
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "an object-reference dataset targets an object this commit deletes, or one under it; the reference would be left pointing at storage the delete can reclaim",
         );
     }
@@ -4220,7 +4220,7 @@ fn assert_deleted_child_reference_is_rejected(path: &Path, target: &str, before:
             .unwrap();
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "an object-reference dataset targets an object this commit deletes, or one under it; the reference would be left pointing at storage the delete can reclaim",
         );
     }
@@ -4364,7 +4364,7 @@ fn a_reference_to_an_unplaced_replacement_reports_the_ordering_not_the_delete() 
         .unwrap();
     let err = session.commit().unwrap_err();
     test_util_hdf5::assertion::edit_unsupported(
-        err,
+        &err,
         "an object-reference dataset targets a path this commit is still writing\nHINT: use separate commits",
     );
     drop(session);
@@ -4398,7 +4398,7 @@ fn add_reference_dataset_targeting_copy_destination_is_rejected_without_writing(
             .unwrap();
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "an object-reference dataset targets a path this commit is still writing\nHINT: use separate commits",
         );
     }
@@ -4440,7 +4440,7 @@ fn add_reference_dataset_targeting_write_overwrite_target_is_rejected_without_wr
             .unwrap();
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "an object-reference dataset targets a path this commit is still writing\nHINT: use separate commits",
         );
     }
@@ -4496,7 +4496,7 @@ fn an_added_reference_address_into_deleted_space_is_refused() {
         session.root().delete("g").unwrap();
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "a reference this commit writes holds the address of an object this commit deletes, or of one under it; the reference would be left pointing at storage the delete can reclaim",
         );
         assert!(!session.has_staged_edits());
@@ -4527,7 +4527,7 @@ fn an_overwritten_reference_address_into_deleted_space_is_refused() {
         session.root().delete("g").unwrap();
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "a reference this commit writes holds the address of an object this commit deletes, or of one under it; the reference would be left pointing at storage the delete can reclaim",
         );
     }
@@ -4601,7 +4601,7 @@ fn a_copy_of_a_reference_dataset_beside_a_delete_is_refused() {
         session.root().delete("g").unwrap();
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "a reference this commit writes holds the address of an object this commit deletes, or of one under it; the reference would be left pointing at storage the delete can reclaim",
         );
     }
@@ -4763,7 +4763,7 @@ fn a_reference_address_to_a_dataset_with_edited_attributes_resolves_after_commit
             .unwrap();
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "an object-reference dataset targets a path this commit is still writing\nHINT: use separate commits",
         );
     }
@@ -4847,7 +4847,7 @@ fn a_datatype_mixing_locatable_and_unlocatable_references_is_refused(#[case] sec
         session.root().delete("g").unwrap();
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "a reference this commit writes sits in a datatype whose addresses this screen cannot read — a width other than eight, a dataset-region reference, a variable length of them, or a compound holding one beside a reference it can read — so it cannot be checked against what this commit vacates\nHINT: supply 8-byte object references",
         );
     }
@@ -4891,7 +4891,7 @@ fn a_dataset_region_reference_is_refused_beside_a_delete() {
         session.root().delete("g").unwrap();
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "a reference this commit writes sits in a datatype whose addresses this screen cannot read — a width other than eight, a dataset-region reference, a variable length of them, or a compound holding one beside a reference it can read — so it cannot be checked against what this commit vacates\nHINT: supply 8-byte object references",
         );
     }
@@ -4959,7 +4959,7 @@ fn a_reference_address_to_a_written_dataset_resolves_after_commit(
         write_dataset(&session);
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "an object-reference dataset targets a path this commit is still writing\nHINT: use separate commits",
         );
     }
@@ -5067,7 +5067,7 @@ fn a_hazardous_reference_past_the_first_element_is_found() {
         session.root().delete("g").unwrap();
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "a reference this commit writes holds the address of an object this commit deletes, or of one under it; the reference would be left pointing at storage the delete can reclaim",
         );
     }
@@ -5098,7 +5098,7 @@ fn a_copied_groups_subtree_is_screened() {
         session.root().delete("g").unwrap();
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "a reference this commit writes holds the address of an object this commit deletes, or of one under it; the reference would be left pointing at storage the delete can reclaim",
         );
     }
@@ -5143,7 +5143,7 @@ fn a_chunked_reference_copy_beside_a_delete_is_refused() {
         session.root().delete("g").unwrap();
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "a chunked object-reference dataset cannot be copied in a commit that also deletes objects: its addresses live inside chunks this path does not decode\nHINT: use separate commits",
         );
     }
@@ -5219,7 +5219,7 @@ fn a_copy_of_a_committed_reference_datatype_is_screened() {
         session.root().delete("g").unwrap();
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "a reference this commit writes holds the address of an object this commit deletes, or of one under it; the reference would be left pointing at storage the delete can reclaim",
         );
     }
@@ -5296,7 +5296,7 @@ fn add_extensible_vlen_string_dataset_is_rejected_without_writing() {
             })
             .unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "chunked or extensible variable-length-string datasets cannot be added in place yet",
         );
         session.commit().unwrap();
@@ -5416,7 +5416,7 @@ fn write_dataset_rejects_object_references_without_writing() {
             })
             .unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "an object-reference dataset cannot be overwritten in place yet",
         );
         assert!(
@@ -5974,7 +5974,7 @@ fn an_addition_below_a_path_needs_that_path_replaced_too() {
         .unwrap();
     let err = session.commit().unwrap_err();
     test_util_hdf5::assertion::edit_unsupported(
-        err,
+        &err,
         "a deletion overlaps an addition in the same commit\nHINT: replace the path instead, or use separate commits",
     );
     // The refusal is a preflight, so not a byte of the file changed.
@@ -6079,7 +6079,7 @@ fn a_staged_edit_to_a_replaced_object_is_refused() {
     doomed.set_attr("generation", AttrValue::I64(1)).unwrap();
     let err = session.commit().unwrap_err();
     test_util_hdf5::assertion::edit_unsupported(
-        err,
+        &err,
         "a staged edit names a group at or under a replaced path that this commit does not itself create\nHINT: create it in the same commit, or use separate commits",
     );
     // A handle keeps the session (and its exclusive lock) alive until it is
@@ -6110,7 +6110,7 @@ fn a_staged_edit_to_a_replaced_object_is_refused() {
         .unwrap();
     let err = session.commit().unwrap_err();
     test_util_hdf5::assertion::edit_unsupported(
-        err,
+        &err,
         "a staged edit names a group at or under a replaced path that this commit does not itself create\nHINT: create it in the same commit, or use separate commits",
     );
     drop(session);
@@ -6168,7 +6168,7 @@ fn a_copy_reading_from_a_replaced_path_is_refused() {
         session.copy("slot", "backup").unwrap();
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "a copy in this commit reads from a path the same commit replaces\nHINT: use separate commits",
         );
         drop(session);
@@ -6190,7 +6190,7 @@ fn a_copy_reading_from_a_replaced_path_is_refused() {
         session.copy("g/inner", "backup").unwrap();
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "a copy in this commit reads from a path the same commit replaces\nHINT: use separate commits",
         );
         drop(session);
@@ -6305,7 +6305,7 @@ fn a_commit_after_a_rejection_leaves_the_file_unchanged() {
         .unwrap();
 
     test_util_hdf5::assertion::edit_unsupported(
-        session.commit().unwrap_err(),
+        &session.commit().unwrap_err(),
         "dataset overwrite shape does not match the on-disk dataset (overwrite, not reshape)",
     );
     session.commit().unwrap();
@@ -6407,7 +6407,7 @@ fn a_rejected_commit_discards_every_kind_of_staged_edit(
         session.root().delete("g").unwrap();
         stage(&session, &donor);
 
-        test_util_hdf5::assertion::edit_unsupported(session.commit().unwrap_err(), reason);
+        test_util_hdf5::assertion::edit_unsupported(&session.commit().unwrap_err(), reason);
         assert!(!session.has_staged_edits());
         session.commit().unwrap();
     }
@@ -6762,7 +6762,7 @@ fn a_rejected_commit_places_no_collection_for_a_staged_vlen_overwrite() {
 
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
-            err,
+            &err,
             "dataset overwrite shape does not match the on-disk dataset (overwrite, not reshape)",
         );
         assert!(!session.has_staged_edits());
@@ -7598,7 +7598,7 @@ fn appending_through_a_handle_onto_a_replaced_dataset_is_refused() {
         })
         .unwrap_err();
     test_util_hdf5::assertion::edit_unsupported(
-        err,
+        &err,
         "a dataset is staged at this path in the same commit, so an append through a handle onto the object the file holds there could only grow the object being replaced\nHINT: append through the handle that staged the creation, or commit first",
     );
 
@@ -7629,14 +7629,14 @@ fn a_creation_colliding_with_a_surviving_link_is_refused_at_the_call() {
         })
         .unwrap_err();
     test_util_hdf5::assertion::edit_unsupported(
-        err,
+        &err,
         "a link with this name already exists in the target group",
     );
     // The same rule when the creation would change the object's kind, which a
     // listing would otherwise report as a dataset becoming a group.
     let err = session.root().create_group("original").unwrap_err();
     test_util_hdf5::assertion::edit_unsupported(
-        err,
+        &err,
         "a link with this name already exists in the target group",
     );
 
@@ -7686,7 +7686,7 @@ fn a_creation_under_a_deleted_group_does_not_hide_the_files_own_child() {
         })
         .unwrap_err();
     test_util_hdf5::assertion::edit_unsupported(
-        err,
+        &err,
         "a link with this name already exists in the target group",
     );
     session
@@ -7709,7 +7709,7 @@ fn a_creation_under_a_deleted_group_does_not_hide_the_files_own_child() {
     );
     // The batch itself is still the commit's to refuse.
     test_util_hdf5::assertion::edit_unsupported(
-        session.commit().unwrap_err(),
+        &session.commit().unwrap_err(),
         "a deletion overlaps an addition in the same commit\nHINT: replace the path instead, or use separate commits",
     );
 }

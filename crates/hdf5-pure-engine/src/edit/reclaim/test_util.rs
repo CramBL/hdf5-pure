@@ -53,7 +53,7 @@ impl WriteEngine {
         let snapshot = source
             .read_exact_at(0, usize::try_from(source.len()).unwrap())
             .unwrap();
-        storage_snapshot(snapshot, self.reusable_free_sections().unwrap())
+        storage_snapshot(&snapshot, &self.reusable_free_sections().unwrap())
     }
 }
 
@@ -62,12 +62,11 @@ impl WriteEngine {
 /// The same bytes supply the public path and dataset queries and the extent readers in
 /// `test-util-hdf5`.
 pub(crate) fn storage_snapshot(
-    snapshot: Vec<u8>,
-    free: FreeSections<PhysicalAddress>,
+    bytes: &[u8],
+    free: &FreeSections<PhysicalAddress>,
 ) -> SpaceOwnership {
-    let image = ReadBackend::Bytes.open_image(snapshot.clone()).unwrap();
-    let file = File::from_bytes(snapshot.clone()).unwrap();
-    let bytes = snapshot.as_slice();
+    let image = ReadBackend::Bytes.open_image(bytes.to_owned()).unwrap();
+    let file = File::from_bytes(bytes.to_owned()).unwrap();
     let sb = file.superblock();
     let widths = FormatWidths {
         offsets: sb.offset_size(),
@@ -312,12 +311,12 @@ impl FixtureStorage<'_> {
                         )
                         .unwrap();
                         for message in messages {
-                            self.attribute(message);
+                            self.attribute(&message);
                         }
                     }
                 }
                 MessageType::ATTRIBUTE => self.attribute(
-                    attribute::decode_attribute(
+                    &attribute::decode_attribute(
                         body,
                         AttributeContext::without_resolver(self.widths),
                     )
@@ -342,7 +341,7 @@ impl FixtureStorage<'_> {
         );
     }
 
-    fn attribute(&mut self, message: AttributeMessage) {
+    fn attribute(&mut self, message: &AttributeMessage) {
         if matches!(message.datatype, Datatype::VariableLength(_)) {
             self.references(&message.raw_data);
         }

@@ -88,8 +88,8 @@ pub fn assert_contents(file: &File, fixture: Fixture, byte_order: DatatypeByteOr
     assert_eq!(file.root().datasets().unwrap(), datasets);
     assert!(file.root().named_datatypes().unwrap().is_empty());
     assert_attributes(
-        file.root().attrs().unwrap(),
-        file.root().attr_datatypes().unwrap(),
+        &file.root().attrs().unwrap(),
+        &file.root().attr_datatypes().unwrap(),
         fixture,
         "",
         byte_order,
@@ -105,8 +105,8 @@ pub fn assert_contents(file: &File, fixture: Fixture, byte_order: DatatypeByteOr
             assert_eq!(data.read::<f64>().unwrap(), [1.0, 2.0, 3.0]);
             assert_contiguous(&data.layout().unwrap(), 24);
             assert_attributes(
-                data.attrs().unwrap(),
-                data.attr_datatypes().unwrap(),
+                &data.attrs().unwrap(),
+                &data.attr_datatypes().unwrap(),
                 fixture,
                 "data",
                 byte_order,
@@ -118,8 +118,8 @@ pub fn assert_contents(file: &File, fixture: Fixture, byte_order: DatatypeByteOr
             assert!(group.datasets().unwrap().is_empty());
             assert!(group.named_datatypes().unwrap().is_empty());
             assert_attributes(
-                group.attrs().unwrap(),
-                group.attr_datatypes().unwrap(),
+                &group.attrs().unwrap(),
+                &group.attr_datatypes().unwrap(),
                 fixture,
                 "experiment",
                 byte_order,
@@ -133,8 +133,8 @@ pub fn assert_contents(file: &File, fixture: Fixture, byte_order: DatatypeByteOr
             assert_eq!(names.vlen_string_payload_size().unwrap(), 15);
             assert_contiguous(&names.layout().unwrap(), 48);
             assert_attributes(
-                names.attrs().unwrap(),
-                names.attr_datatypes().unwrap(),
+                &names.attrs().unwrap(),
+                &names.attr_datatypes().unwrap(),
                 fixture,
                 "names",
                 byte_order,
@@ -475,22 +475,22 @@ fn assert_heap_string(image: &[u8], reference: &[u8], expected: &str) {
 }
 
 fn assert_attributes(
-    actual: BTreeMap<String, AttrValue>,
-    datatypes: BTreeMap<String, Datatype>,
+    actual: &BTreeMap<String, AttrValue>,
+    datatypes: &BTreeMap<String, Datatype>,
     fixture: Fixture,
     path: &str,
     byte_order: DatatypeByteOrder,
 ) {
     let expected = attributes(fixture, path);
     assert_eq!(
-        actual,
+        *actual,
         expected
             .iter()
             .map(|(name, value)| ((*name).to_owned(), value.value()))
             .collect()
     );
     assert_eq!(
-        datatypes,
+        *datatypes,
         expected
             .iter()
             .map(|(name, value)| ((*name).to_owned(), value.datatype(byte_order)))

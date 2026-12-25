@@ -67,7 +67,7 @@ fn dense_attribute_nodes_reject_structural_corruption_at_attribute_loading(
         | NodeCorruption::Signature
         | NodeCorruption::Version => assert_eq!(stored, computed),
     }
-    assert_node_error(&image, expected);
+    assert_node_error(&image, &expected);
 }
 
 #[test]
@@ -75,7 +75,10 @@ fn dense_attribute_nodes_report_the_complete_checksum_mismatch() {
     let image = NodeCorruption::Checksum.build();
     let (expected, computed) = node_checksums(&image, NodeCorruption::Checksum);
     assert_eq!(expected, computed ^ 1);
-    assert_node_error(&image, FormatError::ChecksumMismatch { expected, computed });
+    assert_node_error(
+        &image,
+        &FormatError::ChecksumMismatch { expected, computed },
+    );
 }
 
 fn node_checksums(image: &[u8], corruption: NodeCorruption) -> (u32, u32) {
@@ -92,7 +95,7 @@ fn node_checksums(image: &[u8], corruption: NodeCorruption) -> (u32, u32) {
     (stored, checksum::lookup3(&image[leaf..checksum_at]))
 }
 
-fn assert_node_error(image: &[u8], expected: FormatError) {
+fn assert_node_error(image: &[u8], expected: &FormatError) {
     let path = temp::temp_path("malformed_dense_attributes.h5");
     std::fs::write(&path, image).unwrap();
     let buffered = File::from_bytes(image.to_vec()).unwrap();
@@ -103,12 +106,12 @@ fn assert_node_error(image: &[u8], expected: FormatError) {
     let Error::Format(actual) = &buffered_error else {
         panic!("expected buffered format rejection, got {buffered_error:?}");
     };
-    assert_eq!(actual, &expected);
+    assert_eq!(actual, expected);
     let streaming_error = streaming_dataset.attrs().unwrap_err();
     let Error::Format(actual) = &streaming_error else {
         panic!("expected streaming format rejection, got {streaming_error:?}");
     };
-    assert_eq!(actual, &expected);
+    assert_eq!(actual, expected);
 }
 
 /// The active leaf length: `6 + 50 * 17 + 4` bytes, excluding allocation padding.

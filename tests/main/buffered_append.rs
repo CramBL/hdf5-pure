@@ -531,7 +531,7 @@ fn a_staged_edit_on_a_dataset_with_a_live_appender_is_refused() {
     );
     // Deleting it is the same conflict.
     test_util_hdf5::assertion::edit_unsupported(
-        session.root().delete("d").unwrap_err(),
+        &session.root().delete("d").unwrap_err(),
         "this dataset has a live buffered appender holding elements only its own flush can write, and this edit would stop that flush\nHINT: finish or discard the appender first",
     );
 
@@ -1039,7 +1039,7 @@ fn owned_automatic_writes_end_at_chunk_boundaries_and_preserve_a_split_element()
     assert_eq!(appender.unwritten(), &bytes[16..19]);
     assert_eq!(appender.buffered_elements(), 0);
     assert_append_rejection(
-        appender.flush().unwrap_err(),
+        &appender.flush().unwrap_err(),
         "the buffered byte length is not a whole number of elements\n\
          HINT: append the rest of the trailing element before flushing",
     );
@@ -1064,9 +1064,10 @@ fn mixed_ownership_conflicts_preserve_the_first_claim(#[case] owned_first: bool)
     let mut borrowed = file.dataset("d").unwrap();
     if owned_first {
         let mut first = file.dataset("d").unwrap().into_buffered_appender().unwrap();
-        assert_appender_conflict(borrowed.buffered_appender().unwrap_err());
+        assert_appender_conflict(&borrowed.buffered_appender().unwrap_err());
         assert_appender_conflict(
-            file.dataset("d")
+            &file
+                .dataset("d")
                 .unwrap()
                 .into_buffered_appender()
                 .unwrap_err(),
@@ -1076,13 +1077,15 @@ fn mixed_ownership_conflicts_preserve_the_first_claim(#[case] owned_first: bool)
     } else {
         let mut first = borrowed.buffered_appender().unwrap();
         assert_appender_conflict(
-            file.dataset("d")
+            &file
+                .dataset("d")
                 .unwrap()
                 .into_buffered_appender()
                 .unwrap_err(),
         );
         assert_appender_conflict(
-            file.dataset("d")
+            &file
+                .dataset("d")
                 .unwrap()
                 .into_buffered_appender()
                 .unwrap_err(),
@@ -1120,7 +1123,7 @@ fn owned_terminal_operations_release_the_claim(
         OwnedTermination::IncompleteFinish => {
             appender.append_raw(&[6]).unwrap();
             assert_append_rejection(
-                appender.finish().unwrap_err(),
+                &appender.finish().unwrap_err(),
                 "the buffered byte length is not a whole number of elements\n\
                  HINT: append the rest of the trailing element before flushing",
             );
@@ -1155,12 +1158,13 @@ fn an_owned_appender_retains_its_buffer_and_claim_across_an_unrelated_commit() {
         [7, 8]
     );
     assert_appender_conflict(
-        file.dataset("d")
+        &file
+            .dataset("d")
             .unwrap()
             .into_buffered_appender()
             .unwrap_err(),
     );
-    assert_edit_claim(file.root().set_attr("tag", AttrValue::I32(1)).unwrap_err());
+    assert_edit_claim(&file.root().set_attr("tag", AttrValue::I32(1)).unwrap_err());
     appender.append(&[2i32, 3, 4]).unwrap();
     appender.finish().unwrap();
     drop(file);
@@ -1215,13 +1219,15 @@ fn an_owned_address_only_handle_preserves_session_restrictions() {
     let mut appender = dataset.into_buffered_appender().unwrap();
     appender.append(&[1i32, 2]).unwrap();
     assert_edit_claim(
-        file.dataset("other")
+        &file
+            .dataset("other")
             .unwrap()
             .set_attr("tag", AttrValue::I32(1))
             .unwrap_err(),
     );
     assert_appender_conflict(
-        file.dataset("other")
+        &file
+            .dataset("other")
             .unwrap()
             .into_buffered_appender()
             .unwrap_err(),
@@ -1298,32 +1304,32 @@ fn i32_bytes(values: &[i32]) -> Vec<u8> {
         .collect()
 }
 
-fn assert_appender_conflict(error: Error) {
+fn assert_appender_conflict(error: &Error) {
     let Error::EditUnsupported(reason) = error else {
         panic!("expected appender conflict, got {error:?}");
     };
     assert_eq!(
-        reason,
+        *reason,
         "this dataset already has a live buffered appender; two of them would interleave \
                  their buffers a chunk at a time"
     );
 }
 
-fn assert_edit_claim(error: Error) {
+fn assert_edit_claim(error: &Error) {
     let Error::EditUnsupported(reason) = error else {
         panic!("expected live-appender edit rejection, got {error:?}");
     };
     assert_eq!(
-        reason,
+        *reason,
         "this dataset has a live buffered appender holding elements only its own flush \
                  can write, and this edit would stop that flush\n\
                  HINT: finish or discard the appender first"
     );
 }
 
-fn assert_append_rejection(error: Error, expected: &str) {
+fn assert_append_rejection(error: &Error, expected: &str) {
     let Error::AppendInPlaceUnsupported(reason) = error else {
         panic!("expected append rejection, got {error:?}");
     };
-    assert_eq!(reason, expected);
+    assert_eq!(*reason, expected);
 }

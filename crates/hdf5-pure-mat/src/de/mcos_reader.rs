@@ -735,7 +735,7 @@ fn expand_row_times(row_times: MatValue, num_rows: Option<&MatValue>) -> MatValu
     };
     let offsets: Vec<f64> = match (field("specifiedAsRate"), field("sampleRate")) {
         (Some(MatValue::Scalar(ScalarNum::Bool(true))), Some(MatValue::Scalar(fs))) => {
-            let fs = scalar_to_f64(fs.clone());
+            let fs = scalar_to_f64(*fs);
             (0..n).map(|k| k as f64 * 1000.0 / fs).collect()
         }
         (Some(MatValue::Scalar(ScalarNum::Bool(false))), _) => {

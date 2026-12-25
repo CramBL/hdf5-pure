@@ -902,7 +902,7 @@ impl CopyNode {
         };
         count.apply(&mut region)?;
         if let Some(plan) = self.dense_attrs().clone().into_plan()? {
-            region.push_message(engine.place_dense_attrs(plan)?, MessageFlags::NONE, 0)?;
+            region.push_message(engine.place_dense_attrs(&plan)?, MessageFlags::NONE, 0)?;
         }
         let address =
             engine.place_v2_object_header_continuation_capable(&region, timestamp_update)?;

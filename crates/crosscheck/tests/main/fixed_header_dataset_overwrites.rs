@@ -186,7 +186,7 @@ fn libhdf5_reads_chunked_overwrites_across_index_kinds_and_rejects_btree_v2() {
             .unwrap();
         let err = pure.commit().unwrap_err();
         assertion::edit_unsupported(
-            err,
+            &err,
             "a chunked dataset with a version-2 B-tree chunk index cannot be overwritten in place yet",
         );
         pure.close().unwrap();

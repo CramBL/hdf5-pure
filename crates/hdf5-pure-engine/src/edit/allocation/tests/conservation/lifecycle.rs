@@ -168,10 +168,10 @@ pub(super) fn failure_on(
         assert_eq!(final_state.values.len(), workload.initial_values + elements);
         final_state.inspect("appender retry", event, hole, &mut Vec::new());
     } else {
-        assert_uncertain(file.dataset("d").unwrap().append(&values).unwrap_err());
-        assert_uncertain(file.commit().unwrap_err());
-        assert_uncertain(file.sync().unwrap_err());
-        assert_uncertain(file.close().unwrap_err());
+        assert_uncertain(&file.dataset("d").unwrap().append(&values).unwrap_err());
+        assert_uncertain(&file.commit().unwrap_err());
+        assert_uncertain(&file.sync().unwrap_err());
+        assert_uncertain(&file.close().unwrap_err());
         assert!(disk_log::finish().events.is_empty());
         assert_eq!(fs::read(path).unwrap(), interrupted);
     }
@@ -281,7 +281,7 @@ impl Buffer<'_> {
         };
         assert_eq!(unwritten, expected);
         if !known_unpublished {
-            assert_uncertain(error);
+            assert_uncertain(&error);
             return;
         }
         let Error::AppendInPlaceUnsupported(reason) = error else {
@@ -502,7 +502,7 @@ fn assert_io(error: Error, synchronization: bool) {
     );
 }
 
-fn assert_uncertain(error: Error) {
+fn assert_uncertain(error: &Error) {
     assert!(
         matches!(error, Error::AllocationPublicationUncertain),
         "{error:?}"
@@ -774,12 +774,12 @@ fn terminal_failure(operation: Terminal, policy: SyncPolicy, fault: Fault, clean
             ["retry"]
         );
     } else {
-        assert_uncertain(file.commit().unwrap_err());
-        assert_uncertain(file.sync().unwrap_err());
+        assert_uncertain(&file.commit().unwrap_err());
+        assert_uncertain(&file.sync().unwrap_err());
         let mut writer = file.dataset("d").unwrap();
-        assert_uncertain(writer.append(&[i32::try_from(CHUNK).unwrap()]).unwrap_err());
+        assert_uncertain(&writer.append(&[i32::try_from(CHUNK).unwrap()]).unwrap_err());
         drop(writer);
-        assert_uncertain(file.close().unwrap_err());
+        assert_uncertain(&file.close().unwrap_err());
         drop(dataset);
         assert!(disk_log::finish().events.is_empty());
         assert_eq!(fs::read(&path).unwrap(), interrupted);
@@ -946,9 +946,9 @@ fn actual_truncation_failure_preserves_published_source_bounds(
     assert!(observation.eof <= u64::try_from(interrupted.len()).unwrap());
     assert_source(&observation, &interrupted);
     disk_log::start();
-    assert_uncertain(writer.commit().unwrap_err());
-    assert_uncertain(writer.finalize_persist().unwrap_err());
-    assert_uncertain(writer.force_sync().unwrap_err());
+    assert_uncertain(&writer.commit().unwrap_err());
+    assert_uncertain(&writer.finalize_persist().unwrap_err());
+    assert_uncertain(&writer.force_sync().unwrap_err());
     drop(writer);
     assert!(disk_log::finish().events.is_empty());
     assert_eq!(fs::read(&path).unwrap(), interrupted);

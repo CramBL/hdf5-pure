@@ -495,7 +495,7 @@ fn failed_commit_restores_heap_collection_ownership_records() {
     })
     .unwrap();
     common::assert_unsupported(
-        s.commit().unwrap_err(),
+        &s.commit().unwrap_err(),
         "an object does not use a version 2 object header",
     );
 
@@ -567,7 +567,7 @@ fn a_failed_commit_that_reused_free_space_leaves_the_file_intact() {
     s.stage_created_dataset(&ObjectPathBuf::parse("/fresh"), db)
         .unwrap();
     common::assert_unsupported(
-        s.commit().unwrap_err(),
+        &s.commit().unwrap_err(),
         "an object does not use a version 2 object header",
     );
     assert_eq!(
@@ -634,7 +634,7 @@ fn a_failed_commit_puts_back_the_value_it_overwrote() {
     })
     .unwrap();
     common::assert_unsupported(
-        s.commit().unwrap_err(),
+        &s.commit().unwrap_err(),
         "an object does not use a version 2 object header",
     );
     let mut superblock = s.context.superblock().clone();
@@ -2018,7 +2018,7 @@ fn a_failed_commit_puts_back_every_chunk_it_overwrote() {
     })
     .unwrap();
     common::assert_unsupported(
-        s.commit().unwrap_err(),
+        &s.commit().unwrap_err(),
         "an object does not use a version 2 object header",
     );
     drop(s);

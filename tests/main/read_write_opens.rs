@@ -70,7 +70,7 @@ fn open_rw_rejects_in_place_appends_and_persists_staged_appends_on_a_userblock_f
         .append(&[4i32])
         .expect_err("in-place append needs no userblock");
     test_util_hdf5::assertion::append_in_place_unsupported(
-        err,
+        &err,
         "in-place append does not support a file with a userblock (non-zero base address)\nHINT: use append_staged",
     );
     ds.append_staged(|b| {
@@ -339,7 +339,7 @@ fn create_with_options_commits_to_nonpersistent_page_and_userblock_files_and_rej
     )
     .unwrap_err();
     test_util_hdf5::assertion::edit_unsupported(
-        err,
+        &err,
         "a page buffer has no effect under the default sync policy, which flushes it at every step, so the file could be created but not opened\nHINT: sync only on close, or turn off the page buffer",
     );
     assert!(!rejected.exists());
@@ -354,7 +354,7 @@ fn create_with_options_commits_to_nonpersistent_page_and_userblock_files_and_rej
     )
     .unwrap_err();
     test_util_hdf5::assertion::edit_unsupported(
-        err,
+        &err,
         "a page buffer on a paged file requires persisted free space, so the file could be created but not opened\nHINT: persist the free space, or turn off the page buffer",
     );
     assert!(!rejected_nonpersistent.exists());

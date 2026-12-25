@@ -1326,7 +1326,7 @@ impl Located {
         &mut self,
         file: &mut F,
         e: u64,
-        rec: ConfirmedChunk,
+        rec: &ConfirmedChunk,
         block_bytes: &mut Vec<u8>,
     ) -> Result<(), Error> {
         let rec = rec.record(file)?;
@@ -2514,13 +2514,13 @@ pub(crate) fn apply_ea_append<F: Store>(
             .ok_or_else(|| FormatError::Internal("a tail replacement has no record".into()))?;
         debug_assert_eq!(reference.slot, index);
         UnpublishedChunkReference::bind(file, loc, reference)?.publish(
-            record?,
+            &record?,
             records.map(|(_, record)| record),
             &mut block_bytes,
         )?;
     } else {
         for (index, record) in records {
-            loc.ea_insert(file, index, record?, &mut block_bytes)?;
+            loc.ea_insert(file, index, &record?, &mut block_bytes)?;
         }
         file.sync()?;
     }
@@ -2541,7 +2541,7 @@ pub(crate) fn apply_ea_append<F: Store>(
     loc.num_chunks = new_num_chunks;
     if let Some(record) = completed_record {
         UnpublishedChunkReference::read(file, loc, n_full)?.publish(
-            record,
+            &record,
             [],
             &mut block_bytes,
         )?;
@@ -2679,7 +2679,7 @@ impl<'a, F: Store> UnpublishedChunkReference<'a, F> {
     /// record's index exceeds [`u64::MAX`].
     fn publish(
         self,
-        record: ConfirmedChunk,
+        record: &ConfirmedChunk,
         following: impl IntoIterator<Item = Result<ConfirmedChunk, Error>>,
         block_bytes: &mut Vec<u8>,
     ) -> Result<(), Error> {
@@ -2705,7 +2705,7 @@ impl<'a, F: Store> UnpublishedChunkReference<'a, F> {
                 .ok_or_else(|| FormatError::Internal("append record index exceeds u64".into()))?;
             pending
                 .located
-                .ea_insert(pending.file, next, record?, block_bytes)?;
+                .ea_insert(pending.file, next, &record?, block_bytes)?;
         }
         pending.confirm()
     }
@@ -5726,7 +5726,7 @@ mod tests {
                     let located = state.index.allocated_mut().unwrap();
                     UnpublishedChunkReference::read(&mut store, located, 0)
                         .unwrap()
-                        .publish(record, [], &mut Vec::new())
+                        .publish(&record, [], &mut Vec::new())
                         .unwrap();
                     assert_eq!(store.retired.len(), 1);
                 } else {
@@ -6132,7 +6132,7 @@ mod tests {
             allocation: publication.confirm(allocation).unwrap(),
             filter_mask: 0,
         };
-        loc.ea_insert(store, 1, rec, &mut Vec::new()).unwrap();
+        loc.ea_insert(store, 1, &rec, &mut Vec::new()).unwrap();
     }
 
     fn stored_chunks(data: &[u8]) -> Vec<(Vec<u64>, u32, Vec<u8>)> {

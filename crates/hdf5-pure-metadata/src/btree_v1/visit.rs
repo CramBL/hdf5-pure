@@ -80,6 +80,10 @@ impl V1TreeVisitState {
     ///
     /// Returns [`FormatError::ResourceLimit`] if queuing exceeds the work limit, or an error
     /// from `children`. Children queued before an error remain in the stack.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "`push_children` consumes the node, so its children are pushed once"
+    )]
     pub fn push_children(
         &mut self,
         parent: V1InternalNode,
