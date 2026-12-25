@@ -22,7 +22,7 @@ use crate::complex;
 use crate::error::MatError;
 use crate::matrix::{self, MATRIX_SENTINEL};
 use crate::table::{MATCOLUMN_SENTINEL, MATTABLE_SENTINEL, TABLE_META_KEY};
-use crate::value::{ComplexNum, ComplexVec, MatValue, NumVec, ScalarNum};
+use crate::value::{ComplexNum, ComplexVec, MatValue, NumVec, RemainingElements, ScalarNum};
 
 /// `serde` [`Deserializer`] backed by a decoded [`MatValue`].
 pub(super) struct MatValueDeserializer {
@@ -798,7 +798,7 @@ impl<'de> SeqAccess<'de> for CellSeq {
 struct MatrixRowsSeq {
     rows_remaining: usize,
     cols: usize,
-    row_major: NumVec,
+    row_major: RemainingElements<NumVec>,
 }
 
 impl MatrixRowsSeq {
@@ -806,7 +806,7 @@ impl MatrixRowsSeq {
         Self {
             rows_remaining: rows,
             cols,
-            row_major,
+            row_major: RemainingElements::new(row_major),
         }
     }
 }
@@ -868,7 +868,7 @@ impl<'de> SeqAccess<'de> for ComplexPairsSeq {
 struct ComplexMatrixRowsSeq {
     rows_remaining: usize,
     cols: usize,
-    row_major: ComplexVec,
+    row_major: RemainingElements<ComplexVec>,
 }
 
 impl ComplexMatrixRowsSeq {
@@ -876,7 +876,7 @@ impl ComplexMatrixRowsSeq {
         Self {
             rows_remaining: rows,
             cols,
-            row_major,
+            row_major: RemainingElements::new(row_major),
         }
     }
 }
@@ -892,9 +892,13 @@ impl<'de> SeqAccess<'de> for ComplexMatrixRowsSeq {
             return Ok(None);
         }
         self.rows_remaining -= 1;
-        let head = self.row_major.split_off_front(self.cols);
-        seed.deserialize(MatValueDeserializer::new(MatValue::ComplexVec1D(head)))
+        let row = self.row_major.split_off_front(self.cols);
+        seed.deserialize(MatValueDeserializer::new(MatValue::ComplexVec1D(row)))
             .map(Some)
+    }
+
+    fn size_hint(&self) -> Option<usize> {
+        Some(self.rows_remaining)
     }
 }
 

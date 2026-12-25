@@ -713,6 +713,9 @@ This is the first release in a long time to focus on API ergonomics and durabili
   `Dataset::shape` ([#1236](https://github.com/CramBL/hdf5-pure/pull/1236)).
 - `File::file_space_info` allocates persistent free-space manager lists once during decoding
   ([#1236](https://github.com/CramBL/hdf5-pure/pull/1236)).
+- Reduced the time and temporary allocations of `mat::from_file` and related deserialization for
+  complex values and for matrices with many rows read into nested vectors
+  ([#1671](https://github.com/CramBL/hdf5-pure/pull/1671)).
 
 ## [0.48.0] - 2026-11-11
 

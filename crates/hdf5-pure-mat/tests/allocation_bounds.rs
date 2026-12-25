@@ -189,43 +189,62 @@ fn compressed_roundtrip_allocations_and_peak_are_bounded() {
     assert_added_blocks(small.read, large.read, 0);
 }
 
-#[test]
-fn nested_vector_roundtrip_allocations_are_bounded_per_row() {
-    const COLUMNS: usize = 256;
-    const ROW_BYTES: usize = COLUMNS * size_of::<f64>();
+#[rstest]
+#[case::f64_rows("f64_rows", |bytes| values::noisy_sine_f64(bytes / 8))]
+#[case::complex_rows("complex_rows", complex_values)]
+fn nested_vector_roundtrip_allocations_are_bounded_per_row<T>(
+    #[case] region: &str,
+    #[case] build: fn(usize) -> Vec<T>,
+) where
+    T: Clone + DeserializeOwned + PartialEq + Serialize,
+{
+    const ROW_BYTES: usize = 2048;
     const SMALL_ROWS: usize = 64;
     const LARGE_ROWS: usize = 512;
 
-    let measure = |region, rows| {
+    let measure = |size, rows| {
         let root = Variable {
-            values: values::noisy_sine_f64(rows * COLUMNS)
-                .chunks(COLUMNS)
-                .map(<[f64]>::to_vec)
+            values: build(rows * ROW_BYTES)
+                .chunks(ROW_BYTES / size_of::<T>())
+                .map(<[T]>::to_vec)
                 .collect::<Vec<_>>(),
         };
-        measure_roundtrip(region, &root, |root| hdf5_pure_mat::to_bytes(root).unwrap())
+        measure_roundtrip(&format!("{region}_{size}"), &root, |root| {
+            hdf5_pure_mat::to_bytes(root).unwrap()
+        })
     };
-    let small = measure("nested_vector_small", SMALL_ROWS);
-    let large = measure("nested_vector_large", LARGE_ROWS);
+    let small = measure("small", SMALL_ROWS);
+    let large = measure("large", LARGE_ROWS);
 
     let write_copies = Copies { peak: 3, total: 5 };
     write_copies.assert_bounds(small.write, SMALL_ROWS * ROW_BYTES);
     write_copies.assert_bounds(large.write, LARGE_ROWS * ROW_BYTES);
-    // Reading splits off each row by copying all rows after it, on average half the matrix.
-    let small_read_copies = Copies {
-        peak: 3,
-        total: 5 + SMALL_ROWS / 2,
-    };
-    small_read_copies.assert_bounds(small.read, SMALL_ROWS * ROW_BYTES);
-    let large_read_copies = Copies {
-        peak: 3,
-        total: 5 + LARGE_ROWS / 2,
-    };
-    large_read_copies.assert_bounds(large.read, LARGE_ROWS * ROW_BYTES);
+    let read_copies = Copies { peak: 3, total: 7 };
+    read_copies.assert_bounds(small.read, SMALL_ROWS * ROW_BYTES);
+    read_copies.assert_bounds(large.read, LARGE_ROWS * ROW_BYTES);
 
     let added_rows = LARGE_ROWS - SMALL_ROWS;
     assert_added_blocks(small.write, large.write, added_rows);
     assert_added_blocks(small.read, large.read, 2 * added_rows);
+}
+
+#[test]
+fn two_row_matrix_read_copies_are_bounded() {
+    const ROW_BYTES: usize = 512 * 1024;
+
+    let root = Variable {
+        values: values::noisy_sine_f64(2 * ROW_BYTES / 8)
+            .chunks(ROW_BYTES / 8)
+            .map(<[f64]>::to_vec)
+            .collect::<Vec<_>>(),
+    };
+    let measured = measure_roundtrip("two_rows", &root, |root| {
+        hdf5_pure_mat::to_bytes(root).unwrap()
+    });
+
+    // The limits are multiples of one row, which is half of the matrix.
+    let read_copies = Copies { peak: 6, total: 11 };
+    read_copies.assert_bounds(measured.read, ROW_BYTES);
 }
 
 #[rstest]
