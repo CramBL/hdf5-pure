@@ -358,7 +358,7 @@ fn assert_encoded_reference(
     assert_eq!(output[len + 1], 0xa5);
     assert_eq!(
         decode_before_tail(&reference.to_bytes().unwrap(), widths),
-        (decoded.clone(), reference.encoded_len())
+        (*decoded, reference.encoded_len())
     );
 }
 

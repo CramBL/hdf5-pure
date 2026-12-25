@@ -305,6 +305,10 @@ impl ReservationPlacement {
 ///
 /// Dropping this value leaves its bytes unavailable. The caller establishes whether the allocation
 /// can be returned through [`SessionSpace::return_allocation_with_page_type`].
+#[expect(
+    missing_copy_implementations,
+    reason = "a copy could return the same allocation to reusable space twice"
+)]
 #[derive(Debug, Eq, PartialEq)]
 pub struct ReusableReservation {
     placement: ReservationPlacement,

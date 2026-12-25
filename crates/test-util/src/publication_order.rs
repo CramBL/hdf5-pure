@@ -29,7 +29,7 @@ pub enum EofChange {
 }
 
 /// An invalid publication trace, with indices into [`Recording::events`].
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OrderError {
     /// Successful content synchronization is missing before ownership publication.
     ContentBarrier {

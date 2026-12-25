@@ -20,7 +20,7 @@ use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 /// The header is defined in "Version 2 B-trees" of the [format specification, version 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_infra_btrees_v2
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BTreeV2Header {
     /// The type of the tree, such as 5 for the name index of a group's links or 8 for the name
     /// index of an object's attributes. The layout of the records depends on the type.

@@ -69,7 +69,7 @@ pub struct Frame {
 }
 
 /// The native operation that reported an error.
-#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum Stage {
     AttributeOpen,
     AttributeRead,

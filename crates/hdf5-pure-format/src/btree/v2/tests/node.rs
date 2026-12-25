@@ -521,7 +521,7 @@ fn nodes_with_4_byte_addresses_parse_to_their_fields() {
     };
     assert_eq!(
         BTreeV2Header::decode_frame(&header, format_widths),
-        Ok(expected.clone())
+        Ok(expected)
     );
     assert_eq!(
         BTreeV2Header::parse_from_source(
@@ -529,7 +529,7 @@ fn nodes_with_4_byte_addresses_parse_to_their_fields() {
             hdf5_pure_core::PhysicalAddress::new(0),
             format_widths,
         ),
-        Ok(expected.clone())
+        Ok(expected)
     );
     let layout = BTreeV2Layout::new(&expected, OffsetWidth::Four).unwrap();
     let root = layout.root().unwrap().parse(&internal).unwrap();

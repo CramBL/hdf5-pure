@@ -903,7 +903,7 @@ impl PowerLossReport {
 }
 
 /// Errors returned when validating a [`Recording`] in [`PowerLossTrace::parse`].
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PowerLossTraceError {
     DuplicateOperationReference {
         event: usize,

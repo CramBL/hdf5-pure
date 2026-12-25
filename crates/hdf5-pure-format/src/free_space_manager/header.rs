@@ -109,7 +109,7 @@ impl FreeSpaceManagerHeaderRef {
 /// verifies the header checksum. Client-specific section
 /// counts, classes, and records require separate validation. The stored section-list address
 /// is classified as defined or undefined at the file's offset width.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FreeSpaceManagerHeaderFrame {
     client_id: u8,
     total_space: u64,

@@ -27,7 +27,7 @@ use crate::width::FormatWidths;
 /// which returns the locator of the next candidate while the signature is absent.
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_boot_super
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SuperblockLocator {
     candidate: PhysicalAddress,
 }
@@ -133,7 +133,7 @@ pub enum SuperblockCandidateRead<'a> {
 }
 
 /// The result of parsing one candidate of the superblock search.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SuperblockCandidate {
     /// The signature is absent from the candidate, and the locator is the next candidate's.
     Absent(SuperblockLocator),

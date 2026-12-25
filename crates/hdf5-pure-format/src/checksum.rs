@@ -26,6 +26,10 @@ use crate::error;
 /// assert_eq!(checksum.finish()?, format::jenkins_lookup3(b"first second"));
 /// # Ok::<(), hdf5_pure_format::FormatError>(())
 /// ```
+#[expect(
+    missing_copy_implementations,
+    reason = "an update to a copy would leave the original without those bytes"
+)]
 pub struct JenkinsLookup3 {
     a: u32,
     b: u32,

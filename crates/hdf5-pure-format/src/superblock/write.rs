@@ -47,7 +47,7 @@ impl ModernSuperblockLayout {
 /// [`Self::new`] and [`Self::from_fields`] check the version and addresses once and store the
 /// fields by value. Repeated calls to [`Self::write_into`] or [`Encode::encode_into`] do not
 /// allocate.
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct Superblock {
     layout: ModernSuperblockLayout,
     version: u8,

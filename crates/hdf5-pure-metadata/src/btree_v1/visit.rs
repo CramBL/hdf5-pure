@@ -117,6 +117,10 @@ struct PendingV1Node {
 /// A defined, representable metadata-node address admitted once for a traversal.
 ///
 /// Holds the expected child level when the node has a parent.
+#[expect(
+    missing_copy_implementations,
+    reason = "an admitted node is parsed once, and `parse_level` consumes it"
+)]
 #[derive(Debug)]
 pub struct AdmittedV1Node {
     address: RelativeAddress,
@@ -157,6 +161,10 @@ pub enum V1NodeLevel {
 }
 
 /// An internal node's checked child level.
+#[expect(
+    missing_copy_implementations,
+    reason = "`push_children` consumes the level, so a node's children are pushed once"
+)]
 pub struct V1InternalNode {
     child_level: u8,
 }

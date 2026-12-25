@@ -734,7 +734,7 @@ impl SharedResolver for Bodies {
             _ => None,
         }
         .ok_or(FormatError::UnresolvedSharedMessage(target.to_u16()))?;
-        self.received.borrow_mut().push((reference.clone(), target));
+        self.received.borrow_mut().push((*reference, target));
         Ok(OwnedBody::exact_object(body()))
     }
 }

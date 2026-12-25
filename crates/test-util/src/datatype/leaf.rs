@@ -31,7 +31,7 @@ impl Version {
 }
 
 /// The class properties of an independent atomic datatype fixture.
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub enum Leaf {
     /// A signed big-endian integer with low and high padding bits set.
     Integer,

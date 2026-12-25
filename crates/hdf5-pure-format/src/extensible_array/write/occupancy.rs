@@ -23,6 +23,7 @@ pub enum SlotOccupancy<'a> {
 ///
 /// The statistics and total length are computed through the same block traversal as
 /// [`ExtensibleArrayPlan`](super::plan::ExtensibleArrayPlan).
+#[derive(Clone, Copy)]
 pub struct ExtensibleArrayLayout {
     /// The header statistics.
     pub stats: ExtensibleArrayStats,
