@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 extern crate alloc;
 
 mod attribute_decoding;

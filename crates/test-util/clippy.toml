@@ -1,0 +1,6 @@
+# Clippy reads this file in place of the root one, so it repeats the settings this crate needs.
+allow-unwrap-types = ["core::option::Option", "core::result::Result"]
+disallowed-methods = [
+    { path = "std::env::current_exe", reason = "Use explicit CARGO_BIN_EXE helper binaries for test subprocesses" },
+]
+doc-valid-idents = ["..", "MathWorks"]

@@ -1,3 +1,4 @@
+#![cfg(test)]
 #![cfg(all(
     feature = "fs",
     feature = "serde",

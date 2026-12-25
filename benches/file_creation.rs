@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use core::hint;
 use std::path::Path;
 

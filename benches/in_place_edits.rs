@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 extern crate alloc;
 
 use alloc::collections::BTreeMap;

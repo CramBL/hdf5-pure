@@ -4,6 +4,8 @@
 //! `Dataset::append` per batch or through a `BufferedAppender`. Opening the session and closing it
 //! happen outside the measurement. Throughput counts appended decoded bytes.
 
+#![cfg(test)]
+
 use core::num::NonZeroU32;
 use std::path::Path;
 

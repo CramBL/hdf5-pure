@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 mod addresses;
 mod complex;
 mod compound;

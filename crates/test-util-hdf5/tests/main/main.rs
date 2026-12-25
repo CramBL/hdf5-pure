@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use hdf5_pure_core::__private::SuperblockStatusFlagsExt as _;
 use hdf5_pure_core::SuperblockStatusFlags;
 use test_util_hdf5::assertion::StatusOpen;

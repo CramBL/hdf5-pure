@@ -17,6 +17,7 @@
 //!
 //! Record new figures after allocation reductions too, so later increases are compared with the
 //! reduced counts.
+#![cfg(test)]
 #![cfg(all(
     target_os = "linux",
     target_arch = "x86_64",

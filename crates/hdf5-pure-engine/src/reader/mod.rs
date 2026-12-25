@@ -168,9 +168,11 @@ mod sync;
 pub use self::fs::is_hdf5;
 pub(crate) use parsed_header::ParsedHeader;
 
-#[cfg(all(test, feature = "fs"))]
+#[cfg(test)]
+#[cfg(feature = "fs")]
 pub(crate) mod session_observer;
-#[cfg(all(test, feature = "fs"))]
+#[cfg(test)]
+#[cfg(feature = "fs")]
 pub(crate) mod test_util;
 
 #[test_util_hdf5::hdf5_1_10_tests]

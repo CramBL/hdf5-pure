@@ -65,7 +65,8 @@ mod repack;
 mod scaleoffset;
 mod source;
 mod swmr_source;
-#[cfg(all(test, feature = "std"))]
+#[cfg(test)]
+#[cfg(feature = "std")]
 mod test_data;
 #[cfg(all(test, any(target_arch = "x86_64", target_arch = "aarch64")))]
 mod test_util;
