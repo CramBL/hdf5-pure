@@ -622,12 +622,12 @@ impl Shape {
         while remaining > 0 {
             let leaf = Message::new(WireType::DATATYPE, &[u8::try_from(index % 256).unwrap(); 8]);
             let target = match self {
-                Shape::Siblings => TARGET + index * 32,
-                Shape::Repeated | Shape::Nested | Shape::Empty => TARGET,
+                Self::Siblings => TARGET + index * 32,
+                Self::Repeated | Self::Nested | Self::Empty => TARGET,
             };
             let (chunk, retained) = match self {
-                Shape::Empty => (Vec::new(), Vec::new()),
-                Shape::Nested if remaining >= 2 => {
+                Self::Empty => (Vec::new(), Vec::new()),
+                Self::Nested if remaining >= 2 => {
                     let child = Message::new(WireType::DATATYPE, &[0xCC; 8]);
                     image.place(TARGET + 128, &v1::message_record(&child));
                     let nested = Message::continuation((TARGET + 128).to_u64(), 16, Widths::EIGHT);
@@ -638,13 +638,13 @@ impl Shape {
                         vec![leaf, nested, child],
                     )
                 }
-                Shape::Repeated | Shape::Nested => {
+                Self::Repeated | Self::Nested => {
                     let leaf = Message::new(WireType::DATATYPE, &[0xAA; 8]);
                     (v1::message_record(&leaf), vec![leaf])
                 }
-                Shape::Siblings => (v1::message_record(&leaf), vec![leaf]),
+                Self::Siblings => (v1::message_record(&leaf), vec![leaf]),
             };
-            let target = if matches!(self, Shape::Nested) && remaining == 1 {
+            let target = if matches!(self, Self::Nested) && remaining == 1 {
                 TARGET + 256
             } else {
                 target

@@ -137,7 +137,7 @@ impl ChunkIndex {
     pub const fn supports_inplace_append(self) -> bool {
         matches!(
             self,
-            ChunkIndex::SingleChunk | ChunkIndex::FixedArray | ChunkIndex::ExtensibleArray
+            Self::SingleChunk | Self::FixedArray | Self::ExtensibleArray
         )
     }
 }
@@ -151,12 +151,12 @@ pub trait ChunkIndexExt: Sized {
 impl ChunkIndexExt for ChunkIndex {
     fn from_layout(index: ChunkIndexLayout) -> Self {
         match index {
-            ChunkIndexLayout::BTreeV1 { .. } => ChunkIndex::BTreeV1,
-            ChunkIndexLayout::SingleChunk { .. } => ChunkIndex::SingleChunk,
-            ChunkIndexLayout::Implicit { .. } => ChunkIndex::Implicit,
-            ChunkIndexLayout::FixedArray { .. } => ChunkIndex::FixedArray,
-            ChunkIndexLayout::ExtensibleArray { .. } => ChunkIndex::ExtensibleArray,
-            ChunkIndexLayout::BTreeV2 { .. } => ChunkIndex::BTreeV2,
+            ChunkIndexLayout::BTreeV1 { .. } => Self::BTreeV1,
+            ChunkIndexLayout::SingleChunk { .. } => Self::SingleChunk,
+            ChunkIndexLayout::Implicit { .. } => Self::Implicit,
+            ChunkIndexLayout::FixedArray { .. } => Self::FixedArray,
+            ChunkIndexLayout::ExtensibleArray { .. } => Self::ExtensibleArray,
+            ChunkIndexLayout::BTreeV2 { .. } => Self::BTreeV2,
         }
     }
 }

@@ -74,7 +74,7 @@ impl BTreeV2Header {
         file_data: &[u8],
         offset: usize,
         widths: FormatWidths,
-    ) -> Result<BTreeV2Header, FormatError> {
+    ) -> Result<Self, FormatError> {
         let size = btree_v2_header_size(widths.offsets, widths.lengths);
         let header = offset
             .checked_add(size)
@@ -121,7 +121,7 @@ impl BTreeV2Header {
         source: &(impl ReadAt<A> + ?Sized),
         address: A,
         widths: FormatWidths,
-    ) -> Result<BTreeV2Header, FormatError> {
+    ) -> Result<Self, FormatError> {
         let size = btree_v2_header_size(widths.offsets, widths.lengths);
         let range = AddressRange::new(address, size.to_u64())?;
         range.require_within(source.len())?;

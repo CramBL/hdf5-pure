@@ -315,7 +315,7 @@ fn nested_struct_roundtrip_allocations_are_bounded_by_depth(
     #[derive(Deserialize, PartialEq, Serialize)]
     struct Node {
         value: f64,
-        next: Option<Box<Node>>,
+        next: Option<Box<Self>>,
     }
 
     const SHALLOW: u32 = 16;

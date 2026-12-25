@@ -49,7 +49,7 @@ pub enum ResolveError {
 
 impl From<FormatError> for ResolveError {
     fn from(e: FormatError) -> Self {
-        ResolveError::Format(e)
+        Self::Format(e)
     }
 }
 
@@ -381,21 +381,21 @@ impl ChildLookup {
     /// exceeds [`u64::MAX`], and [`FormatError::InvalidSoftLinkTarget`] for an invalid soft target.
     fn of(addresses: AddressMap, target: Option<NamedLinkTarget>) -> Result<Self, FormatError> {
         Ok(match target {
-            Some(NamedLinkTarget::Hard(object_header_address)) => ChildLookup::Found(
-                ChildTarget::Hard(addresses.to_physical(object_header_address)?),
-            ),
+            Some(NamedLinkTarget::Hard(object_header_address)) => Self::Found(ChildTarget::Hard(
+                addresses.to_physical(object_header_address)?,
+            )),
             Some(NamedLinkTarget::Soft(target_path)) => {
-                ChildLookup::Found(ChildTarget::Soft(SoftLinkPath::parse(&target_path)?))
+                Self::Found(ChildTarget::Soft(SoftLinkPath::parse(&target_path)?))
             }
             Some(NamedLinkTarget::External {
                 filename,
                 object_path,
-            }) => ChildLookup::Found(ChildTarget::External {
+            }) => Self::Found(ChildTarget::External {
                 filename,
                 object_path,
             }),
-            Some(NamedLinkTarget::UserDefined) => ChildLookup::Found(ChildTarget::UserDefined),
-            None => ChildLookup::Absent,
+            Some(NamedLinkTarget::UserDefined) => Self::Found(ChildTarget::UserDefined),
+            None => Self::Absent,
         })
     }
 }

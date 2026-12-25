@@ -477,11 +477,9 @@ mod tests {
     impl Backend {
         fn parse(self, data: Vec<u8>) -> Result<ObjectHeader, FormatError> {
             match self {
-                Backend::Buffered => {
-                    parse(&data, AccessMode::ReadOnly, 0, crate::file_writer::WIDTHS)
-                }
-                Backend::Memory => parse_through(&BytesSource::new(&data)),
-                Backend::Seek => {
+                Self::Buffered => parse(&data, AccessMode::ReadOnly, 0, crate::file_writer::WIDTHS),
+                Self::Memory => parse_through(&BytesSource::new(&data)),
+                Self::Seek => {
                     parse_through(&ReadSeekSource::new(std::io::Cursor::new(data)).unwrap())
                 }
             }

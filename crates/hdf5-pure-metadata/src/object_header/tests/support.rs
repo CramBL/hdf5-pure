@@ -40,7 +40,7 @@ impl Driver {
         filter: MessageFilter<'_>,
     ) -> Result<ObjectHeader, FormatError> {
         match self {
-            Driver::Buffered => crate::object_header::parse_filtered(
+            Self::Buffered => crate::object_header::parse_filtered(
                 data,
                 AccessMode::ReadOnly,
                 0,
@@ -48,7 +48,7 @@ impl Driver {
                 BaseAddress::ZERO,
                 filter,
             ),
-            Driver::Source => crate::object_header::parse_from_source_filtered(
+            Self::Source => crate::object_header::parse_from_source_filtered(
                 data,
                 AccessMode::ReadOnly,
                 0,
@@ -78,15 +78,15 @@ impl ContinuationTree {
         let a1 = continuation_block(&[named(b"a1")]);
         let b1 = continuation_block(&[named(b"b1")]);
         let (a, b) = match self {
-            ContinuationTree::BothNested => (
+            Self::BothNested => (
                 continuation_block(&[named(b"a"), continuation_to(BLOCK_A1, &a1)]),
                 continuation_block(&[named(b"b"), continuation_to(BLOCK_B1, &b1)]),
             ),
-            ContinuationTree::Nested => (
+            Self::Nested => (
                 continuation_block(&[named(b"a"), continuation_to(BLOCK_A1, &a1)]),
                 continuation_block(&[named(b"b")]),
             ),
-            ContinuationTree::Siblings => (
+            Self::Siblings => (
                 continuation_block(&[named(b"a")]),
                 continuation_block(&[named(b"b")]),
             ),

@@ -376,7 +376,7 @@ impl CachePass {
     /// The cache identifies this mode by equality against this constant. Zero lies outside the
     /// range [`ChunkCache::begin_pass`] returns, and checking for `LRU` ensures the cache does not
     /// treat earlier `LRU` slots as protected by the same pass.
-    pub const LRU: CachePass = CachePass(0);
+    pub const LRU: Self = Self(0);
 }
 
 // ---------------------------------------------------------------------------

@@ -60,11 +60,11 @@ impl Fixture {
     fn build_with_heap_manager(self, manager: Option<u64>) -> Vec<u8> {
         let mut image = Image::starting_with(&[0; SUPERBLOCK_SIZE]);
         let (dataset_attributes, root_attributes) = match self {
-            Fixture::Dataset => (Some(dense_storage(&mut image, self, manager)), None),
-            Fixture::Root => (None, Some(dense_storage(&mut image, self, manager))),
+            Self::Dataset => (Some(dense_storage(&mut image, self, manager)), None),
+            Self::Root => (None, Some(dense_storage(&mut image, self, manager))),
         };
         let (link_name, datatype, raw) = match self {
-            Fixture::Dataset => (
+            Self::Dataset => (
                 "data",
                 datatype::f64_le(),
                 [1.0f64, 2.0, 3.0]
@@ -72,7 +72,7 @@ impl Fixture {
                     .flat_map(f64::to_le_bytes)
                     .collect::<Vec<_>>(),
             ),
-            Fixture::Root => {
+            Self::Root => {
                 let mut datatype =
                     datatype::header(Class::FIXED_POINT, DATATYPE_VERSION, SIGNED_I32, 4);
                 datatype.extend_from_slice(&0u16.to_le_bytes());

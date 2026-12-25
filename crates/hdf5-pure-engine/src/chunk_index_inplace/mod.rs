@@ -1078,7 +1078,7 @@ impl Located {
         // wrote but never committed -- instead of appending past them.
         let num_chunks = current_dim.div_ceil(chunk_elems);
 
-        let mut located = Located {
+        let mut located = Self {
             dimension,
             current_dim,
             length_width: widths.lengths,

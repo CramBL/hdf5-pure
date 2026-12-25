@@ -133,7 +133,7 @@ impl FreeSpaceManagerHeader {
     /// allocated length, an empty manager records nonzero free bytes, or a header of one or
     /// more sections stores the undefined address for its section list or a used length too
     /// short for its sections.
-    pub fn parse(widths: FormatWidths, data: &[u8]) -> Result<FreeSpaceManagerHeader, FormatError> {
+    pub fn parse(widths: FormatWidths, data: &[u8]) -> Result<Self, FormatError> {
         Self::from_frame(&FreeSpaceManagerHeaderFrame::parse(widths, data)?)
     }
 

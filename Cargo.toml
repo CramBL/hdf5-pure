@@ -178,6 +178,7 @@ mismatching_type_param_order = "warn"
 pub_without_shorthand = "warn"
 rc_mutex = "warn"
 same_name_method = "warn"
+use_self = "warn"
 
 # Expressions.
 debug_assert_with_mut_call = "warn"
@@ -302,8 +303,6 @@ missing_fields_in_debug = "allow"
 must_use_candidate = "allow"
 # TODO
 return_self_not_must_use = "allow"
-# TODO: each site becomes `Self`.
-use_self = "allow"
 
 # Documentation.
 # TODO: doc comments with an identifier outside backticks.

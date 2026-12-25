@@ -103,7 +103,7 @@ pub(crate) enum ExactError<E> {
     TrailingBytes { consumed: usize, frame_len: usize },
 }
 
-impl<E: Into<FormatError>> From<ExactError<E>> for FormatError {
+impl<E: Into<Self>> From<ExactError<E>> for FormatError {
     fn from(error: ExactError<E>) -> Self {
         match error {
             ExactError::Decode(error) => error.into(),

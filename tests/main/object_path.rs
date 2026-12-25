@@ -54,8 +54,8 @@ enum EntryPoint {
 impl EntryPoint {
     fn dataset(self, file: &File, path: &str) -> Result<Dataset, Error> {
         match self {
-            EntryPoint::File => file.dataset(path),
-            EntryPoint::Root => file.root().dataset(path),
+            Self::File => file.dataset(path),
+            Self::Root => file.root().dataset(path),
         }
     }
 }
@@ -325,13 +325,13 @@ enum StagedWrite {
 impl StagedWrite {
     fn stage(self, group: &Group, path: &str) -> Result<(), Error> {
         match self {
-            StagedWrite::CreateDataset => group
+            Self::CreateDataset => group
                 .create_dataset(path, |b| {
                     b.with_data::<i32>(&[1]);
                 })
                 .map(|_| ()),
-            StagedWrite::CreateGroup => group.create_group(path).map(|_| ()),
-            StagedWrite::Delete => group.delete(path),
+            Self::CreateGroup => group.create_group(path).map(|_| ()),
+            Self::Delete => group.delete(path),
         }
     }
 }
@@ -499,18 +499,18 @@ impl BuilderEntryPoint {
     fn build(self, name: &str) -> Result<Vec<u8>, Error> {
         let mut builder = FileBuilder::new();
         match self {
-            BuilderEntryPoint::CommittedDatatype => {
+            Self::CommittedDatatype => {
                 builder.commit_datatype(name, Datatype::i32());
             }
-            BuilderEntryPoint::GroupDataset => {
+            Self::GroupDataset => {
                 let mut group = builder.create_group("g");
                 group.create_dataset(name).with_data::<i32>(&[1]);
                 builder.add_group(group.finish());
             }
-            BuilderEntryPoint::RootDataset => {
+            Self::RootDataset => {
                 builder.create_dataset(name).with_data::<i32>(&[1]);
             }
-            BuilderEntryPoint::RootGroup => {
+            Self::RootGroup => {
                 let group = builder.create_group(name);
                 builder.add_group(group.finish());
             }

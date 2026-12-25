@@ -16,16 +16,16 @@ pub(super) enum Creation {
 impl Creation {
     pub(super) fn write(self, path: &Path, configure: impl FnOnce(&mut DatasetBuilder)) {
         match self {
-            Creation::Buffered | Creation::Streaming => {
+            Self::Buffered | Self::Streaming => {
                 let mut builder = FileBuilder::new();
                 configure(builder.create_dataset("schema"));
-                if matches!(self, Creation::Streaming) {
+                if matches!(self, Self::Streaming) {
                     builder.write(path).unwrap();
                 } else {
                     std::fs::write(path, builder.finish().unwrap()).unwrap();
                 }
             }
-            Creation::Edit => {
+            Self::Edit => {
                 FileBuilder::new().write(path).unwrap();
                 let file = File::open_rw(path).unwrap();
                 file.root().create_dataset("schema", configure).unwrap();

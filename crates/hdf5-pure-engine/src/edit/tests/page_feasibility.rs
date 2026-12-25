@@ -248,7 +248,7 @@ impl WriteEngine {
             .to_physical(self.context.superblock().root_group_address())
             .unwrap()
             .get();
-        let mut region = WriteEngine::gather_oh_messages(
+        let mut region = Self::gather_oh_messages(
             &self.image(),
             PhysicalAddress::new(old_root),
             self.context.address_map(),

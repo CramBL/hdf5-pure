@@ -45,12 +45,12 @@ impl WriteBuffering {
     /// Returns the merge page size and byte budget, or `None` when buffering is disabled.
     const fn budget(self) -> Option<(u64, usize)> {
         match self {
-            WriteBuffering::Unbuffered => None,
-            WriteBuffering::Operation {
+            Self::Unbuffered => None,
+            Self::Operation {
                 page_size,
                 max_bytes,
             }
-            | WriteBuffering::Session {
+            | Self::Session {
                 page_size,
                 max_bytes,
             } => Some((page_size, max_bytes)),

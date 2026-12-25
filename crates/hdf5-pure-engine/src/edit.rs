@@ -845,18 +845,18 @@ impl Placement {
     /// The absolute file address the bytes will occupy.
     fn address(self) -> u64 {
         match self {
-            Placement::Aggregated { addr, .. }
-            | Placement::Reused { addr, .. }
-            | Placement::Appended { addr, .. } => addr,
+            Self::Aggregated { addr, .. }
+            | Self::Reused { addr, .. }
+            | Self::Appended { addr, .. } => addr,
         }
     }
 
     /// The reserved byte count, which the placed bytes must match exactly.
     fn len(self) -> u64 {
         match self {
-            Placement::Aggregated { len, .. }
-            | Placement::Reused { len, .. }
-            | Placement::Appended { len, .. } => len,
+            Self::Aggregated { len, .. }
+            | Self::Reused { len, .. }
+            | Self::Appended { len, .. } => len,
         }
     }
 }

@@ -262,7 +262,7 @@ impl LinkMessage {
     /// Propagates the structural errors of [`LinkMessageView::parse_prefix`]. After decoding,
     /// returns [`FormatError::InvalidLinkType`] for a user-defined kind or
     /// [`FormatError::InvalidSoftLinkEncoding`] for a soft path with invalid UTF-8.
-    pub fn parse(data: &[u8], offset_width: OffsetWidth) -> Result<LinkMessage, FormatError> {
+    pub fn parse(data: &[u8], offset_width: OffsetWidth) -> Result<Self, FormatError> {
         Ok(LinkMessageView::decode_prefix(data, offset_width)?
             .try_map(|view| view.to_text())
             .map_err(LinkProjectionError::into_format)?

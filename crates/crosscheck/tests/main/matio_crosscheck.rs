@@ -365,13 +365,13 @@ impl MatVar {
 
     /// Access a struct field by name. The returned borrow is invalidated if
     /// this parent is dropped; tests must not move the parent.
-    pub fn field(&self, name: &str) -> Option<MatVar> {
+    pub fn field(&self, name: &str) -> Option<Self> {
         let c = CString::new(name).unwrap();
         let p = unsafe { ffi::Mat_VarGetStructFieldByName(self.ptr, c.as_ptr(), 0) };
         if p.is_null() {
             None
         } else {
-            Some(MatVar {
+            Some(Self {
                 ptr: p,
                 owned: false,
             })
@@ -398,7 +398,7 @@ impl MatVar {
             ffi::Mat_VarCreateStruct2(c.as_ptr(), 2, dims.as_ptr(), cfield_ptrs.as_ptr())
         };
         assert!(!ptr.is_null(), "Mat_VarCreateStruct2({name}) failed");
-        MatVar { ptr, owned: true }
+        Self { ptr, owned: true }
     }
 
     /// Build MATLAB `struct([])`: a struct array of zero elements and no
@@ -411,11 +411,11 @@ impl MatVar {
         let ptr =
             unsafe { ffi::Mat_VarCreateStruct2(c.as_ptr(), 2, dims.as_ptr(), field_ptrs.as_ptr()) };
         assert!(!ptr.is_null(), "Mat_VarCreateStruct2({name}) failed");
-        MatVar { ptr, owned: true }
+        Self { ptr, owned: true }
     }
 
     /// Attach `value` as the named field. Transfers ownership of `value`.
-    pub fn set_field(&mut self, name: &str, value: MatVar) {
+    pub fn set_field(&mut self, name: &str, value: Self) {
         let c = CString::new(name).unwrap();
         let raw = value.ptr;
         // After transfer, the struct owns the child. Prevent our Drop from

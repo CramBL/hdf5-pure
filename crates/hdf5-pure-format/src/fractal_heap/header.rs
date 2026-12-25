@@ -160,7 +160,7 @@ impl FractalHeapHeader {
         let filtering = FractalHeapFiltering::parse(&mut cursor, lengths, filter_encoded_len)?;
         debug_assert!(cursor.remaining().is_empty());
 
-        Ok(FractalHeapHeader {
+        Ok(Self {
             heap_id_length,
             flags,
             max_managed_object_size,

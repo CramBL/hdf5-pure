@@ -79,7 +79,7 @@ impl ByteWriter for Vec<u8> {
         PhysicalAddress::new(self.len() as u64)
     }
     fn reserve(&mut self, additional: ByteLength) -> Result<(), FormatError> {
-        Vec::reserve(self, additional.to_usize()?);
+        Self::reserve(self, additional.to_usize()?);
         Ok(())
     }
 }
