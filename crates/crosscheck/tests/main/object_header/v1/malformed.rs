@@ -55,7 +55,8 @@ enum Malformation {
 impl Malformation {
     // The chunk decoders in `H5Ocache.c` report record framing errors:
     // `H5O_chunk_deserialize` in HDF5 1.8.23 and `H5O__chunk_deserialize` in HDF5 1.10.11,
-    // 1.12.3, 1.14.6, and 2.2.0.
+    // 1.12.3, 1.14.6, 2.2.0, and 2.3.1. From 2.3.1 on, it reads through the byte cursor of
+    // `H5bcursor.h` and reports an overrun as an overflow.
     /// Asserts a file-open failure with the expected innermost libhdf5 format error.
     ///
     /// # Panics
@@ -72,6 +73,11 @@ impl Malformation {
             "H5O__chunk_deserialize"
         };
         let (minor, function, description) = match self {
+            Self::BodyOverrun { .. } if version >= (2, 3, 1) => (
+                MinorErrorCode::Overflow,
+                chunk_decoder,
+                "ran off end of buffer while decoding",
+            ),
             Self::BodyOverrun { .. } if version >= (2, 2, 0) => (
                 MinorErrorCode::BadValue,
                 chunk_decoder,
@@ -87,13 +93,17 @@ impl Malformation {
                 chunk_decoder,
                 "gap found in early version of file format",
             ),
-            // `H5O__cont_decode` in `H5Ocont.c`, HDF5 1.14.6 and 2.2.0, checks whether
+            // `H5O__cont_decode` in `H5Ocont.c`, HDF5 1.14.6, 2.2.0, and 2.3.1, checks whether
             // the body has room for the length field after decoding the address.
             #[cfg(feature = "__libhdf5-1.14")]
             Self::ShortContinuation => (
                 MinorErrorCode::Overflow,
                 "H5O__cont_decode",
-                "ran off end of input buffer while decoding",
+                if version >= (2, 3, 1) {
+                    "ran off end of buffer while decoding"
+                } else {
+                    "ran off end of input buffer while decoding"
+                },
             ),
             Self::UnalignedBody => (
                 MinorErrorCode::CantLoad,

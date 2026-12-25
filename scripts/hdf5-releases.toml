@@ -24,8 +24,15 @@ tag = "hdf5_1.14.6"
 sha256 = "09ee1c671a87401a5201c06106650f62badeea5a3b3941e9b1e2e1e08317357f"
 feature = "__libhdf5-1.14"
 
-[series."2"]
+[series."2.2"]
 version = "2.2.0"
 tag = "2.2.0"
 sha256 = "5b8d75125ae7b4fef55d3b39e8d3dbfd238cdf63b6518afd67fa69ac80f06542"
+# The 2.x series share a crosscheck feature: a test that differs between them branches on the linked version.
+feature = "__libhdf5-2"
+
+[series."2.3"]
+version = "2.3.1"
+tag = "2.3.1"
+sha256 = "2bd001544e1983aded240594d362ea774973ed75573f50ebb664574e31c61c08"
 feature = "__libhdf5-2"
