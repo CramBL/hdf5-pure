@@ -94,6 +94,7 @@ non_ascii_idents = "warn"
 redundant_lifetimes = "warn"
 single_use_lifetimes = "warn"
 trivial_casts = "warn"
+trivial_numeric_casts = "warn"
 unexpected_cfgs = "warn"
 unnameable_types = "warn"
 unreachable_pub = "warn"
@@ -109,8 +110,6 @@ missing_docs = "allow"
 missing_debug_implementations = "allow"
 # TODO
 missing_copy_implementations = "allow"
-# TODO
-trivial_numeric_casts = "allow"
 # TODO
 let_underscore_drop = "allow"
 # TODO: each site carries an `expect` with the reason.

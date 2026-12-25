@@ -1,4 +1,3 @@
-use alloc::vec;
 use alloc::vec::Vec;
 
 use hdf5_pure_core::CharacterSet;
@@ -35,7 +34,7 @@ macro_rules! assert_converts {
     ($target:ty, $raw:expr, $datatype:expr, $first:expr) => {{
         assert_eq!(
             <$target>::convert_raw($raw, $datatype).unwrap(),
-            vec![$first as $target, 3 as $target]
+            [$first, 3_u8].map(|value| <$target>::try_from(value).unwrap())
         );
     }};
 }
@@ -73,7 +72,7 @@ fn converts_every_fixed_point_element(
 ) {
     let datatype = maybe_enumeration(fixed(size, signed, order, offset, precision), enumeration);
     let first = if signed && precision == 4 { 3 } else { 11 };
-    let raw = [first << offset, 3u64 << offset]
+    let raw = [u64::from(first) << offset, 3u64 << offset]
         .into_iter()
         .flat_map(|word| {
             let bytes = match order {

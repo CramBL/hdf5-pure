@@ -567,14 +567,14 @@ impl_pad_strided!(pad_strided_i64, i64, 0i64);
 /// If all values are zero or subnormal the reference's `exponent()` returns
 /// `-EBIAS`, which we signal here as `emax_biased = 0` — the encoder then
 /// emits a single zero-bit empty-block marker.
-fn fwd_cast_f32(vals: &[f32; BLOCK_SIZE]) -> (u32, [i32; BLOCK_SIZE]) {
+fn fwd_cast_f32(vals: &[f32; BLOCK_SIZE]) -> (u64, [i32; BLOCK_SIZE]) {
     let mut out = [0i32; BLOCK_SIZE];
     let e = fwd_cast_f32_slice(vals, &mut out);
     (e, out)
 }
 
 /// N-D variant: fills `coeffs` in-place and returns `emax_biased`.
-fn fwd_cast_f32_slice(vals: &[f32], coeffs: &mut [i32]) -> u32 {
+fn fwd_cast_f32_slice(vals: &[f32], coeffs: &mut [i32]) -> u64 {
     debug_assert_eq!(vals.len(), coeffs.len());
     let mut ieee_max: i32 = 0;
     for &v in vals {
@@ -593,7 +593,7 @@ fn fwd_cast_f32_slice(vals: &[f32], coeffs: &mut [i32]) -> u32 {
         }
         return 0;
     }
-    let emax_biased = (ieee_max + 1) as u32;
+    let emax_biased = (ieee_max + 1) as u64;
     let scale_exp = 30 + EBIAS_F32 - 1 - ieee_max;
     let scale = pow2_f64(scale_exp);
     for i in 0..vals.len() {
@@ -614,13 +614,13 @@ fn fwd_cast_f32_slice(vals: &[f32], coeffs: &mut [i32]) -> u32 {
 ///
 /// Given the stored header value `emax_biased = frexp_emax + EBIAS`, the
 /// dequantization scale is `2^(emax_biased - EBIAS - 30)`.
-fn inv_cast_f32(emax_biased: u32, coeffs: &[i32; BLOCK_SIZE]) -> [f32; BLOCK_SIZE] {
+fn inv_cast_f32(emax_biased: u64, coeffs: &[i32; BLOCK_SIZE]) -> [f32; BLOCK_SIZE] {
     let mut result = [0.0f32; BLOCK_SIZE];
     inv_cast_f32_slice(emax_biased, coeffs, &mut result);
     result
 }
 
-fn inv_cast_f32_slice(emax_biased: u32, coeffs: &[i32], out: &mut [f32]) {
+fn inv_cast_f32_slice(emax_biased: u64, coeffs: &[i32], out: &mut [f32]) {
     debug_assert_eq!(coeffs.len(), out.len());
     for v in out.iter_mut() {
         *v = 0.0;
@@ -629,8 +629,8 @@ fn inv_cast_f32_slice(emax_biased: u32, coeffs: &[i32], out: &mut [f32]) {
         return;
     }
     #[expect(
-        clippy::cast_possible_wrap,
-        reason = "emax_biased is a stored 8-bit f32 exponent (0..=255); cast to i32 never wraps"
+        clippy::cast_possible_truncation,
+        reason = "emax_biased is a stored 8-bit f32 exponent (0..=255), so it fits i32"
     )]
     let exp = emax_biased as i32 - EBIAS_F32 - 30;
     let scale = pow2_f64(exp);
@@ -1206,7 +1206,7 @@ macro_rules! impl_few_ints {
                 let mut xx = x;
                 let mut i = 0;
                 while xx != 0 {
-                    data[i] |= ((xx & 1) as $uint) << k;
+                    data[i] |= <$uint>::from(xx & 1 == 1) << k;
                     xx >>= 1;
                     i += 1;
                 }
@@ -1297,7 +1297,7 @@ macro_rules! impl_many_ints {
                 bits -= m;
                 for i in 0..m {
                     if r.read_bit() {
-                        data[i] |= (1 as $uint) << k;
+                        data[i] |= <$uint>::from(1u8) << k;
                     }
                 }
                 // step 2: unary run-length decode remainder
@@ -1311,7 +1311,7 @@ macro_rules! impl_many_ints {
                             }
                             n += 1;
                         }
-                        data[n] |= (1 as $uint) << k;
+                        data[n] |= <$uint>::from(1u8) << k;
                     } else {
                         break;
                     }
@@ -1354,7 +1354,7 @@ fn encode_block_f32(w: &mut BitWriter, vals: &[f32; BLOCK_SIZE], maxbits: usize)
     // `emax_biased` holds `emax + 1` where `emax` is the raw IEEE biased
     // exponent of the block's largest-magnitude value. ZFP stores this
     // `emax + 1` value directly (matches reference LLNL/zfp output).
-    w.write(EBITS_F32, u64::from(emax_biased));
+    w.write(EBITS_F32, emax_biased);
 
     // Step 2: forward lifting transform
     fwd_lift_i32(&mut icoeffs);
@@ -1396,11 +1396,7 @@ fn decode_block_f32(r: &mut BitReader<'_>, maxbits: usize) -> Result<[f32; BLOCK
     }
 
     // Read exponent — the stored value is `emax + 1` (see encode_block_f32).
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "r.read(EBITS_F32) yields an 8-bit value (returned as u64); fits u32"
-    )]
-    let emax_biased = r.read(EBITS_F32) as u32;
+    let emax_biased = r.read(EBITS_F32);
 
     // Decode coefficients
     let header_bits = 1 + EBITS_F32 as usize;
@@ -1484,7 +1480,7 @@ macro_rules! impl_int_block_codec {
             let start = w.position();
             let mut icoeffs = *vals;
             $fwd_lift(&mut icoeffs);
-            let mut ucoeffs = [0 as $uint; BLOCK_SIZE];
+            let mut ucoeffs: [$uint; BLOCK_SIZE] = [0; BLOCK_SIZE];
             for i in 0..BLOCK_SIZE {
                 ucoeffs[i] = $to_uint(icoeffs[i]);
             }
@@ -1493,10 +1489,10 @@ macro_rules! impl_int_block_codec {
             pad_bits(w, maxbits.saturating_sub(used));
         }
         fn $dec(r: &mut BitReader<'_>, maxbits: usize) -> Result<[$int; BLOCK_SIZE], Error> {
-            let mut ucoeffs = [0 as $uint; BLOCK_SIZE];
+            let mut ucoeffs: [$uint; BLOCK_SIZE] = [0; BLOCK_SIZE];
             let bits_consumed = $dec_ints(r, maxbits, $intprec, &mut ucoeffs, BLOCK_SIZE);
             skip_bits(r, maxbits.saturating_sub(bits_consumed));
-            let mut icoeffs = [0 as $int; BLOCK_SIZE];
+            let mut icoeffs: [$int; BLOCK_SIZE] = [0; BLOCK_SIZE];
             for i in 0..BLOCK_SIZE {
                 icoeffs[i] = $to_int(ucoeffs[i]);
             }
@@ -1546,10 +1542,10 @@ macro_rules! impl_float_block_nd {
      $fwd_xform:ident, $inv_xform:ident,
      $int2uint:ident, $uint2int:ident, $perm:ident,
      $enc_ints:ident, $dec_ints:ident, $intprec:expr,
-     $ebits:expr, $emax_ty:ty) => {
+     $ebits:expr) => {
         fn $enc(w: &mut BitWriter, block: &[$scalar; $bs], maxbits: usize) {
             let start = w.position();
-            let mut icoeffs = [0 as $int; $bs];
+            let mut icoeffs: [$int; $bs] = [0; $bs];
             let emax_biased = $fwd_cast_slice(block, &mut icoeffs);
             if emax_biased == 0 {
                 w.write_bit(false);
@@ -1557,9 +1553,9 @@ macro_rules! impl_float_block_nd {
                 return;
             }
             w.write_bit(true);
-            w.write($ebits, u64::from(emax_biased));
+            w.write($ebits, emax_biased);
             $fwd_xform(&mut icoeffs);
-            let mut ucoeffs = [0 as $uint; $bs];
+            let mut ucoeffs: [$uint; $bs] = [0; $bs];
             for i in 0..$bs {
                 ucoeffs[i] = $int2uint(icoeffs[$perm[i] as usize]);
             }
@@ -1578,21 +1574,13 @@ macro_rules! impl_float_block_nd {
                 skip_bits(r, remaining);
                 return Ok([$zero; $bs]);
             }
-            // `#[allow]`, not `#[expect]`: `$emax_ty` is `u64` for f64 blocks
-            // (the cast is identity, so the lint never fires) and `u32` for f32
-            // blocks (a safe narrowing of an 8-bit exponent). An `#[expect]`
-            // would be unfulfilled in the u64 expansions.
-            #[allow(
-                clippy::cast_possible_truncation,
-                reason = "exponent occupies $ebits (8 or 11) bits, so it fits the narrower $emax_ty"
-            )]
-            let emax_biased: $emax_ty = r.read($ebits) as $emax_ty;
+            let emax_biased = r.read($ebits);
             let header_bits = 1 + ($ebits as usize);
             let coeff_bits = maxbits.saturating_sub(header_bits);
-            let mut ucoeffs = [0 as $uint; $bs];
+            let mut ucoeffs: [$uint; $bs] = [0; $bs];
             let bits_consumed = $dec_ints(r, coeff_bits, $intprec, &mut ucoeffs, $bs);
             skip_bits(r, coeff_bits.saturating_sub(bits_consumed));
-            let mut icoeffs = [0 as $int; $bs];
+            let mut icoeffs: [$int; $bs] = [0; $bs];
             for i in 0..$bs {
                 icoeffs[$perm[i] as usize] = $uint2int(ucoeffs[i]);
             }
@@ -1613,7 +1601,7 @@ macro_rules! impl_int_block_nd {
             let start = w.position();
             let mut icoeffs = *block;
             $fwd_xform(&mut icoeffs);
-            let mut ucoeffs = [0 as $uint; $bs];
+            let mut ucoeffs: [$uint; $bs] = [0; $bs];
             for i in 0..$bs {
                 ucoeffs[i] = $int2uint(icoeffs[$perm[i] as usize]);
             }
@@ -1622,7 +1610,7 @@ macro_rules! impl_int_block_nd {
             pad_bits(w, maxbits.saturating_sub(used));
         }
         fn $dec(r: &mut BitReader<'_>, maxbits: usize) -> Result<[$int; $bs], Error> {
-            let mut ucoeffs = [0 as $uint; $bs];
+            let mut ucoeffs: [$uint; $bs] = [0; $bs];
             let bits_consumed = $dec_ints(r, maxbits, $intprec, &mut ucoeffs, $bs);
             skip_bits(r, maxbits.saturating_sub(bits_consumed));
             let mut icoeffs = [$zero; $bs];
@@ -1654,8 +1642,7 @@ impl_float_block_nd!(
     encode_few_ints_u32,
     decode_few_ints_u32,
     32u32,
-    EBITS_F32,
-    u32
+    EBITS_F32
 );
 impl_float_block_nd!(
     encode_block_f64_2d,
@@ -1675,8 +1662,7 @@ impl_float_block_nd!(
     encode_few_ints_u64,
     decode_few_ints_u64,
     64u32,
-    EBITS_F64,
-    u64
+    EBITS_F64
 );
 impl_int_block_nd!(
     encode_block_i32_2d,
@@ -1730,8 +1716,7 @@ impl_float_block_nd!(
     encode_few_ints_u32,
     decode_few_ints_u32,
     32u32,
-    EBITS_F32,
-    u32
+    EBITS_F32
 );
 impl_float_block_nd!(
     encode_block_f64_3d,
@@ -1751,8 +1736,7 @@ impl_float_block_nd!(
     encode_few_ints_u64,
     decode_few_ints_u64,
     64u32,
-    EBITS_F64,
-    u64
+    EBITS_F64
 );
 impl_int_block_nd!(
     encode_block_i32_3d,
@@ -1806,8 +1790,7 @@ impl_float_block_nd!(
     encode_many_ints_u32,
     decode_many_ints_u32,
     32u32,
-    EBITS_F32,
-    u32
+    EBITS_F32
 );
 impl_float_block_nd!(
     encode_block_f64_4d,
@@ -1827,8 +1810,7 @@ impl_float_block_nd!(
     encode_many_ints_u64,
     decode_many_ints_u64,
     64u32,
-    EBITS_F64,
-    u64
+    EBITS_F64
 );
 impl_int_block_nd!(
     encode_block_i32_4d,
