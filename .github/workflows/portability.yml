@@ -162,7 +162,7 @@ jobs:
           shared-key: portability-${{ matrix.cache || matrix.name }}-${{ steps.image.outputs.identity }}
           cache-bin: false
           cache-targets: ${{ steps.image.outputs.candidate != 'true' }}
-          save-if: ${{ github.ref == 'refs/heads/main' && matrix.shard != 'free-space' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.shard != 'other' }}
 
       - name: Install tools
         uses: $/.github/actions/install-tools

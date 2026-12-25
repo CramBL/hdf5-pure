@@ -112,16 +112,18 @@ test-32bit-hdf5 FEATURES="serde,ndarray,provenance":
 
 # The crosschecks against the C library, cross-compiled and linked for the
 # same big-endian target `test-big-endian` checks. `QEMU_TEST_SHARD` defaults to `all`.
-# `free-space` selects names containing `file_space`, and `other` excludes them.
+# `free-space` selects the external crosschecks with `file_space` in their names and all native
+# crosschecks, and `other` the remaining external crosschecks.
 test-big-endian-hdf5 FEATURES="serde,ndarray,provenance":
     #!/usr/bin/env bash
     set -euo pipefail
+    shard="${QEMU_TEST_SHARD-all}"
     test_args=()
-    case "${QEMU_TEST_SHARD-all}" in
+    case "$shard" in
         all) ;;
         free-space) test_args=(-- file_space) ;;
         other) test_args=(-- --skip file_space) ;;
-        *) printf 'Unknown QEMU_TEST_SHARD: %q\n' "$QEMU_TEST_SHARD" >&2; exit 1 ;;
+        *) printf 'Unknown QEMU_TEST_SHARD: %q\n' "$shard" >&2; exit 1 ;;
     esac
     cross test {{ CROSS_VERBOSE }} \
         --config 'build.rustc-wrapper=""' \
@@ -135,7 +137,7 @@ test-big-endian-hdf5 FEATURES="serde,ndarray,provenance":
         --features "libhdf5,__libhdf5-bundled,{{ FEATURES }}" \
         "${test_args[@]}"
 
-    test_native() {
+    if [[ "$shard" != other ]]; then
         cross test {{ CROSS_VERBOSE }} \
             --config 'build.rustc-wrapper=""' \
             --config 'target."s390x-unknown-linux-gnu".linker="s390x-linux-gnu-gcc"' \
@@ -143,26 +145,7 @@ test-big-endian-hdf5 FEATURES="serde,ndarray,provenance":
             --locked \
             --profile {{ QEMU_PROFILE }} \
             --target s390x-unknown-linux-gnu \
-            -p {{ CROSSCHECK }} -p hdf5-pure -p hdf5-pure-engine --lib \
+            -p {{ CROSSCHECK }} -p hdf5-pure -p hdf5-pure-engine --lib native_crosschecks \
             --no-default-features \
-            --features "libhdf5,__libhdf5-bundled,{{ FEATURES }}" \
-            "$@"
-    }
-    case "${QEMU_TEST_SHARD-all}" in
-        all) test_native -- native_crosschecks ;;
-        other) test_native -- native_crosschecks --skip file_space ;;
-        free-space)
-            # The test harness combines positional filters with OR. List native crosschecks first
-            # to select only those whose names also contain `file_space`.
-            native_tests="$(test_native -- native_crosschecks --list)"
-            native_args=(-- --exact)
-            while IFS= read -r test; do
-                if [[ "$test" == *file_space*": test" ]]; then
-                    native_args+=("${test%: test}")
-                fi
-            done <<< "$native_tests"
-            if (( ${#native_args[@]} > 2 )); then
-                test_native "${native_args[@]}"
-            fi
-            ;;
-    esac
+            --features "libhdf5,__libhdf5-bundled,{{ FEATURES }}"
+    fi
