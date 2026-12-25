@@ -3,7 +3,7 @@
 //! Every bound here is a statement about how the work *scales* — a windowed read
 //! allocates on the order of its window, a chunked read allocates a fixed number
 //! of blocks per chunk — so it holds on every platform, where an exact count does
-//! not. Those are pinned separately, on one platform, in
+//! not. Those are pinned on one platform, by the snapshot tests here and in
 //! `tests/allocation_baseline.rs`.
 //!
 //! Scaling is not the same as unbreakable, and the margins differ: some byte and

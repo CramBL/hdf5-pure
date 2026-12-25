@@ -8,7 +8,8 @@
 //! set. The feature list in its `cfg` attribute is maintained by hand and must include each added
 //! feature.
 //!
-//! Run `just soundness::heap-baseline` to compare recorded figures. Record new figures with:
+//! Run `just soundness::heap-baseline` to compare the recorded figures of this and the other
+//! allocation test binaries. Record new figures with:
 //!
 //! ```sh
 //! just soundness::heap-baseline-record

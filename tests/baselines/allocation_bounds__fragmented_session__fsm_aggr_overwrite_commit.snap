@@ -1,0 +1,16 @@
+---
+source: tests/allocation_bounds/fragmented_session.rs
+expression: report
+---
+Commit an overwrite of a dataset of 64 i32 in a file with the FSM_AGGR strategy
+
+free sections
+       3,840  total
+
+allocations
+          42  total
+
+bytes
+       4,963  total
+       3,415  peak
+         368  retained
