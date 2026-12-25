@@ -28,7 +28,8 @@ scripts/python/.venv/
 .pytest_cache/
 __pycache__/
 
-# Vale: synced packages, pinned by URL in .vale.ini. The project style and
+# Vale: synced packages, pinned by URL and digest in .vale.ini. The project style and
 # vocabulary are committed.
 .vale/styles/Slop/
+.vale/styles/config/grammars/
 .vale/styles/.vale-config/

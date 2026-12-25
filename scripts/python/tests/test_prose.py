@@ -4,13 +4,14 @@ No test runs Vale or reaches the network: `_VALE_JSON` and `_CONTRASTIVE_JSON`
 are captured replies.
 """
 
+import re
 from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
 
 import repository
-from hdf5_pure_scripts import prose
+from hdf5_pure_scripts import prose, repo_root
 
 _VALE_JSON = """\
 {
@@ -148,13 +149,68 @@ def test_comment_text_keeps_the_comments_and_blanks_the_rest(source: str, expect
 @pytest.mark.parametrize(
     ("reported", "expected"),
     [
-        ("vale version 3.20.0\n", "3.20.0"),
-        ("vale version v3.20.0\n", "3.20.0"),
+        ("vale version 3.33.1\n", "3.33.1"),
+        ("vale version v3.33.1\n", "3.33.1"),
         ("no version here\n", None),
     ],
 )
 def test_normalize_version_reads_the_dotted_version(reported: str, expected: str | None) -> None:
     assert prose.normalize_version(reported) == expected
+
+
+_PINNED_PACKAGES = [
+    package.strip()
+    for package in (repo_root() / ".vale.ini")
+    .read_text()
+    .replace("\\\n", "")
+    .partition("\nPackages = ")[2]
+    .partition("\n")[0]
+    .split(",")
+]
+
+
+@pytest.mark.parametrize("package", _PINNED_PACKAGES)
+def test_vale_config_pins_each_package_to_a_digest(package: str) -> None:
+    assert re.search(r"\.zip#sha256:[0-9a-f]{64}$", package)
+
+
+@pytest.mark.parametrize("language", ["python", "rust"])
+def test_vale_config_pins_the_grammar_of_the_pinned_vale_release(language: str) -> None:
+    release = f"https://github.com/vale-cli/vale/releases/download/v{prose.PINNED_VERSION}"
+    assert f"{release}/grammar-{language}.zip" in [
+        package.partition("#")[0] for package in _PINNED_PACKAGES
+    ]
+
+
+def _shell_engine(script: str) -> prose.Engine:
+    return prose.Engine(argv=["sh", "-c", script, "vale"], description="sh")
+
+
+@pytest.mark.parametrize(
+    ("installed", "expected"),
+    [
+        ((), "sync\n"),
+        (("Slop",), "sync\n"),
+        (("Slop", "config/grammars"), "sync --if-needed\n"),
+    ],
+    ids=["nothing", "style_only", "style_and_grammars"],
+)
+def test_ensure_synced_syncs_unconditionally_without_the_grammars(
+    tmp_path: Path, installed: tuple[str, ...], expected: str
+) -> None:
+    for directory in installed:
+        (tmp_path / ".vale" / "styles" / directory).mkdir(parents=True)
+
+    prose._ensure_synced(_shell_engine('echo "$@" > arguments'), tmp_path)
+
+    assert (tmp_path / "arguments").read_text() == expected
+
+
+def test_ensure_synced_exits_when_the_sync_fails(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit) as raised:
+        prose._ensure_synced(_shell_engine("exit 2"), tmp_path)
+
+    assert str(raised.value) == "error: vale could not sync the packages .vale.ini pins"
 
 
 def test_summary_counts_what_the_run_covered_and_found() -> None:

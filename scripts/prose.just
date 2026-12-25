@@ -5,7 +5,7 @@ uv := "uv run --project scripts/python --locked"
 # The gate CI runs: alerts on lines added since BASE, and every commit message in the range.
 default BASE="origin/main": (added BASE)
 
-# Download the style packages .vale.ini pins into .vale/styles/.
+# Download the style and the grammars .vale.ini pins into .vale/styles/.
 sync:
     {{ uv }} lint-prose sync
 
