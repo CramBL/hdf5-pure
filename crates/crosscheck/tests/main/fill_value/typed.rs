@@ -11,6 +11,7 @@ use libhdf5::Extent as NativeExtent;
 use libhdf5::H5Type;
 use libhdf5::ObjectReference as _;
 use libhdf5::ObjectReference1;
+use libhdf5::datatype::StringPadding as NativeStringPadding;
 use libhdf5::plist::dataset_create::{
     DatasetCreate, FillTime as NativeFillTime, FillValue as NativeFillValue,
 };
@@ -19,7 +20,6 @@ use libhdf5_sys::h5d;
 use libhdf5_sys::h5p;
 use libhdf5_sys::h5p::H5P_DEFAULT;
 use libhdf5_sys::h5s::H5S_ALL;
-use libhdf5_sys::h5t::{self, H5T_cset_t, H5T_str_t};
 use rstest::rstest;
 use test_util_hdf5::dataset::AppendMode;
 use test_util_hdf5::file;
@@ -229,16 +229,15 @@ fn complete_typed_fills_preserve_metadata_and_unwritten_elements<T, N>(
 }
 
 #[rstest]
-#[case::space_ascii(StringPadding::SpacePad, CharacterSet::Ascii, H5T_str_t::H5T_STR_SPACEPAD, H5T_cset_t::H5T_CSET_ASCII, *b"x   ")]
-#[case::terminated_ascii(StringPadding::NullTerminate, CharacterSet::Ascii, H5T_str_t::H5T_STR_NULLTERM, H5T_cset_t::H5T_CSET_ASCII, *b"xy\0\0")]
-#[case::nullpad_utf8(StringPadding::NullPad, CharacterSet::Utf8, H5T_str_t::H5T_STR_NULLPAD, H5T_cset_t::H5T_CSET_UTF8, [0xc3, 0xa9, 0, b'x'])]
-#[case::space_utf8(StringPadding::SpacePad, CharacterSet::Utf8, H5T_str_t::H5T_STR_SPACEPAD, H5T_cset_t::H5T_CSET_UTF8, [0xc3, 0xa9, b' ', b' '])]
-#[case::terminated_utf8(StringPadding::NullTerminate, CharacterSet::Utf8, H5T_str_t::H5T_STR_NULLTERM, H5T_cset_t::H5T_CSET_UTF8, [0xc3, 0xa9, 0, 0])]
+#[case::space_ascii(StringPadding::SpacePad, CharacterSet::Ascii, NativeStringPadding::SpacePadded, *b"x   ")]
+#[case::terminated_ascii(StringPadding::NullTerminate, CharacterSet::Ascii, NativeStringPadding::NullTerminated, *b"xy\0\0")]
+#[case::nullpad_utf8(StringPadding::NullPad, CharacterSet::Utf8, NativeStringPadding::NullPadded, [0xc3, 0xa9, 0, b'x'])]
+#[case::space_utf8(StringPadding::SpacePad, CharacterSet::Utf8, NativeStringPadding::SpacePadded, [0xc3, 0xa9, b' ', b' '])]
+#[case::terminated_utf8(StringPadding::NullTerminate, CharacterSet::Utf8, NativeStringPadding::NullTerminated, [0xc3, 0xa9, 0, 0])]
 fn repack_preserves_source_string_fill_bytes(
     #[case] padding: StringPadding,
     #[case] charset: CharacterSet,
-    #[case] native_padding: H5T_str_t,
-    #[case] native_charset: H5T_cset_t,
+    #[case] native_padding: NativeStringPadding,
     #[case] fill: [u8; 4],
     #[values(false, true)] chunked: bool,
     #[values(false, true)] allocated: bool,
@@ -246,19 +245,16 @@ fn repack_preserves_source_string_fill_bytes(
     let directory = tempfile::tempdir().unwrap();
     let source = directory.path().join("source.h5");
     let destination = directory.path().join("repacked.h5");
-    let datatype = NativeDatatype::from_type::<NativeAscii<4>>().unwrap();
+    let native_descriptor = match charset {
+        CharacterSet::Ascii => TypeDescriptor::FixedAscii(4),
+        CharacterSet::Utf8 => TypeDescriptor::FixedUnicode(4),
+    };
+    let datatype = NativeDatatype::from_descriptor(&native_descriptor)
+        .unwrap()
+        .with_string_padding(native_padding)
+        .unwrap();
     let properties = DatasetCreate::try_new().unwrap();
     libhdf5::sync::sync(|| {
-        assert_eq!(
-            // SAFETY: The lock is held, and `datatype` is a live handle.
-            unsafe { h5t::H5Tset_strpad(datatype.id(), native_padding) },
-            0
-        );
-        assert_eq!(
-            // SAFETY: The lock is held, and `datatype` is a live handle.
-            unsafe { h5t::H5Tset_cset(datatype.id(), native_charset) },
-            0
-        );
         assert_eq!(
             // SAFETY: Both handles are live, and `fill` holds one four-byte string.
             unsafe { h5p::H5Pset_fill_value(properties.id(), datatype.id(), fill.as_ptr().cast()) },
@@ -316,7 +312,7 @@ fn repack_preserves_source_string_fill_bytes(
         &source,
         &expected_datatype,
         native_padding,
-        native_charset,
+        &native_descriptor,
         &fill,
         &expected,
         allocated,
@@ -325,7 +321,7 @@ fn repack_preserves_source_string_fill_bytes(
         &destination,
         &expected_datatype,
         native_padding,
-        native_charset,
+        &native_descriptor,
         &fill,
         &expected,
         allocated,
@@ -469,8 +465,8 @@ impl Schema {
 fn assert_source_string(
     path: &Path,
     expected_datatype: &Datatype,
-    native_padding: H5T_str_t,
-    native_charset: H5T_cset_t,
+    native_padding: NativeStringPadding,
+    native_descriptor: &TypeDescriptor,
     fill: &[u8],
     expected: &[u8],
     allocated: bool,
@@ -478,18 +474,8 @@ fn assert_source_string(
     let native = libhdf5::File::open(path).unwrap();
     let dataset = native.dataset("values").unwrap();
     let dtype = dataset.dtype().unwrap();
-    libhdf5::sync::sync(|| {
-        assert_eq!(
-            // SAFETY: The lock serializes access, and `dtype` owns the live string type.
-            unsafe { h5t::H5Tget_strpad(dtype.id()) },
-            native_padding
-        );
-        assert_eq!(
-            // SAFETY: The lock serializes access, and `dtype` owns the live string type.
-            unsafe { h5t::H5Tget_cset(dtype.id()) },
-            native_charset
-        );
-    });
+    assert_eq!(dtype.string_padding().unwrap(), native_padding);
+    assert_eq!(dtype.to_descriptor().unwrap(), *native_descriptor);
     assert_eq!(native_fill_bytes(&dataset), fill);
     assert_eq!(native_element_bytes(&dataset), expected);
     assert_eq!(dataset.storage_size() == 0, !allocated);

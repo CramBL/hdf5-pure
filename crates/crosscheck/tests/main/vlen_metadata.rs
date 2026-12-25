@@ -14,6 +14,7 @@ use hdf5_pure::VariableLengthStringType;
 use hdf5_pure::VariableLengthType;
 use hdf5_pure_format::__private::read;
 use libhdf5::Datatype as CDatatype;
+use libhdf5::datatype::{ByteOrder, IntegerLayout, Padding, StringPadding as NativeStringPadding};
 use libhdf5::file::LibraryVersion;
 use libhdf5::types::FloatSize;
 use libhdf5::types::IntSize;
@@ -21,22 +22,17 @@ use libhdf5::types::Reference;
 use libhdf5::types::TypeDescriptor;
 use libhdf5::types::VarLenAscii;
 use libhdf5::types::VarLenUnicode;
-use libhdf5_sys::h5p::H5P_DEFAULT;
 use libhdf5_sys::h5t;
-use libhdf5_sys::h5t::H5T_class_t;
-use libhdf5_sys::h5t::H5T_order_t;
-use libhdf5_sys::h5t::H5T_sign_t;
-use libhdf5_sys::h5t::H5T_str_t;
 use rstest::rstest;
 use test_util_hdf5::numeric;
 
 #[rstest]
-#[case::null_terminate(StringPadding::NullTerminate, H5T_str_t::H5T_STR_NULLTERM)]
-#[case::null_pad(StringPadding::NullPad, H5T_str_t::H5T_STR_NULLPAD)]
-#[case::space_pad(StringPadding::SpacePad, H5T_str_t::H5T_STR_SPACEPAD)]
+#[case::null_terminate(StringPadding::NullTerminate, NativeStringPadding::NullTerminated)]
+#[case::null_pad(StringPadding::NullPad, NativeStringPadding::NullPadded)]
+#[case::space_pad(StringPadding::SpacePad, NativeStringPadding::SpacePadded)]
 fn reads_c_variable_length_string_metadata(
     #[case] padding: StringPadding,
-    #[case] c_padding: H5T_str_t,
+    #[case] c_padding: NativeStringPadding,
     #[values(false, true)] utf8: bool,
     #[values(false, true)] big_endian: bool,
     #[values(false, true)] low_padding: bool,
@@ -49,23 +45,17 @@ fn reads_c_variable_length_string_metadata(
     } else {
         TypeDescriptor::VarLenAscii
     };
-    let datatype = CDatatype::from_descriptor(&descriptor).unwrap();
-    let order = if big_endian {
-        H5T_order_t::H5T_ORDER_BE
-    } else {
-        H5T_order_t::H5T_ORDER_LE
-    };
+    let datatype = CDatatype::from_descriptor(&descriptor)
+        .unwrap()
+        .with_string_padding(c_padding)
+        .unwrap()
+        .with_byte_order(if big_endian {
+            ByteOrder::BigEndian
+        } else {
+            ByteOrder::LittleEndian
+        })
+        .unwrap();
     libhdf5::sync::sync(|| {
-        assert_eq!(
-            // SAFETY: The lock is held, and `datatype` is a live handle.
-            unsafe { h5t::H5Tset_strpad(datatype.id(), c_padding) },
-            0
-        );
-        assert_eq!(
-            // SAFETY: The lock is held, and `datatype` is a live handle.
-            unsafe { h5t::H5Tset_order(datatype.id(), order) },
-            0
-        );
         assert_eq!(
             // SAFETY: The lock is held, and `datatype` is a live handle.
             unsafe {
@@ -242,13 +232,7 @@ fn reads_c_nested_variable_length_sequence_datatype() {
 fn preserves_c_variable_length_string_bases(#[case] descriptor: Option<TypeDescriptor>) {
     let base = match descriptor {
         Some(descriptor) => CDatatype::from_descriptor(&descriptor).unwrap(),
-        None => libhdf5::sync::sync(|| {
-            // SAFETY: The lock serializes access, and three bytes is a positive opaque size.
-            let id = unsafe { h5t::H5Tcreate(H5T_class_t::H5T_OPAQUE, 3) };
-            assert!(id >= 0);
-            // SAFETY: The returned handle owns the newly created datatype ID.
-            unsafe { libhdf5::from_id::<CDatatype>(id) }.unwrap()
-        }),
+        None => CDatatype::opaque(3).unwrap(),
     };
     let datatype = numeric::variable_length_string(&base);
     let dir = tempfile::tempdir().unwrap();
@@ -283,15 +267,8 @@ fn preserves_c_variable_length_string_bases(#[case] descriptor: Option<TypeDescr
     builder.commit_datatype("strings", actual);
     builder.write(&destination).unwrap();
     let file = libhdf5::File::open(&destination).unwrap();
-    libhdf5::sync::sync(|| {
-        // SAFETY: The lock and live file cover the call. The name is NUL-terminated.
-        let id = unsafe { h5t::H5Topen2(file.id(), c"strings".as_ptr(), H5P_DEFAULT) };
-        assert!(id >= 0);
-        // SAFETY: The returned handle owns the newly opened datatype ID.
-        let written = unsafe { libhdf5::from_id::<CDatatype>(id) }.unwrap();
-        // SAFETY: Both handles remain live and the lock serializes access.
-        assert_eq!(unsafe { h5t::H5Tequal(written.id(), datatype.id()) }, 1);
-    });
+    let written = file.committed_datatype("strings").unwrap();
+    assert_eq!(*written.as_datatype(), datatype);
 }
 
 #[rstest]
@@ -309,49 +286,30 @@ fn preserves_c_variable_length_integer_string_bases(
     #[case] high_padding: bool,
     #[values(false, true)] big_endian: bool,
 ) {
-    let datatype = CDatatype::from_descriptor(&TypeDescriptor::VarLenAscii).unwrap();
-    libhdf5::sync::sync(|| {
-        assert_eq!(
-            // SAFETY: The lock is held, and `datatype` is a live handle.
-            unsafe { h5t::H5Tset_precision(datatype.id(), usize::from(precision)) },
-            0
-        );
-        assert_eq!(
-            // SAFETY: The lock is held, and `datatype` is a live handle.
-            unsafe { h5t::H5Tset_offset(datatype.id(), usize::from(offset)) },
-            0
-        );
-        assert_eq!(
-            // SAFETY: The lock is held, and `datatype` is a live handle.
-            unsafe {
-                h5t::H5Tset_sign(
-                    datatype.id(),
-                    if signed {
-                        H5T_sign_t::H5T_SGN_2
-                    } else {
-                        H5T_sign_t::H5T_SGN_NONE
-                    },
-                )
-            },
-            0
-        );
-        assert_eq!(
-            // SAFETY: The lock is held, and `datatype` is a live handle.
-            unsafe {
-                h5t::H5Tset_pad(
-                    datatype.id(),
-                    numeric::bit_padding(low_padding),
-                    numeric::bit_padding(high_padding),
-                )
-            },
-            0
-        );
-        assert_eq!(
-            // SAFETY: The lock is held, and `datatype` is a live handle.
-            unsafe { h5t::H5Tset_order(datatype.id(), numeric::byte_order(big_endian)) },
-            0
-        );
-    });
+    let layout = IntegerLayout::builder()
+        .size(size)
+        .byte_order(if big_endian {
+            ByteOrder::BigEndian
+        } else {
+            ByteOrder::LittleEndian
+        })
+        .signed(signed)
+        .bit_offset(offset)
+        .bit_precision(precision)
+        .low_padding(if low_padding {
+            Padding::One
+        } else {
+            Padding::Zero
+        })
+        .high_padding(if high_padding {
+            Padding::One
+        } else {
+            Padding::Zero
+        })
+        .build()
+        .unwrap();
+    let base = CDatatype::from_integer_layout(&layout).unwrap();
+    let datatype = numeric::variable_length_string(&base);
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("strings.h5");
     {

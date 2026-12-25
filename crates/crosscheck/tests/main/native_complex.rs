@@ -11,12 +11,13 @@ use hdf5_pure::{
     OffsetWidth, RepackOptions, VariableLengthType,
 };
 use libhdf5::Datatype as NativeDatatype;
+use libhdf5::datatype::{ByteOrder, CompoundMember};
 use libhdf5::file::LibraryVersion;
 use libhdf5_sys::h5a;
 use libhdf5_sys::h5d;
 use libhdf5_sys::h5i::hid_t;
 use libhdf5_sys::h5p::H5P_DEFAULT;
-use libhdf5_sys::h5s::{self, H5S_ALL};
+use libhdf5_sys::h5s::H5S_ALL;
 use libhdf5_sys::h5t::{self, H5T_class_t, hvl_t};
 use rstest::rstest;
 
@@ -434,12 +435,9 @@ fn native_complex_preserves_native_sequence_values(
     builder.write(&type_file).unwrap();
     {
         let file = libhdf5::File::open(&type_file).unwrap();
-        libhdf5::sync::sync(|| {
-            // SAFETY: The file is live and the datatype name is NUL-terminated.
-            let datatype =
-                owned_type(unsafe { h5t::H5Topen2(file.id(), c"complex".as_ptr(), H5P_DEFAULT) });
-            assert_eq!(datatype, stored);
-        });
+        let datatype = file.committed_datatype("complex").unwrap();
+        assert_eq!(*datatype.as_datatype(), stored);
+        drop(datatype);
         file.close().unwrap();
     }
     if attribute {
@@ -474,10 +472,7 @@ impl SequenceShape {
         } else {
             base
         };
-        let sequence = libhdf5::sync::sync(|| {
-            // SAFETY: The base datatype remains live, and the library lock covers sequence creation.
-            owned_type(unsafe { h5t::H5Tvlen_create(base.id()) })
-        });
+        let sequence = NativeDatatype::vlen(&base).unwrap();
         match self {
             Self::ArrayCompound => native_array(&native_compound(&sequence), 1),
             Self::CompoundArray => native_compound(&native_array(&sequence, 1)),
@@ -511,7 +506,7 @@ fn observe_sequence(
     let dataset = file.dataset("values").unwrap();
     assert_eq!(dataset.dtype().unwrap(), *stored);
     let space = dataset.space().unwrap();
-    assert_eq!(element_count(&space), 1);
+    assert_eq!(space.size(), 1);
     assert_eq!(memory.size(), size_of::<hvl_t>());
     let mut value = hvl_t {
         len: 0,
@@ -550,7 +545,7 @@ fn observe_sequence(
         if attribute {
             let attr = dataset.attr("values").unwrap();
             assert_eq!(attr.dtype().unwrap(), *stored);
-            assert_eq!(element_count(&attr.space().unwrap()), 1);
+            assert_eq!(attr.space().unwrap().size(), 1);
             value = hvl_t {
                 len: 0,
                 p: core::ptr::null_mut(),
@@ -623,22 +618,23 @@ impl FixedShape {
             Self::Compound => native_compound(&base),
             Self::MatlabCompound => {
                 let base = native_float(component);
-                libhdf5::sync::sync(|| {
-                    // SAFETY: The lock serializes access, and each member fits the new compound.
-                    let id = unsafe { h5t::H5Tcreate(H5T_class_t::H5T_COMPOUND, 2 * base.size()) };
-                    let datatype = owned_type(id);
-                    assert_eq!(
-                        // SAFETY: Both datatypes are live, and the name is null-terminated.
-                        unsafe { h5t::H5Tinsert(id, c"real".as_ptr(), 0, base.id()) },
-                        0
-                    );
-                    assert_eq!(
-                        // SAFETY: Both datatypes are live, and the name is null-terminated.
-                        unsafe { h5t::H5Tinsert(id, c"imag".as_ptr(), base.size(), base.id()) },
-                        0
-                    );
-                    datatype
-                })
+                let size = base.size();
+                NativeDatatype::compound_with_size(
+                    2 * size,
+                    &[
+                        CompoundMember {
+                            name: "real".into(),
+                            offset: 0,
+                            datatype: base.clone(),
+                        },
+                        CompoundMember {
+                            name: "imag".into(),
+                            offset: size,
+                            datatype: base,
+                        },
+                    ],
+                )
+                .unwrap()
             }
             Self::Native => base,
         }
@@ -679,13 +675,19 @@ fn observe_fixed(
     let mut data = [0.0f64; 4];
     let mut attr = [0.0f64; 4];
     assert_eq!(
-        element_count(&dataset.space().unwrap())
+        dataset
+            .space()
+            .unwrap()
+            .size()
             .checked_mul(memory.size())
             .unwrap(),
         size_of_val(&data)
     );
     assert_eq!(
-        element_count(&attribute.space().unwrap())
+        attribute
+            .space()
+            .unwrap()
+            .size()
             .checked_mul(memory.size())
             .unwrap(),
         size_of_val(&attr)
@@ -718,14 +720,6 @@ fn observe_fixed(
     file.close().unwrap();
 }
 
-fn element_count(space: &libhdf5::Dataspace) -> usize {
-    libhdf5::sync::sync(|| {
-        // SAFETY: The dataspace remains live and the library lock covers the extent query.
-        let count = unsafe { h5s::H5Sget_simple_extent_npoints(space.id()) };
-        usize::try_from(count).unwrap()
-    })
-}
-
 fn native_file(path: &Path) -> libhdf5::File {
     libhdf5::File::with_options()
         .with_fapl(|properties| {
@@ -755,16 +749,13 @@ fn native_float(component: Component) -> NativeDatatype {
         Component::F32Be | Component::F32Le => NativeDatatype::from_type::<f32>().unwrap(),
         Component::F64Be | Component::F64Le => NativeDatatype::from_type::<f64>().unwrap(),
     };
-    libhdf5::sync::sync(|| {
-        let order = if component.big_endian() {
-            h5t::H5T_order_t::H5T_ORDER_BE
-        } else {
-            h5t::H5T_order_t::H5T_ORDER_LE
-        };
-        // SAFETY: The lock and live transient floating-point handle cover the setter.
-        assert_eq!(unsafe { h5t::H5Tset_order(datatype.id(), order) }, 0);
-    });
     datatype
+        .with_byte_order(if component.big_endian() {
+            ByteOrder::BigEndian
+        } else {
+            ByteOrder::LittleEndian
+        })
+        .unwrap()
 }
 
 fn native_array(base: &NativeDatatype, count: u64) -> NativeDatatype {
@@ -775,17 +766,15 @@ fn native_array(base: &NativeDatatype, count: u64) -> NativeDatatype {
 }
 
 fn native_compound(base: &NativeDatatype) -> NativeDatatype {
-    libhdf5::sync::sync(|| {
-        // SAFETY: The lock serializes access and the new compound has one complete base slot.
-        let datatype =
-            owned_type(unsafe { h5t::H5Tcreate(H5T_class_t::H5T_COMPOUND, base.size()) });
-        assert_eq!(
-            // SAFETY: The name is NUL-terminated and the member fits the live compound exactly.
-            unsafe { h5t::H5Tinsert(datatype.id(), c"value".as_ptr(), 0, base.id()) },
-            0
-        );
-        datatype
-    })
+    NativeDatatype::compound_with_size(
+        base.size(),
+        &[CompoundMember {
+            name: "value".into(),
+            offset: 0,
+            datatype: base.clone(),
+        }],
+    )
+    .unwrap()
 }
 
 fn owned_type(id: hid_t) -> NativeDatatype {
