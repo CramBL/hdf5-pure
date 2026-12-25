@@ -7866,14 +7866,14 @@ fn child_path_of(parent: Option<&ObjectPathBuf>, name: LinkName<'_>) -> Option<O
 fn repack_group_link_error(error: GroupLinkInspectionError) -> Error {
     match error {
         GroupLinkInspectionError::Dense(error) => repack_dense_link_error(error),
-        GroupLinkInspectionError::Format(error) => error.into(),
+        GroupLinkInspectionError::Format(error)
+        | GroupLinkInspectionError::Projection(LinkProjectionError::Format(error)) => error.into(),
         GroupLinkInspectionError::MixedCompactAndDense => {
             Error::RepackUnsupported("a group mixes compact and dense links".into())
         }
         GroupLinkInspectionError::MixedSymbolTableAndModern => Error::RepackUnsupported(
             "a group mixes symbol-table storage with modern link storage".into(),
         ),
-        GroupLinkInspectionError::Projection(LinkProjectionError::Format(error)) => error.into(),
         GroupLinkInspectionError::Projection(LinkProjectionError::UnsupportedKind(_)) => {
             Error::RepackUnsupported("a group's user-defined links cannot be reproduced".into())
         }
@@ -7898,7 +7898,8 @@ fn repack_dense_link_error(error: DenseLinkInspectionError) -> Error {
         DenseLinkInspectionError::DuplicateCreationIndex => {
             Error::RepackUnsupported("a group's links have repeated creation indexes".into())
         }
-        DenseLinkInspectionError::Format(error) => error.into(),
+        DenseLinkInspectionError::Format(error)
+        | DenseLinkInspectionError::Projection(LinkProjectionError::Format(error)) => error.into(),
         DenseLinkInspectionError::HeapFeaturesUnsupported => Error::RepackUnsupported(
             "a group's fractal heap uses filters, huge objects, or tiny objects".into(),
         ),
@@ -7923,7 +7924,6 @@ fn repack_dense_link_error(error: DenseLinkInspectionError) -> Error {
         DenseLinkInspectionError::NonManagedHeapId => {
             Error::RepackUnsupported("a group's link uses a non-managed heap ID".into())
         }
-        DenseLinkInspectionError::Projection(LinkProjectionError::Format(error)) => error.into(),
         DenseLinkInspectionError::Projection(LinkProjectionError::UnsupportedKind(_)) => {
             Error::RepackUnsupported("a group's user-defined links cannot be reproduced".into())
         }

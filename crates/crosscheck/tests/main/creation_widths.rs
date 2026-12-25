@@ -322,22 +322,22 @@ fn assert_creates_file(
     }
     let actual_layout = file.dataset("numbers").unwrap().layout().unwrap();
     match (layout, actual_layout) {
-        (Layout::Contiguous, DiskLayout::Contiguous { size: 12, .. }) => {}
-        (
+        (Layout::Contiguous, DiskLayout::Contiguous { size: 12, .. })
+        | (
             Layout::Single | Layout::FilteredSingle,
             DiskLayout::Chunked {
                 index: ChunkIndex::SingleChunk,
                 ..
             },
-        ) => {}
-        (
+        )
+        | (
             Layout::Fixed | Layout::FilteredFixed,
             DiskLayout::Chunked {
                 index: ChunkIndex::FixedArray,
                 ..
             },
-        ) => {}
-        (
+        )
+        | (
             Layout::Extensible | Layout::FilteredExtensible,
             DiskLayout::Chunked {
                 index: ChunkIndex::ExtensibleArray,

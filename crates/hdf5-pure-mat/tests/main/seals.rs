@@ -36,7 +36,7 @@ fn sealed_enums_require_wildcard_arm() {
             | MatClass::UInt16
             | MatClass::UInt32
             | MatClass::UInt64 => {}
-            _ => {}
+            _ => panic!("unlisted variant"),
         }
     }
 
@@ -61,63 +61,63 @@ fn sealed_enums_require_wildcard_arm() {
             | MatError::Utf16Decode(_) => {}
             #[cfg(feature = "std")]
             MatError::Io(_) => {}
-            _ => {}
+            _ => panic!("unlisted variant"),
         }
     }
 
     fn string_class(class: StringClass) {
         match class {
             StringClass::Char | StringClass::String => {}
-            _ => {}
+            _ => panic!("unlisted variant"),
         }
     }
 
     fn one_dimensional_mode(mode: OneDimensionalMode) {
         match mode {
             OneDimensionalMode::ColumnVector | OneDimensionalMode::RowVector => {}
-            _ => {}
+            _ => panic!("unlisted variant"),
         }
     }
 
     fn null_policy(policy: NullPolicy) {
         match policy {
             NullPolicy::EmptyStructArray | NullPolicy::Error | NullPolicy::Omit => {}
-            _ => {}
+            _ => panic!("unlisted variant"),
         }
     }
 
     fn unit_variant_encoding(encoding: UnitVariantEncoding) {
         match encoding {
             UnitVariantEncoding::Index | UnitVariantEncoding::Name => {}
-            _ => {}
+            _ => panic!("unlisted variant"),
         }
     }
 
     fn empty_sequence_policy(policy: EmptySequencePolicy) {
         match policy {
             EmptySequencePolicy::Cell | EmptySequencePolicy::DoubleArray => {}
-            _ => {}
+            _ => panic!("unlisted variant"),
         }
     }
 
     fn invalid_name_policy(policy: InvalidNamePolicy) {
         match policy {
             InvalidNamePolicy::Error | InvalidNamePolicy::Sanitize => {}
-            _ => {}
+            _ => panic!("unlisted variant"),
         }
     }
 
     fn compression(compression: Compression) {
         match compression {
             Compression::Deflate { .. } | Compression::None => {}
-            _ => {}
+            _ => panic!("unlisted variant"),
         }
     }
 
     fn empty_marker_encoding(encoding: EmptyMarkerEncoding) {
         match encoding {
             EmptyMarkerEncoding::DataAsDims | EmptyMarkerEncoding::ZeroElement => {}
-            _ => {}
+            _ => panic!("unlisted variant"),
         }
     }
 
@@ -147,7 +147,7 @@ fn sealed_serde_enums_require_wildcard_arm() {
             | MatColumn::Numeric(_)
             | MatColumn::Other
             | MatColumn::Text(_) => {}
-            _ => {}
+            _ => panic!("unlisted variant"),
         }
     }
 

@@ -1313,8 +1313,7 @@ impl WriteEngine {
 
         let has_attr_edits = edited_attrs.is_some();
         let attrs_need_placement = match edited_attrs.take() {
-            None => None,
-            Some(EditedAttrs::Compact) => None,
+            None | Some(EditedAttrs::Compact) => None,
             Some(EditedAttrs::RebuildCompact(compact)) => match compact.into_ready_records() {
                 Ok(records) => {
                     base_region.push_bytes(&records);
@@ -1589,8 +1588,7 @@ impl WriteEngine {
 
         let has_attr_edits = edited_attrs.is_some();
         let attrs_need_placement = match edited_attrs.take() {
-            None => None,
-            Some(EditedAttrs::Compact) => None,
+            None | Some(EditedAttrs::Compact) => None,
             Some(EditedAttrs::RebuildCompact(compact)) => match compact.into_ready_records() {
                 Ok(records) => {
                     base_region.push_bytes(&records);
