@@ -27,6 +27,10 @@ impl FreeList {
     ///
     /// Panics if returned allocations overlap each other. A return overlapping existing free
     /// space can also panic, including during scalar admission in debug builds.
+    #[expect(
+        clippy::expect_used,
+        reason = "callers return disjoint allocations, and admitted runs are sorted with gaps between them"
+    )]
     pub(super) fn release_batch(
         &mut self,
         threshold: ByteLength,
@@ -72,7 +76,6 @@ impl FreeList {
             seeded: _,
             pending_start: _,
         } = admission;
-        // Distinct components have a gap, and each admitted component is one nonempty extent.
         *self = Self::from_sorted(admitted).expect("admitted runs are sorted and disjoint");
         dropped
     }
@@ -123,8 +126,7 @@ impl FlatAdmission {
                     extent.start(),
                     "returned space overlaps free space"
                 );
-                // The sorted adjacent extents have checked endpoints enclosing their union.
-                Extent::between(run.start(), extent.end()).expect("adjacent extents have a union")
+                run.enclosing(extent)
             }
             None => extent,
         });

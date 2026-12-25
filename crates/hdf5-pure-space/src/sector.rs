@@ -56,6 +56,16 @@ impl SectorPhase {
         }
     }
 
+    /// Returns the longest contiguous part of the window inside one physical sector.
+    pub(crate) fn capacity_within_window(
+        self,
+        window_start: RelativeAddress,
+        window_len: u64,
+    ) -> u64 {
+        let head = window_len.min(self.remaining_at(window_start));
+        head.max((window_len - head).min(PHYSICAL_SECTOR_SIZE))
+    }
+
     pub(crate) fn place_within_window(
         self,
         window_start: RelativeAddress,

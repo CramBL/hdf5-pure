@@ -68,10 +68,6 @@ impl FreeList {
     /// assert_eq!(free.extents(), [Extent::new(first.start(), ByteLength::new(50)).unwrap()]);
     /// assert_eq!(free.total_bytes(), ByteLength::new(50));
     /// ```
-    #[expect(
-        clippy::missing_panics_doc,
-        reason = "sorted, disjoint extents have a representable sum, and adjacent ones a representable union"
-    )]
     pub fn from_sorted(extents: impl IntoIterator<Item = Extent>) -> Result<Self, FreeListError> {
         let mut list = Self::new();
         let mut previous: Option<Extent> = None;
@@ -90,19 +86,11 @@ impl FreeList {
                     });
                 }
             }
-            // Sorted, disjoint extents have exclusive ends at most `u64::MAX`, so their total fits.
-            list.total_bytes = list
-                .total_bytes
-                .checked_add(extent.len())
-                .expect("disjoint extents fit in the address space");
             match list.regions.last_mut() {
-                Some(last) if last.end() == extent.start() => {
-                    // The ordered endpoints enclose both nonempty, adjacent extents.
-                    *last = Extent::between(last.start(), extent.end())
-                        .expect("adjacent extents have a checked union");
-                }
+                Some(last) if last.end() == extent.start() => *last = last.enclosing(extent),
                 _ => list.regions.push(extent),
             }
+            list.add_bytes(extent.len());
             previous = Some(extent);
         }
         Ok(list)
@@ -137,10 +125,6 @@ impl FreeList {
     ///
     /// Overlapping an already-free region is a caller bug (a double-free). Debug builds panic.
     /// Release builds absorb the overlap into the merge and keep the list canonical.
-    #[expect(
-        clippy::missing_panics_doc,
-        reason = "the cached total includes every merged region, and disjoint regions have a representable sum"
-    )]
     pub fn free(&mut self, extent: Extent) {
         // Find the first region that ends at or after `extent.start()`. This is the leftmost one
         // that could touch or overlap the freed range. Everything before it is strictly to the
@@ -153,10 +137,9 @@ impl FreeList {
         // Find the end of the run of regions that touch or overlap `extent`: any region whose start
         // is <= the merged end is adjacent/overlapping and folds into the merged region.
         let mut hi = lo;
-        let mut merged_start = extent.start();
-        let mut merged_end = extent.end();
-        let mut total_bytes = self.total_bytes;
-        while hi < self.regions.len() && self.regions[hi].start() <= merged_end {
+        let mut merged = extent;
+        let mut replaced_bytes = 0;
+        while hi < self.regions.len() && self.regions[hi].start() <= merged.end() {
             debug_assert!(
                 self.regions[hi].start() >= extent.end()
                     || self.regions[hi].end() <= extent.start(),
@@ -166,24 +149,14 @@ impl FreeList {
                 self.regions[hi].start().get(),
                 self.regions[hi].end().get()
             );
-            // Every merged region is already included in the cached total.
-            total_bytes = total_bytes
-                .checked_sub(self.regions[hi].len())
-                .expect("merged regions are included in the cached total");
-            merged_start = merged_start.min(self.regions[hi].start());
-            merged_end = merged_end.max(self.regions[hi].end());
+            replaced_bytes += self.regions[hi].len().get();
+            merged = merged.enclosing(self.regions[hi]);
             hi += 1;
         }
 
-        let merged = Extent::between(merged_start, merged_end)
-            .expect("a merged extent contains the newly freed extent");
-        // Canonical extents are disjoint and have exclusive ends at most `u64::MAX`, so the
-        // replacement union and retained extents have a representable total.
-        let total_bytes = total_bytes
-            .checked_add(merged.len())
-            .expect("canonical free regions fit in the address space");
         self.regions.splice(lo..hi, [merged]);
-        self.total_bytes = total_bytes;
+        self.subtract_bytes(ByteLength::new(replaced_bytes));
+        self.add_bytes(merged.len());
     }
 
     /// Records each of `extents` that is at least `threshold` bytes long or adjoins a recorded
@@ -224,18 +197,13 @@ impl FreeList {
     /// Best-fit uses the smallest region that fits to keep large runs intact. The allocation is
     /// taken from the low end of the chosen region. Any remainder stays free. `len` of 0 returns
     /// `None` (nothing to allocate).
-    #[expect(
-        clippy::missing_panics_doc,
-        reason = "the remainder is a nonempty suffix of the selected region"
-    )]
     pub fn alloc(&mut self, len: ByteLength) -> Option<Extent> {
         let (i, allocation) = self.find_alloc_index(len)?;
         let region = self.regions[i];
-        if allocation.end() == region.end() {
-            self.regions.remove(i);
+        if let Some(remainder) = Extent::between(allocation.end(), region.end()) {
+            self.regions[i] = remainder;
         } else {
-            self.regions[i] = Extent::between(allocation.end(), region.end())
-                .expect("the remainder is a non-empty suffix of the selected extent");
+            self.regions.remove(i);
         }
         self.subtract_bytes(len);
         Some(allocation)
@@ -258,11 +226,7 @@ impl FreeList {
             }
         }
         let i = best?;
-        let region = self.regions[i];
-        // `len <= region.len()`, so construction cannot pass the already-checked end of `region`.
-        let allocation = Extent::new(region.start(), len)
-            .expect("a non-empty allocation fits inside the selected extent");
-        Some((i, allocation))
+        Some((i, Extent::new(self.regions[i].start(), len)?))
     }
 
     /// Reserves `size` bytes inside one physical sector at `phase`, retaining both edges.
@@ -371,9 +335,7 @@ impl FreeList {
         let page = page_size.get();
         if page >= 2 * PHYSICAL_SECTOR_SIZE - 1 || page == PHYSICAL_SECTOR_SIZE {
             let claimed = self.find_whole_units(ByteLength::new(page), ByteLength::new(page))?;
-            let allocation = claimed
-                .place_in_paged_sector(size, page_size, phase)
-                .expect("every whole page contains a single-sector slot for this geometry");
+            let allocation = claimed.place_in_paged_sector(size, page_size, phase)?;
             return Some((claimed, allocation));
         }
         let (_, claimed, allocation) = self
@@ -411,20 +373,9 @@ impl FreeList {
     pub fn alloc_whole_units(&mut self, len: ByteLength, align: ByteLength) -> Option<Extent> {
         let (i, allocation) = self.find_whole_units_index(len, align)?;
         let region = self.regions[i];
-        let mut replacement = Vec::with_capacity(2);
-        if allocation.start() > region.start() {
-            replacement.push(
-                Extent::between(region.start(), allocation.start())
-                    .expect("the lower remainder is non-empty and inside the selected extent"),
-            );
-        }
-        if region.end() > allocation.end() {
-            replacement.push(
-                Extent::between(allocation.end(), region.end())
-                    .expect("the upper remainder is non-empty and inside the selected extent"),
-            );
-        }
-        self.regions.splice(i..=i, replacement);
+        let head = Extent::between(region.start(), allocation.start());
+        let tail = Extent::between(allocation.end(), region.end());
+        self.regions.splice(i..=i, head.into_iter().chain(tail));
         self.subtract_bytes(len);
         Some(allocation)
     }
@@ -463,10 +414,7 @@ impl FreeList {
             }
         }
         let (i, interior) = best?;
-        // `len <= interior.len()`, so construction cannot pass `interior.end()`.
-        let allocation = Extent::new(interior.start(), len)
-            .expect("a non-empty allocation fits inside the aligned interior");
-        Some((i, allocation))
+        Some((i, Extent::new(interior.start(), len)?))
     }
 
     /// Removes a suffix of the free run reaching `eoa` and returns the new end of allocation.
@@ -536,41 +484,23 @@ impl FreeList {
     /// its fate and uses this method to update the list. The paged editor uses it to lift a whole
     /// free page out of the per-page-type lists before
     /// re-filing it as one free page without a page-type classification.
-    #[expect(
-        clippy::missing_panics_doc,
-        reason = "the cached total includes the removed bytes, and each remainder is nonempty"
-    )]
     pub fn take_range(&mut self, extent: Extent) {
         let mut out = Vec::with_capacity(self.regions.len() + 1);
-        let mut total_bytes = self.total_bytes;
+        let mut removed_bytes = 0;
         for region in self.regions.drain(..) {
             // Disjoint from the range: keep the region whole.
             let Some(overlap) = region.intersection(extent) else {
                 out.push(region);
                 continue;
             };
-            let covered = overlap.len();
-            // The overlap is contained in this recorded region and included in the total.
-            total_bytes = total_bytes
-                .checked_sub(covered)
-                .expect("removed bytes are included in the cached total");
+            removed_bytes += overlap.len().get();
             // Overlapping: keep whatever lies below and above the range. Either side may be empty,
             // and both are when the range covers the region.
-            if region.start() < extent.start() {
-                out.push(
-                    Extent::between(region.start(), extent.start())
-                        .expect("the lower remainder is non-empty and inside the free extent"),
-                );
-            }
-            if region.end() > extent.end() {
-                out.push(
-                    Extent::between(extent.end(), region.end())
-                        .expect("the upper remainder is non-empty and inside the free extent"),
-                );
-            }
+            out.extend(Extent::between(region.start(), extent.start()));
+            out.extend(Extent::between(extent.end(), region.end()));
         }
         self.regions = out;
-        self.total_bytes = total_bytes;
+        self.subtract_bytes(ByteLength::new(removed_bytes));
     }
 
     /// Removes the bytes covered by `ranges`, retaining the portions of each region outside them.
@@ -594,17 +524,13 @@ impl FreeList {
     /// assert_eq!(free.extents(), [extent(100, 20), extent(130, 20), extent(170, 30)]);
     /// assert_eq!(free.total_bytes(), ByteLength::new(70));
     /// ```
-    #[expect(
-        clippy::missing_panics_doc,
-        reason = "the cached total includes the removed bytes, and each removal intersects its region"
-    )]
     pub fn take_ranges(&mut self, ranges: &Self) {
         if self.is_empty() || ranges.is_empty() {
             return;
         }
         let mut removed = ranges.regions.iter().peekable();
         let mut out = Vec::with_capacity(self.regions.len());
-        let mut total_bytes = self.total_bytes;
+        let mut removed_bytes = 0;
         for region in self.regions.drain(..) {
             let mut start = region.start();
             while removed.peek().is_some_and(|range| range.end() <= start) {
@@ -618,14 +544,7 @@ impl FreeList {
                     out.push(head);
                 }
                 let end = range.end().min(region.end());
-                // Each overlap is a nonempty part of this region, counted once in the total.
-                total_bytes = total_bytes
-                    .checked_sub(
-                        Extent::between(start.max(range.start()), end)
-                            .expect("the current removal intersects the current region")
-                            .len(),
-                    )
-                    .expect("removed bytes are included in the cached total");
+                removed_bytes += end.get() - start.max(range.start()).get();
                 start = end;
                 if range.end() >= region.end() {
                     break;
@@ -637,7 +556,7 @@ impl FreeList {
             }
         }
         self.regions = out;
-        self.total_bytes = total_bytes;
+        self.subtract_bytes(ByteLength::new(removed_bytes));
     }
 
     /// Returns the free bytes common to both lists, sorted by address and coalesced.
@@ -662,6 +581,7 @@ impl FreeList {
     /// ```
     #[must_use]
     #[expect(
+        clippy::expect_used,
         clippy::missing_panics_doc,
         reason = "intersections of canonical lists are sorted and disjoint"
     )]
@@ -781,21 +701,11 @@ impl FreeList {
     }
 
     pub(crate) fn truncate_above(&mut self, eoa: RelativeAddress) {
-        while let Some(last) = self.regions.last().copied() {
-            if last.end() <= eoa {
-                break;
-            }
-            if last.start() >= eoa {
-                self.subtract_bytes(last.len());
-                self.regions.pop();
-            } else {
-                let removed = Extent::between(eoa, last.end())
-                    .expect("eoa lies strictly inside the trailing extent");
-                self.subtract_bytes(removed.len());
-                let kept = Extent::between(last.start(), eoa)
-                    .expect("eoa lies strictly above the trailing extent start");
-                *self.regions.last_mut().expect("non-empty regions") = kept;
-                break;
+        while let Some(last) = self.regions.pop_if(|last| last.end() > eoa) {
+            self.subtract_bytes(last.len());
+            if let Some(kept) = Extent::between(last.start(), eoa) {
+                self.regions.push(kept);
+                self.add_bytes(kept.len());
             }
         }
     }
@@ -807,17 +717,15 @@ impl FreeList {
         if drop_count == 0 {
             return;
         }
-        let mut total_bytes = self.total_bytes;
+        let mut dropped_bytes = 0;
         for region in self.regions.drain(..drop_count) {
             debug_assert!(
                 region.end() <= min_start,
                 "retained boundary must not split a dropped tail extent"
             );
-            total_bytes = total_bytes
-                .checked_sub(region.len())
-                .expect("removed bytes are included in the cached total");
+            dropped_bytes += region.len().get();
         }
-        self.total_bytes = total_bytes;
+        self.subtract_bytes(ByteLength::new(dropped_bytes));
     }
 
     pub(crate) fn clear(&mut self) {
@@ -881,12 +789,27 @@ impl FreeList {
             .iter()
             .any(|region| region.adjoins_whole_unit(extent, unit))
     }
+
+    #[expect(
+        clippy::expect_used,
+        reason = "each caller removes bytes of recorded regions, which the cached total includes"
+    )]
     fn subtract_bytes(&mut self, length: ByteLength) {
-        // Each caller removes an allocation or trailing extent included in the cached total.
         self.total_bytes = self
             .total_bytes
             .checked_sub(length)
             .expect("removed bytes are included in the cached total");
+    }
+
+    #[expect(
+        clippy::expect_used,
+        reason = "disjoint regions have exclusive ends at most `u64::MAX`, so their total fits"
+    )]
+    fn add_bytes(&mut self, length: ByteLength) {
+        self.total_bytes = self
+            .total_bytes
+            .checked_add(length)
+            .expect("disjoint free regions fit in the address space");
     }
 }
 

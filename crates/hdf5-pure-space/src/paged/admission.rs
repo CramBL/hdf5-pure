@@ -52,7 +52,10 @@ impl PagedPostFree {
         };
         let mut returned = vec![first, second];
         returned.extend(extents);
-        // Returned allocations retain their original lengths and are mutually disjoint.
+        #[expect(
+            clippy::expect_used,
+            reason = "callers return each allocation once, with its original length"
+        )]
         let returned = OrderedReturns::new(returned).expect("returned allocations do not overlap");
         let admission = PageAdmission::new(self, threshold, returned);
         let ([meta, raw, dead], dropped) = admission.run();
@@ -225,31 +228,28 @@ impl ClassIndex {
     ///
     /// Panics if `extent` overlaps an indexed extent.
     fn insert(&mut self, extent: Extent) -> Extent {
-        let mut start = extent.start();
-        let mut end = extent.end();
-        if let Some((&address, &previous)) = self.regions.range(..start).next_back() {
+        let mut run = extent;
+        if let Some((&address, &previous)) = self.regions.range(..extent.start()).next_back() {
             assert!(
-                previous.end() <= start,
+                previous.end() <= extent.start(),
                 "returned allocation overlaps tracked space"
             );
-            if previous.end() == start {
-                start = previous.start();
+            if previous.end() == extent.start() {
+                run = run.enclosing(previous);
                 self.regions.remove(&address);
             }
         }
-        if let Some((&address, &next)) = self.regions.range(start..).next() {
+        if let Some((&address, &next)) = self.regions.range(extent.start()..).next() {
             assert!(
-                end <= next.start(),
+                extent.end() <= next.start(),
                 "returned allocation overlaps tracked space"
             );
-            if end == next.start() {
-                end = next.end();
+            if extent.end() == next.start() {
+                run = run.enclosing(next);
                 self.regions.remove(&address);
             }
         }
-        // The returned allocation and its adjacent canonical extents have checked enclosing endpoints.
-        let run = Extent::between(start, end).expect("adjacent extents have a nonempty union");
-        self.regions.insert(start, run);
+        self.regions.insert(run.start(), run);
         run
     }
 
@@ -272,9 +272,12 @@ impl ClassIndex {
     }
 
     /// Constructs a canonical free list.
+    #[expect(
+        clippy::expect_used,
+        reason = "insertion keeps each class's extents sorted, disjoint and coalesced"
+    )]
     fn into_list(self) -> FreeList {
         let Self { regions } = self;
-        // Insertion keeps each class's extents sorted, disjoint and coalesced.
         FreeList::from_sorted(regions.into_values())
             .expect("indexed free extents are sorted and disjoint")
     }
