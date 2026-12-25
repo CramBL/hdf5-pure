@@ -183,7 +183,7 @@ fn failed_mixed_overwrites_restore_old_values_before_publication_and_keep_new_va
         disk_log::start();
         disk_log::fail_sync_after(2, disk_log::FailurePoint::Before);
         let err = engine.commit().unwrap_err();
-        let _ = disk_log::finish();
+        disk_log::finish();
         err
     } else {
         engine.commit().unwrap_err()
@@ -750,7 +750,7 @@ fn a_commit_that_fails_past_its_repoint_keeps_the_value_it_published() {
     disk_log::start();
     disk_log::fail_sync_after(2, FailurePoint::Before);
     let err = s.commit().unwrap_err();
-    let _ = disk_log::finish();
+    disk_log::finish();
     let Error::CommitInterrupted { source } = err else {
         panic!("expected CommitInterrupted wrapping post-repoint sync error, got {err:?}");
     };

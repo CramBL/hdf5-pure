@@ -1047,7 +1047,7 @@ fn attribute_commit_fault_injection_rolls_back_pre_mutation_and_interrupts_post_
     disk_log::fail_write_after(0, 0);
     let err = engine.commit().unwrap_err();
     disk_log::clear_failures();
-    let _ = disk_log::finish();
+    disk_log::finish();
     let Error::Io(io_err) = err else {
         panic!("expected pre-mutation Error::Io, got {err:?}");
     };
@@ -1119,7 +1119,7 @@ fn attribute_commit_fault_injection_rolls_back_pre_mutation_and_interrupts_post_
     disk_log::fail_write_after(sb_write_index, 0);
     let err = engine.commit().unwrap_err();
     disk_log::clear_failures();
-    let _ = disk_log::finish();
+    disk_log::finish();
     let Error::CommitInterrupted { source } = err else {
         panic!("expected Error::CommitInterrupted, got {err:?}");
     };

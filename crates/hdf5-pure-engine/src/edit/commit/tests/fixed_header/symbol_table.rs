@@ -449,7 +449,7 @@ fn root_symbol_table_conversion_clears_superblock_scratch_pad_before_switch_recl
         .stage_created_dataset(&ObjectPathBuf::parse("replace"), replacement)
         .unwrap();
     engine.delete(&ObjectPathBuf::parse("remove")).unwrap();
-    let _ = engine.plan_fixed_header_edits().unwrap();
+    engine.plan_fixed_header_edits().unwrap();
 
     disk_log::start();
     engine.commit().unwrap();
@@ -644,7 +644,7 @@ fn root_symbol_table_conversion_to_dense_links_stays_fixed_and_reclaims_old_stor
             .stage_created_dataset(&ObjectPathBuf::parse(&name), ds)
             .unwrap();
     }
-    let _ = engine.plan_fixed_header_edits().unwrap();
+    engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
     for span in root_stab.all_spans() {
         assert!(extent_is_reusable(&engine, span));
@@ -714,7 +714,7 @@ fn undersized_32_byte_v1_root_symbol_table_relocates_once_clears_superblock_tail
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("added"), added)
         .unwrap();
-    let _ = engine.plan_fixed_header_edits().unwrap();
+    engine.plan_fixed_header_edits().unwrap();
     disk_log::start();
     engine.commit().unwrap();
     let recording = disk_log::finish();
@@ -870,7 +870,7 @@ fn nested_symbol_table_clears_parent_snod_scratch_pad_before_switch_and_survives
             .stage_created_dataset(&ObjectPathBuf::parse("top"), root_ds)
             .unwrap();
     }
-    let _ = engine.plan_fixed_header_edits().unwrap();
+    engine.plan_fixed_header_edits().unwrap();
 
     disk_log::start();
     engine.commit().unwrap();
@@ -1102,7 +1102,7 @@ fn sector_straddling_snod_entry_clears_cache_type_then_barrier_then_scratch_pad_
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("sub/extra"), added)
         .unwrap();
-    let _ = engine.plan_fixed_header_edits().unwrap();
+    engine.plan_fixed_header_edits().unwrap();
 
     disk_log::start();
     engine.commit().unwrap();
@@ -1304,7 +1304,7 @@ fn multi_link_or_zero_count_symbol_table_rejects_conversion_in_phase_zero_with_z
         engine
             .set_group_attr(&ObjectPathBuf::parse("g1"), "note", AttrValue::I32(55))
             .unwrap();
-        let _ = engine.plan_fixed_header_edits().unwrap();
+        engine.plan_fixed_header_edits().unwrap();
         engine.commit().unwrap();
         let chunks = object_header::read_header_chunks(
             &BytesSource::new(engine.image.disk_bytes().unwrap()),
@@ -1562,7 +1562,7 @@ fn deleting_symbol_table_subtree_reclaims_storage_decrements_surviving_hard_link
 
     let mut engine = open_always_unbuffered(&path);
     engine.delete(&ObjectPathBuf::parse("doomed")).unwrap();
-    let _ = engine.plan_fixed_header_edits().unwrap();
+    engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
 
     for span in [
@@ -1727,7 +1727,7 @@ fn undersized_v1_child_under_multi_link_symbol_table_parent_rejects_in_phase_zer
             .set_group_attr(&ObjectPathBuf::parse("p1/child"), "tag", AttrValue::I32(77))
             .unwrap();
         if expect_ok {
-            let _ = engine.plan_fixed_header_edits().unwrap();
+            engine.plan_fixed_header_edits().unwrap();
             engine.commit().unwrap();
             engine.close_session(false).unwrap();
             drop(engine);
@@ -1831,7 +1831,7 @@ fn v2_object_header_with_symbol_table_converts_at_fixed_v2_chunk_zero() {
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("sym_v2/new_ds"), added)
         .unwrap();
-    let _ = engine.plan_fixed_header_edits().unwrap();
+    engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
     for span in sym_stab.all_spans() {
         assert!(extent_is_reusable(&engine, span));

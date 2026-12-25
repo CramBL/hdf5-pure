@@ -6001,7 +6001,7 @@ impl Dataset {
         // served, and this exists to say what the cache is holding *for* a read.
         // An unresolvable handle has no live cache to report, and an empty
         // snapshot is the truthful answer for one.
-        let _ = self.resolved();
+        self.resolved().ok();
         self.chunk_cache.stats()
     }
 
@@ -6017,7 +6017,7 @@ impl Dataset {
         // Resolve first for the same reason [`Self::chunk_cache_stats`] does: an
         // edit drops the chunks it invalidated, and those belong in the
         // invalidation count of the window being reset, not the next one.
-        let _ = self.resolved();
+        self.resolved().ok();
         self.chunk_cache.reset_stats();
     }
 

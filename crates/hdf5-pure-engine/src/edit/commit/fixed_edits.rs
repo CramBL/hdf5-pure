@@ -1271,7 +1271,7 @@ impl WriteEngine {
                 source,
                 dry_run_raw,
             } => {
-                let _ = object_header::rebuild_compact_layout_region(&base_region, dry_run_raw)?;
+                object_header::rebuild_compact_layout_region(&base_region, dry_run_raw)?;
                 dry_run_placeholder = Some(DryRunLayout::Compact(dry_run_raw));
                 DeferredHeaderWrite::CompactDeferred { source }
             }
@@ -2396,7 +2396,7 @@ impl WriteEngine {
                     let current = grown_dim.unwrap_or_else(|| insp.current_dim0());
                     if active_write.is_none() && !checked_existing_grid {
                         insp.require_partial_tail_allowed(current, builder.options())?;
-                        let _ = insp.plan_dense_existing_chunks(&opened, widths)?;
+                        insp.plan_dense_existing_chunks(&opened, widths)?;
                         checked_existing_grid = true;
                     }
                     let new_elems = insp.validate_builder(builder)?;

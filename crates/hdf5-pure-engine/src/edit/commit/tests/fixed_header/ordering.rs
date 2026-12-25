@@ -1020,7 +1020,14 @@ fn lazy_allocation_snapshot_skips_cloning_on_zero_allocation_commit_and_restores
         let (res, readonly_measured) =
             allocation::measure("fixed_header_zero_alloc_readonly_phase1", || {
                 engine.execute_fixed_header_commit(|phase1| {
-                    let _ = phase1.engine().context.superblock().base_address();
+                    assert!(
+                        phase1
+                            .engine()
+                            .context
+                            .superblock()
+                            .base_address()
+                            .is_zero()
+                    );
                     Ok(switches_readonly)
                 })
             });
@@ -1056,7 +1063,14 @@ fn lazy_allocation_snapshot_skips_cloning_on_zero_allocation_commit_and_restores
             .unwrap();
         engine
             .execute_fixed_header_commit(|phase1| {
-                let _ = phase1.engine().context.superblock().base_address();
+                assert!(
+                    phase1
+                        .engine()
+                        .context
+                        .superblock()
+                        .base_address()
+                        .is_zero()
+                );
                 Ok(switches_readonly)
             })
             .unwrap();

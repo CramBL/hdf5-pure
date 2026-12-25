@@ -210,7 +210,7 @@ fn undersized_non_root_v2_header_with_single_link_relocates_reclaims_old_chunk_a
     engine
         .set_group_attr(&ObjectPathBuf::parse("target"), "tag", AttrValue::I32(17))
         .unwrap();
-    let _ = engine.plan_fixed_header_edits().unwrap();
+    engine.plan_fixed_header_edits().unwrap();
 
     disk_log::start();
     engine.commit().unwrap();
@@ -371,7 +371,7 @@ fn cascading_undersized_child_parent_and_root_all_relocate_in_one_commit() {
     engine
         .set_group_attr(&ObjectPathBuf::parse("p/c"), "deep", AttrValue::I32(101))
         .unwrap();
-    let _ = engine.plan_fixed_header_edits().unwrap();
+    engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
 
     let (new_root, new_parent, new_child) = {
@@ -477,7 +477,7 @@ fn undersized_v2_child_under_v1_symbol_table_parent_relocates_child_and_converts
     engine
         .set_group_attr(&ObjectPathBuf::parse("child"), "tag", AttrValue::I32(1))
         .unwrap();
-    let _ = engine.plan_fixed_header_edits().unwrap();
+    engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
     drop(engine);
 
@@ -556,7 +556,7 @@ fn undersized_v2_root_header_relocates_through_superblock_survives_power_loss_an
     engine
         .set_group_attr(&ObjectPathBuf::root(), "hello", AttrValue::I32(77))
         .unwrap();
-    let _ = engine.plan_fixed_header_edits().unwrap();
+    engine.plan_fixed_header_edits().unwrap();
 
     disk_log::start();
     engine.commit().unwrap();
@@ -740,7 +740,7 @@ fn undersized_child_relocation_preserves_edits_on_hard_linked_dense_parent_at_de
             AttrValue::I32(202),
         )
         .unwrap();
-    let _ = engine.plan_fixed_header_edits().unwrap();
+    engine.plan_fixed_header_edits().unwrap();
 
     disk_log::start();
     engine.commit().unwrap();
@@ -1077,7 +1077,7 @@ fn surviving_hard_linked_dense_group_merges_replacement_decrement_with_undersize
                 .unwrap();
         }
     }
-    let _ = engine.plan_fixed_header_edits().unwrap();
+    engine.plan_fixed_header_edits().unwrap();
 
     disk_log::start();
     engine.commit().unwrap();
@@ -1154,7 +1154,7 @@ fn surviving_hard_linked_dense_group_merges_replacement_decrement_with_undersize
             }
             SurvivingGroupChildKind::CommittedDatatype
             | SurvivingGroupChildKind::CommittedDatatypeWithDatasetAttrOnParent => {
-                let _ = f.group("a").unwrap().named_datatype("c").unwrap();
+                f.group("a").unwrap().named_datatype("c").unwrap();
                 let child_addr = resolve_child_addr(&disk_after_first, f.superblock()).unwrap();
                 assert_eq!(
                     read_child_attr_i32(&disk_after_first, child_addr),
@@ -1199,7 +1199,7 @@ fn surviving_hard_linked_dense_group_merges_replacement_decrement_with_undersize
         }
         SurvivingGroupChildKind::CommittedDatatype
         | SurvivingGroupChildKind::CommittedDatatypeWithDatasetAttrOnParent => {
-            let _ = f.group("a").unwrap().named_datatype("c").unwrap();
+            f.group("a").unwrap().named_datatype("c").unwrap();
             let child_addr = resolve_child_addr(&after_second_bytes, f.superblock()).unwrap();
             assert_eq!(child_addr, new_child_addr.get());
             assert_eq!(

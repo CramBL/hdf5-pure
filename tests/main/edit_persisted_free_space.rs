@@ -664,9 +664,9 @@ fn a_session_reuses_the_free_space_an_earlier_session_persisted(
     let mut stored_sections: Vec<_> = persisted.sections().copied().collect();
     stored_sections.sort_by_key(FreeSection::address);
     for (physical, stored) in reusable.sections().iter().zip(&stored_sections) {
-        let _: PhysicalAddress = physical.address();
-        let _: RelativeAddress = stored.address();
-        assert_eq!(physical.address().get(), stored.address().get() + userblock);
+        let physical_address: PhysicalAddress = physical.address();
+        let stored_address: RelativeAddress = stored.address();
+        assert_eq!(physical_address.get(), stored_address.get() + userblock);
         assert_eq!(physical.length(), stored.length());
     }
     second

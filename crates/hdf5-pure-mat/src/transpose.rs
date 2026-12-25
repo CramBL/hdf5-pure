@@ -146,7 +146,7 @@ mod tests {
     #[should_panic(expected = "overflows usize")]
     fn transpose_scalars_panics_when_dimensions_overflow_usize() {
         let src = vec![0u8; 4];
-        let _ = transpose_scalars(WRAPS_TO_FOUR, 4, &src);
+        transpose_scalars(WRAPS_TO_FOUR, 4, &src);
     }
 
     #[test]

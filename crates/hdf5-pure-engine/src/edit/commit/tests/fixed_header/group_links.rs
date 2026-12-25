@@ -276,7 +276,7 @@ fn creating_nested_groups_and_diverse_datasets_places_sector_contained_headers_w
         .stage_dataset_append(&ObjectPathBuf::parse("appendable"), append)
         .unwrap();
 
-    let _ = engine.plan_fixed_header_edits().unwrap();
+    engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
     engine.finalize_persist().unwrap();
 
@@ -694,7 +694,7 @@ fn same_commit_replacement_switches_atomically_under_power_loss_and_reclaims_old
             .set_group_attr(&ObjectPathBuf::parse("target"), "kind", AttrValue::I32(123))
             .unwrap();
     }
-    let _ = engine.plan_fixed_header_edits().unwrap();
+    engine.plan_fixed_header_edits().unwrap();
 
     disk_log::start();
     engine.commit().unwrap();
@@ -787,7 +787,7 @@ fn same_commit_replacement_of_shared_target_decrements_count_after_switch_and_me
         .set_dataset_attr(&ObjectPathBuf::parse("slot"), "edited", AttrValue::I32(8))
         .unwrap();
 
-    let _ = engine.plan_fixed_header_edits().unwrap();
+    engine.plan_fixed_header_edits().unwrap();
 
     disk_log::start();
     engine.commit().unwrap();
@@ -874,7 +874,7 @@ fn replacing_dying_non_empty_group_commits_on_fixed_headers() {
     engine
         .create_group(&ObjectPathBuf::parse("doomed"))
         .unwrap();
-    let _ = engine.plan_fixed_header_edits().unwrap();
+    engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
     drop(engine);
 
@@ -921,7 +921,7 @@ fn replacing_session_local_vl_dataset_reclaims_global_heap_collection() {
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("vl"), replacement)
         .unwrap();
-    let _ = engine.plan_fixed_header_edits().unwrap();
+    engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
     for heap_range in vl_heaps {
         assert!(

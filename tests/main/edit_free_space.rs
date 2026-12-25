@@ -2086,8 +2086,8 @@ fn assert_released_file_is_self_consistent(path: &std::path::Path) {
     let f = File::open(path).unwrap();
     let report = f.persisted_free_sections().unwrap().unwrap();
     for section in report.sections() {
-        let (addr, size) = (section.address().get(), section.length().get());
-        let _: RelativeAddress = section.address();
+        let address: RelativeAddress = section.address();
+        let (addr, size) = (address.get(), section.length().get());
         assert!(
             addr + size <= len,
             "a persisted free section [{addr}, {}) runs past the end of the \
@@ -2599,8 +2599,8 @@ fn assert_no_persisted_free_space_holds_live_chunks(path: &std::path::Path, data
                 chunk.address().get() + chunk.storage_size(),
             );
             for section in free.sections() {
-                let (addr, len) = (section.address().get(), section.length().get());
-                let _: RelativeAddress = section.address();
+                let address: RelativeAddress = section.address();
+                let (addr, len) = (address.get(), section.length().get());
                 assert!(
                     addr >= hi || lo >= addr + len,
                     "the managers advertise [{addr}, {}) as free, which overlaps a live \

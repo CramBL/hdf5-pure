@@ -14,7 +14,6 @@
     clippy::cast_possible_wrap,
     clippy::cast_sign_loss,
     clippy::items_after_statements,
-    clippy::let_underscore_must_use,
     clippy::manual_let_else,
     clippy::match_same_arms,
     clippy::missing_errors_doc,

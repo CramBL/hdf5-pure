@@ -107,10 +107,10 @@ fn assert_image(bytes: &[u8], expected: &[i32]) -> Vec<(u64, u64)> {
             assert!(start >= other_end || other_start >= end);
         }
         for section in free.sections() {
-            let _: RelativeAddress = section.address();
+            let address: RelativeAddress = section.address();
             assert!(section.end_address().get() <= bytes.len() as u64);
             assert!(
-                section.address().get() >= end || start >= section.end_address().get(),
+                address.get() >= end || start >= section.end_address().get(),
                 "free section {section:?} overlaps chunk {chunk:?}"
             );
         }

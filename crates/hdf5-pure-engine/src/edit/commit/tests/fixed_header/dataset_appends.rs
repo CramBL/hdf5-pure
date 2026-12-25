@@ -1290,7 +1290,7 @@ fn staged_append_fault_injection_rolls_back_phase_one_and_interrupts_after_live_
     disk_log::fail_write_after(0, 0);
     let err = engine.commit().unwrap_err();
     disk_log::clear_failures();
-    let _ = disk_log::finish();
+    disk_log::finish();
     let Error::Io(io_err) = err else {
         panic!("expected Error::Io before live mutation, got {err:?}");
     };
@@ -1333,7 +1333,7 @@ fn staged_append_fault_injection_rolls_back_phase_one_and_interrupts_after_live_
     disk_log::fail_write_after(sb_write_index, 0);
     let err = engine.commit().unwrap_err();
     disk_log::clear_failures();
-    let _ = disk_log::finish();
+    disk_log::finish();
     let Error::CommitInterrupted { source } = err else {
         panic!("expected Error::CommitInterrupted, got {err:?}");
     };

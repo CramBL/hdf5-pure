@@ -139,7 +139,7 @@ fn fragmented_replacements_preserve_uncertain_ownership(
         }
     );
     disk_log::clear_failures();
-    let _ = disk_log::finish();
+    disk_log::finish();
     for range in &predecessors {
         let start = usize::try_from(range.start().get()).unwrap();
         let end = usize::try_from(range.end().get()).unwrap();

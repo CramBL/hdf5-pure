@@ -390,8 +390,8 @@ fn persisted_or_reused_sections(path: &Path, persist: bool) -> Vec<(u64, u64)> {
             report
                 .sections()
                 .map(|section| {
-                    let _: RelativeAddress = section.address();
-                    (section.address().get(), section.length().get())
+                    let address: RelativeAddress = section.address();
+                    (address.get(), section.length().get())
                 })
                 .collect::<Vec<_>>()
         })

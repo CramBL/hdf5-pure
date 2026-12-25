@@ -236,14 +236,14 @@ fn c_written_fixed_width_root_updates_reach_stable_physical_length(
         stored_sections.sort_by_key(FreeSection::address);
         let mut previous_end = 0;
         for (stored, physical) in stored_sections.iter().zip(sections.sections()) {
-            let _: RelativeAddress = stored.address();
-            let _: PhysicalAddress = physical.address();
+            let stored_address: RelativeAddress = stored.address();
+            let physical_address: PhysicalAddress = physical.address();
             assert_eq!(
-                physical.address().get(),
-                stored.address().get() + reopened.superblock().base_address().get()
+                physical_address.get(),
+                stored_address.get() + reopened.superblock().base_address().get()
             );
             assert_eq!(physical.length(), stored.length());
-            assert!(stored.address().get() >= previous_end);
+            assert!(stored_address.get() >= previous_end);
             previous_end = stored.end_address().get();
             assert!(
                 previous_end <= reopened.file_size() - reopened.superblock().base_address().get()
@@ -3460,8 +3460,8 @@ fn reusable_free_space(path: &Path) -> Vec<(u64, u64)> {
         .sections()
         .iter()
         .map(|section| {
-            let _: PhysicalAddress = section.address();
-            (section.address().get(), section.length().get())
+            let address: PhysicalAddress = section.address();
+            (address.get(), section.length().get())
         })
         .collect()
 }
@@ -3932,9 +3932,9 @@ fn libhdf5_reads_its_file_after_an_edit_reuses_the_free_space_it_persisted(
     let mut stored_sections: Vec<_> = persisted.sections().copied().collect();
     stored_sections.sort_by_key(FreeSection::address);
     for (physical, stored) in reusable.sections().iter().zip(&stored_sections) {
-        let _: PhysicalAddress = physical.address();
-        let _: RelativeAddress = stored.address();
-        assert_eq!(physical.address().get(), stored.address().get() + userblock);
+        let physical_address: PhysicalAddress = physical.address();
+        let stored_address: RelativeAddress = stored.address();
+        assert_eq!(physical_address.get(), stored_address.get() + userblock);
         assert_eq!(physical.length(), stored.length());
     }
     session
@@ -4103,9 +4103,9 @@ fn libhdf5_reads_its_paged_file_after_an_edit_reuses_the_free_space_it_persisted
     recovered.sort_by_key(FreeSection::address);
     assert_eq!(reusable.section_count(), recovered.len());
     for (physical, stored) in reusable.sections().iter().zip(&recovered) {
-        let _: PhysicalAddress = physical.address();
-        let _: RelativeAddress = stored.address();
-        assert_eq!(physical.address().get(), stored.address().get() + userblock);
+        let physical_address: PhysicalAddress = physical.address();
+        let stored_address: RelativeAddress = stored.address();
+        assert_eq!(physical_address.get(), stored_address.get() + userblock);
         assert_eq!(physical.length(), stored.length());
     }
     session
@@ -5155,8 +5155,8 @@ fn c_library_reads_our_file_after_a_release_shortened_it() {
         assert_eq!(ours.file_size(), len, "{label}: superblock EOF matches");
         let free_ours = ours.persisted_free_sections().unwrap().unwrap();
         for section in free_ours.sections() {
-            let _: RelativeAddress = section.address();
-            let (addr, size) = (section.address().get(), section.length().get());
+            let address: RelativeAddress = section.address();
+            let (addr, size) = (address.get(), section.length().get());
             assert!(
                 addr + size <= len,
                 "{label}: a persisted section [{addr}, {}) runs past the {len}-byte \
@@ -6196,8 +6196,8 @@ fn assert_section_map(sections: &PersistedFreeSections, expected: &[(u64, u64)],
         assert!(address >= previous_end);
         previous_end = address.checked_add(length).unwrap();
         assert!(previous_end <= boundary);
-        let _: RelativeAddress = section.address();
-        assert_eq!(section.address().get(), address);
+        let stored_address: RelativeAddress = section.address();
+        assert_eq!(stored_address.get(), address);
         assert_eq!(section.length().get(), length);
     }
 }
@@ -6206,12 +6206,12 @@ fn covered_free_bytes(sections: &PersistedFreeSections, extent: &Range<u64>) -> 
     sections
         .sections()
         .map(|section| {
-            let _: RelativeAddress = section.address();
+            let address: RelativeAddress = section.address();
             section
                 .end_address()
                 .get()
                 .min(extent.end)
-                .saturating_sub(section.address().get().max(extent.start))
+                .saturating_sub(address.get().max(extent.start))
         })
         .sum()
 }
