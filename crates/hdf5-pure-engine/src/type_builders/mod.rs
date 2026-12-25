@@ -845,7 +845,7 @@ pub(crate) fn patch_vl_refs_at(
             offsets,
             existing.element_count(),
             stored_address,
-            u32::from(location.index.get()),
+            NonZeroU32::from(location.index).get(),
         )?;
         if stored_address.is_undefined(offsets) {
             return Err(FormatError::DefinedAddressIsUndefined {

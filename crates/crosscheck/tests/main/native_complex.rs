@@ -2,6 +2,7 @@
 
 #![cfg(feature = "__libhdf5-2")]
 
+use core::num::NonZeroU64;
 use std::path::Path;
 
 use hdf5_pure::{
@@ -304,7 +305,7 @@ fn native_complex_preserves_native_dataset_and_attribute_values(
         assert_eq!(dataset.read_raw().unwrap(), component.values());
         assert_eq!(
             dataset.element_size().unwrap(),
-            u64::from(expected.fixed_size().unwrap().get())
+            NonZeroU64::from(expected.fixed_size().unwrap()).get()
         );
         assert_eq!(
             dataset.attr_datatypes().unwrap(),
@@ -654,7 +655,7 @@ impl FixedShape {
                 core::num::NonZeroU32::new(2 * float.size().get()).unwrap(),
             )
             .field("real", 0, float)
-            .field("imag", u64::from(float.size().get()), float)
+            .field("imag", NonZeroU64::from(float.size()).get(), float)
             .build()
             .unwrap()
             .into(),

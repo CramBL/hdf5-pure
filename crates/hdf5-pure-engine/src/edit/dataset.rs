@@ -8,7 +8,7 @@ use alloc::borrow::Cow;
 use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
-use core::num::{NonZeroU32, NonZeroUsize};
+use core::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 use core::ops::Range;
 
 use hdf5_pure_core::__private::ByteLength;
@@ -1251,13 +1251,11 @@ impl WriteEngine {
                 "a scalar dataset has no dimension to append along",
             ));
         };
-        let mut row_bytes = u64::from(
-            hdf5_pure_format::__private::stored_element_size(
-                &fd.dt,
-                self.context.widths().offsets,
-            )?
-            .get(),
-        );
+        let mut row_bytes = NonZeroU64::from(hdf5_pure_format::__private::stored_element_size(
+            &fd.dt,
+            self.context.widths().offsets,
+        )?)
+        .get();
         for &d in inner {
             row_bytes = row_bytes.checked_mul(d).ok_or(Error::AppendUnsupported(
                 "staged dataset row size overflows",
@@ -1646,10 +1644,10 @@ pub(super) fn flatten_dataset(
         hdf5_pure_format::__private::stored_element_size(&dt, widths.offsets)?;
     let elem_size = stored_element_size.narrow::<NonZeroUsize>()?;
     let extent = (canonical_extent / canonical_element_size.get() as u64)
-        .checked_mul(u64::from(stored_element_size.get()))
+        .checked_mul(NonZeroU64::from(stored_element_size).get())
         .ok_or(FormatError::DatasetSizeOverflow {
             size: canonical_extent,
-            dimension: u64::from(stored_element_size.get()),
+            dimension: NonZeroU64::from(stored_element_size).get(),
         })?;
     if let Some(fill) = &mut fill {
         fill.narrow_variable_length(&dt, widths.offsets)?;

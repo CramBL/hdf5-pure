@@ -1,3 +1,5 @@
+use core::num::NonZeroU64;
+
 use hdf5_pure::ContiguousStorage;
 #[expect(
     deprecated,
@@ -73,7 +75,7 @@ fn native_complex_editing_applies_ceilings_to_new_datasets(
             dataset.layout().unwrap(),
             Layout::Contiguous {
                 storage: ContiguousStorage::Unallocated,
-                size: u64::from(datatype.stored_size(OffsetWidth::Eight).unwrap().get())
+                size: NonZeroU64::from(datatype.stored_size(OffsetWidth::Eight).unwrap()).get()
             }
         );
     }
@@ -222,7 +224,7 @@ fn native_complex_public_inspection_preserves_type_and_extent(
     assert_eq!(dataset.shape().unwrap(), [container.count()]);
     assert_eq!(
         dataset.element_size().unwrap(),
-        u64::from(expected.fixed_size().unwrap().get())
+        NonZeroU64::from(expected.fixed_size().unwrap()).get()
     );
     assert_eq!(dataset.read_raw().unwrap(), component.values());
     assert_eq!(
@@ -532,7 +534,8 @@ fn native_complex_creation_honors_explicit_content_ceilings(
                     dataset.layout().unwrap(),
                     Layout::Contiguous {
                         storage: ContiguousStorage::Unallocated,
-                        size: u64::from(datatype.stored_size(OffsetWidth::Eight).unwrap().get()),
+                        size: NonZeroU64::from(datatype.stored_size(OffsetWidth::Eight).unwrap())
+                            .get(),
                     },
                 );
             }
@@ -639,7 +642,8 @@ fn native_complex_repack_honors_explicit_content_ceilings(
                     dataset.layout().unwrap(),
                     Layout::Contiguous {
                         storage: ContiguousStorage::Unallocated,
-                        size: u64::from(datatype.stored_size(OffsetWidth::Eight).unwrap().get()),
+                        size: NonZeroU64::from(datatype.stored_size(OffsetWidth::Eight).unwrap())
+                            .get(),
                     }
                 );
             }
@@ -737,7 +741,7 @@ fn datatype(component: Component, container: Container) -> Datatype {
             core::num::NonZeroU32::new(component.size().get() * 2).unwrap(),
         )
         .field("real", 0, component)
-        .field("imag", u64::from(component.size().get()), component)
+        .field("imag", NonZeroU64::from(component.size()).get(), component)
         .build()
         .unwrap()
         .into(),

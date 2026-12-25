@@ -2,6 +2,7 @@
 
 use alloc::vec::Vec;
 use core::num::NonZeroU32;
+use core::num::NonZeroU64;
 use core::num::NonZeroUsize;
 
 use hdf5_pure_core::__private::ByteLength;
@@ -115,7 +116,7 @@ impl<'a> RawReadSpec<'a> {
                 dataspace
                     .num_elements()
                     .unwrap_or(u64::MAX)
-                    .saturating_mul(u64::from(element_size.get())),
+                    .saturating_mul(NonZeroU64::from(element_size).get()),
             )),
         }
     }

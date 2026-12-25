@@ -1,7 +1,7 @@
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec::Vec;
 use core::ffi::CStr;
-use core::num::NonZeroU32;
+use core::num::{NonZeroU32, NonZeroU64};
 
 use super::compound_builder::{CompoundTypeBuilder, ExplicitCompoundTypeBuilder};
 use super::compound_member::CompoundMember;
@@ -225,7 +225,7 @@ impl CompoundExtentTracker {
         // `H5O__dtype_decode_helper` in `H5Odtype.c`, HDF5 2.2.0, checks member bounds and
         // rejects overlapping compound members.
         let Some(end) = offset
-            .checked_add(u64::from(field_size.get()))
+            .checked_add(NonZeroU64::from(field_size).get())
             .filter(|&end| end <= u64::from(self.size.get()))
         else {
             return Err(FormatError::CompoundFieldOutOfBounds {

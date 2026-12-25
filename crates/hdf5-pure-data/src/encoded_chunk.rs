@@ -4,7 +4,7 @@
 use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
-use core::num::{NonZeroU32, NonZeroUsize};
+use core::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 
 use hdf5_pure_core::__private::PipelineFilterMask;
 use hdf5_pure_core::{FillTime, FormatError};
@@ -513,7 +513,7 @@ impl<'a> CheckedAppendTail<'a> {
             ));
         }
         let chunk_bytes = LogicalChunkSize::bounded_for_context(&ctx)?;
-        let element_size = u64::from(ctx.element_size.get());
+        let element_size = NonZeroU64::from(ctx.element_size).get();
         let additional =
             new_dim
                 .checked_sub(current_dim)

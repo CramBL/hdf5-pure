@@ -1,3 +1,5 @@
+use core::num::NonZeroU64;
+
 use super::FixedArrayPlacement;
 use crate::bytes;
 use crate::checksum::JenkinsLookup3;
@@ -89,7 +91,7 @@ impl FixedArrayPlacement {
                     element.as_bytes(),
                     geometry::product(
                         geometry.entries(),
-                        u64::from(geometry.encoding().stride().get()),
+                        NonZeroU64::from(geometry.encoding().stride()).get(),
                     )?,
                 )?;
             }

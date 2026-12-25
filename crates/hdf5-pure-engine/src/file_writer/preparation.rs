@@ -2,7 +2,7 @@
 
 use alloc::format;
 use alloc::vec::Vec;
-use core::num::{NonZeroU32, NonZeroUsize};
+use core::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::BaseAddress;
@@ -180,10 +180,10 @@ impl PreparedDataset {
             canonical_extent
         } else {
             (canonical_extent / canonical_element_size.get() as u64)
-                .checked_mul(u64::from(element_size.get()))
+                .checked_mul(NonZeroU64::from(element_size).get())
                 .ok_or(FormatError::DatasetSizeOverflow {
                     size: canonical_extent,
-                    dimension: u64::from(element_size.get()),
+                    dimension: NonZeroU64::from(element_size).get(),
                 })?
         };
         storage.prepare_widths(widths, &dt)?;

@@ -1,4 +1,5 @@
 use alloc::vec::Vec;
+use core::num::NonZeroU64;
 use core::ops::Range;
 
 use super::block::{BLOCK_BYTE_FIELDS, CHECKSUM_LEN};
@@ -130,7 +131,7 @@ impl Layout {
     }
 
     pub(super) fn elements_len(self, elements: u64) -> Result<u64, FormatError> {
-        product(elements, u64::from(self.encoding.stride().get()))
+        product(elements, NonZeroU64::from(self.encoding.stride()).get())
     }
 
     pub(super) fn addresses_len(self, addresses: u64) -> Result<u64, FormatError> {

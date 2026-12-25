@@ -1,5 +1,6 @@
 use core::cmp::Ordering;
 use core::num::NonZeroU8;
+use core::num::NonZeroU64;
 use core::num::NonZeroUsize;
 
 use hdf5_pure_core::__private::FileRange;
@@ -299,7 +300,10 @@ impl FixedArrayUnpaged {
         let entries = (geometry.entries() - first_slot).min(max_entries.get() as u64);
         let offset = geometry::sum([
             data_block_prefix_len(geometry.encoding().offsets()),
-            geometry::product(first_slot, u64::from(geometry.encoding().stride().get()))?,
+            geometry::product(
+                first_slot,
+                NonZeroU64::from(geometry.encoding().stride()).get(),
+            )?,
         ])?;
         Ok(Some(FixedArrayEntryWindow::new(
             range.start().checked_add(offset)?,
@@ -356,7 +360,7 @@ impl FixedArrayEntryWindow {
         Ok(Self {
             range: FileRange::new(
                 address,
-                geometry::product(entries, u64::from(encoding.stride().get()))?,
+                geometry::product(entries, NonZeroU64::from(encoding.stride()).get())?,
             )?,
             first_slot,
             end_slot: geometry::sum([first_slot, entries])?,

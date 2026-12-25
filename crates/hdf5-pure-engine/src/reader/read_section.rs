@@ -5,6 +5,7 @@ use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::string::ToString as _;
 use alloc::vec::Vec;
+use core::num::NonZeroU64;
 
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::MessageType;
@@ -381,7 +382,7 @@ impl<'a> ReadSection<'a> {
             index,
             chunk_dimensions,
             dataspace,
-            u64::from(element_size.get()),
+            NonZeroU64::from(element_size).get(),
             widths,
         )?)
     }

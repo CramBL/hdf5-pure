@@ -1,4 +1,4 @@
-use core::num::NonZeroU16;
+use core::num::{NonZeroU16, NonZeroUsize};
 use core::ops::Range;
 
 use hdf5_pure_core::__private::FileRange;
@@ -226,7 +226,7 @@ impl<'a> ObjectHeaderV1ContinuedChunkZero<'a> {
                 target: "the version 1 object header message count",
             })?;
         let total_messages = chunk_messages
-            .checked_add(usize::from(continuation_message_count.get()))
+            .checked_add(NonZeroUsize::from(continuation_message_count).get())
             .ok_or(FormatError::ValueTooLargeForRepresentation {
                 value: u64::MAX,
                 target: "the version 1 object header message count",

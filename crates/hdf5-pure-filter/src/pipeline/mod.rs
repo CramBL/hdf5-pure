@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 use core::fmt;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use core::mem;
-use core::num::NonZeroU32;
+use core::num::{NonZeroU32, NonZeroU64};
 
 use hdf5_pure_core::__private::PipelineFilterMask;
 use hdf5_pure_core::DeflateLevel;
@@ -609,7 +609,7 @@ fn expected_chunk_len(ctx: &ChunkContext<'_>) -> Option<usize> {
         .chunk_dims
         .iter()
         .try_fold(1u64, |acc, &d| acc.checked_mul(d))?;
-    let bytes = elems.checked_mul(u64::from(ctx.element_size.get()))?;
+    let bytes = elems.checked_mul(NonZeroU64::from(ctx.element_size).get())?;
     usize::try_from(bytes).ok().filter(|&n| n != 0)
 }
 

@@ -6,6 +6,7 @@
 //! bounds before indexing a buffer.
 
 use core::num::NonZeroU32;
+use core::num::NonZeroU64;
 use core::num::NonZeroUsize;
 use core::num::TryFromIntError;
 use core::ops::Range;
@@ -102,7 +103,7 @@ impl Narrow for usize {
 impl Narrow for NonZeroU32 {
     #[inline]
     fn to_u64(self) -> u64 {
-        u64::from(self.get())
+        NonZeroU64::from(self).get()
     }
 }
 
