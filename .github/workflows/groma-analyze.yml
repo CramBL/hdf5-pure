@@ -32,7 +32,7 @@ jobs:
           persist-credentials: false
 
       - name: Install groma
-        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
           # Keep in step with the publish workflow, which runs from the default branch.
           tool: groma@0.5.1
