@@ -71,6 +71,17 @@ pub fn set_slice_at(bytes: &mut [u8], at: usize, values: &[u8]) {
         .copy_from_slice(values);
 }
 
+/// Parses `digits` as hexadecimal, two digits per byte.
+pub(crate) fn decode_hex(digits: &str) -> Vec<u8> {
+    let (pairs, []) = digits.as_bytes().as_chunks::<2>() else {
+        panic!("an odd number of hexadecimal digits: {digits:?}");
+    };
+    pairs
+        .iter()
+        .map(|pair| u8::from_str_radix(str::from_utf8(pair).unwrap(), 16).unwrap())
+        .collect()
+}
+
 /// Appends `value` as a little-endian unsigned integer `width` bytes wide.
 #[track_caller]
 pub fn push_uint(bytes: &mut Vec<u8>, value: u64, width: usize) {

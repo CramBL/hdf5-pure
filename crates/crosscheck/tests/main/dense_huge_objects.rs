@@ -186,7 +186,8 @@ fn reads_dense_attributes_stored_as_huge_objects() {
     assert_eq!(attrs.len(), 30, "all dense attributes resolved");
     for (name, value) in &attrs {
         // Name is "a{i}_yyyy..."; the value written was `i`.
-        let i: i64 = name[1..name.find('_').unwrap()].parse().unwrap();
+        let (index, _) = name.strip_prefix('a').unwrap().split_once('_').unwrap();
+        let i: i64 = index.parse().unwrap();
         assert_eq!(*value, AttrValue::I64(i), "attribute {name}");
     }
 }

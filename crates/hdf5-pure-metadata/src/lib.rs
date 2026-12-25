@@ -18,8 +18,7 @@
     clippy::manual_let_else,
     clippy::match_same_arms,
     clippy::missing_errors_doc,
-    clippy::missing_panics_doc,
-    clippy::string_slice
+    clippy::missing_panics_doc
 )]
 #![cfg_attr(
     not(test),

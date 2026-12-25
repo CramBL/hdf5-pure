@@ -339,7 +339,11 @@ fn a_compact_set_crossing_the_threshold_carries_its_creation_order_into_the_heap
             );
         }
         for name in &expected {
-            let created: u32 = name[1..].parse().expect("a fixture name is a index");
+            let created: u32 = name
+                .strip_prefix('a')
+                .unwrap()
+                .parse()
+                .expect("a fixture name is a index");
             assert_eq!(owner.value(name), created as i32, "/{object} {name}");
             assert_eq!(
                 owner.creation_index(name),
