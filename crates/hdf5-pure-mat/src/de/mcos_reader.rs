@@ -468,7 +468,7 @@ pub(super) fn decode_object_fields(
         "string" => decode_string_object(fields),
         "datetime" => decode_datetime(class_name, fields),
         "duration" => decode_duration(class_name, fields),
-        "categorical" => decode_categorical(class_name, fields),
+        "categorical" => Ok(decode_categorical(class_name, fields)),
         "table" => Ok(decode_table(class_name, fields)),
         "timetable" => Ok(decode_timetable(class_name, fields)),
         "containers.Map" => Ok(decode_containermap(class_name, fields)),
@@ -952,10 +952,7 @@ fn decode_duration(
     })
 }
 
-fn decode_categorical(
-    class_name: String,
-    mut fields: Vec<(String, MatValue)>,
-) -> Result<MatValue, MatError> {
+fn decode_categorical(class_name: String, mut fields: Vec<(String, MatValue)>) -> MatValue {
     let codes = take_field(&mut fields, "codes")
         .map(flatten_to_1d)
         .unwrap_or_else(|| MatValue::Vec1D(NumVec::U32(Vec::new())));
@@ -967,7 +964,7 @@ fn decode_categorical(
     let is_protected =
         take_field(&mut fields, "isProtected").unwrap_or(MatValue::Scalar(ScalarNum::Bool(false)));
 
-    Ok(MatValue::Opaque {
+    MatValue::Opaque {
         class_name,
         fields: vec![
             (String::from("codes"), codes),
@@ -975,7 +972,7 @@ fn decode_categorical(
             (String::from("is_ordinal"), is_ordinal),
             (String::from("is_protected"), is_protected),
         ],
-    })
+    }
 }
 
 /// Re-keys a `containers.Map` object from its `serialization.{keys, values}` struct into direct

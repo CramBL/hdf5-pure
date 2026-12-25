@@ -226,16 +226,20 @@ impl WriteEngine {
             &dataset.dt,
             &DatatypeLocation::Inline,
             &dataset.ds,
-            self.context
-                .address_map()
-                .to_stored(PhysicalAddress::new(raw))
-                .unwrap(),
-            dataset.storage.raw().len() as u64,
+            file_writer::contiguous_data_layout(
+                self.libver(),
+                self.context
+                    .address_map()
+                    .to_stored(PhysicalAddress::new(raw))
+                    .unwrap(),
+                dataset.storage.raw().len() as u64,
+                file_writer::WIDTHS,
+            )
+            .unwrap(),
             &dataset.attrs,
             None,
             dataset.fill_time,
             dataset.fill.as_ref().map(PreparedFill::as_bytes),
-            self.libver(),
             file_writer::HeaderOptions::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         )
         .unwrap();

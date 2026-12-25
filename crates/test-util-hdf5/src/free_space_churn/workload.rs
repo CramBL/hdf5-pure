@@ -91,9 +91,6 @@ fn run_churn_inner(
     assert!(base.image_size(&path) <= MAX_FILE_BYTES);
 
     let mut session = Some(base.open(&path));
-    let mut writable_opens = 1usize;
-    let mut closes = 0usize;
-    let mut reopens = 0usize;
     let mut live = VecDeque::new();
     let mut created_names = BTreeSet::new();
     let mut deletion_waves = Vec::new();
@@ -112,6 +109,9 @@ fn run_churn_inner(
         post_churn_epoch_writes_without_physical_growth: 0,
         reuse_write_observed: false,
         deletion_reduced_pressure_or_created_free: false,
+        writable_opens: 1,
+        closes: 0,
+        reopens: 0,
     };
 
     while first_delete_after.is_none()
@@ -226,9 +226,6 @@ fn run_churn_inner(
                     &live,
                     epochs_written,
                     &mut reopen_checkpoints,
-                    &mut writable_opens,
-                    &mut closes,
-                    &mut reopens,
                     &mut stats,
                     &mut observer,
                 );
@@ -246,9 +243,6 @@ fn run_churn_inner(
                 &live,
                 epochs_written,
                 &mut reopen_checkpoints,
-                &mut writable_opens,
-                &mut closes,
-                &mut reopens,
                 &mut stats,
                 &mut observer,
             );
@@ -281,9 +275,6 @@ fn run_churn_inner(
             &live,
             epochs_written,
             &mut reopen_checkpoints,
-            &mut writable_opens,
-            &mut closes,
-            &mut reopens,
             &mut stats,
             &mut observer,
         );
@@ -306,7 +297,7 @@ fn run_churn_inner(
 
     let closing = session.take().unwrap();
     closing.close().unwrap();
-    closes += 1;
+    stats.closes += 1;
     if let Some(stamped) = stamped {
         stamped.assert_unchanged(&path);
     }
@@ -346,6 +337,9 @@ fn run_churn_inner(
         post_churn_epoch_writes_without_physical_growth,
         reuse_write_observed,
         deletion_reduced_pressure_or_created_free,
+        writable_opens,
+        closes,
+        reopens,
     } = stats;
     assert!(deletion_reduced_pressure_or_created_free);
     assert!(
@@ -395,6 +389,9 @@ struct RunStats {
     post_churn_epoch_writes_without_physical_growth: usize,
     reuse_write_observed: bool,
     deletion_reduced_pressure_or_created_free: bool,
+    writable_opens: usize,
+    closes: usize,
+    reopens: usize,
 }
 
 impl RunStats {
@@ -471,9 +468,6 @@ fn reopen_session(
     live: &VecDeque<usize>,
     epochs_written: usize,
     checkpoints: &mut Vec<ReopenCheckpoint>,
-    writable_opens: &mut usize,
-    closes: &mut usize,
-    reopens: &mut usize,
     stats: &mut RunStats,
     observer: &mut Option<impl FnMut(&Path, &str)>,
 ) {
@@ -482,7 +476,7 @@ fn reopen_session(
         .expect("an editing session is open")
         .close()
         .unwrap();
-    *closes += 1;
+    stats.closes += 1;
     let physical_size = base.image_size(path);
     assert!(physical_size <= MAX_FILE_BYTES);
     if let Some(observer) = observer {
@@ -509,8 +503,8 @@ fn reopen_session(
         recovered_free,
         reopened_pressure,
     );
-    *writable_opens += 1;
-    *reopens += 1;
+    stats.writable_opens += 1;
+    stats.reopens += 1;
     checkpoints.push(ReopenCheckpoint {
         index: checkpoints.len() + 1,
         reason,

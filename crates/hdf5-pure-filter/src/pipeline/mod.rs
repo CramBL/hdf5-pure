@@ -1314,7 +1314,7 @@ mod tests {
             stored = if filter.filter_id == FILTER_SHUFFLE {
                 shuffle_compress(&stored, 2)
             } else {
-                fletcher32_append(&stored).unwrap()
+                fletcher32_append(&stored)
             };
         }
         let mut scratch = FilterScratch::new();
@@ -1449,13 +1449,13 @@ mod tests {
         output
     }
 
-    fn fletcher32_append(data: &[u8]) -> Result<Vec<u8>, Error> {
-        Ok(FilterBuffer::borrowed(data)
+    fn fletcher32_append(data: &[u8]) -> Vec<u8> {
+        FilterBuffer::borrowed(data)
             .append(
                 &mut InitializedBuffer::default(),
                 &fletcher32_compute(data).to_le_bytes(),
             )
-            .into_owned())
+            .into_owned()
     }
 
     struct FilterDescription {
@@ -1642,7 +1642,7 @@ mod tests {
     #[test]
     fn fletcher32_roundtrip() {
         let data = vec![1u8, 2, 3, 4, 5, 6, 7, 8];
-        let with_checksum = fletcher32_append(&data).unwrap();
+        let with_checksum = fletcher32_append(&data);
         assert_eq!(with_checksum.len(), data.len() + 4);
         let verified = fletcher32_verify(&with_checksum).unwrap();
         assert_eq!(verified, data);
@@ -1651,7 +1651,7 @@ mod tests {
     #[test]
     fn fletcher32_known_checksum() {
         let data = vec![0u8; 16];
-        let with_checksum = fletcher32_append(&data).unwrap();
+        let with_checksum = fletcher32_append(&data);
         let checksum = u32::from_le_bytes([
             with_checksum[16],
             with_checksum[17],
@@ -1661,7 +1661,7 @@ mod tests {
         assert_eq!(checksum, 0);
 
         let data2 = vec![1u8, 0, 0, 0];
-        let with_checksum2 = fletcher32_append(&data2).unwrap();
+        let with_checksum2 = fletcher32_append(&data2);
         let verified = fletcher32_verify(&with_checksum2).unwrap();
         assert_eq!(verified, data2);
     }
@@ -1669,7 +1669,7 @@ mod tests {
     #[test]
     fn fletcher32_mismatch_detected() {
         let data = vec![1u8, 2, 3, 4];
-        let mut with_checksum = fletcher32_append(&data).unwrap();
+        let mut with_checksum = fletcher32_append(&data);
         let last = with_checksum.len() - 1;
         with_checksum[last] ^= 0xFF;
         let expected = u32::from_le_bytes(with_checksum[data.len()..].try_into().unwrap());
@@ -1686,7 +1686,7 @@ mod tests {
     #[test]
     fn fletcher32_all_ones_reduction_folds_to_all_ones() {
         let data = vec![0xFFu8; 4];
-        let with_checksum = fletcher32_append(&data).unwrap();
+        let with_checksum = fletcher32_append(&data);
         let checksum = u32::from_le_bytes([
             with_checksum[4],
             with_checksum[5],
@@ -1718,7 +1718,7 @@ mod tests {
         let ctx = ChunkContext::basic(&[64], 8);
         let encoded = compress_chunk(&data, &pipeline.filters, ctx).unwrap();
         assert_eq!(encoded.len(), 516);
-        assert_eq!(&encoded[512..], &fletcher32_append(&data).unwrap()[512..]);
+        assert_eq!(&encoded[512..], &fletcher32_append(&data)[512..]);
         assert_eq!(
             decompress_chunk(&encoded, &pipeline.filters, ctx, 0).unwrap(),
             data

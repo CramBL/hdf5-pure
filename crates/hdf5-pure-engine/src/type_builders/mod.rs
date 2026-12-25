@@ -1956,7 +1956,6 @@ pub trait DatasetBuilderExt: Sized {
     /// When `pipeline_message` is set, the writer writes those filter pipeline message bytes
     /// unchanged. The writer stores `flags` in the destination data layout message. The shape
     /// defaults to `dims` unless [`DatasetBuilder::with_shape`] sets it.
-    #[allow(clippy::too_many_arguments)]
     fn with_raw_chunks_lazy(
         &mut self,
         datatype: Datatype,

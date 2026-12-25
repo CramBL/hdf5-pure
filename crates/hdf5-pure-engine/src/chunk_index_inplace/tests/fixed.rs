@@ -1091,7 +1091,7 @@ fn fixed_array_address_overflow_preserves_published_storage() {
         FixedSource::Unallocated,
     );
     store.data.resize(65_534, 0);
-    store.patch_superblock_eof().unwrap();
+    store.patch_superblock_eof();
     let address = dataset_address(&store);
     let mut state = edit::locate_dataset_state(&store, address).unwrap();
     let AppendIndex::Fixed(index) = &mut state.index else {

@@ -423,11 +423,6 @@ impl WriteEngine {
     }
 
     /// Allocates appended chunks and their rebuilt index, returning the replacement layout.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "placing appended chunks and rebuilding their layout needs the layout flags, \
-        chunk geometry, index plan, and both chunk sets"
-    )]
     pub(super) fn place_appended_chunks_layout<'a>(
         &mut self,
         flags: ChunkedLayoutFlags,

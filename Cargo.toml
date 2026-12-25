@@ -178,8 +178,11 @@ mismatching_type_param_order = "warn"
 missing_fields_in_debug = "warn"
 pub_without_shorthand = "warn"
 rc_mutex = "warn"
+ref_option = "warn"
 return_self_not_must_use = "warn"
 same_name_method = "warn"
+too_many_arguments = "warn"
+unnecessary_wraps = "warn"
 use_self = "warn"
 
 # Documentation.
@@ -240,10 +243,6 @@ exhaustive_enums = "allow"
 exhaustive_structs = "allow"
 
 # Allowed today and to be turned on.
-# TODO: the default threshold is 7. clippy.toml raises it to 10 for the format
-# code, which has many fields per call site.
-too_many_arguments = "allow"
-
 # Panics and error handling.
 # TODO: each site returns an error or carries an expect with the invariant.
 unwrap_used = "allow"
@@ -289,11 +288,7 @@ arithmetic_side_effects = "allow"
 
 # API shape.
 # TODO
-unnecessary_wraps = "allow"
-# TODO
 needless_pass_by_value = "allow"
-# TODO
-ref_option = "allow"
 # TODO: a dropped handle or shape is a bug.
 must_use_candidate = "allow"
 

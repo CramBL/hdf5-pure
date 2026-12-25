@@ -1233,7 +1233,7 @@ impl Located {
             }
             Parent::IndexDirect { .. } => None,
         };
-        let dblk_ptr_off = self.dblk_ptr_off(sblk_addr, &region, os, blk_off)?;
+        let dblk_ptr_off = self.dblk_ptr_off(sblk_addr, &region, os, blk_off);
         let dblk_addr = file.read_addr_at(dblk_ptr_off)?;
         if dblk_addr.is_undefined(file.widths().offsets) {
             return Ok(None);
@@ -1262,24 +1262,24 @@ impl Located {
         region: &DataBlockLoc,
         os: usize,
         blk_off: BlockOffsetWidth,
-    ) -> Result<u64, Error> {
+    ) -> u64 {
         match region.parent {
             Parent::IndexDirect { ordinal } => {
                 let ib_prefix = (4 + 1 + 1 + os) as u64;
-                Ok(self.index_block_addr.get()
+                self.index_block_addr.get()
                     + ib_prefix
                     + self.idx_blk_elmts * u64::from(self.ea_elem_size)
-                    + (ordinal * os) as u64)
+                    + (ordinal * os) as u64
             }
             Parent::Super { dblk_local, .. } => {
                 let sblk_addr = sblk_addr.expect("super-block address resolved for a Super parent");
-                Ok(sb_dblk_slot_off(
+                sb_dblk_slot_off(
                     os,
                     sblk_addr,
                     dblk_local,
                     region.super_block(self.creation.bit_geometry().page_nelmts()),
                     blk_off,
-                ))
+                )
             }
         }
     }
@@ -1364,7 +1364,7 @@ impl Located {
         // parent pointer is undefined (first touch of the block). Keying on the
         // pointer being undefined -- rather than on `slot == 0` -- makes an
         // in-place element update reuse the existing block instead of leaking it.
-        let dblk_ptr_off = self.dblk_ptr_off(sblk_addr, &region, os, blk_off)?;
+        let dblk_ptr_off = self.dblk_ptr_off(sblk_addr, &region, os, blk_off);
         let existing = file.read_addr_at(dblk_ptr_off)?;
         let dblk_addr = if existing.is_undefined(file.widths().offsets) {
             let new_addr = self.alloc_undef_data_block(file, block_offset_rel, block_bytes)?;
@@ -1739,7 +1739,7 @@ impl Located {
                     &region,
                     usize::from(self.offset_width.get()),
                     self.creation.bit_geometry().block_offset_width(),
-                )?)?
+                ))?
                 .is_undefined(self.offset_width)
             };
             if missing {
@@ -3425,7 +3425,7 @@ mod tests {
             header = header.message(Message::new(RecordType(message.msg_type.to_u16()), &body));
         }
         let address = store.append_bytes(&header.build()).unwrap();
-        store.patch_superblock_eof().unwrap();
+        store.patch_superblock_eof();
         let mut state =
             edit::locate_dataset_state(&store, ObjectId::new(PhysicalAddress::new(address)))
                 .unwrap();
@@ -3632,7 +3632,7 @@ mod tests {
             .with_chunks(&[4]);
         let mut store = WindowProbeStore::open(builder.finish().unwrap());
         store.data.resize(65_530, 0);
-        store.patch_superblock_eof().unwrap();
+        store.patch_superblock_eof();
         let allocation = store.allocate(&[1; 4], AllocationClass::Raw).unwrap();
         assert_eq!(allocation.range().end().get(), 65_534);
         store
@@ -4349,7 +4349,7 @@ mod tests {
             let addr = self.data.len() as u64;
             self.data
                 .resize(self.data.len() + len.to_usize().unwrap(), 0);
-            self.patch_superblock_eof().unwrap();
+            self.patch_superblock_eof();
             self.free = Some((addr, len));
             self
         }
@@ -4399,7 +4399,7 @@ mod tests {
             }
             self.append_bytes(bytes)
         }
-        fn patch_superblock_eof(&mut self) -> Result<(), Error> {
+        fn patch_superblock_eof(&mut self) {
             self.superblock_patches
                 .set(self.superblock_patches.get() + 1);
             self.superblock
@@ -4410,7 +4410,6 @@ mod tests {
                 .unwrap();
             let off = self.sb_sig_off;
             self.data[off..off + bytes.len()].copy_from_slice(&bytes);
-            Ok(())
         }
 
         fn reset_counters(&self) {
@@ -4591,7 +4590,7 @@ mod tests {
             };
             self.sync()?;
             if self.data.len() as u64 != self.superblock.eof_address().get() {
-                self.patch_superblock_eof()?;
+                self.patch_superblock_eof();
                 self.sync()?;
             }
             self.publication.complete(attempt)
@@ -5099,7 +5098,7 @@ mod tests {
         }
         let at = store.data.len() as u64;
         store.data.extend(header.build());
-        store.patch_superblock_eof().unwrap();
+        store.patch_superblock_eof();
         let original = store.data.clone();
         let Err(error) =
             edit::locate_dataset_state(&store, ObjectId::new(PhysicalAddress::new(at)))

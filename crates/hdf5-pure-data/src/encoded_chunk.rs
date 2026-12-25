@@ -61,10 +61,6 @@ impl EncodedChunkPayload {
     /// [`FormatError::ValueTooLargeForRepresentation`] if a chunk dimension exceeds [`u32::MAX`],
     /// or [`FormatError::ValueTooLargeForPlatform`] if an element size or chunk length exceeds
     /// [`usize::MAX`]. Propagates chunk encoding errors from [`EncodedChunk::encode_dataset`].
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "the allocated payload constructor takes the independent chunk-encoding inputs directly"
-    )]
     pub fn encode_allocated(
         scratch: &mut FilterScratch,
         pipeline: Option<&FilterPipeline>,
