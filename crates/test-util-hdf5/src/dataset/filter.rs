@@ -7,7 +7,7 @@ use hdf5_pure_engine::DatasetBuilder;
 /// One stage of a dataset filter pipeline.
 ///
 /// [`apply_filters`] configures stages on a [`DatasetBuilder`] in slice order.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Filter {
     Deflate(DeflateLevel),
     Shuffle,

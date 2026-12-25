@@ -45,7 +45,7 @@ use crate::scaleoffset::{self, FillAvailability};
 /// dataset to another (as `repack` does) describes the destination without restating the source's
 /// numbers. Request-level parameters (a deflate level, a scale-offset mode, and whether the filter
 /// records a fill value) stay on this value unchanged.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FilterKind {
     /// ZFP fixed-rate compression, in bits per value. A primary transform:
     /// it consumes the raw elements and displaces the byte filters.
@@ -111,7 +111,7 @@ impl FilterKind {
 }
 
 /// A filter together with whether a reader may skip it.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FilterSpec {
     /// Which filter, and its parameters.
     pub kind: FilterKind,

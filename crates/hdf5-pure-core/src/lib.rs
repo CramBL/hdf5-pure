@@ -14,7 +14,6 @@
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
     clippy::cast_sign_loss,
-    clippy::derive_partial_eq_without_eq,
     clippy::indexing_slicing,
     clippy::items_after_statements,
     clippy::let_underscore_must_use,
