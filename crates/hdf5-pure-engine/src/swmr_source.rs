@@ -228,19 +228,19 @@ impl RefreshableSource for FileBackend {
         &mut self,
         validate: &mut dyn FnMut(&dyn Source) -> Result<RefreshedSuperblock, Error>,
     ) -> io::Result<Result<RefreshedSuperblock, Error>> {
-        FileBackend::try_refresh_len(self, validate)
+        Self::try_refresh_len(self, validate)
     }
 
     fn live_len(&self) -> u64 {
-        FileBackend::live_len(self)
+        Self::live_len(self)
     }
 
     fn read_at_live(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
-        FileBackend::read_at_live(self, offset, buf)
+        Self::read_at_live(self, offset, buf)
     }
 
     fn read_exact_at_live(&self, offset: u64, len: usize) -> Result<Vec<u8>, FormatError> {
-        FileBackend::read_exact_at_live(self, offset, len)
+        Self::read_exact_at_live(self, offset, len)
     }
 }
 

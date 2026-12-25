@@ -51,7 +51,7 @@ impl LibVer {
     /// Under this upper bound the writer allows all content, native complex datatypes included.
     /// Under this lower bound it uses [`WRITER_DEFAULT`](Self::WRITER_DEFAULT) for the superblock
     /// and layout profile.
-    pub const LATEST: LibVer = LibVer::V200;
+    pub const LATEST: Self = Self::V200;
 
     /// The default superblock and layout profile, introduced in HDF5 1.10.
     ///
@@ -59,7 +59,7 @@ impl LibVer {
     /// this profile. It applies without bounds and under a lower bound of [`V110`](Self::V110) or
     /// newer. Without bounds, the writer allows native complex datatypes, which require HDF5 2.0.
     /// The oldest supported profile is [`WRITER_OLDEST`](Self::WRITER_OLDEST).
-    pub const WRITER_DEFAULT: LibVer = LibVer::V110;
+    pub const WRITER_DEFAULT: Self = Self::V110;
 
     /// The oldest superblock and layout profile the writer supports.
     ///
@@ -67,29 +67,29 @@ impl LibVer {
     /// contiguous layout messages. The writer uses it under a lower bound of
     /// [`Earliest`](Self::Earliest) or [`V18`](Self::V18). An upper bound of
     /// [`Earliest`](Self::Earliest) is rejected with [`FormatError::LibverBoundsUnsatisfiable`].
-    pub const WRITER_OLDEST: LibVer = LibVer::V18;
+    pub const WRITER_OLDEST: Self = Self::V18;
 
     /// Returns the minimum library version required by a superblock version.
     ///
     /// Returns [`Earliest`](Self::Earliest) for versions 0 and 1, [`V18`](Self::V18) for version 2,
     /// and [`V110`](Self::V110) for version 3.
-    pub fn from_superblock_version(version: SuperblockVersion) -> LibVer {
+    pub fn from_superblock_version(version: SuperblockVersion) -> Self {
         match version {
-            SuperblockVersion::Zero | SuperblockVersion::One => LibVer::Earliest,
-            SuperblockVersion::Two => LibVer::V18,
-            SuperblockVersion::Three => LibVer::V110,
+            SuperblockVersion::Zero | SuperblockVersion::One => Self::Earliest,
+            SuperblockVersion::Two => Self::V18,
+            SuperblockVersion::Three => Self::V110,
         }
     }
 
     /// A short, stable label for diagnostics (e.g. error messages).
     pub fn name(self) -> &'static str {
         match self {
-            LibVer::Earliest => "earliest",
-            LibVer::V18 => "v1.8",
-            LibVer::V110 => "v1.10",
-            LibVer::V112 => "v1.12",
-            LibVer::V114 => "v1.14",
-            LibVer::V200 => "v2.0",
+            Self::Earliest => "earliest",
+            Self::V18 => "v1.8",
+            Self::V110 => "v1.10",
+            Self::V112 => "v1.12",
+            Self::V114 => "v1.14",
+            Self::V200 => "v2.0",
         }
     }
 }
@@ -115,16 +115,16 @@ pub trait LibVerExt: Sized {
 impl LibVerExt for LibVer {
     fn resolve_writable(bounds: Option<(Self, Self)>) -> Result<Self, FormatError> {
         let Some((low, high)) = bounds else {
-            return Ok(LibVer::WRITER_DEFAULT);
+            return Ok(Self::WRITER_DEFAULT);
         };
-        if low > high || high < LibVer::WRITER_OLDEST {
+        if low > high || high < Self::WRITER_OLDEST {
             return Err(FormatError::LibverBoundsUnsatisfiable {
-                writes: LibVer::WRITER_DEFAULT.name(),
+                writes: Self::WRITER_DEFAULT.name(),
                 requested_low: low.name(),
                 requested_high: high.name(),
             });
         }
-        Ok(low.clamp(LibVer::WRITER_OLDEST, LibVer::WRITER_DEFAULT))
+        Ok(low.clamp(Self::WRITER_OLDEST, Self::WRITER_DEFAULT))
     }
 }
 

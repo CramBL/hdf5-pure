@@ -505,8 +505,8 @@ impl From<UnexpectedEof> for FilterPipelineError {
     }
 }
 
-impl From<ExactError<FilterPipelineError>> for FilterPipelineError {
-    fn from(error: ExactError<FilterPipelineError>) -> Self {
+impl From<ExactError<Self>> for FilterPipelineError {
+    fn from(error: ExactError<Self>) -> Self {
         match error {
             ExactError::Decode(error) => error,
             ExactError::TrailingBytes {

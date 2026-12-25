@@ -384,9 +384,9 @@ pub trait DataspaceTypeExt {
 impl DataspaceTypeExt for DataspaceType {
     fn type_byte(self) -> u8 {
         match self {
-            DataspaceType::Scalar => TYPE_SCALAR,
-            DataspaceType::Simple => TYPE_SIMPLE,
-            DataspaceType::Null => TYPE_NULL,
+            Self::Scalar => TYPE_SCALAR,
+            Self::Simple => TYPE_SIMPLE,
+            Self::Null => TYPE_NULL,
         }
     }
 }

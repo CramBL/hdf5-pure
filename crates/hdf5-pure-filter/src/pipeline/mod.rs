@@ -135,7 +135,7 @@ impl<T: FilterStep, const N: usize> FilterSteps for [T; N] {
 
 impl<T: FilterStep> FilterSteps for Vec<T> {
     fn len(&self) -> usize {
-        Vec::len(self)
+        self.as_slice().len()
     }
     fn id(&self, index: usize) -> u16 {
         self[index].id()

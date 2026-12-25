@@ -49,10 +49,10 @@ pub enum DType {
     U64,
     String,
     /// A compound's member name bytes and simplified field types, in declaration order.
-    Compound(Vec<(DatatypeMemberName, DType)>),
+    Compound(Vec<(DatatypeMemberName, Self)>),
     /// An enumeration's member name bytes, in declaration order.
     Enum(Vec<DatatypeMemberName>),
-    Array(Box<DType>, Vec<u32>),
+    Array(Box<Self>, Vec<u32>),
     VariableLengthString,
     /// HDF5 object reference (8-byte address).
     ObjectReference,
@@ -70,20 +70,20 @@ pub enum DType {
 impl fmt::Display for DType {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            DType::F32 => write!(f, "f32"),
-            DType::F64 => write!(f, "f64"),
-            DType::I8 => write!(f, "i8"),
-            DType::I16 => write!(f, "i16"),
-            DType::I32 => write!(f, "i32"),
-            DType::I64 => write!(f, "i64"),
-            DType::U8 => write!(f, "u8"),
-            DType::U16 => write!(f, "u16"),
-            DType::U32 => write!(f, "u32"),
-            DType::U64 => write!(f, "u64"),
-            DType::String => write!(f, "string"),
-            DType::VariableLengthString => write!(f, "vlen_string"),
-            DType::ObjectReference => write!(f, "object_ref"),
-            DType::Compound(fields) => {
+            Self::F32 => write!(f, "f32"),
+            Self::F64 => write!(f, "f64"),
+            Self::I8 => write!(f, "i8"),
+            Self::I16 => write!(f, "i16"),
+            Self::I32 => write!(f, "i32"),
+            Self::I64 => write!(f, "i64"),
+            Self::U8 => write!(f, "u8"),
+            Self::U16 => write!(f, "u16"),
+            Self::U32 => write!(f, "u32"),
+            Self::U64 => write!(f, "u64"),
+            Self::String => write!(f, "string"),
+            Self::VariableLengthString => write!(f, "vlen_string"),
+            Self::ObjectReference => write!(f, "object_ref"),
+            Self::Compound(fields) => {
                 write!(f, "compound{{")?;
                 for (i, (name, dt)) in fields.iter().take(DISPLAY_MAX_MEMBERS).enumerate() {
                     if i > 0 {
@@ -94,7 +94,7 @@ impl fmt::Display for DType {
                 core_private::write_elided(f, fields.len().saturating_sub(DISPLAY_MAX_MEMBERS))?;
                 write!(f, "}}")
             }
-            DType::Enum(names) => {
+            Self::Enum(names) => {
                 write!(f, "enum[")?;
                 for (i, name) in names.iter().take(DISPLAY_MAX_MEMBERS).enumerate() {
                     if i > 0 {
@@ -105,8 +105,8 @@ impl fmt::Display for DType {
                 core_private::write_elided(f, names.len().saturating_sub(DISPLAY_MAX_MEMBERS))?;
                 write!(f, "]")
             }
-            DType::Array(base, dims) => write!(f, "array<{base}, {}>", Dims(dims)),
-            DType::Other(dt) => write!(f, "other({dt})"),
+            Self::Array(base, dims) => write!(f, "array<{base}, {}>", Dims(dims)),
+            Self::Other(dt) => write!(f, "other({dt})"),
         }
     }
 }

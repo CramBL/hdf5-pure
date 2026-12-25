@@ -127,21 +127,21 @@ impl LinkTargetV1 {
             LinkTargetView::Hard {
                 object_header_address,
                 explicit_type,
-            } => LinkTargetV1::Hard {
+            } => Self::Hard {
                 object_header_address,
                 explicit_type,
             },
-            LinkTargetView::Soft { target_path } => LinkTargetV1::Soft {
+            LinkTargetView::Soft { target_path } => Self::Soft {
                 target_path: target_path.to_vec(),
             },
             LinkTargetView::External {
                 filename,
                 object_path,
-            } => LinkTargetV1::External {
+            } => Self::External {
                 filename: filename.to_vec(),
                 object_path: object_path.to_vec(),
             },
-            LinkTargetView::UserDefined { kind, value } => LinkTargetV1::UserDefined {
+            LinkTargetView::UserDefined { kind, value } => Self::UserDefined {
                 kind,
                 value: UserLinkValue(value.to_vec()),
             },

@@ -157,7 +157,7 @@ impl BTreeV2NodeInfo {
 
     /// Returns the table of a tree whose root is a leaf with room for `max_nrec0` records.
     fn leaf_only(max_nrec0: u64) -> Self {
-        BTreeV2NodeInfo {
+        Self {
             max_nrec_size: bytes_for_max_records(max_nrec0),
             cum_max_nrec_size: vec![0],
             max_nrec: vec![max_nrec0],
@@ -203,8 +203,8 @@ impl BTreeV2NodeInfo {
         record_size: u16,
         offset_width: OffsetWidth,
         depth: u16,
-    ) -> BTreeV2NodeInfo {
-        let mut info = BTreeV2NodeInfo::leaf_only(max_records_leaf(node_size, record_size));
+    ) -> Self {
+        let mut info = Self::leaf_only(max_records_leaf(node_size, record_size));
         for _ in 1..=depth {
             info.push_level(node_size, record_size, offset_width);
         }
@@ -221,7 +221,7 @@ impl BTreeV2NodeInfo {
         record_size: u16,
         offset_width: OffsetWidth,
         records: u64,
-    ) -> Option<(BTreeV2NodeInfo, u16)> {
+    ) -> Option<(Self, u16)> {
         let mut capacity = max_records_leaf(node_size, record_size);
         let mut info = Self::leaf_only(capacity);
         let mut depth = 0u16;

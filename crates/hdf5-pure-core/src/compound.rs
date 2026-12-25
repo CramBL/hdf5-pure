@@ -323,14 +323,14 @@ impl<const N: usize> H5CompoundField for FixedAscii<N> {
             StringPadding::NullPad => decoder.width.decode_scalar(bytes),
             StringPadding::NullTerminate => {
                 let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-                FixedAscii::new(bytes.get(..end).unwrap_or(bytes))
+                Self::new(bytes.get(..end).unwrap_or(bytes))
             }
             StringPadding::SpacePad => {
                 let end = bytes
                     .iter()
                     .rposition(|&b| b != b' ')
                     .map_or(0, |index| index + 1);
-                FixedAscii::new(bytes.get(..end).unwrap_or(bytes))
+                Self::new(bytes.get(..end).unwrap_or(bytes))
             }
         }
     }

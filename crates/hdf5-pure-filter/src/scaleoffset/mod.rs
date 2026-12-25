@@ -339,7 +339,7 @@ struct Parms {
 }
 
 impl Parms {
-    fn parse(cd: &[u32]) -> Result<Parms, Error> {
+    fn parse(cd: &[u32]) -> Result<Self, Error> {
         if cd.len() < CORE_NPARMS {
             return Err(Error::ScaleOffset(
                 "scaleoffset: too few cd_values".to_string(),
@@ -368,7 +368,7 @@ impl Parms {
                 "scaleoffset: bad byte order".to_string(),
             ));
         }
-        Ok(Parms {
+        Ok(Self {
             scale_type: cd[PARM_SCALETYPE],
             scale_factor: cd[PARM_SCALEFACTOR],
             nelmts: to_usize(u64::from(cd[PARM_NELMTS]))?,

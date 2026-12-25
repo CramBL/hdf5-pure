@@ -1337,7 +1337,7 @@ impl FileInner {
         extension: Option<OpeningMetadata>,
         access_properties: FileAccessProperties,
     ) -> Self {
-        let mut file = FileInner {
+        let mut file = Self {
             backend,
             access_mode,
             #[cfg(feature = "fs")]
@@ -1513,7 +1513,7 @@ impl FileInner {
 
     /// Resolves a base-relative object-header address to a [`Dataset`] or [`Group`].
     fn object_at_relative(
-        file: &Shared<FileInner>,
+        file: &Shared<Self>,
         section: &ReadSection<'_>,
         rel_addr: RelativeAddress,
     ) -> Result<Object, Error> {
@@ -1750,7 +1750,7 @@ impl File {
     /// A `Read + Seek` needs none of that: wrap it in `ReadSeekSource`. For a
     /// filesystem path, use `File::open`.
     pub fn from_source<S: Source + Send + Sync + 'static>(source: S) -> Result<Self, Error> {
-        Ok(File {
+        Ok(Self {
             inner: Shared::new(FileInner::from_source(source)?),
         })
     }
@@ -1766,7 +1766,7 @@ impl File {
         source: S,
         properties: FileAccessProperties,
     ) -> Result<Self, Error> {
-        Ok(File {
+        Ok(Self {
             inner: Shared::new(FileInner::from_source_with_options(source, properties)?),
         })
     }
@@ -1778,7 +1778,7 @@ impl File {
     /// Returns [`FormatError::TruncatedFile`] through [`Error::Format`] if `data` is shorter than
     /// the recorded EOF after relocation. Bytes after that position are permitted.
     pub fn from_bytes(data: Vec<u8>) -> Result<Self, Error> {
-        Ok(File {
+        Ok(Self {
             inner: Shared::new(FileInner::from_bytes(data)?),
         })
     }
@@ -1792,7 +1792,7 @@ impl File {
         data: Vec<u8>,
         properties: FileAccessProperties,
     ) -> Result<Self, Error> {
-        Ok(File {
+        Ok(Self {
             inner: Shared::new(FileInner::from_bytes_with_options(data, properties)?),
         })
     }
@@ -1847,7 +1847,7 @@ impl File {
         engine: WriteEngine,
         properties: FileAccessProperties,
     ) -> Result<Self, Error> {
-        Ok(File {
+        Ok(Self {
             inner: Shared::new(FileInner::from_rw_session(engine, properties)?),
         })
     }
@@ -2056,7 +2056,7 @@ impl File {
     /// either path is the root, or if a live buffered appender overlaps `dst`. Returns
     /// [`Error::TraversalLimitExceeded`] if traversing the source subtree reaches more objects or
     /// hard links than a copy reads. Propagates source-read and preparation errors.
-    pub fn copy_from(&self, source: &File, src: &str, dst: &str) -> Result<(), Error> {
+    pub fn copy_from(&self, source: &Self, src: &str, dst: &str) -> Result<(), Error> {
         self.inner.check_staged_writable()?;
         let src = ObjectPathBuf::parse(src);
         let dst = ObjectPathBuf::parse(dst);
@@ -3146,8 +3146,8 @@ pub enum Object {
 impl fmt::Debug for Object {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Object::Group(_) => f.write_str("Object::Group"),
-            Object::Dataset(_) => f.write_str("Object::Dataset"),
+            Self::Group(_) => f.write_str("Object::Group"),
+            Self::Dataset(_) => f.write_str("Object::Dataset"),
         }
     }
 }
@@ -3370,18 +3370,16 @@ impl StagedOp {
     /// children.
     fn apply(self, session: &mut WriteEngine) -> Result<(), Error> {
         match self {
-            StagedOp::CreateDataset { path, builder } => {
+            Self::CreateDataset { path, builder } => {
                 session.stage_created_dataset(&path, *builder)?;
                 Ok(())
             }
-            StagedOp::CreateGroup(path) => {
+            Self::CreateGroup(path) => {
                 session.create_group(&path)?;
                 Ok(())
             }
-            StagedOp::MissingLinkName => Err(Error::EditUnsupported(NO_LINK_TO_WRITE)),
-            StagedOp::SetGroupAttr { path, name, value } => {
-                session.set_group_attr(&path, &name, value)
-            }
+            Self::MissingLinkName => Err(Error::EditUnsupported(NO_LINK_TO_WRITE)),
+            Self::SetGroupAttr { path, name, value } => session.set_group_attr(&path, &name, value),
         }
     }
 }
@@ -3769,7 +3767,7 @@ impl Group {
     /// ```
     pub fn iter_groups(
         &self,
-    ) -> Result<impl ExactSizeIterator<Item = (String, Group)> + use<>, Error> {
+    ) -> Result<impl ExactSizeIterator<Item = (String, Self)> + use<>, Error> {
         let members = self.members(Some(StagedKind::Group), |at, header| {
             header.is_group().then_some(at)
         })?;
@@ -3778,10 +3776,10 @@ impl Group {
         Ok(members.into_iter().map(move |(name, member)| {
             let path = LinkName::new(&name).and_then(|leaf| child_path_of(parent.as_ref(), leaf));
             let group = match member {
-                Member::Stored(at) => Group::new(Shared::clone(&file), at, path),
+                Member::Stored(at) => Self::new(Shared::clone(&file), at, path),
                 // As in `iter_datasets`: a staged member is one path component
                 // under a group that has a path of its own.
-                Member::Staged { creation } => Group::pending(
+                Member::Staged { creation } => Self::pending(
                     Shared::clone(&file),
                     path.expect("a staged member is a link name under a parent with a path"),
                     creation,
@@ -3980,7 +3978,7 @@ impl Group {
     ///
     /// Returns [`Error::CreationDiscarded`] if this handle's staged creation was discarded, also for
     /// an absolute `path`.
-    pub fn group(&self, path: &str) -> Result<Group, Error> {
+    pub fn group(&self, path: &str) -> Result<Self, Error> {
         let relative = ObjectPath::parse(path);
         let child = self.child_path(&relative);
         match self.find_object_at(child.as_ref(), &relative)? {
@@ -3988,9 +3986,9 @@ impl Group {
                 kind: StagedKind::Group,
                 creation,
                 path,
-            } => Ok(Group::pending(self.file.clone(), path, creation)),
+            } => Ok(Self::pending(self.file.clone(), path, creation)),
             FoundObject::Stored { at, header } if header.is_group() => {
-                Ok(Group::new(self.file.clone(), at, child))
+                Ok(Self::new(self.file.clone(), at, child))
             }
             FoundObject::Staged { .. } | FoundObject::Stored { .. } => {
                 Err(Error::NotAGroup(self.root_relative(&relative)))
@@ -4155,7 +4153,7 @@ impl Group {
     /// # Ok(())
     /// # }
     /// ```
-    pub fn create_group(&self, path: &str) -> Result<Group, Error> {
+    pub fn create_group(&self, path: &str) -> Result<Self, Error> {
         self.create_group_with(path, |_| {})
     }
 
@@ -4203,7 +4201,7 @@ impl Group {
         &self,
         path: &str,
         build: impl FnOnce(&mut StagedGroup<'_>),
-    ) -> Result<Group, Error> {
+    ) -> Result<Self, Error> {
         let child = self.child_edit_path(path)?;
         let mut ops = Vec::new();
         build(&mut StagedGroup {
@@ -4217,7 +4215,7 @@ impl Group {
             }
             Ok(creation)
         })?;
-        Ok(Group::pending(self.file.clone(), child, creation))
+        Ok(Self::pending(self.file.clone(), child, creation))
     }
 
     /// Creates a dataset at `path` within this group, configuring it through `build`

@@ -600,12 +600,12 @@ impl ChunkIndexLayout {
     /// Returns the address stored with the index, whichever index it is.
     pub fn address(self) -> Option<RelativeAddress> {
         match self {
-            ChunkIndexLayout::BTreeV1 { address }
-            | ChunkIndexLayout::SingleChunk { address, .. }
-            | ChunkIndexLayout::Implicit { address }
-            | ChunkIndexLayout::FixedArray { address }
-            | ChunkIndexLayout::ExtensibleArray { address, .. }
-            | ChunkIndexLayout::BTreeV2 { address } => address,
+            Self::BTreeV1 { address }
+            | Self::SingleChunk { address, .. }
+            | Self::Implicit { address }
+            | Self::FixedArray { address }
+            | Self::ExtensibleArray { address, .. }
+            | Self::BTreeV2 { address } => address,
         }
     }
 
@@ -614,7 +614,7 @@ impl ChunkIndexLayout {
     /// The reader can enumerate a version 2 B-tree, but the editor does not create or mutate one,
     /// so that index remains `false`.
     pub fn enumerable(self) -> bool {
-        !matches!(self, ChunkIndexLayout::BTreeV2 { .. })
+        !matches!(self, Self::BTreeV2 { .. })
     }
 }
 

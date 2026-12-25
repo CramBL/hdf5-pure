@@ -712,7 +712,7 @@ fn split_off_front<T: Copy>(values: &mut Vec<T>, start: &mut usize, count: usize
 /// MATLAB's column-major on-disk layout.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum MatValue {
-    Cell(Vec<MatValue>),
+    Cell(Vec<Self>),
     ComplexMatrix {
         rows: usize,
         cols: usize,
@@ -728,15 +728,15 @@ pub(crate) enum MatValue {
     },
     Opaque {
         class_name: String,
-        fields: Vec<(String, MatValue)>,
+        fields: Vec<(String, Self)>,
     },
     Scalar(ScalarNum),
     String(String),
-    Struct(Vec<(String, MatValue)>),
+    Struct(Vec<(String, Self)>),
     StructArray {
         rows: usize,
         cols: usize,
-        elements: Vec<Vec<(String, MatValue)>>,
+        elements: Vec<Vec<(String, Self)>>,
     },
     Vec1D(NumVec),
 }

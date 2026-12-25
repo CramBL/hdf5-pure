@@ -8,10 +8,10 @@ use crate::value::{ComplexNum, ComplexVec, NumVec, ScalarNum};
 /// Node in the serialized MAT value tree.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Value {
-    Cell(Vec<Value>),
+    Cell(Vec<Self>),
     Leaf(Leaf),
     Omit,
-    Struct(Vec<(String, Value)>),
+    Struct(Vec<(String, Self)>),
 }
 
 impl Value {

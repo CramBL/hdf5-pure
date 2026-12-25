@@ -123,7 +123,7 @@ impl BTreeV2Plan {
         record_size: u16,
         node_size: u32,
         offset_width: OffsetWidth,
-    ) -> Option<BTreeV2Plan> {
+    ) -> Option<Self> {
         let record_size = NonZeroU16::new(record_size)?;
         let (info, depth) = BTreeV2NodeInfo::for_record_count(
             node_size,
@@ -150,7 +150,7 @@ impl BTreeV2Plan {
             debug_assert_eq!(next_record, record_count, "every record is placed once");
         }
 
-        Some(BTreeV2Plan {
+        Some(Self {
             tree_type,
             node_size,
             record_size,

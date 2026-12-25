@@ -91,7 +91,7 @@ pub enum Error {
     CommitInterrupted {
         /// The failure that interrupted the commit, returned by
         /// [`source`](core::error::Error::source).
-        source: Box<Error>,
+        source: Box<Self>,
     },
     /// A deprecated variant for an unconfirmed restoration after an editing error.
     ///
@@ -99,10 +99,10 @@ pub enum Error {
     #[deprecated(note = "no edit path produces this variant")]
     CommitPartiallyApplied {
         /// The original operation or completion error.
-        refusal: Box<Error>,
+        refusal: Box<Self>,
         /// The restoration write or synchronization error, returned by
         /// [`source`](core::error::Error::source).
-        restore: Box<Error>,
+        restore: Box<Self>,
     },
     /// The copy screen could not read a message of an object this commit copies:
     /// a committed (shared) datatype that did not resolve, or an attribute that
@@ -195,7 +195,7 @@ pub enum Error {
         /// The operation error, including [`Self::CommitPartiallyApplied`] if restoration failed.
         ///
         /// Also returned by [`core::error::Error::source`].
-        source: Box<Error>,
+        source: Box<Self>,
     },
     /// A deprecated variant for a declared reference count below an object's known minimum.
     ///
@@ -294,7 +294,7 @@ pub enum Error {
         /// The stored start address and byte length of the offending section, if available.
         section: Option<(RelativeAddress, u64)>,
         /// The acquisition or parsing failure.
-        source: Box<Error>,
+        source: Box<Self>,
     },
     /// A write (e.g. `Dataset::append`) was requested on a file opened
     /// read-only. Open it with `File::open_rw` to modify it in place.
@@ -367,25 +367,25 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Error::AllocationPublicationUncertain => write!(
+            Self::AllocationPublicationUncertain => write!(
                 f,
                 "allocation publication is unconfirmed\n\
                  HINT: close and reopen the file before editing"
             ),
-            Error::AttributeDatatypeUnsupported { name, datatype } => {
+            Self::AttributeDatatypeUnsupported { name, datatype } => {
                 write!(
                     f,
                     "attribute {name:?} has datatype {datatype}, which has no attribute value representation"
                 )
             }
-            Error::AttributeDecode { name, source } => {
+            Self::AttributeDecode { name, source } => {
                 write!(f, "cannot decode attribute {name:?}: {source}")
             }
             #[expect(
                 deprecated,
                 reason = "formats deprecated Error::HeapCompactionFailed for compatibility"
             )]
-            Error::HeapCompactionFailed {
+            Self::HeapCompactionFailed {
                 completed,
                 state,
                 source,
@@ -406,13 +406,13 @@ impl fmt::Display for Error {
                 )
             }
             #[cfg(feature = "std")]
-            Error::Io(e) => write!(f, "I/O error: {e}"),
-            Error::Format(e) => write!(f, "HDF5 format error: {e}"),
+            Self::Io(e) => write!(f, "I/O error: {e}"),
+            Self::Format(e) => write!(f, "HDF5 format error: {e}"),
             #[expect(
                 deprecated,
                 reason = "formats deprecated Error::InconsistentReferenceCount for compatibility"
             )]
-            Error::InconsistentReferenceCount {
+            Self::InconsistentReferenceCount {
                 address,
                 observed,
                 minimum,
@@ -420,10 +420,10 @@ impl fmt::Display for Error {
                 f,
                 "object at {address} has reference count {observed}, below the known minimum {minimum}"
             ),
-            Error::InvalidFractalHeapStorage { address } => {
+            Self::InvalidFractalHeapStorage { address } => {
                 write!(f, "invalid fractal heap storage at {address}")
             }
-            Error::InvalidSpaceOwnershipExtent {
+            Self::InvalidSpaceOwnershipExtent {
                 address,
                 length,
                 previous_end,
@@ -434,37 +434,37 @@ impl fmt::Display for Error {
                     "storage extent at {address} of length {length} overlaps the previous end {previous_end} or exceeds logical EOF {logical_size}"
                 )
             }
-            Error::NotADataset(path) => write!(f, "not a dataset: {path:?}"),
-            Error::NotAGroup(path) => write!(f, "not a group: {path:?}"),
-            Error::NotANamedDatatype(path) => write!(f, "not a named datatype: {path:?}"),
-            Error::MissingMessage(mt) => write!(f, "missing required message: {mt}"),
-            Error::Shape(msg) => write!(f, "array shape error: {msg}"),
-            Error::SwmrUnsupported => {
+            Self::NotADataset(path) => write!(f, "not a dataset: {path:?}"),
+            Self::NotAGroup(path) => write!(f, "not a group: {path:?}"),
+            Self::NotANamedDatatype(path) => write!(f, "not a named datatype: {path:?}"),
+            Self::MissingMessage(mt) => write!(f, "missing required message: {mt}"),
+            Self::Shape(msg) => write!(f, "array shape error: {msg}"),
+            Self::SwmrUnsupported => {
                 write!(f, "only a file opened for SWMR reading can be refreshed")
             }
-            Error::HandlesOutstanding => write!(
+            Self::HandlesOutstanding => write!(
                 f,
                 "operation needs exclusive file access\n\
                  HINT: drop all other handles to the file first"
             ),
-            Error::FreeSectionInspectionUnsupported => {
+            Self::FreeSectionInspectionUnsupported => {
                 write!(
                     f,
                     "persisted free sections cannot be inspected on a writable handle"
                 )
             }
-            Error::ReadOnly => write!(
+            Self::ReadOnly => write!(
                 f,
                 "cannot write to a read-only file\n\
                  HINT: open it with open_rw"
             ),
-            Error::StaleHandle => write!(
+            Self::StaleHandle => write!(
                 f,
                 "this handle was reached by object reference and the file has changed since; it \
                  has no path to re-resolve\n\
                  HINT: dereference again"
             ),
-            Error::OverlappingFreeSections {
+            Self::OverlappingFreeSections {
                 address,
                 length,
                 previous_address,
@@ -473,7 +473,7 @@ impl fmt::Display for Error {
                 f,
                 "the free section at {address}, {length} bytes long, overlaps the free section at {previous_address}, {previous_length} bytes long"
             ),
-            Error::PersistedFreeSpace {
+            Self::PersistedFreeSpace {
                 manager_slot,
                 header_address,
                 source,
@@ -483,39 +483,39 @@ impl fmt::Display for Error {
                 "persisted free-space manager in slot {manager_slot} at stored address {}: {source}",
                 header_address.get()
             ),
-            Error::NotCommitted(path) => write!(
+            Self::NotCommitted(path) => write!(
                 f,
                 "{path:?} is staged and not written yet\n\
                  HINT: commit the staged edits first"
             ),
-            Error::CreationDiscarded(path) => write!(
+            Self::CreationDiscarded(path) => write!(
                 f,
                 "{path:?} does not exist because its creation was discarded before it was written\n\
                  HINT: open the path again to see what is there now"
             ),
-            Error::FileClosed => write!(
+            Self::FileClosed => write!(
                 f,
                 "cannot write through a handle after the file was closed\n\
                  HINT: open the file again to modify it"
             ),
-            Error::SwmrStagedUnsupported => write!(
+            Self::SwmrStagedUnsupported => write!(
                 f,
                 "a file opened for SWMR writing allows only immediate appends, not staged edits"
             ),
-            Error::SwmrAppendUnsupported(reason) => {
+            Self::SwmrAppendUnsupported(reason) => {
                 write!(f, "unsupported SWMR append target: {reason}")
             }
-            Error::AppendUnsupported(reason) => {
+            Self::AppendUnsupported(reason) => {
                 write!(f, "unsupported append target: {reason}")
             }
-            Error::AppendInPlaceUnsupported(reason) => {
+            Self::AppendInPlaceUnsupported(reason) => {
                 write!(f, "unsupported in-place append target: {reason}")
             }
-            Error::EditStorageConflict(conflict) => write!(f, "edit storage conflict: {conflict}"),
-            Error::EditUnsupported(reason) => {
+            Self::EditStorageConflict(conflict) => write!(f, "edit storage conflict: {conflict}"),
+            Self::EditUnsupported(reason) => {
                 write!(f, "unsupported in-place edit target: {reason}")
             }
-            Error::CopyScreenUnreadable { message, source } => {
+            Self::CopyScreenUnreadable { message, source } => {
                 let mut hints = Hints::default();
                 hints.push("stage the copy and the deletions in separate commits");
                 let source = hints.extract_from(source);
@@ -526,17 +526,17 @@ impl fmt::Display for Error {
                      deletions{hints}"
                 )
             }
-            Error::RepackSourceChanged => write!(
+            Self::RepackSourceChanged => write!(
                 f,
                 "the source file changed during the repack\n\
                  HINT: repack it again while no edit changes it"
             ),
-            Error::RepackUnsupported(reason) => {
+            Self::RepackUnsupported(reason) => {
                 write!(f, "cannot repack faithfully: {reason}")
             }
-            Error::FileLocked(reason) => write!(f, "file is locked: {reason}"),
-            Error::FileMarkedInUse(reason) => write!(f, "file is marked in use: {reason}"),
-            Error::TraversalLimitExceeded {
+            Self::FileLocked(reason) => write!(f, "file is locked: {reason}"),
+            Self::FileMarkedInUse(reason) => write!(f, "file is marked in use: {reason}"),
+            Self::TraversalLimitExceeded {
                 limit: TraversalLimit::Depth,
                 maximum,
             } => write!(
@@ -544,11 +544,11 @@ impl fmt::Display for Error {
                 "the object graph nests groups more than {maximum} levels deep, the most a \
                  repack writes"
             ),
-            Error::TraversalLimitExceeded { limit, maximum } => write!(
+            Self::TraversalLimitExceeded { limit, maximum } => write!(
                 f,
                 "the object graph holds more than {maximum} {limit}, the most a traversal reads"
             ),
-            Error::CommitInterrupted { source } => {
+            Self::CommitInterrupted { source } => {
                 let mut hints = Hints::default();
                 hints.push("close and reopen the file before editing");
                 let source = hints.extract_from(source);
@@ -561,7 +561,7 @@ impl fmt::Display for Error {
                 deprecated,
                 reason = "formats deprecated Error::CommitPartiallyApplied for compatibility"
             )]
-            Error::CommitPartiallyApplied { refusal, restore } => {
+            Self::CommitPartiallyApplied { refusal, restore } => {
                 let mut hints = Hints::default();
                 let refusal = hints.extract_from(refusal);
                 let restore = hints.extract_from(restore);
@@ -578,23 +578,23 @@ impl CoreError for Error {
     fn source(&self) -> Option<&(dyn CoreError + 'static)> {
         match self {
             #[cfg(feature = "std")]
-            Error::Io(e) => Some(e),
-            Error::Format(e) => Some(e),
-            Error::EditStorageConflict(conflict) => Some(conflict),
-            Error::AttributeDecode { source, .. } => Some(source),
-            Error::CopyScreenUnreadable { source, .. } => Some(source),
-            Error::PersistedFreeSpace { source, .. } => Some(&**source),
-            Error::CommitInterrupted { source } => Some(&**source),
+            Self::Io(e) => Some(e),
+            Self::Format(e) => Some(e),
+            Self::EditStorageConflict(conflict) => Some(conflict),
+            Self::AttributeDecode { source, .. } => Some(source),
+            Self::CopyScreenUnreadable { source, .. } => Some(source),
+            Self::PersistedFreeSpace { source, .. } => Some(&**source),
+            Self::CommitInterrupted { source } => Some(&**source),
             #[expect(
                 deprecated,
                 reason = "exposes source of deprecated Error::CommitPartiallyApplied for compatibility"
             )]
-            Error::CommitPartiallyApplied { restore, .. } => Some(&**restore),
+            Self::CommitPartiallyApplied { restore, .. } => Some(&**restore),
             #[expect(
                 deprecated,
                 reason = "exposes source of deprecated Error::HeapCompactionFailed for compatibility"
             )]
-            Error::HeapCompactionFailed { source, .. } => Some(&**source),
+            Self::HeapCompactionFailed { source, .. } => Some(&**source),
             _ => None,
         }
     }
@@ -608,7 +608,7 @@ impl From<EditStorageConflict> for Error {
 
 impl From<FormatError> for Error {
     fn from(e: FormatError) -> Self {
-        Error::Format(e)
+        Self::Format(e)
     }
 }
 
@@ -646,19 +646,19 @@ where
 impl From<ResolveError> for Error {
     fn from(e: ResolveError) -> Self {
         match e {
-            ResolveError::NotAGroup(path) => Error::NotAGroup(path),
-            ResolveError::Format(e) => Error::Format(e),
-            ResolveError::NotFound(path) => Error::Format(FormatError::PathNotFound(path)),
+            ResolveError::NotAGroup(path) => Self::NotAGroup(path),
+            ResolveError::Format(e) => Self::Format(e),
+            ResolveError::NotFound(path) => Self::Format(FormatError::PathNotFound(path)),
         }
     }
 }
 
-impl From<TraversalError<Error>> for Error {
-    fn from(e: TraversalError<Error>) -> Self {
+impl From<TraversalError<Self>> for Error {
+    fn from(e: TraversalError<Self>) -> Self {
         match e {
             TraversalError::Expand(e) => e,
             TraversalError::LimitExceeded { limit, maximum } => {
-                Error::TraversalLimitExceeded { limit, maximum }
+                Self::TraversalLimitExceeded { limit, maximum }
             }
         }
     }
@@ -667,7 +667,7 @@ impl From<TraversalError<Error>> for Error {
 #[cfg(feature = "std")]
 impl From<std::io::Error> for Error {
     fn from(e: std::io::Error) -> Self {
-        Error::Io(e)
+        Self::Io(e)
     }
 }
 

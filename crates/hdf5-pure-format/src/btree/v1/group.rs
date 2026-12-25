@@ -52,7 +52,7 @@ impl BTreeV1Node {
         file_data: &[u8],
         offset: usize,
         widths: FormatWidths,
-    ) -> Result<BTreeV1Node, FormatError> {
+    ) -> Result<Self, FormatError> {
         let header_len = BTreeV1NodeHeader::encoded_len(widths.offsets);
         let Some(slice) = file_data.get(offset..) else {
             return Err(FormatError::UnexpectedEof {
@@ -78,7 +78,7 @@ impl BTreeV1Node {
         source: &(impl ReadAt<A> + ?Sized),
         address: A,
         widths: FormatWidths,
-    ) -> Result<BTreeV1Node, FormatError> {
+    ) -> Result<Self, FormatError> {
         let header_size = BTreeV1NodeHeader::encoded_len(widths.offsets);
         let header_bytes = source.read_metadata(address, header_size)?;
         let header = BTreeV1NodeHeader::decode_frame(&header_bytes, widths.offsets)?;

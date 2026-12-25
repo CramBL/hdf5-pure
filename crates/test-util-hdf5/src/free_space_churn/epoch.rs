@@ -683,7 +683,7 @@ pub(super) struct Coverage {
 impl Coverage {
     fn add(
         &mut self,
-        Coverage {
+        Self {
             nested_epoch_groups,
             compact_attr_objects,
             dense_attr_objects,
@@ -727,7 +727,7 @@ impl Coverage {
     }
 
     fn assert_required(&self) {
-        let Coverage {
+        let Self {
             nested_epoch_groups,
             compact_attr_objects,
             dense_attr_objects,

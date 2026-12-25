@@ -328,7 +328,7 @@ impl HugeIdLayout {
     }
 
     pub(super) fn parse(self, payload: &[u8]) -> Result<HugeObjectReference, FormatError> {
-        let HugeIdLayout {
+        let Self {
             direct,
             offsets,
             lengths,

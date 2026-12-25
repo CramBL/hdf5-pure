@@ -2462,8 +2462,8 @@ impl GroupBuilder {
     /// `name` is one link name: not empty, not `.`, and holding no `/`. The write reports
     /// [`FormatError::InvalidLinkName`] for a name that is not a component of an object path, and
     /// [`FormatError::DuplicateLinkName`] if another child in this group has the same name.
-    pub fn create_group(&mut self, name: &str) -> GroupBuilder {
-        GroupBuilder::new(name)
+    pub fn create_group(&mut self, name: &str) -> Self {
+        Self::new(name)
     }
 
     /// Configures and attaches a subgroup under `name`.
@@ -2503,7 +2503,7 @@ impl GroupBuilder {
     pub fn create_group_with(
         &mut self,
         name: &str,
-        configure: impl FnOnce(&mut GroupBuilder) -> Result<(), FormatError>,
+        configure: impl FnOnce(&mut Self) -> Result<(), FormatError>,
     ) -> Result<(), FormatError> {
         let group = Self::build_with(name, configure)?;
         self.link_order.record_group(self.sub_groups.len());
@@ -2693,7 +2693,7 @@ pub struct FinishedGroup {
     pub(crate) link_phase_change: LinkPhaseChange,
     pub(crate) link_creation_order: CreationOrder,
     pub(crate) datasets: Vec<DatasetBuilder>,
-    pub(crate) sub_groups: Vec<FinishedGroup>,
+    pub(crate) sub_groups: Vec<Self>,
     pub(crate) attrs: AttributeSpecs,
     pub(crate) committed: Vec<CommittedDatatype>,
     pub(crate) link_order: ChildLinkOrder,

@@ -310,7 +310,7 @@ impl File {
     /// [`from_bytes`](Self::from_bytes) reads the bytes its caller already holds without the check,
     /// which is the way to read a flagged file on a read-only mount.
     pub fn open<P: AsRef<Path>>(path: P) -> Result<Self, Error> {
-        Ok(File {
+        Ok(Self {
             inner: Arc::new(FileInner::open(path)?),
         })
     }
@@ -333,7 +333,7 @@ impl File {
         path: P,
         properties: FileAccessProperties,
     ) -> Result<Self, Error> {
-        Ok(File {
+        Ok(Self {
             inner: Arc::new(FileInner::open_with_options(path, properties)?),
         })
     }
@@ -374,7 +374,7 @@ impl File {
         path: &Path,
         access_mode: AccessMode,
     ) -> Result<Self, Error> {
-        Ok(File {
+        Ok(Self {
             inner: Arc::new(FileInner::open_with_access_mode(path, access_mode)?),
         })
     }
@@ -407,7 +407,7 @@ impl File {
     /// its SWMR writer.
     #[doc(alias = "H5F_ACC_SWMR_READ")]
     pub fn open_swmr<P: AsRef<Path>>(path: P) -> Result<Self, Error> {
-        Ok(File {
+        Ok(Self {
             inner: Arc::new(FileInner::open_swmr(path)?),
         })
     }
@@ -428,7 +428,7 @@ impl File {
         path: P,
         properties: FileAccessProperties,
     ) -> Result<Self, Error> {
-        Ok(File {
+        Ok(Self {
             inner: Arc::new(FileInner::open_swmr_with_options(path, properties)?),
         })
     }
@@ -542,7 +542,7 @@ impl File {
         path: P,
         properties: FileAccessProperties,
     ) -> Result<Self, Error> {
-        Ok(File {
+        Ok(Self {
             inner: Arc::new(FileInner::open_rw(path, properties)?),
         })
     }
@@ -608,7 +608,7 @@ impl File {
         path: P,
         properties: FileAccessProperties,
     ) -> Result<Self, Error> {
-        Ok(File {
+        Ok(Self {
             inner: Arc::new(FileInner::open_swmr_writer(path, properties)?),
         })
     }
