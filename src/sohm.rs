@@ -1,9 +1,9 @@
 //! Reads shared-message tables, index records, and heap message bodies.
 
-pub use hdf5_pure_format::__private::SharedMessageTableMessage;
+pub(crate) use hdf5_pure_format::__private::SharedMessageTableMessage;
 #[cfg(test)]
-pub use hdf5_pure_format::__private::SohmIndexHeader;
-pub use hdf5_pure_format::__private::SohmTable;
+pub(crate) use hdf5_pure_format::__private::SohmIndexHeader;
+pub(crate) use hdf5_pure_format::__private::SohmTable;
 pub(crate) use hdf5_pure_metadata::__private::sohm::read_table_from_source;
 
 #[cfg(all(test, feature = "std"))]

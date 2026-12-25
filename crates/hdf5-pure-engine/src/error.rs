@@ -12,7 +12,7 @@ use core::fmt;
 pub(crate) use hdf5_pure_core::__private::OBJECT_HEADER_MESSAGE_MAX;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::EditStorageConflict;
-pub use hdf5_pure_core::FormatError;
+pub(crate) use hdf5_pure_core::FormatError;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::TraversalLimit;

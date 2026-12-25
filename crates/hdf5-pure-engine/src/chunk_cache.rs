@@ -368,7 +368,7 @@ struct CachedChunk {
 /// earlier entries, and a read with partial overlap keeps the reused half while replacing the
 /// rest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CachePass(u64);
+pub(crate) struct CachePass(u64);
 
 impl CachePass {
     /// Plain LRU admission where the cache may evict any slot, including slots inserted under `LRU`.
@@ -376,7 +376,7 @@ impl CachePass {
     /// The cache identifies this mode by equality against this constant. Zero lies outside the
     /// range [`ChunkCache::begin_pass`] returns, and checking for `LRU` ensures the cache does not
     /// treat earlier `LRU` slots as protected by the same pass.
-    pub const LRU: Self = Self(0);
+    pub(crate) const LRU: Self = Self(0);
 }
 
 // ---------------------------------------------------------------------------
@@ -392,12 +392,12 @@ impl CachePass {
 /// A lock of type `L`, a [`CacheLock`], holds the cache state, so the methods that change it take
 /// `&self`. With `std` the default lock is `std::sync::Mutex`, and the cache is `Sync`. Without
 /// `std` it is a single-threaded mutex over a `RefCell`, and the cache is not `Sync`.
-pub struct ChunkCache<L = Mutex<CacheInner>> {
+pub(crate) struct ChunkCache<L = Mutex<CacheInner>> {
     inner: L,
 }
 
 /// The state of a [`ChunkCache`], which its lock holds.
-pub struct CacheInner {
+pub(crate) struct CacheInner {
     /// The retained parsed chunk index, or `None` before a read loads one, after
     /// [`ChunkCache::clear`], and always if the configuration disables the index cache.
     index: Option<Arc<ParsedChunkIndex>>,
@@ -441,7 +441,7 @@ struct Counters {
 
 impl<L: CacheLock<CacheInner>> ChunkCache<L> {
     /// Creates a chunk cache with the default limits (1 MiB, 16 slots).
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::with_capacity(DEFAULT_CACHE_BYTES, DEFAULT_MAX_SLOTS)
     }
 
@@ -455,7 +455,7 @@ impl<L: CacheLock<CacheInner>> ChunkCache<L> {
     }
 
     /// Creates a chunk cache from `config`.
-    pub fn with_config(config: ChunkCacheConfig) -> Self {
+    pub(crate) fn with_config(config: ChunkCacheConfig) -> Self {
         Self {
             inner: L::new(CacheInner {
                 index: None,
@@ -474,7 +474,7 @@ impl<L: CacheLock<CacheInner>> ChunkCache<L> {
     /// Returns a snapshot of the cache's occupancy and cumulative counters.
     ///
     /// Locks the cache briefly to read a consistent snapshot.
-    pub fn stats(&self) -> ChunkCacheStats {
+    pub(crate) fn stats(&self) -> ChunkCacheStats {
         let inner = self.lock();
         ChunkCacheStats {
             index_loaded: inner.index.is_some(),
@@ -488,7 +488,7 @@ impl<L: CacheLock<CacheInner>> ChunkCache<L> {
     ///
     /// Occupancy is unaffected, so a caller can measure one read without the reads that
     /// warmed the cache for it.
-    pub fn reset_stats(&self) {
+    pub(crate) fn reset_stats(&self) {
         let mut inner = self.lock();
         inner.counters = Counters::default();
     }
@@ -574,7 +574,7 @@ impl<L: CacheLock<CacheInner>> ChunkCache<L> {
     }
 
     /// Opens a read pass for cache admission. See [`CachePass`].
-    pub fn begin_pass(&self) -> CachePass {
+    pub(crate) fn begin_pass(&self) -> CachePass {
         let mut inner = self.lock();
         inner.pass += 1;
         CachePass(inner.pass)
@@ -747,7 +747,7 @@ impl<L: CacheLock<CacheInner>> ChunkCache<L> {
     /// handle: an append relocates the trailing chunk and adds new index
     /// entries, so both the cached chunk index and any retained decompressed
     /// chunks may be stale.
-    pub fn clear(&self) {
+    pub(crate) fn clear(&self) {
         let mut inner = self.lock();
         inner.index = None;
         // Counted before the drop, per chunk: what a
@@ -784,7 +784,7 @@ impl<L: CacheLock<CacheInner>> Default for ChunkCache<L> {
 /// A lock that holds the state of a [`ChunkCache`].
 ///
 /// The tests run a cache over each implementation.
-pub trait CacheLock<T> {
+pub(crate) trait CacheLock<T> {
     /// The guard [`lock`](CacheLock::lock) returns, which gives access to the value until it
     /// drops.
     type Guard<'a>: DerefMut<Target = T>

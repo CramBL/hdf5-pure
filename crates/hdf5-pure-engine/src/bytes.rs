@@ -26,7 +26,7 @@ pub fn resize_buffer(buffer: &mut Vec<u8>, len: usize) -> Result<(), FormatError
 /// # Errors
 ///
 /// Returns [`FormatError::AllocationFailed`] if reserving `slice.len()` bytes fails.
-pub fn copy_slice(slice: &[u8]) -> Result<Vec<u8>, FormatError> {
+pub(crate) fn copy_slice(slice: &[u8]) -> Result<Vec<u8>, FormatError> {
     let mut buffer = Vec::new();
     buffer
         .try_reserve_exact(slice.len())

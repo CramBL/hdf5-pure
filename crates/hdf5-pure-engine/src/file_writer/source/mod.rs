@@ -85,14 +85,14 @@ use crate::type_builders::SharedHeapCollections;
 
 mod inherited;
 
-pub use inherited::AttributeReconstruction;
-pub use inherited::InheritedHeader;
+pub(crate) use inherited::AttributeReconstruction;
+pub(crate) use inherited::InheritedHeader;
 
 /// An indexed source of reproducible object metadata and encoded links.
 ///
 /// The final index identifies the root group. Indices, links, and object contents must remain
 /// consistent across calls during planning and emission.
-pub trait ObjectSource {
+pub(crate) trait ObjectSource {
     /// Returns the number of objects, including the root group.
     fn len(&self) -> usize;
 
@@ -146,7 +146,7 @@ pub trait ObjectSource {
 }
 
 /// An encoded link and the source object index for a hard target.
-pub struct SourceLink<'a> {
+pub(crate) struct SourceLink<'a> {
     /// The stored name, target, character set, and creation index.
     pub link: Cow<'a, OwnedLink>,
     /// The hard target's source index, or [`None`] for a soft or external link.
@@ -157,7 +157,7 @@ pub struct SourceLink<'a> {
 ///
 /// The strings of the object's attributes share its collections. Dataset element heap
 /// collections are held in prepared storage.
-pub struct Object {
+pub(crate) struct Object {
     /// Source metadata, absent for an object prepared with fresh defaults.
     inherited: Option<InheritedHeader>,
     kind: Kind,
@@ -172,7 +172,7 @@ impl Object {
     /// # Errors
     ///
     /// Propagates errors from `PreparedDataset::prepare`.
-    pub fn dataset(builder: DatasetBuilder) -> Result<Self, FormatError> {
+    pub(crate) fn dataset(builder: DatasetBuilder) -> Result<Self, FormatError> {
         let mut attr_heap = SharedHeapCollections::new();
         let (dataset, heaps) = PreparedDataset::prepare(builder, &mut attr_heap)?;
         Ok(Self::new(
@@ -189,7 +189,7 @@ impl Object {
     /// # Errors
     ///
     /// Propagates errors from `PreparedAttributes::new`.
-    pub fn group(
+    pub(crate) fn group(
         attributes: &AttributeSpecs,
         group_info: GroupInfo,
         creation_order: LinkCreationPolicy,
@@ -217,7 +217,7 @@ impl Object {
     /// # Errors
     ///
     /// Propagates errors from [`Datatype::stored_size`].
-    pub fn committed(datatype: Datatype) -> Result<Self, FormatError> {
+    pub(crate) fn committed(datatype: Datatype) -> Result<Self, FormatError> {
         let _ = datatype.stored_size(OffsetWidth::Eight)?;
         Ok(Self::new(Kind::Committed(datatype), Vec::new(), Vec::new()))
     }
@@ -236,7 +236,10 @@ impl Object {
     /// # Errors
     ///
     /// Returns [`FormatError::Internal`] if the source and prepared attribute counts differ.
-    pub fn with_inherited(mut self, inherited: InheritedHeader) -> Result<Self, FormatError> {
+    pub(crate) fn with_inherited(
+        mut self,
+        inherited: InheritedHeader,
+    ) -> Result<Self, FormatError> {
         if inherited.count != self.attributes().len() {
             return Err(inconsistent());
         }
@@ -658,7 +661,7 @@ enum Kind {
 /// Object metadata is reconstructed from `source` for layout checks and emission. Records retain
 /// allocation spans, counts, and metadata for occupied chunk arrays. Serialized file-space
 /// managers are retained.
-pub struct Plan<S> {
+pub(crate) struct Plan<S> {
     source: S,
     records: Vec<Record>,
     libver: LibVer,
@@ -680,7 +683,7 @@ impl<S: ObjectSource> Plan<S> {
     ///
     /// Returns [`FormatError::LibverTooOldForContent`] if the upper bound cannot represent the
     /// content. Propagates source, preparation, allocation, and metadata serialization errors.
-    pub fn new(
+    pub(crate) fn new(
         source: S,
         settings: Option<FileSpaceSettings>,
         bounds: Option<(LibVer, LibVer)>,
@@ -772,7 +775,7 @@ impl<S: ObjectSource> Plan<S> {
     ///
     /// Returns the [`SourceEmissionError::Source`] errors of [`Self::finish_to_writer`].
     #[cfg(test)]
-    pub fn finish(self) -> Result<Vec<u8>, Error> {
+    pub(crate) fn finish(self) -> Result<Vec<u8>, Error> {
         let mut bytes = Vec::new();
         match self.finish_to_writer(&mut bytes) {
             Ok(()) => Ok(bytes),
@@ -795,7 +798,7 @@ impl<S: ObjectSource> Plan<S> {
     /// `path`, or with [`Error::Io`] for other storage errors. Returns the
     /// [`SourceEmissionError::Source`] errors of [`Self::finish_to_writer`].
     #[cfg(feature = "fs")]
-    pub fn write(
+    pub(crate) fn write(
         self,
         path: impl AsRef<Path>,
         source: Option<FileIdentity>,
@@ -817,7 +820,7 @@ impl<S: ObjectSource> Plan<S> {
     /// Returns [`SourceEmissionError::Writer`] with [`Error::Io`] for output or flush failures.
     /// Returns the [`SourceEmissionError::Source`] errors of [`Self::finish_to_writer`].
     #[cfg(feature = "std")]
-    pub fn finish_to(self, writer: impl Write) -> Result<(), SourceEmissionError<Error>> {
+    pub(crate) fn finish_to(self, writer: impl Write) -> Result<(), SourceEmissionError<Error>> {
         let mut writer = IoWriter::new(BufWriter::new(writer));
         self.finish_to_writer(&mut writer)
             .map_err(|error| error.map_writer(Error::Io))?;
@@ -841,7 +844,7 @@ impl<S: ObjectSource> Plan<S> {
     /// [`FormatError::Internal`] if reconstructed output differs from its planned spans, or with
     /// source, reference-resolution, serialization, and provider errors. Returns
     /// [`SourceEmissionError::Writer`] with the original error if a write fails.
-    pub fn finish_to_writer<W: ByteWriter>(
+    pub(crate) fn finish_to_writer<W: ByteWriter>(
         self,
         writer: &mut W,
     ) -> Result<(), SourceEmissionError<W::Error>> {
@@ -1284,7 +1287,7 @@ impl<S: ObjectSource> Plan<S> {
 /// metadata. Writer failures hold the error from [`ByteWriter::put`], [`ByteWriter::put_zeros`],
 /// or the final flush.
 #[derive(Debug)]
-pub enum SourceEmissionError<E> {
+pub(crate) enum SourceEmissionError<E> {
     /// A source-loading, planning, or serialization failure.
     Source(Error),
     /// A failure to write output bytes or padding.

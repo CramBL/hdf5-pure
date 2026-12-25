@@ -1,4 +1,4 @@
-pub use hdf5_pure_format::__private::jenkins_lookup3;
+pub(crate) use hdf5_pure_format::__private::jenkins_lookup3;
 
 #[cfg(test)]
 pub(crate) fn stamp_trailing(file: &mut [u8], at: usize, len: usize) {

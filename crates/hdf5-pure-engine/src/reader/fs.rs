@@ -57,13 +57,13 @@ pub fn is_hdf5<P: AsRef<Path>>(path: P) -> std::io::Result<bool> {
 
 impl FileInner {
     /// Opens the HDF5 file at `path` for positioned, on-demand reads.
-    pub fn open<P: AsRef<Path>>(path: P) -> Result<Self, Error> {
+    pub(super) fn open<P: AsRef<Path>>(path: P) -> Result<Self, Error> {
         Self::open_with_options(path, FileAccessProperties::new())
     }
 
     /// Opens the HDF5 file at `path` for positioned, on-demand reads with explicit access
     /// properties.
-    pub fn open_with_options<P: AsRef<Path>>(
+    pub(super) fn open_with_options<P: AsRef<Path>>(
         path: P,
         properties: FileAccessProperties,
     ) -> Result<Self, Error> {
@@ -94,14 +94,14 @@ impl FileInner {
     }
 
     /// Opens an HDF5 file for single-writer/multiple-reader access with positioned I/O.
-    pub fn open_swmr<P: AsRef<Path>>(path: P) -> Result<Self, Error> {
+    pub(super) fn open_swmr<P: AsRef<Path>>(path: P) -> Result<Self, Error> {
         Self::open_swmr_with_options(path, FileAccessProperties::new())
     }
 
     /// Opens an HDF5 file for SWMR reading with positioned I/O and explicit access properties.
     ///
     /// Applies both the metadata-cache and chunk-cache settings from `properties`.
-    pub fn open_swmr_with_options<P: AsRef<Path>>(
+    pub(super) fn open_swmr_with_options<P: AsRef<Path>>(
         path: P,
         properties: FileAccessProperties,
     ) -> Result<Self, Error> {
@@ -224,7 +224,7 @@ impl FileInner {
     /// Returns [`Error::SwmrUnsupported`] if the file was not opened with [`File::open_swmr`] or
     /// [`File::open_swmr_with_options`], [`Error::Io`] if querying the file's length fails, or the
     /// last parse error if superblock validation fails across all attempts.
-    pub fn refresh(&mut self) -> Result<(), Error> {
+    pub(super) fn refresh(&mut self) -> Result<(), Error> {
         let Backend::Swmr(swmr) = &mut self.backend else {
             return Err(Error::SwmrUnsupported);
         };

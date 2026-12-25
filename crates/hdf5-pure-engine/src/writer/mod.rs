@@ -518,7 +518,7 @@ impl FileBuilder {
 }
 
 /// Crate-internal root-group attribute and streaming operations for [`FileBuilder`].
-pub trait FileBuilderExt: Sized {
+pub(crate) trait FileBuilderExt: Sized {
     /// Attaches an encoded attribute message to the root group, written as given except for its
     /// datatype location.
     ///

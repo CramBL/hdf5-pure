@@ -1,3 +1,3 @@
 #[cfg(test)]
-pub use hdf5_pure_core::CharacterSet;
-pub use hdf5_pure_core::Datatype;
+pub(crate) use hdf5_pure_core::CharacterSet;
+pub(crate) use hdf5_pure_core::Datatype;

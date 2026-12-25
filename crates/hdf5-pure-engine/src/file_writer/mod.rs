@@ -33,7 +33,7 @@ use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_format::__private::DENSE_ATTR_MAX_MANAGED_OBJECT;
 use hdf5_pure_format::__private::DatatypeLocation;
 use hdf5_pure_format::__private::DenseAttrBlob;
-pub use hdf5_pure_format::__private::DenseAttrCreationOrder;
+pub(crate) use hdf5_pure_format::__private::DenseAttrCreationOrder;
 use hdf5_pure_format::__private::DenseAttrFixup;
 use hdf5_pure_format::__private::DenseAttrPlan;
 use hdf5_pure_format::__private::DenseLinkImage;
@@ -109,26 +109,26 @@ mod preparation;
         reason = "source-driven emission is reached by `repack_into`, `repack::fs`, and portable tests"
     )
 )]
-pub mod source;
+pub(crate) mod source;
 
 /// The default width of file addresses.
-pub const OFFSET_WIDTH: OffsetWidth = OffsetWidth::Eight;
+pub(crate) const OFFSET_WIDTH: OffsetWidth = OffsetWidth::Eight;
 /// The default width of file length fields.
 pub(crate) const LENGTH_WIDTH: LengthWidth = LengthWidth::Eight;
 /// [`OFFSET_WIDTH`] and `LENGTH_WIDTH` as one [`FormatWidths`].
-pub const WIDTHS: FormatWidths = FormatWidths {
+pub(crate) const WIDTHS: FormatWidths = FormatWidths {
     offsets: OFFSET_WIDTH,
     lengths: LENGTH_WIDTH,
 };
 /// [`OFFSET_WIDTH`] as the `u8` width the writers take.
 #[cfg(test)]
-pub const OFFSET_SIZE: u8 = OFFSET_WIDTH.get();
+pub(crate) const OFFSET_SIZE: u8 = OFFSET_WIDTH.get();
 /// `LENGTH_WIDTH` as the `u8` width the writers take.
 #[cfg(test)]
-pub const LENGTH_SIZE: u8 = LENGTH_WIDTH.get();
+pub(crate) const LENGTH_SIZE: u8 = LENGTH_WIDTH.get();
 
 /// Constructs Link Info for untracked compact links at the file's offset width.
-pub fn compact_link_info(offset_width: OffsetWidth) -> LinkInfoMessage {
+pub(crate) fn compact_link_info(offset_width: OffsetWidth) -> LinkInfoMessage {
     LinkInfoMessage::compact(offset_width, None, false)
 }
 
@@ -467,7 +467,7 @@ pub(crate) fn contiguous_layout_version(libver: LibVer) -> LayoutVersion {
 /// # Errors
 ///
 /// Returns the same serialization errors as [`build_chunked_dataset_oh`].
-pub fn build_dataset_oh(
+pub(crate) fn build_dataset_oh(
     dt: &Datatype,
     dt_location: &DatatypeLocation,
     ds: &Dataspace,
@@ -674,7 +674,7 @@ impl<'a, 'ds> DatasetHeaderRecords<'a, 'ds> {
 /// Returns [`FormatError::ObjectHeaderMessageTooLarge`] if the datatype message exceeds the
 /// object-header message size limit, or [`FormatError::AllocationFailed`] if reserving output
 /// space fails.
-pub fn build_committed_datatype_oh(
+pub(crate) fn build_committed_datatype_oh(
     widths: FormatWidths,
     datatype: write::Datatype<'_>,
     references: u32,
@@ -721,7 +721,7 @@ pub fn build_committed_datatype_oh(
 /// width differs from the file's. Propagates inline link encoding errors from
 /// [`LinkMessage::encoding`] and header errors from [`ObjectHeaderWriter::for_group`] and
 /// [`ObjectHeaderWriter::serialize_continuation_capable`].
-pub fn build_group_oh(
+pub(crate) fn build_group_oh(
     widths: FormatWidths,
     links: &[LinkMessage],
     attrs: &[AttributeMessage],
@@ -903,7 +903,7 @@ fn add_attributes(
 
 /// Prefix properties and attribute creation metadata for header measurement and emission.
 #[derive(Clone, Copy)]
-pub struct HeaderOptions<'a> {
+pub(crate) struct HeaderOptions<'a> {
     prefix: ObjectHeaderPrefix,
     widths: FormatWidths,
     /// Creation indexes in the serialized attribute order, with their counter and indexing policy.
@@ -912,20 +912,20 @@ pub struct HeaderOptions<'a> {
 
 impl HeaderOptions<'_> {
     /// An untracked header with no optional prefix fields.
-    pub const UNTRACKED_WITHOUT_OPTIONAL_FIELDS: Self = Self {
+    pub(crate) const UNTRACKED_WITHOUT_OPTIONAL_FIELDS: Self = Self {
         prefix: ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         widths: WIDTHS,
         creation: &DenseAttrCreationOrder::Untracked,
     };
     /// Selects the file widths for header messages and references.
-    pub const fn with_widths(mut self, widths: FormatWidths) -> Self {
+    pub(crate) const fn with_widths(mut self, widths: FormatWidths) -> Self {
         self.widths = widths;
         self
     }
 
     /// Selects the object-header prefix properties.
     #[cfg(test)]
-    pub const fn with_prefix(mut self, prefix: ObjectHeaderPrefix) -> Self {
+    pub(crate) const fn with_prefix(mut self, prefix: ObjectHeaderPrefix) -> Self {
         self.prefix = prefix;
         self
     }
@@ -976,7 +976,7 @@ fn make_hard_link(name: &str, addr: RelativeAddress, creation_order: Option<u64>
 /// Returns [`FormatError::Internal`] if a prepared attribute is absent, a committed datatype is
 /// inline, or a payload changes length. Propagates address and reference-read errors from
 /// [`write::DenseAttrs::finalize`].
-pub fn finalize_dense_attrs(
+pub(crate) fn finalize_dense_attrs(
     prepared: write::DenseAttrs,
     attrs: &[AttributeMessage],
 ) -> Result<DenseAttrPlan, FormatError> {
@@ -1007,7 +1007,7 @@ pub fn finalize_dense_attrs(
 ///
 /// Returns [`FormatError::AttributeFieldTooLong`] if an attribute's name, datatype, or dataspace
 /// is longer than its 2-byte size field can hold.
-pub fn needs_dense_attrs(attrs: &[AttributeMessage]) -> Result<bool, FormatError> {
+pub(crate) fn needs_dense_attrs(attrs: &[AttributeMessage]) -> Result<bool, FormatError> {
     needs_dense_attrs_with_widths(WIDTHS, attrs)
 }
 
@@ -1016,7 +1016,7 @@ pub fn needs_dense_attrs(attrs: &[AttributeMessage]) -> Result<bool, FormatError
 /// # Errors
 ///
 /// Returns the errors of [`write::AttributeBody::new`].
-pub fn needs_dense_attrs_with_widths(
+pub(crate) fn needs_dense_attrs_with_widths(
     widths: FormatWidths,
     attrs: &[AttributeMessage],
 ) -> Result<bool, FormatError> {
@@ -1098,7 +1098,7 @@ pub(crate) const UNDEF_ADDRESS: RelativeAddress = RelativeAddress::undefined(Off
 /// (eight by default), and writes a fractal heap and version 2 B-tree indexes above it. Limits
 /// encoded dense link messages to 4096 bytes, and applies each group's [`CreationOrder`] policy
 /// (untracked by default).
-pub struct FileWriter {
+pub(crate) struct FileWriter {
     widths: FormatWidths,
     root_datasets: Vec<DatasetBuilder>,
     root_attrs: AttributeSpecs,
@@ -1126,7 +1126,7 @@ impl Default for FileWriter {
 
 impl FileWriter {
     /// Creates an empty file writer with eight-byte widths and default settings.
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             widths: WIDTHS,
             root_datasets: Vec::new(),
@@ -1147,7 +1147,7 @@ impl FileWriter {
     ///
     /// See [`FileBuilder::with_libver_bounds`](crate::FileBuilder::with_libver_bounds) for
     /// supported profiles and content requirements. The writer checks these bounds before output.
-    pub fn with_libver_bounds(&mut self, low: LibVer, high: LibVer) -> &mut Self {
+    pub(crate) fn with_libver_bounds(&mut self, low: LibVer, high: LibVer) -> &mut Self {
         self.libver_bounds = Some((low, high));
         self
     }
@@ -1165,13 +1165,13 @@ impl FileWriter {
     }
 
     /// Sets the address width independently of length fields.
-    pub fn with_offset_width(&mut self, width: OffsetWidth) -> &mut Self {
+    pub(crate) fn with_offset_width(&mut self, width: OffsetWidth) -> &mut Self {
         self.widths.offsets = width;
         self
     }
 
     /// Sets the length width independently of address fields.
-    pub fn with_length_width(&mut self, width: LengthWidth) -> &mut Self {
+    pub(crate) fn with_length_width(&mut self, width: LengthWidth) -> &mut Self {
         self.widths.lengths = width;
         self
     }
@@ -1190,7 +1190,7 @@ impl FileWriter {
     ///
     /// The writer fills the prefix with zeros unless content is supplied through
     /// [`with_userblock_content`](Self::with_userblock_content).
-    pub fn with_userblock(&mut self, size: UserblockSize) -> &mut Self {
+    pub(crate) fn with_userblock(&mut self, size: UserblockSize) -> &mut Self {
         self.userblock_size = size;
         self
     }
@@ -1199,7 +1199,7 @@ impl FileWriter {
     ///
     /// The writer fills the remaining prefix with zeros. [`finish`](Self::finish) returns
     /// [`FormatError::UserblockContentTooLarge`] if the content exceeds the configured size.
-    pub fn with_userblock_content(&mut self, content: &[u8]) -> &mut Self {
+    pub(crate) fn with_userblock_content(&mut self, content: &[u8]) -> &mut Self {
         self.userblock_content = content.to_vec();
         self
     }
@@ -1221,7 +1221,7 @@ impl FileWriter {
     }
 
     /// Sets the complete file-space configuration for the emitted File Space Info message.
-    pub fn with_file_space_settings(
+    pub(crate) fn with_file_space_settings(
         &mut self,
         settings: impl Into<FileSpaceSettings>,
     ) -> &mut Self {
@@ -1230,7 +1230,7 @@ impl FileWriter {
     }
 
     /// Returns a builder for a root-level group named `name`.
-    pub fn create_group(&mut self, name: &str) -> GroupBuilder {
+    pub(crate) fn create_group(&mut self, name: &str) -> GroupBuilder {
         GroupBuilder::new(name)
     }
 
@@ -1243,7 +1243,7 @@ impl FileWriter {
     ///
     /// Returns [`FormatError::InvalidLinkName`] if `name` is empty, is `.`, or contains `/`,
     /// before calling `configure`. Returns the callback's error if `configure` fails.
-    pub fn create_group_with(
+    pub(crate) fn create_group_with(
         &mut self,
         name: &str,
         configure: impl FnOnce(&mut GroupBuilder) -> Result<(), FormatError>,
@@ -1255,13 +1255,13 @@ impl FileWriter {
     }
 
     /// Attaches a finished group to the root group.
-    pub fn add_group(&mut self, group: FinishedGroup) {
+    pub(crate) fn add_group(&mut self, group: FinishedGroup) {
         self.root_link_order.record_group(self.groups.len());
         self.groups.push(group);
     }
 
     /// Stages a dataset in the root group under `name` and returns its builder.
-    pub fn create_dataset(&mut self, name: &str) -> &mut DatasetBuilder {
+    pub(crate) fn create_dataset(&mut self, name: &str) -> &mut DatasetBuilder {
         self.root_link_order.record_dataset(ChildLinkCounts {
             datasets: self.root_datasets.len(),
             committed: self.root_committed.len(),
@@ -1274,7 +1274,7 @@ impl FileWriter {
     /// Commit `datatype` in the root group under `name`.
     ///
     /// See [`FileBuilder::commit_datatype`](crate::FileBuilder::commit_datatype).
-    pub fn commit_datatype(&mut self, name: &str, datatype: Datatype) {
+    pub(crate) fn commit_datatype(&mut self, name: &str, datatype: Datatype) {
         self.root_link_order.record_committed(ChildLinkCounts {
             datasets: self.root_datasets.len(),
             committed: self.root_committed.len(),
@@ -1290,7 +1290,7 @@ impl FileWriter {
     ///
     /// The datatype implied by `value` must match the datatype committed at `path`.
     /// See [`Self::set_root_attr`] for replacement and ordering.
-    pub fn set_root_attr_committed(&mut self, name: &str, value: AttrValue, path: &str) {
+    pub(crate) fn set_root_attr_committed(&mut self, name: &str, value: AttrValue, path: &str) {
         self.root_attrs.insert(
             name.to_string(),
             type_builders::committed_attr_spec(value, path),
@@ -1301,7 +1301,7 @@ impl FileWriter {
     ///
     /// The writer replaces a staged attribute with the same name and preserves its first insertion
     /// position. The replacement includes its value and datatype information.
-    pub fn set_root_attr(&mut self, name: &str, value: AttrValue) {
+    pub(crate) fn set_root_attr(&mut self, name: &str, value: AttrValue) {
         self.root_attrs
             .insert(name.to_string(), AttrSpec::Value(value));
     }
@@ -1314,7 +1314,7 @@ impl FileWriter {
     /// When `committed_datatype_target` is set, the writer resolves the committed datatype target
     /// to its destination address. See [`AttrSpec::Verbatim`] for what this preserves that
     /// `set_root_attr` cannot, and for the datatypes it must not be used with.
-    pub fn set_root_attr_verbatim(
+    pub(crate) fn set_root_attr_verbatim(
         &mut self,
         message: AttributeMessage,
         committed_datatype_target: Option<ObjectTarget>,
@@ -1340,7 +1340,7 @@ impl FileWriter {
     ///
     /// Returns [`FormatError::ValueTooLargeForRepresentation`] if a string exceeds
     /// [`u32::MAX`] bytes.
-    pub fn set_root_attr_var_len_verbatim(
+    pub(crate) fn set_root_attr_var_len_verbatim(
         &mut self,
         mut message: AttributeMessage,
         strings: Vec<String>,
@@ -1364,7 +1364,7 @@ impl FileWriter {
     ///
     /// Returns the format errors of [`Self::finish_to_writer`] for preparation, layout, reservation,
     /// or serialization failures.
-    pub fn finish(self) -> Result<Vec<u8>, FormatError> {
+    pub(crate) fn finish(self) -> Result<Vec<u8>, FormatError> {
         let mut buf = Vec::new();
         self.finish_to_writer(&mut buf)
             .map_err(EmissionError::into_format)?;
@@ -1383,7 +1383,7 @@ impl FileWriter {
     /// capacity errors from [`ByteWriter::reserve`]. Returns [`EmissionError::Writer`] with the
     /// original output error if a write fails. Either kind of failure can leave partially written
     /// output.
-    pub fn finish_to_writer<W: ByteWriter>(
+    pub(crate) fn finish_to_writer<W: ByteWriter>(
         self,
         writer: &mut W,
     ) -> Result<(), EmissionError<W::Error>> {

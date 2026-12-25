@@ -131,7 +131,7 @@ pub enum WriteMarkPolicy {
 /// What an open intends to do with the file, selecting which status-flag
 /// combinations [`check_status_flags`] rejects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OpenIntent {
+pub(crate) enum OpenIntent {
     /// A read-only open through `File::open` or `File::from_source`,
     /// matching libhdf5's `H5F_ACC_RDONLY`.
     ///
@@ -162,7 +162,7 @@ pub enum OpenIntent {
 ///
 /// [`Self::SOURCE`] is always available, and `Self::path` is enabled with the `fs` feature.
 #[derive(Debug, Clone, Copy)]
-pub struct OpenTarget<'a> {
+pub(crate) struct OpenTarget<'a> {
     #[cfg(feature = "fs")]
     path: Option<&'a Path>,
     _marker: PhantomData<&'a ()>,
@@ -172,7 +172,7 @@ pub struct OpenTarget<'a> {
 impl<'a> OpenTarget<'a> {
     /// Creates a target for a file opened at `path`, whose status flags
     /// `File::clear_status_flags` can clear in place.
-    pub const fn path(path: &'a Path) -> Self {
+    pub(crate) const fn path(path: &'a Path) -> Self {
         Self {
             path: Some(path),
             _marker: PhantomData,
@@ -183,7 +183,7 @@ impl<'a> OpenTarget<'a> {
 impl OpenTarget<'_> {
     /// A byte-source target passed to `File::from_source`, with no filesystem path or in-place
     /// status-flag recovery.
-    pub const SOURCE: Self = Self {
+    pub(crate) const SOURCE: Self = Self {
         #[cfg(feature = "fs")]
         path: None,
         _marker: PhantomData,
@@ -269,7 +269,7 @@ impl fmt::Display for OpenTarget<'_> {
 ///
 /// Returns [`Error::FileMarkedInUse`] if `superblock` is version 3 and its status flags are
 /// incompatible with `intent`.
-pub fn check_status_flags(
+pub(crate) fn check_status_flags(
     superblock: &Superblock,
     intent: OpenIntent,
     target: OpenTarget<'_>,
@@ -325,7 +325,7 @@ pub fn check_status_flags(
 /// Returns [`Error::FileLocked`], [`Error::Io`], or [`Error::Format`] under the conditions
 /// documented by `File::clear_status_flags`.
 #[cfg(feature = "fs")]
-pub fn clear_status_flags_at(path: &Path) -> Result<(), Error> {
+pub(crate) fn clear_status_flags_at(path: &Path) -> Result<(), Error> {
     // With locking enabled, a conflicting lock prevents clearing flags. A SWMR writer runs
     // without a lock, so the caller must ensure that it has stopped.
     let mut file = FileBackend::open_exclusive(path, LockMode::Enabled)?;

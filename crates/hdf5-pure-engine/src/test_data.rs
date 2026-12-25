@@ -12,12 +12,12 @@ use crate::filter_pipeline::FilterDescription;
 use crate::filter_pipeline::FilterPipeline;
 
 /// Returns a version 2 filter pipeline of `filters`.
-pub fn filter_pipeline(filters: Vec<FilterDescription>) -> FilterPipeline {
+pub(crate) fn filter_pipeline(filters: Vec<FilterDescription>) -> FilterPipeline {
     FilterPipeline::new(PIPELINE_VERSION_TWO, filters).unwrap()
 }
 
 /// Returns a version 2 filter pipeline of one deflate filter at level 6.
-pub fn deflate_pipeline() -> FilterPipeline {
+pub(crate) fn deflate_pipeline() -> FilterPipeline {
     filter_pipeline(vec![FilterDescription {
         filter_id: crate::filter_pipeline::FILTER_DEFLATE,
         name: None,
@@ -27,7 +27,7 @@ pub fn deflate_pipeline() -> FilterPipeline {
 }
 
 /// Encodes `block` through `pipeline` as one chunk of one-byte elements.
-pub fn encode_block(block: &[u8], pipeline: &FilterPipeline) -> Vec<u8> {
+pub(crate) fn encode_block(block: &[u8], pipeline: &FilterPipeline) -> Vec<u8> {
     compress_chunk(
         block,
         pipeline,
@@ -86,7 +86,7 @@ pub(crate) fn nonzero_usize(value: usize) -> NonZeroUsize {
 const PIPELINE_VERSION_TWO: u8 = 2;
 // The messages the deflate decoders of the `deflate` and `fast-deflate` features report for a
 // stream without a zlib header.
-pub const DEFLATE_HEADER_ERRORS: [&str; 2] = [
+pub(crate) const DEFLATE_HEADER_ERRORS: [&str; 2] = [
     "deflate: deflate decompression error",
     "deflate: deflate decompression error: incorrect header check",
 ];

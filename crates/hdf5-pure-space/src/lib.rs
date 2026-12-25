@@ -11,7 +11,6 @@
 
 #![cfg_attr(test, warn(clippy::tests_outside_test_module))]
 #![no_std]
-#![warn(unreachable_pub)]
 
 extern crate alloc;
 

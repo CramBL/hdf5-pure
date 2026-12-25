@@ -348,7 +348,10 @@ pub(crate) fn fixed_string_scalar_attr(
 ///
 /// Returns [`FormatError::ValueTooLargeForRepresentation`] if a variable-length string exceeds
 /// [`u32::MAX`] bytes.
-pub fn build_attr_message(name: &str, value: &AttrValue) -> Result<AttributeMessage, FormatError> {
+pub(crate) fn build_attr_message(
+    name: &str,
+    value: &AttrValue,
+) -> Result<AttributeMessage, FormatError> {
     let encoded = data::encode_attr_value(value)?;
     Ok(AttributeMessage {
         name: name.to_string(),
@@ -364,7 +367,9 @@ pub fn build_attr_message(name: &str, value: &AttrValue) -> Result<AttributeMess
 /// # Errors
 ///
 /// Returns the errors of `build_global_heap_collections_from_bytes`.
-pub fn build_global_heap_collections(strings: &[String]) -> Result<Vec<Vec<u8>>, FormatError> {
+pub(crate) fn build_global_heap_collections(
+    strings: &[String],
+) -> Result<Vec<Vec<u8>>, FormatError> {
     let objects: Vec<&[u8]> = strings.iter().map(|s| s.as_bytes()).collect();
     build_global_heap_collections_from_bytes(&objects)
 }
@@ -656,7 +661,7 @@ pub(crate) fn stage_embedded_vl_elements(
 /// Returns [`FormatError::DataSizeMismatch`] if `raw` is not a whole number of references, or
 /// [`FormatError::Internal`] if a collection address is absent. Propagates defined-address and
 /// buffer-range errors. Earlier patches remain written if a later patch fails.
-pub fn patch_vl_refs_with_width(
+pub(crate) fn patch_vl_refs_with_width(
     offsets: OffsetWidth,
     raw: &mut [u8],
     addresses: &[u64],
@@ -694,7 +699,7 @@ pub fn patch_vl_refs_with_width(
 /// Returns [`FormatError::Internal`] if a collection address is absent, or
 /// [`FormatError::OffsetOverflow`] if a patch position exceeds [`usize::MAX`]. Propagates
 /// defined-address and buffer-range errors. Earlier patches remain written if a later patch fails.
-pub fn patch_vl_refs_masked_with_width(
+pub(crate) fn patch_vl_refs_masked_with_width(
     offsets: OffsetWidth,
     raw: &mut [u8],
     patches: &[usize],
@@ -938,7 +943,11 @@ pub struct ObjectRefPatch {
 /// staged by [`DatasetBuilderExt::with_embedded_object_references`], whose buffer is
 /// the source's element bytes. Neither is reachable without the assertion firing
 /// first.
-pub fn write_reference_address(raw: &mut [u8], byte_offset: usize, address: RelativeAddress) {
+pub(crate) fn write_reference_address(
+    raw: &mut [u8],
+    byte_offset: usize,
+    address: RelativeAddress,
+) {
     debug_assert!(
         byte_offset + 8 <= raw.len(),
         "object-reference slot at {byte_offset} does not fit {} element bytes",
@@ -2700,7 +2709,7 @@ pub struct FinishedGroup {
 }
 
 /// The owned fields extracted from a [`FinishedGroup`] through [`FinishedGroupExt::into_parts`].
-pub struct FinishedGroupParts {
+pub(crate) struct FinishedGroupParts {
     /// The parsed link name, or the error to return when writing a detached group.
     pub name: Result<LinkNameBuf, FormatError>,
     pub link_phase_change: LinkPhaseChange,
@@ -2713,7 +2722,7 @@ pub struct FinishedGroupParts {
 }
 
 /// Crate-internal inspection and destructuring operations for [`FinishedGroup`].
-pub trait FinishedGroupExt: Sized {
+pub(crate) trait FinishedGroupExt: Sized {
     /// Returns the group's staged attribute specifications.
     fn attrs(&self) -> &AttributeSpecs;
 
@@ -2752,7 +2761,7 @@ impl FinishedGroupExt for FinishedGroup {
 
 /// A datatype written as its own named object that datasets and attributes
 /// reference by address.
-pub struct CommittedDatatype {
+pub(crate) struct CommittedDatatype {
     /// Link name within the owning group.
     pub name: String,
     pub datatype: Datatype,

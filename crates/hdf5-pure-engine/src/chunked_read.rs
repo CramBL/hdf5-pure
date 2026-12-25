@@ -97,7 +97,7 @@ use crate::source::StoredBytes;
 /// [`FormatError::ValueTooLargeForPlatform`] if the stored size of `chunk` exceeds [`usize::MAX`],
 /// the error `source` returns for the read, and the errors of
 /// [`read_execution::live_chunk_byte_len`] and [`read_execution::decode_live_chunk_elements`].
-pub fn read_live_chunk_elements(
+pub(crate) fn read_live_chunk_elements(
     source: &(impl ReadAt<RelativeAddress> + ?Sized),
     scratch: &mut FilterScratch,
     flags: ChunkedLayoutFlags,
@@ -134,7 +134,7 @@ pub fn read_live_chunk_elements(
 /// chunk geometry, index, or payloads. Returns [`FormatError::DataSizeMismatch`] if a present
 /// chunk decodes to a byte length other than its full logical size, and
 /// [`FormatError::OffsetOverflow`] if output size or placement arithmetic overflows.
-pub fn read_chunked_data_from_source(
+pub(crate) fn read_chunked_data_from_source(
     source: &(impl ReadAt<RelativeAddress> + ?Sized),
     spec: RawReadSpec<'_>,
     widths: FormatWidths,
@@ -278,7 +278,7 @@ pub(crate) fn read_chunked_rows_from_source(
 /// [`FormatError::DataSizeMismatch`] if a present chunk decodes to a byte length other than its
 /// full logical size, [`FormatError::UnreadableFillValue`] if fill is required and unreadable,
 /// and errors from reading the chunk index, filters, or payloads.
-pub fn read_chunked_region_from_source(
+pub(crate) fn read_chunked_region_from_source(
     source: &(impl ReadAt<RelativeAddress> + ?Sized),
     region: &ReadRegion<'_>,
     widths: FormatWidths,
@@ -321,7 +321,7 @@ pub fn read_chunked_region_from_source(
 /// reader is dropped. The index remains in [`ChunkCache`] after this reader is dropped only
 /// when index caching is enabled. The caller uses the same stored-coordinate source view for
 /// every read.
-pub struct ChunkRead<'spec, 'cache> {
+pub(crate) struct ChunkRead<'spec, 'cache> {
     spec: RawReadSpec<'spec>,
     widths: FormatWidths,
     cache: &'cache ChunkCache,
@@ -331,7 +331,7 @@ pub struct ChunkRead<'spec, 'cache> {
 
 impl<'spec, 'cache> ChunkRead<'spec, 'cache> {
     /// Creates a reader without loading the chunk index.
-    pub fn new(
+    pub(crate) fn new(
         spec: RawReadSpec<'spec>,
         widths: FormatWidths,
         cache: &'cache ChunkCache,
@@ -359,7 +359,7 @@ impl<'spec, 'cache> ChunkRead<'spec, 'cache> {
     /// [`FormatError::UnreadableFillValue`] if fill is required and unreadable, and errors from
     /// selecting rows with [`ReadRegion::rows`] or reading the datatype, chunk index, filters, or
     /// payloads.
-    pub fn read_rows(
+    pub(crate) fn read_rows(
         &mut self,
         source: &(impl ReadAt<RelativeAddress> + ?Sized),
         start: u64,
@@ -473,7 +473,7 @@ fn read_selected_region(
 /// chunk geometry, index, or payloads. Returns [`FormatError::DataSizeMismatch`] if a present
 /// chunk decodes to a byte length other than its full logical size, and
 /// [`FormatError::OffsetOverflow`] if output size or placement arithmetic overflows.
-pub fn read_chunked_data_cached_from_source(
+pub(crate) fn read_chunked_data_cached_from_source(
     source: &(impl ReadAt<RelativeAddress> + ?Sized),
     spec: RawReadSpec<'_>,
     widths: FormatWidths,
@@ -504,7 +504,7 @@ pub fn read_chunked_data_cached_from_source(
 /// filled exactly once, ordered row-major (last dimension fastest) so the order
 /// matches [`ChunkTraversal`](hdf5_pure_data::__private::ChunkTraversal) and the
 /// verbatim layout planner.
-pub struct DenseChunkGrid {
+pub(crate) struct DenseChunkGrid {
     /// One [`ChunkInfo`] per grid slot, in row-major grid order.
     pub grid_order: Vec<ChunkInfo>,
 }
@@ -516,7 +516,7 @@ pub struct DenseChunkGrid {
 /// than `dims`, a chunk dimension is zero, an offset is misaligned or out of range, a slot is
 /// missing or duplicated, or the slot count or linear index overflows [`u64`] or [`usize`].
 /// Inspects only the chunk metadata in `infos`.
-pub fn plan_dense_grid(
+pub(crate) fn plan_dense_grid(
     infos: Vec<ChunkInfo>,
     dims: &[u64],
     chunk_dims: &[u64],
@@ -552,7 +552,7 @@ pub fn plan_dense_grid(
 /// # Errors
 ///
 /// Returns the errors of [`read_chunked_data_cached`].
-pub fn read_chunked_data(
+pub(crate) fn read_chunked_data(
     frame: StoredBytes<'_>,
     spec: RawReadSpec<'_>,
     widths: FormatWidths,
@@ -590,7 +590,7 @@ pub fn read_chunked_data(
 /// chunk geometry, index, or payloads. Returns [`FormatError::DataSizeMismatch`] if a present
 /// chunk decodes to a byte length other than its full logical size, and
 /// [`FormatError::OffsetOverflow`] if output size or placement arithmetic overflows.
-pub fn read_chunked_data_cached(
+pub(crate) fn read_chunked_data_cached(
     file_data: StoredBytes<'_>,
     spec: RawReadSpec<'_>,
     widths: FormatWidths,

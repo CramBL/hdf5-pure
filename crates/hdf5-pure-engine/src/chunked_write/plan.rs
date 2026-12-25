@@ -63,7 +63,7 @@ pub(super) const DEFAULT_WIDTHS: FormatWidths = FormatWidths {
 
 /// A buffered chunk region and its object-header messages for test fixtures.
 #[cfg(test)]
-pub struct ChunkedDataResult {
+pub(crate) struct ChunkedDataResult {
     /// Encoded chunk payloads followed by their index bytes.
     pub data_bytes: Vec<u8>,
     /// The DataLayout v4 message bytes.
@@ -86,7 +86,7 @@ pub struct ChunkedDataResult {
 /// chunk byte length exceeds [`usize::MAX`]. Returns [`FormatError::UnreadableFillValue`] if
 /// an edge chunk needs padding and `fill` is unknown.
 #[cfg(test)]
-pub fn split_into_chunks(
+pub(crate) fn split_into_chunks(
     raw_data: &[u8],
     shape: &[u64],
     chunk_dims: &[u64],
@@ -109,7 +109,7 @@ pub fn split_into_chunks(
 
 /// The chunk indexing type and allocation state used for layout sizing and emission.
 #[derive(Debug, Clone, Copy)]
-pub enum ChunkIndexKind {
+pub(crate) enum ChunkIndexKind {
     /// An Extensible Array, for a dataset with an unlimited dimension.
     ExtensibleArray,
     /// A Fixed Array, for a finite maximum chunk grid with more than one slot.
@@ -136,7 +136,7 @@ impl ChunkIndexKind {
 
 /// The array indexing types that have a separate on-disk structure when allocated.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ChunkArrayKind {
+pub(crate) enum ChunkArrayKind {
     ExtensibleArray,
     FixedArray,
 }
@@ -147,7 +147,7 @@ impl ChunkArrayKind {
     /// # Errors
     ///
     /// Propagates array-index serialization errors.
-    pub fn build_at(
+    pub(crate) fn build_at(
         self,
         widths: FormatWidths,
         slots: &IndexSlots<'_>,
@@ -178,7 +178,7 @@ impl ChunkArrayKind {
 
 impl ChunkIndexKind {
     /// Returns the array type to serialize, or [`None`] for unallocated and single-chunk layouts.
-    pub fn array_kind(self) -> Option<ChunkArrayKind> {
+    pub(crate) fn array_kind(self) -> Option<ChunkArrayKind> {
         match self {
             Self::Unallocated(_) | Self::SingleChunk => None,
             Self::FixedArray => Some(ChunkArrayKind::FixedArray),
@@ -198,7 +198,7 @@ impl ChunkIndexKind {
     /// exceeds [`u32::MAX`]. Propagates errors from [`write::DataLayout::chunked`].
     ///
     /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_layout
-    pub fn prepare_layout<'a>(
+    pub(crate) fn prepare_layout<'a>(
         self,
         widths: FormatWidths,
         flags: ChunkedLayoutFlags,
@@ -221,7 +221,7 @@ impl ChunkIndexKind {
     /// # Errors
     ///
     /// Returns the errors of [`Self::prepare_layout`].
-    pub fn build_layout<'a>(
+    pub(crate) fn build_layout<'a>(
         self,
         widths: FormatWidths,
         flags: ChunkedLayoutFlags,
@@ -290,7 +290,7 @@ fn chunk_element_size_u32(element_size: NonZeroUsize) -> Result<u32, FormatError
 /// The constructor checks all fields with [`write::DataLayout::chunked`], so
 /// [`Self::as_prepared`] returns a [`write::DataLayout`] without allocating.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ChunkedLayout<'a> {
+pub(crate) struct ChunkedLayout<'a> {
     flags: ChunkedLayoutFlags,
     chunk_dims: Cow<'a, [u32]>,
     element_size: u32,
@@ -317,7 +317,7 @@ impl<'a> ChunkedLayout<'a> {
     }
 
     /// Returns a [`write::DataLayout`] borrowing this layout's chunk dimensions.
-    pub fn as_prepared(&self) -> write::DataLayout<'_> {
+    pub(crate) fn as_prepared(&self) -> write::DataLayout<'_> {
         write::DataLayout::chunked(
             self.flags,
             &self.chunk_dims,
@@ -330,7 +330,7 @@ impl<'a> ChunkedLayout<'a> {
 
     /// Returns the encoded length of the Data Layout message in bytes.
     #[cfg(test)]
-    pub fn encoded_size(&self) -> usize {
+    pub(crate) fn encoded_size(&self) -> usize {
         self.as_prepared().encoded_size()
     }
 
@@ -418,7 +418,7 @@ fn select_index_kind(
 /// [`fixed_array_len`](hdf5_pure_format::__private::fixed_array_len) or
 /// [`extensible_array_len`](hdf5_pure_format::__private::extensible_array_len) for the selected
 /// index kind.
-pub fn chunk_index_len(
+pub(crate) fn chunk_index_len(
     kind: ChunkArrayKind,
     slots: &IndexSlots<'_>,
     chunk_bytes: u64,
@@ -445,7 +445,7 @@ pub fn chunk_index_len(
 }
 
 /// A chunked dataset's planned index kind and slot assignments, before payload attachment.
-pub struct PlannedChunkIndex {
+pub(crate) struct PlannedChunkIndex {
     widths: FormatWidths,
     kind: ChunkIndexKind,
     slot_of_chunk: Vec<u64>,
@@ -464,7 +464,7 @@ impl PlannedChunkIndex {
     /// chunk geometry is invalid, [`FormatError::ValueTooLargeForPlatform`] if `element_size` or a
     /// chunk length exceeds [`usize::MAX`], or [`FormatError::ChunkedReadError`] if the chunk
     /// index exceeds its addressable capacity or unused-element budget.
-    pub fn plan(
+    pub(crate) fn plan(
         widths: FormatWidths,
         shape: &[u64],
         chunk_dims: &[u64],
@@ -501,7 +501,7 @@ impl PlannedChunkIndex {
 /// The writer retains encoded chunks across measurement, placement, and emission. Payload emission,
 /// object-header preparation, and array encoding use separate operations. For consecutive placement,
 /// [`plan_chunked_at`] constructs the index for [`ChunkedPlan::emit`].
-pub struct CompressedChunkSet {
+pub(crate) struct CompressedChunkSet {
     widths: FormatWidths,
     /// The chunks as the writer stores them, in dense row-major grid order.
     chunks: Vec<EncodedChunk>,
@@ -530,7 +530,7 @@ impl CompressedChunkSet {
     ///
     /// Returns [`FormatError::Internal`] if `payload` and `index` have different chunk byte
     /// lengths, filter presence, allocation, or chunk counts.
-    pub fn from_prepared(
+    pub(crate) fn from_prepared(
         index: PlannedChunkIndex,
         payload: EncodedChunkPayload,
     ) -> Result<Self, FormatError> {
@@ -578,37 +578,37 @@ impl CompressedChunkSet {
     }
 
     /// Returns borrowed encoded chunks in their retained order.
-    pub fn chunks(&self) -> &[EncodedChunk] {
+    pub(crate) fn chunks(&self) -> &[EncodedChunk] {
         &self.chunks
     }
 
     /// Returns `true` if the dataset has a filter pipeline.
     #[cfg(test)]
-    pub fn has_filters(&self) -> bool {
+    pub(crate) fn has_filters(&self) -> bool {
         self.has_filters
     }
 
     /// Returns the chunk indexing type and allocation state selected for this set.
     #[cfg(test)]
-    pub fn kind(&self) -> ChunkIndexKind {
+    pub(crate) fn kind(&self) -> ChunkIndexKind {
         self.kind
     }
 
     /// Returns the logical index slot of each chunk in [`Self::chunks`] order.
     #[cfg(test)]
-    pub fn slot_of_chunk(&self) -> &[u64] {
+    pub(crate) fn slot_of_chunk(&self) -> &[u64] {
         &self.slot_of_chunk
     }
 
     /// Returns the number of logical slots the chunk index spans, or `0` for layouts without a
     /// positional index.
     #[cfg(test)]
-    pub fn slot_span(&self) -> u64 {
+    pub(crate) fn slot_span(&self) -> u64 {
         self.index_slots
     }
 
     /// Returns the allocated array representation, or [`None`] for single-chunk or unallocated storage.
-    pub fn array_kind(&self) -> Option<ChunkArrayKind> {
+    pub(crate) fn array_kind(&self) -> Option<ChunkArrayKind> {
         self.kind.array_kind()
     }
 
@@ -619,7 +619,7 @@ impl CompressedChunkSet {
     /// # Errors
     ///
     /// Returns [`FormatError::OffsetOverflow`] if a chunk's exclusive end exceeds [`u64::MAX`].
-    pub fn records_at(
+    pub(crate) fn records_at(
         &self,
         address: RelativeAddress,
     ) -> Result<(Vec<ChunkRecord>, RelativeAddress), FormatError> {
@@ -635,7 +635,7 @@ impl CompressedChunkSet {
     ///
     /// Returns [`FormatError::OffsetOverflow`] if a chunk's exclusive end exceeds [`u64::MAX`],
     /// or [`FormatError::Internal`] if the payload end precedes `address`.
-    pub fn array_payload_at(
+    pub(crate) fn array_payload_at(
         &self,
         address: RelativeAddress,
     ) -> Result<Option<VerbatimPayload>, FormatError> {
@@ -661,7 +661,10 @@ impl CompressedChunkSet {
     /// # Errors
     ///
     /// Returns [`FormatError::OffsetOverflow`] if a chunk's exclusive end exceeds [`u64::MAX`].
-    pub fn payload_end_at(&self, address: RelativeAddress) -> Result<RelativeAddress, FormatError> {
+    pub(crate) fn payload_end_at(
+        &self,
+        address: RelativeAddress,
+    ) -> Result<RelativeAddress, FormatError> {
         self.chunks.iter().try_fold(address, |cursor, chunk| {
             cursor.checked_add(chunk.stored_size())
         })
@@ -675,7 +678,7 @@ impl CompressedChunkSet {
     /// # Errors
     ///
     /// Returns the layout errors of [`Self::header`].
-    pub fn header_at(
+    pub(crate) fn header_at(
         &self,
         address: RelativeAddress,
         index: RelativeAddress,
@@ -705,7 +708,7 @@ impl CompressedChunkSet {
     /// # Errors
     ///
     /// Returns the first error from [`ByteWriter::put`].
-    pub fn emit_payload<W: ByteWriter>(&self, writer: &mut W) -> Result<(), W::Error> {
+    pub(crate) fn emit_payload<W: ByteWriter>(&self, writer: &mut W) -> Result<(), W::Error> {
         self.chunks
             .iter()
             .try_for_each(|chunk| writer.put(chunk.bytes()))
@@ -719,7 +722,7 @@ impl CompressedChunkSet {
     /// # Errors
     ///
     /// Returns the errors of [`Self::header`].
-    pub fn unallocated_header(&self) -> Result<Option<ChunkedHeader<'_>>, FormatError> {
+    pub(crate) fn unallocated_header(&self) -> Result<Option<ChunkedHeader<'_>>, FormatError> {
         if !matches!(self.kind, ChunkIndexKind::Unallocated(_)) {
             return Ok(None);
         }
@@ -730,7 +733,7 @@ impl CompressedChunkSet {
     ///
     /// Returns [`None`] for unallocated and single-chunk layouts. Ordered assignments are borrowed.
     /// Otherwise, the writer copies and sorts the assignments.
-    pub fn array_geometry(&self) -> Option<ChunkArrayGeometry<'_>> {
+    pub(crate) fn array_geometry(&self) -> Option<ChunkArrayGeometry<'_>> {
         let Self {
             widths: _,
             chunks: _,
@@ -762,7 +765,7 @@ impl CompressedChunkSet {
     /// # Errors
     ///
     /// Returns the errors of [`ChunkIndexKind::build_layout`].
-    pub fn header(
+    pub(crate) fn header(
         &self,
         records: &[ChunkRecord],
         index: Option<RelativeAddress>,
@@ -783,7 +786,7 @@ impl CompressedChunkSet {
     /// Returns [`FormatError::OffsetOverflow`] if a chunk extends past [`u64::MAX`], or
     /// [`FormatError::Internal`] if the payload ends before `address`. Propagates errors from
     /// [`Self::header_at`].
-    pub fn measure_payload_at(
+    pub(crate) fn measure_payload_at(
         &self,
         address: RelativeAddress,
     ) -> Result<(u64, ChunkedHeader<'_>), FormatError> {
@@ -798,7 +801,7 @@ impl CompressedChunkSet {
     ///
     /// Returns [`None`] for unallocated and single-chunk layouts, or if the set holds chunks
     /// or chunk-slot assignments.
-    pub fn empty_index(&self) -> Option<EmptyChunkIndex> {
+    pub(crate) fn empty_index(&self) -> Option<EmptyChunkIndex> {
         let Self {
             widths,
             chunks,
@@ -832,7 +835,7 @@ impl CompressedChunkSet {
     /// # Errors
     ///
     /// Returns the errors of [`IndexSlots::new`].
-    pub fn index_slots<'a>(
+    pub(crate) fn index_slots<'a>(
         &self,
         written_chunks: &'a [ChunkRecord],
     ) -> Result<IndexSlots<'a>, FormatError> {
@@ -844,7 +847,7 @@ impl CompressedChunkSet {
 ///
 /// The writer obtains this geometry from [`CompressedChunkSet::array_geometry`] or
 /// [`VerbatimChunks::array_geometry`] and assigns chunk addresses separately.
-pub struct ChunkArrayGeometry<'a> {
+pub(crate) struct ChunkArrayGeometry<'a> {
     pub widths: FormatWidths,
     /// The array representation selected from the maximum chunk grid.
     pub kind: ChunkArrayKind,
@@ -888,7 +891,7 @@ impl<'a> ChunkArrayGeometry<'a> {
 
 /// The scalar geometry of a chunk array containing no stored chunks.
 #[derive(Clone, Copy)]
-pub struct EmptyChunkIndex {
+pub(crate) struct EmptyChunkIndex {
     widths: FormatWidths,
     kind: ChunkArrayKind,
     /// The unfiltered byte length of a full chunk.
@@ -901,7 +904,7 @@ pub struct EmptyChunkIndex {
 
 impl EmptyChunkIndex {
     /// Records scalar geometry for an array index with no stored chunks.
-    pub fn new(
+    pub(crate) fn new(
         widths: FormatWidths,
         kind: ChunkArrayKind,
         chunk_bytes: u64,
@@ -923,7 +926,7 @@ impl EmptyChunkIndex {
     ///
     /// Propagates slot, geometry, and length errors from [`IndexSlots::new`] and
     /// [`chunk_index_len`].
-    pub fn length(self) -> Result<u64, FormatError> {
+    pub(crate) fn length(self) -> Result<u64, FormatError> {
         chunk_index_len(
             self.kind,
             &IndexSlots::new(&[], &[], self.slots)?,
@@ -935,7 +938,7 @@ impl EmptyChunkIndex {
     }
 
     /// Returns array geometry with no occupied slots.
-    pub fn geometry(self) -> ChunkArrayGeometry<'static> {
+    pub(crate) fn geometry(self) -> ChunkArrayGeometry<'static> {
         let Self {
             widths,
             kind,
@@ -958,7 +961,7 @@ impl EmptyChunkIndex {
     /// # Errors
     ///
     /// Propagates chunk-index slot and array serialization errors.
-    pub fn build_at(self, address: RelativeAddress) -> Result<Vec<u8>, FormatError> {
+    pub(crate) fn build_at(self, address: RelativeAddress) -> Result<Vec<u8>, FormatError> {
         ArrayMeasure::Empty(self).build_at(&IndexSlots::new(&[], &[], self.slots)?, address)
     }
 
@@ -978,7 +981,7 @@ impl EmptyChunkIndex {
             reason = "reached by `file_writer::preparation` for `repack_into`, `repack::fs`, and portable tests"
         )
     )]
-    pub fn write_at<E>(
+    pub(crate) fn write_at<E>(
         self,
         address: RelativeAddress,
         emit: impl FnMut(RelativeAddress, &[u8]) -> Result<(), E>,
@@ -1006,7 +1009,7 @@ impl EmptyChunkIndex {
             reason = "reached by `file_writer::preparation` for `repack_into`, `repack::fs`, and portable tests"
         )
     )]
-    pub fn write_blocks_at<E>(
+    pub(crate) fn write_blocks_at<E>(
         self,
         addresses: &[RelativeAddress],
         emit: impl FnMut(RelativeAddress, &[u8]) -> Result<(), E>,
@@ -1031,7 +1034,7 @@ impl EmptyChunkIndex {
 /// Returns [`FormatError::ValueTooLargeForRepresentation`] if a chunk dimension exceeds
 /// [`u32::MAX`], or [`FormatError::ValueTooLargeForPlatform`] if an element size or chunk count
 /// exceeds [`usize::MAX`].
-pub fn measure_chunked_header(
+pub(crate) fn measure_chunked_header(
     widths: FormatWidths,
     options: &ChunkOptions,
     shape: &[u64],
@@ -1094,7 +1097,7 @@ pub fn measure_chunked_header(
 /// errors of [`ChunkOptions::build_pipeline`] for the filters, and of
 /// [`EncodedChunk::encode_dataset`] for the chunks.
 #[cfg(test)]
-pub fn compress_chunks(
+pub(crate) fn compress_chunks(
     widths: FormatWidths,
     raw_data: &[u8],
     shape: &[u64],
@@ -1128,7 +1131,7 @@ pub fn compress_chunks(
 ///
 /// Returns [`FormatError::ChunkedReadError`] if the index exceeds its addressable capacity or the
 /// unused-element byte budget. Propagates chunk-grid and platform-size conversion errors.
-pub fn plan_index_slots(
+pub(crate) fn plan_index_slots(
     widths: FormatWidths,
     shape: &[u64],
     chunk_dims: &[u64],
@@ -1411,7 +1414,7 @@ fn chunk_index_layout<'a>(
 ///
 /// Returns [`FormatError::OffsetOverflow`] if the region length exceeds [`u64::MAX`]. Propagates
 /// chunk-index slot errors.
-pub fn chunked_data_len(set: &CompressedChunkSet) -> Result<u64, FormatError> {
+pub(crate) fn chunked_data_len(set: &CompressedChunkSet) -> Result<u64, FormatError> {
     let data_address = RelativeAddress::new(0);
     let (written_chunks, index_address) = plan_chunk_slots(set, data_address)?;
     chunked_region_len(set, &written_chunks, data_address, index_address)
@@ -1422,7 +1425,7 @@ pub fn chunked_data_len(set: &CompressedChunkSet) -> Result<u64, FormatError> {
 /// Chunk payloads and layout dimensions are borrowed from the matching [`CompressedChunkSet`]. The
 /// index and optional filter-pipeline buffers are owned. The caller writes the emitted slices
 /// consecutively at the stored address passed to [`plan_chunked_at`].
-pub struct ChunkedPlan<'a> {
+pub(crate) struct ChunkedPlan<'a> {
     /// The retained chunk set whose records match the encoded index.
     set: &'a CompressedChunkSet,
     /// The index bytes emitted after the encoded chunks.
@@ -1437,7 +1440,7 @@ pub struct ChunkedPlan<'a> {
 
 impl<'a> ChunkedPlan<'a> {
     /// Returns the object-header messages after releasing the encoded index buffer.
-    pub fn into_header(self) -> ChunkedHeader<'a> {
+    pub(crate) fn into_header(self) -> ChunkedHeader<'a> {
         let Self {
             set: _,
             index: _,
@@ -1459,7 +1462,7 @@ impl<'a> ChunkedPlan<'a> {
     /// # Errors
     ///
     /// Returns the first error from `emit`.
-    pub fn emit<E>(&self, mut emit: impl FnMut(&[u8]) -> Result<(), E>) -> Result<(), E> {
+    pub(crate) fn emit<E>(&self, mut emit: impl FnMut(&[u8]) -> Result<(), E>) -> Result<(), E> {
         for chunk in &self.set.chunks {
             emit(chunk.bytes())?;
         }
@@ -1476,7 +1479,7 @@ impl<'a> ChunkedPlan<'a> {
 ///
 /// Returns [`FormatError::OffsetOverflow`] if a chunk or the index extends past [`u64::MAX`].
 /// Propagates chunk-index and layout serialization errors.
-pub fn plan_chunked_at(
+pub(crate) fn plan_chunked_at(
     set: &CompressedChunkSet,
     data_address: RelativeAddress,
 ) -> Result<ChunkedPlan<'_>, FormatError> {
@@ -1500,7 +1503,7 @@ pub fn plan_chunked_at(
 ///
 /// Returns [`EmissionError::Writer`] with the error from [`ByteWriter::put`] if a write fails.
 #[cfg(test)]
-pub fn emit_chunked_data<W: ByteWriter>(
+pub(crate) fn emit_chunked_data<W: ByteWriter>(
     writer: &mut W,
     plan: &ChunkedPlan<'_>,
 ) -> Result<(), EmissionError<W::Error>> {
@@ -1550,7 +1553,7 @@ fn chunked_region_len(
 ///
 /// Returns [`FormatError::OffsetOverflow`] if a chunk or the index extends past [`u64::MAX`].
 /// Propagates chunk-index slot and layout serialization errors.
-pub fn measure_chunked_at(
+pub(crate) fn measure_chunked_at(
     set: &CompressedChunkSet,
     data_address: RelativeAddress,
 ) -> Result<ChunkedMeasure<'_>, FormatError> {
@@ -1564,7 +1567,7 @@ pub fn measure_chunked_at(
 }
 
 /// A chunked region's measured length and object-header messages.
-pub struct ChunkedMeasure<'a> {
+pub(crate) struct ChunkedMeasure<'a> {
     /// Bytes the data region will occupy.
     pub data_len: u64,
     /// The checked version 4 chunked data layout.
@@ -1574,7 +1577,7 @@ pub struct ChunkedMeasure<'a> {
 }
 
 /// Checked layout and optional filter-pipeline message for a chunked dataset's object header.
-pub struct ChunkedHeader<'a> {
+pub(crate) struct ChunkedHeader<'a> {
     /// The checked version 4 chunked data layout.
     pub layout: ChunkedLayout<'a>,
     /// The encoded Filter Pipeline message, if configured.
@@ -1590,7 +1593,7 @@ pub struct ChunkedHeader<'a> {
 /// Returns [`FormatError::ValueTooLargeForPlatform`] if the region length exceeds [`usize::MAX`].
 /// Propagates the errors of [`plan_chunked_at`].
 #[cfg(test)]
-pub fn assemble_chunked_at(
+pub(crate) fn assemble_chunked_at(
     set: &CompressedChunkSet,
     data_address: RelativeAddress,
 ) -> Result<ChunkedDataResult, FormatError> {

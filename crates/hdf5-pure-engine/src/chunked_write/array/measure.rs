@@ -22,7 +22,7 @@ use crate::error::FormatError;
 ///
 /// Empty arrays have scalar geometry. Format plans for occupied arrays include individual block
 /// lengths.
-pub enum ArrayMeasure {
+pub(crate) enum ArrayMeasure {
     Empty(EmptyChunkIndex),
     Extensible(ExtensibleArrayPlan),
     Fixed(FixedArrayPlan),
@@ -34,7 +34,7 @@ impl ArrayMeasure {
     /// # Errors
     ///
     /// Propagates errors from [`ExtensibleArrayPlan::new`] and [`FixedArrayPlan::new`].
-    pub fn new(geometry: ChunkArrayGeometry<'_>) -> Result<Self, FormatError> {
+    pub(crate) fn new(geometry: ChunkArrayGeometry<'_>) -> Result<Self, FormatError> {
         let ChunkArrayGeometry {
             widths,
             kind,
@@ -69,7 +69,7 @@ impl ArrayMeasure {
     /// # Errors
     ///
     /// Returns the first error from `visit`. Propagates array planning errors for an empty array.
-    pub fn visit_blocks(
+    pub(crate) fn visit_blocks(
         &self,
         visit: impl FnMut(u64) -> Result<(), FormatError>,
     ) -> Result<(), FormatError> {
@@ -81,7 +81,7 @@ impl ArrayMeasure {
     }
 
     /// Returns the array representation described by this measurement.
-    pub fn kind(&self) -> ChunkArrayKind {
+    pub(crate) fn kind(&self) -> ChunkArrayKind {
         match self {
             Self::Empty(index) => index.geometry().kind,
             Self::Extensible(_) => ChunkArrayKind::ExtensibleArray,
@@ -98,7 +98,7 @@ impl ArrayMeasure {
     ///
     /// Returns callback errors as [`EmissionError::Writer`]. Propagates allocation, address,
     /// planning, slot, and encoding errors as [`EmissionError::Format`].
-    pub fn write_consecutive<E>(
+    pub(crate) fn write_consecutive<E>(
         &self,
         slots: &IndexSlots<'_>,
         address: RelativeAddress,
@@ -123,7 +123,7 @@ impl ArrayMeasure {
     /// [`FormatError::Internal`] if a fixed array has other than two addresses or
     /// [`FormatError::AllocationFailed`] if reserving an extensible array block buffer fails.
     /// Propagates array planning, placement, slot, and encoding errors as [`EmissionError::Format`].
-    pub fn write_at<E>(
+    pub(crate) fn write_at<E>(
         &self,
         slots: &IndexSlots<'_>,
         addresses: &[RelativeAddress],
@@ -166,7 +166,7 @@ impl ArrayMeasure {
     /// [`FormatError::AllocationFailed`] if an address or output reservation fails, or
     /// [`FormatError::Internal`] if the encoded length differs from the planned length.
     /// Propagates array planning errors and the format errors of [`Self::write_at`].
-    pub fn build_at(
+    pub(crate) fn build_at(
         &self,
         slots: &IndexSlots<'_>,
         address: RelativeAddress,
@@ -201,7 +201,7 @@ impl ArrayMeasure {
     /// # Errors
     ///
     /// Propagates errors from [`EmptyChunkIndex::length`].
-    pub fn length(&self) -> Result<u64, FormatError> {
+    pub(crate) fn length(&self) -> Result<u64, FormatError> {
         Ok(match self {
             Self::Empty(index) => return index.length(),
             Self::Extensible(plan) => plan.total_len(),

@@ -1,1 +1,1 @@
-pub use hdf5_pure_core::Dataspace;
+pub(crate) use hdf5_pure_core::Dataspace;

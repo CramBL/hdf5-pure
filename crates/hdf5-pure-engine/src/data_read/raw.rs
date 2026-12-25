@@ -94,7 +94,7 @@ pub(crate) fn read_raw_data_cached(
 /// [`RawReadSpec::byte_len`], [`ReadAt::read_bytes`],
 /// [`hdf5_pure_data::__private::FillPattern::buffer`], or
 /// [`chunked_read::read_chunked_data_from_source`].
-pub fn read_raw_data_full_from_source(
+pub(super) fn read_raw_data_full_from_source(
     source: &(impl ReadAt<RelativeAddress> + ?Sized),
     spec: RawReadSpec<'_>,
     widths: FormatWidths,

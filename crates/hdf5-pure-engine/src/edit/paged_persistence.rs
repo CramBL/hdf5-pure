@@ -53,7 +53,7 @@ impl PagedPersistencePlan {
     /// strategy is not PAGE, a layout cannot represent the header, or measured sections differ
     /// from the final projection or reservation partition. Returns encoding errors if managers
     /// cannot be serialized at the geometry's field widths.
-    pub fn new(
+    pub(super) fn new(
         space: &SessionSpace,
         eoa: RelativeAddress,
         freed: &[(Extent, FreeClass)],
