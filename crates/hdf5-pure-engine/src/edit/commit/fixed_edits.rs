@@ -1858,13 +1858,13 @@ impl WriteEngine {
         clippy::too_many_arguments,
         reason = "locates any parent SNOD or superblock scratch-pad tail using Phase 0 caches"
     )]
-    fn plan_symbol_table_parent_scratch_pad_clear<'a>(
+    fn plan_symbol_table_parent_scratch_pad_clear(
         &self,
         addr: PhysicalAddress,
         root_addr: PhysicalAddress,
         paths: &BTreeSet<ObjectPathBuf>,
         opened: &OpenedSource<'_>,
-        existing_groups: &BTreeMap<PhysicalAddress, StagedGroupOps<'a>>,
+        existing_groups: &BTreeMap<PhysicalAddress, StagedGroupOps<'_>>,
         path_addresses: &mut BTreeMap<ObjectPathBuf, PhysicalAddress>,
         relocation_state: &mut GroupRelocationState,
     ) -> Result<Option<ScratchPadClear>, Error> {
@@ -1957,11 +1957,11 @@ impl WriteEngine {
         .map_err(Error::from)
     }
 
-    fn discover_undersized_group_relocation_ranks<'a>(
+    fn discover_undersized_group_relocation_ranks(
         &self,
         root_addr: PhysicalAddress,
         opened: &OpenedSource<'_>,
-        existing_groups: &mut BTreeMap<PhysicalAddress, StagedGroupOps<'a>>,
+        existing_groups: &mut BTreeMap<PhysicalAddress, StagedGroupOps<'_>>,
         path_addresses: &mut BTreeMap<ObjectPathBuf, PhysicalAddress>,
         relocation_state: &mut GroupRelocationState,
     ) -> Result<BTreeMap<PhysicalAddress, usize>, Error> {
@@ -2079,7 +2079,7 @@ impl WriteEngine {
         clippy::too_many_arguments,
         reason = "validates relocation eligibility and records cascading parent repoints in Phase 0"
     )]
-    fn plan_undersized_group_relocation<'a>(
+    fn plan_undersized_group_relocation(
         &self,
         addr: PhysicalAddress,
         root_addr: PhysicalAddress,
@@ -2089,7 +2089,7 @@ impl WriteEngine {
         decrement: u32,
         placement: Box<ExistingGroupPlacement>,
         opened: &OpenedSource<'_>,
-        existing_groups: &mut BTreeMap<PhysicalAddress, StagedGroupOps<'a>>,
+        existing_groups: &mut BTreeMap<PhysicalAddress, StagedGroupOps<'_>>,
         path_addresses: &mut BTreeMap<ObjectPathBuf, PhysicalAddress>,
         relocation_state: &mut GroupRelocationState,
         removed: &mut Vec<FileRange>,
@@ -2127,7 +2127,7 @@ impl WriteEngine {
         clippy::too_many_arguments,
         reason = "registers a non-root relocation and cascades to its parent group in Phase 0"
     )]
-    fn register_undersized_non_root_relocation<'a>(
+    fn register_undersized_non_root_relocation(
         &self,
         addr: PhysicalAddress,
         chunks: &ObjectHeaderChunks,
@@ -2135,7 +2135,7 @@ impl WriteEngine {
         increment: u32,
         decrement: u32,
         opened: &OpenedSource<'_>,
-        existing_groups: &mut BTreeMap<PhysicalAddress, StagedGroupOps<'a>>,
+        existing_groups: &mut BTreeMap<PhysicalAddress, StagedGroupOps<'_>>,
         path_addresses: &mut BTreeMap<ObjectPathBuf, PhysicalAddress>,
         relocation_state: &mut GroupRelocationState,
         removed: &mut Vec<FileRange>,
