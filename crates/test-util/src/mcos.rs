@@ -27,6 +27,7 @@ impl FileWrapper {
     }
 
     /// A class, by the indices of its namespace (zero for none) and its name.
+    #[must_use]
     pub fn class(mut self, namespace: u32, name: u32) -> Self {
         self.classes.push((namespace, name));
         self
@@ -34,6 +35,7 @@ impl FileWrapper {
 
     /// An object of class `class` whose properties are the `saveobj` block and the normal block
     /// of those indices, zero for none.
+    #[must_use]
     pub fn object(mut self, class: u32, saveobj_block: u32, normal_block: u32) -> Self {
         self.objects.push((class, saveobj_block, normal_block));
         self
@@ -41,6 +43,7 @@ impl FileWrapper {
 
     /// A property block of the segment `saveobj` properties are stored in, as `(name index,
     /// field type, value)` triples.
+    #[must_use]
     pub fn saveobj_block(mut self, properties: &[(u32, u32, u32)]) -> Self {
         self.saveobj_blocks.push(properties.to_vec());
         self
@@ -48,6 +51,7 @@ impl FileWrapper {
 
     /// A property block of the segment ordinary properties are stored in, as `(name index,
     /// field type, value)` triples.
+    #[must_use]
     pub fn normal_block(mut self, properties: &[(u32, u32, u32)]) -> Self {
         self.normal_blocks.push(properties.to_vec());
         self

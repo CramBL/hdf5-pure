@@ -250,6 +250,7 @@ impl FileCreateProperties {
     /// assert_eq!(properties.length_width(), LengthWidth::Eight);
     /// ```
     #[doc(alias = "H5Pset_sizes")]
+    #[must_use]
     pub const fn with_offset_width(mut self, width: OffsetWidth) -> Self {
         self.widths.offsets = width;
         self
@@ -262,6 +263,7 @@ impl FileCreateProperties {
     /// `DatasetBuilder::with_maxshape`. libhdf5
     /// configures this property with `H5Pset_sizes`.
     #[doc(alias = "H5Pset_sizes")]
+    #[must_use]
     pub const fn with_length_width(mut self, width: LengthWidth) -> Self {
         self.widths.lengths = width;
         self
@@ -273,6 +275,7 @@ impl FileCreateProperties {
     /// zeros, or with bytes passed to
     /// `FileBuilder::with_userblock_content`.
     #[doc(alias = "H5Pset_userblock")]
+    #[must_use]
     pub const fn with_userblock(mut self, size: UserblockSize) -> Self {
         self.userblock = size;
         self
@@ -291,6 +294,7 @@ impl FileCreateProperties {
     /// The writer rejects inverted bounds and an upper bound of [`LibVer::Earliest`] with
     /// [`FormatError::LibverBoundsUnsatisfiable`].
     #[doc(alias = "H5Pset_libver_bounds")]
+    #[must_use]
     pub const fn with_libver_bounds(mut self, low: LibVer, high: LibVer) -> Self {
         self.libver_bounds = Some((low, high));
         self
@@ -335,6 +339,7 @@ impl FileCreateProperties {
     /// );
     /// ```
     #[doc(alias = "H5Pset_link_phase_change")]
+    #[must_use]
     pub const fn with_root_group_link_phase_change(mut self, policy: LinkPhaseChange) -> Self {
         self.root_group_link_phase_change = policy;
         self

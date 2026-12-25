@@ -60,6 +60,7 @@ impl MessageFlags {
     }
 
     /// Returns the flags set in `self` and not in `other`.
+    #[must_use]
     pub const fn difference(self, other: Self) -> Self {
         Self(self.0 & !other.0)
     }

@@ -243,6 +243,7 @@ impl RepackOptions {
     /// [`Error::RepackUnsupported`] for either.
     ///
     /// Chainable.
+    #[must_use]
     pub fn drop_path(mut self, path: &str) -> Self {
         self.drop.push(ObjectPathBuf::parse(path).to_string());
         self
@@ -321,6 +322,7 @@ impl RepackOptions {
     /// ```
     ///
     /// Chainable.
+    #[must_use]
     pub fn with_libver_bounds(mut self, low: LibVer, high: LibVer) -> Self {
         self.libver_bounds = Some((low, high));
         self
@@ -402,6 +404,7 @@ impl RepackOptions {
     /// assert_eq!(File::open(&dst)?.dataset("values")?.read::<i32>()?, vec![1, 2, 3]);
     /// # Ok::<(), hdf5_pure_engine::Error>(())
     /// ```
+    #[must_use]
     pub fn reject_unknown_messages_only_a_writer_must_understand(mut self) -> Self {
         self.reject_unknown_messages_only_a_writer_must_understand = true;
         self

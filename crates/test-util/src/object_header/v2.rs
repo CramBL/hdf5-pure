@@ -25,6 +25,7 @@ impl Header {
     /// Sets the whole flags byte, including bits the builder does not otherwise
     /// write, so that a fixture can declare a chunk-size width or a flag a
     /// reader is meant to reject.
+    #[must_use]
     pub fn flags(mut self, flags: HeaderFlags) -> Self {
         self.flags = flags;
         self
@@ -32,6 +33,7 @@ impl Header {
 
     /// Writes the four timestamps and sets the flag bit that says they are
     /// there.
+    #[must_use]
     pub fn timestamps(mut self, timestamps: Timestamps) -> Self {
         self.flags = self.flags | HeaderFlags::STORES_TIMES;
         self.timestamps = timestamps;
@@ -41,23 +43,27 @@ impl Header {
     /// Sets the attribute thresholds and enables their prefix fields.
     ///
     /// Stores the pair verbatim, including invalid thresholds for malformed fixtures.
+    #[must_use]
     pub fn phase_change(mut self, max_compact: u16, min_dense: u16) -> Self {
         self.flags = self.flags | HeaderFlags::STORES_ATTRIBUTE_PHASE_CHANGE;
         self.phase_change = Some((max_compact, min_dense));
         self
     }
 
+    #[must_use]
     pub fn message(mut self, message: Message) -> Self {
         self.messages.push(message);
         self
     }
 
+    #[must_use]
     pub fn messages(mut self, messages: impl IntoIterator<Item = Message>) -> Self {
         self.messages.extend(messages);
         self
     }
 
     /// An Object Header Continuation message naming `chunk` at `at`.
+    #[must_use]
     pub fn continuation(self, at: usize, chunk: &[u8], widths: Widths) -> Self {
         self.message(Message::continuation(at as u64, chunk.len() as u64, widths))
     }

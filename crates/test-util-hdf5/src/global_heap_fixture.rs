@@ -125,6 +125,7 @@ impl Fixture {
     }
 
     /// Sets the explicit root reference count for [`Self::write`].
+    #[must_use]
     pub fn with_root_reference_count(mut self, count: NonZeroU32) -> Self {
         self.root_count = Some(count);
         self

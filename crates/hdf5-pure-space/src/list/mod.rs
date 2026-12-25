@@ -640,6 +640,7 @@ impl FreeList {
     /// assert_eq!(common.extents(), [extent(120, 10), extent(150, 10)]);
     /// assert_eq!(common.total_bytes(), ByteLength::new(20));
     /// ```
+    #[must_use]
     pub fn intersection(&self, other: &Self) -> Self {
         let mut right = other.regions.iter().peekable();
         let mut intersections = Vec::new();

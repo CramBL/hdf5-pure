@@ -97,6 +97,7 @@ impl DatasetCreateProperties {
 
     /// Sets the chunk dimensions, one per dataset dimension.
     #[doc(alias = "H5Pset_chunk")]
+    #[must_use]
     pub fn with_chunks(mut self, chunk_dims: &[u64]) -> Self {
         self.chunk_options.chunk_dims = Some(chunk_dims.to_vec());
         self
@@ -106,6 +107,7 @@ impl DatasetCreateProperties {
     ///
     /// [`DatasetBuilder::with_deflate`] lists the filters it cannot be combined with.
     #[doc(alias = "H5Pset_deflate")]
+    #[must_use]
     pub fn with_deflate(self, level: DeflateLevel) -> Self {
         self.with_filter(FilterKind::Deflate(level))
     }
@@ -114,12 +116,14 @@ impl DatasetCreateProperties {
     ///
     /// [`DatasetBuilder::with_shuffle`] lists the filters it cannot be combined with.
     #[doc(alias = "H5Pset_shuffle")]
+    #[must_use]
     pub fn with_shuffle(self) -> Self {
         self.with_filter(FilterKind::Shuffle)
     }
 
     /// Adds the Fletcher32 checksum filter.
     #[doc(alias = "H5Pset_fletcher32")]
+    #[must_use]
     pub fn with_fletcher32(self) -> Self {
         self.with_filter(FilterKind::Fletcher32)
     }
@@ -129,6 +133,7 @@ impl DatasetCreateProperties {
     /// The mode has to match the dataset's datatype. [`DatasetBuilder::with_scale_offset`]
     /// describes the modes and lists the filters it cannot be combined with.
     #[doc(alias = "H5Pset_scaleoffset")]
+    #[must_use]
     pub fn with_scale_offset(self, mode: ScaleOffset) -> Self {
         self.with_filter(FilterKind::scale_offset(mode))
     }
@@ -137,6 +142,7 @@ impl DatasetCreateProperties {
     ///
     /// The writer records the filter as optional. [`DatasetBuilder::with_lzf`] lists the filters
     /// it cannot be combined with.
+    #[must_use]
     pub fn with_lzf(self) -> Self {
         self.with_filter(FilterKind::Lzf)
     }
@@ -146,6 +152,7 @@ impl DatasetCreateProperties {
     /// The H5Z-ZFP plugin registers the filter as 32013. [`DatasetBuilder::with_zfp`] lists the
     /// scalar types and chunk shapes it supports and the filters it cannot be combined with.
     #[cfg(feature = "zfp")]
+    #[must_use]
     pub fn with_zfp(self, rate: ZfpRate) -> Self {
         self.with_filter(FilterKind::Zfp(rate))
     }
@@ -196,6 +203,7 @@ impl DatasetCreateProperties {
     /// [`FormatError::PartialEdgeSkipRequiresChunking`]: hdf5_pure_core::FormatError::PartialEdgeSkipRequiresChunking
     /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_layout
     #[doc(alias = "H5Pset_chunk_opts")]
+    #[must_use]
     pub fn with_partial_edge_filtering(mut self, filtering: PartialEdgeFiltering) -> Self {
         self.chunk_options.partial_edge_filtering = Some(filtering);
         self
@@ -224,6 +232,7 @@ impl DatasetCreateProperties {
     /// # Ok::<(), hdf5_pure_engine::Error>(())
     /// ```
     #[doc(alias = "H5Pset_fill_value")]
+    #[must_use]
     pub fn with_fill_value<T: H5Element>(mut self, value: T) -> Self {
         self.fill = Some(StagedFill::typed(value));
         self
@@ -235,6 +244,7 @@ impl DatasetCreateProperties {
     /// when a fill value is set ([`FillTime::IfSet`]). A dataset without this property has
     /// [`FillTime::IfSet`].
     #[doc(alias = "H5Pset_fill_time")]
+    #[must_use]
     pub fn with_fill_time(mut self, fill_time: FillTime) -> Self {
         self.fill_time = Some(fill_time);
         self

@@ -29,34 +29,40 @@ impl Header {
     }
 
     /// Sets the reference count in the header prefix.
+    #[must_use]
     pub fn reference_count(mut self, count: u32) -> Self {
         self.reference_count = count;
         self
     }
 
+    #[must_use]
     pub fn message(mut self, message: Message) -> Self {
         self.messages.push(message);
         self
     }
 
+    #[must_use]
     pub fn messages(mut self, messages: impl IntoIterator<Item = Message>) -> Self {
         self.messages.extend(messages);
         self
     }
 
     /// Sets the count written in the header prefix independently of the messages written.
+    #[must_use]
     pub fn declared_message_count(mut self, count: u16) -> Self {
         self.declared_message_count = Some(count);
         self
     }
 
     /// An Object Header Continuation message naming `chunk` at `at`.
+    #[must_use]
     pub fn continuation(self, at: usize, chunk: &[u8], widths: Widths) -> Self {
         self.message(Message::continuation(at as u64, chunk.len() as u64, widths))
     }
 
     /// Declares a chunk zero size other than the one the messages occupy, for
     /// a fixture about what a reader does when the two disagree.
+    #[must_use]
     pub fn declared_data_size(mut self, size: u32) -> Self {
         self.declared_data_size = Some(size);
         self
