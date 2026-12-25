@@ -7,9 +7,13 @@
 //! cargo run --example quickstart
 //! ```
 
-use hdf5_pure::{AttrValue, File, FileBuilder};
+use hdf5_pure::{AttrValue, Error, File, FileBuilder};
 
-fn main() {
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "the example checks its own output"
+)]
+fn main() -> Result<(), Error> {
     // ---- Write ----------------------------------------------------------
     let mut builder = FileBuilder::new();
 
@@ -26,22 +30,23 @@ fn main() {
 
     // `finish` returns the file image as bytes; `write(path)` would instead
     // put them on disk. The in-memory form is what makes this WASM-friendly.
-    let bytes = builder.finish().expect("serialize file");
+    let bytes = builder.finish()?;
     println!("wrote {} bytes", bytes.len());
 
     // ---- Read -----------------------------------------------------------
-    let file = File::from_bytes(bytes).expect("parse file");
+    let file = File::from_bytes(bytes)?;
 
-    let ds = file.dataset("temperature").expect("open dataset");
-    println!("shape: {:?}", ds.shape().unwrap());
-    println!("data:  {:?}", ds.read::<f64>().unwrap());
-    println!("unit:  {:?}", ds.attrs().unwrap().get("unit"));
+    let ds = file.dataset("temperature")?;
+    println!("shape: {:?}", ds.shape()?);
+    println!("data:  {:?}", ds.read::<f64>()?);
+    println!("unit:  {:?}", ds.attrs()?.get("unit"));
 
-    let root_attrs = file.root().attrs().unwrap();
+    let root_attrs = file.root().attrs()?;
     println!("version: {:?}", root_attrs.get("version"));
 
     // The example doubles as a self-check.
-    assert_eq!(ds.read::<f64>().unwrap(), vec![22.5, 23.1, 21.8]);
+    assert_eq!(ds.read::<f64>()?, vec![22.5, 23.1, 21.8]);
     assert_eq!(root_attrs.get("version"), Some(&AttrValue::I64(2)));
     println!("\nround-trip verified");
+    Ok(())
 }

@@ -17,10 +17,14 @@
 //! cargo run --example partial_read
 //! ```
 
-use hdf5_pure::{File, FileBuilder};
+use hdf5_pure::{Error, File, FileBuilder};
 
-fn main() {
-    let dir = tempfile::tempdir().expect("temp dir");
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "the example checks its own output"
+)]
+fn main() -> Result<(), Error> {
+    let dir = tempfile::tempdir()?;
     let path = dir.path().join("frames.h5");
 
     // ---- A chunked 2-D dataset: 1000 rows of 4 columns, 64-row chunks ----
@@ -33,14 +37,14 @@ fn main() {
         .with_data(&data)
         .with_shape(&[rows as u64, cols as u64])
         .with_chunks(&[64, cols as u64]);
-    builder.write(&path).expect("write file");
+    builder.write(&path)?;
 
-    let file = File::open(&path).expect("open");
-    let ds = file.dataset("frames").expect("open dataset");
+    let file = File::open(&path)?;
+    let ds = file.dataset("frames")?;
 
     // ---- Read only a row window ------------------------------------------
     // Rows 100..150 (each row is 4 columns), decoded straight to `f64`.
-    let window = ds.read_rows::<f64>(100..150).expect("windowed read");
+    let window = ds.read_rows::<f64>(100..150)?;
     assert_eq!(window.len(), 50 * cols);
     println!("read rows 100..150 -> {} elements", window.len());
 
@@ -49,23 +53,22 @@ fn main() {
     // one window plus a chunk regardless of how large the dataset is.
     // `read_rows`, `read_raw_rows`, and `read_string_rows` require in-bounds
     // ranges, so bound the final window to `n0`.
-    let n0 = ds.shape().unwrap()[0];
+    let n0 = ds.shape()?[0];
     let step = 128u64;
     let mut total = 0usize;
     for start in (0..n0).step_by(step as usize) {
         let end = (start + step).min(n0);
-        total += ds.read_rows::<f64>(start..end).unwrap().len();
+        total += ds.read_rows::<f64>(start..end)?.len();
     }
     assert_eq!(total, rows * cols);
 
     // ---- A window equals the whole read sliced to the same rows ----------
-    let whole = ds.read::<f64>().unwrap();
+    let whole = ds.read::<f64>()?;
     let (start, count) = (250usize, 300usize);
-    let w = ds
-        .read_rows::<f64>(start as u64..(start + count) as u64)
-        .unwrap();
+    let w = ds.read_rows::<f64>(start as u64..(start + count) as u64)?;
     assert_eq!(w, whole[start * cols..(start + count) * cols]);
     println!("row window matches the whole read sliced to the same rows");
 
     println!("windowed read verified");
+    Ok(())
 }

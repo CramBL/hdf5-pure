@@ -14,9 +14,13 @@
 
 use std::collections::BTreeMap;
 
-use hdf5_pure::{AttrValue, File, FileBuilder};
+use hdf5_pure::{AttrValue, Error, File, FileBuilder};
 
-fn main() {
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "the example checks its own output"
+)]
+fn main() -> Result<(), Error> {
     let mut builder = FileBuilder::new();
 
     // Root-level metadata. Attributes come in many flavors; a representative
@@ -44,35 +48,30 @@ fn main() {
 
     builder.add_group(sensors.finish());
 
-    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    let file = File::from_bytes(builder.finish()?)?;
 
     // ---- Walk the hierarchy --------------------------------------------
     let root = file.root();
     println!("root attributes:");
-    print_attrs(&root.attrs().unwrap());
+    print_attrs(&root.attrs()?);
 
-    let sensors = file.group("sensors").unwrap();
+    let sensors = file.group("sensors")?;
     println!("\n/sensors");
-    println!("  child groups:   {:?}", sorted(sensors.groups().unwrap()));
-    println!(
-        "  datasets:       {:?}",
-        sorted(sensors.datasets().unwrap())
-    );
+    println!("  child groups:   {:?}", sorted(sensors.groups()?));
+    println!("  datasets:       {:?}", sorted(sensors.datasets()?));
     println!("  attributes:");
-    print_attrs_indented(&sensors.attrs().unwrap(), "    ");
+    print_attrs_indented(&sensors.attrs()?, "    ");
 
     // Datasets are addressable by full path from the file, or by name from
     // their parent group.
-    let accel = file.dataset("sensors/imu/accel").unwrap();
-    println!("\n/sensors/imu/accel = {:?}", accel.read::<f64>().unwrap());
+    let accel = file.dataset("sensors/imu/accel")?;
+    println!("\n/sensors/imu/accel = {:?}", accel.read::<f64>()?);
 
-    assert_eq!(
-        sorted(sensors.datasets().unwrap()),
-        ["humidity", "pressure"]
-    );
-    assert_eq!(sensors.groups().unwrap(), ["imu"]);
-    assert_eq!(accel.read::<f64>().unwrap(), vec![0.0, 0.0, 9.81]);
+    assert_eq!(sorted(sensors.datasets()?), ["humidity", "pressure"]);
+    assert_eq!(sensors.groups()?, ["imu"]);
+    assert_eq!(accel.read::<f64>()?, vec![0.0, 0.0, 9.81]);
     println!("\nhierarchy verified");
+    Ok(())
 }
 
 fn sorted(mut v: Vec<String>) -> Vec<String> {

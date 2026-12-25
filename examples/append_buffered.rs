@@ -17,14 +17,18 @@
 //! ```
 
 use hdf5_pure::DeflateLevel;
-use hdf5_pure::{File, FileBuilder, MaxExtent};
+use hdf5_pure::{Error, File, FileBuilder, MaxExtent};
 
 const CHUNK: u64 = 64;
 const BATCH: i32 = 10;
 const BATCHES: i32 = 25;
 
-fn main() {
-    let dir = tempfile::tempdir().expect("temp dir");
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "the example checks its own output"
+)]
+fn main() -> Result<(), Error> {
+    let dir = tempfile::tempdir()?;
     let path = dir.path().join("telemetry.h5");
 
     // ---- A filtered, unlimited, chunked dataset, initially empty ----------
@@ -37,28 +41,22 @@ fn main() {
         .with_chunks(&[CHUNK])
         .with_shuffle()
         .with_deflate(DeflateLevel::Six);
-    builder.write(&path).expect("write initial file");
+    builder.write(&path)?;
 
     // ---- Append ten at a time into a chunk of sixty-four -------------------
     let mut published_appends = 0usize;
     {
-        let session = File::open_rw(&path).expect("open for editing");
-        let mut samples = session.dataset("samples").expect("open dataset");
-        let mut appender = samples.buffered_appender().expect("eligible for appending");
+        let session = File::open_rw(&path)?;
+        let mut samples = session.dataset("samples")?;
+        let mut appender = samples.buffered_appender()?;
 
         let mut published_elements = 0;
         for b in 0..BATCHES {
             let lo = b * BATCH;
-            appender
-                .append(&(lo..lo + BATCH).collect::<Vec<i32>>())
-                .expect("append");
+            appender.append(&(lo..lo + BATCH).collect::<Vec<i32>>())?;
             // Count completed appends from the published length. The editor can reuse
             // reserved space without changing the file size.
-            let now = session
-                .dataset("samples")
-                .expect("open dataset")
-                .shape()
-                .expect("read published shape")[0];
+            let now = session.dataset("samples")?.shape()?[0];
             if now != published_elements {
                 published_appends += 1;
                 published_elements = now;
@@ -71,7 +69,7 @@ fn main() {
         );
         // The buffered tail reaches the file here. `Drop` would flush too, but
         // could not report a failure.
-        appender.finish().expect("flush the tail");
+        appender.finish()?;
     }
 
     // Twenty-five calls of ten elements fill three chunks of sixty-four and
@@ -82,8 +80,8 @@ fn main() {
     );
 
     // ---- Verify -----------------------------------------------------------
-    let file = File::open(&path).expect("reopen");
-    let all = file.dataset("samples").unwrap().read::<i32>().unwrap();
+    let file = File::open(&path)?;
+    let all = file.dataset("samples")?.read::<i32>()?;
     let expected: Vec<i32> = (0..BATCH * BATCHES).collect();
     assert_eq!(all, expected);
     println!("dataset holds {} samples, all accounted for", all.len());
@@ -94,21 +92,20 @@ fn main() {
     // on a chunk boundary with its first write, which re-encodes that trailing
     // chunk, and every write after it starts on a boundary.
     {
-        let session = File::open_rw(&path).expect("reopen for editing");
-        let mut samples = session.dataset("samples").expect("open dataset");
-        let mut appender = samples.buffered_appender().expect("still eligible");
+        let session = File::open_rw(&path)?;
+        let mut samples = session.dataset("samples")?;
+        let mut appender = samples.buffered_appender()?;
         for b in 0..10i32 {
             let lo = BATCH * BATCHES + b * BATCH;
-            appender
-                .append(&(lo..lo + BATCH).collect::<Vec<i32>>())
-                .expect("append");
+            appender.append(&(lo..lo + BATCH).collect::<Vec<i32>>())?;
         }
-        appender.finish().expect("flush the tail");
+        appender.finish()?;
     }
 
-    let file = File::open(&path).expect("reopen");
-    let all = file.dataset("samples").unwrap().read::<i32>().unwrap();
+    let file = File::open(&path)?;
+    let all = file.dataset("samples")?.read::<i32>()?;
     assert_eq!(all, (0..BATCH * BATCHES + 100).collect::<Vec<i32>>());
     println!("resumed log holds {} samples", all.len());
     println!("buffered append verified");
+    Ok(())
 }

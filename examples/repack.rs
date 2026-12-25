@@ -14,8 +14,12 @@
 
 use hdf5_pure::{Error, File, FileBuilder, FormatError, RepackOptions};
 
-fn main() {
-    let dir = tempfile::tempdir().expect("temp dir");
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "the example checks its own output"
+)]
+fn main() -> Result<(), Error> {
+    let dir = tempfile::tempdir()?;
     let input = dir.path().join("input.h5");
     let output = dir.path().join("compact.h5");
 
@@ -31,21 +35,21 @@ fn main() {
         .create_dataset("aborted")
         .with_data(&vec![0.0; 50_000]);
     builder.add_group(aborted.finish());
-    builder.write(&input).expect("write input");
+    builder.write(&input)?;
 
-    let before = std::fs::metadata(&input).unwrap().len();
+    let before = std::fs::metadata(&input)?.len();
 
     // Rewrite compact, dropping a dataset and a whole subtree.
     let options = RepackOptions::new().drop_path("scratch").drop_path("runs");
-    hdf5_pure::repack(&input, &output, &options).expect("repack");
+    hdf5_pure::repack(&input, &output, &options)?;
 
-    let after = std::fs::metadata(&output).unwrap().len();
+    let after = std::fs::metadata(&output)?.len();
     println!("input:  {before:>8} bytes");
     println!("output: {after:>8} bytes (scratch + runs dropped)");
 
     // Surviving data is reproduced exactly; dropped objects are gone.
-    let file = File::open(&output).unwrap();
-    let keep = file.dataset("keep").unwrap().read::<f64>().unwrap();
+    let file = File::open(&output)?;
+    let keep = file.dataset("keep")?.read::<f64>()?;
     println!("kept 'keep' = {keep:?}");
     println!(
         "'scratch' present after repack: {}",
@@ -53,16 +57,17 @@ fn main() {
     );
 
     assert_eq!(keep, vec![1.0, 2.0, 3.0]);
-    let error = file.dataset("scratch").unwrap_err();
+    let scratch = file.dataset("scratch");
     assert!(
-        matches!(&error, Error::Format(FormatError::PathNotFound(actual)) if actual == "scratch"),
-        "{error:?}"
+        matches!(&scratch, Err(Error::Format(FormatError::PathNotFound(path))) if path == "scratch"),
+        "{scratch:?}"
     );
-    let error = file.group("runs").unwrap_err();
+    let runs = file.group("runs");
     assert!(
-        matches!(&error, Error::Format(FormatError::PathNotFound(actual)) if actual == "runs"),
-        "{error:?}"
+        matches!(&runs, Err(Error::Format(FormatError::PathNotFound(path))) if path == "runs"),
+        "{runs:?}"
     );
     assert!(after < before);
     println!("\nrepack shrank the file and preserved the kept data");
+    Ok(())
 }

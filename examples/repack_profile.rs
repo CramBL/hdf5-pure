@@ -135,7 +135,7 @@ fn profile_memory(src: &Path, dst: &Path) -> Result<(), Box<dyn StdError>> {
         .regions
         .iter()
         .find(|region| region.name.as_deref() == Some("allocation control"))
-        .expect("the entered control region is recorded");
+        .ok_or("the control region is not recorded")?;
     assert_eq!(control_stats.counts.curr_bytes, CONTROL_BYTES as u64);
     assert_eq!(control_stats.counts.max_bytes, CONTROL_BYTES as u64);
     drop(control);
@@ -151,7 +151,7 @@ fn profile_memory(src: &Path, dst: &Path) -> Result<(), Box<dyn StdError>> {
         .regions
         .iter()
         .find(|region| region.name.as_deref() == Some("repack metadata"))
-        .expect("the entered repack region is recorded");
+        .ok_or("the repack region is not recorded")?;
     assert!(stats.counts.total_blocks > 0);
     assert!(stats.counts.max_bytes >= CHUNK_ELEMENTS * 4);
     println!(

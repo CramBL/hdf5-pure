@@ -23,7 +23,7 @@
     reason = "users copy the examples into programs that use `std`"
 )]
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_engine::File;
@@ -50,7 +50,10 @@ impl Acquisition {
 
 impl DataProducer for Acquisition {
     fn block_bytes(&self, block: Block, out: &mut Vec<u8>) -> Result<(), MatError> {
-        self.calls.lock().expect("not poisoned").push(block.index);
+        self.calls
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(block.index);
 
         // The block says where it starts and how much to write, so this producer
         // holds no position of its own. Because the shape is
@@ -65,11 +68,15 @@ impl DataProducer for Acquisition {
     }
 }
 
-fn main() {
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "the example checks its own output"
+)]
+fn main() -> Result<(), MatError> {
     const CHANNELS: usize = 4;
     const SAMPLES: usize = 500_000;
 
-    let dir = tempfile::tempdir().expect("temp dir");
+    let dir = tempfile::tempdir()?;
     let path = dir.path().join("capture.mat");
 
     // `[channels, samples]`, not the transpose. MATLAB is column-major, so this
@@ -82,7 +89,7 @@ fn main() {
     // ---- Plan the blocking before building the producer -----------------
     // `Blocking::plan` is deterministic and derived from the shape alone, so the
     // producer can be built against exactly the split the writer will use.
-    let blocking = Blocking::plan::<f64>(&dims).expect("a plannable shape");
+    let blocking = Blocking::plan::<f64>(&dims)?;
     println!(
         "{} elements in {} blocks of {} bytes ({} in the last)",
         CHANNELS * SAMPLES,
@@ -101,23 +108,24 @@ fn main() {
             channels: CHANNELS as u64,
             calls: Arc::clone(&calls),
         }),
-    )
-    .expect("staging a produced dataset")
+    )?
     // Ordinary writers still work alongside it, and chain with it; only this one
     // dataset is lazy.
-    .write_char("units", "volts")
-    .expect("a char array");
+    .write_char("units", "volts")?;
 
     assert!(
-        calls.lock().expect("not poisoned").is_empty(),
+        calls
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_empty(),
         "staging must not touch the producer: layout works from the shape alone"
     );
 
     // `write` is `finish_to` onto a file: the whole `.mat` is assembled straight
     // to disk, so the output never becomes an in-memory `Vec<u8>` either.
-    mb.write(&path).expect("streaming the file to disk");
+    mb.write(&path)?;
 
-    let calls = calls.lock().expect("not poisoned").clone();
+    let calls = calls.lock().unwrap_or_else(PoisonError::into_inner).clone();
     println!(
         "producer called {} times, first {:?}, ascending: {}",
         calls.len(),
@@ -126,16 +134,13 @@ fn main() {
     );
 
     // ---- The file is an ordinary .mat -----------------------------------
-    let file = File::open(&path).expect("opening what we wrote");
-    let ds = file.dataset("samples").expect("the dataset");
+    let file = File::open(&path)?;
+    let ds = file.dataset("samples")?;
     // HDF5 stores MATLAB dimensions reversed, so `[4, 500_000]` reads back as
     // `[500_000, 4]` on disk and as `[4, 500_000]` in MATLAB.
-    assert_eq!(
-        ds.shape().expect("a shape"),
-        vec![SAMPLES as u64, CHANNELS as u64]
-    );
+    assert_eq!(ds.shape()?, vec![SAMPLES as u64, CHANNELS as u64]);
 
-    let values = ds.read::<f64>().expect("reading it back");
+    let values = ds.read::<f64>()?;
     assert_eq!(values.len(), CHANNELS * SAMPLES);
     assert_eq!(values[0], Acquisition::sample(0, 0));
     assert_eq!(values[1], Acquisition::sample(1, 0));
@@ -161,13 +166,13 @@ fn main() {
             }
         }
         let mut mb = MatBuilder::new(Options::default());
-        mb.write_f64("samples", &dims, &all).expect("a plain write");
-        mb.write_char("units", "volts").expect("a char array");
-        mb.finish().expect("the buffered file")
+        mb.write_f64("samples", &dims, &all)?;
+        mb.write_char("units", "volts")?;
+        mb.finish()?
     };
     assert_eq!(
         materialized,
-        std::fs::read(&path).expect("re-reading the file"),
+        std::fs::read(&path)?,
         "a produced dataset must be byte-for-byte a materialized one"
     );
     println!("byte-identical to the same content written the ordinary way");
@@ -196,4 +201,5 @@ fn main() {
         }
         other => panic!("expected a refusal, got {other:?}"),
     }
+    Ok(())
 }

@@ -18,10 +18,14 @@
 
 use hdf5_pure::DeflateLevel;
 use hdf5_pure::FilterId;
-use hdf5_pure::{File, FileBuilder, MaxExtent};
+use hdf5_pure::{Error, File, FileBuilder, MaxExtent};
 
-fn main() {
-    let dir = tempfile::tempdir().expect("temp dir");
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "the example checks its own output"
+)]
+fn main() -> Result<(), Error> {
+    let dir = tempfile::tempdir()?;
     let path = dir.path().join("log.h5");
 
     // ---- Create a filtered, unlimited, chunked dataset ------------------
@@ -38,42 +42,35 @@ fn main() {
         .with_chunks(&[4])
         .with_shuffle()
         .with_deflate(DeflateLevel::Six);
-    builder.write(&path).expect("write initial file");
+    builder.write(&path)?;
 
     // ---- Check eligibility up front (optional) --------------------------
     // These read-side accessors let a caller decide whether a dataset can be
     // appended to without relying on the append's refusal error.
     {
-        let file = File::open(&path).expect("reopen for introspection");
-        let ds = file.dataset("samples").expect("open dataset");
+        let file = File::open(&path)?;
+        let ds = file.dataset("samples")?;
         assert!(ds.is_chunked());
-        assert_eq!(ds.maxshape().unwrap(), Some(vec![MaxExtent::unlimited()])); // axis 0 unlimited
-        assert_eq!(ds.chunk_shape().unwrap(), Some(vec![4]));
-        assert_eq!(
-            ds.filters().unwrap(),
-            vec![FilterId::Shuffle, FilterId::Deflate]
-        ); // shuffle (2) then deflate (1)
+        assert_eq!(ds.maxshape()?, Some(vec![MaxExtent::unlimited()])); // axis 0 unlimited
+        assert_eq!(ds.chunk_shape()?, Some(vec![4]));
+        assert_eq!(ds.filters()?, vec![FilterId::Shuffle, FilterId::Deflate]); // shuffle (2) then deflate (1)
         println!(
             "eligible: chunked={}, maxshape={:?}, chunks={:?}, filters={:?}",
             ds.is_chunked(),
-            ds.maxshape().unwrap(),
-            ds.chunk_shape().unwrap(),
-            ds.filters().unwrap(),
+            ds.maxshape()?,
+            ds.chunk_shape()?,
+            ds.filters()?,
         );
     } // dropped here, because the reader's shared lock would block the editor below
 
     // ---- Append in place ------------------------------------------------
     // Aligned append: 8 -> 16 (two whole chunks of 4).
     {
-        let session = File::open_rw(&path).expect("open for editing");
-        session
-            .dataset("samples")
-            .unwrap()
-            .append_staged(|b| {
-                b.append(&[8, 9, 10, 11, 12, 13, 14, 15]);
-            })
-            .unwrap();
-        session.commit().expect("commit aligned append");
+        let session = File::open_rw(&path)?;
+        session.dataset("samples")?.append_staged(|b| {
+            b.append(&[8, 9, 10, 11, 12, 13, 14, 15]);
+        })?;
+        session.commit()?;
     } // drop the session to release its exclusive lock before reopening
 
     // Unaligned append: 16 -> 21. Since 21 is not a multiple of the chunk
@@ -81,21 +78,18 @@ fn main() {
     // every earlier chunk is carried by metadata alone, so existing data is not
     // rewritten and the file does not grow by the whole dataset per append.
     {
-        let session = File::open_rw(&path).expect("open for editing");
-        session
-            .dataset("samples")
-            .unwrap()
-            .append_staged(|b| {
-                b.append(&[16, 17, 18, 19, 20]);
-            })
-            .unwrap();
-        session.commit().expect("commit unaligned append");
+        let session = File::open_rw(&path)?;
+        session.dataset("samples")?.append_staged(|b| {
+            b.append(&[16, 17, 18, 19, 20]);
+        })?;
+        session.commit()?;
     }
 
     // ---- Verify ---------------------------------------------------------
-    let file = File::open(&path).expect("reopen");
-    let all = file.dataset("samples").unwrap().read::<i32>().unwrap();
+    let file = File::open(&path)?;
+    let all = file.dataset("samples")?.read::<i32>()?;
     println!("dataset now holds {} samples: {all:?}", all.len());
     assert_eq!(all, (0..21).collect::<Vec<_>>());
     println!("in-place append verified");
+    Ok(())
 }

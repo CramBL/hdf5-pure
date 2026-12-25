@@ -17,10 +17,14 @@
 //! cargo run --example append_streaming
 //! ```
 
-use hdf5_pure::{File, FileBuilder, MaxExtent};
+use hdf5_pure::{Error, File, FileBuilder, MaxExtent};
 
-fn main() {
-    let dir = tempfile::tempdir().expect("temp dir");
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "the example checks its own output"
+)]
+fn main() -> Result<(), Error> {
+    let dir = tempfile::tempdir()?;
     let path = dir.path().join("stream.h5");
 
     // ---- Create an unlimited, chunked dataset ---------------------------
@@ -35,7 +39,7 @@ fn main() {
         .with_shape(&[initial.len() as u64])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[4]);
-    builder.write(&path).expect("write initial file");
+    builder.write(&path)?;
 
     // ---- Stream appends through one open, read-write file ---------------
     // The dataset starts at length 6 with a chunk length of 4, so its trailing
@@ -45,20 +49,19 @@ fn main() {
     // are inserted. `File::open_rw` holds an exclusive lock for the file's
     // lifetime.
     {
-        let file = File::open_rw(&path).expect("open for appending");
-        let mut samples = file.dataset("samples").expect("open dataset handle");
-        samples.append(&[6i32, 7, 8]).expect("append 1"); // -> 9
-        samples.append(&[9i32, 10]).expect("append 2"); // -> 11
-        samples
-            .append(&(11..20).collect::<Vec<i32>>())
-            .expect("append 3"); // -> 20
-        file.close().expect("flush and release the lock");
+        let file = File::open_rw(&path)?;
+        let mut samples = file.dataset("samples")?;
+        samples.append(&[6i32, 7, 8])?; // -> 9
+        samples.append(&[9i32, 10])?; // -> 11
+        samples.append(&(11..20).collect::<Vec<i32>>())?; // -> 20
+        file.close()?;
     } // the lock is released here; dropping the file would release it too
 
     // ---- Verify ---------------------------------------------------------
-    let file = File::open(&path).expect("reopen");
-    let all = file.dataset("samples").unwrap().read::<i32>().unwrap();
+    let file = File::open(&path)?;
+    let all = file.dataset("samples")?.read::<i32>()?;
     println!("dataset now holds {} samples: {all:?}", all.len());
     assert_eq!(all, (0..20).collect::<Vec<_>>());
     println!("streaming in-place append verified");
+    Ok(())
 }
