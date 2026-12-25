@@ -2,7 +2,7 @@
 
 mod measure;
 
-pub use self::measure::ArrayMeasure;
+pub(crate) use self::measure::ArrayMeasure;
 
 #[cfg(test)]
 mod tests;

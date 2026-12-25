@@ -24,7 +24,7 @@ use crate::error::Error;
 ///
 /// Returns [`Error::AttributeDecode`] with the failing attribute's name if
 /// decoding any supported attribute fails.
-pub fn attrs_to_map(
+pub(crate) fn attrs_to_map(
     attrs: &[AttributeMessage],
     source: &(impl Source + ?Sized),
     widths: FormatWidths,
@@ -54,7 +54,7 @@ pub fn attrs_to_map(
 /// Returns [`Error::AttributeDatatypeUnsupported`] if the attribute's datatype has no
 /// [`AttrValue`] representation, or [`Error::AttributeDecode`] with the attribute's name if
 /// decoding a supported attribute fails.
-pub fn attr_to_value(
+pub(crate) fn attr_to_value(
     attr: &AttributeMessage,
     source: &(impl Source + ?Sized),
     widths: FormatWidths,

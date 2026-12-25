@@ -1044,12 +1044,12 @@ impl Drop for FileInner {
 impl FileInner {
     /// Opens an HDF5 file from any [`Source`], reading metadata and chunks on
     /// demand as `FileInner::open` does.
-    pub fn from_source<S: Source + Send + Sync + 'static>(source: S) -> Result<Self, Error> {
+    pub(crate) fn from_source<S: Source + Send + Sync + 'static>(source: S) -> Result<Self, Error> {
         Self::from_source_with_options(source, FileAccessProperties::new())
     }
 
     /// Open an HDF5 file from any [`Source`] with explicit access properties.
-    pub fn from_source_with_options<S: Source + Send + Sync + 'static>(
+    pub(crate) fn from_source_with_options<S: Source + Send + Sync + 'static>(
         source: S,
         properties: FileAccessProperties,
     ) -> Result<Self, Error> {
@@ -1116,12 +1116,12 @@ impl FileInner {
     }
 
     /// Open an HDF5 file from an in-memory byte vector.
-    pub fn from_bytes(data: Vec<u8>) -> Result<Self, Error> {
+    pub(crate) fn from_bytes(data: Vec<u8>) -> Result<Self, Error> {
         Self::from_bytes_with_options(data, FileAccessProperties::new())
     }
 
     /// Open an HDF5 file from an in-memory byte vector with explicit access properties.
-    pub fn from_bytes_with_options(
+    pub(crate) fn from_bytes_with_options(
         data: Vec<u8>,
         properties: FileAccessProperties,
     ) -> Result<Self, Error> {
@@ -1438,7 +1438,7 @@ impl FileInner {
     }
 
     /// Returns the access properties this file was opened with.
-    pub const fn access_properties(&self) -> FileAccessProperties {
+    pub(crate) const fn access_properties(&self) -> FileAccessProperties {
         self.access_properties
     }
 
@@ -1454,7 +1454,7 @@ impl FileInner {
     }
 
     /// Returns a reference to the parsed superblock.
-    pub fn superblock(&self) -> &Superblock {
+    pub(crate) fn superblock(&self) -> &Superblock {
         &self.superblock
     }
 
@@ -1490,7 +1490,7 @@ impl FileInner {
     /// last successful [`File::refresh`]. For an in-memory file, it is the buffer length. The
     /// encoded [`Superblock::eof_address`] may use a different coordinate frame if the image was
     /// relocated.
-    pub fn file_size(&self) -> u64 {
+    pub(crate) fn file_size(&self) -> u64 {
         match &self.backend {
             #[cfg(feature = "fs")]
             Backend::Swmr(swmr) => swmr.refreshed_len(),
@@ -1503,7 +1503,7 @@ impl FileInner {
     ///
     /// A version 3 superblock, for example, reports [`LibVer::V110`] because it
     /// was introduced in HDF5 1.10.
-    pub fn libver_bound(&self) -> LibVer {
+    pub(crate) fn libver_bound(&self) -> LibVer {
         LibVer::from_superblock_version(self.superblock.version())
     }
 

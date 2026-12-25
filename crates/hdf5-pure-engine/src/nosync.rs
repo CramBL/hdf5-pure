@@ -11,7 +11,7 @@ use crate::chunk_cache::CacheLock;
 /// A [`RefCell`] holds the value, so a `Mutex` is not `Sync`.
 ///
 /// [`ChunkCache`]: crate::chunk_cache::ChunkCache
-pub struct Mutex<T> {
+pub(crate) struct Mutex<T> {
     data: RefCell<T>,
 }
 

@@ -89,7 +89,7 @@ impl Default for LinkPhaseChange {
 }
 
 /// Crate-internal conversions and storage-selection operations for [`LinkPhaseChange`].
-pub trait LinkPhaseChangeExt: Sized {
+pub(crate) trait LinkPhaseChangeExt: Sized {
     /// Converts effective Group Info thresholds to a storage policy.
     fn from_group_phase_change(value: GroupPhaseChange) -> Self;
 

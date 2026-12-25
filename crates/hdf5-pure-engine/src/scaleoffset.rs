@@ -41,6 +41,6 @@ pub fn scale_offset_mode(cd_values: &[u32]) -> Option<(ScaleOffset, FillAvailabi
 ///
 /// Returns `true` for integer mode with an element size in `1..=8` bytes and a minimum bit
 /// width of `0` (automatic) or `size * 8` (pass-through).
-pub fn scale_offset_is_lossless(cd_values: &[u32]) -> bool {
+pub(crate) fn scale_offset_is_lossless(cd_values: &[u32]) -> bool {
     hdf5_pure_filter::__private::scale_offset_is_lossless(cd_values)
 }

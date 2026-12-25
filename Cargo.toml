@@ -96,6 +96,7 @@ single_use_lifetimes = "warn"
 trivial_casts = "warn"
 unexpected_cfgs = "warn"
 unnameable_types = "warn"
+unreachable_pub = "warn"
 unused_import_braces = "warn"
 unused_lifetimes = "warn"
 unused_qualifications = "warn"
@@ -108,8 +109,6 @@ missing_docs = "allow"
 missing_debug_implementations = "allow"
 # TODO
 missing_copy_implementations = "allow"
-# TODO: each item becomes `pub(crate)`. The crate root is the API.
-unreachable_pub = "allow"
 # TODO
 trivial_numeric_casts = "allow"
 # TODO

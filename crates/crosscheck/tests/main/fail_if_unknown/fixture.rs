@@ -12,7 +12,7 @@ use test_util_hdf5::file;
 
 /// Writes a file with one dataset and one attribute on the root group, under a low library bound
 /// of `H5F_LIBVER_EARLIEST`.
-pub fn write_earliest_format_fixture(path: &std::path::Path) {
+pub(super) fn write_earliest_format_fixture(path: &std::path::Path) {
     let file = file::libhdf5_create_earliest(path);
     file.new_dataset::<i32>()
         .shape([DATA.len()])
@@ -38,7 +38,10 @@ pub fn write_earliest_format_fixture(path: &std::path::Path) {
 ///
 /// Panics if `file` is not shaped as [`write_earliest_format_fixture`] writes it: a version 0
 /// superblock with no userblock, and a version 1 root group header with an Attribute message.
-pub fn retype_the_root_group_attribute_message_as_unknown(file: &mut [u8], flags: MessageFlags) {
+pub(super) fn retype_the_root_group_attribute_message_as_unknown(
+    file: &mut [u8],
+    flags: MessageFlags,
+) {
     let chunks = v1::root_group_chunks(file);
     let records = chunks.iter().flat_map(|chunk| &chunk.records);
     let Some(attribute) = records
@@ -52,10 +55,10 @@ pub fn retype_the_root_group_attribute_message_as_unknown(file: &mut [u8], flags
     attribute.set_flags(file, flags);
 }
 
-pub const DATASET_NAME: &str = "d";
+pub(super) const DATASET_NAME: &str = "d";
 
-pub const DATA: [i32; 4] = [1, 2, 3, 4];
+pub(super) const DATA: [i32; 4] = [1, 2, 3, 4];
 
-pub const ATTRIBUTE_NAME: &str = "note";
+pub(super) const ATTRIBUTE_NAME: &str = "note";
 
-pub const ATTRIBUTE_VALUE: i32 = 7;
+pub(super) const ATTRIBUTE_VALUE: i32 = 7;

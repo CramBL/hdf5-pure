@@ -120,7 +120,7 @@ impl fmt::Display for DType {
     deprecated,
     reason = "implements deprecated DType classification for compatibility"
 )]
-pub fn classify_datatype(dt: &Datatype) -> DType {
+pub(crate) fn classify_datatype(dt: &Datatype) -> DType {
     if let Some(kind) = dt.numeric_kind() {
         return match kind {
             NumericKind::F32 => DType::F32,

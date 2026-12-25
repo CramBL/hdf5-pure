@@ -4,8 +4,8 @@
 //! Resolving a heap reference requires the file's shared-message table.
 
 #[cfg(test)]
-pub use hdf5_pure_format::__private::FHEAP_ID_LEN;
-pub use hdf5_pure_format::__private::SharedResolver;
+pub(crate) use hdf5_pure_format::__private::FHEAP_ID_LEN;
+pub(crate) use hdf5_pure_format::__private::SharedResolver;
 pub(crate) use hdf5_pure_metadata::__private::shared_message::SourceResolver;
 
 #[cfg(all(test, feature = "std"))]

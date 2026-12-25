@@ -20,7 +20,7 @@ use crate::error::FormatError;
 ///
 /// Creation indexes in [`header`](Self::header) follow the same order as
 /// [`messages`](Self::messages).
-pub struct AttributeReconstruction {
+pub(crate) struct AttributeReconstruction {
     /// Attribute messages in name order.
     pub messages: Vec<AttributeMessage>,
     /// Prefix, storage policy, and creation metadata for those messages.
@@ -41,7 +41,7 @@ impl AttributeReconstruction {
     /// [`FormatError::DuplicateAttributeName`], [`FormatError::DuplicateAttributeCreationIndex`],
     /// or [`FormatError::InvalidAttributeCreationCounter`] for inconsistent attributes.
     /// Propagates attribute-policy and Attribute Info parsing errors.
-    pub fn new(
+    pub(crate) fn new(
         header: &ObjectHeader,
         stored: Vec<StoredAttribute>,
         width: OffsetWidth,
@@ -84,7 +84,7 @@ impl AttributeReconstruction {
 }
 
 /// Source prefix properties, effective storage policy, and attribute creation metadata.
-pub struct InheritedHeader {
+pub(crate) struct InheritedHeader {
     pub(super) prefix: ObjectHeaderPrefix,
     pub(super) policy: AttributePolicy,
     /// The source attribute storage form.

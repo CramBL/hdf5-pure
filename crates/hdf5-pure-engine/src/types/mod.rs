@@ -7,6 +7,6 @@ mod tests;
 
 #[expect(deprecated, reason = "re-exports deprecated DType for compatibility")]
 pub use self::dtype::DType;
-pub use self::dtype::classify_datatype;
-pub use self::facade::attr_to_value;
-pub use self::facade::attrs_to_map;
+pub(crate) use self::dtype::classify_datatype;
+pub(crate) use self::facade::attr_to_value;
+pub(crate) use self::facade::attrs_to_map;

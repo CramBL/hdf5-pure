@@ -1,1 +1,1 @@
-pub use hdf5_pure_format::__private::LinkTarget;
+pub(crate) use hdf5_pure_format::__private::LinkTarget;

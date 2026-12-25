@@ -587,7 +587,7 @@ pub enum PartialEdgeFiltering {
 }
 
 /// Crate-internal layout-flag conversions for [`PartialEdgeFiltering`].
-pub trait PartialEdgeFilteringExt: Sized {
+pub(crate) trait PartialEdgeFilteringExt: Sized {
     /// Returns the policy of a dataset whose data layout message stores `flags`.
     fn from_layout_flags(flags: ChunkedLayoutFlags) -> Self;
 

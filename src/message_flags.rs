@@ -1,1 +1,1 @@
-pub use hdf5_pure_format::__private::MessageFlags;
+pub(crate) use hdf5_pure_format::__private::MessageFlags;

@@ -66,7 +66,7 @@ pub trait ChunkProvider: Send + Sync {
 ///
 /// The writer copies chunk metadata into owned records, retaining logical slot assignments and
 /// a borrowed filter pipeline. Payload bytes are supplied separately through [`ChunkProvider`].
-pub struct VerbatimChunks<'a> {
+pub(crate) struct VerbatimChunks<'a> {
     widths: FormatWidths,
     pub(super) records: Vec<ChunkRecord>,
     pub(super) data_address: RelativeAddress,
@@ -96,7 +96,7 @@ impl<'a> VerbatimChunks<'a> {
     /// [`FormatError::OffsetOverflow`] if the payload size or stored exclusive end exceeds
     /// [`u64::MAX`], or [`FormatError::ValueTooLargeForRepresentation`] if a chunk dimension does
     /// not fit [`u32`]. Returns grid and capacity errors from [`plan::plan_index_slots`].
-    pub fn new(
+    pub(crate) fn new(
         widths: FormatWidths,
         meta: &[ChunkMeta],
         shape: &[u64],
@@ -178,7 +178,10 @@ impl<'a> VerbatimChunks<'a> {
     ///
     /// Returns [`FormatError::OffsetOverflow`] if the new stored exclusive end exceeds
     /// [`u64::MAX`].
-    pub fn assign_data_address(&mut self, address: RelativeAddress) -> Result<(), FormatError> {
+    pub(crate) fn assign_data_address(
+        &mut self,
+        address: RelativeAddress,
+    ) -> Result<(), FormatError> {
         address.checked_add(self.payload_len)?;
         let mut cursor = address;
         for record in &mut self.records {
@@ -191,24 +194,24 @@ impl<'a> VerbatimChunks<'a> {
 
     /// Returns the prepared chunk records in input metadata order.
     #[cfg(test)]
-    pub fn records(&self) -> &[ChunkRecord] {
+    pub(crate) fn records(&self) -> &[ChunkRecord] {
         &self.records
     }
 
     /// Returns the checked sum of stored chunk sizes, excluding index metadata.
-    pub fn payload_len(&self) -> u64 {
+    pub(crate) fn payload_len(&self) -> u64 {
         self.payload_len
     }
 
     /// Returns the array representation, or [`None`] for a single-chunk layout.
-    pub fn array_kind(&self) -> Option<ChunkArrayKind> {
+    pub(crate) fn array_kind(&self) -> Option<ChunkArrayKind> {
         self.kind.array_kind()
     }
 
     /// Returns array geometry for the records, or [`None`] for a single-chunk layout.
     ///
     /// Occupied slots are in ascending order, borrowed when already sorted and copied otherwise.
-    pub fn array_geometry(&self) -> Option<ChunkArrayGeometry<'_>> {
+    pub(crate) fn array_geometry(&self) -> Option<ChunkArrayGeometry<'_>> {
         Some(ChunkArrayGeometry::new(
             self.widths,
             self.kind.array_kind()?,
@@ -224,7 +227,7 @@ impl<'a> VerbatimChunks<'a> {
     /// # Errors
     ///
     /// Returns the errors of [`IndexSlots::new`].
-    pub fn index_slots(&self) -> Result<IndexSlots<'_>, FormatError> {
+    pub(crate) fn index_slots(&self) -> Result<IndexSlots<'_>, FormatError> {
         IndexSlots::new(&self.records, &self.slot_of_chunk, self.index_slots)
     }
 
@@ -233,7 +236,10 @@ impl<'a> VerbatimChunks<'a> {
     /// # Errors
     ///
     /// Returns the errors of [`ChunkIndexKind::build_layout`].
-    pub fn build_layout(&self, index: RelativeAddress) -> Result<ChunkedLayout<'_>, FormatError> {
+    pub(crate) fn build_layout(
+        &self,
+        index: RelativeAddress,
+    ) -> Result<ChunkedLayout<'_>, FormatError> {
         self.kind.build_layout(
             self.widths,
             self.flags,
@@ -253,7 +259,7 @@ impl<'a> VerbatimChunks<'a> {
     /// # Errors
     ///
     /// Returns the errors of [`ChunkIndexKind::build_layout`].
-    pub fn into_payload_and_layout(
+    pub(crate) fn into_payload_and_layout(
         self,
         index: RelativeAddress,
     ) -> Result<(VerbatimPayload, ChunkedLayout<'static>), FormatError> {
@@ -298,7 +304,7 @@ impl<'a> VerbatimChunks<'a> {
     /// Returns [`EmissionError::Format`] with [`FormatError::ChunkedReadError`] if the provider
     /// returns a chunk whose length differs from its record. Propagates provider errors as
     /// [`EmissionError::Format`] and callback errors as [`EmissionError::Writer`].
-    pub fn emit_chunks<E>(
+    pub(crate) fn emit_chunks<E>(
         &self,
         provider: &dyn ChunkProvider,
         emit: impl FnMut(&[u8]) -> Result<(), E>,
@@ -309,7 +315,7 @@ impl<'a> VerbatimChunks<'a> {
     /// Retains chunk records and logical slots for provider-backed payload emission.
     ///
     /// Moves the record and slot vectors into [`VerbatimPayload`].
-    pub fn into_payload(self) -> VerbatimPayload {
+    pub(crate) fn into_payload(self) -> VerbatimPayload {
         let Self {
             widths: _,
             records,
@@ -341,7 +347,7 @@ impl<'a> VerbatimChunks<'a> {
     /// Returns [`FormatError::OffsetOverflow`] if the complete region's length or stored exclusive
     /// end exceeds [`u64::MAX`]. Returns index sizing and encoding errors from
     /// [`plan::chunk_index_len`], [`Self::index_slots`], and [`Self::build_layout`].
-    pub fn into_layout(self) -> Result<VerbatimLayout, FormatError> {
+    pub(crate) fn into_layout(self) -> Result<VerbatimLayout, FormatError> {
         let index_address = self.data_address.checked_add(self.payload_len())?;
         let has_filters = self.pipeline_message.is_some();
         let index = match self.kind.array_kind() {
@@ -411,7 +417,7 @@ impl<'a> VerbatimChunks<'a> {
 ///
 /// Payload bytes are supplied through [`ChunkProvider`]. The caller supplies array geometry
 /// separately to encode the view returned by [`Self::index_slots`].
-pub struct VerbatimPayload {
+pub(crate) struct VerbatimPayload {
     pub(super) records: Vec<ChunkRecord>,
     /// Logical slots in retained record order.
     pub(super) slot_of_chunk: Vec<u64>,
@@ -443,7 +449,10 @@ impl VerbatimPayload {
     /// # Errors
     ///
     /// Returns [`FormatError::OffsetOverflow`] if the new payload end exceeds [`u64::MAX`].
-    pub fn assign_data_address(&mut self, address: RelativeAddress) -> Result<(), FormatError> {
+    pub(crate) fn assign_data_address(
+        &mut self,
+        address: RelativeAddress,
+    ) -> Result<(), FormatError> {
         let Self {
             records,
             slot_of_chunk: _,
@@ -460,7 +469,7 @@ impl VerbatimPayload {
     }
 
     /// Returns the checked payload byte length, excluding array metadata.
-    pub fn len(&self) -> u64 {
+    pub(crate) fn len(&self) -> u64 {
         self.length
     }
 
@@ -469,7 +478,7 @@ impl VerbatimPayload {
     /// # Errors
     ///
     /// Returns the errors of [`IndexSlots::new`].
-    pub fn index_slots(&self) -> Result<IndexSlots<'_>, FormatError> {
+    pub(crate) fn index_slots(&self) -> Result<IndexSlots<'_>, FormatError> {
         let Self {
             records,
             slot_of_chunk,
@@ -488,7 +497,7 @@ impl VerbatimPayload {
     /// Returns [`EmissionError::Format`] with [`FormatError::ChunkedReadError`] if the provider
     /// returns a chunk whose length differs from its record. Propagates provider errors as
     /// [`EmissionError::Format`] and writer errors as [`EmissionError::Writer`].
-    pub fn emit_payload<W: ByteWriter>(
+    pub(crate) fn emit_payload<W: ByteWriter>(
         &self,
         writer: &mut W,
         provider: &dyn ChunkProvider,
@@ -524,7 +533,7 @@ struct VerbatimIndexPlan {
 ///
 /// Feeds both the object header (through the separately returned layout and pipeline messages) and
 /// streaming emission through [`emit_chunked_data_verbatim`].
-pub struct VerbatimPlan {
+pub(crate) struct VerbatimPlan {
     /// One entry per grid slot, in ascending address order: where it goes and
     /// how many bytes it occupies. Slots are stored back to back, so a slot's own
     /// compressed byte count is its whole placement (the next begins where this
@@ -544,7 +553,7 @@ pub struct VerbatimPlan {
 }
 
 /// The planned data region and object-header inputs for a verbatim chunked dataset.
-pub struct VerbatimLayout {
+pub(crate) struct VerbatimLayout {
     /// The chunk placement and index plan for streaming emission.
     pub plan: VerbatimPlan,
     /// The checked version 4 chunked data layout.
@@ -572,7 +581,7 @@ pub struct VerbatimLayout {
 /// Returns [`FormatError::ValueTooLargeForRepresentation`] if a chunk dimension does not fit
 /// [`u32`]. Returns the errors of [`plan::plan_index_slots`] and [`IndexSlots::new`] for the index,
 /// and of [`write::DataLayout::chunked`] for the layout message.
-pub fn plan_chunked_data_verbatim(
+pub(crate) fn plan_chunked_data_verbatim(
     widths: FormatWidths,
     meta: &[ChunkMeta],
     shape: &[u64],
@@ -644,7 +653,7 @@ fn check_chunks_fit_index(
 /// a chunk of another length, or [`FormatError::SerializationError`] if the serialized index
 /// differs in length from its plan. Propagates provider and index errors as [`EmissionError::Format`]
 /// and writer errors as [`EmissionError::Writer`].
-pub fn emit_chunked_data_verbatim<W: ByteWriter>(
+pub(crate) fn emit_chunked_data_verbatim<W: ByteWriter>(
     writer: &mut W,
     plan: &VerbatimPlan,
     provider: &dyn ChunkProvider,
