@@ -34,6 +34,7 @@ pub fn manager_kind(strategy: FileSpaceStrategy, slot: usize) -> Option<ManagerK
 }
 
 /// A manager's checked section groups and complete allocations in stored coordinates.
+#[derive(Debug)]
 pub struct ManagerBlock {
     pub(super) kind: ManagerKind,
     pub(super) header: Extent,
@@ -59,6 +60,7 @@ impl ManagerBlock {
 /// their encodings and any supplied surplus capacity. All allocations are disjoint from each other
 /// and from the projected free sections. Allocation ownership and PAGE placement remain the
 /// caller's responsibility.
+#[derive(Debug)]
 pub struct ManagerPlan {
     widths: FormatWidths,
     /// Manager address per File Space Info slot, the undefined address at the file's offset width
@@ -336,6 +338,7 @@ impl EncodedManager {
 }
 
 /// The measured manager lengths and section groups before address assignment.
+#[derive(Debug)]
 pub struct ManagerProjection {
     blocks: Vec<ProjectedManager>,
     widths: FormatWidths,
@@ -536,6 +539,7 @@ fn manager_extent(start: RelativeAddress, length: u64) -> Result<Extent, FormatE
 }
 
 /// The slot, measured lengths, and encoding state for one manager.
+#[derive(Debug)]
 struct ProjectedManager {
     kind: ManagerKind,
     slot: usize,
@@ -598,6 +602,7 @@ impl ProjectedManager {
 }
 
 /// The encoding state of a projected manager, with size-group information for measurement.
+#[derive(Debug)]
 enum ProjectedEncoding {
     Encodable(write::FreeSpaceManager),
     Unencodable {
@@ -607,6 +612,7 @@ enum ProjectedEncoding {
 }
 
 /// The distinct section sizes in a projected manager, in bytes.
+#[derive(Debug)]
 pub struct ManagerSectionSizes<'a>(Option<&'a ProjectedEncoding>);
 
 impl ManagerSectionSizes<'_> {

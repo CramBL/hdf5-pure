@@ -26,6 +26,7 @@ use crate::source;
 /// This wrapper is available without the `std` feature. With `std`, it serializes cache access
 /// with `std::sync::Mutex`, so it is `Sync` when `S` is `Sync`. Without `std`, it uses
 /// [`core::cell::RefCell`] and is not `Sync`.
+#[derive(Debug)]
 pub struct MetadataCachingSource<S> {
     inner: S,
     pub(super) cache: LockedMetadataCache,
@@ -82,6 +83,7 @@ impl<S: Source> Source for MetadataCachingSource<S> {
 /// With the `std` feature, this wrapper serializes cache access with `std::sync::Mutex`,
 /// recovering the inner cache if poisoned, so it is `Send` and `Sync`. Without `std`, it borrows
 /// a [`core::cell::RefCell`], so it is `Send` and not `Sync`.
+#[derive(Debug)]
 pub struct LockedMetadataCache {
     config: MetadataCacheConfig,
     #[cfg(feature = "std")]
@@ -202,6 +204,7 @@ impl LockedMetadataCache {
 ///
 /// Entries are indexed by their requested range and access order. In-place writers invalidate
 /// entries that overlap a write, and refreshing readers invalidate all entries.
+#[derive(Debug)]
 pub struct MetadataReadCache {
     entries: BTreeMap<(u64, usize), CachedMetadataRead>,
     by_access: BTreeMap<u64, (u64, usize)>,
@@ -395,6 +398,7 @@ impl Default for MetadataReadCache {
     }
 }
 
+#[derive(Debug)]
 struct CachedMetadataRead {
     bytes: MetadataBytes<'static>,
     last_access: u64,

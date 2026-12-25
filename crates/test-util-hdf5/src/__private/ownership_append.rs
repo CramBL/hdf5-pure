@@ -14,6 +14,7 @@ use crate::numeric::ByteOrder;
 use super::array_index;
 
 /// Stores the initial values and reusable extent of a native append fixture.
+#[derive(Debug)]
 pub struct Fixture {
     initial: Vec<u8>,
     hole: (u64, u64),

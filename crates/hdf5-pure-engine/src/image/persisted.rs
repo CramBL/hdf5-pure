@@ -17,6 +17,7 @@ use crate::free_sections::{self, ManagerLocation};
 use super::{ProbingSource, StorageBackend};
 
 /// A borrowed physical manager source that preserves backend errors.
+#[derive(Debug)]
 pub struct PersistedHandle<'a, S> {
     backend: &'a S,
     len: u64,

@@ -313,7 +313,7 @@ fn resolve_compact_entries(
 }
 
 /// Selects how a group walk reads hard links from Link messages.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum GroupEntryProjection {
     /// Reads hard addresses and converts their names with replacement for invalid UTF-8.
     Discovery,

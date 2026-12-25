@@ -5,6 +5,8 @@ use alloc::boxed::Box;
 #[cfg(feature = "std")]
 use alloc::vec::Vec;
 #[cfg(feature = "std")]
+use core::fmt;
+#[cfg(feature = "std")]
 use core::time::Duration;
 #[cfg(feature = "std")]
 use std::io;
@@ -177,6 +179,13 @@ impl Source for SwmrSource {
     }
 }
 
+#[cfg(feature = "std")]
+impl fmt::Debug for SwmrSource {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SwmrSource").finish_non_exhaustive()
+    }
+}
+
 /// A [`Source`] whose cached length can be refreshed and whose live extent can be read without
 /// updating that cached length.
 #[cfg(feature = "std")]
@@ -245,6 +254,7 @@ impl RefreshableSource for FileBackend {
 }
 
 /// Superblock metadata validated during a SWMR refresh before committing the updated file state.
+#[derive(Debug)]
 pub struct RefreshedSuperblock {
     /// Parsed superblock from the refreshed view.
     pub superblock: Superblock,

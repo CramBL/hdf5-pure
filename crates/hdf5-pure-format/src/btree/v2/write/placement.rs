@@ -128,6 +128,7 @@ impl BTreeV2Plan {
 /// Created by [`BTreeV2Plan::place`]. The caller allocates storage for each complete node and
 /// writes the header separately. Node placement excludes the header's allocation. Node geometry
 /// and count-field widths are checked before placement is returned.
+#[derive(Debug)]
 pub struct BTreeV2Placement<'a> {
     addresses: Vec<RelativeAddress>,
     encoding: CheckedNodeEncoding<'a>,

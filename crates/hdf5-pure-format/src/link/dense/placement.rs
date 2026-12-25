@@ -14,6 +14,7 @@ use crate::link::info::{LinkInfoAddressField, LinkInfoMessage};
 ///
 /// Created by [`DenseLinkPlan::place`]. Includes the heap and index headers and all their blocks.
 /// The caller allocates storage and writes each serialized block at its stored address.
+#[derive(Debug)]
 pub struct DenseLinkPlacement<'a> {
     plan: &'a DenseLinkPlan,
     addresses: Vec<RelativeAddress>,
@@ -257,7 +258,7 @@ impl<'a> DenseLinkPlacement<'a> {
 ///
 /// Yielded by [`DenseLinkPlacement::block_encodings`]. Its [`Encode`] implementation writes the
 /// complete block, including its checksum and any unused block space.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum DenseLinkBlockEncoding<'a> {
     /// A version 2 B-tree header (`BTHD`) for the name or creation-order index.
     BTreeHeader(BTreeV2HeaderEncoding),

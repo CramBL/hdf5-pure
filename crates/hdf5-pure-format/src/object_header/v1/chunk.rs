@@ -198,6 +198,7 @@ impl Sealed for ObjectHeaderV1MessageRecord<'_> {}
 ///
 /// Ends at the end of the chunk. Yields an error and ends where the chunk ends inside a record or
 /// a record has a body length that is not a multiple of eight.
+#[derive(Debug)]
 pub struct ObjectHeaderV1MessageRecords<'a> {
     chunk: &'a [u8],
     next: Option<usize>,

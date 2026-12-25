@@ -26,6 +26,7 @@ use super::geometry::DENSE_ATTR_HEAP_ID_LENGTH;
 /// The complete block ranges are disjoint and have defined start addresses and representable
 /// exclusive ends. [`DenseAttrPlan::place`] constructs the placement in
 /// [`DenseAttrPlan::block_lengths`] order. Alignment and page boundaries are chosen by the caller.
+#[derive(Debug)]
 pub struct DenseAttrPlacement<'a> {
     plan: &'a DenseAttrPlan,
     addresses: Vec<RelativeAddress>,
@@ -365,7 +366,7 @@ impl DenseAttrPlan {
 /// complete metadata block, including its checksum and any unused block space, or copies a
 /// huge-object payload. Use [`Self::borrowed_bytes`] to read a huge-object payload without
 /// copying.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum DenseAttrBlockEncoding<'a> {
     /// A version 2 B-tree header (`BTHD`) for the name, creation-order, or huge-object index.
     BTreeHeader(BTreeV2HeaderEncoding),
@@ -456,6 +457,7 @@ impl Sealed for DenseAttrBlockEncoding<'_> {}
 /// One complete serialized dense-attribute block at its stored address.
 ///
 /// Metadata bytes are owned. Huge-object bytes are borrowed from the [`DenseAttrPlan`].
+#[derive(Debug)]
 pub struct DenseAttrBlock<'a> {
     /// The block's stored file address.
     pub address: RelativeAddress,
@@ -463,6 +465,7 @@ pub struct DenseAttrBlock<'a> {
     pub bytes: Cow<'a, [u8]>,
 }
 
+#[derive(Debug)]
 struct PlacedIndex<'a> {
     address: RelativeAddress,
     placement: BTreeV2Placement<'a>,

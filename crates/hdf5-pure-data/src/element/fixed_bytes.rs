@@ -28,6 +28,7 @@ impl<const N: usize> StoredElement for [u8; N] {
 }
 
 /// Decodes one-dimensional unsigned-byte array elements into `[u8; N]` values.
+#[derive(Debug)]
 pub struct ByteArrayDecoder<const N: usize> {
     _checked: (),
 }

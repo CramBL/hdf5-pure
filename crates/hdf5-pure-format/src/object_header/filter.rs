@@ -1,3 +1,5 @@
+use core::fmt;
+
 use super::BorrowedBody;
 use crate::message_type::MessageType;
 
@@ -28,5 +30,14 @@ impl MessageFilter<'_> {
     /// Returns `true` if this filter is [`MessageFilter::All`].
     pub fn keeps_all(&self) -> bool {
         matches!(self, MessageFilter::All)
+    }
+}
+
+impl fmt::Debug for MessageFilter<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::All => "All",
+            Self::Only(_) => "Only(..)",
+        })
     }
 }

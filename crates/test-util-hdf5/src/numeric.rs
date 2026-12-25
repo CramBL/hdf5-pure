@@ -200,7 +200,7 @@ pub fn byte_order(big_endian: bool) -> H5T_order_t {
 }
 
 /// The numeric datatype classes used for padding fixtures.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum NumericClass {
     /// A 16-bit bitfield.
     BitField,

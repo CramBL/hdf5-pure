@@ -30,6 +30,7 @@ use crate::error;
     missing_copy_implementations,
     reason = "an update to a copy would leave the original without those bytes"
 )]
+#[derive(Debug)]
 pub struct JenkinsLookup3 {
     a: u32,
     b: u32,

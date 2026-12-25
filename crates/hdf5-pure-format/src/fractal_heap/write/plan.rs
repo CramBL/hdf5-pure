@@ -37,13 +37,14 @@ pub enum ManagedHeapPlanError {
 }
 
 /// An index into one of a plan's block lists.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(super) enum Child {
     Direct(usize),
     Indirect(usize),
 }
 
 /// A direct block's managed offset, serialized offset, and object indices.
+#[derive(Debug)]
 pub(super) struct PlannedDirect {
     pub(super) heap_offset: u64,
     pub(super) size: u64,
@@ -53,6 +54,7 @@ pub(super) struct PlannedDirect {
 }
 
 /// An indirect block's managed offset, serialized offset, and child-block indices.
+#[derive(Debug)]
 pub(super) struct PlannedIndirect {
     pub(super) heap_offset: u64,
     pub(super) nrows: u16,
@@ -72,6 +74,7 @@ pub(super) struct PlannedIndirect {
 /// These blocks are defined in "Fractal Heap" of the [format specification, version 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_infra_fractalheap
+#[derive(Debug)]
 pub struct ManagedHeapPlan {
     offset_width: OffsetWidth,
     geometry: FractalHeapGeometry,

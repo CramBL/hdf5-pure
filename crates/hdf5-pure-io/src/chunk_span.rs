@@ -31,6 +31,7 @@ pub const MAX_SPAN_BYTES: u64 = 256 * 1024;
 /// documentation), then request each chunk with [`Self::chunk_bytes`] in ascending address order.
 /// If the chunk lies in the buffered span, the reader serves it from memory. Otherwise, the reader
 /// reads its containing span first.
+#[derive(Debug)]
 pub struct ChunkSpanReader {
     /// Sorted by `start`, and non-overlapping by construction.
     spans: Vec<AddressRange<RelativeAddress>>,

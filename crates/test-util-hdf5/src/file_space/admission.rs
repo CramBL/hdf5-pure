@@ -187,6 +187,7 @@ impl Chain {
 ///
 /// Pure paged files have a separate seed before the chunks. Their complete array blocks precede
 /// the seed, fit within one page when smaller than a page, and otherwise start at page boundaries.
+#[derive(Debug)]
 pub struct Fixture {
     seed: Option<&'static str>,
     chain: Chain,
@@ -524,6 +525,7 @@ impl Fixture {
 }
 
 /// The timing and verified file-space measurements from a committed fixture.
+#[derive(Debug)]
 pub struct Observation {
     /// Elapsed time for [`File::commit`], excluding the subsequent close.
     pub elapsed: Duration,

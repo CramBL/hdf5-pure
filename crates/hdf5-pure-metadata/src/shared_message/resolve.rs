@@ -23,6 +23,7 @@ use crate::view::StoredBytes;
 
 /// The body of a header message, borrowed from its record or owned after resolving a shared
 /// reference.
+#[derive(Debug)]
 pub enum ResolvedBody<'a> {
     /// The body stored in the message's own record.
     Inline(BorrowedBody<'a>),
@@ -112,6 +113,7 @@ impl SharedResolver for StoredResolver<'_> {
 /// Reads object headers and heap objects through the underlying [`ReadAt`]. Heap
 /// references require a [`SohmTable`]. Read-write access requires complete validation of
 /// checksummed direct blocks for managed heap objects.
+#[derive(Debug)]
 pub struct SourceResolver<'a, R: ReadAt<PhysicalAddress> + Copy> {
     physical: PhysicalView<R>,
     resident: Option<StoredBytes<'a>>,

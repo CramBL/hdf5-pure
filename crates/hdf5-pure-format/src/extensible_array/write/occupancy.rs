@@ -8,7 +8,7 @@ use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 /// The slots of an Extensible Array that hold a chunk.
 ///
 /// Measurement and planning use the occupied slots to select data blocks and secondary blocks.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum SlotOccupancy<'a> {
     /// The occupied prefix of the array, in slots.
     Dense(u64),
@@ -23,7 +23,7 @@ pub enum SlotOccupancy<'a> {
 ///
 /// The statistics and total length are computed through the same block traversal as
 /// [`ExtensibleArrayPlan`](super::plan::ExtensibleArrayPlan).
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct ExtensibleArrayLayout {
     /// The header statistics.
     pub stats: ExtensibleArrayStats,

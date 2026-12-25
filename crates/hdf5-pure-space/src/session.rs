@@ -26,6 +26,7 @@ use super::snapshot::RetainedExtent;
 ///
 /// Extent endpoints and end-of-allocation positions are [`RelativeAddress`] values relative to
 /// the file's address base.
+#[derive(Debug)]
 pub enum SessionSpace {
     /// Reusable allocation is disabled.
     Disabled,
@@ -36,6 +37,7 @@ pub enum SessionSpace {
 }
 
 /// Reusable-space state for an unpaged manager strategy.
+#[derive(Debug)]
 pub struct FlatSpace {
     free: FreeList,
     tail_drops: FreeList,
@@ -65,6 +67,7 @@ impl FlatSpace {
 }
 
 /// Reusable-space state for the PAGE strategy.
+#[derive(Debug)]
 pub struct PagedSpace {
     paged: PagedEdit,
     deferred: DeferredFrees,
@@ -73,6 +76,7 @@ pub struct PagedSpace {
 }
 
 /// The allocation state a failed commit may restore without undoing written PAGE padding.
+#[derive(Debug)]
 pub enum SessionSpaceSnapshot {
     Disabled,
     Flat(FreeList),
@@ -82,6 +86,7 @@ pub enum SessionSpaceSnapshot {
 /// Stores reusable-space state for an append rollback after truncation.
 ///
 /// For PAGE, includes all free lists, their cached totals, the tail page type, and pending padding.
+#[derive(Debug)]
 pub enum SessionAppendSnapshot {
     /// Reusable allocation is disabled.
     Disabled,

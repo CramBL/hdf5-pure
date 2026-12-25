@@ -102,6 +102,7 @@ pub fn read_as_i8(src: &[u8], datatype: &Datatype) -> Result<Vec<i8>, FormatErro
 /// A supported numeric source encoding paired with its destination type.
 ///
 /// The caller can decode several buffers with the same parsed source encoding.
+#[derive(Debug)]
 pub struct NumericDecoder<T> {
     plan: NumericDecodePlan,
     target: PhantomData<fn() -> T>,
@@ -243,6 +244,7 @@ impl<T: NumericReadTarget> NumericDecoder<T> {
 /// One source element paired with its numeric decoder.
 ///
 /// The source byte length equals the element width of the parsed [`NumericDecoder`].
+#[derive(Debug)]
 pub struct NumericScalar<'a, T> {
     decoder: &'a NumericDecoder<T>,
     src: &'a [u8],

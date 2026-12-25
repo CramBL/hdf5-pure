@@ -20,6 +20,7 @@ use hdf5_pure_engine::FileBuilder;
 /// fixture.assert_pure(&file);
 /// # Ok::<(), hdf5_pure_engine::Error>(())
 /// ```
+#[derive(Debug)]
 pub struct Fixture {
     integers: Vec<i32>,
     shuffled: Vec<f64>,

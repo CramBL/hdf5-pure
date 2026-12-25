@@ -33,6 +33,7 @@ use super::visit::{V2TreeVisitState, V2WalkKind};
 /// With [`Self::new`], the reader delegates metadata reads to the stored view. With
 /// [`Self::resident`], it borrows the resident image and reports EOF bounds in stored coordinates.
 /// The reader preserves the physical ranges of returned [`MetadataBytes`].
+#[derive(Debug)]
 pub struct BTreeV2Source<'a, R: ReadAt<RelativeAddress> + ?Sized> {
     backing: BTreeV2Backing<'a, R>,
 }
@@ -106,6 +107,7 @@ impl<R: ReadAt<RelativeAddress> + ?Sized> ReadAt<RelativeAddress> for BTreeV2Sou
     }
 }
 
+#[derive(Debug)]
 enum BTreeV2Backing<'a, R: ReadAt<RelativeAddress> + ?Sized> {
     Resident(MetadataFrame<'a>),
     Stored(&'a R),

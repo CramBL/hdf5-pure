@@ -55,7 +55,7 @@ pub fn array_member() -> Vec<u8> {
 }
 
 /// The shape of a sequence member in a version 1 compound fixture.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum SequenceMemberShape {
     /// A version 3 array of two sequences as the member datatype.
     ExplicitArray,

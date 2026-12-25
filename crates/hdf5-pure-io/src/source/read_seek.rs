@@ -2,6 +2,7 @@
 
 use alloc::format;
 use alloc::string::String;
+use core::fmt;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::sync::{Mutex, PoisonError};
 
@@ -70,6 +71,14 @@ impl<R: Read + Seek> Source for ReadSeekSource<R> {
             .read_exact(buf)
             .map_err(|e| FormatError::Source(format_io(&e)))?;
         Ok(())
+    }
+}
+
+impl<R> fmt::Debug for ReadSeekSource<R> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ReadSeekSource")
+            .field("len", &self.len)
+            .finish_non_exhaustive()
     }
 }
 

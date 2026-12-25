@@ -6,6 +6,7 @@ use alloc::format;
 use alloc::string::{String, ToString as _};
 use alloc::vec;
 use alloc::vec::Vec;
+use core::fmt;
 use core::ops::Range;
 
 use hdf5_pure_core::__private::BaseAddressExt as _;
@@ -3522,6 +3523,20 @@ impl FileWriter {
         }
 
         Ok(())
+    }
+}
+
+impl fmt::Debug for FileWriter {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FileBuilder")
+            .field("datasets", &self.root_datasets.len())
+            .field("groups", &self.groups.len())
+            .field("named_datatypes", &self.root_committed.len())
+            .field("attributes", &self.root_attrs.len())
+            .field("userblock_size", &self.userblock_size)
+            .field("libver_bounds", &self.libver_bounds)
+            .field("file_space_settings", &self.file_space_settings)
+            .finish_non_exhaustive()
     }
 }
 

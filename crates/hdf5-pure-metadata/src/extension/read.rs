@@ -20,6 +20,7 @@ use crate::view::PhysicalView;
 /// Header parsing completes before a summary is returned. File Space Info and Shared Message
 /// Table decoding errors are stored independently. Retaining the [`PhysicalView`] keeps the
 /// image unchanged while the summary is in use.
+#[derive(Debug)]
 pub struct ExtensionSummary<R: ReadAt<PhysicalAddress>> {
     _view: PhysicalView<R>,
     address: PhysicalAddress,
@@ -123,6 +124,7 @@ impl<R: ReadAt<PhysicalAddress>> ExtensionSummary<R> {
 ///
 /// The caller uses both outcomes within the source phase of the originating
 /// [`ExtensionSummary`].
+#[derive(Debug)]
 pub struct ExtensionMessages {
     /// The extension's physical address and first File Space Info message, or its decoding error.
     pub file_space: Result<Option<(PhysicalAddress, FileSpaceInfo)>, FormatError>,
@@ -133,6 +135,7 @@ pub struct ExtensionMessages {
 /// Shared-message metadata read before exposing an opened file to callers.
 ///
 /// An absent or unreadable extension, message, or table is represented by an absent table.
+#[derive(Debug)]
 pub struct OpeningMetadata {
     table: Option<Box<SohmTable>>,
 }
@@ -196,6 +199,7 @@ impl OpeningMetadata {
 ///
 /// A readable message-body error is retained for [`into_message`](Self::into_message), separately
 /// from a failure to parse the header. The caller uses the result within its unchanged source phase.
+#[derive(Debug)]
 pub struct SharedTableSummary {
     first: Option<Result<SharedMessageTableMessage, FormatError>>,
 }

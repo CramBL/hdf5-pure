@@ -27,6 +27,7 @@ use crate::address::AddressMap;
 ///
 /// The graph holds each object once, however many links target it, and a link targets an object
 /// by its [`ObjectIndex`]. The root has index 0.
+#[derive(Debug)]
 pub struct ObjectGraph<T, L> {
     // `objects[i]` is `ObjectIndex(i)`, the root is `objects[0]`, and every link targets an index
     // into `objects`. `discover` expands the objects in admission order, root first, and
@@ -286,6 +287,7 @@ impl<T, L> ObjectGraph<T, L> {
 ///
 /// The descendants of the root are in post order, each after the objects its links target, and a
 /// link targets a descendant by its index in that order.
+#[derive(Debug)]
 pub struct ObjectTree<T, L> {
     descendants: Vec<GraphObject<T, L>>,
     root: GraphObject<T, L>,
@@ -323,6 +325,7 @@ impl<T, L> ObjectTree<T, L> {
 }
 
 /// An object of an [`ObjectGraph`] or an [`ObjectTree`] and the hard links it holds.
+#[derive(Debug)]
 pub struct GraphObject<T, L> {
     /// The value the expansion of the object returned.
     pub value: T,
@@ -332,6 +335,7 @@ pub struct GraphObject<T, L> {
 
 /// The value of an object and the hard links it holds, as the `expand` callback of
 /// [`ObjectGraph::discover`] returns them.
+#[derive(Debug)]
 pub struct Expansion<T, L> {
     pub value: T,
     pub links: Vec<HardLink<L, ObjectId>>,
@@ -413,6 +417,7 @@ impl LinkIndex {
 ///
 /// The caller reads each returned object and schedules its children with [`Self::push_child`].
 /// The traversal retains identities and pending depths, without object contents.
+#[derive(Debug)]
 pub struct ObjectTraversal {
     pending: Vec<(ObjectId, u32)>,
     visited: BTreeSet<ObjectId>,

@@ -1,6 +1,7 @@
 //! Public [`ReadSeekSource`] wrapper forwarding to `hdf5-pure-io`.
 
 use alloc::vec::Vec;
+use core::fmt;
 use std::io::{Read, Seek};
 
 use hdf5_pure_core::{FormatError, MetadataBytes, MetadataCacheStats, Source};
@@ -60,6 +61,12 @@ impl<R: Read + Seek> Source for ReadSeekSource<R> {
 
     fn reset_metadata_cache_stats(&self) {
         self.inner.reset_metadata_cache_stats();
+    }
+}
+
+impl<R> fmt::Debug for ReadSeekSource<R> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(&self.inner, f)
     }
 }
 

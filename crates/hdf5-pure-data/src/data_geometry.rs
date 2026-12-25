@@ -18,7 +18,7 @@ use crate::filters;
 use crate::read_spec::{DatasetByteLen, RawReadSpec, RawReadStorage};
 
 /// Checked chunked layout, dimensions, element width, and chunk byte size for a read.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct ChunkedReadGeometry<'a> {
     flags: ChunkedLayoutFlags,
     raw_chunk_dimensions: &'a [u64],

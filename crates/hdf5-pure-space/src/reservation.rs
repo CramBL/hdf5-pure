@@ -347,6 +347,7 @@ impl ReusableReservation {
 /// The caller creates a batch through [`SessionSpace::reservation_batch`]. Finishing or dropping
 /// the batch restores unused free space and keeps every successful reservation unavailable.
 /// Publication and abandonment of successful reservations remain the caller's responsibility.
+#[derive(Debug)]
 pub struct ReservationBatch<'a> {
     state: ReservationState<'a>,
 }
@@ -527,6 +528,7 @@ impl Drop for ReservationBatch<'_> {
     }
 }
 
+#[derive(Debug)]
 enum ReservationState<'a> {
     Disabled,
     Flat {

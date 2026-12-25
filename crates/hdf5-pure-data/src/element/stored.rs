@@ -175,6 +175,7 @@ impl_numeric_stored_element!(
 );
 
 /// Decodes fixed-width, null-padded ASCII strings into [`FixedAscii<N>`] values.
+#[derive(Debug)]
 pub struct AsciiDecoder<const N: usize> {
     width: FixedAsciiWidth<N>,
 }

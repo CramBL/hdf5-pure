@@ -281,6 +281,7 @@ use alloc::format;
 #[cfg(all(test, feature = "std"))]
 use alloc::vec;
 use alloc::vec::Vec;
+use core::fmt;
 use core::mem;
 use core::ops::Index;
 
@@ -2775,6 +2776,12 @@ impl WriteEngine {
                     .get())
             })
             .collect()
+    }
+}
+
+impl fmt::Debug for WriteEngine {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WriteEngine").finish_non_exhaustive()
     }
 }
 

@@ -40,6 +40,7 @@ impl Version {
 }
 
 /// A fixture with checked filter records for one pipeline version.
+#[derive(Debug)]
 pub struct Pipeline<'a> {
     version: Version,
     filters: Vec<Filter<'a>>,
@@ -148,6 +149,7 @@ impl<'a> Pipeline<'a> {
 }
 
 /// A filter whose stored lengths fit the fixture's version.
+#[derive(Debug)]
 pub struct Filter<'a> {
     id: u16,
     name: Option<&'a str>,

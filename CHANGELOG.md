@@ -219,6 +219,8 @@ This is the first release in a long time to focus on API ergonomics and durabili
   buffering. It requires a fixed-size, self-contained datatype without variable-length or
   reference elements, unfiltered contiguous storage with fixed geometry, and no element checksum
   ([#1488](https://github.com/CramBL/hdf5-pure/pull/1488)).
+- `FileBuilder` and the related builder, writer, and source types implement `Debug`, leaving out
+  element data ([#1683](https://github.com/CramBL/hdf5-pure/pull/1683)).
 
 #### In-place editing and durability
 
@@ -394,6 +396,8 @@ This is the first release in a long time to focus on API ergonomics and durabili
 - Pure constructors, builder setters, and accessors on `ChunkCacheConfig` and the related
   metadata-cache and free-section types are marked `#[must_use]`
   ([#1573](https://github.com/CramBL/hdf5-pure/pull/1573)).
+- Builder methods on `FileAccessProperties` and the related option types are marked `#[must_use]`
+  ([#1683](https://github.com/CramBL/hdf5-pure/pull/1683)).
 - `MessageType` formats recognized identifiers as `MessageType::CONSTANT` and unrecognized
   identifiers as `MessageType::from_u16(0x...)` in `Debug` output
   ([#1567](https://github.com/CramBL/hdf5-pure/pull/1567)).

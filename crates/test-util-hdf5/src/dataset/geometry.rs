@@ -4,7 +4,7 @@ use hdf5_pure_core::MaxExtent;
 use hdf5_pure_engine::DatasetBuilder;
 
 /// A malformed dataset geometry request shared by writer and editor validation tests.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct InvalidGeometryCase {
     /// Describes the invalid geometry in assertion failures.
     pub label: &'static str,

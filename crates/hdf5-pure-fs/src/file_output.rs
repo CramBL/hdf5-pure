@@ -19,6 +19,7 @@ use crate::regular_file;
 /// with [`LockMode::BestEffort`] resolved against `HDF5_USE_FILE_LOCKING` and only then truncated.
 /// Devices and pipes are written without a lock and without truncation. [`finish`](Self::finish)
 /// flushes the buffered bytes.
+#[derive(Debug)]
 pub struct FileOutput<'a> {
     path: &'a Path,
     source: Option<FileIdentity>,

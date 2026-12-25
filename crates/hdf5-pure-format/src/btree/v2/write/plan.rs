@@ -25,6 +25,7 @@ pub enum BTreeV2WriteDialect {
 }
 
 /// One node of a planned tree, before any address is known.
+#[derive(Debug)]
 pub(super) struct PlannedNode {
     /// The depth of the node, 0 for a leaf.
     depth: u16,
@@ -73,6 +74,7 @@ impl PlannedNode {
 /// in "Version 2 B-trees" of the [format specification, version 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_infra_btrees_v2
+#[derive(Debug)]
 pub struct BTreeV2Plan {
     tree_type: u8,
     node_size: u32,
@@ -266,7 +268,7 @@ impl BTreeV2Plan {
 }
 
 /// Record bytes whose length matches the plan's checked count and nonzero record width.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(super) struct CheckedRecords<'a> {
     bytes: &'a [u8],
 }

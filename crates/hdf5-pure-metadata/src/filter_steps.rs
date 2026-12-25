@@ -3,6 +3,7 @@ use hdf5_pure_format::__private::FilterPipeline;
 
 /// Adapts a [`FilterPipeline`]'s stored filter descriptions to
 /// [`FilterSteps`](hdf5_pure_filter::__private::FilterSteps).
+#[derive(Debug)]
 pub struct FilterStepsRef<'a>(&'a [FilterDescription]);
 
 impl<'a> FilterStepsRef<'a> {

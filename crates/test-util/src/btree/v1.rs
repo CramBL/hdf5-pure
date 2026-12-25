@@ -9,6 +9,7 @@ use crate::image::Image;
 use crate::widths::Widths;
 
 /// An in-memory traversal fixture with expected node and payload addresses.
+#[derive(Debug)]
 pub struct TraversalTree {
     /// The node image, including chunk payload bytes for a chunk fixture.
     pub bytes: Vec<u8>,

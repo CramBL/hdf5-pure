@@ -14,6 +14,7 @@ use crate::type_builders::{self, AttrSpec, AttributeSpecs};
 /// Encoded attributes, whose variable-length values hold placeholder heap addresses.
 ///
 /// A writer places the strings of those values in global heap collections of its choosing.
+#[derive(Debug)]
 pub struct PreparedAttributes {
     pub messages: Vec<AttributeMessage>,
 }
@@ -40,6 +41,7 @@ impl PreparedAttributes {
 /// [format specification, version 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_attribute
+#[derive(Debug)]
 pub struct AttributeName<'a>(&'a str);
 
 impl AttributeName<'_> {

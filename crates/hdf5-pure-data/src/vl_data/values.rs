@@ -16,6 +16,7 @@ pub enum VlByteObject {
 
 /// Raw element bytes, descriptor offsets, and resolved heap payloads for elements with embedded
 /// variable-length fields.
+#[derive(Debug)]
 pub struct EmbeddedVlData {
     /// Raw element bytes read from storage.
     pub raw: Vec<u8>,

@@ -133,7 +133,7 @@ impl LibVerExt for LibVer {
 /// [`Self::parse`] derives the profile from the lower bound and stores the upper bound. The writer
 /// calls the `require_*` methods before emission, one for each kind of content that needs a newer
 /// format than the profile.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct WritableTarget {
     profile: LibVer,
     ceiling: Option<LibVer>,

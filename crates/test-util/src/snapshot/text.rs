@@ -33,7 +33,7 @@ use super::number;
 ///     ),
 /// );
 /// ```
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Report {
     output: String,
 }
@@ -168,6 +168,7 @@ impl Report {
 ///     ),
 /// );
 /// ```
+#[derive(Debug)]
 pub enum Value {
     /// An unsigned integer in lowercase hexadecimal with a `0x` prefix.
     Hexadecimal {

@@ -2,6 +2,7 @@
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
+use core::fmt;
 use core::num::{NonZeroU64, NonZeroUsize};
 use core::panic::AssertUnwindSafe;
 
@@ -370,6 +371,14 @@ impl ProducedPayload {
         writer: &mut W,
     ) -> Result<(), EmissionError<W::Error>> {
         emit_planned_data(writer, &self.plan, self.producer.0.as_ref())
+    }
+}
+
+impl fmt::Debug for ProducedPayload {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ProducedPayload")
+            .field("plan", &self.plan)
+            .finish_non_exhaustive()
     }
 }
 

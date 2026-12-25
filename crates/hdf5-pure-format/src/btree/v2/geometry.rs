@@ -5,6 +5,7 @@ use crate::error::FormatError;
 use crate::width::OffsetWidth;
 
 /// The count-geometry policy selected by a layout constructor.
+#[derive(Debug)]
 pub(super) enum BTreeV2Geometry {
     Collection(Option<BTreeV2CollectionInfo>),
     Indexed(BTreeV2NodeInfo),
@@ -47,6 +48,7 @@ impl BTreeV2CountWidths {
 }
 
 /// Collection count geometry with stable widths for deeper levels.
+#[derive(Debug)]
 pub(super) struct BTreeV2CollectionInfo {
     info: BTreeV2NodeInfo,
 }
@@ -126,6 +128,7 @@ pub(super) fn max_records_leaf(node_size: u32, record_size: u16) -> u64 {
 /// 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_infra_btrees_v2
+#[derive(Debug)]
 pub struct BTreeV2NodeInfo {
     /// The width in bytes of the "Number of Records in Child Node" field of a child pointer. The C
     /// library sizes it for the leaf capacity, the largest of any depth, and uses the one width at

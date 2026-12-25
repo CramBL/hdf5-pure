@@ -250,7 +250,7 @@ impl SuperblockExt for Superblock {
 /// Supply the version and its width-checked consistency flags together in [`SuperblockStatus`].
 /// The base and end-of-file addresses are absolute, and the other addresses are base-relative.
 /// Use `None` for fields absent from the selected version.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct SuperblockFields {
     pub status: SuperblockStatus,
     /// The width of file addresses in bytes.

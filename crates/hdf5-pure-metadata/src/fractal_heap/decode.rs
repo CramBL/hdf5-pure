@@ -55,12 +55,13 @@ pub(super) fn decode_heap_payload(
 }
 
 /// Cached numeric huge-object keys and their owned payload references.
+#[derive(Debug)]
 struct HugeObjectIndex {
     entries: Vec<(u64, FractalHeapHugeObjectRef)>,
 }
 
 /// Caller-imposed payload and tracker limits for one huge-object read.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct HugeObjectReadLimits {
     /// The maximum encoded payload length in bytes.
     pub encoded_bytes: u64,
@@ -182,6 +183,7 @@ impl HugeObjectIndex {
 }
 
 /// Stores parsed layouts and caches for one [`super::HeapObjectReader`].
+#[derive(Debug)]
 pub(super) struct HeapObjectState<'h> {
     header: &'h FractalHeapHeader,
     widths: FormatWidths,

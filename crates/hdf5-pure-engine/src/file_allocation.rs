@@ -30,6 +30,7 @@ use crate::error::FormatError;
 use crate::free_space_manager::EncodedManager;
 
 /// Reserves stored-address ranges directly, through metadata and raw aggregates, or in pages.
+#[derive(Debug)]
 pub struct FileAllocation {
     widths: FormatWidths,
     base: BaseAddress,
@@ -504,6 +505,7 @@ fn record_paged_gap(
     }
 }
 
+#[derive(Debug)]
 enum AllocationMode {
     Classic {
         aggregates: Option<ClassicAggregators>,

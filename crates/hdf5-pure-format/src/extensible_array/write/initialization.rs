@@ -38,6 +38,7 @@ use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 /// ```
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_appendixc_extarr
+#[derive(Debug)]
 pub struct ExtensibleArrayInitialization {
     plan: ExtensibleArrayPlan,
 }

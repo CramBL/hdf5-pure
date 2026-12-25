@@ -25,6 +25,7 @@ use super::placement::BTreeV2Placement;
 use super::plan::{BTreeV2Plan, CheckedRecords};
 
 /// A serialized version 2 B-tree: the header, and the nodes it points to.
+#[derive(Debug)]
 pub struct BTreeV2Image {
     /// The header, signature `BTHD`.
     pub header: Vec<u8>,
@@ -145,7 +146,7 @@ impl Sealed for BTreeV2HeaderEncoding {}
 /// 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_infra_btrees_v2
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct BTreeV2NodeEncoding<'a> {
     encoding: &'a CheckedNodeEncoding<'a>,
     records: CheckedRecords<'a>,
@@ -420,7 +421,7 @@ impl BTreeV2Placement<'_> {
 }
 
 /// Node-address lookup for contiguous or independently placed allocations.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 enum CheckedNodeAddresses<'a> {
     Contiguous {
         start: RelativeAddress,

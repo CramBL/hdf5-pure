@@ -21,6 +21,7 @@ pub fn variable_length(version: u8, flags: [u8; 3], size: u32, parent: &[u8]) ->
 }
 
 /// A variable-length sequence body with a descriptor size derived from its offset width.
+#[derive(Debug)]
 pub struct VariableLengthSequence<'a> {
     version: leaf::Version,
     descriptor_size: u32,

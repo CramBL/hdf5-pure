@@ -10,6 +10,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
+use core::fmt;
 use core::num::NonZeroU64;
 #[cfg(feature = "std")]
 use std::io::Write;
@@ -1337,11 +1338,22 @@ impl MatBuilder {
     }
 }
 
+impl fmt::Debug for MatBuilder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MatBuilder")
+            .field("file", &self.file)
+            .field("options", &self.options)
+            .field("open_structs", &self.open_structs.len())
+            .finish_non_exhaustive()
+    }
+}
+
 /// Writer for adding fields to an open MATLAB `struct` group.
 ///
 /// Passed to the closure of [`MatBuilder::struct_`] and [`CellWriter::push_struct`]. Every field
 /// written through this writer or its [`builder`](Self::builder) is added to the struct group and
 /// recorded in its `MATLAB_fields` attribute when the closure returns.
+#[derive(Debug)]
 pub struct StructWriter<'a> {
     mb: &'a mut MatBuilder,
 }
@@ -2222,6 +2234,15 @@ impl CellWriter<'_> {
         result?;
         self.paths.push(format!("{REFS_GROUP}/{ref_name}"));
         Ok(self)
+    }
+}
+
+impl fmt::Debug for CellWriter<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CellWriter")
+            .field("mb", &self.mb)
+            .field("elements", &self.paths.len())
+            .finish()
     }
 }
 
