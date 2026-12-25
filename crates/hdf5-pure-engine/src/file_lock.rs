@@ -168,7 +168,19 @@ pub struct OpenTarget<'a> {
     _marker: PhantomData<&'a ()>,
 }
 
+#[cfg(feature = "fs")]
 impl<'a> OpenTarget<'a> {
+    /// Creates a target for a file opened at `path`, whose status flags
+    /// `File::clear_status_flags` can clear in place.
+    pub const fn path(path: &'a Path) -> Self {
+        Self {
+            path: Some(path),
+            _marker: PhantomData,
+        }
+    }
+}
+
+impl OpenTarget<'_> {
     /// A byte-source target passed to `File::from_source`, with no filesystem path or in-place
     /// status-flag recovery.
     pub const SOURCE: Self = Self {
@@ -176,16 +188,6 @@ impl<'a> OpenTarget<'a> {
         path: None,
         _marker: PhantomData,
     };
-
-    /// Creates a target for a file opened at `path`, whose status flags
-    /// `File::clear_status_flags` can clear in place.
-    #[cfg(feature = "fs")]
-    pub const fn path(path: &'a Path) -> Self {
-        Self {
-            path: Some(path),
-            _marker: PhantomData,
-        }
-    }
 
     /// Returns the recovery guidance for a rejected snapshot read based on the target and whether
     /// the SWMR-write flag is set.

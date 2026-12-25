@@ -91,6 +91,7 @@ macro_use_extern_crate = "warn"
 meta_variable_misuse = "warn"
 non_ascii_idents = "warn"
 redundant_lifetimes = "warn"
+single_use_lifetimes = "warn"
 trivial_casts = "warn"
 unexpected_cfgs = "warn"
 unnameable_types = "warn"
@@ -108,8 +109,6 @@ missing_debug_implementations = "allow"
 missing_copy_implementations = "allow"
 # TODO
 elided_lifetimes_in_paths = "allow"
-# TODO
-single_use_lifetimes = "allow"
 # TODO: each item becomes `pub(crate)`. The crate root is the API.
 unreachable_pub = "allow"
 # TODO
