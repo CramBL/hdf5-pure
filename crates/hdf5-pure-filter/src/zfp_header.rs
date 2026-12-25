@@ -49,12 +49,9 @@ pub(crate) fn zfp_rate_from_cd_values(cd_values: &[u32]) -> Option<f64> {
     } else {
         return None;
     };
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "rank is in 1..=4, which fits u32"
-    )]
-    let block_values = 4u64.pow(rank as u32);
-    Some(maxbits as f64 / block_values as f64)
+    let maxbits = u32::try_from(maxbits).ok()?;
+    let block_values = 4u32.pow(u32::try_from(rank).ok()?);
+    Some(f64::from(maxbits) / f64::from(block_values))
 }
 
 /// Reads `n_bits` (at most 64) starting at `bit_pos` from an LSB-first `u32` bit stream.

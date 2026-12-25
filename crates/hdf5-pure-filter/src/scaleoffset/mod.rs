@@ -149,7 +149,9 @@ pub fn build_cd_values(
 ) -> Result<Vec<u32>, Error> {
     let (scale_type, scale_factor) = match (mode, ty.class) {
         (ScaleOffset::Integer(minbits), CLS_INTEGER) => (SO_INT, minbits),
-        (ScaleOffset::FloatDScale(decimals), CLS_FLOAT) => (SO_FLOAT_DSCALE, decimals as u32),
+        (ScaleOffset::FloatDScale(decimals), CLS_FLOAT) => {
+            (SO_FLOAT_DSCALE, decimals.cast_unsigned())
+        }
         (ScaleOffset::Integer(_), _) => {
             return Err(Error::ScaleOffset(
                 "scaleoffset: integer mode requires an integer dataset".to_owned(),
@@ -760,7 +762,7 @@ fn precompress_integer(
         // this changes what any reader returns. it is what writing the same bytes
         // as the reference costs.
         let width_max: u128 = u128::from(p.width_mask());
-        let spread = (max - min) as u128;
+        let spread = max.abs_diff(min);
         if spread > width_max.saturating_sub(2) {
             let schar_quirk = signed && p.size == 1 && filval.is_none();
             return (full_bits, if schar_quirk { minval } else { 0 }, Vec::new());
@@ -795,14 +797,18 @@ fn precompress_integer(
     )]
     let offsets = match filval {
         None => (0..p.nelmts)
-            .map(|i| (read_as_i128(i) - min) as u64)
+            .map(|i| read_as_i128(i).abs_diff(min) as u64)
             .collect(),
         Some(fv) => {
             let sentinel = sentinel(minbits);
             (0..p.nelmts)
                 .map(|i| {
                     let v = read_as_i128(i);
-                    if v == fv { sentinel } else { (v - min) as u64 }
+                    if v == fv {
+                        sentinel
+                    } else {
+                        v.abs_diff(min) as u64
+                    }
                 })
                 .collect()
         }
@@ -896,9 +902,9 @@ fn min_max_integer(
 )]
 fn encode_integer_minval(min: i128, signed: bool) -> u64 {
     if signed {
-        (min as i64) as u64
+        (min as i64).cast_unsigned()
     } else {
-        min as u64
+        min.cast_unsigned() as u64
     }
 }
 
@@ -932,13 +938,13 @@ fn reconstruct_float(
         for _ in 0..p.nelmts {
             let d = reader.read(minbits);
             #[expect(
-                clippy::cast_possible_wrap,
-                reason = "d is a minbits-wide offset (minbits < full_bits <= 64); reinterpreting it as i64 matches the reference's signed reconstruction"
+                clippy::cast_precision_loss,
+                reason = "scale-offset float reconstruction converts the signed integer offset to f32"
             )]
             let bits = if let Some(fv) = filval.filter(|_| d == sentinel) {
                 fv
             } else {
-                u64::from(((d as i64 as f32) / pow + min).to_bits())
+                u64::from(((d.cast_signed() as f32) / pow + min).to_bits())
             };
             write_value(out, bits, 4, p.order);
         }
@@ -948,13 +954,13 @@ fn reconstruct_float(
         for _ in 0..p.nelmts {
             let d = reader.read(minbits);
             #[expect(
-                clippy::cast_possible_wrap,
-                reason = "d is a minbits-wide offset (minbits < full_bits <= 64); reinterpreting it as i64 matches the reference's signed reconstruction"
+                clippy::cast_precision_loss,
+                reason = "scale-offset float reconstruction converts the signed integer offset to f64"
             )]
             let bits = if let Some(fv) = filval.filter(|_| d == sentinel) {
                 fv
             } else {
-                ((d as i64 as f64) / pow + min).to_bits()
+                ((d.cast_signed() as f64) / pow + min).to_bits()
             };
             write_value(out, bits, 8, p.order);
         }
@@ -1052,10 +1058,10 @@ fn precompress_float(input: &[u8], p: &Parms, filval: Option<u64>) -> (u32, u64,
         // `check_3` jumps past the `save_min` at the end of the reference's
         // precompress, so the header keeps the zero set on entry. Same as the
         // integer guard above.
-        if residual > (1u64 << 31) as f32 {
+        if residual > f32::from_bits((127 + 31) << 23) {
             return (full_bits, 0, Vec::new());
         }
-        let span = (round_half_away_f32(residual) as u64) + 1;
+        let span = round_half_away_f32(residual).cast_unsigned() + 1;
         let minbits = ceil_log2(if fill.is_some() { span + 1 } else { span });
         if minbits >= full_bits {
             return (full_bits, minval, Vec::new());
@@ -1069,7 +1075,7 @@ fn precompress_float(input: &[u8], p: &Parms, filval: Option<u64>) -> (u32, u64,
                 let v = read_f32(i);
                 match fill {
                     Some(fv) if (v - fv).abs() < modify_tol => sentinel,
-                    _ => round_half_away_f32(v * pow - min_scaled) as u64,
+                    _ => round_half_away_f32(v * pow - min_scaled).cast_unsigned(),
                 }
             })
             .collect();
@@ -1124,10 +1130,10 @@ fn precompress_float(input: &[u8], p: &Parms, filval: Option<u64>) -> (u32, u64,
         let min_scaled = min * pow;
         let residual = max * pow - min_scaled;
         let minval = min.to_bits();
-        if residual > (1u64 << 63) as f64 {
+        if residual > f64::from_bits((1023 + 63) << 52) {
             return (full_bits, 0, Vec::new());
         }
-        let span = (round_half_away_f64(residual) as u64) + 1;
+        let span = round_half_away_f64(residual).cast_unsigned() + 1;
         let minbits = ceil_log2(if fill.is_some() { span + 1 } else { span });
         if minbits >= full_bits {
             return (full_bits, minval, Vec::new());
@@ -1138,7 +1144,7 @@ fn precompress_float(input: &[u8], p: &Parms, filval: Option<u64>) -> (u32, u64,
                 let v = read_f64(i);
                 match fill {
                     Some(fv) if (v - fv).abs() < tol => sentinel,
-                    _ => round_half_away_f64(v * pow - min_scaled) as u64,
+                    _ => round_half_away_f64(v * pow - min_scaled).cast_unsigned(),
                 }
             })
             .collect();
@@ -1477,13 +1483,17 @@ fn pow10_f32(exp: i32) -> f32 {
 )]
 fn round_half_away_f64(x: f64) -> i64 {
     /// The first `f64` magnitude at which consecutive doubles are 1 apart.
-    const INTEGRAL: f64 = (1u64 << 52) as f64;
+    const INTEGRAL: f64 = f64::from_bits((1023 + 52) << 52);
     if !(x > -INTEGRAL && x < INTEGRAL) {
         return x as i64;
     }
     // Exact: |x| < 2^52 so the truncation round-trips through i64, and the
     // subtraction of two nearby doubles is representable.
     let trunc = x as i64;
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "|trunc| < 2^52 is represented exactly by f64"
+    )]
     let frac = x - trunc as f64;
     if frac >= 0.5 {
         trunc + 1
@@ -1503,11 +1513,15 @@ fn round_half_away_f64(x: f64) -> i64 {
 )]
 fn round_half_away_f32(x: f32) -> i64 {
     /// The first `f32` magnitude at which consecutive floats are 1 apart.
-    const INTEGRAL: f32 = (1u32 << 23) as f32;
+    const INTEGRAL: f32 = f32::from_bits((127 + 23) << 23);
     if !(x > -INTEGRAL && x < INTEGRAL) {
         return x as i64;
     }
     let trunc = x as i64;
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "|trunc| < 2^23 is represented exactly by f32"
+    )]
     let frac = x - trunc as f32;
     if frac >= 0.5 {
         trunc + 1
