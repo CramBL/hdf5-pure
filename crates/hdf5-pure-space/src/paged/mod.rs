@@ -379,12 +379,10 @@ impl PagedEdit {
         }
         let span = ByteLength::new(len.get().checked_next_multiple_of(self.page_size.get())?);
         let claimed = other.alloc_whole_units(span, ByteLength::new(self.page_size.get()))?;
-        #[expect(
-            clippy::expect_used,
-            reason = "the claimed pages hold the nonempty request"
-        )]
-        let allocation = Extent::new(claimed.start(), len)
-            .expect("the allocation is a non-empty prefix of the claimed extent");
+        let Some(allocation) = Extent::new(claimed.start(), len) else {
+            other.free(claimed);
+            return None;
+        };
         if let Some(remainder) = Extent::between(allocation.end(), claimed.end()) {
             own.free(remainder);
         }
