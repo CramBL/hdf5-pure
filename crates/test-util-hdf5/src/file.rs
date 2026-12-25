@@ -1,6 +1,8 @@
 //! Files opened or created with libhdf5.
 
 #[cfg(feature = "__libhdf5-1.10")]
+use alloc::ffi::CString;
+#[cfg(feature = "__libhdf5-1.10")]
 use core::num::NonZeroUsize;
 use std::path::Path;
 
@@ -283,6 +285,43 @@ pub fn libhdf5_create_with_widths_and_space(
         })
         .create(path)
         .unwrap()
+}
+
+#[cfg(feature = "__libhdf5-1.10")]
+pub(crate) fn create_with_root_link_phase_change(
+    path: &Path,
+    builder: &mut libhdf5::FileBuilder,
+    thresholds: (u32, u32),
+) -> libhdf5::File {
+    let properties = builder.fcpl().finish().unwrap();
+    libhdf5::sync::sync(|| {
+        assert_eq!(
+            // SAFETY: The library lock serializes access, and `properties` owns the live list.
+            unsafe {
+                libhdf5_sys::h5p::H5Pset_link_phase_change(
+                    properties.id(),
+                    thresholds.0,
+                    thresholds.1,
+                )
+            },
+            0
+        );
+    });
+    let access = builder.fapl().finish().unwrap();
+    let filename = CString::new(path.to_str().unwrap()).unwrap();
+    libhdf5::sync::sync(|| {
+        // SAFETY: The lock serializes access, and the filename and property lists remain live.
+        let id = unsafe {
+            libhdf5_sys::h5f::H5Fcreate(
+                filename.as_ptr(),
+                libhdf5_sys::h5f::H5F_ACC_TRUNC,
+                properties.id(),
+                access.id(),
+            )
+        };
+        // SAFETY: The returned handle owns the newly created file ID.
+        unsafe { libhdf5::from_id::<libhdf5::File>(id) }.unwrap()
+    })
 }
 
 fn create_with_widths(

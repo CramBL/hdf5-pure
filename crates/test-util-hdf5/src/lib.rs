@@ -44,8 +44,6 @@ pub mod generic_large;
 #[cfg(feature = "libhdf5")]
 pub mod global_heap;
 pub mod global_heap_fixture;
-#[cfg(feature = "__libhdf5-1.10")]
-pub mod group_filter;
 pub mod heap_allocations;
 #[cfg(feature = "libhdf5")]
 pub mod heap_interop;

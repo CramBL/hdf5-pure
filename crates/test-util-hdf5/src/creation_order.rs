@@ -1,7 +1,5 @@
 //! libhdf5 fixtures that track creation order.
 
-#[cfg(feature = "__libhdf5-1.10")]
-use alloc::ffi::CString;
 use std::path::Path;
 
 #[cfg(feature = "__libhdf5-1.10")]
@@ -12,6 +10,8 @@ use libhdf5::IndexType;
 use libhdf5::IterationOrder;
 use libhdf5::file::LibraryVersion;
 use libhdf5::plist::file_create::FileSpaceStrategy;
+#[cfg(feature = "__libhdf5-1.10")]
+use libhdf5::plist::group_create::LinkPhaseChange;
 use libhdf5::plist::group_create::{
     AttrCreationOrder, GroupCreate, GroupCreateBuilder, LinkCreationOrder,
 };
@@ -163,57 +163,19 @@ pub fn write_link_fixture(
                 threshold: 1,
             })
     });
-    let properties = builder.fcpl().finish().unwrap();
-    libhdf5::sync::sync(|| {
-        assert_eq!(
-            // SAFETY: The library lock serializes access, and `properties` owns the live list.
-            unsafe {
-                libhdf5_sys::h5p::H5Pset_link_phase_change(
-                    properties.id(),
-                    thresholds.0,
-                    thresholds.1,
-                )
-            },
-            0
-        );
-    });
-    let access = builder.fapl().finish().unwrap();
-    let filename = CString::new(path.to_str().unwrap()).unwrap();
-    let file = libhdf5::sync::sync(|| {
-        // SAFETY: The lock serializes access, and the filename and property lists remain live.
-        let id = unsafe {
-            libhdf5_sys::h5f::H5Fcreate(
-                filename.as_ptr(),
-                libhdf5_sys::h5f::H5F_ACC_TRUNC,
-                properties.id(),
-                access.id(),
-            )
-        };
-        // SAFETY: The returned handle owns the newly created file ID.
-        unsafe { libhdf5::from_id::<File>(id) }.unwrap()
-    });
+    let file = crate::file::create_with_root_link_phase_change(path, &mut builder, thresholds);
     let group = if group_path == "/" {
         file.group("/").unwrap()
     } else {
-        let properties = GroupCreate::build()
-            .link_creation_order(indexing.link_order())
-            .finish()
-            .unwrap();
-        libhdf5::sync::sync(|| {
-            assert_eq!(
-                // SAFETY: The lock serializes access, and `properties` owns the live list.
-                unsafe {
-                    libhdf5_sys::h5p::H5Pset_link_phase_change(
-                        properties.id(),
-                        thresholds.0,
-                        thresholds.1,
-                    )
-                },
-                0
-            );
-        });
         file.create_group_builder()
-            .set_gcpl(&properties)
+            .with_gcpl(|properties| {
+                properties
+                    .link_creation_order(indexing.link_order())
+                    .link_phase_change(LinkPhaseChange {
+                        max_compact: thresholds.0,
+                        min_dense: thresholds.1,
+                    })
+            })
             .create(group_path)
             .unwrap()
     };

@@ -103,9 +103,9 @@ pub fn libhdf5_write_shared_storage(path: &Path, storage: SharedStorage, dense: 
 pub fn libhdf5_write_filtered_heap(path: &Path) {
     let properties = GroupCreate::build()
         .obj_track_times(false)
+        .deflate(6)
         .finish()
         .unwrap();
-    assert_eq!(crate::group_filter::set_deflate(&properties, 6), 0);
     let file = Hdf5File::with_options()
         .with_fapl(|properties| {
             properties.libver_bounds(LibraryVersion::V18, LibraryVersion::latest())

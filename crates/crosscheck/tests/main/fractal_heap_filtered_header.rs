@@ -21,7 +21,6 @@ use libhdf5::plist::GroupCreate;
 use libhdf5::plist::file_access::LibraryVersion;
 use rstest::rstest;
 use tempfile::TempDir;
-use test_util_hdf5::group_filter;
 use test_util_hdf5::reader::ReadBackend;
 
 #[rstest]
@@ -35,9 +34,9 @@ fn a_c_written_filtered_link_heap_is_parsed_and_its_links_are_listed(
     let path = dir.path().join("filtered.h5");
     let gcpl = GroupCreate::build()
         .obj_track_times(false)
+        .deflate(6)
         .finish()
         .unwrap();
-    assert_eq!(group_filter::set_deflate(&gcpl, 6), 0);
     let file = CFile::with_options()
         .with_fapl(|p| p.libver_bounds(bounds, bounds))
         .with_fcpl(|p| p.userblock(userblock))
@@ -133,9 +132,9 @@ fn a_c_written_filtered_huge_object_has_a_type_two_record(
     let path = test_util::temp::temp_path("filtered_huge.h5");
     let gcpl = GroupCreate::build()
         .obj_track_times(false)
+        .deflate(6)
         .finish()
         .unwrap();
-    assert_eq!(group_filter::set_deflate(&gcpl, 6), 0);
     let file = CFile::with_options()
         .with_fapl(|p| p.libver_bounds(LibraryVersion::V18, LibraryVersion::latest()))
         .create(&path)

@@ -393,21 +393,16 @@ pub fn write_inspection_fixture(path: &Path, order: GroupOrder) {
         .unwrap();
     file.create_group("target").unwrap();
     for (form, count) in [("compact", 6), ("dense", 2000)] {
-        let properties = GroupCreate::build()
-            .link_creation_order(order.creation_order())
-            .finish()
-            .unwrap();
-        libhdf5::sync::sync(|| {
-            assert_eq!(
-                // SAFETY: The library lock serializes access, and `properties` keeps the group
-                // creation property list live throughout the call.
-                unsafe { libhdf5_sys::h5p::H5Pset_link_phase_change(properties.id(), 12, 4) },
-                0
-            );
-        });
         let group = file
             .create_group_builder()
-            .set_gcpl(&properties)
+            .with_gcpl(|properties| {
+                properties
+                    .link_creation_order(order.creation_order())
+                    .link_phase_change(LinkPhaseChange {
+                        max_compact: 12,
+                        min_dense: 4,
+                    })
+            })
             .create(format!("{form}_{}", order.label()).as_str())
             .unwrap();
         group.link_soft("/target", "removed").unwrap();
@@ -431,11 +426,9 @@ pub fn write_inspection_fixture(path: &Path, order: GroupOrder) {
     for index in 0..7 {
         file.create_group(&format!("root_{index}")).unwrap();
     }
-    let properties = GroupCreate::build().finish().unwrap();
-    assert_eq!(crate::group_filter::set_deflate(&properties, 6), 0);
     let filtered = file
         .create_group_builder()
-        .set_gcpl(&properties)
+        .with_gcpl(|properties| properties.deflate(6))
         .create("filtered")
         .unwrap();
     for index in 0..16 {
@@ -473,17 +466,16 @@ pub fn added_group_link_count(path: &Path, parent: &str) -> u64 {
 #[cfg(feature = "__libhdf5-1.10")]
 pub fn write_filtered_link_fixture(path: &Path, count: usize, thresholds: (u32, u32)) {
     let file = crate::file::libhdf5_create_v18(path);
-    let properties = GroupCreate::build()
-        .link_phase_change(LinkPhaseChange {
-            max_compact: thresholds.0,
-            min_dense: thresholds.1,
-        })
-        .finish()
-        .unwrap();
-    assert_eq!(crate::group_filter::set_deflate(&properties, 6), 0);
     let group = file
         .create_group_builder()
-        .set_gcpl(&properties)
+        .with_gcpl(|properties| {
+            properties
+                .link_phase_change(LinkPhaseChange {
+                    max_compact: thresholds.0,
+                    min_dense: thresholds.1,
+                })
+                .deflate(6)
+        })
         .create("filtered")
         .unwrap();
     for index in 0..count {
@@ -555,22 +547,14 @@ pub fn write_edit_fixture(
     let group = if group_path == "/" {
         reference.group("/").unwrap()
     } else {
-        let properties = GroupCreate::build().finish().unwrap();
+        let mut properties = GroupCreate::build();
         if let Some((max_compact, min_dense)) = thresholds {
-            libhdf5::sync::sync(|| {
-                assert_eq!(
-                    // SAFETY: The library lock serializes access and `properties` owns the live list.
-                    unsafe {
-                        libhdf5_sys::h5p::H5Pset_link_phase_change(
-                            properties.id(),
-                            max_compact,
-                            min_dense,
-                        )
-                    },
-                    0
-                );
+            properties.link_phase_change(LinkPhaseChange {
+                max_compact,
+                min_dense,
             });
         }
+        let properties = properties.finish().unwrap();
         reference
             .create_group_builder()
             .set_gcpl(&properties)
@@ -597,48 +581,16 @@ fn create_with_root_link_properties(
     userblock: u64,
 ) -> File {
     let mut builder = libhdf5::FileBuilder::new();
-    builder.with_fapl(|properties| {
-        properties.libver_bounds(LibraryVersion::V18, LibraryVersion::latest())
-    });
-    let properties = builder.fcpl().userblock(userblock).finish().unwrap();
-    libhdf5::sync::sync(|| {
-        assert_eq!(
-            // SAFETY: The library lock serializes access and `properties` owns the live list.
-            unsafe {
-                libhdf5_sys::h5p::H5Pset_link_phase_change(
-                    properties.id(),
-                    thresholds.0,
-                    thresholds.1,
-                )
-            },
-            0
-        );
-        assert_eq!(
-            // SAFETY: The library lock serializes access and `properties` owns the live list.
-            unsafe {
-                libhdf5_sys::h5p::H5Pset_link_creation_order(
-                    properties.id(),
-                    order.creation_order().into(),
-                )
-            },
-            0
-        );
-    });
-    let access = builder.fapl().finish().unwrap();
-    let filename = CString::new(path.to_str().unwrap()).unwrap();
-    libhdf5::sync::sync(|| {
-        // SAFETY: The lock serializes access, and the filename and property lists remain live.
-        let id = unsafe {
-            libhdf5_sys::h5f::H5Fcreate(
-                filename.as_ptr(),
-                libhdf5_sys::h5f::H5F_ACC_TRUNC,
-                properties.id(),
-                access.id(),
-            )
-        };
-        // SAFETY: The returned handle owns the newly created file ID.
-        unsafe { libhdf5::from_id::<File>(id) }.unwrap()
-    })
+    builder
+        .with_fapl(|properties| {
+            properties.libver_bounds(LibraryVersion::V18, LibraryVersion::latest())
+        })
+        .with_fcpl(|properties| {
+            properties
+                .userblock(userblock)
+                .link_creation_order(order.creation_order())
+        });
+    crate::file::create_with_root_link_phase_change(path, &mut builder, thresholds)
 }
 
 /// Renames a link through libhdf5 using raw name bytes.

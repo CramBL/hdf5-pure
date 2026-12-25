@@ -39,7 +39,6 @@ use test_util::free_space;
 use test_util::range;
 use test_util_hdf5::absence;
 use test_util_hdf5::creation_order::{self, Indexing};
-use test_util_hdf5::group_filter;
 use test_util_hdf5::storage;
 
 use crate::heap_allocations::{self, AllocationClass, Heap};
@@ -1396,12 +1395,11 @@ fn c_written_filtered_link_heaps_are_reclaimed_with_their_group(
 }
 
 fn filtered_link_gcpl() -> GroupCreate {
-    let gcpl = GroupCreate::build()
+    GroupCreate::build()
         .obj_track_times(false)
+        .deflate(6)
         .finish()
-        .unwrap();
-    assert_eq!(group_filter::set_deflate(&gcpl, 6), 0);
-    gcpl
+        .unwrap()
 }
 
 fn filtered_link_names(links: usize) -> Vec<String> {
