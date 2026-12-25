@@ -1,0 +1,16 @@
+---
+source: crates/hdf5-pure-mat/tests/allocation_bounds.rs
+expression: write_report
+---
+Write a sequence of structs of 3 fields to a `.mat` file in memory
+
+structs
+          64  total
+
+allocations
+      10,594  total
+
+bytes
+   1,862,440  total
+     534,296  peak
+      71,000  retained

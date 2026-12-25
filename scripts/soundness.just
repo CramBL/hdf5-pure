@@ -62,6 +62,7 @@ miri-toolchain:
 heap-baseline $INSTA_UPDATE="no":
     cargo nextest run --locked -p hdf5-pure --test allocation_baseline --run-ignored only --no-tests fail --no-fail-fast
     cargo nextest run --locked -p hdf5-pure --test allocation_bounds --run-ignored only --no-tests fail --no-fail-fast
+    cargo nextest run --locked -p hdf5-pure-mat --features fs,serde --test allocation_bounds --run-ignored only --no-tests fail --no-fail-fast
 
 # Record the exact allocation figures as snapshots.
 heap-baseline-record: (heap-baseline "always")

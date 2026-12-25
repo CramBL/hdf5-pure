@@ -1,0 +1,16 @@
+---
+source: crates/hdf5-pure-mat/tests/allocation_bounds.rs
+expression: read_report
+---
+Read a vector of f64 from a `.mat` file in memory
+
+elements
+      16,384  total
+
+allocations
+          77  total
+
+bytes
+     533,961  total
+     399,067  peak
+     131,072  retained

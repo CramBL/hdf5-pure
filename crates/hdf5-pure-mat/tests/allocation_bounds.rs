@@ -350,6 +350,98 @@ fn nested_struct_roundtrip_allocations_are_bounded_by_depth(
     );
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[rstest]
+#[case::f64_vector(
+    "f64_vector",
+    "a vector of f64",
+    "elements",
+    &[(16_384, "total")],
+    values::noisy_sine_f64(16_384),
+)]
+#[case::struct_sequence(
+    "struct_sequence",
+    "a sequence of structs of 3 fields",
+    "structs",
+    &[(64, "total")],
+    (0..64).map(Channel::numbered).collect::<Vec<_>>(),
+)]
+#[ignore = "Measures exact allocation counts in the pinned environment"]
+fn write_and_read_match_their_snapshots<T>(
+    #[case] snapshot_name: &str,
+    #[case] description: &str,
+    #[case] unit: &str,
+    #[case] sizes: &[(u64, &str)],
+    #[case] values: T,
+) where
+    T: DeserializeOwned + PartialEq + Serialize,
+{
+    let region = format!("snapshot_{snapshot_name}");
+    let Roundtrip { write, read } = measure_roundtrip(&region, &Variable { values }, |root| {
+        hdf5_pure_mat::to_bytes(root).unwrap()
+    });
+
+    let write_report = write.snapshot_report(
+        &format!("Write {description} to a `.mat` file in memory"),
+        &[(unit, sizes)],
+    );
+    let read_report = read.snapshot_report(
+        &format!("Read {description} from a `.mat` file in memory"),
+        &[(unit, sizes)],
+    );
+    insta::with_settings!({snapshot_path => "baselines"}, {
+        insta::assert_snapshot!(format!("{snapshot_name}_write"), write_report);
+        insta::assert_snapshot!(format!("{snapshot_name}_read"), read_report);
+    });
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[rstest]
+#[case::nested_vectors(
+    "nested_vectors_read",
+    "a matrix of f64 into nested vectors",
+    "elements",
+    &[(16_384, "total"), (128, "per row")],
+    values::noisy_sine_f64(128 * 128).chunks(128).map(<[f64]>::to_vec).collect::<Vec<_>>(),
+)]
+#[case::complex_vector(
+    "complex_vector_read",
+    "a vector of complex f64",
+    "elements",
+    &[(8_192, "total")],
+    complex_values(8_192 * size_of::<Complex64>()),
+)]
+#[case::complex_matrix(
+    "complex_matrix_read",
+    "a matrix of complex f64",
+    "elements",
+    &[(8_192, "total"), (128, "per row")],
+    Matrix::from_row_major(64, 128, complex_values(64 * 128 * size_of::<Complex64>())),
+)]
+#[ignore = "Measures exact allocation counts in the pinned environment"]
+fn read_matches_its_snapshot<T>(
+    #[case] snapshot_name: &str,
+    #[case] description: &str,
+    #[case] unit: &str,
+    #[case] sizes: &[(u64, &str)],
+    #[case] values: T,
+) where
+    T: DeserializeOwned + PartialEq + Serialize,
+{
+    let region = format!("snapshot_{snapshot_name}");
+    let Roundtrip { read, .. } = measure_roundtrip(&region, &Variable { values }, |root| {
+        hdf5_pure_mat::to_bytes(root).unwrap()
+    });
+
+    let report = read.snapshot_report(
+        &format!("Read {description} from a `.mat` file in memory"),
+        &[(unit, sizes)],
+    );
+    insta::with_settings!({snapshot_path => "baselines"}, {
+        insta::assert_snapshot!(snapshot_name, report);
+    });
+}
+
 #[derive(Clone, Copy, Debug)]
 enum Emitter {
     Default,
