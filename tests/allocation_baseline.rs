@@ -4,9 +4,9 @@
 //! Allocation scaling rules run separately in `tests/allocation_bounds.rs`.
 //!
 //! Exact figures depend on the target, toolchain, and feature set. CI runs this test on Ubuntu
-//! x86_64 with the repository's pinned Rust toolchain. The test requires the exact default feature
-//! set. The feature list in its `cfg` attribute is maintained by hand and must include each added
-//! feature.
+//! `x86_64` with the repository's pinned Rust toolchain. The test requires the exact default
+//! feature set. The feature list in its `cfg` attribute is maintained by hand and must include each
+//! added feature.
 //!
 //! Run `just soundness::heap-baseline` to compare the recorded figures of this and the other
 //! allocation test binaries. Record new figures with:

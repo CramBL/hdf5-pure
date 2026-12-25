@@ -1462,7 +1462,7 @@ fn roundtrip_f64_bit_exact_specials() {
     assert_eq!(back.vals[4].to_bits(), 0);
 }
 
-/// Integer extremes: i64::MIN/MAX, u64::MAX.
+/// Integer extremes: `i64::MIN`, `i64::MAX` and `u64::MAX`.
 #[test]
 fn roundtrip_integer_extremes() {
     #[derive(Serialize, Deserialize, Debug, PartialEq)]

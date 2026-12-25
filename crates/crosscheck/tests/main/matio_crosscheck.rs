@@ -190,7 +190,7 @@ impl MatFile {
         }
     }
 
-    /// Write a prepared MatVar to this file.
+    /// Write a prepared `MatVar` to this file.
     pub(crate) fn write(&self, var: MatVar) {
         let rc = unsafe { ffi::Mat_VarWrite(self.ptr, var.ptr, ffi::MAT_COMPRESSION_NONE) };
         assert_eq!(rc, 0, "Mat_VarWrite failed ({rc})");
@@ -715,7 +715,7 @@ fn full_roundtrip_via_matio() {
 /// Regression: a column-vector matrix written by matio (MATLAB [N,1]) must
 /// round-trip through our Matrix<T> reader as a Matrix of shape (N, 1), not
 /// (1, N). This exercises the reader path that used to silently flatten 2-D
-/// datasets with a unit dimension into Vec1D and lose the orientation.
+/// datasets with a unit dimension into `Vec1D` and lose the orientation.
 #[test]
 fn hdf5_pure_reads_column_vector_matrix_from_matio() {
     let _g = lock::matio_lock();

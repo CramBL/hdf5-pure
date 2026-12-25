@@ -1383,7 +1383,7 @@ fn crosscheck_matlab_refs_subsystem_pattern() {
     assert_eq!(class_val.as_str(), "string");
 }
 
-/// Verify forge VarLenAsciiCharArray GCOL encoding: minimum size, structure, and
+/// Verify forge `VarLenAsciiCharArray` GCOL encoding: minimum size, structure, and
 /// that the C library can read back the exact string values.
 #[test]
 fn crosscheck_varlen_ascii_array_encoding_vs_metno() {
@@ -1481,7 +1481,7 @@ fn crosscheck_varlen_ascii_on_nested_group() {
 }
 
 /// Comprehensive userblock address test: exercises every address type
-/// (contiguous data, group links, path references, VarLenAsciiCharArray GCOL)
+/// (contiguous data, group links, path references, `VarLenAsciiCharArray` GCOL)
 /// with a 512-byte userblock. A single off-by-userblock address would
 /// cause the C library to fail.
 #[test]
@@ -1612,7 +1612,7 @@ fn crosscheck_group_only_no_datasets() {
     assert_eq!(acv.as_str(), "double");
 }
 
-/// Verify AsciiString is written as fixed-length (not variable-length) and
+/// Verify `AsciiString` is written as fixed-length (not variable-length) and
 /// works for long class names like "canonical empty" (15 chars).
 #[test]
 fn crosscheck_long_ascii_class_attr() {
@@ -1643,8 +1643,8 @@ fn crosscheck_long_ascii_class_attr() {
     assert_eq!(val.as_str(), "canonical empty");
 }
 
-/// Full MATLAB struct pattern: group with MATLAB_class, MATLAB_fields,
-/// and child datasets with their own MATLAB_class attributes.
+/// Full MATLAB struct pattern: group with `MATLAB_class`, `MATLAB_fields`,
+/// and child datasets with their own `MATLAB_class` attributes.
 #[test]
 fn crosscheck_matlab_struct_pattern() {
     let dir = tempfile::tempdir().unwrap();

@@ -1,6 +1,6 @@
 //! Checks persisted ownership across completed file writes and resizes.
 //!
-//! Fixtures for exact hole coverage use persistent FSM_AGGR or PAGE storage with threshold one, a
+//! Fixtures for exact hole coverage use persistent `FSM_AGGR` or PAGE storage with threshold one, a
 //! zero base address, and eight-byte addresses and lengths. Tests derive complete live allocations
 //! from parsed standard metadata and inspect stored EA pointers before final dataspace growth.
 //! Native crosschecks compare normalized free ranges and chunk records with libhdf5.
@@ -1131,7 +1131,7 @@ enum Control {
 
 /// Writes a fixture with an interior free hole and live contiguous storage above it.
 ///
-/// Selects PAGE when `paged` is `true`, and FSM_AGGR otherwise. Creates an empty dataset with an
+/// Selects PAGE when `paged` is `true`, and `FSM_AGGR` otherwise. Creates an empty dataset with an
 /// unallocated index when `deferred` is `true`, and enables Fletcher32 when `filtered` is `true`.
 pub(super) fn pure_fixture(path: &Path, paged: bool, deferred: bool, filtered: bool) -> Coverage {
     pure_fixture_with(path, paged, deferred, |target| {

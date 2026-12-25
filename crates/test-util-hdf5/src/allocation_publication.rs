@@ -68,10 +68,10 @@ impl Observation {
 
 /// Writes a persistent fixture with an interior free hole and returns its address and byte length.
 ///
-/// Selects PAGE when `paged` is `true`, and FSM_AGGR otherwise, with a free-section threshold of one.
-/// The unlimited dataset named `d` has 1024-element chunks and a little-endian [`i32`] datatype.
-/// It is empty when `deferred` is `true`, and contains one complete chunk of consecutive integers
-/// from zero otherwise. Enables Fletcher32 when `filtered` is `true`.
+/// Selects PAGE when `paged` is `true`, and `FSM_AGGR` otherwise, with a free-section threshold of
+/// one. The unlimited dataset named `d` has 1024-element chunks and a little-endian [`i32`]
+/// datatype. It is empty when `deferred` is `true`, and contains one complete chunk of consecutive
+/// integers from zero otherwise. Enables Fletcher32 when `filtered` is `true`.
 ///
 /// Deletes the contiguous dataset named `scratch` to create the hole. Live contiguous storage
 /// for `ceiling` remains above the hole. Closes the file before returning.

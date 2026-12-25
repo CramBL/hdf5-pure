@@ -534,7 +534,7 @@ pub struct WriteEngine {
     /// Classic aggregate windows for staged edits and nonpersistent immediate appends under
     /// [`FileSpaceStrategy::Aggr`] or [`FileSpaceStrategy::FsmAggr`].
     ///
-    /// An ordinary read-write session without a recorded strategy uses FSM_AGGR with persistence
+    /// An ordinary read-write session without a recorded strategy uses `FSM_AGGR` with persistence
     /// disabled.
     aggregation: Option<AggregateSpace>,
     /// Allocator rollback and persisted-manager authority for immediate allocation batches.

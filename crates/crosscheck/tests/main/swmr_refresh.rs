@@ -12,7 +12,7 @@ use hdf5_pure::{Error, File, FileAccessProperties, MetadataCacheConfig};
 use test_util_hdf5::dataset::Unlimited;
 
 /// Reopen `path` read-write and grow the dataset to `new_total` rows valued
-/// 0..new_total.
+/// `0..new_total`.
 fn c_extend(path: &std::path::Path, new_total: usize) {
     let file = libhdf5::File::open_rw(path).unwrap();
     let ds = file.dataset("d").unwrap();
