@@ -62,6 +62,53 @@ impl ScalarNum {
             Self::U64(x) => T::try_from(x).ok(),
         }
     }
+
+    /// Returns the number in the numeric type of `class` if that type holds its exact value.
+    fn to_class(&self, class: MatClass) -> Option<Self> {
+        match class {
+            MatClass::Double => self.to_exact_f64().map(Self::F64),
+            MatClass::Single => self.to_exact_f32().map(Self::F32),
+            MatClass::Int8 => self.to_integer().map(Self::I8),
+            MatClass::Int16 => self.to_integer().map(Self::I16),
+            MatClass::Int32 => self.to_integer().map(Self::I32),
+            MatClass::Int64 => self.to_integer().map(Self::I64),
+            MatClass::UInt8 => self.to_integer().map(Self::U8),
+            MatClass::UInt16 => self.to_integer().map(Self::U16),
+            MatClass::UInt32 => self.to_integer().map(Self::U32),
+            MatClass::UInt64 => self.to_integer().map(Self::U64),
+            MatClass::Cell | MatClass::Char | MatClass::Logical | MatClass::Struct => None,
+        }
+    }
+
+    fn to_exact_f64(&self) -> Option<f64> {
+        match *self {
+            Self::F32(x) => Some(f64::from(x)),
+            Self::F64(x) => Some(x),
+            Self::Bool(_)
+            | Self::I8(_)
+            | Self::I16(_)
+            | Self::I32(_)
+            | Self::I64(_)
+            | Self::U8(_)
+            | Self::U16(_)
+            | Self::U32(_)
+            | Self::U64(_) => {
+                let integer = self.to_integer::<i128>()?;
+                let nearest = integer as f64;
+                (i128::from_whole_f64(nearest) == Some(integer)).then_some(nearest)
+            }
+        }
+    }
+
+    fn to_exact_f32(&self) -> Option<f32> {
+        let x = self.to_exact_f64()?;
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "the comparison below excludes every number that the cast changes"
+        )]
+        let nearest = x as f32;
+        (f64::from(nearest) == x || x.is_nan()).then_some(nearest)
+    }
 }
 
 impl fmt::Display for ScalarNum {
@@ -306,6 +353,16 @@ impl NumVec {
             Self::U32(v) => v.get(index).copied().map(ScalarNum::U32),
             Self::U64(v) => v.get(index).copied().map(ScalarNum::U64),
         }
+    }
+
+    /// Returns `None` for an empty vector, or if `class` cannot hold one of the elements.
+    pub(crate) fn to_class(&self, class: MatClass) -> Option<Self> {
+        let first = self.get(0)?.to_class(class)?;
+        let mut converted = Self::with_capacity_for_tag(first.tag(), self.len());
+        for index in 0..self.len() {
+            converted.push(self.get(index)?.to_class(class)?).ok()?;
+        }
+        Some(converted)
     }
 
     pub(crate) fn transposed(self, rows: usize, cols: usize) -> Self {

@@ -490,7 +490,7 @@ fn read_dataset(
             if is_complex_datatype(&datatype) {
                 read_complex(ds, &shape, class, &datatype)
             } else {
-                read_numeric(ds, &shape, class)
+                read_real(ds, &shape, class, &datatype)
             }
         }
         MatClass::Struct => Err(MatError::Custom(String::from(
@@ -656,19 +656,8 @@ fn empty_value_for_class(class: MatClass) -> MatValue {
 }
 
 fn class_from_datatype(datatype: &Datatype) -> MatClass {
-    if let Some(kind) = datatype.numeric_kind() {
-        return match kind {
-            NumericKind::F32 => MatClass::Single,
-            NumericKind::F64 => MatClass::Double,
-            NumericKind::I8 => MatClass::Int8,
-            NumericKind::I16 => MatClass::Int16,
-            NumericKind::I32 => MatClass::Int32,
-            NumericKind::I64 => MatClass::Int64,
-            NumericKind::U8 => MatClass::UInt8,
-            NumericKind::U16 => MatClass::UInt16,
-            NumericKind::U32 => MatClass::UInt32,
-            NumericKind::U64 => MatClass::UInt64,
-        };
+    if let Some(class) = class_of_stored_numbers(datatype) {
+        return class;
     }
     if matches!(
         datatype,
@@ -678,6 +667,35 @@ fn class_from_datatype(datatype: &Datatype) -> MatClass {
     } else {
         MatClass::Double
     }
+}
+
+/// Returns the class for the numbers of `datatype`, the widest one for a non-standard layout.
+fn class_of_stored_numbers(datatype: &Datatype) -> Option<MatClass> {
+    let Some(kind) = datatype.numeric_kind() else {
+        #[expect(
+            clippy::wildcard_enum_match_arm,
+            reason = "only integers, floating-point numbers and enumerations are read as numbers"
+        )]
+        return match datatype {
+            Datatype::Enumeration(enumeration) => class_of_stored_numbers(enumeration.base_type()),
+            Datatype::FixedPoint(integer) if integer.layout().signed() => Some(MatClass::Int64),
+            Datatype::FixedPoint(_) => Some(MatClass::UInt64),
+            Datatype::FloatingPoint(_) => Some(MatClass::Double),
+            _ => None,
+        };
+    };
+    Some(match kind {
+        NumericKind::F32 => MatClass::Single,
+        NumericKind::F64 => MatClass::Double,
+        NumericKind::I8 => MatClass::Int8,
+        NumericKind::I16 => MatClass::Int16,
+        NumericKind::I32 => MatClass::Int32,
+        NumericKind::I64 => MatClass::Int64,
+        NumericKind::U8 => MatClass::UInt8,
+        NumericKind::U16 => MatClass::UInt16,
+        NumericKind::U32 => MatClass::UInt32,
+        NumericKind::U64 => MatClass::UInt64,
+    })
 }
 
 fn is_complex_datatype(datatype: &Datatype) -> bool {
@@ -744,6 +762,22 @@ fn validate_complex_datatype(datatype: &Datatype, tag: ComplexTag) -> Result<(),
         }
     }
     Ok(())
+}
+
+/// Reads real numbers in the type of `class` if it holds each one exactly, else as stored.
+fn read_real(
+    ds: &Dataset,
+    shape: &[u64],
+    class: MatClass,
+    datatype: &Datatype,
+) -> Result<MatValue, MatError> {
+    let stored_class = class_of_stored_numbers(datatype).unwrap_or(class);
+    if stored_class == class {
+        return read_numeric(ds, shape, class);
+    }
+    let stored = read_all_elements(ds, stored_class)?;
+    let numbers = stored.to_class(class).unwrap_or(stored);
+    numeric_value_from_flat(numbers, shape)
 }
 
 fn read_numeric(ds: &Dataset, shape: &[u64], class: MatClass) -> Result<MatValue, MatError> {

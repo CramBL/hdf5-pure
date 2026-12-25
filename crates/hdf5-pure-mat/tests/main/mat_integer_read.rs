@@ -3,7 +3,9 @@ use std::fmt::{self, Debug};
 use std::marker::PhantomData;
 use std::num::NonZeroU8;
 
-use hdf5_pure_mat::{Complex64, ComplexI16, MatBuilder, MatError, Matrix, Options};
+use hdf5_pure_core::{AttrValue, Datatype, DatatypeByteOrder, EnumerationType, FixedPointType};
+use hdf5_pure_engine::{FileBuilder, H5Element};
+use hdf5_pure_mat::{Complex32, Complex64, ComplexI16, MatBuilder, MatError, Matrix, Options};
 use rstest::rstest;
 use serde::de::value::MapAccessDeserializer;
 use serde::de::{DeserializeOwned, Deserializer, MapAccess, Visitor};
@@ -26,6 +28,29 @@ struct Sample<T> {
 struct Flattened<T> {
     #[serde(flatten)]
     sample: Sample<T>,
+}
+
+#[derive(Debug, PartialEq)]
+struct Bytes(Vec<u8>);
+
+impl<'de> Deserialize<'de> for Bytes {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct BytesVisitor;
+
+        impl Visitor<'_> for BytesVisitor {
+            type Value = Bytes;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("bytes")
+            }
+
+            fn visit_byte_buf<E>(self, bytes: Vec<u8>) -> Result<Bytes, E> {
+                Ok(Bytes(bytes))
+            }
+        }
+
+        deserializer.deserialize_byte_buf(BytesVisitor)
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -447,6 +472,162 @@ fn integer_type_rejects_a_complex_part_it_cannot_hold(
     assert_custom_error(read_error(&serialize_variable(stored)), expected);
 }
 
+#[rstest]
+#[case::integers_in_a_narrower_class("int8", &[1_i32, 300], vec![1_i32, 300])]
+#[case::integers_in_a_double_class("double", &[i64::MAX, 1], vec![i64::MAX, 1])]
+#[case::one_integer("int8", &[300_i32], 300_i32)]
+#[case::doubles_in_an_integer_class("int32", &[1.5_f64, 2.0], vec![1.5_f64, 2.0])]
+#[case::doubles_in_a_single_class("single", &[0.1_f64, 2.0], vec![0.1_f64, 2.0])]
+#[case::integers_in_a_single_class("single", &[16_777_217_i32, 1], vec![16_777_217_i32, 1])]
+fn dataset_with_a_number_inexact_in_its_class_reads_as_stored<S, T>(
+    #[case] class: &str,
+    #[case] stored: &[S],
+    #[case] expected: T,
+) where
+    S: H5Element,
+    T: Debug + DeserializeOwned + PartialEq,
+{
+    assert_eq!(
+        read::<T>(&serialize_labeled_dataset(class, stored)).unwrap(),
+        expected
+    );
+}
+
+#[rstest]
+#[case::integers_of_24_bits(
+    "int8",
+    FixedPointType::new(4, DatatypeByteOrder::LittleEndian, true, 0, 24).unwrap(),
+    [(-2_i32).to_le_bytes(), 300_i32.to_le_bytes()].concat(),
+    vec![-2_i64, 300]
+)]
+#[case::enumeration(
+    "int8",
+    EnumerationType::new(FixedPointType::i32(), Vec::new()).unwrap(),
+    [1_i32.to_le_bytes(), 300_i32.to_le_bytes()].concat(),
+    vec![1_i64, 300]
+)]
+#[case::integers_of_60_bits(
+    "double",
+    FixedPointType::new(8, DatatypeByteOrder::LittleEndian, true, 0, 60).unwrap(),
+    [1_i64.to_le_bytes(), 9_007_199_254_740_993_i64.to_le_bytes()].concat(),
+    vec![1_i64, 9_007_199_254_740_993]
+)]
+fn partial_precision_integer_or_enumeration_reads_as_stored(
+    #[case] class: &str,
+    #[case] datatype: impl Into<Datatype>,
+    #[case] stored: Vec<u8>,
+    #[case] expected: Vec<i64>,
+) {
+    let datatype = datatype.into();
+    let mut labeled = FileBuilder::new();
+    labeled
+        .create_dataset("values")
+        .with_raw_data(datatype.clone(), stored.clone(), 2)
+        .set_attr("MATLAB_class", AttrValue::AsciiString(String::from(class)));
+    let mut unlabeled = FileBuilder::new();
+    unlabeled
+        .create_dataset("values")
+        .with_raw_data(datatype, stored, 2);
+    assert_eq!(
+        read::<Vec<i64>>(&labeled.finish().unwrap()).unwrap(),
+        expected
+    );
+    assert_eq!(
+        read::<Vec<i64>>(&unlabeled.finish().unwrap()).unwrap(),
+        expected
+    );
+}
+
+#[rstest]
+#[case::integers("double", &[1_i32, -2], Complex64::new(1.0, 0.0), Complex64::new(-2.0, 0.0))]
+#[case::singles("double", &[0.5_f32, 2.0], Complex64::new(0.5, 0.0), Complex64::new(2.0, 0.0))]
+#[case::doubles("single", &[0.5_f64, 2.0], Complex32::new(0.5, 0.0), Complex32::new(2.0, 0.0))]
+#[case::integers_in_an_integer_class(
+    "int16",
+    &[1_i64, -2],
+    ComplexI16::new(1, 0),
+    ComplexI16::new(-2, 0)
+)]
+fn complex_type_reads_real_numbers_that_fit_into_the_class<S, T>(
+    #[case] class: &str,
+    #[case] stored: &[S],
+    #[case] first: T,
+    #[case] second: T,
+) where
+    S: H5Element,
+    T: Debug + DeserializeOwned + PartialEq,
+{
+    assert_eq!(
+        read::<Vec<T>>(&serialize_labeled_dataset(class, stored)).unwrap(),
+        [first, second]
+    );
+}
+
+#[test]
+fn complex_type_reads_nan_from_doubles_in_a_single_class() {
+    let numbers =
+        read::<Vec<Complex32>>(&serialize_labeled_dataset("single", &[0.5_f64, f64::NAN])).unwrap();
+    let [first, second] = numbers.as_slice() else {
+        panic!("expected two numbers, got {numbers:?}");
+    };
+    assert_eq!(*first, Complex32::new(0.5, 0.0));
+    assert!(second.re.is_nan(), "{second:?}");
+}
+
+#[test]
+fn complex_type_rejects_a_real_number_that_does_not_fit_into_the_class() {
+    assert_custom_error(
+        read_error::<Vec<Complex64>>(&serialize_labeled_dataset("double", &[1_i64, i64::MAX])),
+        "expected a complex double value, got scalar",
+    );
+}
+
+#[test]
+fn bool_reads_integers_that_fit_into_uint8() {
+    assert_eq!(
+        read::<Vec<bool>>(&serialize_labeled_dataset("uint8", &[0_i32, 1, 255])).unwrap(),
+        [false, true, true]
+    );
+}
+
+#[test]
+fn bool_rejects_an_integer_that_does_not_fit_into_uint8() {
+    assert_custom_error(
+        read_error::<Vec<bool>>(&serialize_labeled_dataset("uint8", &[0_i32, 300])),
+        "expected bool, got scalar",
+    );
+}
+
+#[test]
+fn byte_buffer_reads_integers_that_fit_into_uint8() {
+    assert_eq!(
+        read::<Bytes>(&serialize_labeled_dataset("uint8", &[1_i32, 255])).unwrap(),
+        Bytes(vec![1, 255])
+    );
+}
+
+#[test]
+fn byte_buffer_rejects_an_integer_that_does_not_fit_into_uint8() {
+    assert_custom_error(
+        read_error::<Bytes>(&serialize_labeled_dataset("uint8", &[1_i32, 300])),
+        "expected bytes, got 1-D vector",
+    );
+}
+
+#[rstest]
+#[case::integer("int8", &[1_i32, 300], "invalid value: 300, expected i8")]
+#[case::fraction("int8", &[1.0_f64, 1.5], "invalid value: 1.5, expected i8")]
+fn integer_type_rejects_a_number_that_only_fits_after_conversion_to_the_class(
+    #[case] class: &str,
+    #[case] stored: &[impl H5Element],
+    #[case] expected: &str,
+) {
+    assert_custom_error(
+        read_error::<Vec<i8>>(&serialize_labeled_dataset(class, stored)),
+        expected,
+    );
+}
+
 #[test]
 fn flattened_field_reads_a_stored_integer() {
     assert_eq!(
@@ -539,6 +720,15 @@ fn doubles_in_a_matlab_file_read_as_integers() {
 
 fn serialize_variable(values: impl Serialize) -> Vec<u8> {
     hdf5_pure_mat::to_bytes(&Variable { values }).unwrap()
+}
+
+fn serialize_labeled_dataset(class: &str, values: &[impl H5Element]) -> Vec<u8> {
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("values")
+        .with_data(values)
+        .set_attr("MATLAB_class", AttrValue::AsciiString(String::from(class)));
+    builder.finish().unwrap()
 }
 
 fn serialize_cell_of_scalars(double: f64, integer: i32) -> Vec<u8> {
