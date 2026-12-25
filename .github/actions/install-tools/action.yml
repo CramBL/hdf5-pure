@@ -20,11 +20,11 @@ runs:
           cargo-llvm-cov@0.9.4
           cargo-msrv@0.19.6
           # Keep in sync with `nextest-version` in `.config/nextest.toml`.
-          cargo-nextest@0.9.152
-          cargo-semver-checks@0.50.0
+          cargo-nextest@0.9.154
+          cargo-semver-checks@0.52.0
           cargo-shear@1.14.1
           cross@0.2.5
-          just@1.59.0
+          just@1.60.0
           lychee@0.24.2
           typos@1.53.0
           zizmor@1.33.1
