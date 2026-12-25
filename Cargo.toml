@@ -71,11 +71,11 @@ test-util-macros = { path = "crates/test-util-macros" }
 benchmark-util = { path = "crates/benchmark-util" }
 byteorder = { version = "1", default-features = false }
 criterion = { version = "0.8", default-features = false }
-libhdf5 = { package = "hdf5-metno", git = "https://github.com/CramBL/hdf5-rust", rev = "87bbee754bbc4b04d07c842bdc2e7f0528bba3b9", features = [
+libhdf5 = { package = "hdf5-metno", git = "https://github.com/CramBL/hdf5-rust", rev = "333564911b3a08fe03675a6a9ef4c3d668ca1ce9", features = [
     "zlib",
 ] }
 # The raw libhdf5 bindings `hdf5-metno` builds on, at the same revision.
-libhdf5-sys = { package = "hdf5-metno-sys", git = "https://github.com/CramBL/hdf5-rust", rev = "87bbee754bbc4b04d07c842bdc2e7f0528bba3b9" }
+libhdf5-sys = { package = "hdf5-metno-sys", git = "https://github.com/CramBL/hdf5-rust", rev = "333564911b3a08fe03675a6a9ef4c3d668ca1ce9" }
 heapscope = "0.3.0"
 insta = { version = "1.49", default-features = false }
 mimalloc = "0.1"
