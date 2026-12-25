@@ -370,7 +370,9 @@ mod tests {
 
     macro_rules! assert_appends {
         ($target:ty, $raw:expr, $datatype:expr, $first:expr) => {{
-            let mut values = vec![7 as $target];
+            let [kept, first, second] =
+                [7_u8, $first, 3].map(|value| <$target>::try_from(value).unwrap());
+            let mut values = vec![kept];
             let decoder = NumericDecoder::<$target>::parse($datatype).unwrap();
             decoder.append($raw, &mut values).unwrap();
             let width = NumericDecodePlan::try_from($datatype)
@@ -378,19 +380,16 @@ mod tests {
                 .element_size();
             assert_eq!(
                 decoder.scalar(&$raw[..width]).unwrap().decode().unwrap(),
-                $first as $target,
+                first,
             );
-            assert_eq!(
-                values,
-                vec![7 as $target, $first as $target, 3 as $target],
-                stringify!($target)
-            );
+            assert_eq!(values, vec![kept, first, second], stringify!($target));
         }};
     }
 
     macro_rules! assert_rejects {
         ($target:ty, $raw:expr, $datatype:expr, $error:expr) => {{
-            let mut values = vec![7 as $target];
+            let kept = <$target>::try_from(7_u8).unwrap();
+            let mut values = vec![kept];
             let result = NumericDecoder::<$target>::parse($datatype)
                 .and_then(|decoder| decoder.append($raw, &mut values));
             assert_eq!(
@@ -400,7 +399,7 @@ mod tests {
                 stringify!($target),
                 $datatype
             );
-            assert_eq!(values, vec![7 as $target], stringify!($target));
+            assert_eq!(values, vec![kept], stringify!($target));
         }};
     }
 

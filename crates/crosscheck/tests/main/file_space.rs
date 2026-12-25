@@ -2188,7 +2188,7 @@ fn c_library_accepts_reclaimed_v2_btree_chunk_storage_and_allocates_afterward() 
         vec![1, 2, 3, 4]
     );
     assert!(
-        c.free_space() as u64 >= raw_bytes + filtered_bytes,
+        c.free_space() >= raw_bytes + filtered_bytes,
         "the C library must accept the persisted managers containing the reclaimed chunks"
     );
     drop(c);

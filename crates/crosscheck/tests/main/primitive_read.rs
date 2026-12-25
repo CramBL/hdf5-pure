@@ -22,7 +22,9 @@ macro_rules! exact_reads {
             let directory = tempfile::tempdir().unwrap();
             let path = directory.path().join("primitives.h5");
             region::write_numeric::<$ty>(&path, layout, &[4, 5]);
-            let expected: Vec<$ty> = (0u8..20).map(|value| value as $ty).collect();
+            let expected: Vec<$ty> = (0u8..20)
+                .map(|value| <$ty>::try_from(value).unwrap())
+                .collect();
             let bytes = |values: &[$ty]| {
                 values
                     .iter()
@@ -76,7 +78,9 @@ macro_rules! windowed_reads {
         ) {
             let directory = tempfile::tempdir().unwrap();
             let path = directory.path().join("windows.h5");
-            let values: Vec<$ty> = (0..8_195 * 33).map(|value| (value % 113) as $ty).collect();
+            let values: Vec<$ty> = (0..8_195 * 33)
+                .map(|value| <$ty>::try_from(value % 113).unwrap())
+                .collect();
             {
                 let reference = file::libhdf5_create_v18(&path);
                 let builder = reference.new_dataset::<$ty>();

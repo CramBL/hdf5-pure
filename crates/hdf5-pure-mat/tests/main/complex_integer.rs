@@ -624,7 +624,7 @@ macro_rules! arm_shapes_for {
                 // Small non-negative values, so one table serves the signed and
                 // unsigned classes alike; ranges are pinned separately by
                 // `extreme_component_values_survive`.
-                let e = |re: i64, im: i64| $ty::new(re as _, im as _);
+                let e = |re: i64, im: i64| $ty::new(re.try_into().unwrap(), im.try_into().unwrap());
                 let v = Arms {
                     scalar: e(7, 9),
                     vector: vec![e(1, 2), e(3, 4), e(5, 6)],
