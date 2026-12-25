@@ -15,8 +15,12 @@
 use hdf5_pure::DeflateLevel;
 use hdf5_pure::{AttrValue, Error, File, FileBuilder, FormatError};
 
-fn main() {
-    let dir = tempfile::tempdir().expect("temp dir");
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "the example checks its own output"
+)]
+fn main() -> Result<(), Error> {
+    let dir = tempfile::tempdir()?;
     let path = dir.path().join("data.h5");
 
     // ---- Start from an existing file ------------------------------------
@@ -27,8 +31,8 @@ fn main() {
     let mut sensors = builder.create_group("sensors");
     sensors.create_dataset("pressure").with_data(&[101.3_f32]);
     builder.add_group(sensors.finish());
-    builder.write(&path).expect("write initial file");
-    let original_len = std::fs::metadata(&path).unwrap().len();
+    builder.write(&path)?;
+    let original_len = std::fs::metadata(&path)?.len();
 
     // ---- A second, separate file to copy an object out of ---------------
     let lib_path = dir.path().join("library.h5");
@@ -36,74 +40,47 @@ fn main() {
     lib_builder
         .create_dataset("calibration")
         .with_data(&[0.99, 1.00, 1.01]);
-    lib_builder.write(&lib_path).expect("write library file");
-    let library = File::open(&lib_path).expect("open library for reading");
+    lib_builder.write(&lib_path)?;
+    let library = File::open(&lib_path)?;
 
     // ---- Edit it in place -----------------------------------------------
-    let session = File::open_rw(&path).expect("open for editing");
-    session
-        .root()
-        .create_group_with("run2", |g| {
-            g.set_attr("kind", AttrValue::AsciiString("trial".into()));
-        })
-        .unwrap();
-    session
-        .root()
-        .create_dataset("run2/signal", |b| {
-            b.with_data(&[1.0, 2.0, 3.0]);
-        })
-        .unwrap();
+    let session = File::open_rw(&path)?;
+    session.root().create_group_with("run2", |g| {
+        g.set_attr("kind", AttrValue::AsciiString("trial".into()));
+    })?;
+    session.root().create_dataset("run2/signal", |b| {
+        b.with_data(&[1.0, 2.0, 3.0]);
+    })?;
     // A chunked, shuffled, deflate-compressed dataset can be added in place too;
     // its chunk data and index are appended just like a contiguous blob.
     let waveform: Vec<f64> = (0..4096).map(|i| (f64::from(i) * 0.01).sin()).collect();
-    session
-        .root()
-        .create_dataset("run2/waveform", |b| {
-            b.with_data(&waveform)
-                .with_chunks(&[512])
-                .with_shuffle()
-                .with_deflate(DeflateLevel::Six);
-        })
-        .unwrap();
+    session.root().create_dataset("run2/waveform", |b| {
+        b.with_data(&waveform)
+            .with_chunks(&[512])
+            .with_shuffle()
+            .with_deflate(DeflateLevel::Six);
+    })?;
     // Overwrite an existing dataset's values in place (H5Dwrite). Same datatype
     // and shape (3 f64), so the new bytes go straight into the existing block.
-    session
-        .dataset("temperature")
-        .unwrap()
-        .write_staged(|b| {
-            b.with_data(&[24.0, 24.4, 23.9]);
-        })
-        .unwrap();
-    session.copy("temperature", "temperature_backup").unwrap(); // H5Ocopy (same file)
+    session.dataset("temperature")?.write_staged(|b| {
+        b.with_data(&[24.0, 24.4, 23.9]);
+    })?;
+    session.copy("temperature", "temperature_backup")?; // H5Ocopy (same file)
     // Cross-file H5Ocopy: pull an object out of another open file.
-    session
-        .copy_from(&library, "calibration", "run2/calibration")
-        .expect("copy across files");
-    session.root().delete("sensors/pressure").unwrap(); // H5Ldelete
-    session.commit().expect("commit edits");
+    session.copy_from(&library, "calibration", "run2/calibration")?;
+    session.root().delete("sensors/pressure")?; // H5Ldelete
+    session.commit()?;
     drop(session); // release the editor's exclusive lock before reopening to read
 
     // ---- Verify ---------------------------------------------------------
-    let file = File::open(&path).expect("reopen");
-    let signal = file.dataset("run2/signal").unwrap().read::<f64>().unwrap();
-    let waveform_read = file
-        .dataset("run2/waveform")
-        .unwrap()
-        .read::<f64>()
-        .unwrap();
-    let backup = file
-        .dataset("temperature_backup")
-        .unwrap()
-        .read::<f64>()
-        .unwrap();
-    let run2_attrs = file.group("run2").unwrap().attrs().unwrap();
-    let calibration = file
-        .dataset("run2/calibration")
-        .unwrap()
-        .read::<f64>()
-        .unwrap();
+    let file = File::open(&path)?;
+    let signal = file.dataset("run2/signal")?.read::<f64>()?;
+    let waveform_read = file.dataset("run2/waveform")?.read::<f64>()?;
+    let backup = file.dataset("temperature_backup")?.read::<f64>()?;
+    let run2_attrs = file.group("run2")?.attrs()?;
+    let calibration = file.dataset("run2/calibration")?.read::<f64>()?;
 
-    let temperature = file.dataset("temperature").unwrap().read::<f64>().unwrap();
+    let temperature = file.dataset("temperature")?.read::<f64>()?;
 
     println!("added   run2/signal        = {signal:?}");
     println!("overwr. temperature        = {temperature:?}");
@@ -120,7 +97,7 @@ fn main() {
     );
     println!(
         "\nfile grew from {original_len} to {} bytes",
-        std::fs::metadata(&path).unwrap().len()
+        std::fs::metadata(&path)?.len()
     );
 
     assert_eq!(signal, vec![1.0, 2.0, 3.0]);
@@ -130,10 +107,11 @@ fn main() {
     // overwrite was applied, so it keeps the original values.
     assert_eq!(backup, vec![22.5, 23.1, 21.8]);
     assert_eq!(calibration, vec![0.99, 1.00, 1.01]);
-    let error = file.dataset("sensors/pressure").unwrap_err();
+    let deleted = file.dataset("sensors/pressure");
     assert!(
-        matches!(&error, Error::Format(FormatError::PathNotFound(actual)) if actual == "sensors/pressure"),
-        "{error:?}"
+        matches!(&deleted, Err(Error::Format(FormatError::PathNotFound(path))) if path == "sensors/pressure"),
+        "{deleted:?}"
     );
     println!("in-place edits verified");
+    Ok(())
 }

@@ -24,46 +24,46 @@ use std::path::{Path, PathBuf};
 
 use hdf5_pure_engine::LibVer;
 use hdf5_pure_mat::{
-    Complex32, Complex64, ComplexI16, EmptySequencePolicy, Matrix, OneDimensionalMode, Options,
-    StringClass,
+    Complex32, Complex64, ComplexI16, EmptySequencePolicy, MatError, Matrix, OneDimensionalMode,
+    Options, StringClass,
 };
 use serde::{Deserialize, Serialize};
 
-fn main() {
+fn main() -> Result<(), MatError> {
     let out = PathBuf::from("matlab_fixtures");
-    std::fs::create_dir_all(&out).expect("create output dir");
+    std::fs::create_dir_all(&out)?;
 
-    write_scalars(&out);
-    write_vectors(&out);
-    write_matrix(&out);
-    write_strings(&out);
-    write_nested_struct(&out);
-    write_options(&out);
-    write_complex(&out);
-    write_unit_enum(&out);
-    write_everything(&out);
+    write_scalars(&out)?;
+    write_vectors(&out)?;
+    write_matrix(&out)?;
+    write_strings(&out)?;
+    write_nested_struct(&out)?;
+    write_options(&out)?;
+    write_complex(&out)?;
+    write_unit_enum(&out)?;
+    write_everything(&out)?;
 
     // Edge-case stress fixtures.
-    write_extremes(&out);
-    write_shapes(&out);
-    write_int_matrices(&out);
-    write_unicode(&out);
-    write_complex_edges(&out);
-    write_deep_nested(&out);
-    write_bool_ext(&out);
-    write_empty_variants(&out);
-    write_large_matrix(&out);
+    write_extremes(&out)?;
+    write_shapes(&out)?;
+    write_int_matrices(&out)?;
+    write_unicode(&out)?;
+    write_complex_edges(&out)?;
+    write_deep_nested(&out)?;
+    write_bool_ext(&out)?;
+    write_empty_variants(&out)?;
+    write_large_matrix(&out)?;
 
     // Cell-array fixtures (Vec<Struct>, Vec<Option<T>> with None, nested).
-    write_cells(&out);
+    write_cells(&out)?;
 
     // The shapes 0.35.0 changed, for `check_cell_shapes.m`.
-    write_cell_shapes(&out);
+    write_cell_shapes(&out)?;
 
     // The on-disk format pair, for `check_format.m`.
-    write_format_control(&out);
+    write_format_control(&out)?;
 
-    copy_octave_helpers(&out);
+    copy_octave_helpers(&out)?;
 
     println!();
     println!("All fixtures written to: {}", out.display());
@@ -76,6 +76,7 @@ fn main() {
     println!();
     println!("Or from a shell (GNU Octave):");
     println!("  $ cd matlab_fixtures && octave --no-gui --eval verify");
+    Ok(())
 }
 
 /// The same content in both on-disk formats, for `check_format.m`.
@@ -101,7 +102,11 @@ struct FormatControlInner {
     a: i32,
 }
 
-fn write_format_control(dir: &Path) {
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "the example checks its own output"
+)]
+fn write_format_control(dir: &Path) -> Result<(), MatError> {
     let value = || FormatControl {
         values: vec![1.0, 2.0, 3.0],
         label: "demo".to_owned(),
@@ -112,24 +117,28 @@ fn write_format_control(dir: &Path) {
     };
 
     // The default since 0.34.0: the HDF5 1.8 format.
-    hdf5_pure_mat::to_file(&value(), dir.join("format_v18.mat")).unwrap();
+    hdf5_pure_mat::to_file(&value(), dir.join("format_v18.mat"))?;
 
     // What every release through 0.33.0 wrote.
     let opts = Options::new().with_libver(LibVer::V110);
-    hdf5_pure_mat::to_file_with_options(&value(), dir.join("format_v110.mat"), &opts).unwrap();
+    hdf5_pure_mat::to_file_with_options(&value(), dir.join("format_v110.mat"), &opts)?;
 
     // Read the superblock version straight out of the bytes, so the two files
     // are known to differ before anyone carries them to a MATLAB machine.
     for (name, expected) in [("format_v18.mat", 2u8), ("format_v110.mat", 3)] {
-        let bytes = std::fs::read(dir.join(name)).unwrap();
-        let sig = bytes
+        let bytes = std::fs::read(dir.join(name))?;
+        let got = bytes
             .windows(8)
             .position(|w| w == b"\x89HDF\r\n\x1a\n")
-            .expect("HDF5 signature");
-        let got = bytes[sig + 8];
-        assert_eq!(got, expected, "{name} should carry superblock {expected}");
-        println!("wrote: {name} (superblock {got})");
+            .map(|sig| bytes[sig + 8]);
+        assert_eq!(
+            got,
+            Some(expected),
+            "{name} should carry superblock {expected}"
+        );
+        println!("wrote: {name} (superblock {expected})");
     }
+    Ok(())
 }
 
 /// Copies the MATLAB and Octave scripts from `crates/hdf5-pure-mat/examples/octave/` into `out`.
@@ -146,7 +155,11 @@ fn write_format_control(dir: &Path) {
 /// any `.m` in the source directory the list forgot. CI runs every example,
 /// which makes both a build failure rather than a surprise on someone else's
 /// MATLAB.
-fn copy_octave_helpers(out: &Path) {
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "the example checks its own list of scripts"
+)]
+fn copy_octave_helpers(out: &Path) -> Result<(), MatError> {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/octave");
     let mut copied = std::collections::BTreeSet::new();
     for name in [
@@ -176,8 +189,7 @@ fn copy_octave_helpers(out: &Path) {
 
     // Panics if `crates/hdf5-pure-mat/examples/octave/` contains a `.m` file missing from the
     // list above, so generated fixture directories include every helper.
-    let mut missed: Vec<String> = std::fs::read_dir(&src)
-        .expect("the examples/octave directory")
+    let mut missed: Vec<String> = std::fs::read_dir(&src)?
         .filter_map(Result::ok)
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .filter(|n| n.ends_with(".m") && !copied.contains(n.as_str()))
@@ -190,6 +202,7 @@ fn copy_octave_helpers(out: &Path) {
         src.display(),
         missed.join(", ")
     );
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -206,7 +219,7 @@ struct Scalars {
     b_false: bool,
 }
 
-fn write_scalars(dir: &Path) {
+fn write_scalars(dir: &Path) -> Result<(), MatError> {
     announce(
         "scalars.mat",
         &[
@@ -231,8 +244,9 @@ fn write_scalars(dir: &Path) {
         b_true: true,
         b_false: false,
     };
-    hdf5_pure_mat::to_file(&v, dir.join("scalars.mat")).unwrap();
+    hdf5_pure_mat::to_file(&v, dir.join("scalars.mat"))?;
     println!("wrote: scalars.mat");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -245,7 +259,7 @@ struct Vectors {
     empty: Vec<f64>,
 }
 
-fn write_vectors(dir: &Path) {
+fn write_vectors(dir: &Path) -> Result<(), MatError> {
     announce(
         "vectors.mat",
         &[
@@ -263,8 +277,9 @@ fn write_vectors(dir: &Path) {
         flags: vec![true, false, true, true, false],
         empty: vec![],
     };
-    hdf5_pure_mat::to_file(&v, dir.join("vectors.mat")).unwrap();
+    hdf5_pure_mat::to_file(&v, dir.join("vectors.mat"))?;
     println!("wrote: vectors.mat");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -278,7 +293,7 @@ struct Matrices {
     id: Matrix<f64>,
 }
 
-fn write_matrix(dir: &Path) {
+fn write_matrix(dir: &Path) -> Result<(), MatError> {
     announce(
         "matrix.mat",
         &[
@@ -298,8 +313,9 @@ fn write_matrix(dir: &Path) {
     );
     let id = Matrix::from_row_major(2, 2, vec![1.0, 0.0, 0.0, 1.0]);
     let v = Matrices { a, id };
-    hdf5_pure_mat::to_file(&v, dir.join("matrix.mat")).unwrap();
+    hdf5_pure_mat::to_file(&v, dir.join("matrix.mat"))?;
     println!("wrote: matrix.mat");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -311,7 +327,7 @@ struct Strings {
     empty: String,
 }
 
-fn write_strings(dir: &Path) {
+fn write_strings(dir: &Path) -> Result<(), MatError> {
     announce(
         "strings.mat",
         &[
@@ -328,8 +344,9 @@ fn write_strings(dir: &Path) {
         unicode: "é ù €".into(),
         empty: String::new(),
     };
-    hdf5_pure_mat::to_file(&v, dir.join("strings.mat")).unwrap();
+    hdf5_pure_mat::to_file(&v, dir.join("strings.mat"))?;
     println!("wrote: strings.mat");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -350,7 +367,7 @@ struct Config {
     max_iter: u32,
 }
 
-fn write_nested_struct(dir: &Path) {
+fn write_nested_struct(dir: &Path) -> Result<(), MatError> {
     // Wrap in a struct so the file has one top-level variable named `e`.
     #[derive(Serialize)]
     struct Wrap<'a> {
@@ -383,8 +400,9 @@ fn write_nested_struct(dir: &Path) {
         },
         samples: vec![10.0, 20.0, 30.0, 40.0],
     };
-    hdf5_pure_mat::to_file(&Wrap { e: &v }, dir.join("nested.mat")).unwrap();
+    hdf5_pure_mat::to_file(&Wrap { e: &v }, dir.join("nested.mat"))?;
     println!("wrote: nested.mat");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -396,7 +414,7 @@ struct Optional {
     absent: Option<String>,
 }
 
-fn write_options(dir: &Path) {
+fn write_options(dir: &Path) -> Result<(), MatError> {
     announce(
         "options.mat",
         &[
@@ -417,8 +435,9 @@ fn write_options(dir: &Path) {
         present: Some("yes".into()),
         absent: None,
     };
-    hdf5_pure_mat::to_file(&v, dir.join("options.mat")).unwrap();
+    hdf5_pure_mat::to_file(&v, dir.join("options.mat"))?;
     println!("wrote: options.mat");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -432,7 +451,7 @@ struct ComplexData {
     samples_i16: Vec<ComplexI16>,
 }
 
-fn write_complex(dir: &Path) {
+fn write_complex(dir: &Path) -> Result<(), MatError> {
     announce(
         "complex.mat",
         &[
@@ -459,8 +478,9 @@ fn write_complex(dir: &Path) {
             ComplexI16::new(1234, -4321),
         ],
     };
-    hdf5_pure_mat::to_file(&v, dir.join("complex.mat")).unwrap();
+    hdf5_pure_mat::to_file(&v, dir.join("complex.mat"))?;
     println!("wrote: complex.mat");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -477,7 +497,7 @@ struct UnitEnum {
     phase: Phase,
 }
 
-fn write_unit_enum(dir: &Path) {
+fn write_unit_enum(dir: &Path) -> Result<(), MatError> {
     announce(
         "enum.mat",
         &[
@@ -489,8 +509,9 @@ fn write_unit_enum(dir: &Path) {
     let v = UnitEnum {
         phase: Phase::Running,
     };
-    hdf5_pure_mat::to_file(&v, dir.join("enum.mat")).unwrap();
+    hdf5_pure_mat::to_file(&v, dir.join("enum.mat"))?;
     println!("wrote: enum.mat");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -510,7 +531,7 @@ struct Everything {
     skipped: Option<String>,
 }
 
-fn write_everything(dir: &Path) {
+fn write_everything(dir: &Path) -> Result<(), MatError> {
     announce(
         "experiment.mat",
         &[
@@ -553,8 +574,9 @@ fn write_everything(dir: &Path) {
         note: Some("looks good".into()),
         skipped: None,
     };
-    hdf5_pure_mat::to_file(&v, dir.join("experiment.mat")).unwrap();
+    hdf5_pure_mat::to_file(&v, dir.join("experiment.mat"))?;
     println!("wrote: experiment.mat");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -596,7 +618,7 @@ struct Extremes {
     i64_extremes: Vec<i64>,
 }
 
-fn write_extremes(dir: &Path) {
+fn write_extremes(dir: &Path) -> Result<(), MatError> {
     let v = Extremes {
         nan64: f64::NAN,
         pos_inf: f64::INFINITY,
@@ -616,8 +638,9 @@ fn write_extremes(dir: &Path) {
         nan_vec: vec![1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.0],
         i64_extremes: vec![i64::MIN, -1, 0, 1, i64::MAX],
     };
-    hdf5_pure_mat::to_file(&v, dir.join("extremes.mat")).unwrap();
+    hdf5_pure_mat::to_file(&v, dir.join("extremes.mat"))?;
     println!("wrote: extremes.mat");
+    Ok(())
 }
 
 /// Matrix orientation edges — 1x1, row vector, column vector, non-square,
@@ -632,7 +655,7 @@ struct Shapes {
     m_3x3: Matrix<f64>,
 }
 
-fn write_shapes(dir: &Path) {
+fn write_shapes(dir: &Path) -> Result<(), MatError> {
     let v = Shapes {
         m_1x1: Matrix::from_row_major(1, 1, vec![42.0]),
         m_1x5: Matrix::from_row_major(1, 5, vec![10.0, 20.0, 30.0, 40.0, 50.0]),
@@ -645,8 +668,9 @@ fn write_shapes(dir: &Path) {
             vec![11.0, 12.0, 13.0, 21.0, 22.0, 23.0, 31.0, 32.0, 33.0],
         ),
     };
-    hdf5_pure_mat::to_file(&v, dir.join("shapes.mat")).unwrap();
+    hdf5_pure_mat::to_file(&v, dir.join("shapes.mat"))?;
     println!("wrote: shapes.mat");
+    Ok(())
 }
 
 /// Every integer matrix class plus logical and single.
@@ -664,7 +688,7 @@ struct IntMatrices {
     m_f32: Matrix<f32>,
 }
 
-fn write_int_matrices(dir: &Path) {
+fn write_int_matrices(dir: &Path) -> Result<(), MatError> {
     let v = IntMatrices {
         m_i8: Matrix::from_row_major(2, 2, vec![-128_i8, 127, 0, -1]),
         m_i16: Matrix::from_row_major(2, 2, vec![-32768_i16, 32767, 0, -1]),
@@ -677,8 +701,9 @@ fn write_int_matrices(dir: &Path) {
         m_bool: Matrix::from_row_major(2, 2, vec![true, false, false, true]),
         m_f32: Matrix::from_row_major(2, 2, vec![1.5_f32, 2.5, 3.5, 4.5]),
     };
-    hdf5_pure_mat::to_file(&v, dir.join("int_matrices.mat")).unwrap();
+    hdf5_pure_mat::to_file(&v, dir.join("int_matrices.mat"))?;
     println!("wrote: int_matrices.mat");
+    Ok(())
 }
 
 /// Unicode strings: Latin-1 accents, CJK, emoji surrogate pair, multi-line,
@@ -694,7 +719,7 @@ struct Unicode {
     long_ascii: String,
 }
 
-fn write_unicode(dir: &Path) {
+fn write_unicode(dir: &Path) -> Result<(), MatError> {
     let v = Unicode {
         latin1: "café — naïve — résumé".into(),
         cjk: "日本語テスト".into(),
@@ -704,8 +729,9 @@ fn write_unicode(dir: &Path) {
         one_char: "X".into(),
         long_ascii: "abcdefghij".repeat(500),
     };
-    hdf5_pure_mat::to_file(&v, dir.join("unicode.mat")).unwrap();
+    hdf5_pure_mat::to_file(&v, dir.join("unicode.mat"))?;
     println!("wrote: unicode.mat");
+    Ok(())
 }
 
 /// Complex edge cases: NaN, Inf, pure real/imaginary, f32 complex.
@@ -721,7 +747,7 @@ struct ComplexEdges {
     cmat: Matrix<f64>,
 }
 
-fn write_complex_edges(dir: &Path) {
+fn write_complex_edges(dir: &Path) -> Result<(), MatError> {
     let v = ComplexEdges {
         z_nan: Complex64::new(f64::NAN, 0.0),
         z_inf: Complex64::new(f64::INFINITY, f64::NEG_INFINITY),
@@ -736,8 +762,9 @@ fn write_complex_edges(dir: &Path) {
         ],
         cmat: Matrix::from_row_major(2, 2, vec![1.0, 2.0, 3.0, 4.0]),
     };
-    hdf5_pure_mat::to_file(&v, dir.join("complex_edges.mat")).unwrap();
+    hdf5_pure_mat::to_file(&v, dir.join("complex_edges.mat"))?;
     println!("wrote: complex_edges.mat");
+    Ok(())
 }
 
 /// 4-level deep struct nesting.
@@ -762,7 +789,7 @@ struct Leaf {
     values: Vec<f64>,
 }
 
-fn write_deep_nested(dir: &Path) {
+fn write_deep_nested(dir: &Path) -> Result<(), MatError> {
     #[derive(Serialize)]
     struct Wrap {
         root: Root,
@@ -782,8 +809,9 @@ fn write_deep_nested(dir: &Path) {
             },
         },
     };
-    hdf5_pure_mat::to_file(&v, dir.join("deep_nested.mat")).unwrap();
+    hdf5_pure_mat::to_file(&v, dir.join("deep_nested.mat"))?;
     println!("wrote: deep_nested.mat");
+    Ok(())
 }
 
 /// Extended boolean cases — length-1 vec, 3x3 logical matrix, longer vec.
@@ -794,7 +822,7 @@ struct BoolExt {
     flags: Vec<bool>,
 }
 
-fn write_bool_ext(dir: &Path) {
+fn write_bool_ext(dir: &Path) -> Result<(), MatError> {
     let v = BoolExt {
         single: vec![true],
         mat: Matrix::from_row_major(
@@ -804,8 +832,9 @@ fn write_bool_ext(dir: &Path) {
         ),
         flags: vec![true, true, false, true, false, false, true],
     };
-    hdf5_pure_mat::to_file(&v, dir.join("bool_ext.mat")).unwrap();
+    hdf5_pure_mat::to_file(&v, dir.join("bool_ext.mat"))?;
     println!("wrote: bool_ext.mat");
+    Ok(())
 }
 
 /// Empty containers of every primitive type.
@@ -819,7 +848,7 @@ struct EmptyVariants {
     e_str: String,
 }
 
-fn write_empty_variants(dir: &Path) {
+fn write_empty_variants(dir: &Path) -> Result<(), MatError> {
     let v = EmptyVariants {
         e_f64: vec![],
         e_f32: vec![],
@@ -828,8 +857,9 @@ fn write_empty_variants(dir: &Path) {
         e_bool: vec![],
         e_str: String::new(),
     };
-    hdf5_pure_mat::to_file(&v, dir.join("empty_variants.mat")).unwrap();
+    hdf5_pure_mat::to_file(&v, dir.join("empty_variants.mat"))?;
     println!("wrote: empty_variants.mat");
+    Ok(())
 }
 
 /// Large matrix (100x50) with position-coded values (`value = row*1000 + col`)
@@ -842,7 +872,7 @@ struct LargeMatrix {
     cols: u32,
 }
 
-fn write_large_matrix(dir: &Path) {
+fn write_large_matrix(dir: &Path) -> Result<(), MatError> {
     let rows = 100usize;
     let cols = 50usize;
     let mut data = Vec::with_capacity(rows * cols);
@@ -856,8 +886,9 @@ fn write_large_matrix(dir: &Path) {
         rows: rows as u32,
         cols: cols as u32,
     };
-    hdf5_pure_mat::to_file(&v, dir.join("large_matrix.mat")).unwrap();
+    hdf5_pure_mat::to_file(&v, dir.join("large_matrix.mat"))?;
     println!("wrote: large_matrix.mat");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -883,7 +914,7 @@ struct CellsRoot {
     ragged: Vec<Vec<f64>>,
 }
 
-fn write_cells(dir: &Path) {
+fn write_cells(dir: &Path) -> Result<(), MatError> {
     announce(
         "cells.mat",
         &[
@@ -928,8 +959,9 @@ fn write_cells(dir: &Path) {
         ],
         ragged: vec![vec![1.0, 2.0, 3.0], vec![4.0, 5.0]],
     };
-    hdf5_pure_mat::to_file(&v, dir.join("cells.mat")).unwrap();
+    hdf5_pure_mat::to_file(&v, dir.join("cells.mat"))?;
     println!("wrote: cells.mat");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -962,7 +994,7 @@ struct CellShapes {
     name: String,
 }
 
-fn write_cell_shapes(dir: &Path) {
+fn write_cell_shapes(dir: &Path) -> Result<(), MatError> {
     announce(
         "cell_shapes.mat",
         &[
@@ -987,13 +1019,14 @@ fn write_cell_shapes(dir: &Path) {
     let opts = Options::new()
         .with_empty_sequence_policy(EmptySequencePolicy::Cell)
         .with_string_class(StringClass::String);
-    hdf5_pure_mat::to_file_with_options(&value(), dir.join("cell_shapes.mat"), &opts).unwrap();
+    hdf5_pure_mat::to_file_with_options(&value(), dir.join("cell_shapes.mat"), &opts)?;
     println!("wrote: cell_shapes.mat");
 
     // The same content asking for row vectors. Every 1-D value in it should
     // come back transposed against the file above — cells included, which is
     // what changed.
     let opts = opts.with_one_dimensional_mode(OneDimensionalMode::RowVector);
-    hdf5_pure_mat::to_file_with_options(&value(), dir.join("cell_shapes_rows.mat"), &opts).unwrap();
+    hdf5_pure_mat::to_file_with_options(&value(), dir.join("cell_shapes_rows.mat"), &opts)?;
     println!("wrote: cell_shapes_rows.mat");
+    Ok(())
 }

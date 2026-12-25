@@ -13,9 +13,13 @@
 //! ```
 
 use hdf5_pure::DeflateLevel;
-use hdf5_pure::{File, FileBuilder, ScaleOffset};
+use hdf5_pure::{Error, File, FileBuilder, ScaleOffset};
 
-fn main() {
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "the example checks its own output"
+)]
+fn main() -> Result<(), Error> {
     // A compressible signal: a smooth ramp with mild structure. Real data
     // compresses to varying degrees; this is just enough to be illustrative.
     let n = 10_000usize;
@@ -27,14 +31,14 @@ fn main() {
 
     let uncompressed = build(|b| {
         b.create_dataset("signal").with_data(&signal);
-    });
+    })?;
 
     let deflated = build(|b| {
         b.create_dataset("signal")
             .with_data(&signal)
             .with_chunks(chunk)
             .with_deflate(DeflateLevel::Six);
-    });
+    })?;
 
     // Shuffle reorders bytes so like-significance bytes sit together, which
     // usually helps the following deflate pass.
@@ -44,7 +48,7 @@ fn main() {
             .with_chunks(chunk)
             .with_shuffle()
             .with_deflate(DeflateLevel::Six);
-    });
+    })?;
 
     // LZF trades compression ratio for speed; like deflate it benefits from a
     // preceding shuffle pass.
@@ -54,7 +58,7 @@ fn main() {
             .with_chunks(chunk)
             .with_shuffle()
             .with_lzf();
-    });
+    })?;
 
     // Scale-offset in integer mode is lossless: each chunk's values are stored
     // as offsets from its minimum, packed into the fewest bits the range needs.
@@ -63,7 +67,7 @@ fn main() {
             .with_data(&counts)
             .with_chunks(chunk)
             .with_scale_offset(ScaleOffset::Integer(0)); // 0 = pick bit width per chunk
-    });
+    })?;
 
     println!("dataset storage (whole-file bytes, lower is better):");
     report("f64 uncompressed", uncompressed.len());
@@ -74,28 +78,17 @@ fn main() {
 
     // Reads are identical regardless of filtering, and the lossless paths
     // reproduce the input exactly.
-    let back = File::from_bytes(shuffled)
-        .unwrap()
-        .dataset("signal")
-        .unwrap()
-        .read::<f64>()
-        .unwrap();
+    let back = File::from_bytes(shuffled)?
+        .dataset("signal")?
+        .read::<f64>()?;
     assert_eq!(back, signal);
 
-    let back_lzf = File::from_bytes(lzf)
-        .unwrap()
-        .dataset("signal")
-        .unwrap()
-        .read::<f64>()
-        .unwrap();
+    let back_lzf = File::from_bytes(lzf)?.dataset("signal")?.read::<f64>()?;
     assert_eq!(back_lzf, signal);
 
-    let back_counts = File::from_bytes(scale_offset_int)
-        .unwrap()
-        .dataset("counts")
-        .unwrap()
-        .read::<i32>()
-        .unwrap();
+    let back_counts = File::from_bytes(scale_offset_int)?
+        .dataset("counts")?
+        .read::<i32>()?;
     assert_eq!(back_counts, counts);
 
     // Float D-scale is the lossy mode: values are rounded to N decimal digits
@@ -106,14 +99,9 @@ fn main() {
             .with_chunks(chunk)
             .with_scale_offset(ScaleOffset::FloatDScale(2)) // keep 2 decimal digits
             .with_deflate(DeflateLevel::Six);
-    });
+    })?;
     report("\nf64 D-scale(2)+deflate (lossy)", dscale.len());
-    let lossy = File::from_bytes(dscale)
-        .unwrap()
-        .dataset("signal")
-        .unwrap()
-        .read::<f64>()
-        .unwrap();
+    let lossy = File::from_bytes(dscale)?.dataset("signal")?.read::<f64>()?;
     let max_err = signal
         .iter()
         .zip(&lossy)
@@ -122,13 +110,14 @@ fn main() {
     println!("D-scale(2) max abs error: {max_err:.4} (bounded by the kept digits)");
 
     println!("\nlossless filters verified to reproduce the input exactly");
+    Ok(())
 }
 
 /// Build a file from a configuring closure and return its bytes.
-fn build(configure: impl FnOnce(&mut FileBuilder)) -> Vec<u8> {
+fn build(configure: impl FnOnce(&mut FileBuilder)) -> Result<Vec<u8>, Error> {
     let mut b = FileBuilder::new();
     configure(&mut b);
-    b.finish().unwrap()
+    b.finish()
 }
 
 fn report(label: &str, bytes: usize) {
