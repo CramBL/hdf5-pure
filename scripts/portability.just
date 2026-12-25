@@ -6,6 +6,10 @@ set working-directory := ".."
 
 # The full-public features except `fast-deflate`, whose zlib-ng C build lacks an i686 toolchain.
 FULL_PUBLIC_WITHOUT_ZLIB_NG := "--features deflate,fs,mat,ndarray,num-complex,provenance,serde,zfp"
+# The `no_std` public features on the facade, as cargo arguments for a run over several packages.
+NO_STD_PUBLIC := "--features " + replace_regex(NO_STD_PUBLIC_FEATURES, '[^,]+', 'hdf5-pure/$0')
+# The library-only panic, cast, and unsafe lints denied on both pointer widths by `cast-gate`.
+LIBRARY_LINT_FLAGS := "-D clippy::panic -D clippy::unwrap_in_result -D clippy::cast_possible_truncation -D clippy::cast_possible_wrap -D clippy::cast_sign_loss -D clippy::cast_precision_loss -D unsafe_code -D unfulfilled_lint_expectations"
 # The features the 32-bit and big-endian tests build the portable crates with, in place of their defaults.
 PORTABILITY_FEATURES := "fast-deflate,fs,mat,ndarray,num-complex,provenance,serde,zfp"
 CROSS_VERBOSE := if env("CI_CROSS_CANDIDATE", "false") == "true" { "-vv" } else { "" }
@@ -53,9 +57,11 @@ clippy-32bit:
     cargo clippy --locked {{ PORTABLE }} --target i686-unknown-linux-gnu --lib -- -D warnings
     cargo clippy --locked {{ PORTABLE }} --target i686-unknown-linux-gnu --lib {{ FULL_PUBLIC_WITHOUT_ZLIB_NG }} -- -D warnings
 
-# The truncating casts in the portable crates, denied on i686 where they can fire.
+# The library-only panic, cast, and unsafe lints on host, `no_std`, and i686.
 cast-gate:
-    cargo clippy --locked {{ PORTABLE }} --target i686-unknown-linux-gnu --lib {{ FULL_PUBLIC_WITHOUT_ZLIB_NG }} -- -D clippy::cast_possible_truncation -D clippy::cast_possible_wrap -D unfulfilled_lint_expectations
+    cargo clippy --locked {{ PUBLISHED_FULL }} --lib -- {{ LIBRARY_LINT_FLAGS }}
+    cargo clippy --locked {{ PORTABLE }} --lib --no-default-features {{ NO_STD_PUBLIC }} -- {{ LIBRARY_LINT_FLAGS }}
+    cargo clippy --locked {{ PUBLISHED }} --target i686-unknown-linux-gnu --lib {{ FULL_PUBLIC_WITHOUT_ZLIB_NG }} -- {{ LIBRARY_LINT_FLAGS }}
 
 QEMU_PROFILE := env("QEMU_CARGO_PROFILE", "test-qemu")
 # The cargo profile of the i686 tests, which the x86_64 host executes natively.

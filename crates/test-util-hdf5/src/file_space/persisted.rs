@@ -31,7 +31,8 @@ pub enum ManagerSlot {
 }
 
 impl ManagerSlot {
-    /// Returns the position in [`FileSpaceInfo::manager_addrs`].
+    /// Returns the position in
+    /// [`FileSpaceInfo::manager_addrs`](hdf5_pure_core::FileSpaceInfo::manager_addrs).
     pub const fn index(self) -> usize {
         match self {
             Self::Metadata => 0,

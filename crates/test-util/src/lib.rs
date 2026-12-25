@@ -1,8 +1,6 @@
 //! Helpers shared by the crate's integration tests and by the crosscheck
 //! package, and the path to the committed test data.
 
-#![cfg_attr(test, warn(clippy::tests_outside_test_module))]
-
 extern crate alloc;
 
 use std::path::{Path, PathBuf};

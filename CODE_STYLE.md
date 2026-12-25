@@ -55,7 +55,7 @@ Order attributes so that documentation appears first, and the attributes with th
 ```rust
 /// Doc comment always first
 #[cfg(feature-gates)]
-#[allow(lint-configuration)]
+#[expect(lint-configuration, reason = "...")]
 #[non_exhaustive]
 #[derive(Clone, Debug)]
 pub struct Foo;

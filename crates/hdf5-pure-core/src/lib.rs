@@ -5,16 +5,8 @@
 //! versioning as `hdf5-pure`. Most users depend on `hdf5-pure`, which is the recommended entry
 //! point. The hidden `__private` module is not part of that API.
 
-#![cfg_attr(test, warn(clippy::tests_outside_test_module))]
 #![cfg_attr(not(test), no_std)]
-#![deny(clippy::panic)]
-#![warn(
-    clippy::cast_possible_truncation,
-    clippy::cast_possible_wrap,
-    clippy::cast_sign_loss,
-    clippy::indexing_slicing,
-    clippy::unwrap_in_result
-)]
+#![warn(clippy::indexing_slicing)]
 extern crate alloc;
 
 mod address;

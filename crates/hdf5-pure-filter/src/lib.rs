@@ -7,7 +7,6 @@
 //!
 //! The project supports `hdf5-pure` as its API entry point.
 
-#![cfg_attr(test, warn(clippy::tests_outside_test_module))]
 #![cfg_attr(not(any(test, feature = "std")), no_std)]
 
 extern crate alloc;

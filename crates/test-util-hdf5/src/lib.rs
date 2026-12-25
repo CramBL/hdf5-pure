@@ -1,8 +1,6 @@
 //! Test helpers that read or write a file through `hdf5-pure-engine`, and through the
 //! reference C libraries behind the `libhdf5` and `__matio` features.
 
-#![cfg_attr(test, warn(clippy::tests_outside_test_module))]
-
 extern crate alloc;
 
 pub mod __private;
