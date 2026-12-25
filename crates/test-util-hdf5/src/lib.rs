@@ -152,7 +152,7 @@ pub use test_util_macros::hdf5_1_12_tests;
 /// #[test_util_hdf5::hdf5_bundled_tests]
 /// #[test]
 /// fn bundled_library_has_the_expected_version() {
-///     assert_eq!(libhdf5::library_version(), (2, 2, 0));
+///     assert_eq!(libhdf5::library_version(), (2, 3, 0));
 /// }
 /// ```
 pub use test_util_macros::hdf5_bundled_tests;
