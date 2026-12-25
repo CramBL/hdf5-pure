@@ -1296,17 +1296,18 @@ impl<'a> BitReader<'a> {
 
         // Load a 72-bit window at `byte`. Hot path: payload has ≥ 9 bytes
         // remaining and we can read directly. Tail: zero-pad a stack buffer.
-        let (hi, lo) = if byte + 9 <= self.payload.len() {
-            let hi = u64::from_be_bytes(self.payload[byte..byte + 8].try_into().unwrap());
-            let lo = u64::from(self.payload[byte + 8]);
-            (hi, lo)
+        let (hi, lo) = if let Some([hi @ .., lo]) = self
+            .payload
+            .get(byte..)
+            .and_then(|rest| rest.first_chunk::<9>())
+        {
+            (u64::from_be_bytes(*hi), u64::from(*lo))
         } else {
             let mut window = [0u8; 9];
             let take = self.payload.len().saturating_sub(byte).min(9);
             window[..take].copy_from_slice(&self.payload[byte..byte + take]);
-            let hi = u64::from_be_bytes(window[..8].try_into().unwrap());
-            let lo = u64::from(window[8]);
-            (hi, lo)
+            let [hi @ .., lo] = window;
+            (u64::from_be_bytes(hi), u64::from(lo))
         };
 
         // Align the window so the desired `minbits` bits sit at the top of

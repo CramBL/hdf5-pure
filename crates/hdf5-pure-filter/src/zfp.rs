@@ -390,11 +390,12 @@ impl<'a> BitReader<'a> {
 
     /// Load the next 64-bit word from `data`.
     fn refill(&mut self) {
-        if self.byte_pos + 8 <= self.data.len() {
-            let bytes: [u8; 8] = self.data[self.byte_pos..self.byte_pos + 8]
-                .try_into()
-                .unwrap();
-            self.word = u64::from_le_bytes(bytes);
+        if let Some(bytes) = self
+            .data
+            .get(self.byte_pos..)
+            .and_then(|rest| rest.first_chunk())
+        {
+            self.word = u64::from_le_bytes(*bytes);
             self.byte_pos += 8;
             self.bits = 64;
         } else {

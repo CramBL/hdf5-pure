@@ -324,10 +324,12 @@ impl FilterScratch {
     #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     fn zlib_decoder(&mut self) -> &mut ZlibDecoder {
         match &mut self.decoder {
-            Some(d) => d.reset(),
-            slot => *slot = Some(ZlibDecoder::new()),
+            Some(decoder) => {
+                decoder.reset();
+                decoder
+            }
+            slot => slot.insert(ZlibDecoder::new()),
         }
-        self.decoder.as_mut().expect("built directly above")
     }
 }
 
