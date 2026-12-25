@@ -129,9 +129,8 @@ fn unsupported_object_decode_is_refused_by_name() {
     use hdf5_pure_engine::FileBuilder;
     use hdf5_pure_mat::MatError;
 
-    #[derive(Deserialize, Debug)]
+    #[derive(Deserialize, Debug, PartialEq)]
     struct Root {
-        #[allow(dead_code)]
         f: f64,
     }
 

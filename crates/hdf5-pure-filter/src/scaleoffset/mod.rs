@@ -61,7 +61,6 @@ const FILL_DEFINED: u32 = 1;
 pub(crate) const HEADER_LEN: usize = 21;
 
 /// Selects the byte order of scalar elements passed to the filter.
-#[allow(clippy::exhaustive_enums)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ScaleOffsetByteOrder {
     /// Stores each element's most significant byte first.
@@ -114,7 +113,6 @@ impl ScaleOffsetType {
 ///
 /// This value represents `H5Z_SCALEOFFSET_PARM_FILAVAIL` without borrowing the fill bytes.
 /// [`Defined`](Self::Defined) also applies when the dataset uses the default fill value of zero.
-#[allow(clippy::exhaustive_enums)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FillAvailability {
     /// Records the fill value and encodes matching elements with the reserved fill code.
@@ -124,7 +122,6 @@ pub enum FillAvailability {
 }
 
 /// Supplies fill availability and element bytes for filter parameters.
-#[allow(clippy::exhaustive_enums)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScaleOffsetFill<'a> {
     /// Records one element in dataset byte order, or zero when the value is [`None`].

@@ -388,9 +388,8 @@ fn from_bytes_rejects_strings_without_exactly_one_character(
     #[case] letter: &str,
     #[case] expected: &str,
 ) {
-    #[derive(Debug, Deserialize)]
+    #[derive(Debug, Deserialize, PartialEq)]
     struct Letter {
-        #[allow(dead_code)]
         letter: char,
     }
 
@@ -410,13 +409,12 @@ fn from_bytes_rejects_enum_values_from_invalid_indexes(
     #[case] state: impl Serialize,
     #[case] expected: &str,
 ) {
-    #[derive(Debug, Deserialize)]
+    #[derive(Debug, Deserialize, PartialEq)]
     enum State {
         On,
     }
-    #[derive(Debug, Deserialize)]
+    #[derive(Debug, Deserialize, PartialEq)]
     struct Machine {
-        #[allow(dead_code)]
         state: State,
     }
 

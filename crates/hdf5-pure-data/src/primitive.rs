@@ -440,81 +440,72 @@ impl_hard_from!(u8  => u16, u32, u64, f32, f64);
 impl_hard_from!(u16 => u32, u64, f32, f64);
 impl_hard_from!(u32 => u64, f64);
 
+// Unsigned integer -> wider signed integer.
+impl_hard_from!(u8  => i16, i32, i64);
+impl_hard_from!(u16 => i32, i64);
+impl_hard_from!(u32 => i64);
+
 // Exact floating-point widening.
 impl_hard_from!(f32 => f64);
 
-/// Implements a hard conversion as a native Rust `as` cast.
-///
-/// Each `$src`/`$dst` pair appears here because the HDF5 conversion rule for
-/// that pair is the native `as` cast.
-///
-/// A `TryFrom` implementation would change the behavior of these narrowing
-/// conversions. `TryFrom` rejects out-of-range values, while the HDF5 rule for
-/// these pairs produces the value the native `as` cast yields.
-///
-/// # Warning
-///
-/// Adding a `$src`/`$dst` pair requires confirming that the HDF5 conversion
-/// rule for that pair is the native `as` cast. The `as` cast truncates, wraps,
-/// or changes sign for values outside `$dst`'s range, so a pair whose HDF5 rule
-/// is a fallible conversion or a library algorithm must not use this macro.
+/// Implements [`HardConversion`] as a native `as` cast, for pairs without a `From` conversion.
 macro_rules! impl_hard_cast {
-    ($src:ty => $($dst:ty),+ $(,)?) => {
-        $(
+    (#[$attribute:meta] $($src:ty => $($dst:ty),+;)+) => {
+        $($(
             impl H5Conversion<$src, $dst> for HardConversion {
                 const KIND: ConversionKind = ConversionKind::Hard;
 
                 #[inline]
-                #[expect(
-                    clippy::allow_attributes,
-                    reason = "macro arms trigger different cast lints across test and non-test profiles"
-                )]
-                #[allow(
-                    clippy::cast_possible_truncation,
-                    clippy::cast_possible_wrap,
-                    clippy::cast_sign_loss,
-                    clippy::cast_precision_loss,
-                    reason = "explicit HDF5 hard conversion using native primitive cast semantics"
-                )]
+                #[$attribute]
                 fn convert(&self, value: $src) -> $dst {
                     value as $dst
                 }
             }
-        )+
+        )+)+
     };
 }
 
-// Signed narrowing.
-impl_hard_cast!(i16 => i8);
-impl_hard_cast!(i32 => i8, i16);
-impl_hard_cast!(i64 => i8, i16, i32);
-
-// Unsigned narrowing.
-impl_hard_cast!(u16 => u8);
-impl_hard_cast!(u32 => u8, u16);
-impl_hard_cast!(u64 => u8, u16, u32);
-
 // Integer -> float conversions which are not lossless `From` conversions.
-impl_hard_cast!(i32 => f32);
-impl_hard_cast!(i64 => f32, f64);
-impl_hard_cast!(u32 => f32);
-impl_hard_cast!(u64 => f32, f64);
-
-// Floating-point -> signed integer.
-impl_hard_cast!(f32 => i8, i16, i32, i64);
-impl_hard_cast!(f64 => i8, i16, i32, i64);
-
-// Floating-point -> unsigned integer.
-impl_hard_cast!(f32 => u8, u16, u32, u64);
-impl_hard_cast!(f64 => u8, u16, u32, u64);
+impl_hard_cast! {
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "the HDF5 rule for an integer the float cannot represent is the native cast"
+    )]
+    i32 => f32;
+    i64 => f32, f64;
+    u32 => f32;
+    u64 => f32, f64;
+}
 
 // Floating-point narrowing.
-impl_hard_cast!(f64 => f32);
+impl_hard_cast! {
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the native cast rounds to the nearest `f32`"
+    )]
+    f64 => f32;
+}
 
-// Unsigned integer -> signed integer.
-impl_hard_cast!(u8  => i16, i32, i64);
-impl_hard_cast!(u16 => i32, i64);
-impl_hard_cast!(u32 => i64);
+// Floating-point -> signed integer.
+impl_hard_cast! {
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the native cast saturates a float outside the destination's range and truncates its fraction"
+    )]
+    f32 => i8, i16, i32, i64;
+    f64 => i8, i16, i32, i64;
+}
+
+// Floating-point -> unsigned integer.
+impl_hard_cast! {
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the native cast saturates a float outside the destination's range and truncates its fraction"
+    )]
+    f32 => u8, u16, u32, u64;
+    f64 => u8, u16, u32, u64;
+}
 
 #[cfg(test)]
 mod tests {

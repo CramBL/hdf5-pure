@@ -529,10 +529,9 @@ fn an_empty_struct_array_field_reads_back_only_into_these_targets() {
 
     // `#[serde(default)]` does not rescue a scalar: the field is present, not
     // missing, so serde never reaches for the default. This is the hazard.
-    #[derive(Deserialize, Debug)]
+    #[derive(Deserialize, Debug, PartialEq)]
     struct WithDefault {
         #[serde(default)]
-        #[allow(dead_code)]
         v: u32,
     }
 
@@ -582,9 +581,8 @@ fn empty_struct_array_rejects_scalar_fields(
 }
 
 fn reject_empty_struct_field<T: DeserializeOwned + Debug>(bytes: &[u8]) -> MatError {
-    #[derive(Debug, Deserialize)]
+    #[derive(Debug, Deserialize, PartialEq)]
     struct Reader<T> {
-        #[allow(dead_code)]
         v: T,
     }
     hdf5_pure_mat::from_bytes::<Reader<T>>(bytes).unwrap_err()
@@ -639,11 +637,9 @@ fn omitted_unit_field_without_default_fails_to_deserialize() {
         id: u32,
         meta: serde_json::Value, // Null -> dropped
     }
-    #[derive(Deserialize, Debug)]
+    #[derive(Deserialize, Debug, PartialEq)]
     struct ReaderNoDefault {
-        #[allow(dead_code)]
         id: u32,
-        #[allow(dead_code)]
         meta: serde_json::Value, // no #[serde(default)]
     }
     let options = Options::new().with_null_policy(NullPolicy::Omit);
@@ -892,7 +888,6 @@ struct WithEmptySeq {
 
 #[derive(Serialize)]
 struct Nested {
-    #[allow(dead_code)]
     a: u32,
 }
 
@@ -1703,9 +1698,8 @@ fn non_unit_enum_variants_are_unsupported(
 struct StateStr {
     state: String,
 }
-#[derive(Deserialize, Debug)]
+#[derive(Deserialize, Debug, PartialEq)]
 struct StateFlag {
-    #[allow(dead_code)]
     state: Flag,
 }
 

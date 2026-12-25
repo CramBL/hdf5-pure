@@ -13,23 +13,17 @@
 // FFI bindings to system libmatio.
 // =======================================================================
 
-#[allow(
-    non_camel_case_types,
-    non_snake_case,
-    non_upper_case_globals,
-    dead_code
-)]
 mod ffi {
     use core::ffi::{c_char, c_int, c_uint, c_void};
 
     #[repr(C)]
-    pub(super) struct mat_t {
+    pub(super) struct Mat {
         _private: [u8; 0],
     }
 
     /// Layout of `matvar_t` from matio.h. Fields are stable public API.
     #[repr(C)]
-    pub(super) struct matvar_t {
+    pub(super) struct MatVariable {
         pub nbytes: usize,
         pub rank: c_int,
         pub data_type: c_int,
@@ -50,9 +44,9 @@ mod ffi {
     /// planes into two arrays, unlike the interleaved `{real, imag}` compound
     /// the file stores.
     #[repr(C)]
-    pub(super) struct mat_complex_split_t {
-        pub Re: *mut c_void,
-        pub Im: *mut c_void,
+    pub(super) struct ComplexSplit {
+        pub re: *mut c_void,
+        pub im: *mut c_void,
     }
 
     // File versions
@@ -62,31 +56,17 @@ mod ffi {
     pub(super) const MAT_ACC_RDONLY: c_int = 0;
 
     // matio_classes
-    pub(super) const MAT_C_CELL: c_int = 1;
     pub(super) const MAT_C_STRUCT: c_int = 2;
-    pub(super) const MAT_C_CHAR: c_int = 4;
     pub(super) const MAT_C_DOUBLE: c_int = 6;
-    pub(super) const MAT_C_SINGLE: c_int = 7;
-    pub(super) const MAT_C_INT8: c_int = 8;
-    pub(super) const MAT_C_UINT8: c_int = 9;
     pub(super) const MAT_C_INT16: c_int = 10;
-    pub(super) const MAT_C_UINT16: c_int = 11;
     pub(super) const MAT_C_INT32: c_int = 12;
     pub(super) const MAT_C_UINT32: c_int = 13;
-    pub(super) const MAT_C_INT64: c_int = 14;
-    pub(super) const MAT_C_UINT64: c_int = 15;
 
     // matio_types
-    pub(super) const MAT_T_INT8: c_int = 1;
-    pub(super) const MAT_T_UINT8: c_int = 2;
     pub(super) const MAT_T_INT16: c_int = 3;
-    pub(super) const MAT_T_UINT16: c_int = 4;
     pub(super) const MAT_T_INT32: c_int = 5;
     pub(super) const MAT_T_UINT32: c_int = 6;
-    pub(super) const MAT_T_SINGLE: c_int = 7;
     pub(super) const MAT_T_DOUBLE: c_int = 9;
-    pub(super) const MAT_T_INT64: c_int = 12;
-    pub(super) const MAT_T_UINT64: c_int = 13;
 
     pub(super) const MAT_COMPRESSION_NONE: c_int = 0;
 
@@ -95,18 +75,24 @@ mod ffi {
     pub(super) const MAT_F_COMPLEX: c_int = 0x0800;
 
     unsafe extern "C" {
-        pub(super) unsafe fn Mat_CreateVer(
+        #[link_name = "Mat_CreateVer"]
+        pub(super) unsafe fn mat_create_ver(
             matname: *const c_char,
             hdr_str: *const c_char,
             version: c_uint,
-        ) -> *mut mat_t;
-        pub(super) unsafe fn Mat_Open(matname: *const c_char, mode: c_int) -> *mut mat_t;
-        pub(super) unsafe fn Mat_Close(mat: *mut mat_t) -> c_int;
+        ) -> *mut Mat;
+        #[link_name = "Mat_Open"]
+        pub(super) unsafe fn mat_open(matname: *const c_char, mode: c_int) -> *mut Mat;
+        #[link_name = "Mat_Close"]
+        pub(super) unsafe fn mat_close(mat: *mut Mat) -> c_int;
 
-        pub(super) unsafe fn Mat_VarRead(mat: *mut mat_t, name: *const c_char) -> *mut matvar_t;
-        pub(super) unsafe fn Mat_VarFree(matvar: *mut matvar_t);
+        #[link_name = "Mat_VarRead"]
+        pub(super) unsafe fn mat_var_read(mat: *mut Mat, name: *const c_char) -> *mut MatVariable;
+        #[link_name = "Mat_VarFree"]
+        pub(super) unsafe fn mat_var_free(matvar: *mut MatVariable);
 
-        pub(super) unsafe fn Mat_VarCreate(
+        #[link_name = "Mat_VarCreate"]
+        pub(super) unsafe fn mat_var_create(
             name: *const c_char,
             class_type: c_int,
             data_type: c_int,
@@ -114,34 +100,34 @@ mod ffi {
             dims: *const usize,
             data: *const c_void,
             opt: c_int,
-        ) -> *mut matvar_t;
-        pub(super) unsafe fn Mat_VarWrite(
-            mat: *mut mat_t,
-            matvar: *mut matvar_t,
+        ) -> *mut MatVariable;
+        #[link_name = "Mat_VarWrite"]
+        pub(super) unsafe fn mat_var_write(
+            mat: *mut Mat,
+            matvar: *mut MatVariable,
             compress: c_int,
         ) -> c_int;
 
-        pub(super) unsafe fn Mat_VarGetStructFieldByName(
-            matvar: *const matvar_t,
+        #[link_name = "Mat_VarGetStructFieldByName"]
+        pub(super) unsafe fn mat_var_get_struct_field_by_name(
+            matvar: *const MatVariable,
             field_name: *const c_char,
             index: usize,
-        ) -> *mut matvar_t;
-        pub(super) unsafe fn Mat_VarAddStructField(
-            matvar: *mut matvar_t,
-            fieldname: *const c_char,
-        ) -> c_int;
-        pub(super) unsafe fn Mat_VarCreateStruct2(
+        ) -> *mut MatVariable;
+        #[link_name = "Mat_VarCreateStruct2"]
+        pub(super) unsafe fn mat_var_create_struct2(
             name: *const c_char,
             rank: c_int,
             dims: *const usize,
             fields: *const *const c_char,
-        ) -> *mut matvar_t;
-        pub(super) unsafe fn Mat_VarSetStructFieldByName(
-            matvar: *mut matvar_t,
+        ) -> *mut MatVariable;
+        #[link_name = "Mat_VarSetStructFieldByName"]
+        pub(super) unsafe fn mat_var_set_struct_field_by_name(
+            matvar: *mut MatVariable,
             field_name: *const c_char,
             index: usize,
-            field: *mut matvar_t,
-        ) -> *mut matvar_t;
+            field: *mut MatVariable,
+        ) -> *mut MatVariable;
     }
 }
 
@@ -156,14 +142,14 @@ use core::ptr;
 use std::path::Path;
 
 pub(crate) struct MatFile {
-    ptr: *mut ffi::mat_t,
+    ptr: *mut ffi::Mat,
 }
 
 impl MatFile {
     /// Create a new empty v7.3 `.mat` file.
     pub(crate) fn create_v73(path: &Path) -> Self {
         let c = CString::new(path.to_str().unwrap()).unwrap();
-        let ptr = unsafe { ffi::Mat_CreateVer(c.as_ptr(), ptr::null(), ffi::MAT_FT_MAT73) };
+        let ptr = unsafe { ffi::mat_create_ver(c.as_ptr(), ptr::null(), ffi::MAT_FT_MAT73) };
         assert!(!ptr.is_null(), "Mat_CreateVer failed for {path:?}");
         Self { ptr }
     }
@@ -171,7 +157,7 @@ impl MatFile {
     /// Open an existing `.mat` file for reading.
     pub(crate) fn open(path: &Path) -> Self {
         let c = CString::new(path.to_str().unwrap()).unwrap();
-        let ptr = unsafe { ffi::Mat_Open(c.as_ptr(), ffi::MAT_ACC_RDONLY) };
+        let ptr = unsafe { ffi::mat_open(c.as_ptr(), ffi::MAT_ACC_RDONLY) };
         assert!(!ptr.is_null(), "Mat_Open failed for {path:?}");
         Self { ptr }
     }
@@ -179,7 +165,7 @@ impl MatFile {
     /// Read a named variable (fully, including data). Returns `None` if not found.
     pub(crate) fn read(&self, name: &str) -> Option<MatVar> {
         let c = CString::new(name).unwrap();
-        let p = unsafe { ffi::Mat_VarRead(self.ptr, c.as_ptr()) };
+        let p = unsafe { ffi::mat_var_read(self.ptr, c.as_ptr()) };
         if p.is_null() {
             None
         } else {
@@ -192,7 +178,7 @@ impl MatFile {
 
     /// Write a prepared `MatVar` to this file.
     pub(crate) fn write(&self, var: MatVar) {
-        let rc = unsafe { ffi::Mat_VarWrite(self.ptr, var.ptr, ffi::MAT_COMPRESSION_NONE) };
+        let rc = unsafe { ffi::mat_var_write(self.ptr, var.ptr, ffi::MAT_COMPRESSION_NONE) };
         assert_eq!(rc, 0, "Mat_VarWrite failed ({rc})");
         // matio keeps a reference after Mat_VarWrite; still must free on our side.
         drop(var);
@@ -201,7 +187,7 @@ impl MatFile {
 
 impl Drop for MatFile {
     fn drop(&mut self) {
-        unsafe { ffi::Mat_Close(self.ptr) };
+        unsafe { ffi::mat_close(self.ptr) };
     }
 }
 
@@ -209,7 +195,7 @@ impl Drop for MatFile {
 /// `Mat_VarRead` / `Mat_VarCreate` and we must free it; `owned = false` means
 /// it's a child pointer (struct field) owned by a parent.
 pub(crate) struct MatVar {
-    ptr: *mut ffi::matvar_t,
+    ptr: *mut ffi::MatVariable,
     owned: bool,
 }
 
@@ -225,7 +211,7 @@ impl MatVar {
     ) -> Self {
         let c = CString::new(name).unwrap();
         let ptr = unsafe {
-            ffi::Mat_VarCreate(
+            ffi::mat_var_create(
                 c.as_ptr(),
                 class_type,
                 data_type,
@@ -268,12 +254,12 @@ impl MatVar {
     ) -> Self {
         assert_eq!(re.len(), im.len());
         let c = CString::new(name).unwrap();
-        let split = ffi::mat_complex_split_t {
-            Re: re.as_ptr() as *mut c_void,
-            Im: im.as_ptr() as *mut c_void,
+        let split = ffi::ComplexSplit {
+            re: re.as_ptr() as *mut c_void,
+            im: im.as_ptr() as *mut c_void,
         };
         let ptr = unsafe {
-            ffi::Mat_VarCreate(
+            ffi::mat_var_create(
                 c.as_ptr(),
                 class_type,
                 data_type,
@@ -341,9 +327,9 @@ impl MatVar {
     pub(crate) fn complex_data_as<T: Copy>(&self) -> (Vec<T>, Vec<T>) {
         assert!(self.is_complex(), "variable is not complex");
         let n = self.nelements();
-        let split = unsafe { &*((*self.ptr).data as *const ffi::mat_complex_split_t) };
-        let re = unsafe { core::slice::from_raw_parts(split.Re as *const T, n) }.to_vec();
-        let im = unsafe { core::slice::from_raw_parts(split.Im as *const T, n) }.to_vec();
+        let split = unsafe { &*((*self.ptr).data as *const ffi::ComplexSplit) };
+        let re = unsafe { core::slice::from_raw_parts(split.re as *const T, n) }.to_vec();
+        let im = unsafe { core::slice::from_raw_parts(split.im as *const T, n) }.to_vec();
         (re, im)
     }
 
@@ -367,7 +353,7 @@ impl MatVar {
     /// this parent is dropped; tests must not move the parent.
     pub(crate) fn field(&self, name: &str) -> Option<Self> {
         let c = CString::new(name).unwrap();
-        let p = unsafe { ffi::Mat_VarGetStructFieldByName(self.ptr, c.as_ptr(), 0) };
+        let p = unsafe { ffi::mat_var_get_struct_field_by_name(self.ptr, c.as_ptr(), 0) };
         if p.is_null() {
             None
         } else {
@@ -395,7 +381,7 @@ impl MatVar {
             cfields.iter().map(|c| c.as_ptr()).collect();
         cfield_ptrs.push(ptr::null());
         let ptr = unsafe {
-            ffi::Mat_VarCreateStruct2(c.as_ptr(), 2, dims.as_ptr(), cfield_ptrs.as_ptr())
+            ffi::mat_var_create_struct2(c.as_ptr(), 2, dims.as_ptr(), cfield_ptrs.as_ptr())
         };
         assert!(!ptr.is_null(), "Mat_VarCreateStruct2({name}) failed");
         Self { ptr, owned: true }
@@ -408,8 +394,9 @@ impl MatVar {
         let c = CString::new(name).unwrap();
         let dims = [0usize, 0];
         let field_ptrs: [*const core::ffi::c_char; 1] = [ptr::null()];
-        let ptr =
-            unsafe { ffi::Mat_VarCreateStruct2(c.as_ptr(), 2, dims.as_ptr(), field_ptrs.as_ptr()) };
+        let ptr = unsafe {
+            ffi::mat_var_create_struct2(c.as_ptr(), 2, dims.as_ptr(), field_ptrs.as_ptr())
+        };
         assert!(!ptr.is_null(), "Mat_VarCreateStruct2({name}) failed");
         Self { ptr, owned: true }
     }
@@ -422,7 +409,7 @@ impl MatVar {
         // double-freeing.
         core::mem::forget(value);
         unsafe {
-            ffi::Mat_VarSetStructFieldByName(self.ptr, c.as_ptr(), 0, raw);
+            ffi::mat_var_set_struct_field_by_name(self.ptr, c.as_ptr(), 0, raw);
         }
     }
 }
@@ -430,7 +417,7 @@ impl MatVar {
 impl Drop for MatVar {
     fn drop(&mut self) {
         if self.owned {
-            unsafe { ffi::Mat_VarFree(self.ptr) }
+            unsafe { ffi::mat_var_free(self.ptr) }
         }
     }
 }

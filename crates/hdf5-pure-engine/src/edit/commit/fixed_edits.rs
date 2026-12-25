@@ -359,10 +359,6 @@ struct PlannedChunkedWrite {
     old_chunk_spans: Vec<(FileRange, FreeClass)>,
 }
 
-#[allow(
-    clippy::large_enum_variant,
-    reason = "boxing Single would add an allocation to single-sector Option A commits"
-)]
 enum PreparedHeaderRevision {
     V1(PreparedV1ObjectRevision),
     V2Multi(PreparedV2ObjectRevision),
@@ -522,10 +518,6 @@ impl PreparedHeaderRevision {
     }
 }
 
-#[allow(
-    clippy::large_enum_variant,
-    reason = "boxing ReadyHeader would add an allocation to single-sector Option A commits"
-)]
 enum PlannedObjectUpdate {
     DataOnly {
         write: ContiguousInPlaceWrite,
@@ -563,9 +555,12 @@ struct NeedsPlacementUpdate {
     old_dense_spans: Vec<(FileRange, FreeClass)>,
 }
 
-#[allow(
-    clippy::large_enum_variant,
-    reason = "boxing FixedReady would add an allocation to single-sector Option A group commits"
+#[cfg_attr(
+    target_pointer_width = "64",
+    expect(
+        clippy::large_enum_variant,
+        reason = "boxing FixedReady would add an allocation to single-sector Option A group commits"
+    )
 )]
 enum PlannedExistingGroup {
     FixedPlacement(Box<ExistingGroupPlacement>),
@@ -1156,7 +1151,7 @@ impl WriteEngine {
         )
     }
 
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         reason = "collects Phase 0 outputs and cascading parent repoints across independent \
                   buffers without intermediate wrapper allocations"
@@ -1486,7 +1481,7 @@ impl WriteEngine {
         }
     }
 
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         reason = "collects Phase 0 outputs and cascading parent repoints across independent \
                   buffers without intermediate wrapper allocations"
@@ -2083,7 +2078,7 @@ impl WriteEngine {
         topological_relocation_ranks(&edges)
     }
 
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         reason = "validates relocation eligibility and records cascading parent repoints in Phase 0"
     )]
@@ -2131,7 +2126,7 @@ impl WriteEngine {
         Ok(PlannedExistingGroup::RelocateNonRoot { path, placement })
     }
 
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         reason = "registers a non-root relocation and cascades to its parent group in Phase 0"
     )]

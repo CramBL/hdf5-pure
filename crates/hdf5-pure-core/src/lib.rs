@@ -9,8 +9,6 @@
 #![cfg_attr(not(test), no_std)]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![warn(
-    clippy::allow_attributes,
-    clippy::allow_attributes_without_reason,
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
     clippy::cast_sign_loss,

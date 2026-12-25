@@ -254,9 +254,8 @@ fn string_after_a_duration_decodes() {
 
 #[test]
 fn dangling_heap_reference_is_an_error_not_a_panic() {
-    #[derive(Deserialize)]
+    #[derive(Deserialize, PartialEq)]
     struct Doc {
-        #[allow(dead_code)]
         ts: MatDatetime,
     }
 

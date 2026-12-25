@@ -825,10 +825,12 @@ pub(crate) struct StagedChunkedMeta {
 }
 
 /// An operation accepted by the staged-set mutation interface.
-#[allow(
-    clippy::large_enum_variant,
-    reason = "operations are immediately moved into unboxed per-kind vectors; boxing adds a \
-              temporary allocation"
+#[cfg_attr(
+    all(feature = "provenance", target_pointer_width = "64"),
+    expect(
+        clippy::large_enum_variant,
+        reason = "each operation moves into an unboxed per-kind vector, so a box adds one allocation"
+    )
 )]
 pub(super) enum StagedOp {
     AppendDataset(ObjectPathBuf, AppendBuilder),
