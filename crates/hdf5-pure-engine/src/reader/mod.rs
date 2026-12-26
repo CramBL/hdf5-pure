@@ -5646,6 +5646,15 @@ impl Dataset {
         // same thing.
         self.refuse_if_pending()?;
         let target = self.append_target()?;
+        let Backend::Edit(m) = &self.file.backend else {
+            return Err(Error::ReadOnly);
+        };
+        if let Some(geometry) = m.read_with(|engine| {
+            self.file.check_mutable(false)?;
+            engine.cached_append_geometry(target)
+        })? {
+            return Ok(geometry);
+        }
         self.file
             .with_engine_mut(Change::Nothing, |engine| engine.append_geometry(target))
     }

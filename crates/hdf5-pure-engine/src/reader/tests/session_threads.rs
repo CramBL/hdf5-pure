@@ -112,6 +112,269 @@ fn an_append_to_an_unlimited_dataset_is_buffered_during_a_running_read_section()
     assert_eq!(appender.buffered_elements(), 1);
 }
 
+#[test]
+fn warm_append_geometry_runs_during_a_running_read_section_and_repopulates_after_commit() {
+    let file = open_finite_session();
+    let dataset = file.dataset("finite").unwrap();
+
+    let cold = dataset.append_geometry().unwrap();
+    assert_eq!(cold.chunk_elems, 8);
+    assert_eq!(cold.current_dim, 4);
+    assert_eq!(cold.maximum, MaxExtent::fixed(16).unwrap());
+
+    let (finished, lookup_finished) = mpsc::channel();
+    thread::scope(|scope| {
+        file.inner.with_read_section(|_| {
+            scope.spawn(|| {
+                let warm = dataset.append_geometry().unwrap();
+                finished
+                    .send((warm.chunk_elems, warm.current_dim, warm.maximum))
+                    .unwrap();
+            });
+            let (chunk_elems, current_dim, maximum) =
+                lookup_finished.recv_timeout(DEADLINE).unwrap();
+            assert_eq!(chunk_elems, 8);
+            assert_eq!(current_dim, 4);
+            assert_eq!(maximum, MaxExtent::fixed(16).unwrap());
+        });
+    });
+
+    file.root().create_group("unrelated").unwrap();
+    file.commit().unwrap();
+
+    let after_commit = dataset.append_geometry().unwrap();
+    assert_eq!(after_commit.chunk_elems, 8);
+    assert_eq!(after_commit.current_dim, 4);
+    assert_eq!(after_commit.maximum, MaxExtent::fixed(16).unwrap());
+
+    let (finished, lookup_finished) = mpsc::channel();
+    thread::scope(|scope| {
+        file.inner.with_read_section(|_| {
+            scope.spawn(|| {
+                let warm = dataset.append_geometry().unwrap();
+                finished.send(warm.current_dim).unwrap();
+            });
+            assert_eq!(lookup_finished.recv_timeout(DEADLINE).unwrap(), 4);
+        });
+    });
+}
+
+#[test]
+fn finite_maxshape_buffered_append_and_append_raw_run_during_a_running_read_section() {
+    let file = open_finite_session();
+    let mut dataset = file.dataset("finite").unwrap();
+    let mut appender = dataset.buffered_appender().unwrap();
+    let (finished, append_finished) = mpsc::channel();
+    thread::scope(|scope| {
+        file.inner.with_read_section(|_| {
+            scope.spawn(|| {
+                appender.append(&[4u32, 5]).unwrap();
+                appender.append_raw(&6u32.to_le_bytes()).unwrap();
+                let overflow_err = appender.append(&[0u32; 10]).unwrap_err();
+                finished.send(overflow_err).unwrap();
+            });
+            let overflow_err = append_finished.recv_timeout(DEADLINE).unwrap();
+            assert!(
+                matches!(
+                    overflow_err,
+                    Error::AppendInPlaceUnsupported(
+                        "append exceeds the dataset's maximum first dimension"
+                    )
+                ),
+                "{overflow_err:?}"
+            );
+        });
+    });
+    assert_eq!(appender.buffered_elements(), 3);
+    appender.finish().unwrap();
+    assert_eq!(dataset.read::<u32>().unwrap(), [0, 1, 2, 3, 4, 5, 6]);
+}
+
+#[test]
+fn append_geometry_preserves_refusals_across_cold_and_warm_lookups() {
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("finite")
+        .with_data(&[0u32, 1, 2, 3])
+        .with_maxshape(&[MaxExtent::fixed(8).unwrap()])
+        .with_chunks(&[8]);
+    let bytes = builder.finish().unwrap();
+
+    let readonly = File::from_bytes(bytes.clone()).unwrap();
+    let err = readonly
+        .dataset("finite")
+        .unwrap()
+        .append_geometry()
+        .unwrap_err();
+    assert!(matches!(err, Error::ReadOnly), "{err:?}");
+
+    let cold_closed = open_edit_from_bytes(bytes.clone());
+    let cold_dataset = cold_closed.dataset("finite").unwrap();
+    cold_closed.close().unwrap();
+    let err = cold_dataset.append_geometry().unwrap_err();
+    assert!(matches!(err, Error::FileClosed), "{err:?}");
+
+    let warm_closed = open_edit_from_bytes(bytes.clone());
+    let warm_dataset = warm_closed.dataset("finite").unwrap();
+    assert_eq!(warm_dataset.append_geometry().unwrap().current_dim, 4);
+    warm_closed.close().unwrap();
+    let err = warm_dataset.append_geometry().unwrap_err();
+    assert!(matches!(err, Error::FileClosed), "{err:?}");
+
+    let staged_session = open_edit_from_bytes(bytes.clone());
+    let pending = staged_session
+        .root()
+        .create_dataset("pending", |d| {
+            d.with_data(&[1u32]);
+        })
+        .unwrap();
+    let err = pending.append_geometry().unwrap_err();
+    assert!(
+        matches!(&err, Error::NotCommitted(path) if path == "pending"),
+        "{err:?}"
+    );
+
+    let conflict_session = open_edit_from_bytes(bytes);
+    let mut conflict_dataset = conflict_session.dataset("finite").unwrap();
+    assert_eq!(conflict_dataset.append_geometry().unwrap().current_dim, 4);
+    conflict_dataset.set_attr("tag", AttrValue::I64(1)).unwrap();
+    let err = conflict_dataset.append_geometry().unwrap_err();
+    assert!(
+        matches!(err, Error::AppendInPlaceUnsupported(msg) if msg.contains("staged edit")),
+        "{err:?}"
+    );
+    let mut overflow_dataset = open_finite_session().dataset("finite").unwrap();
+    let err = overflow_dataset.append(&[0u32; 13]).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            Error::AppendInPlaceUnsupported("append exceeds the dataset's maximum first dimension")
+        ),
+        "{err:?}"
+    );
+
+    let mut ub_builder = FileBuilder::new();
+    ub_builder.with_userblock(UserblockSize::MIN);
+    ub_builder
+        .create_dataset("finite")
+        .with_data(&[0u32, 1, 2, 3])
+        .with_maxshape(&[MaxExtent::fixed(8).unwrap()])
+        .with_chunks(&[8]);
+    let ub_session = open_edit_from_bytes(ub_builder.finish().unwrap());
+    let err = ub_session
+        .dataset("finite")
+        .unwrap()
+        .append_geometry()
+        .unwrap_err();
+    assert!(
+        matches!(err, Error::AppendInPlaceUnsupported(msg) if msg.contains("userblock")),
+        "{err:?}"
+    );
+
+    let mut page_builder = FileBuilder::new();
+    page_builder.with_file_space_settings(FileSpaceSettings::page());
+    page_builder
+        .create_dataset("finite")
+        .with_data(&[0u32, 1, 2, 3])
+        .with_maxshape(&[MaxExtent::fixed(8).unwrap()])
+        .with_chunks(&[8]);
+    let page_session = open_edit_from_bytes(page_builder.finish().unwrap());
+    let err = page_session
+        .dataset("finite")
+        .unwrap()
+        .append_geometry()
+        .unwrap_err();
+    assert!(
+        matches!(err, Error::AppendInPlaceUnsupported(msg) if msg.contains("paged")),
+        "{err:?}"
+    );
+
+    let mut ref_builder = FileBuilder::new();
+    ref_builder
+        .create_dataset("target")
+        .with_data(&[0u32, 1, 2, 3])
+        .with_maxshape(&[MaxExtent::fixed(8).unwrap()])
+        .with_chunks(&[8]);
+    ref_builder
+        .create_dataset("refs")
+        .with_path_references(&["target"]);
+    let ref_session = open_edit_from_bytes(ref_builder.finish().unwrap());
+    let Object::Dataset(ref_dataset) = ref_session
+        .dataset("refs")
+        .unwrap()
+        .dereference()
+        .unwrap()
+        .remove(0)
+    else {
+        panic!("expected dereferenced dataset");
+    };
+    assert_eq!(ref_dataset.append_geometry().unwrap().current_dim, 4);
+
+    ref_session.root().create_group("staged").unwrap();
+    let stale_after_stage = ref_dataset.append_geometry().unwrap_err();
+    assert!(
+        matches!(stale_after_stage, Error::StaleHandle),
+        "{stale_after_stage:?}"
+    );
+
+    let Object::Dataset(staged_ref) = ref_session
+        .dataset("refs")
+        .unwrap()
+        .dereference()
+        .unwrap()
+        .remove(0)
+    else {
+        panic!("expected dereferenced dataset while staged");
+    };
+    let staged_err = staged_ref.append_geometry().unwrap_err();
+    assert!(
+        matches!(staged_err, Error::AppendInPlaceUnsupported(msg) if msg.contains("object reference")),
+        "{staged_err:?}"
+    );
+
+    ref_session.commit().unwrap();
+    let stale_after_commit = staged_ref.append_geometry().unwrap_err();
+    assert!(
+        matches!(stale_after_commit, Error::StaleHandle),
+        "{stale_after_commit:?}"
+    );
+
+    let Object::Dataset(post_commit_ref) = ref_session
+        .dataset("refs")
+        .unwrap()
+        .dereference()
+        .unwrap()
+        .remove(0)
+    else {
+        panic!("expected dereferenced dataset after commit");
+    };
+    let committed_err = post_commit_ref.append_geometry().unwrap_err();
+    assert!(
+        matches!(committed_err, Error::AppendInPlaceUnsupported(msg) if msg.contains("object reference")),
+        "{committed_err:?}"
+    );
+}
+
+fn open_finite_session() -> File {
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("finite")
+        .with_data(&[0u32, 1, 2, 3])
+        .with_maxshape(&[MaxExtent::fixed(16).unwrap()])
+        .with_chunks(&[8]);
+    open_edit_from_bytes(builder.finish().unwrap())
+}
+
+fn open_edit_from_bytes(bytes: Vec<u8>) -> File {
+    let engine = WriteEngine::open_storage(
+        InMemoryBackend::from_vec(bytes),
+        MetadataCacheConfig::disabled(),
+        PersistedFreeSpacePolicy::Strict,
+    )
+    .unwrap();
+    File::from_test_edit_session(engine, FileAccessProperties::new()).unwrap()
+}
+
 fn open_session(pauses: Arc<StoragePauses>) -> File {
     let mut builder = FileBuilder::new();
     builder
