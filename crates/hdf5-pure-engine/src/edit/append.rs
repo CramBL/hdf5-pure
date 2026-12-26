@@ -682,7 +682,7 @@ impl WriteEngine {
                 ByteLength::new(range.length()),
             ));
         }
-        if let Some((extent, conflict)) = self.space.overlapping_any(extents) {
+        if let Some((extent, conflict)) = self.space.find_overlapping_tracked_or_deferred(extents) {
             let range = FileRange::new(addresses.to_physical(extent.start())?, extent.len().get())?;
             return Err(self.storage_overlap_error(range, conflict)?);
         }
