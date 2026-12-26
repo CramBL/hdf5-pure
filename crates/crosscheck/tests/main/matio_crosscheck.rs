@@ -45,8 +45,8 @@ mod ffi {
     /// the file stores.
     #[repr(C)]
     pub(super) struct ComplexSplit {
-        pub re: *mut c_void,
-        pub im: *mut c_void,
+        pub re: *const c_void,
+        pub im: *const c_void,
     }
 
     // File versions
@@ -149,6 +149,7 @@ impl MatFile {
     /// Create a new empty v7.3 `.mat` file.
     pub(crate) fn create_v73(path: &Path) -> Self {
         let c = CString::new(path.to_str().unwrap()).unwrap();
+        // SAFETY: `c` is a valid NUL-terminated path and a null header string requests the default.
         let ptr = unsafe { ffi::mat_create_ver(c.as_ptr(), ptr::null(), ffi::MAT_FT_MAT73) };
         assert!(!ptr.is_null(), "Mat_CreateVer failed for {path:?}");
         Self { ptr }
@@ -157,6 +158,7 @@ impl MatFile {
     /// Open an existing `.mat` file for reading.
     pub(crate) fn open(path: &Path) -> Self {
         let c = CString::new(path.to_str().unwrap()).unwrap();
+        // SAFETY: `c` is a valid NUL-terminated path and `MAT_ACC_RDONLY` is a valid open mode.
         let ptr = unsafe { ffi::mat_open(c.as_ptr(), ffi::MAT_ACC_RDONLY) };
         assert!(!ptr.is_null(), "Mat_Open failed for {path:?}");
         Self { ptr }
@@ -165,6 +167,7 @@ impl MatFile {
     /// Read a named variable (fully, including data). Returns `None` if not found.
     pub(crate) fn read(&self, name: &str) -> Option<MatVar> {
         let c = CString::new(name).unwrap();
+        // SAFETY: `self.ptr` is an open matio handle and `c` is a valid NUL-terminated name.
         let p = unsafe { ffi::mat_var_read(self.ptr, c.as_ptr()) };
         if p.is_null() {
             None
@@ -178,6 +181,7 @@ impl MatFile {
 
     /// Write a prepared `MatVar` to this file.
     pub(crate) fn write(&self, var: MatVar) {
+        // SAFETY: `self.ptr` is an open writable matio handle and `var.ptr` is a live variable.
         let rc = unsafe { ffi::mat_var_write(self.ptr, var.ptr, ffi::MAT_COMPRESSION_NONE) };
         assert_eq!(rc, 0, "Mat_VarWrite failed ({rc})");
         // matio keeps a reference after Mat_VarWrite; still must free on our side.
@@ -187,7 +191,10 @@ impl MatFile {
 
 impl Drop for MatFile {
     fn drop(&mut self) {
-        unsafe { ffi::mat_close(self.ptr) };
+        // SAFETY: `self.ptr` is an open matio handle owned exclusively by `self`.
+        unsafe {
+            ffi::mat_close(self.ptr);
+        }
     }
 }
 
@@ -210,14 +217,17 @@ impl MatVar {
         data: &[T],
     ) -> Self {
         let c = CString::new(name).unwrap();
+        let rank = i32::try_from(dims.len()).unwrap();
+        // SAFETY: `c` is NUL-terminated, `dims` has `rank` entries, and `data` holds the elements
+        // copied by `Mat_VarCreate`.
         let ptr = unsafe {
             ffi::mat_var_create(
                 c.as_ptr(),
                 class_type,
                 data_type,
-                dims.len() as i32,
+                rank,
                 dims.as_ptr(),
-                data.as_ptr() as *const c_void,
+                data.as_ptr().cast::<c_void>(),
                 0,
             )
         };
@@ -255,17 +265,20 @@ impl MatVar {
         assert_eq!(re.len(), im.len());
         let c = CString::new(name).unwrap();
         let split = ffi::ComplexSplit {
-            re: re.as_ptr() as *mut c_void,
-            im: im.as_ptr() as *mut c_void,
+            re: re.as_ptr().cast::<c_void>(),
+            im: im.as_ptr().cast::<c_void>(),
         };
+        let rank = i32::try_from(dims.len()).unwrap();
+        // SAFETY: `c` is NUL-terminated, `dims` has `rank` entries, and `split` points to the real
+        // and imaginary slices copied by `Mat_VarCreate` under `MAT_F_COMPLEX`.
         let ptr = unsafe {
             ffi::mat_var_create(
                 c.as_ptr(),
                 class_type,
                 data_type,
-                dims.len() as i32,
+                rank,
                 dims.as_ptr(),
-                ptr::from_ref(&split) as *const c_void,
+                ptr::from_ref(&split).cast::<c_void>(),
                 ffi::MAT_F_COMPLEX,
             )
         };
@@ -297,20 +310,29 @@ impl MatVar {
     // ---- accessors ----
 
     pub(crate) fn class_type(&self) -> i32 {
+        // SAFETY: `self.ptr` points to an initialized `MatVariable` for the lifetime of `self`.
         unsafe { (*self.ptr).class_type }
     }
     pub(crate) fn rank(&self) -> i32 {
+        // SAFETY: `self.ptr` points to an initialized `MatVariable` for the lifetime of `self`.
         unsafe { (*self.ptr).rank }
     }
     pub(crate) fn dims(&self) -> Vec<usize> {
-        let r = self.rank() as usize;
+        let r = usize::try_from(self.rank()).unwrap();
+        if r == 0 {
+            return Vec::new();
+        }
+        // SAFETY: `self.ptr` points to an initialized `MatVariable` for the lifetime of `self`.
         let dp = unsafe { (*self.ptr).dims };
+        assert!(!dp.is_null(), "MatVariable::dims is null for rank {r}");
+        // SAFETY: `dp` points to `r` initialized `usize` dimensions owned by `self.ptr`.
         unsafe { core::slice::from_raw_parts(dp, r) }.to_vec()
     }
     pub(crate) fn nelements(&self) -> usize {
         self.dims().iter().product()
     }
     pub(crate) fn is_complex(&self) -> bool {
+        // SAFETY: `self.ptr` points to an initialized `MatVariable` for the lifetime of `self`.
         unsafe { (*self.ptr).is_complex != 0 }
     }
 
@@ -318,7 +340,13 @@ impl MatVar {
     /// matching the on-disk class.
     pub(crate) fn data_as<T: Copy>(&self) -> Vec<T> {
         let n = self.nelements();
-        let p = unsafe { (*self.ptr).data } as *const T;
+        if n == 0 {
+            return Vec::new();
+        }
+        // SAFETY: `self.ptr` points to an initialized `MatVariable` for the lifetime of `self`.
+        let p = unsafe { (*self.ptr).data }.cast::<T>();
+        assert!(!p.is_null(), "MatVariable::data is null for {n} elements");
+        // SAFETY: `p` points to `n` initialized `T` values matching the variable's stored class.
         unsafe { core::slice::from_raw_parts(p, n) }.to_vec()
     }
 
@@ -327,12 +355,22 @@ impl MatVar {
     pub(crate) fn complex_data_as<T: Copy>(&self) -> (Vec<T>, Vec<T>) {
         assert!(self.is_complex(), "variable is not complex");
         let n = self.nelements();
-        // SAFETY: `ptr` is a live variable.
-        let data = unsafe { (*self.ptr).data } as *const ffi::ComplexSplit;
-        // SAFETY: The data of a complex variable is a live `mat_complex_split_t`.
+        if n == 0 {
+            return (Vec::new(), Vec::new());
+        }
+        // SAFETY: `self.ptr` points to an initialized `MatVariable` for the lifetime of `self`.
+        let data = unsafe { (*self.ptr).data }.cast::<ffi::ComplexSplit>();
+        assert!(!data.is_null(), "complex MatVariable::data is null");
+        // SAFETY: A complex variable's `data` pointer references a live `ComplexSplit`.
         let split = unsafe { &*data };
-        let re = unsafe { core::slice::from_raw_parts(split.re as *const T, n) }.to_vec();
-        let im = unsafe { core::slice::from_raw_parts(split.im as *const T, n) }.to_vec();
+        assert!(
+            !split.re.is_null() && !split.im.is_null(),
+            "complex split planes are null for {n} elements"
+        );
+        // SAFETY: `split.re` points to `n` initialized `T` real components owned by `self.ptr`.
+        let re = unsafe { core::slice::from_raw_parts(split.re.cast::<T>(), n) }.to_vec();
+        // SAFETY: `split.im` points to `n` initialized `T` imaginary components owned by `self.ptr`.
+        let im = unsafe { core::slice::from_raw_parts(split.im.cast::<T>(), n) }.to_vec();
         (re, im)
     }
 
@@ -356,6 +394,7 @@ impl MatVar {
     /// this parent is dropped; tests must not move the parent.
     pub(crate) fn field(&self, name: &str) -> Option<Self> {
         let c = CString::new(name).unwrap();
+        // SAFETY: `self.ptr` is a live `MatVariable` and `c` is a valid NUL-terminated field name.
         let p = unsafe { ffi::mat_var_get_struct_field_by_name(self.ptr, c.as_ptr(), 0) };
         if p.is_null() {
             None
@@ -383,6 +422,8 @@ impl MatVar {
         let mut cfield_ptrs: Vec<*const core::ffi::c_char> =
             cfields.iter().map(|c| c.as_ptr()).collect();
         cfield_ptrs.push(ptr::null());
+        // SAFETY: `c` is NUL-terminated, `dims` has two entries, and `cfield_ptrs` is
+        // NULL-terminated.
         let ptr = unsafe {
             ffi::mat_var_create_struct2(c.as_ptr(), 2, dims.as_ptr(), cfield_ptrs.as_ptr())
         };
@@ -397,6 +438,8 @@ impl MatVar {
         let c = CString::new(name).unwrap();
         let dims = [0usize, 0];
         let field_ptrs: [*const core::ffi::c_char; 1] = [ptr::null()];
+        // SAFETY: `c` is NUL-terminated, `dims` has two entries, and `field_ptrs` is
+        // NULL-terminated.
         let ptr = unsafe {
             ffi::mat_var_create_struct2(c.as_ptr(), 2, dims.as_ptr(), field_ptrs.as_ptr())
         };
@@ -405,12 +448,14 @@ impl MatVar {
     }
 
     /// Attach `value` as the named field. Transfers ownership of `value`.
-    pub(crate) fn set_field(&mut self, name: &str, value: Self) {
+    pub(crate) fn set_field(&mut self, name: &str, mut value: Self) {
         let c = CString::new(name).unwrap();
         let raw = value.ptr;
         // After transfer, the struct owns the child. Prevent our Drop from
         // double-freeing.
-        core::mem::forget(value);
+        value.owned = false;
+        // SAFETY: `self.ptr` is a live struct variable, `c` is NUL-terminated, and ownership of
+        // `raw` transfers to `self.ptr` with `value.owned` cleared so `Drop` does not free it.
         unsafe {
             ffi::mat_var_set_struct_field_by_name(self.ptr, c.as_ptr(), 0, raw);
         }
@@ -420,7 +465,10 @@ impl MatVar {
 impl Drop for MatVar {
     fn drop(&mut self) {
         if self.owned {
-            unsafe { ffi::mat_var_free(self.ptr) }
+            // SAFETY: `self.owned` marks `self.ptr` as an exclusively owned `MatVariable`.
+            unsafe {
+                ffi::mat_var_free(self.ptr);
+            }
         }
     }
 }
