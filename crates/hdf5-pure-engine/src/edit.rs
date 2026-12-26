@@ -577,7 +577,7 @@ pub struct WriteEngine {
     /// freed once the commit's switches have landed.
     superseded_heaps: Vec<FileRange>,
     /// True when this engine was opened for SWMR writing
-    /// ([`open_swmr_writer`](Self::open_swmr_writer)): the append engine then
+    /// (`open_swmr_writer`): the append engine then
     /// enforces the SWMR subset (unfiltered, chunk-aligned) so a concurrent
     /// reader never observes a torn view. `false` for an ordinary edit session.
     swmr_mode: bool,
@@ -604,7 +604,7 @@ pub struct WriteEngine {
     /// Whether this session splits a large in-place append into batches so peak memory stays
     /// bounded by the batch budget.
     ///
-    /// Enabled by [`open_rw_prepared`](Self::open_rw_prepared) and
+    /// Enabled by `open_rw_prepared` and
     /// [`open_storage`](Self::open_storage), and disabled for SWMR writers. See
     /// [`batch_elems`](Self::batch_elems).
     batched_appends: bool,
@@ -1287,7 +1287,7 @@ impl WriteEngine {
     /// Take down whatever status flags this session raised, once everything they
     /// stood for is durable — the SWMR pair, or a page buffer's crash mark. A
     /// no-op for a session that raised none, which is every ordinary
-    /// [`File::open_rw`](crate::File::open_rw) session.
+    /// `File::open_rw` session.
     ///
     /// The whole byte goes to zero, so this cannot leave the half-set state
     /// [`check_status_flags`](crate::file_lock::check_status_flags) reports as
@@ -2394,7 +2394,7 @@ impl WriteEngine {
     /// exception, and [`ordering_barrier`](EditImage::ordering_barrier)
     /// is what encodes that: it does nothing under that mode, which is precisely
     /// the guarantee such a caller is trading away. What that caller gets back is
-    /// a file that *says* so — see [`raise_crash_mark`](Self::raise_crash_mark).
+    /// a file that *says* so (see `raise_crash_mark`).
     ///
     /// The teardown barrier is deliberately *not* one of these points:
     /// [`File::close`](crate::File::close) and `FileInner::drop` write after the

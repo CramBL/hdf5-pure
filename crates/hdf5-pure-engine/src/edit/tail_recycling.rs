@@ -29,7 +29,7 @@ impl WriteEngine {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Format`], [`Error::EditUnsupported`], or [`Error::Io`] from
+    /// Returns [`Error::Format`], [`Error::EditUnsupported`], or `Error::Io` from
     /// [`Self::commit_persisting`] if rewriting or publishing the replacement metadata fails.
     pub(super) fn recycle_flat_tail(
         &mut self,
