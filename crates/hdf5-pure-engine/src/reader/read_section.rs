@@ -371,9 +371,9 @@ impl<'a> ReadSection<'a> {
             return Ok(Vec::new());
         }
         let widths = self.format_widths();
-        let messages = self.messages(&state.header);
-        let dataspace = state.dataspace(&messages)?;
-        let element_size = state.datatype(&messages)?.element_size_at(widths.offsets)?;
+        let messages = state.messages_in(self);
+        let dataspace = messages.dataspace()?;
+        let element_size = messages.datatype()?.element_size_at(widths.offsets)?;
         // The chunk index stores base-relative addresses, in its root and in every internal
         // node, so the walk runs over a view of the file framed at the base. Every address it
         // reports stays in that frame.

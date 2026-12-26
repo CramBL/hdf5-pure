@@ -1,13 +1,15 @@
 //! [`DatasetState`], what a [`Dataset`] handle keeps of one version of its dataset.
 
+use alloc::vec::Vec;
 use core::num::NonZeroUsize;
 use core::ops::Deref;
 
 use hdf5_pure_core::Dataspace;
-use hdf5_pure_core::Datatype;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_format::__private::DataLayout;
 use hdf5_pure_format::__private::FillValueMessage;
+use hdf5_pure_format::__private::FillValueView;
+use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::OwnedBody;
 use hdf5_pure_format::__private::read;
@@ -22,6 +24,7 @@ use super::sync::{Shared, WriteOnce};
 use crate::error::{Error, FormatError};
 use crate::filter_pipeline::FilterPipeline;
 use crate::filter_pipeline::RetainedFilterPipeline;
+use crate::layout_info::Filter;
 use crate::swmr_source::ChecksumMismatchError as _;
 
 /// A [`Dataset`] handle's object header, its address, and the values decoded from that header.
@@ -48,37 +51,28 @@ impl DatasetState {
         }
     }
 
-    /// Returns the kept datatype, or else decodes it from `messages` and keeps it.
-    pub(super) fn datatype(
-        &self,
-        messages: &HeaderMessages<'_>,
-    ) -> Result<&Shared<read::Datatype>, Error> {
-        if let Some(kept) = self.datatype.get() {
-            return Ok(kept);
+    /// Returns parsers that read inline messages of this state's header.
+    pub(super) const fn inline_messages(&self, widths: FormatWidths) -> DatasetMessages<'_> {
+        DatasetMessages {
+            state: self,
+            messages: HeaderMessages::inline(&self.header, widths),
         }
-        let decoded = Shared::new(messages.datatype()?);
-        Ok(self.datatype.get_or_init(|| decoded))
     }
 
-    /// Returns the kept dataspace, or else decodes it from `messages` and keeps it.
-    pub(super) fn dataspace(&self, messages: &HeaderMessages<'_>) -> Result<&Dataspace, Error> {
-        if let Some(kept) = self.dataspace.get() {
-            return Ok(kept);
+    /// Returns parsers of this state's header messages that follow shared messages in `section`.
+    pub(super) fn messages_in<'a>(&'a self, section: &'a ReadSection<'a>) -> DatasetMessages<'a> {
+        DatasetMessages {
+            state: self,
+            messages: section.messages(&self.header),
         }
-        let decoded = messages.dataspace()?;
-        Ok(self.dataspace.get_or_init(|| decoded))
     }
 
     /// Returns the kept storage settings, or else decodes them.
-    pub(super) fn storage(
-        &self,
-        section: &ReadSection<'_>,
-        datatype: &Datatype,
-    ) -> Result<ReadStorage<'_>, Error> {
+    pub(super) fn storage(&self, section: &ReadSection<'_>) -> Result<ReadStorage<'_>, Error> {
         if let Some(kept) = self.storage.get() {
             return Ok(ReadStorage::Kept(kept));
         }
-        let decoded = StorageSettings::decode(&self.header, section, datatype)?;
+        let decoded = StorageSettings::decode(&self.messages_in(section), section)?;
         Ok(if decoded.can_be_kept() {
             ReadStorage::Kept(self.storage.get_or_init(|| decoded))
         } else {
@@ -102,6 +96,66 @@ impl DatasetState {
             return Ok(None);
         };
         Ok(Some(RetainedFilterPipeline::from_resolved(body)?))
+    }
+}
+
+/// Parsers of a [`DatasetState`]'s header messages that keep decoded datatypes and dataspaces in
+/// that state.
+pub(super) struct DatasetMessages<'a> {
+    state: &'a DatasetState,
+    messages: HeaderMessages<'a>,
+}
+
+impl<'a> DatasetMessages<'a> {
+    pub(super) fn datatype(&self) -> Result<&'a Shared<read::Datatype>, Error> {
+        if let Some(kept) = self.state.datatype.get() {
+            return Ok(kept);
+        }
+        let decoded = Shared::new(self.messages.datatype()?);
+        Ok(self.state.datatype.get_or_init(|| decoded))
+    }
+
+    pub(super) fn dataspace(&self) -> Result<&'a Dataspace, Error> {
+        if let Some(kept) = self.state.dataspace.get() {
+            return Ok(kept);
+        }
+        let decoded = self.messages.dataspace()?;
+        Ok(self.state.dataspace.get_or_init(|| decoded))
+    }
+
+    pub(super) fn filter_pipeline_body(&self) -> Result<Option<ResolvedBody<'a>>, Error> {
+        self.messages.filter_pipeline_body()
+    }
+
+    pub(super) fn data_layout(&self) -> Result<DataLayout, Error> {
+        self.messages.data_layout()
+    }
+
+    pub(super) fn has_external_storage(&self) -> bool {
+        self.messages.has_external_storage()
+    }
+
+    pub(super) fn fill_value(&self) -> Result<Option<FillValueMessage>, Error> {
+        self.messages.fill_value()
+    }
+
+    pub(super) fn with_fill_value<R>(
+        &self,
+        read: impl FnOnce(FillValueView<'_>) -> R,
+    ) -> Result<Option<R>, Error> {
+        self.messages.with_fill_value(read)
+    }
+
+    pub(super) fn filter_pipeline(&self) -> Result<Option<FilterPipeline>, Error> {
+        self.messages.filter_pipeline()
+    }
+
+    pub(super) fn filters(&self) -> Result<Vec<Filter>, Error> {
+        self.messages.filters()
+    }
+
+    pub(super) const fn needs_section(&self) -> bool {
+        self.messages.needs_section()
     }
 }
 
@@ -131,20 +185,15 @@ pub(super) struct StorageSettings {
 }
 
 impl StorageSettings {
-    /// Decodes the storage messages of `header`, or rejects external storage.
-    fn decode(
-        header: &ObjectHeader,
-        section: &ReadSection<'_>,
-        datatype: &Datatype,
-    ) -> Result<Self, Error> {
-        let messages = section.messages(header);
+    /// Decodes the dataset's storage messages, or rejects external storage.
+    fn decode(messages: &DatasetMessages<'_>, section: &ReadSection<'_>) -> Result<Self, Error> {
         if messages.has_external_storage() {
             return Err(FormatError::UnsupportedExternalStorage.into());
         }
         let layout = messages.data_layout()?;
         let pipeline = messages.filter_pipeline()?;
         let element_size = hdf5_pure_format::__private::stored_element_size_usize(
-            datatype,
+            messages.datatype()?.datatype(),
             section.format_widths().offsets,
         )?;
         let fill_value = match messages.fill_value() {
