@@ -9,7 +9,9 @@ use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::ObjectHeaderAllocationGeometry;
+use hdf5_pure_format::__private::SectionInfoCounts;
 use hdf5_pure_space::__private::ManagerKind;
+use hdf5_pure_space::__private::TRAILING_RESERVE_TAILS;
 use hdf5_pure_space::__private::{Extent, FreeClass, PagedTail, SessionSpace};
 
 use self::layout::PageLayout;
@@ -71,12 +73,19 @@ impl PagedPersistencePlan {
             .min()
             .ok_or_else(|| FormatError::Internal("a PAGE extension has no root encoding".into()))?;
         let extension_length = ByteLength::new(extension_len);
-        if let Some(tail) =
-            space.plan_paged_tail(eoa, freed, old_blocks, extension_length, false)?
+        if !space.paged_tail_retains_admitted_sections(eoa, freed, old_blocks)
+            && let Some(tail) =
+                space.plan_paged_tail(eoa, freed, old_blocks, extension_length, false)?
             && tail.post.admitted_snapshot().sections().next().is_none()
         {
             let managers = ManagerProjection::new(tail.post.admitted_snapshot(), widths)?;
-            if let Some(extension) = contiguous_extension(&tail, &managers, geometry, page)? {
+            if let Some(extension) = contiguous_extension(
+                geometry,
+                page,
+                tail.allocation,
+                managers.encoded_len(),
+                managers.block_lengths(),
+            )? {
                 return Self::contiguous(tail, managers, extension).map(Some);
             }
         }
@@ -115,35 +124,55 @@ impl PagedPersistencePlan {
         if reuse_only {
             return Ok(None);
         }
-        let mut tail = space
-            .plan_paged_tail(eoa, freed, old_blocks, capacity.bytes.length(), true)?
-            .ok_or_else(|| {
-                FormatError::Internal("an appended PAGE tail requires no reusable extent".into())
-            })?;
-        let mut managers = ManagerProjection::new(tail.post.admitted_snapshot(), widths)?;
-        if managers.is_empty() {
-            tail = space
-                .plan_paged_tail(
-                    eoa,
-                    freed,
-                    old_blocks,
-                    capacity.with_spare_byte()?.bytes.length(),
-                    true,
-                )?
-                .ok_or_else(|| {
-                    FormatError::Internal(
-                        "an appended PAGE tail requires no reusable extent".into(),
-                    )
-                })?;
-            managers = ManagerProjection::new(tail.post.admitted_snapshot(), widths)?;
-        }
-        if let Some(extension) = contiguous_extension(&tail, &managers, geometry, page)? {
-            return Self::contiguous(tail, managers, extension).map(Some);
-        }
-        drop(tail);
-        drop(managers);
         let append = space.plan_paged_append(eoa, freed, old_blocks)?;
-        let base = ManagerProjection::new(append.admitted_snapshot(), widths)?;
+        let mut base = ManagerProjection::new(append.admitted_snapshot(), widths)?;
+        let initial_end = eoa.checked_add(capacity.bytes.get())?;
+        let chosen_len = if base.is_empty() && initial_end.get().is_multiple_of(page.get()) {
+            capacity.with_spare_byte()?.bytes
+        } else {
+            capacity.bytes
+        };
+        chosen_len
+            .get()
+            .checked_mul(TRAILING_RESERVE_TAILS * 2)
+            .and_then(|reserve| reserve.checked_next_multiple_of(page.get()))
+            .ok_or(FormatError::OffsetOverflow {
+                offset: chosen_len.get(),
+                length: TRAILING_RESERVE_TAILS * 2,
+            })?;
+        let allocation =
+            Extent::new(eoa, chosen_len.length()).ok_or(FormatError::OffsetOverflow {
+                offset: eoa.get(),
+                length: chosen_len.get(),
+            })?;
+        let final_eoa = allocation
+            .end()
+            .get()
+            .checked_next_multiple_of(page.get())
+            .map(RelativeAddress::new)
+            .ok_or(FormatError::OffsetOverflow {
+                offset: allocation.end().get(),
+                length: page.get(),
+            })?;
+        let tail_extent = Extent::between(allocation.end(), final_eoa);
+        let post_append = PostAppendBlocks::from_base(&base, tail_extent, widths)?;
+        if let Some(extension) = contiguous_extension(
+            geometry,
+            page,
+            allocation,
+            post_append.encoded_len,
+            post_append.block_lengths().iter().copied(),
+        )? {
+            let tail = append.reserve(chosen_len.length())?;
+            if tail_extent.is_some() {
+                base = base.refresh_kinds(
+                    tail.post.admitted_snapshot(),
+                    &[ManagerKind::PagedSmallMetadata],
+                )?;
+            }
+            debug_assert_eq!(base.encoded_len(), post_append.encoded_len);
+            return Self::contiguous(tail, base, extension).map(Some);
+        }
         let mut chosen = None;
         for controls in [false, true] {
             if let Some(layout) = PageLayout::new(geometry, page, eoa, None, &base, controls)? {
@@ -151,7 +180,6 @@ impl PagedPersistencePlan {
                 break;
             }
         }
-        drop(base);
         let layout = chosen.ok_or_else(|| {
             FormatError::Internal("an appended PAGE reservation has no layout".into())
         })?;
@@ -160,7 +188,7 @@ impl PagedPersistencePlan {
                 FormatError::Internal("a PAGE reservation ends before its start".into())
             })?,
         ))?;
-        Self::placed(tail, layout, &[], widths, None).map(Some)
+        Self::placed(tail, layout, &[], base).map(Some)
     }
 
     /// Returns the planned publication state and its complete reservation coverage.
@@ -196,10 +224,16 @@ impl PagedPersistencePlan {
         if managers.is_empty() {
             return Ok(None);
         }
-        if let Some(extension) = contiguous_extension(&tail, &managers, geometry, page)? {
+        if let Some(extension) = contiguous_extension(
+            geometry,
+            page,
+            tail.allocation,
+            managers.encoded_len(),
+            managers.block_lengths(),
+        )? {
             return Self::contiguous(tail, managers, extension).map(Some);
         }
-        Self::reused(tail, managers, geometry, page, widths)
+        Self::reused(tail, managers, geometry, page)
     }
 
     fn contiguous(
@@ -232,7 +266,6 @@ impl PagedPersistencePlan {
         mut base: ManagerProjection,
         geometry: &ObjectHeaderAllocationGeometry<'_>,
         page: FileSpacePageSize,
-        widths: FormatWidths,
     ) -> Result<Option<Self>, FormatError> {
         let root = layout::root_allocation(geometry, page, tail.allocation.start())?;
         if !tail.allocation.range().contains(root.range()) {
@@ -263,9 +296,14 @@ impl PagedPersistencePlan {
             return Ok(None);
         }
         if !boundary.is_empty() {
-            drop(base);
-            (tail, _) = tail.with_metadata_padding(&boundary)?;
-            base = ManagerProjection::new(tail.post.admitted_snapshot(), widths)?;
+            let promoted_raw;
+            (tail, promoted_raw) = tail.with_metadata_padding(&boundary)?;
+            let kinds: &[ManagerKind] = if promoted_raw {
+                &PAGED_MANAGER_KINDS
+            } else {
+                &[ManagerKind::PagedSmallMetadata]
+            };
+            base = base.refresh_kinds(tail.post.admitted_snapshot(), kinds)?;
         }
         let mut chosen = None;
         for controls in [false, true] {
@@ -282,7 +320,7 @@ impl PagedPersistencePlan {
             }
         }
         chosen
-            .map(|layout| Self::placed(tail, layout, &boundary, widths, Some(base)))
+            .map(|layout| Self::placed(tail, layout, &boundary, base))
             .transpose()
     }
 
@@ -290,8 +328,7 @@ impl PagedPersistencePlan {
         mut tail: PagedTail,
         layout: PageLayout,
         boundary: &[Extent],
-        widths: FormatWidths,
-        cached: Option<ManagerProjection>,
+        mut managers: ManagerProjection,
     ) -> Result<Self, FormatError> {
         let PageLayout {
             extension,
@@ -305,16 +342,22 @@ impl PagedPersistencePlan {
             .copied()
             .filter(|gap| !boundary.contains(gap))
             .collect::<Vec<_>>();
-        let managers = if internal.is_empty() {
-            match cached {
-                Some(cached) => cached,
-                None => ManagerProjection::new(tail.post.admitted_snapshot(), widths)?,
-            }
+        let promoted_raw = if internal.is_empty() {
+            false
         } else {
-            drop(cached);
-            (tail, _) = tail.with_metadata_padding(&internal)?;
-            ManagerProjection::new(tail.post.admitted_snapshot(), widths)?
+            let promoted_raw;
+            (tail, promoted_raw) = tail.with_metadata_padding(&internal)?;
+            promoted_raw
         };
+        if promoted_raw {
+            managers =
+                managers.refresh_kinds(tail.post.admitted_snapshot(), &PAGED_MANAGER_KINDS)?;
+        } else if tail.appended || !internal.is_empty() {
+            managers = managers.refresh_kinds(
+                tail.post.admitted_snapshot(),
+                &[ManagerKind::PagedSmallMetadata],
+            )?;
+        }
         if (
             managers.section_count(ManagerKind::PagedSmallMetadata),
             managers
@@ -509,21 +552,108 @@ impl PublicationReservation {
     }
 }
 
+/// Measured manager block lengths for an appended reservation and any trailing page gap.
+struct PostAppendBlocks {
+    encoded_len: u64,
+    lengths: [[u64; 2]; PAGED_MANAGER_KINDS.len()],
+    count: usize,
+}
+
+impl PostAppendBlocks {
+    fn from_base(
+        base: &ManagerProjection,
+        tail_extent: Option<Extent>,
+        widths: FormatWidths,
+    ) -> Result<Self, FormatError> {
+        let mut lengths = [[0_u64; 2]; PAGED_MANAGER_KINDS.len()];
+        let mut count = 0;
+        let Some(tail_extent) = tail_extent else {
+            for pair in base.block_lengths() {
+                let slot = lengths.get_mut(count).ok_or_else(|| {
+                    FormatError::Internal("a PAGE projection has more than three managers".into())
+                })?;
+                *slot = pair;
+                count += 1;
+            }
+            return Ok(Self {
+                encoded_len: base.encoded_len(),
+                lengths,
+                count,
+            });
+        };
+        debug_assert_eq!(
+            crate::file_space_info::manager_wire(ManagerKind::PagedSmallMetadata).0,
+            0
+        );
+        let base_count = base.section_count(ManagerKind::PagedSmallMetadata);
+        let section_count = base_count
+            .checked_add(1)
+            .ok_or(FormatError::OffsetOverflow {
+                offset: base_count,
+                length: 1,
+            })?;
+        let sizes = base.section_sizes(ManagerKind::PagedSmallMetadata);
+        let added_group = u64::from(!sizes.contains(tail_extent.len().get()));
+        let size_groups =
+            sizes
+                .count()
+                .checked_add(added_group)
+                .ok_or(FormatError::OffsetOverflow {
+                    offset: sizes.count(),
+                    length: added_group,
+                })?;
+        let header_len = format::free_space_manager_header_len(widths);
+        let list_len = SectionInfoCounts::new(section_count, size_groups)?.encoded_len(widths)?;
+        lengths[0] = [header_len, list_len];
+        count = 1;
+        for (kind, pair) in base.measurements() {
+            if kind != ManagerKind::PagedSmallMetadata {
+                let slot = lengths.get_mut(count).ok_or_else(|| {
+                    FormatError::Internal("a PAGE projection has more than three managers".into())
+                })?;
+                *slot = pair;
+                count += 1;
+            }
+        }
+        let encoded_len =
+            lengths[..count]
+                .iter()
+                .try_fold(0_u64, |total, &[header, section_list]| {
+                    total
+                        .checked_add(header)
+                        .and_then(|sum| sum.checked_add(section_list))
+                        .ok_or(FormatError::OffsetOverflow {
+                            offset: total,
+                            length: header.saturating_add(section_list),
+                        })
+                })?;
+        Ok(Self {
+            encoded_len,
+            lengths,
+            count,
+        })
+    }
+
+    fn block_lengths(&self) -> &[[u64; 2]] {
+        &self.lengths[..self.count]
+    }
+}
+
 fn contiguous_extension(
-    tail: &PagedTail,
-    managers: &ManagerProjection,
     geometry: &ObjectHeaderAllocationGeometry<'_>,
     page: FileSpacePageSize,
+    allocation: Extent,
+    encoded_len: u64,
+    block_lengths: impl IntoIterator<Item = [u64; 2]>,
 ) -> Result<Option<Vec<Extent>>, FormatError> {
-    let Some(len) = tail
-        .allocation
+    let Some(len) = allocation
         .len()
-        .checked_sub(ByteLength::new(managers.encoded_len()))
+        .checked_sub(ByteLength::new(encoded_len))
         .filter(|len| !len.is_zero())
     else {
         return Ok(None);
     };
-    let ranges = match geometry.contiguous_allocations(tail.allocation.start(), len.get()) {
+    let ranges = match geometry.contiguous_allocations(allocation.start(), len.get()) {
         Ok(ranges) => ranges,
         Err(FormatError::NestingDepthExceeded | FormatError::ValueTooLargeForPlatform { .. }) => {
             return Ok(None);
@@ -546,7 +676,7 @@ fn contiguous_extension(
         .last()
         .ok_or_else(|| FormatError::Internal("a PAGE extension has no chunks".into()))?
         .end();
-    for lengths in managers.block_lengths() {
+    for lengths in block_lengths {
         for len in lengths {
             let block = layout::place(page, cursor, len)?;
             if block.start() != cursor {
@@ -625,7 +755,12 @@ impl ManagerCapacity {
     }
 }
 
-const PAGED_MANAGERS: u64 = 3;
+const PAGED_MANAGER_KINDS: [ManagerKind; 3] = [
+    ManagerKind::PagedSmallMetadata,
+    ManagerKind::PagedSmallRaw,
+    ManagerKind::PagedLargeGeneric,
+];
+const PAGED_MANAGERS: u64 = PAGED_MANAGER_KINDS.len() as u64;
 // Removing one reservation can add two partial edges and split one aligned interior.
 // Appending instead restores at most one aligned run and adds one metadata-page tail.
 const RESERVATION_SECTION_LIMIT: usize = 3;
