@@ -205,7 +205,7 @@ pub(crate) trait Store: ReadAt<PhysicalAddress> {
     ///
     /// Returns [`Error::AllocationPublicationUncertain`] if an earlier outcome is uncertain.
     /// Returns [`Error::Format`] if address conversion or PAGE allocation geometry is invalid.
-    /// Returns [`Error::Io`] if writing the allocation fails.
+    /// Returns `Error::Io` if writing the allocation fails.
     /// Propagates authoritative-manager read and parse errors.
     fn allocate(
         &mut self,

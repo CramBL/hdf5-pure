@@ -151,7 +151,7 @@ impl WriteEngine {
     ///
     /// Returns [`Error::Format`] if a prepared update cannot be resolved, the emitted length
     /// differs from its reservation, or allocation geometry is invalid.
-    /// Returns [`Error::Io`] if writing the heap or allocation padding fails.
+    /// Returns `Error::Io` if writing the heap or allocation padding fails.
     pub(super) fn append_dense_attrs(
         &mut self,
         region: &mut OhRegion,
@@ -179,7 +179,7 @@ impl WriteEngine {
     /// emitted length differs from its reservation. Returns
     /// [`Error::AllocationPublicationUncertain`] if allocation publication is uncertain.
     /// Propagates allocation and address-conversion
-    /// errors. Returns [`Error::Io`] if writing the heap, indexes, or allocation padding fails.
+    /// errors. Returns `Error::Io` if writing the heap, indexes, or allocation padding fails.
     pub(super) fn place_dense_attrs(
         &mut self,
         plan: &DenseAttrPlan,

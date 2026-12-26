@@ -534,7 +534,7 @@ impl WriteEngine {
     /// # Errors
     ///
     /// Returns [`Error::Format`] for chunk-size arithmetic, array geometry or encoding errors, or
-    /// invalid allocated addresses. Returns [`Error::Io`] if writing payload, metadata, or PAGE
+    /// invalid allocated addresses. Returns `Error::Io` if writing payload, metadata, or PAGE
     /// padding fails, or [`Error::AllocationPublicationUncertain`] if allocation publication is
     /// uncertain.
     fn write_paged_appended_chunks(
@@ -653,7 +653,7 @@ impl WriteEngine {
     /// # Errors
     ///
     /// Returns [`Error::Format`] for chunk or index geometry, address conversion, encoding, or
-    /// reservation length errors. Returns [`Error::Io`] if content or padding writes fail, or
+    /// reservation length errors. Returns `Error::Io` if content or padding writes fail, or
     /// [`Error::AllocationPublicationUncertain`] if allocation publication is uncertain.
     fn write_contiguous_chunk_set<'a>(
         &mut self,
@@ -713,7 +713,7 @@ impl WriteEngine {
     /// # Errors
     ///
     /// Returns [`Error::Format`] for invalid geometry, addresses, slot records, or header encoding.
-    /// Returns [`Error::Io`] if writing payload, metadata, or padding fails, or
+    /// Returns `Error::Io` if writing payload, metadata, or padding fails, or
     /// [`Error::AllocationPublicationUncertain`] if allocation publication is uncertain.
     fn write_array_chunk_set<'a>(
         &mut self,
@@ -1148,7 +1148,7 @@ impl WriteEngine {
     ///
     /// Returns [`Error::Format`] if array geometry is absent, the payload is empty, provider output
     /// differs from its records, or geometry, address conversion, or encoding fails. Returns
-    /// provider errors through [`Error::Format`], [`Error::Io`] for failed writes, or
+    /// provider errors through [`Error::Format`], `Error::Io` for failed writes, or
     /// [`Error::AllocationPublicationUncertain`] if allocation publication is uncertain.
     fn write_paged_verbatim_chunks(
         &mut self,

@@ -200,7 +200,7 @@ enum PatchField {
     Trailing,
 }
 
-/// Borrowed bytes ordered as strings decoded by [`String::from_utf8_lossy`].
+/// Borrowed bytes ordered as strings decoded by [`alloc::string::String::from_utf8_lossy`].
 struct LossyName<'a>(&'a [u8]);
 
 impl LossyName<'_> {

@@ -1,3 +1,5 @@
+//! Opens or creates an HDF5 file in a child process for file-locking tests.
+
 use core::error::Error as StdError;
 use std::env;
 

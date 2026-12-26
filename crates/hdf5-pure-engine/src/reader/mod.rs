@@ -143,7 +143,7 @@ use crate::source::ReadSeekSource;
 use crate::source::Source;
 use crate::source::SourceReader;
 use crate::source::ValidatedSource;
-#[cfg(all(doc, feature = "fs"))]
+#[cfg(doc)]
 use crate::swmr_source::SWMR_METADATA_READ_ATTEMPTS;
 #[cfg(feature = "fs")]
 use crate::swmr_source::SwmrSource;
@@ -1159,7 +1159,7 @@ impl FileInner {
     ///
     /// Returns the configuration and address errors of
     /// [`from_opening_session`](Self::from_opening_session).
-    #[cfg(any(test, doc))]
+    #[cfg(test)]
     fn from_rw_session(
         session: WriteEngine,
         properties: FileAccessProperties,
