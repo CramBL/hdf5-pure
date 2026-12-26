@@ -37,12 +37,12 @@ impl Layout {
         Self {
             encoding,
             inline_elements: creation.inline_elements(),
-            min_elements_bits: creation.min_elements().get().trailing_zeros(),
+            min_elements_bits: creation.min_elements().trailing_zeros(),
             page_nelmts: creation.bit_geometry().page_nelmts(),
             block_offset_len: creation.bit_geometry().max_index_bits().get().div_ceil(8),
-            first_super_block: 2 * creation.min_data_blocks().get().trailing_zeros(),
+            first_super_block: 2 * creation.min_data_blocks().trailing_zeros(),
             super_blocks: u32::from(creation.bit_geometry().max_index_bits().get()) + 1
-                - creation.min_elements().get().trailing_zeros(),
+                - creation.min_elements().trailing_zeros(),
         }
     }
 

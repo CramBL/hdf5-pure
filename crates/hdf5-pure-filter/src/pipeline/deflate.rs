@@ -19,6 +19,8 @@ use flate2::write::ZlibEncoder as Flate2ZlibEncoder;
 #[cfg(feature = "fast-deflate")]
 use flate2::{Compression, Decompress, FlushDecompress, Status};
 use hdf5_pure_core::{DeflateLevel, FormatError};
+#[cfg(all(feature = "deflate", feature = "fast-deflate"))]
+use miniz_oxide as _;
 #[cfg(all(feature = "deflate", not(feature = "fast-deflate")))]
 use miniz_oxide::deflate::core::{self as deflate_core, CompressorOxide, TDEFLFlush, TDEFLStatus};
 #[cfg(all(feature = "deflate", not(feature = "fast-deflate")))]

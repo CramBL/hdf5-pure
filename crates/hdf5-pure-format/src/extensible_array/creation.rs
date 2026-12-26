@@ -119,14 +119,14 @@ impl ExtensibleArrayCreationParameters {
         ) else {
             return None;
         };
-        if !min_elements.get().is_power_of_two()
-            || !min_data_blocks.get().is_power_of_two()
+        if !min_elements.is_power_of_two()
+            || !min_data_blocks.is_power_of_two()
             || min_data_blocks.get() < MIN_DATA_BLOCKS
         {
             return None;
         }
-        let min_elements_bits = min_elements.get().trailing_zeros();
-        let first_super_block = 2 * min_data_blocks.get().trailing_zeros();
+        let min_elements_bits = min_elements.trailing_zeros();
+        let first_super_block = 2 * min_data_blocks.trailing_zeros();
         let Some(super_blocks) =
             (bits.max_index_bits().get() as u32 + 1).checked_sub(min_elements_bits)
         else {

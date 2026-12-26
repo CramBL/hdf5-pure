@@ -357,7 +357,7 @@ impl FixedArrayPageRef {
             .length()
             .checked_sub(CHECKSUM_LEN)
             .ok_or(FormatError::InvalidFixedArrayGeometry)?;
-        let entries = body / NonZeroU64::from(encoding.stride()).get();
+        let entries = body / NonZeroU64::from(encoding.stride());
         Ok(first_slot..geometry::sum([first_slot, entries])?)
     }
 }
