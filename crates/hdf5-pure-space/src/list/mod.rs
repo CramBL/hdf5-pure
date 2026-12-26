@@ -925,26 +925,31 @@ impl TrackedSpace for FreeList {
 /// list containing the whole run. The union reports whether the file's last bytes are all
 /// unreferenced, which determines whether the file can shrink.
 ///
-/// The regions are walked from the top, joining those that touch: because each list is coalesced
-/// and the lists do not overlap, a region can only extend the run when its end meets the run's
-/// start, so one descending pass is exact.
-pub fn trailing_run_start<'a, I>(lists: I, eof: RelativeAddress) -> RelativeAddress
-where
-    I: IntoIterator<Item = &'a FreeList>,
-{
-    let mut all: Vec<Extent> = lists
-        .into_iter()
-        .flat_map(|list| list.regions.iter().copied())
-        .collect();
-    all.sort_unstable_by_key(|extent| extent.start());
+/// Repeatedly binary-searches each list's sorted regions in place from `eof` without allocating,
+/// lowering the run start across any region that reaches or crosses the current start.
+pub fn trailing_run_start<'a>(
+    lists: impl AsRef<[&'a FreeList]>,
+    eof: RelativeAddress,
+) -> RelativeAddress {
+    let lists = lists.as_ref();
     let mut start = eof;
-    for extent in all.iter().rev() {
-        if extent.end() < start {
-            break;
+    loop {
+        let mut extended = false;
+        for list in lists {
+            let index = list
+                .regions
+                .partition_point(|region| region.start() < start);
+            if let Some(&predecessor) = index.checked_sub(1).and_then(|i| list.regions.get(i))
+                && predecessor.end() >= start
+            {
+                start = predecessor.start();
+                extended = true;
+            }
         }
-        start = start.min(extent.start());
+        if !extended {
+            return start;
+        }
     }
-    start
 }
 
 const SMALL_TAKE_RANGES_LIMIT: usize = 16;
@@ -1288,6 +1293,57 @@ mod tests {
     fn take_trailing_empty_list() {
         let mut fl = FreeList::new();
         assert_eq!(fl.take_trailing(RelativeAddress::new(0)), None);
+    }
+
+    #[rstest]
+    #[case::empty_slice(vec![], 600, 600)]
+    #[case::empty_lists(vec![vec![], vec![], vec![]], 600, 600)]
+    #[case::zero_eof(vec![vec![(0, 100)], vec![]], 0, 0)]
+    #[case::gap_at_eof(vec![vec![(100, 100), (300, 299)], vec![(200, 50)]], 600, 600)]
+    #[case::single_list_with_interior_hole(vec![vec![(100, 50), (400, 200)]], 600, 400)]
+    #[case::single_list_reaches_zero(vec![vec![(0, 600)]], 600, 0)]
+    #[case::single_list_reaches_u64_max(vec![vec![(u64::MAX - 200, 200)]], u64::MAX, u64::MAX - 200)]
+    #[case::cross_list_alternating_runs(
+        vec![
+            vec![(0, 40), (100, 100), (500, 100)],
+            vec![(200, 100), (600, 100)],
+            vec![(300, 100), (700, 100)],
+            vec![(400, 100), (800, 100)],
+        ],
+        900,
+        100
+    )]
+    #[case::cross_list_overlapping_runs(
+        vec![vec![(200, 250)], vec![(350, 250)], vec![(100, 120), (400, 50)]],
+        600,
+        100
+    )]
+    #[case::extent_straddling_eof(vec![vec![(300, 100)], vec![(400, 300)]], 600, 300)]
+    #[case::extents_above_eof_ignored(vec![vec![(400, 200), (700, 100)], vec![(600, 50)]], 600, 400)]
+    #[case::extents_above_eof_with_live_gap(
+        vec![vec![(400, 100), (700, 100)], vec![(600, 50)]],
+        600,
+        600
+    )]
+    fn trailing_run_start_walks_free_lists_backward(
+        #[case] inputs: Vec<Vec<(u64, u64)>>,
+        #[case] eof: u64,
+        #[case] expected: u64,
+    ) {
+        let lists: Vec<FreeList> = inputs
+            .iter()
+            .map(|extents| {
+                FreeList::from_sorted(extents.iter().map(|&(start, len)| {
+                    Extent::new(RelativeAddress::new(start), ByteLength::new(len)).unwrap()
+                }))
+                .unwrap()
+            })
+            .collect();
+        let refs: Vec<&FreeList> = lists.iter().collect();
+        assert_eq!(
+            trailing_run_start(&refs, RelativeAddress::new(eof)),
+            RelativeAddress::new(expected)
+        );
     }
 
     #[test]
