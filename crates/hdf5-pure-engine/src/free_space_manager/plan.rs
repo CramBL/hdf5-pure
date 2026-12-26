@@ -364,6 +364,62 @@ impl ManagerProjection {
         Self::from_managers(widths, ManagerSections::from_snapshot(snapshot))
     }
 
+    /// Rebuilds the projected managers for `kinds` from `snapshot`, keeping the remaining managers.
+    pub(crate) fn refresh_kinds(
+        mut self,
+        snapshot: AdmittedFreeSnapshot<'_>,
+        kinds: &[ManagerKind],
+    ) -> Result<Self, FormatError> {
+        let mut selected = [false; ALL_MANAGER_KINDS.len()];
+        for &kind in kinds {
+            selected[manager_kind_index(kind)] = true;
+        }
+        if !selected.iter().any(|&flag| flag) {
+            return Ok(self);
+        }
+        self.blocks
+            .retain(|block| !selected[manager_kind_index(block.kind)]);
+        let mut occupied_slots = [false; NUM_FILE_FSM_MANAGERS];
+        let mut encoded_len = 0_u64;
+        for block in &self.blocks {
+            let Some(slot) = occupied_slots.get_mut(block.slot) else {
+                return Err(FormatError::Internal(
+                    "a free-space manager slot exceeds File Space Info capacity".into(),
+                ));
+            };
+            *slot = true;
+            encoded_len = add_block_lengths(encoded_len, block.lengths)?;
+        }
+        for (index, &kind) in ALL_MANAGER_KINDS.iter().enumerate() {
+            if !selected[index] {
+                continue;
+            }
+            let Some(sections) = ManagerSections::for_kind(snapshot, kind) else {
+                continue;
+            };
+            let block = ProjectedManager::new(&sections, self.widths)?;
+            drop(sections);
+            let Some(slot) = occupied_slots.get_mut(block.slot) else {
+                return Err(FormatError::Internal(
+                    "a free-space manager slot exceeds File Space Info capacity".into(),
+                ));
+            };
+            if *slot {
+                return Err(FormatError::Internal(
+                    "two semantic free-space managers map to the same File Space Info slot".into(),
+                ));
+            }
+            *slot = true;
+            encoded_len = add_block_lengths(encoded_len, block.lengths)?;
+            let position = self
+                .blocks
+                .partition_point(|existing| existing.slot < block.slot);
+            self.blocks.insert(position, block);
+        }
+        self.encoded_len = encoded_len;
+        Ok(self)
+    }
+
     /// Borrows the distinct sizes for `kind`, with an empty view for an absent manager.
     pub fn section_sizes(&self, kind: ManagerKind) -> ManagerSectionSizes<'_> {
         ManagerSectionSizes(
@@ -413,18 +469,9 @@ impl ManagerProjection {
             widths,
             encoded_len: 0,
         };
-        let encoded_len =
-            projection
-                .block_lengths()
-                .try_fold(0_u64, |length, [header, section_list]| {
-                    length
-                        .checked_add(header)
-                        .and_then(|sum| sum.checked_add(section_list))
-                        .ok_or(FormatError::OffsetOverflow {
-                            offset: length,
-                            length: header.saturating_add(section_list),
-                        })
-                })?;
+        let encoded_len = projection
+            .block_lengths()
+            .try_fold(0_u64, add_block_lengths)?;
         projection.encoded_len = encoded_len;
         Ok(projection)
     }
@@ -525,6 +572,32 @@ impl ManagerProjection {
         ManagerPlan::new(widths, blocks, RelativeAddress::ZERO)
     }
 }
+
+fn add_block_lengths(total: u64, [header, section_list]: [u64; 2]) -> Result<u64, FormatError> {
+    total
+        .checked_add(header)
+        .and_then(|sum| sum.checked_add(section_list))
+        .ok_or(FormatError::OffsetOverflow {
+            offset: total,
+            length: header.saturating_add(section_list),
+        })
+}
+
+fn manager_kind_index(kind: ManagerKind) -> usize {
+    match kind {
+        ManagerKind::Flat => 0,
+        ManagerKind::PagedLargeGeneric => 1,
+        ManagerKind::PagedSmallMetadata => 2,
+        ManagerKind::PagedSmallRaw => 3,
+    }
+}
+
+const ALL_MANAGER_KINDS: [ManagerKind; 4] = [
+    ManagerKind::Flat,
+    ManagerKind::PagedLargeGeneric,
+    ManagerKind::PagedSmallMetadata,
+    ManagerKind::PagedSmallRaw,
+];
 
 /// Constructs a nonempty stored allocation with a checked exclusive end.
 ///
@@ -678,7 +751,9 @@ mod tests {
     use hdf5_pure_core::OffsetWidth;
     use hdf5_pure_format::__private::FreeSpaceManagerHeader;
     use hdf5_pure_format::__private::{SECTION_CLASS_LARGE, SECTION_CLASS_SMALL};
-    use hdf5_pure_space::__private::{Extent, FreeList, SessionSpace};
+    use hdf5_pure_space::__private::{
+        AllocationClass, Extent, FreeClass, FreeList, PageType, SessionSpace,
+    };
     use rstest::rstest;
     use test_util::free_space;
 
@@ -923,5 +998,262 @@ mod tests {
             start.checked_add(82).unwrap()
         );
         assert_eq!(plan.end_of_managers, RelativeAddress::new(u64::MAX));
+    }
+
+    #[test]
+    fn refresh_kinds_matches_full_projection_when_adding_updating_and_removing_managers() {
+        let page = FileSpacePageSize::DEFAULT;
+        let widths = FormatWidths::from_sizes(8, 8).unwrap();
+        let mut space =
+            SessionSpace::from_strategy(Some(FileSpaceStrategy::Page), ByteLength::new(1), page);
+        space.seed_persisted(
+            Some(ManagerKind::PagedSmallRaw),
+            Extent::new(RelativeAddress::new(5_000), ByteLength::new(200)).unwrap(),
+        );
+        space.seed_persisted(
+            Some(ManagerKind::PagedLargeGeneric),
+            Extent::new(RelativeAddress::new(8_192), ByteLength::new(page.get())).unwrap(),
+        );
+        space.finish_seed();
+
+        let projection = ManagerProjection::new(space.admitted_snapshot(), widths)
+            .unwrap()
+            .refresh_kinds(space.admitted_snapshot(), &[])
+            .unwrap();
+        assert_projection_matches_snapshot(
+            projection,
+            space.admitted_snapshot(),
+            widths,
+            RelativeAddress::new(16_384),
+        );
+
+        let projection = ManagerProjection::new(space.admitted_snapshot(), widths).unwrap();
+        space.record_freed(
+            RelativeAddress::new(32_768),
+            Extent::new(RelativeAddress::new(100), ByteLength::new(128)).unwrap(),
+            FreeClass::Page(PageType::Meta),
+        );
+        let projection = projection
+            .refresh_kinds(
+                space.admitted_snapshot(),
+                &[
+                    ManagerKind::PagedSmallMetadata,
+                    ManagerKind::PagedSmallMetadata,
+                ],
+            )
+            .unwrap();
+        assert_projection_matches_snapshot(
+            projection,
+            space.admitted_snapshot(),
+            widths,
+            RelativeAddress::new(16_384),
+        );
+
+        let projection = ManagerProjection::new(space.admitted_snapshot(), widths).unwrap();
+        space.record_freed(
+            RelativeAddress::new(32_768),
+            Extent::new(RelativeAddress::new(300), ByteLength::new(64)).unwrap(),
+            FreeClass::Page(PageType::Meta),
+        );
+        let projection = projection
+            .refresh_kinds(
+                space.admitted_snapshot(),
+                &[ManagerKind::PagedSmallMetadata],
+            )
+            .unwrap();
+        assert_projection_matches_snapshot(
+            projection,
+            space.admitted_snapshot(),
+            widths,
+            RelativeAddress::new(16_384),
+        );
+
+        let projection = ManagerProjection::new(space.admitted_snapshot(), widths).unwrap();
+        assert_eq!(
+            space.allocate(ByteLength::new(128), AllocationClass::Metadata),
+            Some(Extent::new(RelativeAddress::new(100), ByteLength::new(128)).unwrap())
+        );
+        assert_eq!(
+            space.allocate(ByteLength::new(64), AllocationClass::Metadata),
+            Some(Extent::new(RelativeAddress::new(300), ByteLength::new(64)).unwrap())
+        );
+        let projection = projection
+            .refresh_kinds(
+                space.admitted_snapshot(),
+                &[ManagerKind::PagedSmallMetadata],
+            )
+            .unwrap();
+        assert_projection_matches_snapshot(
+            projection,
+            space.admitted_snapshot(),
+            widths,
+            RelativeAddress::new(16_384),
+        );
+    }
+
+    #[test]
+    fn refresh_kinds_matches_full_projection_after_whole_page_promotion() {
+        let page = FileSpacePageSize::DEFAULT;
+        let widths = FormatWidths::from_sizes(8, 8).unwrap();
+        let mut space =
+            SessionSpace::from_strategy(Some(FileSpaceStrategy::Page), ByteLength::new(1), page);
+        space.seed_persisted(
+            Some(ManagerKind::PagedSmallMetadata),
+            Extent::new(RelativeAddress::new(4_096), ByteLength::new(2_048)).unwrap(),
+        );
+        space.seed_persisted(
+            Some(ManagerKind::PagedSmallRaw),
+            Extent::new(RelativeAddress::new(12_288 + 128), ByteLength::new(256)).unwrap(),
+        );
+        space.finish_seed();
+
+        let projection = ManagerProjection::new(space.admitted_snapshot(), widths).unwrap();
+        space.record_freed(
+            RelativeAddress::new(24_576),
+            Extent::new(RelativeAddress::new(6_144), ByteLength::new(2_048)).unwrap(),
+            FreeClass::Page(PageType::Meta),
+        );
+        let projection = projection
+            .refresh_kinds(
+                space.admitted_snapshot(),
+                &[
+                    ManagerKind::PagedSmallMetadata,
+                    ManagerKind::PagedSmallRaw,
+                    ManagerKind::PagedLargeGeneric,
+                ],
+            )
+            .unwrap();
+        assert_projection_matches_snapshot(
+            projection,
+            space.admitted_snapshot(),
+            widths,
+            RelativeAddress::new(24_576),
+        );
+    }
+
+    #[test]
+    fn refresh_kinds_rejects_slot_collision() {
+        let widths = FormatWidths::from_sizes(8, 8).unwrap();
+        let flat_free = FreeList::from_sorted([Extent::new(
+            RelativeAddress::new(2_848),
+            ByteLength::new(1_600),
+        )
+        .unwrap()])
+        .unwrap();
+        let projection =
+            ManagerProjection::new(AdmittedFreeSnapshot::flat(&flat_free), widths).unwrap();
+
+        let mut paged_space = SessionSpace::from_strategy(
+            Some(FileSpaceStrategy::Page),
+            ByteLength::new(1),
+            FileSpacePageSize::DEFAULT,
+        );
+        paged_space.seed_persisted(
+            Some(ManagerKind::PagedSmallRaw),
+            Extent::new(RelativeAddress::new(5_000), ByteLength::new(200)).unwrap(),
+        );
+        paged_space.finish_seed();
+
+        let error = projection
+            .refresh_kinds(
+                paged_space.admitted_snapshot(),
+                &[ManagerKind::PagedSmallRaw],
+            )
+            .unwrap_err();
+        assert_eq!(
+            error,
+            FormatError::Internal(
+                "two semantic free-space managers map to the same File Space Info slot".into()
+            )
+        );
+    }
+
+    #[test]
+    fn refresh_kinds_preserves_unencodable_measurement_and_deferred_error() {
+        let widths = FormatWidths::from_sizes(2, 2).unwrap();
+        let mut space = SessionSpace::from_strategy(
+            Some(FileSpaceStrategy::Page),
+            ByteLength::new(1),
+            FileSpacePageSize::DEFAULT,
+        );
+        space.seed_persisted(
+            Some(ManagerKind::PagedSmallRaw),
+            Extent::new(RelativeAddress::new(4_200), ByteLength::new(64)).unwrap(),
+        );
+        space.finish_seed();
+
+        let projection = ManagerProjection::new(space.admitted_snapshot(), widths).unwrap();
+        space.record_freed(
+            RelativeAddress::new(131_072),
+            Extent::new(RelativeAddress::new(70_000), ByteLength::new(64)).unwrap(),
+            FreeClass::Page(PageType::Meta),
+        );
+        let projection = projection
+            .refresh_kinds(
+                space.admitted_snapshot(),
+                &[ManagerKind::PagedSmallMetadata],
+            )
+            .unwrap();
+        let fresh = ManagerProjection::new(space.admitted_snapshot(), widths).unwrap();
+        assert_eq!(projection.encoded_len(), fresh.encoded_len());
+        assert_eq!(
+            projection.measurements().collect::<Vec<_>>(),
+            fresh.measurements().collect::<Vec<_>>()
+        );
+        assert_eq!(
+            projection.section_count(ManagerKind::PagedSmallMetadata),
+            fresh.section_count(ManagerKind::PagedSmallMetadata)
+        );
+        assert_eq!(
+            projection
+                .section_sizes(ManagerKind::PagedSmallMetadata)
+                .count(),
+            fresh.section_sizes(ManagerKind::PagedSmallMetadata).count()
+        );
+        assert_eq!(
+            projection.into_plan(RelativeAddress::new(512)).unwrap_err(),
+            fresh.into_plan(RelativeAddress::new(512)).unwrap_err()
+        );
+    }
+
+    fn assert_projection_matches_snapshot(
+        refreshed: ManagerProjection,
+        snapshot: AdmittedFreeSnapshot<'_>,
+        widths: FormatWidths,
+        start: RelativeAddress,
+    ) {
+        let expected = ManagerProjection::new(snapshot, widths).unwrap();
+        assert_eq!(refreshed.is_empty(), expected.is_empty());
+        assert_eq!(refreshed.encoded_len(), expected.encoded_len());
+        assert_eq!(
+            refreshed.measurements().collect::<Vec<_>>(),
+            expected.measurements().collect::<Vec<_>>()
+        );
+        for kind in ALL_MANAGER_KINDS {
+            assert_eq!(refreshed.section_count(kind), expected.section_count(kind));
+            assert_eq!(
+                refreshed.section_sizes(kind).count(),
+                expected.section_sizes(kind).count()
+            );
+        }
+        let refreshed_plan = refreshed.into_plan(start).unwrap();
+        let expected_plan = expected.into_plan(start).unwrap();
+        assert_eq!(refreshed_plan.slots(), expected_plan.slots());
+        assert_eq!(refreshed_plan.end(), expected_plan.end());
+        let refreshed_encoded = refreshed_plan
+            .encode_allocations()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        let expected_encoded = expected_plan
+            .encode_allocations()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(refreshed_encoded.len(), expected_encoded.len());
+        for (actual, want) in refreshed_encoded.iter().zip(&expected_encoded) {
+            assert_eq!(actual.header_address, want.header_address);
+            assert_eq!(actual.section_list_address, want.section_list_address);
+            assert_eq!(actual.header(), want.header());
+            assert_eq!(actual.section_list(), want.section_list());
+        }
     }
 }
