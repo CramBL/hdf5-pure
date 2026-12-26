@@ -1968,7 +1968,8 @@ impl<'a> AppendHeaderInspection<'a> {
                 | ChunkIndexLayout::SingleChunk { .. }
         ) {
             return Err(Error::AppendUnsupported(
-                "append requires a single-chunk, Fixed Array, or Extensible Array index",
+                "append requires a single-chunk, Fixed Array, Extensible Array, or version 1 \
+                 B-tree index",
             ));
         }
 
