@@ -42,7 +42,7 @@ fn commits_that_leave_reusable_sections_unchanged_allocate_independently_of_thei
 #[case::flat_creation(
     PersistedStrategy::FsmAggr,
     Edit::Create,
-    GrowthLimit { blocks: 16, bytes_per_section: 320, peak_bytes_per_section: 120 }
+    GrowthLimit { blocks: 16, bytes_per_section: 295, peak_bytes_per_section: 112 }
 )]
 #[case::flat_deletion(
     PersistedStrategy::FsmAggr,
@@ -52,12 +52,12 @@ fn commits_that_leave_reusable_sections_unchanged_allocate_independently_of_thei
 #[case::page_creation(
     PersistedStrategy::Page,
     Edit::Create,
-    GrowthLimit { blocks: 1_250, bytes_per_section: 1_145, peak_bytes_per_section: 105 }
+    GrowthLimit { blocks: 32, bytes_per_section: 162, peak_bytes_per_section: 80 }
 )]
 #[case::page_deletion(
     PersistedStrategy::Page,
     Edit::Delete,
-    GrowthLimit { blocks: 360, bytes_per_section: 220, peak_bytes_per_section: 75 }
+    GrowthLimit { blocks: 0, bytes_per_section: 0, peak_bytes_per_section: 0 }
 )]
 fn commits_that_change_reusable_sections_bound_allocations_per_section(
     #[case] strategy: PersistedStrategy,
@@ -79,7 +79,7 @@ fn commits_that_change_reusable_sections_bound_allocations_per_section(
 )]
 #[case::page(
     PersistedStrategy::Page,
-    GrowthLimit { blocks: 1_450, bytes_per_section: 1_195, peak_bytes_per_section: 105 }
+    GrowthLimit { blocks: 24, bytes_per_section: 122, peak_bytes_per_section: 56 }
 )]
 fn closing_after_deferred_deletions_bounds_allocations_per_section(
     #[case] strategy: PersistedStrategy,
@@ -110,7 +110,7 @@ fn closing_after_deferred_deletions_bounds_allocations_per_section(
 )]
 #[case::page(
     PersistedStrategy::Page,
-    GrowthLimit { blocks: 26, bytes_per_section: 255, peak_bytes_per_section: 75 }
+    GrowthLimit { blocks: 22, bytes_per_section: 210, peak_bytes_per_section: 68 }
 )]
 fn opening_an_editing_session_bounds_allocations_per_section(
     #[case] strategy: PersistedStrategy,
