@@ -36,122 +36,128 @@ fn retry_records_all_referenced_ea_blocks(
     #[case] staged_end: i32,
     #[case] before_references: [u64; 4],
     #[case] after_references: [u64; 4],
-    #[values(false, true)] filtered: bool,
 ) {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("ea.h5");
-    let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(FileSpaceSettings::none());
-    let dataset = builder
-        .create_dataset("d")
-        .with_data::<i32>(&(0..start).collect::<Vec<_>>())
-        .with_maxshape(&[MaxExtent::unlimited()])
-        .with_chunks(&[1]);
-    if filtered {
-        dataset.with_deflate(DeflateLevel::One);
-    }
-    builder.write(&path).unwrap();
-    let file = open(&path);
-    let base = fs::read(&path).unwrap();
-    let [header] = test_util::bytes::signature_offsets(&base, b"EAHD")[..] else {
-        panic!("expected one Extensible Array header");
+    let filtered_modes: &[bool] = if cfg!(any(feature = "deflate", feature = "fast-deflate")) {
+        &[false, true]
+    } else {
+        &[false]
     };
-    disk_log::start();
-    file.dataset("d")
-        .unwrap()
-        .append(&(start + 1000..staged_end + 1000).collect::<Vec<_>>())
-        .unwrap();
-    let trace = disk_log::finish();
-    file.close().unwrap();
-
-    let allocation = trace
-        .operations
-        .iter()
-        .position(|operation| matches!(operation, DiskOp::Write { offset: 0, .. }))
-        .unwrap();
-    let mut payloads = base.clone();
-    for operation in &trace.operations[..=allocation] {
-        operation.apply(&mut payloads);
-    }
-    let recorded_eof = |image: &[u8]| {
-        hdf5_pure_metadata::__private::superblock::read(image)
-            .unwrap()
-            .superblock
-            .eof_address()
-            .get()
-    };
-    assert!(recorded_eof(&base) < recorded_eof(&payloads));
-    assert!(recorded_eof(&payloads) <= payloads.len() as u64);
-    let fields_start =
-        header + ExtensibleArrayStats::fields_range(LengthWidth::Eight).start as usize;
-    let statistics = trace
-        .operations
-        .iter()
-        .position(|op| match op {
-            DiskOp::Write { offset, bytes } => {
-                let start = usize::try_from(*offset).unwrap();
-                start <= fields_start && fields_start < start + bytes.len()
-            }
-            DiskOp::SetLen(_) => false,
-        })
-        .unwrap();
-    assert!(allocation < statistics);
-    let mut references = base;
-    for op in &trace.operations[..statistics] {
-        op.apply(&mut references);
-    }
-    assert_ne!(payloads, references);
-    let mut published_statistics = references.clone();
-    trace.operations[statistics].apply(&mut published_statistics);
-    assert_eq!(ea_stats(&references, header)[4], start as u64);
-    assert_eq!(
-        ea_stats(&published_statistics, header)[4],
-        staged_end as u64
-    );
-
-    for (image, expected) in [
-        (payloads, before_references),
-        (references, after_references),
-        (published_statistics, after_references),
-    ] {
-        fs::write(&path, image).unwrap();
+    for &filtered in filtered_modes {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("ea.h5");
+        let mut builder = FileBuilder::new();
+        builder.with_file_space_settings(FileSpaceSettings::none());
+        let dataset = builder
+            .create_dataset("d")
+            .with_data::<i32>(&(0..start).collect::<Vec<_>>())
+            .with_maxshape(&[MaxExtent::unlimited()])
+            .with_chunks(&[1]);
+        if filtered {
+            dataset.with_deflate(DeflateLevel::One);
+        }
+        builder.write(&path).unwrap();
         let file = open(&path);
-        let mut dataset = file.dataset("d").unwrap();
-        assert_eq!(
-            dataset.read::<i32>().unwrap(),
-            (0..start).collect::<Vec<_>>()
-        );
-        dataset.append(&[start]).unwrap();
-        dataset.append(&[start + 1]).unwrap();
-        drop(dataset);
+        let base = fs::read(&path).unwrap();
+        let [header] = test_util::bytes::signature_offsets(&base, b"EAHD")[..] else {
+            panic!("expected one Extensible Array header");
+        };
+        disk_log::start();
+        file.dataset("d")
+            .unwrap()
+            .append(&(start + 1000..staged_end + 1000).collect::<Vec<_>>())
+            .unwrap();
+        let trace = disk_log::finish();
         file.close().unwrap();
 
-        let [secondary, secondary_bytes, data, capacity] = expected;
-        let bytes = fs::read(&path).unwrap();
-        let element_size = ExtensibleArrayHeader::parse_at(
-            &bytes,
-            header,
-            FormatWidths::from_sizes(8, 8).unwrap(),
-        )
-        .unwrap()
-        .element_size();
+        let allocation = trace
+            .operations
+            .iter()
+            .position(|operation| matches!(operation, DiskOp::Write { offset: 0, .. }))
+            .unwrap();
+        let mut payloads = base.clone();
+        for operation in &trace.operations[..=allocation] {
+            operation.apply(&mut payloads);
+        }
+        let recorded_eof = |image: &[u8]| {
+            hdf5_pure_metadata::__private::superblock::read(image)
+                .unwrap()
+                .superblock
+                .eof_address()
+                .get()
+        };
+        assert!(recorded_eof(&base) < recorded_eof(&payloads));
+        assert!(recorded_eof(&payloads) <= payloads.len() as u64);
+        let fields_start =
+            header + ExtensibleArrayStats::fields_range(LengthWidth::Eight).start as usize;
+        let statistics = trace
+            .operations
+            .iter()
+            .position(|op| match op {
+                DiskOp::Write { offset, bytes } => {
+                    let start = usize::try_from(*offset).unwrap();
+                    start <= fields_start && fields_start < start + bytes.len()
+                }
+                DiskOp::SetLen(_) => false,
+            })
+            .unwrap();
+        assert!(allocation < statistics);
+        let mut references = base;
+        for op in &trace.operations[..statistics] {
+            op.apply(&mut references);
+        }
+        assert_ne!(payloads, references);
+        let mut published_statistics = references.clone();
+        trace.operations[statistics].apply(&mut published_statistics);
+        assert_eq!(ea_stats(&references, header)[4], start as u64);
         assert_eq!(
-            ea_stats(&bytes, header),
-            [
-                secondary,
-                secondary_bytes,
-                data,
-                capacity * u64::from(element_size) + data * 22,
-                u64::try_from(start + 2).unwrap(),
-                4 + capacity,
-            ]
+            ea_stats(&published_statistics, header)[4],
+            staged_end as u64
         );
-        let reopened = File::open(&path).unwrap();
-        assert_eq!(
-            reopened.dataset("d").unwrap().read::<i32>().unwrap(),
-            (0..start + 2).collect::<Vec<_>>()
-        );
-        reopened.close().unwrap();
+
+        for (image, expected) in [
+            (payloads, before_references),
+            (references, after_references),
+            (published_statistics, after_references),
+        ] {
+            fs::write(&path, image).unwrap();
+            let file = open(&path);
+            let mut dataset = file.dataset("d").unwrap();
+            assert_eq!(
+                dataset.read::<i32>().unwrap(),
+                (0..start).collect::<Vec<_>>()
+            );
+            dataset.append(&[start]).unwrap();
+            dataset.append(&[start + 1]).unwrap();
+            drop(dataset);
+            file.close().unwrap();
+
+            let [secondary, secondary_bytes, data, capacity] = expected;
+            let bytes = fs::read(&path).unwrap();
+            let element_size = ExtensibleArrayHeader::parse_at(
+                &bytes,
+                header,
+                FormatWidths::from_sizes(8, 8).unwrap(),
+            )
+            .unwrap()
+            .element_size();
+            assert_eq!(
+                ea_stats(&bytes, header),
+                [
+                    secondary,
+                    secondary_bytes,
+                    data,
+                    capacity * u64::from(element_size) + data * 22,
+                    u64::try_from(start + 2).unwrap(),
+                    4 + capacity,
+                ]
+            );
+            let reopened = File::open(&path).unwrap();
+            assert_eq!(
+                reopened.dataset("d").unwrap().read::<i32>().unwrap(),
+                (0..start + 2).collect::<Vec<_>>()
+            );
+            reopened.close().unwrap();
+        }
     }
 }
 

@@ -8,7 +8,7 @@ use libhdf5::file::LibraryVersion;
 use libhdf5::plist::attribute_create::CharEncoding;
 use libhdf5::plist::file_create::{SharedMessageIndex, SharedMessageType};
 
-/// The library version bounds and the shared-message settings of the file [`write`] creates.
+/// The library version bounds and the shared-message settings of the file [`write()`] creates.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Storage {
     /// The earliest library version as the low bound.

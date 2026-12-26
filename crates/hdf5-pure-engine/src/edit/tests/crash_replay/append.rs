@@ -6,6 +6,7 @@ use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::CompoundTypeBuilder;
 use hdf5_pure_core::Datatype;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
@@ -34,17 +35,35 @@ use crate::{ChunkIndex, Error, File, FileAccessProperties, FileBuilder, SyncPoli
 #[rstest]
 #[case::single(Index::Single, 2, 4, 2, Payload::Unfiltered, false)]
 #[case::fixed(Index::Fixed, 6, 4, 5, Payload::Unfiltered, false)]
-#[case::fixed_filtered(Index::Fixed, 6, 4, 5, Payload::Filtered, false)]
+#[cfg_attr(
+    any(feature = "deflate", feature = "fast-deflate"),
+    case::fixed_filtered(Index::Fixed, 6, 4, 5, Payload::Filtered, false)
+)]
 #[case::ea_aligned(Index::Extensible, 8, 2, 6, Payload::Unfiltered, false)]
 #[case::ea_partial(Index::Extensible, 6, 4, 5, Payload::Unfiltered, false)]
-#[case::ea_deflated_partial(Index::Extensible, 6, 4, 5, Payload::Deflate, false)]
-#[case::ea_filtered_partial(Index::Extensible, 9, 4, 3, Payload::Filtered, false)]
-#[case::ea_filtered_new_tail(Index::Extensible, 8, 4, 9, Payload::Filtered, false)]
-#[case::ea_filtered_empty(Index::Extensible, 0, 4, 3, Payload::Filtered, false)]
+#[cfg_attr(
+    any(feature = "deflate", feature = "fast-deflate"),
+    case::ea_deflated_partial(Index::Extensible, 6, 4, 5, Payload::Deflate, false)
+)]
+#[cfg_attr(
+    any(feature = "deflate", feature = "fast-deflate"),
+    case::ea_filtered_partial(Index::Extensible, 9, 4, 3, Payload::Filtered, false)
+)]
+#[cfg_attr(
+    any(feature = "deflate", feature = "fast-deflate"),
+    case::ea_filtered_new_tail(Index::Extensible, 8, 4, 9, Payload::Filtered, false)
+)]
+#[cfg_attr(
+    any(feature = "deflate", feature = "fast-deflate"),
+    case::ea_filtered_empty(Index::Extensible, 0, 4, 3, Payload::Filtered, false)
+)]
 #[case::ea_indirect_blocks(Index::Extensible, 50, 1, 200, Payload::Unfiltered, false)]
 #[case::ea_data_block_pages(Index::Extensible, 131_000, 1, 1_000, Payload::Unfiltered, false)]
 #[case::persisted_page(Index::Extensible, 9, 2, 6, Payload::Unfiltered, true)]
-#[case::compound(Index::Extensible, 6, 4, 5, Payload::Compound, true)]
+#[cfg_attr(
+    any(feature = "deflate", feature = "fast-deflate"),
+    case::compound(Index::Extensible, 6, 4, 5, Payload::Compound, true)
+)]
 fn append_keeps_the_published_extent_at_each_completed_write(
     #[case] index: Index,
     #[case] initial: i32,
@@ -68,7 +87,7 @@ fn append_keeps_the_published_extent_at_each_completed_write(
         .create_dataset("d")
         .with_maxshape(&[maximum])
         .with_chunks(&[chunk]);
-    if matches!(payload, Payload::Compound) {
+    if payload.is_compound() {
         let datatype = CompoundTypeBuilder::new()
             .i32_field("count")
             .i32_field("difference")
@@ -81,9 +100,11 @@ fn append_keeps_the_published_extent_at_each_completed_write(
     }
     match payload {
         Payload::Unfiltered => {}
+        #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
         Payload::Deflate => {
             dataset.with_deflate(DeflateLevel::Six);
         }
+        #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
         Payload::Filtered | Payload::Compound => {
             dataset.with_shuffle().with_deflate(DeflateLevel::Four);
         }
@@ -108,7 +129,7 @@ fn append_keeps_the_published_extent_at_each_completed_write(
     let recording = Recording::of("append", &path, |path| {
         let file = open_for_append(path).unwrap();
         let mut dataset = file.dataset("d").unwrap();
-        if matches!(payload, Payload::Compound) {
+        if payload.is_compound() {
             dataset.append_raw(&payload.encode(initial..end)).unwrap();
         } else {
             dataset.append(&(initial..end).collect::<Vec<_>>()).unwrap();
@@ -511,14 +532,28 @@ enum Index {
 
 enum Payload {
     Unfiltered,
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     Deflate,
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     Filtered,
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     Compound,
 }
 
 impl Payload {
+    fn is_compound(&self) -> bool {
+        #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+        {
+            matches!(self, Self::Compound)
+        }
+        #[cfg(not(any(feature = "deflate", feature = "fast-deflate")))]
+        {
+            false
+        }
+    }
+
     fn encode(&self, values: core::ops::Range<i32>) -> Vec<u8> {
-        if matches!(self, Self::Compound) {
+        if self.is_compound() {
             values
                 .flat_map(|value| {
                     value

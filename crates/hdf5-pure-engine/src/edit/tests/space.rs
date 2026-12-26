@@ -55,6 +55,7 @@ use test_util::allocation;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use test_util::btree::v2 as btree_v2;
 use test_util::fractal_heap;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use test_util::widths::Widths;
 use test_util_hdf5::file_space;
 use test_util_hdf5::file_space::persisted::ManagerSlot;
@@ -517,7 +518,10 @@ fn rebuilding_dense_group_attributes_reclaims_the_old_storage_in_flat_space() {
 #[rstest]
 #[case::wrong_block_owner(HeapDamage::DirectBlockOwner)]
 #[case::managed_free_space_manager(HeapDamage::FreeSpaceManager)]
-#[case::unencoded_filtered_block(HeapDamage::UnencodedFilteredBlock)]
+#[cfg_attr(
+    any(feature = "deflate", feature = "fast-deflate"),
+    case::unencoded_filtered_block(HeapDamage::UnencodedFilteredBlock)
+)]
 fn reclamation_retains_storage_after_heap_validation_fails(#[case] damage: HeapDamage) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("dense_attribute_rejected_heap.h5");
@@ -581,6 +585,7 @@ fn reclamation_retains_storage_after_heap_validation_fails(#[case] damage: HeapD
     }
 }
 
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[rstest]
 #[case::flat(FileSpaceStrategy::FsmAggr, 0)]
 #[case::userblock(FileSpaceStrategy::FsmAggr, 512)]
@@ -2603,6 +2608,7 @@ enum HeapDamage {
     /// A free-space manager address at the end of the file.
     FreeSpaceManager,
     /// A declared deflate pipeline with raw bytes in the root direct block.
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     UnencodedFilteredBlock,
 }
 
@@ -2654,6 +2660,7 @@ fn write_rejected_heap_owner(
                 },
             )]
         }
+        #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
         HeapDamage::UnencodedFilteredBlock => {
             filter_attribute_heap(&mut bytes, 0, heap_address, false);
             crate::test_data::DEFLATE_HEADER_ERRORS
@@ -2729,6 +2736,7 @@ const DIRECT_BLOCK_HEAP_ADDRESS_AT: usize = fractal_heap::DIRECT_BLOCK_SIGNATURE
 /// With `encode`, the block is compressed. Otherwise, its first [`UNENCODED_BLOCK_LEN`]
 /// bytes are copied without encoding. `base` is the userblock length. Returns the absolute
 /// positions and lengths of the rewritten heap header and root block.
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 fn filter_attribute_heap(
     bytes: &mut [u8],
     base: u64,
@@ -2778,6 +2786,7 @@ fn filter_attribute_heap(
     ]
 }
 
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 const UNENCODED_BLOCK_LEN: usize = 64;
 
 fn index_abuts_ranges(data: &[(u64, u64)], index: &[(u64, u64)]) -> bool {

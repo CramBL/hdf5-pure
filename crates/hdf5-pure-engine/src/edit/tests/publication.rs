@@ -5,6 +5,7 @@ use std::io::ErrorKind;
 use hdf5_pure_core::__private::SuperblockExt as _;
 use hdf5_pure_core::__private::SuperblockStatusFlagsExt as _;
 use hdf5_pure_core::BaseAddress;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::MaxExtent;
@@ -1978,6 +1979,7 @@ fn a_commit_whose_publish_write_fails_rolls_nothing_back() {
     assert_eq!(f.dataset("extra").unwrap().read::<i32>().unwrap(), vec![42]);
 }
 
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[test]
 fn a_failed_commit_puts_back_every_chunk_it_overwrote() {
     use crate::writer::FileBuilder;

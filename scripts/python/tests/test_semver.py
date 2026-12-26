@@ -75,3 +75,17 @@ def test_release_checks_keep_previous_stable_across_publication(tmp_path, monkey
     assert check.call_args_list == [
         call(name, profile, "major", "0.48.0") for name, profile in selected
     ]
+
+
+def test_check_all_explains_non_guaranteed_package():
+    expected = (
+        r"hdf5-pure-format has no API compatibility profile "
+        r"\(guaranteed crates: hdf5-pure, hdf5-pure-core\)"
+    )
+    with pytest.raises(SystemExit, match=expected):
+        semver.check_all("minor", package="hdf5-pure-format")
+
+
+def test_check_all_reports_unknown_profile_name():
+    with pytest.raises(SystemExit, match="no API profile 'missing' for hdf5-pure"):
+        semver.check_all("minor", package="hdf5-pure", profile_name="missing")

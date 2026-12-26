@@ -6,9 +6,13 @@ use std::io::{self, Write};
 use std::sync::Mutex;
 
 use hdf5_pure_core::Datatype;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+use hdf5_pure_core::DeflateLevel;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+use hdf5_pure_core::VlenStringReadOptions;
 use hdf5_pure_core::{
-    AttrValue, DeflateLevel, FileSpacePageSize, FileSpaceSettings, FileSpaceStrategy, FormatError,
-    MaxExtent, PhysicalAddress, UserblockSize, VlenStringReadOptions,
+    AttrValue, FileSpacePageSize, FileSpaceSettings, FileSpaceStrategy, FormatError, MaxExtent,
+    PhysicalAddress, UserblockSize,
 };
 use hdf5_pure_format::__private::ChunkedLayoutFlags;
 use hdf5_pure_io::__private::{EmissionError, IoWriter};
@@ -24,6 +28,7 @@ use crate::type_builders::{DatasetBlock, DatasetBuilderExt as _, DatasetDataProd
 
 type Calls = Arc<Mutex<Vec<usize>>>;
 
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[rstest::rstest]
 #[case::default(None)]
 #[case::fsm_session(Some((FileSpaceStrategy::FsmAggr, false)))]

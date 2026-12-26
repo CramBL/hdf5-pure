@@ -71,6 +71,16 @@ def checks(package: str | None = None, profile_name: str | None = None) -> list[
     ]
 
 
+def missing_profile_message(package: str | None, profile_name: str | None) -> str:
+    guaranteed = crates()
+    if package is not None and package not in guaranteed:
+        names = ", ".join(guaranteed)
+        return f"{package} has no API compatibility profile (guaranteed crates: {names})"
+    if profile_name is not None:
+        return f"no API profile {profile_name!r} for {package or 'any crate'}"
+    return f"no API profiles configured for {package or 'any crate'}"
+
+
 def check_all(
     release_type: str,
     expected_baseline: str | None = None,
@@ -79,7 +89,7 @@ def check_all(
 ) -> None:
     selected = checks(package, profile_name)
     if not selected:
-        sys.exit(f"no API profile {profile_name!r} for {package or 'any crate'}")
+        sys.exit(missing_profile_message(package, profile_name))
     manifest = tomllib.loads((repo_root() / "Cargo.toml").read_text())
     candidate_version = manifest["workspace"]["package"]["version"]
     baselines = {
@@ -119,7 +129,7 @@ def main() -> None:
     args = parser.parse_args()
     selected = checks(args.package, args.profile)
     if not selected:
-        parser.error(f"no API profile {args.profile!r} for {args.package or 'any crate'}")
+        parser.error(missing_profile_message(args.package, args.profile))
     check_all(args.release_type, package=args.package, profile_name=args.profile)
 
 

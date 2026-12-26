@@ -144,7 +144,10 @@ mod tests {
 
     #[rstest]
     #[case::unfiltered(false)]
-    #[case::deflate(true)]
+    #[cfg_attr(
+        any(feature = "deflate", feature = "fast-deflate"),
+        case::deflate(true)
+    )]
     fn staged_tail_retirement_preserves_storage_accounting(#[case] filtered: bool) {
         let path = test_util::temp::temp_path("staged-retirement.h5");
         create_partial_tail(&path, filtered, true);
