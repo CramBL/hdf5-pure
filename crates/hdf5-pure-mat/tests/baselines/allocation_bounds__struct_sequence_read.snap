@@ -8,9 +8,9 @@ structs
           64  total
 
 allocations
-      19,930  total
+      19,800  total
 
 bytes
-   2,171,991  total
-     114,674  peak
+   2,144,951  total
+     114,578  peak
        5,750  retained

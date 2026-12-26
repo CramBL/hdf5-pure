@@ -3598,7 +3598,7 @@ impl Group {
         })
     }
 
-    /// Open every dataset in this group, each paired with its name.
+    /// Opens every dataset in this group, each paired with its name.
     ///
     /// Yields hard-linked datasets and skips soft, external, and user-defined links.
     ///
@@ -3633,9 +3633,10 @@ impl Group {
     /// sorted, with this session's staged datasets after them.
     ///
     /// The members and their names are fixed when the iterator is built, and each handle follows
-    /// later edits as [`File::commit`] sets out. A group reached by object reference has no path to
-    /// give its members, so their handles return [`Error::StaleHandle`] after an edit is staged or
-    /// committed.
+    /// later edits as [`File::commit`] sets out. On a group reached by object reference, stored
+    /// members have no path, so their handles return [`Error::StaleHandle`] after an edit is
+    /// staged or committed. Handles for staged members have their staged paths and follow later
+    /// commits.
     ///
     /// ```no_run
     /// # use hdf5_pure_engine::File;
@@ -3650,13 +3651,9 @@ impl Group {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Format`] if this group's links or a member's object header cannot be
-    /// parsed.
-    #[expect(
-        clippy::expect_used,
-        clippy::missing_panics_doc,
-        reason = "only a group with a path reports staged members, and a staged name is one path component"
-    )]
+    /// Returns [`Error::CreationDiscarded`] if this handle's staged creation was discarded,
+    /// [`Error::StaleHandle`] if this handle was reached by object reference and invalidated, or
+    /// [`Error::Format`] if this group's links or a member's object header cannot be parsed.
     pub fn iter_datasets(
         &self,
     ) -> Result<impl ExactSizeIterator<Item = (String, Dataset)> + use<>, Error> {
@@ -3670,19 +3667,17 @@ impl Group {
         let chunk_cache = DatasetAccessProperties::new()
             .resolved_chunk_cache(self.file.access_properties.chunk_cache);
         Ok(members.into_iter().map(move |(name, member)| {
-            let path = LinkName::new(&name).and_then(|leaf| child_path_of(parent.as_ref(), leaf));
             let dataset = match member {
                 Member::Stored((at, header)) => {
+                    let path =
+                        LinkName::new(&name).and_then(|leaf| child_path_of(parent.as_ref(), leaf));
                     Dataset::new(Shared::clone(&file), at, header, chunk_cache, path)
                 }
-                // Only a group with a path of its own reports staged children,
-                // and a staged name is one path component, so a staged member
-                // always has a path of its own.
-                Member::Staged { creation } => Dataset::pending(
+                Member::Staged(staged) => Dataset::pending(
                     Shared::clone(&file),
                     chunk_cache,
-                    path.expect("a staged member is a link name under a parent with a path"),
-                    creation,
+                    staged.path,
+                    staged.creation,
                 ),
             };
             (name, dataset)
@@ -3799,7 +3794,7 @@ impl Group {
         self.member_names(Some(StagedKind::Group), ObjectHeader::is_group)
     }
 
-    /// Open every subgroup of this group, each paired with its name.
+    /// Opens every subgroup of this group, each paired with its name.
     ///
     /// Yields hard-linked subgroups and skips soft, external, and user-defined links.
     ///
@@ -3832,13 +3827,9 @@ impl Group {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Format`] if this group's links or a member's object header cannot be
-    /// parsed.
-    #[expect(
-        clippy::expect_used,
-        clippy::missing_panics_doc,
-        reason = "only a group with a path reports staged members, and a staged name is one path component"
-    )]
+    /// Returns [`Error::CreationDiscarded`] if this handle's staged creation was discarded,
+    /// [`Error::StaleHandle`] if this handle was reached by object reference and invalidated, or
+    /// [`Error::Format`] if this group's links or a member's object header cannot be parsed.
     pub fn iter_groups(
         &self,
     ) -> Result<impl ExactSizeIterator<Item = (String, Self)> + use<>, Error> {
@@ -3848,16 +3839,15 @@ impl Group {
         let file = Shared::clone(&self.file);
         let parent = self.path.clone();
         Ok(members.into_iter().map(move |(name, member)| {
-            let path = LinkName::new(&name).and_then(|leaf| child_path_of(parent.as_ref(), leaf));
             let group = match member {
-                Member::Stored(at) => Self::new(Shared::clone(&file), at, path),
-                // As in `iter_datasets`: a staged member is one path component
-                // under a group that has a path of its own.
-                Member::Staged { creation } => Self::pending(
-                    Shared::clone(&file),
-                    path.expect("a staged member is a link name under a parent with a path"),
-                    creation,
-                ),
+                Member::Stored(at) => {
+                    let path =
+                        LinkName::new(&name).and_then(|leaf| child_path_of(parent.as_ref(), leaf));
+                    Self::new(Shared::clone(&file), at, path)
+                }
+                Member::Staged(staged) => {
+                    Self::pending(Shared::clone(&file), staged.path, staged.creation)
+                }
             };
             (name, group)
         }))
@@ -4109,10 +4099,19 @@ impl Group {
     }
 
     fn header_in(&self, section: &ReadSection<'_>) -> Result<ObjectHeader, Error> {
-        Ok(match self.resolve_in(section)? {
-            (_, Some(header)) => header,
-            (address, None) => section.parse_header(address)?,
-        })
+        Ok(self.header_with_address_in(section)?.1)
+    }
+
+    fn header_with_address_in(
+        &self,
+        section: &ReadSection<'_>,
+    ) -> Result<(u64, ObjectHeader), Error> {
+        let (address, header) = self.resolve_in(section)?;
+        let header = match header {
+            Some(header) => header,
+            None => section.parse_header(address)?,
+        };
+        Ok((address, header))
     }
 
     /// Returns the memoized address if it is current at `address_revision`.
@@ -4609,27 +4608,56 @@ impl Group {
         staged_kind: Option<StagedKind>,
         is_member: impl Fn(&ObjectHeader) -> bool,
     ) -> Result<Vec<String>, Error> {
-        let members = self.members(staged_kind, |_, header| is_member(&header).then_some(()))?;
-        Ok(members.into_iter().map(|(name, _)| name).collect())
+        self.collect_members(
+            staged_kind,
+            |name, _, header| is_member(&header).then_some(name),
+            |child| child.name,
+        )
     }
 
     /// Returns each child `select` accepts, and each staged `staged_kind` child.
     fn members<T>(
         &self,
         staged_kind: Option<StagedKind>,
-        select: impl FnMut(Resolution, ObjectHeader) -> Option<T>,
+        mut select: impl FnMut(Resolution, ObjectHeader) -> Option<T>,
     ) -> Result<Vec<(String, Member<T>)>, Error> {
+        self.collect_members(
+            staged_kind,
+            |name, at, header| select(at, header).map(|member| (name, Member::Stored(member))),
+            |child| {
+                (
+                    child.name,
+                    Member::Staged(Box::new(StagedMember {
+                        path: child.path,
+                        creation: child.creation,
+                    })),
+                )
+            },
+        )
+    }
+
+    fn collect_members<M>(
+        &self,
+        staged_kind: Option<StagedKind>,
+        select_stored: impl FnMut(String, Resolution, ObjectHeader) -> Option<M>,
+        map_staged: impl FnMut(StagedChild) -> M,
+    ) -> Result<Vec<M>, Error> {
         #[cfg(feature = "fs")]
         if matches!(self.file.backend, Backend::Swmr(_)) {
             // A SWMR writer runs unlocked beside its readers, so each child header is retried alone.
             return self
                 .file
                 .try_with_read_section(|section| self.children_in(section, staged_kind))?
-                .into_members(select, |address| self.file.parse_header(address));
+                .into_members(select_stored, map_staged, |address| {
+                    self.file.parse_header(address)
+                });
         }
         self.file.with_read_section(|section| {
-            self.children_in(section, staged_kind)?
-                .into_members(select, |address| section.parse_header(address))
+            self.children_in(section, staged_kind)?.into_members(
+                select_stored,
+                map_staged,
+                |address| section.parse_header(address),
+            )
         })
     }
 
@@ -4640,20 +4668,22 @@ impl Group {
         section: &ReadSection<'_>,
         staged_kind: Option<StagedKind>,
     ) -> Result<Children, Error> {
-        let mut entries = match self.header_in(section) {
-            Ok(header) => section.group_children(&header, group_v2::GroupEntryProjection::Text)?,
-            Err(Error::NotCommitted(_)) => Vec::new(),
+        let (group_address, mut entries) = match self.header_with_address_in(section) {
+            Ok((address, header)) => (
+                Some(address),
+                section.group_children(&header, group_v2::GroupEntryProjection::Text)?,
+            ),
+            Err(Error::NotCommitted(_)) => (None, Vec::new()),
             Err(error) => return Err(error),
         };
-        let staged = match self.path.as_ref() {
-            Some(path) => {
-                let staged = section.staged_children(path);
-                entries.retain(|entry| !superseded(&staged, &entry.name));
-                match staged_kind {
-                    Some(kind) => staged_members(staged, kind, &entries),
-                    None => Vec::new(),
-                }
-            }
+        let staged = match (&self.path, group_address) {
+            (Some(path), _) => section.staged_children(path),
+            (None, Some(address)) => section.staged_children_at(address),
+            (None, None) => Vec::new(),
+        };
+        entries.retain(|entry| !superseded(&staged, &entry.name));
+        let staged = match staged_kind {
+            Some(kind) => staged_members(staged, kind, &entries),
             None => Vec::new(),
         };
         Ok(Children {
@@ -4674,25 +4704,27 @@ struct Children {
 }
 
 impl Children {
-    fn into_members<T>(
+    fn into_members<M>(
         self,
-        mut select: impl FnMut(Resolution, ObjectHeader) -> Option<T>,
+        mut select_stored: impl FnMut(String, Resolution, ObjectHeader) -> Option<M>,
+        map_staged: impl FnMut(StagedChild) -> M,
         parse_header: impl Fn(u64) -> Result<ObjectHeader, FormatError>,
-    ) -> Result<Vec<(String, Member<T>)>, Error> {
+    ) -> Result<Vec<M>, Error> {
         let mut members = Vec::new();
         for entry in self.entries {
             let address = self
                 .addresses
                 .to_physical(entry.object_header_address)?
                 .get();
-            if let Some(member) = select(self.revisions.at(address), parse_header(address)?) {
-                members.push((entry.name, Member::Stored(member)));
+            if let Some(member) = select_stored(
+                entry.name,
+                self.revisions.at(address),
+                parse_header(address)?,
+            ) {
+                members.push(member);
             }
         }
-        members.extend(self.staged.into_iter().map(|child| {
-            let creation = child.creation;
-            (child.name, Member::Staged { creation })
-        }));
+        members.extend(self.staged.into_iter().map(map_staged));
         Ok(members)
     }
 }
@@ -4712,8 +4744,14 @@ enum FoundObject {
 
 /// One child in a group listing, either a staged creation or a value selected from the file.
 enum Member<T> {
-    Staged { creation: CreationId },
+    Staged(Box<StagedMember>),
     Stored(T),
+}
+
+/// The path and creation identity of a staged child in a group listing.
+struct StagedMember {
+    path: ObjectPathBuf,
+    creation: CreationId,
 }
 
 /// The children of one group this session has staged.
