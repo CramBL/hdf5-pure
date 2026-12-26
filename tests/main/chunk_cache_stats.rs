@@ -2,7 +2,12 @@
 //! downstream caller confirm their chunk-cache tuning is taking effect, without
 //! reaching into crate internals.
 
+use std::fs;
+use std::sync::Barrier;
+use std::thread;
+
 use hdf5_pure::{ChunkCacheConfig, File, FileAccessProperties, FileBuilder, MetadataCacheConfig};
+use rstest::rstest;
 use test_util_hdf5::dataset::Unlimited;
 
 fn chunked_file_bytes() -> Vec<u8> {
@@ -410,4 +415,227 @@ fn resetting_charges_a_pending_invalidation_to_the_window_it_closes() {
 
     drop(reader);
     session.close().unwrap();
+}
+
+#[rstest]
+#[case::single_chunk_from_bytes(1, false, false)]
+#[case::multi_chunk_from_bytes(4, false, false)]
+#[case::single_chunk_open(1, true, false)]
+#[case::multi_chunk_open(4, true, false)]
+#[case::single_chunk_open_rw(1, true, true)]
+#[case::multi_chunk_open_rw(4, true, true)]
+fn warm_whole_and_region_reads_report_exact_stats_for_single_and_multi_chunk_datasets(
+    #[case] chunk_count: usize,
+    #[case] on_disk: bool,
+    #[case] read_write: bool,
+) {
+    let chunk_rows = 8usize;
+    let total_rows = chunk_count * chunk_rows;
+    let values: Vec<f64> = (0..total_rows).map(|index| index as f64).collect();
+
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("values")
+        .with_data(&values)
+        .with_chunks(&[chunk_rows as u64]);
+    let bytes = builder.finish().unwrap();
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("warm_batch.h5");
+    let file = if on_disk {
+        fs::write(&path, &bytes).unwrap();
+        if read_write {
+            File::open_rw(&path).unwrap()
+        } else {
+            File::open(&path).unwrap()
+        }
+    } else {
+        File::from_bytes(bytes).unwrap()
+    };
+
+    let dataset = file.dataset("values").unwrap();
+    assert_eq!(dataset.read::<f64>().unwrap(), values);
+    let cold_stats = dataset.chunk_cache_stats();
+    assert_eq!(cold_stats.misses(), chunk_count as u64);
+    assert_eq!(cold_stats.hits(), 0);
+    assert_eq!(cold_stats.cached_chunks(), chunk_count);
+    assert_eq!(cold_stats.evictions(), 0);
+    assert_eq!(cold_stats.rejections(), 0);
+    assert_eq!(cold_stats.oversize_chunks(), 0);
+
+    dataset.reset_chunk_cache_stats();
+    assert_eq!(dataset.read::<f64>().unwrap(), values);
+    let whole_stats = dataset.chunk_cache_stats();
+    assert_eq!(whole_stats.hits(), chunk_count as u64);
+    assert_eq!(whole_stats.misses(), 0);
+    assert_eq!(whole_stats.evictions(), 0);
+    assert_eq!(whole_stats.rejections(), 0);
+    assert_eq!(whole_stats.oversize_chunks(), 0);
+    assert_eq!(whole_stats.hit_rate(), Some(1.0));
+
+    dataset.reset_chunk_cache_stats();
+    let single_row = dataset.read_rows::<f64>(1..3).unwrap();
+    assert_eq!(single_row, values[1..3]);
+    let single_region_stats = dataset.chunk_cache_stats();
+    assert_eq!(single_region_stats.hits(), 1);
+    assert_eq!(single_region_stats.misses(), 0);
+    assert_eq!(single_region_stats.hit_rate(), Some(1.0));
+
+    if chunk_count > 1 {
+        dataset.reset_chunk_cache_stats();
+        let multi_rows = dataset.read_rows::<f64>(4..20).unwrap();
+        assert_eq!(multi_rows, values[4..20]);
+        let multi_region_stats = dataset.chunk_cache_stats();
+        assert_eq!(multi_region_stats.hits(), 3);
+        assert_eq!(multi_region_stats.misses(), 0);
+        assert_eq!(multi_region_stats.hit_rate(), Some(1.0));
+    }
+
+    drop(dataset);
+    file.close().unwrap();
+}
+
+#[test]
+fn lru_window_retains_trailing_chunk_on_partial_hit_with_single_chunk_budget() {
+    let chunk_rows = 8usize;
+    let chunk_bytes = chunk_rows * size_of::<f64>();
+    let values: Vec<f64> = (0..(4 * chunk_rows)).map(|index| index as f64).collect();
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("lru_tail.h5");
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("values")
+        .with_data(&values)
+        .with_chunks(&[chunk_rows as u64]);
+    builder.write(&path).unwrap();
+
+    let properties = FileAccessProperties::new().with_chunk_cache(
+        ChunkCacheConfig::new()
+            .with_max_bytes(chunk_bytes)
+            .with_max_slots(16),
+    );
+    let file = File::open_with_options(&path, properties).unwrap();
+    let dataset = file.dataset("values").unwrap();
+
+    assert_eq!(dataset.read_rows::<f64>(16..24).unwrap(), values[16..24]);
+    dataset.reset_chunk_cache_stats();
+
+    assert_eq!(dataset.read_rows::<f64>(10..20).unwrap(), values[10..20]);
+    let stats = dataset.chunk_cache_stats();
+    assert_eq!(stats.hits(), 0);
+    assert_eq!(stats.misses(), 2);
+    assert_eq!(stats.evictions(), 2);
+    assert_eq!(stats.rejections(), 0);
+
+    dataset.reset_chunk_cache_stats();
+    assert_eq!(dataset.read_rows::<f64>(16..24).unwrap(), values[16..24]);
+    let follow_up = dataset.chunk_cache_stats();
+    assert_eq!(follow_up.hits(), 1);
+    assert_eq!(follow_up.misses(), 0);
+
+    drop(dataset);
+    file.close().unwrap();
+}
+
+#[test]
+fn lru_window_preserves_eviction_order_on_partial_hit_with_two_slots() {
+    let chunk_rows = 8usize;
+    let values: Vec<f64> = (0..(4 * chunk_rows)).map(|index| index as f64).collect();
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("lru_two_slots.h5");
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("values")
+        .with_data(&values)
+        .with_chunks(&[chunk_rows as u64]);
+    builder.write(&path).unwrap();
+
+    let properties = FileAccessProperties::new().with_chunk_cache(
+        ChunkCacheConfig::new()
+            .with_max_bytes(1024 * 1024)
+            .with_max_slots(2),
+    );
+    let file = File::open_with_options(&path, properties).unwrap();
+    let dataset = file.dataset("values").unwrap();
+
+    assert_eq!(dataset.read_rows::<f64>(16..24).unwrap(), values[16..24]);
+    assert_eq!(dataset.read_rows::<f64>(24..32).unwrap(), values[24..32]);
+    dataset.reset_chunk_cache_stats();
+
+    assert_eq!(dataset.read_rows::<f64>(10..20).unwrap(), values[10..20]);
+    let stats = dataset.chunk_cache_stats();
+    assert_eq!(stats.hits(), 0);
+    assert_eq!(stats.misses(), 2);
+    assert_eq!(stats.evictions(), 2);
+    assert_eq!(stats.rejections(), 0);
+
+    dataset.reset_chunk_cache_stats();
+    assert_eq!(dataset.read_rows::<f64>(10..20).unwrap(), values[10..20]);
+    let warm = dataset.chunk_cache_stats();
+    assert_eq!(warm.hits(), 2);
+    assert_eq!(warm.misses(), 0);
+
+    drop(dataset);
+    file.close().unwrap();
+}
+
+#[rstest]
+#[case::read_only(false)]
+#[case::read_write(true)]
+fn concurrent_reads_across_cloned_datasets_preserve_data_and_cache_stats(#[case] read_write: bool) {
+    let chunk_count = 4usize;
+    let chunk_rows = 25usize;
+    let values: Vec<f64> = (0..(chunk_count * chunk_rows))
+        .map(|index| index as f64 * 0.5)
+        .collect();
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("concurrent_clones.h5");
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("signal")
+        .with_data(&values)
+        .with_chunks(&[chunk_rows as u64]);
+    builder.write(&path).unwrap();
+
+    let file = if read_write {
+        File::open_rw(&path).unwrap()
+    } else {
+        File::open(&path).unwrap()
+    };
+    let dataset = file.dataset("signal").unwrap();
+    assert_eq!(dataset.read::<f64>().unwrap(), values);
+    dataset.reset_chunk_cache_stats();
+
+    let threads = 8usize;
+    let reads_per_thread = 64usize;
+    let barrier = Barrier::new(threads);
+    thread::scope(|scope| {
+        for _ in 0..threads {
+            let clone = dataset.clone();
+            let values_ref = values.as_slice();
+            let barrier_ref = &barrier;
+            scope.spawn(move || {
+                barrier_ref.wait();
+                for _ in 0..reads_per_thread {
+                    assert_eq!(clone.read::<f64>().unwrap(), values_ref);
+                }
+            });
+        }
+    });
+
+    let stats = dataset.chunk_cache_stats();
+    assert_eq!(
+        stats.hits(),
+        (threads * reads_per_thread * chunk_count) as u64
+    );
+    assert_eq!(stats.misses(), 0);
+    assert_eq!(stats.evictions(), 0);
+    assert_eq!(stats.rejections(), 0);
+    assert_eq!(stats.hit_rate(), Some(1.0));
+
+    drop(dataset);
+    file.close().unwrap();
 }
