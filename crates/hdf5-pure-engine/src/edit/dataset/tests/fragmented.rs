@@ -1,27 +1,38 @@
 use std::io::ErrorKind;
 
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DeflateLevel;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_core::FileSpacePageSize;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_core::FileSpaceSettings;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::PhysicalAddress;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_core::RelativeAddress;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_data::__private::EncodedChunk;
 use hdf5_pure_metadata::__private::ObjectId;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_space::__private::{Extent, ManagerKind, SessionSpace};
 use rstest::rstest;
 use test_util::disk_log;
 use test_util_hdf5::file_space::chunk_holes;
 use test_util_hdf5::file_space::persisted::PersistedStrategy;
 
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use super::super::test_util::{Creation, prepared};
 use crate::File;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use crate::FileBuilder;
 use crate::edit::SpaceOwnership;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use crate::edit::block::EncodingDependency;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use crate::edit::reservation::ReservationChoice;
 use crate::edit::test_util as edit_test_util;
 use crate::error::{Error, FormatError};
@@ -37,171 +48,176 @@ use crate::type_builders::{DatasetBuilder, DatasetBuilderExt as _};
 fn fragmented_creation_uses_original_holes_and_accounts_for_metadata_growth(
     #[case] maximum: Option<MaxExtent>,
     #[case] count: usize,
-    #[values(false, true)] filtered: bool,
     #[values(PersistedStrategy::FsmAggr, PersistedStrategy::Page)] strategy: PersistedStrategy,
 ) {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("fragmented.h5");
-    let (file, holes) = chunk_holes::prepare(&path, strategy);
-    let before = file.file_size();
-    let mut expected = values();
-    expected.truncate(count);
-    let available = file
-        .reusable_free_sections()
-        .unwrap()
-        .sections()
-        .iter()
-        .map(|section| section.address().get()..section.end_address().get())
-        .collect::<Vec<_>>();
-    for hole in &holes {
-        assert!(
-            available
-                .iter()
-                .any(|section| section.start <= hole.start && hole.end <= section.end)
-        );
-    }
-    let payload = expected.len() * 4;
-    assert!(
-        file.reusable_free_sections()
+    let filtered_modes: &[bool] = if cfg!(any(feature = "deflate", feature = "fast-deflate")) {
+        &[false, true]
+    } else {
+        &[false]
+    };
+    for &filtered in filtered_modes {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("fragmented.h5");
+        let (file, holes) = chunk_holes::prepare(&path, strategy);
+        let before = file.file_size();
+        let mut expected = values();
+        expected.truncate(count);
+        let available = file
+            .reusable_free_sections()
             .unwrap()
             .sections()
             .iter()
-            .all(|section| section.length().get() < u64::try_from(payload).unwrap())
-    );
-    let dataset = file
-        .root()
-        .create_dataset("replacement", |builder| {
-            builder.with_data::<i32>(&expected).with_chunks(&[64]);
-            if let Some(maximum) = maximum {
-                builder.with_maxshape(&[maximum]);
-            }
-            if filtered {
-                builder.with_deflate(DeflateLevel::Six);
-            }
-        })
-        .unwrap();
-    file.commit().unwrap();
-    let chunks = dataset.chunks().unwrap();
-    assert_eq!(chunks.len(), chunk_holes::APPENDED_CHUNKS);
-    let encoded_payload = chunks
-        .iter()
-        .fold(0, |sum, chunk| sum + chunk.storage_size());
-    assert!(
-        available
+            .map(|section| section.address().get()..section.end_address().get())
+            .collect::<Vec<_>>();
+        for hole in &holes {
+            assert!(
+                available
+                    .iter()
+                    .any(|section| section.start <= hole.start && hole.end <= section.end)
+            );
+        }
+        let payload = expected.len() * 4;
+        assert!(
+            file.reusable_free_sections()
+                .unwrap()
+                .sections()
+                .iter()
+                .all(|section| section.length().get() < u64::try_from(payload).unwrap())
+        );
+        let dataset = file
+            .root()
+            .create_dataset("replacement", |builder| {
+                builder.with_data::<i32>(&expected).with_chunks(&[64]);
+                if let Some(maximum) = maximum {
+                    builder.with_maxshape(&[maximum]);
+                }
+                if filtered {
+                    builder.with_deflate(DeflateLevel::Six);
+                }
+            })
+            .unwrap();
+        file.commit().unwrap();
+        let chunks = dataset.chunks().unwrap();
+        assert_eq!(chunks.len(), chunk_holes::APPENDED_CHUNKS);
+        let encoded_payload = chunks
             .iter()
-            .all(|section| section.end - section.start < encoded_payload)
-    );
-    for chunk in &chunks {
+            .fold(0, |sum, chunk| sum + chunk.storage_size());
         assert!(
             available
                 .iter()
-                .any(|hole| hole.start <= chunk.address().get()
-                    && chunk.address().get() + chunk.storage_size() <= hole.end),
-            "{chunk:?}, {holes:?}, {available:?}"
+                .all(|section| section.end - section.start < encoded_payload)
         );
-    }
-    assert_eq!(dataset.read::<i32>().unwrap(), expected);
-    drop(dataset);
-    file.close().unwrap();
-    let reopened = File::open(&path).unwrap();
-    let header = reopened
-        .dataset("replacement")
-        .unwrap()
-        .header_address()
-        .unwrap();
-    reopened.close().unwrap();
-    let engine = edit_test_util::open_engine(&path);
-    let index = engine
-        .chunked_index_spans(ObjectId::new(PhysicalAddress::new(header)))
-        .unwrap();
-    assert!(index.len() >= 2);
-    for span in &index {
-        assert!(
-            chunks
-                .iter()
-                .all(
-                    |chunk| chunk.address().get() + chunk.storage_size() <= span.start().get()
-                        || span.end().get() <= chunk.address().get()
-                )
-        );
-    }
-    if matches!(strategy, PersistedStrategy::Page) {
-        for span in &index {
-            let start = span.start().get();
-            assert!(if span.length() <= 4_096 {
-                start % 4_096 + span.length() <= 4_096
-            } else {
-                start % 4_096 == 0
-            });
-            assert!(chunks.iter().all(|chunk| chunk.address().get() / 4_096
-                > (span.end().get() - 1) / 4_096
-                || (chunk.address().get() + chunk.storage_size() - 1) / 4_096 < start / 4_096));
+        for chunk in &chunks {
+            assert!(
+                available
+                    .iter()
+                    .any(|hole| hole.start <= chunk.address().get()
+                        && chunk.address().get() + chunk.storage_size() <= hole.end),
+                "{chunk:?}, {holes:?}, {available:?}"
+            );
         }
-    }
-    let SpaceOwnership {
-        physical_size,
-        logical_size: _,
-        userblock_space: _,
-        live_raw_space,
-        live_metadata_space,
-        free_space_manager_space,
-        reusable_free_space,
-        unclassified_space,
-        trailing_slack_space: _,
-    } = engine.storage_snapshot();
-    let growth = physical_size.saturating_sub(before);
-    let appended = |regions: &[(u64, u64)]| {
-        regions
-            .iter()
-            .map(|&(start, length)| (start + length).saturating_sub(start.max(before)))
-            .sum::<u64>()
-    };
-    assert_eq!(appended(&live_raw_space), 0);
-    assert_eq!(
-        growth,
-        appended(&live_metadata_space)
-            + appended(&free_space_manager_space)
-            + appended(&reusable_free_space)
-            + appended(&unclassified_space)
-    );
-    assert!(
-        growth
-            < u64::try_from(payload).unwrap()
-                + if matches!(strategy, PersistedStrategy::Page) {
-                    8_192
+        assert_eq!(dataset.read::<i32>().unwrap(), expected);
+        drop(dataset);
+        file.close().unwrap();
+        let reopened = File::open(&path).unwrap();
+        let header = reopened
+            .dataset("replacement")
+            .unwrap()
+            .header_address()
+            .unwrap();
+        reopened.close().unwrap();
+        let engine = edit_test_util::open_engine(&path);
+        let index = engine
+            .chunked_index_spans(ObjectId::new(PhysicalAddress::new(header)))
+            .unwrap();
+        assert!(index.len() >= 2);
+        for span in &index {
+            assert!(
+                chunks
+                    .iter()
+                    .all(|chunk| chunk.address().get() + chunk.storage_size()
+                        <= span.start().get()
+                        || span.end().get() <= chunk.address().get())
+            );
+        }
+        if matches!(strategy, PersistedStrategy::Page) {
+            for span in &index {
+                let start = span.start().get();
+                assert!(if span.length() <= 4_096 {
+                    start % 4_096 + span.length() <= 4_096
                 } else {
-                    0
-                },
-        "growth={growth}, metadata={live_metadata_space:?}, managers={free_space_manager_space:?}, gaps={unclassified_space:?}"
-    );
-    eprintln!(
-        "{strategy:?} filtered={filtered} maximum={maximum:?}: logical={payload} encoded={encoded_payload} growth={growth} index={} metadata={} managers={} reusable={} gaps={}",
-        index.iter().map(|span| span.length()).sum::<u64>(),
-        appended(&live_metadata_space),
-        appended(&free_space_manager_space),
-        appended(&reusable_free_space),
-        appended(&unclassified_space)
-    );
-    drop(engine);
-    let file = File::open(&path).unwrap();
-    assert_eq!(
-        file.dataset("replacement").unwrap().read::<i32>().unwrap(),
-        expected
-    );
-    assert_eq!(
-        file.dataset("d").unwrap().read::<i32>().unwrap(),
-        (0..64).collect::<Vec<i32>>()
-    );
-    for index in 0..chunk_holes::APPENDED_CHUNKS {
+                    start % 4_096 == 0
+                });
+                assert!(chunks.iter().all(|chunk| chunk.address().get() / 4_096
+                    > (span.end().get() - 1) / 4_096
+                    || (chunk.address().get() + chunk.storage_size() - 1) / 4_096 < start / 4_096));
+            }
+        }
+        let SpaceOwnership {
+            physical_size,
+            logical_size: _,
+            userblock_space: _,
+            live_raw_space,
+            live_metadata_space,
+            free_space_manager_space,
+            reusable_free_space,
+            unclassified_space,
+            trailing_slack_space: _,
+        } = engine.storage_snapshot();
+        let growth = physical_size.saturating_sub(before);
+        let appended = |regions: &[(u64, u64)]| {
+            regions
+                .iter()
+                .map(|&(start, length)| (start + length).saturating_sub(start.max(before)))
+                .sum::<u64>()
+        };
+        assert_eq!(appended(&live_raw_space), 0);
         assert_eq!(
-            file.dataset(&format!("spacer{index}"))
-                .unwrap()
-                .read::<i32>()
-                .unwrap(),
-            (0..72).collect::<Vec<i32>>()
+            growth,
+            appended(&live_metadata_space)
+                + appended(&free_space_manager_space)
+                + appended(&reusable_free_space)
+                + appended(&unclassified_space)
         );
+        assert!(
+            growth
+                < u64::try_from(payload).unwrap()
+                    + if matches!(strategy, PersistedStrategy::Page) {
+                        8_192
+                    } else {
+                        0
+                    },
+            "growth={growth}, metadata={live_metadata_space:?}, managers={free_space_manager_space:?}, gaps={unclassified_space:?}"
+        );
+        eprintln!(
+            "{strategy:?} filtered={filtered} maximum={maximum:?}: logical={payload} encoded={encoded_payload} growth={growth} index={} metadata={} managers={} reusable={} gaps={}",
+            index.iter().map(|span| span.length()).sum::<u64>(),
+            appended(&live_metadata_space),
+            appended(&free_space_manager_space),
+            appended(&reusable_free_space),
+            appended(&unclassified_space)
+        );
+        drop(engine);
+        let file = File::open(&path).unwrap();
+        assert_eq!(
+            file.dataset("replacement").unwrap().read::<i32>().unwrap(),
+            expected
+        );
+        assert_eq!(
+            file.dataset("d").unwrap().read::<i32>().unwrap(),
+            (0..64).collect::<Vec<i32>>()
+        );
+        for index in 0..chunk_holes::APPENDED_CHUNKS {
+            assert_eq!(
+                file.dataset(&format!("spacer{index}"))
+                    .unwrap()
+                    .read::<i32>()
+                    .unwrap(),
+                (0..72).collect::<Vec<i32>>()
+            );
+        }
+        file.close().unwrap();
     }
-    file.close().unwrap();
 }
 
 #[rstest]
@@ -342,6 +358,7 @@ fn fragmented_creation_failures_preserve_free_state_and_published_datasets(
     file.close().unwrap();
 }
 
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[test]
 fn metadata_only_page_space_keeps_one_compound_payload_request() {
     let directory = tempfile::tempdir().unwrap();

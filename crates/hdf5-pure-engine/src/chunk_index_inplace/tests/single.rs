@@ -6,6 +6,7 @@ use hdf5_pure_format::__private::ChunkRecord;
 use hdf5_pure_metadata::__private::ObjectId;
 use rstest::rstest;
 use test_util::data_layout::ArrayIndex;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use test_util::filtered_chunks::PipelinePattern;
 use test_util::object_header::MessageFlags as RecordFlags;
 use test_util::object_header::v1 as v1_bytes;
@@ -108,11 +109,17 @@ fn unallocated_finite_chunks_are_bounded_before_materialization(
 fn single_chunk_interruptions_preserve_the_published_prefix(
     #[case] offsets: OffsetWidth,
     #[case] lengths: LengthWidth,
-    #[values(false, true)] filtered: bool,
 ) {
+    let filtered_modes: &[bool] = if cfg!(any(feature = "deflate", feature = "fast-deflate")) {
+        &[false, true]
+    } else {
+        &[false]
+    };
     let widths = FormatWidths { offsets, lengths };
-    let bytes = finite_interruptions::allocated(widths, 4, filtered);
-    finite_interruptions::check(&bytes, widths, crate::ChunkIndex::SingleChunk, &[0], 2);
+    for &filtered in filtered_modes {
+        let bytes = finite_interruptions::allocated(widths, 4, filtered);
+        finite_interruptions::check(&bytes, widths, crate::ChunkIndex::SingleChunk, &[0], 2);
+    }
 }
 
 #[rstest]
@@ -243,6 +250,7 @@ fn single_chunk_apply_rechecks_predecessor_after_space_mutation() {
     assert_eq!(store.retired, []);
 }
 
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[test]
 fn single_chunk_filtered_lengths_fail_before_payload_allocation() {
     let bytes = PipelinePattern::Incompressible.data(20_000);

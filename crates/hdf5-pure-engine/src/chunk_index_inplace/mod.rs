@@ -3878,9 +3878,12 @@ mod tests {
     }
 
     #[rstest]
-    fn failed_index_publication_invalidates_the_allocation_snapshot(
-        #[values(false, true)] filtered: bool,
-    ) {
+    #[case::unfiltered(false)]
+    #[cfg_attr(
+        any(feature = "deflate", feature = "fast-deflate"),
+        case::filtered(true)
+    )]
+    fn failed_index_publication_invalidates_the_allocation_snapshot(#[case] filtered: bool) {
         let mut store = allocation_store(4, filtered);
         let address = dataset_address(&store);
         let mut state = edit::locate_dataset_state(&store, address).unwrap();
@@ -5554,6 +5557,7 @@ mod tests {
         assert_eq!(got, expected);
     }
 
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     #[test]
     fn a_filtered_element_width_beyond_the_geometry_limit_is_rejected() {
         let dir = tempfile::tempdir().unwrap();
@@ -5627,50 +5631,57 @@ mod tests {
         #[case] unfiltered_partial_edges: bool,
         #[case] appended: &[i32],
         #[case] written: &[(Stored, [i32; 4])],
-        #[values(EdgeFilter::Deflate, EdgeFilter::Shuffle, EdgeFilter::ShuffleDeflate)]
-        filter: EdgeFilter,
     ) {
-        let mut image = edge_store(filter, unfiltered_partial_edges).data;
-        let before = stored_chunks(&image);
-        let written = filter.stored_chunks_after_the_kept_one(written);
-        let replacement = [&before[..1], &written[..1]].concat();
-        let completed = [&before[..1], &written].concat();
-        let values = [&EDGE_INITIAL[..], appended].concat();
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("edge.h5");
-        std::fs::write(&path, &image).unwrap();
+        let filters: &[EdgeFilter] = &[
+            #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+            EdgeFilter::Deflate,
+            EdgeFilter::Shuffle,
+            #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+            EdgeFilter::ShuffleDeflate,
+        ];
+        for &filter in filters {
+            let mut image = edge_store(filter, unfiltered_partial_edges).data;
+            let before = stored_chunks(&image);
+            let written = filter.stored_chunks_after_the_kept_one(written);
+            let replacement = [&before[..1], &written[..1]].concat();
+            let completed = [&before[..1], &written].concat();
+            let values = [&EDGE_INITIAL[..], appended].concat();
+            let directory = tempfile::tempdir().unwrap();
+            let path = directory.path().join("edge.h5");
+            std::fs::write(&path, &image).unwrap();
 
-        let file = append_records::open(&path);
-        test_util::disk_log::start();
-        file.dataset("d").unwrap().append(appended).unwrap();
-        file.close().unwrap();
-        let mut states = 0;
-        for operation in test_util::disk_log::take() {
-            operation.apply(&mut image);
-            let chunks = stored_chunks(&image);
-            let file = crate::File::from_bytes(image.clone()).unwrap();
-            let dataset = file.dataset("d").unwrap();
-            let visible = dataset.read::<i32>().unwrap();
-            if visible == EDGE_INITIAL {
-                if chunks == before {
-                    assert_eq!(states, 0);
+            let file = append_records::open(&path);
+            test_util::disk_log::start();
+            file.dataset("d").unwrap().append(appended).unwrap();
+            file.close().unwrap();
+            let mut states = 0;
+            for operation in test_util::disk_log::take() {
+                operation.apply(&mut image);
+                let chunks = stored_chunks(&image);
+                let file = crate::File::from_bytes(image.clone()).unwrap();
+                let dataset = file.dataset("d").unwrap();
+                let visible = dataset.read::<i32>().unwrap();
+                if visible == EDGE_INITIAL {
+                    if chunks == before {
+                        assert_eq!(states, 0);
+                    } else {
+                        assert_eq!(chunks, replacement);
+                        assert!(states <= 1);
+                        states = 1;
+                    }
                 } else {
-                    assert_eq!(chunks, replacement);
-                    assert!(states <= 1);
-                    states = 1;
+                    assert_eq!(visible, values);
+                    assert_eq!(chunks, completed);
+                    assert!(
+                        states >= 1,
+                        "no prefix published the replacement at the old extent"
+                    );
+                    states = 2;
                 }
-            } else {
-                assert_eq!(visible, values);
-                assert_eq!(chunks, completed);
-                assert!(
-                    states >= 1,
-                    "no prefix published the replacement at the old extent"
-                );
-                states = 2;
             }
+            assert_eq!(states, 2, "the append did not publish the new extent");
+            assert_eq!(image, std::fs::read(&path).unwrap());
         }
-        assert_eq!(states, 2, "the append did not publish the new extent");
-        assert_eq!(image, std::fs::read(&path).unwrap());
     }
 
     #[rstest]
@@ -5800,6 +5811,7 @@ mod tests {
         .unwrap()
     }
 
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     #[test]
     fn filtered_retirement_tracks_growing_and_shrinking_stored_lengths() {
         let mut builder = FileBuilder::new();
@@ -5919,48 +5931,55 @@ mod tests {
         #[case] unfiltered_partial_edges: bool,
         #[case] appended: &[i32],
         #[case] written: &[(Stored, [i32; 4])],
-        #[values(EdgeFilter::Deflate, EdgeFilter::Shuffle, EdgeFilter::ShuffleDeflate)]
-        filter: EdgeFilter,
     ) {
-        let store = edge_store(filter, unfiltered_partial_edges);
-        let before = stored_chunks(&store.data);
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("edge.h5");
-        std::fs::write(&path, &store.data).unwrap();
+        let filters: &[EdgeFilter] = &[
+            #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+            EdgeFilter::Deflate,
+            EdgeFilter::Shuffle,
+            #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+            EdgeFilter::ShuffleDeflate,
+        ];
+        for &filter in filters {
+            let store = edge_store(filter, unfiltered_partial_edges);
+            let before = stored_chunks(&store.data);
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("edge.h5");
+            std::fs::write(&path, &store.data).unwrap();
 
-        let file = crate::File::open_rw(&path).unwrap();
-        let mut dataset = file.dataset("d").unwrap();
-        dataset
-            .append_staged(|builder| {
-                builder.append(appended);
-            })
-            .unwrap();
-        drop(dataset);
-        file.close().unwrap();
+            let file = crate::File::open_rw(&path).unwrap();
+            let mut dataset = file.dataset("d").unwrap();
+            dataset
+                .append_staged(|builder| {
+                    builder.append(appended);
+                })
+                .unwrap();
+            drop(dataset);
+            file.close().unwrap();
 
-        let data = std::fs::read(&path).unwrap();
-        assert_eq!(
-            stored_chunks(&data),
-            [
-                &before[..1],
-                &filter.stored_chunks_after_the_kept_one(written)
-            ]
-            .concat()
-        );
-        let flags = if unfiltered_partial_edges {
-            hdf5_pure_format::__private::DONT_FILTER_PARTIAL_BOUND_CHUNKS
-        } else {
-            0
-        };
-        assert_eq!(
-            locate(&mut WindowProbeStore::open(data.clone())).0.flags,
-            ChunkedLayoutFlags::new(flags)
-        );
-        let file = crate::File::from_bytes(data).unwrap();
-        assert_eq!(
-            file.dataset("d").unwrap().read::<i32>().unwrap(),
-            [&EDGE_INITIAL[..], appended].concat()
-        );
+            let data = std::fs::read(&path).unwrap();
+            assert_eq!(
+                stored_chunks(&data),
+                [
+                    &before[..1],
+                    &filter.stored_chunks_after_the_kept_one(written)
+                ]
+                .concat()
+            );
+            let flags = if unfiltered_partial_edges {
+                hdf5_pure_format::__private::DONT_FILTER_PARTIAL_BOUND_CHUNKS
+            } else {
+                0
+            };
+            assert_eq!(
+                locate(&mut WindowProbeStore::open(data.clone())).0.flags,
+                ChunkedLayoutFlags::new(flags)
+            );
+            let file = crate::File::from_bytes(data).unwrap();
+            assert_eq!(
+                file.dataset("d").unwrap().read::<i32>().unwrap(),
+                [&EDGE_INITIAL[..], appended].concat()
+            );
+        }
     }
 
     #[rstest]
@@ -5996,8 +6015,10 @@ mod tests {
 
     #[derive(Clone, Copy, Debug)]
     enum EdgeFilter {
+        #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
         Deflate,
         Shuffle,
+        #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
         ShuffleDeflate,
     }
 
@@ -6013,7 +6034,10 @@ mod tests {
 
         fn every_filter_skipped(self) -> u32 {
             match self {
-                Self::Deflate | Self::Shuffle => 0b1,
+                #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+                Self::Deflate => 0b1,
+                Self::Shuffle => 0b1,
+                #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
                 Self::ShuffleDeflate => 0b11,
             }
         }
@@ -6056,8 +6080,10 @@ mod tests {
                 .with_chunks(&[4])
                 .with_fill_value(EDGE_FILL);
             match self {
+                #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
                 Self::Deflate => dataset.with_deflate(DeflateLevel::Six),
                 Self::Shuffle => dataset.with_shuffle(),
+                #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
                 Self::ShuffleDeflate => dataset.with_shuffle().with_deflate(DeflateLevel::Six),
             };
             WindowProbeStore::open(builder.finish().unwrap())

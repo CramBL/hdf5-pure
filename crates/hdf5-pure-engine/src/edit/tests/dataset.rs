@@ -6,6 +6,7 @@ use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::CharacterSet;
 use hdf5_pure_core::ComplexType;
 use hdf5_pure_core::CompoundMember;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DatatypeByteOrder;
@@ -16,6 +17,7 @@ use hdf5_pure_core::FloatingPointLayout;
 use hdf5_pure_core::FloatingPointType;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::MessageType;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::StringPadding;
@@ -23,14 +25,20 @@ use hdf5_pure_core::VariableLengthStringType;
 use hdf5_pure_core::VariableLengthType;
 #[cfg(feature = "zfp")]
 use hdf5_pure_core::ZfpRate;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_data::__private::PaddingFill;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeInfoMessage;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_format::__private::ChunkIndexLayout;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_format::__private::ChunkedGeometry;
 use hdf5_pure_format::__private::ChunkedLayoutFlags;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_format::__private::DONT_FILTER_PARTIAL_BOUND_CHUNKS;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_format::__private::DataLayout;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_format::__private::FILTER_PIPELINE_VERSION_TWO;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_metadata::__private::ObjectId;
@@ -38,20 +46,26 @@ use rstest::rstest;
 
 use super::common;
 use crate::LibVer;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use crate::chunked_write;
 use crate::edit;
 use crate::edit::AppendBuilder;
 use crate::edit::AppendTarget;
 use crate::edit::WriteEngine;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use crate::edit::dataset::{ChunkGeometry, ChunkedOverwrite};
 use crate::error::{Error, FormatError};
 use crate::file_lock::FileLocking;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use crate::filter_pipeline::FILTER_DEFLATE;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use crate::filter_pipeline::FilterDescription;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use crate::filter_pipeline::FilterPipeline;
 use crate::object_path::{LinkName, ObjectPathBuf};
 use crate::reader::{File, FileAccessProperties};
 use crate::source::PhysicalBytes;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use crate::test_data as filters;
 use crate::type_builders;
 use crate::type_builders::test_util::UnreadProvider;
@@ -433,6 +447,7 @@ fn overwrite_requires_matching_nested_fields_except_one_byte_order(
     );
 }
 
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[rstest]
 #[case::rank_1_partial_tail(&[10], &[4], &[false, false, true])]
 #[case::partial_along_both_axes(&[5, 5], &[2, 3], &[false, true, false, true, true, true])]
@@ -538,9 +553,15 @@ fn a_chunked_overwrite_stores_its_partial_edge_chunks_raw_under_the_layout_flag(
 
 #[rstest]
 #[case::scalar(false, false)]
-#[case::chunked_scalar(false, true)]
+#[cfg_attr(
+    any(feature = "deflate", feature = "fast-deflate"),
+    case::chunked_scalar(false, true)
+)]
 #[case::vlen(true, false)]
-#[case::chunked_vlen(true, true)]
+#[cfg_attr(
+    any(feature = "deflate", feature = "fast-deflate"),
+    case::chunked_vlen(true, true)
+)]
 fn overwrite_preserves_the_on_disk_one_byte_order(#[case] vlen: bool, #[case] chunked: bool) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("byte_order.h5");
