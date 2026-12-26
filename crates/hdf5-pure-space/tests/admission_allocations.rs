@@ -9,6 +9,7 @@ use core::mem::size_of;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, RelativeAddress};
+use hdf5_pure_space::__private as free_space;
 use hdf5_pure_space::__private::{
     Extent, FreeClass, FreeList, ManagerKind, ManagerSections, PageType, PagedPostFree,
     SessionSpace, TrackedSpace as _,
@@ -263,6 +264,45 @@ fn paged_single_kind_metadata_extraction_does_not_allocate_by_raw_section_count(
     assert_eq!(metadata.sections(), [meta_extent]);
     assert!(usage.bytes <= 256, "{usage}");
     assert!(usage.blocks <= 2, "{usage}");
+}
+
+#[rstest]
+#[case::trailing_run(true)]
+#[case::live_gap_at_eof(false)]
+fn trailing_run_start_allocates_nothing_across_large_free_lists(#[case] reaches_eof: bool) {
+    let per_list = 960u64;
+    let mut lists = [(); 4].map(|()| FreeList::new());
+    for index in 0..per_list {
+        for (list_index, list) in (0u64..).zip(&mut lists) {
+            let slot = index * 4 + list_index;
+            list.free(extent((slot * 2 + 1) * PAGE, 256));
+        }
+    }
+    let tail_start = (per_list * 8 + 4) * PAGE;
+    for round in 0..2u64 {
+        for (list_index, list) in (0u64..).zip(&mut lists) {
+            let step = round * 4 + list_index;
+            list.free(extent(tail_start + step * PAGE, PAGE));
+        }
+    }
+    let tail_end = tail_start + 8 * PAGE;
+    let (eof, expected) = if reaches_eof {
+        (
+            RelativeAddress::new(tail_end),
+            RelativeAddress::new(tail_start),
+        )
+    } else {
+        (
+            RelativeAddress::new(tail_end + PAGE),
+            RelativeAddress::new(tail_end + PAGE),
+        )
+    };
+    let (start, usage) = measure(&format!("trailing_run_start_{reaches_eof}"), || {
+        free_space::trailing_run_start([&lists[0], &lists[1], &lists[2], &lists[3]], eof)
+    });
+    assert_eq!(start, expected);
+    assert_eq!(usage.blocks, 0, "{usage}");
+    assert_eq!(usage.bytes, 0, "{usage}");
 }
 
 struct FragmentedReturns {
