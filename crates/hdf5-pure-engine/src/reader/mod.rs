@@ -3689,19 +3689,21 @@ impl Group {
         }))
     }
 
-    /// The names of children that are committed (`H5Tcommit`) datatype objects:
-    /// an object header carrying a datatype and neither data nor links.
+    /// Returns the names of committed (`H5Tcommit`) datatype children in this group.
     ///
-    /// Such an object is the third kind HDF5 links into a group, and it appears
-    /// in neither [`datasets`](Self::datasets) nor [`groups`](Self::groups) — so a
-    /// walk that asks only for those two passes over one without noticing. Read
-    /// the type itself with [`named_datatype`](Self::named_datatype).
+    /// A committed datatype has an object header with a datatype and neither data nor links. It is
+    /// the third kind of object HDF5 links into a group, and it appears in neither
+    /// [`datasets`](Self::datasets) nor [`groups`](Self::groups). Read the type itself with
+    /// [`named_datatype`](Self::named_datatype).
     ///
     /// Lists hard-linked committed datatypes and skips soft, external, and user-defined links.
+    /// Returns an empty list for a staged group, and omits committed datatypes replaced by staged
+    /// edits.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::NotCommitted`] if the group is staged and not yet committed, or
+    /// Returns [`Error::CreationDiscarded`] if this handle's staged creation was discarded,
+    /// [`Error::StaleHandle`] if this handle was reached by object reference and invalidated, or
     /// [`Error::Format`] if this group's links or a member's object header cannot be parsed.
     pub fn named_datatypes(&self) -> Result<Vec<String>, Error> {
         self.member_names(None, ObjectHeader::is_named_datatype)
@@ -3716,8 +3718,11 @@ impl Group {
     ///
     /// Returns [`FormatError::PathNotFound`] if a component of `path` is missing or identifies a
     /// user-defined link, [`Error::NotAGroup`] if an object along the way is not a group, and
-    /// [`Error::NotANamedDatatype`] if `path` identifies an object of another kind, as `H5Topen`
-    /// rejects one.
+    /// [`Error::NotANamedDatatype`] if `path` identifies a staged creation or an object of another
+    /// kind, as `H5Topen` rejects one.
+    ///
+    /// Returns [`Error::CreationDiscarded`] if this handle's staged creation was discarded, also for
+    /// an absolute `path`.
     pub fn named_datatype(&self, path: &str) -> Result<Datatype, Error> {
         self.with_named_datatype(path, |section, header| {
             Ok(section.messages(header).datatype()?.into_datatype())
@@ -3736,11 +3741,10 @@ impl Group {
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::PathNotFound`], [`Error::NotAGroup`] and
-    /// [`Error::NotANamedDatatype`] on the terms [`named_datatype`](Self::named_datatype) sets out,
-    /// and
-    /// [`FormatError::UnexpectedEof`] for an Object Reference Count message too short to hold its
-    /// count.
+    /// Returns [`FormatError::PathNotFound`], [`Error::NotAGroup`], [`Error::NotANamedDatatype`],
+    /// and [`Error::CreationDiscarded`] on the terms [`named_datatype`](Self::named_datatype) sets
+    /// out, and [`FormatError::UnexpectedEof`] for an Object Reference Count message too short to
+    /// hold its count.
     pub fn named_datatype_references(&self, path: &str) -> Result<u32, Error> {
         self.with_named_datatype(path, |section, header| {
             section.messages(header).reference_count()
@@ -3760,12 +3764,19 @@ impl Group {
         mut read: impl FnMut(&ReadSection<'_>, &ObjectHeader) -> Result<R, Error>,
     ) -> Result<R, Error> {
         let relative = ObjectPath::parse(path);
+        let child = self.child_path(&relative);
         self.file.try_with_read_section(|section| {
-            let header = section.parse_header(self.resolve_path_in(section, &relative)?)?;
-            if !header.is_named_datatype() {
-                return Err(Error::NotANamedDatatype(self.root_relative(&relative)));
+            self.require_creation_in(section)?;
+            match section
+                .find_object(child.as_ref(), || self.resolve_path_in(section, &relative))?
+            {
+                FoundObject::Stored { header, .. } if header.is_named_datatype() => {
+                    read(section, &header)
+                }
+                FoundObject::Staged { .. } | FoundObject::Stored { .. } => {
+                    Err(Error::NotANamedDatatype(self.root_relative(&relative)))
+                }
             }
-            read(section, &header)
         })
     }
 
@@ -4622,8 +4633,8 @@ impl Group {
         })
     }
 
-    /// Returns the links and staged `staged_kind` children, dropping replaced links unless it is
-    /// `None`.
+    /// Returns this group's links after dropping staged replacements, and its staged `staged_kind`
+    /// children.
     fn children_in(
         &self,
         section: &ReadSection<'_>,
@@ -4631,14 +4642,17 @@ impl Group {
     ) -> Result<Children, Error> {
         let mut entries = match self.header_in(section) {
             Ok(header) => section.group_children(&header, group_v2::GroupEntryProjection::Text)?,
-            Err(Error::NotCommitted(_)) if staged_kind.is_some() => Vec::new(),
+            Err(Error::NotCommitted(_)) => Vec::new(),
             Err(error) => return Err(error),
         };
-        let staged = match staged_kind.zip(self.path.as_ref()) {
-            Some((kind, path)) => {
+        let staged = match self.path.as_ref() {
+            Some(path) => {
                 let staged = section.staged_children(path);
                 entries.retain(|entry| !superseded(&staged, &entry.name));
-                staged_members(staged, kind, &entries)
+                match staged_kind {
+                    Some(kind) => staged_members(staged, kind, &entries),
+                    None => Vec::new(),
+                }
             }
             None => Vec::new(),
         };
