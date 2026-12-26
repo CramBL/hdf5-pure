@@ -1179,6 +1179,47 @@ impl PagedAppend {
         self.post.admitted_snapshot()
     }
 
+    /// Computes the allocation, page-aligned EOA, and metadata-page tail without consuming `self`.
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private method behind #[doc(hidden)] __private"
+    )]
+    pub fn preview_reserve(&self, capacity: ByteLength) -> Result<PagedAppendPreview, FormatError> {
+        let page_size = self.post.page_size.get();
+        capacity
+            .get()
+            .checked_mul(TRAILING_RESERVE_TAILS * 2)
+            .and_then(|reserve| reserve.checked_next_multiple_of(page_size))
+            .ok_or(FormatError::OffsetOverflow {
+                offset: capacity.get(),
+                length: TRAILING_RESERVE_TAILS * 2,
+            })?;
+        let request = ReservationRequest::new(
+            capacity.nonzero().ok_or(FormatError::OffsetOverflow {
+                offset: self.eoa.get(),
+                length: capacity.get(),
+            })?,
+            AllocationClass::Metadata,
+        );
+        let allocation = request.place_after(self.eoa, None)?.extent();
+        let end = allocation.end();
+        let final_eoa = end
+            .get()
+            .checked_next_multiple_of(page_size)
+            .map(RelativeAddress::new)
+            .ok_or(FormatError::OffsetOverflow {
+                offset: end.get(),
+                length: page_size,
+            })?;
+        let trailing_metadata = Extent::between(end, final_eoa);
+        Ok(PagedAppendPreview {
+            allocation,
+            final_eoa,
+            trailing_metadata,
+            request,
+        })
+    }
+
     /// Plans `capacity` bytes at the input EOA and returns the remaining metadata-page tail.
     ///
     /// The caller passes a nonzero capacity. The final EOA is page-aligned, and all addresses
@@ -1189,33 +1230,14 @@ impl PagedAppend {
     /// Returns [`FormatError::OffsetOverflow`] if capacity is zero or address, trailing-reserve,
     /// or page-alignment calculations overflow.
     pub fn reserve(self, capacity: ByteLength) -> Result<PagedTail, FormatError> {
-        let Self { eoa, mut post } = self;
-        capacity
-            .get()
-            .checked_mul(TRAILING_RESERVE_TAILS * 2)
-            .and_then(|reserve| reserve.checked_next_multiple_of(post.page_size.get()))
-            .ok_or(FormatError::OffsetOverflow {
-                offset: capacity.get(),
-                length: TRAILING_RESERVE_TAILS * 2,
-            })?;
-        let request = ReservationRequest::new(
-            capacity.nonzero().ok_or(FormatError::OffsetOverflow {
-                offset: eoa.get(),
-                length: capacity.get(),
-            })?,
-            AllocationClass::Metadata,
-        );
-        let allocation = request.place_after(eoa, None)?.extent();
-        let end = allocation.end();
-        let final_eoa = end
-            .get()
-            .checked_next_multiple_of(post.page_size.get())
-            .map(RelativeAddress::new)
-            .ok_or(FormatError::OffsetOverflow {
-                offset: end.get(),
-                length: post.page_size.get(),
-            })?;
-        if let Some(tail) = Extent::between(end, final_eoa) {
+        let PagedAppendPreview {
+            allocation,
+            final_eoa,
+            trailing_metadata,
+            request,
+        } = self.preview_reserve(capacity)?;
+        let Self { eoa: _, mut post } = self;
+        if let Some(tail) = trailing_metadata {
             post.track(tail, PageType::Meta.into());
         }
         Ok(PagedTail {
@@ -1225,6 +1247,30 @@ impl PagedAppend {
             appended: true,
             request,
         })
+    }
+}
+
+/// Describes the reservation layout computed by [`PagedAppend::preview_reserve`].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PagedAppendPreview {
+    allocation: Extent,
+    final_eoa: RelativeAddress,
+    trailing_metadata: Option<Extent>,
+    request: ReservationRequest,
+}
+
+impl PagedAppendPreview {
+    pub fn allocation(&self) -> Extent {
+        self.allocation
+    }
+
+    pub fn final_eoa(&self) -> RelativeAddress {
+        self.final_eoa
+    }
+
+    /// Returns the unused metadata-page remainder after the allocation, if any.
+    pub fn trailing_metadata(&self) -> Option<Extent> {
+        self.trailing_metadata
     }
 }
 
@@ -2670,6 +2716,90 @@ mod tests {
         assert_eq!(
             paged.overlapping_tracked(extent(6 * PAGE + 3500, 16)),
             Some(raw_pad_ext)
+        );
+    }
+
+    #[rstest]
+    #[case::sub_page(2 * PAGE, 256, 3 * PAGE, Some((2 * PAGE + 256, PAGE - 256)))]
+    #[case::page_aligned(2 * PAGE, PAGE, 3 * PAGE, None)]
+    #[case::multi_page_with_tail(
+        2 * PAGE,
+        2 * PAGE + 128,
+        5 * PAGE,
+        Some((4 * PAGE + 128, PAGE - 128))
+    )]
+    #[case::unaligned_eoa_reaches_page_boundary(2 * PAGE + 128, PAGE - 128, 3 * PAGE, None)]
+    fn paged_append_preview_reserve_matches_reserve(
+        #[case] eoa: u64,
+        #[case] capacity: u64,
+        #[case] expected_final_eoa: u64,
+        #[case] expected_tail: Option<(u64, u64)>,
+    ) {
+        let paged = PagedEdit::new(FileSpacePageSize::DEFAULT);
+        let append = paged
+            .plan_append(ByteLength::new(1), RelativeAddress::new(eoa), &[], &[])
+            .unwrap();
+        let preview = append.preview_reserve(ByteLength::new(capacity)).unwrap();
+        assert_eq!(preview.allocation(), extent(eoa, capacity));
+        assert_eq!(
+            preview.final_eoa(),
+            RelativeAddress::new(expected_final_eoa)
+        );
+        assert_eq!(
+            preview.trailing_metadata(),
+            expected_tail.map(|(start, len)| extent(start, len))
+        );
+        assert_eq!(
+            append.admitted_snapshot().reusable_bytes().unwrap(),
+            ByteLength::new(0)
+        );
+
+        let tail = append.reserve(ByteLength::new(capacity)).unwrap();
+        assert_eq!(tail.allocation, preview.allocation());
+        assert_eq!(tail.final_eoa, preview.final_eoa());
+        let expected_meta: Vec<Extent> = preview.trailing_metadata().into_iter().collect();
+        assert_eq!(tail.post.sections().metadata(), expected_meta);
+    }
+
+    #[rstest]
+    #[case::zero_capacity(2 * PAGE, 0, 2 * PAGE, 0)]
+    #[case::reserve_mul_overflow(
+        2 * PAGE,
+        u64::MAX / (TRAILING_RESERVE_TAILS * 2) + 1,
+        u64::MAX / (TRAILING_RESERVE_TAILS * 2) + 1,
+        TRAILING_RESERVE_TAILS * 2
+    )]
+    #[case::reserve_round_overflow(
+        2 * PAGE,
+        u64::MAX / (TRAILING_RESERVE_TAILS * 2),
+        u64::MAX / (TRAILING_RESERVE_TAILS * 2),
+        TRAILING_RESERVE_TAILS * 2
+    )]
+    #[case::allocation_end_overflow(u64::MAX - (PAGE - 1), PAGE, u64::MAX - (PAGE - 1), PAGE)]
+    #[case::final_eoa_alignment_overflow(u64::MAX - (PAGE - 1), 1, u64::MAX - (PAGE - 1) + 1, PAGE)]
+    fn paged_append_preview_reserve_rejects_overflow_identically_to_reserve(
+        #[case] eoa: u64,
+        #[case] capacity: u64,
+        #[case] expected_offset: u64,
+        #[case] expected_length: u64,
+    ) {
+        let paged = PagedEdit::new(FileSpacePageSize::DEFAULT);
+        let append = paged
+            .plan_append(ByteLength::new(1), RelativeAddress::new(eoa), &[], &[])
+            .unwrap();
+        let expected = FormatError::OffsetOverflow {
+            offset: expected_offset,
+            length: expected_length,
+        };
+        assert_eq!(
+            append
+                .preview_reserve(ByteLength::new(capacity))
+                .unwrap_err(),
+            expected
+        );
+        assert_eq!(
+            append.reserve(ByteLength::new(capacity)).unwrap_err(),
+            expected
         );
     }
 

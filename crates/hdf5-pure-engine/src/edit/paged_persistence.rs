@@ -11,7 +11,6 @@ use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::ObjectHeaderAllocationGeometry;
 use hdf5_pure_format::__private::SectionInfoCounts;
 use hdf5_pure_space::__private::ManagerKind;
-use hdf5_pure_space::__private::TRAILING_RESERVE_TAILS;
 use hdf5_pure_space::__private::{Extent, FreeClass, PagedTail, SessionSpace};
 
 use self::layout::PageLayout;
@@ -126,45 +125,20 @@ impl PagedPersistencePlan {
         }
         let append = space.plan_paged_append(eoa, freed, old_blocks)?;
         let mut base = ManagerProjection::new(append.admitted_snapshot(), widths)?;
-        let initial_end = eoa.checked_add(capacity.bytes.get())?;
-        let chosen_len = if base.is_empty() && initial_end.get().is_multiple_of(page.get()) {
-            capacity.with_spare_byte()?.bytes
-        } else {
-            capacity.bytes
-        };
-        chosen_len
-            .get()
-            .checked_mul(TRAILING_RESERVE_TAILS * 2)
-            .and_then(|reserve| reserve.checked_next_multiple_of(page.get()))
-            .ok_or(FormatError::OffsetOverflow {
-                offset: chosen_len.get(),
-                length: TRAILING_RESERVE_TAILS * 2,
-            })?;
-        let allocation =
-            Extent::new(eoa, chosen_len.length()).ok_or(FormatError::OffsetOverflow {
-                offset: eoa.get(),
-                length: chosen_len.get(),
-            })?;
-        let final_eoa = allocation
-            .end()
-            .get()
-            .checked_next_multiple_of(page.get())
-            .map(RelativeAddress::new)
-            .ok_or(FormatError::OffsetOverflow {
-                offset: allocation.end().get(),
-                length: page.get(),
-            })?;
-        let tail_extent = Extent::between(allocation.end(), final_eoa);
-        let post_append = PostAppendBlocks::from_base(&base, tail_extent, widths)?;
+        let mut preview = append.preview_reserve(capacity.bytes.length())?;
+        if base.is_empty() && preview.trailing_metadata().is_none() {
+            preview = append.preview_reserve(capacity.with_spare_byte()?.bytes.length())?;
+        }
+        let post_append = PostAppendBlocks::from_base(&base, preview.trailing_metadata(), widths)?;
         if let Some(extension) = contiguous_extension(
             geometry,
             page,
-            allocation,
+            preview.allocation(),
             post_append.encoded_len,
             post_append.block_lengths().iter().copied(),
         )? {
-            let tail = append.reserve(chosen_len.length())?;
-            if tail_extent.is_some() {
+            let tail = append.reserve(preview.allocation().len())?;
+            if preview.trailing_metadata().is_some() {
                 base = base.refresh_kinds(
                     tail.post.admitted_snapshot(),
                     &[ManagerKind::PagedSmallMetadata],
