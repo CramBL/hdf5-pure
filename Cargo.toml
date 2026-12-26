@@ -407,6 +407,12 @@ name = "editing_sessions"
 harness = false
 required-features = ["std"]
 
+# Measure concurrent cached dataset reads across clones and appends alongside readers.
+[[bench]]
+name = "concurrent_contention"
+harness = false
+required-features = ["std"]
+
 # Style-preference clippy lints muted crate-wide. The remaining clippy
 # surface is still on (`-D warnings` in CI), so genuinely problematic
 # patterns continue to fail the build.
