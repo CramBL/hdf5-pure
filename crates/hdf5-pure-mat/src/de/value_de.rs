@@ -36,6 +36,31 @@ impl MatValueDeserializer {
     pub(super) fn new(value: MatValue) -> Self {
         Self { value }
     }
+
+    fn sequence_len(&self) -> Option<usize> {
+        match &self.value {
+            MatValue::Vec1D(vec)
+            | MatValue::Matrix { rows: 1, vec, .. }
+            | MatValue::Matrix { cols: 1, vec, .. } => Some(vec.len()),
+            MatValue::ComplexVec1D(pairs)
+            | MatValue::ComplexMatrix { rows: 1, pairs, .. }
+            | MatValue::ComplexMatrix { cols: 1, pairs, .. } => Some(pairs.len()),
+            MatValue::Matrix { rows, .. } | MatValue::ComplexMatrix { rows, .. } => Some(*rows),
+            MatValue::Cell(elements) => Some(elements.len()),
+            MatValue::StructArray {
+                rows,
+                cols,
+                elements,
+            } => Some(if *rows <= 1 || *cols <= 1 {
+                elements.len()
+            } else {
+                *rows
+            }),
+            MatValue::EmptyStructArray => Some(0),
+            MatValue::Scalar(_) | MatValue::ComplexScalar(_) => Some(1),
+            MatValue::Opaque { .. } | MatValue::String(_) | MatValue::Struct(_) => None,
+        }
+    }
 }
 
 impl<'de> Deserializer<'de> for MatValueDeserializer {
@@ -283,18 +308,36 @@ impl<'de> Deserializer<'de> for MatValueDeserializer {
 
     fn deserialize_tuple<V: Visitor<'de>>(
         self,
-        _len: usize,
+        len: usize,
         visitor: V,
     ) -> Result<V::Value, MatError> {
+        let Some(actual) = self.sequence_len() else {
+            return mismatch("sequence", &self.value);
+        };
+        if actual != len {
+            return Err(MatError::invalid_length(actual, &visitor));
+        }
         self.deserialize_seq(visitor)
     }
 
     fn deserialize_tuple_struct<V: Visitor<'de>>(
         self,
         _name: &'static str,
-        _len: usize,
+        len: usize,
         visitor: V,
     ) -> Result<V::Value, MatError> {
+        let Some(actual) = self.sequence_len() else {
+            return mismatch("sequence", &self.value);
+        };
+        if actual > len {
+            return Err(MatError::invalid_length(
+                actual,
+                &ExpectedTupleStruct {
+                    visitor: &visitor,
+                    len,
+                },
+            ));
+        }
         self.deserialize_seq(visitor)
     }
 
@@ -636,6 +679,22 @@ fn variant_index(number: &ScalarNum) -> Option<u64> {
         return None;
     }
     number.to_integer()
+}
+
+struct ExpectedTupleStruct<'a, V> {
+    visitor: &'a V,
+    len: usize,
+}
+
+impl<'de, V: Visitor<'de>> Expected for ExpectedTupleStruct<'_, V> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.visitor.expecting(f)?;
+        if self.len == 1 {
+            f.write_str(" with 1 element")
+        } else {
+            write!(f, " with {} elements", self.len)
+        }
+    }
 }
 
 struct Vec1DSeq {
@@ -1121,11 +1180,14 @@ mod tests {
     use alloc::string::String;
     use alloc::vec;
     use alloc::vec::Vec;
+    use core::fmt::Debug;
 
     use rstest::rstest;
     use serde::Deserialize;
+    use serde::de::DeserializeOwned;
 
     use super::*;
+    use crate::Complex64;
 
     fn opaque(class_name: &str, fields: Vec<(String, MatValue)>) -> MatValue {
         MatValue::Opaque {
@@ -1185,5 +1247,139 @@ mod tests {
         #[case] expected: Option<u64>,
     ) {
         assert_eq!(variant_index(&ScalarNum::F64(input)), expected);
+    }
+
+    #[rstest]
+    #[case::shorter_array(
+        deserialize_error::<[i32; 2]>,
+        "invalid length 3, expected an array of length 2"
+    )]
+    #[case::longer_array(
+        deserialize_error::<[i32; 4]>,
+        "invalid length 3, expected an array of length 4"
+    )]
+    #[case::shorter_tuple(
+        deserialize_error::<(i32, i32)>,
+        "invalid length 3, expected a tuple of size 2"
+    )]
+    #[case::shorter_tuple_struct(
+        deserialize_error::<Pair>,
+        "invalid length 3, expected tuple struct Pair with 2 elements"
+    )]
+    fn numeric_vector_rejects_mismatched_fixed_sequence_lengths(
+        #[case] decode: fn(MatValue) -> MatError,
+        #[case] expected: &str,
+    ) {
+        let value = MatValue::Vec1D(NumVec::I32(vec![1, 2, 3]));
+        assert_custom_error(decode(value), expected);
+    }
+
+    #[test]
+    fn numeric_vector_deserializes_into_matching_array() {
+        let value = MatValue::Vec1D(NumVec::I32(vec![1, 2, 3]));
+        let decoded: [i32; 3] = Deserialize::deserialize(MatValueDeserializer::new(value)).unwrap();
+        assert_eq!(decoded, [1, 2, 3]);
+    }
+
+    #[rstest]
+    #[case::shorter_array(
+        deserialize_error::<[Complex64; 2]>,
+        "invalid length 3, expected an array of length 2"
+    )]
+    #[case::longer_array(
+        deserialize_error::<[Complex64; 4]>,
+        "invalid length 3, expected an array of length 4"
+    )]
+    #[case::shorter_tuple(
+        deserialize_error::<(Complex64, Complex64)>,
+        "invalid length 3, expected a tuple of size 2"
+    )]
+    fn complex_vector_rejects_mismatched_fixed_sequence_lengths(
+        #[case] decode: fn(MatValue) -> MatError,
+        #[case] expected: &str,
+    ) {
+        let value =
+            MatValue::ComplexVec1D(ComplexVec::F64(vec![(1.0, -1.0), (2.0, -2.0), (3.0, -3.0)]));
+        assert_custom_error(decode(value), expected);
+    }
+
+    #[test]
+    fn complex_vector_deserializes_into_matching_array() {
+        let value = MatValue::ComplexVec1D(ComplexVec::F64(vec![(1.0, -1.0), (2.0, -2.0)]));
+        let decoded: [Complex64; 2] =
+            Deserialize::deserialize(MatValueDeserializer::new(value)).unwrap();
+        assert_eq!(
+            decoded,
+            [Complex64::new(1.0, -1.0), Complex64::new(2.0, -2.0)]
+        );
+    }
+
+    #[test]
+    fn zero_row_struct_array_accepts_empty_array_and_rejects_single_element_array() {
+        let empty = MatValue::StructArray {
+            rows: 0,
+            cols: 3,
+            elements: Vec::new(),
+        };
+        let decoded: [i32; 0] =
+            Deserialize::deserialize(MatValueDeserializer::new(empty.clone())).unwrap();
+        assert_eq!(decoded, [0_i32; 0]);
+        assert_custom_error(
+            <[i32; 1]>::deserialize(MatValueDeserializer::new(empty)).unwrap_err(),
+            "invalid length 0, expected an array of length 1",
+        );
+    }
+
+    #[rstest]
+    #[case::opaque_array(
+        opaque("datetime", Vec::new()),
+        deserialize_error::<[i32; 2]>,
+        "expected sequence, got opaque object"
+    )]
+    #[case::opaque_tuple_struct(
+        opaque("datetime", Vec::new()),
+        deserialize_error::<Pair>,
+        "expected sequence, got opaque object"
+    )]
+    #[case::string_array(
+        MatValue::String(String::from("ab")),
+        deserialize_error::<[i32; 2]>,
+        "expected sequence, got string"
+    )]
+    #[case::string_tuple_struct(
+        MatValue::String(String::from("ab")),
+        deserialize_error::<Pair>,
+        "expected sequence, got string"
+    )]
+    #[case::struct_array(
+        MatValue::Struct(Vec::new()),
+        deserialize_error::<[i32; 2]>,
+        "expected sequence, got struct"
+    )]
+    #[case::struct_tuple_struct(
+        MatValue::Struct(Vec::new()),
+        deserialize_error::<Pair>,
+        "expected sequence, got struct"
+    )]
+    fn opaque_string_and_struct_values_reject_fixed_sequence_targets(
+        #[case] value: MatValue,
+        #[case] decode: fn(MatValue) -> MatError,
+        #[case] expected: &str,
+    ) {
+        assert_custom_error(decode(value), expected);
+    }
+
+    #[derive(Debug, Deserialize, PartialEq)]
+    struct Pair(i32, i32);
+
+    fn deserialize_error<T: Debug + DeserializeOwned>(value: MatValue) -> MatError {
+        T::deserialize(MatValueDeserializer::new(value)).unwrap_err()
+    }
+
+    fn assert_custom_error(error: MatError, expected: &str) {
+        let MatError::Custom(message) = error else {
+            panic!("expected Custom, got {error:?}");
+        };
+        assert_eq!(message, expected);
     }
 }

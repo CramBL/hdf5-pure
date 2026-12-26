@@ -9,6 +9,8 @@ mod complex_bulk_array;
 mod complex_integer;
 #[cfg(feature = "serde")]
 mod de;
+#[cfg(feature = "serde")]
+mod fixed_sequences;
 mod mat_builder;
 #[cfg(feature = "serde")]
 mod mat_cell_read;
