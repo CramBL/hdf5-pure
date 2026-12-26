@@ -52,7 +52,12 @@ fn c_written_filtered_huge_objects_have_exact_storage_and_contents(
                 AllocationKind::Header => FractalHeapAllocation::Header,
                 AllocationKind::HugeIndex => FractalHeapAllocation::HugeObjectIndex,
                 AllocationKind::HugeObject => FractalHeapAllocation::HugeObject,
-                kind => panic!("unexpected heap allocation: {kind:?}"),
+                AllocationKind::DirectBlock
+                | AllocationKind::IndirectBlock
+                | AllocationKind::ManagerHeader
+                | AllocationKind::ManagerSectionList => {
+                    panic!("unexpected heap allocation: {:?}", item.kind())
+                }
             };
             (
                 NonEmptyRange::new(RelativeAddress::new(at), NonZeroU64::new(length).unwrap())
