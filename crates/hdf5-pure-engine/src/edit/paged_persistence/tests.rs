@@ -604,7 +604,7 @@ fn compact_capacity_contains_size_groups_and_reservation_effects(
     .unwrap();
     let plan = measure_manager_plan(
         &format!("fragmented_manager_plan_{count}_{width}"),
-        16 * 1024 + 3_584 * count,
+        16 * 1024 + 600 * count,
         8 * 1024 + 240 * count,
         || {
             PagedPersistencePlan::new(

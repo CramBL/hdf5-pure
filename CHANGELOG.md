@@ -708,6 +708,8 @@ This is the first release in a long time to focus on API ergonomics and durabili
 
 ### Performance
 
+- Reduced temporary allocations during `File::commit` and session closure on paged files with
+  many free sections ([#1694](https://github.com/CramBL/hdf5-pure/pull/1694)).
 - `File::commit` keeps non-persistent trailing free space in the session until the
   reclaimable tail reaches 16 MiB or session closure (reusable when meeting the threshold),
   avoiding superblock rewrites, extra synchronization barriers, and file truncations across
