@@ -129,10 +129,9 @@ impl FreeList {
         // Find the first region that ends at or after `extent.start()`. This is the leftmost one
         // that could touch or overlap the freed range. Everything before it is strictly to the
         // left with a gap and stays untouched.
-        let mut lo = 0;
-        while lo < self.regions.len() && self.regions[lo].end() < extent.start() {
-            lo += 1;
-        }
+        let lo = self
+            .regions
+            .partition_point(|region| region.end() < extent.start());
 
         // Find the end of the run of regions that touch or overlap `extent`: any region whose start
         // is <= the merged end is adjacent/overlapping and folds into the merged region.
@@ -485,21 +484,33 @@ impl FreeList {
     /// free page out of the per-page-type lists before
     /// re-filing it as one free page without a page-type classification.
     pub fn take_range(&mut self, extent: Extent) {
-        let mut out = Vec::with_capacity(self.regions.len() + 1);
-        let mut removed_bytes = 0;
-        for region in self.regions.drain(..) {
-            // Disjoint from the range: keep the region whole.
-            let Some(overlap) = region.intersection(extent) else {
-                out.push(region);
-                continue;
-            };
-            removed_bytes += overlap.len().get();
-            // Overlapping: keep whatever lies below and above the range. Either side may be empty,
-            // and both are when the range covers the region.
-            out.extend(Extent::between(region.start(), extent.start()));
-            out.extend(Extent::between(extent.end(), region.end()));
+        let lo = self
+            .regions
+            .partition_point(|region| region.end() <= extent.start());
+        if lo == self.regions.len() || self.regions[lo].start() >= extent.end() {
+            return;
         }
-        self.regions = out;
+        let hi = lo + self.regions[lo..].partition_point(|region| region.start() < extent.end());
+        let mut removed_bytes = 0u64;
+        for &region in &self.regions[lo..hi] {
+            let overlap_start = region.start().max(extent.start());
+            let overlap_end = region.end().min(extent.end());
+            removed_bytes += overlap_end.get() - overlap_start.get();
+        }
+        let head = Extent::between(self.regions[lo].start(), extent.start());
+        let tail = Extent::between(extent.end(), self.regions[hi - 1].end());
+        let mut replacement = [extent; 2];
+        let mut count = 0;
+        if let Some(head) = head {
+            replacement[count] = head;
+            count += 1;
+        }
+        if let Some(tail) = tail {
+            replacement[count] = tail;
+            count += 1;
+        }
+        self.regions
+            .splice(lo..hi, replacement[..count].iter().copied());
         self.subtract_bytes(ByteLength::new(removed_bytes));
     }
 
@@ -526,6 +537,12 @@ impl FreeList {
     /// ```
     pub fn take_ranges(&mut self, ranges: &Self) {
         if self.is_empty() || ranges.is_empty() {
+            return;
+        }
+        if ranges.regions.len() <= SMALL_TAKE_RANGES_LIMIT {
+            for &range in &ranges.regions {
+                self.take_range(range);
+            }
             return;
         }
         let mut removed = ranges.regions.iter().peekable();
@@ -750,18 +767,29 @@ impl FreeList {
     /// Returns `true` if a region adjoins `extent` inside one `unit`, at an address that is not a
     /// multiple of `unit`.
     pub fn adjoins_within(&self, extent: Extent, unit: ByteLength) -> bool {
-        self.regions
-            .iter()
-            .any(|region| region.adjoins_within(extent, unit))
+        let left = !extent.start().get().is_multiple_of(unit.get())
+            && self
+                .regions
+                .binary_search_by_key(&extent.start(), |region| region.end())
+                .is_ok();
+        left || (!extent.end().get().is_multiple_of(unit.get())
+            && self
+                .regions
+                .binary_search_by_key(&extent.end(), |region| region.start())
+                .is_ok())
     }
 
     /// Returns how many bytes of `extent` the regions cover.
     pub fn covered_len(&self, extent: Extent) -> ByteLength {
+        let lo = self
+            .regions
+            .partition_point(|region| region.end() <= extent.start());
         ByteLength::new(
-            self.regions
+            self.regions[lo..]
                 .iter()
+                .take_while(|region| region.start() < extent.end())
                 .filter_map(|region| region.intersection(extent))
-                .map(|extent| extent.len().get())
+                .map(|overlap| overlap.len().get())
                 .sum::<u64>(),
         )
     }
@@ -785,9 +813,16 @@ impl FreeList {
     /// Returns `true` if a region of at least `unit` bytes adjoins `extent` at a multiple of
     /// `unit`.
     pub fn adjoins_whole_unit(&self, extent: Extent, unit: ByteLength) -> bool {
-        self.regions
-            .iter()
-            .any(|region| region.adjoins_whole_unit(extent, unit))
+        let left = extent.start().get().is_multiple_of(unit.get())
+            && self
+                .regions
+                .binary_search_by_key(&extent.start(), |region| region.end())
+                .is_ok_and(|index| self.regions[index].len() >= unit);
+        left || (extent.end().get().is_multiple_of(unit.get())
+            && self
+                .regions
+                .binary_search_by_key(&extent.end(), |region| region.start())
+                .is_ok_and(|index| self.regions[index].len() >= unit))
     }
 
     #[expect(
@@ -911,6 +946,8 @@ where
     }
     start
 }
+
+const SMALL_TAKE_RANGES_LIMIT: usize = 16;
 
 #[cfg(test)]
 mod tests {
@@ -1586,6 +1623,92 @@ mod tests {
         free.clear();
         assert_eq!(regions(&free), &[]);
         assert_eq!(free.total_bytes(), ByteLength::new(0));
+    }
+
+    #[rstest]
+    #[case::small_batch(SMALL_TAKE_RANGES_LIMIT)]
+    #[case::large_batch(SMALL_TAKE_RANGES_LIMIT + 8)]
+    fn take_ranges_matches_individual_removals_across_the_small_delta_threshold(
+        #[case] count: usize,
+    ) {
+        let count_u64 = u64::try_from(count).unwrap();
+        let initial = FreeList::from_sorted((0..count_u64 + 10).map(|index| {
+            Extent::new(RelativeAddress::new(index * 100), ByteLength::new(60)).unwrap()
+        }))
+        .unwrap();
+        let removed = FreeList::from_sorted((0..count_u64).map(|index| {
+            Extent::new(RelativeAddress::new(index * 100 + 20), ByteLength::new(20)).unwrap()
+        }))
+        .unwrap();
+        let mut bulk = initial.clone();
+        let mut incremental = initial;
+        bulk.take_ranges(&removed);
+        for &range in removed.extents() {
+            incremental.take_range(range);
+        }
+        assert_eq!(regions(&bulk), regions(&incremental));
+        assert_eq!(bulk.total_bytes(), incremental.total_bytes());
+    }
+
+    #[rstest]
+    #[case::empty(&[], 100, 50, 0)]
+    #[case::before_all(&[(100, 20), (200, 30)], 50, 50, 0)]
+    #[case::after_all(&[(100, 20), (200, 30)], 230, 50, 0)]
+    #[case::in_gap(&[(100, 20), (200, 30)], 120, 80, 0)]
+    #[case::partial_single(&[(100, 20), (200, 30)], 110, 50, 10)]
+    #[case::exact_single(&[(100, 20), (200, 30)], 200, 30, 30)]
+    #[case::spanning_several(&[(100, 20), (150, 20), (200, 30)], 110, 105, 45)]
+    #[case::maximum_end(&[(u64::MAX - 20, 20)], u64::MAX - 10, 10, 10)]
+    fn binary_search_covered_len_sums_exact_overlaps(
+        #[case] initial: &[(u64, u64)],
+        #[case] start: u64,
+        #[case] len: u64,
+        #[case] expected: u64,
+    ) {
+        let make = |s, l| Extent::new(RelativeAddress::new(s), ByteLength::new(l)).unwrap();
+        let free = FreeList::from_sorted(initial.iter().map(|&(s, l)| make(s, l))).unwrap();
+        assert_eq!(
+            free.covered_len(make(start, len)),
+            ByteLength::new(expected)
+        );
+    }
+
+    #[rstest]
+    #[case::within_page_left(&[(4_096, 100)], 4_196, 50, 4_096, true, false)]
+    #[case::within_page_right(&[(4_246, 100)], 4_196, 50, 4_096, true, false)]
+    #[case::aligned_short_left(&[(4_000, 96)], 4_096, 50, 4_096, false, false)]
+    #[case::aligned_whole_left(&[(4_096, 4_096)], 8_192, 4_096, 4_096, false, true)]
+    #[case::aligned_whole_right(&[(8_192, 8_192)], 4_096, 4_096, 4_096, false, true)]
+    #[case::aligned_short_right(&[(8_192, 100)], 4_096, 4_096, 4_096, false, false)]
+    #[case::overlapping_with_adjoining_end(&[(4_096, 4_096), (12_288, 4_096)], 6_000, 6_288, 4_096, false, true)]
+    #[case::gap(&[(4_096, 4_096)], 8_193, 100, 4_096, false, false)]
+    #[case::zero_unit(&[(100, 50)], 150, 20, 0, true, false)]
+    fn binary_search_unit_adjacency_matches_extent_predicates(
+        #[case] initial: &[(u64, u64)],
+        #[case] start: u64,
+        #[case] len: u64,
+        #[case] unit: u64,
+        #[case] expected_within: bool,
+        #[case] expected_whole: bool,
+    ) {
+        let make = |s, l| Extent::new(RelativeAddress::new(s), ByteLength::new(l)).unwrap();
+        let free = FreeList::from_sorted(initial.iter().map(|&(s, l)| make(s, l))).unwrap();
+        let query = make(start, len);
+        let unit = ByteLength::new(unit);
+        assert_eq!(free.adjoins_within(query, unit), expected_within);
+        assert_eq!(free.adjoins_whole_unit(query, unit), expected_whole);
+        assert_eq!(
+            free.extents()
+                .iter()
+                .any(|region| region.adjoins_within(query, unit)),
+            expected_within
+        );
+        assert_eq!(
+            free.extents()
+                .iter()
+                .any(|region| region.adjoins_whole_unit(query, unit)),
+            expected_whole
+        );
     }
 
     const THRESHOLD: u64 = 64;
