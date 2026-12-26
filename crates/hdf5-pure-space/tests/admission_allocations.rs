@@ -10,8 +10,8 @@ use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, RelativeAddress};
 use hdf5_pure_space::__private::{
-    Extent, FreeClass, FreeList, ManagerKind, PageType, PagedPostFree, SessionSpace,
-    TrackedSpace as _,
+    Extent, FreeClass, FreeList, ManagerKind, ManagerSections, PageType, PagedPostFree,
+    SessionSpace, TrackedSpace as _,
 };
 use rstest::rstest;
 use test_util::allocation::{Measured, measure};
@@ -233,6 +233,36 @@ fn paged_small_metadata_padding_does_not_allocate_by_tracked_section_count() {
     assert_eq!(updated.post.sections().metadata()[tracked.len()], gap);
     assert_eq!(usage.bytes, 0, "{usage}");
     assert_eq!(usage.blocks, 0, "{usage}");
+}
+
+#[test]
+fn paged_single_kind_metadata_extraction_does_not_allocate_by_raw_section_count() {
+    let raw_count = 3_840u64;
+    let mut persisted: Vec<_> = (0..raw_count)
+        .map(|index| {
+            (
+                Some(ManagerKind::PagedSmallRaw),
+                extent((index * 2 + 1) * PAGE + 64, 256),
+            )
+        })
+        .collect();
+    let meta_extent = extent((raw_count * 2 + 4) * PAGE + 64, 128);
+    persisted.push((Some(ManagerKind::PagedSmallMetadata), meta_extent));
+    let space = SessionSpace::from_persisted(
+        Some(FileSpaceStrategy::Page),
+        ByteLength::new(1),
+        FileSpacePageSize::DEFAULT,
+        persisted,
+    )
+    .unwrap();
+    let snapshot = space.admitted_snapshot();
+    let (metadata, usage) = measure("paged_for_kind_metadata", || {
+        ManagerSections::for_kind(snapshot, ManagerKind::PagedSmallMetadata).unwrap()
+    });
+    assert_eq!(metadata.kind(), ManagerKind::PagedSmallMetadata);
+    assert_eq!(metadata.sections(), [meta_extent]);
+    assert!(usage.bytes <= 256, "{usage}");
+    assert!(usage.blocks <= 2, "{usage}");
 }
 
 struct FragmentedReturns {
