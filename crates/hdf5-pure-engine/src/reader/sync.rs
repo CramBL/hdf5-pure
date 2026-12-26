@@ -10,12 +10,18 @@ pub(super) use alloc::rc::Rc as Shared;
 /// Reference-counted pointer shared by [`File`](super::File) and its child handles.
 #[cfg(feature = "std")]
 pub(super) use alloc::sync::Arc as Shared;
+#[cfg(all(feature = "std", debug_assertions))]
+use alloc::vec::Vec;
+#[cfg(not(feature = "std"))]
+use core::cell::Cell;
 #[cfg(not(feature = "std"))]
 pub(super) use core::cell::OnceCell as WriteOnce;
-#[cfg(not(feature = "std"))]
-use core::cell::{Cell, RefCell};
+#[cfg(any(not(feature = "std"), debug_assertions))]
+use core::cell::RefCell;
 #[cfg(feature = "std")]
 use core::mem;
+#[cfg(all(feature = "std", debug_assertions))]
+use core::ptr;
 #[cfg(feature = "std")]
 use core::sync::atomic::AtomicBool;
 #[cfg(all(feature = "std", target_has_atomic = "64"))]
@@ -31,7 +37,9 @@ use std::sync::{Condvar, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard
 ///
 /// Uses a read-write lock under `std`, recovering from poison, and a [`core::cell::RefCell`]
 /// without `std`. Under `std`, a write that waits for running reads holds back new ones, and the
-/// reads that wait for a write run before the next write.
+/// reads that wait for a write run before the next write. With `std` and debug assertions enabled,
+/// [`read_with`](Self::read_with) and [`write_with`](Self::write_with) panic if the calling
+/// thread already holds the same lock.
 pub(super) struct ReadWriteLock<T> {
     #[cfg(feature = "std")]
     inner: RwLock<T>,
@@ -56,6 +64,8 @@ impl<T> ReadWriteLock<T> {
     pub(super) fn read_with<R>(&self, f: impl FnOnce(&T) -> R) -> R {
         #[cfg(feature = "std")]
         {
+            #[cfg(debug_assertions)]
+            let _held = HeldLock::enter(self);
             let guard = self.try_read().unwrap_or_else(|| {
                 let _admitted = self.admission.admit_read();
                 self.inner.read().unwrap_or_else(PoisonError::into_inner)
@@ -72,6 +82,8 @@ impl<T> ReadWriteLock<T> {
     pub(super) fn write_with<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
         #[cfg(feature = "std")]
         {
+            #[cfg(debug_assertions)]
+            let _held = HeldLock::enter(self);
             let _admitted = self.admission.admit_write();
             let mut guard = self.inner.write().unwrap_or_else(PoisonError::into_inner);
             f(&mut guard)
@@ -95,6 +107,108 @@ impl<T> ReadWriteLock<T> {
             Err(TryLockError::WouldBlock) => None,
         }
     }
+}
+
+/// Thread-local guard that records an active [`ReadWriteLock`] acquisition for the duration of a
+/// call.
+#[cfg(all(feature = "std", debug_assertions))]
+struct HeldLock {
+    key: Option<*const ()>,
+}
+
+#[cfg(all(feature = "std", debug_assertions))]
+impl HeldLock {
+    fn enter<T>(lock: &ReadWriteLock<T>) -> Self {
+        let key = ptr::from_ref(lock).cast::<()>();
+        let recorded = HELD_LOCKS
+            .try_with(|held| {
+                let mut held = held.borrow_mut();
+                debug_assert!(
+                    !held.contains(key),
+                    "nested acquisition of the same ReadWriteLock on one thread",
+                );
+                held.push(key);
+            })
+            .is_ok();
+        Self {
+            key: recorded.then_some(key),
+        }
+    }
+}
+
+#[cfg(all(feature = "std", debug_assertions))]
+impl Drop for HeldLock {
+    fn drop(&mut self) {
+        if let Some(key) = self.key {
+            HELD_LOCKS
+                .try_with(|held| {
+                    held.borrow_mut().remove(key);
+                })
+                .ok();
+        }
+    }
+}
+
+/// Per-thread list of [`ReadWriteLock`] pointers currently held by the calling thread.
+#[cfg(all(feature = "std", debug_assertions))]
+struct HeldLocks {
+    inline: [*const (); INLINE_HELD_LOCKS],
+    inline_len: usize,
+    overflow: Vec<*const ()>,
+}
+
+#[cfg(all(feature = "std", debug_assertions))]
+impl HeldLocks {
+    const fn new() -> Self {
+        Self {
+            inline: [ptr::null(); INLINE_HELD_LOCKS],
+            inline_len: 0,
+            overflow: Vec::new(),
+        }
+    }
+
+    fn contains(&self, key: *const ()) -> bool {
+        self.inline
+            .get(..self.inline_len)
+            .is_some_and(|entries| entries.contains(&key))
+            || self.overflow.contains(&key)
+    }
+
+    fn push(&mut self, key: *const ()) {
+        if let Some(slot) = self.inline.get_mut(self.inline_len) {
+            *slot = key;
+            self.inline_len += 1;
+        } else {
+            self.overflow.push(key);
+        }
+    }
+
+    fn remove(&mut self, key: *const ()) {
+        if let Some(index) = self.overflow.iter().rposition(|&entry| entry == key) {
+            self.overflow.swap_remove(index);
+            return;
+        }
+        if let Some(index) = self
+            .inline
+            .get(..self.inline_len)
+            .and_then(|entries| entries.iter().rposition(|&entry| entry == key))
+        {
+            self.inline_len -= 1;
+            if let Some(last) = self.inline.get(self.inline_len).copied()
+                && let Some(slot) = self.inline.get_mut(index)
+            {
+                *slot = last;
+            }
+        }
+    }
+}
+
+#[cfg(all(feature = "std", debug_assertions))]
+const INLINE_HELD_LOCKS: usize = 8;
+
+#[cfg(all(feature = "std", debug_assertions))]
+std::thread_local! {
+    static HELD_LOCKS: RefCell<HeldLocks> = const { RefCell::new(HeldLocks::new()) };
 }
 
 /// Makes the reads and writes that wait for a [`ReadWriteLock`] take turns.
@@ -313,9 +427,97 @@ struct RevisionValue(u64);
 #[cfg(test)]
 #[cfg(feature = "std")]
 mod tests {
+    #[cfg(debug_assertions)]
+    use alloc::string::String;
+    #[cfg(debug_assertions)]
+    use core::panic::AssertUnwindSafe;
+    #[cfg(debug_assertions)]
+    use std::panic;
     use std::thread;
 
+    #[cfg(debug_assertions)]
+    use rstest::rstest;
+
     use super::*;
+
+    #[cfg(debug_assertions)]
+    #[rstest]
+    #[case::read_in_read(LockAccess::Read, LockAccess::Read)]
+    #[case::write_in_read(LockAccess::Read, LockAccess::Write)]
+    #[case::read_in_write(LockAccess::Write, LockAccess::Read)]
+    #[case::write_in_write(LockAccess::Write, LockAccess::Write)]
+    fn nested_acquisition_of_the_same_lock_on_one_thread_panics(
+        #[case] outer: LockAccess,
+        #[case] inner: LockAccess,
+    ) {
+        let lock = ReadWriteLock::new(0);
+        let payload = panic::catch_unwind(AssertUnwindSafe(|| {
+            acquire_lock(&lock, outer, || acquire_lock(&lock, inner, || {}));
+        }))
+        .unwrap_err();
+        let message = payload
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| payload.downcast_ref::<&str>().copied());
+        assert_eq!(
+            message,
+            Some("nested acquisition of the same ReadWriteLock on one thread")
+        );
+        assert_eq!(lock.read_with(|value| *value), 0);
+        lock.write_with(|value| *value = 1);
+        assert_eq!(lock.read_with(|value| *value), 1);
+    }
+
+    #[cfg(debug_assertions)]
+    #[rstest]
+    #[case::read_in_read(LockAccess::Read, LockAccess::Read)]
+    #[case::write_in_read(LockAccess::Read, LockAccess::Write)]
+    #[case::read_in_write(LockAccess::Write, LockAccess::Read)]
+    #[case::write_in_write(LockAccess::Write, LockAccess::Write)]
+    fn nested_acquisition_of_two_distinct_locks_on_one_thread_succeeds(
+        #[case] outer: LockAccess,
+        #[case] inner: LockAccess,
+    ) {
+        let first = ReadWriteLock::new(1);
+        let second = ReadWriteLock::new(2);
+        let mut ran = false;
+        acquire_lock(&first, outer, || {
+            acquire_lock(&second, inner, || {
+                ran = true;
+            });
+        });
+        assert!(ran);
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn nested_acquisition_past_inline_capacity_tracks_every_held_lock() {
+        let locks: Vec<ReadWriteLock<i32>> = (0..INLINE_HELD_LOCKS + 2)
+            .map(|index| ReadWriteLock::new(i32::try_from(index).unwrap()))
+            .collect();
+        nest_reads(&locks, &locks[0], &locks[INLINE_HELD_LOCKS + 1]);
+        assert_eq!(locks[0].read_with(|value| *value), 0);
+        assert_eq!(locks[INLINE_HELD_LOCKS + 1].read_with(|value| *value), 9);
+    }
+
+    #[cfg(debug_assertions)]
+    #[rstest]
+    #[case::read(LockAccess::Read)]
+    #[case::write(LockAccess::Write)]
+    fn lock_can_be_reacquired_on_one_thread_after_closure_panic(#[case] access: LockAccess) {
+        let lock = ReadWriteLock::new(0);
+        let payload = panic::catch_unwind(AssertUnwindSafe(|| {
+            acquire_lock(&lock, access, || panic!("closure panicked"));
+        }))
+        .unwrap_err();
+        assert_eq!(
+            payload.downcast_ref::<&str>().copied(),
+            Some("closure panicked")
+        );
+        assert_eq!(lock.read_with(|value| *value), 0);
+        lock.write_with(|value| *value = 7);
+        assert_eq!(lock.read_with(|value| *value), 7);
+    }
 
     #[test]
     fn a_read_that_starts_while_a_write_waits_returns_the_written_value() {
@@ -373,5 +575,43 @@ mod tests {
             );
         });
         assert_eq!(lock.read_with(|value| *value), 1);
+    }
+
+    #[cfg(debug_assertions)]
+    #[derive(Clone, Copy)]
+    enum LockAccess {
+        Read,
+        Write,
+    }
+
+    #[cfg(debug_assertions)]
+    fn acquire_lock(lock: &ReadWriteLock<i32>, access: LockAccess, body: impl FnOnce()) {
+        match access {
+            LockAccess::Read => lock.read_with(|_| body()),
+            LockAccess::Write => lock.write_with(|_| body()),
+        }
+    }
+
+    #[cfg(debug_assertions)]
+    fn nest_reads(
+        locks: &[ReadWriteLock<i32>],
+        first: &ReadWriteLock<i32>,
+        last: &ReadWriteLock<i32>,
+    ) {
+        match locks.split_first() {
+            Some((head, tail)) => head.read_with(|_| nest_reads(tail, first, last)),
+            None => {
+                for repeated in [first, last] {
+                    let payload = panic::catch_unwind(AssertUnwindSafe(|| {
+                        repeated.read_with(|_| {});
+                    }))
+                    .unwrap_err();
+                    assert_eq!(
+                        payload.downcast_ref::<&str>().copied(),
+                        Some("nested acquisition of the same ReadWriteLock on one thread")
+                    );
+                }
+            }
+        }
     }
 }
