@@ -36,4 +36,4 @@ jobs:
         with:
           command: analyze
           # Keep in step with the publish workflow, which runs from the default branch.
-          version: "0.7.0"
+          version: "0.8.0"
