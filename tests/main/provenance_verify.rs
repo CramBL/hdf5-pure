@@ -13,7 +13,13 @@ use hdf5_pure::{AttrValue, File, FileBuilder, VerifyResult};
 use rstest::rstest;
 use sha2::Digest as _;
 use sha2::Sha256;
+use test_util::attribute::Attribute as RawAttribute;
+use test_util::data_layout;
+use test_util::dataspace as raw_dataspace;
+use test_util::datatype as raw_datatype;
+use test_util::image::Image;
 use test_util::object_header::{Message, MessageType, v2};
+use test_util::variable_length_descriptor::Address as VlAddress;
 use test_util_hdf5::storage;
 
 // The attribute name is an internal constant; mirror it here so the test
@@ -306,4 +312,203 @@ fn verify_mismatch_on_wrong_stored_hash() {
     assert_eq!(stored, bogus);
     assert_ne!(computed, bogus);
     assert_eq!(computed.len(), 64);
+}
+
+#[rstest]
+#[case::undecodable_value(
+    undefined_heap_vlen_string_attribute("unrelated"),
+    Error::AttributeDecode {
+        name: "unrelated".into(),
+        source: FormatError::VlDataError(
+            "non-empty VL element has an undefined heap address".into(),
+        ),
+    }
+)]
+#[case::malformed_message(
+    RawAttribute::new("unrelated", &[0xff; 8], &raw_dataspace::scalar(), &[]).build(),
+    Error::Format(FormatError::InvalidDatatypeMessageVersion(0x0f))
+)]
+fn verify_provenance_ignores_unrelated_damaged_attribute(
+    #[case] unrelated_attr: Vec<u8>,
+    #[case] expected_attrs_error: Error,
+) {
+    let data = 1_f64.to_le_bytes();
+    let digest: String = Sha256::digest(data)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let hash_attr = RawAttribute::new(
+        ATTR_SHA256,
+        &raw_datatype::fixed_string(64),
+        &raw_dataspace::scalar(),
+        digest.as_bytes(),
+    )
+    .build();
+    let image = dataset_image_with_raw_attributes(&data, &[unrelated_attr, hash_attr]);
+    let file = File::from_bytes(image).unwrap();
+    let dataset = file.dataset("data").unwrap();
+
+    assert_attribute_error(&dataset.attrs().unwrap_err(), &expected_attrs_error);
+    assert_eq!(dataset.verify_provenance().unwrap(), VerifyResult::Ok);
+}
+
+#[test]
+fn verify_provenance_returns_no_hash_with_unrelated_undecodable_attribute() {
+    let data = 1_f64.to_le_bytes();
+    let unrelated_attr = undefined_heap_vlen_string_attribute("unrelated");
+    let image = dataset_image_with_raw_attributes(&data, &[unrelated_attr]);
+    let file = File::from_bytes(image).unwrap();
+    let dataset = file.dataset("data").unwrap();
+
+    assert_attribute_error(
+        &dataset.attrs().unwrap_err(),
+        &Error::AttributeDecode {
+            name: "unrelated".into(),
+            source: FormatError::VlDataError(
+                "non-empty VL element has an undefined heap address".into(),
+            ),
+        },
+    );
+    assert_eq!(dataset.verify_provenance().unwrap(), VerifyResult::NoHash);
+}
+
+#[test]
+fn verify_provenance_returns_mismatch_with_unrelated_undecodable_attribute() {
+    let data = 1_f64.to_le_bytes();
+    let expected: String = Sha256::digest(data)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let wrong_hash = "0".repeat(64);
+    let unrelated_attr = undefined_heap_vlen_string_attribute("unrelated");
+    let hash_attr = RawAttribute::new(
+        ATTR_SHA256,
+        &raw_datatype::fixed_string(64),
+        &raw_dataspace::scalar(),
+        wrong_hash.as_bytes(),
+    )
+    .build();
+    let image = dataset_image_with_raw_attributes(&data, &[unrelated_attr, hash_attr]);
+    let file = File::from_bytes(image).unwrap();
+    let dataset = file.dataset("data").unwrap();
+
+    assert_attribute_error(
+        &dataset.attrs().unwrap_err(),
+        &Error::AttributeDecode {
+            name: "unrelated".into(),
+            source: FormatError::VlDataError(
+                "non-empty VL element has an undefined heap address".into(),
+            ),
+        },
+    );
+    assert_eq!(
+        dataset.verify_provenance().unwrap(),
+        VerifyResult::Mismatch {
+            stored: wrong_hash,
+            computed: expected,
+        }
+    );
+}
+
+#[rstest]
+#[case::numeric(raw_datatype::f64_le(), &1_f64.to_le_bytes())]
+#[case::unsupported_opaque(
+    raw_datatype::header(raw_datatype::Class::OPAQUE, 1, [0, 0, 0], 4),
+    &[1, 2, 3, 4]
+)]
+fn verify_provenance_returns_no_hash_for_non_string_provenance_attribute(
+    #[case] datatype: Vec<u8>,
+    #[case] raw_value: &[u8],
+) {
+    let data = 1_f64.to_le_bytes();
+    let attr =
+        RawAttribute::new(ATTR_SHA256, &datatype, &raw_dataspace::scalar(), raw_value).build();
+    let image = dataset_image_with_raw_attributes(&data, &[attr]);
+    let file = File::from_bytes(image).unwrap();
+    let dataset = file.dataset("data").unwrap();
+
+    assert_eq!(dataset.verify_provenance().unwrap(), VerifyResult::NoHash);
+}
+
+#[test]
+fn verify_provenance_rejects_undecodable_provenance_attribute_value() {
+    let data = 1_f64.to_le_bytes();
+    let attr = undefined_heap_vlen_string_attribute(ATTR_SHA256);
+    let image = dataset_image_with_raw_attributes(&data, &[attr]);
+    let file = File::from_bytes(image).unwrap();
+    let dataset = file.dataset("data").unwrap();
+
+    let error = dataset.verify_provenance().unwrap_err();
+    let Error::AttributeDecode { name, source } = &error else {
+        panic!("expected AttributeDecode, got {error:?}");
+    };
+    assert_eq!(name, ATTR_SHA256);
+    assert_eq!(
+        source,
+        &FormatError::VlDataError("non-empty VL element has an undefined heap address".into())
+    );
+}
+
+#[test]
+fn verify_provenance_rejects_malformed_provenance_attribute_message() {
+    let data = 1_f64.to_le_bytes();
+    let attr = RawAttribute::new(ATTR_SHA256, &[0xff; 8], &raw_dataspace::scalar(), &[]).build();
+    let image = dataset_image_with_raw_attributes(&data, &[attr]);
+    let file = File::from_bytes(image).unwrap();
+    let dataset = file.dataset("data").unwrap();
+
+    let error = dataset.verify_provenance().unwrap_err();
+    let Error::Format(source) = &error else {
+        panic!("expected Format, got {error:?}");
+    };
+    assert_eq!(source, &FormatError::InvalidDatatypeMessageVersion(0x0f));
+}
+
+fn undefined_heap_vlen_string_attribute(name: &str) -> Vec<u8> {
+    let vlen_string =
+        raw_datatype::variable_length(1, [0x01, 0x00, 0x00], 16, &raw_datatype::fixed_string(1));
+    RawAttribute::new(
+        name,
+        &vlen_string,
+        &raw_dataspace::scalar(),
+        &VlAddress::Eight(u64::MAX).descriptor(1, 1),
+    )
+    .build()
+}
+
+#[track_caller]
+fn assert_attribute_error(actual: &Error, expected: &Error) {
+    match (actual, expected) {
+        (
+            Error::AttributeDecode {
+                name: actual_name,
+                source: actual_source,
+            },
+            Error::AttributeDecode {
+                name: expected_name,
+                source: expected_source,
+            },
+        ) => {
+            assert_eq!(actual_name, expected_name);
+            assert_eq!(actual_source, expected_source);
+        }
+        (Error::Format(actual_source), Error::Format(expected_source)) => {
+            assert_eq!(actual_source, expected_source);
+        }
+        _ => panic!("expected {expected:?}, got {actual:?}"),
+    }
+}
+
+fn dataset_image_with_raw_attributes(data_bytes: &[u8], raw_attrs: &[Vec<u8>]) -> Vec<u8> {
+    let mut messages = vec![
+        Message::new(MessageType::DATATYPE, &raw_datatype::f64_le()),
+        Message::new(MessageType::DATASPACE, &raw_dataspace::scalar()),
+        Message::new(MessageType::DATA_LAYOUT, &data_layout::compact(data_bytes)),
+    ];
+    messages.extend(
+        raw_attrs
+            .iter()
+            .map(|body| Message::new(MessageType::ATTRIBUTE, body)),
+    );
+    Image::starting_with(&[0; 48]).build_with_dataset("data", messages)
 }

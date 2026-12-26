@@ -1582,9 +1582,7 @@ impl FileInner {
     }
 
     fn attr_value_of(&self, attr: &AttributeMessage) -> Result<AttrValue, Error> {
-        self.try_with_read_section(|section| {
-            types::attr_to_value(attr, section.source(), self.widths, self.address_map())
-        })
+        self.try_with_read_section(|section| section.attribute_value(attr))
     }
 
     /// Returns the object-header address a *shared* header message refers to, as the message
@@ -7922,26 +7920,37 @@ impl Dataset {
         Ok(data::decode_compound_slice(datatype.datatype(), &bytes)?)
     }
 
-    /// Verify this dataset against its stored provenance hash.
+    /// Verifies this dataset's raw element bytes against its stored SHA-256 hash.
     ///
-    /// Recomputes the SHA-256 of the dataset's raw bytes and compares it with
-    /// the `_provenance_sha256` attribute written by
-    /// [`DatasetBuilder::with_provenance`](crate::DatasetBuilder::with_provenance).
-    /// Returns [`VerifyResult::NoHash`](crate::VerifyResult::NoHash) when the
-    /// dataset carries no provenance hash, so a missing hash is distinguishable
-    /// from an actual mismatch.
+    /// Recomputes the SHA-256 digest of the dataset's raw bytes and compares it with the
+    /// `_provenance_sha256` attribute written by
+    /// [`DatasetBuilder::with_provenance`](crate::DatasetBuilder::with_provenance). Returns
+    /// [`VerifyResult::NoHash`](crate::VerifyResult::NoHash) when `_provenance_sha256` is absent,
+    /// has a datatype without an [`AttrValue`] representation, or is not a string, distinguishing
+    /// those cases from a hash mismatch. Ignores unrelated attributes on the dataset.
     ///
     /// # Errors
     ///
     /// Returns [`Error::NotCommitted`] if the dataset is staged and not yet committed, or
-    /// [`Error::Format`] if the attributes or the data cannot be decoded.
+    /// [`Error::CreationDiscarded`] if its staged creation was discarded. Returns
+    /// [`Error::AttributeDecode`] if `_provenance_sha256` has a supported datatype whose value
+    /// fails to decode. Propagates [`Error::Format`] and handle-resolution errors from resolving
+    /// the dataset, searching attribute storage, parsing `_provenance_sha256`, or reading the
+    /// dataset's raw bytes.
     #[cfg(feature = "provenance")]
     pub fn verify_provenance(&self) -> Result<crate::provenance::VerifyResult, Error> {
         use crate::provenance::{self, ATTR_SHA256, VerifyResult};
 
         let hashed = self.with_state(|section, state| {
-            let attrs = section.attribute_values(&state.header)?;
-            let Some(stored) = attrs.get(ATTR_SHA256).and_then(AttrValue::as_str) else {
+            let Some(attr) = section.find_attribute(&state.header, ATTR_SHA256)? else {
+                return Ok(None);
+            };
+            let value = match section.attribute_value(&attr) {
+                Ok(value) => value,
+                Err(Error::AttributeDatatypeUnsupported { .. }) => return Ok(None),
+                Err(error) => return Err(error),
+            };
+            let Some(stored) = value.as_str() else {
                 return Ok(None);
             };
             let reader = DatasetReader::stored(self, section, state);

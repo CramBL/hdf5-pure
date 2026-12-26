@@ -446,6 +446,9 @@ This is the first release in a long time to focus on API ergonomics and durabili
 
 #### Reading
 
+- Fixed `Dataset::verify_provenance` failing when an unrelated attribute on the dataset is
+  malformed or cannot be decoded
+  ([#1698](https://github.com/CramBL/hdf5-pure/pull/1698)).
 - Fixed `Group::named_datatypes` and related datatype lookups failing on staged groups or
   ignoring staged edits and discarded group handles
   ([#1697](https://github.com/CramBL/hdf5-pure/pull/1697)).
