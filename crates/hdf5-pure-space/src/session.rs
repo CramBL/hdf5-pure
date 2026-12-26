@@ -1373,7 +1373,10 @@ impl SessionSpace {
     }
 
     /// Returns one of `extents` and the tracked or deferred free extent it overlaps, if any does.
-    pub fn overlapping_any(&self, mut extents: Vec<Extent>) -> Option<(Extent, Extent)> {
+    pub fn find_overlapping_tracked_or_deferred(
+        &self,
+        mut extents: Vec<Extent>,
+    ) -> Option<(Extent, Extent)> {
         if let Some(overlap) = extents
             .iter()
             .find_map(|&extent| Some((extent, self.overlapping_tracked(extent)?)))
@@ -1382,11 +1385,11 @@ impl SessionSpace {
         }
         extents.sort_unstable_by_key(|extent| extent.start());
         // Dropping the covered extents leaves the ends sorted for `partition_point`.
-        let mut reach = None;
+        let mut max_end = None;
         extents.retain(|extent| {
-            let extends = reach.is_none_or(|reach| extent.end() > reach);
+            let extends = max_end.is_none_or(|end| extent.end() > end);
             if extends {
-                reach = Some(extent.end());
+                max_end = Some(extent.end());
             }
             extends
         });
@@ -2207,7 +2210,9 @@ mod tests {
         space.seed_persisted(None, extent((300, 32)));
         space.defer_freed(extent((100, 32)), FreeClass::Dead);
         assert_eq!(
-            space.overlapping_any(extents.iter().copied().map(extent).collect()),
+            space.find_overlapping_tracked_or_deferred(
+                extents.iter().copied().map(extent).collect()
+            ),
             expected.map(|(queried, free)| (extent(queried), extent(free)))
         );
     }
