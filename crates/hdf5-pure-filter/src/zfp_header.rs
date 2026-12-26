@@ -50,7 +50,7 @@ pub(crate) fn zfp_rate_from_cd_values(cd_values: &[u32]) -> Option<f64> {
         return None;
     };
     let maxbits = u32::try_from(maxbits).ok()?;
-    let block_values = 4u32.pow(u32::try_from(rank).ok()?);
+    let block_values = BLOCK_SIDE.pow(u32::try_from(rank).ok()?);
     Some(f64::from(maxbits) / f64::from(block_values))
 }
 
@@ -87,6 +87,7 @@ fn read_bits_u32(words: &[u32], bit_pos: u32, n_bits: u32) -> Option<u64> {
 // 0..=2047 encode fixed-rate `maxbits - 1`. Codes 2048..=4094 encode
 // fixed-precision and fixed-accuracy modes. Code 0xFFF introduces the 64-bit
 // long mode word.
+const BLOCK_SIDE: u32 = 4;
 const SHORT_RATE_LIMIT: u64 = 2048;
 const LONG_MODE_MARKER: u64 = 0xFFF;
 const ZFP_MAX_PREC_ENCODED: u64 = 63;
