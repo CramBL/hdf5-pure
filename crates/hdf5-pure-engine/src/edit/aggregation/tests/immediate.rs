@@ -134,8 +134,13 @@ fn staged_and_immediate_edits_share_aggregate_windows(
 }
 
 #[rstest]
+#[case::unfiltered(false)]
+#[cfg_attr(
+    any(feature = "deflate", feature = "fast-deflate"),
+    case::filtered(true)
+)]
 fn reopened_aggregate_appends_keep_published_chunk_allocations_excluded(
-    #[values(false, true)] filtered: bool,
+    #[case] filtered: bool,
     #[values(FileSpaceStrategy::Aggr, FileSpaceStrategy::FsmAggr)] strategy: FileSpaceStrategy,
 ) {
     let directory = tempfile::tempdir().unwrap();
@@ -252,8 +257,13 @@ fn chunk_range(chunk: &crate::Chunk) -> AddressRange<PhysicalAddress> {
 }
 
 #[rstest]
+#[case::unfiltered(false)]
+#[cfg_attr(
+    any(feature = "deflate", feature = "fast-deflate"),
+    case::filtered(true)
+)]
 fn bounded_immediate_batches_share_aggregate_state(
-    #[values(false, true)] filtered: bool,
+    #[case] filtered: bool,
     #[values(FileSpaceStrategy::Aggr, FileSpaceStrategy::FsmAggr)] strategy: FileSpaceStrategy,
 ) {
     let directory = tempfile::tempdir().unwrap();

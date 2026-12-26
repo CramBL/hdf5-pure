@@ -8,15 +8,18 @@ use core::num::{NonZeroU32, NonZeroUsize};
 use hdf5_pure_core::FormatError;
 use hdf5_pure_filter::__private::{ChunkContext, FilterScratch};
 
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use crate::filter_pipeline::FilterDescription;
 use crate::filter_pipeline::FilterPipeline;
 
 /// Returns a version 2 filter pipeline of `filters`.
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 pub(crate) fn filter_pipeline(filters: Vec<FilterDescription>) -> FilterPipeline {
     FilterPipeline::new(PIPELINE_VERSION_TWO, filters).unwrap()
 }
 
 /// Returns a version 2 filter pipeline of one deflate filter at level 6.
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 pub(crate) fn deflate_pipeline() -> FilterPipeline {
     filter_pipeline(vec![FilterDescription {
         filter_id: crate::filter_pipeline::FILTER_DEFLATE,
@@ -27,6 +30,7 @@ pub(crate) fn deflate_pipeline() -> FilterPipeline {
 }
 
 /// Encodes `block` through `pipeline` as one chunk of one-byte elements.
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 pub(crate) fn encode_block(block: &[u8], pipeline: &FilterPipeline) -> Vec<u8> {
     compress_chunk(
         block,
@@ -83,9 +87,11 @@ pub(crate) fn nonzero_usize(value: usize) -> NonZeroUsize {
 
 // "The Data Storage - Filter Pipeline Message" of the format specification, version 4.0, defines
 // pipeline version 2.
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 const PIPELINE_VERSION_TWO: u8 = 2;
 // The messages the deflate decoders of the `deflate` and `fast-deflate` features report for a
 // stream without a zlib header.
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 pub(crate) const DEFLATE_HEADER_ERRORS: [&str; 2] = [
     "deflate: deflate decompression error",
     "deflate: deflate decompression error: incorrect header check",

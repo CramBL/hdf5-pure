@@ -1,16 +1,19 @@
 use std::path::Path;
 
 use hdf5_pure_core::AttrValue;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::MaxExtent;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_core::PhysicalAddress;
 use rstest::rstest;
 use test_util::range;
 use test_util::temp;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use test_util_hdf5::dataset::{Filter, Unlimited};
 use test_util_hdf5::file_space;
 
@@ -351,6 +354,7 @@ fn empty_extensible_arrays_retain_exact_storage_coverage_through_deletion() {
     assert!(index_bytes - header_bytes >= 256);
 }
 
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[test]
 fn a_chunked_overwrite_keeps_the_header_fixed_and_reclaims_old_storage() {
     let dir = tempfile::tempdir().unwrap();

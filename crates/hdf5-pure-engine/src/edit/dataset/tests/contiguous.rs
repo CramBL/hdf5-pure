@@ -52,76 +52,82 @@ use crate::writer::FileBuilder;
 fn creation_preserves_consecutive_bytes_and_complete_placement(
     #[case] creation: Creation,
     #[case] strategy: FileSpaceStrategy,
-    #[values(false, true)] filtered: bool,
     #[values(0, 512)] base: u64,
 ) {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("direct.h5");
-    let reference = directory.path().join("assembled.h5");
-    let mut builder = FileBuilder::new();
-    builder.with_userblock(UserblockSize::try_from(base).unwrap());
-    builder.with_file_space_settings(
-        file_space::build_settings(strategy, |managed| managed.with_persistence(true))
-            .with_page_size(FileSpacePageSize::try_from(512).unwrap()),
-    );
-    builder.create_dataset("kept").with_data::<i32>(&[31; 32]);
-    builder.write(&path).unwrap();
-    std::fs::copy(&path, &reference).unwrap();
-    let set = prepared(creation, filtered);
-    let mut direct = edit_test_util::open_engine(&path);
-    let mut assembled = edit_test_util::open_engine(&reference);
-    direct
-        .set_write_buffering(WriteBuffering::Unbuffered)
-        .unwrap();
-    assembled
-        .set_write_buffering(WriteBuffering::Unbuffered)
-        .unwrap();
-    let ChunkedHeader {
-        layout,
-        pipeline_message,
-    } = direct.write_contiguous_chunk_set(&set).unwrap();
-    let (_, expected) = assembled
-        .place_relocatable(
-            chunked_write::chunked_data_len(&set).unwrap(),
-            AllocationClass::Raw,
-            |address| {
-                let ChunkedDataResult {
-                    data_bytes,
-                    layout_message,
-                    pipeline_message,
-                } = chunked_write::assemble_chunked_at(&set, address)?;
-                Ok((data_bytes, (layout_message, pipeline_message)))
-            },
-        )
-        .unwrap();
-    assert_eq!(layout.as_prepared().to_bytes().unwrap(), expected.0);
-    assert_eq!(pipeline_message, expected.1);
-    assert_eq!(
+    let filtered_modes: &[bool] = if cfg!(any(feature = "deflate", feature = "fast-deflate")) {
+        &[false, true]
+    } else {
+        &[false]
+    };
+    for &filtered in filtered_modes {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("direct.h5");
+        let reference = directory.path().join("assembled.h5");
+        let mut builder = FileBuilder::new();
+        builder.with_userblock(UserblockSize::try_from(base).unwrap());
+        builder.with_file_space_settings(
+            file_space::build_settings(strategy, |managed| managed.with_persistence(true))
+                .with_page_size(FileSpacePageSize::try_from(512).unwrap()),
+        );
+        builder.create_dataset("kept").with_data::<i32>(&[31; 32]);
+        builder.write(&path).unwrap();
+        std::fs::copy(&path, &reference).unwrap();
+        let set = prepared(creation, filtered);
+        let mut direct = edit_test_util::open_engine(&path);
+        let mut assembled = edit_test_util::open_engine(&reference);
         direct
-            .image()
-            .read_exact_at(0, usize::try_from(direct.image.len()).unwrap())
-            .unwrap(),
+            .set_write_buffering(WriteBuffering::Unbuffered)
+            .unwrap();
         assembled
-            .image()
-            .read_exact_at(0, usize::try_from(assembled.image.len()).unwrap())
-            .unwrap()
-    );
-    assert_eq!(
-        direct.end_of_allocation().unwrap(),
-        assembled.end_of_allocation().unwrap()
-    );
-    assert_eq!(
-        direct
-            .space
-            .admitted_snapshot()
-            .sections()
-            .collect::<Vec<_>>(),
-        assembled
-            .space
-            .admitted_snapshot()
-            .sections()
-            .collect::<Vec<_>>()
-    );
+            .set_write_buffering(WriteBuffering::Unbuffered)
+            .unwrap();
+        let ChunkedHeader {
+            layout,
+            pipeline_message,
+        } = direct.write_contiguous_chunk_set(&set).unwrap();
+        let (_, expected) = assembled
+            .place_relocatable(
+                chunked_write::chunked_data_len(&set).unwrap(),
+                AllocationClass::Raw,
+                |address| {
+                    let ChunkedDataResult {
+                        data_bytes,
+                        layout_message,
+                        pipeline_message,
+                    } = chunked_write::assemble_chunked_at(&set, address)?;
+                    Ok((data_bytes, (layout_message, pipeline_message)))
+                },
+            )
+            .unwrap();
+        assert_eq!(layout.as_prepared().to_bytes().unwrap(), expected.0);
+        assert_eq!(pipeline_message, expected.1);
+        assert_eq!(
+            direct
+                .image()
+                .read_exact_at(0, usize::try_from(direct.image.len()).unwrap())
+                .unwrap(),
+            assembled
+                .image()
+                .read_exact_at(0, usize::try_from(assembled.image.len()).unwrap())
+                .unwrap()
+        );
+        assert_eq!(
+            direct.end_of_allocation().unwrap(),
+            assembled.end_of_allocation().unwrap()
+        );
+        assert_eq!(
+            direct
+                .space
+                .admitted_snapshot()
+                .sections()
+                .collect::<Vec<_>>(),
+            assembled
+                .space
+                .admitted_snapshot()
+                .sections()
+                .collect::<Vec<_>>()
+        );
+    }
 }
 
 #[rstest]

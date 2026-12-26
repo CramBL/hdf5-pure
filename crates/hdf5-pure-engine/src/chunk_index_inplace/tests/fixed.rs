@@ -7,6 +7,7 @@ use hdf5_pure_format::__private::FixedArrayHeaderLocator;
 use hdf5_pure_format::__private::JenkinsLookup3;
 use rstest::rstest;
 use test_util::checksum;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use test_util::filtered_chunks::PipelinePattern;
 use test_util::superblock::v2 as superblock_bytes;
 
@@ -27,37 +28,43 @@ use crate::edit::LocatedState;
 fn fixed_array_appends_preserve_finite_values_and_widths(
     #[case] offsets: OffsetWidth,
     #[case] lengths: LengthWidth,
-    #[values(false, true)] filtered: bool,
     #[values(false, true)] empty: bool,
 ) {
-    let mut builder = FileBuilder::new();
-    builder
-        .with_offset_width(offsets)
-        .with_length_width(lengths);
-    let initial = if empty { &[][..] } else { &[0][..] };
-    let dataset = builder
-        .create_dataset("d")
-        .with_data::<i32>(initial)
-        .with_shape(&[initial.len().to_u64()])
-        .with_maxshape(&[MaxExtent::fixed(16).unwrap()])
-        .with_chunks(&[4]);
-    if filtered {
-        dataset.with_deflate(DeflateLevel::One);
+    let filtered_modes: &[bool] = if cfg!(any(feature = "deflate", feature = "fast-deflate")) {
+        &[false, true]
+    } else {
+        &[false]
+    };
+    for &filtered in filtered_modes {
+        let mut builder = FileBuilder::new();
+        builder
+            .with_offset_width(offsets)
+            .with_length_width(lengths);
+        let initial = if empty { &[][..] } else { &[0][..] };
+        let dataset = builder
+            .create_dataset("d")
+            .with_data::<i32>(initial)
+            .with_shape(&[initial.len().to_u64()])
+            .with_maxshape(&[MaxExtent::fixed(16).unwrap()])
+            .with_chunks(&[4]);
+        if filtered {
+            dataset.with_deflate(DeflateLevel::One);
+        }
+        let mut store = WindowProbeStore::open(builder.finish().unwrap());
+        let address = dataset_address(&store);
+        let mut state = edit::locate_dataset_state(&store, address).unwrap();
+        let values = (i32::try_from(initial.len()).unwrap()..6).collect::<Vec<_>>();
+        append(&mut store, &mut state, &values);
+        append(&mut store, &mut state, &[6, 7, 8]);
+        let file = File::from_bytes(store.data).unwrap();
+        assert_eq!(
+            file.dataset("d").unwrap().read::<i32>().unwrap(),
+            (0..9).collect::<Vec<_>>()
+        );
+        assert_eq!(file.superblock().offset_size(), offsets);
+        assert_eq!(file.superblock().length_size(), lengths);
+        file.close().unwrap();
     }
-    let mut store = WindowProbeStore::open(builder.finish().unwrap());
-    let address = dataset_address(&store);
-    let mut state = edit::locate_dataset_state(&store, address).unwrap();
-    let values = (i32::try_from(initial.len()).unwrap()..6).collect::<Vec<_>>();
-    append(&mut store, &mut state, &values);
-    append(&mut store, &mut state, &[6, 7, 8]);
-    let file = File::from_bytes(store.data).unwrap();
-    assert_eq!(
-        file.dataset("d").unwrap().read::<i32>().unwrap(),
-        (0..9).collect::<Vec<_>>()
-    );
-    assert_eq!(file.superblock().offset_size(), offsets);
-    assert_eq!(file.superblock().length_size(), lengths);
-    file.close().unwrap();
 }
 
 #[rstest]
@@ -206,20 +213,28 @@ fn fixed_array_interruptions_preserve_visible_values_and_retirement(
         FixedSource::SparsePages
     )]
     source: FixedSource,
-    #[values(false, true)] filtered: bool,
 ) {
-    let widths = FormatWidths { offsets, lengths };
-    let (bytes, initial, end) = match source {
-        FixedSource::Allocated => (
-            finite_interruptions::allocated(widths, 12, filtered),
-            &[0][..],
-            9,
-        ),
-        FixedSource::Unallocated => (fixture(widths, filtered, source).data, &[][..], 9),
-        FixedSource::HeaderOnly => (fixture(widths, filtered, source).data, &[][..], 21),
-        FixedSource::SparsePages => (fixture(widths, filtered, source).data, &[0, 0, 0][..], 21),
+    let filtered_modes: &[bool] = if cfg!(any(feature = "deflate", feature = "fast-deflate")) {
+        &[false, true]
+    } else {
+        &[false]
     };
-    finite_interruptions::check(&bytes, widths, crate::ChunkIndex::FixedArray, initial, end);
+    let widths = FormatWidths { offsets, lengths };
+    for &filtered in filtered_modes {
+        let (bytes, initial, end) = match source {
+            FixedSource::Allocated => (
+                finite_interruptions::allocated(widths, 12, filtered),
+                &[0][..],
+                9,
+            ),
+            FixedSource::Unallocated => (fixture(widths, filtered, source).data, &[][..], 9),
+            FixedSource::HeaderOnly => (fixture(widths, filtered, source).data, &[][..], 21),
+            FixedSource::SparsePages => {
+                (fixture(widths, filtered, source).data, &[0, 0, 0][..], 21)
+            }
+        };
+        finite_interruptions::check(&bytes, widths, crate::ChunkIndex::FixedArray, initial, end);
+    }
 }
 
 #[rstest]
@@ -975,6 +990,7 @@ fn fixed_array_plans_reject_changed_source_fields(#[case] stale: Stale) {
     assert_eq!(store.retired, []);
 }
 
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 #[test]
 fn fixed_array_filtered_lengths_fail_before_allocating_payloads() {
     let bytes = PipelinePattern::Incompressible.data(20_000);
