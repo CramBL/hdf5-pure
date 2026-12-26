@@ -9,7 +9,7 @@ use hdf5_pure::ContiguousStorage;
 use hdf5_pure::DatatypeMemberName;
 use hdf5_pure::{
     AttrValue, CharacterSet, DatasetBuilder, Datatype, DatatypeByteOrder, Error, File, FileBuilder,
-    FixedPointType, FormatError, Layout, MessageType, OffsetWidth, StringPadding,
+    FixedPointType, FormatError, Group, Layout, MessageType, OffsetWidth, StringPadding,
     VariableLengthType,
 };
 use hdf5_pure_format::__private::{AccessMode, FormatWidths, MessageFlags};
@@ -18,6 +18,7 @@ use test_util::datatype;
 use test_util::datatype::containers::{self, CompoundField, MemberOffset};
 use test_util::datatype::leaf::{self, Version};
 use test_util::identity::Fixture;
+use test_util_hdf5::assertion;
 use test_util_hdf5::reader::ReadBackend;
 use test_util_hdf5::{identity, storage};
 
@@ -281,3 +282,181 @@ fn string_and_tag_bytes(descriptor_size: u8, tag_offset: u64) -> Vec<u8> {
 }
 
 const NULL_TERMINATED_ASCII_FLAGS: [u8; 3] = [0x01, 0, 0];
+
+#[test]
+fn staged_group_named_datatypes_is_empty_for_new_and_replacement_groups() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("staged-named-datatypes.h5");
+    let mut builder = FileBuilder::new();
+    builder
+        .create_group_with("replaced", |group| {
+            group.commit_datatype("old_type", Datatype::i32());
+            Ok(())
+        })
+        .unwrap();
+    builder.write(&path).unwrap();
+
+    let file = File::open_rw(&path).unwrap();
+    let fresh = file.root().create_group("fresh").unwrap();
+    assert!(fresh.named_datatypes().unwrap().is_empty());
+
+    file.root().delete("replaced").unwrap();
+    let replaced = file.root().create_group("replaced").unwrap();
+    assert!(replaced.named_datatypes().unwrap().is_empty());
+    assert!(
+        file.group("replaced")
+            .unwrap()
+            .named_datatypes()
+            .unwrap()
+            .is_empty()
+    );
+
+    file.commit().unwrap();
+    assert!(fresh.named_datatypes().unwrap().is_empty());
+    assert!(replaced.named_datatypes().unwrap().is_empty());
+    drop(fresh);
+    drop(replaced);
+    file.close().unwrap();
+}
+
+#[rstest]
+#[case::replaced_by_dataset(|group: &Group| {
+    group
+        .create_dataset("replaced", |builder| {
+            builder.with_data::<i32>(&[1, 2]);
+        })
+        .map(drop)
+})]
+#[case::replaced_by_group(|group: &Group| group.create_group("replaced").map(drop))]
+fn replacing_a_committed_datatype_excludes_it_from_listings_and_datatype_lookups(
+    #[case] stage_replacement: fn(&Group) -> Result<(), Error>,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("replace-committed-datatype.h5");
+    let mut builder = FileBuilder::new();
+    builder
+        .create_group_with("types", |group| {
+            group.commit_datatype("kept", Datatype::i32());
+            group.commit_datatype("replaced", Datatype::f64());
+            Ok(())
+        })
+        .unwrap();
+    builder.write(&path).unwrap();
+
+    let file = File::open_rw(&path).unwrap();
+    let group = file.group("types").unwrap();
+    group.delete("replaced").unwrap();
+    stage_replacement(&group).unwrap();
+
+    assert_eq!(group.named_datatypes().unwrap(), ["kept"]);
+    assert_eq!(group.named_datatype("kept").unwrap(), Datatype::i32());
+    assert_eq!(group.named_datatype_references("kept").unwrap(), 1);
+    assert_not_a_named_datatype(
+        group.named_datatype("replaced").unwrap_err(),
+        "types/replaced",
+    );
+    assert_not_a_named_datatype(
+        group.named_datatype_references("replaced").unwrap_err(),
+        "types/replaced",
+    );
+    assert_not_a_named_datatype(
+        file.root().named_datatype("types/replaced").unwrap_err(),
+        "types/replaced",
+    );
+    assert_not_a_named_datatype(
+        file.root()
+            .named_datatype_references("types/replaced")
+            .unwrap_err(),
+        "types/replaced",
+    );
+
+    file.commit().unwrap();
+    assert_eq!(group.named_datatypes().unwrap(), ["kept"]);
+    assert_not_a_named_datatype(
+        group.named_datatype("replaced").unwrap_err(),
+        "types/replaced",
+    );
+    assert_not_a_named_datatype(
+        group.named_datatype_references("replaced").unwrap_err(),
+        "types/replaced",
+    );
+    drop(group);
+    file.close().unwrap();
+}
+
+#[test]
+fn plain_staged_deletion_keeps_committed_datatype_visible_until_commit() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("plain-delete-committed-datatype.h5");
+    let mut builder = FileBuilder::new();
+    builder.commit_datatype("shared", Datatype::i32());
+    builder.write(&path).unwrap();
+
+    let file = File::open_rw(&path).unwrap();
+    let root = file.root();
+    root.delete("shared").unwrap();
+
+    assert_eq!(root.named_datatypes().unwrap(), ["shared"]);
+    assert_eq!(root.named_datatype("shared").unwrap(), Datatype::i32());
+    assert_eq!(root.named_datatype_references("shared").unwrap(), 1);
+
+    file.commit().unwrap();
+    assert!(root.named_datatypes().unwrap().is_empty());
+    assertion::path_not_found(root.named_datatype("shared").unwrap_err(), "shared");
+    assertion::path_not_found(
+        root.named_datatype_references("shared").unwrap_err(),
+        "shared",
+    );
+    drop(root);
+    file.close().unwrap();
+}
+
+#[rstest]
+#[case::named_datatypes(|group: &Group| group.named_datatypes().map(drop))]
+#[case::named_datatype_relative(|group: &Group| group.named_datatype("shared").map(drop))]
+#[case::named_datatype_absolute(|group: &Group| group.named_datatype("/shared").map(drop))]
+#[case::named_datatype_references_relative(|group: &Group| {
+    group.named_datatype_references("shared").map(drop)
+})]
+#[case::named_datatype_references_absolute(|group: &Group| {
+    group.named_datatype_references("/shared").map(drop)
+})]
+fn discarded_staged_group_rejects_named_datatype_listing_and_lookups(
+    #[case] query: fn(&Group) -> Result<(), Error>,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("discarded-group-named-datatypes.h5");
+    let mut builder = FileBuilder::new();
+    builder.commit_datatype("shared", Datatype::i32());
+    builder.write(&path).unwrap();
+
+    let file = File::open_rw(&path).unwrap();
+    let discarded = file.root().create_group("outer").unwrap();
+    file.root().delete("outer").unwrap();
+    let replacement = file.root().create_group("outer").unwrap();
+    replacement
+        .create_dataset("shared", |builder| {
+            builder.with_data::<i32>(&[1]);
+        })
+        .unwrap();
+
+    assertion::creation_discarded(query(&discarded).unwrap_err(), "outer");
+    file.commit().unwrap();
+    assertion::creation_discarded(query(&discarded).unwrap_err(), "outer");
+    assert!(replacement.named_datatypes().unwrap().is_empty());
+    assert_eq!(
+        replacement.named_datatype("/shared").unwrap(),
+        Datatype::i32()
+    );
+    assert_eq!(replacement.named_datatype_references("/shared").unwrap(), 1);
+    drop(discarded);
+    drop(replacement);
+    file.close().unwrap();
+}
+
+fn assert_not_a_named_datatype(error: Error, expected_path: &str) {
+    let Error::NotANamedDatatype(actual_path) = error else {
+        panic!("expected NotANamedDatatype for {expected_path:?}, got {error:?}");
+    };
+    assert_eq!(actual_path, expected_path);
+}

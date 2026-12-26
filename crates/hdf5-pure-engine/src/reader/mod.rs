@@ -3598,7 +3598,7 @@ impl Group {
         })
     }
 
-    /// Open every dataset in this group, each paired with its name.
+    /// Opens every dataset in this group, each paired with its name.
     ///
     /// Yields hard-linked datasets and skips soft, external, and user-defined links.
     ///
@@ -3633,9 +3633,10 @@ impl Group {
     /// sorted, with this session's staged datasets after them.
     ///
     /// The members and their names are fixed when the iterator is built, and each handle follows
-    /// later edits as [`File::commit`] sets out. A group reached by object reference has no path to
-    /// give its members, so their handles return [`Error::StaleHandle`] after an edit is staged or
-    /// committed.
+    /// later edits as [`File::commit`] sets out. On a group reached by object reference, stored
+    /// members have no path, so their handles return [`Error::StaleHandle`] after an edit is
+    /// staged or committed. Handles for staged members have their staged paths and follow later
+    /// commits.
     ///
     /// ```no_run
     /// # use hdf5_pure_engine::File;
@@ -3650,13 +3651,9 @@ impl Group {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Format`] if this group's links or a member's object header cannot be
-    /// parsed.
-    #[expect(
-        clippy::expect_used,
-        clippy::missing_panics_doc,
-        reason = "only a group with a path reports staged members, and a staged name is one path component"
-    )]
+    /// Returns [`Error::CreationDiscarded`] if this handle's staged creation was discarded,
+    /// [`Error::StaleHandle`] if this handle was reached by object reference and invalidated, or
+    /// [`Error::Format`] if this group's links or a member's object header cannot be parsed.
     pub fn iter_datasets(
         &self,
     ) -> Result<impl ExactSizeIterator<Item = (String, Dataset)> + use<>, Error> {
@@ -3670,38 +3667,38 @@ impl Group {
         let chunk_cache = DatasetAccessProperties::new()
             .resolved_chunk_cache(self.file.access_properties.chunk_cache);
         Ok(members.into_iter().map(move |(name, member)| {
-            let path = LinkName::new(&name).and_then(|leaf| child_path_of(parent.as_ref(), leaf));
             let dataset = match member {
                 Member::Stored((at, header)) => {
+                    let path =
+                        LinkName::new(&name).and_then(|leaf| child_path_of(parent.as_ref(), leaf));
                     Dataset::new(Shared::clone(&file), at, header, chunk_cache, path)
                 }
-                // Only a group with a path of its own reports staged children,
-                // and a staged name is one path component, so a staged member
-                // always has a path of its own.
-                Member::Staged { creation } => Dataset::pending(
+                Member::Staged(staged) => Dataset::pending(
                     Shared::clone(&file),
                     chunk_cache,
-                    path.expect("a staged member is a link name under a parent with a path"),
-                    creation,
+                    staged.path,
+                    staged.creation,
                 ),
             };
             (name, dataset)
         }))
     }
 
-    /// The names of children that are committed (`H5Tcommit`) datatype objects:
-    /// an object header carrying a datatype and neither data nor links.
+    /// Returns the names of committed (`H5Tcommit`) datatype children in this group.
     ///
-    /// Such an object is the third kind HDF5 links into a group, and it appears
-    /// in neither [`datasets`](Self::datasets) nor [`groups`](Self::groups) — so a
-    /// walk that asks only for those two passes over one without noticing. Read
-    /// the type itself with [`named_datatype`](Self::named_datatype).
+    /// A committed datatype has an object header with a datatype and neither data nor links. It is
+    /// the third kind of object HDF5 links into a group, and it appears in neither
+    /// [`datasets`](Self::datasets) nor [`groups`](Self::groups). Read the type itself with
+    /// [`named_datatype`](Self::named_datatype).
     ///
     /// Lists hard-linked committed datatypes and skips soft, external, and user-defined links.
+    /// Returns an empty list for a staged group, and omits committed datatypes replaced by staged
+    /// edits.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::NotCommitted`] if the group is staged and not yet committed, or
+    /// Returns [`Error::CreationDiscarded`] if this handle's staged creation was discarded,
+    /// [`Error::StaleHandle`] if this handle was reached by object reference and invalidated, or
     /// [`Error::Format`] if this group's links or a member's object header cannot be parsed.
     pub fn named_datatypes(&self) -> Result<Vec<String>, Error> {
         self.member_names(None, ObjectHeader::is_named_datatype)
@@ -3716,8 +3713,11 @@ impl Group {
     ///
     /// Returns [`FormatError::PathNotFound`] if a component of `path` is missing or identifies a
     /// user-defined link, [`Error::NotAGroup`] if an object along the way is not a group, and
-    /// [`Error::NotANamedDatatype`] if `path` identifies an object of another kind, as `H5Topen`
-    /// rejects one.
+    /// [`Error::NotANamedDatatype`] if `path` identifies a staged creation or an object of another
+    /// kind, as `H5Topen` rejects one.
+    ///
+    /// Returns [`Error::CreationDiscarded`] if this handle's staged creation was discarded, also for
+    /// an absolute `path`.
     pub fn named_datatype(&self, path: &str) -> Result<Datatype, Error> {
         self.with_named_datatype(path, |section, header| {
             Ok(section.messages(header).datatype()?.into_datatype())
@@ -3736,11 +3736,10 @@ impl Group {
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::PathNotFound`], [`Error::NotAGroup`] and
-    /// [`Error::NotANamedDatatype`] on the terms [`named_datatype`](Self::named_datatype) sets out,
-    /// and
-    /// [`FormatError::UnexpectedEof`] for an Object Reference Count message too short to hold its
-    /// count.
+    /// Returns [`FormatError::PathNotFound`], [`Error::NotAGroup`], [`Error::NotANamedDatatype`],
+    /// and [`Error::CreationDiscarded`] on the terms [`named_datatype`](Self::named_datatype) sets
+    /// out, and [`FormatError::UnexpectedEof`] for an Object Reference Count message too short to
+    /// hold its count.
     pub fn named_datatype_references(&self, path: &str) -> Result<u32, Error> {
         self.with_named_datatype(path, |section, header| {
             section.messages(header).reference_count()
@@ -3760,12 +3759,19 @@ impl Group {
         mut read: impl FnMut(&ReadSection<'_>, &ObjectHeader) -> Result<R, Error>,
     ) -> Result<R, Error> {
         let relative = ObjectPath::parse(path);
+        let child = self.child_path(&relative);
         self.file.try_with_read_section(|section| {
-            let header = section.parse_header(self.resolve_path_in(section, &relative)?)?;
-            if !header.is_named_datatype() {
-                return Err(Error::NotANamedDatatype(self.root_relative(&relative)));
+            self.require_creation_in(section)?;
+            match section
+                .find_object(child.as_ref(), || self.resolve_path_in(section, &relative))?
+            {
+                FoundObject::Stored { header, .. } if header.is_named_datatype() => {
+                    read(section, &header)
+                }
+                FoundObject::Staged { .. } | FoundObject::Stored { .. } => {
+                    Err(Error::NotANamedDatatype(self.root_relative(&relative)))
+                }
             }
-            read(section, &header)
         })
     }
 
@@ -3788,7 +3794,7 @@ impl Group {
         self.member_names(Some(StagedKind::Group), ObjectHeader::is_group)
     }
 
-    /// Open every subgroup of this group, each paired with its name.
+    /// Opens every subgroup of this group, each paired with its name.
     ///
     /// Yields hard-linked subgroups and skips soft, external, and user-defined links.
     ///
@@ -3821,13 +3827,9 @@ impl Group {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Format`] if this group's links or a member's object header cannot be
-    /// parsed.
-    #[expect(
-        clippy::expect_used,
-        clippy::missing_panics_doc,
-        reason = "only a group with a path reports staged members, and a staged name is one path component"
-    )]
+    /// Returns [`Error::CreationDiscarded`] if this handle's staged creation was discarded,
+    /// [`Error::StaleHandle`] if this handle was reached by object reference and invalidated, or
+    /// [`Error::Format`] if this group's links or a member's object header cannot be parsed.
     pub fn iter_groups(
         &self,
     ) -> Result<impl ExactSizeIterator<Item = (String, Self)> + use<>, Error> {
@@ -3837,16 +3839,15 @@ impl Group {
         let file = Shared::clone(&self.file);
         let parent = self.path.clone();
         Ok(members.into_iter().map(move |(name, member)| {
-            let path = LinkName::new(&name).and_then(|leaf| child_path_of(parent.as_ref(), leaf));
             let group = match member {
-                Member::Stored(at) => Self::new(Shared::clone(&file), at, path),
-                // As in `iter_datasets`: a staged member is one path component
-                // under a group that has a path of its own.
-                Member::Staged { creation } => Self::pending(
-                    Shared::clone(&file),
-                    path.expect("a staged member is a link name under a parent with a path"),
-                    creation,
-                ),
+                Member::Stored(at) => {
+                    let path =
+                        LinkName::new(&name).and_then(|leaf| child_path_of(parent.as_ref(), leaf));
+                    Self::new(Shared::clone(&file), at, path)
+                }
+                Member::Staged(staged) => {
+                    Self::pending(Shared::clone(&file), staged.path, staged.creation)
+                }
             };
             (name, group)
         }))
@@ -4098,10 +4099,19 @@ impl Group {
     }
 
     fn header_in(&self, section: &ReadSection<'_>) -> Result<ObjectHeader, Error> {
-        Ok(match self.resolve_in(section)? {
-            (_, Some(header)) => header,
-            (address, None) => section.parse_header(address)?,
-        })
+        Ok(self.header_with_address_in(section)?.1)
+    }
+
+    fn header_with_address_in(
+        &self,
+        section: &ReadSection<'_>,
+    ) -> Result<(u64, ObjectHeader), Error> {
+        let (address, header) = self.resolve_in(section)?;
+        let header = match header {
+            Some(header) => header,
+            None => section.parse_header(address)?,
+        };
+        Ok((address, header))
     }
 
     /// Returns the memoized address if it is current at `address_revision`.
@@ -4249,9 +4259,9 @@ impl Group {
     /// [`create_group`](Self::create_group)'s terms, for the group this creates
     /// and for everything the closure stages under it.
     ///
-    /// If this handle's staged creation is discarded before the call stages its
-    /// edits, as `build` can do, the call stages nothing and returns
-    /// [`Error::CreationDiscarded`].
+    /// If this handle's staged creation or a staged ancestor of `path` is discarded
+    /// before the call stages its edits, as `build` can do, the call stages nothing
+    /// and returns [`Error::CreationDiscarded`].
     ///
     /// ```no_run
     /// # use hdf5_pure_core::AttrValue;
@@ -4276,13 +4286,13 @@ impl Group {
         path: &str,
         build: impl FnOnce(&mut StagedGroup<'_>),
     ) -> Result<Self, Error> {
-        let child = self.child_edit_path(path)?;
+        let (child, ancestors) = self.prepare_child_creation(path)?;
         let mut ops = Vec::new();
         build(&mut StagedGroup {
             ops: &mut ops,
             path: child.clone(),
         });
-        let creation = self.apply_staged(|session| {
+        let creation = self.apply_staged(&ancestors, |session| {
             let creation = session.create_group(&child)?;
             for op in ops {
                 op.apply(session)?;
@@ -4344,8 +4354,8 @@ impl Group {
     /// [variable-length strings](DatasetBuilder::with_vlen_strings) and then sets a datatype that
     /// does not fit them.
     ///
-    /// Returns [`Error::CreationDiscarded`] and stages nothing if this handle's staged creation is
-    /// discarded before the dataset is staged, as `build` can do.
+    /// Returns [`Error::CreationDiscarded`] and stages nothing if this handle's staged creation or
+    /// a staged ancestor of `path` is discarded before the dataset is staged, as `build` can do.
     ///
     /// # Examples
     ///
@@ -4373,11 +4383,12 @@ impl Group {
         path: &str,
         build: impl FnOnce(&mut DatasetBuilder),
     ) -> Result<Dataset, Error> {
-        let child = self.child_edit_path(path)?;
+        let (child, ancestors) = self.prepare_child_creation(path)?;
         let mut builder = DatasetBuilder::new(path);
         build(&mut builder);
-        let creation =
-            self.apply_staged(|session| session.stage_created_dataset(&child, builder))?;
+        let creation = self.apply_staged(&ancestors, |session| {
+            session.stage_created_dataset(&child, builder)
+        })?;
         Ok(Dataset::pending(
             self.file.clone(),
             DatasetAccessProperties::new()
@@ -4535,20 +4546,6 @@ impl Group {
 
     /// Returns the root-relative path of the child `path` identifies, checked as the target of a
     /// staged edit.
-    ///
-    /// Paired with [`apply_staged`](Self::apply_staged): the checks run first so
-    /// a read-only or sealed file is reported before any user closure runs, the
-    /// closure then runs unlocked, and `apply_staged` takes the lock to record what
-    /// it built (issue #200).
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::EditUnsupported`] if `path` spells no link, since a write addresses a
-    /// link. Returns [`Error::ReadOnly`] if the
-    /// file is read-only or
-    /// this group has no path of its own, and the failures
-    /// [`check_staged_writable`](FileInner::check_staged_writable) and
-    /// [`refuse_if_discarded`](Self::refuse_if_discarded) report.
     fn child_edit_path(&self, path: &str) -> Result<ObjectPathBuf, Error> {
         self.file.check_staged_writable()?;
         self.refuse_if_discarded()?;
@@ -4563,16 +4560,47 @@ impl Group {
         self.child_path(&relative).ok_or(Error::ReadOnly)
     }
 
-    /// Records an already-built creation on the writable session and returns its identity,
-    /// holding the lock only for the duration of `stage`.
-    ///
-    /// The file and this handle's creation are checked here because the closure that built the
-    /// creation ran unlocked and could have closed the file or discarded this handle's creation.
+    /// Checks that staged edits are permitted on this group and returns the target path and staged
+    /// ancestors before a creation closure runs.
+    fn prepare_child_creation(
+        &self,
+        path: &str,
+    ) -> Result<(ObjectPathBuf, Vec<(ObjectPathBuf, CreationId)>), Error> {
+        self.file.check_staged_writable()?;
+        let relative = ObjectPath::parse(path);
+        let child = self.child_path(&relative);
+        let has_ancestors =
+            !relative.components().is_empty() && child.as_ref().is_some_and(|path| path.len() > 1);
+        let ancestors = if self.creation.is_some() || has_ancestors {
+            self.file.with_read_section(|section| -> Result<_, Error> {
+                self.require_creation_in(section)?;
+                Ok(match (&child, section.engine()) {
+                    (Some(child), Some(engine)) if has_ancestors => {
+                        engine.staged_ancestor_creations(child)
+                    }
+                    _ => Vec::new(),
+                })
+            })?
+        } else {
+            Vec::new()
+        };
+        if relative.components().is_empty() {
+            return Err(Error::EditUnsupported(NO_LINK_TO_WRITE));
+        }
+        Ok((child.ok_or(Error::ReadOnly)?, ancestors))
+    }
+
+    /// Records an already-built creation on the writable session after checking this handle and
+    /// any staged `ancestors`.
     fn apply_staged(
         &self,
+        ancestors: &[(ObjectPathBuf, CreationId)],
         stage: impl FnOnce(&mut WriteEngine) -> Result<CreationId, Error>,
     ) -> Result<CreationId, Error> {
         self.with_session_mut(|session| {
+            for (ancestor, creation) in ancestors {
+                session.require_creation(ancestor, Some(*creation))?;
+            }
             // All or nothing: one call can carry a whole subtree, and each op is
             // validated as it is staged, so a refusal partway must not leave the
             // ops before it recorded.
@@ -4598,48 +4626,82 @@ impl Group {
         staged_kind: Option<StagedKind>,
         is_member: impl Fn(&ObjectHeader) -> bool,
     ) -> Result<Vec<String>, Error> {
-        let members = self.members(staged_kind, |_, header| is_member(&header).then_some(()))?;
-        Ok(members.into_iter().map(|(name, _)| name).collect())
+        self.collect_members(
+            staged_kind,
+            |name, _, header| is_member(&header).then_some(name),
+            |child| child.name,
+        )
     }
 
     /// Returns each child `select` accepts, and each staged `staged_kind` child.
     fn members<T>(
         &self,
         staged_kind: Option<StagedKind>,
-        select: impl FnMut(Resolution, ObjectHeader) -> Option<T>,
+        mut select: impl FnMut(Resolution, ObjectHeader) -> Option<T>,
     ) -> Result<Vec<(String, Member<T>)>, Error> {
+        self.collect_members(
+            staged_kind,
+            |name, at, header| select(at, header).map(|member| (name, Member::Stored(member))),
+            |child| {
+                (
+                    child.name,
+                    Member::Staged(Box::new(StagedMember {
+                        path: child.path,
+                        creation: child.creation,
+                    })),
+                )
+            },
+        )
+    }
+
+    fn collect_members<M>(
+        &self,
+        staged_kind: Option<StagedKind>,
+        select_stored: impl FnMut(String, Resolution, ObjectHeader) -> Option<M>,
+        map_staged: impl FnMut(StagedChild) -> M,
+    ) -> Result<Vec<M>, Error> {
         #[cfg(feature = "fs")]
         if matches!(self.file.backend, Backend::Swmr(_)) {
             // A SWMR writer runs unlocked beside its readers, so each child header is retried alone.
             return self
                 .file
                 .try_with_read_section(|section| self.children_in(section, staged_kind))?
-                .into_members(select, |address| self.file.parse_header(address));
+                .into_members(select_stored, map_staged, |address| {
+                    self.file.parse_header(address)
+                });
         }
         self.file.with_read_section(|section| {
-            self.children_in(section, staged_kind)?
-                .into_members(select, |address| section.parse_header(address))
+            self.children_in(section, staged_kind)?.into_members(
+                select_stored,
+                map_staged,
+                |address| section.parse_header(address),
+            )
         })
     }
 
-    /// Returns the links and staged `staged_kind` children, dropping replaced links unless it is
-    /// `None`.
+    /// Returns this group's links after dropping staged replacements, and its staged `staged_kind`
+    /// children.
     fn children_in(
         &self,
         section: &ReadSection<'_>,
         staged_kind: Option<StagedKind>,
     ) -> Result<Children, Error> {
-        let mut entries = match self.header_in(section) {
-            Ok(header) => section.group_children(&header, group_v2::GroupEntryProjection::Text)?,
-            Err(Error::NotCommitted(_)) if staged_kind.is_some() => Vec::new(),
+        let (group_address, mut entries) = match self.header_with_address_in(section) {
+            Ok((address, header)) => (
+                Some(address),
+                section.group_children(&header, group_v2::GroupEntryProjection::Text)?,
+            ),
+            Err(Error::NotCommitted(_)) => (None, Vec::new()),
             Err(error) => return Err(error),
         };
-        let staged = match staged_kind.zip(self.path.as_ref()) {
-            Some((kind, path)) => {
-                let staged = section.staged_children(path);
-                entries.retain(|entry| !superseded(&staged, &entry.name));
-                staged_members(staged, kind, &entries)
-            }
+        let staged = match (&self.path, group_address) {
+            (Some(path), _) => section.staged_children(path),
+            (None, Some(address)) => section.staged_children_at(address),
+            (None, None) => Vec::new(),
+        };
+        entries.retain(|entry| !superseded(&staged, &entry.name));
+        let staged = match staged_kind {
+            Some(kind) => staged_members(staged, kind, &entries),
             None => Vec::new(),
         };
         Ok(Children {
@@ -4660,25 +4722,27 @@ struct Children {
 }
 
 impl Children {
-    fn into_members<T>(
+    fn into_members<M>(
         self,
-        mut select: impl FnMut(Resolution, ObjectHeader) -> Option<T>,
+        mut select_stored: impl FnMut(String, Resolution, ObjectHeader) -> Option<M>,
+        map_staged: impl FnMut(StagedChild) -> M,
         parse_header: impl Fn(u64) -> Result<ObjectHeader, FormatError>,
-    ) -> Result<Vec<(String, Member<T>)>, Error> {
+    ) -> Result<Vec<M>, Error> {
         let mut members = Vec::new();
         for entry in self.entries {
             let address = self
                 .addresses
                 .to_physical(entry.object_header_address)?
                 .get();
-            if let Some(member) = select(self.revisions.at(address), parse_header(address)?) {
-                members.push((entry.name, Member::Stored(member)));
+            if let Some(member) = select_stored(
+                entry.name,
+                self.revisions.at(address),
+                parse_header(address)?,
+            ) {
+                members.push(member);
             }
         }
-        members.extend(self.staged.into_iter().map(|child| {
-            let creation = child.creation;
-            (child.name, Member::Staged { creation })
-        }));
+        members.extend(self.staged.into_iter().map(map_staged));
         Ok(members)
     }
 }
@@ -4698,8 +4762,14 @@ enum FoundObject {
 
 /// One child in a group listing, either a staged creation or a value selected from the file.
 enum Member<T> {
-    Staged { creation: CreationId },
+    Staged(Box<StagedMember>),
     Stored(T),
+}
+
+/// The path and creation identity of a staged child in a group listing.
+struct StagedMember {
+    path: ObjectPathBuf,
+    creation: CreationId,
 }
 
 /// The children of one group this session has staged.

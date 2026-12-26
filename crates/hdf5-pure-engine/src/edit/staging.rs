@@ -179,6 +179,24 @@ impl WriteEngine {
         Ok(())
     }
 
+    /// Returns each staged ancestor of `path` with its creation identity.
+    pub(crate) fn staged_ancestor_creations(
+        &self,
+        path: &ObjectPathBuf,
+    ) -> Vec<(ObjectPathBuf, CreationId)> {
+        if !self.has_staged_creations() || path.len() <= 1 {
+            return Vec::new();
+        }
+        (1..path.len())
+            .filter_map(|depth| {
+                let ancestor = path.prefix(depth);
+                self.staged
+                    .creation_at(&ancestor)
+                    .map(|(_, creation)| (ancestor, creation))
+            })
+            .collect()
+    }
+
     /// Returns metadata from the dataset creation staged at `path`.
     ///
     /// The fields are copied from the same [`FlatDataset`] used during the commit.
@@ -228,6 +246,7 @@ impl WriteEngine {
                 if seen.insert(name) {
                     out.push(StagedChild {
                         name: name.to_owned(),
+                        path: path.clone(),
                         kind: StagedKind::Group,
                         replaces_link: base_deleted || deleted_here.contains(name),
                         creation,
@@ -240,8 +259,62 @@ impl WriteEngine {
             if staged.parent == *parent && seen.insert(name) {
                 out.push(StagedChild {
                     name: name.to_owned(),
+                    path: staged.parent.join(&staged.dataset.name),
                     kind: StagedKind::Dataset,
                     replaces_link: base_deleted || deleted_here.contains(name),
+                    creation: staged.creation,
+                });
+            }
+        }
+        out
+    }
+
+    /// Returns direct staged children of committed parents for which `matches_parent` holds,
+    /// deduplicated by name.
+    pub(crate) fn staged_children_under_matching_parents(
+        &self,
+        mut matches_parent: impl FnMut(&ObjectPathBuf) -> bool,
+    ) -> Vec<StagedChild> {
+        if !self.has_staged_creations() {
+            return Vec::new();
+        }
+        let mut checked: BTreeMap<ObjectPathBuf, bool> = BTreeMap::new();
+        let mut parent_matches = |parent: &ObjectPathBuf| -> bool {
+            if let Some(&matched) = checked.get(parent) {
+                return matched;
+            }
+            let matched = !self.staged.has_creation_along(parent) && matches_parent(parent);
+            checked.insert(parent.clone(), matched);
+            matched
+        };
+
+        let mut seen: BTreeSet<&str> = BTreeSet::new();
+        let mut out: Vec<StagedChild> = Vec::new();
+        for &(ref path, creation) in &self.staged.groups {
+            let Some(leaf) = path.components().last() else {
+                continue;
+            };
+            let parent = path.prefix(path.len() - 1);
+            if parent_matches(&parent) && seen.insert(leaf.as_str()) {
+                out.push(StagedChild {
+                    name: leaf.as_str().to_owned(),
+                    path: path.clone(),
+                    kind: StagedKind::Group,
+                    replaces_link: self.staged.deletes_hand_over(path),
+                    creation,
+                });
+            }
+        }
+        for staged in &self.staged.datasets {
+            let name = staged.dataset.name.as_str();
+            if parent_matches(&staged.parent) && seen.insert(name) {
+                let path = staged.parent.join(&staged.dataset.name);
+                let replaces_link = self.staged.deletes_hand_over(&path);
+                out.push(StagedChild {
+                    name: name.to_owned(),
+                    path,
+                    kind: StagedKind::Dataset,
+                    replaces_link,
                     creation: staged.creation,
                 });
             }
@@ -696,6 +769,11 @@ impl StagedEdits {
         (group == path).then_some((StagedKind::Group, *creation))
     }
 
+    /// Returns whether a staged creation exists at `path` or any of its ancestors.
+    fn has_creation_along(&self, path: &ObjectPathBuf) -> bool {
+        (1..=path.len()).any(|depth| self.creation_at(&path.prefix(depth)).is_some())
+    }
+
     /// Returns whether the indexed group position contains `path`.
     fn has_group_at(&self, path: &ObjectPathBuf) -> bool {
         match self.group_at.get(path) {
@@ -761,6 +839,8 @@ pub(crate) struct StagedObject {
 pub(crate) struct StagedChild {
     /// The final path component of the child.
     pub(crate) name: String,
+    /// The root-relative path of the child.
+    pub(crate) path: ObjectPathBuf,
     /// The kind of the pending creation.
     pub(crate) kind: StagedKind,
     /// Whether the caller must replace the committed child with this creation.
