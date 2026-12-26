@@ -297,6 +297,16 @@ impl<'a> ReadSection<'a> {
         )
     }
 
+    /// Decodes `attr` into an [`AttrValue`], resolving variable-length payloads from this section.
+    pub(super) fn attribute_value(&self, attr: &AttributeMessage) -> Result<AttrValue, Error> {
+        types::attr_to_value(
+            attr,
+            &self.source,
+            self.format_widths(),
+            self.source.address_map(),
+        )
+    }
+
     /// Reads attributes in name order with checked reconstruction metadata.
     pub(super) fn attribute_reconstruction(
         &self,
