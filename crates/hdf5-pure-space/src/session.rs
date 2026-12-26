@@ -1064,6 +1064,25 @@ impl SessionSpace {
             .plan_tail(space.threshold, eoa, freed, old_blocks, capacity, appended)
     }
 
+    /// Returns `true` when this session is paged and any reusable tail is guaranteed to retain at
+    /// least one admitted section.
+    pub fn paged_tail_retains_admitted_sections(
+        &self,
+        eoa: RelativeAddress,
+        freed: &[(Extent, FreeClass)],
+        old_blocks: &[Extent],
+    ) -> bool {
+        match self {
+            Self::Paged(space) => space.paged.retains_admitted_sections_after_reusable_tail(
+                space.threshold,
+                eoa,
+                freed,
+                old_blocks,
+            ),
+            Self::Disabled | Self::Flat(_) => false,
+        }
+    }
+
     /// Plans a reusable metadata block with PAGE placement for its complete capacity.
     ///
     /// Like [`Self::plan_paged_tail`] without appending, but a block smaller than a page stays

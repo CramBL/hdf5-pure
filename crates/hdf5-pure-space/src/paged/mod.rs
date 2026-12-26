@@ -690,6 +690,9 @@ impl PagedEdit {
                 offset: capacity.get(),
                 length: TRAILING_RESERVE_TAILS * 2,
             })?;
+        if self.peek_request(request).is_none() {
+            return Ok(None);
+        }
         let mut available = self.clone();
         let allocation = if request.is_block() {
             available.allocate_block(request)
@@ -748,6 +751,105 @@ impl PagedEdit {
             post.track(restored, PageType::Raw.into());
         }
         Ok(PagedAppend { eoa, post })
+    }
+
+    /// Returns `true` when any reusable tail is guaranteed to retain at least one admitted
+    /// section.
+    pub(crate) fn retains_admitted_sections_after_reusable_tail(
+        &self,
+        threshold: ByteLength,
+        eoa: RelativeAddress,
+        freed: &[(Extent, FreeClass)],
+        old_blocks: &[Extent],
+    ) -> bool {
+        let mut total_free_bytes = u128::from(self.post.meta.total_bytes().get())
+            + u128::from(self.post.raw.total_bytes().get())
+            + u128::from(self.post.dead.total_bytes().get())
+            + u128::from(self.post.unclassified.total_bytes().get());
+        for &extent in self.meta_pad.iter().chain(&self.raw_pad) {
+            total_free_bytes += u128::from(extent.len().get());
+        }
+        for &(extent, _) in freed {
+            total_free_bytes += u128::from(extent.len().get());
+        }
+        for &extent in old_blocks {
+            total_free_bytes += u128::from(extent.len().get());
+        }
+
+        if let Some(&first_unclassified) = self.post.unclassified.extents().first()
+            && eoa
+                .checked_distance_from(first_unclassified.start())
+                .is_some_and(|distance| u128::from(distance) > total_free_bytes)
+        {
+            return true;
+        }
+
+        let mut first: Option<(Extent, bool)> = None;
+        let mut second: Option<(Extent, bool)> = None;
+        for (extents, is_unclassified) in [
+            (self.post.meta.extents(), false),
+            (self.post.raw.extents(), false),
+            (self.post.unclassified.extents(), true),
+        ] {
+            for &extent in extents.iter().take(2) {
+                let candidate = (extent, is_unclassified);
+                if first.is_none_or(|(current, _)| extent.start() < current.start()) {
+                    second = first;
+                    first = Some(candidate);
+                } else if second.is_none_or(|(current, _)| extent.start() < current.start()) {
+                    second = Some(candidate);
+                }
+            }
+        }
+
+        let Some((first_extent, first_unclassified)) = first else {
+            return false;
+        };
+        let first_below_tail = eoa
+            .checked_distance_from(first_extent.start())
+            .is_some_and(|distance| u128::from(distance) > total_free_bytes);
+        if !first_below_tail {
+            return false;
+        }
+        if first_unclassified {
+            return true;
+        }
+        let Some((second_extent, second_unclassified)) = second else {
+            return false;
+        };
+        if first_extent.end() > second_extent.start() {
+            return false;
+        }
+        let remaining_free_bytes =
+            total_free_bytes.saturating_sub(u128::from(first_extent.len().get()));
+        let second_below_tail = eoa
+            .checked_distance_from(second_extent.start())
+            .is_some_and(|distance| u128::from(distance) > remaining_free_bytes);
+        if !second_below_tail {
+            return false;
+        }
+        if second_unclassified {
+            return true;
+        }
+        let page_size = self.post.page_size.get();
+        if threshold <= ByteLength::new(page_size) {
+            return true;
+        }
+        let first_page = first_extent.start().get() / page_size;
+        let second_page = second_extent.start().get() / page_size;
+        !freed
+            .iter()
+            .map(|&(extent, _)| extent)
+            .chain(old_blocks.iter().copied())
+            .filter(|extent| extent.len() < ByteLength::new(page_size))
+            .any(|extent| {
+                let start_page = extent.start().get() / page_size;
+                let end_page = (extent.end().get() - 1) / page_size;
+                start_page == first_page
+                    || end_page == first_page
+                    || start_page == second_page
+                    || end_page == second_page
+            })
     }
 
     pub(crate) fn record_freed(
@@ -960,53 +1062,75 @@ impl PagedTail {
     /// Returns reservation gaps to the proposed metadata free-space state.
     ///
     /// The caller passes ordered, disjoint padding ranges inside the complete reservation.
-    /// Adjacent ranges are coalesced, and complete free-page interiors are promoted. The
-    /// session remains unchanged until the caller adopts the proposed state after publication.
+    /// Coalesces adjacent ranges and promotes complete free pages to raw space, returning the
+    /// updated tail and `true` when it promotes at least one page. The session remains unchanged
+    /// until the caller adopts the proposed state after publication.
     ///
     /// # Errors
     ///
     /// Returns [`FormatError::Internal`] if ranges are unordered, overlap, extend outside the
     /// reservation, or overlap the proposed free-space state.
-    pub fn with_metadata_padding(mut self, padding: &[Extent]) -> Result<Self, FormatError> {
+    pub fn with_metadata_padding(
+        mut self,
+        padding: &[Extent],
+    ) -> Result<(Self, bool), FormatError> {
         if padding.is_empty() {
-            return Ok(self);
+            return Ok((self, false));
         }
-        let padding = FreeList::from_sorted(padding.iter().copied()).map_err(|err| {
-            FormatError::Internal(format!("invalid PAGE allocation padding: {err}"))
-        })?;
+        for pair in padding.windows(2) {
+            let previous = pair[0];
+            let next = pair[1];
+            if next.start() < previous.start() {
+                return Err(FormatError::Internal(format!(
+                    "invalid PAGE allocation padding: {}",
+                    FreeListError::Unsorted { previous, next }
+                )));
+            }
+            if next.start() < previous.end() {
+                return Err(FormatError::Internal(format!(
+                    "invalid PAGE allocation padding: {}",
+                    FreeListError::Overlap { previous, next }
+                )));
+            }
+        }
         let PagedPostFree {
             page_size: _,
             meta,
             raw,
             dead,
             unclassified,
-        } = &mut self.post;
-        for &extent in padding.extents() {
+        } = &self.post;
+        for &extent in padding {
             if !self.allocation.range().contains(extent.range()) {
                 return Err(FormatError::Internal(
                     "PAGE allocation padding is outside its reservation".into(),
                 ));
             }
-            for list in [&*meta, &*raw, &*dead, &*unclassified] {
-                let index = list
-                    .extents()
-                    .partition_point(|free| free.end() <= extent.start());
-                if list
-                    .extents()
-                    .get(index)
-                    .is_some_and(|free| free.start() < extent.end())
-                {
+            for list in [meta, raw, dead, unclassified] {
+                if list.overlaps(extent) {
                     return Err(FormatError::Internal(
                         "PAGE allocation padding overlaps free space".into(),
                     ));
                 }
             }
         }
-        *meta = FreeList::from_lists([&*meta, &padding]).map_err(|err| {
-            FormatError::Internal(format!("invalid PAGE allocation padding: {err}"))
-        })?;
-        self.post.promote_all_whole_free_pages();
-        Ok(self)
+        let promoted = if padding.len() <= SMALL_DELTA_LIMIT {
+            for &extent in padding {
+                self.post.meta.free(extent);
+            }
+            self.post.promote_whole_free_pages_for(padding)
+        } else {
+            let padding_list = FreeList::from_sorted(padding.iter().copied()).map_err(|err| {
+                FormatError::Internal(format!("invalid PAGE allocation padding: {err}"))
+            })?;
+            self.post.meta =
+                FreeList::from_lists([&self.post.meta, &padding_list]).map_err(|err| {
+                    FormatError::Internal(format!("invalid PAGE allocation padding: {err}"))
+                })?;
+            self.post
+                .promote_whole_free_pages_for(padding_list.extents())
+        };
+        Ok((self, promoted))
     }
 
     /// Returns the request whose placement the caller reproduces when reserving live space.

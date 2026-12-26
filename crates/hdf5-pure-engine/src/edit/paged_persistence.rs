@@ -264,7 +264,7 @@ impl PagedPersistencePlan {
         }
         if !boundary.is_empty() {
             drop(base);
-            tail = tail.with_metadata_padding(&boundary)?;
+            (tail, _) = tail.with_metadata_padding(&boundary)?;
             base = ManagerProjection::new(tail.post.admitted_snapshot(), widths)?;
         }
         let mut chosen = None;
@@ -312,7 +312,7 @@ impl PagedPersistencePlan {
             }
         } else {
             drop(cached);
-            tail = tail.with_metadata_padding(&internal)?;
+            (tail, _) = tail.with_metadata_padding(&internal)?;
             ManagerProjection::new(tail.post.admitted_snapshot(), widths)?
         };
         if (
