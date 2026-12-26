@@ -2192,7 +2192,7 @@ impl fmt::Display for FormatError {
             Self::InvalidComplexParent { class } => {
                 write!(
                     f,
-                    "complex parent datatype has class {class}, expected floating point"
+                    "complex parent datatype has class {class}, expected floating-point"
                 )
             }
             Self::InvalidComplexParentFlags { version, flags } => {

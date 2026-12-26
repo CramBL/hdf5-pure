@@ -222,7 +222,7 @@ impl ResolvedZfpSettings {
     pub(crate) fn compress(self, data: &[u8]) -> Result<Vec<u8>, Error> {
         if data.len() != self.decoded_bytes {
             return Err(Error::ZfpFilter(format!(
-                "ZFP: data length {} does not match dims product × element size ({})",
+                "ZFP: data length {} does not match expected chunk size ({})",
                 data.len(),
                 self.decoded_bytes,
             )));
@@ -3318,14 +3318,8 @@ mod tests {
     }
 
     #[rstest]
-    #[case::short_buffer(
-        12,
-        "ZFP: data length 12 does not match dims product × element size (16)"
-    )]
-    #[case::long_buffer(
-        20,
-        "ZFP: data length 20 does not match dims product × element size (16)"
-    )]
+    #[case::short_buffer(12, "ZFP: data length 12 does not match expected chunk size (16)")]
+    #[case::long_buffer(20, "ZFP: data length 20 does not match expected chunk size (16)")]
     fn compress_rejects_a_wrong_buffer_size(#[case] size: usize, #[case] reason: &str) {
         let data = vec![0u8; size];
         assert_eq!(

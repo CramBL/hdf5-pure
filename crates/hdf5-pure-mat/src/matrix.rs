@@ -183,9 +183,10 @@ impl<'de, T: MatElement + Deserialize<'de>> Deserialize<'de> for Matrix<T> {
                     ))
                 })?;
                 if data.len() != total {
+                    let count = data.len();
+                    let noun = if count == 1 { "value" } else { "values" };
                     return Err(de::Error::custom(format!(
-                        "the matrix has {} values, but {rows}×{cols} needs {total}",
-                        data.len(),
+                        "the matrix has {count} {noun}, but {rows}×{cols} needs {total}",
                     )));
                 }
                 Ok(Matrix { rows, cols, data })
@@ -332,16 +333,24 @@ mod tests {
         );
     }
 
-    #[test]
-    fn deserialize_rejects_data_length_mismatch() {
-        let err =
-            serde_json::from_str::<Matrix<f64>>(r#"{"rows":2,"cols":3,"data":[1.0]}"#).unwrap_err();
+    #[rstest::rstest]
+    #[case::empty(
+        r#"{"rows":2,"cols":3,"data":[]}"#,
+        "the matrix has 0 values, but 2×3 needs 6 at line 1 column 29"
+    )]
+    #[case::single_value(
+        r#"{"rows":2,"cols":3,"data":[1.0]}"#,
+        "the matrix has 1 value, but 2×3 needs 6 at line 1 column 32"
+    )]
+    #[case::multiple_values(
+        r#"{"rows":2,"cols":3,"data":[1.0,2.0]}"#,
+        "the matrix has 2 values, but 2×3 needs 6 at line 1 column 36"
+    )]
+    fn deserialize_rejects_data_length_mismatch(#[case] json: &str, #[case] expected: &str) {
+        let err = serde_json::from_str::<Matrix<f64>>(json).unwrap_err();
         assert_eq!(err.classify(), JsonCategory::Data);
         assert_eq!(err.line(), 1);
-        assert_eq!(err.column(), 32);
-        assert_eq!(
-            err.to_string(),
-            "the matrix has 1 values, but 2×3 needs 6 at line 1 column 32"
-        );
+        assert_eq!(err.column(), json.len());
+        assert_eq!(err.to_string(), expected);
     }
 }

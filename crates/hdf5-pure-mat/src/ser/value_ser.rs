@@ -868,8 +868,9 @@ fn matrix_from_fields(fields: MatrixFields, kind: MatrixKind) -> Result<Value, M
     })?;
     let length_check = |actual: usize| -> Result<(), MatError> {
         if actual != total {
+            let noun = if actual == 1 { "value" } else { "values" };
             return Err(MatError::Custom(format!(
-                "the matrix has {actual} values, but {rows}x{cols} needs {total}"
+                "the matrix has {actual} {noun}, but {rows}x{cols} needs {total}"
             )));
         }
         Ok(())
@@ -1040,5 +1041,34 @@ mod tests {
                 Value::Leaf(Leaf::EmptyStructArray),
             ]),
         );
+    }
+
+    #[rstest::rstest]
+    #[case::empty(vec![], "the matrix has 0 values, but 2x3 needs 6")]
+    #[case::single_value(vec![1.0], "the matrix has 1 value, but 2x3 needs 6")]
+    #[case::multiple_values(vec![1.0, 2.0], "the matrix has 2 values, but 2x3 needs 6")]
+    fn matrix_serialization_reports_singular_and_plural_value_counts(
+        #[case] data: Vec<f64>,
+        #[case] expected: &str,
+    ) {
+        struct BadMatrix<'a> {
+            data: &'a [f64],
+        }
+
+        impl Serialize for BadMatrix<'_> {
+            fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                let mut state = serializer.serialize_struct(MATRIX_SENTINEL, 3)?;
+                state.serialize_field("rows", &2usize)?;
+                state.serialize_field("cols", &3usize)?;
+                state.serialize_field("data", self.data)?;
+                state.end()
+            }
+        }
+
+        let err = to_value(&BadMatrix { data: &data }, &Options::default()).unwrap_err();
+        let MatError::Custom(message) = err else {
+            panic!("expected Custom, got {err:?}");
+        };
+        assert_eq!(message, expected);
     }
 }
