@@ -229,6 +229,33 @@ pub fn implicit(data_address: u64, chunk_dims: &[u32], element_size: u32) -> Vec
     layout
 }
 
+/// Returns a version 4 chunked layout message with a version 2 B-tree index.
+pub fn btree_v2(
+    index_address: u64,
+    chunk_dims: &[u32],
+    element_size: u32,
+    node_size: u32,
+    split_percent: u8,
+    merge_percent: u8,
+) -> Vec<u8> {
+    let mut layout = vec![
+        VERSION_FOUR,
+        CHUNKED_CLASS,
+        NO_CHUNKED_FLAGS,
+        (chunk_dims.len() + 1) as u8,
+        DIMENSION_SIZE_LEN,
+    ];
+    for dim in chunk_dims.iter().chain([&element_size]) {
+        layout.extend_from_slice(&dim.to_le_bytes());
+    }
+    layout.push(BTREE_V2_INDEX);
+    layout.extend_from_slice(&node_size.to_le_bytes());
+    layout.push(split_percent);
+    layout.push(merge_percent);
+    layout.extend_from_slice(&index_address.to_le_bytes());
+    layout
+}
+
 /// Returns the version and layout class of a version 4 virtual layout message, without the
 /// global heap address and index that follow them.
 pub fn virtual_storage() -> Vec<u8> {
@@ -294,3 +321,6 @@ pub const SINGLE_CHUNK_INDEX: u8 = 1;
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_layout
 const IMPLICIT_INDEX: u8 = 2;
+
+// "The Data Layout Message", section `subsubsec_fmt4_dataobject_hdr_msg_layout`, version 4.0.
+const BTREE_V2_INDEX: u8 = 5;

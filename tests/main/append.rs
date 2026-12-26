@@ -9,9 +9,15 @@ use hdf5_pure::DeflateLevel;
 use hdf5_pure::FilterId;
 use hdf5_pure::UserblockSize;
 use hdf5_pure::{
-    AppendBuilder, AttrValue, DatasetBuilder, Error, File, FileBuilder, MaxExtent, ScaleOffset,
+    AppendBuilder, AttrValue, ChunkIndex, DatasetBuilder, Error, File, FileBuilder, MaxExtent,
+    ScaleOffset,
 };
 
+use test_util::data_layout;
+use test_util::dataspace;
+use test_util::datatype;
+use test_util::image::Image;
+use test_util::object_header::{Message, MessageType};
 use test_util_hdf5::dataset::{self, Filter, Unlimited};
 
 #[test]
@@ -598,4 +604,68 @@ fn refuse_nonexistent_dataset() {
     })
     .unwrap_err();
     test_util_hdf5::assertion::path_not_found(err, "missing");
+}
+
+enum UnsupportedStagedIndex {
+    BTreeV2,
+    Implicit,
+}
+
+#[rstest]
+#[case::implicit(UnsupportedStagedIndex::Implicit, ChunkIndex::Implicit)]
+#[case::btree_v2(UnsupportedStagedIndex::BTreeV2, ChunkIndex::BTreeV2)]
+fn staged_append_rejects_unsupported_chunk_indexes_with_supported_index_names(
+    #[case] index: UnsupportedStagedIndex,
+    #[case] expected_index: ChunkIndex,
+) {
+    let mut image = Image::starting_with(&[0; 64]);
+    let (layout, shape) = match index {
+        UnsupportedStagedIndex::Implicit => {
+            let data: Vec<u8> = [1.0_f64, 2.0, 3.0, 4.0]
+                .into_iter()
+                .flat_map(f64::to_le_bytes)
+                .collect();
+            let data_address = image.append(&data) as u64;
+            (data_layout::implicit(data_address, &[4], 8), [4_u64])
+        }
+        UnsupportedStagedIndex::BTreeV2 => (
+            data_layout::btree_v2(data_layout::UNDEFINED_ADDRESS, &[4], 8, 4096, 100, 40),
+            [0_u64],
+        ),
+    };
+    let bytes = image.build_with_dataset(
+        "d",
+        [
+            Message::new(
+                MessageType::DATASPACE,
+                &dataspace::v2(
+                    1,
+                    dataspace::Flags::NONE,
+                    dataspace::Kind::SIMPLE,
+                    &shape,
+                    None,
+                ),
+            ),
+            Message::new(MessageType::DATATYPE, &datatype::f64_le()),
+            Message::new(MessageType::DATA_LAYOUT, &layout),
+        ],
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("unsupported_index.h5");
+    std::fs::write(&path, &bytes).unwrap();
+    let opened = File::open(&path).unwrap();
+    assert_eq!(
+        opened.dataset("d").unwrap().chunk_index().unwrap(),
+        Some(expected_index)
+    );
+    drop(opened);
+
+    assert_append_unsupported(
+        commit_append(&path, "d", |append| {
+            append.append::<f64>(&[5.0]);
+        }),
+        "append requires a single-chunk, Fixed Array, Extensible Array, or version 1 B-tree index",
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    dir.close().unwrap();
 }
