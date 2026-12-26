@@ -299,19 +299,18 @@ impl DatasetReader<'_> {
         // already full would copy and evict with no later reader for either. The
         // cache ends up holding what a whole read would have left it: the
         // chunks reached first. See [`CachePass`].
-        let pass = self.dataset.chunk_cache.begin_pass();
         let cache = &*self.dataset.chunk_cache;
         let widths = self.section.format_widths();
         let mut out = Vec::new();
         let indexes = self.section.source().physical_view().stored();
 
         let mut chunks = matches!(spec.storage(), RawReadStorage::Chunked { .. })
-            .then(|| ChunkRead::new(spec, widths, cache, pass));
+            .then(|| ChunkRead::new(spec, widths, cache));
         let mut read_rows = |start, count| match &mut chunks {
             Some(chunks) => chunks.read_rows(&indexes, start, count),
             None => {
                 let region = ReadRegion::rows(spec, start, count)?;
-                super::read_region_framed(&indexes, &region, widths, cache, pass)
+                super::read_region_framed(&indexes, &region, widths, cache, CachePass::LRU)
             }
         };
         let first_window = match spec.storage() {

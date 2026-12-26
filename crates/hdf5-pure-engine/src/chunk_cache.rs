@@ -10,6 +10,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt::Debug;
 use core::ops::DerefMut;
+use core::slice;
 
 #[cfg(feature = "std")]
 use std::sync::Mutex;
@@ -18,7 +19,6 @@ use std::sync::MutexGuard;
 #[cfg(feature = "std")]
 use std::sync::PoisonError;
 
-use hdf5_pure_core::FormatError;
 #[cfg(doc)]
 use hdf5_pure_core::MetadataCacheConfig;
 use hdf5_pure_data::__private::ParsedChunkIndex;
@@ -327,13 +327,95 @@ impl ChunkCacheStats {
     }
 }
 
+/// Cached decompressed chunk payload shared across read callers without copying.
+#[derive(Clone, Debug)]
+pub(crate) enum CachedBytes {
+    Owned(Arc<Vec<u8>>),
+    Shared(Arc<[u8]>),
+}
+
+impl CachedBytes {
+    fn from_vec(bytes: Vec<u8>) -> Self {
+        Self::Owned(Arc::new(bytes))
+    }
+
+    fn from_slice(bytes: &[u8]) -> Self {
+        Self::Shared(Arc::from(bytes))
+    }
+
+    pub(crate) fn as_slice(&self) -> &[u8] {
+        match self {
+            Self::Owned(bytes) => bytes.as_slice(),
+            Self::Shared(bytes) => bytes,
+        }
+    }
+
+    fn len(&self) -> usize {
+        self.as_slice().len()
+    }
+}
+
+/// Decompressed chunk payloads returned by a batch cache lookup.
+#[derive(Debug)]
+pub(crate) enum CachedChunks {
+    Many(Vec<CachedBytes>),
+    Single(CachedBytes),
+}
+
+impl CachedChunks {
+    pub(crate) fn as_slice(&self) -> &[CachedBytes] {
+        match self {
+            Self::Many(chunks) => chunks.as_slice(),
+            Self::Single(chunk) => slice::from_ref(chunk),
+        }
+    }
+}
+
+/// Initial state of a cached whole-dataset read acquired under one cache lock.
+pub(crate) enum WholeReadStart {
+    ColdIndex {
+        pass: CachePass,
+        has_cached_chunks: bool,
+    },
+    Hit {
+        index: Arc<ParsedChunkIndex>,
+        chunks: CachedChunks,
+    },
+    WarmIndex {
+        index: Arc<ParsedChunkIndex>,
+        pass: CachePass,
+        cached_coords: Option<Vec<ChunkCoord>>,
+    },
+}
+
+/// Initial state of a chunked region read acquired under one cache lock.
+pub(crate) enum RegionReadStart {
+    ColdIndex {
+        pass: Option<CachePass>,
+        has_cached_chunks: bool,
+    },
+    WarmIndex {
+        index: Arc<ParsedChunkIndex>,
+        pass: Option<CachePass>,
+        has_cached_chunks: bool,
+    },
+}
+
+/// Result of looking up every chunk in a selection under one cache lock.
+pub(crate) enum BatchLookup {
+    Hit(CachedChunks),
+    Miss {
+        cached_coords: Option<Vec<ChunkCoord>>,
+    },
+}
+
 // ---------------------------------------------------------------------------
 // LRU entry
 // ---------------------------------------------------------------------------
 
 struct CachedChunk {
     coord: ChunkCoord,
-    data: Vec<u8>,
+    data: CachedBytes,
     /// Monotonically increasing access counter for LRU ordering.
     last_access: u64,
     /// The read pass that stored it, so that pass cannot evict it again.
@@ -354,11 +436,13 @@ struct CachedChunk {
 /// Retaining the trailing chunks requires evicting earlier slots from the same read. A read that
 /// benefits from retaining the tail uses [`CachePass::LRU`].
 ///
-/// A whole-dataset read uses a real pass because a repeated whole read starts at the beginning,
-/// where a retained prefix provides hits without eviction churn. A standalone row window
-/// (`Dataset::read_raw_rows`) uses [`CachePass::LRU`] because an adjacent follow-up window
-/// shares the boundary chunk at the end of the current window. The windowed reader accepts the
-/// pass from its caller so a multi-window sweep over a whole dataset can share one pass.
+/// A whole-dataset read with data caching enabled and each chunk within the byte budget uses a real
+/// pass because a repeated whole read starts at the beginning, where a retained prefix provides
+/// hits without eviction churn. A standalone row window (`Dataset::read_raw_rows`) uses
+/// [`CachePass::LRU`] because an adjacent follow-up window shares the boundary chunk at the end
+/// of the current window. The windowed reader ([`ChunkRead`](crate::chunked_read::ChunkRead))
+/// allocates one pass on its first nonempty read and reuses it across windows so a multi-window
+/// sweep over a whole dataset shares one pass.
 ///
 /// # Claiming served slots
 ///
@@ -374,7 +458,7 @@ impl CachePass {
     /// Plain LRU admission where the cache may evict any slot, including slots inserted under `LRU`.
     ///
     /// The cache identifies this mode by equality against this constant. Zero lies outside the
-    /// range [`ChunkCache::begin_pass`] returns, and checking for `LRU` ensures the cache does not
+    /// range of allocated pass identities, and checking for `LRU` ensures the cache does not
     /// treat earlier `LRU` slots as protected by the same pass.
     pub(crate) const LRU: Self = Self(0);
 }
@@ -393,6 +477,7 @@ impl CachePass {
 /// `&self`. With `std` the default lock is `std::sync::Mutex`, and the cache is `Sync`. Without
 /// `std` it is a single-threaded mutex over a `RefCell`, and the cache is not `Sync`.
 pub(crate) struct ChunkCache<L = Mutex<CacheInner>> {
+    config: ChunkCacheConfig,
     inner: L,
 }
 
@@ -408,20 +493,11 @@ pub(crate) struct CacheInner {
     /// Current total bytes of cached decompressed data.
     current_bytes: usize,
 
-    /// Maximum bytes of decompressed data to cache.
-    max_bytes: usize,
-
-    /// Maximum number of slots.
-    max_slots: usize,
-
     /// Monotonic counter for LRU ordering.
     tick: u64,
 
     /// Monotonic counter handing out [`CachePass`] identities.
     pass: u64,
-
-    /// Whether the parsed chunk index should be retained between reads.
-    cache_index: bool,
 
     /// Cumulative counters reported by [`ChunkCache::stats`].
     counters: Counters,
@@ -437,6 +513,28 @@ struct Counters {
     rejections: u64,
     oversize_chunks: u64,
     invalidations: u64,
+}
+
+impl<L> ChunkCache<L> {
+    pub(crate) const fn index_cache_enabled(&self) -> bool {
+        self.config.cache_index
+    }
+
+    pub(crate) const fn data_cache_enabled(&self) -> bool {
+        self.config.max_bytes > 0 && self.config.max_slots > 0
+    }
+
+    pub(crate) const fn max_bytes(&self) -> usize {
+        self.config.max_bytes
+    }
+
+    pub(crate) const fn max_slots(&self) -> usize {
+        self.config.max_slots
+    }
+
+    pub(crate) const fn is_oversize(&self, chunk_bytes: usize) -> bool {
+        self.data_cache_enabled() && chunk_bytes > self.config.max_bytes
+    }
 }
 
 impl<L: CacheLock<CacheInner>> ChunkCache<L> {
@@ -457,15 +555,13 @@ impl<L: CacheLock<CacheInner>> ChunkCache<L> {
     /// Creates a chunk cache from `config`.
     pub(crate) fn with_config(config: ChunkCacheConfig) -> Self {
         Self {
+            config,
             inner: L::new(CacheInner {
                 index: None,
                 slots: Vec::with_capacity(config.max_slots.min(64)),
                 current_bytes: 0,
-                max_bytes: config.max_bytes,
-                max_slots: config.max_slots,
                 tick: 0,
                 pass: 0,
-                cache_index: config.cache_index,
                 counters: Counters::default(),
             }),
         }
@@ -493,60 +589,176 @@ impl<L: CacheLock<CacheInner>> ChunkCache<L> {
         inner.counters = Counters::default();
     }
 
-    // ----- Index operations -----
-
-    /// Returns `true` if the cache retains parsed chunk indexes between reads.
-    pub(crate) fn index_cache_enabled(&self) -> bool {
-        self.lock().cache_index
-    }
-
-    /// Returns the retained parsed chunk index, or loads one with `load` and retains it if the
-    /// configuration enables the index cache.
-    ///
-    /// The cache is unlocked while `load` runs, so reads on two threads may both load an index.
-    /// The cache retains the index of the read that finishes loading first, and the other read
-    /// returns that index.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error `load` returns, and retains nothing.
-    pub(crate) fn parsed_index_or_load(
+    /// Starts a whole-dataset read under one lock, returning cached chunks on a full hit or the pass
+    /// and optional cached coordinates.
+    pub(crate) fn begin_whole_read(
         &self,
-        load: impl FnOnce() -> Result<ParsedChunkIndex, FormatError>,
-    ) -> Result<Arc<ParsedChunkIndex>, FormatError> {
-        let retained = self.lock().index.clone();
-        if let Some(index) = retained {
-            return Ok(index);
+        chunk_bytes: usize,
+        can_batch: bool,
+        snapshot_coords: bool,
+    ) -> WholeReadStart {
+        let data_enabled = self.data_cache_enabled();
+        let fits_budget = data_enabled && chunk_bytes <= self.config.max_bytes;
+        if !self.config.cache_index && !data_enabled {
+            return WholeReadStart::ColdIndex {
+                pass: CachePass::LRU,
+                has_cached_chunks: false,
+            };
         }
-        let index = Arc::new(load()?);
         let mut inner = self.lock();
-        if !inner.cache_index {
-            return Ok(index);
+        let pass = if fits_budget {
+            inner.pass += 1;
+            CachePass(inner.pass)
+        } else {
+            CachePass::LRU
+        };
+        if let Some(index) = inner.index.clone() {
+            if can_batch
+                && fits_budget
+                && !index.descriptors().is_empty()
+                && index.descriptors().len() <= inner.slots.len()
+                && let Some(chunks) = Self::take_all_inner(&mut inner, pass, || {
+                    index.chunks().map(|chunk| chunk.coord)
+                })
+            {
+                return WholeReadStart::Hit { index, chunks };
+            }
+            let cached_coords = (snapshot_coords && fits_budget && !inner.slots.is_empty())
+                .then(|| inner.slots.iter().map(|slot| slot.coord.clone()).collect());
+            return WholeReadStart::WarmIndex {
+                index,
+                pass,
+                cached_coords,
+            };
         }
-        Ok(Arc::clone(inner.index.get_or_insert(index)))
+        let has_cached_chunks = fits_budget && !inner.slots.is_empty();
+        WholeReadStart::ColdIndex {
+            pass,
+            has_cached_chunks,
+        }
     }
 
-    // ----- Decompressed data cache (LRU) -----
+    /// Starts a region read under one lock, returning any retained index, an optional pass, and
+    /// whether cached chunks exist.
+    pub(crate) fn begin_region_read(&self, need_pass: bool) -> RegionReadStart {
+        let data_enabled = self.data_cache_enabled();
+        if !self.config.cache_index && !data_enabled {
+            return RegionReadStart::ColdIndex {
+                pass: need_pass.then_some(CachePass::LRU),
+                has_cached_chunks: false,
+            };
+        }
+        let mut inner = self.lock();
+        let pass = need_pass.then(|| {
+            if data_enabled {
+                inner.pass += 1;
+                CachePass(inner.pass)
+            } else {
+                CachePass::LRU
+            }
+        });
+        let has_cached_chunks = data_enabled && !inner.slots.is_empty();
+        match inner.index.clone() {
+            Some(index) => RegionReadStart::WarmIndex {
+                index,
+                pass,
+                has_cached_chunks,
+            },
+            None => RegionReadStart::ColdIndex {
+                pass,
+                has_cached_chunks,
+            },
+        }
+    }
 
-    /// Runs `f` over a borrowed view of a cached chunk's decompressed bytes, if
-    /// present, returning its result.
-    ///
-    /// The closure runs while the cache lock is held, which lets the caller copy
-    /// the chunk straight into its output buffer with no intermediate `Vec`
-    /// allocation or clone. A closure that calls into this cache deadlocks or
-    /// panics, and the chunk-assembly scatter it is used for does not call into it.
-    pub(crate) fn with_decompressed<R>(
+    /// Retains `index` when index caching is enabled and returns the shared [`ParsedChunkIndex`].
+    pub(crate) fn store_parsed_index(&self, index: ParsedChunkIndex) -> Arc<ParsedChunkIndex> {
+        let index = Arc::new(index);
+        if !self.config.cache_index {
+            return index;
+        }
+        let mut inner = self.lock();
+        Arc::clone(inner.index.get_or_insert(index))
+    }
+
+    /// Retains `index` when index caching is enabled and returns it with cached chunk coordinates
+    /// when `chunk_bytes` fits the budget.
+    pub(crate) fn store_parsed_index_with_coords(
+        &self,
+        index: ParsedChunkIndex,
+        had_cached_chunks: bool,
+        chunk_bytes: usize,
+    ) -> (Arc<ParsedChunkIndex>, Option<Vec<ChunkCoord>>) {
+        let fits_budget = self.data_cache_enabled() && chunk_bytes <= self.config.max_bytes;
+        let index = Arc::new(index);
+        if !self.config.cache_index {
+            let coords = (had_cached_chunks && fits_budget)
+                .then(|| self.cached_coords_if_nonempty())
+                .flatten();
+            return (index, coords);
+        }
+        let mut inner = self.lock();
+        let stored = Arc::clone(inner.index.get_or_insert(index));
+        let coords = (fits_budget && !inner.slots.is_empty())
+            .then(|| inner.slots.iter().map(|slot| slot.coord.clone()).collect());
+        (stored, coords)
+    }
+
+    /// Retains `index` when index caching is enabled and reports whether any cached chunks exist.
+    pub(crate) fn store_parsed_index_reporting_slots(
+        &self,
+        index: ParsedChunkIndex,
+        had_cached_chunks: bool,
+    ) -> (Arc<ParsedChunkIndex>, bool) {
+        let index = Arc::new(index);
+        if !self.config.cache_index {
+            return (index, had_cached_chunks && self.data_cache_enabled());
+        }
+        let mut inner = self.lock();
+        let stored = Arc::clone(inner.index.get_or_insert(index));
+        let has_cached_chunks = self.data_cache_enabled() && !inner.slots.is_empty();
+        (stored, has_cached_chunks)
+    }
+
+    /// Returns all requested chunks on a complete hit under one lock, or the currently cached
+    /// coordinates on a miss.
+    pub(crate) fn take_all_or_cached_coords<'a, I>(
+        &self,
+        pass: CachePass,
+        chunk_bytes: usize,
+        make_coords: impl Fn() -> I,
+    ) -> BatchLookup
+    where
+        I: ExactSizeIterator<Item = &'a [u64]>,
+    {
+        if !self.data_cache_enabled() || chunk_bytes > self.config.max_bytes {
+            return BatchLookup::Miss {
+                cached_coords: None,
+            };
+        }
+        let mut inner = self.lock();
+        if let Some(chunks) = Self::take_all_inner(&mut inner, pass, make_coords) {
+            return BatchLookup::Hit(chunks);
+        }
+        let cached_coords = (!inner.slots.is_empty())
+            .then(|| inner.slots.iter().map(|slot| slot.coord.clone()).collect());
+        BatchLookup::Miss { cached_coords }
+    }
+
+    /// Looks up a decompressed chunk by `coord`, claiming its slot for `pass` on a hit.
+    pub(crate) fn get_decompressed(
         &self,
         pass: CachePass,
         coord: &[u64],
         chunk_bytes: usize,
-        f: impl FnOnce(&[u8]) -> R,
-    ) -> Option<R> {
+    ) -> Option<CachedBytes> {
+        if self.is_oversize(chunk_bytes) {
+            return None;
+        }
         let mut guard = self.lock();
-        // Borrowed once so the loop below borrows `slots` and `counters`
-        // separately. Through the guard itself each is a borrow of the whole.
         let inner = &mut *guard;
-        if inner.max_bytes > 0 && inner.max_slots > 0 && chunk_bytes > inner.max_bytes {
+        if !self.data_cache_enabled() {
+            inner.counters.misses += 1;
             return None;
         }
         inner.tick += 1;
@@ -554,30 +766,87 @@ impl<L: CacheLock<CacheInner>> ChunkCache<L> {
         for slot in &mut inner.slots {
             if slot.coord.as_slice() == coord {
                 slot.last_access = tick;
-                // A pass that has been served a chunk owns it for the rest of
-                // that pass, exactly as if it had placed it. Without this a
-                // repeat read gives back every chunk it was just served, one per
-                // miss, and the read after it hits nothing. See [`CachePass`].
-                //
-                // Not for [`CachePass::LRU`], which is entitled to evict its own
-                // and would only be overwriting the pass ownership of a real pass
-                // running beside it on another thread.
                 if pass != CachePass::LRU {
                     slot.stored_by = pass.0;
                 }
                 inner.counters.hits += 1;
-                return Some(f(&slot.data));
+                return Some(slot.data.clone());
             }
         }
         inner.counters.misses += 1;
         None
     }
 
-    /// Opens a read pass for cache admission. See [`CachePass`].
+    /// Adds `misses` and `oversize_chunks` to the cumulative counters in one lock acquisition.
+    pub(crate) fn record_uncached_stats(&self, misses: u64, oversize_chunks: u64) {
+        if misses == 0 && oversize_chunks == 0 {
+            return;
+        }
+        let mut inner = self.lock();
+        inner.counters.misses += misses;
+        inner.counters.oversize_chunks += oversize_chunks;
+    }
+
+    #[cfg(test)]
     pub(crate) fn begin_pass(&self) -> CachePass {
         let mut inner = self.lock();
         inner.pass += 1;
         CachePass(inner.pass)
+    }
+
+    fn take_all_inner<'a, I>(
+        inner: &mut CacheInner,
+        pass: CachePass,
+        make_coords: impl Fn() -> I,
+    ) -> Option<CachedChunks>
+    where
+        I: ExactSizeIterator<Item = &'a [u64]>,
+    {
+        let mut coords = make_coords();
+        let count = coords.len();
+        if count == 0 || count > inner.slots.len() {
+            return None;
+        }
+        if count == 1 {
+            let coord = coords.next()?;
+            let slot = inner
+                .slots
+                .iter_mut()
+                .find(|slot| slot.coord.as_slice() == coord)?;
+            inner.tick += 1;
+            slot.last_access = inner.tick;
+            if pass != CachePass::LRU {
+                slot.stored_by = pass.0;
+            }
+            inner.counters.hits += 1;
+            return Some(CachedChunks::Single(slot.data.clone()));
+        }
+        if !coords.all(|coord| {
+            inner
+                .slots
+                .iter()
+                .any(|slot| slot.coord.as_slice() == coord)
+        }) {
+            return None;
+        }
+        let mut chunks = Vec::with_capacity(count);
+        for coord in make_coords() {
+            if let Some(slot) = inner
+                .slots
+                .iter_mut()
+                .find(|slot| slot.coord.as_slice() == coord)
+            {
+                inner.tick += 1;
+                slot.last_access = inner.tick;
+                if pass != CachePass::LRU {
+                    slot.stored_by = pass.0;
+                }
+                inner.counters.hits += 1;
+                chunks.push(slot.data.clone());
+            }
+        }
+        debug_assert_eq!(chunks.len(), count);
+        Some(CachedChunks::Many(chunks))
     }
 
     /// Makes room for a `data_len`-byte chunk at `coord`, reporting whether the
@@ -591,14 +860,20 @@ impl<L: CacheLock<CacheInner>> ChunkCache<L> {
     /// charged for it, and a caller that returned instead would leave the cache
     /// believing it holds bytes nothing occupies. On `false` nothing was changed
     /// beyond the LRU tick.
-    fn reserve(inner: &mut CacheInner, pass: CachePass, coord: &[u64], data_len: usize) -> bool {
+    fn reserve(
+        inner: &mut CacheInner,
+        config: ChunkCacheConfig,
+        pass: CachePass,
+        coord: &[u64],
+        data_len: usize,
+    ) -> bool {
         // A disabled cache skips admission and leaves all budget counters unchanged.
-        if inner.max_bytes == 0 || inner.max_slots == 0 {
+        if config.max_bytes == 0 || config.max_slots == 0 {
             return false;
         }
         // A chunk larger than the whole budget can never be retained, at any slot
         // count, so it is counted apart from the chunks that merely did not fit.
-        if data_len > inner.max_bytes {
+        if data_len > config.max_bytes {
             inner.counters.oversize_chunks += 1;
             return false;
         }
@@ -643,8 +918,8 @@ impl<L: CacheLock<CacheInner>> ChunkCache<L> {
             inner.slots.len() - freed_slots,
             inner.current_bytes - freed_bytes,
         );
-        if least_slots >= inner.max_slots
-            || (least_bytes + data_len > inner.max_bytes && least_slots > 0)
+        if least_slots >= config.max_slots
+            || (least_bytes + data_len > config.max_bytes && least_slots > 0)
         {
             inner.counters.rejections += 1;
             return false;
@@ -654,8 +929,8 @@ impl<L: CacheLock<CacheInner>> ChunkCache<L> {
         // reclaimable slot exists for as long as this condition holds, so the
         // `else` below cannot be reached. It returns without storing over
         // budget in case that reasoning is ever made false.
-        while inner.slots.len() >= inner.max_slots
-            || (inner.current_bytes + data_len > inner.max_bytes && !inner.slots.is_empty())
+        while inner.slots.len() >= config.max_slots
+            || (inner.current_bytes + data_len > config.max_bytes && !inner.slots.is_empty())
         {
             // The LRU slot among those an earlier pass stored.
             let lru_idx = inner
@@ -689,35 +964,30 @@ impl<L: CacheLock<CacheInner>> ChunkCache<L> {
     /// on the path that stores it, so a caller in a loop needs no owned coordinate
     /// per chunk.
     pub(crate) fn put_decompressed(&self, pass: CachePass, coord: &[u64], data: Vec<u8>) {
+        if !self.data_cache_enabled() {
+            return;
+        }
         let mut inner = self.lock();
-        if !Self::reserve(&mut inner, pass, coord, data.len()) {
+        if !Self::reserve(&mut inner, self.config, pass, coord, data.len()) {
             return;
         }
         let last_access = inner.tick;
         inner.slots.push(CachedChunk {
             coord: coord.to_vec(),
-            data,
+            data: CachedBytes::from_vec(data),
             last_access,
             stored_by: pass.0,
         });
     }
 
-    /// Returns the coordinates of every chunk whose decompressed bytes this cache
-    /// holds, in no particular order.
-    ///
-    /// A reader planning coalesced reads (see [`crate::chunk_span`]) uses this
-    /// to leave the chunks it already has out of the plan: a span covering a
-    /// chunk the read will skip fetches those bytes for nothing. It returns in
-    /// one lock over at most [`ChunkCacheConfig::max_slots`] entries, where
-    /// probing per chunk would take a lock apiece.
-    ///
-    /// The result is a snapshot. A chunk named here can be evicted before the
-    /// read reaches it, including by this read admitting later chunks, which
-    /// costs the coalescing for that chunk and nothing else: a chunk in no span
-    /// is read directly.
-    pub(crate) fn decompressed_coords(&self) -> Vec<ChunkCoord> {
+    /// Returns the coordinates of all cached chunks, or `None` when none are cached.
+    pub(crate) fn cached_coords_if_nonempty(&self) -> Option<Vec<ChunkCoord>> {
+        if !self.data_cache_enabled() {
+            return None;
+        }
         let inner = self.lock();
-        inner.slots.iter().map(|s| s.coord.clone()).collect()
+        (!inner.slots.is_empty())
+            .then(|| inner.slots.iter().map(|slot| slot.coord.clone()).collect())
     }
 
     /// Inserts a copy of `data` into the LRU cache if the admission policy retains it.
@@ -728,14 +998,17 @@ impl<L: CacheLock<CacheInner>> ChunkCache<L> {
     /// cannot fit alongside this pass's retained chunks within the slot or byte
     /// budget.
     pub(crate) fn put_decompressed_slice(&self, pass: CachePass, coord: &[u64], data: &[u8]) {
+        if !self.data_cache_enabled() {
+            return;
+        }
         let mut inner = self.lock();
-        if !Self::reserve(&mut inner, pass, coord, data.len()) {
+        if !Self::reserve(&mut inner, self.config, pass, coord, data.len()) {
             return;
         }
         let last_access = inner.tick;
         inner.slots.push(CachedChunk {
             coord: coord.to_vec(),
-            data: data.to_vec(),
+            data: CachedBytes::from_slice(data),
             last_access,
             stored_by: pass.0,
         });
@@ -769,8 +1042,7 @@ impl<L: CacheLock<CacheInner>> ChunkCache<L> {
         reason = "no method locks the cache while it holds a guard"
     )]
     fn lock(&self) -> L::Guard<'_> {
-        // No method of the cache locks it while holding a guard, and the closure that
-        // `with_decompressed` runs under its guard only copies bytes out, so the lock is free here.
+        // No method of the cache locks it while holding a guard, so the lock is free here.
         // With `std::sync::Mutex`, only a panic under a guard poisons the lock, and such a panic is
         // a bug in the crate.
         self.inner
@@ -840,8 +1112,10 @@ impl<T> CacheLock<T> for Mutex<T> {
 #[cfg(test)]
 mod tests {
     use alloc::vec;
+    use core::cell::Cell;
     use core::marker::PhantomData;
 
+    use hdf5_pure_core::FormatError;
     use hdf5_pure_core::RelativeAddress;
     use hdf5_pure_metadata::__private::chunk_index::ChunkInfo;
     use hdf5_pure_metadata::__private::chunk_index::StoredChunkSize;
@@ -849,6 +1123,44 @@ mod tests {
 
     use super::*;
     use crate::nosync;
+
+    struct CountingLock<T> {
+        inner: nosync::Mutex<T>,
+        locks: Cell<usize>,
+    }
+
+    impl<T> CountingLock<T> {
+        fn lock_count(&self) -> usize {
+            self.locks.get()
+        }
+
+        fn reset_lock_count(&self) {
+            self.locks.set(0);
+        }
+    }
+
+    impl<T> CacheLock<T> for CountingLock<T> {
+        type Guard<'a>
+            = <nosync::Mutex<T> as CacheLock<T>>::Guard<'a>
+        where
+            T: 'a;
+        type Error<'a>
+            = <nosync::Mutex<T> as CacheLock<T>>::Error<'a>
+        where
+            T: 'a;
+
+        fn new(value: T) -> Self {
+            Self {
+                inner: nosync::Mutex::new(value),
+                locks: Cell::new(0),
+            }
+        }
+
+        fn lock(&self) -> Result<Self::Guard<'_>, Self::Error<'_>> {
+            self.locks.set(self.locks.get() + 1);
+            self.inner.lock()
+        }
+    }
 
     fn one_chunk_index() -> Result<ParsedChunkIndex, FormatError> {
         ParsedChunkIndex::new(
@@ -863,6 +1175,37 @@ mod tests {
         )
     }
 
+    fn two_chunk_index() -> Result<ParsedChunkIndex, FormatError> {
+        ParsedChunkIndex::new(
+            vec![
+                ChunkInfo {
+                    chunk_size: StoredChunkSize::btree_v1(80),
+                    filter_mask: 0,
+                    offsets: vec![0, 0],
+                    address: RelativeAddress::new(0x1000),
+                },
+                ChunkInfo {
+                    chunk_size: StoredChunkSize::btree_v1(80),
+                    filter_mask: 0,
+                    offsets: vec![10, 0],
+                    address: RelativeAddress::new(0x2000),
+                },
+            ],
+            &[10],
+            &[20],
+        )
+    }
+
+    fn load_or_retain_index<L: CacheLock<CacheInner>>(
+        cache: &ChunkCache<L>,
+        load: impl FnOnce() -> Result<ParsedChunkIndex, FormatError>,
+    ) -> Result<Arc<ParsedChunkIndex>, FormatError> {
+        match cache.begin_region_read(false) {
+            RegionReadStart::WarmIndex { index, .. } => Ok(index),
+            RegionReadStart::ColdIndex { .. } => Ok(cache.store_parsed_index(load()?)),
+        }
+    }
+
     #[rstest]
     #[cfg_attr(feature = "std", case::std_mutex(STD_MUTEX))]
     #[case::nosync_mutex(NOSYNC_MUTEX)]
@@ -871,11 +1214,11 @@ mod tests {
     ) {
         let cache = ChunkCache::<L>::new();
 
-        let first = cache.parsed_index_or_load(one_chunk_index).unwrap();
+        let first = load_or_retain_index(&cache, one_chunk_index).unwrap();
         assert!(cache.stats().index_loaded());
-        let second = cache
-            .parsed_index_or_load(|| panic!("a retained index is not loaded again"))
-            .unwrap();
+        let second =
+            load_or_retain_index(&cache, || panic!("a retained index is not loaded again"))
+                .unwrap();
 
         assert!(Arc::ptr_eq(&first, &second));
     }
@@ -886,23 +1229,22 @@ mod tests {
     fn a_failed_load_retains_no_index<L: CacheLock<CacheInner>>(#[case] _lock: PhantomData<L>) {
         let cache = ChunkCache::<L>::new();
 
-        let err = cache
-            .parsed_index_or_load(|| Err(FormatError::InvalidBTreeNodeType(7)))
-            .unwrap_err();
+        let err =
+            load_or_retain_index(&cache, || Err(FormatError::InvalidBTreeNodeType(7))).unwrap_err();
 
         assert_eq!(err, FormatError::InvalidBTreeNodeType(7));
         assert!(!cache.stats().index_loaded());
-        cache.parsed_index_or_load(one_chunk_index).unwrap();
+        load_or_retain_index(&cache, one_chunk_index).unwrap();
         assert!(cache.stats().index_loaded());
     }
 
-    /// Test helper: clone a cached chunk's bytes if present (the production
-    /// path uses `with_decompressed` to avoid this copy).
     fn get_decompressed(
         cache: &ChunkCache<impl CacheLock<CacheInner>>,
         coord: &[u64],
     ) -> Option<Vec<u8>> {
-        cache.with_decompressed(CachePass::LRU, coord, 0, <[u8]>::to_vec)
+        cache
+            .get_decompressed(CachePass::LRU, coord, 0)
+            .map(|bytes| bytes.as_slice().to_vec())
     }
 
     #[rstest]
@@ -1057,11 +1399,7 @@ mod tests {
         cache.put_decompressed(reader, &[1], vec![0u8; 100]);
 
         // A row window, elsewhere, is served the chunk `reader` placed.
-        assert!(
-            cache
-                .with_decompressed(CachePass::LRU, &[0], 100, |_| ())
-                .is_some()
-        );
+        assert!(cache.get_decompressed(CachePass::LRU, &[0], 100).is_some());
 
         // `reader` offers a third chunk. Both slots remain its own, so there
         // is nothing it may take, and the offer is rejected.
@@ -1167,8 +1505,8 @@ mod tests {
             loads += 1;
             one_chunk_index()
         };
-        let first = cache.parsed_index_or_load(&mut load).unwrap();
-        let second = cache.parsed_index_or_load(&mut load).unwrap();
+        let first = load_or_retain_index(&cache, &mut load).unwrap();
+        let second = load_or_retain_index(&cache, &mut load).unwrap();
         assert_eq!(loads, 2);
         assert!(!Arc::ptr_eq(&first, &second));
         assert!(!cache.stats().index_loaded());
@@ -1216,7 +1554,7 @@ mod tests {
         let cache = ChunkCache::<L>::with_capacity(64, 4);
         let pass = cache.begin_pass();
 
-        assert!(cache.with_decompressed(pass, &[0], 128, |_| ()).is_none());
+        assert!(cache.get_decompressed(pass, &[0], 128).is_none());
         cache.put_decompressed(pass, &[0], vec![0; 128]);
         let stats = cache.stats();
         assert_eq!(stats.hits(), 0);
@@ -1225,10 +1563,10 @@ mod tests {
         assert_eq!(stats.hit_rate(), None);
         assert_eq!(stats.oversize_chunks(), 1);
 
-        assert!(cache.with_decompressed(pass, &[1], 32, |_| ()).is_none());
+        assert!(cache.get_decompressed(pass, &[1], 32).is_none());
         cache.put_decompressed(pass, &[1], vec![1; 32]);
-        assert!(cache.with_decompressed(pass, &[1], 32, |_| ()).is_some());
-        assert!(cache.with_decompressed(pass, &[2], 128, |_| ()).is_none());
+        assert!(cache.get_decompressed(pass, &[1], 32).is_some());
+        assert!(cache.get_decompressed(pass, &[2], 128).is_none());
         cache.put_decompressed(pass, &[2], vec![2; 128]);
 
         let stats = cache.stats();
@@ -1244,14 +1582,14 @@ mod tests {
     #[case::nosync_mutex(NOSYNC_MUTEX)]
     fn clear_resets_everything<L: CacheLock<CacheInner>>(#[case] _lock: PhantomData<L>) {
         let cache = ChunkCache::<L>::new();
-        let before = cache.parsed_index_or_load(one_chunk_index).unwrap();
+        let before = load_or_retain_index(&cache, one_chunk_index).unwrap();
         cache.put_decompressed(cache.begin_pass(), &[0], vec![1, 2, 3]);
 
         cache.clear();
         assert!(!cache.stats().index_loaded());
         assert_eq!(cache.stats().cached_chunks(), 0);
         assert_eq!(cache.stats().cached_bytes(), 0);
-        let after = cache.parsed_index_or_load(one_chunk_index).unwrap();
+        let after = load_or_retain_index(&cache, one_chunk_index).unwrap();
         assert!(!Arc::ptr_eq(&before, &after));
     }
 
@@ -1287,6 +1625,148 @@ mod tests {
         assert_send::<ChunkCache<nosync::Mutex<CacheInner>>>();
         // The call is ambiguous, and fails to compile, if the cache implements `Sync`.
         <ChunkCache<nosync::Mutex<CacheInner>> as AmbiguousIfSync<_>>::check();
+    }
+
+    #[test]
+    fn config_predicates_and_disabled_operations_do_not_lock() {
+        let disabled =
+            ChunkCache::<CountingLock<CacheInner>>::with_config(ChunkCacheConfig::disabled());
+        assert!(!disabled.index_cache_enabled());
+        assert!(!disabled.data_cache_enabled());
+        assert_eq!(disabled.max_bytes(), 0);
+        assert_eq!(disabled.max_slots(), 0);
+        assert!(!disabled.is_oversize(64));
+        disabled.put_decompressed(CachePass::LRU, &[0], vec![1, 2, 3, 4]);
+        disabled.put_decompressed_slice(CachePass::LRU, &[0], &[1, 2, 3, 4]);
+        assert!(disabled.cached_coords_if_nonempty().is_none());
+        assert!(matches!(
+            disabled.begin_whole_read(64, true, true),
+            WholeReadStart::ColdIndex {
+                has_cached_chunks: false,
+                ..
+            }
+        ));
+        assert!(matches!(
+            disabled.begin_region_read(true),
+            RegionReadStart::ColdIndex {
+                pass: Some(CachePass::LRU),
+                has_cached_chunks: false,
+            }
+        ));
+        disabled.record_uncached_stats(0, 0);
+        assert_eq!(disabled.inner.lock_count(), 0);
+
+        disabled.record_uncached_stats(3, 0);
+        assert_eq!(disabled.inner.lock_count(), 1);
+        assert_eq!(disabled.stats().misses(), 3);
+
+        let sized = ChunkCache::<CountingLock<CacheInner>>::with_capacity(64, 4);
+        assert!(sized.is_oversize(128));
+        assert!(sized.get_decompressed(CachePass::LRU, &[0], 128).is_none());
+        assert_eq!(sized.inner.lock_count(), 0);
+    }
+
+    #[test]
+    fn warm_whole_read_hits_in_one_lock_for_single_and_multi_chunk_indexes() {
+        let single_cache = ChunkCache::<CountingLock<CacheInner>>::new();
+        single_cache.store_parsed_index(one_chunk_index().unwrap());
+        single_cache.put_decompressed(single_cache.begin_pass(), &[0], vec![7; 80]);
+        single_cache.reset_stats();
+        single_cache.inner.reset_lock_count();
+
+        let start = single_cache.begin_whole_read(80, true, true);
+        assert_eq!(single_cache.inner.lock_count(), 1);
+        let WholeReadStart::Hit { chunks, .. } = start else {
+            panic!("expected warm single-chunk hit");
+        };
+        assert!(matches!(chunks, CachedChunks::Single(_)));
+        assert_eq!(chunks.as_slice().len(), 1);
+        assert_eq!(chunks.as_slice()[0].as_slice(), &[7; 80]);
+        assert_eq!(single_cache.stats().hits(), 1);
+        assert_eq!(single_cache.stats().misses(), 0);
+
+        let multi_cache = ChunkCache::<CountingLock<CacheInner>>::new();
+        multi_cache.store_parsed_index(two_chunk_index().unwrap());
+        let pass = multi_cache.begin_pass();
+        multi_cache.put_decompressed(pass, &[0], vec![1; 80]);
+        multi_cache.put_decompressed_slice(pass, &[10], &[2; 80]);
+        multi_cache.reset_stats();
+        multi_cache.inner.reset_lock_count();
+
+        let start = multi_cache.begin_whole_read(80, true, true);
+        assert_eq!(multi_cache.inner.lock_count(), 1);
+        let WholeReadStart::Hit { chunks, .. } = start else {
+            panic!("expected warm multi-chunk hit");
+        };
+        assert!(matches!(chunks, CachedChunks::Many(_)));
+        assert_eq!(chunks.as_slice().len(), 2);
+        assert_eq!(chunks.as_slice()[0].as_slice(), &[1; 80]);
+        assert_eq!(chunks.as_slice()[1].as_slice(), &[2; 80]);
+        assert_eq!(multi_cache.stats().hits(), 2);
+        assert_eq!(multi_cache.stats().misses(), 0);
+    }
+
+    #[test]
+    fn partial_batch_lookup_leaves_stats_and_lru_order_unchanged() {
+        let cache = ChunkCache::<CountingLock<CacheInner>>::with_capacity(1024, 2);
+        cache.store_parsed_index(two_chunk_index().unwrap());
+        cache.put_decompressed(CachePass::LRU, &[10], vec![10; 80]);
+        cache.put_decompressed(CachePass::LRU, &[20], vec![20; 80]);
+        cache.reset_stats();
+        cache.inner.reset_lock_count();
+
+        let start = cache.begin_whole_read(80, true, true);
+        assert_eq!(cache.inner.lock_count(), 1);
+        let WholeReadStart::WarmIndex {
+            cached_coords: Some(coords),
+            ..
+        } = start
+        else {
+            panic!("expected WarmIndex with cached_coords on partial hit");
+        };
+        assert_eq!(coords.len(), 2);
+        assert_eq!(cache.stats().hits(), 0);
+        assert_eq!(cache.stats().misses(), 0);
+
+        cache.inner.reset_lock_count();
+        let wanted: [&[u64]; 2] = [&[0], &[10]];
+        let lookup = cache.take_all_or_cached_coords(CachePass::LRU, 80, || wanted.into_iter());
+        assert_eq!(cache.inner.lock_count(), 1);
+        let BatchLookup::Miss {
+            cached_coords: Some(coords),
+        } = lookup
+        else {
+            panic!("expected BatchLookup::Miss with cached_coords");
+        };
+        assert_eq!(coords.len(), 2);
+        assert_eq!(cache.stats().hits(), 0);
+        assert_eq!(cache.stats().misses(), 0);
+
+        cache.put_decompressed(CachePass::LRU, &[0], vec![0; 80]);
+        assert!(get_decompressed(&cache, &[10]).is_none());
+        assert!(get_decompressed(&cache, &[20]).is_some());
+        assert!(get_decompressed(&cache, &[0]).is_some());
+    }
+
+    #[test]
+    fn begin_whole_read_skips_batch_hit_when_can_batch_is_false() {
+        let cache = ChunkCache::<CountingLock<CacheInner>>::new();
+        cache.store_parsed_index(one_chunk_index().unwrap());
+        cache.put_decompressed(cache.begin_pass(), &[0], vec![5; 80]);
+        cache.reset_stats();
+        cache.inner.reset_lock_count();
+
+        let start = cache.begin_whole_read(80, false, false);
+        assert_eq!(cache.inner.lock_count(), 1);
+        assert!(matches!(
+            start,
+            WholeReadStart::WarmIndex {
+                cached_coords: None,
+                ..
+            }
+        ));
+        assert_eq!(cache.stats().hits(), 0);
+        assert_eq!(cache.stats().misses(), 0);
     }
 
     #[cfg(feature = "std")]
