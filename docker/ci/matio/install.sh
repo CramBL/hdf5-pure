@@ -2,10 +2,16 @@
 set -euo pipefail
 cd /tmp/matio-build
 source matio.env
+: "${RUST_VERSION:?missing Rust toolchain version}"
 apt-get update
 xargs apt-get install --assume-yes --no-install-recommends < packages.txt
 rm -rf /var/lib/apt/lists/*
-rustup toolchain install --profile minimal
+curl -fsSL "https://static.rust-lang.org/rustup/archive/$RUSTUP_VERSION/x86_64-unknown-linux-gnu/rustup-init" -o rustup-init
+printf '%s  rustup-init\n' "$RUSTUP_SHA256" | sha256sum --check
+chmod +x rustup-init
+./rustup-init --yes --no-modify-path --profile minimal --default-toolchain none
+rustup toolchain install --no-self-update --profile minimal "$RUST_VERSION"
+rustup default "$RUST_VERSION"
 rustup component list --installed > /opt/rust-components.txt
 mkdir -p /opt/ci-tools/bin
 curl -fsSL "https://github.com/mamba-org/micromamba-releases/releases/download/$MICROMAMBA_VERSION/micromamba-linux-64" -o micromamba
@@ -42,7 +48,7 @@ for tool in just nextest; do
 done
 rustc --version --verbose
 cargo --version
-/opt/ci-tools/bin/just --version
-/opt/ci-tools/bin/cargo-nextest --version
+just --version
+cargo-nextest --version
 bash install-mold.sh /opt/mold
 dpkg-query --show > /opt/system-packages.txt

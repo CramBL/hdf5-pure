@@ -18,7 +18,8 @@ context=$(mktemp -d)
 trap 'rm -rf "$context"' EXIT
 cp --parents "${inputs[@]}" "$context"
 docker build --platform linux/amd64 --file "$context/docker/ci/matio/Dockerfile" \
-    --build-arg "RUST_VERSION=$channel" --build-arg "SOURCE_REVISION=$(git rev-parse HEAD)" \
+    --build-arg "BASE_IMAGE=$MATIO_PARENT" --build-arg "RUST_VERSION=$channel" \
+    --build-arg "SOURCE_REVISION=$(git rev-parse HEAD)" \
     --tag "$image" "$context"
 size=$(docker image inspect --format '{{.Size}}' "$image")
 printf 'Matio image: %s\nImage size: %s bytes\nCompiler: %s\n' "$image" "$size" "$channel"
