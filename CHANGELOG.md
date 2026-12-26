@@ -585,6 +585,9 @@ This is the first release in a long time to focus on API ergonomics and durabili
 
 #### MATLAB (.mat)
 
+- Fixed `mat::from_file` and related deserialization silently dropping trailing elements or rows
+  when reading into fixed-size arrays, tuples, or tuple structs
+  ([#1689](https://github.com/CramBL/hdf5-pure/pull/1689)).
 - Fixed `mat::from_file` and related deserialization returning a wrong integer, such as 44 for
   300 read as `u8`. Such a read returns an error
   ([#1676](https://github.com/CramBL/hdf5-pure/pull/1676)).
