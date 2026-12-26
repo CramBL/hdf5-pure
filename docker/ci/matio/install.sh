@@ -12,6 +12,13 @@ curl -fsSL "https://github.com/mamba-org/micromamba-releases/releases/download/$
 printf '%s  micromamba\n' "$MICROMAMBA_SHA256" | sha256sum --check
 chmod +x micromamba
 export MAMBA_ROOT_PREFIX=/tmp/matio-packages
+# `docker/ci/matio/linux-64.lock` pins `libmatio` against HDF5 1.14 (1.14.6) instead of HDF5 2.x,
+# which an unconstrained conda-forge solve selects. Regenerate it from the repository root with:
+#   micromamba create --dry-run --json --no-rc --no-env --override-channels \
+#       --channel conda-forge --platform linux-64 --prefix /tmp/matio-lock \
+#       libmatio 'hdf5=1.14.*' \
+#       | jq -r '"@EXPLICIT", (.actions.LINK | sort_by(.name) | .[] | "\(.url)#\(.sha256)")' \
+#       > docker/ci/matio/linux-64.lock
 ./micromamba create --yes --prefix /opt/matio --file /opt/matio-linux-64.lock
 mkdir -p /opt/matio-licenses
 while IFS= read -r -d '' licenses; do
