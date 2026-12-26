@@ -9,6 +9,7 @@ use hdf5_pure_core::FormatError;
 use hdf5_pure_core::RelativeAddress;
 
 use super::admission::OrderedReturns;
+use super::admission::Release;
 use super::admission::TrackedSpace;
 use super::allocation::AllocationClass;
 use super::extent::Extent;
@@ -90,6 +91,7 @@ impl PagedSections {
 pub struct PagedAllocationSnapshot {
     meta: FreeList,
     raw: FreeList,
+    needs_full_promotion: bool,
 }
 
 /// Stores the complete PAGE state for an append rollback after truncation.
@@ -103,27 +105,21 @@ pub struct PagedAppendSnapshot {
 /// Tracks reusable-space state for a paged editing session.
 #[derive(Clone, Debug)]
 pub(crate) struct PagedEdit {
-    page_size: FileSpacePageSize,
-    meta: FreeList,
-    raw: FreeList,
-    unclassified: FreeList,
-    dead: FreeList,
+    post: PagedPostFree,
     last: Option<PageType>,
     meta_pad: Vec<Extent>,
     raw_pad: Vec<Extent>,
+    needs_full_promotion: bool,
 }
 
 impl PagedEdit {
     pub(crate) fn new(page_size: FileSpacePageSize) -> Self {
         Self {
-            page_size,
-            meta: FreeList::new(),
-            raw: FreeList::new(),
-            unclassified: FreeList::new(),
-            dead: FreeList::new(),
+            post: PagedPostFree::new(page_size),
             last: None,
             meta_pad: Vec::new(),
             raw_pad: Vec::new(),
+            needs_full_promotion: false,
         }
     }
 
@@ -172,26 +168,29 @@ impl PagedEdit {
             previous = Some(extent);
         }
         let mut paged = Self {
-            meta: FreeList::from_sorted(metadata)?,
-            raw: FreeList::from_sorted(raw)?,
-            unclassified: FreeList::from_sorted(unclassified)?,
-            ..Self::new(page_size)
+            post: PagedPostFree {
+                page_size,
+                meta: FreeList::from_sorted(metadata)?,
+                raw: FreeList::from_sorted(raw)?,
+                dead: FreeList::new(),
+                unclassified: FreeList::from_sorted(unclassified)?,
+            },
+            last: None,
+            meta_pad: Vec::new(),
+            raw_pad: Vec::new(),
+            needs_full_promotion: true,
         };
         paged.finish_seed();
         Ok(paged)
     }
 
     pub(crate) fn page_size(&self) -> FileSpacePageSize {
-        self.page_size
+        self.post.page_size
     }
 
     /// Returns a read-only snapshot of PAGE sections.
     pub(crate) fn sections(&self) -> PagedSections {
-        PagedSections {
-            metadata: self.meta.extents().to_vec(),
-            raw: self.raw.extents().to_vec(),
-            unclassified: self.unclassified.extents().to_vec(),
-        }
+        self.post.sections()
     }
 
     /// Returns the type of the current tail page when this session established it.
@@ -210,14 +209,18 @@ impl PagedEdit {
     /// Returns the first tracked free region or pending page-tail padding that overlaps `extent`.
     pub(crate) fn overlapping_tracked(&self, extent: Extent) -> Option<Extent> {
         let Self {
-            page_size: _,
-            meta,
-            raw,
-            unclassified,
-            dead,
+            post:
+                PagedPostFree {
+                    page_size: _,
+                    meta,
+                    raw,
+                    dead,
+                    unclassified,
+                },
             last: _,
             meta_pad,
             raw_pad,
+            needs_full_promotion: _,
         } = self;
         meta.overlapping(extent)
             .or_else(|| raw.overlapping(extent))
@@ -233,7 +236,7 @@ impl PagedEdit {
         eoa: RelativeAddress,
         ty: PageType,
     ) -> Result<PageTransition, FormatError> {
-        let page_size = self.page_size.get();
+        let page_size = self.post.page_size.get();
         if eoa.get().is_multiple_of(page_size) || self.last == Some(ty) {
             return Ok(PageTransition::Unchanged);
         }
@@ -262,7 +265,7 @@ impl PagedEdit {
         &self,
         eoa: RelativeAddress,
     ) -> Result<Option<PageTransition>, FormatError> {
-        let page_size = self.page_size.get();
+        let page_size = self.post.page_size.get();
         if eoa.get().is_multiple_of(page_size) {
             return Ok(None);
         }
@@ -301,7 +304,7 @@ impl PagedEdit {
     /// [`allocate`](Self::allocate). Partial edges and sections from other manager kinds remain
     /// unclassified.
     pub(crate) fn seed_persisted(&mut self, kind: Option<ManagerKind>, extent: Extent) {
-        for (part, ty) in Self::persisted_parts(self.page_size, kind, extent)
+        for (part, ty) in Self::persisted_parts(self.post.page_size, kind, extent)
             .into_iter()
             .flatten()
         {
@@ -341,18 +344,15 @@ impl PagedEdit {
     pub(crate) fn seed(&mut self, extent: Extent, ty: Option<PageType>) {
         match ty {
             Some(ty) => self.track(extent, ty.into()),
-            None => self.unclassified.free(extent),
+            None => self.post.unclassified.free(extent),
         }
+        self.needs_full_promotion = true;
     }
 
     /// Promotes every page that the seeded lists show to be wholly empty.
     pub(crate) fn finish_seed(&mut self) {
-        Self::promote_whole_free_pages(
-            &mut self.meta,
-            &mut self.raw,
-            &mut self.dead,
-            self.page_size,
-        );
+        self.post.promote_all_whole_free_pages();
+        self.needs_full_promotion = false;
     }
 
     /// Borrows both reusable page-type lists for indexed reservations.
@@ -361,24 +361,25 @@ impl PagedEdit {
         reused_allocations: &'a mut u64,
     ) -> ReservationBatch<'a> {
         ReservationBatch::paged(
-            &mut self.meta,
-            &mut self.raw,
-            self.page_size,
+            &mut self.post.meta,
+            &mut self.post.raw,
+            self.post.page_size,
             reused_allocations,
         )
     }
 
     /// Allocates `len` bytes that may be used for `ty`.
     pub(crate) fn allocate(&mut self, len: ByteLength, ty: PageType) -> Option<Extent> {
+        let page_size = self.post.page_size;
         let (own, other) = match ty {
-            PageType::Meta => (&mut self.meta, &mut self.raw),
-            PageType::Raw => (&mut self.raw, &mut self.meta),
+            PageType::Meta => (&mut self.post.meta, &mut self.post.raw),
+            PageType::Raw => (&mut self.post.raw, &mut self.post.meta),
         };
         if let Some(extent) = own.alloc(len) {
             return Some(extent);
         }
-        let span = ByteLength::new(len.get().checked_next_multiple_of(self.page_size.get())?);
-        let claimed = other.alloc_whole_units(span, ByteLength::new(self.page_size.get()))?;
+        let span = ByteLength::new(len.get().checked_next_multiple_of(page_size.get())?);
+        let claimed = other.alloc_whole_units(span, ByteLength::new(page_size.get()))?;
         let Some(allocation) = Extent::new(claimed.start(), len) else {
             other.free(claimed);
             return None;
@@ -394,19 +395,20 @@ impl PagedEdit {
     /// The caller passes a block request. Tries the matching page type before claiming whole
     /// pages from the other type, retaining unused bytes under their resulting page type.
     pub(crate) fn allocate_block(&mut self, request: ReservationRequest) -> Option<Extent> {
+        let page_size = self.post.page_size;
         let (own, other) = match request.page_type() {
-            PageType::Meta => (&mut self.meta, &mut self.raw),
-            PageType::Raw => (&mut self.raw, &mut self.meta),
+            PageType::Meta => (&mut self.post.meta, &mut self.post.raw),
+            PageType::Raw => (&mut self.post.raw, &mut self.post.meta),
         };
         if let Some(phase) = request.sector_phase() {
-            if !phase.fits_in_some_page(self.page_size, request.size().get()) {
+            if !phase.fits_in_some_page(page_size, request.size().get()) {
                 return self.allocate_block(request.without_sector_constraint());
             }
-            if let Some(extent) = own.alloc_block(request, self.page_size) {
+            if let Some(extent) = own.alloc_block(request, page_size) {
                 return Some(extent);
             }
             let (claimed, allocation) =
-                other.alloc_whole_unit_for_sector(self.page_size, request.size(), phase)?;
+                other.alloc_whole_unit_for_sector(page_size, request.size(), phase)?;
             if let Some(head) = Extent::between(claimed.start(), allocation.start()) {
                 own.free(head);
             }
@@ -415,21 +417,21 @@ impl PagedEdit {
             }
             return Some(allocation);
         }
-        if let Some(extent) = own.alloc_block(request, self.page_size) {
+        if let Some(extent) = own.alloc_block(request, page_size) {
             return Some(extent);
         }
         let span = request
             .size()
             .get()
-            .checked_next_multiple_of(self.page_size.get())
+            .checked_next_multiple_of(page_size.get())
             .map(ByteLength::new)?;
-        let claimed = other.alloc_whole_units(span, ByteLength::new(self.page_size.get()))?;
+        let claimed = other.alloc_whole_units(span, ByteLength::new(page_size.get()))?;
         #[expect(
             clippy::expect_used,
             reason = "whole-page claims start at a page boundary and contain the complete request"
         )]
         let allocation = request
-            .place_after(claimed.start(), Some(self.page_size))
+            .place_after(claimed.start(), Some(page_size))
             .expect("the block fits in the claimed pages")
             .extent();
         if let Some(remainder) = Extent::between(allocation.end(), claimed.end()) {
@@ -439,74 +441,78 @@ impl PagedEdit {
     }
 
     pub(crate) fn peek_request(&self, request: ReservationRequest) -> Option<Extent> {
+        let page_size = self.post.page_size;
         let (own, other) = match request.page_type() {
-            PageType::Meta => (&self.meta, &self.raw),
-            PageType::Raw => (&self.raw, &self.meta),
+            PageType::Meta => (&self.post.meta, &self.post.raw),
+            PageType::Raw => (&self.post.raw, &self.post.meta),
         };
         if !request.is_block() {
             let len = request.size().length();
             if let Some(extent) = own.find_alloc(len) {
                 return Some(extent);
             }
-            let span = ByteLength::new(len.get().checked_next_multiple_of(self.page_size.get())?);
-            let claimed = other.find_whole_units(span, ByteLength::new(self.page_size.get()))?;
+            let span = ByteLength::new(len.get().checked_next_multiple_of(page_size.get())?);
+            let claimed = other.find_whole_units(span, ByteLength::new(page_size.get()))?;
             return Extent::new(claimed.start(), len);
         }
         if let Some(phase) = request.sector_phase() {
-            if !phase.fits_in_some_page(self.page_size, request.size().get()) {
+            if !phase.fits_in_some_page(page_size, request.size().get()) {
                 return self.peek_request(request.without_sector_constraint());
             }
-            if let Some(extent) = own.find_block(request, self.page_size) {
+            if let Some(extent) = own.find_block(request, page_size) {
                 return Some(extent);
             }
             return other
-                .find_whole_unit_for_sector(self.page_size, request.size(), phase)
+                .find_whole_unit_for_sector(page_size, request.size(), phase)
                 .map(|(_, allocation)| allocation);
         }
-        if let Some(extent) = own.find_block(request, self.page_size) {
+        if let Some(extent) = own.find_block(request, page_size) {
             return Some(extent);
         }
         let span = request
             .size()
             .get()
-            .checked_next_multiple_of(self.page_size.get())
+            .checked_next_multiple_of(page_size.get())
             .map(ByteLength::new)?;
-        let claimed = other.find_whole_units(span, ByteLength::new(self.page_size.get()))?;
-        let placement = request
-            .place_after(claimed.start(), Some(self.page_size))
-            .ok()?;
+        let claimed = other.find_whole_units(span, ByteLength::new(page_size.get()))?;
+        let placement = request.place_after(claimed.start(), Some(page_size)).ok()?;
         Some(placement.extent())
     }
 
     /// Returns the longest run that [`Self::allocate`] can serve for `ty`.
     pub(crate) fn largest(&self, ty: PageType) -> ByteLength {
         let (own, other) = match ty {
-            PageType::Meta => (&self.meta, &self.raw),
-            PageType::Raw => (&self.raw, &self.meta),
+            PageType::Meta => (&self.post.meta, &self.post.raw),
+            PageType::Raw => (&self.post.raw, &self.post.meta),
         };
         own.largest()
-            .max(other.largest_whole_units(ByteLength::new(self.page_size.get())))
+            .max(other.largest_whole_units(ByteLength::new(self.post.page_size.get())))
     }
 
     /// Returns an allocation to the free space of `ty`.
     pub(crate) fn return_allocation(&mut self, extent: Extent, ty: PageType) {
-        self.track(extent, ty.into());
+        self.post.track(extent, ty.into());
+        if !self.needs_full_promotion && self.post.extent_has_promotable_page(extent) {
+            self.needs_full_promotion = true;
+        }
     }
 
     /// Borrows classified and unclassified admitted extents and their cached byte totals.
     pub(crate) fn admitted_snapshot(&self) -> AdmittedFreeSnapshot<'_> {
-        AdmittedFreeSnapshot::paged(self.page_size, &self.meta, &self.raw, &self.unclassified)
+        self.post.admitted_snapshot()
     }
 
     /// Borrows exact dead, unclassified, and pending padding extents without global sorting.
     pub(crate) fn retained_extents(&self) -> impl Iterator<Item = RetainedExtent> + '_ {
-        self.dead
+        self.post
+            .dead
             .extents()
             .iter()
             .copied()
             .map(|extent| RetainedExtent::new(extent, RetainedKind::Dead))
             .chain(
-                self.unclassified
+                self.post
+                    .unclassified
                     .extents()
                     .iter()
                     .copied()
@@ -526,21 +532,31 @@ impl PagedEdit {
 
     /// Returns the start of the free run that reaches `eoa` across all PAGE lists.
     pub(crate) fn trailing_run_start(&self, eoa: RelativeAddress) -> RelativeAddress {
-        list::trailing_run_start([&self.meta, &self.raw, &self.dead, &self.unclassified], eoa)
+        list::trailing_run_start(
+            [
+                &self.post.meta,
+                &self.post.raw,
+                &self.post.dead,
+                &self.post.unclassified,
+            ],
+            eoa,
+        )
     }
 
     /// Returns the allocation state that a failed commit may restore.
     pub(crate) fn allocation_snapshot(&self) -> PagedAllocationSnapshot {
         PagedAllocationSnapshot {
-            meta: self.meta.clone(),
-            raw: self.raw.clone(),
+            meta: self.post.meta.clone(),
+            raw: self.post.raw.clone(),
+            needs_full_promotion: self.needs_full_promotion,
         }
     }
 
     /// Restores reusable allocations after a commit fails before publication.
     pub(crate) fn restore_allocation(&mut self, snapshot: PagedAllocationSnapshot) {
-        self.meta = snapshot.meta;
-        self.raw = snapshot.raw;
+        self.post.meta = snapshot.meta;
+        self.post.raw = snapshot.raw;
+        self.needs_full_promotion |= snapshot.needs_full_promotion;
     }
 
     /// Copies all PAGE state, including the tail page type and pending padding.
@@ -568,17 +584,18 @@ impl PagedEdit {
         &self,
         extents: impl IntoIterator<Item = Extent>,
     ) -> Result<usize, FormatError> {
-        self.meta
+        self.post
+            .meta
             .extents()
             .iter()
-            .chain(self.raw.extents())
-            .chain(self.dead.extents())
+            .chain(self.post.raw.extents())
+            .chain(self.post.dead.extents())
             .chain(&self.meta_pad)
             .chain(&self.raw_pad)
             .copied()
             .chain(extents)
-            .map(|extent| PageParts::new(extent, self.page_size).count())
-            .chain(self.unclassified.extents().iter().map(|_| 1))
+            .map(|extent| PageParts::new(extent, self.post.page_size).count())
+            .chain(self.post.unclassified.extents().iter().map(|_| 1))
             .try_fold(0usize, |count, pieces| {
                 count
                     .checked_add(pieces)
@@ -608,15 +625,15 @@ impl PagedEdit {
         appended: bool,
     ) -> Result<Option<PagedTail>, FormatError> {
         eoa.get()
-            .checked_next_multiple_of(self.page_size.get())
+            .checked_next_multiple_of(self.post.page_size.get())
             .ok_or(FormatError::OffsetOverflow {
                 offset: eoa.get(),
-                length: self.page_size.get(),
+                length: self.post.page_size.get(),
             })?;
         capacity
             .get()
             .checked_mul(TRAILING_RESERVE_TAILS * 2)
-            .and_then(|reserve| reserve.checked_next_multiple_of(self.page_size.get()))
+            .and_then(|reserve| reserve.checked_next_multiple_of(self.post.page_size.get()))
             .ok_or(FormatError::OffsetOverflow {
                 offset: capacity.get(),
                 length: TRAILING_RESERVE_TAILS * 2,
@@ -659,16 +676,16 @@ impl PagedEdit {
         request: ReservationRequest,
     ) -> Result<Option<PagedTail>, FormatError> {
         eoa.get()
-            .checked_next_multiple_of(self.page_size.get())
+            .checked_next_multiple_of(self.post.page_size.get())
             .ok_or(FormatError::OffsetOverflow {
                 offset: eoa.get(),
-                length: self.page_size.get(),
+                length: self.post.page_size.get(),
             })?;
         let capacity = request.size().length();
         capacity
             .get()
             .checked_mul(TRAILING_RESERVE_TAILS * 2)
-            .and_then(|reserve| reserve.checked_next_multiple_of(self.page_size.get()))
+            .and_then(|reserve| reserve.checked_next_multiple_of(self.post.page_size.get()))
             .ok_or(FormatError::OffsetOverflow {
                 offset: capacity.get(),
                 length: TRAILING_RESERVE_TAILS * 2,
@@ -682,7 +699,7 @@ impl PagedEdit {
         let Some(allocation) = allocation else {
             return Ok(None);
         };
-        let (mut post, released_eoa) = available.post_free(
+        let (mut post, released_eoa) = available.into_post_free(
             threshold,
             eoa,
             freed.iter().copied(),
@@ -716,10 +733,10 @@ impl PagedEdit {
         old_blocks: &[Extent],
     ) -> Result<PagedAppend, FormatError> {
         eoa.get()
-            .checked_next_multiple_of(self.page_size.get())
+            .checked_next_multiple_of(self.post.page_size.get())
             .ok_or(FormatError::OffsetOverflow {
                 offset: eoa.get(),
-                length: self.page_size.get(),
+                length: self.post.page_size.get(),
             })?;
         let (mut post, released_eoa) = self.post_free(
             threshold,
@@ -733,11 +750,46 @@ impl PagedEdit {
         Ok(PagedAppend { eoa, post })
     }
 
+    pub(crate) fn record_freed(
+        &mut self,
+        threshold: ByteLength,
+        eoa: RelativeAddress,
+        extent: Extent,
+        class: FreeClass,
+    ) {
+        self.apply_post_free(threshold, eoa, [(extent, class)], []);
+    }
+
+    pub(crate) fn record_freed_batch(
+        &mut self,
+        threshold: ByteLength,
+        eoa: RelativeAddress,
+        extents: impl IntoIterator<Item = (Extent, FreeClass)>,
+    ) {
+        let released_eoa = self.apply_post_free(threshold, eoa, extents, []);
+        if let Some(restored) = Extent::between(released_eoa, eoa)
+            .and_then(|extent| extent.aligned_interior(ByteLength::new(self.post.page_size.get())))
+        {
+            self.post.track(restored, PageType::Raw.into());
+        }
+    }
+
+    pub(crate) fn into_post_free(
+        mut self,
+        threshold: ByteLength,
+        eoa: RelativeAddress,
+        freed: impl IntoIterator<Item = (Extent, FreeClass)>,
+        old_blocks: impl IntoIterator<Item = Extent>,
+    ) -> (PagedPostFree, RelativeAddress) {
+        let released_eoa = self.apply_post_free(threshold, eoa, freed, old_blocks);
+        (self.post, released_eoa)
+    }
+
     /// Builds the PAGE free-space state that a commit would publish.
     ///
     /// # Panics
     ///
-    /// Panics on invalid caller geometry as described by [`Self::with_padding`] and
+    /// Panics on invalid caller geometry as described by [`Self::drain_padding`] and
     /// [`PagedPostFree::release_batch`].
     pub(crate) fn post_free(
         &self,
@@ -746,34 +798,8 @@ impl PagedEdit {
         freed: impl IntoIterator<Item = (Extent, FreeClass)>,
         old_blocks: impl IntoIterator<Item = Extent>,
     ) -> (PagedPostFree, RelativeAddress) {
-        let Self {
-            page_size,
-            meta,
-            raw,
-            unclassified,
-            dead,
-            last: _,
-            meta_pad,
-            raw_pad,
-        } = self;
-        let mut post = PagedPostFree {
-            page_size: *page_size,
-            meta: Self::with_padding(meta, meta_pad),
-            raw: Self::with_padding(raw, raw_pad),
-            dead: dead.clone(),
-            unclassified: unclassified.clone(),
-        };
-        let old_blocks = old_blocks
-            .into_iter()
-            .map(|extent| (extent, FreeClass::Page(PageType::Meta)));
-        let eoa = post.release_all(threshold, eoa, freed.into_iter().chain(old_blocks));
-        Self::promote_whole_free_pages(
-            &mut post.meta,
-            &mut post.raw,
-            &mut post.dead,
-            post.page_size,
-        );
-        (post, eoa)
+        self.clone()
+            .into_post_free(threshold, eoa, freed, old_blocks)
     }
 
     /// Adopts a published post-free state and records an appended metadata tail.
@@ -783,51 +809,118 @@ impl PagedEdit {
         appended_metadata: bool,
         appended_tail: Option<Extent>,
     ) {
-        self.meta = post.meta;
-        self.raw = post.raw;
-        self.dead = post.dead;
-        self.unclassified = post.unclassified;
+        self.post = post;
         self.meta_pad.clear();
         self.raw_pad.clear();
         if appended_metadata {
             self.last = Some(PageType::Meta);
         }
+        self.needs_full_promotion = false;
         if let Some(tail) = appended_tail {
-            self.meta.free(tail);
+            self.post.meta.free(tail);
+            if self.post.extent_has_promotable_page(tail) {
+                self.needs_full_promotion = true;
+            }
         }
     }
 
-    /// Combines already admitted allocation tails with a canonical list in a private copy.
-    ///
-    /// Orders multiple padding extents once and merges them in bulk. Empty or scalar padding
-    /// uses the direct cloning and insertion paths. Ordinary return thresholds do not apply.
-    ///
-    /// # Panics
-    ///
-    /// Panics if multiple padding extents overlap each other or `list`. A scalar tail overlapping
-    /// `list` can panic in debug builds.
+    fn apply_post_free(
+        &mut self,
+        threshold: ByteLength,
+        eoa: RelativeAddress,
+        freed: impl IntoIterator<Item = (Extent, FreeClass)>,
+        old_blocks: impl IntoIterator<Item = Extent>,
+    ) -> RelativeAddress {
+        let collect_candidates = !self.needs_full_promotion;
+        let mut candidates = Vec::new();
+        Self::drain_padding(
+            &mut self.post.meta,
+            &mut self.meta_pad,
+            &mut candidates,
+            collect_candidates,
+        );
+        Self::drain_padding(
+            &mut self.post.raw,
+            &mut self.raw_pad,
+            &mut candidates,
+            collect_candidates,
+        );
+        let old_blocks = old_blocks
+            .into_iter()
+            .map(|extent| (extent, FreeClass::Page(PageType::Meta)));
+        let (released_eoa, single_candidate) = self.post.release_all_with_candidates(
+            threshold,
+            eoa,
+            freed.into_iter().chain(old_blocks),
+            collect_candidates.then_some(&mut candidates),
+        );
+        if self.needs_full_promotion {
+            self.post.promote_all_whole_free_pages();
+            self.needs_full_promotion = false;
+        } else if candidates.is_empty() {
+            if let Some(candidate) = single_candidate {
+                self.post.promote_whole_free_pages_for(&[candidate]);
+            }
+        } else {
+            if let Some(candidate) = single_candidate {
+                candidates.push(candidate);
+            }
+            self.post.promote_whole_free_pages_for(&candidates);
+        }
+        released_eoa
+    }
+
+    /// Drains `padding` into `list` and appends moved extents to `candidates` when
+    /// `collect_candidates` is `true`, panicking if multiple entries overlap each other or `list`.
     #[expect(
         clippy::expect_used,
         reason = "padding is made of distinct allocation remainders, which no tracked extent overlaps"
     )]
-    fn with_padding(list: &FreeList, padding: &[Extent]) -> FreeList {
-        if padding.len() <= 1 {
-            let mut list = list.clone();
-            if let Some(&extent) = padding.first() {
-                list.free(extent);
-            }
-            return list;
+    fn drain_padding(
+        list: &mut FreeList,
+        padding: &mut Vec<Extent>,
+        candidates: &mut Vec<Extent>,
+        collect_candidates: bool,
+    ) {
+        if padding.is_empty() {
+            return;
         }
-        let padding = OrderedReturns::new(padding.iter().map(|&extent| (extent, ())).collect())
-            .expect("allocation padding is disjoint");
-        let padding = FreeList::from_sorted(padding.into_iter().map(|(extent, ())| extent))
-            .expect("ordered padding is sorted and disjoint");
-        FreeList::from_lists([list, &padding])
-            .expect("allocation padding is disjoint from tracked free space")
+        if padding.len() == 1 {
+            let extent = padding.pop().expect("nonempty padding");
+            list.free(extent);
+            if collect_candidates {
+                candidates.push(extent);
+            }
+            return;
+        }
+        let drained: Vec<_> = padding.drain(..).map(|extent| (extent, ())).collect();
+        let ordered = OrderedReturns::new(drained).expect("allocation padding is disjoint");
+        if ordered.len() <= SMALL_DELTA_LIMIT {
+            for (extent, ()) in ordered {
+                assert!(
+                    !list.overlaps(extent),
+                    "allocation padding is disjoint from tracked free space"
+                );
+                list.free(extent);
+                if collect_candidates {
+                    candidates.push(extent);
+                }
+            }
+            return;
+        }
+        let extents: Vec<_> = ordered.into_iter().map(|(extent, ())| extent).collect();
+        if collect_candidates {
+            candidates.extend_from_slice(&extents);
+        }
+        let padding_list =
+            FreeList::from_sorted(extents).expect("ordered padding is sorted and disjoint");
+        *list = FreeList::from_lists([&*list, &padding_list])
+            .expect("allocation padding is disjoint from tracked free space");
     }
 
     fn track(&mut self, extent: Extent, class: FreeClass) {
-        Self::route_free(&mut self.meta, &mut self.raw, &mut self.dead, extent, class);
+        self.post.track(extent, class);
+        self.needs_full_promotion = true;
     }
 
     fn route_free(
@@ -842,35 +935,6 @@ impl PagedEdit {
             FreeClass::Page(PageType::Meta) => meta.free(extent),
             FreeClass::Page(PageType::Raw) => raw.free(extent),
         }
-    }
-
-    /// Promotes complete aligned interiors of adjacent metadata, raw, and dead regions to raw space.
-    ///
-    /// Retains each partial edge's original class. Runs in linear time in the number of extents.
-    #[expect(
-        clippy::expect_used,
-        reason = "the PAGE classes track disjoint bytes, and the whole pages are subtracted before they are merged"
-    )]
-    fn promote_whole_free_pages(
-        meta: &mut FreeList,
-        raw: &mut FreeList,
-        dead: &mut FreeList,
-        page_size: FileSpacePageSize,
-    ) {
-        let runs = FreeList::from_lists([&*meta, &*raw, &*dead])
-            .expect("PAGE classes have disjoint free extents");
-        // Aligned interiors stay inside their sorted, disjoint containing runs.
-        let whole_pages = FreeList::from_sorted(
-            runs.extents()
-                .iter()
-                .filter_map(|extent| extent.aligned_interior(ByteLength::new(page_size.get()))),
-        )
-        .expect("whole-page interiors are sorted and disjoint");
-        meta.take_ranges(&whole_pages);
-        raw.take_ranges(&whole_pages);
-        dead.take_ranges(&whole_pages);
-        *raw = FreeList::from_lists([&*raw, &whole_pages])
-            .expect("retained raw fragments are disjoint from promoted pages");
     }
 }
 
@@ -911,7 +975,7 @@ impl PagedTail {
             FormatError::Internal(format!("invalid PAGE allocation padding: {err}"))
         })?;
         let PagedPostFree {
-            page_size,
+            page_size: _,
             meta,
             raw,
             dead,
@@ -941,7 +1005,7 @@ impl PagedTail {
         *meta = FreeList::from_lists([&*meta, &padding]).map_err(|err| {
             FormatError::Internal(format!("invalid PAGE allocation padding: {err}"))
         })?;
-        PagedEdit::promote_whole_free_pages(meta, raw, dead, *page_size);
+        self.post.promote_all_whole_free_pages();
         Ok(self)
     }
 
@@ -1041,7 +1105,7 @@ impl PagedAppend {
 }
 
 /// Holds the free-space state a paged commit is preparing to publish.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct PagedPostFree {
     page_size: FileSpacePageSize,
     meta: FreeList,
@@ -1051,6 +1115,16 @@ pub struct PagedPostFree {
 }
 
 impl PagedPostFree {
+    fn new(page_size: FileSpacePageSize) -> Self {
+        Self {
+            page_size,
+            meta: FreeList::new(),
+            raw: FreeList::new(),
+            dead: FreeList::new(),
+            unclassified: FreeList::new(),
+        }
+    }
+
     /// Borrows admitted extents and cached totals from the proposed post-publication state.
     pub fn admitted_snapshot(&self) -> AdmittedFreeSnapshot<'_> {
         AdmittedFreeSnapshot::paged(self.page_size, &self.meta, &self.raw, &self.unclassified)
@@ -1119,72 +1193,134 @@ impl PagedPostFree {
         published_eoa
     }
 
-    /// Admits original returns, reconsiders completed pages, and releases dropped EOF tails.
-    ///
-    /// Reconsiders completed pages individually when the threshold exceeds the page size.
-    /// Retains original dropped boundaries and classes for tail release.
-    ///
-    /// # Panics
-    ///
-    /// Panics on overlapping returns as described by [`Self::release_batch`].
+    #[cfg(test)]
     fn release_all(
         &mut self,
         threshold: ByteLength,
         eoa: RelativeAddress,
         extents: impl IntoIterator<Item = (Extent, FreeClass)>,
     ) -> RelativeAddress {
-        let extents: Vec<_> = extents.into_iter().collect();
-        let mut dropped = self.release_batch(threshold, extents.iter().copied());
-        if threshold > ByteLength::new(self.page_size.get()) {
-            let completed = self.pages_completed_by_merges(&extents, &dropped);
-            dropped.extend(self.release_pages(threshold, completed));
-        }
-        self.give_back(eoa, dropped)
+        self.release_all_with_candidates(threshold, eoa, extents, None)
+            .0
     }
 
-    /// Returns candidate pages wholly covered by metadata, raw, and dead regions.
-    ///
-    /// Candidates come from the boundary pages of admitted fragments shorter than one page.
+    fn release_all_with_candidates(
+        &mut self,
+        threshold: ByteLength,
+        eoa: RelativeAddress,
+        extents: impl IntoIterator<Item = (Extent, FreeClass)>,
+        mut candidates: Option<&mut Vec<Extent>>,
+    ) -> (RelativeAddress, Option<Extent>) {
+        let mut iter = extents.into_iter();
+        let Some(first) = iter.next() else {
+            return (self.align_eoa(eoa), None);
+        };
+        let Some(second) = iter.next() else {
+            if self.release(threshold, first.0, first.1) == Release::Drop {
+                return self.give_back_single(eoa, first.0, first.1);
+            }
+            let mut single_candidate = candidates.is_some().then_some(first.0);
+            let mut released_eoa = self.align_eoa(eoa);
+            if threshold > ByteLength::new(self.page_size.get())
+                && first.0.len() < ByteLength::new(self.page_size.get())
+            {
+                let completed = self.pages_completed_by_merges(&[first], &[]);
+                if !completed.is_empty() {
+                    let dropped = self.release_pages(threshold, completed);
+                    let (aligned, prefix) = self.give_back(eoa, dropped);
+                    released_eoa = aligned;
+                    if let Some(prefix) = prefix
+                        && let Some(candidates) = candidates.as_deref_mut()
+                    {
+                        if let Some(previous) = single_candidate.take() {
+                            candidates.push(previous);
+                        }
+                        candidates.push(prefix);
+                    }
+                }
+            }
+            return (released_eoa, single_candidate);
+        };
+        let mut batch = Vec::with_capacity(2);
+        batch.push(first);
+        batch.push(second);
+        batch.extend(iter);
+        let mut dropped = self.release_batch(threshold, batch.iter().copied());
+        if let Some(candidates) = candidates.as_deref_mut() {
+            if dropped.is_empty() {
+                candidates.extend(batch.iter().map(|&(extent, _)| extent));
+            } else {
+                for &(extent, _) in &batch {
+                    let was_dropped = dropped
+                        .binary_search_by_key(&extent.start(), |&(entry, _)| entry.start())
+                        .is_ok_and(|index| dropped[index].0 == extent);
+                    if !was_dropped {
+                        candidates.push(extent);
+                    }
+                }
+            }
+        }
+        if threshold > ByteLength::new(self.page_size.get()) {
+            let completed = self.pages_completed_by_merges(&batch, &dropped);
+            dropped.extend(self.release_pages(threshold, completed));
+        }
+        let (released_eoa, prefix) = self.give_back(eoa, dropped);
+        if let (Some(candidates), Some(prefix)) = (candidates, prefix) {
+            candidates.push(prefix);
+        }
+        (released_eoa, None)
+    }
+
     fn pages_completed_by_merges(
         &self,
         extents: &[(Extent, FreeClass)],
         dropped: &[(Extent, FreeClass)],
     ) -> BTreeSet<Extent> {
         let page_size = self.page_size.get();
-        let dropped: BTreeSet<_> = dropped.iter().map(|&(extent, _)| extent).collect();
-        let candidates: BTreeSet<_> = extents
-            .iter()
-            .map(|&(extent, _)| extent)
-            .filter(|extent| {
-                (ByteLength::new(1)..ByteLength::new(page_size)).contains(&extent.len())
-                    && !dropped.contains(extent)
-            })
-            .flat_map(|extent| [extent.start().get(), extent.end().get() - 1])
-            .map(|addr| RelativeAddress::new(addr / page_size * page_size))
-            .filter_map(|page| Extent::new(page, ByteLength::new(page_size)))
-            .collect();
-        #[expect(clippy::expect_used, reason = "the PAGE classes track disjoint bytes")]
-        let runs = FreeList::from_lists([&self.meta, &self.raw, &self.dead])
-            .expect("PAGE classes have disjoint free extents");
-        let mut runs = runs.extents().iter().peekable();
-        candidates
-            .into_iter()
-            .filter(|page| {
-                while runs.peek().is_some_and(|run| run.end() <= page.start()) {
-                    runs.next();
+        let dropped_sorted = dropped
+            .windows(2)
+            .all(|pair| pair[0].0.start() < pair[1].0.start());
+        let dropped_set = (!dropped_sorted && dropped.len() > SMALL_DELTA_LIMIT).then(|| {
+            dropped
+                .iter()
+                .map(|&(extent, _)| extent)
+                .collect::<BTreeSet<_>>()
+        });
+        let is_dropped = |extent: Extent| {
+            if dropped.is_empty() {
+                false
+            } else if dropped_sorted {
+                dropped
+                    .binary_search_by_key(&extent.start(), |&(entry, _)| entry.start())
+                    .is_ok_and(|index| dropped[index].0 == extent)
+            } else if let Some(set) = &dropped_set {
+                set.contains(&extent)
+            } else {
+                dropped.iter().any(|&(entry, _)| entry == extent)
+            }
+        };
+        let mut completed = BTreeSet::new();
+        for &(extent, _) in extents {
+            if extent.len() >= ByteLength::new(page_size) || is_dropped(extent) {
+                continue;
+            }
+            for page in self.boundary_pages(extent).into_iter().flatten() {
+                if !completed.contains(&page) && self.is_page_wholly_free(page) {
+                    completed.insert(page);
                 }
-                runs.peek()
-                    .is_some_and(|run| run.start() <= page.start() && run.end() >= page.end())
-            })
-            .collect()
+            }
+        }
+        completed
     }
 
-    /// Applies whole-page threshold admission to each completed page after batch subtraction.
     fn release_pages(
         &mut self,
         threshold: ByteLength,
         pages: BTreeSet<Extent>,
     ) -> Vec<(Extent, FreeClass)> {
+        if pages.is_empty() {
+            return Vec::new();
+        }
         let pages: Vec<_> = pages.into_iter().collect();
         #[expect(
             clippy::expect_used,
@@ -1207,7 +1343,7 @@ impl PagedPostFree {
         &mut self,
         eoa: RelativeAddress,
         mut dropped: Vec<(Extent, FreeClass)>,
-    ) -> RelativeAddress {
+    ) -> (RelativeAddress, Option<Extent>) {
         let page_size = self.page_size.get();
         dropped.retain(|&(extent, _)| extent.len() >= ByteLength::new(page_size));
         dropped.sort_unstable_by_key(|&(extent, _)| Reverse(extent.start()));
@@ -1225,12 +1361,183 @@ impl PagedPostFree {
             .checked_next_multiple_of(page_size)
             .map(RelativeAddress::new)
         else {
-            return eoa;
+            return (eoa, None);
         };
-        if let (Some(class), Some(prefix)) = (first_class, Extent::between(start, aligned)) {
+        let prefix = first_class.and_then(|class| {
+            let prefix = Extent::between(start, aligned)?;
             self.track(prefix, class);
+            Some(prefix)
+        });
+        (aligned, prefix)
+    }
+
+    fn give_back_single(
+        &mut self,
+        eoa: RelativeAddress,
+        extent: Extent,
+        class: FreeClass,
+    ) -> (RelativeAddress, Option<Extent>) {
+        let page_size = self.page_size.get();
+        let (start, first_class) =
+            if extent.len() >= ByteLength::new(page_size) && extent.end() == eoa {
+                (extent.start(), Some(class))
+            } else {
+                (eoa, None)
+            };
+        let Some(aligned) = start
+            .get()
+            .checked_next_multiple_of(page_size)
+            .map(RelativeAddress::new)
+        else {
+            return (eoa, None);
+        };
+        let prefix = first_class.and_then(|class| {
+            let prefix = Extent::between(start, aligned)?;
+            self.track(prefix, class);
+            Some(prefix)
+        });
+        (aligned, prefix)
+    }
+
+    fn align_eoa(&self, eoa: RelativeAddress) -> RelativeAddress {
+        eoa.get()
+            .checked_next_multiple_of(self.page_size.get())
+            .map_or(eoa, RelativeAddress::new)
+    }
+
+    fn promote_all_whole_free_pages(&mut self) -> bool {
+        if self.meta.is_empty() && self.dead.is_empty() {
+            return false;
         }
-        aligned
+        let raw_before = self.raw.total_bytes();
+        #[expect(
+            clippy::expect_used,
+            reason = "the PAGE classes track disjoint bytes, and the whole pages are subtracted before they are merged"
+        )]
+        {
+            let whole_pages = {
+                let runs = FreeList::from_lists([&self.meta, &self.raw, &self.dead])
+                    .expect("PAGE classes have disjoint free extents");
+                // Aligned interiors stay inside their sorted, disjoint containing runs.
+                FreeList::from_sorted(runs.extents().iter().filter_map(|extent| {
+                    extent.aligned_interior(ByteLength::new(self.page_size.get()))
+                }))
+                .expect("whole-page interiors are sorted and disjoint")
+            };
+            if !whole_pages.is_empty() {
+                self.meta.take_ranges(&whole_pages);
+                self.raw.take_ranges(&whole_pages);
+                self.dead.take_ranges(&whole_pages);
+                if whole_pages.extents().len() <= SMALL_DELTA_LIMIT {
+                    for &page in whole_pages.extents() {
+                        self.raw.free(page);
+                    }
+                } else {
+                    self.raw = FreeList::from_lists([&self.raw, &whole_pages])
+                        .expect("retained raw fragments are disjoint from promoted pages");
+                }
+            }
+        }
+        self.raw.total_bytes() != raw_before
+    }
+
+    fn promote_whole_free_pages_for(&mut self, candidates: &[Extent]) -> bool {
+        if candidates.is_empty() || (self.meta.is_empty() && self.dead.is_empty()) {
+            return false;
+        }
+        let mut spans = Vec::new();
+        for &candidate in candidates {
+            let parts = PageParts::new(candidate, self.page_size);
+            if let Some(interior) = parts.interior()
+                && (self.meta.overlaps(interior) || self.dead.overlaps(interior))
+            {
+                spans.push(interior);
+            }
+            for page in self.boundary_pages(candidate).into_iter().flatten() {
+                if self.is_page_promotable(page) {
+                    spans.push(page);
+                }
+            }
+        }
+        if spans.is_empty() {
+            return false;
+        }
+        spans.sort_unstable_by_key(|extent| extent.start());
+        let mut write = 0;
+        for read in 1..spans.len() {
+            if spans[write].end() >= spans[read].start() {
+                spans[write] = spans[write].enclosing(spans[read]);
+            } else {
+                write += 1;
+                spans[write] = spans[read];
+            }
+        }
+        spans.truncate(write + 1);
+        if spans.len() <= SMALL_DELTA_LIMIT {
+            for span in spans {
+                self.meta.take_range(span);
+                self.raw.take_range(span);
+                self.dead.take_range(span);
+                self.raw.free(span);
+            }
+        } else {
+            #[expect(
+                clippy::expect_used,
+                reason = "coalesced promoted page spans are sorted and disjoint"
+            )]
+            let whole_pages =
+                FreeList::from_sorted(spans).expect("promoted spans are sorted and disjoint");
+            self.meta.take_ranges(&whole_pages);
+            self.raw.take_ranges(&whole_pages);
+            self.dead.take_ranges(&whole_pages);
+            #[expect(
+                clippy::expect_used,
+                reason = "retained raw fragments are disjoint from promoted pages"
+            )]
+            {
+                self.raw = FreeList::from_lists([&self.raw, &whole_pages])
+                    .expect("retained raw fragments are disjoint from promoted pages");
+            }
+        }
+        true
+    }
+
+    fn extent_has_promotable_page(&self, extent: Extent) -> bool {
+        let parts = PageParts::new(extent, self.page_size);
+        if let Some(interior) = parts.interior()
+            && (self.meta.overlaps(interior) || self.dead.overlaps(interior))
+        {
+            return true;
+        }
+        self.boundary_pages(extent)
+            .into_iter()
+            .flatten()
+            .any(|page| self.is_page_promotable(page))
+    }
+
+    fn boundary_pages(&self, extent: Extent) -> [Option<Extent>; 2] {
+        let parts = PageParts::new(extent, self.page_size);
+        let page_size = self.page_size.get();
+        let page_of = |edge: Extent| {
+            let start = RelativeAddress::new(edge.start().get() / page_size * page_size);
+            Extent::new(start, ByteLength::new(page_size))
+        };
+        [
+            parts.leading().and_then(page_of),
+            parts.trailing().and_then(page_of),
+        ]
+    }
+
+    fn is_page_wholly_free(&self, page: Extent) -> bool {
+        let covered = self.meta.covered_len(page).get()
+            + self.raw.covered_len(page).get()
+            + self.dead.covered_len(page).get();
+        covered == self.page_size.get()
+    }
+
+    fn is_page_promotable(&self, page: Extent) -> bool {
+        let non_raw = self.meta.covered_len(page).get() + self.dead.covered_len(page).get();
+        non_raw > 0 && non_raw + self.raw.covered_len(page).get() == self.page_size.get()
     }
 }
 
@@ -1264,25 +1571,7 @@ impl TrackedSpace for PagedPostFree {
     }
 }
 
-#[cfg(test)]
-impl Clone for PagedPostFree {
-    fn clone(&self) -> Self {
-        let Self {
-            page_size,
-            meta,
-            raw,
-            dead,
-            unclassified,
-        } = self;
-        Self {
-            page_size: *page_size,
-            meta: meta.clone(),
-            raw: raw.clone(),
-            dead: dead.clone(),
-            unclassified: unclassified.clone(),
-        }
-    }
-}
+const SMALL_DELTA_LIMIT: usize = 16;
 
 #[cfg(test)]
 mod tests {
@@ -1293,7 +1582,6 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::admission::Release;
     use crate::persistence::ManagerSections;
 
     mod admission;
@@ -1442,8 +1730,8 @@ mod tests {
     #[test]
     fn reusable_bytes_check_the_page_list_sum() {
         let mut paged = PagedEdit::new(FileSpacePageSize::DEFAULT);
-        paged.meta.free(extent(0, u64::MAX));
-        paged.raw.free(extent(0, 1));
+        paged.post.meta.free(extent(0, u64::MAX));
+        paged.post.raw.free(extent(0, 1));
         assert_eq!(
             paged.admitted_snapshot().reusable_bytes(),
             Err(FormatError::OffsetOverflow {
@@ -1503,14 +1791,18 @@ mod tests {
         );
         paged.restore_append(snapshot);
         let PagedEdit {
-            page_size,
-            meta,
-            raw,
-            unclassified,
-            dead,
+            post:
+                PagedPostFree {
+                    page_size,
+                    meta,
+                    raw,
+                    dead,
+                    unclassified,
+                },
             last,
             meta_pad,
             raw_pad,
+            needs_full_promotion: _,
         } = paged;
         assert_eq!(page_size, FileSpacePageSize::DEFAULT);
         assert_eq!(meta.extents(), [extent(PAGE + 16, 100)]);
@@ -1562,10 +1854,10 @@ mod tests {
         let mut paged = PagedEdit::new(FileSpacePageSize::DEFAULT);
         let totals = |paged: &PagedEdit| {
             [
-                paged.meta.total_bytes(),
-                paged.raw.total_bytes(),
-                paged.dead.total_bytes(),
-                paged.unclassified.total_bytes(),
+                paged.post.meta.total_bytes(),
+                paged.post.raw.total_bytes(),
+                paged.post.dead.total_bytes(),
+                paged.post.unclassified.total_bytes(),
             ]
         };
         paged.seed(extent(PAGE, PAGE / 2), Some(PageType::Meta));
@@ -1714,12 +2006,17 @@ mod tests {
     #[case::many_pages(1 << 32)]
     fn tail_section_limit_counts_semantic_pieces_in_every_input_class(#[case] pages: u64) {
         let mut paged = PagedEdit::new(FileSpacePageSize::DEFAULT);
-        paged.meta.free(extent(0, pages * PAGE));
-        paged.raw.free(extent((pages + 1) * PAGE, pages * PAGE));
+        paged.post.meta.free(extent(0, pages * PAGE));
         paged
+            .post
+            .raw
+            .free(extent((pages + 1) * PAGE, pages * PAGE));
+        paged
+            .post
             .dead
             .free(extent((2 * pages + 2) * PAGE, pages * PAGE));
         paged
+            .post
             .unclassified
             .free(extent((3 * pages + 3) * PAGE + 100, pages * PAGE));
         let padding_start = (4 * pages + 4) * PAGE;
@@ -1737,7 +2034,7 @@ mod tests {
     fn tail_section_limit_grows_with_distinct_runs(#[case] count: usize) {
         let mut paged = PagedEdit::new(FileSpacePageSize::DEFAULT);
         for index in 0..count {
-            paged.raw.free(extent(index as u64 * 2 * PAGE, PAGE));
+            paged.post.raw.free(extent(index as u64 * 2 * PAGE, PAGE));
         }
         assert_eq!(paged.tail_section_limit([]).unwrap(), count);
     }
@@ -1842,38 +2139,43 @@ mod tests {
     fn a_page_that_is_wholly_free_or_dead_is_promoted_whole() {
         let mut paged = PagedEdit::new(FileSpacePageSize::DEFAULT);
         paged
+            .post
             .meta
             .free(Extent::new(RelativeAddress::new(PAGE), ByteLength::new(2048)).unwrap());
         paged
+            .post
             .dead
             .free(Extent::new(RelativeAddress::new(PAGE + 2048), ByteLength::new(2048)).unwrap());
         paged
+            .post
             .dead
             .free(Extent::new(RelativeAddress::new(2 * PAGE), ByteLength::new(PAGE)).unwrap());
-        paged.raw.free(
+        paged.post.raw.free(
             Extent::new(RelativeAddress::new(3 * PAGE + 1024), ByteLength::new(1024)).unwrap(),
         );
         paged.finish_seed();
         assert_eq!(
-            paged.raw.sections(),
+            paged.post.raw.sections(),
             [(PAGE, 2 * PAGE), (3 * PAGE + 1024, 1024)]
         );
-        assert!(paged.meta.sections().is_empty());
-        assert!(paged.dead.sections().is_empty());
+        assert!(paged.post.meta.sections().is_empty());
+        assert!(paged.post.dead.sections().is_empty());
     }
 
     #[test]
     fn dead_space_short_of_a_whole_page_is_not_promoted() {
         let mut paged = PagedEdit::new(FileSpacePageSize::DEFAULT);
         paged
+            .post
             .dead
             .free(Extent::new(RelativeAddress::new(PAGE), ByteLength::new(512)).unwrap());
         paged
+            .post
             .raw
             .free(Extent::new(RelativeAddress::new(PAGE + 512), ByteLength::new(1024)).unwrap());
         paged.finish_seed();
-        assert_eq!(paged.dead.sections(), [(PAGE, 512)]);
-        assert_eq!(paged.raw.sections(), [(PAGE + 512, 1024)]);
+        assert_eq!(paged.post.dead.sections(), [(PAGE, 512)]);
+        assert_eq!(paged.post.raw.sections(), [(PAGE + 512, 1024)]);
     }
 
     #[rstest]
@@ -2213,10 +2515,10 @@ mod tests {
         let meta_pad_ext = extent(5 * PAGE + 3072, 1024);
         let raw_pad_ext = extent(6 * PAGE + 3072, 1024);
 
-        paged.meta.free(meta_ext);
-        paged.raw.free(raw_ext);
-        paged.dead.free(dead_ext);
-        paged.unclassified.free(unclassified_ext);
+        paged.post.meta.free(meta_ext);
+        paged.post.raw.free(raw_ext);
+        paged.post.dead.free(dead_ext);
+        paged.post.unclassified.free(unclassified_ext);
         paged.meta_pad.push(meta_pad_ext);
         paged.raw_pad.push(raw_pad_ext);
 
