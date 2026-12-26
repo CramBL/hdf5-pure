@@ -141,6 +141,30 @@ proptest! {
         assert_same_state(&paged, &expected);
         compare_allocations(paged, expected);
     }
+
+    #[test]
+    fn reusable_tail_retains_admitted_sections_whenever_screened(
+        fragments in prop::collection::vec((fragment(), 1u64..=8), 0..=32),
+        page_size in prop::sample::select(vec![512u64, 1_000, 4_096]),
+        threshold_quarters in 1u64..=12,
+        capacity_quarters in 1u64..=8,
+    ) {
+        let (mut paged, freed, old_blocks) = fragmented_state(&fragments, page_size);
+        paged.finish_seed();
+        let quarters: u64 = fragments.iter().map(|&(_, quarters)| quarters).sum();
+        let eoa = RelativeAddress::new(
+            (page_size + quarters * page_size / 4).next_multiple_of(page_size),
+        );
+        let threshold = ByteLength::new(threshold_quarters * page_size / 4);
+        let capacity = ByteLength::new(capacity_quarters * page_size / 4);
+        if paged.retains_admitted_sections_after_reusable_tail(threshold, eoa, &freed, &old_blocks)
+            && let Some(tail) = paged
+                .plan_tail(threshold, eoa, &freed, &old_blocks, capacity, false)
+                .unwrap()
+        {
+            prop_assert!(tail.post.admitted_snapshot().sections().next().is_some());
+        }
+    }
 }
 
 #[rstest]

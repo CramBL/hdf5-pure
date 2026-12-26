@@ -7,6 +7,7 @@ use core::hint::black_box;
 use core::mem::size_of;
 
 use hdf5_pure_core::__private::ByteLength;
+use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_core::{FileSpacePageSize, FileSpaceStrategy, RelativeAddress};
 use hdf5_pure_space::__private::{
     Extent, FreeClass, FreeList, ManagerKind, PageType, PagedPostFree, SessionSpace,
@@ -159,6 +160,79 @@ fn paged_in_place_frees_do_not_allocate_by_tracked_section_count(#[case] batch: 
         assert_eq!(sections.metadata(), [freed_one]);
         assert_eq!(sections.raw(), tracked);
     }
+}
+
+#[test]
+fn paged_tail_retention_check_and_unfit_reusable_tail_allocate_nothing() {
+    let section_count = 3_840u64;
+    let tracked: Vec<_> = (0..section_count)
+        .map(|index| extent((index * 2 + 1) * PAGE + 64, 256))
+        .collect();
+    let space = SessionSpace::from_persisted(
+        Some(FileSpaceStrategy::Page),
+        ByteLength::new(1),
+        FileSpacePageSize::DEFAULT,
+        tracked
+            .iter()
+            .map(|&extent| (Some(ManagerKind::PagedSmallRaw), extent)),
+    )
+    .unwrap();
+    let eoa = RelativeAddress::new((section_count * 2 + 20) * PAGE);
+    let (retains, screen_usage) = measure("paged_tail_retention_check", || {
+        space.paged_tail_retains_admitted_sections(eoa, &[], &[])
+    });
+    assert!(retains);
+    assert_eq!(screen_usage.blocks, 0, "{screen_usage}");
+    assert_eq!(screen_usage.bytes, 0, "{screen_usage}");
+
+    let (tail, tail_usage) = measure("paged_unfit_reusable_tail", || {
+        space
+            .plan_paged_tail(eoa, &[], &[], ByteLength::new(1_024), false)
+            .unwrap()
+    });
+    assert!(tail.is_none());
+    assert_eq!(tail_usage.blocks, 0, "{tail_usage}");
+    assert_eq!(tail_usage.bytes, 0, "{tail_usage}");
+
+    let (block_tail, block_usage) = measure("paged_unfit_reusable_block_tail", || {
+        space
+            .plan_paged_block_tail(eoa, &[], &[], NonZeroByteLength::new(1_024).unwrap())
+            .unwrap()
+    });
+    assert!(block_tail.is_none());
+    assert_eq!(block_usage.blocks, 0, "{block_usage}");
+    assert_eq!(block_usage.bytes, 0, "{block_usage}");
+}
+
+#[test]
+fn paged_small_metadata_padding_does_not_allocate_by_tracked_section_count() {
+    let section_count = 3_840u64;
+    let tracked: Vec<_> = (0..section_count)
+        .map(|index| extent((index * 2 + 1) * PAGE + 64, 256))
+        .collect();
+    let space = SessionSpace::from_persisted(
+        Some(FileSpaceStrategy::Page),
+        ByteLength::new(1),
+        FileSpacePageSize::DEFAULT,
+        tracked
+            .iter()
+            .map(|&extent| (Some(ManagerKind::PagedSmallMetadata), extent)),
+    )
+    .unwrap();
+    let eoa = RelativeAddress::new((section_count * 2 + 20) * PAGE);
+    let tail = space
+        .plan_paged_append(eoa, &[], &[])
+        .unwrap()
+        .reserve(ByteLength::new(2 * PAGE + 256))
+        .unwrap();
+    let gap = extent(eoa.get() + 256, 64);
+    let ((updated, promoted), usage) = measure("paged_small_metadata_padding", || {
+        tail.with_metadata_padding(&[gap]).unwrap()
+    });
+    assert!(!promoted);
+    assert_eq!(updated.post.sections().metadata()[tracked.len()], gap);
+    assert_eq!(usage.bytes, 0, "{usage}");
+    assert_eq!(usage.blocks, 0, "{usage}");
 }
 
 struct FragmentedReturns {

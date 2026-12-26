@@ -93,7 +93,7 @@ fn controlled_append_layouts_preserve_counts_geometry_and_free_bytes(
             .any(|gap| gap.len() == ByteLength::new(1))
     );
     let capacity = planned.end.checked_distance_from(eoa).unwrap();
-    let tail = append
+    let (tail, _) = append
         .reserve(ByteLength::new(capacity))
         .unwrap()
         .with_metadata_padding(&planned.gaps)
@@ -418,7 +418,11 @@ proptest::proptest! {
         let layout = PageLayout::new(&geometry, page, eoa, None, &base, true)
             .unwrap().unwrap();
         let capacity = layout.end.checked_distance_from(eoa).unwrap();
-        let tail = append.reserve(ByteLength::new(capacity)).unwrap().with_metadata_padding(&layout.gaps).unwrap();
+        let (tail, _) = append
+            .reserve(ByteLength::new(capacity))
+            .unwrap()
+            .with_metadata_padding(&layout.gaps)
+            .unwrap();
         let snapshot = tail.post.admitted_snapshot();
         assert_eq!(
             snapshot.reusable_bytes().unwrap(),
