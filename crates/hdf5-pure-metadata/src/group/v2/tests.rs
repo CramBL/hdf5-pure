@@ -15,6 +15,7 @@ use hdf5_pure_format::__private::BTREE_V2_LINK_NAME;
 use hdf5_pure_format::__private::BTreeV2Header;
 use hdf5_pure_format::__private::BTreeV2LinkNameIndex;
 use hdf5_pure_format::__private::DecodeFrame as _;
+use hdf5_pure_format::__private::Encode as _;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::FractalHeapHeaderLocator;
 use hdf5_pure_format::__private::HeaderMessage;
@@ -208,7 +209,7 @@ fn soft_link_cycles_stop_after_a_bounded_number_of_lookups(#[case] target: &str)
 
 #[test]
 fn structure_errors_preserve_their_format_variant() {
-    let expected = FormatError::PathNotFound(String::from("no B-tree v2 name index"));
+    let expected = FormatError::MissingDenseLinkNameIndex;
     let error = resolve_link_path(
         0,
         0,
@@ -609,11 +610,7 @@ fn dense_group_lookup_and_listing_use_the_captured_frame(
 #[rstest]
 #[case::invalid_heap(true, false, FormatError::InvalidFractalHeapSignature)]
 #[case::heap_before_missing_index(true, true, FormatError::InvalidFractalHeapSignature)]
-#[case::missing_index(
-    false,
-    true,
-    FormatError::PathNotFound(String::from("no B-tree v2 name index"))
-)]
+#[case::missing_index(false, true, FormatError::MissingDenseLinkNameIndex)]
 #[case::invalid_index(false, false, FormatError::InvalidBTreeV2Signature)]
 fn dense_group_walks_preserve_storage_error_precedence(
     #[case] invalid_heap: bool,
@@ -738,6 +735,76 @@ fn dense_group_heap_bounds_preserve_reader_errors(
         )
     };
     assert_eq!(error.unwrap_err(), expected);
+}
+
+#[rstest]
+fn dense_link_lookup_rejects_a_missing_name_index(
+    #[values(0, 512)] base: u64,
+    #[values(false, true)] resident: bool,
+) {
+    let (image, mut header, info, widths) = dense_image();
+    let without_index = LinkInfoMessage::new(
+        widths.offsets,
+        info.max_creation_order(),
+        info.fractal_heap_address(),
+        None,
+        info.creation_order_index(),
+    )
+    .unwrap();
+    let link_info_msg = header
+        .messages
+        .iter_mut()
+        .find(|message| message.msg_type == MessageType::LINK_INFO)
+        .unwrap();
+    link_info_msg.data = without_index.to_bytes().unwrap();
+    let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
+    let mut physical = vec![0; base.to_usize().unwrap()];
+    physical.extend_from_slice(&image);
+    let view = PhysicalView::with_format(physical.as_slice(), ImageFormat::new(widths, addresses));
+    let name = LinkName::new("dataset_000").unwrap();
+    let error = if resident {
+        resolve::find_noncompact_link_from_bytes(
+            PhysicalBytes::new(&physical, addresses),
+            AccessMode::ReadOnly,
+            &header,
+            widths,
+            None,
+            name,
+        )
+    } else {
+        resolve::find_noncompact_link(view, AccessMode::ReadOnly, &header, None, name)
+    }
+    .unwrap_err();
+    assert_eq!(error, FormatError::MissingDenseLinkNameIndex);
+}
+
+#[rstest]
+fn group_entry_resolution_rejects_a_non_group_object_header(#[values(false, true)] resident: bool) {
+    let (image, mut header, _, widths) = dense_image();
+    header.messages.clear();
+    assert!(!header.is_group());
+    let addresses = AddressMap::from_effective_base(BaseAddress::ZERO);
+    let view = PhysicalView::with_format(image.as_slice(), ImageFormat::new(widths, addresses));
+    let error = if resident {
+        resolve_group_entries_from_bytes(
+            PhysicalBytes::new(&image, addresses),
+            AccessMode::ReadOnly,
+            &header,
+            widths,
+            None,
+            GroupEntryProjection::Text,
+        )
+    } else {
+        resolve_group_entries(
+            view,
+            AccessMode::ReadOnly,
+            &header,
+            None,
+            GroupEntryProjection::Text,
+        )
+    }
+    .unwrap_err();
+    assert_eq!(error, FormatError::ObjectHeaderNotAGroup);
 }
 
 fn dense_image() -> (Vec<u8>, ObjectHeader, LinkInfoMessage, FormatWidths) {
