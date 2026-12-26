@@ -18,8 +18,36 @@
   input: This is for code that wants to size a buffer.
   contains: Hdf5Pure.Anthropomorphism
 
+- name: decides to
+  input: The writer decides to allocate a new block.
+  contains: Hdf5Pure.Anthropomorphism
+
+- name: chooses to
+  input: The reader chooses to skip empty chunks.
+  contains: Hdf5Pure.Anthropomorphism
+
+- name: is happy to
+  input: The parser is happy to accept zero-length attributes.
+  contains: Hdf5Pure.Anthropomorphism
+
+- name: will complain
+  input: The validator will complain about a trailing byte.
+  contains: Hdf5Pure.Anthropomorphism
+
+- name: doesn't like
+  input: The library doesn't like duplicate link names.
+  contains: Hdf5Pure.Anthropomorphism
+
+- name: cares about
+  input: The cache cares about block alignment.
+  contains: Hdf5Pure.Anthropomorphism
+
 - name: an invariant that the caller upholds
   input: The caller is responsible for the two agreeing.
+  want: ""
+
+- name: human responsibility
+  input: The author is responsible for every change in the pull request.
   want: ""
 
 - name: know without about or how to
