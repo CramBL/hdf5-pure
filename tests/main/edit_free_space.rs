@@ -3499,7 +3499,7 @@ fn deleting_a_dataset_stored_in_persisted_free_space_or_a_manager_block_is_rejec
     #[values(SyncPolicy::Always, SyncPolicy::OnClose)] policy: SyncPolicy,
 ) {
     let path = temp::temp_path("dataset_in_reserved_space.h5");
-    write_neighbors(&path, settings.with_persistence(true).build());
+    write_datasets(&path, settings.with_persistence(true).build(), 4);
     let file = File::open_rw(&path).unwrap();
     file.root().delete("first").unwrap();
     file.commit().unwrap();
@@ -3564,7 +3564,7 @@ fn deleting_a_dataset_whose_storage_an_earlier_commit_freed_is_rejected(
     #[values(&[], &["created"])] created: &[&str],
 ) {
     let path = temp::temp_path("datasets_sharing_storage.h5");
-    write_neighbors(&path, settings.build());
+    write_datasets(&path, settings.build(), 4);
     let shared = file_space::contiguous_extent(&File::open(&path).unwrap(), "first");
     retarget_contiguous_dataset(&path, "second", shared.start);
 
@@ -3700,11 +3700,12 @@ fn deleting_a_dataset_stored_in_an_aggregate_the_same_commit_allocates_from_is_r
     #[values(SyncPolicy::Always, SyncPolicy::OnClose)] policy: SyncPolicy,
 ) {
     let path = temp::temp_path("dataset_in_aggregate.h5");
-    write_neighbors(
+    write_datasets(
         &path,
         FileSpaceSettings::fsm_aggr()
             .with_persistence(persist)
             .build(),
+        4,
     );
     let original = std::fs::read(&path).unwrap();
     let options = FileAccessProperties::new().with_sync_policy(policy);
@@ -3749,10 +3750,6 @@ fn create_neighbor(file: &File, dataset: &str) {
             builder.with_data::<i32>(&[2; 4]);
         })
         .unwrap();
-}
-
-fn write_neighbors(path: &std::path::Path, settings: FileSpaceSettings) {
-    write_datasets(path, settings, 4);
 }
 
 fn write_datasets(path: &std::path::Path, settings: FileSpaceSettings, elements: usize) {
