@@ -558,6 +558,17 @@ impl<'a> ReadSection<'a> {
             .map(|engine| engine.staged_children(parent))
             .unwrap_or_default()
     }
+
+    /// Returns the direct staged children of any committed path resolving to `group_address`.
+    pub(super) fn staged_children_at(&self, group_address: u64) -> StagedChildren {
+        self.engine()
+            .map(|engine| {
+                engine.staged_children_under_matching_parents(|parent| {
+                    self.resolve_path(&parent.as_path()).ok() == Some(group_address)
+                })
+            })
+            .unwrap_or_default()
+    }
 }
 
 #[cfg(test)]
