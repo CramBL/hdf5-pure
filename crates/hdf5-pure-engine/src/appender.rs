@@ -600,7 +600,7 @@ impl BufferState {
         ))?;
         if lossy_filters
             && options.lossy_tail_reencoding() == LossyTailReencoding::Reject
-            && current_dim % chunk_elems.get() != 0
+            && current_dim % chunk_elems != 0
         {
             return Err(Error::AppendInPlaceUnsupported(
                 "this dataset's filter pipeline is lossy and its length is not a whole multiple \
@@ -656,7 +656,7 @@ impl BufferState {
                     offset: current,
                     length: avail,
                 })?;
-            if end % self.chunk_elems.get() != 0 {
+            if end % self.chunk_elems != 0 {
                 return Err(Error::AppendInPlaceUnsupported(
                     "this dataset's filter pipeline is lossy, and flushing these elements would \
                      leave its length short of a chunk boundary — a later write would then have \

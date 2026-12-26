@@ -250,7 +250,7 @@ impl<'a> ReadRegion<'a> {
         let mut stride = self.row_band().map_or(0, |rows| rows.row_bytes.to_u64());
         let mut element_stride = self
             .row_band()
-            .map_or(0, |rows| rows.row_bytes / self.element_size.get());
+            .map_or(0, |rows| rows.row_bytes / self.element_size);
         core::iter::from_fn(move || match &self.selection {
             Selection::Empty => None,
             Selection::Elements { .. } => owned.next().cloned(),

@@ -69,7 +69,7 @@ pub(super) fn emit_repeated<E: From<FormatError>>(
         return Err(FormatError::Internal("an emitted byte pattern is empty".into()).into());
     };
     let mut scratch = [0; EMISSION_SCRATCH_LEN];
-    let used = scratch.len() / stride.get() * stride.get();
+    let used = scratch.len() / stride * stride.get();
     if used == 0 || !length.is_multiple_of(stride.get().to_u64()) {
         return Err(FormatError::InvalidFixedArrayGeometry.into());
     }

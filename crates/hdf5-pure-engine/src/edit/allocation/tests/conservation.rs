@@ -1331,7 +1331,7 @@ impl ElementBlock {
     fn new(range: FileRange, elements: FileRange, stride: NonZeroU64) -> Self {
         assert!(range.contains(elements));
         assert!(stride.get() >= u64::try_from(size_of::<u64>()).unwrap());
-        assert_eq!(elements.length() % stride.get(), 0);
+        assert_eq!(elements.length() % stride, 0);
         Self {
             range: Interval::new(range.start().get(), range.length()).unwrap(),
             elements,
@@ -1354,7 +1354,7 @@ impl ElementBlock {
             elements,
             stride,
         } = self;
-        (0..elements.length() / stride.get())
+        (0..elements.length() / stride)
             .map(move |index| elements.start().get() + index * stride.get())
     }
 }
