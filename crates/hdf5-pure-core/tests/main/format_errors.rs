@@ -301,6 +301,14 @@ fn group_resolution_diagnostics_format_their_messages_without_sources(
     assert!(Error::source(&error).is_none());
 }
 
+#[test]
+fn invalid_complex_parent_formats_hyphenated_floating_point() {
+    assert_eq!(
+        FormatError::InvalidComplexParent { class: 0 }.to_string(),
+        "complex parent datatype has class 0, expected floating-point"
+    );
+}
+
 // Version 1 collections use this geometry ("Global Heap", format specification, version 4.0).
 const HEAP_MINIMUM: u64 = 4096;
 

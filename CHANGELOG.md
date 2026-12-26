@@ -375,6 +375,9 @@ This is the first release in a long time to focus on API ergonomics and durabili
 - `Dataset::append` and the buffered append methods support files with version 0 or version 1
   superblocks and version 1 object headers on files without a userblock or non-persistent paged
   allocation ([#1611](https://github.com/CramBL/hdf5-pure/pull/1611)).
+- `Dataset::append_staged` supports rank-1 datasets with version 1 B-tree chunk indexes when
+  appending from a chunk boundary or with a staged overwrite
+  ([#1611](https://github.com/CramBL/hdf5-pure/pull/1611)).
 - A `File::commit` that returns an error clears the staged edits. A rejected commit used to keep
   them for another commit ([#1583](https://github.com/CramBL/hdf5-pure/pull/1583)).
 
@@ -446,6 +449,10 @@ This is the first release in a long time to focus on API ergonomics and durabili
 
 #### Reading
 
+- Fixed `Group::datasets` and related group lookups returning `FormatError::PathNotFound` for a
+  dense group without a name index or a non-group object header, which now return
+  `FormatError::MissingDenseLinkNameIndex` and `FormatError::ObjectHeaderNotAGroup`
+  ([#1699](https://github.com/CramBL/hdf5-pure/pull/1699)).
 - Fixed `Dataset::verify_provenance` failing when an unrelated attribute on the dataset is
   malformed or cannot be decoded
   ([#1698](https://github.com/CramBL/hdf5-pure/pull/1698)).

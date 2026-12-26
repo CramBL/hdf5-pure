@@ -442,6 +442,10 @@ fn to_bytes_with_options_honors_string_class_null_variant_empty_and_name_policie
         ),
         "{err:?}"
     );
+    assert_eq!(
+        err.to_string(),
+        "unsupported for MAT v7.3: null value, which the options reject"
+    );
     let root_err = hdf5_pure_mat::to_bytes_with_options(&None::<Record>, &error_null).unwrap_err();
     assert!(
         matches!(
@@ -507,6 +511,16 @@ fn root_and_unsupported_types_return_expected_errors() {
     }
 
     #[derive(Serialize)]
+    struct WithU128 {
+        v: u128,
+    }
+
+    #[derive(Serialize)]
+    struct WithNonStringMap {
+        nested: BTreeMap<i32, f64>,
+    }
+
+    #[derive(Serialize)]
     enum ComplexEnum {
         Pair(u32, u32),
     }
@@ -537,6 +551,26 @@ fn root_and_unsupported_types_return_expected_errors() {
         ),
         "{err:?}"
     );
+    assert_eq!(
+        err.to_string(),
+        "unsupported for MAT v7.3: i128 (MATLAB has no 128-bit integer)"
+    );
+
+    let err = hdf5_pure_mat::to_bytes(&WithU128 { v: 1 }).unwrap_err();
+    assert!(matches!(err, MatError::UnsupportedType("u128")), "{err:?}");
+    assert_eq!(err.to_string(), "unsupported for MAT v7.3: u128");
+
+    let mut nested = BTreeMap::new();
+    nested.insert(1, 2.0);
+    let err = hdf5_pure_mat::to_bytes(&WithNonStringMap { nested }).unwrap_err();
+    assert!(
+        matches!(err, MatError::UnsupportedType("map with non-string keys")),
+        "{err:?}"
+    );
+    assert_eq!(
+        err.to_string(),
+        "unsupported for MAT v7.3: map with non-string keys"
+    );
 
     let err = hdf5_pure_mat::to_bytes(&WithEnum {
         e: ComplexEnum::Pair(1, 2),
@@ -545,6 +579,10 @@ fn root_and_unsupported_types_return_expected_errors() {
     assert!(
         matches!(err, MatError::UnsupportedType("tuple enum variant")),
         "{err:?}"
+    );
+    assert_eq!(
+        err.to_string(),
+        "unsupported for MAT v7.3: tuple enum variant"
     );
 }
 

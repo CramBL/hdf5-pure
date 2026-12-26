@@ -74,7 +74,7 @@ pub enum MatError {
     UnknownClass(String),
     /// A recognized MATLAB class is not supported for reading.
     UnsupportedMatlabClass(String),
-    /// A Rust type has no MAT v7.3 encoding.
+    /// A Rust type or value has no MAT v7.3 encoding.
     UnsupportedType(&'static str),
     /// UTF-16 decoding of a `char` dataset failed.
     Utf16Decode(String),
@@ -126,10 +126,13 @@ impl fmt::Display for MatError {
                 block,
                 expected,
                 actual,
-            } => write!(
-                f,
-                "block producer wrote {actual} bytes for block {block}, expected {expected}"
-            ),
+            } => {
+                let unit = if *actual == 1 { "byte" } else { "bytes" };
+                write!(
+                    f,
+                    "block producer wrote {actual} {unit} for block {block}, expected {expected}"
+                )
+            }
             Self::CompressionNeedsNewerFormat => write!(
                 f,
                 "compression requires chunked storage and the HDF5 1.10 format, but \
@@ -176,8 +179,8 @@ impl fmt::Display for MatError {
                 f,
                 "MATLAB class {class_name:?} is not supported for reading"
             ),
-            Self::UnsupportedType(type_name) => {
-                write!(f, "unsupported Rust type for MAT v7.3: {type_name}")
+            Self::UnsupportedType(description) => {
+                write!(f, "unsupported for MAT v7.3: {description}")
             }
             Self::Utf16Decode(message) => write!(f, "UTF-16 decode: {message}"),
         }
@@ -306,6 +309,43 @@ mod tests {
     fn mat_error_implements_send_and_sync() {
         fn assert_send_sync<T: Send + Sync>() {}
         assert_send_sync::<MatError>();
+    }
+
+    #[rstest::rstest]
+    #[case::zero_bytes(0, "block producer wrote 0 bytes for block 2, expected 8")]
+    #[case::one_byte(1, "block producer wrote 1 byte for block 2, expected 8")]
+    #[case::two_bytes(2, "block producer wrote 2 bytes for block 2, expected 8")]
+    fn block_size_mismatch_formats_singular_and_plural_bytes(
+        #[case] actual: usize,
+        #[case] expected: &str,
+    ) {
+        let err = MatError::BlockSizeMismatch {
+            block: 2,
+            expected: 8,
+            actual,
+        };
+        assert_eq!(err.to_string(), expected);
+    }
+
+    #[rstest::rstest]
+    #[case::u128("u128", "unsupported for MAT v7.3: u128")]
+    #[case::i128(
+        "i128 (MATLAB has no 128-bit integer)",
+        "unsupported for MAT v7.3: i128 (MATLAB has no 128-bit integer)"
+    )]
+    #[case::null(
+        "null value, which the options reject",
+        "unsupported for MAT v7.3: null value, which the options reject"
+    )]
+    #[case::non_string_map(
+        "map with non-string keys",
+        "unsupported for MAT v7.3: map with non-string keys"
+    )]
+    fn unsupported_type_formats_types_and_rejected_values(
+        #[case] description: &'static str,
+        #[case] expected: &str,
+    ) {
+        assert_eq!(MatError::UnsupportedType(description).to_string(), expected);
     }
 
     #[cfg(feature = "std")]

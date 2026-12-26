@@ -31,8 +31,8 @@ use crate::options::Options;
 ///
 /// Returns [`MatError::RootMustBeStruct`] if `value` does not serialize as a struct, map, `None`,
 /// or unit value. Returns [`MatError::UnsupportedType`] if `value` contains an unsupported Rust
-/// type, [`MatError::Custom`] for invalid map keys or malformed matrix and complex payloads, or
-/// [`MatError::Hdf5`] if HDF5 file emission fails.
+/// type or value, [`MatError::Custom`] for non-string root map keys, invalid MATLAB names, or
+/// malformed matrix and complex payloads, or [`MatError::Hdf5`] if HDF5 file emission fails.
 ///
 /// # Examples
 ///
@@ -73,11 +73,12 @@ pub fn to_bytes<T: Serialize + ?Sized>(value: &T) -> Result<Vec<u8>, MatError> {
 ///
 /// Returns [`MatError::RootMustBeStruct`] if `value` does not serialize as a struct, map, `None`,
 /// or unit value. Returns [`MatError::UnsupportedType`] if `value` contains an unsupported Rust
-/// type or a null value under [`NullPolicy::Error`](crate::NullPolicy::Error),
+/// type or value, or a null value under [`NullPolicy::Error`](crate::NullPolicy::Error),
 /// [`MatError::CompressionNeedsNewerFormat`] if compression is enabled with a format bound older
 /// than [`LibVer::V110`](hdf5_pure_engine::LibVer::V110), [`MatError::Custom`] for invalid MATLAB
-/// names under [`InvalidNamePolicy::Error`](crate::InvalidNamePolicy::Error) or invalid map keys,
-/// or [`MatError::Hdf5`] if HDF5 file emission fails.
+/// names under [`InvalidNamePolicy::Error`](crate::InvalidNamePolicy::Error), non-string root
+/// map keys, or malformed matrix and complex payloads, or [`MatError::Hdf5`] if HDF5 file emission
+/// fails.
 ///
 /// # Examples
 ///
