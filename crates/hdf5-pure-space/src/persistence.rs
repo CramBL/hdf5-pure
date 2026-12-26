@@ -86,6 +86,34 @@ impl ManagerSections {
         }
     }
 
+    /// Extracts the sections for `kind` from `snapshot`, returning `None` if that manager is
+    /// empty or absent.
+    pub fn for_kind(snapshot: AdmittedFreeSnapshot<'_>, kind: ManagerKind) -> Option<Self> {
+        let (metadata, raw, unclassified) = snapshot.lists();
+        match (snapshot.page_size(), kind) {
+            (None, ManagerKind::Flat) => (!metadata.is_empty()).then(|| Self {
+                kind,
+                sections: metadata.to_vec(),
+            }),
+            (Some(page_size), ManagerKind::PagedSmallMetadata) => {
+                Self::paged_small_sections(metadata, page_size, kind)
+            }
+            (Some(page_size), ManagerKind::PagedSmallRaw) => {
+                Self::paged_small_sections(raw, page_size, kind)
+            }
+            (Some(page_size), ManagerKind::PagedLargeGeneric) => {
+                Self::paged_large_sections(metadata, raw, unclassified, page_size)
+            }
+            (
+                None,
+                ManagerKind::PagedSmallMetadata
+                | ManagerKind::PagedSmallRaw
+                | ManagerKind::PagedLargeGeneric,
+            )
+            | (Some(_), ManagerKind::Flat) => None,
+        }
+    }
+
     /// Returns the semantic kind of this manager.
     pub fn kind(&self) -> ManagerKind {
         self.kind
@@ -94,6 +122,43 @@ impl ManagerSections {
     /// Returns the sections this manager should persist.
     pub fn sections(&self) -> &[Extent] {
         &self.sections
+    }
+
+    fn paged_small_sections(
+        extents: &[Extent],
+        page_size: FileSpacePageSize,
+        kind: ManagerKind,
+    ) -> Option<Self> {
+        let mut sections = Vec::new();
+        for &extent in extents {
+            sections.extend(PageParts::new(extent, page_size).edges());
+        }
+        (!sections.is_empty()).then_some(Self { kind, sections })
+    }
+
+    fn paged_large_sections(
+        metadata_extents: &[Extent],
+        raw_extents: &[Extent],
+        unclassified: &[Extent],
+        page_size: FileSpacePageSize,
+    ) -> Option<Self> {
+        let mut sections = Vec::new();
+        for &extent in metadata_extents.iter().chain(raw_extents) {
+            if let Some(interior) = PageParts::new(extent, page_size).interior() {
+                sections.push(interior);
+            }
+        }
+        sections.extend_from_slice(unclassified);
+        sections.sort_unstable_by_key(|extent| extent.start());
+        debug_assert!(
+            sections.windows(2).all(|w| w[0].start() < w[1].start()),
+            "one address is free in more than one of the metadata, raw, and unclassified lists, \
+             so they have stopped being disjoint"
+        );
+        (!sections.is_empty()).then_some(Self {
+            kind: ManagerKind::PagedLargeGeneric,
+            sections,
+        })
     }
 
     fn paged_lists(
@@ -402,5 +467,72 @@ mod tests {
                 extent(12_288, 8_192)
             ]
         );
+    }
+
+    #[test]
+    fn for_kind_matches_from_snapshot_for_disabled_flat_and_paged_snapshots() {
+        let all_kinds = [
+            ManagerKind::Flat,
+            ManagerKind::PagedSmallMetadata,
+            ManagerKind::PagedSmallRaw,
+            ManagerKind::PagedLargeGeneric,
+        ];
+
+        let disabled = AdmittedFreeSnapshot::disabled();
+        assert!(ManagerSections::from_snapshot(disabled).is_empty());
+        for kind in all_kinds {
+            assert!(ManagerSections::for_kind(disabled, kind).is_none());
+        }
+
+        let empty_flat = crate::list::FreeList::new();
+        let empty_flat_snapshot = AdmittedFreeSnapshot::flat(&empty_flat);
+        assert!(ManagerSections::from_snapshot(empty_flat_snapshot).is_empty());
+        for kind in all_kinds {
+            assert!(ManagerSections::for_kind(empty_flat_snapshot, kind).is_none());
+        }
+
+        let flat_list =
+            crate::list::FreeList::from_sorted([extent(100, 40), extent(500, 80)]).unwrap();
+        let flat_snapshot = AdmittedFreeSnapshot::flat(&flat_list);
+        assert_for_kind_matches_from_snapshot(flat_snapshot, &all_kinds);
+
+        for page_size in [
+            FileSpacePageSize::MIN,
+            FileSpacePageSize::try_from(1_000).unwrap(),
+            FileSpacePageSize::DEFAULT,
+        ] {
+            let page = page_size.get();
+            let mut paged = PagedEdit::new(page_size);
+            paged.seed(extent(100, 120), Some(PageType::Meta));
+            paged.seed(extent(page - 50, page + 120), Some(PageType::Meta));
+            paged.seed(extent(4 * page + 30, 80), Some(PageType::Raw));
+            paged.seed(extent(6 * page - 20, 2 * page + 50), Some(PageType::Raw));
+            paged.seed(extent(10 * page + 10, 90), None);
+            paged.finish_seed();
+            assert_for_kind_matches_from_snapshot(paged.admitted_snapshot(), &all_kinds);
+
+            let mut meta_only = PagedEdit::new(page_size);
+            meta_only.seed(extent(100, 64), Some(PageType::Meta));
+            meta_only.finish_seed();
+            assert_for_kind_matches_from_snapshot(meta_only.admitted_snapshot(), &all_kinds);
+        }
+    }
+
+    fn assert_for_kind_matches_from_snapshot(
+        snapshot: AdmittedFreeSnapshot<'_>,
+        kinds: &[ManagerKind],
+    ) {
+        let from_snapshot: Vec<_> = ManagerSections::from_snapshot(snapshot)
+            .into_iter()
+            .map(|manager| (manager.kind(), manager.sections().to_vec()))
+            .collect();
+        let per_kind: Vec<_> = kinds
+            .iter()
+            .filter_map(|&kind| {
+                let manager = ManagerSections::for_kind(snapshot, kind)?;
+                Some((manager.kind(), manager.sections().to_vec()))
+            })
+            .collect();
+        assert_eq!(per_kind, from_snapshot);
     }
 }

@@ -55,17 +55,17 @@ fn normalization_preserves_classified_edges_and_promotes_maximal_interiors(
     }
     let mut reference = paged.clone();
     normalize_reference(
-        &mut reference.meta,
-        &mut reference.raw,
-        &mut reference.dead,
+        &mut reference.post.meta,
+        &mut reference.post.raw,
+        &mut reference.post.dead,
         PAGE,
     );
     paged.finish_seed();
     assert_eq!(
-        [&paged.meta, &paged.raw, &paged.dead].map(FreeList::sections),
+        [&paged.post.meta, &paged.post.raw, &paged.post.dead].map(FreeList::sections),
         expected
     );
-    assert_eq!(paged.unclassified.sections(), unclassified);
+    assert_eq!(paged.post.unclassified.sections(), unclassified);
     assert_same_state(&paged, &reference);
     let normalized = paged.clone();
     paged.finish_seed();
@@ -89,9 +89,9 @@ proptest! {
         let (mut paged, _, _) = fragmented_state(&fragments, page_size);
         let mut reference = paged.clone();
         normalize_reference(
-            &mut reference.meta,
-            &mut reference.raw,
-            &mut reference.dead,
+            &mut reference.post.meta,
+            &mut reference.post.raw,
+            &mut reference.post.dead,
             page_size,
         );
         paged.finish_seed();
@@ -113,13 +113,7 @@ proptest! {
         let eoa = RelativeAddress::new(page_size + quarters * page_size / 4);
         let threshold = threshold_quarters * page_size / 4;
         let (post, actual_eoa) = paged.post_free(ByteLength::new(threshold), eoa, freed.clone(), old_blocks.clone());
-        let mut reference = PagedPostFree {
-            page_size: paged.page_size,
-            meta: paged.meta.clone(),
-            raw: paged.raw.clone(),
-            dead: paged.dead.clone(),
-            unclassified: paged.unclassified.clone(),
-        };
+        let mut reference = paged.post.clone();
         let expected_eoa = release_reference(
             &mut reference,
             threshold,
@@ -146,6 +140,30 @@ proptest! {
         expected.adopt_post_free(reference, false, None);
         assert_same_state(&paged, &expected);
         compare_allocations(paged, expected);
+    }
+
+    #[test]
+    fn reusable_tail_retains_admitted_sections_whenever_screened(
+        fragments in prop::collection::vec((fragment(), 1u64..=8), 0..=32),
+        page_size in prop::sample::select(vec![512u64, 1_000, 4_096]),
+        threshold_quarters in 1u64..=12,
+        capacity_quarters in 1u64..=8,
+    ) {
+        let (mut paged, freed, old_blocks) = fragmented_state(&fragments, page_size);
+        paged.finish_seed();
+        let quarters: u64 = fragments.iter().map(|&(_, quarters)| quarters).sum();
+        let eoa = RelativeAddress::new(
+            (page_size + quarters * page_size / 4).next_multiple_of(page_size),
+        );
+        let threshold = ByteLength::new(threshold_quarters * page_size / 4);
+        let capacity = ByteLength::new(capacity_quarters * page_size / 4);
+        if paged.retains_admitted_sections_after_reusable_tail(threshold, eoa, &freed, &old_blocks)
+            && let Some(tail) = paged
+                .plan_tail(threshold, eoa, &freed, &old_blocks, capacity, false)
+                .unwrap()
+        {
+            prop_assert!(tail.post.admitted_snapshot().sections().next().is_some());
+        }
     }
 }
 
@@ -267,8 +285,13 @@ fn fragmented_state(
 
 fn assert_same_state(actual: &PagedEdit, expected: &PagedEdit) {
     let lists = |paged: &PagedEdit| {
-        [&paged.meta, &paged.raw, &paged.dead, &paged.unclassified]
-            .map(|list| (list.extents().to_vec(), list.total_bytes()))
+        [
+            &paged.post.meta,
+            &paged.post.raw,
+            &paged.post.dead,
+            &paged.post.unclassified,
+        ]
+        .map(|list| (list.extents().to_vec(), list.total_bytes()))
     };
     assert_eq!(lists(actual), lists(expected));
     assert_eq!(
@@ -277,10 +300,10 @@ fn assert_same_state(actual: &PagedEdit, expected: &PagedEdit) {
     );
     let mut all = Vec::new();
     for list in [
-        &actual.meta,
-        &actual.raw,
-        &actual.dead,
-        &actual.unclassified,
+        &actual.post.meta,
+        &actual.post.raw,
+        &actual.post.dead,
+        &actual.post.unclassified,
     ] {
         assert_eq!(
             u128::from(list.total_bytes().get()),
@@ -301,7 +324,7 @@ fn assert_same_state(actual: &PagedEdit, expected: &PagedEdit) {
 }
 
 fn compare_allocations(mut actual: PagedEdit, mut expected: PagedEdit) {
-    let page = actual.page_size.get();
+    let page = actual.post.page_size.get();
     for (len, ty) in [
         (1, PageType::Meta),
         (page / 2, PageType::Raw),
@@ -386,7 +409,7 @@ pub(super) fn release_reference(
             pages.into_iter().map(|page| (page, RAW)),
         ));
     }
-    post.give_back(eoa, dropped)
+    post.give_back(eoa, dropped).0
 }
 
 /// Admits returns with a scalar pass repeated until no more returns can be admitted.

@@ -810,10 +810,9 @@ impl SessionSpace {
                 space.free.release(space.threshold, extent, ());
             }
             Self::Paged(space) => {
-                let (post, _) = space
+                space
                     .paged
-                    .post_free(space.threshold, eoa, [(extent, class)], []);
-                space.paged.adopt_post_free(post, false, None);
+                    .record_freed(space.threshold, eoa, extent, class);
             }
         }
     }
@@ -833,14 +832,9 @@ impl SessionSpace {
                 ));
             }
             Self::Paged(space) => {
-                let (mut post, released_eoa) =
-                    space.paged.post_free(space.threshold, eoa, extents, []);
-                if let Some(restored) = Extent::between(released_eoa, eoa).and_then(|extent| {
-                    extent.aligned_interior(ByteLength::new(space.paged.page_size().get()))
-                }) {
-                    post.track(restored, PageType::Raw.into());
-                }
-                space.paged.adopt_post_free(post, false, None);
+                space
+                    .paged
+                    .record_freed_batch(space.threshold, eoa, extents);
             }
         }
     }
@@ -1068,6 +1062,25 @@ impl SessionSpace {
         space
             .paged
             .plan_tail(space.threshold, eoa, freed, old_blocks, capacity, appended)
+    }
+
+    /// Returns `true` when this session is paged and any reusable tail is guaranteed to retain at
+    /// least one admitted section.
+    pub fn paged_tail_retains_admitted_sections(
+        &self,
+        eoa: RelativeAddress,
+        freed: &[(Extent, FreeClass)],
+        old_blocks: &[Extent],
+    ) -> bool {
+        match self {
+            Self::Paged(space) => space.paged.retains_admitted_sections_after_reusable_tail(
+                space.threshold,
+                eoa,
+                freed,
+                old_blocks,
+            ),
+            Self::Disabled | Self::Flat(_) => false,
+        }
     }
 
     /// Plans a reusable metadata block with PAGE placement for its complete capacity.
