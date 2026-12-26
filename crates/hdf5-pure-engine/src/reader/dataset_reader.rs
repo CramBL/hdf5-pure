@@ -80,28 +80,27 @@ impl DatasetReader<'_> {
     pub(super) fn datatype(&self) -> Result<&Datatype, Error> {
         match &self.record {
             DatasetRecord::Staged(meta) => Ok(&meta.datatype),
-            DatasetRecord::Stored(state) => Ok(state
-                .datatype(&self.section.messages(&state.header))?
-                .datatype()),
+            DatasetRecord::Stored(state) => {
+                Ok(state.messages_in(self.section).datatype()?.datatype())
+            }
         }
     }
 
     /// Returns the stored dataspace, or [`Error::NotCommitted`] for a staged dataset.
     pub(crate) fn dataspace(&self) -> Result<&Dataspace, Error> {
-        let state = self.state()?;
-        state.dataspace(&self.section.messages(&state.header))
+        self.state()?.messages_in(self.section).dataspace()
     }
 
     /// Returns the decoded parts of the header that an element read needs.
     pub(super) fn prepare(&self) -> Result<PreparedRead<'_>, Error> {
         let state = self.state()?;
-        let messages = self.section.messages(&state.header);
-        let datatype = state.datatype(&messages)?;
-        let dataspace = state.dataspace(&messages)?;
+        let messages = state.messages_in(self.section);
+        let datatype = messages.datatype()?;
+        let dataspace = messages.dataspace()?;
         Ok(PreparedRead {
             datatype,
             dataspace,
-            storage: state.storage(self.section, datatype.datatype())?,
+            storage: state.storage(self.section)?,
             offset_width: self.section.format_widths().offsets,
         })
     }

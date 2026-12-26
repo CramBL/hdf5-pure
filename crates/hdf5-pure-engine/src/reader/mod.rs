@@ -88,7 +88,8 @@ use hdf5_pure_metadata::__private::superblock::LocatedSuperblock;
 
 use self::dataset_reader::DatasetReader;
 use self::dataset_reader::ElementRead;
-use self::dataset_state::DatasetState;
+use self::dataset_state::{DatasetMessages, DatasetState};
+#[cfg(doc)]
 use self::header_messages::HeaderMessages;
 use self::read_section::ReadSection;
 use self::sync::{ClosedFlag, ReadWriteLock, RevisionCounter, Shared};
@@ -5106,20 +5107,20 @@ impl Dataset {
             .try_with_read_section(|section| read(section, self.resolve_in(section)?))
     }
 
-    /// Calls `parse` with this dataset's current state and parsers of its header's messages, in a
+    /// Calls `parse` with [`DatasetMessages`] for this dataset's current header, in a
     /// [`ReadSection`] only if the state is outdated or `parse` decodes a shared message.
     fn with_messages<R>(
         &self,
-        mut parse: impl FnMut(&DatasetState, &HeaderMessages<'_>) -> Result<R, Error>,
+        mut parse: impl FnMut(&DatasetMessages<'_>) -> Result<R, Error>,
     ) -> Result<R, Error> {
         if let Some(state) = self.current_state(self.file.content_revision()) {
-            let messages = HeaderMessages::inline(&state.header, self.file.widths);
-            let parsed = parse(&state, &messages);
+            let messages = state.inline_messages(self.file.widths);
+            let parsed = parse(&messages);
             if !messages.needs_section() {
                 return parsed;
             }
         }
-        self.with_state(|section, state| parse(&state, &section.messages(&state.header)))
+        self.with_state(|section, state| parse(&state.messages_in(section)))
     }
 
     fn current_state(&self, content_revision: u64) -> Option<Shared<DatasetState>> {
@@ -6169,7 +6170,7 @@ impl Dataset {
         if let Some(meta) = self.staged_meta()? {
             return Ok(meta.dimensions);
         }
-        self.with_messages(|state, messages| Ok(state.dataspace(messages)?.dimensions().to_vec()))
+        self.with_messages(|messages| Ok(messages.dataspace()?.dimensions().to_vec()))
     }
 
     /// Returns the dataset's maximum dimensions, when it is extensible.
@@ -6223,9 +6224,9 @@ impl Dataset {
         if let Some(meta) = self.staged_meta()? {
             return Ok(meta.maxshape);
         }
-        self.with_messages(|state, messages| {
-            Ok(state
-                .dataspace(messages)?
+        self.with_messages(|messages| {
+            Ok(messages
+                .dataspace()?
                 .extensible_max_dimensions()
                 .map(<[MaxExtent]>::to_vec))
         })
@@ -6256,7 +6257,7 @@ impl Dataset {
         if let Some(meta) = self.staged_meta()? {
             return Ok(meta.chunked.map(|chunked| chunked.chunk_shape));
         }
-        self.with_messages(|state, messages| {
+        self.with_messages(|messages| {
             let DataLayout::Chunked {
                 chunk_dimensions, ..
             } = messages.data_layout()?
@@ -6265,7 +6266,7 @@ impl Dataset {
             };
             Ok(strip_element_dimension(
                 &chunk_dimensions,
-                state.dataspace(messages)?,
+                messages.dataspace()?,
             ))
         })
     }
@@ -6325,7 +6326,7 @@ impl Dataset {
         if let Some(meta) = self.staged_meta()? {
             return meta.layout();
         }
-        self.with_messages(|state, messages| {
+        self.with_messages(|messages| {
             Ok(match messages.data_layout()? {
                 DataLayout::Compact { data } => Layout::Compact {
                     size: data.len() as u64,
@@ -6347,11 +6348,8 @@ impl Dataset {
                     index,
                     ..
                 } => Layout::Chunked {
-                    chunk_shape: strip_element_dimension(
-                        &chunk_dimensions,
-                        state.dataspace(messages)?,
-                    )
-                    .unwrap_or_default(),
+                    chunk_shape: strip_element_dimension(&chunk_dimensions, messages.dataspace()?)
+                        .unwrap_or_default(),
                     index: ChunkIndex::from_layout(index),
                     partial_edge_filtering: PartialEdgeFiltering::from_layout_flags(flags),
                 },
@@ -6398,8 +6396,8 @@ impl Dataset {
     pub fn chunks(&self) -> Result<Vec<Chunk>, Error> {
         let (dataspace, flags, chunk_dimensions, filters, records) =
             self.with_state(|section, state| {
-                let messages = section.messages(&state.header);
-                let dataspace = state.dataspace(&messages)?;
+                let messages = state.messages_in(section);
+                let dataspace = messages.dataspace()?;
                 let DataLayout::Chunked {
                     flags,
                     chunk_dimensions,
@@ -6466,7 +6464,11 @@ impl Dataset {
                 .collect::<Result<_, _>>()
                 .map_err(Error::from);
         }
-        self.with_messages(|_, messages| messages.filters())
+        #[expect(
+            clippy::redundant_closure_for_method_calls,
+            reason = "method item fixes the DatasetMessages lifetime and fails the higher-ranked bound"
+        )]
+        self.with_messages(|messages| messages.filters())
     }
 
     /// Returns the absolute file position of `address`, and `None` where a layout message stores
@@ -6519,9 +6521,7 @@ impl Dataset {
         let size = if let Some(meta) = self.staged_meta()? {
             hdf5_pure_format::__private::stored_element_size(&meta.datatype, width)?
         } else {
-            self.with_messages(|state, messages| {
-                Ok(state.datatype(messages)?.element_size_at(width)?)
-            })?
+            self.with_messages(|messages| Ok(messages.datatype()?.element_size_at(width)?))?
         };
         Ok(NonZeroU64::from(size).get())
     }
@@ -6555,7 +6555,7 @@ impl Dataset {
     ///
     /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_fvmessage
     pub fn fill_time(&self) -> Result<FillTime, Error> {
-        self.with_messages(|_, messages| {
+        self.with_messages(|messages| {
             Ok(messages
                 .with_fill_value(|view| view.fill_time())?
                 .unwrap_or(FillTime::IfSet))
@@ -6572,7 +6572,7 @@ impl Dataset {
     ///
     /// Returns [`Error::Format`] if the Fill Value message is malformed.
     pub(crate) fn defined_fill_bytes(&self) -> Result<Option<Vec<u8>>, Error> {
-        self.with_messages(|_, messages| {
+        self.with_messages(|messages| {
             Ok(messages
                 .fill_value()?
                 .and_then(FillValueMessage::into_value))
@@ -6581,14 +6581,14 @@ impl Dataset {
 
     /// Returns the user-defined fill value with the datatype of the same header.
     pub(crate) fn defined_fill_value(&self) -> Result<Option<(Vec<u8>, Datatype)>, Error> {
-        self.with_messages(|state, messages| {
+        self.with_messages(|messages| {
             let Some(bytes) = messages
                 .fill_value()?
                 .and_then(FillValueMessage::into_value)
             else {
                 return Ok(None);
             };
-            Ok(Some((bytes, state.datatype(messages)?.datatype().clone())))
+            Ok(Some((bytes, messages.datatype()?.datatype().clone())))
         })
     }
 
@@ -7129,7 +7129,7 @@ impl Dataset {
         if let Some(meta) = self.staged_meta()? {
             return Ok(meta.datatype);
         }
-        self.with_messages(|state, messages| Ok(state.datatype(messages)?.datatype().clone()))
+        self.with_messages(|messages| Ok(messages.datatype()?.datatype().clone()))
     }
 
     /// Returns the object-header address of this dataset's committed element type, as its
@@ -7147,15 +7147,23 @@ impl Dataset {
     }
 
     pub(crate) fn dataspace(&self) -> Result<Dataspace, Error> {
-        self.with_messages(|state, messages| Ok(state.dataspace(messages)?.clone()))
+        self.with_messages(|messages| Ok(messages.dataspace()?.clone()))
     }
 
     pub(crate) fn data_layout(&self) -> Result<DataLayout, Error> {
-        self.with_messages(|_, messages| messages.data_layout())
+        #[expect(
+            clippy::redundant_closure_for_method_calls,
+            reason = "method item fixes the DatasetMessages lifetime and fails the higher-ranked bound"
+        )]
+        self.with_messages(|messages| messages.data_layout())
     }
 
     pub(crate) fn filter_pipeline_parsed(&self) -> Result<Option<FilterPipeline>, Error> {
-        self.with_messages(|_, messages| messages.filter_pipeline())
+        #[expect(
+            clippy::redundant_closure_for_method_calls,
+            reason = "method item fixes the DatasetMessages lifetime and fails the higher-ranked bound"
+        )]
+        self.with_messages(|messages| messages.filter_pipeline())
     }
 
     /// Returns the current header, with the body of its Filter Pipeline message if that message is
@@ -7164,7 +7172,7 @@ impl Dataset {
         &self,
     ) -> Result<(Shared<DatasetState>, Option<OwnedBody>), Error> {
         self.with_state(|section, state| {
-            let shared_body = match section.messages(&state.header).filter_pipeline_body()? {
+            let shared_body = match state.messages_in(section).filter_pipeline_body()? {
                 Some(ResolvedBody::Shared(body)) => Some(body),
                 Some(ResolvedBody::Inline(_)) | None => None,
             };
@@ -7182,7 +7190,7 @@ impl Dataset {
     /// safe result is an error: [`read_raw`](Self::read_raw) and `repack` both
     /// return one.
     pub(crate) fn has_external_storage(&self) -> Result<bool, Error> {
-        self.with_messages(|_, messages| Ok(messages.has_external_storage()))
+        self.with_messages(|messages| Ok(messages.has_external_storage()))
     }
 
     /// Returns one [`ChunkInfo`](hdf5_pure_metadata::__private::chunk_index::ChunkInfo) per allocated chunk of this
@@ -7204,7 +7212,7 @@ impl Dataset {
                 chunk_dimensions,
                 index,
                 ..
-            } = section.messages(&state.header).data_layout()?
+            } = state.messages_in(section).data_layout()?
             else {
                 return Err(Error::Format(FormatError::ChunkedReadError(
                     "chunk enumeration requires a chunked dataset".into(),
