@@ -125,8 +125,8 @@ fn a_group_iterator_yields_handles_that_follow_commits_made_in_the_loop() {
 #[case::groups(Listing::Groups, &["dataset", "added"])]
 #[case::iter_datasets(Listing::IterDatasets, &["group", "type"])]
 #[case::iter_groups(Listing::IterGroups, &["dataset", "added"])]
-#[case::named_datatypes(Listing::NamedDatatypes, &["type"])]
-fn only_dataset_and_group_listings_apply_staged_replacements_of_another_class(
+#[case::named_datatypes(Listing::NamedDatatypes, &[])]
+fn group_listings_apply_staged_replacements_of_another_class(
     #[case] listing: Listing,
     #[case] expected: &[&str],
 ) {
@@ -157,6 +157,7 @@ fn only_dataset_and_group_listings_apply_staged_replacements_of_another_class(
 #[case::groups(Listing::Groups, &["group"])]
 #[case::iter_datasets(Listing::IterDatasets, &["dataset"])]
 #[case::iter_groups(Listing::IterGroups, &["group"])]
+#[case::named_datatypes(Listing::NamedDatatypes, &[])]
 fn a_listing_of_a_staged_group_returns_its_staged_members(
     #[case] listing: Listing,
     #[case] expected: &[&str],
@@ -165,17 +166,6 @@ fn a_listing_of_a_staged_group_returns_its_staged_members(
     let file = open_with_staged_group(&path);
     let group = file.group("staged").unwrap();
     assert_eq!(listing.names(&group).unwrap(), expected);
-}
-
-#[test]
-fn a_named_datatype_listing_of_a_staged_group_returns_not_committed() {
-    let path = temp::temp_path("staged-group-datatypes.h5");
-    let file = open_with_staged_group(&path);
-    let err = file.group("staged").unwrap().named_datatypes().unwrap_err();
-    let Error::NotCommitted(group_path) = &err else {
-        panic!("expected NotCommitted, got {err:?}");
-    };
-    assert_eq!(group_path, "staged");
 }
 
 #[rstest]
