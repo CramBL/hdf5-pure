@@ -179,6 +179,24 @@ impl WriteEngine {
         Ok(())
     }
 
+    /// Returns each staged ancestor of `path` with its creation identity.
+    pub(crate) fn staged_ancestor_creations(
+        &self,
+        path: &ObjectPathBuf,
+    ) -> Vec<(ObjectPathBuf, CreationId)> {
+        if !self.has_staged_creations() || path.len() <= 1 {
+            return Vec::new();
+        }
+        (1..path.len())
+            .filter_map(|depth| {
+                let ancestor = path.prefix(depth);
+                self.staged
+                    .creation_at(&ancestor)
+                    .map(|(_, creation)| (ancestor, creation))
+            })
+            .collect()
+    }
+
     /// Returns metadata from the dataset creation staged at `path`.
     ///
     /// The fields are copied from the same [`FlatDataset`] used during the commit.
