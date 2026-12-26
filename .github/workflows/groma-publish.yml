@@ -45,4 +45,4 @@ jobs:
           command: publish
           # Runs from the default branch, so a pull request that bumps `groma` is still
           # published by the old version. It rejects analyses with a newer schema.
-          version: "0.7.0"
+          version: "0.8.0"
