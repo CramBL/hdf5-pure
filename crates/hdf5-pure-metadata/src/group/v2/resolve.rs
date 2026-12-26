@@ -265,9 +265,9 @@ pub fn collect_dense_group_index_storage_extents(
 ///
 /// # Errors
 ///
-/// Returns [`FormatError::PathNotFound`] if a dense group has no B-tree name index address, and
-/// the [`FormatError`] of the first structure that does not parse. Returns errors from
-/// [`PhysicalBytes::stored`] when constructing the stored view.
+/// Returns [`FormatError::MissingDenseLinkNameIndex`] if a dense group does not store a B-tree
+/// name index address, and the [`FormatError`] of the first structure that does not parse. Returns
+/// errors from [`PhysicalBytes::stored`] when constructing the stored view.
 pub(super) fn resolve_v2_group_entries_from_bytes(
     physical: PhysicalBytes<'_>,
     access_mode: AccessMode,
@@ -629,7 +629,7 @@ pub(super) fn scan_compact_links(
 ///
 /// # Errors
 ///
-/// Returns [`FormatError::PathNotFound`] if a dense group has no name index,
+/// Returns [`FormatError::MissingDenseLinkNameIndex`] if a dense group does not store a name index,
 /// [`FormatError::InvalidBTreeNodeType`] if the name index's client type is not 5, and
 /// [`FormatError::InvalidBTreeV2Signature`] if a record is too short for its hash and heap ID.
 /// Returns errors from address resolution, group metadata parsing, heap access, or link target
@@ -663,7 +663,7 @@ pub(super) fn find_noncompact_link_from_bytes(
         fractal_heap::read_header_and_range_from_source(&heap_source, heap_address, widths)?;
     let index = info
         .btree_name_index_address()
-        .ok_or_else(|| FormatError::PathNotFound(String::from("no B-tree v2 name index")))?;
+        .ok_or(FormatError::MissingDenseLinkNameIndex)?;
     let btree = BTreeV2Header::parse_at(file_data, index.get().to_usize()?, widths)?;
     let index = BTreeV2LinkNameIndex::new(&btree, widths.offsets, heap_header.heap_id_length)?;
     let layout = FractalHeapIdLayout::new(&heap_header, widths.offsets, widths.lengths);
@@ -720,7 +720,7 @@ pub(super) fn find_noncompact_link(
         fractal_heap::read_header_and_range_from_source(&heap_source, heap_address, widths)?;
     let index = info
         .btree_name_index_address()
-        .ok_or_else(|| FormatError::PathNotFound(String::from("no B-tree v2 name index")))?;
+        .ok_or(FormatError::MissingDenseLinkNameIndex)?;
     let btree = BTreeV2Header::parse_from_source(&BTreeV2Source::new(&stored), index, widths)?;
     let index = BTreeV2LinkNameIndex::new(&btree, widths.offsets, heap_header.heap_id_length)?;
     let layout = FractalHeapIdLayout::new(&heap_header, widths.offsets, widths.lengths);
@@ -820,7 +820,8 @@ fn read_named_target(
 ///
 /// # Errors
 ///
-/// Returns [`FormatError::PathNotFound`] if the link info has no B-tree name index address,
+/// Returns [`FormatError::MissingDenseLinkNameIndex`] if the link info does not store a B-tree
+/// name index address,
 /// [`FormatError::InvalidBTreeNodeType`] if the name index's client type is not 5, and
 /// [`FormatError::InvalidBTreeV2Signature`] if a record is too short for its hash and heap ID.
 /// Returns the [`FormatError`] of the first dense-storage structure that does not parse.
@@ -838,7 +839,7 @@ pub(super) fn resolve_dense_entries(
 
     let btree_addr = link_info
         .btree_name_index_address()
-        .ok_or_else(|| FormatError::PathNotFound(String::from("no B-tree v2 name index")))?;
+        .ok_or(FormatError::MissingDenseLinkNameIndex)?;
     let btree_hdr = BTreeV2Header::parse_at(file_data, btree_addr.get().to_usize()?, widths)?;
     let context = BTreeV2LinkRecordContext::for_name_index(&btree_hdr, fh.heap_id_length)?;
     let records = btree_v2::collect_btree_v2_records(source, &btree_hdr, widths.offsets)?;
@@ -927,7 +928,7 @@ pub fn resolve_path_any_from_bytes(
 ///
 /// # Errors
 ///
-/// Returns [`FormatError::PathNotFound`] if the header does not describe a group, and the
+/// Returns [`FormatError::ObjectHeaderNotAGroup`] if the header does not describe a group, and the
 /// [`FormatError`] of the first structure of the group that does not parse.
 pub fn resolve_group_entries_from_bytes(
     physical: PhysicalBytes<'_>,
@@ -937,11 +938,10 @@ pub fn resolve_group_entries_from_bytes(
     group_leaf_node_k: Option<NonZeroU16>,
     projection: GroupEntryProjection,
 ) -> Result<Vec<GroupEntry>, FormatError> {
-    if object_header.is_v1_group() {
-        let (_, body) = object_header
-            .message_bodies()
-            .find(|(m, _)| m.msg_type == MessageType::SYMBOL_TABLE)
-            .ok_or_else(|| FormatError::PathNotFound(String::from("no symbol table message")))?;
+    if let Some((_, body)) = object_header
+        .message_bodies()
+        .find(|(m, _)| m.msg_type == MessageType::SYMBOL_TABLE)
+    {
         let stm = body
             .decode::<SymbolTableMessage>(widths.offsets)?
             .into_value();
@@ -955,9 +955,7 @@ pub fn resolve_group_entries_from_bytes(
             projection,
         )
     } else {
-        Err(FormatError::PathNotFound(String::from(
-            "object header is not a group",
-        )))
+        Err(FormatError::ObjectHeaderNotAGroup)
     }
 }
 
@@ -1021,11 +1019,10 @@ pub fn resolve_group_entries(
     projection: GroupEntryProjection,
 ) -> Result<Vec<GroupEntry>, FormatError> {
     let widths = source.widths();
-    if object_header.is_v1_group() {
-        let (_, body) = object_header
-            .message_bodies()
-            .find(|(m, _)| m.msg_type == MessageType::SYMBOL_TABLE)
-            .ok_or_else(|| FormatError::PathNotFound(String::from("no symbol table message")))?;
+    if let Some((_, body)) = object_header
+        .message_bodies()
+        .find(|(m, _)| m.msg_type == MessageType::SYMBOL_TABLE)
+    {
         let stm = body
             .decode::<SymbolTableMessage>(widths.offsets)?
             .into_value();
@@ -1033,9 +1030,7 @@ pub fn resolve_group_entries(
     } else if object_header.is_v2_group() {
         resolve_v2_group_entries(source, access_mode, object_header, projection)
     } else {
-        Err(FormatError::PathNotFound(String::from(
-            "object header is not a group",
-        )))
+        Err(FormatError::ObjectHeaderNotAGroup)
     }
 }
 
@@ -1046,8 +1041,9 @@ pub fn resolve_group_entries(
 ///
 /// # Errors
 ///
-/// Returns [`FormatError::PathNotFound`] if a dense group has no B-tree name index address, and
-/// the [`FormatError`] of the first structure that does not parse or cannot be read from `source`.
+/// Returns [`FormatError::MissingDenseLinkNameIndex`] if a dense group does not store a B-tree
+/// name index address, and the [`FormatError`] of the first structure that does not parse or cannot
+/// be read from `source`.
 fn resolve_v2_group_entries(
     source: PhysicalView<impl ReadAt<PhysicalAddress> + Copy>,
     access_mode: AccessMode,
@@ -1093,7 +1089,7 @@ pub fn resolve_dense_entries_from_source(
 
     let btree_addr = link_info
         .btree_name_index_address()
-        .ok_or_else(|| FormatError::PathNotFound(String::from("no B-tree v2 name index")))?;
+        .ok_or(FormatError::MissingDenseLinkNameIndex)?;
     let btree_hdr =
         BTreeV2Header::parse_from_source(&BTreeV2Source::new(source), btree_addr, widths)?;
     let context = BTreeV2LinkRecordContext::for_name_index(&btree_hdr, fh.heap_id_length)?;

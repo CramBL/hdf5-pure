@@ -284,6 +284,23 @@ fn unsupported_filter_display_formats_known_recorded_and_numeric_ids(
     assert_eq!(error.to_string(), expected);
 }
 
+#[rstest::rstest]
+#[case::missing_dense_link_name_index(
+    FormatError::MissingDenseLinkNameIndex,
+    "dense group Link Info message has no version 2 B-tree link name index address"
+)]
+#[case::object_header_not_a_group(
+    FormatError::ObjectHeaderNotAGroup,
+    "object header does not describe a group"
+)]
+fn group_resolution_diagnostics_format_their_messages_without_sources(
+    #[case] error: FormatError,
+    #[case] expected: &str,
+) {
+    assert_eq!(error.to_string(), expected);
+    assert!(Error::source(&error).is_none());
+}
+
 // Version 1 collections use this geometry ("Global Heap", format specification, version 4.0).
 const HEAP_MINIMUM: u64 = 4096;
 

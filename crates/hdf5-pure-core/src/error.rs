@@ -1451,6 +1451,14 @@ pub enum FormatError {
         /// The physical address of the first byte past the collection.
         collection_end: u64,
     },
+    /// A dense group's Link Info message does not store a version 2 B-tree link name index address.
+    ///
+    /// The Link Info message stores a fractal heap address while its "Address of v2 B-tree for
+    /// Name Index" field holds the undefined address. Both fields are defined in "The Link Info
+    /// Message" of the [format specification, version 4.0][spec].
+    ///
+    /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_linkinfo
+    MissingDenseLinkNameIndex,
     /// A managed fractal-heap object has no allocated block at its heap offset.
     MissingFractalHeapBlock {
         /// The object's byte offset in the heap's managed address space.
@@ -1513,6 +1521,13 @@ pub enum FormatError {
     },
     /// A version 2 object header message type exceeds its one-byte field.
     ObjectHeaderMessageTypeTooLarge(u16),
+    /// An object header does not describe a group.
+    ///
+    /// Resolving group entries requires a
+    /// [`MessageType::SYMBOL_TABLE`](crate::MessageType::SYMBOL_TABLE),
+    /// [`MessageType::LINK_INFO`](crate::MessageType::LINK_INFO), or
+    /// [`MessageType::LINK`](crate::MessageType::LINK) message in the object header.
+    ObjectHeaderNotAGroup,
     /// Address or size arithmetic exceeded the range of its integer type.
     OffsetOverflow {
         /// First operand (typically the base offset/address).
@@ -2037,6 +2052,12 @@ impl fmt::Display for FormatError {
                 f,
                 "truncated file: recorded EOF is {expected_eof}, physical length is {actual_len}"
             ),
+            Self::MissingDenseLinkNameIndex => {
+                write!(
+                    f,
+                    "dense group Link Info message has no version 2 B-tree link name index address"
+                )
+            }
             Self::MissingFractalHeapBlock {
                 heap_offset,
                 object_length,
@@ -3496,6 +3517,9 @@ impl fmt::Display for FormatError {
                     "object header message type {message_type:#06x} exceeds one byte"
                 )
             }
+            Self::ObjectHeaderNotAGroup => {
+                write!(f, "object header does not describe a group")
+            }
             Self::AttributeFieldTooLong {
                 name,
                 field,
@@ -3956,6 +3980,7 @@ impl Error for FormatError {
             | Self::LogicalDataSizeMismatch { .. }
             | Self::LogicalShapeDataMismatch { .. }
             | Self::MisplacedGlobalHeapFreeSpace { .. }
+            | Self::MissingDenseLinkNameIndex
             | Self::MissingFractalHeapBlock { .. }
             | Self::MissingNumericDatatypeProperty { .. }
             | Self::NestingDepthExceeded
@@ -3965,6 +3990,7 @@ impl Error for FormatError {
             | Self::ObjectHeaderMessageTooLarge { .. }
             | Self::ObjectHeaderMessageTypeMismatch { .. }
             | Self::ObjectHeaderMessageTypeTooLarge(..)
+            | Self::ObjectHeaderNotAGroup
             | Self::OffsetOverflow { .. }
             | Self::OpaqueTagTooLong { .. }
             | Self::OverlappingFloatingPointFields { .. }
