@@ -446,6 +446,12 @@ This is the first release in a long time to focus on API ergonomics and durabili
 
 #### Reading
 
+- Fixed `Group::named_datatypes` and related datatype lookups failing on staged groups or
+  ignoring staged edits and discarded group handles
+  ([#1697](https://github.com/CramBL/hdf5-pure/pull/1697)).
+- Fixed `Group::datasets` and other group listings omitting staged children and replacements on
+  groups reached by object reference
+  ([#1697](https://github.com/CramBL/hdf5-pure/pull/1697)).
 - Fixed `Dataset::read` and other reads of datasets, attributes, and committed datatypes failing or
   returning wrong values while another thread edits the same file
   ([#1651](https://github.com/CramBL/hdf5-pure/pull/1651)).
@@ -508,6 +514,9 @@ This is the first release in a long time to focus on API ergonomics and durabili
 
 #### In-place editing and durability
 
+- Fixed `Group::create_dataset` and related creation methods staging multi-component creations
+  after a staged ancestor was discarded
+  ([#1697](https://github.com/CramBL/hdf5-pure/pull/1697)).
 - Fixed a handle onto a discarded staged creation reading or editing a later object at the same path
   ([#1663](https://github.com/CramBL/hdf5-pure/pull/1663),
   [#1667](https://github.com/CramBL/hdf5-pure/pull/1667)).

@@ -4259,9 +4259,9 @@ impl Group {
     /// [`create_group`](Self::create_group)'s terms, for the group this creates
     /// and for everything the closure stages under it.
     ///
-    /// If this handle's staged creation is discarded before the call stages its
-    /// edits, as `build` can do, the call stages nothing and returns
-    /// [`Error::CreationDiscarded`].
+    /// If this handle's staged creation or a staged ancestor of `path` is discarded
+    /// before the call stages its edits, as `build` can do, the call stages nothing
+    /// and returns [`Error::CreationDiscarded`].
     ///
     /// ```no_run
     /// # use hdf5_pure_core::AttrValue;
@@ -4286,13 +4286,13 @@ impl Group {
         path: &str,
         build: impl FnOnce(&mut StagedGroup<'_>),
     ) -> Result<Self, Error> {
-        let child = self.child_edit_path(path)?;
+        let (child, ancestors) = self.prepare_child_creation(path)?;
         let mut ops = Vec::new();
         build(&mut StagedGroup {
             ops: &mut ops,
             path: child.clone(),
         });
-        let creation = self.apply_staged(|session| {
+        let creation = self.apply_staged(&ancestors, |session| {
             let creation = session.create_group(&child)?;
             for op in ops {
                 op.apply(session)?;
@@ -4354,8 +4354,8 @@ impl Group {
     /// [variable-length strings](DatasetBuilder::with_vlen_strings) and then sets a datatype that
     /// does not fit them.
     ///
-    /// Returns [`Error::CreationDiscarded`] and stages nothing if this handle's staged creation is
-    /// discarded before the dataset is staged, as `build` can do.
+    /// Returns [`Error::CreationDiscarded`] and stages nothing if this handle's staged creation or
+    /// a staged ancestor of `path` is discarded before the dataset is staged, as `build` can do.
     ///
     /// # Examples
     ///
@@ -4383,11 +4383,12 @@ impl Group {
         path: &str,
         build: impl FnOnce(&mut DatasetBuilder),
     ) -> Result<Dataset, Error> {
-        let child = self.child_edit_path(path)?;
+        let (child, ancestors) = self.prepare_child_creation(path)?;
         let mut builder = DatasetBuilder::new(path);
         build(&mut builder);
-        let creation =
-            self.apply_staged(|session| session.stage_created_dataset(&child, builder))?;
+        let creation = self.apply_staged(&ancestors, |session| {
+            session.stage_created_dataset(&child, builder)
+        })?;
         Ok(Dataset::pending(
             self.file.clone(),
             DatasetAccessProperties::new()
@@ -4545,20 +4546,6 @@ impl Group {
 
     /// Returns the root-relative path of the child `path` identifies, checked as the target of a
     /// staged edit.
-    ///
-    /// Paired with [`apply_staged`](Self::apply_staged): the checks run first so
-    /// a read-only or sealed file is reported before any user closure runs, the
-    /// closure then runs unlocked, and `apply_staged` takes the lock to record what
-    /// it built (issue #200).
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::EditUnsupported`] if `path` spells no link, since a write addresses a
-    /// link. Returns [`Error::ReadOnly`] if the
-    /// file is read-only or
-    /// this group has no path of its own, and the failures
-    /// [`check_staged_writable`](FileInner::check_staged_writable) and
-    /// [`refuse_if_discarded`](Self::refuse_if_discarded) report.
     fn child_edit_path(&self, path: &str) -> Result<ObjectPathBuf, Error> {
         self.file.check_staged_writable()?;
         self.refuse_if_discarded()?;
@@ -4573,16 +4560,47 @@ impl Group {
         self.child_path(&relative).ok_or(Error::ReadOnly)
     }
 
-    /// Records an already-built creation on the writable session and returns its identity,
-    /// holding the lock only for the duration of `stage`.
-    ///
-    /// The file and this handle's creation are checked here because the closure that built the
-    /// creation ran unlocked and could have closed the file or discarded this handle's creation.
+    /// Checks that staged edits are permitted on this group and returns the target path and staged
+    /// ancestors before a creation closure runs.
+    fn prepare_child_creation(
+        &self,
+        path: &str,
+    ) -> Result<(ObjectPathBuf, Vec<(ObjectPathBuf, CreationId)>), Error> {
+        self.file.check_staged_writable()?;
+        let relative = ObjectPath::parse(path);
+        let child = self.child_path(&relative);
+        let has_ancestors =
+            !relative.components().is_empty() && child.as_ref().is_some_and(|path| path.len() > 1);
+        let ancestors = if self.creation.is_some() || has_ancestors {
+            self.file.with_read_section(|section| -> Result<_, Error> {
+                self.require_creation_in(section)?;
+                Ok(match (&child, section.engine()) {
+                    (Some(child), Some(engine)) if has_ancestors => {
+                        engine.staged_ancestor_creations(child)
+                    }
+                    _ => Vec::new(),
+                })
+            })?
+        } else {
+            Vec::new()
+        };
+        if relative.components().is_empty() {
+            return Err(Error::EditUnsupported(NO_LINK_TO_WRITE));
+        }
+        Ok((child.ok_or(Error::ReadOnly)?, ancestors))
+    }
+
+    /// Records an already-built creation on the writable session after checking this handle and
+    /// any staged `ancestors`.
     fn apply_staged(
         &self,
+        ancestors: &[(ObjectPathBuf, CreationId)],
         stage: impl FnOnce(&mut WriteEngine) -> Result<CreationId, Error>,
     ) -> Result<CreationId, Error> {
         self.with_session_mut(|session| {
+            for (ancestor, creation) in ancestors {
+                session.require_creation(ancestor, Some(*creation))?;
+            }
             // All or nothing: one call can carry a whole subtree, and each op is
             // validated as it is staged, so a refusal partway must not leave the
             // ops before it recorded.

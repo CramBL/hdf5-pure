@@ -346,6 +346,300 @@ fn a_handle_to_a_stored_group_stages_an_edit_whose_closure_discards_all_staged_e
     assert_eq!(file.root().groups().unwrap(), ["results"]);
 }
 
+#[rstest]
+#[case::dataset_through_root(
+    |file: &File, during: &dyn Fn()| {
+        file.root()
+            .create_dataset("results/created", |builder| {
+                during();
+                builder.with_data::<i32>(&[9]);
+            })
+            .map(drop)
+    }
+)]
+#[case::group_through_root(
+    |file: &File, during: &dyn Fn()| {
+        file.root()
+            .create_group_with("results/created", |group| {
+                during();
+                group.set_attr("label", AttrValue::I64(1));
+            })
+            .map(drop)
+    }
+)]
+#[case::dataset_by_absolute_path_through_other_group(
+    |file: &File, during: &dyn Fn()| {
+        file.group("other")
+            .unwrap()
+            .create_dataset("/results/created", |builder| {
+                during();
+                builder.with_data::<i32>(&[9]);
+            })
+            .map(drop)
+    }
+)]
+#[case::group_by_absolute_path_through_other_group(
+    |file: &File, during: &dyn Fn()| {
+        file.group("other")
+            .unwrap()
+            .create_group_with("/results/created", |group| {
+                during();
+                group.set_attr("label", AttrValue::I64(1));
+            })
+            .map(drop)
+    }
+)]
+fn a_multi_component_creation_is_rejected_if_its_closure_discards_a_staged_ancestor(
+    #[case] create: fn(&File, &dyn Fn()) -> Result<(), Error>,
+    #[values(discard_edits, discard_edits_on_another_thread, reject_commit)] discard: fn(&File),
+) {
+    let fixture = Fixture::new();
+    let file = fixture.open();
+    file.root().create_group("other").unwrap();
+    file.commit().unwrap();
+    let before = fixture.bytes();
+
+    file.root().delete("results").unwrap();
+    file.root().create_group("results").unwrap();
+
+    let error = create(&file, &|| discard(&file)).unwrap_err();
+    assertion::creation_discarded(error, "results");
+    assert!(!file.has_staged_edits());
+
+    file.commit().unwrap();
+    assert_eq!(fixture.bytes(), before);
+    file.close().unwrap();
+}
+
+#[rstest]
+#[case::dataset_through_root(
+    |file: &File, during: &dyn Fn()| {
+        file.root()
+            .create_dataset("results/created", |builder| {
+                during();
+                builder.with_data::<i32>(&[9]);
+            })
+            .map(drop)
+    }
+)]
+#[case::group_through_root(
+    |file: &File, during: &dyn Fn()| {
+        file.root()
+            .create_group_with("results/created", |group| {
+                during();
+                group.set_attr("label", AttrValue::I64(1));
+            })
+            .map(drop)
+    }
+)]
+#[case::dataset_by_absolute_path_through_other_group(
+    |file: &File, during: &dyn Fn()| {
+        file.group("other")
+            .unwrap()
+            .create_dataset("/results/created", |builder| {
+                during();
+                builder.with_data::<i32>(&[9]);
+            })
+            .map(drop)
+    }
+)]
+#[case::group_by_absolute_path_through_other_group(
+    |file: &File, during: &dyn Fn()| {
+        file.group("other")
+            .unwrap()
+            .create_group_with("/results/created", |group| {
+                during();
+                group.set_attr("label", AttrValue::I64(1));
+            })
+            .map(drop)
+    }
+)]
+fn a_multi_component_creation_is_rejected_if_its_closure_deletes_or_recreates_a_staged_ancestor(
+    #[case] create: fn(&File, &dyn Fn()) -> Result<(), Error>,
+    #[values(false, true)] recreate: bool,
+) {
+    let fixture = Fixture::new();
+    let file = fixture.open();
+    file.root().create_group("other").unwrap();
+    file.commit().unwrap();
+
+    file.root().delete("results").unwrap();
+    file.root().create_group("results").unwrap();
+
+    let error = create(&file, &|| {
+        file.root().delete("results").unwrap();
+        if recreate {
+            file.root().create_group("results").unwrap();
+        }
+    })
+    .unwrap_err();
+    assertion::creation_discarded(error, "results");
+
+    file.commit().unwrap();
+    if recreate {
+        let results = file.group("results").unwrap();
+        assert!(results.datasets().unwrap().is_empty());
+        assert!(results.groups().unwrap().is_empty());
+    } else {
+        assertion::path_not_found(file.group("results").unwrap_err(), "results");
+    }
+    file.close().unwrap();
+}
+
+#[rstest]
+#[case::dataset(
+    |outer: &Group, during: &dyn Fn()| {
+        outer
+            .create_dataset("sub/created", |builder| {
+                during();
+                builder.with_data::<i32>(&[9]);
+            })
+            .map(drop)
+    }
+)]
+#[case::group(
+    |outer: &Group, during: &dyn Fn()| {
+        outer
+            .create_group_with("sub/created", |group| {
+                during();
+                group.set_attr("label", AttrValue::I64(1));
+            })
+            .map(drop)
+    }
+)]
+fn a_relative_multi_component_creation_through_a_subgroup_detects_a_discarded_staged_ancestor(
+    #[case] create: fn(&Group, &dyn Fn()) -> Result<(), Error>,
+    #[values(false, true)] recreate: bool,
+) {
+    let fixture = Fixture::new();
+    let file = fixture.open();
+    file.root()
+        .create_group_with("outer", |outer| {
+            outer.create_group_with("sub", |sub| {
+                sub.create_dataset("stored", |builder| {
+                    builder.with_data::<i32>(&[1]);
+                });
+            });
+        })
+        .unwrap();
+    file.commit().unwrap();
+
+    let outer = file.group("outer").unwrap();
+    outer.delete("sub").unwrap();
+    outer.create_group("sub").unwrap();
+
+    let error = create(&outer, &|| {
+        if recreate {
+            outer.delete("sub").unwrap();
+            outer.create_group("sub").unwrap();
+        } else {
+            discard_edits(&file);
+        }
+    })
+    .unwrap_err();
+    assertion::creation_discarded(error, "outer/sub");
+
+    file.commit().unwrap();
+    let sub = outer.group("sub").unwrap();
+    if recreate {
+        assert!(sub.datasets().unwrap().is_empty());
+        assert!(sub.groups().unwrap().is_empty());
+    } else {
+        assert_eq!(sub.datasets().unwrap(), ["stored"]);
+        assert!(sub.groups().unwrap().is_empty());
+    }
+    drop(sub);
+    drop(outer);
+    file.close().unwrap();
+}
+
+#[rstest]
+#[case::discard_outer("outer", "outer")]
+#[case::discard_inner("outer/inner", "outer/inner")]
+fn a_multi_component_creation_reports_the_discarded_nested_staged_ancestor(
+    #[case] to_delete: &str,
+    #[case] expected_discarded: &str,
+) {
+    let fixture = Fixture::new();
+    let file = fixture.open();
+    file.root()
+        .create_group_with("outer", |outer| {
+            outer.create_group("inner");
+        })
+        .unwrap();
+
+    let error = file
+        .root()
+        .create_dataset("outer/inner/created", |builder| {
+            file.root().delete(to_delete).unwrap();
+            builder.with_data::<i32>(&[9]);
+        })
+        .unwrap_err();
+    assertion::creation_discarded(error, expected_discarded);
+
+    file.commit().unwrap();
+    if to_delete == "outer" {
+        assertion::path_not_found(file.group("outer").unwrap_err(), "outer");
+    } else {
+        assert!(file.group("outer").unwrap().groups().unwrap().is_empty());
+    }
+    file.close().unwrap();
+}
+
+#[test]
+fn a_multi_component_creation_succeeds_when_its_intermediate_ancestor_was_not_staged() {
+    let fixture = Fixture::new();
+    let file = fixture.open();
+    file.root().create_group("unrelated").unwrap();
+
+    file.root()
+        .create_dataset("results/created", |builder| {
+            discard_edits(&file);
+            builder.with_data::<i32>(&[9]);
+        })
+        .unwrap();
+    file.root()
+        .create_group_with("results/created_group", |group| {
+            group.set_attr("label", AttrValue::I64(1));
+        })
+        .unwrap();
+    file.commit().unwrap();
+
+    let results = file.group("results").unwrap();
+    let mut datasets = results.datasets().unwrap();
+    datasets.sort();
+    assert_eq!(datasets, ["created", "stored"]);
+    assert_eq!(results.groups().unwrap(), ["created_group"]);
+    assert_eq!(file.root().groups().unwrap(), ["results"]);
+    drop(results);
+    file.close().unwrap();
+}
+
+#[test]
+fn a_multi_component_creation_succeeds_when_its_closure_commits_the_staged_ancestor() {
+    let fixture = Fixture::new();
+    let file = fixture.open();
+    file.root().delete("results").unwrap();
+    file.root().create_group("results").unwrap();
+
+    file.root()
+        .create_dataset("results/created", |builder| {
+            file.commit().unwrap();
+            builder.with_data::<i32>(&[9]);
+        })
+        .unwrap();
+    file.commit().unwrap();
+
+    let results = file.group("results").unwrap();
+    assert_eq!(results.datasets().unwrap(), ["created"]);
+    assert_eq!(
+        results.dataset("created").unwrap().read::<i32>().unwrap(),
+        [9]
+    );
+    drop(results);
+    file.close().unwrap();
+}
+
 fn append_staged(created: &mut Creations, during: &dyn Fn()) -> Result<(), Error> {
     created.values.append_staged(|builder| {
         during();
