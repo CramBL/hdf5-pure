@@ -727,6 +727,10 @@ This is the first release in a long time to focus on API ergonomics and durabili
 
 ### Performance
 
+- Reduced chunk-cache lock contention for concurrent reads across cloned `Dataset` handles
+  ([#1700](https://github.com/CramBL/hdf5-pure/pull/1700)).
+- Reduced exclusive session-lock contention during `Dataset::append` alongside concurrent readers
+  ([#1700](https://github.com/CramBL/hdf5-pure/pull/1700)).
 - Reduced temporary allocations during `File::commit` and session closure on paged files with
   many free sections ([#1694](https://github.com/CramBL/hdf5-pure/pull/1694)).
 - `File::commit` keeps non-persistent trailing free space in the session until the

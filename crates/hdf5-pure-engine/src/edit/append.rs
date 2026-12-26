@@ -340,6 +340,26 @@ impl WriteEngine {
         Ok(())
     }
 
+    /// Returns cached append geometry for `target` without mutating engine state, or `None` when
+    /// its metadata is not cached.
+    pub(crate) fn cached_append_geometry(
+        &self,
+        target: AppendTarget<'_>,
+    ) -> Result<Option<AppendGeometry>, Error> {
+        self.check_append_target(target)?;
+        let oh_addr = match target {
+            AppendTarget::Path(dataset) => match self.resolved.get(dataset) {
+                Some(&addr) => addr,
+                None => return Ok(None),
+            },
+            AppendTarget::Header(addr) => addr,
+        };
+        Ok(self
+            .located
+            .get(&oh_addr)
+            .map(|state| self.build_append_geometry(state)))
+    }
+
     /// Returns the geometry and batch size for an immediate append.
     ///
     /// The same target restrictions apply as in
@@ -356,20 +376,24 @@ impl WriteEngine {
         target: AppendTarget<'_>,
     ) -> Result<AppendGeometry, Error> {
         let oh_addr = self.append_prepare(target)?;
-        let st = &self.located[&oh_addr];
-        let chunk_elems = st.index.chunk_elems();
-        Ok(AppendGeometry {
+        Ok(self.build_append_geometry(&self.located[&oh_addr]))
+    }
+
+    /// Builds an [`AppendGeometry`] from `state` and the engine's batch size.
+    fn build_append_geometry(&self, state: &LocatedState) -> AppendGeometry {
+        let chunk_elems = state.index.chunk_elems();
+        AppendGeometry {
             chunk_elems,
-            element_size: st.element_size,
-            current_dim: st.index.current_dim(),
-            maximum: st.index.maximum(),
-            lossy_filters: st
+            element_size: state.element_size,
+            current_dim: state.index.current_dim(),
+            maximum: state.index.maximum(),
+            lossy_filters: state
                 .pipeline
                 .as_ref()
                 .is_some_and(|p| !super::pipeline_lossless(p))
-                && !st.index.flags().partial_edge_chunks_stored_unfiltered(),
-            full_batch_elems: self.batch_elems(st.index.chunk_bytes(), chunk_elems),
-        })
+                && !state.index.flags().partial_edge_chunks_stored_unfiltered(),
+            full_batch_elems: self.batch_elems(state.index.chunk_bytes(), chunk_elems),
+        }
     }
 
     /// Applies an immediate append through the matching chunk-index writer.
@@ -766,17 +790,8 @@ impl WriteEngine {
         })
     }
 
-    /// Resolves an eligible append target and caches its metadata.
-    ///
-    /// The cache key is the object-header address, shared by every hard link to the dataset.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::AppendInPlaceUnsupported`] for a userblock, non-persistent PAGE storage,
-    /// conflicting staged edits, or an unsupported dataset, or [`Error::AppendUnsupported`] when
-    /// finite-index inspection rejects the stored reference count or a local metadata overlap.
-    /// Returns metadata read and parse errors.
-    pub(super) fn append_prepare(&mut self, target: AppendTarget<'_>) -> Result<ObjectId, Error> {
+    /// Checks whether an in-place append to `target` is allowed in the current session.
+    fn check_append_target(&self, target: AppendTarget<'_>) -> Result<(), Error> {
         if !self.context.superblock().base_address().is_zero() {
             return Err(Error::AppendInPlaceUnsupported(
                 "in-place append does not support a file with a userblock (non-zero base \
@@ -811,6 +826,21 @@ impl WriteEngine {
             }
             AppendTarget::Header(_) => {}
         }
+        Ok(())
+    }
+
+    /// Resolves an eligible append target and caches its metadata.
+    ///
+    /// The cache key is the object-header address, shared by every hard link to the dataset.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::AppendInPlaceUnsupported`] for a userblock, non-persistent PAGE storage,
+    /// conflicting staged edits, or an unsupported dataset, or [`Error::AppendUnsupported`] when
+    /// finite-index inspection rejects the stored reference count or a local metadata overlap.
+    /// Returns metadata read and parse errors.
+    pub(super) fn append_prepare(&mut self, target: AppendTarget<'_>) -> Result<ObjectId, Error> {
+        self.check_append_target(target)?;
 
         let oh_addr = match target {
             AppendTarget::Path(dataset) => match self.resolved.get(dataset) {
@@ -979,6 +1009,7 @@ pub(crate) enum AppendTarget<'a> {
 }
 
 /// Describes chunk-aligned batching without materializing append bytes.
+#[derive(Debug)]
 pub(crate) struct AppendGeometry {
     /// Elements per chunk along the first dimension.
     pub(crate) chunk_elems: u64,
