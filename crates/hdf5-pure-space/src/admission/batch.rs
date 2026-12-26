@@ -38,6 +38,10 @@ impl<C> OrderedReturns<C> {
         }
         Ok(Self { entries })
     }
+
+    pub(crate) fn len(&self) -> usize {
+        self.entries.len()
+    }
 }
 
 impl<C> IntoIterator for OrderedReturns<C> {

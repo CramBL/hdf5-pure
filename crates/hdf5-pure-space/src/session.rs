@@ -810,10 +810,9 @@ impl SessionSpace {
                 space.free.release(space.threshold, extent, ());
             }
             Self::Paged(space) => {
-                let (post, _) = space
+                space
                     .paged
-                    .post_free(space.threshold, eoa, [(extent, class)], []);
-                space.paged.adopt_post_free(post, false, None);
+                    .record_freed(space.threshold, eoa, extent, class);
             }
         }
     }
@@ -833,14 +832,9 @@ impl SessionSpace {
                 ));
             }
             Self::Paged(space) => {
-                let (mut post, released_eoa) =
-                    space.paged.post_free(space.threshold, eoa, extents, []);
-                if let Some(restored) = Extent::between(released_eoa, eoa).and_then(|extent| {
-                    extent.aligned_interior(ByteLength::new(space.paged.page_size().get()))
-                }) {
-                    post.track(restored, PageType::Raw.into());
-                }
-                space.paged.adopt_post_free(post, false, None);
+                space
+                    .paged
+                    .record_freed_batch(space.threshold, eoa, extents);
             }
         }
     }

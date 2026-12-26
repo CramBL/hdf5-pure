@@ -112,6 +112,55 @@ fn whole_page_returns_do_not_allocate_by_page_count(#[case] pages: u64) {
     assert_allocations(usage, 2, 4_096, 24);
 }
 
+#[rstest]
+#[case::single_record_freed(false)]
+#[case::small_record_freed_batch(true)]
+fn paged_in_place_frees_do_not_allocate_by_tracked_section_count(#[case] batch: bool) {
+    let section_count = 3_840u64;
+    let tracked: Vec<_> = (0..section_count)
+        .map(|index| extent((index * 2 + 1) * PAGE + 64, 256))
+        .collect();
+    let mut space = SessionSpace::from_persisted(
+        Some(FileSpaceStrategy::Page),
+        ByteLength::new(1),
+        FileSpacePageSize::DEFAULT,
+        tracked
+            .iter()
+            .map(|&extent| (Some(ManagerKind::PagedSmallRaw), extent)),
+    )
+    .unwrap();
+    let eoa = RelativeAddress::new((section_count * 2 + 20) * PAGE);
+    let freed_one = extent((section_count * 2 + 4) * PAGE + 64, 128);
+    let freed_two = extent((section_count * 2 + 6) * PAGE + 64, 128);
+    let freed_three = extent((section_count * 2 + 8) * PAGE + 64, 128);
+    let list_copy_bytes = (tracked.len() * size_of::<Extent>()) as u64;
+    let ((), usage) = measure(&format!("paged_in_place_free_{batch}"), || {
+        if batch {
+            space.record_freed_batch(
+                eoa,
+                [
+                    (freed_one, PageType::Meta.into()),
+                    (freed_two, RAW),
+                    (freed_three, PageType::Meta.into()),
+                ],
+            );
+        } else {
+            space.record_freed(eoa, freed_one, PageType::Meta.into());
+        }
+    });
+    assert!(usage.bytes < list_copy_bytes / 16, "{usage}");
+    assert!(usage.blocks <= 8, "{usage}");
+    let sections = space.paged_sections().unwrap();
+    if batch {
+        assert_eq!(sections.metadata(), [freed_one, freed_three]);
+        assert_eq!(sections.raw().len(), tracked.len() + 1);
+        assert_eq!(sections.raw().last(), Some(&freed_two));
+    } else {
+        assert_eq!(sections.metadata(), [freed_one]);
+        assert_eq!(sections.raw(), tracked);
+    }
+}
+
 struct FragmentedReturns {
     tracked: Vec<Extent>,
     returned: Vec<Extent>,

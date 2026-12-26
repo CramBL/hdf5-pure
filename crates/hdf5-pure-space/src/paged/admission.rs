@@ -57,12 +57,57 @@ impl PagedPostFree {
             reason = "callers return each allocation once, with its original length"
         )]
         let returned = OrderedReturns::new(returned).expect("returned allocations do not overlap");
+        if returned.len() <= SMALL_ADMISSION_BATCH_LIMIT {
+            return self.release_small_batch(threshold, returned);
+        }
         let admission = PageAdmission::new(self, threshold, returned);
         let ([meta, raw, dead], dropped) = admission.run();
         self.meta = meta;
         self.raw = raw;
         self.dead = dead;
         dropped
+    }
+
+    fn release_small_batch(
+        &mut self,
+        threshold: ByteLength,
+        returned: OrderedReturns<FreeClass>,
+    ) -> Vec<(Extent, FreeClass)> {
+        let mut pending = Vec::new();
+        for (extent, class) in returned {
+            if extent.len() >= threshold {
+                self.track_disjoint(extent, class);
+            } else {
+                pending.push((extent, class));
+            }
+        }
+        loop {
+            let offered = pending.len();
+            pending.retain(|&(extent, class)| {
+                if !self.merges(extent) {
+                    return true;
+                }
+                self.track_disjoint(extent, class);
+                false
+            });
+            if pending.len() == offered {
+                break;
+            }
+        }
+        pending
+    }
+
+    fn track_disjoint(&mut self, extent: Extent, class: FreeClass) {
+        let list = match class {
+            FreeClass::Dead => &mut self.dead,
+            FreeClass::Page(PageType::Meta) => &mut self.meta,
+            FreeClass::Page(PageType::Raw) => &mut self.raw,
+        };
+        assert!(
+            !list.overlaps(extent),
+            "returned allocation overlaps tracked space"
+        );
+        list.free(extent);
     }
 }
 
@@ -280,5 +325,24 @@ impl ClassIndex {
         let Self { regions } = self;
         FreeList::from_sorted(regions.into_values())
             .expect("indexed free extents are sorted and disjoint")
+    }
+}
+
+pub(super) const SMALL_ADMISSION_BATCH_LIMIT: usize = 16;
+
+#[cfg(test)]
+impl PagedPostFree {
+    pub(super) fn release_batch_indexed(
+        &mut self,
+        threshold: ByteLength,
+        returned: Vec<(Extent, FreeClass)>,
+    ) -> Vec<(Extent, FreeClass)> {
+        let returned = OrderedReturns::new(returned).expect("returned allocations do not overlap");
+        let admission = PageAdmission::new(self, threshold, returned);
+        let ([meta, raw, dead], dropped) = admission.run();
+        self.meta = meta;
+        self.raw = raw;
+        self.dead = dead;
+        dropped
     }
 }
