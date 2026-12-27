@@ -90,6 +90,8 @@ serde = { version = "1", features = ["derive"] }
 tempfile.workspace = true
 test-util.workspace = true
 test-util-hdf5.workspace = true
+# Shares portable read adapters across native crosschecks.
+test-util-io = { workspace = true, features = ["std"] }
 
 [lints]
 workspace = true

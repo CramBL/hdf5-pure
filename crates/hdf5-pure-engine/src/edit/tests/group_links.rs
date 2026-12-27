@@ -1,4 +1,3 @@
-use core::cell::Cell;
 use core::ops::Range;
 use std::path::Path;
 
@@ -30,6 +29,7 @@ use hdf5_pure_metadata::__private::ImageFormat;
 use rstest::rstest;
 use test_util::btree::v2 as btree_v2;
 use test_util::widths::Widths;
+use test_util_io::{CountingSource, MemorySource, OriginSource};
 
 use crate::File;
 use crate::edit::WriteEngine;
@@ -255,11 +255,10 @@ fn dense_inspection_preserves_metadata_ownership_and_cache_admission(
     let mut physical = vec![0xAC; usize::try_from(base).unwrap()];
     physical.extend_from_slice(&image[512..]);
     let borrowed = BytesSource::new(&physical);
-    let allocating = CountingSource {
-        inner: BytesSource::new(physical.clone()),
-        reads: Cell::new(0),
-        origin: 37,
-    };
+    let allocating = CountingSource::new(OriginSource::new(
+        MemorySource::new(physical.clone()),
+        Ok(37),
+    ));
     let source: &dyn Source = if owned { &allocating } else { &borrowed };
     let cached = MetadataCachingSource::new(source, MetadataCacheConfig::new(8192));
     let opened = OpenedSource::from_source(
@@ -271,7 +270,7 @@ fn dense_inspection_preserves_metadata_ownership_and_cache_admission(
     );
     let first = group_links::inspect(&opened, widths(), &region).unwrap();
     let before = cached.metadata_cache_stats().unwrap();
-    let reads = allocating.reads.get();
+    let reads = allocating.read_count();
     let second = group_links::inspect(&opened, widths(), &region).unwrap();
     assert_eq!(first.links(), expected);
     assert_eq!(second.links(), expected);
@@ -283,7 +282,7 @@ fn dense_inspection_preserves_metadata_ownership_and_cache_admission(
         assert!(before.entries() > 0);
         assert!(after.hits() > before.hits());
         assert_eq!(after.misses(), before.misses());
-        assert_eq!(allocating.reads.get(), reads);
+        assert_eq!(allocating.read_count(), reads);
     } else {
         assert_eq!((after.hits(), after.entries(), after.bytes()), (0, 0, 0));
         assert_eq!(after.misses(), 2 * before.misses());
@@ -311,27 +310,6 @@ fn dense_inspection_preserves_metadata_ownership_and_cache_admission(
     if let Some(retained) = retained {
         assert_eq!(retained.as_ref(), btree_v2::SIGNATURE);
         assert_eq!(retained.offset(), base + address.get() + 37);
-    }
-}
-
-struct CountingSource {
-    inner: BytesSource<Vec<u8>>,
-    reads: Cell<u64>,
-    origin: u64,
-}
-
-impl Source for CountingSource {
-    fn len(&self) -> u64 {
-        self.inner.len()
-    }
-
-    fn metadata_origin(&self) -> Result<u64, FormatError> {
-        Ok(self.origin)
-    }
-
-    fn read_at(&self, offset: u64, buffer: &mut [u8]) -> Result<(), FormatError> {
-        self.reads.set(self.reads.get() + 1);
-        self.inner.read_at(offset, buffer)
     }
 }
 

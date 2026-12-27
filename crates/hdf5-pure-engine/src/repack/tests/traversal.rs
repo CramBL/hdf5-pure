@@ -1,5 +1,3 @@
-use alloc::sync::Arc;
-use core::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
 use hdf5_pure_core::__private::SuperblockExt as _;
@@ -9,9 +7,9 @@ use hdf5_pure_core::TraversalLimit;
 use hdf5_pure_format::__private::Encode as _;
 use hdf5_pure_metadata::__private::superblock::LocatedSuperblock;
 use rstest::rstest;
+use test_util_io::{CountingSource, MemorySource, SharedSource};
 
 use super::super::*;
-use crate::source::{BytesSource, Source};
 
 #[rstest]
 #[case::reuse(true)]
@@ -26,28 +24,26 @@ fn planning_consumes_discovery_headers(#[case] reuse: bool) {
         .with_unallocated_storage(Datatype::i32(), &[4])
         .set_attr("dataset", AttrValue::I32(11));
     builder.add_group(group.finish());
-    let reads = Arc::new(AtomicUsize::new(0));
-    let file = File::from_source(CountedSource {
-        bytes: BytesSource::new(builder.finish().unwrap()),
-        reads: Arc::clone(&reads),
-    })
-    .unwrap();
+    let reads = SharedSource::new(CountingSource::new(MemorySource::new(
+        builder.finish().unwrap(),
+    )));
+    let file = File::from_source(reads.clone()).unwrap();
     let objects = SourceObjects::discover(&file, &BTreeSet::new(), REPACK_BUDGET).unwrap();
     if !reuse {
         objects.release_headers();
     }
     let source = RepackSource { file, objects };
-    reads.store(0, Ordering::Relaxed);
+    reads.reset();
     for index in 0..source.len() {
         drop(source.load(index).unwrap());
     }
     assert_eq!(source.len(), 3);
-    assert_eq!(reads.load(Ordering::Relaxed), if reuse { 0 } else { 9 });
-    reads.store(0, Ordering::Relaxed);
+    assert_eq!(reads.read_count(), if reuse { 0 } else { 9 });
+    reads.reset();
     for index in 0..source.len() {
         drop(source.load(index).unwrap());
     }
-    assert_eq!(reads.load(Ordering::Relaxed), 9);
+    assert_eq!(reads.read_count(), 9);
 }
 
 #[rstest]
@@ -261,23 +257,6 @@ fn budget_source() -> File {
     group.create_dataset("b").with_data::<i32>(&[2]);
     builder.add_group(group.finish());
     File::from_bytes(builder.finish().unwrap()).unwrap()
-}
-
-struct CountedSource {
-    bytes: BytesSource<Vec<u8>>,
-    reads: Arc<AtomicUsize>,
-}
-
-impl Source for CountedSource {
-    fn len(&self) -> u64 {
-        self.bytes.len()
-    }
-
-    fn read_at(&self, offset: u64, out: &mut [u8]) -> Result<(), FormatError> {
-        let Self { bytes, reads } = self;
-        reads.fetch_add(1, Ordering::Relaxed);
-        bytes.read_at(offset, out)
-    }
 }
 
 // The stack `std::thread` gives a spawned thread on every Tier 1 platform.

@@ -9,11 +9,12 @@ use hdf5_pure_core::{BaseAddress, PhysicalAddress};
 use hdf5_pure_format::__private::{
     AccessMode, FormatWidths, MessageFilter, ObjectHeader, ObjectHeaderVersion,
 };
-use hdf5_pure_format::{FormatError, MessageType};
+use hdf5_pure_format::MessageType;
 use rstest::rstest;
 use test_util::object_header::v1;
 use test_util_hdf5::__private::c_object;
 use test_util_hdf5::file;
+use test_util_io::NonResidentBytes;
 
 #[rstest]
 #[case::version_1(ObjectHeaderVersion::One)]
@@ -56,7 +57,7 @@ fn buffered_and_streaming_traversals_report_the_header_libhdf5_reports(
     });
     let mut streamed_chunks = Vec::new();
     let streamed = traverse(
-        &CopyingSource(bytes.clone()),
+        &NonResidentBytes::new(bytes.clone()).with_owned_metadata(),
         address,
         widths,
         base,
@@ -218,26 +219,6 @@ fn write_continued_root(path: &Path, version: ObjectHeaderVersion) {
             .unwrap();
     }
     native.close().unwrap();
-}
-
-struct CopyingSource(Vec<u8>);
-
-impl ReadAt<PhysicalAddress> for CopyingSource {
-    fn len(&self) -> u64 {
-        ReadAt::len(self.0.as_slice())
-    }
-
-    fn read_into(&self, address: PhysicalAddress, buf: &mut [u8]) -> Result<(), FormatError> {
-        self.0.as_slice().read_into(address, buf)
-    }
-
-    fn read_metadata_bytes(
-        &self,
-        address: PhysicalAddress,
-        len: usize,
-    ) -> Result<Vec<u8>, FormatError> {
-        self.0.as_slice().read_metadata_bytes(address, len)
-    }
 }
 
 const ENTRIES: usize = 8;

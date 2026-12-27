@@ -152,6 +152,33 @@ fn failing_source_arm_and_disarm_control_reads(#[case] method: ReadMethod) {
 }
 
 #[rstest]
+#[case::payload(ReadMethod::Payload)]
+#[case::exact(ReadMethod::Exact)]
+#[case::metadata_at(ReadMethod::MetadataAt)]
+#[case::metadata(ReadMethod::Metadata)]
+fn failing_source_static_message_rejects_matching_reads_and_allows_disarmed_reads(
+    #[case] method: ReadMethod,
+) {
+    let source = FailingSource::with_source_error(
+        MemorySource::new([1, 2, 3, 4]),
+        FailRule::AtOffset(1),
+        "unreadable metadata",
+    );
+    assert_eq!(method.read(&source, 0, 1).unwrap(), [1]);
+    assert_eq!(
+        method.read(&source, 1, 2).unwrap_err(),
+        FormatError::Source("unreadable metadata".into())
+    );
+    source.set_failing(false);
+    assert_eq!(method.read(&source, 1, 2).unwrap(), [2, 3]);
+    source.set_failing(true);
+    assert_eq!(
+        method.read(&source, 1, 2).unwrap_err(),
+        FormatError::Source("unreadable metadata".into())
+    );
+}
+
+#[rstest]
 #[case::offset(FailRule::AtOffset(1))]
 #[case::range(FailRule::ExactRange(1, 2))]
 fn failing_source_rules_match_offsets_and_lengths(#[case] rule: FailRule) {

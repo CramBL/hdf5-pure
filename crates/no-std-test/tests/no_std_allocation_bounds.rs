@@ -3,14 +3,13 @@
 
 use core::marker::PhantomData;
 
-use hdf5_pure::{
-    DeflateLevel, File, FileAccessProperties, FileBuilder, FormatError, MetadataCacheConfig, Source,
-};
+use hdf5_pure::{DeflateLevel, File, FileAccessProperties, FileBuilder, MetadataCacheConfig};
 use hdf5_pure_filter::__private::Error as FilterError;
 use hdf5_pure_io::__private::{BytesSource, MetadataCachingSource};
 use rstest::rstest;
 use test_util::allocation::{self, Measured};
 use test_util::values;
+use test_util_io::MemorySource;
 
 #[global_allocator]
 static ALLOC: heapscope::Alloc = heapscope::Alloc::system();
@@ -386,25 +385,12 @@ impl Backend {
         match self {
             Self::Bytes => File::from_bytes(image),
             Self::CachedSource => File::from_source_with_options(
-                OwnedReads(image),
+                MemorySource::new(image),
                 FileAccessProperties::new()
                     .with_metadata_cache(MetadataCacheConfig::new(METADATA_CACHE)),
             ),
         }
         .unwrap()
-    }
-}
-
-// Unlike `BytesSource`, returns owned metadata, which the metadata cache retains.
-struct OwnedReads(Vec<u8>);
-
-impl Source for OwnedReads {
-    fn len(&self) -> u64 {
-        BytesSource::new(&self.0).len()
-    }
-
-    fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
-        BytesSource::new(&self.0).read_at(offset, buf)
     }
 }
 
