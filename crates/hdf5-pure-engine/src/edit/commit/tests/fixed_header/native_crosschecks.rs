@@ -163,7 +163,7 @@ fn fixed_header_staged_append_with_hard_links_and_attrs_matches_libhdf5(
         .collect();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = crate::reader::test_util::open_rw(&path).unwrap();
         session
             .dataset("a")
             .unwrap()
@@ -246,7 +246,7 @@ fn immediate_append_on_split_chunk_zero_dataspace_from_empty_matches_libhdf5(
 
     let header_addr = support::dataset_header_address(&path, "data");
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = crate::reader::test_util::open_rw(&path).unwrap();
         session
             .dataset("data")
             .unwrap()
@@ -280,7 +280,7 @@ fn immediate_append_on_split_chunk_zero_dataspace_from_empty_matches_libhdf5(
         (1..=11).collect()
     };
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = crate::reader::test_util::open_rw(&path).unwrap();
         let mut ds = session.dataset("data").unwrap();
         ds.append(&expected[..2]).unwrap();
         let mut appender = ds.buffered_appender().unwrap();
@@ -324,7 +324,7 @@ fn immediate_append_on_continuation_chunk_dataspace_fallback_matches_libhdf5(
         (10..=110).step_by(10).collect()
     };
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = crate::reader::test_util::open_rw(&path).unwrap();
         let mut ds = session.dataset("data").unwrap();
         ds.append(&expected[..2]).unwrap();
         let mut appender = ds.buffered_appender().unwrap();
@@ -409,7 +409,7 @@ fn staged_append_on_version_one_header_updates_dataset_at_fixed_address() {
     }
 
     let before_addr = support::dataset_header_address(&path, "data");
-    let session = File::open_rw(&path).unwrap();
+    let session = crate::reader::test_util::open_rw(&path).unwrap();
     session
         .dataset("data")
         .unwrap()

@@ -243,7 +243,7 @@ fn finite_appends_succeed_with_unrelated_objects_and_interleaved_commits(
     image.place(0, &superblock);
     std::fs::write(&path, image.build()).unwrap();
 
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let mut dataset = file.dataset("d").unwrap();
     dataset.append(&[1_i32]).unwrap();
     drop(dataset);
@@ -343,7 +343,7 @@ fn hard_linked_finite_datasets_append_in_place(
     image.place(0, &superblock);
     std::fs::write(&path, image.build()).unwrap();
 
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let mut dataset = file.dataset("d").unwrap();
     dataset.append(&[1_i32, 2_i32]).unwrap();
     drop(dataset);
@@ -405,7 +405,7 @@ fn finite_chunk_overlapping_free_space_superblock_or_manager_is_rejected(
         .with_data::<i32>(&[10; 128]);
     builder.write(&path).unwrap();
 
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     file.root().delete("scratch").unwrap();
     file.commit().unwrap();
     file.close().unwrap();
@@ -657,7 +657,7 @@ fn fixed_array_data_block_overlapping_superblock_free_space_or_manager_is_reject
         .with_data::<i32>(&[10; 128]);
     builder.write(&path).unwrap();
 
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     file.root().delete("scratch").unwrap();
     file.commit().unwrap();
     file.close().unwrap();
@@ -742,7 +742,7 @@ fn fixed_array_data_block_overlapping_superblock_free_space_or_manager_is_reject
 
     let before = bytes;
     std::fs::write(&path, &before).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let mut dataset = file.dataset("d").unwrap();
     let error = dataset.append(&[1_i32]).unwrap_err();
     assert!(
@@ -896,7 +896,7 @@ fn finite_chunk_overlapping_non_persistent_superblock_extension_is_rejected(
 
     let before = bytes;
     std::fs::write(&path, &before).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let mut dataset = file.dataset("d").unwrap();
     let error = dataset.append(&[1_i32]).unwrap_err();
     assert!(
@@ -1016,7 +1016,7 @@ fn finite_chunk_overlapping_v1_persisting_superblock_extension_is_rejected(
     assert_eq!(engine.extension_chunks, [ext_chunk]);
     drop(engine);
 
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let mut dataset = file.dataset("d").unwrap();
     let error = dataset.append(&[1_i32]).unwrap_err();
     let Error::InvalidSpaceOwnershipExtent {

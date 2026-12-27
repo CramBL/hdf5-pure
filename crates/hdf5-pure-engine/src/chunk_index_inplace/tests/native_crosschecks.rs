@@ -865,7 +865,7 @@ fn hard_linked_finite_datasets_append_in_place_and_match_libhdf5(
     native.link_hard("d", "alias").unwrap();
     native.close().unwrap();
 
-    let file = PureFile::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let expected_index = match index {
         FiniteChunkIndex::Single => crate::ChunkIndex::SingleChunk,
         FiniteChunkIndex::Fixed => crate::ChunkIndex::FixedArray,

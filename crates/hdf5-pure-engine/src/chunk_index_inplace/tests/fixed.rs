@@ -183,7 +183,7 @@ fn public_fixed_array_appends_use_the_session_store() {
         .with_maxshape(&[MaxExtent::fixed(16).unwrap()])
         .with_chunks(&[4]);
     builder.write(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let mut dataset = file.dataset("d").unwrap();
     dataset.append(&[1_i32, 2, 3, 4, 5]).unwrap();
     dataset.append(&[6_i32, 7, 8]).unwrap();
@@ -533,7 +533,7 @@ fn fixed_array_rejects_captured_predecessor_overlap_or_eof_overflow(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("fixed_overlap.h5");
     std::fs::write(&path, &before).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let mut dataset = file.dataset("d").unwrap();
     let error = dataset.append(&[1_i32, 2, 3, 4]).unwrap_err();
     match failure {
@@ -657,7 +657,7 @@ fn fixed_array_rejects_aliased_predecessors_across_pages() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("cross_page_alias.h5");
     std::fs::write(&path, &before).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let mut dataset = file.dataset("d").unwrap();
     let error = dataset.append(&[13_i32, 14, 15, 16]).unwrap_err();
     assert!(

@@ -88,7 +88,7 @@ fn a_query_of_inline_messages_acquires_the_session_only_after_an_edit(
 ) {
     let path = temp::temp_path("inline-queries.h5");
     write_appendable_dataset(&path);
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let dataset = file.dataset("values").unwrap();
 
     let (_, acquisitions) = session_observer::observe_acquisitions(|_| {}, || query(&dataset));
@@ -103,7 +103,7 @@ fn a_query_of_inline_messages_acquires_the_session_only_after_an_edit(
 fn clones_with_a_shared_chunk_cache_read_the_values_another_handle_appended() {
     let path = temp::temp_path("cloned-readers.h5");
     write_appendable_dataset(&path);
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let dataset = file.dataset("values").unwrap();
     let clone = dataset.clone();
     assert_eq!(dataset.read::<u32>().unwrap(), [0, 1, 2, 3]);
@@ -138,7 +138,7 @@ fn a_staged_numeric_dataset_returns_type_mismatch_to_a_string_read_and_not_commi
 {
     let path = temp::temp_path("staged-numbers.h5");
     write_appendable_dataset(&path);
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let dataset = file
         .root()
         .create_dataset("staged", |builder| write_numbers(builder, 1))
@@ -164,7 +164,7 @@ fn an_embedded_read_of_zero_elements_of_a_staged_dataset_returns_empty_data_outs
  {
     let path = temp::temp_path("staged-strings.h5");
     write_appendable_dataset(&path);
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let dataset = file
         .root()
         .create_dataset("staged", |builder| write_vlen_strings(builder, 1))
@@ -249,7 +249,7 @@ fn assert_read_returns_replacement(
     let expected = File::from_bytes(expected.finish().unwrap()).unwrap();
     let expected = read(&expected.dataset("values").unwrap());
 
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let dataset = file.dataset("values").unwrap();
     assert_ne!(read(&dataset), expected);
 

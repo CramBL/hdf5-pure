@@ -212,7 +212,7 @@ fn from_file_rejects_a_file_open_for_editing_and_reads_beside_a_reader() {
     let path = dir.path().join("record.mat");
     hdf5_pure_mat::to_file(&Record { gain: 2.5 }, &path).unwrap();
 
-    let editor = File::open_rw(&path).unwrap();
+    let editor = test_util_hdf5::session::open_rw(&path).unwrap();
     let error = hdf5_pure_mat::from_file::<Record, _>(&path).unwrap_err();
     let MatError::Hdf5(error) = error else {
         panic!("expected Hdf5, got {error:?}");

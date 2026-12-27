@@ -1009,7 +1009,7 @@ fn undersized_v1_non_root_relocates_once_under_v2_parent_and_rejects_multi_link_
     image.place(0, &sb);
     fs::write(&single_path, image.build()).unwrap();
 
-    let file = File::open_rw(&single_path).unwrap();
+    let file = crate::reader::test_util::open_rw(&single_path).unwrap();
     file.group("sub")
         .unwrap()
         .set_attr("tag", AttrValue::String("relocated_v1".into()))
@@ -1020,7 +1020,7 @@ fn undersized_v1_non_root_relocates_once_under_v2_parent_and_rejects_multi_link_
     let relocated_addr = support::group_header_address(&single_path, "sub");
     assert_ne!(relocated_addr.get(), child_addr);
 
-    let file = File::open_rw(&single_path).unwrap();
+    let file = crate::reader::test_util::open_rw(&single_path).unwrap();
     file.group("sub")
         .unwrap()
         .set_attr("second", AttrValue::I32(99))
@@ -1080,7 +1080,7 @@ fn undersized_v1_non_root_relocates_once_under_v2_parent_and_rejects_multi_link_
         fs::write(&reject_path, image.build()).unwrap();
 
         let before = fs::read(&reject_path).unwrap();
-        let file = File::open_rw(&reject_path).unwrap();
+        let file = crate::reader::test_util::open_rw(&reject_path).unwrap();
         file.group("a")
             .unwrap()
             .set_attr("tag", AttrValue::String("cannot_relocate".into()))
@@ -1156,7 +1156,7 @@ fn undersized_v1_root_relocates_once_and_stays_fixed(#[case] version: Superblock
     image.place(0, &sb);
     fs::write(&path, image.build()).unwrap();
 
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     file.root()
         .set_attr("first", AttrValue::String("relocate_v1_root".into()))
         .unwrap();
@@ -1179,7 +1179,7 @@ fn undersized_v1_root_relocates_once_and_stays_fixed(#[case] version: Superblock
     assert!(relocated_span.within_single_physical_sector());
     assert!(relocated_span.length() <= PHYSICAL_SECTOR_SIZE);
 
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     file.root().set_attr("second", AttrValue::I32(7)).unwrap();
     file.commit().unwrap();
     file.close().unwrap();

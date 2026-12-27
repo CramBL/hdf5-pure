@@ -685,7 +685,7 @@ fn deleting_a_replacement_character_name_rejects_invalid_utf8_before_writing() {
     let checksum = hdf5_pure_format::__private::jenkins_lookup3(&original[root..end]);
     original[end..end + 4].copy_from_slice(&checksum.to_le_bytes());
     std::fs::write(&path, &original).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     file.root().delete("�").unwrap();
     let error = file.commit().unwrap_err();
     assert!(

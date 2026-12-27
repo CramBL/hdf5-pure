@@ -11,7 +11,6 @@ use rstest::rstest;
 use test_util_hdf5::creation_order::Indexing;
 use test_util_hdf5::page_dense::{self, Contents};
 
-use crate::File;
 use crate::edit::WriteEngine;
 use crate::edit::attributes;
 use crate::edit::group_links;
@@ -36,7 +35,7 @@ fn dense_editor_blocks_preserve_page_geometry_and_reopen(
     let path = directory.path().join("dense.h5");
     page_dense::write_native(&path, page, base, contents, indexing);
     let initial_eof = std::fs::metadata(&path).unwrap().len();
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let group = file.group("g").unwrap();
     for index in 0..contents.removed() {
         group.delete(&format!("c{index:02}")).unwrap();
@@ -64,7 +63,7 @@ fn dense_editor_blocks_preserve_page_geometry_and_reopen(
     file.close().unwrap();
     let first = allocations(&path, page, contents, indexing, initial_eof);
     page_dense::assert_edited(&path, page, contents, indexing);
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     file.root()
         .set_attr("checkpoint", AttrValue::I64(17))
         .unwrap();

@@ -11,8 +11,10 @@ pub(in crate::reader) use test_util_hdf5::file_space::assert_eof_matches_physica
 pub(in crate::reader) use test_util_hdf5::file_space::serialized_manager_padding;
 
 use crate::ContiguousStorage;
+use crate::FileAccessProperties;
 use crate::Layout;
 use crate::ReadSeekSource;
+use crate::SyncPolicy;
 use crate::edit::SpaceOwnership;
 use crate::error::{Error, FormatError};
 use crate::reader::File;
@@ -29,6 +31,13 @@ pub(in crate::reader) fn open(path: &Path, backend: ReadBackend) -> Result<File,
         ReadBackend::Source => File::from_source(ReadSeekSource::new(fs::File::open(path)?)?),
         ReadBackend::Streaming => File::open(path),
     }
+}
+
+pub(crate) fn open_rw(path: &Path) -> Result<File, Error> {
+    File::open_rw_with_options(
+        path,
+        FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
+    )
 }
 
 /// Accounts for a fixture's file image and live reusable sections.

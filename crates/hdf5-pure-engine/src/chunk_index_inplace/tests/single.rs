@@ -501,7 +501,7 @@ fn single_chunk_storage_overlapping_continuation_or_beyond_eof_is_rejected(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("single_bounds.h5");
     std::fs::write(&path, &before).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let mut dataset = file.dataset("d").unwrap();
     let error = dataset.append(&[1_i32]).unwrap_err();
     match failure {
@@ -591,7 +591,7 @@ fn finite_index_rejects_zero_or_invalid_reference_count_headers(
     assert_eq!(*store.allocations.borrow(), []);
     assert_eq!(store.retired, []);
 
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let mut dataset = file.dataset("d").unwrap();
     let append_error = dataset.append(&[1_i32]).unwrap_err();
     assert!(
@@ -690,7 +690,7 @@ fn finite_index_rejects_overlapping_object_header_continuation_chunks(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("overlapping_header_chunks.h5");
     std::fs::write(&path, &before).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let mut dataset = file.dataset("d").unwrap();
     let append_error = dataset.append(&[1_i32]).unwrap_err();
     let Error::InvalidSpaceOwnershipExtent {
@@ -727,7 +727,7 @@ fn finite_index_accepts_positive_reference_counts_in_v1_and_v2_headers(
     let path = directory.path().join("refcount_accept.h5");
     std::fs::write(&path, &bytes).unwrap();
 
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let mut dataset = file.dataset("d").unwrap();
     dataset.append(&[1_i32]).unwrap();
     drop(dataset);

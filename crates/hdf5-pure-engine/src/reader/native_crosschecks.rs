@@ -66,7 +66,7 @@ fn native_persisted_sections_preserve_stored_and_physical_coordinates(
         expected.iter().map(|(_, length)| length).sum::<u64>()
     );
     original.close().unwrap();
-    let session = File::open_rw(&original_path).unwrap();
+    let session = reader_test_util::open_rw(&original_path).unwrap();
     let reusable = session.reusable_free_sections().unwrap();
     assert_eq!(reusable.section_count(), expected.len());
     assert_eq!(reusable.free_bytes(), persisted.free_bytes());

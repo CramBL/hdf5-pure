@@ -31,7 +31,7 @@ fn ordinary_editor_headers_obey_page_geometry_and_native_reads(
     let path = directory.path().join("edited.h5");
     let persist = !matches!(operation, Operation::Overwrite);
     page_object_headers::write_native(&path, page, base, layout, persist, padding);
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let parent = file.group("parent").unwrap();
     let nested = file.group("parent/nested").unwrap();
     let old_header = file

@@ -84,7 +84,7 @@ fn parsed_headers_read_metadata_again_after_an_in_place_change() {
         .with_chunks(&[2])
         .with_maxshape(&[MaxExtent::unlimited()]);
     builder.write(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let mut dataset = file.dataset("values").unwrap();
     let address = PhysicalAddress::new(dataset.header_address().unwrap());
     let (_, _, parsed) = file.hard_links_at(address).unwrap();
@@ -413,7 +413,7 @@ fn a_handle_follows_its_object_across_a_commit() {
     let path = dir.path().join("follow.h5");
     revalidation_fixture(&path);
 
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let mut ds = file.dataset("plain").unwrap();
     let group = file.group("g").unwrap();
 
@@ -442,6 +442,8 @@ fn a_handle_follows_its_object_across_a_commit() {
         group.dataset("child").unwrap().read::<i32>().unwrap(),
         vec![4, 5]
     );
+    drop(group);
+    drop(ds);
     file.close().unwrap();
 }
 
@@ -452,7 +454,7 @@ fn an_append_through_one_handle_is_what_another_reads() {
     let path = dir.path().join("two_handles.h5");
     revalidation_fixture(&path);
 
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let reader = file.dataset("log").unwrap();
     let mut writer = file.dataset("log").unwrap();
 
@@ -473,6 +475,8 @@ fn an_append_through_one_handle_is_what_another_reads() {
     );
     assert_eq!(reader.shape().unwrap(), vec![4]);
     assert_eq!(reader.read::<i32>().unwrap(), vec![0, 1, 2, 3]);
+    drop(writer);
+    drop(reader);
     file.close().unwrap();
 }
 
@@ -483,7 +487,7 @@ fn a_clone_is_a_second_handle_to_the_same_object() {
     let path = dir.path().join("clone.h5");
     revalidation_fixture(&path);
 
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let mut ds = file.dataset("log").unwrap();
     let copy = ds.clone();
     let root = file.root();
@@ -506,6 +510,10 @@ fn a_clone_is_a_second_handle_to_the_same_object() {
         root_copy.groups().unwrap().contains(&"later".to_owned()),
         "a cloned group handle follows its group across a commit too"
     );
+    drop(root_copy);
+    drop(root);
+    drop(copy);
+    drop(ds);
     file.close().unwrap();
 }
 
@@ -515,7 +523,7 @@ fn a_handle_to_a_deleted_object_refuses_rather_than_reading_what_it_left() {
     let path = dir.path().join("deleted.h5");
     revalidation_fixture(&path);
 
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let ds = file.dataset("plain").unwrap();
     assert_eq!(ds.read::<i32>().unwrap(), vec![7, 8, 9]);
 
@@ -530,6 +538,7 @@ fn a_handle_to_a_deleted_object_refuses_rather_than_reading_what_it_left() {
         "reading a deleted dataset must fail the way opening it does, got {:?}",
         ds.read::<i32>()
     );
+    drop(ds);
     file.close().unwrap();
 }
 
@@ -546,7 +555,7 @@ fn a_reference_handle_reads_until_a_commit_could_have_moved_its_object() {
     b.create_dataset("refs").with_path_references(&["log"]);
     b.write(&path).unwrap();
 
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let object = file
         .dataset("refs")
         .unwrap()
@@ -587,6 +596,8 @@ fn a_reference_handle_reads_until_a_commit_could_have_moved_its_object() {
     };
     let fresh = *ds;
     assert_eq!(fresh.read::<i32>().unwrap(), vec![0, 1, 2, 3]);
+    drop(fresh);
+    drop(by_ref);
     file.close().unwrap();
 }
 
@@ -707,7 +718,7 @@ fn every_write_entry_point_declares_what_it_changes() {
     for (name, change, step) in steps {
         let path = dir.path().join(format!("{}.h5", name.replace("::", "_")));
         revalidation_fixture(&path);
-        let file = File::open_rw(&path).unwrap();
+        let file = crate::reader::test_util::open_rw(&path).unwrap();
         let before = revisions(&file);
         step(&file);
         let after = revisions(&file);
@@ -732,7 +743,7 @@ fn every_write_entry_point_declares_what_it_changes() {
     // where they stand. Both counters therefore move once.
     let path = dir.path().join("File_close.h5");
     revalidation_fixture(&path);
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let before = revisions(&file);
     let by_path = file.dataset("plain").unwrap();
     let by_ref = {
@@ -741,7 +752,7 @@ fn every_write_entry_point_declares_what_it_changes() {
         b.create_dataset("refs").with_path_references(&["d"]);
         let refs_path = dir.path().join("File_close_refs.h5");
         b.write(&refs_path).unwrap();
-        let refs = File::open_rw(&refs_path).unwrap();
+        let refs = crate::reader::test_util::open_rw(&refs_path).unwrap();
         let object = refs
             .dataset("refs")
             .unwrap()
@@ -796,7 +807,7 @@ fn an_edit_that_moves_no_header_leaves_a_reference_handle_reading(
     b.create_dataset("refs").with_path_references(&["log"]);
     b.write(&path).unwrap();
 
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let object = file
         .dataset("refs")
         .unwrap()
@@ -820,7 +831,7 @@ fn a_handle_whose_path_becomes_a_group_keeps_refusing() {
     let path = dir.path().join("replaced.h5");
     revalidation_fixture(&path);
 
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let ds = file.dataset("plain").unwrap();
     assert_eq!(ds.read::<i32>().unwrap(), vec![7, 8, 9]);
 
@@ -841,6 +852,7 @@ fn a_handle_whose_path_becomes_a_group_keeps_refusing() {
         assert!(matches!(ds.read::<i32>(), Err(Error::NotADataset(ref path)) if path == "plain"));
         assert!(matches!(ds.shape(), Err(Error::NotADataset(ref path)) if path == "plain"));
     }
+    drop(ds);
     file.close().unwrap();
 }
 
@@ -1085,7 +1097,7 @@ fn a_group_handle_whose_path_becomes_a_dataset_keeps_refusing() {
     let path = dir.path().join("replaced_group.h5");
     revalidation_fixture(&path);
 
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let group = file.group("g").unwrap();
     assert!(group.datasets().unwrap().is_empty());
 
@@ -1114,6 +1126,7 @@ fn a_group_handle_whose_path_becomes_a_dataset_keeps_refusing() {
     // The path still names something, and that something still opens as
     // what it now is.
     assert_eq!(file.dataset("g").unwrap().read::<i32>().unwrap(), vec![7]);
+    drop(group);
     file.close().unwrap();
 }
 
@@ -1296,7 +1309,7 @@ fn assert_both_read_paths_agree(bytes: &[u8], what: &str) {
         read_everything(&f)
     };
     let via_source = {
-        let f = File::open_rw(&path).unwrap();
+        let f = crate::reader::test_util::open_rw(&path).unwrap();
         read_everything(&f)
     };
 
@@ -2592,7 +2605,7 @@ fn members_of_a_dereferenced_group_have_no_path() {
     let path = dir.path().join("refs.h5");
     std::fs::write(&path, dereferenced_group_file()).unwrap();
 
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let mut objects = file.dataset("refs").unwrap().dereference().unwrap();
     let object = objects.remove(0);
     let Object::Group(group) = object else {
@@ -2628,7 +2641,7 @@ fn a_member_handle_resolves_to_its_own_path() {
     let path = dir.path().join("members.h5");
     std::fs::write(&path, mixed_member_file(2, 2)).unwrap();
 
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let group = file.group("g1").unwrap();
     let (name, mut ds) = group
         .iter_datasets()

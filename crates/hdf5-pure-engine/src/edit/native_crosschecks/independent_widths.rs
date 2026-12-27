@@ -376,7 +376,7 @@ fn finite_all_ones_maxima_remain_finite_in_both_libraries(
         );
         assert_eq!(dataset.storage_size(), 0);
     }
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let mut dataset = file.dataset("schema").unwrap();
     assert_eq!(
         dataset.maxshape().unwrap(),
@@ -446,7 +446,7 @@ fn nonpersistent_page_and_userblock_preserve_narrow_native_values_and_domains(
     );
     let mut end = 1;
     for cycle in 0_u32..2 {
-        let file = File::open_rw(&path).unwrap();
+        let file = crate::reader::test_util::open_rw(&path).unwrap();
         let mut target = file.dataset("series").unwrap();
         target
             .append_staged(|append| {
@@ -668,7 +668,7 @@ fn legacy_reference_copy(widths: FormatWidths, site: ReferenceSite) {
     }
     object_copy::assert_legacy_reference(&path, site, 7);
     let before = std::fs::read(&path).unwrap();
-    let edited = File::open_rw(&path).unwrap();
+    let edited = crate::reader::test_util::open_rw(&path).unwrap();
     assert_reference_attribute_storage(&edited, &before, site);
     edited.copy("target", "copied").unwrap();
     edited.commit().unwrap();
@@ -770,7 +770,7 @@ fn version_two_files_preserve_independent_widths_during_public_edits(
             builder.write(&path).unwrap();
         }
     }
-    let edited = File::open_rw(&path).unwrap();
+    let edited = crate::reader::test_util::open_rw(&path).unwrap();
     assert_eq!(edited.superblock().version(), SuperblockVersion::Two);
     edited
         .root()

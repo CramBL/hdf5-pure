@@ -494,7 +494,7 @@ fn staged_commits_allocate_only_fresh_pages_and_preserve_userblock(
         [9; 64]
     );
     file.close().unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     file.root()
         .create_dataset("second", |dataset| {
             dataset.with_data::<u8>(&[11; 64]);
@@ -555,7 +555,7 @@ fn invalid_page_eoa_is_rejected_before_mutation(#[case] eoa: u64) {
         .unwrap();
     bytes[..encoded.len()].copy_from_slice(&encoded);
     fs::write(&path, &bytes).unwrap();
-    let error = File::open_rw(&path).unwrap_err();
+    let error = crate::reader::test_util::open_rw(&path).unwrap_err();
     if eoa == 1 {
         assert!(
             matches!(

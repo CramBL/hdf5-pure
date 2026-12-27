@@ -74,7 +74,7 @@ fn a_handle_that_kept_metadata_reads_the_new_version_after_an_edit(
     let mut builder = FileBuilder::new();
     write(&mut builder);
     builder.write(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let mut dataset = file.dataset("values").unwrap();
     let original = describe(&dataset);
     let clone = dataset.clone();
@@ -222,7 +222,7 @@ pub(super) fn open_streaming(path: &Path) -> File {
 }
 
 pub(super) fn open_editable(path: &Path) -> File {
-    File::open_rw(path).unwrap()
+    crate::reader::test_util::open_rw(path).unwrap()
 }
 
 pub(super) fn open_swmr(path: &Path) -> File {

@@ -331,7 +331,7 @@ fn a_version_0_superblock_commits_staged_edits() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("bounded-legacy.h5");
     write_fixture(&path, Storage::Inline);
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     file.root()
         .create_dataset("added", |dataset| {
             dataset.with_data::<i32>(&[41]);

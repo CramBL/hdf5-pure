@@ -29,7 +29,7 @@ fn a_session_reuses_the_free_space_an_earlier_session_persisted(
     let stamped = write_fixture(&path, strategy, userblock);
     let hole = reader_test_util::contiguous_extent(&File::open(&path).unwrap(), "b");
 
-    let first = File::open_rw(&path).unwrap();
+    let first = reader_test_util::open_rw(&path).unwrap();
     first.root().delete("b").unwrap();
     first.commit().unwrap();
     first.close().unwrap();
@@ -38,7 +38,7 @@ fn a_session_reuses_the_free_space_an_earlier_session_persisted(
         .persisted_free_sections()
         .unwrap()
         .unwrap();
-    let second = File::open_rw(&path).unwrap();
+    let second = reader_test_util::open_rw(&path).unwrap();
     let ownership = reader_test_util::ownership(&second).unwrap();
     let mut available_or_reused = ownership.reusable_free_space;
     available_or_reused.extend(ownership.live_metadata_space);
@@ -120,14 +120,14 @@ fn every_commit_keeps_the_userblock_and_writes_stored_manager_addresses(
     let stamped = write_fixture(&path, strategy, userblock);
     let mut manager_addrs = Vec::new();
     for step in Step::ALL {
-        let session = File::open_rw(&path).unwrap();
+        let session = reader_test_util::open_rw(&path).unwrap();
         step.apply(&session);
         session.commit().unwrap();
         if strategy == Strategy::Page {
             assert_owned_pages_homogeneous(&session, PAGE);
         }
         session.close().unwrap();
-        let settled = File::open_rw(&path).unwrap();
+        let settled = reader_test_util::open_rw(&path).unwrap();
         let reusable = settled.reusable_free_sections().unwrap();
         let ownership = reader_test_util::ownership(&settled).unwrap();
         settled.close().unwrap();
@@ -232,7 +232,7 @@ fn a_reopened_paged_session_reuses_each_page_type_in_its_own_pages(
     assert_eq!(pages.start, userblock + 2 * PAGE);
     assert_eq!(c.end, userblock + PAGE + 800);
 
-    let first = File::open_rw(&path).unwrap();
+    let first = reader_test_util::open_rw(&path).unwrap();
     first.root().delete("pages").unwrap();
     first.commit().unwrap();
     first.close().unwrap();

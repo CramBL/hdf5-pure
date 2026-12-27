@@ -138,7 +138,7 @@ fn iterate_across_edit(file: &File, edit: fn(&File)) -> (Dataset, Group) {
 
 fn open_empty(path: &Path) -> File {
     FileBuilder::new().write(path).unwrap();
-    File::open_rw(path).unwrap()
+    crate::reader::test_util::open_rw(path).unwrap()
 }
 
 fn open_with_staged_replacements(path: &Path) -> File {
@@ -146,7 +146,7 @@ fn open_with_staged_replacements(path: &Path) -> File {
     builder.create_dataset("dataset").with_data(&[1i32]);
     builder.create_group_with("group", |_| Ok(())).unwrap();
     builder.write(path).unwrap();
-    let file = File::open_rw(path).unwrap();
+    let file = crate::reader::test_util::open_rw(path).unwrap();
     delete_objects(&file);
     create_dataset(&file);
     create_group(&file);

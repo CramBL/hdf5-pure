@@ -180,7 +180,7 @@ fn stored_and_reusable_views_have_distinct_coordinates(
     builder.create_dataset("c").with_data::<i32>(&[3; 100]);
     builder.write(&path).unwrap();
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = reader_test_util::open_rw(&path).unwrap();
         assert!(matches!(
             file.persisted_free_sections().unwrap_err(),
             Error::FreeSectionInspectionUnsupported
@@ -615,7 +615,7 @@ fn corrupted_manager_checksums_return_the_decode_error(
     builder.create_dataset("c").with_data::<i32>(&[3; 100]);
     builder.write(&path).unwrap();
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = reader_test_util::open_rw(&path).unwrap();
         file.root().delete("b").unwrap();
         file.commit().unwrap();
         file.close().unwrap();
@@ -694,7 +694,7 @@ fn relocated_sources_preserve_stored_section_coordinates(
     builder.create_dataset("b").with_data::<i32>(&[2; 400]);
     builder.create_dataset("c").with_data::<i32>(&[3; 100]);
     builder.write(&path).unwrap();
-    let session = File::open_rw(&path).unwrap();
+    let session = reader_test_util::open_rw(&path).unwrap();
     session.root().delete("b").unwrap();
     session.commit().unwrap();
     session.close().unwrap();
@@ -776,7 +776,7 @@ fn relocated_sources_preserve_stored_section_coordinates(
     assert_eq!(file.dataset("c").unwrap().read::<i32>().unwrap(), [3; 100]);
     file.close().unwrap();
     if encoded_base != signature {
-        let error = File::open_rw(&relocated_path).unwrap_err();
+        let error = reader_test_util::open_rw(&relocated_path).unwrap_err();
         assert!(
             matches!(error, Error::EditUnsupported(reason)
             if reason == "a file whose superblock is not located at its base address is not editable in place"),

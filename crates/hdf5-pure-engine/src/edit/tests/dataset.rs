@@ -594,7 +594,7 @@ fn overwrite_preserves_the_on_disk_one_byte_order(#[case] vlen: bool, #[case] ch
     }
     builder.write(&path).unwrap();
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = crate::reader::test_util::open_rw(&path).unwrap();
         file.dataset("data")
             .unwrap()
             .write_staged(|dataset| {
@@ -639,7 +639,7 @@ fn append_onto_a_lossy_partial_tail_is_rejected() {
     build(&p);
     let before = std::fs::read(&p).unwrap();
     {
-        let f = File::open_rw(&p).unwrap();
+        let f = crate::reader::test_util::open_rw(&p).unwrap();
         let err = f
             .dataset("d")
             .unwrap()
@@ -681,7 +681,7 @@ fn append_onto_a_lossy_partial_tail_is_rejected() {
         b.write(&p).unwrap();
     }
     {
-        let f = File::open_rw(&p).unwrap();
+        let f = crate::reader::test_util::open_rw(&p).unwrap();
         f.dataset("d").unwrap().append(&[9.5f64, 8.5, 7.5]).unwrap();
     }
     {
@@ -703,7 +703,7 @@ fn append_onto_a_lossy_partial_tail_is_rejected() {
     build(&p);
     let before = std::fs::read(&p).unwrap();
     {
-        let f = File::open_rw(&p).unwrap();
+        let f = crate::reader::test_util::open_rw(&p).unwrap();
         let err = f
             .dataset("d")
             .unwrap()
@@ -730,7 +730,7 @@ fn append_onto_a_lossy_partial_tail_is_rejected() {
     let p = dir.path().join("buffered.h5");
     build(&p);
     {
-        let f = File::open_rw(&p).unwrap();
+        let f = crate::reader::test_util::open_rw(&p).unwrap();
         let mut ds = f.dataset("d").unwrap();
         let err = ds
             .buffered_appender()
@@ -768,7 +768,7 @@ fn a_lossy_scale_offset_mode_is_rejected_and_a_lossless_one_is_not() {
         b.write(&p).unwrap();
     }
     {
-        let f = File::open_rw(&p).unwrap();
+        let f = crate::reader::test_util::open_rw(&p).unwrap();
         let err = f
             .dataset("d")
             .unwrap()
@@ -797,7 +797,7 @@ fn a_lossy_scale_offset_mode_is_rejected_and_a_lossless_one_is_not() {
         b.write(&p).unwrap();
     }
     {
-        let f = File::open_rw(&p).unwrap();
+        let f = crate::reader::test_util::open_rw(&p).unwrap();
         let mut ds = f.dataset("d").unwrap();
         ds.append(&[6i32, 7, 8]).unwrap();
         ds.append(&[9i32]).unwrap();
