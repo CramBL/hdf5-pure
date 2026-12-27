@@ -51,7 +51,6 @@ pub mod opaque;
 pub mod paged_index;
 pub mod power_loss;
 pub mod process;
-pub mod publication;
 pub mod publication_order;
 pub mod range;
 pub mod shared_message;
