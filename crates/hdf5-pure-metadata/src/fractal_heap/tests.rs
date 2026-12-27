@@ -5,8 +5,7 @@ use core::cell::RefCell;
 
 use hdf5_pure_core::__private::{FileRange, FileRegion, PipelineFilterMask, ReadAt};
 use hdf5_pure_core::{
-    BaseAddress, FilterId, FormatError, LengthWidth, MetadataBytes, OffsetWidth, PhysicalAddress,
-    RelativeAddress,
+    BaseAddress, FilterId, FormatError, LengthWidth, OffsetWidth, PhysicalAddress, RelativeAddress,
 };
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_filter::__private::FILTER_FLETCHER32;
@@ -23,6 +22,7 @@ use hdf5_pure_format::__private::{
 use rstest::rstest;
 use test_util::fractal_heap;
 use test_util::widths::Widths;
+use test_util_io::NonResidentBytes;
 
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use super::decode;
@@ -35,30 +35,6 @@ use crate::view::{PhysicalBytes, PhysicalView, StoredBytes, StoredView};
 enum ReadBackend {
     Buffered,
     Streaming,
-}
-
-struct BytesReader<T>(T);
-
-impl<T: AsRef<[u8]>> ReadAt<PhysicalAddress> for BytesReader<T> {
-    fn len(&self) -> u64 {
-        self.0.as_ref().len().to_u64()
-    }
-
-    fn read_into(&self, address: PhysicalAddress, buffer: &mut [u8]) -> Result<(), FormatError> {
-        self.0.as_ref().read_into(address, buffer)
-    }
-
-    fn read_metadata(
-        &self,
-        address: PhysicalAddress,
-        length: usize,
-    ) -> Result<MetadataBytes<'_>, FormatError> {
-        self.0.as_ref().read_metadata(address, length)
-    }
-}
-
-fn bytes_reader<T: AsRef<[u8]>>(bytes: T) -> BytesReader<T> {
-    BytesReader(bytes)
 }
 
 fn stored_view<R: ReadAt<PhysicalAddress>>(reader: R, addresses: AddressMap) -> StoredView<R> {
@@ -206,7 +182,7 @@ fn source_header_reads_use_the_effective_physical_base(
 fn a_source_short_read_remains_a_source_error(#[case] available: usize, #[case] expected: usize) {
     let mut bytes = fractal_heap::Header::new(256).build(Widths::EIGHT);
     bytes.truncate(available);
-    let source = bytes_reader(&bytes);
+    let source = NonResidentBytes::new(&bytes);
     let stored = stored_view(&source, AddressMap::from_effective_base(BaseAddress::ZERO));
     assert_eq!(
         read_header_and_range_from_source(
@@ -409,7 +385,7 @@ fn short_source_reads_and_short_supplied_object_prefixes_are_distinct() {
             provided_length: supplied.length()
         }
     );
-    let source = bytes_reader(&image[..supplied.end().get() as usize]);
+    let source = NonResidentBytes::new(&image[..supplied.end().get() as usize]);
     let id = [0, 15, 0, 3, 0, 0, 0];
     let stored = zero_base_source(&source);
     assert_eq!(
@@ -543,7 +519,7 @@ fn a_managed_object_without_a_block_reports_its_heap_coordinates(
         heap.header.root_block_address = RelativeAddress::undefined(OffsetWidth::Eight);
         heap.header.current_rows_in_root_indirect_block = 0;
     }
-    let source = bytes_reader(&heap.image);
+    let source = NonResidentBytes::new(&heap.image);
     let stored = zero_base_source(&source);
     let source = if streaming {
         HeapSource::new(&stored)
@@ -1781,7 +1757,7 @@ impl HugeHeap {
         limits: HugeObjectReadLimits,
     ) -> Result<Vec<u8>, FormatError> {
         let addresses = AddressMap::from_effective_base(BaseAddress::new(self.base));
-        let source = bytes_reader(&self.image);
+        let source = NonResidentBytes::new(&self.image);
         let stored = stored_view(&source, addresses);
         let source = if matches!(backend, ReadBackend::Streaming) {
             HeapSource::new(&stored)

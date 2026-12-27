@@ -8,8 +8,7 @@ use core::num::NonZeroU64;
 use hdf5_pure_core::__private::NonEmptyRange;
 use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::{
-    BaseAddress, FormatError, LengthWidth, MetadataBytes, OffsetWidth, PhysicalAddress,
-    RelativeAddress,
+    BaseAddress, FormatError, LengthWidth, OffsetWidth, PhysicalAddress, RelativeAddress,
 };
 use hdf5_pure_format::__private::{
     BTREE_V2_LINK_NAME, BTREE_V2_NODE_SIZE, BTreeV2Header, BTreeV2Layout, BTreeV2Plan,
@@ -18,6 +17,9 @@ use hdf5_pure_format::__private::{
 use test_util::btree::v2 as btree_v2;
 use test_util::image::Image;
 use test_util::widths::Widths;
+use test_util_io::{
+    CountingReadAt, FailRule, FailingReadAt, NonResidentBytes, OriginReadAt, UnreachableReadAt,
+};
 
 use super::visit::{V2TreeVisitState, V2WalkKind};
 use super::*;
@@ -38,30 +40,6 @@ fn zero_base_bytes(bytes: &[u8]) -> StoredBytes<'_> {
         .unwrap()
 }
 
-struct BytesReader<T>(T);
-
-impl<T: AsRef<[u8]>> ReadAt<PhysicalAddress> for BytesReader<T> {
-    fn len(&self) -> u64 {
-        self.0.as_ref().len().to_u64()
-    }
-
-    fn read_into(&self, address: PhysicalAddress, buffer: &mut [u8]) -> Result<(), FormatError> {
-        self.0.as_ref().read_into(address, buffer)
-    }
-
-    fn read_metadata(
-        &self,
-        address: PhysicalAddress,
-        length: usize,
-    ) -> Result<MetadataBytes<'_>, FormatError> {
-        self.0.as_ref().read_metadata(address, length)
-    }
-}
-
-fn slice_reader<T: AsRef<[u8]>>(bytes: T) -> BytesReader<T> {
-    BytesReader(bytes)
-}
-
 #[rstest::rstest]
 #[case::root(7, Some(7), 1)]
 #[case::internal(3, Some(3), 2)]
@@ -78,11 +56,7 @@ fn indexed_search_reads_only_the_selected_path(
         .unwrap()
         .into_value();
     let layout = BTreeV2Layout::new(&header, OffsetWidth::Eight).unwrap();
-    let source = CountingSource {
-        bytes: &tree.file,
-        reads: Cell::new(0),
-        read_bytes: Cell::new(0),
-    };
+    let source = CountingReadAt::new(NonResidentBytes::new(&tree.file).with_owned_metadata());
     let addresses = AddressMap::from_effective_base(BaseAddress::ZERO);
     assert_eq!(
         search_btree_v2(&stored_view(&source, addresses), &layout, |record| Ok(
@@ -92,7 +66,7 @@ fn indexed_search_reads_only_the_selected_path(
         .map(|record| record[0]),
         expected
     );
-    assert_eq!(source.reads.get(), reads);
+    assert_eq!(source.read_count(), reads);
     assert_eq!(
         search_btree_v2(
             &PhysicalBytes::new(tree.file.as_slice(), addresses)
@@ -112,11 +86,7 @@ fn indexed_search_of_an_empty_tree_returns_none_with_zero_reads() {
     let bytes = btree_v2::Header::new(BTREE_V2_LINK_NAME, 11, u64::MAX, 0).build(WIDTHS);
     let header = BTreeV2Header::decode_frame(&bytes, FORMAT_WIDTHS).unwrap();
     let layout = BTreeV2Layout::new(&header, OffsetWidth::Eight).unwrap();
-    let source = CountingSource {
-        bytes: &bytes,
-        reads: Cell::new(0),
-        read_bytes: Cell::new(0),
-    };
+    let source = CountingReadAt::new(NonResidentBytes::new(&bytes).with_owned_metadata());
     assert_eq!(
         search_btree_v2(
             &stored_view(&source, AddressMap::from_effective_base(BaseAddress::ZERO)),
@@ -126,7 +96,7 @@ fn indexed_search_of_an_empty_tree_returns_none_with_zero_reads() {
         .unwrap(),
         None
     );
-    assert_eq!(source.reads.get(), 0);
+    assert_eq!(source.read_count(), 0);
 }
 
 #[rstest::rstest]
@@ -222,11 +192,7 @@ fn full_collections_read_each_node_and_preserve_records(
     bytes.extend_from_slice(&image.header);
     bytes.extend_from_slice(&image.nodes);
     let addresses = AddressMap::from_effective_base(BaseAddress::new(base.to_u64()));
-    let source = CountingSource {
-        bytes: &bytes,
-        reads: Cell::new(0),
-        read_bytes: Cell::new(0),
-    };
+    let source = CountingReadAt::new(NonResidentBytes::new(&bytes).with_owned_metadata());
     let stored = stored_view(&source, addresses);
     let resident = PhysicalBytes::new(&bytes, addresses).stored().unwrap();
     let header = BTreeV2Header::decode_prefix(resident.metadata_frame().bytes(), FORMAT_WIDTHS)
@@ -290,17 +256,15 @@ fn full_collections_read_each_node_and_preserve_records(
             .unwrap(),
         expected
     );
-    assert_eq!(source.reads.replace(0), node_count);
-    assert_eq!(source.read_bytes.replace(0), image.nodes.len());
+    assert_eq!(source.read_count(), node_count);
+    assert_eq!(source.bytes_read(), image.nodes.len());
+    source.reset();
     assert_eq!(
         collect_btree_v2_storage_extents(&stored, RelativeAddress::ZERO, widths).unwrap(),
         expected_extents
     );
-    assert_eq!(source.reads.get(), node_count + 1);
-    assert_eq!(
-        source.read_bytes.get(),
-        image.header.len() + image.nodes.len()
-    );
+    assert_eq!(source.read_count(), node_count + 1);
+    assert_eq!(source.bytes_read(), image.header.len() + image.nodes.len());
 }
 
 #[rstest::rstest]
@@ -320,21 +284,18 @@ fn full_walks_traverse_deep_zero_record_branches(#[case] depth: u16) {
         collect_btree_v2_records(zero_base_bytes(&tree.bytes), &header, OFFSET_WIDTH).unwrap(),
         expected
     );
-    let source = CountingSource {
-        bytes: &tree.bytes,
-        reads: Cell::new(0),
-        read_bytes: Cell::new(0),
-    };
+    let source = CountingReadAt::new(NonResidentBytes::new(&tree.bytes).with_owned_metadata());
     let stored = zero_base_source(&source);
     assert_eq!(
         collect_btree_v2_records_from_source(&BTreeV2Source::new(&stored), &header, OFFSET_WIDTH)
             .unwrap(),
         expected
     );
-    assert_eq!(source.reads.replace(0), tree.nodes);
+    assert_eq!(source.read_count(), tree.nodes);
+    source.reset();
     let extents =
         collect_btree_v2_storage_extents(&stored, RelativeAddress::ZERO, FORMAT_WIDTHS).unwrap();
-    assert_eq!(source.reads.get(), tree.nodes + 1);
+    assert_eq!(source.read_count(), tree.nodes + 1);
     let mut expected_extents = vec![
         NonEmptyRange::new(
             RelativeAddress::ZERO,
@@ -424,24 +385,6 @@ impl Drop for TrackedNode<'_> {
     }
 }
 
-struct CountingSource<'a> {
-    bytes: &'a [u8],
-    reads: Cell<usize>,
-    read_bytes: Cell<usize>,
-}
-
-impl ReadAt<PhysicalAddress> for CountingSource<'_> {
-    fn len(&self) -> u64 {
-        self.bytes.len() as u64
-    }
-    fn read_into(&self, address: PhysicalAddress, buffer: &mut [u8]) -> Result<(), FormatError> {
-        self.reads.set(self.reads.get() + 1);
-        self.read_bytes
-            .set(self.read_bytes.get().saturating_add(buffer.len()));
-        self.bytes.read_into(address, buffer)
-    }
-}
-
 #[rstest::rstest]
 #[case::zero_base_endpoint(0, u64::MAX - 4, FormatError::OffsetOverflow { offset: u64::MAX - 4, length: 21 }, 0)]
 #[case::relocated_endpoint(512, u64::MAX - 516, FormatError::OffsetOverflow { offset: u64::MAX - 4, length: 21 }, 0)]
@@ -456,9 +399,14 @@ fn indexed_search_checks_resolved_bounds_before_reading_metadata(
     let bytes = btree_v2::Header::new(BTREE_V2_LINK_NAME, 11, root, 1).build(WIDTHS);
     let header = BTreeV2Header::decode_frame(&bytes, FORMAT_WIDTHS).unwrap();
     let layout = BTreeV2Layout::new(&header, OFFSET_WIDTH).unwrap();
-    let source = FailingMetadataSource {
-        reads: Cell::new(0),
-    };
+    let source = CountingReadAt::new(
+        FailingReadAt::new(
+            UnreachableReadAt::new(u64::MAX, FormatError::InvalidLinkType(98)),
+            FailRule::Always,
+            FormatError::InvalidLinkType(99),
+        )
+        .metadata_only(),
+    );
     let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
     assert_eq!(
         search_btree_v2(&stored_view(&source, addresses), &layout, |_| panic!(
@@ -467,28 +415,7 @@ fn indexed_search_checks_resolved_bounds_before_reading_metadata(
         .unwrap_err(),
         expected,
     );
-    assert_eq!(source.reads.get(), metadata_reads);
-}
-
-struct FailingMetadataSource {
-    reads: Cell<usize>,
-}
-
-impl ReadAt<PhysicalAddress> for FailingMetadataSource {
-    fn len(&self) -> u64 {
-        u64::MAX
-    }
-    fn read_into(&self, _: PhysicalAddress, _: &mut [u8]) -> Result<(), FormatError> {
-        Err(FormatError::InvalidLinkType(98))
-    }
-    fn read_metadata(
-        &self,
-        _: PhysicalAddress,
-        _: usize,
-    ) -> Result<MetadataBytes<'_>, FormatError> {
-        self.reads.set(self.reads.get() + 1);
-        Err(FormatError::InvalidLinkType(99))
-    }
+    assert_eq!(source.read_count(), metadata_reads);
 }
 
 #[rstest::rstest]
@@ -518,10 +445,10 @@ fn stored_tree_operations_use_the_reconciled_context(
     .address_map();
     let mut bytes = vec![0; signature.to_usize().unwrap()];
     bytes.extend_from_slice(&tree.file);
-    let source = OriginSource {
-        bytes: &bytes,
-        origin: 37,
-    };
+    let source = OriginReadAt::new(
+        NonResidentBytes::new(&bytes).with_owned_metadata(),
+        Ok(PhysicalAddress::new(37)),
+    );
     let source_view = stored_view(&source, addresses);
     let resident_view = PhysicalBytes::new(&bytes, addresses).stored().unwrap();
     let reader: &dyn ReadAt<RelativeAddress> = if resident {
@@ -581,23 +508,6 @@ fn stored_tree_operations_use_the_reconciled_context(
         metadata.as_ptr(),
         bytes[signature.to_usize().unwrap()..].as_ptr()
     );
-}
-
-struct OriginSource<'a> {
-    bytes: &'a [u8],
-    origin: u64,
-}
-
-impl ReadAt<PhysicalAddress> for OriginSource<'_> {
-    fn len(&self) -> u64 {
-        self.bytes.len().to_u64()
-    }
-    fn read_into(&self, address: PhysicalAddress, buffer: &mut [u8]) -> Result<(), FormatError> {
-        self.bytes.read_into(address, buffer)
-    }
-    fn metadata_origin(&self) -> Result<PhysicalAddress, FormatError> {
-        Ok(PhysicalAddress::new(self.origin))
-    }
 }
 
 #[test]
@@ -661,7 +571,7 @@ fn indexed_search_reports_a_truncated_visited_node() {
     );
     assert_eq!(
         search_btree_v2(
-            &stored_view(&slice_reader(bytes), addresses),
+            &stored_view(&NonResidentBytes::new(bytes), addresses),
             &layout,
             |_| Ok(Ordering::Equal)
         )
@@ -854,7 +764,7 @@ fn reads_depth_3_btree() {
     );
 
     {
-        let source = slice_reader(&tree.file);
+        let source = NonResidentBytes::new(&tree.file);
         let header = BTreeV2Header::parse_from_source(
             &zero_base_source(&source),
             RelativeAddress::ZERO,
@@ -887,7 +797,7 @@ fn record_walks_preserve_legacy_subtree_count_compatibility() {
     );
     assert_eq!(
         collect_btree_v2_records_from_source(
-            &BTreeV2Source::new(&zero_base_source(&slice_reader(&tree.file))),
+            &BTreeV2Source::new(&zero_base_source(&NonResidentBytes::new(&tree.file))),
             &header,
             OFFSET_WIDTH
         )
@@ -899,7 +809,7 @@ fn record_walks_preserve_legacy_subtree_count_compatibility() {
 #[test]
 fn storage_walk_of_a_leaf_returns_header_and_full_node() {
     let (file, root) = single_leaf_tree(WIDTHS);
-    let source = slice_reader(&file);
+    let source = NonResidentBytes::new(&file);
     let extents = collect_btree_v2_storage_extents(
         &zero_base_source(&source),
         RelativeAddress::new(0),
@@ -929,7 +839,7 @@ fn storage_walk_of_a_leaf_returns_header_and_full_node() {
 #[test]
 fn storage_walk_enumerates_every_depth_3_node_once() {
     let tree = depth_3_tree();
-    let source = slice_reader(&tree.file);
+    let source = NonResidentBytes::new(&tree.file);
     let extents = collect_btree_v2_storage_extents(
         &zero_base_source(&source),
         RelativeAddress::new(0),
@@ -966,7 +876,7 @@ fn storage_walk_enumerates_every_depth_3_node_once() {
 fn storage_walk_of_an_empty_tree_returns_only_the_header() {
     let root = RelativeAddress::undefined(OFFSET_WIDTH).get();
     let header = btree_v2::Header::new(5, 11, root, 0).build(WIDTHS);
-    let source = slice_reader(&header);
+    let source = NonResidentBytes::new(&header);
     let extents = collect_btree_v2_storage_extents(
         &zero_base_source(&source),
         RelativeAddress::new(0),
@@ -986,7 +896,7 @@ fn storage_walk_of_an_empty_tree_returns_only_the_header() {
 #[test]
 fn storage_walk_rejects_an_empty_tree_with_a_defined_root() {
     let header = btree_v2::Header::new(5, 11, 0x100, 0).build(WIDTHS);
-    let source = slice_reader(header);
+    let source = NonResidentBytes::new(header);
 
     let err = collect_btree_v2_storage_extents(
         &zero_base_source(&source),
@@ -1004,7 +914,7 @@ fn storage_walk_rejects_an_empty_tree_with_root_records() {
     let header = btree_v2::Header::new(5, 11, root, 1)
         .total_records(0)
         .build(WIDTHS);
-    let source = slice_reader(header);
+    let source = NonResidentBytes::new(header);
 
     let err = collect_btree_v2_storage_extents(
         &zero_base_source(&source),
@@ -1020,7 +930,7 @@ fn storage_walk_rejects_an_empty_tree_with_root_records() {
 fn storage_walk_rejects_a_nonempty_tree_without_a_root() {
     let root = RelativeAddress::undefined(OFFSET_WIDTH).get();
     let header = btree_v2::Header::new(5, 11, root, 1).build(WIDTHS);
-    let source = slice_reader(header);
+    let source = NonResidentBytes::new(header);
 
     let err = collect_btree_v2_storage_extents(
         &zero_base_source(&source),
@@ -1034,7 +944,7 @@ fn storage_walk_rejects_a_nonempty_tree_without_a_root() {
 
 #[test]
 fn storage_walk_reports_a_header_extent_above_four_gibibytes() {
-    let source = slice_reader([]);
+    let source = NonResidentBytes::new([]);
     let address = 4_294_967_536;
     assert_eq!(
         collect_btree_v2_storage_extents(
@@ -1059,7 +969,7 @@ fn storage_walk_reports_a_header_extent_above_four_gibibytes() {
 fn storage_walk_rejects_a_truncated_header() {
     let mut header = btree_v2::Header::new(5, 11, 0, 0).build(WIDTHS);
     header.pop();
-    let source = slice_reader(&header);
+    let source = NonResidentBytes::new(&header);
     let err = collect_btree_v2_storage_extents(
         &zero_base_source(&source),
         RelativeAddress::new(0),
@@ -1079,7 +989,7 @@ fn storage_walk_rejects_a_truncated_header() {
 fn storage_walk_rejects_a_truncated_node() {
     let (mut file, root) = single_leaf_tree(WIDTHS);
     file.pop();
-    let source = slice_reader(&file);
+    let source = NonResidentBytes::new(&file);
     let err = collect_btree_v2_storage_extents(
         &zero_base_source(&source),
         RelativeAddress::new(0),
@@ -1101,7 +1011,7 @@ fn storage_walk_rejects_a_leaf_with_a_bad_checksum() {
     let checksum = root.to_usize().unwrap() + 6 + 11;
     let stored = u32::from_le_bytes(file[checksum..checksum + 4].try_into().unwrap());
     file[checksum] ^= 1;
-    let source = slice_reader(file);
+    let source = NonResidentBytes::new(file);
 
     let err = collect_btree_v2_storage_extents(
         &zero_base_source(&source),
@@ -1122,7 +1032,7 @@ fn storage_walk_rejects_a_leaf_with_a_bad_checksum() {
 fn storage_walk_rejects_a_node_with_the_wrong_version() {
     let (mut file, root) = single_leaf_tree(WIDTHS);
     file[root.to_usize().unwrap() + 4] = 1;
-    let source = slice_reader(file);
+    let source = NonResidentBytes::new(file);
     let err = collect_btree_v2_storage_extents(
         &zero_base_source(&source),
         RelativeAddress::new(0),
@@ -1136,7 +1046,7 @@ fn storage_walk_rejects_a_node_with_the_wrong_version() {
 fn storage_walk_rejects_a_node_with_a_different_tree_type() {
     let (mut file, root) = single_leaf_tree(WIDTHS);
     file[root.to_usize().unwrap() + 5] = 6;
-    let source = slice_reader(file);
+    let source = NonResidentBytes::new(file);
     let err = collect_btree_v2_storage_extents(
         &zero_base_source(&source),
         RelativeAddress::new(0),
@@ -1169,7 +1079,7 @@ fn storage_walk_rejects_an_internal_node_with_a_bad_checksum() {
     let checksum = root.to_usize().unwrap() + 6 + 11 + 2 * (8 + 1);
     let stored = u32::from_le_bytes(file[checksum..checksum + 4].try_into().unwrap());
     file[checksum] ^= 1;
-    let source = slice_reader(file);
+    let source = NonResidentBytes::new(file);
 
     let err = collect_btree_v2_storage_extents(
         &zero_base_source(&source),
@@ -1223,18 +1133,15 @@ fn full_walks_reject_repeated_or_undefined_nodes_before_loading(
         collect_btree_v2_records(zero_base_bytes(&file), &parsed, OFFSET_WIDTH).unwrap_err(),
         FormatError::InvalidBTreeV2Signature
     );
-    let source = CountingSource {
-        bytes: &file,
-        reads: Cell::new(0),
-        read_bytes: Cell::new(0),
-    };
+    let source = CountingReadAt::new(NonResidentBytes::new(&file).with_owned_metadata());
     let stored = zero_base_source(&source);
     assert_eq!(
         collect_btree_v2_records_from_source(&BTreeV2Source::new(&stored), &parsed, OFFSET_WIDTH)
             .unwrap_err(),
         FormatError::InvalidBTreeV2Signature
     );
-    assert_eq!(source.reads.replace(0), nodes_read);
+    assert_eq!(source.read_count(), nodes_read);
+    source.reset();
 
     let err = collect_btree_v2_storage_extents(
         &zero_base_source(&source),
@@ -1243,7 +1150,7 @@ fn full_walks_reject_repeated_or_undefined_nodes_before_loading(
     )
     .unwrap_err();
     assert_eq!(err, FormatError::InvalidBTreeV2Signature);
-    assert_eq!(source.reads.get(), nodes_read + 1);
+    assert_eq!(source.read_count(), nodes_read + 1);
 }
 
 enum MalformedChild {
@@ -1279,7 +1186,7 @@ fn storage_walk_rejects_overlapping_node_allocations() {
         .total_records(3)
         .build(WIDTHS);
     image.place(0, &header);
-    let source = slice_reader(image.build());
+    let source = NonResidentBytes::new(image.build());
 
     let err = collect_btree_v2_storage_extents(
         &zero_base_source(&source),
@@ -1293,7 +1200,7 @@ fn storage_walk_rejects_overlapping_node_allocations() {
 #[test]
 fn storage_walk_rejects_a_child_past_eof() {
     let (file, bad_address) = tree_with_one_invalid_child(4096);
-    let source = slice_reader(&file);
+    let source = NonResidentBytes::new(&file);
     let err = collect_btree_v2_storage_extents(
         &zero_base_source(&source),
         RelativeAddress::new(0),
@@ -1313,7 +1220,7 @@ fn storage_walk_rejects_a_child_past_eof() {
 fn storage_walk_rejects_a_child_range_that_overflows() {
     let bad_address = u64::MAX - 255;
     let (file, _) = tree_with_one_invalid_child(bad_address);
-    let source = slice_reader(file);
+    let source = NonResidentBytes::new(file);
     let err = collect_btree_v2_storage_extents(
         &zero_base_source(&source),
         RelativeAddress::new(0),
@@ -1336,7 +1243,7 @@ fn storage_walk_supports_four_and_eight_byte_widths() {
         (Widths::EIGHT, OffsetWidth::Eight, LengthWidth::Eight),
     ] {
         let (file, root) = single_leaf_tree(widths);
-        let source = slice_reader(file);
+        let source = NonResidentBytes::new(file);
         let extents = collect_btree_v2_storage_extents(
             &zero_base_source(&source),
             RelativeAddress::new(0),
@@ -1376,7 +1283,7 @@ fn storage_walk_rejects_zero_node_size() {
     let header = btree_v2::Header::new(5, 11, 0, 0)
         .node_size(0)
         .build(WIDTHS);
-    let source = slice_reader(header);
+    let source = NonResidentBytes::new(header);
     let err = collect_btree_v2_storage_extents(
         &zero_base_source(&source),
         RelativeAddress::new(0),
@@ -1484,11 +1391,7 @@ fn collection_root_fields_are_checked_before_node_reads(
         collect_btree_v2_records(zero_base_bytes(&[]), &header, width),
         expected
     );
-    let source = CountingSource {
-        bytes: &[],
-        reads: Cell::new(0),
-        read_bytes: Cell::new(0),
-    };
+    let source = CountingReadAt::new(NonResidentBytes::new(&[]).with_owned_metadata());
     assert_eq!(
         collect_btree_v2_records_from_source(
             &BTreeV2Source::new(&stored_view(
@@ -1500,7 +1403,7 @@ fn collection_root_fields_are_checked_before_node_reads(
         ),
         expected
     );
-    assert_eq!(source.reads.get(), 0);
+    assert_eq!(source.read_count(), 0);
 }
 
 #[test]
@@ -1512,7 +1415,7 @@ fn empty_tree() {
     assert_eq!(records, []);
     assert_eq!(
         collect_btree_v2_records_from_source(
-            &BTreeV2Source::new(&zero_base_source(&slice_reader(&header))),
+            &BTreeV2Source::new(&zero_base_source(&NonResidentBytes::new(&header))),
             &hdr,
             OffsetWidth::Eight
         )
@@ -1550,7 +1453,7 @@ fn record_walks_reject_invalid_node_prefixes(
         collect_btree_v2_records(zero_base_bytes(&image), &header, OFFSET_WIDTH).unwrap_err(),
         expected
     );
-    let source = slice_reader(&image);
+    let source = NonResidentBytes::new(&image);
     assert_eq!(
         collect_btree_v2_records_from_source(
             &BTreeV2Source::new(&zero_base_source(&source)),
@@ -1629,7 +1532,7 @@ fn record_walks_require_the_complete_checksum_field(#[case] missing: usize) {
     );
     assert_eq!(
         collect_btree_v2_records_from_source(
-            &BTreeV2Source::new(&zero_base_source(&slice_reader(&image))),
+            &BTreeV2Source::new(&zero_base_source(&NonResidentBytes::new(&image))),
             &header,
             OFFSET_WIDTH
         )

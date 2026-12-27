@@ -1,11 +1,9 @@
 use alloc::vec::Vec;
-use core::cell::RefCell;
 
-use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::MessageType;
-use hdf5_pure_core::{MetadataBytes, PhysicalAddress};
+use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::FormatWidths;
@@ -17,6 +15,7 @@ use test_util::image::Image;
 use test_util::object_header::v1;
 use test_util::object_header::{Message, MessageFlags, MessageType as WireType};
 use test_util::widths::Widths;
+use test_util_io::{NonResidentBytes, ObservedReadAt};
 
 use super::support::Driver;
 
@@ -128,7 +127,7 @@ fn a_version_1_source_never_fetches_or_observes_visit_257(#[case] exponential: b
     } else {
         Shape::Repeated.image(257).0
     };
-    let source = CountedSource::new(&data);
+    let source = ObservedReadAt::new(NonResidentBytes::new(&data));
     let mut observed = Vec::new();
     let mut drop_all = |_: MessageType, _: BorrowedBody<'_>| false;
     let error = crate::object_header::parse_from_source_with_chunk_observer(
@@ -145,7 +144,7 @@ fn a_version_1_source_never_fetches_or_observes_visit_257(#[case] exponential: b
     )
     .unwrap_err();
     assert_eq!(error, FormatError::NestingDepthExceeded);
-    let reads = source.reads.borrow();
+    let reads = source.into_reads();
     assert_eq!(reads.len(), 3 + 256);
     assert_eq!(reads[0], (0, 4));
     assert_eq!(reads[1], (0, 12));
@@ -171,7 +170,7 @@ fn successful_observed_version_1_parses_charge_each_follow_and_reset_per_parse(
     #[case] shape: Shape,
 ) {
     let (data, _) = shape.image(256);
-    let source = CountedSource::new(&data);
+    let source = ObservedReadAt::new(NonResidentBytes::new(&data));
     let mut visits = 0;
     let mut drop_all = |_: MessageType, _: BorrowedBody<'_>| false;
     let parse = |visits: &mut usize| {
@@ -193,7 +192,7 @@ fn successful_observed_version_1_parses_charge_each_follow_and_reset_per_parse(
     assert_eq!(first.messages.capacity(), 0);
     assert_eq!(second.messages.capacity(), 0);
     assert_eq!(visits, 2 * 257);
-    assert_eq!(source.reads.borrow().len(), 2 * 259);
+    assert_eq!(source.read_count(), 2 * 259);
 }
 
 #[rstest]
@@ -660,40 +659,6 @@ impl Shape {
         }
         image.place(0, &root.build());
         (image.build(), expected)
-    }
-}
-
-struct CountedSource<'a> {
-    data: &'a [u8],
-    reads: RefCell<Vec<(u64, usize)>>,
-}
-
-impl<'a> CountedSource<'a> {
-    fn new(data: &'a [u8]) -> Self {
-        Self {
-            data,
-            reads: RefCell::new(Vec::new()),
-        }
-    }
-}
-
-impl ReadAt<PhysicalAddress> for CountedSource<'_> {
-    fn len(&self) -> u64 {
-        self.data.len().to_u64()
-    }
-
-    fn read_into(&self, address: PhysicalAddress, buf: &mut [u8]) -> Result<(), FormatError> {
-        buf.copy_from_slice(&self.read_metadata(address, buf.len())?);
-        Ok(())
-    }
-
-    fn read_metadata(
-        &self,
-        address: PhysicalAddress,
-        len: usize,
-    ) -> Result<MetadataBytes<'_>, FormatError> {
-        self.reads.borrow_mut().push((address.get(), len));
-        self.data.read_metadata(address, len)
     }
 }
 
