@@ -1,4 +1,3 @@
-use core::cell::Cell;
 use core::num::NonZeroUsize;
 
 use hdf5_pure_core::__private::ByteLength;
@@ -17,6 +16,7 @@ use test_util::object_header::{Message, MessageFlags as WireFlags, MessageType a
 use test_util::superblock::v2 as superblock_bytes;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use test_util::temp;
+use test_util_io::{CountingSource, MemorySource};
 
 use super::*;
 use crate::edit::OpeningExtension;
@@ -64,7 +64,7 @@ fn continuation_reconstruction_retains_both_widths(
     let mut bytes = vec![0; 2_048 + continuation.len()];
     bytes[1_024..1_024 + root.len()].copy_from_slice(&root);
     bytes[2_048..].copy_from_slice(&continuation);
-    let source = CountedSource::new(&bytes);
+    let source = CountingSource::new(MemorySource::new(&bytes));
     let addresses = AddressMap::from_effective_base(BaseAddress::new(512));
     let prepared =
         ExtensionReconstruction::read(&source, PhysicalAddress::new(1_024), addresses, widths)
@@ -74,7 +74,7 @@ fn continuation_reconstruction_retains_both_widths(
         &prepared.region[..],
         v2::message_records(&[info, other], flags)
     );
-    assert_eq!(source.calls.get(), 3);
+    assert_eq!(source.read_count(), 3);
     let placeholder = file_space_info::persistent_placeholder(
         FileSpaceStrategy::Page,
         ByteLength::new(1),
@@ -118,7 +118,7 @@ fn gathering_verifies_the_checksum_of_each_chunk(
         computed.to_le_bytes()
     );
     fixture.bytes[checksum_at] ^= 1;
-    let source = CountedSource::new(&fixture.bytes);
+    let source = CountingSource::new(MemorySource::new(&fixture.bytes));
     let error = WriteEngine::gather_oh_messages(
         &source,
         PhysicalAddress::new(fixture.root),
@@ -132,13 +132,13 @@ fn gathering_verifies_the_checksum_of_each_chunk(
     }) if expected == computed ^ 1 && actual == computed),
         "{error:?}"
     );
-    assert_eq!(source.calls.get(), u64::try_from(damaged + 2).unwrap());
+    assert_eq!(source.read_count(), damaged + 2);
     let expected_bytes = OBJECT_HEADER_PREFIX_MAX_LEN
         + fixture.chunks[..=damaged]
             .iter()
             .map(Range::len)
             .sum::<usize>();
-    assert_eq!(source.bytes.get(), u64::try_from(expected_bytes).unwrap());
+    assert_eq!(source.bytes_read(), expected_bytes);
 }
 
 #[rstest]
@@ -151,7 +151,7 @@ fn compact_reconstruction_preserves_records_and_optional_prefixes(
     #[values(1, 4)] chunks: usize,
 ) {
     let fixture = Predecessor::new(flags, times, phase_change, chunks);
-    let source = CountedSource::new(&fixture.bytes);
+    let source = CountingSource::new(MemorySource::new(&fixture.bytes));
     let prepared = ExtensionReconstruction::read(
         &source,
         PhysicalAddress::new(fixture.root),
@@ -162,9 +162,12 @@ fn compact_reconstruction_preserves_records_and_optional_prefixes(
     assert_eq!(&prepared.region[..], &fixture.records);
     assert_eq!(prepared.region.v2_prefix(), Some(fixture.props));
     assert!(prepared.region.bytes.capacity() < fixture.records.len() * 2);
-    assert_eq!(source.calls.get(), u64::try_from(chunks + 1).unwrap());
-    assert_eq!(source.bytes.get(), fixture.read_bytes);
-    let reads = (source.calls.get(), source.bytes.get());
+    assert_eq!(source.read_count(), chunks + 1);
+    assert_eq!(
+        u64::try_from(source.bytes_read()).unwrap(),
+        fixture.read_bytes
+    );
+    let reads = (source.read_count(), source.bytes_read());
     let expected_records = |body: &[u8]| {
         v2::message_records(
             &[
@@ -223,7 +226,7 @@ fn compact_reconstruction_preserves_records_and_optional_prefixes(
         u64::try_from(encoded.len()).unwrap(),
         allocation.len().get()
     );
-    assert_eq!((source.calls.get(), source.bytes.get()), reads);
+    assert_eq!((source.read_count(), source.bytes_read()), reads);
     let raw = WriteEngine::gather_oh_messages(
         &source,
         PhysicalAddress::new(fixture.root),
@@ -277,7 +280,7 @@ fn compact_reconstruction_checks_records_after_nil_and_file_space_info(#[case] f
 #[case::sixty_four_chunks(64)]
 fn compact_reconstruction_bounds_retained_and_peak_bytes(#[case] chunks: usize) {
     let fixture = Predecessor::new(HeaderFlags::default(), false, false, chunks);
-    let source = CountedSource::new(&fixture.bytes);
+    let source = CountingSource::new(MemorySource::new(&fixture.bytes));
     let name = format!("compact_extension_{chunks}");
     let (prepared, compact) = allocation::measure(&name, || {
         ExtensionReconstruction::read(
@@ -324,8 +327,8 @@ fn compact_reconstruction_bounds_retained_and_peak_bytes(#[case] chunks: usize) 
     );
     eprintln!(
         "{chunks} chunks: source calls={}, bytes={}, retained record bytes={}, capacity={}",
-        source.calls.get() / 2,
-        source.bytes.get() / 2,
+        source.read_count() / 2,
+        source.bytes_read() / 2,
         prepared.region.len(),
         prepared.region.bytes.capacity()
     );
@@ -341,19 +344,16 @@ fn opening_extension_reuses_one_source_pass_and_retains_only_facts(#[case] chunk
     let context = fixture.opening_context();
     let path = temp::temp_path("opening-extension-cost.h5");
     std::fs::write(&path, &fixture.bytes).unwrap();
-    let source = CountedDisk {
-        inner: ReadSeekSource::new(std::fs::File::open(&path).unwrap()).unwrap(),
-        calls: Cell::new(0),
-        bytes: Cell::new(0),
-    };
-    source.inner.read_at(0, &mut []).unwrap();
+    let source =
+        CountingSource::new(ReadSeekSource::new(std::fs::File::open(&path).unwrap()).unwrap());
+    source.inner().read_at(0, &mut []).unwrap();
     let (facts, measured) = allocation::measure(&format!("opening_extension_{chunks}"), || {
         OpeningExtension::read(&source, &context).unwrap()
     });
-    let calls = source.calls.get();
-    let bytes = source.bytes.get();
-    assert_eq!(calls, u64::try_from(chunks + 2).unwrap());
-    assert!(bytes >= u64::try_from(chunks * 60_000).unwrap());
+    let calls = source.read_count();
+    let bytes = source.bytes_read();
+    assert_eq!(calls, chunks + 2);
+    assert!(bytes >= chunks * 60_000);
     let (control, previous) = allocation::measure(&format!("opening_control_{chunks}"), || {
         previous_opening_extension(&source, &context)
     });
@@ -371,11 +371,8 @@ fn opening_extension_reuses_one_source_pass_and_retains_only_facts(#[case] chunk
     assert_eq!(allocations.len(), chunks);
     assert_eq!(allocations[0].start().get(), fixture.root);
     assert_eq!(allocations, control.allocations.unwrap());
-    assert_eq!(source.calls.get() - calls, 2 * calls - 1);
-    assert_eq!(
-        source.bytes.get() - bytes,
-        2 * bytes - u64::try_from(v2::SIGNATURE.len()).unwrap()
-    );
+    assert_eq!(source.read_count() - calls, 2 * calls - 1);
+    assert_eq!(source.bytes_read() - bytes, 2 * bytes - v2::SIGNATURE.len());
     assert!(previous.peak_bytes >= u64::try_from(chunks * 60_000).unwrap());
     assert!(
         measured.live_bytes >= u64::try_from(chunks * 16).unwrap(),
@@ -387,13 +384,13 @@ fn opening_extension_reuses_one_source_pass_and_retains_only_facts(#[case] chunk
     );
     assert!(measured.peak_bytes < 140_000, "{measured}");
     assert!(
-        measured.bytes < bytes + u64::try_from(chunks * 1_024).unwrap(),
+        measured.bytes < u64::try_from(bytes + chunks * 1_024).unwrap(),
         "{measured}"
     );
     eprintln!(
         "{chunks} chunks: opening {measured}; previous {previous}; physical calls={calls}, bytes={bytes}; previous calls={}, bytes={}",
-        source.calls.get() - calls,
-        source.bytes.get() - bytes
+        source.read_count() - calls,
+        source.bytes_read() - bytes
     );
 }
 
@@ -460,7 +457,7 @@ fn opening_without_retirement_facts_skips_owned_range_storage(
         )),
     };
     let fixture = OpeningFixture::new(NonZeroUsize::new(chunks).unwrap(), message.as_ref());
-    let source = CountedSource::new(&fixture.bytes);
+    let source = CountingSource::new(MemorySource::new(&fixture.bytes));
     let context = &fixture.context;
     let (facts, measured) = allocation::measure(&format!("opening_skip_{case:?}_{chunks}"), || {
         OpeningExtension::read(&source, context).unwrap()
@@ -469,7 +466,7 @@ fn opening_without_retirement_facts_skips_owned_range_storage(
         allocation::measure(&format!("opening_skip_control_{case:?}_{chunks}"), || {
             previous_opening_extension(&source, context)
         });
-    assert_eq!(source.calls.get(), 2 * u64::try_from(chunks + 2).unwrap());
+    assert_eq!(source.read_count(), 2 * (chunks + 2));
     assert_eq!(facts.info, previous.info);
     match case {
         SkippedFacts::Absent => assert_eq!(facts.info, None),
@@ -525,14 +522,14 @@ fn a_late_persisting_message_keeps_all_preceding_allocation_ranges(#[case] chunk
         ),
     );
     let fixture = OpeningFixture::new(NonZeroUsize::new(chunks).unwrap(), Some(&message));
-    let source = CountedSource::new(&fixture.bytes);
+    let source = CountingSource::new(MemorySource::new(&fixture.bytes));
     let facts = OpeningExtension::read(&source, &fixture.context).unwrap();
     let (address, info) = facts.info.unwrap();
     assert_eq!(address, fixture.ranges[0].start().get());
     assert!(info.persist());
     assert_eq!(info.threshold(), 7);
     assert_eq!(facts.allocations.unwrap(), fixture.ranges);
-    assert_eq!(source.calls.get(), u64::try_from(chunks + 2).unwrap());
+    assert_eq!(source.read_count(), chunks + 2);
 }
 
 struct OpeningFixture {
@@ -647,27 +644,6 @@ fn previous_opening_extension(source: &impl Source, context: &FileContext) -> Op
     }
 }
 
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-struct CountedDisk {
-    inner: ReadSeekSource<std::fs::File>,
-    calls: Cell<u64>,
-    bytes: Cell<u64>,
-}
-
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-impl Source for CountedDisk {
-    fn len(&self) -> u64 {
-        self.inner.len()
-    }
-
-    fn read_at(&self, offset: u64, bytes: &mut [u8]) -> Result<(), FormatError> {
-        self.calls.set(self.calls.get() + 1);
-        self.bytes
-            .set(self.bytes.get() + u64::try_from(bytes.len()).unwrap());
-        self.inner.read_at(offset, bytes)
-    }
-}
-
 struct Predecessor {
     bytes: Vec<u8>,
     root: u64,
@@ -773,33 +749,5 @@ impl Predecessor {
             .build();
         self.bytes[4_096..4_096 + block.len()].copy_from_slice(&block);
         FileContext::new(superblock::read(&self.bytes[..]).unwrap()).unwrap()
-    }
-}
-
-struct CountedSource<'a> {
-    inner: BytesSource<&'a [u8]>,
-    calls: Cell<u64>,
-    bytes: Cell<u64>,
-}
-
-impl<'a> CountedSource<'a> {
-    fn new(bytes: &'a [u8]) -> Self {
-        Self {
-            inner: BytesSource::new(bytes),
-            calls: Cell::new(0),
-            bytes: Cell::new(0),
-        }
-    }
-}
-
-impl Source for CountedSource<'_> {
-    fn len(&self) -> u64 {
-        self.inner.len()
-    }
-    fn read_at(&self, offset: u64, bytes: &mut [u8]) -> Result<(), FormatError> {
-        self.calls.set(self.calls.get() + 1);
-        self.bytes
-            .set(self.bytes.get() + u64::try_from(bytes.len()).unwrap());
-        self.inner.read_at(offset, bytes)
     }
 }

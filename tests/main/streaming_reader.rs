@@ -14,6 +14,7 @@ use hdf5_pure::{
 use rstest::rstest;
 use test_util::dense_attributes::Fixture as DenseAttributeFixture;
 use test_util_hdf5::dataset::Unlimited;
+use test_util_io::{CountingSource, MemorySource, SharedSource};
 
 #[test]
 fn file_open_matches_in_memory_reads() {
@@ -365,35 +366,6 @@ fn streaming_matches_buffered_modern_groups_without_attributes() {
 /// numbers; only the byte count separates that from reading on demand.
 #[test]
 fn from_source_matches_streaming_and_reads_on_demand() {
-    use alloc::sync::Arc;
-    use core::sync::atomic::{AtomicU64, Ordering};
-    use hdf5_pure::{FormatError, Source};
-
-    struct Counting {
-        bytes: Vec<u8>,
-        served: Arc<AtomicU64>,
-    }
-
-    impl Source for Counting {
-        fn len(&self) -> u64 {
-            self.bytes.len() as u64
-        }
-
-        fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
-            let at = usize::try_from(offset).expect("the fixture fits this platform");
-            let end = at + buf.len();
-            if end > self.bytes.len() {
-                return Err(FormatError::UnexpectedEof {
-                    expected: end,
-                    available: self.bytes.len(),
-                });
-            }
-            buf.copy_from_slice(&self.bytes[at..end]);
-            self.served.fetch_add(buf.len() as u64, Ordering::Relaxed);
-            Ok(())
-        }
-    }
-
     let path = test_util::temp::temp_path("from_source.h5");
 
     // Rows enough that one window is a small share of the file: the read below
@@ -411,12 +383,8 @@ fn from_source_matches_streaming_and_reads_on_demand() {
     }
 
     let whole = std::fs::read(&path).unwrap();
-    let served = Arc::new(AtomicU64::new(0));
-    let file = File::from_source(Box::new(Counting {
-        bytes: whole.clone(),
-        served: Arc::clone(&served),
-    }))
-    .unwrap();
+    let source = SharedSource::new(CountingSource::new(MemorySource::new(whole.clone())));
+    let file = File::from_source(Box::new(source.clone())).unwrap();
 
     let window = file
         .dataset("frames")
@@ -437,7 +405,7 @@ fn from_source_matches_streaming_and_reads_on_demand() {
         .unwrap();
     assert_eq!(window, by_path, "a source read differs from a path read");
 
-    let served = served.load(Ordering::Relaxed);
+    let served = source.bytes_read() as u64;
     assert!(
         served < whole.len() as u64 / 4,
         "served {served} of {} bytes: the source was drained, not read on demand",

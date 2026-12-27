@@ -19,6 +19,7 @@ use test_util::object_header;
 use test_util::widths::Widths;
 use test_util_hdf5::file_space;
 use test_util_hdf5::reader::ReadBackend;
+use test_util_io::{FailRule, FailingSource, MemorySource};
 
 use crate::ContiguousStorage;
 use crate::Error;
@@ -31,7 +32,7 @@ use crate::Layout;
 use crate::ReusableSpaceStats;
 use crate::SyncPolicy;
 use crate::reader::test_util as reader_test_util;
-use crate::source::{BytesSource, Source};
+use crate::source::{BytesSource, Source as _};
 
 #[rstest]
 #[case::default(None)]
@@ -512,10 +513,11 @@ fn unreadable_extension_returns_a_source_error_without_preventing_dataset_reads(
         .superblock_extension_address()
         .unwrap()
         .get();
-    let file = File::from_source(UnreadableExtension {
-        source: BytesSource::new(bytes),
-        extension,
-    })
+    let file = File::from_source(FailingSource::with_source_error(
+        MemorySource::new(bytes),
+        FailRule::AtOffset(extension),
+        "unreadable extension",
+    ))
     .unwrap();
     let Error::Format(error) = file.file_space_info().unwrap_err() else {
         panic!("expected an extension source error");
@@ -529,24 +531,6 @@ fn unreadable_extension_returns_a_source_error_without_preventing_dataset_reads(
         file.dataset("data").unwrap().read::<i32>().unwrap(),
         [1, 2, 3]
     );
-}
-
-struct UnreadableExtension {
-    source: BytesSource<Vec<u8>>,
-    extension: u64,
-}
-
-impl Source for UnreadableExtension {
-    fn len(&self) -> u64 {
-        self.source.len()
-    }
-
-    fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
-        if offset == self.extension {
-            return Err(FormatError::Source("unreadable extension".into()));
-        }
-        self.source.read_at(offset, buf)
-    }
 }
 
 #[rstest]

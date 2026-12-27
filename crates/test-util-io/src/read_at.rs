@@ -390,14 +390,14 @@ impl<A: Address, R: ReadAt<A>> ReadAt<A> for FailingReadAt<R> {
 }
 
 #[derive(Clone, Debug)]
-enum ReadRejection {
+pub(crate) enum ReadRejection {
     Error(FormatError),
     InternalMessage(&'static str),
     SourceMessage(&'static str),
 }
 
 impl ReadRejection {
-    fn build_error(&self) -> FormatError {
+    pub(crate) fn build_error(&self) -> FormatError {
         match self {
             Self::Error(error) => error.clone(),
             Self::InternalMessage(error_message) => FormatError::Internal((*error_message).into()),

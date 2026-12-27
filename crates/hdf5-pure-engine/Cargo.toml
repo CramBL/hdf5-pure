@@ -50,6 +50,8 @@ rstest.workspace = true
 tempfile.workspace = true
 test-util.workspace = true
 test-util-hdf5.workspace = true
+# Shares portable read adapters across engine tests.
+test-util-io = { workspace = true, features = ["std"] }
 
 [lints]
 workspace = true

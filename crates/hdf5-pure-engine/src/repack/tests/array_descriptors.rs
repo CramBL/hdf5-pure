@@ -1,11 +1,9 @@
 use alloc::collections::BTreeSet;
-use alloc::sync::Arc;
-use std::sync::Mutex;
 
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::MaxExtent;
-use hdf5_pure_core::Source;
 use rstest::rstest;
+use test_util_io::{MemorySource, RecordingSource, SharedSource};
 
 use super::super::REPACK_BUDGET;
 use super::super::RepackSource;
@@ -13,9 +11,7 @@ use super::super::SourceObjects;
 use crate::File;
 use crate::FileBuilder;
 use crate::LibVer;
-use crate::error::FormatError;
 use crate::file_writer::source::Plan;
-use crate::source::BytesSource;
 
 #[rstest]
 #[case::fixed(false, None)]
@@ -59,26 +55,22 @@ fn array_descriptors_read_metadata_before_fetching_each_payload_once(
             .all(|&(_, length)| length == if filtered { 132 } else { 128 })
     );
     drop(observation);
-    let reads = Arc::new(Mutex::new(Vec::new()));
-    let file = File::from_source(CountedRanges {
-        source: BytesSource::new(image),
-        reads: Arc::clone(&reads),
-    })
-    .unwrap();
+    let reads = SharedSource::new(RecordingSource::new(MemorySource::new(image)));
+    let file = File::from_source(reads.clone()).unwrap();
     let objects = SourceObjects::discover(&file, &BTreeSet::new(), REPACK_BUDGET).unwrap();
-    assert!(!reads.lock().unwrap().is_empty());
-    reads.lock().unwrap().clear();
+    assert!(reads.read_count() > 0);
+    reads.clear();
     let plan = Plan::new(RepackSource { file, objects }, settings, None, LibVer::V110).unwrap();
-    let planning = reads.lock().unwrap().clone();
+    let planning = reads.reads();
     assert!(!planning.is_empty());
     assert!(planning.iter().all(|&(start, length)| {
         payload
             .iter()
             .all(|&(chunk, size)| start + length as u64 <= chunk || start >= chunk + size as u64)
     }));
-    reads.lock().unwrap().clear();
+    reads.clear();
     let output = plan.finish().unwrap();
-    let emission = reads.lock().unwrap().clone();
+    let emission = reads.reads();
     let payload_reads: Vec<_> = emission
         .iter()
         .copied()
@@ -105,22 +97,5 @@ fn array_descriptors_read_metadata_before_fetching_each_payload_once(
         assert_eq!(dataset.shape().unwrap(), [128]);
         assert_eq!(dataset.chunk_shape().unwrap(), Some(vec![32]));
         assert_eq!(dataset.read::<i32>().unwrap(), values);
-    }
-}
-
-struct CountedRanges {
-    source: BytesSource<Vec<u8>>,
-    reads: Arc<Mutex<Vec<(u64, usize)>>>,
-}
-
-impl Source for CountedRanges {
-    fn len(&self) -> u64 {
-        self.source.len()
-    }
-
-    fn read_at(&self, offset: u64, bytes: &mut [u8]) -> Result<(), FormatError> {
-        let Self { source, reads } = self;
-        reads.lock().unwrap().push((offset, bytes.len()));
-        source.read_at(offset, bytes)
     }
 }

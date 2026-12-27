@@ -11,6 +11,7 @@ use hdf5_pure_core::__private::{FileRange, MetadataBytesExt as _, ReadAt};
 use hdf5_pure_core::{FormatError, MetadataBytes, MetadataCacheStats, PhysicalAddress, Source};
 
 use crate::FailRule;
+use crate::read_at::ReadRejection;
 
 /// Wraps an in-memory byte buffer as a [`Source`] with owned metadata reads.
 #[derive(Clone, Copy, Debug)]
@@ -335,7 +336,7 @@ impl<S: Source> Source for OriginSource<S> {
 pub struct FailingSource<S> {
     inner: S,
     rule: FailRule,
-    error: FormatError,
+    rejection: ReadRejection,
     armed: AtomicBool,
     attempts: AtomicUsize,
 }
@@ -345,7 +346,17 @@ impl<S> FailingSource<S> {
         Self {
             inner,
             rule,
-            error,
+            rejection: ReadRejection::Error(error),
+            armed: AtomicBool::new(true),
+            attempts: AtomicUsize::new(0),
+        }
+    }
+
+    pub fn with_source_error(inner: S, rule: FailRule, error_message: &'static str) -> Self {
+        Self {
+            inner,
+            rule,
+            rejection: ReadRejection::SourceMessage(error_message),
             armed: AtomicBool::new(true),
             attempts: AtomicUsize::new(0),
         }
@@ -380,7 +391,7 @@ impl<S> FailingSource<S> {
                 }
             }
             if self.rule.matches(attempt, offset, len) {
-                return Err(self.error.clone());
+                return Err(self.rejection.build_error());
             }
         }
         Ok(())

@@ -524,6 +524,7 @@ dependencies = [
  "tempfile",
  "test-util",
  "test-util-hdf5",
+ "test-util-io",
 ]
 
 [[package]]
@@ -554,6 +555,7 @@ dependencies = [
  "tempfile",
  "test-util",
  "test-util-hdf5",
+ "test-util-io",
 ]
 
 [[package]]
@@ -590,6 +592,7 @@ dependencies = [
  "tempfile",
  "test-util",
  "test-util-hdf5",
+ "test-util-io",
 ]
 
 [[package]]
@@ -684,6 +687,7 @@ dependencies = [
  "insta",
  "rstest",
  "test-util",
+ "test-util-io",
 ]
 
 [[package]]

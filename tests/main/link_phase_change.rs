@@ -1,6 +1,4 @@
-use alloc::sync::Arc;
 use core::num::NonZeroU16;
-use core::sync::atomic::{AtomicBool, Ordering};
 use std::io::Cursor;
 
 use hdf5_pure::FileAccessProperties;
@@ -9,7 +7,6 @@ use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::UserblockSize;
 use hdf5_pure::{
     CompactReversion, Error, File, FileBuilder, FormatError, LinkPhaseChange, ReadSeekSource,
-    Source,
 };
 use rstest::rstest;
 use test_util::group_info as group_info_bytes;
@@ -17,6 +14,7 @@ use test_util::group_info::{HeaderVersion, Userblock};
 use test_util::object_header::{Message, MessageType};
 use test_util_hdf5::reader::ReadBackend;
 use test_util_hdf5::session;
+use test_util_io::{FailRule, FailingSource, SharedSource};
 
 const THRESHOLDS: LinkPhaseChange = LinkPhaseChange::builder()
     .max_compact::<12>()
@@ -167,19 +165,19 @@ fn duplicate_group_info_is_rejected(#[case] version: HeaderVersion) {
 #[case::short_source(FormatError::UnexpectedSourceEof { expected: 512, available: 128 })]
 #[case::resource_limit(FormatError::ResourceLimit { limit: 4, required: 6 })]
 fn policy_inspection_preserves_source_errors(#[case] expected: FormatError) {
-    let fail = Arc::new(AtomicBool::new(false));
-    let file = File::from_source(FailingSource {
-        source: ReadSeekSource::new(Cursor::new(group_info_bytes::file(
+    let source = SharedSource::new(FailingSource::new(
+        ReadSeekSource::new(Cursor::new(group_info_bytes::file(
             &[],
             HeaderVersion::V2,
             Userblock::Absent,
         )))
         .unwrap(),
-        fail: Arc::clone(&fail),
-        error: expected.clone(),
-    })
-    .unwrap();
-    fail.store(true, Ordering::Relaxed);
+        FailRule::Always,
+        expected.clone(),
+    ));
+    source.set_failing(false);
+    let file = File::from_source(source.clone()).unwrap();
+    source.set_failing(true);
     let error = file.root().link_phase_change().unwrap_err();
     let Error::Format(actual) = error else {
         panic!("expected Format, got {error:?}");
@@ -352,24 +350,4 @@ fn configured_group_headers_match_between_buffered_and_streaming_output(
     let mut streamed = Vec::new();
     build().finish_to(&mut streamed).unwrap();
     assert_eq!(streamed, buffered);
-}
-
-struct FailingSource {
-    source: ReadSeekSource<Cursor<Vec<u8>>>,
-    fail: Arc<AtomicBool>,
-    error: FormatError,
-}
-
-impl Source for FailingSource {
-    fn len(&self) -> u64 {
-        self.source.len()
-    }
-
-    fn read_at(&self, offset: u64, buffer: &mut [u8]) -> Result<(), FormatError> {
-        if self.fail.load(Ordering::Relaxed) {
-            Err(self.error.clone())
-        } else {
-            self.source.read_at(offset, buffer)
-        }
-    }
 }

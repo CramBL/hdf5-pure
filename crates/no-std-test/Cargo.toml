@@ -21,6 +21,8 @@ heapscope.workspace = true
 insta.workspace = true
 rstest.workspace = true
 test-util.workspace = true
+# Supplies owned metadata reads without enabling `std`.
+test-util-io.workspace = true
 
 [lints]
 workspace = true

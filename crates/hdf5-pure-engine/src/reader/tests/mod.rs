@@ -22,6 +22,7 @@ use test_util::file_space_info;
 use test_util::object_header;
 use test_util::temp;
 use test_util::widths::Widths;
+use test_util_io::{CountingSource as SharedCountingSource, MemorySource, SharedSource};
 
 use super::*;
 use crate::FileBuilder;
@@ -37,6 +38,7 @@ mod concurrent_queries;
 mod group_listings;
 mod kept_metadata;
 mod opening;
+mod read_counts;
 mod session_threads;
 mod shared_fill_value;
 mod staged_handles;
@@ -2202,19 +2204,6 @@ struct ReadCounts {
     requests: Option<ReadRequests>,
 }
 
-impl ReadCounts {
-    /// Runs `f` and returns the change in read-call and byte counters.
-    fn measure<R>(&self, f: impl FnOnce() -> R) -> (usize, usize) {
-        let r0 = self.reads.load(Ordering::Relaxed);
-        let b0 = self.bytes.load(Ordering::Relaxed);
-        f();
-        (
-            self.reads.load(Ordering::Relaxed) - r0,
-            self.bytes.load(Ordering::Relaxed) - b0,
-        )
-    }
-}
-
 /// Builds a streaming [`File`] over `bytes` with shared read counters.
 fn counting_streaming_file(
     bytes: Vec<u8>,
@@ -2250,11 +2239,13 @@ fn chunked_f64_file(n: usize, chunk: u64) -> (Vec<u8>, Vec<f64>) {
 fn a_streaming_read_coalesces_a_run_of_small_chunks() {
     let n = 1024usize;
     let (bytes, data) = chunked_f64_file(n, 1);
-    let counts = ReadCounts::default();
-    let file = counting_streaming_file(bytes, &counts, FileAccessProperties::new());
+    let counts = SharedSource::new(SharedCountingSource::new(MemorySource::new(bytes)));
+    let file = File::from_source_with_options(counts.clone(), FileAccessProperties::new()).unwrap();
 
     let mut got = Vec::new();
-    let (reads, _) = counts.measure(|| got = file.dataset("d").unwrap().read::<f64>().unwrap());
+    let (reads, _) = read_counts::measure_counted_reads(&counts, || {
+        got = file.dataset("d").unwrap().read::<f64>().unwrap();
+    });
     assert_eq!(got, data, "the coalesced read must return the same values");
 
     assert!(
@@ -2273,14 +2264,14 @@ fn a_warm_window_reads_only_its_overlapping_chunks(
     #[case] bytes_needed: usize,
 ) {
     let (bytes, data) = chunked_f64_file(16_384 + 2, 4);
-    let counts = ReadCounts::default();
-    let file = counting_streaming_file(
-        bytes,
-        &counts,
+    let counts = SharedSource::new(SharedCountingSource::new(MemorySource::new(bytes)));
+    let file = File::from_source_with_options(
+        counts.clone(),
         FileAccessProperties::new()
             .with_chunk_cache(ChunkCacheConfig::disabled().with_index_cache(true))
             .with_metadata_cache(MetadataCacheConfig::disabled()),
-    );
+    )
+    .unwrap();
     let dataset = file.dataset("d").unwrap();
     let read = || {
         dataset
@@ -2288,7 +2279,7 @@ fn a_warm_window_reads_only_its_overlapping_chunks(
             .unwrap()
     };
     let expected = &data[start..start + rows];
-    let bounds = || counts.measure(|| assert_eq!(read(), expected));
+    let bounds = || read_counts::measure_counted_reads(&counts, || assert_eq!(read(), expected));
 
     // Both reads return the same small window. The first fetches its index.
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
@@ -2331,12 +2322,13 @@ fn a_second_whole_read_costs_what_the_first_did() {
     let n = 64 * 1024usize;
     let dataset_bytes = n * 8;
     let (bytes, data) = chunked_f64_file(n, 128);
-    let counts = ReadCounts::default();
-    let file = counting_streaming_file(bytes, &counts, FileAccessProperties::new());
+    let counts = SharedSource::new(SharedCountingSource::new(MemorySource::new(bytes)));
+    let file = File::from_source_with_options(counts.clone(), FileAccessProperties::new()).unwrap();
     let ds = file.dataset("d").unwrap();
 
-    counts.measure(|| assert_eq!(ds.read::<f64>().unwrap(), data));
-    let (_, second) = counts.measure(|| assert_eq!(ds.read::<f64>().unwrap(), data));
+    read_counts::measure_counted_reads(&counts, || assert_eq!(ds.read::<f64>().unwrap(), data));
+    let (_, second) =
+        read_counts::measure_counted_reads(&counts, || assert_eq!(ds.read::<f64>().unwrap(), data));
 
     assert!(
         second <= dataset_bytes,
@@ -2351,12 +2343,12 @@ fn a_window_loop_costs_the_dataset_once() {
     let rows = 256 * 1024usize;
     let dataset_bytes = rows * 8;
     let (bytes, data) = chunked_f64_file(rows, 128);
-    let counts = ReadCounts::default();
-    let file = counting_streaming_file(bytes, &counts, FileAccessProperties::new());
+    let counts = SharedSource::new(SharedCountingSource::new(MemorySource::new(bytes)));
+    let file = File::from_source_with_options(counts.clone(), FileAccessProperties::new()).unwrap();
     let ds = file.dataset("d").unwrap();
 
     let window = 64 * 1024;
-    let (_, total) = counts.measure(|| {
+    let (_, total) = read_counts::measure_counted_reads(&counts, || {
         for lo in (0..rows).step_by(window) {
             let got = ds
                 .read_rows::<f64>(lo as u64..(lo + window) as u64)
@@ -2378,12 +2370,12 @@ fn a_warm_chunk_cache_is_not_re_fetched() {
     let n = 4096usize;
     let chunk_bytes = 1024usize;
     let (bytes, data) = chunked_f64_file(n, 128);
-    let counts = ReadCounts::default();
-    let file = counting_streaming_file(
-        bytes,
-        &counts,
+    let counts = SharedSource::new(SharedCountingSource::new(MemorySource::new(bytes)));
+    let file = File::from_source_with_options(
+        counts.clone(),
         FileAccessProperties::new().with_chunk_cache(ChunkCacheConfig::new().with_max_slots(64)),
-    );
+    )
+    .unwrap();
     let ds = file.dataset("d").unwrap();
 
     // Warm the second half of the dataset: chunks 16..31.
@@ -2394,7 +2386,8 @@ fn a_warm_chunk_cache_is_not_re_fetched() {
         "the window's own chunks stay cached"
     );
 
-    let (_, second) = counts.measure(|| assert_eq!(ds.read::<f64>().unwrap(), data));
+    let (_, second) =
+        read_counts::measure_counted_reads(&counts, || assert_eq!(ds.read::<f64>().unwrap(), data));
     assert_eq!(
         second,
         16 * chunk_bytes,
@@ -2519,18 +2512,20 @@ fn member_walk_bytes(n: usize) -> (usize, usize) {
     }
     let bytes = b.finish().expect("write the fixture");
 
-    let counts = ReadCounts::default();
-    let file = counting_streaming_file(bytes.clone(), &counts, FileAccessProperties::new());
-    let (_, by_name) = counts.measure(|| {
+    let counts = SharedSource::new(SharedCountingSource::new(MemorySource::new(bytes.clone())));
+    let file = File::from_source_with_options(counts.clone(), FileAccessProperties::new()).unwrap();
+    let (_, by_name) = read_counts::measure_counted_reads(&counts, || {
         let root = file.root();
         for name in root.datasets().unwrap() {
             root.dataset(&name).unwrap();
         }
     });
 
-    let counts = ReadCounts::default();
-    let file = counting_streaming_file(bytes, &counts, FileAccessProperties::new());
-    let (_, iterated) = counts.measure(|| for (_, _ds) in file.root().iter_datasets().unwrap() {});
+    let counts = SharedSource::new(SharedCountingSource::new(MemorySource::new(bytes)));
+    let file = File::from_source_with_options(counts.clone(), FileAccessProperties::new()).unwrap();
+    let (_, iterated) = read_counts::measure_counted_reads(&counts, || {
+        for (_, _ds) in file.root().iter_datasets().unwrap() {}
+    });
 
     (by_name, iterated)
 }
