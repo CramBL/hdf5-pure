@@ -22,6 +22,8 @@ use libhdf5::{MajorErrorCode, MinorErrorCode};
 use test_util_hdf5::dataset::{self, Filter, Unlimited};
 #[cfg(target_endian = "little")]
 use test_util_hdf5::dataset_writer::ScaleOffsetWriter;
+#[cfg(target_endian = "little")]
+use test_util_hdf5::session;
 
 /// Appends `values` to `col` through a staged append.
 fn append_to_col<T: H5Element>(path: &std::path::Path, values: &[T]) {
@@ -656,7 +658,7 @@ fn the_full_precision_fallback_header_matches_the_c_library() {
     // past the point where the reference stops packing for a 1-byte type.
     let values: Vec<u8> = vec![0, 200, 1, 255, 0, 200, 1, 255];
     assert_one_byte_identical_chunk(ScaleOffset::Integer(0), &values, |path, v| {
-        let f = hdf5_pure::File::open_rw(path).unwrap();
+        let f = session::open_rw(path).unwrap();
         f.dataset("col")
             .unwrap()
             .append_staged(|b| {

@@ -9,6 +9,7 @@ use rstest::rstest;
 use test_util::extensible_array;
 use test_util_hdf5::__private::{c_object, unallocated_append};
 use test_util_hdf5::file_space_oracle;
+use test_util_hdf5::session;
 
 use crate::test_util::array_index;
 
@@ -76,7 +77,7 @@ fn deferred_indexes_initialize_and_resume_through_both_libraries(
         .unwrap();
     drop(target);
     native.close().unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut target = file.dataset("d").unwrap();
     assert_eq!(target.read::<i32>().unwrap(), (0..44).collect::<Vec<_>>());
     target.append(&(44..47).collect::<Vec<i32>>()).unwrap();
@@ -411,7 +412,7 @@ fn native_first_writes_initialize_pure_deferred_indexes(
     assert!(target.storage_size() > 0);
     drop(target);
     native.close().unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut target = file.dataset("d").unwrap();
     assert_eq!(target.read::<i32>().unwrap(), [0, 1, 2]);
     target.append(&[3_i32, 4, 5]).unwrap();
@@ -471,7 +472,7 @@ fn unused_columns_have_no_index_allocations(
         assert!(target.read_raw::<i32>().unwrap().is_empty());
     }
     native.close().unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     file.dataset("d").unwrap().append(&[17_i32, 19]).unwrap();
     file.close().unwrap();
     let initialized = fs::read(&path).unwrap();

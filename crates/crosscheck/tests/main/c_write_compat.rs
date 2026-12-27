@@ -19,6 +19,7 @@
 //! own C calls through an internal lock, so these tests need no extra guard.
 
 use hdf5_pure::{File, FileBuilder};
+use test_util_hdf5::session;
 
 #[test]
 fn c_library_adds_objects_to_our_file() {
@@ -92,7 +93,7 @@ fn c_library_writes_after_an_in_place_edit() {
     // `inspect_group`) and writes a fresh subgroup header (via
     // `fresh_group_region`); both must carry a Group Info message.
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.root().create_group("edited_grp").unwrap();
         s.commit().unwrap();
     }

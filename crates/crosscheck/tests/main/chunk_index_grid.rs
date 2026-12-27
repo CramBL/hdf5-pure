@@ -17,7 +17,7 @@ use hdf5_pure::{ChunkIndex, Error, File, FileBuilder, FormatError, MaxExtent};
 use libhdf5::dataset::AllocTime;
 
 use test_util::extensible_array;
-use test_util_hdf5::{assertion, dataset, file};
+use test_util_hdf5::{assertion, dataset, file, session};
 
 /// One swept combination: a label for the assertion messages, then the shape,
 /// the chunk dimensions and the maximum shape.
@@ -448,7 +448,7 @@ fn two_unlimited_dimensions_are_refused_in_a_session_too() {
     // Scoped, so the session's file lock is gone before either library reopens
     // the file below.
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         let err = session
             .root()
             .create_dataset("d", |b| {
@@ -665,7 +665,7 @@ fn a_shrinking_chunked_overwrite_keeps_its_header_fixed() {
 
     let tidy: Vec<u32> = (1..=64).collect();
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .dataset("d")
             .unwrap()
@@ -795,7 +795,7 @@ fn a_shrinking_ea_chunked_overwrite_keeps_its_header_fixed() {
 
     let tidy: Vec<u32> = (1..=64).collect();
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .dataset("d")
             .unwrap()

@@ -5,6 +5,7 @@ use std::path::Path;
 use hdf5_pure::{Error, File, FormatError};
 use libhdf5::{MajorErrorCode, MinorErrorCode};
 use rstest::rstest;
+use test_util_hdf5::session;
 use test_util_hdf5::soft_link::GroupFormat;
 
 #[rstest]
@@ -284,7 +285,7 @@ impl Backend {
     fn open(self, path: &Path) -> File {
         match self {
             Self::Buffered => File::from_bytes(std::fs::read(path).unwrap()).unwrap(),
-            Self::Edit => File::open_rw(path).unwrap(),
+            Self::Edit => session::open_rw(path).unwrap(),
             Self::Streaming => File::open(path).unwrap(),
         }
     }

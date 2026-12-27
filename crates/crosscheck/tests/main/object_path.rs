@@ -8,6 +8,7 @@
 use hdf5_pure::{Error, File};
 use libhdf5::{MajorErrorCode, MinorErrorCode};
 use rstest::rstest;
+use test_util_hdf5::session;
 
 /// Writes a file holding `/b`, `/a/b` and `/a`, where `/b` reads 2 and `/a/b` reads 1, so that a
 /// path resolved from the root and the same path resolved from `a` reach different data.
@@ -184,7 +185,7 @@ fn neither_library_deletes_a_group_through_a_path_that_spells_no_link(
         c_file.close().unwrap();
     }
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let a = file.group("a").unwrap();
     let err = a.delete(spelling).unwrap_err();
     let Error::EditUnsupported(reason) = &err else {

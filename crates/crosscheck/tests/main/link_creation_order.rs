@@ -5,8 +5,6 @@ use std::path::Path;
 
 use hdf5_pure::CreationOrder;
 use hdf5_pure::Datatype;
-#[cfg(feature = "__libhdf5-1.10")]
-use hdf5_pure::File;
 use hdf5_pure::FileBuilder;
 use hdf5_pure::FileCreateProperties;
 #[cfg(feature = "__libhdf5-1.10")]
@@ -26,6 +24,8 @@ use libhdf5::plist::group_create::LinkCreationOrder;
 use rstest::rstest;
 #[cfg(feature = "__libhdf5-1.10")]
 use test_util_hdf5::creation_order;
+#[cfg(feature = "__libhdf5-1.10")]
+use test_util_hdf5::session;
 
 #[cfg(feature = "__libhdf5-1.10")]
 #[rstest]
@@ -253,7 +253,7 @@ fn libhdf5_verifies_in_place_edits_and_continues_creation_order_on_written_group
         false,
     );
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let group = file.group(target.path()).unwrap();
     group
         .create_dataset("c_added_by_pure", |dataset| {
@@ -279,7 +279,7 @@ fn libhdf5_verifies_in_place_edits_and_continues_creation_order_on_written_group
         ],
     );
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let group = file.group(target.path()).unwrap();
     group.delete(&first_name).unwrap();
     group

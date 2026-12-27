@@ -2,11 +2,11 @@
 
 use std::path::Path;
 
-use hdf5_pure::{Error, File, MessageType};
+use hdf5_pure::{Error, MessageType};
 use hdf5_pure_format::__private::{AccessMode, FormatWidths, LinkInfoMessage, ObjectHeaderVersion};
 use libhdf5::GroupStorageType;
 use rstest::rstest;
-use test_util_hdf5::{file, user_defined_link};
+use test_util_hdf5::{file, session, user_defined_link};
 
 #[rstest]
 #[case::version_1_compact_empty(
@@ -62,7 +62,7 @@ fn root_dataset_creation_rejects_native_user_links_as_unsupported(
     );
     native.close().unwrap();
     let original = std::fs::read(&path).unwrap();
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     let superblock = session.superblock();
     let header = hdf5_pure_metadata::__private::object_header::parse(
         &original,

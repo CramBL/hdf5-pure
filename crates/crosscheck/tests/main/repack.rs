@@ -27,6 +27,7 @@ use rstest::rstest;
 use test_util_hdf5::chunk_filter;
 use test_util_hdf5::chunk_index;
 use test_util_hdf5::file_space;
+use test_util_hdf5::session;
 use test_util_hdf5::{absence, assertion, file, fixtures};
 
 use crate::test_util::hard_link_graphs::RepeatedObjectGraph;
@@ -3042,7 +3043,7 @@ fn repacks_of_native_chunks_write_the_same_bytes_from_an_editing_session(
     hdf5_pure::repack_to_path(&source, &expected_path, &options).unwrap();
     source.close().unwrap();
 
-    let source = File::open_rw(&source_path).unwrap();
+    let source = session::open_rw(&source_path).unwrap();
     let mut bytes = Vec::new();
     hdf5_pure::repack_into(&source, &mut bytes, &options).unwrap();
     hdf5_pure::repack_to_path(&source, &output_path, &options).unwrap();
@@ -3060,7 +3061,7 @@ fn repacks_of_native_chunks_write_the_same_bytes_from_an_editing_session(
 
 #[rstest]
 #[case::read_only(|path: &Path| File::open(path))]
-#[case::editing_session(|path: &Path| File::open_rw(path))]
+#[case::editing_session(session::open_rw)]
 fn a_repack_rejects_a_native_version_2_btree_before_it_writes(
     #[case] open: fn(&Path) -> Result<File, Error>,
 ) {

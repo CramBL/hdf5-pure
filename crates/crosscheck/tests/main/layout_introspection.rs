@@ -29,6 +29,7 @@ use test_util::data_layout;
 use test_util_hdf5::dataset;
 use test_util_hdf5::file;
 use test_util_hdf5::reader::ReadBackend;
+use test_util_hdf5::session;
 
 use crate::test_util::c_object;
 
@@ -51,7 +52,7 @@ fn unallocated_finite_indexes_report_append_capability(
         filtered,
         fixture,
     );
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut target = file.dataset("d").unwrap();
     assert_eq!(target.chunk_index().unwrap(), Some(index));
     assert!(index.supports_inplace_append());
@@ -114,7 +115,7 @@ fn chunk_dimensions_written_by_pure_are_readable_by_libhdf5(
     }
     builder.write(&path).unwrap();
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         file.root()
             .create_dataset("edited", |builder| {
                 builder.with_data::<i32>(&values).with_chunks(&[chunk]);

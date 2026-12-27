@@ -1,9 +1,5 @@
 #![cfg(feature = "__libhdf5-1.10")]
 //! Interoperability tests for the reclamation of dense attribute and dense link storage.
-//!
-//! libhdf5 writes each file, [`File::open_rw`] edits it, and libhdf5 reads the result. The cases
-//! cover the version 2 B-tree indexes and the fractal heap of a dead dense set, a hard link that
-//! keeps a dense set alive, and files that persist their free space with and without pages.
 
 use std::path::Path;
 
@@ -39,6 +35,7 @@ use test_util::free_space;
 use test_util::range;
 use test_util_hdf5::absence;
 use test_util_hdf5::creation_order::{self, Indexing};
+use test_util_hdf5::session;
 use test_util_hdf5::storage;
 
 use crate::heap_allocations::{self, AllocationClass, Heap};
@@ -105,7 +102,7 @@ fn c_library_accepts_persisted_reclaimed_dense_attribute_indexes() {
             .free_bytes();
 
         {
-            let session = File::open_rw(&path).unwrap();
+            let session = session::open_rw(&path).unwrap();
             session.root().delete("d").unwrap();
             session.commit().unwrap();
         }
@@ -238,6 +235,8 @@ fn write_dense_link_reclaim_fixture(
         .unwrap()
         .write(&[1, 2, 3, 4])
         .unwrap();
+    drop(nested);
+    drop(group);
     file.close().unwrap();
 }
 
@@ -365,7 +364,7 @@ fn c_library_accepts_reclaimed_dense_group_indexes() {
         let free_before = persistent_free(&path);
 
         {
-            let session = File::open_rw(&path).unwrap();
+            let session = session::open_rw(&path).unwrap();
             session.root().delete("g").unwrap();
             session.commit().unwrap();
         }
@@ -448,7 +447,7 @@ fn a_surviving_dense_group_hard_link_keeps_its_indexes_live() {
         .collect::<Vec<_>>();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().delete("g").unwrap();
         session.commit().unwrap();
     }
@@ -470,7 +469,7 @@ fn a_surviving_dense_group_hard_link_keeps_its_indexes_live() {
     );
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().delete("alias").unwrap();
         session.commit().unwrap();
     }
@@ -1000,7 +999,7 @@ fn c_written_dense_heaps_are_reclaimed_with_their_owners(
     );
 
     let bytes = std::fs::read(&path).unwrap();
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     let mut live = allocations
         .iter()
         .map(|&(at, len, _)| {
@@ -1078,7 +1077,7 @@ fn c_written_heap_ghost_sections_have_only_physical_manager_ownership(
             .any(|manager| manager.unserialized_sections() > 0)
     );
     let allocations = heap_allocations(&path, 0, heaps);
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     session.root().delete("g").unwrap();
     session.root().delete("d").unwrap();
     session.commit().unwrap();
@@ -1106,6 +1105,7 @@ fn rewriting_a_c_written_dense_attribute_set_reclaims_its_old_heap(
             .expect("create group with dense attributes");
         add_dense_attributes(&group, &names, 1);
         add_dense_attribute_dataset(&file, &names, 1);
+        drop(group);
         file.close().unwrap();
     }
     let old = heap_allocations(
@@ -1123,7 +1123,7 @@ fn rewriting_a_c_written_dense_attribute_set_reclaims_its_old_heap(
     );
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         if owner == "a" {
             session
                 .group("a")
@@ -1188,7 +1188,7 @@ fn a_surviving_hard_link_keeps_a_dense_heap_live(#[values(false, true)] managed_
     let allocations = owned_heap_allocations(&path, 1, managed_fsm);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().delete("g").unwrap();
         session.commit().unwrap();
     }
@@ -1210,7 +1210,7 @@ fn a_surviving_hard_link_keeps_a_dense_heap_live(#[values(false, true)] managed_
     );
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().delete("alias").unwrap();
         session.root().delete("d").unwrap();
         session.commit().unwrap();
@@ -1255,7 +1255,7 @@ fn repeated_dense_storage_create_and_delete_on_a_paged_file_settles_at_a_steady_
             let written = std::fs::metadata(&path).unwrap().len();
             let allocations = owned_heap_allocations(&path, 1, managed_fsm);
             {
-                let session = File::open_rw(&path).unwrap();
+                let session = session::open_rw(&path).unwrap();
                 session.root().delete("g").unwrap();
                 session.root().delete("d").unwrap();
                 session.commit().unwrap();
@@ -1344,7 +1344,7 @@ fn c_written_filtered_link_heaps_are_reclaimed_with_their_group(
     names.sort();
     assert_eq!(names, filtered_link_names(links));
 
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     storage::assert_unavailable(
         &session,
         &allocations

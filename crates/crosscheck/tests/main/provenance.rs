@@ -25,6 +25,8 @@ use libhdf5::types::FixedUnicode;
 use libhdf5::types::VarLenUnicode;
 #[cfg(feature = "__libhdf5-1.10")]
 use rstest::rstest;
+#[cfg(feature = "__libhdf5-1.10")]
+use test_util_hdf5::session;
 
 #[cfg(feature = "__libhdf5-1.10")]
 #[rstest]
@@ -245,7 +247,7 @@ fn staged_dense_attributes_finalize_provenance_after_appends(
     }
     builder.write(&path).unwrap();
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         let mut dataset = session
             .root()
             .create_dataset("data", |dataset| {

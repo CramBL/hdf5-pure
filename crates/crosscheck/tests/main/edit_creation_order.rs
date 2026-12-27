@@ -12,6 +12,7 @@ use libhdf5::file::LibraryVersion;
 use libhdf5::{IndexType, IterationOrder, LinkInfo};
 
 use test_util_hdf5::creation_order::{self, Indexing};
+use test_util_hdf5::session;
 
 /// Writes a group `/g` with indexed link creation order.
 ///
@@ -172,7 +173,7 @@ const OBJECTS: [&str; 2] = ["g", "d"];
 
 /// Set `name` on both `/g` and `/d` through one edit session.
 fn set_on_both(path: &Path, name: &str, value: i64) {
-    let s = File::open_rw(path).expect("the editor opens a tracked file");
+    let s = session::open_rw(path).expect("the editor opens a tracked file");
     s.group("g")
         .expect("the group is reachable")
         .set_attr(name, AttrValue::I64(value))
@@ -257,7 +258,7 @@ fn deleting_an_attribute_leaves_a_gap_rather_than_renumbering() {
     // the counter the Attribute Info message records from the highest index
     // still in use.
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         let g = s.group("g").unwrap();
         let mut d = s.dataset("d").unwrap();
         for name in ["a01", "a03"] {
@@ -303,7 +304,7 @@ fn a_compact_set_crossing_the_threshold_carries_its_creation_order_into_the_heap
     creation_order::write_attribute_fixture(&p, &creation_order::names(8), Indexing::Yes, false);
 
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         let g = s.group("g").unwrap();
         let mut d = s.dataset("d").unwrap();
         g.remove_attr("a01").unwrap();
@@ -363,7 +364,7 @@ fn a_tracked_set_goes_dense_without_a_creation_order_index_when_the_object_has_n
     creation_order::write_attribute_fixture(&p, &creation_order::names(8), Indexing::No, false);
 
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         let mut d = s.dataset("d").unwrap();
         for i in 8..13 {
             d.set_attr(&format!("a{i:02}"), AttrValue::I64(i64::from(i)))
@@ -429,7 +430,7 @@ fn links_created_in_a_tracked_group_take_the_next_creation_indexes() {
 
     // Its attributes are editable, as they were before this change.
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         s.group("g")
             .unwrap()
             .set_attr("note", AttrValue::I64(1))
@@ -440,7 +441,7 @@ fn links_created_in_a_tracked_group_take_the_next_creation_indexes() {
 
     // A dataset and a child group, both added in one commit.
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         let g = s.group("g").unwrap();
         g.create_dataset("added_d", |d| {
             d.with_data::<i32>(&[1, 2]);
@@ -488,7 +489,7 @@ fn a_tracked_group_leaves_a_deletion_gap_and_adds_past_it() {
     );
 
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         s.group("g").unwrap().delete("middle").unwrap();
         s.commit().expect("a deletion needs no creation index");
     }
@@ -505,7 +506,7 @@ fn a_tracked_group_leaves_a_deletion_gap_and_adds_past_it() {
     );
 
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         s.group("g")
             .unwrap()
             .create_dataset("added", |d| {
@@ -544,7 +545,7 @@ fn assert_tracked_group_addition(count: usize) {
         .collect::<Vec<_>>();
     let refs = names.iter().map(String::as_str).collect::<Vec<_>>();
     write_link_tracked(&path, &refs);
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     file.group("g")
         .unwrap()
         .create_dataset("extra", |dataset| {
@@ -591,7 +592,7 @@ fn a_copied_group_keeps_its_link_creation_order() {
     write_link_tracked(&p, &["first", "second", "third"]);
 
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         s.copy("g", "g2").unwrap();
         s.commit().expect("a tracked group is copyable");
     }

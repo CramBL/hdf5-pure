@@ -20,6 +20,7 @@ use test_util_hdf5::assertion;
 use test_util_hdf5::file;
 use test_util_hdf5::file_space_oracle;
 use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::session;
 
 use crate::test_util::c_object;
 
@@ -176,7 +177,7 @@ fn libhdf5_reads_chunked_overwrites_across_index_kinds_and_rejects_btree_v2() {
 
     let before_btree_v2 = fs::read(&v110_path).unwrap();
     {
-        let pure = File::open_rw(&v110_path).unwrap();
+        let pure = session::open_rw(&v110_path).unwrap();
         pure.dataset("btree_v2")
             .unwrap()
             .write_staged(|b| {
@@ -196,7 +197,7 @@ fn libhdf5_reads_chunked_overwrites_across_index_kinds_and_rejects_btree_v2() {
     let new_32: Vec<i32> = (1000..1032).collect();
     let new_64: Vec<i32> = (2000..2064).collect();
     {
-        let pure = File::open_rw(&v110_path).unwrap();
+        let pure = session::open_rw(&v110_path).unwrap();
         for name in names_32 {
             pure.dataset(name)
                 .unwrap()
@@ -346,7 +347,7 @@ fn libhdf5_reads_compact_and_contiguous_fixed_header_overwrites() {
     };
 
     {
-        let pure = File::open_rw(&path).unwrap();
+        let pure = session::open_rw(&path).unwrap();
         pure.dataset("compact")
             .unwrap()
             .write_staged(|b| {
@@ -455,6 +456,7 @@ fn libhdf5_reads_combined_hard_link_overwrites_and_unchanged_object_and_region_r
             .unwrap()
             .write(&[VarLenArray::from_slice(&[shared_ref])])
             .unwrap();
+        drop(holder);
         native.close().unwrap();
     }
 
@@ -475,7 +477,7 @@ fn libhdf5_reads_combined_hard_link_overwrites_and_unchanged_object_and_region_r
     let shared_mid: Vec<i32> = (100..132).collect();
     let shared_final: Vec<i32> = (200..232).collect();
     {
-        let pure = File::open_rw(&path).unwrap();
+        let pure = session::open_rw(&path).unwrap();
         pure.dataset("shared_a")
             .unwrap()
             .write_staged(|b| {
@@ -526,6 +528,7 @@ fn libhdf5_reads_combined_hard_link_overwrites_and_unchanged_object_and_region_r
         ds_shared.attrs().unwrap()["from_b"],
         AttrValue::String("x".repeat(320))
     );
+    drop(objects);
     pure.close().unwrap();
 
     let native = file::libhdf5_open(&path);
@@ -550,6 +553,7 @@ fn libhdf5_reads_combined_hard_link_overwrites_and_unchanged_object_and_region_r
     };
     assert_eq!(ds.read_raw::<i32>().unwrap(), shared_final);
     assert_eq!(ds.attr("from_a").unwrap().read_scalar::<i64>().unwrap(), 1);
+    drop(ds);
     let dim_list = native
         .dataset("dim_holder")
         .unwrap()
@@ -562,6 +566,7 @@ fn libhdf5_reads_combined_hard_link_overwrites_and_unchanged_object_and_region_r
         panic!("expected DIMENSION_LIST dataset, got {object:?}");
     };
     assert_eq!(ds.read_raw::<i32>().unwrap(), shared_final);
+    drop(ds);
     native.close().unwrap();
 }
 
@@ -592,7 +597,7 @@ fn libhdf5_reads_immediate_append_after_chunked_overwrite_and_header_split() {
     };
 
     {
-        let pure = File::open_rw(&path).unwrap();
+        let pure = session::open_rw(&path).unwrap();
         let mut ds = pure.dataset("series").unwrap();
         ds.write_staged(|b| {
             b.with_data::<i32>(&[10, 20, 30, 40]);
@@ -621,6 +626,7 @@ fn libhdf5_reads_immediate_append_after_chunked_overwrite_and_header_split() {
         [11, 22, 33, 44, 55, 66, 77, 88, 99, 110]
     );
     assert!(ds.filters().contains(&Filter::Deflate(6)));
+    drop(ds);
     native.close().unwrap();
 }
 
@@ -941,7 +947,7 @@ fn libhdf5_reads_dataset_write_overwrites_across_scalar_and_multidimensional_lay
     }
 
     let tensor_updated: Vec<i32> = (100..112).collect();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     file.dataset("scalar_compact")
         .unwrap()
         .write(&[9.5_f64])

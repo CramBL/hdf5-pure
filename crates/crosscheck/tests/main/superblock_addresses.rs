@@ -5,6 +5,7 @@ use hdf5_pure::ReadSeekSource;
 use libhdf5::file::LibraryVersion;
 use rstest::rstest;
 use test_util::superblock;
+use test_util_hdf5::session;
 
 #[rstest]
 #[case::version_zero(LibraryVersion::Earliest, 32, superblock::VERSION_0)]
@@ -52,7 +53,7 @@ fn libhdf5_superblock_retains_stored_addresses_across_open_and_edit(
         &original,
     );
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let root = file.root();
         root.create_dataset("added", |builder| {
             builder.with_data::<i32>(&[7, 8, 9]);

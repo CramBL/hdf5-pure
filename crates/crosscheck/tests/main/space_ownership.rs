@@ -10,6 +10,7 @@ use tempfile::TempDir;
 use test_util::fractal_heap;
 use test_util::global_heap;
 use test_util::widths::Widths;
+use test_util_hdf5::session;
 use test_util_hdf5::space_ownership;
 use test_util_hdf5::space_ownership::SharedStorage;
 use test_util_hdf5::storage;
@@ -47,7 +48,7 @@ fn native_filtered_heap_storage_stays_unavailable_during_an_unrelated_edit() {
             AddressRange::new(PhysicalAddress::new(address), length).unwrap()
         })
         .collect::<Vec<_>>();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     storage::assert_unavailable(&file, &allocations);
     let mut names = file.group("filtered").unwrap().groups().unwrap();
     names.sort();
@@ -81,7 +82,7 @@ fn native_filtered_heap_storage_stays_unavailable_during_an_unrelated_edit() {
 }
 
 fn assert_shared_storage_survives_edit(path: &Path, storage: SharedStorage, dense: bool) {
-    let file = File::open_rw(path).unwrap();
+    let file = session::open_rw(path).unwrap();
     file.root()
         .create_dataset("probe", |builder| {
             builder.with_vlen_strings(&["probe"]);

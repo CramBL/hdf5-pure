@@ -6,6 +6,7 @@ use libhdf5::{ObjectReference as _, ObjectReference1, ReferencedObject};
 use test_util_hdf5::__private::heap_members::MemberLifetime;
 use test_util_hdf5::absence;
 use test_util_hdf5::file;
+use test_util_hdf5::session;
 
 use crate::test_util::c_object;
 
@@ -52,7 +53,7 @@ fn libhdf5_reads_fixed_address_attribute_edits_across_option_a_split_and_body_sw
     };
 
     {
-        let pure = File::open_rw(&path).unwrap();
+        let pure = session::open_rw(&path).unwrap();
         pure.root()
             .set_attr("root_tag", AttrValue::I64(10))
             .unwrap();
@@ -69,7 +70,7 @@ fn libhdf5_reads_fixed_address_attribute_edits_across_option_a_split_and_body_sw
     }
 
     {
-        let pure = File::open_rw(&path).unwrap();
+        let pure = session::open_rw(&path).unwrap();
         pure.dataset("grp/data")
             .unwrap()
             .set_attr("long_a", AttrValue::String("a".repeat(360)))
@@ -168,7 +169,7 @@ fn libhdf5_reads_multi_hard_link_attribute_edits_staged_through_distinct_paths_i
     };
 
     {
-        let pure = File::open_rw(&path).unwrap();
+        let pure = session::open_rw(&path).unwrap();
         pure.dataset("ds_a")
             .unwrap()
             .set_attr("shared", AttrValue::I64(1))
@@ -268,6 +269,7 @@ fn libhdf5_reads_stored_object_and_region_references_unchanged_after_fixed_heade
             .unwrap()
             .write(&[VarLenArray::from_slice(&[data_ref])])
             .unwrap();
+        drop(holder);
         native.close().unwrap();
     }
 
@@ -285,7 +287,7 @@ fn libhdf5_reads_stored_object_and_region_references_unchanged_after_fixed_heade
     };
 
     {
-        let pure = File::open_rw(&path).unwrap();
+        let pure = session::open_rw(&path).unwrap();
         pure.dataset("data")
             .unwrap()
             .set_attr("step1", AttrValue::I64(1))
@@ -334,6 +336,7 @@ fn libhdf5_reads_stored_object_and_region_references_unchanged_after_fixed_heade
         panic!("expected group reference, got {:?}", objects[1]);
     };
     assert_eq!(grp.attrs().unwrap()["state"], AttrValue::I32(2));
+    drop(objects);
     pure.close().unwrap();
 
     let native = file::libhdf5_open(&path);
@@ -352,11 +355,13 @@ fn libhdf5_reads_stored_object_and_region_references_unchanged_after_fixed_heade
     };
     assert_eq!(ds.read_raw::<i32>().unwrap(), [7, 11, 13, 17]);
     assert_eq!(ds.attr("step1").unwrap().read_scalar::<i64>().unwrap(), 1);
+    drop(ds);
     let object = refs[1].dereference(&native).unwrap();
     let ReferencedObject::Group(grp) = object else {
         panic!("expected dereferenced group, got {object:?}");
     };
     assert_eq!(grp.attr("state").unwrap().read_scalar::<i32>().unwrap(), 2);
+    drop(grp);
     let dim_list = native
         .dataset("dim_holder")
         .unwrap()
@@ -369,6 +374,7 @@ fn libhdf5_reads_stored_object_and_region_references_unchanged_after_fixed_heade
         panic!("expected DIMENSION_LIST dataset, got {object:?}");
     };
     assert_eq!(ds.read_raw::<i32>().unwrap(), [7, 11, 13, 17]);
+    drop(ds);
     native.close().unwrap();
 }
 
@@ -399,7 +405,7 @@ fn libhdf5_reads_immediate_append_after_fixed_header_attribute_split() {
     };
 
     {
-        let pure = File::open_rw(&path).unwrap();
+        let pure = session::open_rw(&path).unwrap();
         let mut ds = pure.dataset("series").unwrap();
         ds.set_attr("description", AttrValue::String("d".repeat(360)))
             .unwrap();
@@ -447,7 +453,7 @@ fn libhdf5_reads_interleaved_fixed_header_attribute_and_legacy_commits_with_refe
     }
 
     {
-        let pure = File::open_rw(&path).unwrap();
+        let pure = session::open_rw(&path).unwrap();
         pure.dataset("g/target")
             .unwrap()
             .set_attr("phase", AttrValue::I64(1))
@@ -494,5 +500,6 @@ fn libhdf5_reads_interleaved_fixed_header_attribute_and_legacy_commits_with_refe
             .unwrap(),
         [99]
     );
+    drop(ds);
     native.close().unwrap();
 }

@@ -50,6 +50,7 @@ use test_util_hdf5::assertion;
 use test_util_hdf5::file;
 #[cfg(target_endian = "little")]
 use test_util_hdf5::reader::ReadBackend;
+use test_util_hdf5::session;
 
 /// What a fixture puts in the file, so every assertion below names one constant
 /// rather than repeating a literal the fixture could drift away from.
@@ -356,7 +357,7 @@ fn an_edit_passes_over_a_committed_attribute_it_does_not_touch() {
     write_committed_fixture(&path, EVERYTHING);
 
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         file.root().set_attr("added", AttrValue::I64(5)).unwrap();
         file.commit().unwrap();
     }
@@ -417,7 +418,7 @@ fn a_cross_file_copy_refuses_a_committed_attribute() {
     FileBuilder::new().write(&dst_path).unwrap();
 
     let source = File::open(&src_path).unwrap();
-    let dest = File::open_rw(&dst_path).unwrap();
+    let dest = session::open_rw(&dst_path).unwrap();
     let err = dest
         .copy_from(&source, "data", "data")
         .expect_err("a committed attribute must not cross files");
@@ -443,7 +444,7 @@ fn an_in_place_append_refuses_a_committed_element_type() {
     let path = dir.path().join("appendable.h5");
     write_appendable_committed_fixture(&path);
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut typed = file.dataset("typed").unwrap();
     let err = typed
         .append(&[40i32])
@@ -1152,7 +1153,7 @@ fn an_in_place_edit_refuses_a_committed_datatype(#[case] attribute: bool) {
         .with_data::<i32>(&DATASET_VALUES);
     builder.write(&path).expect("write the base file");
 
-    let file = File::open_rw(&path).expect("open for editing");
+    let file = session::open_rw(&path).expect("open for editing");
     let error = file
         .root()
         .create_dataset("added", |builder| {
@@ -1339,7 +1340,7 @@ fn dense_attributes_resolve_committed_and_global_heap_references_through_relocat
         }
     }
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .set_attr("added", AttrValue::VarLenString("resolved".into()))

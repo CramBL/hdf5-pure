@@ -1,9 +1,10 @@
 use std::path::Path;
 
-use hdf5_pure::{DatasetBuilder, File, FileBuilder, MessageType};
+use hdf5_pure::{DatasetBuilder, FileBuilder, MessageType};
 use hdf5_pure_format::__private::{AccessMode, ChunkIndexLayout, DataLayout, FormatWidths};
 use test_util::extensible_array;
 use test_util_hdf5::__private::c_object;
+use test_util_hdf5::session;
 
 /// Dataset creation paths exercised by the unallocated-storage crosschecks.
 #[derive(Clone, Copy, Debug)]
@@ -27,7 +28,7 @@ impl Creation {
             }
             Self::Edit => {
                 FileBuilder::new().write(path).unwrap();
-                let file = File::open_rw(path).unwrap();
+                let file = session::open_rw(path).unwrap();
                 file.root().create_dataset("schema", configure).unwrap();
                 file.commit().unwrap();
                 file.close().unwrap();

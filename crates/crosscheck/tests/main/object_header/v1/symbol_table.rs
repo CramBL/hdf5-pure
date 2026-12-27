@@ -12,6 +12,7 @@ use hdf5_pure_metadata::__private::{
 use test_util_hdf5::absence;
 use test_util_hdf5::file;
 use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::session;
 
 fn resolve_header_address(path: &Path, object_path: &str) -> u64 {
     let bytes = fs::read(path).unwrap();
@@ -123,7 +124,7 @@ fn libhdf5_earliest_symbol_table_conversions_stay_fixed_and_libhdf5_reads_and_ed
     let inner_before = resolve_header_address(&path, "nested/inner");
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("added_top", |b| {
@@ -349,7 +350,7 @@ fn libhdf5_earliest_symbol_table_dense_conversion_stays_fixed_and_libhdf5_edits_
     let many_before = resolve_header_address(&path, "many");
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         let grp = session.group("many").unwrap();
         for idx in 4..12_i32 {
             let name = format!("d{idx:02}");
@@ -443,7 +444,7 @@ fn libhdf5_earliest_deleting_symbol_table_subtree_preserves_hard_linked_survivor
     let surviving_before = resolve_header_address(&path, "surviving");
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().delete("doomed").unwrap();
         session.commit().unwrap();
         session.close().unwrap();
@@ -515,7 +516,7 @@ fn libhdf5_earliest_multi_link_symbol_table_rejects_conversion_and_allows_attrib
     let before = fs::read(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .group("g1")
             .unwrap()
@@ -536,7 +537,7 @@ fn libhdf5_earliest_multi_link_symbol_table_rejects_conversion_and_allows_attrib
     assert_eq!(fs::read(&path).unwrap(), before);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .group("g1")
             .unwrap()

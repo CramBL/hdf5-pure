@@ -11,6 +11,7 @@ use rstest::rstest;
 use test_util_hdf5::dataset::Unlimited;
 use test_util_hdf5::file;
 use test_util_hdf5::reader::ReadBackend;
+use test_util_hdf5::session;
 
 #[rstest]
 #[case::default_policy(FillTime::IfSet, ReferenceFillTime::IfSet)]
@@ -59,7 +60,7 @@ fn creation_requests_preserve_reference_values_and_metadata(
     match target {
         CreationTarget::ExistingFile => {
             std::fs::copy(&reference_path, &pure_path).unwrap();
-            let session = File::open_rw(&pure_path).unwrap();
+            let session = session::open_rw(&pure_path).unwrap();
             session.root().create_dataset("created", configure).unwrap();
             session.commit().unwrap();
         }

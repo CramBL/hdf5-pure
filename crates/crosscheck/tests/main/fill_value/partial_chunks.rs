@@ -9,6 +9,7 @@ use std::path::Path;
 use hdf5_pure::{DeflateLevel, File, FileBuilder, FillTime, MaxExtent, ScaleOffset};
 use test_util_hdf5::dataset::{self, Filter, Unlimited};
 use test_util_hdf5::file;
+use test_util_hdf5::session;
 
 #[test]
 fn extending_into_a_partial_chunk_reads_the_fill_value() {
@@ -45,7 +46,7 @@ fn appending_leaves_the_fill_value_in_the_rest_of_the_chunk() {
         .fill_value(fill)
         .pure_create(&p_path);
     {
-        let f = File::open_rw(&p_path).unwrap();
+        let f = session::open_rw(&p_path).unwrap();
         f.dataset("col")
             .unwrap()
             .append_staged(|b| {
@@ -129,7 +130,7 @@ fn an_immediate_append_leaves_the_fill_value_in_the_rest_of_the_chunk() {
         .fill_value(fill)
         .pure_create(&path);
     {
-        let f = File::open_rw(&path).unwrap();
+        let f = session::open_rw(&path).unwrap();
         let mut ds = f.dataset("col").unwrap();
         ds.append(&[3u32]).unwrap();
     }
@@ -165,7 +166,7 @@ fn a_fill_time_of_never_still_pads_with_zeros() {
         f.close().unwrap();
     }
     {
-        let f = File::open_rw(&path).unwrap();
+        let f = session::open_rw(&path).unwrap();
         let mut ds = f.dataset("col").unwrap();
         ds.append(&[3u32]).unwrap();
     }
@@ -188,7 +189,7 @@ fn overwriting_values_keeps_the_fill_value_in_the_rest_of_the_chunk() {
         .libhdf5_create(&path);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .dataset("col")
             .unwrap()
@@ -214,7 +215,7 @@ fn a_dataset_created_in_a_session_pads_with_its_fill_value() {
     FileBuilder::new().write(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("col", |b| {

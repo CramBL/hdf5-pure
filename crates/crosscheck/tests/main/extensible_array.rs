@@ -261,10 +261,11 @@ fn eahd_stats_match_c_after_an_in_place_append() {
         write_with_pure(&pure_path, start);
 
         {
-            let file = File::open_rw(&pure_path).unwrap();
+            let file = session::open_rw(&pure_path).unwrap();
             let mut ds = file.dataset("d").unwrap();
             let more: Vec<i32> = (start as i32..grown as i32).collect();
             ds.append(&more).unwrap();
+            drop(ds);
             file.close().unwrap();
         }
 
@@ -440,7 +441,7 @@ fn invalid_headers_are_rejected_before_append_writes(
     );
     std::fs::write(&path, &image).unwrap();
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let mut dataset = file.dataset("d").unwrap();
         let error = dataset.append(&[20]).unwrap_err();
         let Error::Format(error) = error else {
@@ -735,7 +736,7 @@ fn corrupt_or_truncated_headers_are_rejected_before_append_writes(#[case] trunca
     };
     std::fs::write(&path, &image).unwrap();
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let mut dataset = file.dataset("d").unwrap();
         let error = dataset.append(&[20]).unwrap_err();
         if truncated {

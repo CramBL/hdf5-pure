@@ -1,10 +1,11 @@
 use std::fs;
 use std::path::Path;
 
-use hdf5_pure::{ChunkIndex, Error, File, FileBuilder, UserblockSize};
+use hdf5_pure::{ChunkIndex, Error, FileBuilder, UserblockSize};
 use rstest::rstest;
 use test_util_hdf5::dataset::{self, AppendInteropFixture, Unlimited};
 use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::session;
 
 #[test]
 fn pure_creates_pure_appends_c_reads() {
@@ -135,7 +136,7 @@ fn btree_v1_partial_tail_rejects_staged_append_and_keeps_file_bytes(
     create_btree_v1_dataset(&path, &stored, deflate);
     let before = fs::read(&path).unwrap();
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut dataset = file.dataset("d").unwrap();
     assert_eq!(dataset.chunk_index().unwrap(), Some(ChunkIndex::BTreeV1));
     dataset
@@ -157,7 +158,7 @@ fn session_commits_overwrite_and_append_after_rejecting_btree_v1_partial_tail() 
     let path = dir.path().join("d.h5");
     create_btree_v1_dataset(&path, &[0, 1, 2, 3, 4, 5], None);
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut dataset = file.dataset("d").unwrap();
     dataset
         .append_staged(|builder| {
@@ -187,7 +188,7 @@ fn overwrite_after_staged_append_replaces_btree_v1_partial_tail() {
     let path = dir.path().join("d.h5");
     create_btree_v1_dataset(&path, &[0, 1, 2, 3, 4, 5], None);
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut dataset = file.dataset("d").unwrap();
     dataset
         .append_staged(|builder| {

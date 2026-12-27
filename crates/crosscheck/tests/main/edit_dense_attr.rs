@@ -16,6 +16,7 @@ use hdf5_pure::{
 use libhdf5::types::FixedAscii;
 use test_util::fractal_heap;
 use test_util_hdf5::file;
+use test_util_hdf5::session;
 
 /// Past the writer's eight-attribute compact threshold.
 const DENSE_COUNT: usize = 12;
@@ -118,7 +119,7 @@ fn a_compact_edit_crossing_the_threshold_moves_the_set_to_a_heap() {
     write_compact(&p);
 
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         let mut d = s.dataset("d").unwrap();
         for i in 3..DENSE_COUNT {
             d.set_attr(&format!("attr_{i:02}"), AttrValue::I64(i as i64))
@@ -161,7 +162,7 @@ fn a_dense_object_takes_a_new_attribute() {
     write_dense(&p);
 
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         s.dataset("d")
             .unwrap()
             .set_attr("added", AttrValue::I64(99))
@@ -197,7 +198,7 @@ fn a_dense_attribute_is_updated_in_place_and_keeps_its_position() {
     write_dense(&p);
 
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         s.dataset("d")
             .unwrap()
             .set_attr("attr_05", AttrValue::I64(-5))
@@ -220,7 +221,7 @@ fn removing_one_dense_attribute_keeps_the_rest() {
     write_dense(&p);
 
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         s.dataset("d").unwrap().remove_attr("attr_03").unwrap();
         s.commit().unwrap();
     }
@@ -260,7 +261,7 @@ fn removing_every_dense_attribute_leaves_an_object_with_none() {
     );
 
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         let mut d = s.dataset("d").unwrap();
         for name in dense_names() {
             d.remove_attr(&name).unwrap();
@@ -295,7 +296,7 @@ fn an_attribute_too_large_for_the_object_header_goes_to_a_heap() {
     // however few attributes the object had.
     let big: Vec<i64> = (0..10_000).collect();
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         s.dataset("d")
             .unwrap()
             .set_attr("big", AttrValue::I64Array(big.clone()))
@@ -331,7 +332,7 @@ fn a_variable_length_attribute_survives_a_dense_rebuild() {
 
     let strings = vec!["alpha".to_owned(), "beta".to_owned(), "gamma".to_owned()];
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         let mut d = s.dataset("d").unwrap();
         // The variable-length attribute is set *before* the edit crosses the
         // threshold, so it is rebuilt into the heap from a message whose element
@@ -361,7 +362,7 @@ fn a_variable_length_attribute_survives_a_dense_rebuild() {
     // variable-length attribute is read back out of the heap with resolved
     // references and re-emitted, which a placeholder-patching bug would break.
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         s.dataset("d")
             .unwrap()
             .set_attr("added", AttrValue::I64(7))
@@ -407,7 +408,7 @@ fn a_dataset_added_in_place_may_carry_a_dense_attribute_set() {
     write_compact(&p);
 
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         s.root()
             .create_dataset("contig", |b| {
                 b.with_data::<i32>(&[5, 6, 7]);
@@ -471,7 +472,7 @@ fn a_group_created_in_place_may_carry_a_dense_attribute_set() {
     write_compact(&p);
 
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         s.root()
             .create_group_with("fresh", |g| {
                 for (i, name) in dense_names().into_iter().enumerate() {
@@ -504,7 +505,7 @@ fn the_root_group_takes_a_dense_attribute_set() {
     write_compact(&p);
 
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         for (i, name) in dense_names().into_iter().enumerate() {
             s.root().set_attr(&name, AttrValue::I64(i as i64)).unwrap();
         }
@@ -545,7 +546,7 @@ fn a_dense_edit_keeps_a_chunked_dataset_readable() {
     }
 
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         s.dataset("d")
             .unwrap()
             .set_attr("added", AttrValue::I64(1))
@@ -613,7 +614,7 @@ fn an_attribute_name_past_its_length_field_is_refused_without_writing() {
     let before = std::fs::read(&p).unwrap();
 
     let name = "n".repeat(u16::MAX as usize + 1);
-    let s = File::open_rw(&p).unwrap();
+    let s = session::open_rw(&p).unwrap();
     s.dataset("d")
         .unwrap()
         .set_attr(&name, AttrValue::I64(1))
@@ -661,11 +662,12 @@ fn attribute_holding_an_object_reference_promotes_to_dense_storage() {
                 .write_scalar(&i64::from(i))
                 .unwrap();
         }
+        drop(holder);
         c.close().unwrap();
     }
 
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         s.dataset("d")
             .unwrap()
             .set_attr("a4", AttrValue::I64(4))
@@ -676,7 +678,7 @@ fn attribute_holding_an_object_reference_promotes_to_dense_storage() {
     assert!(!fractal_heap::has_fractal_heap(&before));
 
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         let mut d = s.dataset("d").unwrap();
         for i in 5..8 {
             d.set_attr(&format!("a{i}"), AttrValue::I64(i)).unwrap();
@@ -751,12 +753,13 @@ fn an_already_dense_object_keeps_its_reference_attribute_through_a_rebuild() {
                 .write_scalar(&(i as i64))
                 .unwrap();
         }
+        drop(holder);
         c.close().unwrap();
     }
     assert!(fractal_heap::has_fractal_heap(&std::fs::read(&p).unwrap()));
 
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         s.dataset("d")
             .unwrap()
             .set_attr("added", AttrValue::I64(7))
@@ -806,11 +809,12 @@ fn a_variable_length_of_references_does_not_block_the_move_to_a_heap() {
             .unwrap()
             .write(&[VarLenArray::from_slice(&[r])])
             .unwrap();
+        drop(d);
         c.close().unwrap();
     }
 
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         let mut d = s.dataset("d").unwrap();
         for i in 0..9 {
             d.set_attr(&format!("a{i}"), AttrValue::I64(i)).unwrap();

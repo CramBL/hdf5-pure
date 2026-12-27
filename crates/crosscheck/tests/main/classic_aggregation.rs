@@ -27,6 +27,7 @@ use test_util_hdf5::aggregation::Object;
 use test_util_hdf5::aggregation::Step;
 use test_util_hdf5::aggregation::Workload;
 use test_util_hdf5::file_space;
+use test_util_hdf5::session;
 use test_util_hdf5::storage;
 
 use crate::test_util::c_object;
@@ -87,7 +88,7 @@ fn libhdf5_recovers_and_reuses_new_file_aggregate_spare(
         }
     }
     let bytes = std::fs::read(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     if has_sections {
         assert_classic_fixture_partition(&file, &bytes, &["values", "added"]);
     }
@@ -119,7 +120,7 @@ fn libhdf5_recovers_and_reuses_new_file_aggregate_spare(
     file.commit().unwrap();
     file.close().unwrap();
     let bytes = std::fs::read(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     if has_sections {
         assert_classic_fixture_partition(&file, &bytes, &["values", "added", "third"]);
     }

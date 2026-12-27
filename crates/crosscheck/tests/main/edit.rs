@@ -19,7 +19,7 @@ use libhdf5::types::VarLenUnicode;
 
 use rstest::rstest;
 use test_util_hdf5::numeric::ByteOrder;
-use test_util_hdf5::{absence, assertion, file, fixtures};
+use test_util_hdf5::{absence, assertion, file, fixtures, session};
 
 use crate::test_util::hard_link_graphs::RepeatedObjectGraph;
 use crate::test_util::hard_link_graphs::TreeGraph;
@@ -50,6 +50,7 @@ fn mixed_overwrites_preserve_native_values_after_payload_transfer(#[case] layout
             .map(|value| value.parse().unwrap())
             .collect();
         strings.create("strings").unwrap().write(&values).unwrap();
+        drop(strings);
         file.close().unwrap();
     }
     {
@@ -79,7 +80,7 @@ fn mixed_overwrites_preserve_native_values_after_payload_transfer(#[case] layout
         }
     }
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .dataset("strings")
             .unwrap()
@@ -100,7 +101,7 @@ fn mixed_overwrites_preserve_native_values_after_payload_transfer(#[case] layout
     }
     let committed = std::fs::read(&path).unwrap();
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.commit().unwrap();
         assert!(!session.has_staged_edits());
     }
@@ -207,7 +208,7 @@ fn pure_written_file_edited_then_read_by_c_library() {
     b.write(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         stage_edits(&session);
         session.commit().unwrap();
     } // drop the editor (release its exclusive lock) before reading back
@@ -228,7 +229,7 @@ fn c_written_v2_file_edited_in_place() {
     );
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         stage_edits(&session);
         session.commit().unwrap();
     } // drop the editor (release its exclusive lock) before reading back
@@ -254,7 +255,7 @@ fn c_written_v3_file_edited_in_place() {
     );
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         stage_edits(&session);
         session.commit().unwrap();
     } // drop the editor (release its exclusive lock) before reading back
@@ -290,7 +291,7 @@ fn c_multichunk_group_header_is_collapsed_and_edited() {
     }
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         stage_edits(&session);
         session.commit().unwrap();
     }
@@ -334,7 +335,7 @@ fn c_v0_symboltable_file_edited_then_read_by_c_library() {
     // Add at root, add into the (symbol-table) group, and delete a root dataset.
     // (Copy of the existing v1 objects is not supported, so it is not staged.)
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("added", |b| {
@@ -428,7 +429,7 @@ fn c_v0_root_attributes_survive_conversion() {
     ));
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("extra", |b| {
@@ -463,7 +464,7 @@ fn c_library_reads_group_attributes_edited_in_place() {
     b.write(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .group("grp")
             .unwrap()
@@ -661,7 +662,7 @@ fn chunked_and_filtered_datasets_added_in_place_are_c_readable() {
     let ext_data: Vec<i32> = (0..128).collect();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("deflated", |b| {
@@ -921,7 +922,7 @@ fn overwriting_chunked_datasets_in_place_stays_c_readable() {
 
     // Add an editor-written deflate dataset (highly compressible to start).
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("deflated", |b| {
@@ -943,7 +944,7 @@ fn overwriting_chunked_datasets_in_place_stays_c_readable() {
         .map(|i| i.wrapping_mul(2_654_435_761u32 as i32) ^ (i << 3))
         .collect();
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .dataset("c_chunked")
             .unwrap()
@@ -1018,7 +1019,7 @@ fn fits_with_slack_filtered_overwrite_stays_c_readable() {
         .map(|i| i.wrapping_mul(2_654_435_761u32 as i32) ^ (i << 3))
         .collect();
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("d", |b| {
@@ -1039,7 +1040,7 @@ fn fits_with_slack_filtered_overwrite_stays_c_readable() {
     // Overwrite with highly compressible values: chunks shrink and are written to fresh storage.
     let updated: Vec<i32> = vec![5; 2048];
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .dataset("d")
             .unwrap()
@@ -1094,7 +1095,7 @@ fn copying_chunked_datasets_in_place_stays_c_readable() {
     // An editor-written, highly compressible deflate dataset to copy too.
     let deflate: Vec<i32> = (0..4096).map(|i| i % 4).collect();
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("deflated", |b| {
@@ -1108,7 +1109,7 @@ fn copying_chunked_datasets_in_place_stays_c_readable() {
         session.commit().unwrap();
     }
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.copy("c_chunked", "c_chunked_copy").unwrap();
         session.copy("deflated", "deflated_copy").unwrap();
         session.commit().unwrap();
@@ -1171,7 +1172,7 @@ fn overwriting_multiply_linked_chunked_dataset_updates_both_links_at_fixed_heade
         file.close().unwrap();
     }
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("d", |b| {
@@ -1197,7 +1198,7 @@ fn overwriting_multiply_linked_chunked_dataset_updates_both_links_at_fixed_heade
         .map(|i| i.wrapping_mul(2_654_435_761u32 as i32) ^ (i << 3))
         .collect();
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .dataset("d")
             .unwrap()
@@ -1346,7 +1347,7 @@ fn deleting_all_hard_links_to_an_object_in_one_commit_is_safe() {
         file.close().unwrap();
     }
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().delete("orig").unwrap();
         session.root().delete("alias").unwrap(); // both links to the same object, one commit
         session.commit().unwrap();
@@ -1401,7 +1402,7 @@ fn cross_file_copy_from_read_by_c_library() {
 
     {
         let source = File::open(&src_path).unwrap();
-        let session = File::open_rw(&dst_path).unwrap();
+        let session = session::open_rw(&dst_path).unwrap();
         session
             .copy_from(&source, "calibration", "calibration")
             .unwrap();
@@ -1490,7 +1491,7 @@ fn cross_file_copy_from_c_written_attributed_dataset() {
 
     {
         let source = File::open(&src_path).unwrap();
-        let session = File::open_rw(&dst_path).unwrap();
+        let session = session::open_rw(&dst_path).unwrap();
         session
             .copy_from(&source, "calibration", "calibration")
             .unwrap();
@@ -1540,7 +1541,7 @@ fn same_file_copy_of_c_written_attributed_object() {
     }
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.copy("src", "dup").unwrap();
         session.commit().unwrap();
     }
@@ -1596,7 +1597,7 @@ fn cross_file_copy_from_reproduces_c_written_dense_attributes() {
 
     {
         let source = File::open(&src_path).unwrap();
-        let session = File::open_rw(&dst_path).unwrap();
+        let session = session::open_rw(&dst_path).unwrap();
         session.copy_from(&source, "ds", "dup").unwrap();
         session.commit().unwrap();
     }
@@ -1639,7 +1640,7 @@ fn write_dataset_same_size_crosscheck() {
         }
 
         {
-            let session = File::open_rw(&path).unwrap();
+            let session = session::open_rw(&path).unwrap();
             session
                 .dataset("d")
                 .unwrap()
@@ -1691,7 +1692,7 @@ fn write_dataset_undefined_address_relocates_crosscheck() {
     }
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .dataset("blank")
             .unwrap()
@@ -1744,7 +1745,7 @@ fn write_dataset_shared_hard_link_crosscheck() {
     }
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .dataset("a")
             .unwrap()
@@ -1793,7 +1794,7 @@ fn write_dataset_unallocated_with_multiple_hard_links_updates_both_links_at_fixe
         "a",
     );
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .dataset("a")
             .unwrap()
@@ -1866,7 +1867,7 @@ fn a_replaced_object_is_read_by_the_c_library() {
         assert_eq!(File::open(&path).unwrap().superblock().version(), want_sb);
 
         {
-            let session = File::open_rw(&path).unwrap();
+            let session = session::open_rw(&path).unwrap();
             // A dataset replaced at its own path, and a group replaced with its
             // whole subtree — the two shapes a rotation takes.
             session.root().delete("alpha").unwrap();
@@ -1955,7 +1956,7 @@ fn editing_a_hard_linked_group_preserves_both_links() {
     let path = dir.path().join("c_hardlink_group.h5");
     write_hard_linked_group(&path);
 
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     session
         .root()
         .create_dataset("g/extra", |b| {
@@ -1997,7 +1998,7 @@ fn editing_below_a_hard_linked_group_preserves_both_links() {
         file.close().unwrap();
     }
 
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     session
         .root()
         .create_dataset("g/child/deep", |b| {
@@ -2035,7 +2036,7 @@ fn the_hard_link_rule_does_not_refuse_an_ordinary_group() {
         file.close().unwrap();
     }
 
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     // The root group is rebuilt by every commit and is named by the superblock
     // rather than by a link, so it must never be caught by this rule.
     session
@@ -2083,7 +2084,7 @@ fn deleting_a_link_to_a_hard_linked_group_still_works() {
     let path = dir.path().join("c_hardlink_group_delete.h5");
     write_hard_linked_group(&path);
 
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     session.root().delete("alias").unwrap();
     session.commit().unwrap();
     drop(session);
@@ -2126,7 +2127,7 @@ fn editing_a_group_succeeds_alongside_an_untouched_corrupt_sibling_header() {
     bytes[last + 4] = 9;
     std::fs::write(&path, &bytes).unwrap();
 
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     session
         .root()
         .create_dataset("g/extra", |b| {
@@ -2209,7 +2210,7 @@ fn a_never_written_dataset_is_copied_as_the_storage_it_never_had() {
         );
     }
 
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     session.copy("d", "d_copy").unwrap();
     session.copy("g", "g_copy").unwrap();
     session.commit().unwrap();
@@ -2288,7 +2289,7 @@ fn a_never_written_dataset_is_copied_as_the_storage_it_never_had() {
         b.write(&dst).unwrap();
     }
     let source = File::open(&path).unwrap();
-    let session = File::open_rw(&dst).unwrap();
+    let session = session::open_rw(&dst).unwrap();
     session.copy_from(&source, "d", "d_copy").unwrap();
     session.commit().unwrap();
     drop(session);
@@ -2405,7 +2406,7 @@ fn appending_into_a_staged_contiguous_dataset_stays_c_readable() {
     b.write(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         let mut col = session
             .root()
             .create_dataset("col", |b| {
@@ -2462,7 +2463,7 @@ fn copied_chunked_geometry_preserves_stored_bytes_and_maximum_dimensions(
         file.close().unwrap();
     }
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         file.copy("d", "copy").unwrap();
         file.commit().unwrap();
     }
@@ -2501,7 +2502,7 @@ fn copied_chunked_geometry_preserves_stored_bytes_and_maximum_dimensions(
     }
     let updated: Vec<i32> = values.iter().map(|value| value * 7919).collect();
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         file.dataset("d")
             .unwrap()
             .write_staged(|dataset| {
@@ -2532,7 +2533,7 @@ fn copy_rejects_a_source_that_reaches_an_object_twice_at_commit(
     graph.write(&path);
     let before = std::fs::read(&path).unwrap();
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.copy("g", "g_copy").unwrap();
         let err = session.commit().unwrap_err();
         let Error::EditUnsupported(reason) = err else {
@@ -2559,7 +2560,7 @@ fn copy_from_rejects_a_source_that_reaches_an_object_twice_before_staging(
     let before = std::fs::read(&dst_path).unwrap();
     {
         let source = File::open(&src_path).unwrap();
-        let session = File::open_rw(&dst_path).unwrap();
+        let session = session::open_rw(&dst_path).unwrap();
         let err = session.copy_from(&source, "g", "g").unwrap_err();
         let Error::EditUnsupported(reason) = err else {
             panic!("expected EditUnsupported, got {err:?}");
@@ -2582,7 +2583,7 @@ fn a_copied_tree_is_read_by_the_c_library(
     graph.write(&src_path);
     let dst_path = match call {
         CopyCall::Copy => {
-            let session = File::open_rw(&src_path).unwrap();
+            let session = session::open_rw(&src_path).unwrap();
             session.copy("g", "g_copy").unwrap();
             session.commit().unwrap();
             src_path
@@ -2591,7 +2592,7 @@ fn a_copied_tree_is_read_by_the_c_library(
             let dst_path = dir.path().join("destination.h5");
             file::libhdf5_create_v110(&dst_path).close().unwrap();
             let source = File::open(&src_path).unwrap();
-            let session = File::open_rw(&dst_path).unwrap();
+            let session = session::open_rw(&dst_path).unwrap();
             session.copy_from(&source, "g", "g_copy").unwrap();
             session.commit().unwrap();
             dst_path

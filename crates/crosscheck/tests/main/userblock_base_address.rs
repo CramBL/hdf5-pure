@@ -27,6 +27,7 @@ use rstest::rstest;
 
 use test_util::superblock;
 use test_util_hdf5::reader::ReadBackend;
+use test_util_hdf5::session;
 
 #[rstest]
 #[case::plain(0, 0)]
@@ -617,7 +618,7 @@ fn editor_rejects_relocated_image(#[case] stored_base: usize, #[case] signature_
     let mut relocated = vec![0; signature_offset];
     relocated.extend_from_slice(&original[stored_base..]);
     std::fs::write(&path, &relocated).unwrap();
-    let error = File::open_rw(&path).unwrap_err();
+    let error = session::open_rw(&path).unwrap_err();
     assert!(
         matches!(
             error,

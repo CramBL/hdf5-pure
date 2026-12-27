@@ -17,6 +17,7 @@
 
 use hdf5_pure::{Error, File, FormatError, RepackOptions};
 use libhdf5::{MajorErrorCode, MinorErrorCode};
+use test_util_hdf5::session;
 
 use test_util::object_header::{MessageFlags, MessageType};
 
@@ -63,7 +64,7 @@ fn an_unknown_message_only_a_writer_must_understand_is_read_as_the_c_library_rea
     );
     assert!(c_err.contains_minor(MinorErrorCode::BadMessage), "{c_err}");
 
-    let err = File::open_rw(&path)
+    let err = session::open_rw(&path)
         .unwrap()
         .dataset(DATASET_NAME)
         .unwrap_err();
@@ -105,7 +106,10 @@ fn a_repack_reads_past_the_message_and_writes_a_destination_both_libraries_open_
     // A write open is what rejects a message of an unknown type flagged for one, so it is what
     // shows the repack carried none into `dst`. This crate's open takes the file's exclusive
     // lock, so it goes first and is dropped before the C library's.
-    File::open_rw(&dst).unwrap().dataset(DATASET_NAME).unwrap();
+    session::open_rw(&dst)
+        .unwrap()
+        .dataset(DATASET_NAME)
+        .unwrap();
     libhdf5::File::open_rw(&dst).unwrap().close().unwrap();
 }
 
@@ -142,7 +146,7 @@ fn a_cross_file_copy_reads_past_the_message_and_stops_only_at_the_version_1_head
     libhdf5::File::create(&dst).unwrap().close().unwrap();
 
     let source = File::open(&src).unwrap();
-    let destination = File::open_rw(&dst).unwrap();
+    let destination = session::open_rw(&dst).unwrap();
     let err = destination
         .copy_from(&source, DATASET_NAME, COPY_NAME)
         .unwrap_err();
@@ -175,7 +179,7 @@ fn a_same_file_copy_rejects_a_file_whose_root_group_header_holds_a_message_only_
     let path = dir.path().join("source.h5");
     write_fixture_with_the_flagged_message(&path);
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     file.copy(DATASET_NAME, COPY_NAME).unwrap();
     let err = file.commit().unwrap_err();
     let Error::Format(FormatError::UnsupportedMessage(id)) = &err else {

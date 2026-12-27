@@ -91,6 +91,7 @@ use test_util_hdf5::dataset::Unlimited;
 use test_util_hdf5::dataset_writer::DatasetWriter;
 use test_util_hdf5::file;
 use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::session;
 
 use crate::test_util::array_index;
 use crate::test_util::c_object;
@@ -547,7 +548,7 @@ fn buffered_filtered_lossy_tails_reencode_with_explicit_permission(
         .stored_as(little_endian_f64())
         .libhdf5_create(&reference);
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let mut dataset = file.dataset("d").unwrap();
         let mut appender = dataset
             .buffered_appender_with_options(
@@ -598,7 +599,7 @@ fn append_buffered_lossy_tail(appender: &mut BufferedAppender<'_>, values: &[f64
 
 fn reencode_lossy_tail(path: &Path, reference: &Path, values: &[f64], staged: bool) {
     {
-        let file = File::open_rw(path).unwrap();
+        let file = session::open_rw(path).unwrap();
         let mut dataset = file.dataset("d").unwrap();
         let options = AppendOptions::new().with_lossy_tail_reencoding(LossyTailReencoding::Allow);
         if staged {
@@ -636,7 +637,7 @@ fn little_endian_f64() -> CDatatype {
 }
 
 fn append_lossy_tail(path: &Path, values: &[f64], staged: bool) {
-    let file = File::open_rw(path).unwrap();
+    let file = session::open_rw(path).unwrap();
     let mut ds = file.dataset("d").unwrap();
     if staged {
         ds.append_staged(|builder| {
@@ -1021,7 +1022,7 @@ impl Duplicate {
         match self {
             Self::CrossFileCopy => {
                 FileBuilder::new().write(copied).unwrap();
-                let file = File::open_rw(copied).unwrap();
+                let file = session::open_rw(copied).unwrap();
                 file.copy_from(&File::open(source).unwrap(), "d", "d")
                     .unwrap();
                 file.commit().unwrap();
@@ -1492,7 +1493,7 @@ impl ChunkedFixture<'_> {
     }
 
     fn pure_overwrite(self, path: &Path, values: &[i32]) {
-        let file = File::open_rw(path).unwrap();
+        let file = session::open_rw(path).unwrap();
         file.dataset("d")
             .unwrap()
             .write_staged(|builder| {
@@ -1683,7 +1684,7 @@ fn a_staged_overwrite_of_strings_stores_each_chunk_as_both_libraries_read_it(
 
     let mut strings: Vec<String> = (0..10).map(|i| format!("overwritten-{i}")).collect();
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         file.dataset("d")
             .unwrap()
             .write_staged(|builder| {

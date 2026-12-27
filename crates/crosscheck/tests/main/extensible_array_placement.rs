@@ -44,6 +44,7 @@ use test_util::object_header::MessageType as FixtureMessage;
 use test_util::object_header::v2;
 use test_util_hdf5::chunk_filter;
 use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::session;
 
 use crate::test_util::array_index;
 use crate::test_util::array_index::Writes;
@@ -140,7 +141,7 @@ fn native_reads_and_mutates_independently_placed_extensible_array_allocations(
     assert_eq!(pure.dataset("d").unwrap().read::<i32>().unwrap(), expected);
     pure.close().unwrap();
     if widths.offsets == OffsetWidth::Eight && (userblock == 0 || dense) {
-        let pure = File::open_rw(&path).unwrap();
+        let pure = session::open_rw(&path).unwrap();
         let mut dataset = pure.dataset("d").unwrap();
         if userblock == 0 {
             dataset.append(&[101i32]).unwrap();

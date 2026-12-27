@@ -9,6 +9,8 @@ use hdf5_pure::FileBuilder;
 use hdf5_pure::FilterParameters;
 use libhdf5::filters::Filter;
 use rstest::rstest;
+#[cfg(feature = "__libhdf5-1.10")]
+use test_util_hdf5::session;
 
 #[rstest]
 #[case::level_zero(DeflateLevel::Zero)]
@@ -87,7 +89,7 @@ fn c_reads_requested_deflate_levels(
     }
     builder.write(&path).unwrap();
     if staged {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         file.root().create_dataset("data", configure).unwrap();
         file.commit().unwrap();
     }

@@ -16,6 +16,7 @@ use libhdf5::plist::link_create::CharEncoding;
 #[cfg(feature = "__libhdf5-1.14")]
 use libhdf5::{MajorErrorCode, MinorErrorCode};
 use rstest::rstest;
+use test_util_hdf5::session;
 
 #[rstest]
 #[case::untracked(LinkCreationOrder::Untracked)]
@@ -194,7 +195,7 @@ fn libhdf5_counter_boundaries_are_rejected_during_edit_preflight(
     reference.close().unwrap();
     let before = std::fs::read(&path).unwrap();
     let error = {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         for index in 0..=remaining {
             file.root()
                 .create_group(&format!("overflow{index}"))
@@ -229,7 +230,7 @@ fn attribute_edits_preserve_link_counters_and_link_edits_reject_unreproducible_c
     let path = dir.path().join("counter.h5");
     write_counter_fixture(&path, LinkCreationOrder::Tracked, counter);
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         file.root().set_attr("note", AttrValue::I64(7)).unwrap();
         file.commit().unwrap();
     }
@@ -250,7 +251,7 @@ fn attribute_edits_preserve_link_counters_and_link_edits_reject_unreproducible_c
 
     if !supported {
         let error = {
-            let file = File::open_rw(&path).unwrap();
+            let file = session::open_rw(&path).unwrap();
             file.root().create_group("extra").unwrap();
             file.commit().unwrap_err()
         };

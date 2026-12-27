@@ -9,6 +9,7 @@ use rstest::rstest;
 use test_util_hdf5::__private::ownership_append;
 use test_util_hdf5::dataset;
 use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::session;
 
 use crate::test_util::array_index;
 
@@ -378,7 +379,7 @@ fn immediate_append_rejects_big_endian_storage_without_changing_the_file() {
     drop(dataset);
     native.close().unwrap();
     let bytes = std::fs::read(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut dataset = file.dataset("d").unwrap();
     assert_eq!(dataset.read::<i32>().unwrap(), [1, 2, 3]);
     let original = dataset.chunks().unwrap();

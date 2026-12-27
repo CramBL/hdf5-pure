@@ -18,6 +18,7 @@ use libhdf5::plist::attribute_create::CharEncoding;
 use libhdf5::types::VarLenUnicode;
 use rstest::rstest;
 use test_util_hdf5::file;
+use test_util_hdf5::session;
 
 #[rstest]
 #[case::latin_utf8("échelle")]
@@ -302,7 +303,7 @@ fn c_reads_attribute_name_encoding_after_compact_edits(
     let path = dir.path().join("edited.h5");
     write_pure(&path, name, false);
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         file.root().set_attr(name, value.clone()).unwrap();
         file.group("group")
             .unwrap()

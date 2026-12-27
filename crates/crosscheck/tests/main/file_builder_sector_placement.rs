@@ -10,6 +10,7 @@ use hdf5_pure::{
 };
 use rstest::rstest;
 use test_util_hdf5::file_space_oracle;
+use test_util_hdf5::session;
 
 use crate::test_util::c_object;
 
@@ -435,7 +436,7 @@ fn libhdf5_reads_and_updates_extensible_datasets_with_trailing_dataspace_and_nil
 
     for path in [&builder_path, &repacked_path] {
         {
-            let file = File::open_rw(path).unwrap();
+            let file = session::open_rw(path).unwrap();
             file.dataset("samples")
                 .unwrap()
                 .append(&[4i32, 5, 6, 7])
