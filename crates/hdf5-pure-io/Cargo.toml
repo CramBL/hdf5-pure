@@ -19,6 +19,7 @@ hdf5-pure-core.workspace = true
 
 [dev-dependencies]
 rstest.workspace = true
+test-util-io.workspace = true
 
 [target.'cfg(any(target_arch = "x86_64", target_arch = "aarch64"))'.dev-dependencies]
 heapscope.workspace = true

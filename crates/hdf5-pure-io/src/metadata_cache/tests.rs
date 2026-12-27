@@ -1,11 +1,9 @@
 use alloc::boxed::Box;
-use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::Cell;
 #[cfg(all(feature = "std", any(target_arch = "x86_64", target_arch = "aarch64")))]
 use core::hint;
-use core::sync::atomic::{AtomicUsize, Ordering};
 #[cfg(feature = "std")]
 use std::io::Cursor;
 
@@ -17,6 +15,7 @@ use hdf5_pure_core::{
     PhysicalAddress, Source,
 };
 use rstest::rstest;
+use test_util_io::{CountingSource, MemorySource, OriginSource, SharedSource};
 
 use super::{LockedMetadataCache, MetadataCachingSource, MetadataReadCache};
 #[cfg(feature = "std")]
@@ -111,7 +110,7 @@ fn borrowed_metadata_reads_bypass_retention_without_allocating(
 #[test]
 fn metadata_cache_admission_and_forwarding_share_the_payload() {
     let source = MetadataCachingSource::new(
-        OwnedBytesSource(vec![1, 2, 3, 4]),
+        MemorySource::new(vec![1, 2, 3, 4]),
         MetadataCacheConfig::new(16),
     );
     let cold = source.read_metadata(1, 2).unwrap();
@@ -190,7 +189,7 @@ fn shared_metadata_admission_and_hits_allocate_no_second_payload(
 #[test]
 fn evicted_metadata_owners_retain_their_bytes_without_retaining_cache_entries() {
     let source = MetadataCachingSource::new(
-        OwnedBytesSource(b"abcdefgh".to_vec()),
+        MemorySource::new(b"abcdefgh".to_vec()),
         MetadataCacheConfig::new(4),
     );
     let first = source.read_metadata(0, 4).unwrap().shared().unwrap();
@@ -244,17 +243,16 @@ fn cached_metadata_keeps_high_physical_origins_across_nested_frames() {
             buf.fill(37);
             Ok(())
         }
-
-        fn metadata_origin(&self) -> Result<u64, FormatError> {
-            Ok(0x1_0000_0000)
-        }
     }
 
     let last_read = Cell::new(None);
     let source = MetadataCachingSource::new(
-        ValidatedSource::new(PositionedSource {
-            last_read: &last_read,
-        }),
+        ValidatedSource::new(OriginSource::new(
+            PositionedSource {
+                last_read: &last_read,
+            },
+            Ok(0x1_0000_0000),
+        )),
         MetadataCacheConfig::new(32),
     );
     let outer = BaseOffsetSource {
@@ -333,38 +331,18 @@ fn metadata_cache_releases_its_lock_during_a_miss() {
 
 #[test]
 fn metadata_cache_caches_only_metadata_reads() {
-    struct CountingSource {
-        data: Vec<u8>,
-        reads: Arc<AtomicUsize>,
-    }
-
-    impl Source for CountingSource {
-        fn len(&self) -> u64 {
-            self.data.len() as u64
-        }
-
-        fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
-            self.reads.fetch_add(1, Ordering::SeqCst);
-            BytesSource::new(&self.data).read_at(offset, buf)
-        }
-    }
-
-    let reads = Arc::new(AtomicUsize::new(0));
-    let source = MetadataCachingSource::new(
-        CountingSource {
-            data: (0u8..16).collect(),
-            reads: Arc::clone(&reads),
-        },
-        MetadataCacheConfig::new(16),
-    );
+    let counted = SharedSource::new(CountingSource::new(MemorySource::new(
+        (0u8..16).collect::<Vec<u8>>(),
+    )));
+    let source = MetadataCachingSource::new(counted.clone(), MetadataCacheConfig::new(16));
 
     assert_eq!(source.read_metadata_at(4, 4).unwrap(), vec![4, 5, 6, 7]);
     assert_eq!(source.read_metadata_at(4, 4).unwrap(), vec![4, 5, 6, 7]);
-    assert_eq!(reads.load(Ordering::SeqCst), 1);
+    assert_eq!(counted.read_count(), 1);
 
     assert_eq!(source.read_exact_at(4, 4).unwrap(), vec![4, 5, 6, 7]);
     assert_eq!(source.read_exact_at(4, 4).unwrap(), vec![4, 5, 6, 7]);
-    assert_eq!(reads.load(Ordering::SeqCst), 3);
+    assert_eq!(counted.read_count(), 3);
 }
 
 #[cfg(feature = "std")]
@@ -717,18 +695,6 @@ fn admit_vec(cache: &mut MetadataReadCache, offset: u64, bytes: Vec<u8>, budget:
     cache.admit(offset, bytes, MetadataCacheConfig::new(budget));
 }
 
-struct OwnedBytesSource(Vec<u8>);
-
-impl Source for OwnedBytesSource {
-    fn len(&self) -> u64 {
-        self.0.len() as u64
-    }
-
-    fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
-        BytesSource::new(&self.0).read_at(offset, buf)
-    }
-}
-
-fn ramp(len: usize) -> OwnedBytesSource {
-    OwnedBytesSource((0..len).map(|i| i as u8).collect())
+fn ramp(len: usize) -> MemorySource<Vec<u8>> {
+    MemorySource::new((0..len).map(|i| i as u8).collect())
 }
