@@ -1,10 +1,9 @@
-use core::cell::RefCell;
-
 use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::{MetadataBytes, PhysicalAddress};
 use rstest::rstest;
 use test_util::btree::v1 as btree_v1;
 use test_util::widths::Widths;
+use test_util_io::ObservedReadAt;
 
 use crate::address::RelativeAddress;
 use crate::btree::v1::{BTreeV1ChunkNode, BTreeV1ChunkNodeBytes};
@@ -29,40 +28,6 @@ fn entries(node: BTreeV1ChunkNode<'_>) -> Vec<(u32, u32, Vec<u64>, RelativeAddre
             )
         })
         .collect()
-}
-
-/// A source over `bytes` that records the offset and the length of each read.
-struct RecordingSource<'a> {
-    bytes: &'a [u8],
-    reads: RefCell<Vec<(u64, usize)>>,
-}
-
-impl ReadAt<PhysicalAddress> for RecordingSource<'_> {
-    fn len(&self) -> u64 {
-        ReadAt::len(self.bytes)
-    }
-
-    fn read_into(&self, address: PhysicalAddress, buf: &mut [u8]) -> Result<(), FormatError> {
-        self.reads.borrow_mut().push((address.get(), buf.len()));
-        self.bytes.read_into(address, buf)
-    }
-
-    fn read_metadata_bytes(
-        &self,
-        _address: PhysicalAddress,
-        _len: usize,
-    ) -> Result<Vec<u8>, FormatError> {
-        Err(FormatError::Source("unexpected vector read".into()))
-    }
-
-    fn read_metadata(
-        &self,
-        address: PhysicalAddress,
-        len: usize,
-    ) -> Result<MetadataBytes<'_>, FormatError> {
-        self.reads.borrow_mut().push((address.get(), len));
-        self.bytes.read_metadata(address, len)
-    }
 }
 
 #[rstest]
@@ -105,10 +70,8 @@ fn chunk_readers_decode_leaf_and_internal_nodes(
         vec![RelativeAddress::new(0x1000), RelativeAddress::new(0x2000)]
     );
 
-    let source = RecordingSource {
-        bytes: &node,
-        reads: RefCell::new(Vec::new()),
-    };
+    let source =
+        ObservedReadAt::new(node.as_slice()).reject_metadata_bytes("unexpected vector read");
     let header_len = fixture::header_len(widths);
     let read =
         BTreeV1ChunkNodeBytes::read_from_source(&source, PhysicalAddress::new(0), offset_width, 2)
@@ -122,7 +85,7 @@ fn chunk_readers_decode_leaf_and_internal_nodes(
     );
     assert_eq!(entries(read), expected);
     assert_eq!(
-        source.reads.into_inner(),
+        source.into_reads(),
         vec![
             (0, header_len),
             (header_len.to_u64(), node.len() - header_len)
@@ -150,10 +113,8 @@ fn chunk_readers_reject_a_complete_invalid_header_without_a_body(
     let mut node = fixture::node(widths, 0);
     node[field] = byte;
     data.extend_from_slice(&node[..header_len]);
-    let source = RecordingSource {
-        bytes: &data,
-        reads: RefCell::new(Vec::new()),
-    };
+    let source =
+        ObservedReadAt::new(data.as_slice()).reject_metadata_bytes("unexpected vector read");
     assert_eq!(
         BTreeV1ChunkNode::parse_at(&data, offset, offset_width, 2).unwrap_err(),
         expected
@@ -168,7 +129,7 @@ fn chunk_readers_reject_a_complete_invalid_header_without_a_body(
         .unwrap_err(),
         expected
     );
-    assert_eq!(source.reads.into_inner(), [(offset.to_u64(), header_len)]);
+    assert_eq!(source.into_reads(), [(offset.to_u64(), header_len)]);
 }
 
 #[rstest]

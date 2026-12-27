@@ -614,6 +614,7 @@ dependencies = [
  "proptest",
  "rstest",
  "test-util",
+ "test-util-io",
 ]
 
 [[package]]
