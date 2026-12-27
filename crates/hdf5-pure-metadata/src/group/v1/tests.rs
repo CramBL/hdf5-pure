@@ -3,7 +3,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::num::NonZeroU16;
 
-use hdf5_pure_core::__private::{FileRange, ReadAt};
+use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::{
     BaseAddress, CharacterSet, FormatError, OffsetWidth, PhysicalAddress, RelativeAddress,
 };
@@ -22,6 +22,7 @@ use test_util::image::Image;
 use test_util::local_heap;
 use test_util::symbol_table;
 use test_util::widths::Widths;
+use test_util_io::{FailRule, FailingReadAt};
 
 use super::read::{self, CACHED_GROUP, LinkRef, SYMBOLIC_LINK};
 use super::*;
@@ -722,10 +723,13 @@ fn a_name_that_runs_past_the_data_segment_is_rejected(
 #[case::node_entries(5)]
 fn a_failed_read_reports_the_source_error(#[case] failing_read: usize) {
     let group = group(&[CHILDREN], Widths::EIGHT, DataSegment::AtTheEnd);
-    let source = FailingSource {
-        inner: PlacedSource::new(512, group.bytes.clone()),
-        failing_read: group.reads(512, Widths::EIGHT)[failing_read],
-    };
+    let (offset, length) = group.reads(512, Widths::EIGHT)[failing_read];
+    let source = FailingReadAt::with_source_error(
+        PlacedSource::new(512, group.bytes.clone()),
+        FailRule::ExactRange(offset, length),
+        "injected read failure",
+    )
+    .metadata_only();
     assert_eq!(
         resolve_v1_group_entries(
             PhysicalView::with_format(
@@ -738,32 +742,6 @@ fn a_failed_read_reports_the_source_error(#[case] failing_read: usize) {
         .unwrap_err(),
         FormatError::Source(String::from("injected read failure"))
     );
-}
-
-struct FailingSource {
-    inner: PlacedSource,
-    failing_read: (u64, usize),
-}
-
-impl ReadAt<PhysicalAddress> for FailingSource {
-    fn len(&self) -> u64 {
-        self.inner.len()
-    }
-
-    fn read_into(&self, address: PhysicalAddress, buf: &mut [u8]) -> Result<(), FormatError> {
-        self.inner.read_into(address, buf)
-    }
-
-    fn read_metadata_bytes(
-        &self,
-        address: PhysicalAddress,
-        len: usize,
-    ) -> Result<Vec<u8>, FormatError> {
-        if (address.get(), len) == self.failing_read {
-            return Err(FormatError::Source(String::from("injected read failure")));
-        }
-        self.inner.read_metadata_bytes(address, len)
-    }
 }
 
 #[rstest]

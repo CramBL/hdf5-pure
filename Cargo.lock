@@ -670,6 +670,7 @@ dependencies = [
  "heapscope",
  "rstest",
  "test-util",
+ "test-util-io",
 ]
 
 [[package]]

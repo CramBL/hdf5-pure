@@ -17,6 +17,7 @@ use test_util::btree::v2 as btree_v2;
 use test_util::fractal_heap;
 use test_util::free_space;
 use test_util::widths::Widths;
+use test_util_io::{NonResidentBytes, ObservedReadAt};
 
 use super::*;
 use crate::address::{AddressMap, ImageBounds, ImageFormat};
@@ -29,30 +30,6 @@ const FORMAT_WIDTHS: FormatWidths = FormatWidths {
     lengths: LengthWidth::Eight,
 };
 
-struct BytesReader<T>(T);
-
-impl<T: AsRef<[u8]>> ReadAt<PhysicalAddress> for BytesReader<T> {
-    fn len(&self) -> u64 {
-        self.0.as_ref().len().to_u64()
-    }
-
-    fn read_into(&self, address: PhysicalAddress, buffer: &mut [u8]) -> Result<(), FormatError> {
-        self.0.as_ref().read_into(address, buffer)
-    }
-
-    fn read_metadata(
-        &self,
-        address: PhysicalAddress,
-        length: usize,
-    ) -> Result<MetadataBytes<'_>, FormatError> {
-        self.0.as_ref().read_metadata(address, length)
-    }
-}
-
-fn bytes_reader<T: AsRef<[u8]>>(bytes: T) -> BytesReader<T> {
-    BytesReader(bytes)
-}
-
 fn stored_view<R: ReadAt<PhysicalAddress>>(reader: R, addresses: AddressMap) -> StoredView<R> {
     PhysicalView::with_format(reader, ImageFormat::new(FORMAT_WIDTHS, addresses)).stored()
 }
@@ -63,7 +40,7 @@ fn collect_fractal_heap_storage(
 ) -> Result<FractalHeapStorage, FractalHeapStorageError> {
     collect_fractal_heap_storage_from_source(
         &stored_view(
-            bytes_reader(file_data),
+            NonResidentBytes::new(file_data),
             AddressMap::from_effective_base(BaseAddress::ZERO),
         ),
         heap_header_address,
@@ -202,10 +179,7 @@ fn checksummed_direct_ownership_requires_complete_checksum_validation(#[case] co
     let mut file = vec![0; 0x800];
     place_storage_header(&mut file, &header);
     place(&mut file, STORAGE_ROOT_AT, &block);
-    let source = PrefixSource {
-        bytes: &file,
-        reads: RefCell::new(Vec::new()),
-    };
+    let source = ObservedReadAt::new(NonResidentBytes::new(&file).with_owned_metadata());
     let result = collect_fractal_heap_storage_from_source(
         &stored_view(&source, AddressMap::from_effective_base(BaseAddress::ZERO)),
         RelativeAddress::new(STORAGE_HEAP_AT),
@@ -227,7 +201,7 @@ fn checksummed_direct_ownership_requires_complete_checksum_validation(#[case] co
         );
     }
     assert_eq!(
-        source.reads.borrow().last().copied(),
+        source.into_reads().last().copied(),
         Some((STORAGE_ROOT_AT, 128))
     );
 }
@@ -250,10 +224,7 @@ fn ownership_reads_only_prefixes_of_unchecksummed_direct_blocks() {
     prefix.extend_from_slice(&STORAGE_HEAP_AT.to_le_bytes());
     prefix.extend_from_slice(&0u32.to_le_bytes());
     place(&mut file, STORAGE_ROOT_AT, &prefix);
-    let source = PrefixSource {
-        bytes: &file,
-        reads: RefCell::new(Vec::new()),
-    };
+    let source = ObservedReadAt::new(NonResidentBytes::new(&file).with_owned_metadata());
     let storage = collect_fractal_heap_storage_from_source(
         &stored_view(&source, AddressMap::from_effective_base(BaseAddress::ZERO)),
         RelativeAddress::new(STORAGE_HEAP_AT),
@@ -265,7 +236,7 @@ fn ownership_reads_only_prefixes_of_unchecksummed_direct_blocks() {
         allocation(STORAGE_ROOT_AT, 1 << 20, FractalHeapAllocation::DirectBlock,)
     );
     assert_eq!(
-        *source.reads.borrow(),
+        source.into_reads(),
         vec![
             (
                 STORAGE_HEAP_AT,
@@ -278,29 +249,6 @@ fn ownership_reads_only_prefixes_of_unchecksummed_direct_blocks() {
             (STORAGE_ROOT_AT, prefix.len()),
         ]
     );
-}
-
-struct PrefixSource<'a> {
-    bytes: &'a [u8],
-    reads: RefCell<Vec<(u64, usize)>>,
-}
-
-impl ReadAt<PhysicalAddress> for PrefixSource<'_> {
-    fn len(&self) -> u64 {
-        self.bytes.len() as u64
-    }
-    fn read_into(&self, address: PhysicalAddress, bytes: &mut [u8]) -> Result<(), FormatError> {
-        self.reads.borrow_mut().push((address.get(), bytes.len()));
-        self.bytes.read_into(address, bytes)
-    }
-    fn read_metadata_bytes(
-        &self,
-        address: PhysicalAddress,
-        length: usize,
-    ) -> Result<Vec<u8>, FormatError> {
-        self.reads.borrow_mut().push((address.get(), length));
-        self.bytes.read_metadata_bytes(address, length)
-    }
 }
 
 /// Supplies borrowed or owned metadata at a caller-selected physical origin.
@@ -492,7 +440,7 @@ fn region_traversal_reads_managed_objects_at_the_effective_base(
     )
     .read(parsed)
     .unwrap();
-    let source = bytes_reader(&physical);
+    let source = NonResidentBytes::new(&physical);
     let stored = stored_view(&source, addresses);
     let streamed = HeapObjectReader::new(
         HeapSource::new(&stored),
@@ -610,7 +558,7 @@ fn a_direct_root_is_one_full_block_for_all_managed_and_tiny_objects() {
     let buffered = collect_storage(&file).unwrap();
     let streamed = collect_fractal_heap_storage_from_source(
         &stored_view(
-            &bytes_reader(&file),
+            &NonResidentBytes::new(&file),
             AddressMap::from_effective_base(BaseAddress::ZERO),
         ),
         RelativeAddress::new(STORAGE_HEAP_AT),
@@ -830,10 +778,7 @@ fn a_filtered_direct_root_is_owned_at_its_stored_sizes() {
     let mut file = vec![0; 0x800];
     let header_len = place_filtered_storage_header(&mut file, &header);
     place(&mut file, STORAGE_ROOT_AT, &encoded);
-    let source = PrefixSource {
-        bytes: &file,
-        reads: RefCell::new(Vec::new()),
-    };
+    let source = ObservedReadAt::new(NonResidentBytes::new(&file).with_owned_metadata());
 
     let storage = collect_fractal_heap_storage_from_source(
         &stored_view(&source, AddressMap::from_effective_base(BaseAddress::ZERO)),
@@ -854,7 +799,7 @@ fn a_filtered_direct_root_is_owned_at_its_stored_sizes() {
         ]
     );
     assert_eq!(
-        *source.reads.borrow(),
+        source.into_reads(),
         vec![
             (
                 STORAGE_HEAP_AT,
@@ -1758,7 +1703,7 @@ fn managed_fsm_ownership_includes_reserved_capacity(#[case] spare: u64, #[case] 
     let (file, used) = managed_fsm_image(spare);
     let mut physical = vec![0xFF; base];
     physical.extend_from_slice(&file);
-    let inner = bytes_reader(&physical);
+    let inner = NonResidentBytes::new(&physical);
     let addresses = AddressMap::from_effective_base(BaseAddress::new(u64::try_from(base).unwrap()));
     let source = stored_view(&inner, addresses);
     let result = collect_fractal_heap_storage_from_source(
@@ -1793,10 +1738,7 @@ fn managed_fsm_ownership_includes_reserved_capacity(#[case] spare: u64, #[case] 
 #[test]
 fn managed_fsm_ownership_reads_only_used_section_list_bytes() {
     let (file, used) = managed_fsm_image(512);
-    let source = PrefixSource {
-        bytes: &file,
-        reads: RefCell::new(Vec::new()),
-    };
+    let source = ObservedReadAt::new(NonResidentBytes::new(&file).with_owned_metadata());
     let storage = collect_fractal_heap_storage_from_source(
         &stored_view(&source, AddressMap::from_effective_base(BaseAddress::ZERO)),
         RelativeAddress::new(STORAGE_HEAP_AT),
@@ -1812,7 +1754,7 @@ fn managed_fsm_ownership_reads_only_used_section_list_bytes() {
         )
     );
     assert_eq!(
-        *source.reads.borrow(),
+        source.into_reads(),
         vec![
             (
                 STORAGE_HEAP_AT,

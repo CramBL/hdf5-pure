@@ -248,6 +248,7 @@ impl<'a, 'h> HeapObjectReader<'a, 'h> {
 mod tests {
     use hdf5_pure_core::{LengthWidth, OffsetWidth};
     use rstest::rstest;
+    use test_util_io::{NonResidentBytes, OriginReadAt};
 
     use super::*;
     use crate::address::{AddressMap, ImageFormat};
@@ -263,7 +264,10 @@ mod tests {
         #[case] address: u64,
         #[case] error: FormatError,
     ) {
-        let source = AllocatingSource { bytes: &[], origin };
+        let source = OriginReadAt::new(
+            NonResidentBytes::new(&[]).with_owned_metadata(),
+            Ok(PhysicalAddress::new(origin)),
+        );
         let stored = PhysicalView::with_format(
             &source,
             ImageFormat::new(
@@ -281,27 +285,6 @@ mod tests {
             .unwrap_err(),
             error,
         );
-    }
-
-    struct AllocatingSource<'a> {
-        bytes: &'a [u8],
-        origin: u64,
-    }
-
-    impl ReadAt<PhysicalAddress> for AllocatingSource<'_> {
-        fn len(&self) -> u64 {
-            self.bytes.len().to_u64()
-        }
-        fn metadata_origin(&self) -> Result<PhysicalAddress, FormatError> {
-            Ok(PhysicalAddress::new(self.origin))
-        }
-        fn read_into(
-            &self,
-            address: PhysicalAddress,
-            buffer: &mut [u8],
-        ) -> Result<(), FormatError> {
-            self.bytes.read_into(address, buffer)
-        }
     }
 
     const WIDTHS: FormatWidths = FormatWidths {

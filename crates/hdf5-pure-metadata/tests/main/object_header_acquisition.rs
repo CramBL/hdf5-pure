@@ -17,6 +17,7 @@ use test_util::checksum;
 use test_util::image::Image;
 use test_util::object_header::{Message, MessageType as FixtureType, v1, v2};
 use test_util::widths::Widths;
+use test_util_io::NonResidentBytes;
 
 #[rstest]
 #[case::version_1(Fixture::Version1)]
@@ -26,7 +27,8 @@ fn a_buffer_and_a_streaming_source_read_the_same_header(#[case] fixture: Fixture
     let image = fixture.image();
 
     let buffered = Traversal::read(image.as_slice()).unwrap();
-    let streamed = Traversal::read(&CopyingSource(image.clone())).unwrap();
+    let streamed =
+        Traversal::read(&NonResidentBytes::new(image.clone()).with_owned_metadata()).unwrap();
 
     assert_eq!(streamed, buffered);
     assert_eq!(
@@ -252,7 +254,8 @@ fn a_buffer_and_a_streaming_source_reject_a_damaged_continuation_alike(#[case] d
     let (image, expected) = damage.image();
 
     let buffered = Traversal::read(image.as_slice()).unwrap_err();
-    let streamed = Traversal::read(&CopyingSource(image.clone())).unwrap_err();
+    let streamed =
+        Traversal::read(&NonResidentBytes::new(image.clone()).with_owned_metadata()).unwrap_err();
 
     assert_eq!(streamed, buffered);
     assert_eq!(buffered.0, expected);
@@ -530,26 +533,6 @@ impl ReadAt<PhysicalAddress> for RecordingSource<'_> {
             .borrow_mut()
             .push(FileRange::new(address, len as u64).unwrap());
         self.bytes.read_metadata(address, len)
-    }
-}
-
-struct CopyingSource(Vec<u8>);
-
-impl ReadAt<PhysicalAddress> for CopyingSource {
-    fn len(&self) -> u64 {
-        ReadAt::len(self.0.as_slice())
-    }
-
-    fn read_into(&self, address: PhysicalAddress, buf: &mut [u8]) -> Result<(), FormatError> {
-        self.0.as_slice().read_into(address, buf)
-    }
-
-    fn read_metadata_bytes(
-        &self,
-        address: PhysicalAddress,
-        len: usize,
-    ) -> Result<Vec<u8>, FormatError> {
-        self.0.as_slice().read_metadata_bytes(address, len)
     }
 }
 
