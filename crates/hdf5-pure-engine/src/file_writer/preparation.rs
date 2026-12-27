@@ -1895,10 +1895,7 @@ mod tests {
         let (_, measured) = dataset
             .measure_chunked_storage(RelativeAddress::ZERO, Some(&chunks))
             .unwrap();
-        let (control, positive) = allocation::measure(control, || vec![0_u8; 1_024]);
-        assert!(positive.blocks > 0, "{positive}");
-        assert_eq!(positive.peak_bytes, 1_024, "{positive}");
-        drop(control);
+        allocation::assert_profiler_active(control, 1_024);
         let index_address = measured.array_address(RelativeAddress::ZERO).unwrap();
         let (built, planned) = allocation::measure(region, || {
             dataset
@@ -2026,15 +2023,10 @@ mod tests {
         }
         .unwrap();
         let length = 16 + u64::try_from(index.len()).unwrap();
-        let (control, positive) =
-            allocation::measure("provider_measurement_overflow_control", || {
-                vec![0_u8; 1_024]
+        let (error, measured) =
+            allocation::measure_with_control(&format!("{region}_{filtered}"), 1_024, || {
+                prepared.measure().err().unwrap()
             });
-        assert!(positive.blocks > 0, "{positive}");
-        assert_eq!(positive.peak_bytes, 1_024, "{positive}");
-        assert_eq!(positive.live_bytes, 1_024, "{positive}");
-        drop(control);
-        let (error, measured) = allocation::measure(region, || prepared.measure().err().unwrap());
         assert_eq!(
             error,
             FormatError::OffsetOverflow {

@@ -911,15 +911,7 @@ fn single_chunk_planning_retains_one_logical_chunk(
         .unwrap();
     drop(warm);
     let chunk_bytes = usize::try_from(chunk).unwrap() * 4;
-    let (control, positive) = allocation::measure(control_region, || {
-        core::hint::black_box(vec![0_u8; chunk_bytes])
-    });
-    assert!(positive.blocks > 0, "{positive}");
-    assert!(
-        positive.peak_bytes >= u64::try_from(chunk_bytes).unwrap(),
-        "{positive}"
-    );
-    drop(control);
+    allocation::assert_profiler_active(control_region, chunk_bytes);
     store.reset_counters();
     let (plan, costs) = allocation::measure(region, || {
         index

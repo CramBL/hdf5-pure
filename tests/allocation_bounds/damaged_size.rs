@@ -103,7 +103,7 @@ fn damaged_datatype_size_on_filtered_chunked_fixtures_fails_before_output_alloca
     )]
     read_kind: ChunkedReadKind,
 ) {
-    assert_allocator_active("damaged_filtered_fixture_control");
+    allocation::assert_profiler_active("damaged_filtered_fixture_control", 4_096);
     let mut bytes = std::fs::read(test_util::data(fixture)).unwrap();
     // Flip bit 0 of byte 3 of the 32-bit little-endian datatype size field (+16,777,216 bytes).
     bytes[damage_offset] ^= 1;
@@ -155,7 +155,7 @@ fn damaged_datatype_size_on_unfiltered_dense_and_sparse_chunked_fails_before_out
     )]
     read_kind: ChunkedReadKind,
 ) {
-    assert_allocator_active("damaged_unfiltered_chunked_control");
+    allocation::assert_profiler_active("damaged_unfiltered_chunked_control", 4_096);
     let element_size = 16_777_220u32;
     let chunk_offsets: &[u64] = if dense { &[0, 100, 200] } else { &[0] };
     let bytes = build_unfiltered_chunked_image(element_size, 300, 100, chunk_offsets, Some(17));
@@ -195,7 +195,7 @@ fn damaged_datatype_size_on_unfiltered_dense_and_sparse_chunked_fails_before_out
 fn damaged_oversized_contiguous_and_compact_reads_fail_before_output_allocation(
     #[case] mode: OpenMode,
 ) {
-    assert_allocator_active("damaged_contiguous_compact_control");
+    allocation::assert_profiler_active("damaged_contiguous_compact_control", 4_096);
     let element_size = 16_777_220u32;
     let directory = tempfile::tempdir().unwrap();
 
@@ -298,7 +298,7 @@ fn unallocatable_unbacked_and_sparse_datasets_return_allocation_failed(
     #[case] kind: UnallocatableLayout,
     #[values(OpenMode::Buffered, OpenMode::StreamingSource)] mode: OpenMode,
 ) {
-    assert_allocator_active("huge_unbacked_control");
+    allocation::assert_profiler_active("huge_unbacked_control", 4_096);
     let total_elements = isize::MAX as u64 + 1;
     let region_elements = 1u64 << 58;
     let bytes = match kind {
@@ -528,14 +528,6 @@ fn open_bytes(bytes: Vec<u8>, mode: OpenMode, directory: &tempfile::TempDir) -> 
             File::open(&path).unwrap()
         }
     }
-}
-
-fn assert_allocator_active(label: &str) {
-    let (probe, positive) = allocation::measure(label, || core::hint::black_box(vec![0u8; 4_096]));
-    assert!(positive.blocks > 0, "{positive}");
-    assert!(positive.bytes >= 4_096, "{positive}");
-    assert!(positive.peak_bytes >= 4_096, "{positive}");
-    drop(probe);
 }
 
 const MAX_FAILURE_ALLOCATION_BYTES: u64 = 4 * 1024 * 1024;

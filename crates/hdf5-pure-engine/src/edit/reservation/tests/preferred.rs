@@ -280,20 +280,17 @@ fn preferred_scalar_paths_avoid_batch_storage(#[case] reuse: bool, #[case] appen
     if reuse {
         engine.space = super::flat(&[(start, 64)]);
     }
-    let (control, control_cost) =
-        allocation::measure(&format!("preferred_control_{reuse}_{append}"), || {
-            vec![7_u8; 1024]
-        });
-    assert_eq!(control, [7; 1024]);
-    assert!(control_cost.bytes >= 1024);
-    let ((choice, plan), cost) =
-        allocation::measure(&format!("preferred_scalar_{reuse}_{append}"), || {
+    let ((choice, plan), cost) = allocation::measure_with_control(
+        &format!("preferred_scalar_{reuse}_{append}"),
+        1024,
+        || {
             engine
                 .plan_blocks_with_fallback(block(64), &[], || {
                     Ok(if append { vec![block(64)] } else { Vec::new() })
                 })
                 .unwrap_or_else(|error| panic!("{error:?}"))
-        });
+        },
+    );
     assert_eq!(
         choice,
         if reuse {

@@ -2271,11 +2271,7 @@ mod tests {
         #[values(false, true)] paged: bool,
     ) {
         let loads = Arc::new((0..=count).map(|_| AtomicUsize::new(0)).collect::<Vec<_>>());
-        let (control, positive) =
-            allocation::measure(control_region, || core::hint::black_box(vec![0_u8; 1024]));
-        assert!(positive.blocks > 0, "{positive}");
-        assert!(positive.peak_bytes >= 1024, "{positive}");
-        drop(control);
+        allocation::assert_profiler_active(control_region, 1024);
         let (plan, measured) = allocation::measure(region, || {
             Plan::new(
                 EmptyTree {
@@ -2436,11 +2432,7 @@ mod tests {
         #[case] region: &'static str,
         #[case] control_region: &'static str,
     ) {
-        let (control, positive) =
-            allocation::measure(control_region, || core::hint::black_box(vec![0_u8; 1024]));
-        assert!(positive.blocks > 0, "{positive}");
-        assert!(positive.peak_bytes >= 1024, "{positive}");
-        drop(control);
+        allocation::assert_profiler_active(control_region, 1024);
         let (plan, measured) = allocation::measure(region, || {
             Plan::new(AttributeSource { count }, None, None, LibVer::V110).unwrap()
         });
@@ -2569,20 +2561,16 @@ mod tests {
             chunks,
             chunk_elements: 128,
         };
-        let (control, positive) =
-            allocation::measure("array_descriptor_control", || vec![0_u8; 1_024]);
-        assert!(positive.blocks > 0, "{positive}");
-        assert_eq!(positive.peak_bytes, 1_024, "{positive}");
-        drop(control);
-        let (plan, measured) = allocation::measure(region, || {
-            Plan::new(
-                source,
-                paged.then_some(FileSpaceSettings::page().with_persistence(true).build()),
-                None,
-                LibVer::V110,
-            )
-            .unwrap()
-        });
+        let (plan, measured) =
+            allocation::measure_with_control(&format!("{region}_{paged}"), 1_024, || {
+                Plan::new(
+                    source,
+                    paged.then_some(FileSpaceSettings::page().with_persistence(true).build()),
+                    None,
+                    LibVer::V110,
+                )
+                .unwrap()
+            });
         let descriptors = chunks * (size_of::<ChunkRecord>() + size_of::<u64>());
         let retained = plan.records.capacity() * size_of::<Record>()
             + descriptors

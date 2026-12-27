@@ -168,24 +168,18 @@ fn link_batches_match_lossy_names_and_preserve_symbolic_targets() {
         MessageType::LINK,
         &HardLink::from_bytes(b"a\xff\xfez", 1).build(Widths::EIGHT),
     );
-    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-    let (_, control) = allocation::measure("link_patch_lossy_control", || vec![0u8; 64]);
-    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-    assert!(control.blocks >= 1, "{control}");
     let operation = || {
         LinkPatches::new(&mut region, ["a\u{fffd}\u{fffd}z"])
             .patch_next(RelativeAddress::new(17))
             .unwrap();
     };
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-    let ((), measured) = allocation::measure("link_patch_lossy_single", operation);
+    allocation::assert_no_allocations("link_patch_lossy_single", 64, operation);
     #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
     {
         let mut operation = operation;
         operation();
     }
-    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-    assert_eq!(measured.blocks, 0, "{measured}");
     let mut expected = OhRegion::empty(
         crate::file_writer::WIDTHS,
         ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
@@ -210,10 +204,6 @@ fn empty_and_single_link_patch_plans_preserve_records_without_allocating(
 ) {
     let mut region = mixed_region(HeaderFlags::default(), 11);
     let names = ["changed"];
-    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-    let (_, control) = allocation::measure(&format!("{region_name}_control"), || vec![0u8; 64]);
-    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-    assert!(control.blocks >= 1, "{control}");
     let operation = || {
         let mut patches = LinkPatches::new(&mut region, names[..count].iter().copied());
         if count == 1 {
@@ -221,14 +211,12 @@ fn empty_and_single_link_patch_plans_preserve_records_without_allocating(
         }
     };
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-    let ((), measured) = allocation::measure(region_name, operation);
+    allocation::assert_no_allocations(region_name, 64, operation);
     #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
     {
         let mut operation = operation;
         operation();
     }
-    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-    assert_eq!(measured.blocks, 0, "{measured}");
     assert_eq!(
         *region,
         *mixed_region(HeaderFlags::default(), if count == 0 { 11 } else { 29 }),
