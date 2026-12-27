@@ -31,7 +31,7 @@ Assert specific error variants and fields using the [exact-error rules][errors].
 | --- | --- |
 | Ordinary integration tests | One target per crate. Declare modules in `tests/main/main.rs`, for example `tests/main/append.rs` and `tests/main/edit_reference_counts.rs`. |
 | Private unit tests | The owning module's `#[cfg(test)] mod tests`, inline or in a separate file. A `tests/mod.rs` follows the [module-index rule][modules]. |
-| Native crosschecks | `crates/crosscheck/tests/main/` for external tests, or an owner-local `native_crosschecks` module with the existing [capability gate][architecture]. |
+| Native crosschecks | `testing/crosscheck/tests/main/` for external tests, or an owner-local `native_crosschecks` module with the existing [capability gate][architecture]. |
 
 Keep separate targets for process-wide allocators, fixture binaries, WASM,
 fuzzing, benchmarks, and [API-profile checks][profiles]. The API check selects
@@ -142,19 +142,19 @@ the features a `-full` recipe adds.
 [modules]: CODE_STYLE.md#modules
 [complex-tests]: crates/hdf5-pure-core/tests/main/complex.rs
 [continuation-tests]: tests/main/object_header_continuation.rs
-[dense-attribute-tests]: crates/crosscheck/tests/main/dense_attributes.rs
+[dense-attribute-tests]: testing/crosscheck/tests/main/dense_attributes.rs
 [nextest]: .config/nextest.toml
 [interop]: scripts/interop.just
-[locking]: crates/test-util-hdf5/src/lock.rs
+[locking]: testing/test-util-hdf5/src/lock.rs
 [soundness]: scripts/soundness.just
 [portability]: scripts/portability.just
-[allocation]: crates/test-util/src/allocation.rs
+[allocation]: testing/test-util/src/allocation.rs
 [properties]: crates/hdf5-pure-filter/src/scaleoffset/tests/properties.rs
 [differential]: fuzz/streaming_differential.rs
-[snapshots]: crates/crosscheck/tests/main/file_space_oracle.rs
-[child]: crates/crosscheck/tests/fixtures/interrupted_writer.rs
-[child-example]: crates/crosscheck/tests/main/owned_swmr.rs
-[targets]: crates/crosscheck/Cargo.toml
+[snapshots]: testing/crosscheck/tests/main/file_space_oracle.rs
+[child]: testing/crosscheck/tests/fixtures/interrupted_writer.rs
+[child-example]: testing/crosscheck/tests/main/owned_swmr.rs
+[targets]: testing/crosscheck/Cargo.toml
 [docstyle]: DOC_STYLE.md
 [api]: scripts/api.just
 [chunked-dataset-bench]: benches/chunked_dataset.rs

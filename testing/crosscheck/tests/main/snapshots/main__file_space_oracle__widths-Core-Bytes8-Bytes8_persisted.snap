@@ -1,5 +1,5 @@
 ---
-source: crates/crosscheck/tests/main/file_space_oracle.rs
+source: testing/crosscheck/tests/main/file_space_oracle.rs
 expression: report
 ---
 checkpoint

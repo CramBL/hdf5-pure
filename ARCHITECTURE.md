@@ -66,7 +66,7 @@ fixtures built through the facade and helpers that compare the facade with refer
 Its `libhdf5` and `__matio` features enable the native helpers, and release capability features
 gate helpers that need newer libhdf5 APIs.
 
-Native tests live in `crates/crosscheck` and in owner-local `native_crosschecks` modules. The
+Native tests live in `testing/crosscheck` and in owner-local `native_crosschecks` modules. The
 attribute macros of `test-util-macros`, re-exported by `test-util-hdf5`, gate those modules
 without adding native features to the facade's public API. Helpers that need private
 implementation details stay in [owner-local test-only support](TESTING.md#test-organization).

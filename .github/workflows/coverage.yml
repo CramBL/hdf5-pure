@@ -50,6 +50,7 @@ jobs:
               - .config/nextest.toml
               - tests/**
               - crates/**
+              - testing/**
               - justfile
               - scripts/constants.just
               - .github/codecov.yml

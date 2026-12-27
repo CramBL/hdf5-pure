@@ -12,9 +12,9 @@ procedure that applies them.
 
 - The Benchmarks section of `TESTING.md`.
 - `benches/chunked_dataset.rs` and `benches/dataset_appends.rs`, the examples.
-- `crates/benchmark-util/src/lib.rs`, for the entry point, `WorkloadAxis`, and
+- `benches/benchmark-util/src/lib.rs`, for the entry point, `WorkloadAxis`, and
   `benchmark_case_name!`.
-- `crates/test-util/src/values.rs`, for the value generators.
+- `testing/test-util/src/values.rs`, for the value generators.
 
 Extend an existing target when the change affects what it measures. Add a
 target when the change affects an operation no target measures.

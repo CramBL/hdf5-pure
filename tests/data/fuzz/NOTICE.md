@@ -32,7 +32,7 @@ declared width, `tests/main/object_path.rs` for unnamed-object lookup, and
 `tests/main/repack.rs` for rejection before a destination is created.
 
 For the huge-element and zero-width inputs, the consumers use
-`fixture_with_recorded_extent` in `crates/test-util/src/fuzz.rs`. It zero-extends
+`fixture_with_recorded_extent` in `testing/test-util/src/fuzz.rs`. It zero-extends
 an in-memory copy to the EOF address stored in the superblock, preserving the
 datatype and link metadata. It never rewrites the committed file. The SOHM input
 is read directly.
