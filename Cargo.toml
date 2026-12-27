@@ -67,6 +67,7 @@ hdf5-pure-metadata = { path = "crates/hdf5-pure-metadata", version = "=0.49.0-rc
 hdf5-pure-space = { path = "crates/hdf5-pure-space", version = "=0.49.0-rc.2", default-features = false }
 test-util = { path = "crates/test-util" }
 test-util-hdf5 = { path = "crates/test-util-hdf5" }
+test-util-io = { path = "crates/test-util-io" }
 test-util-macros = { path = "crates/test-util-macros" }
 benchmark-util = { path = "crates/benchmark-util" }
 byteorder = { version = "1", default-features = false }
