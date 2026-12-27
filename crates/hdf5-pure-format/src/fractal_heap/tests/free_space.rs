@@ -332,7 +332,8 @@ fn rejects_client_specific_header_fields(
         0,
     );
     header[at] = value;
-    refresh_checksum(&mut header);
+    let len = header.len();
+    test_util::checksum::restamp(&mut header, 0, len);
     let frame = FreeSpaceManagerHeaderFrame::parse(widths, &header).unwrap();
     assert_eq!(
         FractalHeapFreeSpaceManager::from_frame(frame, &heap).unwrap_err(),
@@ -502,7 +503,8 @@ fn rejects_common_section_list_framing(#[case] at: usize, #[case] value: u8) {
         0,
     );
     list[at] = value;
-    refresh_checksum(&mut list);
+    let len = list.len();
+    test_util::checksum::restamp(&mut list, 0, len);
     let frame = FreeSpaceManagerHeaderFrame::parse(widths, &header).unwrap();
     let manager = FractalHeapFreeSpaceManager::from_frame(frame, &heap).unwrap();
     let reference = manager
@@ -560,12 +562,6 @@ fn rejects_checksum_corruption(#[case] header_corrupt: bool) {
             .unwrap_err()
     };
     assert_eq!(err, FormatError::ChecksumMismatch { expected, computed });
-}
-
-fn refresh_checksum(block: &mut [u8]) {
-    let at = block.len() - 4;
-    let checksum = checksum::jenkins_lookup3(&block[..at]);
-    block[at..].copy_from_slice(&checksum.to_le_bytes());
 }
 
 #[rstest]
@@ -651,7 +647,8 @@ fn parses_64_bit_logical_offsets_from_small_local_regions() {
     records.push(FractalHeapSectionClass::Single as u8);
     let (mut header, list) = encoded_manager(widths, &records, 1, 1, 0, 10, 0);
     header[44] = 64;
-    refresh_checksum(&mut header);
+    let len = header.len();
+    test_util::checksum::restamp(&mut header, 0, len);
     let frame = FreeSpaceManagerHeaderFrame::parse(widths, &header).unwrap();
     let manager = FractalHeapFreeSpaceManager::from_frame(frame, &heap).unwrap();
     let reference = manager
@@ -691,7 +688,8 @@ fn distinguishes_heap_and_file_client_header_validation() {
     );
     header[5] = 1;
     header[38] = 3;
-    refresh_checksum(&mut header);
+    let len = header.len();
+    test_util::checksum::restamp(&mut header, 0, len);
     let frame = FreeSpaceManagerHeaderFrame::parse(widths, &header).unwrap();
     assert_eq!(
         FreeSpaceManagerHeader::from_frame(&frame)

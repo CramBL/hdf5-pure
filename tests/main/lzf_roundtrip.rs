@@ -9,20 +9,19 @@ use hdf5_pure::FilterId;
 use hdf5_pure::{Error, File, FileBuilder, FormatError, RepackOptions};
 
 use test_util::temp;
+use test_util_hdf5::file_builder;
 use test_util_hdf5::session;
 
 #[test]
 fn lzf_i32_roundtrip() {
     let vals: Vec<i32> = (0..256).collect();
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("v")
-        .with_data::<i32>(&vals)
-        .with_chunks(&[256])
-        .with_lzf();
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("v")
+            .with_data::<i32>(&vals)
+            .with_chunks(&[256])
+            .with_lzf();
+    });
     let ds = file.dataset("v").unwrap();
     assert_eq!(ds.filters().unwrap(), vec![FilterId::Lzf]);
     assert_eq!(ds.read::<i32>().unwrap(), vals);
@@ -31,16 +30,14 @@ fn lzf_i32_roundtrip() {
 #[test]
 fn lzf_shuffle_f64_roundtrip() {
     let vals: Vec<f64> = (0..512).map(|i| (f64::from(i) * 0.05).sin()).collect();
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("v")
-        .with_data::<f64>(&vals)
-        .with_chunks(&[128])
-        .with_shuffle()
-        .with_lzf();
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("v")
+            .with_data::<f64>(&vals)
+            .with_chunks(&[128])
+            .with_shuffle()
+            .with_lzf();
+    });
     let ds = file.dataset("v").unwrap();
     assert_eq!(
         ds.filters().unwrap(),
@@ -53,15 +50,13 @@ fn lzf_shuffle_f64_roundtrip() {
 fn lzf_multi_chunk_partial_edge_roundtrip() {
     // 1000 elements over 128-element chunks: 7 full chunks + a partial edge.
     let vals: Vec<i64> = (0..1000).map(|i| i * 7 - 500).collect();
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("v")
-        .with_data::<i64>(&vals)
-        .with_chunks(&[128])
-        .with_lzf();
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("v")
+            .with_data::<i64>(&vals)
+            .with_chunks(&[128])
+            .with_lzf();
+    });
     assert_eq!(file.dataset("v").unwrap().read::<i64>().unwrap(), vals);
 }
 
@@ -72,15 +67,13 @@ fn lzf_incompressible_roundtrip() {
     // grown), not raw — it must still decode. The bytes are the u8_noise
     // fixture, the same stream h5py's optional filter refused to compress.
     let vals = std::fs::read(test_util::data("h5py/lzf/u8_noise.raw.bin")).unwrap();
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("v")
-        .with_data::<u8>(&vals)
-        .with_chunks(&[1024])
-        .with_lzf();
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("v")
+            .with_data::<u8>(&vals)
+            .with_chunks(&[1024])
+            .with_lzf();
+    });
     assert_eq!(file.dataset("v").unwrap().read::<u8>().unwrap(), vals);
 }
 
@@ -89,15 +82,13 @@ fn lzf_records_h5py_cd_values() {
     // h5py's lzf_set_local convention: [filter version, liblzf version,
     // chunk size in bytes]. Its reader uses [2] as a buffer hint.
     let vals: Vec<i32> = (0..64).collect();
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("v")
-        .with_data::<i32>(&vals)
-        .with_chunks(&[64])
-        .with_lzf();
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("v")
+            .with_data::<i32>(&vals)
+            .with_chunks(&[64])
+            .with_lzf();
+    });
     let pipeline = file.dataset("v").unwrap().filter_pipeline().unwrap();
     assert_eq!(pipeline.len(), 1);
     assert_eq!(pipeline[0].id(), FilterId::Lzf);
