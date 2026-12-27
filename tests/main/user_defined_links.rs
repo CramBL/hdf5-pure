@@ -51,10 +51,10 @@ fn group_listings_skip_and_lookups_report_user_defined_links_missing(
     assert_eq!(root.dataset("ds").unwrap().read::<i32>().unwrap(), vec![42]);
     assert_eq!(root.named_datatype("dt").unwrap(), Datatype::i32());
 
-    assert_path_not_found(root.group("ud").err().unwrap(), "ud");
-    assert_path_not_found(root.dataset("ud").err().unwrap(), "ud");
-    assert_path_not_found(root.named_datatype("ud").unwrap_err(), "ud");
-    assert_path_not_found(root.dataset("ud/child").err().unwrap(), "ud");
+    test_util_hdf5::assertion::path_not_found(root.group("ud").err().unwrap(), "ud");
+    test_util_hdf5::assertion::path_not_found(root.dataset("ud").err().unwrap(), "ud");
+    test_util_hdf5::assertion::path_not_found(root.named_datatype("ud").unwrap_err(), "ud");
+    test_util_hdf5::assertion::path_not_found(root.dataset("ud/child").err().unwrap(), "ud");
 
     drop(root);
     file.close().unwrap();
@@ -153,10 +153,10 @@ fn repack_rejects_group_with_user_defined_link_and_leaves_destination_absent(
     std::fs::write(&src, build_group_with_extra_link("ud", &ud_link, dense)).unwrap();
 
     let err = hdf5_pure::repack(&src, &dst, &RepackOptions::default()).unwrap_err();
-    let Error::RepackUnsupported(reason) = err else {
-        panic!("expected RepackUnsupported, got {err:?}");
-    };
-    assert_eq!(reason, "a group's user-defined links cannot be reproduced");
+    test_util_hdf5::assertion::repack_unsupported(
+        err,
+        "a group's user-defined links cannot be reproduced",
+    );
     assert!(!dst.exists());
     dir.close().unwrap();
 }
@@ -171,10 +171,10 @@ fn copy_rejects_compact_subgroup_with_user_defined_link() {
     let file = session::open_rw(&path).unwrap();
     file.copy("sub", "copied").unwrap();
     let err = file.commit().unwrap_err();
-    let Error::EditUnsupported(reason) = err else {
-        panic!("expected EditUnsupported, got {err:?}");
-    };
-    assert_eq!(reason, "a group's user-defined links cannot be reproduced");
+    test_util_hdf5::assertion::edit_unsupported(
+        &err,
+        "a group's user-defined links cannot be reproduced",
+    );
     file.close().unwrap();
     dir.close().unwrap();
 }
@@ -200,13 +200,6 @@ fn deleting_compact_subgroup_with_user_defined_link_succeeds() {
     );
     reopened.close().unwrap();
     dir.close().unwrap();
-}
-
-fn assert_path_not_found(err: Error, expected: &str) {
-    let Error::Format(FormatError::PathNotFound(path)) = err else {
-        panic!("expected PathNotFound({expected:?}), got {err:?}");
-    };
-    assert_eq!(path, expected);
 }
 
 fn assert_invalid_link_type(err: &Error, expected: u8) {

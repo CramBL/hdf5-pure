@@ -1,7 +1,6 @@
 use alloc::collections::BTreeMap;
 
-use hdf5_pure_core::{AttrValue, DeflateLevel, FormatError};
-use hdf5_pure_engine::Error as Hdf5Error;
+use hdf5_pure_core::{AttrValue, DeflateLevel};
 #[cfg(feature = "fs")]
 use hdf5_pure_engine::File;
 use hdf5_pure_mat::{
@@ -392,10 +391,7 @@ fn to_bytes_with_options_honors_string_class_null_variant_empty_and_name_policie
         3
     );
     let missing_err = file.dataset("maybe").unwrap_err();
-    assert!(
-        matches!(&missing_err, Hdf5Error::Format(FormatError::PathNotFound(path)) if path == "maybe"),
-        "{missing_err:?}"
-    );
+    test_util_hdf5::assertion::path_not_found(missing_err, "maybe");
     assert_eq!(support::dataset_class(&file, "fast_mode"), "uint32");
     assert_eq!(
         file.dataset("fast_mode").unwrap().read::<u32>().unwrap(),

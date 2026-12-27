@@ -123,12 +123,9 @@ fn public_commits_reject_repeated_reference_count_messages() {
     file.root().delete("b").unwrap();
     let free = file.reusable_free_sections().unwrap();
     let error = file.commit().unwrap_err();
-    assert!(
-        matches!(
-            error,
-            Error::EditUnsupported("object header has repeated reference-count messages")
-        ),
-        "{error:?}"
+    test_util_hdf5::assertion::edit_unsupported(
+        &error,
+        "object header has repeated reference-count messages",
     );
     assert!(!file.has_staged_edits());
     assert_eq!(file.reusable_free_sections().unwrap(), free);
@@ -151,10 +148,7 @@ fn public_count_underflows_preserve_bytes_and_discard_the_batch(
     file.root().delete("b").unwrap();
     let free = file.reusable_free_sections().unwrap();
     let error = file.commit().unwrap_err();
-    assert!(
-        matches!(error, Error::EditUnsupported(reason) if reason == expected_reason),
-        "{error:?}"
-    );
+    test_util_hdf5::assertion::edit_unsupported(&error, expected_reason);
     assert!(!file.has_staged_edits());
     assert_eq!(file.reusable_free_sections().unwrap(), free);
     assert_eq!(
@@ -253,12 +247,9 @@ fn committed_type_copies_validate_stage_3a_peak_counts(
         file.close().unwrap();
     } else {
         let error = file.commit().unwrap_err();
-        assert!(
-            matches!(
-                error,
-                Error::EditUnsupported("the planned reference count does not fit its stored field")
-            ),
-            "{error:?}"
+        test_util_hdf5::assertion::edit_unsupported(
+            &error,
+            "the planned reference count does not fit its stored field",
         );
         assert!(!file.has_staged_edits());
         assert_eq!(std::fs::read(&path).unwrap(), before);
@@ -508,10 +499,7 @@ fn committed_datatype_count_underflows_preserve_the_original_file(
         file.root().delete("alias").unwrap();
     }
     let error = file.commit().unwrap_err();
-    assert!(
-        matches!(error, Error::EditUnsupported(reason) if reason == expected_reason),
-        "{error:?}"
-    );
+    test_util_hdf5::assertion::edit_unsupported(&error, expected_reason);
     assert!(!file.has_staged_edits());
     assert_eq!(file.reusable_free_sections().unwrap(), free);
     assert_eq!(

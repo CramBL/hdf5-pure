@@ -3,12 +3,11 @@ use core::fmt;
 
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_core::DeflateLevel;
-use hdf5_pure_core::FormatError;
 #[cfg(feature = "fs")]
 use hdf5_pure_engine::File;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_engine::LibVer;
-use hdf5_pure_engine::{Error as Hdf5Error, Object};
+use hdf5_pure_engine::Object;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_mat::Compression;
 use hdf5_pure_mat::{
@@ -586,21 +585,9 @@ fn failed_writes_preserve_builder_state_and_caller_error_sources() {
         vec![42.0]
     );
     let err = file.group("#subsystem#").unwrap_err();
-    assert!(
-        matches!(
-            &err,
-            Hdf5Error::Format(FormatError::PathNotFound(path)) if path == "#subsystem#"
-        ),
-        "{err:?}"
-    );
+    test_util_hdf5::assertion::path_not_found(err, "#subsystem#");
     let err = file.group("#refs#").unwrap_err();
-    assert!(
-        matches!(
-            &err,
-            Hdf5Error::Format(FormatError::PathNotFound(path)) if path == "#refs#"
-        ),
-        "{err:?}"
-    );
+    test_util_hdf5::assertion::path_not_found(err, "#refs#");
 }
 
 #[test]

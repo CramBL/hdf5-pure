@@ -265,10 +265,7 @@ fn empty_indexes_reject_incompatible_append_input_before_mutation(
     let file = session::open_rw(&path).unwrap();
     let mut target = file.dataset("d").unwrap();
     let error = operation(&mut target).unwrap_err();
-    let Error::AppendInPlaceUnsupported(reason) = error else {
-        panic!("expected incompatible append input, got {error:?}");
-    };
-    assert_eq!(reason, expected);
+    test_util_hdf5::assertion::append_in_place_unsupported(&error, expected);
     drop(target);
     file.close().unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), original);

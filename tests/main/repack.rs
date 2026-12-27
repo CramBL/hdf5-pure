@@ -141,12 +141,9 @@ fn a_failed_repack_into_writes_nothing() {
     )
     .unwrap_err();
 
-    let Error::RepackUnsupported(reason) = &err else {
-        panic!("expected RepackUnsupported, got {err:?}");
-    };
-    assert_eq!(
-        reason,
-        "drop path does not exist in the source: \"missing\""
+    test_util_hdf5::assertion::repack_unsupported(
+        err,
+        "drop path does not exist in the source: \"missing\"",
     );
     assert!(bytes.is_empty());
 }
@@ -168,12 +165,9 @@ fn repack_into_a_read_only_source_needs_its_writer_parse_opened_for_writing() {
     )
     .unwrap_err();
 
-    let Error::RepackUnsupported(reason) = &err else {
-        panic!("expected RepackUnsupported, got {err:?}");
-    };
-    assert_eq!(
-        reason,
-        "rejecting unknown messages that only a writer must understand requires a source opened for writing"
+    test_util_hdf5::assertion::repack_unsupported(
+        err,
+        "rejecting unknown messages that only a writer must understand requires a source opened for writing",
     );
     assert!(bytes.is_empty());
 }
@@ -344,12 +338,9 @@ fn a_repack_rejects_a_source_with_staged_edits_before_it_writes(
         hdf5_pure::repack_to_path(&session, &dst, &RepackOptions::new()).unwrap_err()
     };
 
-    let Error::RepackUnsupported(reason) = &err else {
-        panic!("expected RepackUnsupported, got {err:?}");
-    };
-    assert_eq!(
-        reason,
-        "the source holds staged edits, and a repack reads only what the source has committed"
+    test_util_hdf5::assertion::repack_unsupported(
+        err,
+        "the source holds staged edits, and a repack reads only what the source has committed",
     );
     assert!(!dst.exists(), "dst must not be created when a repack fails");
 }
@@ -392,13 +383,10 @@ fn a_repack_rejects_a_link_to_an_object_of_an_unknown_class() {
 
     let err = hdf5_pure::repack(&src, &dst, &RepackOptions::new()).unwrap_err();
 
-    let Error::RepackUnsupported(reason) = &err else {
-        panic!("expected RepackUnsupported, got {err:?}");
-    };
-    assert_eq!(
-        reason,
+    test_util_hdf5::assertion::repack_unsupported(
+        err,
         "root group: the link \"odd\" refers to an object that is neither a group, a dataset nor \
-         a committed datatype"
+         a committed datatype",
     );
     assert!(!dst.exists(), "dst must not be created when a repack fails");
 }
@@ -682,17 +670,12 @@ fn repack_reads_source_file_space_settings_only_without_an_override(
     }
 
     let err = hdf5_pure::repack(&src, &dst, &RepackOptions::new()).unwrap_err();
-    let Error::RepackUnsupported(reason) = &err else {
-        panic!("expected RepackUnsupported, got {err:?}");
-    };
-    assert_eq!(
-        (reason.as_str(), dst.exists()),
-        (
-            "the File Space Info of the source cannot be read: invalid file-space page size \
+    test_util_hdf5::assertion::repack_unsupported(
+        err,
+        "the File Space Info of the source cannot be read: invalid file-space page size \
              2147483648: must be from 512 to 1073741824 bytes",
-            false
-        )
     );
+    assert!(!dst.exists());
 }
 
 #[rstest]
@@ -940,10 +923,10 @@ fn rejects_nonexistent_drop_path() {
     b.write(&src).unwrap();
 
     let err = hdf5_pure::repack(&src, &dst, &RepackOptions::new().drop_path("absent")).unwrap_err();
-    let Error::RepackUnsupported(actual) = err else {
-        panic!("unexpected error: {err:?}");
-    };
-    assert_eq!(actual, "drop path does not exist in the source: \"absent\"");
+    test_util_hdf5::assertion::repack_unsupported(
+        err,
+        "drop path does not exist in the source: \"absent\"",
+    );
     // Nothing should have been written to dst.
     assert!(
         !dst.exists(),
@@ -1273,10 +1256,7 @@ fn a_drop_of_the_root_group_is_rejected(#[case] spelling: &str) {
     b.write(&src).unwrap();
 
     let err = hdf5_pure::repack(&src, &dst, &RepackOptions::new().drop_path(spelling)).unwrap_err();
-    let Error::RepackUnsupported(reason) = &err else {
-        panic!("expected RepackUnsupported, got {err:?}");
-    };
-    assert_eq!(reason, "a repack cannot drop the root group");
+    test_util_hdf5::assertion::repack_unsupported(err, "a repack cannot drop the root group");
     assert!(!dst.exists(), "dst must not be created when a repack fails");
 }
 
@@ -1293,13 +1273,10 @@ fn a_source_link_whose_name_is_not_a_path_component_is_rejected() {
     )
     .unwrap();
     let err = hdf5_pure::repack(&src, &dst, &RepackOptions::new()).unwrap_err();
-    let Error::RepackUnsupported(reason) = &err else {
-        panic!("expected RepackUnsupported, got {err:?}");
-    };
-    assert_eq!(
-        reason,
+    test_util_hdf5::assertion::repack_unsupported(
+        err,
         "root group: the link \"\" has a name that is not a component of an object path, so \
-         the object it identifies has no path in the output"
+         the object it identifies has no path in the output",
     );
     assert!(!dst.exists(), "dst must not be created when a repack fails");
 }

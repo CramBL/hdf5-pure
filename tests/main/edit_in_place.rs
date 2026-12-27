@@ -333,10 +333,7 @@ fn dataset_into_missing_group_is_rejected() {
             })
             .unwrap();
         let err = session.commit().unwrap_err();
-        let Error::Format(FormatError::PathNotFound(missing)) = &err else {
-            panic!("expected PathNotFound, got {err:?}");
-        };
-        assert_eq!(missing, "nope");
+        test_util_hdf5::assertion::path_not_found(err, "nope");
     }
     assert_eq!(std::fs::read(&path).unwrap(), before);
 }
@@ -678,10 +675,7 @@ fn delete_missing_or_overlapping_is_rejected() {
         let session = session::open_rw(&path).unwrap();
         session.root().delete("ghost").unwrap();
         let err = session.commit().unwrap_err();
-        let Error::Format(FormatError::PathNotFound(missing)) = &err else {
-            panic!("expected PathNotFound, got {err:?}");
-        };
-        assert_eq!(missing, "ghost");
+        test_util_hdf5::assertion::path_not_found(err, "ghost");
     }
     assert_eq!(std::fs::read(&path).unwrap(), before);
 
@@ -837,10 +831,7 @@ fn copy_rejects_missing_source_and_cycle() {
         let session = session::open_rw(&path).unwrap();
         session.copy("ghost", "x").unwrap();
         let err = session.commit().unwrap_err();
-        let Error::Format(FormatError::PathNotFound(missing)) = &err else {
-            panic!("expected PathNotFound, got {err:?}");
-        };
-        assert_eq!(missing, "ghost");
+        test_util_hdf5::assertion::path_not_found(err, "ghost");
     }
     assert_eq!(std::fs::read(&path).unwrap(), before);
 
@@ -1011,10 +1002,7 @@ fn remove_missing_group_attribute_is_rejected_without_writing() {
             .remove_attr("missing")
             .unwrap();
         let err = session.commit().unwrap_err();
-        let Error::EditUnsupported(actual) = err else {
-            panic!("{err:?}");
-        };
-        assert_eq!(actual, "attribute to remove was not found");
+        test_util_hdf5::assertion::edit_unsupported(&err, "attribute to remove was not found");
     }
 
     assert_eq!(std::fs::read(&path).unwrap(), before);
@@ -1773,10 +1761,7 @@ fn copy_from_file_rejects_missing_source() {
     let source = File::open(&src_path).unwrap();
     let session = session::open_rw(&dst_path).unwrap();
     let err = session.copy_from(&source, "ghost", "x").unwrap_err();
-    let Error::Format(FormatError::PathNotFound(missing)) = &err else {
-        panic!("expected PathNotFound, got {err:?}");
-    };
-    assert_eq!(missing, "ghost");
+    test_util_hdf5::assertion::path_not_found(err, "ghost");
 }
 
 #[test]
@@ -2118,10 +2103,7 @@ fn copy_from_positioned_source_rejects_missing_path(#[case] source_kind: Positio
     let err = destination
         .copy_from(&source, "ghost", "copied")
         .unwrap_err();
-    let Error::Format(FormatError::PathNotFound(missing)) = &err else {
-        panic!("expected PathNotFound, got {err:?}");
-    };
-    assert_eq!(missing, "ghost");
+    test_util_hdf5::assertion::path_not_found(err, "ghost");
     source.close().unwrap();
     destination.close().unwrap();
 }
@@ -2776,10 +2758,7 @@ fn write_dataset_rejects_missing_target() {
         // The missing target is now reported when the handle is resolved, before
         // an overwrite can be staged, rather than at commit.
         let err = session.dataset("nope").unwrap_err();
-        assert!(
-            matches!(err, Error::Format(FormatError::PathNotFound(ref p)) if p == "nope"),
-            "expected PathNotFound naming the missing dataset, got: {err:?}"
-        );
+        test_util_hdf5::assertion::path_not_found(err, "nope");
         assert!(!session.has_staged_edits());
     }
 }
@@ -4007,12 +3986,9 @@ fn add_chunked_or_extensible_reference_dataset_is_rejected_without_writing(
                 configure(b);
             })
             .unwrap_err();
-        let Error::EditUnsupported(reason) = err else {
-            panic!("expected unsupported deferred references, got {err:?}");
-        };
-        assert_eq!(
-            reason,
-            "chunked or extensible object-reference datasets cannot be added in place yet"
+        test_util_hdf5::assertion::edit_unsupported(
+            &err,
+            "chunked or extensible object-reference datasets cannot be added in place yet",
         );
         assert!(!session.has_staged_edits());
         session.commit().unwrap();
@@ -6253,12 +6229,9 @@ fn a_rejected_commit_discards_its_other_staged_edits() {
         .unwrap();
 
     let err = session.commit().unwrap_err();
-    let Error::EditUnsupported(actual) = err else {
-        panic!("unexpected error: {err:?}");
-    };
-    assert_eq!(
-        actual,
-        "a deletion overlaps an addition in the same commit\nHINT: replace the path instead, or use separate commits"
+    test_util_hdf5::assertion::edit_unsupported(
+        &err,
+        "a deletion overlaps an addition in the same commit\nHINT: replace the path instead, or use separate commits",
     );
     assert!(!session.has_staged_edits());
     session.commit().unwrap();
@@ -7496,10 +7469,7 @@ fn a_rejected_commit_discards_the_creation_of_a_staged_handle() {
     );
     drop(ds);
     let reopened = File::open(&path).unwrap();
-    assert!(matches!(
-        reopened.dataset("added"),
-        Err(Error::Format(FormatError::PathNotFound(p))) if p == "added"
-    ));
+    test_util_hdf5::assertion::path_not_found(reopened.dataset("added").unwrap_err(), "added");
 }
 
 #[test]
@@ -7721,12 +7691,9 @@ fn the_root_group_cannot_be_deleted() {
     let session = session::open_rw(&path).unwrap();
     for name in ["", "/"] {
         let err = session.root().delete(name).unwrap_err();
-        let Error::EditUnsupported(reason) = &err else {
-            panic!("expected EditUnsupported for {name:?}, got {err:?}");
-        };
-        assert_eq!(
-            *reason,
-            "a write needs a link name, and this path holds none"
+        test_util_hdf5::assertion::edit_unsupported(
+            &err,
+            "a write needs a link name, and this path holds none",
         );
     }
     // Refused where it was asked for, so it cannot go on to make every staged
@@ -7792,14 +7759,8 @@ fn deleting_a_staged_object_discards_it() {
     assert!(!session.has_staged_edits(), "and none of them recorded");
     // A fresh lookup of the same name is a different question, and answers the
     // way a lookup of anything absent does.
-    assert!(matches!(
-        session.dataset("added"),
-        Err(Error::Format(FormatError::PathNotFound(p))) if p == "added"
-    ));
-    assert!(matches!(
-        session.group("nested"),
-        Err(Error::Format(FormatError::PathNotFound(p))) if p == "nested"
-    ));
+    test_util_hdf5::assertion::path_not_found(session.dataset("added").unwrap_err(), "added");
+    test_util_hdf5::assertion::path_not_found(session.group("nested").unwrap_err(), "nested");
     assert_eq!(
         session.root().datasets().unwrap(),
         vec!["original".to_owned()]

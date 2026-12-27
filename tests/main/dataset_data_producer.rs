@@ -994,12 +994,9 @@ fn in_place_editor_rejects_produced_datasets_before_invoking_producer() {
             .unwrap();
         })
         .unwrap_err();
-    assert!(
-        matches!(
-            error,
-            Error::EditUnsupported("data producers cannot be added in place yet")
-        ),
-        "unexpected error: {error:?}"
+    test_util_hdf5::assertion::edit_unsupported(
+        &error,
+        "data producers cannot be added in place yet",
     );
     assert_eq!(calls.load(Ordering::SeqCst), 0);
     drop(root);

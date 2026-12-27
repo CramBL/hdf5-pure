@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use hdf5_pure::{Datatype, DatatypeByteOrder, Error, FixedPointType, FormatError};
+use hdf5_pure::{Datatype, DatatypeByteOrder, FixedPointType};
 use libhdf5::GroupStorageType;
 use rstest::rstest;
 use test_util_hdf5::reader::ReadBackend;
@@ -94,20 +94,11 @@ fn native_groups_with_user_defined_links_list_and_resolve_siblings(
     );
 
     let group_err = root.group("custom").err().unwrap();
-    assert!(
-        matches!(group_err, Error::Format(FormatError::PathNotFound(ref p)) if p == "custom"),
-        "expected PathNotFound(\"custom\"), got {group_err:?}"
-    );
+    test_util_hdf5::assertion::path_not_found(group_err, "custom");
     let dataset_err = root.dataset("custom").err().unwrap();
-    assert!(
-        matches!(dataset_err, Error::Format(FormatError::PathNotFound(ref p)) if p == "custom"),
-        "expected PathNotFound(\"custom\"), got {dataset_err:?}"
-    );
+    test_util_hdf5::assertion::path_not_found(dataset_err, "custom");
     let dtype_err = root.named_datatype("custom").unwrap_err();
-    assert!(
-        matches!(dtype_err, Error::Format(FormatError::PathNotFound(ref p)) if p == "custom"),
-        "expected PathNotFound(\"custom\"), got {dtype_err:?}"
-    );
+    test_util_hdf5::assertion::path_not_found(dtype_err, "custom");
 
     drop(root);
     file.close().unwrap();

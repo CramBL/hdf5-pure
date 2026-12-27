@@ -5,7 +5,7 @@
 //! an absolute path opened on a group starts, that `..` is an ordinary link name, and which path
 //! neither library accepts as the target of a write.
 
-use hdf5_pure::{Error, File};
+use hdf5_pure::File;
 use libhdf5::{MajorErrorCode, MinorErrorCode};
 use rstest::rstest;
 use test_util_hdf5::session;
@@ -188,12 +188,9 @@ fn neither_library_deletes_a_group_through_a_path_that_spells_no_link(
     let file = session::open_rw(&path).unwrap();
     let a = file.group("a").unwrap();
     let err = a.delete(spelling).unwrap_err();
-    let Error::EditUnsupported(reason) = &err else {
-        panic!("expected EditUnsupported, got {err:?}");
-    };
-    assert_eq!(
-        *reason,
-        "a write needs a link name, and this path holds none"
+    test_util_hdf5::assertion::edit_unsupported(
+        &err,
+        "a write needs a link name, and this path holds none",
     );
     file.commit().unwrap();
     assert_eq!(a.datasets().unwrap(), ["b"]);

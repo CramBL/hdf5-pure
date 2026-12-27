@@ -237,12 +237,9 @@ fn creation_preflight_preserves_a_destination_for_unsupported_access(
         FileAccessProperties::new().with_page_buffer_size(4096),
     )
     .unwrap_err();
-    let Error::EditUnsupported(reason) = error else {
-        panic!("expected EditUnsupported, got {error:?}")
-    };
-    assert_eq!(
-        reason,
-        "a page buffer has no effect under the default sync policy, which flushes it at every step, so the file could be created but not opened\nHINT: sync only on close, or turn off the page buffer"
+    test_util_hdf5::assertion::edit_unsupported(
+        &error,
+        "a page buffer has no effect under the default sync policy, which flushes it at every step, so the file could be created but not opened\nHINT: sync only on close, or turn off the page buffer",
     );
     assert_eq!(std::fs::read(&path).unwrap(), original);
 }
@@ -616,10 +613,10 @@ fn appends_reach_the_length_width_maximum_of_an_unlimited_dimension(
             .unwrap_err()
     };
     match (committed, &error) {
-        (true, Error::AppendInPlaceUnsupported(reason)) => {
-            assert_eq!(
-                *reason,
-                "append exceeds the dataset's maximum first dimension"
+        (true, _) => {
+            test_util_hdf5::assertion::append_in_place_unsupported(
+                &error,
+                "append exceeds the dataset's maximum first dimension",
             );
         }
         (false, Error::AppendUnsupported(reason)) => {
@@ -838,12 +835,9 @@ fn mismatched_cross_file_copies_preserve_the_destination(
     let error = destination
         .copy_from(&source, "source", "copied")
         .unwrap_err();
-    assert!(
-        matches!(
-            error,
-            Error::EditUnsupported("cross-file copy requires matching address and length widths")
-        ),
-        "{error:?}"
+    test_util_hdf5::assertion::edit_unsupported(
+        &error,
+        "cross-file copy requires matching address and length widths",
     );
     assert!(!destination.has_staged_edits());
     assert_eq!(

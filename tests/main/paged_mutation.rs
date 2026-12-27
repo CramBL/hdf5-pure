@@ -3,7 +3,7 @@
 //! metadata into separate pages, and rewrites its per-page-type managers at
 //! close. libhdf5 interop lives in `crates/crosscheck/tests/main/file_space.rs`.
 
-use hdf5_pure::{Error, File};
+use hdf5_pure::File;
 use test_util::temp;
 use test_util_hdf5::{paged, session};
 
@@ -150,13 +150,10 @@ fn paged_non_persist_supports_staged_append() {
         let file = session::open_rw(&path).unwrap();
         let mut dataset = file.dataset("d").unwrap();
         let error = dataset.append(&[100i32, 101]).unwrap_err();
-        let Error::AppendInPlaceUnsupported(reason) = error else {
-            panic!("expected AppendInPlaceUnsupported, got {error:?}");
-        };
-        assert_eq!(
-            reason,
+        test_util_hdf5::assertion::append_in_place_unsupported(
+            &error,
             "in-place append is not supported on a paged file without persisted free space\n\
-            HINT: use append_staged, or create the file with persisted free space"
+            HINT: use append_staged, or create the file with persisted free space",
         );
         dataset
             .append_staged(|builder| {

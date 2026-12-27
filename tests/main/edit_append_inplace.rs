@@ -477,13 +477,10 @@ fn guard_refuses_ancestor_delete() {
     // still opens. The append is what the guard rejects, since the commit deletes
     // the group the appended rows would land in.
     let err = s.dataset("grp/d").unwrap().append(&[4]).unwrap_err();
-    let Error::AppendInPlaceUnsupported(reason) = &err else {
-        panic!("expected AppendInPlaceUnsupported, got {err:?}");
-    };
-    assert_eq!(
-        *reason,
+    test_util_hdf5::assertion::append_in_place_unsupported(
+        &err,
         "the dataset or an ancestor has a staged edit pending in this session\n\
-         HINT: commit the staged edits first, or use append_staged"
+         HINT: commit the staged edits first, or use append_staged",
     );
 }
 

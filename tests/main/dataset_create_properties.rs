@@ -449,14 +449,11 @@ fn an_overwrite_that_sets_partial_edge_filtering_is_rejected(
                 );
             })
             .unwrap_err();
-        let Error::EditUnsupported(reason) = err else {
-            panic!("expected EditUnsupported, got {err:?}");
-        };
-        assert_eq!(
-            reason,
+        test_util_hdf5::assertion::edit_unsupported(
+            &err,
             "an overwrite changes values only; it cannot set whether partial edge chunks are \
              filtered\n\
-             HINT: set it when the dataset is created"
+             HINT: set it when the dataset is created",
         );
         file.commit().unwrap();
     }

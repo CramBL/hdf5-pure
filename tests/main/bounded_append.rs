@@ -230,12 +230,9 @@ fn userblock_file_rejects_immediate_append_and_commits_staged_append() {
     let file = session::open_rw(&p).unwrap();
     let mut ds = file.dataset("d").unwrap();
     let err = ds.append(&[4i32]).unwrap_err();
-    let Error::AppendInPlaceUnsupported(actual) = err else {
-        panic!("{err:?}");
-    };
-    assert_eq!(
-        actual,
-        "in-place append does not support a file with a userblock (non-zero base address)\nHINT: use append_staged"
+    test_util_hdf5::assertion::append_in_place_unsupported(
+        &err,
+        "in-place append does not support a file with a userblock (non-zero base address)\nHINT: use append_staged",
     );
     ds.append_staged(|append| {
         append.append::<i32>(&[4, 5]);
@@ -401,12 +398,9 @@ fn paged_non_persist_rejects_immediate_append_and_commits_staged_append() {
     let file = session::open_rw(&p).unwrap();
     let mut ds = file.dataset("d").unwrap();
     let err = ds.append(&[4i32]).unwrap_err();
-    let Error::AppendInPlaceUnsupported(actual) = err else {
-        panic!("unexpected error: {err:?}");
-    };
-    assert_eq!(
-        actual,
-        "in-place append is not supported on a paged file without persisted free space\nHINT: use append_staged, or create the file with persisted free space"
+    test_util_hdf5::assertion::append_in_place_unsupported(
+        &err,
+        "in-place append is not supported on a paged file without persisted free space\nHINT: use append_staged, or create the file with persisted free space",
     );
     ds.append_staged(|append| {
         append.append::<i32>(&[4, 5]);
@@ -541,12 +535,9 @@ fn unaligned_filtered_multi_batch_append_lands_every_element() {
         let mut bytes = vec![0u8; 2 * 1024 * 1024];
         bytes.push(0); // not a whole i32
         let err = ds.append_raw(&bytes).unwrap_err();
-        let Error::AppendInPlaceUnsupported(actual) = err else {
-            panic!("unexpected error: {err:?}");
-        };
-        assert_eq!(
-            actual,
-            "appended byte length is not a whole number of elements"
+        test_util_hdf5::assertion::append_in_place_unsupported(
+            &err,
+            "appended byte length is not a whole number of elements",
         );
     }
     assert_eq!(std::fs::read(&p).unwrap(), before);

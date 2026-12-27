@@ -275,12 +275,9 @@ fn filtered_swmr_append_rejects_lossy_tail_reencoding() {
             &[2.5],
         )
         .unwrap_err();
-    let Error::SwmrAppendUnsupported(reason) = error else {
-        panic!("expected the filtered SWMR rejection, got {error:?}");
-    };
-    assert_eq!(
-        reason,
-        "filtered datasets are not supported for SWMR append"
+    test_util_hdf5::assertion::swmr_append_unsupported(
+        &error,
+        "filtered datasets are not supported for SWMR append",
     );
 }
 
@@ -366,14 +363,24 @@ fn buffered_lossy_tails_reencode_after_flushes_reopening_and_automatic_writes(
             file.dataset("d").unwrap().read::<f64>().unwrap(),
             [1.5, 2.5, 1.0, 2.0, 3.5, 4.5, 5.5]
         );
-        assert_buffered_lossy_rejection(&dataset.buffered_appender().unwrap_err());
+        test_util_hdf5::assertion::append_in_place_unsupported(
+            &dataset.buffered_appender().unwrap_err(),
+            "this dataset's filter pipeline is lossy and its length is not a whole multiple \
+         of the chunk length, so a buffered appender's first write would have to \
+         re-encode already-committed values\n\
+         HINT: append whole chunks from a chunk-aligned length instead",
+        );
     }
     let file = session::open_rw(&path).unwrap();
     let mut dataset = file.dataset("d").unwrap();
-    assert_buffered_lossy_rejection(
+    test_util_hdf5::assertion::append_in_place_unsupported(
         &dataset
             .buffered_appender_with_options(AppendOptions::new())
             .unwrap_err(),
+        "this dataset's filter pipeline is lossy and its length is not a whole multiple \
+         of the chunk length, so a buffered appender's first write would have to \
+         re-encode already-committed values\n\
+         HINT: append whole chunks from a chunk-aligned length instead",
     );
     let mut appender = dataset.buffered_appender_with_options(options).unwrap();
     input.write(&mut appender, &[-0.5]).unwrap();
@@ -402,13 +409,10 @@ fn buffered_lossy_permission_preserves_a_split_element_until_completed(#[case] f
     let bytes = 2.5_f64.to_le_bytes();
     appender.append_raw(&bytes[..5]).unwrap();
     let error = appender.flush().unwrap_err();
-    let Error::AppendInPlaceUnsupported(reason) = error else {
-        panic!("expected an incomplete-element rejection, got {error:?}");
-    };
-    assert_eq!(
-        reason,
+    test_util_hdf5::assertion::append_in_place_unsupported(
+        &error,
         "the buffered byte length is not a whole number of elements\n\
-         HINT: append the rest of the trailing element before flushing"
+         HINT: append the rest of the trailing element before flushing",
     );
     assert_eq!(appender.unwritten(), &bytes[..5]);
     assert_eq!(appender.buffered_elements(), 0);
@@ -435,12 +439,9 @@ fn buffered_lossy_permission_retains_unwritten_bytes_after_a_failed_write() {
             .unwrap();
         appender.append(&[1_i32, 2]).unwrap();
         let error = appender.flush().unwrap_err();
-        let Error::AppendInPlaceUnsupported(reason) = error else {
-            panic!("expected a datatype rejection, got {error:?}");
-        };
-        assert_eq!(
-            reason,
-            "append datatype does not match the on-disk dataset (wrong element type or byte order)"
+        test_util_hdf5::assertion::append_in_place_unsupported(
+            &error,
+            "append datatype does not match the on-disk dataset (wrong element type or byte order)",
         );
         let expected: Vec<_> = [1_i32, 2]
             .iter()
@@ -448,13 +449,10 @@ fn buffered_lossy_permission_retains_unwritten_bytes_after_a_failed_write() {
             .collect();
         assert_eq!(appender.unwritten(), expected);
         let error = appender.flush().unwrap_err();
-        let Error::AppendInPlaceUnsupported(reason) = error else {
-            panic!("expected a failed-appender rejection, got {error:?}");
-        };
-        assert_eq!(
-            reason,
+        test_util_hdf5::assertion::append_in_place_unsupported(
+            &error,
             "this buffered appender failed a write and holds unwritten elements\n\
-             HINT: take the unwritten elements and append them with a new appender"
+             HINT: take the unwritten elements and append them with a new appender",
         );
         assert_eq!(appender.discard(), expected);
         assert_eq!(dataset.read::<f64>().unwrap(), [1.5]);
@@ -478,16 +476,13 @@ fn buffered_lossy_flush_rejects_a_partial_tail_without_permission(#[case] filter
             .unwrap();
         appender.append(&[3.5]).unwrap();
         let error = appender.flush().unwrap_err();
-        let Error::AppendInPlaceUnsupported(reason) = error else {
-            panic!("expected a lossy partial-flush rejection, got {error:?}");
-        };
-        assert_eq!(
-            reason,
+        test_util_hdf5::assertion::append_in_place_unsupported(
+            &error,
             "this dataset's filter pipeline is lossy, and flushing these elements would \
              leave its length short of a chunk boundary — a later write would then have \
              to re-encode already-committed values\n\
              HINT: buffer until the elements complete a chunk, or finish the appender to write the \
-             partial tail"
+             partial tail",
         );
         assert_eq!(appender.buffered_elements(), 1);
         assert_eq!(appender.discard(), 3.5_f64.to_le_bytes());
@@ -539,14 +534,11 @@ fn filtered_swmr_buffered_append_rejects_lossy_tail_reencoding() {
             AppendOptions::new().with_lossy_tail_reencoding(LossyTailReencoding::Allow),
         )
         .unwrap_err();
-    let Error::SwmrAppendUnsupported(reason) = error else {
-        panic!("expected the buffered SWMR rejection, got {error:?}");
-    };
-    assert_eq!(
-        reason,
+    test_util_hdf5::assertion::swmr_append_unsupported(
+        &error,
         "a SWMR writer cannot write a partial trailing chunk, which is what a buffered \
          appender exists to do\n\
-         HINT: append whole chunks directly"
+         HINT: append whole chunks directly",
     );
 }
 
@@ -568,19 +560,6 @@ impl BufferedInput {
             Self::Typed => appender.append(values),
         }
     }
-}
-
-fn assert_buffered_lossy_rejection(error: &Error) {
-    let Error::AppendInPlaceUnsupported(reason) = error else {
-        panic!("expected a buffered lossy-tail rejection, got {error:?}");
-    };
-    assert_eq!(
-        *reason,
-        "this dataset's filter pipeline is lossy and its length is not a whole multiple \
-         of the chunk length, so a buffered appender's first write would have to \
-         re-encode already-committed values\n\
-         HINT: append whole chunks from a chunk-aligned length instead"
-    );
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -725,16 +704,13 @@ fn owned_default_lossy_flush_is_recoverable_until_terminal_completion(#[case] fi
     let mut appender = file.dataset("d").unwrap().into_buffered_appender().unwrap();
     appender.append(&[3.5_f64]).unwrap();
     let error = appender.flush().unwrap_err();
-    let Error::AppendInPlaceUnsupported(reason) = error else {
-        panic!("expected lossy partial-flush rejection, got {error:?}");
-    };
-    assert_eq!(
-        reason,
+    test_util_hdf5::assertion::append_in_place_unsupported(
+        &error,
         "this dataset's filter pipeline is lossy, and flushing these elements would \
              leave its length short of a chunk boundary — a later write would then have \
              to re-encode already-committed values\n\
              HINT: buffer until the elements complete a chunk, or finish the appender to write the \
-             partial tail"
+             partial tail",
     );
     assert_eq!(appender.unwritten(), 3.5_f64.to_le_bytes());
     assert_eq!(appender.buffered_elements(), 1);
@@ -748,19 +724,27 @@ fn owned_default_lossy_flush_is_recoverable_until_terminal_completion(#[case] fi
         file.dataset("d").unwrap().read::<f64>().unwrap(),
         [1.5, 2.5, 1.0, 2.0, 3.5]
     );
-    assert_buffered_lossy_rejection(
+    test_util_hdf5::assertion::append_in_place_unsupported(
         &file
             .dataset("d")
             .unwrap()
             .into_buffered_appender()
             .unwrap_err(),
+        "this dataset's filter pipeline is lossy and its length is not a whole multiple \
+         of the chunk length, so a buffered appender's first write would have to \
+         re-encode already-committed values\n\
+         HINT: append whole chunks from a chunk-aligned length instead",
     );
-    assert_buffered_lossy_rejection(
+    test_util_hdf5::assertion::append_in_place_unsupported(
         &file
             .dataset("d")
             .unwrap()
             .into_buffered_appender_with_options(AppendOptions::new())
             .unwrap_err(),
+        "this dataset's filter pipeline is lossy and its length is not a whole multiple \
+         of the chunk length, so a buffered appender's first write would have to \
+         re-encode already-committed values\n\
+         HINT: append whole chunks from a chunk-aligned length instead",
     );
     drop(file);
 }
@@ -782,13 +766,10 @@ fn owned_lossy_options_apply_to_split_input_flushes_and_automatic_writes(#[case]
     let bytes = 2.5_f64.to_le_bytes();
     appender.append_raw(&bytes[..5]).unwrap();
     let error = appender.flush().unwrap_err();
-    let Error::AppendInPlaceUnsupported(reason) = error else {
-        panic!("expected incomplete-element rejection, got {error:?}");
-    };
-    assert_eq!(
-        reason,
+    test_util_hdf5::assertion::append_in_place_unsupported(
+        &error,
         "the buffered byte length is not a whole number of elements\n\
-         HINT: append the rest of the trailing element before flushing"
+         HINT: append the rest of the trailing element before flushing",
     );
     assert_eq!(appender.unwritten(), &bytes[..5]);
     appender.append_raw(&bytes[5..]).unwrap();

@@ -443,12 +443,9 @@ fn native_complex_preserves_native_sequence_values(
     }
     if attribute {
         let error = hdf5_pure::repack(&source, &destination, &RepackOptions::new()).unwrap_err();
-        let Error::RepackUnsupported(reason) = &error else {
-            panic!("{error:?}");
-        };
-        assert_eq!(
-            reason,
-            "dataset \"values\": attribute \"values\" has a datatype that cannot be repacked faithfully yet"
+        test_util_hdf5::assertion::repack_unsupported(
+            error,
+            "dataset \"values\": attribute \"values\" has a datatype that cannot be repacked faithfully yet",
         );
         assert!(!destination.exists());
     } else {

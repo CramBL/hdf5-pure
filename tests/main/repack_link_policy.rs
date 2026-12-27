@@ -253,17 +253,11 @@ fn repack_rejects_unreproducible_link_metadata_before_publication(
     let destination = directory.path().join("repacked.h5");
     let mut bytes = Vec::new();
     let error = hdf5_pure::repack_into(&source, &mut bytes, &RepackOptions::new()).unwrap_err();
-    let Error::RepackUnsupported(actual) = error else {
-        panic!("expected RepackUnsupported, got {error:?}")
-    };
-    assert_eq!(actual, reason);
+    test_util_hdf5::assertion::repack_unsupported(error, reason);
     assert!(bytes.is_empty());
     let error =
         hdf5_pure::repack_to_path(&source, &destination, &RepackOptions::new()).unwrap_err();
-    let Error::RepackUnsupported(actual) = error else {
-        panic!("expected RepackUnsupported, got {error:?}")
-    };
-    assert_eq!(actual, reason);
+    test_util_hdf5::assertion::repack_unsupported(error, reason);
     assert!(!destination.exists());
     source.close().unwrap();
     directory.close().unwrap();

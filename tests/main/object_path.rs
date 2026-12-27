@@ -202,10 +202,7 @@ fn a_component_that_reaches_nothing_is_named_by_its_path(
 ) {
     let file = File::from_bytes(nested_file()).unwrap();
     let err = entry.dataset(&file, asked).unwrap_err();
-    let Error::Format(FormatError::PathNotFound(named)) = &err else {
-        panic!("expected PathNotFound, got {err:?}");
-    };
-    assert_eq!(named, missing);
+    test_util_hdf5::assertion::path_not_found(err, missing);
 }
 
 #[rstest]
@@ -363,13 +360,8 @@ fn staged_group_rejects_paths_without_a_link_name_and_rolls_back_earlier_edits(
 
     let file = session::open_rw(&path).unwrap();
     let expected = file.root().create_group(spelling).unwrap_err();
-    let Error::EditUnsupported(expected_reason) = expected else {
-        panic!("expected EditUnsupported from Group::create_group, got {expected:?}");
-    };
-    assert_eq!(
-        expected_reason,
-        "a write needs a link name, and this path holds none"
-    );
+    let expected_reason = "a write needs a link name, and this path holds none";
+    test_util_hdf5::assertion::edit_unsupported(&expected, expected_reason);
 
     let mut nested_called = false;
     let err = file
@@ -384,10 +376,7 @@ fn staged_group_rejects_paths_without_a_link_name_and_rolls_back_earlier_edits(
         })
         .unwrap_err();
     assert!(!nested_called);
-    let Error::EditUnsupported(reason) = err else {
-        panic!("expected EditUnsupported, got {err:?}");
-    };
-    assert_eq!(reason, expected_reason);
+    test_util_hdf5::assertion::edit_unsupported(&err, expected_reason);
     assert!(!file.has_staged_edits());
 
     let nested_err = file
@@ -400,10 +389,7 @@ fn staged_group_rejects_paths_without_a_link_name_and_rolls_back_earlier_edits(
         })
         .unwrap_err();
     assert!(!nested_called);
-    let Error::EditUnsupported(nested_reason) = nested_err else {
-        panic!("expected EditUnsupported for nested StagedGroup, got {nested_err:?}");
-    };
-    assert_eq!(nested_reason, expected_reason);
+    test_util_hdf5::assertion::edit_unsupported(&nested_err, expected_reason);
     assert!(!file.has_staged_edits());
 
     file.commit().unwrap();
@@ -471,12 +457,9 @@ fn a_path_that_spells_no_link_is_no_target_for_a_write(
     let a = file.group("a").unwrap();
 
     let err = write.stage(&a, spelling).unwrap_err();
-    let Error::EditUnsupported(reason) = &err else {
-        panic!("expected EditUnsupported, got {err:?}");
-    };
-    assert_eq!(
-        *reason,
-        "a write needs a link name, and this path holds none"
+    test_util_hdf5::assertion::edit_unsupported(
+        &err,
+        "a write needs a link name, and this path holds none",
     );
 
     file.commit().unwrap();

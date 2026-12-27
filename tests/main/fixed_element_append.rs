@@ -130,12 +130,9 @@ fn incompatible_fixed_appends_preserve_file<T: H5Element>(
                 );
             }
             AppendMode::Buffered | AppendMode::Immediate | AppendMode::OwnedBuffered => {
-                let Error::AppendInPlaceUnsupported(reason) = error else {
-                    panic!("expected AppendInPlaceUnsupported, got {error:?}");
-                };
-                assert_eq!(
-                    reason,
-                    "append datatype does not match the on-disk dataset (wrong element type or byte order)"
+                test_util_hdf5::assertion::append_in_place_unsupported(
+                    &error,
+                    "append datatype does not match the on-disk dataset (wrong element type or byte order)",
                 );
             }
         }

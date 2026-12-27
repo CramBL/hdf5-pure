@@ -1,5 +1,5 @@
 use hdf5_pure::Datatype;
-use hdf5_pure::{Chunk, Error, File, FileAccessProperties, SyncPolicy};
+use hdf5_pure::{Chunk, File, FileAccessProperties, SyncPolicy};
 use hdf5_pure_format::__private::{ExtensibleArrayHeader, FormatWidths};
 use libhdf5::Extent;
 use libhdf5::datatype::ByteOrder as NativeByteOrder;
@@ -384,12 +384,9 @@ fn immediate_append_rejects_big_endian_storage_without_changing_the_file() {
     assert_eq!(dataset.read::<i32>().unwrap(), [1, 2, 3]);
     let original = dataset.chunks().unwrap();
     let error = dataset.append(&[4_i32]).unwrap_err();
-    let Error::AppendInPlaceUnsupported(reason) = error else {
-        panic!("expected AppendInPlaceUnsupported, got {error:?}");
-    };
-    assert_eq!(
-        reason,
-        "append datatype does not match the on-disk dataset (wrong element type or byte order)"
+    test_util_hdf5::assertion::append_in_place_unsupported(
+        &error,
+        "append datatype does not match the on-disk dataset (wrong element type or byte order)",
     );
     assert_eq!(dataset.chunks().unwrap(), original);
     assert_eq!(dataset.shape().unwrap(), [3]);

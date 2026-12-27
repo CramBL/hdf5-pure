@@ -3,8 +3,8 @@ use core::num::NonZeroU32;
 use std::path::Path;
 
 use hdf5_pure::{
-    CharacterSet, DatasetBuilder, DatasetCreateProperties, Datatype, Error, File, FileBuilder,
-    FillTime, FixedAscii, H5Element, MaxExtent, RepackOptions, StringPadding, StringType,
+    CharacterSet, DatasetBuilder, DatasetCreateProperties, Datatype, File, FileBuilder, FillTime,
+    FixedAscii, H5Element, MaxExtent, RepackOptions, StringPadding, StringType,
 };
 use libhdf5::Datatype as NativeDatatype;
 use libhdf5::Extent as NativeExtent;
@@ -350,12 +350,9 @@ fn repack_rejects_source_fills_with_file_references(#[case] create: fn(&libhdf5:
     );
     native.close().unwrap();
     let error = hdf5_pure::repack(&source, &destination, &RepackOptions::default()).unwrap_err();
-    let Error::RepackUnsupported(reason) = error else {
-        panic!("expected an unsupported source fill, got {error:?}");
-    };
-    assert_eq!(
-        reason,
-        "dataset \"values\": a fill value on a variable-length or object-reference dataset cannot be repacked faithfully"
+    test_util_hdf5::assertion::repack_unsupported(
+        error,
+        "dataset \"values\": a fill value on a variable-length or object-reference dataset cannot be repacked faithfully",
     );
     assert!(!destination.exists());
 }

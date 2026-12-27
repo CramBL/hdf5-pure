@@ -1280,14 +1280,9 @@ fn shared_attributes_reject_edits_without_changing_file_bytes(#[case] dense: boo
             "{error:?}"
         );
     } else {
-        assert!(
-            matches!(
-                error,
-                Error::EditUnsupported(
-                    "a target object has a shared attribute message (not editable in place yet)"
-                )
-            ),
-            "{error:?}"
+        test_util_hdf5::assertion::edit_unsupported(
+            &error,
+            "a target object has a shared attribute message (not editable in place yet)",
         );
     }
     assert!(!file.has_staged_edits());

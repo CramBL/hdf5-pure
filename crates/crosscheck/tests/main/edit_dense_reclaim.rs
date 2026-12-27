@@ -6,9 +6,7 @@ use std::path::Path;
 use hdf5_pure::AddressRange;
 use hdf5_pure::AttrValue;
 use hdf5_pure::DecodedRelativeAddress;
-use hdf5_pure::Error;
 use hdf5_pure::File;
-use hdf5_pure::FormatError;
 use hdf5_pure::MessageType;
 use hdf5_pure::RelativeAddress;
 use hdf5_pure_core::LengthWidth;
@@ -109,10 +107,7 @@ fn c_library_accepts_persisted_reclaimed_dense_attribute_indexes() {
 
         let pure = File::open(&path).unwrap();
         let err = pure.dataset("d").unwrap_err();
-        let Error::Format(FormatError::PathNotFound(missing)) = &err else {
-            panic!("expected PathNotFound for d, got {err:?}");
-        };
-        assert_eq!(missing, "d");
+        test_util_hdf5::assertion::path_not_found(err, "d");
         assert_eq!(pure.group("g").unwrap().attrs().unwrap().len(), 12);
         let free_after: u64 = pure
             .persisted_free_sections()
@@ -396,10 +391,7 @@ fn c_library_accepts_reclaimed_dense_group_indexes() {
 
         let pure = File::open(&path).unwrap();
         let err = pure.group("g").unwrap_err();
-        let Error::Format(FormatError::PathNotFound(missing)) = &err else {
-            panic!("expected PathNotFound for g, got {err:?}");
-        };
-        assert_eq!(missing, "g");
+        test_util_hdf5::assertion::path_not_found(err, "g");
         assert_eq!(
             pure.dataset("shared_survivor")
                 .unwrap()

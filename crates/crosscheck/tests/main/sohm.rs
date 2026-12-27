@@ -679,10 +679,7 @@ fn writable_shared_and_committed_messages_retain_the_opened_frame(
     let opened = session::open_rw(&path);
     if let Some(expected) = rejected {
         let error = opened.unwrap_err();
-        let Error::EditUnsupported(reason) = error else {
-            panic!("expected EditUnsupported, got {error:?}");
-        };
-        assert_eq!(reason, expected);
+        test_util_hdf5::assertion::edit_unsupported(&error, expected);
         return;
     }
     let file = opened.unwrap();
