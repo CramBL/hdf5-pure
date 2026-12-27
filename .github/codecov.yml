@@ -21,6 +21,7 @@ ignore:
   - "crates/no-std-test/**"
   - "crates/test-util/**"
   - "crates/test-util-hdf5/**"
+  - "crates/test-util-io/**"
   - "crates/test-util-macros/**"
   - "crates/wasm-test/**"
   - "examples/**"
