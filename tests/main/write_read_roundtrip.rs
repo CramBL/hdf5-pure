@@ -17,18 +17,16 @@ use hdf5_pure::{
     NumericKind, ReferenceKind,
 };
 use test_util_hdf5::dataset::InvalidGeometryCase;
-use test_util_hdf5::{dataset, fixtures};
+use test_util_hdf5::{dataset, file_builder, fixtures};
 
 #[test]
 fn roundtrip_f64_dataset() {
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("data")
-        .with_data::<f64>(&[1.0, 2.0, 3.0, 4.0])
-        .with_shape(&[4]);
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("data")
+            .with_data::<f64>(&[1.0, 2.0, 3.0, 4.0])
+            .with_shape(&[4]);
+    });
     let ds = file.dataset("data").unwrap();
     assert_eq!(ds.shape().unwrap(), vec![4]);
     assert_eq!(
@@ -40,13 +38,11 @@ fn roundtrip_f64_dataset() {
 
 #[test]
 fn roundtrip_i32_dataset() {
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("values")
-        .with_data::<i32>(&[10, 20, 30]);
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("values")
+            .with_data::<i32>(&[10, 20, 30]);
+    });
     let ds = file.dataset("values").unwrap();
     assert_eq!(
         ds.datatype().unwrap().numeric_kind(),
@@ -57,28 +53,24 @@ fn roundtrip_i32_dataset() {
 
 #[test]
 fn roundtrip_u8_dataset() {
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("bytes")
-        .with_data::<u8>(&[0xFF, 0x00, 0xAB]);
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("bytes")
+            .with_data::<u8>(&[0xFF, 0x00, 0xAB]);
+    });
     let ds = file.dataset("bytes").unwrap();
     assert_eq!(ds.datatype().unwrap().numeric_kind(), Some(NumericKind::U8));
 }
 
 #[test]
 fn roundtrip_with_attributes() {
-    let mut builder = FileBuilder::new();
-    builder.set_attr("version", AttrValue::I64(2));
-    builder
-        .create_dataset("data")
-        .with_data::<f64>(&[42.0])
-        .set_attr("unit", AttrValue::String("m/s".into()));
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder.set_attr("version", AttrValue::I64(2));
+        builder
+            .create_dataset("data")
+            .with_data::<f64>(&[42.0])
+            .set_attr("unit", AttrValue::String("m/s".into()));
+    });
 
     let root_attrs = file.root().attrs().unwrap();
     assert_eq!(root_attrs.get("version"), Some(&AttrValue::I64(2)));
@@ -90,17 +82,14 @@ fn roundtrip_with_attributes() {
 
 #[test]
 fn roundtrip_group_with_dataset() {
-    let mut builder = FileBuilder::new();
-    let mut grp = builder.create_group("sensors");
-    grp.create_dataset("temperature")
-        .with_data::<f64>(&[20.5, 21.0, 22.3]);
-    grp.set_attr("location", AttrValue::String("lab".into()));
-    let finished = grp.finish();
-    builder.add_group(finished);
-
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        let mut grp = builder.create_group("sensors");
+        grp.create_dataset("temperature")
+            .with_data::<f64>(&[20.5, 21.0, 22.3]);
+        grp.set_attr("location", AttrValue::String("lab".into()));
+        let finished = grp.finish();
+        builder.add_group(finished);
+    });
     let grp = file.group("sensors").unwrap();
     let datasets = grp.datasets().unwrap();
     assert_eq!(datasets, vec!["temperature"]);
@@ -117,17 +106,15 @@ fn roundtrip_group_with_dataset() {
 
 #[test]
 fn roundtrip_multiple_datasets() {
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("x")
-        .with_data::<f64>(&[1.0, 2.0, 3.0]);
-    builder
-        .create_dataset("y")
-        .with_data::<f64>(&[4.0, 5.0, 6.0]);
-    builder.create_dataset("z").with_data::<i32>(&[7, 8, 9]);
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("x")
+            .with_data::<f64>(&[1.0, 2.0, 3.0]);
+        builder
+            .create_dataset("y")
+            .with_data::<f64>(&[4.0, 5.0, 6.0]);
+        builder.create_dataset("z").with_data::<i32>(&[7, 8, 9]);
+    });
     assert_eq!(
         file.dataset("x").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0]
@@ -160,13 +147,11 @@ fn roundtrip_write_to_file() {
 
 #[test]
 fn roundtrip_i8_dataset() {
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("data")
-        .with_data::<i8>(&[-128, -1, 0, 1, 127]);
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("data")
+            .with_data::<i8>(&[-128, -1, 0, 1, 127]);
+    });
     let ds = file.dataset("data").unwrap();
     assert_eq!(ds.datatype().unwrap().numeric_kind(), Some(NumericKind::I8));
     assert_eq!(ds.read::<i8>().unwrap(), vec![-128, -1, 0, 1, 127]);
@@ -174,13 +159,11 @@ fn roundtrip_i8_dataset() {
 
 #[test]
 fn roundtrip_i16_dataset() {
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("data")
-        .with_data::<i16>(&[-32768, -1, 0, 1, 32767]);
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("data")
+            .with_data::<i16>(&[-32768, -1, 0, 1, 32767]);
+    });
     let ds = file.dataset("data").unwrap();
     assert_eq!(
         ds.datatype().unwrap().numeric_kind(),
@@ -191,13 +174,11 @@ fn roundtrip_i16_dataset() {
 
 #[test]
 fn roundtrip_u16_dataset() {
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("data")
-        .with_data::<u16>(&[0, 1, 1000, 65535]);
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("data")
+            .with_data::<u16>(&[0, 1, 1000, 65535]);
+    });
     let ds = file.dataset("data").unwrap();
     assert_eq!(
         ds.datatype().unwrap().numeric_kind(),
@@ -208,13 +189,11 @@ fn roundtrip_u16_dataset() {
 
 #[test]
 fn roundtrip_u32_dataset() {
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("data")
-        .with_data::<u32>(&[0, 1, 1_000_000, u32::MAX]);
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("data")
+            .with_data::<u32>(&[0, 1, 1_000_000, u32::MAX]);
+    });
     let ds = file.dataset("data").unwrap();
     assert_eq!(
         ds.datatype().unwrap().numeric_kind(),
@@ -225,13 +204,11 @@ fn roundtrip_u32_dataset() {
 
 #[test]
 fn roundtrip_u64_dataset() {
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("data")
-        .with_data::<u64>(&[0, 1, u64::MAX]);
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("data")
+            .with_data::<u64>(&[0, 1, u64::MAX]);
+    });
     let ds = file.dataset("data").unwrap();
     assert_eq!(
         ds.datatype().unwrap().numeric_kind(),
@@ -249,11 +226,11 @@ fn compound_dataset_preserves_byte_names_in_dtype() {
         .build()
         .unwrap()
         .into();
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("values")
-        .with_compound_data(datatype.clone(), vec![1, 2, 3, 4], 1);
-    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("values")
+            .with_compound_data(datatype.clone(), vec![1, 2, 3, 4], 1);
+    });
     let dataset = file.dataset("values").unwrap();
     assert_eq!(dataset.datatype().unwrap(), datatype);
     #[expect(
@@ -315,13 +292,11 @@ fn roundtrip_compound_complex64() {
         raw.extend_from_slice(&i.to_le_bytes());
     }
 
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("complex")
-        .with_compound_data(complex_type, raw, 2);
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("complex")
+            .with_compound_data(complex_type, raw, 2);
+    });
     let ds = file.dataset("complex").unwrap();
     let datatype = ds.datatype().unwrap();
     let Datatype::Compound(compound) = datatype else {
@@ -337,14 +312,12 @@ fn roundtrip_compound_complex64() {
 fn roundtrip_compound_tuple_field_wise() {
     let values = [(-5i8, 10u64, 1.25f32), (7i8, u64::MAX, -3.5f32)];
 
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("tuples")
-        .with_compound_values(&values)
-        .unwrap();
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("tuples")
+            .with_compound_values(&values)
+            .unwrap();
+    });
     let ds = file.dataset("tuples").unwrap();
     assert_eq!(ds.read_compound::<(i8, u64, f32)>().unwrap(), values);
     assert_eq!(ds.read_raw().unwrap().len(), values.len() * 13);
@@ -383,13 +356,13 @@ fn padded_compound_decodes_without_using_tuple_layout() {
         record[16..20].copy_from_slice(&c.to_le_bytes());
     }
 
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("padded")
-        .with_compound_data(datatype, raw.clone(), values.len() as u64);
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder.create_dataset("padded").with_compound_data(
+            datatype,
+            raw.clone(),
+            values.len() as u64,
+        );
+    });
     let ds = file.dataset("padded").unwrap();
     assert_eq!(ds.read_raw().unwrap(), raw);
     assert_eq!(ds.read_compound::<(i8, u64, f32)>().unwrap(), values);
@@ -399,14 +372,12 @@ fn padded_compound_decodes_without_using_tuple_layout() {
 fn nested_compound_tuple_roundtrip() {
     let values = [((-2i8, 99u64), 3.25f32), ((7, 11), -0.5)];
 
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("nested")
-        .with_compound_values(&values)
-        .unwrap();
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("nested")
+            .with_compound_values(&values)
+            .unwrap();
+    });
     let ds = file.dataset("nested").unwrap();
     assert_eq!(ds.read_compound::<((i8, u64), f32)>().unwrap(), values);
 }
@@ -419,14 +390,12 @@ fn compound_dataset_with_fixed_ascii_field_roundtrips() {
         (FixedAscii::<8>::new("12345678").unwrap(), 0.0f64),
     ];
 
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("labels")
-        .with_compound_values(&values)
-        .unwrap();
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("labels")
+            .with_compound_values(&values)
+            .unwrap();
+    });
     let ds = file.dataset("labels").unwrap();
     assert_eq!(ds.read_compound::<(FixedAscii<8>, f64)>().unwrap(), values);
 }
@@ -453,14 +422,12 @@ fn compound_dataset_with_array_and_fixed_ascii_array_fields_roundtrips() {
         ),
     ];
 
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("arrays")
-        .with_compound_values(&values)
-        .unwrap();
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("arrays")
+            .with_compound_values(&values)
+            .unwrap();
+    });
     let ds = file.dataset("arrays").unwrap();
     assert_eq!(ds.read_compound::<Record>().unwrap(), values);
 }
@@ -623,13 +590,11 @@ fn nested_compound_type_mismatch_shows_hierarchical_path() {
         .into();
 
     let raw = vec![0u8; 24];
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("nested_mismatched")
-        .with_compound_data(outer, raw, 1);
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("nested_mismatched")
+            .with_compound_data(outer, raw, 1);
+    });
     let ds = file.dataset("nested_mismatched").unwrap();
 
     let err = ds.read_compound::<((i8, u64), f32)>().unwrap_err();
@@ -666,23 +631,19 @@ fn roundtrip_userblock_512() {
 
 #[test]
 fn roundtrip_nested_groups() {
-    let mut builder = FileBuilder::new();
+    let file = file_builder::build_and_open(|builder| {
+        let mut outer = builder.create_group("outer");
+        outer.create_dataset("outer_data").with_data::<f64>(&[1.0]);
 
-    let mut outer = builder.create_group("outer");
-    outer.create_dataset("outer_data").with_data::<f64>(&[1.0]);
+        let mut inner = outer.create_group("inner");
+        inner
+            .create_dataset("inner_data")
+            .with_data::<f64>(&[2.0, 3.0]);
+        inner.set_attr("depth", AttrValue::I64(2));
+        outer.add_group(inner.finish());
 
-    let mut inner = outer.create_group("inner");
-    inner
-        .create_dataset("inner_data")
-        .with_data::<f64>(&[2.0, 3.0]);
-    inner.set_attr("depth", AttrValue::I64(2));
-    outer.add_group(inner.finish());
-
-    builder.add_group(outer.finish());
-
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+        builder.add_group(outer.finish());
+    });
 
     // Read outer dataset
     let ds = file.dataset("outer/outer_data").unwrap();
@@ -707,13 +668,11 @@ fn roundtrip_nested_groups() {
 
 #[test]
 fn roundtrip_i32_u32_attributes() {
-    let mut builder = FileBuilder::new();
-    builder.set_attr("MATLAB_int_decode", AttrValue::I32(1));
-    builder.set_attr("MATLAB_empty", AttrValue::U32(1));
-    builder.create_dataset("x").with_data::<f64>(&[0.0]);
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder.set_attr("MATLAB_int_decode", AttrValue::I32(1));
+        builder.set_attr("MATLAB_empty", AttrValue::U32(1));
+        builder.create_dataset("x").with_data::<f64>(&[0.0]);
+    });
     let attrs = file.root().attrs().unwrap();
 
     // Each reads back at the width it was written at (#350), which is what
@@ -724,12 +683,10 @@ fn roundtrip_i32_u32_attributes() {
 
 #[test]
 fn roundtrip_ascii_string_attribute() {
-    let mut builder = FileBuilder::new();
-    builder.set_attr("MATLAB_class", AttrValue::AsciiString("double".into()));
-    builder.create_dataset("x").with_data::<f64>(&[0.0]);
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder.set_attr("MATLAB_class", AttrValue::AsciiString("double".into()));
+        builder.create_dataset("x").with_data::<f64>(&[0.0]);
+    });
     let attrs = file.root().attrs().unwrap();
     // The charset is what this test is about, so it asserts the variant: an
     // ASCII string reads back ASCII rather than as a UTF-8 `String`.
@@ -741,13 +698,11 @@ fn roundtrip_ascii_string_attribute() {
 
 #[test]
 fn roundtrip_complex32_convenience() {
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("z")
-        .with_complex32_data(&[(1.0f32, 2.0f32), (3.0, 4.0)]);
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("z")
+            .with_complex32_data(&[(1.0f32, 2.0f32), (3.0, 4.0)]);
+    });
     let ds = file.dataset("z").unwrap();
     let datatype = ds.datatype().unwrap();
     let Datatype::Compound(compound) = datatype else {
@@ -764,13 +719,11 @@ fn roundtrip_complex32_convenience() {
 
 #[test]
 fn roundtrip_complex64_convenience() {
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("z")
-        .with_complex64_data(&[(1.0, -1.0), (0.0, 3.14)]);
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("z")
+            .with_complex64_data(&[(1.0, -1.0), (0.0, 3.14)]);
+    });
     let ds = file.dataset("z").unwrap();
     let datatype = ds.datatype().unwrap();
     let Datatype::Compound(compound) = datatype else {
@@ -789,27 +742,24 @@ fn roundtrip_path_references() {
     // Simulate the MATLAB #refs# pattern:
     // Create a #refs# group with child datasets,
     // then create a reference dataset pointing to those children.
-    let mut builder = FileBuilder::new();
+    let file = file_builder::build_and_open(|builder| {
+        // Create #refs# group with two child datasets
+        let mut refs_grp = builder.create_group("#refs#");
+        refs_grp
+            .create_dataset("child_a")
+            .with_data::<f64>(&[1.0, 2.0]);
+        refs_grp
+            .create_dataset("child_b")
+            .with_data::<i32>(&[10, 20, 30]);
+        builder.add_group(refs_grp.finish());
 
-    // Create #refs# group with two child datasets
-    let mut refs_grp = builder.create_group("#refs#");
-    refs_grp
-        .create_dataset("child_a")
-        .with_data::<f64>(&[1.0, 2.0]);
-    refs_grp
-        .create_dataset("child_b")
-        .with_data::<i32>(&[10, 20, 30]);
-    builder.add_group(refs_grp.finish());
-
-    // Create a reference dataset pointing to those children by path
-    builder
-        .create_dataset("cell_refs")
-        .with_path_references(&["#refs#/child_a", "#refs#/child_b"]);
-
-    let bytes = builder.finish().unwrap();
+        // Create a reference dataset pointing to those children by path
+        builder
+            .create_dataset("cell_refs")
+            .with_path_references(&["#refs#/child_a", "#refs#/child_b"]);
+    });
 
     // Verify the file is valid
-    let file = File::from_bytes(bytes).unwrap();
 
     // The referenced datasets should be readable
     let a = file.dataset("#refs#/child_a").unwrap();
@@ -831,11 +781,9 @@ fn roundtrip_path_references() {
 
 #[test]
 fn roundtrip_path_references_2d_shape() {
-    let mut builder = FileBuilder::new();
-    fixtures::path_references_2d(&mut builder);
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        fixtures::path_references_2d(builder);
+    });
 
     let row = file.dataset("row_refs").unwrap();
     assert_eq!(row.shape().unwrap(), vec![1, 4]);
@@ -854,16 +802,15 @@ fn roundtrip_path_references_2d_shape() {
 
 #[test]
 fn roundtrip_varlen_ascii_array_attr() {
-    let mut builder = FileBuilder::new();
-    builder.set_attr(
-        "MATLAB_fields",
-        AttrValue::VarLenAsciiCharArray(vec!["x".into(), "y".into(), "z".into()]),
-    );
-    builder.create_dataset("x").with_data::<f64>(&[1.0]);
-    let bytes = builder.finish().unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder.set_attr(
+            "MATLAB_fields",
+            AttrValue::VarLenAsciiCharArray(vec!["x".into(), "y".into(), "z".into()]),
+        );
+        builder.create_dataset("x").with_data::<f64>(&[1.0]);
+    });
 
     // Verify we can read the file back
-    let file = File::from_bytes(bytes).unwrap();
     let ds = file.dataset("x").unwrap();
     assert_eq!(ds.read::<f64>().unwrap(), vec![1.0]);
 
@@ -884,15 +831,13 @@ fn valid_hdf5_signature() {
 
 #[test]
 fn roundtrip_empty_dataset_zero_dims() {
-    let mut builder = FileBuilder::new();
-    builder.set_attr("MATLAB_empty", AttrValue::U32(1));
-    builder
-        .create_dataset("empty")
-        .with_data::<f64>(&[])
-        .with_shape(&[0, 0]);
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder.set_attr("MATLAB_empty", AttrValue::U32(1));
+        builder
+            .create_dataset("empty")
+            .with_data::<f64>(&[])
+            .with_shape(&[0, 0]);
+    });
     let ds = file.dataset("empty").unwrap();
     assert_eq!(ds.shape().unwrap(), vec![0, 0]);
     assert_eq!(
@@ -909,15 +854,13 @@ fn roundtrip_matlab_empty_shape_marker() {
     let matlab_dims: &[usize] = &[3, 4];
     let shape_data: Vec<u64> = matlab_dims.iter().map(|&d| d as u64).collect();
 
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("data")
-        .with_data::<u64>(&shape_data)
-        .set_attr("MATLAB_class", AttrValue::AsciiString("double".into()))
-        .set_attr("MATLAB_empty", AttrValue::U32(1));
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("data")
+            .with_data::<u64>(&shape_data)
+            .set_attr("MATLAB_class", AttrValue::AsciiString("double".into()))
+            .set_attr("MATLAB_empty", AttrValue::U32(1));
+    });
     let ds = file.dataset("data").unwrap();
     assert_eq!(ds.shape().unwrap(), vec![2]); // 2-element 1D array
     assert_eq!(
@@ -929,12 +872,11 @@ fn roundtrip_matlab_empty_shape_marker() {
 
 #[test]
 fn roundtrip_matlab_refs_subsystem_pattern() {
-    let mut builder = FileBuilder::new();
-    fixtures::matlab_refs_subsystem(&mut builder);
-    let bytes = builder.finish().unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        fixtures::matlab_refs_subsystem(builder);
+    });
 
     // --- Verify the file structure ---
-    let file = File::from_bytes(bytes).unwrap();
 
     // Root children
     let root = file.root();
@@ -976,10 +918,9 @@ fn roundtrip_matlab_refs_subsystem_pattern() {
 
 #[test]
 fn roundtrip_varlen_ascii_on_nested_group() {
-    let mut builder = FileBuilder::new();
-    fixtures::nested_matlab_struct(&mut builder);
-    let bytes = builder.finish().unwrap();
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        fixtures::nested_matlab_struct(builder);
+    });
 
     // Verify group children
     let g = file.group("my_struct").unwrap();
@@ -999,10 +940,9 @@ fn roundtrip_varlen_ascii_on_nested_group() {
 
 #[test]
 fn roundtrip_group_only_no_datasets() {
-    let mut builder = FileBuilder::new();
-    fixtures::group_only_matlab_struct(&mut builder);
-    let bytes = builder.finish().unwrap();
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        fixtures::group_only_matlab_struct(builder);
+    });
 
     let outer_grp = file.group("outer").unwrap();
     let groups = outer_grp.groups().unwrap();
@@ -1027,15 +967,13 @@ fn roundtrip_paged_fixed_array_many_chunks() {
     let n = 2500usize;
     let data: Vec<f64> = (0..n).map(|i| i as f64 * 0.5).collect();
 
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("data")
-        .with_data::<f64>(&data)
-        .with_shape(&[n as u64])
-        .with_chunks(&[1]);
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("data")
+            .with_data::<f64>(&data)
+            .with_shape(&[n as u64])
+            .with_chunks(&[1]);
+    });
     let ds = file.dataset("data").unwrap();
     assert_eq!(ds.shape().unwrap(), vec![n as u64]);
     assert_eq!(ds.read::<f64>().unwrap(), data);
@@ -1048,16 +986,14 @@ fn roundtrip_paged_fixed_array_deflate() {
     let n = 1500usize;
     let data: Vec<f64> = (0..n).map(|i| (i % 7) as f64).collect();
 
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("data")
-        .with_data::<f64>(&data)
-        .with_shape(&[n as u64])
-        .with_chunks(&[1])
-        .with_deflate(DeflateLevel::Four);
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("data")
+            .with_data::<f64>(&data)
+            .with_shape(&[n as u64])
+            .with_chunks(&[1])
+            .with_deflate(DeflateLevel::Four);
+    });
     let ds = file.dataset("data").unwrap();
     assert_eq!(ds.read::<f64>().unwrap(), data);
 }
@@ -1072,16 +1008,14 @@ fn roundtrip_scale_offset_integer_lossless() {
     let n = 250usize;
     let data: Vec<i32> = (0..n).map(|i| 1000 + (i as i32 % 37)).collect();
 
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("data")
-        .with_data::<i32>(&data)
-        .with_shape(&[n as u64])
-        .with_chunks(&[40]) // 250 / 40 -> 7 chunks, last partial
-        .with_scale_offset(hdf5_pure::ScaleOffset::Integer(0));
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("data")
+            .with_data::<i32>(&data)
+            .with_shape(&[n as u64])
+            .with_chunks(&[40]) // 250 / 40 -> 7 chunks, last partial
+            .with_scale_offset(hdf5_pure::ScaleOffset::Integer(0));
+    });
     let ds = file.dataset("data").unwrap();
     assert_eq!(ds.read::<i32>().unwrap(), data);
 }
@@ -1092,16 +1026,14 @@ fn roundtrip_scale_offset_integer_negative_and_constant() {
     let mut data: Vec<i32> = (0..50).map(|i| -100 + i).collect();
     data.extend(core::iter::repeat_n(7, 50)); // constant chunk
 
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("data")
-        .with_data::<i32>(&data)
-        .with_shape(&[data.len() as u64])
-        .with_chunks(&[50])
-        .with_scale_offset(hdf5_pure::ScaleOffset::Integer(0));
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("data")
+            .with_data::<i32>(&data)
+            .with_shape(&[data.len() as u64])
+            .with_chunks(&[50])
+            .with_scale_offset(hdf5_pure::ScaleOffset::Integer(0));
+    });
     let ds = file.dataset("data").unwrap();
     assert_eq!(ds.read::<i32>().unwrap(), data);
 }
@@ -1110,16 +1042,14 @@ fn roundtrip_scale_offset_integer_negative_and_constant() {
 fn roundtrip_scale_offset_u16_lossless() {
     let data: Vec<u16> = (0..100).map(|i| 40000 + (i as u16 % 13)).collect();
 
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("data")
-        .with_data::<u16>(&data)
-        .with_shape(&[data.len() as u64])
-        .with_chunks(&[25])
-        .with_scale_offset(hdf5_pure::ScaleOffset::Integer(0));
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("data")
+            .with_data::<u16>(&data)
+            .with_shape(&[data.len() as u64])
+            .with_chunks(&[25])
+            .with_scale_offset(hdf5_pure::ScaleOffset::Integer(0));
+    });
     let ds = file.dataset("data").unwrap();
     assert_eq!(ds.read::<u16>().unwrap(), data);
 }
@@ -1129,16 +1059,14 @@ fn roundtrip_scale_offset_float_dscale_lossy() {
     let decimals = 3i32;
     let data: Vec<f64> = (0..200).map(|i| 1.0 + f64::from(i) * 0.001).collect();
 
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("data")
-        .with_data::<f64>(&data)
-        .with_shape(&[data.len() as u64])
-        .with_chunks(&[64])
-        .with_scale_offset(hdf5_pure::ScaleOffset::FloatDScale(decimals));
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("data")
+            .with_data::<f64>(&data)
+            .with_shape(&[data.len() as u64])
+            .with_chunks(&[64])
+            .with_scale_offset(hdf5_pure::ScaleOffset::FloatDScale(decimals));
+    });
     let ds = file.dataset("data").unwrap();
     let got = ds.read::<f64>().unwrap();
     let tol = 0.5 * 10f64.powi(-decimals);
@@ -1154,17 +1082,15 @@ fn roundtrip_scale_offset_integer_then_deflate() {
     // on write and reverses on read.
     let data: Vec<i32> = (0..300).map(|i| 5000 + (i % 19)).collect();
 
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("data")
-        .with_data::<i32>(&data)
-        .with_shape(&[data.len() as u64])
-        .with_chunks(&[64])
-        .with_scale_offset(hdf5_pure::ScaleOffset::Integer(0))
-        .with_deflate(DeflateLevel::Five);
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("data")
+            .with_data::<i32>(&data)
+            .with_shape(&[data.len() as u64])
+            .with_chunks(&[64])
+            .with_scale_offset(hdf5_pure::ScaleOffset::Integer(0))
+            .with_deflate(DeflateLevel::Five);
+    });
     let ds = file.dataset("data").unwrap();
     assert_eq!(ds.read::<i32>().unwrap(), data);
 }
@@ -1186,17 +1112,15 @@ fn roundtrip_scale_offset_incompressible_then_deflate() {
         })
         .collect();
 
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("data")
-        .with_data::<i32>(&data)
-        .with_shape(&[n as u64])
-        .with_chunks(&[64])
-        .with_scale_offset(hdf5_pure::ScaleOffset::Integer(0))
-        .with_deflate(DeflateLevel::Five);
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("data")
+            .with_data::<i32>(&data)
+            .with_shape(&[n as u64])
+            .with_chunks(&[64])
+            .with_scale_offset(hdf5_pure::ScaleOffset::Integer(0))
+            .with_deflate(DeflateLevel::Five);
+    });
     let ds = file.dataset("data").unwrap();
     assert_eq!(ds.read::<i32>().unwrap(), data);
 }
@@ -1403,12 +1327,12 @@ fn a_rejected_zero_element_write_leaves_the_destination_alone() {
 #[test]
 fn matching_shape_and_data_is_accepted() {
     // Regression guard: a correct 2x3 shape must still write/read cleanly.
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("ok")
-        .with_data::<f64>(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
-        .with_shape(&[2, 3]);
-    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("ok")
+            .with_data::<f64>(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
+            .with_shape(&[2, 3]);
+    });
     let ds = file.dataset("ok").unwrap();
     assert_eq!(ds.shape().unwrap(), vec![2, 3]);
     assert_eq!(
