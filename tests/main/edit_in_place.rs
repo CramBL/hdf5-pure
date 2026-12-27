@@ -4076,10 +4076,10 @@ fn add_reference_dataset_targeting_write_overwrite_target_is_rejected_without_wr
 }
 
 /// The fixture the address-side reference tests below share (issue #317): a
-/// dataset inside a group a commit can delete, and a reference dataset naming
-/// it by path. Returns the address `refs` stores — which is what a caller hands
-/// to `with_reference_data` to stage the *same* reference as an address rather
-/// than as a path, the form `resolve_reference_target` never sees.
+/// dataset inside a group a commit can delete, and a reference dataset
+/// referring to it by path. Returns the fixture and the address `refs` stores,
+/// which is what a caller hands to `with_reference_data` to stage the *same*
+/// reference as an address, the form `resolve_reference_target` never sees.
 ///
 /// `inner` is deliberately large enough that the group's reclaimed span is wide
 /// and unmistakable; the assertions below do not depend on its contents.
@@ -5382,15 +5382,15 @@ fn write_rotation_starter(path: &Path) {
         })
         .unwrap();
     session.commit().unwrap();
+    session.close().unwrap();
 }
 
 #[test]
 fn a_dataset_is_replaced_at_its_own_path_in_one_commit() {
-    let path = temp::temp_path("hdf5_pure_edit_replace_dataset.h5");
-    write_rotation_starter(&path);
+    let fixture =
+        EditFixture::write_with("hdf5_pure_edit_replace_dataset.h5", write_rotation_starter);
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session.root().delete("slot").unwrap();
         session
             .root()
@@ -5398,10 +5398,9 @@ fn a_dataset_is_replaced_at_its_own_path_in_one_commit() {
                 b.with_data::<i32>(&[9, 8, 7, 6]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     // The new object, not the old one, and not both: the datatype changed from
     // f64 to i32 and the length from 3 to 4, so a surviving original reads as
     // the wrong shape rather than as plausible data.
@@ -5431,11 +5430,10 @@ fn a_dataset_is_replaced_at_its_own_path_in_one_commit() {
 
 #[test]
 fn replacing_a_group_replaces_its_whole_subtree() {
-    let path = temp::temp_path("hdf5_pure_edit_replace_group.h5");
-    write_rotation_starter(&path);
+    let fixture =
+        EditFixture::write_with("hdf5_pure_edit_replace_group.h5", write_rotation_starter);
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session.root().delete("g").unwrap();
         session
             .root()
@@ -5446,10 +5444,9 @@ fn replacing_a_group_replaces_its_whole_subtree() {
                 });
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     // The replacement is a new, empty group configured in the same commit: the
     // original's child is gone rather than inherited.
     test_util_hdf5::assertion::path_not_found(file.dataset("g/inner").unwrap_err(), "g/inner");
@@ -5474,11 +5471,10 @@ fn replacing_a_group_replaces_its_whole_subtree() {
 
 #[test]
 fn a_dataset_is_replaced_below_the_root_too() {
-    let path = temp::temp_path("hdf5_pure_edit_replace_nested.h5");
-    write_rotation_starter(&path);
+    let fixture =
+        EditFixture::write_with("hdf5_pure_edit_replace_nested.h5", write_rotation_starter);
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session.root().delete("g/inner").unwrap();
         session
             .root()
@@ -5486,10 +5482,9 @@ fn a_dataset_is_replaced_below_the_root_too() {
                 b.with_data::<i32>(&[5, 5, 5]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     assert_eq!(
         file.dataset("g/inner").unwrap().read::<i32>().unwrap(),
         vec![5, 5, 5]
@@ -5537,10 +5532,11 @@ fn rotating_one_path_in_a_session_stops_growing_the_file() {
 fn an_addition_below_a_path_needs_that_path_replaced_too() {
     // Replacing `g` makes an addition below it unambiguous: `g/added` is placed
     // in the group this commit builds, not in the one it removes.
-    let path = temp::temp_path("hdf5_pure_edit_replace_descendant_ok.h5");
-    write_rotation_starter(&path);
-    {
-        let session = session::open_rw(&path).unwrap();
+    let fixture = EditFixture::write_with(
+        "hdf5_pure_edit_replace_descendant_ok.h5",
+        write_rotation_starter,
+    );
+    fixture.edit(|session| {
         session.root().delete("g").unwrap();
         session.root().create_group("g").unwrap();
         session
@@ -5549,9 +5545,8 @@ fn an_addition_below_a_path_needs_that_path_replaced_too() {
                 b.with_data::<i32>(&[1, 2]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
-    let file = File::open(&path).unwrap();
+    });
+    let file = fixture.reopen();
     assert_eq!(
         file.dataset("g/added").unwrap().read::<i32>().unwrap(),
         vec![1, 2]
@@ -5561,10 +5556,12 @@ fn an_addition_below_a_path_needs_that_path_replaced_too() {
 
     // Without that replacement it is the ambiguity the refusal exists for: the
     // addition names a group whose own link this commit removes.
-    let path = temp::temp_path("hdf5_pure_edit_replace_descendant.h5");
-    write_rotation_starter(&path);
-    let before = std::fs::read(&path).unwrap();
-    let session = session::open_rw(&path).unwrap();
+    let fixture = EditFixture::write_with(
+        "hdf5_pure_edit_replace_descendant.h5",
+        write_rotation_starter,
+    );
+    let before = fixture.bytes();
+    let session = fixture.open_rw();
     session.root().delete("g").unwrap();
     session
         .root()
@@ -5578,18 +5575,19 @@ fn an_addition_below_a_path_needs_that_path_replaced_too() {
         "a deletion overlaps an addition in the same commit\nHINT: replace the path instead, or use separate commits",
     );
     // The refusal is a preflight, so not a byte of the file changed.
-    drop(session);
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close().unwrap();
+    assert_eq!(fixture.bytes(), before);
 }
 
 #[test]
 fn a_group_and_a_dataset_replace_each_other() {
-    let path = temp::temp_path("hdf5_pure_edit_replace_kind_swap.h5");
-    write_rotation_starter(&path);
+    let fixture = EditFixture::write_with(
+        "hdf5_pure_edit_replace_kind_swap.h5",
+        write_rotation_starter,
+    );
 
     // A dataset over a group: the whole subtree goes with the link.
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session.root().delete("g").unwrap();
         session
             .root()
@@ -5597,10 +5595,9 @@ fn a_group_and_a_dataset_replace_each_other() {
                 b.with_data::<i32>(&[4, 5, 6]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
     {
-        let file = File::open(&path).unwrap();
+        let file = fixture.reopen();
         assert_eq!(
             file.dataset("g").unwrap().read::<i32>().unwrap(),
             vec![4, 5, 6]
@@ -5625,8 +5622,7 @@ fn a_group_and_a_dataset_replace_each_other() {
     }
 
     // And a group back over that dataset.
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session.root().delete("g").unwrap();
         session
             .root()
@@ -5636,9 +5632,8 @@ fn a_group_and_a_dataset_replace_each_other() {
                 });
             })
             .unwrap();
-        session.commit().unwrap();
-    }
-    let file = File::open(&path).unwrap();
+    });
+    let file = fixture.reopen();
     // The mirror of the refusal above, and the same shape: a kind, not an
     // absence.
     assert!(
@@ -5654,14 +5649,14 @@ fn a_group_and_a_dataset_replace_each_other() {
 
 #[test]
 fn a_staged_edit_to_a_replaced_object_is_refused() {
-    let path = temp::temp_path("hdf5_pure_edit_replace_edited.h5");
-    write_rotation_starter(&path);
+    let fixture =
+        EditFixture::write_with("hdf5_pure_edit_replace_edited.h5", write_rotation_starter);
 
     // `g` is replaced by a *dataset*, so the group-attribute edit at the same
     // path can only mean the group being removed. A replacement makes every
     // path under it name the new object, and there is no new group here to
     // carry the attribute.
-    let session = session::open_rw(&path).unwrap();
+    let session = fixture.open_rw();
     // Taken before the replacement is staged: once it is, `g` names the staged
     // dataset, so this is the only way to hold the group being removed.
     let doomed = session.group("g").unwrap();
@@ -5686,8 +5681,8 @@ fn a_staged_edit_to_a_replaced_object_is_refused() {
     // dropped; on Windows that lock is mandatory, so the reopen below needs
     // both gone.
     drop(doomed);
-    drop(session);
-    let file = File::open(&path).unwrap();
+    session.close().unwrap();
+    let file = fixture.reopen();
     assert_eq!(
         file.dataset("g/inner").unwrap().read::<i32>().unwrap(),
         vec![7, 8]
@@ -5697,10 +5692,12 @@ fn a_staged_edit_to_a_replaced_object_is_refused() {
     // The same rule one level down: `g` is replaced by a group this time, but
     // `g/sub` names the *original's* subgroup, which the replacement does not
     // create. Refused for the same reason and by the same guard.
-    let path = temp::temp_path("hdf5_pure_edit_replace_edited_child.h5");
-    write_rotation_starter(&path);
-    let before = std::fs::read(&path).unwrap();
-    let session = session::open_rw(&path).unwrap();
+    let fixture = EditFixture::write_with(
+        "hdf5_pure_edit_replace_edited_child.h5",
+        write_rotation_starter,
+    );
+    let before = fixture.bytes();
+    let session = fixture.open_rw();
     session.root().delete("g").unwrap();
     session.root().create_group("g").unwrap();
     session
@@ -5713,25 +5710,23 @@ fn a_staged_edit_to_a_replaced_object_is_refused() {
         &err,
         "a staged edit names a group at or under a replaced path that this commit does not itself create\nHINT: create it in the same commit, or use separate commits",
     );
-    drop(session);
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close().unwrap();
+    assert_eq!(fixture.bytes(), before);
 }
 
 #[test]
 fn a_copy_replaces_an_object_at_its_own_path() {
-    let path = temp::temp_path("hdf5_pure_edit_replace_by_copy.h5");
-    write_rotation_starter(&path);
+    let fixture =
+        EditFixture::write_with("hdf5_pure_edit_replace_by_copy.h5", write_rotation_starter);
 
     // A copy is linked into its parent by the same apply-loop step as a created
     // dataset, and after the same removal, so it replaces a path too.
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session.root().delete("slot").unwrap();
         session.copy("g/inner", "slot").unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     assert_eq!(
         file.dataset("slot").unwrap().read::<i32>().unwrap(),
         vec![7, 8]
@@ -5748,16 +5743,18 @@ fn a_copy_replaces_an_object_at_its_own_path() {
 
 #[test]
 fn a_copy_reading_from_a_replaced_path_is_refused() {
-    let path = temp::temp_path("hdf5_pure_edit_replace_copy_source.h5");
-    write_rotation_starter(&path);
-    let before = std::fs::read(&path).unwrap();
+    let fixture = EditFixture::write_with(
+        "hdf5_pure_edit_replace_copy_source.h5",
+        write_rotation_starter,
+    );
+    let before = fixture.bytes();
 
     // A copy takes its bytes from the pre-commit file. Reading from a path this
     // same commit replaces would put the *original* at `backup` while the
     // replacement lands at `slot`, so one commit would produce two different
     // objects from one path with nothing to say so.
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         session.root().delete("slot").unwrap();
         session
             .root()
@@ -5771,13 +5768,13 @@ fn a_copy_reading_from_a_replaced_path_is_refused() {
             &err,
             "a copy in this commit reads from a path the same commit replaces\nHINT: use separate commits",
         );
-        drop(session);
-        assert_eq!(std::fs::read(&path).unwrap(), before);
+        session.close().unwrap();
+        assert_eq!(fixture.bytes(), before);
     }
 
     // Reading from inside a replaced *group* is the same conflict one level down.
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         session.root().delete("g").unwrap();
         session
             .root()
@@ -5793,19 +5790,17 @@ fn a_copy_reading_from_a_replaced_path_is_refused() {
             &err,
             "a copy in this commit reads from a path the same commit replaces\nHINT: use separate commits",
         );
-        drop(session);
-        assert_eq!(std::fs::read(&path).unwrap(), before);
+        session.close().unwrap();
+        assert_eq!(fixture.bytes(), before);
     }
 
     // A source that is deleted but *not* replaced is unambiguous — that is a
     // move — and stays allowed.
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session.copy("slot", "moved").unwrap();
         session.root().delete("slot").unwrap();
-        session.commit().unwrap();
-    }
-    let file = File::open(&path).unwrap();
+    });
+    let file = fixture.reopen();
     assert_eq!(
         file.dataset("moved").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0]
@@ -5822,17 +5817,14 @@ fn a_copy_reading_from_a_replaced_path_is_refused() {
 /// file keeps the bytes it started with.
 #[test]
 fn a_rejected_commit_discards_its_other_staged_edits() {
-    let path = temp::temp_path("hdf5_pure_refused_keeps_staged.h5");
-    {
-        let mut b = FileBuilder::new();
+    let fixture = EditFixture::from_builder("hdf5_pure_refused_keeps_staged.h5", |b| {
         let mut g = b.create_group("g");
         g.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
         b.add_group(g.finish());
-        b.write(&path).unwrap();
-    }
-    let before = std::fs::read(&path).unwrap();
+    });
+    let before = fixture.bytes();
 
-    let session = session::open_rw(&path).unwrap();
+    let session = fixture.open_rw();
     session
         .root()
         .create_dataset("added_a", |b| {
@@ -5861,9 +5853,9 @@ fn a_rejected_commit_discards_its_other_staged_edits() {
     assert!(!session.has_staged_edits());
     session.commit().unwrap();
 
-    drop(session);
+    session.close().unwrap();
     assert_eq!(
-        std::fs::read(&path).unwrap(),
+        fixture.bytes(),
         before,
         "a refused commit wrote to the file"
     );
@@ -5877,15 +5869,12 @@ fn a_rejected_commit_discards_its_other_staged_edits() {
 /// beside the overwrite never reaches the file.
 #[test]
 fn a_commit_after_a_rejection_leaves_the_file_unchanged() {
-    let path = temp::temp_path("hdf5_pure_refused_no_partial_apply.h5");
-    {
-        let mut b = FileBuilder::new();
+    let fixture = EditFixture::from_builder("hdf5_pure_refused_no_partial_apply.h5", |b| {
         b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
-        b.write(&path).unwrap();
-    }
-    let before = std::fs::read(&path).unwrap();
+    });
+    let before = fixture.bytes();
 
-    let session = session::open_rw(&path).unwrap();
+    let session = fixture.open_rw();
     session
         .root()
         .create_dataset("added_a", |b| {
@@ -5907,13 +5896,13 @@ fn a_commit_after_a_rejection_leaves_the_file_unchanged() {
     );
     session.commit().unwrap();
 
-    drop(session);
+    session.close().unwrap();
     assert_eq!(
-        std::fs::read(&path).unwrap(),
+        fixture.bytes(),
         before,
         "a refused commit wrote to the file"
     );
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     test_util_hdf5::assertion::path_not_found(file.dataset("added_a").unwrap_err(), "added_a");
 }
 
@@ -5977,40 +5966,39 @@ fn a_rejected_commit_discards_every_kind_of_staged_edit(
     #[case] stage: fn(&File, &File),
     #[case] reason: &str,
 ) {
-    let donor_path = temp::temp_path("hdf5_pure_restore_kinds_donor.h5");
-    {
-        let mut b = FileBuilder::new();
+    let donor_fixture = EditFixture::from_builder("hdf5_pure_restore_kinds_donor.h5", |b| {
         b.create_dataset("donor").with_data::<i32>(&[7]);
-        b.write(&donor_path).unwrap();
-    }
+    });
 
-    let path = temp::temp_path(&format!("hdf5_pure_restore_{}.h5", what.replace(' ', "_")));
-    {
-        let mut b = FileBuilder::new();
-        b.create_dataset("original").with_data::<i32>(&[0]);
-        let mut g = b.create_group("g");
-        g.create_dataset("inner")
-            .with_data::<i32>(&[1, 2, 3, 4])
-            .with_chunks(&[2])
-            .with_maxshape(&[MaxExtent::unlimited()]);
-        b.add_group(g.finish());
-        b.write(&path).unwrap();
-    }
-    let before = std::fs::read(&path).unwrap();
+    let fixture = EditFixture::from_builder(
+        &format!("hdf5_pure_restore_{}.h5", what.replace(' ', "_")),
+        |b| {
+            b.create_dataset("original").with_data::<i32>(&[0]);
+            let mut g = b.create_group("g");
+            g.create_dataset("inner")
+                .with_data::<i32>(&[1, 2, 3, 4])
+                .with_chunks(&[2])
+                .with_maxshape(&[MaxExtent::unlimited()]);
+            b.add_group(g.finish());
+        },
+    );
+    let before = fixture.bytes();
 
     {
-        let donor = File::open(&donor_path).unwrap();
-        let session = session::open_rw(&path).unwrap();
+        let donor = donor_fixture.reopen();
+        let session = fixture.open_rw();
         session.root().delete("g").unwrap();
         stage(&session, &donor);
 
         test_util_hdf5::assertion::edit_unsupported(&session.commit().unwrap_err(), reason);
         assert!(!session.has_staged_edits());
         session.commit().unwrap();
+        session.close().unwrap();
+        donor.close().unwrap();
     }
 
     assert_eq!(
-        std::fs::read(&path).unwrap(),
+        fixture.bytes(),
         before,
         "[{what}] a rejected commit wrote to the file"
     );
@@ -6024,12 +6012,10 @@ fn a_rejected_commit_discards_every_kind_of_staged_edit(
 /// (issue #316), leaving the session as the call found it.
 #[test]
 fn a_refused_staging_call_stages_none_of_its_batch() {
-    let path = temp::temp_path("hdf5_pure_refused_staging_batch.h5");
-    write_starter(&path);
-    let before = std::fs::read(&path).unwrap();
+    let fixture = EditFixture::write_with("hdf5_pure_refused_staging_batch.h5", write_starter);
+    let before = fixture.bytes();
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         // One edit staged beforehand: the rewind must not reach past the call
         // that failed.
         session
@@ -6063,12 +6049,10 @@ fn a_refused_staging_call_stages_none_of_its_batch() {
                 element_size: NonZeroU32::new(8).unwrap().into(),
             }
         );
-
-        session.commit().unwrap();
-    }
+    });
 
     // Only the edit staged before the refused call reached the file.
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     assert_eq!(
         file.dataset("kept").unwrap().read::<i32>().unwrap(),
         vec![1]
@@ -6076,7 +6060,7 @@ fn a_refused_staging_call_stages_none_of_its_batch() {
     test_util_hdf5::assertion::path_not_found(file.group("batch").unwrap_err(), "batch");
     test_util_hdf5::assertion::path_not_found(file.dataset("batch/good").unwrap_err(), "batch");
     drop(file);
-    assert_ne!(std::fs::read(&path).unwrap(), before);
+    assert_ne!(fixture.bytes(), before);
 }
 
 /// A group's added datasets are placed in staging order, which is the order
@@ -6090,11 +6074,9 @@ fn a_refused_staging_call_stages_none_of_its_batch() {
 /// "still writing" having already written part of itself.
 #[test]
 fn a_reference_datasets_placement_order_is_the_order_the_preflight_proved() {
-    let path = temp::temp_path("hdf5_pure_edit_ref_placement_order.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_edit_ref_placement_order.h5", write_starter);
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("first", |b| {
@@ -6107,10 +6089,9 @@ fn a_reference_datasets_placement_order_is_the_order_the_preflight_proved() {
                 b.with_path_references(&["first"]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let via_second = file.dataset("second").unwrap().dereference().unwrap();
     assert_eq!(via_second.len(), 1);
     let Object::Dataset(ds) = &via_second[0] else {
@@ -6135,37 +6116,32 @@ fn a_reference_datasets_placement_order_is_the_order_the_preflight_proved() {
 /// nothing else observes where in the sequence they land.
 #[test]
 fn a_group_gains_its_new_links_in_placement_order() {
-    let donor_path = temp::temp_path("hdf5_pure_link_order_donor.h5");
-    let path = temp::temp_path("hdf5_pure_link_order.h5");
-    {
-        let mut b = FileBuilder::new();
+    let donor_fixture = EditFixture::from_builder("hdf5_pure_link_order_donor.h5", |b| {
         b.create_dataset("donated").with_data::<i32>(&[3]);
-        b.write(&donor_path).unwrap();
-    }
-    {
-        let mut b = FileBuilder::new();
+    });
+    let fixture = EditFixture::from_builder("hdf5_pure_link_order.h5", |b| {
         b.create_dataset("source").with_data::<i32>(&[1]);
-        b.write(&path).unwrap();
-    }
+    });
 
     {
-        let donor = File::open(&donor_path).unwrap();
-        let session = session::open_rw(&path).unwrap();
-        session.root().create_group("g").unwrap();
-        session
-            .root()
-            .create_dataset("g/z_added", |b| {
-                b.with_data::<i32>(&[2]);
-            })
-            .unwrap();
-        session.copy("source", "g/m_copied").unwrap();
-        session
-            .copy_from(&donor, "donated", "g/a_from_other")
-            .unwrap();
-        session.commit().unwrap();
+        let donor = donor_fixture.reopen();
+        fixture.edit(|session| {
+            session.root().create_group("g").unwrap();
+            session
+                .root()
+                .create_dataset("g/z_added", |b| {
+                    b.with_data::<i32>(&[2]);
+                })
+                .unwrap();
+            session.copy("source", "g/m_copied").unwrap();
+            session
+                .copy_from(&donor, "donated", "g/a_from_other")
+                .unwrap();
+        });
+        donor.close().unwrap();
     }
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     assert_eq!(
         file.group("g").unwrap().datasets().unwrap(),
         vec![
@@ -6188,18 +6164,15 @@ fn a_group_gains_its_new_links_in_placement_order() {
 /// reference library in the picture at all.
 #[test]
 fn a_zero_element_dataset_copies_as_the_storage_it_never_had() {
-    let path = temp::temp_path("hdf5_pure_edit_copy_zero_element.h5");
-    {
-        let mut b = FileBuilder::new();
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_copy_zero_element.h5", |b| {
         b.create_dataset("empty")
             .with_data::<i32>(&[])
             .with_shape(&[0]);
         b.create_dataset("full").with_data::<i32>(&[1, 2, 3]);
-        b.write(&path).unwrap();
-    }
+    });
     // The fixture's premise: no data block, which is what the copy has to carry.
     {
-        let f = File::open(&path).unwrap();
+        let f = fixture.reopen();
         assert!(
             matches!(
                 f.dataset("empty").unwrap().layout().unwrap(),
@@ -6212,16 +6185,14 @@ fn a_zero_element_dataset_copies_as_the_storage_it_never_had() {
         );
     }
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session.copy("empty", "empty_copy").unwrap();
         // Beside a dataset that does hold data, so the same commit proves the
         // allocated path still places and repoints its block.
         session.copy("full", "full_copy").unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let f = File::open(&path).unwrap();
+    let f = fixture.reopen();
     let copied = f.dataset("empty_copy").unwrap();
     assert!(
         matches!(
@@ -6255,14 +6226,12 @@ fn a_zero_element_dataset_copies_as_the_storage_it_never_had() {
 /// from.
 #[test]
 fn overwriting_a_vlen_string_dataset_replaces_its_strings() {
-    let path = temp::temp_path("hdf5_pure_edit_overwrite_vlen_contiguous.h5");
-    let mut b = FileBuilder::new();
-    b.create_dataset("labels")
-        .with_vlen_strings(&["a", "b", "c"]);
-    b.write(&path).unwrap();
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_overwrite_vlen_contiguous.h5", |b| {
+        b.create_dataset("labels")
+            .with_vlen_strings(&["a", "b", "c"]);
+    });
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .dataset("labels")
             .unwrap()
@@ -6270,10 +6239,9 @@ fn overwriting_a_vlen_string_dataset_replaces_its_strings() {
                 b.with_vlen_strings(&["alpha", "beta", "gamma"]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     assert_eq!(
         file.dataset("labels").unwrap().read_string().unwrap(),
         vec!["alpha".to_owned(), "beta".to_owned(), "gamma".to_owned()]
@@ -6287,15 +6255,13 @@ fn overwriting_a_vlen_string_dataset_replaces_its_strings() {
 /// shape the crate itself produces.
 #[test]
 fn overwriting_a_chunked_vlen_string_dataset_replaces_its_strings() {
-    let path = temp::temp_path("hdf5_pure_edit_overwrite_vlen_chunked.h5");
-    let mut b = FileBuilder::new();
-    b.create_dataset("labels")
-        .with_vlen_strings(&["a", "b", "c", "d"])
-        .with_chunks(&[2]);
-    b.write(&path).unwrap();
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_overwrite_vlen_chunked.h5", |b| {
+        b.create_dataset("labels")
+            .with_vlen_strings(&["a", "b", "c", "d"])
+            .with_chunks(&[2]);
+    });
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .dataset("labels")
             .unwrap()
@@ -6303,10 +6269,9 @@ fn overwriting_a_chunked_vlen_string_dataset_replaces_its_strings() {
                 b.with_vlen_strings(&["alpha", "beta", "gamma", "delta"]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     assert_eq!(
         file.dataset("labels").unwrap().read_string().unwrap(),
         vec![
@@ -6332,15 +6297,14 @@ fn overwriting_a_chunked_vlen_string_dataset_replaces_its_strings() {
 /// never happened behind on every attempt.
 #[test]
 fn a_rejected_commit_places_no_collection_for_a_staged_vlen_overwrite() {
-    let path = temp::temp_path("hdf5_pure_edit_refused_vlen_overwrite.h5");
-    let mut b = FileBuilder::new();
-    b.create_dataset("labels").with_vlen_strings(&["a", "b"]);
-    b.create_dataset("nums").with_data::<i32>(&[1, 2, 3]);
-    b.write(&path).unwrap();
-    let before = std::fs::read(&path).unwrap();
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_refused_vlen_overwrite.h5", |b| {
+        b.create_dataset("labels").with_vlen_strings(&["a", "b"]);
+        b.create_dataset("nums").with_data::<i32>(&[1, 2, 3]);
+    });
+    let before = fixture.bytes();
 
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         session
             .dataset("labels")
             .unwrap()
@@ -6363,14 +6327,15 @@ fn a_rejected_commit_places_no_collection_for_a_staged_vlen_overwrite() {
             "dataset overwrite shape does not match the on-disk dataset (overwrite, not reshape)",
         );
         assert!(!session.has_staged_edits());
+        session.close().unwrap();
     }
 
     assert_eq!(
-        std::fs::read(&path).unwrap(),
+        fixture.bytes(),
         before,
         "a rejected commit must not have placed the overwrite's heap collection"
     );
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     assert_eq!(
         file.dataset("labels").unwrap().read_string().unwrap(),
         vec!["a".to_owned(), "b".to_owned()]
@@ -6807,10 +6772,9 @@ fn a_raw_bytes_overwrite_stops_a_vlen_overwrite_from_reclaiming_its_collection()
 
 #[test]
 fn a_staged_subtree_is_addressable_before_the_commit() {
-    let path = temp::temp_path("hdf5_pure_staged_visible_subtree.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_staged_visible_subtree.h5", write_starter);
 
-    let session = session::open_rw(&path).unwrap();
+    let session = fixture.open_rw();
     // The issue's reproducer: describe a nested schema, then bind handles to it
     // without a commit in between.
     let epoch = session
@@ -6868,9 +6832,9 @@ fn a_staged_subtree_is_addressable_before_the_commit() {
     // reopening, since that lock is mandatory on Windows.
     drop(col);
     drop(epoch);
-    drop(session);
+    session.close().unwrap();
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     assert_eq!(
         file.dataset("epoch/sys_time")
             .unwrap()
@@ -6891,10 +6855,9 @@ fn a_staged_dataset_handle_is_an_ordinary_dataset_handle() {
         group.datasets().unwrap().len()
     }
 
-    let path = temp::temp_path("hdf5_pure_staged_visible_borrowed.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_staged_visible_borrowed.h5", write_starter);
 
-    let session = session::open_rw(&path).unwrap();
+    let session = fixture.open_rw();
     let grp = session.root().create_group("run").unwrap();
     let ds = grp
         .create_dataset("col", |b| {
@@ -6906,14 +6869,16 @@ fn a_staged_dataset_handle_is_an_ordinary_dataset_handle() {
     session.commit().unwrap();
     assert_eq!(width(&ds), 4);
     assert_eq!(count(&grp), 1);
+    drop(ds);
+    drop(grp);
+    session.close().unwrap();
 }
 
 #[test]
 fn reading_a_staged_object_reports_that_it_is_not_committed() {
-    let path = temp::temp_path("hdf5_pure_staged_visible_reads.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_staged_visible_reads.h5", write_starter);
 
-    let session = session::open_rw(&path).unwrap();
+    let session = fixture.open_rw();
     let grp = session.root().create_group("run").unwrap();
     let mut col = grp
         .create_dataset("col", |b| {
@@ -6963,14 +6928,16 @@ fn reading_a_staged_object_reports_that_it_is_not_committed() {
     session.commit().unwrap();
     assert_eq!(col.read::<i32>().unwrap(), vec![7, 8]);
     assert_eq!(grp.attrs().unwrap()["kind"], AttrValue::I64(3));
+    drop(col);
+    drop(grp);
+    session.close().unwrap();
 }
 
 #[test]
 fn a_replaced_path_resolves_to_the_object_replacing_it() {
-    let path = temp::temp_path("hdf5_pure_staged_visible_replace.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_staged_visible_replace.h5", write_starter);
 
-    let session = session::open_rw(&path).unwrap();
+    let session = fixture.open_rw();
     session.root().delete("original").unwrap();
     session
         .root()
@@ -7000,19 +6967,20 @@ fn a_replaced_path_resolves_to_the_object_replacing_it() {
 
     session.commit().unwrap();
     assert_eq!(replacement.read::<i32>().unwrap(), vec![5, 6]);
+    drop(replacement);
+    session.close().unwrap();
 }
 
 #[test]
 fn listings_merge_staged_children_without_duplicating_them() {
-    let path = temp::temp_path("hdf5_pure_staged_visible_listings.h5");
-    let mut b = FileBuilder::new();
-    b.create_dataset("kept").with_data::<i32>(&[1]);
-    let mut shed = b.create_group("shed");
-    shed.create_dataset("x").with_data::<i32>(&[2]);
-    b.add_group(shed.finish());
-    b.write(&path).unwrap();
+    let fixture = EditFixture::from_builder("hdf5_pure_staged_visible_listings.h5", |b| {
+        b.create_dataset("kept").with_data::<i32>(&[1]);
+        let mut shed = b.create_group("shed");
+        shed.create_dataset("x").with_data::<i32>(&[2]);
+        b.add_group(shed.finish());
+    });
 
-    let session = session::open_rw(&path).unwrap();
+    let session = fixture.open_rw();
     let root = session.root();
     root.create_dataset("added", |b| {
         b.with_data::<i32>(&[3]);
@@ -7059,14 +7027,16 @@ fn listings_merge_staged_children_without_duplicating_them() {
         session.dataset("kept").unwrap().read::<i32>().unwrap(),
         vec![5]
     );
+    drop(nested);
+    drop(root);
+    session.close().unwrap();
 }
 
 #[test]
 fn a_rejected_commit_discards_the_creation_of_a_staged_handle() {
-    let path = temp::temp_path("hdf5_pure_staged_visible_refused.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_staged_visible_refused.h5", write_starter);
 
-    let session = session::open_rw(&path).unwrap();
+    let session = fixture.open_rw();
     let ds = session
         .root()
         .create_dataset("added", |b| {
@@ -7093,16 +7063,15 @@ fn a_rejected_commit_discards_the_creation_of_a_staged_handle() {
         "{error:?}"
     );
     drop(ds);
-    let reopened = File::open(&path).unwrap();
+    let reopened = fixture.reopen();
     test_util_hdf5::assertion::path_not_found(reopened.dataset("added").unwrap_err(), "added");
 }
 
 #[test]
 fn a_lookup_of_a_staged_object_of_the_other_kind_is_refused() {
-    let path = temp::temp_path("hdf5_pure_staged_visible_kinds.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_staged_visible_kinds.h5", write_starter);
 
-    let session = session::open_rw(&path).unwrap();
+    let session = fixture.open_rw();
     session.root().create_group("grp").unwrap();
     session
         .root()
@@ -7121,14 +7090,14 @@ fn a_lookup_of_a_staged_object_of_the_other_kind_is_refused() {
         session.root().group("set"),
         Err(Error::NotAGroup(p)) if p == "set"
     ));
+    drop(session);
 }
 
 #[test]
 fn appending_to_a_staged_dataset_of_the_wrong_type_is_refused() {
-    let path = temp::temp_path("hdf5_pure_staged_visible_append_type.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_staged_visible_append_type.h5", write_starter);
 
-    let session = session::open_rw(&path).unwrap();
+    let session = fixture.open_rw();
     let mut col = session
         .root()
         .create_dataset("col", |b| {
@@ -7158,19 +7127,20 @@ fn appending_to_a_staged_dataset_of_the_wrong_type_is_refused() {
     .unwrap();
     session.commit().unwrap();
     assert_eq!(col.read::<i32>().unwrap(), vec![1, 2, 3]);
+    drop(col);
+    session.close().unwrap();
 }
 
 #[test]
 fn appending_through_a_handle_onto_a_replaced_dataset_is_refused() {
-    let path = temp::temp_path("hdf5_pure_staged_visible_replace_append.h5");
-    let mut b = FileBuilder::new();
-    b.create_dataset("x")
-        .with_data::<i32>(&[1, 2, 3])
-        .with_maxshape(&[MaxExtent::unlimited()])
-        .with_chunks(&[4]);
-    b.write(&path).unwrap();
+    let fixture = EditFixture::from_builder("hdf5_pure_staged_visible_replace_append.h5", |b| {
+        b.create_dataset("x")
+            .with_data::<i32>(&[1, 2, 3])
+            .with_maxshape(&[MaxExtent::unlimited()])
+            .with_chunks(&[4]);
+    });
 
-    let session = session::open_rw(&path).unwrap();
+    let session = fixture.open_rw();
     // A handle onto the object in the file, taken before it is replaced.
     let mut doomed = session.dataset("x").unwrap();
     session.root().delete("x").unwrap();
@@ -7200,17 +7170,16 @@ fn appending_through_a_handle_onto_a_replaced_dataset_is_refused() {
     // Handles keep the session's exclusive lock alive, and that lock is
     // mandatory on Windows, so they go before the file is opened again.
     drop(doomed);
-    drop(session);
-    let file = File::open(&path).unwrap();
+    session.close().unwrap();
+    let file = fixture.reopen();
     assert_eq!(file.dataset("x").unwrap().read::<i32>().unwrap(), vec![100]);
 }
 
 #[test]
 fn a_creation_colliding_with_a_surviving_link_is_refused_at_the_call() {
-    let path = temp::temp_path("hdf5_pure_staged_visible_collision.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_staged_visible_collision.h5", write_starter);
 
-    let session = session::open_rw(&path).unwrap();
+    let session = fixture.open_rw();
     // No `delete` beside it, so this creation collides with a link the commit
     // keeps — and `create_dataset` hands back a handle onto what it stages, so
     // the refusal has to come from the call rather than from the commit. A
@@ -7251,6 +7220,7 @@ fn a_creation_colliding_with_a_surviving_link_is_refused_at_the_call() {
         session.dataset("original").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0, 4.0]
     );
+    session.close().unwrap();
 }
 
 #[test]
@@ -7259,16 +7229,13 @@ fn a_creation_under_a_deleted_group_does_not_hide_the_files_own_child() {
     // is a batch the commit refuses, so until it does, `g`'s own children are
     // still what their names mean: the deletion hides nothing on its own
     // (issue #392).
-    let path = temp::temp_path("hdf5_pure_staged_prefix_delete.h5");
-    {
-        let mut b = FileBuilder::new();
+    let fixture = EditFixture::from_builder("hdf5_pure_staged_prefix_delete.h5", |b| {
         let mut g = b.create_group("g");
         g.create_dataset("inner").with_data::<i32>(&[1, 2]);
         b.add_group(g.finish());
-        b.write(&path).unwrap();
-    }
+    });
 
-    let session = session::open_rw(&path).unwrap();
+    let session = fixture.open_rw();
     session.root().delete("g").unwrap();
     // Deleting `g` does not hand `g/inner` over to a creation there: only a
     // commit that builds `g` again could, and this one does not. So the name is
@@ -7306,44 +7273,44 @@ fn a_creation_under_a_deleted_group_does_not_hide_the_files_own_child() {
         &session.commit().unwrap_err(),
         "a deletion overlaps an addition in the same commit\nHINT: replace the path instead, or use separate commits",
     );
+    drop(g);
+    session.close().unwrap();
 }
 
 #[test]
 fn the_root_group_cannot_be_deleted() {
-    let path = temp::temp_path("hdf5_pure_staged_delete_root.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_staged_delete_root.h5", write_starter);
 
-    let session = session::open_rw(&path).unwrap();
-    for name in ["", "/"] {
-        let err = session.root().delete(name).unwrap_err();
-        test_util_hdf5::assertion::edit_unsupported(
-            &err,
-            "a write needs a link name, and this path holds none",
+    fixture.edit(|session| {
+        for name in ["", "/"] {
+            let err = session.root().delete(name).unwrap_err();
+            test_util_hdf5::assertion::edit_unsupported(
+                &err,
+                "a write needs a link name, and this path holds none",
+            );
+        }
+        // Rejected when requested, so it cannot go on to make every staged
+        // creation in the session look like a replacement of a file object.
+        assert!(!session.has_staged_edits());
+        session
+            .root()
+            .create_dataset("added", |b| {
+                b.with_data::<i32>(&[1]);
+            })
+            .unwrap();
+        assert_eq!(
+            session.dataset("original").unwrap().read::<f64>().unwrap(),
+            vec![1.0, 2.0, 3.0, 4.0]
         );
-    }
-    // Refused where it was asked for, so it cannot go on to make every staged
-    // creation in the session look like a replacement of a file object.
-    assert!(!session.has_staged_edits());
-    session
-        .root()
-        .create_dataset("added", |b| {
-            b.with_data::<i32>(&[1]);
-        })
-        .unwrap();
-    assert_eq!(
-        session.dataset("original").unwrap().read::<f64>().unwrap(),
-        vec![1.0, 2.0, 3.0, 4.0]
-    );
-    session.commit().unwrap();
+    });
 }
 
 #[test]
 fn deleting_a_staged_object_discards_it() {
-    let path = temp::temp_path("hdf5_pure_staged_visible_discard.h5");
-    write_starter(&path);
-    let before = std::fs::read(&path).unwrap();
+    let fixture = EditFixture::write_with("hdf5_pure_staged_visible_discard.h5", write_starter);
+    let before = fixture.bytes();
 
-    let session = session::open_rw(&path).unwrap();
+    let session = fixture.open_rw();
     let root = session.root();
     let ds = root
         .create_dataset("added", |b| {
@@ -7398,16 +7365,18 @@ fn deleting_a_staged_object_discards_it() {
     drop(ds);
     drop(grp);
     drop(root);
-    drop(session);
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close().unwrap();
+    assert_eq!(fixture.bytes(), before);
 }
 
 #[test]
 fn deleting_a_staged_replacement_leaves_the_deletion_it_replaced() {
-    let path = temp::temp_path("hdf5_pure_staged_visible_discard_replacement.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with(
+        "hdf5_pure_staged_visible_discard_replacement.h5",
+        write_starter,
+    );
 
-    let session = session::open_rw(&path).unwrap();
+    let session = fixture.open_rw();
     let root = session.root();
     root.delete("original").unwrap();
     let mut replacement = root
@@ -7457,8 +7426,8 @@ fn deleting_a_staged_replacement_leaves_the_deletion_it_replaced() {
     // mandatory on Windows, so they go before the file is opened again.
     drop(replacement);
     drop(root);
-    drop(session);
+    session.close().unwrap();
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     assert!(file.root().datasets().unwrap().is_empty());
 }
