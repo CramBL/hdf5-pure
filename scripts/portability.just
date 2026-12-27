@@ -22,6 +22,8 @@ default: check-no-std check-wasm check-bare-metal clippy-32bit cast-gate
 # The portable crates on the host without defaults, the facade with `deflate` and its MAT features, `hdf5-pure-mat` with its `no_std` features, and Clippy over the `no_std` allocation tests.
 check-no-std:
     cargo check --locked {{ PORTABLE }} --no-default-features
+    # Check the test I/O helpers without the standard library.
+    cargo check --locked -p test-util-io --no-default-features
     cargo check --locked -p hdf5-pure --no-default-features --features deflate
     cargo check --locked -p hdf5-pure --no-default-features --features deflate,mat,serde,num-complex
     cargo check --locked -p hdf5-pure-mat --no-default-features --features deflate,serde,num-complex
@@ -30,6 +32,8 @@ check-no-std:
 # The portable crates without defaults, the facade with `deflate` or defaults (with and without its MAT features), `hdf5-pure-mat` with its `no_std` features, and Clippy over the wasm32 tests.
 check-wasm:
     cargo check --locked {{ PORTABLE }} --target wasm32-unknown-unknown --no-default-features
+    # Check the test I/O helpers on wasm32 without the standard library.
+    cargo check --locked -p test-util-io --target wasm32-unknown-unknown --no-default-features
     cargo check --locked -p hdf5-pure --target wasm32-unknown-unknown --no-default-features --features deflate
     cargo check --locked -p hdf5-pure --target wasm32-unknown-unknown --no-default-features --features deflate,mat,serde,num-complex
     cargo check --locked -p hdf5-pure --target wasm32-unknown-unknown
@@ -48,6 +52,8 @@ wasm-bindgen-version:
 # The portable crates without defaults, the facade with `deflate` and its MAT features, and `hdf5-pure-mat` with its `no_std` features on bare metal.
 check-bare-metal:
     cargo build --locked {{ PORTABLE }} --no-default-features --target thumbv7em-none-eabi
+    # Check the test I/O helpers on bare metal without the standard library.
+    cargo check --locked -p test-util-io --no-default-features --target thumbv7em-none-eabi
     cargo build --locked -p hdf5-pure --no-default-features --features deflate --target thumbv7em-none-eabi
     cargo build --locked -p hdf5-pure --no-default-features --features deflate,mat,serde,num-complex --target thumbv7em-none-eabi
     cargo build --locked -p hdf5-pure-mat --no-default-features --features deflate,serde,num-complex --target thumbv7em-none-eabi
