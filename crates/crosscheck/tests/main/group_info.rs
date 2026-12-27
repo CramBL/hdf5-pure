@@ -14,6 +14,8 @@ use test_util::object_header::v2::HeaderFlags;
 use test_util::superblock::v2::Superblock;
 use test_util::widths::Widths;
 use test_util_hdf5::reader::ReadBackend;
+#[cfg(feature = "__libhdf5-1.10")]
+use test_util_hdf5::session;
 use test_util_hdf5::storage;
 
 #[rstest]
@@ -211,7 +213,7 @@ fn policy_inspection_resolves_a_replaced_group_again() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("replaced-policy.h5");
     test_util_hdf5::dense_links::write_edit_fixture(&path, "group", 0, Some((12, 8)));
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let group = file.group("group").unwrap();
     let before = group.link_phase_change().unwrap();
     assert_eq!((before.max_compact(), before.min_dense()), (12, 8));

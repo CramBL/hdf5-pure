@@ -15,10 +15,10 @@
 //!    filtered dataset that starts on a partial trailing chunk.
 
 use hdf5_pure::DeflateLevel;
-use hdf5_pure::File;
 
 use test_util_hdf5::dataset::{self, Filter, Unlimited};
 use test_util_hdf5::lock;
+use test_util_hdf5::session;
 
 const SHUFFLE_DEFLATE: &[Filter] = &[Filter::Shuffle, Filter::Deflate(DeflateLevel::Four)];
 
@@ -32,7 +32,7 @@ fn c_library_reads_a_filtered_partial_last_chunk_written_in_place() {
         .pure_create(&path); // two whole chunks
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         // 5 elements onto a length of 8 with a chunk of 4: one whole chunk plus
         // a chunk holding a single live element and three of padding.
         session
@@ -70,7 +70,7 @@ fn c_library_reads_a_buffered_appended_dataset() {
         .pure_create(&path);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         let mut ds = session.dataset("d").unwrap();
         let mut app = ds.buffered_appender().unwrap();
         for i in 0..9i32 {
@@ -104,7 +104,7 @@ fn c_library_reads_a_buffered_append_onto_its_own_dataset() {
         .libhdf5_create(&path);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         let mut ds = session.dataset("d").unwrap();
         let mut app = ds.buffered_appender().unwrap();
         for i in 0..10i32 {
@@ -131,7 +131,7 @@ fn c_library_reads_an_owned_buffered_completion_of_its_dataset() {
     Unlimited::new("d", &[0i32, 1], 4)
         .filters(SHUFFLE_DEFLATE)
         .libhdf5_create(&path);
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut appender = file.dataset("d").unwrap().into_buffered_appender().unwrap();
     drop(file);
     appender.append(&[2i32, 3, 4, 5, 6]).unwrap();

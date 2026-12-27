@@ -11,7 +11,7 @@ use hdf5_pure::{File, FileBuilder, MaxExtent};
 use libhdf5::dataset::Layout;
 use libhdf5::file::LibraryVersion;
 
-use test_util_hdf5::{absence, assertion};
+use test_util_hdf5::{absence, assertion, session};
 
 const UB: u64 = 512;
 
@@ -51,7 +51,7 @@ fn pure_userblock_file_edited_then_read_by_c_library() {
     std::fs::write(&path, b.finish().unwrap()).unwrap();
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.dataset("alpha")
             .unwrap()
             .write_staged(|b| {
@@ -120,7 +120,7 @@ fn real_mat_edited_then_read_by_c_library() {
         .unwrap();
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.root()
             .create_dataset("hdf5_pure_probe", |b| {
                 b.with_data::<f64>(&[42.0, -1.0, 3.5]);
@@ -172,7 +172,7 @@ fn userblock_chunked_add_and_overwrite_read_by_c_library() {
     let added: Vec<f64> = (0..400).map(|i| f64::from(i % 11) * 0.5).collect();
     let updated: Vec<f64> = (0..300).map(|i| f64::from(i).cos()).collect();
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         // Add a new chunked dataset and relocate-overwrite the existing one.
         s.root()
             .create_dataset("added", |b| {
@@ -285,7 +285,7 @@ fn userblock_contiguous_undefined_address_relocates_read_by_c_library() {
     });
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.dataset("blank")
             .unwrap()
             .write_staged(|b| {
@@ -342,7 +342,7 @@ fn userblock_compact_overwrite_read_by_c_library() {
     });
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         // Same shape, but a compact overwrite always relocates the header.
         s.dataset("cpt")
             .unwrap()
@@ -468,7 +468,7 @@ fn userblock_copy_read_by_c_library() {
     });
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.copy("alpha", "alpha_copy").unwrap();
         s.copy("c", "c_copy").unwrap();
         s.copy("grp", "grp_copy").unwrap();
@@ -519,7 +519,7 @@ fn userblock_extensible_array_add_read_by_c_library() {
 
     let added: Vec<f64> = (0..500).map(|i| f64::from(i).sin() * 1e3).collect();
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.root()
             .create_dataset("ea", |b| {
                 b.with_data::<f64>(&added)

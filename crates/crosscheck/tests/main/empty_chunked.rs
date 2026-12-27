@@ -21,6 +21,7 @@ use libhdf5::file::LibraryVersion;
 
 use test_util::values::Xorshift32;
 use test_util_hdf5::dataset::{Filter, Unlimited};
+use test_util_hdf5::session;
 
 /// Write a starter file and add one empty chunked dataset to it through the
 /// in-place edit engine, the path issue #284 refused.
@@ -29,7 +30,7 @@ fn edit_in_an_empty_chunked_dataset(path: &std::path::Path, unlimited: bool) {
     b.create_dataset("existing").with_data::<f64>(&[1.0, 2.0]);
     b.write(path).unwrap();
 
-    let session = File::open_rw(path).unwrap();
+    let session = session::open_rw(path).unwrap();
     session
         .root()
         .create_dataset("col", |b| {
@@ -236,7 +237,7 @@ fn an_empty_filtered_dataset_accepts_an_append_that_fills_its_chunk() {
         .pure_create(&path);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.dataset("col").unwrap().append(&data).unwrap();
     }
     let file = File::open(&path).unwrap();

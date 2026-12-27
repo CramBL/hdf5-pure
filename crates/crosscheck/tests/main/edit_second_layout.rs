@@ -1,5 +1,4 @@
 #![cfg(feature = "__libhdf5-1.10")]
-use hdf5_pure::File;
 use libhdf5::dataset::Layout as CLayout;
 use rstest::rstest;
 use test_util::bytes;
@@ -9,6 +8,7 @@ use test_util::object_header::Message;
 use test_util::object_header::MessageType;
 use test_util::object_header::v2;
 use test_util_hdf5::file;
+use test_util_hdf5::session;
 
 #[rstest]
 #[case::contiguous_then_compact(CLayout::Contiguous, data_layout::compact(&[0xEE; 4]))]
@@ -44,6 +44,7 @@ fn libhdf5_reads_an_overwrite_through_the_first_layout(
             .unwrap()
             .write(&[0; 8])
             .unwrap();
+        drop(dataset);
         file.close().unwrap();
     }
     let mut image = std::fs::read(&path).unwrap();
@@ -59,7 +60,7 @@ fn libhdf5_reads_an_overwrite_through_the_first_layout(
     std::fs::write(&path, image).unwrap();
 
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         file.dataset("d")
             .unwrap()
             .write_staged(|dataset| {

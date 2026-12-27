@@ -652,7 +652,7 @@ fn created_page_tail_survives_reference_library_mutation(
             }
         }
     }
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     storage::assert_unavailable(&file, &storage::file_metadata_extents(&file, &bytes));
     file.close().unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
@@ -702,7 +702,7 @@ fn created_page_tail_survives_reference_library_mutation(
         .unwrap();
     file.close().unwrap();
     let bytes = std::fs::read(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     assert_eq!(
         file.dataset("d").unwrap().read::<u8>().unwrap(),
         vec![11; raw_len]
@@ -789,7 +789,7 @@ fn large_page_manager_lists_survive_reference_library_mutation(#[case] repacked:
         .unwrap()
         .free_bytes();
     drop(file);
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     storage::assert_unavailable(&file, &extents);
     file.close().unwrap();
     let native = libhdf5::File::open_rw(&path).unwrap();
@@ -1146,7 +1146,7 @@ fn reclaimed_page_header_continuations_remain_compatible_with_c_mutation(
         );
     }
     file.close().unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     assert_header_reclamation_state(&file, &partial, &generic_fragment, action);
     file.close().unwrap();
     let persisted_bytes: u64 = File::from_bytes(std::fs::read(&path).unwrap())
@@ -1168,7 +1168,7 @@ fn reclaimed_page_header_continuations_remain_compatible_with_c_mutation(
         .write_raw(&[11i32; 64])
         .unwrap();
     file.close().unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     assert_eq!(
         file.dataset("keep").unwrap().read::<i32>().unwrap(),
         [11; 64]
@@ -1556,7 +1556,7 @@ fn write_nonpersistent_page_origin(path: &Path, page_size: u64, userblock: u64, 
 
 /// Commits `added` with hdf5-pure for the libhdf5 editing session to read.
 fn add_pure_page_dataset(path: &Path) {
-    let file = File::open_rw(path).unwrap();
+    let file = session::open_rw(path).unwrap();
     file.root()
         .create_dataset("added", |dataset| {
             dataset.with_data::<u8>(&[9; 64]);
@@ -1592,7 +1592,7 @@ fn edit_page_with_libhdf5(path: &Path) {
 
 /// Commits dataset replacement, deletion, and creation with hdf5-pure.
 fn replace_and_delete_page_datasets(path: &Path) {
-    let file = File::open_rw(path).unwrap();
+    let file = session::open_rw(path).unwrap();
     file.root().delete("remove").unwrap();
     file.dataset("replace")
         .unwrap()
@@ -2154,7 +2154,7 @@ fn c_library_accepts_reclaimed_v2_btree_chunk_storage_and_allocates_afterward() 
     assert!(filtered_bytes < raw_bytes);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().delete("raw").unwrap();
         session.root().delete("filtered").unwrap();
         session.commit().unwrap();
@@ -3456,7 +3456,7 @@ fn deleted_dataset_manager_block(path: &Path, block: ManagerBlock) -> Range<usiz
 
 /// Returns the free regions an editable open of the file at `path` seeds its session with.
 fn reusable_free_space(path: &Path) -> Vec<(u64, u64)> {
-    File::open_rw(path)
+    session::open_rw(path)
         .unwrap()
         .reusable_free_sections()
         .unwrap()
@@ -3798,7 +3798,7 @@ fn libhdf5_reads_a_version_0_file_after_an_edit_reuses_its_persisted_free_space(
     rewrite_as_version_0(&path, Widths::EIGHT, u64::MAX);
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.root()
             .create_dataset("d", |b| {
                 b.with_data::<i32>(&[9; 300]);
@@ -3875,7 +3875,7 @@ fn libhdf5_reads_a_non_persisting_version_0_file_after_an_edit() {
     );
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.root()
             .create_dataset("extra", |b| {
                 b.with_data::<i32>(&[10, 20, 30]);
@@ -3929,7 +3929,7 @@ fn libhdf5_reads_its_file_after_an_edit_reuses_the_free_space_it_persisted(
         "{persisted:?}"
     );
 
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     let reusable = session.reusable_free_sections().unwrap();
     assert_eq!(reusable.section_count(), persisted.section_count());
     let mut stored_sections: Vec<_> = persisted.sections().copied().collect();
@@ -3998,11 +3998,11 @@ fn libhdf5_reads_relocated_persisted_free_space_and_writes_to_the_file(
     builder.write(&path).unwrap();
     let stamped = Userblock::read(&path, usize::try_from(userblock).unwrap());
 
-    let first = File::open_rw(&path).unwrap();
+    let first = session::open_rw(&path).unwrap();
     first.root().delete("b").unwrap();
     first.commit().unwrap();
     first.close().unwrap();
-    let second = File::open_rw(&path).unwrap();
+    let second = session::open_rw(&path).unwrap();
     second
         .root()
         .create_dataset("d", |builder| {
@@ -4093,7 +4093,7 @@ fn libhdf5_reads_its_paged_file_after_an_edit_reuses_the_free_space_it_persisted
         "{persisted:?}"
     );
 
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     let reusable = session.reusable_free_sections().unwrap();
     let mut recovered: Vec<_> = persisted
         .sections()
@@ -4191,11 +4191,11 @@ fn libhdf5_reads_and_writes_our_edited_paged_file(#[values(0, PAGE_SIZE)] userbl
     builder.write(&path).unwrap();
     let stamped = Userblock::read(&path, usize::try_from(userblock).unwrap());
 
-    let first = File::open_rw(&path).unwrap();
+    let first = session::open_rw(&path).unwrap();
     first.root().delete("b").unwrap();
     first.commit().unwrap();
     first.close().unwrap();
-    let second = File::open_rw(&path).unwrap();
+    let second = session::open_rw(&path).unwrap();
     second
         .root()
         .create_dataset("d", |builder| {
@@ -4581,19 +4581,12 @@ fn c_library_reads_our_bounded_mutated_paged_file() {
 
 #[test]
 fn c_library_reads_our_staged_mutated_paged_file() {
-    // The whole-file editor's counterpart of the bounded crosscheck above (issue
-    // #198): hdf5-pure creates a genuine paged persisting file, then mutates it
-    // through `File::open_rw` + staged edits + `commit`, which allocates both raw
-    // data (a new dataset's values, appended chunks) and metadata (object headers,
-    // the rebuilt chunk index, the rewritten managers). libhdf5
-    // must then recover the paged strategy, read every dataset, load the
-    // per-page-type managers, and reopen the file read-write.
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ours_paged_staged.h5");
 
     paged::write_unlimited_i32(&path, 4096, true, 64, 64);
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         // A staged append (raw chunks + a rebuilt extensible-array index) and a
         // fresh contiguous dataset (raw data + a new object header), so the commit
         // allocates both page types and has to switch between them.
@@ -5677,13 +5670,13 @@ fn a_persisting_edit_that_tracks_no_free_space_records_the_end_of_allocation_for
 }
 
 fn delete_c(path: &Path) {
-    let file = File::open_rw(path).unwrap();
+    let file = session::open_rw(path).unwrap();
     file.root().delete("c").unwrap();
     file.commit().unwrap();
 }
 
 fn create_d(path: &Path) {
-    let file = File::open_rw(path).unwrap();
+    let file = session::open_rw(path).unwrap();
     file.root()
         .create_dataset("d", |b| {
             b.with_data::<i32>(&[5; 100]);
@@ -5693,13 +5686,13 @@ fn create_d(path: &Path) {
 }
 
 fn set_root_attribute(path: &Path) {
-    let file = File::open_rw(path).unwrap();
+    let file = session::open_rw(path).unwrap();
     file.root().set_attr("n", AttrValue::I64(1)).unwrap();
     file.commit().unwrap();
 }
 
 fn append_at_close(path: &Path) {
-    let file = File::open_rw(path).unwrap();
+    let file = session::open_rw(path).unwrap();
     let mut dataset = file.dataset("u").unwrap();
     dataset.append(&[6; 64]).unwrap();
     drop(dataset);
@@ -5775,7 +5768,7 @@ fn a_dropped_extent_of_whole_pages_that_ends_the_file_is_given_back_for_libhdf5(
     );
 
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         file.root().delete("l").unwrap();
         file.commit().unwrap();
     }
@@ -5815,7 +5808,7 @@ fn a_dropped_extent_of_whole_pages_below_an_appended_tail_stays_tracked_for_libh
     );
 
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         file.root().delete("l").unwrap();
         file.commit().unwrap();
     }

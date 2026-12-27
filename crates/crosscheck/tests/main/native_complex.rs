@@ -23,6 +23,7 @@ use rstest::rstest;
 
 use test_util::native_complex::Component;
 use test_util_hdf5::lock;
+use test_util_hdf5::session;
 
 #[rstest]
 #[case::native(FixedShape::Native)]
@@ -324,7 +325,7 @@ fn native_complex_preserves_native_dataset_and_attribute_values(
     hdf5_pure::repack(&source, &destination, &RepackOptions::new()).unwrap();
     observe_fixed(&destination, &stored, &memory, VALUES, VALUES);
     {
-        let file = File::open_rw(&destination).unwrap();
+        let file = session::open_rw(&destination).unwrap();
         let mut dataset = file.dataset("values").unwrap();
         dataset
             .write_staged(|builder| {

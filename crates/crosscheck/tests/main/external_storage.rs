@@ -5,7 +5,7 @@ use hdf5_pure::{File, RepackOptions};
 use libhdf5::plist::DatasetCreate;
 use libhdf5::plist::dataset_create::ExternalFile;
 
-use test_util_hdf5::{assertion, file};
+use test_util_hdf5::{assertion, file, session};
 
 const N: usize = 16;
 
@@ -171,7 +171,7 @@ fn no_write_reaches_an_external_dataset() {
         );
     };
 
-    let f = File::open_rw(&src).unwrap();
+    let f = session::open_rw(&src).unwrap();
     refusal(&f.dataset("d").unwrap().write(&[100i32; N]).unwrap_err());
     refusal(
         &f.dataset("d")
@@ -198,7 +198,7 @@ fn no_write_reaches_an_external_dataset() {
     );
 
     // Attribute edits preserve the external-file message and undefined data address.
-    let f = File::open_rw(&src).unwrap();
+    let f = session::open_rw(&src).unwrap();
     f.dataset("d")
         .unwrap()
         .set_attr("tag", hdf5_pure::AttrValue::I64(1))
@@ -229,7 +229,7 @@ fn no_write_reaches_an_external_dataset() {
     c.close().unwrap();
 
     // Dataset replacement removes the external-file message.
-    let f = File::open_rw(&src).unwrap();
+    let f = session::open_rw(&src).unwrap();
     f.root().delete("d").unwrap();
     f.root()
         .create_dataset("d", |b| {
@@ -259,7 +259,7 @@ fn copy_refuses_an_external_dataset_by_name() {
         );
     };
 
-    let f = File::open_rw(&src).unwrap();
+    let f = session::open_rw(&src).unwrap();
     f.copy("d", "d_copy").unwrap();
     let err = f.commit().unwrap_err();
     drop(f);
@@ -277,7 +277,7 @@ fn copy_refuses_an_external_dataset_by_name() {
         b.write(&dst).unwrap();
     }
     let source = File::open(&src).unwrap();
-    let f = File::open_rw(&dst).unwrap();
+    let f = session::open_rw(&dst).unwrap();
     let err = f.copy_from(&source, "d", "d_copy").unwrap_err();
     f.commit().unwrap();
     drop(f);

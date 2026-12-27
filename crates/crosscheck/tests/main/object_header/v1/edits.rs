@@ -15,6 +15,7 @@ use test_util_hdf5::__private::c_object;
 use test_util_hdf5::absence;
 use test_util_hdf5::file;
 use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::session;
 
 fn resolve_header_address(path: &Path, object_path: &str) -> u64 {
     let bytes = fs::read(path).unwrap();
@@ -99,7 +100,7 @@ fn libhdf5_earliest_v1_attributes_and_contiguous_compact_overwrites_keep_address
     let nested_before = resolve_header_address(&path, "sub/nested_contig");
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .set_attr("root_note", AttrValue::String("edited_root".into()))
@@ -316,7 +317,7 @@ fn libhdf5_earliest_v1_chunked_deflate_overwrite_and_staged_immediate_buffered_a
     };
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .dataset("chunked")
             .unwrap()
@@ -339,7 +340,7 @@ fn libhdf5_earliest_v1_chunked_deflate_overwrite_and_staged_immediate_buffered_a
     assert_eq!(resolve_header_address(&path, "sub/ext"), ext_before);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .dataset("chunked")
             .unwrap()

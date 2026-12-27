@@ -25,6 +25,7 @@ use test_util::widths::Widths;
 use test_util_hdf5::absence;
 use test_util_hdf5::file;
 use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::session;
 
 use crate::test_util::c_object;
 
@@ -178,7 +179,7 @@ fn libhdf5_reads_and_edits_file_after_fixed_header_creations_and_hard_linked_gro
     };
 
     {
-        let f = File::open_rw(&path).unwrap();
+        let f = session::open_rw(&path).unwrap();
         f.root().create_group("nested").unwrap();
         f.root().create_group("nested/sub").unwrap();
         f.group("nested/sub")
@@ -305,7 +306,7 @@ fn libhdf5_reads_and_edits_file_after_dense_parent_transition_and_updates() {
     };
 
     {
-        let f = File::open_rw(&path).unwrap();
+        let f = session::open_rw(&path).unwrap();
         for i in 4..8 {
             f.group("dense")
                 .unwrap()
@@ -374,7 +375,7 @@ fn libhdf5_reads_and_edits_file_after_same_commit_leaf_and_shared_replacements()
     };
 
     {
-        let f = File::open_rw(&path).unwrap();
+        let f = session::open_rw(&path).unwrap();
         f.root().delete("leaf").unwrap();
         f.root()
             .create_dataset("leaf", |ds| {
@@ -480,7 +481,7 @@ fn libhdf5_reads_and_edits_file_after_cascading_undersized_v2_relocation() {
     fs::write(&path, image.build()).unwrap();
 
     {
-        let f = File::open_rw(&path).unwrap();
+        let f = session::open_rw(&path).unwrap();
         f.group("p/c")
             .unwrap()
             .create_dataset("d", |ds| {
@@ -530,7 +531,7 @@ fn libhdf5_reads_and_edits_file_after_undersized_v2_root_relocation(
     let old_root = write_undersized_root_file(&path, version);
 
     let new_root = {
-        let f = File::open_rw(&path).unwrap();
+        let f = session::open_rw(&path).unwrap();
         f.root()
             .create_dataset("first", |ds| {
                 ds.with_data::<i32>(&[11, 22, 33]);
@@ -546,7 +547,7 @@ fn libhdf5_reads_and_edits_file_after_undersized_v2_root_relocation(
             .get();
         assert_ne!(relocated, old_root);
 
-        let f = File::open_rw(&path).unwrap();
+        let f = session::open_rw(&path).unwrap();
         f.root()
             .set_attr("after_relocate", AttrValue::I32(44))
             .unwrap();
@@ -644,7 +645,7 @@ fn libhdf5_reads_and_edits_file_after_fixed_header_nested_subtree_deletion() {
     };
 
     {
-        let f = File::open_rw(&path).unwrap();
+        let f = session::open_rw(&path).unwrap();
         f.root().delete("subtree").unwrap();
         f.commit().unwrap();
         f.close().unwrap();
@@ -732,7 +733,7 @@ fn libhdf5_reads_and_edits_file_after_fixed_header_shared_target_unlink() {
     };
 
     {
-        let f = File::open_rw(&path).unwrap();
+        let f = session::open_rw(&path).unwrap();
         f.root().delete("shared_alias").unwrap();
         f.dataset("shared")
             .unwrap()
@@ -862,7 +863,7 @@ fn libhdf5_reads_and_edits_file_after_fixed_header_diamond_dag_deletions(
     };
 
     {
-        let f = File::open_rw(&path).unwrap();
+        let f = session::open_rw(&path).unwrap();
         f.root().delete("top").unwrap();
         f.commit().unwrap();
         f.close().unwrap();
@@ -941,7 +942,7 @@ fn libhdf5_reads_and_edits_file_after_fixed_header_cycle_unlink() {
     };
 
     {
-        let f = File::open_rw(&path).unwrap();
+        let f = session::open_rw(&path).unwrap();
         f.root().delete("cycle").unwrap();
         f.commit().unwrap();
         f.close().unwrap();
@@ -1025,7 +1026,7 @@ fn libhdf5_reads_and_edits_file_after_fixed_header_non_empty_group_replacement()
     };
 
     {
-        let f = File::open_rw(&path).unwrap();
+        let f = session::open_rw(&path).unwrap();
         f.root().delete("box").unwrap();
         f.root().create_group("box").unwrap();
         f.group("box")

@@ -17,6 +17,7 @@ use test_util::symbol_table::Entry;
 use test_util::widths::Widths;
 use test_util_hdf5::__private::c_object;
 use test_util_hdf5::file;
+use test_util_hdf5::session;
 use test_util_hdf5::soft_link;
 use test_util_hdf5::soft_link::NativeLink;
 
@@ -90,7 +91,7 @@ fn a_sibling_edit_preserves_the_links_and_attributes_of_a_symbol_table_group(
     };
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .group(group_path)
             .unwrap()
@@ -197,7 +198,7 @@ fn an_edit_of_a_group_with_a_damaged_symbolic_entry_is_rejected_and_leaves_the_f
     std::fs::write(&path, &bytes).unwrap();
 
     let error = {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("added", |b| {

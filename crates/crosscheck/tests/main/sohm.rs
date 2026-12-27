@@ -49,6 +49,7 @@ use test_util_hdf5::__private::c_object;
 use test_util_hdf5::lock;
 #[cfg(target_endian = "little")]
 use test_util_hdf5::reader::ReadBackend;
+use test_util_hdf5::session;
 
 // Section `subsubsec_fmt4_infra_btrees_v2`, version 4.0, assigns type 7 to shared-message indexes.
 const SHARED_MESSAGE_INDEX_TYPE: u8 = 7;
@@ -481,7 +482,7 @@ fn a_commit_on_a_shared_message_file_walks_its_index_and_proceeds(
 ) {
     {
         // Release the exclusive lock before reopening the completed file on Windows.
-        let session = File::open_rw(&fixture.path).expect("open a shared-message file for edit");
+        let session = session::open_rw(&fixture.path).expect("open a shared-message file for edit");
         session.root().create_group("added").unwrap();
         session.commit().expect("commit on a shared-message file");
     }
@@ -675,7 +676,7 @@ fn writable_shared_and_committed_messages_retain_the_opened_frame(
     let mut relocated = vec![0; effective_base];
     relocated.extend_from_slice(&image[encoded_base..]);
     fs::write(&path, relocated).unwrap();
-    let opened = File::open_rw(&path);
+    let opened = session::open_rw(&path);
     if let Some(expected) = rejected {
         let error = opened.unwrap_err();
         let Error::EditUnsupported(reason) = error else {
@@ -899,7 +900,7 @@ fn unreadable_shared_tables_are_best_effort_for_reads_and_strict_for_edits(
         "{error:?}"
     );
     file.close().unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     file.root().create_group("added").unwrap();
     let error = file.commit().unwrap_err();
     assert!(

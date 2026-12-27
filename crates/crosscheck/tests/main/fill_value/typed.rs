@@ -23,6 +23,7 @@ use libhdf5_sys::h5s::H5S_ALL;
 use rstest::rstest;
 use test_util_hdf5::dataset::AppendMode;
 use test_util_hdf5::file;
+use test_util_hdf5::session;
 
 #[rstest]
 #[case::two_bytes([255_u8, 0], [255_u8, 0], vec![[1_u8, 2], [3, 4], [5, 6]], vec![[1_u8, 2], [3, 4], [5, 6]])]
@@ -159,7 +160,7 @@ fn complete_typed_fills_preserve_metadata_and_unwritten_elements<T, N>(
         return;
     }
     let before = std::fs::read(&pure_path).unwrap();
-    let pure = File::open_rw(&pure_path).unwrap();
+    let pure = session::open_rw(&pure_path).unwrap();
     let mut dataset = pure.dataset("values").unwrap();
     AppendMode::Staged
         .append::<T>(&pure, &mut dataset, &[])
@@ -200,7 +201,7 @@ fn complete_typed_fills_preserve_metadata_and_unwritten_elements<T, N>(
             true,
         );
     }
-    let pure = File::open_rw(&pure_path).unwrap();
+    let pure = session::open_rw(&pure_path).unwrap();
     let mut dataset = pure.dataset("values").unwrap();
     AppendMode::Staged
         .append(&pure, &mut dataset, &values[..2])
@@ -413,7 +414,7 @@ impl Creation {
             }
             Self::Edit => {
                 FileBuilder::new().write(path).unwrap();
-                let file = File::open_rw(path).unwrap();
+                let file = session::open_rw(path).unwrap();
                 file.root().create_dataset("values", configure).unwrap();
                 file.commit().unwrap();
                 file.close().unwrap();

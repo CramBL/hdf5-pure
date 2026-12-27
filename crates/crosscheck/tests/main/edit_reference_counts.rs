@@ -14,6 +14,7 @@ use test_util::object_header::{Message, MessageType, v2};
 use test_util_hdf5::__private::c_object;
 use test_util_hdf5::file;
 use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::session;
 
 #[rstest]
 #[case::increase(Edit::Increase)]
@@ -227,7 +228,7 @@ fn deleting_a_group_alias_updates_only_the_original_count_and_checksum(#[case] v
         end
     };
 
-    let pure = File::open_rw(&path).unwrap();
+    let pure = session::open_rw(&path).unwrap();
     pure.root().delete("alias").unwrap();
     pure.commit().unwrap();
     pure.close().unwrap();
@@ -289,7 +290,7 @@ fn copying_group_attributes_preserves_their_native_committed_datatype(#[case] de
     let original = std::fs::read(&path).unwrap();
     assert_eq!(test_util::fractal_heap::has_fractal_heap(&original), dense);
 
-    let pure = File::open_rw(&path).unwrap();
+    let pure = session::open_rw(&path).unwrap();
     pure.copy("source", "copy").unwrap();
     pure.root().delete("mytype").unwrap();
     pure.commit().unwrap();

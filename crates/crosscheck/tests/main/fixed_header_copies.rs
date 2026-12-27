@@ -10,6 +10,7 @@ use hdf5_pure_format::__private::{ObjectHeaderContinuedChunkZero, ObjectHeaderRo
 use hdf5_pure_metadata::__private::superblock;
 use test_util_hdf5::file;
 use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::session;
 
 use crate::test_util::c_object;
 
@@ -67,7 +68,7 @@ fn cross_file_copy_keeps_destination_headers_fixed_sector_aligned_and_editable_b
 
     {
         let source = File::open(&source_path).unwrap();
-        let dst = File::open_rw(&dst_path).unwrap();
+        let dst = session::open_rw(&dst_path).unwrap();
         dst.copy_from(&source, "contiguous", "parent/contiguous_copy")
             .unwrap();
         dst.copy_from(&source, "chunked", "parent/chunked_copy")
@@ -108,7 +109,7 @@ fn cross_file_copy_keeps_destination_headers_fixed_sector_aligned_and_editable_b
     }
 
     {
-        let dst = File::open_rw(&dst_path).unwrap();
+        let dst = session::open_rw(&dst_path).unwrap();
         dst.group("bundle_copy")
             .unwrap()
             .set_attr("post_edit", AttrValue::I32(999))
@@ -250,7 +251,7 @@ fn cross_file_copy_into_symbol_table_and_dense_destination_parents_is_editable_b
 
     {
         let source = File::open(&source_path).unwrap();
-        let dst = File::open_rw(&sym_dst_path).unwrap();
+        let dst = session::open_rw(&sym_dst_path).unwrap();
         dst.copy_from(&source, "payload", "sym_parent/imported")
             .unwrap();
         source.close().unwrap();
@@ -330,7 +331,7 @@ fn cross_file_copy_into_symbol_table_and_dense_destination_parents_is_editable_b
 
     {
         let source = File::open(&source_path).unwrap();
-        let dst = File::open_rw(&dense_dst_path).unwrap();
+        let dst = session::open_rw(&dense_dst_path).unwrap();
         dst.copy_from(&source, "payload", "dense_parent/imported")
             .unwrap();
         source.close().unwrap();
@@ -428,7 +429,7 @@ fn cross_file_copy_replaces_existing_path_atomically_for_libhdf5() {
 
     {
         let source = File::open(&source_path).unwrap();
-        let dst = File::open_rw(&dst_path).unwrap();
+        let dst = session::open_rw(&dst_path).unwrap();
         dst.root().delete("slot").unwrap();
         dst.copy_from(&source, "replacement", "slot").unwrap();
         source.close().unwrap();
@@ -528,7 +529,7 @@ fn same_file_copy_updates_committed_datatype_count_and_keeps_headers_fixed_for_l
     before.close().unwrap();
 
     {
-        let pure = File::open_rw(&path).unwrap();
+        let pure = session::open_rw(&path).unwrap();
         pure.copy("source", "copied").unwrap();
         pure.commit().unwrap();
         pure.close().unwrap();
@@ -622,7 +623,7 @@ fn same_file_copy_into_symbol_table_and_dense_parents_and_atomic_replacement_is_
     }
 
     {
-        let pure = File::open_rw(&sym_path).unwrap();
+        let pure = session::open_rw(&sym_path).unwrap();
         pure.root()
             .create_dataset("payload", |b| {
                 b.with_data::<i32>(&[12, 34, 56]);
@@ -644,7 +645,7 @@ fn same_file_copy_into_symbol_table_and_dense_parents_and_atomic_replacement_is_
     };
 
     {
-        let pure = File::open_rw(&sym_path).unwrap();
+        let pure = session::open_rw(&sym_path).unwrap();
         pure.copy("payload", "sym_parent/copied").unwrap();
         pure.commit().unwrap();
         pure.close().unwrap();
@@ -731,7 +732,7 @@ fn same_file_copy_into_symbol_table_and_dense_parents_and_atomic_replacement_is_
     };
 
     {
-        let pure = File::open_rw(&dense_path).unwrap();
+        let pure = session::open_rw(&dense_path).unwrap();
         pure.copy("payload", "dense_parent/copied").unwrap();
         pure.root().delete("slot").unwrap();
         pure.copy("payload", "slot").unwrap();

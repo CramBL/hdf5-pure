@@ -17,6 +17,7 @@ use hdf5_pure::{AttrValue, File, FileBuilder};
 use test_util::fractal_heap;
 use test_util_hdf5::assertion;
 use test_util_hdf5::file;
+use test_util_hdf5::session;
 
 /// Number of attributes that forces the whole-file writer into dense storage
 /// (its threshold is 8 compact attributes).
@@ -85,7 +86,7 @@ fn same_file_copy_reproduces_dense_dataset_and_group_attrs() {
     assert_file_has_fractal_heap(&path);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.copy("payload", "payload_copy").unwrap();
         session.copy("bundle", "bundle_copy").unwrap();
         session.commit().unwrap();
@@ -145,7 +146,7 @@ fn copy_reproduces_a_multi_level_dense_name_index() {
     }
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.copy("payload", "payload_copy").unwrap();
         session.commit().unwrap();
     }
@@ -200,7 +201,7 @@ fn copy_reproduces_huge_dense_attrs() {
     );
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.copy("payload", "payload_copy").unwrap();
         session.commit().unwrap();
     }
@@ -248,7 +249,7 @@ fn cross_file_copy_reproduces_dense_attrs() {
 
     {
         let source = File::open(&src_path).unwrap();
-        let session = File::open_rw(&dst_path).unwrap();
+        let session = session::open_rw(&dst_path).unwrap();
         session.copy_from(&source, "payload", "payload").unwrap();
         session.copy_from(&source, "bundle", "bundle").unwrap();
         session.commit().unwrap();
@@ -309,12 +310,13 @@ fn c_written_dense_attr_dataset_copies_in_place() {
                 .write_scalar(&value)
                 .unwrap();
         }
+        drop(ds);
         file.close().unwrap();
     }
     assert_file_has_fractal_heap(&path);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.copy("calibration", "calibration_copy").unwrap();
         session.commit().unwrap();
     }
@@ -361,6 +363,7 @@ fn cross_file_copy_refuses_variable_length_dense_attrs() {
                 )
                 .unwrap();
         }
+        drop(ds);
         file.close().unwrap();
     }
     assert_file_has_fractal_heap(&src_path);
@@ -372,7 +375,7 @@ fn cross_file_copy_refuses_variable_length_dense_attrs() {
     }
 
     let source = File::open(&src_path).unwrap();
-    let session = File::open_rw(&dst_path).unwrap();
+    let session = session::open_rw(&dst_path).unwrap();
     let err = session
         .copy_from(&source, "vds", "vds")
         .expect_err("variable-length dense attrs must be refused cross-file");

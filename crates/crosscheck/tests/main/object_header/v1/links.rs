@@ -20,6 +20,7 @@ use test_util::object_header::v1::Record;
 use test_util::widths::Widths;
 use test_util_hdf5::__private::c_object;
 use test_util_hdf5::file;
+use test_util_hdf5::session;
 use test_util_hdf5::soft_link;
 use test_util_hdf5::soft_link::NativeLink;
 
@@ -92,7 +93,7 @@ fn a_sibling_edit_preserves_the_link_messages_of_a_version_1_header(
     assert_eq!(before, expected_orders);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .group("g")
             .unwrap()
@@ -231,7 +232,7 @@ fn an_edit_of_a_group_mixing_a_symbol_table_with_link_messages_is_rejected_and_l
     std::fs::write(&path, &bytes).unwrap();
 
     let error = {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .group("g")
             .unwrap()

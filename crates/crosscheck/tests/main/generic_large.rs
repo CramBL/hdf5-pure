@@ -4,7 +4,6 @@
 
 use hdf5_pure::AttrValue;
 use hdf5_pure::DatatypeByteOrder;
-use hdf5_pure::File;
 use rstest::rstest;
 use test_util::temp;
 use test_util_hdf5::file_space_oracle;
@@ -14,6 +13,7 @@ use test_util_hdf5::generic_large::State;
 use test_util_hdf5::native_fixtures::Fixture;
 use test_util_hdf5::numeric::ByteOrder;
 use test_util_hdf5::reader::ReadBackend;
+use test_util_hdf5::session;
 
 #[test]
 fn libhdf5_reads_independent_generic_large() {
@@ -47,7 +47,7 @@ fn native_generic_large_preserves_contents_and_unmodified_headers(
     Fixture::GenericLarge.assert_contents(&file, order);
     drop(file);
     let header = HeaderImage::read(&path);
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     file.root().set_attr("probe", AttrValue::I32(9)).unwrap();
     file.commit().unwrap();
     drop(file);

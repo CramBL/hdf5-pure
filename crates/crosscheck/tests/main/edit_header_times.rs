@@ -11,6 +11,7 @@ use hdf5_pure::{AttrValue, File};
 use libhdf5::plist::group_create::{AttrPhaseChange, GroupCreate, GroupCreateBuilder};
 
 use test_util_hdf5::file;
+use test_util_hdf5::session;
 
 /// The custom attribute thresholds stored on the fixture objects.
 const PHASE_CHANGE: AttrPhaseChange = AttrPhaseChange {
@@ -129,7 +130,7 @@ fn an_in_place_edit_keeps_a_headers_times_and_phase_change_thresholds() {
     let edit_started = now_secs();
 
     {
-        let s = File::open_rw(&p).expect("the editor opens the fixture");
+        let s = session::open_rw(&p).expect("the editor opens the fixture");
         s.group("g")
             .expect("the group is reachable")
             .set_attr("added", AttrValue::I64(7))
@@ -194,7 +195,7 @@ fn attribute_lifecycles_preserve_timestamps_through_repack() {
     let mut previous = 1;
     for (stage, count) in [9, 32, 33, 24, 23, 33].into_iter().enumerate() {
         {
-            let file = File::open_rw(&source).unwrap();
+            let file = session::open_rw(&source).unwrap();
             for index in previous.min(count)..previous.max(count) {
                 let name = format!("value{index:03}");
                 if count > previous {

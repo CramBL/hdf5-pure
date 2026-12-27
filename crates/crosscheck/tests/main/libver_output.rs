@@ -52,6 +52,7 @@ use test_util::superblock;
 use test_util_hdf5::dataset;
 #[cfg(feature = "__libhdf5-1.10")]
 use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::session;
 
 /// A file exercising everything the 1.8 format still carries: contiguous
 /// datasets of two types, compact attributes on all three kinds of object, a
@@ -182,7 +183,7 @@ fn an_edit_session_keeps_a_1_8_file_in_the_1_8_format() {
     write_v18(&path);
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.root()
             .create_dataset("flat", |d| {
                 d.with_data::<i32>(&[1, 2, 3]);

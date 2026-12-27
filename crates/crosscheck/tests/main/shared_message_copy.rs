@@ -15,6 +15,7 @@ use libhdf5::plist::dataset_create::Layout as NativeLayout;
 use libhdf5::plist::file_create::{SharedMessageIndex, SharedMessageType, Sizeof, SizeofInfo};
 use rstest::rstest;
 use test_util_hdf5::__private::c_object;
+use test_util_hdf5::session;
 
 #[rstest]
 #[case::delete_originals_first(true)]
@@ -63,7 +64,7 @@ fn copy_chunked_dataset_with_shared_heap_dataspace_preserves_values_and_refcount
     }
 
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         file.copy("b", "c").unwrap();
         file.commit().unwrap();
         file.close().unwrap();
@@ -181,7 +182,7 @@ fn copy_chunked_dataset_with_committed_datatype_increments_reference_count() {
     };
 
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         file.copy("chunked", "copied").unwrap();
         file.commit().unwrap();
         file.close().unwrap();
@@ -328,7 +329,7 @@ fn copy_datasets_with_shared_heap_and_shareable_messages_survives_libhdf5_deleti
     }
 
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         file.copy("ch1", "ch_copy").unwrap();
         file.copy("ct1", "ct_copy").unwrap();
         file.copy("cp1", "cp_copy").unwrap();
@@ -457,7 +458,7 @@ fn copy_group_with_shared_attributes_and_shared_attribute_fields_survives_deleti
     }
 
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         file.copy("g1", "g_copy").unwrap();
         file.commit().unwrap();
         file.close().unwrap();
@@ -545,7 +546,7 @@ fn copy_chunked_dataset_with_shared_messages_at_four_byte_offsets_succeeds() {
     }
 
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         file.copy("b", "c").unwrap();
         file.commit().unwrap();
         file.close().unwrap();
@@ -609,7 +610,7 @@ fn cross_file_copy_rejects_shared_heap_dataset_without_modifying_destination(
     let dst_before = fs::read(&dst_path).unwrap();
 
     let src = File::open(&src_path).unwrap();
-    let dst = File::open_rw(&dst_path).unwrap();
+    let dst = session::open_rw(&dst_path).unwrap();
     let error = dst.copy_from(&src, "b", "c").unwrap_err();
     assert!(
         matches!(

@@ -8,6 +8,7 @@ use libhdf5::{ObjectReference as _, ObjectReference1, ReferencedObject};
 use test_util_hdf5::__private::heap_members::MemberLifetime;
 use test_util_hdf5::file;
 use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::session;
 
 use crate::test_util::c_object;
 
@@ -54,6 +55,7 @@ fn libhdf5_reads_staged_appends_and_unchanged_object_and_region_references() {
             .unwrap()
             .write(&[VarLenArray::from_slice(&[shared_ref])])
             .unwrap();
+        drop(holder);
         native.close().unwrap();
     }
 
@@ -73,7 +75,7 @@ fn libhdf5_reads_staged_appends_and_unchanged_object_and_region_references() {
 
     let expected: Vec<i32> = (100..118).collect();
     {
-        let pure = File::open_rw(&path).unwrap();
+        let pure = session::open_rw(&path).unwrap();
         pure.dataset("shared_a")
             .unwrap()
             .write_staged(|b| {
@@ -115,6 +117,7 @@ fn libhdf5_reads_staged_appends_and_unchanged_object_and_region_references() {
         ds_shared.attrs().unwrap()["note"],
         AttrValue::String("n".repeat(320))
     );
+    drop(objects);
     pure.close().unwrap();
 
     let native = file::libhdf5_open(&path);
@@ -139,6 +142,7 @@ fn libhdf5_reads_staged_appends_and_unchanged_object_and_region_references() {
         panic!("expected dereferenced dataset, got {object:?}");
     };
     assert_eq!(ds.read_raw::<i32>().unwrap(), expected);
+    drop(ds);
     let dim_list = native
         .dataset("dim_holder")
         .unwrap()
@@ -151,6 +155,7 @@ fn libhdf5_reads_staged_appends_and_unchanged_object_and_region_references() {
         panic!("expected DIMENSION_LIST dataset, got {object:?}");
     };
     assert_eq!(ds.read_raw::<i32>().unwrap(), expected);
+    drop(ds);
     native.close().unwrap();
 }
 
@@ -197,7 +202,7 @@ fn libhdf5_reads_interleaved_staged_and_immediate_appends_on_split_headers() {
     };
 
     {
-        let pure = File::open_rw(&path).unwrap();
+        let pure = session::open_rw(&path).unwrap();
         for (name, extra) in [
             ("single", vec![3, 4]),
             ("fixed", vec![40, 50]),

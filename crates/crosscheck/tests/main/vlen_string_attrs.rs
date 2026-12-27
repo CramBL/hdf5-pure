@@ -20,6 +20,7 @@ use hdf5_pure::VariableLengthStringType;
 use hdf5_pure::VariableLengthType;
 use hdf5_pure::{AttrValue, File, FileBuilder};
 use libhdf5::types::{TypeDescriptor, VarLenAscii, VarLenUnicode};
+use test_util_hdf5::session;
 
 /// The four values under test, one per variant, keyed by the attribute name
 /// each is written under.
@@ -308,7 +309,7 @@ fn an_edit_session_writes_the_standard_datatype() {
     b.write(&path).unwrap();
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         let mut d = s.dataset("d").unwrap();
         for (name, value) in cases() {
             d.set_attr(name, value).unwrap();
@@ -359,7 +360,7 @@ fn a_dense_rebuild_keeps_the_standard_datatype() {
     b.write(&path).unwrap();
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         let mut d = s.dataset("d").unwrap();
         for (name, value) in cases() {
             d.set_attr(name, value).unwrap();

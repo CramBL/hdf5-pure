@@ -34,6 +34,7 @@ use hdf5_pure_format::__private::{
 use rstest::rstest;
 use test_util_hdf5::heap_interop;
 use test_util_hdf5::reader::ReadBackend;
+use test_util_hdf5::session;
 
 /// Write a group of `n` single-i32 datasets `g/d{i}` with the latest format, so
 /// the C library stores the links densely in a fractal heap.
@@ -951,7 +952,7 @@ fn edits_reject_corrupt_checksummed_direct_blocks() {
         vec![0]
     );
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().delete("g/d0").unwrap();
         let error = session.commit().unwrap_err();
         let Error::Format(error) = error else {

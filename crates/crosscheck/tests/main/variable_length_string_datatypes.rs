@@ -1,9 +1,9 @@
 #![cfg(feature = "libhdf5")]
 
-use hdf5_pure::{CompoundTypeBuilder, Datatype, File, FileBuilder, LibVer, VariableLengthType};
+use hdf5_pure::{CompoundTypeBuilder, Datatype, FileBuilder, LibVer, VariableLengthType};
 use libhdf5::types::{TypeDescriptor, VarLenArray, VarLenAscii};
 use rstest::rstest;
-use test_util_hdf5::{dataset, global_heap_fixture};
+use test_util_hdf5::{dataset, global_heap_fixture, session};
 
 #[rstest]
 #[case::new_file("built", &["alpha", "", "gamma"])]
@@ -24,7 +24,7 @@ fn libhdf5_reads_variable_length_ascii_strings(
         .create_dataset("overwritten")
         .with_vlen_ascii_strings(&["before"; 3]);
     builder.write(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     file.root()
         .create_dataset("created", |dataset| {
             dataset.with_vlen_ascii_strings(&["delta", "epsilon"]);

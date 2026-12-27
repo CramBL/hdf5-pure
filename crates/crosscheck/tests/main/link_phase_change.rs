@@ -42,6 +42,8 @@ use test_util_hdf5::dense_links;
 use test_util_hdf5::file_space;
 #[cfg(feature = "__libhdf5-1.10")]
 use test_util_hdf5::reader::ReadBackend;
+#[cfg(feature = "__libhdf5-1.10")]
+use test_util_hdf5::session;
 
 #[cfg(feature = "__libhdf5-1.10")]
 #[rstest]
@@ -334,7 +336,7 @@ fn created_policy_survives_edit_boundaries_and_symbolic_links(
     group.link_external("外部.h5", "/目标", "external").unwrap();
     drop(group);
     native.close().unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let group = file.group(target.path()).unwrap();
     for index in 6..13 {
         group.delete(&link_name(index)).unwrap();
@@ -343,14 +345,14 @@ fn created_policy_survives_edit_boundaries_and_symbolic_links(
     drop(group);
     file.close().unwrap();
     check_edited(&path, target, policy, 6, GroupStorageType::Dense);
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let group = file.group(target.path()).unwrap();
     group.delete(&link_name(5)).unwrap();
     file.commit().unwrap();
     drop(group);
     file.close().unwrap();
     check_edited(&path, target, policy, 5, below_minimum);
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let group = file.group(target.path()).unwrap();
     for index in 5..10 {
         group
@@ -363,7 +365,7 @@ fn created_policy_survives_edit_boundaries_and_symbolic_links(
     drop(group);
     file.close().unwrap();
     check_edited(&path, target, policy, 10, below_minimum);
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let group = file.group(target.path()).unwrap();
     group
         .create_dataset(&link_name(10), |builder| {

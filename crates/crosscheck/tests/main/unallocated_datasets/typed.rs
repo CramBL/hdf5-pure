@@ -16,6 +16,7 @@ use rstest::rstest;
 use test_util_hdf5::dataset::AppendMode;
 use test_util_hdf5::file;
 use test_util_hdf5::file_space;
+use test_util_hdf5::session;
 
 use super::support::{self, Creation};
 
@@ -180,7 +181,7 @@ fn typed_fixed_elements_initialize_and_append_batches<T, N>(
         }
         Creation::Edit => {
             builder.write(&path).unwrap();
-            let file = File::open_rw(&path).unwrap();
+            let file = session::open_rw(&path).unwrap();
             file.root().create_dataset("schema", configure).unwrap();
             file.commit().unwrap();
             file.close().unwrap();

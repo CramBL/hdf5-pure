@@ -26,7 +26,7 @@ use libhdf5::plist::file_create::FileSpaceStrategy as CStrategy;
 use libhdf5::types::VarLenUnicode;
 use rstest::rstest;
 
-use test_util_hdf5::{dataset, file, lock};
+use test_util_hdf5::{dataset, file, lock, session};
 
 /// Assert both libraries agree with `expected`, and that the C library also
 /// reports the layout we intended (chunked, not silently contiguous).
@@ -315,7 +315,7 @@ fn c_library_reads_an_overwritten_contiguous_vlen_string_dataset() {
         "replacement-three".to_owned(),
     ];
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .dataset("labels")
             .unwrap()
@@ -351,7 +351,7 @@ fn c_library_reads_an_overwritten_filtered_chunked_vlen_string_dataset() {
 
     let after: Vec<String> = (0..64).map(|i| format!("overwritten-value-{i}")).collect();
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .dataset("labels")
             .unwrap()
@@ -405,7 +405,7 @@ fn a_c_written_vlen_string_dataset_can_be_overwritten() {
 
     let after = vec!["delta".to_owned(), "epsilon".to_owned(), "zeta".to_owned()];
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .dataset("labels")
             .unwrap()
@@ -467,7 +467,7 @@ fn c_library_reads_an_overwritten_compact_vlen_string_dataset() {
         "replacement-three".to_owned(),
     ];
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .dataset("labels")
             .unwrap()
@@ -561,7 +561,7 @@ fn paged_global_heap_references_survive_creation_edit_and_reopen(
         );
     }
     {
-        let editable = File::open_rw(&path).unwrap();
+        let editable = session::open_rw(&path).unwrap();
         editable
             .dataset("contiguous")
             .unwrap()
@@ -644,7 +644,7 @@ fn libhdf5_reads_its_paged_vlen_dataset_after_a_raw_collection_replacement(
         ["reference-first", "reference-second"]
     );
     {
-        let editable = File::open_rw(&path).unwrap();
+        let editable = session::open_rw(&path).unwrap();
         editable
             .dataset("labels")
             .unwrap()

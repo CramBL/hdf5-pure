@@ -14,6 +14,7 @@ use hdf5_pure_format::__private::{FormatWidths, FractalHeapHeader};
 
 use test_util::fractal_heap;
 use test_util_hdf5::heap_interop;
+use test_util_hdf5::session;
 use test_util_hdf5::storage;
 
 use crate::heap_allocations::{AllocationClass, Heap};
@@ -86,7 +87,7 @@ fn assert_huge_only_storage_unavailable(path: &Path) -> u16 {
 }
 
 fn assert_live_heap_storage(path: &Path, heap: &Heap<'_>) {
-    let file = File::open_rw(path).unwrap();
+    let file = session::open_rw(path).unwrap();
     let allocations = heap
         .allocations
         .iter()

@@ -22,6 +22,7 @@ use tempfile::TempDir;
 use test_util::global_heap;
 use test_util::widths::Widths;
 use test_util_hdf5::global_heap_fixture;
+use test_util_hdf5::session;
 use test_util_hdf5::storage;
 
 #[rstest]
@@ -402,7 +403,7 @@ fn assert_collections_survive_owner_deletion(path: &Path) {
     let collections = global_heap::collection_ranges(&before, Widths::EIGHT);
     assert!(!collections.is_empty());
     for (index, collection) in collections.iter().enumerate() {
-        let file = File::open_rw(path).unwrap();
+        let file = session::open_rw(path).unwrap();
         file.root()
             .create_dataset("probe", |builder| {
                 builder.with_vlen_strings(&["x"]);

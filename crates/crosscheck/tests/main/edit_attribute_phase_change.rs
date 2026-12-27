@@ -20,6 +20,7 @@ use rstest::rstest;
 
 use test_util_hdf5::heap_allocations;
 use test_util_hdf5::reader::ReadBackend;
+use test_util_hdf5::session;
 use test_util_hdf5::space_ownership::{self, SharedStorage};
 use test_util_hdf5::storage;
 
@@ -36,7 +37,7 @@ fn ordered_attribute_batches_preserve_values_and_creation_indices(
     create_fixture(&path, owner, AttrCreationOrder::Indexed, 8, 6, 1);
     let mut expected = BTreeMap::new();
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         owner.set_attribute(
             &file,
             &attr_name(0),
@@ -165,7 +166,7 @@ fn compact_attribute_edits_use_stored_policy(
     let changed = if overwrite { initial - 1 } else { initial };
     let count = initial + usize::from(!overwrite);
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         owner.set_attribute(&file, &attr_name(changed), AttrValue::I64(71));
         file.commit().unwrap();
     }
@@ -247,7 +248,7 @@ fn oversized_attributes_override_compact_policy(
     let before = inspect_storage(&path, owner, false, AttrCreationOrder::Untracked, 1);
     let value: Vec<i64> = (0..10_000).collect();
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         owner.set_attribute(&file, "large", AttrValue::I64Array(value.clone()));
         file.commit().unwrap();
     }
@@ -324,7 +325,7 @@ fn dense_attribute_deletions_use_stored_policy(
         .collect();
     removed.sort_unstable();
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         for &index in &removed {
             owner.remove_attribute(&file, &attr_name(index));
         }
@@ -479,7 +480,7 @@ fn oversized_survivor_keeps_dense_attribute_storage(
     expected.insert("large".into(), AttrValue::I64Array(big.clone()));
     assert_eq!(owner.attributes(&File::open(&path).unwrap()), expected);
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         for index in 0..7 {
             owner.remove_attribute(&file, &attr_name(index));
             expected.remove(&attr_name(index));
@@ -582,7 +583,7 @@ fn repack_preserves_attribute_policy_form_and_creation_metadata(
     }
     let mut next = initial;
     {
-        let file = File::open_rw(&destination).unwrap();
+        let file = session::open_rw(&destination).unwrap();
         if dense {
             owner.remove_attribute(&file, &attr_name(removed));
             values.remove(&attr_name(removed)).unwrap();
@@ -596,7 +597,7 @@ fn repack_preserves_attribute_policy_form_and_creation_metadata(
     }
     assert_reconstruction(&destination, owner, order, false, next, &values);
     {
-        let file = File::open_rw(&destination).unwrap();
+        let file = session::open_rw(&destination).unwrap();
         for index in 0..(33 - values.len()) {
             let name = format!("added{index:03}");
             let value = i64::try_from(index).unwrap() + 100;
@@ -771,7 +772,7 @@ fn repack_preserves_other_attribute_policies_and_empty_sets(
         (maximum, minimum),
     );
     {
-        let file = File::open_rw(&destination).unwrap();
+        let file = session::open_rw(&destination).unwrap();
         if remove {
             let name = values.keys().next().unwrap().clone();
             owner.remove_attribute(&file, &name);
@@ -838,7 +839,7 @@ fn repack_preserves_vlen_committed_types_and_nonlexical_creation_order(
     }
     let settings;
     {
-        let file = File::open_rw(&source).unwrap();
+        let file = session::open_rw(&source).unwrap();
         let value = Value::Ascii("prepared payload".into());
         owner.set_attribute(&file, "a032", value.pure());
         values.insert("a032".into(), value);
@@ -883,7 +884,7 @@ fn repack_preserves_vlen_committed_types_and_nonlexical_creation_order(
     let mut live = Vec::new();
     for round in 0..4 {
         {
-            let file = File::open_rw(&destination).unwrap();
+            let file = session::open_rw(&destination).unwrap();
             for name in &removals {
                 owner.remove_attribute(&file, name);
                 values.remove(name).unwrap();
@@ -960,7 +961,7 @@ fn repack_keeps_an_oversized_survivor_dense_until_it_is_removed(
         Some((32, 24))
     );
     {
-        let file = File::open_rw(&destination).unwrap();
+        let file = session::open_rw(&destination).unwrap();
         owner.remove_attribute(&file, "a031");
         file.commit().unwrap();
         file.close().unwrap();
@@ -989,7 +990,7 @@ fn repack_keeps_an_oversized_survivor_dense_until_it_is_removed(
         native.close().unwrap();
     }
     {
-        let file = File::open_rw(&destination).unwrap();
+        let file = session::open_rw(&destination).unwrap();
         owner.remove_attribute(&file, "huge");
         file.commit().unwrap();
         file.close().unwrap();
@@ -1023,7 +1024,7 @@ fn attribute_cycles_preserve_values_identity_and_reusable_storage(
     let mut dense_live = Vec::new();
     for round in 0..8 {
         {
-            let file = File::open_rw(&path).unwrap();
+            let file = session::open_rw(&path).unwrap();
             for name in &removals {
                 owner.remove_attribute(&file, name);
                 values.remove(name).unwrap();
@@ -1115,7 +1116,7 @@ fn compact_reversion_and_dense_promotion_preserve_object_references(
         Some((32, 24))
     );
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         for index in 0..12 {
             owner.remove_attribute(&file, &attr_name(index));
             values.remove(&attr_name(index)).unwrap();
@@ -1137,7 +1138,7 @@ fn compact_reversion_and_dense_promotion_preserve_object_references(
     assert_native_object_reference_state(&path, owner, &values, 0);
 
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         for index in 0..11 {
             owner.set_attribute(&file, &format!("promoted{index:02}"), AttrValue::I64(index));
         }
@@ -1270,7 +1271,7 @@ fn shared_attributes_reject_edits_without_changing_file_bytes(#[case] dense: boo
         );
     }
     let before = std::fs::read(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     file.group("g1").unwrap().remove_attr("shared").unwrap();
     let error = file.commit().unwrap_err();
     if dense {

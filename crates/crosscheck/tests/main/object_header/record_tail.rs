@@ -13,6 +13,7 @@ use rstest::rstest;
 use test_util::dataspace;
 use test_util::sohm;
 use test_util_hdf5::__private::c_object;
+use test_util_hdf5::session;
 
 #[rstest]
 #[case::version_1(
@@ -55,7 +56,7 @@ fn an_attribute_edit_preserves_the_record_tail_for_libhdf5() {
     let before = dataspace_record(&path, address);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .dataset("a")
             .unwrap()

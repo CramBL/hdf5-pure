@@ -23,7 +23,8 @@
 //! correctly out of files whose headers declared none. The count-driven loop is
 //! in `h5repack`'s tool code, not in the library.
 
-use hdf5_pure::{AttrValue, File, FileBuilder};
+use hdf5_pure::{AttrValue, FileBuilder};
+use test_util_hdf5::session;
 
 /// libhdf5's declared attribute count for `obj`, and the names it finds by
 /// iterating. A file this crate writes correctly makes these agree; the defect
@@ -144,7 +145,7 @@ fn c_counts_the_attributes_an_edit_session_added() {
     b.write(&path).unwrap();
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.dataset("d")
             .unwrap()
             .set_attr("MATLAB_class", AttrValue::AsciiString("double".into()))

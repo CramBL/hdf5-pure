@@ -5,7 +5,6 @@
 //! when this crate did (unfiltered any-length and filtered whole-chunk).
 
 use hdf5_pure::DeflateLevel;
-use hdf5_pure::File;
 use libhdf5::Extent;
 use libhdf5::file::LibraryVersion;
 use libhdf5::plist::file_create::FileSpaceStrategy as CStrategy;
@@ -199,7 +198,7 @@ fn vlen_strings_read_in_rw_sessions_across_append() {
         assert_eq!(labels.read_string().unwrap(), expected);
     }
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         assert_eq!(
             file.dataset("labels").unwrap().read_string().unwrap(),
             expected
@@ -276,9 +275,10 @@ fn open_rw_inplace_append_to_a_persisting_file_reads_back_in_c() {
     file_space::write_persisting_unlimited_i32(&path, 8, 4, 1);
 
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let mut ds = file.dataset("d").unwrap();
         ds.append(&(8..40).collect::<Vec<i32>>()).unwrap();
+        drop(ds);
         file.close().unwrap();
     }
 
@@ -304,9 +304,10 @@ fn open_rw_inplace_append_to_a_paged_file_stays_page_aligned() {
     paged::write_unlimited_i32(&path, 4096, true, 64, 64);
 
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let mut ds = file.dataset("d").unwrap();
         ds.append(&(64..2000).collect::<Vec<i32>>()).unwrap();
+        drop(ds);
         file.close().unwrap();
     }
 

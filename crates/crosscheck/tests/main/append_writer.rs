@@ -1,17 +1,11 @@
 #![cfg(feature = "__libhdf5-1.10")]
-//! Interop tests for in-place appends through an owned handle: append to a
-//! filtered, unlimited,
-//! Extensible-Array-indexed dataset and confirm libhdf5
-//! (`hdf5-metno`) reads the grown dataset back exactly — including datasets the C
-//! library itself created, whose incompressible chunks carry a nonzero per-chunk
-//! filter mask that in-place appends must leave untouched. Because `File::open_rw` + `Dataset::append`
-//! mutates the index in place (rather than rebuilding it), this also exercises
-//! byte-for-byte-compatible incremental Extensible-Array growth.
+//! Interoperability tests for in-place dataset appends through an editing session.
 
 use hdf5_pure::{File, FileAccessProperties, SyncPolicy};
 
 use test_util_hdf5::dataset::{self, AppendInteropFixture, Unlimited};
 use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::session;
 
 /// Append `values` one element per call in a single session.
 ///
@@ -89,7 +83,7 @@ fn c_empty_unallocated_index_initializes_on_its_first_append() {
         .filters(dataset::SHUFFLE_DEFLATE_6)
         .stored_as(ByteOrder::LittleEndian.i32_datatype())
         .libhdf5_create(&path);
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut target = file.dataset("d").unwrap();
     assert_eq!(target.shape().unwrap(), [0]);
     assert!(target.chunks().unwrap().is_empty());

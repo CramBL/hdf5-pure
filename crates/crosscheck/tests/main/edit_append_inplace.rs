@@ -106,7 +106,7 @@ fn append_inplace_to_c_dataset_both_read() {
     Unlimited::new("d", &(0..8).collect::<Vec<i32>>(), 4).libhdf5_create(&path);
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.dataset("d").unwrap().append(&[8, 9, 10, 11, 12]).unwrap(); // any length (unfiltered)
     }
 
@@ -131,7 +131,7 @@ fn append_inplace_grows_a_filtered_partial_tail_both_read() {
         .libhdf5_create(&path);
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         let mut ds = s.dataset("d").unwrap();
         ds.append(&[8, 9]).unwrap(); // leaves a partial trailing chunk
         ds.append(&[10, 11]).unwrap(); // grows it
@@ -157,7 +157,7 @@ fn append_inplace_grows_a_c_written_filtered_partial_tail() {
         .libhdf5_create(&path); // 10 % 4 != 0
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         let mut ds = s.dataset("d").unwrap();
         ds.append(&[10, 11]).unwrap(); // completes the C-written partial chunk
         ds.append(&[12]).unwrap(); // opens a new one
@@ -185,7 +185,7 @@ fn hard_link_aliasing_append_inplace_stays_coherent() {
     }
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.dataset("d").unwrap().append(&[4, 5]).unwrap(); // via "d"    -> 0..6
         s.dataset("alias").unwrap().append(&[6, 7]).unwrap(); // via alias -> 0..8
         s.dataset("d").unwrap().append(&[8]).unwrap(); // via "d"    -> 0..9
@@ -212,11 +212,13 @@ fn c_dataset_with_attribute_info_accepts_set_dataset_attr() {
         ds.write(&[1i32, 2, 3, 4]).unwrap();
         let a = ds.new_attr::<i64>().shape(()).create("orig").unwrap();
         a.write_scalar(&7i64).unwrap();
+        drop(a);
+        drop(ds);
         file.close().unwrap();
     }
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.dataset("d")
             .unwrap()
             .set_attr("added", AttrValue::I64(3))
@@ -231,6 +233,7 @@ fn c_dataset_with_attribute_info_accepts_set_dataset_attr() {
     let orig: i64 = d.attr("orig").unwrap().read_scalar().unwrap();
     let added: i64 = d.attr("added").unwrap().read_scalar().unwrap();
     assert_eq!((orig, added), (7, 3));
+    drop(d);
     c.close().unwrap();
 
     // Pure reader agrees.
@@ -264,7 +267,7 @@ fn c_group_with_attribute_info_accepts_set_group_attr() {
     }
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.group("grp")
             .unwrap()
             .set_attr("added", AttrValue::I64(22))
@@ -292,7 +295,7 @@ fn set_dataset_attr_on_chunked_dataset_c_reads() {
     Unlimited::new("d", &(0..8).collect::<Vec<i32>>(), 4).libhdf5_create(&path);
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.dataset("d")
             .unwrap()
             .set_attr("checked", AttrValue::I64(1))
@@ -330,7 +333,7 @@ fn set_dataset_attr_multi_hard_link_updates_shared_object_in_place() {
     };
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.dataset("d")
             .unwrap()
             .set_attr("x", AttrValue::I64(1))
@@ -413,7 +416,7 @@ fn combined_mixed_edits_c_readable() {
     }
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.dataset("log").unwrap().append(&[4, 5, 6, 7]).unwrap(); // immediate -> 0..8
         s.root().create_group("run").unwrap(); // staged
         s.dataset("keep")
@@ -483,7 +486,7 @@ fn a_filtered_partial_tail_with_two_hard_links_appends_in_place() {
         file.close().unwrap();
     }
 
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     {
         let mut ds = session.dataset("d").unwrap();
         let mut app = ds.buffered_appender().unwrap();

@@ -22,6 +22,7 @@ use libhdf5::plist::file_access::LibraryVersion;
 use rstest::rstest;
 use tempfile::TempDir;
 use test_util_hdf5::reader::ReadBackend;
+use test_util_hdf5::session;
 
 #[rstest]
 #[case::earliest(LibraryVersion::V18)]
@@ -252,7 +253,7 @@ fn a_c_written_filtered_huge_object_has_a_type_two_record(
     expected.sort();
     assert_eq!(names, expected);
     file.close().unwrap();
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     session.root().delete("g").unwrap();
     session.commit().unwrap();
     session.close().unwrap();
