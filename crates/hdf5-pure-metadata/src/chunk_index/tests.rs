@@ -1,9 +1,8 @@
 use alloc::vec;
 use alloc::vec::Vec;
-use core::cell::RefCell;
 use core::num::NonZeroU64;
 
-use hdf5_pure_core::__private::{FileRange, ReadAt};
+use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::{
     AddressRange, BaseAddress, FormatError, LengthWidth, MaxExtent, OffsetWidth, PhysicalAddress,
@@ -21,6 +20,7 @@ use test_util::btree::v2 as btree_v2;
 use test_util::bytes as test_bytes;
 use test_util::image::Image;
 use test_util::widths::Widths;
+use test_util_io::{CountingReadAt, NonResidentBytes, ObservedReadAt};
 
 use crate::address::{AddressMap, ImageFormat};
 use crate::chunk_window::ChunkWindow;
@@ -36,40 +36,6 @@ const FORMAT_WIDTHS: FormatWidths = FormatWidths {
 const ELEMENT_SIZE: u64 = 4;
 const CHUNK_ELEMENTS: u64 = 4;
 const CHUNK_BYTES: u64 = CHUNK_ELEMENTS * ELEMENT_SIZE;
-
-struct RecordingReader<'a> {
-    bytes: &'a [u8],
-    reads: RefCell<Vec<FileRange>>,
-}
-
-impl<'a> RecordingReader<'a> {
-    fn new(bytes: &'a [u8]) -> Self {
-        Self {
-            bytes,
-            reads: RefCell::new(Vec::new()),
-        }
-    }
-
-    fn clear_reads(&self) {
-        self.reads.borrow_mut().clear();
-    }
-
-    fn reads(&self) -> Vec<FileRange> {
-        self.reads.borrow().clone()
-    }
-}
-
-impl ReadAt<PhysicalAddress> for RecordingReader<'_> {
-    fn len(&self) -> u64 {
-        self.bytes.len().to_u64()
-    }
-
-    fn read_into(&self, address: PhysicalAddress, buffer: &mut [u8]) -> Result<(), FormatError> {
-        let range = FileRange::new(address, buffer.len().to_u64())?;
-        self.reads.borrow_mut().push(range);
-        ReadAt::read_into(self.bytes, address, buffer)
-    }
-}
 
 #[derive(Clone, Copy, Debug)]
 enum IndexFixtureKind {
@@ -528,7 +494,8 @@ fn portable_readers_match_resident_views_without_reading_chunk_payloads(
     let resident = PhysicalBytes::new(&physical_image, addresses)
         .stored()
         .unwrap();
-    let acquisition = RecordingReader::new(&physical_image);
+    let acquisition =
+        ObservedReadAt::new(NonResidentBytes::new(&physical_image).with_owned_metadata());
     let portable = PhysicalView::with_format(&acquisition, context).stored();
 
     let DataLayout::Chunked {
@@ -583,7 +550,8 @@ fn portable_readers_match_resident_views_without_reading_chunk_payloads(
         .iter()
         .map(|range| addresses.to_physical_range(*range).unwrap())
         .collect();
-    for read in acquisition.reads() {
+    for (address, length) in acquisition.reads() {
+        let read = FileRange::new(PhysicalAddress::new(address), length.to_u64()).unwrap();
         for &payload in &physical_payloads {
             assert!(
                 !ranges_overlap(read, payload),
@@ -592,7 +560,7 @@ fn portable_readers_match_resident_views_without_reading_chunk_payloads(
         }
     }
 
-    acquisition.clear_reads();
+    acquisition.clear();
     let resident_spans = super::collect_chunked_storage_spans(
         &resident,
         &fixture.layout,
@@ -621,7 +589,8 @@ fn portable_readers_match_resident_views_without_reading_chunk_payloads(
     assert_eq!(resident_index_spans, fixture.expected_index_spans);
     assert_eq!(portable_index_spans, fixture.expected_index_spans);
 
-    for read in acquisition.reads() {
+    for (address, length) in acquisition.into_reads() {
+        let read = FileRange::new(PhysicalAddress::new(address), length.to_u64()).unwrap();
         for &payload in &physical_payloads {
             assert!(
                 !ranges_overlap(read, payload),
@@ -642,7 +611,7 @@ fn portable_readers_match_resident_views_without_reading_chunk_payloads(
 })]
 #[case::btree_v2(ChunkIndexLayout::BTreeV2 { address: None })]
 fn unallocated_chunk_indexes_return_empty_chunks_and_spans(#[case] index: ChunkIndexLayout) {
-    let acquisition = RecordingReader::new(&[]);
+    let acquisition = CountingReadAt::new(NonResidentBytes::new(&[]).with_owned_metadata());
     let context = ImageFormat::new(
         FORMAT_WIDTHS,
         AddressMap::from_effective_base(BaseAddress::ZERO),
@@ -673,7 +642,7 @@ fn unallocated_chunk_indexes_return_empty_chunks_and_spans(#[case] index: ChunkI
             .unwrap()
             .is_empty()
     );
-    assert!(acquisition.reads().is_empty());
+    assert_eq!(acquisition.read_count(), 0);
 }
 
 #[test]
@@ -894,7 +863,7 @@ fn btree_v1_window_pruning_skips_disjoint_leaves_and_payloads_through_portable_r
         FORMAT_WIDTHS,
         AddressMap::from_effective_base(BaseAddress::new(base)),
     );
-    let reader = RecordingReader::new(&physical);
+    let reader = ObservedReadAt::new(NonResidentBytes::new(&physical).with_owned_metadata());
     let view = PhysicalView::with_format(&reader, format).stored();
 
     let pruned = super::collect_btree_v1_chunks(
@@ -908,16 +877,17 @@ fn btree_v1_window_pruning_skips_disjoint_leaves_and_payloads_through_portable_r
     .unwrap();
     assert_eq!(pruned, vec![right_chunks[0].clone()]);
 
-    let reads = reader.reads();
+    let reads = reader.into_reads();
     assert!(!reads.is_empty());
     let left_leaf_physical = FileRange::new(
         PhysicalAddress::new(base + left_leaf_addr),
         left_leaf.len().to_u64(),
     )
     .unwrap();
-    for read in &reads {
+    for &(address, length) in &reads {
+        let read = FileRange::new(PhysicalAddress::new(address), length.to_u64()).unwrap();
         assert!(
-            !ranges_overlap(*read, left_leaf_physical),
+            !ranges_overlap(read, left_leaf_physical),
             "pruned traversal must not read disjoint left leaf {left_leaf_physical:?}, got {read:?}"
         );
         for chunk in left_chunks.iter().chain(&right_chunks) {
@@ -927,7 +897,7 @@ fn btree_v1_window_pruning_skips_disjoint_leaves_and_payloads_through_portable_r
             )
             .unwrap();
             assert!(
-                !ranges_overlap(*read, payload),
+                !ranges_overlap(read, payload),
                 "pruned traversal must not read chunk payload {payload:?}, got {read:?}"
             );
         }

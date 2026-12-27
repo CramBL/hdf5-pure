@@ -1,12 +1,10 @@
 use alloc::vec;
 use alloc::vec::Vec;
-use core::cell::RefCell;
 use core::num::NonZeroU64;
 
 use hdf5_pure_core::__private::{NonEmptyRange, ReadAt};
 use hdf5_pure_core::{
-    BaseAddress, FilterId, FormatError, LengthWidth, MetadataBytes, OffsetWidth, PhysicalAddress,
-    RelativeAddress,
+    BaseAddress, FilterId, FormatError, LengthWidth, OffsetWidth, PhysicalAddress, RelativeAddress,
 };
 use hdf5_pure_format::__private::{
     self, AccessMode, BTREE_V2_HUGE_OBJECT, BTREE_V2_HUGE_OBJECT_DIRECT, FilterDescription,
@@ -17,7 +15,7 @@ use test_util::btree::v2 as btree_v2;
 use test_util::fractal_heap;
 use test_util::free_space;
 use test_util::widths::Widths;
-use test_util_io::{NonResidentBytes, ObservedReadAt};
+use test_util_io::{CountingReadAt, NonResidentBytes, ObservedReadAt, OriginReadAt};
 
 use super::*;
 use crate::address::{AddressMap, ImageBounds, ImageFormat};
@@ -251,63 +249,6 @@ fn ownership_reads_only_prefixes_of_unchecksummed_direct_blocks() {
     );
 }
 
-/// Supplies borrowed or owned metadata at a caller-selected physical origin.
-struct StorageSource<'a> {
-    bytes: &'a [u8],
-    origin: u64,
-    owned: bool,
-    reads: RefCell<Vec<(u64, usize)>>,
-}
-
-impl ReadAt<PhysicalAddress> for StorageSource<'_> {
-    fn len(&self) -> u64 {
-        self.bytes.len().to_u64()
-    }
-    fn metadata_origin(&self) -> Result<PhysicalAddress, FormatError> {
-        Ok(PhysicalAddress::new(self.origin))
-    }
-    fn read_into(&self, _address: PhysicalAddress, _bytes: &mut [u8]) -> Result<(), FormatError> {
-        Err(FormatError::Source("unexpected payload read".into()))
-    }
-    fn read_metadata_bytes(
-        &self,
-        _address: PhysicalAddress,
-        _length: usize,
-    ) -> Result<Vec<u8>, FormatError> {
-        Err(FormatError::Source(
-            "unexpected vector metadata read".into(),
-        ))
-    }
-    fn read_metadata(
-        &self,
-        address: PhysicalAddress,
-        length: usize,
-    ) -> Result<MetadataBytes<'_>, FormatError> {
-        let offset = address.get();
-        self.reads.borrow_mut().push((offset, length));
-        let start = offset.to_usize()?;
-        let end = start
-            .checked_add(length)
-            .ok_or(FormatError::OffsetOverflow {
-                offset,
-                length: length.to_u64(),
-            })?;
-        let bytes = self
-            .bytes
-            .get(start..end)
-            .ok_or(FormatError::UnexpectedSourceEof {
-                expected: offset + length.to_u64(),
-                available: self.len(),
-            })?;
-        let physical = PhysicalAddress::new(self.origin).checked_add(offset)?;
-        if self.owned {
-            MetadataBytes::from_vec(physical.get(), bytes.to_vec())
-        } else {
-            MetadataBytes::from_slice(physical.get(), bytes)
-        }
-    }
-}
-
 #[rstest::rstest]
 #[case::direct_eof(false, false)]
 #[case::indirect_eof(true, false)]
@@ -340,12 +281,14 @@ fn storage_reads_preserve_block_extent_errors(
     place_storage_header(&mut image, &header);
     let mut physical = vec![0; base.to_usize().unwrap()];
     physical.extend_from_slice(&image);
-    let source = StorageSource {
-        bytes: &physical,
-        origin,
-        owned: false,
-        reads: RefCell::new(Vec::new()),
-    };
+    let source = CountingReadAt::new(
+        ObservedReadAt::new(OriginReadAt::new(
+            NonResidentBytes::new(&physical),
+            Ok(PhysicalAddress::new(origin)),
+        ))
+        .reject_read_into("unexpected payload read")
+        .reject_metadata_bytes("unexpected vector metadata read"),
+    );
     let stored = stored_view(
         &source,
         AddressMap::from_effective_base(BaseAddress::new(base)),
@@ -368,7 +311,7 @@ fn storage_reads_preserve_block_extent_errors(
         }
     };
     assert_eq!(error, FractalHeapStorageError::Format(expected));
-    assert_eq!(source.reads.borrow().len(), 2);
+    assert_eq!(source.read_count(), 2);
 }
 
 #[rstest::rstest]
@@ -947,12 +890,12 @@ fn filtered_huge_ownership_uses_encoded_extents_without_reading_payloads(
     let fixture = FilteredHugeStorage::new(direct, internal, managed);
     let mut physical = vec![0; base];
     physical.extend_from_slice(&fixture.bytes);
-    let source = StorageSource {
-        bytes: &physical,
-        origin,
-        owned: false,
-        reads: RefCell::new(Vec::new()),
-    };
+    let source = ObservedReadAt::new(OriginReadAt::new(
+        NonResidentBytes::new(&physical),
+        Ok(PhysicalAddress::new(origin)),
+    ))
+    .reject_read_into("unexpected payload read")
+    .reject_metadata_bytes("unexpected vector metadata read");
     let addresses = AddressMap::from_effective_base(BaseAddress::new(base.to_u64()));
     let storage = collect_fractal_heap_storage_from_source(
         &stored_view(&source, addresses),
@@ -1002,8 +945,7 @@ fn filtered_huge_ownership_uses_encoded_extents_without_reading_payloads(
     assert_eq!(storage.allocations(), expected);
     assert!(
         source
-            .reads
-            .borrow()
+            .into_reads()
             .iter()
             .all(|&(at, len)| at + len.to_u64() <= base.to_u64() + 0x1000)
     );
