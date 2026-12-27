@@ -9,7 +9,7 @@ use hdf5_pure_core::FileSpaceStrategy;
 use proptest::prelude::*;
 use proptest::test_runner::FileFailurePersistence;
 use rstest::rstest;
-use test_util::bytes as fixture_bytes;
+use test_util::bytes::{self as fixture_bytes, Aligned};
 use test_util::file_space_info::VERSION_1_PERSIST_FLAG_OFFSET;
 
 use super::message::{self, NUM_FILE_FSM_MANAGERS, VERSION_0, VERSION_1};
@@ -461,12 +461,11 @@ fn version_1_fields_preserve_independent_widths_and_unaligned_suffixes(
         manager_addrs: managers,
     }
     .build();
-    let mut unaligned = Aligned([0xbb; 136]);
-    unaligned.0[1..1 + body.len()].copy_from_slice(&body);
-    assert_eq!(unaligned.0[1..].as_ptr().addr() % 8, 1);
+    let mut unaligned = Aligned::<136>::filled(0xbb);
+    unaligned[1..1 + body.len()].copy_from_slice(&body);
+    assert_eq!(unaligned[1..].as_ptr().addr() % 8, 1);
     assert_eq!(
-        FileSpaceInfo::decode_prefix(&unaligned.0[1..body.len() + 3], widths)
-            .map(Parsed::into_value),
+        FileSpaceInfo::decode_prefix(&unaligned[1..body.len() + 3], widths).map(Parsed::into_value),
         Ok(expected.clone())
     );
     body[VERSION_1_PERSIST_FLAG_OFFSET] = u8::from(persist);
@@ -849,9 +848,6 @@ fn address_bits(address: DecodedRelativeAddress) -> Option<u64> {
         DecodedRelativeAddress::Undefined => None,
     }
 }
-
-#[repr(align(8))]
-struct Aligned([u8; 136]);
 
 fn widths(offset_size: u8, length_size: u8) -> FormatWidths {
     FormatWidths::from_sizes(offset_size, length_size).unwrap()

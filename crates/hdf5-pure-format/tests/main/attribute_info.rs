@@ -8,6 +8,7 @@ use hdf5_pure_format::__private::{
 use hdf5_pure_format::MessageType;
 use rstest::rstest;
 use test_util::attribute_info::{AttributeInfo, CreationOrderIndex, Width};
+use test_util::bytes::Aligned;
 use test_util::object_header::Message;
 use test_util::object_header::MessageType as FixtureMessageType;
 use test_util::object_header::v1::{self, MESSAGE_ALIGNMENT};
@@ -381,20 +382,17 @@ fn attribute_info_writes_only_its_encoding_to_an_unaligned_destination(
     #[case] index: CreationOrderIndex,
     #[values(Width::Two, Width::Four, Width::Eight)] offsets: Width,
 ) {
-    #[repr(C, align(8))]
-    struct Aligned([u8; 32]);
-
     let fixture = AttributeInfo::new(offsets, maximum, Some(0x2345), None, index);
     let info = message(fixture);
     let expected = fixture.build();
     let len = expected.len();
     assert_eq!(info.encoded_size(), len);
 
-    let mut output = Aligned([0xa5; 32]);
-    assert_eq!(info.write_into(&mut output.0[1..]).unwrap(), len);
-    assert_eq!(output.0[..1], [0xa5]);
-    assert_eq!(output.0[1..1 + len], expected);
-    assert_eq!(output.0[1 + len..], [0xa5; 32][1 + len..]);
+    let mut output = Aligned::<32>::filled(0xa5);
+    assert_eq!(info.write_into(&mut output[1..]).unwrap(), len);
+    assert_eq!(output[..1], [0xa5]);
+    assert_eq!(output[1..1 + len], expected);
+    assert_eq!(output[1 + len..], [0xa5; 32][1 + len..]);
 }
 
 #[test]

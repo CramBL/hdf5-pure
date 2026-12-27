@@ -11,6 +11,7 @@ use hdf5_pure_format::__private::{
     DatatypeMessage, DatatypeMessageMember, DatatypeProperties, DatatypeVersion, OffsetWidth,
 };
 use rstest::rstest;
+use test_util::bytes::Aligned;
 use test_util::datatype;
 use test_util::datatype::Class;
 use test_util::datatype::containers::{self, CompoundField, EnumValue, MemberOffset};
@@ -107,16 +108,13 @@ fn nested_array_datatype_checks_capacity_before_writing(
 }
 
 fn assert_encoded_capacity(datatype: &Datatype, width: OffsetWidth, expected: &[u8]) {
-    #[repr(C, align(8))]
-    struct Aligned([u8; 128]);
-
     let encoded = format::write::Datatype::new(datatype, width).unwrap();
     assert_eq!(encoded.encoded_size(), expected.len());
     assert_eq!(encoded.to_bytes(), expected);
 
     let guard = 0xa5;
-    let mut storage = Aligned([guard; 128]);
-    let output = &mut storage.0[..expected.len() + 3];
+    let mut storage = Aligned::<128>::filled(guard);
+    let output = &mut storage[..expected.len() + 3];
     for available in 0..expected.len() {
         assert_eq!(
             encoded

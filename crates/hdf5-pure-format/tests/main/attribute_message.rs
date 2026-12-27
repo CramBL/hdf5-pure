@@ -14,6 +14,7 @@ use hdf5_pure_format::__private::{
 use hdf5_pure_format::{Datatype, MessageType};
 use rstest::rstest;
 use test_util::attribute::{self, Attribute, UnpaddedAttribute, UnpaddedVersion};
+use test_util::bytes::Aligned;
 use test_util::datatype::containers::MemberOffset;
 use test_util::datatype::leaf::Version;
 use test_util::object_header::v2::{self, HeaderFlags};
@@ -555,14 +556,11 @@ fn f64_committed_attribute() -> AttributeMessage {
 }
 
 fn assert_bounded_encoding(body: &write::AttributeBody<'_>, expected: &[u8]) {
-    #[repr(C, align(8))]
-    struct Aligned([u8; 128]);
-
     let len = expected.len();
     assert_eq!(body.encoded_size(), len);
     assert_eq!(body.to_bytes().unwrap(), expected);
-    let mut storage = Aligned([0xa5; 128]);
-    let output = &mut storage.0[..len + 3];
+    let mut storage = Aligned::<128>::filled(0xa5);
+    let output = &mut storage[..len + 3];
     for available in [0, len - 1] {
         assert_eq!(
             body.write_into(&mut output[1..1 + available]),
