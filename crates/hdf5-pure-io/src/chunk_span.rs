@@ -186,53 +186,15 @@ impl ChunkSpanReader {
 mod tests {
     use alloc::vec;
     use alloc::vec::Vec;
-    use core::cell::Cell;
 
     use hdf5_pure_core::__private::ByteLength;
-    use hdf5_pure_core::__private::ReadAt;
     use hdf5_pure_core::AddressRange;
     use hdf5_pure_core::FormatError;
-    use hdf5_pure_core::PhysicalAddress;
     use hdf5_pure_core::RelativeAddress;
     use rstest::rstest;
+    use test_util_io::{CountingReadAt, NonResidentBytes};
 
     use super::{ChunkSpanReader, MAX_SPAN_BYTES};
-
-    /// A source that records every read it serves.
-    struct CountingSource {
-        bytes: Vec<u8>,
-        reads: Cell<usize>,
-        bytes_read: Cell<usize>,
-        largest: Cell<usize>,
-    }
-
-    impl CountingSource {
-        fn new(len: usize) -> Self {
-            Self {
-                bytes: (0..len).map(|i| i as u8).collect(),
-                reads: Cell::new(0),
-                bytes_read: Cell::new(0),
-                largest: Cell::new(0),
-            }
-        }
-    }
-
-    impl ReadAt<RelativeAddress> for CountingSource {
-        fn len(&self) -> u64 {
-            self.bytes.len() as u64
-        }
-
-        fn read_into(&self, address: RelativeAddress, buf: &mut [u8]) -> Result<(), FormatError> {
-            self.reads.set(self.reads.get() + 1);
-            self.bytes_read.set(self.bytes_read.get() + buf.len());
-            self.largest.set(self.largest.get().max(buf.len()));
-            ReadAt::read_into(
-                self.bytes.as_slice(),
-                PhysicalAddress::new(address.get()),
-                buf,
-            )
-        }
-    }
 
     /// Returns `count` contiguous chunks of `size` bytes starting at `start`.
     fn run(start: u64, size: u32, count: usize) -> Vec<(RelativeAddress, u32)> {
@@ -249,7 +211,9 @@ mod tests {
     #[test]
     fn one_read_serves_a_whole_run_of_chunks() {
         let chunks = run(16, 8, 100);
-        let source = CountingSource::new(4096);
+        let source = CountingReadAt::new(NonResidentBytes::new(
+            (0..4096).map(|i| i as u8).collect::<Vec<_>>(),
+        ));
         let mut reader = ChunkSpanReader::new(chunks.clone()).expect("a run of chunks coalesces");
 
         for &(address, _) in &chunks {
@@ -261,15 +225,17 @@ mod tests {
         }
 
         // One read for the whole run, and not a byte beyond it.
-        assert_eq!(source.reads.get(), 1);
-        assert_eq!(source.bytes_read.get(), 800);
+        assert_eq!(source.read_count(), 1);
+        assert_eq!(source.bytes_read(), 800);
     }
 
     #[test]
     fn a_long_run_is_split_at_the_budget() {
         // 40 chunks of 8 KiB (320 KiB) split at the 256 KiB budget into spans of 32 and 8 chunks.
         let chunks = run(0, 8192, 40);
-        let source = CountingSource::new(40 * 8192);
+        let source = CountingReadAt::new(NonResidentBytes::new(
+            (0..40 * 8192).map(|i| i as u8).collect::<Vec<_>>(),
+        ));
         let mut reader = ChunkSpanReader::new(chunks.clone()).expect("adjacent chunks coalesce");
 
         for &(address, size) in &chunks {
@@ -278,9 +244,9 @@ mod tests {
             assert_eq!(bytes[0], address.get() as u8);
         }
 
-        assert_eq!(source.reads.get(), 2, "320 KiB of chunks is two spans");
-        assert_eq!(source.largest.get(), 32 * 8192, "the first span is full");
-        assert_eq!(source.bytes_read.get(), 40 * 8192);
+        assert_eq!(source.read_count(), 2, "320 KiB of chunks is two spans");
+        assert_eq!(source.max_read_bytes(), 32 * 8192, "the first span is full");
+        assert_eq!(source.bytes_read(), 40 * 8192);
     }
 
     #[test]
@@ -304,14 +270,16 @@ mod tests {
         // Four adjacent chunks, a one-byte gap, and four more split into two spans.
         let mut mixed = run(0, 32, 4);
         mixed.extend(run(4 * 32 + 1, 32, 4));
-        let source = CountingSource::new(1024);
+        let source = CountingReadAt::new(NonResidentBytes::new(
+            (0..1024).map(|i| i as u8).collect::<Vec<_>>(),
+        ));
         let mut reader = ChunkSpanReader::new(mixed.clone()).expect("the runs coalesce");
         for &(address, size) in &mixed {
             reader.chunk_bytes(&source, address, size as usize).unwrap();
         }
-        assert_eq!(source.reads.get(), 2, "the gap splits the run");
+        assert_eq!(source.read_count(), 2, "the gap splits the run");
         assert_eq!(
-            source.bytes_read.get(),
+            source.bytes_read(),
             8 * 32,
             "the byte between the runs was not read"
         );
@@ -327,26 +295,30 @@ mod tests {
         // Two runs of four, far apart: two spans, so two reads for eight chunks.
         let mut chunks = run(0, 32, 4);
         chunks.extend(run(100_000, 32, 4));
-        let source = CountingSource::new(200_000);
+        let source = CountingReadAt::new(NonResidentBytes::new(
+            (0..200_000).map(|i| i as u8).collect::<Vec<_>>(),
+        ));
         let mut reader = ChunkSpanReader::new(chunks.clone()).expect("two runs coalesce");
 
         for &(address, _) in &chunks {
             reader.chunk_bytes(&source, address, 32).unwrap();
         }
-        assert_eq!(source.reads.get(), 2);
-        assert_eq!(source.bytes_read.get(), 8 * 32);
+        assert_eq!(source.read_count(), 2);
+        assert_eq!(source.bytes_read(), 8 * 32);
     }
 
     #[test]
     fn a_chunk_outside_every_span_is_read_directly() {
         let chunks = run(0, 32, 8);
-        let source = CountingSource::new(200_000);
+        let source = CountingReadAt::new(NonResidentBytes::new(
+            (0..200_000).map(|i| i as u8).collect::<Vec<_>>(),
+        ));
         let mut reader = ChunkSpanReader::new(chunks).expect("adjacent chunks coalesce");
 
         reader
             .chunk_bytes(&source, RelativeAddress::new(0), 32)
             .unwrap();
-        assert_eq!(source.reads.get(), 1);
+        assert_eq!(source.read_count(), 1);
 
         // Read a chunk outside every planned span directly.
         let stray = reader
@@ -354,13 +326,13 @@ mod tests {
             .unwrap()
             .to_vec();
         assert_eq!(stray, vec![160u8, 161, 162, 163]);
-        assert_eq!(source.reads.get(), 2);
+        assert_eq!(source.read_count(), 2);
 
         // The reader serves the remaining chunks from the buffered span without another read.
         reader
             .chunk_bytes(&source, RelativeAddress::new(224), 32)
             .unwrap();
-        assert_eq!(source.reads.get(), 2);
+        assert_eq!(source.read_count(), 2);
     }
 
     #[test]
@@ -371,7 +343,9 @@ mod tests {
         let mut chunks = vec![(RelativeAddress::new(0), u32::try_from(big).unwrap())];
         chunks.extend(run(big, 64, 8));
 
-        let source = CountingSource::new(big_usize + 8 * 64);
+        let source = CountingReadAt::new(NonResidentBytes::new(
+            (0..big_usize + 8 * 64).map(|i| i as u8).collect::<Vec<_>>(),
+        ));
         let mut reader = ChunkSpanReader::new(chunks.clone()).expect("the small chunks coalesce");
 
         assert_eq!(
@@ -381,45 +355,53 @@ mod tests {
                 .len(),
             big_usize
         );
-        assert_eq!(source.largest.get(), big_usize, "the big chunk read alone");
+        assert_eq!(
+            source.max_read_bytes(),
+            big_usize,
+            "the big chunk read alone"
+        );
 
         for &(address, _) in &chunks[1..] {
             reader.chunk_bytes(&source, address, 64).unwrap();
         }
         // The big chunk, then one span over the eight small ones.
-        assert_eq!(source.reads.get(), 2);
-        assert_eq!(source.bytes_read.get(), big_usize + 8 * 64);
+        assert_eq!(source.read_count(), 2);
+        assert_eq!(source.bytes_read(), big_usize + 8 * 64);
     }
 
     #[test]
     fn chunks_are_served_whatever_order_they_are_asked_for() {
         let chunks = run(64, 16, 8);
-        let source = CountingSource::new(1024);
+        let source = CountingReadAt::new(NonResidentBytes::new(
+            (0..1024).map(|i| i as u8).collect::<Vec<_>>(),
+        ));
         let mut reader = ChunkSpanReader::new(chunks.clone()).expect("adjacent chunks coalesce");
 
         for &(address, _) in chunks.iter().rev() {
             let bytes = reader.chunk_bytes(&source, address, 16).unwrap();
             assert_eq!(bytes[0], address.get() as u8);
         }
-        assert_eq!(source.reads.get(), 1, "one span serves both directions");
+        assert_eq!(source.read_count(), 1, "one span serves both directions");
     }
 
     #[test]
     fn a_short_span_reads_its_own_length_after_a_longer_one() {
         let mut chunks = run(0, 64, 8); // 512 bytes
         chunks.extend(run(100_000, 8, 2)); // 16 bytes, far away
-        let source = CountingSource::new(200_000);
+        let source = CountingReadAt::new(NonResidentBytes::new(
+            (0..200_000).map(|i| i as u8).collect::<Vec<_>>(),
+        ));
         let mut reader = ChunkSpanReader::new(chunks).expect("two runs coalesce");
 
         reader
             .chunk_bytes(&source, RelativeAddress::new(0), 64)
             .unwrap();
-        let before = source.bytes_read.get();
+        let before = source.bytes_read();
         let short = reader
             .chunk_bytes(&source, RelativeAddress::new(100_000), 8)
             .unwrap();
         assert_eq!(short, &[160u8, 161, 162, 163, 164, 165, 166, 167]);
-        assert_eq!(source.bytes_read.get() - before, 16, "the short span's own");
+        assert_eq!(source.bytes_read() - before, 16, "the short span's own");
     }
 
     #[rstest]
@@ -447,7 +429,9 @@ mod tests {
     #[test]
     fn chunk_reads_reject_overflow_before_reading_the_source() {
         let mut reader = ChunkSpanReader::new(run(0, 8, 2)).unwrap();
-        let source = CountingSource::new(16);
+        let source = CountingReadAt::new(NonResidentBytes::new(
+            (0..16).map(|i| i as u8).collect::<Vec<_>>(),
+        ));
         assert_eq!(
             reader
                 .chunk_bytes(&source, RelativeAddress::new(u64::MAX), 1)
@@ -457,7 +441,7 @@ mod tests {
                 length: 1
             }
         );
-        assert_eq!(source.reads.get(), 0);
+        assert_eq!(source.read_count(), 0);
     }
 
     #[test]
@@ -466,7 +450,9 @@ mod tests {
         let mut chunks = run(0, 8, 2);
         chunks.push((RelativeAddress::new(64), u32::MAX));
         let mut reader = ChunkSpanReader::new(chunks).unwrap();
-        let source = CountingSource::new(128);
+        let source = CountingReadAt::new(NonResidentBytes::new(
+            (0..128).map(|i| i as u8).collect::<Vec<_>>(),
+        ));
         assert_eq!(
             reader
                 .chunk_bytes(&source, RelativeAddress::new(64), huge)
@@ -477,6 +463,6 @@ mod tests {
             }
         );
         assert_eq!(reader.buf.capacity(), 0);
-        assert_eq!(source.reads.get(), 0);
+        assert_eq!(source.read_count(), 0);
     }
 }
