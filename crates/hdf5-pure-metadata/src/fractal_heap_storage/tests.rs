@@ -12,6 +12,8 @@ use hdf5_pure_format::__private::{
     FractalHeapSectionClass, HugeObjectRecord, Narrow as _,
 };
 use test_util::btree::v2 as btree_v2;
+use test_util::bytes;
+use test_util::checksum;
 use test_util::fractal_heap;
 use test_util::free_space;
 use test_util::widths::Widths;
@@ -136,8 +138,7 @@ fn indirect_block(
         len_u64(block.len()),
         layout.indirect_block_size(nrows).unwrap()
     );
-    let len = block.len();
-    test_util::checksum::restamp(&mut block, 0, len);
+    checksum::restamp_frame(&mut block);
     block
 }
 
@@ -610,9 +611,7 @@ fn an_indirect_block_with_a_bad_checksum_is_rejected() {
         ..storage_header()
     };
     let mut block = indirect_block(&header, 0, 2, &[(0, DIRECT, None)]);
-    let checksum = block.len() - 4;
-    let stored = u32::from_le_bytes(block[checksum..].try_into().unwrap());
-    block[checksum] ^= 1;
+    let corrupted = checksum::corrupt_frame(&mut block);
     let mut file = vec![0; 0xc00];
     place_storage_header(&mut file, &header);
     place(&mut file, STORAGE_ROOT_AT, &block);
@@ -622,8 +621,8 @@ fn an_indirect_block_with_a_bad_checksum_is_rejected() {
         collect_storage(&file),
         Err(FractalHeapStorageError::Format(
             FormatError::ChecksumMismatch {
-                expected: stored ^ 1,
-                computed: stored,
+                expected: corrupted.stored,
+                computed: corrupted.computed,
             }
         ))
     );
@@ -662,19 +661,20 @@ fn a_truncated_direct_block_is_rejected_as_a_truncated_allocation() {
         allocated_managed_space: 128,
         ..storage_header()
     };
-    let mut file = vec![0; 0x7c0];
+    let mut file = vec![0; 0x800];
     place_storage_header(&mut file, &header);
-    place(&mut file, 0x780, &direct_block(0, 64));
+    place(&mut file, 0x780, &direct_block(0, 128));
 
-    assert_eq!(
-        collect_storage(&file),
-        Err(FractalHeapStorageError::Format(
-            FormatError::UnexpectedSourceEof {
+    bytes::assert_truncated_prefixes_in(&file, 0x780..0x800, collect_storage, |available, err| {
+        assert_eq!(
+            err,
+            FractalHeapStorageError::Format(FormatError::UnexpectedSourceEof {
                 expected: 0x800,
-                available: 0x7c0,
-            }
-        ))
-    );
+                available: available.to_u64(),
+            }),
+            "prefix length {available}"
+        );
+    });
 }
 
 #[test]
@@ -686,19 +686,21 @@ fn a_truncated_indirect_block_is_rejected_as_a_truncated_allocation() {
         ..storage_header()
     };
     let block_len = storage_layout(&header).indirect_block_size(2).unwrap();
-    let mut file = vec![0; 0x7a0];
+    let end = usize::try_from(0x780 + block_len).unwrap();
+    let mut file = vec![0; end];
     place_storage_header(&mut file, &header);
-    place(&mut file, 0x780, &managed_prefix(b"FHIB", 0));
+    place(&mut file, 0x780, &indirect_block(&header, 0, 2, &[]));
 
-    assert_eq!(
-        collect_storage(&file),
-        Err(FractalHeapStorageError::Format(
-            FormatError::UnexpectedSourceEof {
+    bytes::assert_truncated_prefixes_in(&file, 0x780..end, collect_storage, |available, err| {
+        assert_eq!(
+            err,
+            FractalHeapStorageError::Format(FormatError::UnexpectedSourceEof {
                 expected: 0x780 + block_len,
-                available: 0x7a0,
-            }
-        ))
-    );
+                available: available.to_u64(),
+            }),
+            "prefix length {available}"
+        );
+    });
 }
 
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
@@ -1719,15 +1721,13 @@ fn managed_fsm_ownership_reads_only_used_section_list_bytes() {
 fn managed_fsm_ownership_requires_valid_checksums(#[case] at: u64, #[case] len: usize) {
     let (mut file, _) = managed_fsm_image(64);
     let at = usize::try_from(at).unwrap();
-    let checksum_at = at + len - 4;
-    let computed = __private::jenkins_lookup3(&file[at..checksum_at]);
-    file[checksum_at] ^= 1;
+    let corrupted = checksum::corrupt(&mut file, at, len);
     assert_eq!(
         collect_storage(&file),
         Err(FractalHeapStorageError::Format(
             FormatError::ChecksumMismatch {
-                expected: computed ^ 1,
-                computed
+                expected: corrupted.stored,
+                computed: corrupted.computed,
             }
         ))
     );
@@ -1741,7 +1741,7 @@ fn managed_fsm_ownership_rejects_an_incorrect_backlink() {
     let (mut file, used) = managed_fsm_image(64);
     let at = usize::try_from(MANAGED_FSSE_AT).unwrap();
     file[at + field..at + field + 8].copy_from_slice(&value.to_le_bytes());
-    test_util::checksum::restamp(&mut file, at, usize::try_from(used).unwrap());
+    checksum::restamp(&mut file, at, usize::try_from(used).unwrap());
     assert_eq!(
         collect_storage(&file),
         Err(FractalHeapStorageError::Format(
@@ -1750,21 +1750,21 @@ fn managed_fsm_ownership_rejects_an_incorrect_backlink() {
     );
 }
 
-#[rstest::rstest]
-#[case::used_bytes(20)]
-#[case::reserved_bytes(30)]
-fn managed_fsm_ownership_requires_the_complete_allocated_section_list(#[case] present: usize) {
-    let (mut file, used) = managed_fsm_image(64);
-    file.truncate(usize::try_from(MANAGED_FSSE_AT).unwrap() + present);
-    assert_eq!(
-        collect_storage(&file),
-        Err(FractalHeapStorageError::Format(
-            FormatError::UnexpectedSourceEof {
+#[test]
+fn managed_fsm_ownership_requires_the_complete_allocated_section_list() {
+    let (file, used) = managed_fsm_image(64);
+    let start = usize::try_from(MANAGED_FSSE_AT).unwrap();
+    let end = usize::try_from(MANAGED_FSSE_AT + used + 64).unwrap();
+    bytes::assert_truncated_prefixes_in(&file, start..end, collect_storage, |available, err| {
+        assert_eq!(
+            err,
+            FractalHeapStorageError::Format(FormatError::UnexpectedSourceEof {
                 expected: MANAGED_FSSE_AT + used + 64,
-                available: file.len().to_u64(),
-            }
-        ))
-    );
+                available: available.to_u64(),
+            }),
+            "prefix length {available}"
+        );
+    });
 }
 
 #[rstest::rstest]
@@ -1780,7 +1780,7 @@ fn managed_fsm_ownership_rejects_overlapping_reserved_capacity(#[case] manager_h
         let at = usize::try_from(MANAGED_FSM_AT).unwrap();
         file[at + 54..at + 62].copy_from_slice(&0x500u64.to_le_bytes());
         file[at + 70..at + 78].copy_from_slice(&512u64.to_le_bytes());
-        test_util::checksum::restamp(&mut file, at, 82);
+        checksum::restamp(&mut file, at, 82);
         assert_eq!(
             collect_storage(&file),
             Err(FractalHeapStorageError::InvalidStorage)
@@ -1821,7 +1821,7 @@ fn managed_fsm_ownership_rejects_inconsistent_header_fields(
     let (mut file, _) = managed_fsm_image(0);
     let at = usize::try_from(MANAGED_FSM_AT).unwrap();
     file[at + field] = value;
-    test_util::checksum::restamp(&mut file, at, 82);
+    checksum::restamp(&mut file, at, 82);
     assert_eq!(
         collect_storage(&file),
         Err(FractalHeapStorageError::Format(
