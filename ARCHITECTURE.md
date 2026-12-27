@@ -56,6 +56,11 @@ crates with their last release, using the profiles in `scripts/api-profiles.toml
 fixture and temporary paths, and allocation measurement give parser and layout tests inputs that
 the code under test did not produce.
 
+`test-util-io` depends only on `hdf5-pure-core` and builds with `no_std` and `alloc` under its
+default features. It holds portable `ReadAt` and `Source` test adapters for memory-backed reads,
+shared ownership, read counting and recording, metadata-origin overrides, and failure injection.
+Its `std` feature enables synchronized read recording.
+
 `test-util-hdf5` depends on `test-util`, the facade, and the implementation crates. It holds
 fixtures built through the facade and helpers that compare the facade with reference libraries.
 Its `libhdf5` and `__matio` features enable the native helpers, and release capability features
