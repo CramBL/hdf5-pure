@@ -35,6 +35,7 @@ use test_util::widths::Widths;
 use test_util::{superblock, temp};
 use test_util_hdf5::dataset::{Filter, Unlimited};
 use test_util_hdf5::file_space;
+use test_util_hdf5::session;
 
 /// A variable-length attribute survives a repack still variable-length.
 ///
@@ -326,7 +327,7 @@ fn a_repack_rejects_a_source_with_staged_edits_before_it_writes(
     let mut b = FileBuilder::new();
     b.create_dataset("kept").with_data::<i32>(&[1]);
     b.write(&src).unwrap();
-    let session = File::open_rw(&src).unwrap();
+    let session = session::open_rw(&src).unwrap();
     session
         .root()
         .create_dataset("staged", |dataset| {

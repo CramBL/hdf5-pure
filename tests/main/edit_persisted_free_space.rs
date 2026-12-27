@@ -31,6 +31,7 @@ use test_util_hdf5::file_space::persisted::{
 };
 use test_util_hdf5::paged;
 use test_util_hdf5::reader::ReadBackend;
+use test_util_hdf5::session;
 use test_util_hdf5::storage;
 
 #[rstest]
@@ -277,7 +278,7 @@ fn strict_persisted_open_preserves_reuse_and_policy(
     let stamped = write_fixture(&path, strategy, userblock);
     let hole = file_space::contiguous_extent(&File::open(&path).unwrap(), "b");
     assert_eq!(hole.end - hole.start, HOLE_BYTES);
-    let first = File::open_rw(&path).unwrap();
+    let first = session::open_rw(&path).unwrap();
     first.root().delete("b").unwrap();
     first.commit().unwrap();
     first.close().unwrap();
@@ -360,7 +361,7 @@ fn strict_persisted_open_rejects_invalid_checksums_without_writes(
 ) {
     let path = temp::temp_path("invalid-manager.h5");
     write_fixture(&path, strategy, userblock);
-    let first = File::open_rw(&path).unwrap();
+    let first = session::open_rw(&path).unwrap();
     first.root().delete("b").unwrap();
     first.commit().unwrap();
     first.close().unwrap();
@@ -625,7 +626,7 @@ fn a_session_reuses_the_free_space_an_earlier_session_persisted(
     let stamped = write_fixture(&path, strategy, userblock);
     let hole = file_space::contiguous_extent(&File::open(&path).unwrap(), "b");
 
-    let first = File::open_rw(&path).unwrap();
+    let first = session::open_rw(&path).unwrap();
     first.root().delete("b").unwrap();
     first.commit().unwrap();
     first.close().unwrap();
@@ -635,7 +636,7 @@ fn a_session_reuses_the_free_space_an_earlier_session_persisted(
         .unwrap()
         .unwrap();
     let bytes = std::fs::read(&path).unwrap();
-    let second = File::open_rw(&path).unwrap();
+    let second = session::open_rw(&path).unwrap();
     let available_or_reused = second.reusable_free_sections().unwrap();
     let metadata = storage::file_metadata_extents(&second, &bytes);
     let requested =
@@ -710,14 +711,14 @@ fn every_commit_keeps_the_userblock_and_writes_stored_manager_addresses(
     let stamped = write_fixture(&path, strategy, userblock);
     let mut manager_addrs = Vec::new();
     for step in Step::ALL {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         step.apply(&session);
         session.commit().unwrap();
         session.close().unwrap();
         if strategy == Strategy::Page {
             assert_pages_homogeneous(&path);
         }
-        let settled = File::open_rw(&path).unwrap();
+        let settled = session::open_rw(&path).unwrap();
         let reusable = settled.reusable_free_sections().unwrap();
         settled.close().unwrap();
 

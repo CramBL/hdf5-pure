@@ -10,6 +10,7 @@ use test_util_hdf5::aggregation::Object;
 use test_util_hdf5::aggregation::Step;
 use test_util_hdf5::aggregation::Workload;
 use test_util_hdf5::file_space;
+use test_util_hdf5::session;
 use test_util_hdf5::storage;
 
 #[rstest]
@@ -35,7 +36,7 @@ fn persistent_creation_recovers_settled_spare_and_reuses_it_after_reopen(
     let free = file.persisted_free_sections().unwrap().unwrap();
     assert_eq!(free.section_count() > 0, has_manager);
     drop(file);
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     assert_eq!(file.file_size(), std::fs::metadata(&path).unwrap().len());
     assert_eq!(
         !file
@@ -48,7 +49,7 @@ fn persistent_creation_recovers_settled_spare_and_reuses_it_after_reopen(
         has_manager
     );
     file.close().unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let reusable = file.reusable_free_sections().unwrap();
     assert_eq!(reusable.section_count() > 0, has_manager);
     file.root()
@@ -68,7 +69,7 @@ fn persistent_creation_recovers_settled_spare_and_reuses_it_after_reopen(
         );
     }
     file.close().unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     file.root()
         .create_dataset("third", |builder| {
             builder.with_data::<i32>(&[29; 16]);
@@ -76,7 +77,7 @@ fn persistent_creation_recovers_settled_spare_and_reuses_it_after_reopen(
         .unwrap();
     file.commit().unwrap();
     file.close().unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     assert_eq!(
         file.dataset("values").unwrap().read::<i32>().unwrap(),
         [17; 16]

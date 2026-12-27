@@ -10,6 +10,7 @@ use rstest::rstest;
 
 use test_util_hdf5::dataset::{AppendMode, Pipeline, Unlimited};
 use test_util_hdf5::reader::ReadBackend;
+use test_util_hdf5::session;
 
 #[rstest]
 #[case::bytes_one(vec![[0u8], [127], [128], [255], [42], [1], [2]])]
@@ -72,7 +73,7 @@ fn empty_fixed_appends_preserve_storage<T: H5Element>(
     Unlimited::new("values", &values, 4).pure_create(&path);
     let before = std::fs::read(&path).unwrap();
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let mut target = file.dataset("values").unwrap();
         let datatype = target.datatype().unwrap();
         mode.append(&file, &mut target, &values).unwrap();
@@ -115,7 +116,7 @@ fn incompatible_fixed_appends_preserve_file<T: H5Element>(
     builder.write(&path).unwrap();
     let before = std::fs::read(&path).unwrap();
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let mut target = file.dataset("values").unwrap();
         let error = mode.append(&file, &mut target, &values).unwrap_err();
         match mode {
@@ -167,7 +168,7 @@ fn invalid_ascii_append_widths_preserve_target<T: H5Element>(
     Unlimited::new("values", &[1u8, 2], 4).pure_create(&path);
     let before = std::fs::read(&path).unwrap();
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let mut target = file.dataset("values").unwrap();
         let error = mode.append(&file, &mut target, &values).unwrap_err();
         let Error::Format(actual) = error else {
@@ -232,7 +233,7 @@ fn byte_array_appends_preserve_big_endian_base_metadata<const N: usize>(
     }
     builder.write(&path).unwrap();
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let mut target = match state {
             TargetState::Committed(_) => file.dataset("values").unwrap(),
             TargetState::Pending => file.root().create_dataset("values", configure).unwrap(),

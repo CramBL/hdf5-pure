@@ -6,6 +6,7 @@ use hdf5_pure::File;
 use hdf5_pure::FileBuilder;
 use hdf5_pure::FormatError;
 use rstest::rstest;
+use test_util_hdf5::session;
 
 #[rstest]
 #[case::inline_dataset(false, false)]
@@ -48,7 +49,7 @@ fn staged_opaque_dataset_commit_rejects_an_oversized_tag() {
     builder.create_dataset("seed").with_data::<u8>(&[1, 2]);
     builder.write(&path).unwrap();
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         file.root()
             .create_dataset("invalid", |dataset| {
                 dataset.with_raw_data(

@@ -20,6 +20,7 @@ use test_util::datatype::leaf::{self, Version};
 use test_util::identity::Fixture;
 use test_util_hdf5::assertion;
 use test_util_hdf5::reader::ReadBackend;
+use test_util_hdf5::session;
 use test_util_hdf5::{identity, storage};
 
 #[rstest]
@@ -179,7 +180,7 @@ fn in_place_creation_rejects_committed_datatypes_without_changing_the_file(
     builder.write(&path).unwrap();
     let before = std::fs::read(&path).unwrap();
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let error = file
             .root()
             .create_dataset("created", |builder| {
@@ -296,7 +297,7 @@ fn staged_group_named_datatypes_is_empty_for_new_and_replacement_groups() {
         .unwrap();
     builder.write(&path).unwrap();
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let fresh = file.root().create_group("fresh").unwrap();
     assert!(fresh.named_datatypes().unwrap().is_empty());
 
@@ -343,7 +344,7 @@ fn replacing_a_committed_datatype_excludes_it_from_listings_and_datatype_lookups
         .unwrap();
     builder.write(&path).unwrap();
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let group = file.group("types").unwrap();
     group.delete("replaced").unwrap();
     stage_replacement(&group).unwrap();
@@ -392,7 +393,7 @@ fn plain_staged_deletion_keeps_committed_datatype_visible_until_commit() {
     builder.commit_datatype("shared", Datatype::i32());
     builder.write(&path).unwrap();
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let root = file.root();
     root.delete("shared").unwrap();
 
@@ -430,7 +431,7 @@ fn discarded_staged_group_rejects_named_datatype_listing_and_lookups(
     builder.commit_datatype("shared", Datatype::i32());
     builder.write(&path).unwrap();
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let discarded = file.root().create_group("outer").unwrap();
     file.root().delete("outer").unwrap();
     let replacement = file.root().create_group("outer").unwrap();

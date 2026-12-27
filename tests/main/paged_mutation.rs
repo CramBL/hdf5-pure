@@ -95,7 +95,7 @@ fn paged_persist_staged_append_commits() {
     paged::write_unlimited_i32(&path, PAGE, true, 100, 32);
 
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let mut ds = file.dataset("d").unwrap();
         ds.append_staged(|b| {
             b.append::<i32>(&[100, 101, 102]);
@@ -147,7 +147,7 @@ fn paged_non_persist_supports_staged_append() {
     let path = temp::repo_temp_path("pure_paged_nonpersist_staged.h5");
     paged::write_unlimited_i32(&path, PAGE, false, 100, 32);
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let mut dataset = file.dataset("d").unwrap();
         let error = dataset.append(&[100i32, 101]).unwrap_err();
         let Error::AppendInPlaceUnsupported(reason) = error else {

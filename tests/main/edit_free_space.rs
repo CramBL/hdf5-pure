@@ -38,6 +38,7 @@ use test_util_hdf5::dataset::Unlimited;
 use test_util_hdf5::file_space;
 use test_util_hdf5::file_space::chunk_holes;
 use test_util_hdf5::file_space::persisted::PersistedStrategy;
+use test_util_hdf5::session;
 use test_util_hdf5::storage;
 
 // Shared with `tests/main/paged_staged_commit.rs`, which holds the staged commit to
@@ -633,7 +634,7 @@ fn persisted_chunked_reclaim_is_disjoint_and_reusable() {
     b.write(&path).unwrap();
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.root().delete("comp").unwrap();
         s.commit().unwrap();
     }
@@ -697,7 +698,7 @@ fn persisted_free_space_survives_reopen_and_is_reused() {
     // new dataset reuses the freed hole rather than appending its data at EOF.
     let eof_before = std::fs::metadata(&path).unwrap().len();
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.root()
             .create_dataset("d", |b| {
                 b.with_data::<i32>(&[9; 300]);
@@ -825,7 +826,7 @@ fn a_version_0_message_s_persisted_free_space_is_recovered_and_reused() {
 
     let eof_before = std::fs::metadata(&path).unwrap().len();
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.root()
             .create_dataset("d", |b| {
                 b.with_data::<i32>(&[9; 300]);
@@ -865,7 +866,7 @@ fn persisted_managers_stay_consistent_across_many_commits() {
     // Churn across multiple sessions: delete some, add some, each its own commit.
     for round in 0..4 {
         {
-            let s = File::open_rw(&path).unwrap();
+            let s = session::open_rw(&path).unwrap();
             s.root().delete(&format!("d{round}")).unwrap();
             s.root()
                 .create_dataset(&format!("n{round}"), |b| {
@@ -1144,12 +1145,12 @@ fn persisted_chunked_free_space_is_reused_after_a_reopen() {
     let start = std::fs::metadata(&path).unwrap().len();
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.root().delete("big").unwrap();
         s.commit().unwrap();
     }
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.root()
             .create_dataset("big2", |b| {
                 b.with_data::<f64>(&vec![2.0; ELEMS]).with_chunks(&[4096]);
@@ -1348,7 +1349,7 @@ fn corrupt_persisted_section_is_skipped_not_fatal() {
     b.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     b.write(&path).unwrap();
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.root().delete("victim").unwrap(); // frees the largest tracked section
         s.commit().unwrap();
     }
@@ -1385,7 +1386,7 @@ fn corrupt_persisted_section_is_skipped_not_fatal() {
     // and `write_at` an out-of-bounds address, panicking. The guard skips it, so
     // the data is appended instead and the commit succeeds.
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.root()
             .create_dataset("added", |b| {
                 b.with_data::<i32>(&[9; 250]);
@@ -2044,12 +2045,12 @@ fn paged_free_space_is_reused_after_a_reopen() {
     let start = std::fs::metadata(&path).unwrap().len();
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.root().delete("big").unwrap();
         s.commit().unwrap();
     }
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         assert!(
             s.reusable_space_stats().unwrap().reusable_free_bytes() >= f64_data_bytes(ELEMS),
             "the reopened session must recover the freed dataset's pages"
@@ -2107,7 +2108,7 @@ fn assert_released_file_is_self_consistent(path: &std::path::Path) {
         );
     }
     drop(f);
-    let s = File::open_rw(path).unwrap();
+    let s = session::open_rw(path).unwrap();
     assert_eq!(
         s.reusable_space_stats().unwrap().logical_size(),
         len,
@@ -2206,7 +2207,7 @@ fn deleting_down_to_one_group_releases_a_paged_file_s_trailing_pages() {
     b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     b.write(&path).unwrap();
 
-    let f = open_rw_on_close(&path);
+    let f = session::open_rw(&path).unwrap();
     for i in 0..GROUPS {
         create_populated_group(&f, &format!("e{i:05}"), ROWS, 2);
     }
@@ -2347,7 +2348,7 @@ fn a_released_file_holds_its_length_across_many_tail_rewrites() {
         b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
         b.write(&path).unwrap();
 
-        let f = open_rw_on_close(&path);
+        let f = session::open_rw(&path).unwrap();
         for i in 0..GROUPS {
             create_populated_group(&f, &format!("e{i}"), ROWS, 2);
         }
@@ -2658,7 +2659,7 @@ fn append_churn_on_a_persisting_file(
     b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
     b.write(&path).unwrap();
 
-    let session = open_rw_on_close(&path);
+    let session = session::open_rw(&path).unwrap();
     create_reuse_log(&session, "log");
     session.dataset("log").unwrap().append(&payload).unwrap();
     // A live object above the churned region, so the delete below leaves an
@@ -2819,7 +2820,7 @@ fn a_paged_append_reserve_keeps_pages_homogeneous() {
         .with_data::<i32>(&vec![9i32; CEILING_ELEMS]);
     b.write(&path).unwrap();
 
-    let session = open_rw_on_close(&path);
+    let session = session::open_rw(&path).unwrap();
     session.root().delete("victim").unwrap();
     session.commit().unwrap();
     session.sync().unwrap();
@@ -2896,14 +2897,6 @@ const RECLAIM_PAGE: u64 = 16384;
 /// far under the megabyte an immediate append draws at most.
 const CHURN_ROWS: usize = 1024;
 
-fn open_rw_on_close(path: &std::path::Path) -> File {
-    File::open_rw_with_options(
-        path,
-        FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
-    )
-    .unwrap()
-}
-
 /// Create a paged (or flat) persisting file holding one long-lived group, and
 /// return the session editing it.
 fn churn_fixture(path: &std::path::Path, strategy: FileSpaceStrategy) -> File {
@@ -2924,7 +2917,7 @@ fn churn_fixture(path: &std::path::Path, strategy: FileSpaceStrategy) -> File {
     keep.set_attr("kind", AttrValue::I64(1));
     b.add_group(keep.finish());
     b.write(path).unwrap();
-    open_rw_on_close(path)
+    session::open_rw(path).unwrap()
 }
 
 /// Stage a scratch group holding one empty chunked dataset, `resizable` or of
@@ -2958,7 +2951,7 @@ fn scratch_delete_releases(
 
 fn occupied_storage(path: &std::path::Path) -> (File, u64) {
     let bytes = std::fs::read(path).unwrap();
-    let file = open_rw_on_close(path);
+    let file = session::open_rw(path).unwrap();
     let stats = file.reusable_space_stats().unwrap();
     let persistence_bytes: u64 = storage::manager_and_extension_extents(&file, &bytes)
         .iter()
@@ -3300,7 +3293,7 @@ fn paged_staged_append_churn_does_not_leak_the_old_index() {
     Unlimited::new("d", &[0i32; ROWS], ROWS as u64).add_to(&mut b);
     b.write(&path).unwrap();
 
-    let f = open_rw_on_close(&path);
+    let f = session::open_rw(&path).unwrap();
     for flush in 0..FLUSHES {
         f.dataset("d")
             .unwrap()
@@ -3500,7 +3493,7 @@ fn deleting_a_dataset_stored_in_persisted_free_space_or_a_manager_block_is_rejec
 ) {
     let path = temp::temp_path("dataset_in_reserved_space.h5");
     write_datasets(&path, settings.with_persistence(true).build(), 4);
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     file.root().delete("first").unwrap();
     file.commit().unwrap();
     file.close().unwrap();
@@ -3611,7 +3604,7 @@ fn a_rejected_deletion_preserves_the_values_of_a_dataset_in_persisted_free_space
     );
     let shared = file_space::contiguous_extent(&File::open(&path).unwrap(), "first");
     retarget_contiguous_dataset(&path, "second", shared.start);
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     file.root().delete("first").unwrap();
     file.commit().unwrap();
     file.close().unwrap();

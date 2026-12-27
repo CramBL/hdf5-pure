@@ -19,6 +19,7 @@ use hdf5_pure::{
 };
 
 use test_util_hdf5::fixed_string;
+use test_util_hdf5::session;
 
 /// Every fixed-width string entry point, through a file and back.
 #[test]
@@ -95,7 +96,7 @@ fn a_declared_width_leaves_room_for_a_later_longer_value() {
     // Longer than the derived width of 5 would have been, and it fits.
     let appended = fixed_string::EXTENDED_VALUES;
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         let mut raw = Vec::new();
         for value in appended {
             let mut element = value.as_bytes().to_vec();
@@ -251,7 +252,7 @@ fn a_declared_slot_keeps_its_width_when_it_is_rewritten() {
     }
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         let mut dataset = session.dataset("d").unwrap();
         dataset
             .set_attr("sized", AttrValue::ascii_string_sized("x", 64).unwrap())
@@ -304,7 +305,7 @@ fn a_slot_read_back_can_be_rewritten_without_measuring_it() {
     };
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .dataset("d")
             .unwrap()
@@ -331,7 +332,7 @@ fn a_group_attribute_keeps_a_declared_width_through_an_edit() {
     b.write(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .group("run")
             .unwrap()

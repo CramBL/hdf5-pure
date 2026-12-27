@@ -2,9 +2,9 @@ use std::path::Path;
 
 use hdf5_pure::DatasetBuilder;
 use hdf5_pure::Error;
-use hdf5_pure::File;
 use hdf5_pure::FileBuilder;
 use hdf5_pure::FileSpaceSettings;
+use test_util_hdf5::session;
 
 #[derive(Clone, Copy)]
 pub(super) enum SchemaCreation {
@@ -33,7 +33,7 @@ impl SchemaCreation {
             }
             Self::Edit => {
                 builder.write(path).unwrap();
-                let file = File::open_rw(path).unwrap();
+                let file = session::open_rw(path).unwrap();
                 file.root().create_dataset("schema", configure).unwrap();
                 file.commit().unwrap();
                 file.close().unwrap();
@@ -52,7 +52,7 @@ pub(super) fn edit_schema(configure: impl FnOnce(&mut DatasetBuilder)) -> Result
     FileBuilder::new().write(&path).unwrap();
     let before = std::fs::read(&path).unwrap();
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let result = file.root().create_dataset("schema", configure);
         if let Err(error) = result {
             assert!(!file.has_staged_edits());

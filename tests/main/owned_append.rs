@@ -8,6 +8,7 @@
 use hdf5_pure::{Error, File};
 
 use test_util_hdf5::dataset::Unlimited;
+use test_util_hdf5::session;
 
 #[test]
 fn append_and_read_through_one_handle() {
@@ -15,7 +16,7 @@ fn append_and_read_through_one_handle() {
     let path = dir.path().join("d.h5");
     Unlimited::new("d", &(0..5).collect::<Vec<i32>>(), 4).pure_create(&path); // [0,1,2,3,4]
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let mut ds = file.dataset("d").unwrap();
         assert_eq!(ds.shape().unwrap(), vec![5]);
         ds.append(&[5i32, 6, 7]).unwrap();
@@ -36,7 +37,7 @@ fn many_appends_across_calls() {
     let path = dir.path().join("d.h5");
     Unlimited::<i32>::new("d", &[], 4).pure_create(&path);
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let mut ds = file.dataset("d").unwrap();
         for v in 0..20i32 {
             ds.append(&[v]).unwrap();
@@ -84,7 +85,7 @@ fn interleaved_reads_observe_every_append() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("interleaved.h5");
     Unlimited::new("d", &(0..6).collect::<Vec<i32>>(), 4).pure_create(&p);
-    let file = File::open_rw(&p).unwrap();
+    let file = session::open_rw(&p).unwrap();
     let mut ds = file.dataset("d").unwrap();
     ds.append(&[6i32, 7, 8]).unwrap();
     assert_eq!(ds.read::<i32>().unwrap(), (0..9).collect::<Vec<_>>());

@@ -16,6 +16,7 @@ use hdf5_pure::UserblockSize;
 use hdf5_pure::{AttrValue, Error, File, FileBuilder, RepackOptions};
 
 use test_util::fractal_heap;
+use test_util_hdf5::session;
 
 const USERBLOCK: u64 = 512;
 
@@ -133,7 +134,7 @@ fn same_file_copy_reproduces_dense_attributes_past_a_userblock() {
     write_source(&path);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.copy("payload", "payload_copy").unwrap();
         session.commit().unwrap();
     }
@@ -176,7 +177,7 @@ fn cross_file_copy_still_refuses_a_userblock_source() {
     }
 
     let source = File::open(&src).unwrap();
-    let session = File::open_rw(&dst).unwrap();
+    let session = session::open_rw(&dst).unwrap();
     let err = session
         .copy_from(&source, "payload", "payload")
         .expect_err("a userblock source is refused cross-file");

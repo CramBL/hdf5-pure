@@ -14,6 +14,7 @@ use hdf5_pure::{
 };
 
 use test_util_hdf5::dataset::{self, Filter, Unlimited};
+use test_util_hdf5::session;
 
 const SHUFFLE_DEFLATE: &[Filter] = &[Filter::Shuffle, Filter::Deflate(DeflateLevel::Four)];
 
@@ -86,7 +87,7 @@ fn the_on_disk_length_stays_chunk_aligned_after_every_call() {
             .filters(if filtered { SHUFFLE_DEFLATE } else { &[] })
             .pure_create(&p);
 
-        let session = File::open_rw(&p).unwrap();
+        let session = session::open_rw(&p).unwrap();
         let mut ds = session.dataset("d").unwrap();
         let mut app = ds.buffered_appender().unwrap();
         for i in 0..12i32 {
@@ -128,7 +129,7 @@ fn an_unaligned_filtered_flush_never_commits() {
         .filters(SHUFFLE_DEFLATE)
         .pure_create(&p); // filtered, and sitting on a partial trailing chunk
 
-    let session = File::open_rw(&p).unwrap();
+    let session = session::open_rw(&p).unwrap();
     let mut ds = session.dataset("d").unwrap();
     let mut app = ds.buffered_appender().unwrap();
 
@@ -190,7 +191,7 @@ fn every_shape_round_trips() {
                 .pure_create(&p);
             let total = start + (batch * calls) as i32;
             {
-                let session = File::open_rw(&p).unwrap();
+                let session = session::open_rw(&p).unwrap();
                 let mut ds = session.dataset("d").unwrap();
                 let mut app = ds.buffered_appender().unwrap();
                 for i in 0..calls {
@@ -220,7 +221,7 @@ fn a_filtered_dataset_takes_any_append_length() {
         .filters(SHUFFLE_DEFLATE)
         .pure_create(&p);
     {
-        let session = File::open_rw(&p).unwrap();
+        let session = session::open_rw(&p).unwrap();
         let mut ds = session.dataset("d").unwrap();
         let mut app = ds.buffered_appender().unwrap();
         for i in 0..7i32 {
@@ -248,7 +249,7 @@ fn the_file_holds_exactly_what_was_written_not_what_was_buffered() {
         .filters(SHUFFLE_DEFLATE)
         .pure_create(&p);
 
-    let session = File::open_rw(&p).unwrap();
+    let session = session::open_rw(&p).unwrap();
     let mut ds = session.dataset("d").unwrap();
     let mut app = ds.buffered_appender().unwrap();
     app.append(&(0..8i32).collect::<Vec<_>>()).unwrap(); // one whole chunk: written
@@ -276,7 +277,7 @@ fn flush_publishes_the_tail_and_the_appender_stays_usable() {
         .filters(SHUFFLE_DEFLATE)
         .pure_create(&p);
 
-    let session = File::open_rw(&p).unwrap();
+    let session = session::open_rw(&p).unwrap();
     let mut ds = session.dataset("d").unwrap();
     let mut app = ds.buffered_appender().unwrap();
     app.append(&[0i32, 1, 2]).unwrap();
@@ -310,7 +311,7 @@ fn dropping_the_appender_flushes_its_buffer() {
         .filters(SHUFFLE_DEFLATE)
         .pure_create(&p);
     {
-        let session = File::open_rw(&p).unwrap();
+        let session = session::open_rw(&p).unwrap();
         let mut ds = session.dataset("d").unwrap();
         let mut app = ds.buffered_appender().unwrap();
         app.append(&(0..5i32).collect::<Vec<_>>()).unwrap();
@@ -336,7 +337,7 @@ fn resuming_an_unaligned_filtered_log_lands_back_on_a_boundary() {
         .pure_create(&p); // 10 of 8 = a partial trailing chunk
 
     {
-        let session = File::open_rw(&p).unwrap();
+        let session = session::open_rw(&p).unwrap();
         let mut ds = session.dataset("d").unwrap();
         let mut app = ds.buffered_appender().unwrap();
         for i in 0..6i32 {
@@ -355,7 +356,7 @@ fn resuming_an_unaligned_filtered_log_lands_back_on_a_boundary() {
 
     // Chunk-aligned now, which is exactly what the immediate path requires.
     {
-        let session = File::open_rw(&p).unwrap();
+        let session = session::open_rw(&p).unwrap();
         session
             .dataset("d")
             .unwrap()
@@ -378,7 +379,7 @@ fn the_handle_reads_what_the_appender_wrote() {
         .filters(SHUFFLE_DEFLATE)
         .pure_create(&p); // filtered, sitting on a partial trailing chunk
 
-    let session = File::open_rw(&p).unwrap();
+    let session = session::open_rw(&p).unwrap();
     let mut ds = session.dataset("d").unwrap();
     {
         let mut app = ds.buffered_appender().unwrap();
@@ -401,7 +402,7 @@ fn an_appender_on_an_unaligned_filtered_dataset_is_made_beside_staged_edits() {
         .filters(SHUFFLE_DEFLATE)
         .pure_create(&p);
 
-    let session = File::open_rw(&p).unwrap();
+    let session = session::open_rw(&p).unwrap();
     session
         .root()
         .create_dataset("other", |b| {
@@ -447,7 +448,7 @@ fn an_ineligible_dataset_is_refused_at_construction() {
     b.create_dataset("d").with_data::<i32>(&[1, 2, 3]); // contiguous
     b.write(&p).unwrap();
 
-    let session = File::open_rw(&p).unwrap();
+    let session = session::open_rw(&p).unwrap();
     let mut ds = session.dataset("d").unwrap();
     let err = ds
         .buffered_appender()
@@ -484,7 +485,7 @@ fn a_refused_append_buffers_nothing() {
     let p = dir.path().join("d.h5");
     Unlimited::<i32>::new("d", &[], 8).pure_create(&p);
 
-    let session = File::open_rw(&p).unwrap();
+    let session = session::open_rw(&p).unwrap();
     let mut ds = session.dataset("d").unwrap();
     let mut app = ds.buffered_appender().unwrap();
     app.append(&[0i32, 1, 2]).unwrap();
@@ -512,7 +513,7 @@ fn a_staged_edit_on_a_dataset_with_a_live_appender_is_refused() {
     let p = dir.path().join("d.h5");
     Unlimited::<i32>::new("d", &[], 8).pure_create(&p);
 
-    let session = File::open_rw(&p).unwrap();
+    let session = session::open_rw(&p).unwrap();
     let mut ds = session.dataset("d").unwrap();
     let mut app = ds.buffered_appender().unwrap();
     app.append(&[0i32, 1, 2]).unwrap(); // accepted, buffered, only `app` can write it
@@ -553,7 +554,7 @@ fn an_unrelated_staged_edit_is_allowed_beside_a_live_appender() {
     let p = dir.path().join("d.h5");
     Unlimited::<i32>::new("d", &[], 8).pure_create(&p);
 
-    let session = File::open_rw(&p).unwrap();
+    let session = session::open_rw(&p).unwrap();
     let mut ds = session.dataset("d").unwrap();
     let mut app = ds.buffered_appender().unwrap();
     app.append(&[0i32, 1, 2]).unwrap();
@@ -591,7 +592,7 @@ fn an_unrelated_staged_edit_is_allowed_beside_an_unaligned_filtered_appender() {
         .filters(SHUFFLE_DEFLATE)
         .pure_create(&p); // filtered and unaligned
 
-    let session = File::open_rw(&p).unwrap();
+    let session = session::open_rw(&p).unwrap();
     let mut ds = session.dataset("d").unwrap();
     let mut app = ds.buffered_appender().unwrap();
 
@@ -622,7 +623,7 @@ fn a_second_appender_on_the_same_dataset_is_refused() {
     let p = dir.path().join("d.h5");
     Unlimited::<i32>::new("d", &[], 8).pure_create(&p);
 
-    let session = File::open_rw(&p).unwrap();
+    let session = session::open_rw(&p).unwrap();
     let mut first = session.dataset("d").unwrap();
     let app = first.buffered_appender().unwrap();
     let mut second = session.dataset("d").unwrap();
@@ -688,7 +689,7 @@ fn a_failed_write_keeps_the_unwritten_elements() {
     let p = dir.path().join("d.h5");
     Unlimited::<i32>::new("d", &[], 4).pure_create(&p);
 
-    let session = File::open_rw(&p).unwrap();
+    let session = session::open_rw(&p).unwrap();
     let mut ds = session.dataset("d").unwrap();
     let mut app = ds.buffered_appender().unwrap();
     // f64 into an i32 dataset: refused by the write, not by the buffer.
@@ -723,7 +724,7 @@ fn append_raw_completes_an_element_split_across_calls() {
     let p = dir.path().join("d.h5");
     Unlimited::<i32>::new("d", &[], 4).pure_create(&p);
     {
-        let session = File::open_rw(&p).unwrap();
+        let session = session::open_rw(&p).unwrap();
         let mut ds = session.dataset("d").unwrap();
         let mut app = ds.buffered_appender().unwrap();
         let bytes: Vec<u8> = (0..6i32).flat_map(i32::to_le_bytes).collect();
@@ -745,7 +746,7 @@ fn a_partial_trailing_element_is_refused_at_the_flush() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("d.h5");
     Unlimited::<i32>::new("d", &[], 4).pure_create(&p);
-    let session = File::open_rw(&p).unwrap();
+    let session = session::open_rw(&p).unwrap();
     let mut ds = session.dataset("d").unwrap();
     let mut app = ds.buffered_appender().unwrap();
     app.append_raw(&[1u8, 2, 3]).unwrap();
@@ -769,7 +770,7 @@ fn discard_abandons_the_buffer_but_not_what_was_written() {
         .filters(SHUFFLE_DEFLATE)
         .pure_create(&p);
     {
-        let session = File::open_rw(&p).unwrap();
+        let session = session::open_rw(&p).unwrap();
         let mut ds = session.dataset("d").unwrap();
         let mut app = ds.buffered_appender().unwrap();
         app.append(&(0..6i32).collect::<Vec<_>>()).unwrap(); // writes 0..4, buffers 4,5
@@ -877,7 +878,7 @@ fn a_partial_flush_on_a_lossy_dataset_is_refused_with_the_buffer_intact() {
     build_lossy(&p, 4);
     let committed = dataset::read_pure::<f64>(&p, "d");
 
-    let session = File::open_rw(&p).unwrap();
+    let session = session::open_rw(&p).unwrap();
     let mut ds = session.dataset("d").unwrap();
     let mut app = ds.buffered_appender().unwrap();
     app.append(&[9.05f64, 9.15]).unwrap();
@@ -937,7 +938,7 @@ fn dropping_a_lossy_appender_still_writes_its_partial_tail() {
     let p = dir.path().join("d.h5");
     build_lossy(&p, 4);
     {
-        let session = File::open_rw(&p).unwrap();
+        let session = session::open_rw(&p).unwrap();
         let mut ds = session.dataset("d").unwrap();
         let mut app = ds.buffered_appender().unwrap();
         app.append(&[9.05f64, 9.15]).unwrap();
@@ -956,7 +957,7 @@ fn dropping_a_lossy_appender_still_writes_its_partial_tail() {
 fn closed_session_rejects_buffered_operations_without_accepting_bytes(#[case] prior: &[u8]) {
     let path = test_util::temp::temp_path("closed.h5");
     Unlimited::<i32>::new("d", &[], 8).pure_create(&path);
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut dataset = file.dataset("d").unwrap();
     let mut appender = dataset.buffered_appender().unwrap();
     appender.append_raw(prior).unwrap();
@@ -983,7 +984,7 @@ fn closed_session_rejects_buffered_operations_without_accepting_bytes(#[case] pr
 fn closed_session_rejects_buffered_finish(#[case] prior: &[u8]) {
     let path = test_util::temp::temp_path("closed_finish.h5");
     Unlimited::<i32>::new("d", &[], 8).pure_create(&path);
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut dataset = file.dataset("d").unwrap();
     let mut appender = dataset.buffered_appender().unwrap();
     appender.append_raw(prior).unwrap();
@@ -1004,7 +1005,7 @@ fn an_owned_appender_retains_the_session_without_a_lifetime_parameter() {
     Unlimited::<i32>::new("d", &[], 4)
         .filters(SHUFFLE_DEFLATE)
         .pure_create(&path);
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut log = Log {
         appender: file.dataset("d").unwrap().into_buffered_appender().unwrap(),
     };
@@ -1025,7 +1026,7 @@ fn an_owned_appender_retains_the_session_without_a_lifetime_parameter() {
 fn owned_automatic_writes_end_at_chunk_boundaries_and_preserve_a_split_element() {
     let path = test_util::temp::temp_path("split_owned.h5");
     Unlimited::<i32>::new("d", &[], 4).pure_create(&path);
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut appender = file
         .dataset("d")
         .unwrap()
@@ -1060,7 +1061,7 @@ fn owned_automatic_writes_end_at_chunk_boundaries_and_preserve_a_split_element()
 fn mixed_ownership_conflicts_preserve_the_first_claim(#[case] owned_first: bool) {
     let path = test_util::temp::temp_path("mixed_claims.h5");
     Unlimited::<i32>::new("d", &[], 4).pure_create(&path);
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut borrowed = file.dataset("d").unwrap();
     if owned_first {
         let mut first = file.dataset("d").unwrap().into_buffered_appender().unwrap();
@@ -1112,7 +1113,7 @@ fn owned_terminal_operations_release_the_claim(
 ) {
     let path = test_util::temp::temp_path("owned_terminal.h5");
     Unlimited::<i32>::new("d", &[], 4).pure_create(&path);
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut appender = file.dataset("d").unwrap().into_buffered_appender().unwrap();
     appender.append(&[0i32, 1, 2, 3, 4, 5]).unwrap();
     assert_eq!(appender.unwritten(), i32_bytes(&[4, 5]));
@@ -1141,7 +1142,7 @@ fn owned_terminal_operations_release_the_claim(
 fn an_owned_appender_retains_its_buffer_and_claim_across_an_unrelated_commit() {
     let path = test_util::temp::temp_path("retained_commit.h5");
     Unlimited::<i32>::new("d", &[], 4).pure_create(&path);
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut appender = file.dataset("d").unwrap().into_buffered_appender().unwrap();
     appender.append(&[0i32, 1]).unwrap();
     file.root()
@@ -1178,7 +1179,7 @@ fn owned_appender_writes_leave_unrelated_edits_staged() {
     Unlimited::new("d", &[0i32, 1], 4)
         .filters(SHUFFLE_DEFLATE)
         .pure_create(&path);
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut appender = file.dataset("d").unwrap().into_buffered_appender().unwrap();
     file.root()
         .create_dataset("other", |builder| {
@@ -1206,7 +1207,7 @@ fn an_owned_address_only_handle_preserves_session_restrictions() {
     Unlimited::<i32>::new("other", &[], 4).add_to(&mut builder);
     builder.create_dataset("refs").with_path_references(&["d"]);
     builder.write(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let object = file
         .dataset("refs")
         .unwrap()
@@ -1255,7 +1256,7 @@ fn an_owned_address_only_handle_preserves_session_restrictions() {
 fn closed_session_rejects_owned_operations_without_accepting_bytes(#[case] prior: &[u8]) {
     let path = test_util::temp::temp_path("owned_closed.h5");
     Unlimited::<i32>::new("d", &[], 8).pure_create(&path);
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut appender = file.dataset("d").unwrap().into_buffered_appender().unwrap();
     appender.append_raw(prior).unwrap();
     file.close().unwrap();
@@ -1280,7 +1281,7 @@ fn closed_session_rejects_owned_operations_without_accepting_bytes(#[case] prior
 fn closed_session_rejects_owned_finish(#[case] prior: &[u8]) {
     let path = test_util::temp::temp_path("owned_closed_finish.h5");
     Unlimited::<i32>::new("d", &[], 8).pure_create(&path);
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut appender = file.dataset("d").unwrap().into_buffered_appender().unwrap();
     appender.append_raw(prior).unwrap();
     file.close().unwrap();

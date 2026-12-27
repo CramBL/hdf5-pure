@@ -22,6 +22,7 @@ use hdf5_pure::DatasetAccessProperties;
 use hdf5_pure::DeflateLevel;
 use hdf5_pure::UserblockSize;
 use hdf5_pure::{Error, File, FileBuilder, FormatError};
+use test_util_hdf5::session;
 
 /// Comfortably more than the read's own window budget, and not a round number of
 /// windows: 2.3 MiB of `f64` against a 1 MiB window.
@@ -291,7 +292,7 @@ fn a_swept_read_agrees_across_backends_and_past_a_userblock() {
         );
         drop(streaming);
 
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         assert_eq!(
             session.root().dataset("t").unwrap().read::<f64>().unwrap(),
             data,

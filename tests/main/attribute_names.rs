@@ -7,6 +7,7 @@ use hdf5_pure::FileBuilder;
 use hdf5_pure::FormatError;
 use rstest::rstest;
 use test_util::fractal_heap;
+use test_util_hdf5::session;
 
 #[rstest]
 #[case::empty("", None)]
@@ -67,7 +68,7 @@ fn committed_attribute_edits_reject_invalid_names_without_changing_the_file(
     let before = std::fs::read(&path).unwrap();
     assert_eq!(fractal_heap::has_fractal_heap(&before), dense);
     let error = {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         match owner {
             Owner::Dataset => file.dataset("data").unwrap().set_attr(name, value).unwrap(),
             Owner::Group => file.group("group").unwrap().set_attr(name, value).unwrap(),

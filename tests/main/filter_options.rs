@@ -13,6 +13,7 @@ use hdf5_pure::{CustomFilterId, Dataset, Error, Filter, FilterId, FilterParamete
 use rstest::rstest;
 use test_util::filter_pipeline::{Pipeline, Version};
 use test_util::object_header::v2;
+use test_util_hdf5::session;
 
 #[rstest]
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
@@ -35,7 +36,7 @@ fn deflate_preserves_typed_level(
         let path = dir.path().join("staged.h5");
         FileBuilder::new().write(&path).unwrap();
         {
-            let file = File::open_rw(&path).unwrap();
+            let file = session::open_rw(&path).unwrap();
             file.root().create_dataset("data", configure).unwrap();
             file.commit().unwrap();
         }
@@ -412,7 +413,7 @@ fn staged_filter_pipeline_reports_configured_parameters_before_commit(
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("staged.h5");
     FileBuilder::new().write(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let dataset = file
         .root()
         .create_dataset("data", |builder| case.configure(builder))

@@ -6,6 +6,7 @@ use test_util::widths::Widths;
 use rstest::rstest;
 use test_util_hdf5::file_builder::set_string_attrs;
 use test_util_hdf5::reader::ReadBackend;
+use test_util_hdf5::session;
 
 fn expected_names() -> Vec<String> {
     ["Alice", "Bob", "Charlie"]
@@ -199,7 +200,7 @@ fn edit_session_vlen_dataset_spans_multiple_heap_collections() {
 
     let values = labels(SPLIT_COUNT);
     let refs: Vec<&str> = values.iter().map(String::as_str).collect();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     file.root()
         .create_dataset("labels", |b| {
             b.with_vlen_strings(&refs);
@@ -342,7 +343,7 @@ fn a_vlen_attribute_past_the_compact_message_size_is_stored_in_a_heap() {
 
     let values = labels(u16::MAX as usize + 1);
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         file.root()
             .set_attr(
                 "labels",

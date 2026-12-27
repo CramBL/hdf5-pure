@@ -24,6 +24,7 @@ use test_util::object_header::v2::Header as ObjectHeaderV2;
 use test_util::superblock::v2::Superblock;
 use test_util::widths::Widths;
 use test_util_hdf5::assertion;
+use test_util_hdf5::session;
 
 #[rstest]
 #[case::two_byte_ref_in_two_byte_file(OffsetWidth::Two, LengthWidth::Two, 2)]
@@ -447,7 +448,7 @@ fn dereferenced_group_listings_reflect_staged_children_and_replacements() {
         .with_path_references(&["target"]);
     builder.write(&path).unwrap();
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let root = file.root();
 
     root.delete("target/ds_to_group").unwrap();
@@ -560,7 +561,7 @@ fn dereferenced_group_iterated_staged_handles_report_creation_discarded_after_de
         .with_path_references(&["target"]);
     builder.write(&path).unwrap();
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     file.root()
         .create_dataset("target/staged_ds", |builder| {
             builder.with_data::<i32>(&[5]);
@@ -589,7 +590,7 @@ fn dereferenced_hard_linked_group_deduplicates_children_staged_through_aliases()
     let path = directory.path().join("deref-hard-linked-aliases.h5");
     std::fs::write(&path, build_hard_linked_group_reference_fixture()).unwrap();
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let root = file.root();
 
     root.create_dataset("alias_a/from_a", |builder| {
@@ -678,7 +679,7 @@ fn dereferenced_group_ignores_children_staged_under_a_replacement_of_its_path_or
         .with_path_references(&["direct", "outer/inner"]);
     builder.write(&path).unwrap();
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let root = file.root();
 
     root.delete("direct").unwrap();
@@ -731,7 +732,7 @@ fn dereferenced_hard_linked_group_lists_surviving_alias_children_when_other_alia
     let path = directory.path().join("deref-hard-linked-replaced-alias.h5");
     std::fs::write(&path, build_hard_linked_group_reference_fixture()).unwrap();
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let root = file.root();
 
     root.delete("alias_a").unwrap();
@@ -791,7 +792,7 @@ fn dereferenced_root_group_listings_reflect_root_staged_children() {
         .with_path_references(&["/"]);
     builder.write(&path).unwrap();
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let root = file.root();
     root.delete("replaced_type").unwrap();
     root.create_dataset("replaced_type", |builder| {

@@ -17,6 +17,7 @@ use hdf5_pure::Layout;
 use hdf5_pure::LibVer;
 use hdf5_pure::MaxExtent;
 use rstest::rstest;
+use test_util_hdf5::session;
 
 use super::support::{self, SchemaCreation};
 
@@ -172,7 +173,7 @@ fn invalid_typed_declarations_preserve_edit_state(
     builder.add_group(group.finish());
     builder.write(&path).unwrap();
     let before = std::fs::read(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let parent = if nested {
         file.group("nested").unwrap()
     } else {

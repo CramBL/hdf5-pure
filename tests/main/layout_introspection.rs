@@ -19,6 +19,7 @@ use hdf5_pure::UserblockSize;
 use hdf5_pure::{
     Chunk, ChunkIndex, ContiguousStorage, Dataset, File, FileBuilder, Filter, Layout, MaxExtent,
 };
+use test_util_hdf5::session;
 
 #[rstest::rstest]
 #[case::btree_v1(ChunkIndex::BTreeV1, false)]
@@ -56,7 +57,7 @@ fn capable_indexes_append_within_the_maximum(
     }
     target.with_chunks(&[4]).with_maxshape(&[maximum]);
     builder.write(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut target = file.dataset("d").unwrap();
     assert_eq!(target.chunk_index().unwrap(), Some(index));
     assert!(index.supports_inplace_append());
@@ -623,7 +624,7 @@ fn staged_datasets_report_consistent_layout_chunk_shape_and_chunk_index() {
     let path = dir.path().join("staged_layout.h5");
     FileBuilder::new().write(&path).unwrap();
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     file.root()
         .create_dataset("contiguous", |b| {
             b.with_data::<i32>(&[1, 2, 3]);

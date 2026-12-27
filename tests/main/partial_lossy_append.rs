@@ -14,6 +14,7 @@ use hdf5_pure::ScaleOffset;
 #[cfg(feature = "zfp")]
 use hdf5_pure::ZfpRate;
 use rstest::rstest;
+use test_util_hdf5::session;
 
 #[rstest]
 #[case::scale_offset(Filter::ScaleOffset, &[1.5, 1.6, 1.0, 2.0, 3.46])]
@@ -27,7 +28,7 @@ fn unfiltered_lossy_tails_grow_and_filter_when_complete(
     let path = dir.path().join("partial_lossy.h5");
     filter.create(&path, PartialEdgeFiltering::Skip, &[]);
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         append.write(&file, &[1.46]).unwrap();
         assert_raw_tail(&file.dataset("d").unwrap(), &[1.46]);
         append.write(&file, &[1.56]).unwrap();
@@ -35,7 +36,7 @@ fn unfiltered_lossy_tails_grow_and_filter_when_complete(
     }
     let committed;
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         append.write(&file, &[1.0, 2.0, 3.46]).unwrap();
         let dataset = file.dataset("d").unwrap();
         let chunks = dataset.chunks().unwrap();
@@ -50,7 +51,7 @@ fn unfiltered_lossy_tails_grow_and_filter_when_complete(
         assert_eq!(committed, expected);
     }
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         append.write(&file, &[3.56]).unwrap();
         let actual = file.dataset("d").unwrap().read::<f64>().unwrap();
         assert_eq!(&actual[..4], &committed[..4]);
@@ -70,7 +71,7 @@ fn filtered_lossy_tails_reject_growth(
     filter.create(&path, PartialEdgeFiltering::Apply, &[1.46, 1.56]);
     let before = std::fs::read(&path).unwrap();
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let err = append.write(&file, &[1.0]).unwrap_err();
         let ((Error::AppendUnsupported(reason), Append::Staged)
         | (Error::AppendInPlaceUnsupported(reason), Append::Buffered | Append::Immediate)) =
@@ -102,7 +103,7 @@ fn a_buffered_lossy_writer_continues_after_partial_flushes() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("buffered_lossy.h5");
     Filter::ScaleOffset.create(&path, PartialEdgeFiltering::Skip, &[]);
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut dataset = file.dataset("d").unwrap();
     let mut appender = dataset.buffered_appender().unwrap();
     appender.append(&[1.46]).unwrap();
@@ -191,11 +192,11 @@ fn lossy_tail_permission_applies_only_to_one_append(
     let expected_path = dir.path().join("permitted_append.h5");
     std::fs::copy(&path, &expected_path).unwrap();
     {
-        let file = File::open_rw(&expected_path).unwrap();
+        let file = session::open_rw(&expected_path).unwrap();
         append.write(&file, options, &[2.5]).unwrap();
     }
     let before = std::fs::read(&expected_path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     append.write(&file, options, &[2.5]).unwrap();
     assert_lossy_rejection(
         append,
@@ -209,7 +210,7 @@ fn lossy_tail_permission_applies_only_to_one_append(
     );
     drop(file);
     assert_eq!(std::fs::read(&path).unwrap(), before);
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     assert_lossy_rejection(
         append,
         &append
@@ -230,7 +231,7 @@ fn staged_appends_with_lossy_tail_permission_accept_pending_and_committed_datase
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("pending_lossy.h5");
     FileBuilder::new().write(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut dataset = file
         .root()
         .create_dataset("d", |builder| {
@@ -301,7 +302,7 @@ fn lossy_tail_options_preserve_raw_and_lossless_tail_support(#[case] raw_lossy: 
             .with_fletcher32();
         builder.write(&path).unwrap();
     }
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     file.dataset("d")
         .unwrap()
         .append_with_options(
@@ -329,7 +330,7 @@ fn buffered_lossy_tails_reencode_after_flushes_reopening_and_automatic_writes(
     let options = AppendOptions::new().with_lossy_tail_reencoding(LossyTailReencoding::Allow);
     let complete;
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let mut dataset = file.dataset("d").unwrap();
         let mut appender = dataset.buffered_appender_with_options(options).unwrap();
         input.write(&mut appender, &[1.5]).unwrap();
@@ -367,7 +368,7 @@ fn buffered_lossy_tails_reencode_after_flushes_reopening_and_automatic_writes(
         );
         assert_buffered_lossy_rejection(&dataset.buffered_appender().unwrap_err());
     }
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut dataset = file.dataset("d").unwrap();
     assert_buffered_lossy_rejection(
         &dataset
@@ -391,7 +392,7 @@ fn buffered_lossy_permission_preserves_a_split_element_until_completed(#[case] f
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("buffered_split_element.h5");
     filter.create(&path, PartialEdgeFiltering::Apply, &[1.5]);
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut dataset = file.dataset("d").unwrap();
     let mut appender = dataset
         .buffered_appender_with_options(
@@ -425,7 +426,7 @@ fn buffered_lossy_permission_retains_unwritten_bytes_after_a_failed_write() {
     Filter::ScaleOffset.create(&path, PartialEdgeFiltering::Apply, &[1.5]);
     let before = std::fs::read(&path).unwrap();
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let mut dataset = file.dataset("d").unwrap();
         let mut appender = dataset
             .buffered_appender_with_options(
@@ -470,7 +471,7 @@ fn buffered_lossy_flush_rejects_a_partial_tail_without_permission(#[case] filter
     filter.create(&path, PartialEdgeFiltering::Apply, &[1.5, 2.5, 1.0, 2.0]);
     let before = std::fs::read(&path).unwrap();
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let mut dataset = file.dataset("d").unwrap();
         let mut appender = dataset
             .buffered_appender_with_options(AppendOptions::new())
@@ -512,7 +513,7 @@ fn buffered_lossy_permission_preserves_raw_and_lossless_tails(#[case] raw_lossy:
             .with_fletcher32();
         builder.write(&path).unwrap();
     }
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut dataset = file.dataset("d").unwrap();
     let mut appender = dataset
         .buffered_appender_with_options(
@@ -592,7 +593,7 @@ enum AppendWithOptions {
 
 impl AppendWithOptions {
     fn reopen(self, path: &Path, options: AppendOptions, values: &[f64]) {
-        let file = File::open_rw(path).unwrap();
+        let file = session::open_rw(path).unwrap();
         self.write(&file, options, values).unwrap();
     }
 
@@ -720,7 +721,7 @@ fn assert_raw_tail(dataset: &Dataset, expected: &[f64]) {
 fn owned_default_lossy_flush_is_recoverable_until_terminal_completion(#[case] filter: Filter) {
     let path = test_util::temp::temp_path("owned_default_tail.h5");
     filter.create(&path, PartialEdgeFiltering::Apply, &[1.5, 2.5, 1.0, 2.0]);
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut appender = file.dataset("d").unwrap().into_buffered_appender().unwrap();
     appender.append(&[3.5_f64]).unwrap();
     let error = appender.flush().unwrap_err();
@@ -770,7 +771,7 @@ fn owned_default_lossy_flush_is_recoverable_until_terminal_completion(#[case] fi
 fn owned_lossy_options_apply_to_split_input_flushes_and_automatic_writes(#[case] filter: Filter) {
     let path = test_util::temp::temp_path("owned_lossy_options.h5");
     filter.create(&path, PartialEdgeFiltering::Apply, &[1.5]);
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut appender = file
         .dataset("d")
         .unwrap()
@@ -823,7 +824,7 @@ fn owned_lossy_options_apply_to_split_input_flushes_and_automatic_writes(#[case]
 fn an_owned_appender_preserves_unfiltered_partial_edges_until_complete() {
     let path = test_util::temp::temp_path("owned_skipped_edges.h5");
     Filter::ScaleOffset.create(&path, PartialEdgeFiltering::Skip, &[]);
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut appender = file.dataset("d").unwrap().into_buffered_appender().unwrap();
     appender.append(&[1.46_f64]).unwrap();
     appender.flush().unwrap();

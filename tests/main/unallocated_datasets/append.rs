@@ -22,6 +22,7 @@ use test_util::object_header::MessageType as FixtureMessage;
 use test_util::object_header::v2;
 use test_util_hdf5::dataset::AppendMode;
 use test_util_hdf5::file_space;
+use test_util_hdf5::session;
 
 use super::support::SchemaCreation;
 
@@ -106,7 +107,7 @@ fn first_append_uses_the_layouts_encoded_dimension_width(#[case] chunk_elements:
         .with_fill_value(-7_i32);
     builder.write(&path).unwrap();
     assert_deferred_layout(&std::fs::read(&path).unwrap());
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     file.dataset("schema")
         .unwrap()
         .append(&[17_i32, 19])
@@ -158,7 +159,7 @@ fn first_append_rejects_unreadable_padding_before_initialization(#[case] filtere
     fill[0] = u8::MAX;
     v2::replace_message(&mut image, header, FixtureMessage::FILL_VALUE, &fill);
     std::fs::write(&path, &image).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let error = file
         .dataset("schema")
         .unwrap()
@@ -216,7 +217,7 @@ fn empty_append_operations_preserve_index_storage(
     if unallocated {
         assert_deferred_layout(&original);
     }
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let free = File::from_bytes(original.clone())
         .unwrap()
         .persisted_free_sections()
@@ -261,7 +262,7 @@ fn empty_indexes_reject_incompatible_append_input_before_mutation(
         .with_maxshape(&[MaxExtent::unlimited()]);
     builder.write(&path).unwrap();
     let original = std::fs::read(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut target = file.dataset("d").unwrap();
     let error = operation(&mut target).unwrap_err();
     let Error::AppendInPlaceUnsupported(reason) = error else {
@@ -293,7 +294,7 @@ fn empty_lossy_appender_operations_preserve_index_storage(
         .with_scale_offset(ScaleOffset::FloatDScale(1));
     builder.write(&path).unwrap();
     let original = std::fs::read(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut target = file.dataset("d").unwrap();
     if owned {
         let mut appender = target.into_buffered_appender().unwrap();

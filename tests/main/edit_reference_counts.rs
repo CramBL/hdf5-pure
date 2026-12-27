@@ -11,6 +11,7 @@ use test_util::object_header::MessageFlags;
 use test_util::object_header::MessageType;
 use test_util::object_header::v2;
 use test_util_hdf5::global_heap_fixture::{self, Fixture, Form};
+use test_util_hdf5::session;
 
 #[rstest]
 #[case::zero(0, 1)]
@@ -117,7 +118,7 @@ fn public_commits_reject_repeated_reference_count_messages() {
     let path = test_util::temp::temp_path("public-ambiguous-refcount.h5");
     let _ = aliases(&path, 2, true);
     let before = std::fs::read(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     file.root().delete("a").unwrap();
     file.root().delete("b").unwrap();
     let free = file.reusable_free_sections().unwrap();
@@ -145,7 +146,7 @@ fn public_count_underflows_preserve_bytes_and_discard_the_batch(
     let path = test_util::temp::temp_path("public-count-underflow.h5");
     let _ = aliases(&path, original, false);
     let before = std::fs::read(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     file.root().delete("a").unwrap();
     file.root().delete("b").unwrap();
     let free = file.reusable_free_sections().unwrap();
@@ -500,7 +501,7 @@ fn committed_datatype_count_underflows_preserve_the_original_file(
     fixture.object("survivor", survivor);
     fixture.write(&path);
     let before = std::fs::read(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let free = file.reusable_free_sections().unwrap();
     file.root().delete("type").unwrap();
     if duplicate_link {

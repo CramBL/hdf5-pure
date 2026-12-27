@@ -22,6 +22,7 @@ use rstest::rstest;
 use test_util::superblock::{VERSION_2, VERSION_3, v2};
 use test_util::widths::Widths;
 use test_util_hdf5::file_space;
+use test_util_hdf5::session;
 
 #[rstest]
 #[case::version_two(LibVer::V18, VERSION_2, OffsetWidth::Two, LengthWidth::Four)]
@@ -322,7 +323,7 @@ fn staged_length_failures_preserve_published_content(
     file.commit().unwrap();
     file.close().unwrap();
     let before = std::fs::read(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let error = file
         .root()
         .create_dataset("oversized", |dataset| {
@@ -749,7 +750,7 @@ fn oversized_commit_reservations_preserve_the_published_root(#[case] lengths: Le
     builder.create_dataset("kept").with_data::<u8>(&[11, 13]);
     builder.write(&path).unwrap();
     let before = std::fs::read(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let root = file.superblock().root_group_address();
     file.root()
         .create_dataset("oversized", |dataset| {
@@ -812,7 +813,7 @@ fn mismatched_cross_file_copies_preserve_the_destination(
     destination.commit().unwrap();
     destination.close().unwrap();
     let before = std::fs::read(&path).unwrap();
-    let destination = File::open_rw(&path).unwrap();
+    let destination = session::open_rw(&path).unwrap();
     let mut source = FileBuilder::new();
     source.with_offset_width(offsets).with_length_width(lengths);
     match axis {

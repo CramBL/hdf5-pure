@@ -14,6 +14,7 @@ use hdf5_pure::PartialEdgeFiltering;
 use hdf5_pure::ScaleOffset;
 use rstest::rstest;
 use test_util_hdf5::dataset_writer::DatasetWriter;
+use test_util_hdf5::session;
 
 const VALUES: [i32; 8] = [-3, 0, 1, 2, 7, 8, 9, 100];
 const OVERWRITTEN: [i32; 8] = [5, 4, 3, 2, 1, 0, -1, -2];
@@ -400,7 +401,7 @@ fn skipping_partial_edge_filters_on_a_contiguous_dataset_is_rejected(
     };
 
     let err = if matches!(writer, DatasetWriter::Staged) {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let err = file.root().create_dataset("data", skip).unwrap_err();
         file.commit().unwrap();
         err
@@ -438,7 +439,7 @@ fn an_overwrite_that_sets_partial_edge_filtering_is_rejected(
     DatasetWriter::Streaming.create(&path, "data", existing);
     let before = std::fs::read(&path).unwrap();
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let err = file
             .dataset("data")
             .unwrap()
@@ -480,7 +481,7 @@ fn an_overwrite_that_leaves_partial_edge_filtering_unset_keeps_skipping_partial_
             }));
     });
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         file.dataset("data")
             .unwrap()
             .write_staged(overwrite)

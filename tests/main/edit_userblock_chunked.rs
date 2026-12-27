@@ -18,6 +18,7 @@ use hdf5_pure::UserblockSize;
 use hdf5_pure::{File, FileBuilder, MaxExtent};
 
 use test_util::temp;
+use test_util_hdf5::session;
 use test_util_hdf5::userblock;
 
 const UB: usize = 512;
@@ -37,7 +38,7 @@ fn userblock_chunked_add_roundtrip() {
 
     let added: Vec<f64> = (0..1000).map(|i| f64::from(i % 13) * 0.25).collect();
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.root()
             .create_dataset("chunked", |b| {
                 b.with_data::<f64>(&added)
@@ -129,7 +130,7 @@ fn userblock_chunked_shrinking_overwrite() {
 
     let updated = vec![1.5f64; 400];
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.dataset("c")
             .unwrap()
             .write_staged(|b| {
@@ -168,7 +169,7 @@ fn real_mat_add_chunked_dataset_preserves_userblock() {
 
     let added: Vec<f64> = (0..600).map(|i| f64::from(i % 17) * 0.5).collect();
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.root()
             .create_dataset("hdf5_pure_chunk_probe", |b| {
                 b.with_data::<f64>(&added)
@@ -216,7 +217,7 @@ fn userblock_extensible_array_add_and_overwrite_roundtrip() {
 
     let added: Vec<f64> = (0..500).map(|i| f64::from(i).sin() * 1e3).collect();
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.root()
             .create_dataset("ea", |b| {
                 b.with_data::<f64>(&added)
@@ -242,7 +243,7 @@ fn userblock_extensible_array_add_and_overwrite_roundtrip() {
     // sizes), which rebuilds the EA index + chunk blob and reclaims the old storage.
     let updated: Vec<f64> = (0..500).map(|i| f64::from(i) * 0.001).collect();
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.dataset("ea")
             .unwrap()
             .write_staged(|b| {
@@ -273,7 +274,7 @@ fn userblock_single_chunk_index_add_and_overwrite() {
 
     let added: Vec<f64> = (0..50).map(|i| f64::from(i) * 0.5).collect();
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.root()
             .create_dataset("sc", |b| {
                 b.with_data::<f64>(&added)
@@ -296,7 +297,7 @@ fn userblock_single_chunk_index_add_and_overwrite() {
 
     let updated: Vec<f64> = (0..50).map(|i| f64::from(i).cos()).collect();
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.dataset("sc")
             .unwrap()
             .write_staged(|b| {
@@ -331,7 +332,7 @@ fn userblock_chunked_relocating_overwrite_roundtrip() {
 
     let updated: Vec<f64> = (0..500).map(|i| f64::from(i).sin()).collect();
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.dataset("c")
             .unwrap()
             .write_staged(|b| {

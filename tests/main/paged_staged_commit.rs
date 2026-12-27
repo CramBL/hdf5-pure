@@ -3,17 +3,16 @@
 use hdf5_pure::File;
 use test_util::temp;
 use test_util_hdf5::paged;
+use test_util_hdf5::session;
 
-/// A persisting paged file accepts a staged dataset addition through
-/// `File::open_rw`: both the old and the new dataset read back, and the file
-/// still satisfies every paged invariant.
+/// Reads back both datasets and checks paged layout invariants with `paged::assert_consistent`.
 #[test]
 fn paged_persist_staged_create_dataset() {
     let path = temp::repo_temp_path("pure_paged_staged_create.h5");
     paged::write_contiguous_i32(&path, PAGE, true, 64);
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.root()
             .create_dataset("added", |b| {
                 b.with_data::<i32>(&(1000..1100).collect::<Vec<i32>>());
@@ -45,7 +44,7 @@ fn paged_staged_commit_keeps_pages_homogeneous() {
     // A chunked, unlimited dataset so the staged append rebuilds an index.
     paged::write_unlimited_i32(&path, PAGE, true, 64, 64);
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         let mut ds = s.dataset("d").unwrap();
         ds.append_staged(|b| {
             b.append::<i32>(&(64..4000).collect::<Vec<i32>>());
@@ -73,7 +72,7 @@ fn paged_staged_commit_keeps_pages_homogeneous() {
 fn paged_without_persist_commits_staged_edits() {
     let path = temp::repo_temp_path("pure_paged_staged_nopersist.h5");
     paged::write_contiguous_i32(&path, PAGE, false, 64);
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     file.root()
         .create_dataset("added", |b| {
             b.with_data::<i32>(&[1, 2, 3]);

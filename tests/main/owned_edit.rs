@@ -21,13 +21,14 @@ use test_util::superblock::v2::Superblock;
 use test_util::widths::Widths;
 use test_util_hdf5::assertion;
 use test_util_hdf5::file_builder;
+use test_util_hdf5::session;
 
 #[test]
 fn write_overwrites_values_after_commit() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("d.h5");
     file_builder::write_i32_dataset(&path, "d", &[1, 2, 3]);
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     {
         let mut ds = file.dataset("d").unwrap();
         ds.write(&[10i32, 20, 30]).unwrap(); // staged (same shape)
@@ -49,7 +50,7 @@ fn set_and_remove_attr() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("d.h5");
     file_builder::write_i32_dataset(&path, "d", &[1, 2, 3]);
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     {
         let mut ds = file.dataset("d").unwrap();
         ds.set_attr("count", AttrValue::I64(42)).unwrap();
@@ -81,7 +82,7 @@ fn create_group_and_delete_object() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("d.h5");
     file_builder::write_i32_dataset(&path, "d", &[1, 2, 3]);
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
 
     file.root().create_group("newgrp").unwrap();
     file.commit().unwrap();
@@ -120,7 +121,7 @@ fn create_dataset_and_read_back() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("d.h5");
     file_builder::write_i32_dataset(&path, "d", &[1, 2, 3]);
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     file.root()
         .create_dataset("new", |b| {
             b.with_data::<i32>(&[7, 8, 9]).with_shape(&[3]);
@@ -167,7 +168,7 @@ fn copy_dataset_within_file() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("d.h5");
     file_builder::write_i32_dataset(&path, "d", &[1, 2, 3]);
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     file.copy("d", "d_copy").unwrap();
     file.commit().unwrap();
     assert_eq!(
@@ -212,7 +213,7 @@ fn write_preserves_shape_and_updates_values_across_ranks_and_layouts(
     let path = dir.path().join("shaped.h5");
     write_f64_dataset(&path, "d", shape, chunks, &initial);
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut ds = file.dataset("d").unwrap();
     ds.write(&updated).unwrap();
     assert_eq!(ds.shape().unwrap(), shape);
@@ -282,7 +283,7 @@ fn write_rejects_mismatched_element_count_before_staging(
     let path = dir.path().join("mismatch.h5");
     write_f64_dataset(&path, "d", shape, None, &initial);
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut ds = file.dataset("d").unwrap();
     let error = ds.write(&invalid).unwrap_err();
     assert_logical_shape_data_mismatch(error, expected_bytes, actual_bytes, 8);
@@ -311,7 +312,7 @@ fn write_rejection_leaves_file_bytes_and_prior_staged_edits_intact() {
     write_f64_dataset(&path, "d", &[2, 2], None, &[1.0, 2.0, 3.0, 4.0]);
     let before = fs::read(&path).unwrap();
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut ds = file.dataset("d").unwrap();
     assert_logical_shape_data_mismatch(ds.write(&[1.0_f64, 2.0, 3.0]).unwrap_err(), 32, 24, 8);
     assert!(!file.has_staged_edits());
@@ -319,7 +320,7 @@ fn write_rejection_leaves_file_bytes_and_prior_staged_edits_intact() {
     file.close().unwrap();
     assert_eq!(fs::read(&path).unwrap(), before);
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     file.root().create_group("kept").unwrap();
     let mut ds = file.dataset("d").unwrap();
     assert_logical_shape_data_mismatch(ds.write(&[1.0_f64, 2.0, 3.0]).unwrap_err(), 32, 24, 8);
@@ -349,7 +350,7 @@ fn write_after_staged_append_checks_and_uses_grown_shape() {
         .with_maxshape(&[MaxExtent::unlimited()]);
     builder.write(&path).unwrap();
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut ds = file.dataset("series").unwrap();
     ds.append_staged(|append| {
         append.append::<i32>(&[5, 6]);
@@ -380,7 +381,7 @@ fn write_rejects_null_dataspace_dataset_before_staging() {
     let before = build_null_dataspace_file();
     fs::write(&path, &before).unwrap();
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut ds = file.dataset("d").unwrap();
     assertion::edit_unsupported(
         &ds.write::<f64>(&[]).unwrap_err(),
@@ -403,7 +404,7 @@ fn write_on_multidimensional_dataset_rejects_datatype_mismatch_at_commit() {
     write_f64_dataset(&path, "d", &[2, 2], None, &[1.0, 2.0, 3.0, 4.0]);
     let before = fs::read(&path).unwrap();
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut ds = file.dataset("d").unwrap();
     ds.write(&[1_i32, 2, 3, 4]).unwrap();
     assert!(file.has_staged_edits());

@@ -13,6 +13,7 @@ use hdf5_pure::Layout;
 use hdf5_pure::MaxExtent;
 use hdf5_pure::StringType;
 use rstest::rstest;
+use test_util_hdf5::session;
 
 use super::support;
 
@@ -131,7 +132,7 @@ fn edited_logging_schema_can_be_appended(#[case] commit_before_append: bool) {
     let path = directory.path().join("schema.h5");
     FileBuilder::new().write(&path).unwrap();
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let mut dataset = file
             .root()
             .create_dataset("temperature", |schema| {
@@ -165,7 +166,7 @@ fn appending_to_a_staged_schema_preserves_fill(#[case] chunked: bool) {
     let path = directory.path().join("schema.h5");
     FileBuilder::new().write(&path).unwrap();
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let mut dataset = file
             .root()
             .create_dataset("schema", |schema| {
@@ -204,7 +205,7 @@ fn unallocated_storage_cannot_replace_dataset_values() {
         .create_dataset("schema")
         .with_data::<i32>(&[1, 2, 3]);
     builder.write(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let error = file
         .dataset("schema")
         .unwrap()

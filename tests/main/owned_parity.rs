@@ -9,6 +9,7 @@
 use hdf5_pure::DeflateLevel;
 use hdf5_pure::{AttrValue, Error, File, FileAccessProperties, FileBuilder, FileLocking};
 
+use test_util_hdf5::session;
 use test_util_hdf5::{
     dataset::{Filter, Unlimited},
     file_builder,
@@ -27,7 +28,7 @@ fn append_staged_grows_filtered_any_length() {
         .filters(&[Filter::Deflate(DeflateLevel::Six)])
         .pure_create(&path); // length 3, chunk 4 -> partial tail
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     {
         let mut ds = file.dataset("d").unwrap();
         // Immediate in-place append: applied at once, nothing staged.
@@ -68,7 +69,7 @@ fn copy_from_another_file() {
     file_builder::write_i32_dataset(&dst_path, "d", &[1, 2, 3]);
 
     let source = File::from_bytes(std::fs::read(&src_path).unwrap()).unwrap();
-    let file = File::open_rw(&dst_path).unwrap();
+    let file = session::open_rw(&dst_path).unwrap();
     file.copy_from(&source, "cal", "cal_copy").unwrap();
     file.commit().unwrap();
     assert_eq!(
@@ -101,7 +102,7 @@ fn group_attrs_on_subgroup_and_root() {
     let path = dir.path().join("g.h5");
     file_builder::write_i32_dataset(&path, "d", &[1]);
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     file.root().create_group("grp").unwrap();
     file.commit().unwrap();
 
@@ -139,7 +140,7 @@ fn reusable_space_inspection_rejects_read_only_handles() {
     let path = dir.path().join("s.h5");
     file_builder::write_i32_dataset(&path, "d", &[1, 2, 3, 4, 5]);
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let stats = file.reusable_space_stats().unwrap();
     assert!(stats.logical_size() > 0);
     // Release the exclusive lock before opening the file another way.
@@ -180,7 +181,7 @@ fn writes_after_close_are_sealed() {
     let path = dir.path().join("c.h5");
     file_builder::write_i32_dataset(&path, "d", &[1, 2, 3]);
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let surviving = file.clone();
     let mut ds = file.dataset("d").unwrap();
     let root = file.root();

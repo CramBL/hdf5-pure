@@ -13,6 +13,7 @@ use hdf5_pure::{
     StringPadding, StringType,
 };
 use rstest::rstest;
+use test_util_hdf5::session;
 
 /// Round-trip a flat slice through the *generic* write/read entry points and
 /// assert the values come back unchanged. The function is itself generic over
@@ -289,7 +290,7 @@ fn assert_typed_append_datatype<T: H5Element + PartialEq + Debug>(
         .with_chunks(&[3])
         .with_maxshape(&[MaxExtent::unlimited()]);
     builder.write(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut dataset = file.dataset("values").unwrap();
     dataset
         .append_staged(|append| {

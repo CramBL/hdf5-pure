@@ -9,6 +9,7 @@ use hdf5_pure::FilterId;
 use hdf5_pure::{Error, File, FileBuilder, FormatError, RepackOptions};
 
 use test_util::temp;
+use test_util_hdf5::session;
 
 #[test]
 fn lzf_i32_roundtrip() {
@@ -144,7 +145,7 @@ fn add_lzf_dataset_in_place() {
 
     let data: Vec<i32> = (0..256).map(|i| i % 17).collect();
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("lzf", |b| {
@@ -175,7 +176,7 @@ fn overwrite_lzf_dataset_in_place() {
     }
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.dataset("v").unwrap().write(&after).unwrap();
         session.commit().unwrap();
     }

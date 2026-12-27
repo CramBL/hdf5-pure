@@ -7,6 +7,7 @@ use hdf5_pure::{
 };
 use rstest::rstest;
 use test_util::datatype::Class;
+use test_util_hdf5::session;
 
 #[derive(Clone, Copy)]
 enum Fill {
@@ -105,7 +106,7 @@ fn incompatible_fill_is_rejected_before_output_or_staging(
     builder.create_dataset("seed").with_data::<i32>(&[1, 2, 3]);
     builder.write(&path).unwrap();
     let before = std::fs::read(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let error = file
         .root()
         .create_dataset("rejected", configure)

@@ -16,6 +16,7 @@ use test_util::group_info as group_info_bytes;
 use test_util::group_info::{HeaderVersion, Userblock};
 use test_util::object_header::{Message, MessageType};
 use test_util_hdf5::reader::ReadBackend;
+use test_util_hdf5::session;
 
 const THRESHOLDS: LinkPhaseChange = LinkPhaseChange::builder()
     .max_compact::<12>()
@@ -191,7 +192,7 @@ fn staged_group_policy_is_unavailable_until_commit() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("staged-policy.h5");
     FileBuilder::new().write(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let group = file.root().create_group("pending").unwrap();
     let error = group.link_phase_change().unwrap_err();
     let Error::NotCommitted(path) = error else {

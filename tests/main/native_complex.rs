@@ -17,6 +17,7 @@ use rstest::rstest;
 use test_util::native_complex::{Component, Container};
 use test_util::temp;
 use test_util_hdf5::reader::ReadBackend;
+use test_util_hdf5::session;
 use test_util_hdf5::storage;
 
 #[rstest]
@@ -330,7 +331,7 @@ fn native_complex_edits_preserve_datatypes_and_attributes(
     let expected = datatype(component, container);
     let replacement = vec![0; component.values().len()];
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let mut dataset = file.dataset("values").unwrap();
         dataset
             .write_staged(|builder| {
@@ -385,7 +386,7 @@ fn native_complex_raw_append_preserves_element_width_and_order(
         .with_chunks(&[1])
         .with_maxshape(&[MaxExtent::unlimited()]);
     builder.write(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut dataset = file.dataset("values").unwrap();
     if component.big_endian() {
         let err = dataset.append_raw(&raw).unwrap_err();
@@ -422,7 +423,7 @@ fn native_complex_overwrite_rejects_a_compound_substitution() {
     let original = Container::Native.file(Component::F32Le);
     std::fs::write(&path, &original).unwrap();
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         file.dataset("values")
             .unwrap()
             .write_staged(|builder| {

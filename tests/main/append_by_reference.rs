@@ -33,7 +33,7 @@ fn a_dereferenced_handle_can_append() {
     let p = dir.path().join("byref.h5");
     build(&p);
     {
-        let file = File::open_rw(&p).unwrap();
+        let file = session::open_rw(&p).unwrap();
         let mut by_ref = deref_dataset(&file);
         by_ref.append(&[8i32, 9, 10, 11]).unwrap();
         file.close().unwrap();
@@ -84,7 +84,7 @@ fn appending_by_reference_after_a_commit_is_refused_not_silently_lost() {
     let p = dir.path().join("byref_stale.h5");
     build(&p);
     {
-        let file = File::open_rw(&p).unwrap();
+        let file = session::open_rw(&p).unwrap();
         let mut by_ref = deref_dataset(&file);
         // Before any commit the address is trustworthy.
         by_ref.append(&[8i32, 9, 10, 11]).unwrap();
@@ -130,7 +130,7 @@ fn appending_by_reference_dereferenced_after_staging_is_refused_by_the_session()
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("byref_staged_first.h5");
     build(&p);
-    let file = File::open_rw(&p).unwrap();
+    let file = session::open_rw(&p).unwrap();
     file.root().create_group("g").unwrap();
     // Dereferenced now, so its address is the file's current one.
     let mut by_ref = deref_dataset(&file);
@@ -152,7 +152,7 @@ fn appending_by_reference_with_staged_edits_pending_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("byref_staged.h5");
     build(&p);
-    let file = File::open_rw(&p).unwrap();
+    let file = session::open_rw(&p).unwrap();
     let mut by_ref = deref_dataset(&file);
     file.root().create_group("g").unwrap();
     let err = by_ref.append(&[8i32]).unwrap_err();
@@ -167,7 +167,7 @@ fn a_handle_dereferenced_after_a_rejected_commit_can_append() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("byref_rejected.h5");
     build(&p);
-    let file = File::open_rw(&p).unwrap();
+    let file = session::open_rw(&p).unwrap();
     file.root().delete("missing").unwrap();
     test_util_hdf5::assertion::path_not_found(file.commit().unwrap_err(), "missing");
 
