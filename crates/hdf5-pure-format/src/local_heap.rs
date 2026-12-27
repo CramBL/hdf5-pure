@@ -323,7 +323,7 @@ mod tests {
     #[rstest]
     fn the_header_locates_its_data_segment(
         #[values(
-            Widths::new(2, 2),
+            Widths::TWO,
             Widths::new(2, 8),
             Widths::FOUR,
             Widths::new(8, 4),
@@ -376,7 +376,7 @@ mod tests {
     }
 
     #[rstest]
-    #[case::two(Widths::new(2, 2), 0xFFFF)]
+    #[case::two(Widths::TWO, 0xFFFF)]
     #[case::four(Widths::FOUR, 0xFFFF_FFFF)]
     #[case::eight(Widths::EIGHT, u64::MAX)]
     fn an_undefined_data_segment_address_is_rejected(

@@ -8,7 +8,7 @@ use hdf5_pure_format::__private::{
 };
 use hdf5_pure_format::FormatError;
 use rstest::rstest;
-use test_util::{fractal_heap, free_space};
+use test_util::{bytes, checksum, fractal_heap, free_space};
 
 #[rstest]
 #[case::incomplete_records_with_invalid_class(
@@ -55,8 +55,7 @@ fn parses_file_section_classes_with_unequal_widths(#[case] class: u8) {
         FreeSpaceManagerHeader::parse(widths, &free_space::four_byte_lengths_header()).unwrap();
     let mut list = free_space::four_byte_lengths_section_info();
     list[30] = class;
-    let len = list.len();
-    test_util::checksum::restamp(&mut list, 0, len);
+    checksum::restamp_frame(&mut list);
 
     assert_eq!(
         format::parse_section_info(widths, &list, RelativeAddress::new(627), &header),
@@ -103,9 +102,8 @@ fn a_section_size_sum_above_u64_retains_the_complete_sum() {
     let (header, mut list) = free_space::raw_manager_eight(619, 701, &[(16, 7), (32, 7), (48, 7)]);
     let header = FreeSpaceManagerHeader::parse(widths, &header).unwrap();
     let size = u64::try_from(i64::MAX).unwrap();
-    test_util::bytes::set_slice_at(&mut list, 14, &size.to_le_bytes());
-    let len = list.len();
-    test_util::checksum::restamp(&mut list, 0, len);
+    bytes::set_slice_at(&mut list, 14, &size.to_le_bytes());
+    checksum::restamp_frame(&mut list);
 
     let mut visited = Vec::new();
     assert_eq!(
@@ -159,7 +157,7 @@ fn placed_manager_blocks_match_independent_bytes(#[case] class: u8, #[case] padd
     ];
     let required = expected_list.len() + 4;
     expected_list.resize(expected_list.len() + padding, 0);
-    test_util::checksum::append(&mut expected_list);
+    checksum::append(&mut expected_list);
     let allocation = u16::try_from(expected_list.len()).unwrap();
     let mut expected_header = vec![
         0x46, 0x53, 0x48, 0x44, 0, 1, 19, 0, 3, 0, 3, 0, 0, 0, 3, 0, 80, 0, 120, 0, 31, 0, 0xFD,
@@ -167,7 +165,7 @@ fn placed_manager_blocks_match_independent_bytes(#[case] class: u8, #[case] padd
     ];
     expected_header.extend_from_slice(&allocation.to_le_bytes());
     expected_header.extend_from_slice(&allocation.to_le_bytes());
-    test_util::checksum::append(&mut expected_header);
+    checksum::append(&mut expected_header);
     assert_eq!(plan.header_len(), expected_header.len());
     assert_eq!(plan.section_list_len(), required);
 
@@ -387,10 +385,7 @@ fn header_decode_rejects_short_input_bad_signature_and_unsupported_version() {
         sig_error
     );
 
-    let mut bad_ver = header_bytes;
-    bad_ver[4] = 1;
-    let len = bad_ver.len();
-    test_util::checksum::restamp(&mut bad_ver, 0, len);
+    let bad_ver = checksum::with_mutated_frame(&header_bytes, |frame| frame[4] = 1);
     assert_eq!(
         FreeSpaceManagerHeaderFrame::decode_prefix(&bad_ver, widths).unwrap_err(),
         FormatError::UnsupportedVersion(1)
@@ -405,12 +400,10 @@ fn header_decode_rejects_short_input_bad_signature_and_unsupported_version() {
 fn header_decode_rejects_checksum_mismatch() {
     let widths = FormatWidths::from_sizes(8, 8).unwrap();
     let mut bytes = free_space::single_section_header();
-    let checksum_at = bytes.len() - 4;
-    let computed = format::jenkins_lookup3(&bytes[..checksum_at]);
-    bytes[checksum_at] ^= 1;
+    let corrupted = checksum::corrupt_frame(&mut bytes);
     let mismatch = FormatError::ChecksumMismatch {
-        expected: computed ^ 1,
-        computed,
+        expected: corrupted.stored,
+        computed: corrupted.computed,
     };
 
     assert_eq!(
@@ -532,19 +525,15 @@ fn section_list_decode_frame_rejects_bad_signature_version_and_owner() {
         )
     );
 
-    let mut bad_ver = list_bytes.clone();
-    bad_ver[4] = 1;
-    let len = bad_ver.len();
-    test_util::checksum::restamp(&mut bad_ver, 0, len);
+    let bad_ver = checksum::with_mutated_frame(&list_bytes, |frame| frame[4] = 1);
     assert_eq!(
         FreeSpaceManagerSectionListView::decode_frame(&bad_ver, context).unwrap_err(),
         FormatError::UnsupportedVersion(1)
     );
 
-    let mut bad_owner = list_bytes;
-    test_util::bytes::set_slice_at(&mut bad_owner, 5, &736u64.to_le_bytes());
-    let len = bad_owner.len();
-    test_util::checksum::restamp(&mut bad_owner, 0, len);
+    let bad_owner = checksum::with_mutated_frame(&list_bytes, |frame| {
+        bytes::set_slice_at(frame, 5, &736u64.to_le_bytes());
+    });
     assert_eq!(
         FreeSpaceManagerSectionListView::decode_frame(&bad_owner, context).unwrap_err(),
         FormatError::InvalidFreeSpaceManager(
@@ -557,12 +546,10 @@ fn section_list_decode_frame_rejects_bad_signature_version_and_owner() {
 fn section_list_decode_frame_rejects_checksum_mismatch() {
     let widths = FormatWidths::from_sizes(8, 8).unwrap();
     let mut bytes = free_space::single_section_info();
-    let checksum_at = bytes.len() - 4;
-    let computed = format::jenkins_lookup3(&bytes[..checksum_at]);
-    bytes[checksum_at] ^= 1;
+    let corrupted = checksum::corrupt_frame(&mut bytes);
     let mismatch = FormatError::ChecksumMismatch {
-        expected: computed ^ 1,
-        computed,
+        expected: corrupted.stored,
+        computed: corrupted.computed,
     };
 
     let context = FreeSpaceManagerSectionListContext::new(
@@ -589,8 +576,7 @@ fn typed_file_and_heap_interpreters_consume_decoded_frames() {
     let file_header = FreeSpaceManagerHeader::from_frame(&file_frame).unwrap();
     let mut oversized_list = free_space::oversized_section_list();
     oversized_list[185] = 0xD0;
-    let len = oversized_list.len();
-    test_util::checksum::restamp(&mut oversized_list, 0, len);
+    checksum::restamp_frame(&mut oversized_list);
     let file_sections = format::parse_section_info(
         widths,
         &oversized_list,

@@ -5,7 +5,8 @@ use hdf5_pure_format::__private::{
     SohmTableContext,
 };
 use rstest::rstest;
-use test_util::checksum::CHECKSUM;
+use test_util::bytes;
+use test_util::checksum::{self, CHECKSUM};
 use test_util::sohm;
 use test_util::widths::Widths;
 use test_util_io::UnreachableReadAt;
@@ -117,7 +118,7 @@ fn table_message_codec_rejects_truncated_input(#[case] offset_width: OffsetWidth
         widths_for(offset_width),
     );
     let addr_end = 1 + usize::from(offset_width.get());
-    for available in 0..body.len() {
+    let expected_for = |available: usize| {
         let expected = if available < 1 {
             1
         } else if available < addr_end {
@@ -125,21 +126,21 @@ fn table_message_codec_rejects_truncated_input(#[case] offset_width: OffsetWidth
         } else {
             body.len()
         };
-        assert_eq!(
-            SharedMessageTableMessage::decode_prefix(&body[..available], offset_width).unwrap_err(),
-            FormatError::UnexpectedEof {
-                expected,
-                available,
-            },
-        );
-        assert_eq!(
-            SharedMessageTableMessage::decode_frame(&body[..available], offset_width).unwrap_err(),
-            FormatError::UnexpectedEof {
-                expected,
-                available,
-            },
-        );
-    }
+        FormatError::UnexpectedEof {
+            expected,
+            available,
+        }
+    };
+    bytes::assert_truncated_prefixes(
+        &body,
+        |prefix| SharedMessageTableMessage::decode_prefix(prefix, offset_width),
+        |available, err| assert_eq!(err, expected_for(available), "prefix length {available}"),
+    );
+    bytes::assert_truncated_prefixes(
+        &body,
+        |prefix| SharedMessageTableMessage::decode_frame(prefix, offset_width),
+        |available, err| assert_eq!(err, expected_for(available), "prefix length {available}"),
+    );
 }
 
 #[test]
@@ -221,19 +222,13 @@ fn table_codec_rejects_bad_signature_version_kind_and_truncation() {
         FormatError::InvalidSohmTableSignature,
     );
 
-    let mut bad_ver = image.clone();
-    bad_ver[4] = 2;
-    let len = bad_ver.len();
-    test_util::checksum::restamp(&mut bad_ver, 0, len);
+    let bad_ver = checksum::with_mutated_frame(&image, |frame| frame[4] = 2);
     assert_eq!(
         SohmTable::decode_frame(&bad_ver, context).unwrap_err(),
         FormatError::InvalidSohmTableVersion(2),
     );
 
-    let mut bad_kind = image.clone();
-    bad_kind[5] = 2;
-    let len = bad_kind.len();
-    test_util::checksum::restamp(&mut bad_kind, 0, len);
+    let bad_kind = checksum::with_mutated_frame(&image, |frame| frame[5] = 2);
     assert_eq!(
         SohmTable::decode_frame(&bad_kind, context).unwrap_err(),
         FormatError::InvalidSohmIndexKind(2),
@@ -260,7 +255,7 @@ fn table_codec_rejects_checksum_mismatch() {
         SohmTable::decode_frame(&image, context).unwrap_err(),
         FormatError::ChecksumMismatch {
             expected: u32::from_le_bytes(*stored),
-            computed: test_util::checksum::lookup3(body),
+            computed: checksum::lookup3(body),
         },
     );
 }
@@ -465,10 +460,7 @@ fn list_codec_rejects_bad_signature_truncation_and_invalid_record() {
         FormatError::InvalidSohmListSignature,
     );
 
-    let mut bad_record = image.clone();
-    bad_record[4] = 9;
-    let len = bad_record.len();
-    test_util::checksum::restamp(&mut bad_record, 0, len);
+    let bad_record = checksum::with_mutated_frame(&image, |frame| frame[4] = 9);
     assert_eq!(
         SohmList::decode_frame(&bad_record, context).unwrap_err(),
         FormatError::InvalidSohmRecordLocation(9),
@@ -495,7 +487,7 @@ fn list_codec_rejects_checksum_mismatch() {
         SohmList::decode_frame(&image, context).unwrap_err(),
         FormatError::ChecksumMismatch {
             expected: u32::from_le_bytes(*stored),
-            computed: test_util::checksum::lookup3(body),
+            computed: checksum::lookup3(body),
         },
     );
 }

@@ -6,6 +6,7 @@ use hdf5_pure_format::__private::{
     DecodeFrame as _, DecodePrefix as _, FormatWidths, LocalHeapHeader, LocalHeapLocator,
 };
 use rstest::rstest;
+use test_util::bytes;
 use test_util::local_heap::{self, Segment};
 use test_util::widths::Widths;
 
@@ -95,7 +96,7 @@ fn local_heap_header_rejects_truncated_input(
     let len_width = usize::from(lengths.get());
     let offset_width = usize::from(offsets.get());
 
-    for available in 0..bytes.len() {
+    let expected_for = |available: usize| {
         let expected = if available < 4 {
             4
         } else if available < 5 {
@@ -109,19 +110,22 @@ fn local_heap_header_rejects_truncated_input(
         } else {
             8 + 2 * len_width + offset_width
         };
-        let error = FormatError::UnexpectedEof {
+        FormatError::UnexpectedEof {
             expected,
             available,
-        };
-        assert_eq!(
-            LocalHeapHeader::decode_prefix(&bytes[..available], format_widths).unwrap_err(),
-            error,
-        );
-        assert_eq!(
-            LocalHeapHeader::decode_frame(&bytes[..available], format_widths).unwrap_err(),
-            error,
-        );
-    }
+        }
+    };
+
+    bytes::assert_truncated_prefixes(
+        &bytes,
+        |prefix| LocalHeapHeader::decode_prefix(prefix, format_widths),
+        |available, err| assert_eq!(err, expected_for(available), "prefix length {available}"),
+    );
+    bytes::assert_truncated_prefixes(
+        &bytes,
+        |prefix| LocalHeapHeader::decode_frame(prefix, format_widths),
+        |available, err| assert_eq!(err, expected_for(available), "prefix length {available}"),
+    );
 }
 
 #[rstest]

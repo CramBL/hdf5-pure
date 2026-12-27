@@ -4,6 +4,7 @@ use hdf5_pure_format::__private::{
 };
 use hdf5_pure_format::{FormatError, MessageType};
 use rstest::rstest;
+use test_util::bytes;
 use test_util::group_info::{self, Estimates, PhaseChange};
 use test_util::object_header::v1::MESSAGE_ALIGNMENT;
 use test_util::object_header::{Message, MessageType as FixtureMessageType, v1, v2};
@@ -92,23 +93,29 @@ fn short_output_preserves_bytes(
 }
 
 #[rstest]
-#[case::empty(None, None, 0, 2)]
-#[case::missing_flags(None, None, 1, 2)]
-#[case::phase_change(Some((8, 6)), None, 5, 6)]
-#[case::estimates(None, Some((4, 8)), 5, 6)]
-#[case::first_pair(Some((8, 6)), Some((4, 8)), 5, 10)]
-#[case::last_pair(Some((8, 6)), Some((4, 8)), 9, 10)]
+#[case::neither(None, None)]
+#[case::phase_change(Some((8, 6)), None)]
+#[case::estimates(None, Some((4, 8)))]
+#[case::both(Some((8, 6)), Some((4, 8)))]
 fn reports_the_required_extent_of_a_truncation(
     #[case] phase_change: Option<(u16, u16)>,
     #[case] estimates: Option<(u16, u16)>,
-    #[case] actual: usize,
-    #[case] expected: usize,
 ) {
-    let bytes = fixture(phase_change, estimates).build();
-    let body = &bytes[..actual];
-    let error = FormatError::InvalidGroupInfoLength { expected, actual };
-    assert_eq!(GroupInfo::decode_prefix(body, ()).unwrap_err(), error);
-    assert_eq!(GroupInfo::decode_frame(body, ()).unwrap_err(), error);
+    let valid = fixture(phase_change, estimates).build();
+    let expected_for = |actual: usize| FormatError::InvalidGroupInfoLength {
+        expected: if actual < 2 { 2 } else { valid.len() },
+        actual,
+    };
+    bytes::assert_truncated_prefixes(
+        &valid,
+        |prefix| GroupInfo::decode_prefix(prefix, ()),
+        |actual, err| assert_eq!(err, expected_for(actual), "prefix length {actual}"),
+    );
+    bytes::assert_truncated_prefixes(
+        &valid,
+        |prefix| GroupInfo::decode_frame(prefix, ()),
+        |actual, err| assert_eq!(err, expected_for(actual), "prefix length {actual}"),
+    );
 }
 
 #[rstest]
