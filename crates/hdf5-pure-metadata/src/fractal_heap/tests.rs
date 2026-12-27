@@ -22,7 +22,7 @@ use hdf5_pure_format::__private::{
 use rstest::rstest;
 use test_util::fractal_heap;
 use test_util::widths::Widths;
-use test_util_io::NonResidentBytes;
+use test_util_io::{CountingReadAt, NonResidentBytes, ObservedReadAt, OriginReadAt};
 
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use super::decode;
@@ -49,48 +49,6 @@ fn zero_base_bytes(bytes: &[u8]) -> StoredBytes<'_> {
     PhysicalBytes::new(bytes, AddressMap::from_effective_base(BaseAddress::ZERO))
         .stored()
         .unwrap()
-}
-
-struct ObservedSource<'a> {
-    bytes: &'a [u8],
-    reads: RefCell<Vec<(u64, usize)>>,
-}
-
-impl<'a> ObservedSource<'a> {
-    fn new(bytes: &'a [u8]) -> Self {
-        Self {
-            bytes,
-            reads: RefCell::new(Vec::new()),
-        }
-    }
-
-    fn reads_at(&self, offset: u64) -> usize {
-        self.reads
-            .borrow()
-            .iter()
-            .filter(|&&(at, _)| at == offset)
-            .count()
-    }
-}
-
-impl ReadAt<PhysicalAddress> for ObservedSource<'_> {
-    fn len(&self) -> u64 {
-        self.bytes.len() as u64
-    }
-
-    fn read_into(&self, address: PhysicalAddress, bytes: &mut [u8]) -> Result<(), FormatError> {
-        self.reads.borrow_mut().push((address.get(), bytes.len()));
-        self.bytes.read_into(address, bytes)
-    }
-
-    fn read_metadata_bytes(
-        &self,
-        address: PhysicalAddress,
-        length: usize,
-    ) -> Result<Vec<u8>, FormatError> {
-        self.reads.borrow_mut().push((address.get(), length));
-        self.bytes.read_metadata_bytes(address, length)
-    }
 }
 
 // "The Data Storage - Filter Pipeline Message", format specification version 4.0, defines
@@ -129,11 +87,10 @@ fn source_header_reads_use_the_effective_physical_base(
     let header_address = 13;
     let mut image = vec![0xFF; usize::try_from(effective_base + header_address).unwrap()];
     image.extend_from_slice(&bytes);
-    let source = OriginSource {
-        bytes: &image,
-        origin,
-        reads: RefCell::new(Vec::new()),
-    };
+    let source = ObservedReadAt::new(OriginReadAt::new(
+        NonResidentBytes::new(&image).with_owned_metadata(),
+        Ok(PhysicalAddress::new(origin)),
+    ));
     let addresses = ImageBounds::reconcile(
         BaseAddress::new(encoded_base),
         encoded_base + header_address + bytes.len() as u64,
@@ -161,11 +118,11 @@ fn source_header_reads_use_the_effective_physical_base(
         effective_base + header_address + if resident { 0 } else { origin }
     );
     if resident {
-        assert_eq!(*source.reads.borrow(), vec![]);
+        assert_eq!(source.into_reads(), vec![]);
         return;
     }
     assert_eq!(
-        *source.reads.borrow(),
+        source.into_reads(),
         vec![
             (
                 effective_base + header_address,
@@ -206,11 +163,10 @@ fn tiny_objects_do_not_require_a_representable_physical_origin() {
         FORMAT_WIDTHS,
     )
     .unwrap();
-    let source = OriginSource {
-        bytes: &[],
-        origin: u64::MAX,
-        reads: RefCell::new(vec![]),
-    };
+    let source = OriginReadAt::new(
+        NonResidentBytes::new(&[]).with_owned_metadata(),
+        Ok(PhysicalAddress::new(u64::MAX)),
+    );
     let stored = stored_view(
         &source,
         AddressMap::from_effective_base(BaseAddress::new(512)),
@@ -241,11 +197,10 @@ fn a_missing_managed_block_precedes_physical_origin_overflow() {
         FORMAT_WIDTHS,
     )
     .unwrap();
-    let source = OriginSource {
-        bytes: &[],
-        origin: u64::MAX,
-        reads: RefCell::new(vec![]),
-    };
+    let source = CountingReadAt::new(OriginReadAt::new(
+        NonResidentBytes::new(&[]).with_owned_metadata(),
+        Ok(PhysicalAddress::new(u64::MAX)),
+    ));
     let stored = stored_view(
         &source,
         AddressMap::from_effective_base(BaseAddress::new(512)),
@@ -265,26 +220,7 @@ fn a_missing_managed_block_precedes_physical_origin_overflow() {
             object_length: 3
         },
     );
-    assert_eq!(*source.reads.borrow(), vec![]);
-}
-
-struct OriginSource<'a> {
-    bytes: &'a [u8],
-    origin: u64,
-    reads: RefCell<Vec<(u64, usize)>>,
-}
-
-impl ReadAt<PhysicalAddress> for OriginSource<'_> {
-    fn len(&self) -> u64 {
-        self.bytes.len().to_u64()
-    }
-    fn metadata_origin(&self) -> Result<PhysicalAddress, FormatError> {
-        Ok(PhysicalAddress::new(self.origin))
-    }
-    fn read_into(&self, address: PhysicalAddress, buffer: &mut [u8]) -> Result<(), FormatError> {
-        self.reads.borrow_mut().push((address.get(), buffer.len()));
-        self.bytes.read_into(address, buffer)
-    }
+    assert_eq!(source.read_count(), 0);
 }
 
 #[rstest]
@@ -310,11 +246,10 @@ fn checksummed_object_reads_follow_the_access_mode(
     image[at + 15..at + 19].copy_from_slice(&checksum.to_le_bytes());
     let mut relocated = vec![0; base.to_usize().unwrap()];
     relocated.extend_from_slice(&image);
-    let source = OriginSource {
-        bytes: &relocated,
-        origin,
-        reads: RefCell::new(Vec::new()),
-    };
+    let source = ObservedReadAt::new(OriginReadAt::new(
+        NonResidentBytes::new(&relocated).with_owned_metadata(),
+        Ok(PhysicalAddress::new(origin)),
+    ));
     let id = [0, 19, 0, 3, 0, 0, 0];
     let addresses = ImageBounds::reconcile(
         BaseAddress::new(encoded_base),
@@ -341,7 +276,7 @@ fn checksummed_object_reads_follow_the_access_mode(
     assert_eq!(reader.read(parse_id(&header, &id)).unwrap(), b"abc");
     let at = base + at.to_u64();
     assert_eq!(
-        *source.reads.borrow(),
+        source.into_reads(),
         if resident {
             vec![]
         } else if mode == AccessMode::ReadWrite {
@@ -444,7 +379,7 @@ fn a_parsed_inline_id_resolves_its_object(
     let id = parse_id(&header, &bytes);
     let mut image = vec![0; 64];
     image[0x20..0x23].copy_from_slice(b"abc");
-    let source = ObservedSource::new(&image);
+    let source = CountingReadAt::new(NonResidentBytes::new(&image).with_owned_metadata());
     let addresses = AddressMap::from_effective_base(BaseAddress::ZERO);
     let stored = stored_view(&source, addresses);
     let resident = PhysicalBytes::new(&image, addresses).stored().unwrap();
@@ -470,7 +405,7 @@ fn a_parsed_inline_id_resolves_its_object(
     .unwrap();
     assert_eq!(object, expected);
     if matches!(id.kind(), FractalHeapIdKind::Tiny { .. }) {
-        assert_eq!(*source.reads.borrow(), Vec::<(u64, usize)>::new());
+        assert_eq!(source.read_count(), 0);
     }
 }
 
@@ -570,11 +505,10 @@ fn filtered_managed_objects_are_read_from_their_decoded_block(
     let heap = FilteredHeap::new(indirect, pipeline, |_block| {});
     let mut relocated = vec![0; base.to_usize().unwrap()];
     relocated.extend_from_slice(&heap.image);
-    let source = OriginSource {
-        bytes: &relocated,
-        origin,
-        reads: RefCell::new(Vec::new()),
-    };
+    let source = ObservedReadAt::new(OriginReadAt::new(
+        NonResidentBytes::new(&relocated).with_owned_metadata(),
+        Ok(PhysicalAddress::new(origin)),
+    ));
     let id = heap.object_id();
     let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
     let stored = stored_view(&source, addresses);
@@ -592,7 +526,7 @@ fn filtered_managed_objects_are_read_from_their_decoded_block(
     // The reader reuses the decoded block on the second read and reads only the root indirect
     // block again.
     assert_eq!(
-        *source.reads.borrow(),
+        source.into_reads(),
         if indirect {
             vec![root, block, root]
         } else {
@@ -1215,7 +1149,7 @@ fn huge_index_is_cached_and_payload_reads_use_encoded_extents(#[values(0, 512)] 
         Some(HugeFilters::new(test_data::deflate_pipeline(), 0)),
         base,
     );
-    let source = ObservedSource::new(&heap.image);
+    let source = ObservedReadAt::new(NonResidentBytes::new(&heap.image).with_owned_metadata());
     let stored = stored_view(
         &source,
         AddressMap::from_effective_base(BaseAddress::new(base)),
@@ -1235,7 +1169,9 @@ fn huge_index_is_cached_and_payload_reads_use_encoded_extents(#[values(0, 512)] 
         reader.read(parse_id(&heap.header, &heap.id)).unwrap(),
         heap.decoded
     );
-    let reads = source.reads.borrow();
+    assert_eq!(source.reads_at(base + HUGE_TRACKER_AT), 1);
+    assert_eq!(source.reads_at(base + HUGE_NODE_AT), 1);
+    let reads = source.into_reads();
     assert_eq!(
         reads
             .iter()
@@ -1244,8 +1180,6 @@ fn huge_index_is_cached_and_payload_reads_use_encoded_extents(#[values(0, 512)] 
             .collect::<Vec<_>>(),
         vec![(base + HUGE_PAYLOAD_AT, heap.encoded_size as usize); 2]
     );
-    assert_eq!(source.reads_at(base + HUGE_TRACKER_AT), 1);
-    assert_eq!(source.reads_at(base + HUGE_NODE_AT), 1);
     let metadata_bytes = reads
         .iter()
         .filter(|&&(address, _)| address != base + HUGE_PAYLOAD_AT)
@@ -1332,8 +1266,10 @@ fn huge_index_caches_belong_to_the_bound_sources(#[case] filtered: bool, #[case]
     second.image.extend_from_slice(&second.decoded);
     second.record[..8].copy_from_slice(&payload_at.to_le_bytes());
     second.write_tracker(&[second.record.clone()]);
-    let first_source = ObservedSource::new(&first.image);
-    let second_source = ObservedSource::new(&second.image);
+    let first_source =
+        ObservedReadAt::new(NonResidentBytes::new(&first.image).with_owned_metadata());
+    let second_source =
+        ObservedReadAt::new(NonResidentBytes::new(&second.image).with_owned_metadata());
     let first_stored = zero_base_source(&first_source);
     let second_stored = zero_base_source(&second_source);
     let input = |resident, stored| {
@@ -1576,11 +1512,10 @@ fn huge_object_reads_use_relocated_physical_positions(
     )
     .unwrap()
     .address_map();
-    let source = OriginSource {
-        bytes: &heap.image,
-        origin,
-        reads: RefCell::new(vec![]),
-    };
+    let source = ObservedReadAt::new(OriginReadAt::new(
+        NonResidentBytes::new(&heap.image).with_owned_metadata(),
+        Ok(PhysicalAddress::new(origin)),
+    ));
     let stored = stored_view(&source, addresses);
     let result = if matches!(backend, ReadBackend::Streaming) {
         HeapObjectReader::new(
