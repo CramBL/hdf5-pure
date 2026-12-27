@@ -1622,8 +1622,11 @@ fn refresh_v2_header_checksum(bytes: &mut [u8], header_addr: usize) -> Range<usi
     });
     pos += width;
     let chunk0_end = pos + chunk0;
-    let cs = hdf5_pure_format::__private::jenkins_lookup3(&bytes[header_addr..chunk0_end]);
-    bytes[chunk0_end..chunk0_end + 4].copy_from_slice(&cs.to_le_bytes());
+    test_util::checksum::restamp(
+        bytes,
+        header_addr,
+        chunk0_end + test_util::checksum::CHECKSUM - header_addr,
+    );
     header_addr..chunk0_end
 }
 

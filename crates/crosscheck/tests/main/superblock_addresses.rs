@@ -1,10 +1,10 @@
 #![cfg(feature = "libhdf5")]
 
 use hdf5_pure::File;
-use hdf5_pure::ReadSeekSource;
 use libhdf5::file::LibraryVersion;
 use rstest::rstest;
 use test_util::superblock;
+use test_util_hdf5::reader::ReadBackend;
 use test_util_hdf5::session;
 
 #[rstest]
@@ -45,13 +45,14 @@ fn libhdf5_superblock_retains_stored_addresses_across_open_and_edit(
     let original = std::fs::read(&path).unwrap();
     assert_eq!(superblock::version_at(&original, 512), version);
     let root_before = superblock::root_header_address(&original, 512);
-    assert_reader(&File::open(&path).unwrap(), &original);
-    assert_reader(&File::from_bytes(original.clone()).unwrap(), &original);
-    assert_reader(
-        &File::from_source(ReadSeekSource::new(std::fs::File::open(&path).unwrap()).unwrap())
-            .unwrap(),
-        &original,
-    );
+    let file = ReadBackend::Bytes.open_image(original.clone()).unwrap();
+    assert_reader(&file, &original);
+    file.close().unwrap();
+    for backend in [ReadBackend::Streaming, ReadBackend::Source] {
+        let file = backend.open(&path).unwrap();
+        assert_reader(&file, &original);
+        file.close().unwrap();
+    }
     {
         let file = session::open_rw(&path).unwrap();
         let root = file.root();

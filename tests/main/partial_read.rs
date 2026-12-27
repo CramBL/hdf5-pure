@@ -1,6 +1,7 @@
 //! Dataset region and row-window reads across layouts and reader backends.
 
 use alloc::sync::Arc;
+use core::fmt::Debug;
 use core::num::NonZeroU32;
 use core::ops::{Bound, Range, RangeFull};
 use std::io::Cursor;
@@ -38,22 +39,7 @@ use test_util::object_header::MessageType;
 use test_util::object_header::v2::{Header, HeaderFlags};
 use test_util::superblock::v2::Superblock;
 use test_util::widths::Widths;
-
-/// Open the bytes produced by `build` on both backends: buffered (in-memory) and
-/// streaming (from a temp file). The windowed read dispatches per backend, so
-/// every case is checked on both. The `TempDir` is returned so it outlives the
-/// streaming file handle.
-fn on_both_backends(build: impl FnOnce(&mut FileBuilder)) -> (File, File, tempfile::TempDir) {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("test.h5");
-    let mut builder = FileBuilder::new();
-    build(&mut builder);
-    builder.write(&path).unwrap();
-
-    let buffered = File::from_bytes(std::fs::read(&path).unwrap()).unwrap();
-    let streaming = File::open(&path).unwrap();
-    (buffered, streaming, dir)
-}
+use test_util_hdf5::reader::ReadBackend;
 
 /// Row windows worth checking for a dataset whose leading dimension is `n0`:
 /// whole, first row, a middle band, the last row, empty, past-the-end (clamps to
@@ -71,9 +57,14 @@ fn windows(n0: u64) -> Vec<(u64, u64)> {
     w
 }
 
-fn check_f64(file: &File, name: &str, row_elems: usize, extra: &[(u64, u64)]) {
-    let ds = file.dataset(name).unwrap();
-    let full = ds.read::<f64>().unwrap();
+fn check_row_windows<T: H5Element + Debug + PartialEq>(
+    file: &File,
+    dataset_name: &str,
+    row_elems: usize,
+    extra: &[(u64, u64)],
+) {
+    let ds = file.dataset(dataset_name).unwrap();
+    let full = ds.read::<T>().unwrap();
     let n0 = (full.len() / row_elems.max(1)) as u64;
 
     for (start, count) in windows(n0).into_iter().chain(extra.iter().copied()) {
@@ -83,178 +74,204 @@ fn check_f64(file: &File, name: &str, row_elems: usize, extra: &[(u64, u64)]) {
         let hi = lo + clamped_count as usize * row_elems;
 
         let window = ds
-            .read_rows::<f64>(clamped_start..clamped_start + clamped_count)
+            .read_rows::<T>(clamped_start..clamped_start + clamped_count)
             .unwrap();
         assert_eq!(
             window,
             &full[lo..hi],
-            "{name}: read_rows::<f64>({clamped_start}..{}) != full[{lo}..{hi}]",
+            "{dataset_name}: read_rows({clamped_start}..{}) != full[{lo}..{hi}]",
             clamped_start + clamped_count
         );
     }
 }
 
-fn check_u8(file: &File, name: &str, row_elems: usize, extra: &[(u64, u64)]) {
-    let ds = file.dataset(name).unwrap();
-    let full = ds.read::<u8>().unwrap();
-    let n0 = (full.len() / row_elems.max(1)) as u64;
-
-    for (start, count) in windows(n0).into_iter().chain(extra.iter().copied()) {
-        let clamped_start = start.min(n0);
-        let clamped_count = count.min(n0 - clamped_start);
-        let lo = clamped_start as usize * row_elems;
-        let hi = lo + clamped_count as usize * row_elems;
-
-        let window = ds
-            .read_rows::<u8>(clamped_start..clamped_start + clamped_count)
-            .unwrap();
-        assert_eq!(
-            window,
-            &full[lo..hi],
-            "{name}: read_rows::<u8>({clamped_start}..{}) != full[{lo}..{hi}]",
-            clamped_start + clamped_count
-        );
-    }
-}
-
-#[test]
-fn contiguous_1d_f64() {
+#[rstest]
+#[case::bytes(ReadBackend::Bytes)]
+#[case::source(ReadBackend::Source)]
+#[case::streaming(ReadBackend::Streaming)]
+fn contiguous_1d_f64(#[case] backend: ReadBackend) {
     let data: Vec<f64> = (0..100).map(|i| f64::from(i) * 1.5).collect();
-    let (buffered, streaming, _dir) = on_both_backends(|b| {
+    let image = {
+        let mut b = FileBuilder::new();
         b.create_dataset("x")
             .with_data::<f64>(&data)
             .with_shape(&[100]);
-    });
-    check_f64(&buffered, "x", 1, &[]);
-    check_f64(&streaming, "x", 1, &[]);
+        b.finish().unwrap()
+    };
+    let file = backend.open_image(image).unwrap();
+    check_row_windows::<f64>(&file, "x", 1, &[]);
 }
 
-#[test]
-fn contiguous_2d_f64_preserves_inner_shape() {
+#[rstest]
+#[case::bytes(ReadBackend::Bytes)]
+#[case::source(ReadBackend::Source)]
+#[case::streaming(ReadBackend::Streaming)]
+fn contiguous_2d_f64_preserves_inner_shape(#[case] backend: ReadBackend) {
     // shape [20, 3]: each row is 3 elements; the window must keep that stride.
     let data: Vec<f64> = (0..60).map(f64::from).collect();
-    let (buffered, streaming, _dir) = on_both_backends(|b| {
+    let image = {
+        let mut b = FileBuilder::new();
         b.create_dataset("m")
             .with_data::<f64>(&data)
             .with_shape(&[20, 3]);
-    });
-    check_f64(&buffered, "m", 3, &[(5, 7), (0, 20)]);
-    check_f64(&streaming, "m", 3, &[(5, 7), (0, 20)]);
+        b.finish().unwrap()
+    };
+    let file = backend.open_image(image).unwrap();
+    check_row_windows::<f64>(&file, "m", 3, &[(5, 7), (0, 20)]);
 }
 
-#[test]
-fn chunked_1d_deflate_multi_chunk() {
+#[rstest]
+#[case::bytes(ReadBackend::Bytes)]
+#[case::source(ReadBackend::Source)]
+#[case::streaming(ReadBackend::Streaming)]
+fn chunked_1d_deflate_multi_chunk(#[case] backend: ReadBackend) {
     // 1000 rows in 64-row chunks -> many chunks; windows straddle boundaries.
     let data: Vec<f64> = (0..1000).map(|i| f64::from(i) * 0.25).collect();
-    let (buffered, streaming, _dir) = on_both_backends(|b| {
+    let image = {
+        let mut b = FileBuilder::new();
         b.create_dataset("c")
             .with_data::<f64>(&data)
             .with_shape(&[1000])
             .with_chunks(&[64])
             .with_deflate(DeflateLevel::Four);
-    });
+        b.finish().unwrap()
+    };
+    let file = backend.open_image(image).unwrap();
     // Windows that start/end inside a chunk, cross exactly one boundary, and span
     // several chunks.
     let extra = &[(60, 10), (64, 64), (100, 300), (63, 2), (999, 1)];
-    check_f64(&buffered, "c", 1, extra);
-    check_f64(&streaming, "c", 1, extra);
+    check_row_windows::<f64>(&file, "c", 1, extra);
 }
 
-#[test]
-fn chunked_frame_per_chunk_4d_u8() {
+#[rstest]
+#[case::bytes(ReadBackend::Bytes)]
+#[case::source(ReadBackend::Source)]
+#[case::streaming(ReadBackend::Streaming)]
+fn chunked_frame_per_chunk_4d_u8(#[case] backend: ReadBackend) {
     // The re_hdf5 image case: [10, 2, 2, 3] uint8, one frame per chunk, deflated.
     let data: Vec<u8> = (0..10 * 2 * 2 * 3).map(|i| (i % 251) as u8).collect();
-    let (buffered, streaming, _dir) = on_both_backends(|b| {
+    let image = {
+        let mut b = FileBuilder::new();
         b.create_dataset("frames")
             .with_data::<u8>(&data)
             .with_shape(&[10, 2, 2, 3])
             .with_chunks(&[1, 2, 2, 3])
             .with_deflate(DeflateLevel::Four);
-    });
+        b.finish().unwrap()
+    };
+    let file = backend.open_image(image).unwrap();
     let extra = &[(3, 4), (0, 1), (9, 1)];
-    check_u8(&buffered, "frames", 2 * 2 * 3, extra);
-    check_u8(&streaming, "frames", 2 * 2 * 3, extra);
+    check_row_windows::<u8>(&file, "frames", 2 * 2 * 3, extra);
 }
 
-#[test]
-fn chunked_multi_row_chunk_partial_edges() {
+#[rstest]
+#[case::bytes(ReadBackend::Bytes)]
+#[case::source(ReadBackend::Source)]
+#[case::streaming(ReadBackend::Streaming)]
+fn chunked_multi_row_chunk_partial_edges(#[case] backend: ReadBackend) {
     // shape [50, 4], chunks [8, 4]: a chunk spans 8 rows, so a window straddling a
     // chunk exercises the top/bottom row-band trim inside a single chunk.
     let data: Vec<f64> = (0..200).map(f64::from).collect();
-    let (buffered, streaming, _dir) = on_both_backends(|b| {
+    let image = {
+        let mut b = FileBuilder::new();
         b.create_dataset("d")
             .with_data::<f64>(&data)
             .with_shape(&[50, 4])
             .with_chunks(&[8, 4])
             .with_deflate(DeflateLevel::Two);
-    });
+        b.finish().unwrap()
+    };
+    let file = backend.open_image(image).unwrap();
     let extra = &[(3, 2), (6, 5), (7, 1), (8, 8), (0, 9), (49, 1)];
-    check_f64(&buffered, "d", 4, extra);
-    check_f64(&streaming, "d", 4, extra);
+    check_row_windows::<f64>(&file, "d", 4, extra);
 }
 
-#[test]
-fn inner_chunked_2d_grid_windows() {
+#[rstest]
+#[case::bytes(ReadBackend::Bytes)]
+#[case::source(ReadBackend::Source)]
+#[case::streaming(ReadBackend::Streaming)]
+fn inner_chunked_2d_grid_windows(#[case] backend: ReadBackend) {
     // shape [20, 6], chunks [4, 2]: the inner dim is chunked, so each window
     // scatters the overlapping chunks of a 2-D chunk grid into a window-shaped
     // output (no whole-read fallback).
     let data: Vec<f64> = (0..120).map(f64::from).collect();
-    let (buffered, streaming, _dir) = on_both_backends(|b| {
+    let image = {
+        let mut b = FileBuilder::new();
         b.create_dataset("t")
             .with_data::<f64>(&data)
             .with_shape(&[20, 6])
             .with_chunks(&[4, 2]);
-    });
+        b.finish().unwrap()
+    };
+    let file = backend.open_image(image).unwrap();
     let extra = &[(3, 5), (0, 20), (10, 1)];
-    check_f64(&buffered, "t", 6, extra);
-    check_f64(&streaming, "t", 6, extra);
+    check_row_windows::<f64>(&file, "t", 6, extra);
 }
 
-#[test]
-fn inner_chunked_edge_overhang_deflate() {
+#[rstest]
+#[case::bytes(ReadBackend::Bytes)]
+#[case::source(ReadBackend::Source)]
+#[case::streaming(ReadBackend::Streaming)]
+fn inner_chunked_edge_overhang_deflate(#[case] backend: ReadBackend) {
     // shape [23, 10], chunks [4, 3], deflated: neither dimension is a multiple of
     // its chunk extent, so the grid's last chunk row and column overhang the
     // dataset — the scatter must clip them in both the leading and inner dims,
     // and windows straddling chunk boundaries must trim inside a chunk.
     let data: Vec<f64> = (0..230).map(|i| f64::from(i) * 0.5 - 3.0).collect();
-    let (buffered, streaming, _dir) = on_both_backends(|b| {
+    let image = {
+        let mut b = FileBuilder::new();
         b.create_dataset("e")
             .with_data::<f64>(&data)
             .with_shape(&[23, 10])
             .with_chunks(&[4, 3])
             .with_deflate(DeflateLevel::Four);
-    });
+        b.finish().unwrap()
+    };
+    let file = backend.open_image(image).unwrap();
     let extra = &[(3, 2), (4, 4), (7, 9), (19, 4), (22, 1), (0, 23)];
-    check_f64(&buffered, "e", 10, extra);
-    check_f64(&streaming, "e", 10, extra);
+    check_row_windows::<f64>(&file, "e", 10, extra);
 }
 
-#[test]
-fn inner_chunked_4d_image_grid() {
+#[rstest]
+#[case::bytes(ReadBackend::Bytes)]
+#[case::source(ReadBackend::Source)]
+#[case::streaming(ReadBackend::Streaming)]
+fn inner_chunked_4d_image_grid(#[case] backend: ReadBackend) {
     // The image-tile case: shape [13, 5, 7, 3] u8 with chunks [4, 2, 3, 2] — an
     // inner-split grid in every dimension, with overhanging edge chunks in every
     // dimension. Windows must assemble each row from the full inner chunk grid.
     let data: Vec<u8> = (0..13 * 5 * 7 * 3).map(|i| (i % 251) as u8).collect();
-    let (buffered, streaming, _dir) = on_both_backends(|b| {
+    let image = {
+        let mut b = FileBuilder::new();
         b.create_dataset("img")
             .with_data::<u8>(&data)
             .with_shape(&[13, 5, 7, 3])
             .with_chunks(&[4, 2, 3, 2])
             .with_deflate(DeflateLevel::Two);
-    });
+        b.finish().unwrap()
+    };
+    let file = backend.open_image(image).unwrap();
     let extra = &[(3, 2), (4, 4), (11, 2), (12, 1), (0, 13)];
-    check_u8(&buffered, "img", 5 * 7 * 3, extra);
-    check_u8(&streaming, "img", 5 * 7 * 3, extra);
+    check_row_windows::<u8>(&file, "img", 5 * 7 * 3, extra);
 }
 
 #[test]
 fn scalar_0d_is_a_single_row() {
-    let (buffered, streaming, _dir) = on_both_backends(|b| {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("rows.h5");
+    {
+        let mut b = FileBuilder::new();
         b.create_dataset("s")
             .with_data::<i64>(&[42])
             .with_shape(&[]);
-    });
-    for file in [&buffered, &streaming] {
+        b.write(&path).unwrap();
+    }
+    for backend in [
+        ReadBackend::Bytes,
+        ReadBackend::Source,
+        ReadBackend::Streaming,
+    ] {
+        let file = backend.open(&path).unwrap();
         let ds = file.dataset("s").unwrap();
         assert_eq!(ds.read_rows::<i64>(0..1).unwrap(), vec![42]);
         assert_eq!(ds.read_rows::<i64>(1..1).unwrap(), Vec::<i64>::new());
@@ -271,12 +288,16 @@ fn scalar_0d_is_a_single_row() {
             }
         );
     }
+    directory.close().unwrap();
 }
 
 #[test]
 fn fixed_length_strings_window() {
     // Fixed-length strings decode straight from the raw window (the bounded path).
-    let (buffered, streaming, _dir) = on_both_backends(|b| {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("rows.h5");
+    {
+        let mut b = FileBuilder::new();
         let dtype = Datatype::String(StringType::new(
             const { NonZeroU32::new(4).unwrap() },
             StringPadding::NullPad,
@@ -289,8 +310,14 @@ fn fixed_length_strings_window() {
             bytes.extend_from_slice(&element);
         }
         b.create_dataset("fixed").with_raw_data(dtype, bytes, 4);
-    });
-    for file in [&buffered, &streaming] {
+        b.write(&path).unwrap();
+    }
+    for backend in [
+        ReadBackend::Bytes,
+        ReadBackend::Source,
+        ReadBackend::Streaming,
+    ] {
+        let file = backend.open(&path).unwrap();
         let ds = file.dataset("fixed").unwrap();
         let full = ds.read_string().unwrap();
         assert_eq!(ds.read_string_rows(0..4).unwrap(), full);
@@ -309,6 +336,7 @@ fn fixed_length_strings_window() {
             }
         );
     }
+    directory.close().unwrap();
 }
 
 #[test]
@@ -316,11 +344,20 @@ fn vlen_strings_window() {
     // Variable-length strings are heap-backed; `read_string_rows` resolves only
     // the window's heap references, and the window must match the whole read
     // sliced to the same rows.
-    let (buffered, streaming, _dir) = on_both_backends(|b| {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("rows.h5");
+    {
+        let mut b = FileBuilder::new();
         b.create_dataset("labels")
             .with_vlen_strings(&["idle", "reach", "grasp", "lift", "place"]);
-    });
-    for file in [&buffered, &streaming] {
+        b.write(&path).unwrap();
+    }
+    for backend in [
+        ReadBackend::Bytes,
+        ReadBackend::Source,
+        ReadBackend::Streaming,
+    ] {
+        let file = backend.open(&path).unwrap();
         let ds = file.dataset("labels").unwrap();
         let full = ds.read_string().unwrap();
         assert_eq!(ds.read_string_rows(0..5).unwrap(), full);
@@ -340,6 +377,7 @@ fn vlen_strings_window() {
             }
         );
     }
+    directory.close().unwrap();
 }
 
 #[test]
@@ -347,12 +385,21 @@ fn vlen_strings_multidim_window_slices_by_row() {
     // On a multi-dimensional VL string dataset a row spans its inner dimensions,
     // so `read_string_rows` must slice by row — the same rows `read_raw_rows`
     // returns — not treat the flat per-element array as one string per row.
-    let (buffered, streaming, _dir) = on_both_backends(|b| {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("rows.h5");
+    {
+        let mut b = FileBuilder::new();
         b.create_dataset("grid")
             .with_vlen_strings(&["a", "bb", "ccc", "dddd", "e", "ff"])
             .with_shape(&[3, 2]); // 3 rows x 2 columns -> each row is 2 elements
-    });
-    for file in [&buffered, &streaming] {
+        b.write(&path).unwrap();
+    }
+    for backend in [
+        ReadBackend::Bytes,
+        ReadBackend::Source,
+        ReadBackend::Streaming,
+    ] {
+        let file = backend.open(&path).unwrap();
         let ds = file.dataset("grid").unwrap();
         let all = ds.read_string().unwrap();
         assert_eq!(all.len(), 6);
@@ -384,12 +431,16 @@ fn vlen_strings_multidim_window_slices_by_row() {
             assert_eq!(n_strings, n_raw_elems, "window ({start}, {count})");
         }
     }
+    directory.close().unwrap();
 }
 
 #[test]
 fn typed_readers_match_whole_dataset() {
     // Spot-check several dtypes go through the same window path and decode right.
-    let (buffered, streaming, _dir) = on_both_backends(|b| {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("rows.h5");
+    {
+        let mut b = FileBuilder::new();
         b.create_dataset("i32")
             .with_data::<i32>(&[10, 20, 30, 40, 50]);
         b.create_dataset("u64")
@@ -397,8 +448,14 @@ fn typed_readers_match_whole_dataset() {
             .with_chunks(&[2])
             .with_shape(&[4]);
         b.create_dataset("f32").with_data::<f32>(&[1.5, 2.5, 3.5]);
-    });
-    for file in [&buffered, &streaming] {
+        b.write(&path).unwrap();
+    }
+    for backend in [
+        ReadBackend::Bytes,
+        ReadBackend::Source,
+        ReadBackend::Streaming,
+    ] {
+        let file = backend.open(&path).unwrap();
         let i32s = file.dataset("i32").unwrap();
         assert_eq!(
             i32s.read_rows::<i32>(1..4).unwrap(),
@@ -417,6 +474,7 @@ fn typed_readers_match_whole_dataset() {
             &f32s.read::<f32>().unwrap()[0..2]
         );
     }
+    directory.close().unwrap();
 }
 
 #[test]
@@ -424,14 +482,23 @@ fn read_raw_rows_matches_read_raw() {
     // The raw-byte contract, independent of dtype decoding, on a compressed chunked
     // dataset large enough to span chunks.
     let data: Vec<f64> = (0..500).map(|i| f64::from(i) * -0.5).collect();
-    let (buffered, streaming, _dir) = on_both_backends(|b| {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("rows.h5");
+    {
+        let mut b = FileBuilder::new();
         b.create_dataset("r")
             .with_data::<f64>(&data)
             .with_shape(&[500])
             .with_chunks(&[100])
             .with_deflate(DeflateLevel::Six);
-    });
-    for file in [&buffered, &streaming] {
+        b.write(&path).unwrap();
+    }
+    for backend in [
+        ReadBackend::Bytes,
+        ReadBackend::Source,
+        ReadBackend::Streaming,
+    ] {
+        let file = backend.open(&path).unwrap();
         let ds = file.dataset("r").unwrap();
         let full = ds.read_raw().unwrap();
         let elem = 8; // f64
@@ -442,6 +509,7 @@ fn read_raw_rows_matches_read_raw() {
         }
         assert_eq!(ds.read_raw_rows(450..).unwrap(), &full[450 * elem..]);
     }
+    directory.close().unwrap();
 }
 
 #[test]
@@ -452,15 +520,24 @@ fn full_range_window_delegates_to_whole_read() {
     // references. Checked on an inner-chunked grid and on variable-length
     // strings; the observable contract is equality with the whole read.
     let data: Vec<f64> = (0..120).map(f64::from).collect();
-    let (buffered, streaming, _dir) = on_both_backends(|b| {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("rows.h5");
+    {
+        let mut b = FileBuilder::new();
         b.create_dataset("t")
             .with_data::<f64>(&data)
             .with_shape(&[20, 6])
             .with_chunks(&[4, 2]); // inner dim chunked
         b.create_dataset("labels")
             .with_vlen_strings(&["idle", "reach", "grasp", "lift", "place"]);
-    });
-    for file in [&buffered, &streaming] {
+        b.write(&path).unwrap();
+    }
+    for backend in [
+        ReadBackend::Bytes,
+        ReadBackend::Source,
+        ReadBackend::Streaming,
+    ] {
+        let file = backend.open(&path).unwrap();
         let ds = file.dataset("t").unwrap();
         let full = ds.read_raw().unwrap();
         assert_eq!(ds.read_raw_rows(0..20).unwrap(), full);
@@ -473,16 +550,21 @@ fn full_range_window_delegates_to_whole_read() {
         assert_eq!(ds.read_string_rows(0..5).unwrap(), full);
         assert_eq!(ds.read_string_rows(..).unwrap(), full);
     }
+    directory.close().unwrap();
 }
 
-#[test]
-fn userblock_windows_go_through_base_framing() {
+#[rstest]
+#[case::bytes(ReadBackend::Bytes)]
+#[case::source(ReadBackend::Source)]
+#[case::streaming(ReadBackend::Streaming)]
+fn userblock_windows_go_through_base_framing(#[case] backend: ReadBackend) {
     // A userblock makes the superblock base non-zero, so reads route through the
     // base-framed source. Exercise that path for both contiguous and chunked
     // windowed reads, on both backends.
     let chunked: Vec<f64> = (0..300).map(|i| f64::from(i) * 0.5).collect();
     let contig: Vec<f64> = (0..40).map(f64::from).collect();
-    let (buffered, streaming, _dir) = on_both_backends(|b| {
+    let image = {
+        let mut b = FileBuilder::new();
         b.with_userblock(UserblockSize::MIN);
         b.create_dataset("chunked")
             .with_data::<f64>(&chunked)
@@ -492,11 +574,11 @@ fn userblock_windows_go_through_base_framing() {
         b.create_dataset("contig")
             .with_data::<f64>(&contig)
             .with_shape(&[40]);
-    });
-    check_f64(&buffered, "chunked", 1, &[(70, 100), (63, 5)]);
-    check_f64(&streaming, "chunked", 1, &[(70, 100), (63, 5)]);
-    check_f64(&buffered, "contig", 1, &[(10, 20)]);
-    check_f64(&streaming, "contig", 1, &[(10, 20)]);
+        b.finish().unwrap()
+    };
+    let file = backend.open_image(image).unwrap();
+    check_row_windows::<f64>(&file, "chunked", 1, &[(70, 100), (63, 5)]);
+    check_row_windows::<f64>(&file, "contig", 1, &[(10, 20)]);
 }
 
 #[rstest]
@@ -505,18 +587,10 @@ fn userblock_windows_go_through_base_framing() {
 fn high_row_windows_read_allocated_chunks_on_both_backends(
     #[case] columns: u32,
     #[case] chunk_columns: u32,
-    #[values(false, true)] streaming: bool,
+    #[values(ReadBackend::Bytes, ReadBackend::Source, ReadBackend::Streaming)] backend: ReadBackend,
 ) {
     let bytes = sparse_high_row_file(columns, chunk_columns);
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("high_rows.h5");
-    std::fs::write(&path, &bytes).unwrap();
-    let file = if streaming {
-        File::open(&path)
-    } else {
-        File::from_bytes(std::fs::read(&path).unwrap())
-    }
-    .unwrap();
+    let file = backend.open_image(bytes).unwrap();
     let dataset = file.dataset("d").unwrap();
     assert_eq!(
         dataset.shape().unwrap(),
@@ -695,18 +769,10 @@ fn empty_row_windows_accept_large_extents(
     #[case] start: u64,
     #[case] count: u64,
     #[values("compact", "contiguous", "unallocated", "chunked")] layout: &str,
-    #[values(false, true)] streaming: bool,
+    #[values(ReadBackend::Bytes, ReadBackend::Source, ReadBackend::Streaming)] backend: ReadBackend,
 ) {
     let bytes = empty_row_file(shape, layout);
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("empty_rows.h5");
-    std::fs::write(&path, bytes).unwrap();
-    let file = if streaming {
-        File::open(&path)
-    } else {
-        File::from_bytes(std::fs::read(&path).unwrap())
-    }
-    .unwrap();
+    let file = backend.open_image(bytes).unwrap();
     let dataset = file.dataset("d").unwrap();
     assert_eq!(dataset.shape().unwrap(), shape);
     assert_eq!(
@@ -719,18 +785,12 @@ fn empty_row_windows_accept_large_extents(
 }
 
 #[rstest]
-fn zero_row_windows_return_empty_vectors_for_large_rows(#[values(false, true)] streaming: bool) {
+fn zero_row_windows_return_empty_vectors_for_large_rows(
+    #[values(ReadBackend::Bytes, ReadBackend::Source, ReadBackend::Streaming)] backend: ReadBackend,
+) {
     let shape = [2, 4_294_967_296];
     let bytes = empty_row_file(&shape, "unallocated");
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("zero_rows.h5");
-    std::fs::write(&path, bytes).unwrap();
-    let file = if streaming {
-        File::open(&path)
-    } else {
-        File::from_bytes(std::fs::read(&path).unwrap())
-    }
-    .unwrap();
+    let file = backend.open_image(bytes).unwrap();
     assert_eq!(
         file.dataset("d").unwrap().read_raw_rows(1..1).unwrap(),
         Vec::<u8>::new(),
@@ -740,19 +800,11 @@ fn zero_row_windows_return_empty_vectors_for_large_rows(#[values(false, true)] s
 #[cfg(target_pointer_width = "32")]
 #[rstest]
 fn nonempty_row_windows_report_the_materialized_byte_length(
-    #[values(false, true)] streaming: bool,
+    #[values(ReadBackend::Bytes, ReadBackend::Source, ReadBackend::Streaming)] backend: ReadBackend,
 ) {
     assert_eq!(usize::BITS, 32);
     let bytes = empty_row_file(&[2, 4_294_967_296], "unallocated");
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("large_rows.h5");
-    std::fs::write(&path, bytes).unwrap();
-    let file = if streaming {
-        File::open(&path)
-    } else {
-        File::from_bytes(std::fs::read(&path).unwrap())
-    }
-    .unwrap();
+    let file = backend.open_image(bytes).unwrap();
     let err = file.dataset("d").unwrap().read_raw_rows(1..2).unwrap_err();
     let Error::Format(err) = err else {
         panic!("expected format error, got {err:?}");
@@ -833,10 +885,11 @@ impl Source for RecordingRowSource {
 #[rstest]
 fn numeric_region_methods_read_selected_columns(
     #[values(false, true)] chunked: bool,
-    #[values(false, true)] streaming: bool,
+    #[values(ReadBackend::Bytes, ReadBackend::Source, ReadBackend::Streaming)] backend: ReadBackend,
 ) {
     let values: Vec<i32> = (0..30).collect();
-    let (buffered, streamed, _directory) = on_both_backends(|builder| {
+    let image = {
+        let mut builder = FileBuilder::new();
         let dataset = builder.create_dataset("matrix");
         dataset.with_data::<i32>(&values).with_shape(&[5, 6]);
         if chunked {
@@ -844,8 +897,9 @@ fn numeric_region_methods_read_selected_columns(
                 .with_chunks(&[2, 4])
                 .with_deflate(DeflateLevel::Four);
         }
-    });
-    let file = if streaming { streamed } else { buffered };
+        builder.finish().unwrap()
+    };
+    let file = backend.open_image(image).unwrap();
     let dataset = file.dataset("matrix").unwrap();
     let start = &[1, 1];
     let count = &[2, 3];
@@ -904,10 +958,11 @@ fn numeric_region_methods_read_selected_columns(
 #[case::variable(true)]
 fn string_regions_read_selected_columns(
     #[case] variable: bool,
-    #[values(false, true)] streaming: bool,
+    #[values(ReadBackend::Bytes, ReadBackend::Source, ReadBackend::Streaming)] backend: ReadBackend,
     #[values(false, true)] chunked: bool,
 ) {
-    let (buffered, streamed, _directory) = on_both_backends(|builder| {
+    let image = {
+        let mut builder = FileBuilder::new();
         let dataset = builder.create_dataset("labels");
         if variable {
             dataset.with_vlen_strings(&["zero", "one", "two", "three", "four", "five"]);
@@ -922,8 +977,9 @@ fn string_regions_read_selected_columns(
                 .with_chunks(&[1, 2])
                 .with_deflate(DeflateLevel::Four);
         }
-    });
-    let file = if streaming { streamed } else { buffered };
+        builder.finish().unwrap()
+    };
+    let file = backend.open_image(image).unwrap();
     assert_eq!(
         file.dataset("labels")
             .unwrap()
@@ -1166,7 +1222,7 @@ fn oversized_region_buffers_return_a_platform_error(#[case] rows: u64) {
 #[case::unallocated_fill(LayoutKind::UnallocatedFill)]
 fn generic_read_region_and_read_rows_cover_numeric_byte_array_and_fixed_ascii_layouts(
     #[case] layout: LayoutKind,
-    #[values(false, true)] streaming: bool,
+    #[values(ReadBackend::Bytes, ReadBackend::Source, ReadBackend::Streaming)] backend: ReadBackend,
 ) {
     let numeric: Vec<i32> = (0..12).collect();
     let bytes: Vec<[u8; 3]> = (0..12u8).map(|i| [i, i + 10, i + 20]).collect();
@@ -1180,10 +1236,8 @@ fn generic_read_region_and_read_rows_cover_numeric_byte_array_and_fixed_ascii_la
     let fill_bytes = [9u8, 8, 7];
     let fill_ascii = FixedAscii::<4>::new("nil").unwrap();
 
-    let (file, _dir) = match layout {
+    let image = match layout {
         LayoutKind::Compact => {
-            let dir = tempfile::tempdir().unwrap();
-            let path = dir.path().join("compact.h5");
             let num_raw: Vec<u8> = numeric.iter().flat_map(|v| v.to_le_bytes()).collect();
             let bin_raw: Vec<u8> = bytes.iter().flat_map(|v| *v).collect();
             let asc_raw: Vec<u8> = ascii.iter().flat_map(|v| *v.as_bytes()).collect();
@@ -1195,7 +1249,7 @@ fn generic_read_region_and_read_rows_cover_numeric_byte_array_and_fixed_ascii_la
                     slot
                 })
                 .collect();
-            let compact_bytes = compact_datasets_file(&[
+            compact_datasets_file(&[
                 ("num", Datatype::i32(), &[3, 4], &num_raw),
                 (
                     "bin",
@@ -1219,104 +1273,92 @@ fn generic_read_region_and_read_rows_cover_numeric_byte_array_and_fixed_ascii_la
                     &[3, 4],
                     &str_raw,
                 ),
-            ]);
-            std::fs::write(&path, &compact_bytes).unwrap();
-            let file = if streaming {
-                File::open(&path).unwrap()
-            } else {
-                File::from_bytes(compact_bytes).unwrap()
-            };
-            (file, dir)
+            ])
         }
         LayoutKind::Contiguous => {
-            let (buffered, streamed, dir) = on_both_backends(|builder| {
-                builder
-                    .create_dataset("num")
-                    .with_data(&numeric)
-                    .with_shape(&[3, 4]);
-                builder
-                    .create_dataset("bin")
-                    .with_data(&bytes)
-                    .with_shape(&[3, 4]);
-                builder
-                    .create_dataset("asc")
-                    .with_data(&ascii)
-                    .with_shape(&[3, 4]);
-                builder
-                    .create_dataset("fixed_str")
-                    .with_strings(&strings)
-                    .unwrap()
-                    .with_shape(&[3, 4]);
-                builder
-                    .create_dataset("vlen_str")
-                    .with_vlen_strings(&strings)
-                    .with_shape(&[3, 4]);
-            });
-            (if streaming { streamed } else { buffered }, dir)
+            let mut builder = FileBuilder::new();
+            builder
+                .create_dataset("num")
+                .with_data(&numeric)
+                .with_shape(&[3, 4]);
+            builder
+                .create_dataset("bin")
+                .with_data(&bytes)
+                .with_shape(&[3, 4]);
+            builder
+                .create_dataset("asc")
+                .with_data(&ascii)
+                .with_shape(&[3, 4]);
+            builder
+                .create_dataset("fixed_str")
+                .with_strings(&strings)
+                .unwrap()
+                .with_shape(&[3, 4]);
+            builder
+                .create_dataset("vlen_str")
+                .with_vlen_strings(&strings)
+                .with_shape(&[3, 4]);
+            builder.finish().unwrap()
         }
         LayoutKind::Chunked => {
-            let (buffered, streamed, dir) = on_both_backends(|builder| {
-                builder
-                    .create_dataset("num")
-                    .with_data(&numeric)
-                    .with_shape(&[3, 4])
-                    .with_chunks(&[2, 2])
-                    .with_deflate(DeflateLevel::Four);
-                builder
-                    .create_dataset("bin")
-                    .with_data(&bytes)
-                    .with_shape(&[3, 4])
-                    .with_chunks(&[2, 2]);
-                builder
-                    .create_dataset("asc")
-                    .with_data(&ascii)
-                    .with_shape(&[3, 4])
-                    .with_chunks(&[2, 2]);
-                builder
-                    .create_dataset("fixed_str")
-                    .with_strings(&strings)
-                    .unwrap()
-                    .with_shape(&[3, 4])
-                    .with_chunks(&[2, 2]);
-                builder
-                    .create_dataset("vlen_str")
-                    .with_vlen_strings(&strings)
-                    .with_shape(&[3, 4])
-                    .with_chunks(&[2, 2]);
-            });
-            (if streaming { streamed } else { buffered }, dir)
+            let mut builder = FileBuilder::new();
+            builder
+                .create_dataset("num")
+                .with_data(&numeric)
+                .with_shape(&[3, 4])
+                .with_chunks(&[2, 2])
+                .with_deflate(DeflateLevel::Four);
+            builder
+                .create_dataset("bin")
+                .with_data(&bytes)
+                .with_shape(&[3, 4])
+                .with_chunks(&[2, 2]);
+            builder
+                .create_dataset("asc")
+                .with_data(&ascii)
+                .with_shape(&[3, 4])
+                .with_chunks(&[2, 2]);
+            builder
+                .create_dataset("fixed_str")
+                .with_strings(&strings)
+                .unwrap()
+                .with_shape(&[3, 4])
+                .with_chunks(&[2, 2]);
+            builder
+                .create_dataset("vlen_str")
+                .with_vlen_strings(&strings)
+                .with_shape(&[3, 4])
+                .with_chunks(&[2, 2]);
+            builder.finish().unwrap()
         }
         LayoutKind::UnallocatedFill => {
-            let (buffered, streamed, dir) = on_both_backends(|builder| {
-                builder
-                    .create_dataset("num")
-                    .with_unallocated_storage_for::<i32>(&[3, 4])
-                    .with_fill_value(fill_i32);
-                builder
-                    .create_dataset("bin")
-                    .with_unallocated_storage_for::<[u8; 3]>(&[3, 4])
-                    .with_fill_value(fill_bytes);
-                builder
-                    .create_dataset("asc")
-                    .with_unallocated_storage_for::<FixedAscii<4>>(&[3, 4])
-                    .with_fill_value(fill_ascii);
-                builder
-                    .create_dataset("fixed_str")
-                    .with_unallocated_storage_for::<FixedAscii<4>>(&[3, 4])
-                    .with_fill_value(FixedAscii::<4>::new("zzz").unwrap());
-                builder.create_dataset("vlen_str").with_unallocated_storage(
-                    Datatype::VariableLength(VariableLengthType::String(
-                        VariableLengthStringType::new(
-                            StringPadding::NullTerminate,
-                            CharacterSet::Utf8,
-                        ),
-                    )),
-                    &[3, 4],
-                );
-            });
-            (if streaming { streamed } else { buffered }, dir)
+            let mut builder = FileBuilder::new();
+            builder
+                .create_dataset("num")
+                .with_unallocated_storage_for::<i32>(&[3, 4])
+                .with_fill_value(fill_i32);
+            builder
+                .create_dataset("bin")
+                .with_unallocated_storage_for::<[u8; 3]>(&[3, 4])
+                .with_fill_value(fill_bytes);
+            builder
+                .create_dataset("asc")
+                .with_unallocated_storage_for::<FixedAscii<4>>(&[3, 4])
+                .with_fill_value(fill_ascii);
+            builder
+                .create_dataset("fixed_str")
+                .with_unallocated_storage_for::<FixedAscii<4>>(&[3, 4])
+                .with_fill_value(FixedAscii::<4>::new("zzz").unwrap());
+            builder.create_dataset("vlen_str").with_unallocated_storage(
+                Datatype::VariableLength(VariableLengthType::String(
+                    VariableLengthStringType::new(StringPadding::NullTerminate, CharacterSet::Utf8),
+                )),
+                &[3, 4],
+            );
+            builder.finish().unwrap()
         }
     };
+    let file = backend.open_image(image).unwrap();
     let expected_num_sub = if layout == LayoutKind::UnallocatedFill {
         vec![fill_i32; 4]
     } else {
@@ -1995,7 +2037,7 @@ fn monomorphic_typed_row_readers_preserve_clamping() {
 #[case::unallocated_fill(LayoutKind::UnallocatedFill)]
 fn strided_region_reads_match_expected_elements_across_layouts_types_and_backends(
     #[case] layout: LayoutKind,
-    #[values(false, true)] streaming: bool,
+    #[values(ReadBackend::Bytes, ReadBackend::Source, ReadBackend::Streaming)] backend: ReadBackend,
 ) {
     let shape = [6u64, 7u64];
     let total = 42usize;
@@ -2010,10 +2052,8 @@ fn strided_region_reads_match_expected_elements_across_layouts_types_and_backend
     let fill_bytes = [7u8, 6, 5];
     let fill_ascii = FixedAscii::<4>::new("nil").unwrap();
 
-    let (file, _dir) = match layout {
+    let image = match layout {
         LayoutKind::Compact => {
-            let dir = tempfile::tempdir().unwrap();
-            let path = dir.path().join("strided_compact.h5");
             let num_raw: Vec<u8> = numeric.iter().flat_map(|v| v.to_le_bytes()).collect();
             let bin_raw: Vec<u8> = bytes.iter().flat_map(|v| *v).collect();
             let asc_raw: Vec<u8> = ascii.iter().flat_map(|v| *v.as_bytes()).collect();
@@ -2025,7 +2065,7 @@ fn strided_region_reads_match_expected_elements_across_layouts_types_and_backend
                     slot
                 })
                 .collect();
-            let compact_bytes = compact_datasets_file(&[
+            compact_datasets_file(&[
                 ("num", Datatype::i32(), &shape, &num_raw),
                 (
                     "bin",
@@ -2049,106 +2089,94 @@ fn strided_region_reads_match_expected_elements_across_layouts_types_and_backend
                     &shape,
                     &str_raw,
                 ),
-            ]);
-            std::fs::write(&path, &compact_bytes).unwrap();
-            let file = if streaming {
-                File::open(&path).unwrap()
-            } else {
-                File::from_bytes(compact_bytes).unwrap()
-            };
-            (file, dir)
+            ])
         }
         LayoutKind::Contiguous => {
-            let (buffered, streamed, dir) = on_both_backends(|builder| {
-                builder
-                    .create_dataset("num")
-                    .with_data(&numeric)
-                    .with_shape(&shape);
-                builder
-                    .create_dataset("bin")
-                    .with_data(&bytes)
-                    .with_shape(&shape);
-                builder
-                    .create_dataset("asc")
-                    .with_data(&ascii)
-                    .with_shape(&shape);
-                builder
-                    .create_dataset("fixed_str")
-                    .with_strings(&string_refs)
-                    .unwrap()
-                    .with_shape(&shape);
-                builder
-                    .create_dataset("vlen_str")
-                    .with_vlen_strings(&string_refs)
-                    .with_shape(&shape);
-            });
-            (if streaming { streamed } else { buffered }, dir)
+            let mut builder = FileBuilder::new();
+            builder
+                .create_dataset("num")
+                .with_data(&numeric)
+                .with_shape(&shape);
+            builder
+                .create_dataset("bin")
+                .with_data(&bytes)
+                .with_shape(&shape);
+            builder
+                .create_dataset("asc")
+                .with_data(&ascii)
+                .with_shape(&shape);
+            builder
+                .create_dataset("fixed_str")
+                .with_strings(&string_refs)
+                .unwrap()
+                .with_shape(&shape);
+            builder
+                .create_dataset("vlen_str")
+                .with_vlen_strings(&string_refs)
+                .with_shape(&shape);
+            builder.finish().unwrap()
         }
         LayoutKind::Chunked => {
-            let (buffered, streamed, dir) = on_both_backends(|builder| {
-                builder
-                    .create_dataset("num")
-                    .with_data(&numeric)
-                    .with_shape(&shape)
-                    .with_chunks(&[2, 3])
-                    .with_shuffle()
-                    .with_deflate(DeflateLevel::Four)
-                    .with_fletcher32();
-                builder
-                    .create_dataset("bin")
-                    .with_data(&bytes)
-                    .with_shape(&shape)
-                    .with_chunks(&[2, 3]);
-                builder
-                    .create_dataset("asc")
-                    .with_data(&ascii)
-                    .with_shape(&shape)
-                    .with_chunks(&[2, 3]);
-                builder
-                    .create_dataset("fixed_str")
-                    .with_strings(&string_refs)
-                    .unwrap()
-                    .with_shape(&shape)
-                    .with_chunks(&[2, 3]);
-                builder
-                    .create_dataset("vlen_str")
-                    .with_vlen_strings(&string_refs)
-                    .with_shape(&shape)
-                    .with_chunks(&[2, 3]);
-            });
-            (if streaming { streamed } else { buffered }, dir)
+            let mut builder = FileBuilder::new();
+            builder
+                .create_dataset("num")
+                .with_data(&numeric)
+                .with_shape(&shape)
+                .with_chunks(&[2, 3])
+                .with_shuffle()
+                .with_deflate(DeflateLevel::Four)
+                .with_fletcher32();
+            builder
+                .create_dataset("bin")
+                .with_data(&bytes)
+                .with_shape(&shape)
+                .with_chunks(&[2, 3]);
+            builder
+                .create_dataset("asc")
+                .with_data(&ascii)
+                .with_shape(&shape)
+                .with_chunks(&[2, 3]);
+            builder
+                .create_dataset("fixed_str")
+                .with_strings(&string_refs)
+                .unwrap()
+                .with_shape(&shape)
+                .with_chunks(&[2, 3]);
+            builder
+                .create_dataset("vlen_str")
+                .with_vlen_strings(&string_refs)
+                .with_shape(&shape)
+                .with_chunks(&[2, 3]);
+            builder.finish().unwrap()
         }
         LayoutKind::UnallocatedFill => {
-            let (buffered, streamed, dir) = on_both_backends(|builder| {
-                builder
-                    .create_dataset("num")
-                    .with_unallocated_storage_for::<i32>(&shape)
-                    .with_fill_value(fill_i32);
-                builder
-                    .create_dataset("bin")
-                    .with_unallocated_storage_for::<[u8; 3]>(&shape)
-                    .with_fill_value(fill_bytes);
-                builder
-                    .create_dataset("asc")
-                    .with_unallocated_storage_for::<FixedAscii<4>>(&shape)
-                    .with_fill_value(fill_ascii);
-                builder
-                    .create_dataset("fixed_str")
-                    .with_unallocated_storage_for::<FixedAscii<4>>(&shape)
-                    .with_fill_value(FixedAscii::<4>::new("zzz").unwrap());
-                builder.create_dataset("vlen_str").with_unallocated_storage(
-                    Datatype::VariableLength(VariableLengthType::String(
-                        VariableLengthStringType::new(
-                            StringPadding::NullTerminate,
-                            CharacterSet::Utf8,
-                        ),
-                    )),
-                    &shape,
-                );
-            });
-            (if streaming { streamed } else { buffered }, dir)
+            let mut builder = FileBuilder::new();
+            builder
+                .create_dataset("num")
+                .with_unallocated_storage_for::<i32>(&shape)
+                .with_fill_value(fill_i32);
+            builder
+                .create_dataset("bin")
+                .with_unallocated_storage_for::<[u8; 3]>(&shape)
+                .with_fill_value(fill_bytes);
+            builder
+                .create_dataset("asc")
+                .with_unallocated_storage_for::<FixedAscii<4>>(&shape)
+                .with_fill_value(fill_ascii);
+            builder
+                .create_dataset("fixed_str")
+                .with_unallocated_storage_for::<FixedAscii<4>>(&shape)
+                .with_fill_value(FixedAscii::<4>::new("zzz").unwrap());
+            builder.create_dataset("vlen_str").with_unallocated_storage(
+                Datatype::VariableLength(VariableLengthType::String(
+                    VariableLengthStringType::new(StringPadding::NullTerminate, CharacterSet::Utf8),
+                )),
+                &shape,
+            );
+            builder.finish().unwrap()
         }
     };
+    let file = backend.open_image(image).unwrap();
 
     let indices = [8usize, 10, 12, 22, 24, 26, 36, 38, 40];
     let range_slab = Hyperslab::new((1..6, 1..=5)).with_stride(&[2, 2]);
@@ -2261,11 +2289,12 @@ fn strided_region_reads_match_expected_elements_across_layouts_types_and_backend
 #[rstest]
 fn strided_1d_and_3d_range_and_count_selections_match_stepped_coordinates(
     #[values(false, true)] chunked: bool,
-    #[values(false, true)] streaming: bool,
+    #[values(ReadBackend::Bytes, ReadBackend::Source, ReadBackend::Streaming)] backend: ReadBackend,
 ) {
     let values_1d: Vec<u32> = (0..1000).collect();
     let values_3d: Vec<i32> = (0..5 * 6 * 7).collect();
-    let (buffered, streamed, _dir) = on_both_backends(|builder| {
+    let image = {
+        let mut builder = FileBuilder::new();
         let d1 = builder.create_dataset("line");
         d1.with_data(&values_1d).with_shape(&[1000]);
         if chunked {
@@ -2276,8 +2305,9 @@ fn strided_1d_and_3d_range_and_count_selections_match_stepped_coordinates(
         if chunked {
             d3.with_chunks(&[2, 2, 3]).with_deflate(DeflateLevel::Four);
         }
-    });
-    let file = if streaming { streamed } else { buffered };
+        builder.finish().unwrap()
+    };
+    let file = backend.open_image(image).unwrap();
 
     let line = file.dataset("line").unwrap();
     let every_ten: Vec<u32> = (0..1000u32).step_by(10).collect();

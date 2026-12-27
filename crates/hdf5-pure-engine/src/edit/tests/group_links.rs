@@ -441,19 +441,19 @@ fn dense_inspection_rejects_unsupported_heap_configurations(
 #[case::name_hash(1, |bytes: &mut Vec<u8>, info: &LinkInfoMessage| {
     let at = name_leaf(bytes, info) + 6;
     bytes[at] ^= 1;
-    update_checksum(bytes, at - 6, 11);
+    test_util::checksum::restamp(bytes, at - btree_v2::NODE_PREFIX, btree_v2::NODE_PREFIX + usize::from(btree_v2::LINK_NAME_RECORD_SIZE) + test_util::checksum::CHECKSUM);
 }, Some("a group's name index has inconsistent keys"))]
 #[case::tiny_heap_id(1, |bytes: &mut Vec<u8>, info: &LinkInfoMessage| {
     let at = name_leaf(bytes, info);
     bytes[at + btree_v2::NODE_PREFIX + size_of::<u32>()] = TINY_HEAP_ID_PREFIX;
-    update_checksum(bytes, at, usize::from(btree_v2::LINK_NAME_RECORD_SIZE));
+    test_util::checksum::restamp(bytes, at, btree_v2::NODE_PREFIX + usize::from(btree_v2::LINK_NAME_RECORD_SIZE) + test_util::checksum::CHECKSUM);
 }, Some("a group's link uses a non-managed heap ID"))]
 #[case::creation_id(1, |bytes: &mut Vec<u8>, info: &LinkInfoMessage| {
     let address = info.creation_order_index().defined_address().unwrap();
     let header = BTreeV2Header::parse_at(bytes, 512 + usize::try_from(address.get()).unwrap(), widths()).unwrap();
     let at = 512 + usize::try_from(header.root_node_address.get()).unwrap();
     bytes[at + 14] ^= 1;
-    update_checksum(bytes, at, 15);
+    test_util::checksum::restamp(bytes, at, btree_v2::NODE_PREFIX + 15 + test_util::checksum::CHECKSUM);
 }, Some("a group's creation-order index disagrees with its links"))]
 #[case::child_subtree_total(2000, |bytes: &mut Vec<u8>, info: &LinkInfoMessage| {
     let fields = RootChildFields::parse(bytes, info);
@@ -517,7 +517,13 @@ fn dense_group_inspector_reports_reserved_bits_in_managed_heap_ids() {
         .into_value();
     let at = name_leaf(&bytes, &info);
     bytes[at + btree_v2::NODE_PREFIX + size_of::<u32>()] |= RESERVED_HEAP_ID_BIT;
-    update_checksum(&mut bytes, at, usize::from(btree_v2::LINK_NAME_RECORD_SIZE));
+    test_util::checksum::restamp(
+        &mut bytes,
+        at,
+        btree_v2::NODE_PREFIX
+            + usize::from(btree_v2::LINK_NAME_RECORD_SIZE)
+            + test_util::checksum::CHECKSUM,
+    );
     let error = group_links::inspect(
         &OpenedSource::from_source(
             &BytesSource::new(bytes),
@@ -802,12 +808,6 @@ fn name_leaf(bytes: &[u8], info: &LinkInfoMessage) -> usize {
     .unwrap();
     assert_eq!(header.depth, 0);
     512 + usize::try_from(header.root_node_address.get()).unwrap()
-}
-
-fn update_checksum(bytes: &mut [u8], at: usize, record_size: usize) {
-    let checksum_at = at + 6 + record_size;
-    let checksum = hdf5_pure_format::__private::jenkins_lookup3(&bytes[at..checksum_at]);
-    bytes[checksum_at..checksum_at + 4].copy_from_slice(&checksum.to_le_bytes());
 }
 
 fn fixture(storage: &GroupLinkStorage, dense: bool) -> (Vec<u8>, OhRegion) {

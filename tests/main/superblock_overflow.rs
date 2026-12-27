@@ -77,18 +77,17 @@ fn opening_reports_eof_relocation_arithmetic_failure(
     assert_eq!(format_error, expected);
 }
 
-fn set_address_field_and_recompute_checksum(superblock: &mut Vec<u8>, index: usize, address: u64) {
+fn set_address_field_and_recompute_checksum(superblock: &mut [u8], index: usize, address: u64) {
     let width = Widths::EIGHT.offset;
     let at = SIGNATURE.len() + DIRECT_PREFIX_LEN + index * width;
     test_util::bytes::set_uint_at(superblock, at, width, address);
-    superblock.truncate(superblock.len() - CHECKSUM_LEN);
-    test_util::checksum::append(superblock);
+    let len = superblock.len();
+    test_util::checksum::restamp(superblock, 0, len);
 }
 
 const DIRECT_PREFIX_LEN: usize = 4;
 const EOF_FIELD: usize = 2;
 const ROOT_FIELD: usize = 3;
-const CHECKSUM_LEN: usize = 4;
 
 #[rstest]
 #[case::short((1_u64 << 40) - 1)]

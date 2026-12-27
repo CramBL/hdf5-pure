@@ -24,11 +24,6 @@ use crate::filter_test_data as test_data;
 use crate::fractal_heap::{HeapObjectReader, HeapSource};
 use crate::view::{PhysicalBytes, PhysicalView, StoredView};
 
-fn stamp_trailing(buf: &mut [u8], start: usize, len: usize) {
-    let checksum = __private::jenkins_lookup3(&buf[start..start + len - 4]);
-    buf[start + len - 4..start + len].copy_from_slice(&checksum.to_le_bytes());
-}
-
 const FORMAT_WIDTHS: FormatWidths = FormatWidths {
     offsets: OffsetWidth::Eight,
     lengths: LengthWidth::Eight,
@@ -167,7 +162,7 @@ fn indirect_block(
         layout.indirect_block_size(nrows).unwrap()
     );
     let len = block.len();
-    stamp_trailing(&mut block, 0, len);
+    test_util::checksum::restamp(&mut block, 0, len);
     block
 }
 
@@ -1862,7 +1857,7 @@ fn managed_fsm_ownership_rejects_an_incorrect_backlink() {
     let (mut file, used) = managed_fsm_image(64);
     let at = usize::try_from(MANAGED_FSSE_AT).unwrap();
     file[at + field..at + field + 8].copy_from_slice(&value.to_le_bytes());
-    stamp_trailing(&mut file, at, usize::try_from(used).unwrap());
+    test_util::checksum::restamp(&mut file, at, usize::try_from(used).unwrap());
     assert_eq!(
         collect_storage(&file),
         Err(FractalHeapStorageError::Format(
@@ -1901,7 +1896,7 @@ fn managed_fsm_ownership_rejects_overlapping_reserved_capacity(#[case] manager_h
         let at = usize::try_from(MANAGED_FSM_AT).unwrap();
         file[at + 54..at + 62].copy_from_slice(&0x500u64.to_le_bytes());
         file[at + 70..at + 78].copy_from_slice(&512u64.to_le_bytes());
-        stamp_trailing(&mut file, at, 82);
+        test_util::checksum::restamp(&mut file, at, 82);
         assert_eq!(
             collect_storage(&file),
             Err(FractalHeapStorageError::InvalidStorage)
@@ -1942,7 +1937,7 @@ fn managed_fsm_ownership_rejects_inconsistent_header_fields(
     let (mut file, _) = managed_fsm_image(0);
     let at = usize::try_from(MANAGED_FSM_AT).unwrap();
     file[at + field] = value;
-    stamp_trailing(&mut file, at, 82);
+    test_util::checksum::restamp(&mut file, at, 82);
     assert_eq!(
         collect_storage(&file),
         Err(FractalHeapStorageError::Format(
