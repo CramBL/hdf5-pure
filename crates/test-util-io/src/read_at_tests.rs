@@ -4,8 +4,205 @@ use hdf5_pure_core::__private::{FileRange, MetadataBytesExt as _, ReadAt};
 use hdf5_pure_core::{FormatError, MetadataBytes, PhysicalAddress, RelativeAddress};
 use rstest::rstest;
 
-use super::{FailingReadAt, NonResidentBytes, ObservedReadAt, OriginReadAt, UnreachableReadAt};
+use super::{
+    CountingReadAt, FailingReadAt, NonResidentBytes, ObservedReadAt, OriginReadAt,
+    UnreachableReadAt,
+};
 use crate::FailRule;
+
+#[test]
+fn failing_reads_build_source_errors_only_on_matching_metadata_reads() {
+    let data = [1, 2, 3];
+    let reader = FailingReadAt::with_source_error(
+        data.as_slice(),
+        FailRule::ExactRange(1, 2),
+        "injected read failure",
+    )
+    .metadata_only();
+    let mut buffer = [0; 2];
+    reader
+        .read_into(PhysicalAddress::new(1), &mut buffer)
+        .unwrap();
+    assert_eq!(buffer, [2, 3]);
+    assert_eq!(
+        reader
+            .read_metadata_bytes(PhysicalAddress::new(0), 2)
+            .unwrap(),
+        [1, 2]
+    );
+    assert_eq!(
+        reader
+            .read_metadata_bytes(PhysicalAddress::new(1), 2)
+            .unwrap_err(),
+        FormatError::Source("injected read failure".into())
+    );
+    assert_eq!(
+        reader
+            .read_metadata(PhysicalAddress::new(1), 2)
+            .unwrap_err(),
+        FormatError::Source("injected read failure".into())
+    );
+}
+
+#[test]
+fn owned_metadata_copies_bytes_and_retains_the_allocation() {
+    let data = [1, 2, 3, 4];
+    let reader = NonResidentBytes::new(&data).with_owned_metadata();
+    assert_eq!(ReadAt::<PhysicalAddress>::resident_bytes(&reader), None);
+    assert_eq!(ReadAt::<RelativeAddress>::resident_bytes(&reader), None);
+    let bytes = reader.read_metadata(RelativeAddress::new(1), 2).unwrap();
+    assert_eq!(bytes.as_ref(), &[2, 3]);
+    assert_eq!(bytes.offset(), 1);
+    assert_ne!(bytes.as_ptr(), data[1..].as_ptr());
+    assert_eq!(bytes.shared().unwrap().as_ptr(), bytes.as_ptr());
+    assert_eq!(bytes.clone().as_ptr(), bytes.as_ptr());
+    assert_eq!(
+        reader
+            .read_metadata(PhysicalAddress::new(4), 1)
+            .unwrap_err(),
+        FormatError::UnexpectedSourceEof {
+            expected: 5,
+            available: 4
+        }
+    );
+}
+
+#[test]
+fn counted_reads_forward_each_entry_once_and_reset_all_counters() {
+    let data = [1, 2, 3, 4];
+    let reader = CountingReadAt::new(ObservedReadAt::new(OriginReadAt::new(
+        data.as_slice(),
+        Ok(PhysicalAddress::new(512)),
+    )));
+    assert_eq!(reader.len(), 4);
+    assert_eq!(reader.resident_bytes(), None);
+    assert_eq!(reader.metadata_origin().unwrap(), PhysicalAddress::new(512));
+    assert_eq!(
+        (
+            reader.read_count(),
+            reader.bytes_read(),
+            reader.max_read_bytes()
+        ),
+        (0, 0, 0)
+    );
+    let mut buffer = [0; 3];
+    reader
+        .read_into(PhysicalAddress::new(1), &mut buffer)
+        .unwrap();
+    assert_eq!(buffer, [2, 3, 4]);
+    assert_eq!(
+        reader.read_bytes(PhysicalAddress::new(0), 2).unwrap(),
+        [1, 2]
+    );
+    assert_eq!(
+        reader
+            .read_metadata_bytes(PhysicalAddress::new(2), 1)
+            .unwrap(),
+        [3]
+    );
+    let metadata = reader.read_metadata(PhysicalAddress::new(1), 2).unwrap();
+    assert_eq!(metadata.as_ref(), &[2, 3]);
+    assert_eq!(metadata.offset(), 513);
+    assert_eq!(metadata.as_ptr(), data[1..].as_ptr());
+    assert_eq!(reader.inner().reads(), vec![(1, 3), (0, 2), (2, 1), (1, 2)]);
+    assert_eq!(
+        (
+            reader.read_count(),
+            reader.bytes_read(),
+            reader.max_read_bytes()
+        ),
+        (4, 8, 3)
+    );
+    reader.reset();
+    assert_eq!(
+        (
+            reader.read_count(),
+            reader.bytes_read(),
+            reader.max_read_bytes()
+        ),
+        (0, 0, 0)
+    );
+    reader.read_into(PhysicalAddress::new(0), &mut [0]).unwrap();
+    assert_eq!(
+        (
+            reader.read_count(),
+            reader.bytes_read(),
+            reader.max_read_bytes()
+        ),
+        (1, 1, 1)
+    );
+}
+
+#[test]
+fn counted_read_bytes_rejects_invalid_ranges_before_counting() {
+    let reader = CountingReadAt::new(NonResidentBytes::new([1, 2]));
+    assert_eq!(
+        reader.read_bytes(RelativeAddress::new(2), 1).unwrap_err(),
+        FormatError::UnexpectedSourceEof {
+            expected: 3,
+            available: 2
+        }
+    );
+    assert_eq!(
+        reader
+            .read_bytes(RelativeAddress::new(u64::MAX), 1)
+            .unwrap_err(),
+        FormatError::OffsetOverflow {
+            offset: u64::MAX,
+            length: 1
+        }
+    );
+    assert_eq!(
+        (
+            reader.read_count(),
+            reader.bytes_read(),
+            reader.max_read_bytes()
+        ),
+        (0, 0, 0)
+    );
+    let error = FormatError::InvalidLinkType(98);
+    let reader = CountingReadAt::new(UnreachableReadAt::new(2, error.clone()));
+    assert_eq!(
+        reader
+            .read_into(RelativeAddress::ZERO, &mut [0; 2])
+            .unwrap_err(),
+        error
+    );
+    assert_eq!(
+        reader
+            .read_metadata_bytes(RelativeAddress::ZERO, 3)
+            .unwrap_err(),
+        error
+    );
+    assert_eq!(
+        reader.read_metadata(RelativeAddress::ZERO, 1).unwrap_err(),
+        error
+    );
+    assert_eq!(
+        (
+            reader.read_count(),
+            reader.bytes_read(),
+            reader.max_read_bytes()
+        ),
+        (3, 6, 3)
+    );
+}
+
+#[test]
+fn counted_reads_forward_origin_errors_without_counting() {
+    let error = FormatError::InvalidLinkType(98);
+    let reader = CountingReadAt::new(OriginReadAt::new(
+        NonResidentBytes::new([1]),
+        Err(error.clone()),
+    ));
+    assert_eq!(
+        ReadAt::<RelativeAddress>::metadata_origin(&reader).unwrap_err(),
+        error
+    );
+    assert_eq!(reader.read_count(), 0);
+    assert_eq!(reader.bytes_read(), 0);
+    assert_eq!(reader.max_read_bytes(), 0);
+}
 
 #[test]
 fn non_resident_bytes_reads_both_address_types_and_borrows_metadata() {

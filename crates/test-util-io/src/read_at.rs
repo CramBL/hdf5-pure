@@ -9,11 +9,21 @@ use crate::FailRule;
 #[derive(Clone, Copy, Debug)]
 pub struct NonResidentBytes<T> {
     inner: T,
+    owned_metadata: bool,
 }
 
 impl<T> NonResidentBytes<T> {
     pub fn new(inner: T) -> Self {
-        Self { inner }
+        Self {
+            inner,
+            owned_metadata: false,
+        }
+    }
+
+    #[must_use]
+    pub fn with_owned_metadata(mut self) -> Self {
+        self.owned_metadata = true;
+        self
     }
 
     pub fn inner(&self) -> &T {
@@ -39,9 +49,86 @@ impl<A: Address, T: AsRef<[u8]>> ReadAt<A> for NonResidentBytes<T> {
     }
 
     fn read_metadata(&self, address: A, len: usize) -> Result<MetadataBytes<'_>, FormatError> {
+        if self.owned_metadata {
+            let range = FileRange::new(PhysicalAddress::new(address.get()), len as u64)?;
+            return MetadataBytes::owned(range, self.read_metadata_bytes(address, len)?);
+        }
         self.inner
             .as_ref()
             .read_metadata(PhysicalAddress::new(address.get()), len)
+    }
+}
+
+#[derive(Debug)]
+pub struct CountingReadAt<R> {
+    inner: R,
+    read_count: Cell<usize>,
+    bytes_read: Cell<usize>,
+    max_read_bytes: Cell<usize>,
+}
+
+impl<R> CountingReadAt<R> {
+    pub fn new(inner: R) -> Self {
+        Self {
+            inner,
+            read_count: Cell::new(0),
+            bytes_read: Cell::new(0),
+            max_read_bytes: Cell::new(0),
+        }
+    }
+
+    pub fn reset(&self) {
+        self.read_count.set(0);
+        self.bytes_read.set(0);
+        self.max_read_bytes.set(0);
+    }
+
+    pub fn read_count(&self) -> usize {
+        self.read_count.get()
+    }
+
+    pub fn bytes_read(&self) -> usize {
+        self.bytes_read.get()
+    }
+
+    pub fn max_read_bytes(&self) -> usize {
+        self.max_read_bytes.get()
+    }
+
+    pub fn inner(&self) -> &R {
+        &self.inner
+    }
+
+    fn count_read(&self, len: usize) {
+        self.read_count.set(self.read_count.get().saturating_add(1));
+        self.bytes_read
+            .set(self.bytes_read.get().saturating_add(len));
+        self.max_read_bytes.set(self.max_read_bytes.get().max(len));
+    }
+}
+
+impl<A: Address, R: ReadAt<A>> ReadAt<A> for CountingReadAt<R> {
+    fn len(&self) -> u64 {
+        self.inner.len()
+    }
+
+    fn read_into(&self, address: A, buf: &mut [u8]) -> Result<(), FormatError> {
+        self.count_read(buf.len());
+        self.inner.read_into(address, buf)
+    }
+
+    fn read_metadata_bytes(&self, address: A, len: usize) -> Result<Vec<u8>, FormatError> {
+        self.count_read(len);
+        self.inner.read_metadata_bytes(address, len)
+    }
+
+    fn metadata_origin(&self) -> Result<PhysicalAddress, FormatError> {
+        self.inner.metadata_origin()
+    }
+
+    fn read_metadata(&self, address: A, len: usize) -> Result<MetadataBytes<'_>, FormatError> {
+        self.count_read(len);
+        self.inner.read_metadata(address, len)
     }
 }
 
@@ -225,26 +312,11 @@ impl<A: Address> ReadAt<A> for UnreachableReadAt {
     }
 }
 
-#[derive(Clone, Debug)]
-enum ReadRejection {
-    Error(FormatError),
-    InternalMessage(&'static str),
-}
-
-impl ReadRejection {
-    fn build_error(&self) -> FormatError {
-        match self {
-            Self::Error(error) => error.clone(),
-            Self::InternalMessage(error_message) => FormatError::Internal((*error_message).into()),
-        }
-    }
-}
-
 #[derive(Debug)]
 pub struct FailingReadAt<R> {
     inner: R,
     rule: FailRule,
-    error: FormatError,
+    rejection: ReadRejection,
     attempts: Cell<usize>,
     metadata_only: bool,
 }
@@ -254,7 +326,17 @@ impl<R> FailingReadAt<R> {
         Self {
             inner,
             rule,
-            error,
+            rejection: ReadRejection::Error(error),
+            attempts: Cell::new(0),
+            metadata_only: false,
+        }
+    }
+
+    pub fn with_source_error(inner: R, rule: FailRule, error_message: &'static str) -> Self {
+        Self {
+            inner,
+            rule,
+            rejection: ReadRejection::SourceMessage(error_message),
             attempts: Cell::new(0),
             metadata_only: false,
         }
@@ -274,7 +356,7 @@ impl<R> FailingReadAt<R> {
         let attempt = self.attempts.get();
         self.attempts.set(attempt.saturating_add(1));
         if self.rule.matches(attempt, offset, len) {
-            return Err(self.error.clone());
+            return Err(self.rejection.build_error());
         }
         Ok(())
     }
@@ -304,6 +386,23 @@ impl<A: Address, R: ReadAt<A>> ReadAt<A> for FailingReadAt<R> {
     fn read_metadata(&self, address: A, len: usize) -> Result<MetadataBytes<'_>, FormatError> {
         self.require_read(address.get(), len)?;
         self.inner.read_metadata(address, len)
+    }
+}
+
+#[derive(Clone, Debug)]
+enum ReadRejection {
+    Error(FormatError),
+    InternalMessage(&'static str),
+    SourceMessage(&'static str),
+}
+
+impl ReadRejection {
+    fn build_error(&self) -> FormatError {
+        match self {
+            Self::Error(error) => error.clone(),
+            Self::InternalMessage(error_message) => FormatError::Internal((*error_message).into()),
+            Self::SourceMessage(error_message) => FormatError::Source((*error_message).into()),
+        }
     }
 }
 

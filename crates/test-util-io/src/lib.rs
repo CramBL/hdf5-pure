@@ -11,7 +11,8 @@ mod source;
 
 pub use self::fail_rule::FailRule;
 pub use self::read_at::{
-    FailingReadAt, NonResidentBytes, ObservedReadAt, OriginReadAt, UnreachableReadAt,
+    CountingReadAt, FailingReadAt, NonResidentBytes, ObservedReadAt, OriginReadAt,
+    UnreachableReadAt,
 };
 pub use self::source::{
     CountingSource, FailingSource, MemorySource, OriginSource, RecordingSource, SharedSource,
