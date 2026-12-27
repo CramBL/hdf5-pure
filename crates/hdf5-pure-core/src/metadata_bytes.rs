@@ -212,6 +212,11 @@ pub trait MetadataBytesExt<'a>: Sized {
     fn range(&self) -> FileRange;
     /// Borrows the bytes and their checked physical range.
     fn region(&self) -> FileRegion<'_>;
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private range operation behind #[doc(hidden)] __private"
+    )]
+    fn with_range(self, range: FileRange) -> Result<Self, FormatError>;
 }
 
 impl<'a> MetadataBytesExt<'a> for MetadataBytes<'a> {
@@ -244,6 +249,25 @@ impl<'a> MetadataBytesExt<'a> for MetadataBytes<'a> {
 
     fn region(&self) -> FileRegion<'_> {
         FileRegion::from(self)
+    }
+
+    fn with_range(self, range: FileRange) -> Result<Self, FormatError> {
+        if range.length() != self.len() as u64 {
+            return Err(FormatError::FileRegionLengthMismatch {
+                range_length: range.length(),
+                bytes_length: self.len() as u64,
+            });
+        }
+        Ok(Self {
+            backing: match self.backing {
+                MetadataBacking::Borrowed(region) => {
+                    MetadataBacking::Borrowed(FileRegion::new(range, region.bytes())?)
+                }
+                MetadataBacking::Shared { allocation, .. } => {
+                    MetadataBacking::Shared { range, allocation }
+                }
+            },
+        })
     }
 }
 
@@ -350,6 +374,53 @@ mod tests {
     enum Backing {
         Borrowed,
         Shared,
+    }
+
+    #[rstest]
+    #[case::borrowed(Backing::Borrowed)]
+    #[case::shared(Backing::Shared)]
+    fn with_range_preserves_bytes_pointer_and_backing(#[case] backing: Backing) {
+        let data = [1, 2, 3, 4];
+        let original = bytes(backing, 0, &data);
+        let retained = original.clone();
+        let range = FileRange::new(PhysicalAddress::new(512), 4).unwrap();
+        let shifted = original.with_range(range).unwrap();
+        assert_eq!(shifted.range(), range);
+        assert_eq!(shifted.as_ref(), data);
+        assert_eq!(shifted.as_ptr(), retained.as_ptr());
+        assert_eq!(shifted.retained_bytes(), retained.retained_bytes());
+        match (&shifted.backing, &retained.backing) {
+            (
+                super::MetadataBacking::Shared {
+                    allocation: left, ..
+                },
+                super::MetadataBacking::Shared {
+                    allocation: right, ..
+                },
+            ) => assert!(alloc::sync::Arc::ptr_eq(left, right)),
+            (super::MetadataBacking::Borrowed(_), super::MetadataBacking::Borrowed(_)) => {
+                assert_eq!(shifted.as_ptr(), data.as_ptr());
+            }
+            _ => panic!("backing differs"),
+        }
+    }
+
+    #[rstest]
+    #[case::borrowed_short(Backing::Borrowed, 3)]
+    #[case::borrowed_long(Backing::Borrowed, 5)]
+    #[case::shared_short(Backing::Shared, 3)]
+    #[case::shared_long(Backing::Shared, 5)]
+    fn with_range_rejects_length_mismatch(#[case] backing: Backing, #[case] length: u64) {
+        let original = bytes(backing, 0, &[1, 2, 3, 4]);
+        assert_eq!(
+            original
+                .with_range(FileRange::new(PhysicalAddress::new(512), length).unwrap())
+                .unwrap_err(),
+            FormatError::FileRegionLengthMismatch {
+                range_length: length,
+                bytes_length: 4
+            }
+        );
     }
 
     fn bytes(backing: Backing, start: u64, data: &[u8]) -> MetadataBytes<'_> {
