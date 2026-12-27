@@ -1,3 +1,54 @@
+use core::fmt::Debug;
+use core::ops::{Deref, DerefMut};
+
+#[repr(C, align(8))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Aligned<const N: usize>([u8; N]);
+
+impl<const N: usize> Aligned<N> {
+    pub const fn new(bytes: [u8; N]) -> Self {
+        Self(bytes)
+    }
+
+    pub const fn filled(byte: u8) -> Self {
+        Self([byte; N])
+    }
+
+    pub const fn as_mut_slice(&mut self) -> &mut [u8] {
+        &mut self.0
+    }
+
+    pub const fn as_slice(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl<const N: usize> Deref for Aligned<N> {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl<const N: usize> DerefMut for Aligned<N> {
+    fn deref_mut(&mut self) -> &mut [u8] {
+        &mut self.0
+    }
+}
+
+impl<const N: usize> AsRef<[u8]> for Aligned<N> {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl<const N: usize> AsMut<[u8]> for Aligned<N> {
+    fn as_mut(&mut self) -> &mut [u8] {
+        &mut self.0
+    }
+}
+
 #[track_caller]
 pub fn u8_at(bytes: &[u8], at: usize) -> u8 {
     u8::from_le_bytes(field(bytes, at))
@@ -148,6 +199,54 @@ pub fn sole_signature<const N: usize>(bytes: &[u8], signature: &[u8; N]) -> usiz
     sole
 }
 
+#[expect(
+    clippy::missing_panics_doc,
+    reason = "this unpublished assertion helper is called only by workspace tests"
+)]
+#[track_caller]
+pub fn assert_truncated_prefixes<T, E>(
+    valid: &[u8],
+    parse: impl FnMut(&[u8]) -> Result<T, E>,
+    assert_error: impl FnMut(usize, E),
+) where
+    T: Debug,
+{
+    assert!(!valid.is_empty(), "valid input must not be empty");
+    assert_truncated_prefixes_in(valid, 0..valid.len(), parse, assert_error);
+}
+
+#[expect(
+    clippy::missing_panics_doc,
+    reason = "this unpublished assertion helper is called only by workspace tests"
+)]
+#[track_caller]
+pub fn assert_truncated_prefixes_in<T, E>(
+    valid: &[u8],
+    lengths: impl IntoIterator<Item = usize>,
+    mut parse: impl FnMut(&[u8]) -> Result<T, E>,
+    mut assert_error: impl FnMut(usize, E),
+) where
+    T: Debug,
+{
+    let mut checked = 0usize;
+    for len in lengths {
+        assert!(
+            len < valid.len(),
+            "prefix length {len} must be less than valid length {}",
+            valid.len()
+        );
+        match parse(&valid[..len]) {
+            Ok(value) => panic!(
+                "expected truncation failure at prefix length {len} of {}, got Ok({value:?})",
+                valid.len()
+            ),
+            Err(error) => assert_error(len, error),
+        }
+        checked += 1;
+    }
+    assert!(checked > 0, "prefix length iterator must not be empty");
+}
+
 #[track_caller]
 fn field<const N: usize>(bytes: &[u8], at: usize) -> [u8; N] {
     // `slice_at` returns `N` bytes or panics before this.
@@ -240,5 +339,94 @@ mod tests {
     #[should_panic(expected = "expected one EAHD in the file, found 2")]
     fn refuses_a_signature_that_is_not_sole() {
         bytes::sole_signature(b"EAHDEAHD", b"EAHD");
+    }
+
+    #[test]
+    fn aligned_buffer_is_eight_byte_aligned_and_sliceable() {
+        let mut buffer = bytes::Aligned::<16>::filled(0xA5);
+        assert_eq!(buffer.as_ptr().addr() % 8, 0);
+        assert_eq!(buffer[1..].as_ptr().addr() % 8, 1);
+        assert_eq!(buffer.as_slice(), &[0xA5; 16]);
+
+        buffer[1..5].copy_from_slice(&[1, 2, 3, 4]);
+        assert_eq!(buffer[0], 0xA5);
+        assert_eq!(&buffer[1..5], &[1, 2, 3, 4]);
+        assert_eq!(&buffer[5..], &[0xA5; 11]);
+
+        let constructed = bytes::Aligned::new([7u8; 8]);
+        assert_eq!(constructed.as_ptr().addr() % 8, 0);
+        assert_eq!(constructed.as_ref(), &[7u8; 8]);
+    }
+
+    #[test]
+    fn assert_truncated_prefixes_checks_every_prefix_length() {
+        let valid = [1u8, 2, 3, 4];
+        let mut observed = Vec::new();
+        bytes::assert_truncated_prefixes(
+            &valid,
+            |prefix| {
+                if prefix.len() == valid.len() {
+                    Ok(prefix.len())
+                } else {
+                    Err(prefix.len())
+                }
+            },
+            |len, err| {
+                assert_eq!(err, len);
+                observed.push(len);
+            },
+        );
+        assert_eq!(observed, vec![0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn assert_truncated_prefixes_in_checks_selected_lengths() {
+        let valid = [1u8, 2, 3, 4, 5];
+        let mut observed = Vec::new();
+        bytes::assert_truncated_prefixes_in(
+            &valid,
+            2..5,
+            |prefix| Err::<(), usize>(prefix.len()),
+            |len, err| {
+                assert_eq!(err, len);
+                observed.push(len);
+            },
+        );
+        assert_eq!(observed, vec![2, 3, 4]);
+    }
+
+    #[test]
+    #[should_panic(expected = "expected truncation failure at prefix length 2 of 4, got Ok(2)")]
+    fn assert_truncated_prefixes_panics_when_parser_accepts_a_prefix() {
+        let valid = [1u8, 2, 3, 4];
+        bytes::assert_truncated_prefixes(
+            &valid,
+            |prefix| {
+                if prefix.len() == 2 {
+                    Ok(2usize)
+                } else {
+                    Err(prefix.len())
+                }
+            },
+            |_, _| {},
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "valid input must not be empty")]
+    fn assert_truncated_prefixes_rejects_empty_input() {
+        bytes::assert_truncated_prefixes(&[], |_| Err::<(), ()>(()), |_, ()| {});
+    }
+
+    #[test]
+    #[should_panic(expected = "prefix length 4 must be less than valid length 4")]
+    fn assert_truncated_prefixes_in_rejects_full_length() {
+        bytes::assert_truncated_prefixes_in(&[1, 2, 3, 4], [4], |_| Err::<(), ()>(()), |_, ()| {});
+    }
+
+    #[test]
+    #[should_panic(expected = "prefix length iterator must not be empty")]
+    fn assert_truncated_prefixes_in_rejects_empty_lengths() {
+        bytes::assert_truncated_prefixes_in(&[1, 2, 3, 4], [], |_| Err::<(), ()>(()), |_, ()| {});
     }
 }

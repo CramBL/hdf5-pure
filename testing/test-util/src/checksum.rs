@@ -1,3 +1,9 @@
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CorruptedChecksum {
+    pub stored: u32,
+    pub computed: u32,
+}
+
 /// The checksum HDF5 stamps on the end of a checksummed metadata structure:
 /// Bob Jenkins' lookup3 `hashlittle` seeded with zero, as `H5_checksum_lookup3`
 /// in `H5checksum.c`, release 2.0.0, computes it.
@@ -42,12 +48,51 @@ pub fn append(bytes: &mut Vec<u8>) {
     bytes.extend_from_slice(&checksum.to_le_bytes());
 }
 
+#[track_caller]
+pub fn with_mutated_frame(valid: &[u8], mutate: impl FnOnce(&mut [u8])) -> Vec<u8> {
+    let mut mutated = valid.to_vec();
+    mutate(&mut mutated);
+    restamp_frame(&mut mutated);
+    mutated
+}
+
+#[track_caller]
+pub fn restamp_frame(frame: &mut [u8]) {
+    let len = frame.len();
+    restamp(frame, 0, len);
+}
+
 /// Recomputes the four-byte checksum that ends the structure occupying
 /// `file[at..at + len]`, for a caller that has edited the bytes it covers.
 #[track_caller]
 pub fn restamp(file: &mut [u8], at: usize, len: usize) {
+    assert_checksummed_len(len);
     let checksum = lookup3(crate::bytes::slice_at(file, at, len - CHECKSUM));
     crate::bytes::set_slice_at(file, at + len - CHECKSUM, &checksum.to_le_bytes());
+}
+
+#[track_caller]
+pub fn corrupt_frame(frame: &mut [u8]) -> CorruptedChecksum {
+    let len = frame.len();
+    corrupt(frame, 0, len)
+}
+
+#[track_caller]
+pub fn corrupt(file: &mut [u8], at: usize, len: usize) -> CorruptedChecksum {
+    assert_checksummed_len(len);
+    let checksum_at = at + len - CHECKSUM;
+    let computed = lookup3(crate::bytes::slice_at(file, at, len - CHECKSUM));
+    let stored = computed ^ 1;
+    crate::bytes::set_slice_at(file, checksum_at, &stored.to_le_bytes());
+    CorruptedChecksum { stored, computed }
+}
+
+#[track_caller]
+fn assert_checksummed_len(len: usize) {
+    assert!(
+        len >= CHECKSUM,
+        "a checksummed structure is at least {CHECKSUM} bytes long, not {len}"
+    );
 }
 
 /// The `index`th little-endian word of `block`, zero-extended where `block` is
@@ -144,5 +189,36 @@ mod tests {
             checksum::lookup3(&structure[..4]).to_le_bytes(),
             structure[4..]
         );
+    }
+
+    #[test]
+    fn mutates_and_restamps_a_cloned_frame() {
+        let mut valid = b"OHDR".to_vec();
+        checksum::append(&mut valid);
+
+        let mutated = checksum::with_mutated_frame(&valid, |frame| frame[1] = b'X');
+        assert_eq!(&valid[..4], b"OHDR");
+        assert_eq!(&mutated[..4], b"OXDR");
+        assert_eq!(checksum::lookup3(&mutated[..4]).to_le_bytes(), mutated[4..]);
+    }
+
+    #[test]
+    fn corrupts_a_trailing_checksum_and_reports_stored_and_computed() {
+        let mut frame = b"FRHP".to_vec();
+        checksum::append(&mut frame);
+        let original = checksum::lookup3(b"FRHP");
+
+        let corrupted = checksum::corrupt_frame(&mut frame);
+        assert_eq!(corrupted.computed, original);
+        assert_eq!(corrupted.stored, original ^ 1);
+        assert_ne!(corrupted.stored, corrupted.computed);
+        assert_eq!(frame[4..], corrupted.stored.to_le_bytes());
+    }
+
+    #[test]
+    #[should_panic(expected = "a checksummed structure is at least 4 bytes long, not 3")]
+    fn corrupt_rejects_a_frame_shorter_than_the_checksum() {
+        let mut short = [0u8; 3];
+        checksum::corrupt_frame(&mut short);
     }
 }
