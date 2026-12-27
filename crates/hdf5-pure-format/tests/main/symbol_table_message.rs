@@ -7,7 +7,7 @@ use hdf5_pure_format::__private::{
     SymbolTableMessage,
 };
 use rstest::rstest;
-use test_util::bytes;
+use test_util::bytes::{self, Aligned};
 use test_util::object_header::{Message, MessageType as FixtureMessageType, v1, v2};
 
 #[rstest]
@@ -32,25 +32,25 @@ fn symbol_table_messages_preserve_fields_and_unaligned_buffer_suffixes(
     let mut expected = Vec::new();
     bytes::push_uint(&mut expected, btree, usize::from(width.get()));
     bytes::push_uint(&mut expected, heap, usize::from(width.get()));
-    let mut input = Aligned([0xcd; 32]);
-    input.0[1..1 + expected.len()].copy_from_slice(&expected);
-    assert_eq!(input.0[1..].as_ptr().addr() % 8, 1);
+    let mut input = Aligned::<32>::filled(0xcd);
+    input[1..1 + expected.len()].copy_from_slice(&expected);
+    assert_eq!(input[1..].as_ptr().addr() % 8, 1);
     assert_eq!(
-        SymbolTableMessage::decode_prefix(&input.0[1..], width)
+        SymbolTableMessage::decode_prefix(&input[1..], width)
             .unwrap()
             .into_value(),
         message,
     );
-    let mut output = Aligned([0xab; 32]);
-    assert_eq!(output.0[1..].as_ptr().addr() % 8, 1);
+    let mut output = Aligned::<32>::filled(0xab);
+    assert_eq!(output[1..].as_ptr().addr() % 8, 1);
     assert_eq!(
-        message.write_into(&mut output.0[1..], width).unwrap(),
+        message.write_into(&mut output[1..], width).unwrap(),
         expected.len(),
     );
-    assert_eq!(&output.0[1..1 + expected.len()], expected);
-    assert_eq!(output.0[0], 0xab);
+    assert_eq!(&output[1..1 + expected.len()], expected);
+    assert_eq!(output[0], 0xab);
     assert_eq!(
-        &output.0[1 + expected.len()..],
+        &output[1 + expected.len()..],
         &vec![0xab; 31 - expected.len()],
     );
 }
@@ -248,6 +248,3 @@ fn encoded_message(message: &SymbolTableMessage, width: OffsetWidth) -> Vec<u8> 
     output.truncate(written);
     output
 }
-
-#[repr(align(8))]
-struct Aligned([u8; 32]);

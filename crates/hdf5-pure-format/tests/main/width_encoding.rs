@@ -11,7 +11,7 @@ use hdf5_pure_format::__private::{
     FormatWidths, FractalHeapHeader, LayoutVersion, LinkMessage, LinkTarget, MessageRecordLayout,
 };
 use rstest::rstest;
-use test_util::bytes::push_uint;
+use test_util::bytes::{Aligned, push_uint};
 use test_util::checksum;
 use test_util::data_layout;
 use test_util::dataspace;
@@ -313,9 +313,6 @@ fn bounded_dataspace_encoding_checks_capacity_before_writing(
 ) {
     const MAX_BODY_WITH_GUARDS: usize = dataspace::V2_HEADER_LEN + 4 * 8 + 3;
 
-    #[repr(C, align(8))]
-    struct Aligned([u8; MAX_BODY_WITH_GUARDS]);
-
     let dimensions = [0x1234, 0];
     let maxima = [0x2345, 3];
     let dataspace = Dataspace::simple(
@@ -333,8 +330,8 @@ fn bounded_dataspace_encoding_checks_capacity_before_writing(
     assert_eq!(encoded.encoded_size(), expected.len());
 
     let guard = 0xa5;
-    let mut storage = Aligned([guard; MAX_BODY_WITH_GUARDS]);
-    let output = &mut storage.0[..expected.len() + 3];
+    let mut storage = Aligned::<MAX_BODY_WITH_GUARDS>::filled(guard);
+    let output = &mut storage[..expected.len() + 3];
     for available in [0, expected.len() - 1] {
         assert_eq!(
             encoded
