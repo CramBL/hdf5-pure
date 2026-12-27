@@ -38,7 +38,7 @@ ignored-paths = ["src/_guide/*.rs"]
 # The published crates and shared test helpers. Interoperability tests link libhdf5 through
 # optional dependencies in the crosscheck and helper packages. `fuzz` keeps its own lockfile.
 [workspace]
-members = ["crates/*"]
+members = ["crates/*", "testing/*", "benches/benchmark-util"]
 exclude = ["fuzz"]
 resolver = "3"
 
@@ -65,11 +65,11 @@ hdf5-pure-io = { path = "crates/hdf5-pure-io", version = "=0.49.0-rc.2", default
 hdf5-pure-mat = { path = "crates/hdf5-pure-mat", version = "=0.49.0-rc.2", default-features = false }
 hdf5-pure-metadata = { path = "crates/hdf5-pure-metadata", version = "=0.49.0-rc.2", default-features = false }
 hdf5-pure-space = { path = "crates/hdf5-pure-space", version = "=0.49.0-rc.2", default-features = false }
-test-util = { path = "crates/test-util" }
-test-util-hdf5 = { path = "crates/test-util-hdf5" }
-test-util-io = { path = "crates/test-util-io" }
-test-util-macros = { path = "crates/test-util-macros" }
-benchmark-util = { path = "crates/benchmark-util" }
+test-util = { path = "testing/test-util" }
+test-util-hdf5 = { path = "testing/test-util-hdf5" }
+test-util-io = { path = "testing/test-util-io" }
+test-util-macros = { path = "testing/test-util-macros" }
+benchmark-util = { path = "benches/benchmark-util" }
 byteorder = { version = "1", default-features = false }
 criterion = { version = "0.8", default-features = false }
 libhdf5 = { package = "hdf5-metno", git = "https://github.com/CramBL/hdf5-rust", rev = "333564911b3a08fe03675a6a9ef4c3d668ca1ce9", features = [
