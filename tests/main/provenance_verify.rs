@@ -20,6 +20,7 @@ use test_util::datatype as raw_datatype;
 use test_util::image::Image;
 use test_util::object_header::{Message, MessageType, v2};
 use test_util::variable_length_descriptor::Address as VlAddress;
+use test_util_hdf5::file_builder;
 use test_util_hdf5::storage;
 
 // The attribute name is an internal constant; mirror it here so the test
@@ -196,16 +197,16 @@ fn empty_variable_length_values_verify(
     #[values(false, true)] page: bool,
     #[values(false, true)] chunked: bool,
 ) {
-    let mut builder = FileBuilder::new();
-    if page {
-        builder.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
-    }
-    let dataset = builder.create_dataset("data").with_vlen_strings(values);
-    if chunked {
-        dataset.with_chunks(&[2]);
-    }
-    dataset.with_provenance("test-suite", "2026-10-26T00:00:00Z", None);
-    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        if page {
+            builder.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
+        }
+        let dataset = builder.create_dataset("data").with_vlen_strings(values);
+        if chunked {
+            dataset.with_chunks(&[2]);
+        }
+        dataset.with_provenance("test-suite", "2026-10-26T00:00:00Z", None);
+    });
     let dataset = file.dataset("data").unwrap();
     assert_eq!(
         dataset
@@ -218,15 +219,15 @@ fn empty_variable_length_values_verify(
 
 #[rstest]
 fn provenance_hashes_the_undefined_address_of_a_missing_path(#[values(false, true)] page: bool) {
-    let mut builder = FileBuilder::new();
-    if page {
-        builder.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
-    }
-    builder
-        .create_dataset("data")
-        .with_path_references(&["missing"])
-        .with_provenance("test-suite", "2026-10-26T00:00:00Z", None);
-    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        if page {
+            builder.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
+        }
+        builder
+            .create_dataset("data")
+            .with_path_references(&["missing"])
+            .with_provenance("test-suite", "2026-10-26T00:00:00Z", None);
+    });
     let dataset = file.dataset("data").unwrap();
     assert_eq!(dataset.read_raw().unwrap(), u64::MAX.to_le_bytes());
     assert_eq!(dataset.verify_provenance().unwrap(), VerifyResult::Ok);
@@ -239,27 +240,23 @@ fn provenance_hashes_the_undefined_address_of_a_missing_path(#[values(false, tru
 
 #[test]
 fn verify_ok_on_roundtrip() {
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("sensor")
-        .with_data::<f64>(&(0..24).map(f64::from).collect::<Vec<_>>())
-        .with_provenance("test-suite", "2026-02-19T12:00:00Z", None);
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("sensor")
+            .with_data::<f64>(&(0..24).map(f64::from).collect::<Vec<_>>())
+            .with_provenance("test-suite", "2026-02-19T12:00:00Z", None);
+    });
     let ds = file.dataset("sensor").unwrap();
     assert_eq!(ds.verify_provenance().unwrap(), VerifyResult::Ok);
 }
 
 #[test]
 fn verify_no_hash_without_provenance() {
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("plain")
-        .with_data::<f64>(&[1.0, 2.0]);
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("plain")
+            .with_data::<f64>(&[1.0, 2.0]);
+    });
     let ds = file.dataset("plain").unwrap();
     assert_eq!(ds.verify_provenance().unwrap(), VerifyResult::NoHash);
 }
@@ -296,14 +293,12 @@ fn verify_mismatch_on_wrong_stored_hash() {
     // `with_provenance`, which would compute the correct one) so the recomputed
     // digest is guaranteed to differ.
     let bogus = "0".repeat(64);
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("data")
-        .with_data::<f64>(&[1.0, 2.0, 3.0])
-        .set_attr(ATTR_SHA256, AttrValue::String(bogus.clone()));
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("data")
+            .with_data::<f64>(&[1.0, 2.0, 3.0])
+            .set_attr(ATTR_SHA256, AttrValue::String(bogus.clone()));
+    });
     let ds = file.dataset("data").unwrap();
     let result = ds.verify_provenance().unwrap();
     let VerifyResult::Mismatch { stored, computed } = result else {

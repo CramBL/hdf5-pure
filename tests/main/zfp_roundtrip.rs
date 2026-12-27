@@ -8,6 +8,7 @@ use hdf5_pure::Datatype;
 use hdf5_pure::ZfpRate;
 use hdf5_pure::{Error, File, FileBuilder, FormatError};
 use rstest::rstest;
+use test_util_hdf5::file_builder;
 
 #[rstest]
 #[case::floating_point(false)]
@@ -70,15 +71,13 @@ fn read_reference_zfp_then_deflate_partial_block() {
 #[test]
 fn zfp_f32_roundtrip_rate16() {
     let vals: Vec<f32> = (0..32).map(|i| i as f32 * 0.25).collect();
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("v")
-        .with_data::<f32>(&vals)
-        .with_chunks(&[32])
-        .with_zfp(ZfpRate::try_from(16.0).unwrap());
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("v")
+            .with_data::<f32>(&vals)
+            .with_chunks(&[32])
+            .with_zfp(ZfpRate::try_from(16.0).unwrap());
+    });
     let ds = file.dataset("v").unwrap();
     let back = ds.read::<f32>().unwrap();
     assert_eq!(back.len(), vals.len());
@@ -93,15 +92,13 @@ fn zfp_f32_roundtrip_rate16() {
 #[test]
 fn zfp_f64_roundtrip_rate32() {
     let vals: Vec<f64> = (0..32).map(|i| f64::from(i) * 0.25).collect();
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("v")
-        .with_data::<f64>(&vals)
-        .with_chunks(&[32])
-        .with_zfp(ZfpRate::try_from(32.0).unwrap());
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("v")
+            .with_data::<f64>(&vals)
+            .with_chunks(&[32])
+            .with_zfp(ZfpRate::try_from(32.0).unwrap());
+    });
     let ds = file.dataset("v").unwrap();
     let back = ds.read::<f64>().unwrap();
     assert_eq!(back.len(), vals.len());
@@ -116,15 +113,13 @@ fn zfp_f64_roundtrip_rate32() {
 #[test]
 fn zfp_i32_roundtrip_rate32() {
     let vals: Vec<i32> = (0..16).collect();
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("v")
-        .with_data::<i32>(&vals)
-        .with_chunks(&[16])
-        .with_zfp(ZfpRate::try_from(32.0).unwrap());
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("v")
+            .with_data::<i32>(&vals)
+            .with_chunks(&[16])
+            .with_zfp(ZfpRate::try_from(32.0).unwrap());
+    });
     let ds = file.dataset("v").unwrap();
     let back = ds.read::<i32>().unwrap();
     assert_eq!(back.len(), vals.len());
@@ -141,15 +136,13 @@ fn zfp_i32_roundtrip_rate32() {
 #[test]
 fn zfp_i64_roundtrip_rate64() {
     let vals: Vec<i64> = (0..16).collect();
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("v")
-        .with_data::<i64>(&vals)
-        .with_chunks(&[16])
-        .with_zfp(ZfpRate::try_from(64.0).unwrap());
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("v")
+            .with_data::<i64>(&vals)
+            .with_chunks(&[16])
+            .with_zfp(ZfpRate::try_from(64.0).unwrap());
+    });
     let ds = file.dataset("v").unwrap();
     let back = ds.read::<i64>().unwrap();
     assert_eq!(back.len(), vals.len());
@@ -168,15 +161,13 @@ fn zfp_f32_partial_chunk_1d() {
     // 1 partial block of 1 valid element + 3 pad. Before the pad-handling
     // fix this path produced off-by-one output lengths and broken decodes.
     let vals: Vec<f32> = (0..13).map(|i| i as f32 * 0.25).collect();
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("v")
-        .with_data::<f32>(&vals)
-        .with_chunks(&[13])
-        .with_zfp(ZfpRate::try_from(16.0).unwrap());
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("v")
+            .with_data::<f32>(&vals)
+            .with_chunks(&[13])
+            .with_zfp(ZfpRate::try_from(16.0).unwrap());
+    });
     let ds = file.dataset("v").unwrap();
     let back = ds.read::<f32>().unwrap();
     assert_eq!(back.len(), vals.len());
@@ -194,16 +185,14 @@ fn zfp_f64_partial_chunk_2d() {
     let dims = [5usize, 7];
     let n = dims.iter().product::<usize>();
     let vals: Vec<f64> = (0..n).map(|i| i as f64 * 0.5).collect();
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("v")
-        .with_data::<f64>(&vals)
-        .with_shape(&[dims[0] as u64, dims[1] as u64])
-        .with_chunks(&[dims[0] as u64, dims[1] as u64])
-        .with_zfp(ZfpRate::try_from(32.0).unwrap());
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("v")
+            .with_data::<f64>(&vals)
+            .with_shape(&[dims[0] as u64, dims[1] as u64])
+            .with_chunks(&[dims[0] as u64, dims[1] as u64])
+            .with_zfp(ZfpRate::try_from(32.0).unwrap());
+    });
     let ds = file.dataset("v").unwrap();
     let back = ds.read::<f64>().unwrap();
     assert_eq!(back.len(), vals.len());
@@ -219,16 +208,14 @@ fn zfp_f64_partial_chunk_2d() {
 fn zfp_f32_roundtrip_2d() {
     // Smooth 8×12 ramp (values ~0 to ~95/4).
     let vals: Vec<f32> = (0..96).map(|i| i as f32 * 0.25).collect();
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("v")
-        .with_data::<f32>(&vals)
-        .with_shape(&[8, 12])
-        .with_chunks(&[8, 12])
-        .with_zfp(ZfpRate::try_from(16.0).unwrap());
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("v")
+            .with_data::<f32>(&vals)
+            .with_shape(&[8, 12])
+            .with_chunks(&[8, 12])
+            .with_zfp(ZfpRate::try_from(16.0).unwrap());
+    });
     let ds = file.dataset("v").unwrap();
     let back = ds.read::<f32>().unwrap();
     assert_eq!(back.len(), vals.len());
@@ -244,16 +231,14 @@ fn zfp_f64_roundtrip_3d() {
     let dims = [4usize, 4, 4];
     let n = dims.iter().product();
     let vals: Vec<f64> = (0..n).map(|i| i as f64 * 0.5).collect();
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("v")
-        .with_data::<f64>(&vals)
-        .with_shape(&[dims[0] as u64, dims[1] as u64, dims[2] as u64])
-        .with_chunks(&[dims[0] as u64, dims[1] as u64, dims[2] as u64])
-        .with_zfp(ZfpRate::try_from(32.0).unwrap());
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("v")
+            .with_data::<f64>(&vals)
+            .with_shape(&[dims[0] as u64, dims[1] as u64, dims[2] as u64])
+            .with_chunks(&[dims[0] as u64, dims[1] as u64, dims[2] as u64])
+            .with_zfp(ZfpRate::try_from(32.0).unwrap());
+    });
     let ds = file.dataset("v").unwrap();
     let back = ds.read::<f64>().unwrap();
     assert_eq!(back.len(), vals.len());
@@ -270,16 +255,14 @@ fn zfp_f32_roundtrip_4d() {
     let dims = [4usize, 4, 4, 4];
     let n = dims.iter().product();
     let vals: Vec<f32> = (0..n).map(|i| i as f32 * 0.125).collect();
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("v")
-        .with_data::<f32>(&vals)
-        .with_shape(&dims.map(|d| d as u64))
-        .with_chunks(&dims.map(|d| d as u64))
-        .with_zfp(ZfpRate::try_from(16.0).unwrap());
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("v")
+            .with_data::<f32>(&vals)
+            .with_shape(&dims.map(|d| d as u64))
+            .with_chunks(&dims.map(|d| d as u64))
+            .with_zfp(ZfpRate::try_from(16.0).unwrap());
+    });
     let ds = file.dataset("v").unwrap();
     let back = ds.read::<f32>().unwrap();
     assert_eq!(back.len(), vals.len());

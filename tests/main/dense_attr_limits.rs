@@ -15,6 +15,7 @@ use hdf5_pure::{AttrValue, Error, File, FileBuilder, FormatError};
 use test_util::btree::v2 as btree_v2;
 use test_util::fractal_heap;
 use test_util_hdf5::dense_attr;
+use test_util_hdf5::file_builder;
 
 /// The text of a string attribute, whichever string variant the reader chose for
 /// it. Which one it picks is a datatype question and not what these tests are
@@ -316,14 +317,13 @@ fn an_attribute_name_too_long_for_its_length_field_is_refused() {
 
     // A name one byte inside the field is written, and comes back intact.
     let name = "n".repeat(u16::MAX as usize - 1);
-    let mut builder = FileBuilder::new();
-    builder.set_attr(&name, AttrValue::I64(1));
-    for i in 0..8 {
-        builder.set_attr(&format!("a{i}"), AttrValue::I64(i));
-    }
-    builder.create_dataset("x").with_data::<f64>(&[1.0]);
-
-    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder.set_attr(&name, AttrValue::I64(1));
+        for i in 0..8 {
+            builder.set_attr(&format!("a{i}"), AttrValue::I64(i));
+        }
+        builder.create_dataset("x").with_data::<f64>(&[1.0]);
+    });
     let attrs = file.root().attrs().unwrap();
     assert_eq!(attrs.len(), 9);
     assert!(attrs.contains_key(&name));

@@ -17,6 +17,7 @@ use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::{AttrValue, File, FileBuilder};
 use test_util::fractal_heap;
 use test_util_hdf5::attr;
+use test_util_hdf5::file_builder;
 
 /// A builder whose root carries one variable-length string attribute alongside
 /// `others` small ones — enough of them to select dense storage by count, not by
@@ -74,21 +75,20 @@ fn a_paged_file_stores_variable_length_attributes_densely_too() {
 #[test]
 fn group_and_dataset_variable_length_attributes_survive_too() {
     let expected = ["p", "qq", "rrr"];
-    let mut builder = FileBuilder::new();
-    let dataset = builder.create_dataset("x").with_data::<f64>(&[1.0]);
-    dataset.set_attr("labels", vlen(&expected));
-    for i in 0..12 {
-        dataset.set_attr(&format!("a{i}"), AttrValue::I64(i));
-    }
-    let mut group = builder.create_group("g");
-    group.set_attr("labels", vlen(&expected));
-    for i in 0..12 {
-        group.set_attr(&format!("a{i}"), AttrValue::I64(i));
-    }
-    group.create_dataset("y").with_data::<f64>(&[2.0]);
-    builder.add_group(group.finish());
-
-    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        let dataset = builder.create_dataset("x").with_data::<f64>(&[1.0]);
+        dataset.set_attr("labels", vlen(&expected));
+        for i in 0..12 {
+            dataset.set_attr(&format!("a{i}"), AttrValue::I64(i));
+        }
+        let mut group = builder.create_group("g");
+        group.set_attr("labels", vlen(&expected));
+        for i in 0..12 {
+            group.set_attr(&format!("a{i}"), AttrValue::I64(i));
+        }
+        group.create_dataset("y").with_data::<f64>(&[2.0]);
+        builder.add_group(group.finish());
+    });
     for attrs in [
         file.dataset("x").unwrap().attrs().unwrap(),
         file.group("g").unwrap().attrs().unwrap(),
@@ -128,22 +128,21 @@ fn a_huge_variable_length_attribute_keeps_its_values() {
 /// rather than coincidentally right.
 #[test]
 fn several_variable_length_attributes_keep_their_own_values() {
-    let mut builder = FileBuilder::new();
     let sets: Vec<Vec<String>> = (0..4)
         .map(|i| (0..3).map(|j| format!("v{i}_{j}")).collect())
         .collect();
-    for (i, set) in sets.iter().enumerate() {
-        builder.set_attr(
-            &format!("l{i}"),
-            AttrValue::VarLenAsciiCharArray(set.clone()),
-        );
-    }
-    for i in 0..12 {
-        builder.set_attr(&format!("a{i}"), AttrValue::I64(i));
-    }
-    builder.create_dataset("x").with_data::<f64>(&[1.0]);
-
-    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        for (i, set) in sets.iter().enumerate() {
+            builder.set_attr(
+                &format!("l{i}"),
+                AttrValue::VarLenAsciiCharArray(set.clone()),
+            );
+        }
+        for i in 0..12 {
+            builder.set_attr(&format!("a{i}"), AttrValue::I64(i));
+        }
+        builder.create_dataset("x").with_data::<f64>(&[1.0]);
+    });
     let attrs = file.root().attrs().unwrap();
     assert_eq!(attrs.len(), 16);
     for (i, set) in sets.iter().enumerate() {
