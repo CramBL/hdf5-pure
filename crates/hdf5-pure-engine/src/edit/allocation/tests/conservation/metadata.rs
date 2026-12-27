@@ -136,7 +136,7 @@ pub(super) fn reject(path: &Path, damage: Damage, writer: WritePath) {
     };
     fs::write(path, &bytes).unwrap();
     disk_log::start();
-    let file = File::open_rw(path).unwrap();
+    let file = crate::reader::test_util::open_rw(path).unwrap();
     let values = vec![7i32; CHUNK];
     let result = {
         let mut dataset = file.dataset("d").unwrap();

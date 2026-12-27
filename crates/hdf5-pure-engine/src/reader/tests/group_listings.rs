@@ -26,7 +26,7 @@ fn a_group_listing_returns_the_members_committed_before_its_only_session_acquisi
         })
         .unwrap();
     builder.write(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let group = file.group("group").unwrap();
 
     let editor = file.clone();
@@ -51,7 +51,7 @@ fn a_dataset_iterator_yields_handles_that_follow_commits_made_in_the_loop() {
         builder.create_dataset(name).with_data(&[value]);
     }
     builder.write(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let root = file.root();
 
     let mut members = Vec::new();
@@ -88,7 +88,7 @@ fn a_group_iterator_yields_handles_that_follow_commits_made_in_the_loop() {
             .unwrap();
     }
     builder.write(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let root = file.root();
 
     let mut members = Vec::new();
@@ -136,7 +136,7 @@ fn group_listings_apply_staged_replacements_of_another_class(
     builder.create_group_with("group", |_| Ok(())).unwrap();
     builder.commit_datatype("type", Datatype::i32());
     builder.write(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let root = file.root();
     for name in ["dataset", "group", "type"] {
         root.delete(name).unwrap();
@@ -291,7 +291,7 @@ fn open_with_staged_group(path: &Path) -> File {
     let mut builder = FileBuilder::new();
     builder.create_dataset("stored").with_data(&[1i32]);
     builder.write(path).unwrap();
-    let file = File::open_rw(path).unwrap();
+    let file = crate::reader::test_util::open_rw(path).unwrap();
     file.root()
         .create_group_with("staged", |group| {
             group.create_group("group");

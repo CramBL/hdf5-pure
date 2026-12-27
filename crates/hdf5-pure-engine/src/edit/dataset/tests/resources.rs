@@ -55,7 +55,7 @@ fn fragmented_creation_bounds_complete_operation_storage_and_io(
             .with_data::<u8>(&[31; 4_096]);
     }
     builder.write(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     for index in 0..16 {
         file.root().delete(&format!("scratch{index}")).unwrap();
     }
@@ -334,7 +334,7 @@ fn fragmented_creation_cycles_bound_growth_and_publish_once_per_commit(
     file.close().unwrap();
     let mut expected = (0..64).collect::<Vec<i32>>();
     for cycle in 0..3 {
-        let file = File::open_rw(&path).unwrap();
+        let file = crate::reader::test_util::open_rw(&path).unwrap();
         let initial_size = file.file_size();
         let values = (0..1_024)
             .map(|value| value + cycle * 2_048)

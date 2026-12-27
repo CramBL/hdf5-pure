@@ -56,7 +56,7 @@ fn unreadable_padding_rejection_preserves_issued_bytes(#[case] filtered: bool) {
     fill[0] = u8::MAX;
     v2::replace_message(&mut image, header, FixtureMessage::FILL_VALUE, &fill);
     std::fs::write(&path, &image).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let error = file
         .dataset("schema")
         .unwrap()
@@ -105,7 +105,7 @@ fn empty_append_operations_preserve_issued_bytes(
     builder.write(&path).unwrap();
     let original = std::fs::read(&path).unwrap();
     assert_index_allocation(&original, !unallocated);
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let free = File::from_bytes(original.clone())
         .unwrap()
         .persisted_free_sections()
@@ -226,7 +226,7 @@ fn incompatible_append_rejections_preserve_issued_bytes(
     builder.write(&path).unwrap();
     let original = std::fs::read(&path).unwrap();
     assert_index_allocation(&original, !unallocated);
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let mut target = file.dataset("d").unwrap();
     let error = operation(&mut target).unwrap_err();
     let Error::AppendInPlaceUnsupported(reason) = error else {
@@ -260,7 +260,7 @@ fn empty_lossy_appenders_preserve_issued_bytes(
     builder.write(&path).unwrap();
     let original = std::fs::read(&path).unwrap();
     assert_index_allocation(&original, !unallocated);
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let mut target = file.dataset("d").unwrap();
     if owned {
         let mut appender = target.into_buffered_appender().unwrap();

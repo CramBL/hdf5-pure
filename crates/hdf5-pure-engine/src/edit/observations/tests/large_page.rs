@@ -154,7 +154,7 @@ fn large_page_commit_bounds_padding_allocations() {
     );
     builder.write(&path).unwrap();
     let original_len = std::fs::metadata(&path).unwrap().len() as usize;
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let expected = [17, 23, 41, 59];
     file.root()
         .create_dataset("numbers", |builder| {

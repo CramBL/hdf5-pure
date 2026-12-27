@@ -226,7 +226,7 @@ fn reconstructed_link_policies_keep_counters_across_edits_and_empty_reconstructi
     let destination = directory.path().join("repacked.h5");
     let empty = directory.path().join("empty.h5");
     creation_order::write_link_fixture(&path, group_path, 13, indexing, thresholds);
-    let source = File::open_rw(&path).unwrap();
+    let source = crate::reader::test_util::open_rw(&path).unwrap();
     source
         .group(group_path)
         .unwrap()
@@ -260,7 +260,7 @@ fn reconstructed_link_policies_keep_counters_across_edits_and_empty_reconstructi
         thresholds.0 == 0,
         indexing,
     );
-    let file = File::open_rw(&destination).unwrap();
+    let file = crate::reader::test_util::open_rw(&destination).unwrap();
     let group = file.group(group_path).unwrap();
     group.create_group("added").unwrap();
     file.commit().unwrap();
@@ -268,7 +268,7 @@ fn reconstructed_link_policies_keep_counters_across_edits_and_empty_reconstructi
     drop(group);
     file.close().unwrap();
     assert_tracked_links(&destination, group_path, &expected, 14, true, indexing);
-    let file = File::open_rw(&destination).unwrap();
+    let file = crate::reader::test_util::open_rw(&destination).unwrap();
     let group = file.group(group_path).unwrap();
     for index in 1..6 {
         group.delete(&format!("link_{index:04}")).unwrap();
@@ -278,7 +278,7 @@ fn reconstructed_link_policies_keep_counters_across_edits_and_empty_reconstructi
     drop(group);
     file.close().unwrap();
     assert_tracked_links(&destination, group_path, &expected, 14, true, indexing);
-    let file = File::open_rw(&destination).unwrap();
+    let file = crate::reader::test_util::open_rw(&destination).unwrap();
     let group = file.group(group_path).unwrap();
     group.delete("link_0006").unwrap();
     file.commit().unwrap();
@@ -293,7 +293,7 @@ fn reconstructed_link_policies_keep_counters_across_edits_and_empty_reconstructi
         thresholds.1 == 0,
         indexing,
     );
-    let file = File::open_rw(&destination).unwrap();
+    let file = crate::reader::test_util::open_rw(&destination).unwrap();
     let group = file.group(group_path).unwrap();
     for (name, _) in &expected {
         group.delete(name).unwrap();

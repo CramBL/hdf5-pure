@@ -442,7 +442,7 @@ fn an_overwrite_of_a_dataset_written_skipping_partial_edge_filtering_stores_its_
     let replacement = [200, 201, 202, 203, 204, 205];
 
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = crate::reader::test_util::open_rw(&path).unwrap();
         file.dataset("d")
             .unwrap()
             .write_staged(|dataset| {
@@ -529,7 +529,7 @@ impl Writer {
                 let path = dir.path().join("staged.h5");
                 FileBuilder::new().write(&path).unwrap();
                 {
-                    let file = File::open_rw(&path).unwrap();
+                    let file = crate::reader::test_util::open_rw(&path).unwrap();
                     let dataset = file.root().create_dataset("d", configure).unwrap();
                     file.commit().unwrap();
                     drop(dataset);
@@ -550,7 +550,7 @@ enum Append {
 #[cfg(feature = "fs")]
 impl Append {
     fn append(self, path: &Path, values: &[i32]) {
-        let file = File::open_rw(path).unwrap();
+        let file = crate::reader::test_util::open_rw(path).unwrap();
         let mut dataset = file.dataset("d").unwrap();
         match self {
             Self::InPlace => dataset.append(values).unwrap(),

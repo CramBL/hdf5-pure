@@ -199,7 +199,7 @@ fn same_file_copy_reproduces_layouts_vlen_dense_attrs_and_nested_subtrees_with_s
             .unwrap()
             .1;
 
-        let edit_file = File::open_rw(&path).unwrap();
+        let edit_file = crate::reader::test_util::open_rw(&path).unwrap();
         edit_file
             .group("empty_group_copy")
             .unwrap()

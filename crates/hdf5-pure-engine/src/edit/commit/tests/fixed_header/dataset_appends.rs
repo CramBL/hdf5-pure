@@ -752,7 +752,7 @@ fn staged_append_with_userblock_keeps_header_fixed_and_reads_back() {
     builder.write(&path).unwrap();
 
     let header_addr = support::dataset_header_address(&path, "data");
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     file.dataset("data")
         .unwrap()
         .append_staged(|b| {
@@ -798,7 +798,7 @@ fn immediate_append_and_buffered_appender_on_split_chunk_zero_dataspace_update_c
     let header_addr = support::dataset_header_address(&path, "data");
 
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = crate::reader::test_util::open_rw(&path).unwrap();
         let mut ds = file.dataset("data").unwrap();
         ds.set_attr("split_pad", AttrValue::String("x".repeat(320)))
             .unwrap();
@@ -909,7 +909,7 @@ fn immediate_append_and_buffered_appender_on_split_chunk_zero_dataspace_update_c
     drop(engine);
 
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = crate::reader::test_util::open_rw(&path).unwrap();
         let mut ds = file.dataset("data").unwrap();
         let second: Vec<i32> = match case {
             AppendIndexCase::SingleChunkUnfiltered | AppendIndexCase::SingleChunkFiltered => {
@@ -976,7 +976,7 @@ fn immediate_append_and_buffered_appender_work_when_dataspace_lives_in_ochk_cont
 
     let mut expected = vec![1_i32, 2];
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = crate::reader::test_util::open_rw(&path).unwrap();
         let mut ds = file.dataset("data").unwrap();
         ds.append(&expected).unwrap();
         let more: Vec<i32> = if max_extent.size() == Some(4) {
@@ -1026,7 +1026,7 @@ fn interleaving_immediate_append_and_staged_edits_on_split_header_stays_consiste
     builder.write(&path).unwrap();
 
     let series_addr = support::dataset_header_address(&path, "series");
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let mut series = file.dataset("series").unwrap();
     let mut other = file.dataset("other").unwrap();
 
@@ -1376,7 +1376,7 @@ fn staged_append_keeps_mixed_commits_fixed_and_relocates_only_undersized_group()
         .unwrap()
         .superblock()
         .root_group_address();
-    let file = File::open_rw(&mixed_path).unwrap();
+    let file = crate::reader::test_util::open_rw(&mixed_path).unwrap();
     file.dataset("data")
         .unwrap()
         .append_staged(|b| {
@@ -1423,7 +1423,7 @@ fn staged_append_keeps_mixed_commits_fixed_and_relocates_only_undersized_group()
     img.extend_from_slice(&root_bytes);
     fs::write(&undersized_path, &img).unwrap();
 
-    let file = File::open_rw(&undersized_path).unwrap();
+    let file = crate::reader::test_util::open_rw(&undersized_path).unwrap();
     file.root()
         .create_dataset("d", |b| {
             b.with_data::<i32>(&[1, 2, 3])
@@ -1440,7 +1440,7 @@ fn staged_append_keeps_mixed_commits_fixed_and_relocates_only_undersized_group()
         .root_group_address();
     let old_group_addr = support::group_header_address(&undersized_path, "g");
     let old_dataset_addr = support::dataset_header_address(&undersized_path, "d");
-    let file = File::open_rw(&undersized_path).unwrap();
+    let file = crate::reader::test_util::open_rw(&undersized_path).unwrap();
     file.group("g")
         .unwrap()
         .set_attr("k", AttrValue::I32(1))

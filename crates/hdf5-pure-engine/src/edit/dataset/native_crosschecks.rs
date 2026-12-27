@@ -636,7 +636,7 @@ fn finite_staged_commits_preserve_native_values(
             (1..=u32::try_from(index.initial()).unwrap()).collect::<Vec<_>>()
         );
     }
-    let edited = File::open_rw(&path).unwrap();
+    let edited = crate::reader::test_util::open_rw(&path).unwrap();
     let mut target = edited.dataset("values").unwrap();
     target
         .append_staged(|append| {

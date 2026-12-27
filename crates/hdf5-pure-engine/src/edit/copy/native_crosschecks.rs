@@ -78,7 +78,7 @@ fn copied_headers_and_payloads_preserve_independent_widths(
     } else {
         fs::write(&output_path, &source_bytes).unwrap();
     }
-    let destination = File::open_rw(&output_path).unwrap();
+    let destination = crate::reader::test_util::open_rw(&output_path).unwrap();
     if cross_file {
         stage_cross_file_copy(&source_path, &destination).unwrap();
     } else {
@@ -127,7 +127,7 @@ fn cross_file_copy_rejects_dense_variable_length_attributes_before_staging(
     create_copy_destination(&output_path, widths);
     let before = fs::read(&output_path).unwrap();
 
-    let destination = File::open_rw(&output_path).unwrap();
+    let destination = crate::reader::test_util::open_rw(&output_path).unwrap();
     let error = stage_cross_file_copy(&source_path, &destination).unwrap_err();
     assert!(
         matches!(
@@ -581,7 +581,7 @@ fn cross_file_width_mismatch_preserves_both_files(
     let before_source = fs::read(&source_path).unwrap();
     let before_destination = fs::read(&destination_path).unwrap();
     let source = File::open(&source_path).unwrap();
-    let destination = File::open_rw(&destination_path).unwrap();
+    let destination = crate::reader::test_util::open_rw(&destination_path).unwrap();
     let error = destination
         .copy_from(&source, "tree", "copied")
         .unwrap_err();
@@ -639,7 +639,7 @@ fn supported_copy_commits_preserve_native_values(#[case] mode: CopySourceMode) {
     } else {
         &source_path
     };
-    let destination = File::open_rw(output).unwrap();
+    let destination = crate::reader::test_util::open_rw(output).unwrap();
     match mode {
         CopySourceMode::OtherFileBuffered => {
             let source = File::from_bytes(fs::read(&source_path).unwrap()).unwrap();

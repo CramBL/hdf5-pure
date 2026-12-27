@@ -54,7 +54,7 @@ fn filtered_compact_transitions_reject_mutation_before_writing(
     assert_eq!(native.0, before.0);
     assert_eq!(native.1, Some(true));
     let original = std::fs::read(&path).unwrap();
-    let session = File::open_rw(&path).unwrap();
+    let session = crate::reader::test_util::open_rw(&path).unwrap();
     let group = session.group("filtered").unwrap();
     for index in 0..added {
         group.create_group(&format!("added_{index}")).unwrap();
@@ -103,7 +103,7 @@ fn filtered_compact_edits_preserve_the_pipeline_and_policy(#[case] thresholds: (
         .unwrap();
     assert_eq!(filters.len(), 1);
     native.close().unwrap();
-    let session = File::open_rw(&path).unwrap();
+    let session = crate::reader::test_util::open_rw(&path).unwrap();
     let group = session.group("filtered").unwrap();
     let policy = group.link_phase_change().unwrap();
     group.create_group("added").unwrap();
@@ -198,7 +198,7 @@ fn version_one_group_conversion_preserves_filters_or_rejects_dense_storage(#[cas
     assert_eq!(expected.len(), 1);
     native.close().unwrap();
     let original = std::fs::read(&path).unwrap();
-    let session = File::open_rw(&path).unwrap();
+    let session = crate::reader::test_util::open_rw(&path).unwrap();
     let group = session.group("child").unwrap();
     for index in 0..if dense { 9 } else { 1 } {
         group.create_group(&format!("added_{index}")).unwrap();

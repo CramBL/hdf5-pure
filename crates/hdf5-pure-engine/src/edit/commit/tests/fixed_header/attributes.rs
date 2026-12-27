@@ -552,7 +552,7 @@ fn attribute_commit_supports_compact_dense_transitions_and_vlen_strings(#[case] 
 
     let target_addr = support::dataset_header_address(&path, "target");
 
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let mut ds = file.dataset("target").unwrap();
     for i in 0..10 {
         ds.set_attr(
@@ -719,7 +719,7 @@ fn attribute_commit_relocates_undersized_v2_and_keeps_v1_and_mixed_commits_fixed
     image.extend_from_slice(&root_bytes);
     fs::write(&undersized_path, &image).unwrap();
 
-    let file = File::open_rw(&undersized_path).unwrap();
+    let file = crate::reader::test_util::open_rw(&undersized_path).unwrap();
     let old_root = file.superblock().root_group_address();
     file.root().set_attr("k", AttrValue::I32(5)).unwrap();
     file.commit().unwrap();
@@ -767,7 +767,7 @@ fn attribute_commit_relocates_undersized_v2_and_keeps_v1_and_mixed_commits_fixed
     v1_img.extend_from_slice(&heap);
     fs::write(&v1_path, &v1_img).unwrap();
 
-    let v1_file = File::open_rw(&v1_path).unwrap();
+    let v1_file = crate::reader::test_util::open_rw(&v1_path).unwrap();
     let v1_old_root = v1_file.superblock().root_group_address();
     v1_file.root().set_attr("v1_ok", AttrValue::I32(9)).unwrap();
     v1_file.commit().unwrap();
@@ -783,7 +783,7 @@ fn attribute_commit_relocates_undersized_v2_and_keeps_v1_and_mixed_commits_fixed
 
     let mixed_path = dir.path().join("mixed.h5");
     build_single_sector_file(&mixed_path, FixtureKind::NonPersistentNone);
-    let mixed = File::open_rw(&mixed_path).unwrap();
+    let mixed = crate::reader::test_util::open_rw(&mixed_path).unwrap();
     let mixed_old_root = mixed.superblock().root_group_address();
     mixed
         .dataset("data")
@@ -1160,7 +1160,7 @@ fn attribute_commit_split_preserves_dataspace_in_chunk_zero_and_allows_immediate
     builder.write(&path).unwrap();
 
     let series_addr = support::dataset_header_address(&path, "series");
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let mut ds = file.dataset("series").unwrap();
     ds.set_attr("large_meta", AttrValue::String("m".repeat(320)))
         .unwrap();

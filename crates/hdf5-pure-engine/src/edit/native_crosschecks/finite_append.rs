@@ -139,7 +139,7 @@ fn empty_finite_chunk_buffers_publish_automatic_writes(
         index,
     );
     assert_index(&path, index, false);
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let mut target = file.dataset("d").unwrap();
     if owned {
         let mut appender = target.into_buffered_appender().unwrap();
@@ -494,7 +494,7 @@ fn open_heap_edit_append(path: &Path, tail: AppendTail) -> File {
         native.dataset("d").unwrap().resize([tail.len()]).unwrap();
     }
     native.close().unwrap();
-    File::open_rw(path).unwrap()
+    crate::reader::test_util::open_rw(path).unwrap()
 }
 
 fn remove_heap_attribute_and_close(file: File) {
@@ -571,7 +571,7 @@ fn append_with_variable_length_siblings(
     );
     assert!(!heap_ranges.is_empty());
     for iteration in 0..3 {
-        let file = File::open_rw(path).unwrap();
+        let file = crate::reader::test_util::open_rw(path).unwrap();
         let start = 4 + iteration * 4;
         file.dataset("series")
             .unwrap()

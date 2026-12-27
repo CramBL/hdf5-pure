@@ -28,7 +28,7 @@ fn persistent_creation_recovers_settled_spare_and_reuses_it_after_reopen(
     let free = file.persisted_free_sections().unwrap().unwrap();
     assert_eq!(free.section_count() > 0, has_manager);
     drop(file);
-    let file = File::open_rw(&path).unwrap();
+    let file = reader_test_util::open_rw(&path).unwrap();
     let before = reader_test_util::ownership(&file).unwrap();
     assert_eq!(before.physical_size, before.logical_size);
     assert_eq!(before.trailing_slack_space, []);
@@ -37,7 +37,7 @@ fn persistent_creation_recovers_settled_spare_and_reuses_it_after_reopen(
         assert_eq!(before.unclassified_space, []);
     }
     file.close().unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = reader_test_util::open_rw(&path).unwrap();
     let reusable = file.reusable_free_sections().unwrap();
     assert_eq!(reusable.section_count() > 0, has_manager);
     file.root()
@@ -57,7 +57,7 @@ fn persistent_creation_recovers_settled_spare_and_reuses_it_after_reopen(
         );
     }
     file.close().unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = reader_test_util::open_rw(&path).unwrap();
     file.root()
         .create_dataset("third", |builder| {
             builder.with_data::<i32>(&[29; 16]);
@@ -65,7 +65,7 @@ fn persistent_creation_recovers_settled_spare_and_reuses_it_after_reopen(
         .unwrap();
     file.commit().unwrap();
     file.close().unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = reader_test_util::open_rw(&path).unwrap();
     assert_eq!(
         file.dataset("values").unwrap().read::<i32>().unwrap(),
         [17; 16]

@@ -1090,7 +1090,7 @@ fn dataset_overwrite_keeps_mixed_commits_fixed_and_relocates_only_undersized_gro
         .unwrap()
         .superblock()
         .root_group_address();
-    let file = File::open_rw(&mixed_path).unwrap();
+    let file = crate::reader::test_util::open_rw(&mixed_path).unwrap();
     file.dataset("data")
         .unwrap()
         .write_staged(|b| {
@@ -1137,7 +1137,7 @@ fn dataset_overwrite_keeps_mixed_commits_fixed_and_relocates_only_undersized_gro
     img.extend_from_slice(&root_bytes);
     fs::write(&undersized_path, &img).unwrap();
 
-    let file = File::open_rw(&undersized_path).unwrap();
+    let file = crate::reader::test_util::open_rw(&undersized_path).unwrap();
     file.root()
         .create_dataset("d", |b| {
             b.with_data::<i32>(&[1, 2, 3]);
@@ -1152,7 +1152,7 @@ fn dataset_overwrite_keeps_mixed_commits_fixed_and_relocates_only_undersized_gro
         .root_group_address();
     let old_group_addr = support::group_header_address(&undersized_path, "g");
     let old_dataset_addr = support::dataset_header_address(&undersized_path, "d");
-    let file = File::open_rw(&undersized_path).unwrap();
+    let file = crate::reader::test_util::open_rw(&undersized_path).unwrap();
     file.group("g")
         .unwrap()
         .set_attr("k", AttrValue::I32(1))
@@ -1291,7 +1291,7 @@ fn chunked_overwrite_retains_dataspace_in_chunk_zero_and_supports_immediate_appe
     builder.write(&path).unwrap();
 
     let header_addr = support::dataset_header_address(&path, "series");
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let mut ds = file.dataset("series").unwrap();
     ds.write_staged(|b| {
         b.with_data::<i32>(&[10, 20, 30, 40]);

@@ -40,7 +40,7 @@ fn a_named_datatype_query_returns_path_not_found_for_a_type_deleted_before_its_o
     let mut builder = FileBuilder::new();
     builder.commit_datatype("type", Datatype::i32());
     builder.write(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let root = file.root();
     assert_eq!(root.named_datatype("type").unwrap(), Datatype::i32());
 
@@ -132,7 +132,7 @@ fn a_verification_compares_the_hash_and_elements_of_an_edit_before_its_only_sess
     let mut builder = FileBuilder::new();
     write(builder.create_dataset("values"), 1);
     builder.write(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let dataset = file.dataset("values").unwrap();
 
     let (editor, commit_file) = (file.root(), file.clone());
@@ -233,7 +233,7 @@ fn a_shape_query_of_a_dataset_with_a_committed_datatype_acquires_no_session() {
         .with_data(&[1i32, 2])
         .with_committed_datatype("type");
     builder.write(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = crate::reader::test_util::open_rw(&path).unwrap();
     let dataset = file.dataset("values").unwrap();
     let (shape, acquisitions) =
         session_observer::observe_acquisitions(|_| {}, || dataset.shape().unwrap());
@@ -315,7 +315,7 @@ fn assert_file_query_returns_edited_version<H>(
     open: fn(&File) -> H,
     query: fn(&H) -> String,
 ) {
-    let file = File::open_rw(path).unwrap();
+    let file = crate::reader::test_util::open_rw(path).unwrap();
     let original = query(&open(&file));
     let handle = open(&file);
 
