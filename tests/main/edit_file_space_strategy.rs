@@ -21,6 +21,7 @@ use test_util::file_space_info;
 use test_util::range;
 use test_util::widths::Widths;
 use test_util_hdf5::file_space;
+use test_util_hdf5::session;
 use test_util_hdf5::storage;
 
 #[rstest]
@@ -119,7 +120,7 @@ fn persisted_free_space_is_not_reused_under_a_strategy_without_a_free_space_mana
     // An FsmAggr file's persisted free space, relabeled with `strategy` below.
     file_space::write_strategy_triplet(&path, FileSpaceStrategy::FsmAggr, true, 1);
     let deleted = {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let deleted = file_space::contiguous_extent(&file, "b");
         file.root().delete("b").unwrap();
         file.commit().unwrap();
@@ -150,7 +151,7 @@ fn persisted_free_space_is_not_reused_under_a_strategy_without_a_free_space_mana
     );
 
     let placed = {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         file.root()
             .create_dataset("d", |b| {
                 b.with_data::<i32>(&[4; 300]);

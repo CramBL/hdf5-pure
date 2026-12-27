@@ -7,6 +7,7 @@ use hdf5_pure::AddressRange;
 use hdf5_pure::DeflateLevel;
 use hdf5_pure::PhysicalAddress;
 use hdf5_pure::{File, FileBuilder};
+use test_util_hdf5::session;
 use test_util_hdf5::storage;
 use test_util_hdf5::{
     dataset::{Filter, Unlimited},
@@ -23,7 +24,7 @@ fn fresh_session_reports_file_size_and_no_reusable_free() {
     b.write(&p).unwrap();
 
     let on_disk = std::fs::metadata(&p).unwrap().len();
-    let s = File::open_rw(&p).unwrap();
+    let s = session::open_rw(&p).unwrap();
     let stats = s.reusable_space_stats().unwrap();
     let sections = s.reusable_free_sections().unwrap();
 
@@ -152,13 +153,13 @@ fn fresh_nonpersisting_session_ignores_existing_holes() {
 
     // Session 1 leaves an interior hole on disk (untracked, since not persisting).
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         s.root().delete("big").unwrap();
         s.commit().unwrap();
     }
 
     // Session 2, freshly opened, does not scan for or track those holes.
-    let s = File::open_rw(&p).unwrap();
+    let s = session::open_rw(&p).unwrap();
     let stats = s.reusable_space_stats().unwrap();
     let sections = s.reusable_free_sections().unwrap();
     assert_eq!(
@@ -179,7 +180,7 @@ fn persisting_session_seeds_reusable_free_on_open() {
 
     // Session 1: delete `big`; with persistence on, its storage is recorded on disk.
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         s.root().delete("big").unwrap();
         s.commit().unwrap();
     }
@@ -198,7 +199,7 @@ fn persisting_session_seeds_reusable_free_on_open() {
 
     // Session 2: opening seeds the free list from those managers, so the accounting
     // reports the reusable space immediately, before any edit in this session.
-    let s = File::open_rw(&p).unwrap();
+    let s = session::open_rw(&p).unwrap();
     let stats = s.reusable_space_stats().unwrap();
     let sections = s.reusable_free_sections().unwrap();
     assert_eq!(

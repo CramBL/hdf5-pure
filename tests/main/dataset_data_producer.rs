@@ -15,6 +15,7 @@ use hdf5_pure::{
 use rstest::rstest;
 
 use test_util::temp;
+use test_util_hdf5::session;
 
 struct RecordingRampF64 {
     blocks: Arc<Mutex<Vec<DatasetBlock>>>,
@@ -980,7 +981,7 @@ fn in_place_editor_rejects_produced_datasets_before_invoking_producer() {
     seed.write(&path).unwrap();
 
     let calls = Arc::new(AtomicUsize::new(0));
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let root = file.root();
     let error = root
         .create_dataset("produced", |b| {

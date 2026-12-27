@@ -7,6 +7,7 @@ use hdf5_pure::AttrValue;
 use hdf5_pure::Error;
 use hdf5_pure::File;
 use hdf5_pure::FileBuilder;
+use test_util_hdf5::session;
 
 #[test]
 fn oversized_group_link_rejection_leaves_the_published_file_unchanged() {
@@ -30,7 +31,7 @@ fn write_original(path: &Path) {
 }
 
 fn reject_oversized_group_link(path: &Path) -> File {
-    let file = File::open_rw(path).unwrap();
+    let file = session::open_rw(path).unwrap();
     let root = file.root();
     root.create_group("valid").unwrap();
     root.create_group(&"x".repeat(65_532)).unwrap();
@@ -74,7 +75,7 @@ fn oversized_destinations_reject_every_staged_insertion(
     std::fs::copy(&path, &source_path).unwrap();
     let before = std::fs::read(&path).unwrap();
     let source = File::open(&source_path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     file.root().create_group("valid_group").unwrap();
     file.root()
         .create_dataset("valid_dataset", |dataset| {
@@ -120,7 +121,7 @@ fn oversized_dataset_staging_preserves_accepted_names_and_pending_edits(#[case] 
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("dataset.h5");
     write_destination_fixture(&path);
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     file.root().create_group("retained").unwrap();
     let group = file.group(parent).unwrap();
     let accepted = "a".repeat(65_515);

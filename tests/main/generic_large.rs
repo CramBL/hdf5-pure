@@ -1,12 +1,12 @@
 use hdf5_pure::AttrValue;
 use hdf5_pure::DatatypeByteOrder;
-use hdf5_pure::File;
 use rstest::rstest;
 use test_util::temp;
 use test_util_hdf5::generic_large;
 use test_util_hdf5::generic_large::HeaderImage;
 use test_util_hdf5::generic_large::State;
 use test_util_hdf5::reader::ReadBackend;
+use test_util_hdf5::session;
 
 #[rstest]
 fn independent_generic_large_preserves_contents_and_unmodified_headers(
@@ -27,7 +27,7 @@ fn independent_generic_large_preserves_contents_and_unmodified_headers(
     generic_large::assert_independent_spans(&file, &image);
     drop(file);
     let header = HeaderImage::read(&path);
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     file.root().set_attr("probe", AttrValue::I32(9)).unwrap();
     file.commit().unwrap();
     drop(file);
@@ -35,7 +35,7 @@ fn independent_generic_large_preserves_contents_and_unmodified_headers(
     let file = backend.open(&path).unwrap();
     generic_large::assert_contents(&file, DatatypeByteOrder::LittleEndian, State::RootAttribute);
     drop(file);
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     file.root().delete("d").unwrap();
     file.commit().unwrap();
     drop(file);

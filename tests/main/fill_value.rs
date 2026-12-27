@@ -25,6 +25,7 @@ use test_util::widths::Widths;
 use test_util_hdf5::dataset_writer::ScaleOffsetWriter;
 use test_util_hdf5::file_builder;
 use test_util_hdf5::reader::ReadBackend;
+use test_util_hdf5::session;
 
 #[test]
 fn contiguous_fill_round_trips_and_keeps_data() {
@@ -227,7 +228,7 @@ fn edit_session_created_dataset_carries_fill() {
     // Add a dataset with a fill value through an edit session, then commit and
     // drop the session (releasing its exclusive lock) before reopening.
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         s.root()
             .create_dataset("added", |b| {
                 b.with_data::<f64>(&[1.0, 2.0]).with_fill_value(-9.5_f64);
@@ -256,7 +257,7 @@ fn edit_session_fill_size_mismatch_is_refused() {
         fb.create_dataset("seed").with_data::<i32>(&[0]);
         fb.write(&p).unwrap();
     }
-    let s = File::open_rw(&p).unwrap();
+    let s = session::open_rw(&p).unwrap();
     // 2-byte fill on a 4-byte element
     let err = s
         .root()
@@ -288,7 +289,7 @@ fn write_dataset_refuses_a_fill_value() {
         fb.create_dataset("d").with_data::<i32>(&[1, 2, 3]);
         fb.write(&p).unwrap();
     }
-    let s = File::open_rw(&p).unwrap();
+    let s = session::open_rw(&p).unwrap();
     let err = s
         .dataset("d")
         .unwrap()
@@ -595,7 +596,7 @@ fn edit_session_created_dataset_preserves_fill_time() {
     }
 
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         s.root()
             .create_dataset("never", |b| {
                 b.with_data::<f64>(&[1.0, 2.0])
@@ -635,7 +636,7 @@ fn write_dataset_rejects_an_explicit_fill_time(#[case] fill_time: FillTime) {
         fb.write(&p).unwrap();
     }
     let before = std::fs::read(&p).unwrap();
-    let s = File::open_rw(&p).unwrap();
+    let s = session::open_rw(&p).unwrap();
     let err = s
         .dataset("d")
         .unwrap()

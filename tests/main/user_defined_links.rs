@@ -13,6 +13,7 @@ use test_util::object_header::{Message, MessageType, v2};
 use test_util::superblock::v2::Superblock;
 use test_util::widths::Widths;
 use test_util_hdf5::reader::ReadBackend;
+use test_util_hdf5::session;
 
 #[rstest]
 #[case::minimum_empty(65, b"")]
@@ -167,7 +168,7 @@ fn copy_rejects_compact_subgroup_with_user_defined_link() {
     let ud_link = UserDefinedLink::new(b"ud", 187, b"opaque").unwrap().build();
     std::fs::write(&path, build_file_with_compact_subgroup_user_link(&ud_link)).unwrap();
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     file.copy("sub", "copied").unwrap();
     let err = file.commit().unwrap_err();
     let Error::EditUnsupported(reason) = err else {
@@ -185,7 +186,7 @@ fn deleting_compact_subgroup_with_user_defined_link_succeeds() {
     let ud_link = UserDefinedLink::new(b"ud", 187, b"opaque").unwrap().build();
     std::fs::write(&path, build_file_with_compact_subgroup_user_link(&ud_link)).unwrap();
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     file.root().delete("sub").unwrap();
     file.commit().unwrap();
     file.close().unwrap();

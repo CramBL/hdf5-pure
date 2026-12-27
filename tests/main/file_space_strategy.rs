@@ -19,6 +19,7 @@ use rstest::rstest;
 
 use test_util::temp;
 use test_util_hdf5::file_space;
+use test_util_hdf5::session;
 
 #[rstest]
 #[case::fsm_aggr(FileSpaceStrategy::FsmAggr, 7)]
@@ -187,7 +188,7 @@ fn survives_in_place_edit() {
     b.write(&path).unwrap();
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.root()
             .create_dataset("added", |b| {
                 b.with_data::<f64>(&vec![7.0; 512]);

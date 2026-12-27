@@ -27,6 +27,7 @@ use test_util::object_header::{Message as RawMessage, MessageType as RawMessageT
 use test_util::superblock::v2::Superblock as V2Superblock;
 use test_util::widths::Widths;
 use test_util_hdf5::reader::ReadBackend;
+use test_util_hdf5::session;
 
 #[rstest]
 #[case::duplicate(Damage::DuplicateIndex)]
@@ -124,7 +125,7 @@ fn attrs_propagates_failures_and_values_from_edit_sessions(
         attribute_values::file(Value::ImpliedTail)
     };
     std::fs::write(&path, image).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     if damaged {
         assert_decode_error(
             &attrs(&file, dataset).unwrap_err(),
@@ -581,7 +582,7 @@ fn attr_reads_committed_attributes_and_rejects_uncommitted_and_discarded_handles
     let path = dir.path().join("staged_attr.h5");
     std::fs::write(&path, attribute_values::file(Value::ImpliedTail)).unwrap();
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let committed_root_attr = file
         .root()
         .attr(attribute_values::ATTRIBUTE_NAME)

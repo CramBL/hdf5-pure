@@ -12,6 +12,7 @@ use test_util::object_header::Message;
 use test_util::object_header::MessageType;
 use test_util::object_header::v2;
 use test_util::temp;
+use test_util_hdf5::session;
 
 #[rstest]
 #[case::contiguous_then_compact(None, data_layout::compact(&[0xEE; 4]))]
@@ -36,7 +37,7 @@ fn an_overwrite_writes_through_the_first_layout(
     write_two_layouts(&path, first_layout.as_deref(), &second_layout);
 
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         file.dataset("d")
             .unwrap()
             .write_staged(|dataset| {

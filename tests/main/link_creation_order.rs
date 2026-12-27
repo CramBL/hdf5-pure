@@ -28,6 +28,7 @@ use hdf5_pure_metadata::__private::group;
 use hdf5_pure_metadata::__private::object_header;
 use hdf5_pure_metadata::__private::superblock;
 use rstest::rstest;
+use test_util_hdf5::session;
 
 #[test]
 fn root_creation_order_is_const_and_replacing_properties_restores_untracked() {
@@ -586,7 +587,7 @@ fn in_place_editing_continues_creation_order_across_additions_deletions_and_tran
     builder.write(&path).unwrap();
 
     let group_path = if nested { "target" } else { "/" };
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let group = file.group(group_path).unwrap();
     group
         .create_dataset("m_two", |dataset| {
@@ -624,7 +625,7 @@ fn in_place_editing_continues_creation_order_across_additions_deletions_and_tran
         ]
     );
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let group = file.group(group_path).unwrap();
     group.delete("a_one").unwrap();
     group
@@ -655,7 +656,7 @@ fn in_place_editing_continues_creation_order_across_additions_deletions_and_tran
         ]
     );
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let group = file.group(group_path).unwrap();
     group.delete("z_zero").unwrap();
     group.delete("m_two").unwrap();

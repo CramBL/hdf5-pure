@@ -10,6 +10,7 @@ use hdf5_pure::{Dataset, Error, File, FileBuilder, FormatError, Group, Object, S
 use rstest::rstest;
 
 use test_util::fuzz;
+use test_util_hdf5::session;
 
 #[test]
 fn chunked_path_references_resolve() {
@@ -135,7 +136,7 @@ fn an_absolute_path_stages_a_creation_at_the_root() {
     builder.add_group(a.finish());
     builder.write(&path).unwrap();
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let a = file.group("a").unwrap();
     a.create_dataset("/z", |b| {
         b.with_data::<i32>(&[7]);
@@ -243,7 +244,7 @@ fn a_group_created_at_a_path_is_found_at_that_path() {
     builder.add_group(x.finish());
     builder.write(&path).unwrap();
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let root = file.root();
     root.create_group("x/y").unwrap();
     file.commit().unwrap();
@@ -273,7 +274,7 @@ fn a_group_rejected_as_a_dataset_is_reported_the_same_way_before_and_after_a_com
     let path = dir.path().join("staged.h5");
     FileBuilder::new().write(&path).unwrap();
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let root = file.root();
     root.create_group("g").unwrap();
 
@@ -360,7 +361,7 @@ fn staged_group_rejects_paths_without_a_link_name_and_rolls_back_earlier_edits(
     builder.add_group(a.finish());
     builder.write(&path).unwrap();
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let expected = file.root().create_group(spelling).unwrap_err();
     let Error::EditUnsupported(expected_reason) = expected else {
         panic!("expected EditUnsupported from Group::create_group, got {expected:?}");
@@ -466,7 +467,7 @@ fn a_path_that_spells_no_link_is_no_target_for_a_write(
     builder.add_group(a.finish());
     builder.write(&path).unwrap();
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let a = file.group("a").unwrap();
 
     let err = write.stage(&a, spelling).unwrap_err();

@@ -7,6 +7,7 @@ use hdf5_pure::{
 };
 use rstest::rstest;
 use test_util_hdf5::file_space;
+use test_util_hdf5::session;
 
 #[rstest]
 #[case::typed(EntryPoint::Typed)]
@@ -51,7 +52,7 @@ fn replacements_preserve_reusable_storage_across_commit_and_reopen(
     assert!(stats.reusable_free_bytes() > 0);
     file.commit().unwrap();
     file.close().unwrap();
-    let reopened = File::open_rw(&path).unwrap();
+    let reopened = session::open_rw(&path).unwrap();
     assert_eq!(
         reopened.dataset("d").unwrap().read::<f64>().unwrap(),
         expected
@@ -151,7 +152,7 @@ fn page_buffered_replacements_survive_sync_and_reopen() {
     file.commit().unwrap();
     file.sync().unwrap();
     file.close().unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     assert_eq!(
         file.dataset("d").unwrap().read::<f64>().unwrap(),
         (1..131).map(f64::from).collect::<Vec<_>>()
@@ -241,7 +242,7 @@ fn retained_after_deletion(path: &Path, flushes: usize, entry: EntryPoint) -> u6
     let stats = file.reusable_space_stats().unwrap();
     let retained = stats.logical_size() - stats.reusable_free_bytes();
     file.close().unwrap();
-    let file = File::open_rw(path).unwrap();
+    let file = session::open_rw(path).unwrap();
     let stats = file.reusable_space_stats().unwrap();
     assert!(stats.logical_size() - stats.reusable_free_bytes() <= retained + 4096);
     file.close().unwrap();

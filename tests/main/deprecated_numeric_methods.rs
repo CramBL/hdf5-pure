@@ -1,4 +1,5 @@
 use hdf5_pure::{Error, File, FileBuilder, Hyperslab, MaxExtent};
+use test_util_hdf5::session;
 
 #[test]
 #[expect(
@@ -156,7 +157,7 @@ fn deprecated_append_methods_append_and_reject_mixed_datatypes() {
                 .with_maxshape(&[MaxExtent::unlimited()]);
             builder.write(&path).unwrap();
 
-            let file = File::open_rw(&path).unwrap();
+            let file = session::open_rw(&path).unwrap();
             let mut dataset = file.dataset("values").unwrap();
             dataset
                 .append_staged(|append| {
@@ -198,7 +199,7 @@ fn deprecated_append_methods_append_and_reject_mixed_datatypes() {
         .with_maxshape(&[MaxExtent::unlimited()]);
     builder.write(&conflict_path).unwrap();
 
-    let file = File::open_rw(&conflict_path).unwrap();
+    let file = session::open_rw(&conflict_path).unwrap();
     let mut dataset = file.dataset("values").unwrap();
     dataset
         .append_staged(|append| {

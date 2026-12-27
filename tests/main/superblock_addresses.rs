@@ -7,6 +7,7 @@ use hdf5_pure::UserblockSize;
 use rstest::rstest;
 use test_util::superblock;
 use test_util_hdf5::reader::ReadBackend;
+use test_util_hdf5::session;
 
 #[rstest]
 #[case::buffered(ReadBackend::Buffered)]
@@ -78,7 +79,7 @@ fn root_relocation_stores_relative_address_in_userblock_image(#[case] libver: Li
     write_fixture(&path, libver);
     let before = superblock::root_header_address(&std::fs::read(&path).unwrap(), 512);
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let root = file.root();
         root.create_dataset("added", |builder| {
             builder.with_data::<i32>(&[7, 8, 9]);
@@ -137,7 +138,7 @@ fn root_relocation_stores_relative_address_in_userblock_image(#[case] libver: Li
     let undersized_before =
         superblock::root_header_address(&raw, usize::try_from(userblock_size).unwrap());
     {
-        let file = File::open_rw(&undersized_path).unwrap();
+        let file = session::open_rw(&undersized_path).unwrap();
         file.root()
             .create_dataset("added", |builder| {
                 builder.with_data::<i32>(&[7, 8, 9]);

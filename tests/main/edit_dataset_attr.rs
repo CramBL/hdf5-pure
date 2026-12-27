@@ -10,6 +10,7 @@ use hdf5_pure::{AttrValue, File, FileBuilder};
 
 use test_util::fractal_heap;
 use test_util_hdf5::dataset::Unlimited;
+use test_util_hdf5::session;
 
 fn build_contig(path: &std::path::Path) {
     let mut b = FileBuilder::new();
@@ -28,7 +29,7 @@ fn set_fixed_attrs_preserves_data() {
     build_contig(&p);
 
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         s.dataset("d")
             .unwrap()
             .set_attr("count", AttrValue::I64(42))
@@ -55,7 +56,7 @@ fn update_and_remove_attr() {
     build_contig(&p);
 
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         s.dataset("d")
             .unwrap()
             .set_attr("a", AttrValue::I64(1))
@@ -67,7 +68,7 @@ fn update_and_remove_attr() {
         s.commit().unwrap();
     }
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         s.dataset("d")
             .unwrap()
             .set_attr("a", AttrValue::I64(99))
@@ -89,7 +90,7 @@ fn set_vlstring_attr() {
     build_contig(&p);
 
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         s.dataset("d")
             .unwrap()
             .set_attr(
@@ -118,7 +119,7 @@ fn attr_edit_on_chunked_preserves_data_and_index() {
     build_chunked(&p, 8, 4);
 
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         // Immediate append grows the Extensible Array in place.
         s.dataset("d").unwrap().append(&[8, 9, 10, 11]).unwrap(); // 0..12
         // A staged attribute edit relocates the header at commit (preserving the
@@ -144,7 +145,7 @@ fn guard_refuses_append_after_staged_dataset_attr() {
     let p = dir.path().join("d.h5");
     build_chunked(&p, 4, 4);
 
-    let s = File::open_rw(&p).unwrap();
+    let s = session::open_rw(&p).unwrap();
     s.dataset("d").unwrap().append(&[4, 5, 6, 7]).unwrap(); // fine, nothing staged
     s.dataset("d")
         .unwrap()
@@ -170,7 +171,7 @@ fn attr_edit_plus_append_dataset_same_commit_merges_at_fixed_header() {
         &std::fs::read(&p).unwrap(),
         "d",
     );
-    let s = File::open_rw(&p).unwrap();
+    let s = session::open_rw(&p).unwrap();
     s.dataset("d")
         .unwrap()
         .set_attr("tag", AttrValue::I64(1))
@@ -209,7 +210,7 @@ fn the_ninth_attribute_moves_the_set_out_of_the_header() {
 
     // Eight is what an object header holds compactly, so this edit stays in it.
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         s.dataset("d")
             .unwrap()
             .set_attr("a7", AttrValue::I64(7))
@@ -224,7 +225,7 @@ fn the_ninth_attribute_moves_the_set_out_of_the_header() {
     // The ninth does not, so the whole set moves to a fractal heap rather than
     // being refused (issue #102). The values are checked either side of the move.
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         s.dataset("d")
             .unwrap()
             .set_attr("overflow", AttrValue::I64(9))
@@ -252,7 +253,7 @@ fn set_attr_on_missing_dataset_refused() {
     let p = dir.path().join("d.h5");
     build_contig(&p);
 
-    let s = File::open_rw(&p).unwrap();
+    let s = session::open_rw(&p).unwrap();
     // Resolving the handle is where a missing dataset is now caught, rather than
     // at commit — the edit never gets staged at all.
     let err = s.dataset("nope").unwrap_err();

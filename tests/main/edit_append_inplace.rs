@@ -27,6 +27,7 @@ use rstest::rstest;
 use test_util::checksum;
 use test_util_hdf5::dataset::{self, Filter, Unlimited};
 use test_util_hdf5::file_space;
+use test_util_hdf5::session;
 
 #[test]
 fn allocation_publication_uncertainty_has_a_distinct_recovery_error() {
@@ -47,7 +48,7 @@ fn unfiltered_any_length_across_calls() {
     Unlimited::new("d", &(0..6).collect::<Vec<i32>>(), 4).pure_create(&p); // partial tail (6 % 4 != 0)
 
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         s.dataset("d").unwrap().append(&[6, 7]).unwrap(); // grows the partial chunk
         s.dataset("d").unwrap().append(&[8, 9, 10, 11, 12]).unwrap(); // any length
         s.dataset("d").unwrap().append(&[13i32]).unwrap(); // generic entry point
@@ -66,7 +67,7 @@ fn unfiltered_raw_append() {
     Unlimited::new("d", &(0..4).collect::<Vec<i32>>(), 4).pure_create(&p);
 
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         let bytes: Vec<u8> = [4i32, 5, 6].iter().flat_map(|v| v.to_le_bytes()).collect();
         s.dataset("d").unwrap().append_raw(&bytes).unwrap();
     }
@@ -86,7 +87,7 @@ fn filtered_whole_chunk() {
         .pure_create(&p); // 2 full chunks, deflate
 
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         s.dataset("d").unwrap().append(&[8, 9, 10, 11]).unwrap(); // one whole chunk
     }
 
@@ -110,7 +111,7 @@ fn filtered_onto_a_partial_trailing_chunk_grows() {
         .pure_create(&p);
 
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         // Not a whole chunk (2 of 4): leaves the dataset on a partial tail.
         s.dataset("d").unwrap().append(&[8, 9]).unwrap();
         // Grows that partial tail, then crosses into a fresh chunk, then leaves
@@ -143,7 +144,7 @@ fn a_filtered_timer_flush_pattern_appends_by_any_length(#[case] filters: &[Filte
         .pure_create(&p);
 
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         let mut ds = s.dataset("d").unwrap();
         ds.append(&(0..1000u64).collect::<Vec<_>>()).unwrap();
         ds.append(&(1000..1100u64).collect::<Vec<_>>()).unwrap();
@@ -205,7 +206,7 @@ fn filtered_raw_append_onto_a_partial_trailing_chunk() {
         .pure_create(&p);
 
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         s.dataset("d").unwrap().append(&[8, 9]).unwrap();
         let bytes: Vec<u8> = [10i32, 11, 12]
             .iter()
@@ -244,7 +245,7 @@ fn append_to_malformed_ea_bit_geometry_returns_a_format_error_and_preserves_the_
     fs::write(&path, &bytes).unwrap();
 
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let mut dataset = file.dataset("d").unwrap();
         let err = panic::catch_unwind(AssertUnwindSafe(|| dataset.append(&[4i32, 5, 6, 7])))
             .expect("append must reject malformed geometry without panicking")
@@ -276,7 +277,7 @@ fn append_to_a_partial_chunk_stored_in_persisted_free_space_is_rejected(
         .with_data::<i32>(&[7; 128]);
     builder.create_dataset("after").with_data::<i32>(&[8; 128]);
     builder.write(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     file.root().delete("deleted").unwrap();
     file.commit().unwrap();
     file.close().unwrap();
@@ -366,7 +367,7 @@ fn interleave_append_stage_commit_append() {
     }
 
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         // Immediate append.
         s.dataset("d").unwrap().append(&[6, 7, 8]).unwrap(); // d -> 0..9
         assert!(!s.has_staged_edits());
@@ -420,7 +421,7 @@ fn guard_refuses_pending_delete() {
     let p = dir.path().join("d.h5");
     Unlimited::new("d", &(0..4).collect::<Vec<i32>>(), 4).pure_create(&p);
 
-    let s = File::open_rw(&p).unwrap();
+    let s = session::open_rw(&p).unwrap();
     s.root().delete("d").unwrap();
     let err = s.dataset("d").unwrap().append(&[4]).unwrap_err();
     test_util_hdf5::assertion::append_in_place_unsupported(
@@ -435,7 +436,7 @@ fn guard_refuses_append_after_staged_write() {
     let p = dir.path().join("d.h5");
     Unlimited::new("d", &(0..4).collect::<Vec<i32>>(), 4).pure_create(&p);
 
-    let s = File::open_rw(&p).unwrap();
+    let s = session::open_rw(&p).unwrap();
     // First append is fine (nothing staged yet).
     s.dataset("d").unwrap().append(&[4, 5]).unwrap();
     // Now stage an overwrite of the same dataset; a second in-place append must be
@@ -470,7 +471,7 @@ fn guard_refuses_ancestor_delete() {
         b.write(&p).unwrap();
     }
 
-    let s = File::open_rw(&p).unwrap();
+    let s = session::open_rw(&p).unwrap();
     s.root().delete("grp").unwrap(); // deletes the ancestor group of grp/d
     // The delete is staged, so the dataset still resolves and a handle onto it
     // still opens. The append is what the guard rejects, since the commit deletes
@@ -500,7 +501,7 @@ fn fallback_non_extensible_array_refused() {
         b.write(&p).unwrap();
     }
 
-    let s = File::open_rw(&p).unwrap();
+    let s = session::open_rw(&p).unwrap();
     let err = s.dataset("d").unwrap().append(&[5]).unwrap_err();
     test_util_hdf5::assertion::append_in_place_unsupported(
         &err,
@@ -522,7 +523,7 @@ fn userblock_refuses_inplace_but_staged_append_dataset_works() {
     }
 
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         // Fast path refuses a userblock (base address != 0), with the distinct,
         // catchable error.
         let err = s.dataset("d").unwrap().append(&[8, 9, 10, 11]).unwrap_err();
@@ -553,7 +554,7 @@ fn refusal_leaves_session_usable() {
     Unlimited::new("d", &(0..4).collect::<Vec<i32>>(), 4).pure_create(&p);
 
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         // A datatype mismatch is refused...
         let err = s.dataset("d").unwrap().append(&[1.0]).unwrap_err();
         test_util_hdf5::assertion::append_in_place_unsupported(
@@ -581,7 +582,7 @@ fn persisting_file_takes_both_inplace_and_staged_appends() {
     file_space::write_persisting_unlimited_i32(&p, 8, 4, 1);
 
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         s.dataset("d").unwrap().append(&[8, 9, 10, 11]).unwrap();
         s.dataset("d")
             .unwrap()
@@ -609,7 +610,7 @@ fn persisting_file_takes_both_inplace_and_staged_appends() {
     // it supersedes, so the recorded free space must differ afterwards — which
     // is what distinguishes a real rewrite from a skipped one.
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         s.dataset("d").unwrap().append(&[16, 17]).unwrap();
         s.close().unwrap();
     }
@@ -652,7 +653,7 @@ fn many_small_appends_one_session() {
     Unlimited::<i32>::new("d", &[], 8).pure_create(&p); // start empty (but index allocated by the writer)
 
     {
-        let s = File::open_rw(&p).unwrap();
+        let s = session::open_rw(&p).unwrap();
         for i in 0..100i32 {
             s.dataset("d").unwrap().append(&[i]).unwrap();
         }

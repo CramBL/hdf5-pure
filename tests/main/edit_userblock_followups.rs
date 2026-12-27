@@ -16,6 +16,7 @@ use hdf5_pure::UserblockSize;
 use hdf5_pure::{AttrValue, Error, File, FileBuilder};
 
 use test_util::temp;
+use test_util_hdf5::session;
 use test_util_hdf5::userblock;
 
 const UB: usize = 512;
@@ -30,7 +31,7 @@ fn userblock_delete_dataset_roundtrip() {
     let userblock = userblock::write_edit_fixture(&path, UB, MARKER);
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.root().delete("alpha").unwrap();
         s.commit().unwrap();
     }
@@ -61,7 +62,7 @@ fn userblock_delete_group_subtree_roundtrip() {
     let userblock = userblock::write_edit_fixture(&path, UB, MARKER);
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.root().delete("grp").unwrap();
         s.commit().unwrap();
     }
@@ -94,7 +95,7 @@ fn userblock_delete_chunked_dataset_roundtrip() {
     let userblock = userblock::write(&path, b, UB, MARKER);
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.root().delete("c").unwrap();
         s.commit().unwrap();
     }
@@ -168,7 +169,7 @@ fn userblock_delete_one_of_several_then_read_attr() {
     let userblock = userblock::write(&path, b, UB, MARKER);
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.root().delete("doomed").unwrap();
         s.commit().unwrap();
     }
@@ -198,7 +199,7 @@ fn userblock_copy_dataset_roundtrip() {
     let userblock = userblock::write_edit_fixture(&path, UB, MARKER);
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.copy("alpha", "alpha_copy").unwrap();
         s.copy("grp/inner", "grp/inner_copy").unwrap();
         s.commit().unwrap();
@@ -232,7 +233,7 @@ fn userblock_copy_group_subtree_roundtrip() {
     let userblock = userblock::write_edit_fixture(&path, UB, MARKER);
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.copy("grp", "grp_copy").unwrap();
         s.commit().unwrap();
     }
@@ -272,7 +273,7 @@ fn userblock_copy_chunked_dataset_roundtrip() {
     let userblock = userblock::write(&path, b, UB, MARKER);
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.copy("c", "c_copy").unwrap();
         s.commit().unwrap();
     }
@@ -306,7 +307,7 @@ fn userblock_cross_file_copy_into_userblock_dest() {
 
     {
         let source = File::open(&src_path).unwrap();
-        let s = File::open_rw(&dst_path).unwrap();
+        let s = session::open_rw(&dst_path).unwrap();
         s.copy_from(&source, "payload", "imported").unwrap();
         s.copy_from(&source, "sub", "imported_grp").unwrap();
         s.commit().unwrap();
@@ -371,7 +372,7 @@ fn userblock_reference_into_deleted_space_is_refused() {
 
     let before = std::fs::read(&path).unwrap();
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.root()
             .create_dataset("added", |b| {
                 b.with_reference_data(&[stored]);
@@ -408,7 +409,7 @@ fn userblock_reference_to_an_object_the_same_commit_places() {
     let userblock = userblock::write(&path, b, UB, MARKER);
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.root().create_group("g").unwrap();
         s.root()
             .create_dataset("g/inner", |b| {

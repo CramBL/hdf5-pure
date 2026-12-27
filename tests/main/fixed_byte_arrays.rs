@@ -7,6 +7,7 @@ use hdf5_pure::{
 use rstest::rstest;
 
 use test_util_hdf5::dataset::AppendMode;
+use test_util_hdf5::session;
 
 #[rstest]
 #[case::contiguous_width_one(vec![[0], [255], [128]], false)]
@@ -206,7 +207,7 @@ fn invalid_byte_array_appends_preserve_target_state<const N: usize>(
     builder.write(&path).unwrap();
     let original = std::fs::read(&path).unwrap();
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let mut dataset = file.dataset("values").unwrap();
         let error = match mode {
             AppendMode::Immediate => dataset.append(values).unwrap_err(),
@@ -252,7 +253,7 @@ fn zero_width_appends_preserve_a_staged_creation() {
     let path = directory.path().join("values.h5");
     FileBuilder::new().write(&path).unwrap();
     {
-        let file = File::open_rw(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let mut dataset = file
             .root()
             .create_dataset("values", |builder| {
@@ -290,7 +291,7 @@ fn zero_width_appends_preserve_buffered_input_and_allow_recovery() {
         .with_chunks(&[4])
         .with_maxshape(&[hdf5_pure::MaxExtent::unlimited()]);
     builder.write(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut dataset = file.dataset("values").unwrap();
     let mut appender = dataset.buffered_appender().unwrap();
     appender.append(&[33u8]).unwrap();

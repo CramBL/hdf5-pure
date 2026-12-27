@@ -7,6 +7,7 @@ use hdf5_pure::{
 };
 use rstest::rstest;
 use test_util_hdf5::global_heap_fixture;
+use test_util_hdf5::session;
 
 #[rstest]
 #[case::region_references(&["target"; 3], &[2], Datatype::Reference(REGION_REFERENCE))]
@@ -149,7 +150,7 @@ impl Writer {
     ) -> Result<(), Error> {
         match self {
             Self::Editor => {
-                let file = File::open_rw(path)?;
+                let file = session::open_rw(path)?;
                 file.root().create_dataset("refs", stage)?;
                 file.root().create_dataset("addresses", |dataset| {
                     dataset.with_path_references(&["target", "other"]);

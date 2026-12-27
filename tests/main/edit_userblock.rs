@@ -19,6 +19,7 @@
 use hdf5_pure::{AttrValue, File, MaxExtent, Object};
 
 use test_util::temp;
+use test_util_hdf5::session;
 use test_util_hdf5::userblock::{self, Userblock};
 
 const UB: usize = 512;
@@ -31,7 +32,7 @@ fn synthetic_userblock_file_roundtrip() {
     let userblock = userblock::write_edit_fixture(&path, UB, MARKER);
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         // Same-length in-place overwrite of an existing contiguous dataset.
         s.dataset("alpha")
             .unwrap()
@@ -109,7 +110,7 @@ fn userblock_inplace_overwrite_only_takes_fast_path() {
     let userblock = userblock::write_edit_fixture(&path, UB, MARKER);
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.dataset("beta")
             .unwrap()
             .write_staged(|b| {
@@ -145,7 +146,7 @@ fn userblock_cross_file_copy_from_userblock_source_is_refused() {
     let dst_before = std::fs::read(&dst_path).unwrap();
 
     let source = File::open(&src_path).unwrap();
-    let s = File::open_rw(&dst_path).unwrap();
+    let s = session::open_rw(&dst_path).unwrap();
     // The eager read happens in `copy_from`, so the refusal surfaces there.
     let error = s.copy_from(&source, "alpha", "imported").unwrap_err();
     test_util_hdf5::assertion::edit_unsupported(
@@ -173,7 +174,7 @@ fn userblock_add_empty_dataset_roundtrip() {
     let userblock = userblock::write_edit_fixture(&path, UB, MARKER);
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.root()
             .create_dataset("empty", |b| {
                 b.with_data::<f64>(&[]).with_shape(&[0, 3]);
@@ -210,7 +211,7 @@ fn userblock_add_empty_chunked_dataset_and_grow_it() {
     let userblock = userblock::write_edit_fixture(&path, UB, MARKER);
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         let root = s.root();
         root.create_dataset("col", |b| {
             b.with_data::<i64>(&[])
@@ -245,7 +246,7 @@ fn userblock_add_empty_chunked_dataset_and_grow_it() {
     // Grow it across several chunks, so the index the empty dataset placed is
     // read back at its base-relative address and extended.
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.dataset("col")
             .unwrap()
             .append_staged(|a| {
@@ -281,7 +282,7 @@ fn userblock_add_provenance_dataset_roundtrip() {
     let userblock = userblock::write_edit_fixture(&path, UB, MARKER);
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.root()
             .create_dataset("sensor", |b| {
                 b.with_data::<f64>(&[1.0, 2.0, 3.0]).with_provenance(
@@ -315,7 +316,7 @@ fn userblock_add_dataset_with_vlen_attribute_roundtrip() {
     let userblock = userblock::write_edit_fixture(&path, UB, MARKER);
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.root()
             .create_dataset("labeled", |b| {
                 b.with_data::<i32>(&[1, 2, 3]).set_attr(
@@ -350,7 +351,7 @@ fn userblock_add_vlen_string_dataset_roundtrip() {
     let userblock = userblock::write_edit_fixture(&path, UB, MARKER);
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.root()
             .create_dataset("labels", |b| {
                 b.with_vlen_strings(&["alpha", "", "gamma"]);
@@ -377,7 +378,7 @@ fn userblock_add_reference_dataset_roundtrip() {
     let userblock = userblock::write_edit_fixture(&path, UB, MARKER);
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.root()
             .create_dataset("refs", |b| {
                 b.with_path_references(&["alpha"]);
@@ -422,7 +423,7 @@ fn real_mat_add_dataset_preserves_userblock_and_data() {
         .unwrap();
 
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.root()
             .create_dataset("hdf5_pure_probe", |b| {
                 b.with_data::<f64>(&[42.0, -1.0, 3.5]);

@@ -13,6 +13,7 @@ use std::sync::mpsc;
 use std::thread;
 
 use hdf5_pure::{AttrValue, File, FileBuilder, MaxExtent};
+use test_util_hdf5::session;
 
 /// Run `body` on a worker thread, failing if it has not finished in time.
 ///
@@ -56,7 +57,7 @@ fn create_dataset_closure_may_read_the_same_file() {
     let p = path.clone();
 
     without_deadlocking("create_dataset", move || {
-        let file = File::open_rw(&p).unwrap();
+        let file = session::open_rw(&p).unwrap();
         file.root()
             .create_dataset("derived", |b| {
                 // Every one of these reaches the mirror, which is exactly what
@@ -92,7 +93,7 @@ fn create_group_with_closure_may_read_the_same_file() {
     let p = path.clone();
 
     without_deadlocking("create_group_with", move || {
-        let file = File::open_rw(&p).unwrap();
+        let file = session::open_rw(&p).unwrap();
         file.root()
             .create_group_with("run2", |g| {
                 let n = file
@@ -157,7 +158,7 @@ fn dataset_closures_may_read_the_same_file() {
     let p = path.clone();
 
     without_deadlocking("write_staged / append_staged", move || {
-        let file = File::open_rw(&p).unwrap();
+        let file = session::open_rw(&p).unwrap();
 
         let mut fixed = file.dataset("fixed").unwrap();
         fixed
@@ -230,7 +231,7 @@ fn a_pathless_dataset_handle_is_refused_without_running_the_closure() {
         b.write(&path).unwrap();
     }
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let refs = file.dataset("refs").unwrap();
     let mut resolved = refs.dereference().unwrap();
     let hdf5_pure::Object::Dataset(mut reached) = resolved.remove(0) else {

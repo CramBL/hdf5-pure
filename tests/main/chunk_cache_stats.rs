@@ -9,6 +9,7 @@ use std::thread;
 use hdf5_pure::{ChunkCacheConfig, File, FileAccessProperties, FileBuilder, MetadataCacheConfig};
 use rstest::rstest;
 use test_util_hdf5::dataset::Unlimited;
+use test_util_hdf5::session;
 
 fn chunked_file_bytes() -> Vec<u8> {
     let data: Vec<i32> = (0..256).collect();
@@ -370,7 +371,7 @@ fn a_write_anywhere_in_the_session_invalidates_a_reading_handle() {
     let path = dir.path().join("log.h5");
     two_dataset_session(&path);
 
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     let reader = session.dataset("log").unwrap();
     assert_eq!(reader.read::<i32>().unwrap().len(), 64);
     let retained = reader.chunk_cache_stats().cached_chunks();
@@ -401,7 +402,7 @@ fn resetting_charges_a_pending_invalidation_to_the_window_it_closes() {
     let path = dir.path().join("log.h5");
     two_dataset_session(&path);
 
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     let reader = session.dataset("log").unwrap();
     assert_eq!(reader.read::<i32>().unwrap().len(), 64);
     assert!(reader.chunk_cache_stats().cached_chunks() > 0);
@@ -445,7 +446,7 @@ fn warm_whole_and_region_reads_report_exact_stats_for_single_and_multi_chunk_dat
     let file = if on_disk {
         fs::write(&path, &bytes).unwrap();
         if read_write {
-            File::open_rw(&path).unwrap()
+            session::open_rw(&path).unwrap()
         } else {
             File::open(&path).unwrap()
         }
@@ -601,7 +602,7 @@ fn concurrent_reads_across_cloned_datasets_preserve_data_and_cache_stats(#[case]
     builder.write(&path).unwrap();
 
     let file = if read_write {
-        File::open_rw(&path).unwrap()
+        session::open_rw(&path).unwrap()
     } else {
         File::open(&path).unwrap()
     };

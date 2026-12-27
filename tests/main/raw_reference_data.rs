@@ -6,6 +6,7 @@ use hdf5_pure::{
 };
 use rstest::rstest;
 use test_util_hdf5::global_heap_fixture;
+use test_util_hdf5::session;
 
 #[rstest]
 #[case::object(global_heap_fixture::object_reference(), 8)]
@@ -186,7 +187,7 @@ fn editing_accepts_raw_references_to_objects_in_the_file(#[case] created: bool) 
         File::create(&path).unwrap()
     } else {
         FileBuilder::new().write(&path).unwrap();
-        File::open_rw(&path).unwrap()
+        session::open_rw(&path).unwrap()
     };
     file.root()
         .create_dataset("target", |dataset| {

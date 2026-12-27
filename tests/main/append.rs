@@ -19,6 +19,7 @@ use test_util::datatype;
 use test_util::image::Image;
 use test_util::object_header::{Message, MessageType};
 use test_util_hdf5::dataset::{self, Filter, Unlimited};
+use test_util_hdf5::session;
 
 #[test]
 fn append_deflate_shuffle_chunk_aligned() {
@@ -106,7 +107,7 @@ fn append_scale_offset_f64() {
 
     let more: Vec<f64> = (6..14).map(|i| f64::from(i) * 0.25).collect();
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.dataset("d")
             .unwrap()
             .append_staged(|b| {
@@ -166,7 +167,7 @@ fn a_staged_append_onto_a_lossy_partial_tail_is_refused() {
     build(&path, &written);
     let committed = read(&path);
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         // An unrelated edit staged first, to show the refusal costs it nothing.
         s.dataset("d")
             .unwrap()
@@ -208,7 +209,7 @@ fn a_staged_append_onto_a_lossy_partial_tail_is_refused() {
     build(&path, &written);
     let before = std::fs::read(&path).unwrap();
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.dataset("d")
             .unwrap()
             .append_staged(|b| {
@@ -229,7 +230,7 @@ fn a_staged_append_onto_a_lossy_partial_tail_is_refused() {
     build(&path, &written[..4]);
     let committed = read(&path);
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.dataset("d")
             .unwrap()
             .append_staged(|b| {
@@ -251,7 +252,7 @@ fn append_generic_and_raw() {
     fixture.write(&path);
     // Generic append<T>.
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.dataset("d")
             .unwrap()
             .append_staged(|b| {
@@ -262,7 +263,7 @@ fn append_generic_and_raw() {
     }
     // Raw append (little-endian i32 bytes).
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         let mut bytes = Vec::new();
         for v in [8i32, 9, 10] {
             bytes.extend_from_slice(&v.to_le_bytes());
@@ -309,7 +310,7 @@ fn zero_length_append_is_noop() {
         .filters(&[Filter::Deflate(DeflateLevel::Six)])
         .pure_create(&path);
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         s.dataset("d")
             .unwrap()
             .append_staged(|b| {
@@ -349,7 +350,7 @@ fn many_appends_do_not_rewrite_existing_data() {
 
     let mut expected = base;
     {
-        let s = File::open_rw(&path).unwrap();
+        let s = session::open_rw(&path).unwrap();
         for _ in 0..10 {
             let batch: Vec<i32> = (0..200).map(|_| rng()).collect();
             expected.extend_from_slice(&batch);
@@ -418,7 +419,7 @@ fn commit_append(
     dataset: &str,
     build: impl FnOnce(&mut AppendBuilder),
 ) -> Result<(), Error> {
-    let file = File::open_rw(path).unwrap();
+    let file = session::open_rw(path).unwrap();
     file.dataset(dataset)?.append_staged(build)?;
     file.commit()
 }
@@ -567,7 +568,7 @@ fn unsupported_append_to_a_staged_creation_is_rejected(
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("d.h5");
     FileBuilder::new().write(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut dataset = file.root().create_dataset("d", create).unwrap();
 
     assert_append_unsupported(dataset.append_staged(append), reason);

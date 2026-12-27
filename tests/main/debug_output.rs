@@ -1,6 +1,7 @@
 use std::io::Cursor;
 
 use hdf5_pure::{AttrValue, File, FileBuilder, MaxExtent, ReadSeekSource};
+use test_util_hdf5::session;
 
 #[test]
 fn file_builder_debug_counts_root_children() {
@@ -62,7 +63,7 @@ fn append_builder_debug_excludes_element_data() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("values.h5");
     builder.write(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut output = String::new();
 
     file.dataset("values")
@@ -85,7 +86,7 @@ fn staged_group_debug_shows_path() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("group.h5");
     FileBuilder::new().write(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut output = String::new();
 
     file.root()
@@ -145,7 +146,7 @@ fn staged_handle_debug_shows_staged() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("staged.h5");
     FileBuilder::new().write(&path).unwrap();
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
 
     let group = file.root().create_group("g").unwrap();
     let dataset = group

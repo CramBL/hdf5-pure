@@ -7,6 +7,7 @@ use hdf5_pure::{
 };
 use rstest::rstest;
 use test_util_hdf5::global_heap_fixture;
+use test_util_hdf5::session;
 
 #[rstest]
 #[case::inferred_shape(|_: &mut DatasetBuilder| {}, &[4])]
@@ -204,7 +205,7 @@ impl Writer {
     fn write(self, path: &Path, stage: impl FnOnce(&mut DatasetBuilder)) -> Result<(), Error> {
         match self {
             Self::CreateDataset => {
-                let file = File::open_rw(path)?;
+                let file = session::open_rw(path)?;
                 let staged = file
                     .root()
                     .create_dataset(self.dataset_path(), stage)
@@ -218,7 +219,7 @@ impl Writer {
                 builder.write(path)
             }
             Self::WriteStaged => {
-                let file = File::open_rw(path)?;
+                let file = session::open_rw(path)?;
                 let staged = file.dataset(self.dataset_path())?.write_staged(stage);
                 file.close()?;
                 staged
