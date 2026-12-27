@@ -9,6 +9,8 @@ publish = false
 
 [features]
 default = []
+# Enables synchronized source-read recording.
+std = []
 
 [dependencies]
 hdf5-pure-core = { workspace = true, default-features = false }
