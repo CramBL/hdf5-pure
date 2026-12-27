@@ -19,6 +19,7 @@ use test_util::datatype::containers::{self, CompoundField, MemberOffset};
 use test_util::datatype::leaf::{self, Version};
 use test_util::identity::Fixture;
 use test_util_hdf5::assertion;
+use test_util_hdf5::file_builder;
 use test_util_hdf5::reader::ReadBackend;
 use test_util_hdf5::session;
 use test_util_hdf5::{identity, storage};
@@ -133,22 +134,22 @@ fn file_builder_counts_committed_datatype_references_from_all_attribute_owners()
         StringPadding::NullTerminate,
         CharacterSet::Ascii,
     ));
-    let mut builder = FileBuilder::new();
-    builder.with_offset_width(OffsetWidth::Two);
-    builder.commit_datatype("string", datatype.clone());
     let value = AttrValue::VarLenAsciiString("shared".into());
-    builder.set_attr_committed("label", value.clone(), "string");
-    builder
-        .create_group_with("group", |group| {
-            group.set_attr_committed("label", value.clone(), "/string");
-            Ok(())
-        })
-        .unwrap();
-    builder
-        .create_dataset("dataset")
-        .with_data::<u8>(&[5])
-        .set_attr_committed("label", value.clone(), "string");
-    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder.with_offset_width(OffsetWidth::Two);
+        builder.commit_datatype("string", datatype.clone());
+        builder.set_attr_committed("label", value.clone(), "string");
+        builder
+            .create_group_with("group", |group| {
+                group.set_attr_committed("label", value.clone(), "/string");
+                Ok(())
+            })
+            .unwrap();
+        builder
+            .create_dataset("dataset")
+            .with_data::<u8>(&[5])
+            .set_attr_committed("label", value.clone(), "string");
+    });
     let root = file.root();
     let group = file.group("group").unwrap();
     let dataset = file.dataset("dataset").unwrap();

@@ -17,6 +17,7 @@ use hdf5_pure::Layout;
 use hdf5_pure::LibVer;
 use hdf5_pure::MaxExtent;
 use rstest::rstest;
+use test_util_hdf5::file_builder;
 use test_util_hdf5::session;
 
 use super::support::{self, SchemaCreation};
@@ -29,15 +30,15 @@ fn generic_typed_declarations_preserve_datatypes_shapes_and_fill_values<T>(#[cas
 where
     T: H5Element + PartialEq + Debug,
 {
-    let mut builder = FileBuilder::new();
-    declare::<T>(builder.create_dataset("root")).with_fill_value(fill);
-    let mut group = builder.create_group("nested");
-    group
-        .create_dataset("scalar")
-        .with_unallocated_storage_for::<T>(&[])
-        .with_fill_value(fill);
-    builder.add_group(group.finish());
-    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        declare::<T>(builder.create_dataset("root")).with_fill_value(fill);
+        let mut group = builder.create_group("nested");
+        group
+            .create_dataset("scalar")
+            .with_unallocated_storage_for::<T>(&[])
+            .with_fill_value(fill);
+        builder.add_group(group.finish());
+    });
     let root = file.dataset("root").unwrap();
     assert_eq!(root.datatype().unwrap(), T::datatype().unwrap());
     assert_eq!(root.shape().unwrap(), [3]);
@@ -245,11 +246,11 @@ fn typed_declarations_preserve_storage_conflicts(
 #[case::declaration(|schema: &mut DatasetBuilder| { schema.with_unallocated_storage_for::<u32>(&[3]); })]
 #[case::invalid_declaration(|schema: &mut DatasetBuilder| { schema.with_unallocated_storage_for::<[u8; 0]>(&[3]); })]
 fn a_later_declaration_sets_the_datatype_and_shape(#[case] declare: fn(&mut DatasetBuilder)) {
-    let mut builder = FileBuilder::new();
-    let schema = builder.create_dataset("schema");
-    declare(schema);
-    schema.with_unallocated_storage_for::<i16>(&[2]);
-    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        let schema = builder.create_dataset("schema");
+        declare(schema);
+        schema.with_unallocated_storage_for::<i16>(&[2]);
+    });
     let schema = file.dataset("schema").unwrap();
     assert_eq!(schema.datatype().unwrap(), i16::datatype().unwrap());
     assert_eq!(schema.shape().unwrap(), [2]);

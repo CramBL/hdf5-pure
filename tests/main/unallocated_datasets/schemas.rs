@@ -12,6 +12,7 @@ use hdf5_pure::MaxExtent;
 use hdf5_pure::ScaleOffset;
 use hdf5_pure::StringType;
 use rstest::rstest;
+use test_util_hdf5::file_builder;
 
 use super::support::{self, SchemaCreation};
 
@@ -76,14 +77,14 @@ fn schemas_read_as_fill_without_element_storage(
 #[case::chunked(true)]
 fn reads_return_an_error_when_the_fill_buffer_allocation_fails(#[case] chunked: bool) {
     let len = (isize::MAX as u64 + 1) / 4;
-    let mut builder = FileBuilder::new();
-    let dataset = builder
-        .create_dataset("schema")
-        .with_unallocated_storage(Datatype::i32(), &[len]);
-    if chunked {
-        dataset.with_chunks(&[1 << 20]);
-    }
-    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        let dataset = builder
+            .create_dataset("schema")
+            .with_unallocated_storage(Datatype::i32(), &[len]);
+        if chunked {
+            dataset.with_chunks(&[1 << 20]);
+        }
+    });
     let err = file.dataset("schema").unwrap().read_raw().unwrap_err();
     let Error::Format(FormatError::AllocationFailed { values, .. }) = &err else {
         panic!("expected AllocationFailed, got {err:?}");
@@ -260,12 +261,12 @@ fn nonempty_schemas_require_element_data_for_provenance(#[case] chunked: bool) {
 #[cfg(feature = "provenance")]
 #[test]
 fn empty_schemas_verify_their_provenance() {
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("schema")
-        .with_unallocated_storage(Datatype::i32(), &[0])
-        .with_provenance("acquisition", "2026-10-21T00:00:00Z", None);
-    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("schema")
+            .with_unallocated_storage(Datatype::i32(), &[0])
+            .with_provenance("acquisition", "2026-10-21T00:00:00Z", None);
+    });
     assert_eq!(
         file.dataset("schema").unwrap().verify_provenance().unwrap(),
         hdf5_pure::VerifyResult::Ok

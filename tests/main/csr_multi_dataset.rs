@@ -4,30 +4,27 @@
 //! file-level chunk-cache index was keyed by chunk coordinate only.
 
 use hdf5_pure::DeflateLevel;
-use hdf5_pure::{File, FileBuilder};
+use test_util_hdf5::file_builder;
 
 #[test]
 fn csr_triple_chunked_read() {
-    let mut builder = FileBuilder::new();
-    let mut grp = builder.create_group("X");
-
     let data: Vec<f32> = (0..200).map(|i| i as f32 * 0.5).collect();
     let indices: Vec<i32> = (0..200).map(|i| i + 1000).collect();
     let indptr: Vec<i32> = (0..50).map(|i| i * 4).collect();
 
-    grp.create_dataset("data")
-        .with_data::<f32>(&data)
-        .with_chunks(&[64]);
-    grp.create_dataset("indices")
-        .with_data::<i32>(&indices)
-        .with_chunks(&[64]);
-    grp.create_dataset("indptr")
-        .with_data::<i32>(&indptr)
-        .with_chunks(&[16]);
-    builder.add_group(grp.finish());
-
-    let bytes = builder.finish().unwrap();
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        let mut grp = builder.create_group("X");
+        grp.create_dataset("data")
+            .with_data::<f32>(&data)
+            .with_chunks(&[64]);
+        grp.create_dataset("indices")
+            .with_data::<i32>(&indices)
+            .with_chunks(&[64]);
+        grp.create_dataset("indptr")
+            .with_data::<i32>(&indptr)
+            .with_chunks(&[16]);
+        builder.add_group(grp.finish());
+    });
 
     let read_data = file.dataset("X/data").unwrap().read::<f32>().unwrap();
     let read_indices = file.dataset("X/indices").unwrap().read::<i32>().unwrap();
@@ -43,29 +40,26 @@ fn csr_triple_chunked_read() {
 
 #[test]
 fn csr_triple_compressed_chunked_read() {
-    let mut builder = FileBuilder::new();
-    let mut grp = builder.create_group("X");
-
     let data: Vec<f32> = (0..200).map(|i| i as f32 * 0.25).collect();
     let indices: Vec<i32> = (0..200).map(|i| i + 5000).collect();
     let indptr: Vec<i32> = (0..50).map(|i| i * 4).collect();
 
-    grp.create_dataset("data")
-        .with_data::<f32>(&data)
-        .with_chunks(&[64])
-        .with_deflate(DeflateLevel::Four);
-    grp.create_dataset("indices")
-        .with_data::<i32>(&indices)
-        .with_chunks(&[64])
-        .with_deflate(DeflateLevel::Four);
-    grp.create_dataset("indptr")
-        .with_data::<i32>(&indptr)
-        .with_chunks(&[16])
-        .with_deflate(DeflateLevel::Four);
-    builder.add_group(grp.finish());
-
-    let bytes = builder.finish().unwrap();
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        let mut grp = builder.create_group("X");
+        grp.create_dataset("data")
+            .with_data::<f32>(&data)
+            .with_chunks(&[64])
+            .with_deflate(DeflateLevel::Four);
+        grp.create_dataset("indices")
+            .with_data::<i32>(&indices)
+            .with_chunks(&[64])
+            .with_deflate(DeflateLevel::Four);
+        grp.create_dataset("indptr")
+            .with_data::<i32>(&indptr)
+            .with_chunks(&[16])
+            .with_deflate(DeflateLevel::Four);
+        builder.add_group(grp.finish());
+    });
 
     let read_data = file.dataset("X/data").unwrap().read::<f32>().unwrap();
     let read_indices = file.dataset("X/indices").unwrap().read::<i32>().unwrap();

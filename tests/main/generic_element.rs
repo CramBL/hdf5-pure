@@ -13,6 +13,7 @@ use hdf5_pure::{
     StringPadding, StringType,
 };
 use rstest::rstest;
+use test_util_hdf5::file_builder;
 use test_util_hdf5::session;
 
 /// Round-trip a flat slice through the *generic* write/read entry points and
@@ -22,11 +23,9 @@ fn assert_round_trip<T>(name: &str, values: &[T])
 where
     T: H5Element + PartialEq + Debug,
 {
-    let mut fb = FileBuilder::new();
-    fb.create_dataset(name).with_data(values);
-    let bytes = fb.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|fb| {
+        fb.create_dataset(name).with_data(values);
+    });
     let back: Vec<T> = file.dataset(name).unwrap().read().unwrap();
     assert_eq!(values, back.as_slice(), "round trip mismatch for {name}");
 }
@@ -68,9 +67,9 @@ fn generic_write_matches_type_specific_method() {
 
 #[test]
 fn read_is_type_inferred_and_turbofished() {
-    let mut fb = FileBuilder::new();
-    fb.create_dataset("v").with_data(&[10.0f64, 20.0, 30.0]);
-    let file = File::from_bytes(fb.finish().unwrap()).unwrap();
+    let file = file_builder::build_and_open(|fb| {
+        fb.create_dataset("v").with_data(&[10.0f64, 20.0, 30.0]);
+    });
     let ds = file.dataset("v").unwrap();
 
     // Inferred from the binding...
@@ -86,11 +85,11 @@ fn with_data_preserves_an_explicit_multidimensional_shape() {
     // `with_data` only defaults the shape when none is set, so a chained
     // `with_shape` wins and the flat read returns row-major order.
     let values: Vec<i32> = (0..6).collect();
-    let mut fb = FileBuilder::new();
-    fb.create_dataset("m")
-        .with_data(&values)
-        .with_shape(&[2, 3]);
-    let file = File::from_bytes(fb.finish().unwrap()).unwrap();
+    let file = file_builder::build_and_open(|fb| {
+        fb.create_dataset("m")
+            .with_data(&values)
+            .with_shape(&[2, 3]);
+    });
     let ds = file.dataset("m").unwrap();
 
     assert_eq!(ds.shape().unwrap(), vec![2, 3]);
@@ -105,9 +104,9 @@ fn with_data_preserves_an_explicit_multidimensional_shape() {
 fn read_coerces_across_types_like_the_typed_methods() {
     // `read::<T>` requests delivery as `T`; it does not assert the stored type.
     // An i32 dataset read as f64 widens exactly as `read_f64` would.
-    let mut fb = FileBuilder::new();
-    fb.create_dataset("ints").with_data(&[1i32, 2, 3]);
-    let file = File::from_bytes(fb.finish().unwrap()).unwrap();
+    let file = file_builder::build_and_open(|fb| {
+        fb.create_dataset("ints").with_data(&[1i32, 2, 3]);
+    });
     let ds = file.dataset("ints").unwrap();
 
     let as_f64: Vec<f64> = ds.read().unwrap();
@@ -126,12 +125,12 @@ fn generic_helpers_compose_into_user_code() {
         file.dataset(name)?.read::<T>()
     }
 
-    let mut fb = FileBuilder::new();
-    store(&mut fb, "a", &[1u16, 2, 3]);
-    let mut g = fb.create_group("grp");
-    store_group(&mut g, "b", &[4.0f32, 5.0]);
-    fb.add_group(g.finish());
-    let file = File::from_bytes(fb.finish().unwrap()).unwrap();
+    let file = file_builder::build_and_open(|fb| {
+        store(fb, "a", &[1u16, 2, 3]);
+        let mut g = fb.create_group("grp");
+        store_group(&mut g, "b", &[4.0f32, 5.0]);
+        fb.add_group(g.finish());
+    });
 
     assert_eq!(load::<u16>(&file, "a").unwrap(), vec![1, 2, 3]);
     assert_eq!(load::<f32>(&file, "grp/b").unwrap(), vec![4.0, 5.0]);
@@ -163,13 +162,13 @@ fn converts_eight_bit_targets_like_numeric_reads(
     } else {
         Datatype::FixedPoint(base)
     };
-    let mut builder = FileBuilder::new();
     let count = u64::try_from(unsigned.len()).unwrap();
-    builder
-        .create_dataset("values")
-        .with_raw_data(datatype.clone(), raw.to_vec(), count)
-        .with_shape(&[count]);
-    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("values")
+            .with_raw_data(datatype.clone(), raw.to_vec(), count)
+            .with_shape(&[count]);
+    });
     let dataset = file.dataset("values").unwrap();
     assert_eq!(u8::convert_raw(raw, &datatype).unwrap(), unsigned);
     assert_eq!(i8::convert_raw(raw, &datatype).unwrap(), signed_values);
@@ -203,11 +202,11 @@ fn element_datatype_matches_complete_write_type<T: H5Element + PartialEq + Debug
     #[values(false, true)] empty: bool,
 ) {
     assert_eq!(T::datatype().unwrap(), expected);
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("values")
-        .with_data(if empty { &[] } else { &values });
-    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("values")
+            .with_data(if empty { &[] } else { &values });
+    });
     assert_eq!(
         file.dataset("values").unwrap().datatype().unwrap(),
         expected
@@ -259,11 +258,11 @@ fn big_endian_numeric_reads_preserve_canonical_write_datatype() {
     let stored = Datatype::FixedPoint(
         FixedPointType::new(2, DatatypeByteOrder::BigEndian, true, 0, 16).unwrap(),
     );
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("values")
-        .with_raw_data(stored.clone(), vec![255, 214, 0, 42], 2);
-    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("values")
+            .with_raw_data(stored.clone(), vec![255, 214, 0, 42], 2);
+    });
     let dataset = file.dataset("values").unwrap();
     assert_eq!(dataset.datatype().unwrap(), stored);
     assert_eq!(dataset.read::<i16>().unwrap(), [-42, 42]);

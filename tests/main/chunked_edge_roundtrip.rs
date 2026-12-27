@@ -5,11 +5,12 @@
 
 use hdf5_pure::DeflateLevel;
 use hdf5_pure::Error;
+use hdf5_pure::FileBuilder;
 use hdf5_pure::FormatError;
 use hdf5_pure::MaxExtent;
-use hdf5_pure::{File, FileBuilder};
 use rstest::rstest;
 use test_util::chunk_offsets::MalformedChunk;
+use test_util_hdf5::file_builder;
 use test_util_hdf5::reader::ReadBackend;
 
 #[rstest]
@@ -75,8 +76,7 @@ fn roundtrip_f64(shape: &[u64], chunks: &[u64], shuffle_deflate: bool) {
     let total: u64 = shape.iter().product();
     let data: Vec<f64> = (0..total).map(|i| i as f64 * 1.5 - 7.0).collect();
 
-    let mut b = FileBuilder::new();
-    {
+    let file = file_builder::build_and_open(|b| {
         let ds = b
             .create_dataset("d")
             .with_data::<f64>(&data)
@@ -85,10 +85,7 @@ fn roundtrip_f64(shape: &[u64], chunks: &[u64], shuffle_deflate: bool) {
         if shuffle_deflate {
             ds.with_shuffle().with_deflate(DeflateLevel::Six);
         }
-    }
-    let bytes = b.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    });
     let ds = file.dataset("d").unwrap();
     assert_eq!(
         ds.shape().unwrap(),
@@ -138,22 +135,22 @@ fn edge_chunks_integer_types() {
     let total: u64 = shape.iter().product();
 
     let i32_data: Vec<i32> = (0..total as i32).map(|i| i.wrapping_mul(99) - 5).collect();
-    let mut b = FileBuilder::new();
-    b.create_dataset("d")
-        .with_data::<i32>(&i32_data)
-        .with_shape(&shape)
-        .with_chunks(&[2, 3])
-        .with_shuffle()
-        .with_deflate(DeflateLevel::Six);
-    let file = File::from_bytes(b.finish().unwrap()).unwrap();
+    let file = file_builder::build_and_open(|b| {
+        b.create_dataset("d")
+            .with_data::<i32>(&i32_data)
+            .with_shape(&shape)
+            .with_chunks(&[2, 3])
+            .with_shuffle()
+            .with_deflate(DeflateLevel::Six);
+    });
     assert_eq!(file.dataset("d").unwrap().read::<i32>().unwrap(), i32_data);
 
     let u16_data: Vec<u16> = (0..total).map(|i| ((i * 137) & 0xFFFF) as u16).collect();
-    let mut b = FileBuilder::new();
-    b.create_dataset("d")
-        .with_data::<u16>(&u16_data)
-        .with_shape(&shape)
-        .with_chunks(&[3, 2]);
-    let file = File::from_bytes(b.finish().unwrap()).unwrap();
+    let file = file_builder::build_and_open(|b| {
+        b.create_dataset("d")
+            .with_data::<u16>(&u16_data)
+            .with_shape(&shape)
+            .with_chunks(&[3, 2]);
+    });
     assert_eq!(file.dataset("d").unwrap().read::<u16>().unwrap(), u16_data);
 }
