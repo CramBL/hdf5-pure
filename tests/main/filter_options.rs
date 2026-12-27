@@ -13,6 +13,7 @@ use hdf5_pure::{CustomFilterId, Dataset, Error, Filter, FilterId, FilterParamete
 use rstest::rstest;
 use test_util::filter_pipeline::{Pipeline, Version};
 use test_util::object_header::v2;
+use test_util_hdf5::file_builder;
 use test_util_hdf5::session;
 
 #[rstest]
@@ -42,9 +43,9 @@ fn deflate_preserves_typed_level(
         }
         File::from_bytes(std::fs::read(path).unwrap()).unwrap()
     } else {
-        let mut builder = FileBuilder::new();
-        configure(builder.create_dataset("data"));
-        File::from_bytes(builder.finish().unwrap()).unwrap()
+        file_builder::build_and_open(|builder| {
+            configure(builder.create_dataset("data"));
+        })
     };
     let dataset = file.dataset("data").unwrap();
     assert_eq!(dataset.read::<i32>().unwrap(), [1, 2, 3, 4]);
@@ -280,12 +281,12 @@ fn opaque_filter_metadata_is_lossless(
 
 #[test]
 fn lzf_pipeline_roundtrips_lzf_parameters() {
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("data")
-        .with_data::<i32>(&[1, 2, 3, 4])
-        .with_lzf();
-    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("data")
+            .with_data::<i32>(&[1, 2, 3, 4])
+            .with_lzf();
+    });
     let dataset = file.dataset("data").unwrap();
     let pipeline = dataset.filter_pipeline().unwrap();
     assert_eq!(pipeline.len(), 1);
@@ -300,13 +301,13 @@ fn lzf_pipeline_roundtrips_lzf_parameters() {
 #[test]
 fn zfp_pipeline_roundtrips_rate_parameters() {
     let rate = ZfpRate::try_from(16.0).unwrap();
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("data")
-        .with_data::<f32>(&[1.0, 2.0, 3.0, 4.0])
-        .with_chunks(&[4])
-        .with_zfp(rate);
-    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("data")
+            .with_data::<f32>(&[1.0, 2.0, 3.0, 4.0])
+            .with_chunks(&[4])
+            .with_zfp(rate);
+    });
     let dataset = file.dataset("data").unwrap();
     let pipeline = dataset.filter_pipeline().unwrap();
     assert_eq!(pipeline.len(), 1);

@@ -21,6 +21,7 @@ use hdf5_pure::UserblockSize;
 use rstest::rstest;
 use test_util::superblock::{VERSION_2, VERSION_3, v2};
 use test_util::widths::Widths;
+use test_util_hdf5::file_builder;
 use test_util_hdf5::file_space;
 use test_util_hdf5::session;
 
@@ -814,26 +815,26 @@ fn mismatched_cross_file_copies_preserve_the_destination(
     destination.close().unwrap();
     let before = std::fs::read(&path).unwrap();
     let destination = session::open_rw(&path).unwrap();
-    let mut source = FileBuilder::new();
-    source.with_offset_width(offsets).with_length_width(lengths);
-    match axis {
-        WidthAxis::Offsets => {
-            source.with_offset_width(if offsets == OffsetWidth::Eight {
-                OffsetWidth::Two
-            } else {
-                OffsetWidth::Eight
-            });
+    let source = file_builder::build_and_open(|source| {
+        source.with_offset_width(offsets).with_length_width(lengths);
+        match axis {
+            WidthAxis::Offsets => {
+                source.with_offset_width(if offsets == OffsetWidth::Eight {
+                    OffsetWidth::Two
+                } else {
+                    OffsetWidth::Eight
+                });
+            }
+            WidthAxis::Lengths => {
+                source.with_length_width(if lengths == LengthWidth::Eight {
+                    LengthWidth::Two
+                } else {
+                    LengthWidth::Eight
+                });
+            }
         }
-        WidthAxis::Lengths => {
-            source.with_length_width(if lengths == LengthWidth::Eight {
-                LengthWidth::Two
-            } else {
-                LengthWidth::Eight
-            });
-        }
-    }
-    source.create_dataset("source").with_data::<u8>(&[17, 19]);
-    let source = File::from_bytes(source.finish().unwrap()).unwrap();
+        source.create_dataset("source").with_data::<u8>(&[17, 19]);
+    });
     let error = destination
         .copy_from(&source, "source", "copied")
         .unwrap_err();

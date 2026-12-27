@@ -1,5 +1,6 @@
-use hdf5_pure::{AttrValue, Datatype, Error, File, FileBuilder, FormatError, GroupBuilder};
+use hdf5_pure::{AttrValue, Datatype, Error, FileBuilder, FormatError, GroupBuilder};
 use rstest::rstest;
+use test_util_hdf5::file_builder;
 
 #[rstest]
 #[case::committed_and_committed(DuplicateKind::CommittedAndCommitted)]
@@ -47,26 +48,24 @@ fn compact_groups_reject_duplicate_link_names(
 
 #[test]
 fn compact_groups_allow_distinct_link_names_and_attribute_replacement() {
-    let mut builder = FileBuilder::new();
-    builder.set_attr("version", AttrValue::I32(1));
-    builder.set_attr("version", AttrValue::I32(2));
-    builder.commit_datatype("shared_t", Datatype::i32());
-    builder
-        .create_dataset("shared_name")
-        .with_data::<i32>(&[10]);
-    builder
-        .create_group_with("nested", |group| {
-            group.set_attr("tag", AttrValue::String(String::from("first")));
-            group.set_attr("tag", AttrValue::String(String::from("second")));
-            group.commit_datatype("shared_t", Datatype::f64());
-            group.create_dataset("shared_name").with_data::<i32>(&[20]);
-            group.create_group_with("leaf", |_| Ok(()))?;
-            Ok(())
-        })
-        .unwrap();
-
-    let bytes = builder.finish().unwrap();
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder.set_attr("version", AttrValue::I32(1));
+        builder.set_attr("version", AttrValue::I32(2));
+        builder.commit_datatype("shared_t", Datatype::i32());
+        builder
+            .create_dataset("shared_name")
+            .with_data::<i32>(&[10]);
+        builder
+            .create_group_with("nested", |group| {
+                group.set_attr("tag", AttrValue::String(String::from("first")));
+                group.set_attr("tag", AttrValue::String(String::from("second")));
+                group.commit_datatype("shared_t", Datatype::f64());
+                group.create_dataset("shared_name").with_data::<i32>(&[20]);
+                group.create_group_with("leaf", |_| Ok(()))?;
+                Ok(())
+            })
+            .unwrap();
+    });
     assert_eq!(
         file.root().attrs().unwrap().get("version"),
         Some(&AttrValue::I32(2))

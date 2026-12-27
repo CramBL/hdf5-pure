@@ -4,6 +4,7 @@ use test_util::global_heap;
 use test_util::widths::Widths;
 
 use rstest::rstest;
+use test_util_hdf5::file_builder;
 use test_util_hdf5::file_builder::set_string_attrs;
 use test_util_hdf5::reader::ReadBackend;
 use test_util_hdf5::session;
@@ -162,11 +163,9 @@ const SPLIT_COUNT: usize = 2 * (u16::MAX as usize) + 7;
 fn vlen_dataset_spans_multiple_heap_collections() {
     let values = labels(SPLIT_COUNT);
     let refs: Vec<&str> = values.iter().map(String::as_str).collect();
-    let mut builder = hdf5_pure::FileBuilder::new();
-    builder.create_dataset("labels").with_vlen_strings(&refs);
-    let bytes = builder.finish().unwrap();
-
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder.create_dataset("labels").with_vlen_strings(&refs);
+    });
     let read = file.dataset("labels").unwrap().read_string().unwrap();
     assert_split_labels_roundtrip(&read, SPLIT_COUNT);
 }

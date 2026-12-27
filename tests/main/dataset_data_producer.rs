@@ -15,6 +15,7 @@ use hdf5_pure::{
 use rstest::rstest;
 
 use test_util::temp;
+use test_util_hdf5::file_builder;
 use test_util_hdf5::session;
 
 struct RecordingRampF64 {
@@ -371,20 +372,19 @@ fn emitter_reuses_one_cleared_output_buffer_across_blocks() {
     }
 
     let observations = Arc::new(Mutex::new(Vec::new()));
-    let mut builder = FileBuilder::new();
-    builder
-        .create_dataset("reused")
-        .with_data_producer(
-            Datatype::u8(),
-            &[100],
-            NonZeroU64::new(32).unwrap(),
-            Box::new(BufferReuseInspector {
-                observations: Arc::clone(&observations),
-            }),
-        )
-        .unwrap();
-    let bytes = builder.finish().unwrap();
-    let file = File::from_bytes(bytes).unwrap();
+    let file = file_builder::build_and_open(|builder| {
+        builder
+            .create_dataset("reused")
+            .with_data_producer(
+                Datatype::u8(),
+                &[100],
+                NonZeroU64::new(32).unwrap(),
+                Box::new(BufferReuseInspector {
+                    observations: Arc::clone(&observations),
+                }),
+            )
+            .unwrap();
+    });
     assert_eq!(
         file.dataset("reused").unwrap().read::<u8>().unwrap().len(),
         100
