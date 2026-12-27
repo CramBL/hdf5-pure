@@ -1643,12 +1643,7 @@ fn copy_from_file_rejects_destination_collision() {
 #[case::streaming(PositionedCopySource::Streaming)]
 #[case::from_source(PositionedCopySource::FromSource)]
 fn copy_from_positioned_source_matches_buffered_copy(#[case] source_kind: PositionedCopySource) {
-    let dir = tempfile::tempdir().unwrap();
-    let src_path = dir.path().join("source.h5");
-    let positioned_dst_path = dir.path().join("positioned_dst.h5");
-    let buffered_dst_path = dir.path().join("buffered_dst.h5");
-    {
-        let mut builder = FileBuilder::new();
+    let src = EditFixture::from_builder("source.h5", |builder| {
         let payload = builder.create_dataset("payload");
         payload.with_data::<f64>(&[1.5, 2.5, 3.5]);
         payload.set_attr("label", AttrValue::String("alpha".into()));
@@ -1664,49 +1659,46 @@ fn copy_from_positioned_source_matches_buffered_copy(#[case] source_kind: Positi
         inner.create_dataset("b").with_data::<f64>(&[9.0]);
         template.add_group(inner.finish());
         builder.add_group(template.finish());
-        builder.write(&src_path).unwrap();
-    }
-    let src_bytes = std::fs::read(&src_path).unwrap();
-    write_starter(&positioned_dst_path);
-    write_starter(&buffered_dst_path);
+    });
+    let src_bytes = src.bytes();
+    let positioned_dst = EditFixture::write_with("positioned_dst.h5", write_starter);
+    let buffered_dst = EditFixture::write_with("buffered_dst.h5", write_starter);
 
     {
-        let source = source_kind.open(&src_path);
-        let destination = session::open_rw(&positioned_dst_path).unwrap();
-        destination
-            .copy_from(&source, "payload", "payload_copy")
-            .unwrap();
-        destination
-            .copy_from(&source, "chunked", "chunked_copy")
-            .unwrap();
-        destination
-            .copy_from(&source, "template", "template_copy")
-            .unwrap();
+        let source = source_kind.open(src.path());
+        positioned_dst.edit(|destination| {
+            destination
+                .copy_from(&source, "payload", "payload_copy")
+                .unwrap();
+            destination
+                .copy_from(&source, "chunked", "chunked_copy")
+                .unwrap();
+            destination
+                .copy_from(&source, "template", "template_copy")
+                .unwrap();
+        });
         source.close().unwrap();
-        destination.commit().unwrap();
-        destination.close().unwrap();
     }
     {
         let source = File::from_bytes(src_bytes.clone()).unwrap();
-        let destination = session::open_rw(&buffered_dst_path).unwrap();
-        destination
-            .copy_from(&source, "payload", "payload_copy")
-            .unwrap();
-        destination
-            .copy_from(&source, "chunked", "chunked_copy")
-            .unwrap();
-        destination
-            .copy_from(&source, "template", "template_copy")
-            .unwrap();
+        buffered_dst.edit(|destination| {
+            destination
+                .copy_from(&source, "payload", "payload_copy")
+                .unwrap();
+            destination
+                .copy_from(&source, "chunked", "chunked_copy")
+                .unwrap();
+            destination
+                .copy_from(&source, "template", "template_copy")
+                .unwrap();
+        });
         source.close().unwrap();
-        destination.commit().unwrap();
-        destination.close().unwrap();
     }
 
-    assert_eq!(std::fs::read(&src_path).unwrap(), src_bytes);
+    assert_eq!(src.bytes(), src_bytes);
 
-    let positioned = File::open(&positioned_dst_path).unwrap();
-    let buffered = File::open(&buffered_dst_path).unwrap();
+    let positioned = positioned_dst.reopen();
+    let buffered = buffered_dst.reopen();
     assert_eq!(
         positioned
             .dataset("original")
@@ -1852,64 +1844,57 @@ fn copy_from_positioned_source_rejects_unsupported_sources_and_paths(
     #[values(PositionedCopySource::Streaming, PositionedCopySource::FromSource)]
     source_kind: PositionedCopySource,
 ) {
-    let dir = tempfile::tempdir().unwrap();
-    let source_file_path = dir.path().join("source.h5");
-    let destination_file_path = dir.path().join("destination.h5");
-    {
-        let mut builder = FileBuilder::new();
-        match case {
-            UnsupportedPositionedCopyCase::Userblock => {
-                builder.with_userblock(UserblockSize::MIN);
-                builder
-                    .create_dataset("payload")
-                    .with_data::<i32>(&[1, 2, 3]);
-            }
-            UnsupportedPositionedCopyCase::MismatchedWidths => {
-                builder
-                    .with_offset_width(OffsetWidth::Four)
-                    .with_length_width(LengthWidth::Four);
-                builder
-                    .create_dataset("payload")
-                    .with_data::<i32>(&[1, 2, 3]);
-            }
-            UnsupportedPositionedCopyCase::EmptySourcePath
-            | UnsupportedPositionedCopyCase::RootSourcePath
-            | UnsupportedPositionedCopyCase::EmptyDestinationPath => {
-                builder
-                    .create_dataset("payload")
-                    .with_data::<i32>(&[1, 2, 3]);
-            }
-            UnsupportedPositionedCopyCase::VariableLengthAttribute => {
-                let dataset = builder.create_dataset("payload");
-                dataset.with_data::<i32>(&[1, 2, 3]);
-                dataset.set_attr(
-                    "tags",
-                    AttrValue::VarLenAsciiCharArray(vec!["one".into(), "two".into()]),
-                );
-            }
-            UnsupportedPositionedCopyCase::ReferenceDataset => {
-                builder
-                    .create_dataset("target")
-                    .with_data::<i32>(&[1, 2, 3]);
-                builder
-                    .create_dataset("refs")
-                    .with_path_references(&["target"]);
-            }
-            UnsupportedPositionedCopyCase::SharedHeaderMessage => {
-                builder.commit_datatype("integer_type", Datatype::i32());
-                builder
-                    .create_dataset("shared")
-                    .with_data::<i32>(&[1, 2, 3])
-                    .with_committed_datatype("integer_type");
-            }
+    let source_fixture = EditFixture::from_builder("source.h5", |builder| match case {
+        UnsupportedPositionedCopyCase::Userblock => {
+            builder.with_userblock(UserblockSize::MIN);
+            builder
+                .create_dataset("payload")
+                .with_data::<i32>(&[1, 2, 3]);
         }
-        builder.write(&source_file_path).unwrap();
-    }
-    write_starter(&destination_file_path);
-    let dst_before = std::fs::read(&destination_file_path).unwrap();
+        UnsupportedPositionedCopyCase::MismatchedWidths => {
+            builder
+                .with_offset_width(OffsetWidth::Four)
+                .with_length_width(LengthWidth::Four);
+            builder
+                .create_dataset("payload")
+                .with_data::<i32>(&[1, 2, 3]);
+        }
+        UnsupportedPositionedCopyCase::EmptySourcePath
+        | UnsupportedPositionedCopyCase::RootSourcePath
+        | UnsupportedPositionedCopyCase::EmptyDestinationPath => {
+            builder
+                .create_dataset("payload")
+                .with_data::<i32>(&[1, 2, 3]);
+        }
+        UnsupportedPositionedCopyCase::VariableLengthAttribute => {
+            let dataset = builder.create_dataset("payload");
+            dataset.with_data::<i32>(&[1, 2, 3]);
+            dataset.set_attr(
+                "tags",
+                AttrValue::VarLenAsciiCharArray(vec!["one".into(), "two".into()]),
+            );
+        }
+        UnsupportedPositionedCopyCase::ReferenceDataset => {
+            builder
+                .create_dataset("target")
+                .with_data::<i32>(&[1, 2, 3]);
+            builder
+                .create_dataset("refs")
+                .with_path_references(&["target"]);
+        }
+        UnsupportedPositionedCopyCase::SharedHeaderMessage => {
+            builder.commit_datatype("integer_type", Datatype::i32());
+            builder
+                .create_dataset("shared")
+                .with_data::<i32>(&[1, 2, 3])
+                .with_committed_datatype("integer_type");
+        }
+    });
+    let destination_fixture = EditFixture::write_with("destination.h5", write_starter);
+    let dst_before = destination_fixture.bytes();
 
-    let source = source_kind.open(&source_file_path);
-    let destination = session::open_rw(&destination_file_path).unwrap();
+    let source = source_kind.open(source_fixture.path());
+    let destination = destination_fixture.open_rw();
     let err = destination
         .copy_from(&source, source_object_path, destination_object_path)
         .unwrap_err();
@@ -1917,7 +1902,7 @@ fn copy_from_positioned_source_rejects_unsupported_sources_and_paths(
     assert!(!destination.has_staged_edits());
     source.close().unwrap();
     destination.close().unwrap();
-    assert_eq!(std::fs::read(&destination_file_path).unwrap(), dst_before);
+    assert_eq!(destination_fixture.bytes(), dst_before);
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1936,18 +1921,13 @@ enum UnsupportedPositionedCopyCase {
 #[case::streaming(PositionedCopySource::Streaming)]
 #[case::from_source(PositionedCopySource::FromSource)]
 fn copy_from_positioned_source_rejects_missing_path(#[case] source_kind: PositionedCopySource) {
-    let dir = tempfile::tempdir().unwrap();
-    let src_path = dir.path().join("source.h5");
-    let dst_path = dir.path().join("destination.h5");
-    {
-        let mut builder = FileBuilder::new();
+    let src = EditFixture::from_builder("source.h5", |builder| {
         builder.create_dataset("present").with_data::<i32>(&[1]);
-        builder.write(&src_path).unwrap();
-    }
-    write_starter(&dst_path);
+    });
+    let dst = EditFixture::write_with("destination.h5", write_starter);
 
-    let source = source_kind.open(&src_path);
-    let destination = session::open_rw(&dst_path).unwrap();
+    let source = source_kind.open(src.path());
+    let destination = dst.open_rw();
     let err = destination
         .copy_from(&source, "ghost", "copied")
         .unwrap_err();
@@ -1962,19 +1942,14 @@ fn copy_from_positioned_source_rejects_missing_path(#[case] source_kind: Positio
 fn copy_from_positioned_source_rejects_destination_collision(
     #[case] source_kind: PositionedCopySource,
 ) {
-    let dir = tempfile::tempdir().unwrap();
-    let src_path = dir.path().join("source.h5");
-    let dst_path = dir.path().join("destination.h5");
-    {
-        let mut builder = FileBuilder::new();
+    let src = EditFixture::from_builder("source.h5", |builder| {
         builder.create_dataset("payload").with_data::<i32>(&[1]);
-        builder.write(&src_path).unwrap();
-    }
-    write_starter(&dst_path);
-    let dst_before = std::fs::read(&dst_path).unwrap();
+    });
+    let dst = EditFixture::write_with("destination.h5", write_starter);
+    let dst_before = dst.bytes();
 
-    let source = source_kind.open(&src_path);
-    let destination = session::open_rw(&dst_path).unwrap();
+    let source = source_kind.open(src.path());
+    let destination = dst.open_rw();
     destination
         .copy_from(&source, "payload", "original")
         .unwrap();
@@ -1985,7 +1960,7 @@ fn copy_from_positioned_source_rejects_destination_collision(
     );
     source.close().unwrap();
     drop(destination);
-    assert_eq!(std::fs::read(&dst_path).unwrap(), dst_before);
+    assert_eq!(dst.bytes(), dst_before);
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -2008,19 +1983,15 @@ impl PositionedCopySource {
 
 #[test]
 fn copy_from_same_read_write_file_and_clone_copies_dataset() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("self_copy.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("self_copy.h5", write_starter);
 
-    let file = session::open_rw(&path).unwrap();
-    let cloned = file.clone();
-    file.copy_from(&file, "original", "copied_self").unwrap();
-    file.copy_from(&cloned, "original", "copied_clone").unwrap();
-    drop(cloned);
-    file.commit().unwrap();
-    file.close().unwrap();
+    fixture.edit(|file| {
+        let cloned = file.clone();
+        file.copy_from(file, "original", "copied_self").unwrap();
+        file.copy_from(&cloned, "original", "copied_clone").unwrap();
+    });
 
-    let reopened = File::open(&path).unwrap();
+    let reopened = fixture.reopen();
     assert_eq!(
         reopened.dataset("original").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0, 4.0]
@@ -2046,13 +2017,10 @@ fn copy_from_same_read_write_file_and_clone_copies_dataset() {
 
 #[test]
 fn copy_from_distinct_read_write_source_copies_committed_dataset() {
-    let dir = tempfile::tempdir().unwrap();
-    let src_path = dir.path().join("source.h5");
-    let dst_path = dir.path().join("destination.h5");
-    write_starter(&src_path);
-    write_starter(&dst_path);
+    let src = EditFixture::write_with("source.h5", write_starter);
+    let dst = EditFixture::write_with("destination.h5", write_starter);
 
-    let source = session::open_rw(&src_path).unwrap();
+    let source = src.open_rw();
     source
         .root()
         .create_dataset("added", |builder| {
@@ -2062,13 +2030,12 @@ fn copy_from_distinct_read_write_source_copies_committed_dataset() {
         .unwrap();
     source.commit().unwrap();
 
-    let destination = session::open_rw(&dst_path).unwrap();
-    destination.copy_from(&source, "added", "imported").unwrap();
-    destination.commit().unwrap();
+    dst.edit(|destination| {
+        destination.copy_from(&source, "added", "imported").unwrap();
+    });
     source.close().unwrap();
-    destination.close().unwrap();
 
-    let reopened = File::open(&dst_path).unwrap();
+    let reopened = dst.reopen();
     let imported = reopened.dataset("imported").unwrap();
     assert_eq!(imported.read::<i32>().unwrap(), vec![42, 43, 44]);
     assert_eq!(
@@ -2088,25 +2055,20 @@ fn copy_same_file_still_allows_variable_length_attribute() {
     // Regression guard: the foreign-address refusal is cross-file only. An in-file
     // `copy` of a dataset carrying a variable-length attribute still works (the
     // copy shares the source file's global heap).
-    let path = temp::temp_path("hdf5_pure_xcopy_infile_vlen.h5");
-    {
-        let mut b = FileBuilder::new();
+    let fixture = EditFixture::from_builder("hdf5_pure_xcopy_infile_vlen.h5", |b| {
         let ds = b.create_dataset("src");
         ds.with_data::<i32>(&[1, 2, 3]);
         ds.set_attr(
             "tags",
             AttrValue::VarLenAsciiCharArray(vec!["one".into(), "two".into()]),
         );
-        b.write(&path).unwrap();
-    }
+    });
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session.copy("src", "dup").unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let src_attrs = file.dataset("src").unwrap().attrs().unwrap();
     assert_eq!(file.dataset("dup").unwrap().attrs().unwrap(), src_attrs);
     assert_eq!(
@@ -2117,21 +2079,18 @@ fn copy_same_file_still_allows_variable_length_attribute() {
 
 #[test]
 fn superblock_eof_matches_file_size_after_edit() {
-    let path = temp::temp_path("hdf5_pure_edit_eof.h5");
-    write_starter(&path);
-    {
-        let session = session::open_rw(&path).unwrap();
+    let fixture = EditFixture::write_with("hdf5_pure_edit_eof.h5", write_starter);
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("more", |b| {
                 b.with_data::<f64>(&[1.0, 2.0, 3.0]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
-    let on_disk = std::fs::metadata(&path).unwrap().len();
+    let file = fixture.reopen();
+    let on_disk = fixture.file_size();
     // The edit updates the superblock's logical end-of-file to the new size.
     assert_eq!(file.file_size(), on_disk);
     assert_eq!(file.superblock().eof_address().get(), on_disk);
@@ -2141,22 +2100,19 @@ fn superblock_eof_matches_file_size_after_edit() {
 /// the original dataset is left intact.
 #[test]
 fn add_chunked_dataset() {
-    let path = temp::temp_path("hdf5_pure_edit_add_chunked.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_edit_add_chunked.h5", write_starter);
 
     let data: Vec<f64> = (0..100).map(|i| f64::from(i) * 0.5).collect();
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("chunky", |b| {
                 b.with_data::<f64>(&data).with_chunks(&[25]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let chunky = file.dataset("chunky").unwrap();
     assert_eq!(chunky.shape().unwrap(), vec![100]);
     assert_eq!(chunky.read::<f64>().unwrap(), data);
@@ -2167,19 +2123,17 @@ fn add_chunked_dataset() {
     );
     // The superblock's end-of-file matches the physical size after appending the
     // chunk data, index, and header.
-    assert_eq!(file.file_size(), std::fs::metadata(&path).unwrap().len());
+    assert_eq!(file.file_size(), fixture.file_size());
 }
 
 /// Deflate, shuffle+deflate, and fletcher32 filtered datasets each round-trip
 /// through the in-place editor and the reader.
 #[test]
 fn add_filtered_datasets() {
-    let path = temp::temp_path("hdf5_pure_edit_add_filtered.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_edit_add_filtered.h5", write_starter);
 
     let data: Vec<f64> = (0..200).map(f64::from).collect();
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("deflated", |b| {
@@ -2205,10 +2159,9 @@ fn add_filtered_datasets() {
                     .with_fletcher32();
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     for name in ["deflated", "shuffled", "checked"] {
         assert_eq!(
             file.dataset(name).unwrap().read::<f64>().unwrap(),
@@ -2216,18 +2169,16 @@ fn add_filtered_datasets() {
             "dataset {name} did not round-trip"
         );
     }
-    assert_eq!(file.file_size(), std::fs::metadata(&path).unwrap().len());
+    assert_eq!(file.file_size(), fixture.file_size());
 }
 
 /// A lossless integer scale-offset dataset round-trips.
 #[test]
 fn add_scale_offset_dataset() {
-    let path = temp::temp_path("hdf5_pure_edit_add_scaleoffset.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_edit_add_scaleoffset.h5", write_starter);
 
     let data: Vec<i32> = (0..120).map(|i| 1000 + (i % 7)).collect();
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("counts", |b| {
@@ -2236,10 +2187,9 @@ fn add_scale_offset_dataset() {
                     .with_scale_offset(ScaleOffset::Integer(0));
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     assert_eq!(file.dataset("counts").unwrap().read::<i32>().unwrap(), data);
 }
 
@@ -2247,12 +2197,10 @@ fn add_scale_offset_dataset() {
 /// (exercises edge chunks and the fixed-array index used for >1 chunk).
 #[test]
 fn add_2d_chunked_dataset() {
-    let path = temp::temp_path("hdf5_pure_edit_add_2d_chunked.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_edit_add_2d_chunked.h5", write_starter);
 
     let data: Vec<i32> = (0..(7 * 5)).collect();
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("grid", |b| {
@@ -2261,10 +2209,9 @@ fn add_2d_chunked_dataset() {
                     .with_chunks(&[3, 2]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let grid = file.dataset("grid").unwrap();
     assert_eq!(grid.shape().unwrap(), vec![7, 5]);
     assert_eq!(grid.read::<i32>().unwrap(), data);
@@ -2275,12 +2222,10 @@ fn add_2d_chunked_dataset() {
 /// Extensible-Array chunk index.
 #[test]
 fn add_extensible_dataset() {
-    let path = temp::temp_path("hdf5_pure_edit_add_extensible.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_edit_add_extensible.h5", write_starter);
 
     let data: Vec<i32> = (0..64).collect();
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("stream", |b| {
@@ -2290,26 +2235,23 @@ fn add_extensible_dataset() {
                     .with_chunks(&[16]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let stream = file.dataset("stream").unwrap();
     assert_eq!(stream.shape().unwrap(), vec![64]);
     assert_eq!(stream.read::<i32>().unwrap(), data);
-    assert_eq!(file.file_size(), std::fs::metadata(&path).unwrap().len());
+    assert_eq!(file.file_size(), fixture.file_size());
 }
 
 /// One commit can mix a contiguous dataset and a chunked/compressed dataset
 /// into a nested group, alongside the original.
 #[test]
 fn add_mixed_contiguous_and_chunked_in_group() {
-    let path = temp::temp_path("hdf5_pure_edit_add_mixed.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_edit_add_mixed.h5", write_starter);
 
     let wave: Vec<f64> = (0..512).map(|i| (f64::from(i) * 0.1).cos()).collect();
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session.root().create_group("run").unwrap();
         session
             .root()
@@ -2326,10 +2268,9 @@ fn add_mixed_contiguous_and_chunked_in_group() {
                     .with_deflate(DeflateLevel::Six);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     assert_eq!(
         file.dataset("run/scalarish")
             .unwrap()
@@ -2345,17 +2286,15 @@ fn add_mixed_contiguous_and_chunked_in_group() {
         file.dataset("original").unwrap().read::<f64>().unwrap(),
         vec![1.0, 2.0, 3.0, 4.0]
     );
-    assert_eq!(file.file_size(), std::fs::metadata(&path).unwrap().len());
+    assert_eq!(file.file_size(), fixture.file_size());
 }
 
 /// A chunked dataset whose datatype is `f64` still reports the right dtype after
 /// an in-place add, confirming the header is a faithful chunked dataset header.
 #[test]
 fn added_chunked_dataset_reports_dtype() {
-    let path = temp::temp_path("hdf5_pure_edit_chunked_dtype.h5");
-    write_starter(&path);
-    {
-        let session = session::open_rw(&path).unwrap();
+    let fixture = EditFixture::write_with("hdf5_pure_edit_chunked_dtype.h5", write_starter);
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("c", |b| {
@@ -2364,9 +2303,8 @@ fn added_chunked_dataset_reports_dtype() {
                     .with_deflate(DeflateLevel::Three);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
-    let file = File::open(&path).unwrap();
+    });
+    let file = fixture.reopen();
     assert_eq!(
         file.dataset("c")
             .unwrap()
@@ -2382,12 +2320,10 @@ fn added_chunked_dataset_reports_dtype() {
 #[test]
 #[cfg(feature = "zfp")]
 fn add_zfp_dataset() {
-    let path = temp::temp_path("hdf5_pure_edit_add_zfp.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_edit_add_zfp.h5", write_starter);
 
     let data: Vec<f64> = (0..256).map(|i| (f64::from(i) * 0.05).sin()).collect();
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("zfp", |b| {
@@ -2396,10 +2332,9 @@ fn add_zfp_dataset() {
                     .with_zfp(ZfpRate::try_from(32.0).unwrap());
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let back = file.dataset("zfp").unwrap().read::<f64>().unwrap();
     assert_eq!(back.len(), data.len());
     let max_err = data
@@ -2421,32 +2356,27 @@ fn malformed_chunked_requests_are_rejected_without_writing(
     #[case] configure: fn(&mut DatasetBuilder),
     #[case] expected: &str,
 ) {
-    let path = temp::temp_path("geometry.h5");
-    write_starter(&path);
-    let before = std::fs::read(&path).unwrap();
-    {
-        let session = session::open_rw(&path).unwrap();
+    let fixture = EditFixture::write_with("geometry.h5", write_starter);
+    let before = fixture.bytes();
+    fixture.edit(|session| {
         let error = session.root().create_dataset("bad", configure).unwrap_err();
         let Error::Format(FormatError::InvalidChunkGeometry(reason)) = error else {
             panic!("expected a structured geometry error, got {error:?}");
         };
         assert_eq!(reason, expected);
         assert!(!session.has_staged_edits());
-        session.commit().unwrap();
-    }
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    });
+    assert_eq!(fixture.bytes(), before);
 }
 
 // ---- write_dataset: in-place value overwrite (issue #79) ----
 
 #[test]
 fn write_dataset_same_size_overwrites_in_place() {
-    let path = temp::temp_path("hdf5_pure_write_same_size.h5");
-    write_starter(&path); // "original" = [1.0, 2.0, 3.0, 4.0] (contiguous f64)
-    let size_before = std::fs::metadata(&path).unwrap().len();
+    let fixture = EditFixture::write_with("hdf5_pure_write_same_size.h5", write_starter); // "original" = [1.0, 2.0, 3.0, 4.0] (contiguous f64)
+    let size_before = fixture.file_size();
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .dataset("original")
             .unwrap()
@@ -2454,17 +2384,16 @@ fn write_dataset_same_size_overwrites_in_place() {
                 b.with_data::<f64>(&[9.0, 8.0, 7.0, 6.0]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
     // Same-length overwrite reuses the existing block: the file does not grow.
-    let size_after = std::fs::metadata(&path).unwrap().len();
+    let size_after = fixture.file_size();
     assert_eq!(
         size_after, size_before,
         "same-size write should not grow file"
     );
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let ds = file.dataset("original").unwrap();
     assert_eq!(
         ds.datatype().unwrap().numeric_kind(),
@@ -2480,11 +2409,10 @@ fn write_dataset_resize_keeping_shape_is_a_reshape_and_refused() {
     // reshape, not a value overwrite, and is refused. (The genuine relocation
     // path — overwriting a never-written, undefined-address dataset — is exercised
     // in the crosscheck against the C library, which can create one.)
-    let path = temp::temp_path("hdf5_pure_write_resize_refused.h5");
-    write_starter(&path); // "original" = 4 f64
-    let before = std::fs::read(&path).unwrap();
+    let fixture = EditFixture::write_with("hdf5_pure_write_resize_refused.h5", write_starter); // "original" = 4 f64
+    let before = fixture.bytes();
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         session
             .dataset("original")
             .unwrap()
@@ -2498,25 +2426,17 @@ fn write_dataset_resize_keeping_shape_is_a_reshape_and_refused() {
             "dataset overwrite shape does not match the on-disk dataset (overwrite, not reshape)",
         );
     }
-    assert_eq!(
-        std::fs::read(&path).unwrap(),
-        before,
-        "file modified on refusal"
-    );
+    assert_eq!(fixture.bytes(), before, "file modified on refusal");
 }
 
 #[test]
 fn write_dataset_in_a_nested_group() {
-    let path = temp::temp_path("hdf5_pure_write_nested.h5");
-    {
-        let mut b = FileBuilder::new();
+    let fixture = EditFixture::from_builder("hdf5_pure_write_nested.h5", |b| {
         let mut g = b.create_group("grp");
         g.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
         b.add_group(g.finish());
-        b.write(&path).unwrap();
-    }
-    {
-        let session = session::open_rw(&path).unwrap();
+    });
+    fixture.edit(|session| {
         // Same size (in place) for the nested dataset.
         session
             .dataset("grp/inner")
@@ -2525,9 +2445,8 @@ fn write_dataset_in_a_nested_group() {
                 b.with_data::<i32>(&[10, 20, 30]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
-    let file = File::open(&path).unwrap();
+    });
+    let file = fixture.reopen();
     assert_eq!(
         file.dataset("grp/inner").unwrap().read::<i32>().unwrap(),
         vec![10, 20, 30]
@@ -2536,11 +2455,10 @@ fn write_dataset_in_a_nested_group() {
 
 #[test]
 fn write_dataset_rejects_datatype_mismatch() {
-    let path = temp::temp_path("hdf5_pure_write_type_mismatch.h5");
-    write_starter(&path); // f64
-    let before = std::fs::read(&path).unwrap();
+    let fixture = EditFixture::write_with("hdf5_pure_write_type_mismatch.h5", write_starter); // f64
+    let before = fixture.bytes();
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         // i32 data for an f64 dataset: a retype, refused.
         session
             .dataset("original")
@@ -2555,28 +2473,21 @@ fn write_dataset_rejects_datatype_mismatch() {
             "dataset overwrite datatype does not match the on-disk dataset (overwrite, not retype)",
         );
     }
-    assert_eq!(
-        std::fs::read(&path).unwrap(),
-        before,
-        "file modified on refusal"
-    );
+    assert_eq!(fixture.bytes(), before, "file modified on refusal");
 }
 
 #[test]
 fn write_dataset_rejects_shape_mismatch() {
-    let path = temp::temp_path("hdf5_pure_write_shape_mismatch.h5");
-    {
-        let mut b = FileBuilder::new();
+    let fixture = EditFixture::from_builder("hdf5_pure_write_shape_mismatch.h5", |b| {
         // A 2-D dataset, so a 1-D replacement of the same element count is a
         // reshape (different dataspace bytes), which is refused.
         b.create_dataset("m")
             .with_data::<i32>(&[1, 2, 3, 4, 5, 6])
             .with_shape(&[2, 3]);
-        b.write(&path).unwrap();
-    }
-    let before = std::fs::read(&path).unwrap();
+    });
+    let before = fixture.bytes();
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         session
             .dataset("m")
             .unwrap()
@@ -2590,24 +2501,20 @@ fn write_dataset_rejects_shape_mismatch() {
             "dataset overwrite shape does not match the on-disk dataset (overwrite, not reshape)",
         );
     }
-    assert_eq!(
-        std::fs::read(&path).unwrap(),
-        before,
-        "file modified on refusal"
-    );
+    assert_eq!(fixture.bytes(), before, "file modified on refusal");
 }
 
 #[test]
 fn write_dataset_rejects_missing_target() {
-    let path = temp::temp_path("hdf5_pure_write_missing.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_write_missing.h5", write_starter);
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         // The missing target is now reported when the handle is resolved, before
         // an overwrite can be staged, rather than at commit.
         let err = session.dataset("nope").unwrap_err();
         test_util_hdf5::assertion::path_not_found(err, "nope");
         assert!(!session.has_staged_edits());
+        session.close().unwrap();
     }
 }
 
@@ -2679,24 +2586,17 @@ fn write_dataset_overwrites_unfiltered_chunked_via_new_chunks() {
 
 #[test]
 fn write_dataset_overwrites_2d_edge_chunked_via_new_chunks() {
-    let path = temp::temp_path("hdf5_pure_write_2d_edge_chunked.h5");
     let orig: Vec<i32> = (0..35).collect();
-    {
-        let mut b = FileBuilder::new();
+    let fixture = EditFixture::from_builder("hdf5_pure_write_2d_edge_chunked.h5", |b| {
         b.create_dataset("g")
             .with_data::<i32>(&orig)
             .with_shape(&[7, 5])
             .with_chunks(&[3, 2]);
-        b.write(&path).unwrap();
-    }
-    let header_before = test_util_hdf5::storage::root_object_address(
-        &File::open(&path).unwrap(),
-        &std::fs::read(&path).unwrap(),
-        "g",
-    );
+    });
+    let header_before =
+        test_util_hdf5::storage::root_object_address(&fixture.reopen(), &fixture.bytes(), "g");
     let updated: Vec<i32> = orig.iter().rev().copied().collect();
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .dataset("g")
             .unwrap()
@@ -2704,11 +2604,10 @@ fn write_dataset_overwrites_2d_edge_chunked_via_new_chunks() {
                 b.with_data::<i32>(&updated).with_shape(&[7, 5]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
-    let file = File::open(&path).unwrap();
+    });
+    let file = fixture.reopen();
     assert_eq!(
-        test_util_hdf5::storage::root_object_address(&file, &std::fs::read(&path).unwrap(), "g"),
+        test_util_hdf5::storage::root_object_address(&file, &fixture.bytes(), "g"),
         header_before
     );
     let g = file.dataset("g").unwrap();
@@ -2720,11 +2619,9 @@ fn write_dataset_overwrites_2d_edge_chunked_via_new_chunks() {
 /// overwritten in place.
 #[test]
 fn write_dataset_overwrites_extensible_chunked_in_place() {
-    let path = temp::temp_path("hdf5_pure_write_extensible_chunked.h5");
+    let fixture = EditFixture::write_with("hdf5_pure_write_extensible_chunked.h5", write_starter);
     let orig: Vec<f64> = (0..60).map(f64::from).collect();
-    write_starter(&path);
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("ext", |b| {
@@ -2734,11 +2631,9 @@ fn write_dataset_overwrites_extensible_chunked_in_place() {
                     .with_maxshape(&[MaxExtent::unlimited()]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
     let updated: Vec<f64> = orig.iter().map(|v| v * 2.0).collect();
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .dataset("ext")
             .unwrap()
@@ -2746,19 +2641,16 @@ fn write_dataset_overwrites_extensible_chunked_in_place() {
                 b.with_data::<f64>(&updated).with_shape(&[60]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
-    let file = File::open(&path).unwrap();
+    });
+    let file = fixture.reopen();
     assert_eq!(file.dataset("ext").unwrap().read::<f64>().unwrap(), updated);
 }
 
 #[test]
 fn write_dataset_overwrites_fletcher32_chunked_via_new_chunks() {
-    let path = temp::temp_path("hdf5_pure_write_fletcher_chunked.h5");
+    let fixture = EditFixture::write_with("hdf5_pure_write_fletcher_chunked.h5", write_starter);
     let orig: Vec<f64> = (0..128).map(f64::from).collect();
-    write_starter(&path);
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("ck", |b| {
@@ -2768,16 +2660,11 @@ fn write_dataset_overwrites_fletcher32_chunked_via_new_chunks() {
                     .with_fletcher32();
             })
             .unwrap();
-        session.commit().unwrap();
-    }
-    let header_before = test_util_hdf5::storage::root_object_address(
-        &File::open(&path).unwrap(),
-        &std::fs::read(&path).unwrap(),
-        "ck",
-    );
+    });
+    let header_before =
+        test_util_hdf5::storage::root_object_address(&fixture.reopen(), &fixture.bytes(), "ck");
     let updated: Vec<f64> = orig.iter().map(|v| v + 1000.0).collect();
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .dataset("ck")
             .unwrap()
@@ -2785,11 +2672,10 @@ fn write_dataset_overwrites_fletcher32_chunked_via_new_chunks() {
                 b.with_data::<f64>(&updated).with_shape(&[128]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
-    let file = File::open(&path).unwrap();
+    });
+    let file = fixture.reopen();
     assert_eq!(
-        test_util_hdf5::storage::root_object_address(&file, &std::fs::read(&path).unwrap(), "ck"),
+        test_util_hdf5::storage::root_object_address(&file, &fixture.bytes(), "ck"),
         header_before
     );
     let ck = file.dataset("ck").unwrap();
@@ -2799,24 +2685,17 @@ fn write_dataset_overwrites_fletcher32_chunked_via_new_chunks() {
 
 #[test]
 fn write_dataset_overwrites_deflate_chunked_equal_size_via_new_chunks() {
-    let path = temp::temp_path("hdf5_pure_write_deflate_equal.h5");
     let data: Vec<f64> = (0..200).map(f64::from).collect();
-    {
-        let mut b = FileBuilder::new();
+    let fixture = EditFixture::from_builder("hdf5_pure_write_deflate_equal.h5", |b| {
         b.create_dataset("d")
             .with_data::<f64>(&data)
             .with_shape(&[200])
             .with_chunks(&[50])
             .with_deflate(DeflateLevel::Six);
-        b.write(&path).unwrap();
-    }
-    let header_before = test_util_hdf5::storage::root_object_address(
-        &File::open(&path).unwrap(),
-        &std::fs::read(&path).unwrap(),
-        "d",
-    );
-    {
-        let session = session::open_rw(&path).unwrap();
+    });
+    let header_before =
+        test_util_hdf5::storage::root_object_address(&fixture.reopen(), &fixture.bytes(), "d");
+    fixture.edit(|session| {
         session
             .dataset("d")
             .unwrap()
@@ -2824,11 +2703,10 @@ fn write_dataset_overwrites_deflate_chunked_equal_size_via_new_chunks() {
                 b.with_data::<f64>(&data).with_shape(&[200]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
-    let file = File::open(&path).unwrap();
+    });
+    let file = fixture.reopen();
     assert_eq!(
-        test_util_hdf5::storage::root_object_address(&file, &std::fs::read(&path).unwrap(), "d"),
+        test_util_hdf5::storage::root_object_address(&file, &fixture.bytes(), "d"),
         header_before
     );
     let d = file.dataset("d").unwrap();
@@ -2840,23 +2718,19 @@ fn write_dataset_overwrites_deflate_chunked_equal_size_via_new_chunks() {
 /// new values still read back and the dataset stays chunked + compressed.
 #[test]
 fn write_dataset_overwrites_deflate_chunked_relocates_on_size_change() {
-    let path = temp::temp_path("hdf5_pure_write_deflate_relocate.h5");
     // Highly compressible original, then incompressible-ish replacement.
     let orig: Vec<i32> = vec![0; 4096];
-    {
-        let mut b = FileBuilder::new();
+    let fixture = EditFixture::from_builder("hdf5_pure_write_deflate_relocate.h5", |b| {
         b.create_dataset("d")
             .with_data::<i32>(&orig)
             .with_shape(&[4096])
             .with_chunks(&[512])
             .with_deflate(DeflateLevel::Six);
-        b.write(&path).unwrap();
-    }
+    });
     let updated: Vec<i32> = (0..4096i32)
         .map(|i| i.wrapping_mul(2_654_435_761u32 as i32) ^ (i << 3))
         .collect();
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .dataset("d")
             .unwrap()
@@ -2864,9 +2738,8 @@ fn write_dataset_overwrites_deflate_chunked_relocates_on_size_change() {
                 b.with_data::<i32>(&updated).with_shape(&[4096]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
-    let file = File::open(&path).unwrap();
+    });
+    let file = fixture.reopen();
     let d = file.dataset("d").unwrap();
     assert_eq!(d.read::<i32>().unwrap(), updated);
     assert!(
@@ -3037,10 +2910,9 @@ fn write_dataset_rejects_filtered_request() {
     // A builder that itself requests chunking/filtering is refused as "not a
     // value overwrite" before the on-disk dataset is even consulted — which is
     // why the refusal arrives from `write_staged` and not from the commit.
-    let path = temp::temp_path("hdf5_pure_write_filtered_request.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_write_filtered_request.h5", write_starter);
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         let err = session
             .dataset("original")
             .unwrap()
@@ -3058,6 +2930,7 @@ fn write_dataset_rejects_filtered_request() {
             !session.has_staged_edits(),
             "a refused overwrite must not be left staged"
         );
+        session.close().unwrap();
     }
 }
 
@@ -3065,11 +2938,10 @@ fn write_dataset_rejects_filtered_request() {
 fn write_dataset_rejects_staged_attributes() {
     // Attributes set on the write_dataset builder cannot be applied by a value
     // overwrite, so they must be refused rather than silently dropped.
-    let path = temp::temp_path("hdf5_pure_write_attr_refused.h5");
-    write_starter(&path);
-    let before = std::fs::read(&path).unwrap();
+    let fixture = EditFixture::write_with("hdf5_pure_write_attr_refused.h5", write_starter);
+    let before = fixture.bytes();
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         let err = session
             .dataset("original")
             .unwrap()
@@ -3086,26 +2958,19 @@ fn write_dataset_rejects_staged_attributes() {
             !session.has_staged_edits(),
             "a refused overwrite must not be left staged"
         );
+        session.close().unwrap();
     }
-    assert_eq!(
-        std::fs::read(&path).unwrap(),
-        before,
-        "file modified on refusal"
-    );
+    assert_eq!(fixture.bytes(), before, "file modified on refusal");
 }
 
 #[test]
 fn write_dataset_alongside_other_edits() {
     // A value overwrite coexists with an addition and a delete in one commit.
-    let path = temp::temp_path("hdf5_pure_write_mixed.h5");
-    {
-        let mut b = FileBuilder::new();
+    let fixture = EditFixture::from_builder("hdf5_pure_write_mixed.h5", |b| {
         b.create_dataset("keep").with_data::<f64>(&[1.0, 2.0]);
         b.create_dataset("doomed").with_data::<i32>(&[9]);
-        b.write(&path).unwrap();
-    }
-    {
-        let session = session::open_rw(&path).unwrap();
+    });
+    fixture.edit(|session| {
         session
             .dataset("keep")
             .unwrap()
@@ -3120,9 +2985,8 @@ fn write_dataset_alongside_other_edits() {
             })
             .unwrap();
         session.root().delete("doomed").unwrap();
-        session.commit().unwrap();
-    }
-    let file = File::open(&path).unwrap();
+    });
+    let file = fixture.reopen();
     assert_eq!(
         file.dataset("keep").unwrap().read::<f64>().unwrap(),
         vec![5.0, 6.0]
@@ -3138,11 +3002,9 @@ fn write_dataset_alongside_other_edits() {
 fn write_dataset_with_no_other_edits_takes_inplace_fast_path() {
     // A lone same-size overwrite must not rewrite headers or flip the root: the
     // only on-disk bytes that change are the data block itself.
-    let path = temp::temp_path("hdf5_pure_write_fastpath.h5");
-    write_starter(&path);
-    let before = std::fs::read(&path).unwrap();
-    {
-        let session = session::open_rw(&path).unwrap();
+    let fixture = EditFixture::write_with("hdf5_pure_write_fastpath.h5", write_starter);
+    let before = fixture.bytes();
+    fixture.edit(|session| {
         session
             .dataset("original")
             .unwrap()
@@ -3150,11 +3012,10 @@ fn write_dataset_with_no_other_edits_takes_inplace_fast_path() {
                 b.with_data::<f64>(&[1.0, 2.0, 3.0, 4.0]);
             })
             .unwrap(); // identical bytes
-        session.commit().unwrap();
-    }
+    });
     // Identical data written back in place leaves the file byte-for-byte the same.
     assert_eq!(
-        std::fs::read(&path).unwrap(),
+        fixture.bytes(),
         before,
         "in-place rewrite of identical data changed the file"
     );
@@ -3166,11 +3027,9 @@ fn write_dataset_with_no_other_edits_takes_inplace_fast_path() {
 /// same commit.
 #[test]
 fn add_empty_dataset_via_edit_session() {
-    let path = temp::temp_path("hdf5_pure_edit_add_empty.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_edit_add_empty.h5", write_starter);
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("empty", |b| {
@@ -3183,10 +3042,9 @@ fn add_empty_dataset_via_edit_session() {
                 b.with_data::<i32>(&[7, 8]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let empty = file.dataset("empty").unwrap();
     assert_eq!(empty.shape().unwrap(), vec![0, 3]);
     assert_eq!(
@@ -3211,12 +3069,10 @@ fn add_empty_dataset_via_edit_session() {
 /// the shape contains a `0` dimension, not just for non-empty shapes.
 #[test]
 fn add_empty_dataset_with_mismatched_data_is_rejected_without_writing() {
-    let path = temp::temp_path("hdf5_pure_edit_add_empty_mismatched.h5");
-    write_starter(&path);
-    let before = std::fs::read(&path).unwrap();
+    let fixture = EditFixture::write_with("hdf5_pure_edit_add_empty_mismatched.h5", write_starter);
+    let before = fixture.bytes();
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         let err = session
             .root()
             .create_dataset("bogus", |b| {
@@ -3234,10 +3090,9 @@ fn add_empty_dataset_with_mismatched_data_is_rejected_without_writing() {
                 element_size: NonZeroU32::new(8).unwrap().into()
             }
         );
-        session.commit().unwrap();
-    }
+    });
 
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(fixture.bytes(), before);
 }
 
 /// A provenance-tagged dataset (issue #105) can be added in place; the
@@ -3249,11 +3104,9 @@ fn add_empty_dataset_with_mismatched_data_is_rejected_without_writing() {
 fn add_provenance_dataset_via_edit_session() {
     use hdf5_pure::VerifyResult;
 
-    let path = temp::temp_path("hdf5_pure_edit_add_provenance.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_edit_add_provenance.h5", write_starter);
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("sensor", |b| {
@@ -3264,10 +3117,9 @@ fn add_provenance_dataset_via_edit_session() {
                 );
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let ds = file.dataset("sensor").unwrap();
     assert_eq!(ds.read::<f64>().unwrap(), vec![1.0, 2.0, 3.0]);
     assert_eq!(ds.verify_provenance().unwrap(), VerifyResult::Ok);
@@ -3296,11 +3148,10 @@ fn add_provenance_dataset_via_edit_session() {
 fn appending_to_a_staged_provenance_dataset_keeps_its_hash_true() {
     use hdf5_pure::VerifyResult;
 
-    let path = temp::temp_path("hdf5_pure_edit_provenance_append_staged.h5");
-    write_starter(&path);
+    let fixture =
+        EditFixture::write_with("hdf5_pure_edit_provenance_append_staged.h5", write_starter);
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         let mut col = session
             .root()
             .create_dataset("col", |b| {
@@ -3316,10 +3167,9 @@ fn appending_to_a_staged_provenance_dataset_keeps_its_hash_true() {
         })
         .unwrap();
         assert_eq!(col.shape().unwrap(), vec![4]);
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let ds = file.dataset("col").unwrap();
     assert_eq!(ds.read::<f64>().unwrap(), vec![1.0, 2.0, 3.0, 4.0]);
     assert_eq!(
@@ -3356,11 +3206,10 @@ fn appending_to_a_staged_provenance_dataset_keeps_its_hash_true() {
 fn add_provenance_chunked_dataset_via_edit_session() {
     use hdf5_pure::VerifyResult;
 
-    let path = temp::temp_path("hdf5_pure_edit_add_provenance_chunked.h5");
-    write_starter(&path);
+    let fixture =
+        EditFixture::write_with("hdf5_pure_edit_add_provenance_chunked.h5", write_starter);
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("sensor_chunked", |b| {
@@ -3371,10 +3220,9 @@ fn add_provenance_chunked_dataset_via_edit_session() {
                     .with_provenance("test-suite", "2026-02-19T12:00:00Z", None);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let ds = file.dataset("sensor_chunked").unwrap();
     assert_eq!(ds.read::<f64>().unwrap(), vec![1.0, 2.0, 3.0, 4.0]);
     assert_eq!(ds.verify_provenance().unwrap(), VerifyResult::Ok);
@@ -3397,11 +3245,10 @@ fn add_provenance_chunked_dataset_via_edit_session() {
 #[cfg(feature = "provenance")]
 #[test]
 fn add_provenance_dataset_at_attr_budget_boundary_via_edit_session() {
-    let path = temp::temp_path("hdf5_pure_edit_add_provenance_at_budget.h5");
-    write_starter(&path);
+    let fixture =
+        EditFixture::write_with("hdf5_pure_edit_add_provenance_at_budget.h5", write_starter);
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("sensor_at_budget", |ds| {
@@ -3413,10 +3260,9 @@ fn add_provenance_dataset_at_attr_budget_boundary_via_edit_session() {
                 ds.with_provenance("test-suite", "2026-02-19T12:00:00Z", Some("bench"));
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let ds = file.dataset("sensor_at_budget").unwrap();
     assert_eq!(ds.read::<f64>().unwrap(), vec![1.0, 2.0]);
     let attrs = ds.attrs().unwrap();
@@ -3440,14 +3286,13 @@ fn add_provenance_dataset_at_attr_budget_boundary_via_edit_session() {
 #[cfg(feature = "provenance")]
 #[test]
 fn add_provenance_dataset_over_attr_budget_uses_a_heap() {
-    let path = temp::temp_path("hdf5_pure_edit_add_provenance_over_budget.h5");
-    write_starter(&path);
-    assert!(!fractal_heap::has_fractal_heap(
-        &std::fs::read(&path).unwrap()
-    ));
+    let fixture = EditFixture::write_with(
+        "hdf5_pure_edit_add_provenance_over_budget.h5",
+        write_starter,
+    );
+    assert!(!fractal_heap::has_fractal_heap(&fixture.bytes()));
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("sensor_over_budget", |ds| {
@@ -3459,14 +3304,13 @@ fn add_provenance_dataset_over_attr_budget_uses_a_heap() {
                 ds.with_provenance("test-suite", "2026-02-19T12:00:00Z", Some("bench"));
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
     assert!(
-        fractal_heap::has_fractal_heap(&std::fs::read(&path).unwrap()),
+        fractal_heap::has_fractal_heap(&fixture.bytes()),
         "nine attributes are one past what the object header holds",
     );
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let attrs = file.dataset("sensor_over_budget").unwrap().attrs().unwrap();
     assert_eq!(attrs.len(), 9);
     for i in 0..5 {
@@ -3483,11 +3327,9 @@ fn add_provenance_dataset_over_attr_budget_uses_a_heap() {
 /// patched during commit, alongside the dataset's own fixed-size attributes.
 #[test]
 fn add_dataset_with_variable_length_attribute_via_edit_session() {
-    let path = temp::temp_path("hdf5_pure_edit_add_dataset_vlen_attr.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_edit_add_dataset_vlen_attr.h5", write_starter);
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("labeled", |ds| {
@@ -3503,10 +3345,9 @@ fn add_dataset_with_variable_length_attribute_via_edit_session() {
                 ds.set_attr("scale", AttrValue::F64(2.5));
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let ds = file.dataset("labeled").unwrap();
     assert_eq!(ds.read::<i32>().unwrap(), vec![1, 2, 3]);
     let attrs = ds.attrs().unwrap();
@@ -3532,12 +3373,10 @@ fn add_dataset_with_variable_length_attribute_via_edit_session() {
 /// refused when chunked, not VL attributes).
 #[test]
 fn add_chunked_dataset_with_variable_length_attribute_via_edit_session() {
-    let path = temp::temp_path("hdf5_pure_edit_add_chunked_vlen_attr.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_edit_add_chunked_vlen_attr.h5", write_starter);
 
     let data: Vec<f64> = (0..100).map(|i| f64::from(i) * 0.5).collect();
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("chunky_labeled", |b| {
@@ -3547,10 +3386,9 @@ fn add_chunked_dataset_with_variable_length_attribute_via_edit_session() {
                 );
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let ds = file.dataset("chunky_labeled").unwrap();
     assert_eq!(ds.read::<f64>().unwrap(), data);
     assert_eq!(
@@ -3570,18 +3408,15 @@ fn add_chunked_dataset_with_variable_length_attribute_via_edit_session() {
 /// `u16::MAX` bytes.
 #[test]
 fn add_dataset_with_oversized_variable_length_attribute_uses_a_heap() {
-    let path = temp::temp_path("hdf5_pure_edit_add_oversized_vlen_attr.h5");
-    write_starter(&path);
-    assert!(!fractal_heap::has_fractal_heap(
-        &std::fs::read(&path).unwrap()
-    ));
+    let fixture =
+        EditFixture::write_with("hdf5_pure_edit_add_oversized_vlen_attr.h5", write_starter);
+    assert!(!fractal_heap::has_fractal_heap(&fixture.bytes()));
 
     // Each element serializes to a fixed-size 16-byte global-heap reference;
     // 5000 of them (80000 bytes) comfortably overflows the object header's
     // 2-byte (`u16::MAX` = 65535) message-size field.
     let strings: Vec<String> = (0..5000).map(|i| i.to_string()).collect();
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("oversized", |b| {
@@ -3589,14 +3424,13 @@ fn add_dataset_with_oversized_variable_length_attribute_uses_a_heap() {
                     .set_attr("tags", AttrValue::VarLenAsciiCharArray(strings.clone()));
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
     assert!(
-        fractal_heap::has_fractal_heap(&std::fs::read(&path).unwrap()),
+        fractal_heap::has_fractal_heap(&fixture.bytes()),
         "an attribute the object header cannot describe belongs in a heap",
     );
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     assert_eq!(
         file.dataset("oversized")
             .unwrap()
@@ -3609,21 +3443,19 @@ fn add_dataset_with_oversized_variable_length_attribute_uses_a_heap() {
 
 #[test]
 fn add_vlen_string_dataset_via_edit_session() {
-    let path = temp::temp_path("hdf5_pure_edit_add_vlen_string_dataset.h5");
-    write_starter(&path);
+    let fixture =
+        EditFixture::write_with("hdf5_pure_edit_add_vlen_string_dataset.h5", write_starter);
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("labels", |b| {
                 b.with_vlen_strings(&["alpha", "", "gamma"]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let ds = file.dataset("labels").unwrap();
     assert_eq!(
         ds.read_string().unwrap(),
@@ -3638,12 +3470,11 @@ fn add_vlen_string_dataset_via_edit_session() {
 
 #[test]
 fn add_chunked_vlen_string_dataset_is_rejected_without_writing() {
-    let path = temp::temp_path("hdf5_pure_edit_add_chunked_vlen_string.h5");
-    write_starter(&path);
-    let before = std::fs::read(&path).unwrap();
+    let fixture =
+        EditFixture::write_with("hdf5_pure_edit_add_chunked_vlen_string.h5", write_starter);
+    let before = fixture.bytes();
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         let err = session
             .root()
             .create_dataset("labels", |b| {
@@ -3654,10 +3485,9 @@ fn add_chunked_vlen_string_dataset_is_rejected_without_writing() {
             &err,
             "chunked or extensible variable-length-string datasets cannot be added in place yet",
         );
-        session.commit().unwrap();
-    }
+    });
 
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(fixture.bytes(), before);
 }
 
 /// An object-reference dataset (issue #105) can be added in place, targeting
