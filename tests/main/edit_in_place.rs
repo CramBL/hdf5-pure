@@ -24,7 +24,7 @@ use test_util::fractal_heap;
 use test_util::temp;
 use test_util_hdf5::dataset::{self, Filter, Unlimited};
 use test_util_hdf5::global_heap_fixture::{self, Fixture, Form};
-use test_util_hdf5::session;
+use test_util_hdf5::session::{self, EditFixture};
 
 /// Write a starter file with one dataset, returning its path.
 fn write_starter(path: &Path) {
@@ -36,26 +36,23 @@ fn write_starter(path: &Path) {
 
 #[test]
 fn add_dataset_preserves_original_and_adds_new() {
-    let path = temp::temp_path("hdf5_pure_edit_add_one.h5");
-    write_starter(&path);
-    let size_before = std::fs::metadata(&path).unwrap().len();
+    let fixture = EditFixture::write_with("hdf5_pure_edit_add_one.h5", write_starter);
+    let size_before = fixture.file_size();
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("added", |b| {
                 b.with_data::<i32>(&[10, 20, 30]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
     // Only grew; existing bytes were not rewritten.
-    let size_after = std::fs::metadata(&path).unwrap().len();
+    let size_after = fixture.file_size();
     assert!(size_after > size_before);
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     // Original dataset still intact.
     let orig = file.dataset("original").unwrap();
     assert_eq!(
@@ -79,11 +76,9 @@ fn add_dataset_preserves_original_and_adds_new() {
 
 #[test]
 fn add_multiple_datasets_in_one_commit() {
-    let path = temp::temp_path("hdf5_pure_edit_add_many.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_edit_add_many.h5", write_starter);
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("a", |b| {
@@ -96,10 +91,9 @@ fn add_multiple_datasets_in_one_commit() {
                 b.with_data::<i32>(&[7, 8, 9]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     assert_eq!(
         file.dataset("a").unwrap().read::<f64>().unwrap(),
         vec![1.5, 2.5]
@@ -116,11 +110,10 @@ fn add_multiple_datasets_in_one_commit() {
 
 #[test]
 fn successive_commits_accumulate() {
-    let path = temp::temp_path("hdf5_pure_edit_successive.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_edit_successive.h5", write_starter);
 
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         session
             .root()
             .create_dataset("first", |b| {
@@ -135,9 +128,10 @@ fn successive_commits_accumulate() {
             })
             .unwrap();
         session.commit().unwrap();
+        session.close().unwrap();
     }
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     assert_eq!(
         file.dataset("first").unwrap().read::<i32>().unwrap(),
         vec![1]
@@ -154,11 +148,9 @@ fn successive_commits_accumulate() {
 
 #[test]
 fn add_dataset_with_multidim_shape() {
-    let path = temp::temp_path("hdf5_pure_edit_2d.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_edit_2d.h5", write_starter);
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("matrix", |b| {
@@ -166,10 +158,9 @@ fn add_dataset_with_multidim_shape() {
                     .with_shape(&[2, 3]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let m = file.dataset("matrix").unwrap();
     assert_eq!(m.shape().unwrap(), vec![2, 3]);
     assert_eq!(m.read::<f64>().unwrap(), vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
@@ -177,31 +168,24 @@ fn add_dataset_with_multidim_shape() {
 
 #[test]
 fn commit_without_staged_datasets_is_noop() {
-    let path = temp::temp_path("hdf5_pure_edit_noop.h5");
-    write_starter(&path);
-    let before = std::fs::read(&path).unwrap();
+    let fixture = EditFixture::write_with("hdf5_pure_edit_noop.h5", write_starter);
+    let before = fixture.bytes();
 
-    {
-        let session = session::open_rw(&path).unwrap();
-        session.commit().unwrap();
-    }
+    fixture.edit(|_session| {});
 
-    let after = std::fs::read(&path).unwrap();
+    let after = fixture.bytes();
     assert_eq!(before, after, "empty commit must not modify the file");
 }
 
 #[test]
 fn create_group_at_root() {
-    let path = temp::temp_path("hdf5_pure_edit_group.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_edit_group.h5", write_starter);
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session.root().create_group("results").unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     assert_eq!(file.root().groups().unwrap(), vec!["results".to_owned()]);
     // The new group is empty and openable.
     assert!(
@@ -220,11 +204,9 @@ fn create_group_at_root() {
 
 #[test]
 fn add_dataset_into_new_nested_group() {
-    let path = temp::temp_path("hdf5_pure_edit_nested.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_edit_nested.h5", write_starter);
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session.root().create_group("measurements").unwrap();
         session.root().create_group("measurements/run1").unwrap();
         session
@@ -233,10 +215,9 @@ fn add_dataset_into_new_nested_group() {
                 b.with_data::<f64>(&[10.0, 11.0, 12.0]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let ds = file.dataset("measurements/run1/signal").unwrap();
     assert_eq!(ds.read::<f64>().unwrap(), vec![10.0, 11.0, 12.0]);
     // Ancestors and the original survive.
@@ -252,11 +233,10 @@ fn add_dataset_into_new_nested_group() {
 
 #[test]
 fn add_into_existing_group_across_commits() {
-    let path = temp::temp_path("hdf5_pure_edit_existing_group.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_edit_existing_group.h5", write_starter);
 
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         session.root().create_group("g").unwrap();
         session
             .root()
@@ -273,9 +253,10 @@ fn add_into_existing_group_across_commits() {
             })
             .unwrap();
         session.commit().unwrap();
+        session.close().unwrap();
     }
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     assert_eq!(
         file.dataset("g/a").unwrap().read::<i32>().unwrap(),
         vec![1, 2]
@@ -291,11 +272,9 @@ fn add_into_existing_group_across_commits() {
 
 #[test]
 fn add_into_two_sibling_groups_one_commit() {
-    let path = temp::temp_path("hdf5_pure_edit_siblings.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_edit_siblings.h5", write_starter);
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session.root().create_group("x").unwrap();
         session.root().create_group("y").unwrap();
         session
@@ -310,22 +289,20 @@ fn add_into_two_sibling_groups_one_commit() {
                 b.with_data::<i32>(&[2]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     assert_eq!(file.dataset("x/d").unwrap().read::<i32>().unwrap(), vec![1]);
     assert_eq!(file.dataset("y/d").unwrap().read::<i32>().unwrap(), vec![2]);
 }
 
 #[test]
 fn dataset_into_missing_group_is_rejected() {
-    let path = temp::temp_path("hdf5_pure_edit_missing_group.h5");
-    write_starter(&path);
-    let before = std::fs::read(&path).unwrap();
+    let fixture = EditFixture::write_with("hdf5_pure_edit_missing_group.h5", write_starter);
+    let before = fixture.bytes();
 
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         session
             .root()
             .create_dataset("nope/d", |b| {
@@ -335,20 +312,19 @@ fn dataset_into_missing_group_is_rejected() {
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::path_not_found(err, "nope");
     }
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(fixture.bytes(), before);
 }
 
 #[test]
 fn duplicate_name_is_rejected_without_writing() {
-    let path = temp::temp_path("hdf5_pure_edit_dup.h5");
-    write_starter(&path);
-    let before = std::fs::read(&path).unwrap();
+    let fixture = EditFixture::write_with("hdf5_pure_edit_dup.h5", write_starter);
+    let before = fixture.bytes();
 
     // Collide with the existing "original" dataset. Refused where it is staged,
     // since `create_dataset` returns a handle onto what it stages and there is
     // no new object for one to address.
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         let err = session
             .root()
             .create_dataset("original", |b| {
@@ -360,7 +336,7 @@ fn duplicate_name_is_rejected_without_writing() {
             "a link with this name already exists in the target group",
         );
     }
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(fixture.bytes(), before);
 
     // Collide between two datasets staged in the same commit. Neither shadows an
     // object in the file, but the by-path index keeps the first record, so the
@@ -368,7 +344,7 @@ fn duplicate_name_is_rejected_without_writing() {
     // the commit refused the batch. Refused where it is staged, for the same
     // reason the file collision above is.
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         session
             .root()
             .create_dataset("dup", |b| {
@@ -386,13 +362,13 @@ fn duplicate_name_is_rejected_without_writing() {
             "this session already stages an object with this name in the target group\nHINT: delete it to discard that creation before staging another in its place",
         );
     }
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(fixture.bytes(), before);
 
     // A group creation collides with a staged dataset, and a dataset creation
     // with a staged group: one path, two objects, and a handle onto either
     // reports the kind the index found first.
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         session
             .root()
             .create_dataset("mixed", |b| {
@@ -406,7 +382,7 @@ fn duplicate_name_is_rejected_without_writing() {
         );
     }
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         session.root().create_group("mixed").unwrap();
         let err = session
             .root()
@@ -419,7 +395,7 @@ fn duplicate_name_is_rejected_without_writing() {
             "this session already stages an object with this name in the target group\nHINT: delete it to discard that creation before staging another in its place",
         );
     }
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(fixture.bytes(), before);
 }
 
 /// The refusal above leaves the session holding exactly what it held before the
@@ -427,10 +403,9 @@ fn duplicate_name_is_rejected_without_writing() {
 /// it. A rejected duplicate must not discard the creation it collided with.
 #[test]
 fn refused_duplicate_leaves_the_first_creation_standing() {
-    let path = temp::temp_path("hdf5_pure_edit_dup_first_stands.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_edit_dup_first_stands.h5", write_starter);
 
-    let session = session::open_rw(&path).unwrap();
+    let session = fixture.open_rw();
     let first = session
         .root()
         .create_dataset("dup", |b| {
@@ -458,9 +433,9 @@ fn refused_duplicate_leaves_the_first_creation_standing() {
     assert_eq!(first.read::<i32>().unwrap(), vec![1, 2, 3]);
     // Windows refuses a second open while the session still holds its lock.
     drop(first);
-    drop(session);
+    session.close().unwrap();
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     assert_eq!(
         file.dataset("dup").unwrap().read::<i32>().unwrap(),
         vec![1, 2, 3]
@@ -469,10 +444,9 @@ fn refused_duplicate_leaves_the_first_creation_standing() {
 
 #[test]
 fn discarding_a_staged_creation_frees_its_name_again() {
-    let path = temp::temp_path("hdf5_pure_edit_dup_discard.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_edit_dup_discard.h5", write_starter);
 
-    let session = session::open_rw(&path).unwrap();
+    let session = fixture.open_rw();
     session
         .root()
         .create_dataset("swap", |b| {
@@ -490,9 +464,9 @@ fn discarding_a_staged_creation_frees_its_name_again() {
     session.commit().unwrap();
     // Windows refuses a second open while the session still holds its lock.
     drop(second);
-    drop(session);
+    session.close().unwrap();
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     assert_eq!(
         file.dataset("swap").unwrap().read::<f64>().unwrap(),
         vec![4.0, 5.0]
@@ -504,10 +478,9 @@ fn discarding_a_staged_creation_frees_its_name_again() {
 /// attributes and children are added to a group already staged.
 #[test]
 fn restaging_a_group_addresses_the_same_group() {
-    let path = temp::temp_path("hdf5_pure_edit_dup_group.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_edit_dup_group.h5", write_starter);
 
-    let session = session::open_rw(&path).unwrap();
+    let session = fixture.open_rw();
     let first = session.root().create_group("g").unwrap();
     first.set_attr("from", AttrValue::I64(1)).unwrap();
     let again = session.root().create_group("g").unwrap();
@@ -521,9 +494,9 @@ fn restaging_a_group_addresses_the_same_group() {
     // Windows refuses a second open while the session still holds its lock.
     drop(again);
     drop(first);
-    drop(session);
+    session.close().unwrap();
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let attrs = file.group("g").unwrap().attrs().unwrap();
     assert_eq!(attrs.get("from"), Some(&AttrValue::I64(1)));
     assert_eq!(attrs.get("also"), Some(&AttrValue::I64(2)));
@@ -535,19 +508,16 @@ fn restaging_a_group_addresses_the_same_group() {
 
 #[test]
 fn delete_dataset_from_root() {
-    let path = temp::temp_path("hdf5_pure_edit_del_root.h5");
-    let mut b = FileBuilder::new();
-    b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
-    b.create_dataset("remove").with_data::<i32>(&[9, 9]);
-    b.write(&path).unwrap();
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_del_root.h5", |b| {
+        b.create_dataset("keep").with_data::<i32>(&[1, 2, 3]);
+        b.create_dataset("remove").with_data::<i32>(&[9, 9]);
+    });
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session.root().delete("remove").unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     assert_eq!(file.root().datasets().unwrap(), vec!["keep".to_owned()]);
     assert_eq!(
         file.dataset("keep").unwrap().read::<i32>().unwrap(),
@@ -558,10 +528,8 @@ fn delete_dataset_from_root() {
 
 #[test]
 fn delete_nested_group_subtree() {
-    let path = temp::temp_path("hdf5_pure_edit_del_nested.h5");
-    write_starter(&path);
-    {
-        let session = session::open_rw(&path).unwrap();
+    let fixture = EditFixture::write_with("hdf5_pure_edit_del_nested.h5", write_starter);
+    fixture.edit(|session| {
         session.root().create_group("grp").unwrap();
         session
             .root()
@@ -575,17 +543,14 @@ fn delete_nested_group_subtree() {
                 b.with_data::<i32>(&[7]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
     // Delete the whole group "grp" (its subtree becomes unreachable).
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session.root().delete("grp").unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     test_util_hdf5::assertion::path_not_found(file.group("grp").unwrap_err(), "grp");
     test_util_hdf5::assertion::path_not_found(file.dataset("grp/inner").unwrap_err(), "grp");
     // Siblings and original survive.
@@ -605,10 +570,8 @@ fn delete_nested_group_subtree() {
 
 #[test]
 fn delete_one_of_nested_then_keep_group() {
-    let path = temp::temp_path("hdf5_pure_edit_del_one.h5");
-    write_starter(&path);
-    {
-        let session = session::open_rw(&path).unwrap();
+    let fixture = EditFixture::write_with("hdf5_pure_edit_del_one.h5", write_starter);
+    fixture.edit(|session| {
         session.root().create_group("g").unwrap();
         session
             .root()
@@ -622,15 +585,12 @@ fn delete_one_of_nested_then_keep_group() {
                 b.with_data::<i32>(&[2]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
-    {
-        let session = session::open_rw(&path).unwrap();
+    });
+    fixture.edit(|session| {
         session.root().delete("g/a").unwrap(); // remove one member, keep the group and g/b
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     test_util_hdf5::assertion::path_not_found(file.dataset("g/a").unwrap_err(), "g/a");
     assert_eq!(file.dataset("g/b").unwrap().read::<i32>().unwrap(), vec![2]);
     assert_eq!(
@@ -641,13 +601,11 @@ fn delete_one_of_nested_then_keep_group() {
 
 #[test]
 fn add_and_delete_in_one_commit() {
-    let path = temp::temp_path("hdf5_pure_edit_add_del.h5");
-    let mut b = FileBuilder::new();
-    b.create_dataset("old").with_data::<i32>(&[1]);
-    b.write(&path).unwrap();
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_add_del.h5", |b| {
+        b.create_dataset("old").with_data::<i32>(&[1]);
+    });
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("new", |b| {
@@ -655,10 +613,9 @@ fn add_and_delete_in_one_commit() {
             })
             .unwrap();
         session.root().delete("old").unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     assert_eq!(file.root().datasets().unwrap(), vec!["new".to_owned()]);
     assert_eq!(file.dataset("new").unwrap().read::<i32>().unwrap(), vec![2]);
     test_util_hdf5::assertion::path_not_found(file.dataset("old").unwrap_err(), "old");
@@ -666,28 +623,25 @@ fn add_and_delete_in_one_commit() {
 
 #[test]
 fn delete_missing_or_overlapping_is_rejected() {
-    let path = temp::temp_path("hdf5_pure_edit_del_reject.h5");
-    write_starter(&path);
-    let before = std::fs::read(&path).unwrap();
+    let fixture = EditFixture::write_with("hdf5_pure_edit_del_reject.h5", write_starter);
+    let before = fixture.bytes();
 
     // Nothing to delete.
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         session.root().delete("ghost").unwrap();
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::path_not_found(err, "ghost");
     }
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(fixture.bytes(), before);
 
     // Delete /g while adding under it in the same commit → overlap rejected.
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session.root().create_group("g").unwrap();
-        session.commit().unwrap();
-    }
-    let mid = std::fs::read(&path).unwrap();
+    });
+    let mid = fixture.bytes();
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         session.root().delete("g").unwrap();
         session
             .root()
@@ -701,23 +655,20 @@ fn delete_missing_or_overlapping_is_rejected() {
             "a deletion overlaps an addition in the same commit\nHINT: replace the path instead, or use separate commits",
         );
     }
-    assert_eq!(std::fs::read(&path).unwrap(), mid);
+    assert_eq!(fixture.bytes(), mid);
 }
 
 #[test]
 fn copy_dataset_to_new_name() {
-    let path = temp::temp_path("hdf5_pure_edit_copy_ds.h5");
-    let mut b = FileBuilder::new();
-    b.create_dataset("src").with_data::<f64>(&[1.5, 2.5, 3.5]);
-    b.write(&path).unwrap();
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_copy_ds.h5", |b| {
+        b.create_dataset("src").with_data::<f64>(&[1.5, 2.5, 3.5]);
+    });
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session.copy("src", "dup").unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     // Original and copy both present and identical.
     assert_eq!(
         file.dataset("src").unwrap().read::<f64>().unwrap(),
@@ -739,10 +690,8 @@ fn copy_dataset_to_new_name() {
 
 #[test]
 fn copy_group_subtree() {
-    let path = temp::temp_path("hdf5_pure_edit_copy_grp.h5");
-    write_starter(&path);
-    {
-        let session = session::open_rw(&path).unwrap();
+    let fixture = EditFixture::write_with("hdf5_pure_edit_copy_grp.h5", write_starter);
+    fixture.edit(|session| {
         session.root().create_group("template").unwrap();
         session.root().create_group("template/inner").unwrap();
         session
@@ -757,17 +706,14 @@ fn copy_group_subtree() {
                 b.with_data::<f64>(&[9.0]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
     // Copy the whole subtree under a new name.
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session.copy("template", "run1").unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     // Deep structure duplicated.
     assert_eq!(
         file.dataset("run1/a").unwrap().read::<i32>().unwrap(),
@@ -790,18 +736,15 @@ fn copy_group_subtree() {
 
 #[test]
 fn copy_into_subgroup() {
-    let path = temp::temp_path("hdf5_pure_edit_copy_into.h5");
-    let mut b = FileBuilder::new();
-    b.create_dataset("payload").with_data::<i32>(&[7, 8, 9]);
-    b.write(&path).unwrap();
-    {
-        let session = session::open_rw(&path).unwrap();
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_copy_into.h5", |b| {
+        b.create_dataset("payload").with_data::<i32>(&[7, 8, 9]);
+    });
+    fixture.edit(|session| {
         session.root().create_group("dest").unwrap();
         session.copy("payload", "dest/payload_copy").unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     assert_eq!(
         file.dataset("dest/payload_copy")
             .unwrap()
@@ -817,27 +760,24 @@ fn copy_into_subgroup() {
 
 #[test]
 fn copy_rejects_missing_source_and_cycle() {
-    let path = temp::temp_path("hdf5_pure_edit_copy_reject.h5");
-    write_starter(&path);
-    {
-        let session = session::open_rw(&path).unwrap();
+    let fixture = EditFixture::write_with("hdf5_pure_edit_copy_reject.h5", write_starter);
+    fixture.edit(|session| {
         session.root().create_group("g").unwrap();
-        session.commit().unwrap();
-    }
-    let before = std::fs::read(&path).unwrap();
+    });
+    let before = fixture.bytes();
 
     // Missing source.
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         session.copy("ghost", "x").unwrap();
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::path_not_found(err, "ghost");
     }
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(fixture.bytes(), before);
 
     // Copy a group into its own subtree.
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         session.copy("g", "g/inside").unwrap();
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
@@ -845,15 +785,13 @@ fn copy_rejects_missing_source_and_cycle() {
             "cannot copy an object into itself or its own subtree",
         );
     }
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(fixture.bytes(), before);
 }
 
 #[test]
 fn add_dataset_with_attributes() {
-    let path = temp::temp_path("hdf5_pure_edit_add_attrs.h5");
-    write_starter(&path);
-    {
-        let session = session::open_rw(&path).unwrap();
+    let fixture = EditFixture::write_with("hdf5_pure_edit_add_attrs.h5", write_starter);
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("measured", |ds| {
@@ -862,10 +800,9 @@ fn add_dataset_with_attributes() {
                 ds.set_attr("unit", AttrValue::String("m/s".into()));
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let ds = file.dataset("measured").unwrap();
     assert_eq!(ds.read::<f64>().unwrap(), vec![1.0, 2.0]);
     let attrs = ds.attrs().unwrap();
@@ -875,10 +812,8 @@ fn add_dataset_with_attributes() {
 
 #[test]
 fn create_group_with_attributes() {
-    let path = temp::temp_path("hdf5_pure_edit_group_attrs.h5");
-    write_starter(&path);
-    {
-        let session = session::open_rw(&path).unwrap();
+    let fixture = EditFixture::write_with("hdf5_pure_edit_group_attrs.h5", write_starter);
+    fixture.edit(|session| {
         session
             .root()
             .create_group_with("run", |g| {
@@ -886,10 +821,9 @@ fn create_group_with_attributes() {
                 g.set_attr("count", AttrValue::I64(2));
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let attrs = file.group("run").unwrap().attrs().unwrap();
     assert_eq!(
         attrs.get("kind"),
@@ -904,17 +838,15 @@ fn create_group_with_attributes() {
 
 #[test]
 fn edit_existing_group_attributes() {
-    let path = temp::temp_path("hdf5_pure_edit_existing_group_attrs.h5");
-    let mut b = FileBuilder::new();
-    let mut g = b.create_group("grp");
-    g.set_attr("status", AttrValue::String("old".into()));
-    g.set_attr("drop", AttrValue::I64(1));
-    g.create_dataset("data").with_data::<i32>(&[5, 6]);
-    b.add_group(g.finish());
-    b.write(&path).unwrap();
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_existing_group_attrs.h5", |b| {
+        let mut g = b.create_group("grp");
+        g.set_attr("status", AttrValue::String("old".into()));
+        g.set_attr("drop", AttrValue::I64(1));
+        g.create_dataset("data").with_data::<i32>(&[5, 6]);
+        b.add_group(g.finish());
+    });
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .group("grp")
             .unwrap()
@@ -930,10 +862,9 @@ fn edit_existing_group_attributes() {
             .root()
             .set_attr("root_tag", AttrValue::U64(9))
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let grp_attrs = file.group("grp").unwrap().attrs().unwrap();
     assert_eq!(
         grp_attrs.get("status"),
@@ -953,32 +884,24 @@ fn edit_existing_group_attributes() {
 
 #[test]
 fn group_attribute_edit_uses_final_compact_count() {
-    let path = temp::temp_path("hdf5_pure_edit_group_attr_final_count.h5");
-    let mut b = FileBuilder::new();
-    let mut g = b.create_group("grp");
-    for i in 0..8 {
-        g.set_attr(&format!("a{i}"), AttrValue::I64(i));
-    }
-    b.add_group(g.finish());
-    b.write(&path).unwrap();
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_group_attr_final_count.h5", |b| {
+        let mut g = b.create_group("grp");
+        for i in 0..8 {
+            g.set_attr(&format!("a{i}"), AttrValue::I64(i));
+        }
+        b.add_group(g.finish());
+    });
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .group("grp")
             .unwrap()
             .set_attr("new", AttrValue::I64(99))
             .unwrap();
         session.group("grp").unwrap().remove_attr("a0").unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let attrs = File::open(&path)
-        .unwrap()
-        .group("grp")
-        .unwrap()
-        .attrs()
-        .unwrap();
+    let attrs = fixture.reopen().group("grp").unwrap().attrs().unwrap();
     assert_eq!(attrs.len(), 8);
     assert!(!attrs.contains_key("a0"));
     assert_eq!(attrs.get("new"), Some(&AttrValue::I64(99)));
@@ -986,16 +909,15 @@ fn group_attribute_edit_uses_final_compact_count() {
 
 #[test]
 fn remove_missing_group_attribute_is_rejected_without_writing() {
-    let path = temp::temp_path("hdf5_pure_edit_missing_group_attr.h5");
-    let mut b = FileBuilder::new();
-    let mut g = b.create_group("grp");
-    g.set_attr("present", AttrValue::I64(1));
-    b.add_group(g.finish());
-    b.write(&path).unwrap();
-    let before = std::fs::read(&path).unwrap();
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_missing_group_attr.h5", |b| {
+        let mut g = b.create_group("grp");
+        g.set_attr("present", AttrValue::I64(1));
+        b.add_group(g.finish());
+    });
+    let before = fixture.bytes();
 
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         session
             .group("grp")
             .unwrap()
@@ -1005,16 +927,14 @@ fn remove_missing_group_attribute_is_rejected_without_writing() {
         test_util_hdf5::assertion::edit_unsupported(&err, "attribute to remove was not found");
     }
 
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(fixture.bytes(), before);
 }
 
 #[test]
 fn add_variable_length_root_attribute_via_edit_session() {
-    let path = temp::temp_path("hdf5_pure_edit_vlen_group_attr.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_edit_vlen_group_attr.h5", write_starter);
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .root()
             .set_attr(
@@ -1022,10 +942,9 @@ fn add_variable_length_root_attribute_via_edit_session() {
                 AttrValue::VarLenAsciiCharArray(vec!["a".into(), "b".into()]),
             )
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let attrs = file.root().attrs().unwrap();
     assert_eq!(
         attrs.get("fields"),
@@ -1043,18 +962,16 @@ fn add_variable_length_root_attribute_via_edit_session() {
 
 #[test]
 fn add_variable_length_group_attribute_then_remove_then_reset_in_one_commit() {
-    let path = temp::temp_path("hdf5_pure_edit_vlen_group_attr_sequence.h5");
-    let mut b = FileBuilder::new();
-    let mut g = b.create_group("grp");
-    g.set_attr(
-        "fields",
-        AttrValue::VarLenAsciiCharArray(vec!["old1".into(), "old2".into()]),
-    );
-    b.add_group(g.finish());
-    b.write(&path).unwrap();
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_vlen_group_attr_sequence.h5", |b| {
+        let mut g = b.create_group("grp");
+        g.set_attr(
+            "fields",
+            AttrValue::VarLenAsciiCharArray(vec!["old1".into(), "old2".into()]),
+        );
+        b.add_group(g.finish());
+    });
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         // Replace the existing variable-length attribute with a fixed-size
         // one, then remove it, then set a fresh variable-length value.
         session
@@ -1071,10 +988,9 @@ fn add_variable_length_group_attribute_then_remove_then_reset_in_one_commit() {
                 AttrValue::VarLenAsciiCharArray(vec!["new1".into(), "new2".into(), "new3".into()]),
             )
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let attrs = file.root().group("grp").unwrap().attrs().unwrap();
     assert_eq!(
         attrs.get("fields"),
@@ -1088,15 +1004,13 @@ fn add_variable_length_group_attribute_then_remove_then_reset_in_one_commit() {
 
 #[test]
 fn set_variable_length_group_attribute_over_existing_fixed_attribute_in_one_commit() {
-    let path = temp::temp_path("hdf5_pure_edit_vlen_group_attr_over_fixed.h5");
-    let mut b = FileBuilder::new();
-    let mut g = b.create_group("grp");
-    g.set_attr("fields", AttrValue::I64(42));
-    b.add_group(g.finish());
-    b.write(&path).unwrap();
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_vlen_group_attr_over_fixed.h5", |b| {
+        let mut g = b.create_group("grp");
+        g.set_attr("fields", AttrValue::I64(42));
+        b.add_group(g.finish());
+    });
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .group("grp")
             .unwrap()
@@ -1105,10 +1019,9 @@ fn set_variable_length_group_attribute_over_existing_fixed_attribute_in_one_comm
                 AttrValue::VarLenAsciiCharArray(vec!["new1".into(), "new2".into()]),
             )
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let attrs = file.root().group("grp").unwrap().attrs().unwrap();
     assert_eq!(attrs.len(), 1);
     assert_eq!(
@@ -1123,17 +1036,15 @@ fn set_variable_length_group_attribute_over_existing_fixed_attribute_in_one_comm
 // Six fixed-width attributes and two variable-length attributes fill the compact limit.
 #[test]
 fn add_variable_length_group_attributes_at_budget_boundary_in_one_commit() {
-    let path = temp::temp_path("hdf5_pure_edit_vlen_group_attr_at_budget.h5");
-    let mut b = FileBuilder::new();
-    let mut g = b.create_group("grp");
-    for i in 0..6i64 {
-        g.set_attr(&format!("a{i}"), AttrValue::I64(i));
-    }
-    b.add_group(g.finish());
-    b.write(&path).unwrap();
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_vlen_group_attr_at_budget.h5", |b| {
+        let mut g = b.create_group("grp");
+        for i in 0..6i64 {
+            g.set_attr(&format!("a{i}"), AttrValue::I64(i));
+        }
+        b.add_group(g.finish());
+    });
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .group("grp")
             .unwrap()
@@ -1150,10 +1061,9 @@ fn add_variable_length_group_attributes_at_budget_boundary_in_one_commit() {
                 AttrValue::VarLenAsciiCharArray(vec!["y0".into(), "y1".into()]),
             )
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let attrs = file.root().group("grp").unwrap().attrs().unwrap();
     assert_eq!(attrs.len(), 8);
     for i in 0..6i64 {
@@ -1178,20 +1088,16 @@ fn add_variable_length_group_attributes_at_budget_boundary_in_one_commit() {
 // Six fixed-width attributes and three variable-length attributes exceed the compact limit.
 #[test]
 fn add_variable_length_group_attributes_over_budget_use_a_heap() {
-    let path = temp::temp_path("hdf5_pure_edit_vlen_group_attr_over_budget.h5");
-    let mut b = FileBuilder::new();
-    let mut g = b.create_group("grp");
-    for i in 0..6i64 {
-        g.set_attr(&format!("a{i}"), AttrValue::I64(i));
-    }
-    b.add_group(g.finish());
-    b.write(&path).unwrap();
-    assert!(!fractal_heap::has_fractal_heap(
-        &std::fs::read(&path).unwrap()
-    ));
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_vlen_group_attr_over_budget.h5", |b| {
+        let mut g = b.create_group("grp");
+        for i in 0..6i64 {
+            g.set_attr(&format!("a{i}"), AttrValue::I64(i));
+        }
+        b.add_group(g.finish());
+    });
+    assert!(!fractal_heap::has_fractal_heap(&fixture.bytes()));
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         for i in 0..3 {
             session
                 .group("grp")
@@ -1202,14 +1108,13 @@ fn add_variable_length_group_attributes_over_budget_use_a_heap() {
                 )
                 .unwrap();
         }
-        session.commit().unwrap();
-    }
+    });
 
     assert!(
-        fractal_heap::has_fractal_heap(&std::fs::read(&path).unwrap()),
+        fractal_heap::has_fractal_heap(&fixture.bytes()),
         "six fixed plus three variable-length attributes are past the compact budget",
     );
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let attrs = file.group("grp").unwrap().attrs().unwrap();
     assert_eq!(attrs.len(), 9);
     for i in 0..6i64 {
@@ -1230,20 +1135,16 @@ fn add_variable_length_group_attributes_over_budget_use_a_heap() {
 /// the fixed-size one does.
 #[test]
 fn dense_group_attribute_storage_takes_a_variable_length_edit() {
-    let path = temp::temp_path("hdf5_pure_edit_dense_group_attr.h5");
-    let mut b = FileBuilder::new();
-    let mut g = b.create_group("grp");
-    for i in 0..12 {
-        g.set_attr(&format!("a{i}"), AttrValue::I64(i));
-    }
-    b.add_group(g.finish());
-    b.write(&path).unwrap();
-    assert!(fractal_heap::has_fractal_heap(
-        &std::fs::read(&path).unwrap()
-    ));
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_dense_group_attr.h5", |b| {
+        let mut g = b.create_group("grp");
+        for i in 0..12 {
+            g.set_attr(&format!("a{i}"), AttrValue::I64(i));
+        }
+        b.add_group(g.finish());
+    });
+    assert!(fractal_heap::has_fractal_heap(&fixture.bytes()));
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .group("grp")
             .unwrap()
@@ -1252,10 +1153,9 @@ fn dense_group_attribute_storage_takes_a_variable_length_edit() {
                 AttrValue::VarLenAsciiCharArray(vec!["a".into(), "b".into()]),
             )
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let attrs = file.group("grp").unwrap().attrs().unwrap();
     assert_eq!(attrs.len(), 13);
     assert_eq!(
@@ -1272,16 +1172,15 @@ fn dense_group_attribute_storage_takes_a_variable_length_edit() {
 
 #[test]
 fn deleting_group_with_attribute_edit_is_rejected_without_writing() {
-    let path = temp::temp_path("hdf5_pure_edit_delete_group_attr_overlap.h5");
-    let mut b = FileBuilder::new();
-    let mut g = b.create_group("grp");
-    g.set_attr("tag", AttrValue::I64(1));
-    b.add_group(g.finish());
-    b.write(&path).unwrap();
-    let before = std::fs::read(&path).unwrap();
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_delete_group_attr_overlap.h5", |b| {
+        let mut g = b.create_group("grp");
+        g.set_attr("tag", AttrValue::I64(1));
+        b.add_group(g.finish());
+    });
+    let before = fixture.bytes();
 
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         session.root().delete("grp").unwrap();
         session
             .group("grp")
@@ -1295,28 +1194,25 @@ fn deleting_group_with_attribute_edit_is_rejected_without_writing() {
         );
     }
 
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(fixture.bytes(), before);
 }
 
 #[test]
 fn copy_preserves_dataset_attributes() {
     // Exercises the "verbatim message bytes" claim: a copied dataset's
     // attributes (separate header messages) must survive byte-for-byte.
-    let path = temp::temp_path("hdf5_pure_edit_copy_attrs.h5");
-    let mut b = FileBuilder::new();
-    let ds = b.create_dataset("src");
-    ds.with_data::<i32>(&[5, 6, 7]);
-    ds.set_attr("label", AttrValue::String("alpha".into()));
-    ds.set_attr("scale", AttrValue::F64(2.5));
-    b.write(&path).unwrap();
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_copy_attrs.h5", |b| {
+        let ds = b.create_dataset("src");
+        ds.with_data::<i32>(&[5, 6, 7]);
+        ds.set_attr("label", AttrValue::String("alpha".into()));
+        ds.set_attr("scale", AttrValue::F64(2.5));
+    });
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session.copy("src", "dup").unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let src_attrs = file.dataset("src").unwrap().attrs().unwrap();
     let dup = file.dataset("dup").unwrap();
     assert_eq!(dup.read::<i32>().unwrap(), vec![5, 6, 7]);
@@ -1332,22 +1228,17 @@ fn copy_preserves_dataset_attributes() {
 /// copy is still chunked (the index is rebuilt at the new location).
 #[test]
 fn copy_unfiltered_chunked_dataset() {
-    let path = temp::temp_path("hdf5_pure_edit_copy_chunked.h5");
     let data: Vec<i32> = (0..24).collect();
-    {
-        let mut b = FileBuilder::new();
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_copy_chunked.h5", |b| {
         b.create_dataset("src")
             .with_data::<i32>(&data)
             .with_shape(&[4, 6])
             .with_chunks(&[2, 3]);
-        b.write(&path).unwrap();
-    }
-    {
-        let session = session::open_rw(&path).unwrap();
+    });
+    fixture.edit(|session| {
         session.copy("src", "dup").unwrap();
-        session.commit().unwrap();
-    }
-    let file = File::open(&path).unwrap();
+    });
+    let file = fixture.reopen();
     // Source untouched.
     assert_eq!(file.dataset("src").unwrap().read::<i32>().unwrap(), data);
     let dup = file.dataset("dup").unwrap();
@@ -1365,10 +1256,8 @@ fn copy_unfiltered_chunked_dataset() {
 /// the dataset's attributes are carried over.
 #[test]
 fn copy_filtered_chunked_dataset_preserves_pipeline_and_attrs() {
-    let path = temp::temp_path("hdf5_pure_edit_copy_filtered_chunked.h5");
     let data: Vec<i32> = (0..4096).map(|i| i % 4).collect(); // highly compressible
-    {
-        let mut b = FileBuilder::new();
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_copy_filtered_chunked.h5", |b| {
         let ds = b.create_dataset("src");
         ds.with_data::<i32>(&data)
             .with_shape(&[4096])
@@ -1376,14 +1265,11 @@ fn copy_filtered_chunked_dataset_preserves_pipeline_and_attrs() {
             .with_shuffle()
             .with_deflate(DeflateLevel::Six);
         ds.set_attr("units", AttrValue::String("counts".into()));
-        b.write(&path).unwrap();
-    }
-    {
-        let session = session::open_rw(&path).unwrap();
+    });
+    fixture.edit(|session| {
         session.copy("src", "dup").unwrap();
-        session.commit().unwrap();
-    }
-    let file = File::open(&path).unwrap();
+    });
+    let file = fixture.reopen();
     let dup = file.dataset("dup").unwrap();
     assert_eq!(dup.read::<i32>().unwrap(), data);
     assert!(
@@ -1393,7 +1279,7 @@ fn copy_filtered_chunked_dataset_preserves_pipeline_and_attrs() {
     // The filter survived: the whole file is far smaller than the raw element
     // bytes of a single copy, let alone two.
     assert!(
-        std::fs::metadata(&path).unwrap().len() < (4096 * 4) as u64,
+        fixture.file_size() < (4096 * 4) as u64,
         "deflate filter must survive the copy"
     );
     // Attributes were preserved (the header is kept verbatim except its layout).
@@ -1408,11 +1294,9 @@ fn copy_filtered_chunked_dataset_preserves_pipeline_and_attrs() {
 /// source's unlimited maxshape).
 #[test]
 fn copy_extensible_chunked_dataset() {
-    let path = temp::temp_path("hdf5_pure_edit_copy_extensible.h5");
     let data: Vec<f64> = (0..80).map(|i| f64::from(i) * 0.25).collect();
-    write_starter(&path);
-    {
-        let session = session::open_rw(&path).unwrap();
+    let fixture = EditFixture::write_with("hdf5_pure_edit_copy_extensible.h5", write_starter);
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("src", |b| {
@@ -1422,14 +1306,11 @@ fn copy_extensible_chunked_dataset() {
                     .with_maxshape(&[MaxExtent::unlimited()]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
-    {
-        let session = session::open_rw(&path).unwrap();
+    });
+    fixture.edit(|session| {
         session.copy("src", "dup").unwrap();
-        session.commit().unwrap();
-    }
-    let file = File::open(&path).unwrap();
+    });
+    let file = fixture.reopen();
     let dup = file.dataset("dup").unwrap();
     assert_eq!(dup.read::<f64>().unwrap(), data);
     assert!(dup.chunk_cache_stats().index_loaded());
@@ -1439,41 +1320,33 @@ fn copy_extensible_chunked_dataset() {
 /// message; the verbatim path re-emits a single-chunk layout).
 #[test]
 fn copy_single_chunk_dataset() {
-    let path = temp::temp_path("hdf5_pure_edit_copy_single_chunk.h5");
     let data: Vec<i32> = (0..16).collect();
-    {
-        let mut b = FileBuilder::new();
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_copy_single_chunk.h5", |b| {
         b.create_dataset("src")
             .with_data::<i32>(&data)
             .with_shape(&[16])
             .with_chunks(&[16]); // one chunk covers the whole dataset
-        b.write(&path).unwrap();
-    }
-    {
-        let session = session::open_rw(&path).unwrap();
+    });
+    fixture.edit(|session| {
         session.copy("src", "dup").unwrap();
-        session.commit().unwrap();
-    }
-    let file = File::open(&path).unwrap();
+    });
+    let file = fixture.reopen();
     assert_eq!(file.dataset("dup").unwrap().read::<i32>().unwrap(), data);
 }
 
 #[test]
 fn edit_preserves_multiple_root_datasets() {
-    let path = temp::temp_path("hdf5_pure_edit_multi_root.h5");
-    let mut b = FileBuilder::new();
-    b.create_dataset("d0").with_data::<i32>(&[0]);
-    b.create_dataset("d1").with_data::<i32>(&[1]);
-    b.create_dataset("d2").with_data::<i32>(&[2]);
-    b.write(&path).unwrap();
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_multi_root.h5", |b| {
+        b.create_dataset("d0").with_data::<i32>(&[0]);
+        b.create_dataset("d1").with_data::<i32>(&[1]);
+        b.create_dataset("d2").with_data::<i32>(&[2]);
+    });
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session.root().create_group("extra").unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let mut names = file.root().datasets().unwrap();
     names.sort();
     assert_eq!(names, vec!["d0", "d1", "d2"]);
@@ -1488,16 +1361,14 @@ fn edit_preserves_multiple_root_datasets() {
 
 #[test]
 fn mixed_add_delete_copy_in_one_commit() {
-    let path = temp::temp_path("hdf5_pure_edit_mixed.h5");
-    let mut b = FileBuilder::new();
-    b.create_dataset("keep").with_data::<i32>(&[1, 1]);
-    b.create_dataset("remove").with_data::<i32>(&[9]);
-    b.create_dataset("source")
-        .with_data::<f64>(&[3.0, 3.0, 3.0]);
-    b.write(&path).unwrap();
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_mixed.h5", |b| {
+        b.create_dataset("keep").with_data::<i32>(&[1, 1]);
+        b.create_dataset("remove").with_data::<i32>(&[9]);
+        b.create_dataset("source")
+            .with_data::<f64>(&[3.0, 3.0, 3.0]);
+    });
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("fresh", |b| {
@@ -1506,10 +1377,9 @@ fn mixed_add_delete_copy_in_one_commit() {
             .unwrap(); // add
         session.root().delete("remove").unwrap(); // delete
         session.copy("source", "source_copy").unwrap(); // copy
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let mut names = file.root().datasets().unwrap();
     names.sort();
     assert_eq!(names, vec!["fresh", "keep", "source", "source_copy"]);
@@ -1531,26 +1401,23 @@ fn mixed_add_delete_copy_in_one_commit() {
 #[test]
 fn copy_from_file_dataset() {
     // Cross-file H5Ocopy: copy a dataset out of a separate open file.
-    let src_path = temp::temp_path("hdf5_pure_xcopy_src_ds.h5");
-    let dst_path = temp::temp_path("hdf5_pure_xcopy_dst_ds.h5");
-    {
-        let mut b = FileBuilder::new();
+    let src = EditFixture::from_builder("hdf5_pure_xcopy_src_ds.h5", |b| {
         b.create_dataset("payload")
             .with_data::<f64>(&[1.5, 2.5, 3.5]);
-        b.write(&src_path).unwrap();
-    }
-    write_starter(&dst_path);
-    let src_bytes_before = std::fs::read(&src_path).unwrap();
+    });
+    let dst = EditFixture::write_with("hdf5_pure_xcopy_dst_ds.h5", write_starter);
+    let src_bytes_before = src.bytes();
 
     {
-        let source = File::open(&src_path).unwrap();
-        let session = session::open_rw(&dst_path).unwrap();
-        session.copy_from(&source, "payload", "imported").unwrap();
-        session.commit().unwrap();
+        let source = src.reopen();
+        dst.edit(|session| {
+            session.copy_from(&source, "payload", "imported").unwrap();
+        });
+        source.close().unwrap();
     }
 
     // The copy landed in the destination, byte-equal to the source data.
-    let file = File::open(&dst_path).unwrap();
+    let file = dst.reopen();
     assert_eq!(
         file.dataset("imported").unwrap().read::<f64>().unwrap(),
         vec![1.5, 2.5, 3.5]
@@ -1569,19 +1436,17 @@ fn copy_from_file_dataset() {
         vec![1.0, 2.0, 3.0, 4.0]
     );
     // The source file was not modified at all.
-    assert_eq!(std::fs::read(&src_path).unwrap(), src_bytes_before);
+    assert_eq!(src.bytes(), src_bytes_before);
 }
 
 #[test]
 fn copy_from_file_group_subtree() {
     // A whole group subtree copied across files keeps its deep structure.
-    let src_path = temp::temp_path("hdf5_pure_xcopy_src_grp.h5");
-    let dst_path = temp::temp_path("hdf5_pure_xcopy_dst_grp.h5");
-    write_starter(&src_path);
-    {
-        // Build the nested source subtree (FileBuilder::create_dataset does not
-        // split paths into groups, so create the hierarchy explicitly).
-        let s = session::open_rw(&src_path).unwrap();
+    let src = EditFixture::write_with("hdf5_pure_xcopy_src_grp.h5", write_starter);
+    let dst = EditFixture::write_with("hdf5_pure_xcopy_dst_grp.h5", write_starter);
+    // Build the nested source subtree (FileBuilder::create_dataset does not
+    // split paths into groups, so create the hierarchy explicitly).
+    src.edit(|s| {
         s.root().create_group("template").unwrap();
         s.root().create_group("template/inner").unwrap();
         s.root()
@@ -1594,18 +1459,17 @@ fn copy_from_file_group_subtree() {
                 b.with_data::<f64>(&[9.0]);
             })
             .unwrap();
-        s.commit().unwrap();
-    }
-    write_starter(&dst_path);
+    });
 
     {
-        let source = File::open(&src_path).unwrap();
-        let session = session::open_rw(&dst_path).unwrap();
-        session.copy_from(&source, "template", "run1").unwrap();
-        session.commit().unwrap();
+        let source = src.reopen();
+        dst.edit(|session| {
+            session.copy_from(&source, "template", "run1").unwrap();
+        });
+        source.close().unwrap();
     }
 
-    let file = File::open(&dst_path).unwrap();
+    let file = dst.reopen();
     assert_eq!(
         file.dataset("run1/a").unwrap().read::<i32>().unwrap(),
         vec![1, 2]
@@ -1623,26 +1487,23 @@ fn copy_from_file_group_subtree() {
 #[test]
 fn copy_from_file_into_subgroup_created_same_session() {
     // The destination parent may be a group created earlier in this session.
-    let src_path = temp::temp_path("hdf5_pure_xcopy_src_into.h5");
-    let dst_path = temp::temp_path("hdf5_pure_xcopy_dst_into.h5");
-    {
-        let mut b = FileBuilder::new();
+    let src = EditFixture::from_builder("hdf5_pure_xcopy_src_into.h5", |b| {
         b.create_dataset("payload").with_data::<i32>(&[7, 8, 9]);
-        b.write(&src_path).unwrap();
-    }
-    write_starter(&dst_path);
+    });
+    let dst = EditFixture::write_with("hdf5_pure_xcopy_dst_into.h5", write_starter);
 
     {
-        let source = File::open(&src_path).unwrap();
-        let session = session::open_rw(&dst_path).unwrap();
-        session.root().create_group("dest").unwrap();
-        session
-            .copy_from(&source, "payload", "dest/payload_copy")
-            .unwrap();
-        session.commit().unwrap();
+        let source = src.reopen();
+        dst.edit(|session| {
+            session.root().create_group("dest").unwrap();
+            session
+                .copy_from(&source, "payload", "dest/payload_copy")
+                .unwrap();
+        });
+        source.close().unwrap();
     }
 
-    let file = File::open(&dst_path).unwrap();
+    let file = dst.reopen();
     assert_eq!(
         file.dataset("dest/payload_copy")
             .unwrap()
@@ -1655,28 +1516,25 @@ fn copy_from_file_into_subgroup_created_same_session() {
 #[test]
 fn copy_from_file_preserves_attributes() {
     // Fixed-size attributes survive a cross-file copy byte-for-byte.
-    let src_path = temp::temp_path("hdf5_pure_xcopy_src_attrs.h5");
-    let dst_path = temp::temp_path("hdf5_pure_xcopy_dst_attrs.h5");
-    {
-        let mut b = FileBuilder::new();
+    let src = EditFixture::from_builder("hdf5_pure_xcopy_src_attrs.h5", |b| {
         let ds = b.create_dataset("src");
         ds.with_data::<i32>(&[5, 6, 7]);
         ds.set_attr("label", AttrValue::String("alpha".into()));
         ds.set_attr("scale", AttrValue::F64(2.5));
-        b.write(&src_path).unwrap();
-    }
-    write_starter(&dst_path);
+    });
+    let dst = EditFixture::write_with("hdf5_pure_xcopy_dst_attrs.h5", write_starter);
 
     let src_attrs = {
-        let source = File::open(&src_path).unwrap();
+        let source = src.reopen();
         let attrs = source.dataset("src").unwrap().attrs().unwrap();
-        let session = session::open_rw(&dst_path).unwrap();
-        session.copy_from(&source, "src", "dup").unwrap();
-        session.commit().unwrap();
+        dst.edit(|session| {
+            session.copy_from(&source, "src", "dup").unwrap();
+        });
+        source.close().unwrap();
         attrs
     };
 
-    let file = File::open(&dst_path).unwrap();
+    let file = dst.reopen();
     let dup = file.dataset("dup").unwrap();
     assert_eq!(dup.read::<i32>().unwrap(), vec![5, 6, 7]);
     assert_eq!(dup.attrs().unwrap(), src_attrs);
@@ -1686,24 +1544,20 @@ fn copy_from_file_preserves_attributes() {
 fn copy_from_file_rejects_variable_length() {
     // A variable-length attribute stores global-heap references into the source
     // file; a verbatim cross-file copy cannot translate them, so it is refused.
-    let src_path = temp::temp_path("hdf5_pure_xcopy_src_vlen.h5");
-    let dst_path = temp::temp_path("hdf5_pure_xcopy_dst_vlen.h5");
-    {
-        let mut b = FileBuilder::new();
+    let src = EditFixture::from_builder("hdf5_pure_xcopy_src_vlen.h5", |b| {
         let ds = b.create_dataset("src");
         ds.with_data::<i32>(&[1, 2, 3]);
         ds.set_attr(
             "tags",
             AttrValue::VarLenAsciiCharArray(vec!["one".into(), "two".into()]),
         );
-        b.write(&src_path).unwrap();
-    }
-    write_starter(&dst_path);
-    let dst_before = std::fs::read(&dst_path).unwrap();
+    });
+    let dst = EditFixture::write_with("hdf5_pure_xcopy_dst_vlen.h5", write_starter);
+    let dst_before = dst.bytes();
 
     {
-        let source = File::open(&src_path).unwrap();
-        let session = session::open_rw(&dst_path).unwrap();
+        let source = src.reopen();
+        let session = dst.open_rw();
         let err = session.copy_from(&source, "src", "dup").unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
             &err,
@@ -1711,11 +1565,13 @@ fn copy_from_file_rejects_variable_length() {
         );
         // Nothing was staged successfully, so a commit is a no-op.
         session.commit().unwrap();
+        source.close().unwrap();
+        session.close().unwrap();
     }
 
     // The destination is byte-unchanged; the same-file `copy` would have allowed
     // this (shared heap), but the cross-file path refuses it up front.
-    assert_eq!(std::fs::read(&dst_path).unwrap(), dst_before);
+    assert_eq!(dst.bytes(), dst_before);
 }
 
 #[test]
@@ -1724,71 +1580,63 @@ fn copy_from_file_rejects_reference_dataset() {
     // verbatim cross-file copy cannot translate them. This exercises the
     // datatype-message refusal branch (the variable-length test above covers the
     // attribute branch).
-    let src_path = temp::temp_path("hdf5_pure_xcopy_src_ref.h5");
-    let dst_path = temp::temp_path("hdf5_pure_xcopy_dst_ref.h5");
-    {
-        let mut b = FileBuilder::new();
+    let src = EditFixture::from_builder("hdf5_pure_xcopy_src_ref.h5", |b| {
         b.create_dataset("target").with_data::<i32>(&[1, 2, 3]);
         b.create_dataset("refs").with_path_references(&["target"]);
-        b.write(&src_path).unwrap();
-    }
-    write_starter(&dst_path);
-    let dst_before = std::fs::read(&dst_path).unwrap();
+    });
+    let dst = EditFixture::write_with("hdf5_pure_xcopy_dst_ref.h5", write_starter);
+    let dst_before = dst.bytes();
 
     {
-        let source = File::open(&src_path).unwrap();
-        let session = session::open_rw(&dst_path).unwrap();
+        let source = src.reopen();
+        let session = dst.open_rw();
         let err = session.copy_from(&source, "refs", "dup").unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
             &err,
             "variable-length or reference datasets cannot be copied to another file yet",
         );
+        source.close().unwrap();
     }
-    assert_eq!(std::fs::read(&dst_path).unwrap(), dst_before);
+    assert_eq!(dst.bytes(), dst_before);
 }
 
 #[test]
 fn copy_from_file_rejects_missing_source() {
-    let src_path = temp::temp_path("hdf5_pure_xcopy_src_missing.h5");
-    let dst_path = temp::temp_path("hdf5_pure_xcopy_dst_missing.h5");
-    {
-        let mut b = FileBuilder::new();
+    let src = EditFixture::from_builder("hdf5_pure_xcopy_src_missing.h5", |b| {
         b.create_dataset("present").with_data::<i32>(&[1]);
-        b.write(&src_path).unwrap();
-    }
-    write_starter(&dst_path);
+    });
+    let dst = EditFixture::write_with("hdf5_pure_xcopy_dst_missing.h5", write_starter);
 
-    let source = File::open(&src_path).unwrap();
-    let session = session::open_rw(&dst_path).unwrap();
+    let source = src.reopen();
+    let session = dst.open_rw();
     let err = session.copy_from(&source, "ghost", "x").unwrap_err();
     test_util_hdf5::assertion::path_not_found(err, "ghost");
+    source.close().unwrap();
+    session.close().unwrap();
 }
 
 #[test]
 fn copy_from_file_rejects_destination_collision() {
     // A destination name already present in the parent group is refused at commit,
     // leaving the file untouched.
-    let src_path = temp::temp_path("hdf5_pure_xcopy_src_collide.h5");
-    let dst_path = temp::temp_path("hdf5_pure_xcopy_dst_collide.h5");
-    {
-        let mut b = FileBuilder::new();
+    let src = EditFixture::from_builder("hdf5_pure_xcopy_src_collide.h5", |b| {
         b.create_dataset("payload").with_data::<i32>(&[1]);
-        b.write(&src_path).unwrap();
-    }
-    write_starter(&dst_path); // contains "original"
-    let dst_before = std::fs::read(&dst_path).unwrap();
+    });
+    let dst = EditFixture::write_with("hdf5_pure_xcopy_dst_collide.h5", write_starter); // contains "original"
+    let dst_before = dst.bytes();
 
     {
-        let source = File::open(&src_path).unwrap();
-        let session = session::open_rw(&dst_path).unwrap();
+        let source = src.reopen();
+        let session = dst.open_rw();
         session.copy_from(&source, "payload", "original").unwrap();
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
             &err,
             "a link with this name already exists in the target group",
         );
+        source.close().unwrap();
     }
-    assert_eq!(std::fs::read(&dst_path).unwrap(), dst_before);
+    assert_eq!(dst.bytes(), dst_before);
 }
 
 #[rstest]
