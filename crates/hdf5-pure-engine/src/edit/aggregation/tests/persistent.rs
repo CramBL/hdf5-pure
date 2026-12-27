@@ -8,7 +8,6 @@ use std::path::Path;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::FileSpaceSettings;
-use hdf5_pure_core::FormatError;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::UserblockSize;
@@ -27,14 +26,16 @@ use crate::edit::aggregation::AllocationClass;
 use crate::edit::aggregation::ClassicAggregators;
 use crate::edit::aggregation::Extent;
 use crate::image::BufferedStorage;
-use crate::image::FileBackend;
-use crate::image::FileImage;
+use crate::image::FaultyImage;
+use crate::image::ImageFaults;
 use crate::image::LoggedStore;
-use crate::image::StorageError;
+use crate::image::OperationFault;
+use crate::image::SyncKind;
 use crate::image::WriteBuffering;
+use crate::image::WriteFault;
+use crate::image::WriteKind;
 use crate::object_path::ObjectPathBuf;
 use crate::source::MetadataCacheConfig;
-use crate::source::Source;
 use crate::type_builders::{DatasetBuilder, DatasetBuilderExt as _};
 
 #[rstest]
@@ -250,17 +251,19 @@ fn persistent_settlement_failure_preserves_publication_order(
     let armed = Arc::new(AtomicBool::new(false));
     let failed = Arc::new(AtomicBool::new(false));
     let mut engine = WriteEngine::open_imaged(&path, FileLocking::Enabled, |handle, len| {
-        Ok(Box::new(FailingImage {
-            inner: BufferedStorage::new(
+        Ok(Box::new(FaultyImage::new(
+            BufferedStorage::new(
                 LoggedStore::new(handle),
                 len,
                 MetadataCacheConfig::disabled(),
             ),
-            failure,
-            armed: armed.clone(),
-            failed: failed.clone(),
-            published: false,
-        }))
+            SettlementFaults {
+                failure,
+                armed: armed.clone(),
+                failed: failed.clone(),
+                published: false,
+            },
+        )))
     })
     .unwrap();
     engine
@@ -374,17 +377,19 @@ fn ownership_publication_failure_preserves_known_free_space(
     let armed = Arc::new(AtomicBool::new(false));
     let failed = Arc::new(AtomicBool::new(false));
     let mut engine = WriteEngine::open_imaged(&path, FileLocking::Enabled, |handle, len| {
-        Ok(Box::new(FailingImage {
-            inner: BufferedStorage::new(
+        Ok(Box::new(FaultyImage::new(
+            BufferedStorage::new(
                 LoggedStore::new(handle),
                 len,
                 MetadataCacheConfig::disabled(),
             ),
-            failure,
-            armed: armed.clone(),
-            failed: failed.clone(),
-            published: false,
-        }))
+            SettlementFaults {
+                failure,
+                armed: armed.clone(),
+                failed: failed.clone(),
+                published: false,
+            },
+        )))
     })
     .unwrap();
     engine
@@ -448,17 +453,19 @@ fn releasing_spare_for_a_deletion_preserves_ownership_on_failure(
     let armed = Arc::new(AtomicBool::new(false));
     let failed = Arc::new(AtomicBool::new(false));
     let mut engine = WriteEngine::open_imaged(&path, FileLocking::Enabled, |handle, len| {
-        Ok(Box::new(FailingImage {
-            inner: BufferedStorage::new(
+        Ok(Box::new(FaultyImage::new(
+            BufferedStorage::new(
                 LoggedStore::new(handle),
                 len,
                 MetadataCacheConfig::disabled(),
             ),
-            failure,
-            armed: armed.clone(),
-            failed: failed.clone(),
-            published: false,
-        }))
+            SettlementFaults {
+                failure,
+                armed: armed.clone(),
+                failed: failed.clone(),
+                published: false,
+            },
+        )))
     })
     .unwrap();
     engine
@@ -532,20 +539,17 @@ enum Failure {
     TailWrite,
 }
 
-struct FailingImage {
-    inner: BufferedStorage<LoggedStore<FileBackend>>,
+struct SettlementFaults {
     failure: Failure,
     armed: Arc<AtomicBool>,
     failed: Arc<AtomicBool>,
     published: bool,
 }
 
-impl FailingImage {
-    fn fail(&self) -> Result<(), StorageError<IoError>> {
+impl SettlementFaults {
+    fn error(&self) -> IoError {
         self.failed.store(true, Ordering::Relaxed);
-        Err(StorageError::Backend(IoError::other(
-            "persistent aggregate settlement failure",
-        )))
+        IoError::other("persistent aggregate settlement failure")
     }
 
     fn enabled(&self) -> bool {
@@ -553,101 +557,57 @@ impl FailingImage {
     }
 }
 
-impl FileImage for FailingImage {
-    type Error = IoError;
-
-    fn disk_bytes(&self) -> Result<Vec<u8>, StorageError<IoError>> {
-        self.inner.disk_bytes()
-    }
-
-    fn read_disk_at(&self, offset: u64, bytes: &mut [u8]) -> Result<(), FormatError> {
-        self.inner.read_disk_at(offset, bytes)
-    }
-
-    fn append(&mut self, bytes: &[u8]) -> Result<u64, StorageError<IoError>> {
-        if self.enabled()
-            && (matches!(self.failure, Failure::TailWrite)
-                || (matches!(self.failure, Failure::ManagerWrite)
-                    && bytes.starts_with(FSHD_SIGNATURE)))
-        {
-            self.fail()?;
-        }
-        self.inner.append(bytes)
-    }
-
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), StorageError<IoError>> {
+impl ImageFaults for SettlementFaults {
+    fn on_write(&mut self, kind: WriteKind, offset: u64, bytes: &[u8]) -> WriteFault {
         if self.enabled() {
-            if offset == 0 && matches!(self.failure, Failure::BeforePublish) {
-                return self.fail();
+            if kind == WriteKind::WriteAt
+                && offset == 0
+                && matches!(self.failure, Failure::BeforePublish)
+            {
+                return WriteFault::FailBefore(self.error());
             }
-            if offset != 0 && matches!(self.failure, Failure::TailWrite) {
-                return self.fail();
+            if matches!(self.failure, Failure::TailWrite)
+                && (kind == WriteKind::Append || offset != 0)
+            {
+                return WriteFault::FailBefore(self.error());
             }
             if matches!(self.failure, Failure::ManagerWrite) && bytes.starts_with(FSHD_SIGNATURE) {
-                return self.fail();
+                return WriteFault::FailBefore(self.error());
             }
         }
-        self.inner.write_at(offset, bytes)?;
-        if offset == 0 && self.armed.load(Ordering::Relaxed) {
+        if kind == WriteKind::WriteAt && offset == 0 && self.armed.load(Ordering::Relaxed) {
             self.published = true;
             if self.enabled() && matches!(self.failure, Failure::AfterPublish) {
-                return self.fail();
+                return WriteFault::FailAfter(self.error());
             }
         }
-        Ok(())
+        WriteFault::Proceed
     }
 
-    fn truncate(&mut self, length: u64) -> Result<(), StorageError<IoError>> {
-        if self.enabled() && matches!(self.failure, Failure::BeforeTruncate) {
-            return self.fail();
+    fn on_truncate(&mut self, _len: u64) -> OperationFault {
+        if !self.enabled() {
+            return OperationFault::Proceed;
         }
-        self.inner.truncate(length)?;
-        if self.enabled() && matches!(self.failure, Failure::AfterTruncate) {
-            return self.fail();
+        match self.failure {
+            Failure::BeforeTruncate => OperationFault::FailBefore(self.error()),
+            Failure::AfterTruncate => OperationFault::FailAfter(self.error()),
+            Failure::AfterPublish
+            | Failure::Barrier
+            | Failure::BeforePublish
+            | Failure::ManagerWrite
+            | Failure::TailWrite => OperationFault::Proceed,
         }
-        Ok(())
     }
 
-    fn sync_data(&mut self) -> Result<(), StorageError<IoError>> {
-        self.inner.sync_data()
-    }
-
-    fn sync_all(&mut self) -> Result<(), StorageError<IoError>> {
-        self.inner.sync_all()?;
-        if self.enabled() && self.published && matches!(self.failure, Failure::Barrier) {
-            return self.fail();
+    fn on_sync(&mut self, kind: SyncKind) -> OperationFault {
+        if kind == SyncKind::All
+            && self.enabled()
+            && self.published
+            && matches!(self.failure, Failure::Barrier)
+        {
+            return OperationFault::FailAfter(self.error());
         }
-        Ok(())
-    }
-
-    fn ordering_barrier(&mut self) -> Result<(), StorageError<IoError>> {
-        self.inner.ordering_barrier()
-    }
-
-    fn flush(&mut self) -> Result<(), StorageError<IoError>> {
-        self.inner.flush()
-    }
-
-    fn discard_pending_writes(&mut self) {
-        self.inner.discard_pending_writes();
-    }
-
-    fn discard_operation_writes(&mut self) {
-        self.inner.discard_operation_writes();
-    }
-
-    fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), StorageError<IoError>> {
-        self.inner.set_write_buffering(mode)
-    }
-}
-
-impl Source for FailingImage {
-    fn len(&self) -> u64 {
-        self.inner.len()
-    }
-
-    fn read_at(&self, offset: u64, bytes: &mut [u8]) -> Result<(), FormatError> {
-        self.inner.read_at(offset, bytes)
+        OperationFault::Proceed
     }
 }
 

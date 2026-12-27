@@ -265,3 +265,160 @@ impl<S: StorageBackend<Error = io::Error>> FileImage for TornWriteImage<S> {
         FileImage::set_write_buffering(&mut self.inner, mode)
     }
 }
+
+pub(crate) struct FaultyImage<I, P> {
+    inner: I,
+    policy: P,
+}
+
+impl<I: FileImage<Error = io::Error>, P> FaultyImage<I, P> {
+    pub(crate) fn new(inner: I, policy: P) -> Self {
+        Self { inner, policy }
+    }
+
+    fn run_with_fault(
+        &mut self,
+        fault: OperationFault,
+        operation: impl FnOnce(&mut I) -> Result<(), StorageError<io::Error>>,
+    ) -> Result<(), StorageError<io::Error>> {
+        match fault {
+            OperationFault::Proceed => operation(&mut self.inner),
+            OperationFault::FailBefore(error) => Err(StorageError::Backend(error)),
+            OperationFault::FailAfter(error) => {
+                operation(&mut self.inner)?;
+                Err(StorageError::Backend(error))
+            }
+        }
+    }
+}
+
+impl<I: FileImage<Error = io::Error>, P: ImageFaults> FileImage for FaultyImage<I, P> {
+    type Error = io::Error;
+
+    fn disk_bytes(&self) -> Result<Vec<u8>, StorageError<io::Error>> {
+        self.inner.disk_bytes()
+    }
+
+    fn read_disk_at(&self, offset: u64, bytes: &mut [u8]) -> Result<(), FormatError> {
+        self.inner.read_disk_at(offset, bytes)
+    }
+
+    fn append(&mut self, bytes: &[u8]) -> Result<u64, StorageError<io::Error>> {
+        let offset = self.inner.len();
+        match self.policy.on_write(WriteKind::Append, offset, bytes) {
+            WriteFault::Proceed => self.inner.append(bytes),
+            WriteFault::FailBefore(error) => Err(StorageError::Backend(error)),
+            WriteFault::FailAfter(error) => {
+                self.inner.append(bytes)?;
+                Err(StorageError::Backend(error))
+            }
+            WriteFault::PartialThenFail { prefix_len, error } => {
+                self.inner.append(&bytes[..prefix_len])?;
+                Err(StorageError::Backend(error))
+            }
+        }
+    }
+
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), StorageError<io::Error>> {
+        match self.policy.on_write(WriteKind::WriteAt, offset, bytes) {
+            WriteFault::Proceed => self.inner.write_at(offset, bytes),
+            WriteFault::FailBefore(error) => Err(StorageError::Backend(error)),
+            WriteFault::FailAfter(error) => {
+                self.inner.write_at(offset, bytes)?;
+                Err(StorageError::Backend(error))
+            }
+            WriteFault::PartialThenFail { prefix_len, error } => {
+                self.inner.write_at(offset, &bytes[..prefix_len])?;
+                Err(StorageError::Backend(error))
+            }
+        }
+    }
+
+    fn truncate(&mut self, len: u64) -> Result<(), StorageError<io::Error>> {
+        let fault = self.policy.on_truncate(len);
+        self.run_with_fault(fault, |inner| inner.truncate(len))
+    }
+
+    fn sync_data(&mut self) -> Result<(), StorageError<io::Error>> {
+        let fault = self.policy.on_sync(SyncKind::Data);
+        self.run_with_fault(fault, FileImage::sync_data)
+    }
+
+    fn sync_all(&mut self) -> Result<(), StorageError<io::Error>> {
+        let fault = self.policy.on_sync(SyncKind::All);
+        self.run_with_fault(fault, FileImage::sync_all)
+    }
+
+    fn ordering_barrier(&mut self) -> Result<(), StorageError<io::Error>> {
+        let fault = self.policy.on_sync(SyncKind::OrderingBarrier);
+        self.run_with_fault(fault, FileImage::ordering_barrier)
+    }
+
+    fn flush(&mut self) -> Result<(), StorageError<io::Error>> {
+        let fault = self.policy.on_sync(SyncKind::Flush);
+        self.run_with_fault(fault, FileImage::flush)
+    }
+
+    fn discard_pending_writes(&mut self) {
+        self.inner.discard_pending_writes();
+    }
+
+    fn discard_operation_writes(&mut self) {
+        self.inner.discard_operation_writes();
+    }
+
+    fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), StorageError<io::Error>> {
+        self.inner.set_write_buffering(mode)
+    }
+}
+
+impl<I: Source, P> Source for FaultyImage<I, P> {
+    fn len(&self) -> u64 {
+        self.inner.len()
+    }
+
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
+        self.inner.read_at(offset, buf)
+    }
+}
+
+pub(crate) trait ImageFaults: Send + Sync {
+    fn on_write(&mut self, _kind: WriteKind, _offset: u64, _bytes: &[u8]) -> WriteFault {
+        WriteFault::Proceed
+    }
+
+    fn on_truncate(&mut self, _len: u64) -> OperationFault {
+        OperationFault::Proceed
+    }
+
+    fn on_sync(&mut self, _kind: SyncKind) -> OperationFault {
+        OperationFault::Proceed
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum WriteKind {
+    Append,
+    WriteAt,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum SyncKind {
+    All,
+    Data,
+    Flush,
+    OrderingBarrier,
+}
+
+pub(crate) enum WriteFault {
+    FailAfter(io::Error),
+    FailBefore(io::Error),
+    PartialThenFail { prefix_len: usize, error: io::Error },
+    Proceed,
+}
+
+pub(crate) enum OperationFault {
+    FailAfter(io::Error),
+    FailBefore(io::Error),
+    Proceed,
+}
