@@ -175,15 +175,11 @@ fn buffered_zero_rewrites_issue_one_contiguous_run() {
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     {
         let region = "buffered_zero_rewrite";
-        let ((), rewrite) = test_util::allocation::measure(region, || {
+        let ((), rewrite) = test_util::allocation::measure_with_control(region, length, || {
             image.fill_zeros(range(1, (length - 2) as u64)).unwrap();
         });
         assert!(rewrite.bytes <= 2 * ZERO_BATCH_BYTES as u64, "{rewrite}");
         assert!(rewrite.live_bytes < ZERO_BATCH_BYTES as u64, "{rewrite}");
-        let (control, copy) =
-            test_util::allocation::measure(&format!("{region}_control"), || vec![0_u8; length]);
-        assert_eq!(control.len(), length);
-        assert!(copy.peak_bytes >= length as u64);
     }
     #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
     image.fill_zeros(range(1, (length - 2) as u64)).unwrap();

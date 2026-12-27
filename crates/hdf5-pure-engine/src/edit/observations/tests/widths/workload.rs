@@ -273,20 +273,13 @@ fn measure_commit<T>(region: &str, scale: u64, holes: usize, commit: impl FnOnce
     {
         // The recorder keeps copies of writes until the operation is checked.
         let bound = 512 * scale;
-        let (result, measured) = allocation::measure(region, commit);
+        let (result, measured) =
+            allocation::measure_with_control(region, usize::try_from(bound).unwrap(), commit);
         assert!(measured.peak_bytes < bound, "{measured}");
         assert!(
             measured.live_bytes <= u64::try_from(2_048 + 256 * holes).unwrap(),
             "{measured}"
         );
-        let (control, positive) = allocation::measure(&format!("{region}_control"), || {
-            core::hint::black_box(vec![0_u8; usize::try_from(bound).unwrap()])
-        });
-        assert!(
-            positive.peak_bytes >= bound && positive.blocks > 0,
-            "{positive}"
-        );
-        drop(control);
         result
     }
     #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]

@@ -94,33 +94,23 @@ use test_util_hdf5::storage;
 
 #[test]
 fn superblock_preparation_and_stack_encoding_allocate_nothing() {
-    let (control, measured) =
-        allocation::measure("superblock_stack_encoding_control", || vec![0_u8; 1024]);
-    assert!(measured.blocks > 0, "{measured}");
-    assert!(
-        measured.bytes >= u64::try_from(control.len()).unwrap(),
-        "{measured}"
-    );
-    drop(control);
-
     let widths = FormatWidths::from_sizes(2, 8).unwrap();
-    let ((bytes, written), measured) = allocation::measure("superblock_stack_encoding", || {
-        let layout = ModernSuperblockLayout::new(widths);
-        let superblock = write::Superblock::from_fields(
-            layout,
-            SuperblockStatus::Three(0x80),
-            BaseAddress::new(512),
-            Some(RelativeAddress::new(64)),
-            PhysicalAddress::new(4096),
-            RelativeAddress::new(96),
-        )
-        .unwrap();
-        let mut bytes = [0xa5; write::Superblock::MAX_ENCODED_SIZE];
-        let written = superblock.write_into(&mut bytes).unwrap();
-        (bytes, written)
-    });
-    assert_eq!(measured.blocks, 0, "{measured}");
-    assert_eq!(measured.bytes, 0, "{measured}");
+    let (bytes, written) =
+        allocation::assert_no_allocations("superblock_stack_encoding", 1024, || {
+            let layout = ModernSuperblockLayout::new(widths);
+            let superblock = write::Superblock::from_fields(
+                layout,
+                SuperblockStatus::Three(0x80),
+                BaseAddress::new(512),
+                Some(RelativeAddress::new(64)),
+                PhysicalAddress::new(4096),
+                RelativeAddress::new(96),
+            )
+            .unwrap();
+            let mut bytes = [0xa5; write::Superblock::MAX_ENCODED_SIZE];
+            let written = superblock.write_into(&mut bytes).unwrap();
+            (bytes, written)
+        });
     let expected = Superblock::new(Widths::new(2, 8))
         .version(VERSION_3)
         .consistency_flags(0x80)
@@ -160,14 +150,7 @@ static ALLOC: heapscope::Alloc = heapscope::Alloc::system();
 #[test]
 fn parsing_ten_thousand_hard_link_messages_has_bounded_allocations() {
     const LINK_COUNT: usize = 10_000;
-    let (probe, positive) = allocation::measure("hard_link_messages_control", || {
-        core::hint::black_box(vec![0u8; 1_024])
-    });
-    assert!(positive.blocks > 0, "{positive}");
-    assert!(positive.bytes >= 1_024, "{positive}");
-    assert!(positive.live_bytes >= 1_024, "{positive}");
-    assert!(positive.peak_bytes >= 1_024, "{positive}");
-    drop(probe);
+    allocation::assert_profiler_active("hard_link_messages_control", 1_024);
 
     let mut encoded_links = Vec::with_capacity(LINK_COUNT);
     let mut expected = Vec::with_capacity(LINK_COUNT);
@@ -637,11 +620,7 @@ fn reusable_space_stats_poll_without_allocating(
     );
     let expected = file.reusable_space_stats().unwrap();
     assert_eq!(expected.reusable_free_bytes(), sections.free_bytes());
-    let (probe, positive) =
-        allocation::measure(control, || core::hint::black_box(vec![0u8; 1_024]));
-    assert!(positive.blocks > 0, "{positive}");
-    assert!(positive.bytes >= 1_024, "{positive}");
-    drop(probe);
+    allocation::assert_profiler_active(control, 1_024);
     let (observed, measured) = allocation::measure(region, || {
         let mut observed = expected;
         for _ in 0..10_000 {
@@ -764,11 +743,7 @@ fn open_with_f64_dataset(mut image: Image, dimensions: [u64; 2], layout: &[u8]) 
 
 #[test]
 fn hyperslab_and_multidimensional_read_region_allocate_nothing() {
-    let (control, positive) =
-        allocation::measure("hyperslab_and_read_region_control", || vec![0_u8; 1_024]);
-    assert!(positive.blocks > 0, "{positive}");
-    assert!(positive.bytes >= 1_024, "{positive}");
-    drop(control);
+    allocation::assert_profiler_active("hyperslab_and_read_region_control", 1_024);
 
     let layout = DataLayout::Contiguous {
         address: None,
@@ -1054,12 +1029,7 @@ fn fixed_element_appends_bound_memory_to_one_batch<T>(
 #[test]
 fn byte_array_appends_borrow_input_instead_of_packing_a_full_batch() {
     const COUNT: usize = 262_144;
-    let (probe, positive) =
-        allocation::measure("byte_array_append_profiler_control", || vec![0u8; 4_096]);
-    assert_eq!(probe, [0; 4_096]);
-    assert!(positive.blocks > 0, "{positive}");
-    assert!(positive.peak_bytes >= 4_096, "{positive}");
-    drop(probe);
+    allocation::assert_profiler_active("byte_array_append_profiler_control", 4_096);
     let values = vec![[0u8, 127, 128, 255, 42, 19, 5]; COUNT];
     let directory = tempfile::tempdir().unwrap();
     let measure_append = |name, typed| {
@@ -3024,10 +2994,7 @@ fn repack_bounds_metadata_retention_and_preparation(
     let source_path = directory.path().join("source.h5");
     let output_path = directory.path().join("output.h5");
     write_repack_resource_tree(&source_path, branches);
-    let (probe, positive) = allocation::measure(control, || vec![0_u8; 4_096]);
-    assert!(positive.blocks > 0, "{positive}");
-    assert_eq!(positive.peak_bytes, 4_096, "{positive}");
-    drop(probe);
+    allocation::assert_profiler_active(control, 4_096);
     let (result, measured) = allocation::measure(region, || {
         hdf5_pure::repack(&source_path, &output_path, &RepackOptions::new())
     });

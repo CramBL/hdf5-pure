@@ -426,12 +426,7 @@ fn streamed_fixed_arrays_use_bounded_heap(
     let header_length = plan.block_lengths().next().unwrap();
     let addresses = engine.context.address_map();
     let start = engine.image.len();
-    let (control, positive) = allocation::measure(control_region, || {
-        core::hint::black_box(vec![0_u8; usize::try_from(length).unwrap()])
-    });
-    assert!(positive.blocks > 0, "{positive}");
-    assert!(positive.peak_bytes >= length, "{positive}");
-    drop(control);
+    allocation::assert_profiler_active(control_region, usize::try_from(length).unwrap());
     let write_bound = usize::try_from(length.div_ceil(4_096) + 4).unwrap();
     disk_log::start_write_ranges(write_bound);
     let (allocation, measured) = allocation::measure(region, || {

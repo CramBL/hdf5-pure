@@ -191,11 +191,7 @@ mod tests {
         } else {
             payload * retained.max(1) + entries * size_of::<Entry>() - shortfall
         };
-        let (control, positive) =
-            allocation::measure(control_region, || core::hint::black_box(vec![0_u8; 1024]));
-        assert!(positive.blocks > 0, "{positive}");
-        assert!(positive.peak_bytes >= 1024, "{positive}");
-        drop(control);
+        allocation::assert_profiler_active(control_region, 1024);
         let (mut cache, measured) = allocation::measure(region, || {
             let mut cache = HeaderCache::new(budget);
             for &address in &addresses {

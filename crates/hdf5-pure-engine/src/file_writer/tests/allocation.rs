@@ -92,11 +92,7 @@ fn paged_creation_bounds_metadata_and_reads_each_payload_once(
             .unwrap();
     }
     assert_eq!(reads.load(Ordering::Relaxed), 0);
-    let (control, positive) =
-        allocation::measure(control_region, || core::hint::black_box(vec![0_u8; 1024]));
-    assert!(positive.blocks > 0, "{positive}");
-    assert!(positive.peak_bytes >= 1024, "{positive}");
-    drop(control);
+    allocation::assert_profiler_active(control_region, 1024);
     let (image, measured) = allocation::measure(region, || writer.finish().unwrap());
     assert_eq!(reads.load(Ordering::Relaxed), count);
     assert_eq!(measured.live_bytes, image.capacity() as u64, "{measured}");

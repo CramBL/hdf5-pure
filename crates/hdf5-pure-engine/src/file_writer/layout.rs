@@ -1842,12 +1842,7 @@ mod tests {
             .unwrap();
         assert!(large_blocks > 0);
         assert!(blocks < 32);
-        let (control, positive) = allocation::measure(control_region, || {
-            core::hint::black_box(alloc::vec![0_u8; 1024])
-        });
-        assert!(positive.blocks > 0, "{positive}");
-        assert!(positive.peak_bytes >= 1024, "{positive}");
-        drop(control);
+        allocation::assert_profiler_active(control_region, 1024);
         let (plan, measured) = allocation::measure(region, || {
             PagedLayout::new(
                 WIDTHS,
@@ -1940,12 +1935,7 @@ mod tests {
     ) {
         use test_util::allocation;
 
-        let (control, positive) = allocation::measure(control_region, || {
-            core::hint::black_box(alloc::vec![0_u8; 1024])
-        });
-        assert!(positive.blocks > 0, "{positive}");
-        assert!(positive.peak_bytes >= 1024, "{positive}");
-        drop(control);
+        allocation::assert_profiler_active(control_region, 1024);
         let measurements: Vec<_> = (0..count)
             .map(|_| DataMeasure::new(ByteLength::new(16), DataKind::Contiguous))
             .collect();

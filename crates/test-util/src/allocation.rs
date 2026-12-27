@@ -20,6 +20,7 @@
 //! Scaling bounds run separately from pinned exact baselines. Diagnostic heap profiles support
 //! manual inspection, and Criterion benchmarks measure throughput.
 
+use core::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
 
 use crate::snapshot::number;
@@ -85,6 +86,82 @@ impl core::fmt::Display for Measured {
         )
     }
 }
+
+#[expect(
+    clippy::missing_panics_doc,
+    reason = "this unpublished assertion helper is called only by workspace tests"
+)]
+#[track_caller]
+pub fn assert_no_allocations<R>(region: &str, probe_len: usize, work: impl FnOnce() -> R) -> R {
+    let (result, measured) = measure_with_control(region, probe_len, work);
+    assert_eq!(measured.blocks, 0, "{region:?}: {measured}");
+    assert_eq!(measured.bytes, 0, "{region:?}: {measured}");
+    assert_eq!(measured.peak_bytes, 0, "{region:?}: {measured}");
+    assert_eq!(measured.live_bytes, 0, "{region:?}: {measured}");
+    result
+}
+
+#[track_caller]
+pub fn measure_with_control<R>(
+    region: &str,
+    probe_len: usize,
+    work: impl FnOnce() -> R,
+) -> (R, Measured) {
+    assert_profiler_active(region, probe_len);
+    measure(region, work)
+}
+
+#[expect(
+    clippy::missing_panics_doc,
+    reason = "this unpublished assertion helper is called only by workspace tests"
+)]
+#[track_caller]
+pub fn assert_profiler_active(region: &str, probe_len: usize) -> Measured {
+    assert!(
+        probe_len > 0,
+        "the profiler control requires a positive byte size"
+    );
+    let sequence = reserve_control_sequence();
+    let mut control_region = format!("{sequence}_profiler_control_{region}");
+    let mut end = control_region.len().min(CONTROL_REGION_NAME_BYTES);
+    while !control_region.is_char_boundary(end) {
+        end -= 1;
+    }
+    control_region.truncate(end);
+    let (probe, measured) = measure(&control_region, || {
+        core::hint::black_box(vec![0_u8; probe_len])
+    });
+    let bytes = u64::try_from(probe_len).unwrap();
+    assert!(measured.blocks > 0, "{region:?}: {measured}");
+    assert!(measured.bytes >= bytes, "{region:?}: {measured}");
+    assert!(measured.peak_bytes >= bytes, "{region:?}: {measured}");
+    assert!(measured.live_bytes >= bytes, "{region:?}: {measured}");
+    drop(probe);
+    measured
+}
+
+fn reserve_control_sequence() -> u64 {
+    let mut sequence = CONTROL_SEQUENCE.load(Ordering::Relaxed);
+    loop {
+        let next = sequence
+            .checked_add(1)
+            .expect("the profiler control region sequence is exhausted");
+        match CONTROL_SEQUENCE.compare_exchange_weak(
+            sequence,
+            next,
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        ) {
+            Ok(_) => return sequence,
+            Err(current) => sequence = current,
+        }
+    }
+}
+
+static CONTROL_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+// heapscope's internals::site::MAX_NAME in release 0.3.0 limits stored region names to 64 bytes.
+const CONTROL_REGION_NAME_BYTES: usize = 64;
 
 /// The process's one profiler, started on first use and kept for the run.
 static PROFILER: OnceLock<()> = OnceLock::new();

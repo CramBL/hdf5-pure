@@ -296,15 +296,9 @@ fn extensible_emission_retains_one_complete_block_buffer() {
             Ok(())
         })
         .unwrap();
-    let (control, positive) = allocation::measure("array_block_emission_control", || {
-        core::hint::black_box(alloc::vec![0_u8; 1024])
-    });
-    assert!(positive.blocks > 0, "{positive}");
-    assert!(positive.peak_bytes >= 1024, "{positive}");
-    drop(control);
     let mut calls = 0;
     let mut bytes = 0;
-    let ((), measured) = allocation::measure("array_block_emission", || {
+    let ((), measured) = allocation::measure_with_control("array_block_emission", 1024, || {
         measure
             .write_at(&slots, &addresses, |_, block| {
                 calls += 1;
