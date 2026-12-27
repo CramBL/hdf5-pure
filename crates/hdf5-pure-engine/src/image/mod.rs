@@ -34,4 +34,7 @@ pub use self::edit::EditImage;
 pub(crate) use self::logged::LoggedStore;
 pub use self::persisted::PersistedHandle;
 #[cfg(all(test, feature = "std"))]
-pub(crate) use self::test_doubles::{CountingImage, TornWriteImage};
+pub(crate) use self::test_doubles::{
+    CountingImage, FaultyImage, ImageFaults, OperationFault, SyncKind, TornWriteImage, WriteFault,
+    WriteKind,
+};

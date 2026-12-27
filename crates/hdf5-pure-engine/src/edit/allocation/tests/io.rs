@@ -16,10 +16,11 @@ use crate::chunk_index_inplace::Store as _;
 use crate::edit::WriteEngine;
 use crate::error::{Error, FormatError};
 use crate::image::{
-    BufferedStorage, FileBackend, FileImage, LoggedStore, StorageError, WriteBuffering,
+    BufferedStorage, FaultyImage, ImageFaults, LoggedStore, OperationFault, SyncKind,
+    WriteBuffering, WriteFault, WriteKind,
 };
 use crate::object_path::ObjectPathBuf;
-use crate::source::{MetadataCacheConfig, Source};
+use crate::source::MetadataCacheConfig;
 
 #[rstest]
 #[case::durable(
@@ -312,12 +313,14 @@ fn open(
             len,
             MetadataCacheConfig::disabled(),
         );
-        Ok(Box::new(BoundaryImage {
+        Ok(Box::new(FaultyImage::new(
             inner,
-            failure,
-            published: false,
-            events: Arc::clone(events),
-        }))
+            BoundaryFaults {
+                failure,
+                published: false,
+                events: Arc::clone(events),
+            },
+        )))
     })
     .unwrap();
     engine.aggregation = None;
@@ -329,18 +332,53 @@ fn open(
     engine
 }
 
-struct BoundaryImage {
-    inner: BufferedStorage<LoggedStore<FileBackend>>,
+struct BoundaryFaults {
     failure: Failure,
     published: bool,
     events: Arc<Mutex<Vec<Event>>>,
 }
 
-impl BoundaryImage {
-    fn synchronize(
-        &mut self,
-        synchronization: Synchronization,
-    ) -> Result<(), StorageError<IoError>> {
+impl ImageFaults for BoundaryFaults {
+    fn on_write(&mut self, kind: WriteKind, offset: u64, bytes: &[u8]) -> WriteFault {
+        if kind == WriteKind::Append || offset != 0 {
+            self.events.lock().unwrap().push(Event::Content);
+            return WriteFault::Proceed;
+        }
+        self.events.lock().unwrap().push(Event::Superblock);
+        let failure = core::mem::replace(&mut self.failure, Failure::None);
+        match failure {
+            Failure::BeforeWrite => WriteFault::FailBefore(injected()),
+            Failure::PartialWrite => WriteFault::PartialThenFail {
+                prefix_len: bytes.len() / 2,
+                error: injected(),
+            },
+            Failure::WrittenError => WriteFault::FailAfter(injected()),
+            other @ (Failure::AllocationDrain
+            | Failure::ContentSync
+            | Failure::None
+            | Failure::PublicationSync
+            | Failure::RollbackTruncate) => {
+                self.failure = other;
+                self.published = true;
+                WriteFault::Proceed
+            }
+        }
+    }
+
+    fn on_truncate(&mut self, _len: u64) -> OperationFault {
+        if matches!(self.failure, Failure::RollbackTruncate) {
+            return OperationFault::FailBefore(injected());
+        }
+        OperationFault::Proceed
+    }
+
+    fn on_sync(&mut self, kind: SyncKind) -> OperationFault {
+        let synchronization = match kind {
+            SyncKind::Data => Synchronization::Data,
+            SyncKind::All => Synchronization::Metadata,
+            SyncKind::Flush => Synchronization::Ordering,
+            SyncKind::OrderingBarrier => return OperationFault::Proceed,
+        };
         let fail = matches!(
             (self.failure, self.published, synchronization),
             (Failure::AllocationDrain, false, Synchronization::Ordering)
@@ -356,103 +394,13 @@ impl BoundaryImage {
                 .lock()
                 .unwrap()
                 .push(Event::Synchronize(synchronization, false));
-            return Err(injected());
-        }
-        match synchronization {
-            Synchronization::Data => self.inner.sync_data()?,
-            Synchronization::Metadata => self.inner.sync_all()?,
-            Synchronization::Ordering => self.inner.flush()?,
+            return OperationFault::FailBefore(injected());
         }
         self.events
             .lock()
             .unwrap()
             .push(Event::Synchronize(synchronization, true));
-        Ok(())
-    }
-}
-
-impl FileImage for BoundaryImage {
-    type Error = IoError;
-
-    fn disk_bytes(&self) -> Result<Vec<u8>, StorageError<IoError>> {
-        self.inner.disk_bytes()
-    }
-
-    fn read_disk_at(&self, offset: u64, bytes: &mut [u8]) -> Result<(), FormatError> {
-        self.inner.read_disk_at(offset, bytes)
-    }
-
-    fn append(&mut self, bytes: &[u8]) -> Result<u64, StorageError<IoError>> {
-        let at = self.inner.append(bytes)?;
-        self.events.lock().unwrap().push(Event::Content);
-        Ok(at)
-    }
-
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), StorageError<IoError>> {
-        if offset != 0 {
-            self.events.lock().unwrap().push(Event::Content);
-            return self.inner.write_at(offset, bytes);
-        }
-        self.events.lock().unwrap().push(Event::Superblock);
-        let failure = core::mem::replace(&mut self.failure, Failure::None);
-        match failure {
-            Failure::BeforeWrite => return Err(injected()),
-            Failure::PartialWrite => {
-                self.inner.write_at(offset, &bytes[..bytes.len() / 2])?;
-                return Err(injected());
-            }
-            Failure::WrittenError => {
-                self.inner.write_at(offset, bytes)?;
-                return Err(injected());
-            }
-            other @ (Failure::AllocationDrain
-            | Failure::ContentSync
-            | Failure::None
-            | Failure::PublicationSync
-            | Failure::RollbackTruncate) => self.failure = other,
-        }
-        self.inner.write_at(offset, bytes)?;
-        self.published = true;
-        Ok(())
-    }
-
-    fn truncate(&mut self, len: u64) -> Result<(), StorageError<IoError>> {
-        if matches!(self.failure, Failure::RollbackTruncate) {
-            return Err(injected());
-        }
-        self.inner.truncate(len)
-    }
-    fn sync_data(&mut self) -> Result<(), StorageError<IoError>> {
-        self.synchronize(Synchronization::Data)
-    }
-    fn sync_all(&mut self) -> Result<(), StorageError<IoError>> {
-        self.synchronize(Synchronization::Metadata)
-    }
-    fn ordering_barrier(&mut self) -> Result<(), StorageError<IoError>> {
-        self.inner.ordering_barrier()
-    }
-    fn flush(&mut self) -> Result<(), StorageError<IoError>> {
-        self.synchronize(Synchronization::Ordering)
-    }
-
-    fn discard_pending_writes(&mut self) {
-        self.inner.discard_pending_writes();
-    }
-
-    fn discard_operation_writes(&mut self) {
-        self.inner.discard_operation_writes();
-    }
-    fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), StorageError<IoError>> {
-        self.inner.set_write_buffering(mode)
-    }
-}
-
-impl Source for BoundaryImage {
-    fn len(&self) -> u64 {
-        self.inner.len()
-    }
-    fn read_at(&self, offset: u64, bytes: &mut [u8]) -> Result<(), FormatError> {
-        self.inner.read_at(offset, bytes)
+        OperationFault::Proceed
     }
 }
 
@@ -482,6 +430,6 @@ enum Failure {
     WrittenError,
 }
 
-fn injected() -> StorageError<IoError> {
-    StorageError::Backend(IoError::other("injected ownership publication failure"))
+fn injected() -> IoError {
+    IoError::other("injected ownership publication failure")
 }

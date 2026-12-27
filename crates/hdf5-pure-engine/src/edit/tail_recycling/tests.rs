@@ -4,7 +4,6 @@ use std::io::ErrorKind;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::FileSpaceSettings;
-use hdf5_pure_core::FormatError;
 use rstest::rstest;
 
 use crate::Error;
@@ -13,13 +12,16 @@ use crate::FileBuilder;
 use crate::FileLocking;
 use crate::edit::WriteEngine;
 use crate::image::BufferedStorage;
-use crate::image::FileBackend;
-use crate::image::FileImage;
+use crate::image::FaultyImage;
+use crate::image::ImageFaults;
 use crate::image::LoggedStore;
-use crate::image::StorageError;
+use crate::image::OperationFault;
+use crate::image::SyncKind;
 use crate::image::WriteBuffering;
+use crate::image::WriteFault;
+use crate::image::WriteKind;
 use crate::object_path::ObjectPathBuf;
-use crate::source::{MetadataCacheConfig, Source};
+use crate::source::MetadataCacheConfig;
 use crate::type_builders::{DatasetBuilder, DatasetBuilderExt as _};
 
 #[rstest]
@@ -54,17 +56,19 @@ fn tail_recycling_failure_preserves_committed_manager_sections(
     file.close().unwrap();
     let signature: &'static [u8] = if section_list { b"FSSE" } else { b"FSHD" };
     let mut engine = WriteEngine::open_imaged(&path, FileLocking::Enabled, |handle, len| {
-        Ok(Box::new(FailingImage {
-            inner: BufferedStorage::new(
+        Ok(Box::new(FaultyImage::new(
+            BufferedStorage::new(
                 LoggedStore::new(handle),
                 len,
                 MetadataCacheConfig::disabled(),
             ),
-            failure,
-            signature,
-            publications: 0,
-            failed: false,
-        }))
+            TailRecyclingFaults {
+                failure,
+                signature,
+                publications: 0,
+                failed: false,
+            },
+        )))
     })
     .unwrap();
     engine
@@ -187,136 +191,56 @@ enum Failure {
     TailPublish,
 }
 
-struct FailingImage {
-    inner: BufferedStorage<LoggedStore<FileBackend>>,
+struct TailRecyclingFaults {
     failure: Failure,
     signature: &'static [u8],
     publications: usize,
     failed: bool,
 }
 
-impl FailingImage {
-    fn fail(failed: &mut bool) -> Result<(), StorageError<IoError>> {
-        *failed = true;
-        Err(StorageError::Backend(IoError::other(
-            "tail recycling failure",
-        )))
+impl TailRecyclingFaults {
+    fn error(&mut self) -> IoError {
+        self.failed = true;
+        IoError::other("tail recycling failure")
     }
 }
 
-impl FileImage for FailingImage {
-    type Error = IoError;
-
-    fn disk_bytes(&self) -> Result<Vec<u8>, StorageError<IoError>> {
-        self.inner.disk_bytes()
-    }
-
-    fn read_disk_at(&self, offset: u64, bytes: &mut [u8]) -> Result<(), FormatError> {
-        self.inner.read_disk_at(offset, bytes)
-    }
-
-    fn append(&mut self, bytes: &[u8]) -> Result<u64, StorageError<IoError>> {
-        let Self {
-            inner,
-            failure,
-            signature,
-            publications,
-            failed,
-        } = self;
-        if !*failed
-            && *publications == 1
-            && matches!(failure, Failure::TailCopy)
-            && bytes.starts_with(signature)
-        {
-            inner.append(&bytes[..bytes.len() / 2])?;
-            Self::fail(failed)?;
-        }
-        inner.append(bytes)
-    }
-
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), StorageError<IoError>> {
-        let Self {
-            inner,
-            failure,
-            signature,
-            publications,
-            failed,
-        } = self;
-        if !*failed {
-            if offset == 0
+impl ImageFaults for TailRecyclingFaults {
+    fn on_write(&mut self, kind: WriteKind, offset: u64, bytes: &[u8]) -> WriteFault {
+        if !self.failed {
+            if kind == WriteKind::WriteAt
+                && offset == 0
                 && matches!(
-                    (*failure, *publications),
+                    (self.failure, self.publications),
                     (Failure::BeforeFirstPublish, 0) | (Failure::TailPublish, 1)
                 )
             {
-                return Self::fail(failed);
+                return WriteFault::FailBefore(self.error());
             }
-            if *publications == 1
-                && matches!(failure, Failure::TailCopy)
-                && bytes.starts_with(signature)
+            if self.publications == 1
+                && matches!(self.failure, Failure::TailCopy)
+                && bytes.starts_with(self.signature)
             {
-                inner.write_at(offset, &bytes[..bytes.len() / 2])?;
-                return Self::fail(failed);
+                return WriteFault::PartialThenFail {
+                    prefix_len: bytes.len() / 2,
+                    error: self.error(),
+                };
             }
         }
-        inner.write_at(offset, bytes)?;
-        if offset == 0 {
-            *publications += 1;
+        if kind == WriteKind::WriteAt && offset == 0 {
+            self.publications += 1;
         }
-        Ok(())
+        WriteFault::Proceed
     }
 
-    fn truncate(&mut self, length: u64) -> Result<(), StorageError<IoError>> {
-        self.inner.truncate(length)
-    }
-
-    fn sync_data(&mut self) -> Result<(), StorageError<IoError>> {
-        self.inner.sync_data()
-    }
-
-    fn sync_all(&mut self) -> Result<(), StorageError<IoError>> {
-        let Self {
-            inner,
-            failure,
-            signature: _,
-            publications,
-            failed,
-        } = self;
-        inner.sync_all()?;
-        if !*failed && matches!((*failure, *publications), (Failure::TailBarrier, 2)) {
-            return Self::fail(failed);
+    fn on_sync(&mut self, kind: SyncKind) -> OperationFault {
+        if kind == SyncKind::All
+            && !self.failed
+            && matches!((self.failure, self.publications), (Failure::TailBarrier, 2))
+        {
+            return OperationFault::FailAfter(self.error());
         }
-        Ok(())
-    }
-
-    fn ordering_barrier(&mut self) -> Result<(), StorageError<IoError>> {
-        self.inner.ordering_barrier()
-    }
-
-    fn flush(&mut self) -> Result<(), StorageError<IoError>> {
-        self.inner.flush()
-    }
-
-    fn discard_pending_writes(&mut self) {
-        self.inner.discard_pending_writes();
-    }
-
-    fn discard_operation_writes(&mut self) {
-        self.inner.discard_operation_writes();
-    }
-
-    fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), StorageError<IoError>> {
-        self.inner.set_write_buffering(mode)
-    }
-}
-
-impl Source for FailingImage {
-    fn len(&self) -> u64 {
-        self.inner.len()
-    }
-
-    fn read_at(&self, offset: u64, bytes: &mut [u8]) -> Result<(), FormatError> {
-        self.inner.read_at(offset, bytes)
+        OperationFault::Proceed
     }
 }
 

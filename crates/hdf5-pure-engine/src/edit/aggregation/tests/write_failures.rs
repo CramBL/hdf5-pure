@@ -8,17 +8,18 @@ use test_util_hdf5::file_space;
 use super::super::WriteEngine;
 use crate::FileLocking;
 use crate::error::Error;
-use crate::error::FormatError;
 use crate::image::BufferedStorage;
-use crate::image::FileBackend;
-use crate::image::FileImage;
+use crate::image::FaultyImage;
+use crate::image::ImageFaults;
 use crate::image::LoggedStore;
-use crate::image::StorageError;
+use crate::image::OperationFault;
+use crate::image::SyncKind;
 use crate::image::WriteBuffering;
+use crate::image::WriteFault;
+use crate::image::WriteKind;
 use crate::object_path::ObjectPathBuf;
 use crate::reader::File;
 use crate::source::MetadataCacheConfig;
-use crate::source::Source;
 use crate::type_builders::{DatasetBuilder, DatasetBuilderExt as _};
 use crate::writer::FileBuilder;
 
@@ -142,16 +143,18 @@ fn aggregate_teardown_preserves_a_publication_after_transient_failure(
     builder.create_dataset("keep").with_data::<i32>(&[41]);
     builder.write(&path).unwrap();
     let mut engine = WriteEngine::open_imaged(&path, FileLocking::Enabled, |handle, length| {
-        Ok(Box::new(TransientPublicationImage {
-            inner: BufferedStorage::new(
+        Ok(Box::new(FaultyImage::new(
+            BufferedStorage::new(
                 LoggedStore::new(handle),
                 length,
                 MetadataCacheConfig::disabled(),
             ),
-            failure,
-            publication_written: false,
-            failed: false,
-        }))
+            TransientPublicationFaults {
+                failure,
+                publication_written: false,
+                failed: false,
+            },
+        )))
     })
     .unwrap();
     engine
@@ -210,98 +213,41 @@ fn aggregate_teardown_preserves_a_publication_after_transient_failure(
     assert_eq!(after_cleanup, physical_size);
 }
 
-struct TransientPublicationImage {
-    inner: BufferedStorage<LoggedStore<FileBackend>>,
+struct TransientPublicationFaults {
     failure: PublicationFailure,
     publication_written: bool,
     failed: bool,
 }
 
-impl FileImage for TransientPublicationImage {
-    type Error = IoError;
-
-    fn disk_bytes(&self) -> Result<Vec<u8>, StorageError<IoError>> {
-        self.inner.disk_bytes()
-    }
-
-    fn read_disk_at(&self, offset: u64, bytes: &mut [u8]) -> Result<(), FormatError> {
-        self.inner.read_disk_at(offset, bytes)
-    }
-
-    fn append(&mut self, bytes: &[u8]) -> Result<u64, StorageError<IoError>> {
-        self.inner.append(bytes)
-    }
-
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), StorageError<IoError>> {
-        if offset == 0 && matches!(self.failure, PublicationFailure::WriteBefore) && !self.failed {
+impl ImageFaults for TransientPublicationFaults {
+    fn on_write(&mut self, kind: WriteKind, offset: u64, _bytes: &[u8]) -> WriteFault {
+        if kind != WriteKind::WriteAt || offset != 0 {
+            return WriteFault::Proceed;
+        }
+        if matches!(self.failure, PublicationFailure::WriteBefore) && !self.failed {
             self.failed = true;
-            return Err(StorageError::Backend(IoError::other(
-                "transient publication write failure",
-            )));
+            return WriteFault::FailBefore(IoError::other("transient publication write failure"));
         }
-        self.inner.write_at(offset, bytes)?;
-        if offset == 0 {
-            self.publication_written = true;
-            if matches!(self.failure, PublicationFailure::WriteAfter) && !self.failed {
-                self.failed = true;
-                return Err(StorageError::Backend(IoError::other(
-                    "transient publication write failure",
-                )));
-            }
+        self.publication_written = true;
+        if matches!(self.failure, PublicationFailure::WriteAfter) && !self.failed {
+            self.failed = true;
+            return WriteFault::FailAfter(IoError::other("transient publication write failure"));
         }
-        Ok(())
+        WriteFault::Proceed
     }
 
-    fn truncate(&mut self, length: u64) -> Result<(), StorageError<IoError>> {
-        self.inner.truncate(length)
-    }
-
-    fn sync_data(&mut self) -> Result<(), StorageError<IoError>> {
-        self.inner.sync_data()
-    }
-
-    fn sync_all(&mut self) -> Result<(), StorageError<IoError>> {
-        self.inner.sync_all()?;
-        if self.publication_written
+    fn on_sync(&mut self, kind: SyncKind) -> OperationFault {
+        if kind == SyncKind::All
+            && self.publication_written
             && matches!(self.failure, PublicationFailure::Barrier)
             && !self.failed
         {
             self.failed = true;
-            return Err(StorageError::Backend(IoError::other(
+            return OperationFault::FailAfter(IoError::other(
                 "transient publication barrier failure",
-            )));
+            ));
         }
-        Ok(())
-    }
-
-    fn ordering_barrier(&mut self) -> Result<(), StorageError<IoError>> {
-        self.inner.ordering_barrier()
-    }
-
-    fn flush(&mut self) -> Result<(), StorageError<IoError>> {
-        self.inner.flush()
-    }
-
-    fn discard_pending_writes(&mut self) {
-        self.inner.discard_pending_writes();
-    }
-
-    fn discard_operation_writes(&mut self) {
-        self.inner.discard_operation_writes();
-    }
-
-    fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), StorageError<IoError>> {
-        self.inner.set_write_buffering(mode)
-    }
-}
-
-impl Source for TransientPublicationImage {
-    fn len(&self) -> u64 {
-        self.inner.len()
-    }
-
-    fn read_at(&self, offset: u64, buffer: &mut [u8]) -> Result<(), FormatError> {
-        self.inner.read_at(offset, buffer)
+        OperationFault::Proceed
     }
 }
 
