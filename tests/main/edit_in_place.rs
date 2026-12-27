@@ -1,5 +1,9 @@
-//! Tests for in-place editing via `File::open_rw` (issue #32, Group C):
-//! add, delete, and copy datasets and groups at any path.
+//! Tests for in-place editing sessions: creating, overwriting, deleting, replacing, and copying
+//! datasets, groups, and attributes.
+//!
+//! Tests of file contents and editing behavior open sessions with
+//! `test_util_hdf5::session::open_rw` (`SyncPolicy::OnClose`). Tests that depend on immediate
+//! in-session space reclamation or reuse open sessions with `File::open_rw` (`SyncPolicy::Always`).
 
 use core::num::NonZeroU32;
 use std::io::Cursor;
@@ -20,6 +24,7 @@ use test_util::fractal_heap;
 use test_util::temp;
 use test_util_hdf5::dataset::{self, Filter, Unlimited};
 use test_util_hdf5::global_heap_fixture::{self, Fixture, Form};
+use test_util_hdf5::session;
 
 /// Write a starter file with one dataset, returning its path.
 fn write_starter(path: &Path) {
@@ -36,7 +41,7 @@ fn add_dataset_preserves_original_and_adds_new() {
     let size_before = std::fs::metadata(&path).unwrap().len();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("added", |b| {
@@ -78,7 +83,7 @@ fn add_multiple_datasets_in_one_commit() {
     write_starter(&path);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("a", |b| {
@@ -115,7 +120,7 @@ fn successive_commits_accumulate() {
     write_starter(&path);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("first", |b| {
@@ -153,7 +158,7 @@ fn add_dataset_with_multidim_shape() {
     write_starter(&path);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("matrix", |b| {
@@ -177,7 +182,7 @@ fn commit_without_staged_datasets_is_noop() {
     let before = std::fs::read(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.commit().unwrap();
     }
 
@@ -191,7 +196,7 @@ fn create_group_at_root() {
     write_starter(&path);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().create_group("results").unwrap();
         session.commit().unwrap();
     }
@@ -219,7 +224,7 @@ fn add_dataset_into_new_nested_group() {
     write_starter(&path);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().create_group("measurements").unwrap();
         session.root().create_group("measurements/run1").unwrap();
         session
@@ -251,7 +256,7 @@ fn add_into_existing_group_across_commits() {
     write_starter(&path);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().create_group("g").unwrap();
         session
             .root()
@@ -290,7 +295,7 @@ fn add_into_two_sibling_groups_one_commit() {
     write_starter(&path);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().create_group("x").unwrap();
         session.root().create_group("y").unwrap();
         session
@@ -320,7 +325,7 @@ fn dataset_into_missing_group_is_rejected() {
     let before = std::fs::read(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("nope/d", |b| {
@@ -346,7 +351,7 @@ fn duplicate_name_is_rejected_without_writing() {
     // since `create_dataset` returns a handle onto what it stages and there is
     // no new object for one to address.
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         let err = session
             .root()
             .create_dataset("original", |b| {
@@ -366,7 +371,7 @@ fn duplicate_name_is_rejected_without_writing() {
     // the commit refused the batch. Refused where it is staged, for the same
     // reason the file collision above is.
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("dup", |b| {
@@ -390,7 +395,7 @@ fn duplicate_name_is_rejected_without_writing() {
     // with a staged group: one path, two objects, and a handle onto either
     // reports the kind the index found first.
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("mixed", |b| {
@@ -404,7 +409,7 @@ fn duplicate_name_is_rejected_without_writing() {
         );
     }
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().create_group("mixed").unwrap();
         let err = session
             .root()
@@ -428,7 +433,7 @@ fn refused_duplicate_leaves_the_first_creation_standing() {
     let path = temp::temp_path("hdf5_pure_edit_dup_first_stands.h5");
     write_starter(&path);
 
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     let first = session
         .root()
         .create_dataset("dup", |b| {
@@ -470,7 +475,7 @@ fn discarding_a_staged_creation_frees_its_name_again() {
     let path = temp::temp_path("hdf5_pure_edit_dup_discard.h5");
     write_starter(&path);
 
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     session
         .root()
         .create_dataset("swap", |b| {
@@ -505,7 +510,7 @@ fn restaging_a_group_addresses_the_same_group() {
     let path = temp::temp_path("hdf5_pure_edit_dup_group.h5");
     write_starter(&path);
 
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     let first = session.root().create_group("g").unwrap();
     first.set_attr("from", AttrValue::I64(1)).unwrap();
     let again = session.root().create_group("g").unwrap();
@@ -540,7 +545,7 @@ fn delete_dataset_from_root() {
     b.write(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().delete("remove").unwrap();
         session.commit().unwrap();
     }
@@ -559,7 +564,7 @@ fn delete_nested_group_subtree() {
     let path = temp::temp_path("hdf5_pure_edit_del_nested.h5");
     write_starter(&path);
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().create_group("grp").unwrap();
         session
             .root()
@@ -578,7 +583,7 @@ fn delete_nested_group_subtree() {
 
     // Delete the whole group "grp" (its subtree becomes unreachable).
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().delete("grp").unwrap();
         session.commit().unwrap();
     }
@@ -606,7 +611,7 @@ fn delete_one_of_nested_then_keep_group() {
     let path = temp::temp_path("hdf5_pure_edit_del_one.h5");
     write_starter(&path);
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().create_group("g").unwrap();
         session
             .root()
@@ -623,7 +628,7 @@ fn delete_one_of_nested_then_keep_group() {
         session.commit().unwrap();
     }
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().delete("g/a").unwrap(); // remove one member, keep the group and g/b
         session.commit().unwrap();
     }
@@ -645,7 +650,7 @@ fn add_and_delete_in_one_commit() {
     b.write(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("new", |b| {
@@ -670,7 +675,7 @@ fn delete_missing_or_overlapping_is_rejected() {
 
     // Nothing to delete.
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().delete("ghost").unwrap();
         let err = session.commit().unwrap_err();
         let Error::Format(FormatError::PathNotFound(missing)) = &err else {
@@ -682,13 +687,13 @@ fn delete_missing_or_overlapping_is_rejected() {
 
     // Delete /g while adding under it in the same commit → overlap rejected.
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().create_group("g").unwrap();
         session.commit().unwrap();
     }
     let mid = std::fs::read(&path).unwrap();
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().delete("g").unwrap();
         session
             .root()
@@ -713,7 +718,7 @@ fn copy_dataset_to_new_name() {
     b.write(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.copy("src", "dup").unwrap();
         session.commit().unwrap();
     }
@@ -743,7 +748,7 @@ fn copy_group_subtree() {
     let path = temp::temp_path("hdf5_pure_edit_copy_grp.h5");
     write_starter(&path);
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().create_group("template").unwrap();
         session.root().create_group("template/inner").unwrap();
         session
@@ -763,7 +768,7 @@ fn copy_group_subtree() {
 
     // Copy the whole subtree under a new name.
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.copy("template", "run1").unwrap();
         session.commit().unwrap();
     }
@@ -796,7 +801,7 @@ fn copy_into_subgroup() {
     b.create_dataset("payload").with_data::<i32>(&[7, 8, 9]);
     b.write(&path).unwrap();
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().create_group("dest").unwrap();
         session.copy("payload", "dest/payload_copy").unwrap();
         session.commit().unwrap();
@@ -821,7 +826,7 @@ fn copy_rejects_missing_source_and_cycle() {
     let path = temp::temp_path("hdf5_pure_edit_copy_reject.h5");
     write_starter(&path);
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().create_group("g").unwrap();
         session.commit().unwrap();
     }
@@ -829,7 +834,7 @@ fn copy_rejects_missing_source_and_cycle() {
 
     // Missing source.
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.copy("ghost", "x").unwrap();
         let err = session.commit().unwrap_err();
         let Error::Format(FormatError::PathNotFound(missing)) = &err else {
@@ -841,7 +846,7 @@ fn copy_rejects_missing_source_and_cycle() {
 
     // Copy a group into its own subtree.
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.copy("g", "g/inside").unwrap();
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
@@ -857,7 +862,7 @@ fn add_dataset_with_attributes() {
     let path = temp::temp_path("hdf5_pure_edit_add_attrs.h5");
     write_starter(&path);
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("measured", |ds| {
@@ -882,7 +887,7 @@ fn create_group_with_attributes() {
     let path = temp::temp_path("hdf5_pure_edit_group_attrs.h5");
     write_starter(&path);
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_group_with("run", |g| {
@@ -918,7 +923,7 @@ fn edit_existing_group_attributes() {
     b.write(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .group("grp")
             .unwrap()
@@ -967,7 +972,7 @@ fn group_attribute_edit_uses_final_compact_count() {
     b.write(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .group("grp")
             .unwrap()
@@ -999,7 +1004,7 @@ fn remove_missing_group_attribute_is_rejected_without_writing() {
     let before = std::fs::read(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .group("grp")
             .unwrap()
@@ -1021,7 +1026,7 @@ fn add_variable_length_root_attribute_via_edit_session() {
     write_starter(&path);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .set_attr(
@@ -1061,7 +1066,7 @@ fn add_variable_length_group_attribute_then_remove_then_reset_in_one_commit() {
     b.write(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         // Replace the existing variable-length attribute with a fixed-size
         // one, then remove it, then set a fresh variable-length value.
         session
@@ -1103,7 +1108,7 @@ fn set_variable_length_group_attribute_over_existing_fixed_attribute_in_one_comm
     b.write(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .group("grp")
             .unwrap()
@@ -1140,7 +1145,7 @@ fn add_variable_length_group_attributes_at_budget_boundary_in_one_commit() {
     b.write(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .group("grp")
             .unwrap()
@@ -1198,7 +1203,7 @@ fn add_variable_length_group_attributes_over_budget_use_a_heap() {
     ));
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         for i in 0..3 {
             session
                 .group("grp")
@@ -1250,7 +1255,7 @@ fn dense_group_attribute_storage_takes_a_variable_length_edit() {
     ));
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .group("grp")
             .unwrap()
@@ -1288,7 +1293,7 @@ fn deleting_group_with_attribute_edit_is_rejected_without_writing() {
     let before = std::fs::read(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().delete("grp").unwrap();
         session
             .group("grp")
@@ -1318,7 +1323,7 @@ fn copy_preserves_dataset_attributes() {
     b.write(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.copy("src", "dup").unwrap();
         session.commit().unwrap();
     }
@@ -1350,7 +1355,7 @@ fn copy_unfiltered_chunked_dataset() {
         b.write(&path).unwrap();
     }
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.copy("src", "dup").unwrap();
         session.commit().unwrap();
     }
@@ -1386,7 +1391,7 @@ fn copy_filtered_chunked_dataset_preserves_pipeline_and_attrs() {
         b.write(&path).unwrap();
     }
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.copy("src", "dup").unwrap();
         session.commit().unwrap();
     }
@@ -1419,7 +1424,7 @@ fn copy_extensible_chunked_dataset() {
     let data: Vec<f64> = (0..80).map(|i| f64::from(i) * 0.25).collect();
     write_starter(&path);
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("src", |b| {
@@ -1432,7 +1437,7 @@ fn copy_extensible_chunked_dataset() {
         session.commit().unwrap();
     }
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.copy("src", "dup").unwrap();
         session.commit().unwrap();
     }
@@ -1457,7 +1462,7 @@ fn copy_single_chunk_dataset() {
         b.write(&path).unwrap();
     }
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.copy("src", "dup").unwrap();
         session.commit().unwrap();
     }
@@ -1475,7 +1480,7 @@ fn edit_preserves_multiple_root_datasets() {
     b.write(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().create_group("extra").unwrap();
         session.commit().unwrap();
     }
@@ -1504,7 +1509,7 @@ fn mixed_add_delete_copy_in_one_commit() {
     b.write(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("fresh", |b| {
@@ -1551,7 +1556,7 @@ fn copy_from_file_dataset() {
 
     {
         let source = File::open(&src_path).unwrap();
-        let session = File::open_rw(&dst_path).unwrap();
+        let session = session::open_rw(&dst_path).unwrap();
         session.copy_from(&source, "payload", "imported").unwrap();
         session.commit().unwrap();
     }
@@ -1588,7 +1593,7 @@ fn copy_from_file_group_subtree() {
     {
         // Build the nested source subtree (FileBuilder::create_dataset does not
         // split paths into groups, so create the hierarchy explicitly).
-        let s = File::open_rw(&src_path).unwrap();
+        let s = session::open_rw(&src_path).unwrap();
         s.root().create_group("template").unwrap();
         s.root().create_group("template/inner").unwrap();
         s.root()
@@ -1607,7 +1612,7 @@ fn copy_from_file_group_subtree() {
 
     {
         let source = File::open(&src_path).unwrap();
-        let session = File::open_rw(&dst_path).unwrap();
+        let session = session::open_rw(&dst_path).unwrap();
         session.copy_from(&source, "template", "run1").unwrap();
         session.commit().unwrap();
     }
@@ -1641,7 +1646,7 @@ fn copy_from_file_into_subgroup_created_same_session() {
 
     {
         let source = File::open(&src_path).unwrap();
-        let session = File::open_rw(&dst_path).unwrap();
+        let session = session::open_rw(&dst_path).unwrap();
         session.root().create_group("dest").unwrap();
         session
             .copy_from(&source, "payload", "dest/payload_copy")
@@ -1677,7 +1682,7 @@ fn copy_from_file_preserves_attributes() {
     let src_attrs = {
         let source = File::open(&src_path).unwrap();
         let attrs = source.dataset("src").unwrap().attrs().unwrap();
-        let session = File::open_rw(&dst_path).unwrap();
+        let session = session::open_rw(&dst_path).unwrap();
         session.copy_from(&source, "src", "dup").unwrap();
         session.commit().unwrap();
         attrs
@@ -1710,7 +1715,7 @@ fn copy_from_file_rejects_variable_length() {
 
     {
         let source = File::open(&src_path).unwrap();
-        let session = File::open_rw(&dst_path).unwrap();
+        let session = session::open_rw(&dst_path).unwrap();
         let err = session.copy_from(&source, "src", "dup").unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
             &err,
@@ -1744,7 +1749,7 @@ fn copy_from_file_rejects_reference_dataset() {
 
     {
         let source = File::open(&src_path).unwrap();
-        let session = File::open_rw(&dst_path).unwrap();
+        let session = session::open_rw(&dst_path).unwrap();
         let err = session.copy_from(&source, "refs", "dup").unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
             &err,
@@ -1766,7 +1771,7 @@ fn copy_from_file_rejects_missing_source() {
     write_starter(&dst_path);
 
     let source = File::open(&src_path).unwrap();
-    let session = File::open_rw(&dst_path).unwrap();
+    let session = session::open_rw(&dst_path).unwrap();
     let err = session.copy_from(&source, "ghost", "x").unwrap_err();
     let Error::Format(FormatError::PathNotFound(missing)) = &err else {
         panic!("expected PathNotFound, got {err:?}");
@@ -1790,7 +1795,7 @@ fn copy_from_file_rejects_destination_collision() {
 
     {
         let source = File::open(&src_path).unwrap();
-        let session = File::open_rw(&dst_path).unwrap();
+        let session = session::open_rw(&dst_path).unwrap();
         session.copy_from(&source, "payload", "original").unwrap();
         let err = session.commit().unwrap_err();
         test_util_hdf5::assertion::edit_unsupported(
@@ -1834,7 +1839,7 @@ fn copy_from_positioned_source_matches_buffered_copy(#[case] source_kind: Positi
 
     {
         let source = source_kind.open(&src_path);
-        let destination = File::open_rw(&positioned_dst_path).unwrap();
+        let destination = session::open_rw(&positioned_dst_path).unwrap();
         destination
             .copy_from(&source, "payload", "payload_copy")
             .unwrap();
@@ -1850,7 +1855,7 @@ fn copy_from_positioned_source_matches_buffered_copy(#[case] source_kind: Positi
     }
     {
         let source = File::from_bytes(src_bytes.clone()).unwrap();
-        let destination = File::open_rw(&buffered_dst_path).unwrap();
+        let destination = session::open_rw(&buffered_dst_path).unwrap();
         destination
             .copy_from(&source, "payload", "payload_copy")
             .unwrap();
@@ -2071,7 +2076,7 @@ fn copy_from_positioned_source_rejects_unsupported_sources_and_paths(
     let dst_before = std::fs::read(&destination_file_path).unwrap();
 
     let source = source_kind.open(&source_file_path);
-    let destination = File::open_rw(&destination_file_path).unwrap();
+    let destination = session::open_rw(&destination_file_path).unwrap();
     let err = destination
         .copy_from(&source, source_object_path, destination_object_path)
         .unwrap_err();
@@ -2109,7 +2114,7 @@ fn copy_from_positioned_source_rejects_missing_path(#[case] source_kind: Positio
     write_starter(&dst_path);
 
     let source = source_kind.open(&src_path);
-    let destination = File::open_rw(&dst_path).unwrap();
+    let destination = session::open_rw(&dst_path).unwrap();
     let err = destination
         .copy_from(&source, "ghost", "copied")
         .unwrap_err();
@@ -2139,7 +2144,7 @@ fn copy_from_positioned_source_rejects_destination_collision(
     let dst_before = std::fs::read(&dst_path).unwrap();
 
     let source = source_kind.open(&src_path);
-    let destination = File::open_rw(&dst_path).unwrap();
+    let destination = session::open_rw(&dst_path).unwrap();
     destination
         .copy_from(&source, "payload", "original")
         .unwrap();
@@ -2177,7 +2182,7 @@ fn copy_from_same_read_write_file_and_clone_copies_dataset() {
     let path = dir.path().join("self_copy.h5");
     write_starter(&path);
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let cloned = file.clone();
     file.copy_from(&file, "original", "copied_self").unwrap();
     file.copy_from(&cloned, "original", "copied_clone").unwrap();
@@ -2217,7 +2222,7 @@ fn copy_from_distinct_read_write_source_copies_committed_dataset() {
     write_starter(&src_path);
     write_starter(&dst_path);
 
-    let source = File::open_rw(&src_path).unwrap();
+    let source = session::open_rw(&src_path).unwrap();
     source
         .root()
         .create_dataset("added", |builder| {
@@ -2227,7 +2232,7 @@ fn copy_from_distinct_read_write_source_copies_committed_dataset() {
         .unwrap();
     source.commit().unwrap();
 
-    let destination = File::open_rw(&dst_path).unwrap();
+    let destination = session::open_rw(&dst_path).unwrap();
     destination.copy_from(&source, "added", "imported").unwrap();
     destination.commit().unwrap();
     source.close().unwrap();
@@ -2266,7 +2271,7 @@ fn copy_same_file_still_allows_variable_length_attribute() {
     }
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.copy("src", "dup").unwrap();
         session.commit().unwrap();
     }
@@ -2285,7 +2290,7 @@ fn superblock_eof_matches_file_size_after_edit() {
     let path = temp::temp_path("hdf5_pure_edit_eof.h5");
     write_starter(&path);
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("more", |b| {
@@ -2311,7 +2316,7 @@ fn add_chunked_dataset() {
 
     let data: Vec<f64> = (0..100).map(|i| f64::from(i) * 0.5).collect();
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("chunky", |b| {
@@ -2344,7 +2349,7 @@ fn add_filtered_datasets() {
 
     let data: Vec<f64> = (0..200).map(f64::from).collect();
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("deflated", |b| {
@@ -2392,7 +2397,7 @@ fn add_scale_offset_dataset() {
 
     let data: Vec<i32> = (0..120).map(|i| 1000 + (i % 7)).collect();
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("counts", |b| {
@@ -2417,7 +2422,7 @@ fn add_2d_chunked_dataset() {
 
     let data: Vec<i32> = (0..(7 * 5)).collect();
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("grid", |b| {
@@ -2445,7 +2450,7 @@ fn add_extensible_dataset() {
 
     let data: Vec<i32> = (0..64).collect();
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("stream", |b| {
@@ -2474,7 +2479,7 @@ fn add_mixed_contiguous_and_chunked_in_group() {
 
     let wave: Vec<f64> = (0..512).map(|i| (f64::from(i) * 0.1).cos()).collect();
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().create_group("run").unwrap();
         session
             .root()
@@ -2520,7 +2525,7 @@ fn added_chunked_dataset_reports_dtype() {
     let path = temp::temp_path("hdf5_pure_edit_chunked_dtype.h5");
     write_starter(&path);
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("c", |b| {
@@ -2552,7 +2557,7 @@ fn add_zfp_dataset() {
 
     let data: Vec<f64> = (0..256).map(|i| (f64::from(i) * 0.05).sin()).collect();
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("zfp", |b| {
@@ -2590,7 +2595,7 @@ fn malformed_chunked_requests_are_rejected_without_writing(
     write_starter(&path);
     let before = std::fs::read(&path).unwrap();
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         let error = session.root().create_dataset("bad", configure).unwrap_err();
         let Error::Format(FormatError::InvalidChunkGeometry(reason)) = error else {
             panic!("expected a structured geometry error, got {error:?}");
@@ -2611,7 +2616,7 @@ fn write_dataset_same_size_overwrites_in_place() {
     let size_before = std::fs::metadata(&path).unwrap().len();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .dataset("original")
             .unwrap()
@@ -2649,7 +2654,7 @@ fn write_dataset_resize_keeping_shape_is_a_reshape_and_refused() {
     write_starter(&path); // "original" = 4 f64
     let before = std::fs::read(&path).unwrap();
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .dataset("original")
             .unwrap()
@@ -2681,7 +2686,7 @@ fn write_dataset_in_a_nested_group() {
         b.write(&path).unwrap();
     }
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         // Same size (in place) for the nested dataset.
         session
             .dataset("grp/inner")
@@ -2705,7 +2710,7 @@ fn write_dataset_rejects_datatype_mismatch() {
     write_starter(&path); // f64
     let before = std::fs::read(&path).unwrap();
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         // i32 data for an f64 dataset: a retype, refused.
         session
             .dataset("original")
@@ -2741,7 +2746,7 @@ fn write_dataset_rejects_shape_mismatch() {
     }
     let before = std::fs::read(&path).unwrap();
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .dataset("m")
             .unwrap()
@@ -2767,7 +2772,7 @@ fn write_dataset_rejects_missing_target() {
     let path = temp::temp_path("hdf5_pure_write_missing.h5");
     write_starter(&path);
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         // The missing target is now reported when the handle is resolved, before
         // an overwrite can be staged, rather than at commit.
         let err = session.dataset("nope").unwrap_err();
@@ -2864,7 +2869,7 @@ fn write_dataset_overwrites_2d_edge_chunked_via_new_chunks() {
     );
     let updated: Vec<i32> = orig.iter().rev().copied().collect();
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .dataset("g")
             .unwrap()
@@ -2892,7 +2897,7 @@ fn write_dataset_overwrites_extensible_chunked_in_place() {
     let orig: Vec<f64> = (0..60).map(f64::from).collect();
     write_starter(&path);
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("ext", |b| {
@@ -2906,7 +2911,7 @@ fn write_dataset_overwrites_extensible_chunked_in_place() {
     }
     let updated: Vec<f64> = orig.iter().map(|v| v * 2.0).collect();
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .dataset("ext")
             .unwrap()
@@ -2926,7 +2931,7 @@ fn write_dataset_overwrites_fletcher32_chunked_via_new_chunks() {
     let orig: Vec<f64> = (0..128).map(f64::from).collect();
     write_starter(&path);
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("ck", |b| {
@@ -2945,7 +2950,7 @@ fn write_dataset_overwrites_fletcher32_chunked_via_new_chunks() {
     );
     let updated: Vec<f64> = orig.iter().map(|v| v + 1000.0).collect();
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .dataset("ck")
             .unwrap()
@@ -2984,7 +2989,7 @@ fn write_dataset_overwrites_deflate_chunked_equal_size_via_new_chunks() {
         "d",
     );
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .dataset("d")
             .unwrap()
@@ -3024,7 +3029,7 @@ fn write_dataset_overwrites_deflate_chunked_relocates_on_size_change() {
         .map(|i| i.wrapping_mul(2_654_435_761u32 as i32) ^ (i << 3))
         .collect();
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .dataset("d")
             .unwrap()
@@ -3153,7 +3158,7 @@ fn write_dataset_overwrites_filtered_extensible_shrinking_via_new_chunks() {
         .collect();
     write_starter(&path);
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("d", |b| {
@@ -3208,7 +3213,7 @@ fn write_dataset_rejects_filtered_request() {
     let path = temp::temp_path("hdf5_pure_write_filtered_request.h5");
     write_starter(&path);
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         let err = session
             .dataset("original")
             .unwrap()
@@ -3237,7 +3242,7 @@ fn write_dataset_rejects_staged_attributes() {
     write_starter(&path);
     let before = std::fs::read(&path).unwrap();
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         let err = session
             .dataset("original")
             .unwrap()
@@ -3273,7 +3278,7 @@ fn write_dataset_alongside_other_edits() {
         b.write(&path).unwrap();
     }
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .dataset("keep")
             .unwrap()
@@ -3310,7 +3315,7 @@ fn write_dataset_with_no_other_edits_takes_inplace_fast_path() {
     write_starter(&path);
     let before = std::fs::read(&path).unwrap();
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .dataset("original")
             .unwrap()
@@ -3338,7 +3343,7 @@ fn add_empty_dataset_via_edit_session() {
     write_starter(&path);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("empty", |b| {
@@ -3384,7 +3389,7 @@ fn add_empty_dataset_with_mismatched_data_is_rejected_without_writing() {
     let before = std::fs::read(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         let err = session
             .root()
             .create_dataset("bogus", |b| {
@@ -3421,7 +3426,7 @@ fn add_provenance_dataset_via_edit_session() {
     write_starter(&path);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("sensor", |b| {
@@ -3468,7 +3473,7 @@ fn appending_to_a_staged_provenance_dataset_keeps_its_hash_true() {
     write_starter(&path);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         let mut col = session
             .root()
             .create_dataset("col", |b| {
@@ -3528,7 +3533,7 @@ fn add_provenance_chunked_dataset_via_edit_session() {
     write_starter(&path);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("sensor_chunked", |b| {
@@ -3569,7 +3574,7 @@ fn add_provenance_dataset_at_attr_budget_boundary_via_edit_session() {
     write_starter(&path);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("sensor_at_budget", |ds| {
@@ -3615,7 +3620,7 @@ fn add_provenance_dataset_over_attr_budget_uses_a_heap() {
     ));
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("sensor_over_budget", |ds| {
@@ -3655,7 +3660,7 @@ fn add_dataset_with_variable_length_attribute_via_edit_session() {
     write_starter(&path);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("labeled", |ds| {
@@ -3705,7 +3710,7 @@ fn add_chunked_dataset_with_variable_length_attribute_via_edit_session() {
 
     let data: Vec<f64> = (0..100).map(|i| f64::from(i) * 0.5).collect();
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("chunky_labeled", |b| {
@@ -3749,7 +3754,7 @@ fn add_dataset_with_oversized_variable_length_attribute_uses_a_heap() {
     // 2-byte (`u16::MAX` = 65535) message-size field.
     let strings: Vec<String> = (0..5000).map(|i| i.to_string()).collect();
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("oversized", |b| {
@@ -3775,19 +3780,13 @@ fn add_dataset_with_oversized_variable_length_attribute_uses_a_heap() {
     );
 }
 
-/// Regression test for issue #105's silent-corruption bug: a variable-length
-/// string dataset (`with_vlen_strings`) added via `File::open_rw` used to commit
-/// `Ok(())` without ever writing its global heap collection or patching its
-/// placeholder references, so the dataset failed to read back
-/// (`InvalidGlobalHeapSignature`). It must now round-trip like any other
-/// added dataset.
 #[test]
 fn add_vlen_string_dataset_via_edit_session() {
     let path = temp::temp_path("hdf5_pure_edit_add_vlen_string_dataset.h5");
     write_starter(&path);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("labels", |b| {
@@ -3817,7 +3816,7 @@ fn add_chunked_vlen_string_dataset_is_rejected_without_writing() {
     let before = std::fs::read(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         let err = session
             .root()
             .create_dataset("labels", |b| {
@@ -3844,7 +3843,7 @@ fn add_reference_dataset_targeting_preexisting_object_via_edit_session() {
     write_starter(&path);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("refs", |b| {
@@ -3873,7 +3872,7 @@ fn add_reference_dataset_targeting_sibling_added_in_same_commit() {
     write_starter(&path);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         // Stage the reference dataset BEFORE its target to prove placement
         // order is independent of `pending_datasets` staging order.
         session
@@ -3910,7 +3909,7 @@ fn add_reference_dataset_targeting_nonexistent_path_becomes_undefined() {
     write_starter(&path);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("refs", |b| {
@@ -3941,7 +3940,7 @@ fn add_reference_dataset_targeting_unprocessed_ancestor_is_rejected_without_writ
     let before = std::fs::read(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("refs", |b| {
@@ -3970,7 +3969,7 @@ fn add_reference_dataset_targeting_unprocessed_sibling_group_is_rejected_without
     let before = std::fs::read(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().create_group("a").unwrap();
         session.root().create_group("b").unwrap();
         session
@@ -4000,7 +3999,7 @@ fn add_chunked_or_extensible_reference_dataset_is_rejected_without_writing(
     let before = std::fs::read(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         let err = session
             .root()
             .create_dataset("refs", |b| {
@@ -4032,7 +4031,7 @@ fn add_reference_dataset_with_multiple_elements_via_edit_session() {
     write_starter(&path);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("second", |b| {
@@ -4081,7 +4080,7 @@ fn add_reference_dataset_targeting_a_group_via_edit_session() {
     b.write(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("refs", |b| {
@@ -4115,7 +4114,7 @@ fn add_zero_element_reference_dataset_via_edit_session() {
     write_starter(&path);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("refs", |b| {
@@ -4145,7 +4144,7 @@ fn add_reference_dataset_targeting_same_commit_delete_is_rejected_without_writin
     let before = std::fs::read(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().create_group("grp").unwrap();
         session
             .root()
@@ -4210,7 +4209,7 @@ fn add_reference_dataset_targeting_a_child_of_a_same_commit_delete_is_rejected(
 /// Asserts a deletion-conflict rejection for `target` and unchanged file bytes.
 fn assert_deleted_child_reference_is_rejected(path: &Path, target: &str, before: &[u8]) {
     {
-        let session = File::open_rw(path).unwrap();
+        let session = session::open_rw(path).unwrap();
         session.root().delete("doomed").unwrap();
         session
             .root()
@@ -4246,7 +4245,7 @@ fn a_delete_elsewhere_does_not_block_an_unrelated_reference() {
     b.write(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().delete("doomed").unwrap();
         session
             .root()
@@ -4288,7 +4287,7 @@ fn a_reference_to_a_replaced_paths_new_child_resolves_to_the_replacement() {
     b.write(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().delete("g").unwrap();
         session.root().create_group("g").unwrap();
         session
@@ -4347,7 +4346,7 @@ fn a_reference_to_an_unplaced_replacement_reports_the_ordering_not_the_delete() 
     b.add_group(later.finish());
     b.write(&path).unwrap();
 
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     session.root().delete("b").unwrap();
     session.root().create_group("b").unwrap();
     session
@@ -4381,7 +4380,7 @@ fn add_reference_dataset_targeting_copy_destination_is_rejected_without_writing(
     let before = std::fs::read(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().create_group("grp").unwrap();
         session
             .root()
@@ -4417,7 +4416,7 @@ fn add_reference_dataset_targeting_write_overwrite_target_is_rejected_without_wr
     let before = std::fs::read(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().create_group("grp").unwrap();
         session
             .root()
@@ -4486,7 +4485,7 @@ fn an_added_reference_address_into_deleted_space_is_refused() {
     let before = std::fs::read(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("added", |b| {
@@ -4516,7 +4515,7 @@ fn an_overwritten_reference_address_into_deleted_space_is_refused() {
     let before = std::fs::read(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .dataset("refs")
             .unwrap()
@@ -4563,7 +4562,7 @@ fn a_reference_address_to_a_surviving_object_is_accepted_beside_a_delete() {
     };
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("added", |b| {
@@ -4596,7 +4595,7 @@ fn a_copy_of_a_reference_dataset_beside_a_delete_is_refused() {
     let before = std::fs::read(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.copy("refs", "refs_copy").unwrap();
         session.root().delete("g").unwrap();
         let err = session.commit().unwrap_err();
@@ -4622,7 +4621,7 @@ fn a_copy_of_a_reference_dataset_without_a_delete_still_works() {
     write_reference_fixture(&path);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.copy("refs", "refs_copy").unwrap();
         session.commit().unwrap();
     }
@@ -4660,7 +4659,7 @@ fn a_copy_of_a_reference_dataset_is_allowed_beside_an_unrelated_delete() {
     b.write(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().create_group("scratch").unwrap();
         session.commit().unwrap();
         session.copy("refs", "refs_copy").unwrap();
@@ -4694,7 +4693,7 @@ fn a_reference_address_to_an_edited_group_resolves_after_commit() {
     };
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("added_raw", |b| {
@@ -4749,7 +4748,7 @@ fn a_reference_address_to_a_dataset_with_edited_attributes_resolves_after_commit
     let before = std::fs::read(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("added_path", |b| {
@@ -4770,7 +4769,7 @@ fn a_reference_address_to_a_dataset_with_edited_attributes_resolves_after_commit
     assert_eq!(std::fs::read(&path).unwrap(), before);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("added_raw", |b| {
@@ -4837,7 +4836,7 @@ fn a_datatype_mixing_locatable_and_unlocatable_references_is_refused(#[case] sec
     element[8..16].copy_from_slice(&inner.to_le_bytes());
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("added", |b| {
@@ -4874,7 +4873,7 @@ fn a_dataset_region_reference_is_refused_beside_a_delete() {
     element[..8].copy_from_slice(&inner.to_le_bytes());
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("added", |b| {
@@ -4949,7 +4948,7 @@ fn a_reference_address_to_a_written_dataset_resolves_after_commit(
     let before = std::fs::read(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("added_path", |b| {
@@ -4966,7 +4965,7 @@ fn a_reference_address_to_a_written_dataset_resolves_after_commit(
     assert_eq!(std::fs::read(&path).unwrap(), before);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("added", |b| {
@@ -5011,7 +5010,7 @@ fn a_reference_address_to_an_object_this_commit_leaves_alone_is_accepted() {
     };
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("added", |b| {
@@ -5057,7 +5056,7 @@ fn a_hazardous_reference_past_the_first_element_is_found() {
     let before = std::fs::read(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("added", |b| {
@@ -5093,7 +5092,7 @@ fn a_copied_groups_subtree_is_screened() {
     let before = std::fs::read(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.copy("holder", "holder_copy").unwrap();
         session.root().delete("g").unwrap();
         let err = session.commit().unwrap_err();
@@ -5138,7 +5137,7 @@ fn a_chunked_reference_copy_beside_a_delete_is_refused() {
     let before = std::fs::read(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.copy("crefs", "dup").unwrap();
         session.root().delete("g").unwrap();
         let err = session.commit().unwrap_err();
@@ -5163,7 +5162,7 @@ fn a_chunked_reference_copy_without_a_delete_still_works() {
     write_chunked_reference_file(&path);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.copy("crefs", "dup").unwrap();
         session.commit().unwrap();
     }
@@ -5214,7 +5213,7 @@ fn a_copy_of_a_committed_reference_datatype_is_screened() {
     let before = std::fs::read(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.copy("crefs", "dup").unwrap();
         session.root().delete("g").unwrap();
         let err = session.commit().unwrap_err();
@@ -5254,7 +5253,7 @@ fn a_copy_of_a_committed_ordinary_datatype_still_commits_beside_a_delete() {
     b.write(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.copy("src", "dup").unwrap();
         session.root().delete("g").unwrap();
         session.commit().unwrap();
@@ -5287,7 +5286,7 @@ fn add_extensible_vlen_string_dataset_is_rejected_without_writing() {
     let before = std::fs::read(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         let err = session
             .root()
             .create_dataset("labels", |b| {
@@ -5315,7 +5314,7 @@ fn add_zero_element_vlen_string_dataset_via_edit_session() {
     write_starter(&path);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("labels", |b| {
@@ -5351,7 +5350,7 @@ fn overwriting_a_vlen_string_dataset_leaves_no_placeholder_address() {
     b.write(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .dataset("labels")
             .unwrap()
@@ -5407,7 +5406,7 @@ fn write_dataset_rejects_object_references_without_writing() {
     let before = std::fs::read(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         let err = session
             .dataset("refs")
             .unwrap()
@@ -5474,7 +5473,7 @@ fn write_dataset_accepts_resolved_reference_addresses() {
     };
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .dataset("refs")
             .unwrap()
@@ -5528,7 +5527,7 @@ fn same_size_raw_overwrites_keep_the_root_and_contiguous_storage(#[case] vlen: b
     fixture.object("data", messages);
     fixture.write(&path);
 
-    let file = File::open_rw(&path).unwrap();
+    let file = session::open_rw(&path).unwrap();
     let mut dataset = file.dataset("data").unwrap();
     let layout = dataset.layout().unwrap();
     assert!(matches!(
@@ -5589,7 +5588,7 @@ fn add_empty_extensible_chunked_dataset_and_grow_it() {
     write_starter(&path);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("col", |b| {
@@ -5626,7 +5625,7 @@ fn add_empty_extensible_chunked_dataset_and_grow_it() {
     // empty. A chunk wide enough to swallow both batches would exercise the
     // first case twice and never the second.
     for batch in [[1i64, 2, 3, 4].as_slice(), [5i64, 6, 7, 8].as_slice()] {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .dataset("col")
             .unwrap()
@@ -5662,7 +5661,7 @@ fn add_empty_chunked_datasets_of_every_flavor() {
     write_starter(&path);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         let root = session.root();
         root.create_dataset("fixed", |b| {
             b.with_data::<i32>(&[]).with_shape(&[0]).with_chunks(&[8]);
@@ -5742,7 +5741,7 @@ fn add_empty_chunked_datasets_of_every_flavor() {
     // Growing the filtered one is the case an incremental writer actually runs.
     drop(file);
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .dataset("filtered")
             .unwrap()
@@ -5772,7 +5771,7 @@ fn write_rotation_starter(path: &Path) {
     b.create_dataset("bystander").with_data::<i32>(&[42]);
     b.write(path).unwrap();
 
-    let session = File::open_rw(path).unwrap();
+    let session = session::open_rw(path).unwrap();
     session.root().create_group("g").unwrap();
     session.root().create_group("g/sub").unwrap();
     session
@@ -5790,7 +5789,7 @@ fn a_dataset_is_replaced_at_its_own_path_in_one_commit() {
     write_rotation_starter(&path);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().delete("slot").unwrap();
         session
             .root()
@@ -5835,7 +5834,7 @@ fn replacing_a_group_replaces_its_whole_subtree() {
     write_rotation_starter(&path);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().delete("g").unwrap();
         session
             .root()
@@ -5878,7 +5877,7 @@ fn a_dataset_is_replaced_below_the_root_too() {
     write_rotation_starter(&path);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().delete("g/inner").unwrap();
         session
             .root()
@@ -5940,7 +5939,7 @@ fn an_addition_below_a_path_needs_that_path_replaced_too() {
     let path = temp::temp_path("hdf5_pure_edit_replace_descendant_ok.h5");
     write_rotation_starter(&path);
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().delete("g").unwrap();
         session.root().create_group("g").unwrap();
         session
@@ -5964,7 +5963,7 @@ fn an_addition_below_a_path_needs_that_path_replaced_too() {
     let path = temp::temp_path("hdf5_pure_edit_replace_descendant.h5");
     write_rotation_starter(&path);
     let before = std::fs::read(&path).unwrap();
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     session.root().delete("g").unwrap();
     session
         .root()
@@ -5989,7 +5988,7 @@ fn a_group_and_a_dataset_replace_each_other() {
 
     // A dataset over a group: the whole subtree goes with the link.
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().delete("g").unwrap();
         session
             .root()
@@ -6026,7 +6025,7 @@ fn a_group_and_a_dataset_replace_each_other() {
 
     // And a group back over that dataset.
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().delete("g").unwrap();
         session
             .root()
@@ -6061,7 +6060,7 @@ fn a_staged_edit_to_a_replaced_object_is_refused() {
     // path can only mean the group being removed. A replacement makes every
     // path under it name the new object, and there is no new group here to
     // carry the attribute.
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     // Taken before the replacement is staged: once it is, `g` names the staged
     // dataset, so this is the only way to hold the group being removed.
     let doomed = session.group("g").unwrap();
@@ -6100,7 +6099,7 @@ fn a_staged_edit_to_a_replaced_object_is_refused() {
     let path = temp::temp_path("hdf5_pure_edit_replace_edited_child.h5");
     write_rotation_starter(&path);
     let before = std::fs::read(&path).unwrap();
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     session.root().delete("g").unwrap();
     session.root().create_group("g").unwrap();
     session
@@ -6125,7 +6124,7 @@ fn a_copy_replaces_an_object_at_its_own_path() {
     // A copy is linked into its parent by the same apply-loop step as a created
     // dataset, and after the same removal, so it replaces a path too.
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().delete("slot").unwrap();
         session.copy("g/inner", "slot").unwrap();
         session.commit().unwrap();
@@ -6157,7 +6156,7 @@ fn a_copy_reading_from_a_replaced_path_is_refused() {
     // replacement lands at `slot`, so one commit would produce two different
     // objects from one path with nothing to say so.
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().delete("slot").unwrap();
         session
             .root()
@@ -6177,7 +6176,7 @@ fn a_copy_reading_from_a_replaced_path_is_refused() {
 
     // Reading from inside a replaced *group* is the same conflict one level down.
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().delete("g").unwrap();
         session
             .root()
@@ -6200,7 +6199,7 @@ fn a_copy_reading_from_a_replaced_path_is_refused() {
     // A source that is deleted but *not* replaced is unambiguous — that is a
     // move — and stays allowed.
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.copy("slot", "moved").unwrap();
         session.root().delete("slot").unwrap();
         session.commit().unwrap();
@@ -6232,7 +6231,7 @@ fn a_rejected_commit_discards_its_other_staged_edits() {
     }
     let before = std::fs::read(&path).unwrap();
 
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     session
         .root()
         .create_dataset("added_a", |b| {
@@ -6288,7 +6287,7 @@ fn a_commit_after_a_rejection_leaves_the_file_unchanged() {
     }
     let before = std::fs::read(&path).unwrap();
 
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     session
         .root()
         .create_dataset("added_a", |b| {
@@ -6403,7 +6402,7 @@ fn a_rejected_commit_discards_every_kind_of_staged_edit(
 
     {
         let donor = File::open(&donor_path).unwrap();
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().delete("g").unwrap();
         stage(&session, &donor);
 
@@ -6432,7 +6431,7 @@ fn a_refused_staging_call_stages_none_of_its_batch() {
     let before = std::fs::read(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         // One edit staged beforehand: the rewind must not reach past the call
         // that failed.
         session
@@ -6497,7 +6496,7 @@ fn a_reference_datasets_placement_order_is_the_order_the_preflight_proved() {
     write_starter(&path);
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .root()
             .create_dataset("first", |b| {
@@ -6553,7 +6552,7 @@ fn a_group_gains_its_new_links_in_placement_order() {
 
     {
         let donor = File::open(&donor_path).unwrap();
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.root().create_group("g").unwrap();
         session
             .root()
@@ -6616,7 +6615,7 @@ fn a_zero_element_dataset_copies_as_the_storage_it_never_had() {
     }
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session.copy("empty", "empty_copy").unwrap();
         // Beside a dataset that does hold data, so the same commit proves the
         // allocated path still places and repoints its block.
@@ -6665,7 +6664,7 @@ fn overwriting_a_vlen_string_dataset_replaces_its_strings() {
     b.write(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .dataset("labels")
             .unwrap()
@@ -6698,7 +6697,7 @@ fn overwriting_a_chunked_vlen_string_dataset_replaces_its_strings() {
     b.write(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .dataset("labels")
             .unwrap()
@@ -6743,7 +6742,7 @@ fn a_rejected_commit_places_no_collection_for_a_staged_vlen_overwrite() {
     let before = std::fs::read(&path).unwrap();
 
     {
-        let session = File::open_rw(&path).unwrap();
+        let session = session::open_rw(&path).unwrap();
         session
             .dataset("labels")
             .unwrap()
@@ -7213,7 +7212,7 @@ fn a_staged_subtree_is_addressable_before_the_commit() {
     let path = temp::temp_path("hdf5_pure_staged_visible_subtree.h5");
     write_starter(&path);
 
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     // The issue's reproducer: describe a nested schema, then bind handles to it
     // without a commit in between.
     let epoch = session
@@ -7297,7 +7296,7 @@ fn a_staged_dataset_handle_is_an_ordinary_dataset_handle() {
     let path = temp::temp_path("hdf5_pure_staged_visible_borrowed.h5");
     write_starter(&path);
 
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     let grp = session.root().create_group("run").unwrap();
     let ds = grp
         .create_dataset("col", |b| {
@@ -7316,7 +7315,7 @@ fn reading_a_staged_object_reports_that_it_is_not_committed() {
     let path = temp::temp_path("hdf5_pure_staged_visible_reads.h5");
     write_starter(&path);
 
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     let grp = session.root().create_group("run").unwrap();
     let mut col = grp
         .create_dataset("col", |b| {
@@ -7373,7 +7372,7 @@ fn a_replaced_path_resolves_to_the_object_replacing_it() {
     let path = temp::temp_path("hdf5_pure_staged_visible_replace.h5");
     write_starter(&path);
 
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     session.root().delete("original").unwrap();
     session
         .root()
@@ -7415,7 +7414,7 @@ fn listings_merge_staged_children_without_duplicating_them() {
     b.add_group(shed.finish());
     b.write(&path).unwrap();
 
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     let root = session.root();
     root.create_dataset("added", |b| {
         b.with_data::<i32>(&[3]);
@@ -7469,7 +7468,7 @@ fn a_rejected_commit_discards_the_creation_of_a_staged_handle() {
     let path = temp::temp_path("hdf5_pure_staged_visible_refused.h5");
     write_starter(&path);
 
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     let ds = session
         .root()
         .create_dataset("added", |b| {
@@ -7508,7 +7507,7 @@ fn a_lookup_of_a_staged_object_of_the_other_kind_is_refused() {
     let path = temp::temp_path("hdf5_pure_staged_visible_kinds.h5");
     write_starter(&path);
 
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     session.root().create_group("grp").unwrap();
     session
         .root()
@@ -7534,7 +7533,7 @@ fn appending_to_a_staged_dataset_of_the_wrong_type_is_refused() {
     let path = temp::temp_path("hdf5_pure_staged_visible_append_type.h5");
     write_starter(&path);
 
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     let mut col = session
         .root()
         .create_dataset("col", |b| {
@@ -7576,7 +7575,7 @@ fn appending_through_a_handle_onto_a_replaced_dataset_is_refused() {
         .with_chunks(&[4]);
     b.write(&path).unwrap();
 
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     // A handle onto the object in the file, taken before it is replaced.
     let mut doomed = session.dataset("x").unwrap();
     session.root().delete("x").unwrap();
@@ -7616,7 +7615,7 @@ fn a_creation_colliding_with_a_surviving_link_is_refused_at_the_call() {
     let path = temp::temp_path("hdf5_pure_staged_visible_collision.h5");
     write_starter(&path);
 
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     // No `delete` beside it, so this creation collides with a link the commit
     // keeps — and `create_dataset` hands back a handle onto what it stages, so
     // the refusal has to come from the call rather than from the commit. A
@@ -7674,7 +7673,7 @@ fn a_creation_under_a_deleted_group_does_not_hide_the_files_own_child() {
         b.write(&path).unwrap();
     }
 
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     session.root().delete("g").unwrap();
     // Deleting `g` does not hand `g/inner` over to a creation there: only a
     // commit that builds `g` again could, and this one does not. So the name is
@@ -7719,7 +7718,7 @@ fn the_root_group_cannot_be_deleted() {
     let path = temp::temp_path("hdf5_pure_staged_delete_root.h5");
     write_starter(&path);
 
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     for name in ["", "/"] {
         let err = session.root().delete(name).unwrap_err();
         let Error::EditUnsupported(reason) = &err else {
@@ -7752,7 +7751,7 @@ fn deleting_a_staged_object_discards_it() {
     write_starter(&path);
     let before = std::fs::read(&path).unwrap();
 
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     let root = session.root();
     let ds = root
         .create_dataset("added", |b| {
@@ -7822,7 +7821,7 @@ fn deleting_a_staged_replacement_leaves_the_deletion_it_replaced() {
     let path = temp::temp_path("hdf5_pure_staged_visible_discard_replacement.h5");
     write_starter(&path);
 
-    let session = File::open_rw(&path).unwrap();
+    let session = session::open_rw(&path).unwrap();
     let root = session.root();
     root.delete("original").unwrap();
     let mut replacement = root
