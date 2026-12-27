@@ -3496,21 +3496,18 @@ fn add_chunked_vlen_string_dataset_is_rejected_without_writing() {
 /// untouched by this commit.
 #[test]
 fn add_reference_dataset_targeting_preexisting_object_via_edit_session() {
-    let path = temp::temp_path("hdf5_pure_edit_add_ref_preexisting.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_edit_add_ref_preexisting.h5", write_starter);
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("refs", |b| {
                 b.with_path_references(&["original"]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let targets = file.dataset("refs").unwrap().dereference().unwrap();
     assert_eq!(targets.len(), 1);
     let Object::Dataset(ds) = &targets[0] else {
@@ -3525,11 +3522,9 @@ fn add_reference_dataset_targeting_preexisting_object_via_edit_session() {
 /// reference dataset in that group (issue #105).
 #[test]
 fn add_reference_dataset_targeting_sibling_added_in_same_commit() {
-    let path = temp::temp_path("hdf5_pure_edit_add_ref_sibling.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_edit_add_ref_sibling.h5", write_starter);
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         // Stage the reference dataset BEFORE its target to prove placement
         // order is independent of `pending_datasets` staging order.
         session
@@ -3544,10 +3539,9 @@ fn add_reference_dataset_targeting_sibling_added_in_same_commit() {
                 b.with_data::<i32>(&[7, 8, 9]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let targets = file.dataset("refs").unwrap().dereference().unwrap();
     assert_eq!(targets.len(), 1);
     let Object::Dataset(ds) = &targets[0] else {
@@ -3562,21 +3556,18 @@ fn add_reference_dataset_targeting_sibling_added_in_same_commit() {
 /// (issue #105).
 #[test]
 fn add_reference_dataset_targeting_nonexistent_path_becomes_undefined() {
-    let path = temp::temp_path("hdf5_pure_edit_add_ref_nonexistent.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_edit_add_ref_nonexistent.h5", write_starter);
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("refs", |b| {
                 b.with_path_references(&["does/not/exist"]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let ds = file.dataset("refs").unwrap();
     let err = ds.dereference().unwrap_err();
     let Error::Format(actual) = err else {
@@ -3592,12 +3583,11 @@ fn add_reference_dataset_targeting_nonexistent_path_becomes_undefined() {
 /// require a stale or made-up address (issue #105).
 #[test]
 fn add_reference_dataset_targeting_unprocessed_ancestor_is_rejected_without_writing() {
-    let path = temp::temp_path("hdf5_pure_edit_add_ref_ancestor.h5");
-    write_starter(&path);
-    let before = std::fs::read(&path).unwrap();
+    let fixture = EditFixture::write_with("hdf5_pure_edit_add_ref_ancestor.h5", write_starter);
+    let before = fixture.bytes();
 
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         session
             .root()
             .create_dataset("refs", |b| {
@@ -3609,9 +3599,10 @@ fn add_reference_dataset_targeting_unprocessed_ancestor_is_rejected_without_writ
             &err,
             "an object-reference dataset targets a path this commit is still writing\nHINT: use separate commits",
         );
+        session.close().unwrap();
     }
 
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(fixture.bytes(), before);
 }
 
 /// A reference targeting a same-depth sibling **group** that the deepest-first
@@ -3621,12 +3612,11 @@ fn add_reference_dataset_targeting_unprocessed_ancestor_is_rejected_without_writ
 /// (issue #105).
 #[test]
 fn add_reference_dataset_targeting_unprocessed_sibling_group_is_rejected_without_writing() {
-    let path = temp::temp_path("hdf5_pure_edit_add_ref_sibling_group.h5");
-    write_starter(&path);
-    let before = std::fs::read(&path).unwrap();
+    let fixture = EditFixture::write_with("hdf5_pure_edit_add_ref_sibling_group.h5", write_starter);
+    let before = fixture.bytes();
 
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         session.root().create_group("a").unwrap();
         session.root().create_group("b").unwrap();
         session
@@ -3640,9 +3630,10 @@ fn add_reference_dataset_targeting_unprocessed_sibling_group_is_rejected_without
             &err,
             "an object-reference dataset targets a path this commit is still writing\nHINT: use separate commits",
         );
+        session.close().unwrap();
     }
 
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(fixture.bytes(), before);
 }
 
 #[rstest]
@@ -3651,12 +3642,10 @@ fn add_reference_dataset_targeting_unprocessed_sibling_group_is_rejected_without
 fn add_chunked_or_extensible_reference_dataset_is_rejected_without_writing(
     #[case] configure: fn(&mut DatasetBuilder),
 ) {
-    let path = temp::temp_path("hdf5_pure_edit_add_chunked_ref.h5");
-    write_starter(&path);
-    let before = std::fs::read(&path).unwrap();
+    let fixture = EditFixture::write_with("hdf5_pure_edit_add_chunked_ref.h5", write_starter);
+    let before = fixture.bytes();
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         let err = session
             .root()
             .create_dataset("refs", |b| {
@@ -3669,10 +3658,9 @@ fn add_chunked_or_extensible_reference_dataset_is_rejected_without_writing(
             "chunked or extensible object-reference datasets cannot be added in place yet",
         );
         assert!(!session.has_staged_edits());
-        session.commit().unwrap();
-    }
+    });
 
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(fixture.bytes(), before);
 }
 
 /// Every element of a multi-element `with_path_references` array is resolved
@@ -3681,11 +3669,9 @@ fn add_chunked_or_extensible_reference_dataset_is_rejected_without_writing(
 /// test cannot.
 #[test]
 fn add_reference_dataset_with_multiple_elements_via_edit_session() {
-    let path = temp::temp_path("hdf5_pure_edit_add_ref_multi_element.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_edit_add_ref_multi_element.h5", write_starter);
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("second", |b| {
@@ -3698,10 +3684,9 @@ fn add_reference_dataset_with_multiple_elements_via_edit_session() {
                 b.with_path_references(&["original", "second", "original"]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let targets = file.dataset("refs").unwrap().dereference().unwrap();
     assert_eq!(targets.len(), 3);
     let Object::Dataset(ds) = &targets[0] else {
@@ -3723,28 +3708,25 @@ fn add_reference_dataset_with_multiple_elements_via_edit_session() {
 /// arm of `dereference()`'s result was previously unexercised.
 #[test]
 fn add_reference_dataset_targeting_a_group_via_edit_session() {
-    let path = temp::temp_path("hdf5_pure_edit_add_ref_group.h5");
-    let mut b = FileBuilder::new();
-    b.create_dataset("original")
-        .with_data::<f64>(&[1.0, 2.0, 3.0, 4.0]);
-    let mut g = b.create_group("grp");
-    g.create_dataset("inner").with_data::<i32>(&[5, 6]);
-    g.set_attr("tag", AttrValue::I64(7));
-    b.add_group(g.finish());
-    b.write(&path).unwrap();
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_add_ref_group.h5", |b| {
+        b.create_dataset("original")
+            .with_data::<f64>(&[1.0, 2.0, 3.0, 4.0]);
+        let mut g = b.create_group("grp");
+        g.create_dataset("inner").with_data::<i32>(&[5, 6]);
+        g.set_attr("tag", AttrValue::I64(7));
+        b.add_group(g.finish());
+    });
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("refs", |b| {
                 b.with_path_references(&["grp"]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let targets = file.dataset("refs").unwrap().dereference().unwrap();
     assert_eq!(targets.len(), 1);
     let Object::Group(g) = &targets[0] else {
@@ -3764,21 +3746,18 @@ fn add_reference_dataset_targeting_a_group_via_edit_session() {
 /// empty dataset.
 #[test]
 fn add_zero_element_reference_dataset_via_edit_session() {
-    let path = temp::temp_path("hdf5_pure_edit_add_ref_zero_element.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_edit_add_ref_zero_element.h5", write_starter);
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("refs", |b| {
                 b.with_path_references(&[]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let ds = file.dataset("refs").unwrap();
     assert_eq!(ds.shape().unwrap(), vec![0]);
     assert_eq!(ds.dereference().unwrap().len(), 0);
@@ -3793,12 +3772,12 @@ fn add_zero_element_reference_dataset_via_edit_session() {
 /// still leave the file untouched.
 #[test]
 fn add_reference_dataset_targeting_same_commit_delete_is_rejected_without_writing() {
-    let path = temp::temp_path("hdf5_pure_edit_add_ref_deleted_target.h5");
-    write_starter(&path);
-    let before = std::fs::read(&path).unwrap();
+    let fixture =
+        EditFixture::write_with("hdf5_pure_edit_add_ref_deleted_target.h5", write_starter);
+    let before = fixture.bytes();
 
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         session.root().create_group("grp").unwrap();
         session
             .root()
@@ -3818,9 +3797,10 @@ fn add_reference_dataset_targeting_same_commit_delete_is_rejected_without_writin
             &err,
             "an object-reference dataset targets an object this commit deletes, or one under it; the reference would be left pointing at storage the delete can reclaim",
         );
+        session.close().unwrap();
     }
 
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(fixture.bytes(), before);
 }
 
 /// A deletion takes the whole subtree with it, so a reference to a *child* of
@@ -3843,27 +3823,26 @@ fn add_reference_dataset_targeting_a_child_of_a_same_commit_delete_is_rejected(
     #[case] target: &str,
     #[case] previous_target: Option<&str>,
 ) {
-    let path = temp::temp_path("hdf5_pure_edit_add_ref_deleted_child.h5");
-    let mut b = FileBuilder::new();
-    let mut doomed = b.create_group("doomed");
-    doomed.create_dataset("inner").with_data::<i32>(&[7, 7, 7]);
-    let mut sub = doomed.create_group("sub");
-    sub.create_dataset("deep").with_data::<i32>(&[8]);
-    doomed.add_group(sub.finish());
-    b.add_group(doomed.finish());
-    b.write(&path).unwrap();
-    let before = std::fs::read(&path).unwrap();
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_add_ref_deleted_child.h5", |b| {
+        let mut doomed = b.create_group("doomed");
+        doomed.create_dataset("inner").with_data::<i32>(&[7, 7, 7]);
+        let mut sub = doomed.create_group("sub");
+        sub.create_dataset("deep").with_data::<i32>(&[8]);
+        doomed.add_group(sub.finish());
+        b.add_group(doomed.finish());
+    });
+    let before = fixture.bytes();
 
     if let Some(target) = previous_target {
-        assert_deleted_child_reference_is_rejected(&path, target, &before);
+        assert_deleted_child_reference_is_rejected(&fixture, target, &before);
     }
-    assert_deleted_child_reference_is_rejected(&path, target, &before);
+    assert_deleted_child_reference_is_rejected(&fixture, target, &before);
 }
 
 /// Asserts a deletion-conflict rejection for `target` and unchanged file bytes.
-fn assert_deleted_child_reference_is_rejected(path: &Path, target: &str, before: &[u8]) {
+fn assert_deleted_child_reference_is_rejected(fixture: &EditFixture, target: &str, before: &[u8]) {
     {
-        let session = session::open_rw(path).unwrap();
+        let session = fixture.open_rw();
         session.root().delete("doomed").unwrap();
         session
             .root()
@@ -3876,9 +3855,10 @@ fn assert_deleted_child_reference_is_rejected(path: &Path, target: &str, before:
             &err,
             "an object-reference dataset targets an object this commit deletes, or one under it; the reference would be left pointing at storage the delete can reclaim",
         );
+        session.close().unwrap();
     }
 
-    assert_eq!(std::fs::read(path).unwrap(), before, "{target}");
+    assert_eq!(fixture.bytes(), before, "{target}");
 }
 
 /// The floor under the guard above: a delete in the commit must not stop an
@@ -3888,18 +3868,16 @@ fn assert_deleted_child_reference_is_rejected(path: &Path, target: &str, before:
 /// supposed to succeed.
 #[test]
 fn a_delete_elsewhere_does_not_block_an_unrelated_reference() {
-    let path = temp::temp_path("hdf5_pure_edit_add_ref_delete_elsewhere.h5");
-    let mut b = FileBuilder::new();
-    let mut doomed = b.create_group("doomed");
-    doomed.create_dataset("inner").with_data::<i32>(&[7]);
-    b.add_group(doomed.finish());
-    let mut keep = b.create_group("keep");
-    keep.create_dataset("survivor").with_data::<i32>(&[4, 5, 6]);
-    b.add_group(keep.finish());
-    b.write(&path).unwrap();
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_add_ref_delete_elsewhere.h5", |b| {
+        let mut doomed = b.create_group("doomed");
+        doomed.create_dataset("inner").with_data::<i32>(&[7]);
+        b.add_group(doomed.finish());
+        let mut keep = b.create_group("keep");
+        keep.create_dataset("survivor").with_data::<i32>(&[4, 5, 6]);
+        b.add_group(keep.finish());
+    });
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session.root().delete("doomed").unwrap();
         session
             .root()
@@ -3907,10 +3885,9 @@ fn a_delete_elsewhere_does_not_block_an_unrelated_reference() {
                 b.with_path_references(&["keep/survivor"]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let targets = file.dataset("refs").unwrap().dereference().unwrap();
     assert_eq!(targets.len(), 1);
     let Object::Dataset(ds) = &targets[0] else {
@@ -3933,15 +3910,13 @@ fn a_delete_elsewhere_does_not_block_an_unrelated_reference() {
 /// other test here does. It is not evidence that the guard is correct.
 #[test]
 fn a_reference_to_a_replaced_paths_new_child_resolves_to_the_replacement() {
-    let path = temp::temp_path("hdf5_pure_edit_add_ref_replaced_child.h5");
-    let mut b = FileBuilder::new();
-    let mut g = b.create_group("g");
-    g.create_dataset("inner").with_data::<i32>(&[7, 7, 7]);
-    b.add_group(g.finish());
-    b.write(&path).unwrap();
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_add_ref_replaced_child.h5", |b| {
+        let mut g = b.create_group("g");
+        g.create_dataset("inner").with_data::<i32>(&[7, 7, 7]);
+        b.add_group(g.finish());
+    });
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session.root().delete("g").unwrap();
         session.root().create_group("g").unwrap();
         session
@@ -3956,10 +3931,9 @@ fn a_reference_to_a_replaced_paths_new_child_resolves_to_the_replacement() {
                 b.with_path_references(&["g/inner"]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let targets = file.dataset("refs").unwrap().dereference().unwrap();
     assert_eq!(targets.len(), 1);
     let Object::Dataset(ds) = &targets[0] else {
@@ -3990,17 +3964,17 @@ fn a_reference_to_a_replaced_paths_new_child_resolves_to_the_replacement() {
 /// harder to fix rather than easier.
 #[test]
 fn a_reference_to_an_unplaced_replacement_reports_the_ordering_not_the_delete() {
-    let path = temp::temp_path("hdf5_pure_edit_add_ref_unplaced_replacement.h5");
-    let mut b = FileBuilder::new();
-    let mut a = b.create_group("a");
-    a.create_dataset("seed").with_data::<i32>(&[0]);
-    b.add_group(a.finish());
-    let mut later = b.create_group("b");
-    later.create_dataset("inner").with_data::<i32>(&[7]);
-    b.add_group(later.finish());
-    b.write(&path).unwrap();
+    let fixture =
+        EditFixture::from_builder("hdf5_pure_edit_add_ref_unplaced_replacement.h5", |b| {
+            let mut a = b.create_group("a");
+            a.create_dataset("seed").with_data::<i32>(&[0]);
+            b.add_group(a.finish());
+            let mut later = b.create_group("b");
+            later.create_dataset("inner").with_data::<i32>(&[7]);
+            b.add_group(later.finish());
+        });
 
-    let session = session::open_rw(&path).unwrap();
+    let session = fixture.open_rw();
     session.root().delete("b").unwrap();
     session.root().create_group("b").unwrap();
     session
@@ -4020,7 +3994,7 @@ fn a_reference_to_an_unplaced_replacement_reports_the_ordering_not_the_delete() 
         &err,
         "an object-reference dataset targets a path this commit is still writing\nHINT: use separate commits",
     );
-    drop(session);
+    session.close().unwrap();
 }
 
 /// Regression test: a reference targeting a **copy destination** in the same
@@ -4029,12 +4003,11 @@ fn a_reference_to_an_unplaced_replacement_reports_the_ordering_not_the_delete() 
 /// nested addition must not leak into the file when the refusal fires later.
 #[test]
 fn add_reference_dataset_targeting_copy_destination_is_rejected_without_writing() {
-    let path = temp::temp_path("hdf5_pure_edit_add_ref_copy_dest.h5");
-    write_starter(&path);
-    let before = std::fs::read(&path).unwrap();
+    let fixture = EditFixture::write_with("hdf5_pure_edit_add_ref_copy_dest.h5", write_starter);
+    let before = fixture.bytes();
 
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         session.root().create_group("grp").unwrap();
         session
             .root()
@@ -4054,9 +4027,10 @@ fn add_reference_dataset_targeting_copy_destination_is_rejected_without_writing(
             &err,
             "an object-reference dataset targets a path this commit is still writing\nHINT: use separate commits",
         );
+        session.close().unwrap();
     }
 
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(fixture.bytes(), before);
 }
 
 /// Regression test: a reference targeting a `write_dataset` (value-overwrite)
@@ -4065,12 +4039,11 @@ fn add_reference_dataset_targeting_copy_destination_is_rejected_without_writing(
 /// again, an earlier-processed nested addition must not leak.
 #[test]
 fn add_reference_dataset_targeting_write_overwrite_target_is_rejected_without_writing() {
-    let path = temp::temp_path("hdf5_pure_edit_add_ref_write_target.h5");
-    write_starter(&path);
-    let before = std::fs::read(&path).unwrap();
+    let fixture = EditFixture::write_with("hdf5_pure_edit_add_ref_write_target.h5", write_starter);
+    let before = fixture.bytes();
 
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         session.root().create_group("grp").unwrap();
         session
             .root()
@@ -4096,9 +4069,10 @@ fn add_reference_dataset_targeting_write_overwrite_target_is_rejected_without_wr
             &err,
             "an object-reference dataset targets a path this commit is still writing\nHINT: use separate commits",
         );
+        session.close().unwrap();
     }
 
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(fixture.bytes(), before);
 }
 
 /// The fixture the address-side reference tests below share (issue #317): a
@@ -4109,18 +4083,20 @@ fn add_reference_dataset_targeting_write_overwrite_target_is_rejected_without_wr
 ///
 /// `inner` is deliberately large enough that the group's reclaimed span is wide
 /// and unmistakable; the assertions below do not depend on its contents.
-fn write_reference_fixture(path: &Path) -> u64 {
-    let mut b = FileBuilder::new();
-    let mut g = b.create_group("g");
-    g.create_dataset("inner")
-        .with_data::<i32>(&(0..512).collect::<Vec<i32>>());
-    b.add_group(g.finish());
-    b.create_dataset("refs").with_path_references(&["g/inner"]);
-    b.write(path).unwrap();
+fn write_reference_fixture(name: &str) -> (EditFixture, u64) {
+    let fixture = EditFixture::from_builder(name, |b| {
+        let mut g = b.create_group("g");
+        g.create_dataset("inner")
+            .with_data::<i32>(&(0..512).collect::<Vec<i32>>());
+        b.add_group(g.finish());
+        b.create_dataset("refs").with_path_references(&["g/inner"]);
+    });
 
-    let file = File::open(path).unwrap();
+    let file = fixture.reopen();
     let raw = file.dataset("refs").unwrap().read_raw().unwrap();
-    u64::from_le_bytes(raw[..8].try_into().unwrap())
+    let addr = u64::from_le_bytes(raw[..8].try_into().unwrap());
+    file.close().unwrap();
+    (fixture, addr)
 }
 
 /// A reference *added* as a resolved address, naming an object the same commit
@@ -4134,12 +4110,11 @@ fn write_reference_fixture(path: &Path) -> u64 {
 /// just reported as reusable.
 #[test]
 fn an_added_reference_address_into_deleted_space_is_refused() {
-    let path = temp::temp_path("hdf5_pure_edit_ref_addr_add.h5");
-    let inner = write_reference_fixture(&path);
-    let before = std::fs::read(&path).unwrap();
+    let (fixture, inner) = write_reference_fixture("hdf5_pure_edit_ref_addr_add.h5");
+    let before = fixture.bytes();
 
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         session
             .root()
             .create_dataset("added", |b| {
@@ -4153,9 +4128,10 @@ fn an_added_reference_address_into_deleted_space_is_refused() {
             "a reference this commit writes holds the address of an object this commit deletes, or of one under it; the reference would be left pointing at storage the delete can reclaim",
         );
         assert!(!session.has_staged_edits());
+        session.close().unwrap();
     }
 
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(fixture.bytes(), before);
 }
 
 /// The same address through the *overwrite* door, which reaches neither
@@ -4164,12 +4140,11 @@ fn an_added_reference_address_into_deleted_space_is_refused() {
 /// is screened on its own (issue #317).
 #[test]
 fn an_overwritten_reference_address_into_deleted_space_is_refused() {
-    let path = temp::temp_path("hdf5_pure_edit_ref_addr_write.h5");
-    let inner = write_reference_fixture(&path);
-    let before = std::fs::read(&path).unwrap();
+    let (fixture, inner) = write_reference_fixture("hdf5_pure_edit_ref_addr_write.h5");
+    let before = fixture.bytes();
 
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         session
             .dataset("refs")
             .unwrap()
@@ -4183,9 +4158,10 @@ fn an_overwritten_reference_address_into_deleted_space_is_refused() {
             &err,
             "a reference this commit writes holds the address of an object this commit deletes, or of one under it; the reference would be left pointing at storage the delete can reclaim",
         );
+        session.close().unwrap();
     }
 
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(fixture.bytes(), before);
 }
 
 /// An address naming an object the delete does not touch still commits, and
@@ -4197,26 +4173,24 @@ fn an_overwritten_reference_address_into_deleted_space_is_refused() {
 /// decides the verdict.
 #[test]
 fn a_reference_address_to_a_surviving_object_is_accepted_beside_a_delete() {
-    let path = temp::temp_path("hdf5_pure_edit_ref_addr_survivor.h5");
-    let mut b = FileBuilder::new();
-    let mut doomed = b.create_group("doomed");
-    doomed.create_dataset("inner").with_data::<i32>(&[7]);
-    b.add_group(doomed.finish());
-    let mut keep = b.create_group("keep");
-    keep.create_dataset("survivor").with_data::<i32>(&[4, 5, 6]);
-    b.add_group(keep.finish());
-    b.create_dataset("refs")
-        .with_path_references(&["keep/survivor"]);
-    b.write(&path).unwrap();
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_ref_addr_survivor.h5", |b| {
+        let mut doomed = b.create_group("doomed");
+        doomed.create_dataset("inner").with_data::<i32>(&[7]);
+        b.add_group(doomed.finish());
+        let mut keep = b.create_group("keep");
+        keep.create_dataset("survivor").with_data::<i32>(&[4, 5, 6]);
+        b.add_group(keep.finish());
+        b.create_dataset("refs")
+            .with_path_references(&["keep/survivor"]);
+    });
 
     let survivor = {
-        let file = File::open(&path).unwrap();
+        let file = fixture.reopen();
         let raw = file.dataset("refs").unwrap().read_raw().unwrap();
         u64::from_le_bytes(raw[..8].try_into().unwrap())
     };
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("added", |b| {
@@ -4224,10 +4198,9 @@ fn a_reference_address_to_a_surviving_object_is_accepted_beside_a_delete() {
             })
             .unwrap();
         session.root().delete("doomed").unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let targets = file.dataset("added").unwrap().dereference().unwrap();
     assert_eq!(targets.len(), 1);
     let Object::Dataset(ds) = &targets[0] else {
@@ -4244,12 +4217,11 @@ fn a_reference_address_to_a_surviving_object_is_accepted_beside_a_delete() {
 /// commit is refused (issue #317).
 #[test]
 fn a_copy_of_a_reference_dataset_beside_a_delete_is_refused() {
-    let path = temp::temp_path("hdf5_pure_edit_ref_copy_delete.h5");
-    write_reference_fixture(&path);
-    let before = std::fs::read(&path).unwrap();
+    let (fixture, _) = write_reference_fixture("hdf5_pure_edit_ref_copy_delete.h5");
+    let before = fixture.bytes();
 
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         session.copy("refs", "refs_copy").unwrap();
         session.root().delete("g").unwrap();
         let err = session.commit().unwrap_err();
@@ -4257,9 +4229,10 @@ fn a_copy_of_a_reference_dataset_beside_a_delete_is_refused() {
             &err,
             "a reference this commit writes holds the address of an object this commit deletes, or of one under it; the reference would be left pointing at storage the delete can reclaim",
         );
+        session.close().unwrap();
     }
 
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(fixture.bytes(), before);
 }
 
 /// The other half of that rule: with nothing deleted there is no reclaimed
@@ -4271,16 +4244,13 @@ fn a_copy_of_a_reference_dataset_beside_a_delete_is_refused() {
 /// removal in the same commit takes that away.
 #[test]
 fn a_copy_of_a_reference_dataset_without_a_delete_still_works() {
-    let path = temp::temp_path("hdf5_pure_edit_ref_copy_plain.h5");
-    write_reference_fixture(&path);
+    let (fixture, _) = write_reference_fixture("hdf5_pure_edit_ref_copy_plain.h5");
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session.copy("refs", "refs_copy").unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     for name in ["refs", "refs_copy"] {
         let targets = file.dataset(name).unwrap().dereference().unwrap();
         assert_eq!(targets.len(), 1, "{name}");
@@ -4304,24 +4274,24 @@ fn a_copy_of_a_reference_dataset_without_a_delete_still_works() {
 /// anything at all.
 #[test]
 fn a_copy_of_a_reference_dataset_is_allowed_beside_an_unrelated_delete() {
-    let path = temp::temp_path("hdf5_pure_edit_ref_copy_unrelated.h5");
-    let mut b = FileBuilder::new();
-    let mut g = b.create_group("g");
-    g.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
-    b.add_group(g.finish());
-    b.create_dataset("refs").with_path_references(&["g/inner"]);
-    b.write(&path).unwrap();
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_ref_copy_unrelated.h5", |b| {
+        let mut g = b.create_group("g");
+        g.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
+        b.add_group(g.finish());
+        b.create_dataset("refs").with_path_references(&["g/inner"]);
+    });
 
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         session.root().create_group("scratch").unwrap();
         session.commit().unwrap();
         session.copy("refs", "refs_copy").unwrap();
         session.root().delete("scratch").unwrap();
         session.commit().unwrap();
+        session.close().unwrap();
     }
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let targets = file.dataset("refs_copy").unwrap().dereference().unwrap();
     let Object::Dataset(ds) = &targets[0] else {
         panic!("expected a dataset reference, got {:?}", targets[0]);
@@ -4332,22 +4302,20 @@ fn a_copy_of_a_reference_dataset_is_allowed_beside_an_unrelated_delete() {
 
 #[test]
 fn a_reference_address_to_an_edited_group_resolves_after_commit() {
-    let path = temp::temp_path("hdf5_pure_edit_ref_addr_edited_group.h5");
-    let mut b = FileBuilder::new();
-    let mut g = b.create_group("g");
-    g.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
-    b.add_group(g.finish());
-    b.create_dataset("refs").with_path_references(&["g"]);
-    b.write(&path).unwrap();
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_ref_addr_edited_group.h5", |b| {
+        let mut g = b.create_group("g");
+        g.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
+        b.add_group(g.finish());
+        b.create_dataset("refs").with_path_references(&["g"]);
+    });
 
     let g_addr = {
-        let file = File::open(&path).unwrap();
+        let file = fixture.reopen();
         let raw = file.dataset("refs").unwrap().read_raw().unwrap();
         u64::from_le_bytes(raw[..8].try_into().unwrap())
     };
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("added_raw", |b| {
@@ -4366,10 +4334,9 @@ fn a_reference_address_to_an_edited_group_resolves_after_commit() {
                 b.with_data::<i32>(&[9]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     for ds_name in ["refs", "added_raw", "added_path"] {
         let target = &file.dataset(ds_name).unwrap().dereference().unwrap()[0];
         let Object::Group(g) = target else {
@@ -4388,21 +4355,20 @@ fn a_reference_address_to_an_edited_group_resolves_after_commit() {
 
 #[test]
 fn a_reference_address_to_a_dataset_with_edited_attributes_resolves_after_commit() {
-    let path = temp::temp_path("hdf5_pure_edit_ref_addr_edited_dataset.h5");
-    let mut b = FileBuilder::new();
-    b.create_dataset("d").with_data::<i32>(&[11, 22, 33]);
-    b.create_dataset("refs").with_path_references(&["d"]);
-    b.write(&path).unwrap();
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_ref_addr_edited_dataset.h5", |b| {
+        b.create_dataset("d").with_data::<i32>(&[11, 22, 33]);
+        b.create_dataset("refs").with_path_references(&["d"]);
+    });
 
     let d_addr = {
-        let file = File::open(&path).unwrap();
+        let file = fixture.reopen();
         let raw = file.dataset("refs").unwrap().read_raw().unwrap();
         u64::from_le_bytes(raw[..8].try_into().unwrap())
     };
-    let before = std::fs::read(&path).unwrap();
+    let before = fixture.bytes();
 
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         session
             .root()
             .create_dataset("added_path", |b| {
@@ -4419,11 +4385,11 @@ fn a_reference_address_to_a_dataset_with_edited_attributes_resolves_after_commit
             &err,
             "an object-reference dataset targets a path this commit is still writing\nHINT: use separate commits",
         );
+        session.close().unwrap();
     }
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(fixture.bytes(), before);
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("added_raw", |b| {
@@ -4435,10 +4401,9 @@ fn a_reference_address_to_a_dataset_with_edited_attributes_resolves_after_commit
             .unwrap()
             .set_attr("tag", AttrValue::I32(1))
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     for ds_name in ["refs", "added_raw"] {
         let target = &file.dataset(ds_name).unwrap().dereference().unwrap()[0];
         let Object::Dataset(ds) = target else {
@@ -4468,9 +4433,8 @@ fn a_reference_address_to_a_dataset_with_edited_attributes_resolves_after_commit
 #[case::wide_reference(Datatype::Reference(ReferenceType::new(const { NonZeroU32::new(16).unwrap() }, ReferenceKind::Object)))]
 #[case::variable_length(Datatype::VariableLength(VariableLengthType::sequence(Datatype::Reference(ReferenceType::new(const { NonZeroU32::new(8).unwrap() }, ReferenceKind::Object)))))]
 fn a_datatype_mixing_locatable_and_unlocatable_references_is_refused(#[case] second: Datatype) {
-    let path = temp::temp_path("hdf5_pure_edit_ref_mixed.h5");
-    let inner = write_reference_fixture(&path);
-    let before = std::fs::read(&path).unwrap();
+    let (fixture, inner) = write_reference_fixture("hdf5_pure_edit_ref_mixed.h5");
+    let before = fixture.bytes();
 
     let dt: Datatype = CompoundTypeBuilder::with_size(const { NonZeroU32::new(24).unwrap() })
         .field(
@@ -4490,7 +4454,7 @@ fn a_datatype_mixing_locatable_and_unlocatable_references_is_refused(#[case] sec
     element[8..16].copy_from_slice(&inner.to_le_bytes());
 
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         session
             .root()
             .create_dataset("added", |b| {
@@ -4503,9 +4467,10 @@ fn a_datatype_mixing_locatable_and_unlocatable_references_is_refused(#[case] sec
             &err,
             "a reference this commit writes sits in a datatype whose addresses this screen cannot read — a width other than eight, a dataset-region reference, a variable length of them, or a compound holding one beside a reference it can read — so it cannot be checked against what this commit vacates\nHINT: supply 8-byte object references",
         );
+        session.close().unwrap();
     }
 
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(fixture.bytes(), before);
 }
 
 /// A **dataset-region** reference is refused beside a delete, like every other
@@ -4519,15 +4484,14 @@ fn a_datatype_mixing_locatable_and_unlocatable_references_is_refused(#[case] sec
 /// C-written file are the doors.
 #[test]
 fn a_dataset_region_reference_is_refused_beside_a_delete() {
-    let path = temp::temp_path("hdf5_pure_edit_ref_region.h5");
-    let inner = write_reference_fixture(&path);
-    let before = std::fs::read(&path).unwrap();
+    let (fixture, inner) = write_reference_fixture("hdf5_pure_edit_ref_region.h5");
+    let before = fixture.bytes();
 
     let mut element = vec![0u8; 12];
     element[..8].copy_from_slice(&inner.to_le_bytes());
 
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         session
             .root()
             .create_dataset("added", |b| {
@@ -4547,9 +4511,10 @@ fn a_dataset_region_reference_is_refused_beside_a_delete() {
             &err,
             "a reference this commit writes sits in a datatype whose addresses this screen cannot read — a width other than eight, a dataset-region reference, a variable length of them, or a compound holding one beside a reference it can read — so it cannot be checked against what this commit vacates\nHINT: supply 8-byte object references",
         );
+        session.close().unwrap();
     }
 
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(fixture.bytes(), before);
 }
 
 #[rstest]
@@ -4586,23 +4551,22 @@ fn a_reference_address_to_a_written_dataset_resolves_after_commit(
     #[case] write_dataset: fn(&File),
     #[case] expected: Vec<i32>,
 ) {
-    let path = temp::temp_path("hdf5_pure_edit_ref_written.h5");
-    let mut b = FileBuilder::new();
-    Unlimited::new("d", &[0i32; 64], 16)
-        .filters(&[Filter::Deflate(DeflateLevel::Six)])
-        .add_to(&mut b);
-    b.create_dataset("refs").with_path_references(&["d"]);
-    b.write(&path).unwrap();
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_ref_written.h5", |b| {
+        Unlimited::new("d", &[0i32; 64], 16)
+            .filters(&[Filter::Deflate(DeflateLevel::Six)])
+            .add_to(b);
+        b.create_dataset("refs").with_path_references(&["d"]);
+    });
 
     let d_addr = {
-        let file = File::open(&path).unwrap();
+        let file = fixture.reopen();
         let raw = file.dataset("refs").unwrap().read_raw().unwrap();
         u64::from_le_bytes(raw[..8].try_into().unwrap())
     };
-    let before = std::fs::read(&path).unwrap();
+    let before = fixture.bytes();
 
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         session
             .root()
             .create_dataset("added_path", |b| {
@@ -4615,22 +4579,21 @@ fn a_reference_address_to_a_written_dataset_resolves_after_commit(
             &err,
             "an object-reference dataset targets a path this commit is still writing\nHINT: use separate commits",
         );
+        session.close().unwrap();
     }
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(fixture.bytes(), before);
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("added", |b| {
                 b.with_reference_data(&[d_addr]);
             })
             .unwrap();
-        write_dataset(&session);
-        session.commit().unwrap();
-    }
+        write_dataset(session);
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     for ds_name in ["refs", "added"] {
         let target = &file.dataset(ds_name).unwrap().dereference().unwrap()[0];
         let Object::Dataset(ds) = target else {
@@ -4651,30 +4614,27 @@ fn a_reference_address_to_a_written_dataset_resolves_after_commit(
 /// anything" would refuse every supplied address there is.
 #[test]
 fn a_reference_address_to_an_object_this_commit_leaves_alone_is_accepted() {
-    let path = temp::temp_path("hdf5_pure_edit_ref_addr_untouched.h5");
-    let mut b = FileBuilder::new();
-    b.create_dataset("d").with_data::<i32>(&[11, 22, 33]);
-    b.create_dataset("refs").with_path_references(&["d"]);
-    b.write(&path).unwrap();
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_ref_addr_untouched.h5", |b| {
+        b.create_dataset("d").with_data::<i32>(&[11, 22, 33]);
+        b.create_dataset("refs").with_path_references(&["d"]);
+    });
 
     let d_addr = {
-        let file = File::open(&path).unwrap();
+        let file = fixture.reopen();
         let raw = file.dataset("refs").unwrap().read_raw().unwrap();
         u64::from_le_bytes(raw[..8].try_into().unwrap())
     };
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("added", |b| {
                 b.with_reference_data(&[d_addr]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let target = &file.dataset("added").unwrap().dereference().unwrap()[0];
     let Object::Dataset(ds) = target else {
         panic!("expected a dataset reference, got {target:?}");
@@ -4687,30 +4647,29 @@ fn a_reference_address_to_an_object_this_commit_leaves_alone_is_accepted() {
 /// survivor and element 1 names the deleted object (issue #317).
 #[test]
 fn a_hazardous_reference_past_the_first_element_is_found() {
-    let path = temp::temp_path("hdf5_pure_edit_ref_addr_second_element.h5");
-    let mut b = FileBuilder::new();
-    let mut g = b.create_group("g");
-    g.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
-    b.add_group(g.finish());
-    let mut keep = b.create_group("keep");
-    keep.create_dataset("survivor").with_data::<i32>(&[4, 5, 6]);
-    b.add_group(keep.finish());
-    b.create_dataset("probe")
-        .with_path_references(&["keep/survivor", "g/inner"]);
-    b.write(&path).unwrap();
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_ref_addr_second_element.h5", |b| {
+        let mut g = b.create_group("g");
+        g.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
+        b.add_group(g.finish());
+        let mut keep = b.create_group("keep");
+        keep.create_dataset("survivor").with_data::<i32>(&[4, 5, 6]);
+        b.add_group(keep.finish());
+        b.create_dataset("probe")
+            .with_path_references(&["keep/survivor", "g/inner"]);
+    });
 
     let (survivor, inner) = {
-        let file = File::open(&path).unwrap();
+        let file = fixture.reopen();
         let raw = file.dataset("probe").unwrap().read_raw().unwrap();
         (
             u64::from_le_bytes(raw[..8].try_into().unwrap()),
             u64::from_le_bytes(raw[8..16].try_into().unwrap()),
         )
     };
-    let before = std::fs::read(&path).unwrap();
+    let before = fixture.bytes();
 
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         session
             .root()
             .create_dataset("added", |b| {
@@ -4723,30 +4682,30 @@ fn a_hazardous_reference_past_the_first_element_is_found() {
             &err,
             "a reference this commit writes holds the address of an object this commit deletes, or of one under it; the reference would be left pointing at storage the delete can reclaim",
         );
+        session.close().unwrap();
     }
 
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(fixture.bytes(), before);
 }
 
 /// A copied *group* is screened through its whole subtree, not just at its root:
 /// the reference dataset here is a child of the group being copied (issue #317).
 #[test]
 fn a_copied_groups_subtree_is_screened() {
-    let path = temp::temp_path("hdf5_pure_edit_ref_copy_subtree.h5");
-    let mut b = FileBuilder::new();
-    let mut g = b.create_group("g");
-    g.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
-    b.add_group(g.finish());
-    let mut holder = b.create_group("holder");
-    holder
-        .create_dataset("refs")
-        .with_path_references(&["g/inner"]);
-    b.add_group(holder.finish());
-    b.write(&path).unwrap();
-    let before = std::fs::read(&path).unwrap();
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_ref_copy_subtree.h5", |b| {
+        let mut g = b.create_group("g");
+        g.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
+        b.add_group(g.finish());
+        let mut holder = b.create_group("holder");
+        holder
+            .create_dataset("refs")
+            .with_path_references(&["g/inner"]);
+        b.add_group(holder.finish());
+    });
+    let before = fixture.bytes();
 
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         session.copy("holder", "holder_copy").unwrap();
         session.root().delete("g").unwrap();
         let err = session.commit().unwrap_err();
@@ -4754,9 +4713,10 @@ fn a_copied_groups_subtree_is_screened() {
             &err,
             "a reference this commit writes holds the address of an object this commit deletes, or of one under it; the reference would be left pointing at storage the delete can reclaim",
         );
+        session.close().unwrap();
     }
 
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(fixture.bytes(), before);
 }
 
 /// Build a file with a *chunked* object-reference dataset `crefs` holding two
@@ -4786,12 +4746,14 @@ fn write_chunked_reference_file(path: &Path) {
 /// object-reference dataset outright.
 #[test]
 fn a_chunked_reference_copy_beside_a_delete_is_refused() {
-    let path = temp::temp_path("hdf5_pure_edit_ref_copy_chunked.h5");
-    write_chunked_reference_file(&path);
-    let before = std::fs::read(&path).unwrap();
+    let fixture = EditFixture::write_with(
+        "hdf5_pure_edit_ref_copy_chunked.h5",
+        write_chunked_reference_file,
+    );
+    let before = fixture.bytes();
 
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         session.copy("crefs", "dup").unwrap();
         session.root().delete("g").unwrap();
         let err = session.commit().unwrap_err();
@@ -4799,9 +4761,10 @@ fn a_chunked_reference_copy_beside_a_delete_is_refused() {
             &err,
             "a chunked object-reference dataset cannot be copied in a commit that also deletes objects: its addresses live inside chunks this path does not decode\nHINT: use separate commits",
         );
+        session.close().unwrap();
     }
 
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(fixture.bytes(), before);
 }
 
 /// The chunked refusal above is gated on the commit reclaiming something: with
@@ -4812,16 +4775,16 @@ fn a_chunked_reference_copy_beside_a_delete_is_refused() {
 /// rather than from the ones where an address could have gone stale.
 #[test]
 fn a_chunked_reference_copy_without_a_delete_still_works() {
-    let path = temp::temp_path("hdf5_pure_edit_ref_copy_chunked_ok.h5");
-    write_chunked_reference_file(&path);
+    let fixture = EditFixture::write_with(
+        "hdf5_pure_edit_ref_copy_chunked_ok.h5",
+        write_chunked_reference_file,
+    );
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session.copy("crefs", "dup").unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     for name in ["crefs", "dup"] {
         let targets = file.dataset(name).unwrap().dereference().unwrap();
         assert_eq!(targets.len(), 2, "{name}");
@@ -4862,12 +4825,14 @@ fn write_committed_reference_file(path: &Path) {
 /// this copy would go through unscreened.
 #[test]
 fn a_copy_of_a_committed_reference_datatype_is_screened() {
-    let path = temp::temp_path("hdf5_pure_edit_ref_copy_committed.h5");
-    write_committed_reference_file(&path);
-    let before = std::fs::read(&path).unwrap();
+    let fixture = EditFixture::write_with(
+        "hdf5_pure_edit_ref_copy_committed.h5",
+        write_committed_reference_file,
+    );
+    let before = fixture.bytes();
 
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         session.copy("crefs", "dup").unwrap();
         session.root().delete("g").unwrap();
         let err = session.commit().unwrap_err();
@@ -4875,9 +4840,10 @@ fn a_copy_of_a_committed_reference_datatype_is_screened() {
             &err,
             "a reference this commit writes holds the address of an object this commit deletes, or of one under it; the reference would be left pointing at storage the delete can reclaim",
         );
+        session.close().unwrap();
     }
 
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(fixture.bytes(), before);
 }
 
 /// The other side of that resolution: a committed datatype that is *not* a
@@ -4893,27 +4859,24 @@ fn a_copy_of_a_committed_reference_datatype_is_screened() {
 /// Attribute message. Both have to be followed for this copy to go through.
 #[test]
 fn a_copy_of_a_committed_ordinary_datatype_still_commits_beside_a_delete() {
-    let path = temp::temp_path("hdf5_pure_edit_ref_copy_committed_ok.h5");
-    let mut b = FileBuilder::new();
-    b.commit_datatype("mytype", Datatype::f64());
-    b.commit_datatype("counttype", Datatype::i32());
-    let mut g = b.create_group("g");
-    g.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
-    b.add_group(g.finish());
-    let ds = b.create_dataset("src");
-    ds.with_data::<f64>(&[1.5, 2.5])
-        .with_committed_datatype("mytype");
-    ds.set_attr_committed("count", AttrValue::I32(7), "counttype");
-    b.write(&path).unwrap();
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_ref_copy_committed_ok.h5", |b| {
+        b.commit_datatype("mytype", Datatype::f64());
+        b.commit_datatype("counttype", Datatype::i32());
+        let mut g = b.create_group("g");
+        g.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
+        b.add_group(g.finish());
+        let ds = b.create_dataset("src");
+        ds.with_data::<f64>(&[1.5, 2.5])
+            .with_committed_datatype("mytype");
+        ds.set_attr_committed("count", AttrValue::I32(7), "counttype");
+    });
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session.copy("src", "dup").unwrap();
         session.root().delete("g").unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     assert_eq!(
         file.dataset("dup").unwrap().read::<f64>().unwrap(),
         [1.5, 2.5]
@@ -4935,12 +4898,13 @@ fn a_copy_of_a_committed_ordinary_datatype_still_commits_beside_a_delete() {
 /// which the test above does not (it only sets `with_chunks`).
 #[test]
 fn add_extensible_vlen_string_dataset_is_rejected_without_writing() {
-    let path = temp::temp_path("hdf5_pure_edit_add_extensible_vlen_string.h5");
-    write_starter(&path);
-    let before = std::fs::read(&path).unwrap();
+    let fixture = EditFixture::write_with(
+        "hdf5_pure_edit_add_extensible_vlen_string.h5",
+        write_starter,
+    );
+    let before = fixture.bytes();
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         let err = session
             .root()
             .create_dataset("labels", |b| {
@@ -4952,10 +4916,9 @@ fn add_extensible_vlen_string_dataset_is_rejected_without_writing() {
             &err,
             "chunked or extensible variable-length-string datasets cannot be added in place yet",
         );
-        session.commit().unwrap();
-    }
+    });
 
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(fixture.bytes(), before);
 }
 
 /// A zero-element variable-length-string dataset (an empty `with_vlen_strings`
@@ -4964,21 +4927,18 @@ fn add_extensible_vlen_string_dataset_is_rejected_without_writing() {
 /// sentinel as any other empty dataset.
 #[test]
 fn add_zero_element_vlen_string_dataset_via_edit_session() {
-    let path = temp::temp_path("hdf5_pure_edit_add_zero_vlen_string.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_edit_add_zero_vlen_string.h5", write_starter);
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("labels", |b| {
                 b.with_vlen_strings(&[]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let ds = file.dataset("labels").unwrap();
     assert_eq!(ds.shape().unwrap(), vec![0]);
     assert_eq!(ds.read_string().unwrap(), Vec::<String>::new());
@@ -4998,13 +4958,12 @@ fn add_zero_element_vlen_string_dataset_via_edit_session() {
 /// empty.
 #[test]
 fn overwriting_a_vlen_string_dataset_leaves_no_placeholder_address() {
-    let path = temp::temp_path("hdf5_pure_edit_overwrite_vlen_no_placeholder.h5");
-    let mut b = FileBuilder::new();
-    b.create_dataset("labels").with_vlen_strings(&["a", "b"]);
-    b.write(&path).unwrap();
+    let fixture =
+        EditFixture::from_builder("hdf5_pure_edit_overwrite_vlen_no_placeholder.h5", |b| {
+            b.create_dataset("labels").with_vlen_strings(&["a", "b"]);
+        });
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .dataset("labels")
             .unwrap()
@@ -5012,10 +4971,9 @@ fn overwriting_a_vlen_string_dataset_leaves_no_placeholder_address() {
                 b.with_vlen_strings(&["x", "y"]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let ds = file.dataset("labels").unwrap();
     assert_eq!(
         ds.read_string().unwrap(),
@@ -5051,16 +5009,15 @@ fn overwriting_a_vlen_string_dataset_leaves_no_placeholder_address() {
 /// every write, and they are here for a version of this code where it does not.
 #[test]
 fn write_dataset_rejects_object_references_without_writing() {
-    let path = temp::temp_path("hdf5_pure_edit_write_object_ref_rejected.h5");
-    let mut b = FileBuilder::new();
-    b.create_dataset("a").with_data::<i32>(&[1]);
-    b.create_dataset("bb").with_data::<i32>(&[2]);
-    b.create_dataset("refs").with_path_references(&["a"]);
-    b.write(&path).unwrap();
-    let before = std::fs::read(&path).unwrap();
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_write_object_ref_rejected.h5", |b| {
+        b.create_dataset("a").with_data::<i32>(&[1]);
+        b.create_dataset("bb").with_data::<i32>(&[2]);
+        b.create_dataset("refs").with_path_references(&["a"]);
+    });
+    let before = fixture.bytes();
 
     {
-        let session = session::open_rw(&path).unwrap();
+        let session = fixture.open_rw();
         let err = session
             .dataset("refs")
             .unwrap()
@@ -5076,14 +5033,11 @@ fn write_dataset_rejects_object_references_without_writing() {
             !session.has_staged_edits(),
             "a refused overwrite must not be left staged"
         );
+        session.close().unwrap();
     }
 
-    assert_eq!(
-        std::fs::read(&path).unwrap(),
-        before,
-        "file modified on refusal"
-    );
-    let file = File::open(&path).unwrap();
+    assert_eq!(fixture.bytes(), before, "file modified on refusal");
+    let file = fixture.reopen();
     // Still a live reference to `a`, not the address-zero placeholder the
     // unrefused write left behind.
     let targets = file.dataset("refs").unwrap().dereference().unwrap();
@@ -5110,24 +5064,22 @@ fn write_dataset_rejects_object_references_without_writing() {
 /// which this refusal neither creates nor closes).
 #[test]
 fn write_dataset_accepts_resolved_reference_addresses() {
-    let path = temp::temp_path("hdf5_pure_edit_write_resolved_refs.h5");
-    let mut b = FileBuilder::new();
-    b.create_dataset("a").with_data::<i32>(&[1]);
-    b.create_dataset("bb").with_data::<i32>(&[2]);
-    b.create_dataset("refs").with_path_references(&["a"]);
-    // A second reference dataset is how the test learns `bb`'s address without
-    // reaching into the file format itself.
-    b.create_dataset("refs_to_bb").with_path_references(&["bb"]);
-    b.write(&path).unwrap();
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_write_resolved_refs.h5", |b| {
+        b.create_dataset("a").with_data::<i32>(&[1]);
+        b.create_dataset("bb").with_data::<i32>(&[2]);
+        b.create_dataset("refs").with_path_references(&["a"]);
+        // A second reference dataset is how the test learns `bb`'s address without
+        // reaching into the file format itself.
+        b.create_dataset("refs_to_bb").with_path_references(&["bb"]);
+    });
 
     let addr_bb = {
-        let file = File::open(&path).unwrap();
+        let file = fixture.reopen();
         let raw = file.dataset("refs_to_bb").unwrap().read_raw().unwrap();
         u64::from_le_bytes(raw[..8].try_into().unwrap())
     };
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .dataset("refs")
             .unwrap()
@@ -5135,10 +5087,9 @@ fn write_dataset_accepts_resolved_reference_addresses() {
                 b.with_reference_data(&[addr_bb]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let targets = file.dataset("refs").unwrap().dereference().unwrap();
     assert_eq!(targets.len(), 1);
     let Object::Dataset(ds) = &targets[0] else {
@@ -5152,12 +5103,11 @@ fn write_dataset_accepts_resolved_reference_addresses() {
 #[case::reference_to_root(false)]
 #[case::variable_length_with_root_alias(true)]
 fn same_size_raw_overwrites_keep_the_root_and_contiguous_storage(#[case] vlen: bool) {
-    let path = temp::temp_path("raw-overwrite-keeps-root.h5");
-    let mut fixture = Fixture::new();
+    let mut raw_fixture = Fixture::new();
     let (datatype, original, replacement) = if vlen {
-        fixture = fixture.with_root_reference_count(NonZeroU32::new(2).unwrap());
-        fixture.link("root_alias", Fixture::ROOT);
-        let heap = fixture.collection(&[
+        raw_fixture = raw_fixture.with_root_reference_count(NonZeroU32::new(2).unwrap());
+        raw_fixture.link("root_alias", Fixture::ROOT);
+        let heap = raw_fixture.collection(&[
             test_util::global_heap::Object::new(1, b"first"),
             test_util::global_heap::Object::new(2, b"second"),
         ]);
@@ -5167,21 +5117,26 @@ fn same_size_raw_overwrites_keep_the_root_and_contiguous_storage(#[case] vlen: b
             global_heap_fixture::reference(6, heap, 2),
         )
     } else {
-        let numeric =
-            Form::ContiguousDataset.messages(&mut fixture, &Datatype::i32(), &42i32.to_le_bytes());
-        let target = fixture.append_header(numeric);
-        fixture.link("keep", target);
+        let numeric = Form::ContiguousDataset.messages(
+            &mut raw_fixture,
+            &Datatype::i32(),
+            &42i32.to_le_bytes(),
+        );
+        let target = raw_fixture.append_header(numeric);
+        raw_fixture.link("keep", target);
         (
             global_heap_fixture::object_reference(),
             target.to_le_bytes().to_vec(),
             Fixture::ROOT.to_le_bytes().to_vec(),
         )
     };
-    let messages = Form::ContiguousDataset.messages(&mut fixture, &datatype, &original);
-    fixture.object("data", messages);
-    fixture.write(&path);
+    let messages = Form::ContiguousDataset.messages(&mut raw_fixture, &datatype, &original);
+    raw_fixture.object("data", messages);
+    let fixture = EditFixture::write_with("raw-overwrite-keeps-root.h5", |path| {
+        raw_fixture.write(path);
+    });
 
-    let file = session::open_rw(&path).unwrap();
+    let file = fixture.open_rw();
     let mut dataset = file.dataset("data").unwrap();
     let layout = dataset.layout().unwrap();
     assert!(matches!(
@@ -5204,7 +5159,7 @@ fn same_size_raw_overwrites_keep_the_root_and_contiguous_storage(#[case] vlen: b
     drop(dataset);
     file.close().unwrap();
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     assert_eq!(file.superblock().root_group_address().get(), Fixture::ROOT);
     let dataset = file.dataset("data").unwrap();
     assert_eq!(dataset.layout().unwrap(), layout);
@@ -5238,11 +5193,9 @@ fn same_size_raw_overwrites_keep_the_root_and_contiguous_storage(#[case] vlen: b
 /// the index over zero chunks is a real Extensible Array and not a placeholder.
 #[test]
 fn add_empty_extensible_chunked_dataset_and_grow_it() {
-    let path = temp::temp_path("hdf5_pure_edit_empty_chunked.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_edit_empty_chunked.h5", write_starter);
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .root()
             .create_dataset("col", |b| {
@@ -5252,11 +5205,10 @@ fn add_empty_extensible_chunked_dataset_and_grow_it() {
                     .with_chunks(&[2]);
             })
             .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
     {
-        let file = File::open(&path).unwrap();
+        let file = fixture.reopen();
         let ds = file.dataset("col").unwrap();
         assert_eq!(ds.shape().unwrap(), vec![0]);
         assert_eq!(ds.read::<i64>().unwrap(), Vec::<i64>::new());
@@ -5279,18 +5231,18 @@ fn add_empty_extensible_chunked_dataset_and_grow_it() {
     // empty. A chunk wide enough to swallow both batches would exercise the
     // first case twice and never the second.
     for batch in [[1i64, 2, 3, 4].as_slice(), [5i64, 6, 7, 8].as_slice()] {
-        let session = session::open_rw(&path).unwrap();
-        session
-            .dataset("col")
-            .unwrap()
-            .append_staged(|a| {
-                a.append::<i64>(batch);
-            })
-            .unwrap();
-        session.commit().unwrap();
+        fixture.edit(|session| {
+            session
+                .dataset("col")
+                .unwrap()
+                .append_staged(|a| {
+                    a.append::<i64>(batch);
+                })
+                .unwrap();
+        });
     }
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     let ds = file.dataset("col").unwrap();
     assert_eq!(ds.shape().unwrap(), vec![8]);
     assert_eq!(ds.read::<i64>().unwrap(), vec![1, 2, 3, 4, 5, 6, 7, 8]);
@@ -5311,11 +5263,9 @@ fn add_empty_extensible_chunked_dataset_and_grow_it() {
 /// nothing — a fixed array, and the filtered pipeline that never runs.
 #[test]
 fn add_empty_chunked_datasets_of_every_flavor() {
-    let path = temp::temp_path("hdf5_pure_edit_empty_chunked_flavors.h5");
-    write_starter(&path);
+    let fixture = EditFixture::write_with("hdf5_pure_edit_empty_chunked_flavors.h5", write_starter);
 
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         let root = session.root();
         root.create_dataset("fixed", |b| {
             b.with_data::<i32>(&[]).with_shape(&[0]).with_chunks(&[8]);
@@ -5344,13 +5294,12 @@ fn add_empty_chunked_datasets_of_every_flavor() {
                 .with_shuffle();
         })
         .unwrap();
-        session.commit().unwrap();
-    }
+    });
 
     // Every flavor asserts its chunk index, not just its shape and an empty
     // read: a contiguous dataset satisfies those two just as well, so on their
     // own they cannot tell whether chunked storage was emitted at all.
-    let index_of = |name: &str| match File::open(&path).unwrap().dataset(name).unwrap().layout() {
+    let index_of = |name: &str| match fixture.reopen().dataset(name).unwrap().layout() {
         Ok(hdf5_pure::Layout::Chunked { index, .. }) => format!("{index:?}"),
         other => panic!("[{name}] expected chunked storage, got {other:?}"),
     };
@@ -5359,7 +5308,7 @@ fn add_empty_chunked_datasets_of_every_flavor() {
     assert_eq!(index_of("raw"), "ExtensibleArray");
     assert_eq!(index_of("filtered"), "ExtensibleArray");
 
-    let file = File::open(&path).unwrap();
+    let file = fixture.reopen();
     assert_eq!(file.dataset("fixed").unwrap().shape().unwrap(), vec![0]);
     assert_eq!(
         file.dataset("fixed").unwrap().read::<i32>().unwrap(),
@@ -5394,8 +5343,7 @@ fn add_empty_chunked_datasets_of_every_flavor() {
 
     // Growing the filtered one is the case an incremental writer actually runs.
     drop(file);
-    {
-        let session = session::open_rw(&path).unwrap();
+    fixture.edit(|session| {
         session
             .dataset("filtered")
             .unwrap()
@@ -5403,9 +5351,8 @@ fn add_empty_chunked_datasets_of_every_flavor() {
                 a.append::<i32>(&(0..40).collect::<Vec<_>>());
             })
             .unwrap();
-        session.commit().unwrap();
-    }
-    let file = File::open(&path).unwrap();
+    });
+    let file = fixture.reopen();
     assert_eq!(
         file.dataset("filtered").unwrap().read::<i32>().unwrap(),
         (0..40).collect::<Vec<i32>>()
