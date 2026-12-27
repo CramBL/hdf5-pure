@@ -5,32 +5,37 @@ use hdf5_pure_format::__private::{
 };
 use hdf5_pure_format::{FormatError, MessageType};
 use rstest::rstest;
+use test_util::bytes;
 use test_util::object_header::Message;
 use test_util::widths::Widths;
 
-#[rstest]
-#[case::empty(0)]
-#[case::undefined_address_without_length(2)]
-#[case::partial_length(3)]
-fn parser_reports_continuation_truncation_before_checking_the_address(#[case] available: usize) {
+#[test]
+fn parser_reports_continuation_truncation_before_checking_the_address() {
     let widths = FormatWidths::from_sizes(2, 2).unwrap();
-    let mut message = Message::undefined_continuation(0x3456, Widths::new(2, 2));
-    message.data.truncate(available);
-    let expected = FormatError::UnexpectedEof {
-        expected: 4,
-        available,
-    };
-
-    assert_eq!(
-        ObjectHeaderContinuation::decode(BorrowedBody::exact_object(&message.data), widths),
-        Err(expected)
+    let message = Message::undefined_continuation(0x3456, Widths::TWO);
+    bytes::assert_truncated_prefixes(
+        &message.data,
+        |prefix| {
+            ObjectHeaderContinuation::decode(BorrowedBody::exact_object(prefix), widths)
+                .map(|body| *body.value())
+        },
+        |available, err| {
+            assert_eq!(
+                err,
+                FormatError::UnexpectedEof {
+                    expected: 4,
+                    available,
+                },
+                "prefix length {available}"
+            );
+        },
     );
 }
 
 #[test]
 fn a_complete_continuation_with_an_undefined_address_is_rejected() {
     let widths = FormatWidths::from_sizes(2, 2).unwrap();
-    let message = Message::undefined_continuation(0x3456, Widths::new(2, 2));
+    let message = Message::undefined_continuation(0x3456, Widths::TWO);
     assert_eq!(
         ObjectHeaderContinuation::decode(BorrowedBody::exact_object(&message.data), widths),
         Err(FormatError::UndefinedContinuationAddress)

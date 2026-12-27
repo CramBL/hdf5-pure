@@ -6,89 +6,89 @@ use hdf5_pure_format::__private::{
     FractalHeapHeaderFrame, FractalHeapHeaderLocator,
 };
 use rstest::rstest;
+use test_util::bytes;
 use test_util::checksum;
 use test_util::fractal_heap;
 use test_util::widths::Widths;
 
 #[rstest]
-#[case::two_two(Widths::new(2, 2), OffsetWidth::Two, LengthWidth::Two)]
-#[case::two_eight(Widths::new(2, 8), OffsetWidth::Two, LengthWidth::Eight)]
-#[case::eight_two(Widths::new(8, 2), OffsetWidth::Eight, LengthWidth::Two)]
-#[case::eight_eight(Widths::EIGHT, OffsetWidth::Eight, LengthWidth::Eight)]
 fn header_decode_prefix_and_frame_accept_unfiltered_and_filtered_headers(
-    #[case] raw_widths: Widths,
-    #[case] offsets: OffsetWidth,
-    #[case] lengths: LengthWidth,
     #[values(false, true)] filtered: bool,
 ) {
-    let widths = FormatWidths { offsets, lengths };
-    let pipeline = deflate_pipeline(2);
-    let mut builder = fractal_heap::Header::new(0x100).managed_object_count(5);
-    if filtered {
-        builder = builder.filtering(91, 1, pipeline.to_bytes());
-    }
-    let bytes = builder.build(raw_widths);
-
-    let frame = FractalHeapHeaderFrame::parse(&bytes, offsets, lengths).unwrap();
-    assert_eq!(frame.encoded_len(), bytes.len());
-
-    let decoded_frame = FractalHeapHeader::decode_frame(&bytes, widths).unwrap();
-    assert_eq!(decoded_frame.managed_objects_count, 5);
-    assert_eq!(
-        decoded_frame.filtering,
+    for raw_widths in Widths::ALL {
+        let offsets = OffsetWidth::try_from(u8::try_from(raw_widths.offset).unwrap()).unwrap();
+        let lengths = LengthWidth::try_from(u8::try_from(raw_widths.length).unwrap()).unwrap();
+        let widths = FormatWidths { offsets, lengths };
+        let pipeline = deflate_pipeline(2);
+        let mut builder = fractal_heap::Header::new(0x100).managed_object_count(5);
         if filtered {
-            FractalHeapFiltering::Filtered {
-                root_direct_block_size: 91,
-                root_filter_mask: 1,
-                pipeline,
+            builder = builder.filtering(91, 1, pipeline.to_bytes());
+        }
+        let bytes = builder.build(raw_widths);
+
+        let frame = FractalHeapHeaderFrame::parse(&bytes, offsets, lengths).unwrap();
+        assert_eq!(frame.encoded_len(), bytes.len());
+
+        let decoded_frame = FractalHeapHeader::decode_frame(&bytes, widths).unwrap();
+        assert_eq!(decoded_frame.managed_objects_count, 5);
+        assert_eq!(
+            decoded_frame.filtering,
+            if filtered {
+                FractalHeapFiltering::Filtered {
+                    root_direct_block_size: 91,
+                    root_filter_mask: 1,
+                    pipeline,
+                }
+            } else {
+                FractalHeapFiltering::Unfiltered
             }
-        } else {
-            FractalHeapFiltering::Unfiltered
-        }
-    );
+        );
 
-    let with_tail = [bytes.as_slice(), &[0xde, 0xad, 0xbe, 0xef]].concat();
-    let (decoded_prefix, consumed) = FractalHeapHeader::decode_prefix(&with_tail, widths)
-        .unwrap()
-        .into_parts();
-    assert_eq!(consumed, bytes.len());
-    assert_eq!(decoded_prefix, decoded_frame);
+        let with_tail = [bytes.as_slice(), &[0xde, 0xad, 0xbe, 0xef]].concat();
+        let (decoded_prefix, consumed) = FractalHeapHeader::decode_prefix(&with_tail, widths)
+            .unwrap()
+            .into_parts();
+        assert_eq!(consumed, bytes.len());
+        assert_eq!(decoded_prefix, decoded_frame);
 
-    assert_eq!(
-        FractalHeapHeader::decode_frame(&with_tail, widths).unwrap_err(),
-        FormatError::TrailingMetadataBytes {
-            consumed: bytes.len(),
-            frame_len: with_tail.len(),
-        }
-    );
+        assert_eq!(
+            FractalHeapHeader::decode_frame(&with_tail, widths).unwrap_err(),
+            FormatError::TrailingMetadataBytes {
+                consumed: bytes.len(),
+                frame_len: with_tail.len(),
+            }
+        );
 
-    let mut embedded = vec![0xaa; 11];
-    embedded.extend_from_slice(&with_tail);
-    assert_eq!(
-        FractalHeapHeader::parse_at(&embedded, 11, widths).unwrap(),
-        decoded_frame
-    );
+        let mut embedded = vec![0xaa; 11];
+        embedded.extend_from_slice(&with_tail);
+        assert_eq!(
+            FractalHeapHeader::parse_at(&embedded, 11, widths).unwrap(),
+            decoded_frame
+        );
+    }
 }
 
-#[rstest]
-#[case::truncated_prefix(5, FormatError::UnexpectedEof { expected: 9, available: 5 })]
-#[case::truncated_body(100, FormatError::UnexpectedEof { expected: 146, available: 100 })]
-#[case::truncated_checksum(145, FormatError::UnexpectedEof { expected: 146, available: 145 })]
-fn header_codecs_reject_truncated_inputs(#[case] len: usize, #[case] expected: FormatError) {
+#[test]
+fn header_codecs_reject_truncated_inputs() {
     let widths = FormatWidths {
         offsets: OffsetWidth::Eight,
         lengths: LengthWidth::Eight,
     };
-    let bytes = fractal_heap::Header::new(0x100).build(Widths::EIGHT);
-    let truncated = &bytes[..len];
+    let valid = fractal_heap::Header::new(0x100).build(Widths::EIGHT);
+    let expected_for = |available: usize| FormatError::UnexpectedEof {
+        expected: if available < 9 { 9 } else { valid.len() },
+        available,
+    };
 
-    assert_eq!(
-        FractalHeapHeader::decode_prefix(truncated, widths).unwrap_err(),
-        expected
+    bytes::assert_truncated_prefixes(
+        &valid,
+        |prefix| FractalHeapHeader::decode_prefix(prefix, widths),
+        |available, err| assert_eq!(err, expected_for(available), "prefix length {available}"),
     );
-    assert_eq!(
-        FractalHeapHeader::decode_frame(truncated, widths).unwrap_err(),
-        expected
+    bytes::assert_truncated_prefixes(
+        &valid,
+        |prefix| FractalHeapHeader::decode_frame(prefix, widths),
+        |available, err| assert_eq!(err, expected_for(available), "prefix length {available}"),
     );
 }
 
@@ -131,12 +131,11 @@ fn header_codecs_reject_corrupt_checksum(#[case] filtered: bool) {
         builder = builder.filtering(91, 1, deflate_pipeline(2).to_bytes());
     }
     let mut bytes = builder.build(Widths::EIGHT);
-    let checksum_pos = bytes.len() - checksum::CHECKSUM;
-    let computed = checksum::lookup3(&bytes[..checksum_pos]);
-    let expected = computed ^ 1;
-    bytes[checksum_pos..].copy_from_slice(&expected.to_le_bytes());
-
-    let error = FormatError::ChecksumMismatch { expected, computed };
+    let corrupted = checksum::corrupt_frame(&mut bytes);
+    let error = FormatError::ChecksumMismatch {
+        expected: corrupted.stored,
+        computed: corrupted.computed,
+    };
     assert_eq!(
         FractalHeapHeader::decode_prefix(&bytes, widths).unwrap_err(),
         error
@@ -194,35 +193,30 @@ fn parse_at_rejects_offset_past_buffer_end() {
     );
 }
 
-#[rstest]
-#[case::two_two(Widths::new(2, 2), OffsetWidth::Two, LengthWidth::Two)]
-#[case::two_eight(Widths::new(2, 8), OffsetWidth::Two, LengthWidth::Eight)]
-#[case::four_four(Widths::FOUR, OffsetWidth::Four, LengthWidth::Four)]
-#[case::eight_two(Widths::new(8, 2), OffsetWidth::Eight, LengthWidth::Two)]
-#[case::eight_eight(Widths::EIGHT, OffsetWidth::Eight, LengthWidth::Eight)]
-fn unfiltered_header_encoding_matches_wire_bytes_and_preserves_suffix(
-    #[case] raw_widths: Widths,
-    #[case] offsets: OffsetWidth,
-    #[case] lengths: LengthWidth,
-) {
-    let widths = FormatWidths { offsets, lengths };
-    let expected = fractal_heap::Header::new(0x100)
-        .managed_object_count(7)
-        .build(raw_widths);
-    let header = FractalHeapHeader::decode_frame(&expected, widths).unwrap();
-    let encoding = FractalHeapHeaderEncoding::new(&header, widths).unwrap();
+#[test]
+fn unfiltered_header_encoding_matches_wire_bytes_and_preserves_suffix() {
+    for raw_widths in Widths::ALL {
+        let offsets = OffsetWidth::try_from(u8::try_from(raw_widths.offset).unwrap()).unwrap();
+        let lengths = LengthWidth::try_from(u8::try_from(raw_widths.length).unwrap()).unwrap();
+        let widths = FormatWidths { offsets, lengths };
+        let expected = fractal_heap::Header::new(0x100)
+            .managed_object_count(7)
+            .build(raw_widths);
+        let header = FractalHeapHeader::decode_frame(&expected, widths).unwrap();
+        let encoding = FractalHeapHeaderEncoding::new(&header, widths).unwrap();
 
-    assert_eq!(encoding.encoded_len(), expected.len());
-    assert_eq!(
-        encoding.encoded_len(),
-        FractalHeapHeader::serialized_size(offsets, lengths)
-    );
+        assert_eq!(encoding.encoded_len(), expected.len());
+        assert_eq!(
+            encoding.encoded_len(),
+            FractalHeapHeader::serialized_size(offsets, lengths)
+        );
 
-    let mut output = vec![0xa5; expected.len() + 3];
-    assert_eq!(encoding.encode_into(&mut output), Ok(expected.len()));
-    assert_eq!(&output[..expected.len()], expected.as_slice());
-    assert_eq!(&output[expected.len()..], &[0xa5; 3]);
-    assert_eq!(header.serialize(offsets, lengths).unwrap(), expected);
+        let mut output = vec![0xa5; expected.len() + 3];
+        assert_eq!(encoding.encode_into(&mut output), Ok(expected.len()));
+        assert_eq!(&output[..expected.len()], expected.as_slice());
+        assert_eq!(&output[expected.len()..], &[0xa5; 3]);
+        assert_eq!(header.serialize(offsets, lengths).unwrap(), expected);
+    }
 }
 
 #[test]
@@ -293,7 +287,7 @@ fn unfiltered_header_encoding_rejects_width_overflow(
         offsets: OffsetWidth::Two,
         lengths: LengthWidth::Two,
     };
-    let bytes = fractal_heap::Header::new(0x100).build(Widths::new(2, 2));
+    let bytes = fractal_heap::Header::new(0x100).build(Widths::TWO);
     let mut header = FractalHeapHeader::decode_frame(&bytes, widths).unwrap();
     mutate(&mut header);
 

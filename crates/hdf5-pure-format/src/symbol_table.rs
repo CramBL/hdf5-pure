@@ -776,7 +776,7 @@ mod tests {
     #[rstest]
     fn a_node_is_parsed_from_its_prefix_and_then_its_entries_in_use(
         #[values(
-            Widths::new(2, 2),
+            Widths::TWO,
             Widths::new(2, 8),
             Widths::FOUR,
             Widths::new(8, 4),
