@@ -4,7 +4,6 @@ use std::path::Path;
 use rstest::rstest;
 
 use hdf5_pure::AttrValue;
-use hdf5_pure::Error;
 use hdf5_pure::File;
 use hdf5_pure::FileBuilder;
 use test_util_hdf5::session;
@@ -36,14 +35,9 @@ fn reject_oversized_group_link(path: &Path) -> File {
     root.create_group("valid").unwrap();
     root.create_group(&"x".repeat(65_532)).unwrap();
     let error = file.commit().unwrap_err();
-    assert!(
-        matches!(
-            error,
-            Error::EditUnsupported(
-                "a new hard link message exceeds the object-header message size limit"
-            )
-        ),
-        "{error:?}"
+    test_util_hdf5::assertion::edit_unsupported(
+        &error,
+        "a new hard link message exceeds the object-header message size limit",
     );
     drop(root);
     file
@@ -98,7 +92,10 @@ fn oversized_destinations_reject_every_staged_insertion(
         Destination::SameFileCopy => file.copy("template", &path_name).unwrap(),
         Destination::CrossFileCopy => file.copy_from(&source, "template", &path_name).unwrap(),
     }
-    assert_link_size_error(&file.commit().unwrap_err());
+    test_util_hdf5::assertion::edit_unsupported(
+        &file.commit().unwrap_err(),
+        "a new hard link message exceeds the object-header message size limit",
+    );
     drop(file);
     drop(source);
     assert_eq!(std::fs::read(&path).unwrap(), before);
@@ -135,12 +132,9 @@ fn oversized_dataset_staging_preserves_accepted_names_and_pending_edits(#[case] 
             dataset.with_data::<i32>(&[53]);
         })
         .unwrap_err();
-    assert!(
-        matches!(
-            error,
-            Error::EditUnsupported("dataset name is too long to encode as a link message")
-        ),
-        "{error:?}"
+    test_util_hdf5::assertion::edit_unsupported(
+        &error,
+        "dataset name is too long to encode as a link message",
     );
     group
         .create_dataset("short", |dataset| {
@@ -227,18 +221,6 @@ fn destination_path(parent: &str, name: &str) -> String {
     } else {
         format!("{parent}/{name}")
     }
-}
-
-fn assert_link_size_error(error: &Error) {
-    assert!(
-        matches!(
-            error,
-            Error::EditUnsupported(
-                "a new hard link message exceeds the object-header message size limit"
-            )
-        ),
-        "{error:?}"
-    );
 }
 
 #[derive(Clone, Copy, Debug)]

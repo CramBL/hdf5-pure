@@ -66,9 +66,9 @@ fn repack_rejects_malformed_attribute_metadata_before_output(
     };
     match (error, expected) {
         (Error::Format(actual), Some(expected)) => assert_eq!(actual, expected),
-        (Error::RepackUnsupported(reason), None) => assert_eq!(
-            reason,
-            "an object's attribute creation-order metadata does not match its header prefix"
+        (error, None) => test_util_hdf5::assertion::repack_unsupported(
+            error,
+            "an object's attribute creation-order metadata does not match its header prefix",
         ),
         (actual, expected) => panic!("expected metadata error {expected:?}, got {actual:?}"),
     }

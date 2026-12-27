@@ -117,8 +117,8 @@ fn edited_schemas_reject_incompatible_settings(
     .unwrap_err();
     match (error, expected) {
         (Error::Format(actual), Error::Format(expected)) => assert_eq!(actual, expected),
-        (Error::EditUnsupported(actual), Error::EditUnsupported(expected)) => {
-            assert_eq!(actual, expected);
+        (actual, Error::EditUnsupported(expected)) => {
+            test_util_hdf5::assertion::edit_unsupported(&actual, expected);
         }
         (actual, expected) => panic!("expected {expected:?}, got {actual:?}"),
     }
@@ -213,12 +213,9 @@ fn unallocated_storage_cannot_replace_dataset_values() {
             schema.with_unallocated_storage(Datatype::i32(), &[3]);
         })
         .unwrap_err();
-    assert!(
-        matches!(
-            error,
-            Error::EditUnsupported("an overwrite requires element data, not unallocated storage")
-        ),
-        "{error:?}"
+    test_util_hdf5::assertion::edit_unsupported(
+        &error,
+        "an overwrite requires element data, not unallocated storage",
     );
     assert!(!file.has_staged_edits());
     file.commit().unwrap();

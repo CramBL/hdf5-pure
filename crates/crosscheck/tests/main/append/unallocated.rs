@@ -2,7 +2,7 @@ use std::fs;
 use std::path::Path;
 
 use hdf5_pure::{
-    Dataset, DatasetBuilder, DeflateLevel, Error, File, FileAccessProperties, FileBuilder,
+    Dataset, DatasetBuilder, DeflateLevel, File, FileAccessProperties, FileBuilder,
     FileSpaceSettings, MaxExtent, SyncPolicy,
 };
 use rstest::rstest;
@@ -231,20 +231,14 @@ impl EmptyOperation {
             }
             Self::IncompatibleInput => {
                 let error = dataset.append(&[1_u32]).unwrap_err();
-                let Error::AppendInPlaceUnsupported(reason) = error else {
-                    panic!("expected incompatible input, got {error:?}");
-                };
-                assert_eq!(
-                    reason,
-                    "append datatype does not match the on-disk dataset (wrong element type or byte order)"
+                test_util_hdf5::assertion::append_in_place_unsupported(
+                    &error,
+                    "append datatype does not match the on-disk dataset (wrong element type or byte order)",
                 );
                 let error = dataset.append_raw(&[1]).unwrap_err();
-                let Error::AppendInPlaceUnsupported(reason) = error else {
-                    panic!("expected an incomplete element, got {error:?}");
-                };
-                assert_eq!(
-                    reason,
-                    "appended byte length is not a whole number of elements"
+                test_util_hdf5::assertion::append_in_place_unsupported(
+                    &error,
+                    "appended byte length is not a whole number of elements",
                 );
             }
             Self::Borrowed => {

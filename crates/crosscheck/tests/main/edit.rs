@@ -4,7 +4,6 @@
 use hdf5_pure::AttrValue;
 use hdf5_pure::ChunkIndex;
 use hdf5_pure::DeflateLevel;
-use hdf5_pure::Error;
 use hdf5_pure::File;
 use hdf5_pure::FileBuilder;
 use hdf5_pure::FilterId;
@@ -2536,10 +2535,7 @@ fn copy_rejects_a_source_that_reaches_an_object_twice_at_commit(
         let session = session::open_rw(&path).unwrap();
         session.copy("g", "g_copy").unwrap();
         let err = session.commit().unwrap_err();
-        let Error::EditUnsupported(reason) = err else {
-            panic!("expected EditUnsupported, got {err:?}");
-        };
-        assert_eq!(reason, REPEATED_OBJECT);
+        assertion::edit_unsupported(&err, REPEATED_OBJECT);
     }
     assert_eq!(std::fs::read(&path).unwrap(), before);
 }
@@ -2562,10 +2558,7 @@ fn copy_from_rejects_a_source_that_reaches_an_object_twice_before_staging(
         let source = File::open(&src_path).unwrap();
         let session = session::open_rw(&dst_path).unwrap();
         let err = session.copy_from(&source, "g", "g").unwrap_err();
-        let Error::EditUnsupported(reason) = err else {
-            panic!("expected EditUnsupported, got {err:?}");
-        };
-        assert_eq!(reason, REPEATED_OBJECT);
+        assertion::edit_unsupported(&err, REPEATED_OBJECT);
         assert!(!session.has_staged_edits());
         session.commit().unwrap();
     }

@@ -73,12 +73,9 @@ fn capable_indexes_append_within_the_maximum(
     assert_eq!(target.shape().unwrap(), [expected.len() as u64]);
     if !maximum.is_unlimited() {
         let error = target.append(&[4_i32; 8]).unwrap_err();
-        let Error::AppendInPlaceUnsupported(reason) = error else {
-            panic!("expected AppendInPlaceUnsupported, got {error:?}");
-        };
-        assert_eq!(
-            reason,
-            "append exceeds the dataset's maximum first dimension"
+        test_util_hdf5::assertion::append_in_place_unsupported(
+            &error,
+            "append exceeds the dataset's maximum first dimension",
         );
         assert_eq!(target.read::<i32>().unwrap(), expected);
         assert_eq!(target.shape().unwrap(), [expected.len() as u64]);

@@ -63,10 +63,7 @@ fn native_complex_editing_applies_ceilings_to_new_datasets(
         assert_content_ceiling(file.commit().unwrap_err(), ceiling);
         let error = dataset.datatype().unwrap_err();
         let expected = if nested { "group/value" } else { "value" };
-        assert!(
-            matches!(&error, Error::CreationDiscarded(path) if path == expected),
-            "{error:?}"
-        );
+        test_util_hdf5::assertion::creation_discarded(error, expected);
         file.commit().unwrap();
     } else {
         file.commit().unwrap();
@@ -390,12 +387,9 @@ fn native_complex_raw_append_preserves_element_width_and_order(
     let mut dataset = file.dataset("values").unwrap();
     if component.big_endian() {
         let err = dataset.append_raw(&raw).unwrap_err();
-        let Error::AppendInPlaceUnsupported(reason) = &err else {
-            panic!("{err:?}");
-        };
-        assert_eq!(
-            *reason,
-            "a raw append to this dataset's datatype (non-little-endian, variable-length, or reference) could misencode the bytes\nHINT: use a typed append"
+        test_util_hdf5::assertion::append_in_place_unsupported(
+            &err,
+            "a raw append to this dataset's datatype (non-little-endian, variable-length, or reference) could misencode the bytes\nHINT: use a typed append",
         );
         assert_eq!(dataset.shape().unwrap(), [container.count()]);
         assert_eq!(dataset.read_raw().unwrap(), raw);
@@ -406,12 +400,9 @@ fn native_complex_raw_append_preserves_element_width_and_order(
     }
     assert_eq!(dataset.datatype().unwrap(), expected);
     let err = dataset.append(&[1.0f32; 8]).unwrap_err();
-    let Error::AppendInPlaceUnsupported(reason) = &err else {
-        panic!("{err:?}");
-    };
-    assert_eq!(
-        *reason,
-        "append datatype does not match the on-disk dataset (wrong element type or byte order)"
+    test_util_hdf5::assertion::append_in_place_unsupported(
+        &err,
+        "append datatype does not match the on-disk dataset (wrong element type or byte order)",
     );
     drop(dataset);
     drop(file);
@@ -431,12 +422,9 @@ fn native_complex_overwrite_rejects_a_compound_substitution() {
             })
             .unwrap();
         let err = file.commit().unwrap_err();
-        let Error::EditUnsupported(reason) = &err else {
-            panic!("{err:?}");
-        };
-        assert_eq!(
-            *reason,
-            "dataset overwrite datatype does not match the on-disk dataset (overwrite, not retype)"
+        test_util_hdf5::assertion::edit_unsupported(
+            &err,
+            "dataset overwrite datatype does not match the on-disk dataset (overwrite, not retype)",
         );
     }
     assert_eq!(std::fs::read(&path).unwrap(), original);

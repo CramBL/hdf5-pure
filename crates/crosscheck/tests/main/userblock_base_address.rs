@@ -223,13 +223,7 @@ fn group_lookup_and_listing_follow_relocated_native_images(
         );
         assert_eq!(group.dataset("alias").unwrap().read::<i32>().unwrap(), [15]);
         let error = file.dataset("dense/absent").unwrap_err();
-        let Error::Format(error) = error else {
-            panic!("expected a format error, got {error:?}");
-        };
-        assert_eq!(
-            error,
-            FormatError::PathNotFound(String::from("dense/absent"))
-        );
+        test_util_hdf5::assertion::path_not_found(error, "dense/absent");
     }
     if matches!(backend, ReadBackend::Source) {
         assert!(metadata_reads.load(Ordering::Relaxed) > 0);
@@ -619,14 +613,9 @@ fn editor_rejects_relocated_image(#[case] stored_base: usize, #[case] signature_
     relocated.extend_from_slice(&original[stored_base..]);
     std::fs::write(&path, &relocated).unwrap();
     let error = session::open_rw(&path).unwrap_err();
-    assert!(
-        matches!(
-            error,
-            Error::EditUnsupported(
-                "a file whose superblock is not located at its base address is not editable in place"
-            )
-        ),
-        "{error:?}"
+    test_util_hdf5::assertion::edit_unsupported(
+        &error,
+        "a file whose superblock is not located at its base address is not editable in place",
     );
     assert_eq!(std::fs::read(&path).unwrap(), relocated);
 }

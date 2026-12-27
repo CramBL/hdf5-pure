@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use hdf5_pure::{Error, MessageType};
+use hdf5_pure::MessageType;
 use hdf5_pure_format::__private::{AccessMode, FormatWidths, LinkInfoMessage, ObjectHeaderVersion};
 use libhdf5::GroupStorageType;
 use rstest::rstest;
@@ -91,12 +91,9 @@ fn root_dataset_creation_rejects_native_user_links_as_unsupported(
         })
         .unwrap();
     let error = session.commit().unwrap_err();
-    assert!(
-        matches!(
-            error,
-            Error::EditUnsupported("a group's user-defined links cannot be reproduced")
-        ),
-        "{error:?}"
+    test_util_hdf5::assertion::edit_unsupported(
+        &error,
+        "a group's user-defined links cannot be reproduced",
     );
     drop(session);
     assert_eq!(std::fs::read(&path).unwrap(), original);

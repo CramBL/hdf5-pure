@@ -238,12 +238,9 @@ fn repack_rejects_embedded_variable_length_references_with_narrow_offsets(
             .unwrap();
     }
     let error = hdf5_pure::repack(&source, &destination, &RepackOptions::new()).unwrap_err();
-    let hdf5_pure::Error::RepackUnsupported(reason) = error else {
-        panic!("expected RepackUnsupported, got {error:?}");
-    };
-    assert_eq!(
-        reason,
-        "dataset \"arrays\": embedded variable-length references with narrow offsets cannot be restaged into eight-byte offsets"
+    test_util_hdf5::assertion::repack_unsupported(
+        error,
+        "dataset \"arrays\": embedded variable-length references with narrow offsets cannot be restaged into eight-byte offsets",
     );
     assert!(!destination.exists());
 }

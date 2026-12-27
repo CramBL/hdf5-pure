@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::Path;
 
-use hdf5_pure::{AttrValue, Error, File, SuperblockVersion};
+use hdf5_pure::{AttrValue, File, SuperblockVersion};
 use hdf5_pure_format::__private::{AccessMode, FormatWidths};
 use hdf5_pure_metadata::__private::group::v2 as group_v2;
 use hdf5_pure_metadata::__private::{
@@ -525,12 +525,9 @@ fn libhdf5_earliest_multi_link_symbol_table_rejects_conversion_and_allows_attrib
             })
             .unwrap();
         let err = session.commit().unwrap_err();
-        let Error::EditUnsupported(reason) = err else {
-            panic!("expected EditUnsupported, got {err:?}");
-        };
-        assert_eq!(
-            reason,
-            "cannot convert a symbol-table group with multiple hard links"
+        test_util_hdf5::assertion::edit_unsupported(
+            &err,
+            "cannot convert a symbol-table group with multiple hard links",
         );
         session.close().unwrap();
     }

@@ -2163,10 +2163,7 @@ fn c_library_accepts_reclaimed_v2_btree_chunk_storage_and_allocates_afterward() 
     let ours = File::open(&path).unwrap();
     for name in ["raw", "filtered"] {
         let err = ours.dataset(name).unwrap_err();
-        let Error::Format(FormatError::PathNotFound(missing)) = &err else {
-            panic!("expected PathNotFound for {name}, got {err:?}");
-        };
-        assert_eq!(missing, name);
+        test_util_hdf5::assertion::path_not_found(err, name);
     }
     assert_eq!(
         ours.dataset("keep").unwrap().read::<i32>().unwrap(),

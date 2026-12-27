@@ -2499,10 +2499,7 @@ fn every_spelling_of_a_drop_path_drops_one_object_the_c_library_wrote(#[case] sp
         vec![1, 2]
     );
     let err = f.dataset("grp/doomed").unwrap_err();
-    let Error::Format(FormatError::PathNotFound(missing)) = &err else {
-        panic!("expected PathNotFound, got {err:?}");
-    };
-    assert_eq!(missing, "grp/doomed");
+    assertion::path_not_found(err, "grp/doomed");
 
     let c = libhdf5::File::open(&dst).unwrap();
     assert_eq!(
@@ -2530,10 +2527,7 @@ fn a_repack_rejects_a_surviving_alias_or_cycle_before_it_writes(
 
     let err = call.rejected(&src, &dir.path().join("repacked.h5"), &RepackOptions::new());
 
-    let Error::RepackUnsupported(reason) = err else {
-        panic!("expected RepackUnsupported, got {err:?}");
-    };
-    assert_eq!(reason, REPEATED_OBJECT);
+    assertion::repack_unsupported(err, REPEATED_OBJECT);
 }
 
 #[rstest]

@@ -242,12 +242,9 @@ fn an_edit_of_a_group_mixing_a_symbol_table_with_link_messages_is_rejected_and_l
             .unwrap();
         session.commit().unwrap_err()
     };
-    assert!(
-        matches!(
-            error,
-            Error::EditUnsupported("a group mixes symbol-table storage with modern link storage")
-        ),
-        "{error:?}"
+    test_util_hdf5::assertion::edit_unsupported(
+        &error,
+        "a group mixes symbol-table storage with modern link storage",
     );
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
 }

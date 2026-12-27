@@ -150,10 +150,10 @@ fn a_cross_file_copy_reads_past_the_message_and_stops_only_at_the_version_1_head
     let err = destination
         .copy_from(&source, DATASET_NAME, COPY_NAME)
         .unwrap_err();
-    let Error::EditUnsupported(reason) = &err else {
-        panic!("expected EditUnsupported, got {err:?}");
-    };
-    assert_eq!(*reason, "an object does not use a version 2 object header");
+    test_util_hdf5::assertion::edit_unsupported(
+        &err,
+        "an object does not use a version 2 object header",
+    );
     drop(destination);
     drop(source);
 

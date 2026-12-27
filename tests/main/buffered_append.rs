@@ -453,12 +453,9 @@ fn an_ineligible_dataset_is_refused_at_construction() {
     let err = ds
         .buffered_appender()
         .expect_err("contiguous is ineligible");
-    let Error::AppendInPlaceUnsupported(actual) = err else {
-        panic!("unexpected error: {err:?}");
-    };
-    assert_eq!(
-        actual,
-        "append requires a single-chunk, Fixed Array, or Extensible Array index"
+    test_util_hdf5::assertion::append_in_place_unsupported(
+        &err,
+        "append requires a single-chunk, Fixed Array, or Extensible Array index",
     );
     drop(ds);
     session.close().unwrap();
@@ -523,12 +520,9 @@ fn a_staged_edit_on_a_dataset_with_a_live_appender_is_refused() {
         .unwrap()
         .set_attr("units", AttrValue::I32(1))
         .expect_err("staging onto a dataset with a live appender must be refused");
-    let Error::EditUnsupported(actual) = err else {
-        panic!("unexpected error: {err:?}");
-    };
-    assert_eq!(
-        actual,
-        "this dataset has a live buffered appender holding elements only its own flush can write, and this edit would stop that flush\nHINT: finish or discard the appender first"
+    test_util_hdf5::assertion::edit_unsupported(
+        &err,
+        "this dataset has a live buffered appender holding elements only its own flush can write, and this edit would stop that flush\nHINT: finish or discard the appender first",
     );
     // Deleting it is the same conflict.
     test_util_hdf5::assertion::edit_unsupported(
@@ -630,12 +624,9 @@ fn a_second_appender_on_the_same_dataset_is_refused() {
     let err = second
         .buffered_appender()
         .expect_err("a second appender on one dataset must be refused");
-    let Error::EditUnsupported(actual) = err else {
-        panic!("unexpected error: {err:?}");
-    };
-    assert_eq!(
-        actual,
-        "this dataset already has a live buffered appender; two of them would interleave their buffers a chunk at a time"
+    test_util_hdf5::assertion::edit_unsupported(
+        &err,
+        "this dataset already has a live buffered appender; two of them would interleave their buffers a chunk at a time",
     );
 
     drop(app);
@@ -664,12 +655,9 @@ fn a_swmr_writer_is_refused_at_construction() {
     let file = File::open_swmr_writer(&p).unwrap();
     let mut ds = file.dataset("d").unwrap();
     let err = ds.buffered_appender().unwrap_err();
-    let Error::SwmrAppendUnsupported(actual) = err else {
-        panic!("unexpected error: {err:?}");
-    };
-    assert_eq!(
-        actual,
-        "a SWMR writer cannot write a partial trailing chunk, which is what a buffered appender exists to do\nHINT: append whole chunks directly"
+    test_util_hdf5::assertion::swmr_append_unsupported(
+        &err,
+        "a SWMR writer cannot write a partial trailing chunk, which is what a buffered appender exists to do\nHINT: append whole chunks directly",
     );
     // The SWMR writer itself still appends whole chunks.
     ds.append(&(8..16i32).collect::<Vec<_>>()).unwrap();
@@ -698,14 +686,9 @@ fn a_failed_write_keeps_the_unwritten_elements() {
     assert_eq!(app.unwritten().len(), 32);
     // Poisoned: further use is refused rather than half-working.
     let error = app.append(&[1i32]).unwrap_err();
-    assert!(
-        matches!(
-            error,
-            Error::AppendInPlaceUnsupported(
-                "this buffered appender failed a write and holds unwritten elements\nHINT: take the unwritten elements and append them with a new appender"
-            )
-        ),
-        "{error:?}"
+    test_util_hdf5::assertion::append_in_place_unsupported(
+        &error,
+        "this buffered appender failed a write and holds unwritten elements\nHINT: take the unwritten elements and append them with a new appender",
     );
     drop(app);
     drop(ds);
@@ -751,12 +734,9 @@ fn a_partial_trailing_element_is_refused_at_the_flush() {
     let mut app = ds.buffered_appender().unwrap();
     app.append_raw(&[1u8, 2, 3]).unwrap();
     let err = app.flush().unwrap_err();
-    let Error::AppendInPlaceUnsupported(actual) = err else {
-        panic!("unexpected error: {err:?}");
-    };
-    assert_eq!(
-        actual,
-        "the buffered byte length is not a whole number of elements\nHINT: append the rest of the trailing element before flushing"
+    test_util_hdf5::assertion::append_in_place_unsupported(
+        &err,
+        "the buffered byte length is not a whole number of elements\nHINT: append the rest of the trailing element before flushing",
     );
 }
 
@@ -885,12 +865,9 @@ fn a_partial_flush_on_a_lossy_dataset_is_refused_with_the_buffer_intact() {
     let err = app
         .flush()
         .expect_err("a lossy dataset must not be left off a chunk boundary mid-stream");
-    let Error::AppendInPlaceUnsupported(actual) = err else {
-        panic!("unexpected error: {err:?}");
-    };
-    assert_eq!(
-        actual,
-        "this dataset's filter pipeline is lossy, and flushing these elements would leave its length short of a chunk boundary — a later write would then have to re-encode already-committed values\nHINT: buffer until the elements complete a chunk, or finish the appender to write the partial tail"
+    test_util_hdf5::assertion::append_in_place_unsupported(
+        &err,
+        "this dataset's filter pipeline is lossy, and flushing these elements would leave its length short of a chunk boundary — a later write would then have to re-encode already-committed values\nHINT: buffer until the elements complete a chunk, or finish the appender to write the partial tail",
     );
     // Refused before any write, so nothing landed and nothing was lost.
     assert_eq!(app.buffered_elements(), 2);
@@ -1039,7 +1016,7 @@ fn owned_automatic_writes_end_at_chunk_boundaries_and_preserve_a_split_element()
     assert_eq!(observer.read::<i32>().unwrap(), [0, 1, 2, 3]);
     assert_eq!(appender.unwritten(), &bytes[16..19]);
     assert_eq!(appender.buffered_elements(), 0);
-    assert_append_rejection(
+    test_util_hdf5::assertion::append_in_place_unsupported(
         &appender.flush().unwrap_err(),
         "the buffered byte length is not a whole number of elements\n\
          HINT: append the rest of the trailing element before flushing",
@@ -1065,31 +1042,41 @@ fn mixed_ownership_conflicts_preserve_the_first_claim(#[case] owned_first: bool)
     let mut borrowed = file.dataset("d").unwrap();
     if owned_first {
         let mut first = file.dataset("d").unwrap().into_buffered_appender().unwrap();
-        assert_appender_conflict(&borrowed.buffered_appender().unwrap_err());
-        assert_appender_conflict(
+        test_util_hdf5::assertion::edit_unsupported(
+            &borrowed.buffered_appender().unwrap_err(),
+            "this dataset already has a live buffered appender; two of them would interleave \
+                 their buffers a chunk at a time",
+        );
+        test_util_hdf5::assertion::edit_unsupported(
             &file
                 .dataset("d")
                 .unwrap()
                 .into_buffered_appender()
                 .unwrap_err(),
+            "this dataset already has a live buffered appender; two of them would interleave \
+                 their buffers a chunk at a time",
         );
         first.append(&[0i32, 1]).unwrap();
         first.finish().unwrap();
     } else {
         let mut first = borrowed.buffered_appender().unwrap();
-        assert_appender_conflict(
+        test_util_hdf5::assertion::edit_unsupported(
             &file
                 .dataset("d")
                 .unwrap()
                 .into_buffered_appender()
                 .unwrap_err(),
+            "this dataset already has a live buffered appender; two of them would interleave \
+                 their buffers a chunk at a time",
         );
-        assert_appender_conflict(
+        test_util_hdf5::assertion::edit_unsupported(
             &file
                 .dataset("d")
                 .unwrap()
                 .into_buffered_appender()
                 .unwrap_err(),
+            "this dataset already has a live buffered appender; two of them would interleave \
+                 their buffers a chunk at a time",
         );
         first.append(&[0i32, 1]).unwrap();
         first.finish().unwrap();
@@ -1123,7 +1110,7 @@ fn owned_terminal_operations_release_the_claim(
         OwnedTermination::Finish => appender.finish().unwrap(),
         OwnedTermination::IncompleteFinish => {
             appender.append_raw(&[6]).unwrap();
-            assert_append_rejection(
+            test_util_hdf5::assertion::append_in_place_unsupported(
                 &appender.finish().unwrap_err(),
                 "the buffered byte length is not a whole number of elements\n\
                  HINT: append the rest of the trailing element before flushing",
@@ -1158,14 +1145,21 @@ fn an_owned_appender_retains_its_buffer_and_claim_across_an_unrelated_commit() {
         file.dataset("other").unwrap().read::<i32>().unwrap(),
         [7, 8]
     );
-    assert_appender_conflict(
+    test_util_hdf5::assertion::edit_unsupported(
         &file
             .dataset("d")
             .unwrap()
             .into_buffered_appender()
             .unwrap_err(),
+        "this dataset already has a live buffered appender; two of them would interleave \
+                 their buffers a chunk at a time",
     );
-    assert_edit_claim(&file.root().set_attr("tag", AttrValue::I32(1)).unwrap_err());
+    test_util_hdf5::assertion::edit_unsupported(
+        &file.root().set_attr("tag", AttrValue::I32(1)).unwrap_err(),
+        "this dataset has a live buffered appender holding elements only its own flush \
+                 can write, and this edit would stop that flush\n\
+                 HINT: finish or discard the appender first",
+    );
     appender.append(&[2i32, 3, 4]).unwrap();
     appender.finish().unwrap();
     drop(file);
@@ -1219,19 +1213,24 @@ fn an_owned_address_only_handle_preserves_session_restrictions() {
     };
     let mut appender = dataset.into_buffered_appender().unwrap();
     appender.append(&[1i32, 2]).unwrap();
-    assert_edit_claim(
+    test_util_hdf5::assertion::edit_unsupported(
         &file
             .dataset("other")
             .unwrap()
             .set_attr("tag", AttrValue::I32(1))
             .unwrap_err(),
+        "this dataset has a live buffered appender holding elements only its own flush \
+                 can write, and this edit would stop that flush\n\
+                 HINT: finish or discard the appender first",
     );
-    assert_appender_conflict(
+    test_util_hdf5::assertion::edit_unsupported(
         &file
             .dataset("other")
             .unwrap()
             .into_buffered_appender()
             .unwrap_err(),
+        "this dataset already has a live buffered appender; two of them would interleave \
+                 their buffers a chunk at a time",
     );
     let error = appender.flush().unwrap_err();
     assert!(matches!(error, Error::StaleHandle), "{error:?}");
@@ -1303,34 +1302,4 @@ fn i32_bytes(values: &[i32]) -> Vec<u8> {
         .iter()
         .flat_map(|value| value.to_le_bytes())
         .collect()
-}
-
-fn assert_appender_conflict(error: &Error) {
-    let Error::EditUnsupported(reason) = error else {
-        panic!("expected appender conflict, got {error:?}");
-    };
-    assert_eq!(
-        *reason,
-        "this dataset already has a live buffered appender; two of them would interleave \
-                 their buffers a chunk at a time"
-    );
-}
-
-fn assert_edit_claim(error: &Error) {
-    let Error::EditUnsupported(reason) = error else {
-        panic!("expected live-appender edit rejection, got {error:?}");
-    };
-    assert_eq!(
-        *reason,
-        "this dataset has a live buffered appender holding elements only its own flush \
-                 can write, and this edit would stop that flush\n\
-                 HINT: finish or discard the appender first"
-    );
-}
-
-fn assert_append_rejection(error: &Error, expected: &str) {
-    let Error::AppendInPlaceUnsupported(reason) = error else {
-        panic!("expected append rejection, got {error:?}");
-    };
-    assert_eq!(*reason, expected);
 }

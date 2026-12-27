@@ -2,7 +2,7 @@
 
 use std::fs;
 
-use hdf5_pure::{Error, File, FileBuilder};
+use hdf5_pure::{File, FileBuilder};
 use hdf5_pure_core::{MessageType, RelativeAddress};
 use hdf5_pure_format::__private::{
     AccessMode, DecodePrefix as _, FormatWidths, MessageFlags, ObjectHeader, SharedLocation,
@@ -612,14 +612,9 @@ fn cross_file_copy_rejects_shared_heap_dataset_without_modifying_destination(
     let src = File::open(&src_path).unwrap();
     let dst = session::open_rw(&dst_path).unwrap();
     let error = dst.copy_from(&src, "b", "c").unwrap_err();
-    assert!(
-        matches!(
-            error,
-            Error::EditUnsupported(
-                "a shared (committed/SOHM) object-header message cannot be copied to another file yet"
-            )
-        ),
-        "{error:?}"
+    test_util_hdf5::assertion::edit_unsupported(
+        &error,
+        "a shared (committed/SOHM) object-header message cannot be copied to another file yet",
     );
     assert!(!dst.has_staged_edits());
     src.close().unwrap();

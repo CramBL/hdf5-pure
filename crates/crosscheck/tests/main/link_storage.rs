@@ -3,7 +3,7 @@
 use alloc::collections::BTreeMap;
 use std::path::Path;
 
-use hdf5_pure::{AttrValue, CharacterSet, Error, File, MessageType};
+use hdf5_pure::{AttrValue, CharacterSet, File, MessageType};
 use hdf5_pure_format::__private::{
     AccessMode, FormatWidths, GroupLinkStorage, LinkCreationCounter, LinkCreationPolicy,
     LinkInfoMessage, LinkMessageV1, OffsetWidth, OwnedLink, OwnedLinkTarget,
@@ -203,12 +203,9 @@ fn libhdf5_counter_boundaries_are_rejected_during_edit_preflight(
         }
         file.commit().unwrap_err()
     };
-    let Error::EditUnsupported(reason) = error else {
-        panic!("expected exhausted link creation order, got {error:?}");
-    };
-    assert_eq!(
-        reason,
-        "a group has assigned every link creation index its link-info message can record"
+    test_util_hdf5::assertion::edit_unsupported(
+        &error,
+        "a group has assigned every link creation index its link-info message can record",
     );
     assert_eq!(std::fs::read(&path).unwrap(), before);
     let reference = libhdf5::File::open(&path).unwrap();
@@ -255,12 +252,9 @@ fn attribute_edits_preserve_link_counters_and_link_edits_reject_unreproducible_c
             file.root().create_group("extra").unwrap();
             file.commit().unwrap_err()
         };
-        let Error::EditUnsupported(reason) = error else {
-            panic!("expected unsupported link creation policy, got {error:?}");
-        };
-        assert_eq!(
-            reason,
-            "a group's link creation-order policy cannot be reproduced"
+        test_util_hdf5::assertion::edit_unsupported(
+            &error,
+            "a group's link creation-order policy cannot be reproduced",
         );
         assert_eq!(std::fs::read(&path).unwrap(), after_attr);
     }

@@ -297,12 +297,9 @@ fn write_dataset_refuses_a_fill_value() {
             b.with_data::<i32>(&[4, 5, 6]).with_fill_value(-1_i32);
         })
         .unwrap_err();
-    let Error::EditUnsupported(actual) = err else {
-        panic!("unexpected error: {err:?}");
-    };
-    assert_eq!(
-        actual,
-        "an overwrite changes values only; it cannot change the fill value\nHINT: set it when the dataset is created"
+    test_util_hdf5::assertion::edit_unsupported(
+        &err,
+        "an overwrite changes values only; it cannot change the fill value\nHINT: set it when the dataset is created",
     );
     assert!(
         !s.has_staged_edits(),
@@ -644,12 +641,9 @@ fn write_dataset_rejects_an_explicit_fill_time(#[case] fill_time: FillTime) {
             b.with_data::<i32>(&[4, 5, 6]).with_fill_time(fill_time);
         })
         .unwrap_err();
-    let Error::EditUnsupported(reason) = err else {
-        panic!("expected EditUnsupported, got {err:?}");
-    };
-    assert_eq!(
-        reason,
-        "an overwrite changes values only; it cannot change the fill time\nHINT: set it when the dataset is created"
+    test_util_hdf5::assertion::edit_unsupported(
+        &err,
+        "an overwrite changes values only; it cannot change the fill time\nHINT: set it when the dataset is created",
     );
     assert!(
         !s.has_staged_edits(),

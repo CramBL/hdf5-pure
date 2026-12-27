@@ -189,12 +189,9 @@ fn in_place_creation_rejects_committed_datatypes_without_changing_the_file(
                 configure(builder);
             })
             .unwrap_err();
-        let Error::EditUnsupported(reason) = error else {
-            panic!("expected an unsupported committed datatype, got {error:?}");
-        };
-        assert_eq!(
-            reason,
-            "a dataset or attribute naming a committed (shared) datatype cannot be added in place\nHINT: write a new file instead"
+        assertion::edit_unsupported(
+            &error,
+            "a dataset or attribute naming a committed (shared) datatype cannot be added in place\nHINT: write a new file instead",
         );
         assert!(!file.has_staged_edits());
         file.commit().unwrap();

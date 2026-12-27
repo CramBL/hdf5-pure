@@ -1777,10 +1777,7 @@ fn a_reused_flat_manager_tail_preserves_its_spare_allocation_across_reopen() {
         );
         let path = format!("scratch{index}");
         let err = final_reader.dataset(&path).unwrap_err();
-        let Error::Format(FormatError::PathNotFound(missing)) = &err else {
-            panic!("expected PathNotFound, got {err:?}");
-        };
-        assert_eq!(missing, &path);
+        test_util_hdf5::assertion::path_not_found(err, &path);
     }
 }
 

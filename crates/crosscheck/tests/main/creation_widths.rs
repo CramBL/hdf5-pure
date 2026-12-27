@@ -693,12 +693,9 @@ fn legacy_reference_creation_and_repack_check_the_offset_width(
     let result = hdf5_pure::repack(&source, &output, &RepackOptions::new());
     if stored_reference_size != 8 {
         let error = result.unwrap_err();
-        let Error::RepackUnsupported(reason) = error else {
-            panic!("expected RepackUnsupported, got {error:?}");
-        };
-        assert_eq!(
-            reason,
-            "dataset \"references\": non-8-byte object reference datatype cannot be repacked faithfully yet"
+        test_util_hdf5::assertion::repack_unsupported(
+            error,
+            "dataset \"references\": non-8-byte object reference datatype cannot be repacked faithfully yet",
         );
         assert!(!output.exists());
         return;

@@ -1,6 +1,5 @@
 use std::fs;
 
-use hdf5_pure::Error;
 use hdf5_pure::File;
 use hdf5_pure::FileAccessProperties;
 use hdf5_pure::FileLocking;
@@ -76,9 +75,9 @@ fn finite_chunk_appends_preserve_extents_after_reopening(
     assert!(matches!(target.layout().unwrap(), Layout::Chunked { .. }));
     let before = fs::read(&path).unwrap();
     let error = target.append(&[maximum]).unwrap_err();
-    assert!(
-        matches!(&error,Error::AppendInPlaceUnsupported(reason) if *reason=="append exceeds the dataset's maximum first dimension"),
-        "{error:?}"
+    test_util_hdf5::assertion::append_in_place_unsupported(
+        &error,
+        "append exceeds the dataset's maximum first dimension",
     );
     assert_eq!(fs::read(&path).unwrap(), before);
     drop(target);
@@ -120,9 +119,9 @@ fn finite_maximum_rejection_preserves_pending_input_and_published_values(
             } else {
                 target.append(&[1_i32, 2, 3, 4]).unwrap_err()
             };
-            assert!(
-                matches!(&error,Error::AppendInPlaceUnsupported(reason) if *reason=="append exceeds the dataset's maximum first dimension"),
-                "{error:?}"
+            test_util_hdf5::assertion::append_in_place_unsupported(
+                &error,
+                "append exceeds the dataset's maximum first dimension",
             );
             assert_eq!(fs::read(&path).unwrap(), before);
             target.append(&[1_i32, 2, 3]).unwrap();
@@ -131,9 +130,9 @@ fn finite_maximum_rejection_preserves_pending_input_and_published_values(
             let mut appender = target.buffered_appender().unwrap();
             appender.append(&[1_i32]).unwrap();
             let error = appender.append(&[2_i32, 3, 4]).unwrap_err();
-            assert!(
-                matches!(&error,Error::AppendInPlaceUnsupported(reason) if *reason=="append exceeds the dataset's maximum first dimension"),
-                "{error:?}"
+            test_util_hdf5::assertion::append_in_place_unsupported(
+                &error,
+                "append exceeds the dataset's maximum first dimension",
             );
             assert_eq!(appender.unwritten(), expected_pending);
             assert_eq!(fs::read(&path).unwrap(), before);
@@ -144,9 +143,9 @@ fn finite_maximum_rejection_preserves_pending_input_and_published_values(
             let mut appender = target.into_buffered_appender().unwrap();
             appender.append(&[1_i32]).unwrap();
             let error = appender.append(&[2_i32, 3, 4]).unwrap_err();
-            assert!(
-                matches!(&error,Error::AppendInPlaceUnsupported(reason) if *reason=="append exceeds the dataset's maximum first dimension"),
-                "{error:?}"
+            test_util_hdf5::assertion::append_in_place_unsupported(
+                &error,
+                "append exceeds the dataset's maximum first dimension",
             );
             assert_eq!(appender.unwritten(), expected_pending);
             assert_eq!(fs::read(&path).unwrap(), before);
@@ -174,9 +173,9 @@ fn buffered_finite_capacity_accounts_for_other_handle_appends() {
     appender.append(&[2_i32]).unwrap();
     let before = fs::read(&path).unwrap();
     let error = appender.append(&[3_i32, 4]).unwrap_err();
-    assert!(
-        matches!(&error,Error::AppendInPlaceUnsupported(reason) if *reason=="append exceeds the dataset's maximum first dimension"),
-        "{error:?}"
+    test_util_hdf5::assertion::append_in_place_unsupported(
+        &error,
+        "append exceeds the dataset's maximum first dimension",
     );
     assert_eq!(fs::read(&path).unwrap(), before);
     assert_eq!(appender.unwritten(), 2_i32.to_le_bytes());
