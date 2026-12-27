@@ -60,6 +60,7 @@ jobs:
               - scripts/python/src/hdf5_pure_scripts/__init__.py
               - scripts/python/src/hdf5_pure_scripts/build_hdf5.py
               - crates/**
+              - testing/**
               - tests/data/**
               - justfile
               - scripts/interop.just

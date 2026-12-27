@@ -1,5 +1,5 @@
 ---
-source: crates/no-std-test/tests/no_std_allocation_bounds.rs
+source: testing/no-std-test/tests/no_std_allocation_bounds.rs
 expression: read_report
 ---
 Open a file in memory and read its shuffled and deflated f64 dataset

@@ -11,7 +11,7 @@
 //! dataset whose rows, chunk bands, and window all lined up would exercise the
 //! sweep without exercising its edges.
 //!
-//! One case is missing from here and lives in `crates/crosscheck/tests/main/empty_chunked.rs`
+//! One case is missing from here and lives in `testing/crosscheck/tests/main/empty_chunked.rs`
 //! instead: a chunk grid with holes in it, where a window is answered partly from
 //! storage and partly from the fill value. This crate's writer allocates every
 //! chunk it declares, so only libhdf5 can produce that file

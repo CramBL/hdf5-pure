@@ -4,7 +4,7 @@
 //! with those staged edits, without reopening the file. Crash-consistency phasing
 //! lives in the in-crate `edit::tests` module; C-library interop (including
 //! hard-link aliasing and a combined mixed-edit file) lives in
-//! `crates/crosscheck/tests/main/edit.rs`.
+//! `testing/crosscheck/tests/main/edit.rs`.
 
 use core::error::Error as StdError;
 use core::panic::AssertUnwindSafe;

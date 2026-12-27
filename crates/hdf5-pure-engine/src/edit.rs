@@ -2208,7 +2208,7 @@ impl WriteEngine {
     /// the file to stay loadable by an old reader sets an upper bound below 1.10 through
     /// [`FileAccessProperties::with_libver_bounds`]. That sets
     /// [`libver_target`](Self::libver_target) and turns the addition into a rejection at commit.
-    /// `crates/crosscheck/tests/main/edit.rs` covers the case of the unbounded session.
+    /// `testing/crosscheck/tests/main/edit.rs` covers the case of the unbounded session.
     ///
     /// [`FileAccessProperties::with_libver_bounds`]: crate::FileAccessProperties::with_libver_bounds
     pub(crate) fn libver(&self) -> LibVer {

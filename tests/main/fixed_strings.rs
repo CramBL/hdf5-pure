@@ -8,8 +8,8 @@
 //! a datatype message and a run of element bytes that agree on a width are only
 //! correct if `read_string` recovers the values from them.
 //!
-//! C-library interop lives in `crates/crosscheck/tests/main/fixed_string.rs` for the datasets and
-//! in `crates/crosscheck/tests/main/attr_width.rs` for the attributes.
+//! C-library interop lives in `testing/crosscheck/tests/main/fixed_string.rs` for the datasets and
+//! in `testing/crosscheck/tests/main/attr_width.rs` for the attributes.
 
 use core::num::NonZeroU32;
 

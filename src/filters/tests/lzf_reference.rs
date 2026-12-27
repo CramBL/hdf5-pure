@@ -4,7 +4,7 @@
 //! to the expected raw bytes. Masked chunks are compared directly with those bytes. Tests
 //! compare writer pipeline parameters with the manifest and check encoded streams by round trips.
 //!
-//! Native tests in `crates/crosscheck/tests/main/lzf.rs` check fresh writer output through
+//! Native tests in `testing/crosscheck/tests/main/lzf.rs` check fresh writer output through
 //! liblzf. Tests in `tests/main/lzf_roundtrip.rs` read chained pipelines and files with multiple
 //! chunks. LZF permits different compressed representations of the same
 //! values, so native write conformance checks decoded values and pipeline metadata.

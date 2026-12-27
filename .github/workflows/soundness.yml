@@ -43,6 +43,7 @@ jobs:
             run:
               - src/**
               - crates/**
+              - testing/**
               - build.rs
               - Cargo.toml
               - Cargo.lock

@@ -19,7 +19,7 @@ failure-output = "immediate-final"
 # suite ran under `cargo test`, which reports no per-test timings at all.
 #
 # The bound has room. The slowest legitimate test in the suite is ~13s here
-# (`crates/crosscheck/tests/main/dense_attr_limits.rs`, `c_absence_predicate`), and CI runners are
+# (`testing/crosscheck/tests/main/dense_attr_limits.rs`, `c_absence_predicate`), and CI runners are
 # slower than a dev machine but not seven times slower. A test that genuinely
 # needs longer should say so with an override below rather than by raising this
 # ceiling for everything.

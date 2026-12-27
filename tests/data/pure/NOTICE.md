@@ -4,7 +4,7 @@
 before the fix for colliding attribute names in a multi-level dense index (#225).
 
 `c_repairs_a_file_written_before_the_fix` in
-`crates/crosscheck/tests/main/dense_attr_limits.rs` checks that native lookups miss
+`testing/crosscheck/tests/main/dense_attr_limits.rs` checks that native lookups miss
 half of the colliding names, the pure reader reads every value, and repacking
 produces a file the native reader can search completely.
 

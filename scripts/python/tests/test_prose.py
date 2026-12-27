@@ -281,7 +281,7 @@ def test_script_files_reads_every_toml_file_and_only_the_workflow_yaml(tmp_path:
     for rel in (
         "justfile",
         "Cargo.toml",
-        "crates/test-util/Cargo.toml",
+        "testing/test-util/Cargo.toml",
         "lychee.toml",
         "scripts/api.just",
         ".github/workflows/ci.yml",
@@ -296,10 +296,10 @@ def test_script_files_reads_every_toml_file_and_only_the_workflow_yaml(tmp_path:
     assert prose.script_files(tmp_path) == [
         ".github/workflows/ci.yml",
         "Cargo.toml",
-        "crates/test-util/Cargo.toml",
         "justfile",
         "lychee.toml",
         "scripts/api.just",
+        "testing/test-util/Cargo.toml",
     ]
 
 

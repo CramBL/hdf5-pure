@@ -60,6 +60,7 @@ jobs:
               - examples/**
               - benches/**
               - crates/**
+              - testing/**
               - justfile
               - scripts/nightly.txt
               - scripts/constants.just

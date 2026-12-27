@@ -50,7 +50,7 @@ jobs:
               - .cargo/**
               - tests/**
               - crates/**
-              - '!crates/benchmark-util/**'
+              - testing/**
               - Cross.toml
               - justfile
               - scripts/constants.just

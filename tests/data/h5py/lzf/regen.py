@@ -29,7 +29,7 @@ LZF filter, the extracted chunk contains raw bytes and the manifest records
 its filter mask. Chained and multi-chunk reference files are read through the
 complete HDF5 reader in `tests/main/lzf_roundtrip.rs`.
 
-The native tests in `crates/crosscheck/tests/main/lzf.rs` read fresh pure writer
+The native tests in `testing/crosscheck/tests/main/lzf.rs` read fresh pure writer
 output and exercise native rewrites with optional-filter fallback. This
 generator produces independent decoder evidence without a pure writer file.
 

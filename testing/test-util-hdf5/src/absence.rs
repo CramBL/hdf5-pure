@@ -24,7 +24,7 @@ use libhdf5::MinorErrorCode;
 /// accepts to zero, while still accepting a genuine absence in a compact group,
 /// a dense group, a subgroup, a missing group, and a missing attribute.
 ///
-/// `crates/crosscheck/tests/main/c_absence_predicate.rs` guards that this stays able to tell the
+/// `testing/crosscheck/tests/main/c_absence_predicate.rs` guards that this stays able to tell the
 /// two apart; read it before changing either condition.
 ///
 /// # Panics
@@ -46,7 +46,7 @@ pub fn assert_libhdf5_absent(err: &libhdf5::Error, what: &str) {
 /// Whether the C library reports a genuine absence, as a `bool`.
 ///
 /// This and [`assert_libhdf5_absent`] must share one implementation, or the guard test in
-/// `crates/crosscheck/tests/main/c_absence_predicate.rs` would be measuring a copy of the
+/// `testing/crosscheck/tests/main/c_absence_predicate.rs` would be measuring a copy of the
 /// predicate rather than the one the delete crosschecks actually rely on.
 pub fn libhdf5_reports_absent(err: &libhdf5::Error) -> bool {
     not_absent_because(err).is_none()
