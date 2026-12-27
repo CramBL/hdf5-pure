@@ -36,3 +36,7 @@ tooling = [
   "lychee.toml",
   "rust-toolchain.toml",
 ]
+
+[rules.size]
+# Weight test lines at 0.5 because test code is roughly twice production code.
+multipliers = { tests = 0.5 }
