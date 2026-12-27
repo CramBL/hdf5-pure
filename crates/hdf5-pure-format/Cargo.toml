@@ -21,6 +21,7 @@ byteorder.workspace = true
 proptest.workspace = true
 rstest.workspace = true
 test-util.workspace = true
+test-util-io.workspace = true
 
 [lints]
 workspace = true

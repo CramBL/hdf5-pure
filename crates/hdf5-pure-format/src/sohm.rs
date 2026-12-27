@@ -659,6 +659,7 @@ mod tests {
     use test_util::image::Image;
     use test_util::sohm;
     use test_util::widths::Widths;
+    use test_util_io::NonResidentBytes;
 
     use super::*;
 
@@ -1042,23 +1043,6 @@ mod tests {
 
     #[test]
     fn a_table_is_read_from_the_address_its_message_stores() {
-        struct StoredSlice<'a>(&'a [u8]);
-
-        impl ReadAt<RelativeAddress> for StoredSlice<'_> {
-            fn len(&self) -> u64 {
-                ReadAt::len(self.0)
-            }
-
-            fn read_into(
-                &self,
-                address: RelativeAddress,
-                buf: &mut [u8],
-            ) -> Result<(), FormatError> {
-                self.0
-                    .read_into(hdf5_pure_core::PhysicalAddress::new(address.get()), buf)
-            }
-        }
-
         let table = sohm::table(
             &[sohm::Index {
                 kind: sohm::Kind::LIST,
@@ -1097,7 +1081,11 @@ mod tests {
             Ok(expected_table.clone())
         );
         assert_eq!(
-            SohmTable::read_from_source(&StoredSlice(&file), &table_message, OffsetWidth::Eight),
+            SohmTable::read_from_source(
+                &NonResidentBytes::new(&file),
+                &table_message,
+                OffsetWidth::Eight,
+            ),
             Ok(expected_table)
         );
     }

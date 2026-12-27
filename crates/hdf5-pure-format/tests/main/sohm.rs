@@ -1,5 +1,3 @@
-use hdf5_pure_core::__private::ReadAt;
-use hdf5_pure_core::MetadataBytes;
 use hdf5_pure_core::{FormatError, OffsetWidth, RelativeAddress};
 use hdf5_pure_format::__private::{
     self, DecodeFrame as _, DecodePrefix as _, FHEAP_ID_LEN, SharedMessageTableMessage,
@@ -10,6 +8,7 @@ use rstest::rstest;
 use test_util::checksum::CHECKSUM;
 use test_util::sohm;
 use test_util::widths::Widths;
+use test_util_io::UnreachableReadAt;
 
 fn widths_for(offset_width: OffsetWidth) -> Widths {
     Widths::new(usize::from(offset_width.get()), 8)
@@ -268,39 +267,8 @@ fn table_codec_rejects_checksum_mismatch() {
 
 #[test]
 fn table_read_from_source_validates_index_count_before_reading() {
-    struct UnreachableSource;
-
-    impl ReadAt<RelativeAddress> for UnreachableSource {
-        fn len(&self) -> u64 {
-            0
-        }
-
-        fn read_into(&self, _address: RelativeAddress, _buf: &mut [u8]) -> Result<(), FormatError> {
-            Err(FormatError::Internal(
-                "source read ran for an invalid index count".into(),
-            ))
-        }
-
-        fn read_metadata_bytes(
-            &self,
-            _address: RelativeAddress,
-            _len: usize,
-        ) -> Result<Vec<u8>, FormatError> {
-            Err(FormatError::Internal(
-                "source read ran for an invalid index count".into(),
-            ))
-        }
-
-        fn read_metadata(
-            &self,
-            _address: RelativeAddress,
-            _len: usize,
-        ) -> Result<MetadataBytes<'_>, FormatError> {
-            Err(FormatError::Internal(
-                "source read ran for an invalid index count".into(),
-            ))
-        }
-    }
+    let source =
+        UnreachableReadAt::with_internal_error(0, "source read ran for an invalid index count");
 
     for invalid_count in [0u8, 9u8] {
         let message = SharedMessageTableMessage {
@@ -308,8 +276,7 @@ fn table_read_from_source_validates_index_count_before_reading() {
             index_count: invalid_count,
         };
         assert_eq!(
-            SohmTable::read_from_source(&UnreachableSource, &message, OffsetWidth::Eight)
-                .unwrap_err(),
+            SohmTable::read_from_source(&source, &message, OffsetWidth::Eight).unwrap_err(),
             FormatError::InvalidSohmIndexCount(invalid_count),
         );
         assert_eq!(

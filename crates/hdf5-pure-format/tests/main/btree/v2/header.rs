@@ -1,8 +1,5 @@
-use core::cell::RefCell;
-
-use hdf5_pure_core::__private::ReadAt;
+use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, RelativeAddress};
-use hdf5_pure_core::{MetadataBytes, PhysicalAddress};
 use hdf5_pure_format::__private::{
     self as format, BTreeV2Header, DecodeFrame as _, DecodePrefix as _, FormatWidths,
 };
@@ -10,6 +7,7 @@ use rstest::rstest;
 use test_util::btree::v2 as btree_v2;
 use test_util::checksum;
 use test_util::widths::Widths;
+use test_util_io::ObservedReadAt;
 
 #[rstest]
 #[case::valid(None)]
@@ -88,17 +86,21 @@ fn rejects_a_mismatched_header_checksum(
 fn reads_only_the_header_from_the_source() {
     let mut file = file_with_header();
     file.extend_from_slice(&[0xA5; 64]);
-    let source = RecordingSource::new(&file);
+    let source = ObservedReadAt::new(file.as_slice())
+        .reject_read_into("unexpected read into a caller buffer")
+        .reject_metadata_bytes("unexpected vector read");
     let address = u64::try_from(PREFIX_LEN).unwrap();
     let header =
         BTreeV2Header::parse_from_source(&source, PhysicalAddress::new(address), widths()).unwrap();
     assert_eq!(header, expected_header());
-    assert_eq!(*source.requests.borrow(), [(address, HEADER_LEN)]);
+    assert_eq!(source.into_reads(), [(address, HEADER_LEN)]);
 }
 
 #[test]
 fn rejects_an_overflowing_source_extent_before_reading() {
-    let source = RecordingSource::new(&[]);
+    let source = ObservedReadAt::new([].as_slice())
+        .reject_read_into("unexpected read into a caller buffer")
+        .reject_metadata_bytes("unexpected vector read");
     let length = u64::try_from(HEADER_LEN).unwrap();
     let address = u64::MAX - length + 1;
     assert_eq!(
@@ -109,7 +111,7 @@ fn rejects_an_overflowing_source_extent_before_reading() {
             length,
         }
     );
-    assert!(source.requests.borrow().is_empty());
+    assert_eq!(source.into_reads(), []);
 }
 
 #[rstest]
@@ -260,49 +262,6 @@ impl Parser {
                 widths(),
             ),
         }
-    }
-}
-
-struct RecordingSource<'a> {
-    bytes: &'a [u8],
-    requests: RefCell<Vec<(u64, usize)>>,
-}
-
-impl<'a> RecordingSource<'a> {
-    fn new(bytes: &'a [u8]) -> Self {
-        Self {
-            bytes,
-            requests: RefCell::new(Vec::new()),
-        }
-    }
-}
-
-impl ReadAt<PhysicalAddress> for RecordingSource<'_> {
-    fn len(&self) -> u64 {
-        ReadAt::len(self.bytes)
-    }
-
-    fn read_into(&self, _address: PhysicalAddress, _buf: &mut [u8]) -> Result<(), FormatError> {
-        Err(FormatError::Source(
-            "unexpected read into a caller buffer".into(),
-        ))
-    }
-
-    fn read_metadata_bytes(
-        &self,
-        _address: PhysicalAddress,
-        _len: usize,
-    ) -> Result<Vec<u8>, FormatError> {
-        Err(FormatError::Source("unexpected vector read".into()))
-    }
-
-    fn read_metadata(
-        &self,
-        address: PhysicalAddress,
-        len: usize,
-    ) -> Result<MetadataBytes<'_>, FormatError> {
-        self.requests.borrow_mut().push((address.get(), len));
-        self.bytes.read_metadata(address, len)
     }
 }
 
