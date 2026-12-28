@@ -11,6 +11,7 @@ use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::FormatWidths;
+use hdf5_pure_format::__private::HeaderTailSectorPlan;
 use hdf5_pure_format::__private::MessageFlags;
 use hdf5_pure_format::__private::MessageRecordLayout;
 use hdf5_pure_format::__private::ObjectHeaderContinuedChunkZero;
@@ -1245,6 +1246,312 @@ fn length_width_two_split_preserves_trailing_layout_and_dataspace_with_headroom(
         terminal_types,
         vec![MessageType::DATA_LAYOUT, MessageType::DATASPACE]
     );
+}
+
+#[rstest]
+#[case::untracked(HeaderFlags::default(), MessageRecordLayout::CREATION_ORDER_UNTRACKED)]
+#[case::tracked(HeaderFlags::TRACKS_CREATION_ORDER, TRACKED)]
+fn length_width_two_split_reserves_exact_reuse_probe_headroom_at_boundary(
+    #[case] flags: HeaderFlags,
+    #[case] layout: MessageRecordLayout,
+) {
+    let widths = FormatWidths::from_sizes(4, 2).unwrap();
+    let ds_body = [2, 1, 1, 1, 4, 0, 0xff, 0xff];
+    let layout_body = [4, 2, 0, 2, 1, 4, 4, 1, 0, 0, 0, 0];
+    let root_bytes = independent::Header::new()
+        .flags(flags)
+        .message(Message::new(RecordType::DATATYPE, &[0x11; 24]))
+        .message(Message::new(RecordType::DATASPACE, &ds_body))
+        .message(Message::new(RecordType::DATA_LAYOUT, &layout_body))
+        .build();
+    let chunks = build_chunks(0, 500, widths, &root_bytes, &[]);
+    assert!(!chunks[0].span.within_single_physical_sector());
+
+    let prefix_len = layout.prefix_len();
+    let non_attr_len =
+        (prefix_len + 24) + (prefix_len + ds_body.len()) + (prefix_len + layout_body.len());
+    let expected_headroom = HeaderTailSectorPlan::max_continuation_nil_padding(layout, 4);
+    let max_single_payload = usize::from(u16::MAX) - 8 - expected_headroom;
+    let exact_attr_body_len = max_single_payload - non_attr_len - prefix_len;
+
+    let fits_one_chunk = region_with_records(
+        widths,
+        chunks[0].props(),
+        &[
+            (MessageType::DATATYPE, &[0x11; 24]),
+            (MessageType::DATASPACE, &ds_body),
+            (MessageType::DATA_LAYOUT, &layout_body),
+            (MessageType::ATTRIBUTE, &vec![0x33; exact_attr_body_len]),
+        ],
+    );
+    let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::ContinuationSwitch(single_plan)) =
+        V2HeaderUpdatePlan::plan(
+            &chunks,
+            &fits_one_chunk,
+            ChunkZeroRetention::FirstMessage(MessageType::DATASPACE),
+            TimestampUpdate::Preserve,
+        )
+        .unwrap()
+    else {
+        panic!("expected continuation switch for single-chunk boundary");
+    };
+    assert_eq!(single_plan.continuation_chunk_count(), 1);
+    assert_eq!(
+        8 + single_plan.continuation_bytes.len() + expected_headroom,
+        usize::from(u16::MAX)
+    );
+
+    let exceeds_by_one = region_with_records(
+        widths,
+        chunks[0].props(),
+        &[
+            (MessageType::DATATYPE, &[0x11; 24]),
+            (MessageType::DATASPACE, &ds_body),
+            (MessageType::DATA_LAYOUT, &layout_body),
+            (MessageType::ATTRIBUTE, &vec![0x33; exact_attr_body_len + 1]),
+        ],
+    );
+    let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::ContinuationSwitch(split_plan)) =
+        V2HeaderUpdatePlan::plan(
+            &chunks,
+            &exceeds_by_one,
+            ChunkZeroRetention::FirstMessage(MessageType::DATASPACE),
+            TimestampUpdate::Preserve,
+        )
+        .unwrap()
+    else {
+        panic!("expected continuation switch for split boundary");
+    };
+    assert_eq!(split_plan.continuation_chunk_count(), 2);
+    let terminal_range = split_plan.continuation_chunk_ranges.last().unwrap().clone();
+    let terminal_len = split_plan.continuation_bytes[terminal_range].len();
+    let terminal_with_headroom = 8 + terminal_len + expected_headroom;
+    assert_eq!(
+        usize::from(u16::try_from(terminal_with_headroom).unwrap()),
+        terminal_with_headroom
+    );
+}
+
+#[cfg(feature = "std")]
+#[test]
+fn length_width_two_continuation_split_near_u16_max_commits_and_reopens_under_reuse_probes() {
+    use core::num::NonZeroUsize;
+
+    use hdf5_pure_core::AttrValue;
+    use hdf5_pure_core::LengthWidth;
+    use hdf5_pure_core::MaxExtent;
+    use hdf5_pure_core::OffsetWidth;
+    use hdf5_pure_core::PhysicalAddress;
+    use hdf5_pure_format::__private::DataspaceRecord;
+    use hdf5_pure_space::__private::{AllocationClass, Extent};
+    use test_util::attribute::Attribute;
+
+    use crate::edit::WriteEngine;
+    use crate::edit::commit::fixed_header::SwitchStage;
+    use crate::source::MetadataCacheConfig;
+    use crate::{File, FileBuilder, FileLocking, LibVer, PersistedFreeSpacePolicy};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("length_width_two_reuse_probe.h5");
+    let pad_value = "a".repeat(600);
+    let mut builder = FileBuilder::new();
+    builder
+        .with_offset_width(OffsetWidth::Four)
+        .with_length_width(LengthWidth::Two)
+        .with_file_space_settings(
+            FileSpaceSettings::fsm_aggr()
+                .with_persistence(false)
+                .with_threshold(1)
+                .build(),
+        )
+        .with_libver_bounds(LibVer::V110, LibVer::V114);
+    let ds = builder.create_dataset("d");
+    ds.with_data::<i32>(&[10, 20, 30, 40])
+        .with_chunks(&[4])
+        .with_maxshape(&[MaxExtent::unlimited()])
+        .set_attr("pad", AttrValue::String(pad_value.clone()));
+    builder.write(&path).unwrap();
+
+    let source_addr = {
+        let file = File::open(&path).unwrap();
+        let addr = PhysicalAddress::new(file.dataset("d").unwrap().header_address().unwrap());
+        file.close().unwrap();
+        addr
+    };
+
+    let mut engine = WriteEngine::open_rw(
+        &path,
+        MetadataCacheConfig::disabled(),
+        FileLocking::Enabled,
+        PersistedFreeSpacePolicy::Strict,
+    )
+    .unwrap();
+    engine.aggregation = None;
+    let widths = engine.context.widths();
+    let addresses = engine.context.address_map();
+    let chunks =
+        object_header::read_oh_chunks(&engine.image(), source_addr, addresses, widths).unwrap();
+    assert!(!chunks[0].span.within_single_physical_sector());
+
+    let layout = chunks[0].layout();
+    let headroom = HeaderTailSectorPlan::max_continuation_nil_padding(layout, 4);
+    let base_region =
+        WriteEngine::gather_oh_messages(&engine.image(), source_addr, addresses, widths).unwrap();
+    let base_plan = V2HeaderUpdatePlan::plan(
+        &chunks,
+        &base_region,
+        ChunkZeroRetention::FirstMessage(MessageType::DATASPACE),
+        TimestampUpdate::Preserve,
+    )
+    .unwrap();
+    let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::ContinuationSwitch(base_switch)) =
+        base_plan
+    else {
+        panic!("expected continuation switch on straddling chunk 0");
+    };
+    let base_cont_len = base_switch.continuation_bytes.len();
+    let sample_attr = Attribute::new(
+        "big",
+        &test_util::datatype::fixed_string(1),
+        &test_util::dataspace::scalar(),
+        b"x",
+    )
+    .build();
+    let attr_overhead = layout.prefix_len() + sample_attr.len() - 1;
+    let max_single_payload = usize::from(u16::MAX) - 8 - headroom;
+    let big_value_len = max_single_payload - base_cont_len - attr_overhead;
+    let big_value = "b".repeat(big_value_len);
+    let big_attr = Attribute::new(
+        "big",
+        &test_util::datatype::fixed_string(u32::try_from(big_value_len).unwrap()),
+        &test_util::dataspace::scalar(),
+        big_value.as_bytes(),
+    )
+    .build();
+
+    let mut updated = base_region;
+    updated
+        .push_raw_record(MessageType::ATTRIBUTE, MessageFlags::NONE, 0, &big_attr)
+        .unwrap();
+
+    let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::ContinuationSwitch(switch_plan)) =
+        V2HeaderUpdatePlan::plan(
+            &chunks,
+            &updated,
+            ChunkZeroRetention::FirstMessage(MessageType::DATASPACE),
+            TimestampUpdate::Preserve,
+        )
+        .unwrap()
+    else {
+        panic!("expected continuation switch for near-u16::MAX payload");
+    };
+    assert_eq!(switch_plan.continuation_chunk_count(), 1);
+    let trailing = switch_plan.trailing_tail.unwrap();
+    let tail_len = NonZeroUsize::from(trailing.tail_len).get();
+    let tail_plan =
+        HeaderTailSectorPlan::continuation(layout, switch_plan.continuation_bytes.len(), tail_len)
+            .unwrap();
+    assert_eq!(
+        tail_plan.total_len(0).unwrap(),
+        usize::from(u16::MAX) - headroom
+    );
+
+    let mut probe_nil = 0usize;
+    let mut slot_starts_and_lens = Vec::new();
+    let mut cursor = engine.image.len().next_multiple_of(512) + 512;
+    for _ in 0..4 {
+        let len_for_probe = tail_plan.total_len(probe_nil).unwrap();
+        let wanted_offset = 512 - tail_len + 1;
+        let phase = (wanted_offset + 512 - ((len_for_probe - tail_len) % 512)) % 512;
+        let slot_start = cursor + phase as u64;
+        let next_nil = tail_plan
+            .required_nil_padding_at_least(PhysicalAddress::new(slot_start), probe_nil)
+            .unwrap();
+        assert!(next_nil > probe_nil);
+        let slot_len =
+            u64::from(u16::try_from(tail_plan.total_len(next_nil).unwrap() - 1).unwrap());
+        slot_starts_and_lens.push((slot_start, slot_len));
+        cursor = (slot_start + slot_len).next_multiple_of(512) + 512;
+        probe_nil = next_nil;
+    }
+    let extend_by = usize::try_from(cursor - engine.image.len()).unwrap();
+    engine.append(&vec![0u8; extend_by]).unwrap();
+    let eof_before = engine.image.len();
+    for &(slot_start, slot_len) in &slot_starts_and_lens {
+        let stored = addresses
+            .to_stored(PhysicalAddress::new(slot_start))
+            .unwrap();
+        engine.space.return_allocation(
+            Extent::new(stored, ByteLength::new(slot_len)).unwrap(),
+            AllocationClass::Metadata,
+        );
+    }
+
+    engine
+        .execute_fixed_header_commit(|phase_one| {
+            Ok(PreparedV2HeaderUpdate::ContinuationSwitch(switch_plan)
+                .write_phase_one(phase_one)?
+                .into_switches(SwitchStage::ObjectAndLink))
+        })
+        .unwrap();
+
+    let after =
+        object_header::read_oh_chunks(&engine.image(), source_addr, addresses, widths).unwrap();
+    assert_eq!(after.len(), 2);
+    let cont = &after[1];
+    assert_eq!(cont.span.start().get(), eof_before);
+    assert_eq!(
+        u64::from(u16::try_from(cont.span.length()).unwrap()),
+        cont.span.length()
+    );
+    let (msg_region, mut pos) = cont.message_region();
+    let mut layout_phys = None;
+    let mut dim_phys = None;
+    while let Some(record) = cont.next_record(pos).unwrap() {
+        pos = record.range().end;
+        let record_start_in_chunk =
+            cont.span.length() - 4 - msg_region.len() as u64 + record.range().start as u64;
+        match record.msg_type() {
+            MessageType::DATA_LAYOUT => {
+                layout_phys = Some(cont.span.start().get() + record_start_in_chunk);
+            }
+            MessageType::DATASPACE => {
+                let parsed =
+                    DataspaceRecord::decode(record.body_with_origin(), widths.lengths).unwrap();
+                let body_start_in_chunk = cont.span.length() - 4 - msg_region.len() as u64
+                    + record.body_range().start as u64;
+                dim_phys = Some(
+                    cont.span.start().get()
+                        + body_start_in_chunk
+                        + parsed.dimension_fields().start as u64,
+                );
+            }
+            _ => {}
+        }
+    }
+    let tail_start = layout_phys.unwrap_or_else(|| dim_phys.unwrap());
+    let chunk_end = cont.span.end().get();
+    assert_eq!(
+        tail_start / PHYSICAL_SECTOR_SIZE,
+        (chunk_end - 1) / PHYSICAL_SECTOR_SIZE,
+        "continuation tail [{tail_start}..{chunk_end}) straddles a 512-byte sector"
+    );
+
+    engine.close_session(true).unwrap();
+    drop(engine);
+
+    let reopened = File::open(&path).unwrap();
+    let reopened_ds = reopened.dataset("d").unwrap();
+    assert_eq!(reopened_ds.read::<i32>().unwrap(), vec![10, 20, 30, 40]);
+    assert_eq!(
+        reopened_ds.attr("pad").unwrap().unwrap().value().unwrap(),
+        AttrValue::String(pad_value)
+    );
+    assert_eq!(
+        reopened_ds.attr("big").unwrap().unwrap().value().unwrap(),
+        AttrValue::AsciiString(big_value)
+    );
+    reopened.close().unwrap();
 }
 
 #[cfg(feature = "std")]

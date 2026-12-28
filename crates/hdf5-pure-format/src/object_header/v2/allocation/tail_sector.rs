@@ -6,7 +6,7 @@ use crate::error::{FormatError, OBJECT_HEADER_MESSAGE_MAX};
 use crate::message_type::MessageType;
 use crate::object_header::v2::continuation::MIN_CONTINUATION_CHUNK_LEN;
 use crate::object_header::v2::{CHECKSUM_LEN, MessageRecordLayout, ObjectHeaderPrefix};
-use crate::width::UintWidth;
+use crate::width::{self, LengthWidth, UintWidth};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct HeaderTailSectorPlan {
@@ -36,6 +36,18 @@ impl HeaderTailSectorPlan {
         )
     }
 
+    pub const fn max_continuation_nil_padding(
+        layout: MessageRecordLayout,
+        max_probes: usize,
+    ) -> usize {
+        match max_probes.checked_sub(1) {
+            None | Some(0) => 0,
+            Some(increments) => increments
+                .saturating_mul(SECTOR_LEN - 1)
+                .saturating_add(layout.prefix_len()),
+        }
+    }
+
     fn new(kind: TailChunkKind, unpadded_messages_len: usize, tail_len: usize) -> Option<Self> {
         let max_tail = unpadded_messages_len.checked_add(CHECKSUM_LEN)?;
         if tail_len == 0 || tail_len > SECTOR_LEN || tail_len > max_tail {
@@ -56,6 +68,13 @@ impl HeaderTailSectorPlan {
         match self.kind {
             TailChunkKind::Root(prefix) => prefix.layout.prefix_len(),
             TailChunkKind::Continuation(layout) => layout.prefix_len(),
+        }
+    }
+
+    pub const fn max_total_len(&self, length_width: LengthWidth) -> Option<u64> {
+        match self.kind {
+            TailChunkKind::Root(_) => None,
+            TailChunkKind::Continuation(_) => Some(width::length_width_max(length_width)),
         }
     }
 
@@ -173,9 +192,11 @@ mod tests {
     use hdf5_pure_core::__private::PHYSICAL_SECTOR_SIZE;
     use hdf5_pure_core::PhysicalAddress;
     use rstest::rstest;
+    use test_util::object_header::v2::HeaderFlags;
 
     use super::HeaderTailSectorPlan;
     use crate::object_header::v2::{MessageRecordLayout, ObjectHeaderPrefix};
+    use crate::width::LengthWidth;
 
     const TRACKED_PREFIX: ObjectHeaderPrefix = ObjectHeaderPrefix {
         layout: MessageRecordLayout::from_header_flags(0x0c),
@@ -263,5 +284,65 @@ mod tests {
         let nil_len = plan.required_nil_padding_at_least(start, 12).unwrap();
         assert!(nil_len >= 12);
         assert!(plan.is_tail_within_single_sector(start, nil_len).unwrap());
+    }
+
+    #[test]
+    fn max_total_len_bounds_continuation_plans_by_length_width_and_leaves_root_unbounded() {
+        let root = HeaderTailSectorPlan::root(
+            ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
+            600,
+            20,
+        )
+        .unwrap();
+        let continuation = HeaderTailSectorPlan::continuation(
+            MessageRecordLayout::CREATION_ORDER_UNTRACKED,
+            600,
+            20,
+        )
+        .unwrap();
+        for (width, expected) in [
+            (LengthWidth::Two, u64::from(u16::MAX)),
+            (LengthWidth::Four, u64::from(u32::MAX)),
+            (LengthWidth::Eight, u64::MAX),
+        ] {
+            assert_eq!(root.max_total_len(width), None);
+            assert_eq!(continuation.max_total_len(width), Some(expected));
+        }
+    }
+
+    #[rstest]
+    #[case::untracked(MessageRecordLayout::CREATION_ORDER_UNTRACKED, [0, 0, 515, 1_026, 1_537])]
+    #[case::tracked(
+        MessageRecordLayout::from_header_flags(HeaderFlags::TRACKS_CREATION_ORDER.0),
+        [0, 0, 517, 1_028, 1_539]
+    )]
+    fn max_continuation_nil_padding_matches_worst_case_probe_increments(
+        #[case] layout: MessageRecordLayout,
+        #[case] expected_by_probes: [usize; 5],
+    ) {
+        for (probes, &expected) in expected_by_probes.iter().enumerate() {
+            assert_eq!(
+                HeaderTailSectorPlan::max_continuation_nil_padding(layout, probes),
+                expected
+            );
+        }
+
+        let plan = HeaderTailSectorPlan::continuation(layout, 600, 512).unwrap();
+        let mut worst_nil = 0usize;
+        for step in 0..3 {
+            let mut step_max = worst_nil;
+            for phase in 0..PHYSICAL_SECTOR_SIZE {
+                let start = PhysicalAddress::new(8_192 + phase);
+                let next = plan
+                    .required_nil_padding_at_least(start, worst_nil)
+                    .unwrap();
+                step_max = step_max.max(next);
+            }
+            worst_nil = step_max;
+            assert_eq!(
+                worst_nil,
+                HeaderTailSectorPlan::max_continuation_nil_padding(layout, step + 2)
+            );
+        }
     }
 }

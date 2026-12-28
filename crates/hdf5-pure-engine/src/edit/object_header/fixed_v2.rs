@@ -37,6 +37,7 @@ use super::{MIN_CONTINUATION_CHUNK_LEN, OhChunk, OhChunkKind, OhRegion, Timestam
 use crate::edit::commit::fixed_header::{
     FixedHeaderPhaseOne, FixedHeaderSwitches, LiveWrite, SwitchStage,
 };
+use crate::edit::reservation;
 use crate::edit::{Placement, WriteEngine};
 use crate::error::{Error, FormatError};
 
@@ -1193,12 +1194,15 @@ fn partition_continuation_chunks(
     trailing_tail_records_len: Option<usize>,
 ) -> Result<Vec<Range<usize>>, Error> {
     let max_chunk_len = length_width_max(widths.lengths);
-    let tail_headroom =
-        if trailing_tail_records_len.is_some() && max_chunk_len < u64::from(u32::MAX) {
-            3 * PHYSICAL_SECTOR_SIZE
-        } else {
-            0
-        };
+    let tail_headroom = if trailing_tail_records_len.is_some() {
+        HeaderTailSectorPlan::max_continuation_nil_padding(
+            layout,
+            reservation::MAX_SECTOR_TAIL_REUSE_PROBES,
+        )
+        .to_u64()
+    } else {
+        0
+    };
     let single_len = MIN_CONTINUATION_CHUNK_LEN
         .checked_add(continuation_bytes.len().to_u64())
         .and_then(|len| len.checked_add(tail_headroom))

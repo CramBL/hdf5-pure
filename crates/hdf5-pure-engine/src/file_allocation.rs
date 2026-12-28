@@ -211,22 +211,39 @@ impl FileAllocation {
         allow_reuse: bool,
         max_probes: usize,
     ) -> Result<Option<(RelativeAddress, usize, ByteLength)>, FormatError> {
+        let max_total_len = tail.max_total_len(self.widths.lengths);
         let mut nil_padding = 0usize;
-        for _ in 0..max_probes {
+        for probe in 0..max_probes {
             let total_len = tail.total_len(nil_padding)?;
-            let size = NonZeroByteLength::new(total_len.to_u64()).ok_or_else(|| {
+            let total_len_u64 = total_len.to_u64();
+            if let Some(max_len) = max_total_len
+                && total_len_u64 > max_len
+            {
+                if allow_reuse {
+                    return Ok(None);
+                }
+                return Err(FormatError::LengthTooLarge {
+                    length: total_len_u64,
+                    length_size: self.widths.lengths.get(),
+                });
+            }
+            let size = NonZeroByteLength::new(total_len_u64).ok_or_else(|| {
                 FormatError::Internal("an object header with a dataspace tail is empty".into())
             })?;
             let request = ReservationRequest::new(size, AllocationClass::Metadata)
                 .within_physical_sector(self.base);
-            let candidate = self.peek_request(request, allow_reuse)?;
+            let Some(candidate) = self.peek_request(request, allow_reuse)? else {
+                return Ok(None);
+            };
             let physical = self.base.resolve(candidate)?;
             if tail.is_tail_within_single_sector(physical, nil_padding)? {
                 let reserved = self.reserve_request_with_policy(request, allow_reuse)?;
                 debug_assert_eq!(reserved, candidate);
                 return Ok(Some((reserved, nil_padding, size.length())));
             }
-            nil_padding = tail.required_nil_padding_at_least(physical, nil_padding)?;
+            if probe + 1 < max_probes {
+                nil_padding = tail.required_nil_padding_at_least(physical, nil_padding)?;
+            }
         }
         Ok(None)
     }
@@ -235,14 +252,14 @@ impl FileAllocation {
         &mut self,
         request: ReservationRequest,
         allow_reuse: bool,
-    ) -> Result<RelativeAddress, FormatError> {
+    ) -> Result<Option<RelativeAddress>, FormatError> {
         match &mut self.mode {
             AllocationMode::Classic { aggregates, space } => {
-                if allow_reuse
-                    && let Some(extent) =
-                        space.as_mut().and_then(|space| space.peek_request(request))
-                {
-                    return Ok(extent.start());
+                if allow_reuse {
+                    return Ok(space
+                        .as_mut()
+                        .and_then(|space| space.peek_request(request))
+                        .map(Extent::start));
                 }
                 if let Some(mut next_aggregates) = *aggregates {
                     let allocation = next_aggregates
@@ -258,14 +275,17 @@ impl FileAllocation {
                             }
                         })?;
                     Self::require_end_for(self.widths, self.base, allocation.end_of_allocation())?;
-                    Ok(allocation.extent().start())
+                    Ok(Some(allocation.extent().start()))
                 } else {
                     let placement = request.place_at_eof(self.end, None, None)?;
                     Self::require_end_for(self.widths, self.base, placement.extent().end())?;
-                    Ok(placement.extent().start())
+                    Ok(Some(placement.extent().start()))
                 }
             }
             AllocationMode::Paged { page_size, .. } => {
+                if allow_reuse {
+                    return Ok(None);
+                }
                 let placement =
                     request.place_at_eof(self.end, Some(*page_size), Some(PageType::Meta))?;
                 let mut next_end = placement.extent().end();
@@ -274,7 +294,7 @@ impl FileAllocation {
                     next_end = next_end.checked_add((page - next_end.get() % page) % page)?;
                 }
                 Self::require_end_for(self.widths, self.base, next_end)?;
-                Ok(placement.extent().start())
+                Ok(Some(placement.extent().start()))
             }
         }
     }
@@ -525,14 +545,18 @@ mod tests {
     use hdf5_pure_core::__private::PHYSICAL_SECTOR_SIZE;
     use hdf5_pure_core::BaseAddress;
     use hdf5_pure_core::FileSpacePageSize;
+    use hdf5_pure_core::PhysicalAddress;
     use hdf5_pure_core::RelativeAddress;
     use hdf5_pure_format::__private::FormatWidths;
     use hdf5_pure_format::__private::FreeSection;
     use hdf5_pure_format::__private::FreeSpaceManagerHeader;
     use hdf5_pure_format::__private::HeaderTailSectorPlan;
+    use hdf5_pure_format::__private::MessageRecordLayout;
     use hdf5_pure_format::__private::ObjectHeaderPrefix;
     use hdf5_pure_space::__private::AllocationClass;
     use hdf5_pure_space::__private::ClassicAggregators;
+    use hdf5_pure_space::__private::Extent;
+    use hdf5_pure_space::__private::IndexedFlatSpace;
     use rstest::rstest;
 
     use super::{AllocationMode, FileAllocation};
@@ -1470,5 +1494,186 @@ mod tests {
         if messages_len > 512 && page_bytes.is_none() {
             assert!(saw_nonzero_nil);
         }
+    }
+
+    #[test]
+    fn reserve_header_with_sector_tail_caps_continuation_probes_and_leaves_root_unbounded() {
+        let widths = FormatWidths::from_sizes(4, 2).unwrap();
+        let eoa = RelativeAddress::new(530_000);
+        let tail = HeaderTailSectorPlan::continuation(
+            MessageRecordLayout::CREATION_ORDER_UNTRACKED,
+            64_500,
+            512,
+        )
+        .unwrap();
+        assert_eq!(tail.total_len(0).unwrap(), 64_508);
+
+        let slot0_start = 65_536 + (509 + 512 - ((64_508 - 512) % 512)) % 512;
+        let probe1_nil = tail
+            .required_nil_padding_at_least(PhysicalAddress::new(slot0_start), 0)
+            .unwrap();
+        assert_eq!(probe1_nil, 515);
+        let probe1_len = tail.total_len(probe1_nil).unwrap() as u64;
+        let slot1_start = 196_608 + (1 + 512 - ((probe1_len - 512) % 512)) % 512;
+        let probe2_nil = tail
+            .required_nil_padding_at_least(PhysicalAddress::new(slot1_start), probe1_nil)
+            .unwrap();
+        assert_eq!(probe2_nil, 1_026);
+        let probe2_len = tail.total_len(probe2_nil).unwrap() as u64;
+        let slot2_start = 327_680 + (1 + 512 - ((probe2_len - 512) % 512)) % 512;
+        let probe3_nil = tail
+            .required_nil_padding_at_least(PhysicalAddress::new(slot2_start), probe2_nil)
+            .unwrap();
+        assert_eq!(probe3_nil, 1_537);
+        let probe3_len = tail.total_len(probe3_nil).unwrap() as u64;
+        assert!(probe3_len > u64::from(u16::MAX));
+        let slot3_start = 458_752 + (512 - ((probe3_len - 512) % 512)) % 512;
+        assert!(
+            tail.is_tail_within_single_sector(PhysicalAddress::new(slot3_start), probe3_nil)
+                .unwrap()
+        );
+
+        let mut space = IndexedFlatSpace::new(ByteLength::new(1));
+        for &(start, len) in &[
+            (slot0_start, probe1_len - 1),
+            (slot1_start, probe2_len - 1),
+            (slot2_start, u64::from(u16::MAX)),
+            (slot3_start, probe3_len + 512),
+        ] {
+            space.release_freed(
+                eoa,
+                [Extent::new(RelativeAddress::new(start), ByteLength::new(len)).unwrap()],
+            );
+        }
+        let mut allocation = FileAllocation {
+            widths,
+            base: BaseAddress::ZERO,
+            end: eoa,
+            mode: AllocationMode::Classic {
+                aggregates: None,
+                space: Some(space),
+            },
+        };
+        let (addr, nil_padding, total_len) =
+            allocation.reserve_header_with_sector_tail(tail).unwrap();
+        assert_eq!(addr, eoa);
+        assert_eq!(
+            u64::from(u16::try_from(total_len.get()).unwrap()),
+            total_len.get()
+        );
+        assert!(nil_padding <= 515);
+        assert!(
+            tail.is_tail_within_single_sector(PhysicalAddress::new(addr.get()), nil_padding)
+                .unwrap()
+        );
+
+        let large_root = HeaderTailSectorPlan::root(
+            ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
+            70_000,
+            20,
+        )
+        .unwrap();
+        let (root_addr, root_nil, root_len) = allocation
+            .reserve_header_with_sector_tail(large_root)
+            .unwrap();
+        assert!(root_len.get() > u64::from(u16::MAX));
+        assert!(
+            large_root
+                .is_tail_within_single_sector(PhysicalAddress::new(root_addr.get()), root_nil)
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn reserve_header_with_sector_tail_rejects_oversized_continuation_without_advancing_end() {
+        let widths = FormatWidths::from_sizes(4, 2).unwrap();
+        let tail = HeaderTailSectorPlan::continuation(
+            MessageRecordLayout::CREATION_ORDER_UNTRACKED,
+            65_520,
+            512,
+        )
+        .unwrap();
+        assert_eq!(tail.total_len(0).unwrap(), 65_528);
+
+        let phase = 512 - ((65_528 - 512) % 512) + 1;
+        let eoa = RelativeAddress::new(4_096 + phase);
+        assert!(
+            !tail
+                .is_tail_within_single_sector(PhysicalAddress::new(eoa.get()), 0)
+                .unwrap()
+        );
+        let required_nil = tail
+            .required_nil_padding_at_least(PhysicalAddress::new(eoa.get()), 0)
+            .unwrap();
+        let expected_len = tail.total_len(required_nil).unwrap() as u64;
+
+        let mut allocation =
+            FileAllocation::with_widths(widths, BaseAddress::ZERO, eoa, false, None).unwrap();
+        let error = allocation
+            .reserve_header_with_sector_tail(tail)
+            .unwrap_err();
+        assert_eq!(
+            error,
+            FormatError::LengthTooLarge {
+                length: expected_len,
+                length_size: 2,
+            }
+        );
+        assert_eq!(allocation.end(), eoa);
+    }
+
+    #[test]
+    fn reserve_header_with_sector_tail_resets_padding_when_reusable_space_runs_out() {
+        let widths = FormatWidths::from_sizes(8, 8).unwrap();
+        let eoa = RelativeAddress::new(32_768);
+        let tail = HeaderTailSectorPlan::continuation(
+            MessageRecordLayout::CREATION_ORDER_UNTRACKED,
+            4_000,
+            512,
+        )
+        .unwrap();
+        assert_eq!(tail.total_len(0).unwrap(), 4_008);
+
+        let slot0_start = 4_096 + (509 + 512 - (4_008 - 512) % 512) % 512;
+        assert_eq!(
+            tail.required_nil_padding_at_least(PhysicalAddress::new(slot0_start), 0)
+                .unwrap(),
+            515
+        );
+        let slot1_start = 12_288 + (1 + 512 - (4_008 + 515 - 512) % 512);
+        assert_eq!(
+            tail.required_nil_padding_at_least(PhysicalAddress::new(slot1_start), 515)
+                .unwrap(),
+            1_026
+        );
+
+        let mut space = IndexedFlatSpace::new(ByteLength::new(1));
+        for &(start, len) in &[(slot0_start, 4_100u64), (slot1_start, 4_600u64)] {
+            space.release_freed(
+                eoa,
+                [Extent::new(RelativeAddress::new(start), ByteLength::new(len)).unwrap()],
+            );
+        }
+        let mut allocation = FileAllocation {
+            widths,
+            base: BaseAddress::ZERO,
+            end: eoa,
+            mode: AllocationMode::Classic {
+                aggregates: None,
+                space: Some(space),
+            },
+        };
+        let (addr, nil_padding, total_len) =
+            allocation.reserve_header_with_sector_tail(tail).unwrap();
+        assert_eq!(addr, eoa);
+        assert_eq!(total_len.get(), tail.total_len(nil_padding).unwrap() as u64);
+        assert!(
+            nil_padding <= 515,
+            "carried reuse padding {nil_padding} to EOF"
+        );
+        assert!(
+            tail.is_tail_within_single_sector(PhysicalAddress::new(addr.get()), nil_padding)
+                .unwrap()
+        );
     }
 }
