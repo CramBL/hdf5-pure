@@ -17,8 +17,10 @@ use test_util::power_loss::{PowerLossConfig, PowerLossTrace};
 
 use super::support::{self, FixtureKind};
 use crate::edit::commit::fixed_header::FixedHeaderSwitches;
-use crate::edit::object_header::in_place::{InPlaceDecline, InPlaceOutcome, V2HeaderBlock};
-use crate::edit::object_header::{self, TimestampUpdate};
+use crate::edit::object_header::fixed_v2::{
+    ChunkZeroRetention, PreparedV2HeaderUpdate, V2HeaderUpdatePlan,
+};
+use crate::edit::object_header::{self, OhRegion, TimestampUpdate};
 use crate::image::WriteBuffering;
 use crate::source::{BytesSource, MetadataCacheConfig, Source as _};
 use crate::{File, FileBuilder, LibVer, SyncPolicy};
@@ -176,16 +178,17 @@ fn option_a_single_sector_chunk_zero_rewrite_updates_attribute_with_one_write_ze
     assert!(chunks[0].span.within_single_physical_sector());
     assert!(chunks[0].span.length() <= 512);
 
-    let mut block = V2HeaderBlock::from_chunk(&chunks[0], widths).unwrap();
-    support::replace_compact_attribute(
-        block.records_mut(),
-        "tag",
-        &AttrValue::String("beta_2".into()),
-    );
-    block
-        .apply_timestamp_update(TimestampUpdate::CurrentTime)
-        .unwrap();
-    let InPlaceOutcome::Encoded(write) = block.encode_in_place().unwrap() else {
+    let mut updated = OhRegion::from_chunks(&chunks, widths).unwrap();
+    support::replace_compact_attribute(&mut updated, "tag", &AttrValue::String("beta_2".into()));
+    let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::InPlace(write)) =
+        V2HeaderUpdatePlan::plan(
+            &chunks,
+            &updated,
+            ChunkZeroRetention::None,
+            TimestampUpdate::CurrentTime,
+        )
+        .unwrap()
+    else {
         panic!("expected Option A encoding for single-sector dataset header");
     };
     let writes = vec![write];
@@ -272,13 +275,21 @@ fn option_a_ochk_continuation_block_rewrite_updates_continuation_without_touchin
     assert_eq!(chunks[1].span.start(), continuation_addr);
     assert!(chunks[1].span.within_single_physical_sector());
 
-    let mut block = V2HeaderBlock::from_chunk(&chunks[1], widths).unwrap();
+    let mut updated = OhRegion::from_chunks(&chunks, widths).unwrap();
     support::replace_compact_attribute(
-        block.records_mut(),
+        &mut updated,
         "b",
         &AttrValue::String("updated_ochk_value".into()),
     );
-    let InPlaceOutcome::Encoded(write) = block.encode_in_place().unwrap() else {
+    let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::InPlace(write)) =
+        V2HeaderUpdatePlan::plan(
+            &chunks,
+            &updated,
+            ChunkZeroRetention::None,
+            TimestampUpdate::Preserve,
+        )
+        .unwrap()
+    else {
         panic!("expected Option A encoding for single-sector OCHK block");
     };
     assert_eq!(write.range(), chunks[1].span);
@@ -360,10 +371,18 @@ fn option_a_multiple_edits_to_same_block_merge_into_one_write() {
     assert_eq!(chunks.len(), 1);
     assert!(chunks[0].span.within_single_physical_sector());
 
-    let mut block = V2HeaderBlock::from_chunk(&chunks[0], widths).unwrap();
-    support::replace_compact_attribute(block.records_mut(), "a", &AttrValue::U32(10));
-    support::replace_compact_attribute(block.records_mut(), "b", &AttrValue::U32(20));
-    let InPlaceOutcome::Encoded(write) = block.encode_in_place().unwrap() else {
+    let mut updated = OhRegion::from_chunks(&chunks, widths).unwrap();
+    support::replace_compact_attribute(&mut updated, "a", &AttrValue::U32(10));
+    support::replace_compact_attribute(&mut updated, "b", &AttrValue::U32(20));
+    let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::InPlace(write)) =
+        V2HeaderUpdatePlan::plan(
+            &chunks,
+            &updated,
+            ChunkZeroRetention::None,
+            TimestampUpdate::Preserve,
+        )
+        .unwrap()
+    else {
         panic!("merged edits should fit in single-sector block");
     };
     let writes = vec![write];
@@ -420,15 +439,25 @@ fn declined_straddling_and_overflowing_blocks_leave_file_untouched() {
     let chunks = support::read_object_chunks(&engine, addr);
     assert!(chunks[0].span.within_single_physical_sector());
 
-    let mut block = V2HeaderBlock::from_chunk(&chunks[0], widths).unwrap();
+    let mut updated = OhRegion::from_chunks(&chunks, widths).unwrap();
     support::replace_compact_attribute(
-        block.records_mut(),
+        &mut updated,
         "tag",
         &AttrValue::String("a_much_longer_value_that_exceeds_block_length".into()),
     );
-    assert_eq!(
-        block.encode_in_place().unwrap(),
-        InPlaceOutcome::Declined(InPlaceDecline::ExceedsBlockLength)
+    let plan = V2HeaderUpdatePlan::plan(
+        &chunks,
+        &updated,
+        ChunkZeroRetention::None,
+        TimestampUpdate::Preserve,
+    )
+    .unwrap();
+    assert!(
+        matches!(
+            plan,
+            V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::ContinuationSwitch(_))
+        ),
+        "overflowing header must decline in-place encoding and plan a continuation switch, got {plan:?}"
     );
     drop(engine);
     assert_eq!(fs::read(&overflow_path).unwrap(), before_overflow);
@@ -480,15 +509,21 @@ fn declined_straddling_and_overflowing_blocks_leave_file_untouched() {
         !chunks[0].span.within_single_physical_sector(),
         "synthetic straddling header must cross a 512-byte boundary"
     );
-    let mut block = V2HeaderBlock::from_chunk(&chunks[0], engine.context.widths()).unwrap();
-    support::replace_compact_attribute(
-        block.records_mut(),
-        "tag",
-        &AttrValue::String("world".into()),
-    );
-    assert_eq!(
-        block.encode_in_place().unwrap(),
-        InPlaceOutcome::Declined(InPlaceDecline::StraddlesPhysicalSector)
+    let mut updated = OhRegion::from_chunks(&chunks, engine.context.widths()).unwrap();
+    support::replace_compact_attribute(&mut updated, "tag", &AttrValue::String("world".into()));
+    let plan = V2HeaderUpdatePlan::plan(
+        &chunks,
+        &updated,
+        ChunkZeroRetention::None,
+        TimestampUpdate::Preserve,
+    )
+    .unwrap();
+    assert!(
+        matches!(
+            plan,
+            V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::ContinuationSwitch(_))
+        ),
+        "straddling header must decline in-place encoding and plan a continuation switch, got {plan:?}"
     );
     drop(engine);
     assert_eq!(fs::read(&straddle_path).unwrap(), before_straddle);
@@ -512,16 +547,17 @@ fn option_a_single_sector_chunk_zero_rewrite_survives_power_loss_without_tearing
     let chunks = support::read_object_chunks(&engine, addr);
     assert!(chunks[0].span.within_single_physical_sector());
 
-    let mut block = V2HeaderBlock::from_chunk(&chunks[0], widths).unwrap();
-    support::replace_compact_attribute(
-        block.records_mut(),
-        "tag",
-        &AttrValue::String("gamma_02".into()),
-    );
-    block
-        .apply_timestamp_update(TimestampUpdate::Touch(1_700_000_000))
-        .unwrap();
-    let InPlaceOutcome::Encoded(write) = block.encode_in_place().unwrap() else {
+    let mut updated = OhRegion::from_chunks(&chunks, widths).unwrap();
+    support::replace_compact_attribute(&mut updated, "tag", &AttrValue::String("gamma_02".into()));
+    let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::InPlace(write)) =
+        V2HeaderUpdatePlan::plan(
+            &chunks,
+            &updated,
+            ChunkZeroRetention::None,
+            TimestampUpdate::Touch(1_700_000_000),
+        )
+        .unwrap()
+    else {
         panic!("expected Option A encoding");
     };
     let writes = vec![write];
@@ -607,13 +643,17 @@ fn option_a_ochk_continuation_block_rewrite_survives_power_loss_without_tearing(
     assert_eq!(chunks.len(), 2);
     assert!(chunks[1].span.within_single_physical_sector());
 
-    let mut block = V2HeaderBlock::from_chunk(&chunks[1], widths).unwrap();
-    support::replace_compact_attribute(
-        block.records_mut(),
-        "b",
-        &AttrValue::String("new_val!".into()),
-    );
-    let InPlaceOutcome::Encoded(write) = block.encode_in_place().unwrap() else {
+    let mut updated = OhRegion::from_chunks(&chunks, widths).unwrap();
+    support::replace_compact_attribute(&mut updated, "b", &AttrValue::String("new_val!".into()));
+    let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::InPlace(write)) =
+        V2HeaderUpdatePlan::plan(
+            &chunks,
+            &updated,
+            ChunkZeroRetention::None,
+            TimestampUpdate::Preserve,
+        )
+        .unwrap()
+    else {
         panic!("expected Option A encoding for OCHK block");
     };
     let writes = vec![write];
@@ -726,22 +766,38 @@ fn option_a_multi_block_commit_survives_power_loss_with_per_object_atomicity() {
     assert!(first_chunks[0].span.within_single_physical_sector());
     assert!(second_chunks[0].span.within_single_physical_sector());
 
-    let mut first_block = V2HeaderBlock::from_chunk(&first_chunks[0], widths).unwrap();
+    let mut first_updated = OhRegion::from_chunks(&first_chunks, widths).unwrap();
     support::replace_compact_attribute(
-        first_block.records_mut(),
+        &mut first_updated,
         "tag",
         &AttrValue::String("new1".into()),
     );
-    let InPlaceOutcome::Encoded(first_write) = first_block.encode_in_place().unwrap() else {
+    let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::InPlace(first_write)) =
+        V2HeaderUpdatePlan::plan(
+            &first_chunks,
+            &first_updated,
+            ChunkZeroRetention::None,
+            TimestampUpdate::Preserve,
+        )
+        .unwrap()
+    else {
         panic!("expected Option A encoding for first dataset");
     };
-    let mut second_block = V2HeaderBlock::from_chunk(&second_chunks[0], widths).unwrap();
+    let mut second_updated = OhRegion::from_chunks(&second_chunks, widths).unwrap();
     support::replace_compact_attribute(
-        second_block.records_mut(),
+        &mut second_updated,
         "tag",
         &AttrValue::String("new2".into()),
     );
-    let InPlaceOutcome::Encoded(second_write) = second_block.encode_in_place().unwrap() else {
+    let V2HeaderUpdatePlan::Ready(PreparedV2HeaderUpdate::InPlace(second_write)) =
+        V2HeaderUpdatePlan::plan(
+            &second_chunks,
+            &second_updated,
+            ChunkZeroRetention::None,
+            TimestampUpdate::Preserve,
+        )
+        .unwrap()
+    else {
         panic!("expected Option A encoding for second dataset");
     };
     let writes = vec![first_write, second_write];
