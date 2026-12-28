@@ -1,6 +1,13 @@
 use std::path::Path;
 
-use super::*;
+use ::test_util;
+use hdf5_pure_core::Datatype;
+use rstest::rstest;
+use test_util::temp;
+
+use super::super::*;
+use super::kept_metadata;
+use crate::FileBuilder;
 use crate::reader::session_observer;
 use crate::reader::test_util as reader_test_util;
 

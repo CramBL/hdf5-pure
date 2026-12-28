@@ -1,11 +1,16 @@
 use std::path::Path;
 
+use ::test_util;
 use hdf5_pure_core::CharacterSet;
 use hdf5_pure_core::StringPadding;
 use hdf5_pure_core::VlenStringReadOptions;
 use hdf5_pure_format::__private as format;
+use rstest::rstest;
+use test_util::object_header;
+use test_util::temp;
 
-use super::*;
+use super::super::*;
+use crate::FileBuilder;
 use crate::reader::session_observer;
 use crate::type_builders::VlStringElement;
 

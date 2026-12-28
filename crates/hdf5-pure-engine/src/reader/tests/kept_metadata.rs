@@ -1,8 +1,13 @@
 use std::path::Path;
 
+use ::test_util;
+use hdf5_pure_core::Datatype;
+use rstest::rstest;
 use test_util::object_header::{Message, MessageType as WireType, v2};
+use test_util::temp;
 
-use super::*;
+use super::super::*;
+use crate::FileBuilder;
 
 #[rstest]
 #[case::chunked(write_chunked, |dataset: &Dataset| format!("{:?}", dataset.read_raw().unwrap()))]

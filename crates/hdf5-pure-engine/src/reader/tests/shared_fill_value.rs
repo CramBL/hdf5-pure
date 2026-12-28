@@ -1,9 +1,14 @@
 use std::path::Path;
 
-use test_util::object_header::{Message, MessageType as WireType, v2};
+use ::test_util;
+use test_util::object_header::{self, Message, MessageType as WireType, v2};
 use test_util::shared_message::{self, Reference};
+use test_util::temp;
+use test_util::widths::Widths;
 
-use super::*;
+use super::super::*;
+use super::swmr_refresh;
+use crate::FileBuilder;
 
 #[test]
 fn a_dataset_with_allocated_storage_reads_when_its_shared_fill_value_is_damaged() {

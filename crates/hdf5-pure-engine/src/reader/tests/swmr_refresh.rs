@@ -4,7 +4,10 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::Path;
 
+use ::test_util;
+use hdf5_pure_core::__private::SuperblockExt as _;
 use hdf5_pure_core::EofAddress;
+use hdf5_pure_format::__private::Encode as _;
 use hdf5_pure_format::__private::{ExtensibleArrayHeader, SohmIndexKind, write};
 use hdf5_pure_format::__private::{SohmIndexHeader, SohmTable};
 use hdf5_pure_fs::__private::FileBackend;
@@ -15,9 +18,11 @@ use test_util::temp;
 use test_util::widths::Widths;
 use test_util_hdf5::dataset::Unlimited;
 
+use super::super::*;
 use super::group_listings::Listing;
-use super::*;
+use super::shared_fill_value;
 use crate::FileBuilder;
+use crate::source::BytesSource;
 use crate::swmr_source::{RefreshableSource, RefreshedSuperblock};
 
 #[test]

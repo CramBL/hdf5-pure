@@ -13,7 +13,7 @@ use rstest::rstest;
 use test_util::global_heap::{MIN_COLLECTION_SIZE, Object};
 use test_util_hdf5::global_heap::{self, Fixture, Form};
 
-use super::{File, FileAccessProperties};
+use super::super::{File, FileAccessProperties};
 use crate::edit::open_observed_engine;
 use crate::{ContiguousStorage, FileBuilder, Layout, SyncPolicy};
 
