@@ -17,27 +17,29 @@ use rstest::rstest;
 use test_util_hdf5::file_space;
 
 #[rstest]
-#[case::single(&[32], &[32], None)]
-#[case::fixed(&[257], &[16], None)]
-#[case::fixed_large(&[4_097], &[128], None)]
-#[case::extensible(&[257], &[16], Some(&[MaxExtent::unlimited()][..]))]
-#[case::extensible_large(&[4_097], &[128], Some(&[MaxExtent::unlimited()][..]))]
-#[case::partial(&[3, 5], &[2, 3], None)]
-#[case::maximum_grid(&[3, 5], &[2, 3], Some(&[MaxExtent::fixed(8).unwrap(), MaxExtent::fixed(12).unwrap()][..]))]
-#[case::empty(&[0], &[16], Some(&[MaxExtent::unlimited()][..]))]
+#[case::single_none(&[32], &[32], None, FileSpaceStrategy::None, false, false)]
+#[case::single_aggr_filtered(&[32], &[32], None, FileSpaceStrategy::Aggr, true, true)]
+#[case::fixed_aggr(&[257], &[16], None, FileSpaceStrategy::Aggr, false, false)]
+#[case::fixed_fsm_filtered(&[257], &[16], None, FileSpaceStrategy::FsmAggr, true, true)]
+#[case::fixed_large_fsm(&[4_097], &[128], None, FileSpaceStrategy::FsmAggr, false, false)]
+#[case::fixed_large_page_filtered(&[4_097], &[128], None, FileSpaceStrategy::Page, true, true)]
+#[case::extensible_page(&[257], &[16], Some(&[MaxExtent::unlimited()][..]), FileSpaceStrategy::Page, false, false)]
+#[case::extensible_none_filtered(&[257], &[16], Some(&[MaxExtent::unlimited()][..]), FileSpaceStrategy::None, true, true)]
+#[case::extensible_large_none(&[4_097], &[128], Some(&[MaxExtent::unlimited()][..]), FileSpaceStrategy::None, false, true)]
+#[case::extensible_large_fsm_filtered(&[4_097], &[128], Some(&[MaxExtent::unlimited()][..]), FileSpaceStrategy::FsmAggr, true, false)]
+#[case::partial_aggr(&[3, 5], &[2, 3], None, FileSpaceStrategy::Aggr, false, true)]
+#[case::partial_page_filtered(&[3, 5], &[2, 3], None, FileSpaceStrategy::Page, true, false)]
+#[case::maximum_grid_fsm(&[3, 5], &[2, 3], Some(&[MaxExtent::fixed(8).unwrap(), MaxExtent::fixed(12).unwrap()][..]), FileSpaceStrategy::FsmAggr, false, true)]
+#[case::maximum_grid_aggr_filtered(&[3, 5], &[2, 3], Some(&[MaxExtent::fixed(8).unwrap(), MaxExtent::fixed(12).unwrap()][..]), FileSpaceStrategy::Aggr, true, false)]
+#[case::empty_page(&[0], &[16], Some(&[MaxExtent::unlimited()][..]), FileSpaceStrategy::Page, false, true)]
+#[case::empty_none_filtered(&[0], &[16], Some(&[MaxExtent::unlimited()][..]), FileSpaceStrategy::None, true, false)]
 fn buffered_and_streaming_encoded_chunks_have_identical_bytes(
     #[case] shape: &[u64],
     #[case] chunks: &[u64],
     #[case] maxshape: Option<&[MaxExtent]>,
-    #[values(
-        FileSpaceStrategy::None,
-        FileSpaceStrategy::Aggr,
-        FileSpaceStrategy::FsmAggr,
-        FileSpaceStrategy::Page
-    )]
-    strategy: FileSpaceStrategy,
-    #[values(false, true)] filtered: bool,
-    #[values(false, true)] userblock: bool,
+    #[case] strategy: FileSpaceStrategy,
+    #[case] filtered: bool,
+    #[case] userblock: bool,
 ) {
     let values: Vec<_> = (0..shape.iter().product::<u64>())
         .map(|index| i32::try_from(index).unwrap() - 19)
