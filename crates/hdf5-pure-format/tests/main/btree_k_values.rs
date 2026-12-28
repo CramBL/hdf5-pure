@@ -3,12 +3,15 @@ use core::num::NonZeroU16;
 use hdf5_pure_format::__private::write::HeaderMessage;
 use hdf5_pure_format::__private::{
     BTreeKValues, BTreeKValuesOutputTooSmall, BodyOrigin, BorrowedBody, DecodeFrame as _,
-    DecodePrefix as _, Encode as _, MessageFlags, MessageRecordLayout, ObjectHeaderVersion,
+    DecodePrefix as _, MessageFlags, MessageRecordLayout, ObjectHeaderVersion,
 };
 use hdf5_pure_format::{FormatError, MessageType};
 use rstest::{fixture, rstest};
+use test_util::conformance::FrameSpec;
 use test_util::object_header::{Message, MessageType as FixtureMessageType, v1, v2};
 use test_util::{btree_k_values, bytes};
+
+use crate::conformance;
 
 #[rstest]
 #[case::distinct(0x1234, 0x5678, 0x9abc)]
@@ -42,44 +45,42 @@ fn writes_bodies_matching_independent_bytes(
 ) {
     let fixture = k_values(indexed_storage, group_internal, group_leaf);
     let message = message(fixture);
+    let expected = fixture.build();
     let mut output = [0xa5; 7];
     assert_eq!(message.encoded_size(), output.len());
     assert_eq!(message.write_into(&mut output).unwrap(), output.len());
-    assert_eq!(output, fixture.build());
+    assert_eq!(output, expected);
+    assert_eq!(conformance::assert_encode_contract(&message), expected);
 }
 
 #[rstest]
 fn ignores_input_after_the_body(distinct_values: btree_k_values::BTreeKValues) {
-    let mut input = distinct_values.build().to_vec();
-    input.extend_from_slice(&[0xff, 0x5a]);
-    assert_eq!(
-        BTreeKValues::decode_prefix(&input, ())
-            .unwrap()
-            .into_value(),
-        message(distinct_values),
-    );
+    let body = distinct_values.build();
+    FrameSpec::new(&body).check_trailing_bytes(&[0xff, 0x5a], |input| {
+        assert_eq!(
+            BTreeKValues::decode_prefix(input, ()).unwrap().into_value(),
+            message(distinct_values),
+        );
+    });
 }
 
 #[rstest]
-#[case::missing_version(0, 1)]
-#[case::indexed_storage_absent(1, 7)]
-#[case::indexed_storage_partial(2, 7)]
-#[case::group_internal_absent(3, 7)]
-#[case::group_internal_partial(4, 7)]
-#[case::group_leaf_absent(5, 7)]
-#[case::group_leaf_partial(6, 7)]
-fn reports_the_required_extent_for_truncation(
-    distinct_values: btree_k_values::BTreeKValues,
-    #[case] available: usize,
-    #[case] expected: usize,
-) {
+fn reports_the_required_extent_for_truncation(distinct_values: btree_k_values::BTreeKValues) {
     let input = distinct_values.build();
-    assert_eq!(
-        BTreeKValues::decode_prefix(&input[..available], ()).unwrap_err(),
-        FormatError::UnexpectedEof {
-            expected,
-            available,
-        },
+    let frame = FrameSpec::new(&input);
+    let expected_for = |available: usize| FormatError::UnexpectedEof {
+        expected: if available == 0 { 1 } else { 7 },
+        available,
+    };
+    conformance::assert_decode_prefix_truncated::<BTreeKValues, _, _>(
+        &frame,
+        (),
+        |available, err| assert_eq!(err, expected_for(available), "prefix length {available}"),
+    );
+    conformance::assert_decode_frame_truncated::<BTreeKValues, _, _>(
+        &frame,
+        (),
+        |available, err| assert_eq!(err, expected_for(available), "prefix length {available}"),
     );
 }
 
@@ -90,12 +91,17 @@ fn rejects_unsupported_versions_before_reading_the_body(
     distinct_values: btree_k_values::BTreeKValues,
     #[case] available: usize,
 ) {
-    let mut input = distinct_values.build();
-    input[0] = 0xfe;
-    assert_eq!(
-        BTreeKValues::decode_prefix(&input[..available], ()).unwrap_err(),
-        FormatError::InvalidBTreeKValuesVersion(0xfe),
-    );
+    let input = distinct_values.build();
+    FrameSpec::new(&input).check_bad_versions(0, [1, 2, 0xfe, 255], |version, mutated| {
+        assert_eq!(
+            BTreeKValues::decode_prefix(&mutated[..available], ()).unwrap_err(),
+            FormatError::InvalidBTreeKValuesVersion(version),
+        );
+        assert_eq!(
+            BTreeKValues::decode_frame(&mutated[..available], ()).unwrap_err(),
+            FormatError::InvalidBTreeKValuesVersion(version),
+        );
+    });
 }
 
 #[rstest]
@@ -178,13 +184,8 @@ fn writing_preserves_bytes_outside_the_body(distinct_values: btree_k_values::BTr
 #[rstest]
 fn round_trips_all_three_k_values(distinct_values: btree_k_values::BTreeKValues) {
     let message = message(distinct_values);
-    let mut output = [0; 7];
-    let written = message.encode_into(&mut output).unwrap();
-    assert_eq!(written, message.encoded_len());
-    assert_eq!(
-        BTreeKValues::decode_frame(&output[..written], ()).unwrap(),
-        message,
-    );
+    let encoded = conformance::assert_encode_contract(&message);
+    assert_eq!(BTreeKValues::decode_frame(&encoded, ()).unwrap(), message);
 }
 
 #[rstest]
@@ -192,25 +193,18 @@ fn decode_prefix_reports_exact_consumed_length_with_trailing_bytes(
     distinct_values: btree_k_values::BTreeKValues,
 ) {
     let body = distinct_values.build();
-    let input = [body.as_slice(), &[0xff, 0x5a]].concat();
-    let (decoded, consumed) = BTreeKValues::decode_prefix(&input, ())
-        .unwrap()
-        .into_parts();
-    assert_eq!(decoded, message(distinct_values));
-    assert_eq!(consumed, body.len());
+    conformance::assert_decode_prefix_roundtrip(
+        &body,
+        (),
+        &[0xff, 0x5a],
+        &message(distinct_values),
+    );
 }
 
 #[rstest]
 fn decode_frame_rejects_trailing_bytes(distinct_values: btree_k_values::BTreeKValues) {
     let body = distinct_values.build();
-    let input = [body.as_slice(), &[0xff, 0x5a]].concat();
-    assert_eq!(
-        BTreeKValues::decode_frame(&input, ()).unwrap_err(),
-        FormatError::TrailingMetadataBytes {
-            consumed: body.len(),
-            frame_len: input.len(),
-        },
-    );
+    conformance::assert_decode_frame_roundtrip(&body, (), &[0xff, 0x5a], &message(distinct_values));
 }
 
 #[rstest]
@@ -257,14 +251,15 @@ fn borrowed_body_decode_enforces_exact_framing_for_exact_object(
     assert_eq!(exact.consumed(), encoded.len());
     assert_eq!(exact.tail(), &[]);
 
-    let with_tail = [encoded.as_slice(), &[0xa5]].concat();
-    assert_eq!(
-        BorrowedBody::exact_object(&with_tail).decode::<BTreeKValues>(()),
-        Err(FormatError::TrailingMetadataBytes {
-            consumed: encoded.len(),
-            frame_len: with_tail.len(),
-        }),
-    );
+    FrameSpec::new(&encoded).check_trailing_bytes(&[0xa5], |with_tail| {
+        assert_eq!(
+            BorrowedBody::exact_object(with_tail).decode::<BTreeKValues>(()),
+            Err(FormatError::TrailingMetadataBytes {
+                consumed: encoded.len(),
+                frame_len: with_tail.len(),
+            }),
+        );
+    });
 }
 
 #[rstest]
