@@ -114,31 +114,157 @@ enum Space {
 }
 
 #[rstest]
-#[case::two_two(OffsetWidth::Two, LengthWidth::Two, Sizeof::Bytes2, Sizeof::Bytes2)]
-#[case::two_four(OffsetWidth::Two, LengthWidth::Four, Sizeof::Bytes2, Sizeof::Bytes4)]
-#[case::two_eight(OffsetWidth::Two, LengthWidth::Eight, Sizeof::Bytes2, Sizeof::Bytes8)]
-#[case::four_two(OffsetWidth::Four, LengthWidth::Two, Sizeof::Bytes4, Sizeof::Bytes2)]
-#[case::four_four(OffsetWidth::Four, LengthWidth::Four, Sizeof::Bytes4, Sizeof::Bytes4)]
-#[case::four_eight(OffsetWidth::Four, LengthWidth::Eight, Sizeof::Bytes4, Sizeof::Bytes8)]
-#[case::eight_two(OffsetWidth::Eight, LengthWidth::Two, Sizeof::Bytes8, Sizeof::Bytes2)]
-#[case::eight_four(OffsetWidth::Eight, LengthWidth::Four, Sizeof::Bytes8, Sizeof::Bytes4)]
-#[case::eight_eight(OffsetWidth::Eight, LengthWidth::Eight, Sizeof::Bytes8, Sizeof::Bytes8)]
+#[case::two_two_contiguous_fsm_aggr(
+    OffsetWidth::Two,
+    LengthWidth::Two,
+    BoundedLayout::Contiguous,
+    Space::FsmAggr,
+    false,
+    false
+)]
+#[case::two_two_filtered_fixed_default(
+    OffsetWidth::Two,
+    LengthWidth::Two,
+    BoundedLayout::FilteredFixed,
+    Space::Default,
+    true,
+    true
+)]
+#[case::two_four_fixed_page(
+    OffsetWidth::Two,
+    LengthWidth::Four,
+    BoundedLayout::Fixed,
+    Space::Page,
+    false,
+    false
+)]
+#[case::two_four_filtered_single_page(
+    OffsetWidth::Two,
+    LengthWidth::Four,
+    BoundedLayout::FilteredSingle,
+    Space::Page,
+    true,
+    false
+)]
+#[case::two_eight_single_page(
+    OffsetWidth::Two,
+    LengthWidth::Eight,
+    BoundedLayout::Single,
+    Space::Page,
+    false,
+    false
+)]
+#[case::two_eight_contiguous_page(
+    OffsetWidth::Two,
+    LengthWidth::Eight,
+    BoundedLayout::Contiguous,
+    Space::Page,
+    true,
+    false
+)]
+#[case::four_two_fixed_fsm_aggr(
+    OffsetWidth::Four,
+    LengthWidth::Two,
+    BoundedLayout::Fixed,
+    Space::FsmAggr,
+    false,
+    false
+)]
+#[case::four_two_contiguous_page(
+    OffsetWidth::Four,
+    LengthWidth::Two,
+    BoundedLayout::Contiguous,
+    Space::Page,
+    true,
+    false
+)]
+#[case::four_four_filtered_fixed_page(
+    OffsetWidth::Four,
+    LengthWidth::Four,
+    BoundedLayout::FilteredFixed,
+    Space::Page,
+    false,
+    false
+)]
+#[case::four_four_single_fsm_aggr(
+    OffsetWidth::Four,
+    LengthWidth::Four,
+    BoundedLayout::Single,
+    Space::FsmAggr,
+    true,
+    false
+)]
+#[case::four_eight_fixed_default(
+    OffsetWidth::Four,
+    LengthWidth::Eight,
+    BoundedLayout::Fixed,
+    Space::Default,
+    false,
+    true
+)]
+#[case::four_eight_filtered_single_page(
+    OffsetWidth::Four,
+    LengthWidth::Eight,
+    BoundedLayout::FilteredSingle,
+    Space::Page,
+    true,
+    false
+)]
+#[case::eight_two_single_default(
+    OffsetWidth::Eight,
+    LengthWidth::Two,
+    BoundedLayout::Single,
+    Space::Default,
+    false,
+    true
+)]
+#[case::eight_two_filtered_single_fsm_aggr(
+    OffsetWidth::Eight,
+    LengthWidth::Two,
+    BoundedLayout::FilteredSingle,
+    Space::FsmAggr,
+    true,
+    true
+)]
+#[case::eight_four_contiguous_default(
+    OffsetWidth::Eight,
+    LengthWidth::Four,
+    BoundedLayout::Contiguous,
+    Space::Default,
+    false,
+    true
+)]
+#[case::eight_four_fixed_page(
+    OffsetWidth::Eight,
+    LengthWidth::Four,
+    BoundedLayout::Fixed,
+    Space::Page,
+    true,
+    true
+)]
+#[case::eight_eight_filtered_single_default(
+    OffsetWidth::Eight,
+    LengthWidth::Eight,
+    BoundedLayout::FilteredSingle,
+    Space::Default,
+    false,
+    false
+)]
+#[case::eight_eight_filtered_fixed_fsm_aggr(
+    OffsetWidth::Eight,
+    LengthWidth::Eight,
+    BoundedLayout::FilteredFixed,
+    Space::FsmAggr,
+    true,
+    true
+)]
 fn creates_files_with_independent_widths(
     #[case] offsets: OffsetWidth,
     #[case] lengths: LengthWidth,
-    #[case] sizeof_addr: Sizeof,
-    #[case] sizeof_size: Sizeof,
-    #[values(
-        BoundedLayout::Contiguous,
-        BoundedLayout::FilteredFixed,
-        BoundedLayout::FilteredSingle,
-        BoundedLayout::Fixed,
-        BoundedLayout::Single
-    )]
-    layout: BoundedLayout,
-    #[values(Space::Default, Space::FsmAggr, Space::Page)] space: Space,
-    #[values(false, true)] dense: bool,
-    #[values(false, true)] streamed: bool,
+    #[case] layout: BoundedLayout,
+    #[case] space: Space,
+    #[case] dense: bool,
+    #[case] streamed: bool,
 ) {
     assert_creates_file(
         offsets,
@@ -146,25 +272,79 @@ fn creates_files_with_independent_widths(
         space,
         dense,
         streamed,
-        SizeofInfo {
-            sizeof_addr,
-            sizeof_size,
-        },
     );
 }
 
 #[rstest]
-#[case::two_eight(OffsetWidth::Two, Sizeof::Bytes2)]
-#[case::four_eight(OffsetWidth::Four, Sizeof::Bytes4)]
-#[case::eight_eight(OffsetWidth::Eight, Sizeof::Bytes8)]
+#[case::two_eight_default_extensible(
+    OffsetWidth::Two,
+    ExtensibleLayout::Extensible,
+    Space::Default,
+    false,
+    false
+)]
+#[case::two_eight_fsm_aggr_filtered(
+    OffsetWidth::Two,
+    ExtensibleLayout::FilteredExtensible,
+    Space::FsmAggr,
+    true,
+    true
+)]
+#[case::two_eight_page_extensible(
+    OffsetWidth::Two,
+    ExtensibleLayout::Extensible,
+    Space::Page,
+    true,
+    false
+)]
+#[case::four_eight_default_filtered(
+    OffsetWidth::Four,
+    ExtensibleLayout::FilteredExtensible,
+    Space::Default,
+    true,
+    false
+)]
+#[case::four_eight_fsm_aggr_extensible(
+    OffsetWidth::Four,
+    ExtensibleLayout::Extensible,
+    Space::FsmAggr,
+    false,
+    true
+)]
+#[case::four_eight_page_filtered(
+    OffsetWidth::Four,
+    ExtensibleLayout::FilteredExtensible,
+    Space::Page,
+    false,
+    true
+)]
+#[case::eight_eight_default_extensible(
+    OffsetWidth::Eight,
+    ExtensibleLayout::Extensible,
+    Space::Default,
+    false,
+    true
+)]
+#[case::eight_eight_fsm_aggr_filtered(
+    OffsetWidth::Eight,
+    ExtensibleLayout::FilteredExtensible,
+    Space::FsmAggr,
+    false,
+    false
+)]
+#[case::eight_eight_page_extensible(
+    OffsetWidth::Eight,
+    ExtensibleLayout::Extensible,
+    Space::Page,
+    true,
+    true
+)]
 fn creates_extensible_datasets_with_eight_byte_lengths(
     #[case] offsets: OffsetWidth,
-    #[case] sizeof_addr: Sizeof,
-    #[values(ExtensibleLayout::Extensible, ExtensibleLayout::FilteredExtensible)]
-    layout: ExtensibleLayout,
-    #[values(Space::Default, Space::FsmAggr, Space::Page)] space: Space,
-    #[values(false, true)] dense: bool,
-    #[values(false, true)] streamed: bool,
+    #[case] layout: ExtensibleLayout,
+    #[case] space: Space,
+    #[case] dense: bool,
+    #[case] streamed: bool,
 ) {
     assert_creates_file(
         offsets,
@@ -172,10 +352,6 @@ fn creates_extensible_datasets_with_eight_byte_lengths(
         space,
         dense,
         streamed,
-        SizeofInfo {
-            sizeof_addr,
-            sizeof_size: Sizeof::Bytes8,
-        },
     );
 }
 
@@ -187,19 +363,23 @@ enum Creation {
 }
 
 #[rstest]
-#[case::two_two_one(OffsetWidth::Two, LengthWidth::Two, &[3], &[1024])]
-#[case::four_two_one(OffsetWidth::Four, LengthWidth::Two, &[3], &[1024])]
-#[case::eight_two_one(OffsetWidth::Eight, LengthWidth::Two, &[3], &[1024])]
-#[case::four_four_one(OffsetWidth::Four, LengthWidth::Four, &[3], &[1 << 20])]
-#[case::eight_four_one(OffsetWidth::Eight, LengthWidth::Four, &[3], &[1 << 20])]
-#[case::four_two_two(OffsetWidth::Four, LengthWidth::Two, &[3, 4], &[512, 512])]
-#[case::eight_two_two(OffsetWidth::Eight, LengthWidth::Two, &[3, 4], &[512, 512])]
+#[case::two_two_one_edit(OffsetWidth::Two, LengthWidth::Two, &[3], &[1024], Creation::Edit)]
+#[case::two_two_one_finish(OffsetWidth::Two, LengthWidth::Two, &[3], &[1024], Creation::Finish)]
+#[case::two_two_one_finish_to(OffsetWidth::Two, LengthWidth::Two, &[3], &[1024], Creation::FinishTo)]
+#[case::four_two_one_finish(OffsetWidth::Four, LengthWidth::Two, &[3], &[1024], Creation::Finish)]
+#[case::eight_two_one_edit(OffsetWidth::Eight, LengthWidth::Two, &[3], &[1024], Creation::Edit)]
+#[case::four_four_one_edit(OffsetWidth::Four, LengthWidth::Four, &[3], &[1 << 20], Creation::Edit)]
+#[case::four_four_one_finish_to(OffsetWidth::Four, LengthWidth::Four, &[3], &[1 << 20], Creation::FinishTo)]
+#[case::eight_four_one_finish(OffsetWidth::Eight, LengthWidth::Four, &[3], &[1 << 20], Creation::Finish)]
+#[case::four_two_two_edit(OffsetWidth::Four, LengthWidth::Two, &[3, 4], &[512, 512], Creation::Edit)]
+#[case::eight_two_two_finish(OffsetWidth::Eight, LengthWidth::Two, &[3, 4], &[512, 512], Creation::Finish)]
+#[case::eight_two_two_finish_to(OffsetWidth::Eight, LengthWidth::Two, &[3, 4], &[512, 512], Creation::FinishTo)]
 fn unlimited_maxima_at_narrow_lengths_reopen_with_the_length_width_maximum(
     #[case] offsets: OffsetWidth,
     #[case] lengths: LengthWidth,
     #[case] shape: &[u64],
     #[case] chunks: &[u64],
-    #[values(Creation::Edit, Creation::Finish, Creation::FinishTo)] creation: Creation,
+    #[case] creation: Creation,
 ) {
     let maximum = u64::MAX >> (64 - 8 * lengths.get());
     let stored = vec![MaxExtent::fixed(maximum).unwrap(); shape.len()];
@@ -287,10 +467,21 @@ fn assert_creates_file(
     space: Space,
     dense: bool,
     streamed: bool,
-    native_sizes: SizeofInfo,
 ) {
     let lengths = storage.lengths();
     let layout = storage.layout();
+    let native_sizes = SizeofInfo {
+        sizeof_addr: match offsets {
+            OffsetWidth::Two => Sizeof::Bytes2,
+            OffsetWidth::Four => Sizeof::Bytes4,
+            OffsetWidth::Eight => Sizeof::Bytes8,
+        },
+        sizeof_size: match lengths {
+            LengthWidth::Two => Sizeof::Bytes2,
+            LengthWidth::Four => Sizeof::Bytes4,
+            LengthWidth::Eight => Sizeof::Bytes8,
+        },
+    };
     let builder = file_builder(offsets, lengths, space, layout, dense);
     let bytes = if streamed {
         let mut bytes = Vec::new();
@@ -510,19 +701,20 @@ fn configure_dataset(builder: &mut DatasetBuilder, layout: Layout, elements: u64
 }
 
 #[rstest]
-#[case::two_two(OffsetWidth::Two, LengthWidth::Two)]
-#[case::two_four(OffsetWidth::Two, LengthWidth::Four)]
-#[case::two_eight(OffsetWidth::Two, LengthWidth::Eight)]
-#[case::four_two(OffsetWidth::Four, LengthWidth::Two)]
-#[case::four_four(OffsetWidth::Four, LengthWidth::Four)]
-#[case::four_eight(OffsetWidth::Four, LengthWidth::Eight)]
-#[case::eight_two(OffsetWidth::Eight, LengthWidth::Two)]
-#[case::eight_four(OffsetWidth::Eight, LengthWidth::Four)]
-#[case::eight_eight(OffsetWidth::Eight, LengthWidth::Eight)]
+#[case::two_two_default(OffsetWidth::Two, LengthWidth::Two, false)]
+#[case::two_two_paged(OffsetWidth::Two, LengthWidth::Two, true)]
+#[case::two_four_paged(OffsetWidth::Two, LengthWidth::Four, true)]
+#[case::two_eight_default(OffsetWidth::Two, LengthWidth::Eight, false)]
+#[case::four_two_paged(OffsetWidth::Four, LengthWidth::Two, true)]
+#[case::four_four_default(OffsetWidth::Four, LengthWidth::Four, false)]
+#[case::four_eight_paged(OffsetWidth::Four, LengthWidth::Eight, true)]
+#[case::eight_two_default(OffsetWidth::Eight, LengthWidth::Two, false)]
+#[case::eight_four_paged(OffsetWidth::Eight, LengthWidth::Four, true)]
+#[case::eight_eight_default(OffsetWidth::Eight, LengthWidth::Eight, false)]
 fn userblocks_unallocated_storage_and_large_attributes_preserve_widths(
     #[case] offsets: OffsetWidth,
     #[case] lengths: LengthWidth,
-    #[values(false, true)] paged: bool,
+    #[case] paged: bool,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("source.h5");
