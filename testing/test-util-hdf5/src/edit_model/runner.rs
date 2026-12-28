@@ -11,6 +11,7 @@ use hdf5_pure_engine::DatasetBuilder;
 use hdf5_pure_engine::File;
 use hdf5_pure_engine::FileAccessProperties;
 use hdf5_pure_engine::RepackOptions;
+use hdf5_pure_engine::ReusableSpaceStats;
 use hdf5_pure_engine::SyncPolicy;
 
 use crate::session;
@@ -248,6 +249,19 @@ impl EditRunner {
         self.session
             .as_ref()
             .map_or_else(|| self.fixture.file_size(), File::file_size)
+    }
+
+    #[expect(
+        clippy::missing_panics_doc,
+        reason = "this unpublished test runner panics when inspecting active session space fails"
+    )]
+    #[track_caller]
+    pub fn reusable_space_stats(&self) -> ReusableSpaceStats {
+        self.session().reusable_space_stats().unwrap()
+    }
+
+    pub const fn sync_policy(&self) -> SyncPolicy {
+        self.sync_policy
     }
 
     fn close_and_reopen(
@@ -514,6 +528,7 @@ mod tests {
             EditOp::Delete { path: "a".into() },
             EditOp::CloseAndReopen,
         ];
+        assert_eq!(runner.sync_policy(), SyncPolicy::OnClose);
         assert_eq!(runner.apply_all(&ops), ops.len());
         assert!(!runner.model().committed().contains_path("a"));
         assert!(runner.model().committed().contains_path("b/nums"));
@@ -769,6 +784,8 @@ mod tests {
             },
             EditOp::CloseAndReopen,
         ];
+        assert_eq!(runner.sync_policy(), SyncPolicy::Always);
+        assert_eq!(runner.reusable_space_stats().reusable_free_bytes(), 0);
         assert_eq!(runner.apply_all(&ops), ops.len());
         assert_eq!(runner.model().committed().datasets["nums"].values.len(), 8);
         assert_eq!(runner.model().committed().datasets["ascii"].values.len(), 4);
