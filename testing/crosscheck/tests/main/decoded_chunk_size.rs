@@ -3,7 +3,7 @@
 use hdf5_pure::File;
 use libhdf5::dataset::ChunkOpts;
 use rstest::rstest;
-use test_util_hdf5::file;
+use test_util_hdf5::native::file;
 
 #[rstest]
 #[case::unfiltered(false, false)]

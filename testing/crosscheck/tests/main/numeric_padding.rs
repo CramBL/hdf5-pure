@@ -12,7 +12,7 @@ use hdf5_pure::VariableLengthType;
 use libhdf5::Datatype as CDatatype;
 use libhdf5::datatype::{ByteOrder, Padding};
 use rstest::rstest;
-use test_util_hdf5::numeric::NumericClass;
+use test_util_hdf5::native::numeric::NumericClass;
 
 #[rstest]
 #[case::fixed_point(NumericClass::FixedPoint, false)]

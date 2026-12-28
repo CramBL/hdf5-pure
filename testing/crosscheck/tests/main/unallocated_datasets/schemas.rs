@@ -5,8 +5,8 @@ use libhdf5::datatype::ByteOrder as CByteOrder;
 use libhdf5::filters::Filter;
 use libhdf5::plist::dataset_create::Layout;
 use rstest::rstest;
-use test_util_hdf5::file;
-use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::native::file;
+use test_util_hdf5::native::numeric::ByteOrder;
 
 use super::support::{self, Creation};
 

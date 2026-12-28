@@ -11,9 +11,9 @@ use libhdf5::dataset::AllocTime;
 use libhdf5::file::LibraryVersion;
 use ndarray::{ArrayD, IxDyn};
 use rstest::rstest;
-use test_util_hdf5::chunk_index;
+use test_util_hdf5::native::chunk_index;
+use test_util_hdf5::native::region;
 use test_util_hdf5::reader::ReadBackend;
-use test_util_hdf5::region;
 
 #[rstest]
 fn reads_with_and_without_a_retained_index_match_libhdf5(

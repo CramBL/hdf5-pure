@@ -5,7 +5,7 @@ use hdf5_pure_core::FileSpaceSettings;
 use rstest::rstest;
 use test_util::disk_log::{self, DiskOp};
 use test_util_hdf5::file_space::oracle;
-use test_util_hdf5::large_page;
+use test_util_hdf5::native::large_page;
 
 use crate::edit::WriteEngine;
 use crate::image::WriteBuffering;

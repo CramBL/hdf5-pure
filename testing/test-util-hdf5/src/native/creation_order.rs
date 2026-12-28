@@ -134,7 +134,7 @@ pub fn names(count: usize) -> Vec<String> {
 ///
 /// Applies `indexing` and `thresholds` to the root and to `group_path`. The thresholds are the
 /// maximum compact and minimum dense link counts. Creates `count` datasets through
-/// [`crate::dense_links::populate_edit_group`]. The file has a 512-byte userblock and persistent
+/// [`crate::native::dense_links::populate_edit_group`]. The file has a 512-byte userblock and persistent
 /// free-space management. The caller owns `path` and removes the file after use.
 ///
 /// # Panics
@@ -163,7 +163,8 @@ pub fn write_link_fixture(
                 threshold: 1,
             })
     });
-    let file = crate::file::create_with_root_link_phase_change(path, &mut builder, thresholds);
+    let file =
+        crate::native::file::create_with_root_link_phase_change(path, &mut builder, thresholds);
     let group = if group_path == "/" {
         file.group("/").unwrap()
     } else {
@@ -179,7 +180,7 @@ pub fn write_link_fixture(
             .create(group_path)
             .unwrap()
     };
-    crate::dense_links::populate_edit_group(&group, count);
+    crate::native::dense_links::populate_edit_group(&group, count);
     drop(group);
     file.close().unwrap();
 }
@@ -295,7 +296,7 @@ pub fn write_link_ancestor_fixture(path: &Path, indexing: Indexing) {
             .with_gcpl(|properties| properties.link_creation_order(indexing.link_order()))
             .create("child")
             .unwrap();
-        crate::dense_links::populate_edit_group(&group, 12);
+        crate::native::dense_links::populate_edit_group(&group, 12);
         drop(group);
         reference.close().unwrap();
     }

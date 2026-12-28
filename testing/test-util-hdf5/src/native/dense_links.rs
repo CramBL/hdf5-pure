@@ -465,7 +465,7 @@ pub fn added_group_link_count(path: &Path, parent: &str) -> u64 {
 /// Panics if libhdf5 cannot create, configure, populate, or close the fixture.
 #[cfg(feature = "__libhdf5-1.10")]
 pub fn write_filtered_link_fixture(path: &Path, count: usize, thresholds: (u32, u32)) {
-    let file = crate::file::libhdf5_create_v18(path);
+    let file = crate::native::file::libhdf5_create_v18(path);
     let group = file
         .create_group_builder()
         .with_gcpl(|properties| {
@@ -590,7 +590,7 @@ fn create_with_root_link_properties(
                 .userblock(userblock)
                 .link_creation_order(order.creation_order())
         });
-    crate::file::create_with_root_link_phase_change(path, &mut builder, thresholds)
+    crate::native::file::create_with_root_link_phase_change(path, &mut builder, thresholds)
 }
 
 /// Renames a link through libhdf5 using raw name bytes.

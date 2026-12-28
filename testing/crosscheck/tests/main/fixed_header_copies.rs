@@ -8,8 +8,8 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::{ObjectHeaderContinuedChunkZero, ObjectHeaderRootChunk};
 use hdf5_pure_metadata::__private::superblock;
-use test_util_hdf5::file;
-use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::native::file;
+use test_util_hdf5::native::numeric::ByteOrder;
 use test_util_hdf5::session;
 
 use crate::test_util::c_object;

@@ -16,9 +16,10 @@ use libhdf5::file::LibraryVersion;
 use libhdf5::types::VarLenUnicode;
 
 use rstest::rstest;
-use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::native::numeric::ByteOrder;
+use test_util_hdf5::native::{absence, file};
 use test_util_hdf5::session::EditFixture;
-use test_util_hdf5::{absence, assertion, file, fixtures};
+use test_util_hdf5::{assertion, fixtures};
 
 use crate::test_util::hard_link_graphs::RepeatedObjectGraph;
 use crate::test_util::hard_link_graphs::TreeGraph;

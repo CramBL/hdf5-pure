@@ -10,7 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use hdf5_pure::{AttrValue, File};
 use libhdf5::plist::group_create::{AttrPhaseChange, GroupCreate, GroupCreateBuilder};
 
-use test_util_hdf5::file;
+use test_util_hdf5::native::file;
 use test_util_hdf5::session;
 
 /// The custom attribute thresholds stored on the fixture objects.

@@ -849,7 +849,7 @@ fn scale_offset_fill_policies_match_native_parameters_and_values<T>(
         FillTime::Never => NativeFillTime::Never,
     };
     {
-        let reference = test_util_hdf5::file::libhdf5_create_v110(&reference_path);
+        let reference = test_util_hdf5::native::file::libhdf5_create_v110(&reference_path);
         {
             let dataset = reference
                 .new_dataset::<T>()

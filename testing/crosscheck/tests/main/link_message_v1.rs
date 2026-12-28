@@ -8,7 +8,7 @@ use hdf5_pure_format::__private::{
     OwnedLink, UserLinkKind,
 };
 use rstest::rstest;
-use test_util_hdf5::{file, user_defined_link};
+use test_util_hdf5::native::{file, user_defined_link};
 
 #[rstest]
 #[case::version_1_empty(file::libhdf5_create_earliest, b"")]

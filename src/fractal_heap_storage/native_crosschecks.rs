@@ -30,7 +30,7 @@ fn c_written_filtered_huge_objects_have_exact_storage_and_contents(
     #[case] base: usize,
 ) {
     let path = test_util::temp::temp_path("filtered_huge.h5");
-    test_util_hdf5::fractal_heap::write_filtered_huge(&path, direct);
+    test_util_hdf5::native::fractal_heap::write_filtered_huge(&path, direct);
     let mut bytes = vec![0; base];
     bytes.extend_from_slice(&std::fs::read(&path).unwrap());
     let file = crate::File::from_bytes(bytes.clone()).unwrap();

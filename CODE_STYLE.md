@@ -281,7 +281,7 @@ assert_eq!(reason, "chunk logical byte size exceeds the 4 GiB format limit");
 
 An error from the C library follows the same rule: the test asserts the major and minor codes the condition produces, `err.contains_major(MajorErrorCode::Symbol)` and `err.contains_minor(MinorErrorCode::NotFound)`, or the frames in order where the order matters. Where one code covers two conditions, the test asserts what separates them.
 
-Use `test_util_hdf5::absence::assert_libhdf5_absent` to distinguish a missing object from corrupt metadata.
+Use `test_util_hdf5::native::absence::assert_libhdf5_absent` to distinguish a missing object from corrupt metadata.
 
 `libhdf5::Error::Internal` is a failure in the binding. A test does not accept it in place of an error from the library.
 

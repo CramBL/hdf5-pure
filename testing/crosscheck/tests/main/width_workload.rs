@@ -11,10 +11,10 @@ use libhdf5::types::VarLenUnicode;
 use rstest::rstest;
 use test_util_hdf5::__private::width_workload::{Case, Index, Phase};
 use test_util_hdf5::dataset;
-use test_util_hdf5::file;
 use test_util_hdf5::file_space::oracle;
 use test_util_hdf5::file_space::persisted::PersistedStrategy;
-use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::native::file;
+use test_util_hdf5::native::numeric::ByteOrder;
 
 #[rstest]
 #[case::two_two(OffsetWidth::Two, LengthWidth::Two)]

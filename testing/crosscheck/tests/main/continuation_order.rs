@@ -19,7 +19,7 @@ use test_util::object_header::v1;
 use test_util::object_header::v2;
 use test_util::temp;
 use test_util::widths::Widths;
-use test_util_hdf5::file;
+use test_util_hdf5::native::file;
 use test_util_hdf5::reader::ReadBackend;
 use test_util_hdf5::storage;
 

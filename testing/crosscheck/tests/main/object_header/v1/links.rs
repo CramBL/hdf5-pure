@@ -19,10 +19,10 @@ use test_util::object_header::v1;
 use test_util::object_header::v1::Record;
 use test_util::widths::Widths;
 use test_util_hdf5::__private::c_object;
-use test_util_hdf5::file;
+use test_util_hdf5::native::file;
+use test_util_hdf5::native::soft_link;
+use test_util_hdf5::native::soft_link::NativeLink;
 use test_util_hdf5::session;
-use test_util_hdf5::soft_link;
-use test_util_hdf5::soft_link::NativeLink;
 
 /// Writes a file whose group `g` tracks link creation order as `order` and holds a dataset `d`, an
 /// attribute `units`, the links `soft` and `external`, and `fillers` more soft links.

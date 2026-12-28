@@ -7,7 +7,7 @@ use test_util::data_layout::UNDEFINED_ADDRESS;
 use test_util::object_header::Message;
 use test_util::object_header::MessageType;
 use test_util::object_header::v2;
-use test_util_hdf5::file;
+use test_util_hdf5::native::file;
 use test_util_hdf5::session;
 
 #[rstest]

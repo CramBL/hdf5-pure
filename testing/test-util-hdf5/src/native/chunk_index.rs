@@ -5,7 +5,7 @@ use libhdf5::Extent;
 use libhdf5::H5Type;
 use libhdf5::dataset::AllocTime;
 
-use crate::file;
+use crate::native::file;
 
 /// Writes `values` as the dataset `d` of a new file, configured for libhdf5 to select `index`.
 ///

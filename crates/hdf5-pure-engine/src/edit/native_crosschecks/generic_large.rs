@@ -6,8 +6,8 @@ use hdf5_pure_space::__private::Extent;
 use hdf5_pure_space::__private::FreeClass;
 use rstest::rstest;
 use test_util::temp;
-use test_util_hdf5::native_fixtures::Fixture;
-use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::native::fixtures::Fixture;
+use test_util_hdf5::native::numeric::ByteOrder;
 
 use crate::FileLocking;
 use crate::PersistedFreeSpacePolicy;
@@ -75,7 +75,7 @@ fn native_generic_large_reclamation_keeps_partial_tails_unavailable() {
     let engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     engine.assert_generic_large_tails(tail, padding);
     drop(engine);
-    let file = test_util_hdf5::file::libhdf5_open(&path);
+    let file = test_util_hdf5::native::file::libhdf5_open(&path);
     assert!(file.member_names().unwrap().is_empty());
     assert!(file.attr_names().unwrap().is_empty());
     file.close().unwrap();

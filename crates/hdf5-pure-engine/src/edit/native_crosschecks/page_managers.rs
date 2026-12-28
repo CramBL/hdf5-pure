@@ -4,7 +4,7 @@ use hdf5_pure_space::__private::Extent;
 use hdf5_pure_space::__private::FreeList;
 use rstest::rstest;
 use test_util_hdf5::file_space::oracle;
-use test_util_hdf5::page_managers;
+use test_util_hdf5::native::page_managers;
 
 use crate::File;
 use crate::FileLocking;

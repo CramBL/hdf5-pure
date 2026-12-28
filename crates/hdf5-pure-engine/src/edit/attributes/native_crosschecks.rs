@@ -16,7 +16,7 @@ use hdf5_pure_metadata::__private::ImageFormat;
 use hdf5_pure_metadata::__private::superblock;
 use rstest::rstest;
 use test_util_hdf5::attr;
-use test_util_hdf5::file;
+use test_util_hdf5::native::file;
 
 use super::{AttrOp, CompactAttrFixup, EditedAttrs};
 use crate::edit::WriteEngine;

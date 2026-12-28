@@ -8,7 +8,7 @@
 //! the flags byte its caller chooses.
 
 use test_util::object_header::{MessageFlags, MessageType, v1};
-use test_util_hdf5::file;
+use test_util_hdf5::native::file;
 
 /// Writes a file with one dataset and one attribute on the root group, under a low library bound
 /// of `H5F_LIBVER_EARLIEST`.

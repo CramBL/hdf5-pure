@@ -171,7 +171,7 @@ pub fn assert_symbol_tables(file: &File, bytes: &[u8], fixture: Fixture) {
 ///
 /// Panics if native creation, writing, or close fails.
 pub fn write_libhdf5(path: &Path, fixture: Fixture) {
-    let file = crate::file::libhdf5_create_earliest(path);
+    let file = crate::native::file::libhdf5_create_earliest(path);
     match fixture {
         Fixture::NestedGroups => {
             let a = file.create_group("a").unwrap();
@@ -214,7 +214,7 @@ pub fn write_libhdf5(path: &Path, fixture: Fixture) {
 /// Panics if the file cannot be opened, native metadata or values cannot be read,
 /// any observation differs from the fixture, or close fails.
 pub fn assert_libhdf5_contents(path: &Path, fixture: Fixture, byte_order: ByteOrder) {
-    let file = crate::file::libhdf5_open(path);
+    let file = crate::native::file::libhdf5_open(path);
     for GroupContents {
         path,
         groups,

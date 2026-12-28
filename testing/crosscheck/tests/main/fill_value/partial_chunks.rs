@@ -8,7 +8,7 @@ use std::path::Path;
 
 use hdf5_pure::{DeflateLevel, File, FileBuilder, FillTime, MaxExtent, ScaleOffset};
 use test_util_hdf5::dataset::{self, Filter, Unlimited};
-use test_util_hdf5::file;
+use test_util_hdf5::native::file;
 use test_util_hdf5::session;
 
 #[test]

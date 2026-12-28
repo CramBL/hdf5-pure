@@ -54,7 +54,7 @@ use libhdf5::datatype::ByteOrder as NativeByteOrder;
 use libhdf5::plist::file_create::FileSpaceStrategy as NativeStrategy;
 
 #[cfg(feature = "__libhdf5-1.10")]
-use crate::numeric::ByteOrder as NumericOrder;
+use crate::native::numeric::ByteOrder as NumericOrder;
 use crate::storage;
 
 /// Checks the complete hierarchy, numeric contents, chunking, and persistence properties.
@@ -239,7 +239,7 @@ pub fn assert_storage(file: &File, image: &[u8]) {
 /// Panics if opening, reading, or close fails, or any observation differs from the edited fixture.
 #[cfg(feature = "__libhdf5-1.10")]
 pub fn assert_native_after_edit(path: &Path, order: NumericOrder) {
-    let file = crate::file::libhdf5_open(path);
+    let file = crate::native::file::libhdf5_open(path);
     let mut names = file.member_names().unwrap();
     names.sort();
     assert_eq!(names, ["added", "keep"]);

@@ -9,7 +9,7 @@ use test_util::object_header::v1;
 use test_util::object_header::v2::{self, HeaderFlags};
 use test_util::widths::Widths;
 use test_util_hdf5::__private::c_object;
-use test_util_hdf5::file;
+use test_util_hdf5::native::file;
 
 #[test]
 fn a_native_version_1_prefix_ends_where_its_first_record_starts() {

@@ -11,7 +11,7 @@ use libhdf5::dataset::ChunkOpts;
 use libhdf5::plist::file_create::FileSpaceStrategy;
 
 use crate::file_space;
-use crate::numeric::ByteOrder;
+use crate::native::numeric::ByteOrder;
 
 /// Chunk records, persisted free sections, and values read through libhdf5.
 #[derive(Debug)]
@@ -84,7 +84,7 @@ impl Observation {
 /// # Examples
 ///
 /// ```
-/// use test_util_hdf5::allocation_publication::{self, Observation};
+/// use test_util_hdf5::native::allocation_publication::{self, Observation};
 ///
 /// let directory = tempfile::tempdir()?;
 /// let path = directory.path().join("publication.h5");
@@ -138,7 +138,7 @@ pub enum TailEncoding {
 /// ```
 /// use core::num::NonZeroUsize;
 ///
-/// use test_util_hdf5::allocation_publication::{self, Observation, TailEncoding};
+/// use test_util_hdf5::native::allocation_publication::{self, Observation, TailEncoding};
 ///
 /// let directory = tempfile::tempdir()?;
 /// let path = directory.path().join("filtered.h5");

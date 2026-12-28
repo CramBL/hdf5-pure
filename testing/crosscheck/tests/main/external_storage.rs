@@ -5,7 +5,8 @@ use hdf5_pure::{File, RepackOptions};
 use libhdf5::plist::DatasetCreate;
 use libhdf5::plist::dataset_create::ExternalFile;
 
-use test_util_hdf5::{assertion, file, session};
+use test_util_hdf5::native::file;
+use test_util_hdf5::{assertion, session};
 
 const N: usize = 16;
 

@@ -48,7 +48,7 @@ use libhdf5::types::VarLenArray;
 /// Panics if opening, reading, or closing fails, or an observation differs from
 /// the expected image.
 pub fn assert_contents(path: &Path) {
-    let file = crate::file::libhdf5_open(path);
+    let file = crate::native::file::libhdf5_open(path);
     assert_eq!(file.userblock(), USERBLOCK_SIZE);
     let image = Observation { file: &file };
     let no_datasets: &[&str] = &[];
@@ -159,7 +159,7 @@ pub fn assert_contents(path: &Path) {
 /// Panics if opening, reading, or closing fails, or an observation differs from
 /// the expected image.
 pub fn assert_mismatched_contents(path: &Path) {
-    let file = crate::file::libhdf5_open(path);
+    let file = crate::native::file::libhdf5_open(path);
     assert_eq!(file.userblock(), USERBLOCK_SIZE);
     let image = Observation { file: &file };
     let no_datasets: &[&str] = &[];

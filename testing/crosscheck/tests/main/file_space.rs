@@ -71,12 +71,12 @@ use test_util::object_header::v2 as header_bytes;
 use test_util::range;
 use test_util::userblock::Userblock;
 use test_util::widths::Widths;
-use test_util_hdf5::absence;
 use test_util_hdf5::dataset::Unlimited;
 use test_util_hdf5::file_space;
 use test_util_hdf5::file_space::oracle::{self, FreeSpaceOracleCheckpoint};
 use test_util_hdf5::file_space::persisted::PersistedStrategy;
-use test_util_hdf5::page_publication;
+use test_util_hdf5::native::absence;
+use test_util_hdf5::native::page_publication;
 use test_util_hdf5::paged;
 use test_util_hdf5::reader::ReadBackend;
 use test_util_hdf5::session;
@@ -450,7 +450,7 @@ fn deleting_a_native_root_self_link_preserves_live_values_and_heap_bytes(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("delete-root-self-link.h5");
     let original = "retained string";
-    let native = test_util_hdf5::file::libhdf5_create_v110(&path);
+    let native = test_util_hdf5::native::file::libhdf5_create_v110(&path);
     native.link_hard("/", "self").unwrap();
     native
         .new_dataset::<i32>()

@@ -15,9 +15,9 @@ use libhdf5::file::LibraryVersion;
 use libhdf5::plist::file_create::FileSpaceStrategy as NativeSpace;
 use rstest::rstest;
 use test_util_hdf5::__private::c_object;
-use test_util_hdf5::absence;
 use test_util_hdf5::file_space::oracle;
-use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::native::absence;
+use test_util_hdf5::native::numeric::ByteOrder;
 use test_util_hdf5::storage;
 
 #[rstest]

@@ -22,9 +22,9 @@ use test_util::object_header::{Message, MessageType as RecordType};
 use test_util::superblock::v0 as v0_superblock;
 use test_util::superblock::v2 as v2_superblock;
 use test_util::widths::Widths;
-use test_util_hdf5::absence;
-use test_util_hdf5::file;
-use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::native::absence;
+use test_util_hdf5::native::file;
+use test_util_hdf5::native::numeric::ByteOrder;
 use test_util_hdf5::session;
 
 use crate::test_util::c_object;

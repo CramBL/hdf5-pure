@@ -22,7 +22,7 @@ use libhdf5::File;
 ///
 /// ```
 /// use test_util::temp;
-/// use test_util_hdf5::fractal_heap;
+/// use test_util_hdf5::native::fractal_heap;
 ///
 /// let path = temp::temp_path("heap.h5");
 /// fractal_heap::write_filtered_huge(&path, true);

@@ -11,7 +11,7 @@ use libhdf5::types::{
 use libhdf5::{H5Type, Hyperslab, SliceOrIndex};
 use ndarray::IxDyn;
 
-use crate::file;
+use crate::native::file;
 
 /// String encodings used in reference region files.
 #[derive(Clone, Copy, Debug)]

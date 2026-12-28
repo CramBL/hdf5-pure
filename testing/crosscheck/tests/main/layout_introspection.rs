@@ -27,7 +27,7 @@ use libhdf5::file::LibraryVersion;
 use rstest::rstest;
 use test_util::data_layout;
 use test_util_hdf5::dataset;
-use test_util_hdf5::file;
+use test_util_hdf5::native::file;
 use test_util_hdf5::reader::ReadBackend;
 use test_util_hdf5::session;
 

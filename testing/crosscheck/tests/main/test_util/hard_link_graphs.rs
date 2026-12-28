@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use test_util_hdf5::file;
+use test_util_hdf5::native::file;
 
 /// A source group at `g` that reaches one object through two hard links.
 #[derive(Clone, Copy, Debug)]

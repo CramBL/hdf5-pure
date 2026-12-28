@@ -24,11 +24,12 @@ use libhdf5::ReferencedObject;
 use libhdf5::plist::file_create::FileSpaceStrategy as CStrategy;
 use rstest::rstest;
 
-use test_util_hdf5::chunk_filter;
-use test_util_hdf5::chunk_index;
 use test_util_hdf5::file_space;
+use test_util_hdf5::native::chunk_filter;
+use test_util_hdf5::native::chunk_index;
+use test_util_hdf5::native::{absence, file};
 use test_util_hdf5::session;
-use test_util_hdf5::{absence, assertion, file, fixtures};
+use test_util_hdf5::{assertion, fixtures};
 
 use crate::test_util::hard_link_graphs::RepeatedObjectGraph;
 use crate::test_util::hard_link_graphs::TreeGraph;
@@ -594,7 +595,7 @@ fn repack_roundtrips_c_object_reference_dataset(#[case] strategy: Option<FileSpa
             .unwrap()
             .write(&refs)
             .unwrap();
-        test_util_hdf5::dense_links::rename_link_bytes(&file, b"raw", b"x\xff");
+        test_util_hdf5::native::dense_links::rename_link_bytes(&file, b"raw", b"x\xff");
         drop(grp);
         file.close().unwrap();
     }

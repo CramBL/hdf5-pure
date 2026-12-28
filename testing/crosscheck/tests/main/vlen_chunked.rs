@@ -26,7 +26,8 @@ use libhdf5::plist::file_create::FileSpaceStrategy as CStrategy;
 use libhdf5::types::VarLenUnicode;
 use rstest::rstest;
 
-use test_util_hdf5::{dataset, file, lock, session};
+use test_util_hdf5::native::file;
+use test_util_hdf5::{dataset, lock, session};
 
 /// Assert both libraries agree with `expected`, and that the C library also
 /// reports the layout we intended (chunked, not silently contiguous).

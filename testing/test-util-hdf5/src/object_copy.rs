@@ -143,7 +143,7 @@ pub fn write_legacy_reference(file: &NativeFile, site: ReferenceSite) {
 /// of references, the target is not a dataset, or its complete values differ from `[expected]`.
 #[cfg(feature = "libhdf5")]
 pub fn assert_legacy_reference(path: &Path, site: ReferenceSite, expected: u32) {
-    let file = crate::file::libhdf5_open(path);
+    let file = crate::native::file::libhdf5_open(path);
     let references = match site {
         ReferenceSite::Dataset => file
             .dataset("references")

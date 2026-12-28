@@ -16,10 +16,10 @@ use test_util::symbol_table;
 use test_util::symbol_table::Entry;
 use test_util::widths::Widths;
 use test_util_hdf5::__private::c_object;
-use test_util_hdf5::file;
+use test_util_hdf5::native::file;
+use test_util_hdf5::native::soft_link;
+use test_util_hdf5::native::soft_link::NativeLink;
 use test_util_hdf5::session;
-use test_util_hdf5::soft_link;
-use test_util_hdf5::soft_link::NativeLink;
 
 /// Writes a file whose group at `group_path` holds a dataset `d`, an attribute `units`, and the
 /// soft links `absolute`, `relative`, and `dangling`.

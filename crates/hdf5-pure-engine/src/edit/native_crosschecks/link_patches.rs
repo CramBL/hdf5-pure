@@ -3,8 +3,8 @@ use alloc::collections::BTreeMap;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_format::__private::OwnedLinkTarget;
 use rstest::rstest;
-use test_util_hdf5::creation_order;
-use test_util_hdf5::file;
+use test_util_hdf5::native::creation_order;
+use test_util_hdf5::native::file;
 
 use crate::File;
 use crate::edit::group_inspection;

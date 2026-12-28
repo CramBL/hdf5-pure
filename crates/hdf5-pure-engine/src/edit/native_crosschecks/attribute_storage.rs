@@ -7,8 +7,8 @@ use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeCreationOrderIndex;
 use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_metadata::__private::attribute;
-use test_util_hdf5::creation_order;
-use test_util_hdf5::file;
+use test_util_hdf5::native::creation_order;
+use test_util_hdf5::native::file;
 
 use crate::edit::WriteEngine;
 use crate::edit::attributes;

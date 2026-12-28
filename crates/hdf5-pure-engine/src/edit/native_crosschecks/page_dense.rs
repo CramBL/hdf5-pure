@@ -8,8 +8,8 @@ use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_metadata::__private::fractal_heap_storage;
 use hdf5_pure_metadata::__private::fractal_heap_storage::FractalHeapAllocation;
 use rstest::rstest;
-use test_util_hdf5::creation_order::Indexing;
-use test_util_hdf5::page_dense::{self, Contents};
+use test_util_hdf5::native::creation_order::Indexing;
+use test_util_hdf5::native::page_dense::{self, Contents};
 
 use crate::edit::WriteEngine;
 use crate::edit::attributes;

@@ -42,8 +42,8 @@ use test_util::extensible_array;
 use test_util::extensible_array::HeaderStats as NativeHeaderStats;
 use test_util::object_header::MessageType as FixtureMessage;
 use test_util::object_header::v2;
-use test_util_hdf5::chunk_filter;
-use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::native::chunk_filter;
+use test_util_hdf5::native::numeric::ByteOrder;
 use test_util_hdf5::session;
 
 use crate::test_util::array_index;

@@ -178,7 +178,7 @@ fn typed_sweeps_read_reference_chunks_without_retaining_indexes(
 ) {
     let path = temp::temp_path("sweep.h5");
     let rows = 180_005;
-    let expected = test_util_hdf5::numeric::write_chunked_sweep(&path, rows, sparse);
+    let expected = test_util_hdf5::native::numeric::write_chunked_sweep(&path, rows, sparse);
     let options = FileAccessProperties::new().with_chunk_cache(ChunkCacheConfig::disabled());
     let file = if streaming {
         File::open_with_options(&path, options).unwrap()

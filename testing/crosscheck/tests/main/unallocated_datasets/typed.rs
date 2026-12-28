@@ -14,8 +14,8 @@ use libhdf5::types::FixedAscii as NativeAscii;
 use libhdf5::types::TypeDescriptor;
 use rstest::rstest;
 use test_util_hdf5::dataset::AppendMode;
-use test_util_hdf5::file;
 use test_util_hdf5::file_space;
+use test_util_hdf5::native::file;
 use test_util_hdf5::session;
 
 use super::support::{self, Creation};

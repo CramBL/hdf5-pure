@@ -10,7 +10,7 @@ use test_util::allocation_oracle::Interval;
 use test_util::bytes;
 use test_util::data_layout;
 use test_util::disk_log::FailurePoint;
-use test_util_hdf5::allocation_publication;
+use test_util_hdf5::native::allocation_publication;
 
 use super::super::Observation;
 use super::super::lifecycle;

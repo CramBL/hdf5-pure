@@ -6,9 +6,9 @@ use hdf5_pure::Hyperslab;
 use libhdf5::dataset::Layout;
 use ndarray::IxDyn;
 use rstest::rstest;
-use test_util_hdf5::file;
+use test_util_hdf5::native::file;
+use test_util_hdf5::native::region::{self, StringKind};
 use test_util_hdf5::reader::ReadBackend;
-use test_util_hdf5::region::{self, StringKind};
 
 #[rstest]
 #[case::matrix(&[4, 5], &[1, 1], &[2, 3], &[6, 7, 8, 11, 12, 13])]

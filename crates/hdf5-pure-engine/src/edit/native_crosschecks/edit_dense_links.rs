@@ -4,7 +4,7 @@ use hdf5_pure_format::__private::FractalHeapHeader;
 use hdf5_pure_format::__private::GroupLinkStorage;
 use hdf5_pure_format::__private::OwnedLinkTarget;
 use rstest::rstest;
-use test_util_hdf5::dense_links;
+use test_util_hdf5::native::dense_links;
 
 use crate::File;
 use crate::edit::group_inspection;

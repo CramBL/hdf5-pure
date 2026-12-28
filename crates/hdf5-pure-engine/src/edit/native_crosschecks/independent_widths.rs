@@ -26,10 +26,10 @@ use test_util::disk_log::{IoEvent, IoOutcome};
 use test_util_hdf5::attr;
 use test_util_hdf5::dataset;
 use test_util_hdf5::dataset::FiniteChunkIndex;
-use test_util_hdf5::file;
 use test_util_hdf5::file_space;
 use test_util_hdf5::file_space::oracle;
-use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::native::file;
+use test_util_hdf5::native::numeric::ByteOrder;
 use test_util_hdf5::object_copy::{self, ReferenceSite};
 
 use crate::ChunkIndex;

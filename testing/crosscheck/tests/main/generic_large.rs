@@ -10,8 +10,8 @@ use test_util_hdf5::file_space::oracle;
 use test_util_hdf5::generic_large;
 use test_util_hdf5::generic_large::HeaderImage;
 use test_util_hdf5::generic_large::State;
-use test_util_hdf5::native_fixtures::Fixture;
-use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::native::fixtures::Fixture;
+use test_util_hdf5::native::numeric::ByteOrder;
 use test_util_hdf5::reader::ReadBackend;
 use test_util_hdf5::session;
 

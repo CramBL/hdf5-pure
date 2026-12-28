@@ -8,7 +8,7 @@ use libhdf5::plist::file_create::{FileSpaceStrategy as NativeStrategy, Sizeof, S
 use rstest::rstest;
 use test_util_hdf5::__private::ownership_append;
 use test_util_hdf5::dataset;
-use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::native::numeric::ByteOrder;
 use test_util_hdf5::session;
 
 use crate::test_util::array_index;

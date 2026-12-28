@@ -62,7 +62,7 @@ use libhdf5::dataset::Layout as NativeLayout;
 use libhdf5::datatype::ByteOrder as NativeByteOrder;
 
 #[cfg(feature = "__libhdf5-1.10")]
-use crate::numeric::ByteOrder as NumericOrder;
+use crate::native::numeric::ByteOrder as NumericOrder;
 use crate::storage;
 
 /// The expected hierarchy before or after root-attribute and dataset-deletion edits.
@@ -244,7 +244,7 @@ pub fn assert_independent_spans(file: &File, image: &[u8]) {
 /// Panics if opening, reading, or close fails, or any observation differs from the edited fixture.
 #[cfg(feature = "__libhdf5-1.10")]
 pub fn assert_native_after_probe(path: &Path, order: NumericOrder) {
-    let file = crate::file::libhdf5_open(path);
+    let file = crate::native::file::libhdf5_open(path);
     assert_eq!(file.member_names().unwrap(), ["d"]);
     assert_eq!(file.attr_names().unwrap(), ["probe"]);
     {

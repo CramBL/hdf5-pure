@@ -10,7 +10,8 @@ use libhdf5::file::LibraryVersion;
 use libhdf5::plist::file_create::FileSpaceStrategy as CStrategy;
 
 use test_util_hdf5::dataset::{self, Filter, Unlimited};
-use test_util_hdf5::{file, file_space, paged, session};
+use test_util_hdf5::native::file;
+use test_util_hdf5::{file_space, paged, session};
 
 #[test]
 #[cfg(target_endian = "little")]

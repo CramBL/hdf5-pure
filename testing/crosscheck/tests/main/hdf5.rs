@@ -12,8 +12,9 @@ use hdf5_pure::{
 use libhdf5::types::{FixedAscii, FixedUnicode, TypeDescriptor};
 
 use rstest::rstest;
-use test_util_hdf5::numeric;
-use test_util_hdf5::{file, fixtures};
+use test_util_hdf5::fixtures;
+use test_util_hdf5::native::file;
+use test_util_hdf5::native::numeric;
 
 /// Read a MATLAB-style variable-length ASCII attribute from an `libhdf5::Attribute`.
 /// Our serializer emits the same `H5T_VLEN { H5T_STRING { STRSIZE 1 } }` shape

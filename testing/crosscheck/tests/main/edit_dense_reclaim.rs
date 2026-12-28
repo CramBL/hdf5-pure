@@ -31,8 +31,8 @@ use rstest::rstest;
 use test_util::fractal_heap;
 use test_util::free_space;
 use test_util::range;
-use test_util_hdf5::absence;
-use test_util_hdf5::creation_order::{self, Indexing};
+use test_util_hdf5::native::absence;
+use test_util_hdf5::native::creation_order::{self, Indexing};
 use test_util_hdf5::session;
 use test_util_hdf5::storage;
 

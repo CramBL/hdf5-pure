@@ -1,0 +1,37 @@
+//! Test fixtures, file helpers, and observations through libhdf5.
+
+pub mod absence;
+#[cfg(feature = "__libhdf5-1.10")]
+pub mod allocation_publication;
+pub mod attribute_versions;
+#[cfg(feature = "__libhdf5-1.10")]
+pub mod chunk_filter;
+#[cfg(feature = "__libhdf5-1.10")]
+pub mod chunk_index;
+#[cfg(feature = "__libhdf5-1.10")]
+pub mod creation_order;
+pub mod dense_links;
+#[cfg(feature = "__libhdf5-1.10")]
+pub mod exotic_attributes;
+pub mod file;
+#[cfg(feature = "__libhdf5-1.10")]
+pub mod fixtures;
+#[cfg(feature = "__libhdf5-bundled")]
+pub mod fractal_heap;
+pub mod heap_interop;
+#[cfg(feature = "__libhdf5-1.10")]
+pub mod large_page;
+pub mod numeric;
+#[cfg(feature = "__libhdf5-1.10")]
+pub mod page_dense;
+#[cfg(feature = "__libhdf5-1.10")]
+pub mod page_managers;
+#[cfg(feature = "__libhdf5-1.10")]
+pub mod page_object_headers;
+#[cfg(feature = "__libhdf5-1.10")]
+pub mod page_publication;
+pub mod region;
+pub mod soft_link;
+#[cfg(feature = "__libhdf5-1.10")]
+pub mod space_ownership;
+pub mod user_defined_link;

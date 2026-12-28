@@ -10,7 +10,7 @@ use test_util::link_info::{self, CreationIndex};
 use test_util::object_header::v2::{self, HeaderFlags};
 use test_util::object_header::{Message, MessageType as FixtureType};
 use test_util_hdf5::__private::c_object;
-use test_util_hdf5::file;
+use test_util_hdf5::native::file;
 
 #[rstest]
 #[case::without_flags(HeaderFlags::default(), &[0x0C, 0xFF, 0xFF])]

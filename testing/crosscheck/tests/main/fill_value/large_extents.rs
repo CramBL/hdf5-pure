@@ -1,7 +1,7 @@
 use hdf5_pure::{ChunkIndex, File};
 use libhdf5::plist::dataset_create::Layout;
 use rstest::rstest;
-use test_util_hdf5::file;
+use test_util_hdf5::native::file;
 
 #[rstest]
 #[case::unallocated_buffered(false, false, 4_294_967_360, 7.0)]

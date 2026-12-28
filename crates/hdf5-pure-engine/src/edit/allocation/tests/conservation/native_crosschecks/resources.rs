@@ -4,9 +4,9 @@ use std::path::Path;
 use rstest::rstest;
 use test_util::allocation_oracle::Coverage;
 use test_util::allocation_oracle::Interval;
-use test_util_hdf5::allocation_publication;
 use test_util_hdf5::file_space;
 use test_util_hdf5::file_space::publication;
+use test_util_hdf5::native::allocation_publication;
 
 use crate::File;
 

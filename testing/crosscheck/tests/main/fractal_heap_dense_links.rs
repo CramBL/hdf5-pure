@@ -32,7 +32,7 @@ use hdf5_pure_format::__private::{
     FractalHeapIdLayout, FractalHeapLayout, LengthWidth, LinkMessage, ManagedHeapPlan, OffsetWidth,
 };
 use rstest::rstest;
-use test_util_hdf5::heap_interop;
+use test_util_hdf5::native::heap_interop;
 use test_util_hdf5::reader::ReadBackend;
 use test_util_hdf5::session;
 

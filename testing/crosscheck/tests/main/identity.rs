@@ -5,8 +5,8 @@
 use rstest::rstest;
 use test_util::identity::Fixture;
 use test_util::temp;
-use test_util_hdf5::native_fixtures::Fixture as NativeFixture;
-use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::native::fixtures::Fixture as NativeFixture;
+use test_util_hdf5::native::numeric::ByteOrder;
 
 #[rstest]
 #[case::committed_datatype_v1(Fixture::CommittedDatatypeV1)]

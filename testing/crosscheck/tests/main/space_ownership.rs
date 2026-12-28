@@ -10,9 +10,9 @@ use tempfile::TempDir;
 use test_util::fractal_heap;
 use test_util::global_heap;
 use test_util::widths::Widths;
+use test_util_hdf5::native::space_ownership;
+use test_util_hdf5::native::space_ownership::SharedStorage;
 use test_util_hdf5::session;
-use test_util_hdf5::space_ownership;
-use test_util_hdf5::space_ownership::SharedStorage;
 use test_util_hdf5::storage;
 
 use crate::heap_allocations;
