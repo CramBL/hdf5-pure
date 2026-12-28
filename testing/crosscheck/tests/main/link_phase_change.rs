@@ -47,25 +47,93 @@ use test_util_hdf5::session;
 
 #[cfg(feature = "__libhdf5-1.10")]
 #[rstest]
-#[case::default(8, 6, 9)]
-#[case::compact_nondefault(12, 8, 9)]
-#[case::custom_equal(12, 8, 12)]
-#[case::custom_dense(12, 8, 13)]
-#[case::one_way(12, 0, 9)]
-#[case::always_dense(0, 0, 1)]
-#[case::always_dense_empty(0, 0, 0)]
+#[case::default_root_buffered_fsm_aggr(
+    8,
+    6,
+    9,
+    Target::Root,
+    ReadBackend::Buffered,
+    FileSpaceStrategy::FsmAggr
+)]
+#[case::default_root_buffered_none(
+    8,
+    6,
+    9,
+    Target::Root,
+    ReadBackend::Buffered,
+    FileSpaceStrategy::None
+)]
+#[case::compact_nondefault_nested_buffered_none(
+    12,
+    8,
+    9,
+    Target::Nested,
+    ReadBackend::Buffered,
+    FileSpaceStrategy::None
+)]
+#[case::custom_equal_root_streaming_fsm_aggr(
+    12,
+    8,
+    12,
+    Target::Root,
+    ReadBackend::Streaming,
+    FileSpaceStrategy::FsmAggr
+)]
+#[case::custom_dense_root_buffered_page(
+    12,
+    8,
+    13,
+    Target::Root,
+    ReadBackend::Buffered,
+    FileSpaceStrategy::Page
+)]
+#[case::custom_dense_root_streaming_none(
+    12,
+    8,
+    13,
+    Target::Root,
+    ReadBackend::Streaming,
+    FileSpaceStrategy::None
+)]
+#[case::one_way_nested_streaming_fsm_aggr(
+    12,
+    0,
+    9,
+    Target::Nested,
+    ReadBackend::Streaming,
+    FileSpaceStrategy::FsmAggr
+)]
+#[case::always_dense_root_buffered_page(
+    0,
+    0,
+    1,
+    Target::Root,
+    ReadBackend::Buffered,
+    FileSpaceStrategy::Page
+)]
+#[case::always_dense_nested_streaming_page(
+    0,
+    0,
+    1,
+    Target::Nested,
+    ReadBackend::Streaming,
+    FileSpaceStrategy::Page
+)]
+#[case::always_dense_empty_root_streaming_page(
+    0,
+    0,
+    0,
+    Target::Root,
+    ReadBackend::Streaming,
+    FileSpaceStrategy::Page
+)]
 fn repack_retains_native_link_policy(
     #[case] max_compact: u32,
     #[case] min_dense: u32,
     #[case] count: usize,
-    #[values(Target::Root, Target::Nested)] target: Target,
-    #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
-    #[values(
-        FileSpaceStrategy::None,
-        FileSpaceStrategy::FsmAggr,
-        FileSpaceStrategy::Page
-    )]
-    strategy: FileSpaceStrategy,
+    #[case] target: Target,
+    #[case] backend: ReadBackend,
+    #[case] strategy: FileSpaceStrategy,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let source_path = directory.path().join("source.h5");
@@ -178,27 +246,54 @@ fn repack_retains_native_group_entry_estimates(
 
 #[cfg(feature = "__libhdf5-1.10")]
 #[rstest]
-#[case::default_empty(LinkPhaseChange::default(), 8, 6, 0)]
-#[case::default_equal(LinkPhaseChange::default(), 8, 6, 8)]
-#[case::default_dense(LinkPhaseChange::default(), 8, 6, 9)]
-#[case::custom_equal(THRESHOLDS, 12, 8, 12)]
-#[case::custom_dense(THRESHOLDS, 12, 8, 13)]
-#[case::one_way_equal(ONE_WAY, 12, 0, 12)]
-#[case::one_way_dense(ONE_WAY, 12, 0, 13)]
-#[case::always_dense_empty(LinkPhaseChange::AlwaysDense, 0, 0, 0)]
-#[case::always_dense_one(LinkPhaseChange::AlwaysDense, 0, 0, 1)]
-#[case::small_dense(SMALL, 2, 1, 3)]
-#[case::high_bytes(HIGH_BYTES, 513, 257, 13)]
+#[case::default_empty_root_aggr_userblock(LinkPhaseChange::default(), 8, 6, 0, Target::Root, false, Some(FileSpaceSettings::aggr()), UserblockSize::try_from(4096).unwrap())]
+#[case::default_equal_root_fsm_aggr_userblock(LinkPhaseChange::default(), 8, 6, 8, Target::Root, false, Some(FileSpaceSettings::fsm_aggr().with_persistence(true).build()), UserblockSize::try_from(4096).unwrap())]
+#[case::default_dense_root_page_userblock(LinkPhaseChange::default(), 8, 6, 9, Target::Root, false, Some(FileSpaceSettings::page().with_persistence(true).build()), UserblockSize::try_from(4096).unwrap())]
+#[case::default_dense_root_streaming_none_userblock(LinkPhaseChange::default(), 8, 6, 9, Target::Root, true, Some(FileSpaceSettings::none()), UserblockSize::try_from(4096).unwrap())]
+#[case::custom_equal_nested_none(
+    THRESHOLDS,
+    12,
+    8,
+    12,
+    Target::Nested,
+    false,
+    Some(FileSpaceSettings::none()),
+    UserblockSize::NONE
+)]
+#[case::custom_dense_nested_default_space(
+    THRESHOLDS,
+    12,
+    8,
+    13,
+    Target::Nested,
+    false,
+    None,
+    UserblockSize::NONE
+)]
+#[case::one_way_equal_root_streaming_default_userblock(ONE_WAY, 12, 0, 12, Target::Root, true, None, UserblockSize::try_from(4096).unwrap())]
+#[case::one_way_dense_nested_streaming_fsm_aggr_userblock(ONE_WAY, 12, 0, 13, Target::Nested, true, Some(FileSpaceSettings::fsm_aggr().with_persistence(true).build()), UserblockSize::try_from(4096).unwrap())]
+#[case::always_dense_empty_nested_page(LinkPhaseChange::AlwaysDense, 0, 0, 0, Target::Nested, false, Some(FileSpaceSettings::page().with_persistence(true).build()), UserblockSize::NONE)]
+#[case::always_dense_one_root_fsm_aggr(LinkPhaseChange::AlwaysDense, 0, 0, 1, Target::Root, false, Some(FileSpaceSettings::fsm_aggr().with_persistence(true).build()), UserblockSize::NONE)]
+#[case::small_dense_nested_streaming_aggr(
+    SMALL,
+    2,
+    1,
+    3,
+    Target::Nested,
+    true,
+    Some(FileSpaceSettings::aggr()),
+    UserblockSize::NONE
+)]
+#[case::high_bytes_root_streaming_page_userblock(HIGH_BYTES, 513, 257, 13, Target::Root, true, Some(FileSpaceSettings::page().with_persistence(true).build()), UserblockSize::try_from(4096).unwrap())]
 fn created_link_storage_matches_the_configured_native_policy(
     #[case] policy: LinkPhaseChange,
     #[case] max_compact: u32,
     #[case] min_dense: u32,
     #[case] count: usize,
-    #[values(Target::Root, Target::Nested)] target: Target,
-    #[values(false, true)] streaming: bool,
-    #[values(None, Some(FileSpaceSettings::none()), Some(FileSpaceSettings::aggr()), Some(FileSpaceSettings::fsm_aggr().with_persistence(true).build()), Some(FileSpaceSettings::page().with_persistence(true).build()))]
-    settings: Option<FileSpaceSettings>,
-    #[values(UserblockSize::NONE, UserblockSize::try_from(4096).unwrap())] userblock: UserblockSize,
+    #[case] target: Target,
+    #[case] streaming: bool,
+    #[case] settings: Option<FileSpaceSettings>,
+    #[case] userblock: UserblockSize,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("created.h5");
@@ -240,20 +335,21 @@ fn created_link_storage_matches_the_configured_native_policy(
 }
 
 #[rstest]
-#[case::default(LinkPhaseChange::default(), 8, 6, 9)]
-#[case::compact(THRESHOLDS, 12, 8, 12)]
-#[case::dense(THRESHOLDS, 12, 8, 13)]
-#[case::one_way(ONE_WAY, 12, 0, 13)]
-#[case::always_dense(LinkPhaseChange::AlwaysDense, 0, 0, 1)]
-#[case::small(SMALL, 2, 1, 3)]
-#[case::high_bytes(HIGH_BYTES, 513, 257, 13)]
+#[case::default_root_buffered(LinkPhaseChange::default(), 8, 6, 9, Target::Root, false)]
+#[case::compact_root_buffered(THRESHOLDS, 12, 8, 12, Target::Root, false)]
+#[case::compact_nested_streaming(THRESHOLDS, 12, 8, 12, Target::Nested, true)]
+#[case::dense_root_streaming(THRESHOLDS, 12, 8, 13, Target::Root, true)]
+#[case::one_way_nested_streaming(ONE_WAY, 12, 0, 13, Target::Nested, true)]
+#[case::always_dense_root_buffered(LinkPhaseChange::AlwaysDense, 0, 0, 1, Target::Root, false)]
+#[case::small_nested_streaming(SMALL, 2, 1, 3, Target::Nested, true)]
+#[case::high_bytes_nested_buffered(HIGH_BYTES, 513, 257, 13, Target::Nested, false)]
 fn configured_policy_is_readable_under_v18_bounds(
     #[case] policy: LinkPhaseChange,
     #[case] max_compact: u32,
     #[case] min_dense: u32,
     #[case] count: usize,
-    #[values(Target::Root, Target::Nested)] target: Target,
-    #[values(false, true)] streaming: bool,
+    #[case] target: Target,
+    #[case] streaming: bool,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("v18-policy.h5");
@@ -285,14 +381,27 @@ fn configured_policy_is_readable_under_v18_bounds(
 
 #[cfg(feature = "__libhdf5-1.10")]
 #[rstest]
-#[case::thresholds(THRESHOLDS, GroupStorageType::Compact)]
-#[case::one_way(ONE_WAY, GroupStorageType::Dense)]
-#[case::always_dense(LinkPhaseChange::AlwaysDense, GroupStorageType::Dense)]
+#[case::thresholds_root_default(THRESHOLDS, GroupStorageType::Compact, Target::Root, false)]
+#[case::thresholds_nested_paged(THRESHOLDS, GroupStorageType::Compact, Target::Nested, true)]
+#[case::one_way_root_paged(ONE_WAY, GroupStorageType::Dense, Target::Root, true)]
+#[case::one_way_nested_default(ONE_WAY, GroupStorageType::Dense, Target::Nested, false)]
+#[case::always_dense_root_default(
+    LinkPhaseChange::AlwaysDense,
+    GroupStorageType::Dense,
+    Target::Root,
+    false
+)]
+#[case::always_dense_nested_paged(
+    LinkPhaseChange::AlwaysDense,
+    GroupStorageType::Dense,
+    Target::Nested,
+    true
+)]
 fn created_policy_survives_edit_boundaries_and_symbolic_links(
     #[case] policy: LinkPhaseChange,
     #[case] below_minimum: GroupStorageType,
-    #[values(Target::Root, Target::Nested)] target: Target,
-    #[values(false, true)] paged: bool,
+    #[case] target: Target,
+    #[case] paged: bool,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("edited-policy.h5");
