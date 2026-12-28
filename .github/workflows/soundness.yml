@@ -100,7 +100,7 @@ jobs:
           cache-bin: false
           cache-targets: ${{ steps.image.outputs.candidate != 'true' }}
           workspaces: . -> target/${{ steps.nightly.outputs.pin }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && steps.image.outputs.candidate != 'true' }}
 
       - name: Miri
         env:

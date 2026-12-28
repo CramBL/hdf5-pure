@@ -299,7 +299,7 @@ jobs:
           cache-bin: false
           workspaces: . -> target/matio-${{ steps.image.outputs.identity }}
           cache-targets: ${{ steps.image.outputs.candidate != 'true' }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && steps.image.outputs.candidate != 'true' }}
 
       - name: Crosscheck in the matio image
         if: matrix.os == 'ubuntu-latest'
