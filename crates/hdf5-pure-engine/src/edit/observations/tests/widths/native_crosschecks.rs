@@ -4,7 +4,7 @@ use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_format::__private::FormatWidths;
 use rstest::rstest;
 use test_util_hdf5::file;
-use test_util_hdf5::file_space_oracle;
+use test_util_hdf5::file_space::oracle;
 
 use super::workload;
 
@@ -20,8 +20,8 @@ fn fragmented_repeated_commits_preserve_native_values_and_accounting(
     #[values(4, 12)] holes: usize,
 ) {
     let fixture = workload::run(FormatWidths { offsets, lengths }, strategy, mixed, holes);
-    file_space_oracle::assert_persisted_sections(&fixture.path);
-    file_space_oracle::assert_manager_metadata_bytes(&fixture.path);
+    oracle::assert_persisted_sections(&fixture.path);
+    oracle::assert_manager_metadata_bytes(&fixture.path);
     let native = file::libhdf5_open(&fixture.path);
     let sizes = native.create_plist().unwrap().get_sizes().unwrap();
     assert_eq!(usize::from(sizes.sizeof_addr), usize::from(offsets.get()));

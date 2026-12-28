@@ -20,9 +20,9 @@ use libhdf5::{MajorErrorCode, MinorErrorCode};
 use libhdf5_sys::h5f;
 use rstest::rstest;
 use test_util_hdf5::file_space;
-use test_util_hdf5::file_space_oracle::{self, ExtentError, OracleError, SectionMap};
-use test_util_hdf5::free_space_churn::{self, Base, Lifecycle, Strategy};
-use test_util_hdf5::free_space_endurance;
+use test_util_hdf5::file_space::churn::{self, Base, Lifecycle, Strategy};
+use test_util_hdf5::file_space::endurance;
+use test_util_hdf5::file_space::oracle::{self, ExtentError, OracleError, SectionMap};
 
 use crate::test_util::file_space as oracle_test_util;
 
@@ -64,14 +64,14 @@ fn c_created_sections_have_supported_manager_attribution(
     file.unlink("small").unwrap();
     file.unlink("large").unwrap();
     file.close().unwrap();
-    file_space_oracle::assert_persisted_sections(&path);
+    oracle::assert_persisted_sections(&path);
     let report = File::open(&path)
         .unwrap()
         .persisted_free_sections()
         .unwrap()
         .unwrap();
     assert!(report.section_count() > 0);
-    assert!(file_space_oracle::assert_manager_metadata_bytes(&path) > 0);
+    assert!(oracle::assert_manager_metadata_bytes(&path) > 0);
     if strategy == FileSpaceStrategy::Page {
         let roles = report
             .managers()
@@ -112,7 +112,7 @@ fn c_created_files_without_datasets_preserve_persistence_configuration(
         .unwrap()
         .close()
         .unwrap();
-    file_space_oracle::assert_persisted_sections(&path);
+    oracle::assert_persisted_sections(&path);
     let report = File::open(&path)
         .unwrap()
         .persisted_free_sections()
@@ -134,10 +134,7 @@ fn c_created_files_without_datasets_preserve_persistence_configuration(
     } else {
         0
     };
-    assert_eq!(
-        file_space_oracle::assert_manager_metadata_bytes(&path),
-        expected
-    );
+    assert_eq!(oracle::assert_manager_metadata_bytes(&path), expected);
 }
 
 #[rstest]
@@ -167,10 +164,7 @@ fn rust_created_files_without_datasets_have_expected_manager_metadata(
     } else {
         0
     };
-    assert_eq!(
-        file_space_oracle::assert_manager_metadata_bytes(&path),
-        expected
-    );
+    assert_eq!(oracle::assert_manager_metadata_bytes(&path), expected);
 }
 
 #[rstest]
@@ -184,9 +178,9 @@ fn extended_endurance_checkpoints_match_libhdf5(#[case] strategy: FileSpaceStrat
     );
     let mut observations = String::new();
     let mut steps = Vec::new();
-    free_space_endurance::run_endurance_observed(strategy, |path, step| {
+    endurance::run_endurance_observed(strategy, |path, step| {
         steps.push(step.to_owned());
-        let observation = file_space_oracle::observe(path, &case, step);
+        let observation = oracle::observe(path, &case, step);
         if strategy == FileSpaceStrategy::None {
             assert!(observation.rust.sections().is_empty(), "{case}/{step}");
         }
@@ -219,8 +213,8 @@ fn extended_churn_checkpoints_match_libhdf5(
 ) {
     let case = format!("churn/{lifecycle:?}/{strategy:?}/{base:?}");
     let mut observations = String::new();
-    free_space_churn::run_churn_observed(lifecycle, strategy, base, |path, step| {
-        let observation = file_space_oracle::observe(path, &case, step);
+    churn::run_churn_observed(lifecycle, strategy, base, |path, step| {
+        let observation = oracle::observe(path, &case, step);
         observations.push_str(&observation.render());
         observations.push('\n');
     });
@@ -398,7 +392,7 @@ fn records_stored_eof_separately_from_trailing_bytes(
     let logical = reader.superblock().eof_address().get();
     assert_eq!(reader.superblock().base_address().get(), base);
     reader.close().unwrap();
-    assert!(file_space_oracle::assert_manager_metadata_bytes(&path) > 0);
+    assert!(oracle::assert_manager_metadata_bytes(&path) > 0);
     file_space::assert_eof_matches_physical_size(&path);
     let slack = [0xA5; 257];
     {
@@ -418,7 +412,7 @@ fn records_stored_eof_separately_from_trailing_bytes(
         ),
     );
     let case = format!("stored-eof/{strategy:?}/base={base}");
-    let observation = file_space_oracle::observe(&path, &case, "trailing-bytes");
+    let observation = oracle::observe(&path, &case, "trailing-bytes");
     assert_eq!(
         (
             observation.rust_logical_size,
@@ -503,7 +497,7 @@ fn rejects_invalid_sections(
 #[case::short(2, 1)]
 #[case::long(1, 2)]
 fn rejects_incomplete_enumeration(#[case] expected: usize, #[case] actual: isize) {
-    let error = file_space_oracle::enumeration_complete(expected, actual).unwrap_err();
+    let error = oracle::enumeration_complete(expected, actual).unwrap_err();
     let OracleError::Enumeration {
         expected: got_expected,
         actual: got_actual,
@@ -525,7 +519,7 @@ fn rejects_c_api_error() {
         let count = unsafe {
             h5f::H5Fget_free_sections(-1, h5f::H5FD_MEM_DEFAULT, 0, core::ptr::null_mut())
         };
-        file_space_oracle::enumeration_count(count).unwrap_err()
+        oracle::enumeration_count(count).unwrap_err()
     });
     let OracleError::C { operation, source } = error else {
         panic!("{error:?}");
@@ -536,7 +530,7 @@ fn rejects_c_api_error() {
 }
 
 fn append_checkpoint(out: &mut String, path: &Path, case: &str, step: &str, persist: bool) {
-    let observation = file_space_oracle::observe(path, case, step);
+    let observation = oracle::observe(path, case, step);
     if !persist {
         assert!(observation.rust.sections().is_empty(), "{case}/{step}");
     }

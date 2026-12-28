@@ -7,7 +7,7 @@ use libhdf5::File as NativeFile;
 use rstest::rstest;
 use test_util_hdf5::file_space::fragmentation;
 use test_util_hdf5::file_space::fragmentation::Fragmentation;
-use test_util_hdf5::file_space_oracle;
+use test_util_hdf5::file_space::oracle;
 
 #[rstest]
 #[case::thousand(Fragmentation::Thousand)]
@@ -67,7 +67,7 @@ fn native_fragmentation_preserves_managers_survivors_and_publication(
     native.flush().unwrap();
     native.close().unwrap();
     scale.assert_native_survivors(&path);
-    file_space_oracle::assert_persisted_sections(&path);
+    oracle::assert_persisted_sections(&path);
     let file = File::open_rw_with_options(&path, fragmentation::access_properties(policy)).unwrap();
     assert_eq!(
         file.dataset("replacement").unwrap().read::<u32>().unwrap(),
@@ -81,5 +81,5 @@ fn native_fragmentation_preserves_managers_survivors_and_publication(
     assert!(!native.link_exists("replacement"));
     native.flush().unwrap();
     native.close().unwrap();
-    file_space_oracle::assert_persisted_sections(&path);
+    oracle::assert_persisted_sections(&path);
 }

@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use test_util_hdf5::file_space_oracle;
+use test_util_hdf5::file_space::oracle;
 
 /// Asserts exact section-map equality and snapshots the paired report with the bundled build.
 ///
@@ -10,7 +10,7 @@ use test_util_hdf5::file_space_oracle;
 ///
 /// Panics if observation fails, section maps or C totals differ, or a bundled snapshot differs.
 pub(crate) fn checkpoint(path: &Path, case: &str, step: &str) {
-    let observation = file_space_oracle::observe(path, case, step);
+    let observation = oracle::observe(path, case, step);
     snapshot(
         &format!("{case}_{step}").replace('/', "_"),
         &observation.render(),

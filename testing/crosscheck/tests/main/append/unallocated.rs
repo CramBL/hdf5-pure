@@ -8,7 +8,7 @@ use hdf5_pure::{
 use rstest::rstest;
 use test_util::extensible_array;
 use test_util_hdf5::__private::{c_object, unallocated_append};
-use test_util_hdf5::file_space_oracle;
+use test_util_hdf5::file_space::oracle;
 use test_util_hdf5::session;
 
 use crate::test_util::array_index;
@@ -53,8 +53,8 @@ fn deferred_indexes_initialize_and_resume_through_both_libraries(
     drop(target);
     file.close().unwrap();
     unallocated_append::inspect_initialized_index(&path, header, parameters);
-    file_space_oracle::assert_persisted_sections(&path);
-    file_space_oracle::assert_manager_metadata_bytes(&path);
+    oracle::assert_persisted_sections(&path);
+    oracle::assert_manager_metadata_bytes(&path);
     let pure = File::open(&path).unwrap();
     assert_eq!(
         array_index::pure_chunks(&pure),
@@ -91,7 +91,7 @@ fn deferred_indexes_initialize_and_resume_through_both_libraries(
     );
     drop(target);
     native.close().unwrap();
-    file_space_oracle::assert_persisted_sections(&path);
+    oracle::assert_persisted_sections(&path);
 }
 
 #[derive(Clone, Copy)]
@@ -167,7 +167,7 @@ fn deferred_indexes_preserve_storage_during_read_only_append_operations(
     let (header, parameters) = fixture.write(&path, filtered, paged);
     let original = fs::read(&path).unwrap();
     unallocated_append::assert_unallocated_layout(&original, header, parameters);
-    file_space_oracle::assert_persisted_sections(&path);
+    oracle::assert_persisted_sections(&path);
     let file = File::open_rw_with_options(
         &path,
         FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
@@ -200,7 +200,7 @@ fn deferred_indexes_preserve_storage_during_read_only_append_operations(
             .unwrap(),
         sections
     );
-    file_space_oracle::assert_persisted_sections(&path);
+    oracle::assert_persisted_sections(&path);
     let native = libhdf5::File::open(&path).unwrap();
     let target = native.dataset("d").unwrap();
     assert_eq!(target.shape(), [0]);
@@ -417,7 +417,7 @@ fn native_first_writes_initialize_pure_deferred_indexes(
     assert_eq!(target.read_raw::<i32>().unwrap(), [0, 1, 2, 3, 4, 5]);
     drop(target);
     native.close().unwrap();
-    file_space_oracle::assert_persisted_sections(&path);
+    oracle::assert_persisted_sections(&path);
 }
 
 #[rstest]
@@ -492,5 +492,5 @@ fn unused_columns_have_no_index_allocations(
         assert_eq!(target.num_chunks(), Some(0));
     }
     native.close().unwrap();
-    file_space_oracle::assert_persisted_sections(&path);
+    oracle::assert_persisted_sections(&path);
 }

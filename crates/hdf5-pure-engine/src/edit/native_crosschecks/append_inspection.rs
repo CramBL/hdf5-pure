@@ -8,7 +8,7 @@ use std::fs;
 use rstest::rstest;
 use test_util_hdf5::__private::ownership_append;
 use test_util_hdf5::__private::unallocated_append;
-use test_util_hdf5::file_space_oracle;
+use test_util_hdf5::file_space::oracle;
 
 use crate::{Dataset, Error, File, FileAccessProperties, SyncPolicy};
 
@@ -82,8 +82,8 @@ fn deferred_native_indexes_preserve_issued_bytes_until_first_commit(
     let snapshot = directory.path().join("initialized-issued.h5");
     fs::write(&snapshot, &issued).unwrap();
     unallocated_append::inspect_initialized_index(&snapshot, header, parameters);
-    file_space_oracle::assert_persisted_sections(&snapshot);
-    file_space_oracle::assert_manager_metadata_bytes(&snapshot);
+    oracle::assert_persisted_sections(&snapshot);
+    oracle::assert_manager_metadata_bytes(&snapshot);
     assert_eq!(file.disk_bytes().unwrap(), issued);
     drop(target);
     file.close().unwrap();
@@ -158,7 +158,7 @@ fn unallocated_native_indexes_preserve_issued_storage_during_read_only_operation
     let header = unallocated_append::fixture(&path, filtered, paged, parameters);
     let original = fs::read(&path).unwrap();
     unallocated_append::assert_unallocated_layout(&original, header, parameters);
-    file_space_oracle::assert_persisted_sections(&path);
+    oracle::assert_persisted_sections(&path);
     let file = File::open_rw_with_options(
         &path,
         FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
@@ -190,7 +190,7 @@ fn unallocated_native_indexes_preserve_issued_storage_during_read_only_operation
     unallocated_append::assert_unallocated_layout(&observed, header, parameters);
     file.close().unwrap();
     assert_eq!(fs::read(&path).unwrap(), original);
-    file_space_oracle::assert_persisted_sections(&path);
+    oracle::assert_persisted_sections(&path);
 }
 
 #[derive(Clone, Copy)]

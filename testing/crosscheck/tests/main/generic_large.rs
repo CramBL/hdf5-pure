@@ -6,7 +6,7 @@ use hdf5_pure::AttrValue;
 use hdf5_pure::DatatypeByteOrder;
 use rstest::rstest;
 use test_util::temp;
-use test_util_hdf5::file_space_oracle;
+use test_util_hdf5::file_space::oracle;
 use test_util_hdf5::generic_large;
 use test_util_hdf5::generic_large::HeaderImage;
 use test_util_hdf5::generic_large::State;
@@ -20,7 +20,7 @@ fn libhdf5_reads_independent_generic_large() {
     let path = temp::temp_path("independent_generic_large.h5");
     std::fs::write(&path, test_util::generic_large::generic_large()).unwrap();
     Fixture::GenericLarge.assert_native(&path, ByteOrder::LittleEndian);
-    file_space_oracle::assert_persisted_sections(&path);
+    oracle::assert_persisted_sections(&path);
 }
 
 #[rstest]
@@ -61,5 +61,5 @@ fn native_generic_large_preserves_contents_and_unmodified_headers(
     generic_large::assert_contents(&file, pure_order, State::RootAttribute);
     drop(file);
     generic_large::assert_native_after_probe(&path, order);
-    file_space_oracle::assert_persisted_sections(&path);
+    oracle::assert_persisted_sections(&path);
 }

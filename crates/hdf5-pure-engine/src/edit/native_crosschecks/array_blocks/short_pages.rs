@@ -12,7 +12,7 @@ use rstest::rstest;
 use test_util_hdf5::__private::unallocated_append;
 use test_util_hdf5::__private::unallocated_append::ReadOutcome;
 use test_util_hdf5::dataset;
-use test_util_hdf5::file_space_oracle;
+use test_util_hdf5::file_space::oracle;
 
 use crate::File;
 use crate::FileAccessProperties;
@@ -106,8 +106,8 @@ fn short_array_pages_preserve_values_with_supported_native_buffered_reads(
     expected.extend([31, 37, 41]);
     assert_eq!(dataset::read_libhdf5::<i32>(&pure, "d"), expected);
     assert_eq!(dataset::read_pure::<i32>(&pure, "d"), expected);
-    file_space_oracle::assert_persisted_sections(&pure);
-    file_space_oracle::assert_manager_metadata_bytes(&pure);
+    oracle::assert_persisted_sections(&pure);
+    oracle::assert_manager_metadata_bytes(&pure);
 }
 
 fn assert_geometry(
