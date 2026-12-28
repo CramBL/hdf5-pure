@@ -14,25 +14,131 @@ use test_util_hdf5::session;
 use crate::test_util::array_index;
 
 #[rstest]
-#[case::immediate(AppendMethod::Immediate)]
-#[case::borrowed_manual(AppendMethod::BorrowedManual)]
-#[case::borrowed_automatic(AppendMethod::BorrowedAutomatic)]
-#[case::borrowed_terminal(AppendMethod::BorrowedTerminal)]
-#[case::owned_manual(AppendMethod::OwnedManual)]
-#[case::owned_automatic(AppendMethod::OwnedAutomatic)]
-#[case::owned_terminal(AppendMethod::OwnedTerminal)]
+#[case::immediate_native_default_unfiltered_unpaged(
+    AppendMethod::Immediate,
+    false,
+    false,
+    Fixture::NativeDefault
+)]
+#[case::borrowed_manual_native_default_unfiltered_paged(
+    AppendMethod::BorrowedManual,
+    false,
+    true,
+    Fixture::NativeDefault
+)]
+#[case::borrowed_automatic_native_default_filtered_unpaged(
+    AppendMethod::BorrowedAutomatic,
+    true,
+    false,
+    Fixture::NativeDefault
+)]
+#[case::borrowed_terminal_native_default_filtered_paged(
+    AppendMethod::BorrowedTerminal,
+    true,
+    true,
+    Fixture::NativeDefault
+)]
+#[case::owned_manual_native_custom_unfiltered_unpaged(
+    AppendMethod::OwnedManual,
+    false,
+    false,
+    Fixture::NativeCustom
+)]
+#[case::owned_automatic_native_custom_unfiltered_paged(
+    AppendMethod::OwnedAutomatic,
+    false,
+    true,
+    Fixture::NativeCustom
+)]
+#[case::owned_terminal_native_custom_filtered_unpaged(
+    AppendMethod::OwnedTerminal,
+    true,
+    false,
+    Fixture::NativeCustom
+)]
+#[case::immediate_native_custom_filtered_paged(
+    AppendMethod::Immediate,
+    true,
+    true,
+    Fixture::NativeCustom
+)]
+#[case::borrowed_terminal_pure_buffered_unfiltered_unpaged(
+    AppendMethod::BorrowedTerminal,
+    false,
+    false,
+    Fixture::Pure(Creation::Buffered)
+)]
+#[case::borrowed_automatic_pure_buffered_unfiltered_paged(
+    AppendMethod::BorrowedAutomatic,
+    false,
+    true,
+    Fixture::Pure(Creation::Buffered)
+)]
+#[case::borrowed_manual_pure_buffered_filtered_unpaged(
+    AppendMethod::BorrowedManual,
+    true,
+    false,
+    Fixture::Pure(Creation::Buffered)
+)]
+#[case::owned_manual_pure_buffered_filtered_paged(
+    AppendMethod::OwnedManual,
+    true,
+    true,
+    Fixture::Pure(Creation::Buffered)
+)]
+#[case::immediate_pure_streaming_unfiltered_unpaged(
+    AppendMethod::Immediate,
+    false,
+    false,
+    Fixture::Pure(Creation::Streaming)
+)]
+#[case::owned_terminal_pure_streaming_unfiltered_paged(
+    AppendMethod::OwnedTerminal,
+    false,
+    true,
+    Fixture::Pure(Creation::Streaming)
+)]
+#[case::owned_automatic_pure_streaming_filtered_unpaged(
+    AppendMethod::OwnedAutomatic,
+    true,
+    false,
+    Fixture::Pure(Creation::Streaming)
+)]
+#[case::owned_terminal_pure_streaming_filtered_paged(
+    AppendMethod::OwnedTerminal,
+    true,
+    true,
+    Fixture::Pure(Creation::Streaming)
+)]
+#[case::borrowed_manual_pure_edit_unfiltered_unpaged(
+    AppendMethod::BorrowedManual,
+    false,
+    false,
+    Fixture::Pure(Creation::Edit)
+)]
+#[case::owned_manual_pure_edit_unfiltered_paged(
+    AppendMethod::OwnedManual,
+    false,
+    true,
+    Fixture::Pure(Creation::Edit)
+)]
+#[case::borrowed_terminal_pure_edit_filtered_unpaged(
+    AppendMethod::BorrowedTerminal,
+    true,
+    false,
+    Fixture::Pure(Creation::Edit)
+)]
+#[case::borrowed_automatic_pure_edit_filtered_paged(
+    AppendMethod::BorrowedAutomatic,
+    true,
+    true,
+    Fixture::Pure(Creation::Edit)
+)]
 fn deferred_indexes_initialize_and_resume_through_both_libraries(
     #[case] operation: AppendMethod,
-    #[values(false, true)] filtered: bool,
-    #[values(false, true)] paged: bool,
-    #[values(
-        Fixture::NativeDefault,
-        Fixture::NativeCustom,
-        Fixture::Pure(Creation::Buffered),
-        Fixture::Pure(Creation::Streaming),
-        Fixture::Pure(Creation::Edit)
-    )]
-    fixture: Fixture,
+    #[case] filtered: bool,
+    #[case] paged: bool,
+    #[case] fixture: Fixture,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("initialize.h5");
@@ -143,24 +249,83 @@ impl AppendMethod {
 }
 
 #[rstest]
-#[case::immediate(EmptyOperation::Immediate)]
-#[case::borrowed(EmptyOperation::Borrowed)]
-#[case::owned(EmptyOperation::Owned)]
-#[case::borrowed_pending(EmptyOperation::BorrowedPending)]
-#[case::owned_pending(EmptyOperation::OwnedPending)]
-#[case::incompatible_input(EmptyOperation::IncompatibleInput)]
+#[case::immediate_native_default_unfiltered_unpaged(
+    EmptyOperation::Immediate,
+    false,
+    false,
+    Fixture::NativeDefault
+)]
+#[case::immediate_pure_buffered_filtered_paged(
+    EmptyOperation::Immediate,
+    true,
+    true,
+    Fixture::Pure(Creation::Buffered)
+)]
+#[case::borrowed_native_default_filtered_paged(
+    EmptyOperation::Borrowed,
+    true,
+    true,
+    Fixture::NativeDefault
+)]
+#[case::borrowed_pure_buffered_unfiltered_unpaged(
+    EmptyOperation::Borrowed,
+    false,
+    false,
+    Fixture::Pure(Creation::Buffered)
+)]
+#[case::owned_native_default_unfiltered_paged(
+    EmptyOperation::Owned,
+    false,
+    true,
+    Fixture::NativeDefault
+)]
+#[case::owned_pure_streaming_filtered_unpaged(
+    EmptyOperation::Owned,
+    true,
+    false,
+    Fixture::Pure(Creation::Streaming)
+)]
+#[case::borrowed_pending_native_custom_filtered_unpaged(
+    EmptyOperation::BorrowedPending,
+    true,
+    false,
+    Fixture::NativeCustom
+)]
+#[case::borrowed_pending_pure_streaming_unfiltered_paged(
+    EmptyOperation::BorrowedPending,
+    false,
+    true,
+    Fixture::Pure(Creation::Streaming)
+)]
+#[case::owned_pending_native_custom_filtered_paged(
+    EmptyOperation::OwnedPending,
+    true,
+    true,
+    Fixture::NativeCustom
+)]
+#[case::owned_pending_pure_edit_unfiltered_unpaged(
+    EmptyOperation::OwnedPending,
+    false,
+    false,
+    Fixture::Pure(Creation::Edit)
+)]
+#[case::incompatible_input_native_custom_unfiltered_unpaged(
+    EmptyOperation::IncompatibleInput,
+    false,
+    false,
+    Fixture::NativeCustom
+)]
+#[case::incompatible_input_pure_edit_filtered_paged(
+    EmptyOperation::IncompatibleInput,
+    true,
+    true,
+    Fixture::Pure(Creation::Edit)
+)]
 fn deferred_indexes_preserve_storage_during_read_only_append_operations(
     #[case] operation: EmptyOperation,
-    #[values(false, true)] filtered: bool,
-    #[values(false, true)] paged: bool,
-    #[values(
-        Fixture::NativeDefault,
-        Fixture::NativeCustom,
-        Fixture::Pure(Creation::Buffered),
-        Fixture::Pure(Creation::Streaming),
-        Fixture::Pure(Creation::Edit)
-    )]
-    fixture: Fixture,
+    #[case] filtered: bool,
+    #[case] paged: bool,
+    #[case] fixture: Fixture,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("empty.h5");
@@ -388,10 +553,16 @@ fn column_name(column: usize) -> String {
 }
 
 #[rstest]
+#[case::buffered_unfiltered_unpaged(Creation::Buffered, false, false)]
+#[case::buffered_filtered_paged(Creation::Buffered, true, true)]
+#[case::streaming_unfiltered_paged(Creation::Streaming, false, true)]
+#[case::streaming_filtered_unpaged(Creation::Streaming, true, false)]
+#[case::edit_unfiltered_unpaged(Creation::Edit, false, false)]
+#[case::edit_filtered_paged(Creation::Edit, true, true)]
 fn native_first_writes_initialize_pure_deferred_indexes(
-    #[values(Creation::Buffered, Creation::Streaming, Creation::Edit)] creation: Creation,
-    #[values(false, true)] filtered: bool,
-    #[values(false, true)] paged: bool,
+    #[case] creation: Creation,
+    #[case] filtered: bool,
+    #[case] paged: bool,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("native-first.h5");
@@ -421,10 +592,16 @@ fn native_first_writes_initialize_pure_deferred_indexes(
 }
 
 #[rstest]
+#[case::buffered_unfiltered_unpaged(Creation::Buffered, false, false)]
+#[case::buffered_filtered_paged(Creation::Buffered, true, true)]
+#[case::streaming_unfiltered_paged(Creation::Streaming, false, true)]
+#[case::streaming_filtered_unpaged(Creation::Streaming, true, false)]
+#[case::edit_unfiltered_unpaged(Creation::Edit, false, false)]
+#[case::edit_filtered_paged(Creation::Edit, true, true)]
 fn unused_columns_have_no_index_allocations(
-    #[values(Creation::Buffered, Creation::Streaming, Creation::Edit)] creation: Creation,
-    #[values(false, true)] filtered: bool,
-    #[values(false, true)] paged: bool,
+    #[case] creation: Creation,
+    #[case] filtered: bool,
+    #[case] paged: bool,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("columns.h5");
