@@ -4,10 +4,12 @@ use hdf5_pure_format::__private::{
 };
 use hdf5_pure_format::{FormatError, MessageType};
 use rstest::rstest;
-use test_util::bytes;
+use test_util::conformance::FrameSpec;
 use test_util::group_info::{self, Estimates, PhaseChange};
 use test_util::object_header::v1::MESSAGE_ALIGNMENT;
 use test_util::object_header::{Message, MessageType as FixtureMessageType, v1, v2};
+
+use crate::conformance;
 
 #[rstest]
 #[case::omitted(None)]
@@ -102,20 +104,32 @@ fn reports_the_required_extent_of_a_truncation(
     #[case] estimates: Option<(u16, u16)>,
 ) {
     let valid = fixture(phase_change, estimates).build();
+    let frame = FrameSpec::new(&valid);
     let expected_for = |actual: usize| FormatError::InvalidGroupInfoLength {
         expected: if actual < 2 { 2 } else { valid.len() },
         actual,
     };
-    bytes::assert_truncated_prefixes(
-        &valid,
-        |prefix| GroupInfo::decode_prefix(prefix, ()),
-        |actual, err| assert_eq!(err, expected_for(actual), "prefix length {actual}"),
-    );
-    bytes::assert_truncated_prefixes(
-        &valid,
-        |prefix| GroupInfo::decode_frame(prefix, ()),
-        |actual, err| assert_eq!(err, expected_for(actual), "prefix length {actual}"),
-    );
+    conformance::assert_decode_prefix_truncated::<GroupInfo, _, _>(&frame, (), |actual, err| {
+        assert_eq!(err, expected_for(actual), "prefix length {actual}");
+    });
+    conformance::assert_decode_frame_truncated::<GroupInfo, _, _>(&frame, (), |actual, err| {
+        assert_eq!(err, expected_for(actual), "prefix length {actual}");
+    });
+}
+
+#[test]
+fn rejects_unsupported_versions() {
+    let valid = fixture(Some((8, 6)), Some((4, 8))).build();
+    FrameSpec::new(&valid).check_bad_versions(0, [1, 2, 255], |version, mutated| {
+        assert_eq!(
+            GroupInfo::decode_prefix(mutated, ()).unwrap_err(),
+            FormatError::InvalidGroupInfoVersion(version)
+        );
+        assert_eq!(
+            GroupInfo::decode_frame(mutated, ()).unwrap_err(),
+            FormatError::InvalidGroupInfoVersion(version)
+        );
+    });
 }
 
 #[rstest]
@@ -199,25 +213,10 @@ fn decode_prefix_reports_exact_consumed_length_and_decode_frame_rejects_trailing
     let encoded = fixture.build();
     assert_eq!(encoded.len(), expected_len);
 
-    let mut output = vec![0; expected.encoded_len()];
-    let written = expected.encode_into(&mut output).unwrap();
-    assert_eq!(written, expected_len);
-    assert_eq!(GroupInfo::decode_frame(&output, ()).unwrap(), expected);
-
-    let with_tail = [encoded.as_slice(), &[0xaa, 0xbb]].concat();
-    let (decoded, consumed) = GroupInfo::decode_prefix(&with_tail, ())
-        .unwrap()
-        .into_parts();
-    assert_eq!(decoded, expected);
-    assert_eq!(consumed, expected_len);
-
-    assert_eq!(
-        GroupInfo::decode_frame(&with_tail, ()).unwrap_err(),
-        FormatError::TrailingMetadataBytes {
-            consumed: expected_len,
-            frame_len: with_tail.len(),
-        },
-    );
+    let written = conformance::assert_encode_contract(&expected);
+    assert_eq!(written, encoded);
+    conformance::assert_decode_prefix_roundtrip(&encoded, (), &[0xaa, 0xbb], &expected);
+    conformance::assert_decode_frame_roundtrip(&encoded, (), &[0xaa, 0xbb], &expected);
 }
 
 #[rstest]

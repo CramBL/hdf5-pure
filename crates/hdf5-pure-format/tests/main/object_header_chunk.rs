@@ -7,6 +7,7 @@ use hdf5_pure_format::__private::{
 use hdf5_pure_format::{FormatError, MessageType};
 use rstest::rstest;
 use test_util::checksum;
+use test_util::conformance::{ChecksumUpdate, ChecksummedFrame};
 use test_util::object_header::v2::{self, HeaderFlags};
 use test_util::object_header::{Message, MessageType as FixtureType};
 
@@ -53,86 +54,128 @@ fn a_chunk_frame_accounts_for_every_byte_of_its_extent(
 
 #[test]
 fn a_root_chunk_consumes_its_declared_extent() {
-    let mut bytes = Chunk::Root.build(HeaderFlags::default(), &[0x0C, 0xFF, 0xFF]);
+    let bytes = Chunk::Root.build(HeaderFlags::default(), &[0x0C, 0xFF, 0xFF]);
     let len = bytes.len();
-    bytes.extend_from_slice(&[0xA5; 8]);
-
     let records_start = v2::first_record_at(&bytes, 0);
 
-    let (root, consumed) = ObjectHeaderRootChunk::parse_prefix(&bytes).unwrap();
+    ChecksummedFrame::new(&bytes).check_trailing_bytes(&[0xA5; 8], |extended| {
+        let (root, consumed) = ObjectHeaderRootChunk::parse_prefix(extended).unwrap();
 
-    assert_eq!(consumed, len);
-    assert_eq!(root.prefix().consumed(), records_start);
-    assert_eq!(
-        root.frame().records_range(),
-        records_start..len - checksum::CHECKSUM
-    );
+        assert_eq!(consumed, len);
+        assert_eq!(root.prefix().consumed(), records_start);
+        assert_eq!(
+            root.frame().records_range(),
+            records_start..len - checksum::CHECKSUM
+        );
+    });
 }
 
-#[rstest]
-#[case::inside_the_signature(2, FormatError::UnexpectedEof { expected: 6, available: 2 })]
-#[case::before_the_chunk_size(6, FormatError::UnexpectedEof { expected: 7, available: 6 })]
-#[case::at_the_records(7, FormatError::UnexpectedEof { expected: 20, available: 7 })]
-#[case::at_the_gap(13, FormatError::UnexpectedEof { expected: 20, available: 13 })]
-#[case::at_the_checksum(16, FormatError::UnexpectedEof { expected: 20, available: 16 })]
-#[case::inside_the_checksum(19, FormatError::UnexpectedEof { expected: 20, available: 19 })]
-fn a_truncated_root_chunk_is_rejected(#[case] len: usize, #[case] expected: FormatError) {
-    // A 7-byte prefix with a 1-byte chunk size, a 6-byte record, the 3-byte gap, and the checksum.
+#[test]
+fn a_truncated_root_chunk_is_rejected() {
     let bytes = Chunk::Root.build(HeaderFlags::default(), &[0x0C, 0xFF, 0xFF]);
     assert_eq!(bytes.len(), 20);
 
-    assert_eq!(
-        ObjectHeaderRootChunk::parse_prefix(&bytes[..len]).unwrap_err(),
-        expected
+    ChecksummedFrame::new(&bytes).check_truncated_prefixes(
+        ObjectHeaderRootChunk::parse_prefix,
+        |available, err| {
+            let expected = match available {
+                0..6 => 6,
+                6 => 7,
+                7..20 => 20,
+                _ => panic!("prefix length {available} outside 0..20"),
+            };
+            assert_eq!(
+                err,
+                FormatError::UnexpectedEof {
+                    expected,
+                    available,
+                }
+            );
+        },
     );
 }
 
-#[rstest]
-#[case::empty(b"")]
-#[case::inside_the_signature(b"OCH")]
-#[case::without_a_checksum(b"OCHK")]
-#[case::inside_the_checksum(b"OCHKcks")]
-#[case::another_signature_inside_the_checksum(b"OHDRcks")]
-fn a_continuation_block_shorter_than_its_signature_and_checksum_is_unexpected_eof(
-    #[case] block: &[u8],
-) {
+#[test]
+fn a_continuation_block_shorter_than_its_signature_and_checksum_is_unexpected_eof() {
+    let block = Chunk::Continuation.build(HeaderFlags::default(), &[]);
+    ChecksummedFrame::new(&block).check_truncated_prefixes_in(
+        0..8,
+        |prefix| {
+            ObjectHeaderChunkFrame::parse_continuation(
+                prefix,
+                MessageRecordLayout::CREATION_ORDER_UNTRACKED,
+            )
+        },
+        |available, err| {
+            assert_eq!(
+                err,
+                FormatError::UnexpectedEof {
+                    expected: 8,
+                    available,
+                }
+            );
+        },
+    );
     assert_eq!(
         ObjectHeaderChunkFrame::parse_continuation(
-            block,
+            b"OHDRcks",
             MessageRecordLayout::CREATION_ORDER_UNTRACKED
         )
         .unwrap_err(),
         FormatError::UnexpectedEof {
             expected: 8,
-            available: block.len(),
+            available: 7,
         }
     );
 }
 
 #[test]
 fn a_continuation_signature_is_checked_before_its_checksum() {
-    let mut block = Chunk::Continuation.build(HeaderFlags::default(), &[]);
-    block[..4].copy_from_slice(b"OHDR");
+    let block = Chunk::Continuation.build(HeaderFlags::default(), &[]);
 
-    assert_eq!(
-        ObjectHeaderChunkFrame::parse_continuation(
-            &block,
-            MessageRecordLayout::CREATION_ORDER_UNTRACKED
-        )
-        .unwrap_err(),
-        FormatError::InvalidObjectHeaderSignature
+    ChecksummedFrame::new(&block).check_bad_signature(
+        0,
+        b"OHDR",
+        ChecksumUpdate::Preserve,
+        |mutated| {
+            assert_eq!(
+                ObjectHeaderChunkFrame::parse_continuation(
+                    mutated,
+                    MessageRecordLayout::CREATION_ORDER_UNTRACKED
+                )
+                .unwrap_err(),
+                FormatError::InvalidObjectHeaderSignature
+            );
+        },
     );
 }
 
 #[rstest]
-#[case::gap_byte(Damage::Gap)]
-#[case::stored_checksum(Damage::Checksum)]
-fn a_damaged_chunk_is_rejected_with_checksum_mismatch(
-    #[case] damage: Damage,
+fn a_corrupted_chunk_checksum_is_rejected(
     #[values(Chunk::Root, Chunk::Continuation)] chunk: Chunk,
 ) {
-    let bytes = damage.apply(chunk.build(HeaderFlags::default(), &GAP));
+    let bytes = chunk.build(HeaderFlags::default(), &GAP);
+
+    ChecksummedFrame::new(&bytes).check_bad_checksum(|mutated, corrupted| {
+        assert_eq!(
+            chunk
+                .decode(mutated, MessageRecordLayout::CREATION_ORDER_UNTRACKED)
+                .unwrap_err(),
+            FormatError::ChecksumMismatch {
+                expected: corrupted.stored,
+                computed: corrupted.computed,
+            }
+        );
+    });
+}
+
+#[rstest]
+fn a_damaged_chunk_gap_is_rejected_with_checksum_mismatch(
+    #[values(Chunk::Root, Chunk::Continuation)] chunk: Chunk,
+) {
+    let mut bytes = chunk.build(HeaderFlags::default(), &GAP);
     let checksum_at = bytes.len() - checksum::CHECKSUM;
+    bytes[checksum_at - 1] ^= 0x5A;
 
     assert_eq!(
         chunk
@@ -209,24 +252,6 @@ impl Chunk {
             Self::Continuation => v2::CONTINUATION_SIGNATURE.len(),
             Self::Root => v2::first_record_at(bytes, 0),
         }
-    }
-}
-
-#[derive(Clone, Copy, Debug)]
-enum Damage {
-    Checksum,
-    Gap,
-}
-
-impl Damage {
-    fn apply(self, mut bytes: Vec<u8>) -> Vec<u8> {
-        let checksum_at = bytes.len() - checksum::CHECKSUM;
-        let at = match self {
-            Self::Checksum => checksum_at,
-            Self::Gap => checksum_at - 1,
-        };
-        bytes[at] ^= 0x5A;
-        bytes
     }
 }
 
