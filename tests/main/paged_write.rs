@@ -1,7 +1,7 @@
 //! Genuine paged file-space allocation (issue #173 Phase 2, B1): hdf5-pure
 //! creates page-aligned files whose free space is tracked by per-page-type
 //! free-space managers, and reads them back. C-library interop lives in
-//! `testing/crosscheck/tests/main/file_space.rs`.
+//! `testing/crosscheck/tests/main/file_space/`.
 
 use hdf5_pure::AttrValue;
 use hdf5_pure::DecodedRelativeAddress;
