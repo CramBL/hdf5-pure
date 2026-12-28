@@ -87,13 +87,13 @@ pub(crate) fn assert_decode_frame_roundtrip<T, C>(
 }
 
 #[track_caller]
-pub(crate) fn assert_decode_prefix_truncated<T, C, E>(
-    frame: &FrameSpec<'_>,
+pub(crate) fn assert_decode_prefix_truncated<'a, T, C, E>(
+    frame: &FrameSpec<'a>,
     context: C,
     assert_error: impl FnMut(usize, E),
 ) where
     C: Clone,
-    T: for<'input> DecodePrefix<'input, Context = C, Error = E> + Debug,
+    T: DecodePrefix<'a, Context = C, Error = E> + Debug,
 {
     frame.check_truncated_prefixes(
         |prefix| T::decode_prefix(prefix, context.clone()),
@@ -102,13 +102,13 @@ pub(crate) fn assert_decode_prefix_truncated<T, C, E>(
 }
 
 #[track_caller]
-pub(crate) fn assert_decode_frame_truncated<T, C, E>(
-    frame: &FrameSpec<'_>,
+pub(crate) fn assert_decode_frame_truncated<'a, T, C, E>(
+    frame: &FrameSpec<'a>,
     context: C,
     assert_error: impl FnMut(usize, E),
 ) where
     C: Clone,
-    T: for<'input> DecodeFrame<'input, Context = C, Error = E> + Debug,
+    T: DecodeFrame<'a, Context = C, Error = E> + Debug,
 {
     frame.check_truncated_prefixes(
         |prefix| T::decode_frame(prefix, context.clone()),
