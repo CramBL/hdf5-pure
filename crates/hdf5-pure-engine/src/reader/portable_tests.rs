@@ -215,6 +215,47 @@ fn editing_session_advances_revisions_refreshes_handle_caches_and_seals_on_close
     assert!(matches!(err, Error::FileClosed), "{err:?}");
 }
 
+#[rstest]
+#[case::bytes(OpenMode::Bytes)]
+#[case::source_uncached(OpenMode::SourceUncached)]
+#[case::source_cached(OpenMode::SourceCached)]
+fn strong_and_weak_close_behave_consistently_across_portable_backends(#[case] mode: OpenMode) {
+    let bytes = sample_image();
+    let expected_size = bytes.len() as u64;
+    let file = open_image(bytes, mode).unwrap();
+    let surviving = file.clone();
+    let chunks = file.dataset("chunks").unwrap();
+
+    assert_eq!(chunks.read::<i32>().unwrap(), vec![10, 20, 30, 40, 50, 60]);
+    assert!(chunks.chunk_cache_stats().cached_chunks() > 0);
+    let chunk_source = file.raw_chunk_source().unwrap();
+    assert_eq!(chunk_source.address_map(), file.address_map());
+
+    file.close_weak().unwrap();
+    assert_eq!(chunks.read::<i32>().unwrap(), vec![10, 20, 30, 40, 50, 60]);
+    assert_eq!(surviving.file_size(), expected_size);
+    let err = surviving.clone().close_weak().unwrap_err();
+    assert!(matches!(err, Error::FileClosed), "{err:?}");
+
+    surviving.clone().close().unwrap();
+    assert_eq!(surviving.file_size(), expected_size);
+    assert_eq!(surviving.metadata_cache_stats(), None);
+    let err = surviving.raw_chunk_source().err().unwrap();
+    assert!(matches!(err, Error::FileClosed), "{err:?}");
+    let err = surviving.clone().close().unwrap_err();
+    assert!(matches!(err, Error::FileClosed), "{err:?}");
+    let err = surviving.close_weak().unwrap_err();
+    assert!(matches!(err, Error::FileClosed), "{err:?}");
+    let err = chunks.shape().unwrap_err();
+    assert!(matches!(err, Error::FileClosed), "{err:?}");
+    let err = chunks.read::<i32>().unwrap_err();
+    assert!(matches!(err, Error::FileClosed), "{err:?}");
+    let stats = chunks.chunk_cache_stats();
+    assert!(!stats.index_loaded());
+    assert_eq!(stats.cached_chunks(), 0);
+    assert_eq!(stats.cached_bytes(), 0);
+}
+
 #[cfg(feature = "std")]
 #[test]
 fn reader_handles_and_properties_implement_send_and_sync() {

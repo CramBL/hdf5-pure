@@ -110,6 +110,30 @@ fn an_edit_that_waits_for_the_session_during_close_returns_file_closed(
 }
 
 #[test]
+fn a_read_that_waits_for_the_session_during_strong_close_returns_file_closed() {
+    let pauses = Arc::new(StoragePauses::default());
+    let file = open_session(Arc::clone(&pauses));
+    let dataset = file.dataset("chunked").unwrap();
+    file.root().create_group("staged").unwrap();
+    let (sync_started, first_sync) = mpsc::channel();
+    *pauses.sync_started.lock().unwrap() = Some(sync_started);
+
+    let err = thread::scope(|scope| {
+        let waiting_read = scope.spawn({
+            let dataset = &dataset;
+            move || {
+                first_sync.recv().unwrap();
+                dataset.read::<u32>()
+            }
+        });
+        file.clone().close().unwrap();
+        waiting_read.join().unwrap().unwrap_err()
+    });
+
+    assert!(matches!(err, Error::FileClosed), "{err:?}");
+}
+
+#[test]
 fn an_append_to_an_unlimited_dataset_is_buffered_during_a_running_read_section() {
     let file = open_session(Arc::default());
     let mut dataset = file.dataset("chunked").unwrap();

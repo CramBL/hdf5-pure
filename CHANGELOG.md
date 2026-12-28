@@ -15,6 +15,10 @@ This is the first release in a long time to focus on API ergonomics and durabili
 
 #### Reading
 
+- `File::close` drops the storage handle and releases any OS file lock immediately, so
+  reads, writes, and `File::refresh` through surviving handles return `Error::FileClosed`.
+  `File::close_weak` keeps reads open across surviving handles until they drop
+  ([#1771](https://github.com/CramBK/hdf5-pure/pull/1771)).
 - `File::open` takes a shared OS lock, so editing or overwriting a file that is open for reading,
   even in the same process, fails with `Error::FileLocked`, as does reading a file being edited.
   Drop every reader handle first, or read through the `File::open_rw` file

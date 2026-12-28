@@ -135,6 +135,56 @@ fn a_call_that_leaves_every_object_unchanged_during_emission_keeps_the_repacked_
     );
 }
 
+#[rstest]
+#[case::without_staged_edits(false)]
+#[case::with_staged_edits(true)]
+fn strong_close_during_emission_fails_repack_and_keeps_object_changes_monotonic(
+    #[case] stage_edit: bool,
+    #[values(Position::First, Position::Middle, Position::Last)] position: Position,
+    #[values(Output::Path, Output::Writer)] output: Output,
+) {
+    let directory = TempDir::new().unwrap();
+    let source = open_source(directory.path());
+    let output_path = directory.path().join("output.h5");
+    let before = source.object_changes();
+    let acquisition = position.within(emission_acquisitions(&source));
+
+    let err = repack_with_edit(
+        &source,
+        output,
+        &output_path,
+        acquisition,
+        if stage_edit {
+            |file: &File| {
+                file.dataset("contiguous")
+                    .unwrap()
+                    .write(&[9i32; 32])
+                    .unwrap();
+                file.clone().close().unwrap();
+            }
+        } else {
+            |file: &File| file.clone().close().unwrap()
+        },
+    )
+    .unwrap_err();
+
+    let after = source.object_changes();
+    if stage_edit {
+        assert!(after > before, "expected object_changes to advance");
+        assert!(matches!(err, Error::RepackSourceChanged), "{err:?}");
+    } else {
+        assert_eq!(after, before);
+        assert!(
+            matches!(&err, Error::FileClosed)
+                || matches!(
+                    &err,
+                    Error::Format(FormatError::Source(message)) if message == "file is closed"
+                ),
+            "{err:?}"
+        );
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 enum Output {
     Path,
