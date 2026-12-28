@@ -12,6 +12,7 @@ use hdf5_pure_format::CharacterSet;
 use hdf5_pure_format::MessageType;
 use rstest::rstest;
 use test_util::attribute_info::{AttributeInfo, CreationOrderIndex, Width as AttributeWidth};
+use test_util::conformance::FrameSpec;
 use test_util::group_info::{Estimates, GroupInfo as GroupInfoBytes, PhaseChange};
 use test_util::link_info::{Body, CreationIndex, Width};
 use test_util::link_message::HardLink;
@@ -21,6 +22,8 @@ use test_util::object_header::MessageType as FixtureMessageType;
 use test_util::object_header::v1;
 use test_util::object_header::v2::{Header, HeaderFlags};
 use test_util::widths::Widths;
+
+use crate::conformance;
 
 #[rstest]
 #[case::compact(&[0, 0x80, 0xff, 0xff, 0xff, 0xff], 0x80)]
@@ -135,14 +138,29 @@ fn invalid_link_info_version_precedes_flags_and_body() {
         LinkInfoMessage::decode_prefix(&[1, 0xff], OffsetWidth::Two).unwrap_err(),
         FormatError::InvalidLinkInfoVersion(1),
     );
+    let valid = Body::new(
+        Width::Four,
+        Some(7),
+        Some(0),
+        Some(512),
+        CreationIndex::Defined(1024),
+    )
+    .unwrap()
+    .build();
+    FrameSpec::new(&valid).check_bad_versions(0, [1, 2, 255], |version, mutated| {
+        assert_eq!(
+            LinkInfoMessage::decode_prefix(mutated, OffsetWidth::Four).unwrap_err(),
+            FormatError::InvalidLinkInfoVersion(version),
+        );
+        assert_eq!(
+            LinkInfoMessage::decode_frame(mutated, OffsetWidth::Four).unwrap_err(),
+            FormatError::InvalidLinkInfoVersion(version),
+        );
+    });
 }
 
-#[rstest]
-#[case::maximum(9)]
-#[case::heap(13)]
-#[case::name_index(17)]
-#[case::creation_index(21)]
-fn truncated_link_info_body_reports_the_complete_extent(#[case] available: usize) {
+#[test]
+fn truncated_link_info_body_reports_the_complete_extent() {
     let expected = Body::new(
         Width::Four,
         Some(7),
@@ -153,12 +171,20 @@ fn truncated_link_info_body_reports_the_complete_extent(#[case] available: usize
     .unwrap()
     .build();
     assert_eq!(expected.len(), 22);
-    assert_eq!(
-        LinkInfoMessage::decode_prefix(&expected[..available], OffsetWidth::Four).unwrap_err(),
-        FormatError::UnexpectedEof {
-            expected: 22,
-            available
-        },
+    let frame = FrameSpec::new(&expected);
+    let expected_error = |available: usize| FormatError::UnexpectedEof {
+        expected: if available < 2 { 2 } else { 22 },
+        available,
+    };
+    conformance::assert_decode_prefix_truncated::<LinkInfoMessage, _, _>(
+        &frame,
+        OffsetWidth::Four,
+        |available, err| assert_eq!(err, expected_error(available)),
+    );
+    conformance::assert_decode_frame_truncated::<LinkInfoMessage, _, _>(
+        &frame,
+        OffsetWidth::Four,
+        |available, err| assert_eq!(err, expected_error(available)),
     );
 }
 
@@ -533,12 +559,7 @@ fn decode_prefix_reports_exact_consumed_count_and_leaves_trailing_bytes(
 ) {
     let offset_width = OffsetWidth::try_from(width.bytes()).unwrap();
     let (expected, encoded) = link_info_fixture(width, maximum, creation);
-    let with_tail = [encoded.as_slice(), &[0xaa, 0xbb]].concat();
-    let (decoded, consumed) = LinkInfoMessage::decode_prefix(&with_tail, offset_width)
-        .unwrap()
-        .into_parts();
-    assert_eq!(decoded, expected);
-    assert_eq!(consumed, encoded.len());
+    conformance::assert_decode_prefix_roundtrip(&encoded, offset_width, &[0xaa, 0xbb], &expected);
 }
 
 #[rstest]
@@ -555,24 +576,10 @@ fn decode_frame_round_trips_with_encode_and_rejects_trailing_bytes(
     let offset_width = OffsetWidth::try_from(width.bytes()).unwrap();
     let (expected, independent) = link_info_fixture(width, maximum, creation);
 
-    let mut encoded = vec![0; expected.encoded_len()];
-    let written = expected.encode_into(&mut encoded).unwrap();
-    assert_eq!(written, independent.len());
+    let encoded = conformance::assert_encode_contract(&expected);
     assert_eq!(encoded, independent);
-    assert_eq!(
-        LinkInfoMessage::decode_frame(&encoded, offset_width).unwrap(),
-        expected,
-    );
-
     for tail in [&[0u8][..], &[0xaa, 0xbb][..]] {
-        let with_tail = [encoded.as_slice(), tail].concat();
-        assert_eq!(
-            LinkInfoMessage::decode_frame(&with_tail, offset_width).unwrap_err(),
-            FormatError::TrailingMetadataBytes {
-                consumed: encoded.len(),
-                frame_len: with_tail.len(),
-            },
-        );
+        conformance::assert_decode_frame_roundtrip(&encoded, offset_width, tail, &expected);
     }
 }
 

@@ -9,10 +9,13 @@ use hdf5_pure_format::MessageType;
 use rstest::rstest;
 use test_util::attribute_info::{AttributeInfo, CreationOrderIndex, Width};
 use test_util::bytes::Aligned;
+use test_util::conformance::FrameSpec;
 use test_util::object_header::Message;
 use test_util::object_header::MessageType as FixtureMessageType;
 use test_util::object_header::v1::{self, MESSAGE_ALIGNMENT};
 use test_util::object_header::v2;
+
+use crate::conformance;
 
 #[rstest]
 #[case::untracked(None, false)]
@@ -174,11 +177,54 @@ fn attribute_info_truncation_offsets_are_relative_to_the_supplied_body() {
 #[test]
 fn attribute_info_rejects_an_unsupported_version() {
     let fixture = defined_addresses(Width::Two, None, false);
-    let mut body = fixture.build();
-    body[0] = 1;
-    assert_eq!(
-        AttributeInfoMessage::decode_prefix(&body, offset_width(fixture)).unwrap_err(),
-        FormatError::InvalidAttributeInfoVersion(1)
+    let body = fixture.build();
+    let width = offset_width(fixture);
+    FrameSpec::new(&body).check_bad_versions(0, [1, 2, 255], |version, mutated| {
+        assert_eq!(
+            AttributeInfoMessage::decode_prefix(mutated, width).unwrap_err(),
+            FormatError::InvalidAttributeInfoVersion(version)
+        );
+        assert_eq!(
+            AttributeInfoMessage::decode_frame(mutated, width).unwrap_err(),
+            FormatError::InvalidAttributeInfoVersion(version)
+        );
+    });
+}
+
+#[test]
+fn attribute_info_rejects_every_truncated_prefix() {
+    let fixture = defined_addresses(Width::Four, Some(0x1234), true);
+    let body = fixture.build();
+    assert_eq!(body.len(), 16);
+    let frame = FrameSpec::new(&body);
+    let expected_error = |available: usize| {
+        let (expected, field, field_offset, field_size) = match available {
+            0 => (2, AttributeInfoField::Version, 0, 1),
+            1 => (2, AttributeInfoField::Flags, 1, 1),
+            2..4 => (16, AttributeInfoField::MaximumCreationIndex, 2, 2),
+            4..8 => (16, AttributeInfoField::FractalHeapAddress, 4, 4),
+            8..12 => (16, AttributeInfoField::NameIndexAddress, 8, 4),
+            12..16 => (16, AttributeInfoField::CreationOrderIndexAddress, 12, 4),
+            _ => panic!("prefix length {available} outside 0..16"),
+        };
+        FormatError::IncompleteAttributeInfo {
+            expected,
+            available,
+            field,
+            field_offset,
+            field_size,
+            field_available: available - field_offset,
+        }
+    };
+    conformance::assert_decode_prefix_truncated::<AttributeInfoMessage, _, _>(
+        &frame,
+        OffsetWidth::Four,
+        |available, err| assert_eq!(err, expected_error(available)),
+    );
+    conformance::assert_decode_frame_truncated::<AttributeInfoMessage, _, _>(
+        &frame,
+        OffsetWidth::Four,
+        |available, err| assert_eq!(err, expected_error(available)),
     );
 }
 
@@ -432,13 +478,12 @@ fn decode_prefix_reports_exact_consumed_count_and_leaves_trailing_bytes(
     let fixture = defined_addresses(offsets, maximum, indexed);
     let expected = message(fixture);
     let encoded = fixture.build();
-    let with_tail = [encoded.as_slice(), &[0xaa, 0xbb]].concat();
-    let (decoded, consumed) =
-        AttributeInfoMessage::decode_prefix(&with_tail, offset_width(fixture))
-            .unwrap()
-            .into_parts();
-    assert_eq!(decoded, expected);
-    assert_eq!(consumed, encoded.len());
+    conformance::assert_decode_prefix_roundtrip(
+        &encoded,
+        offset_width(fixture),
+        &[0xaa, 0xbb],
+        &expected,
+    );
 }
 
 #[rstest]
@@ -456,24 +501,10 @@ fn decode_frame_round_trips_with_encode_and_rejects_trailing_bytes(
     let independent = fixture.build();
     let width = offset_width(fixture);
 
-    let mut encoded = vec![0; expected.encoded_len()];
-    let written = expected.encode_into(&mut encoded).unwrap();
-    assert_eq!(written, independent.len());
+    let encoded = conformance::assert_encode_contract(&expected);
     assert_eq!(encoded, independent);
-    assert_eq!(
-        AttributeInfoMessage::decode_frame(&encoded, width).unwrap(),
-        expected,
-    );
-
     for tail in [&[0u8][..], &[0xaa, 0xbb][..]] {
-        let with_tail = [encoded.as_slice(), tail].concat();
-        assert_eq!(
-            AttributeInfoMessage::decode_frame(&with_tail, width).unwrap_err(),
-            FormatError::TrailingMetadataBytes {
-                consumed: encoded.len(),
-                frame_len: with_tail.len(),
-            },
-        );
+        conformance::assert_decode_frame_roundtrip(&encoded, width, tail, &expected);
     }
 }
 

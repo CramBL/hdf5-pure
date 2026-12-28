@@ -2,8 +2,11 @@ use hdf5_pure_format::__private::ParsedObjectHeaderPrefix;
 use hdf5_pure_format::FormatError;
 use rstest::rstest;
 use test_util::checksum;
+use test_util::conformance::FrameSpec;
 use test_util::object_header::v2::{self, HeaderFlags, Timestamps};
 use test_util::object_header::{Message, MessageType};
+
+use crate::conformance;
 
 #[rstest]
 #[case::neither(OptionalFields::Neither)]
@@ -26,32 +29,57 @@ fn a_version_2_prefix_ends_where_its_first_record_starts(
     assert_eq!(parsed.chunk0_size(), u64::try_from(records.len()).unwrap());
 }
 
-#[rstest]
-#[case::empty(0, 6)]
-#[case::inside_the_signature(3, 6)]
-#[case::before_the_version(4, 6)]
-#[case::before_the_flags(5, 6)]
-#[case::before_the_times(6, 22)]
-#[case::inside_the_times(21, 22)]
-#[case::before_the_phase_change(22, 26)]
-#[case::before_the_chunk_size(26, 34)]
-#[case::inside_the_chunk_size(33, 34)]
-fn a_truncated_version_2_prefix_reports_the_end_of_the_field_it_reads(
-    #[case] available: usize,
-    #[case] expected: usize,
-) {
+#[test]
+fn a_truncated_version_2_prefix_reports_the_end_of_the_field_it_reads() {
     let bytes = OptionalFields::Both
         .header(HeaderFlags(3))
         .message(Message::new(MessageType::DATATYPE, &[0x42; 3]))
         .build();
+    let frame = FrameSpec::subframe(&bytes, 0..34);
 
-    assert_eq!(
-        ParsedObjectHeaderPrefix::parse_prefix(&bytes[..available]).unwrap_err(),
-        FormatError::UnexpectedEof {
-            expected,
-            available,
-        }
+    conformance::assert_decode_prefix_truncated::<ParsedObjectHeaderPrefix, _, _>(
+        &frame,
+        (),
+        |available, err| {
+            let expected = match available {
+                0..6 => 6,
+                6..22 => 22,
+                22..26 => 26,
+                26..34 => 34,
+                _ => panic!("prefix length {available} outside 0..34"),
+            };
+            assert_eq!(
+                err,
+                FormatError::UnexpectedEof {
+                    expected,
+                    available,
+                }
+            );
+        },
     );
+}
+
+#[test]
+fn a_version_2_prefix_rejects_bad_signatures_and_versions() {
+    let bytes = OptionalFields::Neither
+        .header(HeaderFlags(0))
+        .message(Message::new(MessageType::DATATYPE, &[0x42; 3]))
+        .build();
+    let frame = FrameSpec::new(&bytes);
+
+    frame.check_bad_signature(0, b"OHD!", |mutated| {
+        assert_eq!(
+            ParsedObjectHeaderPrefix::parse_prefix(mutated).unwrap_err(),
+            FormatError::InvalidObjectHeaderSignature
+        );
+    });
+
+    frame.check_bad_versions(4, [0, 1, 3, 255], |version, mutated| {
+        assert_eq!(
+            ParsedObjectHeaderPrefix::parse_prefix(mutated).unwrap_err(),
+            FormatError::InvalidObjectHeaderVersion(version)
+        );
+    });
 }
 
 #[derive(Clone, Copy, Debug)]
