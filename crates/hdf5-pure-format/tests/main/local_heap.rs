@@ -6,9 +6,11 @@ use hdf5_pure_format::__private::{
     DecodeFrame as _, DecodePrefix as _, FormatWidths, LocalHeapHeader, LocalHeapLocator,
 };
 use rstest::rstest;
-use test_util::bytes;
+use test_util::conformance::FrameSpec;
 use test_util::local_heap::{self, Segment};
 use test_util::widths::Widths;
+
+use crate::conformance;
 
 fn widths(offsets: OffsetWidth, lengths: LengthWidth) -> (Widths, FormatWidths) {
     (
@@ -60,12 +62,7 @@ fn local_heap_header_decodes_independent_widths_and_reserved_bytes(
     let expected_len = local_heap::header_len(wire_widths);
     assert_eq!(bytes.len(), expected_len);
 
-    let mut with_trailing = bytes.clone();
-    with_trailing.extend_from_slice(&[0xde, 0xad, 0xbe, 0xef]);
-
-    let parsed = LocalHeapHeader::decode_prefix(&with_trailing, format_widths).unwrap();
-    assert_eq!(parsed.consumed(), expected_len);
-    let header = parsed.into_value();
+    let header = LocalHeapHeader::decode_frame(&bytes, format_widths).unwrap();
     assert_eq!(header.data_segment_size(), data_segment_size as u64);
     assert_eq!(header.free_list_head_offset(), free_list_head);
     assert_eq!(
@@ -73,16 +70,17 @@ fn local_heap_header_decodes_independent_widths_and_reserved_bytes(
         RelativeAddress::new(data_segment_address),
     );
 
-    assert_eq!(
-        LocalHeapHeader::decode_frame(&bytes, format_widths).unwrap(),
-        header,
+    conformance::assert_decode_prefix_roundtrip(
+        &bytes,
+        format_widths,
+        &[0xde, 0xad, 0xbe, 0xef],
+        &header,
     );
-    assert_eq!(
-        LocalHeapHeader::decode_frame(&with_trailing, format_widths).unwrap_err(),
-        FormatError::TrailingMetadataBytes {
-            consumed: expected_len,
-            frame_len: expected_len + 4,
-        },
+    conformance::assert_decode_frame_roundtrip(
+        &bytes,
+        format_widths,
+        &[0xde, 0xad, 0xbe, 0xef],
+        &header,
     );
 }
 
@@ -116,37 +114,45 @@ fn local_heap_header_rejects_truncated_input(
         }
     };
 
-    bytes::assert_truncated_prefixes(
-        &bytes,
-        |prefix| LocalHeapHeader::decode_prefix(prefix, format_widths),
+    let frame = FrameSpec::new(&bytes);
+    conformance::assert_decode_prefix_truncated::<LocalHeapHeader, _, _>(
+        &frame,
+        format_widths,
         |available, err| assert_eq!(err, expected_for(available), "prefix length {available}"),
     );
-    bytes::assert_truncated_prefixes(
-        &bytes,
-        |prefix| LocalHeapHeader::decode_frame(prefix, format_widths),
+    conformance::assert_decode_frame_truncated::<LocalHeapHeader, _, _>(
+        &frame,
+        format_widths,
         |available, err| assert_eq!(err, expected_for(available), "prefix length {available}"),
     );
 }
 
-#[rstest]
-#[case::signature(0, b'X', FormatError::InvalidLocalHeapSignature)]
-#[case::version(4, 1, FormatError::InvalidLocalHeapVersion(1))]
-fn local_heap_header_rejects_bad_signature_and_version(
-    #[case] at: usize,
-    #[case] byte: u8,
-    #[case] expected: FormatError,
-) {
+#[test]
+fn local_heap_header_rejects_bad_signature_and_version() {
     let (wire_widths, format_widths) = widths(OffsetWidth::Eight, LengthWidth::Eight);
-    let mut bytes = header_bytes(wire_widths, 32, 1, 0x100);
-    bytes[at] = byte;
-    assert_eq!(
-        LocalHeapHeader::decode_prefix(&bytes, format_widths).unwrap_err(),
-        expected,
-    );
-    assert_eq!(
-        LocalHeapHeader::decode_frame(&bytes, format_widths).unwrap_err(),
-        expected,
-    );
+    let bytes = header_bytes(wire_widths, 32, 1, 0x100);
+    let frame = FrameSpec::new(&bytes);
+
+    frame.check_bad_signature(0, b"X", |mutated| {
+        assert_eq!(
+            LocalHeapHeader::decode_prefix(mutated, format_widths).unwrap_err(),
+            FormatError::InvalidLocalHeapSignature,
+        );
+        assert_eq!(
+            LocalHeapHeader::decode_frame(mutated, format_widths).unwrap_err(),
+            FormatError::InvalidLocalHeapSignature,
+        );
+    });
+    frame.check_bad_versions(4, [1, 2, 255], |version, mutated| {
+        assert_eq!(
+            LocalHeapHeader::decode_prefix(mutated, format_widths).unwrap_err(),
+            FormatError::InvalidLocalHeapVersion(version),
+        );
+        assert_eq!(
+            LocalHeapHeader::decode_frame(mutated, format_widths).unwrap_err(),
+            FormatError::InvalidLocalHeapVersion(version),
+        );
+    });
 }
 
 #[rstest]
