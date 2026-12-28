@@ -1,6 +1,6 @@
 use rstest::rstest;
 use test_util_hdf5::file;
-use test_util_hdf5::file_space_oracle;
+use test_util_hdf5::file_space::oracle;
 use test_util_hdf5::page_managers::{self, Geometry};
 
 use crate::edit::WriteEngine;
@@ -14,7 +14,7 @@ use crate::source::OriginalSource as _;
 fn native_manager_allocation_visiting_matches_independent_capacity(#[case] geometry: Geometry) {
     let path = test_util::temp::temp_path("native-manager-allocation-visitor.h5");
     page_managers::write_native(&path, geometry);
-    let metadata_bytes = file_space_oracle::assert_manager_metadata_bytes(&path);
+    let metadata_bytes = oracle::assert_manager_metadata_bytes(&path);
     assert!(metadata_bytes > 0);
     let original = std::fs::read(&path).unwrap();
     let engine = edit_test_util::open_engine(&path);

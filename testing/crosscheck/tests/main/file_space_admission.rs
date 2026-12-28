@@ -12,7 +12,7 @@ use test_util_hdf5::file_space::admission::Fixture;
 use test_util_hdf5::file_space::admission::Origin;
 use test_util_hdf5::file_space::admission::Scale;
 use test_util_hdf5::file_space::admission::Threshold;
-use test_util_hdf5::file_space_oracle;
+use test_util_hdf5::file_space::oracle;
 
 #[rstest]
 #[case::native_flat(Origin::Native, Chain::Flat { scale: Scale::TwoThousand, threshold: Threshold::Allocation })]
@@ -70,5 +70,5 @@ fn seeded_chunk_deletion_preserves_publication_reopen_and_reuse(
         vec![77; 4_096]
     );
     native.close().unwrap();
-    file_space_oracle::assert_persisted_sections(&path);
+    oracle::assert_persisted_sections(&path);
 }

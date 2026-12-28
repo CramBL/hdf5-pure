@@ -9,7 +9,7 @@ use hdf5_pure::{
     RepackOptions, StringPadding, StringType, UserblockSize,
 };
 use rstest::rstest;
-use test_util_hdf5::file_space_oracle;
+use test_util_hdf5::file_space::oracle;
 use test_util_hdf5::session;
 
 use crate::test_util::c_object;
@@ -52,7 +52,7 @@ fn libhdf5_agrees_on_free_space_maps_for_sector_placed_file_builder_files(
     write_sector_spanning_fixture(&path, settings, userblock);
 
     let case = format!("builder/{settings:?}/base={userblock}");
-    file_space_oracle::observe(&path, &case, "created");
+    oracle::observe(&path, &case, "created");
 
     {
         let file = File::open_rw_with_options(
@@ -76,7 +76,7 @@ fn libhdf5_agrees_on_free_space_maps_for_sector_placed_file_builder_files(
         file.commit().unwrap();
         file.close().unwrap();
     }
-    file_space_oracle::observe(&path, &case, "after-rust-edit");
+    oracle::observe(&path, &case, "after-rust-edit");
 
     {
         let native = libhdf5::File::open_rw(&path).unwrap();
@@ -101,7 +101,7 @@ fn libhdf5_agrees_on_free_space_maps_for_sector_placed_file_builder_files(
             .unwrap();
         native.close().unwrap();
     }
-    file_space_oracle::observe(&path, &case, "after-c-edit");
+    oracle::observe(&path, &case, "after-c-edit");
 
     let reader = File::open(&path).unwrap();
     assert_eq!(
@@ -142,7 +142,7 @@ fn libhdf5_agrees_on_free_space_maps_for_sector_placed_repacked_files(
     .unwrap();
 
     let case = format!("repack/{settings:?}");
-    file_space_oracle::observe(&output, &case, "repacked");
+    oracle::observe(&output, &case, "repacked");
 
     let native = libhdf5::File::open(&output).unwrap();
     for index in 0..10usize {
@@ -245,7 +245,7 @@ fn libhdf5_agrees_on_whole_skipped_page_sections_for_non_512_page_size() {
     builder.write(&path).unwrap();
 
     let case = "builder/page=600/whole-page-sector-skip";
-    file_space_oracle::observe(&path, case, "created");
+    oracle::observe(&path, case, "created");
 
     {
         let file = File::open_rw_with_options(
@@ -261,7 +261,7 @@ fn libhdf5_agrees_on_whole_skipped_page_sections_for_non_512_page_size() {
         file.commit().unwrap();
         file.close().unwrap();
     }
-    file_space_oracle::observe(&path, case, "after-rust-edit");
+    oracle::observe(&path, case, "after-rust-edit");
 
     {
         let native = libhdf5::File::open_rw(&path).unwrap();
@@ -283,7 +283,7 @@ fn libhdf5_agrees_on_whole_skipped_page_sections_for_non_512_page_size() {
             .unwrap();
         native.close().unwrap();
     }
-    file_space_oracle::observe(&path, case, "after-c-edit");
+    oracle::observe(&path, case, "after-c-edit");
 }
 
 fn write_sector_spanning_fixture(path: &Path, settings: FileSpaceSettings, userblock: u64) {
@@ -416,7 +416,7 @@ fn libhdf5_reads_and_updates_extensible_datasets_with_trailing_dataspace_and_nil
     }
     builder.write(&builder_path).unwrap();
 
-    file_space_oracle::observe(
+    oracle::observe(
         &builder_path,
         &format!("trailing-dataspace/{settings:?}/len={extra_attr_len}"),
         "created",
@@ -428,7 +428,7 @@ fn libhdf5_reads_and_updates_extensible_datasets_with_trailing_dataspace_and_nil
         &RepackOptions::new().with_file_space_settings(settings),
     )
     .unwrap();
-    file_space_oracle::observe(
+    oracle::observe(
         &repacked_path,
         &format!("trailing-dataspace-repack/{settings:?}/len={extra_attr_len}"),
         "repacked",
@@ -475,7 +475,7 @@ fn libhdf5_reads_and_updates_extensible_datasets_with_trailing_dataspace_and_nil
             file.close().unwrap();
         }
 
-        file_space_oracle::observe(
+        oracle::observe(
             path,
             &format!("trailing-dataspace/{settings:?}/len={extra_attr_len}"),
             "after-rust-append-and-commit",

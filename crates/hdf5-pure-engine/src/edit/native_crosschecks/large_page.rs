@@ -4,7 +4,8 @@ use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceSettings;
 use rstest::rstest;
 use test_util::disk_log::{self, DiskOp};
-use test_util_hdf5::{file_space_oracle, large_page};
+use test_util_hdf5::file_space::oracle;
+use test_util_hdf5::large_page;
 
 use crate::edit::WriteEngine;
 use crate::image::WriteBuffering;
@@ -103,8 +104,8 @@ fn large_page_small_commits_preserve_native_values_and_free_sections(
     let sections = reader.persisted_free_sections().unwrap().unwrap();
     assert!(sections.free_bytes() > PAGE / 2);
     reader.close().unwrap();
-    file_space_oracle::assert_persisted_sections(&path);
-    let metadata = file_space_oracle::assert_manager_metadata_bytes(&path);
+    oracle::assert_persisted_sections(&path);
+    let metadata = oracle::assert_manager_metadata_bytes(&path);
     assert!(metadata > 0);
     assert!(metadata < PAGE);
     let reopened = File::open_rw_with_options(
@@ -122,7 +123,7 @@ fn large_page_small_commits_preserve_native_values_and_free_sections(
         .unwrap();
     reopened.commit().unwrap();
     reopened.close().unwrap();
-    file_space_oracle::assert_persisted_sections(&path);
+    oracle::assert_persisted_sections(&path);
     large_page::assert_native(&path, PAGE);
 }
 

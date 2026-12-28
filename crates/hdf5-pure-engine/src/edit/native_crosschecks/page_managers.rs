@@ -3,7 +3,7 @@ use hdf5_pure_core::AttrValue;
 use hdf5_pure_space::__private::Extent;
 use hdf5_pure_space::__private::FreeList;
 use rstest::rstest;
-use test_util_hdf5::file_space_oracle;
+use test_util_hdf5::file_space::oracle;
 use test_util_hdf5::page_managers;
 
 use crate::File;
@@ -67,7 +67,7 @@ fn native_page_buffer_reads_repeated_metadata_publications(
     engine.release_status_flags().unwrap();
     drop(engine);
     page_managers::assert_native(&path, geometry);
-    file_space_oracle::assert_persisted_sections(&path);
+    oracle::assert_persisted_sections(&path);
 }
 
 pub(super) fn inspect(engine: &WriteEngine, page: u64) -> (u64, Vec<(u64, u64)>) {

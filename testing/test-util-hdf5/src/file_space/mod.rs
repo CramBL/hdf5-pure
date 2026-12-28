@@ -4,10 +4,14 @@
 #[cfg(feature = "__libhdf5-1.10")]
 pub mod admission;
 pub mod chunk_holes;
+pub mod churn;
+pub mod endurance;
 mod fixtures;
 #[cfg(feature = "__libhdf5-1.10")]
 pub mod fragmentation;
 mod inspect;
+#[cfg(feature = "__libhdf5-1.10")]
+pub mod oracle;
 pub mod persisted;
 pub mod publication;
 mod settings;

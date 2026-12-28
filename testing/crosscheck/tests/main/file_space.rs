@@ -74,8 +74,8 @@ use test_util::widths::Widths;
 use test_util_hdf5::absence;
 use test_util_hdf5::dataset::Unlimited;
 use test_util_hdf5::file_space;
+use test_util_hdf5::file_space::oracle::{self, FreeSpaceOracleCheckpoint};
 use test_util_hdf5::file_space::persisted::PersistedStrategy;
-use test_util_hdf5::file_space_oracle::{self, FreeSpaceOracleCheckpoint};
 use test_util_hdf5::page_publication;
 use test_util_hdf5::paged;
 use test_util_hdf5::reader::ReadBackend;
@@ -3075,7 +3075,7 @@ fn libhdf5_reads_a_section_list_whose_allocation_the_test_enlarges(#[case] userb
     // Enumeration of this enlarged list reaches `H5FS__sinfo_unlock`'s used/allocated-length
     // assertion (`H5FSsection.c`, HDF5 2.2.0). A fresh `H5Fget_info2` query uses allocated capacity.
     assert_eq!(
-        file_space_oracle::assert_manager_metadata_bytes(&path),
+        oracle::assert_manager_metadata_bytes(&path),
         free.manager_metadata_bytes() + 16,
     );
     let file = libhdf5::File::open(&path).unwrap();
@@ -5270,7 +5270,7 @@ fn c_library_reads_our_file_after_an_append_reused_free_space(#[case] paged: boo
         );
     }
 
-    let manager_bytes = file_space_oracle::assert_manager_metadata_bytes(&path);
+    let manager_bytes = oracle::assert_manager_metadata_bytes(&path);
     let bytes = std::fs::read(&path).unwrap();
     let ours = File::open(&path).unwrap();
     let live = append_reuse_live_extents(&ours, &bytes);

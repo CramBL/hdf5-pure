@@ -16,7 +16,7 @@ use libhdf5::plist::file_create::FileSpaceStrategy as NativeSpace;
 use rstest::rstest;
 use test_util_hdf5::__private::c_object;
 use test_util_hdf5::absence;
-use test_util_hdf5::file_space_oracle;
+use test_util_hdf5::file_space::oracle;
 use test_util_hdf5::numeric::ByteOrder;
 use test_util_hdf5::storage;
 
@@ -59,7 +59,7 @@ fn final_link_commits_reuse_the_original_contiguous_allocation_after_reopen(
     );
     file.close().unwrap();
     assert_native(&path, removal, retained.then_some(("outside", 1)), false);
-    file_space_oracle::assert_persisted_sections(&path);
+    oracle::assert_persisted_sections(&path);
     file = session.open(&path);
     assert_extent(&file, &extent, !retained);
     if retained {
@@ -72,7 +72,7 @@ fn final_link_commits_reuse_the_original_contiguous_allocation_after_reopen(
         assert_extent(&file, &extent, true);
         file.close().unwrap();
         assert_native(&path, removal, None, false);
-        file_space_oracle::assert_persisted_sections(&path);
+        oracle::assert_persisted_sections(&path);
         file = session.open(&path);
         assert_extent(&file, &extent, true);
     }
@@ -114,7 +114,7 @@ fn final_link_commits_reuse_the_original_contiguous_allocation_after_reopen(
     drop(dataset);
     native.close().unwrap();
     assert_native(&path, removal, None, true);
-    file_space_oracle::assert_persisted_sections(&path);
+    oracle::assert_persisted_sections(&path);
     let file = session.open(&path);
     assert_extent(&file, &replacement_extent, false);
     assert_eq!(
@@ -312,7 +312,7 @@ fn copied_aliases_reclaim_the_complete_independent_payload_after_reopen(#[case] 
     drop(copied);
     assert_copy_sources(&native, grouped, &values);
     native.close().unwrap();
-    file_space_oracle::assert_persisted_sections(&path);
+    oracle::assert_persisted_sections(&path);
     let file = session.open(&path);
     assert_extent(&file, &extent, false);
     file.root().delete("copy").unwrap();
@@ -345,7 +345,7 @@ fn copied_aliases_reclaim_the_complete_independent_payload_after_reopen(#[case] 
         [41; 1_024]
     );
     native.close().unwrap();
-    file_space_oracle::assert_persisted_sections(&path);
+    oracle::assert_persisted_sections(&path);
     let reopened = fs::read(&path).unwrap();
     let file = session.open(&path);
     assert_extent_free_or_persisted_metadata(&file, &reopened, &extent);
@@ -443,7 +443,7 @@ fn fixture(path: &Path, session: Session, removal: Removal) -> Range<u64> {
     drop(dataset);
     native.close().unwrap();
     assert!(extent.end < fs::metadata(path).unwrap().len());
-    file_space_oracle::assert_persisted_sections(path);
+    oracle::assert_persisted_sections(path);
     extent
 }
 

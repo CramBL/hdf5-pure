@@ -1,6 +1,6 @@
 use hdf5_pure::FileSpaceStrategy;
 use rstest::rstest;
-use test_util_hdf5::free_space_endurance;
+use test_util_hdf5::file_space::endurance;
 
 #[rstest]
 #[case::fsm_aggr(FileSpaceStrategy::FsmAggr)]
@@ -11,6 +11,6 @@ fn extended_small_file_churn_plateaus_only_with_persistent_free_space(
 ) {
     insta::assert_snapshot!(
         format!("free_space_endurance_{strategy:?}").to_ascii_lowercase(),
-        free_space_endurance::run_endurance(strategy),
+        endurance::run_endurance(strategy),
     );
 }

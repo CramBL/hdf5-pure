@@ -16,7 +16,7 @@ use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::{FormatWidths, FreeSpaceManagerHeader};
 use libhdf5::plist::file_create::FileSpaceStrategy as NativeStrategy;
 use test_util::snapshot::text::{Report, Value};
-use test_util_hdf5::file_space_oracle;
+use test_util_hdf5::file_space::oracle;
 
 use crate::test_util::file_space;
 
@@ -132,8 +132,8 @@ fn native_fixture(path: &Path) -> Range<u64> {
 }
 
 fn persisted(path: &Path) -> PersistedFreeSections {
-    file_space_oracle::assert_persisted_sections(path);
-    let metadata = file_space_oracle::assert_manager_metadata_bytes(path);
+    oracle::assert_persisted_sections(path);
+    let metadata = oracle::assert_manager_metadata_bytes(path);
     let file = File::open(path).unwrap();
     let report = file.persisted_free_sections().unwrap().unwrap();
     assert_eq!(report.manager_metadata_bytes(), metadata);

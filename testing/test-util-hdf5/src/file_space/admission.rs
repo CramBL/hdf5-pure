@@ -24,8 +24,8 @@ use test_util::allocation_oracle::Coverage;
 use test_util::allocation_oracle::Interval;
 use test_util::bytes;
 
+use super::oracle;
 use crate::file_space;
-use crate::file_space_oracle;
 use crate::storage;
 
 /// The writer used to create the source file.
@@ -507,9 +507,9 @@ impl Fixture {
         );
         recovered.close().unwrap();
         assert_eq!(fs::read(path).unwrap(), image);
-        file_space_oracle::assert_persisted_sections(path);
+        oracle::assert_persisted_sections(path);
         assert_eq!(
-            file_space_oracle::assert_manager_metadata_bytes(path),
+            oracle::assert_manager_metadata_bytes(path),
             report.manager_metadata_bytes()
         );
         assert_native(path);

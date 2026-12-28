@@ -29,15 +29,11 @@ pub mod exotic_attributes;
 pub mod file;
 pub mod file_builder;
 pub mod file_space;
-#[cfg(feature = "__libhdf5-1.10")]
-pub mod file_space_oracle;
 pub mod fixed_string;
 pub mod fixtures;
 #[cfg(feature = "__libhdf5-bundled")]
 pub mod fractal_heap;
 mod free_sections;
-pub mod free_space_churn;
-pub mod free_space_endurance;
 pub mod generic_large;
 pub mod global_heap;
 pub mod heap_allocations;

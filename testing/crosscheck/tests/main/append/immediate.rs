@@ -115,7 +115,7 @@ fn appender_values_persist_across_staged_commits_and_native_writes(
     drop(ceiling);
     native.unlink("scratch").unwrap();
     native.close().unwrap();
-    test_util_hdf5::file_space_oracle::assert_persisted_sections(&path);
+    test_util_hdf5::file_space::oracle::assert_persisted_sections(&path);
     let mut access = FileAccessProperties::new().with_sync_policy(policy);
     if policy == SyncPolicy::OnClose {
         access = access.with_page_buffer_size(1 << 20);
@@ -154,7 +154,7 @@ fn appender_values_persist_across_staged_commits_and_native_writes(
     drop(target);
     file.close().unwrap();
     let completed = std::fs::read(&path).unwrap();
-    test_util_hdf5::file_space_oracle::assert_persisted_sections(&path);
+    test_util_hdf5::file_space::oracle::assert_persisted_sections(&path);
     let native = libhdf5::File::open(&path).unwrap();
     let dataset = native.dataset("d").unwrap();
     assert_eq!(
@@ -197,7 +197,7 @@ fn appender_values_persist_across_staged_commits_and_native_writes(
         );
     }
     drop(file);
-    test_util_hdf5::file_space_oracle::assert_persisted_sections(&path);
+    test_util_hdf5::file_space::oracle::assert_persisted_sections(&path);
 }
 
 #[rstest]

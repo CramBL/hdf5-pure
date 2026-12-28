@@ -5,12 +5,12 @@ use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_space::__private::FreeClass;
 use hdf5_pure_space::__private::PageType;
 use rstest::rstest;
-use test_util_hdf5::file_space_oracle;
-use test_util_hdf5::free_space_churn;
-use test_util_hdf5::free_space_churn::Base;
-use test_util_hdf5::free_space_churn::Lifecycle;
-use test_util_hdf5::free_space_churn::Strategy;
-use test_util_hdf5::free_space_endurance;
+use test_util_hdf5::file_space::churn;
+use test_util_hdf5::file_space::churn::Base;
+use test_util_hdf5::file_space::churn::Lifecycle;
+use test_util_hdf5::file_space::churn::Strategy;
+use test_util_hdf5::file_space::endurance;
+use test_util_hdf5::file_space::oracle;
 
 use super::page_managers;
 use crate::FileLocking;
@@ -106,18 +106,15 @@ fn persisted_page_workloads_keep_live_free_and_padding_accounting_disjoint(
         assert_eq!(published_free, free);
         drop(engine);
         assert_eq!(fs::read(path).unwrap(), bytes);
-        assert_eq!(
-            file_space_oracle::assert_manager_metadata_bytes(path),
-            managers
-        );
-        file_space_oracle::assert_persisted_sections(path);
+        assert_eq!(oracle::assert_manager_metadata_bytes(path), managers);
+        oracle::assert_persisted_sections(path);
         eprintln!(
             "ACCOUNTING {workload:?}/{step}: size={logical_size} base={base} raw={raw} metadata={metadata} managers={managers} free={free} unclassified={unclassified} last_raw={last_raw} last_metadata={last_metadata} last_manager={last_manager}"
         );
     };
     match workload {
         Workload::Continuous(base) => {
-            free_space_churn::run_churn_observed(
+            churn::run_churn_observed(
                 Lifecycle::ContinuousOpen,
                 Strategy::Page,
                 base,
@@ -125,10 +122,10 @@ fn persisted_page_workloads_keep_live_free_and_padding_accounting_disjoint(
             );
         }
         Workload::Endurance => {
-            free_space_endurance::run_endurance_observed(FileSpaceStrategy::Page, &mut observe);
+            endurance::run_endurance_observed(FileSpaceStrategy::Page, &mut observe);
         }
         Workload::Reopen(base) => {
-            free_space_churn::run_churn_observed(
+            churn::run_churn_observed(
                 Lifecycle::ReopenBeforeFinalCheck,
                 Strategy::Page,
                 base,

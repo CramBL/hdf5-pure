@@ -12,8 +12,8 @@ use test_util_hdf5::__private::array_index;
 use test_util_hdf5::__private::creation_holes;
 use test_util_hdf5::__private::creation_holes::HoleLayout;
 use test_util_hdf5::file;
+use test_util_hdf5::file_space::oracle;
 use test_util_hdf5::file_space::persisted::PersistedStrategy;
-use test_util_hdf5::file_space_oracle;
 
 use crate::Chunk;
 use crate::DatasetCreateProperties;
@@ -214,7 +214,7 @@ fn native_aliases_preserve_fragmented_allocations_until_the_last_removal(
         expected
     );
     native.close().unwrap();
-    file_space_oracle::assert_persisted_sections(&path);
+    oracle::assert_persisted_sections(&path);
     let successor = lifecycle::retire_and_reuse(&path, "alias", &expected);
     let native = file::libhdf5_open(&path);
     assert_eq!(
@@ -230,8 +230,8 @@ fn native_aliases_preserve_fragmented_allocations_until_the_last_removal(
         (0..64).collect::<Vec<i32>>()
     );
     native.close().unwrap();
-    file_space_oracle::assert_persisted_sections(&path);
-    file_space_oracle::assert_manager_metadata_bytes(&path);
+    oracle::assert_persisted_sections(&path);
+    oracle::assert_manager_metadata_bytes(&path);
 }
 
 #[rstest]

@@ -18,7 +18,7 @@ use test_util_hdf5::__private::heap_members::MemberLifetime;
 use test_util_hdf5::absence;
 use test_util_hdf5::assertion;
 use test_util_hdf5::file;
-use test_util_hdf5::file_space_oracle;
+use test_util_hdf5::file_space::oracle;
 use test_util_hdf5::numeric::ByteOrder;
 use test_util_hdf5::session;
 
@@ -787,7 +787,7 @@ fn libhdf5_reads_vlen_survivors_after_same_session_vlen_reclamation(#[case] page
         "repeated same-session vlen overwrites grew unboundedly: {sizes:?}"
     );
 
-    file_space_oracle::assert_persisted_sections(&path);
+    oracle::assert_persisted_sections(&path);
 
     {
         let pure = File::open(&path).unwrap();

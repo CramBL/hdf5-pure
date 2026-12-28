@@ -28,7 +28,7 @@ use test_util_hdf5::dataset;
 use test_util_hdf5::dataset::FiniteChunkIndex;
 use test_util_hdf5::file;
 use test_util_hdf5::file_space;
-use test_util_hdf5::file_space_oracle;
+use test_util_hdf5::file_space::oracle;
 use test_util_hdf5::numeric::ByteOrder;
 use test_util_hdf5::object_copy::{self, ReferenceSite};
 
@@ -228,8 +228,8 @@ fn dense_metadata_copies_and_heaps_preserve_native_values_and_widths(
         dataset::read_libhdf5_strings(&path, "strings"),
         ["alpha", "", "ζ"]
     );
-    file_space_oracle::assert_persisted_sections(&path);
-    file_space_oracle::assert_manager_metadata_bytes(&path);
+    oracle::assert_persisted_sections(&path);
+    oracle::assert_manager_metadata_bytes(&path);
     let file = File::open_rw_with_options(&path, access).unwrap();
     file.copy("g/child_0", "copied").unwrap();
     let group = file.group("g").unwrap();
@@ -289,8 +289,8 @@ fn dense_metadata_copies_and_heaps_preserve_native_values_and_widths(
         dataset::read_libhdf5_strings(&path, "strings"),
         ["delta", "ε", ""]
     );
-    file_space_oracle::assert_persisted_sections(&path);
-    file_space_oracle::assert_manager_metadata_bytes(&path);
+    oracle::assert_persisted_sections(&path);
+    oracle::assert_manager_metadata_bytes(&path);
     let file = File::open_rw_with_options(&path, access).unwrap();
     let reclaimed = file.reusable_free_sections().unwrap();
     assert!(reclaimed.free_bytes() > 0);
@@ -313,8 +313,8 @@ fn dense_metadata_copies_and_heaps_preserve_native_values_and_widths(
             "replacement at {address} did not reuse {reclaimed:?}"
         );
     }
-    file_space_oracle::assert_persisted_sections(&path);
-    file_space_oracle::assert_manager_metadata_bytes(&path);
+    oracle::assert_persisted_sections(&path);
+    oracle::assert_manager_metadata_bytes(&path);
     let stable = std::fs::read(&path).unwrap();
     for _ in 0..3 {
         let file = File::open_rw_with_options(&path, access).unwrap();
@@ -473,8 +473,8 @@ fn nonpersistent_page_and_userblock_preserve_narrow_native_values_and_domains(
         assert_eq!(native.create_plist().unwrap().userblock(), base);
         native.close().unwrap();
         if settings.persist() {
-            file_space_oracle::assert_persisted_sections(&path);
-            file_space_oracle::assert_manager_metadata_bytes(&path);
+            oracle::assert_persisted_sections(&path);
+            oracle::assert_manager_metadata_bytes(&path);
         }
     }
     directory.close().unwrap();
@@ -633,8 +633,8 @@ fn failed_narrow_commits_keep_the_published_root_and_live_values(
         0
     );
     native.close().unwrap();
-    file_space_oracle::assert_persisted_sections(&path);
-    file_space_oracle::assert_manager_metadata_bytes(&path);
+    oracle::assert_persisted_sections(&path);
+    oracle::assert_manager_metadata_bytes(&path);
     directory.close().unwrap();
 }
 
@@ -1014,8 +1014,8 @@ fn numeric_lifecycle(
             strategy,
             FileSpaceStrategy::FsmAggr | FileSpaceStrategy::Page
         ) {
-            file_space_oracle::assert_persisted_sections(&path);
-            file_space_oracle::assert_manager_metadata_bytes(&path);
+            oracle::assert_persisted_sections(&path);
+            oracle::assert_manager_metadata_bytes(&path);
         }
         current = end;
     }

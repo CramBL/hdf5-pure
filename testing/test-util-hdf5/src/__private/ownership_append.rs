@@ -8,7 +8,7 @@ use libhdf5::datatype::ByteOrder as NativeByteOrder;
 use libhdf5::plist::file_create::FileSpaceStrategy as NativeStrategy;
 
 use crate::dataset;
-use crate::file_space_oracle;
+use crate::file_space::oracle;
 use crate::numeric::ByteOrder;
 
 use super::array_index;
@@ -101,7 +101,7 @@ impl Fixture {
         drop(ceiling);
         native.unlink("scratch").unwrap();
         native.close().unwrap();
-        file_space_oracle::assert_persisted_sections(path);
+        oracle::assert_persisted_sections(path);
         if incompressible && filtered {
             let original = std::fs::read(path).unwrap();
             let pure = File::open(path).unwrap();
@@ -149,8 +149,8 @@ impl Fixture {
             incompressible,
         } = *self;
         let before = std::fs::read(path).unwrap();
-        file_space_oracle::assert_persisted_sections(path);
-        file_space_oracle::assert_manager_metadata_bytes(path);
+        oracle::assert_persisted_sections(path);
+        oracle::assert_manager_metadata_bytes(path);
         let native = libhdf5::File::open(path).unwrap();
         let mut expected = initial.clone();
         for completed in 0..=cycle {

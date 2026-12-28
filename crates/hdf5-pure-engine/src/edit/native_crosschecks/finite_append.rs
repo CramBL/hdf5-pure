@@ -28,7 +28,7 @@ use test_util_hdf5::dataset::AppendMode;
 use test_util_hdf5::dataset::FiniteChunkIndex;
 use test_util_hdf5::file;
 use test_util_hdf5::file_space;
-use test_util_hdf5::file_space_oracle;
+use test_util_hdf5::file_space::oracle;
 use test_util_hdf5::numeric::ByteOrder;
 
 use crate::File;
@@ -111,8 +111,8 @@ fn public_finite_chunk_publication_matches_native_values_and_managers(
             strategy,
             FileSpaceStrategy::FsmAggr | FileSpaceStrategy::Page
         ) {
-            file_space_oracle::assert_persisted_sections(&snapshot);
-            file_space_oracle::assert_manager_metadata_bytes(&snapshot);
+            oracle::assert_persisted_sections(&snapshot);
+            oracle::assert_manager_metadata_bytes(&snapshot);
         }
         drop(target);
         file.close().unwrap();
@@ -258,8 +258,8 @@ fn deferred_fixed_arrays_preserve_complete_page_metadata_allocations(
             (8, 8)
         );
         native.close().unwrap();
-        file_space_oracle::assert_persisted_sections(&path);
-        file_space_oracle::assert_manager_metadata_bytes(&path);
+        oracle::assert_persisted_sections(&path);
+        oracle::assert_manager_metadata_bytes(&path);
         previous = end;
     }
 }
@@ -365,8 +365,8 @@ fn native_reads_preserved_variable_length_append_siblings(
         dataset::read_libhdf5_strings(&path, "strings"),
         ["alpha", "", "ζ"]
     );
-    file_space_oracle::assert_persisted_sections(&path);
-    file_space_oracle::assert_manager_metadata_bytes(&path);
+    oracle::assert_persisted_sections(&path);
+    oracle::assert_manager_metadata_bytes(&path);
     directory.close().unwrap();
 }
 
@@ -523,7 +523,7 @@ fn assert_native_heap_edit(path: &Path, expected: &[u8]) {
             .any(|name| name == "labels")
     );
     native.close().unwrap();
-    file_space_oracle::assert_persisted_sections(path);
+    oracle::assert_persisted_sections(path);
 }
 
 fn append_with_variable_length_siblings(

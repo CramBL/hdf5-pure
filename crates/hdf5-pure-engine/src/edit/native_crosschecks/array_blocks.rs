@@ -14,7 +14,7 @@ use test_util_hdf5::__private::ownership_append;
 use test_util_hdf5::__private::unallocated_append;
 use test_util_hdf5::dataset;
 use test_util_hdf5::file;
-use test_util_hdf5::file_space_oracle;
+use test_util_hdf5::file_space::oracle;
 use test_util_hdf5::numeric::ByteOrder;
 use test_util_hdf5::page_object_headers;
 use test_util_hdf5::page_object_headers::SourceLayout;
@@ -124,8 +124,8 @@ fn immediate_first_writes_keep_native_array_blocks_in_metadata_pages(
     );
     assert_eq!(buffered.free_space(), free);
     buffered.close().unwrap();
-    file_space_oracle::assert_persisted_sections(&path);
-    file_space_oracle::assert_manager_metadata_bytes(&path);
+    oracle::assert_persisted_sections(&path);
+    oracle::assert_manager_metadata_bytes(&path);
 }
 
 #[rstest]
@@ -219,8 +219,8 @@ fn immediate_growth_keeps_complete_native_index_blocks_in_metadata_pages(
     let mut expected = expected;
     expected.extend([31, 37, 41]);
     assert_eq!(dataset::read_libhdf5::<i32>(&path, "d"), expected);
-    file_space_oracle::assert_persisted_sections(&path);
-    file_space_oracle::assert_manager_metadata_bytes(&path);
+    oracle::assert_persisted_sections(&path);
+    oracle::assert_manager_metadata_bytes(&path);
 }
 
 #[derive(Clone, Copy)]
@@ -459,8 +459,8 @@ fn staged_creations_keep_native_array_blocks_in_metadata_pages(
         .collect();
     native_chunks.sort_unstable();
     assert_eq!(native_chunks, chunks);
-    file_space_oracle::assert_persisted_sections(&path);
-    file_space_oracle::assert_manager_metadata_bytes(&path);
+    oracle::assert_persisted_sections(&path);
+    oracle::assert_manager_metadata_bytes(&path);
 }
 
 #[rstest]
@@ -668,8 +668,8 @@ fn copied_and_replaced_native_arrays_use_complete_metadata_blocks(
         .collect();
     actual.sort_unstable();
     assert_eq!(actual, expected_records);
-    file_space_oracle::assert_persisted_sections(&path);
-    file_space_oracle::assert_manager_metadata_bytes(&path);
+    oracle::assert_persisted_sections(&path);
+    oracle::assert_manager_metadata_bytes(&path);
 }
 
 fn write_provider_array(

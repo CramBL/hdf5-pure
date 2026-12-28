@@ -12,8 +12,8 @@ use rstest::rstest;
 use test_util_hdf5::__private::width_workload::{Case, Index, Phase};
 use test_util_hdf5::dataset;
 use test_util_hdf5::file;
+use test_util_hdf5::file_space::oracle;
 use test_util_hdf5::file_space::persisted::PersistedStrategy;
-use test_util_hdf5::file_space_oracle;
 use test_util_hdf5::numeric::ByteOrder;
 
 #[rstest]
@@ -335,6 +335,6 @@ fn verify_native(path: &Path, case: Case, phase: Phase) {
         dataset::read_libhdf5_strings(path, "data/strings"),
         ["alpha", "", "ζ"]
     );
-    file_space_oracle::assert_persisted_sections(path);
-    file_space_oracle::assert_manager_metadata_bytes(path);
+    oracle::assert_persisted_sections(path);
+    oracle::assert_manager_metadata_bytes(path);
 }

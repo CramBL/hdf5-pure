@@ -14,7 +14,7 @@ use libhdf5::Dataset as Hdf5Dataset;
 use libhdf5::File as Hdf5File;
 
 #[cfg(feature = "__libhdf5-1.10")]
-use crate::file_space_oracle::OracleError;
+use super::oracle::OracleError;
 
 /// Returns the total zero-padding length of the persisted free-space section lists.
 ///
@@ -147,7 +147,7 @@ pub fn libhdf5_contiguous_extent(dataset: &Hdf5Dataset) -> Range<u64> {
 ///
 /// Returns `(stored_address, length)` pairs with base-relative addresses. The call uses
 /// `H5FD_MEM_DEFAULT` to query all managers and preserves the C enumeration order. The caller can
-/// construct a [`crate::file_space_oracle::SectionMap`] to sort and validate the records.
+/// construct a [`crate::file_space::oracle::SectionMap`] to sort and validate the records.
 ///
 /// # Errors
 ///
