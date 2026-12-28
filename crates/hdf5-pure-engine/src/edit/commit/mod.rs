@@ -11,6 +11,7 @@ use hdf5_pure_space::__private::ReturnedExtents;
 pub(in crate::edit) use self::fixed_edits::InvalidatedAddresses;
 #[cfg(test)]
 pub(in crate::edit) use self::fixed_edits::ReferenceTarget;
+#[cfg(doc)]
 use super::SyncPolicy;
 use super::WriteEngine;
 use crate::error::Error;
@@ -52,7 +53,7 @@ impl PublicationState {
 }
 
 impl WriteEngine {
-    /// Issues pending writes, synchronizes the file, and drains deferred frees.
+    /// Issues pending writes and synchronizes the file.
     ///
     /// The synchronization barrier is durable under every [`SyncPolicy`]. The editor discards
     /// queued writes and marks the session uncertain after a failed synchronization.
@@ -64,38 +65,20 @@ impl WriteEngine {
     /// is uncertain.
     /// Returns [`hdf5_pure_core::FormatError::Internal`] if an allocation batch remains provisional.
     pub(crate) fn force_sync(&mut self) -> Result<(), Error> {
-        self.sync_durable_superblock()?;
-        self.drain_deferred_frees()
-    }
-
-    pub(in crate::edit) fn sync_durable_superblock(&mut self) -> Result<(), Error> {
         self.context.allocations.before_reference()?;
         let result = self.image.sync_all();
         if result.is_err() {
             self.make_allocation_uncertain();
         }
-        result?;
-        self.record_durable_eof();
-        Ok(())
+        result
     }
 
     pub(crate) fn close_session(&mut self, swmr: bool) -> Result<(), Error> {
         if !swmr {
-            if self.space.has_deferred_frees() {
-                self.force_sync()?;
-            }
-            self.finalize_for_close()?;
+            self.finalize_persist()?;
         }
         self.force_sync()?;
         self.release_status_flags()
-    }
-
-    fn finalize_for_close(&mut self) -> Result<(), Error> {
-        let saved_policy = self.sync_policy;
-        self.sync_policy = SyncPolicy::Always;
-        let result = self.finalize_persist();
-        self.sync_policy = saved_policy;
-        result
     }
 
     /// Publishes pending free-space state and releases reclaimable trailing space.
@@ -138,7 +121,6 @@ impl WriteEngine {
             if self.fsm_dirty {
                 self.finalize_persist()?;
             }
-            self.maybe_sync_deferred_frees()?;
             return Ok(());
         }
         let plan = match self.plan_fixed_header_edits() {

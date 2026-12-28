@@ -1452,7 +1452,7 @@ fn attribute_commit_power_loss_replay_preserves_per_object_atomicity(
 #[case::switch(PowerLossScenario::SubsequentSwitch, FixtureKind::PersistentFsmAggr)]
 #[case::dense(PowerLossScenario::DenseTransition, FixtureKind::PersistentPage)]
 #[case::multi(PowerLossScenario::MultiObjectMixed, FixtureKind::PersistentFsmAggr)]
-fn attribute_commit_on_close_preserves_ordered_kill_states_and_quarantines_freed_blocks(
+fn attribute_commit_on_close_preserves_ordered_kill_states_and_reclaims_freed_blocks(
     #[case] scenario: PowerLossScenario,
     #[case] kind: FixtureKind,
 ) {
@@ -1556,7 +1556,8 @@ fn attribute_commit_on_close_preserves_ordered_kill_states_and_quarantines_freed
     engine.commit().unwrap();
     let ops = disk_log::take();
     if matches!(scenario, PowerLossScenario::SubsequentSwitch) {
-        assert!(engine.space.has_deferred_frees());
+        assert!(engine.space.reusable_bytes().unwrap().get() > 0);
+        assert!(engine.fsm_dirty);
     }
     engine.close_session(false).unwrap();
     drop(engine);

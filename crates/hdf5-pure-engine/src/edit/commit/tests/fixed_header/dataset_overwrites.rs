@@ -269,7 +269,7 @@ fn deflate_chunked_overwrite_power_loss_replay_preserves_all_old_or_all_new_valu
 #[case::persistent_fsm(ChunkedCase::ExtensibleArrayUnfiltered, FixtureKind::PersistentFsmAggr)]
 #[case::persistent_page(ChunkedCase::ExtensibleArrayFiltered, FixtureKind::PersistentPage)]
 #[case::nonpersistent_page(ChunkedCase::FixedArrayUnfiltered, FixtureKind::NonPersistentPage)]
-fn chunked_overwrite_on_close_preserves_ordered_kill_states_and_quarantines_old_storage(
+fn chunked_overwrite_on_close_preserves_ordered_kill_states_and_reclaims_old_storage(
     #[case] case: ChunkedCase,
     #[case] kind: FixtureKind,
 ) {
@@ -296,12 +296,19 @@ fn chunked_overwrite_on_close_preserves_ordered_kill_states_and_quarantines_old_
     let recording = disk_log::finish();
     assert!(support::sync_event_indices(&recording, Synchronization::All).is_empty());
     assert_eq!(
-        engine.space.has_deferred_frees(),
+        engine.space.reusable_bytes().unwrap().get() > 0,
         matches!(
             kind,
             FixtureKind::NonPersistentFsmAggr
                 | FixtureKind::PersistentFsmAggr
                 | FixtureKind::PersistentPage
+        )
+    );
+    assert_eq!(
+        engine.fsm_dirty,
+        matches!(
+            kind,
+            FixtureKind::PersistentFsmAggr | FixtureKind::PersistentPage
         )
     );
     engine.close_session(false).unwrap();
@@ -907,9 +914,6 @@ fn repeated_chunked_overwrites_reclaim_and_reuse_space_without_leaking(
         let values: Vec<i32> = (0..256).map(|i| round * 1000 + i).collect();
         stage_i32_overwrite(&mut engine, "data", &values);
         engine.commit().unwrap();
-        if policy == SyncPolicy::OnClose {
-            engine.force_sync().unwrap();
-        }
         sizes.push(engine.image.len());
     }
     engine.close_session(false).unwrap();

@@ -515,7 +515,7 @@ impl WriteEngine {
                 .to_physical(self.context.superblock().root_group_address())?;
             return self.publish_persisting(
                 root,
-                ReturnedExtents::default(),
+                &ReturnedExtents::default(),
                 TailPlacement::Anywhere,
                 PublicationPurpose::Allocation,
             );
@@ -533,7 +533,6 @@ impl WriteEngine {
                 SuperblockVersion::Zero | SuperblockVersion::One
             ) {
                 let proposal = self.context.propose(superblock)?;
-                self.note_superblock_eof(new_eof);
                 self.write_v0v1_eof(PhysicalAddress::new(new_eof))?;
                 match self.sync_policy {
                     SyncPolicy::Always => self.image.sync_all()?,
@@ -542,7 +541,6 @@ impl WriteEngine {
                 self.context.adopt(proposal)?;
             } else {
                 let publication = self.context.propose(superblock)?.encode()?;
-                self.note_superblock_eof(new_eof);
                 self.image
                     .write_at(self.context.signature().get(), publication.bytes())?;
                 match self.sync_policy {
@@ -550,9 +548,6 @@ impl WriteEngine {
                     SyncPolicy::OnClose => self.image.flush()?,
                 }
                 self.context.adopt(publication.into_proposed())?;
-            }
-            if self.sync_policy == SyncPolicy::Always {
-                self.record_durable_eof();
             }
         }
         Ok(())

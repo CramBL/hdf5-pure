@@ -457,7 +457,7 @@ fn staged_append_from_empty_dataset_keeps_header_fixed_and_replays_cleanly(
 )]
 #[case::persistent_page(AppendIndexCase::ExtensibleArrayFiltered, FixtureKind::PersistentPage)]
 #[case::nonpersistent_page(AppendIndexCase::FixedArrayUnfiltered, FixtureKind::NonPersistentPage)]
-fn staged_append_on_close_preserves_ordered_kill_states_and_quarantines_replaced_storage(
+fn staged_append_on_close_preserves_ordered_kill_states_and_reclaims_replaced_storage(
     #[case] case: AppendIndexCase,
     #[case] kind: FixtureKind,
 ) {
@@ -485,12 +485,19 @@ fn staged_append_on_close_preserves_ordered_kill_states_and_quarantines_replaced
     let recording = disk_log::finish();
     assert!(support::sync_event_indices(&recording, Synchronization::All).is_empty());
     assert_eq!(
-        engine.space.has_deferred_frees(),
+        engine.space.reusable_bytes().unwrap().get() > 0,
         matches!(
             kind,
             FixtureKind::NonPersistentFsmAggr
                 | FixtureKind::PersistentFsmAggr
                 | FixtureKind::PersistentPage
+        )
+    );
+    assert_eq!(
+        engine.fsm_dirty,
+        matches!(
+            kind,
+            FixtureKind::PersistentFsmAggr | FixtureKind::PersistentPage
         )
     );
     engine.close_session(false).unwrap();
@@ -712,9 +719,6 @@ fn repeated_partial_tail_staged_appends_reclaim_index_and_tail_without_leaking(
         expected.extend_from_slice(&next);
         stage_i32_append(&mut engine, "data", &next);
         engine.commit().unwrap();
-        if policy == SyncPolicy::OnClose {
-            engine.force_sync().unwrap();
-        }
         sizes.push(engine.image.len());
     }
     engine.close_session(false).unwrap();

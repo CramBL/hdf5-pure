@@ -681,9 +681,6 @@ fn libhdf5_reads_repeated_chunked_overwrites_with_bounded_file_size(
                 })
                 .unwrap();
             pure.commit().unwrap();
-            if policy == SyncPolicy::OnClose {
-                pure.sync().unwrap();
-            }
             sizes.push(pure.file_size());
         }
         pure.close().unwrap();

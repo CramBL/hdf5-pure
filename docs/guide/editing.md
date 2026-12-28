@@ -583,7 +583,7 @@ The metadata cache is **off** by default, which is why a bounded session's resid
 
 [`commit()`](crate::File::commit) plans each edited object, touched parent group, and deleted subtree without reading or rewriting untouched ancestors or siblings. It writes any new datasets, new groups, copied subtrees, relocated headers for undersized single-link objects, new chunks, chunk indexes, contiguous allocations, continuation chunks, global heap collections, or dense attribute and link storage first, publishes any EOF growth or updated free-space managers, increments reference counts on copied shared datatypes, clears any cached symbol-table entry in the parent symbol-table node or version 0/1 superblock root entry before switching a converted group, writes the live header updates, same-length contiguous overwrites, and new or replaced links (followed by any relocated root superblock write, link removals, and reference-count decrements), and finally reclaims dying storage, superseded chunks, chunk indexes, replaced partial tail chunks, contiguous extents, continuations, dense storage, symbol-table storage, and session-local variable-length global heap collections. On a failure before live publication or in-place mutation begins, the editor rolls back allocator state, discards pending writes, and truncates any growth, leaving the session usable. On a failure after live publication or in-place mutation begins, it returns [`Error::CommitInterrupted`](crate::Error::CommitInterrupted) and marks the editing session uncertain until close and reopen. In that interrupted state, the commit may have written partial live header, link, or contiguous-data updates, and closing and reopening the file is required before editing again. An interrupted file can fail to reopen.
 
-Without an explicit page buffer, the editor writes and `fsync`s each phase before the live switches begin under [`SyncPolicy::Always`](crate::SyncPolicy::Always). A failure before live publication or mutation leaves the previous tree readable. Under [`SyncPolicy::OnClose`](crate::SyncPolicy::OnClose), the editor orders writes against process failures, defers synchronization until explicit sync or close, and holds freed space back from reuse, manager updates, and truncation until a durability barrier runs. See [Choosing the fsync cadence](#choosing-the-fsync-cadence).
+Without an explicit page buffer, the editor writes and `fsync`s each phase before the live switches begin under [`SyncPolicy::Always`](crate::SyncPolicy::Always). A failure before live publication or mutation leaves the previous tree readable. Under [`SyncPolicy::OnClose`](crate::SyncPolicy::OnClose), the editor orders writes against process failures and defers synchronization until explicit sync or close. See [Choosing the fsync cadence](#choosing-the-fsync-cadence).
 
 Staged commits can reorder writes across publication barriers when using an
 [explicit page buffer](#letting-pages-live-longer). Immediate appends drain pending writes at
@@ -640,19 +640,7 @@ assert_eq!(File::open(&path)?.dataset("samples")?.shape()?, vec![64_000]);
 With ordinary write buffering, successful commits and appends issue their writes to the operating
 system under either policy. Immediate appends also drain explicit page buffers at publication
 boundaries. Staged commits can retain page-buffered writes after returning.
-[Write gathering](#write-gathering) describes these boundaries. Because
-[`SyncPolicy::OnClose`](crate::SyncPolicy::OnClose) holds freed space back from reuse until
-synchronization and skips flat manager tail recycling during ordinary
-commits, the resulting file layout can differ from [`SyncPolicy::Always`](crate::SyncPolicy::Always)
-while holding the same objects and values.
-
-Under [`SyncPolicy::OnClose`](crate::SyncPolicy::OnClose), the editor keeps space freed by commits
-and immediate append retirements excluded from session reuse, persisted free-space manager updates,
-and file truncation until a durability synchronization makes the freeing superblock durable. Without
-this holdback, a later allocation or truncation could overwrite or discard bytes referenced by the
-last durable superblock. [`File::sync()`](crate::File::sync) synchronizes pending writes and
-releases deferred freed space into reusable session space, and the editor synchronizes
-automatically once deferred freed bytes reach 16 MiB during a commit or immediate append.
+[Write gathering](#write-gathering) describes these boundaries.
 
 Three things are given up, and they are worth separating:
 
@@ -674,9 +662,7 @@ New staged edits remain pending for [`commit()`](crate::File::commit), and eleme
 first.
 
 Successful [`close()`](crate::File::close) applies staged edits, finalizes free-space managers and
-tail truncation with durability barriers, and synchronizes the final writes under either policy.
-When deferred freed space is pending under [`SyncPolicy::OnClose`](crate::SyncPolicy::OnClose),
-teardown first synchronizes pending writes and releases that freed space before finalizing.
+tail truncation, and synchronizes pending writes under either policy.
 Dropping the last handle discards staged edits and attempts the same finalization and
 synchronization without reporting errors. The editor excludes
 discarded writes from teardown in sessions rejected with
@@ -804,7 +790,7 @@ Before writing a byte, [`File::commit`](crate::File::commit) screens newly writt
 
 ## Space reuse and truncation
 
-With persistence enabled under PAGE, or under `FsmAggr`, the space a deletion frees is reused for later writes within a session, so add/delete churn keeps the file bounded. When a freed run reaches the end of the file, persisting free-space finalization (on [`File::close()`](crate::File::close), last-handle drop, or a subsequent no-op commit) truncates the file to where the run starts, and a non-persisting `FsmAggr` commit under [`SyncPolicy::Always`](crate::SyncPolicy::Always) truncates once the reclaimable tail reaches 16 MiB. Shorter non-persisting tails stay tracked in the session (with extents meeting the free-section threshold reusable) and are truncated when [`File::close()`](crate::File::close) or last-handle drop closes the session, after which [`File::file_size()`](crate::File::file_size) reports the shorter length. On a paged file the end of allocation stays a whole number of pages, so what comes back is whole pages. Under [`SyncPolicy::OnClose`](crate::SyncPolicy::OnClose), the editor holds freed space back from reuse, manager updates, and truncation until [`File::sync()`](crate::File::sync), session closure, or an automatic synchronization at 16 MiB of deferred freed bytes.
+With persistence enabled under PAGE, or under `FsmAggr`, the space a deletion frees is reused for later writes within a session, so add/delete churn keeps the file bounded. When a freed run reaches the end of the file, persisting free-space finalization (on [`File::close()`](crate::File::close), last-handle drop, or a subsequent no-op commit) truncates the file to where the run starts, and a non-persisting `FsmAggr` commit truncates once the reclaimable tail reaches 16 MiB. Shorter non-persisting tails stay tracked in the session (with extents meeting the free-section threshold reusable) and are truncated when [`File::close()`](crate::File::close) or last-handle drop closes the session, after which [`File::file_size()`](crate::File::file_size) reports the shorter length. On a paged file the end of allocation stays a whole number of pages, so what comes back is whole pages.
 
 Under [`FileSpaceStrategy::Aggr`](crate::FileSpaceStrategy::Aggr), staged edits and immediate appends use separate metadata and raw aggregates with 2048-byte refill blocks. Unused reservations remain available across commits within the session. A clean close or drop releases unused aggregate space at EOA after publishing the shorter EOA with the current root, unless publication is uncertain. Both `Aggr` and [`FileSpaceStrategy::None`](crate::FileSpaceStrategy::None) discard freed extents. `None` allocates at the end of the file and retains its length after deletion.
 
@@ -873,12 +859,8 @@ during [`File::commit`](crate::File::commit) or clean session closure. A commit 
 includes this work, even when replacements reused existing storage and left EOF unchanged. The
 editor retains confirmed retirements if a later phase or manager cleanup fails. Allocations that
 may remain referenced after uncertain publication stay unavailable for reuse, and the editor may
-defer manager cleanup. Under [`SyncPolicy::Always`](crate::SyncPolicy::Always), call
-[`File::commit`](crate::File::commit) before [`File::sync`](crate::File::sync) to include pending
-manager updates in an explicit synchronization. Under [`SyncPolicy::OnClose`](crate::SyncPolicy::OnClose),
-call [`File::sync`](crate::File::sync) first to release deferred freed space into reusable space,
-then [`File::commit`](crate::File::commit) or [`File::close`](crate::File::close) to publish the
-updated managers.
+defer manager cleanup. Call [`File::commit`](crate::File::commit) before [`File::sync`](crate::File::sync) to include
+pending manager updates in an explicit synchronization.
 
 Non-persistent PAGE sessions retain freed extents without reuse or truncation. Under the default strategy, freed space is reused within the open session and forgotten on close. For a file created with `H5Pset_file_space_strategy(persist = true)`, freed space is recorded on disk and survives a reopen, which the [file-space strategy](crate::_guide::file_space) guide sets out. For a guaranteed shrink that rewrites the whole file compact across a reopen, use [`repack`](crate::repack()), and the [repack](crate::_guide::repack) guide has the options.
 

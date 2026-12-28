@@ -1,4 +1,5 @@
 use alloc::collections::BTreeSet;
+use core::iter;
 use core::num::NonZeroU32;
 
 use ::test_util::range;
@@ -6,7 +7,9 @@ use ::test_util::values::Xorshift32;
 use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::MaxExtent;
+use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::UserblockSize;
+use hdf5_pure_metadata::__private::ObjectId;
 use rstest::rstest;
 use test_util_hdf5::__private::array_index;
 use test_util_hdf5::__private::creation_holes;
@@ -23,6 +26,7 @@ use crate::FilterDisposition;
 use crate::PartialEdgeFiltering;
 use crate::SyncPolicy;
 use crate::edit::dataset::test_util::lifecycle;
+use crate::edit::object_header;
 use crate::edit::test_util;
 
 #[rstest]
@@ -179,7 +183,27 @@ fn native_aliases_preserve_fragmented_allocations_until_the_last_removal(
     let path = directory.path().join("aliased-fragments.h5");
     let expected = lifecycle::created_fixture(&path, strategy, extensible);
     creation_holes::add_hard_link(&path, "replacement", "alias");
-    let live = lifecycle::owned_ranges(&path, "alias");
+    let (chunk_zero, payload_and_index) = {
+        let opened = File::open(&path).unwrap();
+        let header = opened.dataset("alias").unwrap().header_address().unwrap();
+        opened.close().unwrap();
+        let engine = test_util::open_engine(&path);
+        let chunks = object_header::read_header_chunks(
+            &engine.image(),
+            PhysicalAddress::new(header),
+            engine.address_map(),
+            engine.widths(),
+        )
+        .unwrap();
+        let chunk_zero = chunks.spans()[0];
+        let storage: Vec<_> = engine
+            .chunked_storage_spans(ObjectId::new(PhysicalAddress::new(header)))
+            .unwrap()
+            .into_iter()
+            .map(|(range, _)| range)
+            .collect();
+        (chunk_zero, storage)
+    };
     let file = File::open_rw_with_options(
         &path,
         FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
@@ -201,13 +225,32 @@ fn native_aliases_preserve_fragmented_allocations_until_the_last_removal(
         .iter()
         .map(|section| (section.address().get(), section.length().get()))
         .collect::<Vec<_>>();
-    for allocation in live {
+    for allocation in iter::once(chunk_zero).chain(payload_and_index) {
         assert_eq!(
             range::covered_len(&free, &(allocation.start().get()..allocation.end().get())),
             0
         );
     }
     file.close().unwrap();
+    let surviving = lifecycle::owned_ranges(&path, "alias");
+    let reopened = File::open(&path).unwrap();
+    let persisted_free = reopened
+        .persisted_free_sections()
+        .unwrap()
+        .unwrap()
+        .sections()
+        .map(|section| (section.address().get(), section.length().get()))
+        .collect::<Vec<_>>();
+    reopened.close().unwrap();
+    for allocation in surviving {
+        assert_eq!(
+            range::covered_len(
+                &persisted_free,
+                &(allocation.start().get()..allocation.end().get()),
+            ),
+            0
+        );
+    }
     let native = file::libhdf5_open(&path);
     assert_eq!(
         native.dataset("alias").unwrap().read_raw::<i32>().unwrap(),

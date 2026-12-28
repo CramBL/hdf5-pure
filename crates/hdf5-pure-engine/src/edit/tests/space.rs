@@ -1509,7 +1509,7 @@ fn a_reuse_only_tail_rewrite_that_cannot_place_itself_writes_nothing() {
     let len_before = s.image.len();
     let ext_before = s.context.superblock().superblock_extension_address();
 
-    s.commit_persisting(root, ReturnedExtents::default(), TailPlacement::ReuseOnly)
+    s.commit_persisting(root, &ReturnedExtents::default(), TailPlacement::ReuseOnly)
         .unwrap();
     assert_eq!(
         s.image.len(),
@@ -1522,7 +1522,7 @@ fn a_reuse_only_tail_rewrite_that_cannot_place_itself_writes_nothing() {
         "and must not have published a new extension either"
     );
 
-    s.commit_persisting(root, ReturnedExtents::default(), TailPlacement::Anywhere)
+    s.commit_persisting(root, &ReturnedExtents::default(), TailPlacement::Anywhere)
         .unwrap();
     assert!(
         s.image.len() > len_before,

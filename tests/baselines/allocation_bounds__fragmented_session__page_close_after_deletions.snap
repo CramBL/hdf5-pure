@@ -2,15 +2,15 @@
 source: tests/allocation_bounds/fragmented_session.rs
 expression: report
 ---
-Close a session after 3 deferred deletions in a file with the PAGE strategy
+Close a session after 3 deletions in a file with the PAGE strategy
 
 free sections
        3,840  total
 
 allocations
-          92  total
+          87  total
 
 bytes
-     427,647  total
-     177,527  peak
+     427,151  total
+     177,511  peak
            0  retained

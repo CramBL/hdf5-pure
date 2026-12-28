@@ -12,7 +12,7 @@ use hdf5_pure_space::__private::{Extent, FreeClass, ReturnedExtents, SessionAppe
 
 use super::{PublicationPurpose, PublicationState};
 use crate::edit::aggregation::AggregateSpace;
-use crate::edit::{SyncPolicy, TailPlacement, WriteEngine};
+use crate::edit::{TailPlacement, WriteEngine};
 use crate::error::{Error, FormatError};
 
 /// A nonempty byte write queued for one live-mutation stage.
@@ -314,7 +314,7 @@ impl WriteEngine {
                 .to_physical(self.context.superblock().root_group_address())?;
             return self.publish_persisting(
                 current_root,
-                ReturnedExtents::default(),
+                &ReturnedExtents::default(),
                 TailPlacement::Anywhere,
                 PublicationPurpose::Commit,
             );
@@ -329,13 +329,6 @@ impl WriteEngine {
 
     fn reclaim_phase_five_storage(&mut self, to_free: ReturnedExtents) -> Result<(), Error> {
         if self.fresh_page_boundary.is_some() {
-            return Ok(());
-        }
-        if self.sync_policy == SyncPolicy::OnClose {
-            if !to_free.is_empty() {
-                self.space.defer_freed_batch(to_free);
-            }
-            self.maybe_sync_deferred_frees()?;
             return Ok(());
         }
         if self.persist.is_some() {
