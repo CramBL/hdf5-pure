@@ -1,4 +1,5 @@
 use test_util::btree::v2 as btree_v2;
+use test_util::conformance::{ChecksumUpdate, ChecksummedFrame};
 use test_util::widths::Widths;
 
 use super::*;
@@ -37,18 +38,26 @@ fn a_header_parses_to_its_fields() {
 
 #[test]
 fn a_header_without_bthd_is_an_invalid_signature() {
-    let mut data = btree_v2::Header::new(5, 11, 0, 0).build(Widths::EIGHT);
-    data[0] = b'X';
-    let err = BTreeV2Header::decode_frame(&data, EIGHT_BYTE_WIDTHS).unwrap_err();
-    assert_eq!(err, FormatError::InvalidBTreeV2Signature);
+    let data = btree_v2::Header::new(5, 11, 0, 0).build(Widths::EIGHT);
+    let frame = ChecksummedFrame::new(&data);
+    for update in [ChecksumUpdate::Preserve, ChecksumUpdate::Restamp] {
+        frame.check_bad_signature(0, b"X", update, |mutated| {
+            let err = BTreeV2Header::decode_frame(mutated, EIGHT_BYTE_WIDTHS).unwrap_err();
+            assert_eq!(err, FormatError::InvalidBTreeV2Signature);
+        });
+    }
 }
 
 #[test]
 fn a_header_of_version_1_is_an_invalid_version() {
-    let mut data = btree_v2::Header::new(5, 11, 0, 0).build(Widths::EIGHT);
-    data[4] = 1;
-    let err = BTreeV2Header::decode_frame(&data, EIGHT_BYTE_WIDTHS).unwrap_err();
-    assert_eq!(err, FormatError::InvalidBTreeV2Version(1));
+    let data = btree_v2::Header::new(5, 11, 0, 0).build(Widths::EIGHT);
+    let frame = ChecksummedFrame::new(&data);
+    for update in [ChecksumUpdate::Preserve, ChecksumUpdate::Restamp] {
+        frame.check_bad_versions(4, [1], update, |version, mutated| {
+            let err = BTreeV2Header::decode_frame(mutated, EIGHT_BYTE_WIDTHS).unwrap_err();
+            assert_eq!(err, FormatError::InvalidBTreeV2Version(version));
+        });
+    }
 }
 
 const EIGHT_BYTE_WIDTHS: FormatWidths = FormatWidths {

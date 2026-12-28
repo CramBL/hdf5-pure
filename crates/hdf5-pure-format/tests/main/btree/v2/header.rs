@@ -6,79 +6,107 @@ use hdf5_pure_format::__private::{
 use rstest::rstest;
 use test_util::btree::v2 as btree_v2;
 use test_util::checksum;
+use test_util::conformance::{ChecksumUpdate, ChecksummedFrame, FrameSpec};
 use test_util::widths::Widths;
 use test_util_io::ObservedReadAt;
 
+use crate::conformance;
+
 #[rstest]
-#[case::valid(None)]
-#[case::invalid_signature(Some((0, b'X')))]
-#[case::invalid_version(Some((4, 1)))]
+#[case::valid(HeaderMutation::Valid)]
+#[case::invalid_signature(HeaderMutation::BadSignature)]
+#[case::invalid_version(HeaderMutation::BadVersion)]
 fn rejects_every_truncation_before_interpreting_the_header(
-    #[case] changed_byte: Option<(usize, u8)>,
+    #[case] mutation: HeaderMutation,
     #[values(0, PREFIX_LEN)] offset: usize,
     #[values(Parser::Buffered, Parser::Source)] parser: Parser,
 ) {
     let mut file = vec![0xA5; offset];
-    let mut header = header_bytes();
-    if let Some((index, value)) = changed_byte {
-        header[index] = value;
-    }
-    file.extend_from_slice(&header);
+    file.extend_from_slice(&header_bytes());
+    let expected = offset + HEADER_LEN;
+    let check = |input: &[u8]| {
+        FrameSpec::new(input).check_truncated_prefixes(
+            |prefix| parser.parse(prefix, offset),
+            |available, err| {
+                let expected_error = match parser {
+                    Parser::Buffered => FormatError::UnexpectedEof {
+                        expected,
+                        available,
+                    },
+                    Parser::Source => FormatError::UnexpectedSourceEof {
+                        expected: u64::try_from(expected).unwrap(),
+                        available: u64::try_from(available).unwrap(),
+                    },
+                };
+                assert_eq!(err, expected_error, "prefix length {available}");
+            },
+        );
+    };
 
-    for available in 0..file.len() {
-        let expected = offset + HEADER_LEN;
-        let error = match parser {
-            Parser::Buffered => FormatError::UnexpectedEof {
-                expected,
-                available,
-            },
-            Parser::Source => FormatError::UnexpectedSourceEof {
-                expected: u64::try_from(expected).unwrap(),
-                available: u64::try_from(available).unwrap(),
-            },
-        };
-        let input = &file[..available];
-        assert_eq!(parser.parse(input, offset).unwrap_err(), error);
+    let frame = ChecksummedFrame::subframe(&file, offset..file.len());
+    match mutation {
+        HeaderMutation::Valid => check(&file),
+        HeaderMutation::BadSignature => {
+            frame.check_bad_signature(0, b"X", ChecksumUpdate::Preserve, check);
+        }
+        HeaderMutation::BadVersion => {
+            frame.check_bad_versions(4, [1], ChecksumUpdate::Preserve, |_, mutated| {
+                check(mutated);
+            });
+        }
     }
 }
 
 #[rstest]
-#[case::invalid_signature(0, b'X', FormatError::InvalidBTreeV2Signature)]
-#[case::invalid_version(4, 1, FormatError::InvalidBTreeV2Version(1))]
 fn rejects_invalid_signature_or_version_in_a_complete_header(
-    #[case] index: usize,
-    #[case] value: u8,
-    #[case] error: FormatError,
     #[values(Parser::Buffered, Parser::Source)] parser: Parser,
 ) {
-    let mut file = file_with_header();
-    file[PREFIX_LEN + index] = value;
-    assert_eq!(parser.parse(&file, PREFIX_LEN).unwrap_err(), error);
+    let file = file_with_header();
+    let frame = ChecksummedFrame::subframe(&file, PREFIX_LEN..PREFIX_LEN + HEADER_LEN);
+    for update in [ChecksumUpdate::Preserve, ChecksumUpdate::Restamp] {
+        frame.check_bad_signature(0, b"X", update, |mutated| {
+            assert_eq!(
+                parser.parse(mutated, PREFIX_LEN).unwrap_err(),
+                FormatError::InvalidBTreeV2Signature,
+            );
+        });
+        frame.check_bad_versions(4, [1, 2, 255], update, |version, mutated| {
+            assert_eq!(
+                parser.parse(mutated, PREFIX_LEN).unwrap_err(),
+                FormatError::InvalidBTreeV2Version(version),
+            );
+        });
+    }
 }
 
 #[rstest]
 fn parses_retained_header_fields_with_unequal_widths(
     #[values(Parser::Buffered, Parser::Source)] parser: Parser,
 ) {
-    let mut file = file_with_header();
-    file.extend_from_slice(&[0xA5; 64]);
-    assert_eq!(parser.parse(&file, PREFIX_LEN).unwrap(), expected_header());
+    let file = file_with_header();
+    FrameSpec::new(&file).check_trailing_bytes(&[0xA5; 64], |extended| {
+        assert_eq!(
+            parser.parse(extended, PREFIX_LEN).unwrap(),
+            expected_header()
+        );
+    });
 }
 
 #[rstest]
 fn rejects_a_mismatched_header_checksum(
     #[values(Parser::Buffered, Parser::Source)] parser: Parser,
 ) {
-    let mut file = file_with_header();
-    let computed = checksum::lookup3(HEADER_BODY);
-    let stored = !computed;
-    file[PREFIX_LEN + HEADER_BODY.len()..].copy_from_slice(&stored.to_le_bytes());
-    assert_eq!(
-        parser.parse(&file, PREFIX_LEN),
-        Err(FormatError::ChecksumMismatch {
-            expected: stored,
-            computed,
-        })
+    let file = file_with_header();
+    ChecksummedFrame::subframe(&file, PREFIX_LEN..PREFIX_LEN + HEADER_LEN).check_bad_checksum(
+        |mutated, corrupted| {
+            assert_eq!(
+                parser.parse(mutated, PREFIX_LEN),
+                Err(FormatError::ChecksumMismatch {
+                    expected: corrupted.stored,
+                    computed: corrupted.computed,
+                })
+            );
+        },
     );
 }
 
@@ -148,102 +176,135 @@ fn decode_prefix_and_frame_read_header_across_independent_widths(
         total_records,
     };
 
-    let mut with_trailing = bytes.clone();
-    with_trailing.extend_from_slice(&[0xde, 0xad, 0xbe, 0xef]);
-
-    let parsed = BTreeV2Header::decode_prefix(&with_trailing, format_widths).unwrap();
-    assert_eq!(parsed.consumed(), expected_len);
-    assert_eq!(parsed.into_value(), expected);
-
-    assert_eq!(
-        BTreeV2Header::decode_frame(&bytes, format_widths).unwrap(),
-        expected
+    conformance::assert_decode_prefix_roundtrip(
+        &bytes,
+        format_widths,
+        &[0xde, 0xad, 0xbe, 0xef],
+        &expected,
     );
-    assert_eq!(
-        BTreeV2Header::decode_frame(&with_trailing, format_widths).unwrap_err(),
-        FormatError::TrailingMetadataBytes {
-            consumed: expected_len,
-            frame_len: expected_len + 4,
-        }
+    conformance::assert_decode_frame_roundtrip(
+        &bytes,
+        format_widths,
+        &[0xde, 0xad, 0xbe, 0xef],
+        &expected,
     );
 }
 
 #[rstest]
-#[case::valid(None)]
-#[case::invalid_signature(Some((0, b'X')))]
-#[case::invalid_version(Some((4, 1)))]
+#[case::valid(HeaderMutation::Valid)]
+#[case::invalid_signature(HeaderMutation::BadSignature)]
+#[case::invalid_version(HeaderMutation::BadVersion)]
 fn decode_prefix_and_frame_reject_truncated_headers(
-    #[case] changed_byte: Option<(usize, u8)>,
+    #[case] mutation: HeaderMutation,
     #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] offsets: OffsetWidth,
     #[values(LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight)] lengths: LengthWidth,
 ) {
     let wire_widths = Widths::new(usize::from(offsets.get()), usize::from(lengths.get()));
     let format_widths = FormatWidths { offsets, lengths };
-    let mut bytes = btree_v2::Header::new(5, 11, 0x100, 1).build(wire_widths);
-    if let Some((index, value)) = changed_byte {
-        bytes[index] = value;
-    }
+    let bytes = btree_v2::Header::new(5, 11, 0x100, 1).build(wire_widths);
     let expected_len = format::btree_v2_header_size(offsets, lengths);
     assert_eq!(bytes.len(), expected_len);
 
-    for available in 0..expected_len {
-        let error = FormatError::UnexpectedEof {
-            expected: expected_len,
-            available,
-        };
-        assert_eq!(
-            BTreeV2Header::decode_prefix(&bytes[..available], format_widths).unwrap_err(),
-            error
+    let check = |input: &[u8]| {
+        let frame = FrameSpec::new(input);
+        conformance::assert_decode_prefix_truncated::<BTreeV2Header, _, _>(
+            &frame,
+            format_widths,
+            |available, err| {
+                assert_eq!(
+                    err,
+                    FormatError::UnexpectedEof {
+                        expected: expected_len,
+                        available,
+                    },
+                    "prefix length {available}"
+                );
+            },
         );
-        assert_eq!(
-            BTreeV2Header::decode_frame(&bytes[..available], format_widths).unwrap_err(),
-            error
+        conformance::assert_decode_frame_truncated::<BTreeV2Header, _, _>(
+            &frame,
+            format_widths,
+            |available, err| {
+                assert_eq!(
+                    err,
+                    FormatError::UnexpectedEof {
+                        expected: expected_len,
+                        available,
+                    },
+                    "prefix length {available}"
+                );
+            },
         );
+    };
+
+    let frame = ChecksummedFrame::new(&bytes);
+    match mutation {
+        HeaderMutation::Valid => check(&bytes),
+        HeaderMutation::BadSignature => {
+            frame.check_bad_signature(0, b"X", ChecksumUpdate::Preserve, check);
+        }
+        HeaderMutation::BadVersion => {
+            frame.check_bad_versions(4, [1], ChecksumUpdate::Preserve, |_, mutated| {
+                check(mutated);
+            });
+        }
     }
 }
 
-#[rstest]
-#[case::invalid_signature(0, b'X', FormatError::InvalidBTreeV2Signature)]
-#[case::invalid_version(4, 1, FormatError::InvalidBTreeV2Version(1))]
-fn decode_prefix_and_frame_reject_invalid_signature_or_version(
-    #[case] index: usize,
-    #[case] value: u8,
-    #[case] error: FormatError,
-) {
-    let mut bytes = header_bytes();
-    bytes[index] = value;
-    assert_eq!(
-        BTreeV2Header::decode_prefix(&bytes, widths()).unwrap_err(),
-        error
-    );
-    assert_eq!(
-        BTreeV2Header::decode_frame(&bytes, widths()).unwrap_err(),
-        error
-    );
+#[test]
+fn decode_prefix_and_frame_reject_invalid_signature_or_version() {
+    let bytes = header_bytes();
+    let frame = ChecksummedFrame::new(&bytes);
+    for update in [ChecksumUpdate::Preserve, ChecksumUpdate::Restamp] {
+        frame.check_bad_signature(0, b"X", update, |mutated| {
+            assert_eq!(
+                BTreeV2Header::decode_prefix(mutated, widths()).unwrap_err(),
+                FormatError::InvalidBTreeV2Signature,
+            );
+            assert_eq!(
+                BTreeV2Header::decode_frame(mutated, widths()).unwrap_err(),
+                FormatError::InvalidBTreeV2Signature,
+            );
+        });
+        frame.check_bad_versions(4, [1, 2, 255], update, |version, mutated| {
+            assert_eq!(
+                BTreeV2Header::decode_prefix(mutated, widths()).unwrap_err(),
+                FormatError::InvalidBTreeV2Version(version),
+            );
+            assert_eq!(
+                BTreeV2Header::decode_frame(mutated, widths()).unwrap_err(),
+                FormatError::InvalidBTreeV2Version(version),
+            );
+        });
+    }
 }
 
 #[test]
 fn decode_prefix_and_frame_reject_a_mismatched_header_checksum() {
-    let mut bytes = header_bytes();
-    let computed = checksum::lookup3(HEADER_BODY);
-    let stored = !computed;
-    bytes[HEADER_BODY.len()..].copy_from_slice(&stored.to_le_bytes());
+    let bytes = header_bytes();
+    ChecksummedFrame::new(&bytes).check_bad_checksum(|mutated, corrupted| {
+        let expected = FormatError::ChecksumMismatch {
+            expected: corrupted.stored,
+            computed: corrupted.computed,
+        };
+        FrameSpec::new(mutated).check_trailing_bytes(&[0xde, 0xad, 0xbe, 0xef], |with_trailing| {
+            assert_eq!(
+                BTreeV2Header::decode_prefix(with_trailing, widths()).unwrap_err(),
+                expected
+            );
+        });
+        assert_eq!(
+            BTreeV2Header::decode_frame(mutated, widths()).unwrap_err(),
+            expected
+        );
+    });
+}
 
-    let mut with_trailing = bytes.clone();
-    with_trailing.extend_from_slice(&[0xde, 0xad, 0xbe, 0xef]);
-
-    let expected = FormatError::ChecksumMismatch {
-        expected: stored,
-        computed,
-    };
-    assert_eq!(
-        BTreeV2Header::decode_prefix(&with_trailing, widths()).unwrap_err(),
-        expected
-    );
-    assert_eq!(
-        BTreeV2Header::decode_frame(&bytes, widths()).unwrap_err(),
-        expected
-    );
+#[derive(Clone, Copy)]
+enum HeaderMutation {
+    BadSignature,
+    BadVersion,
+    Valid,
 }
 
 #[derive(Clone, Copy)]

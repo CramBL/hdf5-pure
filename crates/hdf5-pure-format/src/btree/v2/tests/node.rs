@@ -4,6 +4,8 @@ use core::num::NonZeroU16;
 
 use rstest::rstest;
 use test_util::btree::v2 as btree_v2;
+use test_util::checksum as test_checksum;
+use test_util::conformance::{ChecksumUpdate, ChecksummedFrame};
 use test_util::widths::Widths;
 
 use super::*;
@@ -323,46 +325,62 @@ fn indexed_empty_layout_requires_consistent_root_fields(
 }
 
 #[rstest]
-#[case::bad_signature(0, b'X', FormatError::InvalidBTreeV2Signature)]
-#[case::bad_version(4, 1, FormatError::InvalidBTreeV2Version(1))]
-#[case::bad_type(5, 8, FormatError::InvalidBTreeNodeType(8))]
-fn indexed_node_rejects_invalid_prefix(
-    #[values(NodeFixture::Leaf, NodeFixture::Internal)] fixture: NodeFixture,
-    #[case] at: usize,
-    #[case] value: u8,
-    #[case] expected: FormatError,
-) {
+#[case::leaf(NodeFixture::Leaf)]
+#[case::internal(NodeFixture::Internal)]
+fn indexed_node_rejects_invalid_prefix(#[case] fixture: NodeFixture) {
     let layout = BTreeV2Layout::new(&fixture.header(), OffsetWidth::Eight).unwrap();
-    let mut bytes = fixture.bytes();
-    bytes[at] = value;
-    let Err(error) = layout.root().unwrap().parse(&bytes) else {
-        panic!("expected invalid node");
-    };
-    assert_eq!(error, expected);
+    let root = layout.root().unwrap();
+    let bytes = fixture.bytes();
+    let frame = ChecksummedFrame::new(&bytes);
+
+    for update in [ChecksumUpdate::Preserve, ChecksumUpdate::Restamp] {
+        frame.check_bad_signature(0, b"X", update, |mutated| {
+            assert_eq!(
+                root.parse(mutated).unwrap_err(),
+                FormatError::InvalidBTreeV2Signature
+            );
+        });
+        frame.check_bad_versions(4, [1, 2, 255], update, |version, mutated| {
+            assert_eq!(
+                root.parse(mutated).unwrap_err(),
+                FormatError::InvalidBTreeV2Version(version)
+            );
+        });
+    }
+
+    let mut bad_type_preserved = bytes.clone();
+    bad_type_preserved[5] = 8;
+    assert_eq!(
+        root.parse(&bad_type_preserved).unwrap_err(),
+        FormatError::InvalidBTreeNodeType(8)
+    );
+    let bad_type_restamped = test_checksum::with_mutated_frame(&bytes, |frame| frame[5] = 8);
+    assert_eq!(
+        root.parse(&bad_type_restamped).unwrap_err(),
+        FormatError::InvalidBTreeNodeType(8)
+    );
 }
 
 #[rstest]
 #[case::leaf(NodeFixture::Leaf)]
 #[case::internal(NodeFixture::Internal)]
-fn indexed_node_requires_the_complete_checksum_field(
-    #[case] fixture: NodeFixture,
-    #[values(1, 2, 3, 4)] missing: usize,
-) {
+fn indexed_node_requires_the_complete_checksum_field(#[case] fixture: NodeFixture) {
     let layout = BTreeV2Layout::new(&fixture.header(), OffsetWidth::Eight).unwrap();
+    let root = layout.root().unwrap();
     let bytes = fixture.bytes();
-    let Err(error) = layout
-        .root()
-        .unwrap()
-        .parse(&bytes[..bytes.len() - missing])
-    else {
-        panic!("expected truncated checksum");
-    };
-    assert_eq!(
-        error,
-        FormatError::UnexpectedEof {
-            expected: bytes.len(),
-            available: bytes.len() - missing,
-        }
+    ChecksummedFrame::new(&bytes).check_truncated_prefixes_in(
+        bytes.len() - 4..bytes.len(),
+        |prefix| root.parse(prefix),
+        |available, err| {
+            assert_eq!(
+                err,
+                FormatError::UnexpectedEof {
+                    expected: bytes.len(),
+                    available,
+                },
+                "prefix length {available}"
+            );
+        },
     );
 }
 
@@ -410,24 +428,26 @@ fn node_references_retain_their_owner_after_parent_bytes_are_dropped(#[case] fix
 fn indexed_nodes_exclude_unused_allocation_padding(#[case] fixture: NodeFixture) {
     let layout = BTreeV2Layout::new(&fixture.header(), OffsetWidth::Eight).unwrap();
     let node = layout.root().unwrap();
-    let mut bytes = fixture.bytes();
+    let bytes = fixture.bytes();
     assert_eq!(node.encoded_len().unwrap(), bytes.len());
-    bytes.resize(512, 0xff);
-    let view = node.parse(&bytes).unwrap();
-    assert_eq!(view.record_count(), 1);
-    assert_eq!(view.record(0).unwrap(), &[7; 11]);
-    assert_eq!(
-        view.record(0).unwrap().as_ptr(),
-        bytes[NODE_PREFIX_LEN..].as_ptr()
-    );
-    match fixture {
-        NodeFixture::Internal => {
-            let child = view.child(1).unwrap().unwrap();
-            assert_eq!(child.address(), RelativeAddress::new(1024));
-            assert_eq!(child.total_records(), 1);
+    let padding = vec![0xff; 512 - bytes.len()];
+    ChecksummedFrame::new(&bytes).check_trailing_bytes(&padding, |extended| {
+        let view = node.parse(extended).unwrap();
+        assert_eq!(view.record_count(), 1);
+        assert_eq!(view.record(0).unwrap(), &[7; 11]);
+        assert_eq!(
+            view.record(0).unwrap().as_ptr(),
+            extended[NODE_PREFIX_LEN..].as_ptr()
+        );
+        match fixture {
+            NodeFixture::Internal => {
+                let child = view.child(1).unwrap().unwrap();
+                assert_eq!(child.address(), RelativeAddress::new(1024));
+                assert_eq!(child.total_records(), 1);
+            }
+            NodeFixture::Leaf => assert_eq!(view.child(0).unwrap(), None),
         }
-        NodeFixture::Leaf => assert_eq!(view.child(0).unwrap(), None),
-    }
+    });
 }
 
 #[derive(Clone, Copy)]
@@ -471,23 +491,22 @@ impl NodeFixture {
     }
 }
 
-#[test]
-fn indexed_node_reports_checksum_mismatch() {
-    let header = BTreeV2Header::decode_frame(
-        &btree_v2::Header::new(BTREE_V2_LINK_NAME, 11, 256, 1).build(Widths::EIGHT),
-        EIGHT_BYTE_WIDTHS,
-    )
-    .unwrap();
-    let layout = BTreeV2Layout::new(&header, OffsetWidth::Eight).unwrap();
-    let mut bytes = btree_v2::leaf(BTREE_V2_LINK_NAME, &[vec![0; 11]]);
-    let checksum_at = bytes.len() - 4;
-    let expected = u32::from_le_bytes(bytes[checksum_at..].try_into().unwrap());
-    bytes[6] ^= 1;
-    let computed = checksum::jenkins_lookup3(&bytes[..checksum_at]);
-    let Err(error) = layout.root().unwrap().parse(&bytes) else {
-        panic!("expected checksum mismatch");
-    };
-    assert_eq!(error, FormatError::ChecksumMismatch { expected, computed });
+#[rstest]
+#[case::leaf(NodeFixture::Leaf)]
+#[case::internal(NodeFixture::Internal)]
+fn indexed_node_reports_checksum_mismatch(#[case] fixture: NodeFixture) {
+    let layout = BTreeV2Layout::new(&fixture.header(), OffsetWidth::Eight).unwrap();
+    let root = layout.root().unwrap();
+    let bytes = fixture.bytes();
+    ChecksummedFrame::new(&bytes).check_bad_checksum(|mutated, corrupted| {
+        assert_eq!(
+            root.parse(mutated).unwrap_err(),
+            FormatError::ChecksumMismatch {
+                expected: corrupted.stored,
+                computed: corrupted.computed,
+            }
+        );
+    });
 }
 
 #[test]
