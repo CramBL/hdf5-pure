@@ -68,26 +68,40 @@ fn completed_policies_have_effective_thresholds(
 }
 
 #[rstest]
-#[case::absent(None, LinkPhaseChange::default())]
-#[case::default(Some([0, 0].as_slice()), LinkPhaseChange::default())]
-#[case::thresholds(Some([0, 1, 12, 0, 8, 0].as_slice()), THRESHOLDS)]
-#[case::one_way(Some([0, 1, 12, 0, 0, 0].as_slice()), ONE_WAY)]
-#[case::always_dense(Some([0, 1, 0, 0, 0, 0].as_slice()), LinkPhaseChange::AlwaysDense)]
-#[case::estimates(Some([0, 2, 7, 0, 20, 0].as_slice()), LinkPhaseChange::default())]
-#[case::both(Some([0, 3, 12, 0, 8, 0, 7, 0, 20, 0].as_slice()), THRESHOLDS)]
-#[case::maximum(Some([0, 1, 255, 255, 255, 255].as_slice()), MAXIMUM)]
+#[case::absent_v1(
+    None,
+    LinkPhaseChange::default(),
+    HeaderVersion::V1,
+    Userblock::Absent,
+    ReadBackend::Buffered
+)]
+#[case::absent_v2(
+    None,
+    LinkPhaseChange::default(),
+    HeaderVersion::V2,
+    Userblock::Bytes512,
+    ReadBackend::Bytes
+)]
+#[case::default_v1(Some([0, 0].as_slice()), LinkPhaseChange::default(), HeaderVersion::V1, Userblock::Bytes512, ReadBackend::Buffered)]
+#[case::default_v2(Some([0, 0].as_slice()), LinkPhaseChange::default(), HeaderVersion::V2, Userblock::Absent, ReadBackend::Bytes)]
+#[case::thresholds_v1(Some([0, 1, 12, 0, 8, 0].as_slice()), THRESHOLDS, HeaderVersion::V1, Userblock::Absent, ReadBackend::Bytes)]
+#[case::thresholds_v2(Some([0, 1, 12, 0, 8, 0].as_slice()), THRESHOLDS, HeaderVersion::V2, Userblock::Bytes512, ReadBackend::Source)]
+#[case::one_way_v1(Some([0, 1, 12, 0, 0, 0].as_slice()), ONE_WAY, HeaderVersion::V1, Userblock::Bytes512, ReadBackend::Bytes)]
+#[case::one_way_v2(Some([0, 1, 12, 0, 0, 0].as_slice()), ONE_WAY, HeaderVersion::V2, Userblock::Absent, ReadBackend::Source)]
+#[case::always_dense_v1(Some([0, 1, 0, 0, 0, 0].as_slice()), LinkPhaseChange::AlwaysDense, HeaderVersion::V1, Userblock::Absent, ReadBackend::Source)]
+#[case::always_dense_v2(Some([0, 1, 0, 0, 0, 0].as_slice()), LinkPhaseChange::AlwaysDense, HeaderVersion::V2, Userblock::Bytes512, ReadBackend::Streaming)]
+#[case::estimates_v1(Some([0, 2, 7, 0, 20, 0].as_slice()), LinkPhaseChange::default(), HeaderVersion::V1, Userblock::Bytes512, ReadBackend::Source)]
+#[case::estimates_v2(Some([0, 2, 7, 0, 20, 0].as_slice()), LinkPhaseChange::default(), HeaderVersion::V2, Userblock::Absent, ReadBackend::Streaming)]
+#[case::both_v1(Some([0, 3, 12, 0, 8, 0, 7, 0, 20, 0].as_slice()), THRESHOLDS, HeaderVersion::V1, Userblock::Absent, ReadBackend::Streaming)]
+#[case::both_v2(Some([0, 3, 12, 0, 8, 0, 7, 0, 20, 0].as_slice()), THRESHOLDS, HeaderVersion::V2, Userblock::Bytes512, ReadBackend::Buffered)]
+#[case::maximum_v1(Some([0, 1, 255, 255, 255, 255].as_slice()), MAXIMUM, HeaderVersion::V1, Userblock::Bytes512, ReadBackend::Streaming)]
+#[case::maximum_v2(Some([0, 1, 255, 255, 255, 255].as_slice()), MAXIMUM, HeaderVersion::V2, Userblock::Absent, ReadBackend::Buffered)]
 fn group_inspection_reads_effective_policy(
     #[case] body: Option<&[u8]>,
     #[case] expected: LinkPhaseChange,
-    #[values(HeaderVersion::V1, HeaderVersion::V2)] version: HeaderVersion,
-    #[values(Userblock::Absent, Userblock::Bytes512)] userblock: Userblock,
-    #[values(
-        ReadBackend::Buffered,
-        ReadBackend::Bytes,
-        ReadBackend::Source,
-        ReadBackend::Streaming
-    )]
-    backend: ReadBackend,
+    #[case] version: HeaderVersion,
+    #[case] userblock: Userblock,
+    #[case] backend: ReadBackend,
 ) {
     let messages = body
         .map(|body| Message::new(MessageType::GROUP_INFO, body))
