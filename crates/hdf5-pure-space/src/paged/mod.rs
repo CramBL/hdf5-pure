@@ -693,7 +693,7 @@ impl PagedEdit {
         if self.peek_request(request).is_none() {
             return Ok(None);
         }
-        let mut available = self.clone();
+        let mut available = self.clone_for_post_free(freed, old_blocks);
         let allocation = if request.is_block() {
             available.allocate_block(request)
         } else {
@@ -741,7 +741,7 @@ impl PagedEdit {
                 offset: eoa.get(),
                 length: self.post.page_size.get(),
             })?;
-        let (mut post, released_eoa) = self.post_free(
+        let (mut post, released_eoa) = self.clone_for_post_free(freed, old_blocks).into_post_free(
             threshold,
             eoa,
             freed.iter().copied(),
@@ -1036,6 +1036,50 @@ impl PagedEdit {
             FreeClass::Dead => dead.free(extent),
             FreeClass::Page(PageType::Meta) => meta.free(extent),
             FreeClass::Page(PageType::Raw) => raw.free(extent),
+        }
+    }
+
+    fn clone_for_post_free(&self, freed: &[(Extent, FreeClass)], old_blocks: &[Extent]) -> Self {
+        let mut meta_freed = 0usize;
+        let mut dead_freed = 0usize;
+        for &(_, class) in freed {
+            match class {
+                FreeClass::Page(PageType::Meta) => meta_freed += 1,
+                FreeClass::Dead => dead_freed += 1,
+                FreeClass::Page(PageType::Raw) => {}
+            }
+        }
+        let old_runs = if old_blocks.is_empty() {
+            0
+        } else {
+            1 + old_blocks
+                .windows(2)
+                .filter(|pair| pair[0].end() != pair[1].start())
+                .count()
+        };
+        let meta_spare = self
+            .meta_pad
+            .len()
+            .saturating_add(meta_freed)
+            .saturating_add(old_runs);
+        let raw_spare = self
+            .raw_pad
+            .len()
+            .saturating_add(freed.len())
+            .saturating_add(old_runs)
+            .saturating_add(1);
+        Self {
+            post: PagedPostFree {
+                page_size: self.post.page_size,
+                meta: self.post.meta.clone_with_spare(meta_spare),
+                raw: self.post.raw.clone_with_spare(raw_spare),
+                dead: self.post.dead.clone_with_spare(dead_freed),
+                unclassified: self.post.unclassified.clone(),
+            },
+            last: self.last,
+            meta_pad: self.meta_pad.clone(),
+            raw_pad: self.raw_pad.clone(),
+            needs_full_promotion: self.needs_full_promotion,
         }
     }
 }
