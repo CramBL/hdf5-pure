@@ -6,7 +6,7 @@ command=${1:?usage: miri-image.sh reference|build|publish [IMAGE]}
 inputs=(ci/miri.env scripts/nightly.txt docker/ci/miri/* scripts/ci/miri-image.sh)
 channel=$(cat scripts/nightly.txt)
 digest=$(printf '%s\0' "${inputs[@]}" | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-12)
-reference="ghcr.io/crambl/hdf5-pure-miri:$channel-$digest"
+reference="ghcr.io/crambk/hdf5-pure-miri:$channel-$digest"
 if [[ $command == reference ]]; then
     printf '%s\n' "$reference"
     exit 0

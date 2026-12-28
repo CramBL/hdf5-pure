@@ -3,7 +3,7 @@ FROM ${BASE_IMAGE}
 
 ARG RUST_VERSION
 ARG SOURCE_REVISION
-LABEL org.opencontainers.image.source="https://github.com/CramBL/hdf5-pure" \
+LABEL org.opencontainers.image.source="https://github.com/CramBK/hdf5-pure" \
       org.opencontainers.image.revision="${SOURCE_REVISION}"
 
 ENV RUSTUP_HOME="/opt/rustup" \
