@@ -169,6 +169,7 @@ package(hdf5-pure-crosscheck) & (
     test(/^edit_group_copy_links::/) |
     test(/^edit_header_times::/) |
     test(/^edit_reference_counts::/) |
+    test(/^edit_state_machine::/) |
     test(/^edit_userblock::/) |
     test(/^width_workload::/)
 ) | (package(hdf5-pure-engine) & (

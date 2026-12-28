@@ -62,6 +62,7 @@ mod edit_group_copy_links;
 mod edit_header_times;
 mod edit_reference_counts;
 mod edit_second_layout;
+mod edit_state_machine;
 mod edit_userblock;
 mod empty_chunked;
 mod enum_attr;
