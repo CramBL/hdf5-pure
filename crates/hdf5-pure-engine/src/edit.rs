@@ -161,9 +161,10 @@
 //! whatever the threshold. When freed space and dropped regions form
 //! a run reaching end-of-file, persisting finalization truncates the file to where the run
 //! starts, rounded up to a page boundary in a paged file. A non-persisting `FSM_AGGR` commit
-//! truncates the run once its reclaimable length reaches 16 MiB
-//! ([`TRAILING_FREE_TRUNCATION_LIMIT`]). Shorter non-persisting tails stay in the session
-//! (with extents meeting the threshold reusable) and are truncated when the session closes. A paged session counts
+//! truncates the run when dropped regions contribute to it or once its reclaimable length
+//! reaches 16 MiB ([`TRAILING_FREE_TRUNCATION_LIMIT`]), retaining active interior aggregate
+//! windows. Shorter non-persisting tails without dropped regions stay in the session (with
+//! extents meeting the threshold reusable) and are truncated when the session closes. A paged session counts
 //! a dropped region in that run only where the region spans a page or more. A
 //! persisting commit retains free space for future managers
 //! ([`FreeList::release_trailing_run`]). A commit that appends its managers retains the whole run.
@@ -880,7 +881,7 @@ const WRITE_GATHER_BYTES: usize = 1 << 20;
 /// what the file *would* have used had it been paged.
 const DEFAULT_GATHER_PAGE: u64 = FileSpacePageSize::DEFAULT.get();
 
-/// The minimum reclaimable tail length truncated during a non-persistent commit.
+/// The minimum reclaimable tail length without tail drops truncated during a non-persistent commit.
 pub(crate) const TRAILING_FREE_TRUNCATION_LIMIT: ByteLength = ByteLength::new(16 * 1024 * 1024);
 
 /// State for a file that persists its free space on disk. Carries the file's

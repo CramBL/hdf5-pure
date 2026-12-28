@@ -26,6 +26,12 @@ use crate::error::Error;
 use crate::error::FormatError;
 use crate::image::EditImage;
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum InteriorAggregates {
+    Release,
+    Retain,
+}
+
 /// Holds the aggregate windows and their stored end of allocation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct AggregateSpace {
@@ -339,11 +345,15 @@ impl WriteEngine {
                 .and_then(|()| self.publish_eof_only(end))
                 .and_then(|()| self.truncate_published(end));
             if result.is_ok() || self.publication.attempted() {
-                self.apply_non_persistent_tail_cut(eoa, result.is_ok())?;
+                self.apply_non_persistent_tail_cut(
+                    eoa,
+                    result.is_ok(),
+                    InteriorAggregates::Release,
+                )?;
             }
             return result;
         }
-        self.apply_non_persistent_tail_cut(eoa, true)?;
+        self.apply_non_persistent_tail_cut(eoa, true, InteriorAggregates::Release)?;
         Ok(())
     }
 
@@ -375,19 +385,25 @@ impl WriteEngine {
         &mut self,
         eoa: RelativeAddress,
         publication_confirmed: bool,
+        interior_aggregates: InteriorAggregates,
     ) -> Result<RelativeAddress, FormatError> {
         let mut policy = self.aggregation.map(|aggregation| aggregation.policy);
-        let cut = self
-            .space
-            .truncate_non_persistent_tail(eoa, policy.as_mut())
-            .map_err(|error| match error {
-                AggregationError::OffsetOverflow { offset, length } => {
-                    FormatError::OffsetOverflow { offset, length }
-                }
-                AggregationError::EndOfAllocationTooSmall { .. } => {
-                    FormatError::Internal("aggregate reservation exceeds the editor EOA".into())
-                }
-            })?;
+        let cut = match interior_aggregates {
+            InteriorAggregates::Release => self
+                .space
+                .truncate_non_persistent_tail(eoa, policy.as_mut()),
+            InteriorAggregates::Retain => self
+                .space
+                .truncate_non_persistent_tail_retaining_aggregates(eoa, policy.as_mut()),
+        }
+        .map_err(|error| match error {
+            AggregationError::OffsetOverflow { offset, length } => {
+                FormatError::OffsetOverflow { offset, length }
+            }
+            AggregationError::EndOfAllocationTooSmall { .. } => {
+                FormatError::Internal("aggregate reservation exceeds the editor EOA".into())
+            }
+        })?;
         if let (Some(aggregation), Some(policy)) = (&mut self.aggregation, policy) {
             aggregation.policy = policy;
             aggregation.eoa = cut;
