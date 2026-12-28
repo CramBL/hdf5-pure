@@ -448,34 +448,63 @@ fn give_back_prefix_promotes_completed_page_under_localized_promotion() {
     );
 }
 
-#[test]
-fn record_freed_and_record_freed_batch_preserve_distinct_tail_restoration_above_page_threshold() {
+#[rstest]
+#[case::completes_trailing_raw_page(
+    &[(PAGE, PAGE - 100, PageType::Raw)],
+    2 * PAGE,
+    (2 * PAGE - 100, 100, RAW),
+    [vec![], vec![(PAGE, PAGE)], vec![]]
+)]
+#[case::completes_trailing_metadata_page(
+    &[(PAGE, PAGE - 100, PageType::Meta)],
+    2 * PAGE,
+    (2 * PAGE - 100, 100, META),
+    [vec![], vec![(PAGE, PAGE)], vec![]]
+)]
+#[case::whole_trailing_page(
+    &[],
+    2 * PAGE,
+    (PAGE, PAGE, RAW),
+    [vec![], vec![(PAGE, PAGE)], vec![]]
+)]
+#[case::partial_prefix_and_trailing_page(
+    &[],
+    3 * PAGE,
+    (PAGE + 100, 2 * PAGE - 100, META),
+    [vec![(PAGE + 100, PAGE - 100)], vec![(2 * PAGE, PAGE)], vec![]]
+)]
+#[case::unaligned_eoa_restores_aligned_trailing_pages(
+    &[],
+    2 * PAGE + 256,
+    (PAGE, PAGE + 256, RAW),
+    [vec![], vec![(PAGE, PAGE)], vec![]]
+)]
+fn record_freed_and_record_freed_batch_restore_trailing_pages_above_page_threshold(
+    #[case] seeded: &[(u64, u64, PageType)],
+    #[case] eoa: u64,
+    #[case] freed: (u64, u64, FreeClass),
+    #[case] expected: [Vec<(u64, u64)>; 3],
+) {
     let mut single = PagedEdit::new(FileSpacePageSize::DEFAULT);
-    single.seed(super::extent(PAGE, PAGE - 100), Some(PageType::Raw));
+    for &(start, len, ty) in seeded {
+        single.seed(super::extent(start, len), Some(ty));
+    }
     single.finish_seed();
+    let mut batch = single.clone();
+    let freed_extent = super::extent(freed.0, freed.1);
     single.record_freed(
         ByteLength::new(3 * PAGE),
-        RelativeAddress::new(2 * PAGE),
-        super::extent(2 * PAGE - 100, 100),
-        RAW,
+        RelativeAddress::new(eoa),
+        freed_extent,
+        freed.2,
     );
-    assert_eq!(
-        super::paged_sections(&single.post),
-        [vec![], vec![], vec![]]
-    );
-
-    let mut batch = PagedEdit::new(FileSpacePageSize::DEFAULT);
-    batch.seed(super::extent(PAGE, PAGE - 100), Some(PageType::Raw));
-    batch.finish_seed();
     batch.record_freed_batch(
         ByteLength::new(3 * PAGE),
-        RelativeAddress::new(2 * PAGE),
-        [(super::extent(2 * PAGE - 100, 100), RAW)],
+        RelativeAddress::new(eoa),
+        [(freed_extent, freed.2)],
     );
-    assert_eq!(
-        super::paged_sections(&batch.post),
-        [vec![], vec![(PAGE, PAGE)], vec![]]
-    );
+    assert_eq!(super::paged_sections(&single.post), expected);
+    assert_post(&single.post, &batch.post);
 }
 
 #[test]

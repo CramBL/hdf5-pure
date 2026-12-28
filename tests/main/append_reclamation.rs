@@ -2,8 +2,8 @@ use std::path::Path;
 
 use hdf5_pure::{
     AppendOptions, Chunk, DatasetCreateProperties, DeflateLevel, File, FileAccessProperties,
-    FileBuilder, FileSpaceStrategy, LossyTailReencoding, MaxExtent, PartialEdgeFiltering,
-    ScaleOffset, SyncPolicy,
+    FileBuilder, FileSpacePageSize, FileSpaceSettings, FileSpaceStrategy, LossyTailReencoding,
+    MaxExtent, PartialEdgeFiltering, ScaleOffset, SyncPolicy,
 };
 use rstest::rstest;
 use test_util_hdf5::file_space;
@@ -169,6 +169,132 @@ fn page_buffered_replacements_survive_sync_and_reopen() {
         }
     }
     file.close().unwrap();
+}
+
+#[rstest]
+#[case::always_commit(SyncPolicy::Always, true)]
+#[case::always_close(SyncPolicy::Always, false)]
+#[case::on_close_commit(SyncPolicy::OnClose, true)]
+#[case::on_close_close(SyncPolicy::OnClose, false)]
+fn paged_immediate_append_truncates_completed_trailing_page_above_page_threshold(
+    #[case] sync: SyncPolicy,
+    #[case] commit_before_close: bool,
+) {
+    const PAGE: u64 = FileSpacePageSize::DEFAULT.get();
+    const THRESHOLD: u64 = 3 * PAGE;
+    const CHUNK_ELEMS: u64 = 640;
+    const CHUNK_BYTES: u64 = CHUNK_ELEMS * 4;
+
+    let path = test_util::temp::temp_path("paged-trailing-append-threshold.h5");
+    let mut builder = FileBuilder::new();
+    builder.with_file_space_settings(
+        FileSpaceSettings::page()
+            .with_persistence(true)
+            .with_page_size(FileSpacePageSize::DEFAULT)
+            .with_threshold(THRESHOLD),
+    );
+    builder
+        .create_dataset("hole")
+        .with_data::<i32>(&vec![7i32; 4 * 1024]);
+    builder
+        .create_dataset("guard")
+        .with_data::<i32>(&vec![9i32; 1024]);
+    builder.write(&path).unwrap();
+
+    let file =
+        File::open_rw_with_options(&path, FileAccessProperties::new().with_sync_policy(sync))
+            .unwrap();
+    file.root()
+        .create_dataset("d", |b| {
+            b.with_data::<i32>(&[])
+                .with_shape(&[0])
+                .with_chunks(&[CHUNK_ELEMS])
+                .with_maxshape(&[MaxExtent::unlimited()]);
+        })
+        .unwrap();
+    file.commit().unwrap();
+
+    file.dataset("d").unwrap().append(&[10i32, 20, 30]).unwrap();
+    file.commit().unwrap();
+
+    file.root().delete("hole").unwrap();
+    file.commit().unwrap();
+
+    let eoa_before = file.file_size();
+    let tail_page_start = eoa_before - PAGE;
+    let tail_chunk = current_tail(&file);
+    assert_eq!(tail_chunk.address().get(), tail_page_start);
+    assert_eq!(tail_chunk.storage_size(), CHUNK_BYTES);
+    let free_before = file.reusable_space_stats().unwrap().reusable_free_bytes();
+    assert!(
+        file.reusable_free_sections()
+            .unwrap()
+            .sections()
+            .iter()
+            .any(|section| {
+                section.address().get() == tail_page_start + CHUNK_BYTES
+                    && section.end_address().get() == eoa_before
+            })
+    );
+
+    file.dataset("d").unwrap().append(&[40i32, 50]).unwrap();
+
+    let replacement_chunk = current_tail(&file);
+    assert!(
+        replacement_chunk.address().get() + replacement_chunk.storage_size() <= tail_page_start
+    );
+    assert_eq!(file.file_size(), eoa_before);
+    let sections_after_append = file.reusable_free_sections().unwrap();
+    assert!(sections_after_append.sections().iter().any(|section| {
+        section.address().get() <= tail_page_start && section.end_address().get() >= eoa_before
+    }));
+    let free_after_append = file.reusable_space_stats().unwrap().reusable_free_bytes();
+    assert_eq!(free_after_append, sections_after_append.free_bytes());
+    assert!(
+        free_after_append + PAGE > free_before,
+        "trailing page leaked during immediate append (before {free_before}, after {free_after_append})"
+    );
+
+    if commit_before_close {
+        file.commit().unwrap();
+        assert_eq!(file.file_size(), tail_page_start);
+    }
+    file.close().unwrap();
+
+    let final_size = std::fs::metadata(&path).unwrap().len();
+    assert_eq!(final_size, tail_page_start);
+    file_space::assert_eof_matches_physical_size(&path);
+
+    let reopened = File::open(&path).unwrap();
+    assert_eq!(
+        reopened.dataset("d").unwrap().read::<i32>().unwrap(),
+        [10, 20, 30, 40, 50]
+    );
+    assert_eq!(
+        reopened.dataset("guard").unwrap().read::<i32>().unwrap(),
+        vec![9i32; 1024]
+    );
+    let persisted = reopened.persisted_free_sections().unwrap().unwrap();
+    let chunks = reopened.dataset("d").unwrap().chunks().unwrap();
+    for section in persisted.sections() {
+        assert!(section.end_address().get() <= final_size);
+        for chunk in &chunks {
+            assert!(
+                chunk.address().get() + chunk.storage_size() <= section.address().get()
+                    || section.end_address().get() <= chunk.address().get()
+            );
+        }
+    }
+    let persisted_free = persisted.free_bytes();
+    drop(reopened);
+
+    let reopened_rw =
+        File::open_rw_with_options(&path, FileAccessProperties::new().with_sync_policy(sync))
+            .unwrap();
+    let stats = reopened_rw.reusable_space_stats().unwrap();
+    assert_eq!(stats.logical_size(), final_size);
+    assert_eq!(stats.reusable_free_bytes(), persisted_free);
+    reopened_rw.close().unwrap();
 }
 
 fn current_tail(file: &File) -> Chunk {

@@ -1940,6 +1940,118 @@ mod tests {
         assert_eq!(paged.trailing_run_start(eoa), RelativeAddress::new(page));
     }
 
+    #[test]
+    fn paged_record_freed_matches_record_freed_batch_for_trailing_page_reclamation() {
+        let page_size = FileSpacePageSize::DEFAULT;
+        let page = page_size.get();
+        let threshold = ByteLength::new(3 * page);
+        let eoa = RelativeAddress::new(3 * page);
+        let durable_meta = Extent::new(RelativeAddress::new(page), ByteLength::new(512)).unwrap();
+        let trailing_head =
+            Extent::new(RelativeAddress::new(2 * page), ByteLength::new(page - 100)).unwrap();
+        let trailing_tail =
+            Extent::new(RelativeAddress::new(3 * page - 100), ByteLength::new(100)).unwrap();
+        let trailing_page =
+            Extent::new(RelativeAddress::new(2 * page), ByteLength::new(page)).unwrap();
+        let persisted = [
+            (Some(ManagerKind::PagedSmallMetadata), durable_meta),
+            (Some(ManagerKind::PagedSmallRaw), trailing_head),
+        ];
+
+        let mut single = SessionSpace::from_persisted(
+            Some(FileSpaceStrategy::Page),
+            threshold,
+            page_size,
+            persisted,
+        )
+        .unwrap();
+        let mut batch = SessionSpace::from_persisted(
+            Some(FileSpaceStrategy::Page),
+            threshold,
+            page_size,
+            persisted,
+        )
+        .unwrap();
+
+        single.record_freed(eoa, trailing_tail, FreeClass::Page(PageType::Raw));
+        batch.record_freed_batch(eoa, [(trailing_tail, FreeClass::Page(PageType::Raw))]);
+
+        assert_eq!(
+            single.reusable_bytes().unwrap(),
+            ByteLength::new(512 + page)
+        );
+        assert_eq!(single.reusable_bytes(), batch.reusable_bytes());
+        assert_eq!(single.paged_sections().unwrap().metadata(), [durable_meta]);
+        assert_eq!(single.paged_sections().unwrap().raw(), [trailing_page]);
+        assert_eq!(
+            single.paged_sections().unwrap().metadata(),
+            batch.paged_sections().unwrap().metadata()
+        );
+        assert_eq!(
+            single.paged_sections().unwrap().raw(),
+            batch.paged_sections().unwrap().raw()
+        );
+        assert_eq!(
+            single.trailing_run_start(eoa),
+            RelativeAddress::new(2 * page)
+        );
+        assert_eq!(
+            single.trailing_run_start(eoa),
+            batch.trailing_run_start(eoa)
+        );
+
+        let single_append = single.plan_paged_append(eoa, &[], &[]).unwrap();
+        let batch_append = batch.plan_paged_append(eoa, &[], &[]).unwrap();
+        assert_eq!(
+            single_append.admitted_snapshot().reusable_bytes().unwrap(),
+            ByteLength::new(512 + page)
+        );
+        assert_eq!(
+            single_append
+                .admitted_snapshot()
+                .sections()
+                .collect::<Vec<_>>(),
+            [
+                (durable_meta, FreeClass::Page(PageType::Meta)),
+                (trailing_page, FreeClass::Page(PageType::Raw)),
+            ]
+        );
+        assert_eq!(
+            single_append
+                .admitted_snapshot()
+                .sections()
+                .collect::<Vec<_>>(),
+            batch_append
+                .admitted_snapshot()
+                .sections()
+                .collect::<Vec<_>>()
+        );
+
+        let single_tail = single
+            .plan_paged_tail(eoa, &[], &[], ByteLength::new(256), false)
+            .unwrap()
+            .unwrap();
+        let batch_tail = batch
+            .plan_paged_tail(eoa, &[], &[], ByteLength::new(256), false)
+            .unwrap()
+            .unwrap();
+        assert_eq!(single_tail.final_eoa, RelativeAddress::new(2 * page));
+        assert_eq!(single_tail.final_eoa, batch_tail.final_eoa);
+        assert_eq!(single_tail.post.sections().raw(), []);
+        assert_eq!(
+            single_tail.post.sections().metadata(),
+            [Extent::new(RelativeAddress::new(page + 256), ByteLength::new(256)).unwrap()]
+        );
+        assert_eq!(
+            single_tail.post.sections().raw(),
+            batch_tail.post.sections().raw()
+        );
+        assert_eq!(
+            single_tail.post.sections().metadata(),
+            batch_tail.post.sections().metadata()
+        );
+    }
+
     #[rstest]
     #[case::disabled(FileSpaceStrategy::None)]
     #[case::flat(FileSpaceStrategy::FsmAggr)]
