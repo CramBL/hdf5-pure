@@ -22,14 +22,21 @@ use hdf5_pure_format::__private::FreeSpaceManagerHeaderFrame;
 use hdf5_pure_format::__private::LinkInfoMessage;
 use hdf5_pure_format::__private::LinkMessage;
 use hdf5_pure_format::__private::LinkTarget;
+use hdf5_pure_metadata::__private::AddressMap;
+use hdf5_pure_metadata::__private::ImageFormat;
+use hdf5_pure_metadata::__private::PhysicalView;
+use hdf5_pure_metadata::__private::attribute;
+use hdf5_pure_metadata::__private::object_header;
 use libhdf5::file::LibraryVersion;
 use libhdf5::plist::file_create::FileSpaceStrategy as CStrategy;
 use libhdf5::plist::group_create::{GroupCreate, GroupCreateBuilder};
 use libhdf5::{IndexType, IterationOrder};
 use rstest::rstest;
-
 use test_util::fractal_heap;
 use test_util::free_space;
+use test_util::object_header::Message;
+use test_util::object_header::MessageType as RecordType;
+use test_util::object_header::v2 as v2_header;
 use test_util::range;
 use test_util_hdf5::native::absence;
 use test_util_hdf5::native::creation_order::{self, Indexing};
@@ -683,7 +690,7 @@ struct DenseHeap {
 fn dense_heaps(path: &Path) -> Vec<DenseHeap> {
     let bytes = framed_bytes(path);
     let object_header = |addr: u64| {
-        hdf5_pure_metadata::__private::object_header::parse(
+        object_header::parse(
             &bytes,
             AccessMode::ReadOnly,
             usize::try_from(addr).unwrap(),
@@ -1420,6 +1427,225 @@ fn write_filtered_link_fixture(path: &Path, file_space: FileSpace, links: usize)
         .write(&[1, 2, 3, 4])
         .unwrap();
     file.close().unwrap();
+}
+
+#[rstest]
+#[case::group_info_only_compact_fsm(EmptyV2GroupKind::GroupInfoOnly, FileSpace::Managers, false)]
+#[case::group_info_only_dense_fsm(EmptyV2GroupKind::GroupInfoOnly, FileSpace::Managers, true)]
+#[case::group_info_only_dense_paged(
+    EmptyV2GroupKind::GroupInfoOnly,
+    FileSpace::Pages(DENSE_PAGE_SIZE),
+    true
+)]
+#[case::omitted_group_messages_compact_fsm(
+    EmptyV2GroupKind::OmittedGroupMessages,
+    FileSpace::Managers,
+    false
+)]
+#[case::omitted_group_messages_dense_fsm(
+    EmptyV2GroupKind::OmittedGroupMessages,
+    FileSpace::Managers,
+    true
+)]
+#[case::omitted_group_messages_dense_paged(
+    EmptyV2GroupKind::OmittedGroupMessages,
+    FileSpace::Pages(DENSE_PAGE_SIZE),
+    true
+)]
+fn c_library_accepts_reclaimed_empty_v2_group_without_link_info_or_link(
+    #[case] kind: EmptyV2GroupKind,
+    #[case] file_space: FileSpace,
+    #[case] dense_attributes: bool,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("empty_v2_group_reclaim.h5");
+    let expected =
+        write_c_empty_v2_group_without_link_info_fixture(&path, kind, file_space, dense_attributes);
+
+    let session = session::open_rw(&path).unwrap();
+    let live: Vec<_> = expected
+        .iter()
+        .map(|&(at, len, _)| {
+            AddressRange::new(
+                session.resolve_address(RelativeAddress::new(at)).unwrap(),
+                len,
+            )
+            .unwrap()
+        })
+        .collect();
+    storage::assert_unavailable(&session, &live);
+    session.root().delete("g").unwrap();
+    session.commit().unwrap();
+    session.close().unwrap();
+
+    assert_released(file_space.page_size(), &released_regions(&path), &expected);
+    if let Some(page_size) = file_space.page_size() {
+        assert_page_classes(&path, page_size, &expected);
+    }
+
+    let pure = File::open(&path).unwrap();
+    test_util_hdf5::assertion::path_not_found(pure.group("g").unwrap_err(), "g");
+    assert_eq!(
+        pure.dataset("keep").unwrap().read::<i32>().unwrap(),
+        [1, 2, 3, 4]
+    );
+    drop(pure);
+
+    let c = libhdf5::File::open(&path).unwrap();
+    absence::assert_libhdf5_absent(&c.group("g").unwrap_err(), "g");
+    assert_eq!(
+        c.dataset("keep").unwrap().read_raw::<i32>().unwrap(),
+        [1, 2, 3, 4]
+    );
+    assert_eq!(c.free_space(), free_bytes(&persistent_free(&path)));
+    drop(c);
+
+    let c = libhdf5::File::open_rw(&path).unwrap();
+    c.new_dataset::<i32>()
+        .shape([4])
+        .create("after")
+        .unwrap()
+        .write(&[4, 3, 2, 1])
+        .unwrap();
+    c.close().unwrap();
+
+    assert_eq!(
+        File::open(&path)
+            .unwrap()
+            .dataset("after")
+            .unwrap()
+            .read::<i32>()
+            .unwrap(),
+        [4, 3, 2, 1]
+    );
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum EmptyV2GroupKind {
+    GroupInfoOnly,
+    OmittedGroupMessages,
+}
+
+fn write_c_empty_v2_group_without_link_info_fixture(
+    path: &Path,
+    kind: EmptyV2GroupKind,
+    file_space: FileSpace,
+    dense_attributes: bool,
+) -> Vec<(u64, u64, PageClass)> {
+    let file = create_dense_file(path, file_space);
+    let group = file.create_group("g").unwrap();
+    if dense_attributes {
+        add_dense_attributes(&group, &DenseNames::new(), 0);
+    }
+    drop(group);
+    file.new_dataset::<i32>()
+        .shape([4])
+        .create("keep")
+        .unwrap()
+        .write(&[1, 2, 3, 4])
+        .unwrap();
+    file.close().unwrap();
+
+    let mut bytes = std::fs::read(path).unwrap();
+    let reader = File::open(path).unwrap();
+    let superblock = reader.superblock();
+    let widths = FormatWidths {
+        offsets: superblock.offset_size(),
+        lengths: superblock.length_size(),
+    };
+    let group_addr = storage::root_object_address(&reader, &bytes, "g");
+    let header_at = usize::try_from(group_addr.get()).unwrap();
+    let header = object_header::parse_with_base(
+        &bytes,
+        AccessMode::ReadOnly,
+        header_at,
+        widths,
+        superblock.base_address(),
+    )
+    .unwrap();
+    let link_info_len = header
+        .messages
+        .iter()
+        .find(|message| message.msg_type == MessageType::LINK_INFO)
+        .expect("empty v2 group header contains LINK_INFO")
+        .data
+        .len();
+    let group_info_len = header
+        .messages
+        .iter()
+        .find(|message| message.msg_type == MessageType::GROUP_INFO)
+        .expect("empty v2 group header contains GROUP_INFO")
+        .data
+        .len();
+
+    let mut expected: Vec<(u64, u64, PageClass)> =
+        storage::header_extents(&reader, &bytes, group_addr)
+            .into_iter()
+            .map(|range| {
+                (
+                    reader.relative_address(range.start()).unwrap().get(),
+                    range.length(),
+                    PageClass::Metadata,
+                )
+            })
+            .collect();
+    if dense_attributes {
+        let attr_info_body = &header
+            .messages
+            .iter()
+            .find(|message| message.msg_type == MessageType::ATTRIBUTE_INFO)
+            .expect("dense attribute group contains ATTRIBUTE_INFO")
+            .data;
+        let attr_info = AttributeInfoMessage::decode_prefix(attr_info_body, widths.offsets)
+            .unwrap()
+            .into_value();
+        let heap_addr = attr_info
+            .fractal_heap_address()
+            .expect("dense attribute group has a fractal heap");
+        let addresses = AddressMap::from_effective_base(superblock.base_address());
+        let stored =
+            PhysicalView::with_format(bytes.as_slice(), ImageFormat::new(widths, addresses))
+                .stored();
+        let index_extents =
+            attribute::collect_dense_attribute_index_storage_extents(&stored, &attr_info, widths)
+                .unwrap();
+        assert!(!index_extents.is_empty());
+        for extent in index_extents {
+            expected.push((
+                extent.start().get(),
+                extent.length().get(),
+                PageClass::Metadata,
+            ));
+        }
+        let heap_spans = heap_allocations::allocations(&bytes, heap_addr.get());
+        assert!(!heap_spans.is_empty());
+        for allocation in heap_spans {
+            let (addr, len) = allocation.extent();
+            let class = match allocation.class() {
+                AllocationClass::Metadata => PageClass::Metadata,
+                AllocationClass::RawData => PageClass::RawData,
+            };
+            expected.push((addr, len, class));
+        }
+    }
+    drop(reader);
+
+    v2_header::replace_record(
+        &mut bytes,
+        header_at,
+        RecordType::LINK_INFO,
+        Message::nil(link_info_len),
+    );
+    if kind == EmptyV2GroupKind::OmittedGroupMessages {
+        v2_header::replace_record(
+            &mut bytes,
+            header_at,
+            RecordType::GROUP_INFO,
+            Message::nil(group_info_len),
+        );
+    }
+    std::fs::write(path, &bytes).unwrap();
+    expected
 }
 
 const DENSE_PAGE_SIZE: u64 = 16 * 1024;

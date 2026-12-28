@@ -289,13 +289,14 @@ impl WriteEngine {
         let base = self.context.address_map();
         let mut symbol_table_range = None;
         let mut repeated_symbol_table = false;
-        let mut has_group_links = false;
+        let mut has_modern_group = false;
         let mut repeated_link_info = false;
         let mut link_info_range = None;
         let mut compact_children = Vec::new();
         let mut has_external_storage = false;
         let mut layout_msg = None;
         let mut dataspace_msg = None;
+        let mut only_empty_group_messages = true;
         let mut pos = 0;
 
         while let Some(record) = region.next_record(pos)? {
@@ -312,13 +313,13 @@ impl WriteEngine {
                     }
                 }
                 MessageType::LINK_INFO => {
-                    has_group_links = true;
+                    has_modern_group = true;
                     if link_info_range.replace(record.body_range()).is_some() {
                         repeated_link_info = true;
                     }
                 }
                 MessageType::LINK => {
-                    has_group_links = true;
+                    has_modern_group = true;
                     if let Some((_, target)) =
                         LinkMessage::discover_hard_link(record.body(), widths.offsets)?
                     {
@@ -332,19 +333,36 @@ impl WriteEngine {
                         compact_children.push(base.to_physical(target)?);
                     }
                 }
-                MessageType::EXTERNAL_DATA_FILES => has_external_storage = true,
-                MessageType::DATA_LAYOUT => layout_msg = Some(record.body_range()),
-                MessageType::DATASPACE if !record.flags().is_shared() => {
-                    dataspace_msg = Some(record.body_range());
+                MessageType::GROUP_INFO => has_modern_group = true,
+                MessageType::EXTERNAL_DATA_FILES => {
+                    has_external_storage = true;
+                    only_empty_group_messages = false;
                 }
-                _ => {}
+                MessageType::DATA_LAYOUT => {
+                    layout_msg = Some(record.body_range());
+                    only_empty_group_messages = false;
+                }
+                MessageType::DATASPACE => {
+                    if !record.flags().is_shared() {
+                        dataspace_msg = Some(record.body_range());
+                    }
+                    only_empty_group_messages = false;
+                }
+                MessageType::NIL
+                | MessageType::FILTER_PIPELINE
+                | MessageType::ATTRIBUTE
+                | MessageType::OBJECT_HEADER_CONTINUATION
+                | MessageType::OBJECT_MODIFICATION_TIME
+                | MessageType::ATTRIBUTE_INFO
+                | MessageType::OBJECT_REFERENCE_COUNT => {}
+                _ => only_empty_group_messages = false,
             }
             pos = record.range().end;
         }
 
         let header_spans = chunks.spans();
         if let Some(sym_range) = symbol_table_range {
-            if has_group_links {
+            if has_modern_group {
                 return Err(Error::EditUnsupported(
                     "a group mixes symbol-table storage with modern link storage",
                 ));
@@ -398,7 +416,7 @@ impl WriteEngine {
             });
         }
 
-        if has_group_links {
+        if has_modern_group {
             if repeated_link_info {
                 return Err(Error::EditUnsupported(
                     "a group has repeated link-info messages",
@@ -467,8 +485,17 @@ impl WriteEngine {
         }
 
         let Some(layout_range) = layout_msg else {
+            let spans = if !region.is_v1() && only_empty_group_messages {
+                let mut spans = self.object_header_free_spans(&header_spans)?;
+                if let Some(attrs) = self.dense_attribute_storage_spans(region, &header_spans) {
+                    spans.extend(attrs);
+                }
+                spans
+            } else {
+                Vec::new()
+            };
             return Ok(DyingObject {
-                spans: Vec::new(),
+                spans,
                 child_hard_links: Vec::new(),
             });
         };

@@ -11,8 +11,12 @@ use hdf5_pure_format::__private::Encode as _;
 use hdf5_pure_space::__private::FreeClass;
 use hdf5_pure_space::__private::PageType;
 use rstest::rstest;
+use test_util::datatype;
 use test_util::object_header::Message;
 use test_util::object_header::MessageType;
+use test_util::object_header::v1 as v1_header;
+use test_util::object_header::v2 as v2_header;
+use test_util::widths::Widths;
 use test_util_hdf5::global_heap;
 use test_util_hdf5::global_heap::Fixture;
 use test_util_hdf5::global_heap::Form;
@@ -202,6 +206,128 @@ fn chunk_storage_uses_encoded_lengths_and_keeps_index_allocations(#[case] filter
             1
         );
     }
+}
+
+#[rstest]
+#[case::group_info_only(EmptyV2GroupShape::GroupInfoOnly)]
+#[case::empty_header(EmptyV2GroupShape::EmptyHeader)]
+#[case::continuation_without_group_messages(EmptyV2GroupShape::ContinuationWithoutGroupMessages)]
+fn empty_v2_group_without_link_info_or_link_reclaims_header_chunks(
+    #[case] shape: EmptyV2GroupShape,
+) {
+    let path = test_util::temp::temp_path("empty-v2-group-storage.h5");
+    let mut fixture = Fixture::new();
+    let (address, expected_spans) = match shape {
+        EmptyV2GroupShape::GroupInfoOnly => {
+            let start = fixture.append_header(vec![Message::new(
+                MessageType::GROUP_INFO,
+                &group::GROUP_INFO_BODY,
+            )]);
+            let len = u64::try_from(fixture.image.as_bytes().len()).unwrap() - start;
+            (
+                start,
+                vec![(range(start, len), FreeClass::Page(PageType::Meta))],
+            )
+        }
+        EmptyV2GroupShape::EmptyHeader => {
+            let start = fixture.append_header(Vec::new());
+            let len = u64::try_from(fixture.image.as_bytes().len()).unwrap() - start;
+            (
+                start,
+                vec![(range(start, len), FreeClass::Page(PageType::Meta))],
+            )
+        }
+        EmptyV2GroupShape::ContinuationWithoutGroupMessages => {
+            let continuation = v2_header::continuation_chunk(
+                &[Message::nil(8)],
+                v2_header::HeaderFlags::default(),
+            );
+            let continuation_at = fixture.image.append(&continuation);
+            let header = v2_header::Header::new()
+                .message(Message::nil(8))
+                .continuation(continuation_at, &continuation, Widths::EIGHT)
+                .build();
+            let start = u64::try_from(fixture.image.append(&header)).unwrap();
+            let spans = vec![
+                (
+                    range(start, u64::try_from(header.len()).unwrap()),
+                    FreeClass::Page(PageType::Meta),
+                ),
+                (
+                    range(
+                        u64::try_from(continuation_at).unwrap(),
+                        u64::try_from(continuation.len()).unwrap(),
+                    ),
+                    FreeClass::Page(PageType::Meta),
+                ),
+            ];
+            (start, spans)
+        }
+    };
+    fixture.link("empty", address);
+    fixture.write(&path);
+    let engine = edit_test_util::open_engine(&path);
+    let dying = collect_dying(&engine, address).unwrap();
+    assert!(dying.child_hard_links.is_empty());
+    assert_eq!(dying.spans, expected_spans);
+}
+
+#[test]
+fn committed_datatype_without_data_layout_returns_no_reclaimed_storage() {
+    let path = test_util::temp::temp_path("committed-datatype-storage.h5");
+    let mut fixture = Fixture::new();
+    let address = fixture.append_header(vec![Message::new(
+        MessageType::DATATYPE,
+        &datatype::f64_le(),
+    )]);
+    fixture.link("named_type", address);
+    fixture.write(&path);
+    let engine = edit_test_util::open_engine(&path);
+    let dying = collect_dying(&engine, address).unwrap();
+    assert!(dying.spans.is_empty());
+    assert!(dying.child_hard_links.is_empty());
+}
+
+#[test]
+fn empty_v1_header_without_group_or_layout_messages_returns_no_reclaimed_storage() {
+    let path = test_util::temp::temp_path("empty-v1-header-storage.h5");
+    let mut fixture = Fixture::new();
+    let header = v1_header::Header::new().message(Message::nil(8)).build();
+    let address = u64::try_from(fixture.image.append(&header)).unwrap();
+    fixture.link("empty_v1", address);
+    fixture.write(&path);
+    let engine = edit_test_util::open_engine(&path);
+    let dying = collect_dying(&engine, address).unwrap();
+    assert!(dying.spans.is_empty());
+    assert!(dying.child_hard_links.is_empty());
+}
+
+#[test]
+fn group_mixing_symbol_table_and_group_info_is_rejected() {
+    let path = test_util::temp::temp_path("mixed-symbol-table-group-info.h5");
+    let mut fixture = Fixture::new();
+    let address = fixture.append_header(vec![
+        Message::new(MessageType::SYMBOL_TABLE, &[0; 16]),
+        Message::new(MessageType::GROUP_INFO, &group::GROUP_INFO_BODY),
+    ]);
+    fixture.link("mixed", address);
+    fixture.write(&path);
+    let engine = edit_test_util::open_engine(&path);
+    let err = collect_dying(&engine, address).unwrap_err();
+    let Error::EditUnsupported(reason) = err else {
+        panic!("expected EditUnsupported, got {err:?}");
+    };
+    assert_eq!(
+        reason,
+        "a group mixes symbol-table storage with modern link storage"
+    );
+}
+
+#[derive(Clone, Copy)]
+enum EmptyV2GroupShape {
+    ContinuationWithoutGroupMessages,
+    EmptyHeader,
+    GroupInfoOnly,
 }
 
 #[derive(Clone, Copy)]
