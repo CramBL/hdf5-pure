@@ -4,14 +4,15 @@ use hdf5_pure_core::__private::{BaseAddressExt as _, FileRange, FileRegion};
 use hdf5_pure_core::{
     BaseAddress, FormatError, LengthWidth, OffsetWidth, PhysicalAddress, RelativeAddress,
 };
-use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::{
-    ChunkRecord, DecodeFrame as _, DecodePrefix as _, Encode as _, FixedArrayDataBlock,
-    FixedArrayHeader, FixedArrayHeaderLocator, FixedArrayPage, FixedArrayPlan, FormatWidths,
-    IndexSlots,
+    ChunkRecord, DecodeFrame as _, FixedArrayDataBlock, FixedArrayHeader, FixedArrayHeaderLocator,
+    FixedArrayPage, FixedArrayPlan, FormatWidths, IndexSlots,
 };
 use rstest::rstest;
 use test_util::checksum;
+use test_util::conformance::{ChecksumUpdate, ChecksummedFrame};
+
+use crate::conformance;
 
 #[rstest]
 fn header_decode_prefix_and_frame_across_widths_and_clients(
@@ -30,12 +31,7 @@ fn header_decode_prefix_and_frame_across_widths_and_clients(
     let expected_len = usize::try_from(locator.parse_range().unwrap().length()).unwrap();
     assert_eq!(header_bytes.len(), expected_len);
 
-    let mut with_trailing = header_bytes.clone();
-    with_trailing.extend_from_slice(&[0xde, 0xad, 0xbe, 0xef]);
-
-    let parsed = FixedArrayHeader::decode_prefix(&with_trailing, locator).unwrap();
-    assert_eq!(parsed.consumed(), expected_len);
-    let header = parsed.into_value();
+    let header = FixedArrayHeader::decode_frame(&header_bytes, locator).unwrap();
     assert_eq!(header.entries(), 5);
     assert_eq!(header.page_bits(), 2);
     assert_eq!(header.is_filtered(), filtered);
@@ -45,9 +41,17 @@ fn header_decode_prefix_and_frame_across_widths_and_clients(
         base.resolve(RelativeAddress::new(DATA_BLOCK_ADDR)).unwrap(),
     );
 
-    assert_eq!(
-        FixedArrayHeader::decode_frame(&header_bytes, locator).unwrap(),
-        header,
+    conformance::assert_decode_prefix_roundtrip(
+        &header_bytes,
+        locator,
+        &[0xde, 0xad, 0xbe, 0xef],
+        &header,
+    );
+    conformance::assert_decode_frame_roundtrip(
+        &header_bytes,
+        locator,
+        &[0xde, 0xad, 0xbe, 0xef],
+        &header,
     );
     assert_eq!(
         locator
@@ -57,13 +61,6 @@ fn header_decode_prefix_and_frame_across_widths_and_clients(
             ))
             .unwrap(),
         header,
-    );
-    assert_eq!(
-        FixedArrayHeader::decode_frame(&with_trailing, locator).unwrap_err(),
-        FormatError::TrailingMetadataBytes {
-            consumed: expected_len,
-            frame_len: expected_len + 4,
-        },
     );
 }
 
@@ -77,26 +74,68 @@ fn header_decode_prefix_and_frame_reject_truncated_input(
     let (header_bytes, _) = build_array(widths, 3, 2, false, &slots);
     let locator =
         FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, RelativeAddress::new(HEADER_ADDR));
+    let frame = ChecksummedFrame::new(&header_bytes);
 
-    for available in 0..header_bytes.len() {
-        let expected = FormatError::UnexpectedEof {
-            expected: header_bytes.len(),
-            available,
-        };
+    conformance::assert_decode_prefix_truncated::<FixedArrayHeader, _, _>(
+        frame.frame(),
+        locator,
+        |available, err| {
+            assert_eq!(
+                err,
+                FormatError::UnexpectedEof {
+                    expected: header_bytes.len(),
+                    available,
+                },
+            );
+        },
+    );
+    conformance::assert_decode_frame_truncated::<FixedArrayHeader, _, _>(
+        frame.frame(),
+        locator,
+        |available, err| {
+            assert_eq!(
+                err,
+                FormatError::UnexpectedEof {
+                    expected: header_bytes.len(),
+                    available,
+                },
+            );
+        },
+    );
+}
+
+#[test]
+fn header_decode_frame_rejects_bad_signature_and_version() {
+    let widths = FormatWidths {
+        offsets: OffsetWidth::Eight,
+        lengths: LengthWidth::Eight,
+    };
+    let slots = IndexSlots::new(&[], &[], 3).unwrap();
+    let (header_bytes, _) = build_array(widths, 3, 2, false, &slots);
+    let locator =
+        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, RelativeAddress::new(HEADER_ADDR));
+    let frame = ChecksummedFrame::new(&header_bytes);
+
+    frame.check_bad_signature(0, b"X", ChecksumUpdate::Restamp, |mutated| {
         assert_eq!(
-            FixedArrayHeader::decode_prefix(&header_bytes[..available], locator).unwrap_err(),
-            expected,
+            FixedArrayHeader::decode_frame(mutated, locator).unwrap_err(),
+            FormatError::InvalidFixedArraySignature,
         );
-        assert_eq!(
-            FixedArrayHeader::decode_frame(&header_bytes[..available], locator).unwrap_err(),
-            expected,
-        );
-    }
+    });
+    frame.check_bad_versions(
+        4,
+        [1, 2, 255],
+        ChecksumUpdate::Restamp,
+        |version, mutated| {
+            assert_eq!(
+                FixedArrayHeader::decode_frame(mutated, locator).unwrap_err(),
+                FormatError::InvalidFixedArrayVersion(version),
+            );
+        },
+    );
 }
 
 #[rstest]
-#[case::signature(0, b'X', FormatError::InvalidFixedArraySignature)]
-#[case::version(4, 1, FormatError::InvalidFixedArrayVersion(1))]
 #[case::client(5, 2, FormatError::InvalidFixedArrayClient(2))]
 #[case::entry_size(6, 7, FormatError::InvalidFixedArrayGeometry)]
 #[case::page_bits(7, 64, FormatError::InvalidFixedArrayGeometry)]
@@ -130,18 +169,19 @@ fn header_decode_frame_rejects_checksum_mismatch() {
         lengths: LengthWidth::Eight,
     };
     let slots = IndexSlots::new(&[], &[], 3).unwrap();
-    let (mut header_bytes, _) = build_array(widths, 3, 2, false, &slots);
-    let len = header_bytes.len();
-    header_bytes[len - 1] ^= 0x01;
-    let expected = u32::from_le_bytes(header_bytes[len - 4..].try_into().unwrap());
-    let computed = format::jenkins_lookup3(&header_bytes[..len - 4]);
-
+    let (header_bytes, _) = build_array(widths, 3, 2, false, &slots);
     let locator =
         FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, RelativeAddress::new(HEADER_ADDR));
-    assert_eq!(
-        FixedArrayHeader::decode_frame(&header_bytes, locator).unwrap_err(),
-        FormatError::ChecksumMismatch { expected, computed },
-    );
+
+    ChecksummedFrame::new(&header_bytes).check_bad_checksum(|mutated, corrupted| {
+        assert_eq!(
+            FixedArrayHeader::decode_frame(mutated, locator).unwrap_err(),
+            FormatError::ChecksumMismatch {
+                expected: corrupted.stored,
+                computed: corrupted.computed,
+            },
+        );
+    });
 }
 
 #[test]
@@ -293,32 +333,76 @@ fn data_block_decode_frame_rejects_truncated_and_overlong_frames(
     let header = FixedArrayHeader::decode_frame(&header_bytes, locator).unwrap();
     let block = header.data_block().unwrap();
     let parse_len = usize::try_from(block.parse_range().unwrap().length()).unwrap();
-    let frame = &data_block_bytes[..parse_len];
+    let frame = ChecksummedFrame::new(&data_block_bytes[..parse_len]);
 
-    for available in 0..parse_len {
+    conformance::assert_decode_frame_truncated::<FixedArrayDataBlock<'_>, _, _>(
+        frame.frame(),
+        block,
+        |available, err| {
+            assert_eq!(
+                err,
+                FormatError::UnexpectedEof {
+                    expected: parse_len,
+                    available,
+                },
+            );
+        },
+    );
+
+    frame.check_trailing_bytes(&[0x00], |overlong| {
         assert_eq!(
-            FixedArrayDataBlock::decode_frame(&frame[..available], block).unwrap_err(),
-            FormatError::UnexpectedEof {
-                expected: parse_len,
-                available,
+            FixedArrayDataBlock::decode_frame(overlong, block).unwrap_err(),
+            FormatError::TrailingMetadataBytes {
+                consumed: parse_len,
+                frame_len: parse_len + 1,
             },
         );
-    }
+    });
+}
 
-    let mut overlong = frame.to_vec();
-    overlong.push(0x00);
-    assert_eq!(
-        FixedArrayDataBlock::decode_frame(&overlong, block).unwrap_err(),
-        FormatError::TrailingMetadataBytes {
-            consumed: parse_len,
-            frame_len: parse_len + 1,
+#[rstest]
+#[case::unpaged(5, 4)]
+#[case::paged(10, 2)]
+fn data_block_decode_frame_rejects_bad_signature_and_version(
+    #[case] entries: u64,
+    #[case] page_bits: u8,
+) {
+    let widths = FormatWidths {
+        offsets: OffsetWidth::Eight,
+        lengths: LengthWidth::Eight,
+    };
+    let slots = IndexSlots::new(&[], &[], entries).unwrap();
+    let (header_bytes, data_block_bytes) = build_array(widths, entries, page_bits, false, &slots);
+
+    let locator =
+        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, RelativeAddress::new(HEADER_ADDR));
+    let block = FixedArrayHeader::decode_frame(&header_bytes, locator)
+        .unwrap()
+        .data_block()
+        .unwrap();
+    let parse_len = usize::try_from(block.parse_range().unwrap().length()).unwrap();
+    let frame = ChecksummedFrame::new(&data_block_bytes[..parse_len]);
+
+    frame.check_bad_signature(0, b"X", ChecksumUpdate::Restamp, |mutated| {
+        assert_eq!(
+            FixedArrayDataBlock::decode_frame(mutated, block).unwrap_err(),
+            FormatError::InvalidFixedArraySignature,
+        );
+    });
+    frame.check_bad_versions(
+        4,
+        [1, 2, 255],
+        ChecksumUpdate::Restamp,
+        |version, mutated| {
+            assert_eq!(
+                FixedArrayDataBlock::decode_frame(mutated, block).unwrap_err(),
+                FormatError::InvalidFixedArrayVersion(version),
+            );
         },
     );
 }
 
 #[rstest]
-#[case::signature(0, b'X', FormatError::InvalidFixedArraySignature)]
-#[case::version(4, 1, FormatError::InvalidFixedArrayVersion(1))]
 #[case::client(5, 1, FormatError::InvalidFixedArrayBlockClient { expected: 0, actual: 1 })]
 #[case::owner(6, 0x41, FormatError::InvalidFixedArrayBlockOwner { expected: HEADER_ADDR, actual: 0x41 })]
 fn data_block_decode_frame_rejects_malformed_prefix(
@@ -375,14 +459,16 @@ fn data_block_decode_frame_verifies_checksum_and_ref_parse_preserves_insufficien
     let parse_range = block.parse_range().unwrap();
     let parse_len = usize::try_from(parse_range.length()).unwrap();
 
-    let mut corrupted = data_block_bytes[..parse_len].to_vec();
-    corrupted[parse_len - 1] ^= 0x01;
-    let expected = u32::from_le_bytes(corrupted[parse_len - 4..].try_into().unwrap());
-    let computed = format::jenkins_lookup3(&corrupted[..parse_len - 4]);
-
-    assert_eq!(
-        FixedArrayDataBlock::decode_frame(&corrupted, block).unwrap_err(),
-        FormatError::ChecksumMismatch { expected, computed },
+    ChecksummedFrame::new(&data_block_bytes[..parse_len]).check_bad_checksum(
+        |mutated, corrupted| {
+            assert_eq!(
+                FixedArrayDataBlock::decode_frame(mutated, block).unwrap_err(),
+                FormatError::ChecksumMismatch {
+                    expected: corrupted.stored,
+                    computed: corrupted.computed,
+                },
+            );
+        },
     );
 
     let short_region = region(parse_range.start(), &data_block_bytes[..parse_len - 1]);
@@ -478,26 +564,31 @@ fn page_decode_frame_rejects_truncated_and_overlong_frames(#[case] page_index: u
     let offset = usize::try_from(range.start().get() - block.range().start().get()).unwrap();
     let len = usize::try_from(range.length()).unwrap();
     let page_bytes = &data_block_bytes[offset..offset + len];
+    let frame = ChecksummedFrame::new(page_bytes);
 
-    for available in 0..len {
-        assert_eq!(
-            FixedArrayPage::decode_frame(&page_bytes[..available], page_ref).unwrap_err(),
-            FormatError::UnexpectedEof {
-                expected: len,
-                available,
-            },
-        );
-    }
-
-    let mut overlong = page_bytes.to_vec();
-    overlong.push(0x00);
-    assert_eq!(
-        FixedArrayPage::decode_frame(&overlong, page_ref).unwrap_err(),
-        FormatError::TrailingMetadataBytes {
-            consumed: len,
-            frame_len: len + 1,
+    conformance::assert_decode_frame_truncated::<FixedArrayPage<'_>, _, _>(
+        frame.frame(),
+        page_ref,
+        |available, err| {
+            assert_eq!(
+                err,
+                FormatError::UnexpectedEof {
+                    expected: len,
+                    available,
+                },
+            );
         },
     );
+
+    frame.check_trailing_bytes(&[0x00], |overlong| {
+        assert_eq!(
+            FixedArrayPage::decode_frame(overlong, page_ref).unwrap_err(),
+            FormatError::TrailingMetadataBytes {
+                consumed: len,
+                frame_len: len + 1,
+            },
+        );
+    });
 }
 
 #[rstest]
@@ -532,15 +623,15 @@ fn page_decode_frame_verifies_checksum_and_ref_parse_preserves_insufficient_regi
     let len = usize::try_from(range.length()).unwrap();
     let page_bytes = &data_block_bytes[offset..offset + len];
 
-    let mut corrupted = page_bytes.to_vec();
-    corrupted[len - 1] ^= 0x01;
-    let expected = u32::from_le_bytes(corrupted[len - 4..].try_into().unwrap());
-    let computed = format::jenkins_lookup3(&corrupted[..len - 4]);
-
-    assert_eq!(
-        FixedArrayPage::decode_frame(&corrupted, page_ref).unwrap_err(),
-        FormatError::ChecksumMismatch { expected, computed },
-    );
+    ChecksummedFrame::new(page_bytes).check_bad_checksum(|mutated, corrupted| {
+        assert_eq!(
+            FixedArrayPage::decode_frame(mutated, page_ref).unwrap_err(),
+            FormatError::ChecksumMismatch {
+                expected: corrupted.stored,
+                computed: corrupted.computed,
+            },
+        );
+    });
 
     let short_region = region(range.start(), &page_bytes[..len - 1]);
     assert_eq!(
@@ -666,17 +757,12 @@ fn header_encoding_roundtrips_and_preserves_trailing_bytes(
         .unwrap();
     let encoding = placement.header_encoding();
     let expected = placement.serialize_header().unwrap();
-    assert_eq!(encoding.encoded_len(), expected.len());
-
-    let mut buffer = vec![0xcc; encoding.encoded_len() + 3];
-    let written = encoding.encode_into(&mut buffer).unwrap();
-    assert_eq!(written, expected.len());
-    assert_eq!(&buffer[..written], expected.as_slice());
-    assert_eq!(&buffer[written..], &[0xcc; 3]);
+    let encoded = conformance::assert_encode_contract(&encoding);
+    assert_eq!(encoded, expected);
 
     let locator =
         FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, RelativeAddress::new(HEADER_ADDR));
-    let header = FixedArrayHeader::decode_frame(&buffer[..written], locator).unwrap();
+    let header = FixedArrayHeader::decode_frame(&encoded, locator).unwrap();
     assert_eq!(header.entries(), 9);
     assert_eq!(header.page_bits(), 2);
     assert_eq!(header.is_filtered(), filtered);
@@ -684,18 +770,6 @@ fn header_encoding_roundtrips_and_preserves_trailing_bytes(
         header.data_block().unwrap().range().start(),
         PhysicalAddress::new(DATA_BLOCK_ADDR),
     );
-
-    let short_len = encoding.encoded_len() - 1;
-    let mut short = vec![0xcc; short_len];
-    let err = FormatError::from(encoding.encode_into(&mut short).unwrap_err());
-    assert_eq!(
-        err,
-        FormatError::UnexpectedEof {
-            expected: encoding.encoded_len(),
-            available: short_len,
-        },
-    );
-    assert_eq!(short, vec![0xcc; short_len]);
 }
 
 #[rstest]
@@ -729,20 +803,12 @@ fn data_block_encoding_roundtrips_unpaged_and_paged_and_preserves_trailing_bytes
     let header_encoding = placement.header_encoding();
     let block_encoding = placement.data_block_encoding(&slots).unwrap();
     let [(_, expected_header), (_, expected_block)] = placement.serialize_blocks(&slots).unwrap();
-    assert_eq!(block_encoding.encoded_len(), expected_block.len());
 
-    let mut header_buf = vec![0; header_encoding.encoded_len()];
-    assert_eq!(
-        header_encoding.encode_into(&mut header_buf).unwrap(),
-        expected_header.len()
-    );
+    let header_buf = conformance::assert_encode_contract(&header_encoding);
     assert_eq!(header_buf, expected_header);
 
-    let mut block_buf = vec![0xaa; block_encoding.encoded_len() + 4];
-    let written = block_encoding.encode_into(&mut block_buf).unwrap();
-    assert_eq!(written, expected_block.len());
-    assert_eq!(&block_buf[..written], expected_block.as_slice());
-    assert_eq!(&block_buf[written..], &[0xaa; 4]);
+    let block_buf = conformance::assert_encode_contract(&block_encoding);
+    assert_eq!(block_buf, expected_block);
 
     let locator =
         FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, RelativeAddress::new(HEADER_ADDR));
@@ -783,18 +849,6 @@ fn data_block_encoding_roundtrips_unpaged_and_paged_and_preserves_trailing_bytes
         .zip(records.iter().copied())
         .collect();
     assert_eq!(actual, expected_records);
-
-    let short_len = block_encoding.encoded_len() - 1;
-    let mut short = vec![0xaa; short_len];
-    let err = FormatError::from(block_encoding.encode_into(&mut short).unwrap_err());
-    assert_eq!(
-        err,
-        FormatError::UnexpectedEof {
-            expected: block_encoding.encoded_len(),
-            available: short_len,
-        },
-    );
-    assert_eq!(short, vec![0xaa; short_len]);
 }
 
 #[test]
@@ -888,26 +942,13 @@ fn page_empty_and_records_encodings_roundtrip_and_preserve_trailing_bytes(
     let page_len = usize::try_from(page.parse_range().length()).unwrap();
 
     let empty = page.empty_encoding().unwrap();
-    assert_eq!(empty.encoded_len(), page_len);
-    let mut empty_buf = vec![0xbb; page_len + 3];
-    let written = empty.encode_into(&mut empty_buf).unwrap();
-    assert_eq!(written, page_len);
-    assert_eq!(&empty_buf[written..], &[0xbb; 3]);
+    let empty_buf = conformance::assert_encode_contract(&empty);
+    assert_eq!(empty_buf.len(), page_len);
     let mut via_helper = vec![0; page_len];
     assert_eq!(page.encode_empty(&mut via_helper).unwrap(), page_len);
-    assert_eq!(&empty_buf[..written], via_helper.as_slice());
-    let decoded_empty = FixedArrayPage::decode_frame(&empty_buf[..written], page).unwrap();
+    assert_eq!(empty_buf, via_helper);
+    let decoded_empty = FixedArrayPage::decode_frame(&empty_buf, page).unwrap();
     assert!(decoded_empty.records(CHUNK_BYTES).next().is_none());
-
-    let mut short_empty = vec![0xbb; page_len - 1];
-    assert_eq!(
-        FormatError::from(empty.encode_into(&mut short_empty).unwrap_err()),
-        FormatError::UnexpectedEof {
-            expected: page_len,
-            available: page_len - 1,
-        },
-    );
-    assert_eq!(short_empty, vec![0xbb; page_len - 1]);
 
     let sample = sample_records(2, filtered);
     let (records, expected): (Vec<Option<ChunkRecord>>, Vec<(u64, ChunkRecord)>) = if slot == 0 {
@@ -919,16 +960,13 @@ fn page_empty_and_records_encodings_roundtrip_and_preserve_trailing_bytes(
         (vec![None, Some(sample[1])], vec![(9, sample[1])])
     };
     let populated = page.records_encoding(&records).unwrap();
-    assert_eq!(populated.encoded_len(), page_len);
-    let mut page_buf = vec![0xdd; page_len + 3];
-    let written = populated.encode_into(&mut page_buf).unwrap();
-    assert_eq!(written, page_len);
-    assert_eq!(&page_buf[written..], &[0xdd; 3]);
+    let page_buf = conformance::assert_encode_contract(&populated);
+    assert_eq!(page_buf.len(), page_len);
     assert_eq!(
-        &page_buf[written - 4..written],
-        &checksum::lookup3(&page_buf[..written - 4]).to_le_bytes(),
+        &page_buf[page_len - 4..page_len],
+        &checksum::lookup3(&page_buf[..page_len - 4]).to_le_bytes(),
     );
-    let decoded = FixedArrayPage::decode_frame(&page_buf[..written], page).unwrap();
+    let decoded = FixedArrayPage::decode_frame(&page_buf, page).unwrap();
     assert_eq!(
         decoded
             .records(CHUNK_BYTES)
@@ -936,16 +974,6 @@ fn page_empty_and_records_encodings_roundtrip_and_preserve_trailing_bytes(
             .unwrap(),
         expected,
     );
-
-    let mut short_page = vec![0xdd; page_len - 1];
-    assert_eq!(
-        FormatError::from(populated.encode_into(&mut short_page).unwrap_err()),
-        FormatError::UnexpectedEof {
-            expected: page_len,
-            available: page_len - 1,
-        },
-    );
-    assert_eq!(short_page, vec![0xdd; page_len - 1]);
 }
 
 #[test]
@@ -1070,22 +1098,18 @@ fn entry_window_encoding_roundtrips_without_checksum_and_preserves_trailing_byte
     let records = [Some(sample[0]), None];
     let encoding = window.records_encoding(&records).unwrap();
     let window_len = usize::try_from(window.parse_range().length()).unwrap();
-    assert_eq!(encoding.encoded_len(), window_len);
-
-    let mut buffer = vec![0xee; window_len + 2];
-    let written = encoding.encode_into(&mut buffer).unwrap();
-    assert_eq!(written, window_len);
-    assert_eq!(&buffer[written..], &[0xee; 2]);
+    let buffer = conformance::assert_encode_contract(&encoding);
+    assert_eq!(buffer.len(), window_len);
 
     let mut via_helper = vec![0; window_len];
     assert_eq!(
         window.encode_records(&mut via_helper, &records).unwrap(),
         window_len,
     );
-    assert_eq!(&buffer[..written], via_helper.as_slice());
+    assert_eq!(buffer, via_helper);
 
     let parsed = window
-        .parse(region(window.parse_range().start(), &buffer[..written]))
+        .parse(region(window.parse_range().start(), &buffer))
         .unwrap();
     assert_eq!(
         parsed
@@ -1094,16 +1118,6 @@ fn entry_window_encoding_roundtrips_without_checksum_and_preserves_trailing_byte
             .unwrap(),
         vec![(first_slot, sample[0])],
     );
-
-    let mut short = vec![0xee; window_len - 1];
-    assert_eq!(
-        FormatError::from(encoding.encode_into(&mut short).unwrap_err()),
-        FormatError::UnexpectedEof {
-            expected: window_len,
-            available: window_len - 1,
-        },
-    );
-    assert_eq!(short, vec![0xee; window_len - 1]);
 }
 
 #[test]

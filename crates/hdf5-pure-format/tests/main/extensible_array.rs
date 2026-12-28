@@ -11,6 +11,9 @@ use hdf5_pure_format::__private::{
 };
 use rstest::rstest;
 use test_util::checksum;
+use test_util::conformance::{ChecksumUpdate, ChecksummedFrame};
+
+use crate::conformance;
 
 const ARRAY_ADDR: u64 = 0x100;
 const CHUNK_BYTE_SIZE: u64 = 16;
@@ -33,22 +36,25 @@ fn header_decode_prefix_and_frame_across_widths_and_clients(
     assert_eq!(locator.parse_range().unwrap().length(), expected_len as u64);
 
     let header_bytes = &image[..expected_len];
-    let mut with_trailing = header_bytes.to_vec();
-    with_trailing.extend_from_slice(&[0xde, 0xad, 0xbe, 0xef]);
-
-    let parsed = ExtensibleArrayHeader::decode_prefix(&with_trailing, widths).unwrap();
-    assert_eq!(parsed.consumed(), expected_len);
-    let header = parsed.into_value();
+    let header = ExtensibleArrayHeader::decode_frame(header_bytes, widths).unwrap();
     assert_eq!(header.client_id(), u8::from(filtered));
     assert_eq!(header.stored_statistics().max_idx_set, 5);
     assert_eq!(header.stored_statistics().nelmts, 20);
 
-    assert_eq!(
-        ExtensibleArrayHeader::decode_frame(header_bytes, widths).unwrap(),
-        header,
+    conformance::assert_decode_prefix_roundtrip(
+        header_bytes,
+        widths,
+        &[0xde, 0xad, 0xbe, 0xef],
+        &header,
+    );
+    conformance::assert_decode_frame_roundtrip(
+        header_bytes,
+        widths,
+        &[0xde, 0xad, 0xbe, 0xef],
+        &header,
     );
     assert_eq!(
-        ExtensibleArrayHeader::parse_at(&with_trailing, 0, widths).unwrap(),
+        ExtensibleArrayHeader::parse_at(header_bytes, 0, widths).unwrap(),
         header,
     );
 
@@ -62,14 +68,6 @@ fn header_decode_prefix_and_frame_across_widths_and_clients(
         located.index_block().unwrap().parse_range().start(),
         base.resolve(header.index_block_address()).unwrap(),
     );
-
-    assert_eq!(
-        ExtensibleArrayHeader::decode_frame(&with_trailing, widths).unwrap_err(),
-        FormatError::TrailingMetadataBytes {
-            consumed: expected_len,
-            frame_len: expected_len + 4,
-        },
-    );
 }
 
 #[rstest]
@@ -82,21 +80,34 @@ fn header_decode_prefix_and_frame_reject_truncated_input(
     let image = build_array(widths, &slots, false);
     let expected_len = ExtensibleArrayHeader::serialized_size(widths);
     let header_bytes = &image[..expected_len];
+    let frame = ChecksummedFrame::new(header_bytes);
 
-    for available in 0..expected_len {
-        let expected = FormatError::UnexpectedEof {
-            expected: expected_len,
-            available,
-        };
-        assert_eq!(
-            ExtensibleArrayHeader::decode_prefix(&header_bytes[..available], widths).unwrap_err(),
-            expected,
-        );
-        assert_eq!(
-            ExtensibleArrayHeader::decode_frame(&header_bytes[..available], widths).unwrap_err(),
-            expected,
-        );
-    }
+    conformance::assert_decode_prefix_truncated::<ExtensibleArrayHeader, _, _>(
+        frame.frame(),
+        widths,
+        |available, err| {
+            assert_eq!(
+                err,
+                FormatError::UnexpectedEof {
+                    expected: expected_len,
+                    available,
+                },
+            );
+        },
+    );
+    conformance::assert_decode_frame_truncated::<ExtensibleArrayHeader, _, _>(
+        frame.frame(),
+        widths,
+        |available, err| {
+            assert_eq!(
+                err,
+                FormatError::UnexpectedEof {
+                    expected: expected_len,
+                    available,
+                },
+            );
+        },
+    );
 
     let padded = [vec![0u8; 4], header_bytes[..expected_len - 1].to_vec()].concat();
     assert_eq!(
@@ -108,9 +119,37 @@ fn header_decode_prefix_and_frame_reject_truncated_input(
     );
 }
 
+#[test]
+fn header_decode_frame_rejects_bad_signature_and_version() {
+    let widths = FormatWidths {
+        offsets: OffsetWidth::Eight,
+        lengths: LengthWidth::Eight,
+    };
+    let slots = IndexSlots::new(&[], &[], 3).unwrap();
+    let image = build_array(widths, &slots, true);
+    let expected_len = ExtensibleArrayHeader::serialized_size(widths);
+    let frame = ChecksummedFrame::new(&image[..expected_len]);
+
+    frame.check_bad_signature(0, b"X", ChecksumUpdate::Restamp, |mutated| {
+        assert_eq!(
+            ExtensibleArrayHeader::decode_frame(mutated, widths).unwrap_err(),
+            FormatError::InvalidExtensibleArraySignature,
+        );
+    });
+    frame.check_bad_versions(
+        4,
+        [1, 2, 255],
+        ChecksumUpdate::Restamp,
+        |version, mutated| {
+            assert_eq!(
+                ExtensibleArrayHeader::decode_frame(mutated, widths).unwrap_err(),
+                FormatError::InvalidExtensibleArrayVersion(version),
+            );
+        },
+    );
+}
+
 #[rstest]
-#[case::signature(0, b'X', FormatError::InvalidExtensibleArraySignature)]
-#[case::version(4, 1, FormatError::InvalidExtensibleArrayVersion(1))]
 #[case::client(5, 2, FormatError::InvalidExtensibleArrayClient(2))]
 #[case::filtered_element_size(6, 11, FormatError::InvalidExtensibleArrayGeometry)]
 #[case::max_index_bits(7, 0, FormatError::InvalidExtensibleArrayGeometry)]
@@ -146,24 +185,21 @@ fn header_decode_prefix_and_frame_reject_checksum_mismatch() {
     let slots = IndexSlots::new(&[], &[], 3).unwrap();
     let image = build_array(widths, &slots, false);
     let expected_len = ExtensibleArrayHeader::serialized_size(widths);
-    let mut header_bytes = image[..expected_len].to_vec();
-    header_bytes[expected_len - 1] ^= 0x01;
 
-    let prefix_result = ExtensibleArrayHeader::decode_prefix(&header_bytes, widths);
-    let frame_result = ExtensibleArrayHeader::decode_frame(&header_bytes, widths);
-
-    let stored = u32::from_le_bytes(
-        header_bytes[expected_len - 4..expected_len]
-            .try_into()
-            .unwrap(),
-    );
-    let computed = format::jenkins_lookup3(&header_bytes[..expected_len - 4]);
-    let expected = FormatError::ChecksumMismatch {
-        expected: stored,
-        computed,
-    };
-    assert_eq!(prefix_result.unwrap_err(), expected);
-    assert_eq!(frame_result.unwrap_err(), expected);
+    ChecksummedFrame::new(&image[..expected_len]).check_bad_checksum(|mutated, corrupted| {
+        let expected = FormatError::ChecksumMismatch {
+            expected: corrupted.stored,
+            computed: corrupted.computed,
+        };
+        assert_eq!(
+            ExtensibleArrayHeader::decode_prefix(mutated, widths).unwrap_err(),
+            expected,
+        );
+        assert_eq!(
+            ExtensibleArrayHeader::decode_frame(mutated, widths).unwrap_err(),
+            expected,
+        );
+    });
 }
 
 #[test]
@@ -278,24 +314,30 @@ fn index_block_decode_frame_reads_elements_and_children_and_checks_framing(
     assert_eq!(decoded.data_blocks().count(), 2);
     assert_eq!(decoded.super_blocks().count(), 2);
 
-    assert_eq!(
-        ExtensibleArrayIndexBlock::decode_frame(&index_bytes[..index_bytes.len() - 1], index_ref)
-            .unwrap_err(),
-        FormatError::UnexpectedEof {
-            expected: index_bytes.len(),
-            available: index_bytes.len() - 1,
+    let frame = ChecksummedFrame::new(index_bytes);
+    conformance::assert_decode_frame_truncated::<ExtensibleArrayIndexBlock<'_>, _, _>(
+        frame.frame(),
+        index_ref,
+        |available, err| {
+            assert_eq!(
+                err,
+                FormatError::UnexpectedEof {
+                    expected: index_bytes.len(),
+                    available,
+                },
+            );
         },
     );
 
-    let mut with_trailing = index_bytes.to_vec();
-    with_trailing.push(0xaa);
-    assert_eq!(
-        ExtensibleArrayIndexBlock::decode_frame(&with_trailing, index_ref).unwrap_err(),
-        FormatError::TrailingMetadataBytes {
-            consumed: index_bytes.len(),
-            frame_len: index_bytes.len() + 1,
-        },
-    );
+    frame.check_trailing_bytes(&[0xaa], |with_trailing| {
+        assert_eq!(
+            ExtensibleArrayIndexBlock::decode_frame(with_trailing, index_ref).unwrap_err(),
+            FormatError::TrailingMetadataBytes {
+                consumed: index_bytes.len(),
+                frame_len: index_bytes.len() + 1,
+            },
+        );
+    });
 
     assert_eq!(
         index_ref
@@ -313,9 +355,51 @@ fn index_block_decode_frame_reads_elements_and_children_and_checks_framing(
     );
 }
 
+#[test]
+fn index_block_decode_frame_rejects_bad_signature_and_version() {
+    let widths = FormatWidths {
+        offsets: OffsetWidth::Eight,
+        lengths: LengthWidth::Eight,
+    };
+    let records = sample_records(1, false);
+    let slots = IndexSlots::new(&records, &[0], 4).unwrap();
+    let image = build_compact_array(widths, &slots, 4, false);
+
+    let locator = ExtensibleArrayHeaderLocator::new(
+        widths,
+        BaseAddress::ZERO,
+        RelativeAddress::new(ARRAY_ADDR),
+    );
+    let array = locator
+        .parse(region(
+            locator.parse_range().unwrap().start(),
+            slice_at(&image, BaseAddress::ZERO, locator.parse_range().unwrap()),
+        ))
+        .unwrap();
+    let index_ref = array.index_block().unwrap();
+    let index_bytes = slice_at(&image, BaseAddress::ZERO, index_ref.parse_range());
+    let frame = ChecksummedFrame::new(index_bytes);
+
+    frame.check_bad_signature(0, b"X", ChecksumUpdate::Restamp, |mutated| {
+        assert_eq!(
+            ExtensibleArrayIndexBlock::decode_frame(mutated, index_ref).unwrap_err(),
+            FormatError::InvalidExtensibleArraySignature,
+        );
+    });
+    frame.check_bad_versions(
+        4,
+        [1, 2, 255],
+        ChecksumUpdate::Restamp,
+        |version, mutated| {
+            assert_eq!(
+                ExtensibleArrayIndexBlock::decode_frame(mutated, index_ref).unwrap_err(),
+                FormatError::InvalidExtensibleArrayVersion(version),
+            );
+        },
+    );
+}
+
 #[rstest]
-#[case::signature(0, b"X", FormatError::InvalidExtensibleArraySignature)]
-#[case::version(4, &[1], FormatError::InvalidExtensibleArrayVersion(1))]
 #[case::client(5, &[1], FormatError::InvalidExtensibleArrayBlockClient { expected: 0, actual: 1 })]
 #[case::owner(6, &[0x01], FormatError::InvalidExtensibleArrayBlockOwner { expected: ARRAY_ADDR, actual: ARRAY_ADDR + 1 })]
 fn index_block_decode_frame_rejects_malformed_prefix(
@@ -376,20 +460,17 @@ fn index_block_decode_frame_rejects_checksum_mismatch() {
         ))
         .unwrap();
     let index_ref = array.index_block().unwrap();
-    let mut index_bytes = slice_at(&image, BaseAddress::ZERO, index_ref.parse_range()).to_vec();
-    let len = index_bytes.len();
-    index_bytes[len - 1] ^= 0x01;
+    let index_bytes = slice_at(&image, BaseAddress::ZERO, index_ref.parse_range());
 
-    let result = ExtensibleArrayIndexBlock::decode_frame(&index_bytes, index_ref);
-    let stored = u32::from_le_bytes(index_bytes[len - 4..len].try_into().unwrap());
-    let computed = format::jenkins_lookup3(&index_bytes[..len - 4]);
-    assert_eq!(
-        result.unwrap_err(),
-        FormatError::ChecksumMismatch {
-            expected: stored,
-            computed,
-        },
-    );
+    ChecksummedFrame::new(index_bytes).check_bad_checksum(|mutated, corrupted| {
+        assert_eq!(
+            ExtensibleArrayIndexBlock::decode_frame(mutated, index_ref).unwrap_err(),
+            FormatError::ChecksumMismatch {
+                expected: corrupted.stored,
+                computed: corrupted.computed,
+            },
+        );
+    });
 }
 
 #[rstest]
@@ -438,24 +519,30 @@ fn super_block_decode_frame_reads_data_blocks_and_checks_framing(
     assert_eq!(decoded, via_ref);
     assert_eq!(decoded.data_blocks().count(), 1);
 
-    assert_eq!(
-        ExtensibleArraySuperBlock::decode_frame(&super_bytes[..super_bytes.len() - 1], super_ref)
-            .unwrap_err(),
-        FormatError::UnexpectedEof {
-            expected: super_bytes.len(),
-            available: super_bytes.len() - 1,
+    let frame = ChecksummedFrame::new(super_bytes);
+    conformance::assert_decode_frame_truncated::<ExtensibleArraySuperBlock<'_>, _, _>(
+        frame.frame(),
+        super_ref,
+        |available, err| {
+            assert_eq!(
+                err,
+                FormatError::UnexpectedEof {
+                    expected: super_bytes.len(),
+                    available,
+                },
+            );
         },
     );
 
-    let mut with_trailing = super_bytes.to_vec();
-    with_trailing.push(0x55);
-    assert_eq!(
-        ExtensibleArraySuperBlock::decode_frame(&with_trailing, super_ref).unwrap_err(),
-        FormatError::TrailingMetadataBytes {
-            consumed: super_bytes.len(),
-            frame_len: super_bytes.len() + 1,
-        },
-    );
+    frame.check_trailing_bytes(&[0x55], |with_trailing| {
+        assert_eq!(
+            ExtensibleArraySuperBlock::decode_frame(with_trailing, super_ref).unwrap_err(),
+            FormatError::TrailingMetadataBytes {
+                consumed: super_bytes.len(),
+                frame_len: super_bytes.len() + 1,
+            },
+        );
+    });
 
     assert_eq!(
         super_ref
@@ -487,24 +574,20 @@ fn super_block_decode_frame_reads_data_blocks_and_checks_framing(
         },
     );
 
-    let mut bad_checksum = super_bytes.to_vec();
-    bad_checksum[len - 1] ^= 0x01;
-    let checksum_result = ExtensibleArraySuperBlock::decode_frame(&bad_checksum, super_ref);
-    let stored = u32::from_le_bytes(bad_checksum[len - 4..len].try_into().unwrap());
-    let computed = format::jenkins_lookup3(&bad_checksum[..len - 4]);
-    assert_eq!(
-        checksum_result.unwrap_err(),
-        FormatError::ChecksumMismatch {
-            expected: stored,
-            computed,
-        },
-    );
-
     let framing = super_ref.framing();
     let prefix_len = usize::try_from(framing.prefix_range().unwrap().length()).unwrap();
-    framing
-        .parse_prefix(region(super_range.start(), &bad_checksum[..prefix_len]))
-        .unwrap();
+    frame.check_bad_checksum(|mutated, corrupted| {
+        assert_eq!(
+            ExtensibleArraySuperBlock::decode_frame(mutated, super_ref).unwrap_err(),
+            FormatError::ChecksumMismatch {
+                expected: corrupted.stored,
+                computed: corrupted.computed,
+            },
+        );
+        framing
+            .parse_prefix(region(super_range.start(), &mutated[..prefix_len]))
+            .unwrap();
+    });
 }
 
 #[rstest]
@@ -588,22 +671,29 @@ fn direct_data_block_decode_frame_accepts_alternate_offset_and_checks_framing(
         },
     );
 
-    assert_eq!(
-        ExtensibleArrayDataBlock::decode_frame(&block_bytes[..len - 1], block_ref).unwrap_err(),
-        FormatError::UnexpectedEof {
-            expected: len,
-            available: len - 1,
+    let frame = ChecksummedFrame::new(block_bytes);
+    conformance::assert_decode_frame_truncated::<ExtensibleArrayDataBlock<'_>, _, _>(
+        frame.frame(),
+        block_ref,
+        |available, err| {
+            assert_eq!(
+                err,
+                FormatError::UnexpectedEof {
+                    expected: len,
+                    available,
+                },
+            );
         },
     );
-    let mut with_trailing = block_bytes.to_vec();
-    with_trailing.push(0x77);
-    assert_eq!(
-        ExtensibleArrayDataBlock::decode_frame(&with_trailing, block_ref).unwrap_err(),
-        FormatError::TrailingMetadataBytes {
-            consumed: len,
-            frame_len: len + 1,
-        },
-    );
+    frame.check_trailing_bytes(&[0x77], |with_trailing| {
+        assert_eq!(
+            ExtensibleArrayDataBlock::decode_frame(with_trailing, block_ref).unwrap_err(),
+            FormatError::TrailingMetadataBytes {
+                consumed: len,
+                frame_len: len + 1,
+            },
+        );
+    });
     assert_eq!(
         block_ref
             .parse(region(block_range.start(), &block_bytes[..len - 1]))
@@ -684,31 +774,30 @@ fn paged_data_block_decode_frame_reborrows_parent_bitmap_and_frames_prefix_only(
     );
 
     let prefix_bytes = slice_at(&image, BaseAddress::ZERO, prefix_range);
-    assert_eq!(
-        ExtensibleArrayDataBlock::decode_frame(
-            &prefix_bytes[..prefix_bytes.len() - 1],
-            paged_block_ref,
-        )
-        .unwrap_err(),
-        FormatError::UnexpectedEof {
-            expected: prefix_bytes.len(),
-            available: prefix_bytes.len() - 1,
+    let frame = ChecksummedFrame::new(prefix_bytes);
+    conformance::assert_decode_frame_truncated::<ExtensibleArrayDataBlock<'_>, _, _>(
+        frame.frame(),
+        paged_block_ref,
+        |available, err| {
+            assert_eq!(
+                err,
+                FormatError::UnexpectedEof {
+                    expected: prefix_bytes.len(),
+                    available,
+                },
+            );
         },
     );
 
-    let mut bad_checksum = prefix_bytes.to_vec();
-    let len = bad_checksum.len();
-    bad_checksum[len - 1] ^= 0x01;
-    let checksum_result = ExtensibleArrayDataBlock::decode_frame(&bad_checksum, paged_block_ref);
-    let stored = u32::from_le_bytes(bad_checksum[len - 4..len].try_into().unwrap());
-    let computed = format::jenkins_lookup3(&bad_checksum[..len - 4]);
-    assert_eq!(
-        checksum_result.unwrap_err(),
-        FormatError::ChecksumMismatch {
-            expected: stored,
-            computed,
-        },
-    );
+    frame.check_bad_checksum(|mutated, corrupted| {
+        assert_eq!(
+            ExtensibleArrayDataBlock::decode_frame(mutated, paged_block_ref).unwrap_err(),
+            FormatError::ChecksumMismatch {
+                expected: corrupted.stored,
+                computed: corrupted.computed,
+            },
+        );
+    });
 }
 
 #[rstest]
@@ -788,24 +877,30 @@ fn page_decode_frame_frames_all_physical_slots_and_trims_beyond_max_index_set(
     let stride = usize::from(array.header().element_size());
     let active_plus_checksum = 2 * stride + 4;
     assert!(active_plus_checksum < page_bytes.len());
-    assert_eq!(
-        ExtensibleArrayPage::decode_frame(&page_bytes[..active_plus_checksum], page_ref)
-            .unwrap_err(),
-        FormatError::UnexpectedEof {
-            expected: page_bytes.len(),
-            available: active_plus_checksum,
+    let frame = ChecksummedFrame::new(page_bytes);
+    conformance::assert_decode_frame_truncated::<ExtensibleArrayPage<'_>, _, _>(
+        frame.frame(),
+        page_ref,
+        |available, err| {
+            assert_eq!(
+                err,
+                FormatError::UnexpectedEof {
+                    expected: page_bytes.len(),
+                    available,
+                },
+            );
         },
     );
 
-    let mut with_trailing = page_bytes.to_vec();
-    with_trailing.push(0x99);
-    assert_eq!(
-        ExtensibleArrayPage::decode_frame(&with_trailing, page_ref).unwrap_err(),
-        FormatError::TrailingMetadataBytes {
-            consumed: page_bytes.len(),
-            frame_len: page_bytes.len() + 1,
-        },
-    );
+    frame.check_trailing_bytes(&[0x99], |with_trailing| {
+        assert_eq!(
+            ExtensibleArrayPage::decode_frame(with_trailing, page_ref).unwrap_err(),
+            FormatError::TrailingMetadataBytes {
+                consumed: page_bytes.len(),
+                frame_len: page_bytes.len() + 1,
+            },
+        );
+    });
 
     assert_eq!(
         page_ref
