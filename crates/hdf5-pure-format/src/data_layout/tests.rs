@@ -139,20 +139,29 @@ fn v4_contiguous() {
 }
 
 #[rstest]
-#[case::two_two(OffsetWidth::Two, LengthWidth::Two)]
-#[case::two_four(OffsetWidth::Two, LengthWidth::Four)]
-#[case::two_eight(OffsetWidth::Two, LengthWidth::Eight)]
-#[case::four_two(OffsetWidth::Four, LengthWidth::Two)]
-#[case::four_four(OffsetWidth::Four, LengthWidth::Four)]
-#[case::four_eight(OffsetWidth::Four, LengthWidth::Eight)]
-#[case::eight_two(OffsetWidth::Eight, LengthWidth::Two)]
-#[case::eight_four(OffsetWidth::Eight, LengthWidth::Four)]
-#[case::eight_eight(OffsetWidth::Eight, LengthWidth::Eight)]
+#[case::filtered_allocated_two_two(OffsetWidth::Two, LengthWidth::Two, true, true)]
+#[case::filtered_allocated_two_four(OffsetWidth::Two, LengthWidth::Four, true, true)]
+#[case::filtered_allocated_two_eight(OffsetWidth::Two, LengthWidth::Eight, true, true)]
+#[case::filtered_allocated_four_two(OffsetWidth::Four, LengthWidth::Two, true, true)]
+#[case::filtered_allocated_four_four(OffsetWidth::Four, LengthWidth::Four, true, true)]
+#[case::filtered_allocated_four_eight(OffsetWidth::Four, LengthWidth::Eight, true, true)]
+#[case::filtered_allocated_eight_two(OffsetWidth::Eight, LengthWidth::Two, true, true)]
+#[case::filtered_allocated_eight_four(OffsetWidth::Eight, LengthWidth::Four, true, true)]
+#[case::filtered_allocated_eight_eight(OffsetWidth::Eight, LengthWidth::Eight, true, true)]
+#[case::filtered_unallocated_two_eight(OffsetWidth::Two, LengthWidth::Eight, true, false)]
+#[case::filtered_unallocated_four_two(OffsetWidth::Four, LengthWidth::Two, true, false)]
+#[case::filtered_unallocated_eight_four(OffsetWidth::Eight, LengthWidth::Four, true, false)]
+#[case::unfiltered_allocated_two_eight(OffsetWidth::Two, LengthWidth::Eight, false, true)]
+#[case::unfiltered_allocated_four_two(OffsetWidth::Four, LengthWidth::Two, false, true)]
+#[case::unfiltered_allocated_eight_four(OffsetWidth::Eight, LengthWidth::Four, false, true)]
+#[case::unfiltered_unallocated_two_two(OffsetWidth::Two, LengthWidth::Two, false, false)]
+#[case::unfiltered_unallocated_four_four(OffsetWidth::Four, LengthWidth::Four, false, false)]
+#[case::unfiltered_unallocated_eight_eight(OffsetWidth::Eight, LengthWidth::Eight, false, false)]
 fn single_chunk_fields_preserve_independent_widths(
     #[case] offsets: OffsetWidth,
     #[case] lengths: LengthWidth,
-    #[values(false, true)] filtered: bool,
-    #[values(false, true)] allocated: bool,
+    #[case] filtered: bool,
+    #[case] allocated: bool,
 ) {
     let widths = FormatWidths { offsets, lengths };
     let fixture_widths =
@@ -494,9 +503,19 @@ fn v4_chunked_extensible_array_retains_creation_parameters() {
 }
 
 #[rstest]
+#[case::dimension_one_address_two(1, 2)]
+#[case::dimension_one_address_eight(1, 8)]
+#[case::dimension_two_address_four(2, 4)]
+#[case::dimension_three_address_eight(3, 8)]
+#[case::dimension_four_address_two(4, 2)]
+#[case::dimension_five_address_four(5, 4)]
+#[case::dimension_six_address_eight(6, 8)]
+#[case::dimension_seven_address_two(7, 2)]
+#[case::dimension_eight_address_four(8, 4)]
+#[case::dimension_eight_address_eight(8, 8)]
 fn extensible_array_address_framing_tracks_dimension_width(
-    #[values(1_u8, 2, 3, 4, 5, 6, 7, 8)] dimension_width: u8,
-    #[values(2_u8, 4, 8)] address_width: u8,
+    #[case] dimension_width: u8,
+    #[case] address_width: u8,
 ) {
     let mut bytes = vec![4, 2, 0, 2, dimension_width];
     bytes.extend_from_slice(&4_u64.to_le_bytes()[..usize::from(dimension_width)]);
@@ -1046,10 +1065,20 @@ fn compact_decode_prefix_and_frame_track_exact_consumed_bytes(#[case] version: L
 }
 
 #[rstest]
+#[case::v3_two_two(LayoutVersion::Three, OffsetWidth::Two, LengthWidth::Two)]
+#[case::v4_two_four(LayoutVersion::Four, OffsetWidth::Two, LengthWidth::Four)]
+#[case::v3_two_eight(LayoutVersion::Three, OffsetWidth::Two, LengthWidth::Eight)]
+#[case::v4_four_two(LayoutVersion::Four, OffsetWidth::Four, LengthWidth::Two)]
+#[case::v3_four_four(LayoutVersion::Three, OffsetWidth::Four, LengthWidth::Four)]
+#[case::v4_four_eight(LayoutVersion::Four, OffsetWidth::Four, LengthWidth::Eight)]
+#[case::v3_eight_two(LayoutVersion::Three, OffsetWidth::Eight, LengthWidth::Two)]
+#[case::v4_eight_four(LayoutVersion::Four, OffsetWidth::Eight, LengthWidth::Four)]
+#[case::v3_eight_eight(LayoutVersion::Three, OffsetWidth::Eight, LengthWidth::Eight)]
+#[case::v4_eight_eight(LayoutVersion::Four, OffsetWidth::Eight, LengthWidth::Eight)]
 fn contiguous_decode_prefix_and_frame_track_exact_consumed_bytes(
-    #[values(LayoutVersion::Three, LayoutVersion::Four)] version: LayoutVersion,
-    #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] offsets: OffsetWidth,
-    #[values(LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight)] lengths: LengthWidth,
+    #[case] version: LayoutVersion,
+    #[case] offsets: OffsetWidth,
+    #[case] lengths: LengthWidth,
 ) {
     let widths = FormatWidths { offsets, lengths };
     let exact =
@@ -1084,9 +1113,12 @@ fn contiguous_decode_prefix_and_frame_track_exact_consumed_bytes(
 }
 
 #[rstest]
+#[case::two_eight(OffsetWidth::Two, LengthWidth::Eight)]
+#[case::four_two(OffsetWidth::Four, LengthWidth::Two)]
+#[case::eight_four(OffsetWidth::Eight, LengthWidth::Four)]
 fn v3_chunked_decode_prefix_and_frame_retain_wire_facts(
-    #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] offsets: OffsetWidth,
-    #[values(LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight)] lengths: LengthWidth,
+    #[case] offsets: OffsetWidth,
+    #[case] lengths: LengthWidth,
 ) {
     let widths = FormatWidths { offsets, lengths };
     let mut exact = vec![LAYOUT_VERSION_3, LAYOUT_CLASS_CHUNKED, 3];
@@ -1131,21 +1163,45 @@ fn v3_chunked_decode_prefix_and_frame_retain_wire_facts(
 }
 
 #[rstest]
-#[case::single_unfiltered(0, CHUNK_INDEX_SINGLE_CHUNK, false)]
-#[case::single_filtered(SINGLE_INDEX_WITH_FILTER, CHUNK_INDEX_SINGLE_CHUNK, true)]
-#[case::implicit(0, CHUNK_INDEX_IMPLICIT, false)]
-#[case::fixed_array(0, CHUNK_INDEX_FIXED_ARRAY, false)]
-#[case::extensible_array(0, CHUNK_INDEX_EXTENSIBLE_ARRAY, false)]
-#[case::btree_v2(0, CHUNK_INDEX_BTREE_V2, false)]
+#[case::single_filtered_two_two(CHUNK_INDEX_SINGLE_CHUNK, true, 2, 2, 1)]
+#[case::single_filtered_two_four(CHUNK_INDEX_SINGLE_CHUNK, true, 2, 4, 2)]
+#[case::single_filtered_two_eight(CHUNK_INDEX_SINGLE_CHUNK, true, 2, 8, 3)]
+#[case::single_filtered_four_two(CHUNK_INDEX_SINGLE_CHUNK, true, 4, 2, 4)]
+#[case::single_filtered_four_four(CHUNK_INDEX_SINGLE_CHUNK, true, 4, 4, 5)]
+#[case::single_filtered_four_eight(CHUNK_INDEX_SINGLE_CHUNK, true, 4, 8, 6)]
+#[case::single_filtered_eight_two(CHUNK_INDEX_SINGLE_CHUNK, true, 8, 2, 7)]
+#[case::single_filtered_eight_four(CHUNK_INDEX_SINGLE_CHUNK, true, 8, 4, 8)]
+#[case::single_filtered_eight_eight(CHUNK_INDEX_SINGLE_CHUNK, true, 8, 8, 1)]
+#[case::single_unfiltered_two(CHUNK_INDEX_SINGLE_CHUNK, false, 2, 8, 1)]
+#[case::single_unfiltered_four(CHUNK_INDEX_SINGLE_CHUNK, false, 4, 2, 4)]
+#[case::single_unfiltered_eight(CHUNK_INDEX_SINGLE_CHUNK, false, 8, 4, 8)]
+#[case::implicit_two(CHUNK_INDEX_IMPLICIT, false, 2, 4, 2)]
+#[case::implicit_four(CHUNK_INDEX_IMPLICIT, false, 4, 8, 5)]
+#[case::implicit_eight(CHUNK_INDEX_IMPLICIT, false, 8, 2, 7)]
+#[case::fixed_array_two(CHUNK_INDEX_FIXED_ARRAY, false, 2, 2, 3)]
+#[case::fixed_array_four(CHUNK_INDEX_FIXED_ARRAY, false, 4, 4, 6)]
+#[case::fixed_array_eight(CHUNK_INDEX_FIXED_ARRAY, false, 8, 8, 8)]
+#[case::extensible_array_two(CHUNK_INDEX_EXTENSIBLE_ARRAY, false, 2, 8, 1)]
+#[case::extensible_array_four(CHUNK_INDEX_EXTENSIBLE_ARRAY, false, 4, 2, 4)]
+#[case::extensible_array_eight(CHUNK_INDEX_EXTENSIBLE_ARRAY, false, 8, 4, 7)]
+#[case::btree_v2_two(CHUNK_INDEX_BTREE_V2, false, 2, 4, 2)]
+#[case::btree_v2_four(CHUNK_INDEX_BTREE_V2, false, 4, 8, 5)]
+#[case::btree_v2_eight(CHUNK_INDEX_BTREE_V2, false, 8, 2, 8)]
 fn v4_chunked_decode_prefix_and_frame_cover_all_index_types_and_widths(
-    #[case] flags: u8,
     #[case] index_type: u8,
     #[case] filtered: bool,
-    #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] offsets: OffsetWidth,
-    #[values(LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight)] lengths: LengthWidth,
-    #[values(1_u8, 2, 3, 4, 5, 6, 7, 8)] dimension_width: u8,
+    #[case] offset_width: u8,
+    #[case] length_width: u8,
+    #[case] dimension_width: u8,
 ) {
-    let widths = FormatWidths { offsets, lengths };
+    let flags = if filtered {
+        SINGLE_INDEX_WITH_FILTER
+    } else {
+        0
+    };
+    let widths = FormatWidths::from_sizes(offset_width, length_width).unwrap();
+    let offsets = widths.offsets;
+    let lengths = widths.lengths;
     let dim_w = usize::from(dimension_width);
     let mut exact = vec![
         LAYOUT_VERSION_4,
@@ -1431,13 +1487,27 @@ fn compact_layout_rejects_payloads_past_message_limit(
 }
 
 #[rstest]
+#[case::v3_defined_two_two(LayoutVersion::Three, 2, 2, Some(CONTIGUOUS_ADDRESS))]
+#[case::v4_defined_two_four(LayoutVersion::Four, 2, 4, Some(CONTIGUOUS_ADDRESS))]
+#[case::v3_defined_two_eight(LayoutVersion::Three, 2, 8, Some(CONTIGUOUS_ADDRESS))]
+#[case::v4_defined_four_two(LayoutVersion::Four, 4, 2, Some(CONTIGUOUS_ADDRESS))]
+#[case::v3_defined_four_four(LayoutVersion::Three, 4, 4, Some(CONTIGUOUS_ADDRESS))]
+#[case::v4_defined_four_eight(LayoutVersion::Four, 4, 8, Some(CONTIGUOUS_ADDRESS))]
+#[case::v3_defined_eight_two(LayoutVersion::Three, 8, 2, Some(CONTIGUOUS_ADDRESS))]
+#[case::v4_defined_eight_four(LayoutVersion::Four, 8, 4, Some(CONTIGUOUS_ADDRESS))]
+#[case::v3_defined_eight_eight(LayoutVersion::Three, 8, 8, Some(CONTIGUOUS_ADDRESS))]
+#[case::v4_undefined_two_eight(LayoutVersion::Four, 2, 8, None)]
+#[case::v3_undefined_four_two(LayoutVersion::Three, 4, 2, None)]
+#[case::v4_undefined_eight_four(LayoutVersion::Four, 8, 4, None)]
 fn contiguous_layout_encodes_into_bounded_slice_and_round_trips(
-    #[values(LayoutVersion::Three, LayoutVersion::Four)] version: LayoutVersion,
-    #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] offsets: OffsetWidth,
-    #[values(LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight)] lengths: LengthWidth,
-    #[values(None, Some(RelativeAddress::new(0x1234)))] address: Option<RelativeAddress>,
+    #[case] version: LayoutVersion,
+    #[case] offset_width: u8,
+    #[case] length_width: u8,
+    #[case] address: Option<RelativeAddress>,
 ) {
-    let widths = FormatWidths { offsets, lengths };
+    let widths = FormatWidths::from_sizes(offset_width, length_width).unwrap();
+    let offsets = widths.offsets;
+    let lengths = widths.lengths;
     let size = if address.is_some() { 0x0456 } else { 0 };
     let layout = write::DataLayout::contiguous(version, address, size, widths).unwrap();
     let len = layout.encoded_len();
@@ -1534,50 +1604,64 @@ fn contiguous_layout_rejects_unrepresentable_addresses_and_lengths(
 }
 
 #[rstest]
-#[case::single_unfiltered(ChunkIndexV4::SingleChunk {
-    filtered: None,
-    address: Some(RelativeAddress::new(0x2400)),
-})]
-#[case::single_filtered(ChunkIndexV4::SingleChunk {
-    filtered: Some(FilteredSingleChunk {
-        filtered_size: 0x1234,
-        filter_mask: 5,
-    }),
-    address: Some(RelativeAddress::new(0x2400)),
-})]
-#[case::single_unallocated(ChunkIndexV4::SingleChunk {
-    filtered: Some(FilteredSingleChunk {
-        filtered_size: 0,
-        filter_mask: 0,
-    }),
-    address: None,
-})]
-#[case::implicit(ChunkIndexV4::Implicit {
-    address: Some(RelativeAddress::new(0x2400)),
-})]
-#[case::fixed_array(ChunkIndexV4::FixedArray {
-    page_bits: 11,
-    address: Some(RelativeAddress::new(0x2400)),
-})]
-#[case::extensible_array(ChunkIndexV4::ExtensibleArray {
-    creation: ExtensibleArrayCreationParameters::canonical(),
-    address: Some(RelativeAddress::new(0x2400)),
-})]
-#[case::btree_v2(ChunkIndexV4::BTreeV2 {
-    parameters: BTreeV2IndexParameters {
-        node_size: 2048,
-        split_percent: 100,
-        merge_percent: 40,
+#[case::single_filtered_two_two(SINGLE_FILTERED_INDEX, 2, 2, 1)]
+#[case::single_filtered_two_four(SINGLE_FILTERED_INDEX, 2, 4, 2)]
+#[case::single_filtered_two_eight(SINGLE_FILTERED_INDEX, 2, 8, 3)]
+#[case::single_filtered_four_two(SINGLE_FILTERED_INDEX, 4, 2, 4)]
+#[case::single_filtered_four_four(SINGLE_FILTERED_INDEX, 4, 4, 5)]
+#[case::single_filtered_four_eight(SINGLE_FILTERED_INDEX, 4, 8, 6)]
+#[case::single_filtered_eight_two(SINGLE_FILTERED_INDEX, 8, 2, 7)]
+#[case::single_filtered_eight_four(SINGLE_FILTERED_INDEX, 8, 4, 8)]
+#[case::single_filtered_eight_eight(SINGLE_FILTERED_INDEX, 8, 8, 1)]
+#[case::single_unallocated_two(SINGLE_UNALLOCATED_INDEX, 2, 8, 2)]
+#[case::single_unallocated_four(SINGLE_UNALLOCATED_INDEX, 4, 2, 5)]
+#[case::single_unallocated_eight(SINGLE_UNALLOCATED_INDEX, 8, 4, 8)]
+#[case::single_unfiltered_two(SINGLE_UNFILTERED_INDEX, 2, 8, 1)]
+#[case::single_unfiltered_four(SINGLE_UNFILTERED_INDEX, 4, 2, 4)]
+#[case::single_unfiltered_eight(SINGLE_UNFILTERED_INDEX, 8, 4, 8)]
+#[case::implicit_two(IMPLICIT_INDEX, 2, 4, 2)]
+#[case::implicit_four(IMPLICIT_INDEX, 4, 8, 5)]
+#[case::implicit_eight(IMPLICIT_INDEX, 8, 2, 7)]
+#[case::fixed_array_two(FIXED_ARRAY_INDEX, 2, 2, 3)]
+#[case::fixed_array_four(FIXED_ARRAY_INDEX, 4, 4, 6)]
+#[case::fixed_array_eight(FIXED_ARRAY_INDEX, 8, 8, 8)]
+#[case::extensible_array_two(
+    ChunkIndexV4::ExtensibleArray {
+        creation: ExtensibleArrayCreationParameters::canonical(),
+        address: Some(RelativeAddress::new(0x2400)),
     },
-    address: Some(RelativeAddress::new(0x2400)),
-})]
+    2,
+    8,
+    1
+)]
+#[case::extensible_array_four(
+    ChunkIndexV4::ExtensibleArray {
+        creation: ExtensibleArrayCreationParameters::canonical(),
+        address: Some(RelativeAddress::new(0x2400)),
+    },
+    4,
+    2,
+    4
+)]
+#[case::extensible_array_eight(
+    ChunkIndexV4::ExtensibleArray {
+        creation: ExtensibleArrayCreationParameters::canonical(),
+        address: Some(RelativeAddress::new(0x2400)),
+    },
+    8,
+    4,
+    7
+)]
+#[case::btree_v2_two(BTREE_V2_INDEX, 2, 4, 2)]
+#[case::btree_v2_four(BTREE_V2_INDEX, 4, 8, 5)]
+#[case::btree_v2_eight(BTREE_V2_INDEX, 8, 2, 8)]
 fn chunked_v4_layout_round_trips_across_index_types_and_widths(
     #[case] index: ChunkIndexV4,
-    #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] offsets: OffsetWidth,
-    #[values(LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight)] lengths: LengthWidth,
-    #[values(1_u8, 2, 3, 4, 5, 6, 7, 8)] raw_dim_width: u8,
+    #[case] offset_width: u8,
+    #[case] length_width: u8,
+    #[case] raw_dim_width: u8,
 ) {
-    let widths = FormatWidths { offsets, lengths };
+    let widths = FormatWidths::from_sizes(offset_width, length_width).unwrap();
     let dim_width = ChunkDimensionWidth::try_from(raw_dim_width).unwrap();
     let largest = 1_u64 << (8 * (usize::from(raw_dim_width) - 1));
     let dims = [largest, 8];
@@ -1830,23 +1914,77 @@ fn chunked_layout_rejects_invalid_dimensions_parameters_and_addresses() {
 }
 
 #[rstest]
-#[case::single_unfiltered(ChunkIndexV4::SingleChunk { filtered: None, address: None })]
-#[case::single_filtered(ChunkIndexV4::SingleChunk {
-    filtered: Some(FilteredSingleChunk {
-        filtered_size: 0,
-        filter_mask: 0,
-    }),
-    address: None,
-})]
-#[case::fixed_array(ChunkIndexV4::FixedArray { page_bits: 10, address: None })]
-#[case::extensible_array(ChunkIndexV4::ExtensibleArray {
-    creation: ExtensibleArrayCreationParameters::canonical(),
-    address: None,
-})]
+#[case::single_filtered_two_two(SINGLE_UNALLOCATED_INDEX, OffsetWidth::Two, LengthWidth::Two)]
+#[case::single_filtered_two_four(SINGLE_UNALLOCATED_INDEX, OffsetWidth::Two, LengthWidth::Four)]
+#[case::single_filtered_two_eight(SINGLE_UNALLOCATED_INDEX, OffsetWidth::Two, LengthWidth::Eight)]
+#[case::single_filtered_four_two(SINGLE_UNALLOCATED_INDEX, OffsetWidth::Four, LengthWidth::Two)]
+#[case::single_filtered_four_four(SINGLE_UNALLOCATED_INDEX, OffsetWidth::Four, LengthWidth::Four)]
+#[case::single_filtered_four_eight(SINGLE_UNALLOCATED_INDEX, OffsetWidth::Four, LengthWidth::Eight)]
+#[case::single_filtered_eight_two(SINGLE_UNALLOCATED_INDEX, OffsetWidth::Eight, LengthWidth::Two)]
+#[case::single_filtered_eight_four(SINGLE_UNALLOCATED_INDEX, OffsetWidth::Eight, LengthWidth::Four)]
+#[case::single_filtered_eight_eight(
+    SINGLE_UNALLOCATED_INDEX,
+    OffsetWidth::Eight,
+    LengthWidth::Eight
+)]
+#[case::single_unfiltered_two(
+    ChunkIndexV4::SingleChunk { filtered: None, address: None },
+    OffsetWidth::Two,
+    LengthWidth::Eight
+)]
+#[case::single_unfiltered_four(
+    ChunkIndexV4::SingleChunk { filtered: None, address: None },
+    OffsetWidth::Four,
+    LengthWidth::Two
+)]
+#[case::single_unfiltered_eight(
+    ChunkIndexV4::SingleChunk { filtered: None, address: None },
+    OffsetWidth::Eight,
+    LengthWidth::Four
+)]
+#[case::fixed_array_two(
+    ChunkIndexV4::FixedArray { page_bits: 10, address: None },
+    OffsetWidth::Two,
+    LengthWidth::Four
+)]
+#[case::fixed_array_four(
+    ChunkIndexV4::FixedArray { page_bits: 10, address: None },
+    OffsetWidth::Four,
+    LengthWidth::Eight
+)]
+#[case::fixed_array_eight(
+    ChunkIndexV4::FixedArray { page_bits: 10, address: None },
+    OffsetWidth::Eight,
+    LengthWidth::Two
+)]
+#[case::extensible_array_two(
+    ChunkIndexV4::ExtensibleArray {
+        creation: ExtensibleArrayCreationParameters::canonical(),
+        address: None,
+    },
+    OffsetWidth::Two,
+    LengthWidth::Eight
+)]
+#[case::extensible_array_four(
+    ChunkIndexV4::ExtensibleArray {
+        creation: ExtensibleArrayCreationParameters::canonical(),
+        address: None,
+    },
+    OffsetWidth::Four,
+    LengthWidth::Two
+)]
+#[case::extensible_array_eight(
+    ChunkIndexV4::ExtensibleArray {
+        creation: ExtensibleArrayCreationParameters::canonical(),
+        address: None,
+    },
+    OffsetWidth::Eight,
+    LengthWidth::Four
+)]
 fn encoded_index_field_writes_bounded_bytes_and_leaves_short_buffer_unchanged(
     #[case] index: ChunkIndexV4,
-    #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] offsets: OffsetWidth,
-    #[values(LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight)] lengths: LengthWidth,
+    #[case] offsets: OffsetWidth,
+    #[case] lengths: LengthWidth,
 ) {
     let widths = FormatWidths { offsets, lengths };
     let layout =
@@ -1924,3 +2062,44 @@ fn data_layout_decode_entry_points_delegate_to_decoded_data_layout() {
         );
     });
 }
+
+const CONTIGUOUS_ADDRESS: RelativeAddress = RelativeAddress::new(0x1234);
+
+const SINGLE_UNFILTERED_INDEX: ChunkIndexV4 = ChunkIndexV4::SingleChunk {
+    filtered: None,
+    address: Some(RelativeAddress::new(0x2400)),
+};
+
+const SINGLE_FILTERED_INDEX: ChunkIndexV4 = ChunkIndexV4::SingleChunk {
+    filtered: Some(FilteredSingleChunk {
+        filtered_size: 0x1234,
+        filter_mask: 5,
+    }),
+    address: Some(RelativeAddress::new(0x2400)),
+};
+
+const SINGLE_UNALLOCATED_INDEX: ChunkIndexV4 = ChunkIndexV4::SingleChunk {
+    filtered: Some(FilteredSingleChunk {
+        filtered_size: 0,
+        filter_mask: 0,
+    }),
+    address: None,
+};
+
+const IMPLICIT_INDEX: ChunkIndexV4 = ChunkIndexV4::Implicit {
+    address: Some(RelativeAddress::new(0x2400)),
+};
+
+const FIXED_ARRAY_INDEX: ChunkIndexV4 = ChunkIndexV4::FixedArray {
+    page_bits: 11,
+    address: Some(RelativeAddress::new(0x2400)),
+};
+
+const BTREE_V2_INDEX: ChunkIndexV4 = ChunkIndexV4::BTreeV2 {
+    parameters: BTreeV2IndexParameters {
+        node_size: 2048,
+        split_percent: 100,
+        merge_percent: 40,
+    },
+    address: Some(RelativeAddress::new(0x2400)),
+};
