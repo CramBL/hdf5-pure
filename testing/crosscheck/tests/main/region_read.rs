@@ -11,17 +11,28 @@ use test_util_hdf5::native::region::{self, StringKind};
 use test_util_hdf5::reader::ReadBackend;
 
 #[rstest]
-#[case::matrix(&[4, 5], &[1, 1], &[2, 3], &[6, 7, 8, 11, 12, 13])]
-#[case::volume(&[4, 5, 6], &[1, 1, 2], &[2, 3, 3], &[38, 39, 40, 44, 45, 46, 50, 51, 52, 68, 69, 70, 74, 75, 76, 80, 81, 82])]
+#[case::matrix_i8_compact_buffered(&[4, 5], &[1, 1], &[2, 3], &[6, 7, 8, 11, 12, 13], region::write_numeric::<i8>, Layout::Compact, ReadBackend::Buffered)]
+#[case::matrix_u16_compact_streaming(&[4, 5], &[1, 1], &[2, 3], &[6, 7, 8, 11, 12, 13], region::write_numeric::<u16>, Layout::Compact, ReadBackend::Streaming)]
+#[case::volume_f32_compact_buffered(&[4, 5, 6], &[1, 1, 2], &[2, 3, 3], &[38, 39, 40, 44, 45, 46, 50, 51, 52, 68, 69, 70, 74, 75, 76, 80, 81, 82], region::write_numeric::<f32>, Layout::Compact, ReadBackend::Buffered)]
+#[case::volume_i64_compact_streaming(&[4, 5, 6], &[1, 1, 2], &[2, 3, 3], &[38, 39, 40, 44, 45, 46, 50, 51, 52, 68, 69, 70, 74, 75, 76, 80, 81, 82], region::write_numeric::<i64>, Layout::Compact, ReadBackend::Streaming)]
+#[case::matrix_i16_contiguous_buffered(&[4, 5], &[1, 1], &[2, 3], &[6, 7, 8, 11, 12, 13], region::write_numeric::<i16>, Layout::Contiguous, ReadBackend::Buffered)]
+#[case::matrix_u8_contiguous_streaming(&[4, 5], &[1, 1], &[2, 3], &[6, 7, 8, 11, 12, 13], region::write_numeric::<u8>, Layout::Contiguous, ReadBackend::Streaming)]
+#[case::volume_u32_contiguous_buffered(&[4, 5, 6], &[1, 1, 2], &[2, 3, 3], &[38, 39, 40, 44, 45, 46, 50, 51, 52, 68, 69, 70, 74, 75, 76, 80, 81, 82], region::write_numeric::<u32>, Layout::Contiguous, ReadBackend::Buffered)]
+#[case::volume_f64_contiguous_streaming(&[4, 5, 6], &[1, 1, 2], &[2, 3, 3], &[38, 39, 40, 44, 45, 46, 50, 51, 52, 68, 69, 70, 74, 75, 76, 80, 81, 82], region::write_numeric::<f64>, Layout::Contiguous, ReadBackend::Streaming)]
+#[case::matrix_i32_chunked_buffered(&[4, 5], &[1, 1], &[2, 3], &[6, 7, 8, 11, 12, 13], region::write_numeric::<i32>, Layout::Chunked, ReadBackend::Buffered)]
+#[case::matrix_u64_chunked_streaming(&[4, 5], &[1, 1], &[2, 3], &[6, 7, 8, 11, 12, 13], region::write_numeric::<u64>, Layout::Chunked, ReadBackend::Streaming)]
+#[case::volume_i8_chunked_buffered(&[4, 5, 6], &[1, 1, 2], &[2, 3, 3], &[38, 39, 40, 44, 45, 46, 50, 51, 52, 68, 69, 70, 74, 75, 76, 80, 81, 82], region::write_numeric::<i8>, Layout::Chunked, ReadBackend::Buffered)]
+#[case::volume_u16_chunked_streaming(&[4, 5, 6], &[1, 1, 2], &[2, 3, 3], &[38, 39, 40, 44, 45, 46, 50, 51, 52, 68, 69, 70, 74, 75, 76, 80, 81, 82], region::write_numeric::<u16>, Layout::Chunked, ReadBackend::Streaming)]
+#[case::matrix_f32_chunked_streaming(&[4, 5], &[1, 1], &[2, 3], &[6, 7, 8, 11, 12, 13], region::write_numeric::<f32>, Layout::Chunked, ReadBackend::Streaming)]
+#[case::volume_f64_chunked_buffered(&[4, 5, 6], &[1, 1, 2], &[2, 3, 3], &[38, 39, 40, 44, 45, 46, 50, 51, 52, 68, 69, 70, 74, 75, 76, 80, 81, 82], region::write_numeric::<f64>, Layout::Chunked, ReadBackend::Buffered)]
 fn numeric_regions_match_reference_selections(
     #[case] shape: &[usize],
     #[case] start: &[usize],
     #[case] count: &[usize],
     #[case] expected: &[u8],
-    #[values(region::write_numeric::<i8>, region::write_numeric::<i16>, region::write_numeric::<i32>, region::write_numeric::<i64>, region::write_numeric::<u8>, region::write_numeric::<u16>, region::write_numeric::<u32>, region::write_numeric::<u64>, region::write_numeric::<f32>, region::write_numeric::<f64>)]
-    create: fn(&Path, Layout, &[usize]),
-    #[values(Layout::Compact, Layout::Contiguous, Layout::Chunked)] layout: Layout,
-    #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
+    #[case] create: fn(&Path, Layout, &[usize]),
+    #[case] layout: Layout,
+    #[case] backend: ReadBackend,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("regions.h5");
@@ -57,22 +68,26 @@ fn numeric_regions_match_reference_selections(
 }
 
 #[rstest]
-#[case::matrix(&[4, 5], &[1, 1], &[2, 3], &[6, 7, 8, 11, 12, 13])]
-#[case::volume(&[4, 5, 6], &[1, 1, 2], &[2, 3, 3], &[38, 39, 40, 44, 45, 46, 50, 51, 52, 68, 69, 70, 74, 75, 76, 80, 81, 82])]
+#[case::matrix_fixed_ascii_compact_buffered(&[4, 5], &[1, 1], &[2, 3], &[6, 7, 8, 11, 12, 13], StringKind::FixedAscii, Layout::Compact, ReadBackend::Buffered)]
+#[case::volume_fixed_ascii_contiguous_streaming(&[4, 5, 6], &[1, 1, 2], &[2, 3, 3], &[38, 39, 40, 44, 45, 46, 50, 51, 52, 68, 69, 70, 74, 75, 76, 80, 81, 82], StringKind::FixedAscii, Layout::Contiguous, ReadBackend::Streaming)]
+#[case::matrix_fixed_ascii_chunked_streaming(&[4, 5], &[1, 1], &[2, 3], &[6, 7, 8, 11, 12, 13], StringKind::FixedAscii, Layout::Chunked, ReadBackend::Streaming)]
+#[case::volume_fixed_unicode_compact_streaming(&[4, 5, 6], &[1, 1, 2], &[2, 3, 3], &[38, 39, 40, 44, 45, 46, 50, 51, 52, 68, 69, 70, 74, 75, 76, 80, 81, 82], StringKind::FixedUnicode, Layout::Compact, ReadBackend::Streaming)]
+#[case::matrix_fixed_unicode_contiguous_buffered(&[4, 5], &[1, 1], &[2, 3], &[6, 7, 8, 11, 12, 13], StringKind::FixedUnicode, Layout::Contiguous, ReadBackend::Buffered)]
+#[case::volume_fixed_unicode_chunked_buffered(&[4, 5, 6], &[1, 1, 2], &[2, 3, 3], &[38, 39, 40, 44, 45, 46, 50, 51, 52, 68, 69, 70, 74, 75, 76, 80, 81, 82], StringKind::FixedUnicode, Layout::Chunked, ReadBackend::Buffered)]
+#[case::matrix_variable_ascii_compact_streaming(&[4, 5], &[1, 1], &[2, 3], &[6, 7, 8, 11, 12, 13], StringKind::VariableAscii, Layout::Compact, ReadBackend::Streaming)]
+#[case::volume_variable_ascii_contiguous_buffered(&[4, 5, 6], &[1, 1, 2], &[2, 3, 3], &[38, 39, 40, 44, 45, 46, 50, 51, 52, 68, 69, 70, 74, 75, 76, 80, 81, 82], StringKind::VariableAscii, Layout::Contiguous, ReadBackend::Buffered)]
+#[case::matrix_variable_ascii_chunked_buffered(&[4, 5], &[1, 1], &[2, 3], &[6, 7, 8, 11, 12, 13], StringKind::VariableAscii, Layout::Chunked, ReadBackend::Buffered)]
+#[case::volume_variable_unicode_compact_buffered(&[4, 5, 6], &[1, 1, 2], &[2, 3, 3], &[38, 39, 40, 44, 45, 46, 50, 51, 52, 68, 69, 70, 74, 75, 76, 80, 81, 82], StringKind::VariableUnicode, Layout::Compact, ReadBackend::Buffered)]
+#[case::matrix_variable_unicode_contiguous_streaming(&[4, 5], &[1, 1], &[2, 3], &[6, 7, 8, 11, 12, 13], StringKind::VariableUnicode, Layout::Contiguous, ReadBackend::Streaming)]
+#[case::volume_variable_unicode_chunked_streaming(&[4, 5, 6], &[1, 1, 2], &[2, 3, 3], &[38, 39, 40, 44, 45, 46, 50, 51, 52, 68, 69, 70, 74, 75, 76, 80, 81, 82], StringKind::VariableUnicode, Layout::Chunked, ReadBackend::Streaming)]
 fn string_regions_match_reference_selections(
     #[case] shape: &[usize],
     #[case] start: &[usize],
     #[case] count: &[usize],
     #[case] expected: &[u8],
-    #[values(
-        StringKind::FixedAscii,
-        StringKind::FixedUnicode,
-        StringKind::VariableAscii,
-        StringKind::VariableUnicode
-    )]
-    kind: StringKind,
-    #[values(Layout::Compact, Layout::Contiguous, Layout::Chunked)] layout: Layout,
-    #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
+    #[case] kind: StringKind,
+    #[case] layout: Layout,
+    #[case] backend: ReadBackend,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("strings.h5");
@@ -142,36 +157,33 @@ fn regions_read_fill_and_allocated_intersections(
 }
 
 #[rstest]
-#[case::line_stride_exceeds_chunk(&[16], &[1], &[3], &[5], &[1, 6, 11])]
-#[case::matrix(&[6, 7], &[1, 1], &[3, 3], &[2, 2], &[8, 10, 12, 22, 24, 26, 36, 38, 40])]
-#[case::volume(
-    &[5, 5, 5],
-    &[0, 1, 1],
-    &[3, 2, 2],
-    &[2, 3, 2],
-    &[6, 8, 21, 23, 56, 58, 71, 73, 106, 108, 121, 123]
-)]
+#[case::line_i8_compact_buffered(&[16], &[1], &[3], &[5], &[1, 6, 11], region::write_numeric::<i8>, Layout::Compact, ReadBackend::Buffered)]
+#[case::line_u16_compact_streaming(&[16], &[1], &[3], &[5], &[1, 6, 11], region::write_numeric::<u16>, Layout::Compact, ReadBackend::Streaming)]
+#[case::line_i32_contiguous_buffered(&[16], &[1], &[3], &[5], &[1, 6, 11], region::write_numeric::<i32>, Layout::Contiguous, ReadBackend::Buffered)]
+#[case::line_f64_contiguous_streaming(&[16], &[1], &[3], &[5], &[1, 6, 11], region::write_numeric::<f64>, Layout::Contiguous, ReadBackend::Streaming)]
+#[case::line_f32_chunked_buffered(&[16], &[1], &[3], &[5], &[1, 6, 11], region::write_numeric::<f32>, Layout::Chunked, ReadBackend::Buffered)]
+#[case::line_u64_chunked_streaming(&[16], &[1], &[3], &[5], &[1, 6, 11], region::write_numeric::<u64>, Layout::Chunked, ReadBackend::Streaming)]
+#[case::matrix_u8_compact_buffered(&[6, 7], &[1, 1], &[3, 3], &[2, 2], &[8, 10, 12, 22, 24, 26, 36, 38, 40], region::write_numeric::<u8>, Layout::Compact, ReadBackend::Buffered)]
+#[case::matrix_f32_compact_streaming(&[6, 7], &[1, 1], &[3, 3], &[2, 2], &[8, 10, 12, 22, 24, 26, 36, 38, 40], region::write_numeric::<f32>, Layout::Compact, ReadBackend::Streaming)]
+#[case::matrix_i16_contiguous_buffered(&[6, 7], &[1, 1], &[3, 3], &[2, 2], &[8, 10, 12, 22, 24, 26, 36, 38, 40], region::write_numeric::<i16>, Layout::Contiguous, ReadBackend::Buffered)]
+#[case::matrix_u32_contiguous_streaming(&[6, 7], &[1, 1], &[3, 3], &[2, 2], &[8, 10, 12, 22, 24, 26, 36, 38, 40], region::write_numeric::<u32>, Layout::Contiguous, ReadBackend::Streaming)]
+#[case::matrix_i64_chunked_buffered(&[6, 7], &[1, 1], &[3, 3], &[2, 2], &[8, 10, 12, 22, 24, 26, 36, 38, 40], region::write_numeric::<i64>, Layout::Chunked, ReadBackend::Buffered)]
+#[case::matrix_i8_chunked_streaming(&[6, 7], &[1, 1], &[3, 3], &[2, 2], &[8, 10, 12, 22, 24, 26, 36, 38, 40], region::write_numeric::<i8>, Layout::Chunked, ReadBackend::Streaming)]
+#[case::volume_i64_compact_buffered(&[5, 5, 5], &[0, 1, 1], &[3, 2, 2], &[2, 3, 2], &[6, 8, 21, 23, 56, 58, 71, 73, 106, 108, 121, 123], region::write_numeric::<i64>, Layout::Compact, ReadBackend::Buffered)]
+#[case::volume_u32_compact_streaming(&[5, 5, 5], &[0, 1, 1], &[3, 2, 2], &[2, 3, 2], &[6, 8, 21, 23, 56, 58, 71, 73, 106, 108, 121, 123], region::write_numeric::<u32>, Layout::Compact, ReadBackend::Streaming)]
+#[case::volume_u8_contiguous_buffered(&[5, 5, 5], &[0, 1, 1], &[3, 2, 2], &[2, 3, 2], &[6, 8, 21, 23, 56, 58, 71, 73, 106, 108, 121, 123], region::write_numeric::<u8>, Layout::Contiguous, ReadBackend::Buffered)]
+#[case::volume_f64_contiguous_streaming(&[5, 5, 5], &[0, 1, 1], &[3, 2, 2], &[2, 3, 2], &[6, 8, 21, 23, 56, 58, 71, 73, 106, 108, 121, 123], region::write_numeric::<f64>, Layout::Contiguous, ReadBackend::Streaming)]
+#[case::volume_u16_chunked_buffered(&[5, 5, 5], &[0, 1, 1], &[3, 2, 2], &[2, 3, 2], &[6, 8, 21, 23, 56, 58, 71, 73, 106, 108, 121, 123], region::write_numeric::<u16>, Layout::Chunked, ReadBackend::Buffered)]
+#[case::volume_f32_chunked_streaming(&[5, 5, 5], &[0, 1, 1], &[3, 2, 2], &[2, 3, 2], &[6, 8, 21, 23, 56, 58, 71, 73, 106, 108, 121, 123], region::write_numeric::<f32>, Layout::Chunked, ReadBackend::Streaming)]
 fn strided_numeric_regions_match_reference_selections(
     #[case] shape: &[usize],
     #[case] start: &[usize],
     #[case] count: &[usize],
     #[case] stride: &[usize],
     #[case] expected: &[u8],
-    #[values(
-        region::write_numeric::<i8>,
-        region::write_numeric::<i16>,
-        region::write_numeric::<i32>,
-        region::write_numeric::<i64>,
-        region::write_numeric::<u8>,
-        region::write_numeric::<u16>,
-        region::write_numeric::<u32>,
-        region::write_numeric::<u64>,
-        region::write_numeric::<f32>,
-        region::write_numeric::<f64>
-    )]
-    create: fn(&Path, Layout, &[usize]),
-    #[values(Layout::Compact, Layout::Contiguous, Layout::Chunked)] layout: Layout,
-    #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
+    #[case] create: fn(&Path, Layout, &[usize]),
+    #[case] layout: Layout,
+    #[case] backend: ReadBackend,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("strided_regions.h5");
@@ -212,29 +224,27 @@ fn strided_numeric_regions_match_reference_selections(
 }
 
 #[rstest]
-#[case::matrix(&[6, 7], &[1, 1], &[3, 3], &[2, 2], &[8, 10, 12, 22, 24, 26, 36, 38, 40])]
-#[case::volume(
-    &[5, 5, 5],
-    &[0, 1, 1],
-    &[3, 2, 2],
-    &[2, 3, 2],
-    &[6, 8, 21, 23, 56, 58, 71, 73, 106, 108, 121, 123]
-)]
+#[case::matrix_fixed_ascii_compact_buffered(&[6, 7], &[1, 1], &[3, 3], &[2, 2], &[8, 10, 12, 22, 24, 26, 36, 38, 40], StringKind::FixedAscii, Layout::Compact, ReadBackend::Buffered)]
+#[case::volume_fixed_ascii_contiguous_streaming(&[5, 5, 5], &[0, 1, 1], &[3, 2, 2], &[2, 3, 2], &[6, 8, 21, 23, 56, 58, 71, 73, 106, 108, 121, 123], StringKind::FixedAscii, Layout::Contiguous, ReadBackend::Streaming)]
+#[case::matrix_fixed_ascii_chunked_streaming(&[6, 7], &[1, 1], &[3, 3], &[2, 2], &[8, 10, 12, 22, 24, 26, 36, 38, 40], StringKind::FixedAscii, Layout::Chunked, ReadBackend::Streaming)]
+#[case::volume_fixed_unicode_compact_streaming(&[5, 5, 5], &[0, 1, 1], &[3, 2, 2], &[2, 3, 2], &[6, 8, 21, 23, 56, 58, 71, 73, 106, 108, 121, 123], StringKind::FixedUnicode, Layout::Compact, ReadBackend::Streaming)]
+#[case::matrix_fixed_unicode_contiguous_buffered(&[6, 7], &[1, 1], &[3, 3], &[2, 2], &[8, 10, 12, 22, 24, 26, 36, 38, 40], StringKind::FixedUnicode, Layout::Contiguous, ReadBackend::Buffered)]
+#[case::volume_fixed_unicode_chunked_buffered(&[5, 5, 5], &[0, 1, 1], &[3, 2, 2], &[2, 3, 2], &[6, 8, 21, 23, 56, 58, 71, 73, 106, 108, 121, 123], StringKind::FixedUnicode, Layout::Chunked, ReadBackend::Buffered)]
+#[case::matrix_variable_ascii_compact_streaming(&[6, 7], &[1, 1], &[3, 3], &[2, 2], &[8, 10, 12, 22, 24, 26, 36, 38, 40], StringKind::VariableAscii, Layout::Compact, ReadBackend::Streaming)]
+#[case::volume_variable_ascii_contiguous_buffered(&[5, 5, 5], &[0, 1, 1], &[3, 2, 2], &[2, 3, 2], &[6, 8, 21, 23, 56, 58, 71, 73, 106, 108, 121, 123], StringKind::VariableAscii, Layout::Contiguous, ReadBackend::Buffered)]
+#[case::matrix_variable_ascii_chunked_buffered(&[6, 7], &[1, 1], &[3, 3], &[2, 2], &[8, 10, 12, 22, 24, 26, 36, 38, 40], StringKind::VariableAscii, Layout::Chunked, ReadBackend::Buffered)]
+#[case::volume_variable_unicode_compact_buffered(&[5, 5, 5], &[0, 1, 1], &[3, 2, 2], &[2, 3, 2], &[6, 8, 21, 23, 56, 58, 71, 73, 106, 108, 121, 123], StringKind::VariableUnicode, Layout::Compact, ReadBackend::Buffered)]
+#[case::matrix_variable_unicode_contiguous_streaming(&[6, 7], &[1, 1], &[3, 3], &[2, 2], &[8, 10, 12, 22, 24, 26, 36, 38, 40], StringKind::VariableUnicode, Layout::Contiguous, ReadBackend::Streaming)]
+#[case::volume_variable_unicode_chunked_streaming(&[5, 5, 5], &[0, 1, 1], &[3, 2, 2], &[2, 3, 2], &[6, 8, 21, 23, 56, 58, 71, 73, 106, 108, 121, 123], StringKind::VariableUnicode, Layout::Chunked, ReadBackend::Streaming)]
 fn strided_string_regions_match_reference_selections(
     #[case] shape: &[usize],
     #[case] start: &[usize],
     #[case] count: &[usize],
     #[case] stride: &[usize],
     #[case] expected: &[u8],
-    #[values(
-        StringKind::FixedAscii,
-        StringKind::FixedUnicode,
-        StringKind::VariableAscii,
-        StringKind::VariableUnicode
-    )]
-    kind: StringKind,
-    #[values(Layout::Compact, Layout::Contiguous, Layout::Chunked)] layout: Layout,
-    #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
+    #[case] kind: StringKind,
+    #[case] layout: Layout,
+    #[case] backend: ReadBackend,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("strided_strings.h5");

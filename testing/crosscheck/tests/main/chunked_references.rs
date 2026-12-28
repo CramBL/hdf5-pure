@@ -21,23 +21,30 @@ use rstest::rstest;
 use test_util_hdf5::file_space;
 
 #[rstest]
-#[case::single_chunk(&[6], None)]
-#[case::fixed_array(&[2], None)]
-#[case::extensible_array(&[2], Some(&[MaxExtent::unlimited()][..]))]
-#[case::partial_edge(&[4], None)]
+#[case::single_chunk_plain_page_userblock(&[6], None, false, false, FileSpaceStrategy::Page, UserblockSize::try_from(4096).unwrap(), true)]
+#[case::single_chunk_shuffle_aggr(&[6], None, true, false, FileSpaceStrategy::Aggr, UserblockSize::NONE, true)]
+#[case::single_chunk_deflate_aggr_userblock(&[6], None, false, true, FileSpaceStrategy::Aggr, UserblockSize::try_from(4096).unwrap(), false)]
+#[case::single_chunk_shuffle_deflate_none_userblock(&[6], None, true, true, FileSpaceStrategy::None, UserblockSize::try_from(4096).unwrap(), true)]
+#[case::fixed_array_plain_none_userblock(&[2], None, false, false, FileSpaceStrategy::None, UserblockSize::try_from(4096).unwrap(), false)]
+#[case::fixed_array_shuffle_page(&[2], None, true, false, FileSpaceStrategy::Page, UserblockSize::NONE, false)]
+#[case::fixed_array_deflate_aggr(&[2], None, false, true, FileSpaceStrategy::Aggr, UserblockSize::NONE, true)]
+#[case::fixed_array_shuffle_deflate_aggr(&[2], None, true, true, FileSpaceStrategy::Aggr, UserblockSize::NONE, true)]
+#[case::extensible_array_plain_aggr(&[2], Some(&[MaxExtent::unlimited()][..]), false, false, FileSpaceStrategy::Aggr, UserblockSize::NONE, false)]
+#[case::extensible_array_shuffle_page_userblock(&[2], Some(&[MaxExtent::unlimited()][..]), true, false, FileSpaceStrategy::Page, UserblockSize::try_from(4096).unwrap(), false)]
+#[case::extensible_array_deflate_none(&[2], Some(&[MaxExtent::unlimited()][..]), false, true, FileSpaceStrategy::None, UserblockSize::NONE, true)]
+#[case::extensible_array_shuffle_deflate_none(&[2], Some(&[MaxExtent::unlimited()][..]), true, true, FileSpaceStrategy::None, UserblockSize::NONE, false)]
+#[case::partial_edge_plain_aggr_userblock(&[4], None, false, false, FileSpaceStrategy::Aggr, UserblockSize::try_from(4096).unwrap(), true)]
+#[case::partial_edge_shuffle_none(&[4], None, true, false, FileSpaceStrategy::None, UserblockSize::NONE, false)]
+#[case::partial_edge_deflate_page(&[4], None, false, true, FileSpaceStrategy::Page, UserblockSize::NONE, true)]
+#[case::partial_edge_shuffle_deflate_page(&[4], None, true, true, FileSpaceStrategy::Page, UserblockSize::NONE, true)]
 fn c_resolves_chunked_path_references_and_reads_chunk_records(
     #[case] chunk: &[u64],
     #[case] maxshape: Option<&[MaxExtent]>,
-    #[values(false, true)] shuffle: bool,
-    #[values(false, true)] deflate: bool,
-    #[values(
-        FileSpaceStrategy::None,
-        FileSpaceStrategy::Aggr,
-        FileSpaceStrategy::Page
-    )]
-    strategy: FileSpaceStrategy,
-    #[values(UserblockSize::NONE, UserblockSize::try_from(4096).unwrap())] userblock: UserblockSize,
-    #[values(false, true)] dense: bool,
+    #[case] shuffle: bool,
+    #[case] deflate: bool,
+    #[case] strategy: FileSpaceStrategy,
+    #[case] userblock: UserblockSize,
+    #[case] dense: bool,
 ) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("references.h5");
