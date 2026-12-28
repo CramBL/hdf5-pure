@@ -15,8 +15,8 @@ use hdf5_pure_format::__private::{
     BTreeV2Record, DecodeFrame as _, DecodePrefix as _, FormatWidths, Narrow as _,
 };
 use test_util::btree::v2 as btree_v2;
-use test_util::bytes;
 use test_util::checksum;
+use test_util::conformance::{ChecksumUpdate, ChecksummedFrame, FrameSpec};
 use test_util::image::Image;
 use test_util::widths::Widths;
 use test_util_io::{
@@ -554,32 +554,48 @@ fn indexed_search_reports_a_truncated_visited_node() {
         .unwrap()
         .into_value();
     let layout = BTreeV2Layout::new(&header, OffsetWidth::Eight).unwrap();
-    let expected = tree.nodes[14] + layout.root().unwrap().encoded_len().unwrap() as u64;
-    let bytes = &tree.file[..usize::try_from(expected - 1).unwrap()];
+    let start = tree.nodes[14].to_usize().unwrap();
+    let end = start + layout.root().unwrap().encoded_len().unwrap();
+    let expected = end.to_u64();
     let addresses = AddressMap::from_effective_base(BaseAddress::ZERO);
-    assert_eq!(
-        search_btree_v2(
-            &PhysicalBytes::new(bytes, addresses).stored().unwrap(),
-            &layout,
-            |_| Ok(Ordering::Equal)
-        )
-        .unwrap_err(),
-        FormatError::UnexpectedSourceEof {
-            expected,
-            available: expected - 1
-        }
+    let frame = ChecksummedFrame::subframe(&tree.file, start..end);
+    frame.check_truncated_prefixes(
+        |prefix| {
+            search_btree_v2(
+                &PhysicalBytes::new(prefix, addresses).stored().unwrap(),
+                &layout,
+                |_| Ok(Ordering::Equal),
+            )
+        },
+        |available, err| {
+            assert_eq!(
+                err,
+                FormatError::UnexpectedSourceEof {
+                    expected,
+                    available: available.to_u64(),
+                },
+                "prefix length {available}"
+            );
+        },
     );
-    assert_eq!(
-        search_btree_v2(
-            &stored_view(&NonResidentBytes::new(bytes), addresses),
-            &layout,
-            |_| Ok(Ordering::Equal)
-        )
-        .unwrap_err(),
-        FormatError::UnexpectedSourceEof {
-            expected,
-            available: expected - 1
-        }
+    frame.check_truncated_prefixes(
+        |prefix| {
+            search_btree_v2(
+                &stored_view(&NonResidentBytes::new(prefix), addresses),
+                &layout,
+                |_| Ok(Ordering::Equal),
+            )
+        },
+        |available, err| {
+            assert_eq!(
+                err,
+                FormatError::UnexpectedSourceEof {
+                    expected,
+                    available: available.to_u64(),
+                },
+                "prefix length {available}"
+            );
+        },
     );
 }
 
@@ -966,8 +982,7 @@ fn storage_walk_reports_a_header_extent_above_four_gibibytes() {
 #[test]
 fn storage_walk_rejects_a_truncated_header() {
     let header = btree_v2::Header::new(5, 11, 0, 0).build(WIDTHS);
-    bytes::assert_truncated_prefixes(
-        &header,
+    ChecksummedFrame::new(&header).check_truncated_prefixes(
         |prefix| {
             let source = NonResidentBytes::new(prefix);
             collect_btree_v2_storage_extents(
@@ -991,61 +1006,76 @@ fn storage_walk_rejects_a_truncated_header() {
 
 #[test]
 fn storage_walk_rejects_a_truncated_node() {
-    let (mut file, root) = single_leaf_tree(WIDTHS);
-    file.pop();
-    let source = NonResidentBytes::new(&file);
-    let err = collect_btree_v2_storage_extents(
-        &zero_base_source(&source),
-        RelativeAddress::new(0),
-        FORMAT_WIDTHS,
-    )
-    .unwrap_err();
-    assert_eq!(
-        err,
-        FormatError::UnexpectedSourceEof {
-            expected: root + u64::from(BTREE_V2_NODE_SIZE),
-            available: file.len().to_u64(),
-        }
+    let (file, root) = single_leaf_tree(WIDTHS);
+    let start = root.to_usize().unwrap();
+    let end = start + usize::try_from(BTREE_V2_NODE_SIZE).unwrap();
+    FrameSpec::subframe(&file, start..end).check_truncated_prefixes(
+        |prefix| {
+            let source = NonResidentBytes::new(prefix);
+            collect_btree_v2_storage_extents(
+                &zero_base_source(&source),
+                RelativeAddress::new(0),
+                FORMAT_WIDTHS,
+            )
+        },
+        |available, err| {
+            assert_eq!(
+                err,
+                FormatError::UnexpectedSourceEof {
+                    expected: root + u64::from(BTREE_V2_NODE_SIZE),
+                    available: available.to_u64(),
+                },
+                "prefix length {available}"
+            );
+        },
     );
 }
 
 #[test]
 fn storage_walk_rejects_a_leaf_with_a_bad_checksum() {
-    let (mut file, root) = single_leaf_tree(WIDTHS);
-    let corrupted = checksum::corrupt(
-        &mut file,
-        root.to_usize().unwrap(),
-        6 + 11 + checksum::CHECKSUM,
-    );
-    let source = NonResidentBytes::new(file);
-
-    let err = collect_btree_v2_storage_extents(
-        &zero_base_source(&source),
-        RelativeAddress::new(0),
-        FORMAT_WIDTHS,
-    )
-    .unwrap_err();
-    assert_eq!(
-        err,
-        FormatError::ChecksumMismatch {
-            expected: corrupted.stored,
-            computed: corrupted.computed,
-        }
-    );
+    let (file, root) = single_leaf_tree(WIDTHS);
+    let start = root.to_usize().unwrap();
+    let end = start + 6 + 11 + checksum::CHECKSUM;
+    ChecksummedFrame::subframe(&file, start..end).check_bad_checksum(|mutated, corrupted| {
+        let source = NonResidentBytes::new(mutated);
+        let err = collect_btree_v2_storage_extents(
+            &zero_base_source(&source),
+            RelativeAddress::new(0),
+            FORMAT_WIDTHS,
+        )
+        .unwrap_err();
+        assert_eq!(
+            err,
+            FormatError::ChecksumMismatch {
+                expected: corrupted.stored,
+                computed: corrupted.computed,
+            }
+        );
+    });
 }
 
-#[test]
-fn storage_walk_rejects_a_node_with_the_wrong_version() {
-    let (mut file, root) = single_leaf_tree(WIDTHS);
-    file[root.to_usize().unwrap() + 4] = 1;
-    let source = NonResidentBytes::new(file);
-    let err = collect_btree_v2_storage_extents(
-        &zero_base_source(&source),
-        RelativeAddress::new(0),
-        FORMAT_WIDTHS,
-    )
-    .unwrap_err();
-    assert_eq!(err, FormatError::InvalidBTreeV2Version(1));
+#[rstest::rstest]
+fn storage_walk_rejects_a_node_with_the_wrong_version(
+    #[values(ChecksumUpdate::Preserve, ChecksumUpdate::Restamp)] update: ChecksumUpdate,
+) {
+    let (file, root) = single_leaf_tree(WIDTHS);
+    let start = root.to_usize().unwrap();
+    let end = start + 6 + 11 + checksum::CHECKSUM;
+    ChecksummedFrame::subframe(&file, start..end).check_bad_versions(
+        4,
+        [1, 2],
+        update,
+        |version, mutated| {
+            let source = NonResidentBytes::new(mutated);
+            let err = collect_btree_v2_storage_extents(
+                &zero_base_source(&source),
+                RelativeAddress::new(0),
+                FORMAT_WIDTHS,
+            )
+            .unwrap_err();
+            assert_eq!(err, FormatError::InvalidBTreeV2Version(version));
+        },
+    );
 }
 
 #[test]
@@ -1081,27 +1111,25 @@ fn storage_walk_rejects_an_internal_node_with_a_bad_checksum() {
         .total_records(3)
         .build(WIDTHS);
     image.place(0, &header);
-    let mut file = image.build();
-    let corrupted = checksum::corrupt(
-        &mut file,
-        root.to_usize().unwrap(),
-        6 + 11 + 2 * (8 + 1) + checksum::CHECKSUM,
-    );
-    let source = NonResidentBytes::new(file);
-
-    let err = collect_btree_v2_storage_extents(
-        &zero_base_source(&source),
-        RelativeAddress::new(0),
-        FORMAT_WIDTHS,
-    )
-    .unwrap_err();
-    assert_eq!(
-        err,
-        FormatError::ChecksumMismatch {
-            expected: corrupted.stored,
-            computed: corrupted.computed,
-        }
-    );
+    let file = image.build();
+    let start = root.to_usize().unwrap();
+    let end = start + 6 + 11 + 2 * (8 + 1) + checksum::CHECKSUM;
+    ChecksummedFrame::subframe(&file, start..end).check_bad_checksum(|mutated, corrupted| {
+        let source = NonResidentBytes::new(mutated);
+        let err = collect_btree_v2_storage_extents(
+            &zero_base_source(&source),
+            RelativeAddress::new(0),
+            FORMAT_WIDTHS,
+        )
+        .unwrap_err();
+        assert_eq!(
+            err,
+            FormatError::ChecksumMismatch {
+                expected: corrupted.stored,
+                computed: corrupted.computed,
+            }
+        );
+    });
 }
 
 #[rstest::rstest]
@@ -1433,9 +1461,9 @@ fn empty_tree() {
 }
 
 #[rstest::rstest]
-#[case::signature(0, b'X', FormatError::InvalidBTreeV2Signature)]
-#[case::version(4, 1, FormatError::InvalidBTreeV2Version(1))]
-#[case::owner_type(5, 11, FormatError::InvalidBTreeNodeType(11))]
+#[case::signature(InvalidNodePrefix::Signature)]
+#[case::version(InvalidNodePrefix::Version)]
+#[case::owner_type(InvalidNodePrefix::OwnerType)]
 fn record_walks_reject_invalid_node_prefixes(
     #[values(
         NodePosition::RootLeaf,
@@ -1444,24 +1472,60 @@ fn record_walks_reject_invalid_node_prefixes(
         NodePosition::ChildLeaf
     )]
     position: NodePosition,
-    #[values(false, true)] restamp: bool,
-    #[case] at: usize,
-    #[case] value: u8,
-    #[case] expected: FormatError,
+    #[values(ChecksumUpdate::Preserve, ChecksumUpdate::Restamp)] update: ChecksumUpdate,
+    #[case] fault: InvalidNodePrefix,
 ) {
     let (mut image, start, encoded_len) = position.image();
-    image[start + at] = value;
-    if restamp {
-        checksum::restamp(&mut image, start, encoded_len);
+    match fault {
+        InvalidNodePrefix::Signature => {
+            ChecksummedFrame::subframe(&image, start..start + encoded_len).check_bad_signature(
+                0,
+                b"X",
+                update,
+                |mutated| {
+                    assert_all_btree_walks_reject(mutated, &FormatError::InvalidBTreeV2Signature);
+                },
+            );
+        }
+        InvalidNodePrefix::Version => {
+            ChecksummedFrame::subframe(&image, start..start + encoded_len).check_bad_versions(
+                4,
+                [1, 2],
+                update,
+                |version, mutated| {
+                    assert_all_btree_walks_reject(
+                        mutated,
+                        &FormatError::InvalidBTreeV2Version(version),
+                    );
+                },
+            );
+        }
+        InvalidNodePrefix::OwnerType => {
+            image[start + 5] = 11;
+            if update == ChecksumUpdate::Restamp {
+                checksum::restamp(&mut image, start, encoded_len);
+            }
+            assert_all_btree_walks_reject(&image, &FormatError::InvalidBTreeNodeType(11));
+        }
     }
-    let header = BTreeV2Header::decode_prefix(&image, FORMAT_WIDTHS)
+}
+
+#[derive(Clone, Copy)]
+enum InvalidNodePrefix {
+    OwnerType,
+    Signature,
+    Version,
+}
+
+fn assert_all_btree_walks_reject(image: &[u8], expected: &FormatError) {
+    let header = BTreeV2Header::decode_prefix(image, FORMAT_WIDTHS)
         .unwrap()
         .into_value();
     assert_eq!(
-        collect_btree_v2_records(zero_base_bytes(&image), &header, OFFSET_WIDTH).unwrap_err(),
-        expected
+        collect_btree_v2_records(zero_base_bytes(image), &header, OFFSET_WIDTH).unwrap_err(),
+        *expected
     );
-    let source = NonResidentBytes::new(&image);
+    let source = NonResidentBytes::new(image);
     assert_eq!(
         collect_btree_v2_records_from_source(
             &BTreeV2Source::new(&zero_base_source(&source)),
@@ -1469,7 +1533,7 @@ fn record_walks_reject_invalid_node_prefixes(
             OFFSET_WIDTH
         )
         .unwrap_err(),
-        expected
+        *expected
     );
     assert_eq!(
         collect_btree_v2_storage_extents(
@@ -1478,7 +1542,7 @@ fn record_walks_reject_invalid_node_prefixes(
             FORMAT_WIDTHS
         )
         .unwrap_err(),
-        expected
+        *expected
     );
 }
 
@@ -1528,19 +1592,18 @@ fn record_walks_require_the_complete_checksum_field() {
         .unwrap()
         .into_value();
     let checksum_start = start + encoded_len - checksum::CHECKSUM;
+    let frame = ChecksummedFrame::subframe(&image, start..start + encoded_len);
     let expected_for = |len: usize| FormatError::UnexpectedEof {
         expected: encoded_len,
         available: len - start,
     };
 
-    bytes::assert_truncated_prefixes_in(
-        &image,
+    frame.check_truncated_prefixes_in(
         checksum_start..start + encoded_len,
         |prefix| collect_btree_v2_records(zero_base_bytes(prefix), &header, OFFSET_WIDTH),
         |len, err| assert_eq!(err, expected_for(len), "prefix length {len}"),
     );
-    bytes::assert_truncated_prefixes_in(
-        &image,
+    frame.check_truncated_prefixes_in(
         checksum_start..start + encoded_len,
         |prefix| {
             collect_btree_v2_records_from_source(
