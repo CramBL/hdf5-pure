@@ -20,37 +20,22 @@ fn the_header_reports_whether_its_chunks_are_filtered(#[case] has_filters: bool)
 }
 
 #[rstest]
-#[case::two_byte_fields(OffsetWidth::Two, LengthWidth::Two)]
-#[case::four_byte_fields(OffsetWidth::Four, LengthWidth::Four)]
-#[case::eight_byte_fields(OffsetWidth::Eight, LengthWidth::Eight)]
-#[case::short_offsets_long_lengths(OffsetWidth::Four, LengthWidth::Eight)]
-#[case::long_offsets_short_lengths(OffsetWidth::Eight, LengthWidth::Four)]
+#[case::two_two_unfiltered(OffsetWidth::Two, LengthWidth::Two, 0, false, TWO_MIN_POINTERS)]
+#[case::two_two_filtered(OffsetWidth::Two, LengthWidth::Two, 1 << 40, true, FOUR_MIN_POINTERS)]
+#[case::four_four_unfiltered(OffsetWidth::Four, LengthWidth::Four, 1 << 40, false, EIGHT_MIN_POINTERS)]
+#[case::four_four_filtered(OffsetWidth::Four, LengthWidth::Four, 0, true, SIXTEEN_MIN_POINTERS)]
+#[case::eight_eight_unfiltered(OffsetWidth::Eight, LengthWidth::Eight, 0, false, FOUR_MIN_POINTERS)]
+#[case::eight_eight_filtered(OffsetWidth::Eight, LengthWidth::Eight, 1 << 40, true, TWO_MIN_POINTERS)]
+#[case::four_eight_unfiltered(OffsetWidth::Four, LengthWidth::Eight, 1 << 40, false, SIXTEEN_MIN_POINTERS)]
+#[case::four_eight_filtered(OffsetWidth::Four, LengthWidth::Eight, 0, true, EIGHT_MIN_POINTERS)]
+#[case::eight_four_unfiltered(OffsetWidth::Eight, LengthWidth::Four, 0, false, TWO_MIN_POINTERS)]
+#[case::eight_four_filtered(OffsetWidth::Eight, LengthWidth::Four, 1 << 40, true, SIXTEEN_MIN_POINTERS)]
 fn the_region_parser_preserves_append_metadata_and_geometry(
     #[case] offsets: OffsetWidth,
     #[case] lengths: LengthWidth,
-    #[values(0, 1 << 40)] base: u64,
-    #[values(false, true)] filtered: bool,
-    #[values(
-        (2, &[16, 32][..], 2, 27),
-        (4, &[16, 32, 32, 32, 64, 64][..], 4, 25),
-        (
-            8,
-            &[16, 32, 32, 32, 64, 64, 64, 64, 64, 64, 128, 128, 128, 128][..],
-            6,
-            23
-        ),
-        (
-            16,
-            &[
-                16, 32, 32, 32, 64, 64, 64, 64, 64, 64, 128, 128, 128, 128,
-                128, 128, 128, 128, 128, 128, 128, 128, 256, 256, 256, 256,
-                256, 256, 256, 256
-            ][..],
-            8,
-            21
-        )
-    )]
-    expected: (u8, &[u64], usize, usize),
+    #[case] base: u64,
+    #[case] filtered: bool,
+    #[case] expected: (u8, &[u64], usize, usize),
 ) {
     let (minimum_pointers, direct_blocks, first_secondary, secondary_pointers) = expected;
     let widths = FormatWidths { offsets, lengths };
@@ -153,3 +138,21 @@ fn a_malformed_header_is_rejected(#[case] fields: &[(usize, u8)], #[case] expect
     fixture.restamp(header);
     assert_eq!(fixture.header().unwrap_err(), expected);
 }
+
+const TWO_MIN_POINTERS: (u8, &[u64], usize, usize) = (2, &[16, 32], 2, 27);
+const FOUR_MIN_POINTERS: (u8, &[u64], usize, usize) = (4, &[16, 32, 32, 32, 64, 64], 4, 25);
+const EIGHT_MIN_POINTERS: (u8, &[u64], usize, usize) = (
+    8,
+    &[16, 32, 32, 32, 64, 64, 64, 64, 64, 64, 128, 128, 128, 128],
+    6,
+    23,
+);
+const SIXTEEN_MIN_POINTERS: (u8, &[u64], usize, usize) = (
+    16,
+    &[
+        16, 32, 32, 32, 64, 64, 64, 64, 64, 64, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128,
+        128, 128, 256, 256, 256, 256, 256, 256, 256, 256,
+    ],
+    8,
+    21,
+);

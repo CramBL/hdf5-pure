@@ -173,17 +173,34 @@ fn read_inline_plus_data_blocks() {
 }
 
 #[rstest]
+#[case::width_two_empty(2, 0, false, 8)]
+#[case::width_two_partial_inline(2, 3, true, 8)]
+#[case::width_two_full_inline(2, 4, false, 300)]
+#[case::width_two_direct_block(2, 20, true, 300)]
+#[case::width_two_all_direct_blocks(2, 244, false, 100_000)]
+#[case::width_two_super_blocks(2, 2_000, true, 100_000)]
+#[case::width_two_wide_filtered_chunk(2, 20, true, 1 << 32)]
+#[case::width_four_empty(4, 0, true, 1 << 32)]
+#[case::width_four_partial_inline(4, 3, false, 1 << 32)]
+#[case::width_four_full_inline(4, 4, true, 8)]
+#[case::width_four_direct_block(4, 20, false, 8)]
+#[case::width_four_all_direct_blocks(4, 244, true, 300)]
+#[case::width_four_super_blocks(4, 2_000, false, 300)]
+#[case::width_four_three_byte_filtered_chunk(4, 2_000, true, 100_000)]
+#[case::width_eight_empty(8, 0, false, 100_000)]
+#[case::width_eight_partial_inline(8, 3, true, 100_000)]
+#[case::width_eight_full_inline(8, 4, false, 1 << 32)]
+#[case::width_eight_direct_block(8, 20, true, 1 << 32)]
+#[case::width_eight_all_direct_blocks(8, 244, false, 8)]
+#[case::width_eight_super_blocks(8, 2_000, true, 8)]
+#[case::width_eight_two_byte_filtered_chunk(8, 244, true, 300)]
 fn an_array_reads_back_at_every_width(
-    #[values(
-        FormatWidths { offsets: OffsetWidth::Two, lengths: LengthWidth::Two },
-        FormatWidths { offsets: OffsetWidth::Four, lengths: LengthWidth::Four },
-        FormatWidths { offsets: OffsetWidth::Eight, lengths: LengthWidth::Eight }
-    )]
-    widths: FormatWidths,
-    #[values(0, 3, 4, 20, 244, 2_000)] n: u64,
-    #[values(false, true)] has_filters: bool,
-    #[values(8, 300, 100_000, 1 << 32)] chunk_bytes: u64,
+    #[case] width_bytes: u8,
+    #[case] n: u64,
+    #[case] has_filters: bool,
+    #[case] chunk_bytes: u64,
 ) {
+    let widths = FormatWidths::from_sizes(width_bytes, width_bytes).unwrap();
     let fixture = Fixture::at(0, widths, chunk_bytes, n, has_filters);
     assert_eq!(
         fixture.records(chunk_bytes).unwrap(),

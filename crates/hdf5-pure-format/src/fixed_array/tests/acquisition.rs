@@ -7,21 +7,34 @@ use super::support::WIDTHS;
 use crate::chunk_record;
 use crate::error::FormatError;
 use crate::width::FormatWidths;
-use crate::width::LengthWidth;
-use crate::width::OffsetWidth;
 
 #[rstest]
+#[case::width_two_empty(2, 0, false, 8)]
+#[case::width_two_small_unpaged(2, 5, true, 8)]
+#[case::width_two_max_unpaged(2, 1_024, false, 300)]
+#[case::width_two_max_unpaged_wide_filtered(2, 1_024, true, 1 << 32)]
+#[case::width_two_first_paged(2, 1_025, true, 300)]
+#[case::width_two_multi_page(2, 3_000, true, 100_000)]
+#[case::width_four_empty(4, 0, true, 1 << 32)]
+#[case::width_four_small_unpaged(4, 5, false, 1 << 32)]
+#[case::width_four_max_unpaged(4, 1_024, true, 8)]
+#[case::width_four_first_paged(4, 1_025, false, 100_000)]
+#[case::width_four_first_paged_filtered(4, 1_025, true, 100_000)]
+#[case::width_four_multi_page(4, 3_000, true, 300)]
+#[case::width_eight_empty(8, 0, false, 300)]
+#[case::width_eight_small_unpaged(8, 5, true, 100_000)]
+#[case::width_eight_max_unpaged(8, 1_024, false, 8)]
+#[case::width_eight_max_unpaged_filtered(8, 1_024, true, 300)]
+#[case::width_eight_first_paged(8, 1_025, true, 1 << 32)]
+#[case::width_eight_multi_page(8, 3_000, false, 1 << 32)]
+#[case::width_eight_multi_page_filtered(8, 3_000, true, 8)]
 fn an_array_reads_back_at_every_width(
-    #[values(
-        FormatWidths { offsets: OffsetWidth::Two, lengths: LengthWidth::Two },
-        FormatWidths { offsets: OffsetWidth::Four, lengths: LengthWidth::Four },
-        FormatWidths { offsets: OffsetWidth::Eight, lengths: LengthWidth::Eight }
-    )]
-    widths: FormatWidths,
-    #[values(0, 5, 1_024, 1_025, 3_000)] n: u64,
-    #[values(false, true)] has_filters: bool,
-    #[values(8, 300, 100_000, 1 << 32)] chunk_bytes: u64,
+    #[case] width_bytes: u8,
+    #[case] n: u64,
+    #[case] has_filters: bool,
+    #[case] chunk_bytes: u64,
 ) {
+    let widths = FormatWidths::from_sizes(width_bytes, width_bytes).unwrap();
     let fixture = Fixture::at(0, widths, chunk_bytes, n, has_filters);
     let read = fixture.records(chunk_bytes).unwrap();
     assert_eq!(

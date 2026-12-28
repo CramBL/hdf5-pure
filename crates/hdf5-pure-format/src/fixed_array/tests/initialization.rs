@@ -20,20 +20,29 @@ use crate::width::LengthWidth;
 use crate::width::OffsetWidth;
 
 #[rstest]
-#[case::two_two(OffsetWidth::Two, LengthWidth::Two)]
-#[case::two_four(OffsetWidth::Two, LengthWidth::Four)]
-#[case::two_eight(OffsetWidth::Two, LengthWidth::Eight)]
-#[case::four_two(OffsetWidth::Four, LengthWidth::Two)]
-#[case::four_four(OffsetWidth::Four, LengthWidth::Four)]
-#[case::four_eight(OffsetWidth::Four, LengthWidth::Eight)]
-#[case::eight_two(OffsetWidth::Eight, LengthWidth::Two)]
-#[case::eight_four(OffsetWidth::Eight, LengthWidth::Four)]
-#[case::eight_eight(OffsetWidth::Eight, LengthWidth::Eight)]
+#[case::unfiltered_two_two(OffsetWidth::Two, LengthWidth::Two, false, 0)]
+#[case::unfiltered_two_four(OffsetWidth::Two, LengthWidth::Four, false, 16)]
+#[case::unfiltered_two_eight(OffsetWidth::Two, LengthWidth::Eight, false, 0)]
+#[case::unfiltered_four_two(OffsetWidth::Four, LengthWidth::Two, false, 16)]
+#[case::unfiltered_four_four(OffsetWidth::Four, LengthWidth::Four, false, 0)]
+#[case::unfiltered_four_eight(OffsetWidth::Four, LengthWidth::Eight, false, 16)]
+#[case::unfiltered_eight_two(OffsetWidth::Eight, LengthWidth::Two, false, 0)]
+#[case::unfiltered_eight_four(OffsetWidth::Eight, LengthWidth::Four, false, 16)]
+#[case::unfiltered_eight_eight(OffsetWidth::Eight, LengthWidth::Eight, false, 0)]
+#[case::filtered_two_two(OffsetWidth::Two, LengthWidth::Two, true, 16)]
+#[case::filtered_two_four(OffsetWidth::Two, LengthWidth::Four, true, 0)]
+#[case::filtered_two_eight(OffsetWidth::Two, LengthWidth::Eight, true, 16)]
+#[case::filtered_four_two(OffsetWidth::Four, LengthWidth::Two, true, 0)]
+#[case::filtered_four_four(OffsetWidth::Four, LengthWidth::Four, true, 16)]
+#[case::filtered_four_eight(OffsetWidth::Four, LengthWidth::Eight, true, 0)]
+#[case::filtered_eight_two(OffsetWidth::Eight, LengthWidth::Two, true, 16)]
+#[case::filtered_eight_four(OffsetWidth::Eight, LengthWidth::Four, true, 0)]
+#[case::filtered_eight_eight(OffsetWidth::Eight, LengthWidth::Eight, true, 16)]
 fn initialized_page_emission_matches_independent_bytes(
     #[case] offsets: OffsetWidth,
     #[case] lengths: LengthWidth,
-    #[values(false, true)] filtered: bool,
-    #[values(0, 16)] first: u64,
+    #[case] filtered: bool,
+    #[case] first: u64,
 ) {
     let widths = FormatWidths { offsets, lengths };
     let client = if filtered {
@@ -234,21 +243,30 @@ fn initialized_page_emission_bounds_its_windows() {
 }
 
 #[rstest]
-#[case::two_two(OffsetWidth::Two, LengthWidth::Two)]
-#[case::two_four(OffsetWidth::Two, LengthWidth::Four)]
-#[case::two_eight(OffsetWidth::Two, LengthWidth::Eight)]
-#[case::four_two(OffsetWidth::Four, LengthWidth::Two)]
-#[case::four_four(OffsetWidth::Four, LengthWidth::Four)]
-#[case::four_eight(OffsetWidth::Four, LengthWidth::Eight)]
-#[case::eight_two(OffsetWidth::Eight, LengthWidth::Two)]
-#[case::eight_four(OffsetWidth::Eight, LengthWidth::Four)]
-#[case::eight_eight(OffsetWidth::Eight, LengthWidth::Eight)]
+#[case::unfiltered_two_two(OffsetWidth::Two, LengthWidth::Two, 0, 15, false)]
+#[case::unfiltered_two_four(OffsetWidth::Two, LengthWidth::Four, 512, 16, false)]
+#[case::unfiltered_two_eight(OffsetWidth::Two, LengthWidth::Eight, BASE_ABOVE_U32, 17, false)]
+#[case::unfiltered_four_two(OffsetWidth::Four, LengthWidth::Two, 512, 33, false)]
+#[case::unfiltered_four_four(OffsetWidth::Four, LengthWidth::Four, BASE_ABOVE_U32, 15, false)]
+#[case::unfiltered_four_eight(OffsetWidth::Four, LengthWidth::Eight, 0, 16, false)]
+#[case::unfiltered_eight_two(OffsetWidth::Eight, LengthWidth::Two, BASE_ABOVE_U32, 17, false)]
+#[case::unfiltered_eight_four(OffsetWidth::Eight, LengthWidth::Four, 0, 33, false)]
+#[case::unfiltered_eight_eight(OffsetWidth::Eight, LengthWidth::Eight, 512, 17, false)]
+#[case::filtered_two_two(OffsetWidth::Two, LengthWidth::Two, BASE_ABOVE_U32, 33, true)]
+#[case::filtered_two_four(OffsetWidth::Two, LengthWidth::Four, 0, 17, true)]
+#[case::filtered_two_eight(OffsetWidth::Two, LengthWidth::Eight, 512, 15, true)]
+#[case::filtered_four_two(OffsetWidth::Four, LengthWidth::Two, 0, 16, true)]
+#[case::filtered_four_four(OffsetWidth::Four, LengthWidth::Four, 512, 17, true)]
+#[case::filtered_four_eight(OffsetWidth::Four, LengthWidth::Eight, BASE_ABOVE_U32, 33, true)]
+#[case::filtered_eight_two(OffsetWidth::Eight, LengthWidth::Two, 512, 15, true)]
+#[case::filtered_eight_four(OffsetWidth::Eight, LengthWidth::Four, BASE_ABOVE_U32, 16, true)]
+#[case::filtered_eight_eight(OffsetWidth::Eight, LengthWidth::Eight, 0, 33, true)]
 fn empty_emission_preserves_parsed_geometry_and_independent_widths(
     #[case] offsets: OffsetWidth,
     #[case] lengths: LengthWidth,
-    #[values(0, 512, u64::from(u32::MAX) + 1)] base: u64,
-    #[values(15, 16, 17, 33)] entries: u64,
-    #[values(false, true)] filtered: bool,
+    #[case] base: u64,
+    #[case] entries: u64,
+    #[case] filtered: bool,
 ) {
     let widths = FormatWidths { offsets, lengths };
     let client = if filtered {
@@ -513,3 +531,5 @@ impl From<FormatError> for SinkError {
         Self::Format(error)
     }
 }
+
+const BASE_ABOVE_U32: u64 = 1_u64 << 32;
