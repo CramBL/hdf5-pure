@@ -684,7 +684,7 @@ impl WriteEngine {
         self.require_unreserved_storage(range)?;
         let stored_start = self.context.address_map().to_stored(range.start())?;
         if let Some(conflict) = Extent::new(stored_start, ByteLength::new(range.length()))
-            .and_then(|extent| self.space.overlapping_tracked_or_deferred(extent))
+            .and_then(|extent| self.space.overlapping_tracked(extent))
         {
             return Err(self.storage_overlap_error(range, conflict)?);
         }
@@ -696,18 +696,8 @@ impl WriteEngine {
         &self,
         allocations: impl IntoIterator<Item = FileRange>,
     ) -> Result<(), Error> {
-        let addresses = self.context.address_map();
-        let mut extents = Vec::new();
         for range in allocations {
-            self.require_unreserved_storage(range)?;
-            extents.extend(Extent::new(
-                addresses.to_stored(range.start())?,
-                ByteLength::new(range.length()),
-            ));
-        }
-        if let Some((extent, conflict)) = self.space.find_overlapping_tracked_or_deferred(extents) {
-            let range = FileRange::new(addresses.to_physical(extent.start())?, extent.len().get())?;
-            return Err(self.storage_overlap_error(range, conflict)?);
+            self.require_disjoint_storage(range)?;
         }
         Ok(())
     }

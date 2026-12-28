@@ -1428,15 +1428,15 @@ fn sub_threshold_tail_extents_separated_by_interior_aggregate_window_truncate_on
         .to_stored(upper_range.start())
         .unwrap();
     assert_eq!(
-        engine.space.overlapping_tracked_or_deferred(
-            Extent::new(lower_stored, ByteLength::new(64)).unwrap()
-        ),
+        engine
+            .space
+            .overlapping_tracked(Extent::new(lower_stored, ByteLength::new(64)).unwrap()),
         Extent::new(lower_stored, ByteLength::new(2_000))
     );
     assert_eq!(
-        engine.space.overlapping_tracked_or_deferred(
-            Extent::new(upper_stored, ByteLength::new(64)).unwrap()
-        ),
+        engine
+            .space
+            .overlapping_tracked(Extent::new(upper_stored, ByteLength::new(64)).unwrap()),
         Extent::new(upper_stored, ByteLength::new(3_000))
     );
 
