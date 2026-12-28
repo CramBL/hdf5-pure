@@ -1,7 +1,11 @@
 use hdf5_pure::AttrValue;
 use hdf5_pure::DeflateLevel;
 use hdf5_pure::File;
+use hdf5_pure::FileAccessProperties;
 use hdf5_pure::FileBuilder;
+use hdf5_pure::FileSpaceSettings;
+use hdf5_pure::SyncPolicy;
+use rstest::rstest;
 use test_util::temp;
 use test_util_hdf5::file_space;
 
@@ -410,4 +414,158 @@ fn churn_of_groups_attributes_and_datasets_stays_bounded() {
             );
         }
     }
+}
+
+#[rstest]
+#[case::within_aggregate_block(256)]
+#[case::above_aggregate_block(3_000)]
+fn sub_threshold_create_delete_churn_at_eof_stays_bounded_without_stranding_holes(
+    #[case] payload_len: usize,
+    #[values(SyncPolicy::Always, SyncPolicy::OnClose)] sync_policy: SyncPolicy,
+) {
+    const CYCLES: usize = 32;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sub_threshold_churn.h5");
+    let mut builder = FileBuilder::new();
+    builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_threshold(4_096));
+    builder
+        .create_dataset("keep")
+        .with_data::<i32>(&[1, 2, 3, 4]);
+    builder.write(&path).unwrap();
+    let initial_size = std::fs::metadata(&path).unwrap().len();
+
+    let mut settled_with_scratch = 0u64;
+    let mut settled_after_delete = 0u64;
+    {
+        let file = File::open_rw_with_options(
+            &path,
+            FileAccessProperties::new().with_sync_policy(sync_policy),
+        )
+        .unwrap();
+        for cycle in 0..CYCLES {
+            let payload = vec![cycle as u8; payload_len];
+            file.root()
+                .create_dataset("scratch", |dataset| {
+                    dataset.with_data::<u8>(&payload);
+                })
+                .unwrap();
+            file.commit().unwrap();
+            let size_with_scratch = std::fs::metadata(&path).unwrap().len();
+            assert_eq!(file.file_size(), size_with_scratch);
+
+            file.root().delete("scratch").unwrap();
+            file.commit().unwrap();
+            let size_after_delete = std::fs::metadata(&path).unwrap().len();
+            assert_eq!(file.file_size(), size_after_delete);
+            assert!(
+                size_after_delete < size_with_scratch,
+                "cycle {cycle}: deleting sub-threshold tail must shrink file on commit \
+                 (with_scratch={size_with_scratch}, after_delete={size_after_delete})"
+            );
+            assert_eq!(
+                file.reusable_space_stats().unwrap().reusable_free_bytes(),
+                0
+            );
+
+            if cycle == 1 {
+                settled_with_scratch = size_with_scratch;
+                settled_after_delete = size_after_delete;
+            } else if cycle >= 2 {
+                assert_eq!(
+                    size_with_scratch, settled_with_scratch,
+                    "cycle {cycle}: peak file size must stay constant across sub-threshold churn"
+                );
+                assert_eq!(
+                    size_after_delete, settled_after_delete,
+                    "cycle {cycle}: post-delete file size must not strand interior holes"
+                );
+            }
+        }
+        file.close().unwrap();
+    }
+
+    let final_size = std::fs::metadata(&path).unwrap().len();
+    assert_eq!(final_size, settled_after_delete);
+    assert!(
+        final_size < initial_size + 2_048,
+        "sub-threshold churn must leave no stranded holes after close \
+         (initial={initial_size}, final={final_size})"
+    );
+    file_space::assert_eof_matches_physical_size(&path);
+
+    let reopened = File::open(&path).unwrap();
+    assert_eq!(reopened.root().datasets().unwrap(), vec!["keep".to_owned()]);
+    assert_eq!(
+        reopened.dataset("keep").unwrap().read::<i32>().unwrap(),
+        vec![1, 2, 3, 4]
+    );
+    test_util_hdf5::assertion::path_not_found(reopened.dataset("scratch").unwrap_err(), "scratch");
+    reopened.close().unwrap();
+}
+
+#[rstest]
+#[case::threshold_one(1)]
+#[case::above_threshold(4_096)]
+fn reusable_trailing_runs_below_limit_defer_truncation_until_close(
+    #[case] threshold: u64,
+    #[values(SyncPolicy::Always, SyncPolicy::OnClose)] sync_policy: SyncPolicy,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("reusable_tail_defer.h5");
+    let mut builder = FileBuilder::new();
+    builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_threshold(threshold));
+    builder
+        .create_dataset("anchor")
+        .with_data::<i32>(&[10, 20, 30, 40]);
+    builder
+        .create_dataset("target")
+        .with_data::<u8>(&[0x22; 12_288]);
+    builder.write(&path).unwrap();
+    let initial_size = std::fs::metadata(&path).unwrap().len();
+
+    {
+        let file = File::open_rw_with_options(
+            &path,
+            FileAccessProperties::new().with_sync_policy(sync_policy),
+        )
+        .unwrap();
+        let anchor_extent = file_space::contiguous_extent(&file, "anchor");
+        let target_extent = file_space::contiguous_extent(&file, "target");
+        assert!(anchor_extent.end <= target_extent.start);
+        assert_eq!(target_extent.end, initial_size);
+
+        file.root().delete("target").unwrap();
+        file.commit().unwrap();
+
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().len(),
+            initial_size,
+            "reusable trailing run below 16 MiB must defer truncation until close"
+        );
+        assert!(
+            file.reusable_space_stats().unwrap().reusable_free_bytes() >= 12_288,
+            "freed reusable trailing run must remain tracked for reuse"
+        );
+        file.close().unwrap();
+    }
+
+    let final_size = std::fs::metadata(&path).unwrap().len();
+    assert!(
+        final_size + 12_288 <= initial_size,
+        "close must truncate deferred reusable trailing run \
+         (initial={initial_size}, final={final_size})"
+    );
+    file_space::assert_eof_matches_physical_size(&path);
+
+    let reopened = File::open(&path).unwrap();
+    assert_eq!(
+        reopened.root().datasets().unwrap(),
+        vec!["anchor".to_owned()]
+    );
+    assert_eq!(
+        reopened.dataset("anchor").unwrap().read::<i32>().unwrap(),
+        vec![10, 20, 30, 40]
+    );
+    test_util_hdf5::assertion::path_not_found(reopened.dataset("target").unwrap_err(), "target");
+    reopened.close().unwrap();
 }

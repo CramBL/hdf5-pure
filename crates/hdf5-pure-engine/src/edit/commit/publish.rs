@@ -25,7 +25,7 @@ use hdf5_pure_space::__private::{
 use super::{PublicationPurpose, PublicationState};
 use crate::edit::SyncPolicy;
 use crate::edit::TRAILING_FREE_TRUNCATION_LIMIT;
-use crate::edit::aggregation::AggregateSpace;
+use crate::edit::aggregation::{AggregateSpace, InteriorAggregates};
 use crate::edit::context::SuperblockPublication;
 use crate::edit::free_snapshot::{FlatProjection, FlatTailLayout};
 use crate::edit::object_header;
@@ -128,11 +128,12 @@ impl WriteEngine {
     }
 
     /// Records the regions a non-persisting commit vacated under the active reusable-space
-    /// strategy, and returns a truncation position when the reclaimable trailing run reaches
-    /// [`TRAILING_FREE_TRUNCATION_LIMIT`].
+    /// strategy and returns a shorter truncation position when the reclaimable tail includes tail
+    /// drops or reaches [`TRAILING_FREE_TRUNCATION_LIMIT`].
     ///
     /// Disabled strategies discard the regions. A non-persistent PAGE commit skips this step
-    /// and retains every freed extent without making it reusable. Shorter trailing runs stay in
+    /// and retains every freed extent without making it reusable. Mid-session truncation retains
+    /// active interior aggregate windows. Shorter trailing runs without tail drops stay in
     /// [`SessionSpace`] (reusable when admitted to the free list) until a commit reaches
     /// [`TRAILING_FREE_TRUNCATION_LIMIT`] or the session closes.
     ///
@@ -159,12 +160,18 @@ impl WriteEngine {
             aggregates,
             to_free.into_iter().map(|(extent, _)| extent),
         );
-        let cut = self.space.reclaimable_tail_start(effective_eoa, aggregates);
-        let reclaimable = effective_eoa.checked_distance_from(cut).unwrap_or(0);
-        if ByteLength::new(reclaimable) < TRAILING_FREE_TRUNCATION_LIMIT {
+        let tail = self.space.reclaimable_tail(effective_eoa, aggregates);
+        let reclaimable = effective_eoa
+            .checked_distance_from(tail.start())
+            .unwrap_or(0);
+        if reclaimable == 0
+            || (ByteLength::new(reclaimable) < TRAILING_FREE_TRUNCATION_LIMIT
+                && !tail.has_tail_drops())
+        {
             return Ok(None);
         }
-        let final_eoa = self.apply_non_persistent_tail_cut(effective_eoa, true)?;
+        let final_eoa =
+            self.apply_non_persistent_tail_cut(effective_eoa, true, InteriorAggregates::Retain)?;
         let physical = self.context.address_map().to_physical(final_eoa)?;
         Ok((physical.get() < self.image.len()).then_some(physical))
     }

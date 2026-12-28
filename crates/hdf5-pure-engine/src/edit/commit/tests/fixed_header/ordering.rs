@@ -1211,10 +1211,11 @@ fn extend_switches_orders_body_write_before_root_timestamp_for_every_stage(
 }
 
 #[rstest]
-#[case::threshold_one(1)]
-#[case::sub_threshold(4_096)]
+#[case::threshold_one(1, 512)]
+#[case::above_threshold(4_096, 4_096)]
 fn flat_session_without_aggregation_defers_small_tail_and_truncates_on_close(
     #[case] threshold: u64,
+    #[case] extent_len: u64,
     #[values(SyncPolicy::Always, SyncPolicy::OnClose)] sync_policy: SyncPolicy,
 ) {
     let dir = tempfile::tempdir().unwrap();
@@ -1235,16 +1236,18 @@ fn flat_session_without_aggregation_defers_small_tail_and_truncates_on_close(
     let sb_range = superblock_range(&engine);
     let initial_len = engine.image.len();
 
-    let first_at = engine.append(&[0xAAu8; 512]).unwrap();
-    let second_at = engine.append(&[0xBBu8; 512]).unwrap();
-    let first_range = FileRange::new(PhysicalAddress::new(first_at), 512).unwrap();
-    let second_range = FileRange::new(PhysicalAddress::new(second_at), 512).unwrap();
+    let first_bytes = vec![0xAAu8; usize::try_from(extent_len).unwrap()];
+    let second_bytes = vec![0xBBu8; usize::try_from(extent_len).unwrap()];
+    let first_at = engine.append(&first_bytes).unwrap();
+    let second_at = engine.append(&second_bytes).unwrap();
+    let first_range = FileRange::new(PhysicalAddress::new(first_at), extent_len).unwrap();
+    let second_range = FileRange::new(PhysicalAddress::new(second_at), extent_len).unwrap();
     engine
         .publish_eof_only(PhysicalAddress::new(engine.image.len()))
         .unwrap();
     engine.publication = PublicationState::Ready;
     let grown_len = engine.image.len();
-    assert_eq!(grown_len, initial_len + 1_024);
+    assert_eq!(grown_len, initial_len + 2 * extent_len);
 
     disk_log::start();
     engine
@@ -1266,10 +1269,9 @@ fn flat_session_without_aggregation_defers_small_tail_and_truncates_on_close(
     assert!(write_event_indices_overlapping(&commit_recording, sb_range).is_empty());
     assert!(resize_event_indices(&commit_recording).is_empty());
     assert_eq!(engine.image.len(), grown_len);
-    let expected_reusable = if threshold == 1 { 1_024 } else { 0 };
     assert_eq!(
         engine.space.reusable_bytes().unwrap(),
-        ByteLength::new(expected_reusable)
+        ByteLength::new(2 * extent_len)
     );
 
     disk_log::start();
@@ -1300,12 +1302,109 @@ fn flat_session_without_aggregation_defers_small_tail_and_truncates_on_close(
 }
 
 #[rstest]
-fn non_persistent_aggregated_sub_threshold_tail_truncates_on_close_or_drop(
+fn flat_session_without_aggregation_truncates_sub_threshold_tail_on_commit(
+    #[values(SyncPolicy::Always, SyncPolicy::OnClose)] sync_policy: SyncPolicy,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("non_aggregated_flat_sub_threshold.h5");
+    let mut builder = FileBuilder::new();
+    builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_threshold(4_096));
+    builder.create_dataset("slot").with_data::<u8>(&[0x11; 128]);
+    builder.write(&path).unwrap();
+    let slot = dataset_data_range(&path, "slot");
+
+    let mut engine = open_engine(
+        &path,
+        sync_policy,
+        Some(WriteBuffering::Unbuffered),
+        MetadataCacheConfig::disabled(),
+    );
+    engine.aggregation = None;
+    let sb_range = superblock_range(&engine);
+    let switch_range = FileRange::new(slot.start(), 16).unwrap();
+    let initial_len = engine.image.len();
+
+    let first_at = engine.append(&[0xAAu8; 512]).unwrap();
+    let second_at = engine.append(&[0xBBu8; 512]).unwrap();
+    let first_range = FileRange::new(PhysicalAddress::new(first_at), 512).unwrap();
+    let second_range = FileRange::new(PhysicalAddress::new(second_at), 512).unwrap();
+    engine
+        .publish_eof_only(PhysicalAddress::new(engine.image.len()))
+        .unwrap();
+    engine.publication = PublicationState::Ready;
+    assert_eq!(engine.image.len(), initial_len + 1_024);
+
+    for (freed_range, marker, expected_len) in [
+        (second_range, 0x33u8, initial_len + 512),
+        (first_range, 0x44u8, initial_len),
+    ] {
+        disk_log::start();
+        engine
+            .execute_fixed_header_switches(FixedHeaderSwitches {
+                object_and_link_switches: vec![
+                    LiveWrite::new(slot.start(), vec![marker; 16]).unwrap(),
+                ],
+                freed: vec![(freed_range, FreeClass::Dead)],
+                ..FixedHeaderSwitches::default()
+            })
+            .unwrap();
+        let commit_recording = disk_log::finish();
+
+        let switch_writes = write_event_indices_overlapping(&commit_recording, switch_range);
+        let sb_writes = write_event_indices_overlapping(&commit_recording, sb_range);
+        let resizes = resize_event_indices(&commit_recording);
+        let syncs = sync_event_indices(&commit_recording, Synchronization::All);
+        assert_eq!(switch_writes.len(), 1);
+        assert_eq!(sb_writes.len(), 1);
+        assert_eq!(resizes.len(), 1);
+        assert!(switch_writes[0] < sb_writes[0]);
+        assert!(sb_writes[0] < resizes[0]);
+        match sync_policy {
+            SyncPolicy::Always => {
+                assert!(
+                    syncs
+                        .iter()
+                        .any(|&s| s > switch_writes[0] && s < sb_writes[0])
+                );
+                assert!(syncs.iter().any(|&s| s > sb_writes[0] && s < resizes[0]));
+                assert!(syncs.iter().any(|&s| s > resizes[0]));
+            }
+            SyncPolicy::OnClose => {
+                assert!(syncs.is_empty());
+            }
+        }
+        assert_eq!(engine.image.len(), expected_len);
+        assert_eq!(
+            engine.context.superblock().eof_address().get(),
+            expected_len
+        );
+        assert_eq!(engine.space.reusable_bytes().unwrap(), ByteLength::new(0));
+    }
+
+    disk_log::start();
+    engine.close_session(false).unwrap();
+    let close_recording = disk_log::finish();
+    assert!(write_event_indices_overlapping(&close_recording, sb_range).is_empty());
+    assert!(resize_event_indices(&close_recording).is_empty());
+    assert_eq!(
+        sync_event_indices(&close_recording, Synchronization::All).len(),
+        1
+    );
+    assert_eq!(engine.image.len(), initial_len);
+    assert_eq!(engine.context.superblock().eof_address().get(), initial_len);
+    drop(engine);
+
+    assert_eq!(fs::metadata(&path).unwrap().len(), initial_len);
+    assert_eq!(read_disk_superblock(&path).eof_address().get(), initial_len);
+}
+
+#[rstest]
+fn non_persistent_aggregated_sub_threshold_tail_truncates_on_commit(
     #[values(SyncPolicy::Always, SyncPolicy::OnClose)] sync_policy: SyncPolicy,
     #[values(false, true)] drop_without_close: bool,
 ) {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("sub_threshold_close.h5");
+    let path = dir.path().join("sub_threshold_commit.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_threshold(4_096));
     builder
@@ -1336,9 +1435,19 @@ fn non_persistent_aggregated_sub_threshold_tail_truncates_on_close_or_drop(
 
         file.root().delete("tail_b").unwrap();
         file.commit().unwrap();
+        let after_first_delete = fs::metadata(&path).unwrap().len();
+        assert!(
+            after_first_delete < grown,
+            "deleting sub-threshold tail_b must truncate on commit (grown {grown}, after {after_first_delete})"
+        );
+
         file.root().delete("tail_a").unwrap();
         file.commit().unwrap();
-        assert_eq!(fs::metadata(&path).unwrap().len(), grown);
+        let after_second_delete = fs::metadata(&path).unwrap().len();
+        assert!(
+            after_second_delete < before + 2_048,
+            "deleting sub-threshold tail_a must truncate on commit (before {before}, after {after_second_delete})"
+        );
 
         if !drop_without_close {
             file.close().unwrap();
@@ -1348,7 +1457,7 @@ fn non_persistent_aggregated_sub_threshold_tail_truncates_on_close_or_drop(
     let final_len = fs::metadata(&path).unwrap().len();
     assert!(
         final_len < before + 2_048,
-        "close/drop must truncate deferred sub-threshold tail (before {before}, final {final_len})"
+        "close/drop must leave no residual sub-threshold tail (before {before}, final {final_len})"
     );
     let reopened = File::open(&path).unwrap();
     assert_eq!(reopened.file_size(), final_len);
@@ -1361,7 +1470,7 @@ fn non_persistent_aggregated_sub_threshold_tail_truncates_on_close_or_drop(
 }
 
 #[test]
-fn sub_threshold_tail_extents_separated_by_interior_aggregate_window_truncate_on_close() {
+fn sub_threshold_tail_extents_separated_by_interior_aggregate_window_truncate_on_commit() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("interior_aggr_sub_threshold.h5");
     let mut builder = FileBuilder::new();
@@ -1376,6 +1485,7 @@ fn sub_threshold_tail_extents_separated_by_interior_aggregate_window_truncate_on
         Some(WriteBuffering::Unbuffered),
         MetadataCacheConfig::disabled(),
     );
+    let sb_range = superblock_range(&engine);
     let initial_len = engine.image.len();
 
     let mut lower_range = None;
@@ -1397,26 +1507,8 @@ fn sub_threshold_tail_extents_separated_by_interior_aggregate_window_truncate_on
     let upper_range = upper_range.unwrap();
     assert_eq!(lower_range.start().get(), initial_len);
     assert_eq!(upper_range.start().get(), initial_len + 2_048);
-    let grown_len = engine.image.len();
-    assert_eq!(grown_len, initial_len + 5_048);
+    assert_eq!(engine.image.len(), initial_len + 5_048);
 
-    engine
-        .execute_fixed_header_switches(FixedHeaderSwitches {
-            object_and_link_switches: vec![LiveWrite::new(slot.start(), vec![0x33; 16]).unwrap()],
-            freed: vec![(upper_range, FreeClass::Dead)],
-            ..FixedHeaderSwitches::default()
-        })
-        .unwrap();
-    engine
-        .execute_fixed_header_switches(FixedHeaderSwitches {
-            object_and_link_switches: vec![LiveWrite::new(slot.start(), vec![0x44; 16]).unwrap()],
-            freed: vec![(lower_range, FreeClass::Dead)],
-            ..FixedHeaderSwitches::default()
-        })
-        .unwrap();
-
-    assert_eq!(engine.image.len(), grown_len);
-    assert_eq!(engine.space.reusable_bytes().unwrap(), ByteLength::new(0));
     let lower_stored = engine
         .context
         .address_map()
@@ -1427,20 +1519,49 @@ fn sub_threshold_tail_extents_separated_by_interior_aggregate_window_truncate_on
         .address_map()
         .to_stored(upper_range.start())
         .unwrap();
+
+    engine
+        .execute_fixed_header_switches(FixedHeaderSwitches {
+            object_and_link_switches: vec![LiveWrite::new(slot.start(), vec![0x33; 16]).unwrap()],
+            freed: vec![(upper_range, FreeClass::Dead)],
+            ..FixedHeaderSwitches::default()
+        })
+        .unwrap();
+    assert_eq!(engine.image.len(), initial_len + 2_000);
     assert_eq!(
-        engine
-            .space
-            .overlapping_tracked(Extent::new(lower_stored, ByteLength::new(64)).unwrap()),
-        Extent::new(lower_stored, ByteLength::new(2_000))
+        engine.context.superblock().eof_address().get(),
+        initial_len + 2_000
     );
+    assert_eq!(engine.space.reusable_bytes().unwrap(), ByteLength::new(0));
     assert_eq!(
         engine
             .space
             .overlapping_tracked(Extent::new(upper_stored, ByteLength::new(64)).unwrap()),
-        Extent::new(upper_stored, ByteLength::new(3_000))
+        None
     );
 
+    engine
+        .execute_fixed_header_switches(FixedHeaderSwitches {
+            object_and_link_switches: vec![LiveWrite::new(slot.start(), vec![0x44; 16]).unwrap()],
+            freed: vec![(lower_range, FreeClass::Dead)],
+            ..FixedHeaderSwitches::default()
+        })
+        .unwrap();
+    assert_eq!(engine.image.len(), initial_len);
+    assert_eq!(engine.context.superblock().eof_address().get(), initial_len);
+    assert_eq!(engine.space.reusable_bytes().unwrap(), ByteLength::new(0));
+    assert_eq!(
+        engine
+            .space
+            .overlapping_tracked(Extent::new(lower_stored, ByteLength::new(64)).unwrap()),
+        None
+    );
+
+    disk_log::start();
     engine.close_session(false).unwrap();
+    let close_recording = disk_log::finish();
+    assert!(write_event_indices_overlapping(&close_recording, sb_range).is_empty());
+    assert!(resize_event_indices(&close_recording).is_empty());
     assert_eq!(engine.image.len(), initial_len);
     assert_eq!(engine.context.superblock().eof_address().get(), initial_len);
     drop(engine);
