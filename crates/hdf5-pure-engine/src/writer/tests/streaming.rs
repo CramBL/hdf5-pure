@@ -160,59 +160,187 @@ fn mixed_reservations_stream_identically(
 }
 
 #[rstest::rstest]
-#[case::metadata(0)]
-#[case::raw(1)]
-#[case::alternating(2)]
-#[case::block_edges(3)]
-#[case::empty(4)]
-fn aggregated_creation_streams_final_addresses(
-    #[case] workload: usize,
-    #[values(false, true)] persist: bool,
+#[case::default(AggregatedFileSpace::Default)]
+#[case::aggr(AggregatedFileSpace::Aggr)]
+#[case::fsm_session(AggregatedFileSpace::FsmSession)]
+#[case::fsm_persistent(AggregatedFileSpace::FsmPersistent)]
+fn aggregated_creation_streams_group_metadata(
+    #[case] mode: AggregatedFileSpace,
     #[values(0, 512)] userblock: u64,
-    #[values(None, Some(FileSpaceStrategy::Aggr), Some(FileSpaceStrategy::FsmAggr))]
-    strategy: Option<FileSpaceStrategy>,
 ) {
+    let (file, _) = stream_and_verify_aggregated_file(mode, userblock, |builder| {
+        for i in 0..40 {
+            let group = builder.create_group(&format!("group_{i}")).finish();
+            builder.add_group(group);
+        }
+    });
+    assert_eq!(file.root().groups().unwrap().len(), 40);
+}
+
+#[rstest::rstest]
+#[case::default(AggregatedFileSpace::Default)]
+#[case::aggr(AggregatedFileSpace::Aggr)]
+#[case::fsm_session(AggregatedFileSpace::FsmSession)]
+#[case::fsm_persistent(AggregatedFileSpace::FsmPersistent)]
+fn aggregated_creation_streams_contiguous_datasets(
+    #[case] mode: AggregatedFileSpace,
+    #[values(0, 512)] userblock: u64,
+) {
+    let (file, _) = stream_and_verify_aggregated_file(mode, userblock, |builder| {
+        for i in 0..40 {
+            builder
+                .create_dataset(&format!("values_{i}"))
+                .with_data::<u8>(&[i; 17]);
+        }
+    });
+    for i in 0..40 {
+        assert_eq!(
+            file.dataset(&format!("values_{i}"))
+                .unwrap()
+                .read_raw()
+                .unwrap(),
+            [i; 17]
+        );
+    }
+}
+
+#[rstest::rstest]
+#[case::default(AggregatedFileSpace::Default)]
+#[case::aggr(AggregatedFileSpace::Aggr)]
+#[case::fsm_session(AggregatedFileSpace::FsmSession)]
+#[case::fsm_persistent(AggregatedFileSpace::FsmPersistent)]
+fn aggregated_creation_streams_alternating_groups_and_datasets(
+    #[case] mode: AggregatedFileSpace,
+    #[values(0, 512)] userblock: u64,
+) {
+    let (file, _) = stream_and_verify_aggregated_file(mode, userblock, |builder| {
+        for i in 0..20 {
+            let mut group = builder.create_group(&format!("group_{i}"));
+            group.create_dataset("values").with_data::<i32>(&[i; 13]);
+            builder.add_group(group.finish());
+        }
+    });
+    for i in 0..20 {
+        assert_eq!(
+            file.dataset(&format!("group_{i}/values"))
+                .unwrap()
+                .read::<i32>()
+                .unwrap(),
+            [i; 13]
+        );
+    }
+}
+
+#[rstest::rstest]
+#[case::default(AggregatedFileSpace::Default)]
+#[case::aggr(AggregatedFileSpace::Aggr)]
+#[case::fsm_session(AggregatedFileSpace::FsmSession)]
+#[case::fsm_persistent(AggregatedFileSpace::FsmPersistent)]
+fn aggregated_creation_streams_contiguous_block_edge_addresses(
+    #[case] mode: AggregatedFileSpace,
+    #[values(0, 512)] userblock: u64,
+) {
+    let (file, length) = stream_and_verify_aggregated_file(mode, userblock, |builder| {
+        builder.create_dataset("first").with_data::<u8>(&[11; 17]);
+        builder
+            .create_dataset("large")
+            .with_data::<u8>(&[13; 4_097]);
+        builder.create_dataset("last").with_data::<u8>(&[17; 19]);
+    });
+    let first = userblock
+        + hdf5_pure_format::__private::write::Superblock::new(file.superblock())
+            .unwrap()
+            .encoded_size() as u64
+        + hdf5_pure_space::__private::AGGREGATE_BLOCK_SIZE;
+    assert_eq!(
+        file.dataset("first").unwrap().layout().unwrap(),
+        Layout::Contiguous {
+            storage: ContiguousStorage::Allocated(PhysicalAddress::new(first)),
+            size: 17,
+        }
+    );
+    assert_eq!(
+        file.dataset("large").unwrap().layout().unwrap(),
+        Layout::Contiguous {
+            storage: ContiguousStorage::Allocated(PhysicalAddress::new(first + 17)),
+            size: 4_097,
+        }
+    );
+    assert_eq!(
+        file.dataset("last").unwrap().layout().unwrap(),
+        Layout::Contiguous {
+            storage: ContiguousStorage::Allocated(PhysicalAddress::new(first + 4_114)),
+            size: 19,
+        }
+    );
+    if mode.is_persistent() {
+        assert!(length > first + 4_133);
+    } else {
+        assert_eq!(length, first + 4_133);
+    }
+    assert!(file.dataset("last").unwrap().header_address().unwrap() < first);
+    assert_eq!(file.dataset("first").unwrap().read_raw().unwrap(), [11; 17]);
+    assert_eq!(
+        file.dataset("large").unwrap().read_raw().unwrap(),
+        [13; 4_097]
+    );
+    assert_eq!(file.dataset("last").unwrap().read_raw().unwrap(), [17; 19]);
+}
+
+#[rstest::rstest]
+#[case::default(AggregatedFileSpace::Default)]
+#[case::aggr(AggregatedFileSpace::Aggr)]
+#[case::fsm_session(AggregatedFileSpace::FsmSession)]
+#[case::fsm_persistent(AggregatedFileSpace::FsmPersistent)]
+fn aggregated_creation_streams_empty_file(
+    #[case] mode: AggregatedFileSpace,
+    #[values(0, 512)] userblock: u64,
+) {
+    let (file, _) = stream_and_verify_aggregated_file(mode, userblock, |_| {});
+    assert_eq!(file.root().groups().unwrap(), Vec::<String>::new());
+    assert_eq!(file.root().datasets().unwrap(), Vec::<String>::new());
+}
+
+#[derive(Clone, Copy)]
+enum AggregatedFileSpace {
+    Aggr,
+    Default,
+    FsmPersistent,
+    FsmSession,
+}
+
+impl AggregatedFileSpace {
+    fn strategy(self) -> Option<FileSpaceStrategy> {
+        match self {
+            Self::Default => None,
+            Self::Aggr => Some(FileSpaceStrategy::Aggr),
+            Self::FsmSession | Self::FsmPersistent => Some(FileSpaceStrategy::FsmAggr),
+        }
+    }
+
+    fn is_persistent(self) -> bool {
+        matches!(self, Self::FsmPersistent)
+    }
+}
+
+fn stream_and_verify_aggregated_file(
+    mode: AggregatedFileSpace,
+    userblock: u64,
+    populate: impl Fn(&mut FileBuilder),
+) -> (crate::reader::File, u64) {
     let build = || {
         let mut builder = FileBuilder::new();
-        if let Some(strategy) = strategy {
+        if let Some(strategy) = mode.strategy() {
             builder.with_file_space_settings(file_space::build_settings(strategy, |managed| {
-                managed.with_persistence(persist).with_threshold(9)
+                managed
+                    .with_persistence(mode.is_persistent())
+                    .with_threshold(9)
             }));
         }
         builder.with_userblock(UserblockSize::try_from(userblock).unwrap());
-        match workload {
-            0 => {
-                for i in 0..40 {
-                    let group = builder.create_group(&format!("group_{i}")).finish();
-                    builder.add_group(group);
-                }
-            }
-            1 => {
-                for i in 0..40 {
-                    builder
-                        .create_dataset(&format!("values_{i}"))
-                        .with_data::<u8>(&[i; 17]);
-                }
-            }
-            2 => {
-                for i in 0..20 {
-                    let mut group = builder.create_group(&format!("group_{i}"));
-                    group.create_dataset("values").with_data::<i32>(&[i; 13]);
-                    builder.add_group(group.finish());
-                }
-            }
-            3 => {
-                builder.create_dataset("first").with_data::<u8>(&[11; 17]);
-                builder
-                    .create_dataset("large")
-                    .with_data::<u8>(&[13; 4_097]);
-                builder.create_dataset("last").with_data::<u8>(&[17; 19]);
-            }
-            _ => {}
-        }
+        populate(&mut builder);
         builder
     };
-    let persistent = persist && strategy == Some(FileSpaceStrategy::FsmAggr);
     let bytes = build().finish().unwrap();
     let mut sink = NonseekableSink::default();
     build().finish_to(&mut sink).unwrap();
@@ -224,92 +352,27 @@ fn aggregated_creation_streams_final_addresses(
         file.file_space_settings()
             .unwrap()
             .map(|settings| settings.strategy()),
-        strategy
+        mode.strategy()
     );
-    if let Some(strategy) = strategy {
+    if let Some(strategy) = mode.strategy() {
         let info = file.file_space_info().unwrap().unwrap();
-        assert_eq!((info.strategy(), info.persist()), (strategy, persistent));
-        if !persistent {
+        assert_eq!(
+            (info.strategy(), info.persist()),
+            (strategy, mode.is_persistent())
+        );
+        if !mode.is_persistent() {
             assert_eq!(info.manager_addrs(), []);
         }
     }
     let sections = file.persisted_free_sections().unwrap();
-    if persistent {
+    if mode.is_persistent() {
         assert!(sections.unwrap().sections().all(|section| {
             section.length().get() >= 9 && section.end_address().get() <= length - userblock
         }));
     } else {
         assert_eq!(sections, None);
     }
-    match workload {
-        0 => assert_eq!(file.root().groups().unwrap().len(), 40),
-        1 => {
-            for i in 0..40 {
-                assert_eq!(
-                    file.dataset(&format!("values_{i}"))
-                        .unwrap()
-                        .read_raw()
-                        .unwrap(),
-                    [i; 17]
-                );
-            }
-        }
-        2 => {
-            for i in 0..20 {
-                assert_eq!(
-                    file.dataset(&format!("group_{i}/values"))
-                        .unwrap()
-                        .read::<i32>()
-                        .unwrap(),
-                    [i; 13]
-                );
-            }
-        }
-        3 => {
-            let first = userblock
-                + hdf5_pure_format::__private::write::Superblock::new(file.superblock())
-                    .unwrap()
-                    .encoded_size() as u64
-                + hdf5_pure_space::__private::AGGREGATE_BLOCK_SIZE;
-            assert_eq!(
-                file.dataset("first").unwrap().layout().unwrap(),
-                Layout::Contiguous {
-                    storage: ContiguousStorage::Allocated(PhysicalAddress::new(first)),
-                    size: 17,
-                }
-            );
-            assert_eq!(
-                file.dataset("large").unwrap().layout().unwrap(),
-                Layout::Contiguous {
-                    storage: ContiguousStorage::Allocated(PhysicalAddress::new(first + 17)),
-                    size: 4_097,
-                }
-            );
-            assert_eq!(
-                file.dataset("last").unwrap().layout().unwrap(),
-                Layout::Contiguous {
-                    storage: ContiguousStorage::Allocated(PhysicalAddress::new(first + 4_114)),
-                    size: 19,
-                }
-            );
-            if persistent {
-                assert!(length > first + 4_133);
-            } else {
-                assert_eq!(length, first + 4_133);
-            }
-            assert!(file.dataset("last").unwrap().header_address().unwrap() < first);
-            assert_eq!(file.dataset("first").unwrap().read_raw().unwrap(), [11; 17]);
-            assert_eq!(
-                file.dataset("large").unwrap().read_raw().unwrap(),
-                [13; 4_097]
-            );
-            assert_eq!(file.dataset("last").unwrap().read_raw().unwrap(), [17; 19]);
-        }
-        _ => {
-            assert_eq!(file.root().groups().unwrap(), Vec::<String>::new());
-            assert_eq!(file.root().datasets().unwrap(), Vec::<String>::new());
-        }
-    }
+    (file, length)
 }
 
 #[rstest::rstest]
