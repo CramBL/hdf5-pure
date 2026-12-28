@@ -598,9 +598,6 @@ fn actual_commit_and_close_write_failures_preserve_allocations(
     #[values(SyncPolicy::Always, SyncPolicy::OnClose)] policy: SyncPolicy,
     #[values(false, true)] cleanup: bool,
 ) {
-    if matches!(operation, Terminal::Commit) && policy == SyncPolicy::OnClose && cleanup {
-        return;
-    }
     terminal_failure(operation, policy, fault, cleanup);
 }
 

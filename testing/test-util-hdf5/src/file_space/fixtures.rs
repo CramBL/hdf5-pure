@@ -59,7 +59,6 @@ pub fn fragmented_session(path: &Path, strategy: FileSpaceStrategy, holes: usize
         file.root().delete(&format!("data_{index:05}")).unwrap();
     }
     file.commit().unwrap();
-    file.sync().unwrap();
     file
 }
 
