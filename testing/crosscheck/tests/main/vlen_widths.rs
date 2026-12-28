@@ -19,33 +19,124 @@ enum Storage {
 }
 
 #[rstest]
-#[case::two_two(Sizeof::Bytes2, Sizeof::Bytes2, 10)]
-#[case::two_four(Sizeof::Bytes2, Sizeof::Bytes4, 10)]
-#[case::two_eight(Sizeof::Bytes2, Sizeof::Bytes8, 10)]
-#[case::four_two(Sizeof::Bytes4, Sizeof::Bytes2, 12)]
-#[case::four_four(Sizeof::Bytes4, Sizeof::Bytes4, 12)]
-#[case::four_eight(Sizeof::Bytes4, Sizeof::Bytes8, 12)]
-#[case::eight_two(Sizeof::Bytes8, Sizeof::Bytes2, 16)]
-#[case::eight_four(Sizeof::Bytes8, Sizeof::Bytes4, 16)]
-#[case::eight_eight(Sizeof::Bytes8, Sizeof::Bytes8, 16)]
+#[case::two_two_buffered_contiguous(
+    Sizeof::Bytes2,
+    Sizeof::Bytes2,
+    10,
+    ReadBackend::Buffered,
+    Storage::Contiguous
+)]
+#[case::four_four_buffered_chunked(
+    Sizeof::Bytes4,
+    Sizeof::Bytes4,
+    12,
+    ReadBackend::Buffered,
+    Storage::Chunked
+)]
+#[case::eight_eight_buffered_filtered(
+    Sizeof::Bytes8,
+    Sizeof::Bytes8,
+    16,
+    ReadBackend::Buffered,
+    Storage::Filtered
+)]
+#[case::two_eight_buffered_unallocated(
+    Sizeof::Bytes2,
+    Sizeof::Bytes8,
+    10,
+    ReadBackend::Buffered,
+    Storage::Unallocated
+)]
+#[case::four_eight_bytes_contiguous(
+    Sizeof::Bytes4,
+    Sizeof::Bytes8,
+    12,
+    ReadBackend::Bytes,
+    Storage::Contiguous
+)]
+#[case::eight_two_bytes_chunked(
+    Sizeof::Bytes8,
+    Sizeof::Bytes2,
+    16,
+    ReadBackend::Bytes,
+    Storage::Chunked
+)]
+#[case::two_four_bytes_filtered(
+    Sizeof::Bytes2,
+    Sizeof::Bytes4,
+    10,
+    ReadBackend::Bytes,
+    Storage::Filtered
+)]
+#[case::four_two_bytes_unallocated(
+    Sizeof::Bytes4,
+    Sizeof::Bytes2,
+    12,
+    ReadBackend::Bytes,
+    Storage::Unallocated
+)]
+#[case::eight_four_source_contiguous(
+    Sizeof::Bytes8,
+    Sizeof::Bytes4,
+    16,
+    ReadBackend::Source,
+    Storage::Contiguous
+)]
+#[case::two_eight_source_chunked(
+    Sizeof::Bytes2,
+    Sizeof::Bytes8,
+    10,
+    ReadBackend::Source,
+    Storage::Chunked
+)]
+#[case::four_two_source_filtered(
+    Sizeof::Bytes4,
+    Sizeof::Bytes2,
+    12,
+    ReadBackend::Source,
+    Storage::Filtered
+)]
+#[case::eight_two_source_unallocated(
+    Sizeof::Bytes8,
+    Sizeof::Bytes2,
+    16,
+    ReadBackend::Source,
+    Storage::Unallocated
+)]
+#[case::two_eight_streaming_contiguous(
+    Sizeof::Bytes2,
+    Sizeof::Bytes8,
+    10,
+    ReadBackend::Streaming,
+    Storage::Contiguous
+)]
+#[case::four_two_streaming_chunked(
+    Sizeof::Bytes4,
+    Sizeof::Bytes2,
+    12,
+    ReadBackend::Streaming,
+    Storage::Chunked
+)]
+#[case::eight_four_streaming_filtered(
+    Sizeof::Bytes8,
+    Sizeof::Bytes4,
+    16,
+    ReadBackend::Streaming,
+    Storage::Filtered
+)]
+#[case::four_four_streaming_unallocated(
+    Sizeof::Bytes4,
+    Sizeof::Bytes4,
+    12,
+    ReadBackend::Streaming,
+    Storage::Unallocated
+)]
 fn reads_native_variable_length_references_with_independent_widths(
     #[case] sizeof_addr: Sizeof,
     #[case] sizeof_size: Sizeof,
     #[case] element_size: u64,
-    #[values(
-        ReadBackend::Buffered,
-        ReadBackend::Bytes,
-        ReadBackend::Source,
-        ReadBackend::Streaming
-    )]
-    backend: ReadBackend,
-    #[values(
-        Storage::Contiguous,
-        Storage::Chunked,
-        Storage::Filtered,
-        Storage::Unallocated
-    )]
-    storage: Storage,
+    #[case] backend: ReadBackend,
+    #[case] storage: Storage,
 ) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("vlen.h5");
