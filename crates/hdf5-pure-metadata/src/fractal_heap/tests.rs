@@ -20,6 +20,10 @@ use hdf5_pure_format::__private::{
     FractalHeapHugeObjectId, FractalHeapHugeObjectLayout, HugeIndirectKeyEncoding,
 };
 use rstest::rstest;
+use test_util::checksum;
+#[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+use test_util::conformance::FrameSpec;
+use test_util::conformance::{ChecksumUpdate, ChecksummedFrame};
 use test_util::fractal_heap;
 use test_util::widths::Widths;
 use test_util_io::{CountingReadAt, NonResidentBytes, ObservedReadAt, OriginReadAt};
@@ -133,26 +137,75 @@ fn source_header_reads_use_the_effective_physical_base(
     );
 }
 
+#[test]
+fn a_source_short_read_remains_a_source_error() {
+    let bytes = fractal_heap::Header::new(256).build(Widths::EIGHT);
+    let addresses = AddressMap::from_effective_base(BaseAddress::ZERO);
+    ChecksummedFrame::new(&bytes).check_truncated_prefixes(
+        |prefix| {
+            let source = NonResidentBytes::new(prefix);
+            let stored = stored_view(&source, addresses);
+            read_header_and_range_from_source(
+                &HeapSource::new(&stored),
+                RelativeAddress::ZERO,
+                FORMAT_WIDTHS,
+            )
+        },
+        |available, err| {
+            let expected = if available < FractalHeapHeaderFrame::PREFIX_LEN {
+                FractalHeapHeaderFrame::PREFIX_LEN
+            } else {
+                bytes.len()
+            };
+            assert_eq!(
+                err,
+                FormatError::UnexpectedSourceEof {
+                    expected: expected.to_u64(),
+                    available: available.to_u64(),
+                },
+                "prefix length {available}"
+            );
+        },
+    );
+}
+
 #[rstest]
-#[case::prefix(8, 9)]
-#[case::header(145, 146)]
-fn a_source_short_read_remains_a_source_error(#[case] available: usize, #[case] expected: usize) {
-    let mut bytes = fractal_heap::Header::new(256).build(Widths::EIGHT);
-    bytes.truncate(available);
-    let source = NonResidentBytes::new(&bytes);
-    let stored = stored_view(&source, AddressMap::from_effective_base(BaseAddress::ZERO));
-    assert_eq!(
+fn source_header_reads_reject_invalid_framing(
+    #[values(ChecksumUpdate::Preserve, ChecksumUpdate::Restamp)] update: ChecksumUpdate,
+) {
+    let bytes = fractal_heap::Header::new(256).build(Widths::EIGHT);
+    let addresses = AddressMap::from_effective_base(BaseAddress::ZERO);
+    let frame = ChecksummedFrame::new(&bytes);
+    let read = |image: &[u8]| {
+        let source = NonResidentBytes::new(image);
+        let stored = stored_view(&source, addresses);
         read_header_and_range_from_source(
             &HeapSource::new(&stored),
             RelativeAddress::ZERO,
             FORMAT_WIDTHS,
         )
-        .unwrap_err(),
-        FormatError::UnexpectedSourceEof {
-            expected: expected.to_u64(),
-            available: available.to_u64()
-        }
-    );
+    };
+    frame.check_bad_signature(0, b"XXXX", update, |mutated| {
+        assert_eq!(
+            read(mutated).unwrap_err(),
+            FormatError::InvalidFractalHeapSignature
+        );
+    });
+    frame.check_bad_versions(4, [1, 2], update, |version, mutated| {
+        assert_eq!(
+            read(mutated).unwrap_err(),
+            FormatError::InvalidFractalHeapVersion(version)
+        );
+    });
+    frame.check_bad_checksum(|mutated, corrupted| {
+        assert_eq!(
+            read(mutated).unwrap_err(),
+            FormatError::ChecksumMismatch {
+                expected: corrupted.stored,
+                computed: corrupted.computed,
+            }
+        );
+    });
 }
 
 #[test]
@@ -954,20 +1007,13 @@ fn huge_source_truncation_differs_from_a_missing_parser_region(
     #[values(false, true)] direct: bool,
     #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
 ) {
-    let mut heap = HugeHeap::new(
+    let heap = HugeHeap::new(
         direct,
         Some(HugeFilters::new(test_data::deflate_pipeline(), 0)),
         0,
     );
-    heap.image.pop();
-    assert_eq!(
-        heap.read(backend, HugeObjectReadLimits::UNLIMITED)
-            .unwrap_err(),
-        FormatError::UnexpectedSourceEof {
-            expected: HUGE_PAYLOAD_AT + heap.encoded_size,
-            available: heap.image.len().to_u64()
-        }
-    );
+    let start = HUGE_PAYLOAD_AT.to_usize().unwrap();
+    let end = start + heap.encoded_size.to_usize().unwrap();
     let layout = FractalHeapHugeObjectLayout::new(
         &heap.header,
         FORMAT_WIDTHS,
@@ -975,23 +1021,46 @@ fn huge_source_truncation_differs_from_a_missing_parser_region(
         HugeIndirectKeyEncoding::Libhdf5,
     )
     .unwrap();
-    let reference = match layout.parse_id(&heap.id).unwrap() {
-        FractalHeapHugeObjectId::Direct(reference) => reference,
-        FractalHeapHugeObjectId::Indirect(lookup) => {
-            let tracker = layout.parse_tracker(heap.region()).unwrap();
-            layout
-                .resolve(&lookup, &tracker.parse_record(&heap.record).unwrap())
-                .unwrap()
-        }
-    };
-    assert_eq!(
-        reference.parse(heap.region()).unwrap_err(),
-        FormatError::InsufficientRegion {
-            required_start: HUGE_PAYLOAD_AT,
-            required_length: heap.encoded_size,
-            provided_start: 0,
-            provided_length: heap.image.len().to_u64()
-        }
+    let frame = FrameSpec::subframe(&heap.image, start..end);
+    frame.check_truncated_prefixes(
+        |prefix| heap.read_from(prefix, backend, HugeObjectReadLimits::UNLIMITED),
+        |available, err| {
+            assert_eq!(
+                err,
+                FormatError::UnexpectedSourceEof {
+                    expected: HUGE_PAYLOAD_AT + heap.encoded_size,
+                    available: available.to_u64(),
+                },
+                "prefix length {available}"
+            );
+        },
+    );
+    frame.check_truncated_prefixes(
+        |prefix| {
+            let region = HugeHeap::region_of(prefix);
+            let reference = match layout.parse_id(&heap.id).unwrap() {
+                FractalHeapHugeObjectId::Direct(reference) => reference,
+                FractalHeapHugeObjectId::Indirect(lookup) => {
+                    let tracker = layout.parse_tracker(region).unwrap();
+                    layout
+                        .resolve(&lookup, &tracker.parse_record(&heap.record).unwrap())
+                        .unwrap()
+                }
+            };
+            reference.parse(region)
+        },
+        |available, err| {
+            assert_eq!(
+                err,
+                FormatError::InsufficientRegion {
+                    required_start: HUGE_PAYLOAD_AT,
+                    required_length: heap.encoded_size,
+                    provided_start: 0,
+                    provided_length: available.to_u64(),
+                },
+                "prefix length {available}"
+            );
+        },
     );
 }
 
@@ -1238,17 +1307,20 @@ fn huge_index_checks_type_and_exact_record_size(
 fn huge_index_metadata_checksums_remain_required(
     #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
 ) {
-    let mut heap = HugeHeap::new(false, None, 0);
-    heap.image[HUGE_NODE_AT as usize + HUGE_NODE_PREFIX_LEN] ^= 1;
-    let checksum_at = HUGE_NODE_AT as usize + HUGE_NODE_PREFIX_LEN + heap.record.len();
-    let expected = test_util::bytes::u32_at(&heap.image, checksum_at);
-    let computed = hdf5_pure_format::__private::jenkins_lookup3(
-        &heap.image[HUGE_NODE_AT as usize..checksum_at],
-    );
-    assert_eq!(
-        heap.read(backend, HugeObjectReadLimits::UNLIMITED)
-            .unwrap_err(),
-        FormatError::ChecksumMismatch { expected, computed }
+    let heap = HugeHeap::new(false, None, 0);
+    let node_start = HUGE_NODE_AT.to_usize().unwrap();
+    let node_end = node_start + HUGE_NODE_PREFIX_LEN + heap.record.len() + checksum::CHECKSUM;
+    ChecksummedFrame::subframe(&heap.image, node_start..node_end).check_bad_checksum(
+        |mutated, corrupted| {
+            assert_eq!(
+                heap.read_from(mutated, backend, HugeObjectReadLimits::UNLIMITED)
+                    .unwrap_err(),
+                FormatError::ChecksumMismatch {
+                    expected: corrupted.stored,
+                    computed: corrupted.computed,
+                }
+            );
+        },
     );
 }
 
@@ -1691,13 +1763,22 @@ impl HugeHeap {
         backend: ReadBackend,
         limits: HugeObjectReadLimits,
     ) -> Result<Vec<u8>, FormatError> {
+        self.read_from(&self.image, backend, limits)
+    }
+
+    fn read_from(
+        &self,
+        image: &[u8],
+        backend: ReadBackend,
+        limits: HugeObjectReadLimits,
+    ) -> Result<Vec<u8>, FormatError> {
         let addresses = AddressMap::from_effective_base(BaseAddress::new(self.base));
-        let source = NonResidentBytes::new(&self.image);
+        let source = NonResidentBytes::new(image);
         let stored = stored_view(&source, addresses);
         let source = if matches!(backend, ReadBackend::Streaming) {
             HeapSource::new(&stored)
         } else {
-            let resident = PhysicalBytes::new(&self.image, addresses).stored()?;
+            let resident = PhysicalBytes::new(image, addresses).stored()?;
             return HeapObjectReader::with_huge_limits(
                 HeapSource::resident(resident),
                 &self.header,
@@ -1721,9 +1802,14 @@ impl HugeHeap {
 
     #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
     fn region(&self) -> FileRegion<'_> {
+        Self::region_of(&self.image)
+    }
+
+    #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
+    fn region_of(image: &[u8]) -> FileRegion<'_> {
         FileRegion::new(
-            FileRange::new(PhysicalAddress::new(0), self.image.len().to_u64()).unwrap(),
-            &self.image,
+            FileRange::new(PhysicalAddress::new(0), image.len().to_u64()).unwrap(),
+            image,
         )
         .unwrap()
     }
