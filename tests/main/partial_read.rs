@@ -1220,83 +1220,135 @@ fn oversized_region_buffers_return_a_platform_error(#[case] rows: u64) {
 #[case::contiguous(LayoutKind::Contiguous)]
 #[case::chunked(LayoutKind::Chunked)]
 #[case::unallocated_fill(LayoutKind::UnallocatedFill)]
-fn generic_read_region_and_read_rows_cover_numeric_byte_array_and_fixed_ascii_layouts(
+fn numeric_region_reads_convert_to_every_numeric_type_across_layouts(
     #[case] layout: LayoutKind,
     #[values(ReadBackend::Bytes, ReadBackend::Source, ReadBackend::Streaming)] backend: ReadBackend,
 ) {
-    let numeric: Vec<i32> = (0..12).collect();
-    let bytes: Vec<[u8; 3]> = (0..12u8).map(|i| [i, i + 10, i + 20]).collect();
-    let ascii: Vec<FixedAscii<4>> = (0..12u8)
-        .map(|i| FixedAscii::new(format!("k{i:02}")).unwrap())
-        .collect();
-    let strings = [
-        "s00", "s01", "s02", "s03", "s04", "s05", "s06", "s07", "s08", "s09", "s10", "s11",
-    ];
-    let fill_i32 = 42i32;
-    let fill_bytes = [9u8, 8, 7];
-    let fill_ascii = FixedAscii::<4>::new("nil").unwrap();
+    let file = backend
+        .open_image(build_numeric_layout_image(layout))
+        .unwrap();
+    let expected = if layout == LayoutKind::UnallocatedFill {
+        vec![42i32; 4]
+    } else {
+        vec![5, 6, 9, 10]
+    };
+    let dataset = file.dataset("num").unwrap();
+    let slab = Hyperslab::new([1..3, 1..3]);
+    assert_eq!(dataset.read_region::<i32>(slab).unwrap(), expected);
+    assert_eq!(
+        dataset.read_region::<f64>(slab).unwrap(),
+        expected.iter().map(|&v| f64::from(v)).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        dataset.read_region::<f32>((1..=2, 1..3)).unwrap(),
+        expected.iter().map(|&v| v as f32).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        dataset.read_region::<i8>((1.., 1..=2)).unwrap(),
+        expected.iter().map(|&v| v as i8).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        dataset.read_region::<i16>([1..=2, 1..=2]).unwrap(),
+        expected.iter().map(|&v| v as i16).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        dataset
+            .read_region::<i64>(Hyperslab::starting_at(&[1, 1]).with_count(&[2, 2]))
+            .unwrap(),
+        expected.iter().map(|&v| i64::from(v)).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        dataset.read_region::<u8>([1..3, 1..3]).unwrap(),
+        expected.iter().map(|&v| v as u8).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        dataset.read_region::<u16>([1..3, 1..3]).unwrap(),
+        expected.iter().map(|&v| v as u16).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        dataset.read_region::<u32>([1..3, 1..3]).unwrap(),
+        expected.iter().map(|&v| v as u32).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        dataset.read_region::<u64>([1..3, 1..3]).unwrap(),
+        expected.iter().map(|&v| v as u64).collect::<Vec<_>>()
+    );
+}
 
-    let image = match layout {
+#[rstest]
+#[case::compact(LayoutKind::Compact)]
+#[case::contiguous(LayoutKind::Contiguous)]
+#[case::chunked(LayoutKind::Chunked)]
+#[case::unallocated_fill(LayoutKind::UnallocatedFill)]
+fn numeric_region_and_row_reads_accept_range_forms_and_match_raw_bytes_across_layouts(
+    #[case] layout: LayoutKind,
+    #[values(ReadBackend::Bytes, ReadBackend::Source, ReadBackend::Streaming)] backend: ReadBackend,
+) {
+    let file = backend
+        .open_image(build_numeric_layout_image(layout))
+        .unwrap();
+    let expected_sub = if layout == LayoutKind::UnallocatedFill {
+        vec![42i32; 4]
+    } else {
+        vec![5, 6, 9, 10]
+    };
+    let expected_rows = if layout == LayoutKind::UnallocatedFill {
+        vec![42i32; 8]
+    } else {
+        vec![4, 5, 6, 7, 8, 9, 10, 11]
+    };
+    let dataset = file.dataset("num").unwrap();
+    let full = dataset.read::<i32>().unwrap();
+    assert_eq!(
+        dataset.read_region::<i32>((1.., ..)).unwrap(),
+        expected_rows
+    );
+    assert_eq!(
+        dataset
+            .read_region::<i32>(Hyperslab::starting_at(&[1, 0]))
+            .unwrap(),
+        expected_rows
+    );
+    assert_eq!(dataset.read_rows::<i32>(1..).unwrap(), expected_rows);
+    assert_eq!(dataset.read_rows::<i32>(1..3).unwrap(), expected_rows);
+    assert_eq!(dataset.read_rows::<i32>(1..=2).unwrap(), expected_rows);
+    assert_eq!(dataset.read_rows::<i32>(..).unwrap(), full);
+    assert_eq!(dataset.read_rows::<i32>(..2).unwrap(), full[..8]);
+    assert_eq!(dataset.read_rows::<i32>(..=1).unwrap(), full[..8]);
+    assert_eq!(dataset.read_region::<i32>([.., ..]).unwrap(), full);
+    assert_eq!(
+        dataset
+            .read_raw_region(Hyperslab::new([1..3, 1..3]))
+            .unwrap(),
+        expected_sub
+            .iter()
+            .flat_map(|value| value.to_le_bytes())
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        dataset.read_raw_rows(1..).unwrap(),
+        expected_rows
+            .iter()
+            .flat_map(|value| value.to_le_bytes())
+            .collect::<Vec<_>>()
+    );
+}
+
+fn build_numeric_layout_image(layout: LayoutKind) -> Vec<u8> {
+    let numeric: Vec<i32> = (0..12).collect();
+    match layout {
         LayoutKind::Compact => {
-            let num_raw: Vec<u8> = numeric.iter().flat_map(|v| v.to_le_bytes()).collect();
-            let bin_raw: Vec<u8> = bytes.iter().flat_map(|v| *v).collect();
-            let asc_raw: Vec<u8> = ascii.iter().flat_map(|v| *v.as_bytes()).collect();
-            let str_raw: Vec<u8> = strings
+            let raw: Vec<u8> = numeric
                 .iter()
-                .flat_map(|s| {
-                    let mut slot = [0u8; 4];
-                    slot[..s.len()].copy_from_slice(s.as_bytes());
-                    slot
-                })
+                .flat_map(|value| value.to_le_bytes())
                 .collect();
-            compact_datasets_file(&[
-                ("num", Datatype::i32(), &[3, 4], &num_raw),
-                (
-                    "bin",
-                    <[u8; 3] as H5Element>::datatype().unwrap(),
-                    &[3, 4],
-                    &bin_raw,
-                ),
-                (
-                    "asc",
-                    <FixedAscii<4> as H5Element>::datatype().unwrap(),
-                    &[3, 4],
-                    &asc_raw,
-                ),
-                (
-                    "fixed_str",
-                    Datatype::String(StringType::new(
-                        const { NonZeroU32::new(4).unwrap() },
-                        StringPadding::NullPad,
-                        CharacterSet::Utf8,
-                    )),
-                    &[3, 4],
-                    &str_raw,
-                ),
-            ])
+            compact_datasets_file(&[("num", Datatype::i32(), &[3, 4], &raw)])
         }
         LayoutKind::Contiguous => {
             let mut builder = FileBuilder::new();
             builder
                 .create_dataset("num")
                 .with_data(&numeric)
-                .with_shape(&[3, 4]);
-            builder
-                .create_dataset("bin")
-                .with_data(&bytes)
-                .with_shape(&[3, 4]);
-            builder
-                .create_dataset("asc")
-                .with_data(&ascii)
-                .with_shape(&[3, 4]);
-            builder
-                .create_dataset("fixed_str")
-                .with_strings(&strings)
-                .unwrap()
-                .with_shape(&[3, 4]);
-            builder
-                .create_dataset("vlen_str")
-                .with_vlen_strings(&strings)
                 .with_shape(&[3, 4]);
             builder.finish().unwrap()
         }
@@ -1308,27 +1360,6 @@ fn generic_read_region_and_read_rows_cover_numeric_byte_array_and_fixed_ascii_la
                 .with_shape(&[3, 4])
                 .with_chunks(&[2, 2])
                 .with_deflate(DeflateLevel::Four);
-            builder
-                .create_dataset("bin")
-                .with_data(&bytes)
-                .with_shape(&[3, 4])
-                .with_chunks(&[2, 2]);
-            builder
-                .create_dataset("asc")
-                .with_data(&ascii)
-                .with_shape(&[3, 4])
-                .with_chunks(&[2, 2]);
-            builder
-                .create_dataset("fixed_str")
-                .with_strings(&strings)
-                .unwrap()
-                .with_shape(&[3, 4])
-                .with_chunks(&[2, 2]);
-            builder
-                .create_dataset("vlen_str")
-                .with_vlen_strings(&strings)
-                .with_shape(&[3, 4])
-                .with_chunks(&[2, 2]);
             builder.finish().unwrap()
         }
         LayoutKind::UnallocatedFill => {
@@ -1336,50 +1367,208 @@ fn generic_read_region_and_read_rows_cover_numeric_byte_array_and_fixed_ascii_la
             builder
                 .create_dataset("num")
                 .with_unallocated_storage_for::<i32>(&[3, 4])
-                .with_fill_value(fill_i32);
+                .with_fill_value(42i32);
+            builder.finish().unwrap()
+        }
+    }
+}
+
+#[rstest]
+#[case::compact(LayoutKind::Compact)]
+#[case::contiguous(LayoutKind::Contiguous)]
+#[case::chunked(LayoutKind::Chunked)]
+#[case::unallocated_fill(LayoutKind::UnallocatedFill)]
+fn byte_array_region_and_row_reads_match_expected_values_across_layouts(
+    #[case] layout: LayoutKind,
+    #[values(ReadBackend::Bytes, ReadBackend::Source, ReadBackend::Streaming)] backend: ReadBackend,
+) {
+    let bytes: Vec<[u8; 3]> = (0..12u8).map(|i| [i, i + 10, i + 20]).collect();
+    let fill = [9u8, 8, 7];
+    let image = match layout {
+        LayoutKind::Compact => {
+            let raw: Vec<u8> = bytes.iter().flat_map(|value| *value).collect();
+            compact_datasets_file(&[(
+                "bin",
+                <[u8; 3] as H5Element>::datatype().unwrap(),
+                &[3, 4],
+                &raw,
+            )])
+        }
+        LayoutKind::Contiguous => {
+            let mut builder = FileBuilder::new();
+            builder
+                .create_dataset("bin")
+                .with_data(&bytes)
+                .with_shape(&[3, 4]);
+            builder.finish().unwrap()
+        }
+        LayoutKind::Chunked => {
+            let mut builder = FileBuilder::new();
+            builder
+                .create_dataset("bin")
+                .with_data(&bytes)
+                .with_shape(&[3, 4])
+                .with_chunks(&[2, 2]);
+            builder.finish().unwrap()
+        }
+        LayoutKind::UnallocatedFill => {
+            let mut builder = FileBuilder::new();
             builder
                 .create_dataset("bin")
                 .with_unallocated_storage_for::<[u8; 3]>(&[3, 4])
-                .with_fill_value(fill_bytes);
+                .with_fill_value(fill);
+            builder.finish().unwrap()
+        }
+    };
+    let expected = if layout == LayoutKind::UnallocatedFill {
+        vec![fill; 4]
+    } else {
+        vec![bytes[5], bytes[6], bytes[9], bytes[10]]
+    };
+    let file = backend.open_image(image).unwrap();
+    let dataset = file.dataset("bin").unwrap();
+    assert_eq!(
+        dataset
+            .read_region::<[u8; 3]>(Hyperslab::new([1..3, 1..3]))
+            .unwrap(),
+        expected
+    );
+    assert_eq!(
+        dataset.read_rows::<[u8; 3]>(1..=2).unwrap(),
+        dataset.read::<[u8; 3]>().unwrap()[4..12]
+    );
+}
+
+#[rstest]
+#[case::compact(LayoutKind::Compact)]
+#[case::contiguous(LayoutKind::Contiguous)]
+#[case::chunked(LayoutKind::Chunked)]
+#[case::unallocated_fill(LayoutKind::UnallocatedFill)]
+fn fixed_ascii_region_and_row_reads_match_expected_values_across_layouts(
+    #[case] layout: LayoutKind,
+    #[values(ReadBackend::Bytes, ReadBackend::Source, ReadBackend::Streaming)] backend: ReadBackend,
+) {
+    let ascii: Vec<FixedAscii<4>> = (0..12u8)
+        .map(|i| FixedAscii::new(format!("k{i:02}")).unwrap())
+        .collect();
+    let fill = FixedAscii::<4>::new("nil").unwrap();
+    let image = match layout {
+        LayoutKind::Compact => {
+            let raw: Vec<u8> = ascii.iter().flat_map(|value| *value.as_bytes()).collect();
+            compact_datasets_file(&[(
+                "asc",
+                <FixedAscii<4> as H5Element>::datatype().unwrap(),
+                &[3, 4],
+                &raw,
+            )])
+        }
+        LayoutKind::Contiguous => {
+            let mut builder = FileBuilder::new();
+            builder
+                .create_dataset("asc")
+                .with_data(&ascii)
+                .with_shape(&[3, 4]);
+            builder.finish().unwrap()
+        }
+        LayoutKind::Chunked => {
+            let mut builder = FileBuilder::new();
+            builder
+                .create_dataset("asc")
+                .with_data(&ascii)
+                .with_shape(&[3, 4])
+                .with_chunks(&[2, 2]);
+            builder.finish().unwrap()
+        }
+        LayoutKind::UnallocatedFill => {
+            let mut builder = FileBuilder::new();
             builder
                 .create_dataset("asc")
                 .with_unallocated_storage_for::<FixedAscii<4>>(&[3, 4])
-                .with_fill_value(fill_ascii);
+                .with_fill_value(fill);
+            builder.finish().unwrap()
+        }
+    };
+    let expected = if layout == LayoutKind::UnallocatedFill {
+        vec![fill; 4]
+    } else {
+        vec![ascii[5], ascii[6], ascii[9], ascii[10]]
+    };
+    let file = backend.open_image(image).unwrap();
+    let dataset = file.dataset("asc").unwrap();
+    assert_eq!(
+        dataset
+            .read_region::<FixedAscii<4>>(Hyperslab::new([1..3, 1..3]))
+            .unwrap(),
+        expected
+    );
+    assert_eq!(
+        dataset.read_rows::<FixedAscii<4>>(1..).unwrap(),
+        dataset.read::<FixedAscii<4>>().unwrap()[4..12]
+    );
+}
+
+#[rstest]
+#[case::compact(LayoutKind::Compact)]
+#[case::contiguous(LayoutKind::Contiguous)]
+#[case::chunked(LayoutKind::Chunked)]
+#[case::unallocated_fill(LayoutKind::UnallocatedFill)]
+fn fixed_string_region_and_row_reads_match_expected_values_across_layouts(
+    #[case] layout: LayoutKind,
+    #[values(ReadBackend::Bytes, ReadBackend::Source, ReadBackend::Streaming)] backend: ReadBackend,
+) {
+    let strings = [
+        "s00", "s01", "s02", "s03", "s04", "s05", "s06", "s07", "s08", "s09", "s10", "s11",
+    ];
+    let image = match layout {
+        LayoutKind::Compact => {
+            let raw: Vec<u8> = strings
+                .iter()
+                .flat_map(|s| {
+                    let mut slot = [0u8; 4];
+                    slot[..s.len()].copy_from_slice(s.as_bytes());
+                    slot
+                })
+                .collect();
+            compact_datasets_file(&[(
+                "fixed_str",
+                Datatype::String(StringType::new(
+                    const { NonZeroU32::new(4).unwrap() },
+                    StringPadding::NullPad,
+                    CharacterSet::Utf8,
+                )),
+                &[3, 4],
+                &raw,
+            )])
+        }
+        LayoutKind::Contiguous => {
+            let mut builder = FileBuilder::new();
+            builder
+                .create_dataset("fixed_str")
+                .with_strings(&strings)
+                .unwrap()
+                .with_shape(&[3, 4]);
+            builder.finish().unwrap()
+        }
+        LayoutKind::Chunked => {
+            let mut builder = FileBuilder::new();
+            builder
+                .create_dataset("fixed_str")
+                .with_strings(&strings)
+                .unwrap()
+                .with_shape(&[3, 4])
+                .with_chunks(&[2, 2]);
+            builder.finish().unwrap()
+        }
+        LayoutKind::UnallocatedFill => {
+            let mut builder = FileBuilder::new();
             builder
                 .create_dataset("fixed_str")
                 .with_unallocated_storage_for::<FixedAscii<4>>(&[3, 4])
                 .with_fill_value(FixedAscii::<4>::new("zzz").unwrap());
-            builder.create_dataset("vlen_str").with_unallocated_storage(
-                Datatype::VariableLength(VariableLengthType::String(
-                    VariableLengthStringType::new(StringPadding::NullTerminate, CharacterSet::Utf8),
-                )),
-                &[3, 4],
-            );
             builder.finish().unwrap()
         }
     };
-    let file = backend.open_image(image).unwrap();
-    let expected_num_sub = if layout == LayoutKind::UnallocatedFill {
-        vec![fill_i32; 4]
-    } else {
-        vec![5, 6, 9, 10]
-    };
-    let expected_num_rows = if layout == LayoutKind::UnallocatedFill {
-        vec![fill_i32; 8]
-    } else {
-        vec![4, 5, 6, 7, 8, 9, 10, 11]
-    };
-    let expected_bin_sub = if layout == LayoutKind::UnallocatedFill {
-        vec![fill_bytes; 4]
-    } else {
-        vec![bytes[5], bytes[6], bytes[9], bytes[10]]
-    };
-    let expected_asc_sub = if layout == LayoutKind::UnallocatedFill {
-        vec![fill_ascii; 4]
-    } else {
-        vec![ascii[5], ascii[6], ascii[9], ascii[10]]
-    };
-    let expected_fixed_str_sub: Vec<String> = if layout == LayoutKind::UnallocatedFill {
+    let expected: Vec<String> = if layout == LayoutKind::UnallocatedFill {
         vec!["zzz".into(); 4]
     } else {
         [strings[5], strings[6], strings[9], strings[10]]
@@ -1387,7 +1576,56 @@ fn generic_read_region_and_read_rows_cover_numeric_byte_array_and_fixed_ascii_la
             .map(str::to_owned)
             .collect()
     };
-    let expected_vlen_str_sub: Vec<String> = if layout == LayoutKind::UnallocatedFill {
+    let file = backend.open_image(image).unwrap();
+    let dataset = file.dataset("fixed_str").unwrap();
+    assert_eq!(
+        dataset
+            .read_string_region(Hyperslab::new([1..3, 1..3]))
+            .unwrap(),
+        expected
+    );
+    assert_eq!(
+        dataset.read_string_rows(1..3).unwrap(),
+        dataset.read_string().unwrap()[4..12]
+    );
+}
+
+#[rstest]
+#[case::contiguous(VariableLengthLayoutKind::Contiguous)]
+#[case::chunked(VariableLengthLayoutKind::Chunked)]
+#[case::unallocated_fill(VariableLengthLayoutKind::UnallocatedFill)]
+fn variable_length_string_region_and_row_reads_match_expected_values(
+    #[case] layout: VariableLengthLayoutKind,
+    #[values(ReadBackend::Bytes, ReadBackend::Source, ReadBackend::Streaming)] backend: ReadBackend,
+) {
+    let strings = [
+        "s00", "s01", "s02", "s03", "s04", "s05", "s06", "s07", "s08", "s09", "s10", "s11",
+    ];
+    let mut builder = FileBuilder::new();
+    match layout {
+        VariableLengthLayoutKind::Contiguous => {
+            builder
+                .create_dataset("vlen_str")
+                .with_vlen_strings(&strings)
+                .with_shape(&[3, 4]);
+        }
+        VariableLengthLayoutKind::Chunked => {
+            builder
+                .create_dataset("vlen_str")
+                .with_vlen_strings(&strings)
+                .with_shape(&[3, 4])
+                .with_chunks(&[2, 2]);
+        }
+        VariableLengthLayoutKind::UnallocatedFill => {
+            builder.create_dataset("vlen_str").with_unallocated_storage(
+                Datatype::VariableLength(VariableLengthType::String(
+                    VariableLengthStringType::new(StringPadding::NullTerminate, CharacterSet::Utf8),
+                )),
+                &[3, 4],
+            );
+        }
+    }
+    let expected: Vec<String> = if layout == VariableLengthLayoutKind::UnallocatedFill {
         vec![String::new(); 4]
     } else {
         [strings[5], strings[6], strings[9], strings[10]]
@@ -1395,156 +1633,25 @@ fn generic_read_region_and_read_rows_cover_numeric_byte_array_and_fixed_ascii_la
             .map(str::to_owned)
             .collect()
     };
-
-    let num = file.dataset("num").unwrap();
-    let slab = Hyperslab::new([1..3, 1..3]);
-    assert_eq!(num.read_region::<i32>(slab).unwrap(), expected_num_sub);
+    let file = backend.open_image(builder.finish().unwrap()).unwrap();
+    let dataset = file.dataset("vlen_str").unwrap();
     assert_eq!(
-        num.read_region::<f64>(slab).unwrap(),
-        expected_num_sub
-            .iter()
-            .map(|&v| f64::from(v))
-            .collect::<Vec<_>>()
-    );
-    assert_eq!(
-        num.read_region::<f32>((1..=2, 1..3)).unwrap(),
-        expected_num_sub
-            .iter()
-            .map(|&v| v as f32)
-            .collect::<Vec<_>>()
-    );
-    assert_eq!(
-        num.read_region::<i8>((1.., 1..=2)).unwrap(),
-        expected_num_sub
-            .iter()
-            .map(|&v| v as i8)
-            .collect::<Vec<_>>()
-    );
-    assert_eq!(
-        num.read_region::<i16>([1..=2, 1..=2]).unwrap(),
-        expected_num_sub
-            .iter()
-            .map(|&v| v as i16)
-            .collect::<Vec<_>>()
-    );
-    assert_eq!(
-        num.read_region::<i64>(Hyperslab::starting_at(&[1, 1]).with_count(&[2, 2]))
+        dataset
+            .read_string_region(Hyperslab::new([1..3, 1..3]))
             .unwrap(),
-        expected_num_sub
-            .iter()
-            .map(|&v| i64::from(v))
-            .collect::<Vec<_>>()
+        expected
     );
     assert_eq!(
-        num.read_region::<u8>([1..3, 1..3]).unwrap(),
-        expected_num_sub
-            .iter()
-            .map(|&v| v as u8)
-            .collect::<Vec<_>>()
+        dataset.read_string_rows(1..3).unwrap(),
+        dataset.read_string().unwrap()[4..12]
     );
-    assert_eq!(
-        num.read_region::<u16>([1..3, 1..3]).unwrap(),
-        expected_num_sub
-            .iter()
-            .map(|&v| v as u16)
-            .collect::<Vec<_>>()
-    );
-    assert_eq!(
-        num.read_region::<u32>([1..3, 1..3]).unwrap(),
-        expected_num_sub
-            .iter()
-            .map(|&v| v as u32)
-            .collect::<Vec<_>>()
-    );
-    assert_eq!(
-        num.read_region::<u64>([1..3, 1..3]).unwrap(),
-        expected_num_sub
-            .iter()
-            .map(|&v| v as u64)
-            .collect::<Vec<_>>()
-    );
+}
 
-    assert_eq!(
-        num.read_region::<i32>((1.., ..)).unwrap(),
-        expected_num_rows
-    );
-    assert_eq!(
-        num.read_region::<i32>(Hyperslab::starting_at(&[1, 0]))
-            .unwrap(),
-        expected_num_rows
-    );
-    assert_eq!(num.read_rows::<i32>(1..).unwrap(), expected_num_rows);
-    assert_eq!(num.read_rows::<i32>(1..3).unwrap(), expected_num_rows);
-    assert_eq!(num.read_rows::<i32>(1..=2).unwrap(), expected_num_rows);
-    assert_eq!(
-        num.read_rows::<i32>(..).unwrap(),
-        num.read::<i32>().unwrap()
-    );
-    assert_eq!(
-        num.read_rows::<i32>(..2).unwrap(),
-        num.read::<i32>().unwrap()[..8]
-    );
-    assert_eq!(
-        num.read_rows::<i32>(..=1).unwrap(),
-        num.read::<i32>().unwrap()[..8]
-    );
-    assert_eq!(
-        num.read_region::<i32>([.., ..]).unwrap(),
-        num.read::<i32>().unwrap()
-    );
-    assert_eq!(
-        num.read_raw_region(slab).unwrap(),
-        expected_num_sub
-            .iter()
-            .flat_map(|value| value.to_le_bytes())
-            .collect::<Vec<_>>()
-    );
-    assert_eq!(
-        num.read_raw_rows(1..).unwrap(),
-        expected_num_rows
-            .iter()
-            .flat_map(|value| value.to_le_bytes())
-            .collect::<Vec<_>>()
-    );
-
-    let bin = file.dataset("bin").unwrap();
-    assert_eq!(bin.read_region::<[u8; 3]>(slab).unwrap(), expected_bin_sub);
-    assert_eq!(
-        bin.read_rows::<[u8; 3]>(1..=2).unwrap(),
-        bin.read::<[u8; 3]>().unwrap()[4..12]
-    );
-
-    let asc = file.dataset("asc").unwrap();
-    assert_eq!(
-        asc.read_region::<FixedAscii<4>>(slab).unwrap(),
-        expected_asc_sub
-    );
-    assert_eq!(
-        asc.read_rows::<FixedAscii<4>>(1..).unwrap(),
-        asc.read::<FixedAscii<4>>().unwrap()[4..12]
-    );
-
-    let fixed_str = file.dataset("fixed_str").unwrap();
-    assert_eq!(
-        fixed_str.read_string_region(slab).unwrap(),
-        expected_fixed_str_sub
-    );
-    assert_eq!(
-        fixed_str.read_string_rows(1..3).unwrap(),
-        fixed_str.read_string().unwrap()[4..12]
-    );
-
-    if layout != LayoutKind::Compact {
-        let vlen_str = file.dataset("vlen_str").unwrap();
-        assert_eq!(
-            vlen_str.read_string_region(slab).unwrap(),
-            expected_vlen_str_sub
-        );
-        assert_eq!(
-            vlen_str.read_string_rows(1..3).unwrap(),
-            vlen_str.read_string().unwrap()[4..12]
-        );
-    }
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum VariableLengthLayoutKind {
+    Chunked,
+    Contiguous,
+    UnallocatedFill,
 }
 
 #[test]
