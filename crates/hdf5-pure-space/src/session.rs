@@ -1,4 +1,3 @@
-use alloc::vec::Vec;
 use core::iter::Peekable;
 
 use hdf5_pure_core::__private::ByteLength;
@@ -11,7 +10,6 @@ use hdf5_pure_core::RelativeAddress;
 use super::admission::TrackedSpace as _;
 use super::aggregator::{AggregationError, ClassicAggregators};
 use super::allocation::AllocationClass;
-use super::deferred::DeferredFrees;
 use super::extent::Extent;
 use super::list::{self, FreeList, FreeListError};
 use super::paged::{
@@ -42,7 +40,6 @@ pub enum SessionSpace {
 pub struct FlatSpace {
     free: FreeList,
     tail_drops: FreeList,
-    deferred: DeferredFrees,
     threshold: ByteLength,
     reused_allocations: u64,
 }
@@ -71,7 +68,6 @@ impl FlatSpace {
 #[derive(Debug)]
 pub struct PagedSpace {
     paged: PagedEdit,
-    deferred: DeferredFrees,
     threshold: ByteLength,
     reused_allocations: u64,
 }
@@ -166,13 +162,11 @@ impl SessionSpace {
             Some(FileSpaceStrategy::FsmAggr) => Self::Flat(FlatSpace {
                 free: FreeList::new(),
                 tail_drops: FreeList::new(),
-                deferred: DeferredFrees::new(),
                 threshold,
                 reused_allocations: 0,
             }),
             Some(FileSpaceStrategy::Page) => Self::Paged(PagedSpace {
                 paged: PagedEdit::new(page_size),
-                deferred: DeferredFrees::new(),
                 threshold,
                 reused_allocations: 0,
             }),
@@ -231,13 +225,11 @@ impl SessionSpace {
             Some(FileSpaceStrategy::FsmAggr) => Self::Flat(FlatSpace {
                 free: FreeList::from_sorted(sections.into_iter().map(|(_, extent)| extent))?,
                 tail_drops: FreeList::new(),
-                deferred: DeferredFrees::new(),
                 threshold,
                 reused_allocations: 0,
             }),
             Some(FileSpaceStrategy::Page) => Self::Paged(PagedSpace {
                 paged: PagedEdit::from_persisted(page_size, sections)?,
-                deferred: DeferredFrees::new(),
                 threshold,
                 reused_allocations: 0,
             }),
@@ -839,81 +831,6 @@ impl SessionSpace {
         }
     }
 
-    pub fn defer_freed(&mut self, extent: Extent, class: FreeClass) {
-        match self {
-            Self::Disabled => {}
-            Self::Flat(space) => space.deferred.defer(extent, class),
-            Self::Paged(space) => space.deferred.defer(extent, class),
-        }
-    }
-
-    pub fn defer_freed_batch(&mut self, extents: impl IntoIterator<Item = (Extent, FreeClass)>) {
-        match self {
-            Self::Disabled => {}
-            Self::Flat(space) => space.deferred.defer_all(extents),
-            Self::Paged(space) => space.deferred.defer_all(extents),
-        }
-    }
-
-    /// Admits deferred freed extents into session space and retains flat sub-threshold tail drops reachable from `eoa`.
-    pub fn drain_deferred(
-        &mut self,
-        eoa: RelativeAddress,
-        aggregates: Option<&ClassicAggregators>,
-    ) -> bool {
-        match self {
-            Self::Disabled => false,
-            Self::Flat(space) => {
-                if space.deferred.is_empty() {
-                    return false;
-                }
-                let drained = space.deferred.take();
-                let dropped = space.free.release_each(
-                    space.threshold,
-                    drained.into_iter().map(|(extent, _)| (extent, ())),
-                );
-                space.retain_reachable_tail_drops(
-                    eoa,
-                    aggregates,
-                    dropped.into_iter().map(|(extent, ())| extent),
-                );
-                true
-            }
-            Self::Paged(space) => {
-                if space.deferred.is_empty() {
-                    return false;
-                }
-                let drained = space.deferred.take();
-                self.record_freed_batch(eoa, drained);
-                true
-            }
-        }
-    }
-
-    pub fn has_deferred_frees(&self) -> bool {
-        match self {
-            Self::Disabled => false,
-            Self::Flat(space) => !space.deferred.is_empty(),
-            Self::Paged(space) => !space.deferred.is_empty(),
-        }
-    }
-
-    pub fn deferred_bytes(&self) -> ByteLength {
-        match self {
-            Self::Disabled => ByteLength::new(0),
-            Self::Flat(space) => space.deferred.total_bytes(),
-            Self::Paged(space) => space.deferred.total_bytes(),
-        }
-    }
-
-    pub fn deferred_extents(&self) -> &[(Extent, FreeClass)] {
-        match self {
-            Self::Disabled => &[],
-            Self::Flat(space) => space.deferred.entries(),
-            Self::Paged(space) => space.deferred.entries(),
-        }
-    }
-
     /// Builds the flat free-space state that a persisting commit would publish.
     pub fn flat_post_free(
         &self,
@@ -1361,51 +1278,8 @@ impl SessionSpace {
         }
     }
 
-    /// Returns the first tracked or deferred free extent that overlaps `extent`.
-    pub fn overlapping_tracked_or_deferred(&self, extent: Extent) -> Option<Extent> {
-        self.overlapping_tracked(extent)
-            .or_else(|| self.deferred()?.overlapping(extent))
-    }
-
-    /// Returns `true` if `extent` overlaps tracked or deferred free space.
-    pub fn overlaps_tracked_or_deferred(&self, extent: Extent) -> bool {
-        self.overlapping_tracked_or_deferred(extent).is_some()
-    }
-
-    /// Returns one of `extents` and the tracked or deferred free extent it overlaps, if any does.
-    pub fn find_overlapping_tracked_or_deferred(
-        &self,
-        mut extents: Vec<Extent>,
-    ) -> Option<(Extent, Extent)> {
-        if let Some(overlap) = extents
-            .iter()
-            .find_map(|&extent| Some((extent, self.overlapping_tracked(extent)?)))
-        {
-            return Some(overlap);
-        }
-        extents.sort_unstable_by_key(|extent| extent.start());
-        // Dropping the covered extents leaves the ends sorted for `partition_point`.
-        let mut max_end = None;
-        extents.retain(|extent| {
-            let extends = max_end.is_none_or(|end| extent.end() > end);
-            if extends {
-                max_end = Some(extent.end());
-            }
-            extends
-        });
-        self.deferred()?
-            .entries()
-            .iter()
-            .find_map(|&(deferred, _)| {
-                let index = extents.partition_point(|extent| extent.end() <= deferred.start());
-                extents
-                    .get(index)
-                    .filter(|extent| extent.overlaps(deferred))
-                    .map(|&extent| (extent, deferred))
-            })
-    }
-
-    fn overlapping_tracked(&self, extent: Extent) -> Option<Extent> {
+    /// Returns the first tracked free extent that overlaps `extent`.
+    pub fn overlapping_tracked(&self, extent: Extent) -> Option<Extent> {
         match self {
             Self::Disabled => None,
             Self::Flat(space) => space
@@ -1413,14 +1287,6 @@ impl SessionSpace {
                 .overlapping(extent)
                 .or_else(|| space.tail_drops.overlapping(extent)),
             Self::Paged(space) => space.paged.overlapping_tracked(extent),
-        }
-    }
-
-    fn deferred(&self) -> Option<&DeferredFrees> {
-        match self {
-            Self::Disabled => None,
-            Self::Flat(space) => Some(&space.deferred),
-            Self::Paged(space) => Some(&space.deferred),
         }
     }
 }
@@ -1904,119 +1770,6 @@ mod tests {
         ));
     }
 
-    #[rstest]
-    #[case::aggr(Some(FileSpaceStrategy::Aggr))]
-    #[case::none(Some(FileSpaceStrategy::None))]
-    #[case::unreadable(None)]
-    fn disabled_space_discards_deferred_frees(#[case] strategy: Option<FileSpaceStrategy>) {
-        let mut space =
-            SessionSpace::from_strategy(strategy, ByteLength::new(1), FileSpacePageSize::DEFAULT);
-        let extent = Extent::new(RelativeAddress::new(4_096), ByteLength::new(256)).unwrap();
-        space.defer_freed(extent, FreeClass::Page(PageType::Raw));
-        space.defer_freed_batch([(extent, FreeClass::Dead)]);
-        assert!(!space.has_deferred_frees());
-        assert_eq!(space.deferred_bytes(), ByteLength::new(0));
-        assert_eq!(space.deferred_extents(), &[]);
-        assert!(!space.drain_deferred(RelativeAddress::new(8_192), None));
-    }
-
-    #[test]
-    fn flat_deferred_frees_stay_unavailable_until_drained_with_threshold() {
-        let mut space = SessionSpace::from_strategy(
-            Some(FileSpaceStrategy::FsmAggr),
-            ByteLength::new(64),
-            FileSpacePageSize::DEFAULT,
-        );
-        let small_isolated = Extent::new(RelativeAddress::new(100), ByteLength::new(32)).unwrap();
-        let big = Extent::new(RelativeAddress::new(500), ByteLength::new(128)).unwrap();
-        let adjacent_small = Extent::new(big.end(), ByteLength::new(16)).unwrap();
-        let eoa = RelativeAddress::new(2_000);
-
-        space.defer_freed(small_isolated, FreeClass::Dead);
-        space.defer_freed_batch([
-            (big, FreeClass::Page(PageType::Raw)),
-            (adjacent_small, FreeClass::Page(PageType::Meta)),
-        ]);
-
-        assert!(space.has_deferred_frees());
-        assert_eq!(space.deferred_bytes(), ByteLength::new(176));
-        assert_eq!(space.reusable_bytes().unwrap(), ByteLength::new(0));
-        assert_eq!(
-            space.allocate(ByteLength::new(32), AllocationClass::Raw),
-            None
-        );
-        assert_eq!(space.trailing_run_start(eoa), eoa);
-        assert!(space.flat_post_free(eoa, []).unwrap().0.is_empty());
-
-        let alloc_snap = space.allocation_snapshot();
-        space.restore_allocation(alloc_snap);
-        let append_snap = space.append_snapshot();
-        space.restore_append(append_snap);
-        assert_eq!(space.deferred_bytes(), ByteLength::new(176));
-
-        assert!(space.drain_deferred(eoa, None));
-        assert!(!space.has_deferred_frees());
-        assert_eq!(space.deferred_bytes(), ByteLength::new(0));
-        assert!(!space.drain_deferred(eoa, None));
-        assert_eq!(
-            space.reusable_sections().collect::<Vec<_>>(),
-            [Extent::new(big.start(), ByteLength::new(144)).unwrap()]
-        );
-        assert_eq!(
-            space.allocate(ByteLength::new(144), AllocationClass::Raw),
-            Extent::new(big.start(), ByteLength::new(144))
-        );
-    }
-
-    #[test]
-    fn paged_deferred_frees_preserve_classes_and_promote_whole_pages_on_drain() {
-        let page_size = FileSpacePageSize::DEFAULT;
-        let page = page_size.get();
-        let mut space = SessionSpace::from_strategy(
-            Some(FileSpaceStrategy::Page),
-            ByteLength::new(1),
-            page_size,
-        );
-        let meta_half = Extent::new(RelativeAddress::new(page), ByteLength::new(page / 2)).unwrap();
-        let raw_half = Extent::new(meta_half.end(), ByteLength::new(page / 2)).unwrap();
-        let meta_fragment =
-            Extent::new(RelativeAddress::new(2 * page), ByteLength::new(256)).unwrap();
-        let eoa = RelativeAddress::new(3 * page);
-
-        space.defer_freed_batch([
-            (meta_half, FreeClass::Page(PageType::Meta)),
-            (raw_half, FreeClass::Page(PageType::Raw)),
-            (meta_fragment, FreeClass::Page(PageType::Meta)),
-        ]);
-
-        assert!(space.has_deferred_frees());
-        assert_eq!(space.deferred_bytes(), ByteLength::new(page + 256));
-        assert_eq!(space.reusable_bytes().unwrap(), ByteLength::new(0));
-        assert_eq!(
-            space.allocate(ByteLength::new(256), AllocationClass::Metadata),
-            None
-        );
-        assert_eq!(
-            space.allocate(ByteLength::new(page), AllocationClass::Raw),
-            None
-        );
-
-        let alloc_snap = space.allocation_snapshot();
-        space.restore_allocation(alloc_snap);
-        let append_snap = space.append_snapshot();
-        space.restore_append(append_snap);
-        assert_eq!(space.deferred_bytes(), ByteLength::new(page + 256));
-
-        assert!(space.drain_deferred(eoa, None));
-        assert!(!space.has_deferred_frees());
-        assert_eq!(space.deferred_bytes(), ByteLength::new(0));
-        assert_eq!(
-            space.paged_sections().unwrap().raw(),
-            [Extent::new(RelativeAddress::new(page), ByteLength::new(page)).unwrap()]
-        );
-        assert_eq!(space.paged_sections().unwrap().metadata(), [meta_fragment]);
-    }
-
     #[test]
     fn reused_allocations_counter_tracks_direct_and_batched_allocations() {
         let mut flat = SessionSpace::from_strategy(
@@ -2129,92 +1882,32 @@ mod tests {
         assert_eq!(paged.trailing_run_start(eoa), RelativeAddress::new(page));
     }
 
-    #[test]
-    fn paged_drain_retains_trailing_whole_page_dropped_by_large_threshold() {
-        let page_size = FileSpacePageSize::DEFAULT;
-        let page = page_size.get();
-        let mut space = SessionSpace::from_strategy(
-            Some(FileSpaceStrategy::Page),
-            ByteLength::new(2 * page),
-            page_size,
-        );
-        let trailing_page =
-            Extent::new(RelativeAddress::new(2 * page), ByteLength::new(page)).unwrap();
-        let eoa = trailing_page.end();
-
-        space.defer_freed(trailing_page, FreeClass::Page(PageType::Raw));
-        assert!(space.drain_deferred(eoa, None));
-        assert_eq!(space.paged_sections().unwrap().raw(), [trailing_page]);
-        assert_eq!(space.trailing_run_start(eoa), trailing_page.start());
-    }
-
     #[rstest]
     #[case::disabled(FileSpaceStrategy::None)]
     #[case::flat(FileSpaceStrategy::FsmAggr)]
     #[case::page(FileSpaceStrategy::Page)]
-    fn session_space_overlap_query_covers_tracked_and_deferred_extents(
-        #[case] strategy: FileSpaceStrategy,
-    ) {
+    fn session_space_overlap_query_covers_tracked_extents(#[case] strategy: FileSpaceStrategy) {
         let mut space = SessionSpace::from_strategy(
             Some(strategy),
             ByteLength::new(1),
             FileSpacePageSize::DEFAULT,
         );
         let tracked = Extent::new(RelativeAddress::new(4_160), ByteLength::new(128)).unwrap();
-        let deferred = Extent::new(RelativeAddress::new(8_256), ByteLength::new(64)).unwrap();
         let disjoint = Extent::new(RelativeAddress::new(12_352), ByteLength::new(32)).unwrap();
         space.seed_persisted(Some(ManagerKind::PagedSmallRaw), tracked);
-        space.defer_freed(deferred, FreeClass::Page(PageType::Raw));
 
         if strategy == FileSpaceStrategy::None {
-            assert_eq!(space.overlapping_tracked_or_deferred(tracked), None);
-            assert_eq!(space.overlapping_tracked_or_deferred(deferred), None);
-            assert!(!space.overlaps_tracked_or_deferred(tracked));
+            assert_eq!(space.overlapping_tracked(tracked), None);
         } else {
             assert_eq!(
-                space.overlapping_tracked_or_deferred(
+                space.overlapping_tracked(
                     Extent::new(RelativeAddress::new(4_200), ByteLength::new(16)).unwrap()
                 ),
                 Some(tracked)
             );
-            assert_eq!(
-                space.overlapping_tracked_or_deferred(
-                    Extent::new(RelativeAddress::new(8_272), ByteLength::new(16)).unwrap()
-                ),
-                Some(deferred)
-            );
-            assert!(space.overlaps_tracked_or_deferred(tracked));
-            assert!(space.overlaps_tracked_or_deferred(deferred));
-            assert!(!space.overlaps_tracked_or_deferred(disjoint));
+            assert_eq!(space.overlapping_tracked(tracked), Some(tracked));
+            assert_eq!(space.overlapping_tracked(disjoint), None);
         }
-    }
-
-    #[rstest]
-    #[case::disjoint(&[(0, 100), (132, 100)], None)]
-    #[case::tracked(&[(110, 8), (310, 8)], Some(((310, 8), (300, 32))))]
-    #[case::deferred(&[(0, 50), (131, 8)], Some(((131, 8), (100, 32))))]
-    #[case::enclosing_a_nested_extent(&[(10, 110), (20, 10)], Some(((10, 110), (100, 32))))]
-    #[case::after_overlapping_extents(&[(20, 85), (10, 80)], Some(((20, 85), (100, 32))))]
-    fn batch_overlap_queries_return_an_overlapping_pair_or_none(
-        #[case] extents: &[(u64, u64)],
-        #[case] expected: Option<((u64, u64), (u64, u64))>,
-    ) {
-        let extent = |(start, length)| {
-            Extent::new(RelativeAddress::new(start), ByteLength::new(length)).unwrap()
-        };
-        let mut space = SessionSpace::from_strategy(
-            Some(FileSpaceStrategy::FsmAggr),
-            ByteLength::new(1),
-            FileSpacePageSize::DEFAULT,
-        );
-        space.seed_persisted(None, extent((300, 32)));
-        space.defer_freed(extent((100, 32)), FreeClass::Dead);
-        assert_eq!(
-            space.find_overlapping_tracked_or_deferred(
-                extents.iter().copied().map(extent).collect()
-            ),
-            expected.map(|(queried, free)| (extent(queried), extent(free)))
-        );
     }
 
     #[rstest]
@@ -2304,13 +1997,13 @@ mod tests {
             space.reclaimable_tail_start(eoa, Some(&aggregates)),
             RelativeAddress::new(12_000)
         );
+        assert_eq!(space.overlapping_tracked(upper_sub), Some(upper_sub));
         assert_eq!(
-            space.overlapping_tracked_or_deferred(upper_sub),
+            space.overlapping_tracked(
+                Extent::new(RelativeAddress::new(13_000), ByteLength::new(16)).unwrap()
+            ),
             Some(upper_sub)
         );
-        assert!(space.overlaps_tracked_or_deferred(
-            Extent::new(RelativeAddress::new(13_000), ByteLength::new(16)).unwrap()
-        ));
 
         space.record_non_persistent_freed(eoa, Some(&aggregates), [lower_sub, interior_drop]);
         assert_eq!(space.reusable_bytes().unwrap(), ByteLength::new(0));
@@ -2318,11 +2011,8 @@ mod tests {
             space.reclaimable_tail_start(eoa, Some(&aggregates)),
             RelativeAddress::new(10_000)
         );
-        assert_eq!(
-            space.overlapping_tracked_or_deferred(lower_sub),
-            Some(lower_sub)
-        );
-        assert_eq!(space.overlapping_tracked_or_deferred(interior_drop), None);
+        assert_eq!(space.overlapping_tracked(lower_sub), Some(lower_sub));
+        assert_eq!(space.overlapping_tracked(interior_drop), None);
 
         let cut = space
             .truncate_non_persistent_tail(eoa, Some(&mut aggregates))
@@ -2330,8 +2020,8 @@ mod tests {
         assert_eq!(cut, RelativeAddress::new(10_000));
         assert_eq!(aggregates, ClassicAggregators::new());
         assert_eq!(space.reusable_bytes().unwrap(), ByteLength::new(0));
-        assert_eq!(space.overlapping_tracked_or_deferred(upper_sub), None);
-        assert_eq!(space.overlapping_tracked_or_deferred(lower_sub), None);
+        assert_eq!(space.overlapping_tracked(upper_sub), None);
+        assert_eq!(space.overlapping_tracked(lower_sub), None);
     }
 
     #[test]
@@ -2451,54 +2141,5 @@ mod tests {
             .unwrap();
         assert_eq!(cut, RelativeAddress::new(expected_cut));
         assert_eq!(space.reusable_bytes().unwrap(), ByteLength::new(0));
-    }
-
-    #[test]
-    fn flat_deferred_drain_retains_sub_threshold_tail_across_interior_aggregate_window() {
-        let mut aggregates = ClassicAggregators::new();
-        let raw_alloc = aggregates
-            .allocate(
-                RelativeAddress::new(10_000),
-                NonZeroByteLength::new(2_000).unwrap(),
-                AllocationClass::Raw,
-            )
-            .unwrap();
-        let meta_alloc = aggregates
-            .allocate(
-                raw_alloc.end_of_allocation(),
-                NonZeroByteLength::new(3_000).unwrap(),
-                AllocationClass::Metadata,
-            )
-            .unwrap();
-        let eoa = meta_alloc.end_of_allocation();
-
-        let mut space = SessionSpace::from_strategy(
-            Some(FileSpaceStrategy::FsmAggr),
-            ByteLength::new(4_096),
-            FileSpacePageSize::DEFAULT,
-        );
-        let lower_sub = Extent::new(RelativeAddress::new(10_000), ByteLength::new(2_000)).unwrap();
-        let upper_sub = Extent::new(RelativeAddress::new(12_048), ByteLength::new(3_000)).unwrap();
-        space.defer_freed_batch([(lower_sub, FreeClass::Dead), (upper_sub, FreeClass::Dead)]);
-        assert!(space.drain_deferred(eoa, Some(&aggregates)));
-        assert_eq!(space.reusable_bytes().unwrap(), ByteLength::new(0));
-        assert_eq!(
-            space.overlapping_tracked_or_deferred(lower_sub),
-            Some(lower_sub)
-        );
-        assert_eq!(
-            space.overlapping_tracked_or_deferred(upper_sub),
-            Some(upper_sub)
-        );
-        assert_eq!(
-            space.reclaimable_tail_start(eoa, Some(&aggregates)),
-            RelativeAddress::new(10_000)
-        );
-        let cut = space
-            .truncate_non_persistent_tail(eoa, Some(&mut aggregates))
-            .unwrap();
-        assert_eq!(cut, RelativeAddress::new(10_000));
-        assert_eq!(space.overlapping_tracked_or_deferred(lower_sub), None);
-        assert_eq!(space.overlapping_tracked_or_deferred(upper_sub), None);
     }
 }
