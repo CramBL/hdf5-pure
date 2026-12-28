@@ -39,12 +39,23 @@ fn deleting_filtered_chunked_dataset_reclaims_storage() {
 
         s.root().delete("comp").unwrap();
         s.commit().unwrap();
+        assert_eq!(s.file_size(), size_with_comp);
+        let freed_bytes = s.reusable_space_stats().unwrap().reusable_free_bytes();
+        assert!(
+            freed_bytes > 0,
+            "deleting the filtered chunked dataset should release reusable bytes"
+        );
         s.close().unwrap();
         let size_after_delete = std::fs::metadata(&path).unwrap().len();
         assert!(
             size_after_delete < size_with_comp,
             "deleting the chunked dataset should reclaim its storage \
              (was {size_with_comp}, now {size_after_delete})"
+        );
+        assert!(
+            size_after_delete < size_keep_only + 4096,
+            "deleting the filtered chunked dataset should truncate back near start \
+             (start {size_keep_only}, now {size_after_delete})"
         );
     }
 
@@ -84,8 +95,19 @@ fn deleting_unfiltered_chunked_dataset_truncates_fully() {
 
         s.root().delete("big").unwrap();
         s.commit().unwrap();
+        assert_eq!(s.file_size(), size_with_big);
+        assert!(
+            s.reusable_space_stats().unwrap().reusable_free_bytes()
+                >= support::f64_data_bytes(4096),
+            "deleting the unfiltered chunked dataset should release all chunk bytes for reuse"
+        );
         s.close().unwrap();
         let size_after_delete = std::fs::metadata(&path).unwrap().len();
+        assert!(
+            size_after_delete + support::f64_data_bytes(4096) <= size_with_big,
+            "closing after delete should reclaim the unfiltered chunk payload \
+             (was {size_with_big}, now {size_after_delete})"
+        );
         // The reclaimed blob formed a trailing run, so closing truncates the file
         // back near its starting size.
         assert!(
@@ -129,10 +151,16 @@ fn deleting_paged_fixed_array_dataset_reclaims_storage() {
 
         s.root().delete("paged").unwrap();
         s.commit().unwrap();
+        assert_eq!(s.file_size(), size_with_paged);
+        assert!(
+            s.reusable_space_stats().unwrap().reusable_free_bytes()
+                >= support::f64_data_bytes(1100 * 16),
+            "deleting the paged fixed-array dataset should release all chunk bytes for reuse"
+        );
         s.close().unwrap();
         let size_after_delete = std::fs::metadata(&path).unwrap().len();
         assert!(
-            size_after_delete < size_with_paged,
+            size_after_delete + support::f64_data_bytes(1100 * 16) <= size_with_paged,
             "deleting a paged fixed-array dataset should reclaim its storage \
              (was {size_with_paged}, now {size_after_delete})"
         );
@@ -179,12 +207,23 @@ fn deleting_extensible_dataset_reclaims_storage() {
 
         s.root().delete("ext").unwrap();
         s.commit().unwrap();
+        assert_eq!(s.file_size(), size_with_ext);
+        assert!(
+            s.reusable_space_stats().unwrap().reusable_free_bytes()
+                >= support::f64_data_bytes(4096),
+            "deleting the extensible dataset should release all chunk bytes for reuse"
+        );
         s.close().unwrap();
         let size_after_delete = std::fs::metadata(&path).unwrap().len();
         assert!(
-            size_after_delete < size_with_ext,
+            size_after_delete + support::f64_data_bytes(4096) <= size_with_ext,
             "deleting an extensible-array dataset should reclaim its storage \
              (was {size_with_ext}, now {size_after_delete})"
+        );
+        assert!(
+            size_after_delete < size_start + 4096,
+            "deleting the trailing extensible dataset should truncate back near start \
+             (start {size_start}, now {size_after_delete})"
         );
     }
 
@@ -224,10 +263,16 @@ fn deleting_single_chunk_dataset_reclaims_storage() {
 
         s.root().delete("one").unwrap();
         s.commit().unwrap();
+        assert_eq!(s.file_size(), size_with_one);
+        assert!(
+            s.reusable_space_stats().unwrap().reusable_free_bytes()
+                >= support::f64_data_bytes(1024),
+            "deleting the single-chunk dataset should release its chunk bytes for reuse"
+        );
         s.close().unwrap();
         let size_after_delete = std::fs::metadata(&path).unwrap().len();
         assert!(
-            size_after_delete < size_with_one,
+            size_after_delete + support::f64_data_bytes(1024) <= size_with_one,
             "deleting a single-chunk dataset should reclaim its chunk \
              (was {size_with_one}, now {size_after_delete})"
         );
@@ -296,6 +341,7 @@ fn deleting_subtree_with_chunked_members_reclaims() {
     let mut b = FileBuilder::new();
     b.create_dataset("keep").with_data::<i32>(&[1]);
     b.write(&path).unwrap();
+    let size_start = std::fs::metadata(&path).unwrap().len();
 
     {
         let s = File::open_rw(&path).unwrap();
@@ -317,12 +363,23 @@ fn deleting_subtree_with_chunked_members_reclaims() {
 
         s.root().delete("grp").unwrap();
         s.commit().unwrap();
+        assert_eq!(s.file_size(), with_group);
+        assert!(
+            s.reusable_space_stats().unwrap().reusable_free_bytes()
+                >= support::f64_data_bytes(4096),
+            "deleting the chunked subtree should release member chunk bytes for reuse"
+        );
         s.close().unwrap();
         let after = std::fs::metadata(&path).unwrap().len();
         assert!(
-            after < with_group,
+            after + support::f64_data_bytes(4096) <= with_group,
             "deleting a subtree with chunked members should reclaim them \
              (was {with_group}, now {after})"
+        );
+        assert!(
+            after < size_start + 4096,
+            "deleting the trailing chunked subtree should truncate back near start \
+             (start {size_start}, now {after})"
         );
     }
 

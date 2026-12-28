@@ -35,15 +35,23 @@ fn delete_then_truncate_shrinks_within_session() {
 
         s.root().delete("big").unwrap();
         s.commit().unwrap();
+        assert_eq!(s.file_size(), size_after_add);
         assert!(
-            s.reusable_space_stats().unwrap().reusable_free_bytes() >= 1024 * 8,
+            s.reusable_space_stats().unwrap().reusable_free_bytes()
+                >= support::f64_data_bytes(1024),
             "deleting the just-added dataset should release its bytes for reuse"
         );
         s.close().unwrap();
         let size_after_delete = std::fs::metadata(&path).unwrap().len();
         assert!(
-            size_after_delete < size_after_add,
-            "deleting the just-added dataset should shrink the file (was {size_after_add}, now {size_after_delete})"
+            size_after_delete + support::f64_data_bytes(1024) <= size_after_add,
+            "deleting the just-added dataset should reclaim its payload on close \
+             (was {size_after_add}, now {size_after_delete})"
+        );
+        assert!(
+            size_after_delete < size_start + 4096,
+            "deleting the just-added dataset should truncate back near start \
+             (start {size_start}, now {size_after_delete})"
         );
     }
 
@@ -144,6 +152,7 @@ fn delete_subtree_reclaims_all_members() {
     let mut b = FileBuilder::new();
     b.create_dataset("keep").with_data::<i32>(&[1]);
     b.write(&path).unwrap();
+    let size_start = std::fs::metadata(&path).unwrap().len();
 
     {
         let s = File::open_rw(&path).unwrap();
@@ -163,13 +172,23 @@ fn delete_subtree_reclaims_all_members() {
 
         s.root().delete("grp").unwrap();
         s.commit().unwrap();
+        assert_eq!(s.file_size(), with_group);
+        assert!(
+            s.reusable_space_stats().unwrap().reusable_free_bytes() >= support::f64_data_bytes(512),
+            "deleting the subtree should release both member datasets for reuse"
+        );
         s.close().unwrap();
         let after = std::fs::metadata(&path).unwrap().len();
         // The whole subtree (group header + both datasets' headers and data) is
         // reclaimed, shrinking the file well below its size with the group.
         assert!(
-            after < with_group,
+            after + support::f64_data_bytes(512) <= with_group,
             "deleting a subtree should reclaim its members (was {with_group}, now {after})"
+        );
+        assert!(
+            after < size_start + 4096,
+            "deleting the trailing subtree should truncate back near start \
+             (start {size_start}, now {after})"
         );
     }
 

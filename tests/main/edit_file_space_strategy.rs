@@ -410,7 +410,7 @@ fn persisted_or_reused_sections(path: &Path, persist: bool) -> Vec<(u64, u64)> {
 }
 
 #[test]
-fn sub_threshold_extents_that_end_the_file_are_truncated_on_close() {
+fn sub_threshold_extents_that_end_the_file_are_truncated_on_commit() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("strategy.h5");
     let mut b = FileBuilder::new();
@@ -450,6 +450,12 @@ fn sub_threshold_extents_that_end_the_file_are_truncated_on_close() {
 
     assert_eq!(x.start, retained_end);
     assert_eq!((x.end, y.end), (y.start, len));
+    assert_eq!(
+        file.reusable_space_stats().unwrap().logical_size(),
+        retained_end
+    );
+    assert_eq!(file.file_size(), retained_end);
+    assert_eq!(std::fs::metadata(&path).unwrap().len(), retained_end);
     let session_sections = file.reusable_free_sections().unwrap();
     assert_eq!(
         test_util_hdf5::covered_free_bytes!(&session_sections, &x, PhysicalAddress),
@@ -460,6 +466,7 @@ fn sub_threshold_extents_that_end_the_file_are_truncated_on_close() {
         0
     );
     file.close().unwrap();
+    assert_eq!(std::fs::metadata(&path).unwrap().len(), retained_end);
     let file = File::open(&path).unwrap();
     assert_eq!(file.file_size(), retained_end);
     assert_eq!(file.root().datasets().unwrap(), ["a", "c", "w"]);
