@@ -1489,176 +1489,146 @@ mod tests {
     }
 
     #[rstest]
-    #[case::extension_crossing(500, 20, 0, 0, None)]
-    #[case::extension_one_page(500, 512, 0, 0, None)]
-    #[case::extension_large(500, 600, 0, 0, None)]
-    #[case::metadata_large(1_048_576, 20, 64, 0, None)]
-    #[case::count_width_before(1_048_576, 20, 246, 0, None)]
-    #[case::count_width_after(1_048_576, 20, 247, 0, None)]
-    #[case::raw_list_one_page(1_048_576, 20, 0, 54, None)]
-    #[case::raw_list_large(1_048_576, 20, 0, 100, None)]
-    #[case::array_fixed_small(462, 20, 0, 0, Some((ChunkArrayKind::FixedArray, 4, &[0, 1][..])))]
-    #[case::array_fixed_large(510, 20, 0, 0, Some((ChunkArrayKind::FixedArray, 65, &[0, 1][..])))]
-    #[case::array_fixed_paged(510, 20, 0, 0, Some((ChunkArrayKind::FixedArray, 1_025, &[0, 1][..])))]
-    #[case::array_extensible(462, 20, 0, 0, Some((ChunkArrayKind::ExtensibleArray, 2, &[0, 1][..])))]
-    #[case::array_sparse_extensible(510, 20, 0, 0, Some((ChunkArrayKind::ExtensibleArray, 2_000_000, &[0, 1_000_000][..])))]
-    #[case::array_empty(510, 20, 0, 0, Some((ChunkArrayKind::ExtensibleArray, 0, &[][..])))]
-    fn tail_blocks_and_free_sections_partition_page_storage(
-        #[case] start: u64,
+    #[case::crossing(20, false)]
+    #[case::one_page(512, false)]
+    #[case::large(600, true)]
+    fn tail_extension_blocks_partition_page_storage(
         #[case] extension: u64,
-        #[case] metadata_count: usize,
-        #[case] raw_count: usize,
-        #[case] array: Option<(ChunkArrayKind, u64, &[u64])>,
+        #[case] large_manager: bool,
     ) {
+        let start = RelativeAddress::new(500);
+        let page = FileSpacePageSize::try_from(512).unwrap();
+        let plan = PagedLayout::new(
+            WIDTHS,
+            page,
+            true,
+            start,
+            ByteLength::new(extension),
+            core::iter::empty(),
+            CollectionSections::default(),
+            |_, placed, _| Ok(placed),
+        )
+        .unwrap();
+        assert_paged_tail_partition(&plan, start, page, &[], &[], &[]);
+        assert_eq!(plan.managers[2].is_some(), large_manager);
+    }
+
+    #[rstest]
+    #[case::large(64)]
+    #[case::count_width_before(246)]
+    #[case::count_width_after(247)]
+    fn tail_metadata_section_lists_partition_page_storage(#[case] metadata_count: usize) {
+        let start = RelativeAddress::new(1_048_576);
+        let page = FileSpacePageSize::try_from(512).unwrap();
         let metadata: Vec<_> = (0..metadata_count)
             .map(|index| FreeSection {
                 addr: RelativeAddress::new(u64::try_from(index).unwrap() * 512 + 48),
                 size: u64::try_from(index % 127 + 1).unwrap(),
             })
             .collect();
+        let plan = PagedLayout::new(
+            WIDTHS,
+            page,
+            true,
+            start,
+            ByteLength::new(20),
+            core::iter::empty(),
+            CollectionSections {
+                metadata: metadata.clone(),
+                raw: Vec::new(),
+                large: Vec::new(),
+            },
+            |_, placed, _| Ok(placed),
+        )
+        .unwrap();
+        assert_paged_tail_partition(&plan, start, page, &[], &metadata, &[]);
+        assert!(plan.managers[2].is_some());
+    }
+
+    #[rstest]
+    #[case::one_page(54, 512, false)]
+    #[case::large(100, 926, true)]
+    fn tail_raw_section_lists_partition_page_storage(
+        #[case] raw_count: usize,
+        #[case] raw_list_len: usize,
+        #[case] large_manager: bool,
+    ) {
+        let start = RelativeAddress::new(1_048_576);
+        let page = FileSpacePageSize::try_from(512).unwrap();
         let raw: Vec<_> = (0..raw_count)
             .map(|index| FreeSection {
                 addr: RelativeAddress::new(u64::try_from(index).unwrap() * 512 + 256),
                 size: 1,
             })
             .collect();
-        let measurements: Vec<_> = array
-            .map(|(kind, slots, occupied)| {
-                DataMeasure::chunked(
-                    ByteLength::new(0),
-                    Some(ChunkArrayGeometry {
-                        widths: WIDTHS,
-                        kind,
-                        occupied: Cow::Borrowed(occupied),
-                        slots,
-                        chunk_bytes: 8,
-                        filtered: false,
-                    }),
-                )
-                .unwrap()
-            })
-            .into_iter()
-            .collect();
         let plan = PagedLayout::new(
             WIDTHS,
-            FileSpacePageSize::try_from(512).unwrap(),
+            page,
             true,
-            RelativeAddress::new(start),
-            ByteLength::new(extension),
-            measurements.iter(),
+            start,
+            ByteLength::new(20),
+            core::iter::empty(),
             CollectionSections {
-                metadata: metadata.clone(),
+                metadata: Vec::new(),
                 raw: raw.clone(),
                 large: Vec::new(),
             },
             |_, placed, _| Ok(placed),
         )
         .unwrap();
-        let mut occupied = vec![plan.extension];
-        for (index, allocation) in &plan.arrays {
-            let mut addresses = allocation.addresses.iter();
-            measurements[*index]
-                .array
-                .as_ref()
-                .unwrap()
-                .visit_blocks(|length| {
-                    occupied.push(Allocation {
-                        address: *addresses.next().unwrap(),
-                        length: ByteLength::new(length),
-                    });
-                    Ok(())
-                })
-                .unwrap();
-            assert!(addresses.next().is_none());
-            if matches!(array, Some((ChunkArrayKind::FixedArray, _, _))) {
-                assert_eq!(allocation.addresses.len(), 2);
-            }
-            assert!(allocation.addresses.len() < 32);
-            assert!(allocation.address().unwrap() < plan.raw_start);
-        }
+        assert_paged_tail_partition(&plan, start, page, &[], &[], &raw);
+        assert_eq!(
+            plan.managers[1].as_ref().unwrap().section_list().len(),
+            raw_list_len
+        );
+        assert_eq!(plan.managers[2].is_some(), large_manager);
+    }
 
-        let mut actual = [Vec::new(), Vec::new(), Vec::new()];
-        for (target, manager) in plan.managers.iter().enumerate() {
-            let Some(manager) = manager else {
-                continue;
-            };
-            let header = FreeSpaceManagerHeader::parse(WIDTHS, manager.header()).unwrap();
-            assert_eq!(
-                header.section_list_used(),
-                u64::try_from(manager.section_list().len()).unwrap()
-            );
-            assert_eq!(header.section_list_allocated(), header.section_list_used());
-            assert_eq!(header.section_list_addr(), manager.section_list_address);
-            occupied.extend([
-                span(
-                    manager.header_address.get(),
-                    u64::try_from(manager.header().len()).unwrap(),
-                ),
-                span(
-                    manager.section_list_address.get(),
-                    header.section_list_allocated(),
-                ),
-            ]);
-            actual[target] = format::parse_section_info(
-                WIDTHS,
-                manager.section_list(),
-                manager.header_address,
-                &header,
-            )
-            .unwrap();
+    #[rstest]
+    #[case::fixed_small(462, ChunkArrayKind::FixedArray, 4, &[0, 1])]
+    #[case::fixed_large(510, ChunkArrayKind::FixedArray, 65, &[0, 1])]
+    #[case::fixed_paged(510, ChunkArrayKind::FixedArray, 1_025, &[0, 1])]
+    #[case::extensible(462, ChunkArrayKind::ExtensibleArray, 2, &[0, 1])]
+    #[case::sparse_extensible(510, ChunkArrayKind::ExtensibleArray, 2_000_000, &[0, 1_000_000])]
+    #[case::empty(510, ChunkArrayKind::ExtensibleArray, 0, &[])]
+    fn tail_chunk_arrays_partition_page_storage(
+        #[case] start: u64,
+        #[case] kind: ChunkArrayKind,
+        #[case] slots: u64,
+        #[case] occupied: &[u64],
+    ) {
+        let start = RelativeAddress::new(start);
+        let page = FileSpacePageSize::try_from(512).unwrap();
+        let measurements = [DataMeasure::chunked(
+            ByteLength::new(0),
+            Some(ChunkArrayGeometry {
+                widths: WIDTHS,
+                kind,
+                occupied: Cow::Borrowed(occupied),
+                slots,
+                chunk_bytes: 8,
+                filtered: false,
+            }),
+        )
+        .unwrap()];
+        let plan = PagedLayout::new(
+            WIDTHS,
+            page,
+            true,
+            start,
+            ByteLength::new(20),
+            measurements.iter(),
+            CollectionSections::default(),
+            |_, placed, _| Ok(placed),
+        )
+        .unwrap();
+        assert_paged_tail_partition(&plan, start, page, &measurements, &[], &[]);
+        assert_eq!(plan.arrays.len(), 1);
+        let allocation = &plan.arrays[0].1;
+        if matches!(kind, ChunkArrayKind::FixedArray) {
+            assert_eq!(allocation.addresses.len(), 2);
         }
-        occupied.sort_by_key(|block| block.address);
-        let mut expected = [metadata, raw, Vec::new()];
-        let mut cursor = RelativeAddress::new(start);
-        let mut previous_large = false;
-        for block in occupied
-            .iter()
-            .chain(core::iter::once(&span(plan.raw_start.get(), 0)))
-        {
-            let boundary = if previous_large {
-                super::align(cursor, FileSpacePageSize::try_from(512).unwrap())
-                    .unwrap()
-                    .min(block.address)
-            } else {
-                cursor
-            };
-            if boundary > cursor {
-                expected[2].push(FreeSection {
-                    addr: cursor,
-                    size: boundary.checked_distance_from(cursor).unwrap(),
-                });
-                cursor = boundary;
-            }
-            if block.address > cursor {
-                expected[0].push(FreeSection {
-                    addr: cursor,
-                    size: block.address.checked_distance_from(cursor).unwrap(),
-                });
-            }
-            if block.length >= ByteLength::new(512) {
-                assert_eq!(block.address.get() % 512, 0);
-            } else if !block.length.is_zero() {
-                assert_eq!(
-                    block.address.get() / 512,
-                    (block.address.get() + block.length.get() - 1) / 512
-                );
-            }
-            cursor = block.address.checked_add(block.length.get()).unwrap();
-            previous_large = block.length >= ByteLength::new(512);
-        }
-        for (actual, expected) in actual.iter_mut().zip(&mut expected) {
-            actual.sort_by_key(|section| section.addr);
-            expected.sort_by_key(|section| section.addr);
-            assert_eq!(actual, expected);
-        }
-        assert_eq!(plan.end, plan.raw_start);
-        if metadata_count > 0 || raw_count > 54 || extension > 512 {
-            assert!(plan.managers[2].is_some());
-        }
-        if raw_count == 54 {
-            assert_eq!(plan.managers[1].as_ref().unwrap().section_list().len(), 512);
-            assert!(plan.managers[2].is_none());
-        }
+        assert!(allocation.addresses.len() < 32);
     }
 
     #[rstest]
@@ -2000,6 +1970,110 @@ mod tests {
         Large,
         Metadata,
         Raw,
+    }
+
+    fn assert_paged_tail_partition(
+        plan: &PagedLayout<Option<Allocation>>,
+        start: RelativeAddress,
+        page: FileSpacePageSize,
+        measurements: &[DataMeasure],
+        metadata: &[FreeSection],
+        raw: &[FreeSection],
+    ) {
+        let mut occupied = vec![plan.extension];
+        for (index, allocation) in &plan.arrays {
+            let mut addresses = allocation.addresses.iter();
+            measurements[*index]
+                .array
+                .as_ref()
+                .unwrap()
+                .visit_blocks(|length| {
+                    occupied.push(Allocation {
+                        address: *addresses.next().unwrap(),
+                        length: ByteLength::new(length),
+                    });
+                    Ok(())
+                })
+                .unwrap();
+            assert!(addresses.next().is_none());
+            assert!(allocation.address().unwrap() < plan.raw_start);
+        }
+
+        let mut actual = [Vec::new(), Vec::new(), Vec::new()];
+        for (target, manager) in plan.managers.iter().enumerate() {
+            let Some(manager) = manager else {
+                continue;
+            };
+            let header = FreeSpaceManagerHeader::parse(WIDTHS, manager.header()).unwrap();
+            assert_eq!(
+                header.section_list_used(),
+                u64::try_from(manager.section_list().len()).unwrap()
+            );
+            assert_eq!(header.section_list_allocated(), header.section_list_used());
+            assert_eq!(header.section_list_addr(), manager.section_list_address);
+            occupied.extend([
+                span(
+                    manager.header_address.get(),
+                    u64::try_from(manager.header().len()).unwrap(),
+                ),
+                span(
+                    manager.section_list_address.get(),
+                    header.section_list_allocated(),
+                ),
+            ]);
+            actual[target] = format::parse_section_info(
+                WIDTHS,
+                manager.section_list(),
+                manager.header_address,
+                &header,
+            )
+            .unwrap();
+        }
+        occupied.sort_by_key(|block| block.address);
+        let mut expected = [metadata.to_vec(), raw.to_vec(), Vec::new()];
+        let mut cursor = start;
+        let mut previous_large = false;
+        let page_bytes = page.get();
+        for block in occupied
+            .iter()
+            .chain(core::iter::once(&span(plan.raw_start.get(), 0)))
+        {
+            let boundary = if previous_large {
+                super::align(cursor, page).unwrap().min(block.address)
+            } else {
+                cursor
+            };
+            if boundary > cursor {
+                expected[2].push(FreeSection {
+                    addr: cursor,
+                    size: boundary.checked_distance_from(cursor).unwrap(),
+                });
+                cursor = boundary;
+            }
+            assert!(block.address >= cursor);
+            if block.address > cursor {
+                expected[0].push(FreeSection {
+                    addr: cursor,
+                    size: block.address.checked_distance_from(cursor).unwrap(),
+                });
+            }
+            if block.length >= ByteLength::new(page_bytes) {
+                assert_eq!(block.address.get() % page_bytes, 0);
+            } else if !block.length.is_zero() {
+                assert_eq!(
+                    block.address.get() / page_bytes,
+                    (block.address.get() + block.length.get() - 1) / page_bytes
+                );
+            }
+            cursor = block.address.checked_add(block.length.get()).unwrap();
+            previous_large = block.length >= ByteLength::new(page_bytes);
+        }
+        for (actual, expected) in actual.iter_mut().zip(&mut expected) {
+            actual.sort_by_key(|section| section.addr);
+            expected.sort_by_key(|section| section.addr);
+            assert_eq!(actual, expected);
+        }
+        assert_eq!(plan.end, plan.raw_start);
     }
 
     fn span(address: u64, length: u64) -> Allocation {
