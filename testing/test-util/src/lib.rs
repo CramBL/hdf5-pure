@@ -21,6 +21,7 @@ pub mod btree_k_values;
 pub mod bytes;
 pub mod checksum;
 pub mod chunk_offsets;
+pub mod conformance;
 pub mod data_layout;
 pub mod dataspace;
 pub mod datatype;

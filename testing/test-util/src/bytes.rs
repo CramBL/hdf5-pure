@@ -204,9 +204,9 @@ pub fn sole_signature<const N: usize>(bytes: &[u8], signature: &[u8; N]) -> usiz
     reason = "this unpublished assertion helper is called only by workspace tests"
 )]
 #[track_caller]
-pub fn assert_truncated_prefixes<T, E>(
-    valid: &[u8],
-    parse: impl FnMut(&[u8]) -> Result<T, E>,
+pub fn assert_truncated_prefixes<'a, T, E>(
+    valid: &'a [u8],
+    parse: impl FnMut(&'a [u8]) -> Result<T, E>,
     assert_error: impl FnMut(usize, E),
 ) where
     T: Debug,
@@ -220,10 +220,10 @@ pub fn assert_truncated_prefixes<T, E>(
     reason = "this unpublished assertion helper is called only by workspace tests"
 )]
 #[track_caller]
-pub fn assert_truncated_prefixes_in<T, E>(
-    valid: &[u8],
+pub fn assert_truncated_prefixes_in<'a, T, E>(
+    valid: &'a [u8],
     lengths: impl IntoIterator<Item = usize>,
-    mut parse: impl FnMut(&[u8]) -> Result<T, E>,
+    mut parse: impl FnMut(&'a [u8]) -> Result<T, E>,
     mut assert_error: impl FnMut(usize, E),
 ) where
     T: Debug,
