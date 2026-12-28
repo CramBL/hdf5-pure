@@ -2,8 +2,8 @@ use core::fmt::Debug;
 use std::path::Path;
 
 use hdf5_pure::{
-    AttrValue, DatasetBuilder, File, FileAccessProperties, FileBuilder, FileSpaceStrategy,
-    FillTime, FixedAscii, H5Element, Layout, MaxExtent, SyncPolicy,
+    AttrValue, DatasetBuilder, File, FileAccessProperties, FileSpaceStrategy, FillTime, FixedAscii,
+    H5Element, Layout, MaxExtent, SyncPolicy,
 };
 use libhdf5::Extent;
 use libhdf5::H5Type;
@@ -13,12 +13,11 @@ use libhdf5::plist::dataset_create::{FillTime as NativeFillTime, Layout as Nativ
 use libhdf5::types::FixedAscii as NativeAscii;
 use libhdf5::types::TypeDescriptor;
 use rstest::rstest;
-use test_util_hdf5::dataset::AppendMode;
+use test_util_hdf5::dataset::{AppendMode, DatasetWriter};
 use test_util_hdf5::file_space;
 use test_util_hdf5::native::file;
-use test_util_hdf5::session;
 
-use super::support::{self, Creation};
+use super::support;
 
 #[rstest]
 #[case::numeric(-7_i32, 0_i32, -7_i32, 0_i32)]
@@ -44,7 +43,12 @@ fn typed_schemas_match_explicit_and_native_storage<T, N>(
     )]
     schema: Schema,
     #[values(false, true)] explicit_fill: bool,
-    #[values(Creation::Buffered, Creation::Streaming, Creation::Edit)] creation: Creation,
+    #[values(
+        DatasetWriter::Buffered,
+        DatasetWriter::Streaming,
+        DatasetWriter::Staged
+    )]
+    creation: DatasetWriter,
 ) where
     T: H5Element + Debug + PartialEq,
     N: H5Type + Copy + Debug + PartialEq,
@@ -81,14 +85,14 @@ fn typed_schemas_match_explicit_and_native_storage<T, N>(
         .unwrap();
     drop(dataset);
     native.close().unwrap();
-    creation.write(&explicit_path, |dataset| {
+    creation.create(&explicit_path, "schema", |dataset| {
         dataset.with_unallocated_storage(T::datatype().unwrap(), schema.dims());
         schema.configure(dataset);
         if explicit_fill {
             dataset.with_fill_value(fill);
         }
     });
-    creation.write(&typed_path, |dataset| {
+    creation.create(&typed_path, "schema", |dataset| {
         dataset.with_unallocated_storage_for::<T>(schema.dims());
         schema.configure(dataset);
         if explicit_fill {
@@ -150,43 +154,32 @@ fn typed_fixed_elements_initialize_and_append_batches<T, N>(
     )]
     mode: AppendMode,
     #[values(false, true)] filtered: bool,
-    #[values(Creation::Buffered, Creation::Streaming, Creation::Edit)] creation: Creation,
+    #[values(
+        DatasetWriter::Buffered,
+        DatasetWriter::Streaming,
+        DatasetWriter::Staged
+    )]
+    creation: DatasetWriter,
 ) where
     T: H5Element + Debug + PartialEq,
     N: H5Type + Copy + Debug + PartialEq,
 {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("append.h5");
-    let configure = |schema: &mut DatasetBuilder| {
-        schema
-            .with_unallocated_storage_for::<T>(&[0])
-            .with_chunks(&[4])
-            .with_maxshape(&[MaxExtent::unlimited()]);
-        if filtered {
-            schema.with_fletcher32();
-        }
-    };
-    let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(file_space::build_settings(strategy, |managed| {
-        managed.with_persistence(true)
-    }));
-    match creation {
-        Creation::Buffered | Creation::Streaming => {
-            configure(builder.create_dataset("schema"));
-            if matches!(creation, Creation::Buffered) {
-                std::fs::write(&path, builder.finish().unwrap()).unwrap();
-            } else {
-                builder.write(&path).unwrap();
+    creation.create_with_settings(
+        &path,
+        "schema",
+        file_space::build_settings(strategy, |managed| managed.with_persistence(true)),
+        |schema| {
+            schema
+                .with_unallocated_storage_for::<T>(&[0])
+                .with_chunks(&[4])
+                .with_maxshape(&[MaxExtent::unlimited()]);
+            if filtered {
+                schema.with_fletcher32();
             }
-        }
-        Creation::Edit => {
-            builder.write(&path).unwrap();
-            let file = session::open_rw(&path).unwrap();
-            file.root().create_dataset("schema", configure).unwrap();
-            file.commit().unwrap();
-            file.close().unwrap();
-        }
-    }
+        },
+    );
     let original = std::fs::read(&path).unwrap();
     support::assert_deferred_layout(&path, "schema");
     let access = || FileAccessProperties::new().with_sync_policy(sync);
