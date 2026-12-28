@@ -655,7 +655,7 @@ pub const fn sohm_list_len(message_count: u16, offset_width: OffsetWidth) -> usi
 #[cfg(test)]
 mod tests {
     use rstest::rstest;
-    use test_util::checksum::CHECKSUM;
+    use test_util::conformance::{ChecksumUpdate, ChecksummedFrame, FrameSpec};
     use test_util::image::Image;
     use test_util::sohm;
     use test_util::widths::Widths;
@@ -682,12 +682,6 @@ mod tests {
             })
             .collect();
         sohm::table(&indexes, Widths::EIGHT)
-    }
-
-    /// Recomputes the checksum of an image a test has changed, so the parse reaches the field the
-    /// test changed.
-    fn reseal(image: &mut [u8]) {
-        test_util::checksum::restamp(image, 0, image.len());
     }
 
     fn sample_index() -> SohmIndexHeader {
@@ -743,14 +737,13 @@ mod tests {
 
     #[test]
     fn a_table_message_of_another_version_is_an_invalid_version() {
-        let mut data = vec![1u8];
-        data.extend_from_slice(&0x400u64.to_le_bytes());
-        data.push(1);
-
-        assert_eq!(
-            SharedMessageTableMessage::decode_frame(&data, OffsetWidth::Eight).unwrap_err(),
-            FormatError::InvalidSohmTableVersion(1)
-        );
+        let valid = sohm::table_message(0x400, 1, Widths::EIGHT);
+        FrameSpec::new(&valid).check_bad_versions(0, [1, 2, 255], |version, mutated| {
+            assert_eq!(
+                SharedMessageTableMessage::decode_frame(mutated, OffsetWidth::Eight).unwrap_err(),
+                FormatError::InvalidSohmTableVersion(version)
+            );
+        });
     }
 
     #[test]
@@ -792,36 +785,40 @@ mod tests {
 
     #[test]
     fn a_table_with_a_bad_signature_is_an_invalid_signature() {
-        let mut image = table_image(&[sample_index()]);
-        image[0] = b'X';
+        let image = table_image(&[sample_index()]);
         let context = SohmTableContext::new(1, OffsetWidth::Eight).unwrap();
-        assert_eq!(
-            SohmTable::decode_frame(&image, context).unwrap_err(),
-            FormatError::InvalidSohmTableSignature
-        );
+        let frame = ChecksummedFrame::new(&image);
+        for update in [ChecksumUpdate::Preserve, ChecksumUpdate::Restamp] {
+            frame.check_bad_signature(0, b"X", update, |mutated| {
+                assert_eq!(
+                    SohmTable::decode_frame(mutated, context).unwrap_err(),
+                    FormatError::InvalidSohmTableSignature
+                );
+            });
+        }
     }
 
     #[test]
     fn a_table_whose_checksum_disagrees_is_a_checksum_mismatch() {
-        let mut image = table_image(&[sample_index()]);
-        // Flip a bit in the list maximum, which no other field repeats.
-        image[12] ^= 0x01;
-        let (body, stored) = image.split_last_chunk::<CHECKSUM>().unwrap();
+        let image = table_image(&[sample_index()]);
         let context = SohmTableContext::new(1, OffsetWidth::Eight).unwrap();
-        assert_eq!(
-            SohmTable::decode_frame(&image, context).unwrap_err(),
-            FormatError::ChecksumMismatch {
-                expected: u32::from_le_bytes(*stored),
-                computed: test_util::checksum::lookup3(body),
-            }
-        );
+        ChecksummedFrame::new(&image).check_bad_checksum(|mutated, corrupted| {
+            assert_eq!(
+                SohmTable::decode_frame(mutated, context).unwrap_err(),
+                FormatError::ChecksumMismatch {
+                    expected: corrupted.stored,
+                    computed: corrupted.computed,
+                }
+            );
+        });
     }
 
     #[test]
     fn an_index_kind_the_format_does_not_define_is_an_invalid_index_kind() {
-        let mut image = table_image(&[sample_index()]);
-        image[5] = 2;
-        reseal(&mut image);
+        let image =
+            test_util::checksum::with_mutated_frame(&table_image(&[sample_index()]), |frame| {
+                frame[5] = 2;
+            });
         let context = SohmTableContext::new(1, OffsetWidth::Eight).unwrap();
         assert_eq!(
             SohmTable::decode_frame(&image, context).unwrap_err(),
@@ -905,15 +902,18 @@ mod tests {
         let expected = usize::from(sohm::RECORD_SIZE);
         for record in [heap_record, object_header_record, invalid_location] {
             assert_eq!(record.len(), expected);
-            for available in 0..record.len() {
-                assert_eq!(
-                    SohmRecord::decode_frame(&record[..available], offset_width),
-                    Err(FormatError::UnexpectedEof {
-                        expected,
-                        available
-                    })
-                );
-            }
+            FrameSpec::new(&record).check_truncated_prefixes(
+                |prefix| SohmRecord::decode_frame(prefix, offset_width),
+                |available, err| {
+                    assert_eq!(
+                        err,
+                        FormatError::UnexpectedEof {
+                            expected,
+                            available,
+                        }
+                    );
+                },
+            );
         }
     }
 
@@ -992,40 +992,46 @@ mod tests {
     #[test]
     fn a_list_checksum_covers_only_the_records_in_use() {
         let record = sohm::heap_record(0xDEAD_BEEF, 1, [1, 0, 0, 0, 0, 0, 0, 0], Widths::EIGHT);
-        let mut image = sohm::list(&[record]);
+        let image = sohm::list(&[record]);
         // The unused end of the block, zeroed.
-        image.extend_from_slice(&vec![0u8; 4 * SohmRecord::encoded_len(OffsetWidth::Eight)]);
+        let unused_tail = vec![0u8; 4 * SohmRecord::encoded_len(OffsetWidth::Eight)];
 
         let context = SohmListContext::new(1, OffsetWidth::Eight);
-        let parsed = SohmList::decode_prefix(&image, context).unwrap();
-        assert_eq!(parsed.consumed(), context.encoded_len());
-        assert_eq!(parsed.into_value().records.len(), 1);
+        ChecksummedFrame::new(&image).check_trailing_bytes(&unused_tail, |extended| {
+            let parsed = SohmList::decode_prefix(extended, context).unwrap();
+            assert_eq!(parsed.consumed(), context.encoded_len());
+            assert_eq!(parsed.into_value().records.len(), 1);
+        });
     }
 
     #[test]
     fn a_list_with_a_bad_signature_is_an_invalid_signature() {
-        let mut image = sohm::list(&[sohm::heap_record(0xDEAD_BEEF, 1, [0; 8], Widths::EIGHT)]);
-        image[0] = b'X';
+        let image = sohm::list(&[sohm::heap_record(0xDEAD_BEEF, 1, [0; 8], Widths::EIGHT)]);
         let context = SohmListContext::new(1, OffsetWidth::Eight);
-        assert_eq!(
-            SohmList::decode_frame(&image, context).unwrap_err(),
-            FormatError::InvalidSohmListSignature
-        );
+        let frame = ChecksummedFrame::new(&image);
+        for update in [ChecksumUpdate::Preserve, ChecksumUpdate::Restamp] {
+            frame.check_bad_signature(0, b"X", update, |mutated| {
+                assert_eq!(
+                    SohmList::decode_frame(mutated, context).unwrap_err(),
+                    FormatError::InvalidSohmListSignature
+                );
+            });
+        }
     }
 
     #[test]
     fn a_list_whose_checksum_disagrees_is_a_checksum_mismatch() {
-        let mut image = sohm::list(&[sohm::heap_record(0xDEAD_BEEF, 1, [0; 8], Widths::EIGHT)]);
-        image[6] ^= 0x01;
-        let (body, stored) = image.split_last_chunk::<CHECKSUM>().unwrap();
+        let image = sohm::list(&[sohm::heap_record(0xDEAD_BEEF, 1, [0; 8], Widths::EIGHT)]);
         let context = SohmListContext::new(1, OffsetWidth::Eight);
-        assert_eq!(
-            SohmList::decode_frame(&image, context).unwrap_err(),
-            FormatError::ChecksumMismatch {
-                expected: u32::from_le_bytes(*stored),
-                computed: test_util::checksum::lookup3(body),
-            }
-        );
+        ChecksummedFrame::new(&image).check_bad_checksum(|mutated, corrupted| {
+            assert_eq!(
+                SohmList::decode_frame(mutated, context).unwrap_err(),
+                FormatError::ChecksumMismatch {
+                    expected: corrupted.stored,
+                    computed: corrupted.computed,
+                }
+            );
+        });
     }
 
     #[test]
