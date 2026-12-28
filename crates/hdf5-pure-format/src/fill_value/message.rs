@@ -332,8 +332,10 @@ const FILL_DEFINED_MAX: u8 = 1;
 mod tests {
     use alloc::vec;
 
-    use super::*;
     use rstest::rstest;
+    use test_util::conformance::FrameSpec;
+
+    use super::*;
 
     #[rstest]
     #[case::on_allocation(0, FillTime::Alloc)]
@@ -576,45 +578,154 @@ mod tests {
         assert_eq!(err, FormatError::InvalidFillValueMessageType(0x0001));
     }
 
-    #[rstest]
-    #[case::version_zero(&[0u8, 0], FormatError::UnsupportedFillValueVersion(0))]
-    #[case::version_four(&[4u8, 0], FormatError::UnsupportedFillValueVersion(4))]
-    #[case::maximum_version(&[255u8, 0], FormatError::UnsupportedFillValueVersion(255))]
-    fn rejects_unsupported_version(#[case] bytes: &[u8], #[case] expected: FormatError) {
-        let err = FillValueView::decode_frame(bytes, MessageType::FILL_VALUE).unwrap_err();
-        assert_eq!(err, expected);
+    #[test]
+    fn rejects_unsupported_version() {
+        let valid = [3u8, 0x0a];
+        FrameSpec::new(&valid).check_bad_versions(0, [0, 4, 255], |version, mutated| {
+            let expected = FormatError::UnsupportedFillValueVersion(version);
+            assert_eq!(
+                FillValueView::decode_prefix(mutated, MessageType::FILL_VALUE).unwrap_err(),
+                expected
+            );
+            assert_eq!(
+                FillValueView::decode_frame(mutated, MessageType::FILL_VALUE).unwrap_err(),
+                expected
+            );
+            assert_eq!(
+                fill_value_is_written(MessageType::FILL_VALUE, mutated).unwrap_err(),
+                expected
+            );
+        });
     }
 
     #[rstest]
-    #[case::missing_version(MessageType::FILL_VALUE, &[], FormatError::UnexpectedEof { expected: 1, available: 0 })]
-    #[case::v1_version_only(MessageType::FILL_VALUE, &[1u8], FormatError::UnexpectedEof { expected: 8, available: 1 })]
-    #[case::v1_prefix(MessageType::FILL_VALUE, &[1u8, 2], FormatError::UnexpectedEof { expected: 8, available: 2 })]
-    #[case::v1_missing_defined_indicator(MessageType::FILL_VALUE, &[1u8, 2, 2], FormatError::UnexpectedEof { expected: 8, available: 3 })]
-    #[case::v1_invalid_allocation_time(MessageType::FILL_VALUE, &[1u8, 4, 2, 1], FormatError::UnexpectedEof { expected: 8, available: 4 })]
-    #[case::v1_invalid_fill_time(MessageType::FILL_VALUE, &[1u8, 2, 3, 1, 4], FormatError::UnexpectedEof { expected: 8, available: 5 })]
-    #[case::v1_invalid_defined_indicator(MessageType::FILL_VALUE, &[1u8, 2, 2, 2, 4, 0], FormatError::UnexpectedEof { expected: 8, available: 6 })]
-    #[case::v1_undefined_partial_length(MessageType::FILL_VALUE, &[1u8, 2, 2, 0, 0, 0, 0], FormatError::UnexpectedEof { expected: 8, available: 7 })]
-    #[case::v1_payload(MessageType::FILL_VALUE, &[1u8, 2, 2, 1, 4, 0, 0, 0, 1, 2], FormatError::UnexpectedEof { expected: 12, available: 10 })]
-    #[case::v1_undefined_payload(MessageType::FILL_VALUE, &[1u8, 2, 2, 0, 4, 0, 0, 0, 1, 2], FormatError::UnexpectedEof { expected: 12, available: 10 })]
-    #[case::v2_prefix(MessageType::FILL_VALUE, &[2u8, 2], FormatError::UnexpectedEof { expected: 4, available: 2 })]
-    #[case::v2_length(MessageType::FILL_VALUE, &[2u8, 2, 2, 1, 4, 0], FormatError::UnexpectedEof { expected: 8, available: 6 })]
-    #[case::v2_payload(MessageType::FILL_VALUE, &[2u8, 2, 2, 1, 4, 0, 0, 0, 1, 2], FormatError::UnexpectedEof { expected: 12, available: 10 })]
-    #[case::v3_flags(MessageType::FILL_VALUE, &[3u8], FormatError::UnexpectedEof { expected: 2, available: 1 })]
-    #[case::v3_length(MessageType::FILL_VALUE, &[3u8, 0x2a, 4, 0], FormatError::UnexpectedEof { expected: 6, available: 4 })]
-    #[case::v3_payload(MessageType::FILL_VALUE, &[3u8, 0x2a, 4, 0, 0, 0, 1, 2], FormatError::UnexpectedEof { expected: 10, available: 8 })]
-    #[case::legacy_missing_length(MessageType::FILL_VALUE_OLD, &[], FormatError::UnexpectedEof { expected: 4, available: 0 })]
-    #[case::legacy_partial_length(MessageType::FILL_VALUE_OLD, &[4u8, 0], FormatError::UnexpectedEof { expected: 4, available: 2 })]
-    #[case::legacy_payload(MessageType::FILL_VALUE_OLD, &[4u8, 0, 0, 0, 1, 2], FormatError::UnexpectedEof { expected: 8, available: 6 })]
+    #[case::v1_defined(
+        MessageType::FILL_VALUE,
+        &[1u8, 2, 2, 1, 4, 0, 0, 0, 1, 2, 3, 4],
+        &[1, 8, 12]
+    )]
+    #[case::v1_undefined(
+        MessageType::FILL_VALUE,
+        &[1u8, 2, 2, 0, 4, 0, 0, 0, 1, 2, 3, 4],
+        &[1, 8, 12]
+    )]
+    #[case::v2_defined(
+        MessageType::FILL_VALUE,
+        &[2u8, 2, 2, 1, 4, 0, 0, 0, 1, 2, 3, 4],
+        &[1, 4, 8, 12]
+    )]
+    #[case::v3_defined(
+        MessageType::FILL_VALUE,
+        &[3u8, 0x2a, 4, 0, 0, 0, 1, 2, 3, 4],
+        &[1, 2, 6, 10]
+    )]
+    #[case::legacy_defined(
+        MessageType::FILL_VALUE_OLD,
+        &[4u8, 0, 0, 0, 1, 2, 3, 4],
+        &[4, 8]
+    )]
     fn rejects_truncated_bytes(
         #[case] msg_type: MessageType,
         #[case] bytes: &[u8],
-        #[case] expected: FormatError,
+        #[case] boundaries: &[usize],
     ) {
-        let err = FillValueView::decode_frame(bytes, msg_type).unwrap_err();
-        assert_eq!(err, expected);
+        let frame = FrameSpec::new(bytes);
+        let expected_for = |available: usize| {
+            let expected = boundaries
+                .iter()
+                .copied()
+                .find(|&end| available < end)
+                .unwrap();
+            FormatError::UnexpectedEof {
+                expected,
+                available,
+            }
+        };
+        frame.check_truncated_prefixes(
+            |prefix| FillValueView::decode_prefix(prefix, msg_type),
+            |available, err| assert_eq!(err, expected_for(available), "prefix length {available}"),
+        );
+        frame.check_truncated_prefixes(
+            |prefix| FillValueView::decode_frame(prefix, msg_type),
+            |available, err| assert_eq!(err, expected_for(available), "prefix length {available}"),
+        );
+        frame.check_truncated_prefixes(
+            |prefix| fill_value_is_written(msg_type, prefix),
+            |available, err| assert_eq!(err, expected_for(available), "prefix length {available}"),
+        );
+    }
+
+    #[rstest]
+    #[case::invalid_allocation_time(
+        &[1u8, 4, 2, 1, 0, 0, 0, 0],
+        FormatError::InvalidSpaceAllocationTime(4)
+    )]
+    #[case::invalid_fill_time(
+        &[1u8, 2, 3, 1, 4, 0, 0, 0],
+        FormatError::InvalidFillTime(3)
+    )]
+    #[case::invalid_defined_indicator(
+        &[1u8, 2, 2, 2, 4, 0, 0, 0],
+        FormatError::InvalidFillValueDefined(2)
+    )]
+    fn version_one_reads_full_prefix_before_checking_header_fields(
+        #[case] bytes: &[u8],
+        #[case] full_error: FormatError,
+    ) {
+        let frame = FrameSpec::new(bytes);
+        frame.check_truncated_prefixes_in(
+            1..V1_V2_VALUE_OFFSET,
+            |prefix| FillValueView::decode_prefix(prefix, MessageType::FILL_VALUE),
+            |available, err| {
+                assert_eq!(
+                    err,
+                    FormatError::UnexpectedEof {
+                        expected: V1_V2_VALUE_OFFSET,
+                        available,
+                    },
+                    "prefix length {available}"
+                );
+            },
+        );
+        frame.check_truncated_prefixes_in(
+            1..V1_V2_VALUE_OFFSET,
+            |prefix| FillValueView::decode_frame(prefix, MessageType::FILL_VALUE),
+            |available, err| {
+                assert_eq!(
+                    err,
+                    FormatError::UnexpectedEof {
+                        expected: V1_V2_VALUE_OFFSET,
+                        available,
+                    },
+                    "prefix length {available}"
+                );
+            },
+        );
+        frame.check_truncated_prefixes_in(
+            1..V1_V2_VALUE_OFFSET,
+            |prefix| fill_value_is_written(MessageType::FILL_VALUE, prefix),
+            |available, err| {
+                assert_eq!(
+                    err,
+                    FormatError::UnexpectedEof {
+                        expected: V1_V2_VALUE_OFFSET,
+                        available,
+                    },
+                    "prefix length {available}"
+                );
+            },
+        );
         assert_eq!(
-            fill_value_is_written(msg_type, bytes).unwrap_err(),
-            expected
+            FillValueView::decode_prefix(bytes, MessageType::FILL_VALUE).unwrap_err(),
+            full_error
+        );
+        assert_eq!(
+            FillValueView::decode_frame(bytes, MessageType::FILL_VALUE).unwrap_err(),
+            full_error
+        );
+        assert_eq!(
+            fill_value_is_written(MessageType::FILL_VALUE, bytes).unwrap_err(),
+            full_error
         );
     }
 
