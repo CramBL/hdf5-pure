@@ -9,6 +9,7 @@ mod finite;
 mod geometry;
 mod read;
 mod unlimited;
+mod writer;
 
 pub use self::append::{AppendMode, pure_append, pure_append_staged};
 pub use self::filter::{Filter, Pipeline, SHUFFLE_DEFLATE_6, apply_filters};
@@ -24,6 +25,7 @@ pub use self::geometry::{
 pub use self::read::{read_libhdf5, read_libhdf5_strings};
 pub use self::read::{read_pure, read_pure_strings};
 pub use self::unlimited::{AppendInteropFixture, AppendRefusalFixture, Unlimited, incompressible};
+pub use self::writer::{DatasetWriter, ScaleOffsetWriter};
 
 #[cfg(test)]
 mod tests;

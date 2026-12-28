@@ -20,7 +20,6 @@ pub mod chunk_index;
 #[cfg(feature = "__libhdf5-1.10")]
 pub mod creation_order;
 pub mod dataset;
-pub mod dataset_writer;
 pub mod dense_attr;
 pub mod dense_attributes;
 #[cfg(feature = "libhdf5")]
