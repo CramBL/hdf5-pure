@@ -33,6 +33,7 @@ pub use crate::persistence::PageParts;
 pub use crate::persistence::TRAILING_RESERVE_TAILS;
 pub use crate::session::FlatSpace;
 pub use crate::session::PagedSpace;
+pub use crate::session::ReclaimableTail;
 pub use crate::session::SessionAppendSnapshot;
 pub use crate::session::SessionSpace;
 pub use crate::session::SessionSpaceSnapshot;

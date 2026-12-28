@@ -59,7 +59,8 @@ impl FlatSpace {
         if !inserted && self.tail_drops.is_empty() {
             return;
         }
-        let cut = reclaimable_tail_start(Some(self), eoa, aggregates);
+        self.tail_drops.truncate_above(eoa);
+        let cut = reclaimable_tail(Some(self), eoa, aggregates).start();
         self.tail_drops.retain_from(cut);
     }
 }
@@ -91,6 +92,24 @@ pub enum SessionAppendSnapshot {
     Flat(FreeList),
     /// The complete PAGE state.
     Paged(PagedAppendSnapshot),
+}
+
+/// The reclaimable trailing run reaching EOA and whether sub-threshold drops contribute to it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ReclaimableTail {
+    start: RelativeAddress,
+    has_tail_drops: bool,
+}
+
+impl ReclaimableTail {
+    pub fn start(self) -> RelativeAddress {
+        self.start
+    }
+
+    /// Returns `true` if sub-threshold dropped extents contribute to the trailing run.
+    pub fn has_tail_drops(self) -> bool {
+        self.has_tail_drops
+    }
 }
 
 /// Merges two address-sorted extent iterators without allocating another snapshot.
@@ -716,17 +735,29 @@ impl SessionSpace {
         );
     }
 
+    /// Returns the reclaimable trailing run reaching `eoa` across flat free space, tail drops, and unused aggregates.
+    pub fn reclaimable_tail(
+        &self,
+        eoa: RelativeAddress,
+        aggregates: Option<&ClassicAggregators>,
+    ) -> ReclaimableTail {
+        match self {
+            Self::Paged(_) => ReclaimableTail {
+                start: eoa,
+                has_tail_drops: false,
+            },
+            Self::Disabled => reclaimable_tail(None, eoa, aggregates),
+            Self::Flat(space) => reclaimable_tail(Some(space), eoa, aggregates),
+        }
+    }
+
     /// Returns the lowest address reachable from `eoa` across flat free space, tail drops, and unused aggregates.
     pub fn reclaimable_tail_start(
         &self,
         eoa: RelativeAddress,
         aggregates: Option<&ClassicAggregators>,
     ) -> RelativeAddress {
-        match self {
-            Self::Paged(_) => eoa,
-            Self::Disabled => reclaimable_tail_start(None, eoa, aggregates),
-            Self::Flat(space) => reclaimable_tail_start(Some(space), eoa, aggregates),
-        }
+        self.reclaimable_tail(eoa, aggregates).start()
     }
 
     /// Truncates trailing flat space to the reclaimable start, admits surviving interior aggregate spare, and returns the cut address.
@@ -1309,13 +1340,14 @@ impl SessionSpace {
     }
 }
 
-fn reclaimable_tail_start(
+fn reclaimable_tail(
     flat: Option<&FlatSpace>,
     eoa: RelativeAddress,
     aggregates: Option<&ClassicAggregators>,
-) -> RelativeAddress {
+) -> ReclaimableTail {
     let mut unused = aggregate_unused_spans(aggregates);
     let mut cursor = eoa;
+    let mut has_tail_drops = false;
     loop {
         let before = cursor;
         for slot in &mut unused {
@@ -1329,13 +1361,17 @@ fn reclaimable_tail_start(
         if let Some(space) = flat {
             if let Some(extent) = space.tail_drops.extent_ending_at(cursor) {
                 cursor = extent.start();
+                has_tail_drops = true;
             }
             if let Some(extent) = space.free.extent_ending_at(cursor) {
                 cursor = extent.start();
             }
         }
         if cursor == before {
-            return cursor;
+            return ReclaimableTail {
+                start: cursor,
+                has_tail_drops,
+            };
         }
     }
 }
@@ -2311,5 +2347,80 @@ mod tests {
             .unwrap();
         assert_eq!(cut, RelativeAddress::new(expected_cut));
         assert_eq!(space.reusable_bytes().unwrap(), ByteLength::new(0));
+    }
+
+    #[test]
+    fn reclaimable_tail_reports_tail_drops_only_when_sub_threshold_extents_contribute() {
+        let mut space = SessionSpace::from_strategy(
+            Some(FileSpaceStrategy::FsmAggr),
+            ByteLength::new(4_096),
+            FileSpacePageSize::DEFAULT,
+        );
+        let eoa = RelativeAddress::new(16_384);
+        let above_threshold =
+            Extent::new(RelativeAddress::new(12_288), ByteLength::new(4_096)).unwrap();
+        let interior_sub = Extent::new(RelativeAddress::new(1_000), ByteLength::new(500)).unwrap();
+
+        space.record_non_persistent_freed(eoa, None, [above_threshold, interior_sub]);
+        let reusable_only = space.reclaimable_tail(eoa, None);
+        assert_eq!(reusable_only.start(), RelativeAddress::new(12_288));
+        assert!(!reusable_only.has_tail_drops());
+
+        let mut aggregates = ClassicAggregators::new();
+        let raw_alloc = aggregates
+            .allocate(
+                RelativeAddress::new(10_240),
+                NonZeroByteLength::new(1_000).unwrap(),
+                AllocationClass::Raw,
+            )
+            .unwrap();
+        assert_eq!(raw_alloc.end_of_allocation(), RelativeAddress::new(12_288));
+        let sub_below_aggr =
+            Extent::new(RelativeAddress::new(10_240), ByteLength::new(1_000)).unwrap();
+
+        space.record_non_persistent_freed(eoa, Some(&aggregates), [sub_below_aggr]);
+        let with_drop = space.reclaimable_tail(eoa, Some(&aggregates));
+        assert_eq!(with_drop.start(), RelativeAddress::new(10_240));
+        assert!(with_drop.has_tail_drops());
+
+        let grown_eoa = RelativeAddress::new(20_480);
+        let after_growth = space.reclaimable_tail(grown_eoa, Some(&aggregates));
+        assert_eq!(after_growth.start(), grown_eoa);
+        assert!(!after_growth.has_tail_drops());
+
+        let cut = space
+            .truncate_non_persistent_tail(eoa, Some(&mut aggregates))
+            .unwrap();
+        assert_eq!(cut, RelativeAddress::new(10_240));
+        let after_truncate = space.reclaimable_tail(cut, Some(&aggregates));
+        assert_eq!(after_truncate.start(), cut);
+        assert!(!after_truncate.has_tail_drops());
+    }
+
+    #[rstest]
+    #[case::disabled(FileSpaceStrategy::None)]
+    #[case::aggr(FileSpaceStrategy::Aggr)]
+    #[case::paged(FileSpaceStrategy::Page)]
+    fn reclaimable_tail_has_no_tail_drops_for_non_flat_strategies(
+        #[case] strategy: FileSpaceStrategy,
+    ) {
+        let mut aggregates = ClassicAggregators::new();
+        let eoa = aggregates
+            .allocate(
+                RelativeAddress::new(8_000),
+                NonZeroByteLength::new(64).unwrap(),
+                AllocationClass::Raw,
+            )
+            .unwrap()
+            .end_of_allocation();
+        let mut space = SessionSpace::from_strategy(
+            Some(strategy),
+            ByteLength::new(4_096),
+            FileSpacePageSize::DEFAULT,
+        );
+        let sub = Extent::new(RelativeAddress::new(7_000), ByteLength::new(1_000)).unwrap();
+        space.record_non_persistent_freed(eoa, Some(&aggregates), [sub]);
+        let tail = space.reclaimable_tail(eoa, Some(&aggregates));
+        assert!(!tail.has_tail_drops());
     }
 }
