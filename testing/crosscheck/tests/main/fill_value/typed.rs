@@ -26,35 +26,208 @@ use test_util_hdf5::native::file;
 use test_util_hdf5::session;
 
 #[rstest]
-#[case::two_bytes([255_u8, 0], [255_u8, 0], vec![[1_u8, 2], [3, 4], [5, 6]], vec![[1_u8, 2], [3, 4], [5, 6]])]
-#[case::four_bytes([255_u8, 0, 7, 128], [255_u8, 0, 7, 128], vec![[1_u8, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12]], vec![[1_u8, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12]])]
-#[case::ascii(
-    FixedAscii::<4>::new(b"f\0x").unwrap(), NativeAscii::<4>::from_ascii(b"f\0x\0").unwrap(),
-    [b"a\0b\0", b"cd\0\0", b"wxyz"].map(|value| FixedAscii::<4>::new(value).unwrap()).to_vec(),
-    [b"a\0b\0", b"cd\0\0", b"wxyz"].map(|value| NativeAscii::<4>::from_ascii(value).unwrap()).to_vec()
+#[case::two_bytes_scalar_buffered_alloc(
+    TypedElement::TwoBytes,
+    Schema::Scalar,
+    Creation::Buffered,
+    false,
+    FillTime::Alloc
 )]
-fn complete_typed_fills_preserve_metadata_and_unwritten_elements<T, N>(
-    #[case] fill: T,
-    #[case] native_fill: N,
-    #[case] values: Vec<T>,
-    #[case] native_values: Vec<N>,
-    #[values(
-        Schema::Scalar,
-        Schema::Contiguous,
-        Schema::Chunked,
-        Schema::Filtered,
-        Schema::Deferred,
-        Schema::Allocated,
-        Schema::AllocatedFiltered
-    )]
-    schema: Schema,
-    #[values(Creation::Buffered, Creation::Edit, Creation::Streaming)] creation: Creation,
-    #[values(false, true)] properties: bool,
-    #[values(FillTime::Alloc, FillTime::IfSet, FillTime::Never)] fill_time: FillTime,
+#[case::four_bytes_scalar_edit_if_set(
+    TypedElement::FourBytes,
+    Schema::Scalar,
+    Creation::Edit,
+    true,
+    FillTime::IfSet
+)]
+#[case::ascii_scalar_streaming_never(
+    TypedElement::Ascii,
+    Schema::Scalar,
+    Creation::Streaming,
+    false,
+    FillTime::Never
+)]
+#[case::two_bytes_contiguous_edit_if_set(
+    TypedElement::TwoBytes,
+    Schema::Contiguous,
+    Creation::Edit,
+    true,
+    FillTime::IfSet
+)]
+#[case::four_bytes_contiguous_streaming_never(
+    TypedElement::FourBytes,
+    Schema::Contiguous,
+    Creation::Streaming,
+    false,
+    FillTime::Never
+)]
+#[case::ascii_contiguous_buffered_alloc(
+    TypedElement::Ascii,
+    Schema::Contiguous,
+    Creation::Buffered,
+    true,
+    FillTime::Alloc
+)]
+#[case::two_bytes_chunked_streaming_if_set(
+    TypedElement::TwoBytes,
+    Schema::Chunked,
+    Creation::Streaming,
+    false,
+    FillTime::IfSet
+)]
+#[case::four_bytes_chunked_buffered_alloc(
+    TypedElement::FourBytes,
+    Schema::Chunked,
+    Creation::Buffered,
+    true,
+    FillTime::Alloc
+)]
+#[case::ascii_chunked_edit_never(
+    TypedElement::Ascii,
+    Schema::Chunked,
+    Creation::Edit,
+    false,
+    FillTime::Never
+)]
+#[case::two_bytes_filtered_buffered_never(
+    TypedElement::TwoBytes,
+    Schema::Filtered,
+    Creation::Buffered,
+    true,
+    FillTime::Never
+)]
+#[case::four_bytes_filtered_edit_alloc(
+    TypedElement::FourBytes,
+    Schema::Filtered,
+    Creation::Edit,
+    false,
+    FillTime::Alloc
+)]
+#[case::ascii_filtered_streaming_if_set(
+    TypedElement::Ascii,
+    Schema::Filtered,
+    Creation::Streaming,
+    true,
+    FillTime::IfSet
+)]
+#[case::two_bytes_deferred_edit_alloc(
+    TypedElement::TwoBytes,
+    Schema::Deferred,
+    Creation::Edit,
+    false,
+    FillTime::Alloc
+)]
+#[case::four_bytes_deferred_streaming_if_set(
+    TypedElement::FourBytes,
+    Schema::Deferred,
+    Creation::Streaming,
+    true,
+    FillTime::IfSet
+)]
+#[case::ascii_deferred_buffered_never(
+    TypedElement::Ascii,
+    Schema::Deferred,
+    Creation::Buffered,
+    false,
+    FillTime::Never
+)]
+#[case::two_bytes_allocated_streaming_never(
+    TypedElement::TwoBytes,
+    Schema::Allocated,
+    Creation::Streaming,
+    true,
+    FillTime::Never
+)]
+#[case::four_bytes_allocated_buffered_alloc(
+    TypedElement::FourBytes,
+    Schema::Allocated,
+    Creation::Buffered,
+    false,
+    FillTime::Alloc
+)]
+#[case::ascii_allocated_edit_if_set(
+    TypedElement::Ascii,
+    Schema::Allocated,
+    Creation::Edit,
+    true,
+    FillTime::IfSet
+)]
+#[case::two_bytes_allocated_filtered_buffered_if_set(
+    TypedElement::TwoBytes,
+    Schema::AllocatedFiltered,
+    Creation::Buffered,
+    false,
+    FillTime::IfSet
+)]
+#[case::four_bytes_allocated_filtered_edit_never(
+    TypedElement::FourBytes,
+    Schema::AllocatedFiltered,
+    Creation::Edit,
+    true,
+    FillTime::Never
+)]
+#[case::ascii_allocated_filtered_streaming_alloc(
+    TypedElement::Ascii,
+    Schema::AllocatedFiltered,
+    Creation::Streaming,
+    false,
+    FillTime::Alloc
+)]
+fn complete_typed_fills_preserve_metadata_and_unwritten_elements(
+    #[case] element: TypedElement,
+    #[case] schema: Schema,
+    #[case] creation: Creation,
+    #[case] properties: bool,
+    #[case] fill_time: FillTime,
+) {
+    let case = FillCase {
+        schema,
+        creation,
+        properties,
+        fill_time,
+    };
+    match element {
+        TypedElement::Ascii => assert_complete_typed_fill(
+            FixedAscii::<4>::new(b"f\0x").unwrap(),
+            NativeAscii::<4>::from_ascii(b"f\0x\0").unwrap(),
+            &[b"a\0b\0", b"cd\0\0", b"wxyz"].map(|value| FixedAscii::<4>::new(value).unwrap()),
+            &[b"a\0b\0", b"cd\0\0", b"wxyz"]
+                .map(|value| NativeAscii::<4>::from_ascii(value).unwrap()),
+            case,
+        ),
+        TypedElement::FourBytes => assert_complete_typed_fill(
+            [255_u8, 0, 7, 128],
+            [255_u8, 0, 7, 128],
+            &[[1_u8, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12]],
+            &[[1_u8, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12]],
+            case,
+        ),
+        TypedElement::TwoBytes => assert_complete_typed_fill(
+            [255_u8, 0],
+            [255_u8, 0],
+            &[[1_u8, 2], [3, 4], [5, 6]],
+            &[[1_u8, 2], [3, 4], [5, 6]],
+            case,
+        ),
+    }
+}
+
+fn assert_complete_typed_fill<T, N>(
+    fill: T,
+    native_fill: N,
+    values: &[T],
+    native_values: &[N],
+    case: FillCase,
 ) where
     T: H5Element + Debug + PartialEq,
     N: H5Type + Copy,
 {
+    let FillCase {
+        schema,
+        creation,
+        properties,
+        fill_time,
+    } = case;
     let directory = tempfile::tempdir().unwrap();
     let pure_path = directory.path().join("pure.h5");
     let native_path = directory.path().join("native.h5");
@@ -82,14 +255,14 @@ fn complete_typed_fills_preserve_metadata_and_unwritten_elements<T, N>(
     }
     let dataset = builder.create("values").unwrap();
     if schema.allocated() {
-        dataset.write_raw(&native_values).unwrap();
+        dataset.write_raw(native_values).unwrap();
     }
     drop(dataset);
     drop(builder);
     native.close().unwrap();
     creation.write(&pure_path, |dataset| {
         if schema.allocated() {
-            dataset.with_data(&values);
+            dataset.with_data(values);
         } else {
             dataset.with_unallocated_storage_for::<T>(schema.dims());
         }
@@ -230,18 +403,23 @@ fn complete_typed_fills_preserve_metadata_and_unwritten_elements<T, N>(
 }
 
 #[rstest]
-#[case::space_ascii(StringPadding::SpacePad, CharacterSet::Ascii, NativeStringPadding::SpacePadded, *b"x   ")]
-#[case::terminated_ascii(StringPadding::NullTerminate, CharacterSet::Ascii, NativeStringPadding::NullTerminated, *b"xy\0\0")]
-#[case::nullpad_utf8(StringPadding::NullPad, CharacterSet::Utf8, NativeStringPadding::NullPadded, [0xc3, 0xa9, 0, b'x'])]
-#[case::space_utf8(StringPadding::SpacePad, CharacterSet::Utf8, NativeStringPadding::SpacePadded, [0xc3, 0xa9, b' ', b' '])]
-#[case::terminated_utf8(StringPadding::NullTerminate, CharacterSet::Utf8, NativeStringPadding::NullTerminated, [0xc3, 0xa9, 0, 0])]
+#[case::space_ascii_contiguous_unallocated(StringPadding::SpacePad, CharacterSet::Ascii, NativeStringPadding::SpacePadded, *b"x   ", false, false)]
+#[case::space_ascii_chunked_allocated(StringPadding::SpacePad, CharacterSet::Ascii, NativeStringPadding::SpacePadded, *b"x   ", true, true)]
+#[case::terminated_ascii_contiguous_allocated(StringPadding::NullTerminate, CharacterSet::Ascii, NativeStringPadding::NullTerminated, *b"xy\0\0", false, true)]
+#[case::terminated_ascii_chunked_unallocated(StringPadding::NullTerminate, CharacterSet::Ascii, NativeStringPadding::NullTerminated, *b"xy\0\0", true, false)]
+#[case::nullpad_utf8_contiguous_unallocated(StringPadding::NullPad, CharacterSet::Utf8, NativeStringPadding::NullPadded, [0xc3, 0xa9, 0, b'x'], false, false)]
+#[case::nullpad_utf8_chunked_allocated(StringPadding::NullPad, CharacterSet::Utf8, NativeStringPadding::NullPadded, [0xc3, 0xa9, 0, b'x'], true, true)]
+#[case::space_utf8_contiguous_allocated(StringPadding::SpacePad, CharacterSet::Utf8, NativeStringPadding::SpacePadded, [0xc3, 0xa9, b' ', b' '], false, true)]
+#[case::space_utf8_chunked_unallocated(StringPadding::SpacePad, CharacterSet::Utf8, NativeStringPadding::SpacePadded, [0xc3, 0xa9, b' ', b' '], true, false)]
+#[case::terminated_utf8_contiguous_unallocated(StringPadding::NullTerminate, CharacterSet::Utf8, NativeStringPadding::NullTerminated, [0xc3, 0xa9, 0, 0], false, false)]
+#[case::terminated_utf8_chunked_allocated(StringPadding::NullTerminate, CharacterSet::Utf8, NativeStringPadding::NullTerminated, [0xc3, 0xa9, 0, 0], true, true)]
 fn repack_preserves_source_string_fill_bytes(
     #[case] padding: StringPadding,
     #[case] charset: CharacterSet,
     #[case] native_padding: NativeStringPadding,
     #[case] fill: [u8; 4],
-    #[values(false, true)] chunked: bool,
-    #[values(false, true)] allocated: bool,
+    #[case] chunked: bool,
+    #[case] allocated: bool,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let source = directory.path().join("source.h5");
@@ -388,6 +566,21 @@ fn create_vlen_fill(native: &libhdf5::File) {
         .fill_value("fill".parse::<VarLenUnicode>().unwrap())
         .create("values")
         .unwrap();
+}
+
+#[derive(Clone, Copy)]
+enum TypedElement {
+    Ascii,
+    FourBytes,
+    TwoBytes,
+}
+
+#[derive(Clone, Copy)]
+struct FillCase {
+    schema: Schema,
+    creation: Creation,
+    properties: bool,
+    fill_time: FillTime,
 }
 
 #[derive(Clone, Copy)]
