@@ -193,17 +193,19 @@ fn staged_edit_operations_commit_and_read_back() {
 }
 
 #[test]
-fn close_seals_writes_but_not_reads() {
+fn close_weak_seals_writes_and_close_seals_reads() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("close.h5");
     Unlimited::new("d", &(0..4).collect::<Vec<i32>>(), 4).pure_create(&p);
     let file = session::open_rw(&p).unwrap();
     let mut ds = file.dataset("d").unwrap();
     ds.append(&[4i32]).unwrap();
-    file.clone().close().unwrap();
+    file.clone().close_weak().unwrap();
     assert!(matches!(ds.append(&[5i32]), Err(Error::FileClosed)));
-    // Reads through the surviving handle still work.
     assert_eq!(ds.read::<i32>().unwrap(), (0..5).collect::<Vec<_>>());
+    file.close().unwrap();
+    let err = ds.read::<i32>().unwrap_err();
+    assert!(matches!(err, Error::FileClosed), "{err:?}");
 }
 
 #[test]

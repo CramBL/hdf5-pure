@@ -79,9 +79,9 @@ let x = file.dataset("x")?.read::<f64>()?;
 
 ### Locking
 
-[`File::open`](crate::File::open) takes a shared OS lock and holds it until the last handle is dropped, including a [`Dataset`](crate::Dataset) or [`Group`](crate::Group) that outlives its [`File`](crate::File). Any number of readers can hold the lock at once. While one does, [`File::open_rw`](crate::File::open_rw), [`File::create`](crate::File::create), [`FileBuilder::write`](crate::FileBuilder::write), a [`repack`](crate::repack()) onto the file, and the MATLAB writers return [`Error::FileLocked`](crate::Error::FileLocked), also within one process. While an editor holds the file, `File::open` returns `FileLocked`.
+[`File::open`](crate::File::open) takes a shared OS lock and holds it until [`File::close`](crate::File::close) is called, or until the last handle is dropped (including a [`Dataset`](crate::Dataset) or [`Group`](crate::Group) that outlives [`File::close_weak`](crate::File::close_weak)). Any number of readers can hold the lock at once. While one does, [`File::open_rw`](crate::File::open_rw), [`File::create`](crate::File::create), [`FileBuilder::write`](crate::FileBuilder::write), a [`repack`](crate::repack()) onto the file, and the MATLAB writers return [`Error::FileLocked`](crate::Error::FileLocked), also within one process. While an editor holds the file, `File::open` returns `FileLocked`.
 
-To edit a file after reading it, drop every handle first. To read and edit at once, open it with `File::open_rw` and read through that `File`, which threads can share.
+To edit a file after reading it, close the [`File`](crate::File) or drop every handle first. To read and edit at once, open it with `File::open_rw` and read through that `File`, which threads can share.
 
 ```rust
 # let dir = tempfile::tempdir()?;

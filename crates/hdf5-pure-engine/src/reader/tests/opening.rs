@@ -340,7 +340,7 @@ fn a_complete_writable_open_reuses_prepared_extension_facts(#[values(1, 8)] chun
         let empty =
             OpeningMetadata::from_message(session.opened_source().physical_view(), Ok(None));
         PreviousOpening::new(FileInner::from_parts(
-            Backend::Edit(Box::new(ReadWriteLock::new(session))),
+            Backend::Edit(Box::new(session)),
             AccessMode::ReadWrite,
             superblock,
             widths,
@@ -489,10 +489,11 @@ impl PreviousOpening {
             let message = SharedMessageTableMessage::decode_prefix(&body.data, file.widths.offsets)
                 .ok()?
                 .into_value();
-            file.with_read_section(|section| {
+            file.with_open_read_section(|section| {
                 OpeningMetadata::from_message(section.source().physical_view(), Ok(Some(message)))
                     .into_table()
             })
+            .flatten()
         })();
         Arc::new(Self { file, cached_info })
     }
@@ -529,10 +530,12 @@ fn assert_file(file: &File, info: &FileSpaceInfo) {
 }
 
 fn assert_in_memory_bytes(file: &File, expected: &[u8]) {
-    let Backend::InMemory(bytes) = &file.inner.backend else {
-        panic!("expected in-memory backend");
-    };
-    assert_eq!(bytes, expected);
+    file.inner.backend.read_with(|slot| {
+        let Some(Backend::InMemory(bytes)) = slot.as_open() else {
+            panic!("expected in-memory backend");
+        };
+        assert_eq!(bytes, expected);
+    });
 }
 
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]

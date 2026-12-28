@@ -47,18 +47,20 @@ fn an_edit_finishes_only_after_a_running_read_section(#[case] edit: fn(&File)) {
     let (started, edit_started) = mpsc::channel();
     let (finished, edit_finished) = mpsc::channel();
     thread::scope(|scope| {
-        file.inner.with_read_section(|_| {
-            scope.spawn(|| {
-                started.send(()).unwrap();
-                edit(&file);
-                finished.send(()).unwrap();
-            });
-            edit_started.recv().unwrap();
-            assert_eq!(
-                edit_finished.recv_timeout(Duration::from_millis(100)),
-                Err(RecvTimeoutError::Timeout)
-            );
-        });
+        file.inner
+            .with_open_read_section(|_| {
+                scope.spawn(|| {
+                    started.send(()).unwrap();
+                    edit(&file);
+                    finished.send(()).unwrap();
+                });
+                edit_started.recv().unwrap();
+                assert_eq!(
+                    edit_finished.recv_timeout(Duration::from_millis(100)),
+                    Err(RecvTimeoutError::Timeout)
+                );
+            })
+            .unwrap();
         edit_finished.recv_timeout(DEADLINE).unwrap();
     });
 }
@@ -72,6 +74,7 @@ fn an_edit_finishes_only_after_a_running_read_section(#[case] edit: fn(&File)) {
 #[case::staged_deletion(|file: &File, _: &mut Dataset| file.root().delete("contiguous"))]
 fn an_edit_that_waits_for_the_session_during_close_returns_file_closed(
     #[case] edit: fn(&File, &mut Dataset) -> Result<(), Error>,
+    #[values(false, true)] weak: bool,
 ) {
     let pauses = Arc::new(StoragePauses::default());
     let file = open_session(Arc::clone(&pauses));
@@ -88,12 +91,21 @@ fn an_edit_that_waits_for_the_session_during_close_returns_file_closed(
                 edit(file, dataset)
             }
         });
-        file.clone().close().unwrap();
+        if weak {
+            file.clone().close_weak().unwrap();
+        } else {
+            file.clone().close().unwrap();
+        }
         waiting_edit.join().unwrap().unwrap_err()
     });
 
     assert!(matches!(err, Error::FileClosed), "{err:?}");
-    assert_eq!(dataset.read::<u32>().unwrap(), [0, 1, 2, 3]);
+    if weak {
+        assert_eq!(dataset.read::<u32>().unwrap(), [0, 1, 2, 3]);
+    } else {
+        let read_err = dataset.read::<u32>().unwrap_err();
+        assert!(matches!(read_err, Error::FileClosed), "{read_err:?}");
+    }
     assert!(!file.has_staged_edits());
 }
 
@@ -104,13 +116,15 @@ fn an_append_to_an_unlimited_dataset_is_buffered_during_a_running_read_section()
     let mut appender = dataset.buffered_appender().unwrap();
     let (finished, append_finished) = mpsc::channel();
     thread::scope(|scope| {
-        file.inner.with_read_section(|_| {
-            scope.spawn(|| {
-                appender.append(&[4u32]).unwrap();
-                finished.send(()).unwrap();
-            });
-            append_finished.recv_timeout(DEADLINE).unwrap();
-        });
+        file.inner
+            .with_open_read_section(|_| {
+                scope.spawn(|| {
+                    appender.append(&[4u32]).unwrap();
+                    finished.send(()).unwrap();
+                });
+                append_finished.recv_timeout(DEADLINE).unwrap();
+            })
+            .unwrap();
     });
     assert_eq!(appender.buffered_elements(), 1);
 }
@@ -127,19 +141,21 @@ fn warm_append_geometry_runs_during_a_running_read_section_and_repopulates_after
 
     let (finished, lookup_finished) = mpsc::channel();
     thread::scope(|scope| {
-        file.inner.with_read_section(|_| {
-            scope.spawn(|| {
-                let warm = dataset.append_geometry().unwrap();
-                finished
-                    .send((warm.chunk_elems, warm.current_dim, warm.maximum))
-                    .unwrap();
-            });
-            let (chunk_elems, current_dim, maximum) =
-                lookup_finished.recv_timeout(DEADLINE).unwrap();
-            assert_eq!(chunk_elems, 8);
-            assert_eq!(current_dim, 4);
-            assert_eq!(maximum, MaxExtent::fixed(16).unwrap());
-        });
+        file.inner
+            .with_open_read_section(|_| {
+                scope.spawn(|| {
+                    let warm = dataset.append_geometry().unwrap();
+                    finished
+                        .send((warm.chunk_elems, warm.current_dim, warm.maximum))
+                        .unwrap();
+                });
+                let (chunk_elems, current_dim, maximum) =
+                    lookup_finished.recv_timeout(DEADLINE).unwrap();
+                assert_eq!(chunk_elems, 8);
+                assert_eq!(current_dim, 4);
+                assert_eq!(maximum, MaxExtent::fixed(16).unwrap());
+            })
+            .unwrap();
     });
 
     file.root().create_group("unrelated").unwrap();
@@ -152,13 +168,15 @@ fn warm_append_geometry_runs_during_a_running_read_section_and_repopulates_after
 
     let (finished, lookup_finished) = mpsc::channel();
     thread::scope(|scope| {
-        file.inner.with_read_section(|_| {
-            scope.spawn(|| {
-                let warm = dataset.append_geometry().unwrap();
-                finished.send(warm.current_dim).unwrap();
-            });
-            assert_eq!(lookup_finished.recv_timeout(DEADLINE).unwrap(), 4);
-        });
+        file.inner
+            .with_open_read_section(|_| {
+                scope.spawn(|| {
+                    let warm = dataset.append_geometry().unwrap();
+                    finished.send(warm.current_dim).unwrap();
+                });
+                assert_eq!(lookup_finished.recv_timeout(DEADLINE).unwrap(), 4);
+            })
+            .unwrap();
     });
 }
 
@@ -169,24 +187,26 @@ fn finite_maxshape_buffered_append_and_append_raw_run_during_a_running_read_sect
     let mut appender = dataset.buffered_appender().unwrap();
     let (finished, append_finished) = mpsc::channel();
     thread::scope(|scope| {
-        file.inner.with_read_section(|_| {
-            scope.spawn(|| {
-                appender.append(&[4u32, 5]).unwrap();
-                appender.append_raw(&6u32.to_le_bytes()).unwrap();
-                let overflow_err = appender.append(&[0u32; 10]).unwrap_err();
-                finished.send(overflow_err).unwrap();
-            });
-            let overflow_err = append_finished.recv_timeout(DEADLINE).unwrap();
-            assert!(
-                matches!(
-                    overflow_err,
-                    Error::AppendInPlaceUnsupported(
-                        "append exceeds the dataset's maximum first dimension"
-                    )
-                ),
-                "{overflow_err:?}"
-            );
-        });
+        file.inner
+            .with_open_read_section(|_| {
+                scope.spawn(|| {
+                    appender.append(&[4u32, 5]).unwrap();
+                    appender.append_raw(&6u32.to_le_bytes()).unwrap();
+                    let overflow_err = appender.append(&[0u32; 10]).unwrap_err();
+                    finished.send(overflow_err).unwrap();
+                });
+                let overflow_err = append_finished.recv_timeout(DEADLINE).unwrap();
+                assert!(
+                    matches!(
+                        overflow_err,
+                        Error::AppendInPlaceUnsupported(
+                            "append exceeds the dataset's maximum first dimension"
+                        )
+                    ),
+                    "{overflow_err:?}"
+                );
+            })
+            .unwrap();
     });
     assert_eq!(appender.buffered_elements(), 3);
     appender.finish().unwrap();

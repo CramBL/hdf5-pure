@@ -23,6 +23,8 @@ use core::mem;
 use core::ptr;
 #[cfg(feature = "std")]
 use core::sync::atomic::AtomicBool;
+#[cfg(feature = "std")]
+use core::sync::atomic::AtomicU8;
 #[cfg(all(feature = "std", target_has_atomic = "64"))]
 use core::sync::atomic::AtomicU64;
 #[cfg(feature = "std")]
@@ -88,6 +90,17 @@ impl<T> ReadWriteLock<T> {
         {
             let mut guard = self.inner.borrow_mut();
             f(&mut guard)
+        }
+    }
+
+    pub(super) fn get_mut(&mut self) -> &mut T {
+        #[cfg(feature = "std")]
+        {
+            self.inner.get_mut().unwrap_or_else(PoisonError::into_inner)
+        }
+        #[cfg(not(feature = "std"))]
+        {
+            self.inner.get_mut()
         }
     }
 
@@ -307,45 +320,74 @@ impl Drop for AdmittedWrite<'_> {
     }
 }
 
-/// Monotonic flag recording whether an editing session has been closed.
-///
-/// Uses an atomic boolean with acquire-release ordering under `std` and a [`core::cell::Cell`]
-/// without `std`.
-pub(super) struct ClosedFlag {
-    #[cfg(feature = "std")]
-    inner: AtomicBool,
-    #[cfg(not(feature = "std"))]
-    inner: Cell<bool>,
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum CloseStatus {
+    Open,
+    StronglyClosed,
+    WeaklyClosed,
 }
 
-impl ClosedFlag {
-    pub(super) const fn new(closed: bool) -> Self {
+pub(super) struct CloseState {
+    #[cfg(feature = "std")]
+    inner: AtomicU8,
+    #[cfg(not(feature = "std"))]
+    inner: Cell<u8>,
+}
+
+impl CloseState {
+    pub(super) const fn new() -> Self {
         Self {
             #[cfg(feature = "std")]
-            inner: AtomicBool::new(closed),
+            inner: AtomicU8::new(CLOSE_STATUS_OPEN),
             #[cfg(not(feature = "std"))]
-            inner: Cell::new(closed),
+            inner: Cell::new(CLOSE_STATUS_OPEN),
         }
     }
 
-    pub(super) fn is_closed(&self) -> bool {
+    pub(super) fn status(&self) -> CloseStatus {
         #[cfg(feature = "std")]
-        {
-            self.inner.load(Ordering::Acquire)
-        }
+        let raw = self.inner.load(Ordering::Acquire);
         #[cfg(not(feature = "std"))]
-        {
-            self.inner.get()
+        let raw = self.inner.get();
+        match raw {
+            CLOSE_STATUS_OPEN => CloseStatus::Open,
+            CLOSE_STATUS_WEAK => CloseStatus::WeaklyClosed,
+            _ => {
+                debug_assert_eq!(raw, CLOSE_STATUS_STRONG);
+                CloseStatus::StronglyClosed
+            }
         }
     }
 
-    pub(super) fn mark_closed(&self) {
+    pub(super) fn is_write_closed(&self) -> bool {
+        self.status() != CloseStatus::Open
+    }
+
+    pub(super) fn is_read_closed(&self) -> bool {
+        self.status() == CloseStatus::StronglyClosed
+    }
+
+    pub(super) fn mark_weakly_closed(&self) {
+        debug_assert_eq!(self.status(), CloseStatus::Open);
+        self.store(CLOSE_STATUS_WEAK);
+    }
+
+    pub(super) fn mark_strongly_closed(&self) {
+        debug_assert_ne!(self.status(), CloseStatus::StronglyClosed);
+        self.store(CLOSE_STATUS_STRONG);
+    }
+
+    fn store(&self, value: u8) {
         #[cfg(feature = "std")]
-        self.inner.store(true, Ordering::Release);
+        self.inner.store(value, Ordering::Release);
         #[cfg(not(feature = "std"))]
-        self.inner.set(true);
+        self.inner.set(value);
     }
 }
+
+const CLOSE_STATUS_OPEN: u8 = 0;
+const CLOSE_STATUS_WEAK: u8 = 1;
+const CLOSE_STATUS_STRONG: u8 = 2;
 
 /// Wrapping 64-bit revision counter for invalidating cached handle state.
 ///

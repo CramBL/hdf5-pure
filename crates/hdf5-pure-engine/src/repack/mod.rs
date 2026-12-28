@@ -986,7 +986,7 @@ fn emit_dataset(
             // them all now: the provider holds a chunk source and fetches one
             // chunk at a time, so a huge dataset never sits in memory.
             let provider = DatasetChunkProvider {
-                source: file.raw_chunk_source(),
+                source: file.raw_chunk_source()?,
                 grid_order,
             };
             db.with_raw_chunks_lazy(

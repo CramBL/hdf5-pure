@@ -51,7 +51,7 @@ fn editor_lock_blocks_a_second_editor() {
 }
 
 #[test]
-fn dataset_outliving_file_close_holds_the_lock() {
+fn file_close_releases_lock_with_surviving_dataset_handle() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("edit.h5");
     write_starter(&path);
@@ -59,7 +59,25 @@ fn dataset_outliving_file_close_holds_the_lock() {
     let file = File::open_rw(&path).unwrap();
     let dataset = file.dataset("d").unwrap();
     file.close().unwrap();
+
+    let err = dataset.read::<i32>().unwrap_err();
+    assert!(matches!(err, Error::FileClosed), "{err:?}");
+    File::open(&path).unwrap().close().unwrap();
+    File::open_rw(&path).unwrap().close().unwrap();
+    drop(dataset);
+}
+
+#[test]
+fn dataset_outliving_file_close_weak_holds_the_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("edit.h5");
+    write_starter(&path);
+
+    let file = File::open_rw(&path).unwrap();
+    let dataset = file.dataset("d").unwrap();
+    file.close_weak().unwrap();
     assertion::file_locked(File::open_rw(&path).unwrap_err(), &path);
+    assert_eq!(dataset.read::<i32>().unwrap(), [1, 2, 3]);
 
     drop(dataset);
     File::open_rw(&path).unwrap().close().unwrap();

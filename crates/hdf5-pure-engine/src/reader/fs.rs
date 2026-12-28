@@ -13,6 +13,7 @@ use hdf5_pure_io::__private::StorageBackend as _;
 use hdf5_pure_metadata::__private::superblock;
 
 use super::Backend;
+use super::BackendKind;
 use super::File;
 use super::FileAccessProperties;
 use super::FileInner;
@@ -206,7 +207,6 @@ impl FileInner {
         )?;
         let mut inner = Self::from_opening_session(session, properties)?;
         inner.identity = identity;
-        inner.swmr_write = true;
         Ok(inner)
     }
 
@@ -225,8 +225,11 @@ impl FileInner {
     /// [`File::open_swmr_with_options`], [`Error::Io`] if querying the file's length fails, or the
     /// last parse error if superblock validation fails across all attempts.
     pub(super) fn refresh(&mut self) -> Result<(), Error> {
-        let Backend::Swmr(swmr) = &mut self.backend else {
+        if self.backend_kind != BackendKind::Swmr {
             return Err(Error::SwmrUnsupported);
+        }
+        let Some(Backend::Swmr(swmr)) = self.backend.get_mut().as_open_mut() else {
+            return Err(Error::FileClosed);
         };
 
         let mut attempt = 0;
@@ -279,8 +282,9 @@ impl File {
     ///
     /// # Locking
     ///
-    /// Takes a shared OS lock on the file and holds it until the last handle derived from the
-    /// returned `File` is dropped. Other readers can open the file, while
+    /// Takes a shared OS lock on the file and holds it until [`close`](Self::close) is called, or
+    /// until the last handle derived from the returned `File` is dropped (including after
+    /// [`close_weak`](Self::close_weak)). Other readers can open the file, while
     /// [`open_rw`](Self::open_rw), [`create`](Self::create), and
     /// [`FileBuilder::write`](crate::FileBuilder::write) return [`Error::FileLocked`] for it, also
     /// within one process. To edit the file, drop every handle first. To read and edit it at once,
@@ -435,8 +439,9 @@ impl File {
 
     /// Opens an existing HDF5 file for reading and editing.
     ///
-    /// Takes an exclusive OS file lock held for the file's life and lets owned handles modify the
-    /// file: immediate [`Dataset::append`](super::Dataset::append)s, plus
+    /// Takes an exclusive OS file lock held until [`close`](Self::close) is called or the last
+    /// handle is dropped, and lets owned handles modify the file: immediate
+    /// [`Dataset::append`](super::Dataset::append)s, plus
     /// [`Dataset::write`](super::Dataset::write)/`set_attr`,
     /// [`Group::create_dataset`](super::Group::create_dataset)/`create_group`/`delete`/`set_attr`,
     /// and [`copy`](Self::copy)/[`copy_from`](Self::copy_from) staged until

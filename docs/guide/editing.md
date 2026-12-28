@@ -2,7 +2,7 @@
 Owned [`Dataset`](crate::Dataset) and [`Group`](crate::Group) handles reach objects by name to add,
 copy, delete, or overwrite them and edit their attributes.
 
-The session holds an exclusive OS lock on the file. [`File::open_rw`](crate::File::open_rw) returns [`Error::FileLocked`](crate::Error::FileLocked) while a [`File::open`](crate::File::open) reader or another editor has the file open, and `File::open` returns it while the session is open. Drop every handle of a reader first, or read through the handles of the session. See [Locking](crate::_guide::reading#locking).
+The session holds an exclusive OS lock on the file. [`File::open_rw`](crate::File::open_rw) returns [`Error::FileLocked`](crate::Error::FileLocked) while a [`File::open`](crate::File::open) reader or another editor has the file open, and `File::open` returns it while the session is open. Close or drop every handle of a reader first, or read through the handles of the session. See [Locking](crate::_guide::reading#locking).
 
 New data, new objects, continuation chunks, and any relocated undersized headers are allocated
 according to the file-space strategy. On every staged commit, [`File::commit`](crate::File::commit)
@@ -324,7 +324,7 @@ Such a handle *addresses* the object: it cannot read bytes the file has yet to h
 
 After [`commit`](crate::File::commit) the same handles read and write the objects in the file. A commit that fails before it publishes discards the staged edits instead, as does [`discard_staged_edits()`](crate::File::discard_staged_edits), and the same handles then return [`CreationDiscarded`](crate::Error::CreationDiscarded).
 
-These handles are ordinary [`Group`](crate::Group) and [`Dataset`](crate::Dataset) handles, so each **holds the file's exclusive OS lock alive**: `let ds = root.create_dataset(..)?` holds the lock for as long as `ds` lives, where `root.create_dataset(..)?;` drops it at the semicolon. [`File::open`](crate::File::open) and [`File::open_rw`](crate::File::open_rw) return [`Error::FileLocked`](crate::Error::FileLocked) for the file until the handle is dropped. See [`File::close`](crate::File::close) for the rule.
+These handles are ordinary [`Group`](crate::Group) and [`Dataset`](crate::Dataset) handles, so each **holds the file's exclusive OS lock alive** until [`File::close`](crate::File::close) is called, or until the handle is dropped after [`File::close_weak`](crate::File::close_weak). [`File::open`](crate::File::open) and [`File::open_rw`](crate::File::open_rw) return [`Error::FileLocked`](crate::Error::FileLocked) for the file until the lock is released. See [`File::close`](crate::File::close) for the rule.
 
 Only a path the session **named** is addressable this way, and every group on the way to an addition has to be in the file already or staged in the same session. [`create_dataset("a/b")`](crate::Group::create_dataset) with no `a` anywhere stages, and the commit rejects the whole batch with [`Error::EditUnsupported`](crate::Error::EditUnsupported) ([#533](https://github.com/CramBL/hdf5-pure/issues/533)). Stage the group by name ([`create_group("a")`](crate::Group::create_group)) before the dataset, which gives the commit its parent and hands you a handle on it.
 
@@ -531,7 +531,7 @@ complete.
 
 The session rejects staged edits to a live appender's dataset or an ancestor, and a second appender on the same dataset, with [`Error::EditUnsupported`](crate::Error::EditUnsupported). For datasets opened by path, unrelated edits and commits are allowed. Appender writes leave those edits pending, and unrelated commits preserve the buffer and claim. An appender over a dataset handle reached by object reference blocks all staged edits and other appenders.
 
-[`File::close`](crate::File::close) closes the shared session without flushing live appender buffers. Appending, flushing, and finishing after closure return [`Error::FileClosed`](crate::Error::FileClosed), including with empty input or an empty buffer. Previously buffered bytes remain available through [`unwritten`](crate::BufferedAppender::unwritten) or [`discard`](crate::BufferedAppender::discard).
+[`File::close`](crate::File::close) and [`File::close_weak`](crate::File::close_weak) close the shared session without flushing live appender buffers. Appending, flushing, and finishing after closure return [`Error::FileClosed`](crate::Error::FileClosed), including with empty input or an empty buffer. Previously buffered bytes remain available through [`unwritten`](crate::BufferedAppender::unwritten) or [`discard`](crate::BufferedAppender::discard).
 
 A **SWMR** writer requires the appended length to be chunk-aligned as well, so it can never write a partial trailing chunk. [`buffered_appender`](crate::Dataset::buffered_appender) rejects such a session outright, and never takes elements it could not flush.
 

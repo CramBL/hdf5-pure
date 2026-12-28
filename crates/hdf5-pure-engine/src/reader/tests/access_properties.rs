@@ -73,10 +73,12 @@ fn every_read_write_open_carries_the_fapl_sync_policy() {
     };
     let props = || FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose);
     let policy_of = |file: &File| {
-        let Backend::Edit(m) = &file.inner.backend else {
-            panic!("a read-write open must build an editing session");
-        };
-        m.read_with(WriteEngine::sync_policy)
+        file.inner.backend.read_with(|slot| {
+            let Some(Backend::Edit(engine)) = slot.as_open() else {
+                panic!("a read-write open must build an editing session");
+            };
+            engine.sync_policy()
+        })
     };
 
     let opened = File::open_rw_with_options(fixture("open_rw.h5"), props()).unwrap();

@@ -44,7 +44,7 @@ pub(crate) fn open_rw(path: &Path) -> Result<File, Error> {
 pub(crate) fn ownership(file: &File) -> Result<SpaceOwnership, Error> {
     let image = file.inner.with_read_section(|section| {
         let source = section.source();
-        source.read_exact_at(0, usize::try_from(source.len()).unwrap())
+        Ok(source.read_exact_at(0, usize::try_from(source.len()).unwrap())?)
     })?;
     Ok(crate::edit::storage_snapshot(
         &image,

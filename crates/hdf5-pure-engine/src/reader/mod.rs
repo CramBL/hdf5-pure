@@ -92,7 +92,7 @@ use self::dataset_state::{DatasetMessages, DatasetState};
 #[cfg(doc)]
 use self::header_messages::HeaderMessages;
 use self::read_section::ReadSection;
-use self::sync::{ClosedFlag, ReadWriteLock, RevisionCounter, Shared};
+use self::sync::{CloseState, CloseStatus, ReadWriteLock, RevisionCounter, Shared};
 use crate::LinkPhaseChange;
 use crate::appender::{BufferedAppender, OwnedBufferedAppender};
 use crate::chunk_cache::{CachePass, ChunkCache, ChunkCacheConfig, ChunkCacheStats};
@@ -213,12 +213,16 @@ impl RawChunkSource {
     }
 
     /// Calls `f` with the file's byte source, holding an editing session's read lock meanwhile.
-    pub(crate) fn with_source<R>(&self, f: impl FnOnce(&dyn Source) -> R) -> R {
+    pub(crate) fn with_source<R>(
+        &self,
+        f: impl FnOnce(&dyn Source) -> Result<R, FormatError>,
+    ) -> Result<R, FormatError> {
         #[cfg(feature = "std")]
         {
             self.file
                 .inner
-                .with_read_section(|section| f(section.source()))
+                .with_open_read_section(|section| f(section.source()))
+                .ok_or_else(|| FormatError::Source(String::from("file is closed")))?
         }
         #[cfg(not(feature = "std"))]
         {
@@ -238,6 +242,50 @@ enum RawChunkBacking {
     Streaming(Arc<dyn Source + Send + Sync>),
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum BackendKind {
+    Edit,
+    InMemory,
+    Streaming,
+    #[cfg(feature = "fs")]
+    Swmr,
+}
+
+#[derive(Clone, Copy)]
+struct ClosedSnapshot {
+    file_size: u64,
+    #[cfg(feature = "std")]
+    object_changes: u64,
+}
+
+enum BackendSlot {
+    Closed(ClosedSnapshot),
+    Open(Backend),
+}
+
+impl BackendSlot {
+    const fn as_open(&self) -> Option<&Backend> {
+        match self {
+            Self::Open(backend) => Some(backend),
+            Self::Closed(_) => None,
+        }
+    }
+
+    const fn as_open_mut(&mut self) -> Option<&mut Backend> {
+        match self {
+            Self::Open(backend) => Some(backend),
+            Self::Closed(_) => None,
+        }
+    }
+
+    fn close_with(&mut self, snapshot: ClosedSnapshot) -> Option<Backend> {
+        match core::mem::replace(self, Self::Closed(snapshot)) {
+            Self::Open(backend) => Some(backend),
+            Self::Closed(_) => None,
+        }
+    }
+}
+
 /// Backing store for a [`File`]: an in-memory buffer ([`File::from_bytes`]), a
 /// [`Source`] that reads regions on demand (`File::open`, [`File::from_source`]), a positioned
 /// SWMR source (`File::open_swmr`), or an editing session (`File::open_rw`,
@@ -254,7 +302,7 @@ enum Backend {
     #[cfg(feature = "fs")]
     Swmr(Box<SwmrSource>),
     /// A read-write file opened with `File::open_rw`: a [`WriteEngine`] (exclusive OS lock + staged
-    /// edit queues + append geometry cache) behind a lock, so owned handles can
+    /// edit queues + append geometry cache), so owned handles can
     /// both read and mutate in place. Handle write methods route to the engine,
     /// and `File::commit` applies staged structural edits.
     ///
@@ -267,7 +315,42 @@ enum Backend {
             reason = "constructed by `reader::fs` and portable edit tests"
         )
     )]
-    Edit(Box<ReadWriteLock<WriteEngine>>),
+    Edit(Box<WriteEngine>),
+}
+
+impl Backend {
+    const fn kind(&self) -> BackendKind {
+        match self {
+            Self::InMemory(_) => BackendKind::InMemory,
+            Self::Streaming(_) => BackendKind::Streaming,
+            #[cfg(feature = "fs")]
+            Self::Swmr(_) => BackendKind::Swmr,
+            Self::Edit(_) => BackendKind::Edit,
+        }
+    }
+
+    fn file_size(&self) -> u64 {
+        match self {
+            Self::InMemory(bytes) => bytes.len() as u64,
+            #[cfg(feature = "std")]
+            Self::Streaming(source) => source.len(),
+            #[cfg(not(feature = "std"))]
+            Self::Streaming(source) => source.as_source().len(),
+            #[cfg(feature = "fs")]
+            Self::Swmr(swmr) => swmr.refreshed_len(),
+            Self::Edit(engine) => engine.opened_source().len(),
+        }
+    }
+
+    #[cfg(feature = "std")]
+    fn object_changes(&self) -> u64 {
+        match self {
+            Self::Edit(engine) => engine.object_changes(),
+            Self::InMemory(_) | Self::Streaming(_) => 0,
+            #[cfg(feature = "fs")]
+            Self::Swmr(_) => 0,
+        }
+    }
 }
 
 /// Pairs the uncached [`Source`] with an optional [`MetadataCachingSource`] so
@@ -978,7 +1061,8 @@ pub fn is_hdf5_bytes(data: &[u8]) -> bool {
 
 /// An open HDF5 file for reading.
 struct FileInner {
-    backend: Backend,
+    backend: ReadWriteLock<BackendSlot>,
+    backend_kind: BackendKind,
     /// The mode every object header parse of this file is made under:
     /// [`AccessMode::ReadWrite`] for an editing session and for a repack that parses
     /// its source as a writer does, [`AccessMode::ReadOnly`] for every other open.
@@ -1002,11 +1086,7 @@ struct FileInner {
     /// Boxing limits the absent case to one pointer without an allocation.
     sohm_table: Option<Box<hdf5_pure_format::__private::SohmTable>>,
     access_properties: FileAccessProperties,
-    /// Set by [`File::close`] to seal a read-write file: after it, a write
-    /// through any surviving [`Dataset`]/[`Group`] handle or [`File`] clone
-    /// returns [`Error::FileClosed`]. Reads still work. Only ever set on a
-    /// `Backend::Edit` file.
-    closed: ClosedFlag,
+    close_state: CloseState,
     /// How many times a write session has been given the chance to change this
     /// file's bytes, counted so an owned [`Dataset`] handle can tell that the
     /// object header it parsed no longer says what the file says.
@@ -1039,15 +1119,12 @@ impl Drop for FileInner {
     /// For a session rejected with [`Error::AllocationPublicationUncertain`], the editor discards
     /// queued writes and rejects cleanup.
     fn drop(&mut self) {
-        if self.closed.is_closed() {
+        if self.close_state.status() != CloseStatus::Open {
             return;
         }
-        let Backend::Edit(m) = &self.backend else {
-            return;
-        };
-        m.write_with(|session| {
+        if let Some(Backend::Edit(session)) = self.backend.get_mut().as_open_mut() {
             session.close_session(self.swmr_write).ok();
-        });
+        }
     }
 }
 
@@ -1191,7 +1268,7 @@ impl FileInner {
             session.address_map().effective_base().get(),
         )?;
         Ok(Self::from_parts(
-            Backend::Edit(Box::new(ReadWriteLock::new(session))),
+            Backend::Edit(Box::new(session)),
             AccessMode::ReadWrite,
             superblock,
             widths,
@@ -1201,12 +1278,16 @@ impl FileInner {
         ))
     }
 
+    fn is_read_closed(&self) -> bool {
+        self.close_state.is_read_closed()
+    }
+
     /// After the caller has confirmed a [`Backend::Edit`] backend, gate the
     /// mutation: refuse a sealed file with [`Error::FileClosed`], and in
     /// SWMR-writer mode refuse a staged edit (`staged = true`) with
     /// [`Error::SwmrStagedUnsupported`] — only immediate appends are allowed.
     fn check_mutable(&self, staged: bool) -> Result<(), Error> {
-        if self.closed.is_closed() {
+        if self.close_state.is_write_closed() {
             return Err(Error::FileClosed);
         }
         if staged && self.swmr_write {
@@ -1223,7 +1304,7 @@ impl FileInner {
     /// first to report a read-only or sealed file, runs the closure with no lock
     /// held, and takes the lock only to record the result (issue #200).
     fn check_staged_writable(&self) -> Result<(), Error> {
-        if matches!(self.backend, Backend::Edit(_)) {
+        if self.backend_kind == BackendKind::Edit {
             self.check_mutable(true)
         } else {
             Err(Error::ReadOnly)
@@ -1247,13 +1328,16 @@ impl FileInner {
         change: Change,
         f: impl FnOnce(&mut WriteEngine) -> Result<R, Error>,
     ) -> Result<R, Error> {
-        let Backend::Edit(m) = &self.backend else {
+        if self.backend_kind != BackendKind::Edit {
             return Err(Error::ReadOnly);
-        };
+        }
         #[cfg(all(test, feature = "fs"))]
         session_observer::notify_acquisition();
-        m.write_with(|engine| {
+        self.backend.write_with(|slot| {
             self.check_mutable(matches!(change, Change::Relocating))?;
+            let Some(Backend::Edit(engine)) = slot.as_open_mut() else {
+                return Err(Error::FileClosed);
+            };
             let root = engine.superblock().root_group_address();
             let out = f(engine);
             self.note(if root == engine.superblock().root_group_address() {
@@ -1262,6 +1346,82 @@ impl FileInner {
                 Change::Relocating
             });
             out
+        })
+    }
+
+    fn finalize_edit_session(&self, session: &mut WriteEngine) -> (Result<(), Error>, Change) {
+        let swmr = self.swmr_write;
+        let change = if swmr {
+            Change::InPlace
+        } else {
+            Change::Relocating
+        };
+        let root = session.superblock().root_group_address();
+        let result = (|| {
+            if !swmr {
+                session.commit()?;
+            }
+            session.close_session(swmr)
+        })();
+        let actual_change = if root == session.superblock().root_group_address() {
+            change
+        } else {
+            Change::Relocating
+        };
+        (result, actual_change)
+    }
+
+    fn close_strong(&self) -> Result<(), Error> {
+        #[cfg(all(test, feature = "fs"))]
+        if self.backend_kind == BackendKind::Edit {
+            session_observer::notify_acquisition();
+        }
+        self.backend.write_with(|slot| {
+            match self.close_state.status() {
+                CloseStatus::Open => {
+                    if let Some(Backend::Edit(session)) = slot.as_open_mut() {
+                        let (result, change) = self.finalize_edit_session(session);
+                        if let Err(error) = result {
+                            self.note(change);
+                            return Err(error);
+                        }
+                    }
+                }
+                CloseStatus::WeaklyClosed => {}
+                CloseStatus::StronglyClosed => return Err(Error::FileClosed),
+            }
+            let Some(backend) = slot.as_open() else {
+                return Err(Error::FileClosed);
+            };
+            let snapshot = ClosedSnapshot {
+                file_size: backend.file_size(),
+                #[cfg(feature = "std")]
+                object_changes: backend.object_changes(),
+            };
+            let backend = slot.close_with(snapshot);
+            self.close_state.mark_strongly_closed();
+            self.note(Change::Relocating);
+            drop(backend);
+            Ok(())
+        })
+    }
+
+    fn close_weak(&self) -> Result<(), Error> {
+        #[cfg(all(test, feature = "fs"))]
+        if self.backend_kind == BackendKind::Edit {
+            session_observer::notify_acquisition();
+        }
+        self.backend.write_with(|slot| {
+            if self.close_state.status() != CloseStatus::Open {
+                return Err(Error::FileClosed);
+            }
+            if let Some(Backend::Edit(session)) = slot.as_open_mut() {
+                let (result, change) = self.finalize_edit_session(session);
+                self.note(change);
+                result?;
+            }
+            self.close_state.mark_weakly_closed();
+            Ok(())
         })
     }
 
@@ -1348,8 +1508,16 @@ impl FileInner {
         extension: Option<OpeningMetadata>,
         access_properties: FileAccessProperties,
     ) -> Self {
+        let backend_kind = backend.kind();
+        let swmr_write = match &backend {
+            Backend::Edit(engine) => engine.is_swmr(),
+            Backend::InMemory(_) | Backend::Streaming(_) => false,
+            #[cfg(feature = "fs")]
+            Backend::Swmr(_) => false,
+        };
         let mut file = Self {
-            backend,
+            backend: ReadWriteLock::new(BackendSlot::Open(backend)),
+            backend_kind,
             access_mode,
             #[cfg(feature = "fs")]
             identity: None,
@@ -1358,10 +1526,10 @@ impl FileInner {
             opened,
             sohm_table: None,
             access_properties,
-            closed: ClosedFlag::new(false),
+            close_state: CloseState::new(),
             content_revision: RevisionCounter::new(0),
             address_revision: RevisionCounter::new(0),
-            swmr_write: false,
+            swmr_write,
         };
         file.sohm_table = match extension {
             Some(extension) => extension.into_table(),
@@ -1378,10 +1546,10 @@ impl FileInner {
     /// Returns the error of the extension's address, its object header, or the message that does
     /// not parse, such as [`FormatError::InvalidFileSpacePageSize`] for a page size outside
     /// 512 bytes to 1 GiB.
-    fn parse_file_space_info(&self) -> Result<Option<FileSpaceInfo>, FormatError> {
+    fn parse_file_space_info(&self) -> Result<Option<FileSpaceInfo>, Error> {
         self.try_with_read_section(|section| {
             if let Some(engine) = section.engine() {
-                return engine.parse_file_space_info();
+                return Ok(engine.parse_file_space_info()?);
             }
             let Some(rel) = section.superblock().superblock_extension_address() else {
                 return Ok(None);
@@ -1397,8 +1565,9 @@ impl FileInner {
             else {
                 return Ok(None);
             };
-            body.decode::<FileSpaceInfo>(self.widths)
-                .map(|decoded| Some(decoded.into_value()))
+            Ok(Some(
+                body.decode::<FileSpaceInfo>(self.widths)?.into_value(),
+            ))
         })
     }
 
@@ -1408,9 +1577,9 @@ impl FileInner {
     /// Returns `None` if the extension, message, or table cannot be read. The caller can read
     /// objects with inline metadata when the shared-message table is unavailable.
     fn read_sohm_table(&self) -> Option<Box<hdf5_pure_format::__private::SohmTable>> {
-        match &self.backend {
+        match self.backend_kind {
             #[cfg(feature = "fs")]
-            Backend::Swmr(_) => self
+            BackendKind::Swmr => self
                 .try_with_read_section(|section| {
                     let physical = section.source().physical_view();
                     let widths = physical.widths();
@@ -1428,23 +1597,26 @@ impl FileInner {
                     else {
                         return Ok(None);
                     };
-                    hdf5_pure_format::__private::SohmTable::read_from_source(
-                        &physical.stored(),
-                        &message,
-                        widths.offsets,
-                    )
-                    .map(|table| Some(Box::new(table)))
+                    Ok(Some(Box::new(
+                        hdf5_pure_format::__private::SohmTable::read_from_source(
+                            &physical.stored(),
+                            &message,
+                            widths.offsets,
+                        )?,
+                    )))
                 })
                 .ok()
                 .flatten(),
-            _ => self.with_read_section(|section| {
-                OpeningMetadata::read(
-                    section.source().physical_view(),
-                    self.access_mode,
-                    &self.superblock,
-                )
-                .into_table()
-            }),
+            _ => self
+                .with_open_read_section(|section| {
+                    OpeningMetadata::read(
+                        section.source().physical_view(),
+                        self.access_mode,
+                        &self.superblock,
+                    )
+                    .into_table()
+                })
+                .flatten(),
         }
     }
 
@@ -1456,12 +1628,13 @@ impl FileInner {
     /// What this file's metadata cache has done, or `None` where the backend
     /// holds none.
     fn metadata_cache_stats(&self) -> Option<MetadataCacheStats> {
-        self.with_read_section(|section| section.source().metadata_cache_stats())
+        self.with_open_read_section(|section| section.source().metadata_cache_stats())
+            .flatten()
     }
 
     /// Zero those counters, keeping the cached entries.
     fn reset_metadata_cache_stats(&self) {
-        self.with_read_section(|section| section.source().reset_metadata_cache_stats());
+        self.with_open_read_section(|section| section.source().reset_metadata_cache_stats());
     }
 
     /// Returns a reference to the parsed superblock.
@@ -1502,11 +1675,10 @@ impl FileInner {
     /// encoded [`Superblock::eof_address`] may use a different coordinate frame if the image was
     /// relocated.
     pub(crate) fn file_size(&self) -> u64 {
-        match &self.backend {
-            #[cfg(feature = "fs")]
-            Backend::Swmr(swmr) => swmr.refreshed_len(),
-            _ => self.with_read_section(|section| section.source().len()),
-        }
+        self.backend.read_with(|slot| match slot {
+            BackendSlot::Open(backend) => backend.file_size(),
+            BackendSlot::Closed(snapshot) => snapshot.file_size,
+        })
     }
 
     /// The minimum library version required to read this file, derived from its
@@ -1518,8 +1690,8 @@ impl FileInner {
         LibVer::from_superblock_version(self.superblock.version())
     }
 
-    fn parse_header(&self, address: u64) -> Result<ObjectHeader, FormatError> {
-        self.try_with_read_section(|section| section.parse_header(address))
+    fn parse_header(&self, address: u64) -> Result<ObjectHeader, Error> {
+        self.try_with_read_section(|section| Ok(section.parse_header(address)?))
     }
 
     /// Resolves a base-relative object-header address to a [`Dataset`] or [`Group`].
@@ -1816,9 +1988,15 @@ impl File {
     /// the length or bytes fails, or [`Error::Format`] if the length exceeds [`usize::MAX`].
     #[cfg(all(test, feature = "std"))]
     pub(crate) fn disk_bytes(&self) -> Result<Vec<u8>, Error> {
-        self.inner
-            .with_read_section(|section| section.engine().map(WriteEngine::disk_bytes))
-            .ok_or(Error::ReadOnly)?
+        if self.inner.backend_kind != BackendKind::Edit {
+            return Err(Error::ReadOnly);
+        }
+        self.inner.with_read_section(|section| {
+            section
+                .engine()
+                .ok_or(Error::ReadOnly)
+                .and_then(WriteEngine::disk_bytes)
+        })
     }
 
     /// Reads issued file bytes through the editing session's disk handle.
@@ -2098,10 +2276,13 @@ impl File {
     /// A `commit` that returns an error clears the staged edits, so this returns `false`
     /// afterwards, as it does after [`discard_staged_edits`](Self::discard_staged_edits).
     pub fn has_staged_edits(&self) -> bool {
-        let Backend::Edit(m) = &self.inner.backend else {
+        if self.inner.backend_kind != BackendKind::Edit {
             return false;
-        };
-        m.read_with(WriteEngine::has_staged_edits)
+        }
+        self.inner.backend.read_with(|slot| match slot.as_open() {
+            Some(Backend::Edit(engine)) => engine.has_staged_edits(),
+            _ => false,
+        })
     }
 
     /// Returns a snapshot of this writable session's logical size and reusable free bytes.
@@ -2124,8 +2305,9 @@ impl File {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::ReadOnly`] if the file was opened read-only. Returns [`Error::Format`]
-    /// with [`FormatError::OffsetOverflow`] if the reusable-byte sum exceeds [`u64::MAX`].
+    /// Returns [`Error::ReadOnly`] if the file was opened read-only, or [`Error::FileClosed`]
+    /// if the file was closed with [`close`](Self::close). Returns [`Error::Format`] with
+    /// [`FormatError::OffsetOverflow`] if the reusable-byte sum exceeds [`u64::MAX`].
     ///
     /// # Examples
     ///
@@ -2146,10 +2328,15 @@ impl File {
     /// # Ok::<(), hdf5_pure_engine::Error>(())
     /// ```
     pub fn reusable_space_stats(&self) -> Result<ReusableSpaceStats, Error> {
-        let Backend::Edit(engine) = &self.inner.backend else {
+        if self.inner.backend_kind != BackendKind::Edit {
             return Err(Error::ReadOnly);
-        };
-        Ok(engine.read_with(WriteEngine::reusable_space_stats)?)
+        }
+        self.inner.backend.read_with(|slot| {
+            let Some(Backend::Edit(engine)) = slot.as_open() else {
+                return Err(Error::FileClosed);
+            };
+            Ok(engine.reusable_space_stats()?)
+        })
     }
 
     /// Issues pending writes and synchronizes file content and metadata to durable storage.
@@ -2176,55 +2363,113 @@ impl File {
         self.with_edit_session(Change::Nothing, WriteEngine::force_sync)
     }
 
-    /// Commits any staged edits and seals this file. The OS lock is
-    /// released once the last handle derived from this file is also dropped.
-    /// Dropping every handle without calling `close` discards the staged edits
-    /// instead.
+    /// Commits any staged edits, drops the storage handle, and releases any OS lock on
+    /// this file immediately.
     ///
-    /// After `close`, a write through any surviving [`Dataset`]/[`Group`] handle
-    /// or [`File`] clone returns [`Error::FileClosed`], as does a write on another thread that
-    /// waits for `close` to finish. Reads still work. Under [`FileSpaceStrategy::Aggr`] or
-    /// [`FileSpaceStrategy::FsmAggr`], an ordinary read-write session releases unused aggregate
-    /// tails after publishing the shorter EOA with the current root, provided publication completed
-    /// successfully. A persistent session returns unused interior aggregate spare through
-    /// replacement free-space managers, subject to its free-section threshold. It then
-    /// synchronizes pending writes before clearing any session status flags.
-    /// A handle reached by [`Dataset::dereference`] reports
-    /// [`Error::StaleHandle`] after the commit, while a handle opened by path
-    /// re-resolves and keeps reading.
+    /// Any surviving [`Dataset`], [`Group`], or [`File`] handle is invalidated when `close`
+    /// returns. After `close`, reads, writes, and [`File::refresh`] through surviving handles
+    /// return [`Error::FileClosed`], as does an operation on another thread that waits for `close`
+    /// to finish. [`File::file_size`] continues to report the final physical byte length observed
+    /// before closing, and [`File::metadata_cache_stats`] returns `None`. Dropping every handle
+    /// without calling `close` discards staged edits instead.
+    ///
+    /// To keep reading through surviving handles after committing, use [`close_weak`](Self::close_weak)
+    /// instead. A surviving [`File`] clone can also call `close` after another clone called
+    /// [`close_weak`](Self::close_weak) to drop the storage handle and release the OS lock
+    /// immediately.
+    ///
+    /// Under [`FileSpaceStrategy::Aggr`] or [`FileSpaceStrategy::FsmAggr`], an ordinary read-write
+    /// session releases unused aggregate tails after publishing the shorter EOA with the current
+    /// root, provided publication completed successfully. A persistent session returns unused
+    /// interior aggregate spare through replacement free-space managers, subject to its
+    /// free-section threshold. It then synchronizes pending writes before clearing any session
+    /// status flags.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::FileClosed`] if another handle already closed the file. Returns
-    /// `Error::Io` if writing, synchronizing, or truncating the file fails. Returns
+    /// Returns [`Error::FileClosed`] if another handle already closed the file with `close`.
+    /// Returns `Error::Io` if writing, synchronizing, or truncating the file fails. Returns
     /// [`Error::Format`] if metadata geometry or address conversion is invalid. Errors from
     /// applying staged edits are returned as described in [`commit`](Self::commit). The failed
-    /// commit clears the staged edits, and `close` does not seal the file.
+    /// commit clears the staged edits, and `close` does not close the file.
     /// Returns [`Error::AllocationPublicationUncertain`] if an earlier editing outcome
     /// is uncertain.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use hdf5_pure_engine::{Error, File, FileBuilder};
+    /// # let directory = tempfile::tempdir()?;
+    /// # let path = directory.path().join("close.h5");
+    /// # let mut builder = FileBuilder::new();
+    /// # builder.create_dataset("values").with_data(&[1_i32, 2, 3]);
+    /// # builder.write(&path)?;
+    /// let file = File::open_rw(&path)?;
+    /// let dataset = file.dataset("values")?;
+    /// file.close()?;
+    ///
+    /// assert!(matches!(dataset.read::<i32>(), Err(Error::FileClosed)));
+    /// let reopened = File::open(&path)?;
+    /// assert_eq!(reopened.dataset("values")?.read::<i32>()?, [1, 2, 3]);
+    /// reopened.close()?;
+    /// # Ok::<(), Error>(())
+    /// ```
     pub fn close(self) -> Result<(), Error> {
-        if matches!(self.inner.backend, Backend::Edit(_)) {
-            // SWMR mode stages nothing — the staged surface is refused — so there
-            // is nothing to commit, and it persists no free space, so there is
-            // nothing to re-home.
-            let swmr = self.inner.swmr_write;
-            let change = if swmr {
-                Change::InPlace
-            } else {
-                Change::Relocating
-            };
-            self.with_edit_session(change, |session| {
-                if !swmr {
-                    session.commit()?;
-                }
-                // Finalization preserves object addresses while updating free-space managers,
-                // aggregate tails, and status flags. Existing handles remain readable.
-                session.close_session(swmr)?;
-                self.inner.closed.mark_closed();
-                Ok(())
-            })?;
-        }
-        Ok(())
+        self.inner.close_strong()
+    }
+
+    /// Commits any staged edits and closes this file for writing while keeping reads open across
+    /// surviving handles.
+    ///
+    /// Dropping every handle without calling `close_weak` or [`close`](Self::close) discards
+    /// staged edits instead.
+    ///
+    /// After `close_weak`, writes through any surviving [`Dataset`], [`Group`], or [`File`]
+    /// handle return [`Error::FileClosed`], as does a write on another thread that waits for
+    /// `close_weak` to finish. Reads continue to work, and any OS lock stays held until the last
+    /// handle derived from this file is dropped or a surviving [`File`] clone calls
+    /// [`close`](Self::close).
+    ///
+    /// Under [`FileSpaceStrategy::Aggr`] or [`FileSpaceStrategy::FsmAggr`], an ordinary read-write
+    /// session releases unused aggregate tails after publishing the shorter EOA with the current
+    /// root, provided publication completed successfully. A persistent session returns unused
+    /// interior aggregate spare through replacement free-space managers, subject to its
+    /// free-section threshold. It then synchronizes pending writes before clearing any session
+    /// status flags. A handle reached by [`Dataset::dereference`] reports [`Error::StaleHandle`]
+    /// after the commit, while a handle opened by path re-resolves and keeps reading.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::FileClosed`] if another handle already closed the file with `close_weak`
+    /// or [`close`](Self::close). Returns `Error::Io` if writing, synchronizing, or truncating
+    /// the file fails. Returns [`Error::Format`] if metadata geometry or address conversion is
+    /// invalid. Errors from applying staged edits are returned as described in
+    /// [`commit`](Self::commit). The failed commit clears the staged edits, and `close_weak` does
+    /// not seal the file. Returns [`Error::AllocationPublicationUncertain`] if an earlier editing
+    /// outcome is uncertain.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use hdf5_pure_engine::{Error, File, FileBuilder};
+    /// # let directory = tempfile::tempdir()?;
+    /// # let path = directory.path().join("close-weak.h5");
+    /// # let mut builder = FileBuilder::new();
+    /// # builder.create_dataset("values").with_data(&[1_i32, 2, 3]);
+    /// # builder.write(&path)?;
+    /// let file = File::open_rw(&path)?;
+    /// let dataset = file.dataset("values")?;
+    /// file.close_weak()?;
+    ///
+    /// assert_eq!(dataset.read::<i32>()?, [1, 2, 3]);
+    /// assert!(matches!(File::open(&path), Err(Error::FileLocked(_))));
+    /// drop(dataset);
+    /// let reopened = File::open(&path)?;
+    /// reopened.close()?;
+    /// # Ok::<(), Error>(())
+    /// ```
+    pub fn close_weak(self) -> Result<(), Error> {
+        self.inner.close_weak()
     }
 
     /// Runs `f` with the locked editing session and updates handle revisions for `change`.
@@ -2378,6 +2623,7 @@ impl File {
     ///
     /// # Errors
     ///
+    /// Returns [`Error::FileClosed`] if the file was closed with [`close`](Self::close).
     /// Returns [`Error::SwmrUnsupported`] if the file was opened without `File::open_swmr` or
     /// `File::open_swmr_with_options`.
     /// Returns [`Error::HandlesOutstanding`] if an owned object handle or a clone of this file
@@ -2415,10 +2661,11 @@ impl File {
     /// `H5Fget_mdc_hit_rate` and `H5Fget_mdc_size`.
     ///
     /// Returns `None` when no metadata cache is active: an in-memory open
-    /// ([`from_bytes`](Self::from_bytes)), or an on-demand open
+    /// ([`from_bytes`](Self::from_bytes)), an on-demand open
     /// (`open`, `open_swmr`,
     /// `open_swmr_writer`, [`from_source`](Self::from_source), or
-    /// `open_rw`) whose metadata cache is left disabled.
+    /// `open_rw`) whose metadata cache is left disabled, or a file closed with
+    /// [`close`](Self::close).
     ///
     /// # Examples
     ///
@@ -2667,7 +2914,7 @@ impl File {
     /// # Ok::<(), hdf5_pure_engine::Error>(())
     /// ```
     pub fn file_space_info(&self) -> Result<Option<FileSpaceInfo>, Error> {
-        Ok(self.inner.parse_file_space_info()?)
+        self.inner.parse_file_space_info()
     }
 
     /// Returns the sections recorded in the file's persisted free-space managers.
@@ -2689,6 +2936,7 @@ impl File {
     ///
     /// # Errors
     ///
+    /// Returns [`Error::FileClosed`] if the file was closed with [`close`](Self::close).
     /// Returns [`Error::FreeSectionInspectionUnsupported`] if this is a writable handle.
     /// Returns [`Error::OverlappingFreeSections`] if free sections overlap within or across
     /// managers, including duplicate extents.
@@ -2762,7 +3010,7 @@ impl File {
     /// # Ok::<(), hdf5_pure_engine::Error>(())
     /// ```
     pub fn persisted_free_sections(&self) -> Result<Option<PersistedFreeSections>, Error> {
-        if matches!(self.inner.backend, Backend::Edit(_)) {
+        if self.inner.backend_kind == BackendKind::Edit {
             return Err(Error::FreeSectionInspectionUnsupported);
         }
         let Some(info) = self.inner.parse_file_space_info()? else {
@@ -2802,7 +3050,8 @@ impl File {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::ReadOnly`] if the file was opened read-only. Returns [`Error::Format`]
+    /// Returns [`Error::ReadOnly`] if the file was opened read-only, or [`Error::FileClosed`] if
+    /// the file was closed with [`close`](Self::close). Returns [`Error::Format`]
     /// if a section has zero length or its end address or the total free bytes overflow.
     ///
     /// # Examples
@@ -2835,17 +3084,24 @@ impl File {
     /// # Ok::<(), hdf5_pure_engine::Error>(())
     /// ```
     pub fn reusable_free_sections(&self) -> Result<FreeSections<PhysicalAddress>, Error> {
-        let Backend::Edit(engine) = &self.inner.backend else {
+        if self.inner.backend_kind != BackendKind::Edit {
             return Err(Error::ReadOnly);
-        };
-        engine.read_with(WriteEngine::reusable_free_sections)
+        }
+        self.inner.backend.read_with(|slot| {
+            let Some(Backend::Edit(engine)) = slot.as_open() else {
+                return Err(Error::FileClosed);
+            };
+            engine.reusable_free_sections()
+        })
     }
 
     /// Returns the physical byte length of the backing store.
     ///
     /// This includes any userblock prefix and trailing bytes. For a SWMR reader, this is the
-    /// length observed at open or during the last successful [`File::refresh`]. The encoded
-    /// [`Superblock::eof_address`] may use a different coordinate frame if the image was relocated.
+    /// length observed at open or during the last successful [`File::refresh`]. After
+    /// [`close`](Self::close), this returns the final physical byte length observed before closing.
+    /// The encoded [`Superblock::eof_address`] may use a different coordinate frame if the image was
+    /// relocated.
     pub fn file_size(&self) -> u64 {
         self.inner.file_size()
     }
@@ -2858,24 +3114,28 @@ impl File {
 
     /// Returns an owned [`RawChunkSource`] for streaming encoded chunks from this file's backing
     /// store.
-    pub(crate) fn raw_chunk_source(&self) -> RawChunkSource {
+    pub(crate) fn raw_chunk_source(&self) -> Result<RawChunkSource, Error> {
         #[cfg(feature = "std")]
         {
-            RawChunkSource { file: self.clone() }
+            if self.inner.is_read_closed() {
+                return Err(Error::FileClosed);
+            }
+            Ok(RawChunkSource { file: self.clone() })
         }
         #[cfg(not(feature = "std"))]
         {
-            let backing = match &self.inner.backend {
-                Backend::InMemory(bytes) => RawChunkBacking::InMemory(Arc::clone(bytes)),
-                Backend::Streaming(streaming) => {
-                    RawChunkBacking::Streaming(Arc::clone(&streaming.raw))
+            let backing = self.inner.backend.read_with(|slot| match slot.as_open() {
+                Some(Backend::InMemory(bytes)) => Ok(RawChunkBacking::InMemory(Arc::clone(bytes))),
+                Some(Backend::Streaming(streaming)) => {
+                    Ok(RawChunkBacking::Streaming(Arc::clone(&streaming.raw)))
                 }
-                Backend::Edit(_) => RawChunkBacking::Empty,
-            };
-            RawChunkSource {
+                Some(Backend::Edit(_)) => Ok(RawChunkBacking::Empty),
+                None => Err(Error::FileClosed),
+            })?;
+            Ok(RawChunkSource {
                 backing,
                 address_map: self.address_map(),
-            }
+            })
         }
     }
 
@@ -2885,7 +3145,9 @@ impl File {
     /// callback uses the supplied source for accesses to this backend.
     #[cfg(test)]
     pub(crate) fn with_opened_source<R>(&self, f: impl FnOnce(&OpenedSource<'_>) -> R) -> R {
-        self.inner.with_read_section(|section| f(section.source()))
+        self.inner
+            .with_open_read_section(|section| f(section.source()))
+            .expect("with_opened_source requires an open File")
     }
 
     /// Calls `f` with the original backend, image format, and current superblock, retrying SWMR
@@ -2924,10 +3186,13 @@ impl File {
     /// Returns the editing session's object change count, or 0 for a file without one.
     #[cfg(feature = "std")]
     pub(crate) fn object_changes(&self) -> u64 {
-        let Backend::Edit(engine) = &self.inner.backend else {
+        if self.inner.backend_kind != BackendKind::Edit {
             return 0;
-        };
-        engine.read_with(WriteEngine::object_changes)
+        }
+        self.inner.backend.read_with(|slot| match slot {
+            BackendSlot::Open(backend) => backend.object_changes(),
+            BackendSlot::Closed(snapshot) => snapshot.object_changes,
+        })
     }
 
     /// Returns the effective base used to interpret stored metadata addresses in this image.
@@ -2960,7 +3225,7 @@ impl File {
         let class = ObjectClass::from(&parsed);
         let links = match class {
             ObjectClass::Group => self.inner.try_with_read_section(|section| {
-                section.group_children(&parsed, group_v2::GroupEntryProjection::Discovery)
+                Ok(section.group_children(&parsed, group_v2::GroupEntryProjection::Discovery)?)
             })?,
             ObjectClass::Dataset | ObjectClass::NamedDatatype | ObjectClass::Unknown => Vec::new(),
         };
@@ -4103,6 +4368,9 @@ impl Group {
 
     /// Returns the memoized address if it is current at `address_revision`.
     fn current_address(&self, address_revision: u64) -> Option<u64> {
+        if self.file.is_read_closed() {
+            return None;
+        }
         self.state
             .read_with(|state| state.filter(|memo| memo.address_revision == address_revision))
             .map(|memo| memo.address)
@@ -4176,10 +4444,10 @@ impl Group {
     /// A commit that fails before it publishes discards the creation too, and so
     /// does [`File::discard_staged_edits`].
     ///
-    /// **The handle keeps the file's exclusive OS lock alive**, as every
-    /// [`Group`] and [`Dataset`] handle does, so `let g = root.create_group(..)?`
-    /// holds what `root.create_group(..)?;` used to drop and a reopen of the
-    /// file fails until it goes. [`File::close`] states the rule.
+    /// The handle keeps the file's exclusive OS lock alive until [`File::close`] is called, or
+    /// until the handle is dropped after [`File::close_weak`], so `let g = root.create_group(..)?`
+    /// keeps the file locked past the semicolon unless `close` releases it. [`File::close`] states
+    /// the rule.
     ///
     /// [`create_group_with`](Self::create_group_with) builds a whole subtree in
     /// one call instead.
@@ -4238,8 +4506,8 @@ impl Group {
     /// [`File`] from inside it sees the file as it was before this call, and
     /// everything it staged is addressable by name from the moment it returns.
     ///
-    /// The handle this returns keeps the file's exclusive OS lock alive, as
-    /// every [`Group`] and [`Dataset`] handle does; see [`File::close`].
+    /// The handle this returns keeps the file's exclusive OS lock alive until [`File::close`] is
+    /// called, or until the handle is dropped after [`File::close_weak`].
     ///
     /// Requires a read-write file (`File::open_rw`), else
     /// [`Error::ReadOnly`]. Paths without a link name and name collisions are rejected on
@@ -4309,10 +4577,10 @@ impl Group {
     /// A commit that fails before it publishes discards the creation too, and so
     /// does [`File::discard_staged_edits`].
     ///
-    /// **The handle keeps the file's exclusive OS lock alive**, as every
-    /// [`Group`] and [`Dataset`] handle does, so `let ds = root.create_dataset(..)?`
-    /// holds what `root.create_dataset(..)?;` used to drop and a reopen of the
-    /// file fails until it goes. [`File::close`] states the rule.
+    /// The handle keeps the file's exclusive OS lock alive until [`File::close`] is called, or
+    /// until the handle is dropped after [`File::close_weak`], so
+    /// `let ds = root.create_dataset(..)?` keeps the file locked past the semicolon unless `close`
+    /// releases it. [`File::close`] states the rule.
     ///
     /// As with [`create_group_with`](Self::create_group_with), the closure
     /// configures a builder rather than the file, so it may read the same
@@ -4648,7 +4916,7 @@ impl Group {
         map_staged: impl FnMut(StagedChild) -> M,
     ) -> Result<Vec<M>, Error> {
         #[cfg(feature = "fs")]
-        if matches!(self.file.backend, Backend::Swmr(_)) {
+        if self.file.backend_kind == BackendKind::Swmr {
             // A SWMR writer runs unlocked beside its readers, so each child header is retried alone.
             return self
                 .file
@@ -4661,7 +4929,7 @@ impl Group {
             self.children_in(section, staged_kind)?.into_members(
                 select_stored,
                 map_staged,
-                |address| section.parse_header(address),
+                |address| Ok(section.parse_header(address)?),
             )
         })
     }
@@ -4713,7 +4981,7 @@ impl Children {
         self,
         mut select_stored: impl FnMut(String, Resolution, ObjectHeader) -> Option<M>,
         map_staged: impl FnMut(StagedChild) -> M,
-        parse_header: impl Fn(u64) -> Result<ObjectHeader, FormatError>,
+        parse_header: impl Fn(u64) -> Result<ObjectHeader, Error>,
     ) -> Result<Vec<M>, Error> {
         let mut members = Vec::new();
         for entry in self.entries {
@@ -5110,6 +5378,9 @@ impl Dataset {
     }
 
     fn current_state(&self, content_revision: u64) -> Option<Shared<DatasetState>> {
+        if self.file.is_read_closed() {
+            return None;
+        }
         self.state.read_with(|state| {
             state
                 .as_ref()
@@ -5574,11 +5845,14 @@ impl Dataset {
     /// an earlier editing outcome is uncertain, or [`FormatError::Internal`] if an allocation
     /// batch remains provisional.
     pub(crate) fn check_appender_mutable(&self) -> Result<(), Error> {
-        let Backend::Edit(m) = &self.file.backend else {
+        if self.file.backend_kind != BackendKind::Edit {
             return Err(Error::ReadOnly);
-        };
-        m.read_with(|engine| {
+        }
+        self.file.backend.read_with(|slot| {
             self.file.check_mutable(false)?;
+            let Some(Backend::Edit(engine)) = slot.as_open() else {
+                return Err(Error::FileClosed);
+            };
             engine.check_append_publication()
         })
     }
@@ -5587,27 +5861,35 @@ impl Dataset {
     /// staged edit that would stop it from flushing is refused at the call that
     /// creates the conflict rather than in the appender's `Drop`.
     pub(crate) fn claim_for_appender(&self) -> Result<u64, Error> {
-        let Backend::Edit(m) = &self.file.backend else {
+        if self.file.backend_kind != BackendKind::Edit {
             return Err(Error::ReadOnly);
-        };
-        m.write_with(|engine| engine.claim_for_appender(self.path.as_ref()))
+        }
+        self.file.backend.write_with(|slot| {
+            self.file.check_mutable(false)?;
+            let Some(Backend::Edit(engine)) = slot.as_open_mut() else {
+                return Err(Error::FileClosed);
+            };
+            engine.claim_for_appender(self.path.as_ref())
+        })
     }
 
     /// Release the claim taken by [`claim_for_appender`](Self::claim_for_appender).
     pub(crate) fn release_appender_claim(&self, token: u64) {
-        if let Backend::Edit(m) = &self.file.backend {
-            m.write_with(|engine| engine.release_appender_claim(token));
+        if self.file.backend_kind != BackendKind::Edit {
+            return;
         }
+        self.file.backend.write_with(|slot| {
+            if let Some(Backend::Edit(engine)) = slot.as_open_mut() {
+                engine.release_appender_claim(token);
+            }
+        });
     }
 
     /// Whether this dataset's session is the SWMR writer, whose append rules are
     /// a strict subset of the ordinary ones. `false` for a read-only file, which
     /// has no session to ask.
     pub(crate) fn session_is_swmr(&self) -> bool {
-        let Backend::Edit(m) = &self.file.backend else {
-            return false;
-        };
-        m.read_with(WriteEngine::is_swmr)
+        self.file.swmr_write
     }
 
     /// Immediate in-place append of an already-gathered builder, used by
@@ -5632,11 +5914,14 @@ impl Dataset {
         // same thing.
         self.refuse_if_pending()?;
         let target = self.append_target()?;
-        let Backend::Edit(m) = &self.file.backend else {
+        if self.file.backend_kind != BackendKind::Edit {
             return Err(Error::ReadOnly);
-        };
-        if let Some(geometry) = m.read_with(|engine| {
+        }
+        if let Some(geometry) = self.file.backend.read_with(|slot| {
             self.file.check_mutable(false)?;
+            let Some(Backend::Edit(engine)) = slot.as_open() else {
+                return Err(Error::FileClosed);
+            };
             engine.cached_append_geometry(target)
         })? {
             return Ok(geometry);
@@ -6121,9 +6406,14 @@ impl Dataset {
     /// [`FileAccessProperties::with_chunk_cache`]) is taking effect: after a
     /// chunked read, an enabled cache reports a loaded index and retained
     /// chunks; a disabled one (or one over its budget) reports fewer or none.
-    /// The cache is per-handle — though clones of one handle share it — so a
-    /// freshly opened [`Dataset`] reports an empty snapshot until its first read.
+    /// The cache is per-handle, though clones of one handle share it, so a freshly opened
+    /// [`Dataset`] reports an empty snapshot until its first read. After [`File::close`], clears
+    /// any retained chunks and reports zero occupancy.
     pub fn chunk_cache_stats(&self) -> ChunkCacheStats {
+        if self.file.is_read_closed() {
+            self.chunk_cache.clear();
+            return self.chunk_cache.stats();
+        }
         // Notice any edit first, which is what drops the chunks it invalidated.
         // A snapshot taken before that would count chunks no read will ever be
         // served, and this exists to say what the cache is holding *for* a read.
@@ -6142,6 +6432,11 @@ impl Dataset {
     /// per-handle, though clones of one handle share it, so this resets the
     /// counters those clones report too.
     pub fn reset_chunk_cache_stats(&self) {
+        if self.file.is_read_closed() {
+            self.chunk_cache.clear();
+            self.chunk_cache.reset_stats();
+            return;
+        }
         // Resolve first for the same reason [`Self::chunk_cache_stats`] does: an
         // edit drops the chunks it invalidated, and those belong in the
         // invalidation count of the window being reset, not the next one.
@@ -6882,10 +7177,9 @@ impl Dataset {
     /// The string slice passed to `visitor` is valid only for the duration of
     /// that callback. This avoids retaining all decoded string payloads at once.
     ///
-    /// On a read-write file (`File::open_rw`) the visitor runs while the editing session is
-    /// locked for reading, so it must not read or edit the file through any of its handles. An
-    /// edit from the visitor deadlocks, and so does a read while an edit on another thread
-    /// waits. Collect values and act on them after the call instead.
+    /// Under `std`, the visitor runs while the file's lock is held for reading across all file
+    /// modes, so re-entering any handle of the same [`File`] from inside `visitor` panics in both
+    /// debug and release builds. Collect values and act on them after the call instead.
     ///
     /// # Errors
     ///
@@ -6893,6 +7187,10 @@ impl Dataset {
     /// [`FormatError::TypeMismatch`] if the elements are not variable-length strings, or
     /// [`FormatError::VariableLengthElementLimitExceeded`] or
     /// [`FormatError::VariableLengthByteLimitExceeded`] if the data exceeds a limit in `options`.
+    ///
+    /// # Panics
+    ///
+    /// Under `std`, panics if `visitor` reads or edits the same [`File`] through any handle.
     pub fn visit_vlen_strings<F>(
         &self,
         options: VlenStringReadOptions,
@@ -7874,7 +8172,7 @@ impl Dataset {
     /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_appendixd_encodedp
     pub fn dereference(&self) -> Result<Vec<Object>, Error> {
         #[cfg(feature = "fs")]
-        if matches!(self.file.backend, Backend::Swmr(_)) {
+        if self.file.backend_kind == BackendKind::Swmr {
             // A SWMR writer runs unlocked beside its readers, so each target header is retried alone.
             return open_objects(
                 self.with_reader(|reader: &DatasetReader<'_>| reader.read_object_references())?,
@@ -8192,13 +8490,15 @@ fn resolve_object_reference_width(
 pub trait FileExt {
     /// Calls `f` with the file's opened backend and image format.
     ///
-    /// For an editable backend, locks the write engine for reading while `f` runs.
-    fn borrow_opened_source<R>(&self, f: impl FnOnce(&OpenedSource<'_>) -> R) -> R;
+    /// For an editable backend, locks the write engine for reading while `f` runs. Returns `None`
+    /// after [`File::close`].
+    fn borrow_opened_source<R>(&self, f: impl FnOnce(&OpenedSource<'_>) -> R) -> Option<R>;
 }
 
 impl FileExt for File {
-    fn borrow_opened_source<R>(&self, f: impl FnOnce(&OpenedSource<'_>) -> R) -> R {
-        self.inner.with_read_section(|section| f(section.source()))
+    fn borrow_opened_source<R>(&self, f: impl FnOnce(&OpenedSource<'_>) -> R) -> Option<R> {
+        self.inner
+            .with_open_read_section(|section| f(section.source()))
     }
 }
 
