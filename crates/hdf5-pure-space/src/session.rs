@@ -2484,4 +2484,244 @@ mod tests {
         assert_eq!(final_cut, meta_unused.start());
         assert_eq!(aggregates, ClassicAggregators::new());
     }
+
+    #[rstest]
+    #[case::disabled(FileSpaceStrategy::None, false, false)]
+    #[case::flat(FileSpaceStrategy::FsmAggr, true, false)]
+    #[case::paged(FileSpaceStrategy::Page, true, true)]
+    fn strategy_predicates_and_disabled_allocation_restore_preserve_strategy_contract(
+        #[case] strategy: FileSpaceStrategy,
+        #[case] expected_enabled: bool,
+        #[case] expected_paged: bool,
+    ) {
+        let mut space = SessionSpace::from_strategy(
+            Some(strategy),
+            ByteLength::new(1),
+            FileSpacePageSize::DEFAULT,
+        );
+        assert_eq!(space.is_enabled(), expected_enabled);
+        assert_eq!(space.is_paged(), expected_paged);
+        let snapshot = space.allocation_snapshot();
+        space.restore_allocation(snapshot);
+        assert_eq!(space.is_paged(), expected_paged);
+    }
+
+    #[test]
+    fn flat_tail_drops_are_pruned_when_eoa_advances_without_new_drops() {
+        let mut space = SessionSpace::from_strategy(
+            Some(FileSpaceStrategy::FsmAggr),
+            ByteLength::new(4_096),
+            FileSpacePageSize::DEFAULT,
+        );
+        let tail_drop = Extent::new(RelativeAddress::new(9_000), ByteLength::new(1_000)).unwrap();
+        space.record_non_persistent_freed(RelativeAddress::new(10_000), None, [tail_drop]);
+        assert_eq!(space.overlapping_tracked(tail_drop), Some(tail_drop));
+        assert!(
+            space
+                .reclaimable_tail(RelativeAddress::new(10_000), None)
+                .has_tail_drops()
+        );
+
+        let eligible = Extent::new(RelativeAddress::new(1_000), ByteLength::new(4_096)).unwrap();
+        space.record_non_persistent_freed(RelativeAddress::new(20_000), None, [eligible]);
+        assert_eq!(space.overlapping_tracked(tail_drop), None);
+        let tail = space.reclaimable_tail(RelativeAddress::new(10_000), None);
+        assert_eq!(tail.start(), RelativeAddress::new(10_000));
+        assert!(!tail.has_tail_drops());
+    }
+
+    #[test]
+    fn paged_from_persisted_rejects_duplicate_start_as_overlap() {
+        let first = Extent::new(RelativeAddress::new(4_096), ByteLength::new(64)).unwrap();
+        let second = Extent::new(RelativeAddress::new(4_096), ByteLength::new(32)).unwrap();
+        let err = SessionSpace::from_persisted(
+            Some(FileSpaceStrategy::Page),
+            ByteLength::new(1),
+            FileSpacePageSize::DEFAULT,
+            [
+                (Some(ManagerKind::PagedSmallMetadata), first),
+                (Some(ManagerKind::PagedSmallRaw), second),
+            ],
+        )
+        .unwrap_err();
+        assert_eq!(
+            err,
+            FreeListError::Overlap {
+                previous: first,
+                next: second,
+            }
+        );
+    }
+
+    #[test]
+    fn paged_peek_request_enforces_block_and_single_sector_constraints() {
+        let straddling = Extent::new(RelativeAddress::new(4_000), ByteLength::new(200)).unwrap();
+        let space = SessionSpace::from_persisted(
+            Some(FileSpaceStrategy::Page),
+            ByteLength::new(1),
+            FileSpacePageSize::DEFAULT,
+            [(Some(ManagerKind::PagedSmallMetadata), straddling)],
+        )
+        .unwrap();
+        let compound = ReservationRequest::new(
+            NonZeroByteLength::new(150).unwrap(),
+            AllocationClass::Metadata,
+        );
+        assert_eq!(
+            space.peek_request(compound),
+            Extent::new(RelativeAddress::new(4_000), ByteLength::new(150))
+        );
+        assert_eq!(space.peek_request(compound.for_block()), None);
+
+        let sector_split = Extent::new(RelativeAddress::new(4_096), ByteLength::new(500)).unwrap();
+        let default_paged = SessionSpace::from_persisted(
+            Some(FileSpaceStrategy::Page),
+            ByteLength::new(1),
+            FileSpacePageSize::DEFAULT,
+            [(Some(ManagerKind::PagedSmallMetadata), sector_split)],
+        )
+        .unwrap();
+        let sector_request = ReservationRequest::new(
+            NonZeroByteLength::new(450).unwrap(),
+            AllocationClass::Metadata,
+        )
+        .within_physical_sector(BaseAddress::new(100));
+        assert_eq!(default_paged.peek_request(sector_request), None);
+
+        let min_page_space = SessionSpace::from_persisted(
+            Some(FileSpaceStrategy::Page),
+            ByteLength::new(1),
+            FileSpacePageSize::MIN,
+            [(
+                Some(ManagerKind::PagedSmallMetadata),
+                Extent::new(RelativeAddress::new(512), ByteLength::new(512)).unwrap(),
+            )],
+        )
+        .unwrap();
+        assert_eq!(
+            min_page_space.peek_request(sector_request),
+            Extent::new(RelativeAddress::new(512), ByteLength::new(450))
+        );
+    }
+
+    #[rstest]
+    #[case::disabled(FileSpaceStrategy::None)]
+    #[case::flat(FileSpaceStrategy::FsmAggr)]
+    fn non_paged_sessions_reject_paged_tail_planning_and_report_no_retention(
+        #[case] strategy: FileSpaceStrategy,
+    ) {
+        let space = SessionSpace::from_strategy(
+            Some(strategy),
+            ByteLength::new(1),
+            FileSpacePageSize::DEFAULT,
+        );
+        let expected = FormatError::Internal("PAGE persistence requires PAGE session space".into());
+        assert_eq!(space.paged_tail_section_limit([]).unwrap_err(), expected);
+        assert_eq!(
+            space
+                .plan_paged_block_tail(
+                    RelativeAddress::new(8_192),
+                    &[],
+                    &[],
+                    NonZeroByteLength::new(64).unwrap(),
+                )
+                .unwrap_err(),
+            expected
+        );
+        assert!(!space.paged_tail_retains_admitted_sections(RelativeAddress::new(8_192), &[], &[]));
+    }
+
+    #[test]
+    fn paged_session_bounds_plans_and_adopts_block_tails() {
+        let straddling = Extent::new(RelativeAddress::new(4_000), ByteLength::new(200)).unwrap();
+        let in_page = Extent::new(RelativeAddress::new(8_192), ByteLength::new(256)).unwrap();
+        let freed_raw = Extent::new(RelativeAddress::new(12_288), ByteLength::new(128)).unwrap();
+        let mut space = SessionSpace::from_persisted(
+            Some(FileSpaceStrategy::Page),
+            ByteLength::new(1),
+            FileSpacePageSize::DEFAULT,
+            [
+                (Some(ManagerKind::PagedSmallMetadata), straddling),
+                (Some(ManagerKind::PagedSmallMetadata), in_page),
+            ],
+        )
+        .unwrap();
+        assert_eq!(space.paged_tail_section_limit([freed_raw]).unwrap(), 4);
+        assert!(space.paged_tail_retains_admitted_sections(
+            RelativeAddress::new(40_960),
+            &[(freed_raw, FreeClass::Page(PageType::Raw))],
+            &[],
+        ));
+        assert!(
+            !space.paged_tail_retains_admitted_sections(RelativeAddress::new(8_448), &[], &[],)
+        );
+
+        let planned = space
+            .plan_paged_block_tail(
+                RelativeAddress::new(40_960),
+                &[(freed_raw, FreeClass::Page(PageType::Raw))],
+                &[],
+                NonZeroByteLength::new(150).unwrap(),
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            planned.allocation,
+            Extent::new(RelativeAddress::new(8_192), ByteLength::new(150)).unwrap()
+        );
+
+        let pad = space
+            .page_padding(RelativeAddress::new(40_976))
+            .unwrap()
+            .unwrap();
+        space.record_transition(PageType::Raw, pad);
+        let appended_tail =
+            Extent::new(RelativeAddress::new(45_056), ByteLength::new(256)).unwrap();
+        space.adopt_paged_post_free(planned.post, true, Some(appended_tail));
+        assert_eq!(space.paged_tail_type(), Some(Some(PageType::Meta)));
+        assert_eq!(space.pending_padding(PageType::Raw), Some([].as_slice()));
+        assert_eq!(
+            space.paged_sections().unwrap().metadata(),
+            [
+                straddling,
+                Extent::new(RelativeAddress::new(8_342), ByteLength::new(106)).unwrap(),
+                appended_tail,
+            ]
+        );
+        assert_eq!(space.paged_sections().unwrap().raw(), [freed_raw]);
+    }
+
+    #[rstest]
+    #[case::mul_overflow(u64::MAX / (crate::persistence::TRAILING_RESERVE_TAILS * 2) + 1)]
+    #[case::round_overflow(u64::MAX / (crate::persistence::TRAILING_RESERVE_TAILS * 2))]
+    fn paged_tail_planners_reject_reserve_overflow(#[case] capacity: u64) {
+        let space = SessionSpace::from_strategy(
+            Some(FileSpaceStrategy::Page),
+            ByteLength::new(1),
+            FileSpacePageSize::DEFAULT,
+        );
+        let expected = FormatError::OffsetOverflow {
+            offset: capacity,
+            length: crate::persistence::TRAILING_RESERVE_TAILS * 2,
+        };
+        let eoa = RelativeAddress::new(8_192);
+        assert_eq!(
+            space
+                .plan_paged_tail(eoa, &[], &[], ByteLength::new(capacity), false)
+                .unwrap_err(),
+            expected
+        );
+        assert_eq!(
+            space
+                .plan_paged_tail(eoa, &[], &[], ByteLength::new(capacity), true)
+                .unwrap_err(),
+            expected
+        );
+        assert_eq!(
+            space
+                .plan_paged_block_tail(eoa, &[], &[], NonZeroByteLength::new(capacity).unwrap())
+                .unwrap_err(),
+            expected
+        );
+    }
 }

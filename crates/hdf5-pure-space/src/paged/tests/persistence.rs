@@ -82,6 +82,7 @@ fn allocation_padding_rejects_unowned_or_already_free_bytes(
 
 #[rstest]
 #[case::overlap(&[(PAGE + 10, 2), (PAGE + 11, 1)], "overlapping free extents [4106, 4108) and [4107, 4108)")]
+#[case::duplicate_start(&[(PAGE + 10, 2), (PAGE + 10, 1)], "overlapping free extents [4106, 4108) and [4106, 4107)")]
 #[case::unordered(&[(PAGE + 11, 1), (PAGE + 10, 1)], "out-of-order free extents [4107, 4108) and [4106, 4107)")]
 fn allocation_padding_rejects_invalid_batches(
     #[case] padding: &[(u64, u64)],
@@ -294,4 +295,178 @@ fn reusable_tail_retention_check_returns_true_for_balanced_fragmentation() {
         .unwrap()
         .unwrap();
     assert!(tail.post.admitted_snapshot().sections().next().is_some());
+}
+
+#[rstest]
+#[case::below_threshold_releases_to_cut(2 * PAGE, 2 * PAGE, PAGE, PAGE)]
+#[case::at_threshold_below_release_min_retains_eoa(2 * PAGE, 3 * PAGE, PAGE, 3 * PAGE)]
+#[case::between_keep_and_release_min_retains_eoa(1, 6 * PAGE, PAGE, 6 * PAGE)]
+#[case::at_release_min_releases_to_keep(1, 9 * PAGE, PAGE, 5 * PAGE)]
+#[case::above_release_min_releases_to_keep(1, 10 * PAGE, PAGE, 5 * PAGE)]
+fn release_trailing_respects_threshold_and_release_minimum_boundaries(
+    #[case] threshold: u64,
+    #[case] eoa: u64,
+    #[case] tail_len: u64,
+    #[case] expected_eoa: u64,
+) {
+    let mut post = super::paged_free_space(&[vec![], vec![(PAGE, eoa - PAGE)], vec![]]);
+    assert_eq!(
+        post.release_trailing(
+            ByteLength::new(threshold),
+            RelativeAddress::new(eoa),
+            ByteLength::new(tail_len),
+        ),
+        RelativeAddress::new(expected_eoa)
+    );
+    let expected_raw = if expected_eoa > PAGE {
+        vec![(PAGE, expected_eoa - PAGE)]
+    } else {
+        vec![]
+    };
+    assert_eq!(super::paged_sections(&post), [vec![], expected_raw, vec![]]);
+}
+
+#[test]
+fn reusable_tail_retention_check_accounts_for_pending_padding() {
+    let mut paged = PagedEdit::new(FileSpacePageSize::DEFAULT);
+    paged.seed(super::extent(PAGE, 100), Some(PageType::Meta));
+    paged.seed(super::extent(2 * PAGE, 100), Some(PageType::Meta));
+    paged.finish_seed();
+    paged.record_page_padding(PageTransition::Pad {
+        extent: super::extent(2 * PAGE + 100, 200),
+        track_as: Some(PageType::Meta),
+    });
+    assert!(!paged.retains_admitted_sections_after_reusable_tail(
+        ByteLength::new(1),
+        RelativeAddress::new(2 * PAGE + 300),
+        &[],
+        &[],
+    ));
+    assert!(paged.retains_admitted_sections_after_reusable_tail(
+        ByteLength::new(1),
+        RelativeAddress::new(4 * PAGE),
+        &[],
+        &[],
+    ));
+}
+
+#[test]
+fn reusable_tail_retention_check_accounts_for_old_blocks() {
+    let mut paged = PagedEdit::new(FileSpacePageSize::DEFAULT);
+    paged.seed(super::extent(PAGE, 100), Some(PageType::Meta));
+    paged.seed(super::extent(2 * PAGE, 100), Some(PageType::Meta));
+    paged.finish_seed();
+    let old_blocks = [super::extent(2 * PAGE + 100, 200)];
+    assert!(!paged.retains_admitted_sections_after_reusable_tail(
+        ByteLength::new(1),
+        RelativeAddress::new(2 * PAGE + 300),
+        &[],
+        &old_blocks,
+    ));
+    assert!(paged.retains_admitted_sections_after_reusable_tail(
+        ByteLength::new(1),
+        RelativeAddress::new(4 * PAGE),
+        &[],
+        &old_blocks,
+    ));
+}
+
+#[test]
+fn reusable_tail_retention_check_accounts_for_partial_dead_extents() {
+    let mut paged = PagedEdit::new(FileSpacePageSize::DEFAULT);
+    paged.seed(super::extent(PAGE, 100), Some(PageType::Meta));
+    paged.seed(super::extent(2 * PAGE, 100), Some(PageType::Raw));
+    paged.track(super::extent(2 * PAGE + 100, 200), FreeClass::Dead);
+    paged.finish_seed();
+    assert!(!paged.retains_admitted_sections_after_reusable_tail(
+        ByteLength::new(1),
+        RelativeAddress::new(2 * PAGE + 300),
+        &[],
+        &[],
+    ));
+    assert!(paged.retains_admitted_sections_after_reusable_tail(
+        ByteLength::new(1),
+        RelativeAddress::new(4 * PAGE),
+        &[],
+        &[],
+    ));
+}
+
+#[rstest]
+#[case::tail_unclassified(
+    &[(PAGE, 100, Some(PageType::Meta)), (2 * PAGE, 200, None)],
+    2 * PAGE + 200,
+    false
+)]
+#[case::raw_before_metadata(
+    &[(PAGE, 100, Some(PageType::Raw)), (2 * PAGE, 100, Some(PageType::Meta))],
+    10 * PAGE,
+    true
+)]
+#[case::raw_between_metadata_sections(
+    &[
+        (PAGE, 100, Some(PageType::Meta)),
+        (2 * PAGE, 100, Some(PageType::Raw)),
+        (9 * PAGE, 100, Some(PageType::Meta)),
+    ],
+    9 * PAGE + 100,
+    true
+)]
+#[case::adjoining_metadata_and_raw(
+    &[(PAGE - 100, 100, Some(PageType::Meta)), (PAGE, 100, Some(PageType::Raw))],
+    10 * PAGE,
+    true
+)]
+#[case::second_at_remaining_free_boundary(
+    &[(PAGE, 100, Some(PageType::Meta)), (2 * PAGE, 100, Some(PageType::Meta))],
+    2 * PAGE + 100,
+    false
+)]
+fn reusable_tail_retention_check_orders_sections_across_classes_and_boundaries(
+    #[case] seeded: &[(u64, u64, Option<PageType>)],
+    #[case] eoa: u64,
+    #[case] expected: bool,
+) {
+    let mut paged = PagedEdit::new(FileSpacePageSize::DEFAULT);
+    for &(start, len, ty) in seeded {
+        paged.seed(super::extent(start, len), ty);
+    }
+    paged.finish_seed();
+    assert_eq!(
+        paged.retains_admitted_sections_after_reusable_tail(
+            ByteLength::new(1),
+            RelativeAddress::new(eoa),
+            &[],
+            &[],
+        ),
+        expected
+    );
+}
+
+#[rstest]
+#[case::starts_in_first_page_and_crosses(2 * PAGE - 50, 100, false)]
+#[case::straddles_into_first_page(PAGE - 50, 100, false)]
+#[case::ends_at_first_page_boundary(PAGE - 100, 100, true)]
+#[case::starts_in_second_page_and_crosses(4 * PAGE - 50, 100, false)]
+#[case::straddles_into_second_page(3 * PAGE - 50, 100, false)]
+#[case::whole_page_straddling_first_page(PAGE + 300, PAGE, true)]
+fn reusable_tail_retention_check_guards_sub_page_completions_on_both_earliest_pages(
+    #[case] freed_start: u64,
+    #[case] freed_len: u64,
+    #[case] expected: bool,
+) {
+    let mut paged = PagedEdit::new(FileSpacePageSize::DEFAULT);
+    paged.seed(super::extent(PAGE + 100, 100), Some(PageType::Meta));
+    paged.seed(super::extent(3 * PAGE + 100, 100), Some(PageType::Raw));
+    paged.finish_seed();
+    let freed = [(super::extent(freed_start, freed_len), super::RAW)];
+    assert_eq!(
+        paged.retains_admitted_sections_after_reusable_tail(
+            ByteLength::new(3 * PAGE),
+            RelativeAddress::new(20 * PAGE),
+            &freed,
+            &[],
+        ),
+        expected
+    );
 }
