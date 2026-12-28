@@ -169,7 +169,7 @@ pub fn initial_config_strategy() -> BoxedStrategy<InitialConfig> {
         .boxed()
 }
 
-const LOW_LINK_PHASE_CHANGE: LinkPhaseChange = LinkPhaseChange::builder()
+pub(super) const LOW_LINK_PHASE_CHANGE: LinkPhaseChange = LinkPhaseChange::builder()
     .max_compact::<2>()
     .min_dense::<1>()
     .build();
