@@ -22,7 +22,7 @@ use test_util::image::Image;
 use test_util::object_header::{Message, MessageType};
 use test_util::superblock::v2::Superblock;
 use test_util::widths::Widths;
-use test_util_hdf5::dataset_writer::ScaleOffsetWriter;
+use test_util_hdf5::dataset::ScaleOffsetWriter;
 use test_util_hdf5::file_builder;
 use test_util_hdf5::reader::ReadBackend;
 use test_util_hdf5::session;

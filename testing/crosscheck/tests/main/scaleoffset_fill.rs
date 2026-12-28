@@ -19,9 +19,9 @@ use libhdf5::filters::Filter as NativeFilter;
 use libhdf5::filters::ScaleOffset as NativeScaleOffset;
 use libhdf5::{MajorErrorCode, MinorErrorCode};
 
-use test_util_hdf5::dataset::{self, Filter, Unlimited};
 #[cfg(target_endian = "little")]
-use test_util_hdf5::dataset_writer::ScaleOffsetWriter;
+use test_util_hdf5::dataset::ScaleOffsetWriter;
+use test_util_hdf5::dataset::{self, Filter, Unlimited};
 #[cfg(target_endian = "little")]
 use test_util_hdf5::session;
 

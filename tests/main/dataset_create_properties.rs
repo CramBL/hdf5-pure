@@ -13,7 +13,7 @@ use hdf5_pure::MaxExtent;
 use hdf5_pure::PartialEdgeFiltering;
 use hdf5_pure::ScaleOffset;
 use rstest::rstest;
-use test_util_hdf5::dataset_writer::DatasetWriter;
+use test_util_hdf5::dataset::DatasetWriter;
 use test_util_hdf5::session;
 
 const VALUES: [i32; 8] = [-3, 0, 1, 2, 7, 8, 9, 100];

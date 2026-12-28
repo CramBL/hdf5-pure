@@ -145,7 +145,7 @@ impl ScaleOffsetWriter {
                     configure(dataset, &[]);
                     dataset.with_maxshape(&[MaxExtent::unlimited()]);
                 });
-                crate::dataset::pure_append_staged(path, "col", values);
+                super::pure_append_staged(path, "col", values);
             }
         }
     }
