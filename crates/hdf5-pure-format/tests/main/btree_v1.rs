@@ -5,7 +5,10 @@ use hdf5_pure_format::__private::{
 };
 use rstest::rstest;
 use test_util::btree::v1 as btree_v1;
+use test_util::conformance::FrameSpec;
 use test_util::widths::Widths;
+
+use crate::conformance;
 
 fn widths(offsets: OffsetWidth, lengths: LengthWidth) -> (Widths, FormatWidths) {
     (
@@ -72,28 +75,25 @@ fn header_decodes_prefix_and_frame_across_widths_and_siblings(
     for (left_sibling, right_sibling) in [(Some(left), Some(right)), (None, None)] {
         let bytes = header_bytes(raw_type, 2, 7, left_sibling, right_sibling, offset_width);
         assert_eq!(bytes.len(), expected_len);
-        let mut with_trailing = bytes.clone();
-        with_trailing.extend_from_slice(&[0xaa, 0xbb, 0xcc]);
 
-        let parsed = BTreeV1NodeHeader::decode_prefix(&with_trailing, offset_width).unwrap();
-        assert_eq!(parsed.consumed(), expected_len);
-        let header = parsed.into_value();
+        let header = BTreeV1NodeHeader::decode_frame(&bytes, offset_width).unwrap();
         assert_eq!(header.node_type(), expected_type);
         assert_eq!(header.node_level(), 2);
         assert_eq!(header.entries_used(), 7);
         assert_eq!(header.left_sibling(), left_sibling);
         assert_eq!(header.right_sibling(), right_sibling);
 
-        assert_eq!(
-            BTreeV1NodeHeader::decode_frame(&bytes, offset_width).unwrap(),
-            header,
+        conformance::assert_decode_prefix_roundtrip(
+            &bytes,
+            offset_width,
+            &[0xaa, 0xbb, 0xcc],
+            &header,
         );
-        assert_eq!(
-            BTreeV1NodeHeader::decode_frame(&with_trailing, offset_width).unwrap_err(),
-            FormatError::TrailingMetadataBytes {
-                consumed: expected_len,
-                frame_len: expected_len + 3,
-            },
+        conformance::assert_decode_frame_roundtrip(
+            &bytes,
+            offset_width,
+            &[0xaa, 0xbb, 0xcc],
+            &header,
         );
     }
 }
@@ -109,35 +109,53 @@ fn header_acquires_full_header_before_checking_signature_and_node_type(
     #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] offset_width: OffsetWidth,
 ) {
     let expected_len = BTreeV1NodeHeader::encoded_len(offset_width);
-    let mut bytes = header_bytes(raw_type, 0, 1, None, None, offset_width);
+    let check = |input: &[u8]| {
+        let frame = FrameSpec::new(input);
+        conformance::assert_decode_prefix_truncated::<BTreeV1NodeHeader, _, _>(
+            &frame,
+            offset_width,
+            |available, err| {
+                assert_eq!(
+                    err,
+                    FormatError::UnexpectedEof {
+                        expected: expected_len,
+                        available,
+                    },
+                    "prefix length {available}"
+                );
+            },
+        );
+        conformance::assert_decode_frame_truncated::<BTreeV1NodeHeader, _, _>(
+            &frame,
+            offset_width,
+            |available, err| {
+                assert_eq!(
+                    err,
+                    FormatError::UnexpectedEof {
+                        expected: expected_len,
+                        available,
+                    },
+                    "prefix length {available}"
+                );
+            },
+        );
+        if let Some(expected_error) = &full_error {
+            assert_eq!(
+                BTreeV1NodeHeader::decode_prefix(input, offset_width).unwrap_err(),
+                *expected_error,
+            );
+            assert_eq!(
+                BTreeV1NodeHeader::decode_frame(input, offset_width).unwrap_err(),
+                *expected_error,
+            );
+        }
+    };
+
+    let bytes = header_bytes(raw_type, 0, 1, None, None, offset_width);
     if corrupt_signature {
-        bytes[0] = b'X';
-    }
-
-    for available in 0..expected_len {
-        let error = FormatError::UnexpectedEof {
-            expected: expected_len,
-            available,
-        };
-        assert_eq!(
-            BTreeV1NodeHeader::decode_prefix(&bytes[..available], offset_width).unwrap_err(),
-            error,
-        );
-        assert_eq!(
-            BTreeV1NodeHeader::decode_frame(&bytes[..available], offset_width).unwrap_err(),
-            error,
-        );
-    }
-
-    if let Some(expected_error) = full_error {
-        assert_eq!(
-            BTreeV1NodeHeader::decode_prefix(&bytes, offset_width).unwrap_err(),
-            expected_error,
-        );
-        assert_eq!(
-            BTreeV1NodeHeader::decode_frame(&bytes, offset_width).unwrap_err(),
-            expected_error,
-        );
+        FrameSpec::new(&bytes).check_bad_signature(0, b"X", check);
+    } else {
+        check(&bytes);
     }
 }
 
@@ -182,9 +200,6 @@ fn group_node_decodes_prefix_and_frame_across_widths_with_trailing_bytes(
         let expected_len = header_len + children.len() * (key_len + child_len) + key_len;
         assert_eq!(node_bytes.len(), expected_len);
 
-        let mut with_trailing = node_bytes.clone();
-        with_trailing.extend_from_slice(&[0x55; 16]);
-
         let expected = BTreeV1Node {
             node_level: level,
             entries_used: u16::try_from(children.len()).unwrap(),
@@ -194,20 +209,17 @@ fn group_node_decodes_prefix_and_frame_across_widths_with_trailing_bytes(
             children: children.into_iter().map(RelativeAddress::new).collect(),
         };
 
-        let parsed = BTreeV1Node::decode_prefix(&with_trailing, format_widths).unwrap();
-        assert_eq!(parsed.consumed(), expected_len);
-        assert_eq!(parsed.into_value(), expected);
-
-        assert_eq!(
-            BTreeV1Node::decode_frame(&node_bytes, format_widths).unwrap(),
-            expected,
+        conformance::assert_decode_prefix_roundtrip(
+            &node_bytes,
+            format_widths,
+            &[0x55; 16],
+            &expected,
         );
-        assert_eq!(
-            BTreeV1Node::decode_frame(&with_trailing, format_widths).unwrap_err(),
-            FormatError::TrailingMetadataBytes {
-                consumed: expected_len,
-                frame_len: with_trailing.len(),
-            },
+        conformance::assert_decode_frame_roundtrip(
+            &node_bytes,
+            format_widths,
+            &[0x55; 16],
+            &expected,
         );
     }
 }
@@ -267,35 +279,26 @@ fn group_node_rejects_truncated_header_and_body(
         raw_widths,
     );
 
-    for available in 0..header_len {
-        let error = FormatError::UnexpectedEof {
-            expected: header_len,
-            available,
-        };
-        assert_eq!(
-            BTreeV1Node::decode_prefix(&node_bytes[..available], format_widths).unwrap_err(),
-            error,
-        );
-        assert_eq!(
-            BTreeV1Node::decode_frame(&node_bytes[..available], format_widths).unwrap_err(),
-            error,
-        );
-    }
+    let frame = FrameSpec::new(&node_bytes);
+    let expected_for = |available: usize| FormatError::UnexpectedEof {
+        expected: if available < header_len {
+            header_len
+        } else {
+            node_bytes.len()
+        },
+        available,
+    };
 
-    for available in header_len..node_bytes.len() {
-        let error = FormatError::UnexpectedEof {
-            expected: node_bytes.len(),
-            available,
-        };
-        assert_eq!(
-            BTreeV1Node::decode_prefix(&node_bytes[..available], format_widths).unwrap_err(),
-            error,
-        );
-        assert_eq!(
-            BTreeV1Node::decode_frame(&node_bytes[..available], format_widths).unwrap_err(),
-            error,
-        );
-    }
+    conformance::assert_decode_prefix_truncated::<BTreeV1Node, _, _>(
+        &frame,
+        format_widths,
+        |available, err| assert_eq!(err, expected_for(available), "prefix length {available}"),
+    );
+    conformance::assert_decode_frame_truncated::<BTreeV1Node, _, _>(
+        &frame,
+        format_widths,
+        |available, err| assert_eq!(err, expected_for(available), "prefix length {available}"),
+    );
 }
 
 #[test]
@@ -304,17 +307,17 @@ fn group_node_rejects_bad_signature_before_node_type() {
         offsets: OffsetWidth::Eight,
         lengths: LengthWidth::Eight,
     };
-    let mut header_only = header_bytes(1, 0, 2, None, None, OffsetWidth::Eight);
-    header_only[0] = b'X';
-
-    assert_eq!(
-        BTreeV1Node::decode_prefix(&header_only, format_widths).unwrap_err(),
-        FormatError::InvalidBTreeSignature,
-    );
-    assert_eq!(
-        BTreeV1Node::decode_frame(&header_only, format_widths).unwrap_err(),
-        FormatError::InvalidBTreeSignature,
-    );
+    let header_only = header_bytes(1, 0, 2, None, None, OffsetWidth::Eight);
+    FrameSpec::new(&header_only).check_bad_signature(0, b"X", |mutated| {
+        assert_eq!(
+            BTreeV1Node::decode_prefix(mutated, format_widths).unwrap_err(),
+            FormatError::InvalidBTreeSignature,
+        );
+        assert_eq!(
+            BTreeV1Node::decode_frame(mutated, format_widths).unwrap_err(),
+            FormatError::InvalidBTreeSignature,
+        );
+    });
 }
 
 #[rstest]
@@ -341,26 +344,24 @@ fn chunk_node_decodes_prefix_and_frame_across_widths_with_trailing_bytes(
         &[0x1000, 0x2000],
         raw_widths,
     );
-    let mut with_trailing = node_bytes.clone();
-    with_trailing.extend_from_slice(&[0x77; 24]);
 
-    let parsed = BTreeV1ChunkNode::decode_prefix(&with_trailing, context).unwrap();
-    assert_eq!(parsed.consumed(), node_bytes.len());
-    let node = parsed.into_value();
+    let node = BTreeV1ChunkNode::decode_frame(&node_bytes, context).unwrap();
     assert_eq!(node.node_level(), level);
     assert_eq!(node.entries_used(), 2);
     assert_eq!(node.stored_len(), node_bytes.len());
 
-    let exact = BTreeV1ChunkNode::decode_frame(&node_bytes, context).unwrap();
-    assert_eq!(exact, node);
-
-    assert_eq!(
-        BTreeV1ChunkNode::decode_frame(&with_trailing, context).unwrap_err(),
-        FormatError::TrailingMetadataBytes {
-            consumed: node_bytes.len(),
-            frame_len: with_trailing.len(),
-        },
-    );
+    FrameSpec::new(&node_bytes).check_trailing_bytes(&[0x77; 24], |with_trailing| {
+        let parsed = BTreeV1ChunkNode::decode_prefix(with_trailing, context).unwrap();
+        assert_eq!(parsed.consumed(), node_bytes.len());
+        assert_eq!(parsed.into_value(), node);
+        assert_eq!(
+            BTreeV1ChunkNode::decode_frame(with_trailing, context).unwrap_err(),
+            FormatError::TrailingMetadataBytes {
+                consumed: node_bytes.len(),
+                frame_len: with_trailing.len(),
+            },
+        );
+    });
 }
 
 #[rstest]
@@ -402,51 +403,42 @@ fn chunk_node_rejects_truncated_header_and_body(
         raw_widths,
     );
 
-    for available in 0..header_len {
-        let error = FormatError::UnexpectedEof {
-            expected: header_len,
-            available,
-        };
-        assert_eq!(
-            BTreeV1ChunkNode::decode_prefix(&node_bytes[..available], context).unwrap_err(),
-            error,
-        );
-        assert_eq!(
-            BTreeV1ChunkNode::decode_frame(&node_bytes[..available], context).unwrap_err(),
-            error,
-        );
-    }
+    let frame = FrameSpec::new(&node_bytes);
+    let expected_for = |available: usize| FormatError::UnexpectedEof {
+        expected: if available < header_len {
+            header_len
+        } else {
+            node_bytes.len()
+        },
+        available,
+    };
 
-    for available in header_len..node_bytes.len() {
-        let error = FormatError::UnexpectedEof {
-            expected: node_bytes.len(),
-            available,
-        };
-        assert_eq!(
-            BTreeV1ChunkNode::decode_prefix(&node_bytes[..available], context).unwrap_err(),
-            error,
-        );
-        assert_eq!(
-            BTreeV1ChunkNode::decode_frame(&node_bytes[..available], context).unwrap_err(),
-            error,
-        );
-    }
+    conformance::assert_decode_prefix_truncated::<BTreeV1ChunkNode<'_>, _, _>(
+        &frame,
+        context,
+        |available, err| assert_eq!(err, expected_for(available), "prefix length {available}"),
+    );
+    conformance::assert_decode_frame_truncated::<BTreeV1ChunkNode<'_>, _, _>(
+        &frame,
+        context,
+        |available, err| assert_eq!(err, expected_for(available), "prefix length {available}"),
+    );
 }
 
 #[test]
 fn chunk_node_rejects_bad_signature_before_node_type() {
     let context = BTreeV1ChunkNodeContext::new(OffsetWidth::Eight, 2).unwrap();
-    let mut header_only = header_bytes(0, 0, 2, None, None, OffsetWidth::Eight);
-    header_only[0] = b'X';
-
-    assert_eq!(
-        BTreeV1ChunkNode::decode_prefix(&header_only, context).unwrap_err(),
-        FormatError::InvalidBTreeSignature,
-    );
-    assert_eq!(
-        BTreeV1ChunkNode::decode_frame(&header_only, context).unwrap_err(),
-        FormatError::InvalidBTreeSignature,
-    );
+    let header_only = header_bytes(0, 0, 2, None, None, OffsetWidth::Eight);
+    FrameSpec::new(&header_only).check_bad_signature(0, b"X", |mutated| {
+        assert_eq!(
+            BTreeV1ChunkNode::decode_prefix(mutated, context).unwrap_err(),
+            FormatError::InvalidBTreeSignature,
+        );
+        assert_eq!(
+            BTreeV1ChunkNode::decode_frame(mutated, context).unwrap_err(),
+            FormatError::InvalidBTreeSignature,
+        );
+    });
 }
 
 #[test]
