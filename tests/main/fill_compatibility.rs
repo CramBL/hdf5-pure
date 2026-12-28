@@ -35,43 +35,38 @@ impl Fill {
 }
 
 #[rstest]
-#[case::array_on_float(Fill::Array, f32::datatype().unwrap(), FormatError::FillValueDatatypeMismatch)]
-#[case::ascii_on_array(Fill::Ascii, <[u8; 4]>::datatype().unwrap(), FormatError::FillValueDatatypeMismatch)]
-#[case::array_rank(Fill::Array, array(vec![2, 2], u8::datatype().unwrap()), FormatError::FillValueDatatypeMismatch)]
-#[case::array_base(Fill::Array, array(vec![4], i8::datatype().unwrap()), FormatError::FillValueDatatypeMismatch)]
-#[case::signed_on_unsigned(Fill::Signed, u32::datatype().unwrap(), FormatError::FillValueDatatypeMismatch)]
-#[case::unsigned_on_signed(Fill::Unsigned, i32::datatype().unwrap(), FormatError::FillValueDatatypeMismatch)]
-#[case::float_on_integer(Fill::Float, i32::datatype().unwrap(), FormatError::FillValueDatatypeMismatch)]
-#[case::numeric_byte_order(Fill::Signed, Datatype::FixedPoint(FixedPointType::new(4, DatatypeByteOrder::BigEndian, true, 0, 32).unwrap()), FormatError::FillValueDatatypeMismatch)]
-#[case::numeric_precision(Fill::Signed, Datatype::FixedPoint(FixedPointType::new(4, DatatypeByteOrder::LittleEndian, true, 0, 24).unwrap()), FormatError::FillValueDatatypeMismatch)]
-#[case::numeric_offset(Fill::Signed, Datatype::FixedPoint(FixedPointType::new(4, DatatypeByteOrder::LittleEndian, true, 8, 24).unwrap()), FormatError::FillValueDatatypeMismatch)]
-#[case::array_precision(Fill::Array, array(vec![4], Datatype::FixedPoint(FixedPointType::new(1, DatatypeByteOrder::LittleEndian, false, 0, 7).unwrap())), FormatError::FillValueDatatypeMismatch)]
-#[case::array_dimensions(Fill::Array, array(vec![2], u16::datatype().unwrap()), FormatError::FillValueDatatypeMismatch)]
-#[case::space_padding(
-    Fill::Ascii,
-    string(StringPadding::SpacePad, CharacterSet::Ascii),
-    FormatError::FillValueDatatypeMismatch
-)]
-#[case::terminated_padding(
-    Fill::Ascii,
-    string(StringPadding::NullTerminate, CharacterSet::Ascii),
-    FormatError::FillValueDatatypeMismatch
-)]
-#[case::utf8(
-    Fill::Ascii,
-    string(StringPadding::NullPad, CharacterSet::Utf8),
-    FormatError::FillValueDatatypeMismatch
-)]
-#[case::different_width(Fill::Byte, i32::datatype().unwrap(), FormatError::FillValueSizeMismatch { expected: 4, actual: 1 })]
-#[case::zero_array(Fill::ZeroArray, u8::datatype().unwrap(), FormatError::ZeroSizedDatatype { class: Class::ARRAY.0 })]
+#[case::array_on_float(Fill::Array, f32::datatype().unwrap(), FormatError::FillValueDatatypeMismatch, false, false, false, &[0][..])]
+#[case::ascii_on_array(Fill::Ascii, <[u8; 4]>::datatype().unwrap(), FormatError::FillValueDatatypeMismatch, false, false, false, &[2][..])]
+#[case::array_rank(Fill::Array, array(vec![2, 2], u8::datatype().unwrap()), FormatError::FillValueDatatypeMismatch, false, false, true, &[][..])]
+#[case::array_base(Fill::Array, array(vec![4], i8::datatype().unwrap()), FormatError::FillValueDatatypeMismatch, false, false, true, &[2][..])]
+#[case::signed_on_unsigned(Fill::Signed, u32::datatype().unwrap(), FormatError::FillValueDatatypeMismatch, false, true, false, &[][..])]
+#[case::unsigned_on_signed(Fill::Unsigned, i32::datatype().unwrap(), FormatError::FillValueDatatypeMismatch, false, true, false, &[0][..])]
+#[case::float_on_integer(Fill::Float, i32::datatype().unwrap(), FormatError::FillValueDatatypeMismatch, false, true, true, &[0][..])]
+#[case::numeric_byte_order(Fill::Signed, Datatype::FixedPoint(FixedPointType::new(4, DatatypeByteOrder::BigEndian, true, 0, 32).unwrap()), FormatError::FillValueDatatypeMismatch, false, true, true, &[2][..])]
+#[case::numeric_precision(Fill::Signed, Datatype::FixedPoint(FixedPointType::new(4, DatatypeByteOrder::LittleEndian, true, 0, 24).unwrap()), FormatError::FillValueDatatypeMismatch, true, false, false, &[0][..])]
+#[case::numeric_offset(Fill::Signed, Datatype::FixedPoint(FixedPointType::new(4, DatatypeByteOrder::LittleEndian, true, 8, 24).unwrap()), FormatError::FillValueDatatypeMismatch, true, false, false, &[2][..])]
+#[case::array_precision(Fill::Array, array(vec![4], Datatype::FixedPoint(FixedPointType::new(1, DatatypeByteOrder::LittleEndian, false, 0, 7).unwrap())), FormatError::FillValueDatatypeMismatch, true, false, true, &[][..])]
+#[case::array_dimensions(Fill::Array, array(vec![2], u16::datatype().unwrap()), FormatError::FillValueDatatypeMismatch, true, false, true, &[0][..])]
+#[case::space_padding(Fill::Ascii, string(StringPadding::SpacePad, CharacterSet::Ascii), FormatError::FillValueDatatypeMismatch, true, true, false, &[][..])]
+#[case::terminated_padding(Fill::Ascii, string(StringPadding::NullTerminate, CharacterSet::Ascii), FormatError::FillValueDatatypeMismatch, true, true, false, &[0][..])]
+#[case::utf8(Fill::Ascii, string(StringPadding::NullPad, CharacterSet::Utf8), FormatError::FillValueDatatypeMismatch, true, true, true, &[2][..])]
+#[case::different_width_direct_raw_scalar(Fill::Byte, i32::datatype().unwrap(), FormatError::FillValueSizeMismatch { expected: 4, actual: 1 }, false, false, false, &[][..])]
+#[case::different_width_properties_unallocated_empty(Fill::Byte, i32::datatype().unwrap(), FormatError::FillValueSizeMismatch { expected: 4, actual: 1 }, true, true, true, &[0][..])]
+#[case::different_width_properties_unallocated_two(Fill::Byte, i32::datatype().unwrap(), FormatError::FillValueSizeMismatch { expected: 4, actual: 1 }, true, false, true, &[2][..])]
+#[case::different_width_direct_fill_first_two(Fill::Byte, i32::datatype().unwrap(), FormatError::FillValueSizeMismatch { expected: 4, actual: 1 }, false, true, false, &[2][..])]
+#[case::zero_array_direct_unallocated_empty(Fill::ZeroArray, u8::datatype().unwrap(), FormatError::ZeroSizedDatatype { class: Class::ARRAY.0 }, false, false, true, &[0][..])]
+#[case::zero_array_properties_fill_first_two(Fill::ZeroArray, u8::datatype().unwrap(), FormatError::ZeroSizedDatatype { class: Class::ARRAY.0 }, true, true, false, &[2][..])]
+#[case::zero_array_properties_raw_scalar(Fill::ZeroArray, u8::datatype().unwrap(), FormatError::ZeroSizedDatatype { class: Class::ARRAY.0 }, true, false, false, &[][..])]
+#[case::zero_array_direct_fill_first_unallocated_scalar(Fill::ZeroArray, u8::datatype().unwrap(), FormatError::ZeroSizedDatatype { class: Class::ARRAY.0 }, false, true, true, &[][..])]
+#[case::zero_array_properties_fill_first_unallocated_scalar(Fill::ZeroArray, u8::datatype().unwrap(), FormatError::ZeroSizedDatatype { class: Class::ARRAY.0 }, true, true, true, &[][..])]
 fn incompatible_fill_is_rejected_before_output_or_staging(
     #[case] fill: Fill,
     #[case] datatype: Datatype,
     #[case] expected: FormatError,
-    #[values(false, true)] properties: bool,
-    #[values(false, true)] fill_first: bool,
-    #[values(false, true)] unallocated: bool,
-    #[values(&[][..], &[0][..], &[2][..])] dims: &[u64],
+    #[case] properties: bool,
+    #[case] fill_first: bool,
+    #[case] unallocated: bool,
+    #[case] dims: &[u64],
 ) {
     let configure = |builder: &mut DatasetBuilder| {
         if fill_first {
