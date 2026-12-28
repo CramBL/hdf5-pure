@@ -88,16 +88,18 @@ mod tests {
         let file = File::from_bytes(image).unwrap();
         let widths = FormatWidths::from_sizes(8, 8).unwrap();
         let reference = datatype::committed_reference(address);
-        let error = file.borrow_opened_source(|source| {
-            SourceResolver::with_resident(source.physical_view(), AccessMode::ReadOnly, None)
-                .unwrap()
-                .resolve_body(
-                    BorrowedBody::exact_object(&reference),
-                    widths,
-                    MessageType::DATATYPE,
-                )
-                .unwrap_err()
-        });
+        let error = file
+            .borrow_opened_source(|source| {
+                SourceResolver::with_resident(source.physical_view(), AccessMode::ReadOnly, None)
+                    .unwrap()
+                    .resolve_body(
+                        BorrowedBody::exact_object(&reference),
+                        widths,
+                        MessageType::DATATYPE,
+                    )
+                    .unwrap_err()
+            })
+            .unwrap();
         assert_eq!(error, expected);
         file.close().unwrap();
     }

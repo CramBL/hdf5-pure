@@ -190,7 +190,7 @@ fn editing_session_advances_revisions_refreshes_handle_caches_and_seals_on_close
     assert_eq!(values.read::<i32>().unwrap(), vec![10, 20]);
 
     let surviving = file.clone();
-    file.close().unwrap();
+    file.close_weak().unwrap();
 
     let err = surviving.commit().unwrap_err();
     assert!(matches!(err, Error::FileClosed), "{err:?}");
@@ -207,6 +207,12 @@ fn editing_session_advances_revisions_refreshes_handle_caches_and_seals_on_close
         vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     );
     assert_eq!(values.read::<i32>().unwrap(), vec![10, 20]);
+
+    surviving.close().unwrap();
+    let err = samples.read::<i32>().unwrap_err();
+    assert!(matches!(err, Error::FileClosed), "{err:?}");
+    let err = values.read::<i32>().unwrap_err();
+    assert!(matches!(err, Error::FileClosed), "{err:?}");
 }
 
 #[cfg(feature = "std")]

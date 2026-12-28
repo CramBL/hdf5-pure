@@ -123,6 +123,7 @@ fn c_written_filtered_huge_objects_have_exact_storage_and_contents(
             .unwrap(),
             expected,
         );
-    });
+    })
+    .unwrap();
     file.close().unwrap();
 }

@@ -150,7 +150,7 @@ fn reusable_space_stats_match_session_transitions(
     file.commit().unwrap();
     assert_summary_and_sections(&file);
     let closed = file.clone();
-    file.close().unwrap();
+    file.close_weak().unwrap();
     let settled = assert_summary_and_sections(&closed);
     drop(closed);
     let reopened = File::open_rw_with_options(&path, options).unwrap();
@@ -334,7 +334,7 @@ fn assert_current_file_space_metadata(file: &File) -> u64 {
         .inner
         .with_read_section(|section| {
             let source = section.source();
-            source.read_exact_at(0, usize::try_from(source.len()).unwrap())
+            Ok(source.read_exact_at(0, usize::try_from(source.len()).unwrap())?)
         })
         .unwrap();
     let snapshot = File::from_bytes(bytes).unwrap();

@@ -642,7 +642,7 @@ fn terminal_failure(operation: Terminal, policy: SyncPolicy, fault: Fault, clean
                 assert_eq!(file.root().groups().unwrap(), ["pending"]);
             }
             if matches!(operation, Terminal::Commit) {
-                file.clone().close().unwrap();
+                file.clone().close_weak().unwrap();
             }
         },
     );
@@ -818,7 +818,7 @@ enum Terminal {
 impl Terminal {
     fn run(self, file: &File) -> Result<(), Error> {
         match self {
-            Self::Close => file.clone().close(),
+            Self::Close => file.clone().close_weak(),
             Self::Commit => file.commit(),
         }
     }

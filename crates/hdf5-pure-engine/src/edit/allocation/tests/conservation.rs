@@ -280,7 +280,7 @@ fn recording_image_reads_preserve_staged_edits_and_issued_bytes(#[case] close: b
         0,
         |_| {
             if close {
-                file.clone().close().unwrap();
+                file.clone().close_weak().unwrap();
             } else {
                 file.commit().unwrap();
             }
@@ -298,7 +298,7 @@ fn recording_image_reads_preserve_staged_edits_and_issued_bytes(#[case] close: b
         ["pending"]
     );
     if !close {
-        file.clone().close().unwrap();
+        file.clone().close_weak().unwrap();
     }
     drop(file);
 }

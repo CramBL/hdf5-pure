@@ -50,7 +50,11 @@ fn swmr_refresh_bounds_read_bytes_and_calls_on_large_dataset() {
             .unwrap(),
         ),
     };
-    assert!(matches!(file.inner.backend, Backend::Swmr(_)));
+    assert!(
+        file.inner
+            .backend
+            .read_with(|slot| matches!(slot.as_open(), Some(Backend::Swmr(_))))
+    );
     assert_eq!(file.file_size(), initial_file_len);
     assert!(reads.bytes() > 0);
     assert!(

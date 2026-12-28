@@ -96,7 +96,7 @@ fn a_plan_rejects_a_source_dataset_that_lost_chunks_after_its_header_was_written
 }
 
 #[rstest]
-#[case::close(|file: &File| file.clone().close().unwrap())]
+#[case::close_weak(|file: &File| file.clone().close_weak().unwrap())]
 #[case::commit_without_staged_edits(|file: &File| file.commit().unwrap())]
 #[case::empty_append(|file: &File| {
     file.dataset("chunked").unwrap().append::<i32>(&[]).unwrap();

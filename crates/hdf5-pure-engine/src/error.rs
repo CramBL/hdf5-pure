@@ -131,10 +131,12 @@ pub enum Error {
     /// The file or requested operation is outside the editor's supported formats or storage
     /// structures. The payload describes the unsupported case.
     EditUnsupported(&'static str),
-    /// A write was requested through a handle whose `File` has already
-    /// been sealed by `File::close`. Immediate and staged edits are
-    /// rejected. Reads through surviving handles still work. Re-open the file to
-    /// modify it again.
+    /// An operation was requested through a handle whose `File` has already been closed.
+    ///
+    /// After [`File::close`](crate::File::close), reads, writes, and
+    /// [`File::refresh`](crate::File::refresh) through surviving handles return this error. After
+    /// [`File::close_weak`](crate::File::close_weak), writes return this error while reads
+    /// continue to work. Re-open the file to access or modify it again.
     FileClosed,
     /// An OS advisory lock could not be acquired, because another handle holds a conflicting one.
     ///
@@ -143,10 +145,10 @@ pub enum Error {
     /// file open, and `File::open` is rejected while one of them holds it.
     ///
     /// The other handle belongs to another process, or is still open in this one, such as a
-    /// [`Dataset`](crate::Dataset) that outlives [`File::close`](crate::File::close). A whole-file
-    /// write such as `File::create` or `FileBuilder::write` returns `FileLocked` before it
-    /// truncates the file, which stays unchanged. The lock is released once every handle that holds
-    /// it is dropped, or when the holding process exits. Locking can be disabled per open or
+    /// [`Dataset`](crate::Dataset) that outlives [`File::close_weak`](crate::File::close_weak). A
+    /// whole-file write such as `File::create` or `FileBuilder::write` returns `FileLocked` before
+    /// it truncates the file, which stays unchanged. The lock is released once every handle that
+    /// holds it is dropped, or when the holding process exits. Locking can be disabled per open or
     /// creation with [`FileLocking::Disabled`](crate::FileLocking::Disabled) or globally with
     /// `HDF5_USE_FILE_LOCKING=FALSE`. The payload describes the lock conflict.
     ///

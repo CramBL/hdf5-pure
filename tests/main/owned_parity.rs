@@ -173,10 +173,8 @@ fn open_rw_with_locking_disabled_edits() {
     );
 }
 
-/// After `File::close`, a surviving handle's writes are refused with
-/// `Error::FileClosed`, while reads still work.
 #[test]
-fn writes_after_close_are_sealed() {
+fn writes_after_close_weak_are_sealed_and_close_seals_reads() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("c.h5");
     file_builder::write_i32_dataset(&path, "d", &[1, 2, 3]);
@@ -185,7 +183,7 @@ fn writes_after_close_are_sealed() {
     let surviving = file.clone();
     let mut ds = file.dataset("d").unwrap();
     let root = file.root();
-    file.close().unwrap();
+    file.close_weak().unwrap();
 
     assert!(matches!(ds.write(&[9i32, 9, 9]), Err(Error::FileClosed)));
     assert!(matches!(
@@ -204,9 +202,13 @@ fn writes_after_close_are_sealed() {
         matches!(closed_error, Error::FileClosed),
         "{closed_error:?}"
     );
-    // Reads through a surviving handle still work.
     assert_eq!(ds.read::<i32>().unwrap(), vec![1, 2, 3]);
+
+    surviving.close().unwrap();
+    let read_error = ds.read::<i32>().unwrap_err();
+    assert!(matches!(read_error, Error::FileClosed), "{read_error:?}");
+    let root_error = root.datasets().unwrap_err();
+    assert!(matches!(root_error, Error::FileClosed), "{root_error:?}");
     drop(ds);
     drop(root);
-    drop(surviving);
 }

@@ -357,12 +357,56 @@ fn every_write_entry_point_declares_what_it_changes() {
     // operation: the commit it makes, which relocates like any other, and
     // the teardown, which re-homes free space and releases status flags
     // where they stand. Both counters therefore move once.
-    let path = dir.path().join("File_close.h5");
+    let path = dir.path().join("File_close_weak.h5");
     revalidation_fixture(&path);
     let file = reader_test_util::open_rw(&path).unwrap();
     let before = revisions(&file);
     let by_path = file.dataset("plain").unwrap();
     let by_ref = {
+        let mut b = FileBuilder::new();
+        b.create_dataset("d").with_data::<i32>(&[1, 2]);
+        b.create_dataset("refs").with_path_references(&["d"]);
+        let refs_path = dir.path().join("File_close_weak_refs.h5");
+        b.write(&refs_path).unwrap();
+        let refs = reader_test_util::open_rw(&refs_path).unwrap();
+        let object = refs
+            .dataset("refs")
+            .unwrap()
+            .dereference()
+            .unwrap()
+            .remove(0);
+        let Object::Dataset(ds) = object else {
+            panic!("expected a dataset, got {object:?}");
+        };
+        let handle = *ds;
+        refs.close_weak().unwrap();
+        handle
+    };
+    let inner = Arc::clone(&file.inner);
+    file.close_weak().unwrap();
+    let after = (inner.content_revision(), inner.address_revision());
+    assert_eq!(
+        (after.0 - before.0, after.1 - before.1),
+        (1, 1),
+        "File::close_weak is one Relocating operation"
+    );
+    assert_eq!(
+        by_path.read::<i32>().unwrap(),
+        vec![7, 8, 9],
+        "`close_weak` keeps reads through surviving handles working"
+    );
+    assert!(
+        matches!(by_ref.read::<i32>(), Err(Error::StaleHandle)),
+        "the one handle that cannot follow the commit `close_weak` makes: {:?}",
+        by_ref.read::<i32>()
+    );
+
+    let strong_path = dir.path().join("File_close.h5");
+    revalidation_fixture(&strong_path);
+    let strong_file = reader_test_util::open_rw(&strong_path).unwrap();
+    let strong_before = revisions(&strong_file);
+    let strong_by_path = strong_file.dataset("plain").unwrap();
+    let strong_by_ref = {
         let mut b = FileBuilder::new();
         b.create_dataset("d").with_data::<i32>(&[1, 2]);
         b.create_dataset("refs").with_path_references(&["d"]);
@@ -382,23 +426,29 @@ fn every_write_entry_point_declares_what_it_changes() {
         refs.close().unwrap();
         handle
     };
-    let inner = Arc::clone(&file.inner);
-    file.close().unwrap();
-    let after = (inner.content_revision(), inner.address_revision());
+    let strong_inner = Arc::clone(&strong_file.inner);
+    strong_file.close().unwrap();
+    let strong_after = (
+        strong_inner.content_revision(),
+        strong_inner.address_revision(),
+    );
     assert_eq!(
-        (after.0 - before.0, after.1 - before.1),
+        (
+            strong_after.0 - strong_before.0,
+            strong_after.1 - strong_before.1
+        ),
         (1, 1),
         "File::close is one Relocating operation"
     );
-    assert_eq!(
-        by_path.read::<i32>().unwrap(),
-        vec![7, 8, 9],
-        "`close` promises reads through surviving handles still work"
+    assert!(
+        matches!(strong_by_path.read::<i32>(), Err(Error::FileClosed)),
+        "{:?}",
+        strong_by_path.read::<i32>()
     );
     assert!(
-        matches!(by_ref.read::<i32>(), Err(Error::StaleHandle)),
-        "the one handle that cannot follow the commit `close` makes: {:?}",
-        by_ref.read::<i32>()
+        matches!(strong_by_ref.read::<i32>(), Err(Error::FileClosed)),
+        "{:?}",
+        strong_by_ref.read::<i32>()
     );
 }
 

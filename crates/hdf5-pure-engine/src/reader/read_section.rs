@@ -34,6 +34,8 @@ use hdf5_pure_metadata::__private::object_header;
 use hdf5_pure_metadata::__private::shared_message::ResolvedBody;
 use hdf5_pure_metadata::__private::shared_message::SourceResolver;
 
+#[cfg(all(test, feature = "fs"))]
+use super::BackendKind;
 #[cfg(doc)]
 use super::Group;
 use super::dataset_state::DatasetState;
@@ -52,55 +54,91 @@ use crate::object_path::{LinkName, ObjectPath, ObjectPathBuf};
 use crate::source::OpenedSource;
 use crate::source::OriginalSource as _;
 use crate::source::SourceReader;
-use crate::swmr_source::ChecksumMismatchError;
 use crate::types;
 
 impl FileInner {
+    pub(super) fn with_open_read_section<R>(
+        &self,
+        f: impl FnOnce(&ReadSection<'_>) -> R,
+    ) -> Option<R> {
+        #[cfg(all(test, feature = "fs"))]
+        if self.backend_kind == BackendKind::Edit {
+            super::session_observer::notify_acquisition();
+        }
+        self.backend.read_with(|slot| {
+            let backend = slot.as_open()?;
+            Some(self.with_backend_section(backend, true, f))
+        })
+    }
+
     /// Calls `f` with a section, under the session lock if the file has an editing session.
-    pub(super) fn with_read_section<R>(&self, f: impl FnOnce(&ReadSection<'_>) -> R) -> R {
-        self.with_read_attempt(true, f)
+    pub(super) fn with_read_section<R>(
+        &self,
+        f: impl FnOnce(&ReadSection<'_>) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        self.with_open_read_section(f).ok_or(Error::FileClosed)?
     }
 
     /// Calls `f` with a section, and again with a new section after a SWMR checksum mismatch.
-    pub(super) fn try_with_read_section<R, E: ChecksumMismatchError>(
+    pub(super) fn try_with_read_section<R>(
         &self,
-        mut f: impl FnMut(&ReadSection<'_>) -> Result<R, E>,
-    ) -> Result<R, E> {
-        match &self.backend {
-            #[cfg(feature = "fs")]
-            Backend::Swmr(swmr) => swmr.retry_checksum_read(|_, last_attempt| {
-                self.with_read_attempt(last_attempt, &mut f)
-            }),
-            Backend::InMemory(_) | Backend::Streaming(_) | Backend::Edit(_) => {
-                self.with_read_section(&mut f)
-            }
+        mut f: impl FnMut(&ReadSection<'_>) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        #[cfg(all(test, feature = "fs"))]
+        if self.backend_kind == BackendKind::Edit {
+            super::session_observer::notify_acquisition();
         }
+        self.backend.read_with(|slot| {
+            let Some(backend) = slot.as_open() else {
+                return Err(Error::FileClosed);
+            };
+            match backend {
+                #[cfg(feature = "fs")]
+                Backend::Swmr(swmr) => swmr.retry_checksum_read(|source, last_attempt| {
+                    let source = OpenedSource::from_source(source, self.image_format());
+                    f(&self.new_read_section(source, &self.superblock, None, last_attempt))
+                }),
+                Backend::InMemory(_) | Backend::Streaming(_) | Backend::Edit(_) => {
+                    self.with_backend_section(backend, true, &mut f)
+                }
+            }
+        })
     }
 
-    fn with_read_attempt<R>(&self, last_attempt: bool, f: impl FnOnce(&ReadSection<'_>) -> R) -> R {
-        let format = || self.image_format();
-        let source = match &self.backend {
-            Backend::InMemory(bytes) => OpenedSource::from_bytes(bytes.as_slice(), format()),
-            #[cfg(feature = "std")]
-            Backend::Streaming(source) => OpenedSource::from_source(source.as_ref(), format()),
-            #[cfg(not(feature = "std"))]
-            Backend::Streaming(source) => OpenedSource::from_source(source.as_source(), format()),
-            #[cfg(feature = "fs")]
-            Backend::Swmr(source) => OpenedSource::from_source(source.as_ref(), format()),
-            Backend::Edit(engine) => {
-                #[cfg(all(test, feature = "fs"))]
-                super::session_observer::notify_acquisition();
-                return engine.read_with(|engine| {
-                    f(&self.new_read_section(
-                        engine.opened_source(),
-                        engine.superblock(),
-                        Some(engine),
-                        last_attempt,
-                    ))
-                });
+    fn with_backend_section<R>(
+        &self,
+        backend: &Backend,
+        last_attempt: bool,
+        f: impl FnOnce(&ReadSection<'_>) -> R,
+    ) -> R {
+        let format = self.image_format();
+        match backend {
+            Backend::InMemory(bytes) => {
+                let source = OpenedSource::from_bytes(bytes.as_slice(), format);
+                f(&self.new_read_section(source, &self.superblock, None, last_attempt))
             }
-        };
-        f(&self.new_read_section(source, &self.superblock, None, last_attempt))
+            #[cfg(feature = "std")]
+            Backend::Streaming(source) => {
+                let source = OpenedSource::from_source(source.as_ref(), format);
+                f(&self.new_read_section(source, &self.superblock, None, last_attempt))
+            }
+            #[cfg(not(feature = "std"))]
+            Backend::Streaming(source) => {
+                let source = OpenedSource::from_source(source.as_source(), format);
+                f(&self.new_read_section(source, &self.superblock, None, last_attempt))
+            }
+            #[cfg(feature = "fs")]
+            Backend::Swmr(source) => {
+                let source = OpenedSource::from_source(source.as_ref(), format);
+                f(&self.new_read_section(source, &self.superblock, None, last_attempt))
+            }
+            Backend::Edit(engine) => f(&self.new_read_section(
+                engine.opened_source(),
+                engine.superblock(),
+                Some(engine),
+                last_attempt,
+            )),
+        }
     }
 
     fn new_read_section<'a>(

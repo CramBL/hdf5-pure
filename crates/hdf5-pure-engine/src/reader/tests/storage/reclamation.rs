@@ -62,7 +62,7 @@ fn edited_storage_partitions_every_byte_across_close_and_reopen(
         );
     }
     let survivor = file.clone();
-    file.close().unwrap();
+    file.close_weak().unwrap();
     reader_test_util::ownership(&survivor)
         .unwrap()
         .assert_exact();
