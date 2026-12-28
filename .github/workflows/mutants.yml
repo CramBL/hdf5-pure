@@ -1,0 +1,252 @@
+name: Mutants
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch: {}
+  schedule:
+    # GitHub schedules are evaluated in UTC.
+    - cron: "17 4 * * 0"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  JUST_COLOR: always
+  JUST_VERBOSE: 1
+  JUST_TIMESTAMP: true
+  RUST_BACKTRACE: 1
+
+jobs:
+  # Check whether the pull request changes paths that mutation testing reads.
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      pull-requests: read
+    outputs:
+      run: ${{ github.event_name != 'pull_request' || steps.filter.outputs.run == 'true' }}
+    steps:
+      - name: Filter the changed paths
+        id: filter
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            run:
+              - src/**
+              - crates/**
+              - build.rs
+              - Cargo.toml
+              - Cargo.lock
+              - rust-toolchain.toml
+              - .cargo/**
+              - .config/nextest.toml
+              - justfile
+              - scripts/constants.just
+              - scripts/soundness.just
+              - .github/actions/install-tools/**
+              - .github/actions/setup-mold/**
+              - .github/workflows/mutants.yml
+
+  # Run diff-scoped mutation testing on pull requests.
+  diff:
+    name: mutants / diff
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.run == 'true'
+    env: &mutants-env
+      # Keep unused Rust versions out of the cache compiler identity.
+      RUSTUP_HOME: ${{ github.workspace }}/../rustup
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Fetch git history so `git diff` compares against the pull request base.
+          fetch-depth: 0
+
+      - &mutants-rust
+        name: Install Rust
+        run: rustup toolchain install --profile minimal
+
+      - &mutants-mold
+        name: Install and select mold
+        id: mold
+        uses: $/.github/actions/setup-mold
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ${{ format('mutants-ci-test-{0}', steps.mold.outputs.identity) }}
+          cache-bin: false
+          save-if: false
+          cache-on-failure: true
+
+      - &mutants-tools
+        name: Install tools
+        uses: $/.github/actions/install-tools
+        with:
+          tools: cargo-mutants cargo-nextest just
+
+      - name: Run diff mutation tests
+        env:
+          BASE: ${{ github.base_ref }}
+        run: just soundness::mutants-diff "origin/$BASE" --in-place --profile ci-test --annotations github
+
+      - name: Upload mutation results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutants-diff
+          path: mutants.out
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Write step summary
+        if: ${{ !cancelled() }}
+        env:
+          SUMMARY_TITLE: "Mutants: diff"
+        run: &mutants-summary |
+          set -euo pipefail
+          {
+            echo "### ${SUMMARY_TITLE}"
+            if [[ ! -d mutants.out ]]; then
+              echo "No mutants tested."
+            else
+              caught=$(wc -l < mutants.out/caught.txt 2>/dev/null || echo 0)
+              missed=$(wc -l < mutants.out/missed.txt 2>/dev/null || echo 0)
+              timeout=$(wc -l < mutants.out/timeout.txt 2>/dev/null || echo 0)
+              unviable=$(wc -l < mutants.out/unviable.txt 2>/dev/null || echo 0)
+              echo "| Outcome | Count |"
+              echo "| --- | ---: |"
+              echo "| Caught | ${caught} |"
+              echo "| Missed | ${missed} |"
+              echo "| Timeout | ${timeout} |"
+              echo "| Unviable | ${unviable} |"
+              if [[ -s mutants.out/missed.txt ]]; then
+                echo
+                echo "#### Missed"
+                echo '```text'
+                cat mutants.out/missed.txt
+                echo '```'
+              fi
+              if [[ -s mutants.out/timeout.txt ]]; then
+                echo
+                echo "#### Timeout"
+                echo '```text'
+                cat mutants.out/timeout.txt
+                echo '```'
+              fi
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Run sharded mutation testing on `hdf5-pure-space`.
+  space:
+    name: mutants / space / ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    if: github.event_name != 'pull_request'
+    env: *mutants-env
+
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+
+    steps:
+      - &mutants-checkout
+        name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - *mutants-rust
+      - *mutants-mold
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ${{ format('mutants-ci-test-{0}', steps.mold.outputs.identity) }}
+          cache-bin: false
+          save-if: false
+          cache-on-failure: true
+
+      - *mutants-tools
+
+      - name: Run space mutation shard
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: just soundness::mutants-space --in-place --profile ci-test --shard "${SHARD}/4" --sharding round-robin --annotations github
+
+      - name: Upload mutation results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutants-space-${{ matrix.shard }}
+          path: mutants.out
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Write step summary
+        if: ${{ !cancelled() }}
+        env:
+          SUMMARY_TITLE: "${{ format('Mutants: space ({0}/4)', matrix.shard) }}"
+        run: *mutants-summary
+
+  # Run sharded mutation testing on the core edit state-machine modules.
+  edit-core:
+    name: mutants / edit-core / ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    if: github.event_name != 'pull_request'
+    env: *mutants-env
+
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+
+    steps:
+      - *mutants-checkout
+      - *mutants-rust
+      - *mutants-mold
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ${{ format('mutants-ci-test-{0}', steps.mold.outputs.identity) }}
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.shard == 0 }}
+          cache-on-failure: true
+
+      - *mutants-tools
+
+      - name: Run edit-core mutation shard
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: just soundness::mutants-edit-core --in-place --profile ci-test --shard "${SHARD}/8" --sharding round-robin --annotations github
+
+      - name: Upload mutation results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutants-edit-core-${{ matrix.shard }}
+          path: mutants.out
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Write step summary
+        if: ${{ !cancelled() }}
+        env:
+          SUMMARY_TITLE: "${{ format('Mutants: edit-core ({0}/8)', matrix.shard) }}"
+        run: *mutants-summary
