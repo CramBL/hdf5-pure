@@ -15,9 +15,9 @@ This is the first release in a long time to focus on API ergonomics and durabili
 
 #### Reading
 
-- **Breaking:** `File::open` takes a shared OS lock, so editing or overwriting a file that is open
-  for reading, even in the same process, fails with `Error::FileLocked`, as does reading a file
-  being edited. Drop every reader handle first, or read through the `File::open_rw` file
+- `File::open` takes a shared OS lock, so editing or overwriting a file that is open for reading,
+  even in the same process, fails with `Error::FileLocked`, as does reading a file being edited.
+  Drop every reader handle first, or read through the `File::open_rw` file
   ([#1653](https://github.com/CramBL/hdf5-pure/pull/1653)).
 - `Dataset::read_raw_region` and the string region reader replace their `start` and
   `count` slices with a `Hyperslab` selection, and region reads reject datasets with rank above 32
@@ -48,13 +48,13 @@ This is the first release in a long time to focus on API ergonomics and durabili
 
 #### Writing and repacking
 
-- **Breaking:** `FileBuilder` rejects `DatasetBuilder::with_reference_data` and raw bytes of a
-  datatype that contains references. `DatasetBuilder::with_path_references` writes object
-  references in a new file ([#1655](https://github.com/CramBL/hdf5-pure/pull/1655)).
+- `FileBuilder` rejects `DatasetBuilder::with_reference_data` and raw bytes of a datatype that
+  contains references. `DatasetBuilder::with_path_references` writes object references in a new
+  file ([#1655](https://github.com/CramBL/hdf5-pure/pull/1655)).
 
 #### In-place editing and durability
 
-- **Breaking:** `Error::StagingWithdrawn` is renamed to `Error::CreationDiscarded`
+- `Error::StagingWithdrawn` is renamed to `Error::CreationDiscarded`
   ([#1663](https://github.com/CramBL/hdf5-pure/pull/1663)).
 - `File::open_rw` and related read-write and SWMR-writer constructors always edit
   through bounded positioned I/O without buffering the whole file in memory, and read-write opens
