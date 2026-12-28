@@ -1445,10 +1445,11 @@ mod tests {
     use hdf5_pure_metadata::__private::shared_message::ResolvedBody;
     use rstest::rstest;
 
+    use super::super::layout::DataMeasure;
     use super::PreparedAttributes;
     use super::PreparedDataset;
     use crate::chunked_write;
-    use crate::chunked_write::{ChunkMeta, ChunkProvider};
+    use crate::chunked_write::{ChunkMeta, ChunkProvider, CompressedChunkSet};
     use crate::error::FormatError;
     use crate::filter_pipeline::RetainedFilterPipeline;
     use crate::libver::LibVer;
@@ -1661,10 +1662,7 @@ mod tests {
         builder.with_data::<i32>(&[1, 2, 3, 4]).with_chunks(&[2]);
         let (dataset, _) =
             PreparedDataset::prepare(builder, &mut SharedHeapCollections::new()).unwrap();
-        let empty = super::super::layout::DataMeasure::new(
-            ByteLength::new(0),
-            super::super::layout::DataKind::Chunked,
-        );
+        let empty = DataMeasure::new(ByteLength::new(0), super::super::layout::DataKind::Chunked);
         let result = if build {
             dataset
                 .build_chunked(RelativeAddress::ZERO, None, &empty, None)
@@ -1696,80 +1694,29 @@ mod tests {
     #[case::verbatim_fixed_filtered(true, false, true)]
     #[case::verbatim_extensible(true, true, false)]
     #[case::verbatim_extensible_filtered(true, true, true)]
-    fn array_emission_precedes_payload_reads_and_preserves_consecutive_bytes(
+    fn separated_array_emission_precedes_payload_reads(
         #[case] verbatim: bool,
         #[case] unlimited: bool,
         #[case] filtered: bool,
     ) {
-        let mut builder = DatasetBuilder::new("values");
-        builder.with_data::<i32>(&[1, 2, 3, 4]).with_chunks(&[2]);
-        if unlimited {
-            builder.with_maxshape(&[MaxExtent::unlimited()]);
-        }
-        if filtered {
-            builder.with_fletcher32();
-        }
-        let (seed, _) =
-            PreparedDataset::prepare(builder, &mut SharedHeapCollections::new()).unwrap();
-        let chunks = seed.compress_chunks().unwrap();
-        let mut payload = Vec::new();
-        chunks.emit_payload(&mut payload).unwrap();
-        let width = if filtered { 12 } else { 8 };
-        assert_eq!(payload.len(), 2 * width);
-        let reads = Arc::new(AtomicUsize::new(0));
-        let address = RelativeAddress::new((1 << 32) + 8_192);
-        let array_address = RelativeAddress::new((1 << 32) + 128);
-        let records = [
-            ChunkRecord {
-                address,
-                stored_size: width as u64,
-                filter_mask: 0,
-            },
-            ChunkRecord {
-                address: address.checked_add(width as u64).unwrap(),
-                stored_size: width as u64,
-                filter_mask: 0,
-            },
-        ];
-        let header = chunks.header(&records, Some(array_address)).unwrap();
-        let dataset = if verbatim {
-            let mut builder = DatasetBuilder::new("values");
-            builder.with_raw_chunks_lazy(
-                Datatype::i32(),
-                &[4],
-                unlimited.then_some(&[MaxExtent::unlimited()][..]),
-                &[2],
-                NonZeroUsize::new(4).unwrap(),
-                ChunkedLayoutFlags::NONE,
-                header.pipeline_message.clone().map(|body| {
-                    RetainedFilterPipeline::from_resolved(ResolvedBody::Shared(
-                        OwnedBody::exact_object(body),
-                    ))
-                    .unwrap()
-                    .1
-                }),
-                records
-                    .iter()
-                    .map(|record| ChunkMeta {
-                        compressed_size: record.stored_size,
-                        filter_mask: record.filter_mask,
-                    })
-                    .collect(),
-                Box::new(StoredChunks {
-                    chunks: payload.chunks_exact(width).map(<[u8]>::to_vec).collect(),
-                    reads: Arc::clone(&reads),
-                }),
-            );
-            PreparedDataset::prepare(builder, &mut SharedHeapCollections::new())
-                .unwrap()
-                .0
-        } else {
-            seed
-        };
-        let encoded = (!verbatim).then_some(&chunks);
-        let (_, measured) = dataset.measure_chunked_storage(address, encoded).unwrap();
+        let PreparedChunkedEmission {
+            dataset,
+            chunks,
+            payload,
+            reads,
+            address,
+            array_address,
+            records,
+            pipeline_message,
+            measured,
+        } = prepare_chunked_emission(verbatim, unlimited, filtered);
         let built = dataset
-            .build_chunked(address, encoded, &measured, Some(array_address))
+            .build_chunked(
+                address,
+                (!verbatim).then_some(&chunks),
+                &measured,
+                Some(array_address),
+            )
             .unwrap();
         let parsed = DataLayout::decode_frame(
             &built.layout.as_prepared().to_bytes().unwrap(),
@@ -1787,24 +1734,13 @@ mod tests {
             }
             other => panic!("unexpected chunk index {other:?}"),
         }
-        assert_eq!(built.pipeline_message, header.pipeline_message);
-        let mut callbacks = 0;
-        let error = built
-            .data
-            .emit_array(|_, _| {
-                callbacks += 1;
-                Err(17_u8)
-            })
-            .unwrap_err();
-        assert!(matches!(error, EmissionError::Writer(17)), "{error:?}");
-        assert_eq!(callbacks, 1);
-        assert_eq!(reads.load(Ordering::Relaxed), 0);
+        assert_eq!(built.pipeline_message, pipeline_message);
         let mut array = Vec::new();
         let mut cursor = array_address;
         built
             .data
-            .emit_array(|address, bytes| {
-                assert_eq!(address, cursor);
+            .emit_array(|block_address, bytes| {
+                assert_eq!(block_address, cursor);
                 cursor = cursor.checked_add(bytes.len() as u64).unwrap();
                 array.extend_from_slice(bytes);
                 Ok::<(), core::convert::Infallible>(())
@@ -1841,14 +1777,93 @@ mod tests {
             .unwrap();
         assert_eq!(emitted, payload);
         assert_eq!(reads.load(Ordering::Relaxed), if verbatim { 2 } else { 0 });
+    }
+
+    #[rstest]
+    #[case::encoded_fixed(false, false, false)]
+    #[case::encoded_fixed_filtered(false, false, true)]
+    #[case::encoded_extensible(false, true, false)]
+    #[case::encoded_extensible_filtered(false, true, true)]
+    #[case::verbatim_fixed(true, false, false)]
+    #[case::verbatim_fixed_filtered(true, false, true)]
+    #[case::verbatim_extensible(true, true, false)]
+    #[case::verbatim_extensible_filtered(true, true, true)]
+    fn array_emission_stops_at_first_writer_error_before_payload_reads(
+        #[case] verbatim: bool,
+        #[case] unlimited: bool,
+        #[case] filtered: bool,
+    ) {
+        let PreparedChunkedEmission {
+            dataset,
+            chunks,
+            payload: _,
+            reads,
+            address,
+            array_address,
+            records: _,
+            pipeline_message: _,
+            measured,
+        } = prepare_chunked_emission(verbatim, unlimited, filtered);
+        let built = dataset
+            .build_chunked(
+                address,
+                (!verbatim).then_some(&chunks),
+                &measured,
+                Some(array_address),
+            )
+            .unwrap();
+        let mut callbacks = 0;
+        let error = built
+            .data
+            .emit_array(|_, _| {
+                callbacks += 1;
+                Err(17_u8)
+            })
+            .unwrap_err();
+        assert!(matches!(error, EmissionError::Writer(17)), "{error:?}");
+        assert_eq!(callbacks, 1);
+        assert_eq!(reads.load(Ordering::Relaxed), 0);
+    }
+
+    #[rstest]
+    #[case::encoded_fixed(false, false, false)]
+    #[case::encoded_fixed_filtered(false, false, true)]
+    #[case::encoded_extensible(false, true, false)]
+    #[case::encoded_extensible_filtered(false, true, true)]
+    #[case::verbatim_fixed(true, false, false)]
+    #[case::verbatim_fixed_filtered(true, false, true)]
+    #[case::verbatim_extensible(true, true, false)]
+    #[case::verbatim_extensible_filtered(true, true, true)]
+    fn consecutive_array_emission_matches_chunked_assembly(
+        #[case] verbatim: bool,
+        #[case] unlimited: bool,
+        #[case] filtered: bool,
+    ) {
+        let PreparedChunkedEmission {
+            dataset,
+            chunks,
+            payload: _,
+            reads,
+            address,
+            array_address: _,
+            records: _,
+            pipeline_message: _,
+            measured,
+        } = prepare_chunked_emission(verbatim, unlimited, filtered);
         let consecutive = dataset
             .build_chunked(
                 address,
-                encoded,
+                (!verbatim).then_some(&chunks),
                 &measured,
                 measured.array_address(address).unwrap(),
             )
             .unwrap();
+        let mut emitted = Vec::new();
+        consecutive
+            .data
+            .emit_payload(&mut emitted, &dataset.storage)
+            .unwrap();
+        assert_eq!(reads.load(Ordering::Relaxed), if verbatim { 2 } else { 0 });
         consecutive
             .data
             .emit_array(|_, bytes| {
@@ -1856,13 +1871,13 @@ mod tests {
                 Ok::<(), core::convert::Infallible>(())
             })
             .unwrap();
-        let legacy = chunked_write::assemble_chunked_at(&chunks, address).unwrap();
-        assert_eq!(emitted, legacy.data_bytes);
+        let assembled = chunked_write::assemble_chunked_at(&chunks, address).unwrap();
+        assert_eq!(emitted, assembled.data_bytes);
         assert_eq!(
             consecutive.layout.as_prepared().to_bytes().unwrap(),
-            legacy.layout_message
+            assembled.layout_message
         );
-        assert_eq!(consecutive.pipeline_message, legacy.pipeline_message);
+        assert_eq!(consecutive.pipeline_message, assembled.pipeline_message);
         assert_eq!(reads.load(Ordering::Relaxed), if verbatim { 2 } else { 0 });
     }
 
@@ -2241,20 +2256,6 @@ mod tests {
         }
     }
 
-    struct StoredChunks {
-        chunks: Vec<Vec<u8>>,
-        reads: Arc<AtomicUsize>,
-    }
-
-    impl ChunkProvider for StoredChunks {
-        fn chunk_bytes(&self, index: usize, out: &mut Vec<u8>) -> Result<(), FormatError> {
-            let Self { chunks, reads } = self;
-            reads.fetch_add(1, Ordering::Relaxed);
-            out.extend_from_slice(&chunks[index]);
-            Ok(())
-        }
-    }
-
     #[rstest]
     #[case::two(OffsetWidth::Two)]
     #[case::four(OffsetWidth::Four)]
@@ -2338,6 +2339,121 @@ mod tests {
             }
         );
         assert_eq!(calls.load(Ordering::Relaxed), 0);
+    }
+
+    fn prepare_chunked_emission(
+        verbatim: bool,
+        unlimited: bool,
+        filtered: bool,
+    ) -> PreparedChunkedEmission {
+        let mut builder = DatasetBuilder::new("values");
+        builder.with_data::<i32>(&[1, 2, 3, 4]).with_chunks(&[2]);
+        if unlimited {
+            builder.with_maxshape(&[MaxExtent::unlimited()]);
+        }
+        if filtered {
+            builder.with_fletcher32();
+        }
+        let (seed, _) =
+            PreparedDataset::prepare(builder, &mut SharedHeapCollections::new()).unwrap();
+        let chunks = seed.compress_chunks().unwrap();
+        let mut payload = Vec::new();
+        chunks.emit_payload(&mut payload).unwrap();
+        let width = if filtered { 12 } else { 8 };
+        assert_eq!(payload.len(), 2 * width);
+        let reads = Arc::new(AtomicUsize::new(0));
+        let address = RelativeAddress::new((1 << 32) + 8_192);
+        let array_address = RelativeAddress::new((1 << 32) + 128);
+        let records = [
+            ChunkRecord {
+                address,
+                stored_size: width as u64,
+                filter_mask: 0,
+            },
+            ChunkRecord {
+                address: address.checked_add(width as u64).unwrap(),
+                stored_size: width as u64,
+                filter_mask: 0,
+            },
+        ];
+        let pipeline_message = chunks
+            .header(&records, Some(array_address))
+            .unwrap()
+            .pipeline_message;
+        let dataset = if verbatim {
+            let mut builder = DatasetBuilder::new("values");
+            builder.with_raw_chunks_lazy(
+                Datatype::i32(),
+                &[4],
+                unlimited.then_some(&[MaxExtent::unlimited()][..]),
+                &[2],
+                NonZeroUsize::new(4).unwrap(),
+                ChunkedLayoutFlags::NONE,
+                pipeline_message.clone().map(|body| {
+                    RetainedFilterPipeline::from_resolved(ResolvedBody::Shared(
+                        OwnedBody::exact_object(body),
+                    ))
+                    .unwrap()
+                    .1
+                }),
+                records
+                    .iter()
+                    .map(|record| ChunkMeta {
+                        compressed_size: record.stored_size,
+                        filter_mask: record.filter_mask,
+                    })
+                    .collect(),
+                Box::new(StoredChunks {
+                    chunks: payload.chunks_exact(width).map(<[u8]>::to_vec).collect(),
+                    reads: Arc::clone(&reads),
+                }),
+            );
+            PreparedDataset::prepare(builder, &mut SharedHeapCollections::new())
+                .unwrap()
+                .0
+        } else {
+            seed
+        };
+        let (_, measured) = dataset
+            .measure_chunked_storage(address, (!verbatim).then_some(&chunks))
+            .unwrap();
+        PreparedChunkedEmission {
+            dataset,
+            chunks,
+            payload,
+            reads,
+            address,
+            array_address,
+            records,
+            pipeline_message,
+            measured,
+        }
+    }
+
+    struct PreparedChunkedEmission {
+        dataset: PreparedDataset,
+        chunks: CompressedChunkSet,
+        payload: Vec<u8>,
+        reads: Arc<AtomicUsize>,
+        address: RelativeAddress,
+        array_address: RelativeAddress,
+        records: [ChunkRecord; 2],
+        pipeline_message: Option<Vec<u8>>,
+        measured: DataMeasure,
+    }
+
+    struct StoredChunks {
+        chunks: Vec<Vec<u8>>,
+        reads: Arc<AtomicUsize>,
+    }
+
+    impl ChunkProvider for StoredChunks {
+        fn chunk_bytes(&self, index: usize, out: &mut Vec<u8>) -> Result<(), FormatError> {
+            let Self { chunks, reads } = self;
+            reads.fetch_add(1, Ordering::Relaxed);
+            out.extend_from_slice(&chunks[index]);
+            Ok(())
+        }
     }
 
     struct CountingProvider(Arc<AtomicUsize>);
