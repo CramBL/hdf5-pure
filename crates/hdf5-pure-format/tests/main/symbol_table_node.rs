@@ -9,8 +9,11 @@ use hdf5_pure_format::__private::{
     SymbolTableNodeContext, SymbolTableNodeLocator, SymbolTableNodePrefix,
 };
 use rstest::rstest;
+use test_util::conformance::FrameSpec;
 use test_util::symbol_table::{self, Entry};
 use test_util::widths::Widths;
+
+use crate::conformance;
 
 fn widths(offsets: OffsetWidth, lengths: LengthWidth) -> (Widths, FormatWidths) {
     (
@@ -68,33 +71,21 @@ fn fixture_entries(
 #[test]
 fn symbol_table_node_prefix_decodes_consumed_length_reserved_byte_and_trailing_bytes() {
     let bytes = prefix_bytes(5, 0xaa);
-    let mut with_trailing = bytes.to_vec();
-    with_trailing.extend_from_slice(&[0xde, 0xad, 0xbe]);
     let k = NonZeroU16::new(4);
 
-    let parsed = SymbolTableNodePrefix::decode_prefix(&with_trailing, k).unwrap();
-    assert_eq!(parsed.consumed(), 8);
-    let prefix = parsed.into_value();
+    let prefix = SymbolTableNodePrefix::decode_frame(&bytes, k).unwrap();
     assert_eq!(prefix.symbol_count(), 5);
 
-    assert_eq!(
-        SymbolTableNodePrefix::decode_frame(&bytes, k).unwrap(),
-        prefix,
-    );
-    assert_eq!(
-        SymbolTableNodePrefix::decode_frame(&with_trailing, k).unwrap_err(),
-        FormatError::TrailingMetadataBytes {
-            consumed: 8,
-            frame_len: 11,
-        },
-    );
+    conformance::assert_decode_prefix_roundtrip(&bytes, k, &[0xde, 0xad, 0xbe], &prefix);
+    conformance::assert_decode_frame_roundtrip(&bytes, k, &[0xde, 0xad, 0xbe], &prefix);
 }
 
 #[test]
 fn symbol_table_node_prefix_rejects_truncated_input() {
     let bytes = prefix_bytes(2, 0);
-    for available in 0..8 {
-        let expected = if available < 4 {
+    let frame = FrameSpec::new(&bytes);
+    let expected_for = |available: usize| FormatError::UnexpectedEof {
+        expected: if available < 4 {
             4
         } else if available < 5 {
             5
@@ -102,40 +93,47 @@ fn symbol_table_node_prefix_rejects_truncated_input() {
             6
         } else {
             8
-        };
-        let error = FormatError::UnexpectedEof {
-            expected,
-            available,
-        };
-        assert_eq!(
-            SymbolTableNodePrefix::decode_prefix(&bytes[..available], None).unwrap_err(),
-            error,
-        );
-        assert_eq!(
-            SymbolTableNodePrefix::decode_frame(&bytes[..available], None).unwrap_err(),
-            error,
-        );
-    }
+        },
+        available,
+    };
+    conformance::assert_decode_prefix_truncated::<SymbolTableNodePrefix, _, _>(
+        &frame,
+        None,
+        |available, err| assert_eq!(err, expected_for(available), "prefix length {available}"),
+    );
+    conformance::assert_decode_frame_truncated::<SymbolTableNodePrefix, _, _>(
+        &frame,
+        None,
+        |available, err| assert_eq!(err, expected_for(available), "prefix length {available}"),
+    );
 }
 
-#[rstest]
-#[case::signature(0, b'X', FormatError::InvalidSymbolTableNodeSignature)]
-#[case::version(4, 2, FormatError::InvalidSymbolTableNodeVersion(2))]
-fn symbol_table_node_prefix_rejects_bad_signature_and_version(
-    #[case] at: usize,
-    #[case] byte: u8,
-    #[case] expected: FormatError,
-) {
-    let mut bytes = prefix_bytes(1, 0);
-    bytes[at] = byte;
-    assert_eq!(
-        SymbolTableNodePrefix::decode_prefix(&bytes, NonZeroU16::new(4)).unwrap_err(),
-        expected,
-    );
-    assert_eq!(
-        SymbolTableNodePrefix::decode_frame(&bytes, NonZeroU16::new(4)).unwrap_err(),
-        expected,
-    );
+#[test]
+fn symbol_table_node_prefix_rejects_bad_signature_and_version() {
+    let bytes = prefix_bytes(1, 0);
+    let frame = FrameSpec::new(&bytes);
+    let k = NonZeroU16::new(4);
+
+    frame.check_bad_signature(0, b"X", |mutated| {
+        assert_eq!(
+            SymbolTableNodePrefix::decode_prefix(mutated, k).unwrap_err(),
+            FormatError::InvalidSymbolTableNodeSignature,
+        );
+        assert_eq!(
+            SymbolTableNodePrefix::decode_frame(mutated, k).unwrap_err(),
+            FormatError::InvalidSymbolTableNodeSignature,
+        );
+    });
+    frame.check_bad_versions(4, [0, 2, 255], |version, mutated| {
+        assert_eq!(
+            SymbolTableNodePrefix::decode_prefix(mutated, k).unwrap_err(),
+            FormatError::InvalidSymbolTableNodeVersion(version),
+        );
+        assert_eq!(
+            SymbolTableNodePrefix::decode_frame(mutated, k).unwrap_err(),
+            FormatError::InvalidSymbolTableNodeVersion(version),
+        );
+    });
 }
 
 #[rstest]
@@ -202,24 +200,8 @@ fn symbol_table_entry_decodes_independent_widths_reserved_and_raw_scratch_pad(
         cache_type: 0xfeed_face,
         scratch_pad,
     };
-    let mut with_trailing = bytes.clone();
-    with_trailing.extend_from_slice(&[0x55, 0x66]);
-
-    let parsed = SymbolTableEntry::decode_prefix(&with_trailing, format_widths).unwrap();
-    assert_eq!(parsed.consumed(), expected_len);
-    assert_eq!(parsed.into_value(), expected);
-
-    assert_eq!(
-        SymbolTableEntry::decode_frame(&bytes, format_widths).unwrap(),
-        expected,
-    );
-    assert_eq!(
-        SymbolTableEntry::decode_frame(&with_trailing, format_widths).unwrap_err(),
-        FormatError::TrailingMetadataBytes {
-            consumed: expected_len,
-            frame_len: expected_len + 2,
-        },
-    );
+    conformance::assert_decode_prefix_roundtrip(&bytes, format_widths, &[0x55, 0x66], &expected);
+    conformance::assert_decode_frame_roundtrip(&bytes, format_widths, &[0x55, 0x66], &expected);
 }
 
 #[rstest]
@@ -234,9 +216,11 @@ fn symbol_table_entry_rejects_truncated_input(
     let cache_end = len_width + offset_width + 4;
     let reserved_end = cache_end + 4;
     let total_len = reserved_end + 16;
+    assert_eq!(bytes.len(), total_len);
 
-    for available in 0..total_len {
-        let expected = if available < len_width {
+    let frame = FrameSpec::new(&bytes);
+    let expected_for = |available: usize| FormatError::UnexpectedEof {
+        expected: if available < len_width {
             len_width
         } else if available < len_width + offset_width {
             len_width + offset_width
@@ -246,20 +230,19 @@ fn symbol_table_entry_rejects_truncated_input(
             reserved_end
         } else {
             total_len
-        };
-        let error = FormatError::UnexpectedEof {
-            expected,
-            available,
-        };
-        assert_eq!(
-            SymbolTableEntry::decode_prefix(&bytes[..available], format_widths).unwrap_err(),
-            error,
-        );
-        assert_eq!(
-            SymbolTableEntry::decode_frame(&bytes[..available], format_widths).unwrap_err(),
-            error,
-        );
-    }
+        },
+        available,
+    };
+    conformance::assert_decode_prefix_truncated::<SymbolTableEntry, _, _>(
+        &frame,
+        format_widths,
+        |available, err| assert_eq!(err, expected_for(available), "prefix length {available}"),
+    );
+    conformance::assert_decode_frame_truncated::<SymbolTableEntry, _, _>(
+        &frame,
+        format_widths,
+        |available, err| assert_eq!(err, expected_for(available), "prefix length {available}"),
+    );
 }
 
 #[rstest]
@@ -307,30 +290,35 @@ fn symbol_table_node_rejects_truncated_entry_region(
     );
 }
 
-#[rstest]
-#[case::zero_entries_with_trailing_byte(0, 1)]
-#[case::unused_slot_after_in_use_entries(2, 40)]
-fn symbol_table_node_rejects_trailing_bytes_past_counted_entries(
-    #[case] symbol_count: u16,
-    #[case] extra: usize,
-) {
+#[test]
+fn symbol_table_node_rejects_trailing_byte_after_zero_entries() {
     let (wire_widths, format_widths) = widths(OffsetWidth::Eight, LengthWidth::Eight);
-    let (raw_entries, _) = fixture_entries(
-        usize::from(symbol_count),
-        OffsetWidth::Eight,
-        LengthWidth::Eight,
+    let node_bytes = symbol_table::node(&[], wire_widths);
+    let prefix = SymbolTableNodePrefix::decode_frame(&node_bytes[..8], NonZeroU16::new(4)).unwrap();
+    let context = SymbolTableNodeContext::new(format_widths, prefix);
+    assert_eq!(
+        SymbolTableNode::decode_frame(&[0xff], context).unwrap_err(),
+        FormatError::TrailingMetadataBytes {
+            consumed: 0,
+            frame_len: 1,
+        },
     );
+}
+
+#[test]
+fn symbol_table_node_rejects_unused_slot_after_in_use_entries() {
+    let (wire_widths, format_widths) = widths(OffsetWidth::Eight, LengthWidth::Eight);
+    let (raw_entries, expected_entries) =
+        fixture_entries(2, OffsetWidth::Eight, LengthWidth::Eight);
     let node_bytes = symbol_table::node(&raw_entries, wire_widths);
     let prefix = SymbolTableNodePrefix::decode_frame(&node_bytes[..8], NonZeroU16::new(4)).unwrap();
     let context = SymbolTableNodeContext::new(format_widths, prefix);
-    let consumed = usize::from(symbol_count) * 40;
-    let mut frame = node_bytes[8..].to_vec();
-    frame.extend(vec![0xff; extra]);
-    assert_eq!(
-        SymbolTableNode::decode_frame(&frame, context).unwrap_err(),
-        FormatError::TrailingMetadataBytes {
-            consumed,
-            frame_len: consumed + extra,
+    conformance::assert_decode_frame_roundtrip(
+        &node_bytes[8..],
+        context,
+        &[0xff; 40],
+        &SymbolTableNode {
+            entries: expected_entries,
         },
     );
 }
