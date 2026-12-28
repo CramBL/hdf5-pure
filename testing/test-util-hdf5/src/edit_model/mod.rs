@@ -23,7 +23,6 @@ pub use self::op::AttrTarget;
 pub use self::op::DatasetLayout;
 pub use self::op::DatasetValues;
 pub use self::op::EditOp;
-pub use self::op::ModelAttrValue;
 pub use self::op::OBJECT_NAMES;
 pub use self::op::OverwritePayload;
 pub use self::op::edit_op_strategy;
