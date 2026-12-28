@@ -190,6 +190,40 @@ impl ClassicAggregators {
         Ok(released)
     }
 
+    /// Clears aggregate windows extending past `cut` and retains interior windows.
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private method behind #[doc(hidden)] __private"
+    )]
+    pub fn truncate_tail(
+        &mut self,
+        eoa: RelativeAddress,
+        cut: RelativeAddress,
+    ) -> Result<(), AggregationError> {
+        let minimum = self.minimum_eoa();
+        if eoa < minimum {
+            return Err(AggregationError::EndOfAllocationTooSmall { eoa, minimum });
+        }
+        let Self { metadata, raw } = self;
+        for window in [*metadata, *raw].into_iter().flatten() {
+            if let Some(unused) = window.unused()
+                && unused.start() < cut
+                && unused.end() > cut
+            {
+                return Err(AggregationError::EndOfAllocationTooSmall {
+                    eoa: cut,
+                    minimum: unused.end(),
+                });
+            }
+        }
+        for window in [metadata, raw] {
+            if window.is_some_and(|window| window.range.end() > cut) {
+                *window = None;
+            }
+        }
+        Ok(())
+    }
+
     /// Forgets consumed aggregate windows that extend beyond `eoa`.
     ///
     /// Retains every window with unused space. The caller establishes that allocations beyond
@@ -1222,5 +1256,63 @@ mod tests {
         );
         let physical = FileRange::from_relative(base, second.extent().start(), 400).unwrap();
         assert!(physical.within_single_physical_sector());
+    }
+
+    #[test]
+    fn truncate_tail_clears_truncated_windows_and_retains_interior_windows() {
+        let mut aggregates = ClassicAggregators::new();
+        let meta = aggregates
+            .allocate(
+                RelativeAddress::new(1_000),
+                NonZeroByteLength::new(64).unwrap(),
+                AllocationClass::Metadata,
+            )
+            .unwrap();
+        let raw = aggregates
+            .allocate(
+                meta.end_of_allocation(),
+                NonZeroByteLength::new(64).unwrap(),
+                AllocationClass::Raw,
+            )
+            .unwrap();
+        let eoa = raw.end_of_allocation();
+        let meta_unused = aggregates.unused(AllocationClass::Metadata).unwrap();
+        let raw_unused = aggregates.unused(AllocationClass::Raw).unwrap();
+
+        let before = aggregates;
+        assert_eq!(
+            aggregates.truncate_tail(RelativeAddress::new(eoa.get() - 1), raw_unused.start()),
+            Err(AggregationError::EndOfAllocationTooSmall {
+                eoa: RelativeAddress::new(eoa.get() - 1),
+                minimum: eoa,
+            })
+        );
+        assert_eq!(aggregates, before);
+
+        let mid_raw = RelativeAddress::new(raw_unused.start().get() + 1);
+        assert_eq!(
+            aggregates.truncate_tail(eoa, mid_raw),
+            Err(AggregationError::EndOfAllocationTooSmall {
+                eoa: mid_raw,
+                minimum: raw_unused.end(),
+            })
+        );
+        assert_eq!(aggregates, before);
+
+        aggregates.truncate_tail(eoa, raw_unused.start()).unwrap();
+        assert_eq!(
+            aggregates.unused(AllocationClass::Metadata),
+            Some(meta_unused)
+        );
+        assert_eq!(aggregates.unused(AllocationClass::Raw), None);
+
+        let next_meta = aggregates
+            .allocate(
+                raw_unused.start(),
+                NonZeroByteLength::new(32).unwrap(),
+                AllocationClass::Metadata,
+            )
+            .unwrap();
+        assert_eq!(next_meta.extent().start(), meta_unused.start());
     }
 }
