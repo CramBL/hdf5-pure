@@ -12,9 +12,10 @@ use hdf5_pure::MaxExtent;
 use hdf5_pure::ScaleOffset;
 use hdf5_pure::StringType;
 use rstest::rstest;
+use test_util_hdf5::dataset::DatasetWriter;
 use test_util_hdf5::file_builder;
 
-use super::support::{self, SchemaCreation};
+use super::support;
 
 #[rstest]
 #[case::contiguous(&[3, 4], false, false, -7)]
@@ -204,11 +205,11 @@ fn empty_resizable_schemas_reject_incompatible_settings_before_allocation(
     #[case] configure: fn(&mut DatasetBuilder),
     #[case] expected: FormatError,
     #[values(
-        SchemaCreation::Buffered,
-        SchemaCreation::Streaming,
-        SchemaCreation::Edit
+        DatasetWriter::Buffered,
+        DatasetWriter::Streaming,
+        DatasetWriter::Staged
     )]
-    creation: SchemaCreation,
+    creation: DatasetWriter,
 ) {
     let configure_schema = |schema: &mut DatasetBuilder| {
         schema
@@ -218,11 +219,11 @@ fn empty_resizable_schemas_reject_incompatible_settings_before_allocation(
         configure(schema);
     };
     let error = match creation {
-        SchemaCreation::Edit => support::edit_schema(configure_schema).unwrap_err(),
-        SchemaCreation::Buffered | SchemaCreation::Streaming => {
+        DatasetWriter::Staged => support::edit_schema(configure_schema).unwrap_err(),
+        DatasetWriter::Buffered | DatasetWriter::Streaming => {
             let mut builder = FileBuilder::new();
             configure_schema(builder.create_dataset("schema"));
-            if matches!(creation, SchemaCreation::Buffered) {
+            if matches!(creation, DatasetWriter::Buffered) {
                 builder.finish().unwrap_err()
             } else {
                 builder.finish_to(&mut Vec::new()).unwrap_err()

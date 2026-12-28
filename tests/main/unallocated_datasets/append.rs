@@ -20,11 +20,9 @@ use rstest::rstest;
 use test_util::extensible_array;
 use test_util::object_header::MessageType as FixtureMessage;
 use test_util::object_header::v2;
-use test_util_hdf5::dataset::AppendMode;
+use test_util_hdf5::dataset::{AppendMode, DatasetWriter};
 use test_util_hdf5::file_space;
 use test_util_hdf5::session;
-
-use super::support::SchemaCreation;
 
 #[rstest]
 #[case::immediate(AppendMode::Immediate)]
@@ -37,16 +35,17 @@ fn first_and_subsequent_appends_materialize_deferred_indexes(
     #[values(FileSpaceStrategy::FsmAggr, FileSpaceStrategy::Page)] strategy: FileSpaceStrategy,
     #[values(SyncPolicy::Always, SyncPolicy::OnClose)] sync: SyncPolicy,
     #[values(
-        SchemaCreation::Buffered,
-        SchemaCreation::Streaming,
-        SchemaCreation::Edit
+        DatasetWriter::Buffered,
+        DatasetWriter::Streaming,
+        DatasetWriter::Staged
     )]
-    creation: SchemaCreation,
+    creation: DatasetWriter,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("first.h5");
-    creation.write(
+    creation.create_with_settings(
         &path,
+        "schema",
         file_space::build_settings(strategy, |managed| managed.with_persistence(true)),
         |target| {
             target
@@ -188,16 +187,17 @@ fn empty_append_operations_preserve_index_storage(
     #[values(false, true)] unallocated: bool,
     #[values(false, true)] filtered: bool,
     #[values(
-        SchemaCreation::Buffered,
-        SchemaCreation::Streaming,
-        SchemaCreation::Edit
+        DatasetWriter::Buffered,
+        DatasetWriter::Streaming,
+        DatasetWriter::Staged
     )]
-    creation: SchemaCreation,
+    creation: DatasetWriter,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("schema.h5");
-    creation.write(
+    creation.create_with_settings(
         &path,
+        "schema",
         FileSpaceSettings::fsm_aggr().with_persistence(true).build(),
         |dataset| {
             if unallocated {

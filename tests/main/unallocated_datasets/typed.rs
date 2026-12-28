@@ -7,7 +7,6 @@ use hdf5_pure::Datatype;
 use hdf5_pure::Error;
 use hdf5_pure::File;
 use hdf5_pure::FileBuilder;
-use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::FillTime;
 use hdf5_pure::FilterId;
 use hdf5_pure::FixedAscii;
@@ -17,10 +16,11 @@ use hdf5_pure::Layout;
 use hdf5_pure::LibVer;
 use hdf5_pure::MaxExtent;
 use rstest::rstest;
+use test_util_hdf5::dataset::DatasetWriter;
 use test_util_hdf5::file_builder;
 use test_util_hdf5::session;
 
-use super::support::{self, SchemaCreation};
+use super::support;
 
 #[rstest]
 #[case::numeric(-7_i32)]
@@ -54,15 +54,15 @@ fn typed_declarations_preserve_independently_configured_settings(
     #[values(false, true)] declaration_first: bool,
     #[values(FillTime::IfSet, FillTime::Never)] fill_time: FillTime,
     #[values(
-        SchemaCreation::Buffered,
-        SchemaCreation::Streaming,
-        SchemaCreation::Edit
+        DatasetWriter::Buffered,
+        DatasetWriter::Streaming,
+        DatasetWriter::Staged
     )]
-    creation: SchemaCreation,
+    creation: DatasetWriter,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("typed.h5");
-    creation.write(&path, FileSpaceSettings::default(), |schema| {
+    creation.create(&path, "schema", |schema| {
         if declaration_first {
             schema.with_unallocated_storage_for::<i32>(&[0, 4]);
         }
@@ -212,11 +212,11 @@ fn typed_declarations_preserve_storage_conflicts(
     #[case] declaration_first: bool,
     #[case] data: &[i32],
     #[values(
-        SchemaCreation::Buffered,
-        SchemaCreation::Streaming,
-        SchemaCreation::Edit
+        DatasetWriter::Buffered,
+        DatasetWriter::Streaming,
+        DatasetWriter::Staged
     )]
-    creation: SchemaCreation,
+    creation: DatasetWriter,
 ) {
     let configure = |schema: &mut DatasetBuilder| {
         if declaration_first {
@@ -228,11 +228,11 @@ fn typed_declarations_preserve_storage_conflicts(
         }
     };
     let error = match creation {
-        SchemaCreation::Edit => support::edit_schema(configure).unwrap_err(),
-        SchemaCreation::Buffered | SchemaCreation::Streaming => {
+        DatasetWriter::Staged => support::edit_schema(configure).unwrap_err(),
+        DatasetWriter::Buffered | DatasetWriter::Streaming => {
             let mut builder = FileBuilder::new();
             configure(builder.create_dataset("schema"));
-            if matches!(creation, SchemaCreation::Buffered) {
+            if matches!(creation, DatasetWriter::Buffered) {
                 builder.finish().unwrap_err()
             } else {
                 builder.finish_to(&mut Vec::new()).unwrap_err()

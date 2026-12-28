@@ -1,41 +1,9 @@
 use std::path::Path;
 
-use hdf5_pure::{DatasetBuilder, FileBuilder, MessageType};
+use hdf5_pure::MessageType;
 use hdf5_pure_format::__private::{AccessMode, ChunkIndexLayout, DataLayout, FormatWidths};
 use test_util::extensible_array;
 use test_util_hdf5::__private::c_object;
-use test_util_hdf5::session;
-
-/// Dataset creation paths exercised by the unallocated-storage crosschecks.
-#[derive(Clone, Copy, Debug)]
-pub(super) enum Creation {
-    Buffered,
-    Edit,
-    Streaming,
-}
-
-impl Creation {
-    pub(super) fn write(self, path: &Path, configure: impl FnOnce(&mut DatasetBuilder)) {
-        match self {
-            Self::Buffered | Self::Streaming => {
-                let mut builder = FileBuilder::new();
-                configure(builder.create_dataset("schema"));
-                if matches!(self, Self::Streaming) {
-                    builder.write(path).unwrap();
-                } else {
-                    std::fs::write(path, builder.finish().unwrap()).unwrap();
-                }
-            }
-            Self::Edit => {
-                FileBuilder::new().write(path).unwrap();
-                let file = session::open_rw(path).unwrap();
-                file.root().create_dataset("schema", configure).unwrap();
-                file.commit().unwrap();
-                file.close().unwrap();
-            }
-        }
-    }
-}
 
 /// Asserts that dataset `name` in `path` has a chunked Extensible Array layout with an
 /// undefined index address and without an Extensible Array header or index block on disk.

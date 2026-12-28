@@ -5,10 +5,11 @@ use libhdf5::datatype::ByteOrder as CByteOrder;
 use libhdf5::filters::Filter;
 use libhdf5::plist::dataset_create::Layout;
 use rstest::rstest;
+use test_util_hdf5::dataset::DatasetWriter;
 use test_util_hdf5::native::file;
 use test_util_hdf5::native::numeric::ByteOrder;
 
-use super::support::{self, Creation};
+use super::support;
 
 #[rstest]
 #[case::contiguous(false, false, false, &[3, 4])]
@@ -23,7 +24,12 @@ fn schemas_match_reference_unallocated_storage(
     #[case] extensible: bool,
     #[case] shape: &[usize],
     #[values(None, Some(-7_i32))] fill: Option<i32>,
-    #[values(Creation::Buffered, Creation::Streaming, Creation::Edit)] creation: Creation,
+    #[values(
+        DatasetWriter::Buffered,
+        DatasetWriter::Streaming,
+        DatasetWriter::Staged
+    )]
+    creation: DatasetWriter,
     #[values(ByteOrder::BigEndian, ByteOrder::LittleEndian)] reference_order: ByteOrder,
 ) {
     let directory = tempfile::tempdir().unwrap();
@@ -75,7 +81,7 @@ fn schemas_match_reference_unallocated_storage(
             schema.with_maxshape(&[MaxExtent::unlimited(), MaxExtent::fixed(4).unwrap()]);
         }
     };
-    creation.write(&pure_path, configure);
+    creation.create(&pure_path, "schema", configure);
     if shape.contains(&0) {
         support::assert_deferred_layout(&reference_path, "schema");
         support::assert_deferred_layout(&pure_path, "schema");
@@ -164,7 +170,12 @@ fn schemas_match_reference_unallocated_storage(
 
 #[rstest]
 fn schemas_preserve_the_largest_version_four_chunk(
-    #[values(Creation::Buffered, Creation::Streaming, Creation::Edit)] creation: Creation,
+    #[values(
+        DatasetWriter::Buffered,
+        DatasetWriter::Streaming,
+        DatasetWriter::Staged
+    )]
+    creation: DatasetWriter,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let reference_path = directory.path().join("reference.h5");
@@ -181,7 +192,7 @@ fn schemas_preserve_the_largest_version_four_chunk(
             .unwrap();
         reference.close().unwrap();
     }
-    creation.write(&pure_path, |schema| {
+    creation.create(&pure_path, "schema", |schema| {
         schema
             .with_unallocated_storage(Datatype::u8(), &[1])
             .with_chunks(&[u64::from(u32::MAX)])

@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FillTime;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::ScaleOffset;
@@ -9,6 +10,8 @@ use hdf5_pure_engine::DatasetBuilder;
 use hdf5_pure_engine::File;
 use hdf5_pure_engine::FileBuilder;
 use hdf5_pure_engine::H5Element;
+
+use crate::session;
 
 /// A path through which `hdf5-pure` creates a dataset in a new file.
 #[derive(Clone, Copy, Debug)]
@@ -33,9 +36,32 @@ impl DatasetWriter {
         dataset_name: &str,
         configure: impl FnOnce(&mut DatasetBuilder),
     ) {
+        self.write_file(path, dataset_name, None, configure);
+    }
+
+    pub fn create_with_settings(
+        self,
+        path: &Path,
+        dataset_name: &str,
+        settings: FileSpaceSettings,
+        configure: impl FnOnce(&mut DatasetBuilder),
+    ) {
+        self.write_file(path, dataset_name, Some(settings), configure);
+    }
+
+    fn write_file(
+        self,
+        path: &Path,
+        dataset_name: &str,
+        settings: Option<FileSpaceSettings>,
+        configure: impl FnOnce(&mut DatasetBuilder),
+    ) {
+        let mut builder = FileBuilder::new();
+        if let Some(settings) = settings {
+            builder.with_file_space_settings(settings);
+        }
         match self {
             Self::Buffered => {
-                let mut builder = FileBuilder::new();
                 configure(builder.create_dataset(dataset_name));
                 let bytes = builder
                     .finish()
@@ -43,18 +69,19 @@ impl DatasetWriter {
                 std::fs::write(path, bytes).unwrap_or_else(|e| panic!("write {path:?}: {e}"));
             }
             Self::Staged => {
-                FileBuilder::new()
+                builder
                     .write(path)
                     .unwrap_or_else(|e| panic!("write {path:?}: {e}"));
-                let file = File::open_rw(path).unwrap_or_else(|e| panic!("open {path:?}: {e}"));
+                let file = session::open_rw(path).unwrap_or_else(|e| panic!("open {path:?}: {e}"));
                 file.root()
                     .create_dataset(dataset_name, configure)
                     .unwrap_or_else(|e| panic!("stage {dataset_name:?} in {path:?}: {e}"));
                 file.commit()
                     .unwrap_or_else(|e| panic!("commit {path:?}: {e}"));
+                file.close()
+                    .unwrap_or_else(|e| panic!("close {path:?}: {e}"));
             }
             Self::Streaming => {
-                let mut builder = FileBuilder::new();
                 configure(builder.create_dataset(dataset_name));
                 builder
                     .write(path)
