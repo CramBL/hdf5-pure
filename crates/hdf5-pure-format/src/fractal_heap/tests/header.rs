@@ -1,4 +1,5 @@
 use rstest::rstest;
+use test_util::conformance::{ChecksummedFrame, FrameSpec};
 use test_util::fractal_heap;
 use test_util::widths::Widths;
 
@@ -136,99 +137,139 @@ fn a_header_frame_sizes_all_fields_at_their_declared_widths(
     );
 }
 
-#[rstest]
-#[case::signature(*b"XXXX", FRACTAL_HEAP_VERSION)]
-#[case::version(FRACTAL_HEAP_SIGNATURE, UNSUPPORTED_HEADER_VERSION)]
-fn header_parsers_acquire_the_complete_prefix_before_interpreting_it(
-    #[case] signature: [u8; 4],
-    #[case] version: u8,
-    #[values(0, 1, 2, 3, 4, 5, 6, 7, 8)] available: usize,
-) {
-    let bytes = header_with_prefix(signature, version);
-    let prefix = &bytes[..available];
-    let error = FormatError::UnexpectedEof {
-        expected: FractalHeapHeaderFrame::PREFIX_LEN,
-        available,
-    };
-    assert_eq!(
-        FractalHeapHeaderFrame::parse(prefix, OffsetWidth::Eight, LengthWidth::Eight),
-        Err(error.clone())
-    );
-    assert_eq!(
-        FractalHeapHeader::parse_at(
-            prefix,
-            0,
-            FormatWidths {
-                offsets: OffsetWidth::Eight,
-                lengths: LengthWidth::Eight,
-            },
-        ),
-        Err(error)
-    );
-    let error = FormatError::InsufficientRegion {
-        required_start: 0,
-        required_length: FractalHeapHeaderFrame::PREFIX_LEN as u64,
-        provided_start: 0,
-        provided_length: available as u64,
+#[test]
+fn header_parsers_acquire_the_complete_prefix_before_interpreting_it() {
+    let bytes = fractal_heap::Header::new(256).build(Widths::EIGHT);
+    let widths = FormatWidths {
+        offsets: OffsetWidth::Eight,
+        lengths: LengthWidth::Eight,
     };
     let locator = FractalHeapHeaderLocator::new(
         PhysicalAddress::new(0),
         OffsetWidth::Eight,
         LengthWidth::Eight,
     );
-    let short_region = header_region(prefix);
-    assert_eq!(locator.parse(short_region), Err(error.clone()));
     let original = header_prefix(0);
     let reference = locator.parse(header_region(&original)).unwrap();
-    assert_eq!(reference.parse(short_region), Err(error));
+    let assert_short_prefixes = |mutated: &[u8]| {
+        let prefix_frame = FrameSpec::new(mutated);
+        prefix_frame.check_truncated_prefixes(
+            |prefix| FractalHeapHeaderFrame::parse(prefix, widths.offsets, widths.lengths),
+            |available, err| {
+                assert_eq!(
+                    err,
+                    FormatError::UnexpectedEof {
+                        expected: FractalHeapHeaderFrame::PREFIX_LEN,
+                        available,
+                    }
+                );
+            },
+        );
+        prefix_frame.check_truncated_prefixes(
+            |prefix| FractalHeapHeader::parse_at(prefix, 0, widths),
+            |available, err| {
+                assert_eq!(
+                    err,
+                    FormatError::UnexpectedEof {
+                        expected: FractalHeapHeaderFrame::PREFIX_LEN,
+                        available,
+                    }
+                );
+            },
+        );
+        prefix_frame.check_truncated_prefixes(
+            |prefix| locator.parse(header_region(prefix)),
+            |available, err| {
+                assert_eq!(
+                    err,
+                    FormatError::InsufficientRegion {
+                        required_start: 0,
+                        required_length: FractalHeapHeaderFrame::PREFIX_LEN as u64,
+                        provided_start: 0,
+                        provided_length: available as u64,
+                    }
+                );
+            },
+        );
+        prefix_frame.check_truncated_prefixes(
+            |prefix| reference.parse(header_region(prefix)),
+            |available, err| {
+                assert_eq!(
+                    err,
+                    FormatError::InsufficientRegion {
+                        required_start: 0,
+                        required_length: FractalHeapHeaderFrame::PREFIX_LEN as u64,
+                        provided_start: 0,
+                        provided_length: available as u64,
+                    }
+                );
+            },
+        );
+    };
+
+    let frame = FrameSpec::new(&bytes[..FractalHeapHeaderFrame::PREFIX_LEN]);
+    frame.check_bad_signature(0, b"XXXX", assert_short_prefixes);
+    frame.check_bad_versions(
+        FRACTAL_HEAP_SIGNATURE.len(),
+        [UNSUPPORTED_HEADER_VERSION, 2, 255],
+        |_, mutated| assert_short_prefixes(mutated),
+    );
 }
 
-#[rstest]
-#[case::signature(*b"XXXX", FRACTAL_HEAP_VERSION, FormatError::InvalidFractalHeapSignature)]
-#[case::version(
-    FRACTAL_HEAP_SIGNATURE,
-    UNSUPPORTED_HEADER_VERSION,
-    FormatError::InvalidFractalHeapVersion(UNSUPPORTED_HEADER_VERSION)
-)]
-fn header_parsers_reject_invalid_framing_before_acquiring_the_body(
-    #[case] signature: [u8; 4],
-    #[case] version: u8,
-    #[case] error: FormatError,
-) {
+#[test]
+fn header_parsers_reject_invalid_framing_before_acquiring_the_body() {
     let offsets = OffsetWidth::Eight;
     let lengths = LengthWidth::Eight;
-    let bytes = header_with_prefix(signature, version);
-    let prefix = &bytes[..FractalHeapHeaderFrame::PREFIX_LEN];
-    assert_eq!(
-        FractalHeapHeaderFrame::parse(prefix, offsets, lengths),
-        Err(error.clone())
-    );
-    assert_eq!(
-        FractalHeapHeader::parse_at(prefix, 0, FormatWidths { offsets, lengths }),
-        Err(error.clone())
-    );
-    assert_eq!(
-        parse_header_region(prefix, offsets, lengths),
-        Err(error.clone())
-    );
+    let bytes = fractal_heap::Header::new(256).build(Widths::EIGHT);
     let locator = FractalHeapHeaderLocator::new(PhysicalAddress::new(0), offsets, lengths);
     let original = header_prefix(0);
     let reference = locator.parse(header_region(&original)).unwrap();
-    assert_eq!(reference.parse(header_region(prefix)), Err(error));
+    let assert_rejected = |prefix: &[u8], error: FormatError| {
+        assert_eq!(
+            FractalHeapHeaderFrame::parse(prefix, offsets, lengths),
+            Err(error.clone())
+        );
+        assert_eq!(
+            FractalHeapHeader::parse_at(prefix, 0, FormatWidths { offsets, lengths }),
+            Err(error.clone())
+        );
+        assert_eq!(
+            parse_header_region(prefix, offsets, lengths),
+            Err(error.clone())
+        );
+        assert_eq!(reference.parse(header_region(prefix)), Err(error));
+    };
+
+    let frame = FrameSpec::new(&bytes[..FractalHeapHeaderFrame::PREFIX_LEN]);
+    frame.check_bad_signature(0, b"XXXX", |mutated| {
+        assert_rejected(mutated, FormatError::InvalidFractalHeapSignature);
+    });
+    frame.check_bad_versions(
+        FRACTAL_HEAP_SIGNATURE.len(),
+        [UNSUPPORTED_HEADER_VERSION, 2, 255],
+        |version, mutated| {
+            assert_rejected(mutated, FormatError::InvalidFractalHeapVersion(version));
+        },
+    );
 }
 
-#[rstest]
-#[case::prefix(0)]
-#[case::trailing_bytes(1024)]
-fn a_header_frame_only_interprets_the_prefix(#[case] trailing_len: usize) {
-    let mut bytes = header_prefix(512);
-    bytes.resize(FractalHeapHeaderFrame::PREFIX_LEN + trailing_len, 0xFF);
+#[test]
+fn a_header_frame_only_interprets_the_prefix() {
+    let prefix = header_prefix(512);
     assert_eq!(
-        FractalHeapHeaderFrame::parse(&bytes, OffsetWidth::Eight, LengthWidth::Eight)
+        FractalHeapHeaderFrame::parse(&prefix, OffsetWidth::Eight, LengthWidth::Eight)
             .unwrap()
             .encoded_len(),
         670
     );
+    FrameSpec::new(&prefix).check_trailing_bytes(&[0xFF; 1024], |extended| {
+        assert_eq!(
+            FractalHeapHeaderFrame::parse(extended, OffsetWidth::Eight, LengthWidth::Eight)
+                .unwrap()
+                .encoded_len(),
+            670
+        );
+    });
 }
 
 #[rstest]
@@ -372,18 +413,10 @@ fn header_regions_parse_prefix_fields_from_the_complete_header(
 }
 
 #[rstest]
-#[case::unfiltered_checksum(0, 145, 146)]
-#[case::root_size_start(1, 142, 170)]
-#[case::partial_root_size(1, 149, 170)]
-#[case::mask_start(1, 150, 170)]
-#[case::partial_mask(1, 153, 170)]
-#[case::pipeline_start(1, 154, 170)]
-#[case::partial_pipeline(1, 165, 170)]
-#[case::checksum_start(1, 166, 170)]
-#[case::partial_checksum(1, 169, 170)]
+#[case::unfiltered(0, 146)]
+#[case::filtered(1, 170)]
 fn an_incomplete_header_requires_its_complete_framed_extent(
     #[case] client_count: usize,
-    #[case] available: usize,
     #[case] expected: usize,
 ) {
     let mut builder = fractal_heap::Header::new(0x100);
@@ -394,32 +427,41 @@ fn an_incomplete_header_requires_its_complete_framed_extent(
             filter_pipeline(test_support::PIPELINE_VERSION_TWO, client_count).to_bytes(),
         );
     }
-    let mut bytes = builder.build(Widths::EIGHT);
+    let bytes = builder.build(Widths::EIGHT);
     assert_eq!(bytes.len(), expected);
-    bytes.truncate(available);
-    let error = FormatError::UnexpectedEof {
-        expected,
-        available,
+    let frame = ChecksummedFrame::new(&bytes);
+    let widths = FormatWidths {
+        offsets: OffsetWidth::Eight,
+        lengths: LengthWidth::Eight,
     };
-    assert_eq!(
-        FractalHeapHeader::parse_at(
-            &bytes,
-            0,
-            FormatWidths {
-                offsets: OffsetWidth::Eight,
-                lengths: LengthWidth::Eight,
-            },
-        ),
-        Err(error.clone())
+
+    frame.check_truncated_prefixes_in(
+        FractalHeapHeaderFrame::PREFIX_LEN..expected,
+        |prefix| FractalHeapHeader::parse_at(prefix, 0, widths),
+        |available, err| {
+            assert_eq!(
+                err,
+                FormatError::UnexpectedEof {
+                    expected,
+                    available,
+                }
+            );
+        },
     );
-    assert_eq!(
-        parse_header_region(&bytes, OffsetWidth::Eight, LengthWidth::Eight),
-        Err(FormatError::InsufficientRegion {
-            required_start: 0,
-            required_length: expected as u64,
-            provided_start: 0,
-            provided_length: available as u64,
-        })
+    frame.check_truncated_prefixes_in(
+        FractalHeapHeaderFrame::PREFIX_LEN..expected,
+        |prefix| parse_header_region(prefix, widths.offsets, widths.lengths),
+        |available, err| {
+            assert_eq!(
+                err,
+                FormatError::InsufficientRegion {
+                    required_start: 0,
+                    required_length: expected as u64,
+                    provided_start: 0,
+                    provided_length: available as u64,
+                }
+            );
+        },
     );
 }
 
@@ -469,28 +511,29 @@ fn embedded_filter_pipeline_rejects_trailing_bytes(
     } else {
         filter_pipeline(version, client_count).to_bytes()
     };
-    let with_tail = [encoded.as_slice(), tail].concat();
-    let bytes = fractal_heap::Header::new(0x100)
-        .filtering(91, 1, with_tail.clone())
-        .build(Widths::EIGHT);
-    let expected = FormatError::TrailingMetadataBytes {
-        consumed: encoded.len(),
-        frame_len: with_tail.len(),
-    };
-    assert_eq!(
-        FractalHeapHeader::decode_frame(
-            &bytes,
-            FormatWidths {
-                offsets: OffsetWidth::Eight,
-                lengths: LengthWidth::Eight,
-            },
-        ),
-        Err(expected.clone())
-    );
-    assert_eq!(
-        parse_header_region(&bytes, OffsetWidth::Eight, LengthWidth::Eight),
-        Err(expected)
-    );
+    FrameSpec::new(&encoded).check_trailing_bytes(tail, |with_tail| {
+        let bytes = fractal_heap::Header::new(0x100)
+            .filtering(91, 1, with_tail.to_vec())
+            .build(Widths::EIGHT);
+        let expected = FormatError::TrailingMetadataBytes {
+            consumed: encoded.len(),
+            frame_len: with_tail.len(),
+        };
+        assert_eq!(
+            FractalHeapHeader::decode_frame(
+                &bytes,
+                FormatWidths {
+                    offsets: OffsetWidth::Eight,
+                    lengths: LengthWidth::Eight,
+                },
+            ),
+            Err(expected.clone())
+        );
+        assert_eq!(
+            parse_header_region(&bytes, OffsetWidth::Eight, LengthWidth::Eight),
+            Err(expected)
+        );
+    });
 }
 
 #[rstest]
@@ -539,23 +582,24 @@ fn header_parsers_verify_checksum_before_decoding_the_filter_pipeline(
     #[case] lengths: LengthWidth,
     #[case] extent: usize,
 ) {
-    let mut bytes = fractal_heap::Header::new(256)
+    let bytes = fractal_heap::Header::new(256)
         .filtering(91, 1, vec![0xFF, 0])
         .build(widths);
     assert_eq!(bytes.len(), extent);
-    let checksum_pos = extent - test_util::checksum::CHECKSUM;
-    let computed = test_util::checksum::lookup3(&bytes[..checksum_pos]);
-    let expected = computed ^ 1;
-    bytes[checksum_pos..].copy_from_slice(&expected.to_le_bytes());
-    let invalid_pipeline = FormatError::InvalidFilterPipelineVersion(0xFF);
-    let error = FormatError::ChecksumMismatch { expected, computed };
-    assert_eq!(
-        FractalHeapHeader::decode_frame(&bytes, FormatWidths { offsets, lengths }),
-        Err(error.clone())
-    );
-    assert_eq!(parse_header_region(&bytes, offsets, lengths), Err(error));
 
-    test_util::checksum::restamp(&mut bytes, 0, extent);
+    ChecksummedFrame::new(&bytes).check_bad_checksum(|mutated, corrupted| {
+        let error = FormatError::ChecksumMismatch {
+            expected: corrupted.stored,
+            computed: corrupted.computed,
+        };
+        assert_eq!(
+            FractalHeapHeader::decode_frame(mutated, FormatWidths { offsets, lengths }),
+            Err(error.clone())
+        );
+        assert_eq!(parse_header_region(mutated, offsets, lengths), Err(error));
+    });
+
+    let invalid_pipeline = FormatError::InvalidFilterPipelineVersion(0xFF);
     assert_eq!(
         FractalHeapHeader::decode_frame(&bytes, FormatWidths { offsets, lengths }),
         Err(invalid_pipeline.clone())
@@ -578,27 +622,28 @@ fn a_header_checksum_error_reports_the_final_checksum(#[case] filtered: bool) {
             filter_pipeline(test_support::PIPELINE_VERSION_TWO, 1).to_bytes(),
         );
     }
-    let mut bytes = builder.build(Widths::EIGHT);
-    let checksum_pos = bytes.len() - FRACTAL_HEAP_CHECKSUM_LEN;
-    let computed = checksum::jenkins_lookup3(&bytes[..checksum_pos]);
-    let expected = computed ^ 1;
-    bytes[checksum_pos..].copy_from_slice(&expected.to_le_bytes());
-    let error = FormatError::ChecksumMismatch { expected, computed };
-    assert_eq!(
-        FractalHeapHeader::parse_at(
-            &bytes,
-            0,
-            FormatWidths {
-                offsets: OffsetWidth::Eight,
-                lengths: LengthWidth::Eight,
-            },
-        ),
-        Err(error.clone())
-    );
-    assert_eq!(
-        parse_header_region(&bytes, OffsetWidth::Eight, LengthWidth::Eight),
-        Err(error)
-    );
+    let bytes = builder.build(Widths::EIGHT);
+    ChecksummedFrame::new(&bytes).check_bad_checksum(|mutated, corrupted| {
+        let error = FormatError::ChecksumMismatch {
+            expected: corrupted.stored,
+            computed: corrupted.computed,
+        };
+        assert_eq!(
+            FractalHeapHeader::parse_at(
+                mutated,
+                0,
+                FormatWidths {
+                    offsets: OffsetWidth::Eight,
+                    lengths: LengthWidth::Eight,
+                },
+            ),
+            Err(error.clone())
+        );
+        assert_eq!(
+            parse_header_region(mutated, OffsetWidth::Eight, LengthWidth::Eight),
+            Err(error)
+        );
+    });
 }
 
 #[test]
@@ -759,13 +804,6 @@ fn header_prefix(filter_encoded_len: u16) -> Vec<u8> {
     prefix.extend_from_slice(&8u16.to_le_bytes());
     prefix.extend_from_slice(&filter_encoded_len.to_le_bytes());
     prefix
-}
-
-fn header_with_prefix(signature: [u8; 4], version: u8) -> Vec<u8> {
-    let mut bytes = fractal_heap::Header::new(256).build(Widths::EIGHT);
-    bytes[..signature.len()].copy_from_slice(&signature);
-    bytes[signature.len()] = version;
-    bytes
 }
 
 const HEADER_VERSION_END: usize = FRACTAL_HEAP_SIGNATURE.len() + size_of::<u8>();

@@ -6,10 +6,11 @@ use hdf5_pure_format::__private::{
     FractalHeapHeaderFrame, FractalHeapHeaderLocator,
 };
 use rstest::rstest;
-use test_util::bytes;
-use test_util::checksum;
+use test_util::conformance::{ChecksumUpdate, ChecksummedFrame};
 use test_util::fractal_heap;
 use test_util::widths::Widths;
+
+use crate::conformance;
 
 #[rstest]
 fn header_decode_prefix_and_frame_accept_unfiltered_and_filtered_headers(
@@ -44,23 +45,13 @@ fn header_decode_prefix_and_frame_accept_unfiltered_and_filtered_headers(
             }
         );
 
-        let with_tail = [bytes.as_slice(), &[0xde, 0xad, 0xbe, 0xef]].concat();
-        let (decoded_prefix, consumed) = FractalHeapHeader::decode_prefix(&with_tail, widths)
-            .unwrap()
-            .into_parts();
-        assert_eq!(consumed, bytes.len());
-        assert_eq!(decoded_prefix, decoded_frame);
-
-        assert_eq!(
-            FractalHeapHeader::decode_frame(&with_tail, widths).unwrap_err(),
-            FormatError::TrailingMetadataBytes {
-                consumed: bytes.len(),
-                frame_len: with_tail.len(),
-            }
-        );
+        let trailing = [0xde, 0xad, 0xbe, 0xef];
+        conformance::assert_decode_prefix_roundtrip(&bytes, widths, &trailing, &decoded_frame);
+        conformance::assert_decode_frame_roundtrip(&bytes, widths, &trailing, &decoded_frame);
 
         let mut embedded = vec![0xaa; 11];
-        embedded.extend_from_slice(&with_tail);
+        embedded.extend_from_slice(&bytes);
+        embedded.extend_from_slice(&trailing);
         assert_eq!(
             FractalHeapHeader::parse_at(&embedded, 11, widths).unwrap(),
             decoded_frame
@@ -75,47 +66,55 @@ fn header_codecs_reject_truncated_inputs() {
         lengths: LengthWidth::Eight,
     };
     let valid = fractal_heap::Header::new(0x100).build(Widths::EIGHT);
+    let frame = ChecksummedFrame::new(&valid);
     let expected_for = |available: usize| FormatError::UnexpectedEof {
         expected: if available < 9 { 9 } else { valid.len() },
         available,
     };
 
-    bytes::assert_truncated_prefixes(
-        &valid,
-        |prefix| FractalHeapHeader::decode_prefix(prefix, widths),
+    conformance::assert_decode_prefix_truncated::<FractalHeapHeader, _, _>(
+        frame.frame(),
+        widths,
         |available, err| assert_eq!(err, expected_for(available), "prefix length {available}"),
     );
-    bytes::assert_truncated_prefixes(
-        &valid,
-        |prefix| FractalHeapHeader::decode_frame(prefix, widths),
+    conformance::assert_decode_frame_truncated::<FractalHeapHeader, _, _>(
+        frame.frame(),
+        widths,
         |available, err| assert_eq!(err, expected_for(available), "prefix length {available}"),
     );
 }
 
-#[rstest]
-#[case::bad_signature(*b"NOPE", 0, FormatError::InvalidFractalHeapSignature)]
-#[case::bad_version(*b"FRHP", 1, FormatError::InvalidFractalHeapVersion(1))]
-fn header_codecs_reject_invalid_signature_and_version(
-    #[case] signature: [u8; 4],
-    #[case] version: u8,
-    #[case] expected: FormatError,
-) {
+#[test]
+fn header_codecs_reject_invalid_signature_and_version() {
     let widths = FormatWidths {
         offsets: OffsetWidth::Eight,
         lengths: LengthWidth::Eight,
     };
-    let mut bytes = fractal_heap::Header::new(0x100).build(Widths::EIGHT);
-    bytes[..4].copy_from_slice(&signature);
-    bytes[4] = version;
+    let bytes = fractal_heap::Header::new(0x100).build(Widths::EIGHT);
+    let frame = ChecksummedFrame::new(&bytes);
 
-    assert_eq!(
-        FractalHeapHeader::decode_prefix(&bytes, widths).unwrap_err(),
-        expected
-    );
-    assert_eq!(
-        FractalHeapHeader::decode_frame(&bytes, widths).unwrap_err(),
-        expected
-    );
+    for update in [ChecksumUpdate::Preserve, ChecksumUpdate::Restamp] {
+        frame.check_bad_signature(0, b"NOPE", update, |mutated| {
+            assert_eq!(
+                FractalHeapHeader::decode_prefix(mutated, widths).unwrap_err(),
+                FormatError::InvalidFractalHeapSignature
+            );
+            assert_eq!(
+                FractalHeapHeader::decode_frame(mutated, widths).unwrap_err(),
+                FormatError::InvalidFractalHeapSignature
+            );
+        });
+        frame.check_bad_versions(4, [1, 2, 255], update, |version, mutated| {
+            assert_eq!(
+                FractalHeapHeader::decode_prefix(mutated, widths).unwrap_err(),
+                FormatError::InvalidFractalHeapVersion(version)
+            );
+            assert_eq!(
+                FractalHeapHeader::decode_frame(mutated, widths).unwrap_err(),
+                FormatError::InvalidFractalHeapVersion(version)
+            );
+        });
+    }
 }
 
 #[rstest]
@@ -130,20 +129,21 @@ fn header_codecs_reject_corrupt_checksum(#[case] filtered: bool) {
     if filtered {
         builder = builder.filtering(91, 1, deflate_pipeline(2).to_bytes());
     }
-    let mut bytes = builder.build(Widths::EIGHT);
-    let corrupted = checksum::corrupt_frame(&mut bytes);
-    let error = FormatError::ChecksumMismatch {
-        expected: corrupted.stored,
-        computed: corrupted.computed,
-    };
-    assert_eq!(
-        FractalHeapHeader::decode_prefix(&bytes, widths).unwrap_err(),
-        error
-    );
-    assert_eq!(
-        FractalHeapHeader::decode_frame(&bytes, widths).unwrap_err(),
-        error
-    );
+    let bytes = builder.build(Widths::EIGHT);
+    ChecksummedFrame::new(&bytes).check_bad_checksum(|mutated, corrupted| {
+        let error = FormatError::ChecksumMismatch {
+            expected: corrupted.stored,
+            computed: corrupted.computed,
+        };
+        assert_eq!(
+            FractalHeapHeader::decode_prefix(mutated, widths).unwrap_err(),
+            error
+        );
+        assert_eq!(
+            FractalHeapHeader::decode_frame(mutated, widths).unwrap_err(),
+            error
+        );
+    });
 }
 
 #[rstest]
@@ -205,16 +205,11 @@ fn unfiltered_header_encoding_matches_wire_bytes_and_preserves_suffix() {
         let header = FractalHeapHeader::decode_frame(&expected, widths).unwrap();
         let encoding = FractalHeapHeaderEncoding::new(&header, widths).unwrap();
 
-        assert_eq!(encoding.encoded_len(), expected.len());
         assert_eq!(
             encoding.encoded_len(),
             FractalHeapHeader::serialized_size(offsets, lengths)
         );
-
-        let mut output = vec![0xa5; expected.len() + 3];
-        assert_eq!(encoding.encode_into(&mut output), Ok(expected.len()));
-        assert_eq!(&output[..expected.len()], expected.as_slice());
-        assert_eq!(&output[expected.len()..], &[0xa5; 3]);
+        assert_eq!(conformance::assert_encode_contract(&encoding), expected);
         assert_eq!(header.serialize(offsets, lengths).unwrap(), expected);
     }
 }
@@ -229,16 +224,7 @@ fn unfiltered_header_encoding_rejects_short_buffer_without_mutating_it() {
     let header = FractalHeapHeader::decode_frame(&bytes, widths).unwrap();
     let encoding = FractalHeapHeaderEncoding::new(&header, widths).unwrap();
 
-    let mut short = vec![0x5c; encoding.encoded_len() - 1];
-    let error = encoding.encode_into(&mut short).unwrap_err();
-    assert_eq!(
-        FormatError::from(error),
-        FormatError::UnexpectedEof {
-            expected: encoding.encoded_len(),
-            available: encoding.encoded_len() - 1,
-        }
-    );
-    assert_eq!(short, vec![0x5c; encoding.encoded_len() - 1]);
+    conformance::assert_encode_contract(&encoding);
 }
 
 #[test]
@@ -308,8 +294,8 @@ fn staged_locator_and_header_ref_roundtrip_encoded_header() {
         .build(Widths::EIGHT);
     let header = FractalHeapHeader::decode_frame(&bytes, widths).unwrap();
     let encoding = FractalHeapHeaderEncoding::new(&header, widths).unwrap();
-    let mut encoded = vec![0; encoding.encoded_len()];
-    assert_eq!(encoding.encode_into(&mut encoded), Ok(bytes.len()));
+    let encoded = conformance::assert_encode_contract(&encoding);
+    assert_eq!(encoded.len(), bytes.len());
 
     let address = PhysicalAddress::new(512);
     let region = FileRegion::new(
