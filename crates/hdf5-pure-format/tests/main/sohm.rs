@@ -5,11 +5,13 @@ use hdf5_pure_format::__private::{
     SohmTableContext,
 };
 use rstest::rstest;
-use test_util::bytes;
-use test_util::checksum::{self, CHECKSUM};
+use test_util::checksum;
+use test_util::conformance::{ChecksumUpdate, ChecksummedFrame, FrameSpec};
 use test_util::sohm;
 use test_util::widths::Widths;
 use test_util_io::UnreachableReadAt;
+
+use crate::conformance;
 
 fn widths_for(offset_width: OffsetWidth) -> Widths {
     Widths::new(usize::from(offset_width.get()), 8)
@@ -89,22 +91,8 @@ fn table_message_codec_consumes_exact_bytes_and_rejects_trailing_bytes(
         table_address: RelativeAddress::new(table_address),
         index_count: 3,
     };
-    let with_trailing = [body.as_slice(), &[0xaa, 0xbb]].concat();
-    let parsed = SharedMessageTableMessage::decode_prefix(&with_trailing, offset_width).unwrap();
-    assert_eq!(parsed.consumed(), expected_len);
-    assert_eq!(parsed.into_value(), expected);
-
-    assert_eq!(
-        SharedMessageTableMessage::decode_frame(&body, offset_width).unwrap(),
-        expected,
-    );
-    assert_eq!(
-        SharedMessageTableMessage::decode_frame(&with_trailing, offset_width).unwrap_err(),
-        FormatError::TrailingMetadataBytes {
-            consumed: expected_len,
-            frame_len: expected_len + 2,
-        },
-    );
+    conformance::assert_decode_prefix_roundtrip(&body, offset_width, &[0xaa, 0xbb], &expected);
+    conformance::assert_decode_frame_roundtrip(&body, offset_width, &[0xaa, 0xbb], &expected);
 }
 
 #[rstest]
@@ -131,29 +119,39 @@ fn table_message_codec_rejects_truncated_input(#[case] offset_width: OffsetWidth
             available,
         }
     };
-    bytes::assert_truncated_prefixes(
-        &body,
-        |prefix| SharedMessageTableMessage::decode_prefix(prefix, offset_width),
+    let frame = FrameSpec::new(&body);
+    conformance::assert_decode_prefix_truncated::<SharedMessageTableMessage, _, _>(
+        &frame,
+        offset_width,
         |available, err| assert_eq!(err, expected_for(available), "prefix length {available}"),
     );
-    bytes::assert_truncated_prefixes(
-        &body,
-        |prefix| SharedMessageTableMessage::decode_frame(prefix, offset_width),
+    conformance::assert_decode_frame_truncated::<SharedMessageTableMessage, _, _>(
+        &frame,
+        offset_width,
         |available, err| assert_eq!(err, expected_for(available), "prefix length {available}"),
     );
 }
 
 #[test]
 fn table_message_codec_rejects_invalid_version_and_index_count() {
-    let mut bad_version = sohm::table_message(0x0400, 1, Widths::EIGHT);
-    bad_version[0] = 1;
-    assert_eq!(
-        SharedMessageTableMessage::decode_frame(&bad_version, OffsetWidth::Eight).unwrap_err(),
-        FormatError::InvalidSohmTableVersion(1),
-    );
+    let valid = sohm::table_message(0x0400, 1, Widths::EIGHT);
+    FrameSpec::new(&valid).check_bad_versions(0, [1, 2, 255], |version, mutated| {
+        assert_eq!(
+            SharedMessageTableMessage::decode_prefix(mutated, OffsetWidth::Eight).unwrap_err(),
+            FormatError::InvalidSohmTableVersion(version),
+        );
+        assert_eq!(
+            SharedMessageTableMessage::decode_frame(mutated, OffsetWidth::Eight).unwrap_err(),
+            FormatError::InvalidSohmTableVersion(version),
+        );
+    });
 
     for invalid_count in [0u8, 9u8] {
         let bad_count = sohm::table_message(0x0400, invalid_count, Widths::EIGHT);
+        assert_eq!(
+            SharedMessageTableMessage::decode_prefix(&bad_count, OffsetWidth::Eight).unwrap_err(),
+            FormatError::InvalidSohmIndexCount(invalid_count),
+        );
         assert_eq!(
             SharedMessageTableMessage::decode_frame(&bad_count, OffsetWidth::Eight).unwrap_err(),
             FormatError::InvalidSohmIndexCount(invalid_count),
@@ -194,19 +192,8 @@ fn table_codec_decodes_exact_span_and_rejects_trailing_bytes(#[case] offset_widt
     let expected = SohmTable {
         indexes: expected_indexes,
     };
-    let with_trailing = [image.as_slice(), &[0xde, 0xad, 0xbe]].concat();
-    let parsed = SohmTable::decode_prefix(&with_trailing, context).unwrap();
-    assert_eq!(parsed.consumed(), context.encoded_len());
-    assert_eq!(parsed.into_value(), expected);
-
-    assert_eq!(SohmTable::decode_frame(&image, context).unwrap(), expected);
-    assert_eq!(
-        SohmTable::decode_frame(&with_trailing, context).unwrap_err(),
-        FormatError::TrailingMetadataBytes {
-            consumed: context.encoded_len(),
-            frame_len: context.encoded_len() + 3,
-        },
-    );
+    conformance::assert_decode_prefix_roundtrip(&image, context, &[0xde, 0xad, 0xbe], &expected);
+    conformance::assert_decode_frame_roundtrip(&image, context, &[0xde, 0xad, 0xbe], &expected);
 }
 
 #[test]
@@ -214,32 +201,71 @@ fn table_codec_rejects_bad_signature_version_kind_and_truncation() {
     let (raw_indexes, _) = sample_indexes(OffsetWidth::Eight);
     let image = sohm::table(&raw_indexes[..1], Widths::EIGHT);
     let context = SohmTableContext::new(1, OffsetWidth::Eight).unwrap();
+    let frame = ChecksummedFrame::new(&image);
 
-    let mut bad_sig = image.clone();
-    bad_sig[0] = b'X';
-    assert_eq!(
-        SohmTable::decode_frame(&bad_sig, context).unwrap_err(),
-        FormatError::InvalidSohmTableSignature,
-    );
+    for update in [ChecksumUpdate::Preserve, ChecksumUpdate::Restamp] {
+        frame.check_bad_signature(0, b"X", update, |bad_sig| {
+            assert_eq!(
+                SohmTable::decode_prefix(bad_sig, context).unwrap_err(),
+                FormatError::InvalidSohmTableSignature,
+            );
+            assert_eq!(
+                SohmTable::decode_frame(bad_sig, context).unwrap_err(),
+                FormatError::InvalidSohmTableSignature,
+            );
+        });
+    }
 
-    let bad_ver = checksum::with_mutated_frame(&image, |frame| frame[4] = 2);
-    assert_eq!(
-        SohmTable::decode_frame(&bad_ver, context).unwrap_err(),
-        FormatError::InvalidSohmTableVersion(2),
+    frame.check_bad_versions(
+        4,
+        [1, 2, 255],
+        ChecksumUpdate::Restamp,
+        |version, bad_ver| {
+            assert_eq!(
+                SohmTable::decode_prefix(bad_ver, context).unwrap_err(),
+                FormatError::InvalidSohmTableVersion(version),
+            );
+            assert_eq!(
+                SohmTable::decode_frame(bad_ver, context).unwrap_err(),
+                FormatError::InvalidSohmTableVersion(version),
+            );
+        },
     );
 
     let bad_kind = checksum::with_mutated_frame(&image, |frame| frame[5] = 2);
+    assert_eq!(
+        SohmTable::decode_prefix(&bad_kind, context).unwrap_err(),
+        FormatError::InvalidSohmIndexKind(2),
+    );
     assert_eq!(
         SohmTable::decode_frame(&bad_kind, context).unwrap_err(),
         FormatError::InvalidSohmIndexKind(2),
     );
 
-    let truncated = &image[..image.len() - 1];
-    assert_eq!(
-        SohmTable::decode_frame(truncated, context).unwrap_err(),
-        FormatError::UnexpectedEof {
-            expected: context.encoded_len(),
-            available: truncated.len(),
+    conformance::assert_decode_prefix_truncated::<SohmTable, _, _>(
+        frame.frame(),
+        context,
+        |available, err| {
+            assert_eq!(
+                err,
+                FormatError::UnexpectedEof {
+                    expected: context.encoded_len(),
+                    available,
+                },
+            );
+        },
+    );
+    conformance::assert_decode_frame_truncated::<SohmTable, _, _>(
+        frame.frame(),
+        context,
+        |available, err| {
+            assert_eq!(
+                err,
+                FormatError::UnexpectedEof {
+                    expected: context.encoded_len(),
+                    available,
+                },
+            );
         },
     );
 }
@@ -247,17 +273,22 @@ fn table_codec_rejects_bad_signature_version_kind_and_truncation() {
 #[test]
 fn table_codec_rejects_checksum_mismatch() {
     let (raw_indexes, _) = sample_indexes(OffsetWidth::Eight);
-    let mut image = sohm::table(&raw_indexes[..1], Widths::EIGHT);
-    image[12] ^= 0x01;
-    let (body, stored) = image.split_last_chunk::<CHECKSUM>().unwrap();
+    let image = sohm::table(&raw_indexes[..1], Widths::EIGHT);
     let context = SohmTableContext::new(1, OffsetWidth::Eight).unwrap();
-    assert_eq!(
-        SohmTable::decode_frame(&image, context).unwrap_err(),
-        FormatError::ChecksumMismatch {
-            expected: u32::from_le_bytes(*stored),
-            computed: checksum::lookup3(body),
-        },
-    );
+    ChecksummedFrame::new(&image).check_bad_checksum(|mutated, corrupted| {
+        let expected = FormatError::ChecksumMismatch {
+            expected: corrupted.stored,
+            computed: corrupted.computed,
+        };
+        assert_eq!(
+            SohmTable::decode_prefix(mutated, context).unwrap_err(),
+            expected,
+        );
+        assert_eq!(
+            SohmTable::decode_frame(mutated, context).unwrap_err(),
+            expected,
+        );
+    });
 }
 
 #[test]
@@ -301,20 +332,17 @@ fn record_codec_consumes_full_union_slot_for_heap_and_object_header(
             heap_id,
         },
     };
-    let heap_with_trailing = [heap_bytes.as_slice(), &[0xfe, 0xed]].concat();
-    let parsed_heap = SohmRecord::decode_prefix(&heap_with_trailing, offset_width).unwrap();
-    assert_eq!(parsed_heap.consumed(), slot_len);
-    assert_eq!(parsed_heap.into_value(), expected_heap);
-    assert_eq!(
-        SohmRecord::decode_frame(&heap_bytes, offset_width).unwrap(),
-        expected_heap,
+    conformance::assert_decode_prefix_roundtrip(
+        &heap_bytes,
+        offset_width,
+        &[0xfe, 0xed],
+        &expected_heap,
     );
-    assert_eq!(
-        SohmRecord::decode_frame(&heap_with_trailing, offset_width).unwrap_err(),
-        FormatError::TrailingMetadataBytes {
-            consumed: slot_len,
-            frame_len: slot_len + 2,
-        },
+    conformance::assert_decode_frame_roundtrip(
+        &heap_bytes,
+        offset_width,
+        &[0xfe, 0xed],
+        &expected_heap,
     );
 
     let obj_addr = address_for(offset_width, 0x1234);
@@ -332,21 +360,8 @@ fn record_codec_consumes_full_union_slot_for_heap_and_object_header(
             address: RelativeAddress::new(obj_addr),
         },
     };
-    let obj_with_trailing = [obj_bytes.as_slice(), &[0x99]].concat();
-    let parsed_obj = SohmRecord::decode_prefix(&obj_with_trailing, offset_width).unwrap();
-    assert_eq!(parsed_obj.consumed(), slot_len);
-    assert_eq!(parsed_obj.into_value(), expected_obj);
-    assert_eq!(
-        SohmRecord::decode_frame(&obj_bytes, offset_width).unwrap(),
-        expected_obj,
-    );
-    assert_eq!(
-        SohmRecord::decode_frame(&obj_with_trailing, offset_width).unwrap_err(),
-        FormatError::TrailingMetadataBytes {
-            consumed: slot_len,
-            frame_len: slot_len + 1,
-        },
-    );
+    conformance::assert_decode_prefix_roundtrip(&obj_bytes, offset_width, &[0x99], &expected_obj);
+    conformance::assert_decode_frame_roundtrip(&obj_bytes, offset_width, &[0x99], &expected_obj);
 }
 
 #[rstest]
@@ -362,22 +377,33 @@ fn record_codec_rejects_truncation_and_invalid_location(#[case] offset_width: Of
         SohmRecord::decode_frame(&invalid, offset_width).unwrap_err(),
         FormatError::InvalidSohmRecordLocation(9),
     );
-    for available in 0..slot_len {
-        assert_eq!(
-            SohmRecord::decode_prefix(&invalid[..available], offset_width).unwrap_err(),
-            FormatError::UnexpectedEof {
-                expected: slot_len,
-                available,
-            },
-        );
-        assert_eq!(
-            SohmRecord::decode_frame(&invalid[..available], offset_width).unwrap_err(),
-            FormatError::UnexpectedEof {
-                expected: slot_len,
-                available,
-            },
-        );
-    }
+    let frame = FrameSpec::new(&invalid);
+    conformance::assert_decode_prefix_truncated::<SohmRecord, _, _>(
+        &frame,
+        offset_width,
+        |available, err| {
+            assert_eq!(
+                err,
+                FormatError::UnexpectedEof {
+                    expected: slot_len,
+                    available,
+                },
+            );
+        },
+    );
+    conformance::assert_decode_frame_truncated::<SohmRecord, _, _>(
+        &frame,
+        offset_width,
+        |available, err| {
+            assert_eq!(
+                err,
+                FormatError::UnexpectedEof {
+                    expected: slot_len,
+                    available,
+                },
+            );
+        },
+    );
 }
 
 #[rstest]
@@ -421,19 +447,8 @@ fn list_codec_decodes_in_use_span_and_rejects_trailing_bytes(#[case] offset_widt
     };
 
     let reserved_capacity = vec![0u8; 3 * SohmRecord::encoded_len(offset_width)];
-    let with_reserved = [image.as_slice(), reserved_capacity.as_slice()].concat();
-    let parsed = SohmList::decode_prefix(&with_reserved, context).unwrap();
-    assert_eq!(parsed.consumed(), context.encoded_len());
-    assert_eq!(parsed.into_value(), expected);
-
-    assert_eq!(SohmList::decode_frame(&image, context).unwrap(), expected);
-    assert_eq!(
-        SohmList::decode_frame(&with_reserved, context).unwrap_err(),
-        FormatError::TrailingMetadataBytes {
-            consumed: context.encoded_len(),
-            frame_len: with_reserved.len(),
-        },
-    );
+    conformance::assert_decode_prefix_roundtrip(&image, context, &reserved_capacity, &expected);
+    conformance::assert_decode_frame_roundtrip(&image, context, &reserved_capacity, &expected);
 }
 
 #[test]
@@ -452,26 +467,55 @@ fn list_codec_rejects_bad_signature_truncation_and_invalid_record() {
     let record = sohm::heap_record(0xDEAD_BEEF, 1, [0; FHEAP_ID_LEN], Widths::EIGHT);
     let image = sohm::list(&[record]);
     let context = SohmListContext::new(1, OffsetWidth::Eight);
+    let frame = ChecksummedFrame::new(&image);
 
-    let mut bad_sig = image.clone();
-    bad_sig[0] = b'X';
-    assert_eq!(
-        SohmList::decode_frame(&bad_sig, context).unwrap_err(),
-        FormatError::InvalidSohmListSignature,
-    );
+    for update in [ChecksumUpdate::Preserve, ChecksumUpdate::Restamp] {
+        frame.check_bad_signature(0, b"X", update, |bad_sig| {
+            assert_eq!(
+                SohmList::decode_prefix(bad_sig, context).unwrap_err(),
+                FormatError::InvalidSohmListSignature,
+            );
+            assert_eq!(
+                SohmList::decode_frame(bad_sig, context).unwrap_err(),
+                FormatError::InvalidSohmListSignature,
+            );
+        });
+    }
 
     let bad_record = checksum::with_mutated_frame(&image, |frame| frame[4] = 9);
+    assert_eq!(
+        SohmList::decode_prefix(&bad_record, context).unwrap_err(),
+        FormatError::InvalidSohmRecordLocation(9),
+    );
     assert_eq!(
         SohmList::decode_frame(&bad_record, context).unwrap_err(),
         FormatError::InvalidSohmRecordLocation(9),
     );
 
-    let truncated = &image[..image.len() - 1];
-    assert_eq!(
-        SohmList::decode_frame(truncated, context).unwrap_err(),
-        FormatError::UnexpectedEof {
-            expected: context.encoded_len(),
-            available: truncated.len(),
+    conformance::assert_decode_prefix_truncated::<SohmList, _, _>(
+        frame.frame(),
+        context,
+        |available, err| {
+            assert_eq!(
+                err,
+                FormatError::UnexpectedEof {
+                    expected: context.encoded_len(),
+                    available,
+                },
+            );
+        },
+    );
+    conformance::assert_decode_frame_truncated::<SohmList, _, _>(
+        frame.frame(),
+        context,
+        |available, err| {
+            assert_eq!(
+                err,
+                FormatError::UnexpectedEof {
+                    expected: context.encoded_len(),
+                    available,
+                },
+            );
         },
     );
 }
@@ -479,15 +523,20 @@ fn list_codec_rejects_bad_signature_truncation_and_invalid_record() {
 #[test]
 fn list_codec_rejects_checksum_mismatch() {
     let record = sohm::heap_record(0xDEAD_BEEF, 1, [0; FHEAP_ID_LEN], Widths::EIGHT);
-    let mut image = sohm::list(&[record]);
-    image[6] ^= 0x01;
-    let (body, stored) = image.split_last_chunk::<CHECKSUM>().unwrap();
+    let image = sohm::list(&[record]);
     let context = SohmListContext::new(1, OffsetWidth::Eight);
-    assert_eq!(
-        SohmList::decode_frame(&image, context).unwrap_err(),
-        FormatError::ChecksumMismatch {
-            expected: u32::from_le_bytes(*stored),
-            computed: checksum::lookup3(body),
-        },
-    );
+    ChecksummedFrame::new(&image).check_bad_checksum(|mutated, corrupted| {
+        let expected = FormatError::ChecksumMismatch {
+            expected: corrupted.stored,
+            computed: corrupted.computed,
+        };
+        assert_eq!(
+            SohmList::decode_prefix(mutated, context).unwrap_err(),
+            expected,
+        );
+        assert_eq!(
+            SohmList::decode_frame(mutated, context).unwrap_err(),
+            expected,
+        );
+    });
 }
