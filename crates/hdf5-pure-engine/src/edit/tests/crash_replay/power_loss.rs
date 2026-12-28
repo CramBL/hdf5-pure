@@ -11,6 +11,7 @@ use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_core::SuperblockVersion;
 use hdf5_pure_core::UserblockSize;
 use hdf5_pure_format::__private::DataspaceRecord;
 use hdf5_pure_metadata::__private::AddressMap;
@@ -18,6 +19,7 @@ use hdf5_pure_metadata::__private::superblock::{self, LocatedSuperblock};
 use rstest::rstest;
 use test_util::disk_log;
 use test_util::disk_log::DiskOp;
+use test_util::disk_log::IoEvent;
 use test_util::power_loss::PowerLossConfig;
 use test_util::power_loss::PowerLossTrace;
 
@@ -233,9 +235,363 @@ fn immediate_append_under_sync_policy_always_survives_power_loss(
     );
 }
 
-enum AppendIndex {
-    Extensible,
-    Fixed,
+#[rstest]
+#[case::default_file_space(OnCloseStrategy::Default)]
+#[case::persisted_fsm_aggr(OnCloseStrategy::PersistedFsmAggr)]
+#[case::persisted_page(OnCloseStrategy::PersistedPage)]
+fn staged_edits_and_close_under_sync_policy_on_close_survive_ordered_prefix_replay(
+    #[case] strategy: OnCloseStrategy,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("commit_on_close.h5");
+    build_on_close_commit_baseline(&path, strategy);
+    let uses_write_mark = baseline_uses_write_mark(&path);
+    let base = std::fs::read(&path).unwrap();
+
+    disk_log::start();
+    {
+        let file = File::open_rw_with_options(
+            &path,
+            FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
+        )
+        .unwrap();
+        for round in 0..COMMIT_ROUNDS {
+            let added = added_values(round);
+            file.root()
+                .create_dataset(&format!("added{round}"), |dataset| {
+                    dataset.with_data::<i32>(&added);
+                })
+                .unwrap();
+            file.root().delete(&format!("doomed{round}")).unwrap();
+            file.root().delete("slot").unwrap();
+            let slot = slot_values(round + 1);
+            file.root()
+                .create_dataset("slot", |dataset| {
+                    dataset.with_data::<i32>(&slot);
+                })
+                .unwrap();
+            file.root()
+                .set_attr("generation", AttrValue::I32(round + 1))
+                .unwrap();
+            file.commit().unwrap();
+
+            let overwritten = overwrite_values(round + 1);
+            file.dataset("overwrite")
+                .unwrap()
+                .write_staged(|dataset| {
+                    dataset.with_data::<i32>(&overwritten);
+                })
+                .unwrap();
+            file.commit().unwrap();
+        }
+        file.close().unwrap();
+    }
+    let recording = disk_log::finish();
+    let on_disk = std::fs::read(&path).unwrap();
+    let mut observed_states = BTreeSet::new();
+    let mut previous_state = (0, 0);
+
+    replay_on_close_prefixes(
+        base,
+        &recording,
+        &on_disk,
+        uses_write_mark,
+        |prefix, file| {
+            let generation = inspect_commit_file(file, strategy.persists())
+                .unwrap_or_else(|reason| panic!("prefix {prefix}: {reason}"));
+            let overwritten = file
+                .dataset("overwrite")
+                .and_then(|dataset| dataset.read::<i32>())
+                .unwrap_or_else(|error| panic!("prefix {prefix} overwrite read failed: {error:?}"));
+            let overwrite_generation = (0..=COMMIT_ROUNDS)
+                .find(|&candidate| overwritten == overwrite_values(candidate))
+                .unwrap_or_else(|| {
+                    panic!(
+                        "prefix {prefix}: `overwrite` holds neither pre- nor post-overwrite values"
+                    )
+                });
+            assert!(
+                overwrite_generation == generation || overwrite_generation + 1 == generation,
+                "prefix {prefix}: `overwrite` generation {overwrite_generation} out of step with commit generation {generation}"
+            );
+            let state = (generation, overwrite_generation);
+            assert!(
+                state >= previous_state,
+                "prefix {prefix}: state moved backward from {previous_state:?} to {state:?}"
+            );
+            if strategy.persists() {
+                assert_persisted_free_sections_exclude_dataset_chunks(file, "overwrite", prefix);
+            }
+            previous_state = state;
+            observed_states.insert(state);
+        },
+    );
+
+    let final_file = File::from_bytes(on_disk).unwrap();
+    assert_eq!(
+        inspect_commit_file(&final_file, strategy.persists()).unwrap(),
+        COMMIT_ROUNDS
+    );
+    assert_eq!(
+        final_file
+            .dataset("overwrite")
+            .unwrap()
+            .read::<i32>()
+            .unwrap(),
+        overwrite_values(COMMIT_ROUNDS)
+    );
+    let expected_states: BTreeSet<(i32, i32)> = (0..=COMMIT_ROUNDS)
+        .flat_map(|generation| {
+            let mut pairs = Vec::new();
+            if generation > 0 {
+                pairs.push((generation, generation - 1));
+            }
+            pairs.push((generation, generation));
+            pairs
+        })
+        .collect();
+    assert_eq!(observed_states, expected_states);
+}
+
+#[rstest]
+#[case::extensible_array(AppendIndex::Extensible, 4, 6, 5, false, OnCloseStrategy::Default)]
+#[case::extensible_array_filtered(AppendIndex::Extensible, 4, 6, 5, true, OnCloseStrategy::Default)]
+#[case::fixed_array(AppendIndex::Fixed, 4, 6, 5, false, OnCloseStrategy::Default)]
+#[case::extensible_array_persisted_fsm_aggr(
+    AppendIndex::Extensible,
+    4,
+    6,
+    5,
+    false,
+    OnCloseStrategy::PersistedFsmAggr
+)]
+#[case::extensible_array_persisted_page(
+    AppendIndex::Extensible,
+    4,
+    6,
+    5,
+    false,
+    OnCloseStrategy::PersistedPage
+)]
+fn immediate_append_and_close_under_sync_policy_on_close_survive_ordered_prefix_replay(
+    #[case] index_kind: AppendIndex,
+    #[case] chunk_len: u64,
+    #[case] initial_len: i32,
+    #[case] step_len: i32,
+    #[case] filtered: bool,
+    #[case] strategy: OnCloseStrategy,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("append_on_close.h5");
+    let (expected_index, max_extent) = match index_kind {
+        AppendIndex::Extensible => (ChunkIndex::ExtensibleArray, MaxExtent::unlimited()),
+        AppendIndex::Fixed => (
+            ChunkIndex::FixedArray,
+            MaxExtent::fixed(chunk_len * 8).unwrap(),
+        ),
+    };
+
+    let mut builder = FileBuilder::new();
+    if let Some(settings) = strategy.settings() {
+        builder.with_file_space_settings(settings);
+    }
+    let dataset = builder
+        .create_dataset("d")
+        .with_data::<i32>(&(0..initial_len).collect::<Vec<_>>())
+        .with_chunks(&[chunk_len])
+        .with_maxshape(&[max_extent]);
+    if filtered {
+        dataset.with_shuffle().with_fletcher32();
+    }
+    builder.write(&path).unwrap();
+
+    let opened = File::open(&path).unwrap();
+    assert_eq!(
+        opened.dataset("d").unwrap().chunk_index().unwrap(),
+        Some(expected_index)
+    );
+    let uses_write_mark = opened.superblock().version() == SuperblockVersion::Three;
+    opened.close().unwrap();
+
+    let after_first = initial_len + step_len;
+    let after_second = after_first + step_len;
+    let base = std::fs::read(&path).unwrap();
+
+    disk_log::start();
+    {
+        let file = File::open_rw_with_options(
+            &path,
+            FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
+        )
+        .unwrap();
+        let mut dataset = file.dataset("d").unwrap();
+        dataset
+            .append(&(initial_len..after_first).collect::<Vec<i32>>())
+            .unwrap();
+        dataset
+            .append(&(after_first..after_second).collect::<Vec<i32>>())
+            .unwrap();
+        drop(dataset);
+        file.close().unwrap();
+    }
+    let recording = disk_log::finish();
+    let on_disk = std::fs::read(&path).unwrap();
+    let allowed_lengths = [
+        initial_len as usize,
+        after_first as usize,
+        after_second as usize,
+    ];
+    let mut observed_lengths = BTreeSet::new();
+    let mut previous_len = initial_len as usize;
+
+    replay_on_close_prefixes(
+        base,
+        &recording,
+        &on_disk,
+        uses_write_mark,
+        |prefix, file| {
+            let values = file
+                .dataset("d")
+                .and_then(|dataset| dataset.read::<i32>())
+                .unwrap_or_else(|error| panic!("prefix {prefix} read failed: {error:?}"));
+            assert!(
+                allowed_lengths.contains(&values.len()),
+                "prefix {prefix}: dataset length {} is not in {allowed_lengths:?}",
+                values.len()
+            );
+            assert!(
+                values.len() >= previous_len,
+                "prefix {prefix}: dataset length moved backward from {previous_len} to {}",
+                values.len()
+            );
+            assert_eq!(
+                values,
+                (0..values.len() as i32).collect::<Vec<i32>>(),
+                "prefix {prefix}: dataset values differ from expected sequence"
+            );
+            if strategy.persists() {
+                assert_persisted_free_sections_exclude_dataset_chunks(file, "d", prefix);
+            }
+            previous_len = values.len();
+            observed_lengths.insert(values.len());
+        },
+    );
+
+    let final_values = File::from_bytes(on_disk)
+        .unwrap()
+        .dataset("d")
+        .unwrap()
+        .read::<i32>()
+        .unwrap();
+    assert_eq!(final_values, (0..after_second).collect::<Vec<i32>>());
+    assert_eq!(
+        observed_lengths,
+        allowed_lengths.into_iter().collect::<BTreeSet<_>>()
+    );
+}
+
+#[rstest]
+#[case::persisted_fsm_aggr(OnCloseStrategy::PersistedFsmAggr)]
+#[case::persisted_page(OnCloseStrategy::PersistedPage)]
+fn delete_and_immediate_append_under_sync_policy_on_close_survive_ordered_prefix_replay(
+    #[case] strategy: OnCloseStrategy,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("delete_append_on_close.h5");
+
+    let mut builder = FileBuilder::new();
+    builder.with_file_space_settings(strategy.settings().unwrap());
+    builder
+        .create_dataset("stream")
+        .with_data::<i32>(&(0..16).collect::<Vec<i32>>())
+        .with_chunks(&[16])
+        .with_maxshape(&[MaxExtent::unlimited()]);
+    builder.create_dataset("tail").with_data::<i32>(&[7; 4096]);
+    builder.write(&path).unwrap();
+
+    let uses_write_mark = baseline_uses_write_mark(&path);
+    let base = std::fs::read(&path).unwrap();
+
+    disk_log::start();
+    {
+        let file = File::open_rw_with_options(
+            &path,
+            FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
+        )
+        .unwrap();
+        let size_before = file.file_size();
+        file.root().delete("tail").unwrap();
+        file.commit().unwrap();
+        file.dataset("stream")
+            .unwrap()
+            .append(&(16..48).collect::<Vec<i32>>())
+            .unwrap();
+        assert!(file.file_size() < size_before);
+        file.close().unwrap();
+    }
+    let recording = disk_log::finish();
+    let on_disk = std::fs::read(&path).unwrap();
+    let mut observed_states = BTreeSet::new();
+    let mut previous_state = 0u8;
+
+    replay_on_close_prefixes(
+        base,
+        &recording,
+        &on_disk,
+        uses_write_mark,
+        |prefix, file| {
+            let stream = file
+                .dataset("stream")
+                .and_then(|dataset| dataset.read::<i32>())
+                .unwrap_or_else(|error| panic!("prefix {prefix} stream read failed: {error:?}"));
+            let tail = read_optional_i32(file, "tail")
+                .unwrap_or_else(|error| panic!("prefix {prefix} tail read failed: {error:?}"));
+            let state = match (tail.as_deref(), stream.len()) {
+                (Some(tail_values), 16) => {
+                    assert_eq!(
+                        tail_values,
+                        vec![7; 4096],
+                        "prefix {prefix}: tail corrupted"
+                    );
+                    assert_eq!(stream, (0..16).collect::<Vec<i32>>());
+                    0
+                }
+                (None, 16) => {
+                    assert_eq!(stream, (0..16).collect::<Vec<i32>>());
+                    1
+                }
+                (None, 48) => {
+                    assert_eq!(stream, (0..48).collect::<Vec<i32>>());
+                    2
+                }
+                (tail_state, stream_len) => panic!(
+                    "prefix {prefix}: invalid state (tail present: {}, stream len: {stream_len})",
+                    tail_state.is_some()
+                ),
+            };
+            assert_persisted_free_sections_exclude_dataset_chunks(file, "stream", prefix);
+            assert!(
+                state >= previous_state,
+                "prefix {prefix}: state moved backward from {previous_state} to {state}"
+            );
+            previous_state = state;
+            observed_states.insert(state);
+        },
+    );
+
+    let final_len = on_disk.len() as u64;
+    let final_file = File::from_bytes(on_disk).unwrap();
+    assert_eq!(final_file.superblock().eof_address().get(), final_len);
+    assert_eq!(
+        final_file.dataset("stream").unwrap().read::<i32>().unwrap(),
+        (0..48).collect::<Vec<i32>>()
+    );
+    let err = final_file.dataset("tail").unwrap_err();
+    let Error::Format(FormatError::PathNotFound(missing)) = &err else {
+        panic!("expected PathNotFound, got {err:?}");
+    };
+    assert_eq!(missing, "tail");
+    assert_eq!(observed_states, BTreeSet::from([0, 1, 2]));
 }
 
 #[rstest]
@@ -277,6 +633,38 @@ fn always_policy_close_incurs_no_extra_sync(#[case] settings: FileSpaceSettings)
     );
 }
 
+fn replay_on_close_prefixes(
+    base: Vec<u8>,
+    recording: &disk_log::Recording,
+    on_disk: &[u8],
+    uses_write_mark: bool,
+    mut check: impl FnMut(usize, &File),
+) {
+    assert!(!recording.operations.is_empty());
+    let sync_events = recording
+        .events
+        .iter()
+        .filter(|event| matches!(event, IoEvent::Synchronize { .. }))
+        .count();
+    assert_eq!(
+        sync_events, 1,
+        "SyncPolicy::OnClose must issue only its closing synchronization barrier"
+    );
+
+    let mut image = base;
+    for prefix in 0..=recording.operations.len() {
+        if prefix > 0 {
+            recording.operations[prefix - 1].apply(&mut image);
+        }
+        require_eof_within_image(&image)
+            .unwrap_or_else(|reason| panic!("prefix {prefix}: {reason}"));
+        let file = open_snapshot(&image, uses_write_mark)
+            .unwrap_or_else(|error| panic!("prefix {prefix} failed to open: {error:?}"));
+        check(prefix, &file);
+    }
+    assert_eq!(image, on_disk);
+}
+
 fn build_commit_baseline(path: &Path, paged: bool) {
     let mut builder = FileBuilder::new();
     if paged {
@@ -295,6 +683,62 @@ fn build_commit_baseline(path: &Path, paged: bool) {
         .with_data::<i32>(&slot_values(0));
     builder.set_attr("generation", AttrValue::I32(0));
     builder.write(path).unwrap();
+}
+
+fn build_on_close_commit_baseline(path: &Path, strategy: OnCloseStrategy) {
+    let mut builder = FileBuilder::new();
+    if let Some(settings) = strategy.settings() {
+        builder.with_file_space_settings(settings);
+    }
+    builder
+        .create_dataset("keep")
+        .with_data::<i32>(&(0..512).collect::<Vec<_>>());
+    for round in 0..COMMIT_ROUNDS {
+        builder
+            .create_dataset(&format!("doomed{round}"))
+            .with_data::<i32>(&doomed_values(round));
+    }
+    builder
+        .create_dataset("slot")
+        .with_data::<i32>(&slot_values(0));
+    builder
+        .create_dataset("overwrite")
+        .with_data::<i32>(&overwrite_values(0))
+        .with_chunks(&[64]);
+    builder.set_attr("generation", AttrValue::I32(0));
+    builder.write(path).unwrap();
+}
+
+fn baseline_uses_write_mark(path: &Path) -> bool {
+    let file = File::open(path).unwrap();
+    let uses_write_mark = file.superblock().version() == SuperblockVersion::Three;
+    file.close().unwrap();
+    uses_write_mark
+}
+
+fn assert_persisted_free_sections_exclude_dataset_chunks(
+    file: &File,
+    dataset_path: &str,
+    prefix: usize,
+) {
+    let report = file
+        .persisted_free_sections()
+        .unwrap_or_else(|error| panic!("prefix {prefix} persisted free sections failed: {error:?}"))
+        .unwrap_or_else(|| panic!("prefix {prefix}: expected persisted free sections"));
+    let chunks = file
+        .dataset(dataset_path)
+        .and_then(|dataset| dataset.chunks())
+        .unwrap_or_else(|error| panic!("prefix {prefix} chunk listing failed: {error:?}"));
+    for chunk in chunks {
+        let chunk_start = chunk.address().get();
+        let chunk_end = chunk_start + chunk.storage_size();
+        for section in report.sections() {
+            assert!(
+                chunk_end <= section.address().get() || section.end_address().get() <= chunk_start,
+                "prefix {prefix}: persisted free section {section:?} overlaps live chunk {chunk:?}"
+            );
+        }
+    }
 }
 
 fn open_snapshot(bytes: &[u8], paged: bool) -> Result<File, Error> {
@@ -412,10 +856,50 @@ fn doomed_values(round: i32) -> Vec<i32> {
         .collect()
 }
 
+fn overwrite_values(generation: i32) -> Vec<i32> {
+    (0..192).map(|value| value * 13 + generation).collect()
+}
+
 fn slot_values(generation: i32) -> Vec<i32> {
     (0..256 + generation * 29)
         .map(|value| value * 11 + generation)
         .collect()
+}
+
+enum AppendIndex {
+    Extensible,
+    Fixed,
+}
+
+#[derive(Clone, Copy)]
+enum OnCloseStrategy {
+    Default,
+    PersistedFsmAggr,
+    PersistedPage,
+}
+
+impl OnCloseStrategy {
+    fn settings(self) -> Option<FileSpaceSettings> {
+        match self {
+            Self::Default => None,
+            Self::PersistedFsmAggr => Some(
+                FileSpaceSettings::fsm_aggr()
+                    .with_persistence(true)
+                    .with_threshold(1)
+                    .build(),
+            ),
+            Self::PersistedPage => Some(
+                FileSpaceSettings::page()
+                    .with_persistence(true)
+                    .with_threshold(1)
+                    .build(),
+            ),
+        }
+    }
+
+    const fn persists(self) -> bool {
+        !matches!(self, Self::Default)
+    }
 }
 
 const COMMIT_ROUNDS: i32 = 2;
