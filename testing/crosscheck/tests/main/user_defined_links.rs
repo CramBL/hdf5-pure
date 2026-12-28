@@ -5,8 +5,8 @@ use std::path::Path;
 use hdf5_pure::{Datatype, DatatypeByteOrder, FixedPointType};
 use libhdf5::GroupStorageType;
 use rstest::rstest;
+use test_util_hdf5::native::{file, user_defined_link};
 use test_util_hdf5::reader::ReadBackend;
-use test_util_hdf5::{file, user_defined_link};
 
 #[rstest]
 #[case::v1_compact_empty(file::libhdf5_create_earliest, false, b"")]

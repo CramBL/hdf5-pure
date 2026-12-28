@@ -4,7 +4,7 @@ use libhdf5::Extents;
 
 use hdf5_pure::AttrValue;
 use hdf5_pure::File;
-use test_util_hdf5::file;
+use test_util_hdf5::native::file;
 
 #[test]
 fn a_null_dataspace_attribute_in_a_padded_header_record_reads_back_holding_nothing() {

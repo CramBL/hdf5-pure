@@ -16,7 +16,7 @@ use hdf5_pure::{AttrValue, File, FileBuilder};
 
 use test_util::fractal_heap;
 use test_util_hdf5::assertion;
-use test_util_hdf5::file;
+use test_util_hdf5::native::file;
 use test_util_hdf5::session;
 
 /// Number of attributes that forces the whole-file writer into dense storage

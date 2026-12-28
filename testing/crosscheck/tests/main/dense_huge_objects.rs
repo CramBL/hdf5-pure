@@ -13,7 +13,7 @@ use hdf5_pure_core::{LengthWidth, OffsetWidth};
 use hdf5_pure_format::__private::{FormatWidths, FractalHeapHeader};
 
 use test_util::fractal_heap;
-use test_util_hdf5::heap_interop;
+use test_util_hdf5::native::heap_interop;
 use test_util_hdf5::session;
 use test_util_hdf5::storage;
 

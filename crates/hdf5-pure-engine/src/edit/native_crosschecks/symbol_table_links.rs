@@ -5,10 +5,10 @@ use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::OwnedLink;
 use hdf5_pure_format::__private::OwnedLinkTarget;
 use rstest::rstest;
-use test_util_hdf5::file;
-use test_util_hdf5::soft_link;
-use test_util_hdf5::soft_link::GroupFormat;
-use test_util_hdf5::soft_link::NativeLink;
+use test_util_hdf5::native::file;
+use test_util_hdf5::native::soft_link;
+use test_util_hdf5::native::soft_link::GroupFormat;
+use test_util_hdf5::native::soft_link::NativeLink;
 
 use crate::Error;
 use crate::File;

@@ -9,9 +9,9 @@ use hdf5_pure_metadata::__private::group::v2 as group_v2;
 use hdf5_pure_metadata::__private::{
     AddressMap, ImageFormat, ObjectPath, PhysicalView, superblock,
 };
-use test_util_hdf5::absence;
-use test_util_hdf5::file;
-use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::native::absence;
+use test_util_hdf5::native::file;
+use test_util_hdf5::native::numeric::ByteOrder;
 use test_util_hdf5::session;
 
 fn resolve_header_address(path: &Path, object_path: &str) -> u64 {

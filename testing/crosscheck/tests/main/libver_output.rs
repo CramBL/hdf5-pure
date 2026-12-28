@@ -51,7 +51,7 @@ use test_util::superblock;
 #[cfg(feature = "__libhdf5-1.10")]
 use test_util_hdf5::dataset;
 #[cfg(feature = "__libhdf5-1.10")]
-use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::native::numeric::ByteOrder;
 use test_util_hdf5::session;
 
 /// A file exercising everything the 1.8 format still carries: contiguous

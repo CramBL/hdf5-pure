@@ -12,11 +12,11 @@ use rstest::rstest;
 use test_util::btree::v1 as btree_v1;
 use test_util::temp;
 use test_util_hdf5::__private::c_object;
-use test_util_hdf5::file;
+use test_util_hdf5::native::file;
+use test_util_hdf5::native::soft_link;
+use test_util_hdf5::native::soft_link::GroupFormat;
+use test_util_hdf5::native::soft_link::NativeLink;
 use test_util_hdf5::reader::ReadBackend;
-use test_util_hdf5::soft_link;
-use test_util_hdf5::soft_link::GroupFormat;
-use test_util_hdf5::soft_link::NativeLink;
 
 use super::*;
 use crate::PhysicalAddress;

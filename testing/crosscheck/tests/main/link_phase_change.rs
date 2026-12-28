@@ -37,9 +37,9 @@ use libhdf5::LinkType;
 use libhdf5::plist::group_create::LinkCreationOrder;
 use libhdf5::plist::group_create::LinkPhaseChange as NativeLinkPhaseChange;
 use rstest::rstest;
-use test_util_hdf5::dense_links;
 #[cfg(feature = "__libhdf5-1.10")]
 use test_util_hdf5::file_space;
+use test_util_hdf5::native::dense_links;
 #[cfg(feature = "__libhdf5-1.10")]
 use test_util_hdf5::reader::ReadBackend;
 #[cfg(feature = "__libhdf5-1.10")]

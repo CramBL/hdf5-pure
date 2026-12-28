@@ -8,8 +8,8 @@
 //! ```
 //! use hdf5_pure_engine::File;
 //! use test_util::temp;
-//! use test_util_hdf5::native_fixtures::Fixture;
-//! use test_util_hdf5::numeric::ByteOrder;
+//! use test_util_hdf5::native::fixtures::Fixture;
+//! use test_util_hdf5::native::numeric::ByteOrder;
 //!
 //! let fixture = Fixture::HardLinkUndo;
 //! let path = temp::temp_path(fixture.file_name());
@@ -52,7 +52,7 @@ use libhdf5::dataset::Layout as NativeLayout;
 use libhdf5::file::LibraryVersion;
 use libhdf5::plist::file_create::FileSpaceStrategy;
 
-use crate::numeric::ByteOrder as NumericOrder;
+use crate::native::numeric::ByteOrder as NumericOrder;
 
 /// A native fixture with a selected storage or object-identity premise.
 #[derive(Clone, Copy, Debug)]
@@ -112,7 +112,7 @@ impl Fixture {
     /// Panics if the file cannot be opened, metadata or values cannot be read,
     /// any observation differs from the fixture, or close fails.
     pub fn assert_native(self, path: &Path, order: NumericOrder) {
-        let file = crate::file::libhdf5_open(path);
+        let file = crate::native::file::libhdf5_open(path);
         let mut names = file.member_names().unwrap();
         names.sort();
         assert_eq!(names, self.root_names());
@@ -569,11 +569,11 @@ pub fn committed_datatype_v1(path: &Path) {
 ///
 /// ```
 /// use test_util::temp;
-/// use test_util_hdf5::native_fixtures::{self, Fixture};
-/// use test_util_hdf5::numeric::ByteOrder;
+/// use test_util_hdf5::native::fixtures::{self, Fixture};
+/// use test_util_hdf5::native::numeric::ByteOrder;
 ///
 /// let path = temp::temp_path("aliases.h5");
-/// native_fixtures::hard_link_undo(&path, ByteOrder::LittleEndian);
+/// fixtures::hard_link_undo(&path, ByteOrder::LittleEndian);
 /// Fixture::HardLinkUndo.assert_native(&path, ByteOrder::LittleEndian);
 /// ```
 pub fn hard_link_undo(path: &Path, order: NumericOrder) {

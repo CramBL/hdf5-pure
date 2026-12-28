@@ -12,8 +12,8 @@ use test_util::bytes;
 use test_util::checksum;
 use test_util::object_header::{Message, MessageType, v2};
 use test_util_hdf5::__private::c_object;
-use test_util_hdf5::file;
-use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::native::file;
+use test_util_hdf5::native::numeric::ByteOrder;
 use test_util_hdf5::session;
 
 #[rstest]

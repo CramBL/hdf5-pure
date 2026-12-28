@@ -13,11 +13,11 @@ use test_util_hdf5::__private::array_index;
 use test_util_hdf5::__private::ownership_append;
 use test_util_hdf5::__private::unallocated_append;
 use test_util_hdf5::dataset;
-use test_util_hdf5::file;
 use test_util_hdf5::file_space::oracle;
-use test_util_hdf5::numeric::ByteOrder;
-use test_util_hdf5::page_object_headers;
-use test_util_hdf5::page_object_headers::SourceLayout;
+use test_util_hdf5::native::file;
+use test_util_hdf5::native::numeric::ByteOrder;
+use test_util_hdf5::native::page_object_headers;
+use test_util_hdf5::native::page_object_headers::SourceLayout;
 
 use crate::File;
 use crate::FileAccessProperties;

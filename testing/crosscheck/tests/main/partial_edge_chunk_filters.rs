@@ -87,8 +87,8 @@ use ndarray::IxDyn;
 use ndarray::Slice;
 use rstest::rstest;
 use test_util_hdf5::dataset::{self, DatasetWriter, Unlimited};
-use test_util_hdf5::file;
-use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::native::file;
+use test_util_hdf5::native::numeric::ByteOrder;
 use test_util_hdf5::session;
 
 use crate::test_util::array_index;

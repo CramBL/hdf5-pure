@@ -3,8 +3,8 @@
 #![cfg(feature = "__libhdf5-1.10")]
 
 use test_util::temp;
-use test_util_hdf5::native_fixtures::Fixture;
-use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::native::fixtures::Fixture;
+use test_util_hdf5::native::numeric::ByteOrder;
 
 #[test]
 fn libhdf5_reads_independent_huge_links() {

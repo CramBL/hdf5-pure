@@ -192,7 +192,7 @@ pub fn assert_storage(file: &File, image: &[u8], fixture: Fixture) {
 ///
 /// Panics if native creation, writing, or close fails.
 pub fn write_libhdf5(path: &Path, fixture: Fixture) {
-    let file = crate::file::libhdf5_create_earliest(path);
+    let file = crate::native::file::libhdf5_create_earliest(path);
     let root = file.group("/").unwrap();
     write_attributes(&root, fixture, "");
     match fixture {
@@ -231,7 +231,7 @@ pub fn write_libhdf5(path: &Path, fixture: Fixture) {
 /// Panics if the file cannot be opened, metadata or values cannot be read,
 /// any observation differs from the fixture, or close fails.
 pub fn assert_libhdf5_contents(path: &Path, fixture: Fixture, order: ByteOrder) {
-    let file = crate::file::libhdf5_open(path);
+    let file = crate::native::file::libhdf5_open(path);
     let root = file.group("/").unwrap();
     assert_eq!(
         root.info().unwrap().storage_type,

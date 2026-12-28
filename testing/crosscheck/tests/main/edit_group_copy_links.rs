@@ -13,10 +13,10 @@ use libhdf5::LinkType;
 use libhdf5::plist::group_create::LinkCreationOrder;
 use libhdf5::plist::link_create::CharEncoding;
 use rstest::rstest;
-use test_util_hdf5::file;
+use test_util_hdf5::native::file;
+use test_util_hdf5::native::soft_link;
+use test_util_hdf5::native::soft_link::NativeLink;
 use test_util_hdf5::object_copy::Origin;
-use test_util_hdf5::soft_link;
-use test_util_hdf5::soft_link::NativeLink;
 
 #[rstest]
 #[case::same_file(Origin::SameFile, 99)]

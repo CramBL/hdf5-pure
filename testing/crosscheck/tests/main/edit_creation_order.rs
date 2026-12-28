@@ -11,7 +11,7 @@ use hdf5_pure::File;
 use libhdf5::file::LibraryVersion;
 use libhdf5::{IndexType, IterationOrder, LinkInfo};
 
-use test_util_hdf5::creation_order::{self, Indexing};
+use test_util_hdf5::native::creation_order::{self, Indexing};
 use test_util_hdf5::session;
 
 /// Writes a group `/g` with indexed link creation order.

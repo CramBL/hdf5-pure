@@ -30,8 +30,9 @@ use hdf5_pure_metadata::__private::ImageFormat;
 use hdf5_pure_metadata::__private::ObjectId;
 use hdf5_pure_metadata::__private::superblock;
 use rstest::rstest;
-use test_util_hdf5::numeric::ByteOrder;
-use test_util_hdf5::{attr, dataset, file};
+use test_util_hdf5::native::file;
+use test_util_hdf5::native::numeric::ByteOrder;
+use test_util_hdf5::{attr, dataset};
 
 use crate::dataset_request::PreparedFill;
 use crate::edit::AppendBuilder;

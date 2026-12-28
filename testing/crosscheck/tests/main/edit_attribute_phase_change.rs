@@ -19,9 +19,9 @@ use libhdf5::{H5Type as _, ObjectReference as _, ObjectReference1, ReferencedObj
 use rstest::rstest;
 
 use test_util_hdf5::heap_allocations;
+use test_util_hdf5::native::space_ownership::{self, SharedStorage};
 use test_util_hdf5::reader::ReadBackend;
 use test_util_hdf5::session;
-use test_util_hdf5::space_ownership::{self, SharedStorage};
 use test_util_hdf5::storage;
 
 #[rstest]

@@ -9,7 +9,7 @@ use libhdf5::file::LibraryVersion;
 use libhdf5::types::VarLenUnicode;
 use rstest::rstest;
 use test_util_hdf5::dataset::Unlimited;
-use test_util_hdf5::file;
+use test_util_hdf5::native::file;
 use test_util_hdf5::reader::ReadBackend;
 use test_util_hdf5::session;
 

@@ -6,9 +6,9 @@ use hdf5_pure::{File, FilterDisposition, FilterId, RepackOptions};
 use libhdf5::dataset::ChunkOpts;
 use libhdf5::filters::Filter as CFilter;
 use rstest::rstest;
-use test_util_hdf5::chunk_filter;
 use test_util_hdf5::dataset;
-use test_util_hdf5::file;
+use test_util_hdf5::native::chunk_filter;
+use test_util_hdf5::native::file;
 
 #[rstest]
 #[case::second_skipped(0b10, 0)]

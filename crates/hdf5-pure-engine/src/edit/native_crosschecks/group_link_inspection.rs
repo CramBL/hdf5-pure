@@ -18,10 +18,10 @@ use test_util::group_info::HeaderVersion;
 use test_util::group_info::Userblock;
 use test_util::object_header::Message;
 use test_util::object_header::MessageType as FixtureMessageType;
-use test_util_hdf5::creation_order;
-use test_util_hdf5::dense_links;
-use test_util_hdf5::dense_links::GroupOrder;
-use test_util_hdf5::file;
+use test_util_hdf5::native::creation_order;
+use test_util_hdf5::native::dense_links;
+use test_util_hdf5::native::dense_links::GroupOrder;
+use test_util_hdf5::native::file;
 
 use crate::Error;
 use crate::File;

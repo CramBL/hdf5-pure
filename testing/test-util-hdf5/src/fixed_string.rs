@@ -15,7 +15,8 @@ use hdf5_pure_engine::FileBuilder;
 /// ```
 /// use hdf5_pure_core::AttrValue;
 /// use hdf5_pure_engine::FileBuilder;
-/// use test_util_hdf5::{file, fixed_string};
+/// use test_util_hdf5::fixed_string;
+/// use test_util_hdf5::native::file;
 ///
 /// # let path = test_util::temp::temp_path("attribute.h5");
 /// let mut builder = FileBuilder::new();

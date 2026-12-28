@@ -143,7 +143,7 @@ fn inspected_link_policy_agrees_with_native_creation_properties(
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("native-policy.h5");
-    test_util_hdf5::dense_links::write_edit_fixture(&path, group_path, count, thresholds);
+    test_util_hdf5::native::dense_links::write_edit_fixture(&path, group_path, count, thresholds);
     let native = libhdf5::File::open(&path).unwrap();
     let group = native.group(group_path).unwrap();
     let expected = group.gcpl().unwrap().get_link_phase_change().unwrap();
@@ -212,7 +212,7 @@ fn legacy_group_policy_matches_native_defaults(
 fn policy_inspection_resolves_a_replaced_group_again() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("replaced-policy.h5");
-    test_util_hdf5::dense_links::write_edit_fixture(&path, "group", 0, Some((12, 8)));
+    test_util_hdf5::native::dense_links::write_edit_fixture(&path, "group", 0, Some((12, 8)));
     let file = session::open_rw(&path).unwrap();
     let group = file.group("group").unwrap();
     let before = group.link_phase_change().unwrap();

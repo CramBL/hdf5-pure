@@ -1,7 +1,7 @@
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::PhysicalAddress;
 use rstest::rstest;
-use test_util_hdf5::page_object_headers::{self, Observation, SourceLayout};
+use test_util_hdf5::native::page_object_headers::{self, Observation, SourceLayout};
 
 use crate::File;
 use crate::edit::test_util;

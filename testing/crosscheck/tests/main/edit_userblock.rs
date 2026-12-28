@@ -11,7 +11,8 @@ use hdf5_pure::{File, FileBuilder, MaxExtent};
 use libhdf5::dataset::Layout;
 use libhdf5::file::LibraryVersion;
 
-use test_util_hdf5::{absence, assertion, session};
+use test_util_hdf5::native::absence;
+use test_util_hdf5::{assertion, session};
 
 const UB: u64 = 512;
 

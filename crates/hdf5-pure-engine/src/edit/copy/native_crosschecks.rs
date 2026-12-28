@@ -21,9 +21,10 @@ use hdf5_pure_metadata::__private::ObjectId;
 use hdf5_pure_metadata::__private::group::v2 as group_v2;
 use hdf5_pure_metadata::__private::superblock;
 use rstest::rstest;
-use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::native::file;
+use test_util_hdf5::native::numeric::ByteOrder;
 use test_util_hdf5::object_copy::{self, ReferenceSite};
-use test_util_hdf5::{attr, dataset, file};
+use test_util_hdf5::{attr, dataset};
 
 use super::{SharedCopyMode, WriteEngine};
 use crate::error::{Error, FormatError};

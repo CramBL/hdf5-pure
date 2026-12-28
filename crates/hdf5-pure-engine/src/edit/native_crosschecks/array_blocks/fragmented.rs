@@ -11,9 +11,9 @@ use rstest::rstest;
 use test_util_hdf5::__private::array_index;
 use test_util_hdf5::__private::creation_holes;
 use test_util_hdf5::__private::creation_holes::HoleLayout;
-use test_util_hdf5::file;
 use test_util_hdf5::file_space::oracle;
 use test_util_hdf5::file_space::persisted::PersistedStrategy;
+use test_util_hdf5::native::file;
 
 use crate::Chunk;
 use crate::DatasetCreateProperties;

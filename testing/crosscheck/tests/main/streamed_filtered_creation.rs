@@ -11,7 +11,7 @@ use hdf5_pure::PartialEdgeFiltering;
 use libhdf5::Extent;
 use libhdf5::dataset::ChunkOpts;
 use rstest::rstest;
-use test_util_hdf5::file;
+use test_util_hdf5::native::file;
 
 #[rstest]
 #[case::rank_one(&[12], &[4])]

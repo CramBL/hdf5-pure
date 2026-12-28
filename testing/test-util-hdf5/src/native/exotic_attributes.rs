@@ -11,7 +11,7 @@ use libhdf5::types::FixedAscii;
 use libhdf5::types::FixedUnicode;
 use libhdf5::types::TypeDescriptor;
 
-use crate::numeric::ByteOrder as NumericOrder;
+use crate::native::numeric::ByteOrder as NumericOrder;
 
 /// Checks attribute values, datatypes, dataspaces, and string padding through libhdf5.
 ///
@@ -32,7 +32,7 @@ use crate::numeric::ByteOrder as NumericOrder;
 ///
 /// Panics if opening, reading, or close fails, or any observation differs from the fixture.
 pub fn assert_libhdf5_contents(path: &Path) {
-    let file = crate::file::libhdf5_open(path);
+    let file = crate::native::file::libhdf5_open(path);
     assert_eq!(file.member_names().unwrap(), ["data"]);
     assert_attributes(&file);
     {

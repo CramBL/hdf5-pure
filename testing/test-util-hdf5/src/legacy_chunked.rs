@@ -187,7 +187,7 @@ pub fn assert_repacked(file: &File, byte_order: DatatypeByteOrder) {
 ///
 /// Panics if native creation, writing, or close fails.
 pub fn write_libhdf5(path: &Path) {
-    let file = crate::file::libhdf5_create_earliest(path);
+    let file = crate::native::file::libhdf5_create_earliest(path);
     file.new_dataset_builder()
         .with_data(&(0..100).map(f64::from).collect::<Vec<_>>())
         .chunk([20])
@@ -205,7 +205,7 @@ pub fn write_libhdf5(path: &Path) {
 /// Panics if the file cannot be opened, metadata or values cannot be read,
 /// any observation differs from the fixture, or close fails.
 pub fn assert_libhdf5_contents(path: &Path, byte_order: ByteOrder) {
-    let file = crate::file::libhdf5_open(path);
+    let file = crate::native::file::libhdf5_open(path);
     assert_eq!(file.member_names().unwrap(), ["data"]);
     assert!(file.attr_names().unwrap().is_empty());
     let dataset = file.dataset("data").unwrap();

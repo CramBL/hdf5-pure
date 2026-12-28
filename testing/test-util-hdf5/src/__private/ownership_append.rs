@@ -9,7 +9,7 @@ use libhdf5::plist::file_create::FileSpaceStrategy as NativeStrategy;
 
 use crate::dataset;
 use crate::file_space::oracle;
-use crate::numeric::ByteOrder;
+use crate::native::numeric::ByteOrder;
 
 use super::array_index;
 

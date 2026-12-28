@@ -5,8 +5,8 @@ use std::path::Path;
 use hdf5_pure::{Error, File, FormatError};
 use libhdf5::{MajorErrorCode, MinorErrorCode};
 use rstest::rstest;
+use test_util_hdf5::native::soft_link::GroupFormat;
 use test_util_hdf5::session;
-use test_util_hdf5::soft_link::GroupFormat;
 
 #[rstest]
 #[case::absolute("links/absolute", 42)]

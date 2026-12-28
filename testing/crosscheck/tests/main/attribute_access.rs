@@ -28,7 +28,7 @@ use test_util::object_header::v1 as oh_v1;
 use test_util::object_header::{Message, MessageType};
 use test_util::superblock::v0 as sb_v0;
 use test_util::widths::Widths;
-use test_util_hdf5::file;
+use test_util_hdf5::native::file;
 use test_util_hdf5::reader::ReadBackend;
 
 #[rstest]

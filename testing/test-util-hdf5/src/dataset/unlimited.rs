@@ -311,7 +311,7 @@ impl<T: libhdf5::H5Type + Copy> Unlimited<'_, T> {
             partial_edge_chunks_unfiltered,
             ref stored,
         } = *self;
-        let file = crate::file::libhdf5_create_v110(path);
+        let file = crate::native::file::libhdf5_create_v110(path);
         let chunk = usize::try_from(chunk).expect("a chunk length this host can address");
         let builder = match stored {
             Some(datatype) => file.new_dataset_builder().empty_as(datatype),

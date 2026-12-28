@@ -14,11 +14,11 @@ use hdf5_pure_format::__private::GROUP_HEAP_MAX_MANAGED_OBJECT;
 use libhdf5::GroupStorageType;
 use libhdf5::datatype::ByteOrder as CByteOrder;
 use rstest::rstest;
-use test_util_hdf5::dense_links;
-use test_util_hdf5::dense_links::ChildObservation;
-use test_util_hdf5::dense_links::Producer;
 #[cfg(feature = "__libhdf5-1.10")]
 use test_util_hdf5::file_space;
+use test_util_hdf5::native::dense_links;
+use test_util_hdf5::native::dense_links::ChildObservation;
+use test_util_hdf5::native::dense_links::Producer;
 
 #[rstest]
 #[case::below_threshold(MAX_COMPACT_LINKS - 1)]

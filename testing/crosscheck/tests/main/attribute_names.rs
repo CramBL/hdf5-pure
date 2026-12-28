@@ -17,7 +17,7 @@ use libhdf5::Location;
 use libhdf5::plist::attribute_create::CharEncoding;
 use libhdf5::types::VarLenUnicode;
 use rstest::rstest;
-use test_util_hdf5::file;
+use test_util_hdf5::native::file;
 use test_util_hdf5::session;
 
 #[rstest]

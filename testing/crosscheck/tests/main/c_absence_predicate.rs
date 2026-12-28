@@ -1,5 +1,5 @@
 #![cfg(feature = "__libhdf5-1.10")]
-//! Guards the discriminating power of [`test_util_hdf5::absence::assert_libhdf5_absent`], which the
+//! Guards the discriminating power of [`test_util_hdf5::native::absence::assert_libhdf5_absent`], which the
 //! delete crosschecks use to prove a removed object is *absent* rather than
 //! merely unreachable.
 //!
@@ -18,7 +18,7 @@
 
 use hdf5_pure::FileBuilder;
 
-use test_util_hdf5::absence;
+use test_util_hdf5::native::absence;
 
 /// A file whose bytes are mostly metadata: 40 two-element datasets, so a
 /// corruption sweep lands on object headers and link tables rather than on raw

@@ -6,7 +6,8 @@ use hdf5_pure::MessageType;
 use hdf5_pure_format::__private::{AccessMode, FormatWidths, LinkInfoMessage, ObjectHeaderVersion};
 use libhdf5::GroupStorageType;
 use rstest::rstest;
-use test_util_hdf5::{file, session, user_defined_link};
+use test_util_hdf5::native::{file, user_defined_link};
+use test_util_hdf5::session;
 
 #[rstest]
 #[case::version_1_compact_empty(

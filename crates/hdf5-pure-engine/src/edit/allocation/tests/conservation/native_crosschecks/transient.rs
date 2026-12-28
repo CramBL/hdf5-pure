@@ -6,8 +6,8 @@ use std::fs;
 use rstest::rstest;
 use test_util::allocation_oracle::Coverage;
 use test_util::allocation_oracle::Interval;
-use test_util_hdf5::allocation_publication;
-use test_util_hdf5::allocation_publication::TailEncoding;
+use test_util_hdf5::native::allocation_publication;
+use test_util_hdf5::native::allocation_publication::TailEncoding;
 
 use super::super::Observation;
 use super::super::transient;

@@ -6,9 +6,9 @@ use libhdf5::Dataspace;
 use libhdf5::types::VarLenArray;
 use libhdf5_sys::h5r;
 
-use crate::file;
 use crate::global_heap::attributes;
-use crate::numeric::ByteOrder;
+use crate::native::file;
+use crate::native::numeric::ByteOrder;
 
 /// The opaque dataset-region token returned by the fixture's native reference creation.
 #[derive(Clone, Copy, Debug)]

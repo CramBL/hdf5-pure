@@ -17,7 +17,8 @@ use hdf5_pure::{ChunkIndex, Error, File, FileBuilder, FormatError, MaxExtent};
 use libhdf5::dataset::AllocTime;
 
 use test_util::extensible_array;
-use test_util_hdf5::{assertion, dataset, file, session};
+use test_util_hdf5::native::file;
+use test_util_hdf5::{assertion, dataset, session};
 
 /// One swept combination: a label for the assertion messages, then the shape,
 /// the chunk dimensions and the maximum shape.

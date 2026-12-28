@@ -9,7 +9,7 @@ use hdf5_pure_crosscheck::dense_attributes::{
     self, Attribute, Frame, Lookup, Operation, Rejection, Response, Stage,
 };
 use libhdf5::types::{IntSize, TypeDescriptor};
-use test_util_hdf5::absence;
+use test_util_hdf5::native::absence;
 
 fn main() -> Result<(), Box<dyn StdError>> {
     let mut args = env::args_os().skip(1);

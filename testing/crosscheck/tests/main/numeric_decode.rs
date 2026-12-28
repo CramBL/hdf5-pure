@@ -10,8 +10,8 @@ use libhdf5::Datatype as CDatatype;
 use libhdf5::datatype::{ByteOrder as NativeByteOrder, EnumVariant, IntegerLayout, Normalization};
 use rstest::rstest;
 use test_util::temp;
-use test_util_hdf5::numeric;
-use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::native::numeric;
+use test_util_hdf5::native::numeric::ByteOrder;
 
 #[rstest]
 #[case::exact(42, 42, 42)]

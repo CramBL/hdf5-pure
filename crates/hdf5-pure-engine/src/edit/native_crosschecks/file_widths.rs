@@ -13,7 +13,7 @@ use hdf5_pure_format::__private::LinkTarget;
 use hdf5_pure_metadata::__private::AddressMap;
 use hdf5_pure_metadata::__private::superblock;
 use rstest::rstest;
-use test_util_hdf5::file;
+use test_util_hdf5::native::file;
 
 use crate::edit::WriteEngine;
 use crate::edit::context;

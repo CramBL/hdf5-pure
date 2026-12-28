@@ -15,7 +15,7 @@ use hdf5_pure::{
 
 use libhdf5::types::FixedAscii;
 use test_util::fractal_heap;
-use test_util_hdf5::file;
+use test_util_hdf5::native::file;
 use test_util_hdf5::session;
 
 /// Past the writer's eight-attribute compact threshold.

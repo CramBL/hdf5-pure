@@ -40,8 +40,8 @@ use test_util::object_header::v2;
 
 use test_util::extensible_array;
 use test_util_hdf5::dataset::Unlimited;
-use test_util_hdf5::file;
-use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::native::file;
+use test_util_hdf5::native::numeric::ByteOrder;
 use test_util_hdf5::session;
 
 #[rstest]

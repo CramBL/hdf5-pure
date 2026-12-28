@@ -13,7 +13,7 @@ use hdf5_pure_format::MessageType;
 use rstest::rstest;
 use test_util::object_header::v1;
 use test_util_hdf5::__private::c_object;
-use test_util_hdf5::file;
+use test_util_hdf5::native::file;
 use test_util_io::NonResidentBytes;
 
 #[rstest]

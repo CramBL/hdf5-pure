@@ -4,7 +4,7 @@ use std::fs;
 
 use rstest::rstest;
 use test_util_hdf5::__private::c_object;
-use test_util_hdf5::file;
+use test_util_hdf5::native::file;
 
 use crate::LengthWidth;
 use crate::OffsetWidth;

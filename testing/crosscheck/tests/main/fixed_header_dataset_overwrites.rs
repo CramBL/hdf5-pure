@@ -15,11 +15,11 @@ use rstest::rstest;
 use test_util::global_heap;
 use test_util::widths::Widths;
 use test_util_hdf5::__private::heap_members::MemberLifetime;
-use test_util_hdf5::absence;
 use test_util_hdf5::assertion;
-use test_util_hdf5::file;
 use test_util_hdf5::file_space::oracle;
-use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::native::absence;
+use test_util_hdf5::native::file;
+use test_util_hdf5::native::numeric::ByteOrder;
 use test_util_hdf5::session;
 
 use crate::test_util::c_object;

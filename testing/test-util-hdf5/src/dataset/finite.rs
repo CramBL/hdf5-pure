@@ -74,11 +74,15 @@ pub fn write_native_empty_finite_chunked_i32(
     filtered: bool,
     index: FiniteChunkIndex,
 ) {
-    let native =
-        crate::file::libhdf5_create_v110_with_widths(path, widths.offsets, widths.lengths, 0);
+    let native = crate::native::file::libhdf5_create_v110_with_widths(
+        path,
+        widths.offsets,
+        widths.lengths,
+        0,
+    );
     let mut builder = native
         .new_dataset_builder()
-        .empty_as(crate::numeric::ByteOrder::LittleEndian.i32_datatype())
+        .empty_as(crate::native::numeric::ByteOrder::LittleEndian.i32_datatype())
         .shape((4..=usize::try_from(index.maximum()).unwrap(),))
         .chunk((4,));
     if filtered {

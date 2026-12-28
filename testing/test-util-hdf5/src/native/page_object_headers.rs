@@ -6,7 +6,7 @@ use libhdf5::dataset::Layout;
 use libhdf5::datatype::ByteOrder as NativeByteOrder;
 use libhdf5::plist::file_create::FileSpaceStrategy as NativeStrategy;
 
-use crate::numeric::ByteOrder;
+use crate::native::numeric::ByteOrder;
 
 /// The dataset layout in a native source fixture.
 #[derive(Clone, Copy, Debug)]

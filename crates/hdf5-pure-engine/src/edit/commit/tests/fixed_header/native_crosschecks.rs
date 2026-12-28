@@ -7,8 +7,8 @@ use hdf5_pure_core::MessageType;
 use rstest::rstest;
 use test_util::disk_log;
 use test_util::power_loss::{PowerLossConfig, PowerLossTrace};
-use test_util_hdf5::file;
-use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::native::file;
+use test_util_hdf5::native::numeric::ByteOrder;
 
 use super::dataset_appends;
 use super::support;

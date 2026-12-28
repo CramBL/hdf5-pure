@@ -4,8 +4,8 @@ use hdf5_pure::{AttrValue, File, FileBuilder, FileSpaceSettings, LibVer, MaxExte
 use libhdf5::types::{VarLenArray, VarLenUnicode};
 use libhdf5::{ObjectReference as _, ObjectReference1, ReferencedObject};
 use test_util_hdf5::__private::heap_members::MemberLifetime;
-use test_util_hdf5::absence;
-use test_util_hdf5::file;
+use test_util_hdf5::native::absence;
+use test_util_hdf5::native::file;
 use test_util_hdf5::session;
 
 use crate::test_util::c_object;

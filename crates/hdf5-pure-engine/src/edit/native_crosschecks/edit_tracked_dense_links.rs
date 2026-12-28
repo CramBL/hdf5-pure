@@ -15,10 +15,10 @@ use hdf5_pure_format::__private::OffsetWidth;
 use hdf5_pure_format::__private::OwnedLinkTarget;
 use hdf5_pure_format::__private::ParsedObjectHeaderPrefix;
 use rstest::rstest;
-use test_util_hdf5::creation_order;
-use test_util_hdf5::creation_order::Indexing;
-use test_util_hdf5::dense_links::GroupOrder;
-use test_util_hdf5::file;
+use test_util_hdf5::native::creation_order;
+use test_util_hdf5::native::creation_order::Indexing;
+use test_util_hdf5::native::dense_links::GroupOrder;
+use test_util_hdf5::native::file;
 
 use crate::Error;
 use crate::File;
@@ -321,7 +321,7 @@ fn tracked_multilevel_indexes_preserve_symbolic_links_and_creation_order(
     } else {
         GroupOrder::Tracked
     };
-    test_util_hdf5::dense_links::write_inspection_fixture(&path, order);
+    test_util_hdf5::native::dense_links::write_inspection_fixture(&path, order);
     let group_path = format!("dense_{}", order.label());
     let before = group_inspection::inspect_group_links(&path, &group_path).unwrap();
     let mut expected = before

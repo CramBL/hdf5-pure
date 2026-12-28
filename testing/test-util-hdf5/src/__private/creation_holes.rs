@@ -6,8 +6,8 @@ use std::path::Path;
 use libhdf5::File as NativeFile;
 use libhdf5::plist::file_create::FileSpaceStrategy as NativeStrategy;
 
-use crate::file;
 use crate::file_space;
+use crate::native::file;
 
 /// Adds a hard link within an existing HDF5 file through the native library.
 ///

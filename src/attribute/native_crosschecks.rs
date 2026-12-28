@@ -3,7 +3,7 @@
 use hdf5_pure_format::__private::{AttributeContext, DecodePrefix as _, ObjectHeaderVersion, read};
 use rstest::rstest;
 use test_util::object_header::v1;
-use test_util_hdf5::attribute_versions::{self, NativeAttribute, Storage};
+use test_util_hdf5::native::attribute_versions::{self, NativeAttribute, Storage};
 
 use crate::access_mode::AccessMode;
 use crate::address::{AddressMap, ImageFormat};

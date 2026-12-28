@@ -4,8 +4,8 @@
 
 use test_util::temp;
 use test_util_hdf5::file_space::oracle;
-use test_util_hdf5::native_fixtures::Fixture;
-use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::native::fixtures::Fixture;
+use test_util_hdf5::native::numeric::ByteOrder;
 
 #[test]
 fn libhdf5_reads_independent_paged_index() {

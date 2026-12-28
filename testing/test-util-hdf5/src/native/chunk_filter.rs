@@ -8,8 +8,8 @@ use libhdf5::sync;
 use libhdf5_sys::h5d;
 use libhdf5_sys::h5p::H5P_DEFAULT;
 
-use crate::file;
-use crate::numeric::ByteOrder;
+use crate::native::file;
+use crate::native::numeric::ByteOrder;
 
 /// Writes shuffled little-endian integer chunks through `H5Dwrite_chunk` with deflate skipped.
 ///

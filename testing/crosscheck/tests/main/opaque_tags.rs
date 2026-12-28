@@ -26,8 +26,8 @@ use libhdf5_sys::h5p::H5P_DEFAULT;
 use libhdf5_sys::h5s::H5S_ALL;
 use libhdf5_sys::h5t;
 use rstest::rstest;
-use test_util_hdf5::file;
 use test_util_hdf5::lock;
+use test_util_hdf5::native::file;
 use test_util_hdf5::reader::ReadBackend;
 
 #[rstest]

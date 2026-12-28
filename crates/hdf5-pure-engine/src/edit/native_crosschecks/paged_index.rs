@@ -3,8 +3,8 @@
 use hdf5_pure_core::DatatypeByteOrder;
 use test_util::temp;
 use test_util_hdf5::file_space::oracle;
-use test_util_hdf5::native_fixtures::Fixture;
-use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::native::fixtures::Fixture;
+use test_util_hdf5::native::numeric::ByteOrder;
 use test_util_hdf5::paged_index;
 
 use crate::edit;

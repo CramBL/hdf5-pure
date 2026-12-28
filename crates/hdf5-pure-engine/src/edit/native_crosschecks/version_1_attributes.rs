@@ -17,9 +17,9 @@ use test_util::object_header::{Message, MessageType};
 use test_util::superblock::v0;
 use test_util::symbol_table;
 use test_util_hdf5::__private::c_object;
-use test_util_hdf5::creation_order::Indexing;
-use test_util_hdf5::file;
-use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::native::creation_order::Indexing;
+use test_util_hdf5::native::file;
+use test_util_hdf5::native::numeric::ByteOrder;
 
 use crate::Error;
 use crate::File;

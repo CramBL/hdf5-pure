@@ -7,10 +7,10 @@ use libhdf5::dataset::Layout;
 use libhdf5::datatype::{ByteOrder, EnumVariant};
 use rstest::rstest;
 use test_util::temp;
-use test_util_hdf5::file;
-use test_util_hdf5::numeric;
+use test_util_hdf5::native::file;
+use test_util_hdf5::native::numeric;
+use test_util_hdf5::native::region;
 use test_util_hdf5::reader::ReadBackend;
-use test_util_hdf5::region;
 
 macro_rules! exact_reads {
     ($name:ident, $ty:ty) => {

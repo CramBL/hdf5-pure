@@ -3,8 +3,8 @@
 #![cfg(test)]
 use hdf5_pure_core::AttrValue;
 use test_util::temp;
-use test_util_hdf5::file;
 use test_util_hdf5::fixed_string;
+use test_util_hdf5::native::file;
 
 use crate::file_writer::FileWriter;
 

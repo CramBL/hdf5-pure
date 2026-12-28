@@ -12,9 +12,9 @@ use hdf5_pure_metadata::__private::{
 use libhdf5::plist::dataset_create::Layout as NativeLayout;
 #[cfg(feature = "__libhdf5-1.10")]
 use test_util_hdf5::__private::c_object;
-use test_util_hdf5::absence;
-use test_util_hdf5::file;
-use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::native::absence;
+use test_util_hdf5::native::file;
+use test_util_hdf5::native::numeric::ByteOrder;
 use test_util_hdf5::session;
 
 fn resolve_header_address(path: &Path, object_path: &str) -> u64 {

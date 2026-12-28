@@ -34,7 +34,7 @@ use libhdf5_sys::h5t::H5T_pad_t;
 ///
 /// ```
 /// use test_util::temp;
-/// use test_util_hdf5::numeric;
+/// use test_util_hdf5::native::numeric;
 ///
 /// let path = temp::temp_path("chunks.h5");
 /// let values = numeric::write_chunked_sweep(&path, 261, true);
@@ -45,7 +45,7 @@ pub fn write_chunked_sweep(path: &Path, rows: usize, sparse: bool) -> Vec<i32> {
     let values: Vec<i32> = (0..rows * 3)
         .map(|value| i32::try_from(value).unwrap())
         .collect();
-    let file = crate::file::libhdf5_create_v18(path);
+    let file = crate::native::file::libhdf5_create_v18(path);
     let dataset = file
         .new_dataset::<i32>()
         .shape((rows, 3))
@@ -242,7 +242,7 @@ pub fn bit_padding(one: bool) -> H5T_pad_t {
 /// use libhdf5::types::CompoundField;
 /// use libhdf5::types::CompoundType;
 /// use libhdf5::types::TypeDescriptor;
-/// use test_util_hdf5::numeric;
+/// use test_util_hdf5::native::numeric;
 ///
 /// let datatype = Datatype::from_descriptor(&TypeDescriptor::Compound(CompoundType {
 ///     fields: vec![
@@ -315,7 +315,7 @@ pub fn padded_compound(datatype: &Datatype, padding: [bool; 3]) -> Datatype {
 ///
 /// ```
 /// use libhdf5::Datatype;
-/// use test_util_hdf5::numeric;
+/// use test_util_hdf5::native::numeric;
 ///
 /// let base = Datatype::from_type::<f32>()?;
 /// let string = numeric::variable_length_string(&base);
@@ -359,7 +359,7 @@ pub fn variable_length_string(base: &Datatype) -> Datatype {
 /// # use std::error::Error;
 /// use libhdf5::Datatype;
 /// use libhdf5::types::TypeDescriptor;
-/// use test_util_hdf5::numeric;
+/// use test_util_hdf5::native::numeric;
 /// # let dir = tempfile::tempdir()?;
 /// # let file = libhdf5::File::create(dir.path().join("strings.h5"))?;
 ///

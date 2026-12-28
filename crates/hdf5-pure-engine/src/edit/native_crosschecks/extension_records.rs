@@ -4,8 +4,8 @@ use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_metadata::__private::superblock;
 use rstest::rstest;
 use test_util::temp;
-use test_util_hdf5::native_fixtures::Fixture;
-use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::native::fixtures::Fixture;
+use test_util_hdf5::native::numeric::ByteOrder;
 
 use crate::edit;
 use crate::edit::OpeningExtension;

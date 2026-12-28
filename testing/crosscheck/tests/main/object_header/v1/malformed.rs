@@ -27,7 +27,7 @@ use test_util::object_header::{MessageType, v1};
 use test_util::superblock::v0;
 #[cfg(feature = "__libhdf5-1.14")]
 use test_util::widths::Widths;
-use test_util_hdf5::file;
+use test_util_hdf5::native::file;
 use test_util_hdf5::reader::ReadBackend;
 
 /// Deliberately malformed version 1 object-header records.

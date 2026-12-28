@@ -3,8 +3,8 @@ use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_format::__private::FormatWidths;
 use rstest::rstest;
-use test_util_hdf5::file;
 use test_util_hdf5::file_space::oracle;
+use test_util_hdf5::native::file;
 
 use super::workload;
 

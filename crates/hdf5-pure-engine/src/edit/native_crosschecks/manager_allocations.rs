@@ -1,7 +1,7 @@
 use rstest::rstest;
-use test_util_hdf5::file;
 use test_util_hdf5::file_space::oracle;
-use test_util_hdf5::page_managers::{self, Geometry};
+use test_util_hdf5::native::file;
+use test_util_hdf5::native::page_managers::{self, Geometry};
 
 use crate::edit::WriteEngine;
 use crate::edit::test_util as edit_test_util;

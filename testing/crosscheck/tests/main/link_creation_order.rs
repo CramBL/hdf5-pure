@@ -23,7 +23,7 @@ use libhdf5::IterationOrder;
 use libhdf5::plist::group_create::LinkCreationOrder;
 use rstest::rstest;
 #[cfg(feature = "__libhdf5-1.10")]
-use test_util_hdf5::creation_order;
+use test_util_hdf5::native::creation_order;
 #[cfg(feature = "__libhdf5-1.10")]
 use test_util_hdf5::session;
 

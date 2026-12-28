@@ -1,13 +1,13 @@
 //! Fresh reference-library files across reader backends.
 //!
-//! Constructors from [`test_util_hdf5::native_fixtures`] write to owned temporary
+//! Constructors from [`test_util_hdf5::native::fixtures`] write to owned temporary
 //! paths. Tests check native observations, decoded contents, and storage premises.
 #![cfg(feature = "__libhdf5-1.10")]
 
 use rstest::rstest;
 use test_util::temp;
-use test_util_hdf5::native_fixtures::Fixture;
-use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::native::fixtures::Fixture;
+use test_util_hdf5::native::numeric::ByteOrder;
 use test_util_hdf5::reader::ReadBackend;
 
 #[rstest]

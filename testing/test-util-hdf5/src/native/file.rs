@@ -238,7 +238,7 @@ pub fn libhdf5_create_v110_with_widths(
 /// ```
 /// use libhdf5::plist::file_create::Sizeof;
 /// use hdf5_pure_core::{FileSpaceSettings, FileSpaceStrategy, LengthWidth, OffsetWidth};
-/// use test_util_hdf5::file::libhdf5_create_with_widths_and_space;
+/// use test_util_hdf5::native::file::libhdf5_create_with_widths_and_space;
 ///
 /// # let directory = tempfile::tempdir()?;
 /// let path = directory.path().join("native.h5");
@@ -372,9 +372,9 @@ fn create_bounded(path: &Path, low: LibraryVersion) -> libhdf5::File {
 mod tests {
     use rstest::rstest;
 
-    use crate::file;
-    use crate::page_managers;
-    use crate::page_managers::Geometry;
+    use crate::native::file;
+    use crate::native::page_managers;
+    use crate::native::page_managers::Geometry;
 
     #[rstest]
     #[case::small(Geometry::Small)]

@@ -13,7 +13,7 @@ use libhdf5_sys::h5z::H5Z_FILTER_DEFLATE;
 use rstest::rstest;
 use test_util::filter_pipeline::{Pipeline, Version};
 use test_util_hdf5::__private::c_object;
-use test_util_hdf5::file;
+use test_util_hdf5::native::file;
 
 #[rstest]
 #[case::version_one(file::libhdf5_create_earliest, Version::One)]

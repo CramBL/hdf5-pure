@@ -4,7 +4,7 @@ use std::path::Path;
 use hdf5_pure::{ChunkIndex, Error, FileBuilder, UserblockSize};
 use rstest::rstest;
 use test_util_hdf5::dataset::{self, AppendInteropFixture, Unlimited};
-use test_util_hdf5::numeric::ByteOrder;
+use test_util_hdf5::native::numeric::ByteOrder;
 use test_util_hdf5::session;
 
 #[test]

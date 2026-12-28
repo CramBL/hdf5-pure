@@ -5,7 +5,7 @@ use std::path::Path;
 use libhdf5::File;
 use libhdf5::plist::file_create::FileSpaceStrategy;
 
-use crate::file;
+use crate::native::file;
 
 /// Page-size and userblock configurations for manager-placement checks.
 #[derive(Clone, Copy, Debug)]

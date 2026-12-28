@@ -268,7 +268,7 @@ fn a_c_written_filtered_huge_object_has_a_type_two_record(
 #[case::direct(true)]
 fn c_written_filtered_huge_fixtures_expose_both_record_representations(#[case] direct: bool) {
     let path = test_util::temp::temp_path("filtered_huge.h5");
-    test_util_hdf5::fractal_heap::write_filtered_huge(&path, direct);
+    test_util_hdf5::native::fractal_heap::write_filtered_huge(&path, direct);
     let c_file = CFile::open(&path).unwrap();
     let c_id = c_file.dataset("heap_id").unwrap().read_raw::<u8>().unwrap();
     let c_address = c_file

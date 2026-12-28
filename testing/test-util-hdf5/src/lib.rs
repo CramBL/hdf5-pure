@@ -8,45 +8,21 @@
 extern crate alloc;
 
 pub mod __private;
-#[cfg(feature = "libhdf5")]
-pub mod absence;
 pub mod aggregation;
-#[cfg(feature = "__libhdf5-1.10")]
-pub mod allocation_publication;
 pub mod assertion;
 pub mod attr;
-#[cfg(feature = "libhdf5")]
-pub mod attribute_versions;
-#[cfg(feature = "__libhdf5-1.10")]
-pub mod chunk_filter;
-#[cfg(feature = "__libhdf5-1.10")]
-pub mod chunk_index;
-#[cfg(feature = "__libhdf5-1.10")]
-pub mod creation_order;
 pub mod dataset;
 pub mod dense_attributes;
-#[cfg(feature = "libhdf5")]
-pub mod dense_links;
-#[cfg(feature = "__libhdf5-1.10")]
-pub mod exotic_attributes;
-#[cfg(feature = "libhdf5")]
-pub mod file;
 pub mod file_builder;
 pub mod file_space;
 pub mod fixed_string;
 pub mod fixtures;
-#[cfg(feature = "__libhdf5-bundled")]
-pub mod fractal_heap;
 mod free_sections;
 pub mod generic_large;
 pub mod global_heap;
 pub mod heap_allocations;
-#[cfg(feature = "libhdf5")]
-pub mod heap_interop;
 pub mod huge_links;
 pub mod identity;
-#[cfg(feature = "__libhdf5-1.10")]
-pub mod large_page;
 pub mod legacy;
 pub mod legacy_attributes;
 pub mod legacy_chunked;
@@ -56,33 +32,15 @@ pub mod lzf;
 pub mod mat_file;
 pub mod mat_struct_array;
 pub mod modern;
-#[cfg(feature = "__libhdf5-1.10")]
-pub mod native_fixtures;
 #[cfg(feature = "libhdf5")]
-pub mod numeric;
+pub mod native;
 pub mod object_copy;
-#[cfg(feature = "__libhdf5-1.10")]
-pub mod page_dense;
-#[cfg(feature = "__libhdf5-1.10")]
-pub mod page_managers;
-#[cfg(feature = "__libhdf5-1.10")]
-pub mod page_object_headers;
-#[cfg(feature = "__libhdf5-1.10")]
-pub mod page_publication;
 pub mod paged;
 pub mod paged_index;
 pub mod reader;
-#[cfg(feature = "libhdf5")]
-pub mod region;
 pub mod session;
-#[cfg(feature = "libhdf5")]
-pub mod soft_link;
-#[cfg(feature = "__libhdf5-1.10")]
-pub mod space_ownership;
 pub mod storage;
 pub mod symbol_table;
-#[cfg(feature = "libhdf5")]
-pub mod user_defined_link;
 pub mod userblock;
 
 /// Includes the annotated item when the helper's HDF5 1.10 capability is enabled.
@@ -97,7 +55,7 @@ pub mod userblock;
 /// #[test_util_hdf5::hdf5_1_10_tests]
 /// #[test]
 /// fn tracked_group_fixture_has_expected_label() {
-///     assert_eq!(test_util_hdf5::dense_links::GroupOrder::Tracked.label(), "tracked");
+///     assert_eq!(test_util_hdf5::native::dense_links::GroupOrder::Tracked.label(), "tracked");
 /// }
 /// ```
 pub use test_util_macros::hdf5_1_10_tests;

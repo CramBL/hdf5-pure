@@ -18,7 +18,7 @@ use libhdf5_sys::h5p::H5P_DEFAULT;
 
 #[cfg(feature = "__libhdf5-1.10")]
 use crate::__private::c_object;
-use crate::file;
+use crate::native::file;
 
 /// The group storage format used for generated link fixtures.
 #[derive(Clone, Copy, Debug)]

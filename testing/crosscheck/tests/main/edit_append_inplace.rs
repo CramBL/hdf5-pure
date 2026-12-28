@@ -17,9 +17,9 @@ use libhdf5::plist::file_create::FileSpaceStrategy as CStrategy;
 use libhdf5::types::FixedAscii;
 use rstest::rstest;
 
-use test_util_hdf5::absence;
 use test_util_hdf5::dataset::{self, Filter, Unlimited};
-use test_util_hdf5::file;
+use test_util_hdf5::native::absence;
+use test_util_hdf5::native::file;
 use test_util_hdf5::session;
 
 use crate::test_util::c_object;

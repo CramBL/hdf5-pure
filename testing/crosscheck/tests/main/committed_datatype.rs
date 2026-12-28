@@ -47,7 +47,7 @@ use libhdf5::{ObjectReference1, ReferencedObject};
 use rstest::rstest;
 
 use test_util_hdf5::assertion;
-use test_util_hdf5::file;
+use test_util_hdf5::native::file;
 #[cfg(target_endian = "little")]
 use test_util_hdf5::reader::ReadBackend;
 use test_util_hdf5::session;
@@ -629,7 +629,7 @@ fn repack_keeps_committed_type_identity_when_names_decode_identically() {
         "x�",
         &libhdf5::Datatype::from_type::<i32>().unwrap(),
     );
-    test_util_hdf5::dense_links::rename_link_bytes(&native, b"mytype", b"x\xff");
+    test_util_hdf5::native::dense_links::rename_link_bytes(&native, b"mytype", b"x\xff");
     native.close().unwrap();
     hdf5_pure::repack(&source, &destination, &RepackOptions::new()).unwrap();
     let native = libhdf5::File::open(&destination).unwrap();

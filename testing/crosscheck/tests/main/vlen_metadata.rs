@@ -24,7 +24,7 @@ use libhdf5::types::VarLenAscii;
 use libhdf5::types::VarLenUnicode;
 use libhdf5_sys::h5t;
 use rstest::rstest;
-use test_util_hdf5::numeric;
+use test_util_hdf5::native::numeric;
 
 #[rstest]
 #[case::null_terminate(StringPadding::NullTerminate, NativeStringPadding::NullTerminated)]

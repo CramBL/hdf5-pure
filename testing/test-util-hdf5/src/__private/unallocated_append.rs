@@ -21,7 +21,7 @@ use libhdf5::plist::file_create::FileSpaceStrategy;
 use test_util::object_header::MessageType as FixtureMessage;
 use test_util::object_header::v2;
 
-use crate::numeric::ByteOrder;
+use crate::native::numeric::ByteOrder;
 
 use super::c_object;
 
@@ -290,8 +290,8 @@ pub fn read_values(
     range: Option<Range<usize>>,
 ) -> ReadOutcome {
     let native = match capacity {
-        Some(capacity) => crate::file::libhdf5_open_with_page_buffer(path, capacity),
-        None => crate::file::libhdf5_open(path),
+        Some(capacity) => crate::native::file::libhdf5_open_with_page_buffer(path, capacity),
+        None => crate::native::file::libhdf5_open(path),
     };
     let target = native.dataset("d").unwrap();
     let values = match range {

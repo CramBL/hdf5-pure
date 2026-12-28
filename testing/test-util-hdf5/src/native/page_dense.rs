@@ -8,9 +8,9 @@ use libhdf5::file::LibraryVersion;
 use libhdf5::plist::file_create::FileSpaceStrategy;
 use libhdf5::plist::group_create::LinkPhaseChange;
 
-use crate::creation_order::Indexing;
-use crate::dense_links;
-use crate::file;
+use crate::native::creation_order::Indexing;
+use crate::native::dense_links;
+use crate::native::file;
 
 /// The attribute sizes and storage transition of a native PAGE fixture.
 #[derive(Clone, Copy, Debug)]
@@ -83,8 +83,8 @@ impl Contents {
 /// ```
 /// use hdf5_pure_core::AttrValue;
 /// use hdf5_pure_engine::File;
-/// use test_util_hdf5::creation_order::Indexing;
-/// use test_util_hdf5::page_dense::{self, Contents};
+/// use test_util_hdf5::native::creation_order::Indexing;
+/// use test_util_hdf5::native::page_dense::{self, Contents};
 ///
 /// let directory = tempfile::tempdir()?;
 /// let path = directory.path().join("dense.h5");
