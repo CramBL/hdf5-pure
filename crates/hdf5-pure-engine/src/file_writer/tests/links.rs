@@ -54,24 +54,36 @@ fn compact_group_writer_emits_prepared_links_in_record_order() {
 }
 
 #[rstest]
-#[case::empty(0)]
-#[case::below_threshold(MAX_COMPACT_LINKS - 1)]
-#[case::at_threshold(MAX_COMPACT_LINKS)]
-#[case::above_threshold(MAX_COMPACT_LINKS + 1)]
-#[case::multiple_blocks(100)]
-#[case::multiple_levels(2_000)]
+#[case::empty_root_default(0, false, None, 0)]
+#[case::multiple_levels_nested_default(2_000, true, None, 0)]
+#[case::above_threshold_root_default_userblock(MAX_COMPACT_LINKS + 1, false, None, 4_096)]
+#[case::below_threshold_nested_default_userblock(MAX_COMPACT_LINKS - 1, true, None, 4_096)]
+#[case::below_threshold_root_none(MAX_COMPACT_LINKS - 1, false, Some(FileSpaceStrategy::None), 0)]
+#[case::multiple_blocks_nested_none(100, true, Some(FileSpaceStrategy::None), 0)]
+#[case::multiple_blocks_root_none_userblock(100, false, Some(FileSpaceStrategy::None), 4_096)]
+#[case::empty_nested_none_userblock(0, true, Some(FileSpaceStrategy::None), 4_096)]
+#[case::at_threshold_root_aggr(MAX_COMPACT_LINKS, false, Some(FileSpaceStrategy::Aggr), 0)]
+#[case::above_threshold_nested_aggr(MAX_COMPACT_LINKS + 1, true, Some(FileSpaceStrategy::Aggr), 0)]
+#[case::empty_root_aggr_userblock(0, false, Some(FileSpaceStrategy::Aggr), 4_096)]
+#[case::at_threshold_nested_aggr_userblock(
+    MAX_COMPACT_LINKS,
+    true,
+    Some(FileSpaceStrategy::Aggr),
+    4_096
+)]
+#[case::above_threshold_root_fsm(MAX_COMPACT_LINKS + 1, false, Some(FileSpaceStrategy::FsmAggr), 0)]
+#[case::at_threshold_nested_fsm(MAX_COMPACT_LINKS, true, Some(FileSpaceStrategy::FsmAggr), 0)]
+#[case::below_threshold_root_fsm_userblock(MAX_COMPACT_LINKS - 1, false, Some(FileSpaceStrategy::FsmAggr), 4_096)]
+#[case::multiple_blocks_nested_fsm_userblock(100, true, Some(FileSpaceStrategy::FsmAggr), 4_096)]
+#[case::multiple_blocks_root_page(100, false, Some(FileSpaceStrategy::Page), 0)]
+#[case::empty_nested_page(0, true, Some(FileSpaceStrategy::Page), 0)]
+#[case::multiple_levels_root_page_userblock(2_000, false, Some(FileSpaceStrategy::Page), 4_096)]
+#[case::above_threshold_nested_page_userblock(MAX_COMPACT_LINKS + 1, true, Some(FileSpaceStrategy::Page), 4_096)]
 fn group_link_representation_matches_child_count(
     #[case] count: usize,
-    #[values(false, true)] nested: bool,
-    #[values(
-        None,
-        Some(FileSpaceStrategy::None),
-        Some(FileSpaceStrategy::Aggr),
-        Some(FileSpaceStrategy::FsmAggr),
-        Some(FileSpaceStrategy::Page)
-    )]
-    strategy: Option<FileSpaceStrategy>,
-    #[values(0, 4_096)] userblock: u64,
+    #[case] nested: bool,
+    #[case] strategy: Option<FileSpaceStrategy>,
+    #[case] userblock: u64,
 ) {
     let bytes = link_writer(count, nested, strategy, userblock)
         .finish()

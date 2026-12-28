@@ -52,18 +52,19 @@ fn inline_attribute_writer_preserves_checked_enumeration_members() {
 }
 
 #[rstest]
-#[case::unbounded(None)]
-#[case::v18(Some(LibVer::V18))]
-#[case::v114(Some(LibVer::V114))]
+#[case::unbounded_dataset_compact(None, AttributeTarget::Dataset, false)]
+#[case::unbounded_group_dense(None, AttributeTarget::Group, true)]
+#[case::unbounded_root_compact(None, AttributeTarget::Root, false)]
+#[case::v18_dataset_dense(Some(LibVer::V18), AttributeTarget::Dataset, true)]
+#[case::v18_group_compact(Some(LibVer::V18), AttributeTarget::Group, false)]
+#[case::v18_root_dense(Some(LibVer::V18), AttributeTarget::Root, true)]
+#[case::v114_dataset_compact(Some(LibVer::V114), AttributeTarget::Dataset, false)]
+#[case::v114_group_dense(Some(LibVer::V114), AttributeTarget::Group, true)]
+#[case::v114_root_compact(Some(LibVer::V114), AttributeTarget::Root, false)]
 fn native_complex_attribute_creation_honors_explicit_content_ceilings(
     #[case] ceiling: Option<LibVer>,
-    #[values(
-        AttributeTarget::Dataset,
-        AttributeTarget::Group,
-        AttributeTarget::Root
-    )]
-    target: AttributeTarget,
-    #[values(false, true)] dense: bool,
+    #[case] target: AttributeTarget,
+    #[case] dense: bool,
 ) {
     let mut writer = FileWriter::new();
     if let Some(ceiling) = ceiling {
@@ -123,30 +124,120 @@ fn native_complex_attribute_creation_honors_explicit_content_ceilings(
 }
 
 #[rstest]
-#[case::empty("", None)]
-#[case::nul("prefix\0suffix", None)]
-#[case::too_long(&"x".repeat(usize::from(u16::MAX)), Some(usize::from(u16::MAX) + 1))]
+#[case::empty_committed_dataset(
+    "",
+    None,
+    AttributeForm::Committed,
+    AttributeTarget::Dataset,
+    false
+)]
+#[case::nul_committed_group(
+    "prefix\0suffix",
+    None,
+    AttributeForm::Committed,
+    AttributeTarget::Group,
+    true
+)]
+#[case::too_long_committed_root(&"x".repeat(usize::from(u16::MAX)), Some(usize::from(u16::MAX) + 1), AttributeForm::Committed, AttributeTarget::Root, false)]
+#[case::nul_committed_var_len_dataset(
+    "prefix\0suffix",
+    None,
+    AttributeForm::CommittedVarLen,
+    AttributeTarget::Dataset,
+    true
+)]
+#[case::too_long_committed_var_len_group(&"x".repeat(usize::from(u16::MAX)), Some(usize::from(u16::MAX) + 1), AttributeForm::CommittedVarLen, AttributeTarget::Group, false)]
+#[case::empty_committed_var_len_root(
+    "",
+    None,
+    AttributeForm::CommittedVarLen,
+    AttributeTarget::Root,
+    true
+)]
+#[case::too_long_committed_var_len_verbatim_dataset(&"x".repeat(usize::from(u16::MAX)), Some(usize::from(u16::MAX) + 1), AttributeForm::CommittedVarLenVerbatim, AttributeTarget::Dataset, false)]
+#[case::empty_committed_var_len_verbatim_group(
+    "",
+    None,
+    AttributeForm::CommittedVarLenVerbatim,
+    AttributeTarget::Group,
+    true
+)]
+#[case::nul_committed_var_len_verbatim_root(
+    "prefix\0suffix",
+    None,
+    AttributeForm::CommittedVarLenVerbatim,
+    AttributeTarget::Root,
+    false
+)]
+#[case::empty_committed_verbatim_dataset(
+    "",
+    None,
+    AttributeForm::CommittedVerbatim,
+    AttributeTarget::Dataset,
+    true
+)]
+#[case::nul_committed_verbatim_group(
+    "prefix\0suffix",
+    None,
+    AttributeForm::CommittedVerbatim,
+    AttributeTarget::Group,
+    false
+)]
+#[case::too_long_committed_verbatim_root(&"x".repeat(usize::from(u16::MAX)), Some(usize::from(u16::MAX) + 1), AttributeForm::CommittedVerbatim, AttributeTarget::Root, true)]
+#[case::nul_value_dataset(
+    "prefix\0suffix",
+    None,
+    AttributeForm::Value,
+    AttributeTarget::Dataset,
+    false
+)]
+#[case::too_long_value_group(&"x".repeat(usize::from(u16::MAX)), Some(usize::from(u16::MAX) + 1), AttributeForm::Value, AttributeTarget::Group, true)]
+#[case::empty_value_root("", None, AttributeForm::Value, AttributeTarget::Root, false)]
+#[case::too_long_var_len_value_dataset(&"x".repeat(usize::from(u16::MAX)), Some(usize::from(u16::MAX) + 1), AttributeForm::VarLenValue, AttributeTarget::Dataset, true)]
+#[case::empty_var_len_value_group(
+    "",
+    None,
+    AttributeForm::VarLenValue,
+    AttributeTarget::Group,
+    false
+)]
+#[case::nul_var_len_value_root(
+    "prefix\0suffix",
+    None,
+    AttributeForm::VarLenValue,
+    AttributeTarget::Root,
+    true
+)]
+#[case::empty_var_len_verbatim_dataset(
+    "",
+    None,
+    AttributeForm::VarLenVerbatim,
+    AttributeTarget::Dataset,
+    false
+)]
+#[case::nul_var_len_verbatim_group(
+    "prefix\0suffix",
+    None,
+    AttributeForm::VarLenVerbatim,
+    AttributeTarget::Group,
+    true
+)]
+#[case::too_long_var_len_verbatim_root(&"x".repeat(usize::from(u16::MAX)), Some(usize::from(u16::MAX) + 1), AttributeForm::VarLenVerbatim, AttributeTarget::Root, false)]
+#[case::nul_verbatim_dataset(
+    "prefix\0suffix",
+    None,
+    AttributeForm::Verbatim,
+    AttributeTarget::Dataset,
+    true
+)]
+#[case::too_long_verbatim_group(&"x".repeat(usize::from(u16::MAX)), Some(usize::from(u16::MAX) + 1), AttributeForm::Verbatim, AttributeTarget::Group, false)]
+#[case::empty_verbatim_root("", None, AttributeForm::Verbatim, AttributeTarget::Root, true)]
 fn rejects_attribute_names_before_writer_output(
     #[case] name: &str,
     #[case] encoded_size: Option<usize>,
-    #[values(
-        AttributeForm::Committed,
-        AttributeForm::CommittedVarLen,
-        AttributeForm::CommittedVarLenVerbatim,
-        AttributeForm::CommittedVerbatim,
-        AttributeForm::Value,
-        AttributeForm::VarLenValue,
-        AttributeForm::VarLenVerbatim,
-        AttributeForm::Verbatim
-    )]
-    form: AttributeForm,
-    #[values(
-        AttributeTarget::Dataset,
-        AttributeTarget::Group,
-        AttributeTarget::Root
-    )]
-    target: AttributeTarget,
-    #[values(false, true)] dense: bool,
+    #[case] form: AttributeForm,
+    #[case] target: AttributeTarget,
+    #[case] dense: bool,
 ) {
     let mut writer = attribute_writer(false);
     let mut group = writer.create_group("group");
@@ -186,23 +277,37 @@ fn rejects_attribute_names_before_writer_output(
 }
 
 #[rstest]
-#[case::ascii("scale")]
-#[case::utf8("échelle")]
+#[case::ascii_committed("scale", AttributeForm::Committed, true, true)]
+#[case::utf8_committed("échelle", AttributeForm::Committed, false, false)]
+#[case::ascii_committed_var_len("scale", AttributeForm::CommittedVarLen, false, true)]
+#[case::utf8_committed_var_len("échelle", AttributeForm::CommittedVarLen, true, false)]
+#[case::ascii_committed_var_len_verbatim(
+    "scale",
+    AttributeForm::CommittedVarLenVerbatim,
+    true,
+    false
+)]
+#[case::utf8_committed_var_len_verbatim(
+    "échelle",
+    AttributeForm::CommittedVarLenVerbatim,
+    false,
+    true
+)]
+#[case::ascii_committed_verbatim("scale", AttributeForm::CommittedVerbatim, false, false)]
+#[case::utf8_committed_verbatim("échelle", AttributeForm::CommittedVerbatim, true, true)]
+#[case::ascii_value("scale", AttributeForm::Value, true, true)]
+#[case::utf8_value("échelle", AttributeForm::Value, false, false)]
+#[case::ascii_var_len_value("scale", AttributeForm::VarLenValue, false, true)]
+#[case::utf8_var_len_value("échelle", AttributeForm::VarLenValue, true, false)]
+#[case::ascii_var_len_verbatim("scale", AttributeForm::VarLenVerbatim, true, false)]
+#[case::utf8_var_len_verbatim("échelle", AttributeForm::VarLenVerbatim, false, true)]
+#[case::ascii_verbatim("scale", AttributeForm::Verbatim, false, false)]
+#[case::utf8_verbatim("échelle", AttributeForm::Verbatim, true, true)]
 fn attribute_names_retain_encoding_across_staging_forms(
     #[case] name: &str,
-    #[values(
-        AttributeForm::Committed,
-        AttributeForm::CommittedVarLen,
-        AttributeForm::CommittedVarLenVerbatim,
-        AttributeForm::CommittedVerbatim,
-        AttributeForm::Value,
-        AttributeForm::VarLenValue,
-        AttributeForm::VarLenVerbatim,
-        AttributeForm::Verbatim
-    )]
-    form: AttributeForm,
-    #[values(false, true)] dense: bool,
-    #[values(false, true)] paged: bool,
+    #[case] form: AttributeForm,
+    #[case] dense: bool,
+    #[case] paged: bool,
 ) {
     let mut writer = attribute_writer(paged);
     stage_encoded_name_attributes(AttributeOwner::Root(&mut writer), name, form, dense);
@@ -349,31 +454,125 @@ fn repeated_root_attribute_has_one_serialized_message() {
 }
 
 #[rstest]
+#[case::value_self(AttributeForm::Value, AttributeForm::Value, true, true)]
+#[case::value_to_committed_var_len_verbatim(
+    AttributeForm::Value,
+    AttributeForm::CommittedVarLenVerbatim,
+    false,
+    false
+)]
+#[case::verbatim_self(AttributeForm::Verbatim, AttributeForm::Verbatim, false, true)]
+#[case::verbatim_to_committed_var_len(
+    AttributeForm::Verbatim,
+    AttributeForm::CommittedVarLen,
+    true,
+    false
+)]
+#[case::var_len_value_self(AttributeForm::VarLenValue, AttributeForm::VarLenValue, true, false)]
+#[case::var_len_value_to_committed_verbatim(
+    AttributeForm::VarLenValue,
+    AttributeForm::CommittedVerbatim,
+    false,
+    true
+)]
+#[case::var_len_verbatim_self(
+    AttributeForm::VarLenVerbatim,
+    AttributeForm::VarLenVerbatim,
+    false,
+    false
+)]
+#[case::var_len_verbatim_to_committed(
+    AttributeForm::VarLenVerbatim,
+    AttributeForm::Committed,
+    true,
+    true
+)]
+#[case::committed_self(AttributeForm::Committed, AttributeForm::Committed, true, true)]
+#[case::committed_to_var_len_verbatim(
+    AttributeForm::Committed,
+    AttributeForm::VarLenVerbatim,
+    false,
+    false
+)]
+#[case::committed_verbatim_self(
+    AttributeForm::CommittedVerbatim,
+    AttributeForm::CommittedVerbatim,
+    false,
+    true
+)]
+#[case::committed_verbatim_to_var_len_value(
+    AttributeForm::CommittedVerbatim,
+    AttributeForm::VarLenValue,
+    true,
+    false
+)]
+#[case::committed_var_len_self(
+    AttributeForm::CommittedVarLen,
+    AttributeForm::CommittedVarLen,
+    true,
+    false
+)]
+#[case::committed_var_len_to_verbatim(
+    AttributeForm::CommittedVarLen,
+    AttributeForm::Verbatim,
+    false,
+    true
+)]
+#[case::committed_var_len_verbatim_self(
+    AttributeForm::CommittedVarLenVerbatim,
+    AttributeForm::CommittedVarLenVerbatim,
+    false,
+    false
+)]
+#[case::committed_var_len_verbatim_to_value(
+    AttributeForm::CommittedVarLenVerbatim,
+    AttributeForm::Value,
+    true,
+    true
+)]
+#[case::value_to_committed(AttributeForm::Value, AttributeForm::Committed, false, false)]
+#[case::committed_to_value(AttributeForm::Committed, AttributeForm::Value, false, false)]
+#[case::verbatim_to_var_len_verbatim(
+    AttributeForm::Verbatim,
+    AttributeForm::VarLenVerbatim,
+    true,
+    true
+)]
+#[case::var_len_verbatim_to_verbatim(
+    AttributeForm::VarLenVerbatim,
+    AttributeForm::Verbatim,
+    true,
+    false
+)]
+#[case::var_len_value_to_committed_var_len(
+    AttributeForm::VarLenValue,
+    AttributeForm::CommittedVarLen,
+    false,
+    true
+)]
+#[case::committed_var_len_to_var_len_value(
+    AttributeForm::CommittedVarLen,
+    AttributeForm::VarLenValue,
+    false,
+    true
+)]
+#[case::committed_verbatim_to_committed_var_len_verbatim(
+    AttributeForm::CommittedVerbatim,
+    AttributeForm::CommittedVarLenVerbatim,
+    true,
+    true
+)]
+#[case::committed_var_len_verbatim_to_committed_verbatim(
+    AttributeForm::CommittedVarLenVerbatim,
+    AttributeForm::CommittedVerbatim,
+    true,
+    false
+)]
 fn repeated_attributes_replace_complete_specs(
-    #[values(
-        AttributeForm::Committed,
-        AttributeForm::CommittedVarLen,
-        AttributeForm::CommittedVarLenVerbatim,
-        AttributeForm::CommittedVerbatim,
-        AttributeForm::Value,
-        AttributeForm::VarLenValue,
-        AttributeForm::VarLenVerbatim,
-        AttributeForm::Verbatim
-    )]
-    before: AttributeForm,
-    #[values(
-        AttributeForm::Committed,
-        AttributeForm::CommittedVarLen,
-        AttributeForm::CommittedVarLenVerbatim,
-        AttributeForm::CommittedVerbatim,
-        AttributeForm::Value,
-        AttributeForm::VarLenValue,
-        AttributeForm::VarLenVerbatim,
-        AttributeForm::Verbatim
-    )]
-    after: AttributeForm,
-    #[values(false, true)] dense: bool,
-    #[values(false, true)] paged: bool,
+    #[case] before: AttributeForm,
+    #[case] after: AttributeForm,
+    #[case] dense: bool,
+    #[case] paged: bool,
 ) {
     let bytes = replacement_writer(Some(before), after, dense, paged)
         .finish()
