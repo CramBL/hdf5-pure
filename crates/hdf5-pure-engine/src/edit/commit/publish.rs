@@ -572,9 +572,9 @@ impl WriteEngine {
     /// or space already free before this publication. Pending object frees and superseded
     /// managers cannot fund it.
     ///
-    /// Writes the planned blocks before publishing their addresses in the superblock. Publishes
-    /// a smaller EOA before truncating the file, and adopts the planned state after publication
-    /// and any truncation succeed.
+    /// Writes the planned blocks before publishing their addresses in the superblock. Adopts the
+    /// planned state after superblock publication succeeds, before truncating the file to a
+    /// smaller EOF.
     ///
     /// # Errors
     ///
@@ -730,12 +730,6 @@ impl WriteEngine {
         new_sb.set_consistency_flags(self.held_status_flags)?;
         self.publish_persistent_superblock(self.context.propose(new_sb)?.encode()?, purpose)?;
 
-        // Complete EOF publication before removing the trailing suffix.
-        if final_eof < PhysicalAddress::new(self.image.len()) {
-            self.truncate_persistent(final_eof, purpose)?;
-        }
-
-        // Adopt prospective free space after publication and any truncation succeed.
         self.space.adopt_paged_post_free(tail.post, !reused, None);
         self.fsm_dirty = false;
         self.extension_chunks.clear();
@@ -745,8 +739,14 @@ impl WriteEngine {
             page_size,
             old_blocks: new_old_blocks,
         });
-        // The rewritten managers describe persistent free sections at this file length.
-        self.fsm_len = self.image.len();
+        self.fsm_len = final_eof.get();
+
+        // Complete EOF publication before removing the trailing suffix.
+        if final_eof < PhysicalAddress::new(self.image.len()) {
+            self.truncate_persistent(final_eof, purpose)?;
+        }
+
+        debug_assert_eq!(self.image.len(), self.fsm_len);
         Ok(())
     }
 
