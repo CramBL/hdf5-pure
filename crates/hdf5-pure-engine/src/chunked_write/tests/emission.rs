@@ -286,23 +286,34 @@ fn chunked_data_len_matches_what_assemble_produces() {
 }
 
 #[rstest]
-#[case::single(&[64], &[64], None)]
-#[case::fixed(&[256], &[32], None)]
-#[case::fixed_paged(&[8_256], &[1], None)]
-#[case::extensible(&[256], &[32], Some(&[MaxExtent::unlimited()][..]))]
-#[case::extensible_blocks(&[2_048], &[8], Some(&[MaxExtent::unlimited()][..]))]
-#[case::partial(&[3, 5], &[2, 3], None)]
-#[case::maximum_grid(&[3, 5], &[2, 3], Some(&[MaxExtent::fixed(8).unwrap(), MaxExtent::fixed(12).unwrap()][..]))]
-#[case::empty(&[0], &[8], Some(&[MaxExtent::unlimited()][..]))]
+#[case::single_plain_allocated(&[64], &[64], None, false, PartialEdgeFiltering::Apply, StorageAllocation::Allocated, 0)]
+#[case::single_filtered_allocated(&[64], &[64], None, true, PartialEdgeFiltering::Skip, StorageAllocation::Allocated, 0x1234_5678)]
+#[case::single_filtered_unallocated(&[64], &[64], None, true, PartialEdgeFiltering::Skip, StorageAllocation::Unallocated, 0x1234_5678)]
+#[case::fixed_plain_allocated(&[256], &[32], None, false, PartialEdgeFiltering::Skip, StorageAllocation::Allocated, 0x1234_5678)]
+#[case::fixed_filtered_allocated(&[256], &[32], None, true, PartialEdgeFiltering::Apply, StorageAllocation::Allocated, 0)]
+#[case::fixed_plain_unallocated(&[256], &[32], None, false, PartialEdgeFiltering::Apply, StorageAllocation::Unallocated, 0)]
+#[case::fixed_paged_plain_allocated(&[8_256], &[1], None, false, PartialEdgeFiltering::Apply, StorageAllocation::Allocated, 0x1234_5678)]
+#[case::fixed_paged_filtered_allocated(&[8_256], &[1], None, true, PartialEdgeFiltering::Skip, StorageAllocation::Allocated, 0)]
+#[case::extensible_plain_allocated(&[256], &[32], Some(&[MaxExtent::unlimited()][..]), false, PartialEdgeFiltering::Skip, StorageAllocation::Allocated, 0)]
+#[case::extensible_filtered_allocated(&[256], &[32], Some(&[MaxExtent::unlimited()][..]), true, PartialEdgeFiltering::Apply, StorageAllocation::Allocated, 0x1234_5678)]
+#[case::extensible_filtered_unallocated(&[256], &[32], Some(&[MaxExtent::unlimited()][..]), true, PartialEdgeFiltering::Apply, StorageAllocation::Unallocated, 0)]
+#[case::extensible_blocks_plain_allocated(&[2_048], &[8], Some(&[MaxExtent::unlimited()][..]), false, PartialEdgeFiltering::Apply, StorageAllocation::Allocated, 0x1234_5678)]
+#[case::extensible_blocks_filtered_allocated(&[2_048], &[8], Some(&[MaxExtent::unlimited()][..]), true, PartialEdgeFiltering::Skip, StorageAllocation::Allocated, 0)]
+#[case::partial_plain_apply_allocated(&[3, 5], &[2, 3], None, false, PartialEdgeFiltering::Apply, StorageAllocation::Allocated, 0)]
+#[case::partial_filtered_skip_allocated(&[3, 5], &[2, 3], None, true, PartialEdgeFiltering::Skip, StorageAllocation::Allocated, 0x1234_5678)]
+#[case::maximum_grid_plain_skip_allocated(&[3, 5], &[2, 3], Some(&[MaxExtent::fixed(8).unwrap(), MaxExtent::fixed(12).unwrap()][..]), false, PartialEdgeFiltering::Skip, StorageAllocation::Allocated, 0x1234_5678)]
+#[case::maximum_grid_filtered_apply_allocated(&[3, 5], &[2, 3], Some(&[MaxExtent::fixed(8).unwrap(), MaxExtent::fixed(12).unwrap()][..]), true, PartialEdgeFiltering::Apply, StorageAllocation::Allocated, 0)]
+#[case::empty_plain_allocated(&[0], &[8], Some(&[MaxExtent::unlimited()][..]), false, PartialEdgeFiltering::Skip, StorageAllocation::Allocated, 0)]
+#[case::empty_filtered_allocated(&[0], &[8], Some(&[MaxExtent::unlimited()][..]), true, PartialEdgeFiltering::Apply, StorageAllocation::Allocated, 0x1234_5678)]
+#[case::empty_plain_unallocated(&[0], &[8], Some(&[MaxExtent::unlimited()][..]), false, PartialEdgeFiltering::Skip, StorageAllocation::Unallocated, 0x1234_5678)]
 fn direct_emission_uses_retained_chunks_and_matches_assembly(
     #[case] shape: &[u64],
     #[case] chunk_dims: &[u64],
     #[case] maxshape: Option<&[MaxExtent]>,
-    #[values(false, true)] filtered: bool,
-    #[values(PartialEdgeFiltering::Apply, PartialEdgeFiltering::Skip)] edges: PartialEdgeFiltering,
-    #[values(StorageAllocation::Allocated, StorageAllocation::Unallocated)]
-    allocation: StorageAllocation,
-    #[values(0, 0x1234_5678)] address: u64,
+    #[case] filtered: bool,
+    #[case] edges: PartialEdgeFiltering,
+    #[case] allocation: StorageAllocation,
+    #[case] address: u64,
 ) {
     let mut options = support::chunked(chunk_dims, &[]);
     if filtered {

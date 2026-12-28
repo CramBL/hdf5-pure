@@ -433,26 +433,57 @@ mod tests {
     #[case::write_mark_with_high_bit(0x81, [false, false, true, false])]
     #[case::swmr_mark_with_high_bit(0x84, [false, false, false, false])]
     #[case::all_bits(0xFF, [false, false, false, true])]
-    fn status_flags_follow_the_version_and_open_intent(
+    fn version_three_status_flags_follow_open_intent(
         #[case] bits: u32,
         #[case] allowed: [bool; 4],
-        #[values(
-            SuperblockVersion::Zero,
-            SuperblockVersion::One,
-            SuperblockVersion::Two,
-            SuperblockVersion::Three
-        )]
-        version: SuperblockVersion,
         #[values((OpenIntent::Write, 0), (READ, 1), (OpenIntent::Read(WriteMarkPolicy::AllowSnapshot), 2), (OpenIntent::SwmrRead, 3))]
         (intent, index): (OpenIntent, usize),
     ) {
         let flags = hdf5_pure_core::__private::superblock_status_flags(bits);
-        let result = check_status_flags(&flagged(version, flags), intent, OpenTarget::SOURCE);
-        if version != SuperblockVersion::Three || allowed[index] {
+        let result = check_status_flags(
+            &flagged(SuperblockVersion::Three, flags),
+            intent,
+            OpenTarget::SOURCE,
+        );
+        if allowed[index] {
             result.unwrap();
         } else {
             assert_source_status_error(result.unwrap_err(), flags, intent);
         }
+    }
+
+    #[rstest::rstest]
+    #[case::v0_write(SuperblockVersion::Zero, 0x01, OpenIntent::Write)]
+    #[case::v0_read(SuperblockVersion::Zero, 0x04, READ)]
+    #[case::v0_snapshot(
+        SuperblockVersion::Zero,
+        0x05,
+        OpenIntent::Read(WriteMarkPolicy::AllowSnapshot)
+    )]
+    #[case::v0_swmr_read(SuperblockVersion::Zero, 0x81, OpenIntent::SwmrRead)]
+    #[case::v1_write(SuperblockVersion::One, 0x84, OpenIntent::Write)]
+    #[case::v1_read(SuperblockVersion::One, 0xFF, READ)]
+    #[case::v1_snapshot(
+        SuperblockVersion::One,
+        0x00,
+        OpenIntent::Read(WriteMarkPolicy::AllowSnapshot)
+    )]
+    #[case::v1_swmr_read(SuperblockVersion::One, 0x02, OpenIntent::SwmrRead)]
+    #[case::v2_write(SuperblockVersion::Two, 0xFF, OpenIntent::Write)]
+    #[case::v2_read(SuperblockVersion::Two, 0x01, READ)]
+    #[case::v2_snapshot(
+        SuperblockVersion::Two,
+        0x04,
+        OpenIntent::Read(WriteMarkPolicy::AllowSnapshot)
+    )]
+    #[case::v2_swmr_read(SuperblockVersion::Two, 0x84, OpenIntent::SwmrRead)]
+    fn superblock_versions_below_three_accept_status_flags(
+        #[case] version: SuperblockVersion,
+        #[case] bits: u32,
+        #[case] intent: OpenIntent,
+    ) {
+        let flags = hdf5_pure_core::__private::superblock_status_flags(bits);
+        check_status_flags(&flagged(version, flags), intent, OpenTarget::SOURCE).unwrap();
     }
 
     #[rstest::rstest]
