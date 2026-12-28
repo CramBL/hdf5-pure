@@ -333,8 +333,6 @@ use self::commit::PublicationState;
 use self::context::FileContext;
 use self::dataset::FlatDataset;
 use self::free_snapshot::FreeSpaceSnapshot;
-#[cfg(all(test, feature = "std"))]
-use self::group::LinkCreationOrder;
 pub(crate) use self::object_header::OhRegion;
 use self::staging::{CreationRegistry, StagedEdits};
 use crate::error::{Error, FormatError};

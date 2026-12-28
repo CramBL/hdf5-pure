@@ -9,30 +9,9 @@ use alloc::borrow::Cow;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-#[cfg(test)]
-use core::num::NonZeroU32;
-#[cfg(test)]
-use core::num::NonZeroU64;
-#[cfg(test)]
-use core::num::NonZeroUsize;
-
-#[cfg(all(test, feature = "std"))]
-use hdf5_pure_core::__private::FileRange;
-#[cfg(all(test, feature = "std"))]
-use hdf5_pure_core::__private::MetadataFrame;
 use hdf5_pure_core::__private::ReadAt;
-#[cfg(test)]
-use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::Dataspace;
-#[cfg(test)]
-use hdf5_pure_core::FixedPointType;
-#[cfg(test)]
-use hdf5_pure_core::FloatingPointType;
 use hdf5_pure_core::FormatError;
-#[cfg(test)]
-use hdf5_pure_core::OffsetWidth;
-#[cfg(all(test, feature = "std"))]
-use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::RelativeAddress;
 #[cfg(doc)]
 use hdf5_pure_data::__private::ChunkWindow;
@@ -49,45 +28,19 @@ use hdf5_pure_data::__private::WholeAssembly;
 use hdf5_pure_data::__private::{self as read_execution};
 use hdf5_pure_filter::__private::ChunkContext;
 use hdf5_pure_filter::__private::FilterScratch;
-#[cfg(test)]
-use hdf5_pure_format::__private::BTreeV1ChunkNodeBytes;
-#[cfg(test)]
-use hdf5_pure_format::__private::BTreeV2ChunkRecordContext;
 use hdf5_pure_format::__private::ChunkIndexLayout;
-#[cfg(test)]
-use hdf5_pure_format::__private::ChunkRecord;
 use hdf5_pure_format::__private::ChunkedLayoutFlags;
-#[cfg(test)]
-use hdf5_pure_format::__private::DataLayout;
-#[cfg(test)]
-use hdf5_pure_format::__private::ExtensibleArrayCreationParameters;
 use hdf5_pure_format::__private::FilterPipeline;
 use hdf5_pure_format::__private::FormatWidths;
-#[cfg(test)]
-use hdf5_pure_format::__private::LayoutVersion;
 use hdf5_pure_format::__private::Narrow as _;
-#[cfg(test)]
-use hdf5_pure_metadata::__private::chunk_grid::{ChunkGrid, GridOrder};
 use hdf5_pure_metadata::__private::chunk_index;
 use hdf5_pure_metadata::__private::chunk_index::ChunkFiltering;
 use hdf5_pure_metadata::__private::chunk_index::ChunkInfo;
-#[cfg(test)]
-use hdf5_pure_metadata::__private::chunk_index::StoredChunkSize;
 
 use crate::chunk_cache::{
     BatchLookup, CachePass, CachedBytes, ChunkCache, ChunkCoord, RegionReadStart, WholeReadStart,
 };
 use crate::chunk_span::ChunkSpanReader;
-#[cfg(test)]
-use crate::source;
-#[cfg(any(doc, test))]
-use crate::source::Source;
-#[cfg(all(
-    test,
-    feature = "std",
-    any(target_arch = "x86_64", target_arch = "aarch64")
-))]
-use crate::source::SourceReader;
 use crate::source::StoredBytes;
 
 /// Reads and decodes a rank-1 `chunk` from `source`, truncating it to the elements within `extent`.
@@ -211,46 +164,6 @@ fn plan_chunk_spans_from_coords<'a>(
             chunks.map(|chunk| (chunk.info.address, chunk.info.chunk_size.get())),
         ),
     }
-}
-
-/// Reads a leading-dimension row window, decoding only overlapping chunks.
-///
-/// The caller clamps `row_start` and `num_rows` to the dataset. The output holds the selected
-/// rows and the dataset's full inner dimensions. For an empty selection, the reader returns an
-/// empty buffer before converting output dimensions to host-sized indexes. For a scalar layout,
-/// the reader returns `Ok(None)` for the caller to read the whole dataset.
-///
-/// The reader intersects global row and chunk coordinates as [`u64`] values, then converts
-/// offsets within the decoded chunk and output buffer to [`usize`].
-///
-/// The cache holds the parsed index and decoded chunks for reuse across windows. The caller uses
-/// [`CachePass::LRU`] for a single window, or a shared pass for a sweep.
-///
-/// # Errors
-///
-/// Returns [`FormatError::ChunkedReadError`] if the layout is not chunked or its rank differs
-/// from the dataspace rank, [`FormatError::InvalidChunkGeometry`] if a decoded chunk exceeds
-/// the reader's allocation limit, and [`FormatError::OffsetOverflow`] if output byte counts
-/// or strides overflow. Returns [`FormatError::ValueTooLargeForPlatform`] if a required buffer
-/// size, dimension, or buffer index exceeds [`usize::MAX`], and errors from reading
-/// the datatype, fill value, chunk index, or chunk payloads. Returns
-/// [`FormatError::DataSizeMismatch`] if a present chunk decodes to a byte length other than its
-/// full logical size.
-#[cfg(test)]
-pub(crate) fn read_chunked_rows_from_source(
-    source: &(impl ReadAt<RelativeAddress> + ?Sized),
-    spec: RawReadSpec<'_>,
-    widths: FormatWidths,
-    cache: &ChunkCache,
-    pass: CachePass,
-    row_start: u64,
-    num_rows: u64,
-) -> Result<Option<Vec<u8>>, FormatError> {
-    if spec.dataspace().dimensions().is_empty() {
-        return Ok(None);
-    }
-    let region = ReadRegion::rows(spec, row_start, num_rows)?;
-    read_chunked_region_from_source(source, &region, widths, cache, pass).map(Some)
 }
 
 /// Reads intersecting chunks into the region's packed row-major result.
@@ -1014,32 +927,53 @@ mod tests {
     use alloc::collections::BTreeSet;
     use alloc::vec;
     use core::cell::RefCell;
+    use core::num::NonZeroU32;
+    use core::num::NonZeroU64;
+    use core::num::NonZeroUsize;
     use core::ops::Range;
     #[cfg(feature = "std")]
     use std::io::Cursor;
 
     #[cfg(feature = "std")]
+    use hdf5_pure_core::__private::FileRange;
+    #[cfg(feature = "std")]
     use hdf5_pure_core::__private::MetadataBytesExt as _;
+    #[cfg(feature = "std")]
+    use hdf5_pure_core::__private::MetadataFrame;
+    use hdf5_pure_core::AddressRange;
     use hdf5_pure_core::BaseAddress;
     use hdf5_pure_core::Datatype;
     use hdf5_pure_core::DatatypeByteOrder;
     use hdf5_pure_core::FillTime;
     use hdf5_pure_core::FilterId;
+    use hdf5_pure_core::FixedPointType;
     use hdf5_pure_core::FloatingPointLayout;
+    use hdf5_pure_core::FloatingPointType;
     use hdf5_pure_core::LengthWidth;
     use hdf5_pure_core::MaxExtent;
     #[cfg(feature = "std")]
     use hdf5_pure_core::MetadataBytes;
+    use hdf5_pure_core::OffsetWidth;
+    #[cfg(feature = "std")]
+    use hdf5_pure_core::PhysicalAddress;
     use hdf5_pure_data::__private::LogicalChunkSize;
     use hdf5_pure_filter::__private::FILTER_SHUFFLE;
+    use hdf5_pure_format::__private::BTreeV1ChunkNodeBytes;
+    use hdf5_pure_format::__private::BTreeV2ChunkRecordContext;
+    use hdf5_pure_format::__private::ChunkRecord;
     use hdf5_pure_format::__private::DONT_FILTER_PARTIAL_BOUND_CHUNKS;
+    use hdf5_pure_format::__private::DataLayout;
     use hdf5_pure_format::__private::DecodeFrame as _;
+    use hdf5_pure_format::__private::ExtensibleArrayCreationParameters;
     use hdf5_pure_format::__private::FilterDescription;
     use hdf5_pure_format::__private::FilteredSingleChunk;
+    use hdf5_pure_format::__private::LayoutVersion;
     use hdf5_pure_metadata::__private::AddressMap;
     #[cfg(feature = "std")]
     use hdf5_pure_metadata::__private::ImageBounds;
     use hdf5_pure_metadata::__private::ImageFormat;
+    use hdf5_pure_metadata::__private::chunk_grid::{ChunkGrid, GridOrder};
+    use hdf5_pure_metadata::__private::chunk_index::StoredChunkSize;
     use rstest::rstest;
     use test_util::btree::v1 as btree_v1;
     use test_util::btree::v1::{TraversalShape, TraversalTree};
@@ -1050,10 +984,14 @@ mod tests {
     use super::*;
     use crate::chunked_write::ChunkArrayKind;
     use crate::placed_source::PlacedSource;
+    use crate::source;
     use crate::source::BytesSource;
     use crate::source::PhysicalBytes;
     #[cfg(feature = "std")]
     use crate::source::ReadSeekSource;
+    use crate::source::Source;
+    #[cfg(all(feature = "std", any(target_arch = "x86_64", target_arch = "aarch64")))]
+    use crate::source::SourceReader;
     #[cfg(feature = "std")]
     use crate::source::{MetadataCacheConfig, MetadataCachingSource};
 
@@ -1061,6 +999,22 @@ mod tests {
         offsets: OffsetWidth::Eight,
         lengths: LengthWidth::Eight,
     };
+
+    fn read_chunked_rows_from_source(
+        source: &(impl ReadAt<RelativeAddress> + ?Sized),
+        spec: RawReadSpec<'_>,
+        widths: FormatWidths,
+        cache: &ChunkCache,
+        pass: CachePass,
+        row_start: u64,
+        num_rows: u64,
+    ) -> Result<Option<Vec<u8>>, FormatError> {
+        if spec.dataspace().dimensions().is_empty() {
+            return Ok(None);
+        }
+        let region = ReadRegion::rows(spec, row_start, num_rows)?;
+        read_chunked_region_from_source(source, &region, widths, cache, pass).map(Some)
+    }
 
     fn non_zero_usize(value: usize) -> NonZeroUsize {
         NonZeroUsize::new(value).expect("test non-zero value")
