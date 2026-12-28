@@ -1,8 +1,10 @@
 use alloc::collections::BTreeMap;
+use core::fmt;
 
 use hdf5_pure_core::{AttrValue, DeflateLevel};
 #[cfg(feature = "fs")]
 use hdf5_pure_engine::File;
+use hdf5_pure_engine::H5Element;
 use hdf5_pure_mat::{
     ComplexI16, Compression, EmptyMarkerEncoding, EmptySequencePolicy, InvalidNamePolicy,
     MatCategorical, MatColumn, MatDatetime, MatDuration, MatEnum, MatError, MatTable, MatTimetable,
@@ -17,32 +19,32 @@ use serde::{Deserialize as _, Serialize};
 
 use crate::support;
 
-#[derive(Debug, PartialEq, Serialize)]
-struct Nested {
-    tag: String,
-    count: u16,
-}
-
-#[derive(Debug, PartialEq, Serialize)]
-struct AllScalarsAndVectors {
-    flag: bool,
-    f32_val: f32,
-    f64_val: f64,
-    i8_val: i8,
-    i16_val: i16,
-    i32_val: i32,
-    i64_val: i64,
-    u8_val: u8,
-    u16_val: u16,
-    u32_val: u32,
-    u64_val: u64,
-    label: String,
-    samples: Vec<f64>,
-    nested: Nested,
-}
-
 #[test]
-fn to_bytes_serializes_scalars_vectors_strings_and_nested_structs() {
+fn to_bytes_matches_to_bytes_with_default_options() {
+    #[derive(Serialize)]
+    struct Nested {
+        tag: String,
+        count: u16,
+    }
+
+    #[derive(Serialize)]
+    struct AllScalarsAndVectors {
+        flag: bool,
+        f32_val: f32,
+        f64_val: f64,
+        i8_val: i8,
+        i16_val: i16,
+        i32_val: i32,
+        i64_val: i64,
+        u8_val: u8,
+        u16_val: u16,
+        u32_val: u32,
+        u64_val: u64,
+        label: String,
+        samples: Vec<f64>,
+        nested: Nested,
+    }
+
     let payload = AllScalarsAndVectors {
         flag: true,
         f32_val: -1.25,
@@ -67,98 +69,128 @@ fn to_bytes_serializes_scalars_vectors_strings_and_nested_structs() {
     let bytes_with_defaults =
         hdf5_pure_mat::to_bytes_with_options(&payload, &Options::default()).unwrap();
     assert_eq!(bytes, bytes_with_defaults);
+}
 
-    let file = support::open_verified(bytes);
+#[test]
+fn to_bytes_serializes_bool_scalar_as_logical() {
+    #[derive(Serialize)]
+    struct Payload {
+        flag: bool,
+    }
+
+    let file = support::open_verified(hdf5_pure_mat::to_bytes(&Payload { flag: true }).unwrap());
+    let flag_ds = file.dataset("flag").unwrap();
 
     assert_eq!(support::dataset_class(&file, "flag"), "logical");
-    assert_eq!(file.dataset("flag").unwrap().shape().unwrap(), vec![1, 1]);
-    assert_eq!(file.dataset("flag").unwrap().read::<u8>().unwrap(), vec![1]);
+    assert_eq!(flag_ds.shape().unwrap(), vec![1, 1]);
+    assert_eq!(flag_ds.read::<u8>().unwrap(), vec![1]);
     assert_eq!(
-        support::i32_attr(
-            &file.dataset("flag").unwrap().attrs().unwrap(),
-            "MATLAB_int_decode"
-        ),
+        support::i32_attr(&flag_ds.attrs().unwrap(), "MATLAB_int_decode"),
         1
     );
+}
 
-    assert_eq!(support::dataset_class(&file, "f32_val"), "single");
-    assert_eq!(
-        file.dataset("f32_val").unwrap().read::<f32>().unwrap(),
-        vec![-1.25]
+#[rstest]
+#[case::f32(-1.25_f32, "single")]
+#[case::f64(3.5_f64, "double")]
+#[case::i8(-8_i8, "int8")]
+#[case::i16(-16_i16, "int16")]
+#[case::i32(-32_i32, "int32")]
+#[case::i64(-64_i64, "int64")]
+#[case::u8(8_u8, "uint8")]
+#[case::u16(16_u16, "uint16")]
+#[case::u32(32_u32, "uint32")]
+#[case::u64(64_u64, "uint64")]
+fn to_bytes_serializes_numeric_scalar<T>(#[case] value: T, #[case] expected_class: &str)
+where
+    T: H5Element + Serialize + Copy + PartialEq + fmt::Debug,
+{
+    #[derive(Serialize)]
+    struct Payload<V> {
+        value: V,
+    }
+
+    let file = support::open_verified(hdf5_pure_mat::to_bytes(&Payload { value }).unwrap());
+    let ds = file.dataset("value").unwrap();
+
+    assert_eq!(support::dataset_class(&file, "value"), expected_class);
+    assert_eq!(ds.shape().unwrap(), vec![1, 1]);
+    assert_eq!(ds.read::<T>().unwrap(), vec![value]);
+}
+
+#[test]
+fn to_bytes_serializes_string_as_char_array() {
+    #[derive(Serialize)]
+    struct Payload {
+        label: String,
+    }
+
+    let file = support::open_verified(
+        hdf5_pure_mat::to_bytes(&Payload {
+            label: String::from("run1"),
+        })
+        .unwrap(),
     );
-    assert_eq!(support::dataset_class(&file, "f64_val"), "double");
-    assert_eq!(
-        file.dataset("f64_val").unwrap().read::<f64>().unwrap(),
-        vec![3.5]
-    );
-    assert_eq!(support::dataset_class(&file, "i8_val"), "int8");
-    assert_eq!(
-        file.dataset("i8_val").unwrap().read::<i8>().unwrap(),
-        vec![-8]
-    );
-    assert_eq!(support::dataset_class(&file, "i16_val"), "int16");
-    assert_eq!(
-        file.dataset("i16_val").unwrap().read::<i16>().unwrap(),
-        vec![-16]
-    );
-    assert_eq!(support::dataset_class(&file, "i32_val"), "int32");
-    assert_eq!(
-        file.dataset("i32_val").unwrap().read::<i32>().unwrap(),
-        vec![-32]
-    );
-    assert_eq!(support::dataset_class(&file, "i64_val"), "int64");
-    assert_eq!(
-        file.dataset("i64_val").unwrap().read::<i64>().unwrap(),
-        vec![-64]
-    );
-    assert_eq!(support::dataset_class(&file, "u8_val"), "uint8");
-    assert_eq!(
-        file.dataset("u8_val").unwrap().read::<u8>().unwrap(),
-        vec![8]
-    );
-    assert_eq!(support::dataset_class(&file, "u16_val"), "uint16");
-    assert_eq!(
-        file.dataset("u16_val").unwrap().read::<u16>().unwrap(),
-        vec![16]
-    );
-    assert_eq!(support::dataset_class(&file, "u32_val"), "uint32");
-    assert_eq!(
-        file.dataset("u32_val").unwrap().read::<u32>().unwrap(),
-        vec![32]
-    );
-    assert_eq!(support::dataset_class(&file, "u64_val"), "uint64");
-    assert_eq!(
-        file.dataset("u64_val").unwrap().read::<u64>().unwrap(),
-        vec![64]
-    );
+    let label_ds = file.dataset("label").unwrap();
 
     assert_eq!(support::dataset_class(&file, "label"), "char");
-    assert_eq!(file.dataset("label").unwrap().shape().unwrap(), vec![4, 1]);
+    assert_eq!(label_ds.shape().unwrap(), vec![4, 1]);
     assert_eq!(
-        file.dataset("label").unwrap().read::<u16>().unwrap(),
+        label_ds.read::<u16>().unwrap(),
         vec![
             u16::from(b'r'),
             u16::from(b'u'),
             u16::from(b'n'),
-            u16::from(b'1')
+            u16::from(b'1'),
         ]
     );
     assert_eq!(
-        support::i32_attr(
-            &file.dataset("label").unwrap().attrs().unwrap(),
-            "MATLAB_int_decode"
-        ),
+        support::i32_attr(&label_ds.attrs().unwrap(), "MATLAB_int_decode"),
         2
     );
+}
+
+#[test]
+fn to_bytes_serializes_f64_vector_as_column_vector() {
+    #[derive(Serialize)]
+    struct Payload {
+        samples: Vec<f64>,
+    }
+
+    let file = support::open_verified(
+        hdf5_pure_mat::to_bytes(&Payload {
+            samples: vec![1.0, 2.0, 3.0],
+        })
+        .unwrap(),
+    );
+    let samples_ds = file.dataset("samples").unwrap();
 
     assert_eq!(support::dataset_class(&file, "samples"), "double");
-    assert_eq!(
-        file.dataset("samples").unwrap().shape().unwrap(),
-        vec![1, 3]
-    );
-    assert_eq!(
-        file.dataset("samples").unwrap().read::<f64>().unwrap(),
-        vec![1.0, 2.0, 3.0]
+    assert_eq!(samples_ds.shape().unwrap(), vec![1, 3]);
+    assert_eq!(samples_ds.read::<f64>().unwrap(), vec![1.0, 2.0, 3.0]);
+}
+
+#[test]
+fn to_bytes_serializes_nested_struct_with_field_order() {
+    #[derive(Serialize)]
+    struct Nested {
+        tag: String,
+        count: u16,
+    }
+
+    #[derive(Serialize)]
+    struct Payload {
+        nested: Nested,
+    }
+
+    let file = support::open_verified(
+        hdf5_pure_mat::to_bytes(&Payload {
+            nested: Nested {
+                tag: String::from("ok"),
+                count: 7,
+            },
+        })
+        .unwrap(),
     );
 
     assert_eq!(support::group_class(&file, "nested"), "struct");
@@ -180,35 +212,99 @@ fn to_bytes_serializes_scalars_vectors_strings_and_nested_structs() {
 }
 
 #[test]
-fn matrix_serializes_column_major_and_preserves_empty_shapes() {
-    #[derive(Serialize)]
-    struct Matrices {
-        f64_mat: Matrix<f64>,
-        bool_mat: Matrix<bool>,
-        complex_mat: Matrix<ComplexI16>,
-        empty_f64: Matrix<f64>,
-        empty_complex: Matrix<ComplexI16>,
-    }
-
+fn matrix_zeros_sets_dimensions_and_zero_elements() {
     let z = Matrix::<i32>::zeros(2, 3);
     assert_eq!(z.rows(), 2);
     assert_eq!(z.cols(), 3);
     assert_eq!(z.data(), &[0, 0, 0, 0, 0, 0]);
     assert_eq!(z.into_data(), vec![0; 6]);
+}
 
-    let value = Matrices {
-        f64_mat: Matrix::from_row_major(2, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]),
-        bool_mat: Matrix::from_row_major(2, 2, vec![true, false, false, true]),
-        complex_mat: Matrix::from_row_major(
-            2,
-            2,
-            vec![
-                ComplexI16::new(1, -1),
-                ComplexI16::new(2, -2),
-                ComplexI16::new(3, -3),
-                ComplexI16::new(4, -4),
-            ],
-        ),
+#[test]
+fn matrix_f64_serializes_in_column_major_order() {
+    #[derive(Serialize)]
+    struct Payload {
+        f64_mat: Matrix<f64>,
+    }
+
+    let file = support::open_verified(
+        hdf5_pure_mat::to_bytes(&Payload {
+            f64_mat: Matrix::from_row_major(2, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]),
+        })
+        .unwrap(),
+    );
+    let f64_ds = file.dataset("f64_mat").unwrap();
+
+    assert_eq!(support::dataset_class(&file, "f64_mat"), "double");
+    assert_eq!(f64_ds.shape().unwrap(), vec![3, 2]);
+    assert_eq!(
+        f64_ds.read::<f64>().unwrap(),
+        vec![1.0, 4.0, 2.0, 5.0, 3.0, 6.0]
+    );
+}
+
+#[test]
+fn matrix_bool_serializes_as_logical_dataset() {
+    #[derive(Serialize)]
+    struct Payload {
+        bool_mat: Matrix<bool>,
+    }
+
+    let file = support::open_verified(
+        hdf5_pure_mat::to_bytes(&Payload {
+            bool_mat: Matrix::from_row_major(2, 2, vec![true, false, false, true]),
+        })
+        .unwrap(),
+    );
+    let bool_ds = file.dataset("bool_mat").unwrap();
+
+    assert_eq!(support::dataset_class(&file, "bool_mat"), "logical");
+    assert_eq!(bool_ds.shape().unwrap(), vec![2, 2]);
+    assert_eq!(bool_ds.read::<u8>().unwrap(), vec![1, 0, 0, 1]);
+}
+
+#[test]
+fn matrix_complex_i16_serializes_in_column_major_order() {
+    #[derive(Serialize)]
+    struct Payload {
+        complex_mat: Matrix<ComplexI16>,
+    }
+
+    let file = support::open_verified(
+        hdf5_pure_mat::to_bytes(&Payload {
+            complex_mat: Matrix::from_row_major(
+                2,
+                2,
+                vec![
+                    ComplexI16::new(1, -1),
+                    ComplexI16::new(2, -2),
+                    ComplexI16::new(3, -3),
+                    ComplexI16::new(4, -4),
+                ],
+            ),
+        })
+        .unwrap(),
+    );
+    let complex_ds = file.dataset("complex_mat").unwrap();
+
+    assert_eq!(support::dataset_class(&file, "complex_mat"), "int16");
+    assert_eq!(complex_ds.shape().unwrap(), vec![2, 2]);
+    let expected_complex: Vec<u8> = [(1i16, -1i16), (3, -3), (2, -2), (4, -4)]
+        .into_iter()
+        .flat_map(|(re, im)| re.to_le_bytes().into_iter().chain(im.to_le_bytes()))
+        .collect();
+    assert_eq!(complex_ds.read_raw().unwrap(), expected_complex);
+}
+
+#[test]
+fn empty_matrices_preserve_shapes_under_cell_empty_sequence_policy() {
+    #[derive(Serialize)]
+    struct EmptyMatrices {
+        empty_f64: Matrix<f64>,
+        empty_complex: Matrix<ComplexI16>,
+    }
+
+    let value = EmptyMatrices {
         empty_f64: Matrix::from_row_major(0, 3, Vec::new()),
         empty_complex: Matrix::from_row_major(0, 2, Vec::new()),
     };
@@ -222,28 +318,6 @@ fn matrix_serializes_column_major_and_preserves_empty_shapes() {
     assert_eq!(bytes, options_bytes);
 
     let file = support::open_verified(bytes);
-
-    let f64_ds = file.dataset("f64_mat").unwrap();
-    assert_eq!(support::dataset_class(&file, "f64_mat"), "double");
-    assert_eq!(f64_ds.shape().unwrap(), vec![3, 2]);
-    assert_eq!(
-        f64_ds.read::<f64>().unwrap(),
-        vec![1.0, 4.0, 2.0, 5.0, 3.0, 6.0]
-    );
-
-    let bool_ds = file.dataset("bool_mat").unwrap();
-    assert_eq!(support::dataset_class(&file, "bool_mat"), "logical");
-    assert_eq!(bool_ds.shape().unwrap(), vec![2, 2]);
-    assert_eq!(bool_ds.read::<u8>().unwrap(), vec![1, 0, 0, 1]);
-
-    let complex_ds = file.dataset("complex_mat").unwrap();
-    assert_eq!(support::dataset_class(&file, "complex_mat"), "int16");
-    assert_eq!(complex_ds.shape().unwrap(), vec![2, 2]);
-    let expected_complex: Vec<u8> = [(1i16, -1i16), (3, -3), (2, -2), (4, -4)]
-        .into_iter()
-        .flat_map(|(re, im)| re.to_le_bytes().into_iter().chain(im.to_le_bytes()))
-        .collect();
-    assert_eq!(complex_ds.read_raw().unwrap(), expected_complex);
 
     let empty_f64_ds = file.dataset("empty_f64").unwrap();
     assert_eq!(support::dataset_class(&file, "empty_f64"), "double");
@@ -350,37 +424,22 @@ fn complex_i16_rejects_a_map_with_key(
 }
 
 #[test]
-fn to_bytes_with_options_honors_string_class_null_variant_empty_and_name_policies() {
+fn to_bytes_with_modern_strings_writes_string_object_and_mcos_subsystem() {
     #[derive(Serialize)]
-    enum Mode {
-        Fast,
-        Slow,
-    }
-
-    #[derive(Serialize)]
-    struct Record {
+    struct Payload {
         label: String,
-        maybe: Option<u32>,
-        fast_mode: Mode,
-        slow_mode: Mode,
-        empty: Vec<f64>,
     }
 
-    let record = Record {
-        label: String::from("hello"),
-        maybe: None,
-        fast_mode: Mode::Fast,
-        slow_mode: Mode::Slow,
-        empty: Vec::new(),
-    };
-
-    let options = Options::with_modern_strings()
-        .with_null_policy(NullPolicy::Omit)
-        .with_unit_variant_encoding(UnitVariantEncoding::Index)
-        .with_empty_sequence_policy(EmptySequencePolicy::Cell)
-        .with_empty_marker_encoding(EmptyMarkerEncoding::ZeroElement);
-    let file =
-        support::open_verified(hdf5_pure_mat::to_bytes_with_options(&record, &options).unwrap());
+    let options = Options::with_modern_strings();
+    let file = support::open_verified(
+        hdf5_pure_mat::to_bytes_with_options(
+            &Payload {
+                label: String::from("hello"),
+            },
+            &options,
+        )
+        .unwrap(),
+    );
 
     assert_eq!(support::dataset_class(&file, "label"), "string");
     assert_eq!(
@@ -390,47 +449,56 @@ fn to_bytes_with_options_honors_string_class_null_variant_empty_and_name_policie
         ),
         3
     );
-    let missing_err = file.dataset("maybe").unwrap_err();
-    test_util_hdf5::assertion::path_not_found(missing_err, "maybe");
-    assert_eq!(support::dataset_class(&file, "fast_mode"), "uint32");
-    assert_eq!(
-        file.dataset("fast_mode").unwrap().read::<u32>().unwrap(),
-        vec![0]
-    );
-    assert_eq!(support::dataset_class(&file, "slow_mode"), "uint32");
-    assert_eq!(
-        file.dataset("slow_mode").unwrap().read::<u32>().unwrap(),
-        vec![1]
-    );
-    assert_eq!(support::dataset_class(&file, "empty"), "cell");
-    assert_eq!(file.dataset("empty").unwrap().shape().unwrap(), vec![0, 0]);
     assert_eq!(
         file.group("#subsystem#").unwrap().datasets().unwrap(),
         vec!["MCOS"]
     );
+}
 
-    let named = support::open_verified(hdf5_pure_mat::to_bytes(&record).unwrap());
-    assert_eq!(support::dataset_class(&named, "fast_mode"), "char");
-    assert_eq!(
-        named.dataset("fast_mode").unwrap().read::<u16>().unwrap(),
-        vec![
-            u16::from(b'F'),
-            u16::from(b'a'),
-            u16::from(b's'),
-            u16::from(b't')
-        ]
-    );
-    assert_eq!(support::dataset_class(&named, "maybe"), "struct");
+#[test]
+fn to_bytes_default_null_policy_writes_empty_struct_for_none() {
+    #[derive(Serialize)]
+    struct Payload {
+        maybe: Option<u32>,
+    }
+
+    let file = support::open_verified(hdf5_pure_mat::to_bytes(&Payload { maybe: None }).unwrap());
+
+    assert_eq!(support::dataset_class(&file, "maybe"), "struct");
     assert_eq!(
         support::u32_attr(
-            &named.dataset("maybe").unwrap().attrs().unwrap(),
+            &file.dataset("maybe").unwrap().attrs().unwrap(),
             "MATLAB_empty"
         ),
         1
     );
+}
 
-    let error_null = Options::default().with_null_policy(NullPolicy::Error);
-    let err = hdf5_pure_mat::to_bytes_with_options(&record, &error_null).unwrap_err();
+#[test]
+fn to_bytes_null_policy_omit_excludes_none_field() {
+    #[derive(Serialize)]
+    struct Payload {
+        maybe: Option<u32>,
+    }
+
+    let options = Options::default().with_null_policy(NullPolicy::Omit);
+    let file = support::open_verified(
+        hdf5_pure_mat::to_bytes_with_options(&Payload { maybe: None }, &options).unwrap(),
+    );
+
+    let missing_err = file.dataset("maybe").unwrap_err();
+    test_util_hdf5::assertion::path_not_found(missing_err, "maybe");
+}
+
+#[test]
+fn to_bytes_null_policy_error_rejects_none_field_and_root() {
+    #[derive(Serialize)]
+    struct Payload {
+        maybe: Option<u32>,
+    }
+
+    let options = Options::default().with_null_policy(NullPolicy::Error);
+    let err = hdf5_pure_mat::to_bytes_with_options(&Payload { maybe: None }, &options).unwrap_err();
     assert!(
         matches!(
             err,
@@ -442,7 +510,8 @@ fn to_bytes_with_options_honors_string_class_null_variant_empty_and_name_policie
         err.to_string(),
         "unsupported for MAT v7.3: null value, which the options reject"
     );
-    let root_err = hdf5_pure_mat::to_bytes_with_options(&None::<Record>, &error_null).unwrap_err();
+
+    let root_err = hdf5_pure_mat::to_bytes_with_options(&None::<Payload>, &options).unwrap_err();
     assert!(
         matches!(
             root_err,
@@ -450,27 +519,126 @@ fn to_bytes_with_options_honors_string_class_null_variant_empty_and_name_policie
         ),
         "{root_err:?}"
     );
+}
 
-    let mut bad_names = BTreeMap::new();
-    bad_names.insert(String::from("1 bad"), 1.0f64);
-    bad_names.insert(String::from("end"), 2.0f64);
+#[test]
+fn to_bytes_default_unit_variant_encoding_writes_variant_name() {
+    #[derive(Serialize)]
+    enum Mode {
+        Fast,
+    }
+
+    #[derive(Serialize)]
+    struct Payload {
+        fast_mode: Mode,
+    }
+
+    let file = support::open_verified(
+        hdf5_pure_mat::to_bytes(&Payload {
+            fast_mode: Mode::Fast,
+        })
+        .unwrap(),
+    );
+
+    assert_eq!(support::dataset_class(&file, "fast_mode"), "char");
+    assert_eq!(
+        file.dataset("fast_mode").unwrap().read::<u16>().unwrap(),
+        vec![
+            u16::from(b'F'),
+            u16::from(b'a'),
+            u16::from(b's'),
+            u16::from(b't'),
+        ]
+    );
+}
+
+#[test]
+fn to_bytes_unit_variant_encoding_index_writes_u32_discriminants() {
+    #[derive(Serialize)]
+    enum Mode {
+        Fast,
+        Slow,
+    }
+
+    #[derive(Serialize)]
+    struct Payload {
+        fast_mode: Mode,
+        slow_mode: Mode,
+    }
+
+    let options = Options::default().with_unit_variant_encoding(UnitVariantEncoding::Index);
+    let file = support::open_verified(
+        hdf5_pure_mat::to_bytes_with_options(
+            &Payload {
+                fast_mode: Mode::Fast,
+                slow_mode: Mode::Slow,
+            },
+            &options,
+        )
+        .unwrap(),
+    );
+
+    assert_eq!(support::dataset_class(&file, "fast_mode"), "uint32");
+    assert_eq!(
+        file.dataset("fast_mode").unwrap().read::<u32>().unwrap(),
+        vec![0]
+    );
+    assert_eq!(support::dataset_class(&file, "slow_mode"), "uint32");
+    assert_eq!(
+        file.dataset("slow_mode").unwrap().read::<u32>().unwrap(),
+        vec![1]
+    );
+}
+
+#[test]
+fn to_bytes_empty_sequence_cell_with_zero_element_marker_writes_zero_shape_cell() {
+    #[derive(Serialize)]
+    struct Payload {
+        empty: Vec<f64>,
+    }
+
+    let options = Options::default()
+        .with_empty_sequence_policy(EmptySequencePolicy::Cell)
+        .with_empty_marker_encoding(EmptyMarkerEncoding::ZeroElement);
+    let file = support::open_verified(
+        hdf5_pure_mat::to_bytes_with_options(&Payload { empty: Vec::new() }, &options).unwrap(),
+    );
+
+    assert_eq!(support::dataset_class(&file, "empty"), "cell");
+    assert_eq!(file.dataset("empty").unwrap().shape().unwrap(), vec![0, 0]);
+}
+
+#[test]
+fn to_bytes_rejects_invalid_matlab_map_keys_by_default() {
+    let bad_names = BTreeMap::from([
+        (String::from("1 bad"), 1.0_f64),
+        (String::from("end"), 2.0_f64),
+    ]);
 
     let err = hdf5_pure_mat::to_bytes_with_options(&bad_names, &Options::default()).unwrap_err();
     assert!(
         matches!(&err, MatError::Custom(msg) if msg.contains("invalid MATLAB name")),
         "{err:?}"
     );
+}
 
-    let sanitized_opts = Options::default().with_invalid_name_policy(InvalidNamePolicy::Sanitize);
-    let sanitized = support::open_verified(
-        hdf5_pure_mat::to_bytes_with_options(&bad_names, &sanitized_opts).unwrap(),
-    );
+#[test]
+fn to_bytes_invalid_name_policy_sanitize_rewrites_invalid_map_keys() {
+    let bad_names = BTreeMap::from([
+        (String::from("1 bad"), 1.0_f64),
+        (String::from("end"), 2.0_f64),
+    ]);
+
+    let options = Options::default().with_invalid_name_policy(InvalidNamePolicy::Sanitize);
+    let file =
+        support::open_verified(hdf5_pure_mat::to_bytes_with_options(&bad_names, &options).unwrap());
+
     assert_eq!(
-        sanitized.dataset("x1_bad").unwrap().read::<f64>().unwrap(),
+        file.dataset("x1_bad").unwrap().read::<f64>().unwrap(),
         vec![1.0]
     );
     assert_eq!(
-        sanitized.dataset("end_").unwrap().read::<f64>().unwrap(),
+        file.dataset("end_").unwrap().read::<f64>().unwrap(),
         vec![2.0]
     );
 }
@@ -635,7 +803,7 @@ fn mat_table_rejects_an_invalid_row_count(#[case] num_rows: f64, #[case] expecte
 }
 
 #[test]
-fn mat_table_and_timetable_deserialize_columns_and_metadata() {
+fn mat_table_deserializes_columns_and_metadata() {
     let table_json = r#"{
         "@__hdf5_pure_table_meta__": {
             "row_names": ["r1", "r2"],
@@ -704,7 +872,10 @@ fn mat_table_and_timetable_deserialize_columns_and_metadata() {
     assert_eq!(table.column("extra").unwrap().kind(), "other");
     assert_eq!(table.column("extra"), Some(&MatColumn::Other));
     assert!(table.column("missing").is_none());
+}
 
+#[test]
+fn mat_timetable_deserializes_row_times_and_columns() {
     let timetable_json = r#"{
         "@__hdf5_pure_table_meta__": {
             "row_times": {"kind": "datetime", "value": {"millis_utc": [1000.0, 2000.0]}}
@@ -729,7 +900,10 @@ fn mat_table_and_timetable_deserialize_columns_and_metadata() {
             .millis_utc,
         vec![1000.0, 2000.0]
     );
+}
 
+#[test]
+fn mat_column_rejects_value_before_kind() {
     let err = serde_json::from_str::<MatColumn>(r#"{"value": 1, "kind": "numeric"}"#).unwrap_err();
     assert!(err.to_string().contains("expected `kind` first"), "{err:?}");
 }
