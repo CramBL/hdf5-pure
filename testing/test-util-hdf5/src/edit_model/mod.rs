@@ -1,5 +1,7 @@
 mod config;
 mod model;
+#[cfg(feature = "libhdf5")]
+mod native;
 mod op;
 mod oracle;
 mod runner;
@@ -11,6 +13,10 @@ pub use self::model::AbstractModel;
 pub use self::model::DatasetState;
 pub use self::model::GroupState;
 pub use self::model::TreeState;
+#[cfg(feature = "libhdf5")]
+pub use self::native::assert_native_checkpoint;
+#[cfg(feature = "libhdf5")]
+pub use self::native::assert_native_tree_state;
 pub use self::op::ATTR_NAMES;
 pub use self::op::AppendPayload;
 pub use self::op::AttrTarget;
