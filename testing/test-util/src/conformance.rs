@@ -34,6 +34,11 @@ impl<'a> ChecksummedFrame<'a> {
     }
 
     #[must_use]
+    pub const fn frame(&self) -> &FrameSpec<'a> {
+        &self.frame
+    }
+
+    #[must_use]
     pub const fn bytes(&self) -> &'a [u8] {
         self.frame.bytes()
     }
@@ -391,6 +396,7 @@ mod tests {
         image.extend_from_slice(b"SUFF");
 
         let frame = ChecksummedFrame::subframe(&image, start..end);
+        assert_eq!(frame.frame(), &FrameSpec::subframe(&image, start..end));
         assert_eq!(frame.bytes(), image.as_slice());
         assert_eq!(frame.range(), start..end);
 
