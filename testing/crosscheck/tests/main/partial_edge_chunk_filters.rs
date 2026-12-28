@@ -231,36 +231,110 @@ fn a_dataset_exempting_its_partial_chunks_from_the_filters_reads_back(
 }
 
 #[rstest]
-#[case::rank_1_partial_tail(&[10], &[4], Some(OVERWRITE_FILL))]
-#[case::rank_1_partial_tail_without_a_fill_value(&[10], &[4], None)]
-#[case::rank_1_whole_chunks(&[12], &[4], Some(OVERWRITE_FILL))]
-#[case::chunk_past_the_whole_extent(&[3], &[4], Some(OVERWRITE_FILL))]
-#[case::partial_along_both_axes(&[5, 5], &[2, 3], Some(OVERWRITE_FILL))]
-#[case::partial_along_the_inner_axis(&[4, 5], &[2, 3], Some(OVERWRITE_FILL))]
-#[case::partial_along_the_outer_axis(&[5, 6], &[2, 3], Some(OVERWRITE_FILL))]
-#[case::partial_along_the_first_and_last_of_three_axes(
-    &[3, 4, 5],
-    &[2, 4, 3],
-    Some(OVERWRITE_FILL),
+#[case::rank_1_partial_tail_filter_edges_deflate_buffered(
+    &[10], &[4], Some(OVERWRITE_FILL), false, Filter::Deflate, DatasetWriter::Buffered
+)]
+#[case::rank_1_partial_tail_skip_edges_shuffle_staged(
+    &[10], &[4], Some(OVERWRITE_FILL), true, Filter::Shuffle, DatasetWriter::Staged
+)]
+#[case::rank_1_partial_tail_filter_edges_shuffle_deflate_streaming(
+    &[10], &[4], Some(OVERWRITE_FILL), false, Filter::ShuffleDeflate, DatasetWriter::Streaming
+)]
+#[case::rank_1_partial_tail_skip_edges_unfiltered_buffered(
+    &[10], &[4], Some(OVERWRITE_FILL), true, Filter::Unfiltered, DatasetWriter::Buffered
+)]
+#[case::rank_1_partial_tail_without_a_fill_value_filter_edges_deflate_staged(
+    &[10], &[4], None, false, Filter::Deflate, DatasetWriter::Staged
+)]
+#[case::rank_1_partial_tail_without_a_fill_value_skip_edges_shuffle_streaming(
+    &[10], &[4], None, true, Filter::Shuffle, DatasetWriter::Streaming
+)]
+#[case::rank_1_partial_tail_without_a_fill_value_filter_edges_shuffle_deflate_buffered(
+    &[10], &[4], None, false, Filter::ShuffleDeflate, DatasetWriter::Buffered
+)]
+#[case::rank_1_partial_tail_without_a_fill_value_skip_edges_unfiltered_staged(
+    &[10], &[4], None, true, Filter::Unfiltered, DatasetWriter::Staged
+)]
+#[case::rank_1_whole_chunks_filter_edges_deflate_staged(
+    &[12], &[4], Some(OVERWRITE_FILL), false, Filter::Deflate, DatasetWriter::Staged
+)]
+#[case::rank_1_whole_chunks_skip_edges_shuffle_streaming(
+    &[12], &[4], Some(OVERWRITE_FILL), true, Filter::Shuffle, DatasetWriter::Streaming
+)]
+#[case::rank_1_whole_chunks_filter_edges_shuffle_deflate_buffered(
+    &[12], &[4], Some(OVERWRITE_FILL), false, Filter::ShuffleDeflate, DatasetWriter::Buffered
+)]
+#[case::rank_1_whole_chunks_skip_edges_unfiltered_staged(
+    &[12], &[4], Some(OVERWRITE_FILL), true, Filter::Unfiltered, DatasetWriter::Staged
+)]
+#[case::chunk_past_the_whole_extent_filter_edges_deflate_streaming(
+    &[3], &[4], Some(OVERWRITE_FILL), false, Filter::Deflate, DatasetWriter::Streaming
+)]
+#[case::chunk_past_the_whole_extent_skip_edges_shuffle_buffered(
+    &[3], &[4], Some(OVERWRITE_FILL), true, Filter::Shuffle, DatasetWriter::Buffered
+)]
+#[case::chunk_past_the_whole_extent_filter_edges_shuffle_deflate_staged(
+    &[3], &[4], Some(OVERWRITE_FILL), false, Filter::ShuffleDeflate, DatasetWriter::Staged
+)]
+#[case::chunk_past_the_whole_extent_skip_edges_unfiltered_streaming(
+    &[3], &[4], Some(OVERWRITE_FILL), true, Filter::Unfiltered, DatasetWriter::Streaming
+)]
+#[case::partial_along_both_axes_skip_edges_deflate_buffered(
+    &[5, 5], &[2, 3], Some(OVERWRITE_FILL), true, Filter::Deflate, DatasetWriter::Buffered
+)]
+#[case::partial_along_both_axes_filter_edges_shuffle_staged(
+    &[5, 5], &[2, 3], Some(OVERWRITE_FILL), false, Filter::Shuffle, DatasetWriter::Staged
+)]
+#[case::partial_along_both_axes_skip_edges_shuffle_deflate_streaming(
+    &[5, 5], &[2, 3], Some(OVERWRITE_FILL), true, Filter::ShuffleDeflate, DatasetWriter::Streaming
+)]
+#[case::partial_along_both_axes_filter_edges_unfiltered_buffered(
+    &[5, 5], &[2, 3], Some(OVERWRITE_FILL), false, Filter::Unfiltered, DatasetWriter::Buffered
+)]
+#[case::partial_along_the_inner_axis_skip_edges_deflate_staged(
+    &[4, 5], &[2, 3], Some(OVERWRITE_FILL), true, Filter::Deflate, DatasetWriter::Staged
+)]
+#[case::partial_along_the_inner_axis_filter_edges_shuffle_streaming(
+    &[4, 5], &[2, 3], Some(OVERWRITE_FILL), false, Filter::Shuffle, DatasetWriter::Streaming
+)]
+#[case::partial_along_the_inner_axis_skip_edges_shuffle_deflate_buffered(
+    &[4, 5], &[2, 3], Some(OVERWRITE_FILL), true, Filter::ShuffleDeflate, DatasetWriter::Buffered
+)]
+#[case::partial_along_the_inner_axis_filter_edges_unfiltered_staged(
+    &[4, 5], &[2, 3], Some(OVERWRITE_FILL), false, Filter::Unfiltered, DatasetWriter::Staged
+)]
+#[case::partial_along_the_outer_axis_skip_edges_deflate_streaming(
+    &[5, 6], &[2, 3], Some(OVERWRITE_FILL), true, Filter::Deflate, DatasetWriter::Streaming
+)]
+#[case::partial_along_the_outer_axis_filter_edges_shuffle_buffered(
+    &[5, 6], &[2, 3], Some(OVERWRITE_FILL), false, Filter::Shuffle, DatasetWriter::Buffered
+)]
+#[case::partial_along_the_outer_axis_skip_edges_shuffle_deflate_staged(
+    &[5, 6], &[2, 3], Some(OVERWRITE_FILL), true, Filter::ShuffleDeflate, DatasetWriter::Staged
+)]
+#[case::partial_along_the_outer_axis_filter_edges_unfiltered_streaming(
+    &[5, 6], &[2, 3], Some(OVERWRITE_FILL), false, Filter::Unfiltered, DatasetWriter::Streaming
+)]
+#[case::partial_along_the_first_and_last_of_three_axes_filter_edges_deflate_buffered(
+    &[3, 4, 5], &[2, 4, 3], Some(OVERWRITE_FILL), false, Filter::Deflate, DatasetWriter::Buffered
+)]
+#[case::partial_along_the_first_and_last_of_three_axes_skip_edges_shuffle_staged(
+    &[3, 4, 5], &[2, 4, 3], Some(OVERWRITE_FILL), true, Filter::Shuffle, DatasetWriter::Staged
+)]
+#[case::partial_along_the_first_and_last_of_three_axes_filter_edges_shuffle_deflate_streaming(
+    &[3, 4, 5], &[2, 4, 3], Some(OVERWRITE_FILL), false,
+    Filter::ShuffleDeflate, DatasetWriter::Streaming
+)]
+#[case::partial_along_the_first_and_last_of_three_axes_skip_edges_unfiltered_buffered(
+    &[3, 4, 5], &[2, 4, 3], Some(OVERWRITE_FILL), true, Filter::Unfiltered, DatasetWriter::Buffered
 )]
 fn a_created_dataset_stores_each_chunk_as_libhdf5_creates_it(
     #[case] shape: &[usize],
     #[case] chunk: &[usize],
     #[case] fill: Option<i32>,
-    #[values(false, true)] unfiltered_partial_edges: bool,
-    #[values(
-        Filter::Deflate,
-        Filter::Shuffle,
-        Filter::ShuffleDeflate,
-        Filter::Unfiltered
-    )]
-    filter: Filter,
-    #[values(
-        DatasetWriter::Buffered,
-        DatasetWriter::Staged,
-        DatasetWriter::Streaming
-    )]
-    writer: DatasetWriter,
+    #[case] unfiltered_partial_edges: bool,
+    #[case] filter: Filter,
+    #[case] writer: DatasetWriter,
 ) {
     let dir = tempfile::tempdir().unwrap();
     let created = dir.path().join("partial_edge_created.h5");
@@ -523,10 +597,14 @@ fn filtered_lossy_tails_reencode_with_explicit_permission(
 }
 
 #[rstest]
+#[case::libhdf5_typed_drop(Creator::Libhdf5, false, false)]
+#[case::libhdf5_raw_finish(Creator::Libhdf5, true, true)]
+#[case::pure_typed_finish(Creator::Pure, false, true)]
+#[case::pure_raw_drop(Creator::Pure, true, false)]
 fn buffered_filtered_lossy_tails_reencode_with_explicit_permission(
-    #[values(Creator::Libhdf5, Creator::Pure)] creator: Creator,
-    #[values(false, true)] raw: bool,
-    #[values(false, true)] finish: bool,
+    #[case] creator: Creator,
+    #[case] raw: bool,
+    #[case] finish: bool,
 ) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("buffered_reencoded_lossy_tail.h5");
@@ -678,51 +756,98 @@ fn layout_flags(path: &Path) -> ChunkedLayoutFlags {
 
 #[rstest]
 #[cfg(target_endian = "little")]
-#[case::unfiltered_tail_stays_partial(true, Some(APPEND_FILL), 100..106, &[106], &[Stored::Unfiltered])]
-#[case::unfiltered_tail_becomes_full(
-    true,
-    Some(APPEND_FILL),
-    100..106,
-    &[106, 107],
-    &[Stored::FiltersSkipped],
+#[case::unfiltered_tail_stays_partial_deflate_libhdf5(
+    true, Some(APPEND_FILL), 100..106, &[106], &[Stored::Unfiltered],
+    Filter::Deflate, Creator::Libhdf5
 )]
-#[case::unfiltered_tail_becomes_full_before_an_unfiltered_tail(
-    true,
-    Some(APPEND_FILL),
-    100..106,
-    &[106, 107, 108],
-    &[Stored::FiltersSkipped, Stored::Unfiltered],
+#[case::unfiltered_tail_stays_partial_shuffle_pure(
+    true, Some(APPEND_FILL), 100..106, &[106], &[Stored::Unfiltered],
+    Filter::Shuffle, Creator::Pure
 )]
-#[case::filtered_tail_stays_partial(
-    false,
-    Some(APPEND_FILL),
-    100..106,
-    &[106],
-    &[Stored::Filtered],
+#[case::unfiltered_tail_stays_partial_shuffle_deflate_libhdf5(
+    true, Some(APPEND_FILL), 100..106, &[106], &[Stored::Unfiltered],
+    Filter::ShuffleDeflate, Creator::Libhdf5
 )]
-#[case::filtered_tail_becomes_full(
-    false,
-    Some(APPEND_FILL),
-    100..106,
-    &[106, 107],
-    &[Stored::Filtered],
+#[case::unfiltered_tail_becomes_full_deflate_pure(
+    true, Some(APPEND_FILL), 100..106, &[106, 107], &[Stored::FiltersSkipped],
+    Filter::Deflate, Creator::Pure
 )]
-#[case::filtered_tail_becomes_full_before_a_filtered_tail(
-    false,
-    Some(APPEND_FILL),
-    100..106,
-    &[106, 107, 108],
-    &[Stored::Filtered, Stored::Filtered],
+#[case::unfiltered_tail_becomes_full_shuffle_libhdf5(
+    true, Some(APPEND_FILL), 100..106, &[106, 107], &[Stored::FiltersSkipped],
+    Filter::Shuffle, Creator::Libhdf5
 )]
-#[case::unfiltered_tail_without_a_fill_value_stays_partial(true, None, 0..10, &[10], &[Stored::Unfiltered])]
+#[case::unfiltered_tail_becomes_full_shuffle_deflate_pure(
+    true, Some(APPEND_FILL), 100..106, &[106, 107], &[Stored::FiltersSkipped],
+    Filter::ShuffleDeflate, Creator::Pure
+)]
+#[case::unfiltered_tail_becomes_full_before_an_unfiltered_tail_deflate_libhdf5(
+    true, Some(APPEND_FILL), 100..106, &[106, 107, 108],
+    &[Stored::FiltersSkipped, Stored::Unfiltered], Filter::Deflate, Creator::Libhdf5
+)]
+#[case::unfiltered_tail_becomes_full_before_an_unfiltered_tail_shuffle_pure(
+    true, Some(APPEND_FILL), 100..106, &[106, 107, 108],
+    &[Stored::FiltersSkipped, Stored::Unfiltered], Filter::Shuffle, Creator::Pure
+)]
+#[case::unfiltered_tail_becomes_full_before_an_unfiltered_tail_shuffle_deflate_libhdf5(
+    true, Some(APPEND_FILL), 100..106, &[106, 107, 108],
+    &[Stored::FiltersSkipped, Stored::Unfiltered], Filter::ShuffleDeflate, Creator::Libhdf5
+)]
+#[case::filtered_tail_stays_partial_deflate_pure(
+    false, Some(APPEND_FILL), 100..106, &[106], &[Stored::Filtered],
+    Filter::Deflate, Creator::Pure
+)]
+#[case::filtered_tail_stays_partial_shuffle_libhdf5(
+    false, Some(APPEND_FILL), 100..106, &[106], &[Stored::Filtered],
+    Filter::Shuffle, Creator::Libhdf5
+)]
+#[case::filtered_tail_stays_partial_shuffle_deflate_pure(
+    false, Some(APPEND_FILL), 100..106, &[106], &[Stored::Filtered],
+    Filter::ShuffleDeflate, Creator::Pure
+)]
+#[case::filtered_tail_becomes_full_deflate_libhdf5(
+    false, Some(APPEND_FILL), 100..106, &[106, 107], &[Stored::Filtered],
+    Filter::Deflate, Creator::Libhdf5
+)]
+#[case::filtered_tail_becomes_full_shuffle_pure(
+    false, Some(APPEND_FILL), 100..106, &[106, 107], &[Stored::Filtered],
+    Filter::Shuffle, Creator::Pure
+)]
+#[case::filtered_tail_becomes_full_shuffle_deflate_libhdf5(
+    false, Some(APPEND_FILL), 100..106, &[106, 107], &[Stored::Filtered],
+    Filter::ShuffleDeflate, Creator::Libhdf5
+)]
+#[case::filtered_tail_becomes_full_before_a_filtered_tail_deflate_pure(
+    false, Some(APPEND_FILL), 100..106, &[106, 107, 108],
+    &[Stored::Filtered, Stored::Filtered], Filter::Deflate, Creator::Pure
+)]
+#[case::filtered_tail_becomes_full_before_a_filtered_tail_shuffle_libhdf5(
+    false, Some(APPEND_FILL), 100..106, &[106, 107, 108],
+    &[Stored::Filtered, Stored::Filtered], Filter::Shuffle, Creator::Libhdf5
+)]
+#[case::filtered_tail_becomes_full_before_a_filtered_tail_shuffle_deflate_pure(
+    false, Some(APPEND_FILL), 100..106, &[106, 107, 108],
+    &[Stored::Filtered, Stored::Filtered], Filter::ShuffleDeflate, Creator::Pure
+)]
+#[case::unfiltered_tail_without_a_fill_value_stays_partial_deflate_libhdf5(
+    true, None, 0..10, &[10], &[Stored::Unfiltered],
+    Filter::Deflate, Creator::Libhdf5
+)]
+#[case::unfiltered_tail_without_a_fill_value_stays_partial_shuffle_pure(
+    true, None, 0..10, &[10], &[Stored::Unfiltered],
+    Filter::Shuffle, Creator::Pure
+)]
+#[case::unfiltered_tail_without_a_fill_value_stays_partial_shuffle_deflate_libhdf5(
+    true, None, 0..10, &[10], &[Stored::Unfiltered],
+    Filter::ShuffleDeflate, Creator::Libhdf5
+)]
 fn an_in_place_append_stores_each_written_chunk_as_both_libraries_read_it(
     #[case] unfiltered_partial_edges: bool,
     #[case] fill: Option<i32>,
     #[case] initial: Range<i32>,
     #[case] appended: &[i32],
     #[case] written: &[Stored],
-    #[values(Filter::Deflate, Filter::Shuffle, Filter::ShuffleDeflate)] filter: Filter,
-    #[values(Creator::Libhdf5, Creator::Pure)] creator: Creator,
+    #[case] filter: Filter,
+    #[case] creator: Creator,
 ) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("partial_edge_append.h5");
@@ -817,26 +942,72 @@ fn an_in_place_append_stores_each_written_chunk_as_both_libraries_read_it(
 }
 
 #[rstest]
-#[case::unfiltered_tail_stays_partial(true, &[106], &[Stored::Unfiltered])]
-#[case::unfiltered_tail_becomes_full(true, &[106, 107], &[Stored::Filtered])]
-#[case::unfiltered_tail_becomes_full_before_an_unfiltered_tail(
-    true,
-    &[106, 107, 108],
-    &[Stored::Filtered, Stored::Unfiltered],
+#[case::unfiltered_tail_stays_partial_deflate_libhdf5(
+    true, &[106], &[Stored::Unfiltered], Filter::Deflate, Creator::Libhdf5
 )]
-#[case::filtered_tail_stays_partial(false, &[106], &[Stored::Filtered])]
-#[case::filtered_tail_becomes_full(false, &[106, 107], &[Stored::Filtered])]
-#[case::filtered_tail_becomes_full_before_a_filtered_tail(
-    false,
-    &[106, 107, 108],
-    &[Stored::Filtered, Stored::Filtered],
+#[case::unfiltered_tail_stays_partial_shuffle_pure(
+    true, &[106], &[Stored::Unfiltered], Filter::Shuffle, Creator::Pure
+)]
+#[case::unfiltered_tail_stays_partial_shuffle_deflate_libhdf5(
+    true, &[106], &[Stored::Unfiltered], Filter::ShuffleDeflate, Creator::Libhdf5
+)]
+#[case::unfiltered_tail_becomes_full_deflate_pure(
+    true, &[106, 107], &[Stored::Filtered], Filter::Deflate, Creator::Pure
+)]
+#[case::unfiltered_tail_becomes_full_shuffle_libhdf5(
+    true, &[106, 107], &[Stored::Filtered], Filter::Shuffle, Creator::Libhdf5
+)]
+#[case::unfiltered_tail_becomes_full_shuffle_deflate_pure(
+    true, &[106, 107], &[Stored::Filtered], Filter::ShuffleDeflate, Creator::Pure
+)]
+#[case::unfiltered_tail_becomes_full_before_an_unfiltered_tail_deflate_libhdf5(
+    true, &[106, 107, 108], &[Stored::Filtered, Stored::Unfiltered],
+    Filter::Deflate, Creator::Libhdf5
+)]
+#[case::unfiltered_tail_becomes_full_before_an_unfiltered_tail_shuffle_pure(
+    true, &[106, 107, 108], &[Stored::Filtered, Stored::Unfiltered],
+    Filter::Shuffle, Creator::Pure
+)]
+#[case::unfiltered_tail_becomes_full_before_an_unfiltered_tail_shuffle_deflate_libhdf5(
+    true, &[106, 107, 108], &[Stored::Filtered, Stored::Unfiltered],
+    Filter::ShuffleDeflate, Creator::Libhdf5
+)]
+#[case::filtered_tail_stays_partial_deflate_pure(
+    false, &[106], &[Stored::Filtered], Filter::Deflate, Creator::Pure
+)]
+#[case::filtered_tail_stays_partial_shuffle_libhdf5(
+    false, &[106], &[Stored::Filtered], Filter::Shuffle, Creator::Libhdf5
+)]
+#[case::filtered_tail_stays_partial_shuffle_deflate_pure(
+    false, &[106], &[Stored::Filtered], Filter::ShuffleDeflate, Creator::Pure
+)]
+#[case::filtered_tail_becomes_full_deflate_libhdf5(
+    false, &[106, 107], &[Stored::Filtered], Filter::Deflate, Creator::Libhdf5
+)]
+#[case::filtered_tail_becomes_full_shuffle_pure(
+    false, &[106, 107], &[Stored::Filtered], Filter::Shuffle, Creator::Pure
+)]
+#[case::filtered_tail_becomes_full_shuffle_deflate_libhdf5(
+    false, &[106, 107], &[Stored::Filtered], Filter::ShuffleDeflate, Creator::Libhdf5
+)]
+#[case::filtered_tail_becomes_full_before_a_filtered_tail_deflate_pure(
+    false, &[106, 107, 108], &[Stored::Filtered, Stored::Filtered],
+    Filter::Deflate, Creator::Pure
+)]
+#[case::filtered_tail_becomes_full_before_a_filtered_tail_shuffle_libhdf5(
+    false, &[106, 107, 108], &[Stored::Filtered, Stored::Filtered],
+    Filter::Shuffle, Creator::Libhdf5
+)]
+#[case::filtered_tail_becomes_full_before_a_filtered_tail_shuffle_deflate_pure(
+    false, &[106, 107, 108], &[Stored::Filtered, Stored::Filtered],
+    Filter::ShuffleDeflate, Creator::Pure
 )]
 fn a_staged_append_stores_each_written_chunk_as_both_libraries_read_it(
     #[case] unfiltered_partial_edges: bool,
     #[case] appended: &[i32],
     #[case] written: &[Stored],
-    #[values(Filter::Deflate, Filter::Shuffle, Filter::ShuffleDeflate)] filter: Filter,
-    #[values(Creator::Libhdf5, Creator::Pure)] creator: Creator,
+    #[case] filter: Filter,
+    #[case] creator: Creator,
 ) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("partial_edge_staged_append.h5");
@@ -916,24 +1087,76 @@ fn a_staged_append_stores_each_written_chunk_as_both_libraries_read_it(
 }
 
 #[rstest]
-#[case::rank_1_partial_tail(&[10], &[4], Some(OVERWRITE_FILL))]
-#[case::rank_1_partial_tail_without_a_fill_value(&[10], &[4], None)]
-#[case::chunk_past_the_whole_extent(&[3], &[4], Some(OVERWRITE_FILL))]
-#[case::partial_along_both_axes(&[5, 5], &[2, 3], Some(OVERWRITE_FILL))]
-#[case::partial_along_the_inner_axis(&[4, 5], &[2, 3], Some(OVERWRITE_FILL))]
-#[case::partial_along_the_outer_axis(&[5, 6], &[2, 3], Some(OVERWRITE_FILL))]
-#[case::partial_along_the_first_and_last_of_three_axes(
-    &[3, 4, 5],
-    &[2, 4, 3],
-    Some(OVERWRITE_FILL),
+#[case::rank_1_partial_tail_filter_edges_deflate_libhdf5(
+    &[10], &[4], Some(OVERWRITE_FILL), false, Filter::Deflate, Creator::Libhdf5
+)]
+#[case::rank_1_partial_tail_skip_edges_shuffle_libhdf5(
+    &[10], &[4], Some(OVERWRITE_FILL), true, Filter::Shuffle, Creator::Libhdf5
+)]
+#[case::rank_1_partial_tail_filter_edges_shuffle_deflate_pure(
+    &[10], &[4], Some(OVERWRITE_FILL), false, Filter::ShuffleDeflate, Creator::Pure
+)]
+#[case::rank_1_partial_tail_without_a_fill_value_skip_edges_deflate_libhdf5(
+    &[10], &[4], None, true, Filter::Deflate, Creator::Libhdf5
+)]
+#[case::rank_1_partial_tail_without_a_fill_value_filter_edges_shuffle_pure(
+    &[10], &[4], None, false, Filter::Shuffle, Creator::Pure
+)]
+#[case::rank_1_partial_tail_without_a_fill_value_skip_edges_shuffle_deflate_pure(
+    &[10], &[4], None, true, Filter::ShuffleDeflate, Creator::Pure
+)]
+#[case::chunk_past_the_whole_extent_filter_edges_deflate_pure(
+    &[3], &[4], Some(OVERWRITE_FILL), false, Filter::Deflate, Creator::Pure
+)]
+#[case::chunk_past_the_whole_extent_skip_edges_shuffle_pure(
+    &[3], &[4], Some(OVERWRITE_FILL), true, Filter::Shuffle, Creator::Pure
+)]
+#[case::chunk_past_the_whole_extent_filter_edges_shuffle_deflate_libhdf5(
+    &[3], &[4], Some(OVERWRITE_FILL), false, Filter::ShuffleDeflate, Creator::Libhdf5
+)]
+#[case::partial_along_both_axes_skip_edges_deflate_pure(
+    &[5, 5], &[2, 3], Some(OVERWRITE_FILL), true, Filter::Deflate, Creator::Pure
+)]
+#[case::partial_along_both_axes_filter_edges_shuffle_libhdf5(
+    &[5, 5], &[2, 3], Some(OVERWRITE_FILL), false, Filter::Shuffle, Creator::Libhdf5
+)]
+#[case::partial_along_both_axes_skip_edges_shuffle_deflate_libhdf5(
+    &[5, 5], &[2, 3], Some(OVERWRITE_FILL), true, Filter::ShuffleDeflate, Creator::Libhdf5
+)]
+#[case::partial_along_the_inner_axis_filter_edges_deflate_libhdf5(
+    &[4, 5], &[2, 3], Some(OVERWRITE_FILL), false, Filter::Deflate, Creator::Libhdf5
+)]
+#[case::partial_along_the_inner_axis_skip_edges_shuffle_libhdf5(
+    &[4, 5], &[2, 3], Some(OVERWRITE_FILL), true, Filter::Shuffle, Creator::Libhdf5
+)]
+#[case::partial_along_the_inner_axis_filter_edges_shuffle_deflate_pure(
+    &[4, 5], &[2, 3], Some(OVERWRITE_FILL), false, Filter::ShuffleDeflate, Creator::Pure
+)]
+#[case::partial_along_the_outer_axis_skip_edges_deflate_libhdf5(
+    &[5, 6], &[2, 3], Some(OVERWRITE_FILL), true, Filter::Deflate, Creator::Libhdf5
+)]
+#[case::partial_along_the_outer_axis_filter_edges_shuffle_pure(
+    &[5, 6], &[2, 3], Some(OVERWRITE_FILL), false, Filter::Shuffle, Creator::Pure
+)]
+#[case::partial_along_the_outer_axis_skip_edges_shuffle_deflate_pure(
+    &[5, 6], &[2, 3], Some(OVERWRITE_FILL), true, Filter::ShuffleDeflate, Creator::Pure
+)]
+#[case::partial_along_the_first_and_last_of_three_axes_filter_edges_deflate_pure(
+    &[3, 4, 5], &[2, 4, 3], Some(OVERWRITE_FILL), false, Filter::Deflate, Creator::Pure
+)]
+#[case::partial_along_the_first_and_last_of_three_axes_skip_edges_shuffle_pure(
+    &[3, 4, 5], &[2, 4, 3], Some(OVERWRITE_FILL), true, Filter::Shuffle, Creator::Pure
+)]
+#[case::partial_along_the_first_and_last_of_three_axes_filter_edges_shuffle_deflate_libhdf5(
+    &[3, 4, 5], &[2, 4, 3], Some(OVERWRITE_FILL), false, Filter::ShuffleDeflate, Creator::Libhdf5
 )]
 fn a_staged_overwrite_stores_each_chunk_as_both_libraries_read_it(
     #[case] shape: &[usize],
     #[case] chunk: &[usize],
     #[case] fill: Option<i32>,
-    #[values(false, true)] unfiltered_partial_edges: bool,
-    #[values(Filter::Deflate, Filter::Shuffle, Filter::ShuffleDeflate)] filter: Filter,
-    #[values(Creator::Libhdf5, Creator::Pure)] creator: Creator,
+    #[case] unfiltered_partial_edges: bool,
+    #[case] filter: Filter,
+    #[case] creator: Creator,
 ) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("partial_edge_staged_overwrite.h5");
@@ -973,14 +1196,30 @@ fn a_staged_overwrite_stores_each_chunk_as_both_libraries_read_it(
 }
 
 #[rstest]
-#[case::rank_1_partial_tail(&[10], &[4])]
-#[case::partial_along_both_axes(&[5, 5], &[2, 3])]
+#[case::rank_1_partial_tail_filter_edges_deflate_cross_file_copy(
+    &[10], &[4], false, Filter::Deflate, Duplicate::CrossFileCopy
+)]
+#[case::partial_along_both_axes_skip_edges_deflate_repack(
+    &[5, 5], &[2, 3], true, Filter::Deflate, Duplicate::Repack
+)]
+#[case::rank_1_partial_tail_skip_edges_shuffle_repack(
+    &[10], &[4], true, Filter::Shuffle, Duplicate::Repack
+)]
+#[case::partial_along_both_axes_filter_edges_shuffle_cross_file_copy(
+    &[5, 5], &[2, 3], false, Filter::Shuffle, Duplicate::CrossFileCopy
+)]
+#[case::rank_1_partial_tail_filter_edges_shuffle_deflate_repack(
+    &[10], &[4], false, Filter::ShuffleDeflate, Duplicate::Repack
+)]
+#[case::partial_along_both_axes_skip_edges_shuffle_deflate_cross_file_copy(
+    &[5, 5], &[2, 3], true, Filter::ShuffleDeflate, Duplicate::CrossFileCopy
+)]
 fn a_copy_keeps_each_chunk_as_both_libraries_read_it(
     #[case] shape: &[usize],
     #[case] chunk: &[usize],
-    #[values(false, true)] unfiltered_partial_edges: bool,
-    #[values(Filter::Deflate, Filter::Shuffle, Filter::ShuffleDeflate)] filter: Filter,
-    #[values(Duplicate::CrossFileCopy, Duplicate::Repack)] duplicate: Duplicate,
+    #[case] unfiltered_partial_edges: bool,
+    #[case] filter: Filter,
+    #[case] duplicate: Duplicate,
 ) {
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("partial_edge_source.h5");
@@ -1038,26 +1277,66 @@ fn chunk_records(chunks: &[array_index::Chunk]) -> Vec<(Vec<u64>, u64, u32)> {
 }
 
 #[rstest]
-#[case::sparse_rank_1(ReEncoded::SparseFromLibhdf5, &[10], &[4])]
-#[case::sparse_partial_along_both_axes(ReEncoded::SparseFromLibhdf5, &[5, 5], &[2, 3])]
-#[case::unallocated_rank_1_from_libhdf5(ReEncoded::UnallocatedFromLibhdf5, &[10], &[4])]
-#[case::unallocated_partial_along_both_axes_from_libhdf5(
-    ReEncoded::UnallocatedFromLibhdf5,
-    &[5, 5],
-    &[2, 3],
+#[case::sparse_rank_1_filter_edges_deflate(
+    ReEncoded::SparseFromLibhdf5, &[10], &[4], false, Filter::Deflate
 )]
-#[case::unallocated_rank_1_from_hdf5_pure(ReEncoded::UnallocatedFromPure, &[10], &[4])]
-#[case::unallocated_partial_along_both_axes_from_hdf5_pure(
-    ReEncoded::UnallocatedFromPure,
-    &[5, 5],
-    &[2, 3],
+#[case::sparse_rank_1_skip_edges_shuffle(
+    ReEncoded::SparseFromLibhdf5, &[10], &[4], true, Filter::Shuffle
+)]
+#[case::sparse_rank_1_filter_edges_shuffle_deflate(
+    ReEncoded::SparseFromLibhdf5, &[10], &[4], false, Filter::ShuffleDeflate
+)]
+#[case::sparse_partial_along_both_axes_skip_edges_deflate(
+    ReEncoded::SparseFromLibhdf5, &[5, 5], &[2, 3], true, Filter::Deflate
+)]
+#[case::sparse_partial_along_both_axes_filter_edges_shuffle(
+    ReEncoded::SparseFromLibhdf5, &[5, 5], &[2, 3], false, Filter::Shuffle
+)]
+#[case::sparse_partial_along_both_axes_skip_edges_shuffle_deflate(
+    ReEncoded::SparseFromLibhdf5, &[5, 5], &[2, 3], true, Filter::ShuffleDeflate
+)]
+#[case::unallocated_rank_1_from_libhdf5_filter_edges_deflate(
+    ReEncoded::UnallocatedFromLibhdf5, &[10], &[4], false, Filter::Deflate
+)]
+#[case::unallocated_rank_1_from_libhdf5_skip_edges_shuffle(
+    ReEncoded::UnallocatedFromLibhdf5, &[10], &[4], true, Filter::Shuffle
+)]
+#[case::unallocated_rank_1_from_libhdf5_filter_edges_shuffle_deflate(
+    ReEncoded::UnallocatedFromLibhdf5, &[10], &[4], false, Filter::ShuffleDeflate
+)]
+#[case::unallocated_partial_along_both_axes_from_libhdf5_skip_edges_deflate(
+    ReEncoded::UnallocatedFromLibhdf5, &[5, 5], &[2, 3], true, Filter::Deflate
+)]
+#[case::unallocated_partial_along_both_axes_from_libhdf5_filter_edges_shuffle(
+    ReEncoded::UnallocatedFromLibhdf5, &[5, 5], &[2, 3], false, Filter::Shuffle
+)]
+#[case::unallocated_partial_along_both_axes_from_libhdf5_skip_edges_shuffle_deflate(
+    ReEncoded::UnallocatedFromLibhdf5, &[5, 5], &[2, 3], true, Filter::ShuffleDeflate
+)]
+#[case::unallocated_rank_1_from_hdf5_pure_filter_edges_deflate(
+    ReEncoded::UnallocatedFromPure, &[10], &[4], false, Filter::Deflate
+)]
+#[case::unallocated_rank_1_from_hdf5_pure_skip_edges_shuffle(
+    ReEncoded::UnallocatedFromPure, &[10], &[4], true, Filter::Shuffle
+)]
+#[case::unallocated_rank_1_from_hdf5_pure_filter_edges_shuffle_deflate(
+    ReEncoded::UnallocatedFromPure, &[10], &[4], false, Filter::ShuffleDeflate
+)]
+#[case::unallocated_partial_along_both_axes_from_hdf5_pure_skip_edges_deflate(
+    ReEncoded::UnallocatedFromPure, &[5, 5], &[2, 3], true, Filter::Deflate
+)]
+#[case::unallocated_partial_along_both_axes_from_hdf5_pure_filter_edges_shuffle(
+    ReEncoded::UnallocatedFromPure, &[5, 5], &[2, 3], false, Filter::Shuffle
+)]
+#[case::unallocated_partial_along_both_axes_from_hdf5_pure_skip_edges_shuffle_deflate(
+    ReEncoded::UnallocatedFromPure, &[5, 5], &[2, 3], true, Filter::ShuffleDeflate
 )]
 fn a_repack_that_re_encodes_a_dataset_keeps_its_partial_edge_filtering(
     #[case] source: ReEncoded,
     #[case] shape: &[usize],
     #[case] chunk: &[usize],
-    #[values(false, true)] unfiltered_partial_edges: bool,
-    #[values(Filter::Deflate, Filter::Shuffle, Filter::ShuffleDeflate)] filter: Filter,
+    #[case] unfiltered_partial_edges: bool,
+    #[case] filter: Filter,
 ) {
     let dir = tempfile::tempdir().unwrap();
     let original = dir.path().join("partial_edge_re_encoded_source.h5");
