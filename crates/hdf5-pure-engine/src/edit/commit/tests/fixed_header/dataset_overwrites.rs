@@ -25,7 +25,7 @@ use test_util::power_loss::{PowerLossConfig, PowerLossTrace};
 use test_util::sohm;
 use test_util::superblock::v2 as v2_superblock;
 use test_util::widths::Widths;
-use test_util_hdf5::global_heap_fixture::{Fixture, Form};
+use test_util_hdf5::global_heap::{Fixture, Form};
 
 use super::support::{self, FixtureKind};
 use crate::edit::object_header;

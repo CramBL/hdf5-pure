@@ -5,12 +5,12 @@ use hdf5_pure::{
 };
 use rstest::rstest;
 use test_util::datatype;
-use test_util::global_heap::{self, Object};
+use test_util::global_heap::Object;
 use test_util::object_header::Message;
 use test_util::object_header::MessageFlags;
 use test_util::object_header::MessageType;
 use test_util::object_header::v2;
-use test_util_hdf5::global_heap_fixture::{self, Fixture, Form};
+use test_util_hdf5::global_heap::{self, Fixture, Form};
 use test_util_hdf5::session;
 
 #[rstest]
@@ -184,13 +184,13 @@ fn committed_type_copies_validate_stage_3a_peak_counts(
                 fixture.collection(&[Object::new(1, b"obsolete"), Object::new(2, b"survivor")]);
             let mut messages = Form::CompactDataset.messages(
                 &mut fixture,
-                &global_heap_fixture::vlen_string(),
-                &global_heap_fixture::reference(8, parent, 2),
+                &global_heap::vlen_string(),
+                &global_heap::reference(8, parent, 2),
             );
             messages.extend(Form::CompactAttribute.messages(
                 &mut fixture,
-                &global_heap_fixture::vlen_string(),
-                &global_heap_fixture::reference(8, parent, 1),
+                &global_heap::vlen_string(),
+                &global_heap::reference(8, parent, 1),
             ));
             fixture.object("heap", messages);
             Some(parent)
@@ -203,7 +203,10 @@ fn committed_type_copies_validate_stage_3a_peak_counts(
     )
     .unwrap();
     let before = std::fs::read(&path).unwrap();
-    assert_eq!(global_heap::collection_starts(&before), parent.as_slice());
+    assert_eq!(
+        test_util::global_heap::collection_starts(&before),
+        parent.as_slice()
+    );
     let free = file.reusable_free_sections().unwrap();
     let start = usize::try_from(target).unwrap();
     let extent = start..start + header.len();
@@ -394,18 +397,17 @@ fn unlinking_retained_objects_preserves_their_allocations_and_heap_roots(
     let mut fixture = Fixture::new();
     let collection = fixture.collection(&[Object::new(1, b"retained\0")]);
     let heap_end = fixture.image.as_bytes().len() as u64;
-    let value = global_heap_fixture::reference(9, collection, 1);
+    let value = global_heap::reference(9, collection, 1);
     let mut messages =
-        Form::CompactAttribute.messages(&mut fixture, &global_heap_fixture::vlen_string(), &value);
+        Form::CompactAttribute.messages(&mut fixture, &global_heap::vlen_string(), &value);
     messages.push(Message::new(MessageType::DATATYPE, &datatype::f64_le()));
     messages.extend(count.map(Message::reference_count));
     let header = fixture.append_header(messages);
     let header_end = fixture.image.as_bytes().len() as u64;
-    let messages =
-        Form::CompactDataset.messages(&mut fixture, &global_heap_fixture::vlen_string(), &value);
+    let messages = Form::CompactDataset.messages(&mut fixture, &global_heap::vlen_string(), &value);
     fixture.object("removed", messages);
     if containing_group {
-        let group = fixture.append_header(vec![global_heap_fixture::hard_link("type", header)]);
+        let group = fixture.append_header(vec![global_heap::hard_link("type", header)]);
         fixture.link("links", group);
     } else {
         fixture.link("type", header);

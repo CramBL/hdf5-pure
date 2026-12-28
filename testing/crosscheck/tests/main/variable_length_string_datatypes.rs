@@ -3,7 +3,7 @@
 use hdf5_pure::{CompoundTypeBuilder, Datatype, FileBuilder, LibVer, VariableLengthType};
 use libhdf5::types::{TypeDescriptor, VarLenArray, VarLenAscii};
 use rstest::rstest;
-use test_util_hdf5::{dataset, global_heap_fixture, session};
+use test_util_hdf5::{dataset, global_heap, session};
 
 #[rstest]
 #[case::new_file("built", &["alpha", "", "gamma"])]
@@ -73,17 +73,15 @@ fn libhdf5_reads_variable_length_strings_stored_in_other_datatypes() {
         .create_dataset("arrays")
         .with_vlen_strings(&["alpha", "beta"])
         .with_shape(&[1])
-        .with_dtype(global_heap_fixture::array_of(
-            global_heap_fixture::vlen_string(),
-        ));
+        .with_dtype(global_heap::array_of(global_heap::vlen_string()));
     builder
         .create_dataset("compounds")
         .with_vlen_strings(&["gamma", "delta"])
         .with_shape(&[1])
         .with_dtype(
             CompoundTypeBuilder::new()
-                .field("first", global_heap_fixture::vlen_string())
-                .field("second", global_heap_fixture::vlen_string())
+                .field("first", global_heap::vlen_string())
+                .field("second", global_heap::vlen_string())
                 .build()
                 .unwrap()
                 .into(),

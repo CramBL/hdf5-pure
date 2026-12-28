@@ -11,7 +11,7 @@ use hdf5_pure_core::MetadataCacheConfig;
 use hdf5_pure_core::PhysicalAddress;
 use rstest::rstest;
 use test_util::global_heap::{MIN_COLLECTION_SIZE, Object};
-use test_util_hdf5::global_heap_fixture::{self, Fixture, Form};
+use test_util_hdf5::global_heap::{self, Fixture, Form};
 
 use super::{File, FileAccessProperties};
 use crate::edit::open_observed_engine;
@@ -221,8 +221,8 @@ fn fixture(path: &Path) -> FileRange {
     let parent = fixture.collection(&[Object::new(7, b"retained")]);
     let labels = Form::ContiguousDataset.messages(
         &mut fixture,
-        &global_heap_fixture::vlen_string(),
-        &global_heap_fixture::reference(8, parent, 7),
+        &global_heap::vlen_string(),
+        &global_heap::reference(8, parent, 7),
     );
     fixture.object("labels", labels);
     let large = Form::ContiguousDataset.messages(&mut fixture, &Datatype::u8(), &vec![0x2a; LARGE]);

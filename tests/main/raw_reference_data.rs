@@ -5,35 +5,22 @@ use hdf5_pure::{
     Object, ReferenceKind, ReferenceType, RepackOptions,
 };
 use rstest::rstest;
-use test_util_hdf5::global_heap_fixture;
+use test_util_hdf5::global_heap;
 use test_util_hdf5::session;
 
 #[rstest]
-#[case::object(global_heap_fixture::object_reference(), 8)]
+#[case::object(global_heap::object_reference(), 8)]
 #[case::wide_object(Datatype::Reference(ReferenceType::new(const { NonZeroU32::new(16).unwrap() }, ReferenceKind::Object)), 16)]
 #[case::region(Datatype::Reference(REGION_REFERENCE), 12)]
-#[case::compound(
-    global_heap_fixture::with_integer(global_heap_fixture::object_reference()),
-    12
-)]
-#[case::region_compound(
-    global_heap_fixture::with_integer(Datatype::Reference(REGION_REFERENCE)),
-    16
-)]
-#[case::array(
-    global_heap_fixture::array_of(global_heap_fixture::object_reference()),
-    16
-)]
+#[case::compound(global_heap::with_integer(global_heap::object_reference()), 12)]
+#[case::region_compound(global_heap::with_integer(Datatype::Reference(REGION_REFERENCE)), 16)]
+#[case::array(global_heap::array_of(global_heap::object_reference()), 16)]
 #[case::array_of_compounds(
-    global_heap_fixture::array_of(global_heap_fixture::with_integer(
-        global_heap_fixture::object_reference()
-    )),
+    global_heap::array_of(global_heap::with_integer(global_heap::object_reference())),
     24
 )]
 #[case::compound_of_arrays(
-    global_heap_fixture::with_integer(global_heap_fixture::array_of(Datatype::Reference(
-        REGION_REFERENCE
-    ))),
+    global_heap::with_integer(global_heap::array_of(Datatype::Reference(REGION_REFERENCE))),
     28
 )]
 fn finish_to_rejects_raw_reference_data_before_output(
@@ -60,11 +47,11 @@ fn finish_to_rejects_raw_reference_data_before_output(
 
 #[rstest]
 #[case::reference_data(|dataset: &mut DatasetBuilder| { dataset.with_reference_data(&[0x60]); })]
-#[case::compound_data(|dataset: &mut DatasetBuilder| { dataset.with_compound_data(global_heap_fixture::with_integer(global_heap_fixture::object_reference()), vec![0; 12], 1); })]
+#[case::compound_data(|dataset: &mut DatasetBuilder| { dataset.with_compound_data(global_heap::with_integer(global_heap::object_reference()), vec![0; 12], 1); })]
 #[case::array_data(|dataset: &mut DatasetBuilder| { dataset.with_array_data(Datatype::Reference(REGION_REFERENCE), &[2], vec![0; 24], 1); })]
-#[case::chunked(|dataset: &mut DatasetBuilder| { dataset.with_raw_data(global_heap_fixture::object_reference(), vec![0; 16], 2).with_chunks(&[1]); })]
-#[case::after_path_references(|dataset: &mut DatasetBuilder| { dataset.with_path_references(&["target"]).with_raw_data(global_heap_fixture::object_reference(), vec![0; 8], 1); })]
-#[case::datatype_after_integers(|dataset: &mut DatasetBuilder| { #[expect(deprecated, reason = "verifies deprecated DatasetBuilder::with_dtype after element data")] dataset.with_data::<u64>(&[0x60]).with_dtype(global_heap_fixture::object_reference()); })]
+#[case::chunked(|dataset: &mut DatasetBuilder| { dataset.with_raw_data(global_heap::object_reference(), vec![0; 16], 2).with_chunks(&[1]); })]
+#[case::after_path_references(|dataset: &mut DatasetBuilder| { dataset.with_path_references(&["target"]).with_raw_data(global_heap::object_reference(), vec![0; 8], 1); })]
+#[case::datatype_after_integers(|dataset: &mut DatasetBuilder| { #[expect(deprecated, reason = "verifies deprecated DatasetBuilder::with_dtype after element data")] dataset.with_data::<u64>(&[0x60]).with_dtype(global_heap::object_reference()); })]
 fn finish_rejects_raw_reference_data_from_builder_call_sequences(
     #[case] stage: fn(&mut DatasetBuilder),
 ) {
@@ -129,11 +116,11 @@ fn staged_data_replaces_raw_reference_data() {
     builder.create_dataset("target").with_data::<i32>(&[2]);
     builder
         .create_dataset("refs")
-        .with_raw_data(global_heap_fixture::object_reference(), vec![0xFF; 8], 1)
+        .with_raw_data(global_heap::object_reference(), vec![0xFF; 8], 1)
         .with_path_references(&["target"]);
     builder
         .create_dataset("counts")
-        .with_raw_data(global_heap_fixture::object_reference(), vec![0xFF; 8], 1)
+        .with_raw_data(global_heap::object_reference(), vec![0xFF; 8], 1)
         .with_data::<i32>(&[7]);
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();
     assert_eq!(referenced_values(&file, "refs"), [[2]]);
@@ -141,10 +128,10 @@ fn staged_data_replaces_raw_reference_data() {
 }
 
 #[rstest]
-#[case::object(global_heap_fixture::object_reference())]
+#[case::object(global_heap::object_reference())]
 #[case::region(Datatype::Reference(REGION_REFERENCE))]
-#[case::compound(global_heap_fixture::with_integer(global_heap_fixture::object_reference()))]
-#[case::array(global_heap_fixture::array_of(Datatype::Reference(REGION_REFERENCE)))]
+#[case::compound(global_heap::with_integer(global_heap::object_reference()))]
+#[case::array(global_heap::array_of(Datatype::Reference(REGION_REFERENCE)))]
 fn empty_raw_reference_data_is_written(#[case] datatype: Datatype) {
     let mut builder = FileBuilder::new();
     builder
@@ -158,10 +145,10 @@ fn empty_raw_reference_data_is_written(#[case] datatype: Datatype) {
 }
 
 #[rstest]
-#[case::object(global_heap_fixture::object_reference())]
+#[case::object(global_heap::object_reference())]
 #[case::region(Datatype::Reference(REGION_REFERENCE))]
-#[case::compound(global_heap_fixture::with_integer(global_heap_fixture::object_reference()))]
-#[case::array(global_heap_fixture::array_of(Datatype::Reference(REGION_REFERENCE)))]
+#[case::compound(global_heap::with_integer(global_heap::object_reference()))]
+#[case::array(global_heap::array_of(Datatype::Reference(REGION_REFERENCE)))]
 fn unallocated_reference_datasets_are_written(#[case] datatype: Datatype) {
     let mut builder = FileBuilder::new();
     builder
@@ -204,7 +191,7 @@ fn editing_accepts_raw_references_to_objects_in_the_file(#[case] created: bool) 
     let raw = file.dataset("path_refs").unwrap().read_raw().unwrap();
     file.root()
         .create_dataset("raw_refs", |dataset| {
-            dataset.with_raw_data(global_heap_fixture::object_reference(), raw, 1);
+            dataset.with_raw_data(global_heap::object_reference(), raw, 1);
         })
         .unwrap();
     file.close().unwrap();
@@ -215,11 +202,8 @@ fn editing_accepts_raw_references_to_objects_in_the_file(#[case] created: bool) 
 }
 
 #[rstest]
-#[case::object(global_heap_fixture::object_reference(), 8)]
-#[case::compound(
-    global_heap_fixture::with_integer(global_heap_fixture::object_reference()),
-    12
-)]
+#[case::object(global_heap::object_reference(), 8)]
+#[case::compound(global_heap::with_integer(global_heap::object_reference()), 12)]
 fn repack_preserves_null_references(#[case] datatype: Datatype, #[case] element_size: usize) {
     let directory = tempfile::tempdir().unwrap();
     let source = directory.path().join("source.h5");

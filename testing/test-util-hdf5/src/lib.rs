@@ -39,9 +39,7 @@ mod free_sections;
 pub mod free_space_churn;
 pub mod free_space_endurance;
 pub mod generic_large;
-#[cfg(feature = "libhdf5")]
 pub mod global_heap;
-pub mod global_heap_fixture;
 pub mod heap_allocations;
 #[cfg(feature = "libhdf5")]
 pub mod heap_interop;
