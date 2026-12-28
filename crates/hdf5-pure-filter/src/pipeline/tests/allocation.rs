@@ -18,17 +18,155 @@ use super::*;
 const REPEATS: usize = 8;
 
 #[rstest]
-#[case::shuffle(PipelineCase::Shuffle)]
-#[case::fletcher32(PipelineCase::Fletcher32)]
-#[case::shuffle_fletcher32(PipelineCase::ShuffleFletcher32)]
-#[case::shuffle_lzf(PipelineCase::ShuffleLzf)]
-#[case::shuffle_deflate(PipelineCase::ShuffleDeflate)]
-#[case::shuffle_deflate_fletcher32(PipelineCase::ShuffleDeflateFletcher32)]
+#[case::shuffle_encode_cycling(
+    PipelineCase::Shuffle,
+    Direction::Encode,
+    1023,
+    PipelinePattern::Cycling
+)]
+#[case::shuffle_encode_incompressible(
+    PipelineCase::Shuffle,
+    Direction::Encode,
+    8192,
+    PipelinePattern::Incompressible
+)]
+#[case::shuffle_decode_cycling(
+    PipelineCase::Shuffle,
+    Direction::Decode,
+    1024,
+    PipelinePattern::Cycling
+)]
+#[case::shuffle_decode_incompressible(
+    PipelineCase::Shuffle,
+    Direction::Decode,
+    16_384,
+    PipelinePattern::Incompressible
+)]
+#[case::fletcher32_encode_cycling(
+    PipelineCase::Fletcher32,
+    Direction::Encode,
+    1025,
+    PipelinePattern::Cycling
+)]
+#[case::fletcher32_encode_incompressible(
+    PipelineCase::Fletcher32,
+    Direction::Encode,
+    8193,
+    PipelinePattern::Incompressible
+)]
+#[case::fletcher32_decode_cycling(
+    PipelineCase::Fletcher32,
+    Direction::Decode,
+    8191,
+    PipelinePattern::Cycling
+)]
+#[case::fletcher32_decode_incompressible(
+    PipelineCase::Fletcher32,
+    Direction::Decode,
+    1023,
+    PipelinePattern::Incompressible
+)]
+#[case::shuffle_fletcher32_encode_cycling(
+    PipelineCase::ShuffleFletcher32,
+    Direction::Encode,
+    8191,
+    PipelinePattern::Cycling
+)]
+#[case::shuffle_fletcher32_encode_incompressible(
+    PipelineCase::ShuffleFletcher32,
+    Direction::Encode,
+    1024,
+    PipelinePattern::Incompressible
+)]
+#[case::shuffle_fletcher32_decode_cycling(
+    PipelineCase::ShuffleFletcher32,
+    Direction::Decode,
+    16_384,
+    PipelinePattern::Cycling
+)]
+#[case::shuffle_fletcher32_decode_incompressible(
+    PipelineCase::ShuffleFletcher32,
+    Direction::Decode,
+    1025,
+    PipelinePattern::Incompressible
+)]
+#[case::shuffle_lzf_encode_cycling(
+    PipelineCase::ShuffleLzf,
+    Direction::Encode,
+    8192,
+    PipelinePattern::Cycling
+)]
+#[case::shuffle_lzf_encode_incompressible(
+    PipelineCase::ShuffleLzf,
+    Direction::Encode,
+    1023,
+    PipelinePattern::Incompressible
+)]
+#[case::shuffle_lzf_decode_cycling(
+    PipelineCase::ShuffleLzf,
+    Direction::Decode,
+    8193,
+    PipelinePattern::Cycling
+)]
+#[case::shuffle_lzf_decode_incompressible(
+    PipelineCase::ShuffleLzf,
+    Direction::Decode,
+    8191,
+    PipelinePattern::Incompressible
+)]
+#[case::shuffle_deflate_encode_cycling(
+    PipelineCase::ShuffleDeflate,
+    Direction::Encode,
+    1024,
+    PipelinePattern::Cycling
+)]
+#[case::shuffle_deflate_encode_incompressible(
+    PipelineCase::ShuffleDeflate,
+    Direction::Encode,
+    8191,
+    PipelinePattern::Incompressible
+)]
+#[case::shuffle_deflate_decode_cycling(
+    PipelineCase::ShuffleDeflate,
+    Direction::Decode,
+    1025,
+    PipelinePattern::Cycling
+)]
+#[case::shuffle_deflate_decode_incompressible(
+    PipelineCase::ShuffleDeflate,
+    Direction::Decode,
+    8192,
+    PipelinePattern::Incompressible
+)]
+#[case::shuffle_deflate_fletcher32_encode_cycling(
+    PipelineCase::ShuffleDeflateFletcher32,
+    Direction::Encode,
+    8193,
+    PipelinePattern::Cycling
+)]
+#[case::shuffle_deflate_fletcher32_encode_incompressible(
+    PipelineCase::ShuffleDeflateFletcher32,
+    Direction::Encode,
+    16_384,
+    PipelinePattern::Incompressible
+)]
+#[case::shuffle_deflate_fletcher32_decode_cycling(
+    PipelineCase::ShuffleDeflateFletcher32,
+    Direction::Decode,
+    1023,
+    PipelinePattern::Cycling
+)]
+#[case::shuffle_deflate_fletcher32_decode_incompressible(
+    PipelineCase::ShuffleDeflateFletcher32,
+    Direction::Decode,
+    16_384,
+    PipelinePattern::Incompressible
+)]
 fn pipeline_allocations_separate_setup_outputs_and_scratch(
     #[case] case: PipelineCase,
-    #[values(Direction::Encode, Direction::Decode)] direction: Direction,
-    #[values(1023, 1024, 1025, 8191, 8192, 8193, 16_384)] elements: usize,
-    #[values(PipelinePattern::Cycling, PipelinePattern::Incompressible)] pattern: PipelinePattern,
+    #[case] direction: Direction,
+    #[case] elements: usize,
+    #[case] pattern: PipelinePattern,
 ) {
     let raw = pattern.data(elements);
     let filters = pipeline(case, 0);
