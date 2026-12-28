@@ -88,6 +88,7 @@ pub(super) const TRACKED_FLAGS: HeaderFlags =
     HeaderFlags(HeaderFlags::TRACKS_CREATION_ORDER.0 | HeaderFlags::INDEXES_CREATION_ORDER.0);
 pub(super) const TRACKED: MessageRecordLayout =
     MessageRecordLayout::from_header_flags(TRACKED_FLAGS.0);
+pub(super) const UNTRACKED: MessageRecordLayout = MessageRecordLayout::CREATION_ORDER_UNTRACKED;
 /// Selects a two-byte Size of Chunk #0 field, as defined in "Version 2 Data Object Header Prefix"
 /// of the [format specification, version 4.0][spec].
 ///
