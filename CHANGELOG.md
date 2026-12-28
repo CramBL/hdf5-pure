@@ -224,6 +224,11 @@ This is the first release in a long time to focus on API ergonomics and durabili
 
 #### In-place editing and durability
 
+- `DatasetBuilder::with_path_references` resolves object references to copy destinations staged in
+  the same commit when the copy is placed in the same parent group, a deeper parent group, or a
+  lexicographically earlier parent group at the same depth. Copy destinations in shallower or
+  lexicographically later parents and descendants inside copied group subtrees remain rejected
+  ([#1753](https://github.com/CramBK/hdf5-pure/pull/1753)).
 - `Error::CommitInterrupted` reports a commit failure after mutating live metadata and exposes
   the interrupting error as its source, leaving the editing session uncertain
   ([#1608](https://github.com/CramBL/hdf5-pure/pull/1608)).

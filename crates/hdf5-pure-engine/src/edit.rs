@@ -115,12 +115,14 @@
 //!   computes them. A contiguous dataset may carry a variable-length-string
 //!   payload (`with_vlen_strings`) or per-element object-reference targets
 //!   (`with_path_references`); chunking either is not supported. A
-//!   path-resolved reference may target any object this commit is not itself
-//!   still writing (an ancestor group, a same-depth sibling group ordered
-//!   later in the same commit, a copy destination or its interior, a
-//!   `write_dataset` target, or an object this commit deletes) — targeting
-//!   one of those is rejected, up front and before any byte of the commit is
-//!   written, so the reference cannot resolve to a stale or wrong address. A path that
+//!   path-resolved reference may target any object this commit has already
+//!   placed or leaves untouched. Before writing any byte, the editor rejects
+//!   any target this commit is still writing or deletes (a modified or new
+//!   ancestor group, a same-depth sibling group ordered later in the same
+//!   commit, a copy destination placed in a shallower or later same-depth
+//!   parent or inside a copied group subtree, a `write_dataset` target, or an
+//!   object this commit deletes), so the reference cannot resolve to a stale
+//!   or wrong address. A path that
 //!   resolves nowhere at all becomes an undefined reference, matching the
 //!   whole-file writer. Every
 //!   added dataset must have a fixed-size datatype. Group, root, and **dataset**

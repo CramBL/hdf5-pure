@@ -549,16 +549,32 @@ fn a_reference_to_an_unplaced_replacement_reports_the_ordering_not_the_delete() 
     session.close().unwrap();
 }
 
-/// Regression test: a reference targeting a **copy destination** in the same
-/// commit is rejected (a copy's root address is never recorded in
-/// `path_addr`), and (like the delete case above) an earlier-processed
-/// nested addition must not leak into the file when the rejection fires later.
-#[test]
-fn add_reference_dataset_targeting_copy_destination_is_rejected_without_writing() {
-    let fixture = EditFixture::write_with(
-        "hdf5_pure_edit_add_ref_copy_dest.h5",
-        support::write_starter,
-    );
+#[rstest]
+#[case::later_sibling_parent("original", "b/copied", "a/references", "b/copied")]
+#[case::shallower_parent("original", "copied", "a/references", "copied")]
+#[case::copied_group_descendant("source_group", "copied_group", "references", "copied_group/child")]
+fn reference_dataset_targeting_later_or_nested_copy_path_is_rejected_without_writing(
+    #[case] copy_source: &str,
+    #[case] copy_destination: &str,
+    #[case] reference_dataset_path: &str,
+    #[case] reference_target: &str,
+) {
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_add_ref_copy_dest.h5", |builder| {
+        builder
+            .create_dataset("original")
+            .with_data::<f64>(&[1.0, 2.0, 3.0, 4.0]);
+        let mut group_a = builder.create_group("a");
+        group_a.create_dataset("seed").with_data::<i32>(&[0]);
+        builder.add_group(group_a.finish());
+        let mut group_b = builder.create_group("b");
+        group_b.create_dataset("seed").with_data::<i32>(&[0]);
+        builder.add_group(group_b.finish());
+        let mut source_group = builder.create_group("source_group");
+        source_group
+            .create_dataset("child")
+            .with_data::<i32>(&[10, 20]);
+        builder.add_group(source_group.finish());
+    });
     let before = fixture.bytes();
 
     {
@@ -566,15 +582,15 @@ fn add_reference_dataset_targeting_copy_destination_is_rejected_without_writing(
         session.root().create_group("grp").unwrap();
         session
             .root()
-            .create_dataset("grp/inner", |b| {
-                b.with_data::<i32>(&[1, 2, 3]);
+            .create_dataset("grp/inner", |dataset| {
+                dataset.with_data::<i32>(&[1, 2, 3]);
             })
             .unwrap();
-        session.copy("original", "dup").unwrap();
+        session.copy(copy_source, copy_destination).unwrap();
         session
             .root()
-            .create_dataset("refs", |b| {
-                b.with_path_references(&["dup"]);
+            .create_dataset(reference_dataset_path, |dataset| {
+                dataset.with_path_references(&[reference_target]);
             })
             .unwrap();
         let err = session.commit().unwrap_err();
@@ -586,6 +602,551 @@ fn add_reference_dataset_targeting_copy_destination_is_rejected_without_writing(
     }
 
     assert_eq!(fixture.bytes(), before);
+}
+
+#[rstest]
+#[case::same_parent("copied", "references", false)]
+#[case::same_parent_reference_staged_first("copied", "references", true)]
+#[case::deeper_parent("a/copied", "references", false)]
+#[case::earlier_sibling_parent("a/copied", "b/references", false)]
+fn reference_dataset_targets_same_commit_copied_dataset(
+    #[case] copy_destination: &str,
+    #[case] reference_dataset_path: &str,
+    #[case] stage_reference_first: bool,
+) {
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_ref_same_file_copy_ds.h5", |builder| {
+        let dataset = builder.create_dataset("original");
+        dataset.with_data::<f64>(&[1.0, 2.0, 3.0, 4.0]);
+        dataset.set_attr("tag", AttrValue::I64(42));
+        builder
+            .create_dataset("original_reference")
+            .with_path_references(&["original"]);
+        let mut group_a = builder.create_group("a");
+        group_a.create_dataset("seed").with_data::<i32>(&[0]);
+        builder.add_group(group_a.finish());
+        let mut group_b = builder.create_group("b");
+        group_b.create_dataset("seed").with_data::<i32>(&[0]);
+        builder.add_group(group_b.finish());
+    });
+
+    fixture.edit(|session| {
+        if stage_reference_first {
+            session
+                .root()
+                .create_dataset(reference_dataset_path, |dataset| {
+                    dataset.with_path_references(&[copy_destination]);
+                })
+                .unwrap();
+            session.copy("original", copy_destination).unwrap();
+        } else {
+            session.copy("original", copy_destination).unwrap();
+            session
+                .root()
+                .create_dataset(reference_dataset_path, |dataset| {
+                    dataset.with_path_references(&[copy_destination]);
+                })
+                .unwrap();
+        }
+    });
+
+    {
+        let file = fixture.reopen();
+        assert_ne!(
+            file.dataset(reference_dataset_path)
+                .unwrap()
+                .read_raw()
+                .unwrap(),
+            file.dataset("original_reference")
+                .unwrap()
+                .read_raw()
+                .unwrap()
+        );
+        let targets = file
+            .dataset(reference_dataset_path)
+            .unwrap()
+            .dereference()
+            .unwrap();
+        assert_eq!(targets.len(), 1);
+        let Object::Dataset(dataset) = &targets[0] else {
+            panic!("expected a dataset reference, got {:?}", targets[0]);
+        };
+        assert_eq!(dataset.read::<f64>().unwrap(), vec![1.0, 2.0, 3.0, 4.0]);
+        assert_eq!(
+            dataset.attrs().unwrap().get("tag"),
+            Some(&AttrValue::I64(42))
+        );
+        drop(targets);
+        file.close().unwrap();
+    }
+
+    fixture.edit(|session| {
+        session
+            .dataset(copy_destination)
+            .unwrap()
+            .set_attr("tag", AttrValue::I64(99))
+            .unwrap();
+    });
+
+    {
+        let file = fixture.reopen();
+        let targets = file
+            .dataset(reference_dataset_path)
+            .unwrap()
+            .dereference()
+            .unwrap();
+        let Object::Dataset(dataset) = &targets[0] else {
+            panic!("expected a dataset reference, got {:?}", targets[0]);
+        };
+        assert_eq!(
+            dataset.attrs().unwrap().get("tag"),
+            Some(&AttrValue::I64(99))
+        );
+        assert_eq!(
+            file.dataset("original")
+                .unwrap()
+                .attrs()
+                .unwrap()
+                .get("tag"),
+            Some(&AttrValue::I64(42))
+        );
+        drop(targets);
+        file.close().unwrap();
+    }
+}
+
+#[rstest]
+#[case::same_parent("copied_group", "references")]
+#[case::deeper_parent("a/copied_group", "references")]
+fn reference_dataset_targets_same_commit_copied_group_root(
+    #[case] copy_destination: &str,
+    #[case] reference_dataset_path: &str,
+) {
+    let fixture =
+        EditFixture::from_builder("hdf5_pure_edit_ref_same_file_copy_group.h5", |builder| {
+            let mut source_group = builder.create_group("source_group");
+            source_group.set_attr("label", AttrValue::I64(7));
+            source_group
+                .create_dataset("leaf")
+                .with_data::<i32>(&[10, 20, 30]);
+            builder.add_group(source_group.finish());
+            builder
+                .create_dataset("source_group_reference")
+                .with_path_references(&["source_group"]);
+            let mut group_a = builder.create_group("a");
+            group_a.create_dataset("seed").with_data::<i32>(&[0]);
+            builder.add_group(group_a.finish());
+        });
+
+    fixture.edit(|session| {
+        session.copy("source_group", copy_destination).unwrap();
+        session
+            .root()
+            .create_dataset(reference_dataset_path, |dataset| {
+                dataset.with_path_references(&[copy_destination]);
+            })
+            .unwrap();
+    });
+
+    {
+        let file = fixture.reopen();
+        assert_ne!(
+            file.dataset(reference_dataset_path)
+                .unwrap()
+                .read_raw()
+                .unwrap(),
+            file.dataset("source_group_reference")
+                .unwrap()
+                .read_raw()
+                .unwrap()
+        );
+        let targets = file
+            .dataset(reference_dataset_path)
+            .unwrap()
+            .dereference()
+            .unwrap();
+        assert_eq!(targets.len(), 1);
+        let Object::Group(group) = &targets[0] else {
+            panic!("expected a group reference, got {:?}", targets[0]);
+        };
+        assert_eq!(
+            group.attrs().unwrap().get("label"),
+            Some(&AttrValue::I64(7))
+        );
+        assert_eq!(
+            group.dataset("leaf").unwrap().read::<i32>().unwrap(),
+            vec![10, 20, 30]
+        );
+        drop(targets);
+        file.close().unwrap();
+    }
+
+    fixture.edit(|session| {
+        session
+            .group(copy_destination)
+            .unwrap()
+            .set_attr("label", AttrValue::I64(88))
+            .unwrap();
+    });
+
+    {
+        let file = fixture.reopen();
+        let targets = file
+            .dataset(reference_dataset_path)
+            .unwrap()
+            .dereference()
+            .unwrap();
+        let Object::Group(group) = &targets[0] else {
+            panic!("expected a group reference, got {:?}", targets[0]);
+        };
+        assert_eq!(
+            group.attrs().unwrap().get("label"),
+            Some(&AttrValue::I64(88))
+        );
+        assert_eq!(
+            file.group("source_group")
+                .unwrap()
+                .attrs()
+                .unwrap()
+                .get("label"),
+            Some(&AttrValue::I64(7))
+        );
+        drop(targets);
+        file.close().unwrap();
+    }
+}
+
+#[rstest]
+#[case::same_parent("imported", "references")]
+#[case::deeper_parent("a/imported", "references")]
+fn reference_dataset_targets_same_commit_cross_file_copied_dataset(
+    #[case] copy_destination: &str,
+    #[case] reference_dataset_path: &str,
+) {
+    let source_fixture =
+        EditFixture::from_builder("hdf5_pure_edit_ref_xcopy_src_ds.h5", |builder| {
+            let dataset = builder.create_dataset("payload");
+            dataset.with_data::<f64>(&[1.5, 2.5, 3.5]);
+            dataset.set_attr("origin", AttrValue::I64(99));
+        });
+    let destination_fixture =
+        EditFixture::from_builder("hdf5_pure_edit_ref_xcopy_dst_ds.h5", |builder| {
+            builder
+                .create_dataset("original")
+                .with_data::<i32>(&[1, 2, 3]);
+            let mut group_a = builder.create_group("a");
+            group_a.create_dataset("seed").with_data::<i32>(&[0]);
+            builder.add_group(group_a.finish());
+        });
+
+    {
+        let source = source_fixture.reopen();
+        destination_fixture.edit(|session| {
+            session
+                .copy_from(&source, "payload", copy_destination)
+                .unwrap();
+            session
+                .root()
+                .create_dataset(reference_dataset_path, |dataset| {
+                    dataset.with_path_references(&[copy_destination]);
+                })
+                .unwrap();
+        });
+        source.close().unwrap();
+    }
+
+    {
+        let file = destination_fixture.reopen();
+        let targets = file
+            .dataset(reference_dataset_path)
+            .unwrap()
+            .dereference()
+            .unwrap();
+        assert_eq!(targets.len(), 1);
+        let Object::Dataset(dataset) = &targets[0] else {
+            panic!("expected a dataset reference, got {:?}", targets[0]);
+        };
+        assert_eq!(dataset.read::<f64>().unwrap(), vec![1.5, 2.5, 3.5]);
+        assert_eq!(
+            dataset.attrs().unwrap().get("origin"),
+            Some(&AttrValue::I64(99))
+        );
+        drop(targets);
+        file.close().unwrap();
+    }
+
+    destination_fixture.edit(|session| {
+        session
+            .dataset(copy_destination)
+            .unwrap()
+            .set_attr("origin", AttrValue::I64(100))
+            .unwrap();
+    });
+
+    {
+        let file = destination_fixture.reopen();
+        let targets = file
+            .dataset(reference_dataset_path)
+            .unwrap()
+            .dereference()
+            .unwrap();
+        let Object::Dataset(dataset) = &targets[0] else {
+            panic!("expected a dataset reference, got {:?}", targets[0]);
+        };
+        assert_eq!(
+            dataset.attrs().unwrap().get("origin"),
+            Some(&AttrValue::I64(100))
+        );
+        drop(targets);
+        file.close().unwrap();
+    }
+}
+
+#[test]
+fn reference_dataset_targets_same_commit_cross_file_copied_group_root() {
+    let source_fixture =
+        EditFixture::from_builder("hdf5_pure_edit_ref_xcopy_src_group.h5", |builder| {
+            let mut template = builder.create_group("template");
+            template.set_attr("version", AttrValue::I64(3));
+            template.create_dataset("values").with_data::<i32>(&[5, 6]);
+            builder.add_group(template.finish());
+        });
+    let destination_fixture = EditFixture::write_with(
+        "hdf5_pure_edit_ref_xcopy_dst_group.h5",
+        support::write_starter,
+    );
+
+    {
+        let source = source_fixture.reopen();
+        destination_fixture.edit(|session| {
+            session
+                .copy_from(&source, "template", "imported_group")
+                .unwrap();
+            session
+                .root()
+                .create_dataset("references", |dataset| {
+                    dataset.with_path_references(&["imported_group"]);
+                })
+                .unwrap();
+        });
+        source.close().unwrap();
+    }
+
+    {
+        let file = destination_fixture.reopen();
+        let targets = file.dataset("references").unwrap().dereference().unwrap();
+        assert_eq!(targets.len(), 1);
+        let Object::Group(group) = &targets[0] else {
+            panic!("expected a group reference, got {:?}", targets[0]);
+        };
+        assert_eq!(
+            group.attrs().unwrap().get("version"),
+            Some(&AttrValue::I64(3))
+        );
+        assert_eq!(
+            group.dataset("values").unwrap().read::<i32>().unwrap(),
+            vec![5, 6]
+        );
+        drop(targets);
+        file.close().unwrap();
+    }
+
+    destination_fixture.edit(|session| {
+        session
+            .group("imported_group")
+            .unwrap()
+            .set_attr("version", AttrValue::I64(4))
+            .unwrap();
+    });
+
+    {
+        let file = destination_fixture.reopen();
+        let targets = file.dataset("references").unwrap().dereference().unwrap();
+        let Object::Group(group) = &targets[0] else {
+            panic!("expected a group reference, got {:?}", targets[0]);
+        };
+        assert_eq!(
+            group.attrs().unwrap().get("version"),
+            Some(&AttrValue::I64(4))
+        );
+        drop(targets);
+        file.close().unwrap();
+    }
+}
+
+#[test]
+fn reference_dataset_targets_same_commit_copy_replacing_existing_path() {
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_ref_copy_replace.h5", |builder| {
+        let slot = builder.create_dataset("slot");
+        slot.with_data::<i32>(&[1, 2, 3]);
+        slot.set_attr("generation", AttrValue::I64(1));
+        let replacement = builder.create_dataset("replacement");
+        replacement.with_data::<i32>(&[90, 91, 92]);
+        replacement.set_attr("generation", AttrValue::I64(2));
+        builder
+            .create_dataset("replacement_reference")
+            .with_path_references(&["replacement"]);
+    });
+
+    fixture.edit(|session| {
+        session.root().delete("slot").unwrap();
+        session.copy("replacement", "slot").unwrap();
+        session
+            .root()
+            .create_dataset("references", |dataset| {
+                dataset.with_path_references(&["slot"]);
+            })
+            .unwrap();
+    });
+
+    {
+        let file = fixture.reopen();
+        assert_ne!(
+            file.dataset("references").unwrap().read_raw().unwrap(),
+            file.dataset("replacement_reference")
+                .unwrap()
+                .read_raw()
+                .unwrap()
+        );
+        let targets = file.dataset("references").unwrap().dereference().unwrap();
+        assert_eq!(targets.len(), 1);
+        let Object::Dataset(dataset) = &targets[0] else {
+            panic!("expected a dataset reference, got {:?}", targets[0]);
+        };
+        assert_eq!(dataset.read::<i32>().unwrap(), vec![90, 91, 92]);
+        assert_eq!(
+            dataset.attrs().unwrap().get("generation"),
+            Some(&AttrValue::I64(2))
+        );
+        drop(targets);
+        file.close().unwrap();
+    }
+
+    fixture.edit(|session| {
+        session
+            .dataset("slot")
+            .unwrap()
+            .set_attr("generation", AttrValue::I64(3))
+            .unwrap();
+    });
+
+    {
+        let file = fixture.reopen();
+        let targets = file.dataset("references").unwrap().dereference().unwrap();
+        let Object::Dataset(dataset) = &targets[0] else {
+            panic!("expected a dataset reference, got {:?}", targets[0]);
+        };
+        assert_eq!(
+            dataset.attrs().unwrap().get("generation"),
+            Some(&AttrValue::I64(3))
+        );
+        assert_eq!(
+            file.dataset("replacement")
+                .unwrap()
+                .attrs()
+                .unwrap()
+                .get("generation"),
+            Some(&AttrValue::I64(2))
+        );
+        drop(targets);
+        file.close().unwrap();
+    }
+}
+
+#[test]
+fn reference_dataset_targets_same_commit_copy_inside_new_group() {
+    let fixture = EditFixture::from_builder("hdf5_pure_edit_ref_copy_new_group.h5", |builder| {
+        builder
+            .create_dataset("original")
+            .with_data::<f64>(&[1.0, 2.0, 3.0, 4.0]);
+        builder
+            .create_dataset("original_reference")
+            .with_path_references(&["original"]);
+    });
+
+    fixture.edit(|session| {
+        session.root().create_group("fresh").unwrap();
+        session.copy("original", "fresh/copied").unwrap();
+        session
+            .root()
+            .create_dataset("fresh/sibling_references", |dataset| {
+                dataset.with_path_references(&["fresh/copied"]);
+            })
+            .unwrap();
+        session
+            .root()
+            .create_dataset("root_references", |dataset| {
+                dataset.with_path_references(&["fresh/copied"]);
+            })
+            .unwrap();
+    });
+
+    {
+        let file = fixture.reopen();
+        let original_raw = file
+            .dataset("original_reference")
+            .unwrap()
+            .read_raw()
+            .unwrap();
+        let sibling_raw = file
+            .dataset("fresh/sibling_references")
+            .unwrap()
+            .read_raw()
+            .unwrap();
+        let root_raw = file.dataset("root_references").unwrap().read_raw().unwrap();
+        assert_ne!(sibling_raw, original_raw);
+        assert_eq!(sibling_raw, root_raw);
+        for reference_dataset_path in ["fresh/sibling_references", "root_references"] {
+            let targets = file
+                .dataset(reference_dataset_path)
+                .unwrap()
+                .dereference()
+                .unwrap();
+            assert_eq!(targets.len(), 1, "{reference_dataset_path}");
+            let Object::Dataset(dataset) = &targets[0] else {
+                panic!(
+                    "{reference_dataset_path}: expected a dataset reference, got {:?}",
+                    targets[0]
+                );
+            };
+            assert_eq!(
+                dataset.read::<f64>().unwrap(),
+                vec![1.0, 2.0, 3.0, 4.0],
+                "{reference_dataset_path}"
+            );
+        }
+        file.close().unwrap();
+    }
+
+    fixture.edit(|session| {
+        session
+            .dataset("fresh/copied")
+            .unwrap()
+            .set_attr("tag", AttrValue::I64(5))
+            .unwrap();
+    });
+
+    {
+        let file = fixture.reopen();
+        for reference_dataset_path in ["fresh/sibling_references", "root_references"] {
+            let targets = file
+                .dataset(reference_dataset_path)
+                .unwrap()
+                .dereference()
+                .unwrap();
+            let Object::Dataset(dataset) = &targets[0] else {
+                panic!(
+                    "{reference_dataset_path}: expected a dataset reference, got {:?}",
+                    targets[0]
+                );
+            };
+            assert_eq!(
+                dataset.attrs().unwrap().get("tag"),
+                Some(&AttrValue::I64(5)),
+                "{reference_dataset_path}"
+            );
+        }
+        file.close().unwrap();
+    }
 }
 
 /// Regression test: a reference targeting a `write_dataset` (value-overwrite)

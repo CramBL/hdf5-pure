@@ -301,6 +301,11 @@ impl PlannedCreations {
         let mut fixed_prior_groups: BTreeSet<ObjectPathBuf> = BTreeSet::new();
 
         for key in &placement_order {
+            if let Some(copies) = copies_by_parent.get(key) {
+                for (dst_path, _) in copies {
+                    prior_paths.insert(dst_path.clone());
+                }
+            }
             if let Some(dataset_ids) = datasets_by_parent.get(key) {
                 for id in dataset_ids {
                     let fd = &datasets[id.index].dataset;
