@@ -8,6 +8,7 @@ use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::CharacterSet;
 use hdf5_pure_core::Datatype;
+use hdf5_pure_core::FileSpaceInfo;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::RelativeAddress;
@@ -113,12 +114,25 @@ pub fn assert_read_only_storage(file: &File, bytes: &[u8], path: &Path, model: &
     assert_eq!(file.superblock().offset_size(), model.widths().0);
     assert_eq!(file.superblock().length_size(), model.widths().1);
 
-    let persisted = file.persisted_free_sections().unwrap();
-    let expects_persisted = file
-        .file_space_info()
-        .unwrap()
-        .is_some_and(|info| info.persist());
-    assert_eq!(persisted.is_some(), expects_persisted);
+    let expected_persistent = model.file_space().is_persistent();
+    assert_eq!(
+        file.file_space_settings().unwrap(),
+        model.file_space().settings(),
+        "file-space settings"
+    );
+    assert_eq!(
+        file.file_space_info()
+            .unwrap()
+            .as_ref()
+            .is_some_and(FileSpaceInfo::persist),
+        expected_persistent,
+        "file-space info persistence"
+    );
+    assert_eq!(
+        file.persisted_free_sections().unwrap().is_some(),
+        expected_persistent,
+        "persisted free sections presence"
+    );
 
     let mut allocated = storage::file_metadata_extents(file, bytes);
     allocated.extend(collect_child_header_extents(file, bytes));
@@ -257,4 +271,99 @@ fn collect_child_header_extents(file: &File, bytes: &[u8]) -> Vec<AddressRange<P
         }
     }
     extents
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::string::String;
+    use core::panic::AssertUnwindSafe;
+    use std::panic;
+
+    use hdf5_pure_core::LengthWidth;
+    use hdf5_pure_core::OffsetWidth;
+    use hdf5_pure_engine::LibVer;
+    use rstest::rstest;
+
+    use crate::edit_model::config::FileSpacePreset;
+    use crate::edit_model::config::InitialConfig;
+    use crate::edit_model::config::LOW_LINK_PHASE_CHANGE;
+    use crate::edit_model::model::AbstractModel;
+
+    #[test]
+    fn assert_read_only_checkpoint_accepts_every_matching_file_space_preset() {
+        for preset in FileSpacePreset::ALL {
+            let config = initial_config(preset);
+            let (fixture, userblock) = config.write_fixture("oracle_matching_preset.h5");
+            let model = AbstractModel::new(&config, userblock);
+            super::assert_read_only_checkpoint(fixture.path(), &model);
+        }
+    }
+
+    #[rstest]
+    #[case::missing_file_space_info_when_persistent_expected(
+        FileSpacePreset::Default,
+        FileSpacePreset::FsmAggrPersistent
+    )]
+    #[case::non_persistent_file_when_persistent_expected(
+        FileSpacePreset::FsmAggrNonPersistent,
+        FileSpacePreset::FsmAggrPersistent
+    )]
+    #[case::persistent_file_when_non_persistent_expected(
+        FileSpacePreset::FsmAggrPersistent,
+        FileSpacePreset::FsmAggrNonPersistent
+    )]
+    #[case::paged_non_persistent_when_paged_persistent_expected(
+        FileSpacePreset::PageNonPersistent,
+        FileSpacePreset::PagePersistent
+    )]
+    #[case::strategy_mismatch_with_matching_persistence(
+        FileSpacePreset::FsmAggrNonPersistent,
+        FileSpacePreset::PageNonPersistent
+    )]
+    #[case::explicit_settings_when_default_expected(
+        FileSpacePreset::FsmAggrNonPersistent,
+        FileSpacePreset::Default
+    )]
+    fn assert_read_only_storage_panics_on_mismatched_file_space_preset(
+        #[case] actual: FileSpacePreset,
+        #[case] expected: FileSpacePreset,
+    ) {
+        let actual_config = initial_config(actual);
+        let expected_config = initial_config(expected);
+        let (fixture, userblock) = actual_config.write_fixture("oracle_mismatch.h5");
+        let model = AbstractModel::new(&expected_config, userblock);
+        let bytes = std::fs::read(fixture.path()).unwrap();
+        let file = fixture.reopen();
+
+        let result = panic::catch_unwind(AssertUnwindSafe(|| {
+            super::assert_read_only_storage(&file, &bytes, fixture.path(), &model);
+        }));
+        file.close().unwrap();
+
+        let payload = result.expect_err("mismatched file-space preset must panic");
+        let message = payload
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| payload.downcast_ref::<&str>().copied())
+            .unwrap_or_default();
+        assert!(
+            message.contains("file-space settings"),
+            "unexpected panic message for actual {actual:?} vs expected {expected:?}: {message:?}"
+        );
+    }
+
+    fn initial_config(file_space: FileSpacePreset) -> InitialConfig {
+        InitialConfig {
+            file_space,
+            libver_low: if file_space == FileSpacePreset::Default {
+                LibVer::V18
+            } else {
+                LibVer::V110
+            },
+            offset_width: OffsetWidth::Eight,
+            length_width: LengthWidth::Eight,
+            userblock_size: None,
+            root_link_phase_change: LOW_LINK_PHASE_CHANGE,
+        }
+    }
 }
