@@ -7,7 +7,7 @@ inputs=(ci/matio.env rust-toolchain.toml docker/ci/matio/* scripts/ci/install-mo
 channel=$(sed -n 's/^channel = "\([^"[:space:]]*\)"$/\1/p' rust-toolchain.toml)
 test -n "$channel"
 digest=$(printf '%s\0' "${inputs[@]}" | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-12)
-reference="ghcr.io/crambl/hdf5-pure-matio:rust-$channel-$digest"
+reference="ghcr.io/crambk/hdf5-pure-matio:rust-$channel-$digest"
 if [[ $command == reference ]]; then
     printf '%s\n' "$reference"
     exit 0
