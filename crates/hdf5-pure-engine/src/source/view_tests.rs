@@ -1,22 +1,34 @@
+use alloc::string::String;
 #[cfg(feature = "std")]
 use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::Cell;
 
-use hdf5_pure_core::__private::{MetadataFrame, ReadAt};
-use hdf5_pure_core::{AddressRange, BaseAddress, FormatError, PhysicalAddress, RelativeAddress};
-use hdf5_pure_format::__private::Narrow as _;
-use hdf5_pure_metadata::__private::AddressMap;
+use hdf5_pure_core::__private::{FileRange, MetadataFrame, ReadAt, ResidentReadAt};
+use hdf5_pure_core::{
+    AddressRange, AttrValue, BaseAddress, FileSpaceInfo, FileSpaceSettings, FormatError,
+    PhysicalAddress, RelativeAddress, Superblock, UserblockSize,
+};
+use hdf5_pure_format::__private::{AccessMode, AttributeMessage, Narrow as _, ObjectHeader};
 #[cfg(feature = "std")]
 use hdf5_pure_metadata::__private::ImageBounds;
+use hdf5_pure_metadata::__private::group::v2 as group_v2;
+use hdf5_pure_metadata::__private::{
+    AddressMap, ExtensionSummary, ImageFormat, LocatedSuperblock, ObjectHeaderChunk,
+    OpeningMetadata, attribute, superblock,
+};
 use rstest::rstest;
 
 use super::{
-    BaseOffsetSource, BytesSource, OriginalSource, PhysicalBytes, PhysicalView, RangeReader,
-    Source, SourceReader, StoredBytes, StoredView,
+    BaseOffsetSource, BytesSource, OpenedSource, OriginalSource, PhysicalBytes, PhysicalView,
+    RangeReader, Source, SourceReader, StoredBytes, StoredView,
 };
 #[cfg(feature = "std")]
 use super::{MetadataCacheConfig, MetadataCacheStats, MetadataCachingSource, ReadSeekSource};
+use crate::free_sections::{PersistedFreeSections, PersistedFreeSectionsExt as _};
+use crate::free_space_manager;
+use crate::object_path::ObjectPath;
+use crate::writer::FileBuilder;
 
 #[cfg(feature = "std")]
 #[rstest]
@@ -334,221 +346,274 @@ impl ReadAt<PhysicalAddress> for PortableAcquisition {
 #[rstest]
 #[case::zero_base(0)]
 #[case::userblock(512)]
-fn metadata_readers_match_across_slice_custom_and_session_acquisitions(#[case] base: u64) {
-    use hdf5_pure_core::{AttrValue, FileSpaceSettings, UserblockSize};
-    use hdf5_pure_format::__private::AccessMode;
-    use hdf5_pure_metadata::__private::group::v2 as group_v2;
-    use hdf5_pure_metadata::__private::{
-        ExtensionSummary, ImageFormat, ObjectHeaderChunk, OpeningMetadata, attribute, superblock,
-    };
-
-    use super::OpenedSource;
-    use crate::free_sections::PersistedFreeSections;
-    use crate::free_sections::PersistedFreeSectionsExt as _;
-    use crate::free_space_manager;
-    use crate::object_path::ObjectPath;
-    use crate::writer::FileBuilder;
-
-    let settings = FileSpaceSettings::fsm_aggr().with_persistence(true).build();
-    let mut builder = FileBuilder::new();
-    builder.with_file_space_settings(settings);
-    builder.with_userblock(UserblockSize::try_from(base).unwrap());
-    builder.set_attr("root_attr", AttrValue::I64(42));
-    let mut nested = builder.create_group("nested");
-    nested.create_dataset("values").with_data::<i32>(&[1, 2, 3]);
-    builder.add_group(nested.finish());
-    let image = builder.finish().unwrap();
-
-    let custom = PortableAcquisition {
-        bytes: image.clone(),
-        origin: PhysicalAddress::new(0),
-        expose_resident: false,
-        short_metadata_by: 0,
-    };
-    let bytes_source = BytesSource::new(image.as_slice());
+fn superblock_and_opening_metadata_match_across_slice_custom_and_session_acquisitions(
+    #[case] base: u64,
+) {
+    let fixture = AcquisitionFixture::new(base);
+    let bytes_source = BytesSource::new(fixture.image.as_slice());
     let session_source = SourceReader::new(&bytes_source);
 
-    let (slice_sb, slice_sb_range) = superblock::read_with_range(image.as_slice()).unwrap();
-    let (custom_sb, custom_sb_range) = superblock::read_with_range(&custom).unwrap();
-    let (session_sb, session_sb_range) = superblock::read_with_range(&session_source).unwrap();
-    assert_eq!((&slice_sb, slice_sb_range), (&custom_sb, custom_sb_range));
-    assert_eq!((&slice_sb, slice_sb_range), (&session_sb, session_sb_range));
+    let slice_sb = superblock::read_with_range(fixture.image.as_slice()).unwrap();
+    let custom_sb = superblock::read_with_range(&fixture.custom).unwrap();
+    let session_sb = superblock::read_with_range(&session_source).unwrap();
+    assert_eq!(slice_sb, custom_sb);
+    assert_eq!(slice_sb, session_sb);
 
-    let addresses = AddressMap::from_effective_base(slice_sb.superblock.base_address());
-    let context = ImageFormat::new(slice_sb.widths, addresses);
-    let widths = slice_sb.widths;
+    let slice_view = PhysicalView::with_format(fixture.image.as_slice(), fixture.context);
+    let custom_view = PhysicalView::with_format(&fixture.custom, fixture.context);
+    let opened = OpenedSource::from_bytes(&fixture.image, fixture.context);
+    let session_view = opened.physical_view();
 
-    let slice_physical = PhysicalView::with_format(image.as_slice(), context);
-    let custom_physical = PhysicalView::with_format(&custom, context);
-    let opened = OpenedSource::from_bytes(&image, context);
-    let session_physical = opened.physical_view();
-
-    let ext_rel = slice_sb
-        .superblock
-        .superblock_extension_address()
-        .filter(|addr| !addr.is_undefined(widths.offsets))
-        .expect("persistent file-space settings require a superblock extension");
-    let ext_phys = context.to_physical(ext_rel).unwrap();
-    let mut slice_chunks = Vec::new();
-    let slice_ext = ExtensionSummary::read(
-        slice_physical,
-        AccessMode::ReadOnly,
-        ext_phys,
-        Some(&mut |chunk: ObjectHeaderChunk<'_>| slice_chunks.push(chunk.allocation())),
-    )
-    .unwrap()
-    .into_file_space_info()
-    .unwrap();
-    let mut custom_chunks = Vec::new();
-    let custom_ext = ExtensionSummary::read(
-        custom_physical,
-        AccessMode::ReadOnly,
-        ext_phys,
-        Some(&mut |chunk: ObjectHeaderChunk<'_>| custom_chunks.push(chunk.allocation())),
-    )
-    .unwrap()
-    .into_file_space_info()
-    .unwrap();
-    let mut session_chunks = Vec::new();
-    let session_ext = ExtensionSummary::read(
-        session_physical,
-        AccessMode::ReadOnly,
-        ext_phys,
-        Some(&mut |chunk: ObjectHeaderChunk<'_>| session_chunks.push(chunk.allocation())),
-    )
-    .unwrap()
-    .into_file_space_info()
-    .unwrap();
+    let extension_addr = fixture.extension_address();
+    let slice_ext = read_extension_file_space_info_and_chunks(slice_view, extension_addr);
+    let custom_ext = read_extension_file_space_info_and_chunks(custom_view, extension_addr);
+    let session_ext = read_extension_file_space_info_and_chunks(session_view, extension_addr);
     assert_eq!(slice_ext, custom_ext);
     assert_eq!(slice_ext, session_ext);
-    assert_eq!(slice_chunks, custom_chunks);
-    assert_eq!(slice_chunks, session_chunks);
 
-    let (_, info) = slice_ext.expect("persistent file-space settings require File Space Info");
-    let stored_eof = slice_sb.superblock.eof_address().get() - base;
-    let slice_free = PersistedFreeSections::read(slice_physical, stored_eof, &info).unwrap();
-    let custom_free = PersistedFreeSections::read(custom_physical, stored_eof, &info).unwrap();
-    let session_free = PersistedFreeSections::read(session_physical, stored_eof, &info).unwrap();
+    let slice_table = OpeningMetadata::read(
+        slice_view,
+        AccessMode::ReadOnly,
+        &fixture.located.superblock,
+    )
+    .into_table();
+    let custom_table = OpeningMetadata::read(
+        custom_view,
+        AccessMode::ReadOnly,
+        &fixture.located.superblock,
+    )
+    .into_table();
+    let session_table = OpeningMetadata::read(
+        session_view,
+        AccessMode::ReadOnly,
+        &fixture.located.superblock,
+    )
+    .into_table();
+    assert_eq!(slice_table.is_some(), custom_table.is_some());
+    assert_eq!(slice_table.is_some(), session_table.is_some());
+}
+
+#[rstest]
+#[case::zero_base(0)]
+#[case::userblock(512)]
+fn persisted_free_sections_match_across_slice_custom_and_session_acquisitions(#[case] base: u64) {
+    let fixture = AcquisitionFixture::new(base);
+    let slice_view = PhysicalView::with_format(fixture.image.as_slice(), fixture.context);
+    let custom_view = PhysicalView::with_format(&fixture.custom, fixture.context);
+    let opened = OpenedSource::from_bytes(&fixture.image, fixture.context);
+    let session_view = opened.physical_view();
+
+    let info = fixture.file_space_info();
+    let stored_eof = fixture.located.superblock.eof_address().get() - base;
+
+    let slice_free = PersistedFreeSections::read(slice_view, stored_eof, &info).unwrap();
+    let custom_free = PersistedFreeSections::read(custom_view, stored_eof, &info).unwrap();
+    let session_free = PersistedFreeSections::read(session_view, stored_eof, &info).unwrap();
     assert_eq!(slice_free, custom_free);
     assert_eq!(slice_free, session_free);
 
     let slice_mgr =
-        free_space_manager::read_persisted_sections(slice_physical, info.manager_addrs()).unwrap();
+        free_space_manager::read_persisted_sections(slice_view, info.manager_addrs()).unwrap();
     let custom_mgr =
-        free_space_manager::read_persisted_sections(custom_physical, info.manager_addrs()).unwrap();
+        free_space_manager::read_persisted_sections(custom_view, info.manager_addrs()).unwrap();
     let session_mgr =
-        free_space_manager::read_persisted_sections(session_physical, info.manager_addrs())
-            .unwrap();
+        free_space_manager::read_persisted_sections(session_view, info.manager_addrs()).unwrap();
     assert_eq!(slice_mgr, custom_mgr);
     assert_eq!(slice_mgr, session_mgr);
+}
 
-    let slice_table =
-        OpeningMetadata::read(slice_physical, AccessMode::ReadOnly, &slice_sb.superblock)
-            .into_table();
-    let custom_table =
-        OpeningMetadata::read(custom_physical, AccessMode::ReadOnly, &slice_sb.superblock)
-            .into_table();
-    let session_table =
-        OpeningMetadata::read(session_physical, AccessMode::ReadOnly, &slice_sb.superblock)
-            .into_table();
-    assert_eq!(slice_table.is_some(), custom_table.is_some());
-    assert_eq!(slice_table.is_some(), session_table.is_some());
-
+#[rstest]
+#[case::zero_base(0)]
+#[case::userblock(512)]
+fn group_resolution_matches_across_slice_custom_and_session_acquisitions(#[case] base: u64) {
+    let fixture = AcquisitionFixture::new(base);
+    let slice_view = PhysicalView::with_format(fixture.image.as_slice(), fixture.context);
+    let custom_view = PhysicalView::with_format(&fixture.custom, fixture.context);
+    let opened = OpenedSource::from_bytes(&fixture.image, fixture.context);
+    let session_view = opened.physical_view();
     let path = ObjectPath::parse("nested/values");
+
     let slice_target = group_v2::resolve_read_path_any(
-        slice_physical,
+        slice_view,
         AccessMode::ReadOnly,
-        &slice_sb.superblock,
+        &fixture.located.superblock,
         &path,
     )
     .unwrap();
     let custom_target = group_v2::resolve_read_path_any(
-        custom_physical,
+        custom_view,
         AccessMode::ReadOnly,
-        &slice_sb.superblock,
+        &fixture.located.superblock,
         &path,
     )
     .unwrap();
     let session_target = group_v2::resolve_read_path_any(
-        session_physical,
+        session_view,
         AccessMode::ReadOnly,
-        &slice_sb.superblock,
+        &fixture.located.superblock,
         &path,
     )
     .unwrap();
     assert_eq!(slice_target, custom_target);
     assert_eq!(slice_target, session_target);
 
-    let root_phys = context
-        .to_physical(slice_sb.superblock.root_group_address())
-        .unwrap();
-    let root_header = crate::object_header::parse_from_source(
-        &custom,
-        AccessMode::ReadOnly,
-        root_phys.get(),
-        widths,
-        addresses.effective_base(),
-    )
-    .unwrap();
-    let slice_entries: Vec<_> = group_v2::resolve_group_entries(
-        slice_physical,
-        AccessMode::ReadOnly,
-        &root_header,
-        None,
-        group_v2::GroupEntryProjection::Text,
-    )
-    .unwrap()
-    .into_iter()
-    .map(|entry| (entry.name, entry.object_header_address))
-    .collect();
-    let custom_entries: Vec<_> = group_v2::resolve_group_entries(
-        custom_physical,
-        AccessMode::ReadOnly,
-        &root_header,
-        None,
-        group_v2::GroupEntryProjection::Text,
-    )
-    .unwrap()
-    .into_iter()
-    .map(|entry| (entry.name, entry.object_header_address))
-    .collect();
-    let session_entries: Vec<_> = group_v2::resolve_group_entries(
-        session_physical,
-        AccessMode::ReadOnly,
-        &root_header,
-        None,
-        group_v2::GroupEntryProjection::Text,
-    )
-    .unwrap()
-    .into_iter()
-    .map(|entry| (entry.name, entry.object_header_address))
-    .collect();
+    let root_header = fixture.root_header();
+    let slice_entries = read_group_entry_targets(slice_view, &root_header);
+    let custom_entries = read_group_entry_targets(custom_view, &root_header);
+    let session_entries = read_group_entry_targets(session_view, &root_header);
     assert_eq!(slice_entries, custom_entries);
     assert_eq!(slice_entries, session_entries);
+}
 
-    let slice_attrs = attribute::extract_attributes_full(
-        slice_physical,
-        AccessMode::ReadOnly,
+#[rstest]
+#[case::zero_base(0)]
+#[case::userblock(512)]
+fn attribute_extraction_matches_across_slice_custom_and_session_acquisitions(#[case] base: u64) {
+    let fixture = AcquisitionFixture::new(base);
+    let slice_view = PhysicalView::with_format(fixture.image.as_slice(), fixture.context);
+    let custom_view = PhysicalView::with_format(&fixture.custom, fixture.context);
+    let opened = OpenedSource::from_bytes(&fixture.image, fixture.context);
+    let session_view = opened.physical_view();
+    let root_header = fixture.root_header();
+
+    let slice_attrs = read_object_attributes_with_opening_table(
+        slice_view,
+        &fixture.located.superblock,
         &root_header,
-        slice_table.as_deref(),
-    )
-    .unwrap();
-    let custom_attrs = attribute::extract_attributes_full(
-        custom_physical,
-        AccessMode::ReadOnly,
+    );
+    let custom_attrs = read_object_attributes_with_opening_table(
+        custom_view,
+        &fixture.located.superblock,
         &root_header,
-        custom_table.as_deref(),
-    )
-    .unwrap();
-    let session_attrs = attribute::extract_attributes_full(
-        session_physical,
-        AccessMode::ReadOnly,
+    );
+    let session_attrs = read_object_attributes_with_opening_table(
+        session_view,
+        &fixture.located.superblock,
         &root_header,
-        session_table.as_deref(),
-    )
-    .unwrap();
+    );
     assert_eq!(slice_attrs, custom_attrs);
     assert_eq!(slice_attrs, session_attrs);
+}
+
+struct AcquisitionFixture {
+    image: Vec<u8>,
+    custom: PortableAcquisition,
+    located: LocatedSuperblock,
+    context: ImageFormat,
+}
+
+impl AcquisitionFixture {
+    fn new(base: u64) -> Self {
+        let settings = FileSpaceSettings::fsm_aggr().with_persistence(true).build();
+        let mut builder = FileBuilder::new();
+        builder.with_file_space_settings(settings);
+        builder.with_userblock(UserblockSize::try_from(base).unwrap());
+        builder.set_attr("root_attr", AttrValue::I64(42));
+        let mut nested = builder.create_group("nested");
+        nested.create_dataset("values").with_data::<i32>(&[1, 2, 3]);
+        builder.add_group(nested.finish());
+        let image = builder.finish().unwrap();
+
+        let custom = PortableAcquisition {
+            bytes: image.clone(),
+            origin: PhysicalAddress::new(0),
+            expose_resident: false,
+            short_metadata_by: 0,
+        };
+        let (located, _) = superblock::read_with_range(image.as_slice()).unwrap();
+        let addresses = AddressMap::from_effective_base(located.superblock.base_address());
+        let context = ImageFormat::new(located.widths, addresses);
+        Self {
+            image,
+            custom,
+            located,
+            context,
+        }
+    }
+
+    fn extension_address(&self) -> PhysicalAddress {
+        let relative = self
+            .located
+            .superblock
+            .superblock_extension_address()
+            .filter(|addr| !addr.is_undefined(self.located.widths.offsets))
+            .expect("persistent file-space settings require a superblock extension");
+        self.context.to_physical(relative).unwrap()
+    }
+
+    fn file_space_info(&self) -> FileSpaceInfo {
+        let slice_view = PhysicalView::with_format(self.image.as_slice(), self.context);
+        let (_, info) = ExtensionSummary::read(
+            slice_view,
+            AccessMode::ReadOnly,
+            self.extension_address(),
+            None,
+        )
+        .unwrap()
+        .into_file_space_info()
+        .unwrap()
+        .expect("persistent file-space settings require File Space Info");
+        info
+    }
+
+    fn root_header(&self) -> ObjectHeader {
+        let root_phys = self
+            .context
+            .to_physical(self.located.superblock.root_group_address())
+            .unwrap();
+        crate::object_header::parse_from_source(
+            &self.custom,
+            AccessMode::ReadOnly,
+            root_phys.get(),
+            self.located.widths,
+            self.context.address_map().effective_base(),
+        )
+        .unwrap()
+    }
+}
+
+fn read_extension_file_space_info_and_chunks<'a>(
+    view: PhysicalView<impl ResidentReadAt<'a>>,
+    extension_addr: PhysicalAddress,
+) -> (Option<(PhysicalAddress, FileSpaceInfo)>, Vec<FileRange>) {
+    let mut chunks = Vec::new();
+    let info = ExtensionSummary::read(
+        view,
+        AccessMode::ReadOnly,
+        extension_addr,
+        Some(&mut |chunk: ObjectHeaderChunk<'_>| chunks.push(chunk.allocation())),
+    )
+    .unwrap()
+    .into_file_space_info()
+    .unwrap();
+    (info, chunks)
+}
+
+fn read_group_entry_targets(
+    view: PhysicalView<impl ReadAt<PhysicalAddress> + Copy>,
+    root_header: &ObjectHeader,
+) -> Vec<(String, RelativeAddress)> {
+    group_v2::resolve_group_entries(
+        view,
+        AccessMode::ReadOnly,
+        root_header,
+        None,
+        group_v2::GroupEntryProjection::Text,
+    )
+    .unwrap()
+    .into_iter()
+    .map(|entry| (entry.name, entry.object_header_address))
+    .collect()
+}
+
+fn read_object_attributes_with_opening_table<'a>(
+    view: PhysicalView<impl ResidentReadAt<'a>>,
+    superblock: &Superblock,
+    root_header: &ObjectHeader,
+) -> Vec<AttributeMessage> {
+    let table = OpeningMetadata::read(view, AccessMode::ReadOnly, superblock).into_table();
+    attribute::extract_attributes_full(view, AccessMode::ReadOnly, root_header, table.as_deref())
+        .unwrap()
 }
 
 #[test]
