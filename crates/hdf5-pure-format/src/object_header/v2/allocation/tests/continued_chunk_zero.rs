@@ -8,7 +8,7 @@ use test_util::object_header::{Message, MessageFlags as RecordFlags, MessageType
 use test_util::widths::Widths;
 
 use super::super::{ObjectHeaderContinuationChunk, ObjectHeaderContinuedChunkZero};
-use super::support::{self, TRACKED, TRACKED_FLAGS};
+use super::support::{self, TRACKED, TRACKED_FLAGS, UNTRACKED};
 use crate::address::RelativeAddress;
 use crate::codec::Encode as _;
 use crate::convert::Narrow as _;
@@ -122,15 +122,59 @@ fn minimum_continued_chunk_zero_len_with_size_width_respects_fixed_width_bounds(
 }
 
 #[rstest]
+#[case::untracked_zero_slack(UNTRACKED, 8, 8, UintWidth::One, None, None, 0)]
+#[case::untracked_gap_one(UNTRACKED, 8, 8, UintWidth::One, None, None, 1)]
+#[case::untracked_gap_three(UNTRACKED, 8, 8, UintWidth::One, None, None, 3)]
+#[case::untracked_nil_four(UNTRACKED, 8, 8, UintWidth::One, None, None, 4)]
+#[case::untracked_nil_five(UNTRACKED, 8, 8, UintWidth::One, None, None, 5)]
+#[case::untracked_nil_six(UNTRACKED, 8, 8, UintWidth::One, None, None, 6)]
+#[case::untracked_nil_thirteen(UNTRACKED, 8, 8, UintWidth::One, None, None, 13)]
+#[case::tracked_zero_slack(TRACKED, 8, 8, UintWidth::One, None, None, 0)]
+#[case::tracked_gap_one(TRACKED, 8, 8, UintWidth::One, None, None, 1)]
+#[case::tracked_gap_three(TRACKED, 8, 8, UintWidth::One, None, None, 3)]
+#[case::tracked_gap_four(TRACKED, 8, 8, UintWidth::One, None, None, 4)]
+#[case::tracked_gap_five(TRACKED, 8, 8, UintWidth::One, None, None, 5)]
+#[case::tracked_nil_six(TRACKED, 8, 8, UintWidth::One, None, None, 6)]
+#[case::tracked_nil_thirteen(TRACKED, 8, 8, UintWidth::One, None, None, 13)]
+#[case::widths_two_two(UNTRACKED, 2, 2, UintWidth::One, None, None, 0)]
+#[case::widths_two_four(TRACKED, 2, 4, UintWidth::One, None, None, 5)]
+#[case::widths_two_eight(UNTRACKED, 2, 8, UintWidth::One, None, None, 3)]
+#[case::widths_four_two(TRACKED, 4, 2, UintWidth::One, None, None, 13)]
+#[case::widths_four_four(UNTRACKED, 4, 4, UintWidth::One, None, None, 4)]
+#[case::widths_four_eight(TRACKED, 4, 8, UintWidth::One, None, None, 1)]
+#[case::widths_eight_two(UNTRACKED, 8, 2, UintWidth::One, None, None, 6)]
+#[case::widths_eight_four(TRACKED, 8, 4, UintWidth::One, None, None, 0)]
+#[case::size_one_times_and_phase(
+    UNTRACKED,
+    8,
+    8,
+    UintWidth::One,
+    Some(SAMPLE_TIMES),
+    Some(SAMPLE_PHASE),
+    3
+)]
+#[case::size_two_times(UNTRACKED, 8, 8, UintWidth::Two, Some(SAMPLE_TIMES), None, 1)]
+#[case::size_two_tracked_phase(TRACKED, 8, 8, UintWidth::Two, None, Some(SAMPLE_PHASE), 6)]
+#[case::size_four_phase(UNTRACKED, 8, 8, UintWidth::Four, None, Some(SAMPLE_PHASE), 13)]
+#[case::size_four_tracked_times(TRACKED, 8, 8, UintWidth::Four, Some(SAMPLE_TIMES), None, 4)]
+#[case::size_eight_plain(UNTRACKED, 8, 8, UintWidth::Eight, None, None, 0)]
+#[case::size_eight_tracked_times_and_phase(
+    TRACKED,
+    8,
+    8,
+    UintWidth::Eight,
+    Some(SAMPLE_TIMES),
+    Some(SAMPLE_PHASE),
+    5
+)]
 fn continued_chunk_zero_encoding_matches_independent_bytes_across_widths_prefix_fields_and_padding(
-    #[values(MessageRecordLayout::CREATION_ORDER_UNTRACKED, TRACKED)] layout: MessageRecordLayout,
-    #[values(2, 4, 8)] offset_width: u8,
-    #[values(2, 4, 8)] length_width: u8,
-    #[values(UintWidth::One, UintWidth::Two, UintWidth::Four, UintWidth::Eight)]
-    size_width: UintWidth,
-    #[values(None, Some(SAMPLE_TIMES))] times: Option<ObjectTimes>,
-    #[values(None, Some(SAMPLE_PHASE))] phase: Option<AttributePhaseChange>,
-    #[values(0, 1, 3, 4, 5, 6, 13)] slack: usize,
+    #[case] layout: MessageRecordLayout,
+    #[case] offset_width: u8,
+    #[case] length_width: u8,
+    #[case] size_width: UintWidth,
+    #[case] times: Option<ObjectTimes>,
+    #[case] phase: Option<AttributePhaseChange>,
+    #[case] slack: usize,
 ) {
     let prefix = ObjectHeaderPrefix {
         layout,

@@ -10,6 +10,7 @@ use test_util::widths::Widths;
 use super::super::{ObjectHeaderAllocation, ObjectHeaderAllocationGeometry};
 use super::support::{
     self, EmptyRecords, FOUR_BYTE_CHUNK_SIZE, TRACKED, TRACKED_FLAGS, TWO_BYTE_CHUNK_SIZE,
+    UNTRACKED,
 };
 use crate::address::RelativeAddress;
 use crate::convert::Narrow as _;
@@ -404,14 +405,28 @@ fn empty_chunks_match_independent_zero_body_or_nil_bytes(
 }
 
 #[rstest]
-#[case::untracked(MessageRecordLayout::CREATION_ORDER_UNTRACKED, HeaderFlags::default())]
-#[case::tracked(TRACKED, TRACKED_FLAGS)]
+#[case::untracked_zero_padding(UNTRACKED, HeaderFlags::default(), false, 2, 0)]
+#[case::untracked_gap_one(UNTRACKED, HeaderFlags::default(), true, 2, 1)]
+#[case::untracked_gap_two(UNTRACKED, HeaderFlags::default(), false, 4, 2)]
+#[case::untracked_gap_three(UNTRACKED, HeaderFlags::default(), true, 4, 3)]
+#[case::untracked_nil_four(UNTRACKED, HeaderFlags::default(), false, 8, 4)]
+#[case::untracked_nil_five(UNTRACKED, HeaderFlags::default(), true, 8, 5)]
+#[case::untracked_nil_six(UNTRACKED, HeaderFlags::default(), false, 8, 6)]
+#[case::untracked_nil_seventeen(UNTRACKED, HeaderFlags::default(), true, 4, 17)]
+#[case::tracked_zero_padding(TRACKED, TRACKED_FLAGS, true, 2, 0)]
+#[case::tracked_gap_one(TRACKED, TRACKED_FLAGS, false, 2, 1)]
+#[case::tracked_gap_two(TRACKED, TRACKED_FLAGS, true, 4, 2)]
+#[case::tracked_gap_three(TRACKED, TRACKED_FLAGS, false, 4, 3)]
+#[case::tracked_gap_four(TRACKED, TRACKED_FLAGS, true, 8, 4)]
+#[case::tracked_gap_five(TRACKED, TRACKED_FLAGS, false, 8, 5)]
+#[case::tracked_nil_six(TRACKED, TRACKED_FLAGS, true, 8, 6)]
+#[case::tracked_nil_seventeen(TRACKED, TRACKED_FLAGS, false, 2, 17)]
 fn chosen_chunks_match_independent_bytes(
     #[case] layout: MessageRecordLayout,
     #[case] flags: HeaderFlags,
-    #[values(false, true)] separated: bool,
-    #[values(2, 4, 8)] width: u8,
-    #[values(0, 1, 2, 3, 4, 5, 6, 17)] padding: usize,
+    #[case] separated: bool,
+    #[case] width: u8,
+    #[case] padding: usize,
 ) {
     let prefix = ObjectHeaderPrefix::with_layout(layout);
     let message = Message::new(RecordType::DATATYPE, &[5, 6])

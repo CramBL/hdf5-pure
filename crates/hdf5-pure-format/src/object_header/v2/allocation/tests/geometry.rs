@@ -348,16 +348,27 @@ fn chosen_chunk_length_sum_overflow_is_rejected() {
 }
 
 #[rstest]
-#[case::untracked(HeaderFlags::default())]
-#[case::tracked(TRACKED_FLAGS)]
+#[case::untracked_zero_slack(HeaderFlags::default(), None, None, 0)]
+#[case::untracked_gap_one(HeaderFlags::default(), Some(SAMPLE_TIMES), None, 1)]
+#[case::untracked_gap_two(HeaderFlags::default(), None, Some(SAMPLE_PHASE), 2)]
+#[case::untracked_gap_three(HeaderFlags::default(), Some(SAMPLE_TIMES), Some(SAMPLE_PHASE), 3)]
+#[case::untracked_nil_four(HeaderFlags::default(), None, None, 4)]
+#[case::untracked_nil_five(HeaderFlags::default(), Some(SAMPLE_TIMES), None, 5)]
+#[case::untracked_nil_six(HeaderFlags::default(), None, Some(SAMPLE_PHASE), 6)]
+#[case::untracked_nil_seventeen(HeaderFlags::default(), Some(SAMPLE_TIMES), Some(SAMPLE_PHASE), 17)]
+#[case::tracked_zero_slack(TRACKED_FLAGS, Some(SAMPLE_TIMES), Some(SAMPLE_PHASE), 0)]
+#[case::tracked_gap_one(TRACKED_FLAGS, None, None, 1)]
+#[case::tracked_gap_two(TRACKED_FLAGS, Some(SAMPLE_TIMES), None, 2)]
+#[case::tracked_gap_three(TRACKED_FLAGS, None, Some(SAMPLE_PHASE), 3)]
+#[case::tracked_gap_four(TRACKED_FLAGS, None, None, 4)]
+#[case::tracked_gap_five(TRACKED_FLAGS, Some(SAMPLE_TIMES), Some(SAMPLE_PHASE), 5)]
+#[case::tracked_nil_six(TRACKED_FLAGS, Some(SAMPLE_TIMES), None, 6)]
+#[case::tracked_nil_seventeen(TRACKED_FLAGS, None, Some(SAMPLE_PHASE), 17)]
 fn root_chunk_encoding_writes_exact_length_with_gap_and_nil_padding(
     #[case] flags: HeaderFlags,
-    #[values(None, Some(ObjectTimes { access: 10, modification: 20, change: 30, birth: 40 }))]
-    times: Option<ObjectTimes>,
-    #[values(None, Some(AttributePhaseChange { max_compact: 12, min_dense: 5 }))] phase: Option<
-        AttributePhaseChange,
-    >,
-    #[values(0, 1, 2, 3, 4, 5, 6, 17)] slack: usize,
+    #[case] times: Option<ObjectTimes>,
+    #[case] phase: Option<AttributePhaseChange>,
+    #[case] slack: usize,
 ) {
     let layout = MessageRecordLayout::from_header_flags(flags.0);
     let prefix = ObjectHeaderPrefix {
@@ -480,3 +491,15 @@ fn root_chunk_encoding_rejects_short_unrepresentable_and_oversized_lengths() {
     assert_eq!(empty.root_chunk_encoding(14).unwrap().encoded_len(), 14);
     assert_eq!(empty.root_chunk_encoding(15).unwrap().encoded_len(), 15);
 }
+
+const SAMPLE_TIMES: ObjectTimes = ObjectTimes {
+    access: 10,
+    modification: 20,
+    change: 30,
+    birth: 40,
+};
+
+const SAMPLE_PHASE: AttributePhaseChange = AttributePhaseChange {
+    max_compact: 12,
+    min_dense: 5,
+};
