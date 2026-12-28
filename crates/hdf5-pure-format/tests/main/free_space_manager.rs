@@ -1,14 +1,17 @@
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::{
-    DecodeFrame as _, DecodePrefix as _, Encode, FormatWidths, FractalHeapFreeSection,
+    DecodeFrame as _, DecodePrefix as _, FormatWidths, FractalHeapFreeSection,
     FractalHeapFreeSpaceManager, FractalHeapHeader, FractalHeapSectionClass, FreeSection,
     FreeSpaceManagerHeader, FreeSpaceManagerHeaderFrame, FreeSpaceManagerSectionListContext,
-    FreeSpaceManagerSectionListView, UnexpectedEof,
+    FreeSpaceManagerSectionListView,
 };
 use hdf5_pure_format::FormatError;
 use rstest::rstest;
+use test_util::conformance::{ChecksumUpdate, ChecksummedFrame};
 use test_util::{bytes, checksum, fractal_heap, free_space};
+
+use crate::conformance;
 
 #[rstest]
 #[case::incomplete_records_with_invalid_class(
@@ -181,41 +184,15 @@ fn placed_manager_blocks_match_independent_bytes(#[case] class: u8, #[case] padd
     let header = placed.header();
     let list = placed.section_list();
 
-    let mut header_output = vec![0xA5; header.encoded_len() + 7];
     assert_eq!(
-        header.encode_into(&mut header_output).unwrap(),
-        expected_header.len()
+        conformance::assert_encode_contract(&header),
+        expected_header
     );
-    assert_eq!(&header_output[..header.encoded_len()], &expected_header);
-    assert_eq!(&header_output[header.encoded_len()..], &[0xA5; 7]);
-
-    let mut list_output = vec![0x5A; list.encoded_len() + 5];
-    assert_eq!(
-        list.encode_into(&mut list_output).unwrap(),
-        expected_list.len()
-    );
-    assert_eq!(&list_output[..list.encoded_len()], &expected_list);
-    assert_eq!(&list_output[list.encoded_len()..], &[0x5A; 5]);
+    assert_eq!(conformance::assert_encode_contract(&list), expected_list);
 }
 
 #[test]
 fn short_manager_block_outputs_stay_unchanged() {
-    fn check(block: impl Encode<Error = UnexpectedEof>) {
-        let length = block.encoded_len();
-        for available in 0..length {
-            let mut output = vec![0xA5; length];
-            let err = block.encode_into(&mut output[..available]).unwrap_err();
-            assert_eq!(
-                FormatError::from(err),
-                FormatError::UnexpectedEof {
-                    expected: length,
-                    available,
-                }
-            );
-            assert_eq!(output, vec![0xA5; length]);
-        }
-    }
-
     let widths = FormatWidths::from_sizes(2, 4).unwrap();
     let plan = format::write::FreeSpaceManager::new(widths, vec![section(0x200, 5)], 0).unwrap();
     let placed = plan
@@ -225,8 +202,8 @@ fn short_manager_block_outputs_stay_unchanged() {
             Some(32),
         )
         .unwrap();
-    check(placed.header());
-    check(placed.section_list());
+    conformance::assert_encode_contract(&placed.header());
+    conformance::assert_encode_contract(&placed.section_list());
 }
 
 #[rstest]
@@ -337,83 +314,93 @@ fn header_decode_prefix_consumes_header_and_checksum_and_ignores_trailing_bytes(
     #[case] header_bytes: Vec<u8>,
 ) {
     let exact = FreeSpaceManagerHeaderFrame::decode_frame(&header_bytes, widths).unwrap();
-
-    let mut extended = header_bytes.clone();
-    extended.extend_from_slice(&[0xDE, 0xAD, 0xBE]);
-    let parsed = FreeSpaceManagerHeaderFrame::decode_prefix(&extended, widths).unwrap();
-    assert_eq!(parsed.consumed(), header_bytes.len());
-    assert_eq!(parsed.into_value(), exact);
-    assert_eq!(
-        FreeSpaceManagerHeaderFrame::decode_frame(&extended, widths).unwrap_err(),
-        FormatError::TrailingMetadataBytes {
-            consumed: header_bytes.len(),
-            frame_len: extended.len(),
-        }
-    );
+    conformance::assert_decode_prefix_roundtrip(&header_bytes, widths, &[0xDE, 0xAD, 0xBE], &exact);
+    conformance::assert_decode_frame_roundtrip(&header_bytes, widths, &[0xDE, 0xAD, 0xBE], &exact);
 }
 
 #[test]
 fn header_decode_rejects_short_input_bad_signature_and_unsupported_version() {
     let widths = FormatWidths::from_sizes(8, 8).unwrap();
     let header_bytes = free_space::single_section_header();
+    let frame = ChecksummedFrame::new(&header_bytes);
 
-    let short = &header_bytes[..header_bytes.len() - 1];
-    let short_error = FormatError::UnexpectedEof {
-        expected: header_bytes.len(),
-        available: short.len(),
-    };
-    assert_eq!(
-        FreeSpaceManagerHeaderFrame::decode_prefix(short, widths).unwrap_err(),
-        short_error
+    conformance::assert_decode_prefix_truncated::<FreeSpaceManagerHeaderFrame, _, _>(
+        frame.frame(),
+        widths,
+        |available, err| {
+            assert_eq!(
+                err,
+                FormatError::UnexpectedEof {
+                    expected: header_bytes.len(),
+                    available,
+                }
+            );
+        },
     );
-    assert_eq!(
-        FreeSpaceManagerHeaderFrame::decode_frame(short, widths).unwrap_err(),
-        short_error
+    conformance::assert_decode_frame_truncated::<FreeSpaceManagerHeaderFrame, _, _>(
+        frame.frame(),
+        widths,
+        |available, err| {
+            assert_eq!(
+                err,
+                FormatError::UnexpectedEof {
+                    expected: header_bytes.len(),
+                    available,
+                }
+            );
+        },
     );
 
-    let mut bad_sig = header_bytes.clone();
-    bad_sig[0] = b'X';
     let sig_error = FormatError::InvalidFreeSpaceManager(
         r#"the header signature is "XSHD", not "FSHD""#.into(),
     );
-    assert_eq!(
-        FreeSpaceManagerHeaderFrame::decode_prefix(&bad_sig, widths).unwrap_err(),
-        sig_error
-    );
-    assert_eq!(
-        FreeSpaceManagerHeaderFrame::decode_frame(&bad_sig, widths).unwrap_err(),
-        sig_error
-    );
+    frame.check_bad_signature(0, b"X", ChecksumUpdate::Preserve, |bad_sig| {
+        assert_eq!(
+            FreeSpaceManagerHeaderFrame::decode_prefix(bad_sig, widths).unwrap_err(),
+            sig_error
+        );
+        assert_eq!(
+            FreeSpaceManagerHeaderFrame::decode_frame(bad_sig, widths).unwrap_err(),
+            sig_error
+        );
+    });
 
-    let bad_ver = checksum::with_mutated_frame(&header_bytes, |frame| frame[4] = 1);
-    assert_eq!(
-        FreeSpaceManagerHeaderFrame::decode_prefix(&bad_ver, widths).unwrap_err(),
-        FormatError::UnsupportedVersion(1)
-    );
-    assert_eq!(
-        FreeSpaceManagerHeaderFrame::decode_frame(&bad_ver, widths).unwrap_err(),
-        FormatError::UnsupportedVersion(1)
+    frame.check_bad_versions(
+        4,
+        [1, 2, 255],
+        ChecksumUpdate::Restamp,
+        |version, bad_ver| {
+            assert_eq!(
+                FreeSpaceManagerHeaderFrame::decode_prefix(bad_ver, widths).unwrap_err(),
+                FormatError::UnsupportedVersion(version)
+            );
+            assert_eq!(
+                FreeSpaceManagerHeaderFrame::decode_frame(bad_ver, widths).unwrap_err(),
+                FormatError::UnsupportedVersion(version)
+            );
+        },
     );
 }
 
 #[test]
 fn header_decode_rejects_checksum_mismatch() {
     let widths = FormatWidths::from_sizes(8, 8).unwrap();
-    let mut bytes = free_space::single_section_header();
-    let corrupted = checksum::corrupt_frame(&mut bytes);
-    let mismatch = FormatError::ChecksumMismatch {
-        expected: corrupted.stored,
-        computed: corrupted.computed,
-    };
+    let bytes = free_space::single_section_header();
 
-    assert_eq!(
-        FreeSpaceManagerHeaderFrame::decode_prefix(&bytes, widths).unwrap_err(),
-        mismatch
-    );
-    assert_eq!(
-        FreeSpaceManagerHeaderFrame::decode_frame(&bytes, widths).unwrap_err(),
-        mismatch
-    );
+    ChecksummedFrame::new(&bytes).check_bad_checksum(|mutated, corrupted| {
+        let mismatch = FormatError::ChecksumMismatch {
+            expected: corrupted.stored,
+            computed: corrupted.computed,
+        };
+        assert_eq!(
+            FreeSpaceManagerHeaderFrame::decode_prefix(mutated, widths).unwrap_err(),
+            mismatch
+        );
+        assert_eq!(
+            FreeSpaceManagerHeaderFrame::decode_frame(mutated, widths).unwrap_err(),
+            mismatch
+        );
+    });
 }
 
 #[rstest]
@@ -485,24 +472,30 @@ fn section_list_decode_frame_enforces_exact_used_span_and_returns_record_slice(
     );
     assert_eq!(view.records().as_ptr(), list_bytes[prefix_len..].as_ptr());
 
-    assert_eq!(
-        FreeSpaceManagerSectionListView::decode_frame(&list_bytes[..list_bytes.len() - 1], context)
-            .unwrap_err(),
-        FormatError::UnexpectedEof {
-            expected: list_bytes.len(),
-            available: list_bytes.len() - 1,
-        }
+    let frame = ChecksummedFrame::new(&list_bytes);
+    conformance::assert_decode_frame_truncated::<FreeSpaceManagerSectionListView<'_>, _, _>(
+        frame.frame(),
+        context,
+        |available, err| {
+            assert_eq!(
+                err,
+                FormatError::UnexpectedEof {
+                    expected: list_bytes.len(),
+                    available,
+                }
+            );
+        },
     );
 
-    let mut with_reserved = list_bytes.clone();
-    with_reserved.extend([0xFF; 16]);
-    assert_eq!(
-        FreeSpaceManagerSectionListView::decode_frame(&with_reserved, context).unwrap_err(),
-        FormatError::TrailingMetadataBytes {
-            consumed: list_bytes.len(),
-            frame_len: with_reserved.len(),
-        }
-    );
+    frame.check_trailing_bytes(&[0xFF; 16], |with_reserved| {
+        assert_eq!(
+            FreeSpaceManagerSectionListView::decode_frame(with_reserved, context).unwrap_err(),
+            FormatError::TrailingMetadataBytes {
+                consumed: list_bytes.len(),
+                frame_len: with_reserved.len(),
+            }
+        );
+    });
 }
 
 #[test]
@@ -515,20 +508,27 @@ fn section_list_decode_frame_rejects_bad_signature_version_and_owner() {
         list_bytes.len() as u64,
     )
     .unwrap();
+    let frame = ChecksummedFrame::new(&list_bytes);
 
-    let mut bad_sig = list_bytes.clone();
-    bad_sig[0] = b'X';
-    assert_eq!(
-        FreeSpaceManagerSectionListView::decode_frame(&bad_sig, context).unwrap_err(),
-        FormatError::InvalidFreeSpaceManager(
-            r#"the section list signature is "XSSE", not "FSSE""#.into()
-        )
-    );
+    frame.check_bad_signature(0, b"X", ChecksumUpdate::Preserve, |bad_sig| {
+        assert_eq!(
+            FreeSpaceManagerSectionListView::decode_frame(bad_sig, context).unwrap_err(),
+            FormatError::InvalidFreeSpaceManager(
+                r#"the section list signature is "XSSE", not "FSSE""#.into()
+            )
+        );
+    });
 
-    let bad_ver = checksum::with_mutated_frame(&list_bytes, |frame| frame[4] = 1);
-    assert_eq!(
-        FreeSpaceManagerSectionListView::decode_frame(&bad_ver, context).unwrap_err(),
-        FormatError::UnsupportedVersion(1)
+    frame.check_bad_versions(
+        4,
+        [1, 2, 255],
+        ChecksumUpdate::Restamp,
+        |version, bad_ver| {
+            assert_eq!(
+                FreeSpaceManagerSectionListView::decode_frame(bad_ver, context).unwrap_err(),
+                FormatError::UnsupportedVersion(version)
+            );
+        },
     );
 
     let bad_owner = checksum::with_mutated_frame(&list_bytes, |frame| {
@@ -545,23 +545,23 @@ fn section_list_decode_frame_rejects_bad_signature_version_and_owner() {
 #[test]
 fn section_list_decode_frame_rejects_checksum_mismatch() {
     let widths = FormatWidths::from_sizes(8, 8).unwrap();
-    let mut bytes = free_space::single_section_info();
-    let corrupted = checksum::corrupt_frame(&mut bytes);
-    let mismatch = FormatError::ChecksumMismatch {
-        expected: corrupted.stored,
-        computed: corrupted.computed,
-    };
-
+    let bytes = free_space::single_section_info();
     let context = FreeSpaceManagerSectionListContext::new(
         widths,
         RelativeAddress::new(619),
         bytes.len() as u64,
     )
     .unwrap();
-    assert_eq!(
-        FreeSpaceManagerSectionListView::decode_frame(&bytes, context).unwrap_err(),
-        mismatch
-    );
+
+    ChecksummedFrame::new(&bytes).check_bad_checksum(|mutated, corrupted| {
+        assert_eq!(
+            FreeSpaceManagerSectionListView::decode_frame(mutated, context).unwrap_err(),
+            FormatError::ChecksumMismatch {
+                expected: corrupted.stored,
+                computed: corrupted.computed,
+            }
+        );
+    });
 }
 
 #[test]

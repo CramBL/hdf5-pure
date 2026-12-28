@@ -7,6 +7,9 @@ use hdf5_pure_format::__private::{
     GlobalHeapMemberHeader, GlobalHeapMemberHeaderContext,
 };
 use rstest::rstest;
+use test_util::conformance::FrameSpec;
+
+use crate::conformance;
 
 #[rstest]
 #[case::two_byte_lengths(LengthWidth::Two, 4096)]
@@ -19,12 +22,8 @@ fn collection_header_decodes_padded_span_and_checks_trailing_bytes(
     let address = PhysicalAddress::new(512);
     let locator = GlobalHeapCollectionLocator::new(address, lengths);
     let header = collection_header_bytes(lengths, size);
-    let mut with_trailing = header.clone();
-    with_trailing.extend_from_slice(&[0xde, 0xad, 0xbe, 0xef]);
 
-    let parsed = GlobalHeapCollection::decode_prefix(&with_trailing, locator).unwrap();
-    assert_eq!(parsed.consumed(), HEADER_LEN);
-    let collection = parsed.into_value();
+    let collection = GlobalHeapCollection::decode_frame(&header, locator).unwrap();
     assert_eq!(collection.range(), FileRange::new(address, size).unwrap());
     assert_eq!(collection.lengths(), lengths);
     assert_eq!(
@@ -32,16 +31,17 @@ fn collection_header_decodes_padded_span_and_checks_trailing_bytes(
         PhysicalAddress::new(512 + HEADER_LEN as u64)
     );
 
-    assert_eq!(
-        GlobalHeapCollection::decode_frame(&header, locator).unwrap(),
-        collection
+    conformance::assert_decode_prefix_roundtrip(
+        &header,
+        locator,
+        &[0xde, 0xad, 0xbe, 0xef],
+        &collection,
     );
-    assert_eq!(
-        GlobalHeapCollection::decode_frame(&with_trailing, locator).unwrap_err(),
-        FormatError::TrailingMetadataBytes {
-            consumed: HEADER_LEN,
-            frame_len: HEADER_LEN + 4,
-        }
+    conformance::assert_decode_frame_roundtrip(
+        &header,
+        locator,
+        &[0xde, 0xad, 0xbe, 0xef],
+        &collection,
     );
 }
 
@@ -52,41 +52,62 @@ fn collection_header_decodes_padded_span_and_checks_trailing_bytes(
 fn collection_header_rejects_truncated_input(#[case] lengths: LengthWidth) {
     let locator = GlobalHeapCollectionLocator::new(PhysicalAddress::new(64), lengths);
     let header = collection_header_bytes(lengths, 4096);
-    for available in 0..HEADER_LEN {
-        let expected = FormatError::UnexpectedEof {
-            expected: HEADER_LEN,
-            available,
-        };
-        assert_eq!(
-            GlobalHeapCollection::decode_prefix(&header[..available], locator).unwrap_err(),
-            expected
-        );
-        assert_eq!(
-            GlobalHeapCollection::decode_frame(&header[..available], locator).unwrap_err(),
-            expected
-        );
-    }
+    let frame = FrameSpec::new(&header);
+
+    conformance::assert_decode_prefix_truncated::<GlobalHeapCollection, _, _>(
+        &frame,
+        locator,
+        |available, err| {
+            assert_eq!(
+                err,
+                FormatError::UnexpectedEof {
+                    expected: HEADER_LEN,
+                    available,
+                }
+            );
+        },
+    );
+    conformance::assert_decode_frame_truncated::<GlobalHeapCollection, _, _>(
+        &frame,
+        locator,
+        |available, err| {
+            assert_eq!(
+                err,
+                FormatError::UnexpectedEof {
+                    expected: HEADER_LEN,
+                    available,
+                }
+            );
+        },
+    );
 }
 
-#[rstest]
-#[case::bad_signature(0, b'X', FormatError::InvalidGlobalHeapSignature)]
-#[case::bad_version(4, 2, FormatError::InvalidGlobalHeapVersion(2))]
-fn collection_header_rejects_invalid_signature_and_version(
-    #[case] offset: usize,
-    #[case] byte: u8,
-    #[case] expected: FormatError,
-) {
+#[test]
+fn collection_header_rejects_invalid_signature_and_version() {
     let locator = GlobalHeapCollectionLocator::new(PhysicalAddress::new(64), LengthWidth::Eight);
-    let mut header = collection_header_bytes(LengthWidth::Eight, 4096);
-    header[offset] = byte;
-    assert_eq!(
-        GlobalHeapCollection::decode_prefix(&header, locator).unwrap_err(),
-        expected
-    );
-    assert_eq!(
-        GlobalHeapCollection::decode_frame(&header, locator).unwrap_err(),
-        expected
-    );
+    let header = collection_header_bytes(LengthWidth::Eight, 4096);
+    let frame = FrameSpec::new(&header);
+
+    frame.check_bad_signature(0, b"X", |mutated| {
+        assert_eq!(
+            GlobalHeapCollection::decode_prefix(mutated, locator).unwrap_err(),
+            FormatError::InvalidGlobalHeapSignature
+        );
+        assert_eq!(
+            GlobalHeapCollection::decode_frame(mutated, locator).unwrap_err(),
+            FormatError::InvalidGlobalHeapSignature
+        );
+    });
+    frame.check_bad_versions(4, [0, 2, 255], |version, mutated| {
+        assert_eq!(
+            GlobalHeapCollection::decode_prefix(mutated, locator).unwrap_err(),
+            FormatError::InvalidGlobalHeapVersion(version)
+        );
+        assert_eq!(
+            GlobalHeapCollection::decode_frame(mutated, locator).unwrap_err(),
+            FormatError::InvalidGlobalHeapVersion(version)
+        );
+    });
 }
 
 #[rstest]
@@ -146,12 +167,8 @@ fn member_header_decodes_live_object_without_payload(#[case] lengths: LengthWidt
     let member_address = collection.members_start();
     let context = GlobalHeapMemberHeaderContext::new(collection, member_address).unwrap();
     let header = member_header_bytes(lengths, 3, 7, 13);
-    let mut with_trailing = header.clone();
-    with_trailing.extend_from_slice(&[0xaa, 0xbb, 0xcc]);
 
-    let parsed = GlobalHeapMemberHeader::decode_prefix(&with_trailing, context).unwrap();
-    assert_eq!(parsed.consumed(), HEADER_LEN);
-    let decoded = parsed.into_value();
+    let decoded = GlobalHeapMemberHeader::decode_frame(&header, context).unwrap();
     let GlobalHeapMemberHeader::Object(object) = decoded else {
         panic!("expected live member object, got {decoded:?}");
     };
@@ -171,17 +188,8 @@ fn member_header_decodes_live_object_without_payload(#[case] lengths: LengthWidt
     );
     assert_eq!(decoded.range(), object.range());
 
-    assert_eq!(
-        GlobalHeapMemberHeader::decode_frame(&header, context).unwrap(),
-        decoded
-    );
-    assert_eq!(
-        GlobalHeapMemberHeader::decode_frame(&with_trailing, context).unwrap_err(),
-        FormatError::TrailingMetadataBytes {
-            consumed: HEADER_LEN,
-            frame_len: HEADER_LEN + 3,
-        }
-    );
+    conformance::assert_decode_prefix_roundtrip(&header, context, &[0xaa, 0xbb, 0xcc], &decoded);
+    conformance::assert_decode_frame_roundtrip(&header, context, &[0xaa, 0xbb, 0xcc], &decoded);
 }
 
 #[rstest]
@@ -194,27 +202,14 @@ fn member_header_decodes_index_zero_explicit_free_tail(#[case] lengths: LengthWi
     let remaining = 4096 - HEADER_LEN as u64 - 32;
     let context = GlobalHeapMemberHeaderContext::new(collection, free_start).unwrap();
     let header = member_header_bytes(lengths, 0, 0, remaining);
-    let mut with_trailing = header.clone();
-    with_trailing.extend_from_slice(&[0x01, 0x02]);
 
-    let parsed = GlobalHeapMemberHeader::decode_prefix(&with_trailing, context).unwrap();
-    assert_eq!(parsed.consumed(), HEADER_LEN);
-    let decoded = parsed.into_value();
+    let decoded = GlobalHeapMemberHeader::decode_frame(&header, context).unwrap();
     let expected_range = FileRange::new(free_start, remaining).unwrap();
     assert_eq!(decoded, GlobalHeapMemberHeader::FreeSpace(expected_range));
     assert_eq!(decoded.range(), expected_range);
 
-    assert_eq!(
-        GlobalHeapMemberHeader::decode_frame(&header, context).unwrap(),
-        decoded
-    );
-    assert_eq!(
-        GlobalHeapMemberHeader::decode_frame(&with_trailing, context).unwrap_err(),
-        FormatError::TrailingMetadataBytes {
-            consumed: HEADER_LEN,
-            frame_len: HEADER_LEN + 2,
-        }
-    );
+    conformance::assert_decode_prefix_roundtrip(&header, context, &[0x01, 0x02], &decoded);
+    conformance::assert_decode_frame_roundtrip(&header, context, &[0x01, 0x02], &decoded);
 }
 
 #[rstest]
@@ -226,20 +221,34 @@ fn member_header_rejects_truncated_input(#[case] lengths: LengthWidth) {
     let context =
         GlobalHeapMemberHeaderContext::new(collection, collection.members_start()).unwrap();
     let header = member_header_bytes(lengths, 1, 1, 8);
-    for available in 0..HEADER_LEN {
-        let expected = FormatError::UnexpectedEof {
-            expected: HEADER_LEN,
-            available,
-        };
-        assert_eq!(
-            GlobalHeapMemberHeader::decode_prefix(&header[..available], context).unwrap_err(),
-            expected
-        );
-        assert_eq!(
-            GlobalHeapMemberHeader::decode_frame(&header[..available], context).unwrap_err(),
-            expected
-        );
-    }
+    let frame = FrameSpec::new(&header);
+
+    conformance::assert_decode_prefix_truncated::<GlobalHeapMemberHeader, _, _>(
+        &frame,
+        context,
+        |available, err| {
+            assert_eq!(
+                err,
+                FormatError::UnexpectedEof {
+                    expected: HEADER_LEN,
+                    available,
+                }
+            );
+        },
+    );
+    conformance::assert_decode_frame_truncated::<GlobalHeapMemberHeader, _, _>(
+        &frame,
+        context,
+        |available, err| {
+            assert_eq!(
+                err,
+                FormatError::UnexpectedEof {
+                    expected: HEADER_LEN,
+                    available,
+                }
+            );
+        },
+    );
 }
 
 #[rstest]
