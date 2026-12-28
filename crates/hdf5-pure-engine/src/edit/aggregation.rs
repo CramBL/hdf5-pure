@@ -304,12 +304,12 @@ impl WriteEngine {
                 .collect(),
         )
         .map_err(|error| FormatError::Internal(error.to_string()))?;
-        let snapshot = self.snapshot_free();
+        let snapshot = self.snapshot_persist();
         self.aggregation = Some(AggregateSpace::new(aggregation.eoa));
         self.publication = PublicationState::Ready;
         let result = self.commit_persisting_releasing_reserve(root, returned);
         if result.is_err() && !self.publication.attempted() {
-            self.restore_free(snapshot);
+            self.rollback_persist(snapshot);
         } else if let Some(state) = &mut self.aggregation {
             state.publication_confirmed = result.is_ok();
         }

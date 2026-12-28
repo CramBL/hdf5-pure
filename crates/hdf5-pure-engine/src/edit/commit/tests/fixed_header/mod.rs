@@ -12,7 +12,7 @@ mod native_crosschecks;
 mod ordering;
 mod reference_counts;
 mod splits;
-mod support;
+pub(super) mod support;
 mod symbol_table;
 mod undersized_relocation;
 mod v1;
