@@ -1173,3 +1173,143 @@ proptest! {
         prop_assert_eq!(indexed.reusable_bytes().unwrap(), scalar.reusable_bytes().unwrap());
     }
 }
+
+#[rstest]
+#[case::aligned_cursor_mismatched_tail(
+    4096,
+    4096,
+    None,
+    Some(PageType::Raw),
+    64,
+    4096,
+    PageTransition::Unchanged,
+    None
+)]
+#[case::mid_page_mismatched_tail(
+    4196,
+    4096,
+    None,
+    Some(PageType::Raw),
+    64,
+    8192,
+    PageTransition::Pad {
+        extent: extent(4196, 3996),
+        track_as: Some(PageType::Raw),
+    },
+    None
+)]
+#[case::mid_page_matching_tail_same_page(
+    4196,
+    4096,
+    None,
+    Some(PageType::Meta),
+    64,
+    4196,
+    PageTransition::Unchanged,
+    None
+)]
+#[case::aligned_cursor_advances_page_for_sector_phase(
+    600,
+    600,
+    Some(262),
+    Some(PageType::Raw),
+    512,
+    1274,
+    PageTransition::Unchanged,
+    Some((600, 674))
+)]
+fn paged_eof_placement_handles_page_boundaries_tail_types_and_sector_gaps(
+    #[case] cursor: u64,
+    #[case] page: u64,
+    #[case] base: Option<u64>,
+    #[case] tail_type: Option<PageType>,
+    #[case] size: u64,
+    #[case] expected_start: u64,
+    #[case] expected_transition: PageTransition,
+    #[case] expected_gap: Option<(u64, u64)>,
+) {
+    let page_size = FileSpacePageSize::try_from(page).unwrap();
+    let mut req = request(size, PageType::Meta).for_block();
+    if let Some(base) = base {
+        req = req.within_physical_sector(BaseAddress::new(base));
+    }
+    let placement = req
+        .place_at_eof(RelativeAddress::new(cursor), Some(page_size), tail_type)
+        .unwrap();
+    assert_eq!(placement.extent(), extent(expected_start, size));
+    assert_eq!(placement.transition(), Some(expected_transition));
+    assert_eq!(
+        placement.alignment_gap(),
+        expected_gap.map(|(start, len)| extent(start, len))
+    );
+}
+
+#[rstest]
+#[case::disabled(FileSpaceStrategy::None, false)]
+#[case::flat(FileSpaceStrategy::FsmAggr, true)]
+#[case::paged(FileSpaceStrategy::Page, false)]
+fn scalar_batch_release_aggregate_admits_only_for_flat_sessions(
+    #[case] strategy: FileSpaceStrategy,
+    #[case] expected: bool,
+) {
+    let mut space = SessionSpace::from_strategy(
+        Some(strategy),
+        ByteLength::new(1),
+        FileSpacePageSize::DEFAULT,
+    );
+    let spare = extent(4096, 128);
+    let mut batch = space.reservation_batch(1);
+    assert_eq!(
+        batch.release_aggregate(RelativeAddress::new(8192), spare),
+        expected
+    );
+    batch.finish();
+    let expected_sections = if expected { vec![spare] } else { Vec::new() };
+    assert_eq!(
+        space.reusable_sections().collect::<Vec<_>>(),
+        expected_sections
+    );
+    assert!(space.retained_extents().next().is_none());
+}
+
+#[test]
+fn indexed_batch_rebuilds_sector_index_when_base_phase_changes() {
+    let mut space = flat(&[(0, 512), (1436, 512), (3000, 10)]);
+    let mut batch = space.reservation_batch(2);
+    let zero_phase = request(512, PageType::Meta).within_physical_sector(BaseAddress::ZERO);
+    let shifted_phase = request(512, PageType::Meta).within_physical_sector(BaseAddress::new(100));
+    assert_eq!(batch.reserve(zero_phase).unwrap().extent(), extent(0, 512));
+    assert_eq!(
+        batch.reserve(shifted_phase).unwrap().extent(),
+        extent(1436, 512)
+    );
+    batch.finish();
+    assert_eq!(
+        space.reusable_sections().collect::<Vec<_>>(),
+        [extent(3000, 10)]
+    );
+}
+
+#[test]
+fn indexed_paged_block_batch_uses_large_index_for_exact_page_size_request() {
+    let mut space = SessionSpace::from_persisted(
+        Some(FileSpaceStrategy::Page),
+        ByteLength::new(1),
+        FileSpacePageSize::DEFAULT,
+        [
+            (Some(ManagerKind::PagedLargeGeneric), extent(4096, 8192)),
+            (Some(ManagerKind::PagedLargeGeneric), extent(16384, 4096)),
+        ],
+    )
+    .unwrap();
+    let mut batch = space.reservation_batch(2);
+    let reserved = batch
+        .reserve(request(4096, PageType::Raw).for_block())
+        .unwrap();
+    assert_eq!(reserved.extent(), extent(16384, 4096));
+    batch.finish();
+    assert_eq!(
+        space.reusable_sections().collect::<Vec<_>>(),
+        [extent(4096, 8192)]
+    );
+}

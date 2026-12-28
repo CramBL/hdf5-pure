@@ -358,3 +358,59 @@ fn a_page_class_proves_no_ownership_or_availability_outside_its_fragment() {
         PageClassEvidence::Known(PageType::Meta)
     );
 }
+
+#[rstest]
+#[case::disabled(FileSpaceStrategy::None, &[])]
+#[case::flat(FileSpaceStrategy::FsmAggr, &[(4160, 64), (8256, 32), (12352, 192)])]
+#[case::paged(FileSpaceStrategy::Page, &[(4160, 64), (12352, 192)])]
+fn reusable_sections_with_raw_merges_only_when_reusable_space_is_enabled(
+    #[case] strategy: FileSpaceStrategy,
+    #[case] expected: &[(u64, u64)],
+) {
+    let space = SessionSpace::from_persisted(
+        Some(strategy),
+        ByteLength::new(1),
+        FileSpacePageSize::DEFAULT,
+        [
+            (Some(ManagerKind::PagedSmallMetadata), extent(4160, 64)),
+            (None, extent(8256, 32)),
+            (Some(ManagerKind::PagedSmallRaw), extent(12352, 128)),
+        ],
+    )
+    .unwrap();
+    let merged: Vec<_> = space
+        .reusable_sections_with_raw([extent(12480, 64)])
+        .collect();
+    assert_eq!(
+        merged,
+        expected
+            .iter()
+            .map(|&(start, len)| extent(start, len))
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn paged_reusable_sections_merge_interleaved_raw_and_metadata_in_address_order() {
+    let space = SessionSpace::from_persisted(
+        Some(FileSpaceStrategy::Page),
+        ByteLength::new(1),
+        FileSpacePageSize::DEFAULT,
+        [
+            (Some(ManagerKind::PagedSmallRaw), extent(4160, 64)),
+            (Some(ManagerKind::PagedSmallMetadata), extent(8256, 64)),
+            (Some(ManagerKind::PagedSmallRaw), extent(12352, 64)),
+            (Some(ManagerKind::PagedSmallMetadata), extent(16448, 64)),
+        ],
+    )
+    .unwrap();
+    assert_eq!(
+        space.reusable_sections().collect::<Vec<_>>(),
+        [
+            extent(4160, 64),
+            extent(8256, 64),
+            extent(12352, 64),
+            extent(16448, 64),
+        ]
+    );
+}

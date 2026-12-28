@@ -76,10 +76,12 @@ mod tests {
             entries.reverse();
         }
         let ordered = OrderedReturns::new(entries).unwrap();
+        assert_eq!(ordered.len(), 2);
         assert_eq!(
             ordered.into_iter().collect::<vec::Vec<_>>(),
             [(first, 1), (second, 2)]
         );
+        assert_eq!(OrderedReturns::<()>::new(vec![]).unwrap().len(), 0);
     }
 
     #[rstest]
