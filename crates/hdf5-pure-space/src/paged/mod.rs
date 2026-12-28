@@ -887,7 +887,7 @@ impl PagedEdit {
         extent: Extent,
         class: FreeClass,
     ) {
-        self.apply_post_free(threshold, eoa, [(extent, class)], []);
+        self.record_freed_batch(threshold, eoa, [(extent, class)]);
     }
 
     pub(crate) fn record_freed_batch(

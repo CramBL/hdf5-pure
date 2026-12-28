@@ -524,6 +524,10 @@ This is the first release in a long time to focus on API ergonomics and durabili
 
 #### In-place editing and durability
 
+- Fixed `Dataset::append` and the related immediate append methods dropping trailing aligned
+  whole pages from tracked free space on paged files whose free-space threshold exceeds their
+  page size, preventing reclamation on commit or close
+  ([#1748](https://github.com/CramBK/hdf5-pure/pull/1748)).
 - Fixed `Group::create_dataset` and related creation methods staging multi-component creations
   after a staged ancestor was discarded
   ([#1697](https://github.com/CramBL/hdf5-pure/pull/1697)).
