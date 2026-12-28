@@ -768,14 +768,14 @@ impl WriteEngine {
         &mut self,
         tail: HeaderTailSectorPlan,
     ) -> Result<(Placement, usize), Error> {
-        const MAX_REUSE_PROBES: usize = 4;
-        const MAX_APPEND_PROBES: usize = 3;
-        if let Some(found) =
-            self.try_reserve_object_header_with_sector_tail(tail, true, MAX_REUSE_PROBES)?
-        {
+        if let Some(found) = self.try_reserve_object_header_with_sector_tail(
+            tail,
+            true,
+            MAX_SECTOR_TAIL_REUSE_PROBES,
+        )? {
             return Ok(found);
         }
-        self.try_reserve_object_header_with_sector_tail(tail, false, MAX_APPEND_PROBES)?
+        self.try_reserve_object_header_with_sector_tail(tail, false, MAX_SECTOR_TAIL_APPEND_PROBES)?
             .ok_or_else(|| {
                 FormatError::Internal(
                     "failed to reserve an object header with a single-sector dataspace tail".into(),
@@ -791,15 +791,32 @@ impl WriteEngine {
         max_probes: usize,
     ) -> Result<Option<(Placement, usize)>, Error> {
         let base = self.context.superblock().base_address();
+        let length_width = self.context.widths().lengths;
+        let max_total_len = tail.max_total_len(length_width);
         let mut nil_padding = 0usize;
-        for _ in 0..max_probes {
+        for probe in 0..max_probes {
             let total_len = tail.total_len(nil_padding)?;
-            let size = NonZeroByteLength::new(total_len.to_u64()).ok_or_else(|| {
+            let total_len_u64 = total_len.to_u64();
+            if let Some(max_len) = max_total_len
+                && total_len_u64 > max_len
+            {
+                if allow_reuse {
+                    return Ok(None);
+                }
+                return Err(FormatError::LengthTooLarge {
+                    length: total_len_u64,
+                    length_size: length_width.get(),
+                }
+                .into());
+            }
+            let size = NonZeroByteLength::new(total_len_u64).ok_or_else(|| {
                 FormatError::Internal("an object header with a dataspace tail is empty".into())
             })?;
             let request = ReservationRequest::new(size, AllocationClass::Metadata)
                 .within_physical_sector(base);
-            let candidate = self.peek_staged_reservation_start(request, allow_reuse)?;
+            let Some(candidate) = self.peek_staged_reservation_start(request, allow_reuse)? else {
+                return Ok(None);
+            };
             if tail.is_tail_within_single_sector(candidate, nil_padding)? {
                 let mode = if allow_reuse {
                     ReservationMode::Staged
@@ -818,7 +835,9 @@ impl WriteEngine {
                 debug_assert_eq!(placement.address(), candidate.get());
                 return Ok(Some((placement, nil_padding)));
             }
-            nil_padding = tail.required_nil_padding_at_least(candidate, nil_padding)?;
+            if probe + 1 < max_probes {
+                nil_padding = tail.required_nil_padding_at_least(candidate, nil_padding)?;
+            }
         }
         Ok(None)
     }
@@ -827,23 +846,28 @@ impl WriteEngine {
         &self,
         request: ReservationRequest,
         allow_reuse: bool,
-    ) -> Result<PhysicalAddress, Error> {
+    ) -> Result<Option<PhysicalAddress>, Error> {
         self.context.allocations.available()?;
         if self.publication == PublicationState::Uncertain {
             return Err(Error::AllocationPublicationUncertain);
         }
         let addresses = self.context.address_map();
         let offsets = self.context.widths().offsets;
-        let reuse = allow_reuse && self.fresh_page_boundary.is_none();
-        if reuse && let Some(extent) = self.space.peek_request(request) {
+        if allow_reuse {
+            if self.fresh_page_boundary.is_some() {
+                return Ok(None);
+            }
+            let Some(extent) = self.space.peek_request(request) else {
+                return Ok(None);
+            };
             let physical = addresses.to_physical(extent.start())?;
             let range = FileRange::new(physical, extent.len().get())?;
             super::context::require_range(offsets, addresses, range)?;
-            return Ok(physical);
+            return Ok(Some(physical));
         }
         if let Some(mut aggregation) = self.aggregation {
             let placement = aggregation.reserve_with(offsets, addresses, request, |_, _| false)?;
-            return Ok(PhysicalAddress::new(placement.address()));
+            return Ok(Some(PhysicalAddress::new(placement.address())));
         }
         let cursor = addresses.to_stored(PhysicalAddress::new(self.image.len()))?;
         let mut page = AppendCursor {
@@ -855,9 +879,12 @@ impl WriteEngine {
             fresh_boundary: self.fresh_page_boundary,
         };
         let (range, _) = page.reserve(request)?;
-        Ok(range.start())
+        Ok(Some(range.start()))
     }
 }
+
+pub(super) const MAX_SECTOR_TAIL_REUSE_PROBES: usize = 4;
+const MAX_SECTOR_TAIL_APPEND_PROBES: usize = 3;
 
 #[cfg(test)]
 #[cfg(feature = "std")]

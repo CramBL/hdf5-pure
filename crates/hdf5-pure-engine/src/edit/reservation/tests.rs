@@ -6,10 +6,13 @@ use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceStrategy;
+use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::UserblockSize;
+use hdf5_pure_format::__private::HeaderTailSectorPlan;
+use hdf5_pure_format::__private::MessageRecordLayout;
 use hdf5_pure_metadata::__private::AddressMap;
 use hdf5_pure_space::__private::{
     AllocationClass, Extent, PageTransition, PageType, ReservationRequest, SessionSpace,
@@ -27,6 +30,7 @@ use crate::FileBuilder;
 use crate::FileLocking;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::PersistedFreeSpacePolicy;
+use crate::edit::Placement;
 use crate::edit::WriteEngine;
 use crate::edit::block::{BlockRequest, EncodingDependency};
 use crate::edit::test_util as edit_test_util;
@@ -1336,4 +1340,180 @@ fn single_sector_append_cursor_respects_unaligned_base_and_non_multiple_page_siz
     assert_eq!(eof.alignment_gap(), Some(extent(1000, 1011)));
     assert_eq!(cursor.cursor, RelativeAddress::new(2523));
     assert_eq!(cursor.tail_type, Some(PageType::Meta));
+}
+
+#[test]
+fn length_width_two_continuation_tail_probe_falls_back_to_append_before_overflowing() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("narrow_length_tail_probe.h5");
+    let mut builder = FileBuilder::new();
+    builder
+        .with_offset_width(OffsetWidth::Four)
+        .with_length_width(LengthWidth::Two)
+        .with_file_space_settings(file_space::build_settings(
+            FileSpaceStrategy::FsmAggr,
+            |managed| managed.with_persistence(false),
+        ));
+    builder.write(&path).unwrap();
+    let mut engine = edit_test_util::open_engine(&path);
+    engine.aggregation = None;
+
+    let tail = HeaderTailSectorPlan::continuation(
+        MessageRecordLayout::CREATION_ORDER_UNTRACKED,
+        64_500,
+        512,
+    )
+    .unwrap();
+    assert_eq!(tail.total_len(0).unwrap(), 64_508);
+
+    let slot0_start = 65_536 + (509 + 512 - ((64_508 - 512) % 512)) % 512;
+    let probe1_nil = tail
+        .required_nil_padding_at_least(PhysicalAddress::new(slot0_start), 0)
+        .unwrap();
+    assert_eq!(probe1_nil, 515);
+    let probe1_len = tail.total_len(probe1_nil).unwrap() as u64;
+    let slot1_start = 196_608 + (1 + 512 - ((probe1_len - 512) % 512)) % 512;
+    let probe2_nil = tail
+        .required_nil_padding_at_least(PhysicalAddress::new(slot1_start), probe1_nil)
+        .unwrap();
+    assert_eq!(probe2_nil, 1_026);
+    let probe2_len = tail.total_len(probe2_nil).unwrap() as u64;
+    let slot2_start = 327_680 + (1 + 512 - ((probe2_len - 512) % 512)) % 512;
+    let probe3_nil = tail
+        .required_nil_padding_at_least(PhysicalAddress::new(slot2_start), probe2_nil)
+        .unwrap();
+    assert_eq!(probe3_nil, 1_537);
+    let probe3_len = tail.total_len(probe3_nil).unwrap() as u64;
+    assert!(probe3_len > u64::from(u16::MAX));
+    let slot3_start = 458_752 + (512 - ((probe3_len - 512) % 512)) % 512;
+    assert!(
+        tail.is_tail_within_single_sector(PhysicalAddress::new(slot3_start), probe3_nil)
+            .unwrap()
+    );
+
+    engine.append(&vec![0u8; 530_000]).unwrap();
+    let eof_before = engine.image.len();
+    engine.space = flat(&[
+        (slot0_start, probe1_len - 1),
+        (slot1_start, probe2_len - 1),
+        (slot2_start, u64::from(u16::MAX)),
+        (slot3_start, probe3_len + 512),
+    ]);
+
+    let (placement, nil_padding) = engine.reserve_object_header_with_sector_tail(tail).unwrap();
+    let Placement::Appended { addr, len } = placement else {
+        panic!("expected non-reuse append fallback, got {placement:?}");
+    };
+    assert_eq!(addr, eof_before);
+    assert_eq!(len, tail.total_len(nil_padding).unwrap() as u64);
+    assert_eq!(u64::from(u16::try_from(len).unwrap()), len);
+    assert!(
+        nil_padding <= 515,
+        "unexpected append nil_padding {nil_padding}"
+    );
+    assert!(
+        tail.is_tail_within_single_sector(PhysicalAddress::new(addr), nil_padding)
+            .unwrap()
+    );
+    drop(engine);
+}
+
+#[test]
+fn length_width_two_continuation_tail_probe_rejects_oversized_plan_without_reserving() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("narrow_length_tail_reject.h5");
+    let mut builder = FileBuilder::new();
+    builder
+        .with_offset_width(OffsetWidth::Four)
+        .with_length_width(LengthWidth::Two)
+        .with_file_space_settings(file_space::build_settings(
+            FileSpaceStrategy::FsmAggr,
+            |managed| managed.with_persistence(false),
+        ));
+    builder.write(&path).unwrap();
+    let mut engine = edit_test_util::open_engine(&path);
+    engine.aggregation = None;
+
+    let tail = HeaderTailSectorPlan::continuation(
+        MessageRecordLayout::CREATION_ORDER_UNTRACKED,
+        65_520,
+        512,
+    )
+    .unwrap();
+    assert_eq!(tail.total_len(0).unwrap(), 65_528);
+
+    let pad_to_misaligned = (512 - ((engine.image.len() + 65_528 - 512) % 512) + 1) % 512;
+    engine
+        .append(&vec![0u8; usize::try_from(pad_to_misaligned).unwrap()])
+        .unwrap();
+    let eof_before = engine.image.len();
+    assert!(
+        !tail
+            .is_tail_within_single_sector(PhysicalAddress::new(eof_before), 0)
+            .unwrap()
+    );
+    let required_nil = tail
+        .required_nil_padding_at_least(PhysicalAddress::new(eof_before), 0)
+        .unwrap();
+    let expected_len = tail.total_len(required_nil).unwrap() as u64;
+
+    let err = engine
+        .reserve_object_header_with_sector_tail(tail)
+        .unwrap_err();
+    let Error::Format(FormatError::LengthTooLarge {
+        length,
+        length_size,
+    }) = err
+    else {
+        panic!("expected LengthTooLarge, got {err:?}");
+    };
+    assert_eq!(length, expected_len);
+    assert_eq!(length_size, 2);
+    assert_eq!(engine.image.len(), eof_before);
+    drop(engine);
+}
+
+#[test]
+fn reuse_tail_probe_resets_padding_when_reusable_space_runs_out() {
+    let (_directory, mut engine) = engine(FileSpaceStrategy::FsmAggr, 0);
+    engine.aggregation = None;
+    let tail = HeaderTailSectorPlan::continuation(
+        MessageRecordLayout::CREATION_ORDER_UNTRACKED,
+        4_000,
+        512,
+    )
+    .unwrap();
+    assert_eq!(tail.total_len(0).unwrap(), 4_008);
+
+    engine.append(&vec![0u8; 32_768]).unwrap();
+    let eof_before = engine.image.len();
+    let slot0_start = 4_096 + (509 + 512 - (4_008 - 512) % 512) % 512;
+    assert_eq!(
+        tail.required_nil_padding_at_least(PhysicalAddress::new(slot0_start), 0)
+            .unwrap(),
+        515
+    );
+    let slot1_start = 12_288 + (1 + 512 - (4_008 + 515 - 512) % 512);
+    assert_eq!(
+        tail.required_nil_padding_at_least(PhysicalAddress::new(slot1_start), 515)
+            .unwrap(),
+        1_026
+    );
+    engine.space = flat(&[(slot0_start, 4_100), (slot1_start, 4_600)]);
+
+    let (placement, nil_padding) = engine.reserve_object_header_with_sector_tail(tail).unwrap();
+    let Placement::Appended { addr, len } = placement else {
+        panic!("expected non-reuse append fallback, got {placement:?}");
+    };
+    assert_eq!(addr, eof_before);
+    assert_eq!(len, tail.total_len(nil_padding).unwrap() as u64);
+    assert!(
+        nil_padding <= 515,
+        "carried reuse padding {nil_padding} to EOF"
+    );
+    assert!(
+        tail.is_tail_within_single_sector(PhysicalAddress::new(addr), nil_padding)
+            .unwrap()
+    );
+    drop(engine);
 }
