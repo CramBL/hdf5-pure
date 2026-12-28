@@ -110,7 +110,7 @@ println!("longest string: {longest} bytes");
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
-Because the slice handed to the closure is valid only for that call, this is the lowest-memory way to scan a variable-length dataset: aggregate, filter, or stream each string out as it arrives. [`read_vlen_strings`](crate::Dataset::read_vlen_strings) is implemented on top of [`visit_vlen_strings`](crate::Dataset::visit_vlen_strings) by pushing each value onto a `Vec`.
+Because the slice handed to the closure is valid only for that call, this is the lowest-memory way to scan a variable-length dataset: aggregate, filter, or stream each string out as it arrives. [`read_vlen_strings`](crate::Dataset::read_vlen_strings) is implemented on top of [`visit_vlen_strings`](crate::Dataset::visit_vlen_strings) by pushing each value onto a `Vec`. Under `std`, `visitor` runs while the file's lock is held for reading, so re-entering any handle of the same [`File`](crate::File) from inside `visitor` panics.
 
 ## How payloads are fetched
 
