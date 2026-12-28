@@ -2,6 +2,7 @@
 
 #![cfg(test)]
 use alloc::sync::Arc;
+use std::path::Path;
 
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FormatError;
@@ -19,54 +20,28 @@ use crate::Error;
 use crate::File;
 use crate::FileAccessProperties;
 use crate::FreeSection;
+use crate::PersistedFreeSections;
 use crate::chunk_cache::ChunkCacheConfig;
 use crate::reader::dataset_state::DatasetState;
 use crate::reader::test_util as reader_test_util;
 
 #[rstest]
-#[case::plain(0, 0)]
-#[case::userblock(4096, 4096)]
-#[case::inserted_userblock(0, 4096)]
-#[case::forward_relocation(4096, 8192)]
-#[case::removed_userblock(4096, 0)]
-fn native_persisted_sections_preserve_stored_and_physical_coordinates(
+#[case::plain(0)]
+#[case::userblock(4096)]
+fn native_reusable_free_sections_match_persisted_coordinates(
     #[case] encoded_base: usize,
-    #[case] signature: usize,
     #[values(PersistedStrategy::FsmAggr, PersistedStrategy::Page)] strategy: PersistedStrategy,
-    #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
 ) {
     let directory = tempfile::tempdir().unwrap();
-    let original_path = directory.path().join("native-free-sections.h5");
-    let relocated_path = directory.path().join("relocated-native-free-sections.h5");
+    let path = directory.path().join("native-free-sections.h5");
     let expected = file_space::write_native_persisted_sections(
-        &original_path,
+        &path,
         strategy,
         UserblockSize::try_from(u64::try_from(encoded_base).unwrap()).unwrap(),
     );
-    let bytes = std::fs::read(&original_path).unwrap();
-    let original = reader_test_util::open(&original_path, backend).unwrap();
-    assert_eq!(
-        original.file_space_settings().unwrap().unwrap(),
-        match strategy {
-            PersistedStrategy::FsmAggr => FileSpaceSettings::fsm_aggr(),
-            PersistedStrategy::Page => FileSpaceSettings::page(),
-        }
-        .with_persistence(true)
-        .build()
-    );
-    let persisted = original.persisted_free_sections().unwrap().unwrap();
-    let mut persisted_pairs: Vec<_> = persisted
-        .sections()
-        .map(|section| (section.address().get(), section.length().get()))
-        .collect();
-    persisted_pairs.sort_unstable();
-    assert_eq!(persisted_pairs, expected);
-    assert_eq!(
-        persisted.free_bytes(),
-        expected.iter().map(|(_, length)| length).sum::<u64>()
-    );
-    original.close().unwrap();
-    let session = reader_test_util::open_rw(&original_path).unwrap();
+    let persisted =
+        read_and_assert_persisted_sections(&path, ReadBackend::Buffered, strategy, &expected);
+    let session = reader_test_util::open_rw(&path).unwrap();
     let reusable = session.reusable_free_sections().unwrap();
     assert_eq!(reusable.section_count(), expected.len());
     assert_eq!(reusable.free_bytes(), persisted.free_bytes());
@@ -92,14 +67,37 @@ fn native_persisted_sections_preserve_stored_and_physical_coordinates(
         assert_eq!(
             end,
             session
-                .inner
-                .address_map()
-                .to_physical(stored.checked_add(length).unwrap())
+                .resolve_address(stored.checked_add(length).unwrap())
                 .unwrap()
         );
         assert_eq!(section.length().get(), length);
     }
     session.close().unwrap();
+}
+
+#[rstest]
+#[case::plain(0, 0)]
+#[case::userblock(4096, 4096)]
+#[case::inserted_userblock(0, 4096)]
+#[case::forward_relocation(4096, 8192)]
+#[case::removed_userblock(4096, 0)]
+fn native_persisted_sections_preserve_stored_and_physical_coordinates(
+    #[case] encoded_base: usize,
+    #[case] signature: usize,
+    #[values(PersistedStrategy::FsmAggr, PersistedStrategy::Page)] strategy: PersistedStrategy,
+    #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let original_path = directory.path().join("native-free-sections.h5");
+    let relocated_path = directory.path().join("relocated-native-free-sections.h5");
+    let expected = file_space::write_native_persisted_sections(
+        &original_path,
+        strategy,
+        UserblockSize::try_from(u64::try_from(encoded_base).unwrap()).unwrap(),
+    );
+    let bytes = std::fs::read(&original_path).unwrap();
+    let persisted =
+        read_and_assert_persisted_sections(&original_path, backend, strategy, &expected);
     let mut relocated = vec![0; signature];
     relocated.extend_from_slice(&bytes[encoded_base..]);
     std::fs::write(&relocated_path, &relocated).unwrap();
@@ -110,7 +108,7 @@ fn native_persisted_sections_preserve_stored_and_physical_coordinates(
         u64::try_from(encoded_base).unwrap()
     );
     assert_eq!(
-        reader.inner.address_map().effective_base().get(),
+        reader.resolve_address(RelativeAddress::ZERO).unwrap().get(),
         u64::try_from(signature).unwrap()
     );
     assert_eq!(report, persisted);
@@ -218,4 +216,35 @@ fn typed_sweeps_read_reference_chunks_without_retaining_indexes(
     assert_eq!(dataset.chunk_cache_stats().cached_chunks(), 0);
     drop(dataset);
     file.close().unwrap();
+}
+
+fn read_and_assert_persisted_sections(
+    path: &Path,
+    backend: ReadBackend,
+    strategy: PersistedStrategy,
+    expected: &[(u64, u64)],
+) -> PersistedFreeSections {
+    let original = reader_test_util::open(path, backend).unwrap();
+    assert_eq!(
+        original.file_space_settings().unwrap().unwrap(),
+        match strategy {
+            PersistedStrategy::FsmAggr => FileSpaceSettings::fsm_aggr(),
+            PersistedStrategy::Page => FileSpaceSettings::page(),
+        }
+        .with_persistence(true)
+        .build()
+    );
+    let persisted = original.persisted_free_sections().unwrap().unwrap();
+    let mut persisted_pairs: Vec<_> = persisted
+        .sections()
+        .map(|section| (section.address().get(), section.length().get()))
+        .collect();
+    persisted_pairs.sort_unstable();
+    assert_eq!(persisted_pairs, expected);
+    assert_eq!(
+        persisted.free_bytes(),
+        expected.iter().map(|(_, length)| length).sum::<u64>()
+    );
+    original.close().unwrap();
+    persisted
 }
