@@ -1,24 +1,3 @@
-//! Dense attribute observations through pure and native readers.
-//!
-//! Independent construction lives in [`test_util::dense_attributes`]. The assertion
-//! helpers check complete contents separately from heap and attribute-index storage.
-//!
-//! # Examples
-//!
-//! ```
-//! use hdf5_pure_core::DatatypeByteOrder;
-//! use hdf5_pure_engine::File;
-//! use test_util::dense_attributes::Fixture;
-//! use test_util_hdf5::dense_attributes;
-//!
-//! let fixture = Fixture::Dataset;
-//! let bytes = fixture.build();
-//! let file = File::from_bytes(bytes.clone())?;
-//! dense_attributes::assert_contents(&file, fixture, DatatypeByteOrder::LittleEndian);
-//! dense_attributes::assert_storage(&file, &bytes, fixture, DatatypeByteOrder::LittleEndian);
-//! # Ok::<(), hdf5_pure_engine::Error>(())
-//! ```
-
 use alloc::collections::BTreeMap;
 #[cfg(feature = "libhdf5")]
 use core::fmt::Debug;

@@ -20,7 +20,6 @@ use test_util::bytes;
 use test_util::checksum;
 use test_util::fractal_heap;
 use test_util::process::{self, Fixture};
-use test_util_hdf5::dense_attr;
 
 #[derive(Debug, PartialEq, Eq)]
 enum CReads {
@@ -133,11 +132,13 @@ fn c_inserts_managed_then_reads(path: &Path) -> CDetail {
 /// only if the heap ID, the huge-objects B-tree and the header fields all agree.
 #[test]
 fn c_reads_both_sides_of_the_managed_object_threshold() {
-    let payload = dense_attr::largest_managed_payload();
+    let payload = test_util_hdf5::dense_attributes::largest_managed_payload();
     let dir = tempfile::tempdir().unwrap();
 
     let managed = dir.path().join("managed.h5");
-    dense_attr::nine_attrs(payload).write(&managed).unwrap();
+    test_util_hdf5::dense_attributes::nine_attrs(payload)
+        .write(&managed)
+        .unwrap();
     let detail = c_reads_in_detail(&managed);
     assert_eq!(detail.verdict, CReads::Attrs(9));
     assert_eq!(
@@ -147,7 +148,9 @@ fn c_reads_both_sides_of_the_managed_object_threshold() {
     );
 
     let huge = dir.path().join("huge.h5");
-    dense_attr::nine_attrs(payload + 1).write(&huge).unwrap();
+    test_util_hdf5::dense_attributes::nine_attrs(payload + 1)
+        .write(&huge)
+        .unwrap();
     assert_eq!(
         fractal_heap::huge_object_count(&std::fs::read(&huge).unwrap()),
         1,
@@ -389,8 +392,10 @@ struct DenseHeapFixture {
 
 impl DenseHeapFixture {
     fn at_managed_boundary() -> Self {
-        let payload = dense_attr::largest_managed_payload();
-        let bytes = dense_attr::nine_attrs(payload).finish().unwrap();
+        let payload = test_util_hdf5::dense_attributes::largest_managed_payload();
+        let bytes = test_util_hdf5::dense_attributes::nine_attrs(payload)
+            .finish()
+            .unwrap();
         let offsets = fractal_heap::header_offsets(&bytes);
         let &[at] = offsets.as_slice() else {
             panic!("expected one dense attribute heap, got {offsets:?}");
@@ -532,7 +537,7 @@ fn c_observes_checksum_and_managed_limit_corruption(#[case] corruption: HeapCorr
     assert_eq!(fractal_heap::managed_object_count(&corrupted), 9);
     std::fs::write(&bad, &corrupted).unwrap();
     assert_native_corruption(&bad, corruption, fixture.payload);
-    let past = dense_attr::nine_attrs(fixture.payload + 1)
+    let past = test_util_hdf5::dense_attributes::nine_attrs(fixture.payload + 1)
         .finish()
         .unwrap();
     assert_eq!(fractal_heap::huge_object_count(&past), 1);
