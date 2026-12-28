@@ -11,7 +11,6 @@ use hdf5_pure_space::__private::ReturnedExtents;
 use super::FreeClass;
 use super::FreeExtent;
 use super::PersistState;
-use super::SyncPolicy;
 use super::TailPlacement;
 use super::WriteEngine;
 use super::free_snapshot::{FlatProjection, FlatTailLayout};
@@ -51,7 +50,7 @@ impl WriteEngine {
         }
         self.publish_persisting(
             root,
-            to_free,
+            &to_free,
             TailPlacement::Recycle(target),
             PublicationPurpose::Commit,
         )
@@ -62,9 +61,6 @@ impl WriteEngine {
     /// Requires [`FileSpaceStrategy::FsmAggr`] and contiguous extension and manager blocks.
     /// The caller reserves the returned extent during publication before recycling it.
     pub(super) fn recyclable_flat_tail(&self) -> Option<FreeExtent> {
-        if self.sync_policy == SyncPolicy::OnClose {
-            return None;
-        }
         let PersistState {
             strategy,
             threshold,

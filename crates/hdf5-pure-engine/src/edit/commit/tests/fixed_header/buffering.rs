@@ -1,14 +1,13 @@
-use hdf5_pure_core::__private::{ByteLength, FileRange};
+use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::{PhysicalAddress, SuperblockStatusFlag};
 use hdf5_pure_metadata::__private::superblock;
-use hdf5_pure_space::__private::{AllocationClass, FreeClass};
+use hdf5_pure_space::__private::AllocationClass;
 use test_util::disk_log::{self, IoEvent, Synchronization};
 
 use super::support::{
     FixtureKind, build_fixture, dataset_data_range, open_engine, superblock_range,
     sync_event_indices, write_event_indices_overlapping,
 };
-use crate::edit::DEFERRED_FREE_SYNC_LIMIT;
 use crate::edit::commit::PublicationState;
 use crate::edit::commit::fixed_header::{FixedHeaderSwitches, LiveWrite};
 use crate::error::{Error, FormatError};
@@ -163,77 +162,6 @@ fn session_buffering_retains_dirty_pages_across_barriers_and_holds_v3_crash_mark
             .consistency_flags()
             .contains(SuperblockStatusFlag::WriteAccess)
     );
-    drop(engine);
-}
-
-#[test]
-fn on_close_defers_freed_extents_and_auto_syncs_at_the_deferred_limit() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("on_close_deferred.h5");
-    build_fixture(&path, FixtureKind::PersistentFsmAggr, 256);
-    let slot = dataset_data_range(&path, "slot");
-
-    let mut engine = open_engine(
-        &path,
-        SyncPolicy::OnClose,
-        Some(WriteBuffering::Unbuffered),
-        MetadataCacheConfig::disabled(),
-    );
-
-    let first_start = engine.append(&[0x10u8; 1_024]).unwrap();
-    let first_freed = FileRange::new(PhysicalAddress::new(first_start), 1_024).unwrap();
-    engine
-        .publish_eof_only(PhysicalAddress::new(engine.image.len()))
-        .unwrap();
-    engine.publication = PublicationState::Ready;
-    engine.fsm_dirty = false;
-
-    disk_log::start();
-    engine
-        .execute_fixed_header_commit(|_| {
-            Ok(FixedHeaderSwitches {
-                object_and_link_switches: vec![LiveWrite::new(slot.start(), vec![0xA0; 16])?],
-                freed: vec![(first_freed, FreeClass::Dead)],
-                ..FixedHeaderSwitches::default()
-            })
-        })
-        .unwrap();
-    let first_recording = disk_log::finish();
-
-    assert!(sync_event_indices(&first_recording, Synchronization::All).is_empty());
-    assert!(engine.space.has_deferred_frees());
-    assert_eq!(engine.space.deferred_bytes(), ByteLength::new(1_024));
-    assert!(!engine.fsm_dirty);
-
-    let limit_bytes = DEFERRED_FREE_SYNC_LIMIT.get();
-    let chunk_size = usize::try_from(limit_bytes).unwrap();
-    let big_start = engine.append(&vec![0x20u8; chunk_size]).unwrap();
-    let big_freed = FileRange::new(PhysicalAddress::new(big_start), limit_bytes).unwrap();
-    engine
-        .publish_eof_only(PhysicalAddress::new(engine.image.len()))
-        .unwrap();
-    engine.publication = PublicationState::Ready;
-
-    disk_log::start();
-    engine
-        .execute_fixed_header_commit(|_| {
-            Ok(FixedHeaderSwitches {
-                object_and_link_switches: vec![LiveWrite::new(slot.start(), vec![0xB0; 16])?],
-                freed: vec![(big_freed, FreeClass::Dead)],
-                ..FixedHeaderSwitches::default()
-            })
-        })
-        .unwrap();
-    let second_recording = disk_log::finish();
-
-    assert!(
-        !sync_event_indices(&second_recording, Synchronization::All).is_empty(),
-        "reaching DEFERRED_FREE_SYNC_LIMIT must trigger force_sync()"
-    );
-    assert!(!engine.space.has_deferred_frees());
-    assert_eq!(engine.space.deferred_bytes(), ByteLength::new(0));
-    assert!(engine.fsm_dirty);
-    assert!(engine.space.reusable_bytes().unwrap().get() >= limit_bytes + 1_024);
     drop(engine);
 }
 

@@ -19,8 +19,8 @@ use hdf5_pure_space::__private as free_space;
 #[cfg(doc)]
 use hdf5_pure_space::__private::SessionSpace;
 use hdf5_pure_space::__private::{
-    AllocationClass, Extent as FreeExtent, FreeClass, FreeList, ManagerKind, PageType,
-    ReturnedExtents, ReusableReservation,
+    AllocationClass, Extent as FreeExtent, FreeList, ManagerKind, PageType, ReturnedExtents,
+    ReusableReservation,
 };
 
 use super::{PublicationPurpose, PublicationState};
@@ -58,7 +58,7 @@ impl WriteEngine {
         if let Some(target) = self.recyclable_flat_tail() {
             self.publish_persisting(
                 new_root,
-                ReturnedExtents::default(),
+                &ReturnedExtents::default(),
                 TailPlacement::Preserve,
                 PublicationPurpose::Commit,
             )?;
@@ -66,7 +66,7 @@ impl WriteEngine {
         } else {
             self.publish_persisting(
                 new_root,
-                to_free,
+                &to_free,
                 TailPlacement::Anywhere,
                 PublicationPurpose::Commit,
             )?;
@@ -92,9 +92,6 @@ impl WriteEngine {
         &mut self,
         new_root: PhysicalAddress,
     ) -> Result<(), Error> {
-        if self.sync_policy == SyncPolicy::OnClose {
-            return Ok(());
-        }
         let Some(persist) = self.persist.as_ref() else {
             return Ok(());
         };
@@ -126,7 +123,7 @@ impl WriteEngine {
         }
         self.commit_persisting(
             new_root,
-            ReturnedExtents::default(),
+            &ReturnedExtents::default(),
             TailPlacement::ReuseOnly,
         )
     }
@@ -193,7 +190,7 @@ impl WriteEngine {
     pub(in crate::edit) fn commit_persisting(
         &mut self,
         new_root: PhysicalAddress,
-        to_free: ReturnedExtents,
+        to_free: &ReturnedExtents,
         placement: TailPlacement,
     ) -> Result<(), Error> {
         self.publish_persisting(new_root, to_free, placement, PublicationPurpose::Commit)
@@ -220,7 +217,7 @@ impl WriteEngine {
     pub(in crate::edit) fn publish_persisting(
         &mut self,
         new_root: PhysicalAddress,
-        to_free: ReturnedExtents,
+        to_free: &ReturnedExtents,
         placement: TailPlacement,
         purpose: PublicationPurpose,
     ) -> Result<(), Error> {
@@ -280,14 +277,13 @@ impl WriteEngine {
 
         // Reserve from previously reusable space. This commit's pending frees remain live
         // until the root publication and cannot supply the tail reservation.
-        let defer_frees = self.sync_policy == SyncPolicy::OnClose;
         let current_eoa = self.end_of_allocation()?;
         let limit = (placement == TailPlacement::ReuseOnly)
             .then(|| old_blocks.iter().map(|extent| extent.start()).min())
             .flatten();
-        let recycled = if !defer_frees && let TailPlacement::Recycle(target) = placement {
+        let recycled = if let TailPlacement::Recycle(target) = placement {
             let layout =
-                self.recycled_tail_layout(current_eoa, &to_free, &old_blocks, ext_len, target);
+                self.recycled_tail_layout(current_eoa, to_free, &old_blocks, ext_len, target);
             if layout.is_none() {
                 old_blocks.push(target);
             }
@@ -295,19 +291,13 @@ impl WriteEngine {
         } else {
             None
         };
-        let empty_returned = ReturnedExtents::default();
-        let (planned_frees, planned_old_blocks) = if defer_frees {
-            (&empty_returned, &[][..])
-        } else {
-            (&to_free, old_blocks.as_slice())
-        };
         let layout = if let Some(recycled) = recycled {
             recycled
         } else {
             self.flat_tail_layout(
                 current_eoa,
-                planned_frees,
-                planned_old_blocks,
+                to_free,
+                &old_blocks,
                 ext_len,
                 widths,
                 limit,
@@ -425,15 +415,6 @@ impl WriteEngine {
         self.publish_persistent_superblock(publication, purpose)?;
 
         self.space.adopt_flat_post_free(post);
-        if defer_frees {
-            self.space.defer_freed_batch(
-                to_free.into_iter().chain(
-                    old_blocks
-                        .into_iter()
-                        .map(|extent| (extent, FreeClass::Page(PageType::Meta))),
-                ),
-            );
-        }
         self.fsm_dirty = false;
         self.extension_chunks.clear();
         self.persist = Some(PersistState {
@@ -608,7 +589,7 @@ impl WriteEngine {
     pub(in crate::edit) fn commit_persisting_paged(
         &mut self,
         new_root: PhysicalAddress,
-        to_free: ReturnedExtents,
+        to_free: &ReturnedExtents,
         placement: TailPlacement,
         purpose: PublicationPurpose,
     ) -> Result<(), Error> {
@@ -667,18 +648,12 @@ impl WriteEngine {
         let header = object_header::NormalizedHeader::new(&predecessor.rewrite(&placeholder)?)?;
         let geometry = header.geometry()?;
 
-        let defer_frees = self.sync_policy == SyncPolicy::OnClose;
         let current_eoa = self.end_of_allocation()?;
-        let (planned_frees, planned_old_blocks) = if defer_frees {
-            (&[][..], &[][..])
-        } else {
-            (to_free.entries(), old_blocks.as_slice())
-        };
         let Some(plan) = paged_persistence::PagedPersistencePlan::new(
             &self.space,
             current_eoa,
-            planned_frees,
-            planned_old_blocks,
+            to_free.entries(),
+            &old_blocks,
             &geometry,
             placement == TailPlacement::ReuseOnly,
         )?
@@ -764,15 +739,6 @@ impl WriteEngine {
 
         // Adopt prospective free space after publication and any truncation succeed.
         self.space.adopt_paged_post_free(tail.post, !reused, None);
-        if defer_frees {
-            self.space.defer_freed_batch(
-                to_free.into_iter().chain(
-                    old_blocks
-                        .into_iter()
-                        .map(|extent| (extent, FreeClass::Page(PageType::Meta))),
-                ),
-            );
-        }
         self.fsm_dirty = false;
         self.extension_chunks.clear();
         self.persist = Some(PersistState {
@@ -883,9 +849,6 @@ impl WriteEngine {
         self.write_v0v1_root_entry(stored_root)?;
         self.barrier()?;
         self.context.adopt(proposed)?;
-        if self.sync_policy == SyncPolicy::Always {
-            self.record_durable_eof();
-        }
         self.publication = PublicationState::Published;
         Ok(())
     }
@@ -959,13 +922,9 @@ impl WriteEngine {
         superblock.set_eof_address(EofAddress::new(new_eof.get()));
         let proposed = self.context.propose(superblock)?;
         self.publication = PublicationState::Uncertain;
-        self.note_superblock_eof(new_eof.get());
         self.write_v0v1_eof(new_eof)?;
         self.barrier()?;
         self.context.adopt(proposed)?;
-        if self.sync_policy == SyncPolicy::Always {
-            self.record_durable_eof();
-        }
         self.publication = PublicationState::Published;
         Ok(())
     }
@@ -1019,13 +978,9 @@ impl WriteEngine {
         purpose: PublicationPurpose,
     ) -> Result<(), Error> {
         self.publication = PublicationState::Uncertain;
-        self.note_superblock_eof(publication.eof_address());
         self.write_at(self.context.signature().get(), publication.bytes())?;
         self.persistence_barrier(purpose)?;
         self.context.adopt(publication.into_proposed())?;
-        if self.sync_policy == SyncPolicy::Always {
-            self.record_durable_eof();
-        }
         self.publication = PublicationState::Published;
         Ok(())
     }
@@ -1053,9 +1008,6 @@ impl WriteEngine {
         purpose: PublicationPurpose,
     ) -> Result<(), Error> {
         debug_assert_eq!(self.publication, PublicationState::Published);
-        if cut.get() < self.highest_superblock_eof_since_sync.max(self.durable_eof) {
-            self.sync_durable_superblock()?;
-        }
         self.image.truncate(cut.get())?;
         self.persistence_barrier(purpose)
     }

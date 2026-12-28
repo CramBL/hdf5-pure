@@ -14,16 +14,16 @@ use test_util_hdf5::session;
 use test_util_hdf5::storage;
 
 #[rstest]
-#[case::flat_overwrite(PersistedStrategy::FsmAggr, Edit::Overwrite, SyncPolicy::Always)]
-#[case::page_overwrite(PersistedStrategy::Page, Edit::Overwrite, SyncPolicy::Always)]
-#[case::flat_deferred_deletion(PersistedStrategy::FsmAggr, Edit::Delete, SyncPolicy::OnClose)]
-#[case::page_deferred_deletion(PersistedStrategy::Page, Edit::Delete, SyncPolicy::OnClose)]
+#[case::flat_overwrite_always(PersistedStrategy::FsmAggr, Edit::Overwrite, SyncPolicy::Always)]
+#[case::page_overwrite_always(PersistedStrategy::Page, Edit::Overwrite, SyncPolicy::Always)]
+#[case::flat_overwrite_on_close(PersistedStrategy::FsmAggr, Edit::Overwrite, SyncPolicy::OnClose)]
+#[case::page_overwrite_on_close(PersistedStrategy::Page, Edit::Overwrite, SyncPolicy::OnClose)]
 fn commits_that_leave_reusable_sections_unchanged_allocate_independently_of_their_count(
     #[case] strategy: PersistedStrategy,
     #[case] edit: Edit,
     #[case] sync_policy: SyncPolicy,
 ) {
-    let region = format!("unchanged_sections_{strategy:?}_{edit:?}");
+    let region = format!("unchanged_sections_{strategy:?}_{edit:?}_{sync_policy:?}");
     let few = measure_session(&region, strategy, edit, sync_policy, FEW_SECTIONS);
     let many = measure_session(&region, strategy, edit, sync_policy, MANY_SECTIONS);
     let sections = fixture_sections(MANY_SECTIONS);
@@ -63,10 +63,11 @@ fn commits_that_change_reusable_sections_bound_allocations_per_section(
     #[case] strategy: PersistedStrategy,
     #[case] edit: Edit,
     #[case] limit: GrowthLimit,
+    #[values(SyncPolicy::Always, SyncPolicy::OnClose)] sync_policy: SyncPolicy,
 ) {
-    let region = format!("changed_sections_{strategy:?}_{edit:?}");
-    let few = measure_session(&region, strategy, edit, SyncPolicy::Always, FEW_SECTIONS);
-    let many = measure_session(&region, strategy, edit, SyncPolicy::Always, MANY_SECTIONS);
+    let region = format!("changed_sections_{strategy:?}_{edit:?}_{sync_policy:?}");
+    let few = measure_session(&region, strategy, edit, sync_policy, FEW_SECTIONS);
+    let many = measure_session(&region, strategy, edit, sync_policy, MANY_SECTIONS);
     for (few, many) in few.commits.into_iter().zip(many.commits) {
         limit.assert_covers(few, many);
     }
@@ -81,11 +82,11 @@ fn commits_that_change_reusable_sections_bound_allocations_per_section(
     PersistedStrategy::Page,
     GrowthLimit { blocks: 24, bytes_per_section: 122, peak_bytes_per_section: 56 }
 )]
-fn closing_after_deferred_deletions_bounds_allocations_per_section(
+fn closing_after_deletions_bounds_allocations_per_section(
     #[case] strategy: PersistedStrategy,
     #[case] limit: GrowthLimit,
 ) {
-    let region = format!("deferred_deletions_{strategy:?}");
+    let region = format!("close_after_deletions_{strategy:?}");
     let [few, many] = [FEW_SECTIONS, MANY_SECTIONS].map(|section_count| {
         measure_session(
             &region,
@@ -110,7 +111,7 @@ fn closing_after_deferred_deletions_bounds_allocations_per_section(
 )]
 #[case::page(
     PersistedStrategy::Page,
-    GrowthLimit { blocks: 22, bytes_per_section: 210, peak_bytes_per_section: 68 }
+    GrowthLimit { blocks: 24, bytes_per_section: 210, peak_bytes_per_section: 68 }
 )]
 fn opening_an_editing_session_bounds_allocations_per_section(
     #[case] strategy: PersistedStrategy,
@@ -160,7 +161,7 @@ fn opening_an_editing_session_bounds_allocations_per_section(
 )]
 #[case::page_close_after_deletions(
     "page_close_after_deletions",
-    "Close a session after 3 deferred deletions in a file with the PAGE strategy",
+    "Close a session after 3 deletions in a file with the PAGE strategy",
     PersistedStrategy::Page,
     Edit::Delete,
     SyncPolicy::OnClose,
@@ -249,10 +250,10 @@ fn measure_session(
         let after = free_sections(&file);
         let data = existing.unwrap_or_else(|| data_section(&file, item));
         let reusable = (before.contains(&data), after.contains(&data));
-        match (edit, sync_policy) {
-            (Edit::Create, _) => assert_eq!(reusable, (true, false)),
-            (Edit::Delete, SyncPolicy::Always) => assert_eq!(reusable, (false, true)),
-            _ => {
+        match edit {
+            Edit::Create => assert_eq!(reusable, (true, false)),
+            Edit::Delete => assert_eq!(reusable, (false, true)),
+            Edit::Overwrite => {
                 assert_eq!(reusable, (false, false));
                 assert_eq!(after, before);
             }

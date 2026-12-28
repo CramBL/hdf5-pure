@@ -1266,13 +1266,11 @@ fn flat_session_without_aggregation_defers_small_tail_and_truncates_on_close(
     assert!(write_event_indices_overlapping(&commit_recording, sb_range).is_empty());
     assert!(resize_event_indices(&commit_recording).is_empty());
     assert_eq!(engine.image.len(), grown_len);
-    if sync_policy == SyncPolicy::Always {
-        let expected_reusable = if threshold == 1 { 1_024 } else { 0 };
-        assert_eq!(
-            engine.space.reusable_bytes().unwrap(),
-            ByteLength::new(expected_reusable)
-        );
-    }
+    let expected_reusable = if threshold == 1 { 1_024 } else { 0 };
+    assert_eq!(
+        engine.space.reusable_bytes().unwrap(),
+        ByteLength::new(expected_reusable)
+    );
 
     disk_log::start();
     engine.close_session(false).unwrap();
@@ -1283,8 +1281,16 @@ fn flat_session_without_aggregation_defers_small_tail_and_truncates_on_close(
     assert_eq!(sb_writes.len(), 1);
     assert_eq!(resizes.len(), 1);
     assert!(sb_writes[0] < resizes[0]);
-    assert!(syncs.iter().any(|&s| s > sb_writes[0] && s < resizes[0]));
-    assert!(syncs.iter().any(|&s| s > resizes[0]));
+    match sync_policy {
+        SyncPolicy::Always => {
+            assert!(syncs.iter().any(|&s| s > sb_writes[0] && s < resizes[0]));
+            assert!(syncs.iter().any(|&s| s > resizes[0]));
+        }
+        SyncPolicy::OnClose => {
+            assert_eq!(syncs.len(), 1);
+            assert!(syncs[0] > resizes[0]);
+        }
+    }
     assert_eq!(engine.image.len(), initial_len);
     assert_eq!(engine.context.superblock().eof_address().get(), initial_len);
     drop(engine);

@@ -178,12 +178,12 @@ fn recovered_metadata_tail_can_hold_a_rebuilt_header() {
     let before = issued_bytes(&engine);
     disk_log::start();
     engine
-        .commit_persisting(root, ReturnedExtents::default(), TailPlacement::ReuseOnly)
+        .commit_persisting(root, &ReturnedExtents::default(), TailPlacement::ReuseOnly)
         .unwrap();
     assert!(disk_log::take().is_empty());
     assert_eq!(issued_bytes(&engine), before);
     engine
-        .commit_persisting(root, ReturnedExtents::default(), TailPlacement::Anywhere)
+        .commit_persisting(root, &ReturnedExtents::default(), TailPlacement::Anywhere)
         .unwrap();
     let end = engine.persist.as_ref().unwrap().old_blocks[0].end();
     let tail = engine
@@ -489,7 +489,7 @@ fn large_measured_manager_lists_do_not_require_page_proportional_header_padding(
         .to_physical(engine.context.superblock().root_group_address())
         .unwrap();
     engine
-        .commit_persisting(root, ReturnedExtents::default(), TailPlacement::Anywhere)
+        .commit_persisting(root, &ReturnedExtents::default(), TailPlacement::Anywhere)
         .unwrap();
     let (chunks, owned) = persistence_allocations(&engine);
     assert!(chunks.len() > 1);
@@ -554,7 +554,7 @@ fn extension_capacity_is_recovered_and_reclaimed_across_repeated_commits() {
             .to_physical(engine.context.superblock().root_group_address())
             .unwrap();
         engine
-            .commit_persisting(root, ReturnedExtents::default(), TailPlacement::Anywhere)
+            .commit_persisting(root, &ReturnedExtents::default(), TailPlacement::Anywhere)
             .unwrap();
         let (actual_chunks, owned) = persistence_allocations(&engine);
         let owned_bytes = owned.iter().map(|block| block.len().get()).sum::<u64>();
@@ -709,7 +709,7 @@ fn a_page_publication_reads_each_protected_extension_chunk_once() {
     engine
         .commit_persisting_paged(
             root,
-            ReturnedExtents::default(),
+            &ReturnedExtents::default(),
             TailPlacement::Anywhere,
             PublicationPurpose::Commit,
         )
@@ -740,7 +740,7 @@ fn a_page_publication_reads_each_protected_extension_chunk_once() {
     engine
         .commit_persisting_paged(
             root,
-            ReturnedExtents::default(),
+            &ReturnedExtents::default(),
             TailPlacement::Anywhere,
             PublicationPurpose::Commit,
         )
@@ -809,7 +809,7 @@ fn page_manager_emission_orders_large_lists_before_later_continuations(#[case] s
         .to_physical(engine.context.superblock().root_group_address())
         .unwrap();
     engine
-        .commit_persisting(root, ReturnedExtents::default(), TailPlacement::Anywhere)
+        .commit_persisting(root, &ReturnedExtents::default(), TailPlacement::Anywhere)
         .unwrap();
     let before_flush = disk_log::take();
     disk_log::start();

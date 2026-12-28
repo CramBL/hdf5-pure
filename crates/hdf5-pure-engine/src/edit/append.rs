@@ -655,7 +655,6 @@ impl WriteEngine {
                 aggregation.publication_confirmed = false;
             }
             result.map_err(as_inplace_error)?;
-            self.maybe_sync_deferred_frees()?;
             done += take;
         }
         Ok(())
@@ -1353,10 +1352,6 @@ impl Store for EditStore<'_> {
 
     fn retire(&mut self, retirement: RetiredChunk) {
         let (extent, class) = retirement.into_extent();
-        if self.engine.sync_policy == SyncPolicy::OnClose {
-            self.engine.space.defer_freed(extent, class);
-            return;
-        }
         #[expect(
             clippy::expect_used,
             reason = "opening checks the base against the image length, and no truncation cuts below it"
