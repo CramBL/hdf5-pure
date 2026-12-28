@@ -154,12 +154,16 @@ impl WriteEngine {
         if self.image.len() == self.fsm_len && !self.fsm_dirty {
             return Ok(());
         }
-        self.commit_persisting_releasing_reserve(
-            self.context
-                .address_map()
-                .to_physical(self.context.superblock().root_group_address())?,
-            ReturnedExtents::default(),
-        )
+        let root = self
+            .context
+            .address_map()
+            .to_physical(self.context.superblock().root_group_address())?;
+        let snapshot = self.snapshot_persist();
+        let result = self.commit_persisting_releasing_reserve(root, ReturnedExtents::default());
+        if result.is_err() && !self.publication.attempted() {
+            self.rollback_persist(snapshot);
+        }
+        result
     }
 }
 

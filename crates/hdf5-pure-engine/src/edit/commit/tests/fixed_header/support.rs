@@ -248,7 +248,7 @@ pub(super) fn dataset_data_range(path: &Path, name: &str) -> FileRange {
     FileRange::new(address, size).unwrap()
 }
 
-pub(super) fn open_engine(
+pub(in crate::edit::commit::tests) fn open_engine(
     path: &Path,
     policy: SyncPolicy,
     buffering: Option<WriteBuffering>,
@@ -268,7 +268,7 @@ pub(super) fn open_engine(
     engine
 }
 
-pub(super) fn superblock_range(engine: &WriteEngine) -> FileRange {
+pub(in crate::edit::commit::tests) fn superblock_range(engine: &WriteEngine) -> FileRange {
     let start = engine.context.signature();
     let len = write::Superblock::new(engine.context.superblock())
         .unwrap()
@@ -276,7 +276,7 @@ pub(super) fn superblock_range(engine: &WriteEngine) -> FileRange {
     FileRange::new(start, len).unwrap()
 }
 
-pub(super) fn write_event_indices_overlapping(
+pub(in crate::edit::commit::tests) fn write_event_indices_overlapping(
     recording: &Recording,
     range: FileRange,
 ) -> Vec<usize> {
