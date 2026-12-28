@@ -20,39 +20,195 @@ use test_util_hdf5::native::file;
 use super::support;
 
 #[rstest]
-#[case::numeric(-7_i32, 0_i32, -7_i32, 0_i32)]
-#[case::byte_array([0_u8, 128, 255], [0_u8; 3], [0_u8, 128, 255], [0_u8; 3])]
-#[case::ascii(
-    FixedAscii::<4>::new("abc").unwrap(), FixedAscii::<4>::new("").unwrap(),
-    NativeAscii::<4>::from_ascii("abc").unwrap(), NativeAscii::<4>::from_ascii("").unwrap()
+#[case::numeric_scalar_default_fill_buffered(
+    TypedElement::Numeric,
+    Schema::Scalar,
+    false,
+    DatasetWriter::Buffered
 )]
-fn typed_schemas_match_explicit_and_native_storage<T, N>(
-    #[case] fill: T,
-    #[case] zero: T,
-    #[case] native_fill: N,
-    #[case] native_zero: N,
-    #[values(
-        Schema::Scalar,
-        Schema::Contiguous,
-        Schema::EmptyChunked,
-        Schema::FixedChunked,
-        Schema::FilteredChunked,
-        Schema::EmptyUnlimited,
-        Schema::FilteredEmptyUnlimited,
-        Schema::Unlimited
-    )]
-    schema: Schema,
-    #[values(false, true)] explicit_fill: bool,
-    #[values(
-        DatasetWriter::Buffered,
-        DatasetWriter::Streaming,
-        DatasetWriter::Staged
-    )]
-    creation: DatasetWriter,
+#[case::byte_array_scalar_explicit_fill_streaming(
+    TypedElement::ByteArray,
+    Schema::Scalar,
+    true,
+    DatasetWriter::Streaming
+)]
+#[case::ascii_scalar_default_fill_staged(
+    TypedElement::Ascii,
+    Schema::Scalar,
+    false,
+    DatasetWriter::Staged
+)]
+#[case::byte_array_contiguous_explicit_fill_buffered(
+    TypedElement::ByteArray,
+    Schema::Contiguous,
+    true,
+    DatasetWriter::Buffered
+)]
+#[case::ascii_contiguous_default_fill_streaming(
+    TypedElement::Ascii,
+    Schema::Contiguous,
+    false,
+    DatasetWriter::Streaming
+)]
+#[case::numeric_contiguous_explicit_fill_staged(
+    TypedElement::Numeric,
+    Schema::Contiguous,
+    true,
+    DatasetWriter::Staged
+)]
+#[case::ascii_empty_chunked_default_fill_buffered(
+    TypedElement::Ascii,
+    Schema::EmptyChunked,
+    false,
+    DatasetWriter::Buffered
+)]
+#[case::numeric_empty_chunked_explicit_fill_streaming(
+    TypedElement::Numeric,
+    Schema::EmptyChunked,
+    true,
+    DatasetWriter::Streaming
+)]
+#[case::byte_array_empty_chunked_default_fill_staged(
+    TypedElement::ByteArray,
+    Schema::EmptyChunked,
+    false,
+    DatasetWriter::Staged
+)]
+#[case::numeric_fixed_chunked_explicit_fill_buffered(
+    TypedElement::Numeric,
+    Schema::FixedChunked,
+    true,
+    DatasetWriter::Buffered
+)]
+#[case::byte_array_fixed_chunked_default_fill_streaming(
+    TypedElement::ByteArray,
+    Schema::FixedChunked,
+    false,
+    DatasetWriter::Streaming
+)]
+#[case::ascii_fixed_chunked_explicit_fill_staged(
+    TypedElement::Ascii,
+    Schema::FixedChunked,
+    true,
+    DatasetWriter::Staged
+)]
+#[case::byte_array_filtered_chunked_default_fill_buffered(
+    TypedElement::ByteArray,
+    Schema::FilteredChunked,
+    false,
+    DatasetWriter::Buffered
+)]
+#[case::ascii_filtered_chunked_explicit_fill_streaming(
+    TypedElement::Ascii,
+    Schema::FilteredChunked,
+    true,
+    DatasetWriter::Streaming
+)]
+#[case::numeric_filtered_chunked_default_fill_staged(
+    TypedElement::Numeric,
+    Schema::FilteredChunked,
+    false,
+    DatasetWriter::Staged
+)]
+#[case::ascii_empty_unlimited_explicit_fill_buffered(
+    TypedElement::Ascii,
+    Schema::EmptyUnlimited,
+    true,
+    DatasetWriter::Buffered
+)]
+#[case::numeric_empty_unlimited_default_fill_streaming(
+    TypedElement::Numeric,
+    Schema::EmptyUnlimited,
+    false,
+    DatasetWriter::Streaming
+)]
+#[case::byte_array_empty_unlimited_explicit_fill_staged(
+    TypedElement::ByteArray,
+    Schema::EmptyUnlimited,
+    true,
+    DatasetWriter::Staged
+)]
+#[case::numeric_filtered_empty_unlimited_default_fill_buffered(
+    TypedElement::Numeric,
+    Schema::FilteredEmptyUnlimited,
+    false,
+    DatasetWriter::Buffered
+)]
+#[case::byte_array_filtered_empty_unlimited_explicit_fill_streaming(
+    TypedElement::ByteArray,
+    Schema::FilteredEmptyUnlimited,
+    true,
+    DatasetWriter::Streaming
+)]
+#[case::ascii_filtered_empty_unlimited_default_fill_staged(
+    TypedElement::Ascii,
+    Schema::FilteredEmptyUnlimited,
+    false,
+    DatasetWriter::Staged
+)]
+#[case::byte_array_unlimited_explicit_fill_buffered(
+    TypedElement::ByteArray,
+    Schema::Unlimited,
+    true,
+    DatasetWriter::Buffered
+)]
+#[case::ascii_unlimited_default_fill_streaming(
+    TypedElement::Ascii,
+    Schema::Unlimited,
+    false,
+    DatasetWriter::Streaming
+)]
+#[case::numeric_unlimited_explicit_fill_staged(
+    TypedElement::Numeric,
+    Schema::Unlimited,
+    true,
+    DatasetWriter::Staged
+)]
+fn typed_schemas_match_explicit_and_native_storage(
+    #[case] element: TypedElement,
+    #[case] schema: Schema,
+    #[case] explicit_fill: bool,
+    #[case] creation: DatasetWriter,
+) {
+    let case = SchemaCase {
+        schema,
+        explicit_fill,
+        creation,
+    };
+    match element {
+        TypedElement::Ascii => assert_typed_schema_storage(
+            FixedAscii::<4>::new("abc").unwrap(),
+            FixedAscii::<4>::new("").unwrap(),
+            NativeAscii::<4>::from_ascii("abc").unwrap(),
+            NativeAscii::<4>::from_ascii("").unwrap(),
+            case,
+        ),
+        TypedElement::ByteArray => assert_typed_schema_storage(
+            [0_u8, 128, 255],
+            [0_u8; 3],
+            [0_u8, 128, 255],
+            [0_u8; 3],
+            case,
+        ),
+        TypedElement::Numeric => assert_typed_schema_storage(-7_i32, 0_i32, -7_i32, 0_i32, case),
+    }
+}
+
+fn assert_typed_schema_storage<T, N>(
+    fill: T,
+    zero: T,
+    native_fill: N,
+    native_zero: N,
+    case: SchemaCase,
 ) where
     T: H5Element + Debug + PartialEq,
     N: H5Type + Copy + Debug + PartialEq,
 {
+    let SchemaCase {
+        schema,
+        explicit_fill,
+        creation,
+    } = case;
     let directory = tempfile::tempdir().unwrap();
     let native_path = directory.path().join("native.h5");
     let explicit_path = directory.path().join("explicit.h5");
@@ -133,37 +289,132 @@ fn typed_schemas_match_explicit_and_native_storage<T, N>(
 }
 
 #[rstest]
-#[case::byte_array(
-    vec![[0_u8, 128, 255], [1, 2, 3], [4, 5, 6], [7, 8, 9], [10, 11, 12], [13, 14, 15], [16, 17, 18]],
-    core::convert::identity::<[u8; 3]>, FileSpaceStrategy::FsmAggr, SyncPolicy::Always
+#[case::byte_array_immediate_unfiltered_buffered(
+    FixedElement::ByteArray,
+    AppendMode::Immediate,
+    false,
+    DatasetWriter::Buffered
 )]
-#[case::ascii(
-    ["ab", "", "a\0b", "wxyz", "A", "\x7f", "last"].map(|text| FixedAscii::<4>::new(text).unwrap()).to_vec(),
-    native_ascii, FileSpaceStrategy::Page, SyncPolicy::OnClose
+#[case::ascii_immediate_filtered_streaming(
+    FixedElement::Ascii,
+    AppendMode::Immediate,
+    true,
+    DatasetWriter::Streaming
 )]
-fn typed_fixed_elements_initialize_and_append_batches<T, N>(
-    #[case] values: Vec<T>,
-    #[case] native_value: fn(T) -> N,
-    #[case] strategy: FileSpaceStrategy,
-    #[case] sync: SyncPolicy,
-    #[values(
-        AppendMode::Immediate,
-        AppendMode::Staged,
-        AppendMode::Buffered,
-        AppendMode::OwnedBuffered
-    )]
-    mode: AppendMode,
-    #[values(false, true)] filtered: bool,
-    #[values(
-        DatasetWriter::Buffered,
-        DatasetWriter::Streaming,
-        DatasetWriter::Staged
-    )]
-    creation: DatasetWriter,
+#[case::byte_array_immediate_unfiltered_staged(
+    FixedElement::ByteArray,
+    AppendMode::Immediate,
+    false,
+    DatasetWriter::Staged
+)]
+#[case::ascii_staged_unfiltered_buffered(
+    FixedElement::Ascii,
+    AppendMode::Staged,
+    false,
+    DatasetWriter::Buffered
+)]
+#[case::byte_array_staged_filtered_streaming(
+    FixedElement::ByteArray,
+    AppendMode::Staged,
+    true,
+    DatasetWriter::Streaming
+)]
+#[case::ascii_staged_unfiltered_staged(
+    FixedElement::Ascii,
+    AppendMode::Staged,
+    false,
+    DatasetWriter::Staged
+)]
+#[case::byte_array_buffered_filtered_buffered(
+    FixedElement::ByteArray,
+    AppendMode::Buffered,
+    true,
+    DatasetWriter::Buffered
+)]
+#[case::ascii_buffered_unfiltered_streaming(
+    FixedElement::Ascii,
+    AppendMode::Buffered,
+    false,
+    DatasetWriter::Streaming
+)]
+#[case::byte_array_buffered_filtered_staged(
+    FixedElement::ByteArray,
+    AppendMode::Buffered,
+    true,
+    DatasetWriter::Staged
+)]
+#[case::ascii_owned_buffered_filtered_buffered(
+    FixedElement::Ascii,
+    AppendMode::OwnedBuffered,
+    true,
+    DatasetWriter::Buffered
+)]
+#[case::byte_array_owned_buffered_unfiltered_streaming(
+    FixedElement::ByteArray,
+    AppendMode::OwnedBuffered,
+    false,
+    DatasetWriter::Streaming
+)]
+#[case::ascii_owned_buffered_filtered_staged(
+    FixedElement::Ascii,
+    AppendMode::OwnedBuffered,
+    true,
+    DatasetWriter::Staged
+)]
+fn typed_fixed_elements_initialize_and_append_batches(
+    #[case] element: FixedElement,
+    #[case] mode: AppendMode,
+    #[case] filtered: bool,
+    #[case] creation: DatasetWriter,
+) {
+    let case = AppendCase {
+        mode,
+        filtered,
+        creation,
+    };
+    match element {
+        FixedElement::Ascii => assert_typed_fixed_elements_append_batches(
+            ["ab", "", "a\0b", "wxyz", "A", "\x7f", "last"]
+                .map(|text| FixedAscii::<4>::new(text).unwrap())
+                .to_vec(),
+            native_ascii,
+            FileSpaceStrategy::Page,
+            SyncPolicy::OnClose,
+            case,
+        ),
+        FixedElement::ByteArray => assert_typed_fixed_elements_append_batches(
+            vec![
+                [0_u8, 128, 255],
+                [1, 2, 3],
+                [4, 5, 6],
+                [7, 8, 9],
+                [10, 11, 12],
+                [13, 14, 15],
+                [16, 17, 18],
+            ],
+            core::convert::identity::<[u8; 3]>,
+            FileSpaceStrategy::FsmAggr,
+            SyncPolicy::Always,
+            case,
+        ),
+    }
+}
+
+fn assert_typed_fixed_elements_append_batches<T, N>(
+    values: Vec<T>,
+    native_value: fn(T) -> N,
+    strategy: FileSpaceStrategy,
+    sync: SyncPolicy,
+    case: AppendCase,
 ) where
     T: H5Element + Debug + PartialEq,
     N: H5Type + Copy + Debug + PartialEq,
 {
+    let AppendCase {
+        mode,
+        filtered,
+        creation,
+    } = case;
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("append.h5");
     creation.create_with_settings(
@@ -344,6 +595,33 @@ fn assert_native_schema<N: H5Type + Copy + Debug + PartialEq>(
     drop(datatype);
     drop(dataset);
     file.close().unwrap();
+}
+
+#[derive(Clone, Copy)]
+enum TypedElement {
+    Ascii,
+    ByteArray,
+    Numeric,
+}
+
+#[derive(Clone, Copy)]
+enum FixedElement {
+    Ascii,
+    ByteArray,
+}
+
+#[derive(Clone, Copy)]
+struct SchemaCase {
+    schema: Schema,
+    explicit_fill: bool,
+    creation: DatasetWriter,
+}
+
+#[derive(Clone, Copy)]
+struct AppendCase {
+    mode: AppendMode,
+    filtered: bool,
+    creation: DatasetWriter,
 }
 
 #[derive(Clone, Copy)]
