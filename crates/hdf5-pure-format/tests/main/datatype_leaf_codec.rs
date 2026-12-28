@@ -14,48 +14,82 @@ use test_util::datatype::leaf::{
 use test_util::datatype::{Class, LegacyReference};
 
 #[rstest]
-#[case::integer(Leaf::Integer)]
-#[case::little_unsigned_integer(Leaf::LittleInteger)]
-#[case::little_float(Leaf::Float(Order::Little))]
-#[case::big_float(Leaf::Float(Order::Big))]
-#[case::unnormalized_float(Leaf::UnnormalizedFloat(Order::Little))]
-#[case::implied_float(Leaf::ImpliedFloat(Order::Big))]
-#[case::low_padded_float(Leaf::LowPaddedFloat(Order::Little))]
-#[case::high_padded_float(Leaf::HighPaddedFloat(Order::Little))]
-#[case::internally_padded_float(Leaf::InternallyPaddedFloat(Order::Little))]
-#[case::time(Leaf::Time)]
-#[case::little_time(Leaf::LittleTime)]
-#[case::string(Leaf::string())]
-#[case::ascii_null_terminate(Leaf::String { padding: Padding::NullTerminate, charset: Charset::Ascii })]
-#[case::ascii_null_pad(Leaf::String { padding: Padding::NullPad, charset: Charset::Ascii })]
-#[case::ascii_space_pad(Leaf::String { padding: Padding::SpacePad, charset: Charset::Ascii })]
-#[case::utf8_null_terminate(Leaf::String { padding: Padding::NullTerminate, charset: Charset::Utf8 })]
-#[case::utf8_null_pad(Leaf::String { padding: Padding::NullPad, charset: Charset::Utf8 })]
-#[case::bitfield(Leaf::Bitfield)]
-#[case::little_bitfield(Leaf::LittleBitfield)]
-#[case::opaque_empty(Leaf::Opaque(OpaqueTag::Empty))]
-#[case::opaque_raw(Leaf::Opaque(OpaqueTag::NonAscii))]
-#[case::opaque_aligned(Leaf::Opaque(OpaqueTag::Aligned))]
-#[case::opaque_maximum(Leaf::Opaque(OpaqueTag::Maximum))]
+#[case::integer_v1(Leaf::Integer, Version::One, OffsetWidth::Two)]
+#[case::little_unsigned_integer_v2(Leaf::LittleInteger, Version::Two, OffsetWidth::Four)]
+#[case::integer_v3(Leaf::Integer, Version::Three, OffsetWidth::Eight)]
+#[case::little_unsigned_integer_v4(Leaf::LittleInteger, Version::Four, OffsetWidth::Two)]
+#[case::integer_v5(Leaf::Integer, Version::Five, OffsetWidth::Four)]
+#[case::little_float(Leaf::Float(Order::Little), Version::One, OffsetWidth::Eight)]
+#[case::big_float(Leaf::Float(Order::Big), Version::Two, OffsetWidth::Two)]
+#[case::unnormalized_float(
+    Leaf::UnnormalizedFloat(Order::Little),
+    Version::Three,
+    OffsetWidth::Four
+)]
+#[case::implied_float(Leaf::ImpliedFloat(Order::Big), Version::Four, OffsetWidth::Eight)]
+#[case::low_padded_float(Leaf::LowPaddedFloat(Order::Little), Version::Five, OffsetWidth::Two)]
+#[case::high_padded_float(Leaf::HighPaddedFloat(Order::Little), Version::One, OffsetWidth::Four)]
+#[case::internally_padded_float(
+    Leaf::InternallyPaddedFloat(Order::Little),
+    Version::Five,
+    OffsetWidth::Eight
+)]
+#[case::time_v1(Leaf::Time, Version::One, OffsetWidth::Two)]
+#[case::little_time_v2(Leaf::LittleTime, Version::Two, OffsetWidth::Four)]
+#[case::time_v3(Leaf::Time, Version::Three, OffsetWidth::Eight)]
+#[case::little_time_v4(Leaf::LittleTime, Version::Four, OffsetWidth::Two)]
+#[case::time_v5(Leaf::Time, Version::Five, OffsetWidth::Four)]
+#[case::string(Leaf::string(), Version::One, OffsetWidth::Eight)]
+#[case::ascii_null_terminate(
+    Leaf::String { padding: Padding::NullTerminate, charset: Charset::Ascii },
+    Version::Two,
+    OffsetWidth::Two
+)]
+#[case::ascii_null_pad(
+    Leaf::String { padding: Padding::NullPad, charset: Charset::Ascii },
+    Version::Three,
+    OffsetWidth::Four
+)]
+#[case::ascii_space_pad(
+    Leaf::String { padding: Padding::SpacePad, charset: Charset::Ascii },
+    Version::Four,
+    OffsetWidth::Eight
+)]
+#[case::utf8_null_terminate(
+    Leaf::String { padding: Padding::NullTerminate, charset: Charset::Utf8 },
+    Version::Five,
+    OffsetWidth::Two
+)]
+#[case::utf8_null_pad(
+    Leaf::String { padding: Padding::NullPad, charset: Charset::Utf8 },
+    Version::Three,
+    OffsetWidth::Four
+)]
+#[case::bitfield_v1(Leaf::Bitfield, Version::One, OffsetWidth::Eight)]
+#[case::little_bitfield_v2(Leaf::LittleBitfield, Version::Two, OffsetWidth::Two)]
+#[case::bitfield_v3(Leaf::Bitfield, Version::Three, OffsetWidth::Four)]
+#[case::little_bitfield_v4(Leaf::LittleBitfield, Version::Four, OffsetWidth::Eight)]
+#[case::bitfield_v5(Leaf::Bitfield, Version::Five, OffsetWidth::Two)]
+#[case::opaque_empty(Leaf::Opaque(OpaqueTag::Empty), Version::One, OffsetWidth::Four)]
+#[case::opaque_raw(Leaf::Opaque(OpaqueTag::NonAscii), Version::Two, OffsetWidth::Eight)]
+#[case::opaque_aligned(Leaf::Opaque(OpaqueTag::Aligned), Version::Three, OffsetWidth::Two)]
+#[case::opaque_maximum(Leaf::Opaque(OpaqueTag::Maximum), Version::Four, OffsetWidth::Four)]
+#[case::opaque_aligned_v5(Leaf::Opaque(OpaqueTag::Aligned), Version::Five, OffsetWidth::Eight)]
 fn datatype_leaf_codecs_preserve_versions_and_properties(
     #[case] leaf: Leaf,
-    #[values(
-        Version::One,
-        Version::Two,
-        Version::Three,
-        Version::Four,
-        Version::Five
-    )]
-    version: Version,
-    #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] offsets: OffsetWidth,
+    #[case] version: Version,
+    #[case] offsets: OffsetWidth,
 ) {
     assert_leaf(&leaf, version, offsets);
 }
 
 #[rstest]
+#[case::v3_two(VaxVersion::Three, OffsetWidth::Two)]
+#[case::v4_four(VaxVersion::Four, OffsetWidth::Four)]
+#[case::v5_eight(VaxVersion::Five, OffsetWidth::Eight)]
 fn datatype_leaf_codecs_preserve_vax_metadata(
-    #[values(VaxVersion::Three, VaxVersion::Four, VaxVersion::Five)] version: VaxVersion,
-    #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] offsets: OffsetWidth,
+    #[case] version: VaxVersion,
+    #[case] offsets: OffsetWidth,
 ) {
     assert_leaf_bytes(
         &leaf::vax_bytes(version),

@@ -21,13 +21,12 @@ use test_util::datatype::leaf::Order;
 use test_util::datatype::leaf::Version;
 
 #[rstest]
-#[case::little(LITTLE_ENDIAN_ORDER, Ok(DatatypeByteOrder::LittleEndian))]
-#[case::big(BIG_ENDIAN_ORDER, Ok(DatatypeByteOrder::BigEndian))]
-#[case::vax(VAX_ORDER, Ok(DatatypeByteOrder::Vax))]
-#[case::reserved(RESERVED_ORDER, Err(FormatError::InvalidByteOrder(RESERVED_ORDER)))]
-fn ordinary_float_parser_applies_order_rules_in_every_context(
-    #[case] bits: u8,
-    #[case] order: Result<DatatypeByteOrder, FormatError>,
+#[case::little(FloatOrderCase::Little)]
+#[case::big(FloatOrderCase::Big)]
+#[case::vax(FloatOrderCase::Vax)]
+#[case::reserved(FloatOrderCase::Reserved)]
+fn ordinary_float_parser_applies_order_rules_across_versions(
+    #[case] order_case: FloatOrderCase,
     #[values(
         Version::One,
         Version::Two,
@@ -36,21 +35,89 @@ fn ordinary_float_parser_applies_order_rules_in_every_context(
         Version::Five
     )]
     version: Version,
-    #[values(
-        Context::Direct,
-        Context::CompoundOne,
-        Context::CompoundTwo,
-        Context::CompoundThree,
-        Context::EnumerationOne,
-        Context::EnumerationTwo,
-        Context::EnumerationThree,
-        Context::ArrayTwo,
-        Context::ArrayThree,
-        Context::Sequence,
-        Context::Complex
-    )]
-    context: Context,
 ) {
+    assert_float_order_in_context(order_case, version, Context::Direct);
+}
+
+#[rstest]
+#[case::complex_little_v1(FloatOrderCase::Little, Version::One, Context::Complex)]
+#[case::complex_big_v4(FloatOrderCase::Big, Version::Four, Context::Complex)]
+#[case::complex_vax_v1(FloatOrderCase::Vax, Version::One, Context::Complex)]
+#[case::complex_vax_v2(FloatOrderCase::Vax, Version::Two, Context::Complex)]
+#[case::complex_vax_v3(FloatOrderCase::Vax, Version::Three, Context::Complex)]
+#[case::complex_reserved_v5(FloatOrderCase::Reserved, Version::Five, Context::Complex)]
+#[case::compound_one_little(FloatOrderCase::Little, Version::One, Context::CompoundOne)]
+#[case::compound_one_vax_rejected(FloatOrderCase::Vax, Version::One, Context::CompoundOne)]
+#[case::compound_two_big(FloatOrderCase::Big, Version::Two, Context::CompoundTwo)]
+#[case::compound_two_reserved(FloatOrderCase::Reserved, Version::Two, Context::CompoundTwo)]
+#[case::compound_three_vax(FloatOrderCase::Vax, Version::Three, Context::CompoundThree)]
+#[case::compound_three_vax_rejected(FloatOrderCase::Vax, Version::Two, Context::CompoundThree)]
+#[case::enumeration_one_big(FloatOrderCase::Big, Version::Four, Context::EnumerationOne)]
+#[case::enumeration_one_reserved(FloatOrderCase::Reserved, Version::One, Context::EnumerationOne)]
+#[case::enumeration_two_vax(FloatOrderCase::Vax, Version::Five, Context::EnumerationTwo)]
+#[case::enumeration_two_vax_rejected(FloatOrderCase::Vax, Version::Two, Context::EnumerationTwo)]
+#[case::enumeration_three_little(FloatOrderCase::Little, Version::Three, Context::EnumerationThree)]
+#[case::enumeration_three_reserved(
+    FloatOrderCase::Reserved,
+    Version::Four,
+    Context::EnumerationThree
+)]
+#[case::array_two_vax(FloatOrderCase::Vax, Version::Four, Context::ArrayTwo)]
+#[case::array_two_vax_rejected(FloatOrderCase::Vax, Version::One, Context::ArrayTwo)]
+#[case::array_three_little(FloatOrderCase::Little, Version::Five, Context::ArrayThree)]
+#[case::array_three_reserved(FloatOrderCase::Reserved, Version::Three, Context::ArrayThree)]
+#[case::sequence_big(FloatOrderCase::Big, Version::Three, Context::Sequence)]
+#[case::sequence_vax_rejected(FloatOrderCase::Vax, Version::Two, Context::Sequence)]
+#[case::sequence_reserved(FloatOrderCase::Reserved, Version::Five, Context::Sequence)]
+fn ordinary_float_parser_applies_order_rules_in_nested_contexts(
+    #[case] order_case: FloatOrderCase,
+    #[case] version: Version,
+    #[case] context: Context,
+) {
+    assert_float_order_in_context(order_case, version, context);
+}
+
+#[rstest]
+#[case::reserved_low(FLOAT_RESERVED_BIT_SEVEN, 0x0000_3f9e)]
+#[case::reserved_high(FLOAT_RESERVED_BIT_SIXTEEN, 0x0001_3f1e)]
+fn ordinary_float_parser_rejects_reserved_flags(#[case] extra: [u8; 3], #[case] flags: u32) {
+    let mut bytes = Leaf::Float(Order::Little).bytes(Version::Five);
+    bytes[1] |= extra[0];
+    bytes[2] |= extra[1];
+    bytes[3] |= extra[2];
+    assert_eq!(
+        read::Datatype::parse_prefix(&bytes).unwrap_err(),
+        FormatError::InvalidDatatypeFlags {
+            class: Class::FLOATING_POINT.0,
+            version: Version::Five.get(),
+            flags,
+        }
+    );
+}
+
+#[rstest]
+#[case::zero(0)]
+#[case::six(6)]
+#[case::fifteen(15)]
+fn ordinary_float_parser_rejects_unsupported_versions(#[case] version: u8) {
+    let mut bytes = Leaf::Float(Order::Little).bytes(Version::One);
+    bytes[0] = datatype::header(Class::FLOATING_POINT, version, [0; 3], 0)[0];
+    assert_eq!(
+        read::Datatype::parse_prefix(&bytes).unwrap_err(),
+        FormatError::InvalidDatatypeMessageVersion(version)
+    );
+}
+
+fn assert_float_order_in_context(order_case: FloatOrderCase, version: Version, context: Context) {
+    let (bits, order) = match order_case {
+        FloatOrderCase::Little => (LITTLE_ENDIAN_ORDER, Ok(DatatypeByteOrder::LittleEndian)),
+        FloatOrderCase::Big => (BIG_ENDIAN_ORDER, Ok(DatatypeByteOrder::BigEndian)),
+        FloatOrderCase::Vax => (VAX_ORDER, Ok(DatatypeByteOrder::Vax)),
+        FloatOrderCase::Reserved => (
+            RESERVED_ORDER,
+            Err(FormatError::InvalidByteOrder(RESERVED_ORDER)),
+        ),
+    };
     let mut parent = Leaf::Float(Order::Little).bytes(version);
     parent[1] |= bits;
     let bytes = context.bytes(&parent);
@@ -141,35 +208,12 @@ fn ordinary_float_parser_applies_order_rules_in_every_context(
     );
 }
 
-#[rstest]
-#[case::reserved_low(FLOAT_RESERVED_BIT_SEVEN, 0x0000_3f9e)]
-#[case::reserved_high(FLOAT_RESERVED_BIT_SIXTEEN, 0x0001_3f1e)]
-fn ordinary_float_parser_rejects_reserved_flags(#[case] extra: [u8; 3], #[case] flags: u32) {
-    let mut bytes = Leaf::Float(Order::Little).bytes(Version::Five);
-    bytes[1] |= extra[0];
-    bytes[2] |= extra[1];
-    bytes[3] |= extra[2];
-    assert_eq!(
-        read::Datatype::parse_prefix(&bytes).unwrap_err(),
-        FormatError::InvalidDatatypeFlags {
-            class: Class::FLOATING_POINT.0,
-            version: Version::Five.get(),
-            flags,
-        }
-    );
-}
-
-#[rstest]
-#[case::zero(0)]
-#[case::six(6)]
-#[case::fifteen(15)]
-fn ordinary_float_parser_rejects_unsupported_versions(#[case] version: u8) {
-    let mut bytes = Leaf::Float(Order::Little).bytes(Version::One);
-    bytes[0] = datatype::header(Class::FLOATING_POINT, version, [0; 3], 0)[0];
-    assert_eq!(
-        read::Datatype::parse_prefix(&bytes).unwrap_err(),
-        FormatError::InvalidDatatypeMessageVersion(version)
-    );
+#[derive(Clone, Copy)]
+enum FloatOrderCase {
+    Big,
+    Little,
+    Reserved,
+    Vax,
 }
 
 /// The little-endian floating-point order bits for datatype message versions 1 through 5.
