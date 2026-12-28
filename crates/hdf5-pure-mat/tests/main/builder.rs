@@ -7,7 +7,7 @@ use hdf5_pure_core::DeflateLevel;
 use hdf5_pure_engine::File;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_engine::LibVer;
-use hdf5_pure_engine::Object;
+use hdf5_pure_engine::{H5Element, Object};
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_mat::Compression;
 use hdf5_pure_mat::{
@@ -30,86 +30,54 @@ impl fmt::Display for CallerError {
 impl CoreError for CallerError {}
 
 #[test]
-fn scalar_writers_emit_expected_classes_shapes_and_values() {
+fn logical_scalar_writer_emits_logical_class_shape_value_and_int_decode() {
     let mut mb = MatBuilder::new(Options::default());
     mb.write_scalar_logical("flag", true).unwrap();
-    mb.write_scalar_f64("d", 1.5).unwrap();
-    mb.write_scalar_f32("s", -2.25).unwrap();
-    mb.write_scalar_i8("i8_v", -8).unwrap();
-    mb.write_scalar_i16("i16_v", -16).unwrap();
-    mb.write_scalar_i32("i32_v", -32).unwrap();
-    mb.write_scalar_i64("i64_v", -64).unwrap();
-    mb.write_scalar_u8("u8_v", 8).unwrap();
-    mb.write_scalar_u16("u16_v", 16).unwrap();
-    mb.write_scalar_u32("u32_v", 32).unwrap();
-    mb.write_scalar_u64("u64_v", 64).unwrap();
 
     let file = support::open_verified(mb.finish().unwrap());
+    let flag_ds = file.dataset("flag").unwrap();
 
     assert_eq!(support::dataset_class(&file, "flag"), "logical");
-    assert_eq!(file.dataset("flag").unwrap().shape().unwrap(), vec![1, 1]);
-    assert_eq!(file.dataset("flag").unwrap().read::<u8>().unwrap(), vec![1]);
+    assert_eq!(flag_ds.shape().unwrap(), vec![1, 1]);
+    assert_eq!(flag_ds.read::<u8>().unwrap(), vec![1]);
     assert_eq!(
-        support::i32_attr(
-            &file.dataset("flag").unwrap().attrs().unwrap(),
-            "MATLAB_int_decode"
-        ),
+        support::i32_attr(&flag_ds.attrs().unwrap(), "MATLAB_int_decode"),
         1
     );
+}
 
-    assert_eq!(support::dataset_class(&file, "d"), "double");
-    assert_eq!(file.dataset("d").unwrap().read::<f64>().unwrap(), vec![1.5]);
+#[rstest]
+#[case::f64(MatBuilder::write_scalar_f64, "d", 1.5_f64, "double")]
+#[case::f32(MatBuilder::write_scalar_f32, "s", -2.25_f32, "single")]
+#[case::i8(MatBuilder::write_scalar_i8, "i8_v", -8_i8, "int8")]
+#[case::i16(MatBuilder::write_scalar_i16, "i16_v", -16_i16, "int16")]
+#[case::i32(MatBuilder::write_scalar_i32, "i32_v", -32_i32, "int32")]
+#[case::i64(MatBuilder::write_scalar_i64, "i64_v", -64_i64, "int64")]
+#[case::u8(MatBuilder::write_scalar_u8, "u8_v", 8_u8, "uint8")]
+#[case::u16(MatBuilder::write_scalar_u16, "u16_v", 16_u16, "uint16")]
+#[case::u32(MatBuilder::write_scalar_u32, "u32_v", 32_u32, "uint32")]
+#[case::u64(MatBuilder::write_scalar_u64, "u64_v", 64_u64, "uint64")]
+fn numeric_scalar_writer_emits_class_shape_and_value<T>(
+    #[case] write_scalar: for<'a> fn(
+        &'a mut MatBuilder,
+        &str,
+        T,
+    ) -> Result<&'a mut MatBuilder, MatError>,
+    #[case] dataset_name: &str,
+    #[case] value: T,
+    #[case] expected_class: &str,
+) where
+    T: H5Element + Copy + PartialEq + fmt::Debug,
+{
+    let mut mb = MatBuilder::new(Options::default());
+    write_scalar(&mut mb, dataset_name, value).unwrap();
 
-    assert_eq!(support::dataset_class(&file, "s"), "single");
-    assert_eq!(
-        file.dataset("s").unwrap().read::<f32>().unwrap(),
-        vec![-2.25]
-    );
+    let file = support::open_verified(mb.finish().unwrap());
+    let ds = file.dataset(dataset_name).unwrap();
 
-    assert_eq!(support::dataset_class(&file, "i8_v"), "int8");
-    assert_eq!(
-        file.dataset("i8_v").unwrap().read::<i8>().unwrap(),
-        vec![-8]
-    );
-
-    assert_eq!(support::dataset_class(&file, "i16_v"), "int16");
-    assert_eq!(
-        file.dataset("i16_v").unwrap().read::<i16>().unwrap(),
-        vec![-16]
-    );
-
-    assert_eq!(support::dataset_class(&file, "i32_v"), "int32");
-    assert_eq!(
-        file.dataset("i32_v").unwrap().read::<i32>().unwrap(),
-        vec![-32]
-    );
-
-    assert_eq!(support::dataset_class(&file, "i64_v"), "int64");
-    assert_eq!(
-        file.dataset("i64_v").unwrap().read::<i64>().unwrap(),
-        vec![-64]
-    );
-
-    assert_eq!(support::dataset_class(&file, "u8_v"), "uint8");
-    assert_eq!(file.dataset("u8_v").unwrap().read::<u8>().unwrap(), vec![8]);
-
-    assert_eq!(support::dataset_class(&file, "u16_v"), "uint16");
-    assert_eq!(
-        file.dataset("u16_v").unwrap().read::<u16>().unwrap(),
-        vec![16]
-    );
-
-    assert_eq!(support::dataset_class(&file, "u32_v"), "uint32");
-    assert_eq!(
-        file.dataset("u32_v").unwrap().read::<u32>().unwrap(),
-        vec![32]
-    );
-
-    assert_eq!(support::dataset_class(&file, "u64_v"), "uint64");
-    assert_eq!(
-        file.dataset("u64_v").unwrap().read::<u64>().unwrap(),
-        vec![64]
-    );
+    assert_eq!(support::dataset_class(&file, dataset_name), expected_class);
+    assert_eq!(ds.shape().unwrap(), vec![1, 1]);
+    assert_eq!(ds.read::<T>().unwrap(), vec![value]);
 }
 
 #[rstest]
@@ -157,11 +125,44 @@ fn array_writers_transpose_dimensions_and_respect_vector_mode(
 }
 
 #[test]
-fn char_and_string_object_writers_emit_expected_metadata() {
+fn char_writer_emits_utf16_units_shape_and_int_decode() {
+    let mut mb = MatBuilder::new(Options::default());
+    mb.write_char("legacy", "hi 💡").unwrap();
+
+    let file = support::open_verified(mb.finish().unwrap());
+    let legacy_ds = file.dataset("legacy").unwrap();
+
+    assert_eq!(support::dataset_class(&file, "legacy"), "char");
+    assert_eq!(
+        support::i32_attr(&legacy_ds.attrs().unwrap(), "MATLAB_int_decode"),
+        2
+    );
+    let expected_units: Vec<u16> = "hi 💡".encode_utf16().collect();
+    assert_eq!(
+        legacy_ds.shape().unwrap(),
+        vec![expected_units.len() as u64, 1]
+    );
+    assert_eq!(legacy_ds.read::<u16>().unwrap(), expected_units);
+}
+
+#[test]
+fn empty_char_writer_emits_empty_marker_without_int_decode() {
+    let mut mb = MatBuilder::new(Options::default());
+    mb.write_char("empty_char", "").unwrap();
+
+    let file = support::open_verified(mb.finish().unwrap());
+    let empty_char_ds = file.dataset("empty_char").unwrap();
+
+    assert_eq!(support::dataset_class(&file, "empty_char"), "char");
+    let empty_char_attrs = empty_char_ds.attrs().unwrap();
+    assert_eq!(support::u32_attr(&empty_char_attrs, "MATLAB_empty"), 1);
+    assert!(!empty_char_attrs.contains_key("MATLAB_int_decode"));
+}
+
+#[test]
+fn string_object_writer_emits_mcos_subsystem_object_ids_and_refs() {
     let options = Options::with_modern_strings();
     let mut mb = MatBuilder::new(options);
-    mb.write_char("legacy", "hi 💡").unwrap();
-    mb.write_char("empty_char", "").unwrap();
     mb.write_string_object(
         "modern",
         &[String::from("alpha"), String::from("beta")],
@@ -177,25 +178,6 @@ fn char_and_string_object_writers_emit_expected_metadata() {
     .unwrap();
 
     let file = support::open_verified(mb.finish().unwrap());
-
-    let legacy_ds = file.dataset("legacy").unwrap();
-    assert_eq!(support::dataset_class(&file, "legacy"), "char");
-    assert_eq!(
-        support::i32_attr(&legacy_ds.attrs().unwrap(), "MATLAB_int_decode"),
-        2
-    );
-    let expected_units: Vec<u16> = "hi 💡".encode_utf16().collect();
-    assert_eq!(
-        legacy_ds.shape().unwrap(),
-        vec![expected_units.len() as u64, 1]
-    );
-    assert_eq!(legacy_ds.read::<u16>().unwrap(), expected_units);
-
-    let empty_char_ds = file.dataset("empty_char").unwrap();
-    assert_eq!(support::dataset_class(&file, "empty_char"), "char");
-    let empty_char_attrs = empty_char_ds.attrs().unwrap();
-    assert_eq!(support::u32_attr(&empty_char_attrs, "MATLAB_empty"), 1);
-    assert!(!empty_char_attrs.contains_key("MATLAB_int_decode"));
 
     let modern_ds = file.dataset("modern").unwrap();
     assert_eq!(support::dataset_class(&file, "modern"), "string");
@@ -223,8 +205,8 @@ fn char_and_string_object_writers_emit_expected_metadata() {
 
     let refs = file.group("#refs#").unwrap();
     let mut canonical_empty_count = 0usize;
-    for name in refs.datasets().unwrap() {
-        let ds = refs.dataset(&name).unwrap();
+    for dataset_name in refs.datasets().unwrap() {
+        let ds = refs.dataset(&dataset_name).unwrap();
         let attrs = ds.attrs().unwrap();
         if support::string_attr(&attrs, "MATLAB_class") == "canonical empty" {
             canonical_empty_count += 1;
@@ -232,7 +214,7 @@ fn char_and_string_object_writers_emit_expected_metadata() {
         } else {
             assert_eq!(
                 support::string_attr(&attrs, "H5PATH"),
-                format!("/#refs#/{name}")
+                format!("/#refs#/{dataset_name}")
             );
         }
     }
