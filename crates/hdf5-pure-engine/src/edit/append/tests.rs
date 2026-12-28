@@ -128,7 +128,7 @@ fn finite_appends_succeed_with_unrelated_objects_and_interleaved_commits(
     use test_util::object_header::v2::Header as HeaderV2;
     use test_util::superblock::v2::Superblock;
     use test_util::widths::Widths;
-    use test_util_hdf5::global_heap_fixture;
+    use test_util_hdf5::global_heap;
 
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("unrelated.h5");
@@ -197,13 +197,13 @@ fn finite_appends_succeed_with_unrelated_objects_and_interleaved_commits(
             )
         }
         UnrelatedContent::ObjectReferenceDataset => {
-            let mut messages = global_heap_fixture::dataset_messages(
-                &global_heap_fixture::object_reference(),
+            let mut messages = global_heap::dataset_messages(
+                &global_heap::object_reference(),
                 &dataspace::scalar(),
             );
             messages.push(Message::new(
                 RecordType::DATA_LAYOUT,
-                &data_layout::contiguous(global_heap_fixture::UNDEFINED_ADDRESS, 0),
+                &data_layout::contiguous(global_heap::UNDEFINED_ADDRESS, 0),
             ));
             Some(image.append(&HeaderV2::new().messages(messages).build()) as u64)
         }

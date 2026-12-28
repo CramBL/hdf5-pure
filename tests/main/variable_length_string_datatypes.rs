@@ -6,7 +6,7 @@ use hdf5_pure::{
     FormatError, StringPadding, StringType, VariableLengthStringType, VariableLengthType,
 };
 use rstest::rstest;
-use test_util_hdf5::global_heap_fixture;
+use test_util_hdf5::global_heap;
 use test_util_hdf5::session;
 
 #[rstest]
@@ -33,10 +33,7 @@ fn ascii_variable_length_strings_store_the_character_set_and_unchecked_values(
         .unwrap();
     let file = File::open(&path).unwrap();
     let dataset = file.dataset(writer.dataset_path()).unwrap();
-    assert_eq!(
-        dataset.datatype().unwrap(),
-        global_heap_fixture::vlen_string()
-    );
+    assert_eq!(dataset.datatype().unwrap(), global_heap::vlen_string());
     assert_eq!(dataset.shape().unwrap(), shape);
     assert_eq!(dataset.read_string().unwrap(), ["alpha", "", "ζ", "gamma"]);
 }
@@ -44,15 +41,15 @@ fn ascii_variable_length_strings_store_the_character_set_and_unchecked_values(
 #[rstest]
 #[case::integer(&["a"], &[2], Datatype::u64())]
 #[case::fixed_string(&["a"], &[1], Datatype::String(StringType::new(const { NonZeroU32::new(16).unwrap() }, StringPadding::NullPad, CharacterSet::Utf8)))]
-#[case::object_reference(&["a"], &[2], global_heap_fixture::object_reference())]
-#[case::string_after_integer(&["a"; 5], &[4], global_heap_fixture::with_integer(global_heap_fixture::vlen_string()))]
-#[case::string_before_padding(&["a"; 2], &[1], CompoundTypeBuilder::with_size(const { NonZeroU32::new(32).unwrap() }).field("a", 0, global_heap_fixture::vlen_string()).build().unwrap().into())]
-#[case::integer_sequence(&["abcd"], &[1], global_heap_fixture::vlen_sequence())]
-#[case::string_sequence(&["a"], &[1], Datatype::VariableLength(VariableLengthType::sequence(global_heap_fixture::vlen_string())))]
+#[case::object_reference(&["a"], &[2], global_heap::object_reference())]
+#[case::string_after_integer(&["a"; 5], &[4], global_heap::with_integer(global_heap::vlen_string()))]
+#[case::string_before_padding(&["a"; 2], &[1], CompoundTypeBuilder::with_size(const { NonZeroU32::new(32).unwrap() }).field("a", 0, global_heap::vlen_string()).build().unwrap().into())]
+#[case::integer_sequence(&["abcd"], &[1], global_heap::vlen_sequence())]
+#[case::string_sequence(&["a"], &[1], Datatype::VariableLength(VariableLengthType::sequence(global_heap::vlen_string())))]
 #[case::string_with_float_base_type(&["abcd"], &[1], Datatype::VariableLength(VariableLengthType::String(VariableLengthStringType::with_base_type(StringPadding::NullTerminate, CharacterSet::Ascii, Datatype::f32()).unwrap())))]
-#[case::array_of_integer_sequences(&["a"; 2], &[1], global_heap_fixture::array_of(global_heap_fixture::vlen_sequence()))]
-#[case::array_of_strings_with_float_base_type(&["abcd"; 2], &[1], global_heap_fixture::array_of(Datatype::VariableLength(VariableLengthType::String(VariableLengthStringType::with_base_type(StringPadding::NullTerminate, CharacterSet::Ascii, Datatype::f32()).unwrap()))))]
-#[case::integer_sequence_after_string(&["a"; 2], &[1], CompoundTypeBuilder::new().field("a", global_heap_fixture::vlen_string()).field("b", global_heap_fixture::vlen_sequence()).build().unwrap().into())]
+#[case::array_of_integer_sequences(&["a"; 2], &[1], global_heap::array_of(global_heap::vlen_sequence()))]
+#[case::array_of_strings_with_float_base_type(&["abcd"; 2], &[1], global_heap::array_of(Datatype::VariableLength(VariableLengthType::String(VariableLengthStringType::with_base_type(StringPadding::NullTerminate, CharacterSet::Ascii, Datatype::f32()).unwrap()))))]
+#[case::integer_sequence_after_string(&["a"; 2], &[1], CompoundTypeBuilder::new().field("a", global_heap::vlen_string()).field("b", global_heap::vlen_sequence()).build().unwrap().into())]
 fn variable_length_strings_with_an_unsuitable_datatype_are_rejected(
     #[case] strings: &[&str],
     #[case] shape: &[u64],
@@ -83,7 +80,7 @@ fn variable_length_strings_with_an_unsuitable_datatype_are_rejected(
 }
 
 #[rstest]
-#[case::ascii(global_heap_fixture::vlen_string())]
+#[case::ascii(global_heap::vlen_string())]
 #[case::space_padding(Datatype::VariableLength(VariableLengthType::string(
     StringPadding::SpacePad,
     CharacterSet::Utf8
@@ -132,7 +129,7 @@ fn variable_length_strings_with_another_string_datatype_are_written(
 
 #[rstest]
 #[case::integer(Datatype::u64())]
-#[case::integer_sequence(global_heap_fixture::vlen_sequence())]
+#[case::integer_sequence(global_heap::vlen_sequence())]
 fn zero_variable_length_strings_with_another_datatype_are_written(
     #[case] datatype: Datatype,
     #[values(Writer::CreateDataset, Writer::FileBuilder)] writer: Writer,
@@ -190,7 +187,7 @@ fn a_rejected_datatype_is_reported_after_a_second_datatype() {
         .create_dataset("strings")
         .with_vlen_strings(&["a"])
         .with_dtype(Datatype::u64())
-        .with_dtype(global_heap_fixture::vlen_string());
+        .with_dtype(global_heap::vlen_string());
     assert_datatype_mismatch(builder.finish().unwrap_err(), &Datatype::u64());
 }
 

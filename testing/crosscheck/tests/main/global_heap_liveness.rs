@@ -21,7 +21,7 @@ use rstest::rstest;
 use tempfile::TempDir;
 use test_util::global_heap;
 use test_util::widths::Widths;
-use test_util_hdf5::global_heap_fixture;
+use test_util_hdf5::global_heap::REFERENCE_SIZE;
 use test_util_hdf5::session;
 use test_util_hdf5::storage;
 
@@ -419,9 +419,12 @@ fn assert_collections_survive_owner_deletion(path: &Path) {
         ));
         assert!(object > 0);
         let at = usize::try_from(reference.start).unwrap();
-        image[at..at + global_heap_fixture::REFERENCE_SIZE].copy_from_slice(
-            &global_heap::reference(1, collection.start, object, Widths::EIGHT),
-        );
+        image[at..at + REFERENCE_SIZE].copy_from_slice(&global_heap::reference(
+            1,
+            collection.start,
+            object,
+            Widths::EIGHT,
+        ));
         std::fs::write(path, image).unwrap();
         let file = File::open_rw(path).unwrap();
         file.root().delete("probe").unwrap();

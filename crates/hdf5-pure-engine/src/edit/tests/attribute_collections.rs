@@ -6,13 +6,13 @@ use hdf5_pure_format::__private::{self as format, Encode as _};
 use rstest::rstest;
 use test_util::attribute::Attribute;
 use test_util::dataspace;
-use test_util::global_heap;
+use test_util::global_heap::MIN_COLLECTION_SIZE;
 use test_util::global_heap::Object;
 use test_util::object_header::Message;
 use test_util::object_header::MessageType;
-use test_util_hdf5::global_heap_fixture;
-use test_util_hdf5::global_heap_fixture::Fixture;
-use test_util_hdf5::global_heap_fixture::Form;
+use test_util_hdf5::global_heap;
+use test_util_hdf5::global_heap::Fixture;
+use test_util_hdf5::global_heap::Form;
 
 use crate::File;
 use crate::edit::test_util as edit_test_util;
@@ -36,8 +36,8 @@ fn attribute_retirement_preserves_shared_and_unresolved_collections(#[case] surv
         Survivor::Dataset => {
             let stored = Form::ContiguousDataset.messages(
                 &mut fixture,
-                &global_heap_fixture::vlen_string(),
-                &global_heap_fixture::reference(6, collection, 1),
+                &global_heap::vlen_string(),
+                &global_heap::reference(6, collection, 1),
             );
             fixture.object("kept", stored);
         }
@@ -46,7 +46,7 @@ fn attribute_retirement_preserves_shared_and_unresolved_collections(#[case] surv
     fixture.object("target", messages);
     fixture.write(&path);
     let mut engine = edit_test_util::open_engine(&path);
-    let length = global_heap::MIN_COLLECTION_SIZE;
+    let length = MIN_COLLECTION_SIZE;
     let before = engine.image().read_exact_at(collection, length).unwrap();
     engine
         .set_dataset_attr(
@@ -93,7 +93,7 @@ fn incomplete_attribute_liveness_preserves_exclusive_dataset_overwrite_retiremen
     let messages = Form::ContiguousDataset.messages(
         &mut fixture,
         &type_builders::make_vlen_string_type(CharacterSet::Utf8),
-        &global_heap_fixture::reference(4, strings, 1),
+        &global_heap::reference(4, strings, 1),
     );
     fixture.object("labels", messages);
     fixture.object(
@@ -145,7 +145,7 @@ fn incomplete_attribute_liveness_preserves_exclusive_dataset_overwrite_retiremen
     assert!(engine.reusable_ranges().all(|range| {
         let range = range.unwrap();
         range.end().get() <= attribute_collection
-            || attribute_collection + u64::try_from(global_heap::MIN_COLLECTION_SIZE).unwrap()
+            || attribute_collection + u64::try_from(MIN_COLLECTION_SIZE).unwrap()
                 <= range.start().get()
     }));
     assert_ne!(engine.vl_overwrite_heaps[&dataset_addr], exclusive);
@@ -173,9 +173,9 @@ fn attribute(name: &str, collection: u64) -> Message {
         MessageType::ATTRIBUTE,
         &Attribute::new(
             name,
-            &format::serialize_datatype(&global_heap_fixture::vlen_string()).unwrap(),
+            &format::serialize_datatype(&global_heap::vlen_string()).unwrap(),
             &dataspace::scalar(),
-            &global_heap_fixture::reference(6, collection, 1),
+            &global_heap::reference(6, collection, 1),
         )
         .build(),
     )

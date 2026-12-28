@@ -13,9 +13,9 @@ use hdf5_pure_space::__private::PageType;
 use rstest::rstest;
 use test_util::object_header::Message;
 use test_util::object_header::MessageType;
-use test_util_hdf5::global_heap_fixture;
-use test_util_hdf5::global_heap_fixture::Fixture;
-use test_util_hdf5::global_heap_fixture::Form;
+use test_util_hdf5::global_heap;
+use test_util_hdf5::global_heap::Fixture;
+use test_util_hdf5::global_heap::Form;
 use test_util_hdf5::userblock;
 
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
@@ -81,7 +81,7 @@ fn group_storage_lists_children_separately_from_own_spans() {
                 .unwrap(),
         ),
         Message::new(MessageType::GROUP_INFO, &group::GROUP_INFO_BODY),
-        global_heap_fixture::hard_link("value", value),
+        global_heap::hard_link("value", value),
     ]);
     let owner_len = u64::try_from(fixture.image.as_bytes().len()).unwrap() - owner;
     fixture.link("first", owner);

@@ -23,7 +23,7 @@ use rstest::rstest;
 use test_util::fractal_heap;
 use test_util::temp;
 use test_util_hdf5::dataset::{self, Filter, Unlimited};
-use test_util_hdf5::global_heap_fixture::{self, Fixture, Form};
+use test_util_hdf5::global_heap::{self, Fixture, Form};
 use test_util_hdf5::session::{self, EditFixture};
 
 /// Write a starter file with one dataset, returning its path.
@@ -5112,9 +5112,9 @@ fn same_size_raw_overwrites_keep_the_root_and_contiguous_storage(#[case] vlen: b
             test_util::global_heap::Object::new(2, b"second"),
         ]);
         (
-            global_heap_fixture::vlen_string(),
-            global_heap_fixture::reference(5, heap, 1),
-            global_heap_fixture::reference(6, heap, 2),
+            global_heap::vlen_string(),
+            global_heap::reference(5, heap, 1),
+            global_heap::reference(6, heap, 2),
         )
     } else {
         let numeric = Form::ContiguousDataset.messages(
@@ -5125,7 +5125,7 @@ fn same_size_raw_overwrites_keep_the_root_and_contiguous_storage(#[case] vlen: b
         let target = raw_fixture.append_header(numeric);
         raw_fixture.link("keep", target);
         (
-            global_heap_fixture::object_reference(),
+            global_heap::object_reference(),
             target.to_le_bytes().to_vec(),
             Fixture::ROOT.to_le_bytes().to_vec(),
         )
