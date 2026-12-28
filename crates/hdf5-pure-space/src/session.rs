@@ -14,7 +14,7 @@ use super::extent::Extent;
 use super::list::{self, FreeList, FreeListError};
 use super::paged::{
     FreeClass, PageTransition, PageType, PagedAllocationSnapshot, PagedAppend, PagedAppendSnapshot,
-    PagedEdit, PagedPostFree, PagedSections, PagedTail,
+    PagedEdit, PagedPaddingSnapshot, PagedPostFree, PagedSections, PagedTail,
 };
 use super::persistence::ManagerKind;
 use super::reservation::{EofPlacement, ReservationBatch, ReservationRequest};
@@ -1251,6 +1251,24 @@ impl SessionSpace {
         }
     }
 
+    /// Returns the PAGE tail type and pending padding lengths when this session is paged.
+    pub fn paged_padding_snapshot(&self) -> Option<PagedPaddingSnapshot> {
+        match self {
+            Self::Paged(space) => Some(space.paged.padding_snapshot()),
+            Self::Disabled | Self::Flat(_) => None,
+        }
+    }
+
+    /// Restores the PAGE tail type and truncates pending padding from `snapshot`.
+    pub fn restore_paged_padding(&mut self, snapshot: PagedPaddingSnapshot) {
+        match self {
+            Self::Paged(space) => space.paged.restore_padding(snapshot),
+            Self::Disabled | Self::Flat(_) => {
+                debug_assert!(false, "a PAGE padding snapshot requires a PAGE strategy");
+            }
+        }
+    }
+
     /// Returns PAGE section state when this session is paged.
     pub fn paged_sections(&self) -> Option<PagedSections> {
         match self {
@@ -1390,6 +1408,46 @@ mod tests {
                 None
             }
         );
+    }
+
+    #[rstest]
+    #[case::disabled(FileSpaceStrategy::None)]
+    #[case::flat(FileSpaceStrategy::FsmAggr)]
+    fn paged_padding_snapshot_returns_none_for_disabled_and_flat_strategies(
+        #[case] strategy: FileSpaceStrategy,
+    ) {
+        let space = SessionSpace::from_strategy(
+            Some(strategy),
+            ByteLength::new(1),
+            FileSpacePageSize::DEFAULT,
+        );
+        assert_eq!(space.paged_padding_snapshot(), None);
+    }
+
+    #[test]
+    fn paged_padding_snapshot_restores_tail_type_and_pending_padding() {
+        let mut space = SessionSpace::from_strategy(
+            Some(FileSpaceStrategy::Page),
+            ByteLength::new(1),
+            FileSpacePageSize::DEFAULT,
+        );
+        let free = Extent::new(RelativeAddress::new(4_112), ByteLength::new(100)).unwrap();
+        space.seed_persisted(Some(ManagerKind::PagedSmallRaw), free);
+        space.record_transition(PageType::Raw, PageTransition::Unchanged);
+
+        let snapshot = space.paged_padding_snapshot().unwrap();
+        let transition = space
+            .page_padding(RelativeAddress::new(8_208))
+            .unwrap()
+            .unwrap();
+        space.record_page_padding(transition);
+        space.record_transition(PageType::Meta, PageTransition::Unchanged);
+        space.restore_paged_padding(snapshot);
+
+        assert_eq!(space.reusable_sections().collect::<Vec<_>>(), [free]);
+        assert_eq!(space.paged_tail_type(), Some(Some(PageType::Raw)));
+        assert_eq!(space.pending_padding(PageType::Raw), Some([].as_slice()));
+        assert_eq!(space.pending_padding(PageType::Meta), Some([].as_slice()));
     }
 
     #[test]

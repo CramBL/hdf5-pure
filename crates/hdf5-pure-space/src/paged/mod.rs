@@ -102,6 +102,14 @@ pub struct PagedAppendSnapshot {
     paged: PagedEdit,
 }
 
+/// Stores the tail page type and pending padding lengths for rollback.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PagedPaddingSnapshot {
+    last: Option<PageType>,
+    meta_pad_len: usize,
+    raw_pad_len: usize,
+}
+
 /// Tracks reusable-space state for a paged editing session.
 #[derive(Clone, Debug)]
 pub(crate) struct PagedEdit {
@@ -440,6 +448,7 @@ impl PagedEdit {
         Some(allocation)
     }
 
+    /// Returns the extent for `request` without mutating the free lists.
     pub(crate) fn peek_request(&self, request: ReservationRequest) -> Option<Extent> {
         let page_size = self.post.page_size;
         let (own, other) = match request.page_type() {
@@ -571,6 +580,24 @@ impl PagedEdit {
         *self = snapshot.paged;
     }
 
+    /// Returns the tail page type and pending padding lengths for rollback.
+    pub(crate) fn padding_snapshot(&self) -> PagedPaddingSnapshot {
+        PagedPaddingSnapshot {
+            last: self.last,
+            meta_pad_len: self.meta_pad.len(),
+            raw_pad_len: self.raw_pad.len(),
+        }
+    }
+
+    /// Restores the tail page type and truncates pending padding from `snapshot`.
+    pub(crate) fn restore_padding(&mut self, snapshot: PagedPaddingSnapshot) {
+        debug_assert!(self.meta_pad.len() >= snapshot.meta_pad_len);
+        debug_assert!(self.raw_pad.len() >= snapshot.raw_pad_len);
+        self.meta_pad.truncate(snapshot.meta_pad_len);
+        self.raw_pad.truncate(snapshot.raw_pad_len);
+        self.last = snapshot.last;
+    }
+
     /// Bounds the PAGE section count before metadata reservation.
     ///
     /// Counts each aligned interior as one section. Includes pending padding, dead and
@@ -660,8 +687,9 @@ impl PagedEdit {
     ///
     /// Returns `None` if no reusable extent fits `request`. Applies `freed` and `old_blocks` to
     /// the proposed post-free state after selecting the reservation, so pending returns cannot
-    /// fund it. Leaves the session unchanged. The caller reserves the selected range in the live
-    /// state before writing and adopts the proposed state after successful publication.
+    /// fund it. Leaves the session unchanged. The caller checks the selected range without
+    /// mutating the live state before writing and adopts the proposed state after successful
+    /// publication.
     ///
     /// # Errors
     ///
@@ -2035,6 +2063,54 @@ mod tests {
         assert_eq!(last, tail);
         assert_eq!(meta_pad, [extent(5 * PAGE + 16, 100)]);
         assert_eq!(raw_pad, [extent(6 * PAGE + 16, 100)]);
+    }
+
+    #[rstest]
+    #[case::none(None)]
+    #[case::metadata(Some(PageType::Meta))]
+    #[case::raw(Some(PageType::Raw))]
+    fn padding_snapshot_restores_tail_type_and_pending_padding(#[case] tail: Option<PageType>) {
+        let mut paged = PagedEdit::new(FileSpacePageSize::DEFAULT);
+        paged.seed(extent(PAGE + 16, 100), Some(PageType::Meta));
+        paged.seed(extent(2 * PAGE + 16, 100), Some(PageType::Raw));
+        paged.record_page_padding(PageTransition::Pad {
+            extent: extent(5 * PAGE + 16, 100),
+            track_as: Some(PageType::Meta),
+        });
+        paged.record_page_padding(PageTransition::Pad {
+            extent: extent(6 * PAGE + 16, 100),
+            track_as: Some(PageType::Raw),
+        });
+        paged.last = tail;
+
+        let snapshot = paged.padding_snapshot();
+        paged.record_page_padding(PageTransition::Pad {
+            extent: extent(7 * PAGE + 16, 100),
+            track_as: Some(PageType::Meta),
+        });
+        paged.record_page_padding(PageTransition::Pad {
+            extent: extent(8 * PAGE + 16, 100),
+            track_as: Some(PageType::Raw),
+        });
+        let next = if tail == Some(PageType::Meta) {
+            PageType::Raw
+        } else {
+            PageType::Meta
+        };
+        paged.record_transition(next, PageTransition::Unchanged);
+        paged.restore_padding(snapshot);
+
+        assert_eq!(paged.tail_type(), tail);
+        assert_eq!(
+            paged.pending_padding(PageType::Meta),
+            [extent(5 * PAGE + 16, 100)]
+        );
+        assert_eq!(
+            paged.pending_padding(PageType::Raw),
+            [extent(6 * PAGE + 16, 100)]
+        );
+        assert_eq!(paged.post.meta.extents(), [extent(PAGE + 16, 100)]);
+        assert_eq!(paged.post.raw.extents(), [extent(2 * PAGE + 16, 100)]);
     }
 
     #[test]
