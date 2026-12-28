@@ -1,10 +1,15 @@
 //! Allocator snapshots for rollback and aggregate recovery.
 
+#[cfg(test)]
 use alloc::collections::BTreeMap;
+#[cfg(test)]
 use alloc::vec::Vec;
 
+#[cfg(test)]
 use hdf5_pure_core::__private::FileRange;
+#[cfg(test)]
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_space::__private::PagedPaddingSnapshot;
 use hdf5_pure_space::__private::SessionAppendSnapshot;
 #[cfg(test)]
 use hdf5_pure_space::__private::SessionSpaceSnapshot;
@@ -13,13 +18,12 @@ use super::PublicationState;
 use crate::edit::WriteEngine;
 use crate::edit::aggregation::AggregateSpace;
 
+/// A saved persistence state for pre-publication rollback.
 pub(in crate::edit) struct PersistSnapshot {
     image_len: u64,
-    space: SessionAppendSnapshot,
+    space: PersistSpaceSnapshot,
     aggregation: Option<AggregateSpace>,
     fsm_dirty: bool,
-    committed: bool,
-    vl_overwrite_heaps: BTreeMap<PhysicalAddress, Vec<FileRange>>,
 }
 
 /// A saved allocator state for rollback or retention after uncertain publication.
@@ -37,14 +41,14 @@ pub(in crate::edit) struct FreeSnapshot {
 }
 
 impl WriteEngine {
+    /// Restores persistence state after a pre-publication failure, or marks the session uncertain
+    /// if truncation fails.
     pub(in crate::edit) fn rollback_persist(&mut self, snapshot: PersistSnapshot) {
         let PersistSnapshot {
             image_len,
             space,
             aggregation,
             fsm_dirty,
-            committed,
-            vl_overwrite_heaps,
         } = snapshot;
         self.image.discard_operation_writes();
         let truncate_failed =
@@ -53,23 +57,40 @@ impl WriteEngine {
             self.make_allocation_uncertain();
             self.publication = PublicationState::Uncertain;
         } else {
-            self.vl_overwrite_heaps = vl_overwrite_heaps;
-            self.space.restore_append(space);
+            match space {
+                PersistSpaceSnapshot::Full(space) => self.space.restore_append(space),
+                PersistSpaceSnapshot::PagedPadding {
+                    padding,
+                    reused_allocations,
+                } => {
+                    debug_assert_eq!(
+                        self.space.reused_allocations(),
+                        reused_allocations,
+                        "persistent PAGE rollback expects no pre-publication reuse mutations"
+                    );
+                    self.space.restore_paged_padding(padding);
+                }
+            }
             self.aggregation = aggregation;
             self.fsm_dirty = fsm_dirty;
-            self.committed = committed;
             self.publication = PublicationState::Ready;
         }
     }
 
+    /// Captures persistence state for pre-publication rollback.
     pub(in crate::edit) fn snapshot_persist(&self) -> PersistSnapshot {
+        let space = match self.space.paged_padding_snapshot() {
+            Some(padding) => PersistSpaceSnapshot::PagedPadding {
+                padding,
+                reused_allocations: self.space.reused_allocations(),
+            },
+            None => PersistSpaceSnapshot::Full(self.space.append_snapshot()),
+        };
         PersistSnapshot {
             image_len: self.image.len(),
-            space: self.space.append_snapshot(),
+            space,
             aggregation: self.aggregation,
             fsm_dirty: self.fsm_dirty,
-            committed: self.committed,
-            vl_overwrite_heaps: self.vl_overwrite_heaps.clone(),
         }
     }
 
@@ -95,4 +116,12 @@ impl WriteEngine {
         self.fsm_dirty = snapshot.fsm_dirty;
         self.committed = snapshot.committed;
     }
+}
+
+enum PersistSpaceSnapshot {
+    Full(SessionAppendSnapshot),
+    PagedPadding {
+        padding: PagedPaddingSnapshot,
+        reused_allocations: u64,
+    },
 }

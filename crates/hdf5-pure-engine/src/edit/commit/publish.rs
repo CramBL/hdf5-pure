@@ -19,8 +19,7 @@ use hdf5_pure_space::__private as free_space;
 #[cfg(doc)]
 use hdf5_pure_space::__private::SessionSpace;
 use hdf5_pure_space::__private::{
-    AllocationClass, Extent as FreeExtent, FreeList, ManagerKind, PageType, ReturnedExtents,
-    ReusableReservation,
+    AllocationClass, Extent as FreeExtent, FreeList, ManagerKind, ReturnedExtents,
 };
 
 use super::{PublicationPurpose, PublicationState};
@@ -700,18 +699,17 @@ impl WriteEngine {
         let final_eof = base.to_physical(final_eoa)?;
 
         if reused {
-            let reserved = self
-                .space
-                .reservation_batch(1)
-                .reserve(tail.reservation_request());
-            if reserved.as_ref().map(ReusableReservation::extent) != Some(tail.allocation) {
+            if self.space.peek_request(tail.reservation_request()) != Some(tail.allocation) {
                 return Err(FormatError::Internal(
                     "a PAGE tail reservation differs from its pure plan".into(),
                 )
                 .into());
             }
         } else {
-            self.begin_page(PageType::Meta)?;
+            debug_assert!(
+                current_eoa.get().is_multiple_of(page_size.get()),
+                "an appended PAGE tail must start on a page boundary"
+            );
         }
         // Retain complete owned blocks for reclamation, excluding admitted free gaps.
         let new_old_blocks = coverage.into_retirement();

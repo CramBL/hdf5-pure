@@ -2,13 +2,13 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 use hdf5_pure_core::{FileSpacePageSize, FileSpaceSettings, MaxExtent};
-use hdf5_pure_space::__private::PageType;
+use hdf5_pure_space::__private::{PageType, ReturnedExtents};
 use rstest::rstest;
 use test_util::disk_log::{self, FailurePoint, IoEvent};
 
 use super::fixed_header::support;
-use crate::edit::commit::PublicationState;
-use crate::edit::{AppendTarget, WriteEngine};
+use crate::edit::commit::{PublicationPurpose, PublicationState};
+use crate::edit::{AppendTarget, TailPlacement, WriteEngine};
 use crate::error::{Error, FormatError};
 use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
@@ -633,6 +633,272 @@ fn persistent_page_session_buffered_finalize_persist_rollback_preserves_committe
             .read::<u8>()
             .unwrap(),
         vec![0x77; 128]
+    );
+}
+
+#[rstest]
+#[case::appended_tail(PageFinalizeScenario::AppendedTail, true)]
+#[case::reused_tail(PageFinalizeScenario::ReusedTail, false)]
+fn commit_persisting_paged_preserves_session_space_on_pre_publication_fault(
+    #[case] scenario: PageFinalizeScenario,
+    #[case] grows_image: bool,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("paged_no_pre_pub_mutation.h5");
+    let mut engine = prepare_persistent_page_engine(&path, scenario, WriteBuffering::Unbuffered);
+    let page_size = engine.space.page_size().unwrap().get();
+    assert!(
+        engine
+            .end_of_allocation()
+            .unwrap()
+            .get()
+            .is_multiple_of(page_size)
+    );
+
+    let len_before = engine.image.len();
+    let superblock_span = support::superblock_range(&engine);
+    let root = engine
+        .context
+        .address_map()
+        .to_physical(engine.context.superblock().root_group_address())
+        .unwrap();
+    let free_before = engine.space.reusable_sections().collect::<Vec<_>>();
+    let free_bytes_before = engine.space.reusable_bytes().unwrap();
+    let reused_before = engine.space.reused_allocations();
+    let tail_type_before = engine.space.paged_tail_type();
+    let meta_pad_before = engine
+        .space
+        .pending_padding(PageType::Meta)
+        .unwrap()
+        .to_vec();
+    let raw_pad_before = engine
+        .space
+        .pending_padding(PageType::Raw)
+        .unwrap()
+        .to_vec();
+
+    engine.publication = PublicationState::Ready;
+    disk_log::start();
+    disk_log::fail_sync_after(0, FailurePoint::Before);
+    let error = engine
+        .commit_persisting_paged(
+            root,
+            &ReturnedExtents::default(),
+            TailPlacement::Anywhere,
+            PublicationPurpose::Commit,
+        )
+        .unwrap_err();
+    disk_log::clear_failures();
+    let recording = disk_log::finish();
+
+    let Error::Io(io_error) = error else {
+        panic!("expected injected Error::Io, got {error:?}");
+    };
+    assert_eq!(io_error.kind(), ErrorKind::Other);
+    assert_eq!(
+        io_error.to_string(),
+        "injected disk synchronization failure"
+    );
+    assert!(support::write_event_indices_overlapping(&recording, superblock_span).is_empty());
+    assert_eq!(engine.image.len() > len_before, grows_image);
+    assert_eq!(engine.publication, PublicationState::Ready);
+    assert_eq!(
+        engine.space.reusable_sections().collect::<Vec<_>>(),
+        free_before
+    );
+    assert_eq!(engine.space.reusable_bytes().unwrap(), free_bytes_before);
+    assert_eq!(engine.space.reused_allocations(), reused_before);
+    assert_eq!(engine.space.paged_tail_type(), tail_type_before);
+    assert_eq!(
+        engine.space.pending_padding(PageType::Meta).unwrap(),
+        meta_pad_before.as_slice()
+    );
+    assert_eq!(
+        engine.space.pending_padding(PageType::Raw).unwrap(),
+        raw_pad_before.as_slice()
+    );
+}
+
+#[rstest]
+#[case::meta_tail(PageType::Meta)]
+#[case::raw_tail(PageType::Raw)]
+fn persistent_page_finalize_persist_rolls_back_partial_page_tail_padding(
+    #[case] tail_type: PageType,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("unaligned_page_tail.h5");
+    let mut builder = FileBuilder::new();
+    builder.with_libver_bounds(LibVer::V110, LibVer::V114);
+    builder.with_file_space_settings(
+        FileSpaceSettings::page()
+            .with_persistence(true)
+            .with_page_size(FileSpacePageSize::try_from(512).unwrap())
+            .with_threshold(1),
+    );
+    builder.create_dataset("keep").with_data::<u8>(&[0x11; 256]);
+    builder.write(&path).unwrap();
+
+    let mut engine = support::open_engine(
+        &path,
+        SyncPolicy::Always,
+        Some(WriteBuffering::Unbuffered),
+        MetadataCacheConfig::disabled(),
+    );
+    engine.begin_page(tail_type).unwrap();
+    engine.append(&[0x44; 64]).unwrap();
+    let page_size = engine.space.page_size().unwrap().get();
+    let len_before = engine.image.len();
+    assert!(!len_before.is_multiple_of(page_size));
+    let expected_padding_len = page_size - (len_before % page_size);
+    let superblock_span = support::superblock_range(&engine);
+    let free_before = engine.space.reusable_sections().collect::<Vec<_>>();
+    let free_bytes_before = engine.space.reusable_bytes().unwrap();
+    let reused_before = engine.space.reused_allocations();
+    let tail_type_before = engine.space.paged_tail_type();
+    let meta_pad_before = engine
+        .space
+        .pending_padding(PageType::Meta)
+        .unwrap()
+        .to_vec();
+    let raw_pad_before = engine
+        .space
+        .pending_padding(PageType::Raw)
+        .unwrap()
+        .to_vec();
+    let fsm_dirty_before = engine.fsm_dirty;
+
+    disk_log::start();
+    disk_log::fail_sync_after(0, FailurePoint::Before);
+    let error = engine.finalize_persist().unwrap_err();
+    disk_log::clear_failures();
+    let recording = disk_log::finish();
+
+    let Error::Io(io_error) = error else {
+        panic!("expected injected Error::Io, got {error:?}");
+    };
+    assert_eq!(io_error.kind(), ErrorKind::Other);
+    assert_eq!(
+        io_error.to_string(),
+        "injected disk synchronization failure"
+    );
+    assert!(support::write_event_indices_overlapping(&recording, superblock_span).is_empty());
+    assert_eq!(engine.publication, PublicationState::Ready);
+    assert_eq!(engine.image.len(), len_before);
+    assert_eq!(engine.image.disk_bytes().unwrap().len() as u64, len_before);
+    assert_eq!(
+        engine.space.reusable_sections().collect::<Vec<_>>(),
+        free_before
+    );
+    assert_eq!(engine.space.reusable_bytes().unwrap(), free_bytes_before);
+    assert_eq!(engine.space.reused_allocations(), reused_before);
+    assert_eq!(engine.space.paged_tail_type(), tail_type_before);
+    assert_eq!(
+        engine.space.pending_padding(PageType::Meta).unwrap(),
+        meta_pad_before.as_slice()
+    );
+    assert_eq!(
+        engine.space.pending_padding(PageType::Raw).unwrap(),
+        raw_pad_before.as_slice()
+    );
+    assert_eq!(engine.fsm_dirty, fsm_dirty_before);
+
+    engine.finalize_persist().unwrap();
+    engine.close_session(false).unwrap();
+    drop(engine);
+
+    let file = File::open(&path).unwrap();
+    assert_eq!(
+        file.dataset("keep").unwrap().read::<u8>().unwrap(),
+        vec![0x11; 256]
+    );
+    let persisted = file.persisted_free_sections().unwrap().unwrap();
+    assert!(
+        persisted.sections().any(|section| {
+            section.address().get() == len_before && section.length().get() == expected_padding_len
+        }),
+        "expected persisted padding ({len_before}, {expected_padding_len}) in {persisted:?}"
+    );
+}
+
+#[rstest]
+#[case::persistent_page(PersistentStrategy::Page)]
+#[case::persistent_fsm_aggr(PersistentStrategy::FsmAggr)]
+fn finalize_persist_rollback_preserves_committed_and_vlen_overwrite_heaps(
+    #[case] strategy: PersistentStrategy,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("vlen_heaps_rollback.h5");
+    let mut builder = FileBuilder::new();
+    builder.with_libver_bounds(LibVer::V110, LibVer::V114);
+    builder.with_file_space_settings(match strategy {
+        PersistentStrategy::Page => FileSpaceSettings::page()
+            .with_persistence(true)
+            .with_page_size(FileSpacePageSize::try_from(512).unwrap())
+            .with_threshold(1),
+        PersistentStrategy::FsmAggr => FileSpaceSettings::fsm_aggr()
+            .with_persistence(true)
+            .with_threshold(1),
+    });
+    builder.create_dataset("keep").with_data::<u8>(&[0x11; 256]);
+    builder
+        .create_dataset("removable")
+        .with_data::<u8>(&[0x22; 128]);
+    builder
+        .create_dataset("strings")
+        .with_vlen_strings(&["old", "values"]);
+    builder.write(&path).unwrap();
+
+    let mut engine = support::open_engine(
+        &path,
+        SyncPolicy::Always,
+        Some(WriteBuffering::Unbuffered),
+        MetadataCacheConfig::disabled(),
+    );
+    let mut strings = DatasetBuilder::new("");
+    strings.with_vlen_strings(&["replacement", "strings"]);
+    engine
+        .stage_dataset_write(&ObjectPathBuf::parse("strings"), strings)
+        .unwrap();
+    engine.delete(&ObjectPathBuf::parse("removable")).unwrap();
+    engine.commit().unwrap();
+    assert!(engine.committed);
+    assert!(!engine.vl_overwrite_heaps.is_empty());
+
+    let committed_before = engine.committed;
+    let vl_heaps_before = engine.vl_overwrite_heaps.clone();
+    let superblock_span = support::superblock_range(&engine);
+
+    disk_log::start();
+    disk_log::fail_sync_after(0, FailurePoint::Before);
+    let error = engine.finalize_persist().unwrap_err();
+    disk_log::clear_failures();
+    let recording = disk_log::finish();
+
+    let Error::Io(io_error) = error else {
+        panic!("expected injected Error::Io, got {error:?}");
+    };
+    assert_eq!(io_error.kind(), ErrorKind::Other);
+    assert_eq!(
+        io_error.to_string(),
+        "injected disk synchronization failure"
+    );
+    assert!(support::write_event_indices_overlapping(&recording, superblock_span).is_empty());
+    assert_eq!(engine.publication, PublicationState::Ready);
+    assert_eq!(engine.committed, committed_before);
+    assert_eq!(engine.vl_overwrite_heaps, vl_heaps_before);
+
+    engine.finalize_persist().unwrap();
+    engine.close_session(false).unwrap();
+    drop(engine);
+
+    let file = File::open(&path).unwrap();
+    assert_eq!(
+        file.dataset("keep").unwrap().read::<u8>().unwrap(),
+        vec![0x11; 256]
+    );
+    assert_eq!(
+        file.dataset("strings").unwrap().read_string().unwrap(),
+        vec!["replacement", "strings"]
     );
 }
 
