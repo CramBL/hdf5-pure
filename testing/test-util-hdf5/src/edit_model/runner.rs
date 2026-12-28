@@ -97,7 +97,7 @@ impl EditRunner {
                         configure_dataset_values(builder, values);
                         configure_dataset_layout(builder, *layout);
                         for (name, value) in attrs {
-                            builder.set_attr(name, value.to_attr_value());
+                            builder.set_attr(name, value.clone());
                         }
                     })
                     .unwrap();
@@ -141,13 +141,7 @@ impl EditRunner {
                 target,
                 value,
             } => {
-                set_attr_on_target(
-                    self.session(),
-                    &self.model,
-                    target,
-                    name,
-                    value.to_attr_value(),
-                );
+                set_attr_on_target(self.session(), &self.model, target, name, value.clone());
                 assert!(self.model.apply(op));
             }
             EditOp::DeleteAttr { name, target } => {
@@ -435,6 +429,7 @@ mod tests {
     use alloc::vec::Vec;
     use core::num::NonZeroUsize;
 
+    use hdf5_pure_core::AttrValue;
     use hdf5_pure_core::FileSpacePageSize;
     use hdf5_pure_core::LengthWidth;
     use hdf5_pure_core::OffsetWidth;
@@ -453,7 +448,6 @@ mod tests {
     use crate::edit_model::op::DatasetLayout;
     use crate::edit_model::op::DatasetValues;
     use crate::edit_model::op::EditOp;
-    use crate::edit_model::op::ModelAttrValue;
     use crate::edit_model::op::OverwritePayload;
 
     use super::Checkpoint;
@@ -488,7 +482,7 @@ mod tests {
         let ops = vec![
             EditOp::CreateGroup { path: "a".into() },
             EditOp::CreateDataset {
-                attrs: vec![("a0".into(), ModelAttrValue::I32(7))],
+                attrs: vec![("a0".into(), AttrValue::I32(7))],
                 layout: DatasetLayout::Contiguous,
                 path: "a/nums".into(),
                 values: DatasetValues::I32(vec![1, 2, 3, 4]),
@@ -557,7 +551,7 @@ mod tests {
         let mut checkpoints = Vec::new();
         let ops = vec![
             EditOp::CreateDataset {
-                attrs: vec![("a1".into(), ModelAttrValue::VarLenString("note".into()))],
+                attrs: vec![("a1".into(), AttrValue::VarLenString("note".into()))],
                 layout: DatasetLayout::Contiguous,
                 path: "vl".into(),
                 values: DatasetValues::VarLenStrings(vec!["one".into(), "two".into()]),
@@ -663,7 +657,7 @@ mod tests {
         assert!(runner.step(&EditOp::SetAttr {
             name: "a0".into(),
             target: AttrTarget::Path("a".into()),
-            value: ModelAttrValue::String("temp".into()),
+            value: AttrValue::String("temp".into()),
         }));
         assert!(runner.step(&EditOp::Overwrite {
             path: "a".into(),

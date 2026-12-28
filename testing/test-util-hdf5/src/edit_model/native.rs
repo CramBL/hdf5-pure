@@ -151,7 +151,7 @@ fn assert_native_attrs(location: &Location, expected: &BTreeMap<String, AttrValu
         let descriptor = attr.dtype().unwrap().to_descriptor().unwrap();
         #[expect(
             clippy::wildcard_enum_match_arm,
-            reason = "ModelAttrValue only constructs the five AttrValue variants handled above"
+            reason = "the edit model only constructs the five AttrValue variants handled above"
         )]
         match expected_value {
             AttrValue::F64(value) => {
@@ -268,6 +268,7 @@ mod tests {
     use alloc::vec::Vec;
     use core::num::NonZeroUsize;
 
+    use hdf5_pure_core::AttrValue;
     use hdf5_pure_core::LengthWidth;
     use hdf5_pure_core::OffsetWidth;
     use hdf5_pure_engine::LibVer;
@@ -279,7 +280,6 @@ mod tests {
     use crate::edit_model::op::DatasetLayout;
     use crate::edit_model::op::DatasetValues;
     use crate::edit_model::op::EditOp;
-    use crate::edit_model::op::ModelAttrValue;
     use crate::edit_model::runner::EditRunner;
 
     #[test]
@@ -300,14 +300,14 @@ mod tests {
             },
             EditOp::CreateDataset {
                 attrs: vec![
-                    ("a0".into(), ModelAttrValue::I32(-42)),
-                    ("a1".into(), ModelAttrValue::F64(3.25)),
-                    ("a2".into(), ModelAttrValue::I32Array(vec![1, -2, 3])),
-                    ("a3".into(), ModelAttrValue::String(String::new())),
-                    ("a4".into(), ModelAttrValue::String("short".into())),
-                    ("a5".into(), ModelAttrValue::String("x".repeat(80))),
-                    ("a6".into(), ModelAttrValue::VarLenString(String::new())),
-                    ("a7".into(), ModelAttrValue::VarLenString("mètre".into())),
+                    ("a0".into(), AttrValue::I32(-42)),
+                    ("a1".into(), AttrValue::F64(3.25)),
+                    ("a2".into(), AttrValue::I32Array(vec![1, -2, 3])),
+                    ("a3".into(), AttrValue::String(String::new())),
+                    ("a4".into(), AttrValue::String("short".into())),
+                    ("a5".into(), AttrValue::String("x".repeat(80))),
+                    ("a6".into(), AttrValue::VarLenString(String::new())),
+                    ("a7".into(), AttrValue::VarLenString("mètre".into())),
                 ],
                 layout: DatasetLayout::Contiguous,
                 path: "g/nums".into(),
@@ -351,12 +351,12 @@ mod tests {
             EditOp::SetAttr {
                 name: "root_str".into(),
                 target: AttrTarget::Root,
-                value: ModelAttrValue::String("root".into()),
+                value: AttrValue::String("root".into()),
             },
             EditOp::SetAttr {
                 name: "grp_vl".into(),
                 target: AttrTarget::Path("g".into()),
-                value: ModelAttrValue::VarLenString("group-note".into()),
+                value: AttrValue::VarLenString("group-note".into()),
             },
         ];
         assert_eq!(runner.apply_all(&ops), ops.len());

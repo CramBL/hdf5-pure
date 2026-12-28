@@ -18,7 +18,6 @@ use super::op::AttrTarget;
 use super::op::DatasetLayout;
 use super::op::DatasetValues;
 use super::op::EditOp;
-use super::op::ModelAttrValue;
 use super::op::OverwritePayload;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -261,7 +260,7 @@ impl AbstractModel {
             } => {
                 let mut attr_map = BTreeMap::new();
                 for (name, value) in attrs {
-                    attr_map.insert(name.clone(), value.to_attr_value());
+                    attr_map.insert(name.clone(), value.clone());
                 }
                 self.staged.datasets.insert(
                     path.clone(),
@@ -310,7 +309,7 @@ impl AbstractModel {
                 value,
             } => {
                 if let Some(attrs) = self.staged.attrs_of_mut(target) {
-                    attrs.insert(name.clone(), value.to_attr_value());
+                    attrs.insert(name.clone(), value.clone());
                     self.record_attr_edit(target);
                     self.has_staged_edits = true;
                 }
@@ -353,7 +352,7 @@ impl AbstractModel {
         ATTR_NAMES[..take]
             .iter()
             .enumerate()
-            .map(|(index, &name)| (name, ModelAttrValue::I32(index as i32).to_attr_value()))
+            .map(|(index, &name)| (name, AttrValue::I32(index as i32)))
             .collect()
     }
 

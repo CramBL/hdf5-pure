@@ -146,27 +146,6 @@ impl DatasetValues {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub enum ModelAttrValue {
-    F64(f64),
-    I32(i32),
-    I32Array(Vec<i32>),
-    String(String),
-    VarLenString(String),
-}
-
-impl ModelAttrValue {
-    pub fn to_attr_value(&self) -> AttrValue {
-        match self {
-            Self::F64(value) => AttrValue::F64(*value),
-            Self::I32(value) => AttrValue::I32(*value),
-            Self::I32Array(values) => AttrValue::I32Array(values.clone()),
-            Self::String(value) => AttrValue::String(value.clone()),
-            Self::VarLenString(value) => AttrValue::VarLenString(value.clone()),
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct OverwritePayload {
     pub compressible: bool,
@@ -198,7 +177,7 @@ pub enum EditOp {
         src: String,
     },
     CreateDataset {
-        attrs: Vec<(String, ModelAttrValue)>,
+        attrs: Vec<(String, AttrValue)>,
         layout: DatasetLayout,
         path: String,
         values: DatasetValues,
@@ -226,7 +205,7 @@ pub enum EditOp {
     SetAttr {
         name: String,
         target: AttrTarget,
-        value: ModelAttrValue,
+        value: AttrValue,
     },
     SetAttrBatch {
         count: u8,
@@ -297,19 +276,19 @@ fn attr_name_strategy() -> BoxedStrategy<String> {
         .boxed()
 }
 
-fn attr_value_strategy() -> BoxedStrategy<ModelAttrValue> {
+fn attr_value_strategy() -> BoxedStrategy<AttrValue> {
     prop_oneof![
-        (-1_000_i32..=1_000_i32).prop_map(ModelAttrValue::I32),
-        (-200_i32..=200_i32).prop_map(|n| ModelAttrValue::F64(f64::from(n) * 0.5)),
-        collection::vec(-100_i32..=100_i32, 1..=6).prop_map(ModelAttrValue::I32Array),
-        (0_u32..64_u32).prop_map(|n| ModelAttrValue::String(format!("s{n}"))),
+        (-1_000_i32..=1_000_i32).prop_map(AttrValue::I32),
+        (-200_i32..=200_i32).prop_map(|n| AttrValue::F64(f64::from(n) * 0.5)),
+        collection::vec(-100_i32..=100_i32, 1..=6).prop_map(AttrValue::I32Array),
+        (0_u32..64_u32).prop_map(|n| AttrValue::String(format!("s{n}"))),
         (0_u32..64_u32, 0_u8..=2_u8).prop_map(|(n, class)| {
             let value = match class {
                 0 => String::new(),
                 1 => format!("vl-{n}"),
                 _ => format!("vlen-{n}-{}", "x".repeat(24)),
             };
-            ModelAttrValue::VarLenString(value)
+            AttrValue::VarLenString(value)
         }),
     ]
     .boxed()
