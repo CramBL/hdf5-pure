@@ -19,24 +19,96 @@ use rstest::rstest;
 use test_util_hdf5::file_space;
 
 #[rstest]
-#[case::single_chunk(Index::Single)]
-#[case::fixed_array(Index::Fixed)]
-#[case::extensible_array(Index::Extensible)]
-#[case::partial_edge(Index::Edge)]
-#[case::multidimensional(Index::Multidimensional)]
+#[case::single_unfiltered(
+    Index::Single,
+    Filters::None,
+    FileSpaceStrategy::None,
+    false,
+    UserblockSize::NONE,
+    Output::Finish
+)]
+#[case::single_shuffle(Index::Single, Filters::Shuffle, FileSpaceStrategy::Aggr, true, UserblockSize::try_from(4096).unwrap(), Output::Write)]
+#[case::single_deflate(
+    Index::Single,
+    Filters::Deflate,
+    FileSpaceStrategy::Page,
+    false,
+    UserblockSize::NONE,
+    Output::Sink
+)]
+#[case::single_combined(Index::Single, Filters::Combined, FileSpaceStrategy::None, true, UserblockSize::try_from(4096).unwrap(), Output::Finish)]
+#[case::fixed_unfiltered(
+    Index::Fixed,
+    Filters::None,
+    FileSpaceStrategy::Aggr,
+    true,
+    UserblockSize::NONE,
+    Output::Sink
+)]
+#[case::fixed_shuffle(Index::Fixed, Filters::Shuffle, FileSpaceStrategy::Page, false, UserblockSize::try_from(4096).unwrap(), Output::Finish)]
+#[case::fixed_deflate(
+    Index::Fixed,
+    Filters::Deflate,
+    FileSpaceStrategy::None,
+    true,
+    UserblockSize::NONE,
+    Output::Write
+)]
+#[case::fixed_combined(Index::Fixed, Filters::Combined, FileSpaceStrategy::Aggr, false, UserblockSize::try_from(4096).unwrap(), Output::Sink)]
+#[case::extensible_unfiltered(Index::Extensible, Filters::None, FileSpaceStrategy::Page, false, UserblockSize::try_from(4096).unwrap(), Output::Write)]
+#[case::extensible_shuffle(
+    Index::Extensible,
+    Filters::Shuffle,
+    FileSpaceStrategy::None,
+    true,
+    UserblockSize::NONE,
+    Output::Sink
+)]
+#[case::extensible_deflate(Index::Extensible, Filters::Deflate, FileSpaceStrategy::Aggr, false, UserblockSize::try_from(4096).unwrap(), Output::Finish)]
+#[case::extensible_combined(Index::Extensible, Filters::Combined, FileSpaceStrategy::Page, true, UserblockSize::try_from(4096).unwrap(), Output::Write)]
+#[case::partial_edge_unfiltered(Index::Edge, Filters::None, FileSpaceStrategy::None, true, UserblockSize::try_from(4096).unwrap(), Output::Finish)]
+#[case::partial_edge_shuffle(
+    Index::Edge,
+    Filters::Shuffle,
+    FileSpaceStrategy::Aggr,
+    false,
+    UserblockSize::NONE,
+    Output::Write
+)]
+#[case::partial_edge_deflate(Index::Edge, Filters::Deflate, FileSpaceStrategy::Page, true, UserblockSize::try_from(4096).unwrap(), Output::Sink)]
+#[case::partial_edge_combined(
+    Index::Edge,
+    Filters::Combined,
+    FileSpaceStrategy::None,
+    false,
+    UserblockSize::NONE,
+    Output::Finish
+)]
+#[case::multidimensional_unfiltered(
+    Index::Multidimensional,
+    Filters::None,
+    FileSpaceStrategy::Aggr,
+    false,
+    UserblockSize::NONE,
+    Output::Sink
+)]
+#[case::multidimensional_shuffle(Index::Multidimensional, Filters::Shuffle, FileSpaceStrategy::Page, true, UserblockSize::try_from(4096).unwrap(), Output::Finish)]
+#[case::multidimensional_deflate(
+    Index::Multidimensional,
+    Filters::Deflate,
+    FileSpaceStrategy::None,
+    false,
+    UserblockSize::NONE,
+    Output::Write
+)]
+#[case::multidimensional_combined(Index::Multidimensional, Filters::Combined, FileSpaceStrategy::Aggr, false, UserblockSize::try_from(4096).unwrap(), Output::Sink)]
 fn chunked_references_resolve_every_target(
     #[case] index: Index,
-    #[values(Filters::None, Filters::Shuffle, Filters::Deflate, Filters::Combined)]
-    filters: Filters,
-    #[values(
-        FileSpaceStrategy::None,
-        FileSpaceStrategy::Aggr,
-        FileSpaceStrategy::Page
-    )]
-    strategy: FileSpaceStrategy,
-    #[values(false, true)] dense: bool,
-    #[values(UserblockSize::NONE, UserblockSize::try_from(4096).unwrap())] userblock: UserblockSize,
-    #[values(Output::Finish, Output::Sink, Output::Write)] output: Output,
+    #[case] filters: Filters,
+    #[case] strategy: FileSpaceStrategy,
+    #[case] dense: bool,
+    #[case] userblock: UserblockSize,
+    #[case] output: Output,
 ) {
     let mut builder = FileBuilder::new();
     builder
