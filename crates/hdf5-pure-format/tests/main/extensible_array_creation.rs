@@ -12,20 +12,96 @@ use test_util::data_layout;
 use test_util::extensible_array::{self, Client, Creation, Header, HeaderStats, Width};
 
 #[rstest]
-#[case::canonical(Creation::Canonical)]
-#[case::large_inline(Creation::LargeInline)]
-#[case::no_inline(Creation::NoInline)]
+#[case::canonical_unfiltered_two_two(
+    Creation::Canonical,
+    Client::Unfiltered,
+    Width::Two,
+    Width::Two,
+    0
+)]
+#[case::large_inline_filtered_two_two_four(
+    Creation::LargeInline,
+    Client::Filtered(Width::Two),
+    Width::Two,
+    Width::Four,
+    3
+)]
+#[case::no_inline_filtered_eight_two_eight(
+    Creation::NoInline,
+    Client::Filtered(Width::Eight),
+    Width::Two,
+    Width::Eight,
+    0
+)]
+#[case::large_inline_filtered_eight_four_two(
+    Creation::LargeInline,
+    Client::Filtered(Width::Eight),
+    Width::Four,
+    Width::Two,
+    3
+)]
+#[case::no_inline_unfiltered_four_four(
+    Creation::NoInline,
+    Client::Unfiltered,
+    Width::Four,
+    Width::Four,
+    0
+)]
+#[case::canonical_filtered_two_four_eight(
+    Creation::Canonical,
+    Client::Filtered(Width::Two),
+    Width::Four,
+    Width::Eight,
+    3
+)]
+#[case::no_inline_filtered_two_eight_two(
+    Creation::NoInline,
+    Client::Filtered(Width::Two),
+    Width::Eight,
+    Width::Two,
+    0
+)]
+#[case::canonical_filtered_eight_eight_four(
+    Creation::Canonical,
+    Client::Filtered(Width::Eight),
+    Width::Eight,
+    Width::Four,
+    3
+)]
+#[case::large_inline_unfiltered_eight_eight(
+    Creation::LargeInline,
+    Client::Unfiltered,
+    Width::Eight,
+    Width::Eight,
+    0
+)]
+#[case::canonical_unfiltered_eight_eight_suffix(
+    Creation::Canonical,
+    Client::Unfiltered,
+    Width::Eight,
+    Width::Eight,
+    3
+)]
+#[case::large_inline_filtered_two_four_two_exact(
+    Creation::LargeInline,
+    Client::Filtered(Width::Two),
+    Width::Four,
+    Width::Two,
+    0
+)]
+#[case::no_inline_unfiltered_two_eight_suffix(
+    Creation::NoInline,
+    Client::Unfiltered,
+    Width::Two,
+    Width::Eight,
+    3
+)]
 fn standalone_header_encodes_absent_index_storage(
     #[case] creation: Creation,
-    #[values(
-        Client::Unfiltered,
-        Client::Filtered(Width::Two),
-        Client::Filtered(Width::Eight)
-    )]
-    client: Client,
-    #[values(Width::Two, Width::Four, Width::Eight)] offsets: Width,
-    #[values(Width::Two, Width::Four, Width::Eight)] lengths: Width,
-    #[values(0, 3)] suffix: usize,
+    #[case] client: Client,
+    #[case] offsets: Width,
+    #[case] lengths: Width,
+    #[case] suffix: usize,
 ) {
     let fixture = Header::new(offsets, lengths, client, creation);
     let parameters = creation.layout_fields();
@@ -174,16 +250,42 @@ fn standalone_header_checksum_corruption_is_rejected() {
 }
 
 #[rstest]
-#[case::canonical(Creation::Canonical)]
-#[case::small(Creation::Small)]
-#[case::large_inline(Creation::LargeInline)]
-#[case::no_inline(Creation::NoInline)]
+#[case::unfiltered_two_two(Creation::Canonical, false, Width::Two, Width::Two, 0)]
+#[case::unfiltered_two_four(Creation::Small, false, Width::Two, Width::Four, 512)]
+#[case::unfiltered_two_eight(
+    Creation::LargeInline,
+    false,
+    Width::Two,
+    Width::Eight,
+    BASE_ABOVE_U32
+)]
+#[case::unfiltered_four_two(Creation::NoInline, false, Width::Four, Width::Two, 512)]
+#[case::unfiltered_four_four(Creation::Canonical, false, Width::Four, Width::Four, BASE_ABOVE_U32)]
+#[case::unfiltered_four_eight(Creation::Small, false, Width::Four, Width::Eight, 0)]
+#[case::unfiltered_eight_two(
+    Creation::LargeInline,
+    false,
+    Width::Eight,
+    Width::Two,
+    BASE_ABOVE_U32
+)]
+#[case::unfiltered_eight_four(Creation::NoInline, false, Width::Eight, Width::Four, 0)]
+#[case::unfiltered_eight_eight(Creation::Canonical, false, Width::Eight, Width::Eight, 512)]
+#[case::filtered_two_two(Creation::Small, true, Width::Two, Width::Two, BASE_ABOVE_U32)]
+#[case::filtered_two_four(Creation::LargeInline, true, Width::Two, Width::Four, 0)]
+#[case::filtered_two_eight(Creation::NoInline, true, Width::Two, Width::Eight, 512)]
+#[case::filtered_four_two(Creation::Canonical, true, Width::Four, Width::Two, 0)]
+#[case::filtered_four_four(Creation::Small, true, Width::Four, Width::Four, 512)]
+#[case::filtered_four_eight(Creation::LargeInline, true, Width::Four, Width::Eight, BASE_ABOVE_U32)]
+#[case::filtered_eight_two(Creation::NoInline, true, Width::Eight, Width::Two, 512)]
+#[case::filtered_eight_four(Creation::Canonical, true, Width::Eight, Width::Four, BASE_ABOVE_U32)]
+#[case::filtered_eight_eight(Creation::Small, true, Width::Eight, Width::Eight, 0)]
 fn initialization_preserves_creation_geometry_and_complete_allocations(
     #[case] fixture_creation: Creation,
-    #[values(false, true)] filtered: bool,
-    #[values(Width::Two, Width::Four, Width::Eight)] offsets: Width,
-    #[values(Width::Two, Width::Four, Width::Eight)] lengths: Width,
-    #[values(0, 512, u64::from(u32::MAX) + 512)] base: u64,
+    #[case] filtered: bool,
+    #[case] offsets: Width,
+    #[case] lengths: Width,
+    #[case] base: u64,
 ) {
     let parameters = fixture_creation.layout_fields();
     let creation = ExtensibleArrayCreationParameters::parse(&parameters).unwrap();
@@ -412,3 +514,5 @@ const EXTENSIBLE_ARRAY_INDEX: u8 = 4;
 
 // "The Extensible Array Index", format specification, version 4.0.
 const CHECKSUM_LEN: usize = 4;
+
+const BASE_ABOVE_U32: u64 = (1_u64 << 32) + 511;

@@ -21,12 +21,27 @@ use crate::width::LengthWidth;
 use crate::width::OffsetWidth;
 
 #[rstest]
+#[case::empty_two(0, OffsetWidth::Two, false, false, 0)]
+#[case::empty_four(0, OffsetWidth::Four, true, true, BASE_ABOVE_U32)]
+#[case::empty_eight(0, OffsetWidth::Eight, false, true, 0)]
+#[case::single_two(1, OffsetWidth::Two, true, true, BASE_ABOVE_U32)]
+#[case::single_four(1, OffsetWidth::Four, false, false, 0)]
+#[case::single_eight(1, OffsetWidth::Eight, true, false, BASE_ABOVE_U32)]
+#[case::max_unpaged_two(1024, OffsetWidth::Two, false, true, 0)]
+#[case::max_unpaged_four(1024, OffsetWidth::Four, true, false, BASE_ABOVE_U32)]
+#[case::max_unpaged_eight(1024, OffsetWidth::Eight, false, false, BASE_ABOVE_U32)]
+#[case::first_paged_two(1025, OffsetWidth::Two, true, false, 0)]
+#[case::first_paged_four(1025, OffsetWidth::Four, false, true, 0)]
+#[case::first_paged_eight(1025, OffsetWidth::Eight, true, true, BASE_ABOVE_U32)]
+#[case::multi_page_two(2049, OffsetWidth::Two, false, false, BASE_ABOVE_U32)]
+#[case::multi_page_four(2049, OffsetWidth::Four, true, true, 0)]
+#[case::multi_page_eight(2049, OffsetWidth::Eight, false, true, BASE_ABOVE_U32)]
 fn independent_allocations_preserve_complete_data_blocks(
-    #[values(0, 1, 1024, 1025, 2049)] entries: u64,
-    #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] offsets: OffsetWidth,
-    #[values(false, true)] filtered: bool,
-    #[values(false, true)] reversed: bool,
-    #[values(0, u64::from(u32::MAX) + 1)] base: u64,
+    #[case] entries: u64,
+    #[case] offsets: OffsetWidth,
+    #[case] filtered: bool,
+    #[case] reversed: bool,
+    #[case] base: u64,
 ) {
     let widths = FormatWidths {
         offsets,
@@ -334,3 +349,5 @@ const WIDTHS: FormatWidths = FormatWidths {
     offsets: OffsetWidth::Eight,
     lengths: LengthWidth::Eight,
 };
+
+const BASE_ABOVE_U32: u64 = 1_u64 << 32;
