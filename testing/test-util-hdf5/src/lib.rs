@@ -1,5 +1,9 @@
-//! Test helpers that read or write a file through `hdf5-pure-engine`, and through the
+//! Test helpers that read, write, and inspect files through `hdf5-pure-engine`, and through the
 //! reference C libraries behind the `libhdf5` and `__matio` features.
+//!
+//! This crate depends on `test-util`, `hdf5-pure-engine`, and lower implementation crates.
+//! Standalone format-byte builders without implementation dependencies live in `test-util`, and
+//! `no_std` + `alloc` `ReadAt` and `Source` adapters live in `test-util-io`.
 
 extern crate alloc;
 

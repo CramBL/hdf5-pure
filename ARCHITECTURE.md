@@ -61,10 +61,11 @@ default features. It holds portable `ReadAt` and `Source` test adapters for memo
 shared ownership, read counting and recording, metadata-origin overrides, and failure injection.
 Its `std` feature enables synchronized read recording.
 
-`test-util-hdf5` depends on `test-util`, the facade, and the implementation crates. It holds
-fixtures built through the facade and helpers that compare the facade with reference libraries.
-Its `libhdf5` and `__matio` features enable the native helpers, and release capability features
-gate helpers that need newer libhdf5 APIs.
+`test-util-hdf5` depends on `test-util`, `hdf5-pure-engine`, and lower implementation crates,
+not the root `hdf5-pure` facade. It holds fixtures built through `hdf5-pure-engine` and helpers
+that compare `hdf5-pure-engine` with reference libraries. Its `libhdf5` and `__matio` features
+enable the native helpers, and release capability features gate helpers that need newer libhdf5
+APIs.
 
 Native tests live in `testing/crosscheck` and in owner-local `native_crosschecks` modules. The
 attribute macros of `test-util-macros`, re-exported by `test-util-hdf5`, gate those modules

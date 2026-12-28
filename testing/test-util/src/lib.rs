@@ -1,5 +1,10 @@
-//! Helpers shared by the crate's integration tests and by the crosscheck
-//! package, and the path to the committed test data.
+//! Format-byte builders, malformed inputs, fixture paths, and allocation measurement shared
+//! across workspace tests.
+//!
+//! This crate has no dependencies on the `hdf5-pure-*` implementation crates, so parser and
+//! layout tests can build inputs independently of the code under test. Portable `ReadAt` and
+//! `Source` test adapters live in `test-util-io`, and helpers that drive `hdf5-pure-engine` or
+//! reference C libraries live in `test-util-hdf5`.
 
 extern crate alloc;
 
