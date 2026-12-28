@@ -1,6 +1,8 @@
 mod config;
 mod model;
 mod op;
+mod oracle;
+mod runner;
 
 pub use self::config::FileSpacePreset;
 pub use self::config::InitialConfig;
@@ -20,3 +22,9 @@ pub use self::op::OBJECT_NAMES;
 pub use self::op::OverwritePayload;
 pub use self::op::edit_op_strategy;
 pub use self::op::edit_sequence_strategy;
+pub use self::oracle::assert_active_session_storage;
+pub use self::oracle::assert_read_only_checkpoint;
+pub use self::oracle::assert_read_only_storage;
+pub use self::oracle::assert_tree_state;
+pub use self::runner::Checkpoint;
+pub use self::runner::EditRunner;
