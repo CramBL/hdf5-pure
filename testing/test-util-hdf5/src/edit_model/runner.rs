@@ -802,4 +802,31 @@ mod tests {
             runner.finish();
         }
     }
+
+    #[test]
+    fn runner_skips_parent_delete_overlapping_same_commit_child_dataset_creation() {
+        let config = InitialConfig {
+            file_space: FileSpacePreset::Aggr,
+            libver_low: LibVer::V110,
+            offset_width: OffsetWidth::Four,
+            length_width: LengthWidth::Four,
+            userblock_size: None,
+            root_link_phase_change: LOW_LINK_PHASE_CHANGE,
+        };
+        let mut runner = EditRunner::new("runner_delete_overlaps_staged_child.h5", &config);
+        let ops = vec![
+            EditOp::CreateGroup { path: "f".into() },
+            EditOp::Commit,
+            EditOp::CreateDataset {
+                attrs: Vec::new(),
+                layout: DatasetLayout::Contiguous,
+                path: "f/a".into(),
+                values: DatasetValues::I32(vec![0]),
+            },
+            EditOp::Delete { path: "f".into() },
+        ];
+        assert_eq!(runner.apply_all(&ops), 3);
+        assert!(runner.model().staged().contains_path("f/a"));
+        runner.finish();
+    }
 }

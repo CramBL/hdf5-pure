@@ -131,6 +131,7 @@ pub struct AbstractModel {
     file_space: FileSpacePreset,
     has_staged_edits: bool,
     staged: TreeState,
+    staged_additions: BTreeSet<String>,
     staged_appended: BTreeSet<String>,
     staged_attr_edits: BTreeSet<String>,
     staged_copies: BTreeSet<String>,
@@ -149,6 +150,7 @@ impl AbstractModel {
             file_space: config.file_space,
             has_staged_edits: false,
             staged: TreeState::default(),
+            staged_additions: BTreeSet::new(),
             staged_appended: BTreeSet::new(),
             staged_attr_edits: BTreeSet::new(),
             staged_copies: BTreeSet::new(),
@@ -247,6 +249,7 @@ impl AbstractModel {
                 self.staged
                     .groups
                     .insert(path.clone(), GroupState::default());
+                self.staged_additions.insert(path.clone());
                 self.staged_created_or_deleted.insert(path.clone());
                 self.has_staged_edits = true;
             }
@@ -268,6 +271,7 @@ impl AbstractModel {
                         values: values.clone(),
                     },
                 );
+                self.staged_additions.insert(path.clone());
                 self.staged_created_or_deleted.insert(path.clone());
                 self.has_staged_edits = true;
             }
@@ -369,21 +373,16 @@ impl AbstractModel {
     fn can_delete(&self, path: &str) -> bool {
         if path.is_empty()
             || !self.staged.contains_path(path)
-            || self.overlaps_staged_copy(path)
+            || self.overlaps_staged_addition(path)
             || self.overlaps_copy_source(path)
+            || self
+                .staged_deletes
+                .iter()
+                .any(|deleted| paths_overlap(path, deleted))
         {
             return false;
         }
         let prefix = format!("{path}/");
-        if self.committed.contains_path(path)
-            && self.staged_deletes.iter().any(|deleted| {
-                deleted == path
-                    || deleted.starts_with(&prefix)
-                    || path.starts_with(&format!("{deleted}/"))
-            })
-        {
-            return false;
-        }
         !self
             .staged_attr_edits
             .iter()
@@ -533,6 +532,7 @@ impl AbstractModel {
     fn apply_copy(&mut self, src: &str, dst: &str) {
         if let Some(dataset) = self.committed.datasets.get(src).cloned() {
             self.staged.datasets.insert(dst.to_owned(), dataset);
+            self.staged_additions.insert(dst.to_owned());
             self.staged_copies.insert(dst.to_owned());
             self.staged_copy_sources.insert(src.to_owned());
             self.staged_created_or_deleted.insert(dst.to_owned());
@@ -541,6 +541,7 @@ impl AbstractModel {
         }
         if let Some(group) = self.committed.groups.get(src).cloned() {
             self.staged.groups.insert(dst.to_owned(), group);
+            self.staged_additions.insert(dst.to_owned());
             self.staged_copies.insert(dst.to_owned());
             self.staged_copy_sources.insert(src.to_owned());
             self.staged_created_or_deleted.insert(dst.to_owned());
@@ -564,11 +565,13 @@ impl AbstractModel {
                 })
                 .collect();
             for (path, state) in child_groups {
+                self.staged_additions.insert(path.clone());
                 self.staged_copies.insert(path.clone());
                 self.staged_created_or_deleted.insert(path.clone());
                 self.staged.groups.insert(path, state);
             }
             for (path, state) in child_datasets {
+                self.staged_additions.insert(path.clone());
                 self.staged_copies.insert(path.clone());
                 self.staged_created_or_deleted.insert(path.clone());
                 self.staged.datasets.insert(path, state);
@@ -584,10 +587,9 @@ impl AbstractModel {
     }
 
     fn overlaps_copy_source(&self, path: &str) -> bool {
-        let prefix = format!("{path}/");
-        self.staged_copy_sources.iter().any(|src| {
-            src == path || src.starts_with(&prefix) || path.starts_with(&format!("{src}/"))
-        })
+        self.staged_copy_sources
+            .iter()
+            .any(|src| paths_overlap(path, src))
     }
 
     fn parent_is_staged_copy(&self, path: &str) -> bool {
@@ -597,11 +599,10 @@ impl AbstractModel {
         }
     }
 
-    fn overlaps_staged_copy(&self, path: &str) -> bool {
-        let prefix = format!("{path}/");
-        self.staged_copies
+    fn overlaps_staged_addition(&self, path: &str) -> bool {
+        self.staged_additions
             .iter()
-            .any(|copied| copied == path || copied.starts_with(&prefix))
+            .any(|added| paths_overlap(path, added))
     }
 
     fn promote_staged(&mut self) {
@@ -611,6 +612,7 @@ impl AbstractModel {
 
     fn clear_staged_tracking(&mut self) {
         self.has_staged_edits = false;
+        self.staged_additions.clear();
         self.staged_attr_edits.clear();
         self.staged_copies.clear();
         self.staged_copy_sources.clear();
@@ -619,6 +621,16 @@ impl AbstractModel {
         self.staged_overwritten.clear();
         self.staged_appended.clear();
     }
+}
+
+fn paths_overlap(left: &str, right: &str) -> bool {
+    left == right
+        || left
+            .strip_prefix(right)
+            .is_some_and(|rest| rest.starts_with('/'))
+        || right
+            .strip_prefix(left)
+            .is_some_and(|rest| rest.starts_with('/'))
 }
 
 fn direct_child_name<'a>(parent: &str, candidate: &'a str) -> Option<&'a str> {
@@ -804,6 +816,8 @@ mod tests {
         }));
         assert!(!model.can_apply(&EditOp::Delete { path: "a".into() }));
         assert!(!model.can_apply(&EditOp::Delete { path: "a/d".into() }));
+        assert!(!model.can_apply(&EditOp::Delete { path: "b".into() }));
+        assert!(!model.can_apply(&EditOp::Delete { path: "b/d".into() }));
         assert!(!model.can_apply(&EditOp::Overwrite {
             path: "a/d".into(),
             payload: OverwritePayload {
@@ -812,5 +826,27 @@ mod tests {
                 string_len_class: 0,
             },
         }));
+        assert!(model.apply(&EditOp::DiscardStaged));
+
+        assert!(model.apply(&EditOp::CreateDataset {
+            attrs: Vec::new(),
+            layout: DatasetLayout::Contiguous,
+            path: "a/c".into(),
+            values: DatasetValues::I32(vec![0]),
+        }));
+        assert!(!model.can_apply(&EditOp::Delete { path: "a".into() }));
+        assert!(!model.can_apply(&EditOp::Delete { path: "a/c".into() }));
+        assert!(model.apply(&EditOp::DiscardStaged));
+
+        assert!(model.apply(&EditOp::CreateGroup { path: "a/g".into() }));
+        assert!(model.apply(&EditOp::CreateGroup {
+            path: "a/g/sub".into(),
+        }));
+        assert!(!model.can_apply(&EditOp::Delete { path: "a".into() }));
+        assert!(!model.can_apply(&EditOp::Delete { path: "a/g".into() }));
+        assert!(!model.can_apply(&EditOp::Delete {
+            path: "a/g/sub".into(),
+        }));
+        assert!(model.apply(&EditOp::DiscardStaged));
     }
 }
