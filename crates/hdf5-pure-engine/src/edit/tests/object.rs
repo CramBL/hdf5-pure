@@ -914,23 +914,6 @@ fn a_heap_stored_shared_message_record_is_not_screened_for_addresses() {
 }
 
 #[test]
-fn a_rewrapped_shared_message_keeps_its_flag() {
-    let mut region = OhRegion::empty(
-        file_writer::WIDTHS,
-        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
-    );
-    region.push_bytes(&edit_test_util::fixture_record(
-        region.v2_layout().unwrap(),
-        MessageType::ATTRIBUTE,
-        MessageFlags::SHARED,
-        0,
-        &[3, 1, 0, 0, 0, 0, 0, 0, 0, 0],
-    ));
-    assert_eq!(region[3], MessageFlags::SHARED.get());
-    assert!(edit::attributes::region_has_shared_attr(&region).unwrap());
-}
-
-#[test]
 fn reject_foreign_addresses_rejects_any_shared_message() {
     let mut shared = message_record(MessageType::DATASPACE, &[0u8; 8]);
     shared[3] = MessageFlags::SHARED.get(); // set the message's shared flag

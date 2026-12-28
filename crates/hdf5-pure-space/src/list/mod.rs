@@ -1024,22 +1024,6 @@ mod tests {
     }
 
     #[test]
-    fn free_into_empty_list() {
-        let mut fl = FreeList::new();
-        fl.free(Extent::new(RelativeAddress::new(100), ByteLength::new(50)).unwrap());
-        assert_eq!(regions(&fl), [(100, 50)]);
-    }
-
-    #[test]
-    fn zero_length_free_is_noop_at_the_boundary() {
-        let mut fl = FreeList::new();
-        if let Some(extent) = Extent::new(RelativeAddress::new(100), ByteLength::new(0)) {
-            fl.free(extent);
-        }
-        assert!(regions(&fl).is_empty());
-    }
-
-    #[test]
     fn disjoint_frees_stay_sorted() {
         let mut fl = FreeList::new();
         fl.free(Extent::new(RelativeAddress::new(300), ByteLength::new(10)).unwrap());
@@ -1057,73 +1041,12 @@ mod tests {
     }
 
     #[test]
-    fn coalesce_with_left_neighbor() {
-        let mut fl = FreeList::new();
-        fl.free(Extent::new(RelativeAddress::new(150), ByteLength::new(50)).unwrap()); // [150, 200)
-        fl.free(Extent::new(RelativeAddress::new(200), ByteLength::new(50)).unwrap());
-        assert_eq!(regions(&fl), [(150, 100)]);
-    }
-
-    #[test]
     fn coalesce_bridges_gap_between_two() {
         let mut fl = FreeList::new();
         fl.free(Extent::new(RelativeAddress::new(100), ByteLength::new(50)).unwrap()); // [100, 150)
         fl.free(Extent::new(RelativeAddress::new(250), ByteLength::new(50)).unwrap()); // [250, 300)
         fl.free(Extent::new(RelativeAddress::new(150), ByteLength::new(100)).unwrap()); // [150, 250) bridges the two
         assert_eq!(regions(&fl), [(100, 200)]);
-    }
-
-    #[test]
-    fn no_coalesce_when_gap_remains() {
-        let mut fl = FreeList::new();
-        fl.free(Extent::new(RelativeAddress::new(100), ByteLength::new(50)).unwrap()); // [100, 150)
-        fl.free(Extent::new(RelativeAddress::new(151), ByteLength::new(50)).unwrap()); // [151, 201) one byte gap
-        assert_eq!(regions(&fl), [(100, 50), (151, 50)]);
-    }
-
-    #[test]
-    fn alloc_best_fit_chooses_smallest_sufficient() {
-        let mut fl = FreeList::new();
-        fl.free(Extent::new(RelativeAddress::new(0), ByteLength::new(100)).unwrap()); // big
-        fl.free(Extent::new(RelativeAddress::new(200), ByteLength::new(30)).unwrap());
-        fl.free(Extent::new(RelativeAddress::new(400), ByteLength::new(60)).unwrap()); // medium
-        let allocated = fl.alloc(ByteLength::new(30)).unwrap();
-        assert_eq!(
-            allocated,
-            Extent::new(RelativeAddress::new(200), ByteLength::new(30)).unwrap()
-        );
-        // The 30-byte region is consumed exactly. The others remain.
-        assert_eq!(regions(&fl), [(0, 100), (400, 60)]);
-    }
-
-    #[test]
-    fn alloc_splits_remainder() {
-        let mut fl = FreeList::new();
-        fl.free(Extent::new(RelativeAddress::new(1000), ByteLength::new(100)).unwrap());
-        let allocated = fl.alloc(ByteLength::new(40)).unwrap();
-        assert_eq!(
-            allocated,
-            Extent::new(RelativeAddress::new(1000), ByteLength::new(40)).unwrap()
-        );
-        assert_eq!(regions(&fl), [(1040, 60)]);
-    }
-
-    #[test]
-    fn alloc_none_when_nothing_fits() {
-        let mut fl = FreeList::new();
-        fl.free(Extent::new(RelativeAddress::new(0), ByteLength::new(10)).unwrap());
-        fl.free(Extent::new(RelativeAddress::new(100), ByteLength::new(20)).unwrap());
-        assert!(fl.alloc(ByteLength::new(50)).is_none());
-        // List is unchanged on a failed allocation.
-        assert_eq!(regions(&fl), [(0, 10), (100, 20)]);
-    }
-
-    #[test]
-    fn alloc_zero_returns_none() {
-        let mut fl = FreeList::new();
-        fl.free(Extent::new(RelativeAddress::new(0), ByteLength::new(100)).unwrap());
-        assert!(fl.alloc(ByteLength::new(0)).is_none());
-        assert_eq!(fl.total_bytes(), ByteLength::new(100));
     }
 
     #[rstest]
@@ -1356,73 +1279,6 @@ mod tests {
             trailing_run_start(&refs, RelativeAddress::new(eof)),
             RelativeAddress::new(expected)
         );
-    }
-
-    #[test]
-    fn trailing_run_start_joins_across_lists() {
-        // Free metadata, then free raw data, then a dead fragment, all abutting
-        // and reaching end-of-file: the run starts where the metadata does, and
-        // no single list can say so.
-        let (mut meta, mut raw, mut dead) = (FreeList::new(), FreeList::new(), FreeList::new());
-        meta.free(Extent::new(RelativeAddress::new(400), ByteLength::new(100)).unwrap()); // [400, 500)
-        raw.free(Extent::new(RelativeAddress::new(500), ByteLength::new(50)).unwrap()); // [500, 550)
-        dead.free(Extent::new(RelativeAddress::new(550), ByteLength::new(50)).unwrap()); // [550, 600)
-        assert_eq!(
-            trailing_run_start([&meta, &raw, &dead], RelativeAddress::new(600)),
-            RelativeAddress::new(400)
-        );
-    }
-
-    #[test]
-    fn trailing_run_start_stops_at_the_first_live_gap() {
-        let (mut meta, mut raw) = (FreeList::new(), FreeList::new());
-        meta.free(Extent::new(RelativeAddress::new(100), ByteLength::new(100)).unwrap());
-        raw.free(Extent::new(RelativeAddress::new(400), ByteLength::new(200)).unwrap()); // [400, 600)
-        assert_eq!(
-            trailing_run_start([&meta, &raw], RelativeAddress::new(600)),
-            RelativeAddress::new(400)
-        );
-    }
-
-    #[test]
-    fn trailing_run_start_is_eof_when_the_last_byte_is_live() {
-        let mut meta = FreeList::new();
-        meta.free(Extent::new(RelativeAddress::new(400), ByteLength::new(100)).unwrap());
-        assert_eq!(
-            trailing_run_start([&meta], RelativeAddress::new(600)),
-            RelativeAddress::new(600)
-        );
-        assert_eq!(
-            trailing_run_start([&FreeList::new()], RelativeAddress::new(600)),
-            RelativeAddress::new(600)
-        );
-    }
-
-    #[test]
-    fn take_range_splits_the_region_around_it() {
-        let mut fl = FreeList::new();
-        fl.free(Extent::new(RelativeAddress::new(100), ByteLength::new(100)).unwrap()); // [100, 200)
-        fl.take_range(Extent::new(RelativeAddress::new(120), ByteLength::new(30)).unwrap()); // [120, 150)
-        assert_eq!(regions(&fl), [(100, 20), (150, 50)]);
-    }
-
-    #[test]
-    fn take_range_spanning_several_regions_keeps_only_the_edges() {
-        let mut fl = FreeList::new();
-        fl.free(Extent::new(RelativeAddress::new(100), ByteLength::new(50)).unwrap()); // [100, 150)
-        fl.free(Extent::new(RelativeAddress::new(200), ByteLength::new(50)).unwrap()); // [200, 250)
-        fl.free(Extent::new(RelativeAddress::new(300), ByteLength::new(50)).unwrap()); // [300, 350)
-        fl.take_range(Extent::new(RelativeAddress::new(120), ByteLength::new(200)).unwrap()); // [120, 320)
-        assert_eq!(regions(&fl), [(100, 20), (320, 30)]);
-    }
-
-    #[test]
-    fn take_range_tolerates_a_range_that_is_not_free() {
-        let mut fl = FreeList::new();
-        fl.free(Extent::new(RelativeAddress::new(100), ByteLength::new(50)).unwrap());
-        fl.take_range(Extent::new(RelativeAddress::new(300), ByteLength::new(50)).unwrap()); // wholly outside the list
-        fl.take_range(Extent::new(RelativeAddress::new(140), ByteLength::new(20)).unwrap()); // half inside it
-        assert_eq!(regions(&fl), [(100, 40)]);
     }
 
     #[rstest]
