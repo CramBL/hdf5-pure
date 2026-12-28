@@ -194,7 +194,7 @@ mod tests {
     use hdf5_pure_core::RelativeAddress;
     use rstest::rstest;
 
-    use super::{Release, ReturnedExtents, TrackedSpace as _};
+    use super::{Release, ReturnedExtents, TrackedSpace};
     use crate::extent::Extent;
     use crate::list::FreeList;
     use crate::list::FreeListError;
@@ -289,6 +289,7 @@ mod tests {
     #[case::overlap_previous(110, 20, 100, 20, 110, 20)]
     #[case::overlap_next(130, 20, 130, 20, 140, 20)]
     #[case::duplicate(100, 20, 100, 20, 100, 20)]
+    #[case::same_start_shorter(100, 10, 100, 10, 100, 20)]
     fn overlapping_returns_leave_the_batch_unchanged(
         #[case] start: u64,
         #[case] len: u64,
@@ -410,6 +411,75 @@ mod tests {
             [Release::Drop, Release::Drop]
         );
         assert!(fl.is_empty());
+    }
+
+    #[test]
+    fn default_release_each_admits_threshold_and_chained_merges_and_drops_isolated_small_extents() {
+        let mut space = DefaultReleaseEachSpace::default();
+        let dropped = space.release_each(
+            ByteLength::new(THRESHOLD),
+            [
+                (
+                    Extent::new(RelativeAddress::new(100), ByteLength::new(20)).unwrap(),
+                    (),
+                ),
+                (
+                    Extent::new(RelativeAddress::new(120), ByteLength::new(30)).unwrap(),
+                    (),
+                ),
+                (
+                    Extent::new(RelativeAddress::new(150), ByteLength::new(THRESHOLD)).unwrap(),
+                    (),
+                ),
+                (
+                    Extent::new(RelativeAddress::new(500), ByteLength::new(THRESHOLD - 1)).unwrap(),
+                    (),
+                ),
+                (
+                    Extent::new(RelativeAddress::new(700), ByteLength::new(THRESHOLD + 10))
+                        .unwrap(),
+                    (),
+                ),
+                (
+                    Extent::new(RelativeAddress::new(900), ByteLength::new(16)).unwrap(),
+                    (),
+                ),
+            ],
+        );
+        assert_eq!(
+            dropped,
+            vec![
+                (
+                    Extent::new(RelativeAddress::new(500), ByteLength::new(THRESHOLD - 1)).unwrap(),
+                    (),
+                ),
+                (
+                    Extent::new(RelativeAddress::new(900), ByteLength::new(16)).unwrap(),
+                    (),
+                ),
+            ]
+        );
+        assert_eq!(
+            regions(&space.list),
+            vec![(100, 50 + THRESHOLD), (700, THRESHOLD + 10)]
+        );
+    }
+
+    #[derive(Default)]
+    struct DefaultReleaseEachSpace {
+        list: FreeList,
+    }
+
+    impl TrackedSpace for DefaultReleaseEachSpace {
+        type Class = ();
+
+        fn merges(&self, extent: Extent) -> bool {
+            self.list.adjoins(extent)
+        }
+
+        fn track(&mut self, extent: Extent, (): ()) {
+            self.list.free(extent);
+        }
     }
 
     const THRESHOLD: u64 = 64;

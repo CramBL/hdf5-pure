@@ -1315,4 +1315,34 @@ mod tests {
             .unwrap();
         assert_eq!(next_meta.extent().start(), meta_unused.start());
     }
+
+    #[test]
+    fn truncate_tail_retains_an_interior_window_ending_at_the_cut() {
+        let mut aggregates = ClassicAggregators::new();
+        let meta = aggregates
+            .allocate(
+                RelativeAddress::new(1_000),
+                NonZeroByteLength::new(64).unwrap(),
+                AllocationClass::Metadata,
+            )
+            .unwrap();
+        let cut = meta.end_of_allocation();
+        let meta_unused = aggregates.unused(AllocationClass::Metadata).unwrap();
+        assert_eq!(meta_unused.end(), cut);
+        let raw = aggregates
+            .allocate(
+                cut,
+                NonZeroByteLength::new(64).unwrap(),
+                AllocationClass::Raw,
+            )
+            .unwrap();
+        let eoa = raw.end_of_allocation();
+
+        aggregates.truncate_tail(eoa, cut).unwrap();
+        assert_eq!(
+            aggregates.unused(AllocationClass::Metadata),
+            Some(meta_unused)
+        );
+        assert_eq!(aggregates.unused(AllocationClass::Raw), None);
+    }
 }

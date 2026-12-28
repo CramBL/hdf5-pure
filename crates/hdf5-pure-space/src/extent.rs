@@ -345,7 +345,9 @@ mod tests {
     #[case::non_multiple_page_single_page_no_full_sector(1000, 1000, 1000, 37, 501)]
     #[case::non_multiple_page_two_pages_finds_full_sector(1000, 2000, 1000, 37, 512)]
     #[case::page_600_five_pages_reaches_full_sector(600, 3000, 600, 0, 512)]
+    #[case::page_600_four_pages_reaches_440(600, 2400, 600, 0, 440)]
     #[case::page_600_two_pages_capped_by_splits(600, 1200, 600, 0, 424)]
+    #[case::single_page_ending_at_u64_max(u64::MAX - 100, 100, 512, 0, 100)]
     fn paged_single_sector_capacity_and_placement_agree(
         #[case] start: u64,
         #[case] length: u64,
