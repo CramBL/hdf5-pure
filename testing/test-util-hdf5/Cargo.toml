@@ -40,6 +40,8 @@ libhdf5 = { workspace = true, optional = true, features = ["lzf"] }
 # The C bindings used by fixture writers.
 libhdf5-sys = { workspace = true, optional = true }
 ndarray = { workspace = true, optional = true }
+# Property-based state-machine generators for edit-model tests.
+proptest.workspace = true
 # The temporary directory that holds an image opened through a path backend.
 tempfile.workspace = true
 test-util.workspace = true

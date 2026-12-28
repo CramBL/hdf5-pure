@@ -13,6 +13,7 @@ pub mod assertion;
 pub mod attr;
 pub mod dataset;
 pub mod dense_attributes;
+pub mod edit_model;
 pub mod file_builder;
 pub mod file_space;
 pub mod fixed_string;
