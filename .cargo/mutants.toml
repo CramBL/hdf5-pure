@@ -1,0 +1,39 @@
+# Run tests with `cargo-nextest`.
+test_tool = "nextest"
+
+# Enforce the committed lockfile in every Cargo invocation.
+additional_cargo_args = ["--locked"]
+
+# Keep target `rustflags` from `.cargo/config.toml` and `setup-mold` intact.
+cap_lints = false
+
+# Floor the per-mutant test timeout in seconds.
+minimum_test_timeout = 30
+
+# Exclude test suites, benchmarks, examples, guides, test helpers, and native crosschecks.
+exclude_globs = [
+    "testing/**",
+    "benches/**",
+    "examples/**",
+    "tests/**",
+    "crates/*/examples/**",
+    "crates/*/tests/**",
+    "src/_guide/**",
+    "**/tests/**",
+    "**/tests.rs",
+    "**/*_tests.rs",
+    "**/*_test.rs",
+    "**/test_*.rs",
+    "**/test_util/**",
+    "**/native_crosschecks/**",
+    "**/native_crosschecks.rs",
+    "crates/hdf5-pure-engine/src/image/logged.rs",
+    "crates/hdf5-pure-engine/src/reader/session_observer.rs",
+    "crates/hdf5-pure-format/src/fixture.rs",
+    "crates/hdf5-pure-metadata/src/filter_test_data.rs",
+]
+
+# Exclude `Display::fmt` and `Debug::fmt` implementations.
+exclude_re = [
+    '<impl (?:(?:core|std)::)?(?:fmt::)?(?:Display|Debug) for .+>::fmt\b',
+]

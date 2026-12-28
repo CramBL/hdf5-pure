@@ -91,3 +91,76 @@ allocation-coverage CARGO_PROFILE="test": (filtered-chunk-memory CARGO_PROFILE)
     cargo nextest run --locked --cargo-profile {{ CARGO_PROFILE }} -p hdf5-pure-mat --features deflate,fs,serde --test allocation_bounds --no-tests fail --ignore-default-filter
     # Selecting the package alone keeps `std` off in the published crates.
     cargo nextest run --locked --cargo-profile {{ CARGO_PROFILE }} -p hdf5-pure-no-std-test --test no_std_allocation_bounds --no-tests fail --ignore-default-filter
+
+# Run mutation tests with `cargo-mutants`.
+[positional-arguments]
+mutants *ARGS:
+    cargo mutants "$@"
+
+# Run mutation tests on lines changed since `BASE`.
+[positional-arguments]
+mutants-diff BASE="origin/main" *ARGS:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    base="$1"
+    shift
+    diff_file="$(mktemp)"
+    trap 'rm -f "$diff_file"' EXIT
+    git diff "${base}...HEAD" > "$diff_file"
+    if [ ! -s "$diff_file" ]; then
+        echo "No diff against ${base}; skipping mutation tests."
+        exit 0
+    fi
+    selects_package=false
+    selects_features=false
+    for arg in "$@"; do
+        case "$arg" in
+            --) break ;;
+            -p|-p=*|--package|--package=*|--workspace) selects_package=true ;;
+            --features|--features=*|--all-features|--no-default-features) selects_features=true ;;
+        esac
+    done
+    extra_args=()
+    if [ "$selects_package" = false ]; then
+        extra_args+=(--workspace)
+    fi
+    if [ "$selects_features" = false ]; then
+        extra_args+=(--all-features)
+    fi
+    cargo mutants "${extra_args[@]}" --in-diff "$diff_file" "$@"
+
+# Run mutation tests on `hdf5-pure-space`.
+[positional-arguments]
+mutants-space *ARGS:
+    cargo mutants -p hdf5-pure-space "$@"
+
+# Run mutation tests on the core edit state-machine modules in `hdf5-pure-engine`.
+[positional-arguments]
+mutants-edit-core *ARGS:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    selects_features=false
+    for arg in "$@"; do
+        case "$arg" in
+            --) break ;;
+            --features|--features=*|--all-features|--no-default-features) selects_features=true ;;
+        esac
+    done
+    extra_args=()
+    if [ "$selects_features" = false ]; then
+        extra_args+=(--features fs,deflate)
+    fi
+    cargo mutants -p hdf5-pure-engine \
+        "${extra_args[@]}" \
+        -f crates/hdf5-pure-engine/src/edit/commit/mod.rs \
+        -f crates/hdf5-pure-engine/src/edit/commit/publish.rs \
+        -f crates/hdf5-pure-engine/src/edit/commit/rollback.rs \
+        -f crates/hdf5-pure-engine/src/edit/paged_persistence.rs \
+        -f crates/hdf5-pure-engine/src/edit/paged_persistence/layout.rs \
+        -f crates/hdf5-pure-engine/src/edit/tail_recycling.rs \
+        -f crates/hdf5-pure-engine/src/edit/aggregation.rs \
+        -f crates/hdf5-pure-engine/src/edit/allocation.rs \
+        -f crates/hdf5-pure-engine/src/edit/reclaim.rs \
+        --cargo-test-arg=--lib \
+        --cargo-test-arg=edit:: \
+        "$@"

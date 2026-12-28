@@ -33,3 +33,7 @@ __pycache__/
 .vale/styles/Slop/
 .vale/styles/config/grammars/
 .vale/styles/.vale-config/
+
+# Mutation testing output written by `cargo-mutants`.
+/mutants.out/
+/mutants.out.old/
