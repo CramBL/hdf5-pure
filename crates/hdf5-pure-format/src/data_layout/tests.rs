@@ -2,6 +2,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use rstest::rstest;
+use test_util::conformance::FrameSpec;
 use test_util::data_layout;
 
 use super::layout::{
@@ -578,23 +579,40 @@ fn v4_chunked_unknown_index_type_is_rejected() {
 }
 
 #[test]
-fn v4_chunked_truncated_index_type_reports_eof() {
-    let buf = vec![4u8, 2, 0, 1, 4, 64, 0, 0, 0];
-    let err = DataLayout::decode_frame(&buf, WIDTHS_8_8).unwrap_err();
-    assert_eq!(
-        err,
-        FormatError::UnexpectedEof {
-            expected: 10,
-            available: 9,
-        }
+fn v4_chunked_truncated_prefixes_report_eof() {
+    let bytes = v4_chunked(0, CHUNK_INDEX_IMPLICIT, &[]);
+    assert_eq!(bytes.len(), 18);
+    FrameSpec::new(&bytes).check_truncated_prefixes(
+        |prefix| DataLayout::decode_frame(prefix, WIDTHS_8_8),
+        |available, err| {
+            let expected = match available {
+                0..2 => 2,
+                2..5 => 5,
+                5..9 => 9,
+                9 => 10,
+                10..18 => 18,
+                _ => panic!("prefix length {available} outside 0..18"),
+            };
+            assert_eq!(
+                err,
+                FormatError::UnexpectedEof {
+                    expected,
+                    available,
+                }
+            );
+        },
     );
 }
 
 #[test]
 fn invalid_version() {
-    let buf = vec![5u8, 0, 0, 0];
-    let err = DataLayout::decode_frame(&buf, WIDTHS_8_8).unwrap_err();
-    assert_eq!(err, FormatError::InvalidLayoutVersion(5));
+    let buf = [LAYOUT_VERSION_4, 0, 0, 0];
+    FrameSpec::new(&buf).check_bad_versions(0, [0, 1, 2, 5, 255], |version, mutated| {
+        assert_eq!(
+            DataLayout::decode_frame(mutated, WIDTHS_8_8).unwrap_err(),
+            FormatError::InvalidLayoutVersion(version)
+        );
+    });
 }
 
 #[test]
@@ -1001,32 +1019,30 @@ fn compact_decode_prefix_and_frame_track_exact_consumed_bytes(#[case] version: L
         .unwrap()
         .to_bytes()
         .unwrap();
-    let mut with_tail = exact.clone();
-    with_tail.extend_from_slice(&[0xde, 0xad]);
-
-    let parsed = read::DataLayout::decode_prefix(&with_tail, widths).unwrap();
-    assert_eq!(parsed.consumed(), exact.len());
-    let decoded = parsed.into_value();
-    assert_eq!(decoded.version(), version);
-    assert_eq!(decoded.compact_data_range(), Some(4..7));
-    assert_eq!(decoded.chunked(), None);
-    assert_eq!(decoded.index_fields(), None);
+    let framed = read::DataLayout::decode_frame(&exact, widths).unwrap();
+    assert_eq!(framed.version(), version);
+    assert_eq!(framed.compact_data_range(), Some(4..7));
+    assert_eq!(framed.chunked(), None);
+    assert_eq!(framed.index_fields(), None);
     assert_eq!(
-        decoded.to_layout(),
+        framed.to_layout(),
         DataLayout::Compact {
             data: vec![0xaa, 0xbb, 0xcc],
         }
     );
 
-    let framed = read::DataLayout::decode_frame(&exact, widths).unwrap();
-    assert_eq!(framed, decoded);
-    assert_eq!(
-        read::DataLayout::decode_frame(&with_tail, widths).unwrap_err(),
-        FormatError::TrailingMetadataBytes {
-            consumed: exact.len(),
-            frame_len: with_tail.len(),
-        }
-    );
+    FrameSpec::new(&exact).check_trailing_bytes(&[0xde, 0xad], |with_tail| {
+        let parsed = read::DataLayout::decode_prefix(with_tail, widths).unwrap();
+        assert_eq!(parsed.consumed(), exact.len());
+        assert_eq!(parsed.into_value(), framed);
+        assert_eq!(
+            read::DataLayout::decode_frame(with_tail, widths).unwrap_err(),
+            FormatError::TrailingMetadataBytes {
+                consumed: exact.len(),
+                frame_len: with_tail.len(),
+            }
+        );
+    });
 }
 
 #[rstest]
@@ -1041,34 +1057,30 @@ fn contiguous_decode_prefix_and_frame_track_exact_consumed_bytes(
             .unwrap()
             .to_bytes()
             .unwrap();
-    let mut with_tail = exact.clone();
-    with_tail.push(0x5a);
-
-    let parsed = read::DataLayout::decode_prefix(&with_tail, widths).unwrap();
-    assert_eq!(parsed.consumed(), exact.len());
-    let decoded = parsed.into_value();
-    assert_eq!(decoded.version(), version);
-    assert_eq!(decoded.compact_data_range(), None);
-    assert_eq!(decoded.chunked(), None);
+    let framed = read::DataLayout::decode_frame(&exact, widths).unwrap();
+    assert_eq!(framed.version(), version);
+    assert_eq!(framed.compact_data_range(), None);
+    assert_eq!(framed.chunked(), None);
     assert_eq!(
-        decoded.to_layout(),
+        framed.to_layout(),
         DataLayout::Contiguous {
             address: Some(RelativeAddress::new(0x1200)),
             size: 96,
         }
     );
 
-    assert_eq!(
-        read::DataLayout::decode_frame(&exact, widths).unwrap(),
-        decoded
-    );
-    assert_eq!(
-        read::DataLayout::decode_frame(&with_tail, widths).unwrap_err(),
-        FormatError::TrailingMetadataBytes {
-            consumed: exact.len(),
-            frame_len: with_tail.len(),
-        }
-    );
+    FrameSpec::new(&exact).check_trailing_bytes(&[0x5a], |with_tail| {
+        let parsed = read::DataLayout::decode_prefix(with_tail, widths).unwrap();
+        assert_eq!(parsed.consumed(), exact.len());
+        assert_eq!(parsed.into_value(), framed);
+        assert_eq!(
+            read::DataLayout::decode_frame(with_tail, widths).unwrap_err(),
+            FormatError::TrailingMetadataBytes {
+                consumed: exact.len(),
+                frame_len: with_tail.len(),
+            }
+        );
+    });
 }
 
 #[rstest]
@@ -1893,22 +1905,22 @@ fn data_layout_decode_entry_points_delegate_to_decoded_data_layout() {
     .unwrap()
     .to_bytes()
     .unwrap();
-    let mut with_tail = exact.clone();
-    with_tail.extend_from_slice(&[0xaa, 0xbb]);
 
-    assert_eq!(
-        DataLayout::decode_prefix(&with_tail, widths).unwrap(),
-        read::DataLayout::decode_prefix(&with_tail, widths).unwrap()
-    );
     assert_eq!(
         DataLayout::decode_frame(&exact, widths).unwrap(),
         read::DataLayout::decode_frame(&exact, widths).unwrap()
     );
-    assert_eq!(
-        DataLayout::decode_frame(&with_tail, widths),
-        Err(FormatError::TrailingMetadataBytes {
-            consumed: exact.len(),
-            frame_len: with_tail.len(),
-        })
-    );
+    FrameSpec::new(&exact).check_trailing_bytes(&[0xaa, 0xbb], |with_tail| {
+        assert_eq!(
+            DataLayout::decode_prefix(with_tail, widths).unwrap(),
+            read::DataLayout::decode_prefix(with_tail, widths).unwrap()
+        );
+        assert_eq!(
+            DataLayout::decode_frame(with_tail, widths),
+            Err(FormatError::TrailingMetadataBytes {
+                consumed: exact.len(),
+                frame_len: with_tail.len(),
+            })
+        );
+    });
 }
