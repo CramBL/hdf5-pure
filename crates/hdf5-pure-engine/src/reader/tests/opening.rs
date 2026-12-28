@@ -10,8 +10,11 @@ use std::io::Seek;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use std::path::Path;
 
+use ::test_util;
+use hdf5_pure_core::__private::SuperblockExt as _;
 use hdf5_pure_core::DecodedRelativeAddress;
 use hdf5_pure_core::EofAddress;
+use hdf5_pure_format::__private::Encode as _;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use hdf5_pure_format::__private::SharedMessageTableMessage;
 use hdf5_pure_format::__private::SohmIndexHeader;
@@ -32,7 +35,9 @@ use test_util::sohm;
 use test_util::temp;
 use test_util::widths::Widths;
 
-use super::*;
+use super::super::*;
+use crate::FileBuilder;
+use crate::source::BytesSource;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::source::SourceReader;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]

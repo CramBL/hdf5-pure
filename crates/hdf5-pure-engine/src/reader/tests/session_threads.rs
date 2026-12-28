@@ -1,11 +1,14 @@
 use alloc::sync::Arc;
-use core::sync::atomic::AtomicBool;
+use core::sync::atomic::{AtomicBool, Ordering};
 use core::time::Duration;
-use std::sync::Condvar;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::sync::{Condvar, Mutex};
 use std::thread;
 
-use super::*;
+use rstest::rstest;
+
+use super::super::*;
+use crate::FileBuilder;
 use crate::edit::PersistedFreeSpacePolicy;
 use crate::image::{InMemoryBackend, StorageBackend};
 
