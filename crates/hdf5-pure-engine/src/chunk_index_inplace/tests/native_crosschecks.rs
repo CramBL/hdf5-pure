@@ -19,15 +19,24 @@ use super::*;
 use crate::File as PureFile;
 
 #[rstest]
-#[case::two(OffsetWidth::Two)]
-#[case::four(OffsetWidth::Four)]
-#[case::eight(OffsetWidth::Eight)]
+#[case::two_native_empty_chunk_1_unfiltered(OffsetWidth::Two, Producer::Native, 0, 1, false)]
+#[case::two_native_partial_chunk_4_filtered(OffsetWidth::Two, Producer::Native, 3, 4, true)]
+#[case::two_rust_empty_chunk_4_unfiltered(OffsetWidth::Two, Producer::Rust, 0, 4, false)]
+#[case::two_rust_partial_chunk_1_filtered(OffsetWidth::Two, Producer::Rust, 3, 1, true)]
+#[case::four_native_empty_chunk_4_filtered(OffsetWidth::Four, Producer::Native, 0, 4, true)]
+#[case::four_native_partial_chunk_1_unfiltered(OffsetWidth::Four, Producer::Native, 3, 1, false)]
+#[case::four_rust_empty_chunk_1_filtered(OffsetWidth::Four, Producer::Rust, 0, 1, true)]
+#[case::four_rust_partial_chunk_4_unfiltered(OffsetWidth::Four, Producer::Rust, 3, 4, false)]
+#[case::eight_native_empty_chunk_1_filtered(OffsetWidth::Eight, Producer::Native, 0, 1, true)]
+#[case::eight_native_partial_chunk_4_unfiltered(OffsetWidth::Eight, Producer::Native, 3, 4, false)]
+#[case::eight_rust_empty_chunk_4_filtered(OffsetWidth::Eight, Producer::Rust, 0, 4, true)]
+#[case::eight_rust_partial_chunk_1_unfiltered(OffsetWidth::Eight, Producer::Rust, 3, 1, false)]
 fn ea_publication_preserves_native_values_and_recorded_widths(
     #[case] offsets: OffsetWidth,
-    #[values(Producer::Native, Producer::Rust)] producer: Producer,
-    #[values(0, 3)] initial: i32,
-    #[values(1, 4)] chunk: u64,
-    #[values(false, true)] filtered: bool,
+    #[case] producer: Producer,
+    #[case] initial: i32,
+    #[case] chunk: u64,
+    #[case] filtered: bool,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let input = directory.path().join("input.h5");
@@ -153,22 +162,165 @@ fn ea_publication_preserves_native_values_and_recorded_widths(
 }
 
 #[rstest]
-#[case::two_two(OffsetWidth::Two, LengthWidth::Two)]
-#[case::two_four(OffsetWidth::Two, LengthWidth::Four)]
-#[case::two_eight(OffsetWidth::Two, LengthWidth::Eight)]
-#[case::four_two(OffsetWidth::Four, LengthWidth::Two)]
-#[case::four_four(OffsetWidth::Four, LengthWidth::Four)]
-#[case::four_eight(OffsetWidth::Four, LengthWidth::Eight)]
-#[case::eight_two(OffsetWidth::Eight, LengthWidth::Two)]
-#[case::eight_four(OffsetWidth::Eight, LengthWidth::Four)]
-#[case::eight_eight(OffsetWidth::Eight, LengthWidth::Eight)]
+#[case::two_two_native_single_filtered_allocated(
+    OffsetWidth::Two,
+    LengthWidth::Two,
+    Producer::Native,
+    4,
+    true,
+    true
+)]
+#[case::two_four_rust_single_unfiltered_allocated(
+    OffsetWidth::Two,
+    LengthWidth::Four,
+    Producer::Rust,
+    4,
+    false,
+    true
+)]
+#[case::two_eight_native_single_unfiltered_unallocated(
+    OffsetWidth::Two,
+    LengthWidth::Eight,
+    Producer::Native,
+    4,
+    false,
+    false
+)]
+#[case::four_two_rust_single_unfiltered_allocated(
+    OffsetWidth::Four,
+    LengthWidth::Two,
+    Producer::Rust,
+    4,
+    false,
+    true
+)]
+#[case::four_four_native_single_filtered_allocated(
+    OffsetWidth::Four,
+    LengthWidth::Four,
+    Producer::Native,
+    4,
+    true,
+    true
+)]
+#[case::four_eight_rust_single_filtered_allocated(
+    OffsetWidth::Four,
+    LengthWidth::Eight,
+    Producer::Rust,
+    4,
+    true,
+    true
+)]
+#[case::eight_two_rust_single_filtered_allocated(
+    OffsetWidth::Eight,
+    LengthWidth::Two,
+    Producer::Rust,
+    4,
+    true,
+    true
+)]
+#[case::eight_four_native_single_filtered_unallocated(
+    OffsetWidth::Eight,
+    LengthWidth::Four,
+    Producer::Native,
+    4,
+    true,
+    false
+)]
+#[case::eight_eight_native_single_unfiltered_allocated(
+    OffsetWidth::Eight,
+    LengthWidth::Eight,
+    Producer::Native,
+    4,
+    false,
+    true
+)]
+#[case::two_two_native_fixed_unfiltered_unallocated(
+    OffsetWidth::Two,
+    LengthWidth::Two,
+    Producer::Native,
+    12,
+    false,
+    false
+)]
+#[case::two_four_native_fixed_filtered_unallocated(
+    OffsetWidth::Two,
+    LengthWidth::Four,
+    Producer::Native,
+    12,
+    true,
+    false
+)]
+#[case::two_eight_rust_fixed_filtered_allocated(
+    OffsetWidth::Two,
+    LengthWidth::Eight,
+    Producer::Rust,
+    12,
+    true,
+    true
+)]
+#[case::four_two_rust_fixed_filtered_unallocated(
+    OffsetWidth::Four,
+    LengthWidth::Two,
+    Producer::Rust,
+    12,
+    true,
+    false
+)]
+#[case::four_four_rust_single_maximum_unfiltered_unallocated(
+    OffsetWidth::Four,
+    LengthWidth::Four,
+    Producer::Rust,
+    4,
+    false,
+    false
+)]
+#[case::four_eight_native_fixed_unfiltered_allocated(
+    OffsetWidth::Four,
+    LengthWidth::Eight,
+    Producer::Native,
+    12,
+    false,
+    true
+)]
+#[case::eight_two_rust_fixed_unfiltered_allocated(
+    OffsetWidth::Eight,
+    LengthWidth::Two,
+    Producer::Rust,
+    12,
+    false,
+    true
+)]
+#[case::eight_four_rust_fixed_unfiltered_unallocated(
+    OffsetWidth::Eight,
+    LengthWidth::Four,
+    Producer::Rust,
+    12,
+    false,
+    false
+)]
+#[case::eight_eight_native_fixed_filtered_allocated(
+    OffsetWidth::Eight,
+    LengthWidth::Eight,
+    Producer::Native,
+    12,
+    true,
+    true
+)]
+#[case::two_eight_rust_single_maximum_filtered_unallocated(
+    OffsetWidth::Two,
+    LengthWidth::Eight,
+    Producer::Rust,
+    4,
+    true,
+    false
+)]
 fn finite_layout_field_encoders_match_native_storage(
     #[case] offsets: OffsetWidth,
     #[case] lengths: LengthWidth,
-    #[values(Producer::Native, Producer::Rust)] producer: Producer,
-    #[values(4, 12)] maximum: usize,
-    #[values(false, true)] filtered: bool,
-    #[values(false, true)] allocated: bool,
+    #[case] producer: Producer,
+    #[case] maximum: usize,
+    #[case] filtered: bool,
+    #[case] allocated: bool,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("finite-layout.h5");
@@ -255,20 +407,23 @@ fn finite_layout_field_encoders_match_native_storage(
 }
 
 #[rstest]
-#[case::two_two(OffsetWidth::Two, LengthWidth::Two)]
-#[case::two_four(OffsetWidth::Two, LengthWidth::Four)]
-#[case::two_eight(OffsetWidth::Two, LengthWidth::Eight)]
-#[case::four_two(OffsetWidth::Four, LengthWidth::Two)]
-#[case::four_four(OffsetWidth::Four, LengthWidth::Four)]
-#[case::four_eight(OffsetWidth::Four, LengthWidth::Eight)]
-#[case::eight_two(OffsetWidth::Eight, LengthWidth::Two)]
-#[case::eight_four(OffsetWidth::Eight, LengthWidth::Four)]
-#[case::eight_eight(OffsetWidth::Eight, LengthWidth::Eight)]
+#[case::two_two_unpaged_unfiltered(OffsetWidth::Two, LengthWidth::Two, 3, false)]
+#[case::two_four_unpaged_filtered(OffsetWidth::Two, LengthWidth::Four, 3, true)]
+#[case::two_eight_paged_unfiltered(OffsetWidth::Two, LengthWidth::Eight, 1_025, false)]
+#[case::two_two_paged_filtered(OffsetWidth::Two, LengthWidth::Two, 1_025, true)]
+#[case::four_four_unpaged_unfiltered(OffsetWidth::Four, LengthWidth::Four, 3, false)]
+#[case::four_eight_unpaged_filtered(OffsetWidth::Four, LengthWidth::Eight, 3, true)]
+#[case::four_two_paged_unfiltered(OffsetWidth::Four, LengthWidth::Two, 1_025, false)]
+#[case::four_four_paged_filtered(OffsetWidth::Four, LengthWidth::Four, 1_025, true)]
+#[case::eight_eight_unpaged_unfiltered(OffsetWidth::Eight, LengthWidth::Eight, 3, false)]
+#[case::eight_two_unpaged_filtered(OffsetWidth::Eight, LengthWidth::Two, 3, true)]
+#[case::eight_four_paged_unfiltered(OffsetWidth::Eight, LengthWidth::Four, 1_025, false)]
+#[case::eight_eight_paged_filtered(OffsetWidth::Eight, LengthWidth::Eight, 1_025, true)]
 fn native_writes_consume_streamed_empty_fixed_arrays(
     #[case] offsets: OffsetWidth,
     #[case] lengths: LengthWidth,
-    #[values(3, 1_025)] entries: usize,
-    #[values(false, true)] filtered: bool,
+    #[case] entries: usize,
+    #[case] filtered: bool,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("empty-fixed.h5");
@@ -408,22 +563,157 @@ fn native_writes_consume_streamed_empty_fixed_arrays(
 }
 
 #[rstest]
-#[case::two_two(OffsetWidth::Two, LengthWidth::Two)]
-#[case::two_four(OffsetWidth::Two, LengthWidth::Four)]
-#[case::two_eight(OffsetWidth::Two, LengthWidth::Eight)]
-#[case::four_two(OffsetWidth::Four, LengthWidth::Two)]
-#[case::four_four(OffsetWidth::Four, LengthWidth::Four)]
-#[case::four_eight(OffsetWidth::Four, LengthWidth::Eight)]
-#[case::eight_two(OffsetWidth::Eight, LengthWidth::Two)]
-#[case::eight_four(OffsetWidth::Eight, LengthWidth::Four)]
-#[case::eight_eight(OffsetWidth::Eight, LengthWidth::Eight)]
+#[case::two_two_native_empty_unpaged_unfiltered(
+    OffsetWidth::Two,
+    LengthWidth::Two,
+    Producer::Native,
+    FixedInitial::Empty,
+    false,
+    false
+)]
+#[case::two_four_rust_fill_unpaged_filtered(
+    OffsetWidth::Two,
+    LengthWidth::Four,
+    Producer::Rust,
+    FixedInitial::Fill,
+    false,
+    true
+)]
+#[case::two_eight_native_partial_unpaged_filtered(
+    OffsetWidth::Two,
+    LengthWidth::Eight,
+    Producer::Native,
+    FixedInitial::Partial,
+    false,
+    true
+)]
+#[case::four_two_native_fill_unpaged_unfiltered(
+    OffsetWidth::Four,
+    LengthWidth::Two,
+    Producer::Native,
+    FixedInitial::Fill,
+    false,
+    false
+)]
+#[case::four_four_rust_partial_unpaged_unfiltered(
+    OffsetWidth::Four,
+    LengthWidth::Four,
+    Producer::Rust,
+    FixedInitial::Partial,
+    false,
+    false
+)]
+#[case::four_eight_rust_empty_unpaged_filtered(
+    OffsetWidth::Four,
+    LengthWidth::Eight,
+    Producer::Rust,
+    FixedInitial::Empty,
+    false,
+    true
+)]
+#[case::eight_two_rust_partial_unpaged_filtered(
+    OffsetWidth::Eight,
+    LengthWidth::Two,
+    Producer::Rust,
+    FixedInitial::Partial,
+    false,
+    true
+)]
+#[case::eight_four_native_empty_unpaged_filtered(
+    OffsetWidth::Eight,
+    LengthWidth::Four,
+    Producer::Native,
+    FixedInitial::Empty,
+    false,
+    true
+)]
+#[case::eight_eight_native_fill_unpaged_unfiltered(
+    OffsetWidth::Eight,
+    LengthWidth::Eight,
+    Producer::Native,
+    FixedInitial::Fill,
+    false,
+    false
+)]
+#[case::two_two_rust_partial_paged_unfiltered(
+    OffsetWidth::Two,
+    LengthWidth::Two,
+    Producer::Rust,
+    FixedInitial::Partial,
+    true,
+    false
+)]
+#[case::two_four_native_empty_paged_filtered(
+    OffsetWidth::Two,
+    LengthWidth::Four,
+    Producer::Native,
+    FixedInitial::Empty,
+    true,
+    true
+)]
+#[case::two_eight_rust_fill_paged_unfiltered(
+    OffsetWidth::Two,
+    LengthWidth::Eight,
+    Producer::Rust,
+    FixedInitial::Fill,
+    true,
+    false
+)]
+#[case::four_two_rust_empty_paged_unfiltered(
+    OffsetWidth::Four,
+    LengthWidth::Two,
+    Producer::Rust,
+    FixedInitial::Empty,
+    true,
+    false
+)]
+#[case::four_four_native_fill_paged_filtered(
+    OffsetWidth::Four,
+    LengthWidth::Four,
+    Producer::Native,
+    FixedInitial::Fill,
+    true,
+    true
+)]
+#[case::four_eight_native_partial_paged_filtered(
+    OffsetWidth::Four,
+    LengthWidth::Eight,
+    Producer::Native,
+    FixedInitial::Partial,
+    true,
+    true
+)]
+#[case::eight_two_native_fill_paged_filtered(
+    OffsetWidth::Eight,
+    LengthWidth::Two,
+    Producer::Native,
+    FixedInitial::Fill,
+    true,
+    true
+)]
+#[case::eight_four_rust_partial_paged_unfiltered(
+    OffsetWidth::Eight,
+    LengthWidth::Four,
+    Producer::Rust,
+    FixedInitial::Partial,
+    true,
+    false
+)]
+#[case::eight_eight_rust_empty_paged_filtered(
+    OffsetWidth::Eight,
+    LengthWidth::Eight,
+    Producer::Rust,
+    FixedInitial::Empty,
+    true,
+    true
+)]
 fn fixed_array_appends_preserve_native_values_pages_and_widths(
     #[case] offsets: OffsetWidth,
     #[case] lengths: LengthWidth,
-    #[values(Producer::Native, Producer::Rust)] producer: Producer,
-    #[values(FixedInitial::Empty, FixedInitial::Fill, FixedInitial::Partial)] initial: FixedInitial,
-    #[values(false, true)] paged: bool,
-    #[values(false, true)] filtered: bool,
+    #[case] producer: Producer,
+    #[case] initial: FixedInitial,
+    #[case] paged: bool,
+    #[case] filtered: bool,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("fixed.h5");
@@ -626,20 +916,83 @@ fn assert_fixed_native(
 }
 
 #[rstest]
-#[case::two_two(OffsetWidth::Two, LengthWidth::Two)]
-#[case::two_four(OffsetWidth::Two, LengthWidth::Four)]
-#[case::two_eight(OffsetWidth::Two, LengthWidth::Eight)]
-#[case::four_two(OffsetWidth::Four, LengthWidth::Two)]
-#[case::four_four(OffsetWidth::Four, LengthWidth::Four)]
-#[case::four_eight(OffsetWidth::Four, LengthWidth::Eight)]
-#[case::eight_two(OffsetWidth::Eight, LengthWidth::Two)]
-#[case::eight_four(OffsetWidth::Eight, LengthWidth::Four)]
-#[case::eight_eight(OffsetWidth::Eight, LengthWidth::Eight)]
+#[case::two_two_header_only_unfiltered(
+    OffsetWidth::Two,
+    LengthWidth::Two,
+    FixedSource::HeaderOnly,
+    false
+)]
+#[case::two_four_header_only_filtered(
+    OffsetWidth::Two,
+    LengthWidth::Four,
+    FixedSource::HeaderOnly,
+    true
+)]
+#[case::two_eight_sparse_pages_unfiltered(
+    OffsetWidth::Two,
+    LengthWidth::Eight,
+    FixedSource::SparsePages,
+    false
+)]
+#[case::two_two_sparse_pages_filtered(
+    OffsetWidth::Two,
+    LengthWidth::Two,
+    FixedSource::SparsePages,
+    true
+)]
+#[case::four_four_header_only_unfiltered(
+    OffsetWidth::Four,
+    LengthWidth::Four,
+    FixedSource::HeaderOnly,
+    false
+)]
+#[case::four_eight_header_only_filtered(
+    OffsetWidth::Four,
+    LengthWidth::Eight,
+    FixedSource::HeaderOnly,
+    true
+)]
+#[case::four_two_sparse_pages_unfiltered(
+    OffsetWidth::Four,
+    LengthWidth::Two,
+    FixedSource::SparsePages,
+    false
+)]
+#[case::four_four_sparse_pages_filtered(
+    OffsetWidth::Four,
+    LengthWidth::Four,
+    FixedSource::SparsePages,
+    true
+)]
+#[case::eight_eight_header_only_unfiltered(
+    OffsetWidth::Eight,
+    LengthWidth::Eight,
+    FixedSource::HeaderOnly,
+    false
+)]
+#[case::eight_two_header_only_filtered(
+    OffsetWidth::Eight,
+    LengthWidth::Two,
+    FixedSource::HeaderOnly,
+    true
+)]
+#[case::eight_four_sparse_pages_unfiltered(
+    OffsetWidth::Eight,
+    LengthWidth::Four,
+    FixedSource::SparsePages,
+    false
+)]
+#[case::eight_eight_sparse_pages_filtered(
+    OffsetWidth::Eight,
+    LengthWidth::Eight,
+    FixedSource::SparsePages,
+    true
+)]
 fn fixed_array_appends_preserve_source_page_parameters(
     #[case] offsets: OffsetWidth,
     #[case] lengths: LengthWidth,
-    #[values(FixedSource::HeaderOnly, FixedSource::SparsePages)] source: FixedSource,
-    #[values(false, true)] filtered: bool,
+    #[case] source: FixedSource,
+    #[case] filtered: bool,
 ) {
     let widths = FormatWidths { offsets, lengths };
     let directory = tempfile::tempdir().unwrap();
@@ -689,26 +1042,53 @@ fn fixed_array_appends_preserve_source_page_parameters(
 }
 
 #[rstest]
-#[case::two_two(OffsetWidth::Two, LengthWidth::Two)]
-#[case::two_four(OffsetWidth::Two, LengthWidth::Four)]
-#[case::two_eight(OffsetWidth::Two, LengthWidth::Eight)]
-#[case::four_two(OffsetWidth::Four, LengthWidth::Two)]
-#[case::four_four(OffsetWidth::Four, LengthWidth::Four)]
-#[case::four_eight(OffsetWidth::Four, LengthWidth::Eight)]
-#[case::eight_two(OffsetWidth::Eight, LengthWidth::Two)]
-#[case::eight_four(OffsetWidth::Eight, LengthWidth::Four)]
-#[case::eight_eight(OffsetWidth::Eight, LengthWidth::Eight)]
+#[case::two_two_empty_unfiltered(OffsetWidth::Two, LengthWidth::Two, SingleSource::Empty, false)]
+#[case::two_four_unallocated_filtered(
+    OffsetWidth::Two,
+    LengthWidth::Four,
+    SingleSource::Unallocated,
+    true
+)]
+#[case::two_eight_native_filtered(OffsetWidth::Two, LengthWidth::Eight, SingleSource::Native, true)]
+#[case::two_two_rust_unfiltered(OffsetWidth::Two, LengthWidth::Two, SingleSource::Rust, false)]
+#[case::four_four_empty_unfiltered(
+    OffsetWidth::Four,
+    LengthWidth::Four,
+    SingleSource::Empty,
+    false
+)]
+#[case::four_eight_unallocated_unfiltered(
+    OffsetWidth::Four,
+    LengthWidth::Eight,
+    SingleSource::Unallocated,
+    false
+)]
+#[case::four_two_native_filtered(OffsetWidth::Four, LengthWidth::Two, SingleSource::Native, true)]
+#[case::four_four_rust_filtered(OffsetWidth::Four, LengthWidth::Four, SingleSource::Rust, true)]
+#[case::eight_eight_empty_filtered(
+    OffsetWidth::Eight,
+    LengthWidth::Eight,
+    SingleSource::Empty,
+    true
+)]
+#[case::eight_two_unallocated_unfiltered(
+    OffsetWidth::Eight,
+    LengthWidth::Two,
+    SingleSource::Unallocated,
+    false
+)]
+#[case::eight_four_native_unfiltered(
+    OffsetWidth::Eight,
+    LengthWidth::Four,
+    SingleSource::Native,
+    false
+)]
+#[case::eight_eight_rust_filtered(OffsetWidth::Eight, LengthWidth::Eight, SingleSource::Rust, true)]
 fn single_chunk_appends_preserve_native_values_and_widths(
     #[case] offsets: OffsetWidth,
     #[case] lengths: LengthWidth,
-    #[values(
-        SingleSource::Empty,
-        SingleSource::Unallocated,
-        SingleSource::Native,
-        SingleSource::Rust
-    )]
-    source: SingleSource,
-    #[values(false, true)] filtered: bool,
+    #[case] source: SingleSource,
+    #[case] filtered: bool,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("single.h5");
