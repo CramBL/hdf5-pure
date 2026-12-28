@@ -19,6 +19,7 @@ runs:
           cargo-hack@0.6.48
           cargo-llvm-cov@0.9.4
           cargo-msrv@0.19.6
+          cargo-mutants@27.1.0
           # Keep in sync with `nextest-version` in `.config/nextest.toml`.
           cargo-nextest@0.9.154
           cargo-semver-checks@0.52.0
