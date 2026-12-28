@@ -825,6 +825,18 @@ impl FreeList {
                 .is_ok_and(|index| self.regions[index].len() >= unit))
     }
 
+    pub(crate) fn clone_with_spare(&self, spare: usize) -> Self {
+        if self.regions.is_empty() {
+            return Self::new();
+        }
+        let mut regions = Vec::with_capacity(self.regions.len().saturating_add(spare));
+        regions.extend_from_slice(&self.regions);
+        Self {
+            regions,
+            total_bytes: self.total_bytes,
+        }
+    }
+
     #[expect(
         clippy::expect_used,
         reason = "each caller removes bytes of recorded regions, which the cached total includes"
@@ -1765,6 +1777,20 @@ mod tests {
                 .any(|region| region.adjoins_whole_unit(query, unit)),
             expected_whole
         );
+    }
+
+    #[test]
+    fn clone_with_spare_reserves_capacity_only_for_nonempty_lists() {
+        let empty = FreeList::new().clone_with_spare(8);
+        assert!(empty.is_empty());
+        assert_eq!(empty.regions.capacity(), 0);
+
+        let extent = Extent::new(RelativeAddress::new(100), ByteLength::new(64)).unwrap();
+        let populated = FreeList::from_sorted([extent]).unwrap();
+        let cloned = populated.clone_with_spare(4);
+        assert_eq!(cloned.extents(), [extent]);
+        assert_eq!(cloned.total_bytes(), ByteLength::new(64));
+        assert!(cloned.regions.capacity() >= 5);
     }
 
     const THRESHOLD: u64 = 64;
