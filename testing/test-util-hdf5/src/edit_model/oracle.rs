@@ -46,7 +46,7 @@ pub fn assert_read_only_checkpoint(path: &Path, model: &AbstractModel) {
     assert_read_only_storage(&streaming, &bytes, path, model);
     streaming.close().unwrap();
 
-    let in_memory = ReadBackend::Bytes.open(path).unwrap();
+    let in_memory = ReadBackend::Bytes.open_image(bytes).unwrap();
     assert_tree_state(&in_memory, model.committed());
     in_memory.close().unwrap();
 }
