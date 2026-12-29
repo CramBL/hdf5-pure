@@ -1000,6 +1000,8 @@ fn page_zero_classification_is_relative_to_the_base_address(#[values(0, 512)] us
 #[case::separated_page_zero(&[(1_024, 64)], &[(48, 80), (952, 72)], &[false, false])]
 #[case::internal_witnesses(&[(1_104, 96)], &[(1_024, 80), (1_200, 80)], &[false, false])]
 #[case::within_page_after(&[(1_088, 64)], &[(1_024, 64)], &[true])]
+#[case::data_starts_on_page_boundary(&[(1_024, 64)], &[(1_088, 64)], &[true])]
+#[case::data_ends_on_page_boundary(&[(1_472, 64)], &[(1_408, 64)], &[true])]
 #[case::boundary_before(&[(512, 512)], &[(1_024, 64)], &[false])]
 #[case::boundary_after(&[(1_024, 512)], &[(952, 72)], &[false])]
 #[case::crossing_allocation(&[(900, 52)], &[(952, 96)], &[false])]

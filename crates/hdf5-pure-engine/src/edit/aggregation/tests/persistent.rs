@@ -11,6 +11,8 @@ use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::UserblockSize;
+use hdf5_pure_space::__private::FreeClass;
+use hdf5_pure_space::__private::ReturnedExtents;
 use rstest::rstest;
 
 use crate::Error;
@@ -526,6 +528,113 @@ fn releasing_spare_for_a_deletion_preserves_ownership_on_failure(
         [7; 4096]
     );
     file.persisted_free_sections().unwrap().unwrap();
+}
+
+#[test]
+fn synchronize_aggregates_advances_or_preserves_aggregate_eoa() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("sync-aggregates.h5");
+    write_file(&path, 0);
+    let mut engine = open_engine(&path);
+    let external = engine.image.append(&[0x5A; 256]).unwrap();
+    let after_external = engine.image.len();
+    assert_eq!(after_external, external + 256);
+    assert!(engine.aggregation.unwrap().eoa().get() < after_external);
+    engine.synchronize_aggregates().unwrap();
+    assert_eq!(
+        engine.aggregation.unwrap().eoa(),
+        RelativeAddress::new(after_external)
+    );
+    let placement = engine
+        .reserve_aggregated(64, AllocationClass::Raw)
+        .unwrap()
+        .unwrap();
+    assert!(placement.address() >= after_external);
+    let reserved_eoa = engine.aggregation.unwrap().eoa();
+    assert!(reserved_eoa.get() > engine.image.len());
+    engine.synchronize_aggregates().unwrap();
+    assert_eq!(engine.aggregation.unwrap().eoa(), reserved_eoa);
+    drop(engine);
+}
+
+#[test]
+fn release_aggregates_for_tail_retains_spare_when_to_free_is_empty() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("release-tail-empty.h5");
+    write_file(&path, 0);
+    let mut engine = open_engine(&path);
+    let placement = engine
+        .reserve_aggregated(64, AllocationClass::Raw)
+        .unwrap()
+        .unwrap();
+    let raw_start = engine.place(placement, &[13; 64]).unwrap();
+    engine.space.return_allocation(
+        Extent::new(RelativeAddress::new(raw_start), ByteLength::new(64)).unwrap(),
+        AllocationClass::Raw,
+    );
+    let before = engine.aggregation;
+    let mut to_free = ReturnedExtents::default();
+    engine.release_aggregates_for_tail(&mut to_free).unwrap();
+    assert_eq!(engine.aggregation, before);
+    assert!(to_free.is_empty());
+    drop(engine);
+}
+
+#[test]
+fn release_aggregates_for_tail_retains_spare_for_interior_dead_bytes() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("release-tail-interior.h5");
+    write_file(&path, 0);
+    let mut engine = open_engine(&path);
+    let anchor = engine.image.append(&[1; 128]).unwrap();
+    engine.synchronize_aggregates().unwrap();
+    let placement = engine
+        .reserve_aggregated(64, AllocationClass::Raw)
+        .unwrap()
+        .unwrap();
+    engine.place(placement, &[13; 64]).unwrap();
+    let before = engine.aggregation;
+    let interior = Extent::new(RelativeAddress::new(anchor), ByteLength::new(64)).unwrap();
+    let mut to_free = ReturnedExtents::default();
+    to_free.insert(interior, FreeClass::Dead).unwrap();
+    engine.release_aggregates_for_tail(&mut to_free).unwrap();
+    assert_eq!(engine.aggregation, before);
+    assert_eq!(
+        to_free.into_iter().collect::<Vec<_>>(),
+        [(interior, FreeClass::Dead)]
+    );
+    drop(engine);
+}
+
+#[test]
+fn release_aggregates_for_tail_surrenders_spare_when_dead_suffix_extends_tail() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("release-tail-surrender.h5");
+    write_file(&path, 0);
+    let mut engine = open_engine(&path);
+    let placement = engine
+        .reserve_aggregated(64, AllocationClass::Raw)
+        .unwrap()
+        .unwrap();
+    let raw_start = engine.place(placement, &[13; 64]).unwrap();
+    let before = engine.aggregation.unwrap();
+    let spare = before.unused().collect::<Vec<_>>();
+    assert_eq!(spare.len(), 1);
+    assert!(!before.manager_dirty);
+    let dead = Extent::new(RelativeAddress::new(raw_start), ByteLength::new(64)).unwrap();
+    let mut to_free = ReturnedExtents::default();
+    to_free.insert(dead, FreeClass::Dead).unwrap();
+    engine.release_aggregates_for_tail(&mut to_free).unwrap();
+    let after = engine.aggregation.unwrap();
+    assert_eq!(after.policy, ClassicAggregators::new());
+    assert!(after.manager_dirty);
+    assert_eq!(after.eoa(), before.eoa());
+    assert_eq!(after.publication_confirmed, before.publication_confirmed);
+    assert_eq!(
+        to_free.into_iter().collect::<Vec<_>>(),
+        [(dead, FreeClass::Dead), (spare[0], FreeClass::Dead)]
+    );
+    drop(engine);
 }
 
 #[derive(Clone, Copy)]

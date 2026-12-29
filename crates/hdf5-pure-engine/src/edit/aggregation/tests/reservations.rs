@@ -16,6 +16,7 @@ use crate::FileLocking;
 use crate::PersistedFreeSpacePolicy;
 use crate::error::Error;
 use crate::error::FormatError;
+use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
 use crate::reader::File;
 use crate::source::MetadataCacheConfig;
@@ -301,6 +302,123 @@ fn immediate_growth_keeps_previous_reserves_disjoint() {
         (1..=8).collect::<Vec<_>>()
     );
     assert_eq!(file.root().groups().unwrap(), ["second"]);
+}
+
+#[test]
+fn unused_metadata_len_reports_remaining_metadata_window_bytes() {
+    let addresses = AddressMap::from_effective_base(BaseAddress::ZERO);
+    let mut aggregation = AggregateSpace::new(RelativeAddress::new(512));
+    assert_eq!(aggregation.unused_metadata_len(), 0);
+    aggregation
+        .reserve_with(
+            OffsetWidth::Eight,
+            addresses,
+            ReservationRequest::new(NonZeroByteLength::new(64).unwrap(), AllocationClass::Raw),
+            |_, _| panic!("initial raw reservation releases no spare"),
+        )
+        .unwrap();
+    assert_eq!(aggregation.unused_metadata_len(), 0);
+    aggregation
+        .reserve_with(
+            OffsetWidth::Eight,
+            addresses,
+            ReservationRequest::new(
+                NonZeroByteLength::new(64).unwrap(),
+                AllocationClass::Metadata,
+            ),
+            |_, _| panic!("initial metadata reservation releases no spare"),
+        )
+        .unwrap();
+    assert_eq!(aggregation.unused_metadata_len(), 1_984);
+    aggregation
+        .reserve_with(
+            OffsetWidth::Eight,
+            addresses,
+            ReservationRequest::new(
+                NonZeroByteLength::new(1_984).unwrap(),
+                AllocationClass::Metadata,
+            ),
+            |_, _| panic!("exact metadata refill releases no spare"),
+        )
+        .unwrap();
+    assert_eq!(aggregation.unused_metadata_len(), 0);
+}
+
+#[test]
+fn synchronize_eoa_advances_or_preserves_aggregate_end() {
+    let addresses = AddressMap::from_effective_base(BaseAddress::ZERO);
+    let mut aggregation = AggregateSpace::new(RelativeAddress::new(1_024));
+    aggregation.synchronize_eoa(RelativeAddress::new(512));
+    assert_eq!(aggregation.eoa(), RelativeAddress::new(1_024));
+    aggregation.synchronize_eoa(RelativeAddress::new(4_096));
+    assert_eq!(aggregation.eoa(), RelativeAddress::new(4_096));
+    let placement = aggregation
+        .reserve_with(
+            OffsetWidth::Eight,
+            addresses,
+            ReservationRequest::new(
+                NonZeroByteLength::new(64).unwrap(),
+                AllocationClass::Metadata,
+            ),
+            |_, _| panic!("first metadata reservation releases no spare"),
+        )
+        .unwrap();
+    assert_eq!(placement.address(), 4_096);
+    assert_eq!(aggregation.eoa(), RelativeAddress::new(6_144));
+}
+
+#[rstest]
+fn without_spare_clears_aggregate_windows_and_marks_managers_dirty(
+    #[values(false, true)] confirmed: bool,
+) {
+    let addresses = AddressMap::from_effective_base(BaseAddress::ZERO);
+    let mut aggregation = AggregateSpace::new(RelativeAddress::new(512));
+    for class in [AllocationClass::Metadata, AllocationClass::Raw] {
+        aggregation
+            .reserve_with(
+                OffsetWidth::Eight,
+                addresses,
+                ReservationRequest::new(NonZeroByteLength::new(64).unwrap(), class),
+                |_, _| panic!("initial reservation releases no spare"),
+            )
+            .unwrap();
+    }
+    aggregation.publication_confirmed = confirmed;
+    assert_eq!(aggregation.unused().count(), 2);
+    assert!(!aggregation.manager_dirty);
+    let cleared = aggregation.without_spare();
+    assert_eq!(cleared.unused().count(), 0);
+    assert_eq!(cleared.unused_metadata_len(), 0);
+    assert!(cleared.manager_dirty);
+    assert_eq!(cleared.eoa(), aggregation.eoa());
+    assert_eq!(cleared.publication_confirmed, confirmed);
+}
+
+#[test]
+fn place_extends_aggregate_window_in_chunked_writes() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("chunked-padding.h5");
+    let mut builder = FileBuilder::new();
+    builder.with_file_space_settings(FileSpaceSettings::aggr());
+    builder.write(&path).unwrap();
+    let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
+    engine
+        .set_write_buffering(WriteBuffering::Unbuffered)
+        .unwrap();
+    let start = engine.image.len();
+    let placement = engine.reserve(64, AllocationClass::Raw).unwrap();
+    disk_log::start_write_ranges(1);
+    let address = engine.place(placement, &[17; 64]).unwrap();
+    let writes = disk_log::take_write_ranges();
+    assert_eq!(address, start);
+    assert_eq!(engine.image.len(), start + 2_048);
+    assert_eq!(writes, vec![(start, 64), (start + 64, 1_984)]);
+    assert_eq!(engine.image().read_exact_at(start, 64).unwrap(), [17; 64]);
+    assert_eq!(
+        engine.image().read_exact_at(start + 64, 1_984).unwrap(),
+        vec![0; 1_984]
+    );
+    drop(engine);
 }
 
 #[derive(Clone, Copy, Debug)]

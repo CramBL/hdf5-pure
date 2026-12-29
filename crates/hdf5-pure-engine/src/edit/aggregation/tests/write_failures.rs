@@ -1,3 +1,6 @@
+use alloc::sync::Arc;
+use core::sync::atomic::AtomicBool;
+use core::sync::atomic::Ordering;
 use std::io::Error as IoError;
 use std::io::ErrorKind;
 
@@ -211,6 +214,86 @@ fn aggregate_teardown_preserves_a_publication_after_transient_failure(
     assert_eq!(file.root().datasets().unwrap(), vec!["keep"]);
     assert_eq!(file.dataset("keep").unwrap().read::<i32>().unwrap(), [41]);
     assert_eq!(after_cleanup, physical_size);
+}
+
+#[rstest]
+fn failed_non_persistent_tail_truncation_clears_confirmation_and_spare(
+    #[values(FileSpaceStrategy::Aggr, FileSpaceStrategy::FsmAggr)] strategy: FileSpaceStrategy,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("tail-truncate-failure.h5");
+    let mut builder = FileBuilder::new();
+    builder.with_file_space_settings(file_space::build_settings(strategy, |managed| managed));
+    builder.create_dataset("keep").with_data::<i32>(&[41]);
+    builder.write(&path).unwrap();
+    let armed = Arc::new(AtomicBool::new(false));
+    let failed = Arc::new(AtomicBool::new(false));
+    let mut engine = WriteEngine::open_imaged(&path, FileLocking::Enabled, |handle, length| {
+        Ok(Box::new(FaultyImage::new(
+            BufferedStorage::new(
+                LoggedStore::new(handle),
+                length,
+                MetadataCacheConfig::disabled(),
+            ),
+            TruncateFaults {
+                armed: armed.clone(),
+                failed: failed.clone(),
+            },
+        )))
+    })
+    .unwrap();
+    engine
+        .set_write_buffering(WriteBuffering::Unbuffered)
+        .unwrap();
+    let mut dataset = DatasetBuilder::new("");
+    dataset.with_data::<i32>(&[37; 16]);
+    engine
+        .stage_created_dataset(&ObjectPathBuf::parse("/values"), dataset)
+        .unwrap();
+    engine.commit().unwrap();
+    assert!(engine.aggregation.unwrap().unused().next().is_some());
+    let length_before = engine.image.len();
+    armed.store(true, Ordering::Relaxed);
+    let error = engine.finalize_persist().unwrap_err();
+    let Error::Io(error) = error else {
+        panic!("expected truncation I/O error, got {error:?}");
+    };
+    assert_eq!(error.kind(), ErrorKind::Other);
+    assert!(failed.load(Ordering::Relaxed));
+    assert!(engine.publication.attempted());
+    let state = engine.aggregation.unwrap();
+    assert!(!state.publication_confirmed);
+    assert!(state.unused().next().is_none());
+    assert_eq!(engine.image.len(), length_before);
+    let issued = engine.disk_bytes().unwrap();
+    let retry_error = engine.finalize_persist().unwrap_err();
+    assert!(
+        matches!(retry_error, Error::AllocationPublicationUncertain),
+        "{retry_error:?}"
+    );
+    assert_eq!(engine.image.len(), length_before);
+    assert_eq!(engine.disk_bytes().unwrap(), issued);
+    drop(engine);
+    let file = File::open(&path).unwrap();
+    assert_eq!(file.dataset("keep").unwrap().read::<i32>().unwrap(), [41]);
+    assert_eq!(
+        file.dataset("values").unwrap().read::<i32>().unwrap(),
+        [37; 16]
+    );
+}
+
+struct TruncateFaults {
+    armed: Arc<AtomicBool>,
+    failed: Arc<AtomicBool>,
+}
+
+impl ImageFaults for TruncateFaults {
+    fn on_truncate(&mut self, _len: u64) -> OperationFault {
+        if self.armed.load(Ordering::Relaxed) && !self.failed.swap(true, Ordering::Relaxed) {
+            return OperationFault::FailBefore(IoError::other("injected tail truncation failure"));
+        }
+        OperationFault::Proceed
+    }
 }
 
 struct TransientPublicationFaults {

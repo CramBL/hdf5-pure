@@ -1300,6 +1300,18 @@ mod tests {
         &[(0x1000, 0x100, HEADER), (0x1e00, 0x200, INDEX), (0x2000, 0x80, HUGE)],
         &[(0x1000, 0x100, META), (0x1e00, 0x200, META), (0x2000, 0x80, FreeClass::Dead)],
     )]
+    #[case::a_single_metadata_and_huge_object_joined_inside_a_page_are_metadata(
+        &[(0x1000, 0x100, HEADER), (0x1100, 0x80, HUGE)],
+        &[(0x1000, 0x100, META), (0x1100, 0x80, META)],
+    )]
+    #[case::adjacent_metadata_inside_a_page_leaves_a_boundary_huge_object_dead(
+        &[(0x1d00, 0x100, HEADER), (0x1e00, 0x200, INDEX), (0x2000, 0x80, HUGE)],
+        &[(0x1d00, 0x100, META), (0x1e00, 0x200, META), (0x2000, 0x80, FreeClass::Dead)],
+    )]
+    #[case::adjacent_huge_objects_inside_a_page_after_boundary_metadata_are_dead(
+        &[(0x1e00, 0x200, INDEX), (0x2000, 0x80, HUGE), (0x2080, 0x80, HUGE)],
+        &[(0x1e00, 0x200, META), (0x2000, 0x80, FreeClass::Dead), (0x2080, 0x80, FreeClass::Dead)],
+    )]
     #[case::page_aligned_allocations_of_a_page_or_more_are_dead(
         &[(0x1000, 0x100, HEADER), (0x2000, 0x1000, DIRECT), (0x4000, 0x1800, HUGE), (0x6000, 0x1000, INDEX)],
         &[(0x1000, 0x100, META), (0x2000, 0x1000, FreeClass::Dead), (0x4000, 0x1800, FreeClass::Dead), (0x6000, 0x1000, FreeClass::Dead)],
@@ -1414,6 +1426,28 @@ mod tests {
         let candidate = FileRange::new(PhysicalAddress::new(candidate.0), candidate.1).unwrap();
         assert_eq!(
             any_sorted_range_overlaps(&sorted_ranges, candidate),
+            expected
+        );
+    }
+
+    #[rstest]
+    #[case::empty_slice(&[], 100, true)]
+    #[case::disjoint_unsorted_up_to_exact_bound(&[(50, 50), (10, 20), (30, 20)], 100, true)]
+    #[case::empty_range_in_bounds(&[(20, 0)], 100, false)]
+    #[case::nonempty_range_exceeding_bound(&[(60, 41)], 100, false)]
+    #[case::overlapping_ranges(&[(10, 30), (39, 10)], 100, false)]
+    #[case::duplicate_ranges(&[(10, 20), (10, 20)], 100, false)]
+    fn physical_ranges_disjoint_in_bounds_rejects_empty_out_of_bounds_and_overlapping_ranges(
+        #[case] ranges: &[(u64, u64)],
+        #[case] length: u64,
+        #[case] expected: bool,
+    ) {
+        let mut ranges: Vec<FileRange> = ranges
+            .iter()
+            .map(|&(start, len)| FileRange::new(PhysicalAddress::new(start), len).unwrap())
+            .collect();
+        assert_eq!(
+            physical_ranges_disjoint_in_bounds(&mut ranges, length),
             expected
         );
     }

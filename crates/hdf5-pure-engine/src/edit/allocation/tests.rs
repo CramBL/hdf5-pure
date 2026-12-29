@@ -165,3 +165,86 @@ fn later_batch_confirmation_rejects_canceled_allocations(#[case] attempted: bool
     let allocation = publication.confirm(replacement).unwrap();
     assert_eq!(state.require(&allocation).unwrap(), range);
 }
+
+#[test]
+fn complete_rejects_attempts_from_another_session_at_the_same_generation() {
+    let mut first = AllocationPublication::new();
+    let mut second = AllocationPublication::new();
+    let first_range = FileRange::new(PhysicalAddress::new(64), 16).unwrap();
+    let first_provisional = first.provision(first_range).unwrap();
+    second
+        .provision(FileRange::new(PhysicalAddress::new(96), 16).unwrap())
+        .unwrap();
+    let PublicationAction::Publish(first_attempt) = first.begin().unwrap() else {
+        panic!("expected a publication attempt for the first session");
+    };
+    let PublicationAction::Publish(second_attempt) = second.begin().unwrap() else {
+        panic!("expected a publication attempt for the second session");
+    };
+    let Err(error) = first.complete(second_attempt) else {
+        panic!("expected a cross-session publication attempt to be rejected");
+    };
+    let Error::Format(FormatError::Internal(reason)) = error else {
+        panic!("expected an allocation publication mismatch, got {error:?}");
+    };
+    assert_eq!(
+        reason,
+        "allocation belongs to another session or publication"
+    );
+    let confirmed = first
+        .complete(first_attempt)
+        .unwrap()
+        .confirm(first_provisional)
+        .unwrap();
+    assert_eq!(first.require(&confirmed).unwrap(), first_range);
+}
+
+#[test]
+fn require_rejects_other_session_allocation_at_equal_or_higher_generation() {
+    let mut first = AllocationPublication::new();
+    let first_range = FileRange::new(PhysicalAddress::new(64), 16).unwrap();
+    let first_provisional = first.provision(first_range).unwrap();
+    let PublicationAction::Publish(first_attempt) = first.begin().unwrap() else {
+        panic!("expected a publication attempt for the first session");
+    };
+    let first_confirmed = first
+        .complete(first_attempt)
+        .unwrap()
+        .confirm(first_provisional)
+        .unwrap();
+
+    let mut second = AllocationPublication::new();
+    for offset in [96_u64, 128] {
+        let provisional = second
+            .provision(FileRange::new(PhysicalAddress::new(offset), 16).unwrap())
+            .unwrap();
+        let PublicationAction::Publish(attempt) = second.begin().unwrap() else {
+            panic!("expected a publication attempt for the second session");
+        };
+        let confirmed = second
+            .complete(attempt)
+            .unwrap()
+            .confirm(provisional)
+            .unwrap();
+        assert_eq!(
+            second.require(&confirmed).unwrap(),
+            FileRange::new(PhysicalAddress::new(offset), 16).unwrap()
+        );
+        let error = second.require(&first_confirmed).unwrap_err();
+        let Error::Format(FormatError::Internal(reason)) = error else {
+            panic!("expected an allocation publication mismatch, got {error:?}");
+        };
+        assert_eq!(
+            reason,
+            "allocation belongs to another session or publication"
+        );
+    }
+}
+
+#[test]
+fn allocation_session_identity_matches_only_its_own_session() {
+    let first = AllocationPublication::new();
+    let second = AllocationPublication::new();
+    assert!(first.session().same(&first.session()));
+    assert!(!first.session().same(&second.session()));
+}
