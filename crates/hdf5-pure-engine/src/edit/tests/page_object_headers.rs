@@ -45,7 +45,7 @@ fn complete_object_headers_use_checked_block_placement(
     let stored = physical - base;
     assert_eq!(stored % PAGE, 0);
     if reused {
-        engine.append(&[13; 12_288]).unwrap();
+        engine.append(&vec![13; 12_288]).unwrap();
         engine.space.return_allocation(
             Extent::new(RelativeAddress::new(stored + 4_000), ByteLength::new(8_192)).unwrap(),
             AllocationClass::Metadata,

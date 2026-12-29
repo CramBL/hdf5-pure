@@ -22,3 +22,6 @@ pass-by-value-size-limit = 64
 
 # Cap Result error size just above the 96-byte Error enum without boxing errors.
 large-error-threshold = 104
+
+# Reject local arrays larger than 4 KiB to preserve stack headroom.
+array-size-threshold = 4096

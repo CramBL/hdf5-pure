@@ -85,7 +85,7 @@ fn delete_releases_reusable_space_before_sync_for_dataset_and_subtree(
         .with_data::<i32>(&[1; 64]);
     builder
         .create_dataset("single")
-        .with_data::<i32>(&[2; 2048]);
+        .with_data::<i32>(&vec![2; 2048]);
     let mut subtree = builder.create_group("subtree");
     subtree.create_dataset("a").with_data::<i32>(&[3; 1024]);
     subtree.create_dataset("b").with_data::<i32>(&[4; 1024]);
@@ -120,7 +120,7 @@ fn delete_releases_reusable_space_before_sync_for_dataset_and_subtree(
     let size_before_reuse = file.file_size();
     file.root()
         .create_dataset("replacement", |dataset| {
-            dataset.with_data::<i32>(&[7; 2048]);
+            dataset.with_data::<i32>(&vec![7; 2048]);
         })
         .unwrap();
     file.commit().unwrap();

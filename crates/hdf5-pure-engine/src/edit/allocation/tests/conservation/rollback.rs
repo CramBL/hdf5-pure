@@ -372,7 +372,7 @@ fn fixture(path: &Path, paged: bool, deferred: bool, encoding: Encoding) {
     }
     builder
         .create_dataset("ceiling")
-        .with_data::<u8>(&[9; super::CEILING]);
+        .with_data::<u8>(&vec![9; super::CEILING]);
     builder.write(path).unwrap();
     if deferred {
         let mut bytes = fs::read(path).unwrap();

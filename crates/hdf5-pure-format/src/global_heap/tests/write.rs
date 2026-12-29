@@ -12,7 +12,7 @@ use crate::width::LengthWidth;
 
 #[rstest]
 #[case::padded_to_the_minimum(&[b"alpha".as_slice(), b"".as_slice()], GLOBAL_HEAP_MIN_COLLECTION_SIZE)]
-#[case::past_the_minimum(&[[7u8; 5000].as_slice()], 5048)]
+#[case::past_the_minimum(&[LARGE_OBJECT.as_slice()], 5048)]
 fn an_encoded_collection_parses_back_to_its_objects(
     #[case] objects: &[&[u8]],
     #[case] size: usize,
@@ -96,3 +96,5 @@ fn the_encoder_rejects_more_than_global_heap_max_objects() {
         Err(GlobalHeapCollectionError::TooManyObjects { count: 65_536 })
     );
 }
+
+static LARGE_OBJECT: [u8; 5000] = [7; 5000];

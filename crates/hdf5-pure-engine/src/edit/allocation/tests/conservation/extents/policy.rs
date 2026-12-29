@@ -60,7 +60,7 @@ fn append_publication_preserves_configured_section_threshold(
         .with_data::<u8>(&vec![7; SCRATCH]);
     builder
         .create_dataset("ceiling")
-        .with_data::<u8>(&[9; 8192]);
+        .with_data::<u8>(&vec![9; 8192]);
     builder.write(&path).unwrap();
     let reader = File::open(&path).unwrap();
     let DataLayout::Contiguous {
@@ -127,7 +127,7 @@ fn append_publication_preserves_configured_section_threshold(
     assert_eq!(reader.dataset("d").unwrap().read::<i32>().unwrap(), data);
     assert_eq!(
         reader.dataset("ceiling").unwrap().read::<u8>().unwrap(),
-        [9; 8192]
+        vec![9; 8192]
     );
     drop(reader);
     assert_eq!(fs::read(&path).unwrap(), bytes);

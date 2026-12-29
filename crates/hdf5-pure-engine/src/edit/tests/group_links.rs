@@ -844,7 +844,7 @@ fn replaced_dense_metadata_is_reclaimed_after_publication(
     }
     builder
         .create_dataset("payload")
-        .with_data::<i32>(&[7; 4096]);
+        .with_data::<i32>(&vec![7; 4096]);
     builder.with_file_space_settings(
         hdf5_pure_core::FileSpaceSettings::fsm_aggr()
             .with_persistence(true)
@@ -904,7 +904,7 @@ fn replaced_dense_metadata_is_reclaimed_after_publication(
     assert_eq!(file.root().groups().unwrap().len(), 13);
     assert_eq!(
         file.dataset("payload").unwrap().read::<i32>().unwrap(),
-        [7; 4096]
+        vec![7; 4096]
     );
     drop(file);
     dir.close().unwrap();

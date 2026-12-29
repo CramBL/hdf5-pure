@@ -210,7 +210,9 @@ fn failed_staged_chunk_copy_restores_original_free_space_before_publication() {
         .create_dataset("d")
         .with_data::<i32>(&[0; 160])
         .with_chunks(&[4]);
-    builder.create_dataset("hole").with_data::<u8>(&[7; 8_192]);
+    builder
+        .create_dataset("hole")
+        .with_data::<u8>(&vec![7; 8_192]);
     builder.create_dataset("kept").with_data::<u8>(&[31; 4_096]);
     builder.write(&path).unwrap();
     let mut engine = edit_test_util::open_engine(&path);

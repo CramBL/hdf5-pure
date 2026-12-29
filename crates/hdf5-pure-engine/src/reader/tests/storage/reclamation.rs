@@ -33,9 +33,15 @@ fn edited_storage_partitions_every_byte_across_close_and_reopen(
     builder.with_file_space_settings(file_space::build_settings(strategy, |managed| {
         managed.with_persistence(true)
     }));
-    builder.create_dataset("first").with_data::<u8>(&[7; 8_192]);
-    builder.create_dataset("hole").with_data::<u8>(&[9; 8_192]);
-    builder.create_dataset("last").with_data::<u8>(&[11; 8_192]);
+    builder
+        .create_dataset("first")
+        .with_data::<u8>(&vec![7; 8_192]);
+    builder
+        .create_dataset("hole")
+        .with_data::<u8>(&vec![9; 8_192]);
+    builder
+        .create_dataset("last")
+        .with_data::<u8>(&vec![11; 8_192]);
     builder.write(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
     reader_test_util::assert_exact_space_ownership(&file);
@@ -71,11 +77,11 @@ fn edited_storage_partitions_every_byte_across_close_and_reopen(
     reader_test_util::assert_exact_space_ownership(&reopened);
     assert_eq!(
         reopened.dataset("first").unwrap().read::<u8>().unwrap(),
-        [7; 8_192]
+        vec![7; 8_192]
     );
     assert_eq!(
         reopened.dataset("last").unwrap().read::<u8>().unwrap(),
-        [11; 8_192]
+        vec![11; 8_192]
     );
 }
 

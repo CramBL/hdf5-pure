@@ -47,7 +47,7 @@ fn a_walk_reads_many_objects() {
 #[case::empty(&[], &[])]
 #[case::two(&[b"alpha".as_slice(), b"beta".as_slice()], &[(1, 32, 5), (2, 56, 4)])]
 #[case::large(
-    &[b"head".as_slice(), [7u8; 5000].as_slice(), b"tail".as_slice()],
+    &[b"head".as_slice(), &LARGE_OBJECT[..5000], b"tail".as_slice()],
     &[(1, 32, 4), (2, 56, 5000), (3, 5072, 4)]
 )]
 fn a_walk_frames_each_payload_after_its_object_header(

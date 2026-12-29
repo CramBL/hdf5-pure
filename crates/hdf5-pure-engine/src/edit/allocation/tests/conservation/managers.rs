@@ -477,7 +477,7 @@ fn assert_rejected(
     );
     assert_eq!(
         file.dataset("ceiling").unwrap().read::<u8>().unwrap(),
-        [9; super::CEILING]
+        vec![9; super::CEILING]
     );
 }
 
