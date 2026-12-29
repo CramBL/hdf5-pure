@@ -902,6 +902,57 @@ fn finalize_persist_rollback_preserves_committed_and_vlen_overwrite_heaps(
     );
 }
 
+#[test]
+fn persistent_page_reused_tail_rollback_skips_truncation_without_growth() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("reused_no_truncate.h5");
+    let mut engine = prepare_persistent_page_engine(
+        &path,
+        PageFinalizeScenario::ReusedTail,
+        WriteBuffering::Operation {
+            page_size: 4_096,
+            max_bytes: 65_536,
+        },
+    );
+    let len_before = engine.image.len();
+
+    disk_log::start();
+    disk_log::fail_sync_after(0, FailurePoint::Before);
+    disk_log::fail_resize_after(0, FailurePoint::Before);
+    let error = engine.finalize_persist().unwrap_err();
+    disk_log::clear_failures();
+    let recording = disk_log::finish();
+
+    let Error::Io(io_error) = error else {
+        panic!("expected injected Error::Io, got {error:?}");
+    };
+    assert_eq!(io_error.kind(), ErrorKind::Other);
+    assert_eq!(
+        io_error.to_string(),
+        "injected disk synchronization failure"
+    );
+    assert!(
+        recording
+            .events
+            .iter()
+            .all(|event| !matches!(event, IoEvent::Resize { .. })),
+        "expected no resize during non-growing rollback, got {:?}",
+        recording.events
+    );
+    assert_eq!(engine.publication, PublicationState::Ready);
+    assert_eq!(engine.image.len(), len_before);
+
+    engine.finalize_persist().unwrap();
+    engine.close_session(false).unwrap();
+    drop(engine);
+
+    let file = File::open(&path).unwrap();
+    assert_eq!(
+        file.dataset("values").unwrap().read::<i32>().unwrap(),
+        vec![0, 1, 2, 3]
+    );
+}
+
 fn prepare_persistent_page_engine(
     path: &Path,
     scenario: PageFinalizeScenario,

@@ -1704,6 +1704,71 @@ fn a_flat_tail_takes_exactly_the_extent_it_records() {
 }
 
 #[test]
+fn flat_tail_layout_reuses_hole_with_padding_when_remaining_managers_shrink_tail() {
+    const EXT_LEN: u64 = 100;
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("flat_tail_shrinking_managers.h5");
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("d")
+        .with_data::<i32>(&(0..4_000).collect::<Vec<i32>>())
+        .with_shape(&[4_000]);
+    builder.with_file_space_settings(
+        FileSpaceSettings::fsm_aggr()
+            .with_persistence(true)
+            .with_threshold(0),
+    );
+    builder.write(&path).unwrap();
+    let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
+    let widths = FormatWidths {
+        offsets: engine.context.superblock().offset_size(),
+        lengths: engine.context.superblock().length_size(),
+    };
+    let probe_sections = ManagerSections::flat([
+        FreeExtent::new(RelativeAddress::new(512), ByteLength::new(256)).unwrap(),
+        FreeExtent::new(RelativeAddress::new(4_096), ByteLength::new(1_024)).unwrap(),
+    ]);
+    let exact_hole_len =
+        EXT_LEN + free_space_manager::manager_blocks_len(&probe_sections, widths).unwrap();
+    let hole_one =
+        FreeExtent::new(RelativeAddress::new(512), ByteLength::new(exact_hole_len)).unwrap();
+    let hole_two = FreeExtent::new(RelativeAddress::new(4_096), ByteLength::new(1_024)).unwrap();
+
+    engine.space = SessionSpace::from_strategy(
+        Some(FileSpaceStrategy::FsmAggr),
+        ByteLength::new(0),
+        FileSpacePageSize::DEFAULT,
+    );
+    engine
+        .space
+        .seed_persisted(Some(ManagerKind::Flat), hole_one);
+    engine
+        .space
+        .seed_persisted(Some(ManagerKind::Flat), hole_two);
+    let eoa = engine.end_of_allocation().unwrap();
+    let (post, managers, location, length, end) = engine
+        .flat_tail_layout(
+            eoa,
+            &ReturnedExtents::default(),
+            &[],
+            EXT_LEN,
+            widths,
+            None,
+            PublicationPurpose::Commit,
+        )
+        .unwrap()
+        .into_parts();
+
+    assert_eq!(location, Some(hole_one.start()));
+    assert_eq!(length, exact_hole_len);
+    assert_eq!(end, eoa);
+    assert_eq!(post.extents(), [hole_two]);
+    assert!(!managers.is_empty());
+    assert!(EXT_LEN + managers.encoded_len() < length);
+}
+
+#[test]
 fn paged_tail_allocation_releases_unused_page_bytes() {
     use crate::writer::FileBuilder;
 

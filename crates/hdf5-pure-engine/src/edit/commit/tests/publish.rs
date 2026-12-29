@@ -1,14 +1,19 @@
 use std::io::ErrorKind;
 use std::path::Path;
 
-use hdf5_pure_core::{FileSpacePageSize, FileSpaceSettings};
-use hdf5_pure_space::__private::FreeList;
+use hdf5_pure_core::__private::ByteLength;
+use hdf5_pure_core::{
+    FileSpacePageSize, FileSpaceSettings, FileSpaceStrategy, PhysicalAddress, RelativeAddress,
+};
+use hdf5_pure_space::__private::{
+    AllocationClass, Extent, FreeClass, FreeList, ManagerKind, ReturnedExtents, SessionSpace,
+};
 use rstest::rstest;
 use test_util::disk_log::{self, FailurePoint, IoEvent};
 
 use super::fixed_header::support;
-use crate::edit::WriteEngine;
 use crate::edit::commit::PublicationState;
+use crate::edit::{TailPlacement, WriteEngine};
 use crate::error::{Error, FormatError};
 use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
@@ -288,6 +293,396 @@ fn persistent_page_adopts_published_state_before_truncation_fault(
     );
 }
 
+#[rstest]
+#[case::exact_threshold(8)]
+#[case::above_threshold(10)]
+fn shrink_to_trailing_free_run_relocates_flat_tail_at_and_above_threshold(
+    #[case] available_tails: u64,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("flat_shrink_threshold.h5");
+    let (mut engine, tail, reuse_start) = prepare_persistent_flat_tail_engine(&path);
+    let tail_len = tail.len().get();
+    let free_below = (available_tails - 1) * tail_len;
+    let run_start = RelativeAddress::new(tail.start().get() - free_below);
+    engine.space.seed_persisted(
+        Some(ManagerKind::Flat),
+        Extent::new(reuse_start, ByteLength::new(512)).unwrap(),
+    );
+    engine.space.seed_persisted(
+        Some(ManagerKind::Flat),
+        Extent::new(run_start, ByteLength::new(free_below)).unwrap(),
+    );
+    engine.space.finish_seed();
+
+    let len_before = engine.image.len();
+    let ext_before = engine
+        .context
+        .superblock()
+        .superblock_extension_address()
+        .unwrap();
+    let root = engine
+        .context
+        .address_map()
+        .to_physical(engine.context.superblock().root_group_address())
+        .unwrap();
+
+    engine.shrink_to_the_trailing_free_run(root).unwrap();
+
+    assert!(engine.image.len() < len_before);
+    let ext_after = engine
+        .context
+        .superblock()
+        .superblock_extension_address()
+        .unwrap();
+    assert!(ext_after < ext_before);
+    engine.close_session(false).unwrap();
+    drop(engine);
+
+    let file = File::open(&path).unwrap();
+    assert_eq!(
+        file.dataset("keep").unwrap().read::<u8>().unwrap(),
+        vec![0x11; 256]
+    );
+}
+
+#[rstest]
+#[case::seven_tails(7, 0)]
+#[case::one_byte_below_threshold(8, 1)]
+fn shrink_to_trailing_free_run_skips_flat_tail_below_threshold(
+    #[case] available_tails: u64,
+    #[case] shortfall: u64,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("flat_shrink_below_threshold.h5");
+    let (mut engine, tail, reuse_start) = prepare_persistent_flat_tail_engine(&path);
+    let tail_len = tail.len().get();
+    let free_below = (available_tails - 1) * tail_len - shortfall;
+    let run_start = RelativeAddress::new(tail.start().get() - free_below);
+    engine.space.seed_persisted(
+        Some(ManagerKind::Flat),
+        Extent::new(reuse_start, ByteLength::new(512)).unwrap(),
+    );
+    engine.space.seed_persisted(
+        Some(ManagerKind::Flat),
+        Extent::new(run_start, ByteLength::new(free_below)).unwrap(),
+    );
+    engine.space.finish_seed();
+
+    let len_before = engine.image.len();
+    let ext_before = engine
+        .context
+        .superblock()
+        .superblock_extension_address()
+        .unwrap();
+    let root = engine
+        .context
+        .address_map()
+        .to_physical(engine.context.superblock().root_group_address())
+        .unwrap();
+
+    disk_log::start();
+    engine.shrink_to_the_trailing_free_run(root).unwrap();
+    let recording = disk_log::finish();
+
+    assert!(recording.events.is_empty(), "{:?}", recording.events);
+    assert_eq!(engine.image.len(), len_before);
+    assert_eq!(
+        engine
+            .context
+            .superblock()
+            .superblock_extension_address()
+            .unwrap(),
+        ext_before
+    );
+}
+
+#[test]
+fn shrink_to_trailing_free_run_relocates_flat_tail_with_trailing_free_run_above_it() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("flat_shrink_above_tail.h5");
+    let (mut engine, tail, reuse_start) = prepare_persistent_flat_tail_engine(&path);
+    let above_len = 8 * tail.len().get();
+    engine
+        .append(&vec![0u8; usize::try_from(above_len).unwrap()])
+        .unwrap();
+    engine.space.seed_persisted(
+        Some(ManagerKind::Flat),
+        Extent::new(reuse_start, ByteLength::new(512)).unwrap(),
+    );
+    engine.space.seed_persisted(
+        Some(ManagerKind::Flat),
+        Extent::new(tail.end(), ByteLength::new(above_len)).unwrap(),
+    );
+    engine.space.finish_seed();
+
+    let len_before = engine.image.len();
+    let ext_before = engine
+        .context
+        .superblock()
+        .superblock_extension_address()
+        .unwrap();
+    let root = engine
+        .context
+        .address_map()
+        .to_physical(engine.context.superblock().root_group_address())
+        .unwrap();
+
+    engine.shrink_to_the_trailing_free_run(root).unwrap();
+
+    assert!(engine.image.len() < len_before);
+    assert!(
+        engine
+            .context
+            .superblock()
+            .superblock_extension_address()
+            .unwrap()
+            < ext_before
+    );
+    engine.close_session(false).unwrap();
+    drop(engine);
+
+    let file = File::open(&path).unwrap();
+    assert_eq!(
+        file.dataset("keep").unwrap().read::<u8>().unwrap(),
+        vec![0x11; 256]
+    );
+}
+
+#[test]
+fn shrink_to_trailing_free_run_skips_flat_tail_with_live_data_above_it() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("flat_shrink_live_above.h5");
+    let (mut engine, tail, reuse_start) = prepare_persistent_flat_tail_engine(&path);
+    let above_len = 8 * tail.len().get();
+    engine
+        .append(&vec![0u8; usize::try_from(above_len).unwrap()])
+        .unwrap();
+    engine.space.seed_persisted(
+        Some(ManagerKind::Flat),
+        Extent::new(reuse_start, ByteLength::new(512)).unwrap(),
+    );
+    engine.space.finish_seed();
+
+    let len_before = engine.image.len();
+    let ext_before = engine
+        .context
+        .superblock()
+        .superblock_extension_address()
+        .unwrap();
+    let root = engine
+        .context
+        .address_map()
+        .to_physical(engine.context.superblock().root_group_address())
+        .unwrap();
+
+    disk_log::start();
+    engine.shrink_to_the_trailing_free_run(root).unwrap();
+    let recording = disk_log::finish();
+
+    assert!(recording.events.is_empty(), "{:?}", recording.events);
+    assert_eq!(engine.image.len(), len_before);
+    assert_eq!(
+        engine
+            .context
+            .superblock()
+            .superblock_extension_address()
+            .unwrap(),
+        ext_before
+    );
+}
+
+#[test]
+fn shrink_to_trailing_free_run_relocates_paged_tail_at_end_of_allocation() {
+    let directory = tempfile::tempdir().unwrap();
+    let probe_path = directory.path().join("paged_probe.h5");
+    let build_paged = |file_path: &Path, page_size: u64| {
+        let mut builder = FileBuilder::new();
+        builder.with_libver_bounds(LibVer::V110, LibVer::V114);
+        builder.with_file_space_settings(
+            FileSpaceSettings::page()
+                .with_persistence(true)
+                .with_page_size(FileSpacePageSize::try_from(page_size).unwrap())
+                .with_threshold(1),
+        );
+        builder.create_dataset("keep").with_data::<u8>(&[0x11; 256]);
+        builder.write(file_path).unwrap();
+    };
+
+    let seed_raw_sections = |space: &mut SessionSpace, base: u64| {
+        let mut cursor = base;
+        for size in 1..=16u64 {
+            space.seed_persisted(
+                Some(ManagerKind::PagedSmallRaw),
+                Extent::new(RelativeAddress::new(cursor), ByteLength::new(size)).unwrap(),
+            );
+            cursor += size + 1;
+        }
+        space.finish_seed();
+    };
+
+    build_paged(&probe_path, 4_096);
+    let mut probe = support::open_engine(
+        &probe_path,
+        SyncPolicy::Always,
+        Some(WriteBuffering::Unbuffered),
+        MetadataCacheConfig::disabled(),
+    );
+    let probe_root = probe
+        .context
+        .address_map()
+        .to_physical(probe.context.superblock().root_group_address())
+        .unwrap();
+    probe.space = SessionSpace::from_strategy(
+        Some(FileSpaceStrategy::Page),
+        ByteLength::new(1),
+        FileSpacePageSize::DEFAULT,
+    );
+    seed_raw_sections(&mut probe.space, 4_096);
+    probe
+        .commit_persisting(
+            probe_root,
+            &ReturnedExtents::default(),
+            TailPlacement::Anywhere,
+        )
+        .unwrap();
+    let probe_blocks = &probe.persist.as_ref().unwrap().old_blocks;
+    let exact_page_size = probe_blocks
+        .iter()
+        .map(|extent| extent.end())
+        .max()
+        .unwrap()
+        .checked_distance_from(
+            probe_blocks
+                .iter()
+                .map(|extent| extent.start())
+                .min()
+                .unwrap(),
+        )
+        .unwrap();
+    assert!(exact_page_size >= 512);
+    drop(probe);
+
+    let path = directory.path().join("paged_shrink_at_eoa.h5");
+    build_paged(&path, exact_page_size);
+    let mut engine = support::open_engine(
+        &path,
+        SyncPolicy::Always,
+        Some(WriteBuffering::Unbuffered),
+        MetadataCacheConfig::disabled(),
+    );
+    let page_size = FileSpacePageSize::try_from(exact_page_size).unwrap();
+    let free_start = engine.end_of_allocation().unwrap();
+    assert!(free_start.get().is_multiple_of(exact_page_size));
+    let free_len = 16 * exact_page_size;
+    engine
+        .append(&vec![0u8; usize::try_from(free_len).unwrap()])
+        .unwrap();
+    let root = engine
+        .context
+        .address_map()
+        .to_physical(engine.context.superblock().root_group_address())
+        .unwrap();
+    engine.space =
+        SessionSpace::from_strategy(Some(FileSpaceStrategy::Page), ByteLength::new(1), page_size);
+    seed_raw_sections(&mut engine.space, exact_page_size);
+    engine
+        .commit_persisting(root, &ReturnedExtents::default(), TailPlacement::Anywhere)
+        .unwrap();
+
+    let old_blocks = &engine.persist.as_ref().unwrap().old_blocks;
+    let tail_start = old_blocks
+        .iter()
+        .map(|extent| extent.start())
+        .min()
+        .unwrap();
+    let tail_end = old_blocks.iter().map(|extent| extent.end()).max().unwrap();
+    assert_eq!(tail_end, engine.end_of_allocation().unwrap());
+    assert_eq!(free_start.get() + free_len, tail_start.get());
+
+    engine.space.seed_persisted(
+        Some(ManagerKind::PagedLargeGeneric),
+        Extent::new(free_start, ByteLength::new(free_len)).unwrap(),
+    );
+    engine.space.finish_seed();
+
+    let len_before = engine.image.len();
+    engine.shrink_to_the_trailing_free_run(root).unwrap();
+
+    assert!(engine.image.len() < len_before);
+    engine.close_session(false).unwrap();
+    drop(engine);
+
+    let file = File::open(&path).unwrap();
+    assert_eq!(
+        file.dataset("keep").unwrap().read::<u8>().unwrap(),
+        vec![0x11; 256]
+    );
+}
+
+#[test]
+fn release_freed_skips_disabled_aggr_strategy() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("aggr_release_freed.h5");
+    let mut builder = FileBuilder::new();
+    builder.with_file_space_settings(FileSpaceSettings::aggr());
+    builder.create_dataset("keep").with_data::<u8>(&[0x11; 256]);
+    builder.write(&path).unwrap();
+
+    let mut engine = support::open_engine(
+        &path,
+        SyncPolicy::Always,
+        Some(WriteBuffering::Unbuffered),
+        MetadataCacheConfig::disabled(),
+    );
+    assert!(engine.fresh_page_boundary.is_none());
+    assert!(!engine.space.is_enabled());
+    assert!(!engine.space.is_paged());
+    let aggregation_before = engine.aggregation.unwrap();
+    engine.append(&[0u8; 64]).unwrap();
+    assert!(engine.end_of_allocation().unwrap() > aggregation_before.eoa());
+
+    let cut = engine.release_freed(ReturnedExtents::default()).unwrap();
+    assert_eq!(cut, None);
+    assert_eq!(engine.aggregation, Some(aggregation_before));
+}
+
+#[test]
+fn release_freed_returns_none_when_tail_cut_equals_image_length() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("release_freed_equal_len.h5");
+    let mut builder = FileBuilder::new();
+    builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_threshold(1_024));
+    builder.create_dataset("keep").with_data::<u8>(&[0x11; 256]);
+    builder.write(&path).unwrap();
+
+    let mut engine = support::open_engine(
+        &path,
+        SyncPolicy::Always,
+        Some(WriteBuffering::Unbuffered),
+        MetadataCacheConfig::disabled(),
+    );
+    let eoa = engine.end_of_allocation().unwrap();
+    let unwritten = engine.reserve(16, AllocationClass::Metadata).unwrap();
+    let unwritten_stored = engine
+        .context
+        .address_map()
+        .to_stored(PhysicalAddress::new(unwritten.address()))
+        .unwrap();
+    assert_eq!(unwritten_stored, eoa);
+    assert_eq!(engine.end_of_allocation().unwrap(), eoa);
+    assert!(engine.effective_eoa().unwrap() > eoa);
+
+    let freed = ReturnedExtents::from_sorted(vec![(
+        Extent::new(unwritten_stored, ByteLength::new(16)).unwrap(),
+        FreeClass::Dead,
+    )])
+    .unwrap();
+    let cut = engine.release_freed(freed).unwrap();
+    assert_eq!(cut, None);
+    assert_eq!(engine.effective_eoa().unwrap(), eoa);
+}
+
 fn prepare_shrinking_persistent_page_engine(path: &Path) -> WriteEngine {
     let mut builder = FileBuilder::new();
     builder.with_libver_bounds(LibVer::V110, LibVer::V114);
@@ -323,4 +718,66 @@ fn prepare_shrinking_persistent_page_engine(path: &Path) -> WriteEngine {
     engine.commit().unwrap();
     assert!(engine.fsm_dirty);
     engine
+}
+
+fn prepare_persistent_flat_tail_engine(path: &Path) -> (WriteEngine, Extent, RelativeAddress) {
+    let mut builder = FileBuilder::new();
+    builder.with_file_space_settings(
+        FileSpaceSettings::fsm_aggr()
+            .with_persistence(true)
+            .with_threshold(1),
+    );
+    builder.create_dataset("keep").with_data::<u8>(&[0x11; 256]);
+    builder.write(path).unwrap();
+
+    let mut engine = support::open_engine(
+        path,
+        SyncPolicy::Always,
+        Some(WriteBuffering::Unbuffered),
+        MetadataCacheConfig::disabled(),
+    );
+    let tiny_base = engine.end_of_allocation().unwrap();
+    engine.append(&[0u8; 256]).unwrap();
+    let reuse_start = engine.end_of_allocation().unwrap();
+    engine.append(&vec![0u8; 512]).unwrap();
+    engine.append(&[0u8; 64]).unwrap();
+    engine.append(&vec![0u8; 8_192]).unwrap();
+    engine.space = SessionSpace::from_strategy(
+        Some(FileSpaceStrategy::FsmAggr),
+        ByteLength::new(1),
+        FileSpacePageSize::DEFAULT,
+    );
+    let mut cursor = tiny_base.get();
+    for size in 16..=20u64 {
+        engine.space.seed_persisted(
+            Some(ManagerKind::Flat),
+            Extent::new(RelativeAddress::new(cursor), ByteLength::new(size)).unwrap(),
+        );
+        cursor += size + 1;
+    }
+    engine.space.finish_seed();
+    let root = engine
+        .context
+        .address_map()
+        .to_physical(engine.context.superblock().root_group_address())
+        .unwrap();
+    engine
+        .commit_persisting(root, &ReturnedExtents::default(), TailPlacement::Anywhere)
+        .unwrap();
+
+    let old_blocks = &engine.persist.as_ref().unwrap().old_blocks;
+    let tail_start = old_blocks
+        .iter()
+        .map(|extent| extent.start())
+        .min()
+        .unwrap();
+    let tail_end = old_blocks.iter().map(|extent| extent.end()).max().unwrap();
+    assert_eq!(tail_end, engine.end_of_allocation().unwrap());
+    let tail = Extent::between(tail_start, tail_end).unwrap();
+    engine.space = SessionSpace::from_strategy(
+        Some(FileSpaceStrategy::FsmAggr),
+        ByteLength::new(1),
+        FileSpacePageSize::DEFAULT,
+    );
+    (engine, tail, reuse_start)
 }
