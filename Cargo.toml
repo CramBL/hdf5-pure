@@ -48,7 +48,7 @@ version = "0.49.0-rc.3"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/CramBL/hdf5-pure"
+repository = "https://github.com/hdf5-pure/hdf5-pure"
 keywords = ["hdf5", "scientific", "no-std"]
 categories = ["science", "no-std"]
 

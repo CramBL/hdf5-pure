@@ -67,7 +67,7 @@ Before merging its first release PR:
 1. Check out the approved PR revision. Keep the tree clean.
 2. `cargo login` with an API token that permits creating crates.
 3. Publish new crates with `cargo publish`, one `-p NAME` per crate. Cargo orders uploads by dependency.
-4. Add each crate's Trusted Publishing entry on crates.io: `CramBL/hdf5-pure`, workflow `release.yml`.
+4. Add each crate's Trusted Publishing entry on crates.io: `hdf5-pure/hdf5-pure`, workflow `release.yml`.
 
 For the first workspace release:
 

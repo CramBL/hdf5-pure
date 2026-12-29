@@ -1,6 +1,6 @@
 HDF5 files are hierarchical: datasets live inside groups, groups nest inside other groups, and any object (the root, a group, or a dataset) can carry typed metadata in the form of attributes. This page covers building a nested hierarchy with the write API, attaching attributes of several types, and walking the structure back when reading.
 
-A complete, runnable version of everything on this page lives in [`examples/groups_and_attributes.rs`](https://github.com/CramBL/hdf5-pure/blob/main/examples/groups_and_attributes.rs). Run it with:
+A complete, runnable version of everything on this page lives in [`examples/groups_and_attributes.rs`](https://github.com/hdf5-pure/hdf5-pure/blob/main/examples/groups_and_attributes.rs). Run it with:
 
 ```console
 $ cargo run --example groups_and_attributes
@@ -87,7 +87,7 @@ The [`AttrValue`](crate::AttrValue) variants and their HDF5 encodings are:
 
 [`AttrValue::AsciiString`](crate::AttrValue::AsciiString), [`AttrValue::AsciiStringArray`](crate::AttrValue::AsciiStringArray), and [`AttrValue::VarLenAsciiCharArray`](crate::AttrValue::VarLenAsciiCharArray) exist for compatibility with MATLAB and matio, which expect fixed-width or variable-length ASCII for certain conventional attributes. [HDF5 encodings](crate::AttrValue#hdf5-encodings) has the full type mapping.
 
-The two variable-length families differ in datatype, not in bytes. [`VarLenString`](crate::AttrValue::VarLenString) and its siblings write `H5T_STRING` with `STRSIZE = H5T_VARIABLE`, what h5py and the C library write, and what h5py reads back as a `str` and the C library as a `char *`. [`VarLenAsciiCharArray`](crate::AttrValue::VarLenAsciiCharArray) writes `H5T_VLEN { H5T_STRING { STRSIZE = 1 } }`, which MATLAB and matio expect for `MATLAB_fields` and its neighbors ([#383](https://github.com/CramBL/hdf5-pure/issues/383)).
+The two variable-length families differ in datatype, not in bytes. [`VarLenString`](crate::AttrValue::VarLenString) and its siblings write `H5T_STRING` with `STRSIZE = H5T_VARIABLE`, what h5py and the C library write, and what h5py reads back as a `str` and the C library as a `char *`. [`VarLenAsciiCharArray`](crate::AttrValue::VarLenAsciiCharArray) writes `H5T_VLEN { H5T_STRING { STRSIZE = 1 } }`, which MATLAB and matio expect for `MATLAB_fields` and its neighbors ([#383](https://github.com/hdf5-pure/hdf5-pure/issues/383)).
 
 ## Reading the hierarchy back
 

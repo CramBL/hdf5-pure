@@ -59,4 +59,4 @@ starting points documented in [the corpus notice][corpus]. Regenerating a valid
 file through a producer would discard their malformed conditions.
 
 [corpus]: ../../../fuzz/corpus/README.md
-[ci]: https://github.com/CramBL/hdf5-pure/actions/runs/41208310457/job/124557928723
+[ci]: https://github.com/hdf5-pure/hdf5-pure/actions/runs/41208310457/job/124557928723

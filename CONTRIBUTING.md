@@ -6,7 +6,7 @@ hdf5-pure is a pure-Rust reader, writer and in-place editor for HDF5 files, main
 
 ## Bug reports and feature requests
 
-File a GitHub [issue](https://github.com/CramBL/hdf5-pure/issues). Include as much information as possible. A format bug is easier debugged with the file, or with the script that wrote it:
+File a GitHub [issue](https://github.com/hdf5-pure/hdf5-pure/issues). Include as much information as possible. A format bug is easier debugged with the file, or with the script that wrote it:
 
 - **A file this crate cannot read or edit.** Attach the file, or the script that wrote it: which library (the HDF5 C library, h5py, netCDF-4, MATLAB) and which version. `h5dump -pH file.h5` prints the structure without the data, which is likely all a report needs.
 - **A file this crate wrote that another library rejects.** Attach the code that wrote it and the error the other library reported.

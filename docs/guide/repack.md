@@ -2,7 +2,7 @@
 The writer allocates surviving objects under the output policy. In-place deletion can leave unused
 space between live objects, which the operating system cannot reclaim by truncation.
 
-This page is backed by [`examples/repack.rs`](https://github.com/CramBL/hdf5-pure/blob/main/examples/repack.rs). Run it with:
+This page is backed by [`examples/repack.rs`](https://github.com/hdf5-pure/hdf5-pure/blob/main/examples/repack.rs). Run it with:
 
 ```console
 $ cargo run --example repack

@@ -573,7 +573,7 @@ impl Revisions {
 /// grows the cache when an epoch's hit rate falls below `lower_hr_threshold` and shrinks it when
 /// the rate rises above `upper_hr_threshold` or entries age out, so that a caller does not have to
 /// pick a size. Picking one is cheap here: the store is indexed and not scanned
-/// ([#367](https://github.com/CramBL/hdf5-pure/issues/367)), so a hit costs about the same at
+/// ([#367](https://github.com/hdf5-pure/hdf5-pure/issues/367)), so a hit costs about the same at
 /// 65,000 entries as at 1,000, 161 nanoseconds against 136, measured, and an over-generous budget
 /// costs memory and nothing else. The advice the algorithm would arrive at is one line, set the
 /// budget generously, and [`File::metadata_cache_stats`](crate::File::metadata_cache_stats)

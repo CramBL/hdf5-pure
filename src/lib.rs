@@ -449,7 +449,7 @@
 //! parsing and low-level I/O modules come from rustyhdf5 by the RustyStack project, MIT licensed.
 //! The README's License section links every license text.
 //!
-//! [readme-install]: https://github.com/CramBL/hdf5-pure#installation
+//! [readme-install]: https://github.com/hdf5-pure/hdf5-pure#installation
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![cfg_attr(not(feature = "std"), no_std)]
