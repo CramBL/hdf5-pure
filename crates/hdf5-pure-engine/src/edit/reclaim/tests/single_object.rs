@@ -7,7 +7,9 @@ use hdf5_pure_core::DeflateLevel;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_format::__private::Encode as _;
+use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_space::__private::FreeClass;
 use hdf5_pure_space::__private::PageType;
 use rstest::rstest;
@@ -28,6 +30,7 @@ use crate::Chunk;
 use crate::File;
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use crate::FileBuilder;
+use crate::LibVer;
 use crate::edit::WriteEngine;
 use crate::edit::group;
 use crate::edit::object_header;
@@ -320,6 +323,52 @@ fn group_mixing_symbol_table_and_group_info_is_rejected() {
     assert_eq!(
         reason,
         "a group mixes symbol-table storage with modern link storage"
+    );
+}
+
+#[test]
+fn external_storage_dataset_returns_no_reclaimed_storage() {
+    let path = test_util::temp::temp_path("external-dataset-storage.h5");
+    let mut fixture = Fixture::new();
+    let mut messages = Form::ContiguousDataset.messages(
+        &mut fixture,
+        &Datatype::i32(),
+        &[7_i32.to_le_bytes()].concat(),
+    );
+    messages.push(Message::new(MessageType::EXTERNAL_DATA_FILES, &[0; 2]));
+    let address = fixture.append_header(messages);
+    fixture.link("external", address);
+    fixture.write(&path);
+    let engine = edit_test_util::open_engine(&path);
+    let dying = collect_dying(&engine, address).unwrap();
+    assert!(dying.spans.is_empty());
+    assert!(dying.child_hard_links.is_empty());
+}
+
+#[test]
+fn zero_size_contiguous_dataset_with_defined_address_reclaims_only_its_header() {
+    let path = test_util::temp::temp_path("zero-size-contiguous-storage.h5");
+    let mut fixture = Fixture::new();
+    let data_offset = u64::try_from(fixture.image.append(&[0; 8])).unwrap();
+    let layout = file_writer::contiguous_data_layout(
+        LibVer::LATEST,
+        RelativeAddress::new(data_offset),
+        0,
+        FormatWidths::EIGHT,
+    )
+    .unwrap()
+    .to_bytes()
+    .unwrap();
+    let address = fixture.append_header(vec![Message::new(MessageType::DATA_LAYOUT, &layout)]);
+    let header_len = u64::try_from(fixture.image.as_bytes().len()).unwrap() - address;
+    fixture.link("empty_contiguous", address);
+    fixture.write(&path);
+    let engine = edit_test_util::open_engine(&path);
+    let dying = collect_dying(&engine, address).unwrap();
+    assert!(dying.child_hard_links.is_empty());
+    assert_eq!(
+        dying.spans,
+        [(range(address, header_len), FreeClass::Page(PageType::Meta))]
     );
 }
 

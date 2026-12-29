@@ -2,11 +2,12 @@ use std::fs;
 use std::io::ErrorKind;
 
 use hdf5_pure_core::FileSpacePageSize;
+use hdf5_pure_core::FileSpaceSettings;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::RelativeAddress;
 use rstest::rstest;
-use test_util::disk_log;
+use test_util::disk_log::{self, FailurePoint, IoEvent};
 use test_util_hdf5::file_space;
 
 use crate::{Error, File, FileAccessProperties, FileBuilder, SyncPolicy};
@@ -84,6 +85,77 @@ fn unpublished_append_restores_space_before_a_larger_retry(
     dataset.append(&vec![3; CHUNK_ELEMENTS]).unwrap();
     expected.extend(vec![3; CHUNK_ELEMENTS]);
     assert_image(&file.disk_bytes().unwrap(), &expected);
+    drop(dataset);
+    file.close().unwrap();
+    assert_image(&fs::read(&path).unwrap(), &expected);
+}
+
+#[test]
+fn unpublished_append_failing_before_growth_skips_truncation() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("append-rollback-no-growth.h5");
+    let mut builder = FileBuilder::new();
+    builder.with_file_space_settings(
+        FileSpaceSettings::fsm_aggr()
+            .with_persistence(true)
+            .with_threshold(1),
+    );
+    builder.create_dataset("scratch").with_data::<u8>(&vec![
+        7;
+        usize::try_from(CHUNK_BYTES * 2)
+            .unwrap()
+    ]);
+    builder
+        .create_dataset("values")
+        .with_data::<i32>(&vec![0; CHUNK_ELEMENTS])
+        .with_maxshape(&[MaxExtent::unlimited()])
+        .with_chunks(&[CHUNK_ELEMENTS as u64]);
+    builder.write(&path).unwrap();
+
+    let file = File::open_rw(&path).unwrap();
+    file.root().delete("scratch").unwrap();
+    file.commit().unwrap();
+    file.close().unwrap();
+
+    let file = File::open_rw(&path).unwrap();
+    let mut dataset = file.dataset("values").unwrap();
+    let before = file.disk_bytes().unwrap();
+    let observation = File::from_bytes(before.clone()).unwrap();
+    assert!(
+        observation
+            .persisted_free_sections()
+            .unwrap()
+            .unwrap()
+            .sections()
+            .any(|section| section.length().get() >= CHUNK_BYTES)
+    );
+    drop(observation);
+
+    disk_log::start();
+    disk_log::fail_write_after(0, 0);
+    disk_log::fail_resize_after(0, FailurePoint::Before);
+    let error = dataset.append(&vec![1; CHUNK_ELEMENTS]).unwrap_err();
+    let trace = disk_log::finish();
+    disk_log::clear_failures();
+
+    let Error::Io(error) = error else {
+        panic!("expected the injected write error, got {error:?}");
+    };
+    assert_eq!(error.kind(), ErrorKind::Other);
+    assert_eq!(error.to_string(), "injected disk write failure");
+    assert!(
+        !trace
+            .events
+            .iter()
+            .any(|event| matches!(event, IoEvent::Resize { .. })),
+        "rollback without file growth should not resize: {:?}",
+        trace.events
+    );
+    assert_eq!(file.disk_bytes().unwrap(), before);
+
+    dataset.append(&vec![2; CHUNK_ELEMENTS]).unwrap();
+    let mut expected = vec![0; CHUNK_ELEMENTS];
+    expected.extend(vec![2; CHUNK_ELEMENTS]);
     drop(dataset);
     file.close().unwrap();
     assert_image(&fs::read(&path).unwrap(), &expected);
