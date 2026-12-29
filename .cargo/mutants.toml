@@ -142,4 +142,22 @@ exclude_re = [
     # Selecting borrowed versus indexed chunk-data boundaries preserves classification semantics.
     '^crates/hdf5-pure-engine/src/edit/reclaim\.rs:(?:728|731):\d+: replace != with == in WriteEngine::collect_chunk_index_free_spans$',
     '^crates/hdf5-pure-engine/src/edit/reclaim\.rs:729:\d+: replace \|\| with && in WriteEngine::collect_chunk_index_free_spans$',
+
+    # `FlatProjection` builds one `ManagerKind::Flat` manager, so the non-flat arm is unreachable.
+    '^crates/hdf5-pure-engine/src/edit/commit/publish\.rs:\d+:\d+: (?:replace match guard block\.kind\(\) == ManagerKind::Flat with true|delete match arm \[_]) in WriteEngine::publish_persisting$',
+
+    # An empty flat projection always has `len == ext_len < appended_len <= proposed`.
+    '^crates/hdf5-pure-engine/src/edit/commit/publish\.rs:\d+:\d+: replace < with <= in WriteEngine::flat_tail_layout$',
+
+    # Enlarging the stack buffer leaves the written entry slice unchanged.
+    '^crates/hdf5-pure-engine/src/edit/commit/publish\.rs:906:\d+: replace \+ with \* in WriteEngine::write_v0v1_root_entry$',
+
+    # Subtracting a zero page offset leaves `end` and `boundary` unchanged.
+    '^crates/hdf5-pure-engine/src/edit/paged_persistence\.rs:\d+:\d+: replace > with >= in PagedPersistencePlan::reused$',
+
+    # `count <= MAX_CHUNKS` and `minimum <= 30`, so `(count - 1) * minimum` cannot overflow `u64`.
+    '^crates/hdf5-pure-engine/src/edit/paged_persistence/layout\.rs:445:\d+: replace - with [+/] in padding_chunks$',
+
+    # `count <= MAX_CHUNKS` keeps `left - reserve > maximum` when `count - index > 2`.
+    '^crates/hdf5-pure-engine/src/edit/paged_persistence/layout\.rs:460:\d+: replace \* with / in padding_chunks$',
 ]
