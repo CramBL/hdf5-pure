@@ -2,7 +2,7 @@ name: Soundness
 
 on:
   push:
-    branches: [main]
+    branches: [master]
   pull_request:
   workflow_dispatch: {}
   schedule:
@@ -62,7 +62,7 @@ jobs:
               - .github/workflows/soundness.yml
 
   # Undefined behaviour in the selected unsafe and high-risk paths `just soundness::miri` runs.
-  # Too slow for pull requests, so it runs on `main`, by schedule and on dispatch.
+  # Too slow for pull requests, so it runs on `master`, by schedule and on dispatch.
   miri:
     name: miri / ubuntu-latest
     runs-on: ubuntu-latest
@@ -100,7 +100,7 @@ jobs:
           cache-bin: false
           cache-targets: ${{ steps.image.outputs.candidate != 'true' }}
           workspaces: . -> target/${{ steps.nightly.outputs.pin }}
-          save-if: ${{ github.ref == 'refs/heads/main' && steps.image.outputs.candidate != 'true' }}
+          save-if: ${{ github.ref == 'refs/heads/master' && steps.image.outputs.candidate != 'true' }}
 
       - name: Miri
         env:
@@ -131,7 +131,7 @@ jobs:
         with:
           shared-key: heap-baseline
           cache-bin: false
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Install tools
         uses: $/.github/actions/install-tools

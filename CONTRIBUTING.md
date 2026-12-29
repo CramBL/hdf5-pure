@@ -62,7 +62,7 @@ Commits are atomic. Each commit does one thing, builds and passes the tests on i
 - A mechanical change (a rename, moving code, formatting) is a separate commit.
 - A `Cargo.lock` update is a separate commit.
 
-Our default workflow is to `rebase` a pull request onto `main`, so every commit lands as it is. When addressing review comments, fix the existing commits and force-push to your branch, which [`git absorb`](https://github.com/tummychow/git-absorb) and [`git revise`](https://github.com/mystor/git-revise) make easy. A pull request whose commits do not each stand on their own is squashed, at the maintainers' choice.
+Our default workflow is to `rebase` a pull request onto `master`, so every commit lands as it is. When addressing review comments, fix the existing commits and force-push to your branch, which [`git absorb`](https://github.com/tummychow/git-absorb) and [`git revise`](https://github.com/mystor/git-revise) make easy. A pull request whose commits do not each stand on their own is squashed, at the maintainers' choice.
 
 ### Commit messages
 
@@ -73,7 +73,7 @@ Read datatype message version 5, as HDF5 2.0 writes under latest bounds
 Preserve a version 2 object header's optional fields across in-place rewrites
 ```
 
-The body, when there is one, follows a blank line and explains why. Issue references and trailers go at the end, after a blank line: `Closes #NN`, `Signed-off-by:`, `Co-authored-by:` for a person, `Assisted-by:` for a tool. `just prose::commits` checks every commit since `origin/main`, as CI does.
+The body, when there is one, follows a blank line and explains why. Issue references and trailers go at the end, after a blank line: `Closes #NN`, `Signed-off-by:`, `Co-authored-by:` for a person, `Assisted-by:` for a tool. `just prose::commits` checks every commit since `origin/master`, as CI does.
 
 ## Testing
 

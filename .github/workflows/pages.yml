@@ -5,7 +5,7 @@ name: Pages
 
 on:
   push:
-    branches: [main]
+    branches: [master]
     paths:
       - .github/pages/**
       - .github/workflows/pages.yml

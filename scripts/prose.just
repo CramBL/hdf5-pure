@@ -3,7 +3,7 @@ set working-directory := ".."
 uv := "uv run --project scripts/python --locked"
 
 # The gate CI runs: the rule cases, the lines added since BASE and the commit messages in the range.
-default BASE="origin/main": test (added BASE)
+default BASE="origin/master": test (added BASE)
 
 # Download the style and the grammars .vale.ini pins into .vale/styles/.
 sync:
@@ -26,11 +26,11 @@ scripts:
     {{ uv }} lint-prose scripts
 
 # Every commit message in RANGE.
-commits RANGE="origin/main..HEAD":
+commits RANGE="origin/master..HEAD":
     {{ uv }} lint-prose commits {{ RANGE }}
 
 # Alerts on lines added since BASE, as GitHub annotations, failing on an error.
-added BASE="origin/main":
+added BASE="origin/master":
     {{ uv }} lint-prose added {{ BASE }}
 
 # Every surface, the whole backlog.

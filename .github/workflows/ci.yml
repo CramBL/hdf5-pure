@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [master]
   pull_request:
   workflow_dispatch: {}
   schedule:
@@ -136,7 +136,7 @@ jobs:
         with:
           shared-key: ${{ matrix.cache-prefix }}${{ matrix.use-mold && format('-{0}', steps.mold.outputs.identity) || '' }}
           cache-bin: false
-          save-if: ${{ github.ref == 'refs/heads/main' && matrix.save-cache }}
+          save-if: ${{ github.ref == 'refs/heads/master' && matrix.save-cache }}
           cache-on-failure: true
 
       - &test-tools
@@ -268,7 +268,7 @@ jobs:
       - *test-checkout
       - *test-rust
 
-      # `test / windows-latest / full` writes this cache on main.
+      # `test / windows-latest / full` writes this cache on master.
       - name: Cache Cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -399,7 +399,7 @@ jobs:
         with:
           shared-key: docs-rs
           cache-bin: false
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Install tools
         uses: $/.github/actions/install-tools

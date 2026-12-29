@@ -1,6 +1,6 @@
 This page covers building HDF5 files with [`FileBuilder`](crate::FileBuilder): creating datasets from typed Rust slices, attaching attributes, and serializing the result either to memory or to disk. It is the foundation for everything else you write to a file.
 
-A complete, self-checking version of this workflow lives in [`examples/quickstart.rs`](https://github.com/hdf5-pure/hdf5-pure/blob/main/examples/quickstart.rs). Run it with:
+A complete, self-checking version of this workflow lives in [`examples/quickstart.rs`](https://github.com/hdf5-pure/hdf5-pure/blob/master/examples/quickstart.rs). Run it with:
 
 ```console
 $ cargo run --example quickstart

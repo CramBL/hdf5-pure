@@ -2,7 +2,7 @@ name: Interop
 
 on:
   push:
-    branches: [main]
+    branches: [master]
   pull_request:
   workflow_dispatch: {}
   schedule:
@@ -109,7 +109,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          save-cache: ${{ github.ref == 'refs/heads/main' }}
+          save-cache: ${{ github.ref == 'refs/heads/master' }}
 
       - name: List the releases
         id: list
@@ -155,7 +155,7 @@ jobs:
         with:
           shared-key: ${{ matrix.os == 'windows-latest' && 'interop-opt1' || 'interop' }}
           cache-bin: false
-          save-if: ${{ github.ref == 'refs/heads/main' && matrix.version == needs.releases.outputs.latest }}
+          save-if: ${{ github.ref == 'refs/heads/master' && matrix.version == needs.releases.outputs.latest }}
 
       - name: Install tools
         uses: $/.github/actions/install-tools
@@ -165,14 +165,14 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          save-cache: ${{ github.ref == 'refs/heads/main' }}
+          save-cache: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Setup Windows zlib
         id: zlib
         if: runner.os == 'Windows'
         uses: $/.github/actions/setup-windows-zlib
         with:
-          save-cache: ${{ github.repository == 'hdf5-pure/hdf5-pure' && github.ref == 'refs/heads/main' && matrix.version == needs.releases.outputs.latest }}
+          save-cache: ${{ github.repository == 'hdf5-pure/hdf5-pure' && github.ref == 'refs/heads/master' && matrix.version == needs.releases.outputs.latest }}
 
       - name: Restore the HDF5 build
         id: hdf5-cache
@@ -186,7 +186,7 @@ jobs:
         run: just interop::hdf5-build "$HDF5_VERSION"
 
       - name: Save the HDF5 build
-        if: github.ref == 'refs/heads/main' && steps.hdf5-cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/master' && steps.hdf5-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: tmp/hdf5/${{ matrix.version }}
@@ -299,7 +299,7 @@ jobs:
           cache-bin: false
           workspaces: . -> target/matio-${{ steps.image.outputs.identity }}
           cache-targets: ${{ steps.image.outputs.candidate != 'true' }}
-          save-if: ${{ github.ref == 'refs/heads/main' && steps.image.outputs.candidate != 'true' }}
+          save-if: ${{ github.ref == 'refs/heads/master' && steps.image.outputs.candidate != 'true' }}
 
       - name: Crosscheck in the matio image
         if: matrix.os == 'ubuntu-latest'

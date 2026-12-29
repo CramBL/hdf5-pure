@@ -10,7 +10,7 @@ failures as ordinary regression tests.
 
 Run `just fuzz::fuzz-all` from the repository root. The [workflow][workflow]
 sets a per-target time budget of 30 seconds on pull requests and pushes to
-`main`, and 600 seconds on scheduled and manual runs.
+`master`, and 600 seconds on scheduled and manual runs.
 
 These are frozen mutation starting points, retained byte for byte. Their original
 producers and producer versions are unknown. No regeneration procedure or

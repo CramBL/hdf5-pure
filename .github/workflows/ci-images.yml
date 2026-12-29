@@ -2,7 +2,7 @@ name: CI images
 
 on:
   push:
-    branches: [main]
+    branches: [master]
     paths:
       - ci/images.toml
       - docker/ci/cross/**
@@ -37,7 +37,7 @@ jobs:
   publish:
     if: >-
       github.repository == 'hdf5-pure/hdf5-pure' &&
-      github.ref == 'refs/heads/main' &&
+      github.ref == 'refs/heads/master' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 30

@@ -2,7 +2,7 @@ name: Coverage
 
 on:
   push:
-    branches: [main]
+    branches: [master]
   pull_request:
   workflow_dispatch: {}
   schedule:
@@ -85,7 +85,7 @@ jobs:
           shared-key: coverage-opt1
           cache-bin: false
           workspaces: . -> target/llvm-cov-target
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/master' }}
           cache-on-failure: true
 
       - name: Install tools
@@ -102,7 +102,7 @@ jobs:
       - name: Run unit and integration tests with coverage
         run: cargo llvm-cov nextest --archive-file "${{ runner.temp }}/coverage-archive.tar.zst" --workspace-remap=. --profile ci --lcov --output-path lcov-unit.info
 
-      # Too slow for pull requests, so extended tests run on main, schedule, and dispatch.
+      # Too slow for pull requests, so extended tests run on master, schedule, and dispatch.
       - name: Run extended tests with coverage
         if: github.event_name != 'pull_request'
         run: |
@@ -110,7 +110,7 @@ jobs:
           cargo llvm-cov nextest --archive-file "${{ runner.temp }}/coverage-archive.tar.zst" --workspace-remap=. --profile extended --lcov --output-path lcov-extended.info
 
       - name: Prune extracted coverage binaries before cache save
-        if: always() && github.ref == 'refs/heads/main'
+        if: always() && github.ref == 'refs/heads/master'
         run: rm -rf target/llvm-cov-target/target target/llvm-cov-target/*.profraw
 
       - name: Upload coverage to Codecov

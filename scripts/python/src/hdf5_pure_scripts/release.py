@@ -5,7 +5,7 @@
     just release::pr 0.45.0
     just release::publish
 
-`prepare` runs on a clean checkout of main, where Cargo.toml reads the last
+`prepare` runs on a clean checkout of master, where Cargo.toml reads the last
 tag: no pull request touches the version. It checks the version against the
 tags and the manifest, rejects a patch version when the cycle's changelog
 marks a breaking change, reports the cycle's public-API delta, sets the
@@ -21,7 +21,7 @@ pushes the branch and opens the pull request.
 
 `publish` runs on the merged release commit, from the Release workflow on the
 merge or from a machine with `cargo login` and `gh auth login` done. The
-version is the manifest's. A commit on main has passed every CI guard, which
+version is the manifest's. A commit on master has passed every CI guard, which
 the branch ruleset requires to merge. It checks that the public-API delta
 allows the version, then publishes to crates.io,
 pushes the tag and creates the GitHub release. Each of those is skipped once
@@ -413,8 +413,8 @@ def prepare(args):
     tag = f"v{version}"
     branch = f"release-{tag}"
 
-    if output("git", "rev-parse", "--abbrev-ref", "HEAD") != "main":
-        fail("not on main; prepare a release from main")
+    if output("git", "rev-parse", "--abbrev-ref", "HEAD") != "master":
+        fail("not on master; prepare a release from master")
     if not worktree_clean():
         fail("working tree is dirty; commit or stash first")
     run("git", "fetch", "-q", "--tags")
@@ -542,8 +542,8 @@ def pr(args):
     tag = f"v{version}"
     branch = f"release-{tag}"
 
-    if output("git", "rev-parse", "--abbrev-ref", "HEAD") != "main":
-        fail("not on main; run this where `prepare` ran")
+    if output("git", "rev-parse", "--abbrev-ref", "HEAD") != "master":
+        fail("not on master; run this where `prepare` ran")
     current = manifest()["version"]
     if current != str(version):
         fail(
@@ -573,7 +573,7 @@ def pr(args):
         "pr",
         "create",
         "--base",
-        "main",
+        "master",
         "--head",
         branch,
         "--title",
@@ -594,14 +594,14 @@ def publish(args):
     tag = f"v{version}"
     sha = output("git", "rev-parse", "HEAD")
 
-    # The commit under HEAD is the release commit, on main, and what CI passed.
+    # The commit under HEAD is the release commit, on master, and what CI passed.
     if current != str(version):
         fail(f"Cargo.toml reads {current}, not {version}; publish from the merged release commit")
     if not worktree_clean():
         fail("working tree is dirty")
-    run("git", "fetch", "-q", "origin", "main", "refs/tags/*:refs/tags/*")
-    if subprocess.run(["git", "merge-base", "--is-ancestor", sha, "origin/main"]).returncode != 0:
-        fail("HEAD is not on origin/main")
+    run("git", "fetch", "-q", "origin", "master", "refs/tags/*:refs/tags/*")
+    if subprocess.run(["git", "merge-base", "--is-ancestor", sha, "origin/master"]).returncode != 0:
+        fail("HEAD is not on origin/master")
     if not is_release_subject(output("git", "log", "-1", "--format=%s"), tag):
         fail(f"HEAD is not the Release {tag} commit")
     if not version.is_rc and changelog_section(CHANGELOG.read_text(), str(version)) is None:
@@ -735,7 +735,7 @@ def main():
     p.set_defaults(func=pr)
 
     p = commands.add_parser(
-        "publish", help="publish from main: crates.io, the tag, the GitHub release"
+        "publish", help="publish from master: crates.io, the tag, the GitHub release"
     )
     p.add_argument("version", nargs="?", type=argument_version, help="defaults to the manifest's")
     p.add_argument(

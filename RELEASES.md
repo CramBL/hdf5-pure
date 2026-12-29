@@ -3,7 +3,7 @@
 ## Versioning
 
 `0.x.0` may break, `0.x.y` may not. Bump versions only in release pull requests.
-Between releases, `Cargo.toml` on `main` keeps the last published version.
+Between releases, `Cargo.toml` on `master` keeps the last published version.
 
 List every public API break under `### Breaking changes` in the changelog. A cycle with breaking
 changes requires a minor release, otherwise a patch. CI checks the accumulated API delta against
@@ -48,7 +48,7 @@ empty topics. Small sections and patch releases omit `####` subheadings:
 
 ## Cutting one
 
-1. Start from clean `main`. Run `just ci-local`.
+1. Start from clean `master`. Run `just ci-local`.
 2. `just release::prepare VERSION`. Optional release summary: `--summary-file PATH`.
 3. `just release::pr VERSION`, using the same version.
 4. Wait for approval and passing CI, including the workspace publication dry run.

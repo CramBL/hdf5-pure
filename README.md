@@ -10,8 +10,8 @@
   <a href="https://crates.io/crates/hdf5-pure"><img src="https://img.shields.io/crates/v/hdf5-pure.svg" alt="crates.io" /></a>
   <a href="https://crates.io/crates/hdf5-pure"><img src="https://img.shields.io/crates/d/hdf5-pure" alt="downloads" /></a>
   <a href="https://docs.rs/hdf5-pure"><img src="https://img.shields.io/docsrs/hdf5-pure" alt="docs.rs" /></a>
-  <a href="https://github.com/hdf5-pure/hdf5-pure/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/hdf5-pure/hdf5-pure/ci.yml?branch=main&label=CI" alt="CI" /></a>
-  <a href="https://github.com/hdf5-pure/hdf5-pure/actions/workflows/interop.yml"><img src="https://img.shields.io/github/actions/workflow/status/hdf5-pure/hdf5-pure/interop.yml?branch=main&label=Interop" alt="Interop" /></a>
+  <a href="https://github.com/hdf5-pure/hdf5-pure/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/hdf5-pure/hdf5-pure/ci.yml?branch=master&label=CI" alt="CI" /></a>
+  <a href="https://github.com/hdf5-pure/hdf5-pure/actions/workflows/interop.yml"><img src="https://img.shields.io/github/actions/workflow/status/hdf5-pure/hdf5-pure/interop.yml?branch=master&label=Interop" alt="Interop" /></a>
   <a href="https://app.codecov.io/gh/hdf5-pure/hdf5-pure"><img src="https://img.shields.io/codecov/c/github/hdf5-pure/hdf5-pure" alt="coverage" /></a>
   <a href="Cargo.toml"><img src="https://img.shields.io/crates/msrv/hdf5-pure" alt="MSRV" /></a>
   <a href="#license"><img src="https://img.shields.io/crates/l/hdf5-pure" alt="License" /></a>

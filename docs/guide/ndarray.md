@@ -1,6 +1,6 @@
 The `ndarray` feature adds ergonomic, rank-generic dataset I/O on top of the [`ndarray`](https://docs.rs/ndarray) crate, so multi-dimensional data round-trips without manually flattening it or tracking shapes. Shape and datatype are taken directly from the array you pass in.
 
-A runnable example lives at [`examples/ndarray_io.rs`](https://github.com/hdf5-pure/hdf5-pure/blob/main/examples/ndarray_io.rs). Run it with:
+A runnable example lives at [`examples/ndarray_io.rs`](https://github.com/hdf5-pure/hdf5-pure/blob/master/examples/ndarray_io.rs). Run it with:
 
 ```console
 $ cargo run --example ndarray_io --features ndarray
