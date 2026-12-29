@@ -114,6 +114,7 @@ impl ImageFormat {
     /// # Errors
     ///
     /// Returns [`FormatError::OffsetOverflow`] if the sum exceeds [`u64::MAX`].
+    #[inline]
     pub fn to_physical(self, stored: RelativeAddress) -> Result<PhysicalAddress, FormatError> {
         self.address_map.to_physical(stored)
     }
@@ -141,6 +142,7 @@ impl AddressMap {
     /// # Errors
     ///
     /// Returns [`FormatError::OffsetOverflow`] if the sum exceeds [`u64::MAX`].
+    #[inline]
     pub fn to_physical(self, stored: RelativeAddress) -> Result<PhysicalAddress, FormatError> {
         self.effective_base.resolve(stored)
     }
@@ -151,6 +153,7 @@ impl AddressMap {
     ///
     /// Returns [`FormatError::AddressBelowBase`] if the physical position is below the effective
     /// base.
+    #[inline]
     pub fn to_stored(self, physical: PhysicalAddress) -> Result<RelativeAddress, FormatError> {
         self.effective_base.relative(physical)
     }

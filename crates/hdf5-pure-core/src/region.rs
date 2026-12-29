@@ -77,6 +77,7 @@ impl<'a> FileRegion<'a> {
 
 impl<'a> From<&'a MetadataBytes<'_>> for FileRegion<'a> {
     /// Borrows the owner's bytes and their checked physical range.
+    #[inline]
     fn from(bytes: &'a MetadataBytes<'_>) -> Self {
         Self {
             range: bytes.range(),
@@ -103,6 +104,7 @@ impl FileRange {
     /// # Errors
     ///
     /// Returns [`FormatError::OffsetOverflow`] if the end exceeds [`u64::MAX`].
+    #[inline]
     pub fn new(start: PhysicalAddress, length: u64) -> Result<Self, FormatError> {
         Ok(Self {
             range: AddressRange::new(start, length)?,
@@ -139,6 +141,7 @@ impl FileRange {
     /// Returns `true` if both endpoints of `required` lie within this interval's endpoints.
     ///
     /// An empty range at either endpoint is contained.
+    #[inline]
     pub fn contains(self, required: Self) -> bool {
         self.range.contains(required.range)
     }
@@ -146,12 +149,14 @@ impl FileRange {
     /// Returns `true` if the intervals have at least one byte in common.
     ///
     /// Empty and adjacent intervals do not overlap.
+    #[inline]
     pub fn overlaps(self, other: Self) -> bool {
         self.range.overlaps(other.range)
     }
 
     /// Returns the nonempty physical interval common to both ranges, or `None` if they do not
     /// overlap.
+    #[inline]
     pub fn intersection(self, other: Self) -> Option<Self> {
         self.range
             .intersection(other.range)
@@ -162,6 +167,7 @@ impl FileRange {
     ///
     /// An empty interval adjoins any interval with an endpoint at that position, including
     /// another empty interval.
+    #[inline]
     pub fn adjoins(self, other: Self) -> bool {
         self.range.adjoins(other.range)
     }
@@ -170,6 +176,7 @@ impl FileRange {
     ///
     /// Adjacent intervals satisfy this relation. Two empty intervals at the same position each
     /// precede the other.
+    #[inline]
     pub fn precedes(self, other: Self) -> bool {
         self.range.precedes(other.range)
     }

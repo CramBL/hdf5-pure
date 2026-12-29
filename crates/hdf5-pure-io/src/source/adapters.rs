@@ -225,6 +225,7 @@ pub(crate) fn metadata_range(
 /// # Errors
 ///
 /// Returns [`FormatError::Source`] if `actual` differs from `len`.
+#[inline]
 pub(crate) fn require_metadata_length(
     offset: u64,
     len: usize,

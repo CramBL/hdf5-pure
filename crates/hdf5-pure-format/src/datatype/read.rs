@@ -151,6 +151,7 @@ impl Datatype {
     }
 
     /// Borrows the semantic datatype for inspection.
+    #[inline]
     pub fn datatype(&self) -> &hdf5_pure_core::Datatype {
         &self.datatype
     }
@@ -164,6 +165,7 @@ impl Datatype {
     ///
     /// Returns [`FormatError::LengthTooLarge`] if the array size at `offset_width`
     /// exceeds the four-byte datatype size field.
+    #[inline]
     pub fn element_size_at(&self, offset_width: OffsetWidth) -> Result<NonZeroU32, FormatError> {
         match self.offsets.element_width() {
             Some(width) if width != offset_width => {
@@ -174,6 +176,7 @@ impl Datatype {
     }
 
     /// Returns the semantic datatype, discarding the separate stored layout.
+    #[inline]
     pub fn into_datatype(self) -> hdf5_pure_core::Datatype {
         self.datatype
     }

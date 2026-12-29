@@ -97,36 +97,43 @@ impl<'a> ChunkedReadGeometry<'a> {
     }
 
     /// Returns the layout's chunk dimensions including the trailing element-size entry.
+    #[inline]
     pub fn raw_chunk_dimensions(&self) -> &'a [u64] {
         self.raw_chunk_dimensions
     }
 
     /// Returns the spatial chunk dimensions without the trailing element-size entry.
+    #[inline]
     pub fn chunk_dims(&self) -> &'a [u64] {
         self.extent.chunk_dims()
     }
 
     /// Returns the dataset's current dimensions.
+    #[inline]
     pub fn ds_dims(&self) -> &'a [u64] {
         self.extent.ds_dims()
     }
 
     /// Returns the chunk index layout.
+    #[inline]
     pub fn index(&self) -> ChunkIndexLayout {
         self.index
     }
 
     /// Returns the stored element size in bytes.
+    #[inline]
     pub fn element_size(&self) -> NonZeroUsize {
         self.extent.element_size()
     }
 
     /// Returns the unfiltered byte size of one chunk.
+    #[inline]
     pub fn chunk_bytes(&self) -> usize {
         self.extent.chunk_bytes()
     }
 
     /// Returns the rank-matched chunk and dataset extent geometry.
+    #[inline]
     pub fn extent_geometry(&self) -> ChunkedExtentGeometry<'a> {
         self.extent
     }
@@ -141,6 +148,7 @@ impl<'a> ChunkedReadGeometry<'a> {
     }
 
     /// Returns the [`ChunkFiltering`] policy for `chunk` at this dataset extent.
+    #[inline]
     pub fn filtering(&self, chunk: &ChunkInfo) -> ChunkFiltering {
         ChunkFiltering::for_chunk(self.flags, self.chunk_dims(), self.ds_dims(), chunk)
     }
@@ -217,26 +225,31 @@ impl<'a> ChunkedExtentGeometry<'a> {
     }
 
     /// Returns the spatial chunk dimensions.
+    #[inline]
     pub fn chunk_dims(&self) -> &'a [u64] {
         self.chunk_dims
     }
 
     /// Returns the dataset's current dimensions.
+    #[inline]
     pub fn ds_dims(&self) -> &'a [u64] {
         self.ds_dims
     }
 
     /// Returns the stored element size in bytes.
+    #[inline]
     pub fn element_size(&self) -> NonZeroUsize {
         self.element_size
     }
 
     /// Returns the unfiltered byte size of one chunk.
+    #[inline]
     pub fn chunk_bytes(&self) -> usize {
         self.chunk_bytes
     }
 
     /// Returns the logical dataset byte length.
+    #[inline]
     pub(crate) fn dataset_byte_len(&self) -> DatasetByteLen {
         self.dataset_byte_len
     }
