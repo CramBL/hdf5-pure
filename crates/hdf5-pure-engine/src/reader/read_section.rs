@@ -437,7 +437,7 @@ impl<'a> ReadSection<'a> {
 
     pub(super) fn read_elements(
         &self,
-        spec: RawReadSpec<'_>,
+        spec: &RawReadSpec<'_>,
         cache: &ChunkCache,
     ) -> Result<Vec<u8>, FormatError> {
         let physical = self.source.physical_view();

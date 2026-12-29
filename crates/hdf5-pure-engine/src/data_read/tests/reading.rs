@@ -236,7 +236,7 @@ fn unallocated_contiguous_reads_as_the_fill_value() {
     let seven = 7.0f64.to_le_bytes();
     let filled = data_read::read_raw_data_full(
         source::zero_base_bytes(&[]),
-        RawReadSpec::parse(
+        &RawReadSpec::parse(
             &layout,
             &ds,
             &dt,
@@ -326,17 +326,17 @@ fn streaming_contiguous_matches_buffered() {
 
     let spec = RawReadSpec::plain(&layout, &ds, &dt);
     let buffered =
-        data_read::read_raw_data_full(source::zero_base_bytes(&file_data), spec, TEST_WIDTHS)
+        data_read::read_raw_data_full(source::zero_base_bytes(&file_data), &spec, TEST_WIDTHS)
             .unwrap();
     let from_mem = data_read::read_raw_data_full_from_source(
         &source::zero_base_source(&BytesSource::new(&file_data)),
-        spec,
+        &spec,
         TEST_WIDTHS,
     )
     .unwrap();
     let from_seek = data_read::read_raw_data_full_from_source(
         &source::zero_base_source(&ReadSeekSource::new(std::io::Cursor::new(&file_data)).unwrap()),
-        spec,
+        &spec,
         TEST_WIDTHS,
     )
     .unwrap();
@@ -362,10 +362,10 @@ fn streaming_compact_matches_buffered() {
     let layout = DataLayout::Compact { data };
     let spec = RawReadSpec::plain(&layout, &ds, &dt);
     let buffered =
-        data_read::read_raw_data_full(source::zero_base_bytes(&[]), spec, TEST_WIDTHS).unwrap();
+        data_read::read_raw_data_full(source::zero_base_bytes(&[]), &spec, TEST_WIDTHS).unwrap();
     let streamed = data_read::read_raw_data_full_from_source(
         &source::zero_base_source(&BytesSource::new(Vec::new())),
-        spec,
+        &spec,
         TEST_WIDTHS,
     )
     .unwrap();
@@ -393,10 +393,11 @@ fn streaming_contiguous_unallocated_parity() {
     ] {
         let spec = RawReadSpec::parse(&layout, &ds, &dt, None, fill).unwrap();
         let buffered =
-            data_read::read_raw_data_full(source::zero_base_bytes(&[]), spec, TEST_WIDTHS).unwrap();
+            data_read::read_raw_data_full(source::zero_base_bytes(&[]), &spec, TEST_WIDTHS)
+                .unwrap();
         let streamed = data_read::read_raw_data_full_from_source(
             &source::zero_base_source(&BytesSource::new(Vec::new())),
-            spec,
+            &spec,
             TEST_WIDTHS,
         )
         .unwrap();
@@ -634,11 +635,11 @@ fn oversized_compact_contiguous_and_unallocated_reads_return_size_and_allocation
             available: 128,
         };
         assert_eq!(
-            data_read::read_raw_data_full(stored, spec, TEST_WIDTHS),
+            data_read::read_raw_data_full(stored, &spec, TEST_WIDTHS),
             Err(expected_eof.clone())
         );
         assert_eq!(
-            data_read::read_raw_data_full_from_source(&stored, spec, TEST_WIDTHS),
+            data_read::read_raw_data_full_from_source(&stored, &spec, TEST_WIDTHS),
             Err(expected_eof)
         );
     }
@@ -649,11 +650,11 @@ fn oversized_compact_contiguous_and_unallocated_reads_return_size_and_allocation
             target: "usize",
         };
         assert_eq!(
-            data_read::read_raw_data_full(stored, spec, TEST_WIDTHS),
+            data_read::read_raw_data_full(stored, &spec, TEST_WIDTHS),
             Err(expected_narrow.clone())
         );
         assert_eq!(
-            data_read::read_raw_data_full_from_source(&stored, spec, TEST_WIDTHS),
+            data_read::read_raw_data_full_from_source(&stored, &spec, TEST_WIDTHS),
             Err(expected_narrow)
         );
     }
@@ -674,8 +675,8 @@ fn oversized_compact_contiguous_and_unallocated_reads_return_size_and_allocation
     )
     .unwrap();
     for result in [
-        data_read::read_raw_data_full(stored, unallocated_spec, TEST_WIDTHS),
-        data_read::read_raw_data_full_from_source(&stored, unallocated_spec, TEST_WIDTHS),
+        data_read::read_raw_data_full(stored, &unallocated_spec, TEST_WIDTHS),
+        data_read::read_raw_data_full_from_source(&stored, &unallocated_spec, TEST_WIDTHS),
     ] {
         let Err(FormatError::AllocationFailed { values, .. }) = result else {
             panic!("expected AllocationFailed, got {result:?}");

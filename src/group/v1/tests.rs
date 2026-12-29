@@ -287,7 +287,7 @@ fn read_raw_data(
 ) -> Result<Vec<u8>, FormatError> {
     engine_data_read::read_raw_data_full(
         source::zero_base_bytes(file_data),
-        RawReadSpec::parse(layout, dataspace, datatype, None, FillPattern::ZERO)?,
+        &RawReadSpec::parse(layout, dataspace, datatype, None, FillPattern::ZERO)?,
         TEST_WIDTHS,
     )
 }

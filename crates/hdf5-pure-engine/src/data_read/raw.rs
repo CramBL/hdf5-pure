@@ -31,7 +31,7 @@ pub(crate) fn read_raw_data(
 ) -> Result<Vec<u8>, FormatError> {
     read_raw_data_full(
         source::zero_base_bytes(file_data),
-        RawReadSpec::parse(layout, dataspace, datatype, None, FillPattern::ZERO)?,
+        &RawReadSpec::parse(layout, dataspace, datatype, None, FillPattern::ZERO)?,
         TEST_WIDTHS,
     )
 }
@@ -48,7 +48,7 @@ pub(crate) fn read_raw_data(
 /// [`hdf5_pure_data::__private::FillPattern::buffer`], or `chunked_read::read_chunked_data`.
 pub fn read_raw_data_full(
     file_data: StoredBytes<'_>,
-    spec: RawReadSpec<'_>,
+    spec: &RawReadSpec<'_>,
     widths: FormatWidths,
 ) -> Result<Vec<u8>, FormatError> {
     match read_execution::plan_whole_read(spec)? {
@@ -71,7 +71,7 @@ pub fn read_raw_data_full(
 /// [`chunked_read::read_chunked_data_cached`].
 pub(crate) fn read_raw_data_cached(
     file_data: StoredBytes<'_>,
-    spec: RawReadSpec<'_>,
+    spec: &RawReadSpec<'_>,
     widths: FormatWidths,
     cache: &ChunkCache,
 ) -> Result<Vec<u8>, FormatError> {
@@ -99,7 +99,7 @@ pub(crate) fn read_raw_data_cached(
 /// [`chunked_read::read_chunked_data_from_source`].
 pub(super) fn read_raw_data_full_from_source(
     source: &(impl ReadAt<RelativeAddress> + ?Sized),
-    spec: RawReadSpec<'_>,
+    spec: &RawReadSpec<'_>,
     widths: FormatWidths,
 ) -> Result<Vec<u8>, FormatError> {
     match read_execution::plan_whole_read(spec)? {
@@ -118,7 +118,7 @@ pub(super) fn read_raw_data_full_from_source(
 /// [`chunked_read::read_chunked_data_cached_from_source`].
 pub(crate) fn read_raw_data_cached_from_source(
     source: &(impl ReadAt<RelativeAddress> + ?Sized),
-    spec: RawReadSpec<'_>,
+    spec: &RawReadSpec<'_>,
     widths: FormatWidths,
     cache: &ChunkCache,
 ) -> Result<Vec<u8>, FormatError> {

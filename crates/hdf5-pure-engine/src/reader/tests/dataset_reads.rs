@@ -121,12 +121,8 @@ fn empty_region_reads_preserve_layout_errors(
 ) {
     let dataspace = Dataspace::simple(vec![0], None).unwrap();
     let datatype = Datatype::u8();
-    let region = ReadRegion::parse(
-        RawReadSpec::plain(&layout, &dataspace, &datatype),
-        &[0],
-        &[0],
-    )
-    .unwrap();
+    let spec = RawReadSpec::plain(&layout, &dataspace, &datatype);
+    let region = ReadRegion::parse(&spec, &[0], &[0]).unwrap();
     let result = read_region_framed(
         &source::zero_base_source(&BytesSource::new(&[])),
         &region,
@@ -147,12 +143,8 @@ fn compact_regions_read_selected_columns() {
     };
     let dataspace = Dataspace::simple(vec![4, 4], None).unwrap();
     let datatype = Datatype::u8();
-    let region = ReadRegion::parse(
-        RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap(),
-        &[1, 2],
-        &[2, 2],
-    )
-    .unwrap();
+    let spec = RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
+    let region = ReadRegion::parse(&spec, &[1, 2], &[2, 2]).unwrap();
     assert_eq!(
         read_region_framed(
             &source::zero_base_source(&BytesSource::new(&[])),
