@@ -1,4 +1,4 @@
-"""Feature-test coverage and selector propagation."""
+"""Workflow invariants, feature-test coverage, and selector propagation."""
 
 import os
 import subprocess
@@ -138,3 +138,68 @@ def test_local_actions_listed_in_changes_filter(workflow_path):
             if uses.startswith(prefix):
                 action_name = uses.removeprefix(prefix).split("/")[0]
                 assert f".github/actions/{action_name}/**" in filters
+
+
+PUBLISHED = (
+    "-p hdf5-pure -p hdf5-pure-core -p hdf5-pure-data -p hdf5-pure-engine "
+    "-p hdf5-pure-filter -p hdf5-pure-format -p hdf5-pure-fs -p hdf5-pure-io "
+    "-p hdf5-pure-mat -p hdf5-pure-metadata -p hdf5-pure-space"
+).split()
+PUBLISHED_ALL_FEATURES = [*PUBLISHED, "--all-features"]
+
+
+def run_mutants_diff(
+    tmp_path, args: str, diff_text: str = "diff --git a/src/lib.rs b/src/lib.rs\n"
+):
+    log = tmp_path / "calls.txt"
+    script = (
+        "set -euo pipefail\n"
+        'git() { printf "git %s\\n" "$*" >> "$CALL_LOG"; printf "%s" "$TEST_DIFF"; }\n'
+        'cargo() { local out=(); while (($#)); do if [[ "$1" == "--in-diff" ]]; then '
+        'test -f "$2"; out+=(--in-diff "<DIFF>"); shift 2; else out+=("$1"); shift; fi; done; '
+        'printf "cargo %s\\n" "${out[*]}" >> "$CALL_LOG"; }\n'
+        "export -f git cargo\n"
+        f"just soundness::mutants-diff {args}\n"
+    )
+    result = subprocess.run(
+        ["bash", "-c", script],
+        cwd=repo_root(),
+        env={**os.environ, "CALL_LOG": str(log), "TEST_DIFF": diff_text},
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    return result.stdout, [line.split() for line in log.read_text().splitlines()]
+
+
+@pytest.mark.parametrize(
+    "base, flags, expected_prefix",
+    [
+        pytest.param(None, "", PUBLISHED_ALL_FEATURES, id="defaults"),
+        pytest.param(None, "--list", PUBLISHED_ALL_FEATURES, id="flag_first"),
+        pytest.param("origin/custom", "--list", PUBLISHED_ALL_FEATURES, id="explicit_base"),
+        pytest.param(None, "-p hdf5-pure-space --list", [], id="short_package"),
+        pytest.param(
+            "origin/custom", "--package=hdf5-pure-space", [], id="explicit_base_long_package"
+        ),
+        pytest.param(None, "--workspace --list", [], id="workspace"),
+        pytest.param(None, "--features std --list", PUBLISHED, id="features"),
+        pytest.param("origin/custom", "--no-default-features", PUBLISHED, id="no_default_features"),
+        pytest.param(None, "--all-features --list", PUBLISHED, id="all_features"),
+    ],
+)
+def test_mutants_diff_selects_base_packages_and_features(tmp_path, base, flags, expected_prefix):
+    args = f"{base} {flags}".strip() if base else flags
+    stdout, calls = run_mutants_diff(tmp_path, args)
+    assert stdout == ""
+    assert calls == [
+        ["git", "diff", f"{base or 'origin/master'}...HEAD"],
+        ["cargo", "mutants", *expected_prefix, "--in-diff", "<DIFF>", *flags.split()],
+    ]
+
+
+def test_mutants_diff_skips_empty_diff_without_stdout(tmp_path):
+    stdout, calls = run_mutants_diff(tmp_path, "--list", diff_text="")
+    assert stdout == ""
+    assert calls == [["git", "diff", "origin/master...HEAD"]]
