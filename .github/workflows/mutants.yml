@@ -30,7 +30,7 @@ jobs:
     permissions:
       pull-requests: read
     outputs:
-      run: ${{ github.event_name != 'pull_request' || steps.filter.outputs.run == 'true' || steps.rust.outputs.src == 'true' || steps.rust.outputs.crates == 'true' }}
+      run: ${{ github.event_name != 'pull_request' || steps.filter.outputs.run == 'true' || steps.rust.outputs.crates == 'true' || steps.rust.outputs.edit_root == 'true' || steps.rust.outputs.edit == 'true' }}
     steps:
       - name: Filter the changed non-source paths
         id: filter
@@ -59,19 +59,8 @@ jobs:
         with:
           predicate-quantifier: every
           filters: |
-            src:
-              - 'src/**/*.rs'
-              - '!src/_guide/**'
-              - '!src/**/tests/**'
-              - '!src/**/tests.rs'
-              - '!src/**/*_tests.rs'
-              - '!src/**/*_test.rs'
-              - '!src/**/test_*.rs'
-              - '!src/**/test_util/**'
-              - '!src/**/native_crosschecks/**'
-              - '!src/**/native_crosschecks.rs'
             crates:
-              - 'crates/*/src/**/*.rs'
+              - 'crates/hdf5-pure-{core,data,filter,format,io,metadata,space}/src/**/*.rs'
               - '!crates/**/tests/**'
               - '!crates/**/tests.rs'
               - '!crates/**/*_tests.rs'
@@ -80,10 +69,20 @@ jobs:
               - '!crates/**/test_util/**'
               - '!crates/**/native_crosschecks/**'
               - '!crates/**/native_crosschecks.rs'
-              - '!crates/hdf5-pure-engine/src/image/logged.rs'
-              - '!crates/hdf5-pure-engine/src/reader/session_observer.rs'
               - '!crates/hdf5-pure-format/src/fixture.rs'
               - '!crates/hdf5-pure-metadata/src/filter_test_data.rs'
+            edit_root:
+              - 'crates/hdf5-pure-engine/src/edit.rs'
+            edit:
+              - 'crates/hdf5-pure-engine/src/edit/**/*.rs'
+              - '!crates/**/tests/**'
+              - '!crates/**/tests.rs'
+              - '!crates/**/*_tests.rs'
+              - '!crates/**/*_test.rs'
+              - '!crates/**/test_*.rs'
+              - '!crates/**/test_util/**'
+              - '!crates/**/native_crosschecks/**'
+              - '!crates/**/native_crosschecks.rs'
 
   # List diff mutants and compute the pull-request shard matrix.
   diff-plan:
@@ -121,29 +120,24 @@ jobs:
           if [[ -n "$diff_paths" ]]; then
             while IFS= read -r path; do
               case "$path" in
-                src/_guide/* \
-                | */tests/* | */tests.rs | *_tests.rs | *_test.rs \
+                */tests/* | */tests.rs | *_tests.rs | *_test.rs \
                 | */test_*.rs | */test_util/* \
                 | */native_crosschecks/* | */native_crosschecks.rs \
-                | crates/hdf5-pure-engine/src/image/logged.rs \
-                | crates/hdf5-pure-engine/src/reader/session_observer.rs \
                 | crates/hdf5-pure-format/src/fixture.rs \
                 | crates/hdf5-pure-metadata/src/filter_test_data.rs)
                   continue
                   ;;
-                src/*.rs)
+                crates/hdf5-pure-core/src/*.rs \
+                | crates/hdf5-pure-data/src/*.rs \
+                | crates/hdf5-pure-filter/src/*.rs \
+                | crates/hdf5-pure-format/src/*.rs \
+                | crates/hdf5-pure-io/src/*.rs \
+                | crates/hdf5-pure-metadata/src/*.rs \
+                | crates/hdf5-pure-space/src/*.rs \
+                | crates/hdf5-pure-engine/src/edit.rs \
+                | crates/hdf5-pure-engine/src/edit/*.rs)
                   run=true
                   break
-                  ;;
-                crates/*/*.rs)
-                  pkg_and_rest="${path#crates/}"
-                  pkg="${pkg_and_rest%%/*}"
-                  rest="${pkg_and_rest#*/}"
-                  if [[ "$rest" == src/*.rs && -f "crates/${pkg}/Cargo.toml" ]] \
-                    && ! grep -qE '^[[:space:]]*publish[[:space:]]*=[[:space:]]*false([[:space:]]|$|#)' "crates/${pkg}/Cargo.toml"; then
-                    run=true
-                    break
-                  fi
                   ;;
               esac
             done <<< "$diff_paths"
