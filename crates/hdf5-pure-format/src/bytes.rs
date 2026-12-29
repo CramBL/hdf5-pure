@@ -576,7 +576,7 @@ pub(crate) struct ByteCursor<'a> {
 
 impl<'a> ByteCursor<'a> {
     /// Returns a cursor at the start of `data`.
-    pub(crate) fn new(data: &'a [u8]) -> Self {
+    pub(crate) const fn new(data: &'a [u8]) -> Self {
         Self {
             remaining: data,
             input_len: data.len(),
@@ -603,7 +603,7 @@ impl<'a> ByteCursor<'a> {
     }
 
     /// Returns the offset of the next byte in the original input.
-    pub(crate) fn position(&self) -> usize {
+    pub(crate) const fn position(&self) -> usize {
         // Every constructor and mutation retains a suffix of the original input.
         // This subtraction is exact for every constructible cursor.
         let Self {
@@ -614,7 +614,7 @@ impl<'a> ByteCursor<'a> {
     }
 
     /// Borrows the unread suffix for the original input's lifetime.
-    pub(crate) fn remaining(&self) -> &'a [u8] {
+    pub(crate) const fn remaining(&self) -> &'a [u8] {
         self.remaining
     }
 

@@ -37,29 +37,38 @@ impl ElementCount {
     }
 
     /// Returns a positive element count, or [`None`] if this count is zero.
-    pub fn nonzero(self) -> Option<NonZeroElementCount> {
+    pub const fn nonzero(self) -> Option<NonZeroElementCount> {
         NonZeroElementCount::new(self.0)
     }
 
     /// Adds `other`, returning [`None`] on [`u64`] overflow.
-    pub fn checked_add(self, other: Self) -> Option<Self> {
-        self.0.checked_add(other.0).map(Self)
+    pub const fn checked_add(self, other: Self) -> Option<Self> {
+        match self.0.checked_add(other.0) {
+            Some(value) => Some(Self(value)),
+            None => None,
+        }
     }
 
     /// Subtracts `other`, returning [`None`] if it exceeds this count.
-    pub fn checked_sub(self, other: Self) -> Option<Self> {
-        self.0.checked_sub(other.0).map(Self)
+    pub const fn checked_sub(self, other: Self) -> Option<Self> {
+        match self.0.checked_sub(other.0) {
+            Some(value) => Some(Self(value)),
+            None => None,
+        }
     }
 
     /// Multiplies element counts, returning [`None`] on [`u64`] overflow.
-    pub fn checked_mul(self, other: Self) -> Option<Self> {
-        self.0.checked_mul(other.0).map(Self)
+    pub const fn checked_mul(self, other: Self) -> Option<Self> {
+        match self.0.checked_mul(other.0) {
+            Some(value) => Some(Self(value)),
+            None => None,
+        }
     }
 
     /// Returns the number of chunks needed for this count, rounding up partial chunks.
     ///
     /// An empty element count requires zero chunks.
-    pub fn chunks(self, chunk: NonZeroElementCount) -> SlotCount {
+    pub const fn chunks(self, chunk: NonZeroElementCount) -> SlotCount {
         SlotCount::new(self.0.div_ceil(chunk.0.get()))
     }
 
@@ -131,8 +140,11 @@ impl ElementSize {
     }
 
     /// Returns the byte length of `count` elements, or [`None`] on [`u64`] overflow.
-    pub fn byte_length(self, count: ElementCount) -> Option<ByteLength> {
-        self.0.get().checked_mul(count.0).map(ByteLength::new)
+    pub const fn byte_length(self, count: ElementCount) -> Option<ByteLength> {
+        match self.0.get().checked_mul(count.0) {
+            Some(bytes) => Some(ByteLength::new(bytes)),
+            None => None,
+        }
     }
 }
 

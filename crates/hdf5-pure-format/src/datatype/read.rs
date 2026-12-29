@@ -152,7 +152,7 @@ impl Datatype {
 
     /// Borrows the semantic datatype for inspection.
     #[inline]
-    pub fn datatype(&self) -> &hdf5_pure_core::Datatype {
+    pub const fn datatype(&self) -> &hdf5_pure_core::Datatype {
         &self.datatype
     }
 

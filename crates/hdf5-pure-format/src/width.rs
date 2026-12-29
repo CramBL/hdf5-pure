@@ -68,17 +68,16 @@ pub(crate) const fn offset_width_max(width: OffsetWidth) -> u64 {
     u64::MAX >> (64 - 8 * width.get())
 }
 
-pub(crate) fn offset_width_holds(width: OffsetWidth, address: u64) -> bool {
+pub(crate) const fn offset_width_holds(width: OffsetWidth, address: u64) -> bool {
     address == u64::MAX
-        || address
-            .checked_shr(8 * u32::from(width.get()))
-            .is_none_or(|high| high == 0)
+        || matches!(
+            address.checked_shr(8 * (width.get() as u32)),
+            None | Some(0)
+        )
 }
 
-pub(crate) fn length_width_holds(width: LengthWidth, length: u64) -> bool {
-    length
-        .checked_shr(8 * u32::from(width.get()))
-        .is_none_or(|high| high == 0)
+pub(crate) const fn length_width_holds(width: LengthWidth, length: u64) -> bool {
+    matches!(length.checked_shr(8 * (width.get() as u32)), None | Some(0))
 }
 
 pub(crate) const fn length_width_max(width: LengthWidth) -> u64 {
