@@ -1,5 +1,6 @@
 """Workflow invariants, feature-test coverage, and selector propagation."""
 
+import json
 import os
 import subprocess
 from collections import Counter
@@ -203,3 +204,56 @@ def test_mutants_diff_skips_empty_diff_without_stdout(tmp_path):
     stdout, calls = run_mutants_diff(tmp_path, "--list", diff_text="")
     assert stdout == ""
     assert calls == [["git", "diff", "origin/master...HEAD"]]
+
+
+@pytest.mark.parametrize(
+    "scope_run, mutant_count, expected_run, expected_shards",
+    [
+        pytest.param("false", 0, "false", [], id="scope_skipped"),
+        pytest.param("true", 0, "false", [], id="zero_mutants"),
+        pytest.param("true", 1, "true", [0], id="one_mutant"),
+        pytest.param("true", 12, "true", [0], id="single_shard_max"),
+        pytest.param("true", 13, "true", [0, 1], id="two_shards"),
+        pytest.param("true", 144, "true", list(range(12)), id="max_shards"),
+        pytest.param("true", 300, "true", list(range(12)), id="capped"),
+    ],
+)
+def test_mutants_diff_plan_sizes_shards(
+    tmp_path, scope_run, mutant_count, expected_run, expected_shards
+):
+    step = next(
+        step
+        for step in load("mutants.yml")["jobs"]["diff-plan"]["steps"]
+        if step.get("id") == "plan"
+    )
+    output = tmp_path / "github_output"
+    output.write_text("")
+    just_stub = (
+        'just() { test "$*" = "soundness::mutants-diff origin/master --list --colors never"; '
+        'test "$SCOPE_RUN" = "true"; '
+        "for ((i = 1; i <= MUTANT_COUNT; i++)); do "
+        'printf "src/lib.rs:%d:1: replace a with b\\n" "$i"; done; }\n'
+        "export -f just\n"
+    )
+    subprocess.run(
+        ["bash", "-c", "set -euo pipefail\n" + just_stub + step["run"]],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "BASE": "master",
+            "SCOPE_RUN": scope_run,
+            "MUTANT_COUNT": str(mutant_count),
+            "TARGET_MUTANTS_PER_SHARD": step["env"]["TARGET_MUTANTS_PER_SHARD"],
+            "MAX_SHARDS": step["env"]["MAX_SHARDS"],
+            "GITHUB_OUTPUT": str(output),
+        },
+        check=True,
+        timeout=30,
+    )
+    outputs = dict(line.split("=", 1) for line in output.read_text().splitlines())
+    assert outputs == {
+        "run": expected_run,
+        "mutant_count": str(mutant_count),
+        "shard_count": str(len(expected_shards)),
+        "shards": json.dumps(expected_shards, separators=(",", ":")),
+    }
