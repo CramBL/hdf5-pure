@@ -22,7 +22,7 @@ use hdf5_pure_metadata::__private::global_heap;
 use hdf5_pure_metadata::__private::global_heap::GlobalHeapPayload;
 
 use super::Dataset;
-use super::dataset_state::{DatasetState, ReadStorage, StorageSettings};
+use super::dataset_state::{DatasetState, StorageSettings};
 use super::read_section::ReadSection;
 use super::sync::Shared;
 use crate::chunk_cache::CachePass;
@@ -161,18 +161,25 @@ impl<'a> DatasetReader<'a> {
         self.state()?.messages_in(self.section).dataspace()
     }
 
-    /// Returns the decoded parts of the header that an element read needs.
-    pub(super) fn prepare(&self) -> Result<PreparedRead<'_>, Error> {
+    pub(super) fn with_prepared<R>(
+        &self,
+        read: impl FnOnce(PreparedReadView<'_>) -> Result<R, Error>,
+    ) -> Result<R, Error> {
         let state = self.state()?;
-        let messages = state.messages_in(self.section);
-        let datatype = messages.datatype()?;
-        let dataspace = messages.dataspace()?;
-        Ok(PreparedRead {
-            datatype,
-            dataspace,
-            storage: state.storage(self.section)?,
-            offset_width: self.section.format_widths().offsets,
-        })
+        let offset_width = self.section.format_widths().offsets;
+        if let Some((datatype, dataspace, storage)) = state.kept_read_metadata() {
+            return read(PreparedReadView {
+                datatype,
+                dataspace,
+                storage,
+                offset_width,
+            });
+        }
+        self.with_decoded_prepared(state, offset_width, read)
+    }
+
+    pub(super) fn read_raw_bytes(&self) -> Result<Vec<u8>, Error> {
+        self.with_prepared(|prepared| self.read_bytes(&prepared.spec()?))
     }
 
     pub(super) fn read_bytes(&self, spec: &RawReadSpec<'_>) -> Result<Vec<u8>, Error> {
@@ -188,42 +195,44 @@ impl<'a> DatasetReader<'a> {
     }
 
     pub(crate) fn read_decoded<T, D: ElementDecoder<T>>(&self) -> Result<ElementRead<T>, Error> {
-        let prepared = self.prepare()?;
-        let spec = prepared.spec()?;
-        let Some((n0, rows)) = prepared.whole_read_window_rows::<T, D>(&spec)? else {
-            let bytes = self.read_bytes(&spec)?;
-            return Ok(prepared.into_stored(bytes));
-        };
-        let values = prepared.dataspace.element_count()?.to_usize()?;
-        self.read_row_band_decoded::<T, D>(&spec, 0, n0, rows, values)
-            .map(ElementRead::Decoded)
+        self.with_prepared(|prepared| {
+            let spec = prepared.spec()?;
+            let Some((n0, rows)) = prepared.whole_read_window_rows::<T, D>(&spec)? else {
+                let bytes = self.read_bytes(&spec)?;
+                return Ok(prepared.into_stored(bytes));
+            };
+            let values = prepared.dataspace.element_count()?.to_usize()?;
+            self.read_row_band_decoded::<T, D>(&spec, 0, n0, rows, values)
+                .map(ElementRead::Decoded)
+        })
     }
 
     pub(super) fn read_selection_decoded<T, D: ElementDecoder<T>>(
         &self,
         request: RegionRequest<'_>,
     ) -> Result<ElementRead<T>, Error> {
-        let prepared = self.prepare()?;
-        let spec = prepared.spec()?;
-        let region = request.parse(&spec)?;
-        let decoded_width = D::decoded_width(prepared.datatype.datatype());
-        if let Some((start_row, end_row)) = region.row_span() {
-            let storage = &prepared.storage;
-            let rows = super::typed_window_rows(
-                &storage.layout,
-                prepared.dataspace,
-                storage.element_size,
-            )?
-            .get();
-            if end_row - start_row > rows && decoded_width == spec.element_size()?.get() {
-                let values = region.byte_len() / storage.element_size;
-                return self
-                    .read_row_band_decoded::<T, D>(&spec, start_row, end_row, rows, values)
-                    .map(ElementRead::Decoded);
+        self.with_prepared(|prepared| {
+            let spec = prepared.spec()?;
+            let region = request.parse(&spec)?;
+            let decoded_width = D::decoded_width(prepared.datatype.datatype());
+            if let Some((start_row, end_row)) = region.row_span() {
+                let storage = prepared.storage;
+                let rows = super::typed_window_rows(
+                    &storage.layout,
+                    prepared.dataspace,
+                    storage.element_size,
+                )?
+                .get();
+                if end_row - start_row > rows && decoded_width == spec.element_size()?.get() {
+                    let values = region.byte_len() / storage.element_size;
+                    return self
+                        .read_row_band_decoded::<T, D>(&spec, start_row, end_row, rows, values)
+                        .map(ElementRead::Decoded);
+                }
             }
-        }
-        let bytes = self.read_region_bytes(&region)?;
-        Ok(prepared.into_stored(bytes))
+            let bytes = self.read_region_bytes(&region)?;
+            Ok(prepared.into_stored(bytes))
+        })
     }
 
     /// Reads the bytes of the object references in this dataset, with the width of each.
@@ -257,7 +266,7 @@ impl<'a> DatasetReader<'a> {
             self.section.format_widths().offsets,
         )?;
         let element_size = usize::from(width.get());
-        let bytes = self.read_bytes(&self.prepare()?.spec()?)?;
+        let bytes = self.read_raw_bytes()?;
         if !bytes.len().is_multiple_of(element_size) {
             return Err(FormatError::DataSizeMismatch {
                 expected: element_size,
@@ -274,7 +283,7 @@ impl<'a> DatasetReader<'a> {
     ) -> Result<CheckedVlDescriptors, Error> {
         let count = self.dataspace()?.element_count()?;
         data::check_vlen_element_limit(options, count)?;
-        let bytes = self.read_bytes(&self.prepare()?.spec()?)?;
+        let bytes = self.read_raw_bytes()?;
         Ok(CheckedVlDescriptors::parse(
             &bytes,
             count,
@@ -325,21 +334,41 @@ impl<'a> DatasetReader<'a> {
         &self,
         request: RegionRequest<'_>,
     ) -> Result<ElementRead<String>, Error> {
-        let prepared = self.prepare()?;
-        let bytes = self.read_region_bytes(&request.parse(&prepared.spec()?)?)?;
-        if !data::is_vlen_string_datatype(prepared.datatype.datatype()) {
-            return Ok(prepared.into_stored(bytes));
-        }
-        let offset_width = self.section.format_widths().offsets;
-        let count = bytes.len() / VariableLengthDescriptor::serialized_size(offset_width);
-        let descriptors = CheckedVlDescriptors::parse(
-            &bytes,
-            ElementCount::new(count as u64),
-            offset_width,
-            VlenStringReadOptions::default(),
-        )?;
-        self.read_vlen_strings(&descriptors)
-            .map(ElementRead::Decoded)
+        self.with_prepared(|prepared| {
+            let bytes = self.read_region_bytes(&request.parse(&prepared.spec()?)?)?;
+            if !data::is_vlen_string_datatype(prepared.datatype.datatype()) {
+                return Ok(prepared.into_stored(bytes));
+            }
+            let offset_width = self.section.format_widths().offsets;
+            let count = bytes.len() / VariableLengthDescriptor::serialized_size(offset_width);
+            let descriptors = CheckedVlDescriptors::parse(
+                &bytes,
+                ElementCount::new(count as u64),
+                offset_width,
+                VlenStringReadOptions::default(),
+            )?;
+            self.read_vlen_strings(&descriptors)
+                .map(ElementRead::Decoded)
+        })
+    }
+
+    fn with_decoded_prepared<R>(
+        &self,
+        state: &DatasetState,
+        offset_width: OffsetWidth,
+        read: impl FnOnce(PreparedReadView<'_>) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        let messages = state.messages_in(self.section);
+        let datatype = messages.datatype()?;
+        let dataspace = messages.dataspace()?;
+        state.with_storage(&messages, self.section, |storage| {
+            read(PreparedReadView {
+                datatype,
+                dataspace,
+                storage,
+                offset_width,
+            })
+        })
     }
 
     fn read_row_band_decoded<T, D: ElementDecoder<T>>(
@@ -419,53 +448,10 @@ enum DatasetRecord {
     Stored(Shared<DatasetState>),
 }
 
-/// The parsed messages of an element read, which a [`RawReadSpec`] borrows.
-pub(super) struct PreparedRead<'a> {
+#[derive(Clone, Copy)]
+pub(super) struct PreparedReadView<'a> {
     pub(super) datatype: &'a Shared<read::Datatype>,
     pub(super) dataspace: &'a Dataspace,
-    storage: ReadStorage<'a>,
-    offset_width: OffsetWidth,
-}
-
-impl PreparedRead<'_> {
-    pub(super) fn spec(&self) -> Result<RawReadSpec<'_>, FormatError> {
-        self.as_view().spec()
-    }
-
-    pub(super) fn into_stored<T>(self, bytes: Vec<u8>) -> ElementRead<T> {
-        ElementRead::Stored {
-            bytes,
-            datatype: Shared::clone(self.datatype),
-        }
-    }
-
-    fn whole_read_window_rows<T, D: ElementDecoder<T>>(
-        &self,
-        spec: &RawReadSpec<'_>,
-    ) -> Result<Option<(u64, u64)>, FormatError> {
-        self.as_view().whole_read_window_rows::<T, D>(spec)
-    }
-
-    fn as_view(&self) -> PreparedReadView<'_> {
-        let Self {
-            datatype,
-            dataspace,
-            storage,
-            offset_width,
-        } = self;
-        PreparedReadView {
-            datatype,
-            dataspace,
-            storage,
-            offset_width: *offset_width,
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-struct PreparedReadView<'a> {
-    datatype: &'a Shared<read::Datatype>,
-    dataspace: &'a Dataspace,
     storage: &'a StorageSettings,
     offset_width: OffsetWidth,
 }
@@ -481,7 +467,7 @@ impl<'a> PreparedReadView<'a> {
         })
     }
 
-    fn spec(self) -> Result<RawReadSpec<'a>, FormatError> {
+    pub(super) fn spec(self) -> Result<RawReadSpec<'a>, FormatError> {
         let Self {
             datatype,
             dataspace,
@@ -507,6 +493,13 @@ impl<'a> PreparedReadView<'a> {
             FillPattern::from_message_result(fill_value, *element_size),
             offset_width,
         )
+    }
+
+    pub(super) fn into_stored<T>(self, bytes: Vec<u8>) -> ElementRead<T> {
+        ElementRead::Stored {
+            bytes,
+            datatype: Shared::clone(self.datatype),
+        }
     }
 
     fn whole_read_window_rows<T, D: ElementDecoder<T>>(

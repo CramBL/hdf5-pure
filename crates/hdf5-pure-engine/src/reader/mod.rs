@@ -7139,9 +7139,10 @@ impl Dataset {
                     .read_vlen_strings(&descriptors)
                     .map(ElementRead::Decoded);
             }
-            let prepared = reader.prepare()?;
-            let bytes = reader.read_bytes(&prepared.spec()?)?;
-            Ok(prepared.into_stored(bytes))
+            reader.with_prepared(|prepared| {
+                let bytes = reader.read_bytes(&prepared.spec()?)?;
+                Ok(prepared.into_stored(bytes))
+            })
         })?
         .into_strings()
     }
@@ -7158,9 +7159,10 @@ impl Dataset {
     pub fn vlen_string_payload_size(&self) -> Result<u64, Error> {
         let (bytes, count) = self.with_reader(|reader| {
             require_vlen_string(reader.datatype()?)?;
-            let prepared = reader.prepare()?;
-            let bytes = reader.read_bytes(&prepared.spec()?)?;
-            Ok((bytes, prepared.dataspace.element_count()?))
+            reader.with_prepared(|prepared| {
+                let bytes = reader.read_bytes(&prepared.spec()?)?;
+                Ok((bytes, prepared.dataspace.element_count()?))
+            })
         })?;
         Ok(data::vlen_string_payload_size(
             &bytes,
@@ -7319,7 +7321,7 @@ impl Dataset {
             });
         }
         self.with_reader(|reader| {
-            let raw = reader.read_bytes(&reader.prepare()?.spec()?)?;
+            let raw = reader.read_raw_bytes()?;
             let extracted = data::extract_embedded_vl_descriptors(&raw, slots, n, options)?;
             let mut objects = Vec::with_capacity(extracted.offsets.len());
             for slot in &extracted.slots {
@@ -7547,9 +7549,14 @@ impl Dataset {
     pub fn read_raw(&self) -> Result<Vec<u8>, Error> {
         match self.read_cached_whole_raw()? {
             CachedWholeRead::Hit(bytes) => Ok(bytes),
-            CachedWholeRead::Fallback(state) => self.with_fallback_reader(state, |reader| {
-                reader.read_bytes(&reader.prepare()?.spec()?)
-            }),
+            CachedWholeRead::Fallback(state) =>
+            {
+                #[expect(
+                    clippy::redundant_closure_for_method_calls,
+                    reason = "method item fixes the DatasetReader lifetime and fails the higher-ranked bound"
+                )]
+                self.with_fallback_reader(state, |reader| reader.read_raw_bytes())
+            }
         }
     }
 
@@ -8227,9 +8234,10 @@ impl Dataset {
     pub fn read_compound<T: H5Compound>(&self) -> Result<Vec<T>, Error> {
         let (bytes, datatype) = self.with_reader(|reader| {
             data::require_compound_size(reader.datatype()?)?;
-            let prepared = reader.prepare()?;
-            let bytes = reader.read_bytes(&prepared.spec()?)?;
-            Ok((bytes, Shared::clone(prepared.datatype)))
+            reader.with_prepared(|prepared| {
+                let bytes = reader.read_bytes(&prepared.spec()?)?;
+                Ok((bytes, Shared::clone(prepared.datatype)))
+            })
         })?;
         Ok(data::decode_compound_slice(datatype.datatype(), &bytes)?)
     }
@@ -8268,7 +8276,7 @@ impl Dataset {
                 return Ok(None);
             };
             let reader = DatasetReader::stored(self, section, state);
-            let bytes = reader.read_bytes(&reader.prepare()?.spec()?)?;
+            let bytes = reader.read_raw_bytes()?;
             Ok(Some((stored.trim_end_matches('\0').to_owned(), bytes)))
         })?;
         let Some((stored, bytes)) = hashed else {
@@ -8284,7 +8292,9 @@ impl Dataset {
 
     fn read_raw_selection(&self, request: RegionRequest<'_>) -> Result<Vec<u8>, Error> {
         self.with_reader(|reader| {
-            reader.read_region_bytes(&request.parse(&reader.prepare()?.spec()?)?)
+            reader.with_prepared(|prepared| {
+                reader.read_region_bytes(&request.parse(&prepared.spec()?)?)
+            })
         })
     }
 
@@ -8293,9 +8303,10 @@ impl Dataset {
         request: RegionRequest<'_>,
     ) -> Result<(Vec<u8>, Datatype), Error> {
         self.with_reader(|reader| {
-            let prepared = reader.prepare()?;
-            let bytes = reader.read_region_bytes(&request.parse(&prepared.spec()?)?)?;
-            Ok((bytes, prepared.datatype.datatype().clone()))
+            reader.with_prepared(|prepared| {
+                let bytes = reader.read_region_bytes(&request.parse(&prepared.spec()?)?)?;
+                Ok((bytes, prepared.datatype.datatype().clone()))
+            })
         })
     }
 

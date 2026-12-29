@@ -1,10 +1,15 @@
+use core::ops::Bound;
+
 use ::test_util;
+use hdf5_pure_core::CharacterSet;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::DatatypeByteOrder;
 use hdf5_pure_core::OffsetWidth;
+use hdf5_pure_core::StringPadding;
 use hdf5_pure_data::__private::{FillPattern, RawReadSpec};
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::ChunkedLayoutFlags;
+use hdf5_pure_format::__private::VariableLengthDescriptor;
 use rstest::rstest;
 
 use super::super::*;
@@ -322,4 +327,105 @@ fn a_wide_dataset_is_refused_by_the_typed_readers() {
     ));
     // Raw reads preserve the full 32-byte payload.
     assert_eq!(ds.read_raw().unwrap().len(), 32);
+}
+
+#[test]
+fn single_window_row_selection_after_first_row_returns_stored_bytes() {
+    const ROW_ELEMENTS: u64 = TYPED_READ_WINDOW_BYTES / (2 * size_of::<u64>() as u64);
+    const FILL_VALUE: u64 = 0x0123_4567_89ab_cdef;
+
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("values")
+        .with_unallocated_storage(Datatype::u64(), &[5, ROW_ELEMENTS])
+        .with_fill_value(FILL_VALUE);
+    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    let dataset = file.dataset("values").unwrap();
+
+    let read = dataset
+        .with_reader(|reader| {
+            reader.read_selection_decoded::<u64, NumericDecoder<u64>>(RegionRequest::Rows {
+                start: Bound::Included(1),
+                end: Bound::Excluded(3),
+            })
+        })
+        .unwrap();
+    let ElementRead::Stored { bytes, datatype } = read else {
+        panic!("expected stored bytes for a single-window row selection");
+    };
+    assert_eq!(datatype.datatype(), &Datatype::u64());
+    assert_eq!(bytes.len(), (2 * ROW_ELEMENTS) as usize * size_of::<u64>());
+    let (chunks, remainder) = bytes.as_chunks::<{ size_of::<u64>() }>();
+    assert!(remainder.is_empty());
+    assert!(
+        chunks
+            .iter()
+            .all(|&chunk| chunk == FILL_VALUE.to_le_bytes())
+    );
+}
+
+#[test]
+fn multi_window_row_selection_decodes_with_exact_capacity() {
+    const ROW_ELEMENTS: u64 = TYPED_READ_WINDOW_BYTES / (2 * size_of::<u64>() as u64);
+    const FILL_VALUE: u64 = 0x0123_4567_89ab_cdef;
+
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("values")
+        .with_unallocated_storage(Datatype::u64(), &[5, ROW_ELEMENTS])
+        .with_fill_value(FILL_VALUE);
+    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    let dataset = file.dataset("values").unwrap();
+
+    let read = dataset
+        .with_reader(|reader| {
+            reader.read_selection_decoded::<u64, NumericDecoder<u64>>(RegionRequest::Rows {
+                start: Bound::Included(2),
+                end: Bound::Excluded(5),
+            })
+        })
+        .unwrap();
+    let expected_values = (3 * ROW_ELEMENTS) as usize;
+    let ElementRead::Decoded(values) = read else {
+        panic!("expected decoded values for a multi-window row selection");
+    };
+    assert_eq!(values.len(), expected_values);
+    assert_eq!(values.capacity(), expected_values);
+    assert!(values.iter().all(|&value| value == FILL_VALUE));
+}
+
+#[test]
+fn multi_window_row_selection_with_different_decoded_width_returns_stored_bytes() {
+    let element_size = VariableLengthDescriptor::serialized_size(OffsetWidth::Eight) as u64;
+    let row_elements = TYPED_READ_WINDOW_BYTES / (2 * element_size);
+    let datatype = Datatype::VariableLength(VariableLengthType::string(
+        StringPadding::NullTerminate,
+        CharacterSet::Utf8,
+    ));
+
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("values")
+        .with_unallocated_storage(datatype.clone(), &[5, row_elements]);
+    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    let dataset = file.dataset("values").unwrap();
+
+    let read = dataset
+        .with_reader(|reader| {
+            reader.read_selection_decoded::<u64, NumericDecoder<u64>>(RegionRequest::Rows {
+                start: Bound::Included(1),
+                end: Bound::Excluded(4),
+            })
+        })
+        .unwrap();
+    let ElementRead::Stored {
+        bytes,
+        datatype: stored_datatype,
+    } = read
+    else {
+        panic!("expected stored bytes when decoded width differs from stored element size");
+    };
+    assert_eq!(stored_datatype.datatype(), &datatype);
+    assert_eq!(bytes.len(), (3 * row_elements * element_size) as usize);
+    assert!(bytes.iter().all(|&byte| byte == 0));
 }
