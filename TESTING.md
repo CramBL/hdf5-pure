@@ -86,6 +86,7 @@ Apply only the requirements for the testing methods your change needs.
 | Differential fuzzing | Compare equivalent operations, including errors. Document permitted differences and bound traversal and resources. | [Differential target][differential] |
 | Snapshots | Normalize irrelevant variation and inspect changes. Keep resource-bound assertions when updating snapshots. | [Free-space snapshots][snapshots] |
 | Child processes | Bound fixture startup and execution. Clean up children and fail the parent on infrastructure errors. | [Fixture binary][child], [target declaration][targets], [interrupted writer test][child-example] |
+| Mutation testing | Run diff-scoped mutation tests on changed library lines before opening a pull request. Record verified equivalent or looping exclusions with their rationale. | [Mutation config][mutants-config], [soundness recipes][soundness], [mutants workflow][mutants-workflow] |
 | Doctests | Prefer executable examples. Justify `no_run` beside the example. Preserve public API and diagnostic checks. | [Documentation style][docstyle], [API checks][api] |
 
 ## Extended tests
@@ -126,6 +127,7 @@ Run from the repository root. Verify that focused selections execute the intende
 | Doctests | `just doctest`, `just doctest-full` |
 | Native interoperability | `just interop::test-bundled`, `just interop::test-hdf5 <version>` |
 | Extended native interoperability | `just interop::test-extended-bundled`, `just interop::test-extended-hdf5 <version>` |
+| Mutation testing | `just soundness::mutants-diff` |
 | Benchmarks | `cargo bench --locked --bench <target>`, with `-- --test` to run each case once |
 
 The `-full` recipes enable the full public feature profile. Use
@@ -147,6 +149,8 @@ the features a `-full` recipe adds.
 [interop]: scripts/interop.just
 [locking]: testing/test-util-hdf5/src/lock.rs
 [soundness]: scripts/soundness.just
+[mutants-config]: .cargo/mutants.toml
+[mutants-workflow]: .github/workflows/mutants.yml
 [portability]: scripts/portability.just
 [allocation]: testing/test-util/src/allocation.rs
 [properties]: crates/hdf5-pure-filter/src/scaleoffset/tests/properties.rs
