@@ -85,19 +85,25 @@ jobs:
               - '!crates/hdf5-pure-format/src/fixture.rs'
               - '!crates/hdf5-pure-metadata/src/filter_test_data.rs'
 
-  # Run diff-scoped mutation testing on pull requests.
-  diff:
-    name: mutants / diff
+  # List diff mutants and compute the pull-request shard matrix.
+  diff-plan:
+    name: mutants / diff-plan
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 15
     needs: changes
     if: github.event_name == 'pull_request' && needs.changes.outputs.run == 'true'
     env: &mutants-env
       # Keep unused Rust versions out of the cache compiler identity.
       RUSTUP_HOME: ${{ github.workspace }}/../rustup
+    outputs:
+      run: ${{ steps.plan.outputs.run }}
+      mutant_count: ${{ steps.plan.outputs.mutant_count }}
+      shard_count: ${{ steps.plan.outputs.shard_count }}
+      shards: ${{ steps.plan.outputs.shards }}
 
     steps:
-      - name: Checkout
+      - &mutants-diff-checkout
+        name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -125,9 +131,19 @@ jobs:
                 | crates/hdf5-pure-metadata/src/filter_test_data.rs)
                   continue
                   ;;
-                src/*.rs | crates/*/src/*.rs)
+                src/*.rs)
                   run=true
                   break
+                  ;;
+                crates/*/*.rs)
+                  pkg_and_rest="${path#crates/}"
+                  pkg="${pkg_and_rest%%/*}"
+                  rest="${pkg_and_rest#*/}"
+                  if [[ "$rest" == src/*.rs && -f "crates/${pkg}/Cargo.toml" ]] \
+                    && ! grep -qE '^[[:space:]]*publish[[:space:]]*=[[:space:]]*false([[:space:]]|$|#)' "crates/${pkg}/Cargo.toml"; then
+                    run=true
+                    break
+                  fi
                   ;;
               esac
             done <<< "$diff_paths"
@@ -138,13 +154,97 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         run: rustup toolchain install --profile minimal
 
-      - name: Install and select mold
-        id: mold
+      - name: Install tools
         if: steps.scope.outputs.run == 'true'
+        uses: $/.github/actions/install-tools
+        with:
+          tools: cargo-mutants just
+
+      - name: Plan diff shards
+        id: plan
+        env:
+          BASE: ${{ github.base_ref }}
+          SCOPE_RUN: ${{ steps.scope.outputs.run }}
+          TARGET_MUTANTS_PER_SHARD: "12"
+          MAX_SHARDS: "12"
+        run: |
+          set -euo pipefail
+          if [[ "$SCOPE_RUN" != "true" ]]; then
+            {
+              echo "run=false"
+              echo "mutant_count=0"
+              echo "shard_count=0"
+              echo "shards=[]"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          mutants_list="$(just soundness::mutants-diff "origin/$BASE" --list --colors never)"
+          if [[ -z "$mutants_list" ]]; then
+            mutant_count=0
+          else
+            mutant_count="$(printf '%s\n' "$mutants_list" | wc -l | tr -d '[:space:]')"
+          fi
+
+          if (( mutant_count == 0 )); then
+            {
+              echo "run=false"
+              echo "mutant_count=0"
+              echo "shard_count=0"
+              echo "shards=[]"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          shard_count=$(( (mutant_count + TARGET_MUTANTS_PER_SHARD - 1) / TARGET_MUTANTS_PER_SHARD ))
+          if (( shard_count > MAX_SHARDS )); then
+            shard_count="$MAX_SHARDS"
+          fi
+
+          shards="["
+          for ((shard = 0; shard < shard_count; shard++)); do
+            if (( shard > 0 )); then
+              shards+=","
+            fi
+            shards+="$shard"
+          done
+          shards+="]"
+
+          {
+            echo "run=true"
+            echo "mutant_count=${mutant_count}"
+            echo "shard_count=${shard_count}"
+            echo "shards=${shards}"
+          } >> "$GITHUB_OUTPUT"
+
+  # Run sharded diff-scoped mutation testing on pull requests.
+  diff-shard:
+    name: mutants / diff / ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    needs: diff-plan
+    if: github.event_name == 'pull_request' && needs.diff-plan.outputs.run == 'true'
+    env: *mutants-env
+
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.diff-plan.outputs.shards) }}
+
+    steps:
+      - *mutants-diff-checkout
+
+      - &mutants-rust
+        name: Install Rust
+        run: rustup toolchain install --profile minimal
+
+      - &mutants-mold
+        name: Install and select mold
+        id: mold
         uses: $/.github/actions/setup-mold
 
-      - name: Cache Cargo
-        if: steps.scope.outputs.run == 'true'
+      - &mutants-cache
+        name: Cache Cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: ${{ format('ci-test-opt1-{0}', steps.mold.outputs.identity) }}
@@ -152,31 +252,40 @@ jobs:
           save-if: false
           cache-on-failure: true
 
-      - name: Install tools
-        if: steps.scope.outputs.run == 'true'
+      - &mutants-tools
+        name: Install tools
         uses: $/.github/actions/install-tools
         with:
           tools: cargo-mutants cargo-nextest just
 
-      - name: Run diff mutation tests
-        if: steps.scope.outputs.run == 'true'
+      - name: Run diff mutation shard
         env:
           BASE: ${{ github.base_ref }}
-        run: just soundness::mutants-diff "origin/$BASE" --in-place --profile ci-test-optimized --annotations github
+          SHARD: ${{ matrix.shard }}
+          SHARD_COUNT: ${{ needs.diff-plan.outputs.shard_count }}
+        run: |
+          set -euo pipefail
+          status=0
+          just soundness::mutants-diff "origin/$BASE" --in-place --profile ci-test-optimized --baseline=skip --timeout 180 --shard "${SHARD}/${SHARD_COUNT}" --sharding round-robin --annotations github || status=$?
+          if [[ "$status" -ne 0 && "$status" -ne 2 && "$status" -ne 3 ]]; then
+            mkdir -p mutants.out
+            printf 'diff shard %s/%s exited with status %s\n' "$SHARD" "$SHARD_COUNT" "$status" > mutants.out/failed.txt
+            exit "$status"
+          fi
 
       - name: Upload mutation results
-        if: ${{ !cancelled() && steps.scope.outputs.run == 'true' }}
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mutants-diff
+          name: mutants-diff-${{ matrix.shard }}
           path: mutants.out
-          retention-days: 14
+          retention-days: 1
           if-no-files-found: ignore
 
       - name: Write step summary
         if: ${{ !cancelled() }}
         env:
-          SUMMARY_TITLE: "Mutants: diff"
+          SUMMARY_TITLE: "${{ format('Mutants: diff ({0}/{1})', matrix.shard, needs.diff-plan.outputs.shard_count) }}"
         run: &mutants-summary |
           set -euo pipefail
           {
@@ -218,6 +327,165 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # Merge pull-request diff shard outcomes, upload one report, and enforce the strict gate.
+  diff:
+    name: mutants / diff
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [diff-plan, diff-shard]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.diff-plan.result == 'success' && needs.diff-plan.outputs.run == 'true' }}
+    permissions:
+      contents: none
+
+    steps:
+      - name: Download shard results
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mutants-diff-*
+          path: artifacts
+
+      - name: Merge shard outcomes and write summary
+        env:
+          SHARD_COUNT: ${{ needs.diff-plan.outputs.shard_count }}
+          DIFF_SHARD_RESULT: ${{ needs.diff-shard.result }}
+        run: |
+          set -euo pipefail
+
+          out="mutants-diff"
+          mkdir -p "$out"
+          : > "${out}/caught.txt"
+          : > "${out}/missed.txt"
+          : > "${out}/timeout.txt"
+          : > "${out}/unviable.txt"
+          : > "${out}/failed.txt"
+
+          if [[ ! "$SHARD_COUNT" =~ ^[1-9][0-9]*$ ]]; then
+            printf 'diff-plan reported invalid shard count %s\n' "$SHARD_COUNT" >> "${out}/failed.txt"
+          else
+            for ((shard = 0; shard < SHARD_COUNT; shard++)); do
+              dir="artifacts/mutants-diff-${shard}"
+              if [[ ! -d "$dir" ]] || [[ ! -f "${dir}/caught.txt" && ! -f "${dir}/failed.txt" ]]; then
+                printf 'diff shard %s/%s artifact is missing\n' "$shard" "$SHARD_COUNT" >> "${out}/failed.txt"
+                continue
+              fi
+              for name in caught.txt missed.txt timeout.txt unviable.txt failed.txt; do
+                if [[ -f "${dir}/${name}" ]]; then
+                  cat "${dir}/${name}" >> "${out}/${name}"
+                fi
+              done
+            done
+          fi
+
+          if [[ "$DIFF_SHARD_RESULT" != "success" && ! -s "${out}/failed.txt" ]]; then
+            printf 'diff-shard job finished with result %s\n' "$DIFF_SHARD_RESULT" >> "${out}/failed.txt"
+          fi
+
+          for name in caught.txt missed.txt timeout.txt unviable.txt failed.txt; do
+            LC_ALL=C sort -o "${out}/${name}" "${out}/${name}"
+          done
+
+          write_per_file_table() {
+            local heading="$1"
+            local file="$2"
+            if [[ ! -s "$file" ]]; then
+              return
+            fi
+            echo
+            echo "#### ${heading}"
+            echo "| File | Count |"
+            echo "| --- | ---: |"
+            cut -d: -f1 "$file" | LC_ALL=C sort | uniq -c | LC_ALL=C sort -k1,1nr -k2,2 | while read -r count path; do
+              echo "| \`${path}\` | ${count} |"
+            done
+          }
+
+          {
+            echo "### Mutants: diff"
+            caught=$(wc -l < "${out}/caught.txt" | tr -d '[:space:]')
+            missed=$(wc -l < "${out}/missed.txt" | tr -d '[:space:]')
+            timeout=$(wc -l < "${out}/timeout.txt" | tr -d '[:space:]')
+            unviable=$(wc -l < "${out}/unviable.txt" | tr -d '[:space:]')
+            failed=$(wc -l < "${out}/failed.txt" | tr -d '[:space:]')
+            echo "| Outcome | Count |"
+            echo "| --- | ---: |"
+            echo "| Caught | ${caught} |"
+            echo "| Missed | ${missed} |"
+            echo "| Timeout | ${timeout} |"
+            echo "| Unviable | ${unviable} |"
+            echo "| Failed shards | ${failed} |"
+            if [[ -s "${out}/failed.txt" ]]; then
+              echo
+              echo "#### Failure"
+              echo '```text'
+              cat "${out}/failed.txt"
+              echo '```'
+            fi
+            write_per_file_table "Missed by file" "${out}/missed.txt"
+            if [[ -s "${out}/missed.txt" ]]; then
+              echo
+              echo "#### Missed"
+              echo '```text'
+              cat "${out}/missed.txt"
+              echo '```'
+            fi
+            write_per_file_table "Timeout by file" "${out}/timeout.txt"
+            if [[ -s "${out}/timeout.txt" ]]; then
+              echo
+              echo "#### Timeout"
+              echo '```text'
+              cat "${out}/timeout.txt"
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload combined mutation results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutants-diff
+          path: mutants-diff
+          retention-days: 14
+
+      - name: Enforce strict mutation gate
+        run: |
+          set -euo pipefail
+          failed_gate=0
+          failed=$(wc -l < mutants-diff/failed.txt | tr -d '[:space:]')
+          missed=$(wc -l < mutants-diff/missed.txt | tr -d '[:space:]')
+          timeout=$(wc -l < mutants-diff/timeout.txt | tr -d '[:space:]')
+          if [[ "$failed" -gt 0 ]]; then
+            while IFS= read -r line; do
+              echo "::error::${line}"
+            done < mutants-diff/failed.txt
+            failed_gate=1
+          fi
+          if [[ "$missed" -gt 0 ]]; then
+            echo "::error::diff has ${missed} missed mutant(s)"
+            failed_gate=1
+          fi
+          if [[ "$timeout" -gt 0 ]]; then
+            echo "::error::diff has ${timeout} timed-out mutant(s)"
+            failed_gate=1
+          fi
+          exit "$failed_gate"
+
+  # Enforce the required pull-request status check across the diff mutation jobs.
+  ci-mutants-guard:
+    name: ci-mutants-guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [changes, diff-plan, diff-shard, diff]
+    permissions:
+      contents: none
+    if: always() && github.event_name == 'pull_request'
+    steps:
+      - name: Fail if any dependency failed
+        if: >-
+          contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+          || (needs.changes.outputs.run == 'true' && needs.diff-plan.result == 'skipped')
+          || (needs.diff-plan.outputs.run == 'true' && (needs.diff-shard.result == 'skipped' || needs.diff.result == 'skipped'))
+        run: exit 1
+
   # Run sharded mutation testing on `hdf5-pure-space`.
   space:
     name: mutants / space / ${{ matrix.shard }}
@@ -238,29 +506,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - &mutants-rust
-        name: Install Rust
-        run: rustup toolchain install --profile minimal
-
-      - &mutants-mold
-        name: Install and select mold
-        id: mold
-        uses: $/.github/actions/setup-mold
-
-      - &mutants-cache
-        name: Cache Cargo
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: ${{ format('ci-test-opt1-{0}', steps.mold.outputs.identity) }}
-          cache-bin: false
-          save-if: false
-          cache-on-failure: true
-
-      - &mutants-tools
-        name: Install tools
-        uses: $/.github/actions/install-tools
-        with:
-          tools: cargo-mutants cargo-nextest just
+      - *mutants-rust
+      - *mutants-mold
+      - *mutants-cache
+      - *mutants-tools
 
       - name: Run space mutation shard
         env:
