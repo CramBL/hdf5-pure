@@ -484,3 +484,26 @@ def test_lint_commit_runs_no_vale_on_an_amend_without_a_body(
     commit = prose.Commit(hash="ad2e0f4", message="amend! Root\n")
 
     assert prose._lint_commit(_STUB_ENGINE, Path("."), commit) == []
+
+
+def test_released_changelog_lines_are_exempt_from_the_added_set(tmp_path: Path) -> None:
+    changelog = tmp_path / "CHANGELOG.md"
+    changelog.write_text(
+        "# Changelog\n"
+        "\n"
+        "## [Unreleased]\n"
+        "\n"
+        "A new line.\n"
+        "\n"
+        "### Added\n"
+        "\n"
+        "- One.\n"
+        "\n"
+        "## [1.0.0] - 2026-01-01\n"
+        "\n"
+        "- Old; entry.\n"
+        "\n"
+        "[1.0.0]: https://example.com\n"
+    )
+
+    assert prose._changelog_released_lines(changelog) == {11, 12, 13, 14, 15}
