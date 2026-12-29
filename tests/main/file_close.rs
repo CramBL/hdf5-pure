@@ -1,5 +1,6 @@
 use core::fmt::Debug;
 use core::panic::AssertUnwindSafe;
+use core::sync::atomic::{AtomicBool, Ordering};
 use core::time::Duration;
 use std::fs;
 use std::panic;
@@ -8,7 +9,7 @@ use std::sync::mpsc;
 use std::thread;
 
 use hdf5_pure::{
-    AttrValue, Error, File, FileAccessProperties, FileBuilder, FileCreateProperties,
+    AttrValue, Datatype, Error, File, FileAccessProperties, FileBuilder, FileCreateProperties,
     FileSpaceSettings, MaxExtent, MetadataCacheConfig, Object, ReadSeekSource,
     VlenStringReadOptions,
 };
@@ -157,6 +158,96 @@ fn strong_close_on_read_only_file_releases_shared_lock_and_invalidates_surviving
     drop(attr);
     drop(series);
     drop(root);
+}
+
+#[test]
+fn concurrent_strong_close_during_warm_reads_releases_shared_lock_and_closes_surviving_handles() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("concurrent_strong_close.h5");
+    let expected: Vec<i32> = (0..128).collect();
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("chunks")
+        .with_data(&expected)
+        .with_chunks(&[32]);
+    builder.write(&path).unwrap();
+
+    let file = File::open(&path).unwrap();
+    let independent_a = file.dataset("chunks").unwrap();
+    let independent_b = file.dataset("chunks").unwrap();
+
+    for dataset in [&independent_a, &independent_b] {
+        assert_eq!(dataset.read::<i32>().unwrap(), expected);
+        assert_eq!(dataset.datatype().unwrap(), Datatype::i32());
+        assert_eq!(dataset.chunk_cache_stats().cached_chunks(), 4);
+        dataset.reset_chunk_cache_stats();
+    }
+
+    let cloned_a = independent_a.clone();
+    let cloned_b = independent_a.clone();
+    let datasets = [independent_a, independent_b, cloned_a, cloned_b];
+
+    let stop = AtomicBool::new(false);
+    let (ready_tx, ready_rx) = mpsc::channel();
+
+    thread::scope(|scope| {
+        let _stop_on_drop = StopOnDrop(&stop);
+        let mut readers = Vec::with_capacity(datasets.len());
+        for dataset in &datasets {
+            let mut ready_tx = Some(ready_tx.clone());
+            let expected = &expected;
+            let stop = &stop;
+            readers.push(scope.spawn(move || {
+                let mut warm_reads = 0_usize;
+                while !stop.load(Ordering::Acquire) {
+                    match dataset.read::<i32>() {
+                        Ok(values) => {
+                            assert_eq!(values, *expected);
+                            warm_reads += 1;
+                        }
+                        Err(Error::FileClosed) => {}
+                        Err(err) => panic!("expected data or FileClosed, got {err:?}"),
+                    }
+                    match dataset.datatype() {
+                        Ok(datatype) => assert_eq!(datatype, Datatype::i32()),
+                        Err(Error::FileClosed) => {}
+                        Err(err) => panic!("expected datatype or FileClosed, got {err:?}"),
+                    }
+                    if warm_reads >= 16
+                        && let Some(tx) = ready_tx.take()
+                    {
+                        tx.send(()).unwrap();
+                    }
+                }
+                assert!(warm_reads >= 16);
+            }));
+        }
+        drop(ready_tx);
+
+        for _ in 0..datasets.len() {
+            ready_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        }
+
+        file.close().unwrap();
+
+        let reopened_rw = File::open_rw(&path).unwrap();
+        reopened_rw.close().unwrap();
+
+        stop.store(true, Ordering::Release);
+        for reader in readers {
+            reader.join().unwrap();
+        }
+    });
+
+    for dataset in &datasets {
+        assert_file_closed(dataset.read::<i32>());
+        assert_file_closed(dataset.datatype());
+        let stats = dataset.chunk_cache_stats();
+        assert_eq!(stats.misses(), 0);
+        assert!(stats.hits() >= 16 * 4);
+    }
+
+    drop(datasets);
 }
 
 #[test]
@@ -447,6 +538,90 @@ fn reentrant_access_inside_visit_vlen_strings_panics_without_deadlocking_concurr
     assert_file_closed(dataset.read_vlen_strings(VlenStringReadOptions::default()));
     drop(dataset);
     drop(file);
+}
+
+#[rstest]
+#[case::open_close(ReadOnlyOpenMode::Open, ReentrantCall::Close)]
+#[case::from_bytes_close(ReadOnlyOpenMode::FromBytes, ReentrantCall::Close)]
+#[case::open_read(ReadOnlyOpenMode::Open, ReentrantCall::Read)]
+#[case::from_bytes_read(ReadOnlyOpenMode::FromBytes, ReentrantCall::Read)]
+fn reentrant_close_and_read_inside_visit_vlen_strings_panic_on_read_only_files(
+    #[case] mode: ReadOnlyOpenMode,
+    #[case] call: ReentrantCall,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("vlen_reentrant.h5");
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("labels")
+        .with_vlen_strings(&["alpha", "beta"]);
+    builder
+        .create_dataset("values")
+        .with_data(&[10_i32, 20, 30]);
+    builder.write(&path).unwrap();
+
+    let file = match mode {
+        ReadOnlyOpenMode::FromBytes => File::from_bytes(fs::read(&path).unwrap()).unwrap(),
+        ReadOnlyOpenMode::Open => File::open(&path).unwrap(),
+    };
+    let labels = file.dataset("labels").unwrap();
+    let values = file.dataset("values").unwrap();
+
+    let panic_payload = panic::catch_unwind(AssertUnwindSafe(|| {
+        labels
+            .visit_vlen_strings(VlenStringReadOptions::default(), |_| match call {
+                ReentrantCall::Close => {
+                    file.clone().close().ok();
+                }
+                ReentrantCall::Read => {
+                    values.read::<i32>().ok();
+                }
+            })
+            .ok();
+    }))
+    .unwrap_err();
+
+    let message = panic_payload
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| panic_payload.downcast_ref::<&str>().copied());
+    assert_eq!(
+        message,
+        Some(
+            "re-entrant acquisition of the same ReadWriteLock on one \
+             thread: a File handle cannot be re-entered from inside a visitor or Source callback"
+        )
+    );
+    assert_eq!(
+        labels
+            .read_vlen_strings(VlenStringReadOptions::default())
+            .unwrap(),
+        ["alpha", "beta"]
+    );
+    assert_eq!(values.read::<i32>().unwrap(), [10, 20, 30]);
+    drop(values);
+    drop(labels);
+    file.close().unwrap();
+}
+
+#[derive(Clone, Copy)]
+enum ReadOnlyOpenMode {
+    FromBytes,
+    Open,
+}
+
+#[derive(Clone, Copy)]
+enum ReentrantCall {
+    Close,
+    Read,
+}
+
+struct StopOnDrop<'a>(&'a AtomicBool);
+
+impl Drop for StopOnDrop<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
 }
 
 #[derive(Clone, Copy)]
