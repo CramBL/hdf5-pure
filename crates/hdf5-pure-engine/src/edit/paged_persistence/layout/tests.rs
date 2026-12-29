@@ -347,6 +347,188 @@ fn control_count_overflow_preserves_the_count_and_increment() {
     );
 }
 
+#[test]
+fn control_count_rejects_window_crossing_two_width_boundaries() {
+    assert_eq!(
+        control_count(0, 65_274).unwrap_err(),
+        FormatError::Internal("PAGE control counts cross more than one width boundary".into())
+    );
+}
+
+#[test]
+fn root_allocation_requires_padding_capacity_strictly_greater_than_minimum_continuation() {
+    let page = FileSpacePageSize::try_from(512).unwrap();
+    let widths = FormatWidths::from_sizes(8, 8).unwrap();
+    let prefix = ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS;
+
+    let boundary_records = v2::message_records(
+        &[Message::new(MessageType::DATATYPE, &[0; 203])],
+        HeaderFlags(0),
+    );
+    assert_eq!(boundary_records.len(), 207);
+    let boundary_geometry =
+        ObjectHeaderAllocationGeometry::new(prefix, widths, &boundary_records).unwrap();
+    let minimum = *boundary_geometry.continuation_chunk_lengths(true).start();
+    let first_range = boundary_geometry.root_chunk_lengths(true).next().unwrap();
+    assert_eq!(first_range.end() - first_range.start(), minimum);
+    assert_eq!(
+        root_allocation(&boundary_geometry, page, RelativeAddress::new(0)).unwrap(),
+        extent(RelativeAddress::new(0), 239).unwrap()
+    );
+
+    let fitting_records = v2::message_records(
+        &[Message::new(MessageType::DATATYPE, &[0; 202])],
+        HeaderFlags(0),
+    );
+    assert_eq!(fitting_records.len(), 206);
+    let fitting_geometry =
+        ObjectHeaderAllocationGeometry::new(prefix, widths, &fitting_records).unwrap();
+    assert_eq!(
+        root_allocation(&fitting_geometry, page, RelativeAddress::new(0)).unwrap(),
+        extent(RelativeAddress::new(0), 237).unwrap()
+    );
+}
+
+#[test]
+fn section_summary_counts_one_byte_tail_without_double_counting_controls() {
+    let widths = FormatWidths::from_sizes(8, 8).unwrap();
+    let space = SessionSpace::from_strategy(
+        Some(FileSpaceStrategy::Page),
+        ByteLength::new(1),
+        FileSpacePageSize::DEFAULT,
+    );
+    let projection = ManagerProjection::new(space.admitted_snapshot(), widths).unwrap();
+    let summary = SectionSummary {
+        sections: 0,
+        sizes: projection.section_sizes(ManagerKind::PagedSmallMetadata),
+        extra: Vec::new(),
+    };
+    assert_eq!(summary.counts(0, Some(1), false).unwrap(), (1, 1));
+    assert_eq!(summary.counts(2, Some(1), false).unwrap(), (3, 1));
+}
+
+#[test]
+fn padding_chunks_emits_single_chunk_when_aligned_remaining_equals_maximum() {
+    let page = FileSpacePageSize::try_from(512).unwrap();
+    let geometry = ObjectHeaderAllocationGeometry::new(
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
+        FormatWidths::from_sizes(8, 8).unwrap(),
+        &[],
+    )
+    .unwrap();
+    let maximum = (*geometry.continuation_chunk_lengths(true).end())
+        .min(*geometry.continuation_chunk_lengths(false).end());
+    assert!(!maximum.is_multiple_of(page.get()));
+
+    let mut chunks = Vec::new();
+    padding_chunks(
+        page,
+        &geometry,
+        extent(RelativeAddress::new(4_096), maximum).unwrap(),
+        true,
+        &mut chunks,
+    )
+    .unwrap();
+    assert_eq!(
+        chunks,
+        [extent(RelativeAddress::new(4_096), maximum).unwrap()]
+    );
+}
+
+#[rstest]
+#[case::non_final_segment_with_terminal(492, 532, true)]
+#[case::final_segment_without_terminal(4_096, 20, false)]
+fn padding_chunks_enforces_continued_minimum_on_non_terminal_segments(
+    #[case] start: u64,
+    #[case] len: u64,
+    #[case] terminal: bool,
+) {
+    let page = FileSpacePageSize::try_from(512).unwrap();
+    let geometry = ObjectHeaderAllocationGeometry::new(
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
+        FormatWidths::from_sizes(8, 8).unwrap(),
+        &[],
+    )
+    .unwrap();
+    let mut chunks = Vec::new();
+    let error = padding_chunks(
+        page,
+        &geometry,
+        extent(RelativeAddress::new(start), len).unwrap(),
+        terminal,
+        &mut chunks,
+    )
+    .unwrap_err();
+    assert_eq!(
+        error,
+        FormatError::Internal("PAGE padding cannot fill its planned page fragment".into())
+    );
+}
+
+#[rstest]
+#[case::two_chunks_terminal(1, true)]
+#[case::three_chunks_terminal(2, true)]
+#[case::two_chunks_continued(1, false)]
+fn padding_chunks_splits_large_page_segments_while_reserving_trailing_minimums(
+    #[case] full_max_chunks: u64,
+    #[case] terminal: bool,
+) {
+    let page = FileSpacePageSize::try_from(1 << 20).unwrap();
+    let widths = FormatWidths::from_sizes(8, 8).unwrap();
+    let geometry = ObjectHeaderAllocationGeometry::new(
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
+        widths,
+        &[],
+    )
+    .unwrap();
+    let minimum = *geometry.continuation_chunk_lengths(true).start();
+    let last_min = if terminal {
+        *geometry.continuation_chunk_lengths(false).start()
+    } else {
+        minimum
+    };
+    let maximum = (*geometry.continuation_chunk_lengths(true).end())
+        .min(*geometry.continuation_chunk_lengths(false).end());
+    let start = page.get();
+    let segment_len = full_max_chunks * maximum + 1;
+
+    let mut chunks = Vec::new();
+    padding_chunks(
+        page,
+        &geometry,
+        extent(RelativeAddress::new(start), segment_len).unwrap(),
+        terminal,
+        &mut chunks,
+    )
+    .unwrap();
+
+    let mut expected = Vec::new();
+    let mut cursor = start;
+    for _ in 0..(full_max_chunks - 1) {
+        expected.push(extent(RelativeAddress::new(cursor), maximum).unwrap());
+        cursor += maximum;
+    }
+    let penultimate_len = maximum + 1 - last_min;
+    expected.push(extent(RelativeAddress::new(cursor), penultimate_len).unwrap());
+    cursor += penultimate_len;
+    expected.push(extent(RelativeAddress::new(cursor), last_min).unwrap());
+    assert_eq!(chunks, expected);
+
+    if terminal {
+        let root = root_allocation(&geometry, page, RelativeAddress::new(0)).unwrap();
+        let mut allocation = Vec::with_capacity(chunks.len() + 1);
+        allocation.push(root);
+        allocation.extend(chunks);
+        let placed = geometry
+            .into_placed_allocation(allocation.iter().map(|chunk| chunk.range()))
+            .unwrap();
+        assert_eq!(
+            placed.chunks().len(),
+            usize::try_from(full_max_chunks + 2).unwrap()
+        );
+    }
+}
+
 proptest::proptest! {
     #![proptest_config(ProptestConfig {
         failure_persistence: Some(Box::new(

@@ -766,6 +766,56 @@ fn a_capacity_rejects_overflowing_combined_section_counts() {
     );
 }
 
+#[test]
+fn reused_tail_keeps_exact_minimum_terminal_chunk_boundary() {
+    let page = FileSpacePageSize::DEFAULT;
+    let widths = FormatWidths::from_sizes(8, 8).unwrap();
+    let prefix = format::ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS;
+    let records = extension_records(160);
+    let geometry = ObjectHeaderAllocationGeometry::new(prefix, widths, &records).unwrap();
+    let min_terminal = *geometry.continuation_chunk_lengths(false).start();
+    let extension_len = geometry
+        .root_chunk_lengths(false)
+        .map(|range| *range.start())
+        .min()
+        .unwrap();
+    let capacity =
+        ManagerCapacity::new(3, RESERVATION_SECTION_LIMIT, extension_len, widths).unwrap();
+    assert!(capacity.bytes.get() < page.get());
+
+    let hole_start = 2 * page.get() - (capacity.bytes.get() - min_terminal);
+    let hole = extent(hole_start, capacity.bytes.get());
+    assert_eq!(hole.end().get() % page.get(), min_terminal);
+
+    let mut space =
+        SessionSpace::from_strategy(Some(FileSpaceStrategy::Page), ByteLength::new(1), page);
+    space.seed_persisted(Some(ManagerKind::PagedSmallMetadata), hole);
+    space.seed_persisted(
+        Some(ManagerKind::PagedSmallRaw),
+        extent(4 * page.get() + 64, 64),
+    );
+    space.finish_seed();
+    assert_eq!(space.paged_tail_section_limit([]).unwrap(), 3);
+
+    let plan = PagedPersistencePlan::new(
+        &space,
+        RelativeAddress::new(8 * page.get()),
+        &[],
+        &[],
+        &geometry,
+        true,
+    )
+    .unwrap()
+    .unwrap();
+    assert!(!plan.tail.appended);
+    assert_eq!(plan.tail.allocation, hole);
+    assert_eq!(plan.extension.last().unwrap().end(), hole.end());
+    let trailing_gap = extent(hole.end().get() - min_terminal, min_terminal);
+    assert!(!plan.tail.post.sections().metadata().contains(&trailing_gap));
+    assert_complete_capacity(&plan, widths, extension_len);
+    assert_emitted_manager_sections(&plan, widths);
+}
+
 enum Managers {
     All,
     Metadata,

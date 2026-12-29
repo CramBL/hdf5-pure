@@ -1110,6 +1110,7 @@ mod tests {
     #[case::empty(1000, 0, 8, PublicationPurpose::Allocation, None)]
     #[case::staged(1000, 1, 8, PublicationPurpose::Commit, None)]
     #[case::narrow(1000, 1, 2, PublicationPurpose::Allocation, Some(2048))]
+    #[case::narrow_above_half_limit(33_000, 1, 2, PublicationPurpose::Allocation, Some(65_536))]
     #[case::wide(1000, 1, 8, PublicationPurpose::Allocation, Some(2048))]
     #[case::length_limit(60_000, 1000, 2, PublicationPurpose::Allocation, None)]
     fn flat_tail_capacity_preserves_representable_manager_allocations(
@@ -1135,5 +1136,31 @@ mod tests {
         assert_eq!(actual, capacity.unwrap_or(minimum));
         assert!(actual >= minimum);
         assert!(actual < 2 * minimum);
+    }
+
+    #[test]
+    fn flat_tail_capacity_allows_exact_maximum_section_list_allocation() {
+        let widths = FormatWidths::from_sizes(8, 2).unwrap();
+        let header_len = hdf5_pure_format::__private::free_space_manager_header_len(widths);
+        let free =
+            FreeList::from_sorted([
+                Extent::new(RelativeAddress::new(0), ByteLength::new(1)).unwrap()
+            ])
+            .unwrap();
+        let projection = ManagerProjection::new(AdmittedFreeSnapshot::flat(&free), widths).unwrap();
+        let ext_len = 131_072 - u64::from(u16::MAX) - header_len;
+        let exact =
+            super::flat_tail_capacity(ext_len, &projection, widths, PublicationPurpose::Allocation)
+                .unwrap();
+        assert_eq!(exact, 131_072);
+
+        let one_over = super::flat_tail_capacity(
+            ext_len - 1,
+            &projection,
+            widths,
+            PublicationPurpose::Allocation,
+        )
+        .unwrap();
+        assert_eq!(one_over, (ext_len - 1) + projection.encoded_len());
     }
 }
