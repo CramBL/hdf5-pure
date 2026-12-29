@@ -97,37 +97,25 @@ allocation-coverage CARGO_PROFILE="test": (filtered-chunk-memory CARGO_PROFILE)
 mutants *ARGS:
     cargo mutants "$@"
 
-# Run mutation tests on lines changed since `BASE`.
+# Run mutation tests on lines changed since a base revision (default `origin/master`).
 [positional-arguments]
-mutants-diff BASE="origin/master" *ARGS:
+mutants-diff *ARGS:
     #!/usr/bin/env bash
     set -euo pipefail
-    base="$1"
-    shift
+    if [[ "$#" -eq 0 || "$1" == -* ]]; then
+        base="origin/master"
+    else
+        base="$1"
+        shift
+    fi
     diff_file="$(mktemp)"
     trap 'rm -f "$diff_file"' EXIT
     git diff "${base}...HEAD" > "$diff_file"
     if [ ! -s "$diff_file" ]; then
-        echo "No diff against ${base}; skipping mutation tests."
+        echo "No diff against ${base}; skipping mutation tests." >&2
         exit 0
     fi
-    selects_package=false
-    selects_features=false
-    for arg in "$@"; do
-        case "$arg" in
-            --) break ;;
-            -p|-p=*|--package|--package=*|--workspace) selects_package=true ;;
-            --features|--features=*|--all-features|--no-default-features) selects_features=true ;;
-        esac
-    done
-    extra_args=()
-    if [ "$selects_package" = false ]; then
-        extra_args+=(--workspace)
-    fi
-    if [ "$selects_features" = false ]; then
-        extra_args+=(--all-features)
-    fi
-    cargo mutants "${extra_args[@]}" --in-diff "$diff_file" "$@"
+    cargo mutants {{ if ARGS =~ SELECTS { "" } else if ARGS =~ SELECTS_FEATURES { PUBLISHED } else { PUBLISHED + " --all-features" } }} --in-diff "$diff_file" "$@"
 
 # Run mutation tests on `hdf5-pure-space`.
 [positional-arguments]
