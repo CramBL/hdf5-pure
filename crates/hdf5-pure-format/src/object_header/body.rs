@@ -23,6 +23,7 @@ pub struct BorrowedBody<'a> {
 
 impl<'a> BorrowedBody<'a> {
     /// Wraps the bytes of a standalone object, whose value must end at the last byte.
+    #[inline]
     pub fn exact_object(bytes: &'a [u8]) -> Self {
         Self {
             bytes,
@@ -30,6 +31,7 @@ impl<'a> BorrowedBody<'a> {
         }
     }
 
+    #[inline]
     pub(super) fn object_header_record(bytes: &'a [u8], version: ObjectHeaderVersion) -> Self {
         Self {
             bytes,
@@ -38,11 +40,13 @@ impl<'a> BorrowedBody<'a> {
     }
 
     /// Returns every byte of the body, including any bytes after the message.
+    #[inline]
     pub fn bytes(self) -> &'a [u8] {
         self.bytes
     }
 
     /// Returns the structure the body comes from.
+    #[inline]
     pub fn origin(self) -> BodyOrigin {
         self.origin
     }
@@ -130,6 +134,7 @@ pub struct OwnedBody {
 
 impl OwnedBody {
     /// Takes the bytes of a standalone object, whose value must end at the last byte.
+    #[inline]
     pub fn exact_object(bytes: Vec<u8>) -> Self {
         Self {
             bytes,
@@ -138,6 +143,7 @@ impl OwnedBody {
     }
 
     /// Borrows the body with its origin.
+    #[inline]
     pub fn as_body(&self) -> BorrowedBody<'_> {
         BorrowedBody {
             bytes: &self.bytes,
@@ -146,11 +152,13 @@ impl OwnedBody {
     }
 
     /// Returns the structure the body comes from.
+    #[inline]
     pub fn origin(&self) -> BodyOrigin {
         self.origin
     }
 
     /// Returns every byte of the body, including any bytes after the message.
+    #[inline]
     pub fn into_bytes(self) -> Vec<u8> {
         self.bytes
     }

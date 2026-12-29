@@ -151,18 +151,21 @@ impl Dataspace {
         clippy::cast_possible_truncation,
         reason = "construction bounds the number of dimensions to one byte and resizing preserves it"
     )]
+    #[inline]
     #[must_use]
     pub fn rank(&self) -> u8 {
         self.dimensions.len() as u8
     }
 
     /// Returns the current size of each dimension in storage order.
+    #[inline]
     #[must_use]
     pub fn dimensions(&self) -> &[u64] {
         &self.dimensions
     }
 
     /// Returns the explicit maximum sizes, or [`None`] if the shape omits them.
+    #[inline]
     #[must_use]
     pub fn max_dimensions(&self) -> Option<&[MaxExtent]> {
         self.max_dimensions.as_deref()
@@ -382,6 +385,7 @@ pub trait DataspaceTypeExt {
 }
 
 impl DataspaceTypeExt for DataspaceType {
+    #[inline]
     fn type_byte(self) -> u8 {
         match self {
             Self::Scalar => TYPE_SCALAR,

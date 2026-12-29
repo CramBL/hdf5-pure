@@ -53,11 +53,13 @@ impl PhysicalAddress {
     /// # Errors
     ///
     /// Returns [`FormatError::OffsetOverflow`] if the sum exceeds [`u64::MAX`].
+    #[inline]
     pub fn checked_add(self, length: u64) -> Result<Self, FormatError> {
         Address::checked_add(self, length)
     }
 
     /// Returns the position `length` bytes before this one, or `None` if it would be below zero.
+    #[inline]
     #[must_use]
     pub fn checked_sub(self, length: u64) -> Option<Self> {
         Address::checked_sub(self, length)
@@ -79,6 +81,7 @@ impl PhysicalAddress {
     /// assert_eq!(start.checked_distance_from(end), None);
     /// assert_eq!(start.checked_distance_from(start), Some(0));
     /// ```
+    #[inline]
     #[must_use]
     pub fn checked_distance_from(self, earlier: Self) -> Option<u64> {
         Address::distance_from(self, earlier)
@@ -221,6 +224,7 @@ pub trait BaseAddressExt {
 
 #[doc(hidden)]
 impl BaseAddressExt for BaseAddress {
+    #[inline]
     fn resolve(self, stored: RelativeAddress) -> Result<PhysicalAddress, FormatError> {
         stored
             .get()
@@ -232,6 +236,7 @@ impl BaseAddressExt for BaseAddress {
             })
     }
 
+    #[inline]
     fn relative(self, at: PhysicalAddress) -> Result<RelativeAddress, FormatError> {
         at.get()
             .checked_sub(self.0)
@@ -346,12 +351,14 @@ impl RelativeAddress {
     /// # Errors
     ///
     /// Returns [`FormatError::OffsetOverflow`] if the sum exceeds [`u64::MAX`].
+    #[inline]
     pub fn checked_add(self, length: u64) -> Result<Self, FormatError> {
         Address::checked_add(self, length)
     }
 
     /// Returns the encoded address `length` bytes before this one, or `None` if it would be below
     /// zero.
+    #[inline]
     #[must_use]
     pub fn checked_sub(self, length: u64) -> Option<Self> {
         Address::checked_sub(self, length)
@@ -370,6 +377,7 @@ impl RelativeAddress {
     ///     end.checked_distance_from(start)
     /// }
     /// ```
+    #[inline]
     #[must_use]
     pub fn checked_distance_from(self, earlier: Self) -> Option<u64> {
         Address::distance_from(self, earlier)

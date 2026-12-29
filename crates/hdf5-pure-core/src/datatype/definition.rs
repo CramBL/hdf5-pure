@@ -152,6 +152,7 @@ impl Datatype {
     /// assert_eq!(vlen.stored_size(OffsetWidth::Eight)?.get(), 16);
     /// # Ok::<(), FormatError>(())
     /// ```
+    #[inline]
     pub fn stored_size(&self, offset_width: OffsetWidth) -> Result<NonZeroU32, FormatError> {
         stored_size::stored_size_with_offsets(self, Some(offset_width))
     }

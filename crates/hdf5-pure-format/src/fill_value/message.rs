@@ -239,6 +239,7 @@ impl FillValueMessage {
     }
 
     /// Returns the fill value bytes, or `None` if no fill value is defined.
+    #[inline]
     pub fn value(&self) -> Option<&[u8]> {
         self.value.as_deref()
     }
