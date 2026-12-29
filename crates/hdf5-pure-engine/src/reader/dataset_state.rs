@@ -67,6 +67,10 @@ impl DatasetState {
         }
     }
 
+    pub(super) fn kept_datatype(&self) -> Option<&Shared<read::Datatype>> {
+        self.datatype.get()
+    }
+
     pub(super) fn kept_chunked_read_metadata(
         &self,
     ) -> Option<(&Shared<read::Datatype>, &Dataspace, &StorageSettings)> {

@@ -178,6 +178,24 @@ fn a_chunk_listing_of_unallocated_storage_succeeds_with_a_damaged_datatype() {
     assert_eq!(dataset.chunks().unwrap(), []);
 }
 
+#[test]
+fn kept_datatype_is_none_before_parsing_and_returns_the_datatype_after() {
+    let mut builder = FileBuilder::new();
+    builder.create_dataset("values").with_data(&[1u32, 2]);
+    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    let dataset = file.dataset("values").unwrap();
+    let state = dataset
+        .current_state(dataset.file.content_revision())
+        .unwrap();
+
+    assert!(state.kept_datatype().is_none());
+    assert_eq!(dataset.datatype().unwrap(), Datatype::u32());
+    assert_eq!(
+        state.kept_datatype().map(|datatype| datatype.datatype()),
+        Some(&Datatype::u32()),
+    );
+}
+
 fn write_chunked(builder: &mut FileBuilder) {
     builder
         .create_dataset("values")
