@@ -79,8 +79,8 @@ impl<'a> FillPattern<'a> {
     /// Returns [`Self::ZERO`] for [`FillTime::Never`], and `self` otherwise.
     #[inline]
     #[must_use]
-    pub fn for_fill_time(self, fill_time: FillTime) -> Self {
-        if fill_time == FillTime::Never {
+    pub const fn for_fill_time(self, fill_time: FillTime) -> Self {
+        if matches!(fill_time, FillTime::Never) {
             Self::ZERO
         } else {
             self
@@ -98,7 +98,7 @@ impl<'a> FillPattern<'a> {
     /// since recording an unreadable fill value as zero would cause a decoder to
     /// treat real zeros as fill values.
     #[inline]
-    pub fn element(self) -> Result<Option<&'a [u8]>, FormatError> {
+    pub const fn element(self) -> Result<Option<&'a [u8]>, FormatError> {
         match self.0 {
             FillKind::Zero => Ok(None),
             FillKind::Value(element) => Ok(Some(element)),

@@ -32,13 +32,19 @@ impl ChunkSlot {
     }
 
     /// Advances by `count` slots, returning [`None`] on [`u64`] overflow.
-    pub fn checked_add(self, count: SlotCount) -> Option<Self> {
-        self.0.checked_add(count.0).map(Self)
+    pub const fn checked_add(self, count: SlotCount) -> Option<Self> {
+        match self.0.checked_add(count.0) {
+            Some(value) => Some(Self(value)),
+            None => None,
+        }
     }
 
     /// Returns the distance from `earlier`, or [`None`] if it follows this position.
-    pub fn checked_distance_from(self, earlier: Self) -> Option<SlotCount> {
-        self.0.checked_sub(earlier.0).map(SlotCount)
+    pub const fn checked_distance_from(self, earlier: Self) -> Option<SlotCount> {
+        match self.0.checked_sub(earlier.0) {
+            Some(value) => Some(SlotCount(value)),
+            None => None,
+        }
     }
 
     /// Converts the chunk-index position to [`usize`].
@@ -77,13 +83,19 @@ impl SlotCount {
     }
 
     /// Adds `other`, returning [`None`] on [`u64`] overflow.
-    pub fn checked_add(self, other: Self) -> Option<Self> {
-        self.0.checked_add(other.0).map(Self)
+    pub const fn checked_add(self, other: Self) -> Option<Self> {
+        match self.0.checked_add(other.0) {
+            Some(value) => Some(Self(value)),
+            None => None,
+        }
     }
 
     /// Subtracts `other`, returning [`None`] if it exceeds this count.
-    pub fn checked_sub(self, other: Self) -> Option<Self> {
-        self.0.checked_sub(other.0).map(Self)
+    pub const fn checked_sub(self, other: Self) -> Option<Self> {
+        match self.0.checked_sub(other.0) {
+            Some(value) => Some(Self(value)),
+            None => None,
+        }
     }
 
     /// Converts the slot count to [`usize`].

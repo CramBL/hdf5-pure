@@ -342,19 +342,19 @@ impl<'a> MetadataFrame<'a> {
 
     /// Returns the complete slice beginning at the frame's origin.
     #[inline]
-    pub fn bytes(self) -> &'a [u8] {
+    pub const fn bytes(self) -> &'a [u8] {
         self.region.bytes()
     }
 
     /// Returns the physical interval covered by the slice.
     #[inline]
-    pub fn range(self) -> FileRange {
+    pub const fn range(self) -> FileRange {
         self.region.range()
     }
 
     /// Returns the physical position of the slice's first byte.
     #[inline]
-    pub fn origin(self) -> PhysicalAddress {
+    pub const fn origin(self) -> PhysicalAddress {
         self.region.range().start()
     }
 

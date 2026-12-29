@@ -77,7 +77,7 @@ impl Extent {
     ///
     /// Construction rejects empty ranges, so this always returns `false`.
     #[inline]
-    pub fn is_empty(self) -> bool {
+    pub const fn is_empty(self) -> bool {
         false
     }
 
