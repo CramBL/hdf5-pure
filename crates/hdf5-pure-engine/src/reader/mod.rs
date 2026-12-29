@@ -92,7 +92,7 @@ use self::dataset_state::{DatasetMessages, DatasetState};
 #[cfg(doc)]
 use self::header_messages::HeaderMessages;
 use self::read_section::ReadSection;
-use self::sync::{CloseState, CloseStatus, ReadWriteLock, RevisionCounter, Shared};
+use self::sync::{CachedState, CloseState, CloseStatus, ReadWriteLock, RevisionCounter, Shared};
 use crate::LinkPhaseChange;
 use crate::appender::{BufferedAppender, OwnedBufferedAppender};
 use crate::chunk_cache::{CachePass, ChunkCache, ChunkCacheConfig, ChunkCacheStats};
@@ -2493,7 +2493,7 @@ impl File {
     pub fn root(&self) -> Group {
         Group {
             file: self.inner.clone(),
-            state: ReadWriteLock::new(None),
+            state: CachedState::empty(),
             path: Some(ObjectPathBuf::root()),
             creation: None,
         }
@@ -3695,7 +3695,7 @@ pub struct Group {
     /// is no header to name one. Such a handle resolves its path on every use,
     /// and installs a memo the first time a commit gives it something to point
     /// at.
-    state: ReadWriteLock<Option<Resolution>>,
+    state: CachedState<Resolution>,
     /// Root-relative path of this group (the root group's own path has no
     /// components), used to address the group and its children for write
     /// operations on a read-write file, and to find it again after an edit moved
@@ -3713,7 +3713,7 @@ impl Clone for Group {
     fn clone(&self) -> Self {
         Self {
             file: Shared::clone(&self.file),
-            state: ReadWriteLock::new(self.state.read_with(|state| *state)),
+            state: self.state.clone(),
             path: self.path.clone(),
             creation: self.creation,
         }
@@ -3726,10 +3726,10 @@ impl fmt::Debug for Group {
     /// print. `staged` is true for a group this session has created and not yet
     /// committed, which has no address to report.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let is_staged = self.state.read_with(Option::is_none);
+        let staged = self.creation.is_some() && !self.state.is_some();
         f.debug_struct("Group")
             .field("path", &self.path)
-            .field("staged", &(self.creation.is_some() && is_staged))
+            .field("staged", &staged)
             .finish_non_exhaustive()
     }
 }
@@ -3739,7 +3739,7 @@ impl Group {
     fn new(file: Shared<FileInner>, at: Resolution, path: Option<ObjectPathBuf>) -> Self {
         Self {
             file,
-            state: ReadWriteLock::new(Some(at)),
+            state: CachedState::new(at.address_revision, at),
             path,
             creation: None,
         }
@@ -3762,7 +3762,7 @@ impl Group {
         Self {
             creation: Some(creation),
             file,
-            state: ReadWriteLock::new(None),
+            state: CachedState::empty(),
             path: Some(path),
         }
     }
@@ -4372,7 +4372,7 @@ impl Group {
             return None;
         }
         self.state
-            .read_with(|state| state.filter(|memo| memo.address_revision == address_revision))
+            .load_at(address_revision)
             .map(|memo| memo.address)
     }
 
@@ -4381,7 +4381,7 @@ impl Group {
         if let Some(address) = self.current_address(section.revisions().address) {
             return Ok((address, None));
         }
-        let memo = self.state.read_with(|state| *state);
+        let memo = self.state.load();
         let at = section.locate_staged(self.path.as_ref(), memo, self.creation)?;
         // An initial root handle takes its address from the superblock without reading a header.
         // Every other resolution is classified before it is memoized.
@@ -4399,11 +4399,8 @@ impl Group {
             }
             Some(header)
         };
-        self.state.write_with(|state| {
-            if state.is_none_or(|memo| at.address_revision >= memo.address_revision) {
-                *state = Some(at);
-            }
-        });
+        self.state
+            .store_if_current_or_newer(at.address_revision, at);
         Ok((at.address, header))
     }
 
@@ -5133,7 +5130,7 @@ pub struct Dataset {
     /// there is no header to read. Such a handle answers the metadata questions
     /// from what was staged and resolves its path on every other use, until a
     /// commit gives it a header to memoize.
-    state: ReadWriteLock<Option<Shared<DatasetState>>>,
+    state: CachedState<Shared<DatasetState>>,
     // Held per-dataset: the chunk index is keyed only by chunk coordinate, so
     // a file-level cache would alias chunk addresses across datasets. Shared
     // between clones, which are the same dataset: a chunk read through one is
@@ -5158,7 +5155,7 @@ impl Clone for Dataset {
     fn clone(&self) -> Self {
         Self {
             file: Shared::clone(&self.file),
-            state: ReadWriteLock::new(self.state.read_with(Clone::clone)),
+            state: self.state.clone(),
             chunk_cache: Shared::clone(&self.chunk_cache),
             chunk_cache_config: self.chunk_cache_config,
             path: self.path.clone(),
@@ -5171,7 +5168,7 @@ impl fmt::Debug for Dataset {
     /// Reports the memo as it stands, without re-resolving: a `Debug` that read
     /// the file could fail, and one that failed would have nothing to print.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.state.read_with(|state| match state.as_ref() {
+        match self.state.load() {
             Some(state) => f
                 .debug_struct("Dataset")
                 .field("messages", &state.header.messages.len())
@@ -5180,7 +5177,7 @@ impl fmt::Debug for Dataset {
                 .debug_struct("Dataset")
                 .field("staged", &true)
                 .finish_non_exhaustive(),
-        })
+        }
     }
 }
 
@@ -5260,7 +5257,10 @@ impl Dataset {
     ) -> Self {
         Self {
             file,
-            state: ReadWriteLock::new(Some(Shared::new(DatasetState::new(at, header)))),
+            state: CachedState::new(
+                at.content_revision,
+                Shared::new(DatasetState::new(at, header)),
+            ),
             chunk_cache: Shared::new(ChunkCache::with_config(chunk_cache_config)),
             chunk_cache_config,
             path,
@@ -5288,7 +5288,7 @@ impl Dataset {
         Self {
             creation: Some(creation),
             file,
-            state: ReadWriteLock::new(None),
+            state: CachedState::empty(),
             chunk_cache: Shared::new(ChunkCache::with_config(chunk_cache_config)),
             chunk_cache_config,
             path: Some(path),
@@ -5306,7 +5306,7 @@ impl Dataset {
     /// names an object the file already holds, so this costs a lock read rather
     /// than a session lock on the common path.
     fn staged_meta(&self) -> Result<Option<StagedMeta>, Error> {
-        if self.state.read_with(Option::is_some) {
+        if self.state.is_some() {
             return Ok(None);
         }
         self.file
@@ -5314,7 +5314,7 @@ impl Dataset {
     }
 
     fn staged_meta_in(&self, section: &ReadSection<'_>) -> Result<Option<StagedMeta>, Error> {
-        if self.state.read_with(Option::is_some) {
+        if self.state.is_some() {
             return Ok(None);
         }
         let (Some(path), Some(creation)) = (&self.path, self.creation) else {
@@ -5381,12 +5381,7 @@ impl Dataset {
         if self.file.is_read_closed() {
             return None;
         }
-        self.state.read_with(|state| {
-            state
-                .as_ref()
-                .filter(|state| state.at.content_revision == content_revision)
-                .map(Shared::clone)
-        })
+        self.state.load_at(content_revision)
     }
 
     /// Returns the memoized header if it is current in `section`, and parses the header otherwise.
@@ -5394,9 +5389,7 @@ impl Dataset {
         if let Some(state) = self.current_state(section.revisions().content) {
             return Ok(state);
         }
-        let memo = self
-            .state
-            .read_with(|state| state.as_ref().map(|state| state.at));
+        let memo = self.state.load().map(|state| state.at);
         let at = section.locate_staged(self.path.as_ref(), memo, self.creation)?;
         let header = section.parse_header(at.address)?;
         // Checked *before* it is memoized. A header installed and then refused is
@@ -5420,14 +5413,8 @@ impl Dataset {
     fn install(&self, at: Resolution, header: ObjectHeader) -> Shared<DatasetState> {
         let fresh = Shared::new(DatasetState::new(at, header));
         self.chunk_cache.clear();
-        self.state.write_with(|state| {
-            if state
-                .as_ref()
-                .is_none_or(|memo| at.content_revision >= memo.at.content_revision)
-            {
-                *state = Some(Shared::clone(&fresh));
-            }
-        });
+        self.state
+            .store_if_current_or_newer(at.content_revision, Shared::clone(&fresh));
         fresh
     }
 
