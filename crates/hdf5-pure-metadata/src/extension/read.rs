@@ -133,8 +133,6 @@ pub struct ExtensionMessages {
 }
 
 /// Shared-message metadata read before exposing an opened file to callers.
-///
-/// An absent or unreadable extension, message, or table is represented by an absent table.
 #[derive(Debug)]
 pub struct OpeningMetadata {
     table: Option<Box<SohmTable>>,
@@ -145,51 +143,60 @@ impl OpeningMetadata {
     ///
     /// Uses the resident parser when `physical` exposes resident bytes, and the reader parser
     /// otherwise. The image remains unchanged throughout this opening phase.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError`] if resolving the superblock extension address, parsing the
+    /// extension header, decoding the Shared Message Table message, or reading the table fails.
     pub fn read<'a>(
         physical: PhysicalView<impl ResidentReadAt<'a>>,
         mode: AccessMode,
         superblock: &Superblock,
-    ) -> Self {
+    ) -> Result<Self, FormatError> {
         let widths = physical.widths();
-        let message = superblock
+        let Some(address) = superblock
             .superblock_extension_address()
             .filter(|address| !address.is_undefined(widths.offsets))
-            .and_then(|address| physical.address_map().to_physical(address).ok())
-            .and_then(|address| SharedTableSummary::read_opened(physical, mode, address).ok())
-            .and_then(|summary| summary.into_message().ok().flatten());
+        else {
+            return Ok(Self { table: None });
+        };
+        let address = physical.address_map().to_physical(address)?;
+        let message = SharedTableSummary::read_opened(physical, mode, address)?.into_message()?;
         Self::from_message(physical, Ok(message))
     }
 
     /// Reads a table from a message outcome prepared in the same unchanged source phase.
     ///
-    /// Skips the table read for an absent or failed message outcome. Represents table-read
-    /// errors with an absent table.
+    /// Skips the table read for an absent message outcome.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError`] if `message` is an error or reading the shared-message table fails.
     pub fn from_message<'a>(
         physical: PhysicalView<impl ResidentReadAt<'a>>,
         message: Result<Option<SharedMessageTableMessage>, FormatError>,
-    ) -> Self {
+    ) -> Result<Self, FormatError> {
         let widths = physical.widths();
-        let table = message
-            .ok()
-            .flatten()
-            .and_then(|message| {
-                match physical.resident() {
+        let table = match message? {
+            Some(message) => {
+                let table = match physical.resident() {
                     Some(bytes) => SohmTable::read(
-                        bytes.stored().ok()?.metadata_frame().bytes(),
+                        bytes.stored()?.metadata_frame().bytes(),
                         &message,
                         widths.offsets,
-                    ),
+                    )?,
                     None => {
-                        SohmTable::read_from_source(&physical.stored(), &message, widths.offsets)
+                        SohmTable::read_from_source(&physical.stored(), &message, widths.offsets)?
                     }
-                }
-                .ok()
-            })
-            .map(Box::new);
-        Self { table }
+                };
+                Some(Box::new(table))
+            }
+            None => None,
+        };
+        Ok(Self { table })
     }
 
-    /// Returns the parsed table, or `None` if it was absent or unreadable.
+    /// Returns the parsed table, or `None` if absent.
     pub fn into_table(self) -> Option<Box<SohmTable>> {
         self.table
     }

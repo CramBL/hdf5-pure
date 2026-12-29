@@ -26,6 +26,7 @@ use hdf5_pure_metadata::__private::ImageFormat;
 use rstest::rstest;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use test_util::allocation;
+use test_util::disk_log;
 use test_util::object_header::Message;
 use test_util::object_header::MessageFlags as WireFlags;
 use test_util::object_header::MessageType as WireType;
@@ -60,23 +61,18 @@ fn resident_opening_preserves_complete_extension_values(
     #[case] readable: bool,
 ) {
     let fixture = Fixture::new(version, 2);
-    let file = File::from_bytes(fixture.bytes.clone()).unwrap();
     if readable {
+        let file = File::from_bytes(fixture.bytes.clone()).unwrap();
         assert_file(&file, &fixture.info);
+        assert_in_memory_bytes(&file, &fixture.bytes);
+        file.close().unwrap();
     } else {
-        assert!(file.inner.sohm_table.is_none());
-        let error = file.file_space_info().unwrap_err();
+        let error = File::from_bytes(fixture.bytes).unwrap_err();
         assert!(
             matches!(error, Error::Format(FormatError::NestingDepthExceeded)),
             "{error:?}"
         );
-        assert_eq!(
-            file.dataset("keep").unwrap().read::<i32>().unwrap(),
-            [11, 22, 33, 44]
-        );
     }
-    assert_in_memory_bytes(&file, &fixture.bytes);
-    file.close().unwrap();
 }
 
 #[rstest]
@@ -84,23 +80,19 @@ fn resident_opening_preserves_complete_extension_values(
 #[case::over_limit(33, false)]
 fn streaming_opening_preserves_v1_continuation_depth(#[case] depth: usize, #[case] readable: bool) {
     let fixture = Fixture::new(HeaderVersion::NestedOne(depth), 1);
-    let file =
-        File::from_source_with_options(BytesSource::new(fixture.bytes), properties()).unwrap();
     if readable {
+        let file =
+            File::from_source_with_options(BytesSource::new(fixture.bytes), properties()).unwrap();
         assert_file(&file, &fixture.info);
+        file.close().unwrap();
     } else {
-        assert!(file.inner.sohm_table.is_none());
-        let error = file.file_space_info().unwrap_err();
+        let error = File::from_source_with_options(BytesSource::new(fixture.bytes), properties())
+            .unwrap_err();
         assert!(
             matches!(error, Error::Format(FormatError::NestingDepthExceeded)),
             "{error:?}"
         );
-        assert_eq!(
-            file.dataset("keep").unwrap().read::<i32>().unwrap(),
-            [11, 22, 33, 44]
-        );
     }
-    file.close().unwrap();
 }
 
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
@@ -186,16 +178,20 @@ fn a_complete_source_open_reads_the_extension_once(
                 )
                 .physical_view(),
                 Ok(None),
-            );
-            PreviousOpening::new(FileInner::from_parts(
-                Backend::Streaming(source),
-                AccessMode::ReadOnly,
-                superblock,
-                widths,
-                opened,
-                Some(empty),
-                properties,
-            ))
+            )
+            .unwrap();
+            PreviousOpening::new(
+                FileInner::from_parts(
+                    Backend::Streaming(source),
+                    AccessMode::ReadOnly,
+                    superblock,
+                    widths,
+                    opened,
+                    Some(empty),
+                    properties,
+                )
+                .unwrap(),
+            )
         });
     assert_eq!(
         prior_counts.calls.load(Ordering::Relaxed) - current_counts.calls.load(Ordering::Relaxed),
@@ -338,16 +334,20 @@ fn a_complete_writable_open_reuses_prepared_extension_facts(#[values(1, 8)] chun
         )
         .unwrap();
         let empty =
-            OpeningMetadata::from_message(session.opened_source().physical_view(), Ok(None));
-        PreviousOpening::new(FileInner::from_parts(
-            Backend::Edit(Box::new(session)),
-            AccessMode::ReadWrite,
-            superblock,
-            widths,
-            opened,
-            Some(empty),
-            properties,
-        ))
+            OpeningMetadata::from_message(session.opened_source().physical_view(), Ok(None))
+                .unwrap();
+        PreviousOpening::new(
+            FileInner::from_parts(
+                Backend::Edit(Box::new(session)),
+                AccessMode::ReadWrite,
+                superblock,
+                widths,
+                opened,
+                Some(empty),
+                properties,
+            )
+            .unwrap(),
+        )
     });
     assert!(control.blocks > 0, "{control}");
     assert!(
@@ -438,6 +438,116 @@ fn public_file_space_queries_observe_publication_after_opening() {
     file.close().unwrap();
 }
 
+#[derive(Clone, Copy)]
+enum StatusFlagWriterMode {
+    PageBufferedRw,
+    SwmrWriter,
+}
+
+#[derive(Clone, Copy)]
+enum CorruptSohmKind {
+    InvalidMessageVersion,
+    InvalidTableSignature,
+}
+
+#[rstest]
+#[case::swmr_invalid_message(
+    StatusFlagWriterMode::SwmrWriter,
+    CorruptSohmKind::InvalidMessageVersion,
+    FormatError::InvalidSohmTableVersion(99)
+)]
+#[case::swmr_invalid_table(
+    StatusFlagWriterMode::SwmrWriter,
+    CorruptSohmKind::InvalidTableSignature,
+    FormatError::InvalidSohmTableSignature
+)]
+#[case::page_buffered_invalid_message(
+    StatusFlagWriterMode::PageBufferedRw,
+    CorruptSohmKind::InvalidMessageVersion,
+    FormatError::InvalidSohmTableVersion(99)
+)]
+#[case::page_buffered_invalid_table(
+    StatusFlagWriterMode::PageBufferedRw,
+    CorruptSohmKind::InvalidTableSignature,
+    FormatError::InvalidSohmTableSignature
+)]
+fn status_flag_writer_opens_reject_corrupt_sohm_without_writing_disk(
+    #[case] mode: StatusFlagWriterMode,
+    #[case] fault: CorruptSohmKind,
+    #[case] expected: FormatError,
+) {
+    let path = temp::temp_path("corrupt-sohm-no-disk-writes.h5");
+    let mut builder = FileBuilder::new();
+    builder.with_file_space_settings(FileSpaceSettings::fsm_aggr());
+    builder
+        .create_dataset("keep")
+        .with_data::<i32>(&[11, 22, 33, 44]);
+    let mut bytes = builder.finish().unwrap();
+    let original = File::from_bytes(bytes.clone()).unwrap();
+    let mut block = original.superblock().clone();
+    original.close().unwrap();
+
+    let mut table = sohm::table(
+        &[sohm::Index {
+            kind: sohm::Kind::LIST,
+            message_type_flags: 1 << WireType::DATATYPE.0,
+            min_message_size: 8,
+            list_max: 4,
+            btree_min: 2,
+            message_count: 0,
+            index_address: None,
+            heap_address: None,
+        }],
+        Widths::EIGHT,
+    );
+    if matches!(fault, CorruptSohmKind::InvalidTableSignature) {
+        table[0] = 0;
+    }
+    let table_offset = bytes.len();
+    bytes.extend_from_slice(&table);
+
+    let mut table_message =
+        sohm::table_message(u64::try_from(table_offset).unwrap(), 1, Widths::EIGHT);
+    if matches!(fault, CorruptSohmKind::InvalidMessageVersion) {
+        table_message[0] = 99;
+    }
+    let extension_offset = bytes.len();
+    let extension = v2::Header::new()
+        .message(Message::new(WireType::SHARED_MESSAGE_TABLE, &table_message))
+        .build();
+    bytes.extend_from_slice(&extension);
+
+    block.set_superblock_extension_address(Some(RelativeAddress::new(
+        u64::try_from(extension_offset).unwrap(),
+    )));
+    block.set_eof_address(EofAddress::new(u64::try_from(bytes.len()).unwrap()));
+    let header = write::Superblock::new(&block).unwrap().to_bytes().unwrap();
+    bytes[..header.len()].copy_from_slice(&header);
+    std::fs::write(&path, &bytes).unwrap();
+
+    disk_log::start();
+    let error = match mode {
+        StatusFlagWriterMode::SwmrWriter => File::open_swmr_writer(&path).unwrap_err(),
+        StatusFlagWriterMode::PageBufferedRw => {
+            File::open_rw_with_options(&path, properties().with_page_buffer_size(4_096))
+                .unwrap_err()
+        }
+    };
+    let recording = disk_log::finish();
+
+    let Error::Format(format_error) = error else {
+        panic!("expected Error::Format({expected:?}), got {error:?}");
+    };
+    assert_eq!(format_error, expected);
+    assert!(recording.events.is_empty(), "{:?}", recording.events);
+    assert!(
+        recording.operations.is_empty(),
+        "{:?}",
+        recording.operations
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+}
+
 fn properties() -> FileAccessProperties {
     FileAccessProperties::new()
         .with_sync_policy(SyncPolicy::OnClose)
@@ -464,16 +574,20 @@ impl PreviousOpening {
                 ImageFormat::new(widths, opened.address_map()),
             ),
             Ok(None),
-        );
-        Self::new(FileInner::from_parts(
-            Backend::InMemory(data),
-            AccessMode::ReadOnly,
-            superblock,
-            widths,
-            opened,
-            Some(empty),
-            properties,
-        ))
+        )
+        .unwrap();
+        Self::new(
+            FileInner::from_parts(
+                Backend::InMemory(data),
+                AccessMode::ReadOnly,
+                superblock,
+                widths,
+                opened,
+                Some(empty),
+                properties,
+            )
+            .unwrap(),
+        )
     }
 
     fn new(mut file: FileInner) -> Arc<Self> {
@@ -491,7 +605,8 @@ impl PreviousOpening {
                 .into_value();
             file.with_open_read_section(|section| {
                 OpeningMetadata::from_message(section.source().physical_view(), Ok(Some(message)))
-                    .into_table()
+                    .ok()
+                    .and_then(OpeningMetadata::into_table)
             })
             .flatten()
         })();

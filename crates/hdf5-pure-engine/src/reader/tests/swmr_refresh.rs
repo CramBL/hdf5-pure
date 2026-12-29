@@ -12,7 +12,7 @@ use hdf5_pure_format::__private::{ExtensibleArrayHeader, SohmIndexKind, write};
 use hdf5_pure_format::__private::{SohmIndexHeader, SohmTable};
 use hdf5_pure_fs::__private::FileBackend;
 use rstest::rstest;
-use test_util::object_header::{Message, MessageType as WireType, v2};
+use test_util::object_header::{Message, MessageFlags, MessageType as WireType, v2};
 use test_util::sohm;
 use test_util::temp;
 use test_util::widths::Widths;
@@ -621,12 +621,12 @@ fn swmr_dataset_read_exhausts_retries_on_persistent_chunk_index_checksum_mismatc
 #[case::cached(true)]
 fn swmr_open_retries_transient_sohm_table_checksum_mismatch(#[case] cached: bool) {
     let path = temp::temp_path("swmr-open-transient-sohm.h5");
-    let sohm_checksum_offset = write_v3_file_with_sohm_table(&path);
+    let offsets = write_v3_file_with_sohm_table(&path);
 
     let fault_reads = Arc::new(AtomicUsize::new(0));
     let backend = ReadFaultBackend::flip_byte(
         FileBackend::open(&path).unwrap(),
-        sohm_checksum_offset,
+        offsets.sohm_checksum,
         3,
         Arc::clone(&fault_reads),
     );
@@ -664,6 +664,258 @@ fn swmr_open_retries_transient_sohm_table_checksum_mismatch(#[case] cached: bool
     } else {
         assert_eq!(file.metadata_cache_stats(), None);
     }
+    file.close().unwrap();
+}
+
+#[rstest]
+#[case::uncached(false)]
+#[case::cached(true)]
+fn swmr_open_retries_transient_extension_checksum_mismatch(#[case] cached: bool) {
+    let path = temp::temp_path("swmr-open-transient-extension.h5");
+    let offsets = write_v3_file_with_sohm_table(&path);
+
+    let fault_reads = Arc::new(AtomicUsize::new(0));
+    let backend = ReadFaultBackend::flip_byte(
+        FileBackend::open(&path).unwrap(),
+        offsets.extension_checksum,
+        3,
+        Arc::clone(&fault_reads),
+    );
+    let file = File {
+        inner: Arc::new(
+            FileInner::open_swmr_source(
+                backend,
+                swmr_access_properties(cached),
+                OpenTarget::path(&path),
+            )
+            .unwrap(),
+        ),
+    };
+    assert!(file.inner.sohm_table.is_some());
+    assert_eq!(fault_reads.load(Ordering::Relaxed), 4);
+    if cached {
+        let stats = file.metadata_cache_stats().unwrap();
+        assert!(stats.invalidations() >= 3);
+        assert!(stats.entries() > 0);
+    } else {
+        assert_eq!(file.metadata_cache_stats(), None);
+    }
+    file.close().unwrap();
+}
+
+#[rstest]
+#[case::extension(true)]
+#[case::sohm_table(false)]
+fn swmr_open_exhausts_retries_on_persistent_extension_or_sohm_checksum_mismatch(
+    #[case] corrupt_extension: bool,
+    #[values(false, true)] cached: bool,
+) {
+    let path = temp::temp_path("swmr-open-exhausted-extension-sohm.h5");
+    let offsets = write_v3_file_with_sohm_table(&path);
+    let offset = if corrupt_extension {
+        offsets.extension_checksum
+    } else {
+        offsets.sohm_checksum
+    };
+    let expected_error = corrupted_checksum_error(&path, offset);
+
+    let fault_reads = Arc::new(AtomicUsize::new(0));
+    let backend = ReadFaultBackend::flip_byte(
+        FileBackend::open(&path).unwrap(),
+        offset,
+        usize::MAX,
+        Arc::clone(&fault_reads),
+    );
+    let Err(err) = FileInner::open_swmr_source(
+        backend,
+        swmr_access_properties(cached),
+        OpenTarget::path(&path),
+    ) else {
+        panic!("expected Error::Format({expected_error:?}), got Ok");
+    };
+    let Error::Format(format_err) = err else {
+        panic!("expected Error::Format({expected_error:?}), got {err:?}");
+    };
+    assert_eq!(format_err, expected_error);
+    assert_eq!(fault_reads.load(Ordering::Relaxed), 100);
+}
+
+#[rstest]
+#[case::extension(true)]
+#[case::sohm_table(false)]
+fn swmr_refresh_retries_transient_extension_or_sohm_checksum_mismatch(
+    #[case] corrupt_extension: bool,
+) {
+    let path = temp::temp_path("swmr-refresh-transient-extension-sohm.h5");
+    let offsets = write_v3_file_with_sohm_table(&path);
+    let offset = if corrupt_extension {
+        offsets.extension_checksum
+    } else {
+        offsets.sohm_checksum
+    };
+
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let backend = FaultySwmrBackend {
+        inner: FileBackend::open(&path).unwrap(),
+        mode: FaultMode::FlipOnRefresh {
+            remaining: 3,
+            offset,
+        },
+        attempts: Arc::clone(&attempts),
+    };
+    let mut file = File {
+        inner: Arc::new(
+            FileInner::open_swmr_source(
+                backend,
+                swmr_access_properties(true),
+                OpenTarget::path(&path),
+            )
+            .unwrap(),
+        ),
+    };
+    assert_eq!(
+        file.dataset("values").unwrap().read::<i32>().unwrap(),
+        [1, 2, 3, 4]
+    );
+    let before_stats = file.metadata_cache_stats().unwrap();
+    assert!(before_stats.entries() > 0);
+    let before_sohm = file.inner.sohm_table.clone();
+
+    file.refresh().unwrap();
+
+    assert_eq!(attempts.load(Ordering::Relaxed), 4);
+    assert_eq!(file.inner.content_revision(), 1);
+    assert_eq!(file.inner.address_revision(), 1);
+    assert_eq!(file.inner.sohm_table, before_sohm);
+    let after_stats = file.metadata_cache_stats().unwrap();
+    assert_eq!(after_stats.entries(), 0);
+    assert_eq!(after_stats.invalidations(), before_stats.entries() as u64);
+    assert_eq!(
+        file.dataset("values").unwrap().read::<i32>().unwrap(),
+        [1, 2, 3, 4]
+    );
+    file.close().unwrap();
+}
+
+#[derive(Clone, Copy)]
+enum RefreshExtensionFault {
+    ExtensionChecksum,
+    InvalidSohmSignature,
+    MetadataCacheImage,
+    SohmChecksum,
+}
+
+#[rstest]
+#[case::extension_checksum(RefreshExtensionFault::ExtensionChecksum, 100)]
+#[case::sohm_checksum(RefreshExtensionFault::SohmChecksum, 100)]
+#[case::metadata_cache_image(RefreshExtensionFault::MetadataCacheImage, 1)]
+#[case::invalid_sohm_signature(RefreshExtensionFault::InvalidSohmSignature, 1)]
+fn swmr_refresh_preserves_previous_state_on_invalid_extension_or_sohm(
+    #[case] fault: RefreshExtensionFault,
+    #[case] expected_attempts: usize,
+) {
+    let path = temp::temp_path("swmr-refresh-invalid-extension-sohm.h5");
+    let offsets = write_v3_file_with_sohm_table(&path);
+    let (mode, expected_error) = match fault {
+        RefreshExtensionFault::ExtensionChecksum => (
+            FaultMode::FlipOnRefresh {
+                remaining: usize::MAX,
+                offset: offsets.extension_checksum,
+            },
+            corrupted_checksum_error(&path, offsets.extension_checksum),
+        ),
+        RefreshExtensionFault::SohmChecksum => (
+            FaultMode::FlipOnRefresh {
+                remaining: usize::MAX,
+                offset: offsets.sohm_checksum,
+            },
+            corrupted_checksum_error(&path, offsets.sohm_checksum),
+        ),
+        RefreshExtensionFault::MetadataCacheImage => {
+            let mut corrupt = fs::read(&path).unwrap();
+            let original = File::from_bytes(corrupt.clone()).unwrap();
+            let mut block = original.superblock().clone();
+            original.close().unwrap();
+            let extension_offset = corrupt.len();
+            let extension = v2::Header::new()
+                .message(
+                    Message::new(WireType::METADATA_CACHE_IMAGE, &[0; 16])
+                        .with_flags(MessageFlags::FAIL_IF_UNKNOWN_ALWAYS),
+                )
+                .build();
+            corrupt.extend_from_slice(&extension);
+            block.set_superblock_extension_address(Some(RelativeAddress::new(
+                u64::try_from(extension_offset).unwrap(),
+            )));
+            block.set_eof_address(EofAddress::new(u64::try_from(corrupt.len()).unwrap()));
+            let header = write::Superblock::new(&block).unwrap().to_bytes().unwrap();
+            corrupt[..header.len()].copy_from_slice(&header);
+            (
+                FaultMode::CorruptPrefix {
+                    remaining: usize::MAX,
+                    corrupt_bytes: corrupt,
+                },
+                FormatError::UnsupportedMessage(WireType::METADATA_CACHE_IMAGE.0),
+            )
+        }
+        RefreshExtensionFault::InvalidSohmSignature => {
+            let mut corrupt = fs::read(&path).unwrap();
+            corrupt[usize::try_from(offsets.table_offset).unwrap()] = 0;
+            (
+                FaultMode::CorruptPrefix {
+                    remaining: usize::MAX,
+                    corrupt_bytes: corrupt,
+                },
+                FormatError::InvalidSohmTableSignature,
+            )
+        }
+    };
+
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let backend = FaultySwmrBackend {
+        inner: FileBackend::open(&path).unwrap(),
+        mode,
+        attempts: Arc::clone(&attempts),
+    };
+    let mut file = File {
+        inner: Arc::new(
+            FileInner::open_swmr_source(
+                backend,
+                swmr_access_properties(true),
+                OpenTarget::path(&path),
+            )
+            .unwrap(),
+        ),
+    };
+    assert_eq!(
+        file.dataset("values").unwrap().read::<i32>().unwrap(),
+        [1, 2, 3, 4]
+    );
+    let before_size = file.file_size();
+    let before_superblock = file.superblock().clone();
+    let before_format = file.inner.image_format();
+    let before_sohm = file.inner.sohm_table.clone();
+    let before_stats = file.metadata_cache_stats().unwrap();
+    assert!(before_sohm.is_some());
+    assert!(before_stats.entries() > 0);
+
+    let err = file.refresh().unwrap_err();
+    let Error::Format(format_err) = err else {
+        panic!("expected Error::Format({expected_error:?}), got {err:?}");
+    };
+    assert_eq!(format_err, expected_error);
+    assert_eq!(attempts.load(Ordering::Relaxed), expected_attempts);
+    assert_eq!(file.file_size(), before_size);
+    assert_eq!(file.superblock(), &before_superblock);
+    assert_eq!(file.inner.image_format(), before_format);
+    assert_eq!(file.inner.sohm_table, before_sohm);
+    assert_eq!(file.metadata_cache_stats().unwrap(), before_stats);
+    assert_eq!(file.inner.content_revision(), 0);
+    assert_eq!(file.inner.address_revision(), 0);
+    assert_eq!(
+        file.dataset("values").unwrap().read::<i32>().unwrap(),
+        [1, 2, 3, 4]
+    );
     file.close().unwrap();
 }
 
@@ -939,7 +1191,13 @@ fn corrupted_checksum_error(path: &Path, checksum_offset: u64) -> FormatError {
     FormatError::ChecksumMismatch { expected, computed }
 }
 
-fn write_v3_file_with_sohm_table(path: &Path) -> u64 {
+struct SohmFixtureOffsets {
+    table_offset: u64,
+    sohm_checksum: u64,
+    extension_checksum: u64,
+}
+
+fn write_v3_file_with_sohm_table(path: &Path) -> SohmFixtureOffsets {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("values")
@@ -971,6 +1229,7 @@ fn write_v3_file_with_sohm_table(path: &Path) -> u64 {
             WireType::SHARED_MESSAGE_TABLE,
             &sohm::table_message(u64::try_from(table_offset).unwrap(), 1, Widths::EIGHT),
         ))
+        .message(Message::nil(32))
         .build();
     bytes.extend_from_slice(&extension);
 
@@ -981,7 +1240,11 @@ fn write_v3_file_with_sohm_table(path: &Path) -> u64 {
     let header = write::Superblock::new(&block).unwrap().to_bytes().unwrap();
     bytes[..header.len()].copy_from_slice(&header);
     fs::write(path, &bytes).unwrap();
-    u64::try_from(table_offset + table.len() - 4).unwrap()
+    SohmFixtureOffsets {
+        table_offset: u64::try_from(table_offset).unwrap(),
+        sohm_checksum: u64::try_from(table_offset + table.len() - 4).unwrap(),
+        extension_checksum: u64::try_from(extension_offset + extension.len() - 4).unwrap(),
+    }
 }
 
 #[derive(Default)]
@@ -1069,6 +1332,10 @@ enum FaultMode {
         remaining: usize,
         corrupt_bytes: Vec<u8>,
     },
+    FlipOnRefresh {
+        remaining: usize,
+        offset: u64,
+    },
     IoError,
 }
 
@@ -1103,12 +1370,45 @@ impl RefreshableSource for FaultySwmrBackend {
                 let source = BytesSource::new(corrupt_bytes.as_slice());
                 Ok(validate(&source))
             }
-            FaultMode::CorruptPrefix { .. } => self.inner.try_refresh_len(validate),
+            FaultMode::FlipOnRefresh { remaining, offset } if *remaining > 0 => {
+                *remaining -= 1;
+                let target = *offset;
+                self.inner.try_refresh_len(|view| {
+                    let flipped = FlipByteView {
+                        inner: view,
+                        target,
+                    };
+                    validate(&flipped)
+                })
+            }
+            FaultMode::CorruptPrefix { .. } | FaultMode::FlipOnRefresh { .. } => {
+                self.inner.try_refresh_len(validate)
+            }
             FaultMode::IoError => Err(io::Error::new(
                 ErrorKind::PermissionDenied,
                 "injected stat failure",
             )),
         }
+    }
+}
+
+struct FlipByteView<'a> {
+    inner: &'a dyn Source,
+    target: u64,
+}
+
+impl Source for FlipByteView<'_> {
+    fn len(&self) -> u64 {
+        self.inner.len()
+    }
+
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
+        self.inner.read_at(offset, buf)?;
+        let end = offset.saturating_add(buf.len() as u64);
+        if self.target >= offset && self.target < end {
+            buf[usize::try_from(self.target - offset).unwrap()] ^= 0xff;
+        }
+        Ok(())
     }
 }
 

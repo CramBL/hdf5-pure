@@ -73,8 +73,6 @@ use hdf5_pure_metadata::__private::ImageBounds;
 use hdf5_pure_metadata::__private::ImageFormat;
 use hdf5_pure_metadata::__private::ObjectId;
 use hdf5_pure_metadata::__private::OpeningMetadata;
-#[cfg(feature = "fs")]
-use hdf5_pure_metadata::__private::SharedTableSummary;
 use hdf5_pure_metadata::__private::chunk_index::ChunkFiltering;
 use hdf5_pure_metadata::__private::group::v1 as group_v1;
 use hdf5_pure_metadata::__private::group::v1::GroupEntry;
@@ -1203,7 +1201,7 @@ impl FileInner {
             OpenIntent::Read(properties.write_mark_policy),
             target,
         )?;
-        Ok(Self::from_parts(
+        Self::from_parts(
             backend,
             access_mode,
             superblock,
@@ -1211,7 +1209,7 @@ impl FileInner {
             opened,
             None,
             properties,
-        ))
+        )
     }
 
     /// Open an HDF5 file from an in-memory byte vector.
@@ -1230,7 +1228,7 @@ impl FileInner {
         let backend = Backend::InMemory(data);
         #[cfg(not(feature = "std"))]
         let backend = Backend::InMemory(Arc::new(data));
-        Ok(Self::from_parts(
+        Self::from_parts(
             backend,
             AccessMode::ReadOnly,
             superblock,
@@ -1238,7 +1236,7 @@ impl FileInner {
             opened,
             None,
             properties,
-        ))
+        )
     }
 
     /// Wraps an existing [`WriteEngine`] with a fresh extension-metadata read.
@@ -1255,12 +1253,13 @@ impl FileInner {
         Self::from_opening_session(OpeningSession::from_engine(session), properties)
     }
 
-    /// Constructs a reader after configuring the opening session and consuming current metadata.
+    /// Constructs a reader after configuring the opening session and reading opening metadata.
     ///
     /// # Errors
     ///
-    /// Returns configuration errors from [`OpeningSession::into_reader_parts`] or address
-    /// errors from [`ImageBounds::reconcile`].
+    /// Returns configuration and shared-message errors from [`OpeningSession::into_reader_parts`],
+    /// address errors from [`ImageBounds::reconcile`], or extension-read errors from
+    /// [`Self::from_parts`].
     #[cfg(any(feature = "fs", test))]
     fn from_opening_session(
         opening: OpeningSession,
@@ -1279,7 +1278,7 @@ impl FileInner {
             superblock.eof_address().get(),
             session.address_map().effective_base().get(),
         )?;
-        Ok(Self::from_parts(
+        Self::from_parts(
             Backend::Edit(Box::new(session)),
             AccessMode::ReadWrite,
             superblock,
@@ -1287,7 +1286,7 @@ impl FileInner {
             opened,
             extension,
             properties,
-        ))
+        )
     }
 
     const fn is_immutable_read_only(&self) -> bool {
@@ -1512,9 +1511,7 @@ impl FileInner {
         Ok((superblock, widths, opened))
     }
 
-    /// Constructs shared file state with a prepared table or a fresh best-effort table read.
-    ///
-    /// An unreadable extension, message, or shared-message table is represented by an absent table.
+    /// Constructs shared file state from a prepared shared-message table or reads it from the superblock extension.
     fn from_parts(
         backend: Backend,
         access_mode: AccessMode,
@@ -1523,7 +1520,7 @@ impl FileInner {
         opened: ImageBounds,
         extension: Option<OpeningMetadata>,
         access_properties: FileAccessProperties,
-    ) -> Self {
+    ) -> Result<Self, Error> {
         let backend_kind = backend.kind();
         let swmr_write = match &backend {
             Backend::Edit(engine) => engine.is_swmr(),
@@ -1549,9 +1546,9 @@ impl FileInner {
         };
         file.sohm_table = match extension {
             Some(extension) => extension.into_table(),
-            None => file.read_sohm_table(),
+            None => file.read_sohm_table()?,
         };
-        file
+        Ok(file)
     }
 
     /// Parses the File Space Info message from the superblock extension, or returns `None` if the
@@ -1587,53 +1584,18 @@ impl FileInner {
         })
     }
 
-    /// Reads the shared-message master table declared in the superblock extension.
-    ///
-    /// On a SWMR backend, retries checksum mismatches while reading the extension and table.
-    /// Returns `None` if the extension, message, or table cannot be read. The caller can read
-    /// objects with inline metadata when the shared-message table is unavailable.
-    fn read_sohm_table(&self) -> Option<Box<hdf5_pure_format::__private::SohmTable>> {
-        match self.backend_kind {
-            #[cfg(feature = "fs")]
-            BackendKind::Swmr => self
-                .try_with_read_section(|section| {
-                    let physical = section.source().physical_view();
-                    let widths = physical.widths();
-                    let Some(address) = self
-                        .superblock
-                        .superblock_extension_address()
-                        .filter(|address| !address.is_undefined(widths.offsets))
-                    else {
-                        return Ok(None);
-                    };
-                    let address = physical.address_map().to_physical(address)?;
-                    let Some(message) =
-                        SharedTableSummary::read(physical, self.access_mode, address)?
-                            .into_message()?
-                    else {
-                        return Ok(None);
-                    };
-                    Ok(Some(Box::new(
-                        hdf5_pure_format::__private::SohmTable::read_from_source(
-                            &physical.stored(),
-                            &message,
-                            widths.offsets,
-                        )?,
-                    )))
-                })
-                .ok()
-                .flatten(),
-            _ => self
-                .with_open_read_section(|section| {
-                    OpeningMetadata::read(
-                        section.source().physical_view(),
-                        self.access_mode,
-                        &self.superblock,
-                    )
-                    .into_table()
-                })
-                .flatten(),
-        }
+    /// Reads the shared-message master table from the superblock extension, retrying checksum mismatches on a SWMR backend.
+    fn read_sohm_table(
+        &self,
+    ) -> Result<Option<Box<hdf5_pure_format::__private::SohmTable>>, Error> {
+        self.try_with_read_section(|section| {
+            Ok(OpeningMetadata::read(
+                section.source().physical_view(),
+                self.access_mode,
+                &self.superblock,
+            )?
+            .into_table())
+        })
     }
 
     /// Returns the access properties this file was opened with.
@@ -1909,8 +1871,11 @@ impl File {
     ///
     /// Returns [`FormatError::TruncatedFile`] through [`Error::Format`] if [`Source::len`] is less
     /// than the recorded EOF after relocation. Bytes after that position are permitted.
-    /// Returns [`Error::FileMarkedInUse`] if the version-3 superblock's status flags mark the image
-    /// as open for writing.
+    /// Returns [`FormatError::Source`] through [`Error::Format`] if reading the source fails,
+    /// [`Error::Format`] if the superblock, superblock extension, or shared-message table is
+    /// malformed or includes an unsupported must-understand message, and
+    /// [`Error::FileMarkedInUse`] if the version-3 superblock's status flags mark the image as
+    /// open for writing.
     ///
     /// # Examples
     ///
@@ -1974,6 +1939,8 @@ impl File {
     ///
     /// Returns [`FormatError::TruncatedFile`] through [`Error::Format`] if `data` is shorter than
     /// the recorded EOF after relocation. Bytes after that position are permitted.
+    /// Returns [`Error::Format`] if the superblock, superblock extension, or shared-message table
+    /// is malformed or includes an unsupported must-understand message.
     pub fn from_bytes(data: Vec<u8>) -> Result<Self, Error> {
         Ok(Self {
             inner: Shared::new(FileInner::from_bytes(data)?),
@@ -2630,12 +2597,15 @@ impl File {
     /// Refreshes the file's length, superblock, and metadata cache to observe data appended by a
     /// concurrent writer.
     ///
-    /// Uses positioned I/O to query the updated file length and re-validate the superblock
-    /// without re-reading dataset storage. Invalidates cached metadata entries on success, and
-    /// preserves the previous superblock, length, and metadata cache if refreshing fails.
-    /// Transient superblock parse failures while a writer flushes are retried a bounded number of
-    /// times. With a version-3 superblock, the physical file may be shorter than the recorded EOF
-    /// while the writer extends it. Obtain new [`Dataset`] and [`Group`] handles after refreshing.
+    /// Uses positioned I/O to query the updated file length, re-validate the superblock, and
+    /// reload any superblock extension and shared-message table without re-reading dataset storage.
+    /// Invalidates cached metadata entries on success, and preserves the previous superblock,
+    /// length, shared-message table, and metadata cache if refreshing fails.
+    /// Retries transient superblock parse failures and extension or shared-message table checksum
+    /// mismatches a bounded number of times, and returns non-checksum extension or table errors
+    /// on the first attempt. With a version-3 superblock, the physical file may be shorter than
+    /// the recorded EOF while the writer extends it. Obtain new [`Dataset`] and [`Group`] handles
+    /// after refreshing.
     ///
     /// # Errors
     ///
@@ -2645,7 +2615,8 @@ impl File {
     /// Returns [`Error::HandlesOutstanding`] if an owned object handle or a clone of this file
     /// is alive.
     /// Returns `Error::Io` if querying the file's length fails, or [`Error::Format`] if
-    /// superblock validation fails across all attempts.
+    /// superblock validation or checksum verification fails across all attempts or if reading the
+    /// superblock extension or shared-message table fails.
     pub fn refresh(&mut self) -> Result<(), Error> {
         #[cfg(feature = "fs")]
         {

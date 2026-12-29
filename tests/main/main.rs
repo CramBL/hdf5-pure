@@ -131,6 +131,7 @@ mod session_threads;
 mod streaming_differential;
 mod streaming_reader;
 mod superblock_addresses;
+mod superblock_extension_open;
 mod superblock_overflow;
 mod superblock_status_flags;
 mod swmr_concurrent;
