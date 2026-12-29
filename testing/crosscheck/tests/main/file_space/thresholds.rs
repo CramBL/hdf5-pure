@@ -329,7 +329,7 @@ fn a_dropped_extent_of_whole_pages_that_ends_the_file_is_given_back_for_libhdf5(
     b.create_dataset("a")
         .with_data::<i32>(&[1; EXTENT_ELEMENTS]);
     b.create_dataset("l")
-        .with_data::<i32>(&[2; 2 * PAGE_ELEMENTS]);
+        .with_data::<i32>(&vec![2; 2 * PAGE_ELEMENTS]);
     b.with_file_space_settings(
         FileSpaceSettings::page()
             .with_persistence(true)

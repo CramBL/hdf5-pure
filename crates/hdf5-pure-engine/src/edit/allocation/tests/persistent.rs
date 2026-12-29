@@ -76,7 +76,7 @@ fn provisional_ownership_preserves_every_unissued_hole_interval(
         );
         assert_eq!(
             file.dataset("ceiling").unwrap().read::<u8>().unwrap(),
-            [9; 8192]
+            vec![9; 8192]
         );
         drop(file);
         let mut reopened = open(&interrupted, policy);
@@ -115,7 +115,7 @@ fn provisional_ownership_preserves_every_unissued_hole_interval(
         );
         assert_eq!(
             reopened.dataset("ceiling").unwrap().read::<u8>().unwrap(),
-            [9; 8192]
+            vec![9; 8192]
         );
         drop(reopened);
         assert_eq!(fs::read(&path).unwrap(), published);
@@ -214,7 +214,9 @@ fn a_prior_page_buffered_commit_is_issued_before_reuse(#[case] strategy: Persist
         current_eof
     );
     let mut store = engine.store();
-    let allocation = store.allocate(&[37; 8192], AllocationClass::Raw).unwrap();
+    let allocation = store
+        .allocate(&vec![37; 8192], AllocationClass::Raw)
+        .unwrap();
     let issued = engine.disk_bytes().unwrap();
     assert_eq!(
         hdf5_pure_metadata::__private::superblock::read(issued.as_slice())
@@ -260,7 +262,7 @@ fn lifecycle_operations_require_pending_allocation_confirmation(
         .unwrap();
     let allocation = engine
         .store()
-        .allocate(&[47; 8192], AllocationClass::Raw)
+        .allocate(&vec![47; 8192], AllocationClass::Raw)
         .unwrap();
     let before = engine.disk_bytes().unwrap();
     let error = operation.apply(&mut engine).unwrap_err();
@@ -506,7 +508,7 @@ pub(super) fn fixture(path: &Path, strategy: PersistentStrategy) -> (u64, u64) {
         .with_data::<u8>(&vec![7; 65_536]);
     builder
         .create_dataset("ceiling")
-        .with_data::<u8>(&[9; 8192]);
+        .with_data::<u8>(&vec![9; 8192]);
     builder.write(path).unwrap();
     let file = File::open(path).unwrap();
     let DataLayout::Contiguous {

@@ -506,7 +506,9 @@ fn delete_and_immediate_append_under_sync_policy_on_close_survive_ordered_prefix
         .with_data::<i32>(&(0..16).collect::<Vec<i32>>())
         .with_chunks(&[16])
         .with_maxshape(&[MaxExtent::unlimited()]);
-    builder.create_dataset("tail").with_data::<i32>(&[7; 4096]);
+    builder
+        .create_dataset("tail")
+        .with_data::<i32>(&vec![7; 4096]);
     builder.write(&path).unwrap();
 
     let uses_write_mark = baseline_uses_write_mark(&path);

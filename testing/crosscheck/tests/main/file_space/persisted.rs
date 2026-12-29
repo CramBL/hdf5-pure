@@ -309,7 +309,7 @@ fn c_library_reads_managers_we_placed_mid_file() {
     b.create_dataset("a").with_data::<i32>(&[1; 100]);
     // Freed below, and large enough that every tail these commits write fits in
     // what it leaves however the free list fragments.
-    b.create_dataset("big").with_data::<i32>(&[7; 4000]);
+    b.create_dataset("big").with_data::<i32>(&vec![7; 4000]);
     b.create_dataset("c").with_data::<i32>(&[3; 100]);
     b.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     b.write(&path).unwrap();

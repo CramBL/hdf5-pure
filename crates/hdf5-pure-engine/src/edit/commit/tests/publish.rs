@@ -701,7 +701,7 @@ fn prepare_shrinking_persistent_page_engine(path: &Path) -> WriteEngine {
         .with_data::<u8>(&[0x33; 256]);
     builder
         .create_dataset("tail")
-        .with_data::<u8>(&[0x44; 16_384]);
+        .with_data::<u8>(&vec![0x44; 16_384]);
     builder.write(path).unwrap();
 
     let mut engine = support::open_engine(

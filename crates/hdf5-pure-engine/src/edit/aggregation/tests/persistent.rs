@@ -275,7 +275,7 @@ fn persistent_settlement_failure_preserves_publication_order(
     engine.commit().unwrap();
     engine.delete(&ObjectPathBuf::parse("scratch")).unwrap();
     engine.commit().unwrap();
-    let vacant = engine.image.append(&[0; 16_384]).unwrap();
+    let vacant = engine.image.append(&vec![0; 16_384]).unwrap();
     engine.space.return_allocation(
         Extent::new(RelativeAddress::new(vacant), ByteLength::new(16_384)).unwrap(),
         AllocationClass::Raw,

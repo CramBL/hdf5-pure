@@ -99,7 +99,7 @@ fn uncertain_manager_publication_excludes_teardown_writes(
     let mut reference = open(&control, policy);
     let allocation = reference
         .store()
-        .allocate(&[47; 8192], AllocationClass::Raw)
+        .allocate(&vec![47; 8192], AllocationClass::Raw)
         .unwrap();
     disk_log::start();
     reference
@@ -126,7 +126,7 @@ fn uncertain_manager_publication_excludes_teardown_writes(
     let mut engine = open(&path, policy);
     engine
         .store()
-        .allocate(&[47; 8192], AllocationClass::Raw)
+        .allocate(&vec![47; 8192], AllocationClass::Raw)
         .unwrap();
     disk_log::fail_write_after(target, prefix);
     assert_injected(engine.store().publish_allocations().err().unwrap());
@@ -135,7 +135,7 @@ fn uncertain_manager_publication_excludes_teardown_writes(
     assert_uncertain(
         &engine
             .store()
-            .allocate(&[83; 8192], AllocationClass::Raw)
+            .allocate(&vec![83; 8192], AllocationClass::Raw)
             .err()
             .unwrap(),
     );
@@ -165,7 +165,7 @@ fn uncertain_reference_io_discards_pending_writes(#[case] barrier: bool) {
     let mut engine = open(&path, SyncPolicy::OnClose);
     let allocation = engine
         .store()
-        .allocate(&[47; 8192], AllocationClass::Raw)
+        .allocate(&vec![47; 8192], AllocationClass::Raw)
         .unwrap();
     engine
         .store()

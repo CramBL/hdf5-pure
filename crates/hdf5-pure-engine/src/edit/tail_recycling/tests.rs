@@ -54,8 +54,12 @@ fn tail_recycling_failure_preserves_committed_manager_sections(
             .with_threshold(4_096),
     );
     builder.set_attr("generation", AttrValue::I64(-1));
-    builder.create_dataset("hole").with_data::<u8>(&[9; 8_192]);
-    builder.create_dataset("keep").with_data::<u8>(&[7; 8_192]);
+    builder
+        .create_dataset("hole")
+        .with_data::<u8>(&vec![9; 8_192]);
+    builder
+        .create_dataset("keep")
+        .with_data::<u8>(&vec![7; 8_192]);
     let mut marker = builder.create_group("marker");
     let child = marker.create_group("child").finish();
     marker.add_group(child);
@@ -126,12 +130,12 @@ fn tail_recycling_failure_preserves_committed_manager_sections(
     );
     assert_eq!(
         file.dataset("keep").unwrap().read::<u8>().unwrap(),
-        [7; 8_192]
+        vec![7; 8_192]
     );
     if updated {
         assert_eq!(
             file.dataset("copied").unwrap().read::<u8>().unwrap(),
-            [7; 8_192]
+            vec![7; 8_192]
         );
     }
     assert!(
@@ -145,7 +149,7 @@ fn tail_recycling_failure_preserves_committed_manager_sections(
     let file = File::open_rw(&path).unwrap();
     assert_eq!(
         file.dataset("keep").unwrap().read::<u8>().unwrap(),
-        [7; 8_192]
+        vec![7; 8_192]
     );
     file.close().unwrap();
 }
@@ -160,14 +164,18 @@ fn empty_manager_recycling_recovers_exact_allocation_after_reopen() {
             .with_persistence(true)
             .with_threshold(4_096),
     );
-    builder.create_dataset("hole").with_data::<u8>(&[9; 8_192]);
-    builder.create_dataset("keep").with_data::<u8>(&[7; 8_192]);
+    builder
+        .create_dataset("hole")
+        .with_data::<u8>(&vec![9; 8_192]);
+    builder
+        .create_dataset("keep")
+        .with_data::<u8>(&vec![7; 8_192]);
     builder.write(&path).unwrap();
     let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     engine.delete(&ObjectPathBuf::parse("hole")).unwrap();
     engine.commit().unwrap();
     let mut replacement = DatasetBuilder::new("");
-    replacement.with_data::<u8>(&[5; 8_192]);
+    replacement.with_data::<u8>(&vec![5; 8_192]);
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("replacement"), replacement)
         .unwrap();
@@ -209,7 +217,7 @@ fn empty_manager_recycling_recovers_exact_allocation_after_reopen() {
     );
     assert_eq!(
         file.dataset("replacement").unwrap().read::<u8>().unwrap(),
-        [5; 8_192]
+        vec![5; 8_192]
     );
     drop(file);
     let engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
@@ -227,8 +235,12 @@ fn repeated_fsm_aggr_finalizations_recycle_sub_threshold_tail_at_bounded_size() 
             .with_threshold(4_096),
     );
     builder.set_attr("generation", AttrValue::I64(0));
-    builder.create_dataset("hole").with_data::<u8>(&[9; 8_192]);
-    builder.create_dataset("keep").with_data::<u8>(&[7; 8_192]);
+    builder
+        .create_dataset("hole")
+        .with_data::<u8>(&vec![9; 8_192]);
+    builder
+        .create_dataset("keep")
+        .with_data::<u8>(&vec![7; 8_192]);
     builder.write(&path).unwrap();
 
     let file = File::open_rw(&path).unwrap();
@@ -297,7 +309,7 @@ fn repeated_fsm_aggr_finalizations_recycle_sub_threshold_tail_at_bounded_size() 
     );
     assert_eq!(
         file.dataset("keep").unwrap().read::<u8>().unwrap(),
-        [7; 8_192]
+        vec![7; 8_192]
     );
     assert!(
         file.persisted_free_sections()
@@ -319,7 +331,9 @@ fn recyclable_flat_tail_rejects_paged_strategy() {
             .with_persistence(true)
             .with_threshold(16_384),
     );
-    builder.create_dataset("keep").with_data::<u8>(&[1; 8_192]);
+    builder
+        .create_dataset("keep")
+        .with_data::<u8>(&vec![1; 8_192]);
     builder.write(&path).unwrap();
 
     let engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
@@ -337,8 +351,12 @@ fn recyclable_flat_tail_checks_threshold_contiguity_and_manager_fit() {
             .with_persistence(true)
             .with_threshold(4_096),
     );
-    builder.create_dataset("hole").with_data::<u8>(&[9; 8_192]);
-    builder.create_dataset("keep").with_data::<u8>(&[7; 8_192]);
+    builder
+        .create_dataset("hole")
+        .with_data::<u8>(&vec![9; 8_192]);
+    builder
+        .create_dataset("keep")
+        .with_data::<u8>(&vec![7; 8_192]);
     builder.write(&path).unwrap();
 
     let file = File::open_rw(&path).unwrap();
@@ -402,7 +420,7 @@ fn recyclable_flat_tail_checks_threshold_contiguity_and_manager_fit() {
     );
     empty_builder
         .create_dataset("keep")
-        .with_data::<u8>(&[7; 8_192]);
+        .with_data::<u8>(&vec![7; 8_192]);
     empty_builder.write(&empty_path).unwrap();
     let engine = WriteEngine::open_with_locking(&empty_path, FileLocking::Enabled).unwrap();
     let empty_target = engine.recyclable_flat_tail().unwrap();
@@ -420,8 +438,12 @@ fn recycled_tail_layout_enforces_target_capacity_and_eoa_shortening() {
             .with_persistence(true)
             .with_threshold(4_096),
     );
-    builder.create_dataset("hole").with_data::<u8>(&[9; 8_192]);
-    builder.create_dataset("keep").with_data::<u8>(&[7; 8_192]);
+    builder
+        .create_dataset("hole")
+        .with_data::<u8>(&vec![9; 8_192]);
+    builder
+        .create_dataset("keep")
+        .with_data::<u8>(&vec![7; 8_192]);
     builder.write(&path).unwrap();
 
     let file = File::open_rw(&path).unwrap();
@@ -475,7 +497,7 @@ fn recycled_tail_layout_enforces_target_capacity_and_eoa_shortening() {
     );
     empty_builder
         .create_dataset("keep")
-        .with_data::<u8>(&[7; 8_192]);
+        .with_data::<u8>(&vec![7; 8_192]);
     empty_builder.write(&empty_path).unwrap();
     let empty_engine = WriteEngine::open_with_locking(&empty_path, FileLocking::Enabled).unwrap();
     let empty_base = empty_engine.end_of_allocation().unwrap();
@@ -522,7 +544,7 @@ fn recycle_flat_tail_falls_back_to_fresh_allocation_when_managers_outgrow_target
     );
     builder
         .create_dataset("a_seed")
-        .with_data::<u8>(&[9; 8_192]);
+        .with_data::<u8>(&vec![9; 8_192]);
     builder
         .create_dataset("b_keep")
         .with_data::<u8>(&[8; 1_024]);

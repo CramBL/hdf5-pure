@@ -995,7 +995,7 @@ impl Observation {
         );
         assert_eq!(
             file.dataset("ceiling").unwrap().read::<u8>().unwrap(),
-            [9; CEILING]
+            vec![9; CEILING]
         );
         let mut raw_live = live.iter().map(|fact| fact.range).collect::<Vec<_>>();
         assert_disjoint(&mut raw_live, "complete live allocations");
@@ -1189,7 +1189,7 @@ fn pure_fixture_with_threshold(
         .with_data::<u8>(&vec![7; HOLE]);
     builder
         .create_dataset("ceiling")
-        .with_data::<u8>(&[9; CEILING]);
+        .with_data::<u8>(&vec![9; CEILING]);
     builder.write(path).unwrap();
     let file = File::open(path).unwrap();
     let DataLayout::Contiguous {

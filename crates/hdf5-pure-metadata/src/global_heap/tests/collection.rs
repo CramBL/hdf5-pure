@@ -1,3 +1,4 @@
+use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::Cell;
 use core::num::NonZeroU16;
@@ -24,7 +25,9 @@ fn the_walk_reads_object_headers_as_metadata() {
 fn the_walk_reads_512_small_object_headers_in_at_most_32_reads() {
     // 512 objects of 8 bytes: 512 * (16 + 8) = 12,288 bytes of headers and data, three
     // windows' worth.
-    let source = walk_for_the_last(&[[0u8; 8].as_slice(); 512]);
+    let small = [0u8; 8];
+    let payloads = vec![small.as_slice(); 512];
+    let source = walk_for_the_last(&payloads);
     let reads = source.metadata_reads.get();
     assert!(
         reads <= 512 / 16,
@@ -37,7 +40,9 @@ fn the_walk_reads_512_small_object_headers_in_at_most_32_reads() {
 #[test]
 fn the_walk_reads_at_most_a_window_and_32_bytes_a_header_between_large_objects() {
     // 64 objects of 5,000 bytes, each stride wider than a window.
-    let source = walk_for_the_last(&[[0u8; 5000].as_slice(); 64]);
+    let large = vec![0u8; 5000];
+    let payloads = vec![large.as_slice(); 64];
+    let source = walk_for_the_last(&payloads);
     let read = source.metadata_bytes.get();
     let ceiling = WINDOW as usize + (64 + 2) * 32;
     assert!(
@@ -52,7 +57,7 @@ fn the_walk_reads_at_most_a_window_and_32_bytes_a_header_between_large_objects()
 fn the_walk_reads_at_most_a_window_and_32_bytes_a_header_between_alternating_objects() {
     // Alternating 8-byte and 5,000-byte objects, so half the strides fit in a window.
     let small = [0u8; 8];
-    let large = [0u8; 5000];
+    let large = vec![0u8; 5000];
     let payloads: Vec<&[u8]> = (1..=256)
         .map(|i| if i % 2 == 0 { &large[..] } else { &small[..] })
         .collect();

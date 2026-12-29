@@ -259,6 +259,7 @@ pub(crate) fn compress_into(input: &[u8], out: &mut Vec<u8>) {
 
 #[cfg(test)]
 mod tests {
+    use alloc::vec;
     use core::num::NonZeroU64;
 
     use rstest::rstest;
@@ -352,7 +353,7 @@ mod tests {
         round_trip(b"a");
         round_trip(b"hello world hello world hello world");
         // Long RLE run (overlapping matches).
-        round_trip(&[0_u8; 10_000]);
+        round_trip(&vec![0_u8; 10_000]);
         round_trip(&(0..=255).cycle().take(70_000).collect::<Vec<u8>>());
         // Incompressible pseudo-random bytes (xorshift).
         let noise: Vec<u8> = Xorshift64::new(NonZeroU64::new(0x2545_F491_4F6C_DD1D).unwrap())
