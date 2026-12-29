@@ -16,6 +16,7 @@ include = [
     "/examples/*.rs",
     "!/examples/*_profile.rs",
     "!/examples/*_fixtures.rs",
+    "!/examples/*_probe.rs",
     "/docs/guide/*.md",
     "/README.md",
     "/CHANGELOG.md",
@@ -367,6 +368,11 @@ test-util-io = { workspace = true, features = ["std"] }
 [[example]]
 name = "ndarray_io"
 required-features = ["ndarray"]
+
+[[example]]
+name = "corpus_probe"
+required-features = ["std"]
+test = true
 
 # Measure chunked dataset writes and reads, unfiltered and with shuffle and Deflate.
 [[bench]]

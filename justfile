@@ -97,7 +97,7 @@ examples *PACKAGES:
     set -euo pipefail
     command -v jq >/dev/null || { echo "requires 'jq'" >&2; exit 1; }
     cargo metadata --locked --no-deps --format-version 1 \
-        | jq -r --args '.packages[] | select($ARGS.positional == [] or IN(.name; $ARGS.positional[])) | .name as $package | .targets[] | select(.kind[] == "example") | [$package, .name, ((."required-features" // []) | join(","))] | @tsv' {{ PACKAGES }} \
+        | jq -r --args '.packages[] | select($ARGS.positional == [] or IN(.name; $ARGS.positional[])) | .name as $package | .targets[] | select((.kind[] == "example") and .name != "corpus_probe") | [$package, .name, ((."required-features" // []) | join(","))] | @tsv' {{ PACKAGES }} \
         | while IFS=$'\t' read -r package example features; do
             cargo run --locked -p "$package" --example "$example" ${features:+--features "$features"} </dev/null
         done
