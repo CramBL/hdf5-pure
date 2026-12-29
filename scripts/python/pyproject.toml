@@ -7,6 +7,7 @@ dependencies = []
 
 [project.scripts]
 hdf5-build = "hdf5_pure_scripts.build_hdf5:main"
+h5lens-corpus = "hdf5_pure_scripts.h5lens_corpus:main"
 # Check the semver delta and compile the public re-exports.
 semver = "hdf5_pure_scripts.semver:main"
 release = "hdf5_pure_scripts.release:main"

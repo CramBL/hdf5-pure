@@ -75,6 +75,10 @@ test-external-hdf5 *ARGS: (run "cargo nextest run --locked --profile interop --f
 test-matio *ARGS:
     cargo nextest run --locked -p {{ CROSSCHECK }} --features serde,__matio {{ ARGS }}
 
+# Sweep the reader against the pinned external HDFGroup/h5lens corpus.
+h5lens-corpus *ARGS:
+    {{ uv }} h5lens-corpus {{ ARGS }}
+
 # The libhdf5 the crosschecks link when HDF5_DIR is unset.
 hdf5-bundled-version:
     #!/usr/bin/env bash

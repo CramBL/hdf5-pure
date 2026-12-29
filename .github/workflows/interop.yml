@@ -59,12 +59,15 @@ jobs:
               - scripts/python/uv.lock
               - scripts/python/src/hdf5_pure_scripts/__init__.py
               - scripts/python/src/hdf5_pure_scripts/build_hdf5.py
+              - scripts/python/src/hdf5_pure_scripts/h5lens_corpus.py
               - crates/**
+              - examples/corpus_probe.rs
               - testing/**
               - tests/data/**
               - justfile
               - scripts/interop.just
               - scripts/constants.just
+              - scripts/h5lens-corpus.toml
               - scripts/hdf5-releases.toml
               - .github/interop-pr-matrix.json
               - .github/workflows/interop.yml
@@ -342,11 +345,64 @@ jobs:
           export RUSTFLAGS="-C link-args=-Wl,-rpath,$CONDA_PREFIX/lib"
           just interop::test-matio --cargo-profile ci-test
 
+  # Sweeps the reader against the pinned external HDFGroup/h5lens corpus.
+  h5lens-corpus:
+    name: h5lens-corpus
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [changes, releases]
+    if: needs.changes.outputs.run == 'true'
+
+    env:
+      HDF5_VERSION: ${{ needs.releases.outputs.latest }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: rustup toolchain install
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: h5lens-corpus
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+
+      - name: Install tools
+        uses: $/.github/actions/install-tools
+        with:
+          tools: just
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          save-cache: ${{ github.ref == 'refs/heads/master' }}
+
+      - name: Restore the HDF5 build
+        id: hdf5-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: tmp/hdf5/${{ needs.releases.outputs.latest }}
+          key: hdf5-${{ needs.releases.outputs.latest }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/python/src/hdf5_pure_scripts/build_hdf5.py', 'scripts/hdf5-releases.toml') }}
+
+      - name: Build HDF5 ${{ needs.releases.outputs.latest }}
+        run: just interop::hdf5-build "$HDF5_VERSION"
+
+      - name: Build corpus probe
+        run: cargo build --locked --release --example corpus_probe
+
+      - name: Sweep h5lens corpus
+        run: just interop::h5lens-corpus "$HDF5_VERSION"
+
   ci-interop-guard:
     name: ci-interop-guard
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    needs: [changes, releases, hdf5, matio]
+    needs: [changes, releases, hdf5, matio, h5lens-corpus]
     permissions:
       contents: none
     if: always()

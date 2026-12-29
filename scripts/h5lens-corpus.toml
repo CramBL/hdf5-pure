@@ -1,0 +1,7 @@
+# Pinned HDFGroup/h5lens corpus sweep settings and temporary ignore entries.
+[corpus]
+repository = "https://github.com/HDFGroup/h5lens.git"
+commit = "bd0ef6a1fa77c72c530043492f606a298e838e8a"
+h5py_version = "3.13.0"
+timeout_seconds = 5
+virtual_memory_kib = 1048576
