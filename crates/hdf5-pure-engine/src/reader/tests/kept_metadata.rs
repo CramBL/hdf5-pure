@@ -45,10 +45,10 @@ fn repeated_reads_and_queries_through_a_handle_and_its_clone_use_kept_metadata(
     };
     let first = (read(&dataset), queries(&dataset));
     // With the header's messages cleared, a read or query that decodes one fails.
-    dataset.state.write_with(|state| {
-        let state = Arc::get_mut(state.as_mut().unwrap()).unwrap();
-        state.header.messages.clear();
-    });
+    let mut state = dataset.state.take().unwrap();
+    Arc::get_mut(&mut state).unwrap().header.messages.clear();
+    let revision = state.at.content_revision;
+    dataset.state.store_if_current_or_newer(revision, state);
     assert_eq!((read(&dataset), queries(&dataset)), first);
     let clone = dataset.clone();
     assert_eq!((read(&clone), queries(&clone)), first);

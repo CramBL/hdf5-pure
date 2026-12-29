@@ -13,11 +13,10 @@ pub(super) use alloc::sync::Arc as Shared;
 #[cfg(feature = "std")]
 use alloc::vec::Vec;
 #[cfg(not(feature = "std"))]
-use core::cell::Cell;
-#[cfg(not(feature = "std"))]
 pub(super) use core::cell::OnceCell as WriteOnce;
 use core::cell::RefCell;
-#[cfg(feature = "std")]
+#[cfg(not(feature = "std"))]
+use core::cell::{Cell, Ref, RefMut};
 use core::mem;
 #[cfg(feature = "std")]
 use core::ptr;
@@ -32,9 +31,12 @@ use core::sync::atomic::Ordering;
 #[cfg(feature = "std")]
 pub(super) use std::sync::OnceLock as WriteOnce;
 #[cfg(feature = "std")]
-use std::sync::{Condvar, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, TryLockError};
+use std::sync::{
+    Condvar, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard,
+    TryLockError,
+};
 
-/// Reader-writer lock guarding a file's editing session or a handle's cached resolution state.
+/// Reader-writer lock guarding a file's backing store.
 ///
 /// Uses a read-write lock under `std`, recovering from poison, and a [`core::cell::RefCell`]
 /// without `std`. Under `std`, a write that waits for running reads holds back new ones, and the
@@ -320,6 +322,107 @@ impl Drop for AdmittedWrite<'_> {
     }
 }
 
+/// Value-only leaf lock for a handle's revision-tagged cached state.
+pub(super) struct CachedState<T> {
+    #[cfg(feature = "std")]
+    inner: RwLock<Option<CachedEntry<T>>>,
+    #[cfg(not(feature = "std"))]
+    inner: RefCell<Option<CachedEntry<T>>>,
+}
+
+impl<T> CachedState<T> {
+    pub(super) const fn empty() -> Self {
+        Self::from_entry(None)
+    }
+
+    pub(super) const fn new(revision: u64, value: T) -> Self {
+        Self::from_entry(Some(CachedEntry { revision, value }))
+    }
+
+    pub(super) fn is_some(&self) -> bool {
+        self.read_guard().is_some()
+    }
+
+    pub(super) fn load(&self) -> Option<T>
+    where
+        T: Clone,
+    {
+        self.read_guard().as_ref().map(|entry| entry.value.clone())
+    }
+
+    pub(super) fn load_at(&self, revision: u64) -> Option<T>
+    where
+        T: Clone,
+    {
+        self.read_guard()
+            .as_ref()
+            .filter(|entry| entry.revision == revision)
+            .map(|entry| entry.value.clone())
+    }
+
+    pub(super) fn store_if_current_or_newer(&self, revision: u64, value: T) {
+        let mut entry = Some(CachedEntry { revision, value });
+        {
+            let mut guard = self.write_guard();
+            if guard
+                .as_ref()
+                .is_none_or(|current| revision >= current.revision)
+            {
+                mem::swap(&mut *guard, &mut entry);
+            }
+        }
+        drop(entry);
+    }
+
+    #[cfg(test)]
+    pub(super) fn take(&self) -> Option<T> {
+        let entry = self.write_guard().take();
+        entry.map(|entry| entry.value)
+    }
+
+    const fn from_entry(entry: Option<CachedEntry<T>>) -> Self {
+        Self {
+            #[cfg(feature = "std")]
+            inner: RwLock::new(entry),
+            #[cfg(not(feature = "std"))]
+            inner: RefCell::new(entry),
+        }
+    }
+
+    #[cfg(feature = "std")]
+    fn read_guard(&self) -> RwLockReadGuard<'_, Option<CachedEntry<T>>> {
+        self.inner.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    #[cfg(not(feature = "std"))]
+    fn read_guard(&self) -> Ref<'_, Option<CachedEntry<T>>> {
+        self.inner.borrow()
+    }
+
+    #[cfg(feature = "std")]
+    fn write_guard(&self) -> RwLockWriteGuard<'_, Option<CachedEntry<T>>> {
+        self.inner.write().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    #[cfg(not(feature = "std"))]
+    fn write_guard(&self) -> RefMut<'_, Option<CachedEntry<T>>> {
+        self.inner.borrow_mut()
+    }
+}
+
+impl<T: Clone> Clone for CachedState<T> {
+    fn clone(&self) -> Self {
+        let entry = self.read_guard().clone();
+        Self::from_entry(entry)
+    }
+}
+
+#[derive(Clone)]
+struct CachedEntry<T> {
+    revision: u64,
+    value: T,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum CloseStatus {
     Open,
@@ -464,17 +567,109 @@ impl RevisionCounter {
 struct RevisionValue(u64);
 
 #[cfg(test)]
-#[cfg(feature = "std")]
 mod tests {
+    #[cfg(feature = "std")]
     use alloc::string::String;
+    #[cfg(feature = "std")]
     use core::panic::AssertUnwindSafe;
+    #[cfg(feature = "std")]
     use std::panic;
+    #[cfg(feature = "std")]
     use std::thread;
 
+    #[cfg(feature = "std")]
     use rstest::rstest;
 
     use super::*;
 
+    #[test]
+    fn empty_cached_state_reports_absent_and_stores_initial_value() {
+        let state = CachedState::<i32>::empty();
+        assert!(!state.is_some());
+        assert_eq!(state.load(), None);
+        assert_eq!(state.load_at(0), None);
+
+        state.store_if_current_or_newer(2, 20);
+        assert!(state.is_some());
+        assert_eq!(state.load(), Some(20));
+        assert_eq!(state.load_at(2), Some(20));
+        assert_eq!(state.load_at(1), None);
+    }
+
+    #[test]
+    fn cached_state_updates_for_same_or_newer_revision_and_keeps_value_for_older_revision() {
+        let state = CachedState::new(3, 30);
+        assert!(state.is_some());
+        assert_eq!(state.load(), Some(30));
+        assert_eq!(state.load_at(3), Some(30));
+        assert_eq!(state.load_at(4), None);
+
+        state.store_if_current_or_newer(2, 20);
+        assert_eq!(state.load(), Some(30));
+        assert_eq!(state.load_at(3), Some(30));
+        assert_eq!(state.load_at(2), None);
+
+        state.store_if_current_or_newer(3, 31);
+        assert_eq!(state.load(), Some(31));
+        assert_eq!(state.load_at(3), Some(31));
+
+        state.store_if_current_or_newer(5, 50);
+        assert_eq!(state.load(), Some(50));
+        assert_eq!(state.load_at(5), Some(50));
+        assert_eq!(state.load_at(3), None);
+    }
+
+    #[test]
+    fn cached_state_clone_copies_entry_independently_and_take_clears_slot() {
+        let state = CachedState::new(4, 40);
+        let cloned = state.clone();
+        assert!(cloned.is_some());
+        assert_eq!(cloned.load_at(4), Some(40));
+
+        assert_eq!(state.take(), Some(40));
+        assert!(!state.is_some());
+        assert_eq!(state.load(), None);
+        assert_eq!(state.take(), None);
+        assert!(cloned.is_some());
+        assert_eq!(cloned.load_at(4), Some(40));
+
+        let empty_clone = state.clone();
+        assert!(!empty_clone.is_some());
+        assert_eq!(empty_clone.load(), None);
+    }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn poisoned_cached_state_recovers_for_reads_presence_clone_updates_and_take() {
+        let state = CachedState::new(2, 20);
+        let payload = panic::catch_unwind(AssertUnwindSafe(|| {
+            let _guard = state.inner.write().unwrap();
+            panic!("poison cached state");
+        }))
+        .unwrap_err();
+        assert_eq!(
+            payload.downcast_ref::<&str>().copied(),
+            Some("poison cached state")
+        );
+        assert!(state.inner.is_poisoned());
+
+        assert!(state.is_some());
+        assert_eq!(state.load(), Some(20));
+        assert_eq!(state.load_at(2), Some(20));
+        assert_eq!(state.load_at(1), None);
+        assert_eq!(state.clone().load_at(2), Some(20));
+
+        state.store_if_current_or_newer(1, 10);
+        assert_eq!(state.load_at(2), Some(20));
+
+        state.store_if_current_or_newer(3, 30);
+        assert_eq!(state.load_at(3), Some(30));
+
+        assert_eq!(state.take(), Some(30));
+        assert!(!state.is_some());
+    }
+
+    #[cfg(feature = "std")]
     #[rstest]
     #[case::read_in_read(LockAccess::Read, LockAccess::Read)]
     #[case::write_in_read(LockAccess::Read, LockAccess::Write)]
@@ -499,6 +694,7 @@ mod tests {
         assert_eq!(lock.read_with(|value| *value), 1);
     }
 
+    #[cfg(feature = "std")]
     #[rstest]
     #[case::read_in_read(LockAccess::Read, LockAccess::Read)]
     #[case::write_in_read(LockAccess::Read, LockAccess::Write)]
@@ -519,6 +715,7 @@ mod tests {
         assert!(ran);
     }
 
+    #[cfg(feature = "std")]
     #[test]
     fn nested_acquisition_past_inline_capacity_tracks_every_held_lock() {
         let locks: Vec<ReadWriteLock<i32>> = (0..INLINE_HELD_LOCKS + 2)
@@ -529,6 +726,7 @@ mod tests {
         assert_eq!(locks[INLINE_HELD_LOCKS + 1].read_with(|value| *value), 9);
     }
 
+    #[cfg(feature = "std")]
     #[rstest]
     #[case::read(LockAccess::Read)]
     #[case::write(LockAccess::Write)]
@@ -547,6 +745,7 @@ mod tests {
         assert_eq!(lock.read_with(|value| *value), 7);
     }
 
+    #[cfg(feature = "std")]
     #[test]
     fn a_read_that_starts_while_a_write_waits_returns_the_written_value() {
         let lock = ReadWriteLock::new(0);
@@ -561,6 +760,7 @@ mod tests {
         });
     }
 
+    #[cfg(feature = "std")]
     #[test]
     fn a_read_that_waits_during_a_write_runs_before_the_next_write() {
         let lock = ReadWriteLock::new(0);
@@ -578,6 +778,7 @@ mod tests {
         });
     }
 
+    #[cfg(feature = "std")]
     #[test]
     fn a_write_that_panics_admits_the_reads_and_writes_that_wait() {
         let lock = ReadWriteLock::new(0);
@@ -605,12 +806,14 @@ mod tests {
         assert_eq!(lock.read_with(|value| *value), 1);
     }
 
+    #[cfg(feature = "std")]
     #[derive(Clone, Copy)]
     enum LockAccess {
         Read,
         Write,
     }
 
+    #[cfg(feature = "std")]
     fn acquire_lock(lock: &ReadWriteLock<i32>, access: LockAccess, body: impl FnOnce()) {
         match access {
             LockAccess::Read => lock.read_with(|_| body()),
@@ -618,6 +821,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "std")]
     fn nest_reads(
         locks: &[ReadWriteLock<i32>],
         first: &ReadWriteLock<i32>,

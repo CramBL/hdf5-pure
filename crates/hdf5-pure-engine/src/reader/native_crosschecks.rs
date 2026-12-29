@@ -188,17 +188,19 @@ fn typed_sweeps_read_reference_chunks_without_retaining_indexes(
     let descriptors = dataset.chunks().unwrap().len();
     assert!(descriptors > 0);
     if unknown {
-        dataset.state.write_with(|state| {
-            let DatasetState { at, header, .. } = state.as_deref().unwrap();
-            let mut header = header.clone();
-            let fill = header
-                .messages
-                .iter_mut()
-                .find(|message| message.msg_type == MessageType::FILL_VALUE)
-                .unwrap();
-            fill.data = vec![u8::MAX];
-            *state = Some(Arc::new(DatasetState::new(*at, header)));
-        });
+        let current = dataset.state.load().unwrap();
+        let DatasetState { at, header, .. } = current.as_ref();
+        let mut header = header.clone();
+        let fill = header
+            .messages
+            .iter_mut()
+            .find(|message| message.msg_type == MessageType::FILL_VALUE)
+            .unwrap();
+        fill.data = vec![u8::MAX];
+        dataset.state.store_if_current_or_newer(
+            at.content_revision,
+            Arc::new(DatasetState::new(*at, header)),
+        );
     }
     if sparse && unknown {
         let error = dataset.read::<i32>().unwrap_err();
