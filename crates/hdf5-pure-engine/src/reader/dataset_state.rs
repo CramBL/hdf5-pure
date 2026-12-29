@@ -67,6 +67,16 @@ impl DatasetState {
         }
     }
 
+    pub(super) fn kept_read_metadata(
+        &self,
+    ) -> Option<(&Shared<read::Datatype>, &Dataspace, &StorageSettings)> {
+        Some((
+            self.datatype.get()?,
+            self.dataspace.get()?,
+            self.storage.get()?,
+        ))
+    }
+
     /// Returns the kept storage settings, or else decodes them.
     pub(super) fn storage(&self, section: &ReadSection<'_>) -> Result<ReadStorage<'_>, Error> {
         if let Some(kept) = self.storage.get() {

@@ -638,6 +638,30 @@ impl<L: CacheLock<CacheInner>> ChunkCache<L> {
         }
     }
 
+    pub(crate) fn take_whole_read_hit(
+        &self,
+        chunk_bytes: usize,
+    ) -> Option<(Arc<ParsedChunkIndex>, CachedChunks)> {
+        if !self.config.cache_index
+            || !self.data_cache_enabled()
+            || chunk_bytes > self.config.max_bytes
+        {
+            return None;
+        }
+        let mut inner = self.lock();
+        let next_pass = inner.pass + 1;
+        let index = inner.index.as_ref()?;
+        if index.descriptors().is_empty() || index.descriptors().len() > inner.slots.len() {
+            return None;
+        }
+        let index = Arc::clone(index);
+        let chunks = Self::take_all_inner(&mut inner, CachePass(next_pass), || {
+            index.chunks().map(|chunk| chunk.coord)
+        })?;
+        inner.pass = next_pass;
+        Some((index, chunks))
+    }
+
     /// Starts a region read under one lock, returning any retained index, an optional pass, and
     /// whether cached chunks exist.
     pub(crate) fn begin_region_read(&self, need_pass: bool) -> RegionReadStart {
@@ -1767,6 +1791,94 @@ mod tests {
         ));
         assert_eq!(cache.stats().hits(), 0);
         assert_eq!(cache.stats().misses(), 0);
+    }
+
+    #[test]
+    fn take_whole_read_hit_returns_chunks_and_advances_pass_and_hits() {
+        let single_cache = ChunkCache::<CountingLock<CacheInner>>::new();
+        let single_index = single_cache.store_parsed_index(one_chunk_index().unwrap());
+        let first_pass = single_cache.begin_pass();
+        single_cache.put_decompressed(first_pass, &[0], vec![7; 80]);
+        single_cache.reset_stats();
+        single_cache.inner.reset_lock_count();
+
+        let (index, chunks) = single_cache.take_whole_read_hit(80).unwrap();
+        assert_eq!(single_cache.inner.lock_count(), 1);
+        assert!(Arc::ptr_eq(&index, &single_index));
+        assert!(matches!(chunks, CachedChunks::Single(_)));
+        assert_eq!(chunks.as_slice().len(), 1);
+        assert_eq!(chunks.as_slice()[0].as_slice(), &[7; 80]);
+        assert_eq!(single_cache.stats().hits(), 1);
+        assert_eq!(single_cache.stats().misses(), 0);
+        assert_eq!(single_cache.begin_pass(), CachePass(first_pass.0 + 2));
+
+        let multi_cache = ChunkCache::<CountingLock<CacheInner>>::new();
+        let multi_index = multi_cache.store_parsed_index(two_chunk_index().unwrap());
+        let pass = multi_cache.begin_pass();
+        multi_cache.put_decompressed(pass, &[0], vec![1; 80]);
+        multi_cache.put_decompressed_slice(pass, &[10], &[2; 80]);
+        multi_cache.reset_stats();
+        multi_cache.inner.reset_lock_count();
+
+        let (index, chunks) = multi_cache.take_whole_read_hit(80).unwrap();
+        assert_eq!(multi_cache.inner.lock_count(), 1);
+        assert!(Arc::ptr_eq(&index, &multi_index));
+        assert!(matches!(chunks, CachedChunks::Many(_)));
+        assert_eq!(chunks.as_slice().len(), 2);
+        assert_eq!(chunks.as_slice()[0].as_slice(), &[1; 80]);
+        assert_eq!(chunks.as_slice()[1].as_slice(), &[2; 80]);
+        assert_eq!(multi_cache.stats().hits(), 2);
+        assert_eq!(multi_cache.stats().misses(), 0);
+        assert_eq!(multi_cache.begin_pass(), CachePass(pass.0 + 2));
+    }
+
+    #[test]
+    fn take_whole_read_hit_leaves_state_unchanged_when_disabled_or_incomplete() {
+        for config in [
+            ChunkCacheConfig::disabled(),
+            ChunkCacheConfig::new().with_index_cache(false),
+            ChunkCacheConfig::new().with_max_bytes(0),
+            ChunkCacheConfig::new().with_max_slots(0),
+            ChunkCacheConfig::new().with_max_bytes(40),
+        ] {
+            let cache = ChunkCache::<CountingLock<CacheInner>>::with_config(config);
+            assert!(cache.take_whole_read_hit(80).is_none());
+            assert_eq!(cache.inner.lock_count(), 0);
+            assert_eq!(cache.stats().hits(), 0);
+            assert_eq!(cache.stats().misses(), 0);
+        }
+
+        let cold_index = ChunkCache::<CountingLock<CacheInner>>::new();
+        cold_index.put_decompressed(CachePass::LRU, &[0], vec![1; 80]);
+        cold_index.reset_stats();
+        assert!(cold_index.take_whole_read_hit(80).is_none());
+        assert_eq!(cold_index.stats().hits(), 0);
+        assert_eq!(cold_index.stats().misses(), 0);
+        assert_eq!(cold_index.begin_pass(), CachePass(1));
+
+        let empty_index = ChunkCache::<CountingLock<CacheInner>>::new();
+        empty_index.store_parsed_index(ParsedChunkIndex::new(Vec::new(), &[10], &[10]).unwrap());
+        empty_index.put_decompressed(CachePass::LRU, &[0], vec![1; 80]);
+        empty_index.reset_stats();
+        assert!(empty_index.take_whole_read_hit(80).is_none());
+        assert_eq!(empty_index.stats().hits(), 0);
+        assert_eq!(empty_index.stats().misses(), 0);
+        assert_eq!(empty_index.begin_pass(), CachePass(1));
+
+        let partial = ChunkCache::<CountingLock<CacheInner>>::with_capacity(1024, 2);
+        partial.store_parsed_index(two_chunk_index().unwrap());
+        partial.put_decompressed(CachePass::LRU, &[10], vec![10; 80]);
+        partial.put_decompressed(CachePass::LRU, &[20], vec![20; 80]);
+        partial.reset_stats();
+        assert!(partial.take_whole_read_hit(80).is_none());
+        assert_eq!(partial.stats().hits(), 0);
+        assert_eq!(partial.stats().misses(), 0);
+        assert_eq!(partial.begin_pass(), CachePass(1));
+
+        partial.put_decompressed(CachePass::LRU, &[0], vec![0; 80]);
+        assert!(get_decompressed(&partial, &[10]).is_none());
+        assert!(get_decompressed(&partial, &[20]).is_some());
+        assert!(get_decompressed(&partial, &[0]).is_some());
     }
 
     #[cfg(feature = "std")]

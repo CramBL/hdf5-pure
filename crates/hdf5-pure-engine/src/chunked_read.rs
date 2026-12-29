@@ -652,6 +652,22 @@ pub(crate) fn read_chunked_data_cached(
     )
 }
 
+pub(crate) fn read_chunked_data_from_cache(
+    spec: RawReadSpec<'_>,
+    cache: &ChunkCache,
+) -> Result<Option<Vec<u8>>, FormatError> {
+    let Some(geometry) = ChunkedReadGeometry::parse_allocated(spec)? else {
+        return Ok(None);
+    };
+    if spec.byte_len()? == 0 || spec.fill().element().is_err() {
+        return Ok(None);
+    }
+    let Some((index, chunks)) = cache.take_whole_read_hit(geometry.chunk_bytes()) else {
+        return Ok(None);
+    };
+    place_cached_whole(&index, geometry, spec.fill(), chunks.as_slice()).map(Some)
+}
+
 fn place_cached_whole(
     index: &ParsedChunkIndex,
     geometry: ChunkedReadGeometry<'_>,
@@ -6323,6 +6339,76 @@ mod tests {
         assert!(recording.take_metadata_reads().is_empty());
         assert!(recording.payload_reads.borrow().is_empty());
         assert_eq!(cache.stats().hits(), 3);
+        assert_eq!(cache.stats().misses(), 0);
+    }
+
+    #[test]
+    fn read_chunked_data_from_cache_assembles_only_complete_eligible_hits() {
+        let raw_chunks = [
+            (&[0u64][..], vec![1, 2, 3, 4], 0u32),
+            (&[4u64][..], vec![5, 6, 7, 8], 0u32),
+            (&[8u64][..], vec![9, 10, 99, 99], 0u32),
+        ];
+        let tree = build_multi_level_v1_chunk_tree(&raw_chunks, 1, 4, 2, 0);
+        let layout = DataLayout::Chunked {
+            flags: ChunkedLayoutFlags::NONE,
+            chunk_dimensions: vec![4, 1],
+            index: ChunkIndexLayout::BTreeV1 {
+                address: Some(tree.root),
+            },
+        };
+        let dataspace = Dataspace::simple(vec![10], None).unwrap();
+        let datatype = Datatype::u8();
+        let spec = RawReadSpec::plain(&layout, &dataspace, &datatype);
+        let cache = ChunkCache::new();
+
+        assert_eq!(read_chunked_data_from_cache(spec, &cache).unwrap(), None);
+        assert_eq!(cache.stats().hits(), 0);
+        assert_eq!(cache.stats().misses(), 0);
+
+        let recording = RecordingBytesSource::new(&tree.image);
+        let stored = source::zero_base_source(&recording);
+        assert_eq!(
+            read_chunked_data_cached_from_source(&stored, spec, FORMAT_WIDTHS, &cache).unwrap(),
+            (1u8..=10).collect::<Vec<_>>()
+        );
+        cache.reset_stats();
+
+        assert_eq!(
+            read_chunked_data_from_cache(spec, &cache).unwrap(),
+            Some((1u8..=10).collect::<Vec<_>>())
+        );
+        assert_eq!(cache.stats().hits(), 3);
+        assert_eq!(cache.stats().misses(), 0);
+
+        cache.reset_stats();
+        let unknown_fill_spec =
+            RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::UNKNOWN).unwrap();
+        assert_eq!(
+            read_chunked_data_from_cache(unknown_fill_spec, &cache).unwrap(),
+            None
+        );
+        assert_eq!(cache.stats().hits(), 0);
+        assert_eq!(cache.stats().misses(), 0);
+
+        let unallocated_layout = DataLayout::Chunked {
+            flags: ChunkedLayoutFlags::NONE,
+            chunk_dimensions: vec![4, 1],
+            index: ChunkIndexLayout::BTreeV1 { address: None },
+        };
+        let unallocated_spec = RawReadSpec::plain(&unallocated_layout, &dataspace, &datatype);
+        assert_eq!(
+            read_chunked_data_from_cache(unallocated_spec, &cache).unwrap(),
+            None
+        );
+
+        let empty_dataspace = Dataspace::simple(vec![0], None).unwrap();
+        let empty_spec = RawReadSpec::plain(&layout, &empty_dataspace, &datatype);
+        assert_eq!(
+            read_chunked_data_from_cache(empty_spec, &cache).unwrap(),
+            None
+        );
+        assert_eq!(cache.stats().hits(), 0);
         assert_eq!(cache.stats().misses(), 0);
     }
 

@@ -16,6 +16,7 @@ use hdf5_pure_data::__private::RawReadStorage;
 use hdf5_pure_data::__private::ReadRegion;
 use hdf5_pure_data::__private::RegionRequest;
 use hdf5_pure_data::__private::{self as data, CheckedVlDescriptors, ElementDecoder};
+use hdf5_pure_format::__private::DataLayout;
 use hdf5_pure_format::__private::VariableLengthDescriptor;
 use hdf5_pure_format::__private::read;
 use hdf5_pure_metadata::__private::global_heap;
@@ -26,7 +27,7 @@ use super::dataset_state::{DatasetState, ReadStorage, StorageSettings};
 use super::read_section::ReadSection;
 use super::sync::Shared;
 use crate::chunk_cache::CachePass;
-use crate::chunked_read::ChunkRead;
+use crate::chunked_read::{self, ChunkRead};
 use crate::data_read;
 use crate::edit::StagedMeta;
 use crate::error::{Error, FormatError};
@@ -49,6 +50,54 @@ impl Dataset {
                 },
             })
         })
+    }
+
+    pub(super) fn read_cached_whole_raw(&self) -> Result<Option<Vec<u8>>, Error> {
+        self.with_kept_chunked_read(|_, spec| {
+            Ok(chunked_read::read_chunked_data_from_cache(
+                spec,
+                &self.chunk_cache,
+            )?)
+        })
+    }
+
+    pub(super) fn read_cached_whole_decoded<T, D: ElementDecoder<T>>(
+        &self,
+    ) -> Result<Option<Vec<T>>, Error> {
+        self.with_kept_chunked_read(|prepared, spec| {
+            if prepared.whole_read_window_rows::<T, D>(spec)?.is_some() {
+                return Ok(None);
+            }
+            let Some(bytes) = chunked_read::read_chunked_data_from_cache(spec, &self.chunk_cache)?
+            else {
+                return Ok(None);
+            };
+            Ok(Some(
+                D::parse_decoder(prepared.datatype.datatype())?.decode_values(&bytes)?,
+            ))
+        })
+    }
+
+    fn with_kept_chunked_read<R>(
+        &self,
+        read: impl FnOnce(&PreparedRead<'_>, RawReadSpec<'_>) -> Result<Option<R>, Error>,
+    ) -> Result<Option<R>, Error> {
+        if !self.file.is_immutable_read_only() {
+            return Ok(None);
+        }
+        if self.file.is_read_closed() {
+            return Err(Error::FileClosed);
+        }
+        let Some(state) = self.state.load_at(self.file.content_revision()) else {
+            return Ok(None);
+        };
+        let Some(prepared) = PreparedRead::from_kept(&state, self.file.widths.offsets) else {
+            return Ok(None);
+        };
+        if !matches!(prepared.storage.layout, DataLayout::Chunked { .. }) {
+            return Ok(None);
+        }
+        read(&prepared, prepared.spec()?)
     }
 }
 
@@ -120,25 +169,11 @@ impl DatasetReader<'_> {
     pub(crate) fn read_decoded<T, D: ElementDecoder<T>>(&self) -> Result<ElementRead<T>, Error> {
         let prepared = self.prepare()?;
         let spec = prepared.spec()?;
-
-        // A window is cut by the *stored* element width, while a decoder slices
-        // what it is handed by the width of the type it decodes, which is the
-        // base type for an enumeration. Those are the same width for every valid file, an
-        // enumeration's size being its base's. A crafted file where they differ
-        // must not get one verdict from a sweep and another from a whole read, so
-        // it is read whole.
-        let decoded_width = D::decoded_width(prepared.datatype.datatype());
-
-        let (dataspace, storage) = (prepared.dataspace, &prepared.storage);
-        let n0 = dataspace.dimensions().first().copied().unwrap_or(1);
-        let rows =
-            super::typed_window_rows(&storage.layout, dataspace, storage.element_size)?.get();
-        if n0 <= rows || decoded_width != spec.element_size()?.get() {
+        let Some((n0, rows)) = prepared.whole_read_window_rows::<T, D>(spec)? else {
             let bytes = self.read_bytes(spec)?;
             return Ok(prepared.into_stored(bytes));
-        }
-
-        let values = dataspace.element_count()?.to_usize()?;
+        };
+        let values = prepared.dataspace.element_count()?.to_usize()?;
         self.read_row_band_decoded::<T, D>(spec, 0, n0, rows, values)
             .map(ElementRead::Decoded)
     }
@@ -371,7 +406,17 @@ pub(super) struct PreparedRead<'a> {
     offset_width: OffsetWidth,
 }
 
-impl PreparedRead<'_> {
+impl<'a> PreparedRead<'a> {
+    fn from_kept(state: &'a DatasetState, offset_width: OffsetWidth) -> Option<Self> {
+        let (datatype, dataspace, storage) = state.kept_read_metadata()?;
+        Some(Self {
+            datatype,
+            dataspace,
+            storage: ReadStorage::Kept(storage),
+            offset_width,
+        })
+    }
+
     pub(super) fn spec(&self) -> Result<RawReadSpec<'_>, FormatError> {
         let Self {
             datatype,
@@ -405,6 +450,30 @@ impl PreparedRead<'_> {
             bytes,
             datatype: Shared::clone(self.datatype),
         }
+    }
+
+    fn whole_read_window_rows<T, D: ElementDecoder<T>>(
+        &self,
+        spec: RawReadSpec<'_>,
+    ) -> Result<Option<(u64, u64)>, FormatError> {
+        // A window is cut by the *stored* element width, while a decoder slices
+        // what it is handed by the width of the type it decodes, which is the
+        // base type for an enumeration. Those are the same width for every valid file, an
+        // enumeration's size being its base's. A crafted file where they differ
+        // must not get one verdict from a sweep and another from a whole read, so
+        // it is read whole.
+        let decoded_width = D::decoded_width(self.datatype.datatype());
+        let n0 = self.dataspace.dimensions().first().copied().unwrap_or(1);
+        let rows = super::typed_window_rows(
+            &self.storage.layout,
+            self.dataspace,
+            self.storage.element_size,
+        )?
+        .get();
+        if n0 <= rows || decoded_width != spec.element_size()?.get() {
+            return Ok(None);
+        }
+        Ok(Some((n0, rows)))
     }
 }
 

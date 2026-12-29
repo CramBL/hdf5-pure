@@ -251,6 +251,17 @@ enum BackendKind {
     Swmr,
 }
 
+impl BackendKind {
+    const fn is_immutable_read_only(self) -> bool {
+        match self {
+            Self::InMemory | Self::Streaming => true,
+            Self::Edit => false,
+            #[cfg(feature = "fs")]
+            Self::Swmr => false,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct ClosedSnapshot {
     file_size: u64,
@@ -1276,6 +1287,10 @@ impl FileInner {
             extension,
             properties,
         ))
+    }
+
+    const fn is_immutable_read_only(&self) -> bool {
+        self.backend_kind.is_immutable_read_only()
     }
 
     fn is_read_closed(&self) -> bool {
@@ -6902,6 +6917,9 @@ impl Dataset {
     ///
     /// Panics if the output capacity of a single-window read exceeds [`isize::MAX`] bytes.
     pub(crate) fn read_whole_decoded<T, D: ElementDecoder<T>>(&self) -> Result<Vec<T>, Error> {
+        if let Some(values) = self.read_cached_whole_decoded::<T, D>()? {
+            return Ok(values);
+        }
         self.with_reader(|reader: &DatasetReader<'_>| reader.read_decoded::<T, D>())?
             .into_values::<D>()
     }
@@ -7516,6 +7534,9 @@ impl Dataset {
     /// Returns [`Error::NotCommitted`] if the dataset is staged and not yet committed, or
     /// [`Error::Format`] if its stored bytes cannot be decoded.
     pub fn read_raw(&self) -> Result<Vec<u8>, Error> {
+        if let Some(bytes) = self.read_cached_whole_raw()? {
+            return Ok(bytes);
+        }
         self.with_reader(|reader| reader.read_bytes(reader.prepare()?.spec()?))
     }
 
