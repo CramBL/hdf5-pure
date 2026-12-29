@@ -1,5 +1,8 @@
 //! Verifies Extensible Array metadata and allocation extents before append publication.
 
+use alloc::boxed::Box;
+use alloc::vec;
+
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::BaseAddress;
@@ -69,11 +72,11 @@ pub(super) fn require_range(file: &impl Store, range: FileRange) -> Result<(), E
     Ok(())
 }
 
-/// An index block read into a fixed buffer after verifying its checksum and allocation extent.
+/// An index block read into an inline or heap buffer after verifying its checksum and
+/// allocation extent.
 pub(super) struct IndexBlockBytes {
     reference: ExtensibleArrayIndexBlockRef,
-    bytes: [u8; INDEX_READ_BYTES],
-    length: usize,
+    buffer: IndexBlockBuffer,
 }
 
 impl IndexBlockBytes {
@@ -89,18 +92,28 @@ impl IndexBlockBytes {
         ))?;
         let range = reference.parse_range();
         require_range(file, range)?;
-        let mut bytes = [0; INDEX_READ_BYTES];
         let length = range.length().to_usize()?;
-        let supplied = bytes.get_mut(..length).ok_or_else(|| {
-            FormatError::Internal("the checked index block exceeds its read buffer".into())
-        })?;
+        let mut buffer = if length <= INLINE_INDEX_BYTES {
+            IndexBlockBuffer::Inline {
+                bytes: [0; INLINE_INDEX_BYTES],
+                length,
+            }
+        } else {
+            IndexBlockBuffer::Heap(vec![0; length].into_boxed_slice())
+        };
+        let supplied = match &mut buffer {
+            IndexBlockBuffer::Heap(bytes) => bytes.as_mut(),
+            IndexBlockBuffer::Inline { bytes, length } => {
+                bytes.get_mut(..*length).ok_or_else(|| {
+                    FormatError::Internal(
+                        "the checked index block exceeds its inline buffer".into(),
+                    )
+                })?
+            }
+        };
         file.read_into(range.start(), supplied)?;
         verify_bytes(supplied)?;
-        Ok(Self {
-            reference,
-            bytes,
-            length,
-        })
+        Ok(Self { reference, buffer })
     }
 
     /// Parses the buffered index block's prefix fields and borrows its elements and pointers.
@@ -110,16 +123,30 @@ impl IndexBlockBytes {
     /// Returns [`FormatError::InvalidExtensibleArraySignature`] if the bytes do not start with
     /// `EAIB`. Propagates the other errors from [`ExtensibleArrayIndexBlockRef::parse`].
     pub(super) fn parse(&self) -> Result<ExtensibleArrayIndexBlock<'_>, FormatError> {
-        let Self {
-            reference,
-            bytes,
-            length,
-        } = self;
-        let bytes = bytes.get(..*length).ok_or_else(|| {
-            FormatError::Internal("the checked index length exceeds its buffer".into())
-        })?;
+        let Self { reference, buffer } = self;
+        let bytes = match buffer {
+            IndexBlockBuffer::Heap(bytes) => bytes.as_ref(),
+            IndexBlockBuffer::Inline { bytes, length } => {
+                bytes.get(..*length).ok_or_else(|| {
+                    FormatError::Internal("the checked index length exceeds its buffer".into())
+                })?
+            }
+        };
         reference.parse(FileRegion::new(reference.parse_range(), bytes)?)
     }
+}
+
+#[expect(
+    clippy::large_enum_variant,
+    variant_size_differences,
+    reason = "canonical index blocks stay inline in 512 bytes without heap allocation"
+)]
+enum IndexBlockBuffer {
+    Heap(Box<[u8]>),
+    Inline {
+        bytes: [u8; INLINE_INDEX_BYTES],
+        length: usize,
+    },
 }
 
 impl Located {
@@ -293,7 +320,7 @@ fn compare_checksum(expected: u32, computed: u32) -> Result<(), Error> {
     Ok(())
 }
 
-const INDEX_READ_BYTES: usize = 8192;
+const INLINE_INDEX_BYTES: usize = 512;
 // Section `subsec_fmt4_appendixc_extarr`, version 4.0, defines the checksum width.
 const CHECKSUM_BYTES: usize = size_of::<u32>();
 // The header fields use at most eight-byte addresses and lengths, as section
