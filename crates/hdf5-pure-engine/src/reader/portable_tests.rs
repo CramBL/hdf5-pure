@@ -505,6 +505,114 @@ fn immutable_read_only_miss_fallbacks_preserve_values_and_chunk_cache_stats(
     assert_eq!(contiguous.read_raw().unwrap(), expected_raw);
 }
 
+#[rstest]
+#[case::disabled(ChunkCacheConfig::disabled(), false, 0, 0, 3)]
+#[case::index_disabled(ChunkCacheConfig::new().with_index_cache(false), false, 3, 3, 0)]
+#[case::zero_max_bytes(ChunkCacheConfig::new().with_max_bytes(0), true, 0, 0, 3)]
+#[case::zero_max_slots(ChunkCacheConfig::new().with_max_slots(0), true, 0, 0, 3)]
+fn immutable_read_only_disabled_chunk_cache_fallbacks_preserve_stats_and_reject_strong_close(
+    #[case] cache: ChunkCacheConfig,
+    #[case] index_loaded: bool,
+    #[case] cached_chunks: usize,
+    #[case] hits: u64,
+    #[case] misses: u64,
+    #[values(OpenMode::Bytes, OpenMode::SourceUncached)] mode: OpenMode,
+) {
+    let expected: Vec<i32> = (0..12).collect();
+    let expected_raw: Vec<u8> = expected.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("chunks")
+        .with_data(&expected)
+        .with_chunks(&[4]);
+    let image = builder.finish().unwrap();
+    let properties = FileAccessProperties::new().with_chunk_cache(cache);
+    let file = match mode {
+        OpenMode::Bytes => File::from_bytes_with_options(image, properties).unwrap(),
+        OpenMode::SourceUncached => {
+            File::from_source_with_options(BytesSource::new(image), properties).unwrap()
+        }
+        OpenMode::SourceCached => File::from_source_with_options(
+            BytesSource::new(image),
+            properties.with_metadata_cache(MetadataCacheConfig::new(64 * 1024)),
+        )
+        .unwrap(),
+    };
+    let dataset = file.dataset("chunks").unwrap();
+
+    assert_eq!(dataset.read::<i32>().unwrap(), expected);
+    dataset.reset_chunk_cache_stats();
+
+    assert_eq!(dataset.read::<i32>().unwrap(), expected);
+    let decoded_stats = dataset.chunk_cache_stats();
+    assert_eq!(
+        (
+            decoded_stats.index_loaded(),
+            decoded_stats.cached_chunks(),
+            decoded_stats.hits(),
+            decoded_stats.misses(),
+            decoded_stats.evictions(),
+            decoded_stats.rejections(),
+            decoded_stats.oversize_chunks(),
+        ),
+        (index_loaded, cached_chunks, hits, misses, 0, 0, 0)
+    );
+
+    dataset.reset_chunk_cache_stats();
+    assert_eq!(dataset.read_raw().unwrap(), expected_raw);
+    let raw_stats = dataset.chunk_cache_stats();
+    assert_eq!(
+        (
+            raw_stats.index_loaded(),
+            raw_stats.cached_chunks(),
+            raw_stats.hits(),
+            raw_stats.misses(),
+            raw_stats.evictions(),
+            raw_stats.rejections(),
+            raw_stats.oversize_chunks(),
+        ),
+        (index_loaded, cached_chunks, hits, misses, 0, 0, 0)
+    );
+
+    file.clone().close_weak().unwrap();
+    assert_eq!(dataset.read::<i32>().unwrap(), expected);
+    assert_eq!(dataset.read_raw().unwrap(), expected_raw);
+
+    file.close().unwrap();
+    let decoded_err = dataset.read::<i32>().unwrap_err();
+    assert!(matches!(decoded_err, Error::FileClosed), "{decoded_err:?}");
+    let raw_err = dataset.read_raw().unwrap_err();
+    assert!(matches!(raw_err, Error::FileClosed), "{raw_err:?}");
+}
+
+#[rstest]
+#[case::bytes(OpenMode::Bytes)]
+#[case::source_uncached(OpenMode::SourceUncached)]
+fn immutable_read_only_contiguous_fallback_preserves_values_through_weak_close_and_rejects_strong_close(
+    #[case] mode: OpenMode,
+) {
+    let expected: Vec<i32> = (0..12).collect();
+    let expected_raw: Vec<u8> = expected.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let mut builder = FileBuilder::new();
+    builder.create_dataset("contiguous").with_data(&expected);
+    let file = open_image(builder.finish().unwrap(), mode).unwrap();
+    let dataset = file.dataset("contiguous").unwrap();
+
+    assert_eq!(dataset.read::<i32>().unwrap(), expected);
+    assert_eq!(dataset.read::<i32>().unwrap(), expected);
+    assert_eq!(dataset.read_raw().unwrap(), expected_raw);
+
+    file.clone().close_weak().unwrap();
+    assert_eq!(dataset.read::<i32>().unwrap(), expected);
+    assert_eq!(dataset.read_raw().unwrap(), expected_raw);
+
+    file.close().unwrap();
+    let decoded_err = dataset.read::<i32>().unwrap_err();
+    assert!(matches!(decoded_err, Error::FileClosed), "{decoded_err:?}");
+    let raw_err = dataset.read_raw().unwrap_err();
+    assert!(matches!(raw_err, Error::FileClosed), "{raw_err:?}");
+}
+
 #[cfg(feature = "std")]
 #[test]
 fn reader_handles_and_properties_implement_send_and_sync() {

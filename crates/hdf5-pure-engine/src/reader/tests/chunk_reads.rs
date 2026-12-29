@@ -6,7 +6,14 @@ use std::sync::Mutex;
 use ::test_util;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use rstest::rstest;
+use test_util::data_layout;
+use test_util::dataspace;
+use test_util::datatype;
+use test_util::image::Image;
+use test_util::object_header::{Message, MessageType as WireMessageType};
+use test_util::superblock::v2::Superblock as WireSuperblock;
 use test_util::temp;
+use test_util::widths::Widths;
 use test_util_hdf5::dataset::Unlimited;
 use test_util_io::{CountingSource as SharedCountingSource, MemorySource, SharedSource};
 
@@ -580,6 +587,145 @@ fn warm_edit_and_swmr_chunked_reads_bypass_fast_path_and_invalidate_on_updates()
     assert_eq!(refreshed_dataset.read_raw().unwrap(), combined_raw);
     drop(refreshed_dataset);
     swmr_reader.close().unwrap();
+}
+
+#[rstest]
+#[case::disabled(ChunkCacheConfig::disabled())]
+#[case::index_disabled(ChunkCacheConfig::new().with_index_cache(false))]
+#[case::zero_max_bytes(ChunkCacheConfig::new().with_max_bytes(0))]
+#[case::zero_max_slots(ChunkCacheConfig::new().with_max_slots(0))]
+fn immutable_read_only_disabled_chunk_cache_configs_acquire_backend_lock(
+    #[case] cache: ChunkCacheConfig,
+    #[values(ImmutableOpen::Bytes, ImmutableOpen::SourceUncached)] open: ImmutableOpen,
+) {
+    let expected: Vec<i32> = (0..12).collect();
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("chunks")
+        .with_data(&expected)
+        .with_chunks(&[4]);
+    let image = builder.finish().unwrap();
+    let properties = FileAccessProperties::new().with_chunk_cache(cache);
+    let file = match open {
+        ImmutableOpen::Bytes => File::from_bytes_with_options(image, properties).unwrap(),
+        ImmutableOpen::SourceUncached => {
+            File::from_source_with_options(BytesSource::new(image), properties).unwrap()
+        }
+    };
+    let dataset = file.dataset("chunks").unwrap();
+
+    assert_eq!(dataset.read::<i32>().unwrap(), expected);
+    assert_eq!(
+        dataset.chunk_cache_stats().cached_chunks() == 3,
+        cache.max_bytes() > 0 && cache.max_slots() > 0
+    );
+
+    file.inner.backend.write_with(|_| {
+        assert_reentrant_backend_panic(|| dataset.read::<i32>());
+        assert_reentrant_backend_panic(|| dataset.read_raw());
+    });
+}
+
+#[rstest]
+#[case::bytes(ImmutableOpen::Bytes)]
+#[case::source_uncached(ImmutableOpen::SourceUncached)]
+fn immutable_read_only_compact_fallback_acquires_backend_lock_and_rejects_strong_close(
+    #[case] open: ImmutableOpen,
+) {
+    let expected: Vec<f64> = vec![1.5, 2.5, 3.5, 4.5];
+    let expected_raw: Vec<u8> = expected.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let image = Image::starting_with(&vec![0; WireSuperblock::new(Widths::EIGHT).build().len()])
+        .build_with_dataset(
+            "values",
+            [
+                Message::new(
+                    WireMessageType::DATASPACE,
+                    &dataspace::VersionTwo::simple(Widths::EIGHT, &[4], None).build(),
+                ),
+                Message::new(WireMessageType::DATATYPE, &datatype::f64_le()),
+                Message::new(
+                    WireMessageType::DATA_LAYOUT,
+                    &data_layout::compact(&expected_raw),
+                ),
+            ],
+        );
+    let file = match open {
+        ImmutableOpen::Bytes => File::from_bytes(image).unwrap(),
+        ImmutableOpen::SourceUncached => File::from_source(BytesSource::new(image)).unwrap(),
+    };
+    let dataset = file.dataset("values").unwrap();
+    assert_eq!(
+        dataset.layout().unwrap(),
+        Layout::Compact {
+            size: expected_raw.len() as u64,
+        }
+    );
+
+    assert_immutable_fallback_reads_and_strong_close(file, &dataset, &expected, &expected_raw);
+}
+
+#[rstest]
+#[case::bytes(ImmutableOpen::Bytes)]
+#[case::source_uncached(ImmutableOpen::SourceUncached)]
+fn immutable_read_only_contiguous_fallback_acquires_backend_lock_and_rejects_strong_close(
+    #[case] open: ImmutableOpen,
+) {
+    let expected: Vec<f64> = vec![1.5, 2.5, 3.5, 4.5];
+    let expected_raw: Vec<u8> = expected.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let mut builder = FileBuilder::new();
+    builder.create_dataset("values").with_data(&expected);
+    let image = builder.finish().unwrap();
+    let file = match open {
+        ImmutableOpen::Bytes => File::from_bytes(image).unwrap(),
+        ImmutableOpen::SourceUncached => File::from_source(BytesSource::new(image)).unwrap(),
+    };
+    let dataset = file.dataset("values").unwrap();
+    let actual_layout = dataset.layout().unwrap();
+    assert!(
+        matches!(
+            actual_layout,
+            Layout::Contiguous {
+                storage: ContiguousStorage::Allocated { .. },
+                size,
+            } if size == expected_raw.len() as u64
+        ),
+        "{actual_layout:?}"
+    );
+
+    assert_immutable_fallback_reads_and_strong_close(file, &dataset, &expected, &expected_raw);
+}
+
+#[derive(Clone, Copy)]
+enum ImmutableOpen {
+    Bytes,
+    SourceUncached,
+}
+
+#[track_caller]
+fn assert_immutable_fallback_reads_and_strong_close(
+    file: File,
+    dataset: &Dataset,
+    expected: &[f64],
+    expected_raw: &[u8],
+) {
+    assert_eq!(dataset.read::<f64>().unwrap(), expected);
+    assert_eq!(dataset.read::<f64>().unwrap(), expected);
+    assert_eq!(dataset.read_raw().unwrap(), expected_raw);
+
+    file.inner.backend.write_with(|_| {
+        assert_reentrant_backend_panic(|| dataset.read::<f64>());
+        assert_reentrant_backend_panic(|| dataset.read_raw());
+    });
+
+    file.clone().close_weak().unwrap();
+    assert_eq!(dataset.read::<f64>().unwrap(), expected);
+    assert_eq!(dataset.read_raw().unwrap(), expected_raw);
+
+    file.close().unwrap();
+    let decoded_err = dataset.read::<f64>().unwrap_err();
+    assert!(matches!(decoded_err, Error::FileClosed), "{decoded_err:?}");
+    let raw_err = dataset.read_raw().unwrap_err();
+    assert!(matches!(raw_err, Error::FileClosed), "{raw_err:?}");
 }
 
 #[track_caller]

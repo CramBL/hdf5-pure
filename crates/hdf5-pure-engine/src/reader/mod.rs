@@ -86,6 +86,7 @@ use hdf5_pure_metadata::__private::shared_message::ResolvedBody;
 use hdf5_pure_metadata::__private::superblock;
 use hdf5_pure_metadata::__private::superblock::LocatedSuperblock;
 
+use self::dataset_reader::CachedWholeRead;
 use self::dataset_reader::DatasetReader;
 use self::dataset_reader::ElementRead;
 use self::dataset_state::{DatasetMessages, DatasetState};
@@ -6917,11 +6918,14 @@ impl Dataset {
     ///
     /// Panics if the output capacity of a single-window read exceeds [`isize::MAX`] bytes.
     pub(crate) fn read_whole_decoded<T, D: ElementDecoder<T>>(&self) -> Result<Vec<T>, Error> {
-        if let Some(values) = self.read_cached_whole_decoded::<T, D>()? {
-            return Ok(values);
+        match self.read_cached_whole_decoded::<T, D>()? {
+            CachedWholeRead::Hit(values) => Ok(values),
+            CachedWholeRead::Fallback(state) => self
+                .with_fallback_reader(state, |reader: &DatasetReader<'_>| {
+                    reader.read_decoded::<T, D>()
+                })?
+                .into_values::<D>(),
         }
-        self.with_reader(|reader: &DatasetReader<'_>| reader.read_decoded::<T, D>())?
-            .into_values::<D>()
     }
 
     pub(crate) fn read_selection_decoded<T, D: ElementDecoder<T>>(
@@ -7534,10 +7538,11 @@ impl Dataset {
     /// Returns [`Error::NotCommitted`] if the dataset is staged and not yet committed, or
     /// [`Error::Format`] if its stored bytes cannot be decoded.
     pub fn read_raw(&self) -> Result<Vec<u8>, Error> {
-        if let Some(bytes) = self.read_cached_whole_raw()? {
-            return Ok(bytes);
+        match self.read_cached_whole_raw()? {
+            CachedWholeRead::Hit(bytes) => Ok(bytes),
+            CachedWholeRead::Fallback(state) => self
+                .with_fallback_reader(state, |reader| reader.read_bytes(reader.prepare()?.spec()?)),
         }
-        self.with_reader(|reader| reader.read_bytes(reader.prepare()?.spec()?))
     }
 
     /// Reads the unfiltered element bytes of complete leading-dimension rows.
