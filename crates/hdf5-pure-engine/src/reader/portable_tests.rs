@@ -4,8 +4,10 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use hdf5_pure_core::AttrValue;
+use hdf5_pure_core::Datatype;
 use hdf5_pure_core::FixedAscii;
 use hdf5_pure_core::MaxExtent;
+use hdf5_pure_format::__private::DataLayout;
 use rstest::rstest;
 
 #[cfg(feature = "std")]
@@ -312,6 +314,65 @@ fn immutable_read_only_cached_whole_reads_skip_backend_lock_and_reject_strong_cl
 }
 
 #[rstest]
+#[case::bytes(MetadataOpenMode::Bytes)]
+#[case::source_uncached(MetadataOpenMode::SourceUncached)]
+#[case::edit(MetadataOpenMode::Edit)]
+fn warm_inline_metadata_queries_skip_backend_lock_and_return_file_closed_after_strong_close(
+    #[case] mode: MetadataOpenMode,
+) {
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("chunks")
+        .with_data(&[1_i32, 2, 3, 4, 5, 6])
+        .with_chunks(&[3]);
+    let bytes = builder.finish().unwrap();
+    let file = match mode {
+        MetadataOpenMode::Bytes => File::from_bytes(bytes).unwrap(),
+        MetadataOpenMode::Edit => {
+            let engine = WriteEngine::open_storage(
+                InMemoryBackend::from_vec(bytes),
+                MetadataCacheConfig::default(),
+                PersistedFreeSpacePolicy::Strict,
+            )
+            .unwrap();
+            File::from_test_edit_session(engine, FileAccessProperties::new()).unwrap()
+        }
+        MetadataOpenMode::SourceUncached => File::from_source(BytesSource::new(bytes)).unwrap(),
+    };
+    let dataset = file.dataset("chunks").unwrap();
+
+    let expected_datatype = dataset.datatype().unwrap();
+    let expected_shape = dataset.shape().unwrap();
+    let expected_layout = dataset.data_layout().unwrap();
+    assert_eq!(expected_datatype, Datatype::i32());
+    assert_eq!(expected_shape, vec![6]);
+    let DataLayout::Chunked {
+        chunk_dimensions, ..
+    } = &expected_layout
+    else {
+        panic!("expected chunked layout, got {expected_layout:?}");
+    };
+    assert_eq!(chunk_dimensions.as_slice(), &[3, 4]);
+
+    file.inner.backend.write_with(|_| {
+        assert_eq!(dataset.datatype().unwrap(), expected_datatype);
+        assert_eq!(dataset.shape().unwrap(), expected_shape);
+        assert_eq!(dataset.data_layout().unwrap(), expected_layout);
+    });
+
+    file.close().unwrap();
+    let datatype_err = dataset.datatype().unwrap_err();
+    assert!(
+        matches!(datatype_err, Error::FileClosed),
+        "{datatype_err:?}"
+    );
+    let shape_err = dataset.shape().unwrap_err();
+    assert!(matches!(shape_err, Error::FileClosed), "{shape_err:?}");
+    let layout_err = dataset.data_layout().unwrap_err();
+    assert!(matches!(layout_err, Error::FileClosed), "{layout_err:?}");
+}
+
+#[rstest]
 #[case::bytes(OpenMode::Bytes)]
 #[case::source_uncached(OpenMode::SourceUncached)]
 fn immutable_read_only_miss_fallbacks_preserve_values_and_chunk_cache_stats(
@@ -492,6 +553,13 @@ fn sample_image() -> Vec<u8> {
         .with_data(&[10_i32, 20, 30, 40, 50, 60])
         .with_chunks(&[4]);
     builder.finish().unwrap()
+}
+
+#[derive(Clone, Copy)]
+enum MetadataOpenMode {
+    Bytes,
+    Edit,
+    SourceUncached,
 }
 
 #[derive(Clone, Copy)]

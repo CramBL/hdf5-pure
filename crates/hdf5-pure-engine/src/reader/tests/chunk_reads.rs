@@ -439,6 +439,60 @@ fn streaming_cached_whole_reads_issue_zero_source_reads_on_complete_hit() {
 }
 
 #[test]
+fn filesystem_open_cached_whole_reads_skip_backend_lock_through_weak_close_until_strong_close() {
+    let path = temp::temp_path("fs-open-cached-whole-reads.h5");
+    let expected: Vec<i32> = (0..12).collect();
+    let expected_raw: Vec<u8> = expected.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("chunks")
+        .with_data(&expected)
+        .with_chunks(&[4]);
+    builder.write(&path).unwrap();
+
+    let file = File::open(&path).unwrap();
+    let dataset = file.dataset("chunks").unwrap();
+
+    assert_eq!(dataset.read::<i32>().unwrap(), expected);
+    let warm_stats = dataset.chunk_cache_stats();
+    assert_eq!(warm_stats.hits(), 0);
+    assert_eq!(warm_stats.misses(), 3);
+    assert_eq!(warm_stats.cached_chunks(), 3);
+    dataset.reset_chunk_cache_stats();
+
+    file.inner.backend.write_with(|_| {
+        assert_eq!(dataset.read::<i32>().unwrap(), expected);
+        let after_decoded = dataset.chunk_cache_stats();
+        assert_eq!(after_decoded.hits(), 3);
+        assert_eq!(after_decoded.misses(), 0);
+        assert_eq!(after_decoded.evictions(), 0);
+        assert_eq!(after_decoded.rejections(), 0);
+
+        assert_eq!(dataset.read_raw().unwrap(), expected_raw);
+        let after_raw = dataset.chunk_cache_stats();
+        assert_eq!(after_raw.hits(), 6);
+        assert_eq!(after_raw.misses(), 0);
+        assert_eq!(after_raw.evictions(), 0);
+        assert_eq!(after_raw.rejections(), 0);
+    });
+
+    file.clone().close_weak().unwrap();
+    file.inner.backend.write_with(|_| {
+        assert_eq!(dataset.read::<i32>().unwrap(), expected);
+        assert_eq!(dataset.read_raw().unwrap(), expected_raw);
+    });
+    assert_eq!(dataset.chunk_cache_stats().hits(), 12);
+
+    file.close().unwrap();
+    let decoded_err = dataset.read::<i32>().unwrap_err();
+    assert!(matches!(decoded_err, Error::FileClosed), "{decoded_err:?}");
+    let raw_err = dataset.read_raw().unwrap_err();
+    assert!(matches!(raw_err, Error::FileClosed), "{raw_err:?}");
+    assert_eq!(dataset.chunk_cache_stats().hits(), 12);
+    drop(dataset);
+}
+
+#[test]
 fn row_band_window_read_skips_whole_cache_fast_path_when_all_chunks_are_cached() {
     let n = 131_072 + 128;
     let (bytes, expected) = chunked_f64_file(n, 4096);
