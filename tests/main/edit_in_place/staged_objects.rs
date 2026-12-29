@@ -1,7 +1,14 @@
+use core::num::NonZeroU32;
+
 use hdf5_pure::AttrValue;
+use hdf5_pure::ChunkIndex;
 use hdf5_pure::Error;
+use hdf5_pure::FilterId;
+use hdf5_pure::FilterParameters;
+use hdf5_pure::Layout;
 use hdf5_pure::MaxExtent;
 use hdf5_pure::NumericKind;
+use hdf5_pure::PartialEdgeFiltering;
 use test_util_hdf5::session::EditFixture;
 
 use super::support;
@@ -665,4 +672,133 @@ fn deleting_a_staged_replacement_leaves_the_deletion_it_replaced() {
 
     let file = fixture.reopen();
     assert!(file.root().datasets().unwrap().is_empty());
+}
+
+#[test]
+fn dataset_metadata_getters_preserve_staged_and_committed_values() {
+    let fixture = EditFixture::write_with(
+        "hdf5_pure_staged_metadata_getters.h5",
+        support::write_starter,
+    );
+
+    let assert_chunked_metadata = |dataset: &hdf5_pure::Dataset| {
+        assert_eq!(dataset.shape().unwrap(), vec![3]);
+        assert_eq!(
+            dataset.maxshape().unwrap(),
+            Some(vec![MaxExtent::unlimited()])
+        );
+        assert!(dataset.is_chunked());
+        assert_eq!(dataset.chunk_shape().unwrap(), Some(vec![4]));
+        assert_eq!(dataset.filters().unwrap(), vec![FilterId::Shuffle]);
+        assert_eq!(
+            dataset.layout().unwrap(),
+            Layout::Chunked {
+                chunk_shape: vec![4],
+                index: ChunkIndex::ExtensibleArray,
+                partial_edge_filtering: PartialEdgeFiltering::Apply,
+            }
+        );
+        assert_eq!(
+            dataset.chunk_index().unwrap(),
+            Some(ChunkIndex::ExtensibleArray)
+        );
+        let pipeline = dataset.filter_pipeline().unwrap();
+        assert_eq!(pipeline.len(), 1);
+        assert_eq!(pipeline[0].id(), FilterId::Shuffle);
+        assert_eq!(
+            pipeline[0].parameters(),
+            FilterParameters::Shuffle(NonZeroU32::new(4).unwrap())
+        );
+        assert_eq!(dataset.element_size().unwrap(), 4);
+    };
+
+    let session = fixture.open_rw();
+    let staged = session
+        .root()
+        .create_dataset("series", |b| {
+            b.with_data::<i32>(&[10, 20, 30])
+                .with_maxshape(&[MaxExtent::unlimited()])
+                .with_chunks(&[4])
+                .with_shuffle();
+        })
+        .unwrap();
+
+    assert_chunked_metadata(&staged);
+    session.commit().unwrap();
+    assert_chunked_metadata(&staged);
+    assert_chunked_metadata(&staged);
+
+    drop(staged);
+    session.close().unwrap();
+
+    let file = fixture.reopen();
+    let committed = file.dataset("series").unwrap();
+    assert_chunked_metadata(&committed);
+    assert_chunked_metadata(&committed);
+}
+
+#[test]
+fn dataset_metadata_getters_reject_discarded_creations() {
+    let fixture = EditFixture::write_with(
+        "hdf5_pure_discarded_metadata_getters.h5",
+        support::write_starter,
+    );
+
+    let session = fixture.open_rw();
+    let root = session.root();
+    let discarded = root
+        .create_dataset("added", |b| {
+            b.with_data::<i32>(&[1, 2])
+                .with_maxshape(&[MaxExtent::unlimited()])
+                .with_chunks(&[2])
+                .with_shuffle();
+        })
+        .unwrap();
+    root.delete("added").unwrap();
+
+    let err = discarded.shape().unwrap_err();
+    assert!(
+        matches!(&err, Error::CreationDiscarded(path) if path == "added"),
+        "{err:?}"
+    );
+    let err = discarded.maxshape().unwrap_err();
+    assert!(
+        matches!(&err, Error::CreationDiscarded(path) if path == "added"),
+        "{err:?}"
+    );
+    assert!(!discarded.is_chunked());
+    let err = discarded.chunk_shape().unwrap_err();
+    assert!(
+        matches!(&err, Error::CreationDiscarded(path) if path == "added"),
+        "{err:?}"
+    );
+    let err = discarded.filters().unwrap_err();
+    assert!(
+        matches!(&err, Error::CreationDiscarded(path) if path == "added"),
+        "{err:?}"
+    );
+    let err = discarded.layout().unwrap_err();
+    assert!(
+        matches!(&err, Error::CreationDiscarded(path) if path == "added"),
+        "{err:?}"
+    );
+    let err = discarded.chunk_index().unwrap_err();
+    assert!(
+        matches!(&err, Error::CreationDiscarded(path) if path == "added"),
+        "{err:?}"
+    );
+    let err = discarded.filter_pipeline().unwrap_err();
+    assert!(
+        matches!(&err, Error::CreationDiscarded(path) if path == "added"),
+        "{err:?}"
+    );
+    let err = discarded.element_size().unwrap_err();
+    assert!(
+        matches!(&err, Error::CreationDiscarded(path) if path == "added"),
+        "{err:?}"
+    );
+
+    drop(discarded);
+    drop(root);
+    session.close().unwrap();
 }

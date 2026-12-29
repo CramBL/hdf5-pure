@@ -70,6 +70,10 @@ impl DatasetState {
         self.datatype.get()
     }
 
+    pub(super) fn kept_dataspace(&self) -> Option<&Dataspace> {
+        self.dataspace.get()
+    }
+
     pub(super) fn kept_read_metadata(
         &self,
     ) -> Option<(&Shared<read::Datatype>, &Dataspace, &StorageSettings)> {

@@ -61,11 +61,10 @@ impl<S: Source> Source for ValidatedSource<S> {
         require_metadata_length(offset, len, bytes.len())?;
         let expected = metadata_range(self.metadata_origin()?, offset, len)?;
         if bytes.range() != expected {
-            return Err(FormatError::Source(format!(
-                "the source returned metadata at physical offset {} for a read at physical offset {}",
+            return Err(metadata_offset_mismatch(
                 bytes.offset(),
-                expected.start().get()
-            )));
+                expected.start().get(),
+            ));
         }
         Ok(bytes)
     }
@@ -232,11 +231,25 @@ pub(crate) fn require_metadata_length(
     actual: usize,
 ) -> Result<(), FormatError> {
     if actual != len {
-        return Err(FormatError::Source(format!(
-            "the source returned {actual} bytes for a {len}-byte read at offset {offset}"
-        )));
+        return Err(metadata_length_mismatch(offset, len, actual));
     }
     Ok(())
+}
+
+#[cold]
+#[inline(never)]
+fn metadata_length_mismatch(offset: u64, len: usize, actual: usize) -> FormatError {
+    FormatError::Source(format!(
+        "the source returned {actual} bytes for a {len}-byte read at offset {offset}"
+    ))
+}
+
+#[cold]
+#[inline(never)]
+fn metadata_offset_mismatch(actual: u64, expected: u64) -> FormatError {
+    FormatError::Source(format!(
+        "the source returned metadata at physical offset {actual} for a read at physical offset {expected}"
+    ))
 }
 
 #[cfg(test)]
