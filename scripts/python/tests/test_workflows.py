@@ -141,12 +141,25 @@ def test_local_actions_listed_in_changes_filter(workflow_path):
                 assert f".github/actions/{action_name}/**" in filters
 
 
-PUBLISHED = (
-    "-p hdf5-pure -p hdf5-pure-core -p hdf5-pure-data -p hdf5-pure-engine "
-    "-p hdf5-pure-filter -p hdf5-pure-format -p hdf5-pure-fs -p hdf5-pure-io "
-    "-p hdf5-pure-mat -p hdf5-pure-metadata -p hdf5-pure-space"
+MUTANTS_DIFF_PACKAGES = (
+    "-p hdf5-pure-core -p hdf5-pure-data -p hdf5-pure-engine "
+    "-p hdf5-pure-filter -p hdf5-pure-format -p hdf5-pure-io "
+    "-p hdf5-pure-metadata -p hdf5-pure-space"
 ).split()
-PUBLISHED_ALL_FEATURES = [*PUBLISHED, "--all-features"]
+MUTANTS_DIFF_FILES = (
+    "-f crates/hdf5-pure-core/src/**/*.rs "
+    "-f crates/hdf5-pure-data/src/**/*.rs "
+    "-f crates/hdf5-pure-filter/src/**/*.rs "
+    "-f crates/hdf5-pure-format/src/**/*.rs "
+    "-f crates/hdf5-pure-io/src/**/*.rs "
+    "-f crates/hdf5-pure-metadata/src/**/*.rs "
+    "-f crates/hdf5-pure-space/src/**/*.rs "
+    "-f crates/hdf5-pure-engine/src/edit.rs "
+    "-f crates/hdf5-pure-engine/src/edit/**/*.rs"
+).split()
+MUTANTS_DIFF_DEFAULTS = [*MUTANTS_DIFF_PACKAGES, "--all-features", *MUTANTS_DIFF_FILES]
+MUTANTS_DIFF_PACKAGES_AND_FILES = [*MUTANTS_DIFF_PACKAGES, *MUTANTS_DIFF_FILES]
+MUTANTS_DIFF_PACKAGES_AND_ALL_FEATURES = [*MUTANTS_DIFF_PACKAGES, "--all-features"]
 
 
 def run_mutants_diff(
@@ -177,20 +190,47 @@ def run_mutants_diff(
 @pytest.mark.parametrize(
     "base, flags, expected_prefix",
     [
-        pytest.param(None, "", PUBLISHED_ALL_FEATURES, id="defaults"),
-        pytest.param(None, "--list", PUBLISHED_ALL_FEATURES, id="flag_first"),
-        pytest.param("origin/custom", "--list", PUBLISHED_ALL_FEATURES, id="explicit_base"),
+        pytest.param(None, "", MUTANTS_DIFF_DEFAULTS, id="defaults"),
+        pytest.param(None, "--list", MUTANTS_DIFF_DEFAULTS, id="flag_first"),
+        pytest.param("origin/custom", "--list", MUTANTS_DIFF_DEFAULTS, id="explicit_base"),
         pytest.param(None, "-p hdf5-pure-space --list", [], id="short_package"),
         pytest.param(
             "origin/custom", "--package=hdf5-pure-space", [], id="explicit_base_long_package"
         ),
         pytest.param(None, "--workspace --list", [], id="workspace"),
-        pytest.param(None, "--features std --list", PUBLISHED, id="features"),
-        pytest.param("origin/custom", "--no-default-features", PUBLISHED, id="no_default_features"),
-        pytest.param(None, "--all-features --list", PUBLISHED, id="all_features"),
+        pytest.param(None, "--features std --list", MUTANTS_DIFF_PACKAGES_AND_FILES, id="features"),
+        pytest.param(
+            "origin/custom",
+            "--no-default-features",
+            MUTANTS_DIFF_PACKAGES_AND_FILES,
+            id="no_default_features",
+        ),
+        pytest.param(
+            None, "--all-features --list", MUTANTS_DIFF_PACKAGES_AND_FILES, id="all_features"
+        ),
+        pytest.param(
+            None,
+            "-f crates/hdf5-pure-space/src/extent.rs --list",
+            MUTANTS_DIFF_PACKAGES_AND_ALL_FEATURES,
+            id="short_file",
+        ),
+        pytest.param(
+            "origin/custom",
+            "--file=crates/hdf5-pure-space/src/extent.rs --list",
+            MUTANTS_DIFF_PACKAGES_AND_ALL_FEATURES,
+            id="explicit_base_long_file",
+        ),
+        pytest.param(
+            None,
+            "--features std -f crates/hdf5-pure-space/src/extent.rs --list",
+            MUTANTS_DIFF_PACKAGES,
+            id="features_and_file",
+        ),
     ],
 )
-def test_mutants_diff_selects_base_packages_and_features(tmp_path, base, flags, expected_prefix):
+def test_mutants_diff_selects_base_packages_features_and_files(
+    tmp_path, base, flags, expected_prefix
+):
     args = f"{base} {flags}".strip() if base else flags
     stdout, calls = run_mutants_diff(tmp_path, args)
     assert stdout == ""
@@ -204,6 +244,47 @@ def test_mutants_diff_skips_empty_diff_without_stdout(tmp_path):
     stdout, calls = run_mutants_diff(tmp_path, "--list", diff_text="")
     assert stdout == ""
     assert calls == [["git", "diff", "origin/master...HEAD"]]
+
+
+@pytest.mark.parametrize(
+    "changed_paths, expected_run",
+    [
+        pytest.param(["crates/hdf5-pure-core/src/address.rs"], "true", id="invariant_crate"),
+        pytest.param(["crates/hdf5-pure-engine/src/edit.rs"], "true", id="edit_root"),
+        pytest.param(["crates/hdf5-pure-engine/src/edit/commit/publish.rs"], "true", id="edit_mod"),
+        pytest.param(["src/lib.rs"], "false", id="facade"),
+        pytest.param(["crates/hdf5-pure-fs/src/lib.rs"], "false", id="fs_crate"),
+        pytest.param(["crates/hdf5-pure-mat/src/lib.rs"], "false", id="mat_crate"),
+        pytest.param(["crates/hdf5-pure-engine/src/reader/mod.rs"], "false", id="engine_reader"),
+        pytest.param(["crates/hdf5-pure-engine/src/edit/tests/mod.rs"], "false", id="edit_tests"),
+        pytest.param(["crates/hdf5-pure-format/src/fixture.rs"], "false", id="excluded_fixture"),
+        pytest.param(
+            ["crates/hdf5-pure-metadata/src/filter_test_data.rs"], "false", id="excluded_test_data"
+        ),
+    ],
+)
+def test_mutants_diff_scope_filters_paths(tmp_path, changed_paths, expected_run):
+    step = next(
+        step
+        for step in load("mutants.yml")["jobs"]["diff-plan"]["steps"]
+        if step.get("id") == "scope"
+    )
+    output = tmp_path / "github_output"
+    output.write_text("")
+    git_stub = 'git() { printf "%s" "$DIFF_PATHS"; }\nexport -f git\n'
+    subprocess.run(
+        ["bash", "-c", "set -euo pipefail\n" + git_stub + step["run"]],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "BASE": "master",
+            "DIFF_PATHS": "\n".join(changed_paths) + "\n",
+            "GITHUB_OUTPUT": str(output),
+        },
+        check=True,
+        timeout=30,
+    )
+    assert output.read_text().strip() == f"run={expected_run}"
 
 
 @pytest.mark.parametrize(

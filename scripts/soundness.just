@@ -13,6 +13,12 @@ MIRI_DATA_FAMILIES := "primitive_bytes::tests primitive::tests read_execution::t
 MIRI_MAT_CRATE_FEATURES := "serde,num-complex"
 # Producer error-slot, complex byte-view, and matrix transpose tests in `hdf5-pure-mat`.
 MIRI_MAT_CRATE_FAMILIES := "producer::tests::error_slot complex:: transpose::"
+# Packages covered by default in `mutants-diff`.
+MUTANTS_DIFF_PACKAGES := "-p hdf5-pure-core -p hdf5-pure-data -p hdf5-pure-engine -p hdf5-pure-filter -p hdf5-pure-format -p hdf5-pure-io -p hdf5-pure-metadata -p hdf5-pure-space"
+# File globs covered by default in `mutants-diff`.
+MUTANTS_DIFF_FILES := "-f 'crates/hdf5-pure-core/src/**/*.rs' -f 'crates/hdf5-pure-data/src/**/*.rs' -f 'crates/hdf5-pure-filter/src/**/*.rs' -f 'crates/hdf5-pure-format/src/**/*.rs' -f 'crates/hdf5-pure-io/src/**/*.rs' -f 'crates/hdf5-pure-metadata/src/**/*.rs' -f 'crates/hdf5-pure-space/src/**/*.rs' -f 'crates/hdf5-pure-engine/src/edit.rs' -f 'crates/hdf5-pure-engine/src/edit/**/*.rs'"
+# Arguments that select files themselves, in place of the default `mutants-diff` globs.
+MUTANTS_SELECTS_FILES := '(^|\s)(-f|--file)(\s|=|$)'
 
 default: miri-selection miri allocation-coverage heap-baseline
 
@@ -115,7 +121,11 @@ mutants-diff *ARGS:
         echo "No diff against ${base}; skipping mutation tests." >&2
         exit 0
     fi
-    cargo mutants {{ if ARGS =~ SELECTS { "" } else if ARGS =~ SELECTS_FEATURES { PUBLISHED } else { PUBLISHED + " --all-features" } }} --in-diff "$diff_file" "$@"
+    cargo mutants \
+        {{ if ARGS =~ SELECTS { "" } else { MUTANTS_DIFF_PACKAGES } }} \
+        {{ if ARGS =~ SELECTS { "" } else if ARGS =~ SELECTS_FEATURES { "" } else { "--all-features" } }} \
+        {{ if ARGS =~ SELECTS { "" } else if ARGS =~ MUTANTS_SELECTS_FILES { "" } else { MUTANTS_DIFF_FILES } }} \
+        --in-diff "$diff_file" "$@"
 
 # Run mutation tests on `hdf5-pure-space`.
 [positional-arguments]
