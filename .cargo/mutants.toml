@@ -33,7 +33,101 @@ exclude_globs = [
     "crates/hdf5-pure-metadata/src/filter_test_data.rs",
 ]
 
-# Exclude `Display::fmt` and `Debug::fmt` implementations.
+# Exclude `Display::fmt` and `Debug::fmt` implementations, plus verified equivalent,
+# capacity-hint, unreachable, and infinite-loop mutants in `hdf5-pure-space`.
 exclude_re = [
     '<impl (?:(?:core|std)::)?(?:fmt::)?(?:Display|Debug) for .+>::fmt\b',
+
+    # Partitioning exact-threshold extents into pending still tracks them on the first merge pass.
+    '^crates/hdf5-pure-space/src/admission/mod\.rs:\d+:\d+: replace < with <= in TrackedSpace::release_each$',
+
+    # Early-exit and phase-periodicity loop guards in paged sector capacity are equivalent.
+    '^crates/hdf5-pure-space/src/extent\.rs:\d+:\d+: replace (?:\|\| with &&|&& with \|\||> with >=|< with <=) in Extent::paged_single_sector_capacity$',
+    '^crates/hdf5-pure-space/src/extent\.rs:179:\d+: replace \+= with \*= in Extent::paged_single_sector_capacity$',
+
+    # Phase-periodicity and final-iteration advance guards in paged sector placement are equivalent.
+    '^crates/hdf5-pure-space/src/extent\.rs:\d+:\d+: replace (?:&& with \|\||< with <=|\+= with \*=) in Extent::place_in_paged_sector$',
+    '^crates/hdf5-pure-space/src/extent\.rs:(?:208|214):\d+: replace > with >= in Extent::place_in_paged_sector$',
+
+    # Tracked and returned extents are disjoint, so their start addresses are never equal.
+    '^crates/hdf5-pure-space/src/list/admission/mod\.rs:\d+:\d+: replace < with <= in FreeList::release_batch$',
+
+    # Tightening the fast-path page-size check routes to the equivalent general scan.
+    '^crates/hdf5-pure-space/src/list/indexed\.rs:\d+:\d+: replace (?:\|\| with &&|- with [+/]) in IndexedRegions::allocate_whole_unit_for_sector$',
+
+    # Multiplying the merge loop index by 1 stalls at index 0 and loops forever.
+    '^crates/hdf5-pure-space/src/list/mod\.rs:153:\d+: replace \+= with \*= in FreeList::free$',
+
+    # Tightening the fast-path page-size check routes to the equivalent general scan.
+    '^crates/hdf5-pure-space/src/list/mod\.rs:\d+:\d+: replace (?:\|\| with &&|- with [+/]) in FreeList::find_whole_unit_for_sector$',
+
+    # Including an adjacent right-hand region removes zero bytes and splices it back unchanged.
+    '^crates/hdf5-pure-space/src/list/mod\.rs:\d+:\d+: replace < with <= in FreeList::take_range$',
+
+    # Empty-input and small-batch guards dispatch to equivalent removal paths.
+    '^crates/hdf5-pure-space/src/list/mod\.rs:\d+:\d+: replace \|\| with && in FreeList::take_ranges$',
+    '^crates/hdf5-pure-space/src/list/mod\.rs:542:\d+: replace <= with > in FreeList::take_ranges$',
+
+    # Matching extents ending at `eoa` repeatedly pops and re-pushes the kept prefix forever.
+    '^crates/hdf5-pure-space/src/list/mod\.rs:\d+:\d+: replace > with (?:==|>=) in FreeList::truncate_above$',
+
+    # An adjacent region starting at `extent.end()` has an empty intersection and adds zero.
+    '^crates/hdf5-pure-space/src/list/mod\.rs:\d+:\d+: replace < with <= in FreeList::covered_len$',
+
+    # Weakening the predecessor or fixpoint loop guard prevents `trailing_run_start` from stopping.
+    '^crates/hdf5-pure-space/src/list/mod\.rs:\d+:\d+: (?:replace < with (?:==|<=)|delete !) in trailing_run_start$',
+
+    # Inverting the fixpoint break condition loops forever once no pending extent merges.
+    '^crates/hdf5-pure-space/src/paged/admission\.rs:\d+:\d+: replace == with != in PagedPostFree::release_small_batch$',
+
+    # The upfront overflow check duplicates the same check in `plan_reusable_tail` and `reserve`.
+    '^crates/hdf5-pure-space/src/paged/mod\.rs:662:\d+: replace \* with [+/] in PagedEdit::plan_tail$',
+
+    # Extents across `meta`, `raw`, and `unclassified` are disjoint, so start addresses never tie.
+    '^crates/hdf5-pure-space/src/paged/mod\.rs:(?:824|827):\d+: replace < with <= in PagedEdit::retains_admitted_sections_after_reusable_tail$',
+
+    # The small-delta branch and bulk `FreeList::from_lists` merge produce identical free lists.
+    '^crates/hdf5-pure-space/src/paged/mod\.rs:\d+:\d+: replace <= with > in PagedEdit::drain_padding$',
+
+    # Spare counts in `clone_for_post_free` are `Vec` capacity pre-allocation hints.
+    '^crates/hdf5-pure-space/src/paged/mod\.rs:\d+:\d+: replace (?:\+= with \*=|!= with ==|\+ with \*) in PagedEdit::clone_for_post_free$',
+
+    # Early page-completion and candidate-filtering guards are equivalent optimizations.
+    '^crates/hdf5-pure-space/src/paged/mod\.rs:\d+:\d+: replace (?:&& with \|\||> with >=|< with <=) in PagedPostFree::release_all_with_candidates$',
+    '^crates/hdf5-pure-space/src/paged/mod\.rs:1498:\d+: replace == with != in PagedPostFree::release_all_with_candidates$',
+
+    # Switching between binary search, `BTreeSet`, and linear scan returns the same lookup result.
+    '^crates/hdf5-pure-space/src/paged/mod\.rs:\d+:\d+: replace (?:< with (?:==|>|<=)|> with (?:==|<|>=)) in PagedPostFree::pages_completed_by_merges$',
+    '^crates/hdf5-pure-space/src/paged/mod\.rs:1525:\d+: (?:delete !|replace && with \|\|) in PagedPostFree::pages_completed_by_merges$',
+
+    # The unsorted linear-scan fallback is unreachable because callers supply `dropped` sorted.
+    '^crates/hdf5-pure-space/src/paged/mod\.rs:1541:\d+: replace == with != in PagedPostFree::pages_completed_by_merges$',
+
+    # Small-delta dispatch matches bulk merge, and callers discard the `bool` return value.
+    '^crates/hdf5-pure-space/src/paged/mod\.rs:\d+:\d+: replace (?:<= with >|!= with ==) in PagedPostFree::promote_all_whole_free_pages$',
+
+    # Empty-input and small-delta guards dispatch to equivalent page-promotion paths.
+    '^crates/hdf5-pure-space/src/paged/mod\.rs:\d+:\d+: replace <= with > in PagedPostFree::promote_whole_free_pages_for$',
+    '^crates/hdf5-pure-space/src/paged/mod\.rs:1687:\d+: replace \|\| with && in PagedPostFree::promote_whole_free_pages_for$',
+
+    # Re-promoting a page already wholly in `raw` leaves every free list unchanged.
+    '^crates/hdf5-pure-space/src/paged/mod\.rs:\d+:\d+: replace > with >= in PagedPostFree::is_page_promotable$',
+
+    # `Drop` runs `self.restore()` when `finish` consumes `self`, so an empty body is equivalent.
+    "^crates/hdf5-pure-space/src/reservation\\.rs:\\d+:\\d+: replace ReservationBatch<'a>::finish with \\(\\)$",
+
+    # Both branches return the same value when `self.get()` equals `split`.
+    '^crates/hdf5-pure-space/src/sector\.rs:48:\d+: replace > with >= in SectorPhase::fits_in_some_page$',
+
+    # Both branches return the same shift when trailing zero counts are equal.
+    '^crates/hdf5-pure-space/src/sector\.rs:\d+:\d+: replace < with <= in SectorPhase::page_period$',
+
+    # Skipping the empty-tail-drops early return runs no-op truncate and retain calls.
+    '^crates/hdf5-pure-space/src/session\.rs:\d+:\d+: delete ! in FlatSpace::retain_reachable_tail_drops$',
+
+    # Scalar and indexed reservation batches implement identical allocation semantics.
+    '^crates/hdf5-pure-space/src/session\.rs:\d+:\d+: replace (?:\|\| with &&|<= with >) in SessionSpace::reservation_batch(?:_with_returns)?$',
+
+    # Inverting the fixpoint check loops forever once `cursor` stops moving.
+    '^crates/hdf5-pure-space/src/session\.rs:1391:\d+: replace == with != in reclaimable_tail$',
 ]
