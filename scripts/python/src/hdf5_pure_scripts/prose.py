@@ -436,13 +436,32 @@ def _changelog_summary_lines(changelog_path: Path) -> set[int]:
     return summary_lines
 
 
+def _changelog_released_lines(changelog_path: Path) -> set[int]:
+    """The lines of every released section, from its heading to the next one."""
+    if not changelog_path.is_file():
+        return set()
+    lines = changelog_path.read_text(errors="replace").splitlines()
+    released = set()
+    in_released = False
+    for idx, line in enumerate(lines, start=1):
+        if line.startswith("## ["):
+            in_released = not line.startswith("## [Unreleased]")
+        if in_released:
+            released.add(idx)
+    return released
+
+
 def added_since(root: Path, merge_base: str) -> dict[str, set[int]]:
     """Returns the line numbers each file in the working tree adds over `merge_base`."""
     diff = _git(root, [*REPRODUCIBLE_DIFF, "-U0", "--diff-filter=AMR", merge_base])
     added = added_lines(diff)
     added.update(_untracked_added(root))
     if "CHANGELOG.md" in added:
-        added["CHANGELOG.md"] -= _changelog_summary_lines(root / "CHANGELOG.md")
+        changelog = root / "CHANGELOG.md"
+        # A released section is history: the gate lints what a change writes, not what it rewrites.
+        added["CHANGELOG.md"] -= _changelog_summary_lines(changelog) | _changelog_released_lines(
+            changelog
+        )
     return added
 
 
