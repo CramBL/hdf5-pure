@@ -11,6 +11,7 @@ use rstest::rstest;
 #[cfg(feature = "std")]
 use super::{Dataset, DatasetAccessProperties, Group, Object};
 use super::{File, FileAccessProperties};
+use crate::chunk_cache::ChunkCacheConfig;
 use crate::edit::{PersistedFreeSpacePolicy, WriteEngine};
 use crate::error::{Error, FormatError};
 use crate::image::InMemoryBackend;
@@ -254,6 +255,193 @@ fn strong_and_weak_close_behave_consistently_across_portable_backends(#[case] mo
     assert!(!stats.index_loaded());
     assert_eq!(stats.cached_chunks(), 0);
     assert_eq!(stats.cached_bytes(), 0);
+}
+
+#[rstest]
+#[case::bytes(OpenMode::Bytes)]
+#[case::source_uncached(OpenMode::SourceUncached)]
+fn immutable_read_only_cached_whole_reads_skip_backend_lock_and_reject_strong_close(
+    #[case] mode: OpenMode,
+) {
+    let expected: Vec<i32> = (0..12).collect();
+    let expected_raw: Vec<u8> = expected.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("chunks")
+        .with_data(&expected)
+        .with_chunks(&[4]);
+    let file = open_image(builder.finish().unwrap(), mode).unwrap();
+    let dataset = file.dataset("chunks").unwrap();
+
+    assert_eq!(dataset.read::<i32>().unwrap(), expected);
+    let warm_stats = dataset.chunk_cache_stats();
+    assert_eq!(warm_stats.hits(), 0);
+    assert_eq!(warm_stats.misses(), 3);
+    assert_eq!(warm_stats.cached_chunks(), 3);
+    dataset.reset_chunk_cache_stats();
+
+    file.inner.backend.write_with(|_| {
+        assert_eq!(dataset.read::<i32>().unwrap(), expected);
+        let after_decoded = dataset.chunk_cache_stats();
+        assert_eq!(after_decoded.hits(), 3);
+        assert_eq!(after_decoded.misses(), 0);
+        assert_eq!(after_decoded.evictions(), 0);
+        assert_eq!(after_decoded.rejections(), 0);
+
+        assert_eq!(dataset.read_raw().unwrap(), expected_raw);
+        let after_raw = dataset.chunk_cache_stats();
+        assert_eq!(after_raw.hits(), 6);
+        assert_eq!(after_raw.misses(), 0);
+        assert_eq!(after_raw.evictions(), 0);
+        assert_eq!(after_raw.rejections(), 0);
+    });
+
+    file.clone().close_weak().unwrap();
+    file.inner.backend.write_with(|_| {
+        assert_eq!(dataset.read::<i32>().unwrap(), expected);
+        assert_eq!(dataset.read_raw().unwrap(), expected_raw);
+    });
+    assert_eq!(dataset.chunk_cache_stats().hits(), 12);
+
+    file.close().unwrap();
+    let decoded_err = dataset.read::<i32>().unwrap_err();
+    assert!(matches!(decoded_err, Error::FileClosed), "{decoded_err:?}");
+    let raw_err = dataset.read_raw().unwrap_err();
+    assert!(matches!(raw_err, Error::FileClosed), "{raw_err:?}");
+    assert_eq!(dataset.chunk_cache_stats().hits(), 12);
+}
+
+#[rstest]
+#[case::bytes(OpenMode::Bytes)]
+#[case::source_uncached(OpenMode::SourceUncached)]
+fn immutable_read_only_miss_fallbacks_preserve_values_and_chunk_cache_stats(
+    #[case] mode: OpenMode,
+) {
+    let expected: Vec<i32> = (0..12).collect();
+    let expected_raw: Vec<u8> = expected.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("chunks")
+        .with_data(&expected)
+        .with_chunks(&[4]);
+    builder.create_dataset("contiguous").with_data(&expected);
+    let image = builder.finish().unwrap();
+
+    let open_with = |cache: ChunkCacheConfig| {
+        let properties = FileAccessProperties::new().with_chunk_cache(cache);
+        match mode {
+            OpenMode::Bytes => File::from_bytes_with_options(image.clone(), properties).unwrap(),
+            OpenMode::SourceUncached => {
+                File::from_source_with_options(BytesSource::new(image.clone()), properties).unwrap()
+            }
+            OpenMode::SourceCached => File::from_source_with_options(
+                BytesSource::new(image.clone()),
+                properties.with_metadata_cache(MetadataCacheConfig::new(64 * 1024)),
+            )
+            .unwrap(),
+        }
+    };
+
+    let partial_file = open_with(ChunkCacheConfig::new().with_max_slots(1));
+    let partial = partial_file.dataset("chunks").unwrap();
+    assert_eq!(partial.shape().unwrap(), [12]);
+    assert_eq!(partial.read::<i32>().unwrap(), expected);
+    let first = partial.chunk_cache_stats();
+    assert_eq!(
+        (
+            first.hits(),
+            first.misses(),
+            first.evictions(),
+            first.rejections(),
+            first.cached_chunks(),
+        ),
+        (0, 3, 0, 2, 1)
+    );
+    partial.reset_chunk_cache_stats();
+    assert_eq!(partial.read::<i32>().unwrap(), expected);
+    let second = partial.chunk_cache_stats();
+    assert_eq!(
+        (
+            second.hits(),
+            second.misses(),
+            second.evictions(),
+            second.rejections(),
+        ),
+        (1, 2, 0, 2)
+    );
+    partial.reset_chunk_cache_stats();
+    assert_eq!(partial.read_raw().unwrap(), expected_raw);
+    let raw_stats = partial.chunk_cache_stats();
+    assert_eq!(
+        (
+            raw_stats.hits(),
+            raw_stats.misses(),
+            raw_stats.evictions(),
+            raw_stats.rejections(),
+        ),
+        (1, 2, 0, 2)
+    );
+
+    let disabled_file = open_with(ChunkCacheConfig::disabled());
+    let disabled = disabled_file.dataset("chunks").unwrap();
+    assert_eq!(disabled.read::<i32>().unwrap(), expected);
+    disabled.reset_chunk_cache_stats();
+    assert_eq!(disabled.read::<i32>().unwrap(), expected);
+    let disabled_decoded = disabled.chunk_cache_stats();
+    assert_eq!(
+        (
+            disabled_decoded.hits(),
+            disabled_decoded.misses(),
+            disabled_decoded.evictions(),
+            disabled_decoded.rejections(),
+            disabled_decoded.oversize_chunks(),
+        ),
+        (0, 3, 0, 0, 0)
+    );
+    disabled.reset_chunk_cache_stats();
+    assert_eq!(disabled.read_raw().unwrap(), expected_raw);
+    let disabled_raw = disabled.chunk_cache_stats();
+    assert_eq!(
+        (
+            disabled_raw.hits(),
+            disabled_raw.misses(),
+            disabled_raw.evictions(),
+            disabled_raw.rejections(),
+            disabled_raw.oversize_chunks(),
+        ),
+        (0, 3, 0, 0, 0)
+    );
+
+    let oversize_file = open_with(ChunkCacheConfig::new().with_max_bytes(4));
+    let oversize = oversize_file.dataset("chunks").unwrap();
+    assert_eq!(oversize.read::<i32>().unwrap(), expected);
+    oversize.reset_chunk_cache_stats();
+    assert_eq!(oversize.read::<i32>().unwrap(), expected);
+    let oversize_decoded = oversize.chunk_cache_stats();
+    assert_eq!(
+        (
+            oversize_decoded.hits(),
+            oversize_decoded.misses(),
+            oversize_decoded.oversize_chunks(),
+        ),
+        (0, 0, 3)
+    );
+    oversize.reset_chunk_cache_stats();
+    assert_eq!(oversize.read_raw().unwrap(), expected_raw);
+    let oversize_raw = oversize.chunk_cache_stats();
+    assert_eq!(
+        (
+            oversize_raw.hits(),
+            oversize_raw.misses(),
+            oversize_raw.oversize_chunks(),
+        ),
+        (0, 0, 3)
+    );
+
+    let contiguous = partial_file.dataset("contiguous").unwrap();
+    assert_eq!(contiguous.read::<i32>().unwrap(), expected);
+    assert_eq!(contiguous.read::<i32>().unwrap(), expected);
+    assert_eq!(contiguous.read_raw().unwrap(), expected_raw);
 }
 
 #[cfg(feature = "std")]

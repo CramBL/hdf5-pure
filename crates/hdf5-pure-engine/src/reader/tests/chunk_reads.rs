@@ -1,10 +1,13 @@
+use core::panic::AssertUnwindSafe;
 use core::sync::atomic::{AtomicUsize, Ordering};
+use std::panic;
 use std::sync::Mutex;
 
 use ::test_util;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use rstest::rstest;
 use test_util::temp;
+use test_util_hdf5::dataset::Unlimited;
 use test_util_io::{CountingSource as SharedCountingSource, MemorySource, SharedSource};
 
 use super::super::*;
@@ -399,5 +402,144 @@ fn a_warm_chunk_cache_is_not_re_fetched() {
         "only the cold half was needed; a span over the whole dataset would \
          have fetched {} bytes",
         32 * chunk_bytes
+    );
+}
+
+#[test]
+fn streaming_cached_whole_reads_issue_zero_source_reads_on_complete_hit() {
+    let expected: Vec<i32> = (0..12).collect();
+    let expected_raw: Vec<u8> = expected.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("chunks")
+        .with_data(&expected)
+        .with_chunks(&[4]);
+    let bytes = builder.finish().unwrap();
+
+    let counts = SharedSource::new(SharedCountingSource::new(MemorySource::new(bytes)));
+    let file = File::from_source_with_options(counts.clone(), FileAccessProperties::new()).unwrap();
+    let dataset = file.dataset("chunks").unwrap();
+
+    assert_eq!(dataset.read::<i32>().unwrap(), expected);
+    dataset.reset_chunk_cache_stats();
+
+    let (decoded_calls, decoded_bytes) = read_counts::measure_counted_reads(&counts, || {
+        assert_eq!(dataset.read::<i32>().unwrap(), expected);
+    });
+    assert_eq!((decoded_calls, decoded_bytes), (0, 0));
+    assert_eq!(dataset.chunk_cache_stats().hits(), 3);
+    assert_eq!(dataset.chunk_cache_stats().misses(), 0);
+
+    let (raw_calls, raw_bytes) = read_counts::measure_counted_reads(&counts, || {
+        assert_eq!(dataset.read_raw().unwrap(), expected_raw);
+    });
+    assert_eq!((raw_calls, raw_bytes), (0, 0));
+    assert_eq!(dataset.chunk_cache_stats().hits(), 6);
+    assert_eq!(dataset.chunk_cache_stats().misses(), 0);
+}
+
+#[test]
+fn row_band_window_read_skips_whole_cache_fast_path_when_all_chunks_are_cached() {
+    let n = 131_072 + 128;
+    let (bytes, expected) = chunked_f64_file(n, 4096);
+    let expected_raw: Vec<u8> = expected.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let file = File::from_bytes_with_options(
+        bytes,
+        FileAccessProperties::new().with_chunk_cache(
+            ChunkCacheConfig::new()
+                .with_max_bytes(2 * 1024 * 1024)
+                .with_max_slots(64),
+        ),
+    )
+    .unwrap();
+    let dataset = file.dataset("d").unwrap();
+    let chunk_count = n.div_ceil(4096) as u64;
+
+    assert_eq!(dataset.read::<f64>().unwrap(), expected);
+    assert_eq!(
+        dataset.chunk_cache_stats().cached_chunks() as u64,
+        chunk_count
+    );
+    dataset.reset_chunk_cache_stats();
+
+    file.inner.backend.write_with(|_| {
+        assert_eq!(dataset.read_raw().unwrap(), expected_raw);
+        assert_reentrant_backend_panic(|| dataset.read::<f64>());
+    });
+    assert_eq!(dataset.chunk_cache_stats().hits(), chunk_count);
+    assert_eq!(dataset.chunk_cache_stats().misses(), 0);
+
+    dataset.reset_chunk_cache_stats();
+    assert_eq!(dataset.read::<f64>().unwrap(), expected);
+    assert_eq!(dataset.chunk_cache_stats().hits(), chunk_count);
+    assert_eq!(dataset.chunk_cache_stats().misses(), 0);
+}
+
+#[test]
+fn warm_edit_and_swmr_chunked_reads_bypass_fast_path_and_invalidate_on_updates() {
+    let path = temp::temp_path("edit-swmr-warm-invalidation.h5");
+    let initial: Vec<i32> = (0..8).collect();
+    let appended: Vec<i32> = (8..12).collect();
+    let combined: Vec<i32> = (0..12).collect();
+    let combined_raw: Vec<u8> = combined.iter().flat_map(|v| v.to_le_bytes()).collect();
+    Unlimited::new("values", &initial, 4).pure_create(&path);
+
+    let rw = File::open_rw(&path).unwrap();
+    let rw_reader = rw.dataset("values").unwrap();
+    assert_eq!(rw_reader.read::<i32>().unwrap(), initial);
+    assert_eq!(rw_reader.chunk_cache_stats().cached_chunks(), 2);
+    rw.inner.backend.write_with(|_| {
+        assert_reentrant_backend_panic(|| rw_reader.read::<i32>());
+        assert_reentrant_backend_panic(|| rw_reader.read_raw());
+    });
+
+    rw.dataset("values").unwrap().append(&appended).unwrap();
+    assert_eq!(rw_reader.read::<i32>().unwrap(), combined);
+    assert_eq!(rw_reader.read_raw().unwrap(), combined_raw);
+    assert_eq!(rw_reader.chunk_cache_stats().invalidations(), 2);
+    drop(rw_reader);
+    rw.close().unwrap();
+
+    let swmr_path = temp::temp_path("swmr-warm-invalidation.h5");
+    Unlimited::new("values", &initial, 4).pure_create(&swmr_path);
+    let mut swmr_reader = File::open_swmr(&swmr_path).unwrap();
+    let swmr_dataset = swmr_reader.dataset("values").unwrap();
+    assert_eq!(swmr_dataset.read::<i32>().unwrap(), initial);
+    assert_eq!(swmr_dataset.chunk_cache_stats().cached_chunks(), 2);
+    swmr_reader.inner.backend.write_with(|_| {
+        assert_reentrant_backend_panic(|| swmr_dataset.read::<i32>());
+        assert_reentrant_backend_panic(|| swmr_dataset.read_raw());
+    });
+    drop(swmr_dataset);
+
+    let swmr_writer = File::open_swmr_writer(&swmr_path).unwrap();
+    swmr_writer
+        .dataset("values")
+        .unwrap()
+        .append(&appended)
+        .unwrap();
+    swmr_writer.close().unwrap();
+
+    swmr_reader.refresh().unwrap();
+    let refreshed_dataset = swmr_reader.dataset("values").unwrap();
+    assert_eq!(refreshed_dataset.read::<i32>().unwrap(), combined);
+    assert_eq!(refreshed_dataset.read_raw().unwrap(), combined_raw);
+    drop(refreshed_dataset);
+    swmr_reader.close().unwrap();
+}
+
+#[track_caller]
+fn assert_reentrant_backend_panic<T: fmt::Debug>(f: impl FnOnce() -> T) {
+    let payload = panic::catch_unwind(AssertUnwindSafe(f)).unwrap_err();
+    let message = payload
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| payload.downcast_ref::<&str>().copied());
+    assert_eq!(
+        message,
+        Some(
+            "re-entrant acquisition of the same ReadWriteLock on one \
+             thread: a File handle cannot be re-entered from inside a visitor or Source callback"
+        )
     );
 }
