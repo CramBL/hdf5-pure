@@ -31,7 +31,7 @@ use libhdf5::MinorErrorCode;
 ///
 /// Panics if `err` does not report an absent object.
 ///
-/// [#201]: https://github.com/CramBL/hdf5-pure/issues/201
+/// [#201]: https://github.com/hdf5-pure/hdf5-pure/issues/201
 #[track_caller]
 pub fn assert_libhdf5_absent(err: &libhdf5::Error, what: &str) {
     if let Some(reason) = not_absent_because(err) {

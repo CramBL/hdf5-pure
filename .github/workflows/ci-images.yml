@@ -36,7 +36,7 @@ concurrency:
 jobs:
   publish:
     if: >-
-      github.repository == 'CramBK/hdf5-pure' &&
+      github.repository == 'hdf5-pure/hdf5-pure' &&
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
@@ -85,7 +85,7 @@ jobs:
             elif [[ "$family" == matio ]]; then
               bash scripts/ci/matio-image.sh publish
             else
-              image="ghcr.io/crambk/hdf5-pure-cross-$family:latest"
+              image="ghcr.io/hdf5-pure/hdf5-pure-cross-$family:latest"
               bash scripts/ci/cross-image.sh publish "$family" "$image"
             fi
           done

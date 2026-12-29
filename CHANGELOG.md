@@ -1058,7 +1058,7 @@ This is the first release in a long time to focus on API ergonomics and durabili
 
 ### Changed
 
-- Crate documentation is hosted on docs.rs, covering crate-level pages, task guides in the `_guide` module, and API references. Guide pages ship within the crate package, and <https://crambl.github.io/hdf5-pure/> redirects to docs.rs ([#531](https://github.com/CramBL/hdf5-pure/pull/531), [#532](https://github.com/CramBL/hdf5-pure/pull/532), [#535](https://github.com/CramBL/hdf5-pure/pull/535), [#536](https://github.com/CramBL/hdf5-pure/pull/536), [#537](https://github.com/CramBL/hdf5-pure/pull/537), [#538](https://github.com/CramBL/hdf5-pure/pull/538)).
+- Crate documentation is hosted on docs.rs, covering crate-level pages, task guides in the `_guide` module, and API references. Guide pages ship within the crate package, and <https://hdf5-pure.github.io/hdf5-pure/> redirects to docs.rs ([#531](https://github.com/CramBL/hdf5-pure/pull/531), [#532](https://github.com/CramBL/hdf5-pure/pull/532), [#535](https://github.com/CramBL/hdf5-pure/pull/535), [#536](https://github.com/CramBL/hdf5-pure/pull/536), [#537](https://github.com/CramBL/hdf5-pure/pull/537), [#538](https://github.com/CramBL/hdf5-pure/pull/538)).
 
 ## [0.44.1] - 2026-09-08
 
@@ -1070,7 +1070,7 @@ This is the first release in a long time to focus on API ergonomics and durabili
 ### Changed
 
 - Dual-licensed under MIT or Apache-2.0 at the user's option ([#511](https://github.com/CramBL/hdf5-pure/pull/511)).
-- The repository location updated to `CramBL/hdf5-pure`, and documentation site redirects to <https://crambl.github.io/hdf5-pure/>.
+- The repository location updated to `CramBL/hdf5-pure`, and documentation site redirects to <https://hdf5-pure.github.io/hdf5-pure/>.
 - Releases publish to crates.io via Trusted Publishing from the repository Release workflow without long-lived tokens.
 - The published crate package size decreases from 7.1 MiB to 5.2 MiB by including only the library, examples, licenses, README, and CHANGELOG, while retaining tests, test data, tooling, and documentation source in the repository.
 

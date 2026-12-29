@@ -150,7 +150,7 @@ The `ndarray` feature implies this crate's `std` feature. The `fast-deflate`
 feature does not imply `std`, and its `flate2` (`zlib-ng`) backend requires the
 Rust standard library.
 [Cargo features](crate#cargo-features) has the full feature matrix, and
-the [Installation section of the README](https://github.com/CramBL/hdf5-pure#installation)
+the [Installation section of the README](https://github.com/hdf5-pure/hdf5-pure#installation)
 covers dependency setup.
 
 ## Reference-library interoperability

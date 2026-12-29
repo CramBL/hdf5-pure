@@ -3,7 +3,7 @@
 [`H5Element`](crate::H5Element) trait. The element type can be a numeric scalar, a fixed byte
 array, or a [`FixedAscii`](crate::FixedAscii) string.
 
-The patterns on this page come from [`examples/generic_io.rs`](https://github.com/CramBL/hdf5-pure/blob/main/examples/generic_io.rs). Run it with:
+The patterns on this page come from [`examples/generic_io.rs`](https://github.com/hdf5-pure/hdf5-pure/blob/main/examples/generic_io.rs). Run it with:
 
 ```console
 $ cargo run --example generic_io

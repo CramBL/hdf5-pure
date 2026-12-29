@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     if: >-
-      github.repository == 'CramBL/hdf5-pure' && (github.event_name == 'push' ||
+      github.repository == 'hdf5-pure/hdf5-pure' && (github.event_name == 'push' ||
       (github.event.workflow_run.conclusion == 'success' &&
       startsWith(github.event.workflow_run.head_commit.message, 'Release v')))
 
