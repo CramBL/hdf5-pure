@@ -5325,6 +5325,11 @@ impl Dataset {
         if self.state.is_some() {
             return Ok(None);
         }
+        self.read_staged_meta()
+    }
+
+    #[inline(never)]
+    fn read_staged_meta(&self) -> Result<Option<StagedMeta>, Error> {
         self.file
             .with_read_section(|section| self.staged_meta_in(section))
     }
@@ -7426,10 +7431,12 @@ impl Dataset {
     /// contains more than 64 descriptions, including the outer description.
     /// Propagates errors resolving the dataset and reading the message.
     pub fn datatype(&self) -> Result<Datatype, Error> {
-        if let Some(meta) = self.staged_meta()? {
-            return Ok(meta.datatype);
+        if let Some(state) = self.current_state(self.file.content_revision())
+            && let Some(datatype) = state.kept_datatype()
+        {
+            return Ok(datatype.datatype().clone());
         }
-        self.with_messages(|messages| Ok(messages.datatype()?.datatype().clone()))
+        self.resolve_datatype()
     }
 
     /// Returns the object-header address of this dataset's committed element type, as its
@@ -8290,6 +8297,14 @@ impl Dataset {
             let bytes = reader.read_region_bytes(&request.parse(&prepared.spec()?)?)?;
             Ok((bytes, prepared.datatype.datatype().clone()))
         })
+    }
+
+    #[inline(never)]
+    fn resolve_datatype(&self) -> Result<Datatype, Error> {
+        if let Some(meta) = self.staged_meta()? {
+            return Ok(meta.datatype);
+        }
+        self.with_messages(|messages| Ok(messages.datatype()?.datatype().clone()))
     }
 }
 
