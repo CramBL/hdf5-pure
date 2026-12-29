@@ -165,8 +165,8 @@ jobs:
         env:
           BASE: ${{ github.base_ref }}
           SCOPE_RUN: ${{ steps.scope.outputs.run }}
-          TARGET_MUTANTS_PER_SHARD: "12"
-          MAX_SHARDS: "12"
+          TARGET_MUTANTS_PER_SHARD: "30"
+          MAX_SHARDS: "4"
         run: |
           set -euo pipefail
           if [[ "$SCOPE_RUN" != "true" ]]; then
@@ -261,15 +261,19 @@ jobs:
       - name: Run diff mutation shard
         env:
           BASE: ${{ github.base_ref }}
+          # Override rust-cache so in-place mutants reuse unchanged codegen units.
+          CARGO_INCREMENTAL: "1"
           SHARD: ${{ matrix.shard }}
           SHARD_COUNT: ${{ needs.diff-plan.outputs.shard_count }}
         run: |
           set -euo pipefail
           status=0
           just soundness::mutants-diff "origin/$BASE" --in-place --profile ci-test-optimized --baseline=skip --timeout 180 --shard "${SHARD}/${SHARD_COUNT}" --sharding round-robin --annotations github || status=$?
-          if [[ "$status" -ne 0 && "$status" -ne 2 && "$status" -ne 3 ]]; then
-            mkdir -p mutants.out
-            printf 'diff shard %s/%s exited with status %s\n' "$SHARD" "$SHARD_COUNT" "$status" > mutants.out/failed.txt
+          if [[ "$status" -ne 0 ]]; then
+            if [[ "$status" -ne 2 && "$status" -ne 3 ]]; then
+              mkdir -p mutants.out
+              printf 'diff shard %s/%s exited with status %s\n' "$SHARD" "$SHARD_COUNT" "$status" > mutants.out/failed.txt
+            fi
             exit "$status"
           fi
 
@@ -333,7 +337,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: [diff-plan, diff-shard]
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.diff-plan.result == 'success' && needs.diff-plan.outputs.run == 'true' }}
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.diff-plan.result == 'success' && needs.diff-plan.outputs.run == 'true' && (needs.diff-shard.result == 'success' || needs.diff-shard.result == 'failure') }}
     permissions:
       contents: none
 
@@ -376,7 +380,7 @@ jobs:
             done
           fi
 
-          if [[ "$DIFF_SHARD_RESULT" != "success" && ! -s "${out}/failed.txt" ]]; then
+          if [[ "$DIFF_SHARD_RESULT" != "success" && ! -s "${out}/failed.txt" && ! -s "${out}/missed.txt" && ! -s "${out}/timeout.txt" ]]; then
             printf 'diff-shard job finished with result %s\n' "$DIFF_SHARD_RESULT" >> "${out}/failed.txt"
           fi
 
@@ -513,6 +517,8 @@ jobs:
 
       - name: Run space mutation shard
         env:
+          # Override rust-cache so in-place mutants reuse unchanged codegen units.
+          CARGO_INCREMENTAL: "1"
           SHARD: ${{ matrix.shard }}
         run: |
           set -euo pipefail
@@ -561,6 +567,8 @@ jobs:
 
       - name: Run edit-core mutation shard
         env:
+          # Override rust-cache so in-place mutants reuse unchanged codegen units.
+          CARGO_INCREMENTAL: "1"
           SHARD: ${{ matrix.shard }}
         run: |
           set -euo pipefail

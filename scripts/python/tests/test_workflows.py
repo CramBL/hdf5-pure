@@ -212,10 +212,10 @@ def test_mutants_diff_skips_empty_diff_without_stdout(tmp_path):
         pytest.param("false", 0, "false", [], id="scope_skipped"),
         pytest.param("true", 0, "false", [], id="zero_mutants"),
         pytest.param("true", 1, "true", [0], id="one_mutant"),
-        pytest.param("true", 12, "true", [0], id="single_shard_max"),
-        pytest.param("true", 13, "true", [0, 1], id="two_shards"),
-        pytest.param("true", 144, "true", list(range(12)), id="max_shards"),
-        pytest.param("true", 300, "true", list(range(12)), id="capped"),
+        pytest.param("true", 30, "true", [0], id="single_shard_max"),
+        pytest.param("true", 31, "true", [0, 1], id="two_shards"),
+        pytest.param("true", 120, "true", list(range(4)), id="max_shards"),
+        pytest.param("true", 300, "true", list(range(4)), id="capped"),
     ],
 )
 def test_mutants_diff_plan_sizes_shards(
@@ -257,3 +257,81 @@ def test_mutants_diff_plan_sizes_shards(
         "shard_count": str(len(expected_shards)),
         "shards": json.dumps(expected_shards, separators=(",", ":")),
     }
+
+
+@pytest.mark.parametrize(
+    "exit_status, expected_failed",
+    [
+        pytest.param(0, None, id="caught"),
+        pytest.param(2, None, id="missed"),
+        pytest.param(3, None, id="timeout"),
+        pytest.param(1, "diff shard 0/2 exited with status 1\n", id="unexpected_error"),
+    ],
+)
+def test_mutants_diff_shard_exits_and_records_unexpected_failures(
+    tmp_path, exit_status, expected_failed
+):
+    step = next(
+        step
+        for step in load("mutants.yml")["jobs"]["diff-shard"]["steps"]
+        if step["name"] == "Run diff mutation shard"
+    )
+    just_stub = f"just() {{ return {exit_status}; }}\nexport -f just\n"
+    result = subprocess.run(
+        ["bash", "-c", "set -euo pipefail\n" + just_stub + step["run"]],
+        cwd=tmp_path,
+        env={**os.environ, "BASE": "master", "SHARD": "0", "SHARD_COUNT": "2"},
+        check=False,
+        timeout=30,
+    )
+    assert result.returncode == exit_status
+    failed = tmp_path / "mutants.out" / "failed.txt"
+    if expected_failed is None:
+        assert not failed.exists()
+    else:
+        assert failed.read_text() == expected_failed
+
+
+@pytest.mark.parametrize(
+    "shard_result, missed, timeout, expected_failed",
+    [
+        pytest.param("success", "", "", "", id="success"),
+        pytest.param("failure", "src/lib.rs:1:1: m\n", "", "", id="missed_only"),
+        pytest.param("failure", "", "src/lib.rs:1:1: t\n", "", id="timeout_only"),
+        pytest.param(
+            "failure",
+            "",
+            "",
+            "diff-shard job finished with result failure\n",
+            id="failure_without_outcomes",
+        ),
+    ],
+)
+def test_mutants_diff_merge_records_shard_job_failure_only_without_outcomes(
+    tmp_path, shard_result, missed, timeout, expected_failed
+):
+    step = next(
+        step
+        for step in load("mutants.yml")["jobs"]["diff"]["steps"]
+        if step["name"] == "Merge shard outcomes and write summary"
+    )
+    shard_dir = tmp_path / "artifacts" / "mutants-diff-0"
+    shard_dir.mkdir(parents=True)
+    (shard_dir / "caught.txt").write_text("")
+    (shard_dir / "missed.txt").write_text(missed)
+    (shard_dir / "timeout.txt").write_text(timeout)
+    summary = tmp_path / "summary.md"
+    summary.write_text("")
+    subprocess.run(
+        ["bash", "-c", "set -euo pipefail\n" + step["run"]],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "SHARD_COUNT": "1",
+            "DIFF_SHARD_RESULT": shard_result,
+            "GITHUB_STEP_SUMMARY": str(summary),
+        },
+        check=True,
+        timeout=30,
+    )
+    assert (tmp_path / "mutants-diff" / "failed.txt").read_text() == expected_failed
