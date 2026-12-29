@@ -48,7 +48,8 @@ fn the_pages_of_a_paged_data_block_follow_its_prefix() {
         .pages()
         .map(|page| placed(page.unwrap()))
         .collect();
-    let pages: Vec<(u64, u64, Range<u64>)> = fixture.pages(block).into_iter().map(placed).collect();
+    let pages: Vec<(u64, u64, Range<u64>)> =
+        fixture.pages(&block).into_iter().map(placed).collect();
     let start = prefix.end().get();
     assert_eq!(fixture.data_blocks()[0].pages().unwrap(), None);
     let expected = vec![
@@ -113,7 +114,7 @@ fn an_unallocated_block_and_an_uninitialized_page_have_no_reference() {
     );
     let pages: Vec<Range<u64>> = blocks
         .iter()
-        .flat_map(|&block| fixture.pages(block))
+        .flat_map(|block| fixture.pages(block))
         .map(|page| page.slots().unwrap())
         .collect();
     assert_eq!(
@@ -163,7 +164,7 @@ fn a_block_or_page_past_the_max_index_set_holds_no_set_slots(
         fixture
             .paged_data_blocks()
             .into_iter()
-            .map(|block| fixture.pages(block).len())
+            .map(|block| fixture.pages(&block).len())
             .sum::<usize>(),
         pages
     );

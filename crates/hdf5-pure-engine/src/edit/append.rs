@@ -1112,7 +1112,7 @@ impl EditStore<'_> {
     fn allocate_paged_fixed_initialization(
         &mut self,
         plan: &FixedArrayPlan,
-        header: Option<FixedArrayHeader>,
+        header: Option<&FixedArrayHeader>,
     ) -> Result<FixedInitialization, Error> {
         self.engine.context.allocations.available()?;
         self.engine.prepare_append_allocation()?;
@@ -1159,7 +1159,7 @@ impl EditStore<'_> {
                 .map(|range| self.engine.context.allocations.provision(range))
                 .transpose()?;
             let block = self.engine.context.allocations.provision(block_range)?;
-            FixedInitialization::from_blocks(addresses, placement, header, block)
+            FixedInitialization::from_blocks(addresses, &placement, header, block)
         })();
         if result.is_err() {
             self.engine.restore_append_allocation()?;
@@ -1365,7 +1365,7 @@ impl Store for EditStore<'_> {
     fn allocate_fixed_initialization(
         &mut self,
         plan: &FixedArrayPlan,
-        header: Option<FixedArrayHeader>,
+        header: Option<&FixedArrayHeader>,
     ) -> Result<FixedInitialization, Error> {
         if self.engine.space.is_paged() {
             self.allocate_paged_fixed_initialization(plan, header)

@@ -394,7 +394,7 @@ impl ExtensionAllocations {
     }
 
     /// Records a chunk's physical range and the first chunk-count or version error.
-    pub(super) fn observe(&mut self, chunk: ObjectHeaderChunk<'_>) {
+    pub(super) fn observe(&mut self, chunk: &ObjectHeaderChunk<'_>) {
         self.ranges.push(chunk.allocation());
         if self.ranges.len() > MAX_OH_CHUNKS {
             self.error.get_or_insert(Error::EditUnsupported(

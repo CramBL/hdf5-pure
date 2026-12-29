@@ -155,7 +155,7 @@ impl<'a> ReservationPlan<'a> {
             block,
             eof,
         } = reservation;
-        let result = Self::prepare_transition(engine, *eof).and_then(|()| {
+        let result = Self::prepare_transition(engine, eof.as_ref()).and_then(|()| {
             let mut writer = ReservedEncoding {
                 cursor: block.encoding().start().get(),
                 engine,
@@ -241,19 +241,23 @@ impl<'a> ReservationPlan<'a> {
     }
 
     fn into_scalar(self) -> Result<Placement, Error> {
-        let reservation = self
-            .reservations()
+        let Self {
+            engine,
+            reservations,
+            ..
+        } = self;
+        let reservation = reservations
+            .as_slice()
             .first()
             .ok_or_else(|| FormatError::Internal("scalar reservation is absent".into()))?;
         let placement = reservation.placement;
-        let eof = reservation.eof;
-        Self::prepare_transition(self.engine, eof)?;
+        Self::prepare_transition(engine, reservation.eof.as_ref())?;
         Ok(placement)
     }
 
     fn prepare_transition(
         engine: &mut WriteEngine,
-        eof: Option<EofPlacement>,
+        eof: Option<&EofPlacement>,
     ) -> Result<(), Error> {
         let Some(eof) = eof else {
             return Ok(());
@@ -264,7 +268,7 @@ impl<'a> ReservationPlan<'a> {
         if let Some(gap) = eof.alignment_gap() {
             engine.pad_eof_gap(gap)?;
         }
-        engine.space.record_eof_placement(eof);
+        engine.space.record_eof_placement(*eof);
         if eof.alignment_gap().is_some() && engine.space.is_enabled() && !engine.space.is_paged() {
             engine.fsm_dirty = true;
         }

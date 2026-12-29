@@ -215,7 +215,7 @@ impl FixedIndex {
             Some((header_range, block)) => {
                 let (patches, tail) = EntryPatch::read(
                     file,
-                    block,
+                    &block,
                     geometry,
                     &self.header_chunks,
                     header_range,
@@ -403,7 +403,7 @@ impl FixedIndex {
                     })?;
                 EntryPatch::read(
                     file,
-                    block,
+                    &block,
                     &self.geometry,
                     &self.header_chunks,
                     header_range,
@@ -428,7 +428,7 @@ impl FixedIndex {
                 })?;
             let patches = EntryPatch::read(
                 file,
-                block,
+                &block,
                 &self.geometry,
                 &self.header_chunks,
                 header_range,
@@ -513,7 +513,7 @@ impl FixedIndex {
         {
             return Ok(None);
         }
-        file.allocate_fixed_initialization(&self.plan, self.header)
+        file.allocate_fixed_initialization(&self.plan, self.header.as_ref())
             .map(Some)
     }
 
@@ -599,7 +599,7 @@ impl FixedInitialization {
     pub(crate) fn allocate(
         file: &mut impl Store,
         plan: &FixedArrayPlan,
-        header: Option<FixedArrayHeader>,
+        header: Option<&FixedArrayHeader>,
     ) -> Result<Self, Error> {
         let combined = header.is_none();
         let length = if combined {
@@ -642,7 +642,7 @@ impl FixedInitialization {
                 storage: InitializationStorage::Combined(allocation),
             })
         } else {
-            Self::from_blocks(addresses, placement, None, allocation)
+            Self::from_blocks(addresses, &placement, None, allocation)
         }
     }
 
@@ -656,11 +656,11 @@ impl FixedInitialization {
     /// Propagates placement-range and address-conversion errors.
     pub(crate) fn from_blocks(
         addresses: AddressMap,
-        placement: FixedArrayPlacement,
+        placement: &FixedArrayPlacement,
         header: Option<ProvisionalAllocation>,
         block: ProvisionalAllocation,
     ) -> Result<Self, Error> {
-        let [header_range, block_range] = Self::ranges(addresses, &placement)?;
+        let [header_range, block_range] = Self::ranges(addresses, placement)?;
         if block.range() != block_range
             || header
                 .as_ref()
@@ -672,7 +672,7 @@ impl FixedInitialization {
             .into());
         }
         Ok(Self {
-            placement,
+            placement: *placement,
             storage: InitializationStorage::Blocks { header, block },
         })
     }

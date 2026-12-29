@@ -239,7 +239,7 @@ pub(crate) trait Store: ReadAt<PhysicalAddress> {
     fn allocate_fixed_initialization(
         &mut self,
         plan: &FixedArrayPlan,
-        header: Option<FixedArrayHeader>,
+        header: Option<&FixedArrayHeader>,
     ) -> Result<FixedInitialization, Error>
     where
         Self: Sized,
@@ -1782,7 +1782,7 @@ impl Located {
             metadata::require_range(file, reference?.range())?;
         }
         for reference in index.super_blocks() {
-            metadata::check_block(file, reference?.framing())?;
+            metadata::check_block(file, &reference?.framing())?;
         }
         let mut stats = ExtensibleArrayStats {
             nsuper_blks: 0,

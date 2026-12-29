@@ -141,7 +141,7 @@ impl PlannedCreations {
 
     pub(super) fn plan(
         engine: &WriteEngine,
-        inputs: CreationPlanInputs<'_>,
+        inputs: &CreationPlanInputs<'_>,
     ) -> Result<Self, Error> {
         let CreationPlanInputs {
             new_group_paths,
@@ -154,7 +154,7 @@ impl PlannedCreations {
             write_targets,
             delete_targets,
             invalidated,
-        } = inputs;
+        } = *inputs;
         let widths = engine.context.widths();
         let opened = engine.opened_source();
 

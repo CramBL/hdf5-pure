@@ -64,7 +64,7 @@ pub fn read_chunks(
     for block in index_block.data_blocks() {
         let block = block?;
         if block.holds_set_slots() {
-            read_data_block(file, block, &mut visit_elements)?;
+            read_data_block(file, &block, &mut visit_elements)?;
         }
     }
     for super_block in index_block.super_blocks() {
@@ -80,7 +80,7 @@ pub fn read_chunks(
         {
             let block = block?;
             if block.holds_set_slots() {
-                read_data_block(file, block, &mut visit_elements)?;
+                read_data_block(file, &block, &mut visit_elements)?;
             }
         }
     }
@@ -160,7 +160,7 @@ pub fn read_header(
 // fits a `usize`. No uninitialized page is read.
 fn read_data_block(
     file: &(impl ReadAt<RelativeAddress> + ?Sized),
-    block: ExtensibleArrayDataBlockRef<'_>,
+    block: &ExtensibleArrayDataBlockRef<'_>,
     visit_elements: &mut impl FnMut(ExtensibleArrayElements<'_>) -> Result<(), FormatError>,
 ) -> Result<(), FormatError> {
     let planned = block.pages()?;

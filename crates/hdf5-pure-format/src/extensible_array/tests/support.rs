@@ -193,7 +193,7 @@ impl Fixture {
 
     pub(super) fn pages(
         &self,
-        block: ExtensibleArrayDataBlockRef<'_>,
+        block: &ExtensibleArrayDataBlockRef<'_>,
     ) -> Vec<ExtensibleArrayPageRef> {
         let ExtensibleArrayDataBlock::Pages(pages) = block
             .parse(self.read(block.parse_range()).unwrap())
