@@ -69,6 +69,7 @@ fn native_attributes_end_at_their_values(
         AccessMode::ReadOnly,
         &located.superblock,
     )
+    .unwrap()
     .into_table();
     let resolver = SourceResolver::new(
         source.physical_view(),

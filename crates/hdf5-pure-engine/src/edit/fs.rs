@@ -17,6 +17,7 @@ use std::path::Path;
 use hdf5_pure_core::__private::SuperblockStatusFlagsExt as _;
 use hdf5_pure_core::SuperblockStatusFlags;
 use hdf5_pure_core::SuperblockVersion;
+use hdf5_pure_metadata::__private::OpeningMetadata;
 
 use super::OpeningBuffering;
 use super::OpeningSession;
@@ -34,7 +35,7 @@ use crate::image::LoggedStore;
 #[cfg(test)]
 use crate::image::TornWriteImage;
 use crate::image::{BufferedStorage, EditImage, FileBackend};
-use crate::source::MetadataCacheConfig;
+use crate::source::{MetadataCacheConfig, OriginalSource as _};
 
 impl WriteEngine {
     /// Opens an existing HDF5 file for in-place editing under an explicit
@@ -288,8 +289,12 @@ impl WriteEngine {
             session.aggregation = None;
         }
         // The flag write invalidates facts even when accepted references overlap the superblock.
-        opened.shared_table = None;
-        session.set_consistency_flags(SuperblockStatusFlags::swmr_write_marked())?;
+        if let Some(message) = opened.shared_table.take() {
+            OpeningMetadata::from_message(opened.session.opened_source().physical_view(), message)?;
+        }
+        opened
+            .session
+            .set_consistency_flags(SuperblockStatusFlags::swmr_write_marked())?;
         Ok(opened)
     }
 

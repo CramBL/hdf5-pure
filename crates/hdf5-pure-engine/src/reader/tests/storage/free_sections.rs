@@ -416,7 +416,6 @@ fn malformed_file_space_info_is_reported(
 #[rstest]
 #[case::invalid_page_size(0, FormatError::InvalidFileSpacePageSize(0))]
 #[case::oversized_page_size(1 << 31, FormatError::InvalidFileSpacePageSize(1 << 31))]
-#[case::invalid_extension_version(4096, FormatError::InvalidObjectHeaderVersion(9))]
 fn invalid_file_space_metadata_returns_the_format_error(
     #[case] page_size: u64,
     #[case] expected: FormatError,
@@ -435,22 +434,18 @@ fn invalid_file_space_metadata_returns_the_format_error(
             .get(),
     )
     .unwrap();
-    if matches!(expected, FormatError::InvalidObjectHeaderVersion(_)) {
-        bytes[extension + 4] = 9;
-    } else {
-        let body = file_space_info::non_persistent_version_1(
-            Widths::EIGHT,
-            file_space_info::PAGE,
-            1,
-            page_size,
-        );
-        object_header::v2::replace_message(
-            &mut bytes,
-            extension,
-            object_header::MessageType::FILE_SPACE_INFO,
-            &body,
-        );
-    }
+    let body = file_space_info::non_persistent_version_1(
+        Widths::EIGHT,
+        file_space_info::PAGE,
+        1,
+        page_size,
+    );
+    object_header::v2::replace_message(
+        &mut bytes,
+        extension,
+        object_header::MessageType::FILE_SPACE_INFO,
+        &body,
+    );
     let file = if streaming {
         File::from_source(BytesSource::new(bytes)).unwrap()
     } else {
@@ -468,6 +463,33 @@ fn invalid_file_space_metadata_returns_the_format_error(
         file.dataset("data").unwrap().read::<i32>().unwrap(),
         [1, 2, 3]
     );
+}
+
+#[rstest]
+fn invalid_extension_header_version_is_rejected_at_open(#[values(false, true)] streaming: bool) {
+    let mut builder = FileBuilder::new();
+    builder.with_file_space_settings(FileSpaceSettings::fsm_aggr());
+    builder.create_dataset("data").with_data::<i32>(&[1, 2, 3]);
+    let mut bytes = builder.finish().unwrap();
+    let extension = usize::try_from(
+        File::from_bytes(bytes.clone())
+            .unwrap()
+            .superblock()
+            .superblock_extension_address()
+            .unwrap()
+            .get(),
+    )
+    .unwrap();
+    bytes[extension + 4] = 9;
+    let error = if streaming {
+        File::from_source(BytesSource::new(bytes)).unwrap_err()
+    } else {
+        File::from_bytes(bytes).unwrap_err()
+    };
+    let Error::Format(format_error) = error else {
+        panic!("expected InvalidObjectHeaderVersion(9), got {error:?}");
+    };
+    assert_eq!(format_error, FormatError::InvalidObjectHeaderVersion(9));
 }
 
 #[rstest]
@@ -502,7 +524,7 @@ fn an_extension_without_file_space_info_has_no_recorded_settings(
 }
 
 #[test]
-fn unreadable_extension_returns_a_source_error_without_preventing_dataset_reads() {
+fn unreadable_extension_returns_a_source_error_at_open() {
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(FileSpaceSettings::fsm_aggr());
     builder.create_dataset("data").with_data::<i32>(&[1, 2, 3]);
@@ -513,23 +535,18 @@ fn unreadable_extension_returns_a_source_error_without_preventing_dataset_reads(
         .superblock_extension_address()
         .unwrap()
         .get();
-    let file = File::from_source(FailingSource::with_source_error(
+    let error = File::from_source(FailingSource::with_source_error(
         MemorySource::new(bytes),
         FailRule::AtOffset(extension),
         "unreadable extension",
     ))
-    .unwrap();
-    let Error::Format(error) = file.file_space_info().unwrap_err() else {
-        panic!("expected an extension source error");
+    .unwrap_err();
+    let Error::Format(format_error) = error else {
+        panic!("expected an extension source error, got {error:?}");
     };
-    assert_eq!(error, FormatError::Source("unreadable extension".into()));
-    let Error::Format(error) = file.file_space_settings().unwrap_err() else {
-        panic!("expected an extension source error");
-    };
-    assert_eq!(error, FormatError::Source("unreadable extension".into()));
     assert_eq!(
-        file.dataset("data").unwrap().read::<i32>().unwrap(),
-        [1, 2, 3]
+        format_error,
+        FormatError::Source("unreadable extension".into())
     );
 }
 

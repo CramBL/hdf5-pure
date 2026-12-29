@@ -10,7 +10,7 @@ use hdf5_pure_core::SuperblockVersion;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_fs::__private::FileBackend;
 use hdf5_pure_io::__private::StorageBackend as _;
-use hdf5_pure_metadata::__private::superblock;
+use hdf5_pure_metadata::__private::{ImageFormat, OpeningMetadata, superblock};
 
 use super::Backend;
 use super::BackendKind;
@@ -32,9 +32,10 @@ use crate::file_lock::{self, OpenIntent, OpenTarget};
 use crate::libver::{LibVer, LibVerExt as _};
 #[cfg(doc)]
 use crate::source::MetadataCacheConfig;
-use crate::source::SourceReader;
+use crate::source::{OpenedSource, OriginalSource as _, SourceReader};
 use crate::swmr_source::{
-    self, RefreshableSource, RefreshedSuperblock, SWMR_METADATA_READ_ATTEMPTS, SwmrSource,
+    self, ChecksumMismatchError as _, RefreshableSource, RefreshedSuperblock,
+    SWMR_METADATA_READ_ATTEMPTS, SwmrSource,
 };
 
 /// Returns `Ok(true)` if the file at `path` contains the HDF5 signature at an address where a
@@ -126,7 +127,7 @@ impl FileInner {
             opened.require_complete(swmr.refreshed_len())?;
         }
         file_lock::check_status_flags(&superblock, OpenIntent::SwmrRead, target)?;
-        Ok(Self::from_parts(
+        Self::from_parts(
             Backend::Swmr(Box::new(swmr)),
             AccessMode::ReadOnly,
             superblock,
@@ -134,7 +135,7 @@ impl FileInner {
             opened,
             None,
             properties,
-        ))
+        )
     }
 
     /// Open an existing HDF5 file for reading **and** in-place editing, applying
@@ -214,34 +215,56 @@ impl FileInner {
     /// writer appends data.
     ///
     /// Queries the updated file length, re-parses and checksum-validates the superblock through
-    /// positioned I/O without buffering the whole file, invalidates cached metadata, reloads the
-    /// shared-message table, and advances the file's revision counters. Makes up to 100 attempts
-    /// with linear microsecond pauses on transient superblock parse failures. Preserves the
-    /// previous file length, superblock, metadata cache, and revisions if refreshing fails.
+    /// positioned I/O without buffering the whole file, reloads any shared-message table,
+    /// invalidates cached metadata, and advances the file's revision counters. Makes up to 100
+    /// attempts with linear microsecond pauses on superblock parse failures and extension or
+    /// shared-message table checksum mismatches, returning other extension or table errors on
+    /// the first attempt. Preserves the previous file length, superblock, shared-message table,
+    /// metadata cache, and revisions if refreshing fails.
     ///
     /// # Errors
     ///
     /// Returns [`Error::SwmrUnsupported`] if the file was not opened with [`File::open_swmr`] or
-    /// [`File::open_swmr_with_options`], [`Error::Io`] if querying the file's length fails, or the
-    /// last parse error if superblock validation fails across all attempts.
+    /// [`File::open_swmr_with_options`], [`Error::FileClosed`] if the file is closed,
+    /// [`Error::Io`] if querying the file's length fails, the last parse error if superblock or
+    /// checksum validation fails across all attempts, or the first non-checksum error from reading
+    /// the superblock extension or shared-message table.
     pub(super) fn refresh(&mut self) -> Result<(), Error> {
         if self.backend_kind != BackendKind::Swmr {
             return Err(Error::SwmrUnsupported);
         }
+        let access_mode = self.access_mode;
         let Some(Backend::Swmr(swmr)) = self.backend.get_mut().as_open_mut() else {
             return Err(Error::FileClosed);
         };
 
         let mut attempt = 0;
         loop {
+            let mut extension_failed = false;
             let parsed = swmr
                 .try_refresh(|source| {
                     let (superblock, widths, opened) =
                         Self::parse_superblock(&SourceReader::new(source))?;
+                    let opened_source = OpenedSource::from_source(
+                        source,
+                        ImageFormat::new(widths, opened.address_map()),
+                    );
+                    let sohm_table = match OpeningMetadata::read(
+                        opened_source.physical_view(),
+                        access_mode,
+                        &superblock,
+                    ) {
+                        Ok(metadata) => metadata.into_table(),
+                        Err(error) => {
+                            extension_failed = true;
+                            return Err(error.into());
+                        }
+                    };
                     Ok(RefreshedSuperblock {
                         superblock,
                         widths,
                         opened,
+                        sohm_table,
                     })
                 })
                 .map_err(Error::Io)?;
@@ -250,17 +273,21 @@ impl FileInner {
                     superblock,
                     widths,
                     opened,
+                    sohm_table,
                 }) => {
                     swmr.invalidate_metadata_cache();
                     self.superblock = superblock;
                     self.widths = widths;
                     self.opened = opened;
-                    self.sohm_table = self.read_sohm_table();
+                    self.sohm_table = sohm_table;
                     self.content_revision.increment_mut();
                     self.address_revision.increment_mut();
                     return Ok(());
                 }
                 Err(error) => {
+                    if extension_failed && !error.is_checksum_mismatch() {
+                        return Err(error);
+                    }
                     attempt += 1;
                     if attempt >= SWMR_METADATA_READ_ATTEMPTS {
                         return Err(error);
@@ -305,6 +332,9 @@ impl File {
     ///
     /// Returns [`FormatError::TruncatedFile`] through [`Error::Format`] if the physical file is
     /// shorter than the recorded EOF after relocation. Bytes after that position are permitted.
+    ///
+    /// Returns [`Error::Format`] if the superblock, superblock extension, or shared-message table
+    /// is malformed or includes an unsupported must-understand message.
     ///
     /// Returns [`Error::FileMarkedInUse`] if the version-3 superblock's status flags mark
     /// the file as open for writing. `H5Fopen` makes the same check. The flag marks a live writer
@@ -402,8 +432,10 @@ impl File {
     ///
     /// Returns [`Error::Io`] if opening `path` or querying its length fails, and
     /// [`FormatError::Source`] through [`Error::Format`] if reading the file fails.
-    /// Returns [`FormatError::ChecksumMismatch`] through [`Error::Format`] if superblock checksum
-    /// validation fails across all attempts.
+    /// Returns [`FormatError::ChecksumMismatch`] through [`Error::Format`] if superblock,
+    /// superblock extension, or shared-message table checksum validation fails across all
+    /// attempts, and [`Error::Format`] if any of those structures is malformed or the extension
+    /// includes an unsupported must-understand message.
     /// Returns [`FormatError::TruncatedFile`] through [`Error::Format`] if the superblock version
     /// is 0, 1, or 2 and the physical file is shorter than the recorded EOF after relocation.
     /// Returns [`Error::FileMarkedInUse`] if exactly one of the version-3 superblock's write-access
@@ -420,8 +452,9 @@ impl File {
     ///
     /// [`MetadataCacheConfig`] controls caching of metadata reads, and [`ChunkCacheConfig`] sets
     /// the file-wide default for dataset chunk caches. [`File::refresh`] invalidates cached
-    /// metadata entries after validating the updated superblock, and the reader also invalidates
-    /// them on each metadata checksum mismatch during open or subsequent reads.
+    /// metadata entries after validating the updated superblock, superblock extension, and
+    /// shared-message table, and the reader also invalidates them on each metadata checksum
+    /// mismatch during open or subsequent reads.
     ///
     /// Ignores the locking policy of `properties`, since a SWMR reader runs without a lock.
     ///
@@ -486,8 +519,10 @@ impl File {
     /// # Errors
     ///
     /// Returns [`Error::EditUnsupported`] for unsupported file layouts.
-    /// Returns [`Error::Format`] for malformed File Space Info or invalid address arithmetic,
-    /// and [`Error::InvalidSpaceOwnershipExtent`] for invalid allocation extents.
+    /// Returns [`Error::Format`] for malformed superblock, superblock-extension, File Space Info,
+    /// or shared-message table metadata, an unsupported must-understand extension message, or
+    /// invalid address arithmetic, and [`Error::InvalidSpaceOwnershipExtent`] for invalid
+    /// allocation extents.
     /// Returns [`Error::FileLocked`] if another process, or a handle still open in this one,
     /// holds a lock on the file, such as the shared lock of [`File::open`],
     /// [`Error::FileMarkedInUse`] if the file's status flags indicate a writer,
@@ -592,7 +627,7 @@ impl File {
     /// Returns [`Error::SwmrAppendUnsupported`] if the file does not meet the requirements above,
     /// [`Error::FileMarkedInUse`] if the superblock marks it as open for writing,
     /// [`Error::Format`] if its metadata is malformed, or [`Error::Io`] if opening, reading,
-    /// writing or syncing fails.
+    /// writing, or syncing fails.
     #[doc(alias = "H5F_ACC_SWMR_WRITE")]
     pub fn open_swmr_writer<P: AsRef<Path>>(path: P) -> Result<Self, Error> {
         Self::open_swmr_writer_with_options(path, FileAccessProperties::new())

@@ -2,7 +2,7 @@ use hdf5_pure_core::{
     BaseAddress, DecodedRelativeAddress, FileSpaceStrategy, FormatError, LengthWidth, OffsetWidth,
     PhysicalAddress, RelativeAddress,
 };
-use hdf5_pure_format::__private::{AccessMode, FormatWidths};
+use hdf5_pure_format::__private::{AccessMode, FormatWidths, SharedMessageTableMessage};
 use rstest::rstest;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use test_util::allocation;
@@ -14,10 +14,12 @@ use test_util::object_header::v1;
 use test_util::object_header::v2;
 use test_util::sohm;
 use test_util::widths::Widths;
+use test_util_io::NonResidentBytes;
 
 use crate::address::AddressMap;
 use crate::address::ImageFormat;
 use crate::extension::ExtensionSummary;
+use crate::extension::OpeningMetadata;
 use crate::extension::SharedTableSummary;
 use crate::view::PhysicalView;
 
@@ -248,4 +250,60 @@ fn a_shared_table_query_preserves_readable_message_errors() {
         matches!(error, FormatError::InvalidSohmTableVersion(99)),
         "{error:?}"
     );
+}
+
+#[rstest]
+fn opening_metadata_from_message_propagates_message_and_table_errors(
+    #[values(false, true)] non_resident: bool,
+) {
+    let mut table = sohm::table(
+        &[sohm::Index {
+            kind: sohm::Kind::LIST,
+            message_type_flags: 1 << MessageType::DATATYPE.0,
+            min_message_size: 8,
+            list_max: 4,
+            btree_min: 2,
+            message_count: 0,
+            index_address: None,
+            heap_address: None,
+        }],
+        Widths::EIGHT,
+    );
+    table[0] = 0;
+    let format = ImageFormat::new(
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
+        AddressMap::from_effective_base(BaseAddress::ZERO),
+    );
+    let message = SharedMessageTableMessage {
+        table_address: RelativeAddress::new(0),
+        index_count: 1,
+    };
+    let (message_err, table_err, absent) = if non_resident {
+        let reader = NonResidentBytes::new(table.as_slice());
+        let view = PhysicalView::with_format(&reader, format);
+        (
+            OpeningMetadata::from_message(view, Err(FormatError::InvalidSohmTableVersion(99)))
+                .unwrap_err(),
+            OpeningMetadata::from_message(view, Ok(Some(message))).unwrap_err(),
+            OpeningMetadata::from_message(view, Ok(None))
+                .unwrap()
+                .into_table(),
+        )
+    } else {
+        let view = PhysicalView::with_format(table.as_slice(), format);
+        (
+            OpeningMetadata::from_message(view, Err(FormatError::InvalidSohmTableVersion(99)))
+                .unwrap_err(),
+            OpeningMetadata::from_message(view, Ok(Some(message))).unwrap_err(),
+            OpeningMetadata::from_message(view, Ok(None))
+                .unwrap()
+                .into_table(),
+        )
+    };
+    assert_eq!(message_err, FormatError::InvalidSohmTableVersion(99));
+    assert_eq!(table_err, FormatError::InvalidSohmTableSignature);
+    assert!(absent.is_none());
 }

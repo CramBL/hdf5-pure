@@ -1098,16 +1098,16 @@ impl OpeningSession {
         }
     }
 
-    /// Configures the session and reads the table from any current pending message outcome.
+    /// Configures the session and reads the table from any pending message outcome.
     ///
-    /// Invalidates the outcome before configuring a nonzero page buffer, which can write to
-    /// the source. The reader reads the extension from the configured session when the metadata
-    /// result is `None`.
+    /// Reads any pending shared-message table before configuring a nonzero page buffer, which can
+    /// write to the source, and discards the parsed table afterward so the reader reads the
+    /// extension from the configured session.
     ///
     /// # Errors
     ///
-    /// Returns errors from [`WriteEngine::set_libver_bounds`] or
-    /// [`WriteEngine::set_page_buffer_size`].
+    /// Returns errors from [`WriteEngine::set_libver_bounds`], [`OpeningMetadata::from_message`],
+    /// or [`WriteEngine::set_page_buffer_size`].
     #[cfg(any(feature = "fs", test))]
     pub(crate) fn into_reader_parts(
         mut self,
@@ -1117,14 +1117,19 @@ impl OpeningSession {
     ) -> Result<(WriteEngine, Option<OpeningMetadata>), Error> {
         self.session.set_libver_bounds(bounds)?;
         self.session.set_sync_policy(sync);
-        if page_buffer != 0 {
-            // Discard the handoff before a source write, including references overlapping its bytes.
-            self.shared_table = None;
-        }
-        self.session.set_page_buffer_size(page_buffer)?;
-        let metadata = self.shared_table.map(|message| {
-            OpeningMetadata::from_message(self.session.opened_source().physical_view(), message)
-        });
+        let metadata = self
+            .shared_table
+            .map(|message| {
+                OpeningMetadata::from_message(self.session.opened_source().physical_view(), message)
+            })
+            .transpose()?;
+        let metadata = if page_buffer != 0 {
+            self.session.set_page_buffer_size(page_buffer)?;
+            // Discard the handoff after a source write, including references overlapping its bytes.
+            None
+        } else {
+            metadata
+        };
         Ok((self.session, metadata))
     }
 }
