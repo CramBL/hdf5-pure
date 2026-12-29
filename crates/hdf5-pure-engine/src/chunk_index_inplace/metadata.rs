@@ -185,7 +185,7 @@ impl Located {
                 }
             };
             if let Some(framing) = framing {
-                check_block(file, framing)?;
+                check_block(file, &framing)?;
                 let page_elements = self.creation.bit_geometry().page_nelmts().get();
                 if position.dblk_nelmts > page_elements {
                     let Parent::Super { sblk_j, dblk_local } = position.parent else {
@@ -242,7 +242,7 @@ impl Located {
 /// computed from the covered block bytes. Propagates metadata read, parse, and extent errors.
 pub(super) fn check_block(
     file: &impl Store,
-    framing: ExtensibleArrayBlockFraming,
+    framing: &ExtensibleArrayBlockFraming,
 ) -> Result<(), Error> {
     require_range(file, framing.range())?;
     let prefix = framing.prefix_range()?;

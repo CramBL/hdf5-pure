@@ -146,7 +146,7 @@ fn secondary_block_verification_rejects_checksum_damage_after_prefix_parsing() {
     framing
         .parse_prefix(region(&fixture.store.data, range))
         .unwrap();
-    let error = super::super::metadata::check_block(&fixture.store, framing).unwrap_err();
+    let error = super::super::metadata::check_block(&fixture.store, &framing).unwrap_err();
     assert!(
         matches!(&error, Error::Format(actual) if actual == &expected),
         "{error:?}; expected {expected:?}"

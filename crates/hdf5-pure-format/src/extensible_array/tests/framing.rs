@@ -231,7 +231,7 @@ fn a_region_short_of_its_range_is_rejected(
         }
         Truncated::Page => {
             let page = *fixture
-                .pages(*fixture.paged_data_blocks().last().unwrap())
+                .pages(fixture.paged_data_blocks().last().unwrap())
                 .last()
                 .unwrap();
             let range = page.parse_range();
@@ -286,9 +286,9 @@ fn a_corrupted_checksum_is_rejected(
         Corrupted::SuperBlock => fixture.super_blocks()[0].parse_range(),
         Corrupted::DataBlock => fixture.data_blocks()[0].parse_range(),
         Corrupted::PagedDataBlock => fixture.paged_data_blocks()[0].parse_range(),
-        Corrupted::FirstPage => fixture.pages(fixture.paged_data_blocks()[0])[0].parse_range(),
+        Corrupted::FirstPage => fixture.pages(&fixture.paged_data_blocks()[0])[0].parse_range(),
         Corrupted::LastPage => fixture
-            .pages(*fixture.paged_data_blocks().last().unwrap())
+            .pages(fixture.paged_data_blocks().last().unwrap())
             .last()
             .unwrap()
             .parse_range(),

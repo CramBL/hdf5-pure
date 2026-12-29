@@ -281,7 +281,7 @@ fn replace_index(
         )
         .unwrap();
         assert_eq!(array.is_filtered(), filtered);
-        let observed = geometry(source, array, paged);
+        let observed = geometry(source, &array, paged);
         assert_plan(&observed, &populated);
         let NativeHeaderStats {
             secondary_block_count,
@@ -369,7 +369,7 @@ fn replace_index(
     let array = ExtensibleArrayHeaderLocator::new(widths, base, addresses[0])
         .parse(source)
         .unwrap();
-    let observed = geometry(source, array, paged);
+    let observed = geometry(source, &array, paged);
     assert_plan(&observed, plan);
     let mut actual: Vec<_> = observed.iter().map(|block| block.allocation).collect();
     actual.sort_by_key(|range| range.start());
@@ -389,7 +389,7 @@ fn replace_index(
     pure.close().unwrap();
 }
 
-fn geometry(source: FileRegion<'_>, array: ExtensibleArray, paged: bool) -> Vec<ObservedBlock> {
+fn geometry(source: FileRegion<'_>, array: &ExtensibleArray, paged: bool) -> Vec<ObservedBlock> {
     let index = array.index_block().unwrap();
     let mut result = vec![
         ObservedBlock {

@@ -373,7 +373,7 @@ impl Fixture {
                 .any(|previous| previous.block == page.block)
         );
         assert!(
-            !Page::in_parent(&base, page.parent)
+            !Page::in_parent(&base, &page.parent)
                 .iter()
                 .any(|previous| previous.range == page.range)
         );
@@ -469,12 +469,12 @@ impl Page {
             .super_blocks()
             .flat_map(|parent| {
                 let parent = parent.unwrap();
-                Self::in_parent(bytes, parent)
+                Self::in_parent(bytes, &parent)
             })
             .collect()
     }
 
-    fn in_parent(bytes: &[u8], parent: ExtensibleArraySuperBlockRef) -> Vec<Self> {
+    fn in_parent(bytes: &[u8], parent: &ExtensibleArraySuperBlockRef) -> Vec<Self> {
         let parsed = parent.parse(region(bytes, parent.parse_range())).unwrap();
         let mut result = Vec::new();
         for block in parsed.data_blocks() {
@@ -486,7 +486,7 @@ impl Page {
                     result.push(Self {
                         range: page.parse_range(),
                         block: block.range(),
-                        parent,
+                        parent: *parent,
                         slot: page.slots().unwrap().start,
                     });
                 }
@@ -500,7 +500,7 @@ impl Page {
         let prepared = self.range.slice(completed).unwrap();
         assert_ne!(prepared, self.range.slice(base).unwrap());
         assert!(
-            Self::in_parent(completed, self.parent)
+            Self::in_parent(completed, &self.parent)
                 .iter()
                 .any(|page| page.range == self.range)
         );
@@ -525,7 +525,7 @@ impl Page {
                 if *offset < self.parent.parse_range().end().get()
                     && offset + u64::try_from(bytes.len()).unwrap()
                         > self.parent.parse_range().start().get()
-                    && Self::in_parent(&image, self.parent)
+                    && Self::in_parent(&image, &self.parent)
                         .iter()
                         .any(|page| page.range == self.range)
                 {

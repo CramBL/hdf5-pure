@@ -65,7 +65,7 @@ impl EntryPatch {
     /// allocation-capture errors.
     pub(super) fn read(
         file: &impl Store,
-        block: FixedArrayDataBlockRef,
+        block: &FixedArrayDataBlockRef,
         geometry: &FiniteGeometry,
         header_chunks: &HeaderChunks,
         header_range: FileRange,

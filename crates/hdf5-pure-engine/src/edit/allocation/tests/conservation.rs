@@ -1386,7 +1386,7 @@ fn index_element_blocks(
     blocks.extend(
         index
             .data_blocks()
-            .flat_map(|block| parse_data_block(&reader, block.unwrap(), stride)),
+            .flat_map(|block| parse_data_block(&reader, &block.unwrap(), stride)),
     );
     for reference in index.super_blocks() {
         let reference = reference.unwrap();
@@ -1398,7 +1398,7 @@ fn index_element_blocks(
         blocks.extend(
             block
                 .data_blocks()
-                .flat_map(|block| parse_data_block(&reader, block.unwrap(), stride)),
+                .flat_map(|block| parse_data_block(&reader, &block.unwrap(), stride)),
         );
     }
     blocks
@@ -1406,7 +1406,7 @@ fn index_element_blocks(
 
 fn parse_data_block(
     source: &impl RangeReader,
-    reference: format::ExtensibleArrayDataBlockRef<'_>,
+    reference: &format::ExtensibleArrayDataBlockRef<'_>,
     stride: NonZeroU64,
 ) -> Vec<ElementBlock> {
     let range = reference.parse_range();

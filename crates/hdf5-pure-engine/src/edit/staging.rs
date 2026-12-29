@@ -43,7 +43,7 @@ impl WriteEngine {
         let result = f(self);
         self.staging_batch = outer;
         if result.is_err() {
-            self.staged.rewind(mark);
+            self.staged.rewind(&mark);
         }
         result
     }
@@ -599,7 +599,7 @@ impl StagedEdits {
     /// Existing staged records must remain unchanged between the mark and rollback.
     /// [`WriteEngine::refuse_mid_batch`] enforces this for pending dataset appends and
     /// discards.
-    fn rewind(&mut self, mark: StagedMark) {
+    fn rewind(&mut self, mark: &StagedMark) {
         for i in mark.datasets..self.datasets.len() {
             let key = {
                 let staged = &self.datasets[i];
@@ -626,7 +626,7 @@ impl StagedEdits {
             deletes,
             copies,
             cross_copies,
-        } = mark;
+        } = *mark;
         self.datasets.truncate(datasets);
         self.writes.truncate(writes);
         self.appends.truncate(appends);

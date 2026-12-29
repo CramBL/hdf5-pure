@@ -98,7 +98,7 @@ impl V2HeaderUpdatePlan {
 
         if let Some(prepared) = try_continuation_chunk_in_place(
             existing_chunks,
-            previous_root,
+            &previous_root,
             new_prefix,
             widths,
             &scanned,
@@ -735,7 +735,7 @@ pub(super) fn scan_updated_messages<'a>(
 
 fn try_continuation_chunk_in_place(
     existing_chunks: &[OhChunk],
-    previous_root: ObjectHeaderRootChunk<'_>,
+    previous_root: &ObjectHeaderRootChunk<'_>,
     new_prefix: ObjectHeaderPrefix,
     widths: FormatWidths,
     scanned: &ScannedMessages<'_>,

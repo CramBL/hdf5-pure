@@ -36,7 +36,7 @@ pub(in crate::object_header) fn parse_from_source<S: ReadAt<PhysicalAddress> + ?
             FileRange::new(address, image.len().to_u64())?,
         )?);
     }
-    let mut collector = HeaderCollector::new(context, filter, root)?;
+    let mut collector = HeaderCollector::new(context, filter, &root)?;
     while let Some(block) = collector.next_continuation()? {
         let block_address = PhysicalAddress::new(block.address);
         let bytes = source.read_metadata(block_address, block.length.to_usize()?)?;
