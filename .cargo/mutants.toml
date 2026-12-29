@@ -34,7 +34,8 @@ exclude_globs = [
 ]
 
 # Exclude `Display::fmt` and `Debug::fmt` implementations, plus verified equivalent,
-# capacity-hint, unreachable, and infinite-loop mutants in `hdf5-pure-space`.
+# capacity-hint, unreachable, and infinite-loop mutants in `hdf5-pure-space` and
+# `hdf5-pure-engine`.
 exclude_re = [
     '<impl (?:(?:core|std)::)?(?:fmt::)?(?:Display|Debug) for .+>::fmt\b',
 
@@ -130,4 +131,15 @@ exclude_re = [
 
     # Inverting the fixpoint check loops forever once `cursor` stops moving.
     '^crates/hdf5-pure-space/src/session\.rs:1391:\d+: replace == with != in reclaimable_tail$',
+
+    # `hdf5-pure-engine` verified equivalent mutants.
+    # Empty `write_at` and `append` calls return early as no-ops in `WriteBuffer::write_at`.
+    '^crates/hdf5-pure-engine/src/edit/aggregation\.rs:\d+:\d+: replace (?:> with >=|< with <=) in AggregateSpace::place$',
+
+    # `abuts_index` requires nonempty ranges, so widening the fast-path screen is equivalent.
+    '^crates/hdf5-pure-engine/src/edit/reclaim\.rs:\d+:\d+: replace > with >= in WriteEngine::collect_chunk_index_free_spans$',
+
+    # Selecting borrowed versus indexed chunk-data boundaries preserves classification semantics.
+    '^crates/hdf5-pure-engine/src/edit/reclaim\.rs:(?:728|731):\d+: replace != with == in WriteEngine::collect_chunk_index_free_spans$',
+    '^crates/hdf5-pure-engine/src/edit/reclaim\.rs:729:\d+: replace \|\| with && in WriteEngine::collect_chunk_index_free_spans$',
 ]
