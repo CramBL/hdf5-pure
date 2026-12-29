@@ -71,12 +71,18 @@ cargo bench --locked --bench <target> -- --baseline before
   `--baseline before`. The code is the same, so the difference it reports for a
   case is that case's noise. If the noise is too large to show the effect you
   are looking for, record the baseline again.
-- Pinning can save a long search when single-threaded cases stay noisy, above all
-  on a CPU with fast and slow cores (`lscpu -e=CPU,CORE,MAXMHZ`). Build with
-  `--no-run` first, then run both sides under `taskset -c <cpu>`, on the same fast
-  core and not core 0, which often handles interrupts and other system work. Do
-  not pin a benchmark that uses several threads or whose result depends on how
-  work is scheduled: it would measure something else. When unsure, do not pin.
+- Pinning can save a long search when measurements stay noisy, above all on a
+  hybrid CPU with performance (P) and efficiency (E) cores
+  (`lscpu -e=CPU,CORE,MAXMHZ`). Build with `--no-run` first, then run both sides
+  under `taskset -c ...`:
+  - For single-threaded benchmarks, pin to one P-core (`taskset -c <cpu>`)
+    other than core 0, which often handles interrupts and other system work.
+  - For multi-threaded benchmarks on hybrid CPUs, pin to the P-core CPU mask
+    (`taskset -c <p-core-mask>`, excluding E-cores) so worker threads stay on
+    homogeneous fast cores and avoid slower E-cores. Do not pin a
+    multi-threaded benchmark to a single core: that serializes its threads and
+    measures something else.
+  - When unsure on a homogeneous CPU, do not pin.
 - Rerun a case that moves by more than its noise before trusting it. When it is
   still in doubt, record both sides again.
 - Find which part of the change produces the gain, for example by reverting that
