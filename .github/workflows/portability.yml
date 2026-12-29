@@ -2,7 +2,7 @@ name: Portability
 
 on:
   push:
-    branches: [main]
+    branches: [master]
   pull_request:
   workflow_dispatch: {}
   schedule:
@@ -98,7 +98,7 @@ jobs:
         with:
           shared-key: portability
           cache-bin: false
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Install tools
         uses: $/.github/actions/install-tools
@@ -162,7 +162,7 @@ jobs:
           shared-key: portability-${{ matrix.cache || matrix.name }}-${{ steps.image.outputs.identity }}
           cache-bin: false
           cache-targets: ${{ steps.image.outputs.candidate != 'true' }}
-          save-if: ${{ github.ref == 'refs/heads/main' && matrix.shard != 'other' && steps.image.outputs.candidate != 'true' }}
+          save-if: ${{ github.ref == 'refs/heads/master' && matrix.shard != 'other' && steps.image.outputs.candidate != 'true' }}
 
       - name: Install tools
         uses: $/.github/actions/install-tools
@@ -205,7 +205,7 @@ jobs:
         with:
           shared-key: portability-wasm
           cache-bin: false
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Install just
         uses: $/.github/actions/install-tools

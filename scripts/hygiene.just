@@ -28,7 +28,7 @@ lychee:
 
 # The links on the lines added since BASE, online. No other URL is requested,
 # so a host that is down elsewhere does not fail the run.
-lychee-added BASE="origin/main":
+lychee-added BASE="origin/master":
     #!/usr/bin/env bash
     set -euo pipefail
     diff="$(git diff -U0 "{{ BASE }}...HEAD" -- {{ lychee_paths }})"

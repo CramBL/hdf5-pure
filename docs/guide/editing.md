@@ -14,7 +14,7 @@ Failure and interruption guarantees depend on
 [publication ordering](crate::_guide::file_space#allocation-publication) and the selected
 [synchronization policy](#choosing-the-fsync-cadence).
 
-This page mirrors [`examples/edit_in_place.rs`](https://github.com/hdf5-pure/hdf5-pure/blob/main/examples/edit_in_place.rs). Run it with:
+This page mirrors [`examples/edit_in_place.rs`](https://github.com/hdf5-pure/hdf5-pure/blob/master/examples/edit_in_place.rs). Run it with:
 
 ```console
 $ cargo run --example edit_in_place
@@ -383,7 +383,7 @@ Its length must be a whole multiple of the element size. One-byte fixed-point le
 byte-order agnostic. Other numeric leaves must be little-endian. Variable-length and reference
 leaves are rejected.
 
-This section mirrors [`examples/append_dataset.rs`](https://github.com/hdf5-pure/hdf5-pure/blob/main/examples/append_dataset.rs). Run it with `cargo run --example append_dataset`.
+This section mirrors [`examples/append_dataset.rs`](https://github.com/hdf5-pure/hdf5-pure/blob/master/examples/append_dataset.rs). Run it with `cargo run --example append_dataset`.
 
 ### Streaming appends
 
@@ -477,7 +477,7 @@ Eligible retired tails are reusable during the session. Admission and persistenc
 requirements. The editor consumes retirement records after confirmed replacements and coalesces
 eligible ranges into allocator state.
 
-This section mirrors [`examples/append_streaming.rs`](https://github.com/hdf5-pure/hdf5-pure/blob/main/examples/append_streaming.rs). Run it with `cargo run --example append_streaming`.
+This section mirrors [`examples/append_streaming.rs`](https://github.com/hdf5-pure/hdf5-pure/blob/master/examples/append_streaming.rs). Run it with `cargo run --example append_streaming`.
 
 ### Buffered appends
 
@@ -537,7 +537,7 @@ A **SWMR** writer requires the appended length to be chunk-aligned as well, so i
 
 The appender copies each call's input into its pending buffer. Before writing, it also copies the write prefix. For a large batch, two batch-sized internal buffers can coexist with the caller's input and the append operation's working memory. Removing written elements does not shrink the pending buffer's capacity. That is a different bound from the one [`Dataset::append`](crate::Dataset::append) gives ([Bounded-memory appends](#bounded-memory-appends)), which is independent of how much a single call appends.
 
-This section mirrors [`examples/append_buffered.rs`](https://github.com/hdf5-pure/hdf5-pure/blob/main/examples/append_buffered.rs). Run it with `cargo run --example append_buffered`.
+This section mirrors [`examples/append_buffered.rs`](https://github.com/hdf5-pure/hdf5-pure/blob/master/examples/append_buffered.rs). Run it with `cargo run --example append_buffered`.
 
 ### Bounded-memory appends
 

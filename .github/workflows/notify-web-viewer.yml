@@ -1,4 +1,4 @@
-# Requests a rebuild of https://hdf5-pure.github.io/hdf5-pure-web/ on pushes to main and after each
+# Requests a rebuild of https://hdf5-pure.github.io/hdf5-pure-web/ on pushes to master and after each
 # published release.
 #
 # Needs the secret WEB_VIEWER_DISPATCH_TOKEN: a fine-grained token for hdf5-pure/hdf5-pure-web with
@@ -7,8 +7,8 @@ name: Notify web viewer
 
 on:
   push:
-    branches: [main]
-  # Release runs only on pushes to main, never on code from a fork.
+    branches: [master]
+  # Release runs only on pushes to master, never on code from a fork.
   workflow_run: # zizmor: ignore[dangerous-triggers]
     workflows: [Release]
     types: [completed]

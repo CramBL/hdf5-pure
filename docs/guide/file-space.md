@@ -858,5 +858,5 @@ The persisted report distinguishes absent persistence from an empty report.
 Inspect addresses and nonzero lengths through [`FreeSections::sections`](crate::FreeSections::sections),
 or use [`FreeSections::free_bytes`](crate::FreeSections::free_bytes) for the total.
 
-[example]: https://github.com/hdf5-pure/hdf5-pure/blob/main/examples/file_space.rs
+[example]: https://github.com/hdf5-pure/hdf5-pure/blob/master/examples/file_space.rs
 [free-space-format]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_infra_freespaceindex

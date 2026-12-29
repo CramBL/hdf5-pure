@@ -1,6 +1,6 @@
 This page covers the storage filters hdf5-pure can apply to a dataset: deflate, shuffle, scale-offset, LZF, and (behind a feature flag) ZFP. Filters shrink on-disk size while keeping the file readable by any standard HDF5 tool, because every filter here is either a built-in HDF5 filter or a registered third-party one.
 
-A complete, runnable program lives at [`examples/compression.rs`](https://github.com/hdf5-pure/hdf5-pure/blob/main/examples/compression.rs). Run it with:
+A complete, runnable program lives at [`examples/compression.rs`](https://github.com/hdf5-pure/hdf5-pure/blob/master/examples/compression.rs). Run it with:
 
 ```console
 $ cargo run --example compression

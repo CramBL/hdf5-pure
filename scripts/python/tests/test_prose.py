@@ -255,7 +255,7 @@ def test_lint_runs_vale_with_no_skip(
 
 def test_summary_counts_what_the_run_covered_and_found() -> None:
     totals = prose.RunTotals(files=4, lines=217, commits=1, errors=5, warnings=0)
-    assert totals.summary("origin/main") == (
+    assert totals.summary("origin/master") == (
         "vale: 4 files, 217 added lines, 1 commit checked: 5 errors, 0 warnings"
     )
 
@@ -307,10 +307,10 @@ def test_merge_base_exits_with_one_line_when_the_base_ref_does_not_resolve(tmp_p
     _repository_with_one_commit(tmp_path)
 
     with pytest.raises(SystemExit) as raised:
-        prose._merge_base_with_head(tmp_path, "origin/main")
+        prose._merge_base_with_head(tmp_path, "origin/master")
 
     assert str(raised.value) == (
-        "error: base ref origin/main does not resolve: fetch it, or pass another base"
+        "error: base ref origin/master does not resolve: fetch it, or pass another base"
     )
 
 

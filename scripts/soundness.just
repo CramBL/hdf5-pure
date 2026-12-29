@@ -99,7 +99,7 @@ mutants *ARGS:
 
 # Run mutation tests on lines changed since `BASE`.
 [positional-arguments]
-mutants-diff BASE="origin/main" *ARGS:
+mutants-diff BASE="origin/master" *ARGS:
     #!/usr/bin/env bash
     set -euo pipefail
     base="$1"

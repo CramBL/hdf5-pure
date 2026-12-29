@@ -1,6 +1,6 @@
 HDF5 files are hierarchical: datasets live inside groups, groups nest inside other groups, and any object (the root, a group, or a dataset) can carry typed metadata in the form of attributes. This page covers building a nested hierarchy with the write API, attaching attributes of several types, and walking the structure back when reading.
 
-A complete, runnable version of everything on this page lives in [`examples/groups_and_attributes.rs`](https://github.com/hdf5-pure/hdf5-pure/blob/main/examples/groups_and_attributes.rs). Run it with:
+A complete, runnable version of everything on this page lives in [`examples/groups_and_attributes.rs`](https://github.com/hdf5-pure/hdf5-pure/blob/master/examples/groups_and_attributes.rs). Run it with:
 
 ```console
 $ cargo run --example groups_and_attributes

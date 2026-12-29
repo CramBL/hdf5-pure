@@ -2,7 +2,7 @@ name: Hygiene
 
 on:
   push:
-    branches: [main]
+    branches: [master]
   pull_request:
   workflow_dispatch: {}
   schedule:
@@ -43,7 +43,7 @@ jobs:
         with:
           shared-key: hygiene
           cache-bin: false
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Install tools
         uses: $/.github/actions/install-tools
@@ -55,7 +55,7 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: scripts/python/uv.lock
-          save-cache: ${{ github.ref == 'refs/heads/main' }}
+          save-cache: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Unused dependencies
         run: just hygiene::shear
@@ -112,7 +112,7 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: scripts/python/uv.lock
-          save-cache: ${{ github.ref == 'refs/heads/main' }}
+          save-cache: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Sync Vale packages
         run: just prose::sync
@@ -120,7 +120,7 @@ jobs:
       - name: Test cases of the Vale rules
         run: just prose::test
 
-      # A pull request is gated against its base. A push to main is a merged
+      # A pull request is gated against its base. A push to master is a merged
       # pull request, gated against the commit before it.
       - name: Prose on added lines and commit messages
         env:

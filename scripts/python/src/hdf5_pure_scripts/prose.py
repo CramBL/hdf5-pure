@@ -33,7 +33,7 @@ _LINT_FLAGS = ("--no-skip", "--no-exit", "--output=JSON")
 # A long file list goes in batches: an argument list is bounded by the OS.
 _BATCH = 200
 
-_DEFAULT_BASE = "origin/main"
+_DEFAULT_BASE = "origin/master"
 
 _OWN_STYLE = ".vale/styles/Hdf5Pure"
 

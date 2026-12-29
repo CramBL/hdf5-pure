@@ -2,7 +2,7 @@ name: Fuzz
 
 on:
   push:
-    branches: [main]
+    branches: [master]
   pull_request:
   workflow_dispatch: {}
   schedule:
@@ -89,7 +89,7 @@ jobs:
           shared-key: cargo-fuzz
           cache-bin: false
           workspaces: fuzz -> ../target
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Run every fuzz target
         run: just fuzz::fuzz-all "$FUZZ_DURATION"
       # To reproduce a crash, download fuzz-artifacts and run:

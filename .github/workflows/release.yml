@@ -1,6 +1,6 @@
 name: Release
 
-# Publish the release commit merged to main: the pull request `just
+# Publish the release commit merged to master: the pull request `just
 # release::pr` opens, whose subject starts with "Release v". A release is
 # therefore a reviewed merge, and nothing else starts one. Re-running the job
 # resumes after a failure: every public step is skipped once it has happened.
@@ -10,7 +10,7 @@ name: Release
 
 on:
   push:
-    branches: [main]
+    branches: [master]
 
 permissions:
   contents: read
