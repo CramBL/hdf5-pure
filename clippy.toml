@@ -16,3 +16,9 @@ allow-unwrap-in-tests = true
 
 # The format code has many fields per call site.
 too-many-arguments-threshold = 10
+
+# Pass Copy values larger than a cache line by reference to avoid stack copies.
+pass-by-value-size-limit = 64
+
+# Cap Result error size just above the 96-byte Error enum without boxing errors.
+large-error-threshold = 104

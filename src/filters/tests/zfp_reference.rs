@@ -438,7 +438,7 @@ fn encode_per_dtype(
 enum CrosscheckFailure {
     Malformed {
         name: String,
-        reason: MalformedDescription,
+        reason: Box<MalformedDescription>,
     },
     NoVerifiedFixtures {
         skipped: usize,
@@ -455,8 +455,10 @@ fn verify_manifest(
         .into_iter()
         .map(|fixture| {
             let name = fixture.name.clone();
-            FixtureCase::try_from(fixture)
-                .map_err(|reason| CrosscheckFailure::Malformed { name, reason })
+            FixtureCase::try_from(fixture).map_err(|reason| CrosscheckFailure::Malformed {
+                name,
+                reason: Box::new(reason),
+            })
         })
         .collect::<Result<Vec<_>, _>>()?;
     let mut verified = 0;
@@ -558,7 +560,7 @@ fn malformed_descriptions_fail_before_verification(
         ),
         Err(CrosscheckFailure::Malformed {
             name,
-            reason: expected
+            reason: Box::new(expected),
         })
     );
 }
