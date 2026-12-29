@@ -59,7 +59,7 @@ pub enum WholeReadPlan {
 /// [`FormatError::OffsetOverflow`] if the contiguous address range overflows [`u64`],
 /// [`FormatError::AllocationFailed`] if reserving a compact output buffer fails, and errors from
 /// [`RawReadSpec::byte_len`] or [`FillPattern::buffer`].
-pub fn plan_whole_read(spec: RawReadSpec<'_>) -> Result<WholeReadPlan, FormatError> {
+pub fn plan_whole_read(spec: &RawReadSpec<'_>) -> Result<WholeReadPlan, FormatError> {
     let expected_size = spec.byte_len()?;
 
     if spec.dataspace().is_empty() {
@@ -400,7 +400,7 @@ pub enum ChunkedRegionPlan<'a> {
 /// Returns the errors of [`ChunkedReadGeometry::parse`], and the errors of
 /// [`FillPattern::buffer`] if the chunk index is unallocated.
 pub fn plan_chunked_region<'a>(
-    spec: RawReadSpec<'a>,
+    spec: &RawReadSpec<'a>,
     region: &ReadRegion<'_>,
 ) -> Result<ChunkedRegionPlan<'a>, FormatError> {
     let geometry = ChunkedReadGeometry::parse(spec)?;
@@ -1657,7 +1657,7 @@ mod tests {
         let datatype = make_i32_type();
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::UNKNOWN).unwrap();
-        let region = ReadRegion::parse(spec, start, count).unwrap();
+        let region = ReadRegion::parse(&spec, start, count).unwrap();
         let selection = index.select(&region).unwrap();
         let chunk_bytes = LogicalChunkSize::bounded(chunk_dims, nz(4)).unwrap();
         let mut assembly = SelectedAssembly::new(selection, chunk_bytes).unwrap();
@@ -1704,7 +1704,7 @@ mod tests {
         let datatype = make_i32_type();
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::UNKNOWN).unwrap();
-        let region = ReadRegion::rows(spec, 1, 2).unwrap();
+        let region = ReadRegion::rows(&spec, 1, 2).unwrap();
         let mut assembly = SelectedAssembly::new(index.select(&region).unwrap(), 8).unwrap();
         for _ in 0..completed {
             assembly.place_decoded(&[1; 8]).unwrap();
@@ -1751,14 +1751,14 @@ mod tests {
         let datatype = make_i32_type();
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::UNKNOWN).unwrap();
-        let region = ReadRegion::rows(spec, offsets[0], 2).unwrap();
+        let region = ReadRegion::rows(&spec, offsets[0], 2).unwrap();
         let Err(error) = SelectedAssembly::new(index.select(&region).unwrap(), 8) else {
             panic!("expected unreadable fill");
         };
         assert_eq!(error, FormatError::UnreadableFillValue);
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
-        let region = ReadRegion::rows(spec, offsets[0], 2).unwrap();
+        let region = ReadRegion::rows(&spec, offsets[0], 2).unwrap();
         let mut selected = SelectedAssembly::new(index.select(&region).unwrap(), 8).unwrap();
         let geometry = ChunkedExtentGeometry::for_test(&[2], &[4], nz(4)).unwrap();
         let mut whole = WholeAssembly::new(&index, geometry, FillPattern::ZERO).unwrap();
@@ -1828,7 +1828,7 @@ mod tests {
         let datatype = make_i32_type();
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
-        let region = ReadRegion::rows(spec, 0, ds_dims[0]).unwrap();
+        let region = ReadRegion::rows(&spec, 0, ds_dims[0]).unwrap();
         let mut selected =
             SelectedAssembly::new(index.select(&region).unwrap(), geometry.chunk_bytes()).unwrap();
         whole.place_decoded(&payload).unwrap();
@@ -2026,7 +2026,7 @@ mod tests {
         let datatype = make_i32_type();
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::UNKNOWN).unwrap();
-        let region = ReadRegion::parse(spec, &[1, 1], &[2, 3]).unwrap();
+        let region = ReadRegion::parse(&spec, &[1, 1], &[2, 3]).unwrap();
         let selection = index.select(&region).unwrap();
         let chunk_bytes = LogicalChunkSize::bounded(chunk_dims, nz(4)).unwrap();
         let expected_addrs: Vec<_> = selection
@@ -2163,7 +2163,7 @@ mod tests {
         let datatype = make_i32_type();
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::UNKNOWN).unwrap();
-        let region = ReadRegion::rows(spec, 1, 2).unwrap();
+        let region = ReadRegion::rows(&spec, 1, 2).unwrap();
         let mut assembly = SelectedAssembly::new(index.select(&region).unwrap(), 8).unwrap();
         let ctx = basic_chunk_context(&[2], 4);
         let mut scratch = FilterScratch::new();
@@ -2263,7 +2263,7 @@ mod tests {
         let datatype = make_i32_type();
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::UNKNOWN).unwrap();
-        let region = ReadRegion::rows(spec, 0, 2).unwrap();
+        let region = ReadRegion::rows(&spec, 0, 2).unwrap();
         let mut selected = SelectedAssembly::new(index.select(&region).unwrap(), 8).unwrap();
         selected.place_decoded(&payload).unwrap();
         assert_eq!(
@@ -2398,7 +2398,7 @@ mod tests {
         let datatype = make_u8_type();
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::UNKNOWN).unwrap();
-        let WholeReadPlan::Ready(bytes) = plan_whole_read(spec).unwrap() else {
+        let WholeReadPlan::Ready(bytes) = plan_whole_read(&spec).unwrap() else {
             panic!("expected ready empty buffer");
         };
         assert_eq!(bytes, Vec::<u8>::new());
@@ -2412,7 +2412,7 @@ mod tests {
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
         assert_eq!(
-            plan_whole_read(spec).err(),
+            plan_whole_read(&spec).err(),
             Some(FormatError::UnsupportedVirtualLayout)
         );
     }
@@ -2428,7 +2428,7 @@ mod tests {
         let fill_bytes = 42i32.to_le_bytes();
         let fill = FillPattern::new(FillTime::IfSet, Some(&fill_bytes), nz(4));
         let spec = RawReadSpec::parse(&layout, &dataspace, &datatype, None, fill).unwrap();
-        let WholeReadPlan::Ready(bytes) = plan_whole_read(spec).unwrap() else {
+        let WholeReadPlan::Ready(bytes) = plan_whole_read(&spec).unwrap() else {
             panic!("expected ready filled buffer");
         };
         assert_eq!(bytes, fill_bytes.repeat(3));
@@ -2444,7 +2444,7 @@ mod tests {
         let datatype = make_u8_type();
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
-        let WholeReadPlan::Ready(bytes) = plan_whole_read(spec).unwrap() else {
+        let WholeReadPlan::Ready(bytes) = plan_whole_read(&spec).unwrap() else {
             panic!("expected ready compact buffer");
         };
         assert_eq!(bytes, payload);
@@ -2461,7 +2461,7 @@ mod tests {
         let datatype = make_i32_type();
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
-        let WholeReadPlan::Contiguous { range, byte_len } = plan_whole_read(spec).unwrap() else {
+        let WholeReadPlan::Contiguous { range, byte_len } = plan_whole_read(&spec).unwrap() else {
             panic!("expected contiguous whole read plan");
         };
         assert_eq!(range, AddressRange::new(address, 16).unwrap());
@@ -2476,7 +2476,7 @@ mod tests {
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
         assert!(matches!(
-            plan_whole_read(spec).unwrap(),
+            plan_whole_read(&spec).unwrap(),
             WholeReadPlan::Chunked
         ));
     }
@@ -2497,7 +2497,7 @@ mod tests {
         let datatype = make_u8_type();
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::UNKNOWN).unwrap();
-        let region = ReadRegion::parse(spec, &[1, 1], &[0, 2]).unwrap();
+        let region = ReadRegion::parse(&spec, &[1, 1], &[0, 2]).unwrap();
         let RegionReadPlan::Ready(bytes) = plan_region_read(&region).unwrap() else {
             panic!("expected ready empty region buffer");
         };
@@ -2516,7 +2516,7 @@ mod tests {
         let dataspace = Dataspace::simple(shape.to_vec(), None).unwrap();
         let datatype = make_u8_type();
         let spec = RawReadSpec::plain(&layout, &dataspace, &datatype);
-        let region = ReadRegion::parse(spec, start, count).unwrap();
+        let region = ReadRegion::parse(&spec, start, count).unwrap();
         assert_eq!(
             plan_region_read(&region).err(),
             Some(FormatError::UnsupportedVirtualLayout)
@@ -2534,7 +2534,7 @@ mod tests {
         let fill_bytes = (-7i32).to_le_bytes();
         let fill = FillPattern::new(FillTime::IfSet, Some(&fill_bytes), nz(4));
         let spec = RawReadSpec::parse(&layout, &dataspace, &datatype, None, fill).unwrap();
-        let region = ReadRegion::parse(spec, &[1, 1], &[2, 3]).unwrap();
+        let region = ReadRegion::parse(&spec, &[1, 1], &[2, 3]).unwrap();
         let RegionReadPlan::Ready(bytes) = plan_region_read(&region).unwrap() else {
             panic!("expected ready filled region buffer");
         };
@@ -2562,7 +2562,7 @@ mod tests {
         let datatype = make_u8_type();
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
-        let region = ReadRegion::parse(spec, start, count).unwrap();
+        let region = ReadRegion::parse(&spec, start, count).unwrap();
         let RegionReadPlan::Ready(bytes) = plan_region_read(&region).unwrap() else {
             panic!("expected ready sliced compact buffer");
         };
@@ -2575,7 +2575,7 @@ mod tests {
         let dataspace = Dataspace::simple(vec![4, 4], None).unwrap();
         let datatype = make_u8_type();
         let spec = RawReadSpec::plain(&layout, &dataspace, &datatype);
-        let region = ReadRegion::parse(spec, &[1, 2], &[2, 2]).unwrap();
+        let region = ReadRegion::parse(&spec, &[1, 2], &[2, 2]).unwrap();
         assert_eq!(
             plan_region_read(&region).err(),
             Some(FormatError::DataSizeMismatch {
@@ -2595,7 +2595,7 @@ mod tests {
         let datatype = make_u8_type();
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
-        let region = ReadRegion::parse(spec, &[1, 2], &[2, 2]).unwrap();
+        let region = ReadRegion::parse(&spec, &[1, 2], &[2, 2]).unwrap();
         let RegionReadPlan::Contiguous(plan) = plan_region_read(&region).unwrap() else {
             panic!("expected contiguous region plan");
         };
@@ -2630,7 +2630,7 @@ mod tests {
         let datatype = make_u8_type();
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
-        let region = ReadRegion::parse(spec, &[1, 1], &[2, 2]).unwrap();
+        let region = ReadRegion::parse(&spec, &[1, 1], &[2, 2]).unwrap();
         assert!(matches!(
             plan_region_read(&region).unwrap(),
             RegionReadPlan::Chunked
@@ -2711,7 +2711,7 @@ mod tests {
         );
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::UNKNOWN).unwrap();
-        let region = ReadRegion::rows(spec, 0, ds_dims[0]).unwrap();
+        let region = ReadRegion::rows(&spec, 0, ds_dims[0]).unwrap();
         let expected_chunk_bytes = 100 * element_size;
         let mut assembly =
             SelectedAssembly::new(index.select(&region).unwrap(), expected_chunk_bytes).unwrap();
@@ -2817,7 +2817,7 @@ mod tests {
         );
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
-        let region = ReadRegion::rows(spec, 0, ds_dims[0]).unwrap();
+        let region = ReadRegion::rows(&spec, 0, ds_dims[0]).unwrap();
         let mut selected =
             SelectedAssembly::new(index.select(&region).unwrap(), expected_chunk_bytes).unwrap();
         let AssemblyStorage::Fill { bytes, pending } = &selected.output.storage else {
@@ -2869,7 +2869,7 @@ mod tests {
         let dataspace = Dataspace::simple(vec![100_000, 4], None).unwrap();
         let datatype = make_i32_type();
         let spec = RawReadSpec::plain(&layout, &dataspace, &datatype);
-        let region = ReadRegion::parse(spec, &[0, 0], &[100_000, 1]).unwrap();
+        let region = ReadRegion::parse(&spec, &[0, 0], &[100_000, 1]).unwrap();
         assert_eq!(
             plan_region_read(&region).err(),
             Some(FormatError::DataSizeMismatch {
@@ -2905,7 +2905,7 @@ mod tests {
         let slab = Hyperslab::starting_at(start)
             .with_count(count)
             .with_stride(stride);
-        let region = ReadRegion::parse_hyperslab(spec, &slab).unwrap();
+        let region = ReadRegion::parse_hyperslab(&spec, &slab).unwrap();
         let chunk_bytes = usize::try_from(chunk_dims.iter().product::<u64>() * 4).unwrap();
 
         let dense_index = assembly_index(chunk_dims, ds_dims);

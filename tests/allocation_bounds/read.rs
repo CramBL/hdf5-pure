@@ -153,9 +153,9 @@ fn hyperslab_and_multidimensional_read_region_allocate_nothing() {
             let from_array = Hyperslab::new([1..4, 2..6, 3..8]);
             let from_tuple: Hyperslab = (1..4, 2..=5, 3..).into();
             let from_list = Hyperslab::starting_at(&[1, 2, 3]).with_count(&[3, 4, 5]);
-            let region_3d = ReadRegion::parse_hyperslab(spec_3d, &from_array).unwrap();
-            let _ = ReadRegion::parse_hyperslab(spec_3d, &from_tuple).unwrap();
-            let _ = ReadRegion::parse_hyperslab(spec_3d, &from_list).unwrap();
+            let region_3d = ReadRegion::parse_hyperslab(&spec_3d, &from_array).unwrap();
+            let _ = ReadRegion::parse_hyperslab(&spec_3d, &from_tuple).unwrap();
+            let _ = ReadRegion::parse_hyperslab(&spec_3d, &from_list).unwrap();
             let mut runs = 0usize;
             region_3d
                 .visit_runs(|_offset, _length| {
@@ -165,7 +165,7 @@ fn hyperslab_and_multidimensional_read_region_allocate_nothing() {
                 .unwrap();
 
             let slab_32 = Hyperslab::starting_at(&start_32).with_count(&count_32);
-            let region_32 = ReadRegion::parse_hyperslab(spec_32d, &slab_32).unwrap();
+            let region_32 = ReadRegion::parse_hyperslab(&spec_32d, &slab_32).unwrap();
             let mut runs_32 = 0usize;
             region_32
                 .visit_runs(|_offset, _length| {
@@ -209,9 +209,9 @@ fn hyperslab_and_multidimensional_read_region_allocate_nothing() {
             let from_list = Hyperslab::starting_at(&[0, 1, 0])
                 .with_count(&[4, 3, 5])
                 .with_stride(&[2, 3, 2]);
-            let region_3d = ReadRegion::parse_hyperslab(spec_3d, &from_array).unwrap();
-            let _ = ReadRegion::parse_hyperslab(spec_3d, &from_tuple).unwrap();
-            let _ = ReadRegion::parse_hyperslab(spec_3d, &from_list).unwrap();
+            let region_3d = ReadRegion::parse_hyperslab(&spec_3d, &from_array).unwrap();
+            let _ = ReadRegion::parse_hyperslab(&spec_3d, &from_tuple).unwrap();
+            let _ = ReadRegion::parse_hyperslab(&spec_3d, &from_list).unwrap();
             let mut runs = 0usize;
             region_3d
                 .visit_runs(|_offset, _length| {
@@ -223,7 +223,7 @@ fn hyperslab_and_multidimensional_read_region_allocate_nothing() {
             let slab_32 = Hyperslab::starting_at(&start_32)
                 .with_count(&count_32_strided)
                 .with_stride(&stride_32);
-            let region_32 = ReadRegion::parse_hyperslab(spec_32d_strided, &slab_32).unwrap();
+            let region_32 = ReadRegion::parse_hyperslab(&spec_32d_strided, &slab_32).unwrap();
             let mut runs_32 = 0usize;
             region_32
                 .visit_runs(|_offset, _length| {

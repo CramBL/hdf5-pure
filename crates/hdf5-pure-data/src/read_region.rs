@@ -42,7 +42,7 @@ impl RegionRequest<'_> {
     ///
     /// Returns the errors of [`ReadRegion::parse_hyperslab`], [`ReadRegion::parse_rows`], or
     /// [`ReadRegion::rows`].
-    pub fn parse<'a>(self, spec: RawReadSpec<'a>) -> Result<ReadRegion<'a>, FormatError> {
+    pub fn parse<'a>(self, spec: &'a RawReadSpec<'a>) -> Result<ReadRegion<'a>, FormatError> {
         match self {
             Self::ClampedRows { start, count } => ReadRegion::rows(spec, start, count),
             Self::Hyperslab(hyperslab) => ReadRegion::parse_hyperslab(spec, hyperslab),
@@ -57,7 +57,7 @@ impl RegionRequest<'_> {
 /// Coordinates remain file-width integers until a backend converts them to memory indices.
 #[derive(Clone, Debug)]
 pub struct ReadRegion<'a> {
-    spec: RawReadSpec<'a>,
+    spec: &'a RawReadSpec<'a>,
     element_size: NonZeroUsize,
     selection: Selection,
 }
@@ -79,7 +79,7 @@ impl<'a> ReadRegion<'a> {
     /// [`FormatError::ValueTooLargeForPlatform`] if the result exceeds the platform's buffer
     /// limit. Returns errors from reading the datatype's element size.
     pub fn parse_hyperslab(
-        spec: RawReadSpec<'a>,
+        spec: &'a RawReadSpec<'a>,
         hyperslab: &Hyperslab,
     ) -> Result<Self, FormatError> {
         let dimensions = spec.dataspace().dimensions();
@@ -153,7 +153,11 @@ impl<'a> ReadRegion<'a> {
     /// Returns [`FormatError::OffsetOverflow`] if a byte stride overflows, and
     /// [`FormatError::ValueTooLargeForPlatform`] if the result exceeds the platform's buffer limit.
     /// Returns errors from reading the datatype's element size.
-    pub fn parse(spec: RawReadSpec<'a>, start: &[u64], count: &[u64]) -> Result<Self, FormatError> {
+    pub fn parse(
+        spec: &'a RawReadSpec<'a>,
+        start: &[u64],
+        count: &[u64],
+    ) -> Result<Self, FormatError> {
         Self::parse_hyperslab(spec, &Hyperslab::starting_at(start).with_count(count))
     }
 
@@ -167,7 +171,7 @@ impl<'a> ReadRegion<'a> {
     /// [`FormatError::ValueTooLargeForPlatform`] if the result exceeds the platform's buffer
     /// limit. Returns errors from reading the datatype's element size.
     pub fn parse_rows(
-        spec: RawReadSpec<'a>,
+        spec: &'a RawReadSpec<'a>,
         rows: impl RangeBounds<u64>,
     ) -> Result<Self, FormatError> {
         let extent = row_extent(spec.dataspace());
@@ -187,7 +191,7 @@ impl<'a> ReadRegion<'a> {
     /// Returns [`FormatError::OffsetOverflow`] if byte strides overflow, and
     /// [`FormatError::ValueTooLargeForPlatform`] if the result exceeds the platform's buffer limit.
     /// Returns errors from reading the datatype's element size.
-    pub fn rows(spec: RawReadSpec<'a>, start: u64, count: u64) -> Result<Self, FormatError> {
+    pub fn rows(spec: &'a RawReadSpec<'a>, start: u64, count: u64) -> Result<Self, FormatError> {
         let extent = row_extent(spec.dataspace());
         let start = start.min(extent);
         let count = count.min(extent - start);
@@ -195,7 +199,7 @@ impl<'a> ReadRegion<'a> {
     }
 
     fn rows_checked(
-        spec: RawReadSpec<'a>,
+        spec: &'a RawReadSpec<'a>,
         element_size: NonZeroUsize,
         start: u64,
         count: u64,
@@ -231,7 +235,7 @@ impl<'a> ReadRegion<'a> {
     }
 
     /// Returns the dataset read specification.
-    pub fn spec(&self) -> RawReadSpec<'a> {
+    pub fn spec(&self) -> &'a RawReadSpec<'a> {
         self.spec
     }
 
@@ -676,7 +680,7 @@ mod tests {
         let datatype = make_u8_type();
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
-        let Err(error) = ReadRegion::parse(spec, start, count) else {
+        let Err(error) = ReadRegion::parse(&spec, start, count) else {
             panic!("invalid region accepted")
         };
         assert_eq!(error, expected);
@@ -724,7 +728,7 @@ mod tests {
         let datatype = make_u8_type();
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
-        let region = ReadRegion::parse(spec, start, count).unwrap();
+        let region = ReadRegion::parse(&spec, start, count).unwrap();
         let mut runs = Vec::new();
         region
             .visit_runs(|offset, length| {
@@ -755,7 +759,7 @@ mod tests {
             RawReadSpec::parse(&layout, &max_space, &datatype, None, FillPattern::ZERO).unwrap();
         let max_ranges: [Range<u64>; super::MAX_HYPERSLAB_RANK] =
             core::array::from_fn(|dimension| if dimension == 31 { 1..2 } else { 0..1 });
-        let region = ReadRegion::parse_hyperslab(max_spec, &Hyperslab::from(max_ranges)).unwrap();
+        let region = ReadRegion::parse_hyperslab(&max_spec, &Hyperslab::from(max_ranges)).unwrap();
         assert_eq!(region.byte_len(), 1);
         assert_eq!(region.end_offset().unwrap(), 2);
 
@@ -765,7 +769,7 @@ mod tests {
             RawReadSpec::parse(&layout, &over_space, &datatype, None, FillPattern::ZERO).unwrap();
         let over_slab = Hyperslab::starting_at(&[0; super::MAX_HYPERSLAB_RANK + 1]);
         assert_eq!(
-            ReadRegion::parse_hyperslab(over_spec, &over_slab).err(),
+            ReadRegion::parse_hyperslab(&over_spec, &over_slab).err(),
             Some(FormatError::DatasetRankUnsupported {
                 rank: super::MAX_HYPERSLAB_RANK + 1,
                 maximum: 32,
@@ -785,28 +789,30 @@ mod tests {
         let simple_spec =
             RawReadSpec::parse(&layout, &simple, &datatype, None, FillPattern::ZERO).unwrap();
         assert_eq!(
-            ReadRegion::parse_rows(simple_spec, 1..4)
+            ReadRegion::parse_rows(&simple_spec, 1..4)
                 .unwrap()
                 .byte_len(),
             9
         );
         assert_eq!(
-            ReadRegion::parse_rows(simple_spec, 2..).unwrap().byte_len(),
+            ReadRegion::parse_rows(&simple_spec, 2..)
+                .unwrap()
+                .byte_len(),
             9
         );
         assert_eq!(
-            ReadRegion::parse_rows(simple_spec, ..=4)
+            ReadRegion::parse_rows(&simple_spec, ..=4)
                 .unwrap()
                 .byte_len(),
             15
         );
         assert!(
-            ReadRegion::parse_rows(simple_spec, 5..5)
+            ReadRegion::parse_rows(&simple_spec, 5..5)
                 .unwrap()
                 .is_empty()
         );
         assert_eq!(
-            ReadRegion::parse_rows(simple_spec, 0..6).err(),
+            ReadRegion::parse_rows(&simple_spec, 0..6).err(),
             Some(FormatError::RegionOutOfBounds {
                 dimension: 0,
                 start: 0,
@@ -815,7 +821,7 @@ mod tests {
             })
         );
         assert_eq!(
-            ReadRegion::parse_rows(simple_spec, 6..6).err(),
+            ReadRegion::parse_rows(&simple_spec, 6..6).err(),
             Some(FormatError::RegionOutOfBounds {
                 dimension: 0,
                 start: 6,
@@ -824,7 +830,7 @@ mod tests {
             })
         );
         assert_eq!(
-            ReadRegion::parse_rows(simple_spec, ..=u64::MAX).err(),
+            ReadRegion::parse_rows(&simple_spec, ..=u64::MAX).err(),
             Some(FormatError::InvalidRegionRange {
                 dimension: 0,
                 start: Bound::Unbounded,
@@ -832,7 +838,7 @@ mod tests {
             })
         );
         assert_eq!(
-            ReadRegion::parse_rows(simple_spec, u64::MAX..=u64::MAX).err(),
+            ReadRegion::parse_rows(&simple_spec, u64::MAX..=u64::MAX).err(),
             Some(FormatError::InvalidRegionRange {
                 dimension: 0,
                 start: Bound::Included(u64::MAX),
@@ -841,7 +847,7 @@ mod tests {
         );
         let inverted_start = 4u64;
         assert_eq!(
-            ReadRegion::parse_rows(simple_spec, inverted_start..2).err(),
+            ReadRegion::parse_rows(&simple_spec, inverted_start..2).err(),
             Some(FormatError::InvalidRegionRange {
                 dimension: 0,
                 start: Bound::Included(4),
@@ -849,7 +855,7 @@ mod tests {
             })
         );
         assert_eq!(
-            ReadRegion::parse_rows(simple_spec, inverted_start..=3).err(),
+            ReadRegion::parse_rows(&simple_spec, inverted_start..=3).err(),
             Some(FormatError::InvalidRegionRange {
                 dimension: 0,
                 start: Bound::Included(4),
@@ -861,22 +867,22 @@ mod tests {
         let scalar_spec =
             RawReadSpec::parse(&layout, &scalar, &datatype, None, FillPattern::ZERO).unwrap();
         assert_eq!(
-            ReadRegion::parse_rows(scalar_spec, ..).unwrap().byte_len(),
+            ReadRegion::parse_rows(&scalar_spec, ..).unwrap().byte_len(),
             1
         );
         assert_eq!(
-            ReadRegion::parse_rows(scalar_spec, 0..=0)
+            ReadRegion::parse_rows(&scalar_spec, 0..=0)
                 .unwrap()
                 .byte_len(),
             1
         );
         assert!(
-            ReadRegion::parse_rows(scalar_spec, 1..1)
+            ReadRegion::parse_rows(&scalar_spec, 1..1)
                 .unwrap()
                 .is_empty()
         );
         assert_eq!(
-            ReadRegion::parse_rows(scalar_spec, 0..2).err(),
+            ReadRegion::parse_rows(&scalar_spec, 0..2).err(),
             Some(FormatError::RegionOutOfBounds {
                 dimension: 0,
                 start: 0,
@@ -888,10 +894,10 @@ mod tests {
         let null = Dataspace::null();
         let null_spec =
             RawReadSpec::parse(&layout, &null, &datatype, None, FillPattern::ZERO).unwrap();
-        assert!(ReadRegion::parse_rows(null_spec, ..).unwrap().is_empty());
-        assert!(ReadRegion::parse_rows(null_spec, 0..0).unwrap().is_empty());
+        assert!(ReadRegion::parse_rows(&null_spec, ..).unwrap().is_empty());
+        assert!(ReadRegion::parse_rows(&null_spec, 0..0).unwrap().is_empty());
         assert_eq!(
-            ReadRegion::parse_rows(null_spec, 0..1).err(),
+            ReadRegion::parse_rows(&null_spec, 0..1).err(),
             Some(FormatError::RegionOutOfBounds {
                 dimension: 0,
                 start: 0,
@@ -914,7 +920,7 @@ mod tests {
             RawReadSpec::parse(&layout, &space_2d, &datatype, None, FillPattern::ZERO).unwrap();
 
         let strided_rows = Hyperslab::new([0..6, 0..5]).with_stride(&[2, 1]);
-        let row_region = ReadRegion::parse_hyperslab(spec_2d, &strided_rows).unwrap();
+        let row_region = ReadRegion::parse_hyperslab(&spec_2d, &strided_rows).unwrap();
         assert!(row_region.row_span().is_none());
         assert!(!row_region.is_whole());
         assert_eq!(row_region.byte_len(), 15);
@@ -931,7 +937,7 @@ mod tests {
         let strided_2d = Hyperslab::starting_at(&[1, 1])
             .with_count(&[2, 2])
             .with_stride(&[3, 2]);
-        let sub_region = ReadRegion::parse_hyperslab(spec_2d, &strided_2d).unwrap();
+        let sub_region = ReadRegion::parse_hyperslab(&spec_2d, &strided_2d).unwrap();
         assert!(!sub_region.is_whole());
         assert_eq!(sub_region.byte_len(), 4);
         assert_eq!(sub_region.end_offset().unwrap(), 24);
@@ -960,7 +966,7 @@ mod tests {
             .with_count(&[1, 4])
             .with_stride(&[u64::MAX, 1]);
         let whole_region =
-            ReadRegion::parse_hyperslab(single_row_spec, &single_row_huge_stride).unwrap();
+            ReadRegion::parse_hyperslab(&single_row_spec, &single_row_huge_stride).unwrap();
         assert!(whole_region.is_whole());
         assert_eq!(whole_region.row_span(), Some((0, 1)));
     }

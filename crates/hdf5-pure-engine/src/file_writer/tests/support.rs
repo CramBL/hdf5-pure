@@ -275,7 +275,7 @@ pub(super) fn read_dataset_f64(bytes: &[u8], path: &str) -> Vec<f64> {
     .into_value()
     .into_layout();
     let spec = RawReadSpec::parse(&dl, &ds, &dt, None, FillPattern::ZERO).unwrap();
-    let raw = match data::plan_whole_read(spec).unwrap() {
+    let raw = match data::plan_whole_read(&spec).unwrap() {
         WholeReadPlan::Ready(bytes) => bytes,
         WholeReadPlan::Contiguous { range, .. } => physical
             .stored()

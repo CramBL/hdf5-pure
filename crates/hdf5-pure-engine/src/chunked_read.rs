@@ -90,7 +90,7 @@ pub(crate) fn read_live_chunk_elements(
 /// [`FormatError::OffsetOverflow`] if output size or placement arithmetic overflows.
 pub(crate) fn read_chunked_data_from_source(
     source: &(impl ReadAt<RelativeAddress> + ?Sized),
-    spec: RawReadSpec<'_>,
+    spec: &RawReadSpec<'_>,
     widths: FormatWidths,
 ) -> Result<Vec<u8>, FormatError> {
     let total_bytes = spec.byte_len()?;
@@ -106,7 +106,7 @@ pub(crate) fn read_chunked_data_from_source(
         StreamingChunkSource::direct(source),
         None,
         spec,
-        geometry,
+        &geometry,
         ChunkAssembly::Whole(assembly),
     )
 }
@@ -131,7 +131,7 @@ impl<'a> ChunkedPlan<'a> {
     /// chunk index.
     fn new(
         source: &(impl ReadAt<RelativeAddress> + ?Sized),
-        spec: RawReadSpec<'a>,
+        spec: &RawReadSpec<'a>,
         widths: FormatWidths,
     ) -> Result<Option<Self>, FormatError> {
         let Some(geometry) = ChunkedReadGeometry::parse_allocated(spec)? else {
@@ -225,7 +225,7 @@ pub(crate) fn read_chunked_region_from_source(
             source,
             &parsed_index,
             region,
-            geometry,
+            &geometry,
             cache,
             pass,
             cache.data_cache_enabled(),
@@ -241,7 +241,7 @@ pub(crate) fn read_chunked_region_from_source(
         RegionReadStart::ColdIndex {
             has_cached_chunks, ..
         } => {
-            let loaded = collect_source_parsed_index(source, geometry, dataspace, widths)?;
+            let loaded = collect_source_parsed_index(source, &geometry, dataspace, widths)?;
             cache.store_parsed_index_reporting_slots(loaded, has_cached_chunks)
         }
     };
@@ -249,7 +249,7 @@ pub(crate) fn read_chunked_region_from_source(
         source,
         &parsed_index,
         region,
-        geometry,
+        &geometry,
         cache,
         pass,
         has_cached_chunks,
@@ -263,7 +263,7 @@ pub(crate) fn read_chunked_region_from_source(
 /// when index caching is enabled. The caller uses the same stored-coordinate source view for
 /// every read.
 pub(crate) struct ChunkRead<'spec, 'cache> {
-    spec: RawReadSpec<'spec>,
+    spec: &'spec RawReadSpec<'spec>,
     widths: FormatWidths,
     cache: &'cache ChunkCache,
     pass: Option<CachePass>,
@@ -273,7 +273,7 @@ pub(crate) struct ChunkRead<'spec, 'cache> {
 impl<'spec, 'cache> ChunkRead<'spec, 'cache> {
     /// Creates a reader without loading the chunk index.
     pub(crate) fn new(
-        spec: RawReadSpec<'spec>,
+        spec: &'spec RawReadSpec<'spec>,
         widths: FormatWidths,
         cache: &'cache ChunkCache,
     ) -> Self {
@@ -358,7 +358,7 @@ impl<'spec, 'cache> ChunkRead<'spec, 'cache> {
                         } => {
                             let loaded = collect_source_parsed_index(
                                 source,
-                                geometry,
+                                &geometry,
                                 spec.dataspace(),
                                 widths,
                             )?;
@@ -379,7 +379,7 @@ impl<'spec, 'cache> ChunkRead<'spec, 'cache> {
             source,
             parsed_index,
             region,
-            geometry,
+            &geometry,
             cache,
             active_pass,
             maybe_has_cached,
@@ -389,7 +389,7 @@ impl<'spec, 'cache> ChunkRead<'spec, 'cache> {
 
 fn collect_source_parsed_index(
     source: &(impl ReadAt<RelativeAddress> + ?Sized),
-    geometry: ChunkedReadGeometry<'_>,
+    geometry: &ChunkedReadGeometry<'_>,
     dataspace: &Dataspace,
     widths: FormatWidths,
 ) -> Result<ParsedChunkIndex, FormatError> {
@@ -411,7 +411,7 @@ fn read_selected_region(
     source: &(impl ReadAt<RelativeAddress> + ?Sized),
     parsed_index: &ParsedChunkIndex,
     region: &ReadRegion<'_>,
-    geometry: ChunkedReadGeometry<'_>,
+    geometry: &ChunkedReadGeometry<'_>,
     cache: &ChunkCache,
     pass: CachePass,
     maybe_has_cached: bool,
@@ -477,7 +477,7 @@ fn read_selected_region(
 /// [`FormatError::OffsetOverflow`] if output size or placement arithmetic overflows.
 pub(crate) fn read_chunked_data_cached_from_source(
     source: &(impl ReadAt<RelativeAddress> + ?Sized),
-    spec: RawReadSpec<'_>,
+    spec: &RawReadSpec<'_>,
     widths: FormatWidths,
     cache: &ChunkCache,
 ) -> Result<Vec<u8>, FormatError> {
@@ -494,7 +494,7 @@ pub(crate) fn read_chunked_data_cached_from_source(
     let (parsed_index, pass, cached_coords) =
         match cache.begin_whole_read(chunk_bytes, can_batch, true) {
             WholeReadStart::Hit { index, chunks } => {
-                return place_cached_whole(&index, geometry, spec.fill(), chunks.as_slice());
+                return place_cached_whole(&index, &geometry, spec.fill(), chunks.as_slice());
             }
             WholeReadStart::WarmIndex {
                 index,
@@ -506,7 +506,7 @@ pub(crate) fn read_chunked_data_cached_from_source(
                 has_cached_chunks,
             } => {
                 let loaded =
-                    collect_source_parsed_index(source, geometry, spec.dataspace(), widths)?;
+                    collect_source_parsed_index(source, &geometry, spec.dataspace(), widths)?;
                 let (index, coords) =
                     cache.store_parsed_index_with_coords(loaded, has_cached_chunks, chunk_bytes);
                 (index, pass, coords)
@@ -519,7 +519,7 @@ pub(crate) fn read_chunked_data_cached_from_source(
         StreamingChunkSource::with_spans(source, spans),
         Some(ChunkCachePass::new(cache, pass)),
         spec,
-        geometry,
+        &geometry,
         ChunkAssembly::Whole(assembly),
     )
 }
@@ -578,7 +578,7 @@ pub(crate) fn plan_dense_grid(
 /// Returns the errors of [`read_chunked_data_cached`].
 pub(crate) fn read_chunked_data(
     frame: StoredBytes<'_>,
-    spec: RawReadSpec<'_>,
+    spec: &RawReadSpec<'_>,
     widths: FormatWidths,
 ) -> Result<Vec<u8>, FormatError> {
     let Some(geometry) = ChunkedReadGeometry::parse_allocated(spec)? else {
@@ -589,13 +589,13 @@ pub(crate) fn read_chunked_data(
         return Ok(Vec::new());
     }
 
-    let parsed_index = collect_resident_parsed_index(frame, geometry, spec.dataspace(), widths)?;
+    let parsed_index = collect_resident_parsed_index(frame, &geometry, spec.dataspace(), widths)?;
     let assembly = WholeAssembly::new(&parsed_index, geometry.extent_geometry(), spec.fill())?;
     read_chunked_assembly(
         ResidentChunkSource(frame),
         None,
         spec,
-        geometry,
+        &geometry,
         ChunkAssembly::Whole(assembly),
     )
 }
@@ -616,7 +616,7 @@ pub(crate) fn read_chunked_data(
 /// [`FormatError::OffsetOverflow`] if output size or placement arithmetic overflows.
 pub(crate) fn read_chunked_data_cached(
     file_data: StoredBytes<'_>,
-    spec: RawReadSpec<'_>,
+    spec: &RawReadSpec<'_>,
     widths: FormatWidths,
     cache: &ChunkCache,
 ) -> Result<Vec<u8>, FormatError> {
@@ -632,12 +632,12 @@ pub(crate) fn read_chunked_data_cached(
     let can_batch = spec.fill().element().is_ok();
     let (parsed_index, pass) = match cache.begin_whole_read(chunk_bytes, can_batch, false) {
         WholeReadStart::Hit { index, chunks } => {
-            return place_cached_whole(&index, geometry, spec.fill(), chunks.as_slice());
+            return place_cached_whole(&index, &geometry, spec.fill(), chunks.as_slice());
         }
         WholeReadStart::WarmIndex { index, pass, .. } => (index, pass),
         WholeReadStart::ColdIndex { pass, .. } => {
             let loaded =
-                collect_resident_parsed_index(file_data, geometry, spec.dataspace(), widths)?;
+                collect_resident_parsed_index(file_data, &geometry, spec.dataspace(), widths)?;
             (cache.store_parsed_index(loaded), pass)
         }
     };
@@ -647,13 +647,13 @@ pub(crate) fn read_chunked_data_cached(
         ResidentChunkSource(file_data),
         Some(ChunkCachePass::new(cache, pass)),
         spec,
-        geometry,
+        &geometry,
         ChunkAssembly::Whole(assembly),
     )
 }
 
 pub(crate) fn read_chunked_data_from_cache(
-    spec: RawReadSpec<'_>,
+    spec: &RawReadSpec<'_>,
     cache: &ChunkCache,
 ) -> Result<Option<Vec<u8>>, FormatError> {
     let Some(geometry) = ChunkedReadGeometry::parse_allocated(spec)? else {
@@ -665,12 +665,12 @@ pub(crate) fn read_chunked_data_from_cache(
     let Some((index, chunks)) = cache.take_whole_read_hit(geometry.chunk_bytes()) else {
         return Ok(None);
     };
-    place_cached_whole(&index, geometry, spec.fill(), chunks.as_slice()).map(Some)
+    place_cached_whole(&index, &geometry, spec.fill(), chunks.as_slice()).map(Some)
 }
 
 fn place_cached_whole(
     index: &ParsedChunkIndex,
-    geometry: ChunkedReadGeometry<'_>,
+    geometry: &ChunkedReadGeometry<'_>,
     fill: FillPattern<'_>,
     chunks: &[CachedBytes],
 ) -> Result<Vec<u8>, FormatError> {
@@ -683,7 +683,7 @@ fn place_cached_whole(
 
 fn collect_resident_parsed_index(
     frame: StoredBytes<'_>,
-    geometry: ChunkedReadGeometry<'_>,
+    geometry: &ChunkedReadGeometry<'_>,
     dataspace: &Dataspace,
     widths: FormatWidths,
 ) -> Result<ParsedChunkIndex, FormatError> {
@@ -713,8 +713,8 @@ fn collect_resident_parsed_index(
 fn read_chunked_assembly(
     mut source: impl ChunkPayloadSource,
     cache: Option<ChunkCachePass<'_>>,
-    spec: RawReadSpec<'_>,
-    geometry: ChunkedReadGeometry<'_>,
+    spec: &RawReadSpec<'_>,
+    geometry: &ChunkedReadGeometry<'_>,
     mut assembly: ChunkAssembly<'_, '_>,
 ) -> Result<Vec<u8>, FormatError> {
     let pipeline = spec.pipeline();
@@ -1018,7 +1018,7 @@ mod tests {
 
     fn read_chunked_rows_from_source(
         source: &(impl ReadAt<RelativeAddress> + ?Sized),
-        spec: RawReadSpec<'_>,
+        spec: &RawReadSpec<'_>,
         widths: FormatWidths,
         cache: &ChunkCache,
         pass: CachePass,
@@ -1148,7 +1148,7 @@ mod tests {
             actual: stored_len,
         };
         assert_eq!(
-            read_chunked_data_from_source(&source::zero_base_source(&source), spec, FORMAT_WIDTHS)
+            read_chunked_data_from_source(&source::zero_base_source(&source), &spec, FORMAT_WIDTHS)
                 .unwrap_err(),
             expected
         );
@@ -1156,7 +1156,7 @@ mod tests {
         assert_eq!(
             read_chunked_data_cached_from_source(
                 &source::zero_base_source(&source),
-                spec,
+                &spec,
                 FORMAT_WIDTHS,
                 &cache
             )
@@ -1242,7 +1242,7 @@ mod tests {
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, pipeline.as_ref(), fill).unwrap();
         let cache = ChunkCache::new();
-        let read = || reader.read(&file_data, spec, &cache);
+        let read = || reader.read(&file_data, &spec, &cache);
         if sparse && unknown {
             assert_eq!(read().unwrap_err(), FormatError::UnreadableFillValue);
             assert_eq!(read().unwrap_err(), FormatError::UnreadableFillValue);
@@ -1338,7 +1338,7 @@ mod tests {
         let pipeline = filtered.then(shuffle_pipeline);
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, pipeline.as_ref(), fill).unwrap();
-        let region = ReadRegion::parse(spec, start, count).unwrap();
+        let region = ReadRegion::parse(&spec, start, count).unwrap();
         let source: Box<dyn Source + '_> = if streaming {
             Box::new(ReadSeekSource::new(Cursor::new(&file_data)).unwrap())
         } else {
@@ -1412,7 +1412,7 @@ mod tests {
         fn read(
             self,
             bytes: &[u8],
-            spec: RawReadSpec<'_>,
+            spec: &RawReadSpec<'_>,
             cache: &ChunkCache,
         ) -> Result<Vec<u8>, FormatError> {
             match self {
@@ -1525,7 +1525,7 @@ mod tests {
             cache.put_decompressed(CachePass::LRU, &[2], vec![1; length]);
         }
         assert_eq!(
-            reader.read(&bytes, spec, &cache).unwrap_err(),
+            reader.read(&bytes, &spec, &cache).unwrap_err(),
             FormatError::DataSizeMismatch {
                 expected: 8,
                 actual: length
@@ -1611,7 +1611,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            reader.read(&bytes, spec, &ChunkCache::new()).unwrap_err(),
+            reader.read(&bytes, &spec, &ChunkCache::new()).unwrap_err(),
             expected
         );
     }
@@ -1651,7 +1651,7 @@ mod tests {
         let datatype = Datatype::i32();
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::UNKNOWN).unwrap();
-        let region = ReadRegion::rows(spec, 1, 0).unwrap();
+        let region = ReadRegion::rows(&spec, 1, 0).unwrap();
         assert_eq!(
             read_chunked_region_from_source(
                 &source::zero_base_source(&BytesSource::new(&[])),
@@ -1770,7 +1770,7 @@ mod tests {
         let fill_bytes = fill.to_le_bytes();
         let out = read_chunked_data_from_source(
             &source::zero_base_source(&BytesSource::new(&file_data)),
-            RawReadSpec::parse(
+            &RawReadSpec::parse(
                 &layout,
                 &dataspace,
                 &make_f64_type(),
@@ -1838,23 +1838,23 @@ mod tests {
             let spec = RawReadSpec::parse(&layout, &ds, &datatype, None, fill).unwrap();
             let from_source = read_chunked_data_from_source(
                 &source::zero_base_source(&BytesSource::new(&file_data)),
-                spec,
+                &spec,
                 FORMAT_WIDTHS,
             )
             .unwrap();
             let cached_from_source = read_chunked_data_cached_from_source(
                 &source::zero_base_source(&BytesSource::new(&file_data)),
-                spec,
+                &spec,
                 FORMAT_WIDTHS,
                 &ChunkCache::new(),
             )
             .unwrap();
             let from_bytes =
-                read_chunked_data(source::zero_base_bytes(&file_data), spec, FORMAT_WIDTHS)
+                read_chunked_data(source::zero_base_bytes(&file_data), &spec, FORMAT_WIDTHS)
                     .unwrap();
             let cached = read_chunked_data_cached(
                 source::zero_base_bytes(&file_data),
-                spec,
+                &spec,
                 FORMAT_WIDTHS,
                 &ChunkCache::new(),
             )
@@ -3363,7 +3363,7 @@ mod tests {
 
         let raw = read_chunked_data_cached(
             source::zero_base_bytes(&file_data),
-            RawReadSpec::plain(&layout, &dataspace, &datatype),
+            &RawReadSpec::plain(&layout, &dataspace, &datatype),
             FORMAT_WIDTHS,
             &ChunkCache::new(),
         )
@@ -3386,7 +3386,7 @@ mod tests {
 
         let raw = read_chunked_data_cached(
             source::zero_base_bytes(&file_data),
-            RawReadSpec::plain(&layout, &dataspace, &datatype),
+            &RawReadSpec::plain(&layout, &dataspace, &datatype),
             FORMAT_WIDTHS,
             &ChunkCache::new(),
         )
@@ -3412,14 +3412,14 @@ mod tests {
             RawReadSpec::parse(layout, dataspace, datatype, pipeline, FillPattern::ZERO).unwrap();
         let buffered = read_chunked_data_cached(
             source::zero_base_bytes(file_data),
-            spec,
+            &spec,
             FORMAT_WIDTHS,
             &ChunkCache::new(),
         )
         .unwrap();
         let from_mem = read_chunked_data_from_source(
             &source::zero_base_source(&BytesSource::new(file_data)),
-            spec,
+            &spec,
             FORMAT_WIDTHS,
         )
         .unwrap();
@@ -3430,7 +3430,7 @@ mod tests {
                 &source::zero_base_source(
                     &ReadSeekSource::new(Cursor::new(file_data.to_vec())).unwrap(),
                 ),
-                spec,
+                &spec,
                 FORMAT_WIDTHS,
             )
             .unwrap();
@@ -3847,7 +3847,7 @@ mod tests {
 
         let raw = read_chunked_data_cached(
             source::zero_base_bytes(&file_data),
-            RawReadSpec::parse(
+            &RawReadSpec::parse(
                 &layout,
                 &dataspace,
                 &datatype,
@@ -4113,7 +4113,7 @@ mod tests {
             decoded(
                 read_chunked_data_from_source(
                     &source::zero_base_source(&source),
-                    spec,
+                    &spec,
                     FORMAT_WIDTHS
                 )
                 .unwrap()
@@ -4124,7 +4124,7 @@ mod tests {
             decoded(
                 read_chunked_data_cached(
                     source::zero_base_bytes(&file_data),
-                    spec,
+                    &spec,
                     FORMAT_WIDTHS,
                     &ChunkCache::new()
                 )
@@ -4136,7 +4136,7 @@ mod tests {
             decoded(
                 read_chunked_data_cached_from_source(
                     &source::zero_base_source(&source),
-                    spec,
+                    &spec,
                     FORMAT_WIDTHS,
                     &ChunkCache::new(),
                 )
@@ -4146,7 +4146,7 @@ mod tests {
         );
         let rows = read_chunked_rows_from_source(
             &source::zero_base_source(&source),
-            spec,
+            &spec,
             FORMAT_WIDTHS,
             &ChunkCache::new(),
             CachePass::LRU,
@@ -4271,7 +4271,7 @@ mod tests {
 
         let raw = read_chunked_data_cached(
             source::zero_base_bytes(&file_data),
-            RawReadSpec::plain(&layout, &dataspace, &datatype),
+            &RawReadSpec::plain(&layout, &dataspace, &datatype),
             FORMAT_WIDTHS,
             &ChunkCache::new(),
         )
@@ -4340,7 +4340,7 @@ mod tests {
 
         let raw = read_chunked_data_cached(
             source::zero_base_bytes(&file_data),
-            RawReadSpec::plain(&layout, &dataspace, &datatype),
+            &RawReadSpec::plain(&layout, &dataspace, &datatype),
             FORMAT_WIDTHS,
             &ChunkCache::new(),
         )
@@ -4366,7 +4366,7 @@ mod tests {
         assert!(!cache.stats().index_loaded());
         let raw = read_chunked_data_cached(
             source::zero_base_bytes(&file_data),
-            RawReadSpec::plain(&layout, &dataspace, &datatype),
+            &RawReadSpec::plain(&layout, &dataspace, &datatype),
             FORMAT_WIDTHS,
             &cache,
         )
@@ -4389,7 +4389,7 @@ mod tests {
         // First read populates index + decompressed cache.
         let raw1 = read_chunked_data_cached(
             source::zero_base_bytes(&file_data),
-            RawReadSpec::plain(&layout, &dataspace, &datatype),
+            &RawReadSpec::plain(&layout, &dataspace, &datatype),
             FORMAT_WIDTHS,
             &cache,
         )
@@ -4400,7 +4400,7 @@ mod tests {
         // Second read should hit the decompressed cache.
         let raw2 = read_chunked_data_cached(
             source::zero_base_bytes(&file_data),
-            RawReadSpec::plain(&layout, &dataspace, &datatype),
+            &RawReadSpec::plain(&layout, &dataspace, &datatype),
             FORMAT_WIDTHS,
             &cache,
         )
@@ -4417,7 +4417,7 @@ mod tests {
 
         let raw = read_chunked_data_cached(
             source::zero_base_bytes(&file_data),
-            RawReadSpec::plain(&layout, &dataspace, &datatype),
+            &RawReadSpec::plain(&layout, &dataspace, &datatype),
             FORMAT_WIDTHS,
             &cache,
         )
@@ -4582,7 +4582,7 @@ mod tests {
         let datatype = make_f32_type();
         let spec = RawReadSpec::plain(&layout, &dataspace, &datatype);
         let source = BytesSource::new(&file);
-        let region = ReadRegion::parse(spec, &[1, 1], &[4, 3]).unwrap();
+        let region = ReadRegion::parse(&spec, &[1, 1], &[4, 3]).unwrap();
         let config = ChunkCacheConfig::disabled().with_index_cache(index_cache);
         let (buffered, streaming, windowed) = (
             ChunkCache::with_config(config),
@@ -4595,7 +4595,7 @@ mod tests {
             assert_eq!(
                 read_chunked_data_cached(
                     source::zero_base_bytes(&file),
-                    spec,
+                    &spec,
                     FORMAT_WIDTHS,
                     &buffered
                 )
@@ -4605,7 +4605,7 @@ mod tests {
             assert_eq!(
                 read_chunked_data_cached_from_source(
                     &source::zero_base_source(&source),
-                    spec,
+                    &spec,
                     FORMAT_WIDTHS,
                     &streaming
                 )
@@ -4733,7 +4733,7 @@ mod tests {
         let (file, layout, dataspace) = indexed_grid_file(kind);
         let datatype = make_f32_type();
         let spec = RawReadSpec::plain(&layout, &dataspace, &datatype);
-        let region = ReadRegion::parse(spec, start, count).unwrap();
+        let region = ReadRegion::parse(&spec, start, count).unwrap();
         let cache = ChunkCache::with_config(ChunkCacheConfig::new().with_max_slots(64));
 
         let read = read_chunked_region_from_source(
@@ -4782,7 +4782,7 @@ mod tests {
         let cache = ChunkCache::new();
         let out = read_chunked_rows_from_source(
             &source::zero_base_source(&BytesSource::new(b"")),
-            RawReadSpec::plain(&layout, &dataspace, &make_f64_type()),
+            &RawReadSpec::plain(&layout, &dataspace, &make_f64_type()),
             FORMAT_WIDTHS,
             &cache,
             CachePass::LRU,
@@ -4810,7 +4810,7 @@ mod tests {
         let cache = ChunkCache::new();
         let err = read_chunked_rows_from_source(
             &source::zero_base_source(&BytesSource::new(b"")),
-            RawReadSpec::plain(&layout, &dataspace, &make_f64_type()),
+            &RawReadSpec::plain(&layout, &dataspace, &make_f64_type()),
             FORMAT_WIDTHS,
             &cache,
             CachePass::LRU,
@@ -4842,7 +4842,7 @@ mod tests {
         let cache = ChunkCache::new();
         let err = read_chunked_rows_from_source(
             &source::zero_base_source(&BytesSource::new(b"")),
-            RawReadSpec::plain(&layout, &dataspace, &make_f64_type()),
+            &RawReadSpec::plain(&layout, &dataspace, &make_f64_type()),
             FORMAT_WIDTHS,
             &cache,
             CachePass::LRU,
@@ -4876,7 +4876,7 @@ mod tests {
             let spec = RawReadSpec::parse(&layout, &dataspace, &datatype, None, fill).unwrap();
             let whole = read_chunked_data_cached_from_source(
                 &source::zero_base_source(&BytesSource::new(b"")),
-                spec,
+                &spec,
                 FORMAT_WIDTHS,
                 &cache,
             )
@@ -4885,7 +4885,7 @@ mod tests {
 
             let window = read_chunked_rows_from_source(
                 &source::zero_base_source(&BytesSource::new(b"")),
-                spec,
+                &spec,
                 FORMAT_WIDTHS,
                 &cache,
                 CachePass::LRU,
@@ -4898,7 +4898,7 @@ mod tests {
 
             let empty = read_chunked_rows_from_source(
                 &source::zero_base_source(&BytesSource::new(b"")),
-                spec,
+                &spec,
                 FORMAT_WIDTHS,
                 &cache,
                 CachePass::LRU,
@@ -4933,7 +4933,7 @@ mod tests {
         let spec = RawReadSpec::parse(&layout, &dataspace, &datatype, None, fill).unwrap();
         let output = read_chunked_rows_from_source(
             &source::zero_base_source(&BytesSource::new(b"")),
-            spec,
+            &spec,
             FORMAT_WIDTHS,
             &ChunkCache::new(),
             CachePass::LRU,
@@ -4969,7 +4969,7 @@ mod tests {
         let datatype = make_f64_type();
         let result = read_chunked_rows_from_source(
             &source::zero_base_source(&BytesSource::new(&bytes)),
-            RawReadSpec::plain(&layout, &dataspace, &datatype),
+            &RawReadSpec::plain(&layout, &dataspace, &datatype),
             FORMAT_WIDTHS,
             &ChunkCache::new(),
             CachePass::LRU,
@@ -5008,7 +5008,7 @@ mod tests {
         let cache = ChunkCache::new();
         let output = read_chunked_rows_from_source(
             &source::zero_base_source(&BytesSource::new(&bytes)),
-            RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap(),
+            &RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap(),
             FORMAT_WIDTHS,
             &cache,
             CachePass::LRU,
@@ -5045,14 +5045,14 @@ mod tests {
         let spec = RawReadSpec::parse(&layout, &dataspace, &datatype, None, fill).unwrap();
         let source = BytesSource::new(&bytes);
         assert_eq!(
-            read_chunked_data_from_source(&source::zero_base_source(&source), spec, FORMAT_WIDTHS)
+            read_chunked_data_from_source(&source::zero_base_source(&source), &spec, FORMAT_WIDTHS)
                 .unwrap(),
             Vec::<u8>::new()
         );
         assert_eq!(
             read_chunked_data_cached_from_source(
                 &source::zero_base_source(&source),
-                spec,
+                &spec,
                 FORMAT_WIDTHS,
                 &ChunkCache::new()
             )
@@ -5062,7 +5062,7 @@ mod tests {
         assert_eq!(
             read_chunked_data_cached(
                 source::zero_base_bytes(&bytes),
-                spec,
+                &spec,
                 FORMAT_WIDTHS,
                 &ChunkCache::new()
             )
@@ -5098,13 +5098,13 @@ mod tests {
             Ok(Vec::new())
         };
         assert_eq!(
-            read_chunked_data_from_source(&source::zero_base_source(&source), spec, FORMAT_WIDTHS),
+            read_chunked_data_from_source(&source::zero_base_source(&source), &spec, FORMAT_WIDTHS),
             expected
         );
         assert_eq!(
             read_chunked_data_cached_from_source(
                 &source::zero_base_source(&source),
-                spec,
+                &spec,
                 FORMAT_WIDTHS,
                 &ChunkCache::new()
             ),
@@ -5113,7 +5113,7 @@ mod tests {
         assert_eq!(
             read_chunked_data_cached(
                 source::zero_base_bytes(b""),
-                spec,
+                &spec,
                 FORMAT_WIDTHS,
                 &ChunkCache::new()
             ),
@@ -5141,14 +5141,14 @@ mod tests {
             target: "usize",
         };
         assert_eq!(
-            read_chunked_data_from_source(&source::zero_base_source(&source), spec, FORMAT_WIDTHS)
+            read_chunked_data_from_source(&source::zero_base_source(&source), &spec, FORMAT_WIDTHS)
                 .unwrap_err(),
             expected
         );
         assert_eq!(
             read_chunked_data_cached_from_source(
                 &source::zero_base_source(&source),
-                spec,
+                &spec,
                 FORMAT_WIDTHS,
                 &ChunkCache::new()
             )
@@ -5158,7 +5158,7 @@ mod tests {
         assert_eq!(
             read_chunked_data_cached(
                 source::zero_base_bytes(b""),
-                spec,
+                &spec,
                 FORMAT_WIDTHS,
                 &ChunkCache::new()
             )
@@ -5367,7 +5367,7 @@ mod tests {
             let recording = RecordingBytesSource::new(&tree.image);
             let stored = source::zero_base_source(&recording);
             let cache = ChunkCache::with_config(ChunkCacheConfig::new().with_index_cache(false));
-            let region = ReadRegion::parse(spec, start, count).unwrap();
+            let region = ReadRegion::parse(&spec, start, count).unwrap();
             let bytes = read_chunked_region_from_source(
                 &stored,
                 &region,
@@ -5452,7 +5452,7 @@ mod tests {
         let dataspace = Dataspace::simple(shape.to_vec(), None).unwrap();
         let datatype = Datatype::u8();
         let spec = RawReadSpec::plain(&layout, &dataspace, &datatype);
-        let region = ReadRegion::parse(spec, &[4, 4], &[2, 2]).unwrap();
+        let region = ReadRegion::parse(&spec, &[4, 4], &[2, 2]).unwrap();
 
         let recording = RecordingBytesSource::new(&tree.image);
         let stored = source::zero_base_source(&recording);
@@ -5503,7 +5503,7 @@ mod tests {
         let stored = source::zero_base_source(&recording);
         let cache = ChunkCache::with_config(ChunkCacheConfig::new().with_index_cache(true));
 
-        let region_a = ReadRegion::parse(spec, &[0, 0], &[2, 2]).unwrap();
+        let region_a = ReadRegion::parse(&spec, &[0, 0], &[2, 2]).unwrap();
         let out_a = read_chunked_region_from_source(
             &stored,
             &region_a,
@@ -5516,7 +5516,7 @@ mod tests {
         assert!(cache.stats().index_loaded());
         assert!(!recording.take_metadata_reads().is_empty());
 
-        let region_b = ReadRegion::parse(spec, &[2, 2], &[2, 2]).unwrap();
+        let region_b = ReadRegion::parse(&spec, &[2, 2], &[2, 2]).unwrap();
         let out_b = read_chunked_region_from_source(
             &stored,
             &region_b,
@@ -5591,7 +5591,7 @@ mod tests {
         let dataspace = Dataspace::simple(vec![6, 2], None).unwrap();
         let datatype = Datatype::u8();
         let spec = RawReadSpec::plain(&layout, &dataspace, &datatype);
-        let region = ReadRegion::parse(spec, &[0, 0], &[1, 1]).unwrap();
+        let region = ReadRegion::parse(&spec, &[0, 0], &[1, 1]).unwrap();
         let recording = RecordingBytesSource::new(&image);
         let stored = source::zero_base_source(&recording);
 
@@ -5692,7 +5692,7 @@ mod tests {
         let dataspace = Dataspace::simple(vec![8], None).unwrap();
         let datatype = Datatype::u8();
         let spec = RawReadSpec::plain(&layout, &dataspace, &datatype);
-        let region = ReadRegion::parse(spec, &[0], &[4]).unwrap();
+        let region = ReadRegion::parse(&spec, &[0], &[4]).unwrap();
         let recording = RecordingBytesSource::new(&image);
         let stored = source::zero_base_source(&recording);
 
@@ -5755,7 +5755,7 @@ mod tests {
         let recording = RecordingBytesSource::new(&tree.image);
         let stored = source::zero_base_source(&recording);
         let cache = ChunkCache::with_config(ChunkCacheConfig::new().with_index_cache(false));
-        let mut reader = ChunkRead::new(spec, FORMAT_WIDTHS, &cache);
+        let mut reader = ChunkRead::new(&spec, FORMAT_WIDTHS, &cache);
 
         let first = reader.read_rows(&stored, 0, 2).unwrap();
         assert_eq!(first, (0u8..8).collect::<Vec<_>>());
@@ -5832,7 +5832,7 @@ mod tests {
             (&[0, 0, 0], &[0, 5, 5]),
         ];
         for (start, count) in queries {
-            let region = ReadRegion::parse(spec, start, count).unwrap();
+            let region = ReadRegion::parse(&spec, start, count).unwrap();
             let full_cache =
                 ChunkCache::with_config(ChunkCacheConfig::new().with_index_cache(true));
             let pruned_cache =
@@ -5910,7 +5910,7 @@ mod tests {
         let stored = source::zero_base_source(&recording);
 
         for (start, count) in [(&[0u64][..], &[3u64][..]), (&[2], &[5]), (&[5], &[2])] {
-            let region = ReadRegion::parse(spec, start, count).unwrap();
+            let region = ReadRegion::parse(&spec, start, count).unwrap();
             let full_cache =
                 ChunkCache::with_config(ChunkCacheConfig::new().with_index_cache(true));
             let pruned_cache =
@@ -6037,8 +6037,8 @@ mod tests {
         let stored = source::zero_base_source(&recording);
         let cache = ChunkCache::with_capacity(1024, 2);
 
-        let r1 = ReadRegion::parse(spec, &[4], &[4]).unwrap();
-        let r2 = ReadRegion::parse(spec, &[8], &[4]).unwrap();
+        let r1 = ReadRegion::parse(&spec, &[4], &[4]).unwrap();
+        let r2 = ReadRegion::parse(&spec, &[8], &[4]).unwrap();
         assert_eq!(
             read_chunked_region_from_source(&stored, &r1, FORMAT_WIDTHS, &cache, CachePass::LRU)
                 .unwrap(),
@@ -6060,7 +6060,7 @@ mod tests {
             inner: &stored,
             fail_address: chunk0_addr,
         };
-        let r01 = ReadRegion::parse(spec, &[0], &[8]).unwrap();
+        let r01 = ReadRegion::parse(&spec, &[0], &[8]).unwrap();
         let err =
             read_chunked_region_from_source(&failing, &r01, FORMAT_WIDTHS, &cache, CachePass::LRU)
                 .unwrap_err();
@@ -6102,7 +6102,7 @@ mod tests {
         let cache = ChunkCache::with_config(ChunkCacheConfig::new().with_max_bytes(0));
 
         let out =
-            read_chunked_data_cached_from_source(&stored, spec, FORMAT_WIDTHS, &cache).unwrap();
+            read_chunked_data_cached_from_source(&stored, &spec, FORMAT_WIDTHS, &cache).unwrap();
         assert_eq!(out, (1u8..=12).collect::<Vec<_>>());
         let stats = cache.stats();
         assert_eq!(stats.hits(), 0);
@@ -6128,7 +6128,7 @@ mod tests {
         let bad_stored = source::zero_base_source(&bad_recording);
         let bad_cache = ChunkCache::with_config(ChunkCacheConfig::new().with_max_bytes(0));
         let err =
-            read_chunked_data_cached_from_source(&bad_stored, bad_spec, FORMAT_WIDTHS, &bad_cache)
+            read_chunked_data_cached_from_source(&bad_stored, &bad_spec, FORMAT_WIDTHS, &bad_cache)
                 .unwrap_err();
         assert!(
             matches!(
@@ -6170,7 +6170,7 @@ mod tests {
         let cache = ChunkCache::with_capacity(4, 4);
 
         let out =
-            read_chunked_data_cached_from_source(&stored, spec, FORMAT_WIDTHS, &cache).unwrap();
+            read_chunked_data_cached_from_source(&stored, &spec, FORMAT_WIDTHS, &cache).unwrap();
         assert_eq!(out.len(), 24);
         let stats = cache.stats();
         assert_eq!(stats.hits(), 0);
@@ -6196,7 +6196,7 @@ mod tests {
         let bad_stored = source::zero_base_source(&bad_recording);
         let bad_cache = ChunkCache::with_capacity(4, 4);
         let err =
-            read_chunked_data_cached_from_source(&bad_stored, bad_spec, FORMAT_WIDTHS, &bad_cache)
+            read_chunked_data_cached_from_source(&bad_stored, &bad_spec, FORMAT_WIDTHS, &bad_cache)
                 .unwrap_err();
         assert!(
             matches!(
@@ -6236,14 +6236,14 @@ mod tests {
         let stored = source::zero_base_source(&recording);
         let cache = ChunkCache::new();
         assert_eq!(
-            read_chunked_data_cached_from_source(&stored, valid_spec, FORMAT_WIDTHS, &cache)
+            read_chunked_data_cached_from_source(&stored, &valid_spec, FORMAT_WIDTHS, &cache)
                 .unwrap(),
             vec![1, 2, 3, 4, 0, 0, 0, 0]
         );
         cache.reset_stats();
 
         let source_err =
-            read_chunked_data_cached_from_source(&stored, unknown_spec, FORMAT_WIDTHS, &cache)
+            read_chunked_data_cached_from_source(&stored, &unknown_spec, FORMAT_WIDTHS, &cache)
                 .unwrap_err();
         assert!(
             matches!(source_err, FormatError::UnreadableFillValue),
@@ -6254,7 +6254,7 @@ mod tests {
 
         let resident_err = read_chunked_data_cached(
             source::zero_base_bytes(&tree.image),
-            unknown_spec,
+            &unknown_spec,
             FORMAT_WIDTHS,
             &cache,
         )
@@ -6290,7 +6290,7 @@ mod tests {
         let cache = ChunkCache::new();
 
         assert_eq!(
-            read_chunked_data_cached_from_source(&stored, spec, FORMAT_WIDTHS, &cache).unwrap(),
+            read_chunked_data_cached_from_source(&stored, &spec, FORMAT_WIDTHS, &cache).unwrap(),
             (1u8..=12).collect::<Vec<_>>()
         );
         cache.reset_stats();
@@ -6298,7 +6298,7 @@ mod tests {
         recording.payload_reads.borrow_mut().clear();
 
         assert_eq!(
-            read_chunked_data_cached_from_source(&stored, spec, FORMAT_WIDTHS, &cache).unwrap(),
+            read_chunked_data_cached_from_source(&stored, &spec, FORMAT_WIDTHS, &cache).unwrap(),
             (1u8..=12).collect::<Vec<_>>()
         );
         assert!(recording.take_metadata_reads().is_empty());
@@ -6307,7 +6307,7 @@ mod tests {
         assert_eq!(cache.stats().misses(), 0);
 
         cache.reset_stats();
-        let single_region = ReadRegion::parse(spec, &[4], &[4]).unwrap();
+        let single_region = ReadRegion::parse(&spec, &[4], &[4]).unwrap();
         assert_eq!(
             read_chunked_region_from_source(
                 &stored,
@@ -6324,7 +6324,7 @@ mod tests {
         assert_eq!(cache.stats().hits(), 1);
         assert_eq!(cache.stats().misses(), 0);
 
-        let multi_region = ReadRegion::parse(spec, &[2], &[6]).unwrap();
+        let multi_region = ReadRegion::parse(&spec, &[2], &[6]).unwrap();
         assert_eq!(
             read_chunked_region_from_source(
                 &stored,
@@ -6362,20 +6362,20 @@ mod tests {
         let spec = RawReadSpec::plain(&layout, &dataspace, &datatype);
         let cache = ChunkCache::new();
 
-        assert_eq!(read_chunked_data_from_cache(spec, &cache).unwrap(), None);
+        assert_eq!(read_chunked_data_from_cache(&spec, &cache).unwrap(), None);
         assert_eq!(cache.stats().hits(), 0);
         assert_eq!(cache.stats().misses(), 0);
 
         let recording = RecordingBytesSource::new(&tree.image);
         let stored = source::zero_base_source(&recording);
         assert_eq!(
-            read_chunked_data_cached_from_source(&stored, spec, FORMAT_WIDTHS, &cache).unwrap(),
+            read_chunked_data_cached_from_source(&stored, &spec, FORMAT_WIDTHS, &cache).unwrap(),
             (1u8..=10).collect::<Vec<_>>()
         );
         cache.reset_stats();
 
         assert_eq!(
-            read_chunked_data_from_cache(spec, &cache).unwrap(),
+            read_chunked_data_from_cache(&spec, &cache).unwrap(),
             Some((1u8..=10).collect::<Vec<_>>())
         );
         assert_eq!(cache.stats().hits(), 3);
@@ -6385,7 +6385,7 @@ mod tests {
         let unknown_fill_spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::UNKNOWN).unwrap();
         assert_eq!(
-            read_chunked_data_from_cache(unknown_fill_spec, &cache).unwrap(),
+            read_chunked_data_from_cache(&unknown_fill_spec, &cache).unwrap(),
             None
         );
         assert_eq!(cache.stats().hits(), 0);
@@ -6398,14 +6398,14 @@ mod tests {
         };
         let unallocated_spec = RawReadSpec::plain(&unallocated_layout, &dataspace, &datatype);
         assert_eq!(
-            read_chunked_data_from_cache(unallocated_spec, &cache).unwrap(),
+            read_chunked_data_from_cache(&unallocated_spec, &cache).unwrap(),
             None
         );
 
         let empty_dataspace = Dataspace::simple(vec![0], None).unwrap();
         let empty_spec = RawReadSpec::plain(&layout, &empty_dataspace, &datatype);
         assert_eq!(
-            read_chunked_data_from_cache(empty_spec, &cache).unwrap(),
+            read_chunked_data_from_cache(&empty_spec, &cache).unwrap(),
             None
         );
         assert_eq!(cache.stats().hits(), 0);

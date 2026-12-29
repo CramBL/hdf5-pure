@@ -253,7 +253,7 @@ fn replacing_element_data_clears_a_staged_count_error(#[case] strings: bool) {
     .into_value()
     .into_layout();
     let spec = RawReadSpec::parse(&dl, &ds, &dt, None, FillPattern::ZERO).unwrap();
-    let WholeReadPlan::Contiguous { range, .. } = data::plan_whole_read(spec).unwrap() else {
+    let WholeReadPlan::Contiguous { range, .. } = data::plan_whole_read(&spec).unwrap() else {
         panic!("expected contiguous storage");
     };
     let raw = physical.stored().unwrap().borrow_range(range).unwrap();

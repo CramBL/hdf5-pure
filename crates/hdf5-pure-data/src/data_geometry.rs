@@ -38,7 +38,7 @@ impl<'a> ChunkedReadGeometry<'a> {
     /// [`FormatError::ValueTooLargeForPlatform`] if the element size or chunk byte count
     /// exceeds [`usize::MAX`], and [`FormatError::InvalidChunkGeometry`] if the logical chunk
     /// byte size exceeds [`MAX_CHUNK_ALLOCATION_BYTES`] or overflows [`u64`].
-    pub fn parse(spec: RawReadSpec<'a>) -> Result<Self, FormatError> {
+    pub fn parse(spec: &RawReadSpec<'a>) -> Result<Self, FormatError> {
         let RawReadStorage::Chunked {
             flags,
             chunk_dimensions,
@@ -58,7 +58,7 @@ impl<'a> ChunkedReadGeometry<'a> {
     /// # Errors
     ///
     /// Returns the errors of [`Self::parse`].
-    pub fn parse_allocated(spec: RawReadSpec<'a>) -> Result<Option<Self>, FormatError> {
+    pub fn parse_allocated(spec: &RawReadSpec<'a>) -> Result<Option<Self>, FormatError> {
         let RawReadStorage::Chunked {
             flags,
             chunk_dimensions,
@@ -76,7 +76,7 @@ impl<'a> ChunkedReadGeometry<'a> {
     }
 
     fn from_storage(
-        spec: RawReadSpec<'a>,
+        spec: &RawReadSpec<'a>,
         flags: ChunkedLayoutFlags,
         raw_chunk_dimensions: &'a [u64],
         index: ChunkIndexLayout,
@@ -132,7 +132,7 @@ impl<'a> ChunkedReadGeometry<'a> {
     }
 
     /// Builds a filter [`ChunkContext`] for this geometry and `spec`'s datatype.
-    pub fn chunk_context(&self, spec: RawReadSpec<'_>) -> ChunkContext<'a> {
+    pub fn chunk_context(&self, spec: &RawReadSpec<'_>) -> ChunkContext<'a> {
         filters::chunk_context_from_stored_datatype(
             self.chunk_dims(),
             spec.datatype(),
@@ -696,11 +696,11 @@ mod tests {
         let spec = RawReadSpec::parse(&unallocated, &dataspace, &datatype, None, FillPattern::ZERO)
             .unwrap();
         assert!(
-            ChunkedReadGeometry::parse_allocated(spec)
+            ChunkedReadGeometry::parse_allocated(&spec)
                 .unwrap()
                 .is_none()
         );
-        let parsed = ChunkedReadGeometry::parse(spec).unwrap();
+        let parsed = ChunkedReadGeometry::parse(&spec).unwrap();
         assert_eq!(parsed.chunk_dims(), &[2, 3]);
         assert_eq!(parsed.ds_dims(), &[3, 5]);
         assert_eq!(parsed.chunk_bytes(), 24);
@@ -715,10 +715,12 @@ mod tests {
         };
         let spec =
             RawReadSpec::parse(&allocated, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
-        let parsed = ChunkedReadGeometry::parse_allocated(spec).unwrap().unwrap();
+        let parsed = ChunkedReadGeometry::parse_allocated(&spec)
+            .unwrap()
+            .unwrap();
         assert_eq!(parsed.chunk_dims(), &[2, 3]);
         assert_eq!(parsed.chunk_bytes(), 24);
-        assert_eq!(parsed.chunk_context(spec).chunk_dims, &[2, 3]);
+        assert_eq!(parsed.chunk_context(&spec).chunk_dims, &[2, 3]);
 
         let contiguous = DataLayout::Contiguous {
             address: None,
@@ -727,7 +729,7 @@ mod tests {
         let spec = RawReadSpec::parse(&contiguous, &dataspace, &datatype, None, FillPattern::ZERO)
             .unwrap();
         assert_eq!(
-            ChunkedReadGeometry::parse(spec).err(),
+            ChunkedReadGeometry::parse(&spec).err(),
             Some(FormatError::ChunkedReadError(
                 "expected chunked layout".into()
             ))
