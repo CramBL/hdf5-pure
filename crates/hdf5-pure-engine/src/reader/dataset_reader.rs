@@ -92,7 +92,7 @@ impl Dataset {
 
     fn with_kept_chunked_read<R>(
         &self,
-        read: impl FnOnce(&PreparedRead<'_>, &RawReadSpec<'_>) -> Result<Option<R>, Error>,
+        read: impl FnOnce(PreparedReadView<'_>, &RawReadSpec<'_>) -> Result<Option<R>, Error>,
     ) -> Result<CachedWholeRead<R>, Error> {
         if !self.file.is_immutable_read_only()
             || !self.chunk_cache.index_cache_enabled()
@@ -106,8 +106,9 @@ impl Dataset {
         let Some(state) = self.state.load_at(self.file.content_revision()) else {
             return Ok(CachedWholeRead::Fallback(None));
         };
-        if let Some(prepared) = PreparedRead::from_kept_chunked(&state, self.file.widths.offsets)
-            && let Some(values) = read(&prepared, &prepared.spec()?)?
+        if let Some(prepared) =
+            PreparedReadView::from_kept_chunked(&state, self.file.widths.offsets)
+            && let Some(values) = read(prepared, &prepared.spec()?)?
         {
             return Ok(CachedWholeRead::Hit(values));
         }
@@ -426,43 +427,9 @@ pub(super) struct PreparedRead<'a> {
     offset_width: OffsetWidth,
 }
 
-impl<'a> PreparedRead<'a> {
-    fn from_kept_chunked(state: &'a DatasetState, offset_width: OffsetWidth) -> Option<Self> {
-        let (datatype, dataspace, storage) = state.kept_chunked_read_metadata()?;
-        Some(Self {
-            datatype,
-            dataspace,
-            storage: ReadStorage::Kept(storage),
-            offset_width,
-        })
-    }
-
+impl PreparedRead<'_> {
     pub(super) fn spec(&self) -> Result<RawReadSpec<'_>, FormatError> {
-        let Self {
-            datatype,
-            dataspace,
-            storage,
-            offset_width,
-        } = self;
-        let StorageSettings {
-            layout,
-            pipeline,
-            element_size,
-            fill_value,
-        } = &**storage;
-        // A fill value message this parser cannot read does not, by itself,
-        // make the dataset unreadable: it only decides what *unallocated*
-        // storage looks like. Carry the uncertainty into the read and let it
-        // fail there, and only there. `Dataset::fill_value` still reports the
-        // parse error to a caller that requests the value.
-        RawReadSpec::parse_with_offset_width(
-            layout,
-            dataspace,
-            datatype.datatype(),
-            pipeline.as_ref(),
-            FillPattern::from_message_result(fill_value, *element_size),
-            *offset_width,
-        )
+        self.as_view().spec()
     }
 
     pub(super) fn into_stored<T>(self, bytes: Vec<u8>) -> ElementRead<T> {
@@ -474,6 +441,76 @@ impl<'a> PreparedRead<'a> {
 
     fn whole_read_window_rows<T, D: ElementDecoder<T>>(
         &self,
+        spec: &RawReadSpec<'_>,
+    ) -> Result<Option<(u64, u64)>, FormatError> {
+        self.as_view().whole_read_window_rows::<T, D>(spec)
+    }
+
+    fn as_view(&self) -> PreparedReadView<'_> {
+        let Self {
+            datatype,
+            dataspace,
+            storage,
+            offset_width,
+        } = self;
+        PreparedReadView {
+            datatype,
+            dataspace,
+            storage,
+            offset_width: *offset_width,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct PreparedReadView<'a> {
+    datatype: &'a Shared<read::Datatype>,
+    dataspace: &'a Dataspace,
+    storage: &'a StorageSettings,
+    offset_width: OffsetWidth,
+}
+
+impl<'a> PreparedReadView<'a> {
+    fn from_kept_chunked(state: &'a DatasetState, offset_width: OffsetWidth) -> Option<Self> {
+        let (datatype, dataspace, storage) = state.kept_chunked_read_metadata()?;
+        Some(Self {
+            datatype,
+            dataspace,
+            storage,
+            offset_width,
+        })
+    }
+
+    fn spec(self) -> Result<RawReadSpec<'a>, FormatError> {
+        let Self {
+            datatype,
+            dataspace,
+            storage,
+            offset_width,
+        } = self;
+        let StorageSettings {
+            layout,
+            pipeline,
+            element_size,
+            fill_value,
+        } = storage;
+        // A fill value message this parser cannot read does not, by itself,
+        // make the dataset unreadable: it only decides what *unallocated*
+        // storage looks like. Carry the uncertainty into the read and let it
+        // fail there, and only there. `Dataset::fill_value` still reports the
+        // parse error to a caller that requests the value.
+        RawReadSpec::parse_with_offset_width(
+            layout,
+            dataspace,
+            datatype.datatype(),
+            pipeline.as_ref(),
+            FillPattern::from_message_result(fill_value, *element_size),
+            offset_width,
+        )
+    }
+
+    fn whole_read_window_rows<T, D: ElementDecoder<T>>(
+        self,
         spec: &RawReadSpec<'_>,
     ) -> Result<Option<(u64, u64)>, FormatError> {
         // A window is cut by the *stored* element width, while a decoder slices
@@ -525,5 +562,21 @@ impl ElementRead<String> {
                 data_read::read_as_strings(&bytes, datatype.datatype())?
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use core::mem;
+
+    use super::PreparedReadView;
+
+    #[test]
+    fn prepared_read_view_is_copy_without_drop_and_within_size_bound() {
+        fn require_copy<T: Copy>() {}
+
+        require_copy::<PreparedReadView<'_>>();
+        assert!(!mem::needs_drop::<PreparedReadView<'_>>());
+        assert!(size_of::<PreparedReadView<'_>>() <= 40);
     }
 }
