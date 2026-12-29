@@ -196,6 +196,30 @@ fn kept_datatype_is_none_before_parsing_and_returns_the_datatype_after() {
     );
 }
 
+#[test]
+fn kept_dataspace_is_none_before_parsing_and_returns_the_dataspace_after() {
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("values")
+        .with_data(&[1u32, 2])
+        .with_chunks(&[2])
+        .with_maxshape(&[MaxExtent::fixed(6).unwrap()]);
+    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    let dataset = file.dataset("values").unwrap();
+    let state = dataset
+        .current_state(dataset.file.content_revision())
+        .unwrap();
+
+    assert!(state.kept_dataspace().is_none());
+    assert_eq!(dataset.shape().unwrap(), vec![2]);
+    let dataspace = state.kept_dataspace().unwrap();
+    assert_eq!(dataspace.dimensions(), &[2]);
+    assert_eq!(
+        dataspace.extensible_max_dimensions(),
+        Some(&[MaxExtent::fixed(6).unwrap()][..]),
+    );
+}
+
 fn write_chunked(builder: &mut FileBuilder) {
     builder
         .create_dataset("values")

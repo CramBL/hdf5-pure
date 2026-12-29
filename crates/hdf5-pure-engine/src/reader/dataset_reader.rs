@@ -434,11 +434,15 @@ impl<'a> DatasetReader<'a> {
 
     fn state(&self) -> Result<&DatasetState, Error> {
         match &self.record {
-            DatasetRecord::Staged(_) => Err(Error::NotCommitted(super::reported_path(
-                self.dataset.path.as_ref(),
-            ))),
+            DatasetRecord::Staged(_) => Err(self.not_committed_error()),
             DatasetRecord::Stored(state) => Ok(state),
         }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn not_committed_error(&self) -> Error {
+        Error::NotCommitted(super::reported_path(self.dataset.path.as_ref()))
     }
 }
 
