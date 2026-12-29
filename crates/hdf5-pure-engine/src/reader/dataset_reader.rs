@@ -16,7 +16,6 @@ use hdf5_pure_data::__private::RawReadStorage;
 use hdf5_pure_data::__private::ReadRegion;
 use hdf5_pure_data::__private::RegionRequest;
 use hdf5_pure_data::__private::{self as data, CheckedVlDescriptors, ElementDecoder};
-use hdf5_pure_format::__private::DataLayout;
 use hdf5_pure_format::__private::VariableLengthDescriptor;
 use hdf5_pure_format::__private::read;
 use hdf5_pure_metadata::__private::global_heap;
@@ -52,7 +51,7 @@ impl Dataset {
         })
     }
 
-    pub(super) fn read_cached_whole_raw(&self) -> Result<Option<Vec<u8>>, Error> {
+    pub(super) fn read_cached_whole_raw(&self) -> Result<CachedWholeRead<Vec<u8>>, Error> {
         self.with_kept_chunked_read(|_, spec| {
             Ok(chunked_read::read_chunked_data_from_cache(
                 spec,
@@ -63,7 +62,7 @@ impl Dataset {
 
     pub(super) fn read_cached_whole_decoded<T, D: ElementDecoder<T>>(
         &self,
-    ) -> Result<Option<Vec<T>>, Error> {
+    ) -> Result<CachedWholeRead<Vec<T>>, Error> {
         self.with_kept_chunked_read(|prepared, spec| {
             if prepared.whole_read_window_rows::<T, D>(spec)?.is_some() {
                 return Ok(None);
@@ -78,28 +77,52 @@ impl Dataset {
         })
     }
 
+    pub(super) fn with_fallback_reader<R>(
+        &self,
+        state: Option<ImmutableDatasetState>,
+        mut read: impl FnMut(&DatasetReader<'_>) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        match state {
+            Some(ImmutableDatasetState(state)) if self.file.is_immutable_read_only() => self
+                .file
+                .with_read_section(|section| read(&DatasetReader::stored(self, section, state))),
+            _ => self.with_reader(read),
+        }
+    }
+
     fn with_kept_chunked_read<R>(
         &self,
         read: impl FnOnce(&PreparedRead<'_>, RawReadSpec<'_>) -> Result<Option<R>, Error>,
-    ) -> Result<Option<R>, Error> {
-        if !self.file.is_immutable_read_only() {
-            return Ok(None);
+    ) -> Result<CachedWholeRead<R>, Error> {
+        if !self.file.is_immutable_read_only()
+            || !self.chunk_cache.index_cache_enabled()
+            || !self.chunk_cache.data_cache_enabled()
+        {
+            return Ok(CachedWholeRead::Fallback(None));
         }
         if self.file.is_read_closed() {
             return Err(Error::FileClosed);
         }
         let Some(state) = self.state.load_at(self.file.content_revision()) else {
-            return Ok(None);
+            return Ok(CachedWholeRead::Fallback(None));
         };
-        let Some(prepared) = PreparedRead::from_kept(&state, self.file.widths.offsets) else {
-            return Ok(None);
-        };
-        if !matches!(prepared.storage.layout, DataLayout::Chunked { .. }) {
-            return Ok(None);
+        if let Some(prepared) = PreparedRead::from_kept_chunked(&state, self.file.widths.offsets)
+            && let Some(values) = read(&prepared, prepared.spec()?)?
+        {
+            return Ok(CachedWholeRead::Hit(values));
         }
-        read(&prepared, prepared.spec()?)
+        Ok(CachedWholeRead::Fallback(Some(ImmutableDatasetState(
+            state,
+        ))))
     }
 }
+
+pub(super) enum CachedWholeRead<R> {
+    Fallback(Option<ImmutableDatasetState>),
+    Hit(R),
+}
+
+pub(super) struct ImmutableDatasetState(Shared<DatasetState>);
 
 /// A dataset's staged creation or current header, with the section it was resolved in.
 pub(crate) struct DatasetReader<'a> {
@@ -108,7 +131,6 @@ pub(crate) struct DatasetReader<'a> {
     record: DatasetRecord,
 }
 
-#[cfg(feature = "provenance")]
 impl<'a> DatasetReader<'a> {
     /// Returns a reader of a dataset the file stores, whose header `state` is current in
     /// `section`.
@@ -123,9 +145,7 @@ impl<'a> DatasetReader<'a> {
             record: DatasetRecord::Stored(state),
         }
     }
-}
 
-impl DatasetReader<'_> {
     pub(super) fn datatype(&self) -> Result<&Datatype, Error> {
         match &self.record {
             DatasetRecord::Staged(meta) => Ok(&meta.datatype),
@@ -407,8 +427,8 @@ pub(super) struct PreparedRead<'a> {
 }
 
 impl<'a> PreparedRead<'a> {
-    fn from_kept(state: &'a DatasetState, offset_width: OffsetWidth) -> Option<Self> {
-        let (datatype, dataspace, storage) = state.kept_read_metadata()?;
+    fn from_kept_chunked(state: &'a DatasetState, offset_width: OffsetWidth) -> Option<Self> {
+        let (datatype, dataspace, storage) = state.kept_chunked_read_metadata()?;
         Some(Self {
             datatype,
             dataspace,

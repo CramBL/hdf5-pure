@@ -67,14 +67,14 @@ impl DatasetState {
         }
     }
 
-    pub(super) fn kept_read_metadata(
+    pub(super) fn kept_chunked_read_metadata(
         &self,
     ) -> Option<(&Shared<read::Datatype>, &Dataspace, &StorageSettings)> {
-        Some((
-            self.datatype.get()?,
-            self.dataspace.get()?,
-            self.storage.get()?,
-        ))
+        let storage = self.storage.get()?;
+        if !matches!(storage.layout, DataLayout::Chunked { .. }) {
+            return None;
+        }
+        Some((self.datatype.get()?, self.dataspace.get()?, storage))
     }
 
     /// Returns the kept storage settings, or else decodes them.
