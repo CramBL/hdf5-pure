@@ -339,6 +339,10 @@ This is the first release in a long time to focus on API ergonomics and durabili
 
 #### Reading
 
+- `File::open` and related opening and SWMR refresh methods reject malformed superblock
+  extension headers, shared-message table errors, and unsupported must-understand extension
+  messages, while leaving File Space Info decoding lazy on read-only opens
+  ([#1789](https://github.com/hdf5-pure/hdf5-pure/pull/1789)).
 - `ChunkCacheStats::misses` and its derived lookup and hit-rate accessors exclude chunks counted
   as oversize ([#1573](https://github.com/hdf5-pure/hdf5-pure/pull/1573)).
 - `Dataset::read_raw_region` and related region reads prune version 1 chunk B-tree traversal to

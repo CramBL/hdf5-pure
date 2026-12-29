@@ -37,6 +37,8 @@ use hdf5_pure_format::__private::{
 use hdf5_pure_format::{LengthWidth, MessageType, OffsetWidth};
 use libhdf5::file::LibraryVersion;
 use libhdf5::plist::file_create::{SharedMessageIndex, SharedMessageType, Sizeof, SizeofInfo};
+#[cfg(target_endian = "little")]
+use libhdf5::{MajorErrorCode, MinorErrorCode};
 use rstest::rstest;
 use tempfile::TempDir;
 use test_util::btree::v2 as btree_v2;
@@ -878,7 +880,7 @@ fn assert_shared_committed_messages(file: &File) {
 #[case::zero_base(0)]
 #[case::userblock(512)]
 #[cfg(target_endian = "little")]
-fn unreadable_shared_tables_are_best_effort_for_reads_and_strict_for_edits(
+fn unreadable_shared_tables_are_rejected_at_open(
     #[case] base: usize,
     #[values(ReadBackend::Bytes, ReadBackend::Source)] backend: ReadBackend,
 ) {
@@ -889,23 +891,35 @@ fn unreadable_shared_tables_are_best_effort_for_reads_and_strict_for_edits(
     let table = bytes::sole_signature(&image, shared_fixture::TABLE_SIGNATURE);
     image[table] = 0;
     fs::write(&path, image).unwrap();
-    let file = backend.open(&path).unwrap();
-    assert_eq!(file.root().groups().unwrap(), ["g0", "g1"]);
-    let error = file.dataset("d1").unwrap().datatype().unwrap_err();
+
+    let native_err = libhdf5::File::open(&path).unwrap_err();
     assert!(
-        matches!(error, Error::Format(FormatError::UnsupportedSohmReference)),
-        "{error:?}"
+        native_err.contains_major(MajorErrorCode::SharedObjectHeaderMessage),
+        "{native_err}"
     );
-    file.close().unwrap();
-    let file = session::open_rw(&path).unwrap();
-    file.root().create_group("added").unwrap();
-    let error = file.commit().unwrap_err();
+    assert!(
+        native_err.contains_minor(MinorErrorCode::CantProtect),
+        "{native_err}"
+    );
+
+    let error = backend.open(&path).unwrap_err();
     assert!(
         matches!(error, Error::Format(FormatError::InvalidSohmTableSignature)),
         "{error:?}"
     );
-    drop(file);
-    let file = File::open(&path).unwrap();
-    assert_eq!(file.root().groups().unwrap(), ["g0", "g1"]);
-    file.close().unwrap();
+    let error = File::open(&path).unwrap_err();
+    assert!(
+        matches!(error, Error::Format(FormatError::InvalidSohmTableSignature)),
+        "{error:?}"
+    );
+    let error = File::open_swmr(&path).unwrap_err();
+    assert!(
+        matches!(error, Error::Format(FormatError::InvalidSohmTableSignature)),
+        "{error:?}"
+    );
+    let error = session::open_rw(&path).unwrap_err();
+    assert!(
+        matches!(error, Error::Format(FormatError::InvalidSohmTableSignature)),
+        "{error:?}"
+    );
 }

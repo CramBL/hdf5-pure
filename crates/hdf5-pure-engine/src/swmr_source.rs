@@ -1,6 +1,5 @@
 //! Positioned-I/O source for SWMR readers.
 
-#[cfg(feature = "std")]
 use alloc::boxed::Box;
 #[cfg(feature = "std")]
 use alloc::vec::Vec;
@@ -27,6 +26,7 @@ use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::Source;
 use hdf5_pure_core::Superblock;
 use hdf5_pure_format::__private::FormatWidths;
+use hdf5_pure_format::__private::SohmTable;
 #[cfg(feature = "fs")]
 use hdf5_pure_fs::__private::FileBackend;
 #[cfg(feature = "std")]
@@ -259,7 +259,7 @@ impl RefreshableSource for FileBackend {
     }
 }
 
-/// Superblock metadata validated during a SWMR refresh before committing the updated file state.
+/// Superblock and shared-message metadata validated during a SWMR refresh before updating the file state.
 #[derive(Debug)]
 pub struct RefreshedSuperblock {
     /// Parsed superblock from the refreshed view.
@@ -268,6 +268,8 @@ pub struct RefreshedSuperblock {
     pub widths: FormatWidths,
     /// Validated file extent and address map of the refreshed image.
     pub opened: ImageBounds,
+    /// Shared-message master table read from the refreshed superblock extension, if present.
+    pub sohm_table: Option<Box<SohmTable>>,
 }
 
 /// Classifies an error as a metadata checksum mismatch eligible for SWMR retry.

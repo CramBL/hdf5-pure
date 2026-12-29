@@ -160,8 +160,10 @@ impl MessageType {
     pub const OBJECT_REFERENCE_COUNT: Self = Self(0x0016);
     /// File Space Info message (`0x0017`).
     pub const FILE_SPACE_INFO: Self = Self(0x0017);
+    /// Metadata Cache Image message (`0x0018`).
+    pub const METADATA_CACHE_IMAGE: Self = Self(0x0018);
 
-    /// An unassigned message type (`0x00FF`) above [`Self::FILE_SPACE_INFO`].
+    /// An unassigned message type (`0x00FF`) above [`Self::METADATA_CACHE_IMAGE`].
     pub const UNKNOWN: Self = Self(0x00FF);
 }
 
