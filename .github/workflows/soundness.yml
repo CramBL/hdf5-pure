@@ -57,8 +57,6 @@ jobs:
               - justfile
               - scripts/constants.just
               - scripts/soundness.just
-              - .github/actions/install-tools/**
-              - .github/actions/select-docker-image/**
               - .github/workflows/soundness.yml
 
   # Undefined behaviour in the selected unsafe and high-risk paths `just soundness::miri` runs.
@@ -72,6 +70,7 @@ jobs:
     env:
       MIRIFLAGS: -Zmiri-strict-provenance
       CARGO_HOME: ${{ github.workspace }}/../miri-cargo
+      MIRI_IMAGE: ghcr.io/hdf5-pure/miri:2026-12-30
 
     steps:
       - name: Checkout
@@ -83,28 +82,16 @@ jobs:
         id: nightly
         run: echo "pin=$(cat scripts/nightly.txt)" >> "$GITHUB_OUTPUT"
 
-      - name: Select the Miri image
-        id: image
-        uses: $/.github/actions/select-docker-image
-        with:
-          script: scripts/ci/miri-image.sh
-          candidate-image: hdf5-pure-miri:candidate
-
       - name: Cache the Miri Cargo environment
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        env:
-          MIRI_IMAGE: ${{ steps.image.outputs.image }}
         with:
-          shared-key: miri-${{ steps.image.outputs.identity }}-${{ hashFiles('scripts/ci/run-miri.sh', 'scripts/soundness.just') }}
+          shared-key: miri-2026-12-30-${{ hashFiles('scripts/ci/run-miri.sh', 'scripts/soundness.just') }}
           cmd-format: env -u CARGO_ENCODED_RUSTFLAGS bash scripts/ci/run-miri.sh {0}
           cache-bin: false
-          cache-targets: ${{ steps.image.outputs.candidate != 'true' }}
           workspaces: . -> target/${{ steps.nightly.outputs.pin }}
-          save-if: ${{ github.ref == 'refs/heads/master' && steps.image.outputs.candidate != 'true' }}
+          save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Miri
-        env:
-          MIRI_IMAGE: ${{ steps.image.outputs.image }}
         run: bash scripts/ci/run-miri.sh just soundness::miri
 
   # The exact allocation figures under each `tests/baselines/`. One host and one
@@ -134,7 +121,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Install tools
-        uses: $/.github/actions/install-tools
+        uses: hdf5-pure/devtools/actions/install-tools@dbc111cfc1355ad2519d9c163f3c95012ef36e71 # h5p-lens-v0.1.2
         with:
           tools: cargo-nextest just
 

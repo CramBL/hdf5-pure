@@ -54,8 +54,6 @@ jobs:
               - justfile
               - scripts/constants.just
               - .github/codecov.yml
-              - .github/actions/install-tools/**
-              - .github/actions/upload-codecov/**
               - .github/workflows/coverage.yml
 
   unit:
@@ -89,7 +87,7 @@ jobs:
           cache-on-failure: true
 
       - name: Install tools
-        uses: $/.github/actions/install-tools
+        uses: hdf5-pure/devtools/actions/install-tools@dbc111cfc1355ad2519d9c163f3c95012ef36e71 # h5p-lens-v0.1.2
         with:
           tools: cargo-llvm-cov cargo-nextest just
 
@@ -114,7 +112,7 @@ jobs:
         run: rm -rf target/llvm-cov-target/target target/llvm-cov-target/*.profraw
 
       - name: Upload coverage to Codecov
-        uses: $/.github/actions/upload-codecov
+        uses: hdf5-pure/devtools/actions/upload-codecov@dbc111cfc1355ad2519d9c163f3c95012ef36e71 # h5p-lens-v0.1.2
         with:
           files: lcov-unit.info
           flags: unit
@@ -122,7 +120,7 @@ jobs:
 
       - name: Upload extended coverage to Codecov
         if: github.event_name != 'pull_request'
-        uses: $/.github/actions/upload-codecov
+        uses: hdf5-pure/devtools/actions/upload-codecov@dbc111cfc1355ad2519d9c163f3c95012ef36e71 # h5p-lens-v0.1.2
         with:
           files: lcov-extended.info
           flags: extended

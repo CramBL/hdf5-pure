@@ -33,7 +33,6 @@ jobs:
       pull-requests: read
     outputs:
       run: ${{ github.event_name != 'pull_request' || steps.filter.outputs.run == 'true' }}
-      images: ${{ steps.filter.outputs.images == 'true' }}
     steps:
       - name: Filter the changed paths
         id: filter
@@ -56,16 +55,6 @@ jobs:
               - scripts/constants.just
               - scripts/portability.just
               - .github/workflows/portability.yml
-              - ci/images.toml
-              - docker/ci/cross/**
-              - scripts/ci/**
-              - .github/actions/install-tools/**
-              - .github/workflows/ci-images.yml
-            images:
-              - ci/images.toml
-              - docker/ci/cross/**
-              - scripts/ci/install-mold.sh
-              - scripts/ci/cross-image.sh
 
   # The builds this job checks without running them (WASM, bare metal, a std
   # host with no default features), Clippy over the wasm32 tests, then two
@@ -101,7 +90,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Install tools
-        uses: $/.github/actions/install-tools
+        uses: hdf5-pure/devtools/actions/install-tools@dbc111cfc1355ad2519d9c163f3c95012ef36e71 # h5p-lens-v0.1.2
         with:
           tools: just
 
@@ -116,25 +105,26 @@ jobs:
     needs: changes
     if: needs.changes.outputs.run == 'true'
 
+    env:
+      CARGO_TARGET_I686_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C link-arg=-fuse-ld=mold
+      CARGO_TARGET_S390X_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C link-arg=-fuse-ld=mold
+
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {name: i686, family: i686, runner: native, recipe: portability::test-32bit, cache: i686-native}
-          - {name: s390x, family: s390x, runner: qemu, recipe: portability::test-big-endian}
+          - {name: i686, runner: native, recipe: portability::test-32bit, cache: i686-native}
+          - {name: s390x, runner: qemu, recipe: portability::test-big-endian}
           - name: i686-hdf5
-            family: i686
             runner: native
             recipe: portability::test-32bit-hdf5
             cache: i686-hdf5-native
           - name: s390x-hdf5 / free-space
-            family: s390x
             runner: qemu
             recipe: portability::test-big-endian-hdf5
             shard: free-space
             cache: s390x-hdf5
           - name: s390x-hdf5 / other
-            family: s390x
             runner: qemu
             recipe: portability::test-big-endian-hdf5
             shard: other
@@ -149,23 +139,15 @@ jobs:
       - name: Install Rust
         run: rustup toolchain install
 
-      - name: Select the cross image
-        id: image
-        env:
-          FAMILY: ${{ matrix.family }}
-          CONSTRUCTION_CHANGED: ${{ needs.changes.outputs.images }}
-        run: bash scripts/ci/select-cross-image.sh "$FAMILY" "$CONSTRUCTION_CHANGED"
-
       - name: Cache Cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: portability-${{ matrix.cache || matrix.name }}-${{ steps.image.outputs.identity }}
+          shared-key: portability-${{ matrix.cache || matrix.name }}-${{ hashFiles('Cross.toml') }}
           cache-bin: false
-          cache-targets: ${{ steps.image.outputs.candidate != 'true' }}
-          save-if: ${{ github.ref == 'refs/heads/master' && matrix.shard != 'other' && steps.image.outputs.candidate != 'true' }}
+          save-if: ${{ github.ref == 'refs/heads/master' && matrix.shard != 'other' }}
 
       - name: Install tools
-        uses: $/.github/actions/install-tools
+        uses: hdf5-pure/devtools/actions/install-tools@dbc111cfc1355ad2519d9c163f3c95012ef36e71 # h5p-lens-v0.1.2
         with:
           tools: cross just
 
@@ -175,7 +157,6 @@ jobs:
           QEMU_CARGO_PROFILE: ci-test-qemu
           I686_CARGO_PROFILE: ci-test-optimized
           QEMU_TEST_SHARD: ${{ matrix.shard || 'all' }}
-          CI_CROSS_CANDIDATE: ${{ steps.image.outputs.candidate }}
         run: |
           unset HDF5_DIR
           just "$RECIPE"
@@ -208,7 +189,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Install just
-        uses: $/.github/actions/install-tools
+        uses: hdf5-pure/devtools/actions/install-tools@dbc111cfc1355ad2519d9c163f3c95012ef36e71 # h5p-lens-v0.1.2
         with:
           tools: just
 
@@ -217,7 +198,7 @@ jobs:
         run: echo "version=$(just portability::wasm-bindgen-version)" >> "$GITHUB_OUTPUT"
 
       - name: Install the wasm-bindgen test runner
-        uses: $/.github/actions/install-tools
+        uses: hdf5-pure/devtools/actions/install-tools@dbc111cfc1355ad2519d9c163f3c95012ef36e71 # h5p-lens-v0.1.2
         with:
           tools: wasm-bindgen@${{ steps.wasm-bindgen.outputs.version }}
 
