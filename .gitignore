@@ -22,12 +22,6 @@ heapscope-assert-*.json
 *.rlib
 *.rmeta
 
-# The Python project under scripts/python: its environment, caches and bytecode.
-scripts/python/.venv/
-.ruff_cache/
-.pytest_cache/
-__pycache__/
-
 # Vale: synced packages, pinned by URL and digest in .vale.ini. The project style and
 # vocabulary are committed.
 .vale/styles/Slop/

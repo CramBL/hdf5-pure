@@ -15,7 +15,7 @@ exclude = [
     # `release::prepare` writes the changelog's newest compare links from the tag that
     # `release::publish` creates only after the release commit merges, so that pair is
     # unreachable while `just hygiene::lychee-added` runs. Every compare link in the block has
-    # the form `promote_changelog` writes, asserted in `scripts/python/tests/test_release.py`,
-    # so the pattern excludes the older, reachable ones and the weekly sweep skips them as well.
+    # the form `h5p-dev release prepare` writes, so the pattern excludes the older, reachable
+    # ones and the weekly sweep skips them as well.
     '^https://github\.com/hdf5-pure/hdf5-pure/compare/v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?\.\.\.(v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?|HEAD)$',
 ]
