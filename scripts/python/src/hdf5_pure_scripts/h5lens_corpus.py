@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, TypeVar
 
+import yaml
+
 from hdf5_pure_scripts import build_hdf5, repo_root
 
 try:
@@ -36,10 +38,15 @@ CORPUS_KEYS = frozenset(
 )
 ENTRY_KEYS = frozenset({"path", "reason", "issue"})
 TOP_LEVEL_KEYS = frozenset({"corpus", "ignore", "expected_error"})
-STRICT_CORPUS_PREFIXES = (
-    "h5policy/tests/valid/",
-    "h5policy/tests/integration/",
-    "examples/",
+CATEGORY_VALID = "valid"
+CATEGORY_CORRUPT = "corrupt"
+CATEGORY_OTHER = "other"
+EXAMPLES_VALID_PATHS = frozenset({"examples/file.h5"})
+EVIDENCE_BUCKETS = (
+    ("enforced_on", "enforced"),
+    ("diverges_on", "diverges"),
+    ("crashes_on", "crashes"),
+    ("hangs_on", "hangs"),
 )
 VALID_PROBE_STATUSES = frozenset({"ok", "err:open", "err:walk"})
 PROBE_MAX_DEPTH = 128
@@ -88,6 +95,31 @@ class ProbeManifestResult:
 
 
 @dataclass(frozen=True)
+class ExpectedRecord:
+    yml_name: str
+    rel_path: str
+    profile: str
+    expected_decision: str
+    expected_exit: int | None = None
+    families: tuple[str, ...] = ()
+    required_findings: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Libhdf5Evidence:
+    libhdf5_version: str = ""
+    by_yml: dict[str, tuple[tuple[str, str], ...]] = None  # type: ignore[assignment]
+    enforced_paths: frozenset[str] = frozenset()
+    diverges_paths: frozenset[str] = frozenset()
+    crashes_paths: frozenset[str] = frozenset()
+    hangs_paths: frozenset[str] = frozenset()
+
+    def __post_init__(self) -> None:
+        if self.by_yml is None:
+            object.__setattr__(self, "by_yml", {})
+
+
+@dataclass(frozen=True)
 class SweepFailure:
     path: str
     returncode: int | None
@@ -106,11 +138,160 @@ class SweepSummary:
     expected_error: int
     diff_checked: int
     diff_h5py_unsupported: int
+    corrupt_rejected: int
+    corrupt_accepted: int
+    libhdf5_enforced_rejected: int
+    libhdf5_enforced_accepted: int
     failures: tuple[SweepFailure, ...]
 
 
-def is_strict_corpus_file(rel_path: str) -> bool:
-    return rel_path.startswith(STRICT_CORPUS_PREFIXES)
+def normalize_corpus_rel_path(file_field: str) -> str:
+    posix = PurePosixPath(file_field).as_posix()
+    if posix.startswith(("h5policy/tests/", "examples/")):
+        return posix
+    return f"h5policy/tests/{posix}"
+
+
+def load_expectations(work_dir: Path) -> dict[str, tuple[ExpectedRecord, ...]]:
+    expected_dir = work_dir / "h5policy" / "tests" / "expected"
+    if not expected_dir.is_dir():
+        if (work_dir / "h5policy").is_dir():
+            sys.exit(f"missing h5lens expected directory: {expected_dir}")
+        return {}
+
+    grouped: dict[str, list[ExpectedRecord]] = {}
+    for yml_path in sorted(expected_dir.glob("*.yml")):
+        raw = yaml.safe_load(yml_path.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            sys.exit(f"{yml_path}: expected a YAML mapping")
+        file_field = raw.get("file")
+        decision = raw.get("expected_decision")
+        if not isinstance(file_field, str) or not file_field.strip():
+            sys.exit(f"{yml_path}: missing non-empty 'file' field")
+        if not isinstance(decision, str) or not decision.strip():
+            sys.exit(f"{yml_path}: missing non-empty 'expected_decision' field")
+
+        rel_path = normalize_corpus_rel_path(file_field)
+        profile = raw.get("profile") if isinstance(raw.get("profile"), str) else ""
+        expected_exit = raw.get("expected_exit")
+        if isinstance(expected_exit, bool) or not isinstance(expected_exit, int):
+            expected_exit = None
+
+        families: list[str] = []
+        h5cve = raw.get("h5cve")
+        if isinstance(h5cve, dict):
+            single_family = h5cve.get("family")
+            if isinstance(single_family, str) and single_family:
+                families.append(single_family)
+            multi_families = h5cve.get("families")
+            if isinstance(multi_families, list):
+                for item in multi_families:
+                    if isinstance(item, str) and item and item not in families:
+                        families.append(item)
+
+        required_findings: list[str] = []
+        raw_findings = raw.get("required_findings")
+        if isinstance(raw_findings, list):
+            for item in raw_findings:
+                if isinstance(item, str) and item:
+                    required_findings.append(item)
+
+        grouped.setdefault(rel_path, []).append(
+            ExpectedRecord(
+                yml_name=yml_path.name,
+                rel_path=rel_path,
+                profile=profile,
+                expected_decision=decision,
+                expected_exit=expected_exit,
+                families=tuple(families),
+                required_findings=tuple(required_findings),
+            )
+        )
+
+    return {rel_path: tuple(records) for rel_path, records in grouped.items()}
+
+
+def classify_corpus_file(rel_path: str, records: tuple[ExpectedRecord, ...]) -> str:
+    decisions = {record.expected_decision for record in records}
+    if "reject_corrupt" in decisions:
+        return CATEGORY_CORRUPT
+    if rel_path in EXAMPLES_VALID_PATHS:
+        return CATEGORY_VALID
+    if "unsupported_coverage_gap" not in decisions and (
+        "accept" in decisions or "accept_with_warnings" in decisions
+    ):
+        return CATEGORY_VALID
+    return CATEGORY_OTHER
+
+
+def load_libhdf5_evidence(
+    work_dir: Path,
+    expectations: dict[str, tuple[ExpectedRecord, ...]],
+) -> Libhdf5Evidence:
+    evidence_path = work_dir / "registry" / "libhdf5-evidence.yml"
+    if not evidence_path.is_file():
+        if (work_dir / "registry").is_dir():
+            sys.exit(f"missing libhdf5 evidence registry: {evidence_path}")
+        return Libhdf5Evidence()
+
+    raw = yaml.safe_load(evidence_path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        sys.exit(f"{evidence_path}: expected a YAML mapping")
+    records = raw.get("records")
+    if not isinstance(records, dict):
+        sys.exit(f"{evidence_path}: missing 'records' mapping")
+
+    yml_to_rel: dict[str, str] = {}
+    for rel_path, expected_records in expectations.items():
+        for record in expected_records:
+            yml_to_rel[record.yml_name] = rel_path
+
+    by_yml_lists: dict[str, list[tuple[str, str]]] = {}
+    bucket_paths: dict[str, set[str]] = {status: set() for _, status in EVIDENCE_BUCKETS}
+
+    for family, entry in sorted(records.items()):
+        if not isinstance(entry, dict):
+            continue
+        for bucket_key, status in EVIDENCE_BUCKETS:
+            items = entry.get(bucket_key)
+            if not isinstance(items, list):
+                continue
+            for yml_name in items:
+                if not isinstance(yml_name, str):
+                    continue
+                by_yml_lists.setdefault(yml_name, []).append((str(family), status))
+                rel_path = yml_to_rel.get(yml_name)
+                if rel_path is not None:
+                    bucket_paths[status].add(rel_path)
+
+    version = raw.get("libhdf5_version")
+    return Libhdf5Evidence(
+        libhdf5_version=str(version) if version is not None else "",
+        by_yml={name: tuple(pairs) for name, pairs in by_yml_lists.items()},
+        enforced_paths=frozenset(bucket_paths["enforced"]),
+        diverges_paths=frozenset(bucket_paths["diverges"]),
+        crashes_paths=frozenset(bucket_paths["crashes"]),
+        hangs_paths=frozenset(bucket_paths["hangs"]),
+    )
+
+
+def format_expectation_metadata(records: tuple[ExpectedRecord, ...]) -> str:
+    if not records:
+        return ""
+    decisions = sorted({record.expected_decision for record in records})
+    families = sorted({family for record in records for family in record.families})
+    findings = sorted({finding for record in records for finding in record.required_findings})
+    parts = [f"decisions={','.join(decisions)}"]
+    if families:
+        parts.append(f"family={','.join(families)}")
+    if findings:
+        parts.append(f"findings={','.join(findings)}")
+    return "[" + "; ".join(parts) + "]"
+
+
+def _with_metadata(detail: str, records: tuple[ExpectedRecord, ...]) -> str:
+    meta = format_expectation_metadata(records)
+    return f"{detail} {meta}" if meta else detail
 
 
 def load_config(config_path: Path) -> CorpusConfig:
@@ -144,11 +325,6 @@ def load_config(config_path: Path) -> CorpusConfig:
 
     ignore_paths = {entry.path for entry in ignores}
     for entry in expected_errors:
-        if not is_strict_corpus_file(entry.path):
-            sys.exit(
-                f"{config_path}: expected_error path {entry.path!r} must be under "
-                f"{', '.join(STRICT_CORPUS_PREFIXES)}"
-            )
         if entry.path in ignore_paths:
             sys.exit(
                 f"{config_path}: path {entry.path!r} cannot appear in both ignore and "
@@ -367,9 +543,21 @@ def validate_ignores(
 
 
 def validate_expected_errors(
-    expected_errors: tuple[ExpectedErrorEntry, ...], corpus_files: list[str]
+    expected_errors: tuple[ExpectedErrorEntry, ...],
+    corpus_files: list[str],
+    categories: dict[str, str],
 ) -> dict[str, ExpectedErrorEntry]:
-    return _validate_entries(expected_errors, "expected_error", corpus_files)
+    validated = _validate_entries(expected_errors, "expected_error", corpus_files)
+    non_valid = [
+        f"{entry.path} ({categories[entry.path]})"
+        for entry in expected_errors
+        if categories[entry.path] != CATEGORY_VALID
+    ]
+    if non_valid:
+        sys.exit(
+            f"expected_error entries must reference valid corpus files: {', '.join(non_valid)}"
+        )
+    return validated
 
 
 def _address_space_limiter(virtual_memory_kib: int) -> Callable[[], None] | None:
@@ -612,8 +800,14 @@ def sweep_corpus(
     h5py_inspector: Callable[[Path, list[str], str], dict[str, dict[str, Any]]] = inspect_with_h5py,
 ) -> SweepSummary:
     corpus_files = discover_h5_files(work_dir)
+    expectations = load_expectations(work_dir)
+    evidence = load_libhdf5_evidence(work_dir, expectations)
+    categories = {
+        rel_path: classify_corpus_file(rel_path, expectations.get(rel_path, ()))
+        for rel_path in corpus_files
+    }
     ignore_map = validate_ignores(config.ignores, corpus_files)
-    expected_error_map = validate_expected_errors(config.expected_errors, corpus_files)
+    expected_error_map = validate_expected_errors(config.expected_errors, corpus_files, categories)
 
     checked = 0
     ignored = 0
@@ -622,8 +816,12 @@ def sweep_corpus(
     err_walk = 0
     valid_ok = 0
     expected_error = 0
+    corrupt_rejected = 0
+    corrupt_accepted = 0
+    libhdf5_enforced_rejected = 0
+    libhdf5_enforced_accepted = 0
     failures: list[SweepFailure] = []
-    strict_ok_manifests: dict[str, dict[str, Any]] = {}
+    valid_ok_manifests: dict[str, dict[str, Any]] = {}
 
     for rel_path in corpus_files:
         ignore_entry = ignore_map.get(rel_path)
@@ -636,7 +834,9 @@ def sweep_corpus(
             continue
 
         checked += 1
-        if is_strict_corpus_file(rel_path):
+        records = expectations.get(rel_path, ())
+        category = categories[rel_path]
+        if category == CATEGORY_VALID:
             manifest_result = manifest_runner(
                 probe_bin,
                 work_dir / rel_path,
@@ -648,7 +848,7 @@ def sweep_corpus(
                     SweepFailure(
                         path=rel_path,
                         returncode=manifest_result.returncode,
-                        detail=manifest_result.detail,
+                        detail=_with_metadata(manifest_result.detail, records),
                     )
                 )
                 continue
@@ -667,7 +867,10 @@ def sweep_corpus(
                         SweepFailure(
                             path=rel_path,
                             returncode=0,
-                            detail="unexpected pass - remove from [[expected_error]]",
+                            detail=_with_metadata(
+                                "unexpected pass - remove from [[expected_error]]",
+                                records,
+                            ),
                         )
                     )
                 else:
@@ -678,18 +881,21 @@ def sweep_corpus(
                         SweepFailure(
                             path=rel_path,
                             returncode=0,
-                            detail="probe returned ok without a manifest",
+                            detail=_with_metadata("probe returned ok without a manifest", records),
                         )
                     )
                     continue
                 valid_ok += 1
-                strict_ok_manifests[rel_path] = manifest_result.manifest
+                valid_ok_manifests[rel_path] = manifest_result.manifest
             else:
                 failures.append(
                     SweepFailure(
                         path=rel_path,
                         returncode=0,
-                        detail=f"unexpected {manifest_result.status}: {manifest_result.detail}",
+                        detail=_with_metadata(
+                            f"unexpected {manifest_result.status}: {manifest_result.detail}",
+                            records,
+                        ),
                     )
                 )
         else:
@@ -701,16 +907,28 @@ def sweep_corpus(
             )
             if result.status == "ok":
                 ok += 1
+                if category == CATEGORY_CORRUPT:
+                    corrupt_accepted += 1
+                    if rel_path in evidence.enforced_paths:
+                        libhdf5_enforced_accepted += 1
             elif result.status == "err:open":
                 err_open += 1
+                if category == CATEGORY_CORRUPT:
+                    corrupt_rejected += 1
+                    if rel_path in evidence.enforced_paths:
+                        libhdf5_enforced_rejected += 1
             elif result.status == "err:walk":
                 err_walk += 1
+                if category == CATEGORY_CORRUPT:
+                    corrupt_rejected += 1
+                    if rel_path in evidence.enforced_paths:
+                        libhdf5_enforced_rejected += 1
             else:
                 failures.append(
                     SweepFailure(
                         path=rel_path,
                         returncode=result.returncode,
-                        detail=result.detail,
+                        detail=_with_metadata(result.detail, records),
                     )
                 )
 
@@ -719,10 +937,11 @@ def sweep_corpus(
 
     diff_checked = 0
     diff_h5py_unsupported = 0
-    strict_ok_paths = sorted(strict_ok_manifests)
-    if strict_ok_paths:
-        h5py_results = h5py_inspector(work_dir, strict_ok_paths, config.h5py_version)
-        for rel_path in strict_ok_paths:
+    valid_ok_paths = sorted(valid_ok_manifests)
+    if valid_ok_paths:
+        h5py_results = h5py_inspector(work_dir, valid_ok_paths, config.h5py_version)
+        for rel_path in valid_ok_paths:
+            records = expectations.get(rel_path, ())
             h5py_entry = h5py_results[rel_path]
             if h5py_entry.get("status") == "h5py_unsupported":
                 diff_h5py_unsupported += 1
@@ -734,18 +953,24 @@ def sweep_corpus(
                     SweepFailure(
                         path=rel_path,
                         returncode=0,
-                        detail=f"unexpected h5py inspector status: {h5py_entry.get('status')!r}",
+                        detail=_with_metadata(
+                            f"unexpected h5py inspector status: {h5py_entry.get('status')!r}",
+                            records,
+                        ),
                     )
                 )
                 continue
             diff_checked += 1
-            mismatches = compare_manifests(strict_ok_manifests[rel_path], h5py_entry)
+            mismatches = compare_manifests(valid_ok_manifests[rel_path], h5py_entry)
             if mismatches:
                 failures.append(
                     SweepFailure(
                         path=rel_path,
                         returncode=0,
-                        detail="differential mismatch: " + "; ".join(mismatches),
+                        detail=_with_metadata(
+                            "differential mismatch: " + "; ".join(mismatches),
+                            records,
+                        ),
                     )
                 )
 
@@ -760,6 +985,10 @@ def sweep_corpus(
         expected_error=expected_error,
         diff_checked=diff_checked,
         diff_h5py_unsupported=diff_h5py_unsupported,
+        corrupt_rejected=corrupt_rejected,
+        corrupt_accepted=corrupt_accepted,
+        libhdf5_enforced_rejected=libhdf5_enforced_rejected,
+        libhdf5_enforced_accepted=libhdf5_enforced_accepted,
         failures=tuple(failures),
     )
 
@@ -821,6 +1050,10 @@ def main() -> None:
         f"valid_ok={summary.valid_ok} expected_error={summary.expected_error} "
         f"diff_checked={summary.diff_checked} "
         f"diff_h5py_unsupported={summary.diff_h5py_unsupported} "
+        f"corrupt_rejected={summary.corrupt_rejected} "
+        f"corrupt_accepted={summary.corrupt_accepted} "
+        f"libhdf5_enforced_rejected={summary.libhdf5_enforced_rejected} "
+        f"libhdf5_enforced_accepted={summary.libhdf5_enforced_accepted} "
         f"failed={len(summary.failures)}"
     )
     if summary.failures:

@@ -55,6 +55,45 @@ def _sample_manifest(
     }
 
 
+def _write_expected(
+    work_dir: Path,
+    yml_name: str,
+    *,
+    file_path: str,
+    decision: str,
+    profile: str = "untrusted-strict",
+    family: str | None = None,
+    families: list[str] | None = None,
+    required_findings: list[str] | None = None,
+) -> Path:
+    expected_dir = work_dir / "h5policy" / "tests" / "expected"
+    expected_dir.mkdir(parents=True, exist_ok=True)
+    lines = [
+        f"file: {file_path}",
+        f"profile: {profile}",
+        f"expected_decision: {decision}",
+    ]
+    if required_findings is not None:
+        lines.append("required_findings: [" + ", ".join(required_findings) + "]")
+    if family is not None or families is not None:
+        lines.append("h5cve:")
+        if family is not None:
+            lines.append(f"  family: {family}")
+        if families is not None:
+            lines.append("  families: [" + ", ".join(families) + "]")
+    target = expected_dir / yml_name
+    target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return target
+
+
+def _write_evidence(work_dir: Path, body: str) -> Path:
+    registry_dir = work_dir / "registry"
+    registry_dir.mkdir(parents=True, exist_ok=True)
+    target = registry_dir / "libhdf5-evidence.yml"
+    target.write_text(body, encoding="utf-8")
+    return target
+
+
 def test_default_repository_config_parses_cleanly():
     config = h5lens_corpus.load_config(h5lens_corpus.DEFAULT_CONFIG)
     assert config.repository == "https://github.com/HDFGroup/h5lens.git"
@@ -63,7 +102,7 @@ def test_default_repository_config_parses_cleanly():
     assert config.timeout_seconds == 5
     assert config.virtual_memory_kib == 1048576
     assert config.ignores == ()
-    assert len(config.expected_errors) == 14
+    assert len(config.expected_errors) == 25
 
 
 def test_load_config_accepts_optional_ignore_and_expected_error_entries(tmp_path: Path):
@@ -135,11 +174,6 @@ def test_load_config_accepts_optional_ignore_and_expected_error_entries(tmp_path
         ),
         (
             _valid_corpus_block()
-            + '\n[[expected_error]]\npath = "h5policy/tests/malformed/x.h5"\nreason = "bad"\n',
-            "must be under",
-        ),
-        (
-            _valid_corpus_block()
             + '\n[[expected_error]]\npath = "h5policy/tests/valid/x.h5"\nreason = "one"\n'
             + '[[expected_error]]\npath = "h5policy/tests/valid/x.h5"\nreason = "two"\n',
             "duplicate expected_error path",
@@ -172,8 +206,27 @@ def test_ensure_outside_repo_rejects_paths_inside_root(tmp_path: Path):
     h5lens_corpus.ensure_outside_repo(outside, repo)
 
 
-def test_sweep_rejects_stale_ignore_and_expected_error_entries(tmp_path: Path):
+def test_sweep_rejects_stale_and_non_valid_expected_error_entries(tmp_path: Path):
     (tmp_path / "present.h5").write_bytes(b"data")
+    corrupt_file = tmp_path / "h5policy" / "tests" / "malformed" / "bad.h5"
+    corrupt_file.parent.mkdir(parents=True, exist_ok=True)
+    corrupt_file.write_bytes(b"bad")
+    _write_expected(
+        tmp_path,
+        "malformed-bad.yml",
+        file_path="malformed/bad.h5",
+        decision="reject_corrupt",
+    )
+    gap_file = tmp_path / "h5policy" / "tests" / "valid" / "gap.h5"
+    gap_file.parent.mkdir(parents=True, exist_ok=True)
+    gap_file.write_bytes(b"gap")
+    _write_expected(
+        tmp_path,
+        "valid-gap.yml",
+        file_path="valid/gap.h5",
+        decision="unsupported_coverage_gap",
+    )
+
     stale_ignore_config = h5lens_corpus.CorpusConfig(
         repository="https://example.invalid/h5lens.git",
         commit="0" * 40,
@@ -200,6 +253,143 @@ def test_sweep_rejects_stale_ignore_and_expected_error_entries(tmp_path: Path):
     )
     with pytest.raises(SystemExit, match="stale expected_error entries"):
         h5lens_corpus.sweep_corpus(tmp_path, stale_xfail_config, tmp_path / "probe")
+
+    for bad_path in ("h5policy/tests/malformed/bad.h5", "h5policy/tests/valid/gap.h5"):
+        non_valid_config = h5lens_corpus.CorpusConfig(
+            repository="https://example.invalid/h5lens.git",
+            commit="0" * 40,
+            h5py_version="3.13.0",
+            timeout_seconds=5,
+            virtual_memory_kib=1048576,
+            expected_errors=(
+                h5lens_corpus.ExpectedErrorEntry(
+                    path=bad_path,
+                    reason="misclassified",
+                ),
+            ),
+        )
+        with pytest.raises(SystemExit, match="must reference valid corpus files"):
+            h5lens_corpus.sweep_corpus(tmp_path, non_valid_config, tmp_path / "probe")
+
+
+@pytest.mark.parametrize(
+    ("rel_path", "decisions", "expected_category"),
+    [
+        ("h5policy/tests/malformed/a.h5", ("reject_corrupt",), h5lens_corpus.CATEGORY_CORRUPT),
+        (
+            "h5policy/tests/malformed/b.h5",
+            ("accept", "reject_corrupt"),
+            h5lens_corpus.CATEGORY_CORRUPT,
+        ),
+        ("h5policy/tests/valid/a.h5", ("accept",), h5lens_corpus.CATEGORY_VALID),
+        ("h5policy/tests/policy/a.h5", ("accept_with_warnings",), h5lens_corpus.CATEGORY_VALID),
+        (
+            "h5policy/tests/policy/b.h5",
+            ("accept_with_warnings", "reject_policy"),
+            h5lens_corpus.CATEGORY_VALID,
+        ),
+        (
+            "h5policy/tests/resource/a.h5",
+            ("accept", "reject_resource"),
+            h5lens_corpus.CATEGORY_VALID,
+        ),
+        (
+            "h5policy/tests/valid/dense.h5",
+            ("accept", "reject_resource", "unsupported_coverage_gap"),
+            h5lens_corpus.CATEGORY_OTHER,
+        ),
+        (
+            "h5policy/tests/valid/gap.h5",
+            ("unsupported_coverage_gap",),
+            h5lens_corpus.CATEGORY_OTHER,
+        ),
+        ("h5policy/tests/policy/p.h5", ("reject_policy",), h5lens_corpus.CATEGORY_OTHER),
+        ("h5policy/tests/resource/r.h5", ("reject_resource",), h5lens_corpus.CATEGORY_OTHER),
+        ("examples/file.h5", (), h5lens_corpus.CATEGORY_VALID),
+        ("unmapped/file.h5", (), h5lens_corpus.CATEGORY_OTHER),
+    ],
+)
+def test_classify_corpus_file_handles_all_decision_combinations(
+    rel_path: str,
+    decisions: tuple[str, ...],
+    expected_category: str,
+):
+    records = tuple(
+        h5lens_corpus.ExpectedRecord(
+            yml_name=f"case-{index}.yml",
+            rel_path=rel_path,
+            profile="untrusted-strict",
+            expected_decision=decision,
+        )
+        for index, decision in enumerate(decisions)
+    )
+    assert h5lens_corpus.classify_corpus_file(rel_path, records) == expected_category
+
+
+def test_load_expectations_and_libhdf5_evidence(tmp_path: Path):
+    _write_expected(
+        tmp_path,
+        "valid-a.yml",
+        file_path="valid/a.h5",
+        decision="accept",
+        family="datatypes",
+        required_findings=[],
+    )
+    _write_expected(
+        tmp_path,
+        "integration-a.yml",
+        file_path="valid/a.h5",
+        decision="reject_resource",
+        families=["btree_heap_index", "dense_index"],
+        required_findings=["H5_RESOURCE_BTREE_DEPTH"],
+    )
+    _write_expected(
+        tmp_path,
+        "malformed-b.yml",
+        file_path="malformed/b.h5",
+        decision="reject_corrupt",
+        family="chunk_index",
+        required_findings=["H5_CORRUPT_CHUNK"],
+    )
+    _write_evidence(
+        tmp_path,
+        "libhdf5_version: 2.3.0\n"
+        "records:\n"
+        "  chunk_index:\n"
+        "    verdict: partial\n"
+        "    enforced_on:\n"
+        "      - malformed-b.yml\n"
+        "    diverges_on: []\n"
+        "    crashes_on:\n"
+        "      - malformed-b.yml\n",
+    )
+
+    expectations = h5lens_corpus.load_expectations(tmp_path)
+    assert set(expectations) == {"h5policy/tests/valid/a.h5", "h5policy/tests/malformed/b.h5"}
+    assert len(expectations["h5policy/tests/valid/a.h5"]) == 2
+    assert h5lens_corpus.format_expectation_metadata(expectations["h5policy/tests/valid/a.h5"]) == (
+        "[decisions=accept,reject_resource; family=btree_heap_index,datatypes,dense_index; "
+        "findings=H5_RESOURCE_BTREE_DEPTH]"
+    )
+
+    evidence = h5lens_corpus.load_libhdf5_evidence(tmp_path, expectations)
+    assert evidence.libhdf5_version == "2.3.0"
+    assert evidence.enforced_paths == frozenset({"h5policy/tests/malformed/b.h5"})
+    assert evidence.crashes_paths == frozenset({"h5policy/tests/malformed/b.h5"})
+    assert evidence.by_yml["malformed-b.yml"] == (
+        ("chunk_index", "enforced"),
+        ("chunk_index", "crashes"),
+    )
+
+    broken_expected = tmp_path / "broken_expected"
+    (broken_expected / "h5policy").mkdir(parents=True)
+    with pytest.raises(SystemExit, match="missing h5lens expected directory"):
+        h5lens_corpus.load_expectations(broken_expected)
+
+    broken_registry = tmp_path / "broken_registry"
+    (broken_registry / "registry").mkdir(parents=True)
+    with pytest.raises(SystemExit, match="missing libhdf5 evidence registry"):
+        h5lens_corpus.load_libhdf5_evidence(broken_registry, {})
 
 
 def test_sweep_skips_ignored_files_unless_include_ignored_is_set(
@@ -252,6 +442,10 @@ def test_sweep_skips_ignored_files_unless_include_ignored_is_set(
         expected_error=0,
         diff_checked=0,
         diff_h5py_unsupported=0,
+        corrupt_rejected=0,
+        corrupt_accepted=0,
+        libhdf5_enforced_rejected=0,
+        libhdf5_enforced_accepted=0,
         failures=(),
     )
     assert capsys.readouterr().out == "ignored\tb.h5\tknown timeout (#42)\n"
@@ -272,26 +466,110 @@ def test_sweep_skips_ignored_files_unless_include_ignored_is_set(
         expected_error=0,
         diff_checked=0,
         diff_h5py_unsupported=0,
+        corrupt_rejected=0,
+        corrupt_accepted=0,
+        libhdf5_enforced_rejected=0,
+        libhdf5_enforced_accepted=0,
         failures=(),
     )
 
 
-def test_sweep_enforces_strict_categories_expected_errors_and_differential_checks(
+def test_sweep_enforces_yaml_classification_expected_errors_evidence_and_diff(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ):
     paths = [
-        "examples/ok.h5",
-        "h5policy/tests/integration/h5py_unsupported.h5",
-        "h5policy/tests/valid/expected_err.h5",
+        "examples/file.h5",
+        "h5policy/tests/coverage/h5py_unsupported.h5",
+        "h5policy/tests/policy/expected_err.h5",
         "h5policy/tests/valid/unexpected_pass.h5",
         "h5policy/tests/valid/unexpected_err.h5",
         "h5policy/tests/valid/diff_mismatch.h5",
-        "h5policy/tests/malformed/bad.h5",
+        "h5policy/tests/valid/coverage_gap.h5",
+        "h5policy/tests/malformed/enforced_rejected.h5",
+        "h5policy/tests/malformed/enforced_accepted.h5",
+        "h5policy/tests/malformed/diverges_accepted.h5",
     ]
     for rel in paths:
         target = tmp_path / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(b"h5")
+
+    _write_expected(
+        tmp_path,
+        "coverage-h5py_unsupported.yml",
+        file_path="coverage/h5py_unsupported.h5",
+        decision="accept",
+        family="datatypes",
+    )
+    _write_expected(
+        tmp_path,
+        "policy-expected_err.yml",
+        file_path="policy/expected_err.h5",
+        decision="accept_with_warnings",
+        family="virtual_dataset",
+        required_findings=["H5_POLICY_VDS"],
+    )
+    _write_expected(
+        tmp_path,
+        "valid-unexpected_pass.yml",
+        file_path="valid/unexpected_pass.h5",
+        decision="accept",
+        family="datatypes",
+    )
+    _write_expected(
+        tmp_path,
+        "valid-unexpected_err.yml",
+        file_path="valid/unexpected_err.h5",
+        decision="accept",
+        family="message_envelope",
+        required_findings=["H5_CHECK_NOTE"],
+    )
+    _write_expected(
+        tmp_path,
+        "valid-diff_mismatch.yml",
+        file_path="valid/diff_mismatch.h5",
+        decision="accept",
+        family="dataspace_dimension",
+    )
+    _write_expected(
+        tmp_path,
+        "valid-coverage_gap.yml",
+        file_path="valid/coverage_gap.h5",
+        decision="unsupported_coverage_gap",
+    )
+    _write_expected(
+        tmp_path,
+        "malformed-enforced_rejected.yml",
+        file_path="malformed/enforced_rejected.h5",
+        decision="reject_corrupt",
+        family="chunk_index",
+    )
+    _write_expected(
+        tmp_path,
+        "malformed-enforced_accepted.yml",
+        file_path="malformed/enforced_accepted.h5",
+        decision="reject_corrupt",
+        family="chunk_index",
+    )
+    _write_expected(
+        tmp_path,
+        "malformed-diverges_accepted.yml",
+        file_path="malformed/diverges_accepted.h5",
+        decision="reject_corrupt",
+        family="chunk_index",
+    )
+    _write_evidence(
+        tmp_path,
+        "libhdf5_version: 2.3.0\n"
+        "records:\n"
+        "  chunk_index:\n"
+        "    verdict: partial\n"
+        "    enforced_on:\n"
+        "      - malformed-enforced_rejected.yml\n"
+        "      - malformed-enforced_accepted.yml\n"
+        "    diverges_on:\n"
+        "      - malformed-diverges_accepted.yml\n",
+    )
 
     config = h5lens_corpus.CorpusConfig(
         repository="https://example.invalid/h5lens.git",
@@ -301,7 +579,7 @@ def test_sweep_enforces_strict_categories_expected_errors_and_differential_check
         virtual_memory_kib=1048576,
         expected_errors=(
             h5lens_corpus.ExpectedErrorEntry(
-                path="h5policy/tests/valid/expected_err.h5",
+                path="h5policy/tests/policy/expected_err.h5",
                 reason="known unsupported layout",
             ),
             h5lens_corpus.ExpectedErrorEntry(
@@ -314,8 +592,11 @@ def test_sweep_enforces_strict_categories_expected_errors_and_differential_check
     def fake_runner(
         _probe: Path, file_path: Path, _timeout: int, _mem: int
     ) -> h5lens_corpus.ProbeResult:
-        assert file_path.name == "bad.h5"
-        return h5lens_corpus.ProbeResult("err:open", 0, "err:open\tbad.h5\tbad")
+        if file_path.name == "enforced_rejected.h5":
+            return h5lens_corpus.ProbeResult("err:open", 0, "err:open\tenforced_rejected.h5\tbad")
+        if file_path.name == "coverage_gap.h5":
+            return h5lens_corpus.ProbeResult("err:open", 0, "err:open\tcoverage_gap.h5\tgap")
+        return h5lens_corpus.ProbeResult("ok", 0, f"ok\t{file_path.name}")
 
     def fake_manifest_runner(
         _probe: Path, file_path: Path, _timeout: int, _mem: int
@@ -336,8 +617,8 @@ def test_sweep_enforces_strict_categories_expected_errors_and_differential_check
         mismatched = _sample_manifest()
         mismatched["datasets"][0]["shape"] = [8]
         return {
-            "examples/ok.h5": _sample_manifest(),
-            "h5policy/tests/integration/h5py_unsupported.h5": {
+            "examples/file.h5": _sample_manifest(),
+            "h5policy/tests/coverage/h5py_unsupported.h5": {
                 "status": "h5py_unsupported",
                 "error": "KeyError: bad version",
             },
@@ -355,22 +636,26 @@ def test_sweep_enforces_strict_categories_expected_errors_and_differential_check
 
     assert inspected_batches == [
         [
-            "examples/ok.h5",
-            "h5policy/tests/integration/h5py_unsupported.h5",
+            "examples/file.h5",
+            "h5policy/tests/coverage/h5py_unsupported.h5",
             "h5policy/tests/valid/diff_mismatch.h5",
         ]
     ]
-    assert summary.total == 7
-    assert summary.checked == 7
+    assert summary.total == 10
+    assert summary.checked == 10
     assert summary.ignored == 0
-    assert summary.ok == 4
-    assert summary.err_open == 2
+    assert summary.ok == 6
+    assert summary.err_open == 3
     assert summary.err_walk == 1
     assert summary.valid_ok == 3
     assert summary.expected_error == 1
     assert summary.diff_checked == 2
     assert summary.diff_h5py_unsupported == 1
-    assert "diff:h5py-unsupported\th5policy/tests/integration/h5py_unsupported.h5" in (
+    assert summary.corrupt_rejected == 1
+    assert summary.corrupt_accepted == 2
+    assert summary.libhdf5_enforced_rejected == 1
+    assert summary.libhdf5_enforced_accepted == 1
+    assert "diff:h5py-unsupported\th5policy/tests/coverage/h5py_unsupported.h5" in (
         capsys.readouterr().out
     )
 
@@ -381,8 +666,19 @@ def test_sweep_enforces_strict_categories_expected_errors_and_differential_check
         "h5policy/tests/valid/diff_mismatch.h5",
     }
     assert "unexpected pass" in by_path["h5policy/tests/valid/unexpected_pass.h5"]
+    assert (
+        "decisions=accept; family=datatypes" in by_path["h5policy/tests/valid/unexpected_pass.h5"]
+    )
     assert "unexpected err:open" in by_path["h5policy/tests/valid/unexpected_err.h5"]
+    assert (
+        "decisions=accept; family=message_envelope; findings=H5_CHECK_NOTE"
+        in by_path["h5policy/tests/valid/unexpected_err.h5"]
+    )
     assert "shape differs" in by_path["h5policy/tests/valid/diff_mismatch.h5"]
+    assert (
+        "decisions=accept; family=dataspace_dimension"
+        in by_path["h5policy/tests/valid/diff_mismatch.h5"]
+    )
 
 
 def test_compare_manifests_detects_structure_attribute_shape_and_data_mismatches():

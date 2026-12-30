@@ -3,7 +3,7 @@ name = "hdf5-pure-scripts"
 version = "0"
 description = "The repository's Python tooling: HDF5 builds for interop, the API checks, the prose lint and the release"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = ["pyyaml>=6.0.3"]
 
 [project.scripts]
 hdf5-build = "hdf5_pure_scripts.build_hdf5:main"
@@ -14,7 +14,7 @@ release = "hdf5_pure_scripts.release:main"
 lint-prose = "hdf5_pure_scripts.prose:main"
 
 [dependency-groups]
-dev = ["ruff>=0.16.6", "pytest>=9.1.1", "pyyaml>=6.0.3"]
+dev = ["ruff>=0.16.6", "pytest>=9.1.1"]
 
 [tool.uv]
 default-groups = []
