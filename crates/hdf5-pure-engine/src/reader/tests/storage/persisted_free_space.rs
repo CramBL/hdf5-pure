@@ -220,7 +220,7 @@ fn a_reopened_paged_session_reuses_each_page_type_in_its_own_pages(
     builder.create_dataset("a").with_data::<i32>(&[1; 100]);
     builder
         .create_dataset("pages")
-        .with_data::<i32>(&[2; 2_048]);
+        .with_data::<i32>(&vec![2; 2_048]);
     builder.create_dataset("c").with_data::<i32>(&[3; 100]);
     Strategy::Page.configure(&mut builder, true);
     builder.write(&path).unwrap();

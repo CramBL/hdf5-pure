@@ -222,7 +222,7 @@ fn measure_persistent_appends(
         .with_data::<u8>(&vec![3; 2 * 1024 * 1024]);
     builder
         .create_dataset("ceiling")
-        .with_data::<u8>(&[9; 8192]);
+        .with_data::<u8>(&vec![9; 8192]);
     builder.write(path).unwrap();
     let options = FileAccessProperties::new()
         .with_chunk_cache(ChunkCacheConfig::disabled())
@@ -292,7 +292,7 @@ fn measure_persistent_appends(
     );
     assert_eq!(
         file.dataset("ceiling").unwrap().read::<u8>().unwrap(),
-        [9; 8192]
+        vec![9; 8192]
     );
     if let Some(buffer) = buffer {
         buffer.finish().unwrap();

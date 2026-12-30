@@ -43,7 +43,7 @@ impl<'f> HeaderCollector<'f> {
     pub(super) fn new(
         context: ParseContext,
         filter: MessageFilter<'f>,
-        root: ObjectHeaderRootChunk<'_>,
+        root: &ObjectHeaderRootChunk<'_>,
     ) -> Result<Self, FormatError> {
         let mut collector = Self {
             context,

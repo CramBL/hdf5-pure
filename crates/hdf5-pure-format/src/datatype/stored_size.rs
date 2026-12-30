@@ -13,6 +13,7 @@ use crate::width::OffsetWidth;
 /// # Errors
 ///
 /// Propagates the errors of [`Datatype::stored_size`].
+#[inline]
 pub fn stored_element_size(
     datatype: &Datatype,
     offset_width: OffsetWidth,

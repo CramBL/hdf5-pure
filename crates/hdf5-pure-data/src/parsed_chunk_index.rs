@@ -473,7 +473,7 @@ mod tests {
         let datatype = make_u8_type();
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
-        let region = ReadRegion::rows(spec, start, count).unwrap();
+        let region = ReadRegion::rows(&spec, start, count).unwrap();
         let index = ParsedChunkIndex::new(
             (0..4_096)
                 .map(|row| chunk(&[row * 2], 0x1000 + (4_096 - row) * 16))
@@ -504,7 +504,7 @@ mod tests {
         let datatype = make_u8_type();
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
-        let region = ReadRegion::rows(spec, u64::MAX - 2, 1).unwrap();
+        let region = ReadRegion::rows(&spec, u64::MAX - 2, 1).unwrap();
         let index =
             ParsedChunkIndex::new(vec![chunk(&[u64::MAX - 3], 0x1000)], &[4], &[u64::MAX - 1])
                 .unwrap();
@@ -546,7 +546,7 @@ mod tests {
         let datatype = make_u8_type();
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
-        let region = ReadRegion::parse(spec, start, count).unwrap();
+        let region = ReadRegion::parse(&spec, start, count).unwrap();
         let chunks = offsets
             .iter()
             .enumerate()
@@ -571,7 +571,7 @@ mod tests {
         let datatype = make_u8_type();
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
-        let region = ReadRegion::parse(spec, &[1, 1], &[2, 3]).unwrap();
+        let region = ReadRegion::parse(&spec, &[1, 1], &[2, 3]).unwrap();
         let index = ParsedChunkIndex::new(
             vec![
                 chunk(&[0, 0, 0], 0x4000),
@@ -633,7 +633,7 @@ mod tests {
         let datatype = make_u8_type();
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
-        let region = ReadRegion::parse(spec, &[0, 0], &[1, 1]).unwrap();
+        let region = ReadRegion::parse(&spec, &[0, 0], &[1, 1]).unwrap();
         let index = ParsedChunkIndex::new(Vec::new(), chunk_dims, index_extent).unwrap();
         let Err(error) = index.select(&region) else {
             panic!("invalid geometry accepted")
@@ -763,7 +763,7 @@ mod tests {
         let slab = Hyperslab::starting_at(&[2])
             .with_count(&[3])
             .with_stride(&[10]);
-        let region = ReadRegion::parse_hyperslab(spec, &slab).unwrap();
+        let region = ReadRegion::parse_hyperslab(&spec, &slab).unwrap();
 
         let dense_chunks: Vec<_> = (0..6u64)
             .map(|slot| chunk(&[slot * 4], 0x1000 + slot * 16))

@@ -1,13 +1,14 @@
 use alloc::boxed::Box;
+use alloc::vec;
 use core::num::NonZeroU16;
 
 /// A set of global heap object indices, one bit for each `u16` value.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) struct IndexSet(Box<[u64; INDEX_WORDS]>);
+pub(super) struct IndexSet(Box<[u64]>);
 
 impl IndexSet {
     pub(super) fn new() -> Self {
-        Self(Box::new([0; INDEX_WORDS]))
+        Self(vec![0; INDEX_WORDS].into_boxed_slice())
     }
 
     /// Adds `index` to the set, and returns whether it was newly inserted.
@@ -33,3 +34,20 @@ pub const GLOBAL_HEAP_MAX_OBJECTS: usize = u16::MAX as usize;
 
 /// The number of 64-bit words in an [`IndexSet`].
 const INDEX_WORDS: usize = (u16::MAX as usize + 1) / 64;
+
+#[cfg(test)]
+mod tests {
+    use core::num::NonZeroU16;
+
+    use super::IndexSet;
+
+    #[test]
+    fn insert_tracks_distinct_and_duplicate_indices_through_max_u16() {
+        let mut set = IndexSet::new();
+        for raw in [1, 63, 64, 65, u16::MAX - 1, u16::MAX] {
+            let index = NonZeroU16::new(raw).unwrap();
+            assert!(set.insert(index));
+            assert!(!set.insert(index));
+        }
+    }
+}

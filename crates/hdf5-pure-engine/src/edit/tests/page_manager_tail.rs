@@ -119,7 +119,9 @@ fn append_ownership_publication_and_finalization_persist_their_final_sections() 
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(FileSpaceSettings::page().with_persistence(true));
     builder.create_dataset("keep").with_data::<u8>(&[7; 100]);
-    builder.create_dataset("hole").with_data::<u8>(&[3; 16_384]);
+    builder
+        .create_dataset("hole")
+        .with_data::<u8>(&vec![3; 16_384]);
     builder.write(&path).unwrap();
     let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     engine.delete(&ObjectPathBuf::parse("hole")).unwrap();

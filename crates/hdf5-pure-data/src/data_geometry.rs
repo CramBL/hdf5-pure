@@ -38,7 +38,7 @@ impl<'a> ChunkedReadGeometry<'a> {
     /// [`FormatError::ValueTooLargeForPlatform`] if the element size or chunk byte count
     /// exceeds [`usize::MAX`], and [`FormatError::InvalidChunkGeometry`] if the logical chunk
     /// byte size exceeds [`MAX_CHUNK_ALLOCATION_BYTES`] or overflows [`u64`].
-    pub fn parse(spec: RawReadSpec<'a>) -> Result<Self, FormatError> {
+    pub fn parse(spec: &RawReadSpec<'a>) -> Result<Self, FormatError> {
         let RawReadStorage::Chunked {
             flags,
             chunk_dimensions,
@@ -58,7 +58,7 @@ impl<'a> ChunkedReadGeometry<'a> {
     /// # Errors
     ///
     /// Returns the errors of [`Self::parse`].
-    pub fn parse_allocated(spec: RawReadSpec<'a>) -> Result<Option<Self>, FormatError> {
+    pub fn parse_allocated(spec: &RawReadSpec<'a>) -> Result<Option<Self>, FormatError> {
         let RawReadStorage::Chunked {
             flags,
             chunk_dimensions,
@@ -76,7 +76,7 @@ impl<'a> ChunkedReadGeometry<'a> {
     }
 
     fn from_storage(
-        spec: RawReadSpec<'a>,
+        spec: &RawReadSpec<'a>,
         flags: ChunkedLayoutFlags,
         raw_chunk_dimensions: &'a [u64],
         index: ChunkIndexLayout,
@@ -97,42 +97,49 @@ impl<'a> ChunkedReadGeometry<'a> {
     }
 
     /// Returns the layout's chunk dimensions including the trailing element-size entry.
-    pub fn raw_chunk_dimensions(&self) -> &'a [u64] {
+    #[inline]
+    pub const fn raw_chunk_dimensions(&self) -> &'a [u64] {
         self.raw_chunk_dimensions
     }
 
     /// Returns the spatial chunk dimensions without the trailing element-size entry.
-    pub fn chunk_dims(&self) -> &'a [u64] {
+    #[inline]
+    pub const fn chunk_dims(&self) -> &'a [u64] {
         self.extent.chunk_dims()
     }
 
     /// Returns the dataset's current dimensions.
-    pub fn ds_dims(&self) -> &'a [u64] {
+    #[inline]
+    pub const fn ds_dims(&self) -> &'a [u64] {
         self.extent.ds_dims()
     }
 
     /// Returns the chunk index layout.
-    pub fn index(&self) -> ChunkIndexLayout {
+    #[inline]
+    pub const fn index(&self) -> ChunkIndexLayout {
         self.index
     }
 
     /// Returns the stored element size in bytes.
-    pub fn element_size(&self) -> NonZeroUsize {
+    #[inline]
+    pub const fn element_size(&self) -> NonZeroUsize {
         self.extent.element_size()
     }
 
     /// Returns the unfiltered byte size of one chunk.
-    pub fn chunk_bytes(&self) -> usize {
+    #[inline]
+    pub const fn chunk_bytes(&self) -> usize {
         self.extent.chunk_bytes()
     }
 
     /// Returns the rank-matched chunk and dataset extent geometry.
-    pub fn extent_geometry(&self) -> ChunkedExtentGeometry<'a> {
+    #[inline]
+    pub const fn extent_geometry(&self) -> ChunkedExtentGeometry<'a> {
         self.extent
     }
 
     /// Builds a filter [`ChunkContext`] for this geometry and `spec`'s datatype.
-    pub fn chunk_context(&self, spec: RawReadSpec<'_>) -> ChunkContext<'a> {
+    pub fn chunk_context(&self, spec: &RawReadSpec<'_>) -> ChunkContext<'a> {
         filters::chunk_context_from_stored_datatype(
             self.chunk_dims(),
             spec.datatype(),
@@ -141,6 +148,7 @@ impl<'a> ChunkedReadGeometry<'a> {
     }
 
     /// Returns the [`ChunkFiltering`] policy for `chunk` at this dataset extent.
+    #[inline]
     pub fn filtering(&self, chunk: &ChunkInfo) -> ChunkFiltering {
         ChunkFiltering::for_chunk(self.flags, self.chunk_dims(), self.ds_dims(), chunk)
     }
@@ -217,27 +225,32 @@ impl<'a> ChunkedExtentGeometry<'a> {
     }
 
     /// Returns the spatial chunk dimensions.
-    pub fn chunk_dims(&self) -> &'a [u64] {
+    #[inline]
+    pub const fn chunk_dims(&self) -> &'a [u64] {
         self.chunk_dims
     }
 
     /// Returns the dataset's current dimensions.
-    pub fn ds_dims(&self) -> &'a [u64] {
+    #[inline]
+    pub const fn ds_dims(&self) -> &'a [u64] {
         self.ds_dims
     }
 
     /// Returns the stored element size in bytes.
-    pub fn element_size(&self) -> NonZeroUsize {
+    #[inline]
+    pub const fn element_size(&self) -> NonZeroUsize {
         self.element_size
     }
 
     /// Returns the unfiltered byte size of one chunk.
-    pub fn chunk_bytes(&self) -> usize {
+    #[inline]
+    pub const fn chunk_bytes(&self) -> usize {
         self.chunk_bytes
     }
 
     /// Returns the logical dataset byte length.
-    pub(crate) fn dataset_byte_len(&self) -> DatasetByteLen {
+    #[inline]
+    pub(crate) const fn dataset_byte_len(&self) -> DatasetByteLen {
         self.dataset_byte_len
     }
 }
@@ -696,11 +709,11 @@ mod tests {
         let spec = RawReadSpec::parse(&unallocated, &dataspace, &datatype, None, FillPattern::ZERO)
             .unwrap();
         assert!(
-            ChunkedReadGeometry::parse_allocated(spec)
+            ChunkedReadGeometry::parse_allocated(&spec)
                 .unwrap()
                 .is_none()
         );
-        let parsed = ChunkedReadGeometry::parse(spec).unwrap();
+        let parsed = ChunkedReadGeometry::parse(&spec).unwrap();
         assert_eq!(parsed.chunk_dims(), &[2, 3]);
         assert_eq!(parsed.ds_dims(), &[3, 5]);
         assert_eq!(parsed.chunk_bytes(), 24);
@@ -715,10 +728,12 @@ mod tests {
         };
         let spec =
             RawReadSpec::parse(&allocated, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
-        let parsed = ChunkedReadGeometry::parse_allocated(spec).unwrap().unwrap();
+        let parsed = ChunkedReadGeometry::parse_allocated(&spec)
+            .unwrap()
+            .unwrap();
         assert_eq!(parsed.chunk_dims(), &[2, 3]);
         assert_eq!(parsed.chunk_bytes(), 24);
-        assert_eq!(parsed.chunk_context(spec).chunk_dims, &[2, 3]);
+        assert_eq!(parsed.chunk_context(&spec).chunk_dims, &[2, 3]);
 
         let contiguous = DataLayout::Contiguous {
             address: None,
@@ -727,7 +742,7 @@ mod tests {
         let spec = RawReadSpec::parse(&contiguous, &dataspace, &datatype, None, FillPattern::ZERO)
             .unwrap();
         assert_eq!(
-            ChunkedReadGeometry::parse(spec).err(),
+            ChunkedReadGeometry::parse(&spec).err(),
             Some(FormatError::ChunkedReadError(
                 "expected chunked layout".into()
             ))

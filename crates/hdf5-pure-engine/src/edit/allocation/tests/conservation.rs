@@ -995,7 +995,7 @@ impl Observation {
         );
         assert_eq!(
             file.dataset("ceiling").unwrap().read::<u8>().unwrap(),
-            [9; CEILING]
+            vec![9; CEILING]
         );
         let mut raw_live = live.iter().map(|fact| fact.range).collect::<Vec<_>>();
         assert_disjoint(&mut raw_live, "complete live allocations");
@@ -1189,7 +1189,7 @@ fn pure_fixture_with_threshold(
         .with_data::<u8>(&vec![7; HOLE]);
     builder
         .create_dataset("ceiling")
-        .with_data::<u8>(&[9; CEILING]);
+        .with_data::<u8>(&vec![9; CEILING]);
     builder.write(path).unwrap();
     let file = File::open(path).unwrap();
     let DataLayout::Contiguous {
@@ -1386,7 +1386,7 @@ fn index_element_blocks(
     blocks.extend(
         index
             .data_blocks()
-            .flat_map(|block| parse_data_block(&reader, block.unwrap(), stride)),
+            .flat_map(|block| parse_data_block(&reader, &block.unwrap(), stride)),
     );
     for reference in index.super_blocks() {
         let reference = reference.unwrap();
@@ -1398,7 +1398,7 @@ fn index_element_blocks(
         blocks.extend(
             block
                 .data_blocks()
-                .flat_map(|block| parse_data_block(&reader, block.unwrap(), stride)),
+                .flat_map(|block| parse_data_block(&reader, &block.unwrap(), stride)),
         );
     }
     blocks
@@ -1406,7 +1406,7 @@ fn index_element_blocks(
 
 fn parse_data_block(
     source: &impl RangeReader,
-    reference: format::ExtensibleArrayDataBlockRef<'_>,
+    reference: &format::ExtensibleArrayDataBlockRef<'_>,
     stride: NonZeroU64,
 ) -> Vec<ElementBlock> {
     let range = reference.parse_range();

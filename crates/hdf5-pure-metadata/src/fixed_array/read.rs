@@ -62,7 +62,7 @@ pub fn read_chunks(
     if let Some(range) = block.unpaged_prefix_range()? {
         let bytes = read_stored_range(file, range)?;
         let unpaged = block.parse_unpaged_prefix(FileRegion::new(range, &bytes)?)?;
-        verify_unpaged(file, unpaged)?;
+        verify_unpaged(file, &unpaged)?;
         let mut first_slot = 0;
         while let Some(window) = unpaged.window(first_slot, ENTRY_WINDOW_ENTRIES)? {
             let range = window.parse_range();
@@ -138,7 +138,7 @@ pub fn read_header(
 /// errors from [`ReadAt`], and [`FormatError::ChecksumMismatch`] if the checksum does not match.
 fn verify_unpaged(
     file: &(impl ReadAt<RelativeAddress> + ?Sized),
-    unpaged: FixedArrayUnpaged,
+    unpaged: &FixedArrayUnpaged,
 ) -> Result<(), FormatError> {
     let range = unpaged.checksum_range()?;
     let bytes = read_stored_range(file, range)?;

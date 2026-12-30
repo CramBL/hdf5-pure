@@ -38,25 +38,33 @@ impl ByteLength {
     }
 
     /// Returns a positive byte length, or [`None`] if this length is zero.
-    pub fn nonzero(self) -> Option<NonZeroByteLength> {
+    pub const fn nonzero(self) -> Option<NonZeroByteLength> {
         NonZeroByteLength::new(self.0)
     }
 
     /// Adds `other`, returning [`None`] on [`u64`] overflow.
-    pub fn checked_add(self, other: Self) -> Option<Self> {
-        self.0.checked_add(other.0).map(Self)
+    pub const fn checked_add(self, other: Self) -> Option<Self> {
+        match self.0.checked_add(other.0) {
+            Some(value) => Some(Self(value)),
+            None => None,
+        }
     }
 
     /// Subtracts `other`, returning [`None`] if it exceeds this length.
-    pub fn checked_sub(self, other: Self) -> Option<Self> {
-        self.0.checked_sub(other.0).map(Self)
+    pub const fn checked_sub(self, other: Self) -> Option<Self> {
+        match self.0.checked_sub(other.0) {
+            Some(value) => Some(Self(value)),
+            None => None,
+        }
     }
 
     /// Returns the element count, or [`None`] if this length is not a multiple of `size`.
-    pub fn elements(self, size: ElementSize) -> Option<ElementCount> {
-        self.0
-            .is_multiple_of(size.get())
-            .then(|| ElementCount::new(self.0 / size.get()))
+    pub const fn elements(self, size: ElementSize) -> Option<ElementCount> {
+        if self.0.is_multiple_of(size.get()) {
+            Some(ElementCount::new(self.0 / size.get()))
+        } else {
+            None
+        }
     }
 
     /// Converts the byte length to [`usize`].

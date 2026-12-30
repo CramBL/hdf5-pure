@@ -416,7 +416,7 @@ fn public_file_space_queries_observe_publication_after_opening() {
         .with_data::<i32>(&[11, 22, 33, 44]);
     builder
         .create_dataset("remove")
-        .with_data::<u8>(&[7; 8_192]);
+        .with_data::<u8>(&vec![7; 8_192]);
     builder.write(&path).unwrap();
     let file = File::open_rw_with_options(&path, properties()).unwrap();
     let before = file.file_space_info().unwrap().unwrap();

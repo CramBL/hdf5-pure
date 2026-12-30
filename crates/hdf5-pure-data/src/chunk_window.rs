@@ -76,7 +76,7 @@ mod tests {
         let datatype = make_u8_type();
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
-        let region = ReadRegion::parse(spec, start, count).unwrap();
+        let region = ReadRegion::parse(&spec, start, count).unwrap();
         let geometry_ds = if chunk_dims.len() == shape.len() {
             shape
         } else {
@@ -128,7 +128,7 @@ mod tests {
         let slab = Hyperslab::starting_at(&[3, 4])
             .with_count(&[3, 1])
             .with_stride(&[10, u64::MAX]);
-        let region = ReadRegion::parse_hyperslab(spec, &slab).unwrap();
+        let region = ReadRegion::parse_hyperslab(&spec, &slab).unwrap();
         let from_region = super::from_region(&region, geometry).unwrap();
         let expected = ChunkWindow::from_axis_ranges([3..24, 4..5], &[4, 5]).unwrap();
         assert_eq!(from_region, expected);

@@ -99,6 +99,7 @@ impl<'a> MetadataBytes<'a> {
     }
 
     /// Returns the physical file position of the first byte.
+    #[inline]
     pub fn offset(&self) -> u64 {
         self.range().start().get()
     }
@@ -155,6 +156,7 @@ impl<'a> MetadataBytes<'a> {
 }
 
 impl AsRef<[u8]> for MetadataBytes<'_> {
+    #[inline]
     fn as_ref(&self) -> &[u8] {
         match &self.backing {
             MetadataBacking::Borrowed(region) => region.bytes(),
@@ -166,6 +168,7 @@ impl AsRef<[u8]> for MetadataBytes<'_> {
 impl Deref for MetadataBytes<'_> {
     type Target = [u8];
 
+    #[inline]
     fn deref(&self) -> &Self::Target {
         self.as_ref()
     }
@@ -234,12 +237,14 @@ impl<'a> MetadataBytesExt<'a> for MetadataBytes<'a> {
         })
     }
 
+    #[inline]
     fn from_region(region: FileRegion<'a>) -> Self {
         Self {
             backing: MetadataBacking::Borrowed(region),
         }
     }
 
+    #[inline]
     fn range(&self) -> FileRange {
         match &self.backing {
             MetadataBacking::Borrowed(region) => region.range(),
@@ -247,6 +252,7 @@ impl<'a> MetadataBytesExt<'a> for MetadataBytes<'a> {
         }
     }
 
+    #[inline]
     fn region(&self) -> FileRegion<'_> {
         FileRegion::from(self)
     }
@@ -335,17 +341,20 @@ impl<'a> MetadataFrame<'a> {
     }
 
     /// Returns the complete slice beginning at the frame's origin.
-    pub fn bytes(self) -> &'a [u8] {
+    #[inline]
+    pub const fn bytes(self) -> &'a [u8] {
         self.region.bytes()
     }
 
     /// Returns the physical interval covered by the slice.
-    pub fn range(self) -> FileRange {
+    #[inline]
+    pub const fn range(self) -> FileRange {
         self.region.range()
     }
 
     /// Returns the physical position of the slice's first byte.
-    pub fn origin(self) -> PhysicalAddress {
+    #[inline]
+    pub const fn origin(self) -> PhysicalAddress {
         self.region.range().start()
     }
 

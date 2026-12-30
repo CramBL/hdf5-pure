@@ -90,7 +90,7 @@ fn buffered_flush_modes_retire_replaced_tails(#[case] owned: bool) {
         appender.flush().unwrap();
         assert_retired_chunk_is_reusable(&file, &predecessor);
         let predecessor = current_tail(&file);
-        appender.append(&[3.0_f64; 520]).unwrap();
+        appender.append(&vec![3.0_f64; 520]).unwrap();
         assert_retired_chunk_is_reusable(&file, &predecessor);
         assert_eq!(appender.buffered_elements(), 19);
         appender.flush().unwrap();
@@ -107,7 +107,7 @@ fn buffered_flush_modes_retire_replaced_tails(#[case] owned: bool) {
         appender.flush().unwrap();
         assert_retired_chunk_is_reusable(&file, &predecessor);
         let predecessor = current_tail(&file);
-        appender.append(&[3.0_f64; 520]).unwrap();
+        appender.append(&vec![3.0_f64; 520]).unwrap();
         assert_retired_chunk_is_reusable(&file, &predecessor);
         assert_eq!(appender.buffered_elements(), 19);
         appender.flush().unwrap();

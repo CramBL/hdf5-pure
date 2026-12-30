@@ -886,7 +886,9 @@ fn a_reopened_paged_session_reuses_each_page_type_in_its_own_pages(
     let path = temp::temp_path(&format!("persisted_page_types_{userblock}.h5"));
     let mut builder = userblock_builder(userblock);
     builder.create_dataset("a").with_data::<i32>(&[1; 100]);
-    builder.create_dataset("pages").with_data::<i32>(&[2; 2048]);
+    builder
+        .create_dataset("pages")
+        .with_data::<i32>(&vec![2; 2048]);
     builder.create_dataset("c").with_data::<i32>(&[3; 100]);
     Strategy::Page.configure(&mut builder, true);
     builder.write(&path).unwrap();

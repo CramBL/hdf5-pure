@@ -229,7 +229,7 @@ fn failed_provisional_tail_truncation_blocks_later_publication() {
         .unwrap();
     let allocation = engine
         .store()
-        .allocate(&[7; 16_384], AllocationClass::Raw)
+        .allocate(&vec![7; 16_384], AllocationClass::Raw)
         .unwrap();
     assert!(allocation.range().start().get() >= before.len() as u64);
     let error = engine.store().publish_allocations().err().unwrap();

@@ -35,6 +35,7 @@ impl<'a> FillPattern<'a> {
     ///
     /// Returns [`Self::ZERO`] for [`FillTime::Never`], or if `bytes` is absent,
     /// all zero, or differs in length from `elem_size`.
+    #[inline]
     pub fn new(fill_time: FillTime, bytes: Option<&'a [u8]>, elem_size: NonZeroUsize) -> Self {
         match effective_fill_bytes(fill_time, bytes).filter(|bytes| bytes.len() == elem_size.get())
         {
@@ -47,11 +48,13 @@ impl<'a> FillPattern<'a> {
     ///
     /// Returns [`Self::ZERO`] if `bytes` is absent, all zero, or differs in length from
     /// `elem_size`.
+    #[inline]
     pub fn from_value(bytes: Option<&'a [u8]>, elem_size: NonZeroUsize) -> Self {
         Self::new(FillTime::IfSet, bytes, elem_size)
     }
 
     /// Creates a fill pattern from a Fill Value message.
+    #[inline]
     pub fn from_message(msg: &'a FillValueMessage, elem_size: NonZeroUsize) -> Self {
         Self::new(msg.fill_time(), msg.value(), elem_size)
     }
@@ -74,9 +77,10 @@ impl<'a> FillPattern<'a> {
     /// Applies a fill-write policy to this pattern.
     ///
     /// Returns [`Self::ZERO`] for [`FillTime::Never`], and `self` otherwise.
+    #[inline]
     #[must_use]
-    pub fn for_fill_time(self, fill_time: FillTime) -> Self {
-        if fill_time == FillTime::Never {
+    pub const fn for_fill_time(self, fill_time: FillTime) -> Self {
+        if matches!(fill_time, FillTime::Never) {
             Self::ZERO
         } else {
             self
@@ -93,7 +97,8 @@ impl<'a> FillPattern<'a> {
     /// Returns [`FormatError::UnreadableFillValue`] if `self` is [`Self::UNKNOWN`],
     /// since recording an unreadable fill value as zero would cause a decoder to
     /// treat real zeros as fill values.
-    pub fn element(self) -> Result<Option<&'a [u8]>, FormatError> {
+    #[inline]
+    pub const fn element(self) -> Result<Option<&'a [u8]>, FormatError> {
         match self.0 {
             FillKind::Zero => Ok(None),
             FillKind::Value(element) => Ok(Some(element)),
@@ -221,6 +226,7 @@ impl PaddingFill {
     }
 }
 
+#[inline]
 fn effective_fill_bytes(fill_time: FillTime, bytes: Option<&[u8]>) -> Option<&[u8]> {
     if fill_time == FillTime::Never {
         return None;

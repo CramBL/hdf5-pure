@@ -48,10 +48,12 @@ impl<'a> OpenedSource<'a> {
 }
 
 impl OriginalSource for OpenedSource<'_> {
+    #[inline]
     fn format(&self) -> ImageFormat {
         self.format
     }
 
+    #[inline]
     fn resident_bytes(&self) -> Option<&[u8]> {
         match self.backing {
             Backing::Bytes(bytes) => Some(bytes.0),

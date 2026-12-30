@@ -2,9 +2,11 @@ use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::num::NonZeroU32;
 
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::Datatype;
+use hdf5_pure_core::FilterId;
 use hdf5_pure_core::FixedAscii;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_format::__private::DataLayout;
@@ -17,6 +19,7 @@ use crate::chunk_cache::ChunkCacheConfig;
 use crate::edit::{PersistedFreeSpacePolicy, WriteEngine};
 use crate::error::{Error, FormatError};
 use crate::image::InMemoryBackend;
+use crate::layout_info::{Filter, FilterParameters};
 use crate::source::{BytesSource, MetadataCacheConfig};
 use crate::type_builders::{GroupBuilder, GroupBuilderExt as _};
 use crate::writer::FileBuilder;
@@ -611,6 +614,110 @@ fn immutable_read_only_contiguous_fallback_preserves_values_through_weak_close_a
     assert!(matches!(decoded_err, Error::FileClosed), "{decoded_err:?}");
     let raw_err = dataset.read_raw().unwrap_err();
     assert!(matches!(raw_err, Error::FileClosed), "{raw_err:?}");
+}
+
+#[test]
+fn dataset_is_chunked_reports_chunked_storage_for_stored_and_staged_datasets() {
+    let mut builder = FileBuilder::new();
+    builder.create_dataset("contiguous").with_data(&[1_i32, 2]);
+    builder
+        .create_dataset("chunked")
+        .with_data(&[1_i32, 2, 3, 4])
+        .with_chunks(&[2]);
+    let engine = WriteEngine::open_storage(
+        InMemoryBackend::from_vec(builder.finish().unwrap()),
+        MetadataCacheConfig::default(),
+        PersistedFreeSpacePolicy::Strict,
+    )
+    .unwrap();
+    let file = File::from_test_edit_session(engine, FileAccessProperties::new()).unwrap();
+
+    assert!(!file.dataset("contiguous").unwrap().is_chunked());
+    assert!(file.dataset("chunked").unwrap().is_chunked());
+
+    let staged_contiguous = file
+        .root()
+        .create_dataset("staged_contiguous", |dataset| {
+            dataset.with_data(&[5_i32, 6]);
+        })
+        .unwrap();
+    let staged_chunked = file
+        .root()
+        .create_dataset("staged_chunked", |dataset| {
+            dataset.with_data(&[5_i32, 6, 7, 8]).with_chunks(&[2]);
+        })
+        .unwrap();
+    assert!(!staged_contiguous.is_chunked());
+    assert!(staged_chunked.is_chunked());
+}
+
+#[test]
+fn dataset_filter_pipeline_returns_stored_and_staged_filters_in_order() {
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("unfiltered")
+        .with_data(&[1_u32, 2])
+        .with_chunks(&[2]);
+    builder
+        .create_dataset("filtered")
+        .with_data(&[1_u32, 2, 3, 4])
+        .with_chunks(&[2])
+        .with_shuffle()
+        .with_fletcher32();
+    let engine = WriteEngine::open_storage(
+        InMemoryBackend::from_vec(builder.finish().unwrap()),
+        MetadataCacheConfig::default(),
+        PersistedFreeSpacePolicy::Strict,
+    )
+    .unwrap();
+    let file = File::from_test_edit_session(engine, FileAccessProperties::new()).unwrap();
+
+    assert_eq!(
+        file.dataset("unfiltered")
+            .unwrap()
+            .filter_pipeline()
+            .unwrap(),
+        Vec::<Filter>::new()
+    );
+
+    let stored = file.dataset("filtered").unwrap().filter_pipeline().unwrap();
+    assert_eq!(stored.len(), 2);
+    assert_eq!(stored[0].id(), FilterId::Shuffle);
+    assert_eq!(
+        stored[0].parameters(),
+        FilterParameters::Shuffle(NonZeroU32::new(4).unwrap())
+    );
+    assert_eq!(stored[0].client_data(), &[4]);
+    assert_eq!(stored[1].id(), FilterId::Fletcher32);
+    assert_eq!(stored[1].parameters(), FilterParameters::Fletcher32);
+    assert_eq!(stored[1].client_data(), &[]);
+
+    let staged_dataset = file
+        .root()
+        .create_dataset("staged_filtered", |dataset| {
+            dataset
+                .with_data(&[1_u32, 2, 3, 4])
+                .with_chunks(&[2])
+                .with_shuffle()
+                .with_fletcher32();
+        })
+        .unwrap();
+    let staged = staged_dataset.filter_pipeline().unwrap();
+    assert_eq!(staged.len(), 2);
+    assert_eq!(staged[0].id(), FilterId::Shuffle);
+    assert_eq!(
+        staged[0].parameters(),
+        FilterParameters::Shuffle(NonZeroU32::new(4).unwrap())
+    );
+    assert_eq!(staged[0].recorded_name(), None);
+    assert_eq!(staged[0].client_data(), &[]);
+    assert_eq!(staged[1].id(), FilterId::Fletcher32);
+    assert_eq!(staged[1].parameters(), FilterParameters::Fletcher32);
+    assert_eq!(staged[1].recorded_name(), None);
+    assert_eq!(staged[1].client_data(), &[]);
+
+    file.commit().unwrap();
+    assert_eq!(staged_dataset.filter_pipeline().unwrap(), stored);
 }
 
 #[cfg(feature = "std")]

@@ -538,7 +538,7 @@ fn reusable_trailing_runs_below_limit_defer_truncation_until_close(
         .with_data::<i32>(&[10, 20, 30, 40]);
     builder
         .create_dataset("target")
-        .with_data::<u8>(&[0x22; 12_288]);
+        .with_data::<u8>(&vec![0x22; 12_288]);
     builder.write(&path).unwrap();
     let initial_size = std::fs::metadata(&path).unwrap().len();
 

@@ -5325,6 +5325,11 @@ impl Dataset {
         if self.state.is_some() {
             return Ok(None);
         }
+        self.read_staged_meta()
+    }
+
+    #[inline(never)]
+    fn read_staged_meta(&self) -> Result<Option<StagedMeta>, Error> {
         self.file
             .with_read_section(|section| self.staged_meta_in(section))
     }
@@ -5391,6 +5396,24 @@ impl Dataset {
             }
         }
         self.with_state(|section, state| parse(&state.messages_in(section)))
+    }
+
+    fn with_messages_or_staged<R>(
+        &self,
+        from_staged: impl FnOnce(StagedMeta) -> Result<R, Error>,
+        mut from_messages: impl FnMut(&DatasetMessages<'_>) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        if let Some(state) = self.current_state(self.file.content_revision()) {
+            let messages = state.inline_messages(self.file.widths);
+            let parsed = from_messages(&messages);
+            if !messages.needs_section() {
+                return parsed;
+            }
+        }
+        if let Some(meta) = self.staged_meta()? {
+            return from_staged(meta);
+        }
+        self.with_state(|section, state| from_messages(&state.messages_in(section)))
     }
 
     fn current_state(&self, content_revision: u64) -> Option<Shared<DatasetState>> {
@@ -6458,10 +6481,12 @@ impl Dataset {
     /// Returns [`Error::MissingMessage`] if the object header has no Dataspace message, or
     /// [`Error::Format`] if the message is malformed.
     pub fn shape(&self) -> Result<Vec<u64>, Error> {
-        if let Some(meta) = self.staged_meta()? {
-            return Ok(meta.dimensions);
+        if let Some(state) = self.current_state(self.file.content_revision())
+            && let Some(dataspace) = state.kept_dataspace()
+        {
+            return Ok(dataspace.dimensions().to_vec());
         }
-        self.with_messages(|messages| Ok(messages.dataspace()?.dimensions().to_vec()))
+        self.resolve_shape()
     }
 
     /// Returns the dataset's maximum dimensions, when it is extensible.
@@ -6512,15 +6537,14 @@ impl Dataset {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn maxshape(&self) -> Result<Option<Vec<MaxExtent>>, Error> {
-        if let Some(meta) = self.staged_meta()? {
-            return Ok(meta.maxshape);
-        }
-        self.with_messages(|messages| {
-            Ok(messages
-                .dataspace()?
+        if let Some(state) = self.current_state(self.file.content_revision())
+            && let Some(dataspace) = state.kept_dataspace()
+        {
+            return Ok(dataspace
                 .extensible_max_dimensions()
-                .map(<[MaxExtent]>::to_vec))
-        })
+                .map(<[MaxExtent]>::to_vec));
+        }
+        self.resolve_maxshape()
     }
 
     /// Returns whether the dataset uses chunked storage.
@@ -6528,10 +6552,16 @@ impl Dataset {
     /// Filtered datasets are always chunked. Returns `false` when the layout cannot be read or is
     /// not chunked. A staged dataset returns the storage its builder selected.
     pub fn is_chunked(&self) -> bool {
-        if let Ok(Some(meta)) = self.staged_meta() {
-            return meta.chunked.is_some();
-        }
-        matches!(self.data_layout(), Ok(DataLayout::Chunked { .. }))
+        self.with_messages_or_staged(
+            |meta| Ok(meta.chunked.is_some()),
+            |messages| {
+                Ok(matches!(
+                    messages.data_layout()?,
+                    DataLayout::Chunked { .. }
+                ))
+            },
+        )
+        .unwrap_or(false)
     }
 
     /// Returns the dataset's chunk dimensions, one per rank, or `Ok(None)` if not chunked.
@@ -6545,21 +6575,21 @@ impl Dataset {
     /// Returns [`Error::Format`] if the data-layout message or dataspace cannot be parsed.
     /// Propagates errors from resolving the dataset or reading its metadata.
     pub fn chunk_shape(&self) -> Result<Option<Vec<u64>>, Error> {
-        if let Some(meta) = self.staged_meta()? {
-            return Ok(meta.chunked.map(|chunked| chunked.chunk_shape));
-        }
-        self.with_messages(|messages| {
-            let DataLayout::Chunked {
-                chunk_dimensions, ..
-            } = messages.data_layout()?
-            else {
-                return Ok(None);
-            };
-            Ok(strip_element_dimension(
-                &chunk_dimensions,
-                messages.dataspace()?,
-            ))
-        })
+        self.with_messages_or_staged(
+            |meta| Ok(meta.chunked.map(|chunked| chunked.chunk_shape)),
+            |messages| {
+                let DataLayout::Chunked {
+                    chunk_dimensions, ..
+                } = messages.data_layout()?
+                else {
+                    return Ok(None);
+                };
+                Ok(strip_element_dimension(
+                    &chunk_dimensions,
+                    messages.dataspace()?,
+                ))
+            },
+        )
     }
 
     /// Returns the filter identifiers in application order.
@@ -6576,19 +6606,24 @@ impl Dataset {
     /// is zero. Propagates errors from resolving the dataset, reading its metadata, or parsing
     /// messages.
     pub fn filters(&self) -> Result<Vec<FilterId>, Error> {
-        if let Some(meta) = self.staged_meta()? {
-            return Ok(meta
-                .filters
-                .into_iter()
-                .map(|spec| spec.kind.filter_id())
-                .collect());
-        }
-        self.filter_pipeline_parsed()?
-            .into_iter()
-            .flat_map(FilterPipeline::into_filters)
-            .map(|description| FilterId::try_from(description.filter_id))
-            .collect::<Result<_, _>>()
-            .map_err(Error::from)
+        self.with_messages_or_staged(
+            |meta| {
+                Ok(meta
+                    .filters
+                    .into_iter()
+                    .map(|spec| spec.kind.filter_id())
+                    .collect())
+            },
+            |messages| {
+                messages
+                    .filter_pipeline()?
+                    .into_iter()
+                    .flat_map(FilterPipeline::into_filters)
+                    .map(|description| FilterId::try_from(description.filter_id))
+                    .collect::<Result<_, _>>()
+                    .map_err(Error::from)
+            },
+        )
     }
 
     /// Returns how and where this dataset's raw data is stored: compact, contiguous, chunked, or
@@ -6614,10 +6649,7 @@ impl Dataset {
     /// parameters cannot be parsed. Propagates errors from resolving the dataset or reading its
     /// metadata.
     pub fn layout(&self) -> Result<Layout, Error> {
-        if let Some(meta) = self.staged_meta()? {
-            return meta.layout();
-        }
-        self.with_messages(|messages| {
+        self.with_messages_or_staged(StagedMeta::layout, |messages| {
             Ok(match messages.data_layout()? {
                 DataLayout::Compact { data } => Layout::Compact {
                     size: data.len() as u64,
@@ -6661,15 +6693,17 @@ impl Dataset {
     /// Returns [`Error::Format`] if the data-layout message or staged chunk-index parameters
     /// cannot be parsed. Propagates errors from resolving the dataset or reading its metadata.
     pub fn chunk_index(&self) -> Result<Option<ChunkIndex>, Error> {
-        if let Some(meta) = self.staged_meta()? {
-            return meta.chunk_index();
-        }
-        match self.data_layout()? {
-            DataLayout::Chunked { index, .. } => Ok(Some(ChunkIndex::from_layout(index))),
-            DataLayout::Compact { .. } | DataLayout::Contiguous { .. } | DataLayout::Virtual => {
-                Ok(None)
-            }
-        }
+        self.with_messages_or_staged(
+            |meta| meta.chunk_index(),
+            |messages| {
+                Ok(match messages.data_layout()? {
+                    DataLayout::Chunked { index, .. } => Some(ChunkIndex::from_layout(index)),
+                    DataLayout::Compact { .. }
+                    | DataLayout::Contiguous { .. }
+                    | DataLayout::Virtual => None,
+                })
+            },
+        )
     }
 
     /// Returns every allocated chunk in index order, with its originating filter pipeline.
@@ -6741,25 +6775,26 @@ impl Dataset {
     /// shuffle filter's element size is invalid. Propagates errors from resolving the dataset,
     /// reading its metadata, or parsing messages.
     pub fn filter_pipeline(&self) -> Result<Vec<Filter>, Error> {
-        if let Some(meta) = self.staged_meta()? {
-            let width = self.file.widths.offsets;
-            let datatype = &meta.datatype;
-            return meta
-                .filters
-                .into_iter()
-                .map(|spec| {
-                    Filter::from_staged(spec, || {
-                        hdf5_pure_format::__private::stored_element_size(datatype, width)
-                    })
-                })
-                .collect::<Result<_, _>>()
-                .map_err(Error::from);
-        }
+        let width = self.file.widths.offsets;
         #[expect(
             clippy::redundant_closure_for_method_calls,
             reason = "method item fixes the DatasetMessages lifetime and fails the higher-ranked bound"
         )]
-        self.with_messages(|messages| messages.filters())
+        self.with_messages_or_staged(
+            |meta| {
+                let datatype = &meta.datatype;
+                meta.filters
+                    .into_iter()
+                    .map(|spec| {
+                        Filter::from_staged(spec, || {
+                            hdf5_pure_format::__private::stored_element_size(datatype, width)
+                        })
+                    })
+                    .collect::<Result<_, _>>()
+                    .map_err(Error::from)
+            },
+            |messages| messages.filters(),
+        )
     }
 
     /// Returns the absolute file position of `address`, and `None` where a layout message stores
@@ -6809,12 +6844,12 @@ impl Dataset {
     /// datatype parsing errors.
     pub fn element_size(&self) -> Result<u64, Error> {
         let width = self.file.widths.offsets;
-        let size = if let Some(meta) = self.staged_meta()? {
-            hdf5_pure_format::__private::stored_element_size(&meta.datatype, width)?
-        } else {
-            self.with_messages(|messages| Ok(messages.datatype()?.element_size_at(width)?))?
-        };
-        Ok(NonZeroU64::from(size).get())
+        if let Some(state) = self.current_state(self.file.content_revision())
+            && let Some(datatype) = state.kept_datatype()
+        {
+            return Ok(NonZeroU64::from(datatype.element_size_at(width)?).get());
+        }
+        self.resolve_element_size()
     }
 
     /// Returns the dataset's fill time policy.
@@ -7134,9 +7169,10 @@ impl Dataset {
                     .read_vlen_strings(&descriptors)
                     .map(ElementRead::Decoded);
             }
-            let prepared = reader.prepare()?;
-            let bytes = reader.read_bytes(prepared.spec()?)?;
-            Ok(prepared.into_stored(bytes))
+            reader.with_prepared(|prepared| {
+                let bytes = reader.read_bytes(&prepared.spec()?)?;
+                Ok(prepared.into_stored(bytes))
+            })
         })?
         .into_strings()
     }
@@ -7153,9 +7189,10 @@ impl Dataset {
     pub fn vlen_string_payload_size(&self) -> Result<u64, Error> {
         let (bytes, count) = self.with_reader(|reader| {
             require_vlen_string(reader.datatype()?)?;
-            let prepared = reader.prepare()?;
-            let bytes = reader.read_bytes(prepared.spec()?)?;
-            Ok((bytes, prepared.dataspace.element_count()?))
+            reader.with_prepared(|prepared| {
+                let bytes = reader.read_bytes(&prepared.spec()?)?;
+                Ok((bytes, prepared.dataspace.element_count()?))
+            })
         })?;
         Ok(data::vlen_string_payload_size(
             &bytes,
@@ -7314,7 +7351,7 @@ impl Dataset {
             });
         }
         self.with_reader(|reader| {
-            let raw = reader.read_bytes(reader.prepare()?.spec()?)?;
+            let raw = reader.read_raw_bytes()?;
             let extracted = data::extract_embedded_vl_descriptors(&raw, slots, n, options)?;
             let mut objects = Vec::with_capacity(extracted.offsets.len());
             for slot in &extracted.slots {
@@ -7426,10 +7463,12 @@ impl Dataset {
     /// contains more than 64 descriptions, including the outer description.
     /// Propagates errors resolving the dataset and reading the message.
     pub fn datatype(&self) -> Result<Datatype, Error> {
-        if let Some(meta) = self.staged_meta()? {
-            return Ok(meta.datatype);
+        if let Some(state) = self.current_state(self.file.content_revision())
+            && let Some(datatype) = state.kept_datatype()
+        {
+            return Ok(datatype.datatype().clone());
         }
-        self.with_messages(|messages| Ok(messages.datatype()?.datatype().clone()))
+        self.resolve_datatype()
     }
 
     /// Returns the object-header address of this dataset's committed element type, as its
@@ -7456,14 +7495,6 @@ impl Dataset {
             reason = "method item fixes the DatasetMessages lifetime and fails the higher-ranked bound"
         )]
         self.with_messages(|messages| messages.data_layout())
-    }
-
-    pub(crate) fn filter_pipeline_parsed(&self) -> Result<Option<FilterPipeline>, Error> {
-        #[expect(
-            clippy::redundant_closure_for_method_calls,
-            reason = "method item fixes the DatasetMessages lifetime and fails the higher-ranked bound"
-        )]
-        self.with_messages(|messages| messages.filter_pipeline())
     }
 
     /// Returns the current header, with the body of its Filter Pipeline message if that message is
@@ -7540,8 +7571,14 @@ impl Dataset {
     pub fn read_raw(&self) -> Result<Vec<u8>, Error> {
         match self.read_cached_whole_raw()? {
             CachedWholeRead::Hit(bytes) => Ok(bytes),
-            CachedWholeRead::Fallback(state) => self
-                .with_fallback_reader(state, |reader| reader.read_bytes(reader.prepare()?.spec()?)),
+            CachedWholeRead::Fallback(state) =>
+            {
+                #[expect(
+                    clippy::redundant_closure_for_method_calls,
+                    reason = "method item fixes the DatasetReader lifetime and fails the higher-ranked bound"
+                )]
+                self.with_fallback_reader(state, |reader| reader.read_raw_bytes())
+            }
         }
     }
 
@@ -8219,9 +8256,10 @@ impl Dataset {
     pub fn read_compound<T: H5Compound>(&self) -> Result<Vec<T>, Error> {
         let (bytes, datatype) = self.with_reader(|reader| {
             data::require_compound_size(reader.datatype()?)?;
-            let prepared = reader.prepare()?;
-            let bytes = reader.read_bytes(prepared.spec()?)?;
-            Ok((bytes, Shared::clone(prepared.datatype)))
+            reader.with_prepared(|prepared| {
+                let bytes = reader.read_bytes(&prepared.spec()?)?;
+                Ok((bytes, Shared::clone(prepared.datatype)))
+            })
         })?;
         Ok(data::decode_compound_slice(datatype.datatype(), &bytes)?)
     }
@@ -8260,7 +8298,7 @@ impl Dataset {
                 return Ok(None);
             };
             let reader = DatasetReader::stored(self, section, state);
-            let bytes = reader.read_bytes(reader.prepare()?.spec()?)?;
+            let bytes = reader.read_raw_bytes()?;
             Ok(Some((stored.trim_end_matches('\0').to_owned(), bytes)))
         })?;
         let Some((stored, bytes)) = hashed else {
@@ -8276,7 +8314,9 @@ impl Dataset {
 
     fn read_raw_selection(&self, request: RegionRequest<'_>) -> Result<Vec<u8>, Error> {
         self.with_reader(|reader| {
-            reader.read_region_bytes(&request.parse(reader.prepare()?.spec()?)?)
+            reader.with_prepared(|prepared| {
+                reader.read_region_bytes(&request.parse(&prepared.spec()?)?)
+            })
         })
     }
 
@@ -8285,10 +8325,51 @@ impl Dataset {
         request: RegionRequest<'_>,
     ) -> Result<(Vec<u8>, Datatype), Error> {
         self.with_reader(|reader| {
-            let prepared = reader.prepare()?;
-            let bytes = reader.read_region_bytes(&request.parse(prepared.spec()?)?)?;
-            Ok((bytes, prepared.datatype.datatype().clone()))
+            reader.with_prepared(|prepared| {
+                let bytes = reader.read_region_bytes(&request.parse(&prepared.spec()?)?)?;
+                Ok((bytes, prepared.datatype.datatype().clone()))
+            })
         })
+    }
+
+    #[inline(never)]
+    fn resolve_shape(&self) -> Result<Vec<u64>, Error> {
+        if let Some(meta) = self.staged_meta()? {
+            return Ok(meta.dimensions);
+        }
+        self.with_messages(|messages| Ok(messages.dataspace()?.dimensions().to_vec()))
+    }
+
+    #[inline(never)]
+    fn resolve_maxshape(&self) -> Result<Option<Vec<MaxExtent>>, Error> {
+        if let Some(meta) = self.staged_meta()? {
+            return Ok(meta.maxshape);
+        }
+        self.with_messages(|messages| {
+            Ok(messages
+                .dataspace()?
+                .extensible_max_dimensions()
+                .map(<[MaxExtent]>::to_vec))
+        })
+    }
+
+    #[inline(never)]
+    fn resolve_datatype(&self) -> Result<Datatype, Error> {
+        if let Some(meta) = self.staged_meta()? {
+            return Ok(meta.datatype);
+        }
+        self.with_messages(|messages| Ok(messages.datatype()?.datatype().clone()))
+    }
+
+    #[inline(never)]
+    fn resolve_element_size(&self) -> Result<u64, Error> {
+        let width = self.file.widths.offsets;
+        let size = if let Some(meta) = self.staged_meta()? {
+            hdf5_pure_format::__private::stored_element_size(&meta.datatype, width)?
+        } else {
+            self.with_messages(|messages| Ok(messages.datatype()?.element_size_at(width)?))?
+        };
+        Ok(NonZeroU64::from(size).get())
     }
 }
 

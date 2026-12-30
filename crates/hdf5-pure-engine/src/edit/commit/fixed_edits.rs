@@ -999,7 +999,7 @@ impl WriteEngine {
 
         let creations = PlannedCreations::plan(
             self,
-            CreationPlanInputs {
+            &CreationPlanInputs {
                 new_group_paths: &new_groups,
                 new_group_attrs: &new_group_attrs,
                 datasets: self.staged.datasets(),

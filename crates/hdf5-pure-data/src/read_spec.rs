@@ -126,7 +126,8 @@ impl<'a> RawReadSpec<'a> {
     /// # Errors
     ///
     /// Never returns an error because construction establishes a nonzero element width.
-    pub fn element_size(&self) -> Result<NonZeroU32, FormatError> {
+    #[inline]
+    pub const fn element_size(&self) -> Result<NonZeroU32, FormatError> {
         Ok(self.element_size)
     }
 
@@ -141,32 +142,38 @@ impl<'a> RawReadSpec<'a> {
     }
 
     /// Returns the dataset's storage layout.
-    pub fn storage(&self) -> RawReadStorage<'a> {
+    #[inline]
+    pub const fn storage(&self) -> RawReadStorage<'a> {
         self.storage
     }
 
     /// Returns the dataset's dataspace.
-    pub fn dataspace(&self) -> &'a Dataspace {
+    #[inline]
+    pub const fn dataspace(&self) -> &'a Dataspace {
         self.dataspace
     }
 
     /// Returns the dataset's datatype.
-    pub fn datatype(&self) -> &'a Datatype {
+    #[inline]
+    pub const fn datatype(&self) -> &'a Datatype {
         self.datatype
     }
 
     /// Returns the filter pipeline applied to stored chunks, if any.
-    pub fn pipeline(&self) -> Option<&'a FilterPipeline> {
+    #[inline]
+    pub const fn pipeline(&self) -> Option<&'a FilterPipeline> {
         self.pipeline
     }
 
     /// Returns the fill pattern for unallocated storage.
-    pub fn fill(&self) -> FillPattern<'a> {
+    #[inline]
+    pub const fn fill(&self) -> FillPattern<'a> {
         self.fill
     }
 
     /// Returns the logical dataset byte length.
-    pub(crate) fn dataset_byte_len(&self) -> DatasetByteLen {
+    #[inline]
+    pub(crate) const fn dataset_byte_len(&self) -> DatasetByteLen {
         self.byte_len
     }
 
@@ -180,7 +187,8 @@ impl<'a> RawReadSpec<'a> {
     }
 
     /// Returns the logical dataset byte length as a [`u64`].
-    pub fn byte_len_u64(&self) -> u64 {
+    #[inline]
+    pub const fn byte_len_u64(&self) -> u64 {
         self.byte_len.get()
     }
 
@@ -309,7 +317,7 @@ impl DatasetByteLen {
     }
 
     /// Returns the logical dataset length in bytes.
-    pub(crate) fn get(self) -> u64 {
+    pub(crate) const fn get(self) -> u64 {
         self.0.get()
     }
 

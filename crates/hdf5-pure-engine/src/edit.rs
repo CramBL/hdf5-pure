@@ -1037,7 +1037,7 @@ impl OpeningExtension {
         let summary = WriteEngine::extension_summary(
             source,
             context,
-            Some(&mut |chunk| allocations.observe(chunk)),
+            Some(&mut |chunk| allocations.observe(&chunk)),
         )?;
         let ExtensionMessages {
             file_space: info,

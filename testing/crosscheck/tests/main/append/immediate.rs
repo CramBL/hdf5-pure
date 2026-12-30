@@ -168,16 +168,17 @@ fn appender_values_persist_across_staged_commits_and_native_writes(
     native.close().unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), completed);
     let native = libhdf5::File::open_rw(&path).unwrap();
+    let ceiling_data = vec![73_u8; 8192];
     let ceiling = native.dataset("ceiling").unwrap();
-    ceiling.write_raw(&[73_u8; 8192]).unwrap();
+    ceiling.write_raw(&ceiling_data).unwrap();
     drop(ceiling);
     if native_metadata {
         let dataset = native
             .new_dataset_builder()
-            .with_data(&[73_u8; 8192])
+            .with_data(&ceiling_data)
             .create("native")
             .unwrap();
-        assert_eq!(dataset.read_raw::<u8>().unwrap(), [73; 8192]);
+        assert_eq!(dataset.read_raw::<u8>().unwrap(), ceiling_data);
         drop(dataset);
     }
     native.close().unwrap();
@@ -188,12 +189,12 @@ fn appender_values_persist_across_staged_commits_and_native_writes(
     );
     assert_eq!(
         file.dataset("ceiling").unwrap().read::<u8>().unwrap(),
-        [73; 8192]
+        ceiling_data
     );
     if native_metadata {
         assert_eq!(
             file.dataset("native").unwrap().read::<u8>().unwrap(),
-            [73; 8192]
+            ceiling_data
         );
     }
     drop(file);

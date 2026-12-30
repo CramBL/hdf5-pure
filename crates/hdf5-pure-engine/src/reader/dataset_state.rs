@@ -2,7 +2,6 @@
 
 use alloc::vec::Vec;
 use core::num::NonZeroUsize;
-use core::ops::Deref;
 
 use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::MessageType;
@@ -67,27 +66,47 @@ impl DatasetState {
         }
     }
 
-    pub(super) fn kept_chunked_read_metadata(
+    pub(super) fn kept_datatype(&self) -> Option<&Shared<read::Datatype>> {
+        self.datatype.get()
+    }
+
+    pub(super) fn kept_dataspace(&self) -> Option<&Dataspace> {
+        self.dataspace.get()
+    }
+
+    pub(super) fn kept_read_metadata(
         &self,
     ) -> Option<(&Shared<read::Datatype>, &Dataspace, &StorageSettings)> {
         let storage = self.storage.get()?;
-        if !matches!(storage.layout, DataLayout::Chunked { .. }) {
-            return None;
-        }
         Some((self.datatype.get()?, self.dataspace.get()?, storage))
     }
 
-    /// Returns the kept storage settings, or else decodes them.
-    pub(super) fn storage(&self, section: &ReadSection<'_>) -> Result<ReadStorage<'_>, Error> {
-        if let Some(kept) = self.storage.get() {
-            return Ok(ReadStorage::Kept(kept));
-        }
-        let decoded = StorageSettings::decode(&self.messages_in(section), section)?;
-        Ok(if decoded.can_be_kept() {
-            ReadStorage::Kept(self.storage.get_or_init(|| decoded))
+    pub(super) fn kept_chunked_read_metadata(
+        &self,
+    ) -> Option<(&Shared<read::Datatype>, &Dataspace, &StorageSettings)> {
+        let (datatype, dataspace, storage) = self.kept_read_metadata()?;
+        matches!(storage.layout, DataLayout::Chunked { .. })
+            .then_some((datatype, dataspace, storage))
+    }
+
+    pub(super) fn with_storage<R>(
+        &self,
+        messages: &DatasetMessages<'_>,
+        section: &ReadSection<'_>,
+        read: impl FnOnce(&StorageSettings) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        let decoded;
+        let storage = if let Some(kept) = self.storage.get() {
+            kept
         } else {
-            ReadStorage::Decoded(decoded)
-        })
+            decoded = StorageSettings::decode(messages, section)?;
+            if decoded.can_be_kept() {
+                self.storage.get_or_init(|| decoded)
+            } else {
+                &decoded
+            }
+        };
+        read(storage)
     }
 
     /// Parses `shared_body`, or else the header's Filter Pipeline message, and retains the body,
@@ -169,23 +188,6 @@ impl<'a> DatasetMessages<'a> {
     }
 }
 
-/// Storage settings, kept in a [`DatasetState`] or decoded for one element read.
-pub(super) enum ReadStorage<'a> {
-    Decoded(StorageSettings),
-    Kept(&'a StorageSettings),
-}
-
-impl Deref for ReadStorage<'_> {
-    type Target = StorageSettings;
-
-    fn deref(&self) -> &StorageSettings {
-        match self {
-            Self::Decoded(settings) => settings,
-            Self::Kept(settings) => settings,
-        }
-    }
-}
-
 /// What an element read takes from the header besides the datatype and the dataspace.
 pub(super) struct StorageSettings {
     pub(super) layout: DataLayout,
@@ -196,6 +198,7 @@ pub(super) struct StorageSettings {
 
 impl StorageSettings {
     /// Decodes the dataset's storage messages, or rejects external storage.
+    #[inline(never)]
     fn decode(messages: &DatasetMessages<'_>, section: &ReadSection<'_>) -> Result<Self, Error> {
         if messages.has_external_storage() {
             return Err(FormatError::UnsupportedExternalStorage.into());

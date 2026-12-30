@@ -75,6 +75,7 @@ impl ByteWriter for Vec<u8> {
         self.resize(self.len() + n, 0u8);
         Ok(())
     }
+    #[inline]
     fn position(&self) -> PhysicalAddress {
         PhysicalAddress::new(self.len() as u64)
     }

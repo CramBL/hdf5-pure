@@ -579,7 +579,7 @@ impl IndexStorage {
             storage.data(
                 bytes,
                 context.superblock().eof_address().get(),
-                block.unwrap(),
+                &block.unwrap(),
             );
         }
         for secondary in index.super_blocks() {
@@ -599,7 +599,7 @@ impl IndexStorage {
                 storage.data(
                     bytes,
                     context.superblock().eof_address().get(),
-                    block.unwrap(),
+                    &block.unwrap(),
                 );
             }
         }
@@ -633,7 +633,7 @@ impl IndexStorage {
         });
     }
 
-    fn data(&mut self, bytes: &[u8], eof: u64, reference: ExtensibleArrayDataBlockRef<'_>) {
+    fn data(&mut self, bytes: &[u8], eof: u64, reference: &ExtensibleArrayDataBlockRef<'_>) {
         let range = reference.range();
         let parsed = reference.parse_range();
         self.push(bytes, eof, range, parsed);

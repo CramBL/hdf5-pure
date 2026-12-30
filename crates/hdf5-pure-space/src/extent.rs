@@ -63,6 +63,7 @@ impl Extent {
     }
 
     /// Returns one past the last byte of the extent.
+    #[inline]
     pub fn end(self) -> RelativeAddress {
         self.range.end()
     }
@@ -75,16 +76,19 @@ impl Extent {
     /// Returns whether the extent contains no bytes.
     ///
     /// Construction rejects empty ranges, so this always returns `false`.
-    pub fn is_empty(self) -> bool {
+    #[inline]
+    pub const fn is_empty(self) -> bool {
         false
     }
 
     /// Returns `true` if this extent touches `other` without overlapping it.
+    #[inline]
     pub fn adjoins(self, other: Self) -> bool {
         self.range().adjoins(other.range())
     }
 
     /// Returns `true` if the extents share at least one byte.
+    #[inline]
     pub fn overlaps(self, other: Self) -> bool {
         self.range().overlaps(other.range())
     }
@@ -121,6 +125,7 @@ impl Extent {
     }
 
     /// Returns the checked interval with the same stored endpoints and positive length.
+    #[inline]
     pub fn range(self) -> AddressRange<RelativeAddress> {
         self.range.range()
     }

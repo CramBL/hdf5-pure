@@ -725,7 +725,7 @@ fn read_back(assembled: &ChunkedDataResult, shape: &[u64], fill: FillPattern<'_>
         .map(|message| FilterPipeline::decode_frame(message, ()).unwrap());
     chunked_read::read_chunked_data_cached(
         source::zero_base_bytes(&file),
-        RawReadSpec::parse(&layout, &dataspace, &datatype, pipeline.as_ref(), fill).unwrap(),
+        &RawReadSpec::parse(&layout, &dataspace, &datatype, pipeline.as_ref(), fill).unwrap(),
         crate::file_writer::WIDTHS,
         &ChunkCache::new(),
     )

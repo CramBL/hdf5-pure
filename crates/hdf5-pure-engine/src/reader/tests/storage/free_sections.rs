@@ -245,7 +245,7 @@ fn reusable_sections_follow_commits_and_immediate_appends() {
     builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     builder
         .create_dataset("log")
-        .with_data::<i32>(&[1; 4_096])
+        .with_data::<i32>(&vec![1; 4_096])
         .with_chunks(&[4_096])
         .with_maxshape(&[MaxExtent::unlimited()]);
     builder
@@ -294,7 +294,10 @@ fn reusable_sections_follow_commits_and_immediate_appends() {
     );
     file.commit().unwrap();
     assert_ne!(assert_current_file_space_metadata(&file), opening_extension);
-    file.dataset("log").unwrap().append(&[2; 4_096]).unwrap();
+    file.dataset("log")
+        .unwrap()
+        .append(&vec![2; 4_096])
+        .unwrap();
     assert_current_file_space_metadata(&file);
     assert!(!file.has_staged_edits());
     let chunks = file.dataset("log").unwrap().chunks().unwrap();

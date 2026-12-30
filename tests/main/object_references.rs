@@ -814,6 +814,60 @@ fn dereferenced_root_group_listings_reflect_root_staged_children() {
     file.close().unwrap();
 }
 
+#[test]
+fn stale_dataset_handle_metadata_getters_return_stale_handle() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("stale-dataset-metadata.h5");
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("series")
+        .with_data::<i32>(&[1, 2, 3])
+        .with_maxshape(&[MaxExtent::unlimited()])
+        .with_chunks(&[4])
+        .with_shuffle();
+    builder
+        .create_dataset("references")
+        .with_path_references(&["series"]);
+    builder.write(&path).unwrap();
+
+    let file = session::open_rw(&path).unwrap();
+    let objects = file.dataset("references").unwrap().dereference().unwrap();
+    let [Object::Dataset(handle)] = <[Object; 1]>::try_from(objects).unwrap() else {
+        panic!("expected one dataset from object reference");
+    };
+    assert_eq!(handle.shape().unwrap(), vec![3]);
+    assert_eq!(handle.element_size().unwrap(), 4);
+    assert!(handle.is_chunked());
+
+    file.root()
+        .create_dataset("other", |b| {
+            b.with_data::<i32>(&[9]);
+        })
+        .unwrap();
+    file.commit().unwrap();
+
+    let err = handle.shape().unwrap_err();
+    assert!(matches!(err, Error::StaleHandle), "{err:?}");
+    let err = handle.maxshape().unwrap_err();
+    assert!(matches!(err, Error::StaleHandle), "{err:?}");
+    assert!(!handle.is_chunked());
+    let err = handle.chunk_shape().unwrap_err();
+    assert!(matches!(err, Error::StaleHandle), "{err:?}");
+    let err = handle.filters().unwrap_err();
+    assert!(matches!(err, Error::StaleHandle), "{err:?}");
+    let err = handle.layout().unwrap_err();
+    assert!(matches!(err, Error::StaleHandle), "{err:?}");
+    let err = handle.chunk_index().unwrap_err();
+    assert!(matches!(err, Error::StaleHandle), "{err:?}");
+    let err = handle.filter_pipeline().unwrap_err();
+    assert!(matches!(err, Error::StaleHandle), "{err:?}");
+    let err = handle.element_size().unwrap_err();
+    assert!(matches!(err, Error::StaleHandle), "{err:?}");
+
+    drop(handle);
+    file.close().unwrap();
+}
+
 fn dereference_single_group(file: &File, dataset_path: &str) -> Group {
     let objects = file.dataset(dataset_path).unwrap().dereference().unwrap();
     let [Object::Group(group)] = <[Object; 1]>::try_from(objects).unwrap() else {

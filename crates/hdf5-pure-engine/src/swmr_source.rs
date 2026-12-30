@@ -136,14 +136,17 @@ impl SwmrSource {
 
 #[cfg(feature = "std")]
 impl Source for SwmrSource {
+    #[inline]
     fn len(&self) -> u64 {
         self.source.live_len()
     }
 
+    #[inline]
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
         self.source.read_at_live(offset, buf)
     }
 
+    #[inline]
     fn read_exact_at(&self, offset: u64, len: usize) -> Result<Vec<u8>, FormatError> {
         self.source.read_exact_at_live(offset, len)
     }
@@ -155,6 +158,7 @@ impl Source for SwmrSource {
         }
     }
 
+    #[inline]
     fn metadata_origin(&self) -> Result<u64, FormatError> {
         self.source.metadata_origin()
     }
@@ -168,10 +172,12 @@ impl Source for SwmrSource {
         }
     }
 
+    #[inline]
     fn metadata_cache_stats(&self) -> Option<MetadataCacheStats> {
         self.cache.as_ref().and_then(LockedMetadataCache::stats)
     }
 
+    #[inline]
     fn reset_metadata_cache_stats(&self) {
         if let Some(cache) = &self.cache {
             cache.reset_stats();

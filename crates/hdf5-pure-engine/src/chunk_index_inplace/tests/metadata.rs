@@ -4,7 +4,7 @@ use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_format::__private::ExtensibleArrayDataBlock;
 use rstest::rstest;
 use test_util::checksum;
-use test_util::extensible_array::CHECKSUM_BYTES;
+use test_util::extensible_array::{CHECKSUM_BYTES, INDEX_SIGNATURE};
 
 use super::*;
 
@@ -146,7 +146,7 @@ fn secondary_block_verification_rejects_checksum_damage_after_prefix_parsing() {
     framing
         .parse_prefix(region(&fixture.store.data, range))
         .unwrap();
-    let error = super::super::metadata::check_block(&fixture.store, framing).unwrap_err();
+    let error = super::super::metadata::check_block(&fixture.store, &framing).unwrap_err();
     assert!(
         matches!(&error, Error::Format(actual) if actual == &expected),
         "{error:?}; expected {expected:?}"
@@ -204,6 +204,83 @@ fn large_secondary_blocks_are_verified_in_fixed_windows() {
     );
     assert!(store.total_read.get() >= secondary_length);
     assert!(store.max_read.get() <= 1024);
+}
+
+#[test]
+fn oversized_index_block_parses_and_rejects_checksum_damage() {
+    let mut store = WindowProbeStore::open(build_unlimited(3, 1));
+    let (located, _) = locate(&mut store);
+    let original_array = super::super::metadata::read_header(&store, located.ea_addr).unwrap();
+    let original_bytes = IndexBlockBytes::read(&store, &original_array).unwrap();
+    let expected_records: Vec<_> = original_bytes
+        .parse()
+        .unwrap()
+        .elements()
+        .records(u64::try_from(located.chunk_bytes).unwrap())
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(expected_records.len(), 3);
+
+    let header = usize::try_from(located.ea_addr.get()).unwrap();
+    let old_index = usize::try_from(located.index_block_addr.get()).unwrap();
+    let index_address = store.data.len() as u64;
+    let index_length = 14 + 255 * 8 + (254 + 15) * 8 + CHECKSUM_BYTES;
+    assert!(index_length > 4_096);
+
+    let mut index = Vec::with_capacity(index_length);
+    index.extend_from_slice(INDEX_SIGNATURE);
+    index.extend_from_slice(&[EA_BLOCK_VERSION, EA_CLIENT_ID_UNFILTERED]);
+    index.extend_from_slice(&located.ea_addr.get().to_le_bytes());
+    index.extend_from_slice(&store.data[old_index + 14..old_index + 14 + 3 * 8]);
+    index.resize(index_length - CHECKSUM_BYTES, 0xff);
+    checksum::append(&mut index);
+    assert_eq!(index.len(), index_length);
+
+    store.data.extend_from_slice(&index);
+    store.data[header + 7] = 32;
+    store.data[header + 8] = 255;
+    store.data[header + 9] = 16;
+    store.data[header + 10] = 128;
+    store.data[header + 11] = 11;
+    store.data[header + 60..header + 68].copy_from_slice(&index_address.to_le_bytes());
+    checksum::restamp(&mut store.data, header, 72);
+    store
+        .superblock
+        .set_eof_address(EofAddress::new(store.data.len() as u64));
+
+    let array = super::super::metadata::read_header(&store, located.ea_addr).unwrap();
+    assert_eq!(
+        array.index_block().unwrap().parse_range().length(),
+        index_length as u64
+    );
+    let bytes = IndexBlockBytes::read(&store, &array).unwrap();
+    let parsed = bytes.parse().unwrap();
+    let actual_records: Vec<_> = parsed
+        .elements()
+        .records(u64::try_from(located.chunk_bytes).unwrap())
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(actual_records, expected_records);
+    assert_eq!(parsed.data_blocks().count(), 0);
+    assert_eq!(parsed.super_blocks().count(), 0);
+
+    let end = store.data.len();
+    let computed = test_util::bytes::u32_at(&store.data, end - CHECKSUM_BYTES);
+    store.data[end - 1] ^= 1;
+    let expected = test_util::bytes::u32_at(&store.data, end - CHECKSUM_BYTES);
+    let Err(error) = IndexBlockBytes::read(&store, &array) else {
+        panic!("a corrupt oversized index block was accepted");
+    };
+    assert!(
+        matches!(
+            error,
+            Error::Format(FormatError::ChecksumMismatch {
+                expected: actual,
+                computed: actual_computed,
+            }) if actual == expected && actual_computed == computed
+        ),
+        "{error:?}"
+    );
 }
 
 #[derive(Clone, Copy, Debug)]

@@ -244,7 +244,7 @@ fn aggregated_creation_streams_contiguous_block_edge_addresses(
         builder.create_dataset("first").with_data::<u8>(&[11; 17]);
         builder
             .create_dataset("large")
-            .with_data::<u8>(&[13; 4_097]);
+            .with_data::<u8>(&vec![13; 4_097]);
         builder.create_dataset("last").with_data::<u8>(&[17; 19]);
     });
     let first = userblock
@@ -282,7 +282,7 @@ fn aggregated_creation_streams_contiguous_block_edge_addresses(
     assert_eq!(file.dataset("first").unwrap().read_raw().unwrap(), [11; 17]);
     assert_eq!(
         file.dataset("large").unwrap().read_raw().unwrap(),
-        [13; 4_097]
+        vec![13; 4_097]
     );
     assert_eq!(file.dataset("last").unwrap().read_raw().unwrap(), [17; 19]);
 }

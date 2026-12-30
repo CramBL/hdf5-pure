@@ -168,7 +168,7 @@ fn roundtrip_chunked(
 
     let output = chunked_read::read_chunked_data_cached(
         source::zero_base_bytes(&file_data),
-        RawReadSpec::parse(
+        &RawReadSpec::parse(
             &layout,
             &dataspace,
             &datatype,
@@ -232,7 +232,7 @@ fn roundtrip_ea(
 
     let output = chunked_read::read_chunked_data_cached(
         source::zero_base_bytes(&file_data),
-        RawReadSpec::plain(&layout, &dataspace, &datatype),
+        &RawReadSpec::plain(&layout, &dataspace, &datatype),
         file_writer::WIDTHS,
         &ChunkCache::new(),
     )

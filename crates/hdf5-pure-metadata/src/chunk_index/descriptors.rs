@@ -34,6 +34,7 @@ impl ChunkFiltering {
     /// Under [`ChunkedLayoutFlags::partial_edge_chunks_stored_unfiltered`] a chunk
     /// that extends past the dataset's extent is [`Self::Unfiltered`]. Every other
     /// chunk is [`Self::Filtered`], with the mask its index record stores.
+    #[inline]
     pub fn for_chunk(
         flags: ChunkedLayoutFlags,
         chunk_dims: &[u64],
@@ -54,6 +55,7 @@ impl ChunkFiltering {
     /// Under [`ChunkedLayoutFlags::partial_edge_chunks_stored_unfiltered`] a chunk that extends
     /// past `ds_dims` is [`Self::Unfiltered`]. Every other chunk is [`Self::Filtered`] with
     /// `filter_mask`.
+    #[inline]
     pub fn for_extent(
         flags: ChunkedLayoutFlags,
         chunk_dims: &[u64],

@@ -168,7 +168,7 @@ fn libhdf5_reads_and_edits_an_aggregated_creation(
     builder.create_dataset("small").with_data::<i32>(&[11; 17]);
     builder
         .create_dataset("large")
-        .with_data::<u8>(&[13; 4_097]);
+        .with_data::<u8>(&vec![13; 4_097]);
     builder.create_dataset("last").with_data::<u8>(&[17; 19]);
     builder
         .create_dataset("strings")
@@ -214,7 +214,7 @@ fn libhdf5_reads_and_edits_an_aggregated_creation(
         );
         assert_eq!(
             file.dataset("large").unwrap().read_raw::<u8>().unwrap(),
-            [13; 4_097]
+            vec![13; 4_097]
         );
         assert_eq!(
             file.dataset("last").unwrap().read_raw::<u8>().unwrap(),
@@ -627,14 +627,14 @@ fn libhdf5_fsm_file_reuses_deleted_storage_before_aggregate_spare(
         .shape(4096)
         .create("scratch")
         .unwrap();
-    scratch.write(&[7; 4096]).unwrap();
+    scratch.write(&vec![7_u8; 4096]).unwrap();
     let hole = scratch.offset().unwrap();
     drop(scratch);
     seed.new_dataset::<u8>()
         .shape(4096)
         .create("keep")
         .unwrap()
-        .write(&[11; 4096])
+        .write(&vec![11_u8; 4096])
         .unwrap();
     seed.link_hard("keep", "alias").unwrap();
     seed.close().unwrap();
