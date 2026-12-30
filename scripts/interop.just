@@ -33,21 +33,21 @@ test-hdf5-all FEATURES=HDF5_FEATURES PROFILE="test": ensure-h5p-dev
     #!/usr/bin/env bash
     set -euo pipefail
     for version in $({{ H5P_DEV }} hdf5 list); do
-        {{ quote(just_executable()) }} interop::test-hdf5 \
-            "$version" {{ quote(FEATURES) }} \
-            --cargo-profile {{ quote(PROFILE) }}
+        just interop::test-hdf5 \
+            "$version" "{{ FEATURES }}" \
+            --cargo-profile "{{ PROFILE }}"
     done
     unset HDF5_DIR
-    INSTA_UPDATE=no {{ quote(just_executable()) }} interop::test-bundled \
-        --cargo-profile {{ quote(PROFILE) }} file_space reader::native_crosschecks fractal_heap_storage::native_crosschecks
+    INSTA_UPDATE=no just interop::test-bundled \
+        --cargo-profile "{{ PROFILE }}" file_space reader::native_crosschecks fractal_heap_storage::native_crosschecks
 
 # Cargo `COMMAND` with `FEATURES` and `ARGS`, linking libhdf5 `VERSION` and its release series.
 [private]
 cargo-hdf5 VERSION FEATURES COMMAND *ARGS: (hdf5-install VERSION)
     #!/usr/bin/env bash
     set -euo pipefail
-    release_feature="$({{ quote(just_executable()) }} interop::hdf5-release-feature {{ VERSION }})"
-    eval "$({{ quote(just_executable()) }} interop::hdf5-env {{ VERSION }})"
+    release_feature="$(just interop::hdf5-release-feature {{ VERSION }})"
+    eval "$(just interop::hdf5-env {{ VERSION }})"
     if [ -z "$release_feature" ]; then export NEXTEST_NO_TESTS=pass; fi
     cargo {{ COMMAND }} --locked --features "libhdf5,{{ FEATURES }}${release_feature:+,$release_feature}" {{ if ARGS =~ SELECTS { "" } else { INTEROP } }} {{ ARGS }}
 
