@@ -58,7 +58,7 @@ jobs:
               - scripts/python/pyproject.toml
               - scripts/python/uv.lock
               - scripts/python/src/hdf5_pure_scripts/__init__.py
-              - scripts/python/src/hdf5_pure_scripts/build_hdf5.py
+              - scripts/python/src/hdf5_pure_scripts/hdf5.py
               - crates/**
               - testing/**
               - tests/data/**
@@ -76,7 +76,6 @@ jobs:
               - scripts/ci/install-mold.sh
               - .github/actions/install-tools/**
               - .github/actions/select-docker-image/**
-              - .github/actions/setup-windows-zlib/**
               - .github/workflows/ci-images.yml
             matio-image:
               - ci/matio.env
@@ -123,8 +122,7 @@ jobs:
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           echo "latest=$(just interop::hdf5-versions | tail -n 1)" >> "$GITHUB_OUTPUT"
 
-  # The test suite linking each release of the C library. Each release is
-  # built from source by `just interop::hdf5-build` and cached.
+  # The test suite linking each prebuilt release of the C library installed by `just interop::hdf5-install`.
   hdf5:
     name: hdf5 / ${{ matrix.version }} / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
@@ -168,30 +166,8 @@ jobs:
         with:
           save-cache: ${{ github.ref == 'refs/heads/master' }}
 
-      - name: Setup Windows zlib
-        id: zlib
-        if: runner.os == 'Windows'
-        uses: $/.github/actions/setup-windows-zlib
-        with:
-          save-cache: ${{ github.repository == 'hdf5-pure/hdf5-pure' && github.ref == 'refs/heads/master' && matrix.version == needs.releases.outputs.latest }}
-
-      - name: Restore the HDF5 build
-        id: hdf5-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: tmp/hdf5/${{ matrix.version }}
-          # On Windows the HDF5 DLL imports the zlib DLL from the installed package.
-          key: hdf5-${{ matrix.version }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/python/src/hdf5_pure_scripts/build_hdf5.py', 'scripts/hdf5-releases.toml') }}${{ runner.os == 'Windows' && format('-zlib-{0}', steps.zlib.outputs.abi) || '' }}
-
-      - name: Build HDF5 ${{ matrix.version }}
-        run: just interop::hdf5-build "$HDF5_VERSION"
-
-      - name: Save the HDF5 build
-        if: github.ref == 'refs/heads/master' && steps.hdf5-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: tmp/hdf5/${{ matrix.version }}
-          key: ${{ steps.hdf5-cache.outputs.cache-primary-key }}
+      - name: Install HDF5 ${{ matrix.version }}
+        run: just interop::hdf5-install "$HDF5_VERSION"
 
       - name: Crosscheck — file space
         if: ${{ !cancelled() }}
@@ -283,15 +259,6 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           save-cache: ${{ github.ref == 'refs/heads/master' }}
-
-      - name: Restore the HDF5 build
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: tmp/hdf5/${{ needs.releases.outputs.latest }}
-          key: hdf5-${{ needs.releases.outputs.latest }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/python/src/hdf5_pure_scripts/build_hdf5.py', 'scripts/hdf5-releases.toml') }}
-
-      - name: Build HDF5
-        run: just interop::hdf5-build "$HDF5_VERSION"
 
       - name: Sweep the h5lens corpus
         run: just h5lens::sweep "$HDF5_VERSION"
