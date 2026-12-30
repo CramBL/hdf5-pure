@@ -271,12 +271,24 @@ jobs:
             exit "$status"
           fi
 
+      - name: Copy mutation results into shard directory
+        if: ${{ !cancelled() }}
+        env:
+          ARTIFACT_NAME: mutants-diff-${{ matrix.shard }}
+        run: &mutants-artifact |
+          set -euo pipefail
+          rm -rf mutants-artifact
+          if [[ -d mutants.out ]]; then
+            mkdir -p mutants-artifact
+            cp -R mutants.out "mutants-artifact/${ARTIFACT_NAME}"
+          fi
+
       - name: Upload mutation results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mutants-diff-${{ matrix.shard }}
-          path: mutants.out
+          path: mutants-artifact
           retention-days: 1
           if-no-files-found: ignore
 
@@ -341,6 +353,8 @@ jobs:
         with:
           pattern: mutants-diff-*
           path: artifacts
+          # Extract each shard's top-level directory even when one artifact matches.
+          merge-multiple: true
 
       - name: Merge shard outcomes and write summary
         env:
@@ -524,12 +538,18 @@ jobs:
             exit "$status"
           fi
 
+      - name: Copy mutation results into shard directory
+        if: ${{ !cancelled() }}
+        env:
+          ARTIFACT_NAME: mutants-space-${{ matrix.shard }}
+        run: *mutants-artifact
+
       - name: Upload mutation results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mutants-space-${{ matrix.shard }}
-          path: mutants.out
+          path: mutants-artifact
           retention-days: 1
           if-no-files-found: ignore
 
@@ -574,12 +594,18 @@ jobs:
             exit "$status"
           fi
 
+      - name: Copy mutation results into shard directory
+        if: ${{ !cancelled() }}
+        env:
+          ARTIFACT_NAME: mutants-edit-core-${{ matrix.shard }}
+        run: *mutants-artifact
+
       - name: Upload mutation results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mutants-edit-core-${{ matrix.shard }}
-          path: mutants.out
+          path: mutants-artifact
           retention-days: 1
           if-no-files-found: ignore
 
@@ -605,6 +631,8 @@ jobs:
         with:
           pattern: mutants-*
           path: artifacts
+          # Extract each shard's top-level directory even when one artifact matches.
+          merge-multiple: true
 
       - name: Merge shard outcomes and write summary
         env:
