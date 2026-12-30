@@ -17,8 +17,6 @@ mod interop "scripts/interop.just"
 # Run the HDFGroup/h5lens corpus sweep, differential checks, and inspection tools
 mod h5lens "scripts/h5lens.just"
 mod release "scripts/release.just"
-# format, lint, test python scripts
-mod python "scripts/python.just"
 # Recreate the hdf5 test files
 mod test-data "scripts/test-data.just"
 # Lints prose in comments & commit messages, using vale

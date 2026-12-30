@@ -50,13 +50,6 @@ jobs:
         with:
           tools: cargo-shear just typos zizmor
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          enable-cache: true
-          cache-dependency-glob: scripts/python/uv.lock
-          save-cache: ${{ github.ref == 'refs/heads/master' }}
-
       - name: Unused dependencies
         run: just hygiene::shear
 
@@ -79,15 +72,6 @@ jobs:
             echo "::error::The series of $version is not in scripts/hdf5-releases.toml."
             exit 1
           fi
-
-      - name: Python formatting
-        run: just python::fmt-check
-
-      - name: Python lint
-        run: just python::lint
-
-      - name: Python tests
-        run: just python::test
 
   prose:
     name: prose / ubuntu-latest
