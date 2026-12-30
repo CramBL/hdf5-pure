@@ -13,6 +13,8 @@ use test_util_hdf5::native::file;
 use test_util_hdf5::reader::ReadBackend;
 use test_util_hdf5::session;
 
+use crate::test_util::dataset as native_dataset;
+
 #[rstest]
 #[case::default_policy(FillTime::IfSet, ReferenceFillTime::IfSet)]
 #[case::allocate(FillTime::Alloc, ReferenceFillTime::Alloc)]
@@ -29,14 +31,17 @@ fn creation_requests_preserve_reference_values_and_metadata(
     {
         let reference = file::libhdf5_create_v110(&reference_path);
         {
-            let dataset = reference
-                .new_dataset::<i32>()
-                .shape((Extent::resizable(2), Extent::fixed(3)))
-                .chunk((2, 2))
-                .fill_value(-7_i32)
-                .fill_time(reference_fill_time)
-                .create("data")
-                .unwrap();
+            let dataset = native_dataset::create_empty::<i32>(
+                &reference,
+                "data",
+                (Extent::resizable(2), Extent::fixed(3)),
+                |properties| {
+                    properties
+                        .chunk((2, 2))
+                        .fill_value(-7_i32)
+                        .fill_time(reference_fill_time);
+                },
+            );
             dataset.write_raw(&values).unwrap();
             dataset
                 .new_attr::<VarLenUnicode>()
@@ -219,12 +224,16 @@ fn pure_reads_c_written_fill_time_never(#[case] low: LibraryVersion, #[case] hig
             .with_fapl(|p| p.libver_bounds(low, high))
             .create(&path)
             .unwrap();
-        file.new_dataset::<i32>()
-            .fill_value(-7_i32)
-            .fill_time(ReferenceFillTime::Never)
-            .shape((3,))
-            .create("d")
-            .unwrap();
+        drop(native_dataset::create_empty::<i32>(
+            &file,
+            "d",
+            (3,),
+            |properties| {
+                properties
+                    .fill_value(-7_i32)
+                    .fill_time(ReferenceFillTime::Never);
+            },
+        ));
         file.close().unwrap();
     }
 

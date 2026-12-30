@@ -15,7 +15,7 @@ use libhdf5::File;
 ///
 /// # Panics
 ///
-/// Panics if the library version differs from HDF5 2.3.0, the file uses a non-native VOL
+/// Panics if the library version differs from HDF5 2.3.1, the file uses a non-native VOL
 /// connector, an HDF5 operation fails, or the payload readback differs from the written bytes.
 ///
 /// # Examples
@@ -33,7 +33,7 @@ use libhdf5::File;
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn write_filtered_huge(path: &Path, direct: bool) {
-    assert_eq!(libhdf5::library_version(), (2, 3, 0));
+    assert_eq!(libhdf5::library_version(), (2, 3, 1));
     let file = File::with_options()
         .with_fapl(|properties| properties.libver_latest())
         .create(path)
@@ -63,7 +63,7 @@ pub fn write_filtered_huge(path: &Path, direct: bool) {
         let mut address = 0;
         let mut decoded = vec![0; payload.len()];
         let level = 6;
-        // The bindings match the bundled 2.3.0 ABI, and H5Literate holds the lock and API context.
+        // The bindings match the bundled 2.3.1 ABI, and H5Literate holds the lock and API context.
         // SAFETY: The file remains live.
         let object = unsafe { H5VL_vol_object(file.id()) };
         assert!(!object.is_null());

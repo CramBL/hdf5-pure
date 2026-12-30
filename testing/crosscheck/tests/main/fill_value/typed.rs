@@ -25,6 +25,8 @@ use test_util_hdf5::dataset::AppendMode;
 use test_util_hdf5::native::file;
 use test_util_hdf5::session;
 
+use crate::test_util::dataset as native_dataset;
+
 #[rstest]
 #[case::two_bytes_scalar_buffered_alloc(
     TypedElement::TwoBytes,
@@ -238,27 +240,26 @@ fn assert_complete_typed_fill<T, N>(
         FillTime::Never => NativeFillTime::Never,
     };
     let native = file::libhdf5_create_v110(&native_path);
-    let builder = native.new_dataset::<N>();
-    let mut builder = if matches!(schema, Schema::Scalar) {
-        builder.shape(())
+    let extents = if matches!(schema, Schema::Scalar) {
+        libhdf5::Extents::from(())
     } else if schema.chunked() {
-        builder.shape(NativeExtent::resizable(schema.elements()))
+        libhdf5::Extents::from(NativeExtent::resizable(schema.elements()))
     } else {
-        builder.shape(schema.elements())
+        libhdf5::Extents::from(schema.elements())
     };
-    builder = builder.fill_value(native_fill).fill_time(native_time);
-    if schema.chunked() {
-        builder = builder.chunk([4]);
-    }
-    if schema.filtered() {
-        builder = builder.fletcher32();
-    }
-    let dataset = builder.create("values").unwrap();
+    let dataset = native_dataset::create_empty::<N>(&native, "values", extents, |properties| {
+        properties.fill_value(native_fill).fill_time(native_time);
+        if schema.chunked() {
+            properties.chunk([4]);
+        }
+        if schema.filtered() {
+            properties.fletcher32();
+        }
+    });
     if schema.allocated() {
         dataset.write_raw(native_values).unwrap();
     }
     drop(dataset);
-    drop(builder);
     native.close().unwrap();
     creation.write(&pure_path, |dataset| {
         if schema.allocated() {

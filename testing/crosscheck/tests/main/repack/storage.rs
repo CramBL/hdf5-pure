@@ -7,6 +7,8 @@ use hdf5_pure::RepackOptions;
 use rstest::rstest;
 use test_util_hdf5::native::file;
 
+use crate::test_util::dataset as native_dataset;
+
 #[test]
 fn c_file_with_fill_times_repacked_then_read_by_c_library() {
     let dir = tempfile::tempdir().unwrap();
@@ -15,12 +17,10 @@ fn c_file_with_fill_times_repacked_then_read_by_c_library() {
 
     {
         let file = libhdf5::File::create(&src).unwrap();
-        file.new_dataset::<i32>()
-            .shape((3,))
+        file.new_dataset_builder()
             .fill_time(libhdf5::dataset::FillTime::Never)
+            .with_data(&[1_i32, 2, 3])
             .create("never")
-            .unwrap()
-            .write(&[1, 2, 3])
             .unwrap();
         file.new_dataset::<f64>()
             .shape((2,))
@@ -370,16 +370,19 @@ fn repack_preserves_native_unallocated_lossy_float_datasets(
     let dst = dir.path().join("c_unwritten_lossy_repacked.h5");
     {
         let file = file::libhdf5_create_v110(&src);
-        let ds = file
-            .new_dataset::<f64>()
-            .shape([libhdf5::Extent::resizable(size)])
-            .chunk([512])
-            .fill_value(7.25_f64)
-            .fill_time(fill_time)
-            .scale_offset(CScaleOffset::FloatDScale(7))
-            .deflate(4)
-            .create("data")
-            .unwrap();
+        let ds = native_dataset::create_empty::<f64>(
+            &file,
+            "data",
+            [libhdf5::Extent::resizable(size)],
+            |properties| {
+                properties
+                    .chunk([512])
+                    .fill_value(7.25_f64)
+                    .fill_time(fill_time)
+                    .scale_offset(CScaleOffset::FloatDScale(7))
+                    .deflate(4);
+            },
+        );
         assert_eq!(ds.storage_size(), 0);
         drop(ds);
         file.close().unwrap();
