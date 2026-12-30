@@ -635,6 +635,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "hdf5-pure-h5lens-probe"
+version = "0.0.0"
+dependencies = [
+ "hdf5-pure",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "hdf5-pure-io"
 version = "0.49.0"
 dependencies = [

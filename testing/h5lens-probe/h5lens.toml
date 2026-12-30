@@ -1,0 +1,106 @@
+# Pinned upstream h5lens corpus settings and per-fixture bounds.
+[corpus]
+repository = "https://github.com/HDFGroup/h5lens.git"
+commit = "bd0ef6a1fa77c72c530043492f606a298e838e8a"
+python_version = "3.13"
+h5py_version = "3.13.0"
+numpy_version = "2.6.0"
+pyyaml_version = "6.0.3"
+timeout_seconds = 5
+virtual_memory_kib = 1048576
+
+# Valid and policy fixtures that hdf5-pure rejects because of unsupported HDF5 features.
+
+[[expected_error]]
+path = "h5policy/tests/policy/attr_region_ref_to_group.h5"
+reason = "standard reference datatype (reference type 2) is unsupported"
+
+[[expected_error]]
+path = "h5policy/tests/policy/attr_region_ref_to_named_datatype.h5"
+reason = "standard reference datatype (reference type 2) is unsupported"
+
+[[expected_error]]
+path = "h5policy/tests/policy/external_storage.h5"
+reason = "external file storage is unsupported"
+
+[[expected_error]]
+path = "h5policy/tests/policy/external_storage_parent_unlimited.h5"
+reason = "external file storage is unsupported"
+
+[[expected_error]]
+path = "h5policy/tests/policy/vds_absolute_source.h5"
+reason = "virtual dataset (VDS) layout is unsupported"
+
+[[expected_error]]
+path = "h5policy/tests/policy/vds_hyperslab.h5"
+reason = "virtual dataset (VDS) layout is unsupported"
+
+[[expected_error]]
+path = "h5policy/tests/policy/vds_selection_v1.h5"
+reason = "virtual dataset (VDS) layout is unsupported"
+
+[[expected_error]]
+path = "h5policy/tests/policy/vds_selection_v2.h5"
+reason = "virtual dataset (VDS) layout is unsupported"
+
+[[expected_error]]
+path = "h5policy/tests/policy/vds_virtual_rank_wider.h5"
+reason = "virtual dataset (VDS) layout is unsupported"
+
+[[expected_error]]
+path = "h5policy/tests/valid/attr_ref_lengths.h5"
+reason = "standard reference datatype (reference type 2) is unsupported"
+
+[[expected_error]]
+path = "h5policy/tests/valid/attr_stdref_region.h5"
+reason = "standard reference datatype (reference type 2) is unsupported"
+
+[[expected_error]]
+path = "h5policy/tests/valid/cache_image.h5"
+reason = "Metadata Cache Image message (0x0018) marked must-understand is unsupported"
+
+[[expected_error]]
+path = "h5policy/tests/valid/chunk_4gib_layout_v5.h5"
+reason = "data layout message version 5 is unsupported"
+
+[[expected_error]]
+path = "h5policy/tests/valid/contiguous_v1_dims_disagree.h5"
+reason = "data layout message version 1 is unsupported"
+
+[[expected_error]]
+path = "h5policy/tests/valid/layout_v5_chunked.h5"
+reason = "data layout message version 5 is unsupported"
+
+[[expected_error]]
+path = "h5policy/tests/valid/layout_v5_single_filtered.h5"
+reason = "data layout message version 5 is unsupported"
+
+[[expected_error]]
+path = "h5policy/tests/valid/nbit_filter.h5"
+reason = "N-Bit filter (id 5) is unsupported"
+
+[[expected_error]]
+path = "h5policy/tests/valid/nbit_reduced_precision.h5"
+reason = "N-Bit filter (id 5) is unsupported"
+
+[[expected_error]]
+path = "h5policy/tests/valid/userblock_cache_image.h5"
+reason = "Metadata Cache Image message (0x0018) marked must-understand is unsupported"
+
+# Intentional strictness divergences where hdf5-pure rejects byte-patched fixtures.
+
+# `h5policy` expects `accept`. libhdf5 writes `(seq_len = 0, addr = 0, idx = 0)` for null
+# variable-length entries (which `hdf5-pure` accepts), while this fixture byte-patches
+# `(seq_len > 0, addr = 0)` and `hdf5-pure` rejects the inconsistent descriptor.
+[[expected_error]]
+path = "h5policy/tests/valid/attr_null_vlen_userblock.h5"
+reason = "byte-patched null vlen descriptor has nonzero seq_len with addr 0"
+
+# `h5policy` expects `accept_with_warnings`. This fixture byte-patches a 400-byte contiguous
+# dataset to declare a 10 MB stored size past EOF. libhdf5 does not validate the stored size
+# against the dataspace or EOF (it uses the field as a sieve-buffer bound, capped by EOA, and
+# reads the dataspace and datatype byte size), while `hdf5-pure` rejects a stored size that
+# differs from the dataspace byte size.
+[[expected_error]]
+path = "h5policy/tests/valid/contiguous_stored_size_past_eof.h5"
+reason = "byte-patched contiguous stored size (10 MB) differs from dataspace byte size (400)"
