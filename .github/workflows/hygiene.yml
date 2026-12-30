@@ -107,13 +107,6 @@ jobs:
         with:
           tools: just
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          enable-cache: true
-          cache-dependency-glob: scripts/python/uv.lock
-          save-cache: ${{ github.ref == 'refs/heads/master' }}
-
       - name: Sync Vale packages
         run: just prose::sync
 

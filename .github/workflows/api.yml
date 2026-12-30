@@ -49,9 +49,9 @@ jobs:
               - CHANGELOG.md
               - rust-toolchain.toml
               - .cargo/**
-              - scripts/python/**
               - justfile
               - scripts/constants.just
+              - scripts/h5p-dev.just
               - scripts/api.just
               - scripts/api-profiles.toml
               - .github/workflows/api.yml
@@ -86,13 +86,6 @@ jobs:
           shared-key: api
           cache-bin: false
           save-if: ${{ github.ref == 'refs/heads/master' }}
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          enable-cache: true
-          cache-dependency-glob: scripts/python/uv.lock
-          save-cache: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Install tools
         uses: hdf5-pure/devtools/actions/install-tools@dbc111cfc1355ad2519d9c163f3c95012ef36e71 # h5p-lens-v0.1.2
