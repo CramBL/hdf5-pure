@@ -11,6 +11,8 @@ use test_util_hdf5::dataset::{self, Filter, Unlimited};
 use test_util_hdf5::native::file;
 use test_util_hdf5::session;
 
+use crate::test_util::dataset as native_dataset;
+
 #[test]
 fn extending_into_a_partial_chunk_reads_the_fill_value() {
     let dir = tempfile::tempdir().unwrap();
@@ -146,14 +148,17 @@ fn a_fill_time_of_never_still_pads_with_zeros() {
     let path = dir.path().join("never.h5");
     {
         let file = file::libhdf5_create_v110(&path);
-        let ds = file
-            .new_dataset::<u32>()
-            .chunk((4,))
-            .shape((libhdf5::Extent::resizable(2),))
-            .fill_value(77u32)
-            .fill_time(libhdf5::dataset::FillTime::Never)
-            .create("col")
-            .unwrap();
+        let ds = native_dataset::create_empty::<u32>(
+            &file,
+            "col",
+            (libhdf5::Extent::resizable(2),),
+            |properties| {
+                properties
+                    .chunk((4,))
+                    .fill_value(77u32)
+                    .fill_time(libhdf5::dataset::FillTime::Never);
+            },
+        );
         ds.write_raw(&[1u32, 2]).unwrap();
         file.close().unwrap();
     }

@@ -25,6 +25,9 @@ use test_util_hdf5::dataset::{self, Filter, Unlimited};
 #[cfg(target_endian = "little")]
 use test_util_hdf5::session;
 
+#[cfg(target_endian = "little")]
+use crate::test_util::dataset as native_dataset;
+
 /// Appends `values` to `col` through a staged append.
 fn append_to_col<T: H5Element>(path: &std::path::Path, values: &[T]) {
     dataset::pure_append_staged(path, "col", values);
@@ -851,15 +854,18 @@ fn scale_offset_fill_policies_match_native_parameters_and_values<T>(
     {
         let reference = test_util_hdf5::native::file::libhdf5_create_v110(&reference_path);
         {
-            let dataset = reference
-                .new_dataset::<T>()
-                .shape(Extent::resizable(4))
-                .chunk((4,))
-                .fill_value(fill)
-                .fill_time(native_fill_time)
-                .scale_offset(NativeScaleOffset::FloatDScale(1))
-                .create("col")
-                .unwrap();
+            let dataset = native_dataset::create_empty::<T>(
+                &reference,
+                "col",
+                Extent::resizable(4),
+                |properties| {
+                    properties
+                        .chunk((4,))
+                        .fill_value(fill)
+                        .fill_time(native_fill_time)
+                        .scale_offset(NativeScaleOffset::FloatDScale(1));
+                },
+            );
             dataset.write_raw(&values).unwrap();
         }
         reference.close().unwrap();

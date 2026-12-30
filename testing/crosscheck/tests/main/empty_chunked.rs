@@ -23,6 +23,8 @@ use test_util::values::Xorshift32;
 use test_util_hdf5::dataset::{Filter, Unlimited};
 use test_util_hdf5::session;
 
+use crate::test_util::dataset as native_dataset;
+
 /// Write a starter file and add one empty chunked dataset to it through the
 /// in-place edit engine, the path issue #284 refused.
 fn edit_in_an_empty_chunked_dataset(path: &std::path::Path, unlimited: bool) {
@@ -486,15 +488,14 @@ fn a_fill_value_the_file_says_is_never_written_reads_as_zeros() {
         let path = dir.path().join("never.h5");
         {
             let file = libhdf5::File::create(&path).unwrap();
-            let mut builder = file
-                .new_dataset::<i32>()
-                .shape((8,))
-                .fill_value(7i32)
-                .fill_time(libhdf5::dataset::FillTime::Never);
-            if chunked {
-                builder = builder.chunk((4,));
-            }
-            let ds = builder.create("col").unwrap();
+            let ds = native_dataset::create_empty::<i32>(&file, "col", (8,), |properties| {
+                properties
+                    .fill_value(7i32)
+                    .fill_time(libhdf5::dataset::FillTime::Never);
+                if chunked {
+                    properties.chunk((4,));
+                }
+            });
             if partial {
                 ds.write_slice(&[1i32, 2, 3, 4], 0..4).unwrap();
             }
