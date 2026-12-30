@@ -50,17 +50,17 @@ mutate *ARGS: ensure-h5p-lens
 
 # Generate the `h5policy` test corpus using libhdf5 `VERSION`.
 corpus VERSION=HDF5_LATEST *ARGS: ensure-h5p-lens
-    just interop::hdf5-build {{ VERSION }}
+    just interop::hdf5-install {{ VERSION }}
     eval "$(just interop::hdf5-env {{ VERSION }})" && {{ H5P_LENS }} corpus --hdf5-bindir "$HDF5_DIR/bin" {{ ARGS }}
 
 # Run the bounded corpus sweep and static libhdf5 differential check against `VERSION`.
 sweep VERSION=HDF5_LATEST *ARGS: ensure-h5p-lens build-probe
-    just interop::hdf5-build {{ VERSION }}
+    just interop::hdf5-install {{ VERSION }}
     eval "$(just interop::hdf5-env {{ VERSION }})" && {{ H5P_LENS }} sweep --probe {{ PROBE_BIN }} --hdf5-bindir "$HDF5_DIR/bin" {{ ARGS }}
 
 # Run upstream `h5policy-probe` on `FILE` against libhdf5 `VERSION`.
 libhdf5-probe FILE VERSION=HDF5_LATEST *ARGS: ensure-h5p-lens
-    just interop::hdf5-build {{ VERSION }}
+    just interop::hdf5-install {{ VERSION }}
     eval "$(just interop::hdf5-env {{ VERSION }})" && {{ H5P_LENS }} libhdf5-probe {{ FILE }} --hdf5-bindir "$HDF5_DIR/bin" -- {{ ARGS }}
 
 # Download and verify the pinned `h5p-lens` binary when absent.

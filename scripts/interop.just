@@ -8,31 +8,31 @@ uv := "uv run --project scripts/python --locked"
 # The crosscheck features the libhdf5 recipes enable by default.
 HDF5_FEATURES := "serde,ndarray,provenance"
 
-# The whole matrix: every release, built under tmp/hdf5 on first use.
+# The whole matrix: every release, installed under tmp/hdf5 on first use.
 default PROFILE="test": (test-hdf5-all "serde,ndarray" PROFILE) (test-matio "--cargo-profile" PROFILE)
 
-# Build libhdf5 VERSION, a series such as 1.14 or its release, and its tools under tmp/hdf5.
-hdf5-build VERSION:
-    {{ uv }} hdf5-build {{ VERSION }}
+# Install prebuilt libhdf5 VERSION, a series such as 1.14 or its release, under tmp/hdf5.
+hdf5-install VERSION:
+    {{ uv }} hdf5-install {{ VERSION }}
 
 # For eval "$(just interop::hdf5-env 1.8.23)" && just interop::test-external-hdf5.
 # Shell exports that make a build link the libhdf5 under tmp/hdf5/VERSION.
 hdf5-env VERSION:
-    @{{ uv }} hdf5-build {{ VERSION }} --env
+    @{{ uv }} hdf5-install {{ VERSION }} --env
 
 # The crosscheck feature for the release series of libhdf5 VERSION, empty for 1.8.
 hdf5-release-feature VERSION:
-    @{{ uv }} hdf5-build {{ VERSION }} --feature
+    @{{ uv }} hdf5-install {{ VERSION }} --feature
 
 # Every release scripts/hdf5-releases.toml lists, oldest first, or with `--json` as a JSON array.
 hdf5-versions *ARGS:
-    @{{ uv }} hdf5-build --list {{ ARGS }}
+    @{{ uv }} hdf5-install --list {{ ARGS }}
 
 # Tests every release with `FEATURES` and checks the bundled free-space snapshots.
 test-hdf5-all FEATURES=HDF5_FEATURES PROFILE="test":
     #!/usr/bin/env bash
     set -euo pipefail
-    for version in $({{ uv }} hdf5-build --list); do
+    for version in $({{ uv }} hdf5-install --list); do
         {{ quote(just_executable()) }} interop::test-hdf5 \
             "$version" {{ quote(FEATURES) }} \
             --cargo-profile {{ quote(PROFILE) }}
@@ -43,7 +43,7 @@ test-hdf5-all FEATURES=HDF5_FEATURES PROFILE="test":
 
 # Cargo `COMMAND` with `FEATURES` and `ARGS`, linking libhdf5 `VERSION` and its release series.
 [private]
-cargo-hdf5 VERSION FEATURES COMMAND *ARGS: (hdf5-build VERSION)
+cargo-hdf5 VERSION FEATURES COMMAND *ARGS: (hdf5-install VERSION)
     #!/usr/bin/env bash
     set -euo pipefail
     release_feature="$({{ quote(just_executable()) }} interop::hdf5-release-feature {{ VERSION }})"
@@ -51,7 +51,7 @@ cargo-hdf5 VERSION FEATURES COMMAND *ARGS: (hdf5-build VERSION)
     if [ -z "$release_feature" ]; then export NEXTEST_NO_TESTS=pass; fi
     cargo {{ COMMAND }} --locked --features "libhdf5,{{ FEATURES }}${release_feature:+,$release_feature}" {{ if ARGS =~ SELECTS { "" } else { INTEROP } }} {{ ARGS }}
 
-# Run cross tests on libhdf5 `VERSION` with `FEATURES` over the crates that link it, or over `ARGS`. Built under tmp/hdf5 on first use.
+# Run cross tests on libhdf5 `VERSION` with `FEATURES` over the crates that link it, or over `ARGS`. Installed under tmp/hdf5 on first use.
 test-hdf5 VERSION FEATURES=HDF5_FEATURES *ARGS: (cargo-hdf5 VERSION FEATURES "nextest run --profile interop" ARGS)
 
 # Run one configured nextest group against libhdf5 `VERSION`.
