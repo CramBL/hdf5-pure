@@ -64,13 +64,13 @@ jobs:
   miri:
     name: miri / ubuntu-latest
     runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/hdf5-pure/miri:2026-12-30
     timeout-minutes: 30
     if: github.event_name != 'pull_request'
 
     env:
       MIRIFLAGS: -Zmiri-strict-provenance
-      CARGO_HOME: ${{ github.workspace }}/../miri-cargo
-      MIRI_IMAGE: ghcr.io/hdf5-pure/miri:2026-12-30
 
     steps:
       - name: Checkout
@@ -80,19 +80,21 @@ jobs:
 
       - name: Read pinned nightly
         id: nightly
-        run: echo "pin=$(cat scripts/nightly.txt)" >> "$GITHUB_OUTPUT"
+        run: |
+          pin=$(cat scripts/nightly.txt)
+          echo "pin=$pin" >> "$GITHUB_OUTPUT"
+          echo "RUSTUP_TOOLCHAIN=$pin" >> "$GITHUB_ENV"
 
       - name: Cache the Miri Cargo environment
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: miri-2026-12-30-${{ hashFiles('scripts/ci/run-miri.sh', 'scripts/soundness.just') }}
-          cmd-format: env -u CARGO_ENCODED_RUSTFLAGS bash scripts/ci/run-miri.sh {0}
+          shared-key: miri-2026-12-30-${{ hashFiles('scripts/soundness.just') }}
           cache-bin: false
           workspaces: . -> target/${{ steps.nightly.outputs.pin }}
           save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Miri
-        run: bash scripts/ci/run-miri.sh just soundness::miri
+        run: just soundness::miri
 
   # The exact allocation figures under each `tests/baselines/`. One host and one
   # feature set per test binary, because an exact count is a property of both. The
