@@ -54,9 +54,6 @@ cargo-hdf5 VERSION FEATURES COMMAND *ARGS: (hdf5-install VERSION)
 # Run cross tests on libhdf5 `VERSION` with `FEATURES` over the crates that link it, or over `ARGS`. Installed under tmp/hdf5 on first use.
 test-hdf5 VERSION FEATURES=HDF5_FEATURES *ARGS: (cargo-hdf5 VERSION FEATURES "nextest run --profile interop" ARGS)
 
-# Run one configured nextest group against libhdf5 `VERSION`.
-test-hdf5-group VERSION GROUP FEATURES=HDF5_FEATURES *ARGS: (test-hdf5 VERSION FEATURES "-E 'group(" + GROUP + ")'" ARGS)
-
 test-extended-hdf5 VERSION FEATURES=HDF5_FEATURES *ARGS: (cargo-hdf5 VERSION FEATURES "nextest run --profile extended-interop" ARGS)
 
 # Clippy over the crosschecks, linking libhdf5 VERSION.

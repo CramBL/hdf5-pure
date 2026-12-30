@@ -153,37 +153,8 @@ jobs:
       - name: Install HDF5 ${{ matrix.version }}
         run: just interop::hdf5-install "$HDF5_VERSION"
 
-      - name: Crosscheck — file space
-        if: ${{ !cancelled() }}
-        run: just interop::test-hdf5-group "$HDF5_VERSION" file-space "$CROSSCHECK_FEATURES" --cargo-profile "$HDF5_CARGO_PROFILE"
-
-      - name: Crosscheck — append
-        if: ${{ !cancelled() }}
-        run: just interop::test-hdf5-group "$HDF5_VERSION" append "$CROSSCHECK_FEATURES" --cargo-profile "$HDF5_CARGO_PROFILE"
-
-      - name: Crosscheck — attributes
-        if: ${{ !cancelled() }}
-        run: just interop::test-hdf5-group "$HDF5_VERSION" attributes "$CROSSCHECK_FEATURES" --cargo-profile "$HDF5_CARGO_PROFILE"
-
-      - name: Crosscheck — storage
-        if: ${{ !cancelled() }}
-        run: just interop::test-hdf5-group "$HDF5_VERSION" storage "$CROSSCHECK_FEATURES" --cargo-profile "$HDF5_CARGO_PROFILE"
-
-      - name: Crosscheck — editing
-        if: ${{ !cancelled() }}
-        run: just interop::test-hdf5-group "$HDF5_VERSION" editing "$CROSSCHECK_FEATURES" --cargo-profile "$HDF5_CARGO_PROFILE"
-
-      - name: Crosscheck — types
-        if: ${{ !cancelled() }}
-        run: just interop::test-hdf5-group "$HDF5_VERSION" types "$CROSSCHECK_FEATURES" --cargo-profile "$HDF5_CARGO_PROFILE"
-
-      - name: Crosscheck — compatibility
-        if: ${{ !cancelled() }}
-        run: just interop::test-hdf5-group "$HDF5_VERSION" compat "$CROSSCHECK_FEATURES" --cargo-profile "$HDF5_CARGO_PROFILE"
-
-      - name: Crosscheck — other
-        if: ${{ !cancelled() }}
-        run: just interop::test-hdf5-group "$HDF5_VERSION" @global "$CROSSCHECK_FEATURES" --cargo-profile "$HDF5_CARGO_PROFILE"
+      - name: Crosschecks
+        run: just interop::test-hdf5 "$HDF5_VERSION" "$CROSSCHECK_FEATURES" --cargo-profile "$HDF5_CARGO_PROFILE"
 
       - name: Extended crosschecks
         if: ${{ !cancelled() }}
