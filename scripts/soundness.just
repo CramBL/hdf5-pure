@@ -135,21 +135,8 @@ mutants-space *ARGS:
 # Run mutation tests on the core edit state-machine modules in `hdf5-pure-engine`.
 [positional-arguments]
 mutants-edit-core *ARGS:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    selects_features=false
-    for arg in "$@"; do
-        case "$arg" in
-            --) break ;;
-            --features|--features=*|--all-features|--no-default-features) selects_features=true ;;
-        esac
-    done
-    extra_args=()
-    if [ "$selects_features" = false ]; then
-        extra_args+=(--features fs,deflate)
-    fi
     cargo mutants -p hdf5-pure-engine \
-        "${extra_args[@]}" \
+        {{ if ARGS =~ SELECTS_FEATURES { "" } else { "--features fs,deflate" } }} \
         -f crates/hdf5-pure-engine/src/edit/commit/mod.rs \
         -f crates/hdf5-pure-engine/src/edit/commit/publish.rs \
         -f crates/hdf5-pure-engine/src/edit/commit/rollback.rs \

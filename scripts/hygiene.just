@@ -11,11 +11,7 @@ zizmor:
 
 # The root `justfile` and every module, parsed and formatted as `just --fmt` writes them.
 justfiles:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    for justfile in $(git ls-files -- justfile '*.just'); do
-        {{ quote(just_executable()) }} --fmt --check --justfile "$justfile"
-    done
+    git ls-files -- justfile '*.just' | xargs -n1 just --fmt --check --justfile
 
 # Spelling, over every tracked file. typos.toml lists the words the format uses.
 typos:
