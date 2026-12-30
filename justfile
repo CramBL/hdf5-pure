@@ -14,6 +14,8 @@ mod hygiene "scripts/hygiene.just"
 mod fuzz "scripts/fuzz.just"
 # Test the facade and external interoperability suite with libhdf5 and libmatio
 mod interop "scripts/interop.just"
+# Inspect files and sweep the reader against the pinned external HDFGroup/h5lens corpus
+mod h5lens "scripts/h5lens.just"
 mod release "scripts/release.just"
 # format, lint, test python scripts
 mod python "scripts/python.just"

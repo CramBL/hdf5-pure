@@ -66,6 +66,7 @@ jobs:
               - testing/**
               - tests/data/**
               - justfile
+              - scripts/h5lens.just
               - scripts/interop.just
               - scripts/constants.just
               - scripts/h5lens-corpus.toml
@@ -397,7 +398,7 @@ jobs:
         run: cargo build --locked --release --example corpus_probe
 
       - name: Sweep h5lens corpus
-        run: just interop::h5lens-corpus "$HDF5_VERSION"
+        run: just h5lens::sweep "$HDF5_VERSION"
 
   ci-interop-guard:
     name: ci-interop-guard

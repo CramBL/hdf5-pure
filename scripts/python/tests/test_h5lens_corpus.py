@@ -913,3 +913,285 @@ def test_run_probe_manifest_parses_json_and_rejects_malformed_output(tmp_path: P
     bad_shape = h5lens_corpus.run_probe_manifest(bad_shape_script, target, 5, 1048576)
     assert bad_shape.status == "fail"
     assert "malformed manifest object" in bad_shape.detail
+
+
+def test_resolve_h5_path_searches_disk_work_dir_and_tests_dir(tmp_path: Path):
+    work_dir = tmp_path / "h5lens"
+    example = work_dir / "examples" / "file.h5"
+    example.parent.mkdir(parents=True)
+    example.write_bytes(b"ex")
+
+    external = tmp_path / "written_by_pure.h5"
+    external.write_bytes(b"ext")
+
+    assert h5lens_corpus.resolve_h5_path(str(external), work_dir) == external.resolve()
+    assert h5lens_corpus.resolve_h5_path("examples/file.h5", work_dir) == example.resolve()
+
+    materialized = False
+
+    def materialize() -> None:
+        nonlocal materialized
+        materialized = True
+        valid = work_dir / "h5policy" / "tests" / "valid" / "basic.h5"
+        valid.parent.mkdir(parents=True, exist_ok=True)
+        valid.write_bytes(b"basic")
+
+    resolved = h5lens_corpus.resolve_h5_path(
+        "valid/basic.h5",
+        work_dir,
+        materialize_corpus=materialize,
+    )
+    assert materialized
+    assert resolved == (work_dir / "h5policy" / "tests" / "valid" / "basic.h5").resolve()
+    assert h5lens_corpus.resolve_h5_path("h5policy/tests/valid/basic.h5", work_dir) == resolved
+
+    with pytest.raises(SystemExit, match="HDF5 file not found"):
+        h5lens_corpus.resolve_h5_path("../written_by_pure.h5", work_dir)
+    with pytest.raises(SystemExit, match="HDF5 file not found"):
+        h5lens_corpus.resolve_h5_path(str(tmp_path / "missing.h5"), work_dir)
+
+
+def test_compare_file_reports_match_mismatch_and_corpus_metadata(tmp_path: Path):
+    work_dir = tmp_path / "h5lens"
+    fixture = work_dir / "h5policy" / "tests" / "valid" / "sample.h5"
+    fixture.parent.mkdir(parents=True)
+    fixture.write_bytes(b"h5")
+    _write_expected(
+        work_dir,
+        "valid-sample.yml",
+        file_path="valid/sample.h5",
+        decision="accept",
+        family="datatypes",
+    )
+    _write_evidence(
+        work_dir,
+        "libhdf5_version: 2.3.0\n"
+        "records:\n"
+        "  datatypes:\n"
+        "    verdict: enforced\n"
+        "    enforced_on:\n"
+        "      - valid-sample.yml\n",
+    )
+    config = h5lens_corpus.CorpusConfig(
+        repository="https://example.invalid/h5lens.git",
+        commit="0" * 40,
+        h5py_version="3.13.0",
+        timeout_seconds=5,
+        virtual_memory_kib=1048576,
+    )
+
+    def ok_manifest(
+        _probe: Path, _file_path: Path, _timeout: int, _mem: int
+    ) -> h5lens_corpus.ProbeManifestResult:
+        return h5lens_corpus.ProbeManifestResult("ok", 0, "ok", _sample_manifest())
+
+    def matching_h5py(
+        _parent: Path, rel_paths: list[str], _h5py_version: str
+    ) -> dict[str, dict[str, Any]]:
+        assert rel_paths == ["sample.h5"]
+        return {"sample.h5": _sample_manifest()}
+
+    code, report = h5lens_corpus.compare_file(
+        fixture,
+        work_dir,
+        config,
+        tmp_path / "probe",
+        manifest_runner=ok_manifest,
+        h5py_inspector=matching_h5py,
+    )
+    assert code == 0
+    assert "corpus_path: h5policy/tests/valid/sample.h5" in report
+    assert "category: valid" in report
+    assert "decisions=accept; family=datatypes" in report
+    assert "libhdf5_evidence (2.3.0): datatypes:enforced" in report
+    assert "comparison: MATCH" in report
+
+    def mismatching_h5py(
+        _parent: Path, _rel_paths: list[str], _h5py_version: str
+    ) -> dict[str, dict[str, Any]]:
+        bad = _sample_manifest()
+        bad["datasets"][0]["shape"] = [99]
+        return {"sample.h5": bad}
+
+    bad_code, bad_report = h5lens_corpus.compare_file(
+        fixture,
+        work_dir,
+        config,
+        tmp_path / "probe",
+        manifest_runner=ok_manifest,
+        h5py_inspector=mismatching_h5py,
+    )
+    assert bad_code == 1
+    assert "comparison: MISMATCH" in bad_report
+    assert "shape differs" in bad_report
+
+    def err_manifest(
+        _probe: Path, _file_path: Path, _timeout: int, _mem: int
+    ) -> h5lens_corpus.ProbeManifestResult:
+        return h5lens_corpus.ProbeManifestResult("err:open", 0, "bad header")
+
+    err_code, err_report = h5lens_corpus.compare_file(
+        fixture,
+        work_dir,
+        config,
+        tmp_path / "probe",
+        manifest_runner=err_manifest,
+        h5py_inspector=matching_h5py,
+    )
+    assert err_code == 0
+    assert "comparison: STATUS_DIFFERENCE" in err_report
+
+
+def test_query_info_matches_expectations_evidence_and_cases(tmp_path: Path):
+    work_dir = tmp_path / "h5lens"
+    _write_expected(
+        work_dir,
+        "valid-attr_heap_ids.yml",
+        file_path="valid/attr_heap_ids.h5",
+        decision="accept",
+        family="message_envelope",
+        required_findings=["H5_NOTE_REF"],
+    )
+    _write_evidence(
+        work_dir,
+        "libhdf5_version: 2.3.0\n"
+        "records:\n"
+        "  message_envelope:\n"
+        "    verdict: partial\n"
+        "    enforced_on:\n"
+        "      - valid-attr_heap_ids.yml\n",
+    )
+    cases_dir = work_dir / "registry" / "cases"
+    cases_dir.mkdir(parents=True, exist_ok=True)
+    (cases_dir / "attribute-heap-id-unvalidated.yml").write_text(
+        "id: attribute-heap-id-unvalidated\n"
+        "status: oracle-hardened\n"
+        "record: message_envelope\n"
+        "title: Global heap IDs in attr_heap_ids.h5 must be validated\n"
+        "violated_invariant:\n"
+        "  - message.attr_heap_id\n",
+        encoding="utf-8",
+    )
+    config = h5lens_corpus.CorpusConfig(
+        repository="https://example.invalid/h5lens.git",
+        commit="0" * 40,
+        h5py_version="3.13.0",
+        timeout_seconds=5,
+        virtual_memory_kib=1048576,
+        expected_errors=(
+            h5lens_corpus.ExpectedErrorEntry(
+                path="h5policy/tests/valid/attr_heap_ids.h5",
+                reason="region_ref unsupported",
+            ),
+        ),
+    )
+
+    by_path = h5lens_corpus.query_info("h5policy/tests/valid/attr_heap_ids.h5", work_dir, config)
+    assert by_path is not None
+    assert "valid-attr_heap_ids.yml" in by_path
+    assert "message_envelope:enforced" in by_path
+    assert "message_envelope: verdict=partial" in by_path
+    assert "attribute-heap-id-unvalidated" in by_path
+    assert "hdf5-pure expected_error: region_ref unsupported" in by_path
+
+    by_keyword = h5lens_corpus.query_info("H5_NOTE_REF", work_dir, config)
+    assert by_keyword is not None
+    assert "valid-attr_heap_ids.yml" in by_keyword
+
+    assert h5lens_corpus.query_info("nonexistent_token_xyz", work_dir, config) is None
+
+
+def test_tool_argument_helpers(tmp_path: Path):
+    assert h5lens_corpus._split_explain_args(["-b", "-c", "root", "-c", "ls", "0x30"]) == (
+        ["-b", "-c", "root", "-c", "ls"],
+        ["0x30"],
+    )
+    assert h5lens_corpus._extract_hdf5_version(
+        ["--exercise", "generic", "--hdf5-version", "1.14"]
+    ) == ("1.14", ["--exercise", "generic"])
+    assert h5lens_corpus._extract_hdf5_version(["--hdf5-version=2.3.1", "--json"]) == (
+        "2.3.1",
+        ["--json"],
+    )
+
+    work_dir = tmp_path / "h5lens"
+    seed = work_dir / "h5policy" / "tests" / "valid" / "seed.h5"
+    seed.parent.mkdir(parents=True)
+    seed.write_bytes(b"seed")
+
+    diff_args = h5lens_corpus._rewrite_diff_args(
+        ["--json", "valid/seed.h5", "--dir", "valid"],
+        work_dir,
+        materialize_corpus=lambda: None,
+    )
+    assert diff_args == [
+        "--json",
+        str(seed.resolve()),
+        "--dir",
+        str(seed.parent.resolve()),
+    ]
+
+    mutate_args = h5lens_corpus._rewrite_mutate_args(
+        ["list", "--seed", "valid/seed.h5"],
+        work_dir,
+        materialize_corpus=lambda: None,
+    )
+    assert mutate_args == ["list", "--seed", str(seed.resolve())]
+
+
+@pytest.mark.parametrize(
+    ("argv", "needs_poke"),
+    [
+        (["list"], False),
+        (["apply", "--seed", "valid/seed.h5", "--recipe", "r", "--out", "/tmp/out.h5"], False),
+        (["family", "--seed", "valid/seed.h5", "--out-dir", "/tmp/out"], False),
+        (["family", "--seed", "valid/seed.h5", "--out-dir", "/tmp/out", "--verify"], True),
+    ],
+)
+def test_cmd_mutate_requires_poke_only_with_verify(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    argv: list[str],
+    needs_poke: bool,
+):
+    work_dir = tmp_path / "h5lens"
+    seed = work_dir / "h5policy" / "tests" / "valid" / "seed.h5"
+    seed.parent.mkdir(parents=True)
+    seed.write_bytes(b"seed")
+    config = h5lens_corpus.CorpusConfig(
+        repository="https://example.invalid/h5lens.git",
+        commit="0" * 40,
+        h5py_version="3.13.0",
+        timeout_seconds=5,
+        virtual_memory_kib=1048576,
+    )
+
+    poke_checked = False
+    ran_args: list[str] | None = None
+
+    def fake_require_poke() -> None:
+        nonlocal poke_checked
+        poke_checked = True
+        if needs_poke:
+            raise SystemExit("GNU poke is required for this h5lens tool")
+
+    def fake_run_tool(_script: Path, _h5py_version: str, args: list[str]) -> int:
+        nonlocal ran_args
+        ran_args = args
+        return 0
+
+    monkeypatch.setattr(h5lens_corpus, "_prepare_work_dir", lambda: (work_dir, config))
+    monkeypatch.setattr(h5lens_corpus, "_require_poke", fake_require_poke)
+    monkeypatch.setattr(h5lens_corpus, "_run_h5lens_python_tool", fake_run_tool)
+
+    if needs_poke:
+        with pytest.raises(SystemExit, match="GNU poke is required"):
+            h5lens_corpus._cmd_mutate(argv)
+        assert poke_checked
+        assert ran_args is None
+    else:
+        with pytest.raises(SystemExit) as exc_info:
+            h5lens_corpus._cmd_mutate(argv)
+        assert exc_info.value.code == 0
+        assert not poke_checked
+        assert ran_args is not None

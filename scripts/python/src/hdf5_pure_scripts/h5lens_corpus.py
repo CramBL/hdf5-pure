@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tomllib
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any, TypeVar
 
@@ -52,6 +52,22 @@ VALID_PROBE_STATUSES = frozenset({"ok", "err:open", "err:walk"})
 PROBE_MAX_DEPTH = 128
 PROBE_MAX_DATASET_READ_BYTES = 1024 * 1024
 PROBE_MAX_VLEN_ELEMENTS = 4096
+EXPLAIN_OFFSET_RE = re.compile(r"^(?:[0-9]+|0[xX][0-9A-Fa-f]+)$")
+SUBCOMMANDS = frozenset(
+    {
+        "fetch",
+        "corpus",
+        "sweep",
+        "compare",
+        "info",
+        "markers",
+        "libhdf5-probe",
+        "policy",
+        "explain",
+        "diff",
+        "mutate",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -108,15 +124,12 @@ class ExpectedRecord:
 @dataclass(frozen=True)
 class Libhdf5Evidence:
     libhdf5_version: str = ""
-    by_yml: dict[str, tuple[tuple[str, str], ...]] = None  # type: ignore[assignment]
+    by_yml: dict[str, tuple[tuple[str, str], ...]] = field(default_factory=dict)
+    family_verdicts: dict[str, str] = field(default_factory=dict)
     enforced_paths: frozenset[str] = frozenset()
     diverges_paths: frozenset[str] = frozenset()
     crashes_paths: frozenset[str] = frozenset()
     hangs_paths: frozenset[str] = frozenset()
-
-    def __post_init__(self) -> None:
-        if self.by_yml is None:
-            object.__setattr__(self, "by_yml", {})
 
 
 @dataclass(frozen=True)
@@ -247,11 +260,15 @@ def load_libhdf5_evidence(
             yml_to_rel[record.yml_name] = rel_path
 
     by_yml_lists: dict[str, list[tuple[str, str]]] = {}
+    family_verdicts: dict[str, str] = {}
     bucket_paths: dict[str, set[str]] = {status: set() for _, status in EVIDENCE_BUCKETS}
 
     for family, entry in sorted(records.items()):
         if not isinstance(entry, dict):
             continue
+        verdict = entry.get("verdict")
+        if isinstance(verdict, str):
+            family_verdicts[str(family)] = verdict
         for bucket_key, status in EVIDENCE_BUCKETS:
             items = entry.get(bucket_key)
             if not isinstance(items, list):
@@ -268,6 +285,7 @@ def load_libhdf5_evidence(
     return Libhdf5Evidence(
         libhdf5_version=str(version) if version is not None else "",
         by_yml={name: tuple(pairs) for name, pairs in by_yml_lists.items()},
+        family_verdicts=family_verdicts,
         enforced_paths=frozenset(bucket_paths["enforced"]),
         diverges_paths=frozenset(bucket_paths["diverges"]),
         crashes_paths=frozenset(bucket_paths["crashes"]),
@@ -419,7 +437,7 @@ def latest_hdf5_version() -> str:
     return entries[-1]["version"]
 
 
-def checkout_corpus(work_dir: Path, repository: str, commit: str) -> None:
+def checkout_corpus(work_dir: Path, repository: str, commit: str, *, clean: bool = True) -> None:
     git_dir = work_dir / ".git"
     if git_dir.exists():
         head = subprocess.run(
@@ -428,8 +446,9 @@ def checkout_corpus(work_dir: Path, repository: str, commit: str) -> None:
             text=True,
         )
         if head.returncode == 0 and head.stdout.strip() == commit:
-            _run_git(work_dir, ["checkout", "--detach", "--force", commit])
-            _run_git(work_dir, ["clean", "-fdx"])
+            if clean:
+                _run_git(work_dir, ["checkout", "--detach", "--force", commit])
+                _run_git(work_dir, ["clean", "-fdx"])
             return
         shutil.rmtree(work_dir)
 
@@ -446,6 +465,116 @@ def checkout_corpus(work_dir: Path, repository: str, commit: str) -> None:
     ).stdout.strip()
     if actual != commit:
         sys.exit(f"checked out {actual}, expected {commit}")
+
+
+def corpus_is_materialized(work_dir: Path) -> bool:
+    valid_dir = work_dir / "h5policy" / "tests" / "valid"
+    return valid_dir.is_dir() and any(valid_dir.glob("*.h5"))
+
+
+def ensure_corpus(
+    work_dir: Path,
+    config: CorpusConfig,
+    version: str | None = None,
+    *,
+    force: bool = False,
+) -> Path:
+    checkout_corpus(work_dir, config.repository, config.commit, clean=False)
+    if force or not corpus_is_materialized(work_dir):
+        resolved_version = version or latest_hdf5_version()
+        entry = build_hdf5.release(resolved_version)
+        hdf5_prefix = build_hdf5.build(entry)
+        generate_corpus(work_dir, config.h5py_version, hdf5_prefix)
+    return work_dir
+
+
+def _candidate_within(base: Path, rel: str, *, want_dir: bool = False) -> Path | None:
+    resolved_base = base.resolve()
+    candidate = (resolved_base / rel).resolve()
+    if candidate != resolved_base and resolved_base not in candidate.parents:
+        return None
+    if want_dir:
+        return candidate if candidate.is_dir() else None
+    return candidate if candidate.is_file() else None
+
+
+def resolve_h5_path(
+    file_arg: str,
+    work_dir: Path,
+    *,
+    materialize_corpus: Callable[[], None] | None = None,
+) -> Path:
+    direct = Path(file_arg)
+    if direct.is_file():
+        return direct.resolve()
+    if direct.is_absolute():
+        sys.exit(f"HDF5 file not found: {file_arg}")
+
+    search_roots = (work_dir, work_dir / "h5policy" / "tests")
+    for base in search_roots:
+        found = _candidate_within(base, file_arg)
+        if found is not None:
+            return found
+
+    if materialize_corpus is not None and not corpus_is_materialized(work_dir):
+        materialize_corpus()
+        for base in search_roots:
+            found = _candidate_within(base, file_arg)
+            if found is not None:
+                return found
+
+    sys.exit(
+        f"HDF5 file not found: {file_arg} "
+        f"(searched disk, {work_dir}, and {work_dir / 'h5policy' / 'tests'})"
+    )
+
+
+def resolve_h5_dir(
+    dir_arg: str,
+    work_dir: Path,
+    *,
+    materialize_corpus: Callable[[], None] | None = None,
+) -> Path:
+    direct = Path(dir_arg)
+    if direct.is_dir():
+        return direct.resolve()
+    if direct.is_absolute():
+        sys.exit(f"HDF5 directory not found: {dir_arg}")
+
+    search_roots = (work_dir, work_dir / "h5policy" / "tests")
+    if materialize_corpus is not None and not corpus_is_materialized(work_dir):
+        materialize_corpus()
+    for base in search_roots:
+        found = _candidate_within(base, dir_arg, want_dir=True)
+        if found is not None:
+            return found
+
+    sys.exit(
+        f"HDF5 directory not found: {dir_arg} "
+        f"(searched disk, {work_dir}, and {work_dir / 'h5policy' / 'tests'})"
+    )
+
+
+def ensure_h5markers(work_dir: Path) -> Path:
+    build_dir = work_dir / "build"
+    suffix = ".exe" if platform.system() == "Windows" else ""
+    binary = build_dir / f"h5markers{suffix}"
+    sources = (work_dir / "src" / "h5markers.cpp", work_dir / "CMakeLists.txt")
+    needs_build = not binary.is_file()
+    if not needs_build:
+        binary_mtime = binary.stat().st_mtime
+        needs_build = any(src.is_file() and src.stat().st_mtime > binary_mtime for src in sources)
+    if not needs_build:
+        return binary
+
+    if shutil.which("cmake") is None:
+        sys.exit("cmake is required to build h5markers")
+    if not (build_dir / "CMakeCache.txt").is_file():
+        subprocess.run(["cmake", "-S", str(work_dir), "-B", str(build_dir)], check=True)
+    subprocess.run(["cmake", "--build", str(build_dir), "--target", "h5markers"], check=True)
+    if not binary.is_file():
+        sys.exit(f"built h5markers binary not found: {binary}")
+    return binary
 
 
 def _run_git(work_dir: Path, args: list[str]) -> None:
@@ -993,8 +1122,431 @@ def sweep_corpus(
     )
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser()
+def compare_file(
+    file_path: Path,
+    work_dir: Path,
+    config: CorpusConfig,
+    probe_bin: Path,
+    *,
+    manifest_runner: Callable[[Path, Path, int, int], ProbeManifestResult] = run_probe_manifest,
+    h5py_inspector: Callable[[Path, list[str], str], dict[str, dict[str, Any]]] = inspect_with_h5py,
+) -> tuple[int, str]:
+    resolved_file = file_path.resolve()
+    resolved_work = work_dir.resolve()
+    lines = [f"file: {resolved_file}"]
+
+    if resolved_work in resolved_file.parents:
+        rel_path = resolved_file.relative_to(resolved_work).as_posix()
+        expectations = load_expectations(work_dir)
+        evidence = load_libhdf5_evidence(work_dir, expectations)
+        records = expectations.get(rel_path, ())
+        category = classify_corpus_file(rel_path, records)
+        lines.append(f"corpus_path: {rel_path}")
+        lines.append(f"category: {category}")
+        meta = format_expectation_metadata(records)
+        if meta:
+            lines.append(f"expectations: {meta}")
+        ev_statuses = sorted(
+            {
+                f"{family}:{status}"
+                for record in records
+                for family, status in evidence.by_yml.get(record.yml_name, ())
+            }
+        )
+        if ev_statuses:
+            lines.append(
+                f"libhdf5_evidence ({evidence.libhdf5_version or 'n/a'}): {', '.join(ev_statuses)}"
+            )
+        for entry in config.expected_errors:
+            if entry.path == rel_path:
+                lines.append(f"expected_error: {entry.reason}")
+                break
+        for ignore_entry in config.ignores:
+            if ignore_entry.path == rel_path:
+                lines.append(f"ignored: {ignore_entry.reason}")
+                break
+
+    probe_result = manifest_runner(
+        probe_bin,
+        resolved_file,
+        config.timeout_seconds,
+        config.virtual_memory_kib,
+    )
+    h5py_results = h5py_inspector(resolved_file.parent, [resolved_file.name], config.h5py_version)
+    h5py_entry = h5py_results[resolved_file.name]
+
+    lines.append("")
+    lines.append(f"hdf5-pure (corpus_probe): status={probe_result.status}")
+    if probe_result.status != "ok":
+        lines.append(f"  detail: {sanitize_text(probe_result.detail)}")
+    if probe_result.manifest is not None:
+        lines.append(json.dumps(probe_result.manifest, indent=2, sort_keys=True))
+
+    lines.append("")
+    h5py_status = str(h5py_entry.get("status", "unknown"))
+    lines.append(f"h5py ({config.h5py_version}): status={h5py_status}")
+    if h5py_status != "ok":
+        error_text = sanitize_text(str(h5py_entry.get("error", "")))
+        if error_text:
+            lines.append(f"  detail: {error_text}")
+    else:
+        lines.append(json.dumps(h5py_entry, indent=2, sort_keys=True))
+
+    lines.append("")
+    exit_code = 0
+    if probe_result.status == "fail":
+        lines.append(f"comparison: FAIL ({sanitize_text(probe_result.detail)})")
+        exit_code = 1
+    elif probe_result.status == "ok" and h5py_status == "ok":
+        if probe_result.manifest is None:
+            lines.append("comparison: FAIL (probe returned ok without a manifest)")
+            exit_code = 1
+        else:
+            mismatches = compare_manifests(probe_result.manifest, h5py_entry)
+            if mismatches:
+                lines.append(f"comparison: MISMATCH ({len(mismatches)} difference(s))")
+                for mismatch in mismatches:
+                    lines.append(f"  - {mismatch}")
+                exit_code = 1
+            else:
+                lines.append("comparison: MATCH")
+    else:
+        lines.append(
+            f"comparison: STATUS_DIFFERENCE (hdf5-pure={probe_result.status}, h5py={h5py_status})"
+        )
+
+    return exit_code, "\n".join(lines)
+
+
+def _normalize_info_query(query: str, work_dir: Path) -> tuple[str, str | None]:
+    trimmed = query.strip()
+    work_prefix = work_dir.resolve().as_posix().rstrip("/") + "/"
+    if trimmed.startswith(work_prefix):
+        trimmed = trimmed[len(work_prefix) :]
+    elif trimmed.startswith("/tmp/h5lens/"):
+        trimmed = trimmed[len("/tmp/h5lens/") :]
+    trimmed = trimmed.removeprefix("./").removeprefix("h5policy/tests/")
+    q_lower = trimmed.lower()
+    stem: str | None = None
+    if q_lower.endswith((".h5", ".yml")):
+        stem = PurePosixPath(trimmed).stem.lower()
+    return q_lower, stem
+
+
+def query_info(query: str, work_dir: Path, config: CorpusConfig) -> str | None:
+    q_lower, q_stem = _normalize_info_query(query, work_dir)
+    if not q_lower:
+        return None
+
+    expectations = load_expectations(work_dir)
+    evidence = load_libhdf5_evidence(work_dir, expectations)
+    expected_error_map = {entry.path: entry for entry in config.expected_errors}
+    ignore_map = {entry.path: entry for entry in config.ignores}
+
+    matched_expectations: list[tuple[str, ExpectedRecord]] = []
+    for rel_path in sorted(expectations):
+        for record in expectations[rel_path]:
+            haystacks = [
+                record.yml_name.lower(),
+                rel_path.lower(),
+                record.expected_decision.lower(),
+                *(family.lower() for family in record.families),
+                *(finding.lower() for finding in record.required_findings),
+            ]
+            if any(q_lower in item for item in haystacks) or (
+                q_stem is not None
+                and (q_stem in record.yml_name.lower() or q_stem in rel_path.lower())
+            ):
+                matched_expectations.append((rel_path, record))
+
+    matched_families: set[str] = {
+        family for family in evidence.family_verdicts if q_lower in family.lower()
+    }
+    for _, record in matched_expectations:
+        matched_families.update(record.families)
+        for family, _ in evidence.by_yml.get(record.yml_name, ()):
+            matched_families.add(family)
+
+    fixture_tokens: set[str] = set()
+    for rel_path, record in matched_expectations:
+        fixture_tokens.add(PurePosixPath(rel_path).name.lower())
+        fixture_tokens.add(record.yml_name.lower())
+
+    matched_cases: list[tuple[str, dict[str, Any]]] = []
+    cases_dir = work_dir / "registry" / "cases"
+    if cases_dir.is_dir():
+        for case_path in sorted(cases_dir.glob("*.yml")):
+            text = case_path.read_text(encoding="utf-8")
+            text_lower = text.lower()
+            raw = yaml.safe_load(text)
+            if not isinstance(raw, dict):
+                continue
+            case_id = str(raw.get("id", case_path.stem))
+            title = str(raw.get("title", ""))
+            record_family = str(raw.get("record", "")) if raw.get("record") is not None else ""
+            direct_hit = (
+                q_lower in case_path.name.lower()
+                or q_lower in case_id.lower()
+                or q_lower in title.lower()
+                or q_lower in record_family.lower()
+                or q_lower in text_lower
+                or (q_stem is not None and q_stem in text_lower)
+            )
+            fixture_hit = any(token in text_lower for token in fixture_tokens)
+            if direct_hit or fixture_hit:
+                matched_cases.append((case_path.name, raw))
+
+    if not matched_expectations and not matched_families and not matched_cases:
+        return None
+
+    sections: list[str] = []
+    if matched_expectations:
+        lines = [f"=== Expected fixtures ({len(matched_expectations)}) ==="]
+        for rel_path, record in matched_expectations:
+            category = classify_corpus_file(rel_path, expectations.get(rel_path, ()))
+            ev_pairs = evidence.by_yml.get(record.yml_name, ())
+            ev_text = (
+                ", ".join(f"{family}:{status}" for family, status in ev_pairs)
+                if ev_pairs
+                else "unmeasured"
+            )
+            lines.append(f"- {record.yml_name} -> {rel_path} [{category}]")
+            lines.append(
+                f"  profile={record.profile or '-'} decision={record.expected_decision}"
+                + (f" exit={record.expected_exit}" if record.expected_exit is not None else "")
+            )
+            if record.families:
+                lines.append(f"  h5cve.family={', '.join(record.families)}")
+            if record.required_findings:
+                lines.append(f"  required_findings={', '.join(record.required_findings)}")
+            lines.append(f"  libhdf5_evidence ({evidence.libhdf5_version or 'n/a'}): {ev_text}")
+            if rel_path in expected_error_map:
+                lines.append(f"  hdf5-pure expected_error: {expected_error_map[rel_path].reason}")
+            if rel_path in ignore_map:
+                lines.append(f"  hdf5-pure ignore: {ignore_map[rel_path].reason}")
+        sections.append("\n".join(lines))
+
+    if matched_families:
+        lines = [
+            f"=== libhdf5 evidence ({evidence.libhdf5_version or 'n/a'}, "
+            f"{len(matched_families)} family/families) ==="
+        ]
+        for family in sorted(matched_families):
+            verdict = evidence.family_verdicts.get(family, "unknown")
+            lines.append(f"- {family}: verdict={verdict}")
+        sections.append("\n".join(lines))
+
+    if matched_cases:
+        lines = [f"=== Registry cases ({len(matched_cases)}) ==="]
+        for file_name, raw in matched_cases:
+            case_id = str(raw.get("id", file_name))
+            status = str(raw.get("status", "-"))
+            record_family = str(raw.get("record", "-"))
+            title = " ".join(str(raw.get("title", "")).split())
+            lines.append(f"- {case_id} (registry/cases/{file_name})")
+            lines.append(f"  status={status} record={record_family}")
+            if title:
+                lines.append(f"  title: {title}")
+            invariants = raw.get("violated_invariant")
+            if isinstance(invariants, list) and invariants:
+                lines.append("  violated_invariant: " + ", ".join(str(item) for item in invariants))
+        sections.append("\n".join(lines))
+
+    return "\n\n".join(sections)
+
+
+def _require_poke() -> None:
+    if shutil.which("poke") is None:
+        sys.exit("GNU poke is required for this h5lens tool")
+
+
+def _has_flag(args: list[str], flag: str) -> bool:
+    prefix = f"{flag}="
+    return any(arg == flag or arg.startswith(prefix) for arg in args)
+
+
+def _is_help_only(args: list[str]) -> bool:
+    return any(arg in ("-h", "--help") for arg in args)
+
+
+def _extract_hdf5_version(args: list[str]) -> tuple[str | None, list[str]]:
+    version: str | None = None
+    remaining: list[str] = []
+    index = 0
+    while index < len(args):
+        arg = args[index]
+        if arg == "--hdf5-version":
+            if index + 1 >= len(args):
+                sys.exit("--hdf5-version requires an argument")
+            version = args[index + 1]
+            index += 2
+            continue
+        if arg.startswith("--hdf5-version="):
+            version = arg.split("=", 1)[1]
+            if not version:
+                sys.exit("--hdf5-version requires an argument")
+            index += 1
+            continue
+        remaining.append(arg)
+        index += 1
+    return version, remaining
+
+
+def _split_explain_args(args: list[str]) -> tuple[list[str], list[str]]:
+    option_args: list[str] = []
+    offset_args: list[str] = []
+    index = 0
+    while index < len(args):
+        arg = args[index]
+        if arg in ("-c", "--command"):
+            option_args.append(arg)
+            if index + 1 < len(args):
+                option_args.append(args[index + 1])
+                index += 2
+            else:
+                index += 1
+            continue
+        if arg.startswith("-"):
+            option_args.append(arg)
+            index += 1
+            continue
+        if EXPLAIN_OFFSET_RE.fullmatch(arg) and not offset_args:
+            offset_args.append(arg)
+        else:
+            option_args.append(arg)
+        index += 1
+    return option_args, offset_args
+
+
+def _rewrite_diff_args(
+    args: list[str],
+    work_dir: Path,
+    materialize_corpus: Callable[[], None],
+) -> list[str]:
+    rewritten: list[str] = []
+    index = 0
+    after_double_dash = False
+    while index < len(args):
+        arg = args[index]
+        if after_double_dash:
+            rewritten.append(
+                str(resolve_h5_path(arg, work_dir, materialize_corpus=materialize_corpus))
+            )
+            index += 1
+            continue
+        if arg == "--":
+            after_double_dash = True
+            rewritten.append(arg)
+            index += 1
+            continue
+        if arg == "--dir" and index + 1 < len(args):
+            resolved = resolve_h5_dir(
+                args[index + 1], work_dir, materialize_corpus=materialize_corpus
+            )
+            rewritten.extend(["--dir", str(resolved)])
+            index += 2
+            continue
+        if arg.startswith("--dir="):
+            raw_dir = arg.split("=", 1)[1]
+            resolved = resolve_h5_dir(raw_dir, work_dir, materialize_corpus=materialize_corpus)
+            rewritten.append(f"--dir={resolved}")
+            index += 1
+            continue
+        if arg == "--hdf5-bindir" and index + 1 < len(args):
+            rewritten.extend([arg, args[index + 1]])
+            index += 2
+            continue
+        if arg.startswith("-"):
+            rewritten.append(arg)
+            index += 1
+            continue
+        resolved_file = resolve_h5_path(arg, work_dir, materialize_corpus=materialize_corpus)
+        rewritten.append(str(resolved_file))
+        index += 1
+    return rewritten
+
+
+def _rewrite_mutate_args(
+    args: list[str],
+    work_dir: Path,
+    materialize_corpus: Callable[[], None],
+) -> list[str]:
+    rewritten: list[str] = []
+    index = 0
+    while index < len(args):
+        arg = args[index]
+        if arg == "--seed" and index + 1 < len(args):
+            resolved = resolve_h5_path(
+                args[index + 1], work_dir, materialize_corpus=materialize_corpus
+            )
+            rewritten.extend(["--seed", str(resolved)])
+            index += 2
+            continue
+        if arg.startswith("--seed="):
+            raw_seed = arg.split("=", 1)[1]
+            resolved = resolve_h5_path(raw_seed, work_dir, materialize_corpus=materialize_corpus)
+            rewritten.append(f"--seed={resolved}")
+            index += 1
+            continue
+        rewritten.append(arg)
+        index += 1
+    return rewritten
+
+
+def _run_h5lens_python_tool(script_path: Path, h5py_version: str, args: list[str]) -> int:
+    env = os.environ.copy()
+    env.pop("VIRTUAL_ENV", None)
+    completed = subprocess.run(
+        [
+            "uv",
+            "run",
+            "--no-project",
+            "--python",
+            "3.13",
+            "--with",
+            "pyyaml",
+            "--with",
+            f"h5py=={h5py_version}",
+            "--with",
+            "numpy",
+            "python3",
+            str(script_path),
+            *args,
+        ],
+        env=env,
+    )
+    return completed.returncode
+
+
+def _cmd_fetch(args: list[str]) -> None:
+    parser = argparse.ArgumentParser(prog="h5lens-corpus fetch")
+    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
+    parser.add_argument("--work-dir", type=Path, default=DEFAULT_WORK_DIR)
+    parser.add_argument(
+        "--clean",
+        action="store_true",
+        help="run git clean -fdx when already at the pinned commit",
+    )
+    parsed = parser.parse_args(args)
+    config = load_config(parsed.config)
+    ensure_outside_repo(parsed.work_dir, repo_root())
+    checkout_corpus(parsed.work_dir, config.repository, config.commit, clean=parsed.clean)
+    print(f"h5lens checkout ready at {parsed.work_dir} ({config.commit})")
+
+
+def _cmd_corpus(args: list[str]) -> None:
+    parser = argparse.ArgumentParser(prog="h5lens-corpus corpus")
+    parser.add_argument("version", nargs="?")
+    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
+    parser.add_argument("--work-dir", type=Path, default=DEFAULT_WORK_DIR)
+    parsed = parser.parse_args(args)
+    config = load_config(parsed.config)
+    ensure_outside_repo(parsed.work_dir, repo_root())
+    ensure_corpus(parsed.work_dir, config, parsed.version, force=True)
+
+
+def _cmd_sweep(args: list[str]) -> None:
+    parser = argparse.ArgumentParser(prog="h5lens-corpus sweep")
     parser.add_argument(
         "version",
         nargs="?",
@@ -1023,7 +1575,7 @@ def main() -> None:
         action="store_true",
         help="run ignored corpus files instead of skipping them",
     )
-    arguments = parser.parse_args()
+    arguments = parser.parse_args(args)
 
     root = repo_root()
     config = load_config(arguments.config)
@@ -1034,7 +1586,7 @@ def main() -> None:
     hdf5_prefix = build_hdf5.build(entry)
     probe_bin = resolve_probe_binary(arguments.probe_bin, root)
 
-    checkout_corpus(arguments.work_dir, config.repository, config.commit)
+    checkout_corpus(arguments.work_dir, config.repository, config.commit, clean=True)
     generate_corpus(arguments.work_dir, config.h5py_version, hdf5_prefix)
     summary = sweep_corpus(
         arguments.work_dir,
@@ -1064,3 +1616,203 @@ def main() -> None:
                 file=sys.stderr,
             )
         sys.exit(1)
+
+
+def _cmd_compare(args: list[str]) -> None:
+    parser = argparse.ArgumentParser(prog="h5lens-corpus compare")
+    parser.add_argument("file", help="path to an HDF5 file or relative h5lens fixture path")
+    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
+    parser.add_argument("--work-dir", type=Path, default=DEFAULT_WORK_DIR)
+    parser.add_argument("--probe-bin", type=Path, default=None)
+    arguments = parser.parse_args(args)
+
+    root = repo_root()
+    config = load_config(arguments.config)
+    ensure_outside_repo(arguments.work_dir, root)
+    checkout_corpus(arguments.work_dir, config.repository, config.commit, clean=False)
+    file_path = resolve_h5_path(
+        arguments.file,
+        arguments.work_dir,
+        materialize_corpus=lambda: ensure_corpus(arguments.work_dir, config),
+    )
+    probe_bin = resolve_probe_binary(arguments.probe_bin, root)
+    exit_code, report = compare_file(file_path, arguments.work_dir, config, probe_bin)
+    print(report)
+    if exit_code != 0:
+        sys.exit(exit_code)
+
+
+def _cmd_info(args: list[str]) -> None:
+    parser = argparse.ArgumentParser(prog="h5lens-corpus info")
+    parser.add_argument("query", help="fixture path, fixture name, family, finding, or keyword")
+    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
+    parser.add_argument("--work-dir", type=Path, default=DEFAULT_WORK_DIR)
+    arguments = parser.parse_args(args)
+
+    config = load_config(arguments.config)
+    ensure_outside_repo(arguments.work_dir, repo_root())
+    checkout_corpus(arguments.work_dir, config.repository, config.commit, clean=False)
+    report = query_info(arguments.query, arguments.work_dir, config)
+    if report is None:
+        sys.exit(f"no h5lens expectations, evidence, or registry cases matched {arguments.query!r}")
+    print(report)
+
+
+def _prepare_work_dir() -> tuple[Path, CorpusConfig]:
+    config = load_config(DEFAULT_CONFIG)
+    work_dir = DEFAULT_WORK_DIR
+    ensure_outside_repo(work_dir, repo_root())
+    checkout_corpus(work_dir, config.repository, config.commit, clean=False)
+    return work_dir, config
+
+
+def _cmd_markers(args: list[str]) -> None:
+    if not args:
+        sys.exit("usage: h5lens-corpus markers FILE [ARGS...]")
+    work_dir, config = _prepare_work_dir()
+    binary = ensure_h5markers(work_dir)
+    file_arg, extra_args = args[0], args[1:]
+    if file_arg.startswith("-"):
+        cmd = [str(binary), file_arg, *extra_args]
+    else:
+        file_path = resolve_h5_path(
+            file_arg,
+            work_dir,
+            materialize_corpus=lambda: ensure_corpus(work_dir, config),
+        )
+        cmd = [str(binary), *extra_args, str(file_path)]
+    sys.exit(subprocess.run(cmd).returncode)
+
+
+def _cmd_libhdf5_probe(args: list[str]) -> None:
+    if not args:
+        sys.exit("usage: h5lens-corpus libhdf5-probe FILE [ARGS...]")
+    work_dir, config = _prepare_work_dir()
+    probe_tool = work_dir / "h5policy" / "tools" / "h5policy-probe"
+    file_arg = args[0]
+    requested_version, extra_args = _extract_hdf5_version(args[1:])
+    if file_arg.startswith("-"):
+        cmd = [sys.executable, str(probe_tool), file_arg, *extra_args]
+    else:
+        file_path = resolve_h5_path(
+            file_arg,
+            work_dir,
+            materialize_corpus=lambda: ensure_corpus(work_dir, config),
+        )
+        forwarded = list(extra_args)
+        if not _has_flag(forwarded, "--hdf5-bindir"):
+            version = requested_version or latest_hdf5_version()
+            prefix = build_hdf5.build(build_hdf5.release(version))
+            forwarded.extend(["--hdf5-bindir", str(prefix / "bin")])
+        cmd = [sys.executable, str(probe_tool), str(file_path), *forwarded]
+    sys.exit(subprocess.run(cmd).returncode)
+
+
+def _cmd_policy(args: list[str]) -> None:
+    if not args:
+        sys.exit("usage: h5lens-corpus policy FILE [ARGS...]")
+    work_dir, config = _prepare_work_dir()
+    policy_tool = work_dir / "h5policy" / "tools" / "h5policy"
+    file_arg, extra_args = args[0], args[1:]
+    if file_arg.startswith("-"):
+        if not _is_help_only([file_arg, *extra_args]):
+            _require_poke()
+        cmd = [str(policy_tool), file_arg, *extra_args]
+    else:
+        _require_poke()
+        file_path = resolve_h5_path(
+            file_arg,
+            work_dir,
+            materialize_corpus=lambda: ensure_corpus(work_dir, config),
+        )
+        policy_args = list(extra_args)
+        if not _has_flag(policy_args, "--profile"):
+            policy_args = ["--profile", "untrusted-strict", *policy_args]
+        cmd = [str(policy_tool), *policy_args, str(file_path)]
+    sys.exit(subprocess.run(cmd).returncode)
+
+
+def _cmd_explain(args: list[str]) -> None:
+    if not args:
+        sys.exit("usage: h5lens-corpus explain FILE [ARGS...]")
+    work_dir, config = _prepare_work_dir()
+    explain_tool = work_dir / "h5explain" / "tools" / "h5explain"
+    file_arg, extra_args = args[0], args[1:]
+    if file_arg.startswith("-"):
+        if not _is_help_only([file_arg, *extra_args]):
+            _require_poke()
+        cmd = [str(explain_tool), file_arg, *extra_args]
+    else:
+        _require_poke()
+        file_path = resolve_h5_path(
+            file_arg,
+            work_dir,
+            materialize_corpus=lambda: ensure_corpus(work_dir, config),
+        )
+        option_args, offset_args = _split_explain_args(extra_args)
+        cmd = [str(explain_tool), *option_args, str(file_path), *offset_args]
+    sys.exit(subprocess.run(cmd).returncode)
+
+
+def _cmd_diff(args: list[str]) -> None:
+    work_dir, config = _prepare_work_dir()
+    diff_tool = work_dir / "h5policy" / "tools" / "h5policy-diff"
+    requested_version, remaining = _extract_hdf5_version(args)
+    if _is_help_only(remaining):
+        sys.exit(_run_h5lens_python_tool(diff_tool, config.h5py_version, remaining))
+    _require_poke()
+    rewritten = _rewrite_diff_args(
+        remaining,
+        work_dir,
+        materialize_corpus=lambda: ensure_corpus(work_dir, config),
+    )
+    if not _has_flag(rewritten, "--hdf5-bindir"):
+        version = requested_version or latest_hdf5_version()
+        prefix = build_hdf5.build(build_hdf5.release(version))
+        rewritten = ["--hdf5-bindir", str(prefix / "bin"), *rewritten]
+    sys.exit(_run_h5lens_python_tool(diff_tool, config.h5py_version, rewritten))
+
+
+def _cmd_mutate(args: list[str]) -> None:
+    work_dir, config = _prepare_work_dir()
+    mutate_tool = work_dir / "h5policy" / "tools" / "h5mutate"
+    if _is_help_only(args):
+        sys.exit(_run_h5lens_python_tool(mutate_tool, config.h5py_version, args))
+    if "--verify" in args:
+        _require_poke()
+    rewritten = _rewrite_mutate_args(
+        args,
+        work_dir,
+        materialize_corpus=lambda: ensure_corpus(work_dir, config),
+    )
+    sys.exit(_run_h5lens_python_tool(mutate_tool, config.h5py_version, rewritten))
+
+
+def main(argv: list[str] | None = None) -> None:
+    raw_args = list(sys.argv[1:] if argv is None else argv)
+    if not raw_args or raw_args[0] not in SUBCOMMANDS:
+        if raw_args and raw_args[0] in ("-h", "--help"):
+            print(
+                "usage: h5lens-corpus "
+                "{fetch,corpus,sweep,compare,info,markers,libhdf5-probe,policy,explain,diff,mutate}"
+                " [ARGS...]"
+            )
+            return
+        _cmd_sweep(raw_args)
+        return
+
+    subcommand, rest = raw_args[0], raw_args[1:]
+    handlers: dict[str, Callable[[list[str]], None]] = {
+        "fetch": _cmd_fetch,
+        "corpus": _cmd_corpus,
+        "sweep": _cmd_sweep,
+        "compare": _cmd_compare,
+        "info": _cmd_info,
+        "markers": _cmd_markers,
+        "libhdf5-probe": _cmd_libhdf5_probe,
+        "policy": _cmd_policy,
+        "explain": _cmd_explain,
+        "diff": _cmd_diff,
+        "mutate": _cmd_mutate,
+    }
+    handlers[subcommand](rest)
