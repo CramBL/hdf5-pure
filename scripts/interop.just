@@ -1,10 +1,10 @@
 set lazy
 
 import "constants.just"
+import "h5p-dev.just"
 set working-directory := ".."
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
-uv := "uv run --project scripts/python --locked"
 # The crosscheck features the libhdf5 recipes enable by default.
 HDF5_FEATURES := "serde,ndarray,provenance"
 
@@ -12,27 +12,27 @@ HDF5_FEATURES := "serde,ndarray,provenance"
 default PROFILE="test": (test-hdf5-all "serde,ndarray" PROFILE) (test-matio "--cargo-profile" PROFILE)
 
 # Install prebuilt libhdf5 VERSION, a series such as 1.14 or its release, under tmp/hdf5.
-hdf5-install VERSION:
-    {{ uv }} hdf5-install {{ VERSION }}
+hdf5-install VERSION: ensure-h5p-dev
+    {{ H5P_DEV }} hdf5 install {{ VERSION }}
 
 # For eval "$(just interop::hdf5-env 1.8.23)" && just interop::test-external-hdf5.
 # Shell exports that make a build link the libhdf5 under tmp/hdf5/VERSION.
-hdf5-env VERSION:
-    @{{ uv }} hdf5-install {{ VERSION }} --env
+hdf5-env VERSION: ensure-h5p-dev
+    @{{ H5P_DEV }} hdf5 env {{ VERSION }}
 
 # The crosscheck feature for the release series of libhdf5 VERSION, empty for 1.8.
-hdf5-release-feature VERSION:
-    @{{ uv }} hdf5-install {{ VERSION }} --feature
+hdf5-release-feature VERSION: ensure-h5p-dev
+    @{{ H5P_DEV }} hdf5 feature {{ VERSION }}
 
 # Every release scripts/hdf5-releases.toml lists, oldest first, or with `--json` as a JSON array.
-hdf5-versions *ARGS:
-    @{{ uv }} hdf5-install --list {{ ARGS }}
+hdf5-versions *ARGS: ensure-h5p-dev
+    @{{ H5P_DEV }} hdf5 list {{ ARGS }}
 
 # Tests every release with `FEATURES` and checks the bundled free-space snapshots.
-test-hdf5-all FEATURES=HDF5_FEATURES PROFILE="test":
+test-hdf5-all FEATURES=HDF5_FEATURES PROFILE="test": ensure-h5p-dev
     #!/usr/bin/env bash
     set -euo pipefail
-    for version in $({{ uv }} hdf5-install --list); do
+    for version in $({{ H5P_DEV }} hdf5 list); do
         {{ quote(just_executable()) }} interop::test-hdf5 \
             "$version" {{ quote(FEATURES) }} \
             --cargo-profile {{ quote(PROFILE) }}
