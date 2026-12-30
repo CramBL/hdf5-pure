@@ -42,7 +42,7 @@ fuzz-all DURATION="30": build
         set +m
         for target in $targets; do
             if [[ "$target" == roundtrip-simple ]]; then
-                {{ quote(just_executable()) }} fuzz::fuzz "$target" {{ DURATION }}
+                just fuzz::fuzz "$target" {{ DURATION }}
             fi
         done
     ) &
@@ -55,11 +55,11 @@ fuzz-all DURATION="30": build
             case "$target" in
                 roundtrip-simple | streaming-differential) continue ;;
             esac
-            {{ quote(just_executable()) }} fuzz::fuzz "$target" {{ DURATION }} || result=1
+            just fuzz::fuzz "$target" {{ DURATION }} || result=1
         done
         for target in $targets; do
             if [[ "$target" == streaming-differential ]]; then
-                {{ quote(just_executable()) }} fuzz::fuzz "$target" {{ DURATION }} fuzz/corpus/parse-file || result=1
+                just fuzz::fuzz "$target" {{ DURATION }} fuzz/corpus/parse-file || result=1
             fi
         done
         exit "$result"

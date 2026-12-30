@@ -4,7 +4,7 @@ import "h5p-dev.just"
 set working-directory := ".."
 
 default:
-    @{{ quote(just_executable()) }} --list release
+    @just --list release
 
 # Set VERSION in the manifests and the changelog, and package. Commits nothing.
 prepare VERSION *ARGS: ensure-h5p-dev

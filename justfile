@@ -24,7 +24,7 @@ mod prose "scripts/prose.just"
 
 [default]
 _default:
-    @{{ quote(just_executable()) }} --list
+    @just --list
 
 # Nextest over every workspace crate but the crosschecks, or over the packages `ARGS` selects.
 test *ARGS: (run "cargo nextest run --locked" WORKSPACE ARGS)
