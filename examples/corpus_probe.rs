@@ -4,12 +4,12 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
-use core::fmt::Display;
+use core::fmt::{Display, Write as _};
 use core::hint;
 use core::num::NonZeroU64;
 use std::collections::HashSet;
 use std::env;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::Path;
 use std::process::ExitCode;
@@ -37,21 +37,44 @@ fn run_cli(
     stdout: &mut impl io::Write,
     stderr: &mut impl io::Write,
 ) -> ExitCode {
-    let mut args = args.into_iter();
-    let Some(path_arg) = args.next() else {
-        writeln!(stderr, "usage: corpus_probe <file.h5>").ok();
+    let Ok((mode, path_arg)) = parse_cli_args(args) else {
+        writeln!(stderr, "{USAGE_MESSAGE}").ok();
         return ExitCode::from(USAGE_EXIT_CODE);
     };
-    if args.next().is_some() {
-        writeln!(stderr, "usage: corpus_probe <file.h5>").ok();
-        return ExitCode::from(USAGE_EXIT_CODE);
-    }
 
     let file_path = Path::new(&path_arg);
-    let outcome = probe_file(file_path, limits);
-    let line = format_summary_line(file_path, &outcome);
+    let outcome = probe_file(file_path, limits, mode);
+    let line = match mode {
+        OutputMode::Manifest => format_manifest_line(&outcome),
+        OutputMode::Summary => format_summary_line(file_path, &outcome),
+    };
     writeln!(stdout, "{line}").ok();
     ExitCode::SUCCESS
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum OutputMode {
+    Manifest,
+    Summary,
+}
+
+fn parse_cli_args(args: impl IntoIterator<Item = OsString>) -> Result<(OutputMode, OsString), ()> {
+    let mut args = args.into_iter();
+    let first = args.next().ok_or(())?;
+    match args.next() {
+        None => {
+            if first == OsStr::new("--manifest") {
+                return Err(());
+            }
+            Ok((OutputMode::Summary, first))
+        }
+        Some(second) => {
+            if first != OsStr::new("--manifest") || args.next().is_some() {
+                return Err(());
+            }
+            Ok((OutputMode::Manifest, second))
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -103,10 +126,37 @@ impl ProbeStats {
     }
 }
 
+#[derive(Debug, Default, Eq, PartialEq)]
+struct ProbeManifest {
+    groups: Vec<ManifestGroup>,
+    datasets: Vec<ManifestDataset>,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+struct ManifestGroup {
+    path: String,
+    attrs: Vec<String>,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+struct ManifestDataset {
+    path: String,
+    shape: Option<Vec<u64>>,
+    attrs: Vec<String>,
+    kind: &'static str,
+    capped: bool,
+    raw_len: Option<u64>,
+    raw_fnv1a64: Option<String>,
+    strings: Option<Vec<String>>,
+}
+
 #[derive(Debug, Eq, PartialEq)]
 enum ProbeOutcome {
     OpenError(String),
-    Walked(ProbeStats),
+    Walked {
+        stats: ProbeStats,
+        manifest: Option<ProbeManifest>,
+    },
 }
 
 struct PrefixRegion {
@@ -114,7 +164,7 @@ struct PrefixRegion {
     planned_bytes: u64,
 }
 
-fn probe_file(file_path: &Path, limits: &ProbeLimits) -> ProbeOutcome {
+fn probe_file(file_path: &Path, limits: &ProbeLimits, mode: OutputMode) -> ProbeOutcome {
     let options = FileAccessProperties::new()
         .with_metadata_cache(MetadataCacheConfig::new(limits.metadata_cache_bytes))
         .with_chunk_cache(ChunkCacheConfig::from_h5p_cache(
@@ -125,10 +175,20 @@ fn probe_file(file_path: &Path, limits: &ProbeLimits) -> ProbeOutcome {
         Ok(file) => file,
         Err(err) => return ProbeOutcome::OpenError(format!("{err}")),
     };
-    ProbeOutcome::Walked(walk_file(&file, limits))
+    let mut manifest = (mode == OutputMode::Manifest).then(ProbeManifest::default);
+    let stats = walk_file(&file, limits, manifest.as_mut());
+    if let Some(manifest) = manifest.as_mut() {
+        manifest.groups.sort_by(|a, b| a.path.cmp(&b.path));
+        manifest.datasets.sort_by(|a, b| a.path.cmp(&b.path));
+    }
+    ProbeOutcome::Walked { stats, manifest }
 }
 
-fn walk_file(file: &File, limits: &ProbeLimits) -> ProbeStats {
+fn walk_file(
+    file: &File,
+    limits: &ProbeLimits,
+    mut manifest: Option<&mut ProbeManifest>,
+) -> ProbeStats {
     let mut stats = ProbeStats::default();
     let superblock = file.superblock();
     let offset_width = superblock.offset_size();
@@ -168,7 +228,20 @@ fn walk_file(file: &File, limits: &ProbeLimits) -> ProbeStats {
 
     while let Some((group_path, depth, group)) = stack.pop() {
         stats.groups += 1;
-        inspect_group_attributes(&group, &group_path, offset_width, limits, &mut stats);
+        let group_attrs = inspect_group_attributes(
+            &group,
+            &group_path,
+            offset_width,
+            limits,
+            manifest.is_some(),
+            &mut stats,
+        );
+        if let Some(manifest) = manifest.as_deref_mut() {
+            manifest.groups.push(ManifestGroup {
+                path: group_path.clone(),
+                attrs: group_attrs,
+            });
+        }
         inspect_named_datatypes(&group, &group_path, limits, &mut stats);
         inspect_group_datasets(
             &group,
@@ -177,6 +250,7 @@ fn walk_file(file: &File, limits: &ProbeLimits) -> ProbeStats {
             limits,
             &mut visited_datasets,
             &mut stats,
+            manifest.as_deref_mut(),
         );
         if depth >= limits.max_depth || visited_groups.len() >= limits.max_groups {
             continue;
@@ -209,14 +283,19 @@ fn inspect_group_attributes(
     group_path: &str,
     offset_width: OffsetWidth,
     limits: &ProbeLimits,
+    collect_names: bool,
     stats: &mut ProbeStats,
-) {
+) -> Vec<String> {
     let Some(attr_datatypes) =
         stats.record_result(group_path, "attr_datatypes", group.attr_datatypes())
     else {
-        return;
+        return Vec::new();
     };
+    let mut names = Vec::new();
     for attr_name in attr_datatypes.keys().take(limits.max_attrs_per_object) {
+        if collect_names {
+            names.push(attr_name.clone());
+        }
         let attr_target = format!("{group_path}@{attr_name}");
         if let Some(Some(attribute)) =
             stats.record_result(&attr_target, "attr", group.attr(attr_name))
@@ -224,6 +303,7 @@ fn inspect_group_attributes(
             inspect_attribute(&attribute, &attr_target, offset_width, limits, stats);
         }
     }
+    names
 }
 
 fn inspect_named_datatypes(
@@ -263,6 +343,7 @@ fn inspect_group_datasets(
     limits: &ProbeLimits,
     visited_datasets: &mut HashSet<String>,
     stats: &mut ProbeStats,
+    mut manifest: Option<&mut ProbeManifest>,
 ) {
     if stats.datasets >= limits.max_datasets {
         return;
@@ -279,7 +360,14 @@ fn inspect_group_datasets(
         if !visited_datasets.insert(dataset_path.clone()) {
             continue;
         }
-        inspect_dataset(&dataset, &dataset_path, offset_width, limits, stats);
+        inspect_dataset(
+            &dataset,
+            &dataset_path,
+            offset_width,
+            limits,
+            stats,
+            manifest.as_deref_mut(),
+        );
     }
 }
 
@@ -289,9 +377,18 @@ fn inspect_dataset(
     offset_width: OffsetWidth,
     limits: &ProbeLimits,
     stats: &mut ProbeStats,
+    manifest: Option<&mut ProbeManifest>,
 ) {
     stats.datasets += 1;
-    inspect_dataset_attributes(dataset, dataset_path, offset_width, limits, stats);
+    let collect_manifest = manifest.is_some();
+    let attrs = inspect_dataset_attributes(
+        dataset,
+        dataset_path,
+        offset_width,
+        limits,
+        collect_manifest,
+        stats,
+    );
 
     let shape = stats.record_result(dataset_path, "shape", dataset.shape());
     stats.record_result(dataset_path, "maxshape", dataset.maxshape());
@@ -308,6 +405,18 @@ fn inspect_dataset(
     }
 
     let (Some(shape), Some(datatype), Some(element_size)) = (shape, datatype, element_size) else {
+        if let Some(manifest) = manifest {
+            manifest.datasets.push(ManifestDataset {
+                path: String::from(dataset_path),
+                shape: None,
+                attrs,
+                kind: "unknown",
+                capped: false,
+                raw_len: None,
+                raw_fnv1a64: None,
+                strings: None,
+            });
+        }
         return;
     };
 
@@ -315,34 +424,79 @@ fn inspect_dataset(
     let element_count = checked_element_count(&shape);
     let total_bytes = element_count.and_then(|count| count.checked_mul(element_size));
 
-    if let (Some(count), Some(bytes)) = (element_count, total_bytes)
-        && bytes <= limits.max_dataset_read_bytes
-        && bytes <= remaining_bytes
-    {
-        if let Some(raw) = stats.record_result(dataset_path, "read_raw", dataset.read_raw()) {
-            let actual_bytes = u64::try_from(raw.len()).unwrap_or(u64::MAX);
-            stats.read_bytes = stats.read_bytes.saturating_add(bytes.max(actual_bytes));
-        } else {
-            stats.read_bytes = stats.read_bytes.saturating_add(bytes);
+    let mut manifest_shape = Some(shape.clone());
+    let mut capped = false;
+    let mut raw_len = None;
+    let mut raw_fnv1a64 = None;
+    let mut strings = None;
+
+    match (element_count, total_bytes) {
+        (None, _) | (_, None) => {
+            if let Some(raw) = stats.record_result(dataset_path, "read_raw", dataset.read_raw()) {
+                let actual_bytes = u64::try_from(raw.len()).unwrap_or(u64::MAX);
+                stats.read_bytes = stats.read_bytes.saturating_add(actual_bytes);
+            }
         }
-        read_typed_dataset(dataset, dataset_path, &datatype, count, limits, stats);
-    } else if let Some(region) = bounded_prefix_region(
-        &shape,
-        element_size,
-        limits.max_region_read_bytes.min(remaining_bytes),
-    ) {
-        if let Some(raw) = stats.record_result(
-            dataset_path,
-            "read_raw_region",
-            dataset.read_raw_region(region.hyperslab),
-        ) {
-            let actual_bytes = u64::try_from(raw.len()).unwrap_or(u64::MAX);
-            stats.read_bytes = stats
-                .read_bytes
-                .saturating_add(region.planned_bytes.max(actual_bytes));
-        } else {
-            stats.read_bytes = stats.read_bytes.saturating_add(region.planned_bytes);
+        (Some(count), Some(bytes))
+            if bytes <= limits.max_dataset_read_bytes && bytes <= remaining_bytes =>
+        {
+            if let Some(raw) = stats.record_result(dataset_path, "read_raw", dataset.read_raw()) {
+                let actual_bytes = u64::try_from(raw.len()).unwrap_or(u64::MAX);
+                stats.read_bytes = stats.read_bytes.saturating_add(bytes.max(actual_bytes));
+                if shape.is_empty() && raw.is_empty() && element_size > 0 {
+                    manifest_shape = None;
+                }
+                if collect_manifest && has_direct_raw_bytes(&datatype) {
+                    raw_len = Some(actual_bytes);
+                    raw_fnv1a64 = Some(fnv1a64_hex(&raw));
+                }
+            } else {
+                stats.read_bytes = stats.read_bytes.saturating_add(bytes);
+            }
+            strings = read_typed_dataset(
+                dataset,
+                dataset_path,
+                &datatype,
+                count,
+                limits,
+                collect_manifest,
+                stats,
+            );
         }
+        (Some(_), Some(_)) => {
+            capped = true;
+            if let Some(region) = bounded_prefix_region(
+                &shape,
+                element_size,
+                limits.max_region_read_bytes.min(remaining_bytes),
+            ) {
+                if let Some(raw) = stats.record_result(
+                    dataset_path,
+                    "read_raw_region",
+                    dataset.read_raw_region(region.hyperslab),
+                ) {
+                    let actual_bytes = u64::try_from(raw.len()).unwrap_or(u64::MAX);
+                    stats.read_bytes = stats
+                        .read_bytes
+                        .saturating_add(region.planned_bytes.max(actual_bytes));
+                } else {
+                    stats.read_bytes = stats.read_bytes.saturating_add(region.planned_bytes);
+                }
+            }
+        }
+    }
+
+    if let Some(manifest) = manifest {
+        manifest.datasets.push(ManifestDataset {
+            path: String::from(dataset_path),
+            shape: manifest_shape,
+            attrs,
+            kind: datatype_kind(&datatype),
+            capped,
+            raw_len,
+            raw_fnv1a64,
+            strings,
+        });
     }
 }
 
@@ -351,14 +505,19 @@ fn inspect_dataset_attributes(
     dataset_path: &str,
     offset_width: OffsetWidth,
     limits: &ProbeLimits,
+    collect_names: bool,
     stats: &mut ProbeStats,
-) {
+) -> Vec<String> {
     let Some(attr_datatypes) =
         stats.record_result(dataset_path, "attr_datatypes", dataset.attr_datatypes())
     else {
-        return;
+        return Vec::new();
     };
+    let mut names = Vec::new();
     for attr_name in attr_datatypes.keys().take(limits.max_attrs_per_object) {
+        if collect_names {
+            names.push(attr_name.clone());
+        }
         let attr_target = format!("{dataset_path}@{attr_name}");
         if let Some(Some(attribute)) =
             stats.record_result(&attr_target, "attr", dataset.attr(attr_name))
@@ -366,6 +525,7 @@ fn inspect_dataset_attributes(
             inspect_attribute(&attribute, &attr_target, offset_width, limits, stats);
         }
     }
+    names
 }
 
 fn inspect_attribute(
@@ -392,8 +552,9 @@ fn read_typed_dataset(
     datatype: &Datatype,
     element_count: u64,
     limits: &ProbeLimits,
+    collect_strings: bool,
     stats: &mut ProbeStats,
-) {
+) -> Option<Vec<String>> {
     match datatype {
         Datatype::FloatingPoint(floating_point) => {
             if floating_point.size().get() == 4 {
@@ -401,37 +562,40 @@ fn read_typed_dataset(
             } else {
                 stats.record_result(dataset_path, "read_f64", dataset.read::<f64>());
             }
+            None
         }
-        Datatype::FixedPoint(fixed_point) => match (fixed_point.signed(), fixed_point.size().get())
-        {
-            (true, 1) => {
-                stats.record_result(dataset_path, "read_i8", dataset.read::<i8>());
+        Datatype::FixedPoint(fixed_point) => {
+            match (fixed_point.signed(), fixed_point.size().get()) {
+                (true, 1) => {
+                    stats.record_result(dataset_path, "read_i8", dataset.read::<i8>());
+                }
+                (true, 2) => {
+                    stats.record_result(dataset_path, "read_i16", dataset.read::<i16>());
+                }
+                (true, 4) => {
+                    stats.record_result(dataset_path, "read_i32", dataset.read::<i32>());
+                }
+                (true, _) => {
+                    stats.record_result(dataset_path, "read_i64", dataset.read::<i64>());
+                }
+                (false, 1) => {
+                    stats.record_result(dataset_path, "read_u8", dataset.read::<u8>());
+                }
+                (false, 2) => {
+                    stats.record_result(dataset_path, "read_u16", dataset.read::<u16>());
+                }
+                (false, 4) => {
+                    stats.record_result(dataset_path, "read_u32", dataset.read::<u32>());
+                }
+                (false, _) => {
+                    stats.record_result(dataset_path, "read_u64", dataset.read::<u64>());
+                }
             }
-            (true, 2) => {
-                stats.record_result(dataset_path, "read_i16", dataset.read::<i16>());
-            }
-            (true, 4) => {
-                stats.record_result(dataset_path, "read_i32", dataset.read::<i32>());
-            }
-            (true, _) => {
-                stats.record_result(dataset_path, "read_i64", dataset.read::<i64>());
-            }
-            (false, 1) => {
-                stats.record_result(dataset_path, "read_u8", dataset.read::<u8>());
-            }
-            (false, 2) => {
-                stats.record_result(dataset_path, "read_u16", dataset.read::<u16>());
-            }
-            (false, 4) => {
-                stats.record_result(dataset_path, "read_u32", dataset.read::<u32>());
-            }
-            (false, _) => {
-                stats.record_result(dataset_path, "read_u64", dataset.read::<u64>());
-            }
-        },
-        Datatype::String(_) => {
-            stats.record_result(dataset_path, "read_string", dataset.read_string());
+            None
         }
+        Datatype::String(_) => stats
+            .record_result(dataset_path, "read_string", dataset.read_string())
+            .filter(|_| collect_strings),
         Datatype::VariableLength(VariableLengthType::String(_)) => {
             let remaining = limits.max_total_read_bytes.saturating_sub(stats.read_bytes);
             let payload_cap =
@@ -439,17 +603,17 @@ fn read_typed_dataset(
             let options = VlenStringReadOptions::new()
                 .with_max_elements(limits.max_vlen_elements)
                 .with_max_payload_bytes(payload_cap);
-            if let Some(strings) = stats.record_result(
+            let decoded = stats.record_result(
                 dataset_path,
                 "read_vlen_strings",
                 dataset.read_vlen_strings(options),
-            ) {
-                let payload_bytes = strings
-                    .iter()
-                    .map(|value| u64::try_from(value.len()).unwrap_or(u64::MAX))
-                    .fold(0u64, u64::saturating_add);
-                stats.read_bytes = stats.read_bytes.saturating_add(payload_bytes);
-            }
+            )?;
+            let payload_bytes = decoded
+                .iter()
+                .map(|value| u64::try_from(value.len()).unwrap_or(u64::MAX))
+                .fold(0u64, u64::saturating_add);
+            stats.read_bytes = stats.read_bytes.saturating_add(payload_bytes);
+            collect_strings.then_some(decoded)
         }
         Datatype::Reference(reference) => {
             if reference.kind() == ReferenceKind::Object
@@ -457,6 +621,7 @@ fn read_typed_dataset(
             {
                 stats.record_result(dataset_path, "dereference", dataset.dereference());
             }
+            None
         }
         Datatype::Time(_)
         | Datatype::BitField(_)
@@ -466,8 +631,57 @@ fn read_typed_dataset(
         | Datatype::VariableLength(VariableLengthType::Sequence(_))
         | Datatype::Array(_)
         | Datatype::Complex(_)
-        | _ => {}
+        | _ => None,
     }
+}
+
+fn datatype_kind(datatype: &Datatype) -> &'static str {
+    match datatype {
+        Datatype::FixedPoint(_) => "fixed_point",
+        Datatype::FloatingPoint(_) => "floating_point",
+        Datatype::Time(_) => "time",
+        Datatype::String(_) => "string",
+        Datatype::BitField(_) => "bitfield",
+        Datatype::Opaque(_) => "opaque",
+        Datatype::Compound(_) => "compound",
+        Datatype::Reference(_) => "reference",
+        Datatype::Enumeration(_) => "enumeration",
+        Datatype::VariableLength(vlen) => match vlen {
+            VariableLengthType::String(_) => "vlen_string",
+            VariableLengthType::Sequence(_) => "vlen_sequence",
+        },
+        Datatype::Array(_) => "array",
+        Datatype::Complex(_) => "complex",
+        _ => "unknown",
+    }
+}
+
+fn has_direct_raw_bytes(datatype: &Datatype) -> bool {
+    match datatype {
+        Datatype::FixedPoint(_)
+        | Datatype::FloatingPoint(_)
+        | Datatype::Time(_)
+        | Datatype::String(_)
+        | Datatype::BitField(_)
+        | Datatype::Opaque(_)
+        | Datatype::Enumeration(_)
+        | Datatype::Complex(_) => true,
+        Datatype::Compound(compound) => compound
+            .members()
+            .iter()
+            .all(|member| has_direct_raw_bytes(member.datatype())),
+        Datatype::Array(array) => has_direct_raw_bytes(array.base_type()),
+        Datatype::Reference(_) | Datatype::VariableLength(_) | _ => false,
+    }
+}
+
+fn fnv1a64_hex(bytes: &[u8]) -> String {
+    let mut hash = FNV1A_64_OFFSET_BASIS;
+    for &byte in bytes {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(FNV1A_64_PRIME);
+    }
+    format!("{hash:016x}")
 }
 
 fn checked_attribute_byte_size(
@@ -534,7 +748,7 @@ fn format_summary_line(file_path: &Path, outcome: &ProbeOutcome) -> String {
             let clean_err = sanitize_field(err, MAX_ERROR_CHARS);
             format!("err:open\t{clean_path}\t{clean_err}")
         }
-        ProbeOutcome::Walked(stats) => {
+        ProbeOutcome::Walked { stats, .. } => {
             if stats.errors == 0 {
                 format!(
                     "ok\t{clean_path}\tgroups={}\tdatasets={}\tattrs={}\tnamed_types={}\tread_bytes={}",
@@ -561,6 +775,154 @@ fn format_summary_line(file_path: &Path, outcome: &ProbeOutcome) -> String {
     }
 }
 
+fn format_manifest_line(outcome: &ProbeOutcome) -> String {
+    let (status, error, groups, datasets) = match outcome {
+        ProbeOutcome::OpenError(err) => (
+            "err:open",
+            Some(sanitize_field(err, MAX_ERROR_CHARS)),
+            [].as_slice(),
+            [].as_slice(),
+        ),
+        ProbeOutcome::Walked { stats, manifest } => {
+            let groups = manifest
+                .as_ref()
+                .map_or([].as_slice(), |m| m.groups.as_slice());
+            let datasets = manifest
+                .as_ref()
+                .map_or([].as_slice(), |m| m.datasets.as_slice());
+            if stats.errors == 0 {
+                ("ok", None, groups, datasets)
+            } else {
+                (
+                    "err:walk",
+                    Some(sanitize_field(
+                        stats.first_error.as_deref().unwrap_or(""),
+                        MAX_ERROR_CHARS,
+                    )),
+                    groups,
+                    datasets,
+                )
+            }
+        }
+    };
+
+    let mut out = String::new();
+    out.push_str(r#"{"status":"#);
+    push_json_string(&mut out, status);
+    out.push_str(r#","error":"#);
+    match error.as_deref() {
+        Some(message) => push_json_string(&mut out, message),
+        None => out.push_str("null"),
+    }
+    out.push_str(r#","groups":["#);
+    for (index, ManifestGroup { path, attrs }) in groups.iter().enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        out.push_str(r#"{"path":"#);
+        push_json_string(&mut out, path);
+        out.push_str(r#","attrs":"#);
+        push_json_string_array(&mut out, attrs);
+        out.push('}');
+    }
+    out.push_str(r#"],"datasets":["#);
+    for (
+        index,
+        ManifestDataset {
+            path,
+            shape,
+            attrs,
+            kind,
+            capped,
+            raw_len,
+            raw_fnv1a64,
+            strings,
+        },
+    ) in datasets.iter().enumerate()
+    {
+        if index > 0 {
+            out.push(',');
+        }
+        out.push_str(r#"{"path":"#);
+        push_json_string(&mut out, path);
+        out.push_str(r#","shape":"#);
+        match shape.as_deref() {
+            Some(dims) => push_json_u64_array(&mut out, dims),
+            None => out.push_str("null"),
+        }
+        out.push_str(r#","attrs":"#);
+        push_json_string_array(&mut out, attrs);
+        out.push_str(r#","kind":"#);
+        push_json_string(&mut out, kind);
+        out.push_str(r#","capped":"#);
+        out.push_str(if *capped { "true" } else { "false" });
+        out.push_str(r#","raw_len":"#);
+        match raw_len {
+            Some(len) => {
+                write!(&mut out, "{len}").ok();
+            }
+            None => out.push_str("null"),
+        }
+        out.push_str(r#","raw_fnv1a64":"#);
+        match raw_fnv1a64.as_deref() {
+            Some(digest) => push_json_string(&mut out, digest),
+            None => out.push_str("null"),
+        }
+        out.push_str(r#","strings":"#);
+        match strings.as_deref() {
+            Some(values) => push_json_string_array(&mut out, values),
+            None => out.push_str("null"),
+        }
+        out.push('}');
+    }
+    out.push_str("]}");
+    out
+}
+
+fn push_json_string_array(out: &mut String, values: &[String]) {
+    out.push('[');
+    for (index, value) in values.iter().enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        push_json_string(out, value);
+    }
+    out.push(']');
+}
+
+fn push_json_u64_array(out: &mut String, values: &[u64]) {
+    out.push('[');
+    for (index, value) in values.iter().enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        write!(out, "{value}").ok();
+    }
+    out.push(']');
+}
+
+fn push_json_string(out: &mut String, value: &str) {
+    out.push('"');
+    for ch in value.chars() {
+        match ch {
+            '"' => out.push_str(r#"\""#),
+            '\\' => out.push_str(r"\\"),
+            '\x08' => out.push_str(r"\b"),
+            '\x0c' => out.push_str(r"\f"),
+            '\n' => out.push_str(r"\n"),
+            '\r' => out.push_str(r"\r"),
+            '\t' => out.push_str(r"\t"),
+            '\u{2028}' => out.push_str(r"\u2028"),
+            '\u{2029}' => out.push_str(r"\u2029"),
+            c if c < '\x20' || c == '\x7f' => {
+                write!(out, "\\u{:04x}", u32::from(c)).ok();
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
 fn sanitize_field(value: &str, max_chars: usize) -> String {
     let mut sanitized = String::with_capacity(value.len().min(max_chars));
     let mut written = 0usize;
@@ -585,14 +947,17 @@ fn sanitize_field(value: &str, max_chars: usize) -> String {
 }
 
 const USAGE_EXIT_CODE: u8 = 2;
+const USAGE_MESSAGE: &str = "usage: corpus_probe [--manifest] <file.h5>";
 const MAX_REGION_RANK: usize = 32;
 const MAX_PATH_CHARS: usize = 1024;
 const MAX_ERROR_CHARS: usize = 256;
+const FNV1A_64_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+const FNV1A_64_PRIME: u64 = 0x0000_0100_0000_01b3;
 
 const DEFAULT_LIMITS: ProbeLimits = ProbeLimits {
-    max_depth: 32,
+    max_depth: 128,
     max_groups: 256,
-    max_datasets: 256,
+    max_datasets: 2048,
     max_named_datatypes_per_group: 128,
     max_attrs_per_object: 64,
     max_attr_bytes: 64 * 1024,
@@ -611,40 +976,57 @@ mod tests {
     use core::num::NonZeroU32;
 
     use hdf5_pure::{AttrValue, CharacterSet, FileBuilder, StringPadding, StringType};
+    use test_util::data_layout;
+    use test_util::dataspace::VersionTwo as DataspaceV2;
+    use test_util::datatype;
+    use test_util::image::Image;
+    use test_util::object_header::{Message, MessageType};
+    use test_util::superblock::v2::Superblock;
+    use test_util::widths::Widths;
 
     use super::*;
 
-    #[test]
-    fn cli_rejects_missing_or_extra_arguments_with_usage_exit_code() {
-        let mut stdout = Vec::new();
-        let mut stderr = Vec::new();
-        let missing = run_cli(
-            Vec::<OsString>::new(),
-            &DEFAULT_LIMITS,
-            &mut stdout,
-            &mut stderr,
-        );
-        assert_eq!(missing, ExitCode::from(USAGE_EXIT_CODE));
-        assert!(stdout.is_empty());
-        assert_eq!(
-            String::from_utf8(stderr).unwrap(),
-            "usage: corpus_probe <file.h5>\n"
-        );
+    fn build_single_dataset_file(dataset_name: &str, dataspace_body: &[u8]) -> Vec<u8> {
+        Image::starting_with(&vec![0; Superblock::new(Widths::EIGHT).build().len()])
+            .build_with_dataset(
+                dataset_name,
+                [
+                    Message::new(MessageType::DATASPACE, dataspace_body),
+                    Message::new(MessageType::DATATYPE, &datatype::f64_le()),
+                    Message::new(
+                        MessageType::DATA_LAYOUT,
+                        &data_layout::contiguous(u64::MAX, 0),
+                    ),
+                ],
+            )
+    }
 
-        let mut stdout = Vec::new();
-        let mut stderr = Vec::new();
-        let extra = run_cli(
-            [OsString::from("a.h5"), OsString::from("b.h5")],
-            &DEFAULT_LIMITS,
-            &mut stdout,
-            &mut stderr,
-        );
-        assert_eq!(extra, ExitCode::from(USAGE_EXIT_CODE));
-        assert!(stdout.is_empty());
-        assert_eq!(
-            String::from_utf8(stderr).unwrap(),
-            "usage: corpus_probe <file.h5>\n"
-        );
+    #[test]
+    fn cli_rejects_missing_extra_or_malformed_arguments_with_usage_exit_code() {
+        let cases: &[Vec<OsString>] = &[
+            Vec::new(),
+            vec![OsString::from("--manifest")],
+            vec![OsString::from("a.h5"), OsString::from("b.h5")],
+            vec![
+                OsString::from("--manifest"),
+                OsString::from("a.h5"),
+                OsString::from("b.h5"),
+            ],
+            vec![OsString::from("--unknown"), OsString::from("a.h5")],
+        ];
+
+        for args in cases {
+            let mut stdout = Vec::new();
+            let mut stderr = Vec::new();
+            let code = run_cli(args.clone(), &DEFAULT_LIMITS, &mut stdout, &mut stderr);
+            assert_eq!(code, ExitCode::from(USAGE_EXIT_CODE), "args={args:?}");
+            assert!(stdout.is_empty(), "args={args:?}");
+            assert_eq!(
+                String::from_utf8(stderr).unwrap(),
+                format!("{USAGE_MESSAGE}\n"),
+                "args={args:?}"
+            );
+        }
     }
 
     #[test]
@@ -686,6 +1068,101 @@ mod tests {
         let line = String::from_utf8(stdout).unwrap();
         assert_eq!(line.lines().count(), 1);
         assert!(line.starts_with("err:open\t"), "unexpected line: {line:?}");
+    }
+
+    #[test]
+    fn manifest_cli_emits_single_json_line_for_valid_and_corrupt_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let valid_path = dir.path().join("manifest.h5");
+        let mut builder = FileBuilder::new();
+        builder.set_attr("z_attr", AttrValue::I64(2));
+        builder.set_attr("a_attr", AttrValue::String("root".into()));
+        builder
+            .create_dataset("nums")
+            .with_data(&[1u32, 2])
+            .set_attr("unit", AttrValue::String("m".into()));
+        builder
+            .create_dataset("scalar")
+            .with_data(&[42i32])
+            .with_shape(&[]);
+        builder
+            .create_group_with("g", |group| {
+                group
+                    .create_dataset("words")
+                    .with_vlen_strings(&["alpha", "beta"]);
+                group
+                    .create_dataset("fixed")
+                    .with_ascii_strings(&["hi", "bye"])
+                    .unwrap();
+                Ok(())
+            })
+            .unwrap();
+        builder.write(&valid_path).unwrap();
+
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        let code = run_cli(
+            [
+                OsString::from("--manifest"),
+                valid_path.as_os_str().to_os_string(),
+            ],
+            &DEFAULT_LIMITS,
+            &mut stdout,
+            &mut stderr,
+        );
+        assert_eq!(code, ExitCode::SUCCESS);
+        assert!(stderr.is_empty());
+        let line = String::from_utf8(stdout).unwrap();
+        assert_eq!(line.lines().count(), 1);
+        let expected_nums_hash = fnv1a64_hex(&[1, 0, 0, 0, 2, 0, 0, 0]);
+        let expected_scalar_hash = fnv1a64_hex(&42i32.to_le_bytes());
+        assert!(line.starts_with(r#"{"status":"ok","error":null,"groups":["#));
+        assert!(line.contains(r#"{"path":"/","attrs":["a_attr","z_attr"]}"#));
+        assert!(line.contains(r#"{"path":"/g","attrs":[]}"#));
+        assert!(line.contains(&format!(
+            r#"{{"path":"/nums","shape":[2],"attrs":["unit"],"kind":"fixed_point","capped":false,"raw_len":8,"raw_fnv1a64":"{expected_nums_hash}","strings":null}}"#
+        )));
+        assert!(line.contains(&format!(
+            r#"{{"path":"/scalar","shape":[],"attrs":[],"kind":"fixed_point","capped":false,"raw_len":4,"raw_fnv1a64":"{expected_scalar_hash}","strings":null}}"#
+        )));
+        assert!(line.contains(
+            r#"{"path":"/g/words","shape":[2],"attrs":[],"kind":"vlen_string","capped":false,"raw_len":null,"raw_fnv1a64":null,"strings":["alpha","beta"]}"#
+        ));
+        assert!(line.contains(r#""path":"/g/fixed","shape":[2],"attrs":[],"kind":"string""#));
+        assert!(line.contains(r#""strings":["hi","bye"]"#));
+
+        let corrupt_path = dir.path().join("bad.h5");
+        std::fs::write(&corrupt_path, b"not hdf5").unwrap();
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        let code = run_cli(
+            [
+                OsString::from("--manifest"),
+                corrupt_path.as_os_str().to_os_string(),
+            ],
+            &DEFAULT_LIMITS,
+            &mut stdout,
+            &mut stderr,
+        );
+        assert_eq!(code, ExitCode::SUCCESS);
+        assert!(stderr.is_empty());
+        let line = String::from_utf8(stdout).unwrap();
+        assert_eq!(line.lines().count(), 1);
+        assert!(line.starts_with(r#"{"status":"err:open","error":"#));
+        assert!(line.ends_with(concat!(r#","groups":[],"datasets":[]}"#, "\n")));
+    }
+
+    #[test]
+    fn json_string_escaping_keeps_control_and_line_separator_characters_single_line() {
+        let mut out = String::new();
+        push_json_string(
+            &mut out,
+            "a\"b\\c\x08d\x0ce\nf\rg\th\x00i\x1fj\x7fk\u{2028}l\u{2029}m",
+        );
+        assert_eq!(
+            out,
+            r#""a\"b\\c\bd\fe\nf\rg\th\u0000i\u001fj\u007fk\u2028l\u2029m""#
+        );
     }
 
     #[test]
@@ -750,6 +1227,81 @@ mod tests {
     }
 
     #[test]
+    fn manifest_distinguishes_null_dataspace_from_scalar_dataspace() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("null_dataspace.h5");
+        let bytes = build_single_dataset_file("empty", &DataspaceV2::null().build());
+        std::fs::write(&path, &bytes).unwrap();
+
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        let code = run_cli(
+            [
+                OsString::from("--manifest"),
+                path.as_os_str().to_os_string(),
+            ],
+            &DEFAULT_LIMITS,
+            &mut stdout,
+            &mut stderr,
+        );
+        assert_eq!(code, ExitCode::SUCCESS);
+        assert!(stderr.is_empty());
+        let line = String::from_utf8(stdout).unwrap();
+        let expected_empty_hash = fnv1a64_hex(&[]);
+        assert!(
+            line.contains(&format!(
+                r#"{{"path":"/empty","shape":null,"attrs":[],"kind":"floating_point","capped":false,"raw_len":0,"raw_fnv1a64":"{expected_empty_hash}","strings":null}}"#
+            )),
+            "unexpected manifest line: {line:?}"
+        );
+    }
+
+    #[test]
+    fn overflowing_dataset_sizes_invoke_read_raw_directly() {
+        let dir = tempfile::tempdir().unwrap();
+
+        let dim_overflow_path = dir.path().join("dim_overflow.h5");
+        let dim_bytes = build_single_dataset_file(
+            "overflow",
+            &DataspaceV2::simple(Widths::EIGHT, &[u64::MAX / 2 + 1, 2], None).build(),
+        );
+        std::fs::write(&dim_overflow_path, &dim_bytes).unwrap();
+
+        let ProbeOutcome::Walked { stats, .. } =
+            probe_file(&dim_overflow_path, &DEFAULT_LIMITS, OutputMode::Summary)
+        else {
+            panic!("expected Walked outcome");
+        };
+        assert_eq!(stats.datasets, 1);
+        assert_eq!(stats.errors, 1);
+        let first_error = stats.first_error.as_deref().unwrap();
+        assert!(
+            first_error.starts_with("/overflow:read_raw:"),
+            "expected read_raw overflow error, got: {first_error:?}"
+        );
+
+        let byte_overflow_path = dir.path().join("byte_overflow.h5");
+        let byte_bytes = build_single_dataset_file(
+            "byte_overflow",
+            &DataspaceV2::simple(Widths::EIGHT, &[u64::MAX / 4 + 1], None).build(),
+        );
+        std::fs::write(&byte_overflow_path, &byte_bytes).unwrap();
+
+        let ProbeOutcome::Walked { stats, .. } =
+            probe_file(&byte_overflow_path, &DEFAULT_LIMITS, OutputMode::Summary)
+        else {
+            panic!("expected Walked outcome");
+        };
+        assert_eq!(stats.datasets, 1);
+        assert_eq!(stats.errors, 1);
+        let first_error = stats.first_error.as_deref().unwrap();
+        assert!(
+            first_error.starts_with("/byte_overflow:read_raw:"),
+            "expected read_raw byte-overflow error, got: {first_error:?}"
+        );
+    }
+
+    #[test]
     fn traversal_enforces_depth_group_dataset_attribute_and_read_caps() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("bounded.h5");
@@ -786,7 +1338,8 @@ mod tests {
             ..DEFAULT_LIMITS
         };
 
-        let ProbeOutcome::Walked(stats) = probe_file(&path, &limits) else {
+        let ProbeOutcome::Walked { stats, .. } = probe_file(&path, &limits, OutputMode::Summary)
+        else {
             panic!("expected Walked outcome");
         };
         assert_eq!(stats.errors, 0);
@@ -815,7 +1368,9 @@ mod tests {
         bytes[chunk_offset] ^= 0xFF;
         std::fs::write(&path, &bytes).unwrap();
 
-        let ProbeOutcome::Walked(stats) = probe_file(&path, &DEFAULT_LIMITS) else {
+        let ProbeOutcome::Walked { stats, .. } =
+            probe_file(&path, &DEFAULT_LIMITS, OutputMode::Summary)
+        else {
             panic!("expected Walked outcome");
         };
         assert_eq!(stats.datasets, 2);
@@ -827,7 +1382,13 @@ mod tests {
         );
         assert_eq!(stats.read_bytes, 48);
 
-        let summary = format_summary_line(&path, &ProbeOutcome::Walked(stats));
+        let summary = format_summary_line(
+            &path,
+            &ProbeOutcome::Walked {
+                stats,
+                manifest: None,
+            },
+        );
         assert_eq!(summary.lines().count(), 1);
         assert!(
             summary.starts_with("err:walk\t"),
@@ -860,12 +1421,23 @@ mod tests {
             max_total_read_bytes: 64,
             ..DEFAULT_LIMITS
         };
-        let ProbeOutcome::Walked(stats) = probe_file(&path, &limits) else {
+        let ProbeOutcome::Walked { stats, manifest } =
+            probe_file(&path, &limits, OutputMode::Manifest)
+        else {
             panic!("expected Walked outcome");
         };
         assert_eq!(stats.errors, 0);
         assert_eq!(stats.groups, 2);
         assert_eq!(stats.datasets, 2);
         assert!(stats.read_bytes <= limits.max_total_read_bytes);
+        let manifest = manifest.unwrap();
+        let large = manifest
+            .datasets
+            .iter()
+            .find(|ds| ds.path == "/large")
+            .unwrap();
+        assert!(large.capped);
+        assert_eq!(large.raw_len, None);
+        assert_eq!(large.raw_fnv1a64, None);
     }
 }
