@@ -3,13 +3,14 @@ set working-directory := ".."
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
 H5P_LENS_TAG := "h5p-lens-v0.1.2"
+H5P_LENS_DIR := "tmp/h5p-lens/" + H5P_LENS_TAG
+H5P_LENS_BIN := env("H5P_LENS_BIN", H5P_LENS_DIR / "h5p-lens")
 H5P_LENS_URL := "https://github.com/hdf5-pure/devtools/releases/download/" + H5P_LENS_TAG + "/h5p-lens-x86_64-unknown-linux-gnu.tar.gz"
 H5P_LENS_SHA256 := "93fbd0a1b46b26ece0991c6f346bdcd533bbc890278c4d84dde69bb3473620b6"
-H5P_LENS_CACHE := "tmp/h5p-lens/" + H5P_LENS_TAG + "/h5p-lens"
 H5LENS_DIR := env("H5LENS_DIR", "/tmp/h5lens")
 H5LENS_CONFIG := "testing/h5lens-probe/h5lens.toml"
 PROBE_BIN := env("CARGO_TARGET_DIR", "target") + "/release/h5lens-probe"
-H5P_LENS := env("H5P_LENS_BIN", H5P_LENS_CACHE) + " --work-dir " + H5LENS_DIR + " --config " + H5LENS_CONFIG
+H5P_LENS := H5P_LENS_BIN + " --work-dir " + H5LENS_DIR + " --config " + H5LENS_CONFIG
 HDF5_LATEST := shell("just interop::hdf5-versions | tail -n 1")
 
 # List the `h5lens` recipes.
@@ -63,30 +64,19 @@ libhdf5-probe FILE VERSION=HDF5_LATEST *ARGS: ensure-h5p-lens
     just interop::hdf5-install {{ VERSION }}
     eval "$(just interop::hdf5-env {{ VERSION }})" && {{ H5P_LENS }} libhdf5-probe {{ FILE }} --hdf5-bindir "$HDF5_DIR/bin" -- {{ ARGS }}
 
-# Download and verify the pinned `h5p-lens` binary when absent.
+# Download and verify the pinned `h5p-lens` binary on Linux when absent.
 [private]
 ensure-h5p-lens:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    if [[ -n "${H5P_LENS_BIN:-}" ]]; then
-        exit 0
-    fi
-    if [[ -x "{{ H5P_LENS_CACHE }}" ]]; then
-        exit 0
-    fi
-    if [[ "$(uname -s)-$(uname -m)" != "Linux-x86_64" ]]; then
-        echo "Prebuilt h5p-lens requires x86_64 Linux; set H5P_LENS_BIN." >&2
-        exit 1
-    fi
-    mkdir -p "$(dirname "{{ H5P_LENS_CACHE }}")"
-    tmp="$(mktemp -d)"
-    staged="{{ H5P_LENS_CACHE }}.tmp.$$"
-    trap 'rm -rf "$tmp" "$staged"' EXIT
-    curl -fsSL "{{ H5P_LENS_URL }}" -o "$tmp/h5p-lens.tar.gz"
-    printf '%s  %s\n' "{{ H5P_LENS_SHA256 }}" "$tmp/h5p-lens.tar.gz" | sha256sum -c - >&2
-    tar -xzf "$tmp/h5p-lens.tar.gz" -C "$tmp"
-    install -m 0755 "$tmp/h5p-lens" "$staged"
-    mv -f "$staged" "{{ H5P_LENS_CACHE }}"
+    #!/usr/bin/env sh
+    set -eu
+    command -v "{{ H5P_LENS_BIN }}" >/dev/null 2>&1 && exit 0
+    [ "{{ os() }}" = "linux" ] || { echo "Prebuilt h5p-lens requires Linux; set H5P_LENS_BIN." >&2; exit 1; }
+    mkdir -p "{{ H5P_LENS_DIR }}"
+    archive="{{ H5P_LENS_DIR }}/h5p-lens.tar.gz"
+    curl -fsSL "{{ H5P_LENS_URL }}" -o "$archive"
+    printf '%s  %s\n' "{{ H5P_LENS_SHA256 }}" "$archive" | sha256sum -c - >&2
+    tar -xzf "$archive" -C "{{ H5P_LENS_DIR }}"
+    rm -f "$archive"
 
 # Build `h5lens-probe` in release mode without `HDF5_DIR`.
 [private]
