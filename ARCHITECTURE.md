@@ -72,4 +72,8 @@ attribute macros of `test-util-macros`, re-exported by `test-util-hdf5`, gate th
 without adding native features to the facade's public API. Helpers that need private
 implementation details stay in [owner-local test-only support](TESTING.md#test-organization).
 
+`testing/h5lens-probe` builds a pure-Rust single-file probe for `hdf5-pure` and holds the pinned
+`HDFGroup/h5lens` corpus config (`h5lens.toml`). The `just h5lens::*` recipes run it via the
+`h5p-lens` driver (see [testing/h5lens-probe/README.md](testing/h5lens-probe/README.md)).
+
 [TESTING.md](TESTING.md) defines test ownership, independent evidence, and suite selection.
