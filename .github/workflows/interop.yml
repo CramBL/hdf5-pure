@@ -58,6 +58,7 @@ jobs:
               - scripts/python/pyproject.toml
               - scripts/python/uv.lock
               - scripts/python/src/hdf5_pure_scripts/__init__.py
+              - scripts/python/src/hdf5_pure_scripts/_h5py_manifest.py
               - scripts/python/src/hdf5_pure_scripts/build_hdf5.py
               - scripts/python/src/hdf5_pure_scripts/h5lens_corpus.py
               - crates/**

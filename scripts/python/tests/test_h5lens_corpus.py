@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -25,6 +27,34 @@ def _valid_corpus_block() -> str:
     )
 
 
+def _sample_manifest(
+    *,
+    status: str = "ok",
+    error: str | None = None,
+    groups: list[dict[str, Any]] | None = None,
+    datasets: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    return {
+        "status": status,
+        "error": error,
+        "groups": [{"path": "/", "attrs": ["title"]}] if groups is None else groups,
+        "datasets": [
+            {
+                "path": "/d",
+                "shape": [4],
+                "attrs": ["unit"],
+                "kind": "fixed_point",
+                "capped": False,
+                "raw_len": 16,
+                "raw_fnv1a64": "0123456789abcdef",
+                "strings": None,
+            }
+        ]
+        if datasets is None
+        else datasets,
+    }
+
+
 def test_default_repository_config_parses_cleanly():
     config = h5lens_corpus.load_config(h5lens_corpus.DEFAULT_CONFIG)
     assert config.repository == "https://github.com/HDFGroup/h5lens.git"
@@ -32,16 +62,22 @@ def test_default_repository_config_parses_cleanly():
     assert config.h5py_version == "3.13.0"
     assert config.timeout_seconds == 5
     assert config.virtual_memory_kib == 1048576
+    assert config.ignores == ()
+    assert len(config.expected_errors) == 14
 
 
-def test_load_config_accepts_optional_ignore_entries(tmp_path: Path):
+def test_load_config_accepts_optional_ignore_and_expected_error_entries(tmp_path: Path):
     config_path = _write_config(
         tmp_path,
         _valid_corpus_block()
         + "\n[[ignore]]\n"
         + 'path = "h5policy/tests/malformed/sample.h5"\n'
         + 'reason = "known overflow"\n'
-        + 'issue = "#999"\n',
+        + 'issue = "#999"\n'
+        + "\n[[expected_error]]\n"
+        + 'path = "h5policy/tests/valid/sample.h5"\n'
+        + 'reason = "unsupported feature"\n'
+        + 'issue = "#1000"\n',
     )
     config = h5lens_corpus.load_config(config_path)
     assert config.ignores == (
@@ -49,6 +85,13 @@ def test_load_config_accepts_optional_ignore_entries(tmp_path: Path):
             path="h5policy/tests/malformed/sample.h5",
             reason="known overflow",
             issue="#999",
+        ),
+    )
+    assert config.expected_errors == (
+        h5lens_corpus.ExpectedErrorEntry(
+            path="h5policy/tests/valid/sample.h5",
+            reason="unsupported feature",
+            issue="#1000",
         ),
     )
 
@@ -90,6 +133,23 @@ def test_load_config_accepts_optional_ignore_entries(tmp_path: Path):
             _valid_corpus_block() + '\n[[ignore]]\npath = "a.h5"\nreason = "one"\nunknown = "x"\n',
             "unknown keys",
         ),
+        (
+            _valid_corpus_block()
+            + '\n[[expected_error]]\npath = "h5policy/tests/malformed/x.h5"\nreason = "bad"\n',
+            "must be under",
+        ),
+        (
+            _valid_corpus_block()
+            + '\n[[expected_error]]\npath = "h5policy/tests/valid/x.h5"\nreason = "one"\n'
+            + '[[expected_error]]\npath = "h5policy/tests/valid/x.h5"\nreason = "two"\n',
+            "duplicate expected_error path",
+        ),
+        (
+            _valid_corpus_block()
+            + '\n[[ignore]]\npath = "h5policy/tests/valid/x.h5"\nreason = "one"\n'
+            + '[[expected_error]]\npath = "h5policy/tests/valid/x.h5"\nreason = "two"\n',
+            "cannot appear in both ignore and expected_error",
+        ),
     ],
 )
 def test_load_config_rejects_invalid_toml(tmp_path: Path, body: str, pattern: str):
@@ -112,9 +172,9 @@ def test_ensure_outside_repo_rejects_paths_inside_root(tmp_path: Path):
     h5lens_corpus.ensure_outside_repo(outside, repo)
 
 
-def test_sweep_rejects_stale_ignore_entry(tmp_path: Path):
+def test_sweep_rejects_stale_ignore_and_expected_error_entries(tmp_path: Path):
     (tmp_path / "present.h5").write_bytes(b"data")
-    config = h5lens_corpus.CorpusConfig(
+    stale_ignore_config = h5lens_corpus.CorpusConfig(
         repository="https://example.invalid/h5lens.git",
         commit="0" * 40,
         h5py_version="3.13.0",
@@ -123,7 +183,23 @@ def test_sweep_rejects_stale_ignore_entry(tmp_path: Path):
         ignores=(h5lens_corpus.IgnoreEntry(path="missing.h5", reason="stale"),),
     )
     with pytest.raises(SystemExit, match="stale ignore entries"):
-        h5lens_corpus.sweep_corpus(tmp_path, config, tmp_path / "probe")
+        h5lens_corpus.sweep_corpus(tmp_path, stale_ignore_config, tmp_path / "probe")
+
+    stale_xfail_config = h5lens_corpus.CorpusConfig(
+        repository="https://example.invalid/h5lens.git",
+        commit="0" * 40,
+        h5py_version="3.13.0",
+        timeout_seconds=5,
+        virtual_memory_kib=1048576,
+        expected_errors=(
+            h5lens_corpus.ExpectedErrorEntry(
+                path="h5policy/tests/valid/missing.h5",
+                reason="stale",
+            ),
+        ),
+    )
+    with pytest.raises(SystemExit, match="stale expected_error entries"):
+        h5lens_corpus.sweep_corpus(tmp_path, stale_xfail_config, tmp_path / "probe")
 
 
 def test_sweep_skips_ignored_files_unless_include_ignored_is_set(
@@ -172,6 +248,10 @@ def test_sweep_skips_ignored_files_unless_include_ignored_is_set(
         ok=1,
         err_open=0,
         err_walk=1,
+        valid_ok=0,
+        expected_error=0,
+        diff_checked=0,
+        diff_h5py_unsupported=0,
         failures=(),
     )
     assert capsys.readouterr().out == "ignored\tb.h5\tknown timeout (#42)\n"
@@ -188,8 +268,232 @@ def test_sweep_skips_ignored_files_unless_include_ignored_is_set(
         ok=1,
         err_open=1,
         err_walk=1,
+        valid_ok=0,
+        expected_error=0,
+        diff_checked=0,
+        diff_h5py_unsupported=0,
         failures=(),
     )
+
+
+def test_sweep_enforces_strict_categories_expected_errors_and_differential_checks(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    paths = [
+        "examples/ok.h5",
+        "h5policy/tests/integration/h5py_unsupported.h5",
+        "h5policy/tests/valid/expected_err.h5",
+        "h5policy/tests/valid/unexpected_pass.h5",
+        "h5policy/tests/valid/unexpected_err.h5",
+        "h5policy/tests/valid/diff_mismatch.h5",
+        "h5policy/tests/malformed/bad.h5",
+    ]
+    for rel in paths:
+        target = tmp_path / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"h5")
+
+    config = h5lens_corpus.CorpusConfig(
+        repository="https://example.invalid/h5lens.git",
+        commit="0" * 40,
+        h5py_version="3.13.0",
+        timeout_seconds=5,
+        virtual_memory_kib=1048576,
+        expected_errors=(
+            h5lens_corpus.ExpectedErrorEntry(
+                path="h5policy/tests/valid/expected_err.h5",
+                reason="known unsupported layout",
+            ),
+            h5lens_corpus.ExpectedErrorEntry(
+                path="h5policy/tests/valid/unexpected_pass.h5",
+                reason="fixed feature",
+            ),
+        ),
+    )
+
+    def fake_runner(
+        _probe: Path, file_path: Path, _timeout: int, _mem: int
+    ) -> h5lens_corpus.ProbeResult:
+        assert file_path.name == "bad.h5"
+        return h5lens_corpus.ProbeResult("err:open", 0, "err:open\tbad.h5\tbad")
+
+    def fake_manifest_runner(
+        _probe: Path, file_path: Path, _timeout: int, _mem: int
+    ) -> h5lens_corpus.ProbeManifestResult:
+        name = file_path.name
+        if name == "expected_err.h5":
+            return h5lens_corpus.ProbeManifestResult("err:walk", 0, "unsupported layout")
+        if name == "unexpected_err.h5":
+            return h5lens_corpus.ProbeManifestResult("err:open", 0, "corrupt header")
+        return h5lens_corpus.ProbeManifestResult("ok", 0, "ok", _sample_manifest())
+
+    inspected_batches: list[list[str]] = []
+
+    def fake_h5py_inspector(
+        _work_dir: Path, rel_paths: list[str], _h5py_version: str
+    ) -> dict[str, dict[str, Any]]:
+        inspected_batches.append(list(rel_paths))
+        mismatched = _sample_manifest()
+        mismatched["datasets"][0]["shape"] = [8]
+        return {
+            "examples/ok.h5": _sample_manifest(),
+            "h5policy/tests/integration/h5py_unsupported.h5": {
+                "status": "h5py_unsupported",
+                "error": "KeyError: bad version",
+            },
+            "h5policy/tests/valid/diff_mismatch.h5": mismatched,
+        }
+
+    summary = h5lens_corpus.sweep_corpus(
+        tmp_path,
+        config,
+        tmp_path / "probe",
+        runner=fake_runner,
+        manifest_runner=fake_manifest_runner,
+        h5py_inspector=fake_h5py_inspector,
+    )
+
+    assert inspected_batches == [
+        [
+            "examples/ok.h5",
+            "h5policy/tests/integration/h5py_unsupported.h5",
+            "h5policy/tests/valid/diff_mismatch.h5",
+        ]
+    ]
+    assert summary.total == 7
+    assert summary.checked == 7
+    assert summary.ignored == 0
+    assert summary.ok == 4
+    assert summary.err_open == 2
+    assert summary.err_walk == 1
+    assert summary.valid_ok == 3
+    assert summary.expected_error == 1
+    assert summary.diff_checked == 2
+    assert summary.diff_h5py_unsupported == 1
+    assert "diff:h5py-unsupported\th5policy/tests/integration/h5py_unsupported.h5" in (
+        capsys.readouterr().out
+    )
+
+    by_path = {failure.path: failure.detail for failure in summary.failures}
+    assert set(by_path) == {
+        "h5policy/tests/valid/unexpected_pass.h5",
+        "h5policy/tests/valid/unexpected_err.h5",
+        "h5policy/tests/valid/diff_mismatch.h5",
+    }
+    assert "unexpected pass" in by_path["h5policy/tests/valid/unexpected_pass.h5"]
+    assert "unexpected err:open" in by_path["h5policy/tests/valid/unexpected_err.h5"]
+    assert "shape differs" in by_path["h5policy/tests/valid/diff_mismatch.h5"]
+
+
+def test_compare_manifests_detects_structure_attribute_shape_and_data_mismatches():
+    base = _sample_manifest()
+    assert h5lens_corpus.compare_manifests(base, _sample_manifest()) == []
+
+    bad_groups = _sample_manifest(
+        groups=[{"path": "/", "attrs": ["title"]}, {"path": "/extra", "attrs": []}]
+    )
+    assert any(
+        "group paths differ" in msg for msg in h5lens_corpus.compare_manifests(base, bad_groups)
+    )
+
+    bad_group_attrs = _sample_manifest(groups=[{"path": "/", "attrs": ["other"]}])
+    assert any(
+        "group '/' attrs differ" in msg
+        for msg in h5lens_corpus.compare_manifests(base, bad_group_attrs)
+    )
+
+    bad_datasets = _sample_manifest(datasets=[])
+    assert any(
+        "dataset paths differ" in msg for msg in h5lens_corpus.compare_manifests(base, bad_datasets)
+    )
+
+    scalar_vs_null_probe = _sample_manifest(
+        datasets=[
+            {
+                "path": "/d",
+                "shape": [],
+                "attrs": [],
+                "kind": "fixed_point",
+                "capped": False,
+                "raw_len": 4,
+                "raw_fnv1a64": "0123456789abcdef",
+                "strings": None,
+            }
+        ]
+    )
+    scalar_vs_null_h5py = _sample_manifest(
+        datasets=[
+            {
+                "path": "/d",
+                "shape": None,
+                "attrs": [],
+                "raw_len": 0,
+                "raw_fnv1a64": "cbf29ce484222325",
+                "strings": None,
+            }
+        ]
+    )
+    assert any(
+        "shape differs" in msg
+        for msg in h5lens_corpus.compare_manifests(scalar_vs_null_probe, scalar_vs_null_h5py)
+    )
+
+    bad_ds_attrs = _sample_manifest()
+    bad_ds_attrs["datasets"][0]["attrs"] = ["different"]
+    assert any(
+        "dataset '/d' attrs differ" in msg
+        for msg in h5lens_corpus.compare_manifests(base, bad_ds_attrs)
+    )
+
+    bad_raw = _sample_manifest()
+    bad_raw["datasets"][0]["raw_fnv1a64"] = "fedcba9876543210"
+    assert any("raw bytes differ" in msg for msg in h5lens_corpus.compare_manifests(base, bad_raw))
+
+    str_probe = _sample_manifest(
+        datasets=[
+            {
+                "path": "/s",
+                "shape": [2],
+                "attrs": [],
+                "kind": "vlen_string",
+                "capped": False,
+                "raw_len": None,
+                "raw_fnv1a64": None,
+                "strings": ["alpha", "beta"],
+            }
+        ]
+    )
+    str_h5py = _sample_manifest(
+        datasets=[
+            {
+                "path": "/s",
+                "shape": [2],
+                "attrs": [],
+                "raw_len": None,
+                "raw_fnv1a64": None,
+                "strings": ["alpha", "gamma"],
+            }
+        ]
+    )
+    assert any(
+        "strings differ" in msg for msg in h5lens_corpus.compare_manifests(str_probe, str_h5py)
+    )
+
+    capped_probe = _sample_manifest(
+        datasets=[
+            {
+                "path": "/d",
+                "shape": [4],
+                "attrs": ["unit"],
+                "kind": "fixed_point",
+                "capped": True,
+                "raw_len": None,
+                "raw_fnv1a64": None,
+                "strings": None,
+            }
+        ]
+    )
+    assert h5lens_corpus.compare_manifests(capped_probe, _sample_manifest()) == []
 
 
 def test_sweep_rejects_zero_checked_files(tmp_path: Path):
@@ -275,3 +579,41 @@ def test_run_probe_reports_ok_failure_and_timeout(tmp_path: Path):
     assert non_utf8_result.status == "fail"
     assert non_utf8_result.returncode == 1
     assert "crash:" in non_utf8_result.detail
+
+
+def test_run_probe_manifest_parses_json_and_rejects_malformed_output(tmp_path: Path):
+    target = tmp_path / "sample.h5"
+    target.write_bytes(b"x")
+
+    manifest_payload = json.dumps(_sample_manifest())
+    ok_script = tmp_path / "manifest_ok.sh"
+    ok_script.write_text(
+        f"#!{sys.executable}\nimport sys\nassert sys.argv[1] == '--manifest'\n"
+        f"print({manifest_payload!r})\n",
+        encoding="utf-8",
+    )
+    ok_script.chmod(0o755)
+    ok_result = h5lens_corpus.run_probe_manifest(ok_script, target, 5, 1048576)
+    assert ok_result.status == "ok"
+    assert ok_result.returncode == 0
+    assert ok_result.manifest == _sample_manifest()
+
+    bad_json_script = tmp_path / "manifest_bad_json.sh"
+    bad_json_script.write_text(
+        f"#!{sys.executable}\nprint('not json')\n",
+        encoding="utf-8",
+    )
+    bad_json_script.chmod(0o755)
+    bad_json = h5lens_corpus.run_probe_manifest(bad_json_script, target, 5, 1048576)
+    assert bad_json.status == "fail"
+    assert "invalid manifest JSON" in bad_json.detail
+
+    bad_shape_script = tmp_path / "manifest_bad_shape.sh"
+    bad_shape_script.write_text(
+        f'#!{sys.executable}\nprint(\'{{"status":"weird"}}\')\n',
+        encoding="utf-8",
+    )
+    bad_shape_script.chmod(0o755)
+    bad_shape = h5lens_corpus.run_probe_manifest(bad_shape_script, target, 5, 1048576)
+    assert bad_shape.status == "fail"
+    assert "malformed manifest object" in bad_shape.detail
