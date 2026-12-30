@@ -17,12 +17,10 @@ tests = [
 
 
 # This list replaces the default tooling paths, so it restates `scripts/**`.
-# These files drive builds, checks and CI images, and never ship in a published crate.
+# These files drive builds and checks, and never ship in a published crate.
 tooling = [
   "scripts/**",
   "justfile",
-  "ci/**",
-  "docker/**",
   ".agents/**",
   ".cargo/**",
   ".config/**",

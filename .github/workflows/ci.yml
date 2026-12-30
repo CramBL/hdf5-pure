@@ -66,10 +66,6 @@ jobs:
               - scripts/constants.just
               - scripts/ci.just
               - scripts/soundness.just
-              - scripts/ci/**
-              - .github/actions/install-tools/**
-              - .github/actions/setup-mold/**
-              - .github/actions/upload-codecov/**
               - .github/ci-test-matrix.json
               - .github/workflows/ci.yml
 
@@ -128,7 +124,7 @@ jobs:
         name: Install and select mold
         id: mold
         if: matrix.use-mold
-        uses: $/.github/actions/setup-mold
+        uses: hdf5-pure/devtools/actions/setup-mold@dbc111cfc1355ad2519d9c163f3c95012ef36e71 # h5p-lens-v0.1.2
 
       # Main writes each cache group from a compatible test configuration.
       - name: Cache Cargo
@@ -141,7 +137,7 @@ jobs:
 
       - &test-tools
         name: Install tools
-        uses: $/.github/actions/install-tools
+        uses: hdf5-pure/devtools/actions/install-tools@dbc111cfc1355ad2519d9c163f3c95012ef36e71 # h5p-lens-v0.1.2
         with:
           tools: cargo-nextest cargo-hack just
 
@@ -153,7 +149,7 @@ jobs:
 
       - name: Upload test results to Codecov
         if: ${{ !cancelled() && matrix.upload-codecov }}
-        uses: $/.github/actions/upload-codecov
+        uses: hdf5-pure/devtools/actions/upload-codecov@dbc111cfc1355ad2519d9c163f3c95012ef36e71 # h5p-lens-v0.1.2
         with:
           report-type: test_results
           files: target/nextest/ci/junit.xml
@@ -167,7 +163,7 @@ jobs:
 
       - name: Upload extended test results to Codecov
         if: ${{ !cancelled() && matrix.upload-codecov }}
-        uses: $/.github/actions/upload-codecov
+        uses: hdf5-pure/devtools/actions/upload-codecov@dbc111cfc1355ad2519d9c163f3c95012ef36e71 # h5p-lens-v0.1.2
         with:
           report-type: test_results
           files: target/nextest/extended/junit.xml
@@ -307,7 +303,7 @@ jobs:
           save-if: false
 
       - name: Install tools
-        uses: $/.github/actions/install-tools
+        uses: hdf5-pure/devtools/actions/install-tools@dbc111cfc1355ad2519d9c163f3c95012ef36e71 # h5p-lens-v0.1.2
         with:
           tools: just
 
@@ -365,7 +361,7 @@ jobs:
           save-if: false
 
       - name: Install tools
-        uses: $/.github/actions/install-tools
+        uses: hdf5-pure/devtools/actions/install-tools@dbc111cfc1355ad2519d9c163f3c95012ef36e71 # h5p-lens-v0.1.2
         with:
           tools: cargo-hack just
 
@@ -402,7 +398,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Install tools
-        uses: $/.github/actions/install-tools
+        uses: hdf5-pure/devtools/actions/install-tools@dbc111cfc1355ad2519d9c163f3c95012ef36e71 # h5p-lens-v0.1.2
         with:
           tools: just
 

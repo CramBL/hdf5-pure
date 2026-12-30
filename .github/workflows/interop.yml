@@ -38,7 +38,6 @@ jobs:
       pull-requests: read
     outputs:
       run: ${{ github.event_name != 'pull_request' || steps.filter.outputs.run == 'true' }}
-      matio-image: ${{ steps.filter.outputs.matio-image == 'true' }}
       matio-os: ${{ github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest","macos-latest"]' }}
     steps:
       - name: Filter the changed paths
@@ -69,20 +68,7 @@ jobs:
               - scripts/hdf5-releases.toml
               - .github/interop-pr-matrix.json
               - .github/workflows/interop.yml
-              - ci/matio.env
-              - docker/ci/matio/**
-              - scripts/ci/matio-image.sh
               - scripts/ci/run-matio.sh
-              - scripts/ci/install-mold.sh
-              - .github/actions/install-tools/**
-              - .github/actions/select-docker-image/**
-              - .github/workflows/ci-images.yml
-            matio-image:
-              - ci/matio.env
-              - rust-toolchain.toml
-              - docker/ci/matio/**
-              - scripts/ci/matio-image.sh
-              - scripts/ci/install-mold.sh
 
   # The HDF5 version and platform combinations for this event, and the newest supported release.
   releases:
@@ -102,7 +88,7 @@ jobs:
           persist-credentials: false
 
       - name: Install tools
-        uses: $/.github/actions/install-tools
+        uses: hdf5-pure/devtools/actions/install-tools@dbc111cfc1355ad2519d9c163f3c95012ef36e71 # h5p-lens-v0.1.2
         with:
           tools: just
 
@@ -157,7 +143,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/master' && matrix.version == needs.releases.outputs.latest }}
 
       - name: Install tools
-        uses: $/.github/actions/install-tools
+        uses: hdf5-pure/devtools/actions/install-tools@dbc111cfc1355ad2519d9c163f3c95012ef36e71 # h5p-lens-v0.1.2
         with:
           tools: cargo-nextest just
 
@@ -251,7 +237,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Install tools
-        uses: $/.github/actions/install-tools
+        uses: hdf5-pure/devtools/actions/install-tools@dbc111cfc1355ad2519d9c163f3c95012ef36e71 # h5p-lens-v0.1.2
         with:
           tools: just
 
@@ -273,6 +259,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.run == 'true'
 
+    env:
+      MATIO_IMAGE: ghcr.io/hdf5-pure/matio:2026-12-30
+
     strategy:
       fail-fast: false
       matrix:
@@ -292,31 +281,20 @@ jobs:
         if: matrix.os != 'ubuntu-latest'
         run: rustup toolchain install
 
-      - name: Select the matio image
-        if: matrix.os == 'ubuntu-latest'
-        id: image
-        uses: $/.github/actions/select-docker-image
-        with:
-          script: scripts/ci/matio-image.sh
-          candidate-image: hdf5-pure-matio:candidate
-          force-build: ${{ needs.changes.outputs.matio-image }}
-
       - name: Cache the matio Cargo environment
         if: matrix.os == 'ubuntu-latest'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         env: &matio-docker-env
-          MATIO_IMAGE: ${{ steps.image.outputs.image }}
           CARGO_HOME: ${{ github.workspace }}/../matio-cargo
-          CARGO_TARGET_DIR: ${{ github.workspace }}/target/matio-${{ steps.image.outputs.identity }}
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target/matio-2026-12-30
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: cc
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C force-frame-pointers=yes -C link-arg=-fuse-ld=mold -C link-arg=-Wl,-rpath,/opt/matio/lib
         with:
-          shared-key: matio-${{ steps.image.outputs.identity }}-${{ hashFiles('scripts/ci/run-matio.sh') }}
+          shared-key: matio-2026-12-30-${{ hashFiles('scripts/ci/run-matio.sh') }}
           cmd-format: env -u CARGO_ENCODED_RUSTFLAGS bash scripts/ci/run-matio.sh {0}
           cache-bin: false
-          workspaces: . -> target/matio-${{ steps.image.outputs.identity }}
-          cache-targets: ${{ steps.image.outputs.candidate != 'true' }}
-          save-if: ${{ github.ref == 'refs/heads/master' && steps.image.outputs.candidate != 'true' }}
+          workspaces: . -> target/matio-2026-12-30
+          save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Crosscheck in the matio image
         if: matrix.os == 'ubuntu-latest'
@@ -334,7 +312,7 @@ jobs:
 
       - name: Install tools
         if: matrix.os != 'ubuntu-latest'
-        uses: $/.github/actions/install-tools
+        uses: hdf5-pure/devtools/actions/install-tools@dbc111cfc1355ad2519d9c163f3c95012ef36e71 # h5p-lens-v0.1.2
         with:
           tools: cargo-nextest just
 

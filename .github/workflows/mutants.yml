@@ -48,8 +48,6 @@ jobs:
               - justfile
               - scripts/constants.just
               - scripts/soundness.just
-              - .github/actions/install-tools/**
-              - .github/actions/setup-mold/**
               - .github/workflows/mutants.yml
 
       - name: Filter the changed mutable Rust paths
@@ -150,7 +148,7 @@ jobs:
 
       - name: Install tools
         if: steps.scope.outputs.run == 'true'
-        uses: $/.github/actions/install-tools
+        uses: hdf5-pure/devtools/actions/install-tools@dbc111cfc1355ad2519d9c163f3c95012ef36e71 # h5p-lens-v0.1.2
         with:
           tools: cargo-mutants just
 
@@ -235,7 +233,7 @@ jobs:
       - &mutants-mold
         name: Install and select mold
         id: mold
-        uses: $/.github/actions/setup-mold
+        uses: hdf5-pure/devtools/actions/setup-mold@dbc111cfc1355ad2519d9c163f3c95012ef36e71 # h5p-lens-v0.1.2
 
       - &mutants-cache
         name: Cache Cargo
@@ -248,7 +246,7 @@ jobs:
 
       - &mutants-tools
         name: Install tools
-        uses: $/.github/actions/install-tools
+        uses: hdf5-pure/devtools/actions/install-tools@dbc111cfc1355ad2519d9c163f3c95012ef36e71 # h5p-lens-v0.1.2
         with:
           tools: cargo-mutants cargo-nextest just
 
