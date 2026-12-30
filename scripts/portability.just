@@ -73,53 +73,12 @@ QEMU_PROFILE := env("QEMU_CARGO_PROFILE", "test-qemu")
 I686_PROFILE := env("I686_CARGO_PROFILE", "test-optimized")
 
 # The portable crates' tests on i686, executed natively on an x86_64 host.
-test-32bit FEATURES=PORTABILITY_FEATURES:
-    cross test \
-        --config 'build.rustc-wrapper=""' \
-        --config 'target."i686-unknown-linux-gnu".linker="i686-linux-gnu-gcc"' \
-        --config 'target."x86_64-unknown-linux-gnu".linker="cc"' \
-        --locked \
-        --profile {{ I686_PROFILE }} \
-        {{ PORTABLE }} \
-        --target i686-unknown-linux-gnu \
-        --no-default-features \
-        --features "{{ FEATURES }}"
+test-32bit FEATURES=PORTABILITY_FEATURES: (cross-test "i686-unknown-linux-gnu" "i686-linux-gnu-gcc" I686_PROFILE PORTABLE "--features" quote(FEATURES))
 
-test-big-endian:
-    cross test \
-        --config 'build.rustc-wrapper=""' \
-        --config 'target."s390x-unknown-linux-gnu".linker="s390x-linux-gnu-gcc"' \
-        --config 'target."x86_64-unknown-linux-gnu".linker="cc"' \
-        --locked \
-        --profile {{ QEMU_PROFILE }} \
-        {{ PORTABLE }} \
-        --target s390x-unknown-linux-gnu \
-        --no-default-features \
-        --features "{{ PORTABILITY_FEATURES }}"
+test-big-endian: (cross-test "s390x-unknown-linux-gnu" "s390x-linux-gnu-gcc" QEMU_PROFILE PORTABLE "--features" quote(PORTABILITY_FEATURES))
 
 # The crosschecks against the C library, cross-compiled for the same 32-bit target `test-32bit` checks.
-test-32bit-hdf5 FEATURES="serde,ndarray,provenance":
-    cross test \
-        --config 'build.rustc-wrapper=""' \
-        --config 'target."i686-unknown-linux-gnu".linker="i686-linux-gnu-gcc"' \
-        --config 'target."x86_64-unknown-linux-gnu".linker="cc"' \
-        --locked \
-        --profile {{ I686_PROFILE }} \
-        --target i686-unknown-linux-gnu \
-        -p {{ CROSSCHECK }} \
-        --no-default-features \
-        --features "libhdf5,__libhdf5-bundled,{{ FEATURES }}"
-
-    cross test \
-        --config 'build.rustc-wrapper=""' \
-        --config 'target."i686-unknown-linux-gnu".linker="i686-linux-gnu-gcc"' \
-        --config 'target."x86_64-unknown-linux-gnu".linker="cc"' \
-        --locked \
-        --profile {{ I686_PROFILE }} \
-        --target i686-unknown-linux-gnu \
-        -p {{ CROSSCHECK }} -p hdf5-pure -p hdf5-pure-engine --lib native_crosschecks \
-        --no-default-features \
-        --features "libhdf5,__libhdf5-bundled,{{ FEATURES }}"
+test-32bit-hdf5 FEATURES="serde,ndarray,provenance": (cross-test "i686-unknown-linux-gnu" "i686-linux-gnu-gcc" I686_PROFILE "-p" CROSSCHECK "--features" quote("libhdf5,__libhdf5-bundled," + FEATURES)) (cross-test "i686-unknown-linux-gnu" "i686-linux-gnu-gcc" I686_PROFILE INTEROP "--lib" "native_crosschecks" "--features" quote("libhdf5,__libhdf5-bundled," + FEATURES))
 
 # The crosschecks against the C library, cross-compiled and linked for the
 # same big-endian target `test-big-endian` checks. `QEMU_TEST_SHARD` defaults to `all`.
@@ -136,27 +95,32 @@ test-big-endian-hdf5 FEATURES="serde,ndarray,provenance":
         other) test_args=(-- --skip file_space) ;;
         *) printf 'Unknown QEMU_TEST_SHARD: %q\n' "$shard" >&2; exit 1 ;;
     esac
-    cross test \
-        --config 'build.rustc-wrapper=""' \
-        --config 'target."s390x-unknown-linux-gnu".linker="s390x-linux-gnu-gcc"' \
-        --config 'target."x86_64-unknown-linux-gnu".linker="cc"' \
-        --locked \
-        --profile {{ QEMU_PROFILE }} \
-        --target s390x-unknown-linux-gnu \
+    {{ quote(just_executable()) }} portability::cross-test \
+        s390x-unknown-linux-gnu \
+        s390x-linux-gnu-gcc \
+        {{ quote(QEMU_PROFILE) }} \
         -p {{ CROSSCHECK }} \
-        --no-default-features \
-        --features "libhdf5,__libhdf5-bundled,{{ FEATURES }}" \
+        --features {{ quote(quote("libhdf5,__libhdf5-bundled," + FEATURES)) }} \
         "${test_args[@]}"
 
     if [[ "$shard" != other ]]; then
-        cross test \
-            --config 'build.rustc-wrapper=""' \
-            --config 'target."s390x-unknown-linux-gnu".linker="s390x-linux-gnu-gcc"' \
-            --config 'target."x86_64-unknown-linux-gnu".linker="cc"' \
-            --locked \
-            --profile {{ QEMU_PROFILE }} \
-            --target s390x-unknown-linux-gnu \
-            -p {{ CROSSCHECK }} -p hdf5-pure -p hdf5-pure-engine --lib native_crosschecks \
-            --no-default-features \
-            --features "libhdf5,__libhdf5-bundled,{{ FEATURES }}"
+        {{ quote(just_executable()) }} portability::cross-test \
+            s390x-unknown-linux-gnu \
+            s390x-linux-gnu-gcc \
+            {{ quote(QEMU_PROFILE) }} \
+            {{ INTEROP }} --lib native_crosschecks \
+            --features {{ quote(quote("libhdf5,__libhdf5-bundled," + FEATURES)) }}
     fi
+
+# Run `cross test` for `TARGET` with `LINKER`, `PROFILE`, no default features, and `ARGS`.
+[private]
+cross-test TARGET LINKER PROFILE *ARGS:
+    cross test \
+        --config 'build.rustc-wrapper=""' \
+        --config 'target."{{ TARGET }}".linker="{{ LINKER }}"' \
+        --config 'target."x86_64-unknown-linux-gnu".linker="cc"' \
+        --locked \
+        --profile {{ PROFILE }} \
+        --target {{ TARGET }} \
+        --no-default-features \
+        {{ ARGS }}
