@@ -499,7 +499,7 @@ dependencies = [
 
 [[package]]
 name = "hdf5-pure"
-version = "0.49.0-rc.3"
+version = "0.49.0"
 dependencies = [
  "benchmark-util",
  "criterion",
@@ -529,7 +529,7 @@ dependencies = [
 
 [[package]]
 name = "hdf5-pure-core"
-version = "0.49.0-rc.3"
+version = "0.49.0"
 dependencies = [
  "rstest",
 ]
@@ -560,7 +560,7 @@ dependencies = [
 
 [[package]]
 name = "hdf5-pure-data"
-version = "0.49.0-rc.3"
+version = "0.49.0"
 dependencies = [
  "hdf5-pure-core",
  "hdf5-pure-filter",
@@ -572,7 +572,7 @@ dependencies = [
 
 [[package]]
 name = "hdf5-pure-engine"
-version = "0.49.0-rc.3"
+version = "0.49.0"
 dependencies = [
  "hdf5-pure-core",
  "hdf5-pure-data",
@@ -597,7 +597,7 @@ dependencies = [
 
 [[package]]
 name = "hdf5-pure-filter"
-version = "0.49.0-rc.3"
+version = "0.49.0"
 dependencies = [
  "flate2",
  "hdf5-pure-core",
@@ -610,7 +610,7 @@ dependencies = [
 
 [[package]]
 name = "hdf5-pure-format"
-version = "0.49.0-rc.3"
+version = "0.49.0"
 dependencies = [
  "byteorder",
  "hdf5-pure-core",
@@ -622,7 +622,7 @@ dependencies = [
 
 [[package]]
 name = "hdf5-pure-fs"
-version = "0.49.0-rc.3"
+version = "0.49.0"
 dependencies = [
  "hdf5-pure-core",
  "hdf5-pure-io",
@@ -636,7 +636,7 @@ dependencies = [
 
 [[package]]
 name = "hdf5-pure-io"
-version = "0.49.0-rc.3"
+version = "0.49.0"
 dependencies = [
  "hdf5-pure-core",
  "heapscope",
@@ -647,7 +647,7 @@ dependencies = [
 
 [[package]]
 name = "hdf5-pure-mat"
-version = "0.49.0-rc.3"
+version = "0.49.0"
 dependencies = [
  "hdf5-pure-core",
  "hdf5-pure-engine",
@@ -665,7 +665,7 @@ dependencies = [
 
 [[package]]
 name = "hdf5-pure-metadata"
-version = "0.49.0-rc.3"
+version = "0.49.0"
 dependencies = [
  "hdf5-pure-core",
  "hdf5-pure-filter",
@@ -692,7 +692,7 @@ dependencies = [
 
 [[package]]
 name = "hdf5-pure-space"
-version = "0.49.0-rc.3"
+version = "0.49.0"
 dependencies = [
  "hdf5-pure-core",
  "heapscope",
