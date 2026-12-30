@@ -1,0 +1,26 @@
+# Pure-Rust single-file probe binary for the h5lens HDF5 corpus.
+[package]
+name = "hdf5-pure-h5lens-probe"
+version = "0.0.0"
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# Emits a single-line JSON probe report for one HDF5 file without linking libhdf5.
+[[bin]]
+name = "h5lens-probe"
+path = "src/main.rs"
+bench = false
+
+[dependencies]
+hdf5-pure = { workspace = true, features = ["std", "deflate"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
