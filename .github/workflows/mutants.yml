@@ -31,6 +31,7 @@ jobs:
       pull-requests: read
     outputs:
       run: ${{ github.event_name != 'pull_request' || steps.filter.outputs.run == 'true' || steps.rust.outputs.crates == 'true' || steps.rust.outputs.edit_root == 'true' || steps.rust.outputs.edit == 'true' }}
+      rust: ${{ steps.rust.outputs.crates == 'true' || steps.rust.outputs.edit_root == 'true' || steps.rust.outputs.edit == 'true' }}
     steps:
       - name: Filter the changed non-source paths
         id: filter
@@ -88,7 +89,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: changes
-    if: github.event_name == 'pull_request' && needs.changes.outputs.run == 'true'
+    if: github.event_name == 'pull_request' && needs.changes.outputs.rust == 'true'
     env: &mutants-env
       # Keep unused Rust versions out of the cache compiler identity.
       RUSTUP_HOME: ${{ github.workspace }}/../rustup
@@ -107,47 +108,10 @@ jobs:
           # Fetch git history so `git diff` compares against the pull request base.
           fetch-depth: 0
 
-      - name: Check for mutable Rust files
-        id: scope
-        env:
-          BASE: ${{ github.base_ref }}
-        run: |
-          set -euo pipefail
-          diff_paths="$(git -c core.quotePath=false diff --name-only --diff-filter=d "origin/$BASE...HEAD")"
-          run=false
-          if [[ -n "$diff_paths" ]]; then
-            while IFS= read -r path; do
-              case "$path" in
-                */tests/* | */tests.rs | *_tests.rs | *_test.rs \
-                | */test_*.rs | */test_util/* \
-                | */native_crosschecks/* | */native_crosschecks.rs \
-                | crates/hdf5-pure-format/src/fixture.rs \
-                | crates/hdf5-pure-metadata/src/filter_test_data.rs)
-                  continue
-                  ;;
-                crates/hdf5-pure-core/src/*.rs \
-                | crates/hdf5-pure-data/src/*.rs \
-                | crates/hdf5-pure-filter/src/*.rs \
-                | crates/hdf5-pure-format/src/*.rs \
-                | crates/hdf5-pure-io/src/*.rs \
-                | crates/hdf5-pure-metadata/src/*.rs \
-                | crates/hdf5-pure-space/src/*.rs \
-                | crates/hdf5-pure-engine/src/edit.rs \
-                | crates/hdf5-pure-engine/src/edit/*.rs)
-                  run=true
-                  break
-                  ;;
-              esac
-            done <<< "$diff_paths"
-          fi
-          echo "run=${run}" >> "$GITHUB_OUTPUT"
-
       - name: Install Rust
-        if: steps.scope.outputs.run == 'true'
         run: rustup toolchain install --profile minimal
 
       - name: Install tools
-        if: steps.scope.outputs.run == 'true'
         uses: hdf5-pure/devtools/actions/install-tools@dbc111cfc1355ad2519d9c163f3c95012ef36e71 # h5p-lens-v0.1.2
         with:
           tools: cargo-mutants just
@@ -156,21 +120,10 @@ jobs:
         id: plan
         env:
           BASE: ${{ github.base_ref }}
-          SCOPE_RUN: ${{ steps.scope.outputs.run }}
           TARGET_MUTANTS_PER_SHARD: "30"
           MAX_SHARDS: "4"
         run: |
           set -euo pipefail
-          if [[ "$SCOPE_RUN" != "true" ]]; then
-            {
-              echo "run=false"
-              echo "mutant_count=0"
-              echo "shard_count=0"
-              echo "shards=[]"
-            } >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
           mutants_list="$(just soundness::mutants-diff "origin/$BASE" --list --colors never)"
           if [[ -z "$mutants_list" ]]; then
             mutant_count=0
@@ -492,7 +445,7 @@ jobs:
       - name: Fail if any dependency failed
         if: >-
           contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
-          || (needs.changes.outputs.run == 'true' && needs.diff-plan.result == 'skipped')
+          || (needs.changes.outputs.rust == 'true' && needs.diff-plan.result == 'skipped')
           || (needs.diff-plan.outputs.run == 'true' && (needs.diff-shard.result == 'skipped' || needs.diff.result == 'skipped'))
         run: exit 1
 
