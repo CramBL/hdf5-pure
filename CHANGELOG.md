@@ -11,6 +11,13 @@ under Cargo's pre-1.0 conventions: a `0.x.0` bump may be breaking, `0.x.y` is no
 
 ### Added
 
+- `Group::links` and the matching single-link, ordered, creation-order, and object-opening
+  methods lazily iterate a group's links without opening targets, inspect link creation-order
+  policies, and open groups, datasets, and committed datatypes through `Object`. Creation-order
+  iteration rejects untracked groups, creation-order policy checks reject inconsistent group
+  metadata, unrecognized object headers return `Error::UnknownObjectKind`, and an active
+  `Links` iterator returns `Error::LinksInvalidated` when staged, committed, or discarded edits
+  change the file ([#1813](https://github.com/hdf5-pure/hdf5-pure/pull/1813)).
 - `Link` and its checked name, target, user-defined kind, and traversal-order types represent
   HDF5 group links and link targets, enforcing component-name and two-byte payload bounds while
   exposing raw bytes alongside UTF-8 accessors ([#1807](https://github.com/hdf5-pure/hdf5-pure/pull/1807)).
