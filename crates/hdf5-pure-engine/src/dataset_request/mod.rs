@@ -92,7 +92,9 @@ impl PreparedDataset {
             Some(DatasetContents::Staged { datatype, storage }) => (datatype, Some(storage)),
             None => return Err(FormatError::DatasetMissingDatatype),
         };
-        let committed_datatype_target = committed_datatype_target.transpose()?;
+        let committed_datatype_target = committed_datatype_target
+            .transpose()
+            .map_err(|error| *error)?;
         let shape = shape.ok_or(FormatError::DatasetMissingShape)?;
         let storage = match storage {
             Some(storage) => storage,
