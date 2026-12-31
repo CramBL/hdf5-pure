@@ -67,9 +67,10 @@ fn file_with_dataset_attrs() {
 #[test]
 fn file_with_group_and_dataset() {
     let mut fw = FileWriter::new();
-    let mut gb = GroupBuilder::new("grp");
-    gb.create_dataset("vals").with_data::<f64>(&[10.0, 20.0]);
-    fw.root_mut().add_group(gb.finish());
+    fw.root_mut()
+        .create_group("grp")
+        .create_dataset("vals")
+        .with_data::<f64>(&[10.0, 20.0]);
     let bytes = fw.finish().unwrap();
     assert_eq!(
         support::read_dataset_f64(&bytes, "grp/vals"),
@@ -92,9 +93,10 @@ fn root_group_carries_no_timestamps() {
 #[test]
 fn sub_group_carries_no_timestamps() {
     let mut fw = FileWriter::new();
-    let mut gb = GroupBuilder::new("grp");
-    gb.create_dataset("vals").with_data::<f64>(&[1.0]);
-    fw.root_mut().add_group(gb.finish());
+    fw.root_mut()
+        .create_group("grp")
+        .create_dataset("vals")
+        .with_data::<f64>(&[1.0]);
     let bytes = fw.finish().unwrap();
     let sb = superblock::read(bytes.as_slice()).unwrap().superblock;
     let addr = group_v2::resolve_path_any_from_bytes(

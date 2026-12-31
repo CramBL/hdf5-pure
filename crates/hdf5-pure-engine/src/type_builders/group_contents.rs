@@ -10,7 +10,7 @@ use hdf5_pure_format::__private::AttributeMessage;
 
 use super::{
     AttrSpec, AttributeSpecs, ChildLinkCounts, ChildLinkOrder, CommittedDatatype, DatasetBuilder,
-    DatasetBuilderExt as _, FinishedGroup, GroupBuilder,
+    DatasetBuilderExt as _, GroupBuilder, GroupBuilderExt as _,
 };
 use crate::LinkPhaseChange;
 use crate::creation_order::CreationOrder;
@@ -22,7 +22,7 @@ pub(crate) struct GroupContents {
     pub(crate) link_phase_change: LinkPhaseChange,
     pub(crate) link_creation_order: CreationOrder,
     pub(crate) datasets: Vec<DatasetBuilder>,
-    pub(crate) sub_groups: Vec<FinishedGroup>,
+    pub(crate) sub_groups: Vec<GroupBuilder>,
     pub(crate) attrs: AttributeSpecs,
     pub(crate) committed: Vec<CommittedDatatype>,
     pub(crate) link_order: ChildLinkOrder,
@@ -51,6 +51,12 @@ impl GroupContents {
         self.datasets.last_mut().unwrap()
     }
 
+    #[expect(clippy::unwrap_used, reason = "the vector holds the group just pushed")]
+    pub(crate) fn create_group(&mut self, name: &str) -> &mut GroupBuilder {
+        self.add_group(GroupBuilder::new(name));
+        self.sub_groups.last_mut().unwrap()
+    }
+
     pub(crate) fn create_group_with(
         &mut self,
         name: &str,
@@ -60,7 +66,7 @@ impl GroupContents {
         self.add_group(group);
     }
 
-    pub(crate) fn add_group(&mut self, group: FinishedGroup) {
+    pub(crate) fn add_group(&mut self, group: GroupBuilder) {
         self.link_order.record_group(self.sub_groups.len());
         self.sub_groups.push(group);
     }

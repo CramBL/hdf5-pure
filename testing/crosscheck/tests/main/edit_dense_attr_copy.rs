@@ -42,12 +42,11 @@ fn write_dense_source(path: &std::path::Path) {
         }
     }
     {
-        let mut grp = b.create_group("bundle");
+        let grp = b.create_group("bundle");
         grp.create_dataset("inner").with_data::<i32>(&[7, 8, 9]);
         for (name, value) in dense_attr_set() {
             grp.set_attr(&name, AttrValue::I64(value));
         }
-        b.add_group(grp.finish());
     }
     b.write(path).unwrap();
 }

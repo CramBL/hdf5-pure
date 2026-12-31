@@ -344,16 +344,14 @@ fn root_creation_policy_is_const_and_replacing_properties_restores_defaults() {
 #[test]
 fn detached_and_callback_groups_keep_independent_creation_policies() {
     let mut builder = FileBuilder::new();
-    let mut parent = builder.create_group("parent");
+    let parent = builder.create_group("parent");
     parent.with_link_phase_change(ONE_WAY);
-    let mut child = parent.create_group("detached");
+    let child = parent.create_group("detached");
     child.with_link_phase_change(LinkPhaseChange::AlwaysDense);
     child.with_link_phase_change(THRESHOLDS);
-    parent.add_group(child.finish());
     parent.create_group_with("callback", |group| {
         group.with_link_phase_change(LinkPhaseChange::AlwaysDense);
     });
-    builder.add_group(parent.finish());
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();
     assert_eq!(
         file.root().link_phase_change().unwrap(),

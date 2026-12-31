@@ -829,7 +829,7 @@ pub use hdf5_pure_core::VariableLengthType;
 #[doc(inline)]
 pub use hdf5_pure_engine::{DatasetBlock, DatasetDataProducer};
 #[doc(inline)]
-pub use hdf5_pure_engine::{DatasetBuilder, FinishedGroup, GroupBuilder};
+pub use hdf5_pure_engine::{DatasetBuilder, GroupBuilder};
 #[doc(inline)]
 #[expect(
     deprecated,

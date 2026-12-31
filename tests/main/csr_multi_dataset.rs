@@ -13,7 +13,7 @@ fn csr_triple_chunked_read() {
     let indptr: Vec<i32> = (0..50).map(|i| i * 4).collect();
 
     let file = file_builder::build_and_open(|builder| {
-        let mut grp = builder.create_group("X");
+        let grp = builder.create_group("X");
         grp.create_dataset("data")
             .with_data::<f32>(&data)
             .with_chunks(&[64]);
@@ -23,7 +23,6 @@ fn csr_triple_chunked_read() {
         grp.create_dataset("indptr")
             .with_data::<i32>(&indptr)
             .with_chunks(&[16]);
-        builder.add_group(grp.finish());
     });
 
     let read_data = file.dataset("X/data").unwrap().read::<f32>().unwrap();
@@ -45,7 +44,7 @@ fn csr_triple_compressed_chunked_read() {
     let indptr: Vec<i32> = (0..50).map(|i| i * 4).collect();
 
     let file = file_builder::build_and_open(|builder| {
-        let mut grp = builder.create_group("X");
+        let grp = builder.create_group("X");
         grp.create_dataset("data")
             .with_data::<f32>(&data)
             .with_chunks(&[64])
@@ -58,7 +57,6 @@ fn csr_triple_compressed_chunked_read() {
             .with_data::<i32>(&indptr)
             .with_chunks(&[16])
             .with_deflate(DeflateLevel::Four);
-        builder.add_group(grp.finish());
     });
 
     let read_data = file.dataset("X/data").unwrap().read::<f32>().unwrap();

@@ -136,9 +136,8 @@ fn chunked_references_resolve_every_target(
         .with_path_references(&["refs"])
         .with_chunks(&[1]);
     builder.create_dataset("later").with_data::<i32>(&[7]);
-    let mut group = builder.create_group("nested");
+    let group = builder.create_group("nested");
     group.create_dataset("data").with_data::<i32>(&[21]);
-    builder.add_group(group.finish());
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("references.h5");
     let bytes = match output {

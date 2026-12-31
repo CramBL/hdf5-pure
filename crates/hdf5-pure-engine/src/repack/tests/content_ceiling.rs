@@ -40,7 +40,6 @@ fn native_complex_attribute_repack_honors_explicit_content_ceilings(
     message.raw_data =
         vec![0; usize::try_from(datatype.stored_size(OffsetWidth::Eight).unwrap().get()).unwrap()];
     let mut builder = FileBuilder::new();
-    let mut group = builder.create_group("group");
     let dataset = builder.create_dataset("data").with_data::<i32>(&[1]);
     if matches!(owner, AttributeOwner::Dataset) {
         dataset.set_attr_verbatim(message.clone(), None);
@@ -50,25 +49,29 @@ fn native_complex_attribute_repack_honors_explicit_content_ceilings(
             }
         }
     }
-    if dense {
-        for index in 0..10 {
-            match owner {
-                AttributeOwner::Dataset => {}
-                AttributeOwner::Group => {
+    match owner {
+        AttributeOwner::Dataset => {
+            builder.create_group("group");
+        }
+        AttributeOwner::Group => {
+            let group = builder.create_group("group");
+            if dense {
+                for index in 0..10 {
                     group.set_attr(&format!("filler{index}"), AttrValue::I32(index));
                 }
-                AttributeOwner::Root => {
+            }
+            group.set_attr_verbatim(message, None);
+        }
+        AttributeOwner::Root => {
+            builder.create_group("group");
+            if dense {
+                for index in 0..10 {
                     builder.set_attr(&format!("filler{index}"), AttrValue::I32(index));
                 }
             }
+            builder.set_attr_verbatim(message, None);
         }
     }
-    match owner {
-        AttributeOwner::Dataset => {}
-        AttributeOwner::Group => group.set_attr_verbatim(message, None),
-        AttributeOwner::Root => builder.set_attr_verbatim(message, None),
-    }
-    builder.add_group(group.finish());
     builder.write(&source).unwrap();
     let options = ceiling.map_or_else(RepackOptions::new, |ceiling| {
         RepackOptions::new().with_libver_bounds(LibVer::Earliest, ceiling)
@@ -120,7 +123,7 @@ fn repack_constrains_only_retained_datatypes(
     let component = FloatingPointType::ieee754_binary32(DatatypeByteOrder::LittleEndian);
     let datatype = Datatype::Complex(ComplexType::new(component).unwrap());
     let mut builder = FileBuilder::new();
-    let mut group = builder.create_group("drop");
+    let group = builder.create_group("drop");
     if committed {
         group.commit_datatype("complex", datatype);
     } else {
@@ -128,7 +131,6 @@ fn repack_constrains_only_retained_datatypes(
             .create_dataset("complex")
             .with_unallocated_storage(datatype, &[1]);
     }
-    builder.add_group(group.finish());
     builder.create_dataset("keep").with_data::<i32>(&[3, 7]);
     let source = File::from_bytes(builder.finish().unwrap()).unwrap();
     let mut bytes = Vec::new();

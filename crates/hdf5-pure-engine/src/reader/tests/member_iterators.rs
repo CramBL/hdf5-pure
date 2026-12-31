@@ -21,10 +21,9 @@ fn mixed_member_file(datasets: usize, groups: usize) -> Vec<u8> {
             .with_data::<i32>(&[i as i32, -(i as i32)]);
     }
     for i in 0..groups {
-        let mut g = b.create_group(&format!("g{i}"));
+        let g = b.create_group(&format!("g{i}"));
         g.create_dataset("inner").with_data::<i32>(&[i as i32]);
         g.create_dataset("other").with_data::<i32>(&[-1]);
-        b.add_group(g.finish());
     }
     b.finish().expect("write the fixture")
 }
@@ -191,16 +190,13 @@ fn a_member_handle_carries_the_files_chunk_cache_config() {
 fn dereferenced_group_file() -> Vec<u8> {
     let mut b = FileBuilder::new();
     b.create_dataset("inner").with_data::<i32>(&[0]);
-    let mut root_sub = b.create_group("sub");
+    let root_sub = b.create_group("sub");
     root_sub.create_dataset("x").with_data::<i32>(&[0]);
-    b.add_group(root_sub.finish());
 
-    let mut g = b.create_group("g0");
+    let g = b.create_group("g0");
     g.create_dataset("inner").with_data::<i32>(&[1]);
-    let mut nested = g.create_group("sub");
+    let nested = g.create_group("sub");
     nested.create_dataset("x").with_data::<i32>(&[1]);
-    g.add_group(nested.finish());
-    b.add_group(g.finish());
 
     b.create_dataset("refs").with_path_references(&["g0"]);
     b.finish().expect("write the fixture")

@@ -14,10 +14,9 @@ use std::path::Path;
 
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::UserblockSize;
-use hdf5_pure_engine::__private::type_builders::{DatasetBuilderExt as _, GroupBuilderExt as _};
+use hdf5_pure_engine::__private::type_builders::DatasetBuilderExt as _;
 use hdf5_pure_engine::DatasetBuilder;
 use hdf5_pure_engine::FileBuilder;
-use hdf5_pure_engine::FinishedGroup;
 use hdf5_pure_engine::GroupBuilder;
 
 use super::value::{Leaf, Value};
@@ -60,11 +59,10 @@ fn build_file(fields: Vec<(String, Value)>) -> FileBuilder {
     }
 
     if refs.has_any() {
-        let mut refs_group = builder.create_group(REFS_GROUP);
+        let refs_group = builder.create_group(REFS_GROUP);
         while let Some((name, value)) = refs.pop_front() {
-            emit_into_group(&mut refs_group, &name, value, &mut refs, RefsH5Path::Own);
+            emit_into_group(refs_group, &name, value, &mut refs, RefsH5Path::Own);
         }
-        builder.add_group(refs_group.finish());
     }
 
     builder.with_userblock_content(&userblock::header_block(userblock::DEFAULT_DESCRIPTION));
@@ -77,8 +75,13 @@ fn emit_at_root(builder: &mut FileBuilder, name: &str, value: Value, refs: &mut 
         Value::Leaf(leaf) => apply_leaf_to_dataset(builder.create_dataset(name), leaf),
         Value::Omit => {}
         Value::Struct(fields) => {
-            let group = build_struct_group(name, fields, refs, RefsH5Path::Omit);
-            builder.add_group(group);
+            populate_struct_group(
+                builder.create_group(name),
+                name,
+                fields,
+                refs,
+                RefsH5Path::Omit,
+            );
         }
     }
 }
@@ -95,8 +98,7 @@ fn emit_into_group(
         Value::Leaf(leaf) => apply_leaf_to_dataset(dataset_for(group, name, h5path), leaf),
         Value::Omit => {}
         Value::Struct(fields) => {
-            let sub = build_struct_group(name, fields, refs, h5path);
-            group.add_group(sub);
+            populate_struct_group(group.create_group(name), name, fields, refs, h5path);
         }
     }
 }
@@ -113,13 +115,13 @@ fn dataset_for<'a>(
     ds
 }
 
-fn build_struct_group(
+fn populate_struct_group(
+    group: &mut GroupBuilder,
     name: &str,
     fields: Vec<(String, Value)>,
     refs: &mut RefsAccumulator,
     h5path: RefsH5Path,
-) -> FinishedGroup {
-    let mut group = GroupBuilder::new(name);
+) {
     if h5path == RefsH5Path::Own {
         group.set_attr("H5PATH", builder::refs_h5path(name));
     }
@@ -128,7 +130,7 @@ fn build_struct_group(
         if matches!(value, Value::Omit) {
             continue;
         }
-        emit_into_group(&mut group, &fname, value, refs, RefsH5Path::Omit);
+        emit_into_group(group, &fname, value, refs, RefsH5Path::Omit);
         live_names.push(fname);
     }
     group.set_attr(
@@ -136,7 +138,6 @@ fn build_struct_group(
         AttrValue::AsciiString(String::from(MatClass::Struct.as_str())),
     );
     group.set_attr("MATLAB_fields", AttrValue::VarLenAsciiCharArray(live_names));
-    group.finish()
 }
 
 fn apply_leaf_to_dataset(ds: &mut DatasetBuilder, leaf: Leaf) {

@@ -10,7 +10,6 @@ use super::super::{REPACK_BUDGET, RepackOptions};
 use crate::error::{Error, FormatError};
 use crate::reader::{File, FileAccessProperties};
 use crate::source::{BytesSource, MetadataCacheConfig};
-use crate::type_builders::{GroupBuilder, GroupBuilderExt as _};
 use crate::writer::FileBuilder;
 
 #[rstest]
@@ -97,18 +96,16 @@ fn repack_fixture() -> Vec<u8> {
     let mut builder = FileBuilder::new();
     builder.set_attr("version", AttrValue::I64(3));
 
-    let mut keep = GroupBuilder::new("keep");
+    let keep = builder.create_group("keep");
     keep.create_dataset("values")
         .with_data(&[10_i32, 20, 30])
         .set_attr("label", AttrValue::String(String::from("kept")));
     keep.create_dataset("chunked")
         .with_data(&[1_i32, 2, 3, 4, 5, 6])
         .with_chunks(&[4]);
-    builder.add_group(keep.finish());
 
-    let mut dropped = GroupBuilder::new("drop_group");
+    let dropped = builder.create_group("drop_group");
     dropped.create_dataset("old").with_data(&[99_i32]);
-    builder.add_group(dropped.finish());
 
     builder.create_dataset("drop_me").with_data(&[0.0_f64; 8]);
     builder.finish().unwrap()

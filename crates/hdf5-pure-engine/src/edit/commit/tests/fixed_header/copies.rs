@@ -70,14 +70,11 @@ fn same_file_copy_reproduces_layouts_vlen_dense_attrs_and_nested_subtrees_with_s
     for index in 0..10 {
         dense.set_attr(&format!("attr_{index:02}"), AttrValue::I32(index));
     }
-    let mut tree = builder.create_group("tree");
+    let tree = builder.create_group("tree");
     tree.set_attr("tag", AttrValue::I64(42));
-    let mut sub = tree.create_group("sub");
+    let sub = tree.create_group("sub");
     sub.create_dataset("leaf").with_data::<i32>(&[9, 8, 7]);
-    tree.add_group(sub.finish());
-    builder.add_group(tree.finish());
-    let empty_group = builder.create_group("empty_group");
-    builder.add_group(empty_group.finish());
+    builder.create_group("empty_group");
     builder
         .create_dataset("sibling")
         .with_data::<u32>(&[99, 100]);
@@ -574,17 +571,15 @@ fn same_file_copy_into_compact_dense_v1_symbol_table_and_new_parents() {
         builder
             .create_dataset("source_ds")
             .with_data::<i32>(&[71, 72, 73]);
-        let mut dense_parent = builder.create_group("dense_parent");
+        let dense_parent = builder.create_group("dense_parent");
         dense_parent.with_link_phase_change(LinkPhaseChange::from_constants::<4, 2>());
         for index in 0..6 {
             dense_parent
                 .create_dataset(&format!("sib_{index:02}"))
                 .with_data::<i32>(&[index]);
         }
-        builder.add_group(dense_parent.finish());
-        let mut compact_parent = builder.create_group("compact_parent");
+        let compact_parent = builder.create_group("compact_parent");
         compact_parent.create_dataset("keep").with_data::<i32>(&[1]);
-        builder.add_group(compact_parent.finish());
         builder.write(&dense_path).unwrap();
     }
 
@@ -1020,9 +1015,8 @@ fn phase_zero_copy_rejections_perform_zero_writes() {
 
     let mut builder = FileBuilder::new();
     builder.with_libver_bounds(LibVer::V110, LibVer::V114);
-    let mut g = builder.create_group("g");
+    let g = builder.create_group("g");
     g.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
-    builder.add_group(g.finish());
     builder.create_dataset("slot").with_data::<i32>(&[4, 5]);
     builder
         .create_dataset("refs")

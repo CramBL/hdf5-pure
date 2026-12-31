@@ -439,9 +439,8 @@ fn a_group_attribute_keeps_a_declared_width_through_an_edit() {
     let path = dir.path().join("group_slot.h5");
 
     let mut b = FileBuilder::new();
-    let mut g = b.create_group("run");
+    let g = b.create_group("run");
     g.create_dataset("d").with_data::<i32>(&[1]);
-    b.add_group(g.finish());
     b.write(&path).unwrap();
 
     {

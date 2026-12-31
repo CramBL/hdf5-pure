@@ -12,12 +12,11 @@ use libhdf5::file::LibraryVersion;
 
 /// Adds a `#refs#` group and two-dimensional row and column reference datasets.
 pub fn path_references_2d(builder: &mut FileBuilder) {
-    let mut refs = builder.create_group("#refs#");
+    let refs = builder.create_group("#refs#");
     refs.create_dataset("a").with_data::<f64>(&[1.0]);
     refs.create_dataset("b").with_data::<f64>(&[2.0]);
     refs.create_dataset("c").with_data::<f64>(&[3.0]);
     refs.create_dataset("d").with_data::<f64>(&[4.0]);
-    builder.add_group(refs.finish());
 
     builder
         .create_dataset("row_refs")
@@ -31,7 +30,7 @@ pub fn path_references_2d(builder: &mut FileBuilder) {
 
 /// Adds the MATLAB v7.3 `#refs#` and `#subsystem#` reference graph.
 pub fn matlab_refs_subsystem(builder: &mut FileBuilder) {
-    let mut refs = builder.create_group("#refs#");
+    let refs = builder.create_group("#refs#");
     refs.create_dataset("a")
         .with_data::<u16>(&[72, 101, 108, 108, 111]);
     refs.create_dataset("b")
@@ -43,14 +42,12 @@ pub fn matlab_refs_subsystem(builder: &mut FileBuilder) {
     refs.create_dataset("type_info")
         .with_data::<u8>(&[0, 0, 0, 0, 0, 0, 1, 0])
         .set_attr("MATLAB_class", AttrValue::AsciiString("string".into()));
-    builder.add_group(refs.finish());
 
-    let mut subsystem = builder.create_group("#subsystem#");
+    let subsystem = builder.create_group("#subsystem#");
     subsystem
         .create_dataset("MCOS")
         .with_path_references(&["#refs#/cell_data", "#refs#/type_info"])
         .with_shape(&[2, 1]);
-    builder.add_group(subsystem.finish());
 
     builder
         .create_dataset("data")
@@ -61,7 +58,7 @@ pub fn matlab_refs_subsystem(builder: &mut FileBuilder) {
 
 /// Adds a MATLAB-style struct group with field metadata and two numeric datasets.
 pub fn nested_matlab_struct(builder: &mut FileBuilder) {
-    let mut group = builder.create_group("my_struct");
+    let group = builder.create_group("my_struct");
     group.create_dataset("x").with_data::<f64>(&[1.0, 2.0]);
     group.create_dataset("y").with_data::<f64>(&[3.0, 4.0]);
     group.set_attr("MATLAB_class", AttrValue::AsciiString("struct".into()));
@@ -69,25 +66,20 @@ pub fn nested_matlab_struct(builder: &mut FileBuilder) {
         "MATLAB_fields",
         AttrValue::VarLenAsciiCharArray(vec!["x".into(), "y".into()]),
     );
-    builder.add_group(group.finish());
 }
 
 /// Adds a MATLAB-style struct whose direct children are groups.
 pub fn group_only_matlab_struct(builder: &mut FileBuilder) {
-    let mut outer = builder.create_group("outer");
+    let outer = builder.create_group("outer");
     outer.set_attr("MATLAB_class", AttrValue::AsciiString("struct".into()));
 
-    let mut child_a = outer.create_group("a");
+    let child_a = outer.create_group("a");
     child_a.create_dataset("val").with_data::<f64>(&[1.0]);
     child_a.set_attr("MATLAB_class", AttrValue::AsciiString("double".into()));
-    outer.add_group(child_a.finish());
 
-    let mut child_b = outer.create_group("b");
+    let child_b = outer.create_group("b");
     child_b.create_dataset("val").with_data::<i32>(&[42]);
     child_b.set_attr("MATLAB_class", AttrValue::AsciiString("int32".into()));
-    outer.add_group(child_b.finish());
-
-    builder.add_group(outer.finish());
 }
 
 /// Adds the common edit/repack starter topology to a pure-Rust file builder.
@@ -99,11 +91,10 @@ pub fn edit_repack_starter(builder: &mut FileBuilder, doomed: &[i32]) {
         .create_dataset("alpha")
         .with_data::<f64>(&[1.0, 2.0, 3.0]);
     builder.create_dataset("doomed").with_data::<i32>(doomed);
-    let mut group = builder.create_group("grp");
+    let group = builder.create_group("grp");
     group
         .create_dataset("beta")
         .with_data::<i32>(&[10, 20, 30, 40]);
-    builder.add_group(group.finish());
 }
 
 /// Creates a bounded libhdf5 file containing the common edit/repack starter topology.

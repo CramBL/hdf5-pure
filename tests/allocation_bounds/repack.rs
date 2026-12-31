@@ -74,9 +74,9 @@ fn repack_bounds_metadata_retention_and_preparation(
 fn write_repack_resource_tree(path: &Path, branches: usize) {
     let mut builder = FileBuilder::new();
     for branch in 0..branches {
-        let mut root = builder.create_group(&format!("tree{branch:04}"));
+        let root = builder.create_group(&format!("tree{branch:04}"));
         for group in 0..16 {
-            let mut child = root.create_group(&format!("group{group:02}"));
+            let child = root.create_group(&format!("group{group:02}"));
             for slot in 0..2 {
                 let index = group + slot * 16;
                 let dataset = child.create_dataset(&format!("data{index:02}"));
@@ -89,9 +89,7 @@ fn write_repack_resource_tree(path: &Path, branches: usize) {
                     dataset.with_deflate(DeflateLevel::Six);
                 }
             }
-            root.add_group(child.finish());
         }
-        builder.add_group(root.finish());
     }
     builder.write(path).unwrap();
 }

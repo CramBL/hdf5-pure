@@ -28,8 +28,7 @@ use crate::file_writer::FileWriter as FormatWriter;
 use crate::libver::LibVer;
 use crate::object_path::ObjectTarget;
 use crate::type_builders::{
-    DatasetBuilder as FormatDatasetBuilder, FinishedGroup, GroupBuilder as FormatGroupBuilder,
-    GroupBuilderExt as _,
+    DatasetBuilder as FormatDatasetBuilder, GroupBuilder as FormatGroupBuilder,
 };
 
 /// Builder for creating a new HDF5 file.
@@ -81,16 +80,29 @@ impl FileBuilder {
         self.writer.root_mut().create_dataset(name)
     }
 
-    /// Returns a builder for a group in the root group under `name`. Call
-    /// [`finish`](crate::GroupBuilder::finish) on it, then pass the result to
-    /// [`add_group`](Self::add_group).
+    /// Creates and attaches a group in the root group under `name`, and returns a builder for
+    /// configuring its children, attributes, and link policies.
     ///
     /// `name` is one link name: not empty, not `.`, and containing neither `/` nor a NUL byte.
-    /// The write reports [`FormatError::InvalidLinkName`] for a name that is not a component
-    /// of an object path, and [`FormatError::DuplicateLinkName`] if another child in the root
-    /// group has the same name.
-    pub fn create_group(&mut self, name: &str) -> FormatGroupBuilder {
-        FormatGroupBuilder::new(name)
+    /// When producing output, [`Self::finish`], `Self::finish_to`, and `Self::write` return
+    /// [`Error::Format`] with [`FormatError::InvalidLinkName`] for a name that is not a
+    /// component of an object path, and [`FormatError::DuplicateLinkName`] if another child in
+    /// the root group has the same name.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_engine::FileBuilder;
+    ///
+    /// let mut builder = FileBuilder::new();
+    /// let sensors = builder.create_group("sensors");
+    /// sensors.create_dataset("pressure").with_data(&[101.3_f32, 101.5]);
+    /// let bytes = builder.finish()?;
+    /// assert_eq!(&bytes[..4], b"\x89HDF");
+    /// # Ok::<(), hdf5_pure_engine::Error>(())
+    /// ```
+    pub fn create_group(&mut self, name: &str) -> &mut FormatGroupBuilder {
+        self.writer.root_mut().create_group(name)
     }
 
     /// Configures and attaches a group in the root group under `name`.
@@ -129,14 +141,6 @@ impl FileBuilder {
     ) -> &mut Self {
         self.writer.root_mut().create_group_with(name, configure);
         self
-    }
-
-    /// Attaches a finished group to the root group.
-    ///
-    /// When producing output, the writer returns [`FormatError::DuplicateLinkName`] if another
-    /// child in the root group has the same name.
-    pub fn add_group(&mut self, group: FinishedGroup) {
-        self.writer.root_mut().add_group(group);
     }
 
     /// Stages a named datatype in the root group for datasets and attributes to share.
@@ -521,8 +525,11 @@ impl FileBuilder {
     }
 }
 
-/// Crate-internal root-group attribute and streaming operations for [`FileBuilder`].
-pub(crate) trait FileBuilderExt: Sized {
+/// Internal root-group and streaming operations of [`FileBuilder`] shared across workspace crates.
+pub trait FileBuilderExt: Sized {
+    /// Attaches a detached group to the root group.
+    fn add_group(&mut self, group: FormatGroupBuilder);
+
     /// Attaches an encoded attribute message to the root group, written as given except for its
     /// datatype location.
     ///
@@ -561,18 +568,15 @@ pub(crate) trait FileBuilderExt: Sized {
     /// Returns [`EmissionError::Format`] if planning or serialization fails, including capacity
     /// errors from [`ByteWriter::reserve`]. Returns [`EmissionError::Writer`] with the original
     /// output error if a write fails. Either kind of failure can leave partially written output.
-    #[cfg_attr(
-        not(any(feature = "std", test)),
-        expect(
-            dead_code,
-            reason = "reached by `FileBuilder::finish_to`, `FileBuilder::write`, and portable tests"
-        )
-    )]
     fn finish_to_writer<W: ByteWriter>(self, writer: &mut W)
     -> Result<(), EmissionError<W::Error>>;
 }
 
 impl FileBuilderExt for FileBuilder {
+    fn add_group(&mut self, group: FormatGroupBuilder) {
+        self.writer.root_mut().add_group(group);
+    }
+
     fn set_attr_verbatim(
         &mut self,
         message: AttributeMessage,

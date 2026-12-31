@@ -29,9 +29,8 @@ fn c_library_adds_objects_to_our_file() {
     // hdf5-pure writes a root dataset and a subgroup holding a dataset.
     let mut b = FileBuilder::new();
     b.create_dataset("root_ds").with_data::<i32>(&[1, 2, 3]);
-    let mut grp = b.create_group("grp");
+    let grp = b.create_group("grp");
     grp.create_dataset("inner").with_data::<i32>(&[4, 5, 6]);
-    b.add_group(grp.finish());
     b.write(&path).unwrap();
 
     // libhdf5 opens it read-write and inserts links into both the root
@@ -153,12 +152,11 @@ fn c_library_converts_our_large_group_to_dense() {
 
     // hdf5-pure writes a group with 8 compact link messages (== max-compact).
     let mut b = FileBuilder::new();
-    let mut g = b.create_group("g");
+    let g = b.create_group("g");
     for i in 0..8 {
         g.create_dataset(format!("d{i}").as_str())
             .with_data::<i32>(&[i]);
     }
-    b.add_group(g.finish());
     b.write(&path).unwrap();
 
     // libhdf5 inserts links 9..16, crossing into dense storage.

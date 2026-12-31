@@ -624,8 +624,7 @@ impl Image {
                     builder
                         .create_dataset(&format!("data_{index}"))
                         .with_data::<i32>(&[index]);
-                    let group = builder.create_group(&format!("group_{index}"));
-                    builder.add_group(group.finish());
+                    builder.create_group(&format!("group_{index}"));
                 }
                 builder.finish().unwrap()
             }

@@ -42,7 +42,6 @@ use crate::object_path::ObjectPathBuf;
 use crate::reader::DatasetExt as _;
 use crate::type_builders::DatasetBuilder;
 use crate::type_builders::DatasetBuilderExt as _;
-use crate::type_builders::FinishedGroupExt as _;
 use crate::type_builders::GroupBuilderExt as _;
 
 #[rstest]
@@ -270,7 +269,7 @@ impl ObjectSource for EmptyTree {
         loads[index].fetch_add(1, Ordering::Relaxed);
         if index == *count {
             return Ok(Object::group(
-                GroupBuilder::new("root").finish().attrs(),
+                GroupBuilder::new("root").attrs(),
                 LinkPhaseChange::default().group_info(),
                 LinkCreationPolicy::Untracked,
             )?);
@@ -324,7 +323,7 @@ impl ObjectSource for ChunkSource {
     fn load(&self, index: usize) -> Result<Object, Error> {
         if index == 1 {
             return Ok(Object::group(
-                GroupBuilder::new("root").finish().attrs(),
+                GroupBuilder::new("root").attrs(),
                 LinkPhaseChange::default().group_info(),
                 LinkCreationPolicy::Untracked,
             )?);
@@ -427,7 +426,7 @@ impl ObjectSource for AttributeSource {
             }
         }
         Ok(Object::group(
-            group.finish().attrs(),
+            group.attrs(),
             LinkPhaseChange::default().group_info(),
             LinkCreationPolicy::Untracked,
         )?)

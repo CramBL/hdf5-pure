@@ -669,8 +669,7 @@ fn file_builder(
     if dense {
         for index in 0..9 {
             builder.set_attr(&format!("field_{index}"), AttrValue::I64(index));
-            let group = builder.create_group(&format!("group_{index}"));
-            builder.add_group(group.finish());
+            builder.create_group(&format!("group_{index}"));
         }
     }
     builder.set_attr("title", AttrValue::VarLenStringArray(vec!["label".into()]));

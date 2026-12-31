@@ -17,13 +17,12 @@ use super::super::*;
 fn planning_consumes_discovery_headers(#[case] reuse: bool) {
     let mut builder = FileBuilder::new();
     builder.set_attr("root", AttrValue::I32(5));
-    let mut group = GroupBuilder::new("g");
+    let group = builder.create_group("g");
     group.set_attr("group", AttrValue::I32(7));
     group
         .create_dataset("a")
         .with_unallocated_storage(Datatype::i32(), &[4])
         .set_attr("dataset", AttrValue::I32(11));
-    builder.add_group(group.finish());
     let reads = SharedSource::new(CountingSource::new(MemorySource::new(
         builder.finish().unwrap(),
     )));
@@ -196,10 +195,10 @@ fn a_drop_path_that_shortens_a_chain_brings_it_within_the_depth_bound() {
 #[case::inside_the_chain("g/g")]
 #[case::the_target("g/g/g/leaf")]
 fn a_reference_into_a_dropped_chain_reports_the_path_of_its_target(#[case] dropped: &str) {
-    let chain = (1..3).fold(leaf_group().finish(), |inner, _| {
+    let chain = (1..3).fold(leaf_group(), |inner, _| {
         let mut group = GroupBuilder::new("g");
         group.add_group(inner);
-        group.finish()
+        group
     });
     let mut builder = FileBuilder::new();
     builder.add_group(chain);
@@ -233,10 +232,10 @@ fn chain_path(depth: usize) -> String {
 }
 
 fn chain_source_with(depth: usize, innermost: GroupBuilder) -> File {
-    let chain = (1..depth).fold(innermost.finish(), |inner, _| {
+    let chain = (1..depth).fold(innermost, |inner, _| {
         let mut group = GroupBuilder::new("g");
         group.add_group(inner);
-        group.finish()
+        group
     });
     let mut builder = FileBuilder::new();
     builder.add_group(chain);
@@ -252,10 +251,9 @@ fn leaf_group() -> GroupBuilder {
 // The root group, `g`, and the two datasets of `g`: four objects and three hard links.
 fn budget_source() -> File {
     let mut builder = FileBuilder::new();
-    let mut group = builder.create_group("g");
+    let group = builder.create_group("g");
     group.create_dataset("a").with_data::<i32>(&[1]);
     group.create_dataset("b").with_data::<i32>(&[2]);
-    builder.add_group(group.finish());
     File::from_bytes(builder.finish().unwrap()).unwrap()
 }
 

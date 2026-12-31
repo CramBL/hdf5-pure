@@ -30,11 +30,10 @@ fn main() -> Result<(), Error> {
     builder
         .create_dataset("scratch")
         .with_data(&vec![0.0; 50_000]);
-    let mut aborted = builder.create_group("runs");
+    let aborted = builder.create_group("runs");
     aborted
         .create_dataset("aborted")
         .with_data(&vec![0.0; 50_000]);
-    builder.add_group(aborted.finish());
     builder.write(&input)?;
 
     let before = std::fs::metadata(&input)?.len();

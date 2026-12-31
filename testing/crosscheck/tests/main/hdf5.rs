@@ -267,10 +267,9 @@ fn crosscheck_group_with_dataset() {
     let path = dir.path().join("group.h5");
 
     let mut builder = FileBuilder::new();
-    let mut grp = builder.create_group("sensors");
+    let grp = builder.create_group("sensors");
     grp.create_dataset("temperature")
         .with_data::<f64>(&[20.5, 21.0, 22.3]);
-    builder.add_group(grp.finish());
     builder.write(&path).unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();
@@ -289,15 +288,13 @@ fn crosscheck_nested_groups() {
     let path = dir.path().join("nested.h5");
 
     let mut builder = FileBuilder::new();
-    let mut outer = builder.create_group("outer");
+    let outer = builder.create_group("outer");
     outer.create_dataset("outer_data").with_data::<f64>(&[1.0]);
 
-    let mut inner = outer.create_group("inner");
+    let inner = outer.create_group("inner");
     inner
         .create_dataset("inner_data")
         .with_data::<f64>(&[2.0, 3.0]);
-    outer.add_group(inner.finish());
-    builder.add_group(outer.finish());
     builder.write(&path).unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();
@@ -488,10 +485,9 @@ fn crosscheck_group_attributes() {
     let path = dir.path().join("grp_attr.h5");
 
     let mut builder = FileBuilder::new();
-    let mut grp = builder.create_group("sensors");
+    let grp = builder.create_group("sensors");
     grp.set_attr("location", AttrValue::String("lab".into()));
     grp.create_dataset("temp").with_data::<f64>(&[20.0]);
-    builder.add_group(grp.finish());
     builder.write(&path).unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();
@@ -1498,7 +1494,7 @@ fn crosscheck_userblock_all_address_types() {
     builder.set_attr("MATLAB_class", AttrValue::AsciiString("struct".into()));
 
     // Nested group with its own VL attribute (its strings share the root's GCOL)
-    let mut grp = builder.create_group("inner");
+    let grp = builder.create_group("inner");
     grp.create_dataset("vals")
         .with_data::<f64>(&[10.0, 20.0, 30.0]);
     grp.create_dataset("ids").with_data::<i32>(&[1, 2, 3]);
@@ -1506,7 +1502,6 @@ fn crosscheck_userblock_all_address_types() {
         "MATLAB_fields",
         AttrValue::VarLenAsciiCharArray(vec!["vals".into(), "ids".into()]),
     );
-    builder.add_group(grp.finish());
 
     // Root contiguous dataset (data address must be relative to base)
     builder
@@ -1649,7 +1644,7 @@ fn crosscheck_matlab_struct_pattern() {
     let path = dir.path().join("matlab_struct.h5");
 
     let mut builder = FileBuilder::new();
-    let mut g = builder.create_group("mystruct");
+    let g = builder.create_group("mystruct");
     g.set_attr("MATLAB_class", AttrValue::AsciiString("struct".into()));
     g.create_dataset("field1")
         .with_data::<f64>(&[1.0])
@@ -1661,7 +1656,6 @@ fn crosscheck_matlab_struct_pattern() {
         "MATLAB_fields",
         AttrValue::VarLenAsciiCharArray(vec!["field1".into(), "field2".into()]),
     );
-    builder.add_group(g.finish());
     builder.write(&path).unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();
@@ -1710,10 +1704,9 @@ fn crosscheck_matlab_cell_array() {
     let path = dir.path().join("matlab_cell.h5");
 
     let mut builder = FileBuilder::new();
-    let mut refs_group = builder.create_group("#refs#");
+    let refs_group = builder.create_group("#refs#");
     refs_group.create_dataset("ref_0").with_data::<f64>(&[1.0]);
     refs_group.create_dataset("ref_1").with_data::<i32>(&[42]);
-    builder.add_group(refs_group.finish());
 
     builder
         .create_dataset("mycell")

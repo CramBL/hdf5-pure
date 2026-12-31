@@ -472,11 +472,10 @@ fn native_complex_creation_honors_explicit_content_ceilings(
             "value"
         }
         CreationTarget::GroupDataset => {
-            let mut group = builder.create_group("group");
+            let group = builder.create_group("group");
             group
                 .create_dataset("value")
                 .with_unallocated_storage(datatype.clone(), &[1]);
-            builder.add_group(group.finish());
             "group/value"
         }
         CreationTarget::Committed => {
@@ -484,9 +483,8 @@ fn native_complex_creation_honors_explicit_content_ceilings(
             "value"
         }
         CreationTarget::GroupCommitted => {
-            let mut group = builder.create_group("group");
+            let group = builder.create_group("group");
             group.commit_datatype("value", datatype.clone());
-            builder.add_group(group.finish());
             "group/value"
         }
     };
@@ -574,11 +572,10 @@ fn native_complex_repack_honors_explicit_content_ceilings(
             "value"
         }
         CreationTarget::GroupDataset => {
-            let mut group = builder.create_group("group");
+            let group = builder.create_group("group");
             group
                 .create_dataset("value")
                 .with_unallocated_storage(datatype.clone(), &[1]);
-            builder.add_group(group.finish());
             "group/value"
         }
         CreationTarget::Committed => {
@@ -586,9 +583,8 @@ fn native_complex_repack_honors_explicit_content_ceilings(
             "value"
         }
         CreationTarget::GroupCommitted => {
-            let mut group = builder.create_group("group");
+            let group = builder.create_group("group");
             group.commit_datatype("value", datatype.clone());
-            builder.add_group(group.finish());
             "group/value"
         }
     };

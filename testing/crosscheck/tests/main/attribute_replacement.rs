@@ -50,7 +50,7 @@ fn c_reads_one_attribute_with_the_replacement_value(
         after,
         dense,
     );
-    let mut group = builder.create_group("group");
+    let group = builder.create_group("group");
     stage_attributes(
         |name, value, committed| {
             if committed {
@@ -63,7 +63,6 @@ fn c_reads_one_attribute_with_the_replacement_value(
         after,
         dense,
     );
-    builder.add_group(group.finish());
     builder.write(&path).unwrap();
     let file = libhdf5::File::open(&path).unwrap();
     assert_attributes(&file, after, dense);

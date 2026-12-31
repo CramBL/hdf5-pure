@@ -40,14 +40,12 @@ fn valid_sample_file() -> Vec<u8> {
     b.create_dataset("contig")
         .with_data::<f64>(&[1.0, 2.0, 3.0, 4.0])
         .with_shape(&[2, 2]);
-    let mut grp = b.create_group("g");
+    let grp = b.create_group("g");
     grp.create_dataset("chunked")
         .with_data::<i32>(&[1, 2, 3, 4, 5, 6])
         .with_shape(&[6])
         .with_chunks(&[3])
         .with_deflate(DeflateLevel::Four);
-    let finished = grp.finish();
-    b.add_group(finished);
     b.finish().expect("sample file must build")
 }
 

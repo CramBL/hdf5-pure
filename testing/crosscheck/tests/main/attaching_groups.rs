@@ -8,7 +8,7 @@ use hdf5_pure::FileBuilder;
 use hdf5_pure::LibVer;
 
 #[test]
-fn c_reads_attached_and_detached_group_hierarchies() {
+fn c_reads_attached_and_chained_group_hierarchies() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("groups.h5");
     let mut builder = FileBuilder::new();
@@ -22,10 +22,9 @@ fn c_reads_attached_and_detached_group_hierarchies() {
                 .create_dataset("values")
                 .with_data::<f64>(&[4.0, 5.0]);
         });
-        let mut detached = group.create_group("detached");
-        detached.create_dataset("data").with_data::<i32>(&[42]);
-        detached.set_attr("version", AttrValue::I32(1));
-        group.add_group(detached.finish());
+        let direct = group.create_group("direct");
+        direct.create_dataset("data").with_data::<i32>(&[42]);
+        direct.set_attr("version", AttrValue::I32(1));
         let panicked = panic::catch_unwind(AssertUnwindSafe(|| {
             group.create_group_with("failed", |failed| {
                 failed.create_dataset("data").with_data::<i32>(&[0]);
@@ -37,20 +36,37 @@ fn c_reads_attached_and_detached_group_hierarchies() {
             Some(&"callback panic")
         );
     });
-    let mut detached = builder.create_group("detached");
-    detached.create_dataset("data").with_data::<i32>(&[8, 9]);
-    builder.add_group(detached.finish());
-    drop(builder.create_group("discarded").finish());
+    builder
+        .create_group("shed")
+        .create_dataset("x")
+        .with_data::<i32>(&[2]);
+    builder
+        .create_group("chained")
+        .create_group("leaf")
+        .create_dataset("data")
+        .with_data::<i32>(&[8, 9]);
+    builder.create_group("empty");
     builder.write(&path).unwrap();
 
     let file = libhdf5::File::open(&path).unwrap();
     let mut names = file.member_names().unwrap();
     names.sort();
-    assert_eq!(names, ["attached", "detached"]);
+    assert_eq!(names, ["attached", "chained", "empty", "shed"]);
+    assert!(
+        file.group("empty")
+            .unwrap()
+            .member_names()
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        file.dataset("shed/x").unwrap().read_raw::<i32>().unwrap(),
+        [2]
+    );
     let attached = file.group("attached").unwrap();
     let mut names = attached.member_names().unwrap();
     names.sort();
-    assert_eq!(names, ["data", "detached", "nested"]);
+    assert_eq!(names, ["data", "direct", "nested"]);
     assert_eq!(attached.attr_names().unwrap(), ["version"]);
     assert_eq!(
         attached
@@ -77,7 +93,7 @@ fn c_reads_attached_and_detached_group_hierarchies() {
     );
     assert_eq!(
         attached
-            .dataset("detached/data")
+            .dataset("direct/data")
             .unwrap()
             .read_raw::<i32>()
             .unwrap(),
@@ -85,7 +101,7 @@ fn c_reads_attached_and_detached_group_hierarchies() {
     );
     assert_eq!(
         attached
-            .group("detached")
+            .group("direct")
             .unwrap()
             .attr("version")
             .unwrap()
@@ -94,7 +110,7 @@ fn c_reads_attached_and_detached_group_hierarchies() {
         1
     );
     assert_eq!(
-        file.dataset("detached/data")
+        file.dataset("chained/leaf/data")
             .unwrap()
             .read_raw::<i32>()
             .unwrap(),

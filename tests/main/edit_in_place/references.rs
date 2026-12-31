@@ -258,10 +258,9 @@ fn add_reference_dataset_targeting_a_group_via_edit_session() {
     let fixture = EditFixture::from_builder("hdf5_pure_edit_add_ref_group.h5", |b| {
         b.create_dataset("original")
             .with_data::<f64>(&[1.0, 2.0, 3.0, 4.0]);
-        let mut g = b.create_group("grp");
+        let g = b.create_group("grp");
         g.create_dataset("inner").with_data::<i32>(&[5, 6]);
         g.set_attr("tag", AttrValue::I64(7));
-        b.add_group(g.finish());
     });
 
     fixture.edit(|session| {
@@ -376,12 +375,10 @@ fn add_reference_dataset_targeting_a_child_of_a_same_commit_delete_is_rejected(
     #[case] previous_target: Option<&str>,
 ) {
     let fixture = EditFixture::from_builder("hdf5_pure_edit_add_ref_deleted_child.h5", |b| {
-        let mut doomed = b.create_group("doomed");
+        let doomed = b.create_group("doomed");
         doomed.create_dataset("inner").with_data::<i32>(&[7, 7, 7]);
-        let mut sub = doomed.create_group("sub");
+        let sub = doomed.create_group("sub");
         sub.create_dataset("deep").with_data::<i32>(&[8]);
-        doomed.add_group(sub.finish());
-        b.add_group(doomed.finish());
     });
     let before = fixture.bytes();
 
@@ -421,12 +418,10 @@ fn assert_deleted_child_reference_is_rejected(fixture: &EditFixture, target: &st
 #[test]
 fn a_delete_elsewhere_does_not_block_an_unrelated_reference() {
     let fixture = EditFixture::from_builder("hdf5_pure_edit_add_ref_delete_elsewhere.h5", |b| {
-        let mut doomed = b.create_group("doomed");
+        let doomed = b.create_group("doomed");
         doomed.create_dataset("inner").with_data::<i32>(&[7]);
-        b.add_group(doomed.finish());
-        let mut keep = b.create_group("keep");
+        let keep = b.create_group("keep");
         keep.create_dataset("survivor").with_data::<i32>(&[4, 5, 6]);
-        b.add_group(keep.finish());
     });
 
     fixture.edit(|session| {
@@ -463,9 +458,8 @@ fn a_delete_elsewhere_does_not_block_an_unrelated_reference() {
 #[test]
 fn a_reference_to_a_replaced_paths_new_child_resolves_to_the_replacement() {
     let fixture = EditFixture::from_builder("hdf5_pure_edit_add_ref_replaced_child.h5", |b| {
-        let mut g = b.create_group("g");
+        let g = b.create_group("g");
         g.create_dataset("inner").with_data::<i32>(&[7, 7, 7]);
-        b.add_group(g.finish());
     });
 
     fixture.edit(|session| {
@@ -518,12 +512,10 @@ fn a_reference_to_a_replaced_paths_new_child_resolves_to_the_replacement() {
 fn a_reference_to_an_unplaced_replacement_reports_the_ordering_not_the_delete() {
     let fixture =
         EditFixture::from_builder("hdf5_pure_edit_add_ref_unplaced_replacement.h5", |b| {
-            let mut a = b.create_group("a");
+            let a = b.create_group("a");
             a.create_dataset("seed").with_data::<i32>(&[0]);
-            b.add_group(a.finish());
-            let mut later = b.create_group("b");
+            let later = b.create_group("b");
             later.create_dataset("inner").with_data::<i32>(&[7]);
-            b.add_group(later.finish());
         });
 
     let session = fixture.open_rw();
@@ -563,17 +555,14 @@ fn reference_dataset_targeting_later_or_nested_copy_path_is_rejected_without_wri
         builder
             .create_dataset("original")
             .with_data::<f64>(&[1.0, 2.0, 3.0, 4.0]);
-        let mut group_a = builder.create_group("a");
+        let group_a = builder.create_group("a");
         group_a.create_dataset("seed").with_data::<i32>(&[0]);
-        builder.add_group(group_a.finish());
-        let mut group_b = builder.create_group("b");
+        let group_b = builder.create_group("b");
         group_b.create_dataset("seed").with_data::<i32>(&[0]);
-        builder.add_group(group_b.finish());
-        let mut source_group = builder.create_group("source_group");
+        let source_group = builder.create_group("source_group");
         source_group
             .create_dataset("child")
             .with_data::<i32>(&[10, 20]);
-        builder.add_group(source_group.finish());
     });
     let before = fixture.bytes();
 
@@ -621,12 +610,10 @@ fn reference_dataset_targets_same_commit_copied_dataset(
         builder
             .create_dataset("original_reference")
             .with_path_references(&["original"]);
-        let mut group_a = builder.create_group("a");
+        let group_a = builder.create_group("a");
         group_a.create_dataset("seed").with_data::<i32>(&[0]);
-        builder.add_group(group_a.finish());
-        let mut group_b = builder.create_group("b");
+        let group_b = builder.create_group("b");
         group_b.create_dataset("seed").with_data::<i32>(&[0]);
-        builder.add_group(group_b.finish());
     });
 
     fixture.edit(|session| {
@@ -723,18 +710,16 @@ fn reference_dataset_targets_same_commit_copied_group_root(
 ) {
     let fixture =
         EditFixture::from_builder("hdf5_pure_edit_ref_same_file_copy_group.h5", |builder| {
-            let mut source_group = builder.create_group("source_group");
+            let source_group = builder.create_group("source_group");
             source_group.set_attr("label", AttrValue::I64(7));
             source_group
                 .create_dataset("leaf")
                 .with_data::<i32>(&[10, 20, 30]);
-            builder.add_group(source_group.finish());
             builder
                 .create_dataset("source_group_reference")
                 .with_path_references(&["source_group"]);
-            let mut group_a = builder.create_group("a");
+            let group_a = builder.create_group("a");
             group_a.create_dataset("seed").with_data::<i32>(&[0]);
-            builder.add_group(group_a.finish());
         });
 
     fixture.edit(|session| {
@@ -833,9 +818,8 @@ fn reference_dataset_targets_same_commit_cross_file_copied_dataset(
             builder
                 .create_dataset("original")
                 .with_data::<i32>(&[1, 2, 3]);
-            let mut group_a = builder.create_group("a");
+            let group_a = builder.create_group("a");
             group_a.create_dataset("seed").with_data::<i32>(&[0]);
-            builder.add_group(group_a.finish());
         });
 
     {
@@ -905,10 +889,9 @@ fn reference_dataset_targets_same_commit_cross_file_copied_dataset(
 fn reference_dataset_targets_same_commit_cross_file_copied_group_root() {
     let source_fixture =
         EditFixture::from_builder("hdf5_pure_edit_ref_xcopy_src_group.h5", |builder| {
-            let mut template = builder.create_group("template");
+            let template = builder.create_group("template");
             template.set_attr("version", AttrValue::I64(3));
             template.create_dataset("values").with_data::<i32>(&[5, 6]);
-            builder.add_group(template.finish());
         });
     let destination_fixture = EditFixture::write_with(
         "hdf5_pure_edit_ref_xcopy_dst_group.h5",
@@ -1204,10 +1187,9 @@ fn add_reference_dataset_targeting_write_overwrite_target_is_rejected_without_wr
 /// and unmistakable. The assertions below do not depend on its contents.
 fn write_reference_fixture(name: &str) -> (EditFixture, u64) {
     let fixture = EditFixture::from_builder(name, |b| {
-        let mut g = b.create_group("g");
+        let g = b.create_group("g");
         g.create_dataset("inner")
             .with_data::<i32>(&(0..512).collect::<Vec<i32>>());
-        b.add_group(g.finish());
         b.create_dataset("refs").with_path_references(&["g/inner"]);
     });
 
@@ -1293,12 +1275,10 @@ fn an_overwritten_reference_address_into_deleted_space_is_refused() {
 #[test]
 fn a_reference_address_to_a_surviving_object_is_accepted_beside_a_delete() {
     let fixture = EditFixture::from_builder("hdf5_pure_edit_ref_addr_survivor.h5", |b| {
-        let mut doomed = b.create_group("doomed");
+        let doomed = b.create_group("doomed");
         doomed.create_dataset("inner").with_data::<i32>(&[7]);
-        b.add_group(doomed.finish());
-        let mut keep = b.create_group("keep");
+        let keep = b.create_group("keep");
         keep.create_dataset("survivor").with_data::<i32>(&[4, 5, 6]);
-        b.add_group(keep.finish());
         b.create_dataset("refs")
             .with_path_references(&["keep/survivor"]);
     });
@@ -1394,9 +1374,8 @@ fn a_copy_of_a_reference_dataset_without_a_delete_still_works() {
 #[test]
 fn a_copy_of_a_reference_dataset_is_allowed_beside_an_unrelated_delete() {
     let fixture = EditFixture::from_builder("hdf5_pure_edit_ref_copy_unrelated.h5", |b| {
-        let mut g = b.create_group("g");
+        let g = b.create_group("g");
         g.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
-        b.add_group(g.finish());
         b.create_dataset("refs").with_path_references(&["g/inner"]);
     });
 
@@ -1422,9 +1401,8 @@ fn a_copy_of_a_reference_dataset_is_allowed_beside_an_unrelated_delete() {
 #[test]
 fn a_reference_address_to_an_edited_group_resolves_after_commit() {
     let fixture = EditFixture::from_builder("hdf5_pure_edit_ref_addr_edited_group.h5", |b| {
-        let mut g = b.create_group("g");
+        let g = b.create_group("g");
         g.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
-        b.add_group(g.finish());
         b.create_dataset("refs").with_path_references(&["g"]);
     });
 
@@ -1767,12 +1745,10 @@ fn a_reference_address_to_an_object_this_commit_leaves_alone_is_accepted() {
 #[test]
 fn a_hazardous_reference_past_the_first_element_is_found() {
     let fixture = EditFixture::from_builder("hdf5_pure_edit_ref_addr_second_element.h5", |b| {
-        let mut g = b.create_group("g");
+        let g = b.create_group("g");
         g.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
-        b.add_group(g.finish());
-        let mut keep = b.create_group("keep");
+        let keep = b.create_group("keep");
         keep.create_dataset("survivor").with_data::<i32>(&[4, 5, 6]);
-        b.add_group(keep.finish());
         b.create_dataset("probe")
             .with_path_references(&["keep/survivor", "g/inner"]);
     });
@@ -1812,14 +1788,12 @@ fn a_hazardous_reference_past_the_first_element_is_found() {
 #[test]
 fn a_copied_groups_subtree_is_screened() {
     let fixture = EditFixture::from_builder("hdf5_pure_edit_ref_copy_subtree.h5", |b| {
-        let mut g = b.create_group("g");
+        let g = b.create_group("g");
         g.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
-        b.add_group(g.finish());
-        let mut holder = b.create_group("holder");
+        let holder = b.create_group("holder");
         holder
             .create_dataset("refs")
             .with_path_references(&["g/inner"]);
-        b.add_group(holder.finish());
     });
     let before = fixture.bytes();
 
@@ -1842,12 +1816,10 @@ fn a_copied_groups_subtree_is_screened() {
 /// references to `keep/survivor`, alongside a group `g` to delete.
 fn write_chunked_reference_file(path: &Path) {
     let mut b = FileBuilder::new();
-    let mut g = b.create_group("g");
+    let g = b.create_group("g");
     g.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
-    b.add_group(g.finish());
-    let mut keep = b.create_group("keep");
+    let keep = b.create_group("keep");
     keep.create_dataset("survivor").with_data::<i32>(&[4, 5, 6]);
-    b.add_group(keep.finish());
     b.create_dataset("crefs")
         .with_path_references(&["keep/survivor", "keep/survivor"])
         .with_chunks(&[1]);
@@ -1926,9 +1898,8 @@ fn write_committed_reference_file(path: &Path) {
             ReferenceKind::Object,
         )),
     );
-    let mut g = b.create_group("g");
+    let g = b.create_group("g");
     g.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
-    b.add_group(g.finish());
     b.create_dataset("crefs")
         .with_path_references(&["g/inner"])
         .with_committed_datatype("reftype");
@@ -1981,9 +1952,8 @@ fn a_copy_of_a_committed_ordinary_datatype_still_commits_beside_a_delete() {
     let fixture = EditFixture::from_builder("hdf5_pure_edit_ref_copy_committed_ok.h5", |b| {
         b.commit_datatype("mytype", Datatype::f64());
         b.commit_datatype("counttype", Datatype::i32());
-        let mut g = b.create_group("g");
+        let g = b.create_group("g");
         g.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
-        b.add_group(g.finish());
         let ds = b.create_dataset("src");
         ds.with_data::<f64>(&[1.5, 2.5])
             .with_committed_datatype("mytype");

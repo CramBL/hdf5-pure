@@ -33,9 +33,8 @@ fn churn_fixture(path: &std::path::Path, strategy: FileSpaceStrategy) -> File {
     // vacates interior without putting raw data in the pages
     // the scratch datasets' chunk indexes go into, which is what a real workload's
     // long-lived *metadata* looks like to the allocator.
-    let mut keep = b.create_group("keep");
+    let keep = b.create_group("keep");
     keep.set_attr("kind", AttrValue::I64(1));
-    b.add_group(keep.finish());
     b.write(path).unwrap();
     session::open_rw(path).unwrap()
 }

@@ -307,16 +307,13 @@ fn write_sector_spanning_fixture(path: &Path, settings: FileSpaceSettings, userb
     );
     builder.commit_datatype("shared_i32", Datatype::i32());
 
-    let empty = builder.create_group("empty_group").finish();
-    builder.add_group(empty);
+    builder.create_group("empty_group");
 
-    let mut nested = builder.create_group("nested");
+    let nested = builder.create_group("nested");
     nested
         .create_dataset("typed_ds")
         .with_data::<i32>(&[10, 20, 30, 40])
         .with_committed_datatype("/shared_i32");
-    let nested = nested.finish();
-    builder.add_group(nested);
 
     for index in 0..10usize {
         let ds = builder.create_dataset(&format!("ds{index:02}"));

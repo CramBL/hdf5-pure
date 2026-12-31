@@ -79,9 +79,8 @@ fn write_dataset_resize_keeping_shape_is_a_reshape_and_refused() {
 #[test]
 fn write_dataset_in_a_nested_group() {
     let fixture = EditFixture::from_builder("hdf5_pure_write_nested.h5", |b| {
-        let mut g = b.create_group("grp");
+        let g = b.create_group("grp");
         g.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
-        b.add_group(g.finish());
     });
     fixture.edit(|session| {
         // Same size (in place) for the nested dataset.

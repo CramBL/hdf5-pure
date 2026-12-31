@@ -18,8 +18,7 @@ fn revalidation_fixture(path: &std::path::Path) {
             .with_chunks(&[4]);
     }
     b.create_dataset("plain").with_data::<i32>(&[7, 8, 9]);
-    let g = b.create_group("g");
-    b.add_group(g.finish());
+    b.create_group("g");
     b.write(path).unwrap();
 }
 

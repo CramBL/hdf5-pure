@@ -185,8 +185,8 @@ use crate::repack::objects::Placement;
 use crate::repack::objects::SourceObjects;
 use crate::scaleoffset;
 use crate::type_builders::{
-    DatasetBuilder, DatasetBuilderExt as _, FinishedGroupExt as _, GroupBuilder,
-    GroupBuilderExt as _, ObjectRefPatch, ObjectRefTarget, VlStringElement,
+    DatasetBuilder, DatasetBuilderExt as _, GroupBuilder, GroupBuilderExt as _, ObjectRefPatch,
+    ObjectRefTarget, VlStringElement,
 };
 use crate::writer::FileBuilder;
 use crate::writer::FileBuilderExt as _;
@@ -630,7 +630,7 @@ impl ObjectSource for RepackSource {
                     objects,
                 )?;
                 Ok(
-                    Object::group(builder.finish().attrs(), group_info, object.creation_order)?
+                    Object::group(builder.attrs(), group_info, object.creation_order)?
                         .with_inherited(attributes.header)?,
                 )
             }

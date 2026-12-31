@@ -115,11 +115,9 @@ assert_eq!(editor.dataset("temperature")?.read::<f64>()?, [20.0, 21.0, 22.0]);
 # let dir = tempfile::tempdir()?;
 # let path = dir.path().join("output.h5");
 # let mut builder = hdf5_pure::FileBuilder::new();
-# let mut sensors = builder.create_group("sensors");
-# let mut imu = sensors.create_group("imu");
+# let sensors = builder.create_group("sensors");
+# let imu = sensors.create_group("imu");
 # imu.create_dataset("accel").with_data(&[0.0, 0.0, 9.81]);
-# sensors.add_group(imu.finish());
-# builder.add_group(sensors.finish());
 # builder.write(&path)?;
 use hdf5_pure::File;
 
@@ -462,9 +460,8 @@ assert_eq!(file.dataset("plain")?.fill_value::<f64>()?, None);
 # let dir = tempfile::tempdir()?;
 # let path = dir.path().join("output.h5");
 # let mut builder = hdf5_pure::FileBuilder::new();
-# let mut sensors = builder.create_group("sensors");
+# let sensors = builder.create_group("sensors");
 # sensors.create_dataset("pressure").with_data(&[101.3_f32, 101.5]);
-# builder.add_group(sensors.finish());
 # builder.write(&path)?;
 use hdf5_pure::File;
 

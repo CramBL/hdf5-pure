@@ -232,9 +232,8 @@ fn a_replaced_path_resolves_to_the_object_replacing_it() {
 fn listings_merge_staged_children_without_duplicating_them() {
     let fixture = EditFixture::from_builder("hdf5_pure_staged_visible_listings.h5", |b| {
         b.create_dataset("kept").with_data::<i32>(&[1]);
-        let mut shed = b.create_group("shed");
+        let shed = b.create_group("shed");
         shed.create_dataset("x").with_data::<i32>(&[2]);
-        b.add_group(shed.finish());
     });
 
     let session = fixture.open_rw();
@@ -497,9 +496,8 @@ fn a_creation_under_a_deleted_group_does_not_hide_the_files_own_child() {
     // still what their names mean: the deletion hides nothing on its own
     // (issue #392).
     let fixture = EditFixture::from_builder("hdf5_pure_staged_prefix_delete.h5", |b| {
-        let mut g = b.create_group("g");
+        let g = b.create_group("g");
         g.create_dataset("inner").with_data::<i32>(&[1, 2]);
-        b.add_group(g.finish());
     });
 
     let session = fixture.open_rw();

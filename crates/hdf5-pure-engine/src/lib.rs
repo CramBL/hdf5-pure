@@ -143,7 +143,6 @@ pub use source::ReadSeekSource;
 pub use type_builders::DatasetBlock;
 pub use type_builders::DatasetBuilder;
 pub use type_builders::DatasetDataProducer;
-pub use type_builders::FinishedGroup;
 pub use type_builders::GroupBuilder;
 #[expect(
     deprecated,

@@ -1719,11 +1719,10 @@ fn reference_attr(name: &str, address: u64) -> AttributeMessage {
 /// address of the header of `g`.
 fn group_of_three_datasets() -> (Vec<u8>, u64) {
     let mut builder = FileBuilder::new();
-    let mut group = builder.create_group("g");
+    let group = builder.create_group("g");
     for link_name in ["a", "b", "c"] {
         group.create_dataset(link_name).with_data::<i32>(&[1]);
     }
-    builder.add_group(group.finish());
     let bytes = builder.finish().unwrap();
     let addr = File::from_bytes(bytes.clone())
         .unwrap()
@@ -1745,7 +1744,7 @@ fn copied_subtrees_use_the_opened_signature(#[case] encoded_base: usize, #[case]
     let path = directory.path().join("copy-context.h5");
     let mut builder = FileBuilder::new();
     builder.with_userblock(UserblockSize::try_from(u64::try_from(encoded_base).unwrap()).unwrap());
-    let mut group = builder.create_group("source");
+    let group = builder.create_group("source");
     group
         .create_dataset("contiguous")
         .with_data::<i32>(&[17, 29, 41, 53]);
@@ -1753,7 +1752,6 @@ fn copied_subtrees_use_the_opened_signature(#[case] encoded_base: usize, #[case]
         .create_dataset("chunked")
         .with_data::<i32>(&[61, 73, 89, 97])
         .with_chunks(&[2]);
-    builder.add_group(group.finish());
     let bytes = builder.finish().unwrap();
     let mut relocated = vec![0; signature];
     relocated.extend_from_slice(&bytes[encoded_base..]);

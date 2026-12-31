@@ -46,9 +46,8 @@ fn pure_userblock_file_edited_then_read_by_c_library() {
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::try_from(UB).unwrap());
     b.create_dataset("alpha").with_data::<f64>(&[1.0, 2.0, 3.0]);
-    let mut g = b.create_group("grp");
+    let g = b.create_group("grp");
     g.create_dataset("beta").with_data::<i32>(&[10, 20, 30, 40]);
-    b.add_group(g.finish());
     std::fs::write(&path, b.finish().unwrap()).unwrap();
 
     {

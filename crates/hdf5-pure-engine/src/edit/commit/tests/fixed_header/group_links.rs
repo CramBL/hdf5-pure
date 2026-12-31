@@ -195,8 +195,7 @@ fn creating_nested_groups_and_diverse_datasets_places_sector_contained_headers_w
         .with_data::<i32>(&[1, 2])
         .with_chunks(&[2])
         .with_maxshape(&[MaxExtent::unlimited()]);
-    let existing_group = builder.create_group("existing").finish();
-    builder.add_group(existing_group);
+    builder.create_group("existing");
     builder.write(&path).unwrap();
 
     let root_before = {
@@ -423,14 +422,13 @@ fn creating_under_dense_parent_transitions_from_compact_reclaims_old_link_storag
     let mut builder = FileBuilder::new();
     builder.with_libver_bounds(LibVer::V110, LibVer::V114);
     builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
-    let mut parent = builder.create_group("parent");
+    let parent = builder.create_group("parent");
     parent.with_link_phase_change(LinkPhaseChange::from_constants::<4, 2>());
     for index in 0..4 {
         parent
             .create_dataset(&format!("seed_{index}"))
             .with_data::<i32>(&[index]);
     }
-    builder.add_group(parent.finish());
     builder.write(&path).unwrap();
 
     let parent_addr = support::group_header_address(&path, "parent");
@@ -876,9 +874,8 @@ fn replacing_dying_non_empty_group_commits_on_fixed_headers() {
     let path = dir.path().join("replace_non_empty_group.h5");
     let mut builder = FileBuilder::new();
     builder.with_libver_bounds(LibVer::V110, LibVer::V114);
-    let mut doomed = builder.create_group("doomed");
+    let doomed = builder.create_group("doomed");
     doomed.create_dataset("inner").with_data::<i32>(&[1, 2]);
-    builder.add_group(doomed.finish());
     builder.write(&path).unwrap();
 
     let mut engine = open_rw_engine(&path);

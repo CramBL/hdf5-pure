@@ -48,8 +48,7 @@ fn finite_appends_skip_unrelated_groups_before_and_after_commit(
             .with_chunks(&[16]);
     }
     for index in 0..groups {
-        let group = builder.create_group(&format!("g{index}")).finish();
-        builder.add_group(group);
+        builder.create_group(&format!("g{index}"));
     }
     builder.write(&path).unwrap();
 

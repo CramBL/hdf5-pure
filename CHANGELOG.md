@@ -11,11 +11,12 @@ under Cargo's pre-1.0 conventions: a `0.x.0` bump may be breaking, `0.x.y` is no
 
 ### Breaking changes
 
-- `FileBuilder::create_group_with` and the matching method on `GroupBuilder` replace their
-  `Result` return types and fallible closures with infallible builder chaining, and the
-  attribute and committed-datatype methods on both builders replace their unit return type with
-  chaining. The builder skips the closure for an invalid link name and reports the error during
-  file finalization or writing.
+- `FileBuilder::create_group` and the matching method on `GroupBuilder` attach groups directly,
+  and the `create_group_with`, attribute, and committed-datatype methods on both builders switch
+  to infallible builder chaining, removing `FinishedGroup` along with its finishing and
+  group-attachment methods. The builder skips the `create_group_with` closure for an invalid
+  link name and defers the error to file finalization or writing
+  ([#1827](https://github.com/hdf5-pure/hdf5-pure/pull/1827)).
 - `LinkPhaseChange::builder` and its builder types are replaced by direct compile-time and
   runtime constructors on `LinkPhaseChange` and its threshold type
   ([#1819](https://github.com/hdf5-pure/hdf5-pure/pull/1819)).

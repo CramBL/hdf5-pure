@@ -65,11 +65,9 @@ fn write_v18(path: &Path) {
     b.create_dataset("values")
         .with_data::<f64>(&[1.0, 2.0, 3.0])
         .set_attr("MATLAB_class", AttrValue::AsciiString("double".into()));
-    let mut g = b.create_group("grp");
+    let g = b.create_group("grp");
     g.set_attr("tag", AttrValue::I64(7));
     g.create_dataset("inner").with_data::<i32>(&[7, 8]);
-    let g = g.finish();
-    b.add_group(g);
     b.write(path).unwrap();
 }
 
@@ -125,10 +123,8 @@ fn c_writes_into_a_1_8_format_file() {
     b.with_libver_bounds(LibVer::Earliest, LibVer::V18);
     b.create_dataset("values")
         .with_data::<f64>(&[1.0, 2.0, 3.0]);
-    let mut g = b.create_group("grp");
+    let g = b.create_group("grp");
     g.create_dataset("inner").with_data::<i32>(&[7, 8]);
-    let g = g.finish();
-    b.add_group(g);
     b.write(&path).unwrap();
 
     {

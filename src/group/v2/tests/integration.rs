@@ -51,9 +51,8 @@ fn test_widths(superblock: &Superblock) -> FormatWidths {
 fn path_navigation_uses_the_opened_image_context(#[case] source_backed: bool) {
     let mut builder = FileBuilder::new();
     builder.with_userblock(UserblockSize::MIN);
-    let mut group = builder.create_group("group");
+    let group = builder.create_group("group");
     group.create_dataset("data").with_data::<i32>(&[1, 2, 3]);
-    builder.add_group(group.finish());
     let bytes = builder.finish().unwrap();
     let file = File::from_bytes(bytes.clone()).unwrap();
     let mut superblock = file.superblock().clone();

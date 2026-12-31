@@ -86,9 +86,9 @@ enum Mode {
 fn write_source(path: &Path, subtrees: usize) -> Result<(), Box<dyn StdError>> {
     let mut file = FileBuilder::new();
     for subtree in 0..subtrees {
-        let mut root = file.create_group(&format!("tree{subtree:05}"));
+        let root = file.create_group(&format!("tree{subtree:05}"));
         for group in 0..GROUPS {
-            let mut child = root.create_group(&format!("group{group:02}"));
+            let child = root.create_group(&format!("group{group:02}"));
             for slot in 0..(1 + usize::from(group < DATASETS - GROUPS)) {
                 let index = group + slot * GROUPS;
                 let values = values(index);
@@ -103,9 +103,7 @@ fn write_source(path: &Path, subtrees: usize) -> Result<(), Box<dyn StdError>> {
                     dataset.with_deflate(DeflateLevel::Six);
                 }
             }
-            root.add_group(child.finish());
         }
-        file.add_group(root.finish());
     }
     file.write(path)?;
     Ok(())

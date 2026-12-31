@@ -461,13 +461,12 @@ fn guard_refuses_ancestor_delete() {
     let p = dir.path().join("d.h5");
     {
         let mut b = FileBuilder::new();
-        let mut grp = b.create_group("grp");
+        let grp = b.create_group("grp");
         grp.create_dataset("d")
             .with_data::<i32>(&(0..4).collect::<Vec<_>>())
             .with_shape(&[4])
             .with_maxshape(&[MaxExtent::unlimited()])
             .with_chunks(&[4]);
-        b.add_group(grp.finish());
         b.write(&p).unwrap();
     }
 

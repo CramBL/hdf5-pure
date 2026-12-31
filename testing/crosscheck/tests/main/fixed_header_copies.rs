@@ -36,19 +36,17 @@ fn cross_file_copy_keeps_destination_headers_fixed_sector_aligned_and_editable_b
     for index in 0..10 {
         dense.set_attr(&format!("a_{index:02}"), AttrValue::I32(index));
     }
-    let mut bundle = src_builder.create_group("bundle");
+    let bundle = src_builder.create_group("bundle");
     bundle.set_attr("label", AttrValue::I64(55));
     bundle
         .create_dataset("inner")
         .with_data::<i32>(&[91, 92, 93]);
-    src_builder.add_group(bundle.finish());
     src_builder.write(&source_path).unwrap();
 
     let mut dst_builder = FileBuilder::new();
     dst_builder.with_libver_bounds(LibVer::V110, LibVer::V114);
-    let mut parent = dst_builder.create_group("parent");
+    let parent = dst_builder.create_group("parent");
     parent.create_dataset("sibling").with_data::<i32>(&[41, 42]);
-    dst_builder.add_group(parent.finish());
     dst_builder
         .create_dataset("top_sibling")
         .with_data::<u32>(&[77, 88]);
@@ -304,14 +302,13 @@ fn cross_file_copy_into_symbol_table_and_dense_destination_parents_is_editable_b
 
     let mut dense_builder = FileBuilder::new();
     dense_builder.with_libver_bounds(LibVer::V110, LibVer::V114);
-    let mut dense_parent = dense_builder.create_group("dense_parent");
+    let dense_parent = dense_builder.create_group("dense_parent");
     dense_parent.with_link_phase_change(LinkPhaseChange::from_constants::<4, 2>());
     for index in 0..8 {
         dense_parent
             .create_dataset(&format!("sib_{index:02}"))
             .with_data::<i32>(&[index]);
     }
-    dense_builder.add_group(dense_parent.finish());
     dense_builder.write(&dense_dst_path).unwrap();
 
     let (dense_parent_addr, sibling_addrs) = {
@@ -699,14 +696,13 @@ fn same_file_copy_into_symbol_table_and_dense_parents_and_atomic_replacement_is_
     dense_builder
         .create_dataset("slot")
         .with_data::<i32>(&[1, 2, 3, 4]);
-    let mut dense_parent = dense_builder.create_group("dense_parent");
+    let dense_parent = dense_builder.create_group("dense_parent");
     dense_parent.with_link_phase_change(LinkPhaseChange::from_constants::<4, 2>());
     for index in 0..8 {
         dense_parent
             .create_dataset(&format!("sib_{index:02}"))
             .with_data::<i32>(&[index]);
     }
-    dense_builder.add_group(dense_parent.finish());
     dense_builder.write(&dense_path).unwrap();
 
     let (root_addr, payload_addr, dense_parent_addr, sibling_addrs) = {

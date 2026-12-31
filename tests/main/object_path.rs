@@ -37,12 +37,10 @@ fn chunked_path_references_resolve() {
 fn nested_file() -> Vec<u8> {
     let mut builder = FileBuilder::new();
     builder.create_dataset("b").with_data::<i32>(&[2]);
-    let mut a = builder.create_group("a");
+    let a = builder.create_group("a");
     a.create_dataset("b").with_data::<i32>(&[1]);
     a.commit_datatype("mytype", Datatype::i32());
-    let inner = a.create_group("inner");
-    a.add_group(inner.finish());
-    builder.add_group(a.finish());
+    a.create_group("inner");
     builder.finish().unwrap()
 }
 
@@ -134,8 +132,7 @@ fn an_absolute_path_stages_a_creation_at_the_root() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("absolute.h5");
     let mut builder = FileBuilder::new();
-    let a = builder.create_group("a");
-    builder.add_group(a.finish());
+    builder.create_group("a");
     builder.write(&path).unwrap();
 
     let file = session::open_rw(&path).unwrap();
@@ -239,8 +236,7 @@ fn a_group_created_at_a_path_is_found_at_that_path() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("created.h5");
     let mut builder = FileBuilder::new();
-    let x = builder.create_group("x");
-    builder.add_group(x.finish());
+    builder.create_group("x");
     builder.write(&path).unwrap();
 
     let file = session::open_rw(&path).unwrap();
@@ -355,9 +351,8 @@ fn staged_group_rejects_paths_without_a_link_name_and_rolls_back_earlier_edits(
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("staged_group_linkless.h5");
     let mut builder = FileBuilder::new();
-    let mut a = builder.create_group("a");
+    let a = builder.create_group("a");
     a.create_dataset("d").with_data::<i32>(&[1]);
-    builder.add_group(a.finish());
     builder.write(&path).unwrap();
 
     let file = session::open_rw(&path).unwrap();
@@ -450,9 +445,8 @@ fn a_path_that_spells_no_link_is_no_target_for_a_write(
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("write.h5");
     let mut builder = FileBuilder::new();
-    let mut a = builder.create_group("a");
+    let a = builder.create_group("a");
     a.create_dataset("d").with_data::<i32>(&[1]);
-    builder.add_group(a.finish());
     builder.write(&path).unwrap();
 
     let file = session::open_rw(&path).unwrap();
@@ -489,16 +483,14 @@ impl BuilderEntryPoint {
                 builder.commit_datatype(name, Datatype::i32());
             }
             Self::GroupDataset => {
-                let mut group = builder.create_group("g");
+                let group = builder.create_group("g");
                 group.create_dataset(name).with_data::<i32>(&[1]);
-                builder.add_group(group.finish());
             }
             Self::RootDataset => {
                 builder.create_dataset(name).with_data::<i32>(&[1]);
             }
             Self::RootGroup => {
-                let group = builder.create_group(name);
-                builder.add_group(group.finish());
+                builder.create_group(name);
             }
         }
         builder.finish()
@@ -550,9 +542,8 @@ fn a_builder_name_that_is_one_link_name_is_written(#[case] name: &str) {
 #[case::leading_and_interior_dots("./a/./b")]
 fn every_spelling_of_a_reference_target_names_one_object(#[case] spelling: &str) {
     let mut builder = FileBuilder::new();
-    let mut a = builder.create_group("a");
+    let a = builder.create_group("a");
     a.create_dataset("b").with_data::<i32>(&[1]);
-    builder.add_group(a.finish());
     builder
         .create_dataset("refs")
         .with_path_references(&[spelling]);
@@ -767,9 +758,8 @@ fn file_builder_reference_and_committed_paths_reject_nul(
 
     let mut group_attr = FileBuilder::new();
     group_attr.commit_datatype("mytype", Datatype::i32());
-    let mut g = group_attr.create_group("g");
+    let g = group_attr.create_group("g");
     g.set_attr_committed("attr", AttrValue::I32(1), spelling);
-    group_attr.add_group(g.finish());
 
     let mut dataset_attr = FileBuilder::new();
     dataset_attr.commit_datatype("mytype", Datatype::i32());

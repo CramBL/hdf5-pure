@@ -123,10 +123,9 @@ builder.create_dataset("temperature")
     .with_data(&[22.5, 23.1, 21.8])
     .with_shape(&[3]);
 
-let mut grp = builder.create_group("sensors");
+let grp = builder.create_group("sensors");
 grp.create_dataset("pressure").with_data(&[101.3_f32, 101.5]);
 grp.set_attr("location", AttrValue::AsciiString("lab_a".into()));
-builder.add_group(grp.finish());
 
 builder.set_attr("version", AttrValue::I64(2));
 
@@ -365,7 +364,7 @@ let bytes = builder.finish().unwrap();
 use hdf5_pure::{FileBuilder, AttrValue};
 
 let mut builder = FileBuilder::new();
-let mut grp = builder.create_group("my_struct");
+let grp = builder.create_group("my_struct");
 
 let mut fields = Vec::new();
 for (name, data) in [("x", vec![1.0, 2.0]), ("y", vec![3.0, 4.0])] {
@@ -376,7 +375,6 @@ for (name, data) in [("x", vec![1.0, 2.0]), ("y", vec![3.0, 4.0])] {
 
 grp.set_attr("MATLAB_class", AttrValue::AsciiString("struct".into()));
 grp.set_attr("MATLAB_fields", AttrValue::VarLenAsciiCharArray(fields));
-builder.add_group(grp.finish());
 ```
 
 ## MATLAB v7.3 `.mat` via serde

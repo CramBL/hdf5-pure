@@ -470,18 +470,14 @@ fn write_multi_object_file(
     );
     builder.commit_datatype("shared_i32", Datatype::i32());
 
-    let empty = builder.create_group("empty_group").finish();
-    builder.add_group(empty);
+    builder.create_group("empty_group");
 
-    let mut nested = builder.create_group("nested");
-    let deep_empty = nested.create_group("deep_empty").finish();
-    nested.add_group(deep_empty);
+    let nested = builder.create_group("nested");
+    nested.create_group("deep_empty");
     nested
         .create_dataset("leaf_ds")
         .with_data::<i32>(&[1, 2, 3, 4])
         .with_committed_datatype("/shared_i32");
-    let nested = nested.finish();
-    builder.add_group(nested);
 
     for index in 0..8usize {
         let ds = builder.create_dataset(&format!("ds{index:02}"));

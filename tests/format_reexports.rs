@@ -744,15 +744,13 @@ fn portable_facade_builds_and_reads_files_via_bytes_and_source() {
     let mut builder = FileBuilder::new();
     builder.set_attr("version", hdf5_pure::AttrValue::I64(2));
     stage_typed_dataset(&mut builder, "speeds", &[1_i32, 2, 3]);
-    let mut group = builder.create_group("produced");
+    let group = builder.create_group("produced");
     group.create_dataset("sequence").with_data_producer(
         hdf5_pure::Datatype::i32(),
         &[4],
         NonZeroU64::new(2).unwrap(),
         Box::new(SequenceProducer),
     );
-    let finished = group.finish();
-    builder.add_group(finished);
     let bytes = builder.finish().unwrap();
 
     assert!(hdf5_pure::is_hdf5_bytes(&bytes));

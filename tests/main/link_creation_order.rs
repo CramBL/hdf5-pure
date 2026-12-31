@@ -87,11 +87,10 @@ fn interleaved_call_order_is_preserved_across_all_link_kinds(
                 .with_root_group_link_creation_order(order)
                 .with_root_group_link_phase_change(phase_change),
         );
-        let detached = builder.create_group("b_detached");
+        builder.create_group("b_empty");
         builder.create_dataset("z_ds").with_data::<i32>(&[10]);
-        let mut a_grp = builder.create_group("a_grp");
+        let a_grp = builder.create_group("a_grp");
         a_grp.create_dataset("leaf").with_data::<i32>(&[11]);
-        builder.add_group(a_grp.finish());
         builder.commit_datatype("y_ct", Datatype::i32());
         let aborted = panic::catch_unwind(AssertUnwindSafe(|| {
             builder.create_group_with("aborted", |_| panic!("aborted"));
@@ -104,18 +103,20 @@ fn interleaved_call_order_is_preserved_across_all_link_kinds(
         builder.create_group_with("c_callback", |child| {
             child.create_dataset("inner").with_data::<i32>(&[13]);
         });
-        builder.add_group(detached.finish());
+        builder
+            .create_group("e_chained")
+            .create_dataset("leaf")
+            .with_data::<i32>(&[14]);
         builder.commit_datatype("d_ct_λ", Datatype::f64());
     } else {
         builder.create_group_with("target", |group| {
             group
                 .with_link_creation_order(order)
                 .with_link_phase_change(phase_change);
-            let detached = group.create_group("b_detached");
+            group.create_group("b_empty");
             group.create_dataset("z_ds").with_data::<i32>(&[10]);
-            let mut a_grp = group.create_group("a_grp");
+            let a_grp = group.create_group("a_grp");
             a_grp.create_dataset("leaf").with_data::<i32>(&[11]);
-            group.add_group(a_grp.finish());
             group.commit_datatype("y_ct", Datatype::i32());
             let aborted = panic::catch_unwind(AssertUnwindSafe(|| {
                 group.create_group_with("aborted", |_| panic!("aborted"));
@@ -128,7 +129,10 @@ fn interleaved_call_order_is_preserved_across_all_link_kinds(
             group.create_group_with("c_callback", |child| {
                 child.create_dataset("inner").with_data::<i32>(&[13]);
             });
-            group.add_group(detached.finish());
+            group
+                .create_group("e_chained")
+                .create_dataset("leaf")
+                .with_data::<i32>(&[14]);
             group.commit_datatype("d_ct_λ", Datatype::f64());
         });
     }
@@ -138,7 +142,7 @@ fn interleaved_call_order_is_preserved_across_all_link_kinds(
     let storage = inspect_group(&bytes, path);
     let dense = phase_change != LinkPhaseChange::default();
     assert_eq!(storage.info().fractal_heap_address().is_some(), dense);
-    assert_eq!(storage.info().max_creation_order(), Some(7));
+    assert_eq!(storage.info().max_creation_order(), Some(8));
     assert_eq!(
         storage.info().indexes_creation_order(),
         order == CreationOrder::Indexed
@@ -172,13 +176,14 @@ fn interleaved_call_order_is_preserved_across_all_link_kinds(
     assert_eq!(
         actual,
         vec![
-            ("z_ds".into(), Some(0)),
-            ("a_grp".into(), Some(1)),
-            ("y_ct".into(), Some(2)),
-            ("m_ds".into(), Some(3)),
-            ("c_callback".into(), Some(4)),
-            ("b_detached".into(), Some(5)),
-            ("d_ct_λ".into(), Some(6)),
+            ("b_empty".into(), Some(0)),
+            ("z_ds".into(), Some(1)),
+            ("a_grp".into(), Some(2)),
+            ("y_ct".into(), Some(3)),
+            ("m_ds".into(), Some(4)),
+            ("c_callback".into(), Some(5)),
+            ("e_chained".into(), Some(6)),
+            ("d_ct_λ".into(), Some(7)),
         ]
     );
 }
@@ -284,7 +289,7 @@ fn nested_groups_keep_independent_creation_order_policies(
         FileCreateProperties::new().with_root_group_link_creation_order(root_order),
     );
     builder.create_dataset("z_root").with_data::<i32>(&[1]);
-    let mut parent = builder.create_group("parent");
+    let parent = builder.create_group("parent");
     parent
         .with_link_creation_order(CreationOrder::Indexed)
         .with_link_creation_order(parent_order);
@@ -294,7 +299,6 @@ fn nested_groups_keep_independent_creation_order_policies(
         child.create_dataset("z_child").with_data::<i32>(&[3]);
         child.create_dataset("a_child").with_data::<i32>(&[4]);
     });
-    builder.add_group(parent.finish());
 
     let bytes = builder.finish().unwrap();
     for (path, order, expected_names) in [

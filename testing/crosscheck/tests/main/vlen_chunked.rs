@@ -503,9 +503,8 @@ fn paged_global_heap_references_survive_creation_edit_and_reopen(
     );
     builder.with_userblock(UserblockSize::try_from(userblock).unwrap());
     builder.set_attr("root_label", AttrValue::VarLenString("root-value".into()));
-    let mut group = builder.create_group("group");
+    let group = builder.create_group("group");
     group.set_attr("group_label", AttrValue::VarLenString("group-value".into()));
-    builder.add_group(group.finish());
     builder
         .create_dataset("contiguous")
         .with_vlen_strings(&["first", "second"])

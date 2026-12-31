@@ -278,10 +278,9 @@ fn paged_groups_attrs_vlen() {
     }
     b.create_dataset("labels")
         .with_vlen_strings(&["alpha", "beta", "gamma", "delta"]);
-    let mut grp = b.create_group("sensors");
+    let grp = b.create_group("sensors");
     grp.create_dataset("readings")
         .with_data::<i32>(&[10, 20, 30]);
-    b.add_group(grp.finish());
     b.with_file_space_settings(
         FileSpaceSettings::page()
             .with_persistence(true)

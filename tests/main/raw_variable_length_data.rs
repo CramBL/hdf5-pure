@@ -135,9 +135,8 @@ impl Placement {
         let mut builder = FileBuilder::new();
         match self {
             Self::AttachedGroup => {
-                let mut group = builder.create_group("outer");
+                let group = builder.create_group("outer");
                 configure(group.create_dataset("values"));
-                builder.add_group(group.finish());
             }
             Self::NestedGroup => {
                 builder.create_group_with("outer", |outer| {

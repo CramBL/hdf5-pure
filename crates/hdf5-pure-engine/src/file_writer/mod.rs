@@ -99,8 +99,8 @@ use crate::link_phase_change::LinkStorage;
 use crate::object_path::ObjectTarget;
 use crate::object_path::{ObjectPathBuf, PathComponentBuf};
 use crate::type_builders::{
-    self, ChildLink, ChildLinkOrder, CommittedDatatype, DatasetBuilder, FinishedGroupExt as _,
-    GroupContents, SharedHeapCollections,
+    self, ChildLink, ChildLinkOrder, CommittedDatatype, DatasetBuilder, GroupContents,
+    SharedHeapCollections,
 };
 #[cfg(test)]
 use crate::type_builders::{DatasetBuilderExt as _, GroupBuilder, GroupBuilderExt as _};

@@ -488,13 +488,12 @@ fn write_empty_v2_group_fixture(
             .with_persistence(true)
             .with_threshold(1),
     );
-    let mut group = builder.create_group("empty");
+    let group = builder.create_group("empty");
     if dense_attributes {
         for index in 0..10_i64 {
             group.set_attr(&format!("attr_{index:02}"), AttrValue::I64(index));
         }
     }
-    builder.add_group(group.finish());
     builder
         .create_dataset("keep")
         .with_data::<i32>(&[1, 2, 3, 4]);

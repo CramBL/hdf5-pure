@@ -53,10 +53,9 @@ fn carries_a_variable_length_attribute_without_re_encoding_it() {
     let mut b = FileBuilder::new();
     b.create_dataset("x").with_data::<f64>(&[1.0]);
     b.set_attr("fields", AttrValue::VarLenAsciiCharArray(fields.clone()));
-    let mut g = b.create_group("grp");
+    let g = b.create_group("grp");
     g.create_dataset("inner").with_data::<f64>(&[2.0]);
     g.set_attr("fields", AttrValue::VarLenAsciiCharArray(fields.clone()));
-    b.add_group(g.finish());
     b.write(&src).unwrap();
 
     hdf5_pure::repack(&src, &dst, &RepackOptions::new()).unwrap();
@@ -181,10 +180,9 @@ fn pure_compaction_preserves_everything() {
     b.create_dataset("floats")
         .with_data::<f64>(&[1.5, 2.5, 3.5]);
     b.set_attr("title", AttrValue::String("experiment".to_owned()));
-    let mut g = b.create_group("grp");
+    let g = b.create_group("grp");
     g.create_dataset("inner").with_data::<f32>(&[0.25, 0.5]);
     g.set_attr("units", AttrValue::AsciiString("m/s".to_owned()));
-    b.add_group(g.finish());
     b.write(&src).unwrap();
 
     hdf5_pure::repack(&src, &dst, &RepackOptions::new()).unwrap();
@@ -298,10 +296,9 @@ fn drops_whole_group_subtree() {
     let dst = temp::temp_path("hdf5_pure_repack_dropgrp_dst.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("root_ds").with_data::<i32>(&[1]);
-    let mut g = b.create_group("doomed");
+    let g = b.create_group("doomed");
     g.create_dataset("a").with_data::<i32>(&[1, 2]);
     g.create_dataset("b").with_data::<i32>(&[3, 4]);
-    b.add_group(g.finish());
     b.write(&src).unwrap();
 
     hdf5_pure::repack(&src, &dst, &RepackOptions::new().drop_path("/doomed")).unwrap();
@@ -351,9 +348,8 @@ fn a_repack_accepts_a_drop_path_under_a_dropped_group() {
     let dst = temp::temp_path("hdf5_pure_repack_drop_nested_dst.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("kept").with_data::<i32>(&[1]);
-    let mut g = b.create_group("doomed");
+    let g = b.create_group("doomed");
     g.create_dataset("a").with_data::<i32>(&[2]);
-    b.add_group(g.finish());
     b.write(&src).unwrap();
 
     let options = RepackOptions::new()
@@ -1220,10 +1216,9 @@ fn every_spelling_of_a_drop_path_drops_one_object(#[case] spelling: &str) {
     let src = temp::temp_path("hdf5_pure_repack_drop_spelling_src.h5");
     let dst = temp::temp_path("hdf5_pure_repack_drop_spelling_dst.h5");
     let mut b = FileBuilder::new();
-    let mut g = b.create_group("doomed");
+    let g = b.create_group("doomed");
     g.create_dataset("a").with_data::<i32>(&[1, 2]);
     g.create_dataset("b").with_data::<i32>(&[3, 4]);
-    b.add_group(g.finish());
     b.write(&src).unwrap();
 
     hdf5_pure::repack(&src, &dst, &RepackOptions::new().drop_path(spelling)).unwrap();

@@ -429,13 +429,12 @@ fn dense_attribute_storage_is_classified_by_its_stored_pages(#[values(0, 512)] u
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("dense_attribute_pages.h5");
     let mut builder = FileBuilder::new();
-    let mut group = builder.create_group("g");
+    let group = builder.create_group("g");
     for i in 0..12 {
         group.set_attr(&format!("a{i}"), AttrValue::I64(i));
     }
     group.set_attr("huge0", AttrValue::AsciiString("y".repeat(71_267)));
     group.set_attr("huge1", AttrValue::AsciiString("y".repeat(70_000)));
-    builder.add_group(group.finish());
     builder.with_file_space_settings(
         FileSpaceSettings::page()
             .with_persistence(true)
@@ -2531,7 +2530,7 @@ fn section_covers(sections: &[FreeExtent], required: AddressRange<RelativeAddres
 
 fn write_dense_attribute_owner(path: &Path, huge_attrs: usize, strategy: FileSpaceStrategy) {
     let mut builder = FileBuilder::new();
-    let mut group = builder.create_group("g");
+    let group = builder.create_group("g");
     for i in 0..12 {
         group.set_attr(&format!("a{i}"), AttrValue::I64(i));
     }
@@ -2541,7 +2540,6 @@ fn write_dense_attribute_owner(path: &Path, huge_attrs: usize, strategy: FileSpa
             AttrValue::AsciiString("y".repeat(70_000)),
         );
     }
-    builder.add_group(group.finish());
     builder
         .create_dataset("keep")
         .with_data::<i32>(&(0..1024).collect::<Vec<_>>());

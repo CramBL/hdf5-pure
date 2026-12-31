@@ -28,9 +28,8 @@ fn main() -> Result<(), Error> {
     builder
         .create_dataset("temperature")
         .with_data(&[22.5, 23.1, 21.8]);
-    let mut sensors = builder.create_group("sensors");
+    let sensors = builder.create_group("sensors");
     sensors.create_dataset("pressure").with_data(&[101.3_f32]);
-    builder.add_group(sensors.finish());
     builder.write(&path)?;
     let original_len = std::fs::metadata(&path)?.len();
 

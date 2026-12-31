@@ -8,8 +8,8 @@ use test_util_hdf5::file_builder;
 #[case::committed_and_group(DuplicateKind::CommittedAndGroup)]
 #[case::dataset_and_dataset(DuplicateKind::DatasetAndDataset)]
 #[case::dataset_and_group(DuplicateKind::DatasetAndGroup)]
-#[case::group_add_and_group_add(DuplicateKind::GroupAddAndGroupAdd)]
-#[case::group_add_and_group_with(DuplicateKind::GroupAddAndGroupWith)]
+#[case::group_and_group(DuplicateKind::GroupAndGroup)]
+#[case::group_and_group_with(DuplicateKind::GroupAndGroupWith)]
 #[case::group_with_and_group_with(DuplicateKind::GroupWithAndGroupWith)]
 fn compact_groups_reject_duplicate_link_names(
     #[case] kind: DuplicateKind,
@@ -102,8 +102,8 @@ enum DuplicateKind {
     CommittedAndGroup,
     DatasetAndDataset,
     DatasetAndGroup,
-    GroupAddAndGroupAdd,
-    GroupAddAndGroupWith,
+    GroupAndGroup,
+    GroupAndGroupWith,
     GroupWithAndGroupWith,
 }
 
@@ -130,15 +130,12 @@ impl DuplicateKind {
                 builder.create_dataset(name).with_data::<i32>(&[1]);
                 builder.create_group_with(name, |_| {});
             }
-            Self::GroupAddAndGroupAdd => {
-                let first = builder.create_group(name).finish();
-                let second = builder.create_group(name).finish();
-                builder.add_group(first);
-                builder.add_group(second);
+            Self::GroupAndGroup => {
+                builder.create_group(name);
+                builder.create_group(name);
             }
-            Self::GroupAddAndGroupWith => {
-                let first = builder.create_group(name).finish();
-                builder.add_group(first);
+            Self::GroupAndGroupWith => {
+                builder.create_group(name);
                 builder.create_group_with(name, |_| {});
             }
             Self::GroupWithAndGroupWith => {
@@ -170,15 +167,12 @@ impl DuplicateKind {
                 group.create_dataset(name).with_data::<i32>(&[1]);
                 group.create_group_with(name, |_| {});
             }
-            Self::GroupAddAndGroupAdd => {
-                let first = group.create_group(name).finish();
-                let second = group.create_group(name).finish();
-                group.add_group(first);
-                group.add_group(second);
+            Self::GroupAndGroup => {
+                group.create_group(name);
+                group.create_group(name);
             }
-            Self::GroupAddAndGroupWith => {
-                let first = group.create_group(name).finish();
-                group.add_group(first);
+            Self::GroupAndGroupWith => {
+                group.create_group(name);
                 group.create_group_with(name, |_| {});
             }
             Self::GroupWithAndGroupWith => {

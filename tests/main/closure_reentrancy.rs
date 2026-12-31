@@ -42,8 +42,7 @@ fn without_deadlocking(what: &str, body: impl FnOnce() + Send + 'static) {
 fn seed(path: &std::path::Path) {
     let mut b = FileBuilder::new();
     b.create_dataset("existing").with_data::<i32>(&[1, 2, 3, 4]);
-    let grp = b.create_group("grp").finish();
-    b.add_group(grp);
+    b.create_group("grp");
     b.write(path).unwrap();
 }
 

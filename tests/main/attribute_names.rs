@@ -113,7 +113,7 @@ fn maximum_length_attribute_name_round_trips() {
 
 fn named_attribute_builder(owner: Owner, name: &str, dense: bool) -> FileBuilder {
     let mut builder = FileBuilder::new();
-    let mut group = builder.create_group("group");
+    let group = builder.create_group("group");
     match owner {
         Owner::Dataset => {
             let dataset = builder.create_dataset("data").with_data::<i32>(&[1]);
@@ -140,7 +140,6 @@ fn named_attribute_builder(owner: Owner, name: &str, dense: bool) -> FileBuilder
             dense,
         ),
     }
-    builder.add_group(group.finish());
     builder
 }
 

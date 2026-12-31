@@ -75,9 +75,8 @@ fn c_resolves_chunked_path_references_and_reads_chunk_records(
         }
     }
     builder.create_dataset("later").with_data::<i32>(&[7]);
-    let mut group = builder.create_group("group");
+    let group = builder.create_group("group");
     group.create_dataset("data").with_data::<i32>(&[21]);
-    builder.add_group(group.finish());
     builder.commit_datatype("type", Datatype::i32());
     builder.write(&path).unwrap();
     assert_eq!(

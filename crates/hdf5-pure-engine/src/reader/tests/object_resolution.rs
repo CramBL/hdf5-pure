@@ -20,9 +20,8 @@ use crate::source::PhysicalBytes;
 fn nested_dataset_bytes() -> Vec<u8> {
     let mut b = FileBuilder::new();
     b.create_dataset("plain").with_data::<i32>(&[1]);
-    let mut g = b.create_group("g");
+    let g = b.create_group("g");
     g.create_dataset("inner").with_data::<i32>(&[2]);
-    b.add_group(g.finish());
     b.finish().unwrap()
 }
 
@@ -166,8 +165,7 @@ fn a_child_that_is_not_a_committed_datatype_is_refused_by_name() {
         .with_data::<i32>(&[1, 2, 3])
         .with_committed_datatype("mytype");
     b.create_dataset("plain").with_data::<f64>(&[1.0]);
-    let g = b.create_group("g").finish();
-    b.add_group(g);
+    b.create_group("g");
     let file = File::from_bytes(b.finish().unwrap()).unwrap();
     let root = file.root();
 
@@ -338,9 +336,8 @@ fn group_child_address_base_overflow_is_rejected() {
     const TARGET: u64 = u64::MAX - 1;
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::try_from(UB).unwrap());
-    let mut child = b.create_group("child");
+    let child = b.create_group("child");
     child.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
-    b.add_group(child.finish());
     let mut bytes = b.finish().unwrap();
 
     // Baseline: the file reads and the subgroup is listed.
