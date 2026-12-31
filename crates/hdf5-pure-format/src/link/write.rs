@@ -149,14 +149,26 @@ impl<'a> Link<'a> {
         creation_order: Option<u64>,
         charset: CharacterSet,
     ) -> Result<Self, FormatError> {
+        Self::soft_bytes(name, target_path.as_bytes(), creation_order, charset)
+    }
+
+    /// Builds a soft Link message encoding from a borrowed name and raw target path bytes.
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private link encoder behind #[doc(hidden)] __private"
+    )]
+    pub fn soft_bytes(
+        name: &'a str,
+        target_path: &'a [u8],
+        creation_order: Option<u64>,
+        charset: CharacterSet,
+    ) -> Result<Self, FormatError> {
         Self::from_text_fields(
             OffsetWidth::Eight,
             name,
             creation_order,
             &charset,
-            LinkTargetView::Soft {
-                target_path: target_path.as_bytes(),
-            },
+            LinkTargetView::Soft { target_path },
         )
     }
 
@@ -172,14 +184,36 @@ impl<'a> Link<'a> {
         creation_order: Option<u64>,
         charset: CharacterSet,
     ) -> Result<Self, FormatError> {
+        Self::external_bytes(
+            name,
+            filename.as_bytes(),
+            object_path.as_bytes(),
+            creation_order,
+            charset,
+        )
+    }
+
+    /// Builds an external Link message encoding from a borrowed name, raw file name bytes, and raw
+    /// object path bytes.
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private link encoder behind #[doc(hidden)] __private"
+    )]
+    pub fn external_bytes(
+        name: &'a str,
+        filename: &'a [u8],
+        object_path: &'a [u8],
+        creation_order: Option<u64>,
+        charset: CharacterSet,
+    ) -> Result<Self, FormatError> {
         Self::from_text_fields(
             OffsetWidth::Eight,
             name,
             creation_order,
             &charset,
             LinkTargetView::External {
-                filename: filename.as_bytes(),
-                object_path: object_path.as_bytes(),
+                filename,
+                object_path,
             },
         )
     }
