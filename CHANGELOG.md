@@ -21,6 +21,13 @@ under Cargo's pre-1.0 conventions: a `0.x.0` bump may be breaking, `0.x.y` is no
   NUL bytes. These operations reject NUL-byte components with `FormatError::InvalidLinkName`
   ([#1808](https://github.com/hdf5-pure/hdf5-pure/pull/1808)).
 
+### Performance
+
+- `Group::datasets` and related dense-group and dense-attribute operations cache unfiltered
+  fractal-heap direct blocks across multi-object scans, avoiding repeated block-header reads and
+  indirect-block traversals within a bounded cache budget
+  ([#1811](https://github.com/hdf5-pure/hdf5-pure/pull/1811)).
+
 ## [0.49.0] - 2026-12-30
 
 This is the first release in a long time to focus on API ergonomics and durability, and with that come many breaking changes. The in-place editing engine is rewritten to fix a defect present since 0.28.0, where a commit could leave a stored object reference pointing at freed space and made every commit slower as the file grew. Editing already held up to power loss better than libhdf5, and this release takes another major step: object headers are updated at their existing addresses, and metadata writes and edits are aligned to 512-byte physical sectors so that a torn write cannot corrupt them, while an editing session uses bounded memory however large the file is. Across the public API, error-prone types and methods are replaced with validated types, accessors, and stricter signatures. Most replaced APIs are deprecated and keep working, while APIs that were broken or partly broken are removed. The coming releases continue to refine and clean up the API, and a later rewrite of the editing engine is planned to add a metadata write-ahead log, with the goal of reaching the durability of databases such as SQLite and PostgreSQL.

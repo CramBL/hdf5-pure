@@ -3,9 +3,12 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::RefCell;
 
-use hdf5_pure_core::__private::{FileRange, FileRegion, PipelineFilterMask, ReadAt};
+use hdf5_pure_core::__private::{
+    FileRange, FileRegion, MetadataBytesExt as _, PipelineFilterMask, ReadAt,
+};
 use hdf5_pure_core::{
-    BaseAddress, FilterId, FormatError, LengthWidth, OffsetWidth, PhysicalAddress, RelativeAddress,
+    BaseAddress, FilterId, FormatError, LengthWidth, MetadataBytes, OffsetWidth, PhysicalAddress,
+    RelativeAddress,
 };
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_filter::__private::FILTER_FLETCHER32;
@@ -25,6 +28,7 @@ use test_util::checksum;
 use test_util::conformance::FrameSpec;
 use test_util::conformance::{ChecksumUpdate, ChecksummedFrame};
 use test_util::fractal_heap;
+use test_util::image::Image;
 use test_util::widths::Widths;
 use test_util_io::{CountingReadAt, NonResidentBytes, ObservedReadAt, OriginReadAt};
 
@@ -333,7 +337,7 @@ fn checksummed_object_reads_follow_the_access_mode(
         if resident {
             vec![]
         } else if mode == AccessMode::ReadWrite {
-            vec![(at, 128), (at, 19), (at + 19, 3)]
+            vec![(at, 128)]
         } else {
             vec![(at, 19), (at + 19, 3), (at, 19), (at + 19, 3)]
         }
@@ -1926,6 +1930,943 @@ fn direct_block_decoding_uses_metadata_filters_for_lzf_shuffle_and_masks() {
         .unwrap(),
         payload
     );
+}
+
+#[rstest]
+fn unfiltered_direct_block_cache_reuses_one_block_read_across_objects(
+    #[values(AccessMode::ReadOnly, AccessMode::ReadWrite)] mode: AccessMode,
+    #[values(false, true)] checksummed: bool,
+) {
+    fn assert_static<T: 'static>() {}
+    assert_static::<HeapObjectState>();
+
+    let heap = UnfilteredDirectBlockHeap::new(128, checksummed);
+    let counting = CountingReadAt::new(ObservedReadAt::new(
+        NonResidentBytes::new(&heap.image).with_owned_metadata(),
+    ));
+    let stored = zero_base_source(&counting);
+    let mut state = HeapObjectState::new(
+        heap.header.clone(),
+        RelativeAddress::ZERO,
+        mode,
+        FORMAT_WIDTHS,
+    )
+    .with_direct_block_cache();
+    assert_eq!(state.header(), &heap.header);
+
+    let first_id = heap.managed_id(heap.data_offset, 3);
+    let second_id = heap.managed_id(heap.data_offset + 3, 4);
+    let third_id = heap.managed_id(heap.data_offset + 7, 5);
+
+    let source = HeapSource::new(&stored);
+    assert_eq!(
+        state
+            .read(&source, parse_id(&heap.header, &first_id))
+            .unwrap(),
+        b"aaa"
+    );
+    assert_eq!(
+        state
+            .read(&source, parse_id(&heap.header, &second_id))
+            .unwrap(),
+        b"bbbb"
+    );
+    assert_eq!(
+        state
+            .read(&source, parse_id(&heap.header, &third_id))
+            .unwrap(),
+        b"ccccc"
+    );
+
+    assert_eq!(counting.read_count(), 2);
+    assert_eq!(
+        counting.inner().reads(),
+        vec![
+            (heap.indirect_at, heap.indirect_len),
+            (heap.first_block_at, heap.block_size.to_usize().unwrap()),
+        ]
+    );
+}
+
+#[test]
+fn unfiltered_direct_block_cache_keeps_multiple_blocks_across_interleaved_reads() {
+    let heap = UnfilteredDirectBlockHeap::new(128, true);
+    let counting = CountingReadAt::new(ObservedReadAt::new(
+        NonResidentBytes::new(&heap.image).with_owned_metadata(),
+    ));
+    let stored = zero_base_source(&counting);
+    let mut reader = HeapObjectReader::new(
+        HeapSource::new(&stored),
+        heap.header.clone(),
+        RelativeAddress::ZERO,
+        AccessMode::ReadOnly,
+        FORMAT_WIDTHS,
+    )
+    .with_direct_block_cache();
+
+    let block0_first = heap.managed_id(heap.data_offset, 3);
+    let block0_second = heap.managed_id(heap.data_offset + 3, 4);
+    let block1_first = heap.managed_id(heap.block_size + heap.data_offset, 3);
+    let block1_second = heap.managed_id(heap.block_size + heap.data_offset + 3, 4);
+
+    assert_eq!(
+        reader.read(parse_id(&heap.header, &block0_first)).unwrap(),
+        b"aaa"
+    );
+    assert_eq!(
+        reader.read(parse_id(&heap.header, &block1_first)).unwrap(),
+        b"ddd"
+    );
+    assert_eq!(
+        reader.read(parse_id(&heap.header, &block0_second)).unwrap(),
+        b"bbbb"
+    );
+    assert_eq!(
+        reader.read(parse_id(&heap.header, &block1_second)).unwrap(),
+        b"eeee"
+    );
+    assert_eq!(
+        reader.read(parse_id(&heap.header, &block0_first)).unwrap(),
+        b"aaa"
+    );
+
+    let block_size = heap.block_size.to_usize().unwrap();
+    assert_eq!(counting.read_count(), 4);
+    assert_eq!(
+        counting.inner().reads(),
+        vec![
+            (heap.indirect_at, heap.indirect_len),
+            (heap.first_block_at, block_size),
+            (heap.indirect_at, heap.indirect_len),
+            (heap.second_block_at, block_size),
+        ]
+    );
+}
+
+#[test]
+fn unfiltered_direct_block_cache_evicts_least_recently_used_block_over_byte_budget() {
+    const BLOCK_SIZE: u64 = 65_536;
+    const BLOCK_COUNT: usize = 5;
+    const INDIRECT_AT: u64 = 0x100;
+    const FIRST_BLOCK_AT: u64 = 0x400;
+
+    let header_fixture = fractal_heap::Header::new(INDIRECT_AT)
+        .direct_blocks_checksummed(true)
+        .max_managed_object_size(u32::try_from(BLOCK_SIZE).unwrap())
+        .managed_space(BLOCK_SIZE * 8)
+        .allocated_managed_space(BLOCK_SIZE * BLOCK_COUNT.to_u64())
+        .table_width(4)
+        .starting_block_size(BLOCK_SIZE)
+        .max_direct_block_size(BLOCK_SIZE)
+        .max_heap_size(19)
+        .starting_root_rows(2)
+        .root_indirect_rows(2);
+    let header_bytes = header_fixture.build(Widths::EIGHT);
+    let header = FractalHeapHeader::parse_at(&header_bytes, 0, FORMAT_WIDTHS).unwrap();
+
+    let indirect = fractal_heap::IndirectBlock::new(&header_fixture, 0)
+        .rows(2)
+        .children((0..BLOCK_COUNT).map(|slot| Some(FIRST_BLOCK_AT + slot.to_u64() * BLOCK_SIZE)))
+        .build(Widths::EIGHT);
+
+    let block_size_usize = BLOCK_SIZE.to_usize().unwrap();
+    let data_offset = header_fixture
+        .direct_block_prefix_len(Widths::EIGHT)
+        .to_u64();
+    let mut image = Image::starting_with(&header_bytes);
+    image.place(INDIRECT_AT.to_usize().unwrap(), &indirect);
+
+    let payloads: [&[u8; 3]; BLOCK_COUNT] = [b"b00", b"b01", b"b02", b"b03", b"b04"];
+    for (slot, payload) in payloads.iter().enumerate() {
+        let heap_offset = slot.to_u64() * BLOCK_SIZE;
+        let block = fractal_heap::DirectBlock::new(&header_fixture, 0, block_size_usize)
+            .block_offset(heap_offset)
+            .object(*payload)
+            .build(Widths::EIGHT);
+        image.place((FIRST_BLOCK_AT + heap_offset).to_usize().unwrap(), &block);
+    }
+    let image = image.build();
+
+    let counting = CountingReadAt::new(ObservedReadAt::new(
+        NonResidentBytes::new(&image).with_owned_metadata(),
+    ));
+    let stored = zero_base_source(&counting);
+    let mut reader = HeapObjectReader::new(
+        HeapSource::new(&stored),
+        header.clone(),
+        RelativeAddress::ZERO,
+        AccessMode::ReadOnly,
+        FORMAT_WIDTHS,
+    )
+    .with_direct_block_cache();
+
+    for (slot, expected) in payloads.iter().enumerate().take(4) {
+        let id = header_fixture.encode_managed_id(slot.to_u64() * BLOCK_SIZE + data_offset, 3);
+        assert_eq!(reader.read(parse_id(&header, &id)).unwrap(), *expected);
+    }
+    assert_eq!(counting.read_count(), 8);
+
+    let id0 = header_fixture.encode_managed_id(data_offset, 3);
+    assert_eq!(reader.read(parse_id(&header, &id0)).unwrap(), b"b00");
+    assert_eq!(counting.read_count(), 8);
+
+    let id4 = header_fixture.encode_managed_id(4 * BLOCK_SIZE + data_offset, 3);
+    assert_eq!(reader.read(parse_id(&header, &id4)).unwrap(), b"b04");
+    assert_eq!(counting.read_count(), 10);
+
+    assert_eq!(reader.read(parse_id(&header, &id0)).unwrap(), b"b00");
+    assert_eq!(counting.read_count(), 10);
+
+    let id1 = header_fixture.encode_managed_id(BLOCK_SIZE + data_offset, 3);
+    assert_eq!(reader.read(parse_id(&header, &id1)).unwrap(), b"b01");
+    assert_eq!(counting.read_count(), 12);
+    assert_eq!(
+        counting.inner().reads().last().copied(),
+        Some((FIRST_BLOCK_AT + BLOCK_SIZE, block_size_usize))
+    );
+}
+
+#[rstest]
+#[case::read_only(AccessMode::ReadOnly)]
+#[case::read_write(AccessMode::ReadWrite)]
+fn oversize_unfiltered_direct_block_skips_byte_caching(#[case] mode: AccessMode) {
+    const BLOCK_SIZE: u64 = 512 * 1024;
+    const BLOCK_AT: u64 = 0x200;
+
+    let header_fixture = fractal_heap::Header::new(BLOCK_AT)
+        .direct_blocks_checksummed(true)
+        .max_managed_object_size(u32::try_from(BLOCK_SIZE).unwrap())
+        .managed_space(BLOCK_SIZE)
+        .allocated_managed_space(BLOCK_SIZE)
+        .table_width(2)
+        .starting_block_size(BLOCK_SIZE)
+        .max_direct_block_size(BLOCK_SIZE)
+        .max_heap_size(20)
+        .starting_root_rows(1);
+    let header_bytes = header_fixture.build(Widths::EIGHT);
+    let header = FractalHeapHeader::parse_at(&header_bytes, 0, FORMAT_WIDTHS).unwrap();
+
+    let block_size_usize = BLOCK_SIZE.to_usize().unwrap();
+    let prefix_len = header_fixture.direct_block_prefix_len(Widths::EIGHT);
+    let data_offset = prefix_len.to_u64();
+    let block = fractal_heap::DirectBlock::new(&header_fixture, 0, block_size_usize)
+        .object(b"xyz")
+        .build(Widths::EIGHT);
+
+    let mut image = Image::starting_with(&header_bytes);
+    image.place(BLOCK_AT.to_usize().unwrap(), &block);
+    let image = image.build();
+
+    let id = header_fixture.encode_managed_id(data_offset, 3);
+
+    let source = ObservedReadAt::new(NonResidentBytes::new(&image).with_owned_metadata());
+    let stored = zero_base_source(&source);
+    let mut reader = HeapObjectReader::new(
+        HeapSource::new(&stored),
+        header.clone(),
+        RelativeAddress::ZERO,
+        mode,
+        FORMAT_WIDTHS,
+    )
+    .with_direct_block_cache();
+
+    assert_eq!(reader.read(parse_id(&header, &id)).unwrap(), b"xyz");
+    assert_eq!(reader.read(parse_id(&header, &id)).unwrap(), b"xyz");
+
+    let object_at = BLOCK_AT + data_offset;
+    assert_eq!(
+        source.into_reads(),
+        match mode {
+            AccessMode::ReadOnly => vec![
+                (BLOCK_AT, prefix_len),
+                (object_at, 3),
+                (BLOCK_AT, prefix_len),
+                (object_at, 3),
+            ],
+            AccessMode::ReadWrite => vec![(BLOCK_AT, block_size_usize), (object_at, 3)],
+        }
+    );
+}
+
+#[rstest]
+#[case::read_only(AccessMode::ReadOnly, false)]
+#[case::read_write(AccessMode::ReadWrite, true)]
+fn cached_unfiltered_direct_block_rejects_checksum_corruption_in_read_write_only(
+    #[case] mode: AccessMode,
+    #[case] rejected: bool,
+) {
+    let mut heap = UnfilteredDirectBlockHeap::new(128, true);
+    let block_start = heap.first_block_at.to_usize().unwrap();
+    let block_end = block_start + heap.block_size.to_usize().unwrap();
+    let checksum_start = block_start + fractal_heap::DIRECT_BLOCK_CHECKSUM_AT;
+    let checksum_end = block_start + fractal_heap::DIRECT_BLOCK_DATA_AT;
+    let stored_checksum =
+        u32::from_le_bytes(heap.image[checksum_start..checksum_end].try_into().unwrap());
+    heap.image[block_end - 1] ^= 1;
+    let mut zeroed = heap.image[block_start..block_end].to_vec();
+    zeroed[fractal_heap::DIRECT_BLOCK_CHECKSUM_AT..fractal_heap::DIRECT_BLOCK_DATA_AT].fill(0);
+    let computed_checksum = hdf5_pure_format::__private::jenkins_lookup3(&zeroed);
+
+    let counting = CountingReadAt::new(NonResidentBytes::new(&heap.image).with_owned_metadata());
+    let stored = zero_base_source(&counting);
+    let mut reader = HeapObjectReader::new(
+        HeapSource::new(&stored),
+        heap.header.clone(),
+        RelativeAddress::ZERO,
+        mode,
+        FORMAT_WIDTHS,
+    )
+    .with_direct_block_cache();
+    let id = heap.managed_id(heap.data_offset, 3);
+
+    if rejected {
+        let expected = FormatError::ChecksumMismatch {
+            expected: stored_checksum,
+            computed: computed_checksum,
+        };
+        assert_eq!(
+            reader.read(parse_id(&heap.header, &id)).unwrap_err(),
+            expected
+        );
+        assert_eq!(
+            reader.read(parse_id(&heap.header, &id)).unwrap_err(),
+            expected
+        );
+        assert_eq!(counting.read_count(), 4);
+    } else {
+        assert_eq!(reader.read(parse_id(&heap.header, &id)).unwrap(), b"aaa");
+        assert_eq!(reader.read(parse_id(&heap.header, &id)).unwrap(), b"aaa");
+        assert_eq!(counting.read_count(), 2);
+    }
+}
+
+#[rstest]
+#[case::read_only_truncated_object(AccessMode::ReadOnly, 21)]
+#[case::read_write_truncated_tail(AccessMode::ReadWrite, 64)]
+fn cached_unfiltered_direct_block_rejects_truncated_blocks(
+    #[case] mode: AccessMode,
+    #[case] kept_block_bytes: usize,
+    #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
+) {
+    let heap = UnfilteredDirectBlockHeap::new(128, true);
+    let truncated_len = heap.first_block_at.to_usize().unwrap() + kept_block_bytes;
+    let truncated = &heap.image[..truncated_len];
+    let counting = CountingReadAt::new(NonResidentBytes::new(truncated).with_owned_metadata());
+    let stored = zero_base_source(&counting);
+    let source = match backend {
+        ReadBackend::Buffered => HeapSource::resident(zero_base_bytes(truncated)),
+        ReadBackend::Streaming => HeapSource::new(&stored),
+    };
+    let mut reader = HeapObjectReader::new(
+        source,
+        heap.header.clone(),
+        RelativeAddress::ZERO,
+        mode,
+        FORMAT_WIDTHS,
+    )
+    .with_direct_block_cache();
+    let id = heap.managed_id(heap.data_offset, 3);
+    let (required_start, required_length) = match mode {
+        AccessMode::ReadOnly => (heap.first_block_at + heap.data_offset, 3),
+        AccessMode::ReadWrite => (heap.first_block_at, heap.block_size),
+    };
+    let expected = match backend {
+        ReadBackend::Buffered => FormatError::InsufficientRegion {
+            required_start,
+            required_length,
+            provided_start: 0,
+            provided_length: truncated_len.to_u64(),
+        },
+        ReadBackend::Streaming => FormatError::UnexpectedSourceEof {
+            expected: required_start + required_length,
+            available: truncated_len.to_u64(),
+        },
+    };
+    assert_eq!(
+        reader.read(parse_id(&heap.header, &id)).unwrap_err(),
+        expected
+    );
+    assert_eq!(
+        reader.read(parse_id(&heap.header, &id)).unwrap_err(),
+        expected
+    );
+}
+
+#[rstest]
+#[case::header_start(0, 3)]
+#[case::checksum_overlap(18, 3)]
+#[case::past_block_end(126, 3)]
+#[case::length_exceeds_block(19, 110)]
+fn cached_unfiltered_direct_block_rejects_header_overlap_and_out_of_bounds_offsets(
+    #[case] bad_offset: u64,
+    #[case] bad_length: u64,
+    #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
+) {
+    let heap = UnfilteredDirectBlockHeap::new(128, true);
+    let counting = CountingReadAt::new(NonResidentBytes::new(&heap.image).with_owned_metadata());
+    let stored = zero_base_source(&counting);
+    let source = match backend {
+        ReadBackend::Buffered => HeapSource::resident(zero_base_bytes(&heap.image)),
+        ReadBackend::Streaming => HeapSource::new(&stored),
+    };
+    let mut reader = HeapObjectReader::new(
+        source,
+        heap.header.clone(),
+        RelativeAddress::ZERO,
+        AccessMode::ReadOnly,
+        FORMAT_WIDTHS,
+    )
+    .with_direct_block_cache();
+    let valid_id = heap.managed_id(heap.data_offset, 3);
+    assert_eq!(
+        reader.read(parse_id(&heap.header, &valid_id)).unwrap(),
+        b"aaa"
+    );
+    let reads_after_populate = counting.read_count();
+
+    let bad_id = heap.managed_id(bad_offset, bad_length);
+    assert_eq!(
+        reader.read(parse_id(&heap.header, &bad_id)).unwrap_err(),
+        FormatError::InvalidFractalHeapGeometry
+    );
+    assert_eq!(counting.read_count(), reads_after_populate);
+}
+
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+#[test]
+fn resident_cached_unfiltered_direct_block_reads_do_not_copy_the_block() {
+    use test_util::allocation;
+
+    const BLOCK_SIZE: u64 = 8_192;
+    let heap = UnfilteredDirectBlockHeap::new(BLOCK_SIZE, true);
+    let ids = [
+        heap.managed_id(heap.data_offset, 3),
+        heap.managed_id(heap.data_offset + 3, 4),
+        heap.managed_id(heap.data_offset + 7, 5),
+    ];
+    let mut reader = HeapObjectReader::new(
+        HeapSource::resident(zero_base_bytes(&heap.image)),
+        heap.header.clone(),
+        RelativeAddress::ZERO,
+        AccessMode::ReadOnly,
+        FORMAT_WIDTHS,
+    )
+    .with_direct_block_cache();
+
+    let ((), measured) = allocation::measure("resident_cached_unfiltered_direct_block", || {
+        for _ in 0..8 {
+            assert_eq!(
+                reader.read(parse_id(&heap.header, &ids[0])).unwrap(),
+                b"aaa"
+            );
+            assert_eq!(
+                reader.read(parse_id(&heap.header, &ids[1])).unwrap(),
+                b"bbbb"
+            );
+            assert_eq!(
+                reader.read(parse_id(&heap.header, &ids[2])).unwrap(),
+                b"ccccc"
+            );
+        }
+    });
+    assert!(measured.bytes < BLOCK_SIZE / 2, "{measured}");
+}
+
+#[test]
+fn unfiltered_direct_block_cache_evicts_least_recently_used_block_over_entry_limit() {
+    const BLOCK_SIZE: u64 = 128;
+    const BLOCK_COUNT: usize = 65;
+    const INDIRECT_AT: u64 = 0x100;
+    const FIRST_BLOCK_AT: u64 = 0x600;
+
+    let header_fixture = fractal_heap::Header::new(INDIRECT_AT)
+        .direct_blocks_checksummed(true)
+        .max_managed_object_size(u32::try_from(BLOCK_SIZE).unwrap())
+        .managed_space(BLOCK_SIZE * 128)
+        .allocated_managed_space(BLOCK_SIZE * BLOCK_COUNT.to_u64())
+        .table_width(64)
+        .starting_block_size(BLOCK_SIZE)
+        .max_direct_block_size(8_192)
+        .max_heap_size(14)
+        .starting_root_rows(2)
+        .root_indirect_rows(2);
+    let header_bytes = header_fixture.build(Widths::EIGHT);
+    let header = FractalHeapHeader::parse_at(&header_bytes, 0, FORMAT_WIDTHS).unwrap();
+
+    let indirect = fractal_heap::IndirectBlock::new(&header_fixture, 0)
+        .rows(2)
+        .children((0..BLOCK_COUNT).map(|slot| Some(FIRST_BLOCK_AT + slot.to_u64() * BLOCK_SIZE)))
+        .build(Widths::EIGHT);
+
+    let block_size_usize = BLOCK_SIZE.to_usize().unwrap();
+    let data_offset = header_fixture
+        .direct_block_prefix_len(Widths::EIGHT)
+        .to_u64();
+    let mut image = Image::starting_with(&header_bytes);
+    image.place(INDIRECT_AT.to_usize().unwrap(), &indirect);
+
+    for slot in 0..BLOCK_COUNT {
+        let heap_offset = slot.to_u64() * BLOCK_SIZE;
+        let payload = [b'a', u8::try_from(slot).unwrap(), b'z'];
+        let block = fractal_heap::DirectBlock::new(&header_fixture, 0, block_size_usize)
+            .block_offset(heap_offset)
+            .object(&payload)
+            .build(Widths::EIGHT);
+        image.place((FIRST_BLOCK_AT + heap_offset).to_usize().unwrap(), &block);
+    }
+    let image = image.build();
+
+    let counting = CountingReadAt::new(ObservedReadAt::new(
+        NonResidentBytes::new(&image).with_owned_metadata(),
+    ));
+    let stored = zero_base_source(&counting);
+    let mut reader = HeapObjectReader::new(
+        HeapSource::new(&stored),
+        header.clone(),
+        RelativeAddress::ZERO,
+        AccessMode::ReadOnly,
+        FORMAT_WIDTHS,
+    )
+    .with_direct_block_cache();
+
+    for slot in 0..64usize {
+        let id = header_fixture.encode_managed_id(slot.to_u64() * BLOCK_SIZE + data_offset, 3);
+        assert_eq!(
+            reader.read(parse_id(&header, &id)).unwrap(),
+            [b'a', u8::try_from(slot).unwrap(), b'z']
+        );
+    }
+    assert_eq!(counting.read_count(), 128);
+
+    let id0 = header_fixture.encode_managed_id(data_offset, 3);
+    assert_eq!(
+        reader.read(parse_id(&header, &id0)).unwrap(),
+        [b'a', 0, b'z']
+    );
+    assert_eq!(counting.read_count(), 128);
+
+    let id64 = header_fixture.encode_managed_id(64 * BLOCK_SIZE + data_offset, 3);
+    assert_eq!(
+        reader.read(parse_id(&header, &id64)).unwrap(),
+        [b'a', 64, b'z']
+    );
+    assert_eq!(counting.read_count(), 130);
+
+    assert_eq!(
+        reader.read(parse_id(&header, &id0)).unwrap(),
+        [b'a', 0, b'z']
+    );
+    assert_eq!(counting.read_count(), 130);
+
+    let id1 = header_fixture.encode_managed_id(BLOCK_SIZE + data_offset, 3);
+    assert_eq!(
+        reader.read(parse_id(&header, &id1)).unwrap(),
+        [b'a', 1, b'z']
+    );
+    assert_eq!(counting.read_count(), 132);
+    assert_eq!(
+        counting.inner().reads().last().copied(),
+        Some((FIRST_BLOCK_AT + BLOCK_SIZE, block_size_usize))
+    );
+}
+
+#[test]
+fn unfiltered_direct_block_cache_accounts_for_retained_capacity() {
+    let heap = UnfilteredDirectBlockHeap::new(128, true);
+    let block0_first = heap.managed_id(heap.data_offset, 3);
+    let block0_second = heap.managed_id(heap.data_offset + 3, 4);
+    let block1_first = heap.managed_id(heap.block_size + heap.data_offset, 3);
+
+    let over_cap = ObservedReadAt::new(MetadataCapacityReadAt {
+        bytes: &heap.image,
+        capacity_for: |_| 256 * 1024 + 1,
+    });
+    let stored = zero_base_source(&over_cap);
+    let mut reader = HeapObjectReader::new(
+        HeapSource::new(&stored),
+        heap.header.clone(),
+        RelativeAddress::ZERO,
+        AccessMode::ReadOnly,
+        FORMAT_WIDTHS,
+    )
+    .with_direct_block_cache();
+    assert_eq!(
+        reader.read(parse_id(&heap.header, &block0_first)).unwrap(),
+        b"aaa"
+    );
+    assert_eq!(
+        reader.read(parse_id(&heap.header, &block0_second)).unwrap(),
+        b"bbbb"
+    );
+    assert_eq!(
+        over_cap.into_reads(),
+        vec![
+            (heap.indirect_at, heap.indirect_len),
+            (heap.first_block_at, heap.block_size.to_usize().unwrap()),
+            (heap.first_block_at + heap.data_offset + 3, 4),
+        ]
+    );
+
+    let half_cap = CountingReadAt::new(ObservedReadAt::new(MetadataCapacityReadAt {
+        bytes: &heap.image,
+        capacity_for: |_| 150 * 1024,
+    }));
+    let stored = zero_base_source(&half_cap);
+    let mut reader = HeapObjectReader::new(
+        HeapSource::new(&stored),
+        heap.header.clone(),
+        RelativeAddress::ZERO,
+        AccessMode::ReadOnly,
+        FORMAT_WIDTHS,
+    )
+    .with_direct_block_cache();
+    assert_eq!(
+        reader.read(parse_id(&heap.header, &block0_first)).unwrap(),
+        b"aaa"
+    );
+    assert_eq!(
+        reader.read(parse_id(&heap.header, &block0_second)).unwrap(),
+        b"bbbb"
+    );
+    assert_eq!(half_cap.read_count(), 2);
+
+    assert_eq!(
+        reader.read(parse_id(&heap.header, &block1_first)).unwrap(),
+        b"ddd"
+    );
+    assert_eq!(half_cap.read_count(), 4);
+
+    assert_eq!(
+        reader.read(parse_id(&heap.header, &block0_first)).unwrap(),
+        b"aaa"
+    );
+    assert_eq!(half_cap.read_count(), 6);
+    assert_eq!(
+        half_cap.inner().reads().last().copied(),
+        Some((heap.first_block_at, heap.block_size.to_usize().unwrap()))
+    );
+}
+
+#[rstest]
+fn cached_unfiltered_direct_block_read_only_falls_back_on_truncated_tail(
+    #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
+) {
+    let heap = UnfilteredDirectBlockHeap::new(128, true);
+    let truncated_len = heap.first_block_at.to_usize().unwrap() + 64;
+    let truncated = &heap.image[..truncated_len];
+    let observed = ObservedReadAt::new(NonResidentBytes::new(truncated).with_owned_metadata());
+    let stored = zero_base_source(&observed);
+    let source = match backend {
+        ReadBackend::Buffered => HeapSource::resident(zero_base_bytes(truncated)),
+        ReadBackend::Streaming => HeapSource::new(&stored),
+    };
+    let mut reader = HeapObjectReader::new(
+        source,
+        heap.header.clone(),
+        RelativeAddress::ZERO,
+        AccessMode::ReadOnly,
+        FORMAT_WIDTHS,
+    )
+    .with_direct_block_cache();
+    let id = heap.managed_id(heap.data_offset, 3);
+
+    assert_eq!(reader.read(parse_id(&heap.header, &id)).unwrap(), b"aaa");
+    assert_eq!(reader.read(parse_id(&heap.header, &id)).unwrap(), b"aaa");
+
+    let prefix_len = heap.data_offset.to_usize().unwrap();
+    let block_size = heap.block_size.to_usize().unwrap();
+    let object_at = heap.first_block_at + heap.data_offset;
+    assert_eq!(
+        observed.into_reads(),
+        match backend {
+            ReadBackend::Buffered => vec![],
+            ReadBackend::Streaming => vec![
+                (heap.indirect_at, heap.indirect_len),
+                (heap.first_block_at, block_size),
+                (heap.first_block_at, prefix_len),
+                (object_at, 3),
+                (heap.indirect_at, heap.indirect_len),
+                (heap.first_block_at, block_size),
+                (heap.first_block_at, prefix_len),
+                (object_at, 3),
+            ],
+        }
+    );
+}
+
+#[rstest]
+fn cached_unfiltered_direct_block_reads_object_at_block_end(
+    #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
+) {
+    let heap = UnfilteredDirectBlockHeap::new(128, true);
+    let counting = CountingReadAt::new(NonResidentBytes::new(&heap.image).with_owned_metadata());
+    let stored = zero_base_source(&counting);
+    let source = match backend {
+        ReadBackend::Buffered => HeapSource::resident(zero_base_bytes(&heap.image)),
+        ReadBackend::Streaming => HeapSource::new(&stored),
+    };
+    let mut reader = HeapObjectReader::new(
+        source,
+        heap.header.clone(),
+        RelativeAddress::ZERO,
+        AccessMode::ReadOnly,
+        FORMAT_WIDTHS,
+    )
+    .with_direct_block_cache();
+
+    let first_id = heap.managed_id(heap.data_offset, 3);
+    assert_eq!(
+        reader.read(parse_id(&heap.header, &first_id)).unwrap(),
+        b"aaa"
+    );
+    let reads_after_populate = counting.read_count();
+
+    let tail_id = heap.managed_id(heap.block_size - 4, 4);
+    assert_eq!(
+        reader.read(parse_id(&heap.header, &tail_id)).unwrap(),
+        b"tail"
+    );
+    assert_eq!(counting.read_count(), reads_after_populate);
+}
+
+#[rstest]
+fn cached_root_direct_block_rejects_zero_length_object_at_block_end(
+    #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
+) {
+    const BLOCK_SIZE: u64 = 128;
+    const BLOCK_AT: u64 = 0x200;
+
+    let header_fixture = fractal_heap::Header::new(BLOCK_AT)
+        .direct_blocks_checksummed(true)
+        .max_managed_object_size(u32::try_from(BLOCK_SIZE).unwrap())
+        .managed_space(BLOCK_SIZE)
+        .allocated_managed_space(BLOCK_SIZE)
+        .starting_block_size(BLOCK_SIZE);
+    let header_bytes = header_fixture.build(Widths::EIGHT);
+    let header = FractalHeapHeader::parse_at(&header_bytes, 0, FORMAT_WIDTHS).unwrap();
+
+    let block_size_usize = BLOCK_SIZE.to_usize().unwrap();
+    let data_offset = header_fixture
+        .direct_block_prefix_len(Widths::EIGHT)
+        .to_u64();
+    let block = fractal_heap::DirectBlock::new(&header_fixture, 0, block_size_usize)
+        .object(b"xyz")
+        .build(Widths::EIGHT);
+
+    let mut image = Image::starting_with(&header_bytes);
+    image.place(BLOCK_AT.to_usize().unwrap(), &block);
+    let image = image.build();
+
+    let counting = CountingReadAt::new(NonResidentBytes::new(&image).with_owned_metadata());
+    let stored = zero_base_source(&counting);
+    let source = match backend {
+        ReadBackend::Buffered => HeapSource::resident(zero_base_bytes(&image)),
+        ReadBackend::Streaming => HeapSource::new(&stored),
+    };
+    let mut reader = HeapObjectReader::new(
+        source,
+        header.clone(),
+        RelativeAddress::ZERO,
+        AccessMode::ReadOnly,
+        FORMAT_WIDTHS,
+    )
+    .with_direct_block_cache();
+
+    let valid_id = header_fixture.encode_managed_id(data_offset, 3);
+    assert_eq!(reader.read(parse_id(&header, &valid_id)).unwrap(), b"xyz");
+    let reads_after_populate = counting.read_count();
+
+    let end_zero_id = header_fixture.encode_managed_id(BLOCK_SIZE, 0);
+    assert_eq!(
+        reader.read(parse_id(&header, &end_zero_id)).unwrap_err(),
+        FormatError::InvalidFractalHeapGeometry
+    );
+
+    assert_eq!(reader.read(parse_id(&header, &valid_id)).unwrap(), b"xyz");
+    let expected_reads = match backend {
+        ReadBackend::Buffered => reads_after_populate,
+        ReadBackend::Streaming => reads_after_populate + 1,
+    };
+    assert_eq!(counting.read_count(), expected_reads);
+}
+
+#[test]
+fn byte_budget_eviction_retains_metadata_only_direct_block_entries() {
+    let heap = UnfilteredDirectBlockHeap::new(128, true);
+    let block0_first = heap.managed_id(heap.data_offset, 3);
+    let block0_second = heap.managed_id(heap.data_offset + 3, 4);
+    let block1_first = heap.managed_id(heap.block_size + heap.data_offset, 3);
+    let block2_first = heap.managed_id(heap.block_size * 2 + heap.data_offset, 3);
+
+    let observed = ObservedReadAt::new(MetadataCapacityReadAt {
+        bytes: &heap.image,
+        capacity_for: |address| {
+            if address == heap.first_block_at {
+                256 * 1024 + 1
+            } else {
+                150 * 1024
+            }
+        },
+    });
+    let stored = zero_base_source(&observed);
+    let mut reader = HeapObjectReader::new(
+        HeapSource::new(&stored),
+        heap.header.clone(),
+        RelativeAddress::ZERO,
+        AccessMode::ReadOnly,
+        FORMAT_WIDTHS,
+    )
+    .with_direct_block_cache();
+
+    assert_eq!(
+        reader.read(parse_id(&heap.header, &block0_first)).unwrap(),
+        b"aaa"
+    );
+    assert_eq!(
+        reader.read(parse_id(&heap.header, &block1_first)).unwrap(),
+        b"ddd"
+    );
+    assert_eq!(
+        reader.read(parse_id(&heap.header, &block2_first)).unwrap(),
+        b"fff"
+    );
+    assert_eq!(
+        reader.read(parse_id(&heap.header, &block0_second)).unwrap(),
+        b"bbbb"
+    );
+    assert_eq!(
+        reader.read(parse_id(&heap.header, &block1_first)).unwrap(),
+        b"ddd"
+    );
+
+    let block_size = heap.block_size.to_usize().unwrap();
+    assert_eq!(
+        observed.into_reads(),
+        vec![
+            (heap.indirect_at, heap.indirect_len),
+            (heap.first_block_at, block_size),
+            (heap.indirect_at, heap.indirect_len),
+            (heap.second_block_at, block_size),
+            (heap.indirect_at, heap.indirect_len),
+            (heap.third_block_at, block_size),
+            (heap.first_block_at + heap.data_offset + 3, 4),
+            (heap.indirect_at, heap.indirect_len),
+            (heap.second_block_at, block_size),
+        ]
+    );
+}
+
+struct UnfilteredDirectBlockHeap {
+    header_fixture: fractal_heap::Header,
+    header: FractalHeapHeader,
+    image: Vec<u8>,
+    indirect_at: u64,
+    indirect_len: usize,
+    first_block_at: u64,
+    second_block_at: u64,
+    third_block_at: u64,
+    block_size: u64,
+    data_offset: u64,
+}
+
+impl UnfilteredDirectBlockHeap {
+    fn new(block_size: u64, checksummed: bool) -> Self {
+        let indirect_at = 0x100u64;
+        let first_block_at = 0x400u64;
+        let second_block_at = first_block_at + block_size;
+        let third_block_at = second_block_at + block_size;
+        let block_size_usize = block_size.to_usize().unwrap();
+
+        let header_fixture = fractal_heap::Header::new(indirect_at)
+            .direct_blocks_checksummed(checksummed)
+            .max_managed_object_size(u32::try_from(block_size).unwrap())
+            .managed_space(block_size * 4)
+            .allocated_managed_space(block_size * 3)
+            .table_width(4)
+            .starting_block_size(block_size)
+            .max_direct_block_size(block_size.max(1_024))
+            .root_indirect_rows(1);
+        let header_bytes = header_fixture.build(Widths::EIGHT);
+        let header = FractalHeapHeader::parse_at(&header_bytes, 0, FORMAT_WIDTHS).unwrap();
+        let data_offset = header_fixture
+            .direct_block_prefix_len(Widths::EIGHT)
+            .to_u64();
+
+        let indirect = fractal_heap::IndirectBlock::new(&header_fixture, 0)
+            .rows(1)
+            .children([
+                Some(first_block_at),
+                Some(second_block_at),
+                Some(third_block_at),
+            ])
+            .build(Widths::EIGHT);
+        let indirect_len = indirect.len();
+
+        let first_block = fractal_heap::DirectBlock::new(&header_fixture, 0, block_size_usize)
+            .object(b"aaa")
+            .object(b"bbbb")
+            .object(b"ccccc")
+            .object_at(block_size_usize - 4, b"tail")
+            .build(Widths::EIGHT);
+        let second_block = fractal_heap::DirectBlock::new(&header_fixture, 0, block_size_usize)
+            .block_offset(block_size)
+            .object(b"ddd")
+            .object(b"eeee")
+            .build(Widths::EIGHT);
+        let third_block = fractal_heap::DirectBlock::new(&header_fixture, 0, block_size_usize)
+            .block_offset(block_size * 2)
+            .object(b"fff")
+            .build(Widths::EIGHT);
+
+        let mut image = Image::starting_with(&header_bytes);
+        image.place(indirect_at.to_usize().unwrap(), &indirect);
+        image.place(first_block_at.to_usize().unwrap(), &first_block);
+        image.place(second_block_at.to_usize().unwrap(), &second_block);
+        image.place(third_block_at.to_usize().unwrap(), &third_block);
+
+        Self {
+            header_fixture,
+            header,
+            image: image.build(),
+            indirect_at,
+            indirect_len,
+            first_block_at,
+            second_block_at,
+            third_block_at,
+            block_size,
+            data_offset,
+        }
+    }
+
+    fn managed_id(&self, heap_offset: u64, length: u64) -> Vec<u8> {
+        self.header_fixture.encode_managed_id(heap_offset, length)
+    }
+}
+
+struct MetadataCapacityReadAt<'a, F> {
+    bytes: &'a [u8],
+    capacity_for: F,
+}
+
+impl<F: Fn(u64) -> usize> ReadAt<PhysicalAddress> for MetadataCapacityReadAt<'_, F> {
+    fn len(&self) -> u64 {
+        self.bytes.len().to_u64()
+    }
+
+    fn read_into(&self, address: PhysicalAddress, buffer: &mut [u8]) -> Result<(), FormatError> {
+        self.bytes.read_into(address, buffer)
+    }
+
+    fn read_metadata(
+        &self,
+        address: PhysicalAddress,
+        len: usize,
+    ) -> Result<MetadataBytes<'_>, FormatError> {
+        let range = FileRange::new(address, len.to_u64())?;
+        let mut owned = Vec::with_capacity((self.capacity_for)(address.get()).max(len));
+        owned.extend_from_slice(range.slice(self.bytes)?);
+        MetadataBytes::owned(range, owned)
+    }
 }
 
 const FILTERED_ROOT_AT: u64 = 0x100;

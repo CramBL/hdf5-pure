@@ -667,14 +667,17 @@ pub(super) fn find_noncompact_link_from_bytes(
     let btree = BTreeV2Header::parse_at(file_data, index.get().to_usize()?, widths)?;
     let index = BTreeV2LinkNameIndex::new(&btree, widths.offsets, heap_header.heap_id_length)?;
     let layout = FractalHeapIdLayout::new(&heap_header, widths.offsets, widths.lengths);
-    let mut heap =
-        HeapObjectReader::new(heap_source, heap_header, heap_address, access_mode, widths);
     if !name.as_str().contains(char::REPLACEMENT_CHARACTER) {
+        let mut heap =
+            HeapObjectReader::new(heap_source, heap_header, heap_address, access_mode, widths);
         return find_indexed_dense_link(&stored, &index, widths.offsets, name, |id| {
             heap.read(layout.parse(id)?)
         });
     }
     let records = btree_v2::collect_btree_v2_records(stored, &btree, widths.offsets)?;
+    let mut heap =
+        HeapObjectReader::new(heap_source, heap_header, heap_address, access_mode, widths)
+            .with_direct_block_cache();
     let mut found = None;
     for record in &records {
         let (_, id) = index.record(&record.data)?;
@@ -724,9 +727,9 @@ pub(super) fn find_noncompact_link(
     let btree = BTreeV2Header::parse_from_source(&BTreeV2Source::new(&stored), index, widths)?;
     let index = BTreeV2LinkNameIndex::new(&btree, widths.offsets, heap_header.heap_id_length)?;
     let layout = FractalHeapIdLayout::new(&heap_header, widths.offsets, widths.lengths);
-    let mut heap =
-        HeapObjectReader::new(heap_source, heap_header, heap_address, access_mode, widths);
     if !name.as_str().contains(char::REPLACEMENT_CHARACTER) {
+        let mut heap =
+            HeapObjectReader::new(heap_source, heap_header, heap_address, access_mode, widths);
         return find_indexed_dense_link(&stored, &index, widths.offsets, name, |id| {
             heap.read(layout.parse(id)?)
         });
@@ -736,6 +739,9 @@ pub(super) fn find_noncompact_link(
         &btree,
         widths.offsets,
     )?;
+    let mut heap =
+        HeapObjectReader::new(heap_source, heap_header, heap_address, access_mode, widths)
+            .with_direct_block_cache();
     let mut found = None;
     for record in &records {
         let (_, id) = index.record(&record.data)?;
@@ -845,7 +851,8 @@ pub(super) fn resolve_dense_entries(
     let records = btree_v2::collect_btree_v2_records(source, &btree_hdr, widths.offsets)?;
 
     let layout = FractalHeapIdLayout::new(&fh, widths.offsets, widths.lengths);
-    let mut heap = HeapObjectReader::new(heap_source, fh, fh_addr, access_mode, widths);
+    let mut heap = HeapObjectReader::new(heap_source, fh, fh_addr, access_mode, widths)
+        .with_direct_block_cache();
     let mut entries = Vec::new();
     for record in &records {
         let id_bytes = context.record(&record.data)?.heap_id();
@@ -1100,7 +1107,8 @@ pub fn resolve_dense_entries_from_source(
     )?;
 
     let layout = FractalHeapIdLayout::new(&fh, widths.offsets, widths.lengths);
-    let mut heap = HeapObjectReader::new(heap_source, fh, fh_addr, access_mode, widths);
+    let mut heap = HeapObjectReader::new(heap_source, fh, fh_addr, access_mode, widths)
+        .with_direct_block_cache();
     let mut entries = Vec::new();
     for record in &records {
         let id_bytes = context.record(&record.data)?.heap_id();

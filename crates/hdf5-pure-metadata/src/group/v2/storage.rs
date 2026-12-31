@@ -338,7 +338,8 @@ pub fn read_dense(
         heap_address,
         AccessMode::ReadWrite,
         widths,
-    );
+    )
+    .with_direct_block_cache();
     let max_managed_object = GROUP_HEAP_MAX_MANAGED_OBJECT.to_usize()?;
     let mut links = Vec::new();
     let mut creation = BTreeMap::new();
