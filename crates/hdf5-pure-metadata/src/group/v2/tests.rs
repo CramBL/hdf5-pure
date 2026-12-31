@@ -375,7 +375,6 @@ fn compact_storage_link_messages() {
 
     let entries = resolve::resolve_v2_group_entries_from_bytes(
         PhysicalBytes::new(&[], AddressMap::from_effective_base(BaseAddress::new(0))),
-        AccessMode::ReadOnly,
         &oh,
         FormatWidths::from_sizes(8, 8).unwrap(),
         GroupEntryProjection::Text,
@@ -550,20 +549,13 @@ fn dense_group_lookup_and_listing_use_the_captured_frame(
     let entries = if resident {
         resolve_group_entries_from_bytes(
             PhysicalBytes::new(&physical, addresses),
-            AccessMode::ReadOnly,
             &header,
             widths,
             None,
             GroupEntryProjection::Text,
         )
     } else {
-        resolve_group_entries(
-            view,
-            AccessMode::ReadOnly,
-            &header,
-            None,
-            GroupEntryProjection::Text,
-        )
+        resolve_group_entries(view, &header, None, GroupEntryProjection::Text)
     }
     .unwrap();
     let mut names: Vec<_> = entries.iter().map(|entry| entry.name.clone()).collect();
@@ -582,20 +574,13 @@ fn dense_group_lookup_and_listing_use_the_captured_frame(
     let target = if resident {
         resolve::find_noncompact_link_from_bytes(
             PhysicalBytes::new(&physical, addresses),
-            AccessMode::ReadOnly,
             &header,
             widths,
             None,
             PathComponent::new(name).unwrap(),
         )
     } else {
-        resolve::find_noncompact_link(
-            view,
-            AccessMode::ReadOnly,
-            &header,
-            None,
-            PathComponent::new(name).unwrap(),
-        )
+        resolve::find_noncompact_link(view, &header, None, PathComponent::new(name).unwrap())
     }
     .unwrap();
     assert_eq!(
@@ -657,7 +642,6 @@ fn dense_group_walks_preserve_storage_error_precedence(
     let error = if resident {
         resolve::resolve_dense_entries(
             PhysicalBytes::new(&physical, addresses).stored().unwrap(),
-            AccessMode::ReadOnly,
             &info,
             heap_address,
             widths,
@@ -666,7 +650,6 @@ fn dense_group_walks_preserve_storage_error_precedence(
     } else {
         resolve_dense_entries_from_source(
             &stored,
-            AccessMode::ReadOnly,
             &info,
             heap_address,
             widths,
@@ -713,7 +696,6 @@ fn dense_group_heap_bounds_preserve_reader_errors(
         (
             resolve::resolve_dense_entries(
                 PhysicalBytes::new(&physical, addresses).stored().unwrap(),
-                AccessMode::ReadOnly,
                 &info,
                 heap_address,
                 widths,
@@ -730,7 +712,6 @@ fn dense_group_heap_bounds_preserve_reader_errors(
         (
             resolve_dense_entries_from_source(
                 &stored,
-                AccessMode::ReadOnly,
                 &info,
                 heap_address,
                 widths,
@@ -773,14 +754,13 @@ fn dense_link_lookup_rejects_a_missing_name_index(
     let error = if resident {
         resolve::find_noncompact_link_from_bytes(
             PhysicalBytes::new(&physical, addresses),
-            AccessMode::ReadOnly,
             &header,
             widths,
             None,
             name,
         )
     } else {
-        resolve::find_noncompact_link(view, AccessMode::ReadOnly, &header, None, name)
+        resolve::find_noncompact_link(view, &header, None, name)
     }
     .unwrap_err();
     assert_eq!(error, FormatError::MissingDenseLinkNameIndex);
@@ -796,20 +776,13 @@ fn group_entry_resolution_rejects_a_non_group_object_header(#[values(false, true
     let error = if resident {
         resolve_group_entries_from_bytes(
             PhysicalBytes::new(&image, addresses),
-            AccessMode::ReadOnly,
             &header,
             widths,
             None,
             GroupEntryProjection::Text,
         )
     } else {
-        resolve_group_entries(
-            view,
-            AccessMode::ReadOnly,
-            &header,
-            None,
-            GroupEntryProjection::Text,
-        )
+        resolve_group_entries(view, &header, None, GroupEntryProjection::Text)
     }
     .unwrap_err();
     assert_eq!(error, FormatError::ObjectHeaderNotAGroup);

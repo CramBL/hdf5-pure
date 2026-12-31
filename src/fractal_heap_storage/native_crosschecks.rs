@@ -9,7 +9,6 @@ use hdf5_pure_engine::__private::reader::FileExt as _;
 use hdf5_pure_format::__private::{FormatWidths, FractalHeapHeader, FractalHeapIdLayout};
 use test_util_hdf5::heap_allocations::{AllocationKind, Heap};
 
-use crate::access_mode::AccessMode;
 use crate::address::RelativeAddress;
 use crate::convert::Narrow as _;
 use crate::fractal_heap;
@@ -96,7 +95,6 @@ fn c_written_filtered_huge_objects_have_exact_storage_and_contents(
                 HeapSource::new(&stored),
                 header.clone(),
                 RelativeAddress::new(address),
-                AccessMode::ReadOnly,
                 widths,
             )
             .read(id)
@@ -116,7 +114,6 @@ fn c_written_filtered_huge_objects_have_exact_storage_and_contents(
                 HeapSource::resident(resident),
                 header.clone(),
                 RelativeAddress::new(address),
-                AccessMode::ReadOnly,
                 widths,
             )
             .read(id)

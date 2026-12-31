@@ -332,14 +332,8 @@ pub fn read_dense(
     }
     let ids = FractalHeapIdLayout::new(&header, widths.offsets, widths.lengths);
     let managed_objects_count = header.managed_objects_count;
-    let mut heap = HeapObjectReader::new(
-        heap_source,
-        header,
-        heap_address,
-        AccessMode::ReadWrite,
-        widths,
-    )
-    .with_direct_block_cache();
+    let mut heap =
+        HeapObjectReader::new(heap_source, header, heap_address, widths).with_direct_block_cache();
     let max_managed_object = GROUP_HEAP_MAX_MANAGED_OBJECT.to_usize()?;
     let mut links = Vec::new();
     let mut creation = BTreeMap::new();

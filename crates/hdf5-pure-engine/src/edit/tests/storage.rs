@@ -442,7 +442,6 @@ fn group_child_names(bytes: &[u8], path: &str) -> Vec<String> {
     let addresses = AddressMap::from_effective_base(superblock.base_address());
     let mut names: Vec<String> = group_v2::resolve_group_entries_from_bytes(
         PhysicalBytes::new(bytes, addresses),
-        AccessMode::ReadOnly,
         &header,
         widths,
         None,

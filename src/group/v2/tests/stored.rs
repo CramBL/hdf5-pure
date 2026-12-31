@@ -45,7 +45,6 @@ fn dense_group_reads_preserve_metadata_ownership_and_cache_admission(
     let stored = opened.physical_view().stored();
     let first = group_v2::resolve_dense_entries_from_source(
         &stored,
-        AccessMode::ReadOnly,
         &info,
         info.fractal_heap_address().unwrap(),
         widths,
@@ -56,7 +55,6 @@ fn dense_group_reads_preserve_metadata_ownership_and_cache_admission(
     let reads = allocating.reads.get();
     let second = group_v2::resolve_dense_entries_from_source(
         &stored,
-        AccessMode::ReadOnly,
         &info,
         info.fractal_heap_address().unwrap(),
         widths,

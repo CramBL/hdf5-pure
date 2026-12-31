@@ -61,8 +61,6 @@ impl<'a> StoredResolver<'a> {
     /// Creates a resolver that borrows resident object headers and heap metadata.
     ///
     /// `sohm` is the file's shared-message table. A heap reference requires this table.
-    /// Read-write access requires complete validation of checksummed direct blocks for managed
-    /// heap objects.
     pub(crate) fn new(
         source: StoredBytes<'a>,
         access_mode: AccessMode,
@@ -93,7 +91,7 @@ impl SharedResolver for StoredResolver<'_> {
         let addr = match reference.location {
             SharedLocation::SohmHeap(id) => {
                 let table = table.ok_or(FormatError::UnsupportedSohmReference)?;
-                return sohm::read_heap_message(source, access_mode, table, target, &id, widths)
+                return sohm::read_heap_message(source, table, target, &id, widths)
                     .map(OwnedBody::exact_object);
             }
             SharedLocation::ObjectHeader(addr) => addr,
@@ -111,8 +109,7 @@ impl SharedResolver for StoredResolver<'_> {
 /// Resolves shared messages through a [`PhysicalView`] and its image format.
 ///
 /// Reads object headers and heap objects through the underlying [`ReadAt`]. Heap
-/// references require a [`SohmTable`]. Read-write access requires complete validation of
-/// checksummed direct blocks for managed heap objects.
+/// references require a [`SohmTable`].
 #[derive(Debug)]
 pub struct SourceResolver<'a, R: ReadAt<PhysicalAddress> + Copy> {
     physical: PhysicalView<R>,
@@ -180,7 +177,6 @@ impl<R: ReadAt<PhysicalAddress> + Copy> SharedResolver for SourceResolver<'_, R>
                 let table = table.ok_or(FormatError::UnsupportedSohmReference)?;
                 return sohm::read_heap_message_from_source(
                     &physical.stored(),
-                    access_mode,
                     table,
                     target,
                     &id,

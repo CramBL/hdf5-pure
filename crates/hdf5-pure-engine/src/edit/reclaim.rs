@@ -15,7 +15,6 @@ use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::RelativeAddress;
 use hdf5_pure_core::{AddressRange, PhysicalAddress};
-use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeInfoMessage;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::DataLayout;
@@ -438,7 +437,6 @@ impl WriteEngine {
                 }
                 let entries = group_v2::resolve_dense_entries_from_source(
                     &self.opened_source().physical_view().stored(),
-                    AccessMode::ReadWrite,
                     info,
                     heap_addr,
                     widths,

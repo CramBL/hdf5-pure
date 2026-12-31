@@ -14,9 +14,9 @@ use hdf5_pure_core::{
 use hdf5_pure_filter::__private::FILTER_FLETCHER32;
 use hdf5_pure_filter::__private::{FILTER_DEFLATE, FILTER_LZF, FILTER_SHUFFLE};
 use hdf5_pure_format::__private::{
-    AccessMode, FilterDescription, FilterPipeline, FormatWidths, FractalHeapBlock,
-    FractalHeapBlockFilters, FractalHeapBlockLayout, FractalHeapFiltering, FractalHeapHeader,
-    FractalHeapHeaderFrame, FractalHeapIdKind, FractalHeapIdLayout, FractalHeapIdView, Narrow as _,
+    FilterDescription, FilterPipeline, FormatWidths, FractalHeapBlock, FractalHeapBlockFilters,
+    FractalHeapBlockLayout, FractalHeapFiltering, FractalHeapHeader, FractalHeapHeaderFrame,
+    FractalHeapIdKind, FractalHeapIdLayout, FractalHeapIdView, Narrow as _,
 };
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
 use hdf5_pure_format::__private::{
@@ -234,7 +234,6 @@ fn tiny_objects_do_not_require_a_representable_physical_origin() {
             HeapSource::new(&stored),
             header,
             RelativeAddress::ZERO,
-            AccessMode::ReadOnly,
             FORMAT_WIDTHS,
         )
         .read(
@@ -267,7 +266,6 @@ fn a_missing_managed_block_precedes_physical_origin_overflow() {
             HeapSource::new(&stored),
             header.clone(),
             RelativeAddress::ZERO,
-            AccessMode::ReadOnly,
             FORMAT_WIDTHS,
         )
         .read(parse_id(&header, &[0, 15, 0, 3, 0, 0, 0]))
@@ -285,10 +283,9 @@ fn a_missing_managed_block_precedes_physical_origin_overflow() {
 #[case::userblock(512, 512)]
 #[case::forward_relocated(0, 512)]
 #[case::backward_relocated(512, 0)]
-fn checksummed_object_reads_follow_the_access_mode(
+fn a_checksummed_block_is_read_whole_once(
     #[case] encoded_base: u64,
     #[case] base: u64,
-    #[values(AccessMode::ReadOnly, AccessMode::ReadWrite)] mode: AccessMode,
     #[values(0, 37)] origin: u64,
     #[values(false, true)] resident: bool,
 ) {
@@ -326,7 +323,6 @@ fn checksummed_object_reads_follow_the_access_mode(
         source_view,
         header.clone(),
         RelativeAddress::ZERO,
-        mode,
         FORMAT_WIDTHS,
     );
     assert_eq!(reader.read(parse_id(&header, &id)).unwrap(), b"abc");
@@ -334,13 +330,7 @@ fn checksummed_object_reads_follow_the_access_mode(
     let at = base + at.to_u64();
     assert_eq!(
         source.into_reads(),
-        if resident {
-            vec![]
-        } else if mode == AccessMode::ReadWrite {
-            vec![(at, 128)]
-        } else {
-            vec![(at, 19), (at + 19, 3), (at, 19), (at + 19, 3)]
-        }
+        if resident { vec![] } else { vec![(at, 128)] }
     );
 }
 
@@ -385,7 +375,6 @@ fn short_source_reads_and_short_supplied_object_prefixes_are_distinct() {
             HeapSource::new(&stored),
             header.clone(),
             RelativeAddress::ZERO,
-            AccessMode::ReadOnly,
             FORMAT_WIDTHS
         )
         .read(parse_id(&header, &id))
@@ -445,7 +434,6 @@ fn a_parsed_inline_id_resolves_its_object(
             HeapSource::new(&stored),
             header,
             RelativeAddress::ZERO,
-            AccessMode::ReadOnly,
             FORMAT_WIDTHS,
         )
         .read(id)
@@ -454,7 +442,6 @@ fn a_parsed_inline_id_resolves_its_object(
             HeapSource::resident(resident),
             header,
             RelativeAddress::ZERO,
-            AccessMode::ReadOnly,
             FORMAT_WIDTHS,
         )
         .read(id)
@@ -487,7 +474,6 @@ fn read_managed_object_from_direct_block() {
         HeapSource::resident(zero_base_bytes(&file_data)),
         hdr.clone(),
         RelativeAddress::ZERO,
-        AccessMode::ReadOnly,
         FORMAT_WIDTHS,
     )
     .read(parse_id(&hdr, &id))
@@ -523,7 +509,6 @@ fn a_managed_object_without_a_block_reports_its_heap_coordinates(
         source,
         heap.header.clone(),
         RelativeAddress::ZERO,
-        AccessMode::ReadOnly,
         FORMAT_WIDTHS,
     )
     .read(parse_id(&heap.header, &id))
@@ -549,7 +534,6 @@ fn filtered_managed_objects_are_read_from_their_decoded_block(
     #[case] indirect: bool,
     #[values(0, 512)] base: u64,
     #[values(0, 37)] origin: u64,
-    #[values(AccessMode::ReadOnly, AccessMode::ReadWrite)] mode: AccessMode,
     #[values(
         test_data::deflate_pipeline(),
         test_data::filter_pipeline(vec![
@@ -573,7 +557,6 @@ fn filtered_managed_objects_are_read_from_their_decoded_block(
         HeapSource::new(&stored),
         heap.header.clone(),
         RelativeAddress::ZERO,
-        mode,
         FORMAT_WIDTHS,
     );
     assert_eq!(reader.read(parse_id(&heap.header, &id)).unwrap(), b"abc");
@@ -595,7 +578,6 @@ fn filtered_managed_objects_are_read_from_their_decoded_block(
             HeapSource::resident(PhysicalBytes::new(&relocated, addresses).stored().unwrap()),
             heap.header.clone(),
             RelativeAddress::ZERO,
-            mode,
             FORMAT_WIDTHS,
         )
         .read(parse_id(&heap.header, &id))
@@ -605,13 +587,8 @@ fn filtered_managed_objects_are_read_from_their_decoded_block(
 }
 
 #[cfg(any(feature = "deflate", feature = "fast-deflate"))]
-#[rstest]
-#[case::read_only(AccessMode::ReadOnly, false)]
-#[case::read_write(AccessMode::ReadWrite, true)]
-fn a_decoded_block_checksum_is_validated_for_read_write_access(
-    #[case] mode: AccessMode,
-    #[case] validated: bool,
-) {
+#[test]
+fn a_decoded_block_with_a_damaged_checksum_is_rejected() {
     let mut stored = 0;
     let mut computed = 0;
     let heap = FilteredHeap::new(true, test_data::deflate_pipeline(), |block| {
@@ -623,18 +600,13 @@ fn a_decoded_block_checksum_is_validated_for_read_write_access(
         computed = hdf5_pure_format::__private::jenkins_lookup3(&zeroed);
     });
     let id = heap.object_id();
-    let result = heap.reader(mode).read(parse_id(&heap.header, &id));
-    if validated {
-        assert_eq!(
-            result.unwrap_err(),
-            FormatError::ChecksumMismatch {
-                expected: stored,
-                computed
-            }
-        );
-    } else {
-        assert_eq!(result.unwrap(), b"abc");
-    }
+    assert_eq!(
+        heap.reader().read(parse_id(&heap.header, &id)).unwrap_err(),
+        FormatError::ChecksumMismatch {
+            expected: stored,
+            computed
+        }
+    );
 }
 
 #[rstest]
@@ -659,9 +631,7 @@ fn a_filtered_block_without_a_decoder_is_rejected(
     *pipeline = test_data::filter_pipeline(vec![filter]);
     let id = heap.object_id();
     assert_eq!(
-        heap.reader(AccessMode::ReadOnly)
-            .read(parse_id(&heap.header, &id))
-            .unwrap_err(),
+        heap.reader().read(parse_id(&heap.header, &id)).unwrap_err(),
         FormatError::UnsupportedFilter {
             id: FilterId::try_from(unsupported).unwrap(),
             name: None,
@@ -684,9 +654,7 @@ fn a_block_that_skips_a_wide_shuffle_is_read() {
     *root_filter_mask = 1;
     let id = heap.object_id();
     assert_eq!(
-        heap.reader(AccessMode::ReadOnly)
-            .read(parse_id(&heap.header, &id))
-            .unwrap(),
+        heap.reader().read(parse_id(&heap.header, &id)).unwrap(),
         b"abc"
     );
 }
@@ -709,9 +677,7 @@ fn a_filtered_block_that_decodes_to_another_size_is_rejected() {
     *root_direct_block_size = u64::try_from(encoded.len()).unwrap();
     let id = heap.object_id();
     assert_eq!(
-        heap.reader(AccessMode::ReadOnly)
-            .read(parse_id(&heap.header, &id))
-            .unwrap_err(),
+        heap.reader().read(parse_id(&heap.header, &id)).unwrap_err(),
         FormatError::DataSizeMismatch {
             expected: 128,
             actual: 127
@@ -822,12 +788,11 @@ impl FilteredHeap {
         id
     }
 
-    fn reader(&self, mode: AccessMode) -> HeapObjectReader<'_> {
+    fn reader(&self) -> HeapObjectReader<'_> {
         HeapObjectReader::new(
             HeapSource::resident(zero_base_bytes(&self.image)),
             self.header.clone(),
             RelativeAddress::ZERO,
-            mode,
             FORMAT_WIDTHS,
         )
     }
@@ -1120,7 +1085,6 @@ fn huge_object_budgets_apply_before_payload_reads(
         input,
         heap.header.clone(),
         RelativeAddress::ZERO,
-        AccessMode::ReadOnly,
         FORMAT_WIDTHS,
         limits,
     )
@@ -1231,7 +1195,6 @@ fn huge_index_is_cached_and_payload_reads_use_encoded_extents(#[values(0, 512)] 
         HeapSource::new(&stored),
         heap.header.clone(),
         RelativeAddress::ZERO,
-        AccessMode::ReadOnly,
         FORMAT_WIDTHS,
     );
     assert_eq!(
@@ -1359,14 +1322,12 @@ fn huge_index_caches_belong_to_the_bound_sources(#[case] filtered: bool, #[case]
         input(zero_base_bytes(&first.image), &first_stored),
         first.header.clone(),
         RelativeAddress::ZERO,
-        AccessMode::ReadOnly,
         FORMAT_WIDTHS,
     );
     let mut second_reader = HeapObjectReader::new(
         input(zero_base_bytes(&second.image), &second_stored),
         second.header.clone(),
         RelativeAddress::ZERO,
-        AccessMode::ReadOnly,
         FORMAT_WIDTHS,
     );
     let first_id = parse_id(&first.header, &first.id);
@@ -1398,7 +1359,6 @@ fn resident_huge_lookups_reuse_the_index_allocation() {
             HeapSource::resident(zero_base_bytes(&heap.image)),
             heap.header.clone(),
             RelativeAddress::ZERO,
-            AccessMode::ReadOnly,
             FORMAT_WIDTHS,
         )
     };
@@ -1598,7 +1558,6 @@ fn huge_object_reads_use_relocated_physical_positions(
             HeapSource::new(&stored),
             heap.header.clone(),
             RelativeAddress::ZERO,
-            AccessMode::ReadOnly,
             FORMAT_WIDTHS,
         )
         .read(parse_id(&heap.header, &heap.id))
@@ -1608,7 +1567,6 @@ fn huge_object_reads_use_relocated_physical_positions(
             HeapSource::resident(resident),
             heap.header.clone(),
             RelativeAddress::ZERO,
-            AccessMode::ReadOnly,
             FORMAT_WIDTHS,
         )
         .read(parse_id(&heap.header, &heap.id))
@@ -1787,7 +1745,6 @@ impl HugeHeap {
                 HeapSource::resident(resident),
                 self.header.clone(),
                 RelativeAddress::ZERO,
-                AccessMode::ReadOnly,
                 FORMAT_WIDTHS,
                 limits,
             )
@@ -1797,7 +1754,6 @@ impl HugeHeap {
             source,
             self.header.clone(),
             RelativeAddress::ZERO,
-            AccessMode::ReadOnly,
             FORMAT_WIDTHS,
             limits,
         )
@@ -1934,7 +1890,6 @@ fn direct_block_decoding_uses_metadata_filters_for_lzf_shuffle_and_masks() {
 
 #[rstest]
 fn unfiltered_direct_block_cache_reuses_one_block_read_across_objects(
-    #[values(AccessMode::ReadOnly, AccessMode::ReadWrite)] mode: AccessMode,
     #[values(false, true)] checksummed: bool,
 ) {
     fn assert_static<T: 'static>() {}
@@ -1945,13 +1900,8 @@ fn unfiltered_direct_block_cache_reuses_one_block_read_across_objects(
         NonResidentBytes::new(&heap.image).with_owned_metadata(),
     ));
     let stored = zero_base_source(&counting);
-    let mut state = HeapObjectState::new(
-        heap.header.clone(),
-        RelativeAddress::ZERO,
-        mode,
-        FORMAT_WIDTHS,
-    )
-    .with_direct_block_cache();
+    let mut state = HeapObjectState::new(heap.header.clone(), RelativeAddress::ZERO, FORMAT_WIDTHS)
+        .with_direct_block_cache();
     assert_eq!(state.header(), &heap.header);
 
     let first_id = heap.managed_id(heap.data_offset, 3);
@@ -1999,7 +1949,6 @@ fn unfiltered_direct_block_cache_keeps_multiple_blocks_across_interleaved_reads(
         HeapSource::new(&stored),
         heap.header.clone(),
         RelativeAddress::ZERO,
-        AccessMode::ReadOnly,
         FORMAT_WIDTHS,
     )
     .with_direct_block_cache();
@@ -2095,7 +2044,6 @@ fn unfiltered_direct_block_cache_evicts_least_recently_used_block_over_byte_budg
         HeapSource::new(&stored),
         header.clone(),
         RelativeAddress::ZERO,
-        AccessMode::ReadOnly,
         FORMAT_WIDTHS,
     )
     .with_direct_block_cache();
@@ -2127,14 +2075,12 @@ fn unfiltered_direct_block_cache_evicts_least_recently_used_block_over_byte_budg
 }
 
 #[rstest]
-#[case::read_only(AccessMode::ReadOnly)]
-#[case::read_write(AccessMode::ReadWrite)]
-fn oversize_unfiltered_direct_block_skips_byte_caching(#[case] mode: AccessMode) {
+fn oversize_unfiltered_direct_block_skips_byte_caching(#[values(false, true)] checksummed: bool) {
     const BLOCK_SIZE: u64 = 512 * 1024;
     const BLOCK_AT: u64 = 0x200;
 
     let header_fixture = fractal_heap::Header::new(BLOCK_AT)
-        .direct_blocks_checksummed(true)
+        .direct_blocks_checksummed(checksummed)
         .max_managed_object_size(u32::try_from(BLOCK_SIZE).unwrap())
         .managed_space(BLOCK_SIZE)
         .allocated_managed_space(BLOCK_SIZE)
@@ -2165,7 +2111,6 @@ fn oversize_unfiltered_direct_block_skips_byte_caching(#[case] mode: AccessMode)
         HeapSource::new(&stored),
         header.clone(),
         RelativeAddress::ZERO,
-        mode,
         FORMAT_WIDTHS,
     )
     .with_direct_block_cache();
@@ -2176,25 +2121,21 @@ fn oversize_unfiltered_direct_block_skips_byte_caching(#[case] mode: AccessMode)
     let object_at = BLOCK_AT + data_offset;
     assert_eq!(
         source.into_reads(),
-        match mode {
-            AccessMode::ReadOnly => vec![
+        if checksummed {
+            vec![(BLOCK_AT, block_size_usize), (object_at, 3)]
+        } else {
+            vec![
                 (BLOCK_AT, prefix_len),
                 (object_at, 3),
                 (BLOCK_AT, prefix_len),
                 (object_at, 3),
-            ],
-            AccessMode::ReadWrite => vec![(BLOCK_AT, block_size_usize), (object_at, 3)],
+            ]
         }
     );
 }
 
-#[rstest]
-#[case::read_only(AccessMode::ReadOnly, false)]
-#[case::read_write(AccessMode::ReadWrite, true)]
-fn cached_unfiltered_direct_block_rejects_checksum_corruption_in_read_write_only(
-    #[case] mode: AccessMode,
-    #[case] rejected: bool,
-) {
+#[test]
+fn cached_unfiltered_direct_block_rejects_checksum_corruption() {
     let mut heap = UnfilteredDirectBlockHeap::new(128, true);
     let block_start = heap.first_block_at.to_usize().unwrap();
     let block_end = block_start + heap.block_size.to_usize().unwrap();
@@ -2213,42 +2154,35 @@ fn cached_unfiltered_direct_block_rejects_checksum_corruption_in_read_write_only
         HeapSource::new(&stored),
         heap.header.clone(),
         RelativeAddress::ZERO,
-        mode,
         FORMAT_WIDTHS,
     )
     .with_direct_block_cache();
     let id = heap.managed_id(heap.data_offset, 3);
 
-    if rejected {
-        let expected = FormatError::ChecksumMismatch {
-            expected: stored_checksum,
-            computed: computed_checksum,
-        };
-        assert_eq!(
-            reader.read(parse_id(&heap.header, &id)).unwrap_err(),
-            expected
-        );
-        assert_eq!(
-            reader.read(parse_id(&heap.header, &id)).unwrap_err(),
-            expected
-        );
-        assert_eq!(counting.read_count(), 4);
-    } else {
-        assert_eq!(reader.read(parse_id(&heap.header, &id)).unwrap(), b"aaa");
-        assert_eq!(reader.read(parse_id(&heap.header, &id)).unwrap(), b"aaa");
-        assert_eq!(counting.read_count(), 2);
-    }
+    let expected = FormatError::ChecksumMismatch {
+        expected: stored_checksum,
+        computed: computed_checksum,
+    };
+    assert_eq!(
+        reader.read(parse_id(&heap.header, &id)).unwrap_err(),
+        expected
+    );
+    assert_eq!(
+        reader.read(parse_id(&heap.header, &id)).unwrap_err(),
+        expected
+    );
+    assert_eq!(counting.read_count(), 4);
 }
 
 #[rstest]
-#[case::read_only_truncated_object(AccessMode::ReadOnly, 21)]
-#[case::read_write_truncated_tail(AccessMode::ReadWrite, 64)]
+#[case::truncated_object(false, 17)]
+#[case::checksummed_truncated_tail(true, 64)]
 fn cached_unfiltered_direct_block_rejects_truncated_blocks(
-    #[case] mode: AccessMode,
+    #[case] checksummed: bool,
     #[case] kept_block_bytes: usize,
     #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
 ) {
-    let heap = UnfilteredDirectBlockHeap::new(128, true);
+    let heap = UnfilteredDirectBlockHeap::new(128, checksummed);
     let truncated_len = heap.first_block_at.to_usize().unwrap() + kept_block_bytes;
     let truncated = &heap.image[..truncated_len];
     let counting = CountingReadAt::new(NonResidentBytes::new(truncated).with_owned_metadata());
@@ -2261,14 +2195,14 @@ fn cached_unfiltered_direct_block_rejects_truncated_blocks(
         source,
         heap.header.clone(),
         RelativeAddress::ZERO,
-        mode,
         FORMAT_WIDTHS,
     )
     .with_direct_block_cache();
     let id = heap.managed_id(heap.data_offset, 3);
-    let (required_start, required_length) = match mode {
-        AccessMode::ReadOnly => (heap.first_block_at + heap.data_offset, 3),
-        AccessMode::ReadWrite => (heap.first_block_at, heap.block_size),
+    let (required_start, required_length) = if checksummed {
+        (heap.first_block_at, heap.block_size)
+    } else {
+        (heap.first_block_at + heap.data_offset, 3)
     };
     let expected = match backend {
         ReadBackend::Buffered => FormatError::InsufficientRegion {
@@ -2313,7 +2247,6 @@ fn cached_unfiltered_direct_block_rejects_header_overlap_and_out_of_bounds_offse
         source,
         heap.header.clone(),
         RelativeAddress::ZERO,
-        AccessMode::ReadOnly,
         FORMAT_WIDTHS,
     )
     .with_direct_block_cache();
@@ -2348,7 +2281,6 @@ fn resident_cached_unfiltered_direct_block_reads_do_not_copy_the_block() {
         HeapSource::resident(zero_base_bytes(&heap.image)),
         heap.header.clone(),
         RelativeAddress::ZERO,
-        AccessMode::ReadOnly,
         FORMAT_WIDTHS,
     )
     .with_direct_block_cache();
@@ -2424,7 +2356,6 @@ fn unfiltered_direct_block_cache_evicts_least_recently_used_block_over_entry_lim
         HeapSource::new(&stored),
         header.clone(),
         RelativeAddress::ZERO,
-        AccessMode::ReadOnly,
         FORMAT_WIDTHS,
     )
     .with_direct_block_cache();
@@ -2486,7 +2417,6 @@ fn unfiltered_direct_block_cache_accounts_for_retained_capacity() {
         HeapSource::new(&stored),
         heap.header.clone(),
         RelativeAddress::ZERO,
-        AccessMode::ReadOnly,
         FORMAT_WIDTHS,
     )
     .with_direct_block_cache();
@@ -2516,7 +2446,6 @@ fn unfiltered_direct_block_cache_accounts_for_retained_capacity() {
         HeapSource::new(&stored),
         heap.header.clone(),
         RelativeAddress::ZERO,
-        AccessMode::ReadOnly,
         FORMAT_WIDTHS,
     )
     .with_direct_block_cache();
@@ -2548,10 +2477,10 @@ fn unfiltered_direct_block_cache_accounts_for_retained_capacity() {
 }
 
 #[rstest]
-fn cached_unfiltered_direct_block_read_only_falls_back_on_truncated_tail(
+fn cached_unfiltered_direct_block_without_checksum_falls_back_on_truncated_tail(
     #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
 ) {
-    let heap = UnfilteredDirectBlockHeap::new(128, true);
+    let heap = UnfilteredDirectBlockHeap::new(128, false);
     let truncated_len = heap.first_block_at.to_usize().unwrap() + 64;
     let truncated = &heap.image[..truncated_len];
     let observed = ObservedReadAt::new(NonResidentBytes::new(truncated).with_owned_metadata());
@@ -2564,7 +2493,6 @@ fn cached_unfiltered_direct_block_read_only_falls_back_on_truncated_tail(
         source,
         heap.header.clone(),
         RelativeAddress::ZERO,
-        AccessMode::ReadOnly,
         FORMAT_WIDTHS,
     )
     .with_direct_block_cache();
@@ -2609,7 +2537,6 @@ fn cached_unfiltered_direct_block_reads_object_at_block_end(
         source,
         heap.header.clone(),
         RelativeAddress::ZERO,
-        AccessMode::ReadOnly,
         FORMAT_WIDTHS,
     )
     .with_direct_block_cache();
@@ -2663,14 +2590,9 @@ fn cached_root_direct_block_rejects_zero_length_object_at_block_end(
         ReadBackend::Buffered => HeapSource::resident(zero_base_bytes(&image)),
         ReadBackend::Streaming => HeapSource::new(&stored),
     };
-    let mut reader = HeapObjectReader::new(
-        source,
-        header.clone(),
-        RelativeAddress::ZERO,
-        AccessMode::ReadOnly,
-        FORMAT_WIDTHS,
-    )
-    .with_direct_block_cache();
+    let mut reader =
+        HeapObjectReader::new(source, header.clone(), RelativeAddress::ZERO, FORMAT_WIDTHS)
+            .with_direct_block_cache();
 
     let valid_id = header_fixture.encode_managed_id(data_offset, 3);
     assert_eq!(reader.read(parse_id(&header, &valid_id)).unwrap(), b"xyz");
@@ -2713,7 +2635,6 @@ fn byte_budget_eviction_retains_metadata_only_direct_block_entries() {
         HeapSource::new(&stored),
         heap.header.clone(),
         RelativeAddress::ZERO,
-        AccessMode::ReadOnly,
         FORMAT_WIDTHS,
     )
     .with_direct_block_cache();

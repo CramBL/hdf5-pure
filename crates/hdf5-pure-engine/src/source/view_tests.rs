@@ -598,7 +598,6 @@ fn read_group_entry_targets(
 ) -> Vec<(String, RelativeAddress)> {
     group_v2::resolve_group_entries(
         view,
-        AccessMode::ReadOnly,
         root_header,
         None,
         group_v2::GroupEntryProjection::Text,

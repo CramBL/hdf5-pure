@@ -40,6 +40,7 @@ mod decoded_chunk_size;
 mod dense_attr_limits;
 mod dense_attr_vlen;
 mod dense_attributes;
+mod dense_block_checksums;
 mod dense_links;
 mod deprecated_numeric_methods;
 mod discard_staged_edits;

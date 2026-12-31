@@ -7,8 +7,8 @@ use hdf5_pure_core::{
     BaseAddress, FilterId, FormatError, LengthWidth, OffsetWidth, PhysicalAddress, RelativeAddress,
 };
 use hdf5_pure_format::__private::{
-    self, AccessMode, BTREE_V2_HUGE_OBJECT, BTREE_V2_HUGE_OBJECT_DIRECT, FilterDescription,
-    FilterPipeline, FormatWidths, FractalHeapFiltering, FractalHeapHeader, FractalHeapLayout,
+    self, BTREE_V2_HUGE_OBJECT, BTREE_V2_HUGE_OBJECT_DIRECT, FilterDescription, FilterPipeline,
+    FormatWidths, FractalHeapFiltering, FractalHeapHeader, FractalHeapLayout,
     FractalHeapSectionClass, HugeObjectRecord, Narrow as _,
 };
 use test_util::btree::v2 as btree_v2;
@@ -379,7 +379,6 @@ fn region_traversal_reads_managed_objects_at_the_effective_base(
         HeapSource::resident(PhysicalBytes::new(&physical, addresses).stored().unwrap()),
         header.clone(),
         RelativeAddress::new(STORAGE_HEAP_AT),
-        AccessMode::ReadOnly,
         FORMAT_WIDTHS,
     )
     .read(parsed)
@@ -390,7 +389,6 @@ fn region_traversal_reads_managed_objects_at_the_effective_base(
         HeapSource::new(&stored),
         header,
         RelativeAddress::new(STORAGE_HEAP_AT),
-        AccessMode::ReadOnly,
         FORMAT_WIDTHS,
     )
     .read(parsed)

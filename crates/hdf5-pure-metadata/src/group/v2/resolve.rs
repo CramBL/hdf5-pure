@@ -270,7 +270,6 @@ pub fn collect_dense_group_index_storage_extents(
 /// errors from [`PhysicalBytes::stored`] when constructing the stored view.
 pub(super) fn resolve_v2_group_entries_from_bytes(
     physical: PhysicalBytes<'_>,
-    access_mode: AccessMode,
     object_header: &ObjectHeader,
     widths: FormatWidths,
     projection: GroupEntryProjection,
@@ -278,14 +277,7 @@ pub(super) fn resolve_v2_group_entries_from_bytes(
     let link_info = find_link_info(object_header, widths.offsets)?;
 
     if let Some(fh_addr) = link_info.fractal_heap_address() {
-        resolve_dense_entries(
-            physical.stored()?,
-            access_mode,
-            &link_info,
-            fh_addr,
-            widths,
-            projection,
-        )
+        resolve_dense_entries(physical.stored()?, &link_info, fh_addr, widths, projection)
     } else {
         resolve_compact_entries(object_header, widths.offsets, projection)
     }
@@ -489,14 +481,7 @@ pub fn find_child_target_from_bytes(
     }
     ChildLookup::of(
         addresses,
-        find_noncompact_link_from_bytes(
-            physical,
-            access_mode,
-            &header,
-            widths,
-            group_leaf_node_k,
-            name,
-        )?,
+        find_noncompact_link_from_bytes(physical, &header, widths, group_leaf_node_k, name)?,
     )
 }
 
@@ -541,7 +526,7 @@ pub fn find_child_target(
     }
     ChildLookup::of(
         addresses,
-        find_noncompact_link(source, access_mode, &header, group_leaf_node_k, name)?,
+        find_noncompact_link(source, &header, group_leaf_node_k, name)?,
     )
 }
 
@@ -636,7 +621,6 @@ pub(super) fn scan_compact_links(
 /// parsing.
 pub(super) fn find_noncompact_link_from_bytes(
     physical: PhysicalBytes<'_>,
-    access_mode: AccessMode,
     header: &ObjectHeader,
     widths: FormatWidths,
     group_leaf_node_k: Option<NonZeroU16>,
@@ -668,16 +652,14 @@ pub(super) fn find_noncompact_link_from_bytes(
     let index = BTreeV2LinkNameIndex::new(&btree, widths.offsets, heap_header.heap_id_length)?;
     let layout = FractalHeapIdLayout::new(&heap_header, widths.offsets, widths.lengths);
     if !name.as_str().contains(char::REPLACEMENT_CHARACTER) {
-        let mut heap =
-            HeapObjectReader::new(heap_source, heap_header, heap_address, access_mode, widths);
+        let mut heap = HeapObjectReader::new(heap_source, heap_header, heap_address, widths);
         return find_indexed_dense_link(&stored, &index, widths.offsets, name, |id| {
             heap.read(layout.parse(id)?)
         });
     }
     let records = btree_v2::collect_btree_v2_records(stored, &btree, widths.offsets)?;
-    let mut heap =
-        HeapObjectReader::new(heap_source, heap_header, heap_address, access_mode, widths)
-            .with_direct_block_cache();
+    let mut heap = HeapObjectReader::new(heap_source, heap_header, heap_address, widths)
+        .with_direct_block_cache();
     let mut found = None;
     for record in &records {
         let (_, id) = index.record(&record.data)?;
@@ -697,7 +679,6 @@ pub(super) fn find_noncompact_link_from_bytes(
 /// Returns the errors of [`find_noncompact_link_from_bytes`] and source metadata reads.
 pub(super) fn find_noncompact_link(
     source: PhysicalView<impl ReadAt<PhysicalAddress> + Copy>,
-    access_mode: AccessMode,
     header: &ObjectHeader,
     group_leaf_node_k: Option<NonZeroU16>,
     name: PathComponent<'_>,
@@ -728,8 +709,7 @@ pub(super) fn find_noncompact_link(
     let index = BTreeV2LinkNameIndex::new(&btree, widths.offsets, heap_header.heap_id_length)?;
     let layout = FractalHeapIdLayout::new(&heap_header, widths.offsets, widths.lengths);
     if !name.as_str().contains(char::REPLACEMENT_CHARACTER) {
-        let mut heap =
-            HeapObjectReader::new(heap_source, heap_header, heap_address, access_mode, widths);
+        let mut heap = HeapObjectReader::new(heap_source, heap_header, heap_address, widths);
         return find_indexed_dense_link(&stored, &index, widths.offsets, name, |id| {
             heap.read(layout.parse(id)?)
         });
@@ -739,9 +719,8 @@ pub(super) fn find_noncompact_link(
         &btree,
         widths.offsets,
     )?;
-    let mut heap =
-        HeapObjectReader::new(heap_source, heap_header, heap_address, access_mode, widths)
-            .with_direct_block_cache();
+    let mut heap = HeapObjectReader::new(heap_source, heap_header, heap_address, widths)
+        .with_direct_block_cache();
     let mut found = None;
     for record in &records {
         let (_, id) = index.record(&record.data)?;
@@ -833,7 +812,6 @@ fn read_named_target(
 /// Returns the [`FormatError`] of the first dense-storage structure that does not parse.
 pub(super) fn resolve_dense_entries(
     source: StoredBytes<'_>,
-    access_mode: AccessMode,
     link_info: &LinkInfoMessage,
     fh_addr: RelativeAddress,
     widths: FormatWidths,
@@ -851,8 +829,8 @@ pub(super) fn resolve_dense_entries(
     let records = btree_v2::collect_btree_v2_records(source, &btree_hdr, widths.offsets)?;
 
     let layout = FractalHeapIdLayout::new(&fh, widths.offsets, widths.lengths);
-    let mut heap = HeapObjectReader::new(heap_source, fh, fh_addr, access_mode, widths)
-        .with_direct_block_cache();
+    let mut heap =
+        HeapObjectReader::new(heap_source, fh, fh_addr, widths).with_direct_block_cache();
     let mut entries = Vec::new();
     for record in &records {
         let id_bytes = context.record(&record.data)?.heap_id();
@@ -939,7 +917,6 @@ pub fn resolve_path_any_from_bytes(
 /// [`FormatError`] of the first structure of the group that does not parse.
 pub fn resolve_group_entries_from_bytes(
     physical: PhysicalBytes<'_>,
-    access_mode: AccessMode,
     object_header: &ObjectHeader,
     widths: FormatWidths,
     group_leaf_node_k: Option<NonZeroU16>,
@@ -954,13 +931,7 @@ pub fn resolve_group_entries_from_bytes(
             .into_value();
         group_v1::resolve_v1_group_entries_from_bytes(physical, &stm, widths, group_leaf_node_k)
     } else if object_header.is_v2_group() {
-        resolve_v2_group_entries_from_bytes(
-            physical,
-            access_mode,
-            object_header,
-            widths,
-            projection,
-        )
+        resolve_v2_group_entries_from_bytes(physical, object_header, widths, projection)
     } else {
         Err(FormatError::ObjectHeaderNotAGroup)
     }
@@ -1020,7 +991,6 @@ pub fn resolve_path_any(
 /// a structure it cannot read.
 pub fn resolve_group_entries(
     source: PhysicalView<impl ReadAt<PhysicalAddress> + Copy>,
-    access_mode: AccessMode,
     object_header: &ObjectHeader,
     group_leaf_node_k: Option<NonZeroU16>,
     projection: GroupEntryProjection,
@@ -1035,7 +1005,7 @@ pub fn resolve_group_entries(
             .into_value();
         group_v1::resolve_v1_group_entries(source, &stm, group_leaf_node_k)
     } else if object_header.is_v2_group() {
-        resolve_v2_group_entries(source, access_mode, object_header, projection)
+        resolve_v2_group_entries(source, object_header, projection)
     } else {
         Err(FormatError::ObjectHeaderNotAGroup)
     }
@@ -1053,7 +1023,6 @@ pub fn resolve_group_entries(
 /// be read from `source`.
 fn resolve_v2_group_entries(
     source: PhysicalView<impl ReadAt<PhysicalAddress> + Copy>,
-    access_mode: AccessMode,
     object_header: &ObjectHeader,
     projection: GroupEntryProjection,
 ) -> Result<Vec<GroupEntry>, FormatError> {
@@ -1061,14 +1030,7 @@ fn resolve_v2_group_entries(
     let link_info = find_link_info(object_header, widths.offsets)?;
     if let Some(fh_addr) = link_info.fractal_heap_address() {
         let stored = source.stored();
-        resolve_dense_entries_from_source(
-            &stored,
-            access_mode,
-            &link_info,
-            fh_addr,
-            widths,
-            projection,
-        )
+        resolve_dense_entries_from_source(&stored, &link_info, fh_addr, widths, projection)
     } else {
         resolve_compact_entries(object_header, widths.offsets, projection)
     }
@@ -1085,7 +1047,6 @@ fn resolve_v2_group_entries(
 /// a dense-storage structure it cannot read.
 pub fn resolve_dense_entries_from_source(
     source: &dyn ReadAt<RelativeAddress>,
-    access_mode: AccessMode,
     link_info: &LinkInfoMessage,
     fh_addr: RelativeAddress,
     widths: FormatWidths,
@@ -1107,8 +1068,8 @@ pub fn resolve_dense_entries_from_source(
     )?;
 
     let layout = FractalHeapIdLayout::new(&fh, widths.offsets, widths.lengths);
-    let mut heap = HeapObjectReader::new(heap_source, fh, fh_addr, access_mode, widths)
-        .with_direct_block_cache();
+    let mut heap =
+        HeapObjectReader::new(heap_source, fh, fh_addr, widths).with_direct_block_cache();
     let mut entries = Vec::new();
     for record in &records {
         let id_bytes = context.record(&record.data)?.heap_id();

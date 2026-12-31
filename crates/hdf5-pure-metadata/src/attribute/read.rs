@@ -249,8 +249,7 @@ pub fn collect_dense_attribute_index_storage_extents(
 /// name index by hash and compares raw name bytes on hash matches, falling back to a full index
 /// scan when `name` contains the Unicode replacement character.
 ///
-/// Borrows heap and index metadata from the resident image. Read-write access requires full
-/// direct-block checksum validation when reading a checksummed managed heap object.
+/// Borrows heap and index metadata from the resident image.
 ///
 /// # Errors
 ///
@@ -292,7 +291,7 @@ pub fn find_attribute_from_bytes(
     }
     let id_layout = FractalHeapIdLayout::new(&fh, widths.offsets, widths.lengths);
     let heap_id_length = fh.heap_id_length;
-    let mut heap = HeapObjectReader::new(heap_source, fh, fh_addr, access_mode, widths);
+    let mut heap = HeapObjectReader::new(heap_source, fh, fh_addr, widths);
     let btree_source = BTreeV2Source::resident(source);
     let Some(attr_data) = search_dense_attribute_bytes(
         &btree_source,
@@ -304,7 +303,6 @@ pub fn find_attribute_from_bytes(
             DenseAttributeTarget::Private(id) => heap.read(id.id()),
             DenseAttributeTarget::Shared(id) => sohm::read_heap_message(
                 source,
-                access_mode,
                 sohm.ok_or(FormatError::UnsupportedSohmReference)?,
                 MessageType::ATTRIBUTE,
                 id.bytes(),
@@ -365,7 +363,7 @@ pub fn find_attribute(
     }
     let id_layout = FractalHeapIdLayout::new(&fh, widths.offsets, widths.lengths);
     let heap_id_length = fh.heap_id_length;
-    let mut heap = HeapObjectReader::new(heap_source, fh, fh_addr, access_mode, widths);
+    let mut heap = HeapObjectReader::new(heap_source, fh, fh_addr, widths);
     let btree_source = BTreeV2Source::new(&stored);
     let Some(attr_data) = search_dense_attribute_bytes(
         &btree_source,
@@ -377,7 +375,6 @@ pub fn find_attribute(
             DenseAttributeTarget::Private(id) => heap.read(id.id()),
             DenseAttributeTarget::Shared(id) => sohm::read_heap_message_from_source(
                 &stored,
-                access_mode,
                 sohm.ok_or(FormatError::UnsupportedSohmReference)?,
                 MessageType::ATTRIBUTE,
                 id.bytes(),
@@ -489,8 +486,7 @@ fn search_dense_attribute_bytes(
 
 /// Reads compact and dense attributes, resolving their shared messages.
 ///
-/// Borrows heap and index metadata from the resident image. Read-write access requires full
-/// direct-block checksum validation when reading a checksummed managed heap object.
+/// Borrows heap and index metadata from the resident image.
 ///
 /// # Errors
 ///
@@ -725,8 +721,8 @@ pub(super) fn extract_dense_attributes_from_bytes(
     let resolver = StoredResolver::new(source, access_mode, widths, sohm);
     let layout = FractalHeapIdLayout::new(&fh, widths.offsets, widths.lengths);
     let heap_id_length = fh.heap_id_length;
-    let mut heap = HeapObjectReader::new(heap_source, fh, fh_addr, access_mode, widths)
-        .with_direct_block_cache();
+    let mut heap =
+        HeapObjectReader::new(heap_source, fh, fh_addr, widths).with_direct_block_cache();
     let mut attrs = Vec::new();
     for record in &records {
         let record =
@@ -735,7 +731,6 @@ pub(super) fn extract_dense_attributes_from_bytes(
             DenseAttributeTarget::Private(id) => heap.read(id.id())?,
             DenseAttributeTarget::Shared(id) => sohm::read_heap_message(
                 source,
-                access_mode,
                 sohm.ok_or(FormatError::UnsupportedSohmReference)?,
                 MessageType::ATTRIBUTE,
                 id.bytes(),
@@ -780,7 +775,6 @@ pub(super) fn extract_dense_attributes(
     let stored = source.stored();
     visit_dense_attribute_messages_from_source(
         &stored,
-        access_mode,
         attr_info,
         fh_addr,
         widths,
@@ -821,7 +815,6 @@ pub(super) fn extract_dense_attributes(
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_infra_btrees_v2
 pub fn visit_dense_attribute_messages_from_source(
     source: &dyn ReadAt<RelativeAddress>,
-    access_mode: AccessMode,
     attr_info: &AttributeInfoMessage,
     fh_addr: RelativeAddress,
     widths: FormatWidths,
@@ -850,8 +843,8 @@ pub fn visit_dense_attribute_messages_from_source(
 
     let layout = FractalHeapIdLayout::new(&fh, widths.offsets, widths.lengths);
     let heap_id_length = fh.heap_id_length;
-    let mut heap = HeapObjectReader::new(heap_source, fh, fh_addr, access_mode, widths)
-        .with_direct_block_cache();
+    let mut heap =
+        HeapObjectReader::new(heap_source, fh, fh_addr, widths).with_direct_block_cache();
     for record in &records {
         let record =
             DenseAttributeRecord::parse(&record.data, btree_hdr.tree_type, heap_id_length)?;
@@ -862,7 +855,6 @@ pub fn visit_dense_attribute_messages_from_source(
             DenseAttributeTarget::Private(id) => heap.read(id.id())?,
             DenseAttributeTarget::Shared(id) => sohm::read_heap_message_from_source(
                 source,
-                access_mode,
                 sohm.ok_or(FormatError::UnsupportedSohmReference)?,
                 MessageType::ATTRIBUTE,
                 id.bytes(),

@@ -16,7 +16,6 @@ use test_util::widths::Widths;
 
 use super::test_source::ObservedSource;
 use super::*;
-use crate::access_mode::AccessMode;
 use crate::address::RelativeAddress;
 #[cfg(feature = "std")]
 use crate::address::{AddressMap, BaseAddress};
@@ -152,7 +151,6 @@ fn streaming_managed_object_matches_buffered() {
         HeapSource::resident(source::zero_base_bytes(&file_data)),
         hdr.clone(),
         RelativeAddress::ZERO,
-        AccessMode::ReadOnly,
         FORMAT_WIDTHS,
     )
     .read(parse_id(&hdr, &id))
@@ -170,7 +168,6 @@ fn streaming_managed_object_matches_buffered() {
         HeapSource::new(&stored_mem),
         hdr_mem.clone(),
         RelativeAddress::ZERO,
-        AccessMode::ReadOnly,
         FORMAT_WIDTHS,
     )
     .read(parse_id(&hdr_mem, &id))
@@ -188,7 +185,6 @@ fn streaming_managed_object_matches_buffered() {
         HeapSource::new(&stored_seek),
         hdr_seek.clone(),
         RelativeAddress::ZERO,
-        AccessMode::ReadOnly,
         FORMAT_WIDTHS,
     )
     .read(parse_id(&hdr_seek, &id))
@@ -233,7 +229,6 @@ fn a_reader_requests_the_huge_index_once_per_batch() {
         HeapSource::resident(source::zero_base_bytes(&bytes)),
         heap.clone(),
         RelativeAddress::new(frhp as u64),
-        AccessMode::ReadOnly,
         FORMAT_WIDTHS,
     );
     let buffered: Vec<Vec<u8>> = ids
@@ -247,7 +242,6 @@ fn a_reader_requests_the_huge_index_once_per_batch() {
             HeapSource::new(&stored),
             heap.clone(),
             RelativeAddress::new(frhp as u64),
-            AccessMode::ReadOnly,
             FORMAT_WIDTHS,
         )
     };

@@ -202,7 +202,6 @@ pub(super) fn root_attribute_body(
             let mut body = None;
             attribute::visit_dense_attribute_messages_from_source(
                 &source,
-                AccessMode::ReadOnly,
                 &info,
                 info.fractal_heap_address().unwrap(),
                 widths,

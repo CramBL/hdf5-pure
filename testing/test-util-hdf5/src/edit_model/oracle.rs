@@ -244,7 +244,6 @@ fn collect_child_header_extents(file: &File, bytes: &[u8]) -> Vec<AddressRange<P
         .unwrap();
         let entries = group_v2::resolve_group_entries_from_bytes(
             physical,
-            AccessMode::ReadOnly,
             &header,
             widths,
             None,

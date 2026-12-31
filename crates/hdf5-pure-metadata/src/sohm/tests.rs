@@ -7,7 +7,6 @@ use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::RelativeAddress;
-use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::BTREE_V2_LINK_CREATION_ORDER;
 use hdf5_pure_format::__private::FHEAP_ID_LEN;
 use hdf5_pure_format::__private::FormatWidths;
@@ -481,7 +480,6 @@ fn shared_message(streaming: bool, declared: u16) -> Result<Vec<u8>, FormatError
         let view = stored_view(&image, 0, FORMAT_WIDTHS);
         read::read_heap_message_from_source(
             &view,
-            AccessMode::ReadOnly,
             &table,
             MessageType::DATATYPE,
             &id,
@@ -490,7 +488,6 @@ fn shared_message(streaming: bool, declared: u16) -> Result<Vec<u8>, FormatError
     } else {
         read::read_heap_message(
             zero_base_bytes(&image),
-            AccessMode::ReadOnly,
             &table,
             MessageType::DATATYPE,
             &id,

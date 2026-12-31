@@ -487,6 +487,10 @@ This is the first release in a long time to focus on API ergonomics and durabili
 
 #### Reading
 
+- Fixed `Group::datasets`, `Dataset::attrs`, and related lookups returning damaged names and values
+  from dense links, dense attributes, and shared messages in a file open for reading. A heap block
+  whose checksum does not match now returns `FormatError::ChecksumMismatch`, as it does in a file
+  open for editing.
 - Fixed `Group::datasets` and related group lookups returning `FormatError::PathNotFound` for a
   dense group without a name index or a non-group object header, which now return
   `FormatError::MissingDenseLinkNameIndex` and `FormatError::ObjectHeaderNotAGroup`

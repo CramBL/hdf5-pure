@@ -1316,7 +1316,6 @@ fn read_attr_slots(
     {
         attribute::visit_dense_attribute_messages_from_source(
             &src.physical_view().stored(),
-            AccessMode::ReadWrite,
             &info,
             heap,
             region.widths(),

@@ -186,7 +186,6 @@ fn dense_attribute_selectors_skip_shared_records_before_heap_access(#[case] base
     let mut selected = Vec::new();
     visit_dense_attribute_messages_from_source(
         &source.physical(widths).stored(),
-        AccessMode::ReadWrite,
         &info,
         RelativeAddress::new(0),
         widths,
@@ -247,7 +246,6 @@ fn dense_visits_preserve_storage_error_precedence(
     assert_eq!(
         visit_dense_attribute_messages_from_source(
             &stored,
-            AccessMode::ReadOnly,
             &info,
             RelativeAddress::new(0),
             widths,
@@ -290,7 +288,6 @@ fn shared_dense_messages_preserve_tracked_creation_order(
     .stored();
     visit_dense_attribute_messages_from_source(
         &stored,
-        AccessMode::ReadOnly,
         &info,
         RelativeAddress::new(0),
         widths,

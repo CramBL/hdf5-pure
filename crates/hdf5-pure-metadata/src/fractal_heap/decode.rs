@@ -7,11 +7,10 @@ use hdf5_pure_core::{BaseAddress, FormatError, MetadataBytes, RelativeAddress};
 use hdf5_pure_filter::__private::Error as FilterError;
 use hdf5_pure_filter::__private::{FILTER_DEFLATE, FILTER_LZF, MetadataFilterContext};
 use hdf5_pure_format::__private::{
-    AccessMode, BTreeV2Layout, FilterPipeline, FormatWidths, FractalHeapBlock,
-    FractalHeapBlockFilters, FractalHeapBlockLayout, FractalHeapDirectBlock,
-    FractalHeapDirectBlockRef, FractalHeapHeader, FractalHeapHugeObjectId,
-    FractalHeapHugeObjectLayout, FractalHeapHugeObjectRef, FractalHeapIdKind, FractalHeapIdView,
-    HugeIndirectKeyEncoding, Narrow as _,
+    BTreeV2Layout, FilterPipeline, FormatWidths, FractalHeapBlock, FractalHeapBlockFilters,
+    FractalHeapBlockLayout, FractalHeapDirectBlock, FractalHeapDirectBlockRef, FractalHeapHeader,
+    FractalHeapHugeObjectId, FractalHeapHugeObjectLayout, FractalHeapHugeObjectRef,
+    FractalHeapIdKind, FractalHeapIdView, HugeIndirectKeyEncoding, Narrow as _,
 };
 
 use super::stored::HeapSource;
@@ -213,7 +212,6 @@ impl ValidatedBlocks {
 pub struct HeapObjectState {
     header: FractalHeapHeader,
     widths: FormatWidths,
-    access_mode: AccessMode,
     cache_unfiltered_direct_blocks: bool,
     /// Direct blocks whose complete checksums were validated against this reader's image.
     validated_direct: ValidatedBlocks,
@@ -228,25 +226,13 @@ pub struct HeapObjectState {
 }
 
 impl HeapObjectState {
-    pub fn new(
-        header: FractalHeapHeader,
-        owner: RelativeAddress,
-        access_mode: AccessMode,
-        widths: FormatWidths,
-    ) -> Self {
-        Self::with_huge_limits(
-            header,
-            owner,
-            access_mode,
-            widths,
-            HugeObjectReadLimits::UNLIMITED,
-        )
+    pub fn new(header: FractalHeapHeader, owner: RelativeAddress, widths: FormatWidths) -> Self {
+        Self::with_huge_limits(header, owner, widths, HugeObjectReadLimits::UNLIMITED)
     }
 
     pub fn with_huge_limits(
         header: FractalHeapHeader,
         owner: RelativeAddress,
-        access_mode: AccessMode,
         widths: FormatWidths,
         huge_limits: HugeObjectReadLimits,
     ) -> Self {
@@ -254,7 +240,6 @@ impl HeapObjectState {
         Self {
             header,
             widths,
-            access_mode,
             cache_unfiltered_direct_blocks: false,
             validated_direct: ValidatedBlocks::default(),
             decoded_direct: None,
@@ -417,10 +402,9 @@ impl HeapObjectState {
             match block {
                 FractalHeapBlock::Direct(direct) => {
                     let reference = direct.at(origin.resolve(direct.address())?)?;
-                    let require_checksum = self.access_mode == AccessMode::ReadWrite
-                        && self.header.flags
-                            & hdf5_pure_format::__private::FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED
-                            != 0
+                    let require_checksum = self.header.flags
+                        & hdf5_pure_format::__private::FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED
+                        != 0
                         && !self.validated_direct.contains(direct.address());
                     if let Some(filters) = direct.filters() {
                         let decoded = match self.decoded_direct.take() {

@@ -178,7 +178,6 @@ fn dense_visits_preserve_metadata_owners_ranges_and_cache_admission(
     let mut visit = || {
         visit_dense_attribute_messages_from_source(
             &stored,
-            AccessMode::ReadOnly,
             &info,
             RelativeAddress::new(0),
             widths,

@@ -295,7 +295,6 @@ impl FixtureStorage<'_> {
                         let mut messages = Vec::new();
                         attribute::visit_dense_attribute_messages_from_source(
                             &self.source,
-                            AccessMode::ReadOnly,
                             &info,
                             heap,
                             self.widths,

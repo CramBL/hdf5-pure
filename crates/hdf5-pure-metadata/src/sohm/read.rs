@@ -5,7 +5,6 @@ use hdf5_pure_core::FormatError;
 use hdf5_pure_core::MessageType;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::RelativeAddress;
-use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::BTreeV2Header;
 use hdf5_pure_format::__private::DecodeFrame as _;
 use hdf5_pure_format::__private::FHEAP_ID_LEN;
@@ -77,8 +76,7 @@ pub fn read_table_from_source(
 /// Reads a message body from the shared-message heap for `message_type`.
 ///
 /// The caller can parse the returned bytes as an object header message of `message_type`.
-/// Borrows resident heap metadata through `source`. Read-write access requires complete
-/// validation of checksummed direct blocks before reading a managed heap object.
+/// Borrows resident heap metadata through `source`.
 ///
 /// # Errors
 ///
@@ -89,7 +87,6 @@ pub fn read_table_from_source(
 /// [`FractalHeapIdLayout::parse`], or [`HeapObjectReader::read`].
 pub(crate) fn read_heap_message(
     source: StoredBytes<'_>,
-    access_mode: AccessMode,
     table: &SohmTable,
     message_type: MessageType,
     heap_id: &[u8; FHEAP_ID_LEN],
@@ -97,7 +94,6 @@ pub(crate) fn read_heap_message(
 ) -> Result<Vec<u8>, FormatError> {
     read_heap_message_with(
         HeapSource::resident(source),
-        access_mode,
         table,
         message_type,
         heap_id,
@@ -112,7 +108,6 @@ pub(crate) fn read_heap_message(
 /// Returns the errors of [`read_heap_message`], and source errors if a read fails.
 pub(crate) fn read_heap_message_from_source(
     source: &dyn ReadAt<RelativeAddress>,
-    access_mode: AccessMode,
     table: &SohmTable,
     message_type: MessageType,
     heap_id: &[u8; FHEAP_ID_LEN],
@@ -120,7 +115,6 @@ pub(crate) fn read_heap_message_from_source(
 ) -> Result<Vec<u8>, FormatError> {
     read_heap_message_with(
         HeapSource::new(source),
-        access_mode,
         table,
         message_type,
         heap_id,
@@ -130,7 +124,6 @@ pub(crate) fn read_heap_message_from_source(
 
 fn read_heap_message_with(
     source: HeapSource<'_>,
-    access_mode: AccessMode,
     table: &SohmTable,
     message_type: MessageType,
     heap_id: &[u8; FHEAP_ID_LEN],
@@ -140,7 +133,7 @@ fn read_heap_message_with(
     let (heap, _) = fractal_heap::read_header_and_range_from_source(&source, heap_address, widths)?;
     let layout = FractalHeapIdLayout::new(&heap, widths.offsets, widths.lengths);
     let id = layout.parse(heap_id)?;
-    HeapObjectReader::new(source, heap, heap_address, access_mode, widths).read(id)
+    HeapObjectReader::new(source, heap, heap_address, widths).read(id)
 }
 
 /// A shared-message B-tree header with a checked client type and record size.

@@ -884,7 +884,7 @@ fn caller_supplied_regions_parse_c_written_heap_blocks(
 }
 
 #[test]
-fn edits_reject_corrupt_checksummed_direct_blocks() {
+fn reads_and_edits_reject_corrupt_checksummed_direct_blocks() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("corrupt_direct.h5");
     write_dense_group(&path, 16);
@@ -933,24 +933,20 @@ fn edits_reject_corrupt_checksummed_direct_blocks() {
     zeroed[checksum_at..checksum_at + DIRECT_BLOCK_CHECKSUM_LEN].fill(0);
     let computed = hdf5_pure_format::__private::jenkins_lookup3(&zeroed);
     std::fs::write(&path, &bytes).unwrap();
-    assert_eq!(
-        File::from_bytes(bytes.clone())
-            .unwrap()
-            .dataset("g/d0")
-            .unwrap()
-            .read::<i32>()
-            .unwrap(),
-        vec![0]
-    );
-    assert_eq!(
-        File::open(&path)
-            .unwrap()
-            .dataset("g/d0")
-            .unwrap()
-            .read::<i32>()
-            .unwrap(),
-        vec![0]
-    );
+    let mismatch = FormatError::ChecksumMismatch {
+        expected: stored,
+        computed,
+    };
+    for file in [
+        File::from_bytes(bytes.clone()).unwrap(),
+        File::open(&path).unwrap(),
+    ] {
+        let error = file.dataset("g/d0").unwrap_err();
+        assert!(
+            matches!(&error, Error::Format(error) if *error == mismatch),
+            "{error:?}"
+        );
+    }
     {
         let session = session::open_rw(&path).unwrap();
         session.root().delete("g/d0").unwrap();
@@ -958,13 +954,7 @@ fn edits_reject_corrupt_checksummed_direct_blocks() {
         let Error::Format(error) = error else {
             panic!("expected format error, got {error:?}")
         };
-        assert_eq!(
-            error,
-            FormatError::ChecksumMismatch {
-                expected: stored,
-                computed
-            }
-        );
+        assert_eq!(error, mismatch);
     }
     assert_eq!(
         &std::fs::read(&path).unwrap()[block_at..block_end],

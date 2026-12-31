@@ -817,11 +817,10 @@ recorded within that manager describe logical heap space and are excluded from f
 reclamation. Invalid or unsupported manager metadata prevents reclamation of the heap.
 
 Before editing or reclaiming a checksummed fractal-heap direct block, the editor verifies the
-complete block's checksum. Read-only heap
-object lookups may read only a block prefix and the object bytes. Those bounded reads
-validate structural fields and object bounds without establishing the complete block's checksum
-integrity. In a filtered heap, the whole direct block is read and decoded for a lookup, and the
-editor validates the checksum on the decoded bytes.
+complete block's checksum. Heap object lookups verify it too, whether the file is open for reading
+or for editing: the first lookup in a block reads the complete block, and later lookups by the same
+reader read only the block prefix and the object bytes. In a filtered heap, the whole direct block
+is read and decoded for a lookup, and the checksum is validated on the decoded bytes.
 
 In a persistent paged file ([`FileSpaceStrategy::Page`](crate::FileSpaceStrategy::Page)), PAGE separates raw-data allocations from metadata allocations. An array chunk index allocated beside its chunk data shares that raw-data allocation. Version 2 B-tree chunk indexes remain metadata. An allocation is served from free space of the page type it is writing, or from a page that is wholly free, so reuse cannot make metadata and raw data share a page. From a recognized generic-large PAGE section, complete interior pages are seeded as raw pages, while partial edges remain unclassified. Freed index storage with an established metadata page type follows the metadata reuse rules. A partial-page region whose type remains unknown or has conflicting evidence is unavailable for reuse until the whole page is free.
 

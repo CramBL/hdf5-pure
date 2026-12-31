@@ -366,6 +366,31 @@ fn libhdf5_declares_a_seventeen_byte_shared_message_btree_stride_at_narrow_offse
     );
 }
 
+#[cfg(target_endian = "little")]
+#[test]
+fn a_damaged_shared_message_heap_block_is_rejected() {
+    let fixture = list_fixture(4);
+    let mut image = fs::read(&fixture.path).unwrap();
+    let block_at = bytes::sole_signature(&image, test_util::fractal_heap::DIRECT_BLOCK_SIGNATURE);
+    let name_at = image[block_at..]
+        .windows(SHARED_ATTR.len())
+        .position(|window| window == SHARED_ATTR.as_bytes())
+        .expect("the heap block holds the shared attribute");
+    image[block_at + name_at] ^= 1;
+    fs::write(&fixture.path, &image).unwrap();
+
+    for file in [
+        File::from_bytes(image).unwrap(),
+        File::open(&fixture.path).unwrap(),
+    ] {
+        let error = file.group("g1").unwrap().attrs().unwrap_err();
+        assert!(
+            matches!(error, Error::Format(FormatError::ChecksumMismatch { .. })),
+            "{error:?}"
+        );
+    }
+}
+
 /// A message shared by many objects is one message: every user must read the
 /// same value, and the count of users is not something the heap entry records
 /// per user.

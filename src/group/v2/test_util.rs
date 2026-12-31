@@ -36,7 +36,6 @@ pub(super) fn assert_dense_walk(bytes: &[u8], region: &str) {
     let walk_resident = || {
         group_v2::resolve_group_entries_from_bytes(
             PhysicalBytes::new(bytes, AddressMap::from_effective_base(BaseAddress::new(0))),
-            AccessMode::ReadOnly,
             &header,
             widths,
             None,
@@ -64,7 +63,6 @@ pub(super) fn assert_dense_walk(bytes: &[u8], region: &str) {
             &source,
             AddressMap::from_effective_base(BaseAddress::new(0)),
         ),
-        AccessMode::ReadOnly,
         &link_info,
         fh_addr,
         widths,

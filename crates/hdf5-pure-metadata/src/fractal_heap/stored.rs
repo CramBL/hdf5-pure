@@ -14,7 +14,6 @@ use hdf5_pure_core::FormatError;
 use hdf5_pure_core::MetadataBytes;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::RelativeAddress;
-use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::FractalHeapHeader;
 use hdf5_pure_format::__private::FractalHeapHeaderLocator;
@@ -154,13 +153,12 @@ pub fn read_header_and_range_from_source(
 /// huge-object index records, successful direct-block checksum validation, the most recently
 /// decoded filtered direct block, and unfiltered direct blocks read in full.
 ///
-/// For unfiltered managed objects, the reader reads only the block prefix and object bytes unless
-/// checksum validation is required or [`Self::with_direct_block_cache`] is enabled for a block
-/// within the cache budget. When [`Self::with_direct_block_cache`] is enabled without required
-/// checksum validation, the reader falls back to prefix and object reads if a block's tail is
-/// truncated. Read-write lookups require complete validation of checksummed direct blocks. For
-/// filtered objects, the reader decodes the complete direct block or huge-object allocation
-/// before returning its bytes. Tiny-object bytes are copied from the parsed ID.
+/// The first lookup in a checksummed direct block reads the complete block and verifies its
+/// checksum. In a heap without block checksums, the reader reads only the block prefix and object
+/// bytes unless [`Self::with_direct_block_cache`] is enabled for a block within the cache budget,
+/// and falls back to those reads if the block's tail is truncated. For filtered objects, the
+/// reader decodes the complete direct block or huge-object allocation before returning its bytes.
+/// Tiny-object bytes are copied from the parsed ID.
 #[derive(Debug)]
 pub struct HeapObjectReader<'a> {
     source: HeapSource<'a>,
@@ -170,20 +168,18 @@ pub struct HeapObjectReader<'a> {
 impl<'a> HeapObjectReader<'a> {
     /// Binds the heap's object reader to one source.
     ///
-    /// `owner` is the header's stored address. `access_mode` selects read-only lookup or
-    /// read-write checksum validation. Huge-object reads have [`HugeObjectReadLimits::UNLIMITED`].
+    /// `owner` is the header's stored address. Huge-object reads have
+    /// [`HugeObjectReadLimits::UNLIMITED`].
     pub fn new(
         source: HeapSource<'a>,
         header: FractalHeapHeader,
         owner: RelativeAddress,
-        access_mode: AccessMode,
         widths: FormatWidths,
     ) -> Self {
         Self::with_huge_limits(
             source,
             header,
             owner,
-            access_mode,
             widths,
             HugeObjectReadLimits::UNLIMITED,
         )
@@ -191,17 +187,16 @@ impl<'a> HeapObjectReader<'a> {
 
     /// Creates a reader with caller-imposed huge-object payload and tracker limits.
     ///
-    /// The source and access requirements are those of [`Self::new`]. The reader checks payload
+    /// The source requirements are those of [`Self::new`]. The reader checks payload
     /// sizes before reading their bytes and tracker limits during index traversal.
     pub fn with_huge_limits(
         source: HeapSource<'a>,
         header: FractalHeapHeader,
         owner: RelativeAddress,
-        access_mode: AccessMode,
         widths: FormatWidths,
         limits: HugeObjectReadLimits,
     ) -> Self {
-        let reader = HeapObjectState::with_huge_limits(header, owner, access_mode, widths, limits);
+        let reader = HeapObjectState::with_huge_limits(header, owner, widths, limits);
         Self { source, reader }
     }
 
@@ -219,7 +214,8 @@ impl<'a> HeapObjectReader<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::MissingFractalHeapBlock`] for an unallocated managed block,
+    /// Returns [`FormatError::ChecksumMismatch`] if a direct block's checksum differs from its stored
+    /// value, [`FormatError::MissingFractalHeapBlock`] for an unallocated managed block,
     /// [`FormatError::HugeObjectNotFound`] for an absent huge-object key, and
     /// [`FormatError::ChunkedReadError`] if managed-block traversal exceeds its depth limit.
     ///

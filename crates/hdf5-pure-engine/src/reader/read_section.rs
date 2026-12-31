@@ -261,15 +261,12 @@ impl<'a> ReadSection<'a> {
         match physical.resident() {
             Some(bytes) => group_v2::resolve_group_entries_from_bytes(
                 bytes,
-                self.access_mode,
                 header,
                 self.format_widths(),
                 k,
                 projection,
             ),
-            None => {
-                group_v2::resolve_group_entries(physical, self.access_mode, header, k, projection)
-            }
+            None => group_v2::resolve_group_entries(physical, header, k, projection),
         }
     }
 

@@ -69,7 +69,6 @@ fn dense_reversion_preserves_encoded_records_and_prefix() {
     let mut bodies = BTreeMap::new();
     attribute::visit_dense_attribute_messages_from_source(
         &engine.opened_source().physical_view().stored(),
-        AccessMode::ReadWrite,
         &info,
         info.fractal_heap_address().unwrap(),
         crate::file_writer::WIDTHS,
