@@ -11,7 +11,7 @@ use hdf5_pure_format::__private::{
     FractalHeapBlockFilters, FractalHeapBlockLayout, FractalHeapDirectBlock,
     FractalHeapDirectBlockRef, FractalHeapHeader, FractalHeapHugeObjectId,
     FractalHeapHugeObjectLayout, FractalHeapHugeObjectRef, FractalHeapIdKind, FractalHeapIdView,
-    HugeIndirectKeyEncoding, Narrow as _,
+    FractalHeapObjectRef, HugeIndirectKeyEncoding, JenkinsLookup3, Narrow as _,
 };
 
 use super::stored::HeapSource;
@@ -422,7 +422,8 @@ impl HeapObjectState {
                         direct.decoded_size() <= MAX_CACHED_DIRECT_BLOCK_BYTES.to_u64();
                     let read_options = DirectBlockReadOptions {
                         require_checksum,
-                        read_full_block: require_checksum
+                        read_full_block: (require_checksum
+                            && (source.is_resident() || fits_cache_budget))
                             || (self.cache_unfiltered_direct_blocks && fits_cache_budget),
                         max_retained_bytes: MAX_CACHED_DIRECT_BLOCK_BYTES,
                     };
@@ -527,7 +528,55 @@ fn read_unfiltered_direct_block(
     let bytes = source.read_range(range)?;
     let region = FileRegion::new(range, &bytes)?;
     let object = reference.parse_object(region, heap_offset, object_length)?;
-    Ok((source.read_range(object.range())?.into_vec(), None))
+    let cached = if options.require_checksum {
+        verify_direct_block_checksum(source, reference, region, object)?;
+        Some(CachedDirectBlock {
+            address: direct.address(),
+            heap_offset: direct.heap_offset(),
+            decoded_size: direct.decoded_size(),
+            data_offset: range.length(),
+            bytes: None,
+            last_used: 0,
+        })
+    } else {
+        None
+    };
+    Ok((source.read_range(object.range())?.into_vec(), cached))
+}
+
+fn verify_direct_block_checksum(
+    source: &HeapSource<'_>,
+    reference: FractalHeapDirectBlockRef<'_>,
+    prefix_region: FileRegion<'_>,
+    object: FractalHeapObjectRef,
+) -> Result<(), FormatError> {
+    let expected = object.stored_checksum().ok_or_else(|| {
+        FormatError::Internal("checksummed fractal heap direct block has no stored checksum".into())
+    })?;
+    let block_range = reference.parse_range();
+    let prefix_range = reference.prefix_range()?;
+    let object_prefix_range = reference.object_prefix_range()?;
+    let mut checksum = JenkinsLookup3::new(block_range.length());
+    checksum.update(prefix_region.subregion(prefix_range)?.bytes())?;
+    // `H5HF__cache_dblock_verify_chksum` in H5HFcache.c, HDF5 2.2.0, hashes the embedded
+    // checksum field as four zero bytes.
+    checksum.update(&[0u8; DIRECT_BLOCK_CHECKSUM_LEN])?;
+    let mut start = object_prefix_range.end();
+    while let Some(remaining) = block_range
+        .end()
+        .checked_distance_from(start)
+        .filter(|&length| length != 0)
+    {
+        let window = FileRange::new(start, remaining.min(DIRECT_BLOCK_CHECKSUM_WINDOW_BYTES))?;
+        let window_bytes = source.read_range(window)?;
+        checksum.update(FileRegion::new(window, &window_bytes)?.bytes())?;
+        start = window.end();
+    }
+    let computed = checksum.finish()?;
+    if computed != expected {
+        return Err(FormatError::ChecksumMismatch { expected, computed });
+    }
+    Ok(())
 }
 
 #[derive(Debug)]
@@ -681,5 +730,9 @@ impl CachedDirectBlock {
     }
 }
 
-const MAX_CACHED_DIRECT_BLOCK_BYTES: usize = 256 * 1024;
+pub(super) const MAX_CACHED_DIRECT_BLOCK_BYTES: usize = 256 * 1024;
 const MAX_CACHED_DIRECT_BLOCKS: usize = 64;
+pub(super) const DIRECT_BLOCK_CHECKSUM_WINDOW_BYTES: u64 = 65_536;
+// Section `subsec_fmt4_infra_fractalheap`, version 4.0, defines the four-byte direct-block
+// checksum field.
+const DIRECT_BLOCK_CHECKSUM_LEN: usize = 4;
