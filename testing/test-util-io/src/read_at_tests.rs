@@ -5,8 +5,8 @@ use hdf5_pure_core::{FormatError, MetadataBytes, PhysicalAddress, RelativeAddres
 use rstest::rstest;
 
 use super::{
-    CountingReadAt, FailingReadAt, NonResidentBytes, ObservedReadAt, OriginReadAt,
-    UnreachableReadAt,
+    CorruptOnceReadAt, CountingReadAt, FailingReadAt, NonResidentBytes, ObservedReadAt,
+    OriginReadAt, UnreachableReadAt,
 };
 use crate::FailRule;
 
@@ -582,6 +582,27 @@ fn fault_rules_compare_read_offsets_and_lengths(
             assert_eq!(bytes.as_ptr(), data[start..].as_ptr());
         }
     }
+}
+
+#[test]
+fn corrupt_once_flips_one_byte_on_the_first_matching_read_only() {
+    let data = [0x11u8, 0x22, 0x33, 0x44];
+    let reader = CorruptOnceReadAt::new(data.as_slice(), 2);
+    assert!(!reader.flipped());
+    assert_eq!(
+        reader
+            .read_metadata(PhysicalAddress::new(0), 2)
+            .unwrap()
+            .as_ref(),
+        &[0x11, 0x22]
+    );
+    assert!(!reader.flipped());
+    let corrupted = reader.read_metadata(PhysicalAddress::new(1), 3).unwrap();
+    assert_eq!(corrupted.offset(), 1);
+    assert_eq!(corrupted.as_ref(), &[0x22, 0x33 ^ 0xff, 0x44]);
+    assert!(reader.flipped());
+    let retry = reader.read_metadata(PhysicalAddress::new(1), 3).unwrap();
+    assert_eq!(retry.as_ref(), &[0x22, 0x33, 0x44]);
 }
 
 #[derive(Debug)]
