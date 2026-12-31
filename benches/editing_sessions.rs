@@ -176,33 +176,30 @@ fn build_small_batch_template(
 ) -> Vec<u8> {
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(file_space.settings());
-    builder
-        .create_group_with(BATCH_GROUP_NAME, |batch| {
+    builder.create_group_with(BATCH_GROUP_NAME, |batch| {
+        batch
+            .create_dataset(BATCH_ATTRIBUTE_DATASET_NAME)
+            .with_data(&[1_i64, 2, 3, 4])
+            .set_attr(
+                MultiObjectTree::COUNTER_ATTRIBUTE,
+                AttrValue::I64(MultiObjectTree::INITIAL_COUNTER),
+            );
+        batch
+            .create_dataset(BATCH_OVERWRITE_DATASET_NAME)
+            .with_data(initial_overwrite);
+        batch
+            .create_dataset(BATCH_REMOVABLE_DATASET_NAME)
+            .with_data(removable_payload);
+        for sibling_index in 0..BATCH_SIBLING_COUNT {
             batch
-                .create_dataset(BATCH_ATTRIBUTE_DATASET_NAME)
-                .with_data(&[1_i64, 2, 3, 4])
+                .create_dataset(&batch_sibling_name(sibling_index))
+                .with_data(sibling_values)
                 .set_attr(
-                    MultiObjectTree::COUNTER_ATTRIBUTE,
-                    AttrValue::I64(MultiObjectTree::INITIAL_COUNTER),
+                    MultiObjectTree::DATASET_INDEX_ATTRIBUTE,
+                    AttrValue::I64(i64::try_from(sibling_index).unwrap()),
                 );
-            batch
-                .create_dataset(BATCH_OVERWRITE_DATASET_NAME)
-                .with_data(initial_overwrite);
-            batch
-                .create_dataset(BATCH_REMOVABLE_DATASET_NAME)
-                .with_data(removable_payload);
-            for sibling_index in 0..BATCH_SIBLING_COUNT {
-                batch
-                    .create_dataset(&batch_sibling_name(sibling_index))
-                    .with_data(sibling_values)
-                    .set_attr(
-                        MultiObjectTree::DATASET_INDEX_ATTRIBUTE,
-                        AttrValue::I64(i64::try_from(sibling_index).unwrap()),
-                    );
-            }
-            Ok(())
-        })
-        .unwrap();
+        }
+    });
     builder.finish().unwrap()
 }
 

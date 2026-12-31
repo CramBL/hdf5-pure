@@ -1,8 +1,10 @@
 #![cfg(feature = "libhdf5")]
 
+use core::panic::AssertUnwindSafe;
+use std::panic;
+
 use hdf5_pure::AttrValue;
 use hdf5_pure::FileBuilder;
-use hdf5_pure::FormatError;
 use hdf5_pure::LibVer;
 
 #[test]
@@ -11,31 +13,30 @@ fn c_reads_attached_and_detached_group_hierarchies() {
     let path = dir.path().join("groups.h5");
     let mut builder = FileBuilder::new();
     builder.with_libver_bounds(LibVer::Earliest, LibVer::V18);
-    builder
-        .create_group_with("attached", |group| {
-            group.set_attr("version", AttrValue::I32(7));
-            group.create_dataset("data").with_data::<i32>(&[1, 2, 3]);
-            group.create_group_with("nested", |nested| {
-                nested.set_attr("scale", AttrValue::F64(0.5));
-                nested
-                    .create_dataset("values")
-                    .with_data::<f64>(&[4.0, 5.0]);
-                Ok(())
-            })?;
-            let mut detached = group.create_group("detached");
-            detached.create_dataset("data").with_data::<i32>(&[42]);
-            detached.set_attr("version", AttrValue::I32(1));
-            group.add_group(detached.finish());
-            let error = group
-                .create_group_with("failed", |failed| {
-                    failed.create_dataset("data").with_data::<i32>(&[0]);
-                    Err(FormatError::InvalidLinkName("callback error".into()))
-                })
-                .unwrap_err();
-            assert_eq!(error, FormatError::InvalidLinkName("callback error".into()));
-            Ok(())
-        })
-        .unwrap();
+    builder.create_group_with("attached", |group| {
+        group.set_attr("version", AttrValue::I32(7));
+        group.create_dataset("data").with_data::<i32>(&[1, 2, 3]);
+        group.create_group_with("nested", |nested| {
+            nested.set_attr("scale", AttrValue::F64(0.5));
+            nested
+                .create_dataset("values")
+                .with_data::<f64>(&[4.0, 5.0]);
+        });
+        let mut detached = group.create_group("detached");
+        detached.create_dataset("data").with_data::<i32>(&[42]);
+        detached.set_attr("version", AttrValue::I32(1));
+        group.add_group(detached.finish());
+        let panicked = panic::catch_unwind(AssertUnwindSafe(|| {
+            group.create_group_with("failed", |failed| {
+                failed.create_dataset("data").with_data::<i32>(&[0]);
+                panic!("callback panic");
+            });
+        }));
+        assert_eq!(
+            panicked.unwrap_err().downcast_ref::<&str>(),
+            Some(&"callback panic")
+        );
+    });
     let mut detached = builder.create_group("detached");
     detached.create_dataset("data").with_data::<i32>(&[8, 9]);
     builder.add_group(detached.finish());

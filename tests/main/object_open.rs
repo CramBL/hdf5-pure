@@ -24,14 +24,11 @@ fn file_and_group_object_open_groups_datasets_and_committed_datatypes(
 ) {
     let mut builder = FileBuilder::new();
     builder.commit_datatype("root_type", Datatype::f64());
-    builder
-        .create_group_with("nested", |group| {
-            group.create_dataset("values").with_data::<i32>(&[10, 20]);
-            group.commit_datatype("inner_type", Datatype::i32());
-            group.create_group_with("leaf", |_| Ok(()))?;
-            Ok(())
-        })
-        .unwrap();
+    builder.create_group_with("nested", |group| {
+        group.create_dataset("values").with_data::<i32>(&[10, 20]);
+        group.commit_datatype("inner_type", Datatype::i32());
+        group.create_group_with("leaf", |_| {});
+    });
     builder
         .create_dataset("refs")
         .with_path_references(&["nested"]);
@@ -286,12 +283,9 @@ fn object_open_handles_staged_creations_discarded_stale_and_closed_handles() {
     let path = dir.path().join("staged-object-open.h5");
     let mut builder = FileBuilder::new();
     builder.commit_datatype("replaced", Datatype::f64());
-    builder
-        .create_group_with("existing", |group| {
-            group.create_dataset("kept").with_data::<i32>(&[5]);
-            Ok(())
-        })
-        .unwrap();
+    builder.create_group_with("existing", |group| {
+        group.create_dataset("kept").with_data::<i32>(&[5]);
+    });
     builder
         .create_dataset("refs")
         .with_path_references(&["existing"]);

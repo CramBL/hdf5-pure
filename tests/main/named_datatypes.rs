@@ -139,12 +139,9 @@ fn file_builder_counts_committed_datatype_references_from_all_attribute_owners()
         builder.with_offset_width(OffsetWidth::Two);
         builder.commit_datatype("string", datatype.clone());
         builder.set_attr_committed("label", value.clone(), "string");
-        builder
-            .create_group_with("group", |group| {
-                group.set_attr_committed("label", value.clone(), "/string");
-                Ok(())
-            })
-            .unwrap();
+        builder.create_group_with("group", |group| {
+            group.set_attr_committed("label", value.clone(), "/string");
+        });
         builder
             .create_dataset("dataset")
             .with_data::<u8>(&[5])
@@ -287,12 +284,9 @@ fn staged_group_named_datatypes_is_empty_for_new_and_replacement_groups() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("staged-named-datatypes.h5");
     let mut builder = FileBuilder::new();
-    builder
-        .create_group_with("replaced", |group| {
-            group.commit_datatype("old_type", Datatype::i32());
-            Ok(())
-        })
-        .unwrap();
+    builder.create_group_with("replaced", |group| {
+        group.commit_datatype("old_type", Datatype::i32());
+    });
     builder.write(&path).unwrap();
 
     let file = session::open_rw(&path).unwrap();
@@ -333,13 +327,10 @@ fn replacing_a_committed_datatype_excludes_it_from_listings_and_datatype_lookups
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("replace-committed-datatype.h5");
     let mut builder = FileBuilder::new();
-    builder
-        .create_group_with("types", |group| {
-            group.commit_datatype("kept", Datatype::i32());
-            group.commit_datatype("replaced", Datatype::f64());
-            Ok(())
-        })
-        .unwrap();
+    builder.create_group_with("types", |group| {
+        group.commit_datatype("kept", Datatype::i32());
+        group.commit_datatype("replaced", Datatype::f64());
+    });
     builder.write(&path).unwrap();
 
     let file = session::open_rw(&path).unwrap();

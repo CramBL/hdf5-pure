@@ -419,16 +419,13 @@ fn attribute_commit_edits_root_nested_group_dataset_and_committed_datatype_at_fi
     builder.with_libver_bounds(LibVer::V110, LibVer::V114);
     builder.set_attr("root_old", AttrValue::I64(1));
     builder.commit_datatype("mytype", Datatype::i32());
-    builder
-        .create_group_with("nested", |group| {
-            group.set_attr("grp_old", AttrValue::I64(2));
-            group
-                .create_dataset("ds")
-                .with_data::<i32>(&[7, 8, 9])
-                .set_attr("ds_old", AttrValue::I64(3));
-            Ok(())
-        })
-        .unwrap();
+    builder.create_group_with("nested", |group| {
+        group.set_attr("grp_old", AttrValue::I64(2));
+        group
+            .create_dataset("ds")
+            .with_data::<i32>(&[7, 8, 9])
+            .set_attr("ds_old", AttrValue::I64(3));
+    });
     builder.write(&path).unwrap();
 
     let mut engine = support::open_engine(
@@ -645,15 +642,12 @@ fn attribute_commit_scales_with_path_depth_on_two_hundred_fifty_sibling_objects(
             .create_dataset(&format!("sibling_{i:03}"))
             .with_data::<u8>(&[u8::try_from(i % 251).unwrap(); 32]);
     }
-    builder
-        .create_group_with("branch", |group| {
-            group
-                .create_dataset("leaf")
-                .with_data::<i32>(&[5, 6, 7])
-                .set_attr("version", AttrValue::I64(1));
-            Ok(())
-        })
-        .unwrap();
+    builder.create_group_with("branch", |group| {
+        group
+            .create_dataset("leaf")
+            .with_data::<i32>(&[5, 6, 7])
+            .set_attr("version", AttrValue::I64(1));
+    });
     builder.write(&path).unwrap();
 
     let reads = Arc::new(Mutex::new(Vec::new()));

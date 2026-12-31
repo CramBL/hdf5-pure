@@ -36,8 +36,7 @@ use hdf5_pure_format::__private::Narrow as _;
 /// builder.create_group_with("nested", |group| {
 ///     group.with_link_creation_order(CreationOrder::Tracked);
 ///     group.create_dataset("first").with_data(&[1]);
-///     Ok(())
-/// })?;
+/// });
 /// let file = File::from_bytes(builder.finish()?)?;
 /// assert_eq!(file.root().link_creation_order()?, CreationOrder::Indexed);
 /// assert_eq!(file.group("nested")?.link_creation_order()?, CreationOrder::Tracked);

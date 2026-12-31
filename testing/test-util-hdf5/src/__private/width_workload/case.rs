@@ -139,8 +139,7 @@ impl Case {
                     .create_dataset(&format!("member_{value}"))
                     .with_data::<u32>(&[value; 3]);
             }
-            Ok(())
-        })?;
+        });
         builder.create_group_with("data", |group| {
             let series = group.create_dataset("series");
             series
@@ -161,8 +160,7 @@ impl Case {
             group
                 .create_dataset("strings")
                 .with_vlen_strings(&["alpha", "", "ζ"]);
-            Ok(())
-        })?;
+        });
         builder.create_group_with("holes", |group| {
             for index in 0..4 {
                 group
@@ -172,8 +170,7 @@ impl Case {
                     .create_dataset(&format!("spacer_{index}"))
                     .with_data::<u8>(&[31; 64]);
             }
-            Ok(())
-        })?;
+        });
         builder.write(path)
     }
 

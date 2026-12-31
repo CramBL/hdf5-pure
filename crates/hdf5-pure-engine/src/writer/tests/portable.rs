@@ -58,12 +58,9 @@ fn sample_builder() -> FileBuilder {
     builder
         .create_dataset("values")
         .with_data::<f64>(&[1.0, 2.0]);
-    builder
-        .create_group_with("nested", |group| {
-            group.create_dataset("counts").with_data::<i32>(&[3, 4]);
-            Ok(())
-        })
-        .unwrap();
+    builder.create_group_with("nested", |group| {
+        group.create_dataset("counts").with_data::<i32>(&[3, 4]);
+    });
     builder
 }
 

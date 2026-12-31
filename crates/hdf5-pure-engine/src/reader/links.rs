@@ -56,7 +56,7 @@ use crate::error::Error;
 ///
 /// let mut builder = FileBuilder::new();
 /// builder.create_dataset("first").with_data(&[1_i32]);
-/// builder.create_group_with("sub", |_| Ok(()))?;
+/// builder.create_group_with("sub", |_| {});
 /// let file = File::from_bytes(builder.finish()?)?;
 ///
 /// let mut links: Vec<Link> = file.root().links()?.collect::<Result<_, Error>>()?;

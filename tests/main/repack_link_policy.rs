@@ -91,7 +91,7 @@ fn repack_preserves_independent_group_info_fields(
 #[test]
 fn new_groups_omit_default_group_info_fields() {
     let mut builder = FileBuilder::new();
-    builder.create_group_with("child", |_| Ok(())).unwrap();
+    builder.create_group_with("child", |_| {});
     let bytes = builder.finish().unwrap();
     let file = File::from_bytes(bytes.clone()).unwrap();
     let expected = group_info::GroupInfo {

@@ -169,29 +169,26 @@ fn assert_attribute_edit(
 fn build_attribute_template(file_scale: FileScale, attribute_edit: AttributeEdit) -> Vec<u8> {
     let mut builder = FileBuilder::new();
     add_sibling_datasets(&mut builder, file_scale);
-    builder
-        .create_group_with(OUTER_GROUP_NAME, |outer| {
-            outer.create_group_with(INNER_GROUP_NAME, |inner| {
-                let target = inner
-                    .create_dataset(TARGET_DATASET_NAME)
-                    .with_data(&[1_i64, 2, 3, 4]);
-                match attribute_edit {
-                    AttributeEdit::Compact | AttributeEdit::Growing => {
-                        target.set_attr(COMPACT_ATTRIBUTE_NAME, AttrValue::I64(INITIAL_COUNTER));
-                    }
-                    AttributeEdit::Dense => {
-                        for index in 0..DENSE_INITIAL_ATTRIBUTE_COUNT {
-                            target.set_attr(
-                                &format!("attr_{index}"),
-                                AttrValue::I64(i64::try_from(index).unwrap()),
-                            );
-                        }
+    builder.create_group_with(OUTER_GROUP_NAME, |outer| {
+        outer.create_group_with(INNER_GROUP_NAME, |inner| {
+            let target = inner
+                .create_dataset(TARGET_DATASET_NAME)
+                .with_data(&[1_i64, 2, 3, 4]);
+            match attribute_edit {
+                AttributeEdit::Compact | AttributeEdit::Growing => {
+                    target.set_attr(COMPACT_ATTRIBUTE_NAME, AttrValue::I64(INITIAL_COUNTER));
+                }
+                AttributeEdit::Dense => {
+                    for index in 0..DENSE_INITIAL_ATTRIBUTE_COUNT {
+                        target.set_attr(
+                            &format!("attr_{index}"),
+                            AttrValue::I64(i64::try_from(index).unwrap()),
+                        );
                     }
                 }
-                Ok(())
-            })
-        })
-        .unwrap();
+            }
+        });
+    });
     builder.finish().unwrap()
 }
 
@@ -220,17 +217,14 @@ fn build_overwrite_template(
 ) -> Vec<u8> {
     let mut builder = FileBuilder::new();
     add_sibling_datasets(&mut builder, file_scale);
-    builder
-        .create_group_with(OUTER_GROUP_NAME, |outer| {
-            outer.create_group_with(INNER_GROUP_NAME, |inner| {
-                let target = inner.create_dataset(TARGET_DATASET_NAME).with_data(initial);
-                if matches!(dataset_layout, DatasetLayout::Chunked) {
-                    target.with_chunks(&[OVERWRITE_CHUNK_ELEMENTS]);
-                }
-                Ok(())
-            })
-        })
-        .unwrap();
+    builder.create_group_with(OUTER_GROUP_NAME, |outer| {
+        outer.create_group_with(INNER_GROUP_NAME, |inner| {
+            let target = inner.create_dataset(TARGET_DATASET_NAME).with_data(initial);
+            if matches!(dataset_layout, DatasetLayout::Chunked) {
+                target.with_chunks(&[OVERWRITE_CHUNK_ELEMENTS]);
+            }
+        });
+    });
     builder.finish().unwrap()
 }
 
@@ -302,33 +296,27 @@ fn assert_group_mutation(
 fn build_group_mutation_template(file_scale: FileScale, payload: &[f64]) -> Vec<u8> {
     let mut builder = FileBuilder::new();
     add_sibling_datasets(&mut builder, file_scale);
-    builder
-        .create_group_with(OUTER_GROUP_NAME, |outer| {
-            outer.create_group_with(INNER_GROUP_NAME, |inner| {
-                inner
-                    .create_dataset(ANCHOR_DATASET_NAME)
-                    .with_data(&[1_i64, 2, 3, 4]);
-                inner
-                    .create_dataset(REMOVABLE_DATASET_NAME)
-                    .with_data(payload);
-                Ok(())
-            })
-        })
-        .unwrap();
+    builder.create_group_with(OUTER_GROUP_NAME, |outer| {
+        outer.create_group_with(INNER_GROUP_NAME, |inner| {
+            inner
+                .create_dataset(ANCHOR_DATASET_NAME)
+                .with_data(&[1_i64, 2, 3, 4]);
+            inner
+                .create_dataset(REMOVABLE_DATASET_NAME)
+                .with_data(payload);
+        });
+    });
     builder.finish().unwrap()
 }
 
 fn add_sibling_datasets(builder: &mut FileBuilder, file_scale: FileScale) {
-    builder
-        .create_group_with(SIBLINGS_GROUP_NAME, |siblings| {
-            for index in 0..file_scale.sibling_datasets() {
-                siblings
-                    .create_dataset(&format!("sibling_{index:03}"))
-                    .with_data(&[i64::try_from(index).unwrap()]);
-            }
-            Ok(())
-        })
-        .unwrap();
+    builder.create_group_with(SIBLINGS_GROUP_NAME, |siblings| {
+        for index in 0..file_scale.sibling_datasets() {
+            siblings
+                .create_dataset(&format!("sibling_{index:03}"))
+                .with_data(&[i64::try_from(index).unwrap()]);
+        }
+    });
 }
 
 fn open_editing_session_on_copy(path: &Path, template: &[u8]) -> File {

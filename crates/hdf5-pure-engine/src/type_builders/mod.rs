@@ -2464,8 +2464,7 @@ impl GroupBuilder {
     ///     for index in 0..3 {
     ///         group.create_dataset(&format!("value_{index}")).with_data(&[index]);
     ///     }
-    ///     Ok(())
-    /// })?;
+    /// });
     /// let bytes = builder.finish()?;
     /// assert_eq!(&bytes[..4], b"\x89HDF");
     /// # Ok::<(), hdf5_pure_engine::Error>(())
@@ -2484,8 +2483,8 @@ impl GroupBuilder {
     /// When tracking is enabled, the writer assigns zero-based creation-order values in the order
     /// links are attached to this group across [`Self::create_dataset`], [`Self::commit_datatype`],
     /// [`Self::add_group`], and [`Self::create_group_with`]. The writer assigns the creation-order
-    /// value of a [`Self::create_group`] child when [`Self::add_group`] attaches it. When
-    /// [`Self::create_group_with`] returns an error, the writer leaves the creation-order counter
+    /// value of a [`Self::create_group`] child when [`Self::add_group`] attaches it. If a
+    /// [`Self::create_group_with`] callback panics, the writer leaves the creation-order counter
     /// unchanged.
     ///
     /// # Examples
@@ -2498,8 +2497,7 @@ impl GroupBuilder {
     ///     group.with_link_creation_order(CreationOrder::Indexed);
     ///     group.create_dataset("second").with_data(&[2]);
     ///     group.create_dataset("first").with_data(&[1]);
-    ///     Ok(())
-    /// })?;
+    /// });
     /// let bytes = builder.finish()?;
     /// assert_eq!(&bytes[..4], b"\x89HDF");
     /// # Ok::<(), hdf5_pure_engine::Error>(())
@@ -2535,17 +2533,13 @@ impl GroupBuilder {
 
     /// Configures and attaches a subgroup under `name`.
     ///
-    /// Calls `configure` once with a temporary builder, then attaches the finished group when
-    /// `configure` succeeds. The writer attaches the group under `name`, including when the
-    /// callback replaces the builder. If `configure` returns an error or panics, the writer leaves
-    /// this group's staged subgroups unchanged.
-    /// The writer checks link-name uniqueness, staged datasets, and attributes when writing the
-    /// file.
+    /// Calls `configure` once with a temporary builder, then attaches the finished group. The
+    /// writer attaches the group under `name`, including when `configure` replaces the builder.
+    /// If `name` is empty, is `.`, or contains `/` or a NUL byte, the writer skips `configure` and
+    /// returns [`FormatError::InvalidLinkName`] when producing output.
     ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidLinkName`] if `name` is empty, is `.`, or contains `/` or a
-    /// NUL byte, before calling `configure`. Returns the callback's error if `configure` fails.
+    /// If `configure` panics, the writer leaves this group's staged subgroups unchanged. When
+    /// producing output, the writer checks link-name uniqueness, staged datasets, and attributes.
     ///
     /// # Examples
     ///
@@ -2559,10 +2553,8 @@ impl GroupBuilder {
     ///     run.create_dataset("time").with_data(&[0.0, 1.0]);
     ///     run.create_group_with("sensor", |sensor| {
     ///         sensor.create_dataset("values").with_data(&[12, 15]);
-    ///         Ok(())
-    ///     })?;
-    ///     Ok(())
-    /// })?;
+    ///     });
+    /// });
     /// let bytes = builder.finish()?;
     /// assert_eq!(&bytes[..4], b"\x89HDF");
     /// # Ok::<(), Error>(())
@@ -2570,9 +2562,10 @@ impl GroupBuilder {
     pub fn create_group_with(
         &mut self,
         name: &str,
-        configure: impl FnOnce(&mut Self) -> Result<(), FormatError>,
-    ) -> Result<(), FormatError> {
-        self.contents.create_group_with(name, configure)
+        configure: impl FnOnce(&mut Self),
+    ) -> &mut Self {
+        self.contents.create_group_with(name, configure);
+        self
     }
 
     /// Attaches a finished subgroup to this group.
@@ -2625,22 +2618,13 @@ impl GroupBuilder {
         FinishedGroup { name, contents }
     }
 
-    /// Configures a detached group with a parsed name and finishes it after `configure` succeeds.
-    ///
-    /// The returned group's name is `name`, including when `configure` replaces the builder.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidLinkName`] if `name` is empty, is `.`, or contains `/` or a
-    /// NUL byte, before calling `configure`. Returns the callback's error if `configure` fails.
-    pub(crate) fn build_with(
-        name: &str,
-        configure: impl FnOnce(&mut Self) -> Result<(), FormatError>,
-    ) -> Result<FinishedGroup, FormatError> {
-        let name = PathComponent::new(name)
-            .ok_or_else(|| FormatError::InvalidLinkName(name.to_owned()))?;
+    /// Configures a detached group under `name`, skipping `configure` when `name` is invalid.
+    pub(crate) fn build_with(name: &str, configure: impl FnOnce(&mut Self)) -> FinishedGroup {
+        let Some(name) = PathComponent::new(name) else {
+            return Self::from_name(Err(FormatError::InvalidLinkName(name.to_owned()))).finish();
+        };
         let mut builder = Self::from_name(Ok(PathComponentBuf::from(name)));
-        configure(&mut builder)?;
+        configure(&mut builder);
         if builder
             .name
             .as_ref()
@@ -2650,7 +2634,7 @@ impl GroupBuilder {
         {
             builder.name = Ok(PathComponentBuf::from(name));
         }
-        Ok(builder.finish())
+        builder.finish()
     }
 }
 

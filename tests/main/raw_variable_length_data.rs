@@ -139,14 +139,13 @@ impl Placement {
                 configure(group.create_dataset("values"));
                 builder.add_group(group.finish());
             }
-            Self::NestedGroup => builder
-                .create_group_with("outer", |outer| {
+            Self::NestedGroup => {
+                builder.create_group_with("outer", |outer| {
                     outer.create_group_with("inner", |inner| {
                         configure(inner.create_dataset("values"));
-                        Ok(())
-                    })
-                })
-                .unwrap(),
+                    });
+                });
+            }
             Self::Root => configure(builder.create_dataset("values")),
         }
         builder

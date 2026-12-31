@@ -149,7 +149,7 @@ fn open_empty(path: &Path) -> File {
 fn open_with_staged_replacements(path: &Path) -> File {
     let mut builder = FileBuilder::new();
     builder.create_dataset("dataset").with_data(&[1i32]);
-    builder.create_group_with("group", |_| Ok(())).unwrap();
+    builder.create_group_with("group", |_| {});
     builder.write(path).unwrap();
     let file = crate::reader::test_util::open_rw(path).unwrap();
     delete_objects(&file);

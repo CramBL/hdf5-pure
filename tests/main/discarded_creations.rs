@@ -824,12 +824,9 @@ impl Fixture {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("file.h5");
         let mut builder = FileBuilder::new();
-        builder
-            .create_group_with("results", |group| {
-                group.create_dataset("stored").with_data(&[1]);
-                Ok(())
-            })
-            .unwrap();
+        builder.create_group_with("results", |group| {
+            group.create_dataset("stored").with_data(&[1]);
+        });
         builder
             .create_dataset("values")
             .with_data(&[1, 2])

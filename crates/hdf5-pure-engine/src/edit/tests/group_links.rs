@@ -573,9 +573,7 @@ fn bounded_dense_mutation_preserves_existing_children() {
     let path = dir.path().join("dense.h5");
     let mut builder = FileBuilder::new();
     for index in 0..12 {
-        builder
-            .create_group_with(&format!("group_{index}"), |_| Ok(()))
-            .unwrap();
+        builder.create_group_with(&format!("group_{index}"), |_| {});
     }
     builder.write(&path).unwrap();
     let mut engine = super::common::open_bounded_session(&path);
@@ -840,9 +838,7 @@ fn replaced_dense_metadata_is_reclaimed_after_publication(
     let path = dir.path().join("reclaim.h5");
     let mut builder = FileBuilder::new();
     for index in 0..12 {
-        builder
-            .create_group_with(&format!("group_{index}"), |_| Ok(()))
-            .unwrap();
+        builder.create_group_with(&format!("group_{index}"), |_| {});
     }
     builder
         .create_dataset("payload")
@@ -928,9 +924,7 @@ fn dense_metadata_write_failure_preserves_the_published_tree(
     let path = dir.path().join("rollback.h5");
     let mut builder = FileBuilder::new();
     for index in 0..12 {
-        builder
-            .create_group_with(&format!("group_{index}"), |_| Ok(()))
-            .unwrap();
+        builder.create_group_with(&format!("group_{index}"), |_| {});
     }
     builder.write(&path).unwrap();
     if let Some(indexed) = indexing {

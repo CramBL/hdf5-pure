@@ -89,50 +89,43 @@ impl<'a> MultiObjectTree<'a> {
     }
 
     /// Stages every group, dataset and attribute of the tree in a new [`FileBuilder`].
-    ///
-    /// # Panics
-    ///
-    /// Panics if a group cannot be built or an index exceeds [`i64::MAX`].
     pub fn build(&self) -> FileBuilder {
         let mut builder = FileBuilder::new();
         if let Some(settings) = self.file_space {
             builder.with_file_space_settings(settings);
         }
         for group_index in 0..self.group_count {
-            builder
-                .create_group_with(&Self::group_name(group_index), |group| {
+            builder.create_group_with(&Self::group_name(group_index), |group| {
+                group.set_attr(
+                    Self::GROUP_INDEX_ATTRIBUTE,
+                    AttrValue::I64(i64::try_from(group_index).unwrap()),
+                );
+                if let Some(payload) = self.payload_attribute {
                     group.set_attr(
-                        Self::GROUP_INDEX_ATTRIBUTE,
-                        AttrValue::I64(i64::try_from(group_index).unwrap()),
+                        Self::PAYLOAD_ATTRIBUTE,
+                        AttrValue::U8Array(payload.to_vec()),
+                    );
+                }
+                for dataset_index in 0..self.datasets_per_group {
+                    let dataset = group
+                        .create_dataset(&Self::dataset_name(dataset_index))
+                        .with_data(self.dataset_values);
+                    dataset.set_attr(
+                        Self::COUNTER_ATTRIBUTE,
+                        AttrValue::I64(Self::INITIAL_COUNTER),
+                    );
+                    dataset.set_attr(
+                        Self::DATASET_INDEX_ATTRIBUTE,
+                        AttrValue::I64(i64::try_from(dataset_index).unwrap()),
                     );
                     if let Some(payload) = self.payload_attribute {
-                        group.set_attr(
+                        dataset.set_attr(
                             Self::PAYLOAD_ATTRIBUTE,
                             AttrValue::U8Array(payload.to_vec()),
                         );
                     }
-                    for dataset_index in 0..self.datasets_per_group {
-                        let dataset = group
-                            .create_dataset(&Self::dataset_name(dataset_index))
-                            .with_data(self.dataset_values);
-                        dataset.set_attr(
-                            Self::COUNTER_ATTRIBUTE,
-                            AttrValue::I64(Self::INITIAL_COUNTER),
-                        );
-                        dataset.set_attr(
-                            Self::DATASET_INDEX_ATTRIBUTE,
-                            AttrValue::I64(i64::try_from(dataset_index).unwrap()),
-                        );
-                        if let Some(payload) = self.payload_attribute {
-                            dataset.set_attr(
-                                Self::PAYLOAD_ATTRIBUTE,
-                                AttrValue::U8Array(payload.to_vec()),
-                            );
-                        }
-                    }
-                    Ok(())
-                })
-                .unwrap();
+                }
+            });
         }
         builder
     }
