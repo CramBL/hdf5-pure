@@ -6,8 +6,9 @@ use core::error::Error;
 use core::fmt;
 use core::ops::Range;
 
+use hdf5_pure_core::__private as core_private;
+
 use super::error::LinkWireError;
-use super::name::{self, LinkName};
 use super::source::StoredLink;
 use super::view::{
     ASCII, CHARSET_PRESENT, CREATION_ORDER_LEN, CREATION_ORDER_PRESENT, EXTERNAL_VERSION_FLAGS,
@@ -82,7 +83,7 @@ impl<'a> Link<'a> {
         target: LinkTargetView<'a>,
     ) -> Result<Self, FormatError> {
         let name_bytes = name.as_bytes();
-        if !LinkName::is_valid(name_bytes) {
+        if !core_private::is_valid_link_name(name_bytes) {
             return Err(FormatError::InvalidLinkName(name.into()));
         }
         let value_len = checked_value_len(target).map_err(|error| match error {
@@ -444,7 +445,7 @@ fn checked_value_len(target: LinkTargetView<'_>) -> Result<u16, ValueLengthError
     let len = match target {
         LinkTargetView::Hard { .. } => return Ok(0),
         LinkTargetView::Soft { target_path } => {
-            if !name::is_symbolic_path(target_path) {
+            if !core_private::is_valid_symbolic_link_path(target_path) {
                 return Err(ValueLengthError::InvalidPath);
             }
             target_path.len()
@@ -453,7 +454,9 @@ fn checked_value_len(target: LinkTargetView<'_>) -> Result<u16, ValueLengthError
             filename,
             object_path,
         } => {
-            if !name::is_symbolic_path(filename) || !name::is_symbolic_path(object_path) {
+            if !core_private::is_valid_symbolic_link_path(filename)
+                || !core_private::is_valid_symbolic_link_path(object_path)
+            {
                 return Err(ValueLengthError::InvalidPath);
             }
             filename

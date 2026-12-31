@@ -1,5 +1,8 @@
 use alloc::vec::Vec;
 
+use hdf5_pure_core::__private as core_private;
+use hdf5_pure_core::UserLinkKind;
+
 use super::error::LinkWireError;
 use super::view::{LinkMessageView, LinkTargetView};
 use super::write;
@@ -46,7 +49,7 @@ impl LinkName {
     /// # Ok::<(), LinkWireError>(())
     /// ```
     pub fn with_width(bytes: Vec<u8>, width: UintWidth) -> Result<Self, LinkWireError> {
-        if !Self::is_valid(&bytes) {
+        if !core_private::is_valid_link_name(&bytes) {
             return Err(FormatError::InvalidLinkNameBytes(bytes).into());
         }
         if UintWidth::smallest_for_len(bytes.len()).get() > width.get() {
@@ -80,10 +83,6 @@ impl LinkName {
             width: link.name_width(),
             bytes: link.name_bytes().to_vec(),
         }
-    }
-
-    pub(super) fn is_valid(bytes: &[u8]) -> bool {
-        !bytes.is_empty() && bytes != b"." && !bytes.contains(&0) && !bytes.contains(&b'/')
     }
 
     pub(crate) fn into_bytes(self) -> Vec<u8> {
@@ -173,35 +172,6 @@ impl LinkTargetV1 {
     }
 }
 
-pub(super) fn is_symbolic_path(path: &[u8]) -> bool {
-    !path.is_empty() && !path.contains(&0)
-}
-
-/// A user-defined Link-message kind in `65..=255`.
-///
-/// Kind 64 denotes an external link and is outside this range.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct UserLinkKind(u8);
-
-impl UserLinkKind {
-    /// Checks that `kind` is in the user-defined range.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidLinkType`] if `kind` is less than 65.
-    pub fn new(kind: u8) -> Result<Self, FormatError> {
-        if kind < USER_LINK_MIN {
-            return Err(FormatError::InvalidLinkType(kind));
-        }
-        Ok(Self(kind))
-    }
-
-    /// Returns the on-disk kind code.
-    pub fn get(self) -> u8 {
-        self.0
-    }
-}
-
 /// An opaque user-defined link value of at most [`u16::MAX`] bytes.
 ///
 /// Empty values, NUL bytes, and bytes outside UTF-8 are permitted. Enclosing storage may impose
@@ -225,5 +195,3 @@ impl UserLinkValue {
         &self.0
     }
 }
-
-pub(super) const USER_LINK_MIN: u8 = 65;
