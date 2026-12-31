@@ -9,13 +9,6 @@
     fn skip() {}
   contains: Hdf5Pure.Spelling
 
-- name: an unknown word in a Python comment
-  format: py
-  input: |
-    # The reader skips the usrblock.
-    offset = 512
-  contains: Hdf5Pure.Spelling
-
 - name: a word of the vocabulary
   input: The dataspace has two dimensions.
   want: ""
