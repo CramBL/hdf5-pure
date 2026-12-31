@@ -132,6 +132,14 @@ fn core_types_keep_their_original_paths() {
     const _: Option<hdf5_pure::CreationOrder> = None::<hdf5_pure_engine::CreationOrder>;
     const _: Option<hdf5_pure::Hyperslab> = None::<hdf5_pure_core::Hyperslab>;
     const _: Option<hdf5_pure::Hyperslab> = None::<hdf5_pure_engine::Hyperslab>;
+    const _: Option<hdf5_pure::Link> = None::<hdf5_pure_core::Link>;
+    const _: Option<hdf5_pure::LinkName> = None::<hdf5_pure_core::LinkName>;
+    const _: Option<hdf5_pure::LinkOrder> = None::<hdf5_pure_core::LinkOrder>;
+    const _: Option<hdf5_pure::LinkTarget> = None::<hdf5_pure_core::LinkTarget>;
+    const _: Option<hdf5_pure::SoftLink> = None::<hdf5_pure_core::SoftLink>;
+    const _: Option<hdf5_pure::ExternalLink> = None::<hdf5_pure_core::ExternalLink>;
+    const _: Option<hdf5_pure::UserDefinedLink> = None::<hdf5_pure_core::UserDefinedLink>;
+    const _: Option<hdf5_pure::UserLinkKind> = None::<hdf5_pure_core::UserLinkKind>;
     const _: Option<hdf5_pure::PartialEdgeFiltering> =
         None::<hdf5_pure_engine::PartialEdgeFiltering>;
 

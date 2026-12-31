@@ -13,6 +13,7 @@ mod file_space_settings;
 mod filter_id;
 mod fixed_ascii;
 mod format_errors;
+mod link;
 mod metadata_bytes;
 mod numeric_builders;
 mod numeric_kind;

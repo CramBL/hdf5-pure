@@ -31,6 +31,10 @@ pub use crate::fixed_ascii::FixedAsciiWidth;
 pub use crate::hyperslab::{
     HyperslabExt, MAX_HYPERSLAB_RANK, ResolvedAxis, ResolvedHyperslab, resolve_range_against_extent,
 };
+pub use crate::link::{
+    external_link_from_bytes, is_valid_link_name, is_valid_symbolic_link_path, link_from_parts,
+    link_name_from_bytes, soft_link_from_bytes,
+};
 pub use crate::metadata_bytes::MetadataBytes;
 pub use crate::metadata_bytes::MetadataBytesExt;
 pub use crate::metadata_bytes::MetadataFrame;
