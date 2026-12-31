@@ -18,4 +18,6 @@ exclude = [
     # the form `h5p-dev release prepare` writes, so the pattern excludes the older, reachable
     # ones and the weekly sweep skips them as well.
     '^https://github\.com/hdf5-pure/hdf5-pure/compare/v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?\.\.\.(v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?|HEAD)$',
+    # Retired GitHub Pages redirect linked from historical CHANGELOG.md entries.
+    '^https://hdf5-pure\.github\.io/hdf5-pure(/|$)',
 ]
