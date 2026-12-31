@@ -435,10 +435,9 @@ fn c_v0_root_attributes_survive_conversion() {
 #[test]
 fn c_library_reads_group_attributes_edited_in_place() {
     let fixture = EditFixture::from_builder("c_group_attrs.h5", |b| {
-        let mut g = b.create_group("grp");
+        let g = b.create_group("grp");
         g.set_attr("count", AttrValue::I64(1));
         g.set_attr("drop", AttrValue::I64(9));
-        b.add_group(g.finish());
     });
 
     fixture.edit(|session| {
@@ -1321,9 +1320,8 @@ fn cross_file_copy_from_read_by_c_library() {
         let ds = b.create_dataset("calibration");
         ds.with_data::<f64>(&[0.99, 1.0, 1.01]);
         ds.set_attr("revision", AttrValue::I64(7));
-        let mut bundle = b.create_group("bundle");
+        let bundle = b.create_group("bundle");
         bundle.create_dataset("inner").with_data::<i32>(&[5, 6]);
-        b.add_group(bundle.finish());
     });
 
     // Destination: a C-written starter (alpha, doomed, grp/beta).

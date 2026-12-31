@@ -38,11 +38,10 @@ fn file_open_matches_in_memory_reads() {
         // Unlimited dimension -> Extensible Array chunk index.
         Unlimited::new("unlimited_chunked", &unlimited_chunked, 64).add_to(&mut b);
         // Nested group + dataset exercises v2 group path resolution.
-        let mut g = b.create_group("grp");
+        let g = b.create_group("grp");
         g.create_dataset("inner")
             .with_data::<f64>(&inner)
             .with_shape(&[3]);
-        b.add_group(g.finish());
         b.write(&path).unwrap();
     }
 

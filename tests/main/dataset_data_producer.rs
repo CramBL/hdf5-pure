@@ -8,8 +8,8 @@ use std::sync::Mutex;
 use hdf5_pure::{
     ArrayType, AttrValue, CharacterSet, ComplexType, CompoundTypeBuilder, DatasetBlock,
     DatasetBuilder, DatasetCreateProperties, DatasetDataProducer, Datatype, DeflateLevel, Error,
-    File, FileBuilder, FileSpaceSettings, FinishedGroup, FloatingPointType, FormatError,
-    GroupBuilder, LengthWidth, LibVer, MaxExtent, OffsetWidth, PartialEdgeFiltering, ReferenceKind,
+    File, FileBuilder, FileSpaceSettings, FloatingPointType, FormatError, GroupBuilder,
+    LengthWidth, LibVer, MaxExtent, OffsetWidth, PartialEdgeFiltering, ReferenceKind,
     ReferenceType, ScaleOffset, StringPadding, VariableLengthType,
 };
 use rstest::rstest;
@@ -1116,6 +1116,5 @@ fn builders_remain_send_sync_and_unwind_safe() {
 
     assert_traits::<DatasetBuilder>();
     assert_traits::<GroupBuilder>();
-    assert_traits::<FinishedGroup>();
     assert_traits::<FileBuilder>();
 }

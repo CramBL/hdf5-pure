@@ -8,9 +8,7 @@ $ cargo run --example groups_and_attributes
 
 ## Building a hierarchy
 
-Groups are created with a builder API. [`FileBuilder::create_group(name)`](crate::FileBuilder::create_group) returns a [`GroupBuilder`](crate::GroupBuilder) for a top-level group, and [`GroupBuilder::create_group(name)`](crate::GroupBuilder::create_group) returns a nested [`GroupBuilder`](crate::GroupBuilder) for a sub-group. Each group builder can hold datasets (via [`create_dataset`](crate::GroupBuilder::create_dataset)), attributes (via [`set_attr`](crate::GroupBuilder::set_attr)), and further sub-groups.
-
-A group builder is not part of the file until it is finished and attached: call [`finish()`](crate::GroupBuilder::finish) to turn it into a [`FinishedGroup`](crate::FinishedGroup), then pass that to its parent's [`add_group()`](crate::GroupBuilder::add_group). The parent is another [`GroupBuilder`](crate::GroupBuilder) for a sub-group, and the [`FileBuilder`](crate::FileBuilder) for a top-level group.
+Groups are created with a builder API. [`FileBuilder::create_group(name)`](crate::FileBuilder::create_group) attaches a top-level group and returns a mutable [`GroupBuilder`](crate::GroupBuilder), and [`GroupBuilder::create_group(name)`](crate::GroupBuilder::create_group) attaches a nested subgroup and returns its mutable [`GroupBuilder`](crate::GroupBuilder). Each group builder holds datasets (via [`create_dataset`](crate::GroupBuilder::create_dataset)), attributes (via [`set_attr`](crate::GroupBuilder::set_attr)), and further subgroups. [`FileBuilder::create_group_with`](crate::FileBuilder::create_group_with) and [`GroupBuilder::create_group_with`](crate::GroupBuilder::create_group_with) configure and attach a group inside a closure and return `&mut Self` for chaining.
 
 ```rust
 use hdf5_pure::{AttrValue, FileBuilder};
@@ -18,7 +16,7 @@ use hdf5_pure::{AttrValue, FileBuilder};
 let mut builder = FileBuilder::new();
 
 // A group with its own datasets and attributes.
-let mut sensors = builder.create_group("sensors");
+let sensors = builder.create_group("sensors");
 sensors.set_attr("location", AttrValue::AsciiString("lab_a".into()));
 sensors.set_attr("channels", AttrValue::I64Array(vec![0, 1, 2]));
 sensors
@@ -28,20 +26,14 @@ sensors
     .create_dataset("humidity")
     .with_data(&[40.0_f32, 41.5]);
 
-// A nested sub-group. Build it, finish it, and attach it to its parent.
-let mut imu = sensors.create_group("imu");
+// A nested subgroup.
+let imu = sensors.create_group("imu");
 imu.set_attr("model", AttrValue::String("MPU-9250".into()));
 imu.create_dataset("accel").with_data(&[0.0, 0.0, 9.81]);
-sensors.add_group(imu.finish());
-
-// Attach the top-level group to the file.
-builder.add_group(sensors.finish());
 # let file = hdf5_pure::File::from_bytes(builder.finish()?)?;
 # assert_eq!(file.group("sensors")?.groups()?, vec!["imu"]);
 # Ok::<(), hdf5_pure::Error>(())
 ```
-
-The pattern is uniform at every level: build, finish, attach. A child must be finished and added before its parent is finished, since [`finish()`](crate::GroupBuilder::finish) consumes the builder.
 
 See [Writing files](crate::_guide::writing) for the full dataset builder API used inside groups.
 
@@ -103,14 +95,12 @@ Open the file and start from [`File::root()`](crate::File::root), which returns 
 ```rust
 # use hdf5_pure::{AttrValue, File, FileBuilder};
 # let mut builder = FileBuilder::new();
-# let mut sensors = builder.create_group("sensors");
+# let sensors = builder.create_group("sensors");
 # sensors.set_attr("location", AttrValue::AsciiString("lab_a".into()));
 # sensors.create_dataset("pressure").with_data(&[101.3_f32, 101.5, 101.4]);
 # sensors.create_dataset("humidity").with_data(&[40.0_f32, 41.5]);
-# let mut imu = sensors.create_group("imu");
+# let imu = sensors.create_group("imu");
 # imu.create_dataset("accel").with_data(&[0.0, 0.0, 9.81]);
-# sensors.add_group(imu.finish());
-# builder.add_group(sensors.finish());
 let file = File::from_bytes(builder.finish()?)?;
 
 let root = file.root();
@@ -225,11 +215,9 @@ Datasets are addressable two ways: by path from the file, or by a path relative 
 ```rust
 # use hdf5_pure::{File, FileBuilder};
 # let mut builder = FileBuilder::new();
-# let mut sensors = builder.create_group("sensors");
-# let mut imu = sensors.create_group("imu");
+# let sensors = builder.create_group("sensors");
+# let imu = sensors.create_group("imu");
 # imu.create_dataset("accel").with_data(&[0.0, 0.0, 9.81]);
-# sensors.add_group(imu.finish());
-# builder.add_group(sensors.finish());
 # let file = File::from_bytes(builder.finish()?)?;
 // Full path from the file.
 let accel = file.dataset("sensors/imu/accel")?;

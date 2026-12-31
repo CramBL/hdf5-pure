@@ -163,9 +163,8 @@ fn userblock_delete_one_of_several_then_read_attr() {
     b.with_userblock(UserblockSize::try_from(UB as u64).unwrap());
     b.create_dataset("doomed").with_data::<f64>(&[1.0, 2.0]);
     b.create_dataset("survivor").with_data::<i32>(&[5, 6]);
-    let mut g = b.create_group("grp");
+    let g = b.create_group("grp");
     g.set_attr("tag", AttrValue::AsciiString("kept".into()));
-    b.add_group(g.finish());
     let userblock = userblock::write(&path, b, UB, MARKER);
 
     {
@@ -299,9 +298,8 @@ fn userblock_cross_file_copy_into_userblock_dest() {
         let mut b = FileBuilder::new();
         b.create_dataset("payload")
             .with_data::<i32>(&[100, 200, 300]);
-        let mut g = b.create_group("sub");
+        let g = b.create_group("sub");
         g.create_dataset("leaf").with_data::<f64>(&[1.25, 2.5]);
-        b.add_group(g.finish());
         b.write(&src_path).unwrap();
     }
 
@@ -351,9 +349,8 @@ fn userblock_reference_into_deleted_space_is_refused() {
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::try_from(UB as u64).unwrap());
     b.create_dataset("alpha").with_data::<f64>(&[1.0, 2.0]);
-    let mut g = b.create_group("grp");
+    let g = b.create_group("grp");
     g.create_dataset("inner").with_data::<f64>(&[7.5, 8.5]);
-    b.add_group(g.finish());
     b.create_dataset("refs")
         .with_path_references(&["grp/inner"]);
     let userblock = userblock::write(&path, b, UB, MARKER);

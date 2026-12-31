@@ -470,9 +470,8 @@ fn a_copy_reading_from_a_replaced_path_is_refused() {
 #[test]
 fn a_rejected_commit_discards_its_other_staged_edits() {
     let fixture = EditFixture::from_builder("hdf5_pure_refused_keeps_staged.h5", |b| {
-        let mut g = b.create_group("g");
+        let g = b.create_group("g");
         g.create_dataset("inner").with_data::<i32>(&[1, 2, 3]);
-        b.add_group(g.finish());
     });
     let before = fixture.bytes();
 
@@ -626,12 +625,11 @@ fn a_rejected_commit_discards_every_kind_of_staged_edit(
         &format!("hdf5_pure_restore_{}.h5", what.replace(' ', "_")),
         |b| {
             b.create_dataset("original").with_data::<i32>(&[0]);
-            let mut g = b.create_group("g");
+            let g = b.create_group("g");
             g.create_dataset("inner")
                 .with_data::<i32>(&[1, 2, 3, 4])
                 .with_chunks(&[2])
                 .with_maxshape(&[MaxExtent::unlimited()]);
-            b.add_group(g.finish());
         },
     );
     let before = fixture.bytes();

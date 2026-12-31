@@ -178,15 +178,13 @@ fn write_destination_fixture(path: &Path) {
     builder
         .create_dataset("original")
         .with_data::<i32>(&[7, 11, 13]);
-    let mut parent = builder.create_group("parent");
+    let parent = builder.create_group("parent");
     parent.set_attr("kept", AttrValue::I64(37));
     parent.create_dataset("nested").with_data::<i32>(&[17, 19]);
-    builder.add_group(parent.finish());
-    let mut template = builder.create_group("template");
+    let template = builder.create_group("template");
     template
         .create_dataset("payload")
         .with_data::<i32>(&[23, 29, 31]);
-    builder.add_group(template.finish());
     builder.write(path).unwrap();
 }
 

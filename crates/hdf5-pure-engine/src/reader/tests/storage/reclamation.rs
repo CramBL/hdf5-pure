@@ -143,8 +143,7 @@ fn a_paged_commit_tail_is_placed_in_free_space() {
     let path = temp::temp_path("hdf5_pure_fs_paged_tail_reuse.h5");
     let mut b = FileBuilder::new();
     b.create_dataset("seed").with_data::<i32>(&[0i32; 4]);
-    let marker = b.create_group("marker").finish();
-    b.add_group(marker);
+    b.create_group("marker");
     b.with_file_space_settings(
         FileSpaceSettings::page()
             .with_persistence(true)
@@ -235,10 +234,8 @@ fn a_reused_flat_manager_tail_preserves_its_spare_allocation_across_reopen() {
     builder
         .create_dataset("seed")
         .with_data::<i32>(&(0..100 + FILLER as i32).collect::<Vec<i32>>());
-    let marker = builder.create_group("marker").finish();
-    builder.add_group(marker);
-    let legacy = builder.create_group("legacy_src").finish();
-    builder.add_group(legacy);
+    builder.create_group("marker");
+    builder.create_group("legacy_src");
     for (index, len) in [256usize, 37, 91].into_iter().enumerate() {
         builder
             .create_dataset(&format!("scratch{index}"))
@@ -428,9 +425,8 @@ fn churn_fixture(path: &Path, strategy: FileSpaceStrategy) -> File {
         settings
     });
     // The surviving group retains metadata allocations between scratch deletions.
-    let mut keep = b.create_group("keep");
+    let keep = b.create_group("keep");
     keep.set_attr("kind", AttrValue::I64(1));
-    b.add_group(keep.finish());
     b.write(path).unwrap();
     File::open_rw(path).unwrap()
 }

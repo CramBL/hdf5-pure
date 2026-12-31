@@ -246,7 +246,7 @@ fn link_creation_order_writes_link_info_and_indexes_for_compact_and_dense_groups
         }
     }
     if nested {
-        writer.root_mut().add_group(group.finish());
+        writer.root_mut().add_group(group);
     }
     let bytes = writer.finish().unwrap();
     let sb = superblock::read(bytes.as_slice()).unwrap().superblock;
@@ -356,7 +356,7 @@ fn default_untracked_policy_matches_explicit_untracked_bytes(#[case] count: usiz
                 .create_dataset(&format!("child_{index}"))
                 .with_data::<i32>(&[i32::try_from(index).unwrap()]);
         }
-        writer.root_mut().add_group(nested.finish());
+        writer.root_mut().add_group(nested);
         for index in 0..count {
             writer
                 .root_mut()
@@ -398,8 +398,8 @@ fn link_writer(
     }
     if nested {
         let mut parent = GroupBuilder::new("parent");
-        parent.add_group(group.finish());
-        writer.root_mut().add_group(parent.finish());
+        parent.add_group(group);
+        writer.root_mut().add_group(parent);
     }
     writer
 }

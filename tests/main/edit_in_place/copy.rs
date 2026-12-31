@@ -538,13 +538,11 @@ fn copy_from_positioned_source_matches_buffered_copy(#[case] source_kind: Positi
             .create_dataset("chunked")
             .with_data::<i32>(&[10, 20, 30, 40])
             .with_chunks(&[2]);
-        let mut template = builder.create_group("template");
+        let template = builder.create_group("template");
         template.set_attr("kind", AttrValue::String("run".into()));
         template.create_dataset("a").with_data::<i32>(&[1, 2]);
-        let mut inner = template.create_group("inner");
+        let inner = template.create_group("inner");
         inner.create_dataset("b").with_data::<f64>(&[9.0]);
-        template.add_group(inner.finish());
-        builder.add_group(template.finish());
     });
     let src_bytes = src.bytes();
     let positioned_dst = EditFixture::write_with("positioned_dst.h5", support::write_starter);

@@ -89,6 +89,10 @@ impl<'a> MultiObjectTree<'a> {
     }
 
     /// Stages every group, dataset and attribute of the tree in a new [`FileBuilder`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if an index exceeds [`i64::MAX`].
     pub fn build(&self) -> FileBuilder {
         let mut builder = FileBuilder::new();
         if let Some(settings) = self.file_space {
@@ -257,7 +261,7 @@ pub fn set_string_attrs(
         );
         expected.push(("/", format!("a{i}"), value));
     }
-    let mut group = builder.create_group("g");
+    let group = builder.create_group("g");
     for i in 0..per_object {
         let value = values();
         group.set_attr(
@@ -276,7 +280,6 @@ pub fn set_string_attrs(
         );
         expected.push(("g/d", format!("a{i}"), value));
     }
-    builder.add_group(group.finish());
     expected
 }
 

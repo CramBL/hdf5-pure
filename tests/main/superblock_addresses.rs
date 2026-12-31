@@ -174,10 +174,8 @@ fn write_fixture(path: &Path, libver: LibVer) {
         .with_userblock(UserblockSize::MIN)
         .with_libver_bounds(libver, libver);
     builder.create_dataset("child").with_data::<i32>(&[1, 2, 3]);
-    let mut outer = builder.create_group("outer");
-    let mut inner = outer.create_group("inner");
+    let outer = builder.create_group("outer");
+    let inner = outer.create_group("inner");
     inner.create_dataset("data").with_data::<i32>(&[4, 5, 6]);
-    outer.add_group(inner.finish());
-    builder.add_group(outer.finish());
     builder.write(path).unwrap();
 }

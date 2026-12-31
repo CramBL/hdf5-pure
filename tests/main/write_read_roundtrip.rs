@@ -83,12 +83,10 @@ fn roundtrip_with_attributes() {
 #[test]
 fn roundtrip_group_with_dataset() {
     let file = file_builder::build_and_open(|builder| {
-        let mut grp = builder.create_group("sensors");
+        let grp = builder.create_group("sensors");
         grp.create_dataset("temperature")
             .with_data::<f64>(&[20.5, 21.0, 22.3]);
         grp.set_attr("location", AttrValue::String("lab".into()));
-        let finished = grp.finish();
-        builder.add_group(finished);
     });
     let grp = file.group("sensors").unwrap();
     let datasets = grp.datasets().unwrap();
@@ -793,17 +791,14 @@ fn roundtrip_userblock_512() {
 #[test]
 fn roundtrip_nested_groups() {
     let file = file_builder::build_and_open(|builder| {
-        let mut outer = builder.create_group("outer");
+        let outer = builder.create_group("outer");
         outer.create_dataset("outer_data").with_data::<f64>(&[1.0]);
 
-        let mut inner = outer.create_group("inner");
+        let inner = outer.create_group("inner");
         inner
             .create_dataset("inner_data")
             .with_data::<f64>(&[2.0, 3.0]);
         inner.set_attr("depth", AttrValue::I64(2));
-        outer.add_group(inner.finish());
-
-        builder.add_group(outer.finish());
     });
 
     // Read outer dataset
@@ -905,14 +900,13 @@ fn roundtrip_path_references() {
     // then create a reference dataset pointing to those children.
     let file = file_builder::build_and_open(|builder| {
         // Create #refs# group with two child datasets
-        let mut refs_grp = builder.create_group("#refs#");
+        let refs_grp = builder.create_group("#refs#");
         refs_grp
             .create_dataset("child_a")
             .with_data::<f64>(&[1.0, 2.0]);
         refs_grp
             .create_dataset("child_b")
             .with_data::<i32>(&[10, 20, 30]);
-        builder.add_group(refs_grp.finish());
 
         // Create a reference dataset pointing to those children by path
         builder

@@ -86,11 +86,10 @@ fn delete_releases_reusable_space_before_sync_for_dataset_and_subtree(
     builder
         .create_dataset("single")
         .with_data::<i32>(&vec![2; 2048]);
-    let mut subtree = builder.create_group("subtree");
+    let subtree = builder.create_group("subtree");
     subtree.create_dataset("a").with_data::<i32>(&[3; 1024]);
     subtree.create_dataset("b").with_data::<i32>(&[4; 1024]);
     subtree.create_dataset("c").with_data::<i32>(&[5; 1024]);
-    builder.add_group(subtree.finish());
     builder
         .create_dataset("keep_high")
         .with_data::<i32>(&[6; 64]);

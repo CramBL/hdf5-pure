@@ -127,9 +127,8 @@ fn generic_helpers_compose_into_user_code() {
 
     let file = file_builder::build_and_open(|fb| {
         store(fb, "a", &[1u16, 2, 3]);
-        let mut g = fb.create_group("grp");
-        store_group(&mut g, "b", &[4.0f32, 5.0]);
-        fb.add_group(g.finish());
+        let g = fb.create_group("grp");
+        store_group(g, "b", &[4.0f32, 5.0]);
     });
 
     assert_eq!(load::<u16>(&file, "a").unwrap(), vec![1, 2, 3]);

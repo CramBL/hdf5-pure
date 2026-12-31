@@ -118,13 +118,14 @@ fn attaching_groups_accept_link_names(#[case] name: &str) {
 #[case::path_shaped_replacement("invalid/name")]
 fn replacement_builders_attach_under_the_requested_name(#[case] replacement_name: &str) {
     let mut builder = FileBuilder::new();
-    let mut detached = builder.create_group(replacement_name);
+    let mut detached_source = FileBuilder::new();
+    let detached = detached_source.create_group(replacement_name);
     detached.create_dataset("data").with_data::<i32>(&[42]);
     builder.create_group_with("requested", |group| {
-        *group = detached;
-        let mut source = FileBuilder::new();
+        core::mem::swap(group, detached);
+        let mut nested_source = FileBuilder::new();
         group.create_group_with("nested", |nested| {
-            *nested = source.create_group(replacement_name);
+            core::mem::swap(nested, nested_source.create_group(replacement_name));
             nested.create_dataset("data").with_data::<i32>(&[7]);
         });
     });
@@ -151,18 +152,26 @@ fn replacement_builders_attach_under_the_requested_name(#[case] replacement_name
 }
 
 #[test]
-fn detached_groups_attach_only_when_added() {
+fn create_group_attaches_chained_and_empty_groups_directly() {
     let mut builder = FileBuilder::new();
-    drop(builder.create_group("discarded_builder"));
-    drop(builder.create_group("discarded_group").finish());
-    let mut outer = builder.create_group("outer");
-    let mut inner = outer.create_group("inner");
-    inner.create_dataset("data").with_data::<i32>(&[42]);
-    inner.set_attr("version", AttrValue::I32(1));
-    outer.add_group(inner.finish());
-    builder.add_group(outer.finish());
+    builder.create_group("empty");
+    builder
+        .create_group("shed")
+        .create_dataset("x")
+        .with_data::<i32>(&[2]);
+    builder
+        .create_group("outer")
+        .create_group("inner")
+        .set_attr("version", AttrValue::I32(1))
+        .create_dataset("data")
+        .with_data::<i32>(&[42]);
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();
-    assert_eq!(file.root().groups().unwrap(), ["outer"]);
+    let mut root_groups = file.root().groups().unwrap();
+    root_groups.sort();
+    assert_eq!(root_groups, ["empty", "outer", "shed"]);
+    assert!(file.group("empty").unwrap().datasets().unwrap().is_empty());
+    assert!(file.group("empty").unwrap().groups().unwrap().is_empty());
+    assert_eq!(file.dataset("shed/x").unwrap().read::<i32>().unwrap(), [2]);
     assert_eq!(file.group("outer").unwrap().groups().unwrap(), ["inner"]);
     assert_eq!(
         file.dataset("outer/inner/data")
@@ -175,6 +184,75 @@ fn detached_groups_attach_only_when_added() {
         file.group("outer/inner").unwrap().attrs().unwrap()["version"],
         AttrValue::I32(1)
     );
+}
+
+#[rstest]
+#[case::empty("")]
+#[case::dot(".")]
+#[case::path("a/b")]
+#[case::embedded_nul("a\0b")]
+fn create_group_defers_invalid_names_until_finish(
+    #[case] name: &str,
+    #[values(false, true)] nested: bool,
+) {
+    let mut builder = FileBuilder::new();
+    if nested {
+        builder.create_group("parent").create_group(name);
+    } else {
+        builder.create_group(name);
+    }
+    let error = builder.finish().unwrap_err();
+    let Error::Format(error) = error else {
+        panic!("expected a format error, got {error:?}");
+    };
+    assert_eq!(error, FormatError::InvalidLinkName(name.into()));
+}
+
+#[test]
+fn create_group_invalid_name_fails_in_finish_to_and_write() {
+    let mut streamed_builder = FileBuilder::new();
+    streamed_builder.create_group("a/b");
+    let mut sink = Vec::new();
+    let streamed_error = streamed_builder.finish_to(&mut sink).unwrap_err();
+    let Error::Format(streamed_error) = streamed_error else {
+        panic!("expected a format error, got {streamed_error:?}");
+    };
+    assert_eq!(streamed_error, FormatError::InvalidLinkName("a/b".into()));
+    assert!(sink.is_empty());
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("invalid_create_group_name.h5");
+    let mut file_builder = FileBuilder::new();
+    file_builder.create_group("parent").create_group("a\0b");
+    let file_error = file_builder.write(&path).unwrap_err();
+    let Error::Format(file_error) = file_error else {
+        panic!("expected a format error, got {file_error:?}");
+    };
+    assert_eq!(file_error, FormatError::InvalidLinkName("a\0b".into()));
+    assert!(!path.exists());
+    dir.close().unwrap();
+}
+
+#[test]
+fn create_group_rejects_duplicate_link_names_at_finish() {
+    let mut root_builder = FileBuilder::new();
+    root_builder.create_group("dup");
+    root_builder.create_group("dup");
+    let error = root_builder.finish().unwrap_err();
+    let Error::Format(error) = error else {
+        panic!("expected a format error, got {error:?}");
+    };
+    assert_eq!(error, FormatError::DuplicateLinkName("dup".into()));
+
+    let mut nested_builder = FileBuilder::new();
+    let parent = nested_builder.create_group("parent");
+    parent.create_group("dup");
+    parent.create_dataset("dup").with_data::<i32>(&[1]);
+    let error = nested_builder.finish().unwrap_err();
+    let Error::Format(error) = error else {
+        panic!("expected a format error, got {error:?}");
+    };
+    assert_eq!(error, FormatError::DuplicateLinkName("dup".into()));
 }
 
 #[rstest]
@@ -302,12 +380,11 @@ fn file_and_group_builders_chain_attributes_and_committed_datatypes() {
         .commit_datatype("root_i32", Datatype::i32())
         .set_attr("root_plain", AttrValue::I32(1))
         .set_attr_committed("root_shared", AttrValue::I32(2), "root_i32");
-    let mut group = builder.create_group("group");
+    let group = builder.create_group("group");
     group
         .commit_datatype("group_i32", Datatype::i32())
         .set_attr("group_plain", AttrValue::I32(3))
         .set_attr_committed("group_shared", AttrValue::I32(4), "group/group_i32");
-    builder.add_group(group.finish());
 
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();
     assert_eq!(file.root().named_datatypes().unwrap(), ["root_i32"]);

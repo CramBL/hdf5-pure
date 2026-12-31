@@ -138,23 +138,22 @@ Attribute values are [`AttrValue`](crate::AttrValue) variants ([`F64`](crate::At
 
 ## Groups
 
-[`create_group(name)`](crate::FileBuilder::create_group) returns a [`GroupBuilder`](crate::GroupBuilder) you populate the same way as the root, then hand back to the file with [`add_group`](crate::FileBuilder::add_group):
+[`create_group(name)`](crate::FileBuilder::create_group) creates and attaches a group and returns a mutable [`GroupBuilder`](crate::GroupBuilder) you populate the same way as the root:
 
 ```rust
 use hdf5_pure::{FileBuilder, AttrValue};
 
 let mut builder = FileBuilder::new();
 
-let mut grp = builder.create_group("sensors");
+let grp = builder.create_group("sensors");
 grp.create_dataset("pressure").with_data(&[101.3_f32, 101.5]);
 grp.set_attr("location", AttrValue::AsciiString("lab_a".into()));
-builder.add_group(grp.finish());
 # let file = hdf5_pure::File::from_bytes(builder.finish()?)?;
 # assert_eq!(file.dataset("sensors/pressure")?.read::<f32>()?, vec![101.3, 101.5]);
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
-[`GroupBuilder::finish()`](crate::GroupBuilder::finish) produces a [`FinishedGroup`](crate::FinishedGroup), which [`add_group`](crate::FileBuilder::add_group) inserts into the file. [`FileBuilder::create_group_with`](crate::FileBuilder::create_group_with) and [`GroupBuilder::create_group_with`](crate::GroupBuilder::create_group_with) configure and attach a group in one call and return `&mut Self` for chaining. Nested hierarchies and group attributes are the subject of the [groups and attributes](crate::_guide::groups_attributes) guide.
+[`FileBuilder::create_group_with`](crate::FileBuilder::create_group_with) and [`GroupBuilder::create_group_with`](crate::GroupBuilder::create_group_with) configure and attach a group in one call and return `&mut Self` for chaining. Nested hierarchies and group attributes are the subject of the [groups and attributes](crate::_guide::groups_attributes) guide.
 
 Link creation order is untracked by default. Set [`CreationOrder::Tracked`](crate::CreationOrder::Tracked) or [`CreationOrder::Indexed`](crate::CreationOrder::Indexed) for the root group with [`FileCreateProperties::with_root_group_link_creation_order`](crate::FileCreateProperties::with_root_group_link_creation_order) and for a nested group with [`GroupBuilder::with_link_creation_order`](crate::GroupBuilder::with_link_creation_order). When tracking is enabled, the writer assigns zero-based creation-order values in the order datasets, committed datatypes, and groups are attached to that group:
 

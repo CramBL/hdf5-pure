@@ -21,7 +21,6 @@ use crate::error::{Error, FormatError};
 use crate::image::InMemoryBackend;
 use crate::layout_info::{Filter, FilterParameters};
 use crate::source::{BytesSource, MetadataCacheConfig};
-use crate::type_builders::{GroupBuilder, GroupBuilderExt as _};
 use crate::writer::FileBuilder;
 
 #[rstest]
@@ -143,9 +142,8 @@ fn editing_session_advances_revisions_refreshes_handle_caches_and_seals_on_close
         .with_data(&[1_i32, 2, 3, 4])
         .with_chunks(&[4])
         .with_maxshape(&[MaxExtent::unlimited()]);
-    let mut group = GroupBuilder::new("grp");
+    let group = builder.create_group("grp");
     group.create_dataset("values").with_data(&[10_i32, 20]);
-    builder.add_group(group.finish());
     let initial = builder.finish().unwrap();
 
     let engine = WriteEngine::open_storage(
@@ -749,14 +747,13 @@ fn sample_image() -> Vec<u8> {
     builder.set_attr("version", AttrValue::I64(2));
     builder.set_attr("title", AttrValue::String(String::from("portable")));
 
-    let mut sensors = GroupBuilder::new("sensors");
+    let sensors = builder.create_group("sensors");
     sensors.set_attr("count", AttrValue::I32(2));
     sensors
         .create_dataset("readings")
         .with_data(&[1.5_f64, 2.5, 3.5])
         .with_fill_value(-1.0_f64)
         .set_attr("unit", AttrValue::String(String::from("m/s")));
-    builder.add_group(sensors.finish());
 
     let tags = [
         FixedAscii::<4>::new("ab").unwrap(),

@@ -18,12 +18,11 @@ fn write_fixture() -> (tempfile::TempDir, std::path::PathBuf) {
             .with_data::<i32>(&data)
             .with_shape(&[256])
             .with_chunks(&[32]);
-        let mut g = b.create_group("grp");
+        let g = b.create_group("grp");
         g.create_dataset("inner")
             .with_data::<i32>(&data)
             .with_shape(&[256])
             .with_chunks(&[32]);
-        b.add_group(g.finish());
         b.write(&path).unwrap();
     }
     (dir, path)

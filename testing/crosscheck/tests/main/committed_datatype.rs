@@ -1281,7 +1281,7 @@ fn dense_attributes_resolve_committed_and_global_heap_references_through_relocat
     for i in 0..8 {
         builder.set_attr(&format!("a{i}"), AttrValue::I64(i));
     }
-    let mut group = builder.create_group("g");
+    let group = builder.create_group("g");
     group.set_attr_committed(
         "labels",
         AttrValue::VarLenStringArray(strings.clone()),
@@ -1290,7 +1290,6 @@ fn dense_attributes_resolve_committed_and_global_heap_references_through_relocat
     for i in 0..8 {
         group.set_attr(&format!("a{i}"), AttrValue::I64(i));
     }
-    builder.add_group(group.finish());
     let dataset = builder.create_dataset("d");
     dataset.with_data::<i32>(&DATASET_VALUES);
     dataset.set_attr_committed(

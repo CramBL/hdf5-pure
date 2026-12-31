@@ -71,10 +71,9 @@ fn fixed_width_attrs_past_the_limit_move_to_heap_storage() {
         .create_dataset("x")
         .with_data::<f64>(&[1.0])
         .set_attr("big", oversized_fixed());
-    let mut group = builder.create_group("g");
+    let group = builder.create_group("g");
     group.set_attr("big", oversized_fixed());
     group.create_dataset("y").with_data::<f64>(&[2.0]);
-    builder.add_group(group.finish());
 
     let bytes = builder.finish().expect("written, not refused");
     assert!(fractal_heap::has_fractal_heap(&bytes));
@@ -192,10 +191,9 @@ fn large_but_fitting_attrs_still_round_trip() {
         .create_dataset("x")
         .with_data::<f64>(&[1.0])
         .set_attr("labels", AttrValue::VarLenAsciiCharArray(labels.clone()));
-    let mut group = builder.create_group("g");
+    let group = builder.create_group("g");
     group.set_attr("labels", AttrValue::VarLenAsciiCharArray(labels));
     group.create_dataset("y").with_data::<f64>(&[2.0]);
-    builder.add_group(group.finish());
 
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();
     // Values, not just the count: a variable-length attribute whose references

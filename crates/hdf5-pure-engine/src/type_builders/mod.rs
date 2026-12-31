@@ -2401,20 +2401,26 @@ impl fmt::Debug for DatasetBuilder {
 
 /// Builder for HDF5 groups.
 ///
+/// Obtain a builder from [`FileBuilder::create_group`](crate::FileBuilder::create_group),
+/// [`Self::create_group`], or the closure passed to
+/// [`FileBuilder::create_group_with`](crate::FileBuilder::create_group_with) or
+/// [`Self::create_group_with`].
+///
 /// Link names within a group must be unique across datasets, subgroups, and committed datatypes.
 /// The file writer returns [`FormatError::DuplicateLinkName`] when producing output if two
 /// children in the same group share a name.
 ///
 /// Datasets, subgroups, and attributes can be added in any order before
-/// calling [`GroupBuilder::finish`]. A caller can therefore set an attribute
+/// finalizing the file. A caller can therefore set an attribute
 /// that depends on the group's children, such as a MATLAB struct whose
 /// `MATLAB_fields` attribute lists every child dataset name:
 ///
 /// ```rust
-/// # use hdf5_pure_core::AttrValue;
-/// # use hdf5_pure_engine::FileBuilder;
+/// use hdf5_pure_core::AttrValue;
+/// use hdf5_pure_engine::FileBuilder;
+///
 /// let mut builder = FileBuilder::new();
-/// let mut grp = builder.create_group("my_struct");
+/// let grp = builder.create_group("my_struct");
 ///
 /// let mut fields = Vec::new();
 /// for name in &["x", "y", "z"] {
@@ -2424,12 +2430,10 @@ impl fmt::Debug for DatasetBuilder {
 ///
 /// // Attribute set after all children are created
 /// grp.set_attr("MATLAB_fields", AttrValue::VarLenAsciiCharArray(fields));
-/// builder.add_group(grp.finish());
 /// let bytes = builder.finish()?;
 /// assert_eq!(&bytes[..4], b"\x89HDF");
 /// # Ok::<(), hdf5_pure_engine::Error>(())
 /// ```
-#[must_use = "finish the builder and add the group to its parent, or use create_group_with"]
 pub struct GroupBuilder {
     /// The parsed link name, or the error to return when writing a detached group.
     name: Result<PathComponentBuf, FormatError>,
@@ -2482,8 +2486,7 @@ impl GroupBuilder {
     ///
     /// When tracking is enabled, the writer assigns zero-based creation-order values in the order
     /// links are attached to this group across [`Self::create_dataset`], [`Self::commit_datatype`],
-    /// [`Self::add_group`], and [`Self::create_group_with`]. The writer assigns the creation-order
-    /// value of a [`Self::create_group`] child when [`Self::add_group`] attaches it. If a
+    /// [`Self::create_group`], and [`Self::create_group_with`]. If a
     /// [`Self::create_group_with`] callback panics, the writer leaves the creation-order counter
     /// unchanged.
     ///
@@ -2519,16 +2522,29 @@ impl GroupBuilder {
         self.contents.create_dataset(name)
     }
 
-    /// Returns a builder for a group in this group under `name`. Call
-    /// [`finish`](Self::finish) on it, then pass the result to
-    /// [`add_group`](Self::add_group).
+    /// Creates and attaches a subgroup in this group under `name`, and returns a builder for
+    /// configuring its children, attributes, and link policies.
     ///
     /// `name` is one link name: not empty, not `.`, and containing neither `/` nor a NUL byte.
-    /// The write reports
-    /// [`FormatError::InvalidLinkName`] for a name that is not a component of an object path, and
-    /// [`FormatError::DuplicateLinkName`] if another child in this group has the same name.
-    pub fn create_group(&mut self, name: &str) -> Self {
-        Self::new(name)
+    /// When producing output, the writer returns [`FormatError::InvalidLinkName`] for a name that
+    /// is not a component of an object path, and [`FormatError::DuplicateLinkName`] if another
+    /// child in this group has the same name.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_engine::FileBuilder;
+    ///
+    /// let mut builder = FileBuilder::new();
+    /// let sensors = builder.create_group("sensors");
+    /// let imu = sensors.create_group("imu");
+    /// imu.create_dataset("accel").with_data(&[0.0, 0.0, 9.81]);
+    /// let bytes = builder.finish()?;
+    /// assert_eq!(&bytes[..4], b"\x89HDF");
+    /// # Ok::<(), hdf5_pure_engine::Error>(())
+    /// ```
+    pub fn create_group(&mut self, name: &str) -> &mut Self {
+        self.contents.create_group(name)
     }
 
     /// Configures and attaches a subgroup under `name`.
@@ -2568,14 +2584,6 @@ impl GroupBuilder {
         self
     }
 
-    /// Attaches a finished subgroup to this group.
-    ///
-    /// When producing output, the writer returns [`FormatError::DuplicateLinkName`] if another
-    /// child in this group has the same name.
-    pub fn add_group(&mut self, group: FinishedGroup) {
-        self.contents.add_group(group);
-    }
-
     /// Stages an attribute for this group.
     ///
     /// The writer replaces a staged attribute with the same name and preserves its first insertion
@@ -2611,17 +2619,10 @@ impl GroupBuilder {
         self
     }
 
-    /// Consumes this builder and returns a [`FinishedGroup`] to attach to a parent group or
-    /// [`FileBuilder`](crate::FileBuilder).
-    pub fn finish(self) -> FinishedGroup {
-        let Self { name, contents } = self;
-        FinishedGroup { name, contents }
-    }
-
     /// Configures a detached group under `name`, skipping `configure` when `name` is invalid.
-    pub(crate) fn build_with(name: &str, configure: impl FnOnce(&mut Self)) -> FinishedGroup {
+    pub(crate) fn build_with(name: &str, configure: impl FnOnce(&mut Self)) -> Self {
         let Some(name) = PathComponent::new(name) else {
-            return Self::from_name(Err(FormatError::InvalidLinkName(name.to_owned()))).finish();
+            return Self::from_name(Err(FormatError::InvalidLinkName(name.to_owned())));
         };
         let mut builder = Self::from_name(Ok(PathComponentBuf::from(name)));
         configure(&mut builder);
@@ -2634,7 +2635,16 @@ impl GroupBuilder {
         {
             builder.name = Ok(PathComponentBuf::from(name));
         }
-        builder.finish()
+        builder
+    }
+
+    pub(crate) fn attrs(&self) -> &AttributeSpecs {
+        &self.contents.attrs
+    }
+
+    pub(crate) fn into_parts(self) -> (Result<PathComponentBuf, FormatError>, GroupContents) {
+        let Self { name, contents } = self;
+        (name, contents)
     }
 }
 
@@ -2646,6 +2656,9 @@ impl GroupBuilder {
 pub trait GroupBuilderExt: Sized {
     /// Creates a detached builder with a parsed name or deferred name error.
     fn new(name: &str) -> Self;
+
+    /// Attaches a detached subgroup to this group.
+    fn add_group(&mut self, group: Self);
 
     /// Attaches an encoded attribute message, written as given except for its datatype location.
     ///
@@ -2685,6 +2698,10 @@ impl GroupBuilderExt for GroupBuilder {
         )
     }
 
+    fn add_group(&mut self, group: Self) {
+        self.contents.add_group(group);
+    }
+
     fn set_attr_verbatim(
         &mut self,
         message: AttributeMessage,
@@ -2708,43 +2725,6 @@ impl GroupBuilderExt for GroupBuilder {
 impl fmt::Debug for GroupBuilder {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut debug = f.debug_struct("GroupBuilder");
-        debug.field("name", &self.name);
-        self.contents.format_debug_fields(&mut debug);
-        debug.finish_non_exhaustive()
-    }
-}
-
-/// A finished group ready for the file writer.
-#[must_use = "add the finished group to its parent"]
-pub struct FinishedGroup {
-    /// The parsed link name, or the error to return when writing a detached group.
-    name: Result<PathComponentBuf, FormatError>,
-    contents: GroupContents,
-}
-
-/// Crate-internal inspection and destructuring operations for [`FinishedGroup`].
-pub(crate) trait FinishedGroupExt: Sized {
-    /// Returns the group's staged attribute specifications.
-    fn attrs(&self) -> &AttributeSpecs;
-
-    /// Consumes this group and returns its owned fields.
-    fn into_parts(self) -> (Result<PathComponentBuf, FormatError>, GroupContents);
-}
-
-impl FinishedGroupExt for FinishedGroup {
-    fn attrs(&self) -> &AttributeSpecs {
-        &self.contents.attrs
-    }
-
-    fn into_parts(self) -> (Result<PathComponentBuf, FormatError>, GroupContents) {
-        let Self { name, contents } = self;
-        (name, contents)
-    }
-}
-
-impl fmt::Debug for FinishedGroup {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut debug = f.debug_struct("FinishedGroup");
         debug.field("name", &self.name);
         self.contents.format_debug_fields(&mut debug);
         debug.finish_non_exhaustive()

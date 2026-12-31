@@ -32,12 +32,11 @@ where
 {
     let file = file_builder::build_and_open(|builder| {
         declare::<T>(builder.create_dataset("root")).with_fill_value(fill);
-        let mut group = builder.create_group("nested");
+        let group = builder.create_group("nested");
         group
             .create_dataset("scalar")
             .with_unallocated_storage_for::<T>(&[])
             .with_fill_value(fill);
-        builder.add_group(group.finish());
     });
     let root = file.dataset("root").unwrap();
     assert_eq!(root.datatype().unwrap(), T::datatype().unwrap());
@@ -170,8 +169,7 @@ fn invalid_typed_declarations_preserve_edit_state(
     builder
         .create_dataset("preserved")
         .with_data(&[1_u32, 2, 3]);
-    let group = builder.create_group("nested");
-    builder.add_group(group.finish());
+    builder.create_group("nested");
     builder.write(&path).unwrap();
     let before = std::fs::read(&path).unwrap();
     let file = session::open_rw(&path).unwrap();

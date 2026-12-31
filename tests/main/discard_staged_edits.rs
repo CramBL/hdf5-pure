@@ -308,8 +308,7 @@ fn write_original(path: &Path) {
     builder
         .create_dataset("removed")
         .with_data::<i32>(&[0; 1_024]);
-    let group = builder.create_group("group").finish();
-    builder.add_group(group);
+    builder.create_group("group");
     builder.write(path).unwrap();
 }
 

@@ -1024,9 +1024,8 @@ fn write_nonpersistent_page_origin(path: &Path, page_size: u64, userblock: u64, 
         for (name, value) in [("keep", 7), ("replace", 3), ("remove", 5)] {
             builder.create_dataset(name).with_data::<u8>(&[value; 64]);
         }
-        let mut group = builder.create_group("group");
+        let group = builder.create_group("group");
         group.set_attr("attribute", AttrValue::I32(9));
-        builder.add_group(group.finish());
         builder.write(path).unwrap();
     }
     if userblock != 0 {

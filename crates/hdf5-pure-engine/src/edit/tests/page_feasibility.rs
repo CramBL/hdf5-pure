@@ -364,9 +364,8 @@ fn staged_commits_allocate_only_fresh_pages_and_preserve_userblock(
         .with_data::<u8>(&[4; 64])
         .with_chunks(&[16]);
     builder.create_dataset("remove").with_data::<u8>(&[5; 64]);
-    let mut group = builder.create_group("group");
+    let group = builder.create_group("group");
     group.set_attr("attribute", AttrValue::I32(9));
-    builder.add_group(group.finish());
     builder.write(&path).unwrap();
     if userblock != 0 {
         userblock::prepend(&path, &vec![0xA5; usize::try_from(userblock).unwrap()]);

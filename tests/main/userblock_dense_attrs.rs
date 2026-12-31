@@ -47,12 +47,11 @@ fn write_source(path: &std::path::Path) {
         }
     }
     {
-        let mut group = builder.create_group("bundle");
+        let group = builder.create_group("bundle");
         for (name, value) in many() {
             group.set_attr(&name, AttrValue::I64(value));
         }
         group.create_dataset("inner").with_data::<i32>(&[7, 8]);
-        builder.add_group(group.finish());
     }
     builder.write(path).unwrap();
 

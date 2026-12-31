@@ -49,9 +49,8 @@ repack(&input, &compact, &RepackOptions::new())?;
 # let mut builder = hdf5_pure::FileBuilder::new();
 # builder.create_dataset("keep").with_data(&[1.0, 2.0, 3.0]);
 # builder.create_dataset("scratch").with_data(&vec![0.0; 1024]);
-# let mut runs = builder.create_group("runs");
+# let runs = builder.create_group("runs");
 # runs.create_dataset("aborted").with_data(&[1, 2, 3]);
-# builder.add_group(runs.finish());
 # builder.write(&input)?;
 use hdf5_pure::{repack, RepackOptions};
 
@@ -223,9 +222,8 @@ After a repack, the surviving objects open exactly as before and the dropped obj
 # let mut builder = hdf5_pure::FileBuilder::new();
 # builder.create_dataset("keep").with_data(&[1.0, 2.0, 3.0]);
 # builder.create_dataset("scratch").with_data(&vec![0.0; 1024]);
-# let mut runs = builder.create_group("runs");
+# let runs = builder.create_group("runs");
 # runs.create_dataset("aborted").with_data(&[1, 2, 3]);
-# builder.add_group(runs.finish());
 # builder.write(&input)?;
 # let options = hdf5_pure::RepackOptions::new().drop_path("scratch").drop_path("runs");
 # hdf5_pure::repack(&input, &compact, &options)?;

@@ -81,13 +81,12 @@ fn group_and_dataset_variable_length_attributes_survive_too() {
         for i in 0..12 {
             dataset.set_attr(&format!("a{i}"), AttrValue::I64(i));
         }
-        let mut group = builder.create_group("g");
+        let group = builder.create_group("g");
         group.set_attr("labels", vlen(&expected));
         for i in 0..12 {
             group.set_attr(&format!("a{i}"), AttrValue::I64(i));
         }
         group.create_dataset("y").with_data::<f64>(&[2.0]);
-        builder.add_group(group.finish());
     });
     for attrs in [
         file.dataset("x").unwrap().attrs().unwrap(),

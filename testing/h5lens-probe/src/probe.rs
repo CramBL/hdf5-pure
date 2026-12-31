@@ -413,9 +413,8 @@ mod tests {
             .create_dataset("nums")
             .with_data(&[10i32, 20, 30, 40])
             .with_shape(&[2, 2]);
-        let mut group = builder.create_group("nested");
+        let group = builder.create_group("nested");
         group.create_dataset("sub").with_data(&[1.25f32, -0.5]);
-        builder.add_group(group.finish());
         builder.write(&path).unwrap();
 
         let limits = ProbeLimits {

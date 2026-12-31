@@ -314,7 +314,7 @@ fn create_source(path: &Path, widths: FormatWidths, fixture: Fixture) {
             builder
                 .with_offset_width(widths.offsets)
                 .with_length_width(widths.lengths);
-            let mut group = builder.create_group("tree");
+            let group = builder.create_group("tree");
             for index in 0..9 {
                 group.set_attr(&format!("number_{index}"), AttrValue::U32(index));
             }
@@ -346,7 +346,6 @@ fn create_source(path: &Path, widths: FormatWidths, fixture: Fixture) {
             group
                 .create_dataset("strings")
                 .with_vlen_strings(&["alpha", "", "gamma"]);
-            builder.add_group(group.finish());
             builder.write(path).unwrap();
         }
     }

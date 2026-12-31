@@ -480,7 +480,7 @@ fn encoded_chunk_finish_avoids_a_payload_sized_assembly_allocation(
 #[test]
 fn writing_attributed_headers_has_bounded_allocations() {
     let mut builder = FileBuilder::new();
-    let mut group = builder.create_group("group");
+    let group = builder.create_group("group");
     group.set_attr("group_index", AttrValue::I32(17));
     group
         .create_dataset("data")
@@ -488,7 +488,6 @@ fn writing_attributed_headers_has_bounded_allocations() {
         .with_chunks(&[2])
         .with_deflate(DeflateLevel::Three)
         .set_attr("dataset_index", AttrValue::I32(23));
-    builder.add_group(group.finish());
 
     let (image, measured) = allocation::measure("attributed_headers", || builder.finish().unwrap());
     assert!(measured.live_bytes >= image.len() as u64, "{measured}");

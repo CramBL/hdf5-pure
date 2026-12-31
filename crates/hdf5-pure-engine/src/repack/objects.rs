@@ -686,6 +686,7 @@ mod tests {
     use crate::FileBuilder;
     use crate::GroupBuilder;
     use crate::type_builders::GroupBuilderExt as _;
+    use crate::writer::FileBuilderExt as _;
 
     #[rstest]
     #[case::raw_and_utf8(NameCollision::Utf8AndRaw, false)]
@@ -776,12 +777,12 @@ mod tests {
         if userblock {
             builder.with_userblock(UserblockSize::MIN);
         }
-        let mut outer = GroupBuilder::new("outer");
-        let mut inner = GroupBuilder::new("inner");
-        inner.create_dataset("values").with_data::<i32>(&[3]);
-        outer.add_group(inner.finish());
+        let outer = builder.create_group("outer");
+        outer
+            .create_group("inner")
+            .create_dataset("values")
+            .with_data::<i32>(&[3]);
         outer.commit_datatype("type", Datatype::i32());
-        builder.add_group(outer.finish());
         let source = File::from_bytes(builder.finish().unwrap()).unwrap();
         let objects =
             SourceObjects::discover(&source, &BTreeSet::new(), TraversalBudget::new(5, 4)).unwrap();
@@ -815,10 +816,10 @@ mod tests {
     fn discovery_stores_one_record_per_object_and_one_name_per_link() {
         let mut group = GroupBuilder::new("g");
         group.create_dataset("values").with_data::<i32>(&[3]);
-        let group = (1..MAX_DEPTH).fold(group.finish(), |child, _| {
+        let group = (1..MAX_DEPTH).fold(group, |child, _| {
             let mut parent = GroupBuilder::new("g");
             parent.add_group(child);
-            parent.finish()
+            parent
         });
         let mut builder = FileBuilder::new();
         builder.add_group(group);

@@ -56,7 +56,7 @@ fn mixed_reservations_stream_identically(
         for index in 0..9 {
             builder.set_attr(&format!("root_{index}"), AttrValue::I64(index));
         }
-        let mut group = builder.create_group("group");
+        let group = builder.create_group("group");
         group.set_attr("group_label", AttrValue::VarLenString("group value".into()));
         for index in 0..9 {
             group.set_attr(&format!("group_{index}"), AttrValue::I64(index));
@@ -72,7 +72,6 @@ fn mixed_reservations_stream_identically(
         for index in 0..9 {
             dataset.set_attr(&format!("dataset_{index}"), AttrValue::I64(index));
         }
-        builder.add_group(group.finish());
         builder.create_dataset("empty").with_data::<u8>(&[]);
         builder
             .create_dataset("references")
@@ -167,8 +166,7 @@ fn aggregated_creation_streams_group_metadata(
 ) {
     let (file, _) = stream_and_verify_aggregated_file(mode, userblock, |builder| {
         for i in 0..40 {
-            let group = builder.create_group(&format!("group_{i}")).finish();
-            builder.add_group(group);
+            builder.create_group(&format!("group_{i}"));
         }
     });
     assert_eq!(file.root().groups().unwrap().len(), 40);
@@ -212,9 +210,8 @@ fn aggregated_creation_streams_alternating_groups_and_datasets(
 ) {
     let (file, _) = stream_and_verify_aggregated_file(mode, userblock, |builder| {
         for i in 0..20 {
-            let mut group = builder.create_group(&format!("group_{i}"));
+            let group = builder.create_group(&format!("group_{i}"));
             group.create_dataset("values").with_data::<i32>(&[i; 13]);
-            builder.add_group(group.finish());
         }
     });
     for i in 0..20 {

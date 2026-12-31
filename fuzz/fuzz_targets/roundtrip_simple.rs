@@ -117,9 +117,8 @@ fn build_file(in_group: bool, expected: &ExpectedDataset) -> Vec<u8> {
 
     let mut builder = FileBuilder::new();
     if in_group {
-        let mut group = builder.create_group("group");
+        let group = builder.create_group("group");
         write_dataset!(group.create_dataset("data"));
-        builder.add_group(group.finish());
     } else {
         write_dataset!(builder.create_dataset("data"));
     }

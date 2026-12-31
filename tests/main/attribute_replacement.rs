@@ -31,18 +31,19 @@ fn replaced_attributes_discard_unresolved_committed_paths(
             dataset.set_attr(&format!("filler{index}"), AttrValue::I32(index));
         }
     }
-    let mut group = builder.create_group("group");
+    let group = builder.create_group("group");
     group.set_attr("first", AttrValue::VarLenString("preserved".into()));
     group.set_attr_committed("replace", AttrValue::I32(7), "missing_type");
     group.set_attr("last", AttrValue::I32(3));
     group.set_attr("replace", value.clone());
     if dense {
         for index in 0..10 {
-            builder.set_attr(&format!("filler{index}"), AttrValue::I32(index));
             group.set_attr(&format!("filler{index}"), AttrValue::I32(index));
         }
+        for index in 0..10 {
+            builder.set_attr(&format!("filler{index}"), AttrValue::I32(index));
+        }
     }
-    builder.add_group(group.finish());
     let file = if write {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("attributes.h5");

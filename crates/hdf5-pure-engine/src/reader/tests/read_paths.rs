@@ -54,11 +54,10 @@ fn both_paths_file_bytes(userblock: Option<u64>) -> Vec<u8> {
             ds.set_attr(&format!("attr_{i:02}"), AttrValue::I64(i));
         }
     }
-    let mut g = b.create_group("g");
+    let g = b.create_group("g");
     g.create_dataset("nested")
         .with_data::<i32>(&(100..112).collect::<Vec<i32>>())
         .with_shape(&[3, 4]);
-    b.add_group(g.finish());
     b.finish().unwrap()
 }
 

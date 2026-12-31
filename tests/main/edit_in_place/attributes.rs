@@ -55,11 +55,10 @@ fn create_group_with_attributes() {
 #[test]
 fn edit_existing_group_attributes() {
     let fixture = EditFixture::from_builder("hdf5_pure_edit_existing_group_attrs.h5", |b| {
-        let mut g = b.create_group("grp");
+        let g = b.create_group("grp");
         g.set_attr("status", AttrValue::String("old".into()));
         g.set_attr("drop", AttrValue::I64(1));
         g.create_dataset("data").with_data::<i32>(&[5, 6]);
-        b.add_group(g.finish());
     });
 
     fixture.edit(|session| {
@@ -101,11 +100,10 @@ fn edit_existing_group_attributes() {
 #[test]
 fn group_attribute_edit_uses_final_compact_count() {
     let fixture = EditFixture::from_builder("hdf5_pure_edit_group_attr_final_count.h5", |b| {
-        let mut g = b.create_group("grp");
+        let g = b.create_group("grp");
         for i in 0..8 {
             g.set_attr(&format!("a{i}"), AttrValue::I64(i));
         }
-        b.add_group(g.finish());
     });
 
     fixture.edit(|session| {
@@ -126,9 +124,8 @@ fn group_attribute_edit_uses_final_compact_count() {
 #[test]
 fn remove_missing_group_attribute_is_rejected_without_writing() {
     let fixture = EditFixture::from_builder("hdf5_pure_edit_missing_group_attr.h5", |b| {
-        let mut g = b.create_group("grp");
+        let g = b.create_group("grp");
         g.set_attr("present", AttrValue::I64(1));
-        b.add_group(g.finish());
     });
     let before = fixture.bytes();
 
@@ -180,12 +177,11 @@ fn add_variable_length_root_attribute_via_edit_session() {
 #[test]
 fn add_variable_length_group_attribute_then_remove_then_reset_in_one_commit() {
     let fixture = EditFixture::from_builder("hdf5_pure_edit_vlen_group_attr_sequence.h5", |b| {
-        let mut g = b.create_group("grp");
+        let g = b.create_group("grp");
         g.set_attr(
             "fields",
             AttrValue::VarLenAsciiCharArray(vec!["old1".into(), "old2".into()]),
         );
-        b.add_group(g.finish());
     });
 
     fixture.edit(|session| {
@@ -222,9 +218,8 @@ fn add_variable_length_group_attribute_then_remove_then_reset_in_one_commit() {
 #[test]
 fn set_variable_length_group_attribute_over_existing_fixed_attribute_in_one_commit() {
     let fixture = EditFixture::from_builder("hdf5_pure_edit_vlen_group_attr_over_fixed.h5", |b| {
-        let mut g = b.create_group("grp");
+        let g = b.create_group("grp");
         g.set_attr("fields", AttrValue::I64(42));
-        b.add_group(g.finish());
     });
 
     fixture.edit(|session| {
@@ -254,11 +249,10 @@ fn set_variable_length_group_attribute_over_existing_fixed_attribute_in_one_comm
 #[test]
 fn add_variable_length_group_attributes_at_budget_boundary_in_one_commit() {
     let fixture = EditFixture::from_builder("hdf5_pure_edit_vlen_group_attr_at_budget.h5", |b| {
-        let mut g = b.create_group("grp");
+        let g = b.create_group("grp");
         for i in 0..6i64 {
             g.set_attr(&format!("a{i}"), AttrValue::I64(i));
         }
-        b.add_group(g.finish());
     });
 
     fixture.edit(|session| {
@@ -306,11 +300,10 @@ fn add_variable_length_group_attributes_at_budget_boundary_in_one_commit() {
 #[test]
 fn add_variable_length_group_attributes_over_budget_use_a_heap() {
     let fixture = EditFixture::from_builder("hdf5_pure_edit_vlen_group_attr_over_budget.h5", |b| {
-        let mut g = b.create_group("grp");
+        let g = b.create_group("grp");
         for i in 0..6i64 {
             g.set_attr(&format!("a{i}"), AttrValue::I64(i));
         }
-        b.add_group(g.finish());
     });
     assert!(!fractal_heap::has_fractal_heap(&fixture.bytes()));
 
@@ -353,11 +346,10 @@ fn add_variable_length_group_attributes_over_budget_use_a_heap() {
 #[test]
 fn dense_group_attribute_storage_takes_a_variable_length_edit() {
     let fixture = EditFixture::from_builder("hdf5_pure_edit_dense_group_attr.h5", |b| {
-        let mut g = b.create_group("grp");
+        let g = b.create_group("grp");
         for i in 0..12 {
             g.set_attr(&format!("a{i}"), AttrValue::I64(i));
         }
-        b.add_group(g.finish());
     });
     assert!(fractal_heap::has_fractal_heap(&fixture.bytes()));
 
@@ -390,9 +382,8 @@ fn dense_group_attribute_storage_takes_a_variable_length_edit() {
 #[test]
 fn deleting_group_with_attribute_edit_is_rejected_without_writing() {
     let fixture = EditFixture::from_builder("hdf5_pure_edit_delete_group_attr_overlap.h5", |b| {
-        let mut g = b.create_group("grp");
+        let g = b.create_group("grp");
         g.set_attr("tag", AttrValue::I64(1));
-        b.add_group(g.finish());
     });
     let before = fixture.bytes();
 

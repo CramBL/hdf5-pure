@@ -20,6 +20,8 @@ use std::path::Path;
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::UserblockSize;
+use hdf5_pure_engine::__private::FileBuilderExt as _;
+use hdf5_pure_engine::__private::type_builders::GroupBuilderExt as _;
 use hdf5_pure_engine::DatasetBuilder;
 use hdf5_pure_engine::Error as Hdf5Error;
 use hdf5_pure_engine::FileBuilder;
@@ -811,7 +813,7 @@ impl MatBuilder {
             }
         };
 
-        let mut group = self.file.create_group(&group_name);
+        let mut group = GroupBuilder::new(&group_name);
         if matches!(parent, ParentKind::Refs) {
             group.set_attr("H5PATH", refs_h5path(&group_name));
         }
@@ -1019,7 +1021,7 @@ impl MatBuilder {
 
     fn refs_mut(&mut self) -> &mut GroupBuilder {
         self.refs
-            .get_or_insert_with(|| self.file.create_group(REFS_GROUP))
+            .get_or_insert_with(|| GroupBuilder::new(REFS_GROUP))
     }
 
     fn normalize_name(
@@ -1164,11 +1166,10 @@ impl MatBuilder {
             "MATLAB_fields",
             AttrValue::VarLenAsciiCharArray(open.fields),
         );
-        let finished = open.group.finish();
         match open.parent {
-            ParentKind::Root => self.file.add_group(finished),
-            ParentKind::StructAt(index) => self.open_structs[index].group.add_group(finished),
-            ParentKind::Refs => self.refs_mut().add_group(finished),
+            ParentKind::Root => self.file.add_group(open.group),
+            ParentKind::StructAt(index) => self.open_structs[index].group.add_group(open.group),
+            ParentKind::Refs => self.refs_mut().add_group(open.group),
         }
         Ok(())
     }
@@ -1194,7 +1195,7 @@ impl MatBuilder {
         }
 
         if let Some(refs) = self.refs.take() {
-            self.file.add_group(refs.finish());
+            self.file.add_group(refs);
         }
 
         self.file
@@ -1289,7 +1290,7 @@ impl MatBuilder {
         paths.push(template_b_path);
 
         let path_refs: Vec<&str> = paths.iter().map(String::as_str).collect();
-        let mut subsystem_group = self.file.create_group(SUBSYSTEM_GROUP);
+        let subsystem_group = self.file.create_group(SUBSYSTEM_GROUP);
         let ds = subsystem_group.create_dataset("MCOS");
         ds.with_path_references(&path_refs)
             .with_shape(&[1u64, paths.len() as u64]);
@@ -1301,7 +1302,6 @@ impl MatBuilder {
             "MATLAB_object_decode",
             AttrValue::I32(string_object::MATLAB_OBJECT_DECODE_OPAQUE),
         );
-        self.file.add_group(subsystem_group.finish());
     }
 
     fn write_subsystem_empty_marker(

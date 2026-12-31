@@ -236,7 +236,7 @@ fn deleting_nested_subtree_with_dense_and_chunked_storage_reclaims_contiguous_st
         .create_dataset("keep_a")
         .with_data::<i32>(&[1, 2, 3]);
 
-    let mut top = builder.create_group("subtree");
+    let top = builder.create_group("subtree");
     top.with_link_phase_change(LinkPhaseChange::from_constants::<2, 1>());
     for i in 0..10 {
         top.set_attr(&format!("top_attr_{i:02}"), AttrValue::I64(i));
@@ -247,14 +247,12 @@ fn deleting_nested_subtree_with_dense_and_chunked_storage_reclaims_contiguous_st
         .with_shape(&[256])
         .with_chunks(&[64])
         .with_maxshape(&[MaxExtent::unlimited()]);
-    let mut child = top.create_group("nested");
+    let child = top.create_group("nested");
     for i in 0..5 {
         child
             .create_dataset(&format!("leaf_{i}"))
             .with_data::<i32>(&[i, i + 1]);
     }
-    top.add_group(child.finish());
-    builder.add_group(top.finish());
     builder
         .create_dataset("ceiling")
         .with_data::<i32>(&vec![5; 256]);
@@ -574,11 +572,10 @@ fn same_commit_replacement_of_non_empty_group_publishes_atomically_and_reclaims_
     let mut builder = FileBuilder::new();
     builder.with_libver_bounds(LibVer::V110, LibVer::V114);
     builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(false));
-    let mut old_group = builder.create_group("box");
+    let old_group = builder.create_group("box");
     old_group
         .create_dataset("old_leaf")
         .with_data::<i32>(&vec![11; 512]);
-    builder.add_group(old_group.finish());
     builder
         .create_dataset("ceiling")
         .with_data::<i32>(&vec![7; 128]);
@@ -1362,9 +1359,8 @@ fn deleting_subtree_never_reads_or_moves_untouched_siblings_or_ancestors() {
             .create_dataset(&format!("sib_{i:02}"))
             .with_data::<i32>(&[i, i + 1, i + 2, i + 3]);
     }
-    let mut doomed = builder.create_group("doomed");
+    let doomed = builder.create_group("doomed");
     doomed.create_dataset("leaf").with_data::<i32>(&[9, 8, 7]);
-    builder.add_group(doomed.finish());
     builder.write(&path).unwrap();
 
     let (root_addr, sibling_addrs) = {

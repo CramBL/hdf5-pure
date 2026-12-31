@@ -117,16 +117,14 @@ fn plain_builder() -> FileBuilder {
     for i in 0..12 {
         dense.set_attr(&format!("a{i:02}"), AttrValue::I32(i));
     }
-    let mut wide = b.create_group("wide");
+    let wide = b.create_group("wide");
     for i in 0..64 {
         wide.create_dataset(&format!("m{i:03}"))
             .with_data::<i32>(&[i]);
     }
-    b.add_group(wide.finish());
-    let mut g = b.create_group("grp");
+    let g = b.create_group("grp");
     g.set_attr("tag", AttrValue::I64(7));
     g.create_dataset("inner").with_data::<i32>(&[7, 8]);
-    b.add_group(g.finish());
     b
 }
 

@@ -30,7 +30,7 @@ fn main() -> Result<(), Error> {
     builder.set_attr("calibration", AttrValue::F64Array(vec![0.1, 0.2, 0.3]));
 
     // A group with its own datasets and attributes.
-    let mut sensors = builder.create_group("sensors");
+    let sensors = builder.create_group("sensors");
     sensors.set_attr("location", AttrValue::AsciiString("lab_a".into()));
     sensors.set_attr("channels", AttrValue::I64Array(vec![0, 1, 2]));
     sensors
@@ -40,13 +40,10 @@ fn main() -> Result<(), Error> {
         .create_dataset("humidity")
         .with_data(&[40.0_f32, 41.5]);
 
-    // A nested sub-group. Build it, finish it, and attach it to its parent.
-    let mut imu = sensors.create_group("imu");
+    // A nested subgroup.
+    let imu = sensors.create_group("imu");
     imu.set_attr("model", AttrValue::String("MPU-9250".into()));
     imu.create_dataset("accel").with_data(&[0.0, 0.0, 9.81]);
-    sensors.add_group(imu.finish());
-
-    builder.add_group(sensors.finish());
 
     let file = File::from_bytes(builder.finish()?)?;
 

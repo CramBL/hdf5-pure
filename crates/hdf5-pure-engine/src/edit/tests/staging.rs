@@ -361,9 +361,8 @@ fn deleting_an_ancestor_alone_preserves_committed_child_visibility() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("prefix.h5");
     let mut b = crate::writer::FileBuilder::new();
-    let mut g = b.create_group("g");
+    let g = b.create_group("g");
     g.create_dataset("inner").with_data::<i32>(&[1]);
-    b.add_group(g.finish());
     b.write(&path).unwrap();
 
     let mut e = WriteEngine::open_rw(
@@ -400,9 +399,8 @@ fn recreating_a_deleted_group_makes_staged_children_visible() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("replaced.h5");
     let mut b = crate::writer::FileBuilder::new();
-    let mut g = b.create_group("g");
+    let g = b.create_group("g");
     g.create_dataset("inner").with_data::<i32>(&[1]);
-    b.add_group(g.finish());
     b.write(&path).unwrap();
 
     let mut e = WriteEngine::open_rw(

@@ -21,9 +21,8 @@ fn cli_manifest_reports_schema_version_and_contents() {
     builder
         .create_dataset("vlen")
         .with_vlen_strings(&["alpha", "", "gamma"]);
-    let mut group = builder.create_group("nested");
+    let group = builder.create_group("nested");
     group.create_dataset("sub").with_data(&[1.25f32, -0.5]);
-    builder.add_group(group.finish());
     builder.write(&sample).unwrap();
 
     let output = Command::new(PROBE_BIN)

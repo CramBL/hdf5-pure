@@ -135,13 +135,12 @@ pub fn objects_file(
 ) -> Vec<u8> {
     let mut builder = FileBuilder::new();
 
-    let mut refs = builder.create_group(REFS);
+    let refs = builder.create_group(REFS);
     for (name, cell) in heap.iter().chain(aux) {
         cell.write_to(refs.create_dataset(name));
     }
-    builder.add_group(refs.finish());
 
-    let mut subsystem = builder.create_group("#subsystem#");
+    let subsystem = builder.create_group("#subsystem#");
     let cell_paths: Vec<String> = heap
         .iter()
         .map(|(name, _)| format!("{REFS}/{name}"))
@@ -153,7 +152,6 @@ pub fn objects_file(
         .with_shape(&[1, cell_paths.len() as u64]);
     mcos_array.set_attr(CLASS, AttrValue::AsciiString("FileWrapper__".into()));
     mcos_array.set_attr(OBJECT_DECODE, AttrValue::I32(OBJECT_DECODE_OPAQUE));
-    builder.add_group(subsystem.finish());
 
     for &(var, class_name, metadata) in variables {
         let variable = builder.create_dataset(var);
@@ -348,13 +346,12 @@ mod tests {
     #[test]
     fn the_walk_reaches_a_struct_field_and_reads_its_class() {
         let mut builder = FileBuilder::new();
-        let mut group = builder.create_group("s");
+        let group = builder.create_group("s");
         group.set_attr(CLASS, AttrValue::AsciiString("struct".into()));
         group
             .create_dataset("x")
             .with_data::<f64>(&[1.0])
             .set_attr(CLASS, AttrValue::AsciiString("double".into()));
-        builder.add_group(group.finish());
         let file = File::from_bytes(builder.finish().unwrap()).unwrap();
 
         let objects: Vec<(String, ObjectKind)> = mat_file::objects(&file)

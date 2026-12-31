@@ -58,3 +58,4 @@ pub use crate::scaleoffset::build_cd_values;
 pub use crate::scaleoffset::scale_offset_fill_with_value;
 pub use crate::scaleoffset::scale_offset_mode;
 pub use crate::scaleoffset::scale_offset_type_from_datatype;
+pub use crate::writer::FileBuilderExt;

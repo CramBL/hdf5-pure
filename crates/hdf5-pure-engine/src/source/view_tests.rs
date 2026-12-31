@@ -512,9 +512,8 @@ impl AcquisitionFixture {
         builder.with_file_space_settings(settings);
         builder.with_userblock(UserblockSize::try_from(base).unwrap());
         builder.set_attr("root_attr", AttrValue::I64(42));
-        let mut nested = builder.create_group("nested");
+        let nested = builder.create_group("nested");
         nested.create_dataset("values").with_data::<i32>(&[1, 2, 3]);
-        builder.add_group(nested.finish());
         let image = builder.finish().unwrap();
 
         let custom = PortableAcquisition {

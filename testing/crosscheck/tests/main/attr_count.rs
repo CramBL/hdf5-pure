@@ -68,13 +68,11 @@ fn write_compact_attrs(path: &std::path::Path, count: usize) {
             ds.set_attr(name, AttrValue::I64(2));
         }
     }
-    let mut g = b.create_group("grp");
+    let g = b.create_group("grp");
     for name in &names {
         g.set_attr(name, AttrValue::I64(3));
     }
     g.create_dataset("inner").with_data::<f64>(&[1.0]);
-    let g = g.finish();
-    b.add_group(g);
     b.write(path).unwrap();
 }
 
@@ -140,8 +138,7 @@ fn c_counts_the_attributes_an_edit_session_added() {
 
     let mut b = FileBuilder::new();
     b.create_dataset("d").with_data::<i32>(&[1, 2, 3, 4]);
-    let g = b.create_group("g").finish();
-    b.add_group(g);
+    b.create_group("g");
     b.write(&path).unwrap();
 
     {

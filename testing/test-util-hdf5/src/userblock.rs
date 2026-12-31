@@ -101,9 +101,8 @@ pub fn write_edit_fixture(path: &Path, size: usize, marker: &[u8]) -> Userblock 
     builder
         .create_dataset("beta")
         .with_data::<i32>(&[10, 20, 30]);
-    let mut group = builder.create_group("grp");
+    let group = builder.create_group("grp");
     group.create_dataset("inner").with_data::<f64>(&[7.5, 8.5]);
-    builder.add_group(group.finish());
     write(path, builder, size, marker)
 }
 

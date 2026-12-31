@@ -52,12 +52,11 @@ fn a_position_independent_attribute_crosses_a_repack_unchanged() {
     for (name, value) in attrs() {
         ds.set_attr(name, value);
     }
-    let mut g = b.create_group("grp");
+    let g = b.create_group("grp");
     for (name, value) in attrs() {
         g.set_attr(name, value);
     }
     g.create_dataset("inner").with_data::<i32>(&[1]);
-    b.add_group(g.finish());
     b.write(&src).unwrap();
 
     repack(&src, &dst, &RepackOptions::new()).unwrap();

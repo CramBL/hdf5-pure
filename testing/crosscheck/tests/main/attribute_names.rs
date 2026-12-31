@@ -161,7 +161,7 @@ fn staged_attribute_names_declare_encoding_independently_of_value_type(
         committed,
         dense,
     );
-    let mut group = builder.create_group("group");
+    let group = builder.create_group("group");
     stage_encoded_attributes(
         |name, value, committed| {
             if committed {
@@ -175,7 +175,6 @@ fn staged_attribute_names_declare_encoding_independently_of_value_type(
         committed,
         dense,
     );
-    builder.add_group(group.finish());
     if write {
         builder.write(&path).unwrap();
     } else {
@@ -378,7 +377,7 @@ fn write_pure(path: &Path, name: &str, dense: bool) {
         name,
         dense,
     );
-    let mut group = builder.create_group("group");
+    let group = builder.create_group("group");
     stage_attributes(
         |name, value| {
             group.set_attr(name, value);
@@ -386,7 +385,6 @@ fn write_pure(path: &Path, name: &str, dense: bool) {
         name,
         dense,
     );
-    builder.add_group(group.finish());
     builder.write(path).unwrap();
 }
 

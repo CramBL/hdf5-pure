@@ -196,7 +196,7 @@ fn native_complex_editing_applies_ceilings_to_copied_group_attributes(
     message.datatype = datatype.clone();
     message.raw_data = vec![0; 8];
     let mut builder = FileBuilder::new();
-    let mut group = builder.create_group("group");
+    let group = builder.create_group("group");
     group.create_dataset("plain").with_data::<i32>(&[7]);
     if dense {
         for index in 0..10 {
@@ -204,7 +204,6 @@ fn native_complex_editing_applies_ceilings_to_copied_group_attributes(
         }
     }
     group.set_attr_verbatim(message, None);
-    builder.add_group(group.finish());
     let original = builder.finish().unwrap();
     std::fs::write(&path, &original).unwrap();
     let properties = ceiling.map_or_else(FileAccessProperties::new, |ceiling| {

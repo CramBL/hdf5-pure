@@ -336,13 +336,12 @@ fn group_and_dataset_attributes_use_huge_storage_too() {
     let payload = dense_attributes::largest_managed_payload() + 1;
 
     let mut builder = FileBuilder::new();
-    let mut group = builder.create_group("g");
+    let group = builder.create_group("g");
     group.set_attr("big", AttrValue::AsciiString("y".repeat(payload)));
     for i in 0..8 {
         group.set_attr(&format!("a{i}"), AttrValue::I64(i));
     }
     group.create_dataset("y").with_data::<f64>(&[1.0]);
-    builder.add_group(group.finish());
 
     let bytes = builder.finish().unwrap();
     assert_eq!(fractal_heap::huge_object_count(&bytes), 1);

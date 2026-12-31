@@ -80,9 +80,8 @@ An edit session is transactional: you stage operations on an open file, then app
 # let path = dir.path().join("output.h5");
 # let mut builder = hdf5_pure::FileBuilder::new();
 # builder.create_dataset("temperature").with_data(&[22.5, 23.1, 21.8]);
-# let mut sensors = builder.create_group("sensors");
+# let sensors = builder.create_group("sensors");
 # sensors.create_dataset("pressure").with_data(&[101.3_f32]);
-# builder.add_group(sensors.finish());
 # builder.write(&path)?;
 use hdf5_pure::{AttrValue, File};
 
@@ -116,9 +115,8 @@ After a successful [`commit()`](crate::File::commit), the staged set is cleared 
 # let dir = tempfile::tempdir()?;
 # let path = dir.path().join("output.h5");
 # let mut builder = hdf5_pure::FileBuilder::new();
-# let mut run2 = builder.create_group("run2");
+# let run2 = builder.create_group("run2");
 # run2.create_dataset("signal").with_data(&[1.0, 2.0, 3.0]);
-# builder.add_group(run2.finish());
 # builder.write(&path)?;
 use hdf5_pure::{AttrValue, File};
 
@@ -221,9 +219,8 @@ Updating or rebuilding a version 2 object header preserves the two optional bloc
 # source.create_dataset("calibration").with_data(&[0.5, 1.5]);
 # source.write(&library_path)?;
 # let mut builder = hdf5_pure::FileBuilder::new();
-# let mut run2 = builder.create_group("run2");
+# let run2 = builder.create_group("run2");
 # run2.create_dataset("signal").with_data(&[1.0]);
-# builder.add_group(run2.finish());
 # builder.write(&path)?;
 use hdf5_pure::File;
 
@@ -873,9 +870,8 @@ Reopen the file with [`File::open`](crate::File::open) to confirm the edits land
 # let path = dir.path().join("output.h5");
 # let mut builder = hdf5_pure::FileBuilder::new();
 # builder.create_dataset("temperature").with_data(&[22.5, 23.1, 21.8]);
-# let mut sensors = builder.create_group("sensors");
+# let sensors = builder.create_group("sensors");
 # sensors.create_dataset("pressure").with_data(&[101.3_f32]);
-# builder.add_group(sensors.finish());
 # builder.write(&path)?;
 # let editing = File::open_rw(&path)?;
 # let editing_root = editing.root();

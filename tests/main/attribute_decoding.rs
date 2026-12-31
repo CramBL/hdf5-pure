@@ -181,11 +181,10 @@ fn attrs_and_attr_datatypes_iterate_in_sorted_key_order(
     };
 
     let mut builder = FileBuilder::new();
-    let mut group = builder.create_group("group");
+    let group = builder.create_group("group");
     for (index, name) in names.iter().enumerate() {
         group.set_attr(name, AttrValue::I64(i64::try_from(index).unwrap()));
     }
-    builder.add_group(group.finish());
     let ds = builder.create_dataset("data").with_data::<i32>(&[1]);
     for (index, name) in names.iter().enumerate() {
         ds.set_attr(name, AttrValue::I64(i64::try_from(index).unwrap()));
@@ -234,11 +233,10 @@ fn attr_opens_present_and_absent_attributes_across_compact_and_dense_storage(
 ) {
     let count = if dense { 12 } else { 3 };
     let mut builder = FileBuilder::new();
-    let mut group = builder.create_group("group");
+    let group = builder.create_group("group");
     for index in 0..count {
         group.set_attr(&format!("a{index:02}"), AttrValue::I64(index));
     }
-    builder.add_group(group.finish());
     let ds = builder.create_dataset("data").with_data::<i32>(&[1]);
     for index in 0..count {
         ds.set_attr(&format!("a{index:02}"), AttrValue::I64(index));
@@ -636,9 +634,8 @@ fn attr_reads_committed_attributes_and_rejects_uncommitted_and_discarded_handles
 fn attr_resolves_shared_committed_datatype_attributes() {
     let mut builder = FileBuilder::new();
     builder.commit_datatype("shared_i32", Datatype::i32());
-    let mut group = builder.create_group("g");
+    let group = builder.create_group("g");
     group.set_attr_committed("shared", AttrValue::I32(42), "shared_i32");
-    builder.add_group(group.finish());
     builder
         .create_dataset("d")
         .with_data::<i32>(&[1])

@@ -481,11 +481,10 @@ fn reads_match_streaming_capabilities() {
     let p = dir.path().join("reads.h5");
     let mut b = FileBuilder::new();
     Unlimited::new("d", &[1, 2, 3], 2).add_to(&mut b);
-    let mut grp = b.create_group("grp");
+    let grp = b.create_group("grp");
     grp.create_dataset("nested")
         .with_data::<f64>(&[1.5, 2.5])
         .with_shape(&[2]);
-    b.add_group(grp.finish());
     b.write(&p).unwrap();
 
     let file = session::open_rw(&p).unwrap();

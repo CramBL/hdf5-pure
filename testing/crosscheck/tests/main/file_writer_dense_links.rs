@@ -182,7 +182,6 @@ fn pure_fixture(count: usize, userblock: u64) -> FileBuilder {
     if userblock != 0 {
         builder.with_userblock(UserblockSize::try_from(userblock).unwrap());
     }
-    let mut group = builder.create_group("group");
     for index in 0..count {
         let name = dense_links::link_name(index);
         match index % 3 {
@@ -192,33 +191,48 @@ fn pure_fixture(count: usize, userblock: u64) -> FileBuilder {
                 if index % 6 == 0 && cfg!(feature = "__libhdf5-1.10") {
                     root_dataset.with_chunks(&[1]);
                 }
-                let dataset = group.create_dataset(&name).with_data::<i32>(&data);
-                if index % 6 == 0 && cfg!(feature = "__libhdf5-1.10") {
-                    dataset.with_chunks(&[1]);
-                }
             }
             1 => {
-                let mut root_child = builder.create_group(&name);
-                root_child.create_dataset("payload").with_data::<i32>(&[23]);
-                builder.add_group(root_child.finish());
-                let mut child = group.create_group(&name);
-                child.create_dataset("payload").with_data::<i32>(&[23]);
-                group.add_group(child.finish());
+                builder
+                    .create_group(&name)
+                    .create_dataset("payload")
+                    .with_data::<i32>(&[23]);
             }
             _ => {
                 builder.commit_datatype(&name, dense_links::integer_type());
-                group.commit_datatype(&name, dense_links::integer_type());
             }
         }
     }
     for index in 0..9 {
         let name = format!("attr_{index}");
         builder.set_attr(&name, AttrValue::I32(index));
+    }
+    let group = builder.create_group("parent").create_group("group");
+    for index in 0..count {
+        let name = dense_links::link_name(index);
+        match index % 3 {
+            0 => {
+                let data = [i32::try_from(index).unwrap(), 17];
+                let dataset = group.create_dataset(&name).with_data::<i32>(&data);
+                if index % 6 == 0 && cfg!(feature = "__libhdf5-1.10") {
+                    dataset.with_chunks(&[1]);
+                }
+            }
+            1 => {
+                group
+                    .create_group(&name)
+                    .create_dataset("payload")
+                    .with_data::<i32>(&[23]);
+            }
+            _ => {
+                group.commit_datatype(&name, dense_links::integer_type());
+            }
+        }
+    }
+    for index in 0..9 {
+        let name = format!("attr_{index}");
         group.set_attr(&name, AttrValue::I32(index));
     }
-    let mut parent = builder.create_group("parent");
-    parent.add_group(group.finish());
-    builder.add_group(parent.finish());
     builder
 }
 

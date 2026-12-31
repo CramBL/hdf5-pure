@@ -60,10 +60,8 @@ fn tail_recycling_failure_preserves_committed_manager_sections(
     builder
         .create_dataset("keep")
         .with_data::<u8>(&vec![7; 8_192]);
-    let mut marker = builder.create_group("marker");
-    let child = marker.create_group("child").finish();
-    marker.add_group(child);
-    builder.add_group(marker.finish());
+    let marker = builder.create_group("marker");
+    marker.create_group("child");
     builder.write(&path).unwrap();
     let file = File::open_rw(&path).unwrap();
     file.root().delete("hole").unwrap();

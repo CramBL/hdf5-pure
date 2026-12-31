@@ -98,7 +98,7 @@ fn native_complex_attribute_creation_honors_explicit_content_ceilings(
         AttributeOwner::Group(owner) => owner.set_attr_verbatim(message, None),
         AttributeOwner::Root(owner) => owner.root_mut().set_attr_verbatim(message, None),
     }
-    writer.root_mut().add_group(group.finish());
+    writer.root_mut().add_group(group);
     if let Some(ceiling) = ceiling {
         let mut bytes = b"previous bytes".to_vec();
         let error = writer
@@ -263,7 +263,7 @@ fn rejects_attribute_names_before_writer_output(
         }
         owner.insert(name, form, 42);
     }
-    writer.root_mut().add_group(group.finish());
+    writer.root_mut().add_group(group);
     let mut bytes = b"previous bytes".to_vec();
     let error = writer
         .finish_to_writer(&mut bytes)
@@ -330,7 +330,7 @@ fn attribute_names_retain_encoding_across_staging_forms(
     );
     let mut group = GroupBuilder::new("group");
     stage_encoded_name_attributes(AttributeOwner::Group(&mut group), name, form, dense);
-    writer.root_mut().add_group(group.finish());
+    writer.root_mut().add_group(group);
     let bytes = writer.finish().unwrap();
     assert_eq!(test_util::fractal_heap::has_fractal_heap(&bytes), dense);
     let file = File::from_bytes(bytes.clone()).unwrap();
@@ -761,7 +761,7 @@ fn replacement_writer(
     );
     let mut group = GroupBuilder::new("group");
     replacement_attrs(AttributeOwner::Group(&mut group), before, after, dense);
-    writer.root_mut().add_group(group.finish());
+    writer.root_mut().add_group(group);
     writer
 }
 

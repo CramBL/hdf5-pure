@@ -65,10 +65,8 @@ fn genuine_absences_are_accepted() {
     // Absence inside a subgroup, so traversal crosses a link first.
     let nested = dir.path().join("nested.h5");
     let mut b = FileBuilder::new();
-    let mut g = b.create_group("sub");
+    let g = b.create_group("sub");
     g.create_dataset("inner").with_data(&[1i32]);
-    let finished = g.finish();
-    b.add_group(finished);
     b.write(&nested).unwrap();
     {
         let c = libhdf5::File::open(&nested).unwrap();

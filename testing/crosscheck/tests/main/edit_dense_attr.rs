@@ -37,11 +37,10 @@ fn write_dense(path: &std::path::Path) {
         }
     }
     {
-        let mut g = b.create_group("g");
+        let g = b.create_group("g");
         for (i, name) in dense_names().into_iter().enumerate() {
             g.set_attr(&name, AttrValue::I64(i as i64));
         }
-        b.add_group(g.finish());
     }
     b.write(path).unwrap();
     assert!(
