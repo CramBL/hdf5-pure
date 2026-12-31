@@ -1,13 +1,15 @@
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
+use core::ops::Range;
 
 use hdf5_pure_core::__private::{BaseAddressExt as _, FileRange, FileRegion};
-use hdf5_pure_core::{BaseAddress, FormatError, RelativeAddress};
+use hdf5_pure_core::{BaseAddress, FormatError, MetadataBytes, RelativeAddress};
 use hdf5_pure_filter::__private::Error as FilterError;
 use hdf5_pure_filter::__private::{FILTER_DEFLATE, FILTER_LZF, MetadataFilterContext};
 use hdf5_pure_format::__private::{
     AccessMode, BTreeV2Layout, FilterPipeline, FormatWidths, FractalHeapBlock,
-    FractalHeapBlockFilters, FractalHeapBlockLayout, FractalHeapHeader, FractalHeapHugeObjectId,
+    FractalHeapBlockFilters, FractalHeapBlockLayout, FractalHeapDirectBlock,
+    FractalHeapDirectBlockRef, FractalHeapHeader, FractalHeapHugeObjectId,
     FractalHeapHugeObjectLayout, FractalHeapHugeObjectRef, FractalHeapIdKind, FractalHeapIdView,
     HugeIndirectKeyEncoding, Narrow as _,
 };
@@ -189,10 +191,12 @@ pub struct HeapObjectState {
     header: FractalHeapHeader,
     widths: FormatWidths,
     access_mode: AccessMode,
+    cache_unfiltered_direct_blocks: bool,
     /// Direct blocks whose complete checksums were validated against this reader's image.
     validated_direct: BTreeSet<RelativeAddress>,
     /// The stored address and the decoded bytes of the filtered direct block read last.
     decoded_direct: Option<(RelativeAddress, Vec<u8>)>,
+    direct_cache: DirectBlockCache,
     layout: Result<FractalHeapBlockLayout, FormatError>,
     /// Parsed on demand, since most heaps do not contain huge objects.
     huge: Option<HugeObjectIndex>,
@@ -228,13 +232,22 @@ impl HeapObjectState {
             header,
             widths,
             access_mode,
+            cache_unfiltered_direct_blocks: false,
             validated_direct: BTreeSet::new(),
             decoded_direct: None,
+            direct_cache: DirectBlockCache::new(),
             layout,
             huge: None,
             huge_layout: None,
             huge_limits,
         }
+    }
+
+    /// Enables full-block reads and caching for unfiltered direct blocks within the cache budget.
+    #[must_use]
+    pub fn with_direct_block_cache(mut self) -> Self {
+        self.cache_unfiltered_direct_blocks = true;
+        self
     }
 
     #[expect(
@@ -365,6 +378,12 @@ impl HeapObjectState {
         heap_offset: u64,
         object_length: u64,
     ) -> Result<Vec<u8>, FormatError> {
+        if let Some(payload) =
+            self.direct_cache
+                .read_cached_object(source, heap_offset, object_length)?
+        {
+            return Ok(payload);
+        }
         let blocks = self.layout.as_ref().map_err(Clone::clone)?;
         let mut block = blocks.root()?.ok_or(FormatError::MissingFractalHeapBlock {
             heap_offset,
@@ -399,20 +418,29 @@ impl HeapObjectState {
                         self.decoded_direct = Some((direct.address(), decoded));
                         return Ok(object);
                     }
-                    let range = if require_checksum {
-                        reference.parse_range()
-                    } else {
-                        reference.object_prefix_range()?
+                    let fits_cache_budget =
+                        direct.decoded_size() <= MAX_CACHED_DIRECT_BLOCK_BYTES.to_u64();
+                    let read_options = DirectBlockReadOptions {
+                        require_checksum,
+                        read_full_block: require_checksum
+                            || (self.cache_unfiltered_direct_blocks && fits_cache_budget),
+                        max_retained_bytes: MAX_CACHED_DIRECT_BLOCK_BYTES,
                     };
-                    let bytes = source.read_range(range)?;
-                    let region = FileRegion::new(range, &bytes)?;
-                    let object = reference.parse_object(region, heap_offset, object_length)?;
+                    let (payload, cached) = read_unfiltered_direct_block(
+                        source,
+                        direct,
+                        reference,
+                        read_options,
+                        heap_offset,
+                        object_length,
+                    )?;
                     if require_checksum {
-                        reference.parse(region)?;
                         self.validated_direct.insert(direct.address());
-                        return Ok(object.parse(region)?.to_vec());
                     }
-                    return Ok(source.read_range(object.range())?.into_vec());
+                    if let Some(cached) = cached {
+                        self.direct_cache.insert(cached);
+                    }
+                    return Ok(payload);
                 }
                 FractalHeapBlock::Indirect(indirect) => {
                     let reference = indirect.at(origin.resolve(indirect.address())?)?;
@@ -451,3 +479,207 @@ impl HeapObjectState {
         ))
     }
 }
+
+#[derive(Clone, Copy)]
+struct DirectBlockReadOptions {
+    require_checksum: bool,
+    read_full_block: bool,
+    max_retained_bytes: usize,
+}
+
+fn read_unfiltered_direct_block(
+    source: &HeapSource<'_>,
+    direct: FractalHeapDirectBlock<'_>,
+    reference: FractalHeapDirectBlockRef<'_>,
+    options: DirectBlockReadOptions,
+    heap_offset: u64,
+    object_length: u64,
+) -> Result<(Vec<u8>, Option<CachedDirectBlock>), FormatError> {
+    if options.read_full_block {
+        let range = reference.parse_range();
+        match source.read_range(range) {
+            Ok(bytes) => {
+                let region = FileRegion::new(range, &bytes)?;
+                let object = reference.parse_object(region, heap_offset, object_length)?;
+                if options.require_checksum {
+                    reference.parse(region)?;
+                }
+                let payload = object.parse(region)?.to_vec();
+                let cached = CachedDirectBlock {
+                    address: direct.address(),
+                    heap_offset: direct.heap_offset(),
+                    decoded_size: direct.decoded_size(),
+                    data_offset: reference.object_prefix_range()?.length(),
+                    bytes: bytes
+                        .shared()
+                        .filter(|shared| shared.retained_bytes() <= options.max_retained_bytes),
+                    last_used: 0,
+                };
+                return Ok((payload, Some(cached)));
+            }
+            Err(
+                FormatError::UnexpectedSourceEof { .. } | FormatError::InsufficientRegion { .. },
+            ) if !options.require_checksum => {}
+            Err(error) => return Err(error),
+        }
+    }
+    let range = reference.object_prefix_range()?;
+    let bytes = source.read_range(range)?;
+    let region = FileRegion::new(range, &bytes)?;
+    let object = reference.parse_object(region, heap_offset, object_length)?;
+    Ok((source.read_range(object.range())?.into_vec(), None))
+}
+
+#[derive(Debug)]
+struct DirectBlockCache {
+    entries: Vec<CachedDirectBlock>,
+    cached_bytes: usize,
+    next_tick: u64,
+}
+
+impl DirectBlockCache {
+    fn new() -> Self {
+        Self {
+            entries: Vec::new(),
+            cached_bytes: 0,
+            next_tick: 0,
+        }
+    }
+
+    fn read_cached_object(
+        &mut self,
+        source: &HeapSource<'_>,
+        heap_offset: u64,
+        object_length: u64,
+    ) -> Result<Option<Vec<u8>>, FormatError> {
+        let index = self
+            .entries
+            .partition_point(|entry| entry.heap_offset <= heap_offset);
+        let Some(entry_index) = index.checked_sub(1) else {
+            return Ok(None);
+        };
+        let Some(span) = self.entries[entry_index].object_span(heap_offset, object_length)? else {
+            return Ok(None);
+        };
+        let tick = self.take_tick();
+        self.entries[entry_index].last_used = tick;
+        self.entries[entry_index]
+            .read_object(source, span)
+            .map(Some)
+    }
+
+    fn insert(&mut self, mut entry: CachedDirectBlock) {
+        let entry_bytes = entry.byte_len();
+        debug_assert!(entry_bytes <= MAX_CACHED_DIRECT_BLOCK_BYTES);
+        debug_assert!(
+            self.entries
+                .binary_search_by_key(&entry.heap_offset, |item| item.heap_offset)
+                .is_err()
+        );
+        entry.last_used = self.take_tick();
+        while entry_bytes > MAX_CACHED_DIRECT_BLOCK_BYTES - self.cached_bytes {
+            let Some((lru_index, _)) = self
+                .entries
+                .iter()
+                .enumerate()
+                .filter(|(_, item)| item.byte_len() > 0)
+                .min_by_key(|(_, item)| item.last_used)
+            else {
+                break;
+            };
+            let removed = self.entries.remove(lru_index);
+            self.cached_bytes -= removed.byte_len();
+        }
+        while self.entries.len() >= MAX_CACHED_DIRECT_BLOCKS {
+            let Some((lru_index, _)) = self
+                .entries
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, item)| item.last_used)
+            else {
+                break;
+            };
+            let removed = self.entries.remove(lru_index);
+            self.cached_bytes -= removed.byte_len();
+        }
+        let Err(insert_at) = self
+            .entries
+            .binary_search_by_key(&entry.heap_offset, |item| item.heap_offset)
+        else {
+            return;
+        };
+        self.cached_bytes += entry_bytes;
+        self.entries.insert(insert_at, entry);
+        debug_assert_eq!(
+            self.cached_bytes,
+            self.entries
+                .iter()
+                .map(CachedDirectBlock::byte_len)
+                .sum::<usize>()
+        );
+    }
+
+    fn take_tick(&mut self) -> u64 {
+        let tick = self.next_tick;
+        self.next_tick = self.next_tick.wrapping_add(1);
+        tick
+    }
+}
+
+#[derive(Debug)]
+struct CachedDirectBlock {
+    address: RelativeAddress,
+    heap_offset: u64,
+    decoded_size: u64,
+    data_offset: u64,
+    bytes: Option<MetadataBytes<'static>>,
+    last_used: u64,
+}
+
+impl CachedDirectBlock {
+    fn byte_len(&self) -> usize {
+        self.bytes.as_ref().map_or(0, MetadataBytes::retained_bytes)
+    }
+
+    fn object_span(
+        &self,
+        heap_offset: u64,
+        object_length: u64,
+    ) -> Result<Option<Range<u64>>, FormatError> {
+        let Some(local) = heap_offset.checked_sub(self.heap_offset) else {
+            return Ok(None);
+        };
+        if local >= self.decoded_size {
+            return Ok(None);
+        }
+        let end = local
+            .checked_add(object_length)
+            .ok_or(FormatError::InvalidFractalHeapGeometry)?;
+        if local < self.data_offset || end > self.decoded_size {
+            return Err(FormatError::InvalidFractalHeapGeometry);
+        }
+        Ok(Some(local..end))
+    }
+
+    fn read_object(
+        &self,
+        source: &HeapSource<'_>,
+        span: Range<u64>,
+    ) -> Result<Vec<u8>, FormatError> {
+        if let Some(bytes) = &self.bytes {
+            let start = span.start.to_usize()?;
+            let end = span.end.to_usize()?;
+            return bytes
+                .get(start..end)
+                .map(<[u8]>::to_vec)
+                .ok_or(FormatError::InvalidFractalHeapGeometry);
+        }
+        let origin = BaseAddress::new(source.origin()?.get());
+        let start = origin.resolve(self.address)?.checked_add(span.start)?;
+        let range = FileRange::new(start, span.end - span.start)?;
+        Ok(source.read_range(range)?.into_vec())
+    }
+}
+
+const MAX_CACHED_DIRECT_BLOCK_BYTES: usize = 256 * 1024;
+const MAX_CACHED_DIRECT_BLOCKS: usize = 64;

@@ -151,13 +151,16 @@ pub fn read_header_and_range_from_source(
 ///
 /// The caller parses each [`FractalHeapIdView`] using the decoding parameters of the heap passed
 /// to [`Self::new`]. The source must stay unchanged for the reader's lifetime. The reader caches
-/// huge-object index records, successful direct-block checksum validation, and the most recently
-/// decoded filtered direct block.
+/// huge-object index records, successful direct-block checksum validation, the most recently
+/// decoded filtered direct block, and unfiltered direct blocks read in full.
 ///
-/// For unfiltered managed objects, read-only lookups require the block prefix and object bytes.
-/// Read-write lookups require complete validation of checksummed direct blocks. For filtered
-/// objects, the reader decodes the complete direct block or huge-object allocation before
-/// returning its bytes. Tiny-object bytes are copied from the parsed ID.
+/// For unfiltered managed objects, the reader reads only the block prefix and object bytes unless
+/// checksum validation is required or [`Self::with_direct_block_cache`] is enabled for a block
+/// within the cache budget. When [`Self::with_direct_block_cache`] is enabled without required
+/// checksum validation, the reader falls back to prefix and object reads if a block's tail is
+/// truncated. Read-write lookups require complete validation of checksummed direct blocks. For
+/// filtered objects, the reader decodes the complete direct block or huge-object allocation
+/// before returning its bytes. Tiny-object bytes are copied from the parsed ID.
 #[derive(Debug)]
 pub struct HeapObjectReader<'a> {
     source: HeapSource<'a>,
@@ -200,6 +203,13 @@ impl<'a> HeapObjectReader<'a> {
     ) -> Self {
         let reader = HeapObjectState::with_huge_limits(header, owner, access_mode, widths, limits);
         Self { source, reader }
+    }
+
+    /// Enables full-block reads and caching for unfiltered direct blocks within the cache budget.
+    #[must_use]
+    pub fn with_direct_block_cache(mut self) -> Self {
+        self.reader = self.reader.with_direct_block_cache();
+        self
     }
 
     /// Returns the object's bytes, resolving managed and huge objects through the bound source.
