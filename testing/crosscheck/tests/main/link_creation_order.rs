@@ -591,7 +591,4 @@ fn assert_libhdf5_interleaved_contents(path: &Path, group_path: &str, count: usi
 }
 
 #[cfg(feature = "__libhdf5-1.10")]
-const COMPACT_LIMIT_TWO: LinkPhaseChange = LinkPhaseChange::builder()
-    .max_compact::<2>()
-    .min_dense::<1>()
-    .build();
+const COMPACT_LIMIT_TWO: LinkPhaseChange = LinkPhaseChange::from_constants::<2, 1>();

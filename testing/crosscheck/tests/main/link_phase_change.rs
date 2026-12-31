@@ -785,22 +785,10 @@ fn check_edited(
     file.close().unwrap();
 }
 
-const THRESHOLDS: LinkPhaseChange = LinkPhaseChange::builder()
-    .max_compact::<12>()
-    .min_dense::<8>()
-    .build();
-const ONE_WAY: LinkPhaseChange = LinkPhaseChange::builder()
-    .max_compact::<12>()
-    .disable_compact_reversion()
-    .build();
-const SMALL: LinkPhaseChange = LinkPhaseChange::builder()
-    .max_compact::<2>()
-    .min_dense::<1>()
-    .build();
-const HIGH_BYTES: LinkPhaseChange = LinkPhaseChange::builder()
-    .max_compact::<513>()
-    .min_dense::<257>()
-    .build();
+const THRESHOLDS: LinkPhaseChange = LinkPhaseChange::from_constants::<12, 8>();
+const ONE_WAY: LinkPhaseChange = LinkPhaseChange::from_constants::<12, 0>();
+const SMALL: LinkPhaseChange = LinkPhaseChange::from_constants::<2, 1>();
+const HIGH_BYTES: LinkPhaseChange = LinkPhaseChange::from_constants::<513, 257>();
 
 // "The Group Info Message" in the format specification, version 4.0, defines these
 // estimates when the Group Info message omits its entry estimate fields.

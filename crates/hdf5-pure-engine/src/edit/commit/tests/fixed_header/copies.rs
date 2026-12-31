@@ -575,12 +575,7 @@ fn same_file_copy_into_compact_dense_v1_symbol_table_and_new_parents() {
             .create_dataset("source_ds")
             .with_data::<i32>(&[71, 72, 73]);
         let mut dense_parent = builder.create_group("dense_parent");
-        dense_parent.with_link_phase_change(
-            LinkPhaseChange::builder()
-                .max_compact::<4>()
-                .min_dense::<2>()
-                .build(),
-        );
+        dense_parent.with_link_phase_change(LinkPhaseChange::from_constants::<4, 2>());
         for index in 0..6 {
             dense_parent
                 .create_dataset(&format!("sib_{index:02}"))

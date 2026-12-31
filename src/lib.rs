@@ -742,10 +742,7 @@ pub use hdf5_pure_engine::PartialEdgeFiltering;
 #[doc(inline)]
 pub use hdf5_pure_engine::ReusableSpaceStats;
 #[doc(inline)]
-pub use hdf5_pure_engine::{
-    CompactReversion, LinkPhaseChange, LinkPhaseChangeBuilder, LinkThresholds,
-    LinkThresholdsBuilder,
-};
+pub use hdf5_pure_engine::{CompactReversion, LinkPhaseChange, LinkThresholds};
 #[doc(inline)]
 pub use hdf5_pure_engine::{
     FreeSection, FreeSections, FreeSpaceManagerRole, FreeSpaceManagerSections,

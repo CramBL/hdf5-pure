@@ -284,12 +284,7 @@ fn libhdf5_reads_and_edits_file_after_dense_parent_transition_and_updates() {
     builder.with_libver_bounds(LibVer::V110, LibVer::V114);
     builder.with_file_space_settings(FileSpaceSettings::fsm_aggr().with_persistence(true));
     let mut parent = builder.create_group("dense");
-    parent.with_link_phase_change(
-        LinkPhaseChange::builder()
-            .max_compact::<4>()
-            .min_dense::<2>()
-            .build(),
-    );
+    parent.with_link_phase_change(LinkPhaseChange::from_constants::<4, 2>());
     for i in 0..4 {
         parent
             .create_dataset(&format!("d{i}"))
@@ -605,12 +600,7 @@ fn libhdf5_reads_and_edits_file_after_fixed_header_nested_subtree_deletion() {
         .create_dataset("keep_a")
         .with_data::<i32>(&[1, 2, 3]);
     let mut top = builder.create_group("subtree");
-    top.with_link_phase_change(
-        LinkPhaseChange::builder()
-            .max_compact::<2>()
-            .min_dense::<1>()
-            .build(),
-    );
+    top.with_link_phase_change(LinkPhaseChange::from_constants::<2, 1>());
     for i in 0..8 {
         top.set_attr(&format!("a{i}"), AttrValue::I32(i));
     }
