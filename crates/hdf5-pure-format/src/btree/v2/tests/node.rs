@@ -571,6 +571,263 @@ fn nodes_with_4_byte_addresses_parse_to_their_fields() {
     assert_eq!(view.record_count(), 2);
     assert_eq!(view.record(0).unwrap(), &[1; 11]);
     assert_eq!(view.record(1).unwrap(), &[2; 11]);
+    assert_eq!(
+        view.records_bytes(),
+        &[
+            1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2
+        ]
+    );
+}
+
+#[rstest]
+#[case::leaf(NodeFixture::Leaf)]
+#[case::internal(NodeFixture::Internal)]
+fn node_handle_rebinds_onto_the_same_layout(#[case] fixture: NodeFixture) {
+    fn assert_static_copy_send_sync<T: Copy + Send + Sync + 'static>() {}
+    assert_static_copy_send_sync::<BTreeV2NodeHandle>();
+
+    let header = fixture.header();
+    let indexed = BTreeV2Layout::new(&header, OffsetWidth::Eight).unwrap();
+    assert!(indexed.is_indexed());
+    assert_eq!(indexed.node_size(), 512);
+    assert_eq!(indexed.record_size(), 11);
+    assert_eq!(indexed.offset_width(), OffsetWidth::Eight);
+
+    let root = indexed.root().unwrap();
+    let handle = root.handle();
+    assert_eq!(handle.address(), root.address());
+    assert_eq!(handle.total_records(), root.total_records());
+    let rebound = indexed.node(handle).unwrap();
+    assert_eq!(rebound, root);
+
+    let bytes = fixture.bytes();
+    let view = rebound.parse(&bytes).unwrap();
+    assert_eq!(view.records_bytes(), &[7; 11]);
+
+    let collection = BTreeV2Layout::for_collection(&header, OffsetWidth::Eight).unwrap();
+    assert!(!collection.is_indexed());
+    let collection_rebound = collection.node(handle).unwrap();
+    assert_eq!(collection_rebound.address(), handle.address());
+    assert_eq!(collection_rebound.total_records(), handle.total_records());
+}
+
+#[rstest]
+#[case::smaller_node_size(
+    BTreeV2Header {
+        tree_type: BTREE_V2_LINK_NAME,
+        node_size: 512,
+        record_size: 11,
+        depth: 0,
+        root_node_address: RelativeAddress::new(256),
+        num_records_in_root: 10,
+        total_records: 10,
+    },
+    OffsetWidth::Eight,
+    BTreeV2Header {
+        tree_type: BTREE_V2_LINK_NAME,
+        node_size: 64,
+        record_size: 11,
+        depth: 0,
+        root_node_address: RelativeAddress::new(256),
+        num_records_in_root: 1,
+        total_records: 1,
+    },
+    OffsetWidth::Eight,
+    true,
+)]
+#[case::larger_record_size(
+    BTreeV2Header {
+        tree_type: BTREE_V2_LINK_NAME,
+        node_size: 512,
+        record_size: 11,
+        depth: 0,
+        root_node_address: RelativeAddress::new(256),
+        num_records_in_root: 10,
+        total_records: 10,
+    },
+    OffsetWidth::Eight,
+    BTreeV2Header {
+        tree_type: BTREE_V2_LINK_NAME,
+        node_size: 512,
+        record_size: 100,
+        depth: 0,
+        root_node_address: RelativeAddress::new(256),
+        num_records_in_root: 1,
+        total_records: 1,
+    },
+    OffsetWidth::Eight,
+    true,
+)]
+#[case::deeper_than_indexed_target(
+    BTreeV2Header {
+        tree_type: BTREE_V2_LINK_NAME,
+        node_size: 512,
+        record_size: 11,
+        depth: 1,
+        root_node_address: RelativeAddress::new(256),
+        num_records_in_root: 1,
+        total_records: 3,
+    },
+    OffsetWidth::Eight,
+    BTreeV2Header {
+        tree_type: BTREE_V2_LINK_NAME,
+        node_size: 512,
+        record_size: 11,
+        depth: 0,
+        root_node_address: RelativeAddress::new(256),
+        num_records_in_root: 1,
+        total_records: 1,
+    },
+    OffsetWidth::Eight,
+    true,
+)]
+#[case::deeper_than_leaf_collection_target(
+    BTreeV2Header {
+        tree_type: BTREE_V2_LINK_NAME,
+        node_size: 512,
+        record_size: 11,
+        depth: 1,
+        root_node_address: RelativeAddress::new(256),
+        num_records_in_root: 1,
+        total_records: 3,
+    },
+    OffsetWidth::Eight,
+    BTreeV2Header {
+        tree_type: BTREE_V2_LINK_NAME,
+        node_size: 512,
+        record_size: 11,
+        depth: 0,
+        root_node_address: RelativeAddress::new(256),
+        num_records_in_root: 1,
+        total_records: 1,
+    },
+    OffsetWidth::Eight,
+    false,
+)]
+#[case::address_wider_than_indexed_target(
+    BTreeV2Header {
+        tree_type: BTREE_V2_LINK_NAME,
+        node_size: 512,
+        record_size: 11,
+        depth: 0,
+        root_node_address: RelativeAddress::new(0x1_0000),
+        num_records_in_root: 1,
+        total_records: 1,
+    },
+    OffsetWidth::Four,
+    BTreeV2Header {
+        tree_type: BTREE_V2_LINK_NAME,
+        node_size: 512,
+        record_size: 11,
+        depth: 0,
+        root_node_address: RelativeAddress::new(256),
+        num_records_in_root: 1,
+        total_records: 1,
+    },
+    OffsetWidth::Two,
+    true,
+)]
+#[case::address_wider_than_collection_target(
+    BTreeV2Header {
+        tree_type: BTREE_V2_LINK_NAME,
+        node_size: 512,
+        record_size: 11,
+        depth: 0,
+        root_node_address: RelativeAddress::new(0x1_0000),
+        num_records_in_root: 1,
+        total_records: 1,
+    },
+    OffsetWidth::Four,
+    BTreeV2Header {
+        tree_type: BTREE_V2_LINK_NAME,
+        node_size: 512,
+        record_size: 11,
+        depth: 0,
+        root_node_address: RelativeAddress::new(256),
+        num_records_in_root: 1,
+        total_records: 1,
+    },
+    OffsetWidth::Two,
+    false,
+)]
+fn layout_node_rejects_handles_violating_target_geometry(
+    #[case] source_header: BTreeV2Header,
+    #[case] source_width: OffsetWidth,
+    #[case] target_header: BTreeV2Header,
+    #[case] target_width: OffsetWidth,
+    #[case] target_indexed: bool,
+) {
+    let source = BTreeV2Layout::new(&source_header, source_width).unwrap();
+    let handle = source.root().unwrap().handle();
+    let target = if target_indexed {
+        BTreeV2Layout::new(&target_header, target_width).unwrap()
+    } else {
+        BTreeV2Layout::for_collection(&target_header, target_width).unwrap()
+    };
+    assert_eq!(
+        target.node(handle).unwrap_err(),
+        FormatError::InvalidBTreeV2Signature
+    );
+}
+
+#[test]
+fn layout_node_rejects_collection_handle_violating_indexed_counts_and_accepts_undefined_on_collection()
+ {
+    let collection_header = BTreeV2Header {
+        tree_type: BTREE_V2_LINK_NAME,
+        node_size: 512,
+        record_size: 11,
+        depth: 0,
+        root_node_address: RelativeAddress::new(256),
+        num_records_in_root: 1,
+        total_records: 2,
+    };
+    let collection = BTreeV2Layout::for_collection(&collection_header, OffsetWidth::Eight).unwrap();
+    let inaccurate_handle = collection.root().unwrap().handle();
+    let indexed_header = BTreeV2Header {
+        total_records: 1,
+        ..collection_header
+    };
+    let indexed = BTreeV2Layout::new(&indexed_header, OffsetWidth::Eight).unwrap();
+    assert_eq!(
+        indexed.node(inaccurate_handle).unwrap_err(),
+        FormatError::InvalidBTreeV2Signature
+    );
+
+    let two_byte_collection = BTreeV2Layout::for_collection(
+        &BTreeV2Header {
+            tree_type: BTREE_V2_LINK_NAME,
+            node_size: 512,
+            record_size: 11,
+            depth: 0,
+            root_node_address: RelativeAddress::new(256),
+            num_records_in_root: 1,
+            total_records: 1,
+        },
+        OffsetWidth::Two,
+    )
+    .unwrap();
+    let undefined_four_byte = BTreeV2Layout::for_collection(
+        &BTreeV2Header {
+            tree_type: BTREE_V2_LINK_NAME,
+            node_size: 512,
+            record_size: 11,
+            depth: 0,
+            root_node_address: RelativeAddress::new(u64::from(u16::MAX)),
+            num_records_in_root: 1,
+            total_records: 1,
+        },
+        OffsetWidth::Four,
+    )
+    .unwrap();
+    let undefined_handle = undefined_four_byte.root().unwrap().handle();
+    assert_eq!(
+        two_byte_collection
+            .node(undefined_handle)
+            .unwrap()
+            .address(),
+        RelativeAddress::undefined(OffsetWidth::Two)
+    );
 }
 
 const EIGHT_BYTE_WIDTHS: FormatWidths = FormatWidths {
