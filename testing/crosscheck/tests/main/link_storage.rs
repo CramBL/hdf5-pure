@@ -3,7 +3,7 @@
 use alloc::collections::BTreeMap;
 use std::path::Path;
 
-use hdf5_pure::{AttrValue, CharacterSet, File, MessageType};
+use hdf5_pure::{AttrValue, CharacterSet, CreationOrder, File, MessageType};
 use hdf5_pure_format::__private::{
     AccessMode, FormatWidths, GroupLinkStorage, LinkCreationCounter, LinkCreationPolicy,
     LinkInfoMessage, LinkMessageV1, OffsetWidth, OwnedLink, OwnedLinkTarget,
@@ -277,6 +277,97 @@ fn libhdf5_rejects_counters_outside_the_nonnegative_signed_domain(#[case] counte
         "{error:?}"
     );
     assert!(error.contains_minor(MinorErrorCode::BadValue), "{error:?}");
+}
+
+#[rstest]
+#[case::earliest_v1(
+    LibraryVersion::Earliest,
+    LinkCreationOrder::Untracked,
+    CreationOrder::Untracked,
+    2
+)]
+#[case::compact_untracked(
+    LibraryVersion::V18,
+    LinkCreationOrder::Untracked,
+    CreationOrder::Untracked,
+    2
+)]
+#[case::compact_tracked(
+    LibraryVersion::V18,
+    LinkCreationOrder::Tracked,
+    CreationOrder::Tracked,
+    2
+)]
+#[case::compact_indexed(
+    LibraryVersion::V18,
+    LinkCreationOrder::Indexed,
+    CreationOrder::Indexed,
+    2
+)]
+#[case::dense_untracked(
+    LibraryVersion::V18,
+    LinkCreationOrder::Untracked,
+    CreationOrder::Untracked,
+    10
+)]
+#[case::dense_tracked(
+    LibraryVersion::V18,
+    LinkCreationOrder::Tracked,
+    CreationOrder::Tracked,
+    10
+)]
+#[case::dense_indexed(
+    LibraryVersion::V18,
+    LinkCreationOrder::Indexed,
+    CreationOrder::Indexed,
+    10
+)]
+fn libhdf5_group_link_creation_order_matches_group_properties(
+    #[case] low: LibraryVersion,
+    #[case] native_order: LinkCreationOrder,
+    #[case] expected: CreationOrder,
+    #[case] child_count: usize,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("group-corder.h5");
+    {
+        let file = libhdf5::File::with_options()
+            .with_fapl(|properties| properties.libver_bounds(low, LibraryVersion::latest()))
+            .with_fcpl(|properties| {
+                if low != LibraryVersion::Earliest {
+                    properties.link_creation_order(native_order);
+                }
+                properties
+            })
+            .create(&path)
+            .unwrap();
+        let nested = if low == LibraryVersion::Earliest {
+            file.create_group("nested").unwrap()
+        } else {
+            file.create_group_builder()
+                .with_gcpl(|properties| properties.link_creation_order(native_order))
+                .create("nested")
+                .unwrap()
+        };
+        for index in 0..child_count {
+            nested
+                .new_dataset::<i32>()
+                .shape([1])
+                .create(format!("d{index}").as_str())
+                .unwrap()
+                .write(&[i32::try_from(index).unwrap()])
+                .unwrap();
+        }
+        file.close().unwrap();
+    }
+    let file = File::open(&path).unwrap();
+    assert_eq!(file.root().link_creation_order().unwrap(), expected);
+    assert_eq!(
+        file.group("nested").unwrap().link_creation_order().unwrap(),
+        expected
+    );
+    file.close().unwrap();
+    dir.close().unwrap();
 }
 
 /// Writes a libhdf5 group and patches its Link Info counter with a recomputed header checksum.

@@ -1,26 +1,32 @@
 //! Creation-order tracking and indexing policies for group links.
 
+use alloc::format;
+
+use hdf5_pure_core::FormatError;
 use hdf5_pure_core::OffsetWidth;
+use hdf5_pure_format::__private::LinkCreationPolicy;
 use hdf5_pure_format::__private::LinkInfoMessage;
+use hdf5_pure_format::__private::LinkStorageError;
 use hdf5_pure_format::__private::Narrow as _;
 
-/// The creation-order tracking and indexing policy for links in a new group.
+/// The creation-order tracking and indexing policy for links in a group.
 ///
 /// The writer stores this policy in the flags of the group's version 0 Link Info message, defined
-/// in "The Link Info Message" of the [format specification, version 4.0][link-info]. When tracking
-/// is enabled, the writer assigns each link a zero-based creation-order value in the order links
-/// are attached to the group and stores that value in its version 1 Link message, defined in "The
-/// Link Message" of the [format specification, version 4.0][link].
+/// in "The Link Info Message" of the [format specification, version 4.0][link-info], and
+/// [`Group::link_creation_order`][read] reads it from an open group. When tracking is enabled,
+/// the writer assigns each link a zero-based creation-order value in the order links are attached
+/// to the group and stores that value in its version 1 Link message, defined in "The Link
+/// Message" of the [format specification, version 4.0][link].
 ///
 /// Configure the root group with
 /// [`FileCreateProperties::with_root_group_link_creation_order`][root] and each nested group with
 /// [`GroupBuilder::with_link_creation_order`][nested]. libhdf5 configures this property with
-/// `H5Pset_link_creation_order`.
+/// `H5Pset_link_creation_order` and reads it with `H5Pget_link_creation_order`.
 ///
 /// # Examples
 ///
 /// ```
-/// use hdf5_pure_engine::{CreationOrder, FileBuilder, FileCreateProperties};
+/// use hdf5_pure_engine::{CreationOrder, File, FileBuilder, FileCreateProperties};
 ///
 /// let properties = FileCreateProperties::new()
 ///     .with_root_group_link_creation_order(CreationOrder::Indexed);
@@ -32,8 +38,9 @@ use hdf5_pure_format::__private::Narrow as _;
 ///     group.create_dataset("first").with_data(&[1]);
 ///     Ok(())
 /// })?;
-/// let bytes = builder.finish()?;
-/// assert_eq!(&bytes[..4], b"\x89HDF");
+/// let file = File::from_bytes(builder.finish()?)?;
+/// assert_eq!(file.root().link_creation_order()?, CreationOrder::Indexed);
+/// assert_eq!(file.group("nested")?.link_creation_order()?, CreationOrder::Tracked);
 /// # Ok::<(), hdf5_pure_engine::Error>(())
 /// ```
 ///
@@ -41,6 +48,7 @@ use hdf5_pure_format::__private::Narrow as _;
 /// [link]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_link
 /// [root]: crate::FileCreateProperties::with_root_group_link_creation_order
 /// [nested]: crate::GroupBuilder::with_link_creation_order
+/// [read]: crate::Group::link_creation_order
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub enum CreationOrder {
     /// Tracks link creation order and enables creation-order indexing.
@@ -65,6 +73,42 @@ pub enum CreationOrder {
 }
 
 impl CreationOrder {
+    /// Parses the creation-order policy from a decoded [`LinkInfoMessage`].
+    pub(crate) fn from_link_info(info: &LinkInfoMessage) -> Result<Self, FormatError> {
+        match LinkCreationPolicy::from_info(info) {
+            Ok(LinkCreationPolicy::Untracked) => Ok(Self::Untracked),
+            Ok(LinkCreationPolicy::Tracked { .. }) => Ok(Self::Tracked),
+            Ok(LinkCreationPolicy::Indexed { .. }) => Ok(Self::Indexed),
+            Err(LinkStorageError::IndexingWithoutTracking) => {
+                Err(FormatError::LinkCreationOrderIndexedWithoutTracking)
+            }
+            Err(LinkStorageError::CreationOrderCounterRange { next, maximum }) => {
+                Err(FormatError::InvalidLinkCreationOrderCounter { next, maximum })
+            }
+            Err(LinkStorageError::Format(error)) => Err(error),
+            Err(
+                error @ (LinkStorageError::CreationOrderCounter { .. }
+                | LinkStorageError::CreationOrderExhausted
+                | LinkStorageError::CreationOrderPresence
+                | LinkStorageError::DuplicateCreationOrder(_)
+                | LinkStorageError::DuplicateName(_)
+                | LinkStorageError::ExternalValue
+                | LinkStorageError::ExternalVersionFlags(_)
+                | LinkStorageError::Flags(_)
+                | LinkStorageError::InvalidName(_)
+                | LinkStorageError::InvalidTarget
+                | LinkStorageError::LengthOverflow
+                | LinkStorageError::NotHardLink
+                | LinkStorageError::StorageAddresses
+                | LinkStorageError::TargetLength(_)
+                | LinkStorageError::TrailingBytes
+                | LinkStorageError::UndefinedAddress),
+            ) => Err(FormatError::Internal(format!(
+                "unexpected LinkCreationPolicy::from_info error: {error}"
+            ))),
+        }
+    }
+
     /// Returns `dense_info` if present, or a compact [`LinkInfoMessage`] for this policy.
     pub(crate) fn group_link_info(
         self,
