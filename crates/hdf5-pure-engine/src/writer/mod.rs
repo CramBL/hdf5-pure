@@ -172,8 +172,9 @@ impl FileBuilder {
     /// let bytes = b.finish().unwrap();
     /// assert_eq!(&bytes[..4], b"\x89HDF");
     /// ```
-    pub fn commit_datatype(&mut self, name: &str, datatype: Datatype) {
+    pub fn commit_datatype(&mut self, name: &str, datatype: Datatype) -> &mut Self {
         self.writer.root_mut().commit_datatype(name, datatype);
+        self
     }
 
     /// Stages a root-group attribute using the committed datatype at `path`.
@@ -183,8 +184,9 @@ impl FileBuilder {
     /// [`FormatError::InvalidLinkName`] if any component of `path` contains a NUL byte.
     /// See [`Self::commit_datatype`] for committed types and [`Self::set_attr`] for replacement
     /// and ordering.
-    pub fn set_attr_committed(&mut self, name: &str, value: AttrValue, path: &str) {
+    pub fn set_attr_committed(&mut self, name: &str, value: AttrValue, path: &str) -> &mut Self {
         self.writer.root_mut().set_attr_committed(name, value, path);
+        self
     }
 
     /// Replaces every file-creation property, including the root group's link policy.
@@ -417,8 +419,9 @@ impl FileBuilder {
     ///
     /// The writer replaces a staged attribute with the same name and preserves its first insertion
     /// position. The replacement includes its value and datatype information.
-    pub fn set_attr(&mut self, name: &str, value: AttrValue) {
+    pub fn set_attr(&mut self, name: &str, value: AttrValue) -> &mut Self {
         self.writer.root_mut().set_attr(name, value);
+        self
     }
 
     /// Serializes the staged file into memory.

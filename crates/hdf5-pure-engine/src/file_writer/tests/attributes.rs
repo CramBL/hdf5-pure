@@ -846,7 +846,9 @@ impl AttributeOwner<'_> {
                 Self::Dataset(owner) => {
                     owner.set_attr(name, value);
                 }
-                Self::Group(owner) => owner.set_attr(name, value),
+                Self::Group(owner) => {
+                    owner.set_attr(name, value);
+                }
                 Self::Root(owner) => owner.root_mut().set_attr(name, value),
             },
             AttributeForm::Committed | AttributeForm::CommittedVarLen => {
@@ -859,7 +861,9 @@ impl AttributeOwner<'_> {
                     Self::Dataset(owner) => {
                         owner.set_attr_committed(name, value, path);
                     }
-                    Self::Group(owner) => owner.set_attr_committed(name, value, path),
+                    Self::Group(owner) => {
+                        owner.set_attr_committed(name, value, path);
+                    }
                     Self::Root(owner) => owner.root_mut().set_attr_committed(name, value, path),
                 }
             }

@@ -2,6 +2,7 @@ use core::panic::AssertUnwindSafe;
 use std::panic;
 
 use hdf5_pure::AttrValue;
+use hdf5_pure::Datatype;
 use hdf5_pure::Error;
 use hdf5_pure::File;
 use hdf5_pure::FileBuilder;
@@ -227,4 +228,31 @@ fn callback_panic_leaves_parent_empty(#[case] nested: bool) {
     assert_eq!(error.downcast_ref::<&str>(), Some(&"callback panic"));
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();
     assert_eq!(file.root().groups().unwrap(), Vec::<String>::new());
+}
+
+#[test]
+fn file_and_group_builders_chain_attributes_and_committed_datatypes() {
+    let mut builder = FileBuilder::new();
+    builder
+        .commit_datatype("root_i32", Datatype::i32())
+        .set_attr("root_plain", AttrValue::I32(1))
+        .set_attr_committed("root_shared", AttrValue::I32(2), "root_i32");
+    let mut group = builder.create_group("group");
+    group
+        .commit_datatype("group_i32", Datatype::i32())
+        .set_attr("group_plain", AttrValue::I32(3))
+        .set_attr_committed("group_shared", AttrValue::I32(4), "group/group_i32");
+    builder.add_group(group.finish());
+
+    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    assert_eq!(file.root().named_datatypes().unwrap(), ["root_i32"]);
+    let root_attrs = file.root().attrs().unwrap();
+    assert_eq!(root_attrs["root_plain"], AttrValue::I32(1));
+    assert_eq!(root_attrs["root_shared"], AttrValue::I32(2));
+
+    let group = file.group("group").unwrap();
+    assert_eq!(group.named_datatypes().unwrap(), ["group_i32"]);
+    let group_attrs = group.attrs().unwrap();
+    assert_eq!(group_attrs["group_plain"], AttrValue::I32(3));
+    assert_eq!(group_attrs["group_shared"], AttrValue::I32(4));
 }

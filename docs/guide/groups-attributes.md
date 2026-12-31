@@ -49,7 +49,7 @@ There is no group creation property list. Whole-file writes create timestamp-fre
 
 ## Attributes
 
-Attributes are small named pieces of metadata. Set them on the root via [`FileBuilder::set_attr`](crate::FileBuilder::set_attr), on a group via [`GroupBuilder::set_attr`](crate::GroupBuilder::set_attr), or on a dataset via [`DatasetBuilder::set_attr`](crate::DatasetBuilder::set_attr) (the dataset form is chainable and returns `&mut Self`). The value is an [`AttrValue`](crate::AttrValue), an enum covering the common scalar, array, and string encodings:
+Attributes are small named pieces of metadata. Set them on the root via [`FileBuilder::set_attr`](crate::FileBuilder::set_attr), on a group via [`GroupBuilder::set_attr`](crate::GroupBuilder::set_attr), or on a dataset via [`DatasetBuilder::set_attr`](crate::DatasetBuilder::set_attr) (all three return `&mut Self` for chaining). The value is an [`AttrValue`](crate::AttrValue), an enum covering the common scalar, array, and string encodings:
 
 ```rust
 # use hdf5_pure::{AttrValue, FileBuilder};

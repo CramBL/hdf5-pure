@@ -621,7 +621,9 @@ fn populate_root(builder: &mut FileBuilder, count: usize) {
                     })
                     .unwrap();
             }
-            _ => builder.commit_datatype(&name, dense_links::integer_type()),
+            _ => {
+                builder.commit_datatype(&name, dense_links::integer_type());
+            }
         }
     }
 }
@@ -643,7 +645,9 @@ fn populate_group(builder: &mut GroupBuilder, count: usize) {
                     })
                     .unwrap();
             }
-            _ => builder.commit_datatype(&name, dense_links::integer_type()),
+            _ => {
+                builder.commit_datatype(&name, dense_links::integer_type());
+            }
         }
     }
 }

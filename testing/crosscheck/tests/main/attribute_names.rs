@@ -363,7 +363,13 @@ fn stage_encoded_attributes(
 
 fn write_pure(path: &Path, name: &str, dense: bool) {
     let mut builder = FileBuilder::new();
-    stage_attributes(|name, value| builder.set_attr(name, value), name, dense);
+    stage_attributes(
+        |name, value| {
+            builder.set_attr(name, value);
+        },
+        name,
+        dense,
+    );
     let dataset = builder.create_dataset("data").with_data::<i32>(&[1]);
     stage_attributes(
         |name, value| {
@@ -373,7 +379,13 @@ fn write_pure(path: &Path, name: &str, dense: bool) {
         dense,
     );
     let mut group = builder.create_group("group");
-    stage_attributes(|name, value| group.set_attr(name, value), name, dense);
+    stage_attributes(
+        |name, value| {
+            group.set_attr(name, value);
+        },
+        name,
+        dense,
+    );
     builder.add_group(group.finish());
     builder.write(path).unwrap();
 }
