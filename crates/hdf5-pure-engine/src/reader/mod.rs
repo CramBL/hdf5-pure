@@ -96,6 +96,7 @@ use crate::LinkPhaseChange;
 use crate::appender::{BufferedAppender, OwnedBufferedAppender};
 use crate::chunk_cache::{CachePass, ChunkCache, ChunkCacheConfig, ChunkCacheStats};
 use crate::chunked_write::{PartialEdgeFiltering, PartialEdgeFilteringExt as _};
+use crate::creation_order::CreationOrder;
 use crate::data_read;
 use crate::edit::AppendBuilder;
 use crate::edit::AppendGeometry;
@@ -3828,6 +3829,56 @@ impl Group {
             Ok(LinkPhaseChange::from_group_phase_change(
                 section.messages(header).group_info()?.phase_change(),
             ))
+        })
+    }
+
+    /// Returns the link creation-order policy from the group's stored metadata.
+    ///
+    /// Returns [`CreationOrder::Untracked`] for a version 1 symbol-table group or when the Link
+    /// Info message is absent.
+    /// libhdf5 reports these flags through `H5Pget_link_creation_order`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::NotCommitted`] for a staged group before [`File::commit`],
+    /// [`Error::CreationDiscarded`] if this handle's staged creation was discarded,
+    /// [`Error::StaleHandle`] for an invalidated handle reached by reference,
+    /// [`Error::FileClosed`] if the file was closed with [`File::close`], or
+    /// [`Error::NotAGroup`] if the resolved object is not a group.
+    ///
+    /// Returns [`Error::Format`] with [`FormatError::DuplicateLinkInfo`] for repeated Link Info
+    /// messages, [`FormatError::LinkCreationOrderIndexedWithoutTracking`] or
+    /// [`FormatError::InvalidLinkCreationOrderCounter`] for inconsistent Link Info flags or
+    /// counters, or another [`FormatError`] variant for malformed metadata or a source read
+    /// failure. Path resolution errors are propagated.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_engine::{CreationOrder, File, FileBuilder};
+    ///
+    /// let mut builder = FileBuilder::new();
+    /// builder.create_group_with("ordered", |group| {
+    ///     group.with_link_creation_order(CreationOrder::Tracked);
+    ///     Ok(())
+    /// })?;
+    /// let file = File::from_bytes(builder.finish()?)?;
+    /// assert_eq!(file.root().link_creation_order()?, CreationOrder::Untracked);
+    /// assert_eq!(file.group("ordered")?.link_creation_order()?, CreationOrder::Tracked);
+    /// # Ok::<(), hdf5_pure_engine::Error>(())
+    /// ```
+    pub fn link_creation_order(&self) -> Result<CreationOrder, Error> {
+        self.with_header(|section, header| {
+            if !header.is_group() {
+                return Err(Error::NotAGroup(reported_path(self.path.as_ref())));
+            }
+            if header.is_v1_group() {
+                return Ok(CreationOrder::Untracked);
+            }
+            let Some(info) = section.messages(header).link_info()? else {
+                return Ok(CreationOrder::Untracked);
+            };
+            Ok(CreationOrder::from_link_info(&info)?)
         })
     }
 

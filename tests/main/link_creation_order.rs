@@ -12,6 +12,7 @@ use hdf5_pure::FormatError;
 use hdf5_pure::LengthWidth;
 use hdf5_pure::LibVer;
 use hdf5_pure::LinkPhaseChange;
+use hdf5_pure::Object;
 use hdf5_pure::OffsetWidth;
 use hdf5_pure::SuperblockVersion;
 use hdf5_pure::UserblockSize;
@@ -28,6 +29,11 @@ use hdf5_pure_metadata::__private::group;
 use hdf5_pure_metadata::__private::object_header;
 use hdf5_pure_metadata::__private::superblock;
 use rstest::rstest;
+use test_util::group_info::{
+    self as group_info_bytes, HeaderVersion, LinkDamage, LinkOrder, Userblock,
+};
+use test_util::object_header::{Message, MessageType};
+use test_util_hdf5::reader::ReadBackend;
 use test_util_hdf5::session;
 
 #[test]
@@ -721,6 +727,225 @@ fn owned_file_creation_keeps_root_creation_order_after_commit(#[case] order: Cre
         actual,
         vec![("z_first".into(), Some(0)), ("a_second".into(), Some(1))]
     );
+    dir.close().unwrap();
+}
+
+#[rstest]
+#[case::untracked(CreationOrder::Untracked)]
+#[case::tracked(CreationOrder::Tracked)]
+#[case::indexed(CreationOrder::Indexed)]
+fn group_link_creation_order_reads_compact_and_dense_policies(
+    #[case] order: CreationOrder,
+    #[values(false, true)] dense: bool,
+    #[values(ReadBackend::Bytes, ReadBackend::Source)] backend: ReadBackend,
+) {
+    let mut properties = FileCreateProperties::new().with_root_group_link_creation_order(order);
+    if dense {
+        properties = properties.with_root_group_link_phase_change(LinkPhaseChange::AlwaysDense);
+    }
+    let mut builder = FileBuilder::new();
+    builder.with_create_properties(properties);
+    builder.create_dataset("root_ds").with_data::<i32>(&[1]);
+    builder
+        .create_group_with("nested", |group| {
+            group.with_link_creation_order(order);
+            if dense {
+                group.with_link_phase_change(LinkPhaseChange::AlwaysDense);
+            }
+            group.create_dataset("child_ds").with_data::<i32>(&[2]);
+            Ok(())
+        })
+        .unwrap();
+    let file = backend.open_image(builder.finish().unwrap()).unwrap();
+    assert_eq!(file.root().link_creation_order().unwrap(), order);
+    assert_eq!(
+        file.group("nested").unwrap().link_creation_order().unwrap(),
+        order
+    );
+    file.close().unwrap();
+}
+
+#[rstest]
+#[case::untracked_v1(LinkOrder::Untracked, HeaderVersion::V1, CreationOrder::Untracked)]
+#[case::tracked_v1(LinkOrder::Tracked, HeaderVersion::V1, CreationOrder::Tracked)]
+#[case::indexed_v1(LinkOrder::Indexed, HeaderVersion::V1, CreationOrder::Indexed)]
+#[case::untracked_v2(LinkOrder::Untracked, HeaderVersion::V2, CreationOrder::Untracked)]
+#[case::tracked_v2(LinkOrder::Tracked, HeaderVersion::V2, CreationOrder::Tracked)]
+#[case::indexed_v2(LinkOrder::Indexed, HeaderVersion::V2, CreationOrder::Indexed)]
+fn group_link_creation_order_decodes_v1_and_v2_header_link_info(
+    #[case] order: LinkOrder,
+    #[case] version: HeaderVersion,
+    #[case] expected: CreationOrder,
+) {
+    let (bytes, _, _) = group_info_bytes::repack_link_file(order, version);
+    let file = File::from_bytes(bytes).unwrap();
+    assert_eq!(file.root().link_creation_order().unwrap(), expected);
+}
+
+#[test]
+fn group_link_creation_order_returns_untracked_for_v1_symbol_table_and_omitted_link_info() {
+    let v1_file = File::from_bytes(test_util::legacy::nested_groups()).unwrap();
+    assert_eq!(
+        v1_file.root().link_creation_order().unwrap(),
+        CreationOrder::Untracked
+    );
+    assert_eq!(
+        v1_file.group("a").unwrap().link_creation_order().unwrap(),
+        CreationOrder::Untracked
+    );
+
+    let mut bytes = group_info_bytes::file(&[], HeaderVersion::V2, Userblock::Absent);
+    let root = usize::try_from(test_util::superblock::root_header_address(&bytes, 0)).unwrap();
+    test_util::object_header::v2::replace_record(
+        &mut bytes,
+        root,
+        MessageType::LINK_INFO,
+        Message::nil(0),
+    );
+    let no_info_file = File::from_bytes(bytes).unwrap();
+    assert_eq!(
+        no_info_file.root().link_creation_order().unwrap(),
+        CreationOrder::Untracked
+    );
+}
+
+#[rstest]
+#[case::duplicate(LinkDamage::RepeatedInfo, FormatError::DuplicateLinkInfo)]
+#[case::indexed_without_tracking(
+    LinkDamage::IndexingWithoutTracking,
+    FormatError::LinkCreationOrderIndexedWithoutTracking
+)]
+#[case::counter_range(
+    LinkDamage::CounterRange,
+    FormatError::InvalidLinkCreationOrderCounter {
+        next: u64::MAX,
+        maximum: i64::MAX.cast_unsigned(),
+    }
+)]
+fn group_link_creation_order_rejects_damaged_link_info(
+    #[case] damage: LinkDamage,
+    #[case] expected: FormatError,
+) {
+    let file = File::from_bytes(group_info_bytes::damaged_repack_link_file(damage)).unwrap();
+    let error = file.root().link_creation_order().unwrap_err();
+    let Error::Format(actual) = error else {
+        panic!("expected Format, got {error:?}");
+    };
+    assert_eq!(actual, expected);
+}
+
+#[rstest]
+#[case::reserved_flags(
+    &[0, 0x80, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff],
+    FormatError::InvalidLinkInfoFlags(0x80),
+)]
+#[case::trailing_byte(
+    &[0, 0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0],
+    FormatError::TrailingMetadataBytes {
+        consumed: 18,
+        frame_len: 19,
+    },
+)]
+fn group_link_creation_order_rejects_malformed_v2_link_info_bytes(
+    #[case] body: &[u8],
+    #[case] expected: FormatError,
+) {
+    let (mut bytes, _, _) =
+        group_info_bytes::repack_link_file(LinkOrder::Tracked, HeaderVersion::V2);
+    let root = usize::try_from(test_util::superblock::root_header_address(&bytes, 0)).unwrap();
+    test_util::object_header::v2::replace_record(
+        &mut bytes,
+        root,
+        MessageType::LINK_INFO,
+        Message::new(MessageType::LINK_INFO, body),
+    );
+    let file = File::from_bytes(bytes).unwrap();
+    let error = file.root().link_creation_order().unwrap_err();
+    let Error::Format(actual) = error else {
+        panic!("expected Format, got {error:?}");
+    };
+    assert_eq!(actual, expected);
+}
+
+#[test]
+fn group_link_creation_order_rejects_non_group_root_header() {
+    let mut bytes = group_info_bytes::file(&[], HeaderVersion::V2, Userblock::Absent);
+    let root = usize::try_from(test_util::superblock::root_header_address(&bytes, 0)).unwrap();
+    test_util::object_header::v2::replace_record(
+        &mut bytes,
+        root,
+        MessageType::LINK_INFO,
+        Message::nil(0),
+    );
+    test_util::object_header::v2::replace_record(
+        &mut bytes,
+        root,
+        MessageType::LINK,
+        Message::nil(0),
+    );
+    let file = File::from_bytes(bytes).unwrap();
+    let error = file.root().link_creation_order().unwrap_err();
+    let Error::NotAGroup(path) = error else {
+        panic!("expected NotAGroup, got {error:?}");
+    };
+    assert_eq!(path, "");
+}
+
+#[test]
+fn group_link_creation_order_rejects_uncommitted_discarded_and_stale_handles() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("staged-creation-order.h5");
+    let mut builder = FileBuilder::new();
+    builder
+        .create_group_with("target", |group| {
+            group.with_link_creation_order(CreationOrder::Tracked);
+            Ok(())
+        })
+        .unwrap();
+    builder
+        .create_dataset("refs")
+        .with_path_references(&["target"]);
+    builder.write(&path).unwrap();
+
+    let file = session::open_rw(&path).unwrap();
+    let pending = file.root().create_group("pending").unwrap();
+    let error = pending.link_creation_order().unwrap_err();
+    let Error::NotCommitted(pending_path) = error else {
+        panic!("expected NotCommitted, got {error:?}");
+    };
+    assert_eq!(pending_path, "pending");
+
+    let discarded = file.root().create_group("discarded").unwrap();
+    file.root().delete("discarded").unwrap();
+    let error = discarded.link_creation_order().unwrap_err();
+    let Error::CreationDiscarded(discarded_path) = error else {
+        panic!("expected CreationDiscarded, got {error:?}");
+    };
+    assert_eq!(discarded_path, "discarded");
+
+    let objects = file.dataset("refs").unwrap().dereference().unwrap();
+    let Object::Group(deref_group) = &objects[0] else {
+        panic!("expected group, got {:?}", objects[0]);
+    };
+    assert_eq!(
+        deref_group.link_creation_order().unwrap(),
+        CreationOrder::Tracked
+    );
+
+    file.commit().unwrap();
+    assert_eq!(
+        pending.link_creation_order().unwrap(),
+        CreationOrder::Untracked
+    );
+    assert!(matches!(
+        deref_group.link_creation_order(),
+        Err(Error::StaleHandle)
+    ));
+
+    drop(objects);
+    drop(discarded);
+    drop(pending);
+    file.close().unwrap();
     dir.close().unwrap();
 }
 

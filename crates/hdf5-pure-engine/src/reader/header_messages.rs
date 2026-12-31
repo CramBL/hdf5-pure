@@ -5,16 +5,21 @@ use core::cell::Cell;
 
 use hdf5_pure_core::Dataspace;
 use hdf5_pure_core::MessageType;
+use hdf5_pure_format::__private::BodyOrigin;
 use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::DataLayout;
 use hdf5_pure_format::__private::DataLayoutBody;
 use hdf5_pure_format::__private::DataspaceRecord;
+use hdf5_pure_format::__private::DecodeFrame as _;
+use hdf5_pure_format::__private::DecodePrefix as _;
 use hdf5_pure_format::__private::FillValueMessage;
 use hdf5_pure_format::__private::FillValueView;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::GroupInfo;
 use hdf5_pure_format::__private::HeaderMessage;
+use hdf5_pure_format::__private::LinkInfoMessage;
 use hdf5_pure_format::__private::ObjectHeader;
+use hdf5_pure_format::__private::ObjectHeaderVersion;
 use hdf5_pure_format::__private::read;
 use hdf5_pure_metadata::__private::shared_message::ResolvedBody;
 
@@ -127,6 +132,33 @@ impl<'a> HeaderMessages<'a> {
             self.message_body(entry)?.as_body().bytes(),
             self.header.version,
         )?)
+    }
+
+    pub(super) fn link_info(&self) -> Result<Option<LinkInfoMessage>, Error> {
+        let mut messages = self
+            .header
+            .message_bodies()
+            .filter(|(message, _)| message.msg_type == MessageType::LINK_INFO);
+        let Some(entry) = messages.next() else {
+            return Ok(None);
+        };
+        if messages.next().is_some() {
+            return Err(FormatError::DuplicateLinkInfo.into());
+        }
+        let resolved = self.message_body(entry)?;
+        let body = resolved.as_body();
+        let info = match body.origin() {
+            BodyOrigin::ObjectHeaderRecord {
+                version: ObjectHeaderVersion::One,
+            } => LinkInfoMessage::decode_prefix(body.bytes(), self.widths.offsets)?.into_value(),
+            BodyOrigin::ObjectHeaderRecord {
+                version: ObjectHeaderVersion::Two,
+            }
+            | BodyOrigin::ExactObject => {
+                LinkInfoMessage::decode_frame(body.bytes(), self.widths.offsets)?
+            }
+        };
+        Ok(Some(info))
     }
 
     pub(super) fn filter_pipeline_body(&self) -> Result<Option<ResolvedBody<'a>>, Error> {
