@@ -108,6 +108,16 @@ impl V1GroupLinkCursor {
         })
     }
 
+    /// Returns the number of entries buffered from the current symbol-table node, or 0 once
+    /// finished.
+    pub fn buffered_len(&self) -> usize {
+        if self.finished {
+            0
+        } else {
+            self.current_snod.len()
+        }
+    }
+
     fn step(
         &mut self,
         file: &(impl RangeReader + ?Sized),

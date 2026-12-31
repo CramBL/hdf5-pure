@@ -1879,3 +1879,54 @@ fn cursor_enforces_work_limit() {
     assert_eq!(cursor.next_link(source.physical(widths)).unwrap(), None);
     assert_eq!(source.reads.borrow().len(), reads_after_err);
 }
+
+#[test]
+fn cursor_buffered_len_reports_active_snod_entries_and_zero_after_finish_or_error() {
+    let (_, group) = sixty_four_children_in_sixteen_snods();
+    let widths = format_widths(Widths::EIGHT);
+    let physical = PhysicalBytes::new(&group.bytes, addresses(0));
+    let mut cursor = V1GroupLinkCursor::new(group.message, widths, k(2));
+    assert_eq!(cursor.buffered_len(), 0);
+
+    for snod_index in 0..16 {
+        for remaining in (0..4).rev() {
+            assert!(
+                cursor.next_link_from_bytes(physical).unwrap().is_some(),
+                "snod {snod_index}, remaining {remaining}"
+            );
+            assert_eq!(cursor.buffered_len(), remaining);
+        }
+    }
+    assert_eq!(cursor.next_link_from_bytes(physical).unwrap(), None);
+    assert_eq!(cursor.buffered_len(), 0);
+
+    let (snods, mut bad_group) = sixty_four_children_in_sixteen_snods();
+    assert_eq!(snods[0].len(), 4);
+    let first_snod_offset = usize::try_from(bad_group.snod_addresses[0]).unwrap();
+    let second_entry_offset = first_snod_offset
+        + symbol_table::NODE_PREFIX
+        + symbol_table::Entry::encoded_len(Widths::EIGHT);
+    bad_group.bytes[second_entry_offset..second_entry_offset + Widths::EIGHT.length]
+        .copy_from_slice(&u64::MAX.to_le_bytes());
+    let bad_physical = PhysicalBytes::new(&bad_group.bytes, addresses(0));
+    let mut failing = V1GroupLinkCursor::new(bad_group.message, widths, k(2));
+    assert!(
+        failing
+            .next_link_from_bytes(bad_physical)
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(failing.buffered_len(), 3);
+    let err = failing.next_link_from_bytes(bad_physical).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            FormatError::InvalidLocalHeapNameOffset {
+                offset: u64::MAX,
+                ..
+            }
+        ),
+        "{err:?}"
+    );
+    assert_eq!(failing.buffered_len(), 0);
+}
