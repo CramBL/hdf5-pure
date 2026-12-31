@@ -1,8 +1,10 @@
 //! One `FileAccessProperties` (`fapl`) for every open, and `FileCreateProperties`
 //! (`fcpl`) as a reusable creation-property value (issues #204, #205).
 
+use hdf5_pure::CreationOrder;
 use hdf5_pure::FileSpacePageSize;
 use hdf5_pure::FileSpaceSettings;
+use hdf5_pure::LinkPhaseChange;
 use hdf5_pure::UserblockSize;
 use hdf5_pure::{
     ChunkCacheConfig, Error, File, FileAccessProperties, FileBuilder, FileCreateProperties,
@@ -605,4 +607,100 @@ fn creation_paths_preserve_page_size_configuration(
     );
     file.close().unwrap();
     assert_eq!(std::fs::read(&owned_path).unwrap(), bytes);
+}
+
+#[rstest::rstest]
+#[case::default_untracked(LinkPhaseChange::default(), CreationOrder::Untracked)]
+#[case::always_dense_tracked(LinkPhaseChange::AlwaysDense, CreationOrder::Tracked)]
+#[case::custom_indexed(LinkPhaseChange::from_constants::<12, 4>(), CreationOrder::Indexed)]
+#[case::one_way_tracked(LinkPhaseChange::from_constants::<6, 0>(), CreationOrder::Tracked)]
+fn file_builder_root_group_link_setters_match_create_properties(
+    #[case] phase_change: LinkPhaseChange,
+    #[case] order: CreationOrder,
+) {
+    let from_setters = {
+        let mut builder = FileBuilder::new();
+        builder
+            .with_root_group_link_phase_change(phase_change)
+            .with_root_group_link_creation_order(order);
+        builder.create_dataset("second").with_data::<i32>(&[2]);
+        builder.create_dataset("first").with_data::<i32>(&[1]);
+        builder.finish().unwrap()
+    };
+    let from_properties = {
+        let mut builder = FileBuilder::new();
+        builder.with_create_properties(
+            FileCreateProperties::new()
+                .with_root_group_link_phase_change(phase_change)
+                .with_root_group_link_creation_order(order),
+        );
+        builder.create_dataset("second").with_data::<i32>(&[2]);
+        builder.create_dataset("first").with_data::<i32>(&[1]);
+        builder.finish().unwrap()
+    };
+    assert_eq!(from_setters, from_properties);
+
+    let file = File::from_bytes(from_setters).unwrap();
+    assert_eq!(file.root().link_phase_change().unwrap(), phase_change);
+    assert_eq!(file.root().link_creation_order().unwrap(), order);
+}
+
+#[test]
+fn file_builder_root_group_link_setters_interoperate_with_create_properties() {
+    let initial_phase = LinkPhaseChange::from_constants::<10, 5>();
+    let override_phase = LinkPhaseChange::from_constants::<14, 7>();
+
+    let reset_bytes = {
+        let mut builder = FileBuilder::new();
+        builder
+            .with_root_group_link_phase_change(LinkPhaseChange::AlwaysDense)
+            .with_root_group_link_creation_order(CreationOrder::Indexed)
+            .with_create_properties(FileCreateProperties::new());
+        builder.create_dataset("d").with_data::<i32>(&[1]);
+        builder.finish().unwrap()
+    };
+    let default_bytes = {
+        let mut builder = FileBuilder::new();
+        builder.create_dataset("d").with_data::<i32>(&[1]);
+        builder.finish().unwrap()
+    };
+    assert_eq!(reset_bytes, default_bytes);
+
+    let override_phase_only = {
+        let mut builder = FileBuilder::new();
+        builder
+            .with_create_properties(
+                FileCreateProperties::new()
+                    .with_root_group_link_phase_change(initial_phase)
+                    .with_root_group_link_creation_order(CreationOrder::Indexed),
+            )
+            .with_root_group_link_phase_change(override_phase);
+        builder.create_dataset("d").with_data::<i32>(&[1]);
+        builder.finish().unwrap()
+    };
+    let file = File::from_bytes(override_phase_only).unwrap();
+    assert_eq!(file.root().link_phase_change().unwrap(), override_phase);
+    assert_eq!(
+        file.root().link_creation_order().unwrap(),
+        CreationOrder::Indexed
+    );
+
+    let override_order_only = {
+        let mut builder = FileBuilder::new();
+        builder
+            .with_create_properties(
+                FileCreateProperties::new()
+                    .with_root_group_link_phase_change(initial_phase)
+                    .with_root_group_link_creation_order(CreationOrder::Indexed),
+            )
+            .with_root_group_link_creation_order(CreationOrder::Tracked);
+        builder.create_dataset("d").with_data::<i32>(&[1]);
+        builder.finish().unwrap()
+    };
+    let file = File::from_bytes(override_order_only).unwrap();
+    assert_eq!(file.root().link_phase_change().unwrap(), initial_phase);
+    assert_eq!(
+        file.root().link_creation_order().unwrap(),
+        CreationOrder::Tracked
+    );
 }

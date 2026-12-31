@@ -6,6 +6,10 @@ use hdf5_pure_io::__private::{ByteWriter, EmissionError};
 use hdf5_pure_metadata::__private::superblock;
 
 use super::super::{FileBuilder, FileBuilderExt as _};
+use crate::creation_order::CreationOrder;
+use crate::file_create_properties::FileCreateProperties;
+use crate::link_phase_change::LinkPhaseChange;
+use crate::reader::File;
 
 #[test]
 fn file_builder_finish_and_finish_to_writer_emit_identical_bytes() {
@@ -48,6 +52,45 @@ fn file_builder_finish_to_writer_propagates_custom_writer_error() {
 fn file_builder_preserves_auto_traits() {
     fn assert_auto_traits<T: Send + Sync + UnwindSafe + RefUnwindSafe>() {}
     assert_auto_traits::<FileBuilder>();
+}
+
+#[test]
+fn file_builder_root_group_link_policy_setters_match_create_properties_in_no_std() {
+    let custom_phase_change = LinkPhaseChange::from_constants::<12, 4>();
+
+    let mut via_setters = FileBuilder::new();
+    via_setters
+        .with_root_group_link_phase_change(custom_phase_change)
+        .with_root_group_link_creation_order(CreationOrder::Indexed);
+    via_setters.create_dataset("second").with_data::<i32>(&[2]);
+    via_setters.create_dataset("first").with_data::<i32>(&[1]);
+    let setter_bytes = via_setters.finish().unwrap();
+
+    let mut via_properties = FileBuilder::new();
+    via_properties.with_create_properties(
+        FileCreateProperties::new()
+            .with_root_group_link_phase_change(custom_phase_change)
+            .with_root_group_link_creation_order(CreationOrder::Indexed),
+    );
+    via_properties
+        .create_dataset("second")
+        .with_data::<i32>(&[2]);
+    via_properties
+        .create_dataset("first")
+        .with_data::<i32>(&[1]);
+    let property_bytes = via_properties.finish().unwrap();
+
+    assert_eq!(setter_bytes, property_bytes);
+
+    let file = File::from_bytes(setter_bytes).unwrap();
+    assert_eq!(
+        file.root().link_phase_change().unwrap(),
+        custom_phase_change
+    );
+    assert_eq!(
+        file.root().link_creation_order().unwrap(),
+        CreationOrder::Indexed
+    );
 }
 
 fn sample_builder() -> FileBuilder {

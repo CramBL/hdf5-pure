@@ -22,10 +22,12 @@ use hdf5_pure_io::__private::EmissionError;
 #[cfg(feature = "std")]
 use hdf5_pure_io::__private::IoWriter;
 
+use crate::creation_order::CreationOrder;
 use crate::error::{Error, FormatError};
 use crate::file_create_properties::FileCreateProperties;
 use crate::file_writer::FileWriter as FormatWriter;
 use crate::libver::LibVer;
+use crate::link_phase_change::LinkPhaseChange;
 use crate::object_path::ObjectTarget;
 use crate::type_builders::{
     DatasetBuilder as FormatDatasetBuilder, GroupBuilder as FormatGroupBuilder,
@@ -410,6 +412,72 @@ impl FileBuilder {
         settings: impl Into<FileSpaceSettings>,
     ) -> &mut Self {
         self.writer.with_file_space_settings(settings);
+        self
+    }
+
+    /// Sets the root group's compact and dense link storage thresholds.
+    ///
+    /// Applies the same policy as [`FileCreateProperties::with_root_group_link_phase_change`].
+    /// The writer stores links compactly through the policy's maximum and uses dense storage
+    /// above it, using compact storage for an empty root group even under
+    /// [`LinkPhaseChange::AlwaysDense`].
+    ///
+    /// [`Self::with_create_properties`] replaces all creation properties, resetting this policy
+    /// to [`LinkPhaseChange::default`] when the supplied properties leave it at the default.
+    /// Configure nested groups through
+    /// [`GroupBuilder::with_link_phase_change`](crate::GroupBuilder::with_link_phase_change).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_engine::{File, FileBuilder, LinkPhaseChange};
+    ///
+    /// let policy = LinkPhaseChange::from_constants::<2, 1>();
+    /// let mut builder = FileBuilder::new();
+    /// builder.with_root_group_link_phase_change(policy);
+    /// for index in 0..3 {
+    ///     builder
+    ///         .create_dataset(&format!("value_{index}"))
+    ///         .with_data(&[index]);
+    /// }
+    /// let file = File::from_bytes(builder.finish()?)?;
+    /// assert_eq!(file.root().link_phase_change()?, policy);
+    /// # Ok::<(), hdf5_pure_engine::Error>(())
+    /// ```
+    #[doc(alias = "H5Pset_link_phase_change")]
+    pub fn with_root_group_link_phase_change(&mut self, policy: LinkPhaseChange) -> &mut Self {
+        self.writer.root_mut().set_link_phase_change(policy);
+        self
+    }
+
+    /// Sets the root group's link creation-order tracking and indexing policy.
+    ///
+    /// Applies the same policy as [`FileCreateProperties::with_root_group_link_creation_order`].
+    /// The default is [`CreationOrder::Untracked`]. When tracking is enabled, the writer assigns
+    /// zero-based creation-order values in the order links are attached to the root group across
+    /// [`Self::create_dataset`], [`Self::commit_datatype`], [`Self::create_group`], and
+    /// [`Self::create_group_with`].
+    ///
+    /// [`Self::with_create_properties`] replaces all creation properties, resetting this policy
+    /// when the supplied properties leave it untracked. Configure nested groups through
+    /// [`GroupBuilder::with_link_creation_order`](crate::GroupBuilder::with_link_creation_order).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_engine::{CreationOrder, File, FileBuilder};
+    ///
+    /// let mut builder = FileBuilder::new();
+    /// builder.with_root_group_link_creation_order(CreationOrder::Indexed);
+    /// builder.create_dataset("second").with_data(&[2]);
+    /// builder.create_dataset("first").with_data(&[1]);
+    /// let file = File::from_bytes(builder.finish()?)?;
+    /// assert_eq!(file.root().link_creation_order()?, CreationOrder::Indexed);
+    /// # Ok::<(), hdf5_pure_engine::Error>(())
+    /// ```
+    #[doc(alias = "H5Pset_link_creation_order")]
+    pub fn with_root_group_link_creation_order(&mut self, order: CreationOrder) -> &mut Self {
+        self.writer.root_mut().set_link_creation_order(order);
         self
     }
 
