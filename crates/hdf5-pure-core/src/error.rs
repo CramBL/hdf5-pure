@@ -369,6 +369,8 @@ pub enum FormatError {
     },
     /// An object header contains more than one Group Info message.
     DuplicateGroupInfo,
+    /// An object header contains more than one Link Info message.
+    DuplicateLinkInfo,
     /// A group contains the same link name more than once.
     DuplicateLinkName(String),
     /// A compound datatype contains no fields.
@@ -1106,6 +1108,16 @@ pub enum FormatError {
     InvalidLayoutVersion(u8),
     /// Invalid length size (must be 2, 4, or 8).
     InvalidLengthSize(u8),
+    /// A Link Info message stores a creation-order counter that exceeds the supported maximum.
+    ///
+    /// libhdf5 decodes the "Maximum Creation Index" field as a signed 64-bit integer and rejects
+    /// negative values (`H5O__linfo_decode` in `H5Olinfo.c`, HDF5 2.2.0).
+    InvalidLinkCreationOrderCounter {
+        /// The stored creation-order counter.
+        next: u64,
+        /// The largest supported counter.
+        maximum: u64,
+    },
     /// A Link message sets reserved flag bits.
     ///
     /// Contains the complete flags byte.
@@ -1131,6 +1143,13 @@ pub enum FormatError {
     InvalidLinkType(u8),
     /// Invalid Link message version.
     InvalidLinkVersion(u8),
+    /// A Link Info message enables creation-order indexing without tracking creation order.
+    ///
+    /// Bit 1 of the Link Info flags requires bit 0 to be set. Both flags are defined in "The Link
+    /// Info Message" of the [format specification, version 4.0][spec].
+    ///
+    /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_linkinfo
+    LinkCreationOrderIndexedWithoutTracking,
     /// The complete Link body length exceeds [`usize::MAX`].
     LinkMessageLengthOverflow,
     /// A prepared hard link's address width differs from its group's offset width.
@@ -1452,6 +1471,16 @@ pub enum FormatError {
         /// The physical address of the first byte past the collection.
         collection_end: u64,
     },
+    /// A dense group's Link Info message does not store a version 2 B-tree link creation-order
+    /// index address.
+    ///
+    /// The Link Info message enables creation-order indexing and stores a fractal heap address
+    /// while its "Address of v2 B-tree for Creation Order Index" field stores the undefined
+    /// address. Both fields are defined in "The Link Info Message" of the [format specification,
+    /// version 4.0][spec].
+    ///
+    /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_linkinfo
+    MissingDenseLinkCreationOrderIndex,
     /// A dense group's Link Info message does not store a version 2 B-tree link name index address.
     ///
     /// The Link Info message stores a fractal heap address while its "Address of v2 B-tree for
@@ -1467,6 +1496,12 @@ pub enum FormatError {
         /// The object's length in bytes.
         object_length: u64,
     },
+    /// A Link message in a group that tracks creation order omits its Creation Order field.
+    ///
+    /// Defined in "The Link Message" of the [format specification, version 4.0][spec].
+    ///
+    /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_link
+    MissingLinkCreationOrder,
     /// A required property was omitted from a numeric datatype builder.
     MissingNumericDatatypeProperty {
         /// The datatype class code.
@@ -2053,6 +2088,12 @@ impl fmt::Display for FormatError {
                 f,
                 "truncated file: recorded EOF is {expected_eof}, physical length is {actual_len}"
             ),
+            Self::MissingDenseLinkCreationOrderIndex => {
+                write!(
+                    f,
+                    "dense group Link Info message has no version 2 B-tree link creation-order index address"
+                )
+            }
             Self::MissingDenseLinkNameIndex => {
                 write!(
                     f,
@@ -2066,6 +2107,12 @@ impl fmt::Display for FormatError {
                 f,
                 "no allocated fractal heap block contains object at heap offset {heap_offset} with length {object_length}"
             ),
+            Self::MissingLinkCreationOrder => {
+                write!(
+                    f,
+                    "link in a group tracking creation order has no creation order"
+                )
+            }
             Self::MissingNumericDatatypeProperty { class, property } => {
                 write!(f, "datatype class {class} requires the {property} property")
             }
@@ -2616,6 +2663,7 @@ impl fmt::Display for FormatError {
                 write!(f, "invalid symbol table node signature")
             }
             Self::DuplicateGroupInfo => write!(f, "duplicate Group Info message"),
+            Self::DuplicateLinkInfo => write!(f, "duplicate Link Info message"),
             Self::InvalidGroupInfoFlags(flags) => {
                 write!(f, "reserved bits in Group Info flags: {flags:#04x}")
             }
@@ -2729,11 +2777,23 @@ impl fmt::Display for FormatError {
                     "unsupported external link version or flags: {flags:#04x}"
                 )
             }
+            Self::InvalidLinkCreationOrderCounter { next, maximum } => {
+                write!(
+                    f,
+                    "Link Info creation-order counter {next} exceeds maximum {maximum}"
+                )
+            }
             Self::InvalidLinkInfoFlags(flags) => {
                 write!(f, "reserved bits in Link Info flags: {flags:#04x}")
             }
             Self::InvalidLinkInfoVersion(v) => {
                 write!(f, "invalid link info message version: {v}")
+            }
+            Self::LinkCreationOrderIndexedWithoutTracking => {
+                write!(
+                    f,
+                    "Link Info message enables creation-order indexing without tracking"
+                )
             }
             Self::InvalidBTreeV2Signature => {
                 write!(f, "invalid B-tree v2 signature")
@@ -3777,6 +3837,7 @@ impl Error for FormatError {
             | Self::DuplicateGlobalHeapMemberIndex { .. }
             | Self::DuplicateGlobalHeapObjectIndex { .. }
             | Self::DuplicateGroupInfo
+            | Self::DuplicateLinkInfo
             | Self::DuplicateLinkName(..)
             | Self::EmptyCompoundType
             | Self::EmptyEnumMemberName { .. }
@@ -3913,6 +3974,7 @@ impl Error for FormatError {
             | Self::InvalidLayoutClass(..)
             | Self::InvalidLayoutVersion(..)
             | Self::InvalidLengthSize(..)
+            | Self::InvalidLinkCreationOrderCounter { .. }
             | Self::InvalidLinkFlags(..)
             | Self::InvalidLinkInfoFlags(..)
             | Self::InvalidLinkInfoVersion(..)
@@ -3921,6 +3983,7 @@ impl Error for FormatError {
             | Self::InvalidLinkTarget
             | Self::InvalidLinkType(..)
             | Self::InvalidLinkVersion(..)
+            | Self::LinkCreationOrderIndexedWithoutTracking
             | Self::LinkMessageLengthOverflow
             | Self::LinkOffsetWidthMismatch { .. }
             | Self::QueuedGroupLinkMessage(..)
@@ -3981,8 +4044,10 @@ impl Error for FormatError {
             | Self::LogicalDataSizeMismatch { .. }
             | Self::LogicalShapeDataMismatch { .. }
             | Self::MisplacedGlobalHeapFreeSpace { .. }
+            | Self::MissingDenseLinkCreationOrderIndex
             | Self::MissingDenseLinkNameIndex
             | Self::MissingFractalHeapBlock { .. }
+            | Self::MissingLinkCreationOrder
             | Self::MissingNumericDatatypeProperty { .. }
             | Self::NestingDepthExceeded
             | Self::NumericElementTooWide { .. }
