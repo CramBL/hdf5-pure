@@ -13,7 +13,8 @@ mod wire;
 pub(crate) mod write;
 
 pub use error::LinkWireError;
-pub use name::{LinkName, LinkTargetV1, UserLinkKind, UserLinkValue};
+pub use hdf5_pure_core::UserLinkKind;
+pub use name::{LinkName, LinkTargetV1, UserLinkValue};
 pub use projection::{
     LinkMessage, LinkProjectionError, LinkTarget, SymbolicLinkTarget, link_is_named,
 };

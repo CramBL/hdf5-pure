@@ -2,8 +2,10 @@
 
 use core::ops::Range;
 
+use hdf5_pure_core::__private as core_private;
+use hdf5_pure_core::UserLinkKind;
+
 use super::error::LinkWireError;
-use super::name::{self, LinkName, USER_LINK_MIN, UserLinkKind};
 use super::wire::{EXTERNAL_LINK, HARD_LINK, SOFT_LINK};
 use super::write;
 use crate::address::{DecodedRelativeAddress, RelativeAddress};
@@ -242,7 +244,7 @@ impl<'a> LinkTargetView<'a> {
             .get(1..)
             .and_then(|path| path.strip_suffix(&[0]))
             .ok_or(FormatError::InvalidExternalLinkValue)?;
-        if filename.is_empty() || !name::is_symbolic_path(object_path) {
+        if filename.is_empty() || !core_private::is_valid_symbolic_link_path(object_path) {
             return Err(FormatError::InvalidLinkTarget);
         }
         Ok(Self::External {
@@ -376,12 +378,12 @@ impl<'a> LinkPrefix<'a> {
                 },
                 0,
             ),
-            kind @ (SOFT_LINK | EXTERNAL_LINK | USER_LINK_MIN..=u8::MAX) => {
+            kind @ (SOFT_LINK | EXTERNAL_LINK | UserLinkKind::MIN..=u8::MAX) => {
                 let len = cursor.u16()?;
                 let value = cursor.take(usize::from(len))?;
                 self.check_name(LinkNamePolicy::Component)?;
                 let target = match kind {
-                    SOFT_LINK if name::is_symbolic_path(value) => {
+                    SOFT_LINK if core_private::is_valid_symbolic_link_path(value) => {
                         LinkTargetView::Soft { target_path: value }
                     }
                     SOFT_LINK => return Err(FormatError::InvalidLinkTarget),
@@ -416,7 +418,7 @@ impl<'a> LinkPrefix<'a> {
                 let address = self.read_hard_address(&mut cursor, width, name_policy)?;
                 Ok(Some((address, self.target_start()..cursor.position())))
             }
-            SOFT_LINK | EXTERNAL_LINK | USER_LINK_MIN..=u8::MAX => {
+            SOFT_LINK | EXTERNAL_LINK | UserLinkKind::MIN..=u8::MAX => {
                 self.check_name(name_policy)?;
                 Ok(None)
             }
@@ -425,7 +427,7 @@ impl<'a> LinkPrefix<'a> {
     }
 
     fn check_name(&self, policy: LinkNamePolicy) -> Result<(), FormatError> {
-        if policy == LinkNamePolicy::Discovery || LinkName::is_valid(self.name) {
+        if policy == LinkNamePolicy::Discovery || core_private::is_valid_link_name(self.name) {
             Ok(())
         } else {
             Err(FormatError::InvalidLinkNameBytes(self.name.to_vec()))

@@ -7,7 +7,9 @@ use core::error::Error;
 use core::fmt;
 use core::ops::Range;
 
-use super::name::{LinkTargetV1, UserLinkKind};
+use hdf5_pure_core::UserLinkKind;
+
+use super::name::LinkTargetV1;
 use super::view::{LinkMessageView, LinkPrefix, LinkTargetView};
 use super::wire::LinkMessageV1;
 use super::write;
