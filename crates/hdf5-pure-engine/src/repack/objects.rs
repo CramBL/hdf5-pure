@@ -709,7 +709,7 @@ mod tests {
             };
             assert_eq!(actual, index);
         }
-        let drop = BTreeSet::from([ObjectPathBuf::parse("x�")]);
+        let drop = BTreeSet::from([ObjectPathBuf::parse("x�").unwrap()]);
         let result = SourceObjects::discover(&source, &drop, TraversalBudget::new(3, 2));
         if ambiguous {
             let error = result.err().unwrap();
@@ -787,7 +787,7 @@ mod tests {
             SourceObjects::discover(&source, &BTreeSet::new(), TraversalBudget::new(5, 4)).unwrap();
         let mut object = objects.root();
         let mut current = ObjectPathBuf::root();
-        for component in ObjectPathBuf::parse(path).components() {
+        for component in ObjectPathBuf::parse(path).unwrap().components() {
             let child = objects
                 .children(object, &current)
                 .unwrap()
@@ -797,7 +797,7 @@ mod tests {
             object = child.object;
             current = child.path;
         }
-        assert_eq!(current, ObjectPathBuf::parse(path));
+        assert_eq!(current, ObjectPathBuf::parse(path).unwrap());
         let stored = source
             .address_map()
             .to_stored(object.id.header_address())
@@ -805,7 +805,10 @@ mod tests {
         let Some(Placement::Kept(actual)) = objects.placement(stored).unwrap() else {
             panic!("expected a kept object at {path:?}");
         };
-        assert_eq!(objects.path(actual).unwrap(), ObjectPathBuf::parse(path));
+        assert_eq!(
+            objects.path(actual).unwrap(),
+            ObjectPathBuf::parse(path).unwrap()
+        );
     }
 
     #[test]
@@ -938,7 +941,7 @@ mod tests {
                 .build(),
         );
         let source = File::from_bytes(image.build()).unwrap();
-        let path = ObjectPathBuf::parse("drop");
+        let path = ObjectPathBuf::parse("drop").unwrap();
         let objects = SourceObjects::discover(
             &source,
             &BTreeSet::from([path.clone()]),

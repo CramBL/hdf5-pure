@@ -220,11 +220,16 @@ fn failed_staged_chunk_copy_restores_original_free_space_before_publication() {
     engine
         .set_write_buffering(WriteBuffering::Unbuffered)
         .unwrap();
-    engine.delete(&ObjectPathBuf::parse("hole")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("hole").unwrap())
+        .unwrap();
     engine.commit().unwrap();
     let before: Vec<_> = engine.space.admitted_snapshot().sections().collect();
     engine
-        .copy(&ObjectPathBuf::parse("d"), &ObjectPathBuf::parse("copied"))
+        .copy(
+            &ObjectPathBuf::parse("d").unwrap(),
+            &ObjectPathBuf::parse("copied").unwrap(),
+        )
         .unwrap();
     disk_log::start();
     disk_log::fail_write_after(2, 3);

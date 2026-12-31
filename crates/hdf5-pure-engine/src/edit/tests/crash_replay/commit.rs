@@ -93,23 +93,26 @@ fn churn(s: &mut WriteEngine, r: i32) {
     let from = COMMIT_BASE + r * COMMIT_STEP;
     let mut b = AppendBuilder::new();
     b.append::<i32>(&(from..from + COMMIT_STEP).collect::<Vec<_>>());
-    s.append_inplace_gathered(AppendTarget::Path(&ObjectPathBuf::parse("d")), &b)
+    s.append_inplace_gathered(AppendTarget::Path(&ObjectPathBuf::parse("d").unwrap()), &b)
         .unwrap();
 
     let v = added_values(r);
     let mut db = DatasetBuilder::new(&std::format!("added{r}"));
     db.with_data::<i32>(&v).with_shape(&[v.len() as u64]);
-    s.stage_created_dataset(&ObjectPathBuf::parse(&std::format!("/added{r}")), db)
-        .unwrap();
-    s.delete(&ObjectPathBuf::parse(&std::format!("doomed{r}")))
+    s.stage_created_dataset(
+        &ObjectPathBuf::parse(&std::format!("/added{r}")).unwrap(),
+        db,
+    )
+    .unwrap();
+    s.delete(&ObjectPathBuf::parse(&std::format!("doomed{r}")).unwrap())
         .unwrap();
 
     // Deletes and recreates `slot` in one commit so the path stays present in every prefix.
-    s.delete(&ObjectPathBuf::parse("slot")).unwrap();
+    s.delete(&ObjectPathBuf::parse("slot").unwrap()).unwrap();
     let v = slot_values(r + 1);
     let mut sb = DatasetBuilder::new("slot");
     sb.with_data::<i32>(&v).with_shape(&[v.len() as u64]);
-    s.stage_created_dataset(&ObjectPathBuf::parse("/slot"), sb)
+    s.stage_created_dataset(&ObjectPathBuf::parse("/slot").unwrap(), sb)
         .unwrap();
 
     s.commit().unwrap();

@@ -271,7 +271,8 @@ fn fragmented_creation_failures_preserve_free_state_and_published_datasets(
         }
     }
     disk_log::start();
-    let staged = engine.stage_created_dataset(&ObjectPathBuf::parse("replacement"), builder);
+    let staged =
+        engine.stage_created_dataset(&ObjectPathBuf::parse("replacement").unwrap(), builder);
     let error = if matches!(failure, Failure::Geometry) {
         staged.unwrap_err()
     } else {

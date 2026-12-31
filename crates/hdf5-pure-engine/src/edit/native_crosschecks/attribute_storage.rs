@@ -54,7 +54,7 @@ fn dense_reversion_preserves_encoded_records_and_prefix() {
         engine.opened_source().physical_view(),
         AccessMode::ReadWrite,
         engine.superblock(),
-        &ObjectPath::parse("g"),
+        &ObjectPath::parse("g").unwrap(),
     )
     .unwrap();
     let region = WriteEngine::gather_oh_messages(

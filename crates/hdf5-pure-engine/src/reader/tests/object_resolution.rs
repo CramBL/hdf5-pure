@@ -311,7 +311,7 @@ fn a_root_that_is_not_a_group_reports_an_empty_path() {
                     offsets: sb.offset_size(),
                     lengths: sb.length_size(),
                 },
-                &ObjectPath::parse("plain"),
+                &ObjectPath::parse("plain").unwrap(),
             )
             .unwrap(),
         ))

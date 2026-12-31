@@ -3174,7 +3174,7 @@ impl fmt::Display for FormatError {
                 write!(
                     f,
                     "invalid link name {name:?}: a link name is one component of an object \
-                     path, so it is not empty, is not \".\" and holds no \"/\""
+                     path, so it is not empty, is not \".\", and contains neither NUL nor \"/\""
                 )
             }
             Self::ConflictingDatasetStorage => {

@@ -20,7 +20,7 @@ use test_util_hdf5::session;
 fn resolve_header_address(path: &Path, object_path: &str) -> u64 {
     let bytes = fs::read(path).unwrap();
     let located = superblock::read(bytes.as_slice()).unwrap();
-    let parsed = ObjectPath::parse(object_path);
+    let parsed = ObjectPath::parse(object_path).unwrap();
     let widths = FormatWidths::from_sizes(
         located.superblock.offset_size().get(),
         located.superblock.length_size().get(),

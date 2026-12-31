@@ -244,7 +244,7 @@ fn pre_mutation_rollback_under_session_buffering_preserves_earlier_committed_wri
     let disk_before_commits = engine.image.disk_bytes().unwrap();
 
     engine
-        .create_group(&ObjectPathBuf::parse("committed_earlier"))
+        .create_group(&ObjectPathBuf::parse("committed_earlier").unwrap())
         .unwrap();
     engine.commit().unwrap();
     assert_eq!(

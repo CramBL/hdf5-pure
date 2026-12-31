@@ -371,7 +371,9 @@ fn failed_page_creation_preserves_reusable_state_and_existing_values(
     engine
         .set_write_buffering(WriteBuffering::Unbuffered)
         .unwrap();
-    engine.delete(&ObjectPathBuf::parse("hole")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("hole").unwrap())
+        .unwrap();
     engine.commit().unwrap();
     let before: Vec<_> = engine.space.admitted_snapshot().sections().collect();
     assert!(
@@ -383,7 +385,7 @@ fn failed_page_creation_preserves_reusable_state_and_existing_values(
     let mut builder = DatasetBuilder::new("d");
     Creation::Fixed(40).configure(&mut builder, false);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("d"), builder)
+        .stage_created_dataset(&ObjectPathBuf::parse("d").unwrap(), builder)
         .unwrap();
     disk_log::start();
     disk_log::fail_write_after(writes, prefix);

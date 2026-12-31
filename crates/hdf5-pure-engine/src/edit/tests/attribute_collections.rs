@@ -50,7 +50,7 @@ fn attribute_retirement_preserves_shared_and_unresolved_collections(#[case] surv
     let before = engine.image().read_exact_at(collection, length).unwrap();
     engine
         .set_dataset_attr(
-            &ObjectPathBuf::parse("target"),
+            &ObjectPathBuf::parse("target").unwrap(),
             "changed",
             AttrValue::I64(19),
         )
@@ -119,7 +119,7 @@ fn incomplete_attribute_liveness_preserves_exclusive_dataset_overwrite_retiremen
             .unwrap(),
     );
     let mut engine = edit_test_util::open_engine(&path);
-    let dataset = ObjectPathBuf::parse("labels");
+    let dataset = ObjectPathBuf::parse("labels").unwrap();
     let mut replacement = DatasetBuilder::new("");
     replacement.with_vlen_strings(&["first"]);
     engine.stage_dataset_write(&dataset, replacement).unwrap();
@@ -131,7 +131,7 @@ fn incomplete_attribute_liveness_preserves_exclusive_dataset_overwrite_retiremen
     engine.stage_dataset_write(&dataset, replacement).unwrap();
     engine
         .set_group_attr(
-            &ObjectPathBuf::parse("owner"),
+            &ObjectPathBuf::parse("owner").unwrap(),
             "changed",
             AttrValue::I64(19),
         )

@@ -319,7 +319,7 @@ fn v1_single_sector_root_option_a_skips_allocations_and_survives_power_loss() {
     );
     engine
         .set_dataset_attr(
-            &ObjectPathBuf::parse("data"),
+            &ObjectPathBuf::parse("data").unwrap(),
             "tag",
             AttrValue::String("bravo2".into()),
         )
@@ -391,7 +391,7 @@ fn v1_split_continuation_chunk_in_place_matches_count_and_falls_back_to_continua
     );
     engine
         .set_dataset_attr(
-            &ObjectPathBuf::parse("data"),
+            &ObjectPathBuf::parse("data").unwrap(),
             "tag",
             AttrValue::String("bb".into()),
         )
@@ -416,7 +416,11 @@ fn v1_split_continuation_chunk_in_place_matches_count_and_falls_back_to_continua
         MetadataCacheConfig::disabled(),
     );
     engine
-        .set_dataset_attr(&ObjectPathBuf::parse("data"), "extra", AttrValue::I32(42))
+        .set_dataset_attr(
+            &ObjectPathBuf::parse("data").unwrap(),
+            "extra",
+            AttrValue::I32(42),
+        )
         .unwrap();
     let base_bytes = engine.image.disk_bytes().unwrap();
     disk_log::start();
@@ -538,7 +542,7 @@ fn v1_first_split_and_chunked_overwrite_survive_power_loss() {
     let long_value = "x".repeat(180);
     engine
         .set_dataset_attr(
-            &ObjectPathBuf::parse("data"),
+            &ObjectPathBuf::parse("data").unwrap(),
             "long_attr",
             AttrValue::String(long_value.clone()),
         )
@@ -581,7 +585,7 @@ fn v1_first_split_and_chunked_overwrite_survive_power_loss() {
     let mut builder = DatasetBuilder::new("data");
     builder.with_data::<i32>(&[100, 200, 300, 400]);
     engine
-        .stage_dataset_write(&ObjectPathBuf::parse("data"), builder)
+        .stage_dataset_write(&ObjectPathBuf::parse("data").unwrap(), builder)
         .unwrap();
     let base_bytes = engine.image.disk_bytes().unwrap();
     disk_log::start();
@@ -764,7 +768,7 @@ fn v1_unlink_hard_link_from_v2_parent_decrements_prefix_and_survives_power_loss(
         Some(WriteBuffering::Unbuffered),
         MetadataCacheConfig::disabled(),
     );
-    engine.delete(&ObjectPathBuf::parse("a")).unwrap();
+    engine.delete(&ObjectPathBuf::parse("a").unwrap()).unwrap();
     let base_bytes = engine.image.disk_bytes().unwrap();
     disk_log::start();
     engine.commit().unwrap();
@@ -1243,9 +1247,11 @@ fn non_symbol_table_v1_group_supports_creations_replacements_and_deletions_on_fi
     let mut created = DatasetBuilder::new("created");
     created.with_data::<i32>(&[10, 20, 30]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("created"), created)
+        .stage_created_dataset(&ObjectPathBuf::parse("created").unwrap(), created)
         .unwrap();
-    engine.delete(&ObjectPathBuf::parse("old_leaf")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("old_leaf").unwrap())
+        .unwrap();
     engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
     drop(engine);
@@ -1271,9 +1277,11 @@ fn non_symbol_table_v1_group_supports_creations_replacements_and_deletions_on_fi
     );
     let mut replacement = DatasetBuilder::new("created");
     replacement.with_data::<i32>(&[99, 100]);
-    engine.delete(&ObjectPathBuf::parse("created")).unwrap();
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("created"), replacement)
+        .delete(&ObjectPathBuf::parse("created").unwrap())
+        .unwrap();
+    engine
+        .stage_created_dataset(&ObjectPathBuf::parse("created").unwrap(), replacement)
         .unwrap();
     engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
@@ -1341,7 +1349,7 @@ fn symbol_table_v1_group_routes_attribute_edits_link_mutations_and_deletions_fix
     );
     engine
         .set_group_attr(
-            &ObjectPathBuf::parse("legacy_group"),
+            &ObjectPathBuf::parse("legacy_group").unwrap(),
             "added",
             AttrValue::I32(2),
         )
@@ -1375,7 +1383,7 @@ fn symbol_table_v1_group_routes_attribute_edits_link_mutations_and_deletions_fix
     let mut ds = DatasetBuilder::new("child");
     ds.with_data::<i32>(&[1]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("legacy_group/child"), ds)
+        .stage_created_dataset(&ObjectPathBuf::parse("legacy_group/child").unwrap(), ds)
         .unwrap();
     engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
@@ -1403,7 +1411,7 @@ fn symbol_table_v1_group_routes_attribute_edits_link_mutations_and_deletions_fix
         MetadataCacheConfig::disabled(),
     );
     engine
-        .delete(&ObjectPathBuf::parse("legacy_group"))
+        .delete(&ObjectPathBuf::parse("legacy_group").unwrap())
         .unwrap();
     engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();
@@ -1481,7 +1489,11 @@ fn symbol_table_v1_group_routes_attribute_edits_link_mutations_and_deletions_fix
         MetadataCacheConfig::disabled(),
     );
     engine
-        .set_dataset_attr(&ObjectPathBuf::parse("entry"), "k", AttrValue::I32(5))
+        .set_dataset_attr(
+            &ObjectPathBuf::parse("entry").unwrap(),
+            "k",
+            AttrValue::I32(5),
+        )
         .unwrap();
     engine.plan_fixed_header_edits().unwrap();
     engine.commit().unwrap();

@@ -22,7 +22,7 @@ fn failed_batch_restores_every_staged_operation() {
     let mut engine = open_session(&path);
     let source = source_file(&source_path);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("retained"), dataset(&[8]))
+        .stage_created_dataset(&ObjectPathBuf::parse("retained").unwrap(), dataset(&[8]))
         .unwrap();
     let mark = engine.staged.mark();
 
@@ -39,19 +39,19 @@ fn failed_batch_restores_every_staged_operation() {
     assert_eq!(engine.staged.mark(), mark);
     assert_eq!(
         engine
-            .staged_object(&ObjectPathBuf::parse("retained"))
+            .staged_object(&ObjectPathBuf::parse("retained").unwrap())
             .unwrap()
             .kind,
         StagedKind::Dataset
     );
     assert!(
         engine
-            .staged_object(&ObjectPathBuf::parse("created"))
+            .staged_object(&ObjectPathBuf::parse("created").unwrap())
             .is_none()
     );
     assert!(
         engine
-            .staged_object(&ObjectPathBuf::parse("group"))
+            .staged_object(&ObjectPathBuf::parse("group").unwrap())
             .is_none()
     );
     assert_eq!(
@@ -88,7 +88,10 @@ fn rejected_commit_discards_every_staged_operation() {
     let source = source_file(&source_path);
     engine.stage_operations(&source).unwrap();
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("missing/pending"), dataset(&[9]))
+        .stage_created_dataset(
+            &ObjectPathBuf::parse("missing/pending").unwrap(),
+            dataset(&[9]),
+        )
         .unwrap();
     let before = engine.page_publication_snapshot().unwrap();
 
@@ -105,12 +108,12 @@ fn rejected_commit_discards_every_staged_operation() {
     assert!(engine.staged.is_empty());
     assert!(
         engine
-            .staged_dataset_meta(&ObjectPathBuf::parse("created"))
+            .staged_dataset_meta(&ObjectPathBuf::parse("created").unwrap())
             .is_none()
     );
     assert!(
         engine
-            .staged_object(&ObjectPathBuf::parse("group"))
+            .staged_object(&ObjectPathBuf::parse("group").unwrap())
             .is_none()
     );
     assert!(engine.staged_children(&ObjectPathBuf::root()).is_empty());
@@ -128,15 +131,17 @@ fn rejected_commit_discards_every_staged_operation() {
 fn nested_batches_restore_indexes_and_keep_the_outer_guard(#[case] retain_outer: bool) {
     let dir = tempfile::tempdir().unwrap();
     let mut engine = open_session(&dir.path().join("edits.h5"));
-    let outer_path = ObjectPathBuf::parse("outer");
-    let inner_path = ObjectPathBuf::parse("inner");
+    let outer_path = ObjectPathBuf::parse("outer").unwrap();
+    let inner_path = ObjectPathBuf::parse("inner").unwrap();
     let result = engine.stage_atomically(|outer| {
         outer.create_group(&outer_path)?;
         let err = outer
             .stage_atomically(|inner| {
                 inner.create_group(&inner_path)?;
-                inner
-                    .stage_created_dataset(&ObjectPathBuf::parse("inner/pending"), dataset(&[1]))?;
+                inner.stage_created_dataset(
+                    &ObjectPathBuf::parse("inner/pending").unwrap(),
+                    dataset(&[1]),
+                )?;
                 Err::<(), Error>(Error::EditUnsupported("inner failed"))
             })
             .unwrap_err();
@@ -180,16 +185,19 @@ fn nested_batches_restore_indexes_and_keep_the_outer_guard(#[case] retain_outer:
     assert!(engine.staged_object(&inner_path).is_none());
     assert!(
         engine
-            .staged_object(&ObjectPathBuf::parse("inner/pending"))
+            .staged_object(&ObjectPathBuf::parse("inner/pending").unwrap())
             .is_none()
     );
     engine.create_group(&inner_path).unwrap();
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("inner/pending"), dataset(&[2]))
+        .stage_created_dataset(
+            &ObjectPathBuf::parse("inner/pending").unwrap(),
+            dataset(&[2]),
+        )
         .unwrap();
     assert_eq!(
         engine
-            .staged_dataset_meta(&ObjectPathBuf::parse("inner/pending"))
+            .staged_dataset_meta(&ObjectPathBuf::parse("inner/pending").unwrap())
             .unwrap()
             .dimensions,
         vec![1]
@@ -220,27 +228,27 @@ fn source_file(path: &Path) -> File {
 
 impl WriteEngine {
     fn stage_operations(&mut self, source: &File) -> Result<(), Error> {
-        self.stage_created_dataset(&ObjectPathBuf::parse("created"), dataset(&[7]))?;
-        self.stage_dataset_write(&ObjectPathBuf::parse("overwritten"), dataset(&[2]))?;
+        self.stage_created_dataset(&ObjectPathBuf::parse("created").unwrap(), dataset(&[7]))?;
+        self.stage_dataset_write(&ObjectPathBuf::parse("overwritten").unwrap(), dataset(&[2]))?;
         let mut append = AppendBuilder::new();
         append.append::<i32>(&[3]);
-        self.stage_dataset_append(&ObjectPathBuf::parse("appendable"), append)?;
-        self.create_group(&ObjectPathBuf::parse("group"))?;
+        self.stage_dataset_append(&ObjectPathBuf::parse("appendable").unwrap(), append)?;
+        self.create_group(&ObjectPathBuf::parse("group").unwrap())?;
         self.set_group_attr(&ObjectPathBuf::root(), "label", AttrValue::I32(5))?;
         self.set_dataset_attr(
-            &ObjectPathBuf::parse("attributed"),
+            &ObjectPathBuf::parse("attributed").unwrap(),
             "label",
             AttrValue::I32(6),
         )?;
-        self.delete(&ObjectPathBuf::parse("deleted"))?;
+        self.delete(&ObjectPathBuf::parse("deleted").unwrap())?;
         self.copy(
-            &ObjectPathBuf::parse("overwritten"),
-            &ObjectPathBuf::parse("copied"),
+            &ObjectPathBuf::parse("overwritten").unwrap(),
+            &ObjectPathBuf::parse("copied").unwrap(),
         )?;
         self.copy_from(
             source,
-            &ObjectPathBuf::parse("source"),
-            &ObjectPathBuf::parse("foreign"),
+            &ObjectPathBuf::parse("source").unwrap(),
+            &ObjectPathBuf::parse("foreign").unwrap(),
         )?;
         Ok(())
     }

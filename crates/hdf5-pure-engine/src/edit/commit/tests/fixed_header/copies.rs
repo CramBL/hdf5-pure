@@ -143,7 +143,10 @@ fn same_file_copy_reproduces_layouts_vlen_dense_attrs_and_nested_subtrees_with_s
             ("empty_group", "empty_group_copy"),
         ] {
             engine
-                .copy(&ObjectPathBuf::parse(src), &ObjectPathBuf::parse(dst))
+                .copy(
+                    &ObjectPathBuf::parse(src).unwrap(),
+                    &ObjectPathBuf::parse(dst).unwrap(),
+                )
                 .unwrap();
         }
         engine.commit().unwrap();
@@ -400,8 +403,8 @@ fn copy_preserves_external_alias_counts_and_internal_hard_link_sharing() {
     let mut engine = open_engine_rw(&path);
     engine
         .copy(
-            &ObjectPathBuf::parse("tree"),
-            &ObjectPathBuf::parse("tree_copy"),
+            &ObjectPathBuf::parse("tree").unwrap(),
+            &ObjectPathBuf::parse("tree_copy").unwrap(),
         )
         .unwrap();
     engine.commit().unwrap();
@@ -502,7 +505,7 @@ fn copy_preserves_external_alias_counts_and_internal_hard_link_sharing() {
         dense_attrs: DenseAttrSet::default(),
     });
     engine.staged.push(StagedOp::CopyObjectFrom(
-        ObjectPathBuf::parse("diamond"),
+        ObjectPathBuf::parse("diamond").unwrap(),
         diamond_tree,
     ));
     engine.commit().unwrap();
@@ -546,8 +549,8 @@ fn copy_preserves_external_alias_counts_and_internal_hard_link_sharing() {
     disk_log::start();
     engine
         .copy(
-            &ObjectPathBuf::parse("diamond"),
-            &ObjectPathBuf::parse("diamond_again"),
+            &ObjectPathBuf::parse("diamond").unwrap(),
+            &ObjectPathBuf::parse("diamond_again").unwrap(),
         )
         .unwrap();
     let err = engine.commit().unwrap_err();
@@ -624,26 +627,26 @@ fn same_file_copy_into_compact_dense_v1_symbol_table_and_new_parents() {
         let mut engine = edit::open_observed_engine(&dense_path, Arc::clone(&reads));
         engine
             .copy(
-                &ObjectPathBuf::parse("source_ds"),
-                &ObjectPathBuf::parse("dense_parent/copied_dense"),
+                &ObjectPathBuf::parse("source_ds").unwrap(),
+                &ObjectPathBuf::parse("dense_parent/copied_dense").unwrap(),
             )
             .unwrap();
         engine
             .copy(
-                &ObjectPathBuf::parse("source_ds"),
-                &ObjectPathBuf::parse("compact_parent/copied_compact"),
+                &ObjectPathBuf::parse("source_ds").unwrap(),
+                &ObjectPathBuf::parse("compact_parent/copied_compact").unwrap(),
             )
             .unwrap();
         engine
-            .create_group(&ObjectPathBuf::parse("fresh_parent"))
+            .create_group(&ObjectPathBuf::parse("fresh_parent").unwrap())
             .unwrap();
         engine
-            .create_group(&ObjectPathBuf::parse("fresh_parent/nested"))
+            .create_group(&ObjectPathBuf::parse("fresh_parent/nested").unwrap())
             .unwrap();
         engine
             .copy(
-                &ObjectPathBuf::parse("source_ds"),
-                &ObjectPathBuf::parse("fresh_parent/nested/copied_new"),
+                &ObjectPathBuf::parse("source_ds").unwrap(),
+                &ObjectPathBuf::parse("fresh_parent/nested/copied_new").unwrap(),
             )
             .unwrap();
         reads.lock().unwrap().clear();
@@ -698,14 +701,14 @@ fn same_file_copy_into_compact_dense_v1_symbol_table_and_new_parents() {
         let mut engine = open_engine_rw(&sym_path);
         engine
             .copy(
-                &ObjectPathBuf::parse("v2_src"),
-                &ObjectPathBuf::parse("v1_parent/copied_in_v1"),
+                &ObjectPathBuf::parse("v2_src").unwrap(),
+                &ObjectPathBuf::parse("v1_parent/copied_in_v1").unwrap(),
             )
             .unwrap();
         engine
             .copy(
-                &ObjectPathBuf::parse("v2_src"),
-                &ObjectPathBuf::parse("sym_parent/copied_in_sym"),
+                &ObjectPathBuf::parse("v2_src").unwrap(),
+                &ObjectPathBuf::parse("sym_parent/copied_in_sym").unwrap(),
             )
             .unwrap();
         engine.commit().unwrap();
@@ -762,8 +765,8 @@ fn same_file_copy_with_committed_datatype_updates_reference_count_in_stage_3a() 
         assert_eq!(stored_reference_count(&engine, dt_addr), 2);
         engine
             .copy(
-                &ObjectPathBuf::parse("source"),
-                &ObjectPathBuf::parse("copy_one"),
+                &ObjectPathBuf::parse("source").unwrap(),
+                &ObjectPathBuf::parse("copy_one").unwrap(),
             )
             .unwrap();
         engine.commit().unwrap();
@@ -771,11 +774,13 @@ fn same_file_copy_with_committed_datatype_updates_reference_count_in_stage_3a() 
 
         engine
             .copy(
-                &ObjectPathBuf::parse("source"),
-                &ObjectPathBuf::parse("copy_two"),
+                &ObjectPathBuf::parse("source").unwrap(),
+                &ObjectPathBuf::parse("copy_two").unwrap(),
             )
             .unwrap();
-        engine.delete(&ObjectPathBuf::parse("type")).unwrap();
+        engine
+            .delete(&ObjectPathBuf::parse("type").unwrap())
+            .unwrap();
         engine.commit().unwrap();
         assert_eq!(stored_reference_count(&engine, dt_addr), 3);
         drop(engine);
@@ -815,11 +820,13 @@ fn same_commit_path_replacement_with_copy_publishes_atomically_and_reclaims_or_d
     disk_log::start();
     {
         let mut engine = open_engine_rw(&path);
-        engine.delete(&ObjectPathBuf::parse("target")).unwrap();
+        engine
+            .delete(&ObjectPathBuf::parse("target").unwrap())
+            .unwrap();
         engine
             .copy(
-                &ObjectPathBuf::parse("src"),
-                &ObjectPathBuf::parse("target"),
+                &ObjectPathBuf::parse("src").unwrap(),
+                &ObjectPathBuf::parse("target").unwrap(),
             )
             .unwrap();
         engine.commit().unwrap();
@@ -857,11 +864,13 @@ fn same_commit_path_replacement_with_copy_publishes_atomically_and_reclaims_or_d
     {
         let mut engine = open_engine_rw(&shared_path);
         assert_eq!(stored_reference_count(&engine, shared_addr), 2);
-        engine.delete(&ObjectPathBuf::parse("target")).unwrap();
+        engine
+            .delete(&ObjectPathBuf::parse("target").unwrap())
+            .unwrap();
         engine
             .copy(
-                &ObjectPathBuf::parse("src"),
-                &ObjectPathBuf::parse("target"),
+                &ObjectPathBuf::parse("src").unwrap(),
+                &ObjectPathBuf::parse("target").unwrap(),
             )
             .unwrap();
         engine.commit().unwrap();
@@ -913,38 +922,44 @@ fn same_file_copy_combines_with_edits_writes_appends_creations_and_deletions() {
         let mut engine = open_engine_rw(&path);
         engine
             .copy(
-                &ObjectPathBuf::parse("editable"),
-                &ObjectPathBuf::parse("editable_snapshot"),
+                &ObjectPathBuf::parse("editable").unwrap(),
+                &ObjectPathBuf::parse("editable_snapshot").unwrap(),
             )
             .unwrap();
         engine
-            .set_dataset_attr(&ObjectPathBuf::parse("editable"), "ver", AttrValue::I32(2))
+            .set_dataset_attr(
+                &ObjectPathBuf::parse("editable").unwrap(),
+                "ver",
+                AttrValue::I32(2),
+            )
             .unwrap();
         let mut overwrite = DatasetBuilder::new("");
         overwrite.with_data::<i32>(&[9, 8, 7, 6]);
         engine
-            .stage_dataset_write(&ObjectPathBuf::parse("editable"), overwrite)
+            .stage_dataset_write(&ObjectPathBuf::parse("editable").unwrap(), overwrite)
             .unwrap();
 
         engine
             .copy(
-                &ObjectPathBuf::parse("extensible"),
-                &ObjectPathBuf::parse("extensible_snapshot"),
+                &ObjectPathBuf::parse("extensible").unwrap(),
+                &ObjectPathBuf::parse("extensible_snapshot").unwrap(),
             )
             .unwrap();
         let mut append = AppendBuilder::new();
         append.append::<i32>(&[30, 40]);
         engine
-            .stage_dataset_append(&ObjectPathBuf::parse("extensible"), append)
+            .stage_dataset_append(&ObjectPathBuf::parse("extensible").unwrap(), append)
             .unwrap();
 
         engine
             .copy(
-                &ObjectPathBuf::parse("moveme"),
-                &ObjectPathBuf::parse("moved"),
+                &ObjectPathBuf::parse("moveme").unwrap(),
+                &ObjectPathBuf::parse("moved").unwrap(),
             )
             .unwrap();
-        engine.delete(&ObjectPathBuf::parse("moveme")).unwrap();
+        engine
+            .delete(&ObjectPathBuf::parse("moveme").unwrap())
+            .unwrap();
 
         engine.commit().unwrap();
         drop(engine);
@@ -1040,7 +1055,10 @@ fn phase_zero_copy_rejections_perform_zero_writes() {
     assert_zero_write_rejection(
         &|engine| {
             engine
-                .copy(&ObjectPathBuf::root(), &ObjectPathBuf::parse("dup"))
+                .copy(
+                    &ObjectPathBuf::root(),
+                    &ObjectPathBuf::parse("dup").unwrap(),
+                )
                 .unwrap();
         },
         "cannot copy the root group",
@@ -1048,7 +1066,10 @@ fn phase_zero_copy_rejections_perform_zero_writes() {
     assert_zero_write_rejection(
         &|engine| {
             engine
-                .copy(&ObjectPathBuf::parse("slot"), &ObjectPathBuf::root())
+                .copy(
+                    &ObjectPathBuf::parse("slot").unwrap(),
+                    &ObjectPathBuf::root(),
+                )
                 .unwrap();
         },
         "copy destination path is empty",
@@ -1057,8 +1078,8 @@ fn phase_zero_copy_rejections_perform_zero_writes() {
         &|engine| {
             engine
                 .copy(
-                    &ObjectPathBuf::parse("g"),
-                    &ObjectPathBuf::parse("g/inside"),
+                    &ObjectPathBuf::parse("g").unwrap(),
+                    &ObjectPathBuf::parse("g/inside").unwrap(),
                 )
                 .unwrap();
         },
@@ -1067,26 +1088,34 @@ fn phase_zero_copy_rejections_perform_zero_writes() {
     assert_zero_write_rejection(
         &|engine| {
             engine
-                .copy(&ObjectPathBuf::parse("slot"), &ObjectPathBuf::parse("dup"))
+                .copy(
+                    &ObjectPathBuf::parse("slot").unwrap(),
+                    &ObjectPathBuf::parse("dup").unwrap(),
+                )
                 .unwrap();
             engine
-                .copy(&ObjectPathBuf::parse("slot"), &ObjectPathBuf::parse("dup"))
+                .copy(
+                    &ObjectPathBuf::parse("slot").unwrap(),
+                    &ObjectPathBuf::parse("dup").unwrap(),
+                )
                 .unwrap();
         },
         "a link with this name already exists in the target group",
     );
     assert_zero_write_rejection(
         &|engine| {
-            engine.delete(&ObjectPathBuf::parse("slot")).unwrap();
+            engine
+                .delete(&ObjectPathBuf::parse("slot").unwrap())
+                .unwrap();
             let mut replacement = DatasetBuilder::new("slot");
             replacement.with_data::<i32>(&[9, 9]);
             engine
-                .stage_created_dataset(&ObjectPathBuf::parse("slot"), replacement)
+                .stage_created_dataset(&ObjectPathBuf::parse("slot").unwrap(), replacement)
                 .unwrap();
             engine
                 .copy(
-                    &ObjectPathBuf::parse("slot"),
-                    &ObjectPathBuf::parse("backup"),
+                    &ObjectPathBuf::parse("slot").unwrap(),
+                    &ObjectPathBuf::parse("backup").unwrap(),
                 )
                 .unwrap();
         },
@@ -1094,11 +1123,11 @@ fn phase_zero_copy_rejections_perform_zero_writes() {
     );
     assert_zero_write_rejection(
         &|engine| {
-            engine.delete(&ObjectPathBuf::parse("g")).unwrap();
+            engine.delete(&ObjectPathBuf::parse("g").unwrap()).unwrap();
             engine
                 .copy(
-                    &ObjectPathBuf::parse("slot"),
-                    &ObjectPathBuf::parse("g/child"),
+                    &ObjectPathBuf::parse("slot").unwrap(),
+                    &ObjectPathBuf::parse("g/child").unwrap(),
                 )
                 .unwrap();
         },
@@ -1106,11 +1135,11 @@ fn phase_zero_copy_rejections_perform_zero_writes() {
     );
     assert_zero_write_rejection(
         &|engine| {
-            engine.delete(&ObjectPathBuf::parse("g")).unwrap();
+            engine.delete(&ObjectPathBuf::parse("g").unwrap()).unwrap();
             engine
                 .copy(
-                    &ObjectPathBuf::parse("refs"),
-                    &ObjectPathBuf::parse("refs_copy"),
+                    &ObjectPathBuf::parse("refs").unwrap(),
+                    &ObjectPathBuf::parse("refs_copy").unwrap(),
                 )
                 .unwrap();
         },
@@ -1132,8 +1161,8 @@ fn phase_zero_copy_rejections_perform_zero_writes() {
             .unwrap();
         engine
             .copy(
-                &ObjectPathBuf::parse("values"),
-                &ObjectPathBuf::parse("copied"),
+                &ObjectPathBuf::parse("values").unwrap(),
+                &ObjectPathBuf::parse("copied").unwrap(),
             )
             .unwrap();
         disk_log::start();
@@ -1157,12 +1186,16 @@ fn phase_zero_copy_rejections_perform_zero_writes() {
     {
         let mut engine = open_engine_rw(&reloc_path);
         engine
-            .set_dataset_attr(&ObjectPathBuf::parse("tiny"), "a", AttrValue::I32(99))
+            .set_dataset_attr(
+                &ObjectPathBuf::parse("tiny").unwrap(),
+                "a",
+                AttrValue::I32(99),
+            )
             .unwrap();
         engine
             .copy(
-                &ObjectPathBuf::parse("refs"),
-                &ObjectPathBuf::parse("refs_copy"),
+                &ObjectPathBuf::parse("refs").unwrap(),
+                &ObjectPathBuf::parse("refs_copy").unwrap(),
             )
             .unwrap();
         disk_log::start();
@@ -1212,8 +1245,8 @@ fn power_loss_and_torn_write_replay_across_same_file_and_cross_file_copies() {
         let mut engine = open_engine_rw(&same_path);
         engine
             .copy(
-                &ObjectPathBuf::parse("orig"),
-                &ObjectPathBuf::parse("copied"),
+                &ObjectPathBuf::parse("orig").unwrap(),
+                &ObjectPathBuf::parse("copied").unwrap(),
             )
             .unwrap();
         engine.commit().unwrap();

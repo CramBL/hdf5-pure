@@ -96,7 +96,7 @@ fn group_link_representation_matches_child_count(
         AccessMode::ReadOnly,
         &sb,
         WIDTHS,
-        &ObjectPath::parse(path),
+        &ObjectPath::parse(path).unwrap(),
     )
     .unwrap();
     let header = object_header::parse(
@@ -252,7 +252,7 @@ fn link_creation_order_writes_link_info_and_indexes_for_compact_and_dense_groups
         AccessMode::ReadOnly,
         &sb,
         WIDTHS,
-        &ObjectPath::parse(path),
+        &ObjectPath::parse(path).unwrap(),
     )
     .unwrap();
     let header = object_header::parse(

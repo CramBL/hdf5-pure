@@ -210,7 +210,7 @@ fn replacing_element_data_clears_a_staged_count_error(#[case] strings: bool) {
         AccessMode::ReadOnly,
         &sb,
         widths,
-        &ObjectPath::parse("text"),
+        &ObjectPath::parse("text").unwrap(),
     )
     .unwrap();
     let header = object_header::parse(

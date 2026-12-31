@@ -434,7 +434,7 @@ fn group_resolution_matches_across_slice_custom_and_session_acquisitions(#[case]
     let custom_view = PhysicalView::with_format(&fixture.custom, fixture.context);
     let opened = OpenedSource::from_bytes(&fixture.image, fixture.context);
     let session_view = opened.physical_view();
-    let path = ObjectPath::parse("nested/values");
+    let path = ObjectPath::parse("nested/values").unwrap();
 
     let slice_target = group_v2::resolve_read_path_any(
         slice_view,

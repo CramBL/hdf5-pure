@@ -229,7 +229,7 @@ fn assert_copy_geometry(path: &Path, group: &str, widths: FormatWidths, fixture:
         PhysicalView::with_format(bytes.as_slice(), ImageFormat::new(widths, addresses)),
         AccessMode::ReadOnly,
         &located.superblock,
-        &ObjectPathBuf::parse(group).as_path(),
+        &ObjectPathBuf::parse(group).unwrap().as_path(),
     )
     .unwrap();
     let header =

@@ -6,7 +6,9 @@
 
 use hdf5_pure::AttrValue;
 use hdf5_pure::Datatype;
-use hdf5_pure::{Dataset, Error, File, FileBuilder, FormatError, Group, Object, StagedGroup};
+use hdf5_pure::{
+    Dataset, Error, File, FileBuilder, FormatError, Group, Object, RepackOptions, StagedGroup,
+};
 use rstest::rstest;
 
 use test_util::fuzz;
@@ -509,6 +511,7 @@ impl BuilderEntryPoint {
 #[case::root_separator("/")]
 #[case::nested_path("a/b")]
 #[case::absolute_path("/a")]
+#[case::embedded_nul("a\0b")]
 fn a_builder_name_that_is_not_a_link_name_is_rejected_by_the_write(
     #[case] name: &str,
     #[values(
@@ -560,4 +563,280 @@ fn every_spelling_of_a_reference_target_names_one_object(#[case] spelling: &str)
         panic!("expected one referenced dataset, got {objects:?}");
     };
     assert_eq!(target.read::<i32>().unwrap(), vec![1]);
+}
+
+#[rstest]
+#[case::single_component("a\0b", "a\0b")]
+#[case::multi_component("a/a\0b/b", "a\0b")]
+fn read_lookups_reject_paths_containing_nul(#[case] spelling: &str, #[case] expected: &str) {
+    let file = File::from_bytes(nested_file()).unwrap();
+    let root = file.root();
+    let group = file.group("a").unwrap();
+    let errors = [
+        file.dataset(spelling).unwrap_err(),
+        file.group(spelling).unwrap_err(),
+        root.dataset(spelling).unwrap_err(),
+        root.group(spelling).unwrap_err(),
+        root.named_datatype(spelling).unwrap_err(),
+        root.named_datatype_references(spelling).unwrap_err(),
+        group.dataset(spelling).unwrap_err(),
+        group.group(spelling).unwrap_err(),
+        group.named_datatype(spelling).unwrap_err(),
+        group.named_datatype_references(spelling).unwrap_err(),
+    ];
+    for err in errors {
+        let Error::Format(FormatError::InvalidLinkName(rejected)) = &err else {
+            panic!("expected InvalidLinkName, got {err:?}");
+        };
+        assert_eq!(rejected, expected);
+    }
+}
+
+#[rstest]
+#[case::single_component("a\0b", "a\0b")]
+#[case::multi_component("a/a\0b/b", "a\0b")]
+fn copy_operations_reject_paths_containing_nul(#[case] spelling: &str, #[case] expected: &str) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("copy_nul.h5");
+    std::fs::write(&path, nested_file()).unwrap();
+    let source = File::from_bytes(nested_file()).unwrap();
+    let file = session::open_rw(&path).unwrap();
+
+    let errors = [
+        file.copy(spelling, "copied").unwrap_err(),
+        file.copy("a/b", spelling).unwrap_err(),
+        file.copy_from(&source, spelling, "copied").unwrap_err(),
+        file.copy_from(&source, "a/b", spelling).unwrap_err(),
+    ];
+    for err in errors {
+        let Error::Format(FormatError::InvalidLinkName(rejected)) = &err else {
+            panic!("expected InvalidLinkName, got {err:?}");
+        };
+        assert_eq!(rejected, expected);
+    }
+    assert!(!file.has_staged_edits());
+
+    file.close().unwrap();
+    dir.close().unwrap();
+}
+
+#[rstest]
+#[case::single_component("a\0b", "a\0b")]
+#[case::multi_component("a/a\0b/b", "a\0b")]
+fn group_edits_reject_paths_containing_nul(
+    #[case] spelling: &str,
+    #[case] expected: &str,
+    #[values(
+        StagedWrite::CreateDataset,
+        StagedWrite::CreateGroup,
+        StagedWrite::Delete
+    )]
+    write: StagedWrite,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("edit_nul.h5");
+    std::fs::write(&path, nested_file()).unwrap();
+    let file = session::open_rw(&path).unwrap();
+
+    let err = write.stage(&file.root(), spelling).unwrap_err();
+    let Error::Format(FormatError::InvalidLinkName(rejected)) = &err else {
+        panic!("expected InvalidLinkName, got {err:?}");
+    };
+    assert_eq!(rejected, expected);
+
+    let mut build_called = false;
+    let group_with_err = file
+        .root()
+        .create_group_with(spelling, |_| {
+            build_called = true;
+        })
+        .unwrap_err();
+    assert!(!build_called);
+    let Error::Format(FormatError::InvalidLinkName(rejected)) = &group_with_err else {
+        panic!("expected InvalidLinkName, got {group_with_err:?}");
+    };
+    assert_eq!(rejected, expected);
+    assert!(!file.has_staged_edits());
+
+    file.commit().unwrap();
+    assert_eq!(file.dataset("a/b").unwrap().read::<i32>().unwrap(), vec![1]);
+    file.close().unwrap();
+    dir.close().unwrap();
+}
+
+#[rstest]
+#[case::single_component("a\0b", "a\0b")]
+#[case::multi_component("a/a\0b/b", "a\0b")]
+fn staged_group_rejects_paths_containing_nul(
+    #[case] spelling: &str,
+    #[case] expected: &str,
+    #[values(
+        StagedGroupCreation::Dataset,
+        StagedGroupCreation::Group,
+        StagedGroupCreation::GroupWith
+    )]
+    creation: StagedGroupCreation,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("staged_group_nul.h5");
+    std::fs::write(&path, nested_file()).unwrap();
+    let file = session::open_rw(&path).unwrap();
+
+    let mut nested_called = false;
+    let err = file
+        .root()
+        .create_group_with("g", |group| {
+            group.set_attr("label", AttrValue::String(String::from("discarded")));
+            group.create_group("earlier_group");
+            group.create_dataset("earlier_dataset", |builder| {
+                builder.with_data::<i32>(&[9]);
+            });
+            creation.stage(group, spelling, &mut nested_called);
+        })
+        .unwrap_err();
+    assert!(!nested_called);
+    let Error::Format(FormatError::InvalidLinkName(rejected)) = &err else {
+        panic!("expected InvalidLinkName, got {err:?}");
+    };
+    assert_eq!(rejected, expected);
+    assert!(!file.has_staged_edits());
+
+    file.commit().unwrap();
+    file.close().unwrap();
+
+    let reopened = File::open(&path).unwrap();
+    assert_eq!(reopened.root().groups().unwrap(), vec!["a"]);
+    assert_eq!(
+        reopened.dataset("a/b").unwrap().read::<i32>().unwrap(),
+        vec![1]
+    );
+    reopened.close().unwrap();
+    dir.close().unwrap();
+}
+
+#[rstest]
+#[case::single_component("a\0b", "a\0b")]
+#[case::multi_component("a/a\0b/b", "a\0b")]
+fn repack_drop_path_rejects_paths_containing_nul(#[case] spelling: &str, #[case] expected: &str) {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("src.h5");
+    let dst = dir.path().join("dst.h5");
+    std::fs::write(&src, nested_file()).unwrap();
+
+    let options = RepackOptions::new().drop_path(spelling);
+    assert_eq!(options.drop_paths(), [spelling]);
+
+    let err = hdf5_pure::repack(&src, &dst, &options).unwrap_err();
+    let Error::Format(FormatError::InvalidLinkName(rejected)) = &err else {
+        panic!("expected InvalidLinkName, got {err:?}");
+    };
+    assert_eq!(rejected, expected);
+    assert!(!dst.exists());
+    dir.close().unwrap();
+}
+
+#[rstest]
+#[case::single_component("a\0b", "a\0b")]
+#[case::multi_component("a/a\0b/b", "a\0b")]
+fn file_builder_reference_and_committed_paths_reject_nul(
+    #[case] spelling: &str,
+    #[case] expected: &str,
+) {
+    let mut path_ref_single = FileBuilder::new();
+    path_ref_single.create_dataset("b").with_data::<i32>(&[1]);
+    path_ref_single
+        .create_dataset("refs")
+        .with_path_references(&[spelling]);
+
+    let mut path_ref_second = FileBuilder::new();
+    path_ref_second.create_dataset("b").with_data::<i32>(&[1]);
+    path_ref_second
+        .create_dataset("refs")
+        .with_path_references(&["b", spelling]);
+
+    let mut committed_ds = FileBuilder::new();
+    committed_ds.commit_datatype("mytype", Datatype::i32());
+    committed_ds
+        .create_dataset("d")
+        .with_data::<i32>(&[1])
+        .with_committed_datatype(spelling);
+
+    let mut root_attr = FileBuilder::new();
+    root_attr.commit_datatype("mytype", Datatype::i32());
+    root_attr.set_attr_committed("attr", AttrValue::I32(1), spelling);
+
+    let mut group_attr = FileBuilder::new();
+    group_attr.commit_datatype("mytype", Datatype::i32());
+    let mut g = group_attr.create_group("g");
+    g.set_attr_committed("attr", AttrValue::I32(1), spelling);
+    group_attr.add_group(g.finish());
+
+    let mut dataset_attr = FileBuilder::new();
+    dataset_attr.commit_datatype("mytype", Datatype::i32());
+    dataset_attr
+        .create_dataset("d")
+        .with_data::<i32>(&[1])
+        .set_attr_committed("attr", AttrValue::I32(1), spelling);
+
+    let errors = [
+        path_ref_single.finish().unwrap_err(),
+        path_ref_second.finish().unwrap_err(),
+        committed_ds.finish().unwrap_err(),
+        root_attr.finish().unwrap_err(),
+        group_attr.finish().unwrap_err(),
+        dataset_attr.finish().unwrap_err(),
+    ];
+    for err in errors {
+        let Error::Format(FormatError::InvalidLinkName(rejected)) = &err else {
+            panic!("expected InvalidLinkName, got {err:?}");
+        };
+        assert_eq!(rejected, expected);
+    }
+}
+
+#[rstest]
+#[case::single_component("a\0b", "a\0b")]
+#[case::multi_component("a/a\0b/b", "a\0b")]
+fn staged_dataset_reference_and_committed_paths_reject_nul(
+    #[case] spelling: &str,
+    #[case] expected: &str,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("staged_ds_nul.h5");
+    std::fs::write(&path, nested_file()).unwrap();
+    let file = session::open_rw(&path).unwrap();
+
+    let ref_err = file
+        .root()
+        .create_dataset("refs", |builder| {
+            builder.with_path_references(&[spelling]);
+        })
+        .unwrap_err();
+    let committed_err = file
+        .root()
+        .create_dataset("typed", |builder| {
+            builder
+                .with_data::<i32>(&[1])
+                .with_committed_datatype(spelling);
+        })
+        .unwrap_err();
+    let attr_err = file
+        .root()
+        .create_dataset("attr_ds", |builder| {
+            builder
+                .with_data::<i32>(&[1])
+                .set_attr_committed("attr", AttrValue::I32(1), spelling);
+        })
+        .unwrap_err();
+
+    for err in [ref_err, committed_err, attr_err] {
+        let Error::Format(FormatError::InvalidLinkName(rejected)) = &err else {
+            panic!("expected InvalidLinkName, got {err:?}");
+        };
+        assert_eq!(rejected, expected);
+    }
+    assert!(!file.has_staged_edits());
+
+    file.close().unwrap();
+    dir.close().unwrap();
 }

@@ -89,7 +89,7 @@ fn allocations(
         engine.opened_source().physical_view(),
         AccessMode::ReadWrite,
         engine.superblock(),
-        &ObjectPath::parse("g"),
+        &ObjectPath::parse("g").unwrap(),
     )
     .unwrap();
     let region = WriteEngine::gather_oh_messages(

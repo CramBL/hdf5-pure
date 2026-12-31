@@ -60,10 +60,10 @@ fn in_memory_storage_creates_overwrites_deletes_groups_datasets_and_attributes()
     .unwrap();
 
     let root = ObjectPathBuf::root();
-    let nested = ObjectPathBuf::parse("nested");
-    let added_path = ObjectPathBuf::parse("nested/added");
-    let existing = ObjectPathBuf::parse("existing");
-    let obsolete = ObjectPathBuf::parse("obsolete");
+    let nested = ObjectPathBuf::parse("nested").unwrap();
+    let added_path = ObjectPathBuf::parse("nested/added").unwrap();
+    let existing = ObjectPathBuf::parse("existing").unwrap();
+    let obsolete = ObjectPathBuf::parse("obsolete").unwrap();
 
     engine.create_group(&nested).unwrap();
     let mut added = DatasetBuilder::new("added");
@@ -175,9 +175,9 @@ fn in_memory_storage_appends_immediately_and_staged() {
     )
     .unwrap();
 
-    let stream = ObjectPathBuf::parse("stream");
-    let stream_b = ObjectPathBuf::parse("stream_b");
-    let staged = ObjectPathBuf::parse("staged");
+    let stream = ObjectPathBuf::parse("stream").unwrap();
+    let stream_b = ObjectPathBuf::parse("stream_b").unwrap();
+    let staged = ObjectPathBuf::parse("staged").unwrap();
 
     let mut immediate = AppendBuilder::new();
     immediate.append::<i32>(&[3, 4, 5, 6]);
@@ -238,7 +238,9 @@ fn in_memory_storage_recovers_persisted_free_space_across_reopen(
         PersistedFreeSpacePolicy::Strict,
     )
     .unwrap();
-    first.delete(&ObjectPathBuf::parse("reclaim")).unwrap();
+    first
+        .delete(&ObjectPathBuf::parse("reclaim").unwrap())
+        .unwrap();
     let after_delete = close_engine(&mut first);
 
     let mut reopened = WriteEngine::open_storage(
@@ -256,7 +258,7 @@ fn in_memory_storage_recovers_persisted_free_space_across_reopen(
     let mut reused = DatasetBuilder::new("reused");
     reused.with_data::<u8>(&vec![9_u8; 1024]);
     reopened
-        .stage_created_dataset(&ObjectPathBuf::parse("reused"), reused)
+        .stage_created_dataset(&ObjectPathBuf::parse("reused").unwrap(), reused)
         .unwrap();
     let final_bytes = close_engine(&mut reopened);
 
@@ -313,7 +315,7 @@ fn in_memory_storage_page_buffer_sets_and_clears_status_flags_and_flushes_on_clo
     let mut buffered = DatasetBuilder::new("buffered");
     buffered.with_data::<i32>(&[42, 43, 44]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("buffered"), buffered)
+        .stage_created_dataset(&ObjectPathBuf::parse("buffered").unwrap(), buffered)
         .unwrap();
     let final_bytes = close_engine(&mut engine);
 
@@ -349,7 +351,9 @@ fn in_memory_storage_rejects_corrupt_persisted_managers_under_strict_and_ignores
         PersistedFreeSpacePolicy::Strict,
     )
     .unwrap();
-    first.delete(&ObjectPathBuf::parse("reclaim")).unwrap();
+    first
+        .delete(&ObjectPathBuf::parse("reclaim").unwrap())
+        .unwrap();
     let mut bytes = close_engine(&mut first);
 
     let superblock = superblock::read(bytes.as_slice()).unwrap().superblock;
@@ -530,7 +534,7 @@ fn parse_object_header(bytes: &[u8], path: &str) -> (Superblock, ObjectHeader) {
             AccessMode::ReadOnly,
             &superblock,
             widths,
-            &ObjectPath::parse(path),
+            &ObjectPath::parse(path).unwrap(),
         )
         .unwrap()
     };

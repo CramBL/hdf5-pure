@@ -160,12 +160,15 @@ fn manager_publication_preserves_unrelated_staged_edits(#[case] strategy: Persis
     fixture(&path, strategy);
     let mut engine = open(&path, SyncPolicy::OnClose);
     engine
-        .create_group(&ObjectPathBuf::parse("pending"))
+        .create_group(&ObjectPathBuf::parse("pending").unwrap())
         .unwrap();
     let mut values = AppendBuilder::new();
     values.append::<i32>(&[4, 5, 6, 7]);
     engine
-        .append_inplace_gathered(AppendTarget::Path(&ObjectPathBuf::parse("values")), &values)
+        .append_inplace_gathered(
+            AppendTarget::Path(&ObjectPathBuf::parse("values").unwrap()),
+            &values,
+        )
         .unwrap();
     assert!(engine.has_staged_edits());
     let snapshot = File::from_bytes(engine.disk_bytes().unwrap()).unwrap();
@@ -195,12 +198,12 @@ fn a_prior_page_buffered_commit_is_issued_before_reuse(#[case] strategy: Persist
             .superblock
             .eof_address();
     engine
-        .create_group(&ObjectPathBuf::parse("published"))
+        .create_group(&ObjectPathBuf::parse("published").unwrap())
         .unwrap();
     let mut anchor = DatasetBuilder::new("");
     anchor.with_data::<u8>(&vec![53; 1 << 17]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("anchor"), anchor)
+        .stage_created_dataset(&ObjectPathBuf::parse("anchor").unwrap(), anchor)
         .unwrap();
     engine.commit().unwrap();
     let current_eof = engine.context.superblock().eof_address();
@@ -258,7 +261,7 @@ fn lifecycle_operations_require_pending_allocation_confirmation(
     fixture(&path, strategy);
     let mut engine = open(&path, SyncPolicy::OnClose);
     engine
-        .create_group(&ObjectPathBuf::parse("pending"))
+        .create_group(&ObjectPathBuf::parse("pending").unwrap())
         .unwrap();
     let allocation = engine
         .store()
@@ -530,7 +533,9 @@ pub(super) fn fixture(path: &Path, strategy: PersistentStrategy) -> (u64, u64) {
     assert!(ceiling >= address + size);
     drop(file);
     let mut engine = WriteEngine::open_with_locking(path, FileLocking::Enabled).unwrap();
-    engine.delete(&ObjectPathBuf::parse("scratch")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("scratch").unwrap())
+        .unwrap();
     engine.commit().unwrap();
     engine.finalize_persist().unwrap();
     drop(engine);

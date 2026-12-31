@@ -147,7 +147,7 @@ impl PreparedDataset {
             mut storage,
             attribute_specs,
         } = DatasetRequest::parse(widths.lengths, db)?.into_whole_file()?;
-        let attr_committed_datatype_targets = attribute_specs.committed_datatype_targets();
+        let attr_committed_datatype_targets = attribute_specs.committed_datatype_targets()?;
         let DatasetMetadata {
             dt,
             element_size: canonical_element_size,
@@ -1368,7 +1368,7 @@ impl PreparedAttributes {
         attribute_request::prepare_attribute_widths(widths, &mut messages)?;
         Ok(Self {
             messages,
-            committed_datatype_targets: specs.committed_datatype_targets(),
+            committed_datatype_targets: specs.committed_datatype_targets()?,
             heaps: VlPatch::add_strings(specs, attr_heap)?,
         })
     }

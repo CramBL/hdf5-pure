@@ -593,7 +593,9 @@ fn bounded_dense_mutation_preserves_existing_children() {
     let region = chunks.to_region(engine.widths()).unwrap();
     let links = group_links::inspect(&engine.opened_source(), engine.widths(), &region).unwrap();
     assert_eq!(links.links().len(), 12);
-    engine.create_group(&ObjectPathBuf::parse("added")).unwrap();
+    engine
+        .create_group(&ObjectPathBuf::parse("added").unwrap())
+        .unwrap();
     engine.commit().unwrap();
     let address = engine
         .address_map()
@@ -878,7 +880,9 @@ fn replaced_dense_metadata_is_reclaimed_after_publication(
         .dense_group_storage_spans(&header, None, &old_links.info())
         .unwrap();
     assert!(!storage.is_empty());
-    engine.create_group(&ObjectPathBuf::parse("added")).unwrap();
+    engine
+        .create_group(&ObjectPathBuf::parse("added").unwrap())
+        .unwrap();
     engine.commit().unwrap();
     for &(range, _) in &storage {
         let stored = engine.address_map().to_stored(range.start()).unwrap();
@@ -893,9 +897,13 @@ fn replaced_dense_metadata_is_reclaimed_after_publication(
     }
     let first_len = engine.image().len();
     for _ in 0..6 {
-        engine.delete(&ObjectPathBuf::parse("added")).unwrap();
+        engine
+            .delete(&ObjectPathBuf::parse("added").unwrap())
+            .unwrap();
         engine.commit().unwrap();
-        engine.create_group(&ObjectPathBuf::parse("added")).unwrap();
+        engine
+            .create_group(&ObjectPathBuf::parse("added").unwrap())
+            .unwrap();
         engine.commit().unwrap();
     }
     assert!(engine.image().len() < first_len + 32 * 1024);
@@ -939,7 +947,9 @@ fn dense_metadata_write_failure_preserves_the_published_tree(
         .unwrap();
     let root = engine.superblock().root_group_address();
     let free = engine.reusable_free_sections().unwrap();
-    engine.create_group(&ObjectPathBuf::parse("added")).unwrap();
+    engine
+        .create_group(&ObjectPathBuf::parse("added").unwrap())
+        .unwrap();
     test_util::disk_log::fail_write_after(1, prefix);
     let error = engine.commit().unwrap_err();
     let Error::Io(error) = error else {

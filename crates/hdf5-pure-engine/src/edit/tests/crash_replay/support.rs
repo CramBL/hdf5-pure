@@ -588,7 +588,7 @@ fn move_dataspace_before_padding(path: &Path, dataset: &str) {
 pub(super) fn append(s: &mut WriteEngine, from: i32, count: i32) {
     let mut b = AppendBuilder::new();
     b.append::<i32>(&(from..from + count).collect::<Vec<_>>());
-    s.append_inplace_gathered(AppendTarget::Path(&ObjectPathBuf::parse("d")), &b)
+    s.append_inplace_gathered(AppendTarget::Path(&ObjectPathBuf::parse("d").unwrap()), &b)
         .unwrap();
 }
 

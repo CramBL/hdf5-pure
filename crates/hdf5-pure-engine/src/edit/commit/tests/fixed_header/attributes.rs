@@ -46,7 +46,7 @@ fn resolve_physical(engine: &WriteEngine, path: &str) -> PhysicalAddress {
         opened.physical_view(),
         hdf5_pure_format::__private::AccessMode::ReadWrite,
         engine.context.superblock(),
-        &ObjectPathBuf::parse(path).as_path(),
+        &ObjectPathBuf::parse(path).unwrap().as_path(),
     )
     .unwrap();
     PhysicalAddress::new(addr)
@@ -103,7 +103,7 @@ fn option_a_attribute_commit_performs_zero_allocations_and_one_single_sector_wri
 
     engine
         .set_dataset_attr(
-            &ObjectPathBuf::parse("data"),
+            &ObjectPathBuf::parse("data").unwrap(),
             "tag",
             AttrValue::String("beta_2".into()),
         )
@@ -207,11 +207,15 @@ fn option_a_compact_attribute_commit_skips_allocation_snapshot_with_populated_fr
 
     for engine in [&mut small, &mut large] {
         engine
-            .set_dataset_attr(&ObjectPathBuf::parse("data"), "count", AttrValue::I64(2))
+            .set_dataset_attr(
+                &ObjectPathBuf::parse("data").unwrap(),
+                "count",
+                AttrValue::I64(2),
+            )
             .unwrap();
         engine
             .set_dataset_attr(
-                &ObjectPathBuf::parse("data"),
+                &ObjectPathBuf::parse("data").unwrap(),
                 "tag",
                 AttrValue::String("beta_002".into()),
             )
@@ -229,7 +233,7 @@ fn option_a_compact_attribute_commit_skips_allocation_snapshot_with_populated_fr
         large_res.unwrap();
 
         large
-            .remove_dataset_attr(&ObjectPathBuf::parse("data"), "count")
+            .remove_dataset_attr(&ObjectPathBuf::parse("data").unwrap(), "count")
             .unwrap();
         let (remove_res, remove_measured) =
             allocation::measure("option_a_compact_attr_remove_large_free_list", || {
@@ -273,7 +277,7 @@ fn option_a_compact_attribute_commit_skips_allocation_snapshot_with_populated_fr
         small.commit().unwrap();
         large.commit().unwrap();
         large
-            .remove_dataset_attr(&ObjectPathBuf::parse("data"), "count")
+            .remove_dataset_attr(&ObjectPathBuf::parse("data").unwrap(), "count")
             .unwrap();
         large.commit().unwrap();
     }
@@ -326,17 +330,29 @@ fn attribute_commit_merges_multiple_edits_per_object_and_partitions_option_a_fro
     assert!(small_chunks[0].span.within_single_physical_sector());
 
     engine
-        .set_dataset_attr(&ObjectPathBuf::parse("small"), "a", AttrValue::U32(11))
-        .unwrap();
-    engine
-        .set_dataset_attr(&ObjectPathBuf::parse("small"), "b", AttrValue::U32(22))
-        .unwrap();
-    engine
-        .set_dataset_attr(&ObjectPathBuf::parse("small"), "a", AttrValue::U32(111))
+        .set_dataset_attr(
+            &ObjectPathBuf::parse("small").unwrap(),
+            "a",
+            AttrValue::U32(11),
+        )
         .unwrap();
     engine
         .set_dataset_attr(
-            &ObjectPathBuf::parse("growing"),
+            &ObjectPathBuf::parse("small").unwrap(),
+            "b",
+            AttrValue::U32(22),
+        )
+        .unwrap();
+    engine
+        .set_dataset_attr(
+            &ObjectPathBuf::parse("small").unwrap(),
+            "a",
+            AttrValue::U32(111),
+        )
+        .unwrap();
+    engine
+        .set_dataset_attr(
+            &ObjectPathBuf::parse("growing").unwrap(),
             "large",
             AttrValue::String("x".repeat(300)),
         )
@@ -436,18 +452,18 @@ fn attribute_commit_edits_root_nested_group_dataset_and_committed_datatype_at_fi
         )
         .unwrap();
     engine
-        .remove_group_attr(&ObjectPathBuf::parse("nested"), "grp_old")
+        .remove_group_attr(&ObjectPathBuf::parse("nested").unwrap(), "grp_old")
         .unwrap();
     engine
         .set_group_attr(
-            &ObjectPathBuf::parse("nested"),
+            &ObjectPathBuf::parse("nested").unwrap(),
             "grp_new",
             AttrValue::U32(9),
         )
         .unwrap();
     engine
         .set_dataset_attr(
-            &ObjectPathBuf::parse("nested/ds"),
+            &ObjectPathBuf::parse("nested/ds").unwrap(),
             "ds_new",
             AttrValue::String("expanded_dataset_attr".into()),
         )
@@ -502,17 +518,25 @@ fn attribute_commit_edits_root_nested_group_dataset_and_committed_datatype_at_fi
     assert!(chunks[0].span.length() >= 31);
     assert!(chunks[0].span.within_single_physical_sector());
     engine
-        .set_dataset_attr(&ObjectPathBuf::parse("mytype"), "tag", AttrValue::I64(42))
+        .set_dataset_attr(
+            &ObjectPathBuf::parse("mytype").unwrap(),
+            "tag",
+            AttrValue::I64(42),
+        )
         .unwrap();
     engine.commit().unwrap();
     assert_eq!(resolve_physical(&engine, "mytype"), type_addr_before);
 
     engine
-        .set_dataset_attr(&ObjectPathBuf::parse("mytype"), "tag", AttrValue::I64(99))
+        .set_dataset_attr(
+            &ObjectPathBuf::parse("mytype").unwrap(),
+            "tag",
+            AttrValue::I64(99),
+        )
         .unwrap();
     engine
         .set_dataset_attr(
-            &ObjectPathBuf::parse("mytype"),
+            &ObjectPathBuf::parse("mytype").unwrap(),
             "second",
             AttrValue::String("fixed_on_committed_datatype".into()),
         )
@@ -648,7 +672,7 @@ fn attribute_commit_scales_with_path_depth_on_two_hundred_fifty_sibling_objects(
 
     engine
         .set_dataset_attr(
-            &ObjectPathBuf::parse("branch/leaf"),
+            &ObjectPathBuf::parse("branch/leaf").unwrap(),
             "version",
             AttrValue::I64(2),
         )
@@ -841,13 +865,17 @@ fn fixed_header_attribute_edit_preserves_stored_object_references_across_commits
     let target_addr_before = resolve_physical(&engine, "target");
 
     engine
-        .set_dataset_attr(&ObjectPathBuf::parse("target"), "tag", AttrValue::I32(2))
+        .set_dataset_attr(
+            &ObjectPathBuf::parse("target").unwrap(),
+            "tag",
+            AttrValue::I32(2),
+        )
         .unwrap();
     engine.commit().unwrap();
     assert_eq!(resolve_physical(&engine, "target"), target_addr_before);
 
     engine
-        .create_group(&ObjectPathBuf::parse("later_group"))
+        .create_group(&ObjectPathBuf::parse("later_group").unwrap())
         .unwrap();
     engine.commit().unwrap();
     engine.close_session(false).unwrap();
@@ -899,7 +927,11 @@ fn attribute_commit_rejects_sohm_referenced_header_and_missing_targets_in_phase_
     assert!(!engine.has_staged_edits());
 
     engine
-        .set_dataset_attr(&ObjectPathBuf::parse("missing"), "k", AttrValue::I32(1))
+        .set_dataset_attr(
+            &ObjectPathBuf::parse("missing").unwrap(),
+            "k",
+            AttrValue::I32(1),
+        )
         .unwrap();
     disk_log::start();
     let err = engine.commit().unwrap_err();
@@ -916,7 +948,7 @@ fn attribute_commit_rejects_sohm_referenced_header_and_missing_targets_in_phase_
     assert!(!engine.has_staged_edits());
 
     engine
-        .remove_dataset_attr(&ObjectPathBuf::parse("data"), "nonexistent")
+        .remove_dataset_attr(&ObjectPathBuf::parse("data").unwrap(), "nonexistent")
         .unwrap();
     disk_log::start();
     let err = engine.commit().unwrap_err();
@@ -1038,7 +1070,7 @@ fn attribute_commit_fault_injection_rolls_back_pre_mutation_and_interrupts_post_
 
     engine
         .set_dataset_attr(
-            &ObjectPathBuf::parse("data"),
+            &ObjectPathBuf::parse("data").unwrap(),
             "large",
             AttrValue::String("y".repeat(320)),
         )
@@ -1057,7 +1089,7 @@ fn attribute_commit_fault_injection_rolls_back_pre_mutation_and_interrupts_post_
 
     engine
         .set_dataset_attr(
-            &ObjectPathBuf::parse("data"),
+            &ObjectPathBuf::parse("data").unwrap(),
             "large",
             AttrValue::String("y".repeat(320)),
         )
@@ -1067,7 +1099,7 @@ fn attribute_commit_fault_injection_rolls_back_pre_mutation_and_interrupts_post_
 
     engine
         .set_dataset_attr(
-            &ObjectPathBuf::parse("data"),
+            &ObjectPathBuf::parse("data").unwrap(),
             "tag",
             AttrValue::String("z".repeat(400)),
         )
@@ -1086,7 +1118,7 @@ fn attribute_commit_fault_injection_rolls_back_pre_mutation_and_interrupts_post_
     );
     control
         .set_dataset_attr(
-            &ObjectPathBuf::parse("data"),
+            &ObjectPathBuf::parse("data").unwrap(),
             "tag",
             AttrValue::String("z".repeat(400)),
         )
@@ -1110,7 +1142,7 @@ fn attribute_commit_fault_injection_rolls_back_pre_mutation_and_interrupts_post_
     );
     engine
         .set_dataset_attr(
-            &ObjectPathBuf::parse("data"),
+            &ObjectPathBuf::parse("data").unwrap(),
             "tag",
             AttrValue::String("z".repeat(400)),
         )
@@ -1130,7 +1162,11 @@ fn attribute_commit_fault_injection_rolls_back_pre_mutation_and_interrupts_post_
     assert!(!engine.has_staged_edits());
 
     engine
-        .set_dataset_attr(&ObjectPathBuf::parse("data"), "after", AttrValue::I32(1))
+        .set_dataset_attr(
+            &ObjectPathBuf::parse("data").unwrap(),
+            "after",
+            AttrValue::I32(1),
+        )
         .unwrap();
     let follow_err = engine.commit().unwrap_err();
     assert!(
@@ -1272,7 +1308,7 @@ fn attribute_commit_power_loss_replay_preserves_per_object_atomicity(
         PowerLossScenario::OptionA => {
             engine
                 .set_dataset_attr(
-                    &ObjectPathBuf::parse("first"),
+                    &ObjectPathBuf::parse("first").unwrap(),
                     "tag",
                     AttrValue::String("beta_2".into()),
                 )
@@ -1281,7 +1317,7 @@ fn attribute_commit_power_loss_replay_preserves_per_object_atomicity(
         PowerLossScenario::FirstSplit => {
             engine
                 .set_dataset_attr(
-                    &ObjectPathBuf::parse("first"),
+                    &ObjectPathBuf::parse("first").unwrap(),
                     "tag",
                     AttrValue::String("s".repeat(260)),
                 )
@@ -1290,7 +1326,7 @@ fn attribute_commit_power_loss_replay_preserves_per_object_atomicity(
         PowerLossScenario::SubsequentSwitch => {
             engine
                 .set_dataset_attr(
-                    &ObjectPathBuf::parse("first"),
+                    &ObjectPathBuf::parse("first").unwrap(),
                     "tag",
                     AttrValue::String("t".repeat(360)),
                 )
@@ -1300,7 +1336,7 @@ fn attribute_commit_power_loss_replay_preserves_per_object_atomicity(
             for i in 0..10 {
                 engine
                     .set_dataset_attr(
-                        &ObjectPathBuf::parse("first"),
+                        &ObjectPathBuf::parse("first").unwrap(),
                         &format!("d{i}"),
                         AttrValue::I64(i),
                     )
@@ -1310,14 +1346,14 @@ fn attribute_commit_power_loss_replay_preserves_per_object_atomicity(
         PowerLossScenario::MultiObjectMixed => {
             engine
                 .set_dataset_attr(
-                    &ObjectPathBuf::parse("first"),
+                    &ObjectPathBuf::parse("first").unwrap(),
                     "tag",
                     AttrValue::String("beta_2".into()),
                 )
                 .unwrap();
             engine
                 .set_dataset_attr(
-                    &ObjectPathBuf::parse("second"),
+                    &ObjectPathBuf::parse("second").unwrap(),
                     "tag",
                     AttrValue::String("w".repeat(280)),
                 )
@@ -1499,7 +1535,7 @@ fn attribute_commit_on_close_preserves_ordered_kill_states_and_reclaims_freed_bl
         PowerLossScenario::OptionA => {
             engine
                 .set_dataset_attr(
-                    &ObjectPathBuf::parse("first"),
+                    &ObjectPathBuf::parse("first").unwrap(),
                     "tag",
                     AttrValue::String("beta_2".into()),
                 )
@@ -1508,7 +1544,7 @@ fn attribute_commit_on_close_preserves_ordered_kill_states_and_reclaims_freed_bl
         PowerLossScenario::FirstSplit => {
             engine
                 .set_dataset_attr(
-                    &ObjectPathBuf::parse("first"),
+                    &ObjectPathBuf::parse("first").unwrap(),
                     "tag",
                     AttrValue::String("s".repeat(260)),
                 )
@@ -1517,7 +1553,7 @@ fn attribute_commit_on_close_preserves_ordered_kill_states_and_reclaims_freed_bl
         PowerLossScenario::SubsequentSwitch => {
             engine
                 .set_dataset_attr(
-                    &ObjectPathBuf::parse("first"),
+                    &ObjectPathBuf::parse("first").unwrap(),
                     "tag",
                     AttrValue::String("t".repeat(360)),
                 )
@@ -1527,7 +1563,7 @@ fn attribute_commit_on_close_preserves_ordered_kill_states_and_reclaims_freed_bl
             for i in 0..10 {
                 engine
                     .set_dataset_attr(
-                        &ObjectPathBuf::parse("first"),
+                        &ObjectPathBuf::parse("first").unwrap(),
                         &format!("d{i}"),
                         AttrValue::I64(i),
                     )
@@ -1537,14 +1573,14 @@ fn attribute_commit_on_close_preserves_ordered_kill_states_and_reclaims_freed_bl
         PowerLossScenario::MultiObjectMixed => {
             engine
                 .set_dataset_attr(
-                    &ObjectPathBuf::parse("first"),
+                    &ObjectPathBuf::parse("first").unwrap(),
                     "tag",
                     AttrValue::String("beta_2".into()),
                 )
                 .unwrap();
             engine
                 .set_dataset_attr(
-                    &ObjectPathBuf::parse("second"),
+                    &ObjectPathBuf::parse("second").unwrap(),
                     "tag",
                     AttrValue::String("w".repeat(280)),
                 )

@@ -72,7 +72,7 @@ impl FileBuilder {
     /// Creates a dataset in the root group under `name`, and returns the builder that
     /// configures its data, shape, and attributes.
     ///
-    /// `name` is one link name: not empty, not `.`, and holding no `/`.
+    /// `name` is one link name: not empty, not `.`, and containing neither `/` nor a NUL byte.
     /// The write reports [`FormatError::InvalidLinkName`] for a name that is not a component
     /// of an object path, and [`FormatError::DuplicateLinkName`] if another child in the root
     /// group has the same name.
@@ -84,7 +84,7 @@ impl FileBuilder {
     /// [`finish`](crate::GroupBuilder::finish) on it, then pass the result to
     /// [`add_group`](Self::add_group).
     ///
-    /// `name` is one link name: not empty, not `.`, and holding no `/`.
+    /// `name` is one link name: not empty, not `.`, and containing neither `/` nor a NUL byte.
     /// The write reports [`FormatError::InvalidLinkName`] for a name that is not a component
     /// of an object path, and [`FormatError::DuplicateLinkName`] if another child in the root
     /// group has the same name.
@@ -104,8 +104,8 @@ impl FileBuilder {
     /// # Errors
     ///
     /// Returns [`Error::Format`] with [`FormatError::InvalidLinkName`] if `name` is empty, is
-    /// `.`, or contains `/`, before calling `configure`. Returns [`Error::Format`] with the
-    /// callback's error if `configure` fails.
+    /// `.`, or contains `/` or a NUL byte, before calling `configure`. Returns [`Error::Format`]
+    /// with the callback's error if `configure` fails.
     ///
     /// # Examples
     ///
@@ -178,6 +178,8 @@ impl FileBuilder {
     /// Stages a root-group attribute using the committed datatype at `path`.
     ///
     /// The datatype implied by `value` must match the datatype committed at `path`.
+    /// When producing output, the writer returns [`Error::Format`] with
+    /// [`FormatError::InvalidLinkName`] if any component of `path` contains a NUL byte.
     /// See [`Self::commit_datatype`] for committed types and [`Self::set_attr`] for replacement
     /// and ordering.
     pub fn set_attr_committed(&mut self, name: &str, value: AttrValue, path: &str) {
@@ -424,9 +426,10 @@ impl FileBuilder {
     ///
     /// Returns [`Error::Format`] if the staged content cannot be serialized, including a
     /// variable-length element count greater than [`u32::MAX`], a field that exceeds the
-    /// configured address or length width, [`FormatError::DuplicateLinkName`] if two children in
-    /// the same group share a name, [`FormatError::DatasetRawDataDatatypeUnsupported`] for raw
-    /// bytes of a datatype that contains variable-length data or references,
+    /// configured address or length width, [`FormatError::InvalidLinkName`] for an invalid link
+    /// name or target path component, [`FormatError::DuplicateLinkName`] if two children in the
+    /// same group share a name, [`FormatError::DatasetRawDataDatatypeUnsupported`] for raw bytes
+    /// of a datatype that contains variable-length data or references,
     /// [`FormatError::DatasetVariableLengthDatatypeMismatch`] for a datatype that does not fit
     /// staged variable-length strings, or [`FormatError::DatasetReferenceTargetMismatch`] for
     /// path references at positions other than those of the datatype's object references.
@@ -450,6 +453,7 @@ impl FileBuilder {
     ///
     /// Returns [`Error::Io`] with the original write or flush error if output fails, or
     /// [`Error::Format`] if the settings or data cannot be serialized, including
+    /// [`FormatError::InvalidLinkName`] for an invalid link name or target path component,
     /// [`FormatError::DuplicateLinkName`] for duplicate link names within a group,
     /// [`FormatError::DatasetRawDataDatatypeUnsupported`] for raw bytes of a datatype that
     /// contains variable-length data or references,
@@ -500,7 +504,8 @@ impl FileBuilder {
     /// Returns [`Error::FileLocked`] if another handle holds a conflicting lock on `path`, such as
     /// the shared lock of [`File::open`](crate::File::open),
     /// [`Error::Io`] for other storage errors, or [`Error::Format`] if the settings or data are
-    /// invalid, including [`FormatError::DuplicateLinkName`] for duplicate link names within a
+    /// invalid, including [`FormatError::InvalidLinkName`] for an invalid link name or target
+    /// path component, [`FormatError::DuplicateLinkName`] for duplicate link names within a
     /// group, [`FormatError::DatasetRawDataDatatypeUnsupported`] for raw bytes of a datatype
     /// that contains variable-length data or references,
     /// [`FormatError::DatasetVariableLengthDatatypeMismatch`] for a datatype that does not fit

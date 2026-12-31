@@ -158,7 +158,9 @@ fn creation_write_failures_restore_reuse_without_publishing(
     builder.write(&path).unwrap();
     let mut engine = edit_test_util::open_engine(&path);
     engine.sync_policy = SyncPolicy::OnClose;
-    engine.delete(&ObjectPathBuf::parse("hole")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("hole").unwrap())
+        .unwrap();
     engine.commit().unwrap();
     engine.set_write_buffering(buffering).unwrap();
     let before: Vec<_> = engine.space.admitted_snapshot().sections().collect();
@@ -171,7 +173,7 @@ fn creation_write_failures_restore_reuse_without_publishing(
     let mut builder = DatasetBuilder::new("d");
     Creation::Fixed(40).configure(&mut builder, false);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("d"), builder)
+        .stage_created_dataset(&ObjectPathBuf::parse("d").unwrap(), builder)
         .unwrap();
     disk_log::start();
     disk_log::fail_write_after(completed, prefix);

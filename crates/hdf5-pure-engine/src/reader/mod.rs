@@ -2194,14 +2194,16 @@ impl File {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::ReadOnly`] if this file is read-only. The [`commit`](Self::commit) that
+    /// Returns [`Error::ReadOnly`] if this file is read-only, or [`Error::Format`] with
+    /// [`FormatError::InvalidLinkName`] if any component of `src` or `dst` contains a NUL byte.
+    /// The [`commit`](Self::commit) that
     /// applies the copy returns [`Error::EditUnsupported`] if the source reaches one object through
     /// more than one hard link, as an alias or a cycle does, or if a copied group contains a
     /// user-defined link, and [`Error::TraversalLimitExceeded`] if it reaches more objects or hard
     /// links than a copy reads.
     pub fn copy(&self, src: &str, dst: &str) -> Result<(), Error> {
         self.with_edit_session(Change::Relocating, |session| {
-            session.copy(&ObjectPathBuf::parse(src), &ObjectPathBuf::parse(dst))
+            session.copy(&ObjectPathBuf::parse(src)?, &ObjectPathBuf::parse(dst)?)
         })
     }
 
@@ -2224,6 +2226,8 @@ impl File {
     ///
     /// Returns [`Error::ReadOnly`] if this file is read-only, [`Error::FileClosed`] if this file
     /// has been closed, and [`Error::SwmrStagedUnsupported`] if this file is a SWMR writer.
+    /// Returns [`Error::Format`] with [`FormatError::InvalidLinkName`] if any component of `src`
+    /// or `dst` contains a NUL byte.
     /// Returns [`Error::EditUnsupported`] if `source` has a userblock, has different file
     /// widths, or uses source storage that cannot be reproduced, if traversing the source subtree
     /// reaches one object through more than one hard link (as an alias or a cycle does), if
@@ -2232,8 +2236,8 @@ impl File {
     /// hard links than a copy reads. Propagates source-read and preparation errors.
     pub fn copy_from(&self, source: &Self, src: &str, dst: &str) -> Result<(), Error> {
         self.inner.check_staged_writable()?;
-        let src = ObjectPathBuf::parse(src);
-        let dst = ObjectPathBuf::parse(dst);
+        let src = ObjectPathBuf::parse(src)?;
+        let dst = ObjectPathBuf::parse(dst)?;
         let tree = source.with_opened_source_and_superblock(|opened, superblock| {
             WriteEngine::prepare_copy_from(
                 self.inner.widths(),
@@ -2494,6 +2498,8 @@ impl File {
     ///
     /// # Errors
     ///
+    /// Returns [`FormatError::InvalidLinkName`] if any component of `path` contains a NUL byte.
+    ///
     /// Returns [`Error::NotADataset`] if the path names something that is not a
     /// dataset. Every intermediate component must be a group: if `a/b` is a dataset,
     /// resolving `a/b/c` returns [`Error::NotAGroup`] with `"a/b"`. Missing components and
@@ -2523,7 +2529,7 @@ impl File {
         properties: DatasetAccessProperties,
     ) -> Result<Dataset, Error> {
         let chunk_cache = properties.resolved_chunk_cache(self.inner.access_properties.chunk_cache);
-        let path = ObjectPathBuf::parse(path);
+        let path = ObjectPathBuf::parse(path)?;
         let found = self.inner.try_with_read_section(|section| {
             section.find_object(Some(&path), || section.resolve_path(&path.as_path()))
         })?;
@@ -2561,6 +2567,8 @@ impl File {
     ///
     /// # Errors
     ///
+    /// Returns [`FormatError::InvalidLinkName`] if any component of `path` contains a NUL byte.
+    ///
     /// Returns [`Error::NotAGroup`] if the path identifies an object that is not a
     /// group, and [`FormatError::PathNotFound`] if it identifies nothing.
     ///
@@ -2572,7 +2580,7 @@ impl File {
     /// [`FormatError::SoftLinkTraversalLimit`] if resolution would follow more than 64 soft
     /// links, and [`FormatError::ExternalLinkUnsupported`] for an external target.
     pub fn group(&self, path: &str) -> Result<Group, Error> {
-        let path = ObjectPathBuf::parse(path);
+        let path = ObjectPathBuf::parse(path)?;
         let found = self.inner.try_with_read_section(|section| {
             section.find_object(Some(&path), || section.resolve_path(&path.as_path()))
         })?;
@@ -3535,8 +3543,9 @@ impl StagedGroup<'_> {
     /// `path` may have several components, which stages a group under this one, or begin with
     /// `/`, which stages it from the root group, both on the terms
     /// [`Group::create_group`] sets out. If `path` has no link name, such as `""`, `"."`, or
-    /// `"/"`, the enclosing [`Group::create_group_with`] call returns [`Error::EditUnsupported`]
-    /// and rolls back everything staged in the closure.
+    /// `"/"`, or if any component contains a NUL byte, the enclosing [`Group::create_group_with`]
+    /// call returns [`Error::EditUnsupported`] or [`FormatError::InvalidLinkName`] and rolls back
+    /// everything staged in the closure.
     ///
     /// To configure it in the same commit, use
     /// [`create_group_with`](Self::create_group_with). To get a [`Group`] handle
@@ -3549,16 +3558,20 @@ impl StagedGroup<'_> {
     /// Stages a subgroup of this group, configured through `build`.
     ///
     /// `path` follows the rules of [`create_group`](Self::create_group). If `path` has no link
-    /// name, `build` is not called, and the enclosing [`Group::create_group_with`] call returns
-    /// [`Error::EditUnsupported`] and rolls back everything staged in the closure.
+    /// name or any component contains a NUL byte, `build` is not called, and the enclosing
+    /// [`Group::create_group_with`] call returns [`Error::EditUnsupported`] or
+    /// [`FormatError::InvalidLinkName`] and rolls back everything staged in the closure.
     pub fn create_group_with(
         &mut self,
         path: &str,
         build: impl FnOnce(&mut StagedGroup<'_>),
     ) -> &mut Self {
-        let Some(child) = self.child_path(path) else {
-            self.ops.push(StagedOp::MissingLinkName);
-            return self;
+        let child = match self.child_path(path) {
+            Ok(child) => child,
+            Err(error) => {
+                self.ops.push(StagedOp::InvalidPath(error));
+                return self;
+            }
         };
         self.ops.push(StagedOp::CreateGroup(child.clone()));
         let mut staged = StagedGroup {
@@ -3572,16 +3585,20 @@ impl StagedGroup<'_> {
     /// Stages a dataset in this group, configured through `build`.
     ///
     /// `path` follows the rules of [`create_group`](Self::create_group). If `path` has no link
-    /// name, `build` is not called, and the enclosing [`Group::create_group_with`] call returns
-    /// [`Error::EditUnsupported`] and rolls back everything staged in the closure.
+    /// name or any component contains a NUL byte, `build` is not called, and the enclosing
+    /// [`Group::create_group_with`] call returns [`Error::EditUnsupported`] or
+    /// [`FormatError::InvalidLinkName`] and rolls back everything staged in the closure.
     pub fn create_dataset(
         &mut self,
         path: &str,
         build: impl FnOnce(&mut DatasetBuilder),
     ) -> &mut Self {
-        let Some(child) = self.child_path(path) else {
-            self.ops.push(StagedOp::MissingLinkName);
-            return self;
+        let child = match self.child_path(path) {
+            Ok(child) => child,
+            Err(error) => {
+                self.ops.push(StagedOp::InvalidPath(error));
+                return self;
+            }
         };
         let mut builder = DatasetBuilder::new(path);
         build(&mut builder);
@@ -3592,12 +3609,12 @@ impl StagedGroup<'_> {
         self
     }
 
-    fn child_path(&self, path: &str) -> Option<ObjectPathBuf> {
-        let relative = ObjectPath::parse(path);
+    fn child_path(&self, path: &str) -> Result<ObjectPathBuf, Error> {
+        let relative = ObjectPath::parse(path)?;
         if relative.components().is_empty() {
-            return None;
+            return Err(Error::EditUnsupported(NO_LINK_TO_WRITE));
         }
-        Some(self.path.join_path(&relative))
+        Ok(self.path.join_path(&relative))
     }
 }
 
@@ -3623,7 +3640,7 @@ enum StagedOp {
         builder: Box<DatasetBuilder>,
     },
     CreateGroup(ObjectPathBuf),
-    MissingLinkName,
+    InvalidPath(Error),
     SetGroupAttr {
         path: ObjectPathBuf,
         name: String,
@@ -3645,7 +3662,7 @@ impl StagedOp {
                 session.create_group(&path)?;
                 Ok(())
             }
-            Self::MissingLinkName => Err(Error::EditUnsupported(NO_LINK_TO_WRITE)),
+            Self::InvalidPath(error) => Err(error),
             Self::SetGroupAttr { path, name, value } => session.set_group_attr(&path, &name, value),
         }
     }
@@ -3950,7 +3967,8 @@ impl Group {
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::PathNotFound`] if a component of `path` is missing or identifies a
+    /// Returns [`FormatError::InvalidLinkName`] if any component of `path` contains a NUL byte,
+    /// [`FormatError::PathNotFound`] if a component of `path` is missing or identifies a
     /// user-defined link, [`Error::NotAGroup`] if an object along the way is not a group, and
     /// [`Error::NotANamedDatatype`] if `path` identifies a staged creation or an object of another
     /// kind, as `H5Topen` rejects one.
@@ -3975,7 +3993,8 @@ impl Group {
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::PathNotFound`], [`Error::NotAGroup`], [`Error::NotANamedDatatype`],
+    /// Returns [`FormatError::InvalidLinkName`], [`FormatError::PathNotFound`],
+    /// [`Error::NotAGroup`], [`Error::NotANamedDatatype`],
     /// and [`Error::CreationDiscarded`] on the terms [`named_datatype`](Self::named_datatype) sets
     /// out, and [`FormatError::UnexpectedEof`] for an Object Reference Count message too short to
     /// hold its count.
@@ -3997,7 +4016,7 @@ impl Group {
         path: &str,
         mut read: impl FnMut(&ReadSection<'_>, &ObjectHeader) -> Result<R, Error>,
     ) -> Result<R, Error> {
-        let relative = ObjectPath::parse(path);
+        let relative = ObjectPath::parse(path)?;
         let child = self.child_path(&relative);
         self.file.try_with_read_section(|section| {
             self.require_creation_in(section)?;
@@ -4202,7 +4221,8 @@ impl Group {
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::PathNotFound`] if a component of `path` is missing or identifies a
+    /// Returns [`FormatError::InvalidLinkName`] if any component of `path` contains a NUL byte,
+    /// [`FormatError::PathNotFound`] if a component of `path` is missing or identifies a
     /// user-defined link, [`Error::NotADataset`] if `path` identifies an object that is not a
     /// dataset, and [`Error::NotAGroup`] if an object along the way is not a group. Paths in these
     /// errors are relative to the root group, except through an object-reference handle, which has
@@ -4226,7 +4246,8 @@ impl Group {
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::PathNotFound`], [`Error::NotADataset`], [`Error::NotAGroup`], and
+    /// Returns [`FormatError::InvalidLinkName`], [`FormatError::PathNotFound`],
+    /// [`Error::NotADataset`], [`Error::NotAGroup`], and
     /// [`Error::CreationDiscarded`] on the terms [`dataset`](Self::dataset) sets out.
     pub fn dataset_with_options(
         &self,
@@ -4234,7 +4255,7 @@ impl Group {
         properties: DatasetAccessProperties,
     ) -> Result<Dataset, Error> {
         let chunk_cache = properties.resolved_chunk_cache(self.file.access_properties.chunk_cache);
-        let relative = ObjectPath::parse(path);
+        let relative = ObjectPath::parse(path)?;
         let child = self.child_path(&relative);
         match self.find_object_at(child.as_ref(), &relative)? {
             FoundObject::Staged {
@@ -4270,6 +4291,8 @@ impl Group {
     ///
     /// # Errors
     ///
+    /// Returns [`FormatError::InvalidLinkName`] if any component of `path` contains a NUL byte.
+    ///
     /// Returns [`Error::NotAGroup`] if `path` identifies an object that is not a group, the way
     /// [`dataset`](Self::dataset) returns [`Error::NotADataset`] for the mirror case, and
     /// [`FormatError::PathNotFound`] if a component of `path` is missing or identifies a
@@ -4282,7 +4305,7 @@ impl Group {
     /// Returns [`Error::CreationDiscarded`] if this handle's staged creation was discarded, also for
     /// an absolute `path`.
     pub fn group(&self, path: &str) -> Result<Self, Error> {
-        let relative = ObjectPath::parse(path);
+        let relative = ObjectPath::parse(path)?;
         let child = self.child_path(&relative);
         match self.find_object_at(child.as_ref(), &relative)? {
             FoundObject::Staged {
@@ -4468,7 +4491,8 @@ impl Group {
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`set_attr`](Self::set_attr), checked for `path`, and
+    /// Returns the errors of [`set_attr`](Self::set_attr), checked for `path`,
+    /// [`FormatError::InvalidLinkName`] if any component of `path` contains a NUL byte, and
     /// [`Error::EditUnsupported`] if `path` has no link name or its name is taken by an existing
     /// link or a staged dataset.
     pub fn create_group(&self, path: &str) -> Result<Self, Error> {
@@ -4494,7 +4518,8 @@ impl Group {
     /// called, or until the handle is dropped after [`File::close_weak`].
     ///
     /// Requires a read-write file (`File::open_rw`), else
-    /// [`Error::ReadOnly`]. Paths without a link name and name collisions are rejected on
+    /// [`Error::ReadOnly`]. Paths without a link name, paths containing NUL bytes, and name
+    /// collisions are rejected on
     /// [`create_group`](Self::create_group)'s terms, for the group this creates
     /// and for everything the closure stages under it.
     ///
@@ -4586,6 +4611,12 @@ impl Group {
     ///
     /// # Errors
     ///
+    /// Returns the errors of [`create_group`](Self::create_group).
+    ///
+    /// Returns [`Error::Format`] with [`FormatError::InvalidLinkName`] if any component of a path
+    /// passed to [`DatasetBuilder::with_committed_datatype`],
+    /// [`DatasetBuilder::with_path_references`], or [`DatasetBuilder::set_attr_committed`]
+    /// contains a NUL byte.
     /// Returns [`Error::Format`] with [`FormatError::DatasetReferenceTargetMismatch`] if `build`
     /// stages [path references](DatasetBuilder::with_path_references) at positions other than
     /// those of the object references in the datatype it sets. Returns [`Error::Format`] with
@@ -4678,7 +4709,8 @@ impl Group {
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`set_attr`](Self::set_attr), checked for `path`, and
+    /// Returns the errors of [`set_attr`](Self::set_attr), checked for `path`,
+    /// [`FormatError::InvalidLinkName`] if any component of `path` contains a NUL byte, and
     /// [`Error::EditUnsupported`] if `path` has no link name.
     pub fn delete(&self, path: &str) -> Result<(), Error> {
         self.with_child_session(path, WriteEngine::delete)
@@ -4788,7 +4820,7 @@ impl Group {
     fn child_edit_path(&self, path: &str) -> Result<ObjectPathBuf, Error> {
         self.file.check_staged_writable()?;
         self.refuse_if_discarded()?;
-        let relative = ObjectPath::parse(path);
+        let relative = ObjectPath::parse(path)?;
         if relative.components().is_empty() {
             // A write addresses a link, and a path that parses to no
             // components spells none. libhdf5 rejects the same call from
@@ -4806,7 +4838,7 @@ impl Group {
         path: &str,
     ) -> Result<(ObjectPathBuf, Vec<(ObjectPathBuf, CreationId)>), Error> {
         self.file.check_staged_writable()?;
-        let relative = ObjectPath::parse(path);
+        let relative = ObjectPath::parse(path)?;
         let child = self.child_path(&relative);
         let has_ancestors =
             !relative.components().is_empty() && child.as_ref().is_some_and(|path| path.len() > 1);

@@ -62,7 +62,7 @@ fn measure(entries: u64, chunks: u32) -> Measured {
     engine
         .set_write_buffering(WriteBuffering::Unbuffered)
         .unwrap();
-    let target = ObjectPathBuf::parse("d");
+    let target = ObjectPathBuf::parse("d").unwrap();
     engine.append_geometry(AppendTarget::Path(&target)).unwrap();
     let block = data_block(&engine);
     disk_log::start_write_ranges(2_048);

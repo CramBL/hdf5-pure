@@ -940,8 +940,8 @@ impl HeaderOptions<'_> {
 ///
 /// # Errors
 ///
-/// Returns [`FormatError::InvalidLinkName`] if `name` is the empty name, `.`, or a name
-/// holding `/`.
+/// Returns [`FormatError::InvalidLinkName`] if `name` is empty, is `.`, or contains `/` or a
+/// NUL byte.
 fn link_name(name: String) -> Result<PathComponentBuf, FormatError> {
     match PathComponentBuf::new(&name) {
         Some(link_name) => Ok(link_name),
@@ -1243,8 +1243,8 @@ impl FileWriter {
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::InvalidLinkName`] if `name` is empty, is `.`, or contains `/`,
-    /// before calling `configure`. Returns the callback's error if `configure` fails.
+    /// Returns [`FormatError::InvalidLinkName`] if `name` is empty, is `.`, or contains `/` or a
+    /// NUL byte, before calling `configure`. Returns the callback's error if `configure` fails.
     pub(crate) fn create_group_with(
         &mut self,
         name: &str,

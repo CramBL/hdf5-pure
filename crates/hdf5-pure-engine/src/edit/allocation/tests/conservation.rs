@@ -1210,7 +1210,9 @@ fn pure_fixture_with_threshold(
     assert!(ceiling.get() >= address.get() + size);
     drop(file);
     let mut editor = WriteEngine::open_with_locking(path, FileLocking::Enabled).unwrap();
-    editor.delete(&ObjectPathBuf::parse("scratch")).unwrap();
+    editor
+        .delete(&ObjectPathBuf::parse("scratch").unwrap())
+        .unwrap();
     editor.commit().unwrap();
     editor.close_session(false).unwrap();
     drop(editor);

@@ -529,7 +529,9 @@ fn failed_staged_array_writes_restore_reusable_state_and_predecessor_values(#[ca
     engine
         .set_write_buffering(WriteBuffering::Unbuffered)
         .unwrap();
-    engine.delete(&ObjectPathBuf::parse("hole")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("hole").unwrap())
+        .unwrap();
     engine.commit().unwrap();
     let before = engine
         .space
@@ -545,7 +547,7 @@ fn failed_staged_array_writes_restore_reusable_state_and_predecessor_values(#[ca
     let mut append = AppendBuilder::new();
     append.append::<i32>(&[2; 16]);
     engine
-        .stage_dataset_append(&ObjectPathBuf::parse("d"), append)
+        .stage_dataset_append(&ObjectPathBuf::parse("d").unwrap(), append)
         .unwrap();
     disk_log::start();
     disk_log::fail_write_after(writes, 0);

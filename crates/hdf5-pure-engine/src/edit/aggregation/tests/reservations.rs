@@ -193,7 +193,7 @@ fn aggregate_tail_release_preserves_committed_data() {
     let mut dataset = DatasetBuilder::new("");
     dataset.with_data::<i32>(&[11; 16]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("/values"), dataset)
+        .stage_created_dataset(&ObjectPathBuf::parse("/values").unwrap(), dataset)
         .unwrap();
     engine.commit().unwrap();
     let before = engine.image.len();
@@ -271,7 +271,7 @@ fn immediate_growth_keeps_previous_reserves_disjoint() {
     let mut staged = DatasetBuilder::new("");
     staged.with_data::<i32>(&[41; 16]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("/first"), staged)
+        .stage_created_dataset(&ObjectPathBuf::parse("/first").unwrap(), staged)
         .unwrap();
     engine.commit().unwrap();
     let before = engine.image.len();
@@ -289,7 +289,7 @@ fn immediate_growth_keeps_previous_reserves_disjoint() {
         raw.start().checked_add(16).unwrap()
     );
     engine
-        .create_group(&ObjectPathBuf::parse("/second"))
+        .create_group(&ObjectPathBuf::parse("/second").unwrap())
         .unwrap();
     engine.commit().unwrap();
     let ownership = engine.storage_snapshot();

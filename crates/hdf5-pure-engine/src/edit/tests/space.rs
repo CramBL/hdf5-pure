@@ -343,7 +343,7 @@ fn deleting_a_dense_attribute_owner_reclaims_its_heap_as_metadata(
     );
     prepend_userblock(&path, userblock);
 
-    let object = ObjectPathBuf::parse("/g");
+    let object = ObjectPathBuf::parse("/g").unwrap();
     let storage = {
         let mut session = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
         let DenseAttributeOwner { addr, storage, .. } = dense_attribute_owner(&session, &object);
@@ -447,7 +447,7 @@ fn dense_attribute_storage_is_classified_by_its_stored_pages(#[values(0, 512)] u
 
     let session = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     let DenseAttributeOwner { storage, .. } =
-        dense_attribute_owner(&session, &ObjectPathBuf::parse("/g"));
+        dense_attribute_owner(&session, &ObjectPathBuf::parse("/g").unwrap());
     let meta = FreeClass::Page(PageType::Meta);
     assert_eq!(
         storage,
@@ -474,7 +474,7 @@ fn rebuilding_dense_group_attributes_reclaims_the_old_storage_in_flat_space() {
     let path = dir.path().join("dense_attribute_replace.h5");
     write_dense_attribute_owner(&path, 1, FileSpaceStrategy::FsmAggr);
 
-    let object = ObjectPathBuf::parse("/g");
+    let object = ObjectPathBuf::parse("/g").unwrap();
     {
         let mut session = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
         let DenseAttributeOwner { storage, .. } = dense_attribute_owner(&session, &object);
@@ -525,7 +525,7 @@ fn rebuilding_dense_group_attributes_reclaims_the_old_storage_in_flat_space() {
 fn reclamation_retains_storage_after_heap_validation_fails(#[case] damage: HeapDamage) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("dense_attribute_rejected_heap.h5");
-    let object = ObjectPathBuf::parse("/g");
+    let object = ObjectPathBuf::parse("/g").unwrap();
     let RejectedHeapOwner {
         header_spans,
         index,
@@ -598,7 +598,7 @@ fn deleting_the_owner_of_a_filtered_attribute_heap_reclaims_its_storage(
     let path = dir.path().join("dense_attribute_filtered_heap.h5");
     write_dense_attribute_owner(&path, 0, strategy);
     prepend_userblock(&path, userblock);
-    let object = ObjectPathBuf::parse("/g");
+    let object = ObjectPathBuf::parse("/g").unwrap();
     let heap_address = {
         let session = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
         let DenseAttributeOwner { addr, .. } = dense_attribute_owner(&session, &object);
@@ -685,7 +685,7 @@ fn deleting_a_filtered_heap_with_huge_objects_reclaims_its_encoded_allocations(
     let path = test_util::temp::temp_path("filtered_huge_reclaim.h5");
     write_dense_attribute_owner(&path, 2, FileSpaceStrategy::FsmAggr);
     prepend_userblock(&path, userblock);
-    let object = ObjectPathBuf::parse("/g");
+    let object = ObjectPathBuf::parse("/g").unwrap();
     let heap_address = {
         let session = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
         let DenseAttributeOwner { addr, .. } = dense_attribute_owner(&session, &object);
@@ -831,7 +831,7 @@ fn deleting_a_compact_group_with_symbolic_links_reclaims_its_hard_linked_subtree
             session.opened_source().physical_view(),
             AccessMode::ReadWrite,
             session.superblock(),
-            &ObjectPathBuf::parse(object_path).as_path(),
+            &ObjectPathBuf::parse(object_path).unwrap().as_path(),
         )
         .unwrap();
         (
@@ -863,7 +863,9 @@ fn deleting_a_compact_group_with_symbolic_links_reclaims_its_hard_linked_subtree
     planned.sort_unstable_by_key(|&(range, _)| range.start());
     assert_eq!(planned, expected);
 
-    session.delete(&ObjectPathBuf::parse("/g")).unwrap();
+    session
+        .delete(&ObjectPathBuf::parse("/g").unwrap())
+        .unwrap();
     session.commit().unwrap();
     drop(session);
     let reader = crate::reader::File::open(&path).unwrap();
@@ -1794,7 +1796,7 @@ fn paged_tail_allocation_releases_unused_page_bytes() {
         ByteLength::new(0),
         FileSpacePageSize::DEFAULT,
     );
-    s.create_group(&ObjectPathBuf::parse("g")).unwrap();
+    s.create_group(&ObjectPathBuf::parse("g").unwrap()).unwrap();
     s.commit().unwrap();
 
     let after = std::fs::metadata(&path).unwrap().len();
@@ -1842,7 +1844,7 @@ fn deleted_chunk_index_is_freed_into_a_raw_manager() {
 
     {
         let mut s = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
-        s.delete(&ObjectPathBuf::parse("/drop")).unwrap();
+        s.delete(&ObjectPathBuf::parse("/drop").unwrap()).unwrap();
         s.commit().unwrap();
     }
     let live_raw_pages: Vec<u64> = {
@@ -1915,10 +1917,10 @@ fn failed_paged_commit_leaves_the_free_lists_untouched() {
     superblock.set_superblock_extension_address(Some(RelativeAddress::ZERO));
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
-    s.delete(&ObjectPathBuf::parse("/drop")).unwrap();
+    s.delete(&ObjectPathBuf::parse("/drop").unwrap()).unwrap();
     let mut added = crate::type_builders::DatasetBuilder::new("");
     added.with_data::<i32>(&[1, 2, 3, 4]);
-    s.stage_created_dataset(&ObjectPathBuf::parse("/added"), added)
+    s.stage_created_dataset(&ObjectPathBuf::parse("/added").unwrap(), added)
         .unwrap();
     common::assert_unsupported(
         &s.commit().unwrap_err(),
@@ -1934,7 +1936,7 @@ fn failed_paged_commit_leaves_the_free_lists_untouched() {
     superblock.set_superblock_extension_address(good_ext);
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
-    s.delete(&ObjectPathBuf::parse("/drop")).unwrap();
+    s.delete(&ObjectPathBuf::parse("/drop").unwrap()).unwrap();
     s.commit()
         .expect("the session is usable after a failed commit");
     s.finalize_persist().unwrap();
@@ -1974,7 +1976,7 @@ fn failed_persistent_commit_preserves_live_bytes_and_reusable_space(
     b.write(&path).unwrap();
 
     let mut s = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
-    s.delete(&ObjectPathBuf::parse("/b")).unwrap();
+    s.delete(&ObjectPathBuf::parse("/b").unwrap()).unwrap();
     s.commit().unwrap();
     s.finalize_persist().unwrap();
     let eof = s.context.superblock().eof_address();
@@ -1999,10 +2001,10 @@ fn failed_persistent_commit_preserves_live_bytes_and_reusable_space(
     superblock.set_superblock_extension_address(Some(RelativeAddress::ZERO));
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
-    s.delete(&ObjectPathBuf::parse("/c")).unwrap();
+    s.delete(&ObjectPathBuf::parse("/c").unwrap()).unwrap();
     let mut added = crate::type_builders::DatasetBuilder::new("");
     added.with_data::<i32>(&[1, 2, 3, 4]);
-    s.stage_created_dataset(&ObjectPathBuf::parse("/added"), added)
+    s.stage_created_dataset(&ObjectPathBuf::parse("/added").unwrap(), added)
         .unwrap();
     let err = s.commit().unwrap_err();
     assert!(
@@ -2034,7 +2036,7 @@ fn failed_persistent_commit_preserves_live_bytes_and_reusable_space(
 
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
-    s.delete(&ObjectPathBuf::parse("/c")).unwrap();
+    s.delete(&ObjectPathBuf::parse("/c").unwrap()).unwrap();
     s.commit().unwrap();
     drop(s);
     let f = crate::reader::File::open(&path).unwrap();
@@ -2060,11 +2062,11 @@ fn a_failed_commit_leaves_no_reusable_span_the_image_names() {
     b.write(&path).unwrap();
 
     let mut s = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
-    s.delete(&ObjectPathBuf::parse("/big")).unwrap();
+    s.delete(&ObjectPathBuf::parse("/big").unwrap()).unwrap();
     s.commit().unwrap();
 
     let round_one = ["round-one-aaaa", "round-one-bbbb"];
-    s.stage_dataset_write(&ObjectPathBuf::parse("/labels"), {
+    s.stage_dataset_write(&ObjectPathBuf::parse("/labels").unwrap(), {
         let mut db = crate::type_builders::DatasetBuilder::new("");
         db.with_vlen_strings(&round_one);
         db
@@ -2076,7 +2078,7 @@ fn a_failed_commit_leaves_no_reusable_span_the_image_names() {
     superblock.set_superblock_extension_address(Some(RelativeAddress::ZERO));
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
-    s.stage_dataset_write(&ObjectPathBuf::parse("/labels"), {
+    s.stage_dataset_write(&ObjectPathBuf::parse("/labels").unwrap(), {
         let mut db = crate::type_builders::DatasetBuilder::new("");
         db.with_vlen_strings(&["round-two-aaaa", "round-two-bbbb"]);
         db
@@ -2091,7 +2093,7 @@ fn a_failed_commit_leaves_no_reusable_span_the_image_names() {
     let proposed = s.context.propose(superblock).unwrap();
     s.context.adopt(proposed).unwrap();
     for i in 0..4 {
-        s.stage_created_dataset(&ObjectPathBuf::parse(&format!("/filler{i}")), {
+        s.stage_created_dataset(&ObjectPathBuf::parse(&format!("/filler{i}")).unwrap(), {
             let mut db = crate::type_builders::DatasetBuilder::new("");
             db.with_vlen_strings(&["XXXXXXXXXXXXXXXXXXXX", "YYYYYYYYYYYYYYYYYYYY"]);
             db
@@ -2132,7 +2134,7 @@ fn a_commit_after_an_append_preserves_published_raw_page_tails() {
     let mut ab = AppendBuilder::new();
     ab.append::<i32>(&(64..END).collect::<Vec<_>>());
     engine
-        .append_inplace_gathered(AppendTarget::Path(&ObjectPathBuf::parse("d")), &ab)
+        .append_inplace_gathered(AppendTarget::Path(&ObjectPathBuf::parse("d").unwrap()), &ab)
         .unwrap();
 
     assert_eq!(
@@ -2156,7 +2158,9 @@ fn a_commit_after_an_append_preserves_published_raw_page_tails() {
         512
     );
 
-    engine.create_group(&ObjectPathBuf::parse("g")).unwrap();
+    engine
+        .create_group(&ObjectPathBuf::parse("g").unwrap())
+        .unwrap();
     engine.commit().unwrap();
     let raw_free = engine
         .space
@@ -2216,7 +2220,7 @@ fn inplace_appends_keep_new_index_allocations_in_metadata_pages() {
         engine.opened_source().physical_view(),
         AccessMode::ReadWrite,
         engine.superblock(),
-        &ObjectPath::parse("d"),
+        &ObjectPath::parse("d").unwrap(),
     )
     .unwrap();
     let retained = engine
@@ -2229,7 +2233,7 @@ fn inplace_appends_keep_new_index_allocations_in_metadata_pages() {
         let mut ab = AppendBuilder::new();
         ab.append::<i32>(&range.collect::<Vec<_>>());
         engine
-            .append_inplace_gathered(AppendTarget::Path(&ObjectPathBuf::parse("d")), &ab)
+            .append_inplace_gathered(AppendTarget::Path(&ObjectPathBuf::parse("d").unwrap()), &ab)
             .unwrap();
     }
 

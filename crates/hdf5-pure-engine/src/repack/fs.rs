@@ -66,6 +66,7 @@ use crate::reader::File;
 /// Returns [`Error::RepackUnsupported`] for group link filters, including those configured on
 /// compact groups before dense storage is allocated, or embedded variable-length references in
 /// a source with two- or four-byte addresses. Returns [`Error::Format`] containing
+/// [`FormatError::InvalidLinkName`] if any drop path in `options` contains a NUL byte, or
 /// [`FormatError::LibverTooOldForContent`] if explicit bounds cannot represent retained content.
 ///
 /// # Platform-specific behavior

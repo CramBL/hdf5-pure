@@ -163,7 +163,7 @@ fn layout_message_version(bytes: &[u8], path: &str) -> u8 {
         AccessMode::ReadOnly,
         &sb,
         WIDTHS,
-        &ObjectPath::parse(path),
+        &ObjectPath::parse(path).unwrap(),
     )
     .unwrap();
     let oh = object_header::parse(

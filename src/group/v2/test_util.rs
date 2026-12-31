@@ -103,7 +103,7 @@ fn dense_link_info(bytes: &[u8]) -> (ObjectHeader, LinkInfoMessage, RelativeAddr
         AccessMode::ReadOnly,
         &superblock,
         widths,
-        &ObjectPath::parse("g"),
+        &ObjectPath::parse("g").unwrap(),
     )
     .unwrap();
     let header = crate::object_header::parse(

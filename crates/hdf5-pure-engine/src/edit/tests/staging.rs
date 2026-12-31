@@ -38,7 +38,7 @@ fn overwriting_the_root_group_is_rejected_at_staging() {
     let mut db = DatasetBuilder::new("whatever");
     db.with_data::<i32>(&[1]);
     let err = s
-        .stage_dataset_write(&ObjectPathBuf::parse("/"), db)
+        .stage_dataset_write(&ObjectPathBuf::parse("/").unwrap(), db)
         .unwrap_err();
     common::assert_unsupported(&err, "cannot overwrite the root group");
     assert!(!s.has_staged_edits());
@@ -58,10 +58,10 @@ fn staging_unallocated_storage_into_an_existing_file_preserves_the_schema() {
     let mut db = DatasetBuilder::new("sparse");
     db.with_unallocated_storage(Datatype::i32(), &[1000]);
     db.with_chunks(&[100]);
-    s.stage_created_dataset(&ObjectPathBuf::parse("/sparse"), db)
+    s.stage_created_dataset(&ObjectPathBuf::parse("/sparse").unwrap(), db)
         .unwrap();
     let meta = s
-        .staged_dataset_meta(&ObjectPathBuf::parse("/sparse"))
+        .staged_dataset_meta(&ObjectPathBuf::parse("/sparse").unwrap())
         .unwrap();
     assert_eq!(meta.datatype, Datatype::i32());
     assert_eq!(meta.dimensions, [1000]);
@@ -74,12 +74,12 @@ fn staging_unallocated_storage_into_an_existing_file_preserves_the_schema() {
 fn staged_queries_report_only_explicit_creations() {
     let dir = tempfile::tempdir().unwrap();
     let mut e = open_session(&dir.path().join("q.h5"));
-    e.create_group(&ObjectPathBuf::parse("a")).unwrap();
+    e.create_group(&ObjectPathBuf::parse("a").unwrap()).unwrap();
     let mut col = DatasetBuilder::new("");
     col.with_data::<i32>(&[1, 2])
         .with_maxshape(&[MaxExtent::unlimited()])
         .with_chunks(&[2]);
-    e.stage_created_dataset(&ObjectPathBuf::parse("a/b/col"), col)
+    e.stage_created_dataset(&ObjectPathBuf::parse("a/b/col").unwrap(), col)
         .unwrap();
 
     assert_eq!(kind(&e, "a"), Some(StagedKind::Group));
@@ -99,7 +99,8 @@ fn staged_queries_report_only_explicit_creations() {
     );
     assert!(child_names(&e, "a").is_empty());
     assert!(child_names(&e, "existing").is_empty());
-    e.create_group(&ObjectPathBuf::parse("a/b")).unwrap();
+    e.create_group(&ObjectPathBuf::parse("a/b").unwrap())
+        .unwrap();
     assert_eq!(kind(&e, "a/b"), Some(StagedKind::Group));
     assert_eq!(
         child_names(&e, "a"),
@@ -124,7 +125,7 @@ fn staged_dataset_metadata_respects_filter_availability(
         MetadataFilter::Deflate => col.with_deflate(DeflateLevel::Four),
         MetadataFilter::Shuffle => col.with_shuffle(),
     };
-    let staged = e.stage_created_dataset(&ObjectPathBuf::parse("col"), col);
+    let staged = e.stage_created_dataset(&ObjectPathBuf::parse("col").unwrap(), col);
     if matches!(filter, MetadataFilter::Deflate)
         && !cfg!(any(feature = "deflate", feature = "fast-deflate"))
     {
@@ -138,12 +139,14 @@ fn staged_dataset_metadata_respects_filter_availability(
         );
         assert!(!e.has_staged_edits());
         assert!(
-            e.staged_dataset_meta(&ObjectPathBuf::parse("col"))
+            e.staged_dataset_meta(&ObjectPathBuf::parse("col").unwrap())
                 .is_none()
         );
     } else {
         staged.unwrap();
-        let meta = e.staged_dataset_meta(&ObjectPathBuf::parse("col")).unwrap();
+        let meta = e
+            .staged_dataset_meta(&ObjectPathBuf::parse("col").unwrap())
+            .unwrap();
         assert_eq!(meta.dimensions, vec![4]);
         assert_eq!(meta.maxshape, Some(vec![MaxExtent::unlimited()]));
         assert_eq!(meta.datatype.fixed_size().unwrap().get(), 4);
@@ -156,19 +159,22 @@ fn staged_dataset_metadata_respects_filter_availability(
             }]
         );
     }
-    e.stage_created_dataset(&ObjectPathBuf::parse("plain"), i32_dataset(&[5]))
+    e.stage_created_dataset(&ObjectPathBuf::parse("plain").unwrap(), i32_dataset(&[5]))
         .unwrap();
     let plain = e
-        .staged_dataset_meta(&ObjectPathBuf::parse("plain"))
+        .staged_dataset_meta(&ObjectPathBuf::parse("plain").unwrap())
         .unwrap();
     assert_eq!(plain.dimensions, vec![1]);
     assert_eq!(plain.maxshape, None);
     assert!(plain.chunked.is_none());
     assert!(plain.filters.is_empty());
-    e.create_group(&ObjectPathBuf::parse("g")).unwrap();
-    assert!(e.staged_dataset_meta(&ObjectPathBuf::parse("g")).is_none());
+    e.create_group(&ObjectPathBuf::parse("g").unwrap()).unwrap();
     assert!(
-        e.staged_dataset_meta(&ObjectPathBuf::parse("existing"))
+        e.staged_dataset_meta(&ObjectPathBuf::parse("g").unwrap())
+            .is_none()
+    );
+    assert!(
+        e.staged_dataset_meta(&ObjectPathBuf::parse("existing").unwrap())
             .is_none()
     );
     e.commit().unwrap();
@@ -189,22 +195,31 @@ fn staged_dataset_metadata_respects_filter_availability(
 fn staged_deletion_preserves_committed_visibility_until_replacement() {
     let dir = tempfile::tempdir().unwrap();
     let mut e = open_session(&dir.path().join("q.h5"));
-    e.delete(&ObjectPathBuf::parse("existing")).unwrap();
-    assert_eq!(kind(&e, "existing"), None);
-    assert!(e.staged_children(&ObjectPathBuf::parse("")).is_empty());
-
-    e.stage_created_dataset(&ObjectPathBuf::parse("existing"), i32_dataset(&[9]))
+    e.delete(&ObjectPathBuf::parse("existing").unwrap())
         .unwrap();
-    let staged = e.staged_object(&ObjectPathBuf::parse("existing")).unwrap();
+    assert_eq!(kind(&e, "existing"), None);
+    assert!(
+        e.staged_children(&ObjectPathBuf::parse("").unwrap())
+            .is_empty()
+    );
+
+    e.stage_created_dataset(
+        &ObjectPathBuf::parse("existing").unwrap(),
+        i32_dataset(&[9]),
+    )
+    .unwrap();
+    let staged = e
+        .staged_object(&ObjectPathBuf::parse("existing").unwrap())
+        .unwrap();
     assert_eq!(staged.kind, StagedKind::Dataset);
     assert!(staged.replaces_link, "the same commit removes the link");
     assert_eq!(
-        e.staged_dataset_meta(&ObjectPathBuf::parse("existing"))
+        e.staged_dataset_meta(&ObjectPathBuf::parse("existing").unwrap())
             .unwrap()
             .dimensions,
         vec![1]
     );
-    assert!(e.staged_children(&ObjectPathBuf::parse(""))[0].replaces_link);
+    assert!(e.staged_children(&ObjectPathBuf::parse("").unwrap())[0].replaces_link);
 }
 
 #[test]
@@ -212,23 +227,29 @@ fn a_creation_colliding_with_a_surviving_link_is_rejected_where_it_is_staged() {
     let dir = tempfile::tempdir().unwrap();
     let mut e = open_session(&dir.path().join("q.h5"));
     let err = e
-        .stage_created_dataset(&ObjectPathBuf::parse("existing"), i32_dataset(&[9]))
+        .stage_created_dataset(
+            &ObjectPathBuf::parse("existing").unwrap(),
+            i32_dataset(&[9]),
+        )
         .unwrap_err();
     common::assert_unsupported(
         &err,
         "a link with this name already exists in the target group",
     );
     common::assert_unsupported(
-        &e.create_group(&ObjectPathBuf::parse("existing"))
+        &e.create_group(&ObjectPathBuf::parse("existing").unwrap())
             .unwrap_err(),
         "a link with this name already exists in the target group",
     );
     assert_eq!(kind(&e, "existing"), None);
     assert!(
-        e.staged_dataset_meta(&ObjectPathBuf::parse("existing"))
+        e.staged_dataset_meta(&ObjectPathBuf::parse("existing").unwrap())
             .is_none()
     );
-    assert!(e.staged_children(&ObjectPathBuf::parse("")).is_empty());
+    assert!(
+        e.staged_children(&ObjectPathBuf::parse("").unwrap())
+            .is_empty()
+    );
     e.commit().unwrap();
 }
 
@@ -236,10 +257,13 @@ fn a_creation_colliding_with_a_surviving_link_is_rejected_where_it_is_staged() {
 fn a_second_creation_at_a_staged_path_is_rejected_where_it_is_staged() {
     let dir = tempfile::tempdir().unwrap();
     let mut e = open_session(&dir.path().join("q.h5"));
-    e.stage_created_dataset(&ObjectPathBuf::parse("fresh"), i32_dataset(&[1, 2, 3]))
-        .unwrap();
+    e.stage_created_dataset(
+        &ObjectPathBuf::parse("fresh").unwrap(),
+        i32_dataset(&[1, 2, 3]),
+    )
+    .unwrap();
     let err = e
-        .stage_created_dataset(&ObjectPathBuf::parse("fresh"), i32_dataset(&[9]))
+        .stage_created_dataset(&ObjectPathBuf::parse("fresh").unwrap(), i32_dataset(&[9]))
         .unwrap_err();
     common::assert_unsupported(
         &err,
@@ -247,7 +271,7 @@ fn a_second_creation_at_a_staged_path_is_rejected_where_it_is_staged() {
          HINT: delete it to discard that creation before staging another in its place",
     );
     assert_eq!(
-        e.staged_dataset_meta(&ObjectPathBuf::parse("fresh"))
+        e.staged_dataset_meta(&ObjectPathBuf::parse("fresh").unwrap())
             .unwrap()
             .dimensions,
         vec![3]
@@ -257,13 +281,14 @@ fn a_second_creation_at_a_staged_path_is_rejected_where_it_is_staged() {
         vec![("fresh".to_owned(), StagedKind::Dataset)]
     );
     common::assert_unsupported(
-        &e.create_group(&ObjectPathBuf::parse("fresh")).unwrap_err(),
+        &e.create_group(&ObjectPathBuf::parse("fresh").unwrap())
+            .unwrap_err(),
         "this session already stages an object with this name in the target group\n\
          HINT: delete it to discard that creation before staging another in its place",
     );
-    e.create_group(&ObjectPathBuf::parse("g")).unwrap();
+    e.create_group(&ObjectPathBuf::parse("g").unwrap()).unwrap();
     common::assert_unsupported(
-        &e.stage_created_dataset(&ObjectPathBuf::parse("g"), i32_dataset(&[9]))
+        &e.stage_created_dataset(&ObjectPathBuf::parse("g").unwrap(), i32_dataset(&[9]))
             .unwrap_err(),
         "this session already stages an object with this name in the target group\n\
          HINT: delete it to discard that creation before staging another in its place",
@@ -277,26 +302,37 @@ fn a_second_creation_at_a_staged_path_is_rejected_where_it_is_staged() {
 fn a_replacement_is_staged_once_and_discarding_it_frees_the_name_again() {
     let dir = tempfile::tempdir().unwrap();
     let mut e = open_session(&dir.path().join("q.h5"));
-    e.delete(&ObjectPathBuf::parse("existing")).unwrap();
-    e.stage_created_dataset(&ObjectPathBuf::parse("existing"), i32_dataset(&[9]))
+    e.delete(&ObjectPathBuf::parse("existing").unwrap())
         .unwrap();
+    e.stage_created_dataset(
+        &ObjectPathBuf::parse("existing").unwrap(),
+        i32_dataset(&[9]),
+    )
+    .unwrap();
     common::assert_unsupported(
-        &e.stage_created_dataset(&ObjectPathBuf::parse("existing"), i32_dataset(&[8, 8]))
-            .unwrap_err(),
+        &e.stage_created_dataset(
+            &ObjectPathBuf::parse("existing").unwrap(),
+            i32_dataset(&[8, 8]),
+        )
+        .unwrap_err(),
         "this session already stages an object with this name in the target group\n\
          HINT: delete it to discard that creation before staging another in its place",
     );
     assert_eq!(
-        e.staged_dataset_meta(&ObjectPathBuf::parse("existing"))
+        e.staged_dataset_meta(&ObjectPathBuf::parse("existing").unwrap())
             .unwrap()
             .dimensions,
         vec![1]
     );
-    e.delete(&ObjectPathBuf::parse("existing")).unwrap();
-    e.stage_created_dataset(&ObjectPathBuf::parse("existing"), i32_dataset(&[8, 8]))
+    e.delete(&ObjectPathBuf::parse("existing").unwrap())
         .unwrap();
+    e.stage_created_dataset(
+        &ObjectPathBuf::parse("existing").unwrap(),
+        i32_dataset(&[8, 8]),
+    )
+    .unwrap();
     assert_eq!(
-        e.staged_dataset_meta(&ObjectPathBuf::parse("existing"))
+        e.staged_dataset_meta(&ObjectPathBuf::parse("existing").unwrap())
             .unwrap()
             .dimensions,
         vec![2]
@@ -308,14 +344,14 @@ fn a_replacement_is_staged_once_and_discarding_it_frees_the_name_again() {
 fn a_group_staged_twice_is_one_group_and_stays_allowed() {
     let dir = tempfile::tempdir().unwrap();
     let mut e = open_session(&dir.path().join("q.h5"));
-    e.create_group(&ObjectPathBuf::parse("g")).unwrap();
-    e.create_group(&ObjectPathBuf::parse("g")).unwrap();
+    e.create_group(&ObjectPathBuf::parse("g").unwrap()).unwrap();
+    e.create_group(&ObjectPathBuf::parse("g").unwrap()).unwrap();
     assert_eq!(kind(&e, "g"), Some(StagedKind::Group));
     assert_eq!(
         child_names(&e, ""),
         vec![("g".to_owned(), StagedKind::Group)]
     );
-    e.stage_created_dataset(&ObjectPathBuf::parse("g/inner"), i32_dataset(&[7]))
+    e.stage_created_dataset(&ObjectPathBuf::parse("g/inner").unwrap(), i32_dataset(&[7]))
         .unwrap();
     e.commit().unwrap();
 }
@@ -337,19 +373,19 @@ fn deleting_an_ancestor_alone_preserves_committed_child_visibility() {
         PersistedFreeSpacePolicy::Tolerant,
     )
     .unwrap();
-    e.delete(&ObjectPathBuf::parse("g")).unwrap();
+    e.delete(&ObjectPathBuf::parse("g").unwrap()).unwrap();
     let err = e
-        .stage_created_dataset(&ObjectPathBuf::parse("g/inner"), i32_dataset(&[9]))
+        .stage_created_dataset(&ObjectPathBuf::parse("g/inner").unwrap(), i32_dataset(&[9]))
         .unwrap_err();
     common::assert_unsupported(
         &err,
         "a link with this name already exists in the target group",
     );
     assert_eq!(kind(&e, "g/inner"), None, "the file's own dataset");
-    e.stage_created_dataset(&ObjectPathBuf::parse("g/other"), i32_dataset(&[9]))
+    e.stage_created_dataset(&ObjectPathBuf::parse("g/other").unwrap(), i32_dataset(&[9]))
         .unwrap();
     assert!(
-        !e.staged_children(&ObjectPathBuf::parse("g"))[0].replaces_link,
+        !e.staged_children(&ObjectPathBuf::parse("g").unwrap())[0].replaces_link,
         "nothing rebuilds `g`, so its names are not handed over"
     );
     common::assert_unsupported(
@@ -376,17 +412,17 @@ fn recreating_a_deleted_group_makes_staged_children_visible() {
         PersistedFreeSpacePolicy::Tolerant,
     )
     .unwrap();
-    e.delete(&ObjectPathBuf::parse("g")).unwrap();
-    e.create_group(&ObjectPathBuf::parse("g")).unwrap();
-    e.stage_created_dataset(&ObjectPathBuf::parse("g/inner"), i32_dataset(&[9]))
+    e.delete(&ObjectPathBuf::parse("g").unwrap()).unwrap();
+    e.create_group(&ObjectPathBuf::parse("g").unwrap()).unwrap();
+    e.stage_created_dataset(&ObjectPathBuf::parse("g/inner").unwrap(), i32_dataset(&[9]))
         .unwrap();
     assert_eq!(kind(&e, "g/inner"), Some(StagedKind::Dataset));
     assert!(
-        e.staged_object(&ObjectPathBuf::parse("g/inner"))
+        e.staged_object(&ObjectPathBuf::parse("g/inner").unwrap())
             .unwrap()
             .replaces_link
     );
-    assert!(e.staged_children(&ObjectPathBuf::parse("g"))[0].replaces_link);
+    assert!(e.staged_children(&ObjectPathBuf::parse("g").unwrap())[0].replaces_link);
     e.commit().unwrap();
 }
 
@@ -397,7 +433,9 @@ fn recreating_a_deleted_group_makes_staged_children_visible() {
 fn the_root_cannot_be_deleted(#[case] spelling: &str) {
     let dir = tempfile::tempdir().unwrap();
     let mut e = open_session(&dir.path().join("q.h5"));
-    let err = e.delete(&ObjectPathBuf::parse(spelling)).unwrap_err();
+    let err = e
+        .delete(&ObjectPathBuf::parse(spelling).unwrap())
+        .unwrap_err();
     let Error::EditUnsupported(message) = &err else {
         panic!("expected EditUnsupported, got {err:?}");
     };
@@ -405,10 +443,10 @@ fn the_root_cannot_be_deleted(#[case] spelling: &str) {
         *message,
         "cannot delete the root group\nHINT: delete its members instead"
     );
-    e.stage_created_dataset(&ObjectPathBuf::parse("fresh"), i32_dataset(&[1]))
+    e.stage_created_dataset(&ObjectPathBuf::parse("fresh").unwrap(), i32_dataset(&[1]))
         .unwrap();
     assert!(
-        !e.staged_object(&ObjectPathBuf::parse("fresh"))
+        !e.staged_object(&ObjectPathBuf::parse("fresh").unwrap())
             .unwrap()
             .replaces_link,
         "the refused deletion staged nothing, so this replaces nothing"
@@ -422,7 +460,9 @@ fn the_root_cannot_be_deleted(#[case] spelling: &str) {
 fn the_root_group_cannot_be_created(#[case] spelling: &str) {
     let dir = tempfile::tempdir().unwrap();
     let mut e = open_session(&dir.path().join("q.h5"));
-    let err = e.create_group(&ObjectPathBuf::parse(spelling)).unwrap_err();
+    let err = e
+        .create_group(&ObjectPathBuf::parse(spelling).unwrap())
+        .unwrap_err();
     let Error::EditUnsupported(message) = &err else {
         panic!("expected EditUnsupported, got {err:?}");
     };
@@ -437,15 +477,15 @@ fn the_root_group_cannot_be_created(#[case] spelling: &str) {
 fn an_append_onto_a_staged_dataset_grows_the_pending_creation() {
     let dir = tempfile::tempdir().unwrap();
     let mut e = open_session(&dir.path().join("q.h5"));
-    e.stage_created_dataset(&ObjectPathBuf::parse("col"), i32_dataset(&[1, 2]))
+    e.stage_created_dataset(&ObjectPathBuf::parse("col").unwrap(), i32_dataset(&[1, 2]))
         .unwrap();
 
     let mut b = AppendBuilder::new();
     b.append::<i32>(&[3, 4]);
-    e.stage_dataset_append_pending(&ObjectPathBuf::parse("col"), &b)
+    e.stage_dataset_append_pending(&ObjectPathBuf::parse("col").unwrap(), &b)
         .unwrap();
     assert_eq!(
-        e.staged_dataset_meta(&ObjectPathBuf::parse("col"))
+        e.staged_dataset_meta(&ObjectPathBuf::parse("col").unwrap())
             .unwrap()
             .dimensions,
         vec![4]
@@ -457,7 +497,7 @@ fn an_append_onto_a_staged_dataset_grows_the_pending_creation() {
         e.opened_source().physical_view(),
         AccessMode::ReadWrite,
         e.superblock(),
-        &ObjectPath::parse("col"),
+        &ObjectPath::parse("col").unwrap(),
     )
     .unwrap();
     assert!(addr > 0);
@@ -467,13 +507,17 @@ fn an_append_onto_a_staged_dataset_grows_the_pending_creation() {
 fn an_append_through_a_handle_onto_the_replaced_object_is_rejected() {
     let dir = tempfile::tempdir().unwrap();
     let mut e = open_session(&dir.path().join("q.h5"));
-    e.delete(&ObjectPathBuf::parse("existing")).unwrap();
-    e.stage_created_dataset(&ObjectPathBuf::parse("existing"), i32_dataset(&[100]))
+    e.delete(&ObjectPathBuf::parse("existing").unwrap())
         .unwrap();
+    e.stage_created_dataset(
+        &ObjectPathBuf::parse("existing").unwrap(),
+        i32_dataset(&[100]),
+    )
+    .unwrap();
     let mut b = AppendBuilder::new();
     b.append::<i32>(&[200]);
     common::assert_unsupported(
-        &e.stage_dataset_append(&ObjectPathBuf::parse("existing"), b)
+        &e.stage_dataset_append(&ObjectPathBuf::parse("existing").unwrap(), b)
             .unwrap_err(),
         "a dataset is staged at this path in the same commit, so an append through a \
          handle onto the object the file holds there could only grow the object being \
@@ -481,7 +525,7 @@ fn an_append_through_a_handle_onto_the_replaced_object_is_rejected() {
          HINT: append through the handle that staged the creation, or commit first",
     );
     assert_eq!(
-        e.staged_dataset_meta(&ObjectPathBuf::parse("existing"))
+        e.staged_dataset_meta(&ObjectPathBuf::parse("existing").unwrap())
             .unwrap()
             .dimensions,
         vec![1],
@@ -494,13 +538,13 @@ fn an_append_through_a_handle_onto_the_replaced_object_is_rejected() {
 fn incompatible_staged_appends_preserve_pending_dataset_shape() {
     let dir = tempfile::tempdir().unwrap();
     let mut e = open_session(&dir.path().join("q.h5"));
-    e.stage_created_dataset(&ObjectPathBuf::parse("col"), i32_dataset(&[1, 2]))
+    e.stage_created_dataset(&ObjectPathBuf::parse("col").unwrap(), i32_dataset(&[1, 2]))
         .unwrap();
 
     let mut wrong_type = AppendBuilder::new();
     wrong_type.append::<f64>(&[1.0]);
     let error = e
-        .stage_dataset_append_pending(&ObjectPathBuf::parse("col"), &wrong_type)
+        .stage_dataset_append_pending(&ObjectPathBuf::parse("col").unwrap(), &wrong_type)
         .unwrap_err();
     let Error::AppendUnsupported(reason) = error else {
         panic!("expected AppendUnsupported, got {error:?}");
@@ -513,7 +557,7 @@ fn incompatible_staged_appends_preserve_pending_dataset_shape() {
     let mut partial = AppendBuilder::new();
     partial.append_raw(&[0u8, 1, 2]);
     let error = e
-        .stage_dataset_append_pending(&ObjectPathBuf::parse("col"), &partial)
+        .stage_dataset_append_pending(&ObjectPathBuf::parse("col").unwrap(), &partial)
         .unwrap_err();
     let Error::AppendUnsupported(reason) = error else {
         panic!("expected AppendUnsupported, got {error:?}");
@@ -527,12 +571,12 @@ fn incompatible_staged_appends_preserve_pending_dataset_shape() {
         .with_data::<i32>(&[1, 2])
         .with_maxshape(&[MaxExtent::fixed(3).unwrap()])
         .with_chunks(&[2]);
-    e.stage_created_dataset(&ObjectPathBuf::parse("capped"), capped)
+    e.stage_created_dataset(&ObjectPathBuf::parse("capped").unwrap(), capped)
         .unwrap();
     let mut over = AppendBuilder::new();
     over.append::<i32>(&[3, 4]);
     let error = e
-        .stage_dataset_append_pending(&ObjectPathBuf::parse("capped"), &over)
+        .stage_dataset_append_pending(&ObjectPathBuf::parse("capped").unwrap(), &over)
         .unwrap_err();
     let Error::AppendUnsupported(reason) = error else {
         panic!("expected AppendUnsupported, got {error:?}");
@@ -542,13 +586,13 @@ fn incompatible_staged_appends_preserve_pending_dataset_shape() {
         "appending would grow the staged dataset past its maximum shape"
     );
     assert_eq!(
-        e.staged_dataset_meta(&ObjectPathBuf::parse("col"))
+        e.staged_dataset_meta(&ObjectPathBuf::parse("col").unwrap())
             .unwrap()
             .dimensions,
         vec![2]
     );
     assert_eq!(
-        e.staged_dataset_meta(&ObjectPathBuf::parse("capped"))
+        e.staged_dataset_meta(&ObjectPathBuf::parse("capped").unwrap())
             .unwrap()
             .dimensions,
         vec![2]
@@ -561,12 +605,12 @@ fn committed_dataset_appends_remain_separate_staged_operations() {
     let mut e = open_session(&dir.path().join("q.h5"));
     let mut b = AppendBuilder::new();
     b.append::<i32>(&[4]);
-    e.stage_dataset_append(&ObjectPathBuf::parse("existing"), b)
+    e.stage_dataset_append(&ObjectPathBuf::parse("existing").unwrap(), b)
         .unwrap();
     assert_eq!(e.staged.appends().len(), 1);
     let mut b = AppendBuilder::new();
     b.append::<i32>(&[5]);
-    e.stage_dataset_append(&ObjectPathBuf::parse("existing"), b)
+    e.stage_dataset_append(&ObjectPathBuf::parse("existing").unwrap(), b)
         .unwrap();
     assert_eq!(e.staged.appends().len(), 2);
 }
@@ -575,9 +619,9 @@ fn committed_dataset_appends_remain_separate_staged_operations() {
 fn deleting_a_staged_creation_discards_it() {
     let dir = tempfile::tempdir().unwrap();
     let mut e = open_session(&dir.path().join("q.h5"));
-    e.stage_created_dataset(&ObjectPathBuf::parse("col"), i32_dataset(&[1, 2]))
+    e.stage_created_dataset(&ObjectPathBuf::parse("col").unwrap(), i32_dataset(&[1, 2]))
         .unwrap();
-    e.delete(&ObjectPathBuf::parse("col")).unwrap();
+    e.delete(&ObjectPathBuf::parse("col").unwrap()).unwrap();
     assert_eq!(kind(&e, "col"), None);
     assert!(e.staged.deletes().is_empty());
     assert!(!e.has_staged_edits());
@@ -588,14 +632,22 @@ fn deleting_a_staged_creation_discards_it() {
 fn deleting_a_staged_group_discards_its_staged_subtree() {
     let dir = tempfile::tempdir().unwrap();
     let mut e = open_session(&dir.path().join("q.h5"));
-    e.create_group(&ObjectPathBuf::parse("g")).unwrap();
-    e.create_group(&ObjectPathBuf::parse("g/inner")).unwrap();
-    e.stage_created_dataset(&ObjectPathBuf::parse("g/inner/col"), i32_dataset(&[1]))
+    e.create_group(&ObjectPathBuf::parse("g").unwrap()).unwrap();
+    e.create_group(&ObjectPathBuf::parse("g/inner").unwrap())
         .unwrap();
-    e.set_group_attr(&ObjectPathBuf::parse("g"), "kind", AttrValue::I64(1))
-        .unwrap();
+    e.stage_created_dataset(
+        &ObjectPathBuf::parse("g/inner/col").unwrap(),
+        i32_dataset(&[1]),
+    )
+    .unwrap();
+    e.set_group_attr(
+        &ObjectPathBuf::parse("g").unwrap(),
+        "kind",
+        AttrValue::I64(1),
+    )
+    .unwrap();
 
-    e.delete(&ObjectPathBuf::parse("g")).unwrap();
+    e.delete(&ObjectPathBuf::parse("g").unwrap()).unwrap();
     assert_eq!(kind(&e, "g"), None);
     assert_eq!(kind(&e, "g/inner"), None);
     assert_eq!(kind(&e, "g/inner/col"), None);
@@ -610,10 +662,15 @@ fn deleting_a_staged_group_discards_its_staged_subtree() {
 fn deleting_a_staged_replacement_leaves_the_plain_deletion() {
     let dir = tempfile::tempdir().unwrap();
     let mut e = open_session(&dir.path().join("q.h5"));
-    e.delete(&ObjectPathBuf::parse("existing")).unwrap();
-    e.stage_created_dataset(&ObjectPathBuf::parse("existing"), i32_dataset(&[9]))
+    e.delete(&ObjectPathBuf::parse("existing").unwrap())
         .unwrap();
-    e.delete(&ObjectPathBuf::parse("existing")).unwrap();
+    e.stage_created_dataset(
+        &ObjectPathBuf::parse("existing").unwrap(),
+        i32_dataset(&[9]),
+    )
+    .unwrap();
+    e.delete(&ObjectPathBuf::parse("existing").unwrap())
+        .unwrap();
     assert_eq!(kind(&e, "existing"), None);
     assert_eq!(e.staged.deletes().len(), 1);
     e.commit().unwrap();
@@ -621,7 +678,7 @@ fn deleting_a_staged_replacement_leaves_the_plain_deletion() {
         e.opened_source().physical_view(),
         AccessMode::ReadWrite,
         e.superblock(),
-        &ObjectPath::parse("existing"),
+        &ObjectPath::parse("existing").unwrap(),
     )
     .unwrap_err();
     let ResolveError::Format(FormatError::PathNotFound(path)) = error else {
@@ -634,28 +691,42 @@ fn deleting_a_staged_replacement_leaves_the_plain_deletion() {
 fn a_batch_that_fails_leaves_the_staged_index_matching_the_staged_set() {
     let dir = tempfile::tempdir().unwrap();
     let mut e = open_session(&dir.path().join("q.h5"));
-    e.stage_created_dataset(&ObjectPathBuf::parse("kept"), i32_dataset(&[1]))
+    e.stage_created_dataset(&ObjectPathBuf::parse("kept").unwrap(), i32_dataset(&[1]))
         .unwrap();
     let refused: Result<(), Error> = e.stage_atomically(|s| {
-        s.create_group(&ObjectPathBuf::parse("gone"))?;
-        s.stage_created_dataset(&ObjectPathBuf::parse("gone/col"), i32_dataset(&[2]))?;
+        s.create_group(&ObjectPathBuf::parse("gone").unwrap())?;
+        s.stage_created_dataset(
+            &ObjectPathBuf::parse("gone/col").unwrap(),
+            i32_dataset(&[2]),
+        )?;
         Err(Error::EditUnsupported("refused on purpose"))
     });
     common::assert_unsupported(&refused.unwrap_err(), "refused on purpose");
     assert_eq!(kind(&e, "gone"), None);
     assert_eq!(kind(&e, "gone/col"), None);
     assert_eq!(kind(&e, "kept"), Some(StagedKind::Dataset));
-    assert!(e.staged_children(&ObjectPathBuf::parse("gone")).is_empty());
-    e.create_group(&ObjectPathBuf::parse("other")).unwrap();
-    e.stage_created_dataset(&ObjectPathBuf::parse("other/col"), i32_dataset(&[3]))
+    assert!(
+        e.staged_children(&ObjectPathBuf::parse("gone").unwrap())
+            .is_empty()
+    );
+    e.create_group(&ObjectPathBuf::parse("other").unwrap())
         .unwrap();
-    e.create_group(&ObjectPathBuf::parse("gone")).unwrap();
-    e.stage_created_dataset(&ObjectPathBuf::parse("gone/col"), i32_dataset(&[2]))
+    e.stage_created_dataset(
+        &ObjectPathBuf::parse("other/col").unwrap(),
+        i32_dataset(&[3]),
+    )
+    .unwrap();
+    e.create_group(&ObjectPathBuf::parse("gone").unwrap())
         .unwrap();
+    e.stage_created_dataset(
+        &ObjectPathBuf::parse("gone/col").unwrap(),
+        i32_dataset(&[2]),
+    )
+    .unwrap();
     assert_eq!(kind(&e, "gone"), Some(StagedKind::Group));
     assert_eq!(kind(&e, "gone/col"), Some(StagedKind::Dataset));
     assert_eq!(
-        e.staged_dataset_meta(&ObjectPathBuf::parse("gone/col"))
+        e.staged_dataset_meta(&ObjectPathBuf::parse("gone/col").unwrap())
             .unwrap()
             .dimensions,
         vec![1]
@@ -667,12 +738,12 @@ fn a_batch_that_fails_leaves_the_staged_index_matching_the_staged_set() {
 fn an_edit_that_changes_staged_work_is_rejected_inside_a_batch() {
     let dir = tempfile::tempdir().unwrap();
     let mut e = open_session(&dir.path().join("q.h5"));
-    e.stage_created_dataset(&ObjectPathBuf::parse("col"), i32_dataset(&[1, 2]))
+    e.stage_created_dataset(&ObjectPathBuf::parse("col").unwrap(), i32_dataset(&[1, 2]))
         .unwrap();
     let folded: Result<(), Error> = e.stage_atomically(|s| {
         let mut b = AppendBuilder::new();
         b.append::<i32>(&[3]);
-        s.stage_dataset_append_pending(&ObjectPathBuf::parse("col"), &b)
+        s.stage_dataset_append_pending(&ObjectPathBuf::parse("col").unwrap(), &b)
     });
     common::assert_unsupported(
         &folded.unwrap_err(),
@@ -680,14 +751,14 @@ fn an_edit_that_changes_staged_work_is_rejected_inside_a_batch() {
          staging batch, whose undo drops additions only",
     );
     let discarded: Result<(), Error> =
-        e.stage_atomically(|s| s.delete(&ObjectPathBuf::parse("col")));
+        e.stage_atomically(|s| s.delete(&ObjectPathBuf::parse("col").unwrap()));
     common::assert_unsupported(
         &discarded.unwrap_err(),
         "an edit that changes or discards an already-staged object cannot be made inside an atomic \
          staging batch, whose undo drops additions only",
     );
     assert_eq!(
-        e.staged_dataset_meta(&ObjectPathBuf::parse("col"))
+        e.staged_dataset_meta(&ObjectPathBuf::parse("col").unwrap())
             .unwrap()
             .dimensions,
         vec![2]
@@ -715,11 +786,12 @@ fn i32_dataset(data: &[i32]) -> DatasetBuilder {
 }
 
 fn kind(e: &WriteEngine, path: &str) -> Option<StagedKind> {
-    e.staged_object(&ObjectPathBuf::parse(path)).map(|o| o.kind)
+    e.staged_object(&ObjectPathBuf::parse(path).unwrap())
+        .map(|o| o.kind)
 }
 
 fn child_names(e: &WriteEngine, parent: &str) -> Vec<(String, StagedKind)> {
-    e.staged_children(&ObjectPathBuf::parse(parent))
+    e.staged_children(&ObjectPathBuf::parse(parent).unwrap())
         .into_iter()
         .map(|c| (c.name, c.kind))
         .collect()

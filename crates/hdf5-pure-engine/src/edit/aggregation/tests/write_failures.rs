@@ -42,7 +42,7 @@ fn failed_staged_write_restores_aggregate_state(
     let mut dataset = DatasetBuilder::new("");
     dataset.with_data::<i32>(&[11; 16]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("/failed"), dataset)
+        .stage_created_dataset(&ObjectPathBuf::parse("/failed").unwrap(), dataset)
         .unwrap();
     let error = engine.commit().unwrap_err();
     let Error::Io(error) = error else {
@@ -72,14 +72,14 @@ fn failed_staged_write_restores_existing_aggregate_state(
     let mut first = DatasetBuilder::new("");
     first.with_data::<i32>(&[43; 16]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("/first"), first)
+        .stage_created_dataset(&ObjectPathBuf::parse("/first").unwrap(), first)
         .unwrap();
     engine.commit().unwrap();
     let state = engine.aggregation;
     let mut second = DatasetBuilder::new("");
     second.with_data::<i32>(&[47; 16]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("/second"), second)
+        .stage_created_dataset(&ObjectPathBuf::parse("/second").unwrap(), second)
         .unwrap();
     let error = engine.commit().unwrap_err();
     let Error::Io(error) = error else {
@@ -113,7 +113,7 @@ fn failed_publish_keeps_consumed_aggregate_space(
     let mut dataset = DatasetBuilder::new("");
     dataset.with_data::<i32>(&[13; 16]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("/values"), dataset)
+        .stage_created_dataset(&ObjectPathBuf::parse("/values").unwrap(), dataset)
         .unwrap();
     let error = engine.commit().unwrap_err();
     let Error::CommitInterrupted { source } = error else {
@@ -167,7 +167,7 @@ fn aggregate_teardown_preserves_a_publication_after_transient_failure(
     let mut dataset = DatasetBuilder::new("");
     dataset.with_data::<i32>(&[37; 16]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("/values"), dataset)
+        .stage_created_dataset(&ObjectPathBuf::parse("/values").unwrap(), dataset)
         .unwrap();
     let error = engine.commit().unwrap_err();
     let Error::CommitInterrupted { source } = error else {
@@ -248,7 +248,7 @@ fn failed_non_persistent_tail_truncation_clears_confirmation_and_spare(
     let mut dataset = DatasetBuilder::new("");
     dataset.with_data::<i32>(&[37; 16]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("/values"), dataset)
+        .stage_created_dataset(&ObjectPathBuf::parse("/values").unwrap(), dataset)
         .unwrap();
     engine.commit().unwrap();
     assert!(engine.aggregation.unwrap().unused().next().is_some());

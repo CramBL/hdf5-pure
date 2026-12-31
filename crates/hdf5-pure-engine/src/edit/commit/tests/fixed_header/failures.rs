@@ -360,7 +360,7 @@ fn a_commit_that_fails_before_publication_discards_its_creation() {
     build_fixture(&path, FixtureKind::NonPersistentNone, 128);
     let mut engine = open_unbuffered_engine(&path);
     let creation = engine
-        .create_group(&ObjectPathBuf::parse("created"))
+        .create_group(&ObjectPathBuf::parse("created").unwrap())
         .unwrap();
 
     disk_log::start();
@@ -387,7 +387,7 @@ fn a_commit_interrupted_at_the_superblock_write_keeps_its_creation() {
     let mut control = open_unbuffered_engine(&control_path);
     let superblock = superblock_range(&control);
     control
-        .create_group(&ObjectPathBuf::parse("created"))
+        .create_group(&ObjectPathBuf::parse("created").unwrap())
         .unwrap();
     disk_log::start();
     control.commit().unwrap();
@@ -400,7 +400,7 @@ fn a_commit_interrupted_at_the_superblock_write_keeps_its_creation() {
 
     let mut engine = open_unbuffered_engine(&path);
     let creation = engine
-        .create_group(&ObjectPathBuf::parse("created"))
+        .create_group(&ObjectPathBuf::parse("created").unwrap())
         .unwrap();
     disk_log::start();
     disk_log::fail_write_after(completed_writes, 0);

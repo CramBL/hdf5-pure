@@ -155,7 +155,7 @@ mod tests {
         let mut append = AppendBuilder::new();
         append.append::<i32>(&[3]);
         engine
-            .stage_dataset_append(&ObjectPathBuf::parse("d"), append)
+            .stage_dataset_append(&ObjectPathBuf::parse("d").unwrap(), append)
             .unwrap();
         engine.commit().unwrap();
         engine.storage_snapshot().assert_exact();
@@ -194,7 +194,7 @@ mod tests {
         engine
             .set_write_buffering(WriteBuffering::Unbuffered)
             .unwrap();
-        let dataset_path = ObjectPathBuf::parse("d");
+        let dataset_path = ObjectPathBuf::parse("d").unwrap();
         let mut append = AppendBuilder::new();
         append.append::<i32>(&[3]);
         engine.stage_dataset_append(&dataset_path, append).unwrap();
@@ -231,7 +231,7 @@ mod tests {
             engine.opened_source().physical_view(),
             AccessMode::ReadWrite,
             &published.superblock,
-            &ObjectPath::parse("d"),
+            &ObjectPath::parse("d").unwrap(),
         )
         .unwrap();
         let mut protected = vec![predecessor];
@@ -280,7 +280,9 @@ mod tests {
         let path = test_util::temp::temp_path("reused.h5");
         create_reuse_source(&path, strategy);
         let mut engine = edit_test_util::open_engine(&path);
-        engine.delete(&ObjectPathBuf::parse("spare")).unwrap();
+        engine
+            .delete(&ObjectPathBuf::parse("spare").unwrap())
+            .unwrap();
         engine.commit().unwrap();
         append_one(&mut engine, 3);
         let eof = engine.image.len();
@@ -316,7 +318,9 @@ mod tests {
         let predecessor = file.dataset("d").unwrap().chunks().unwrap().remove(0);
         drop(file);
         let mut engine = edit_test_util::open_engine(&path);
-        engine.delete(&ObjectPathBuf::parse("spare")).unwrap();
+        engine
+            .delete(&ObjectPathBuf::parse("spare").unwrap())
+            .unwrap();
         engine.commit().unwrap();
         append_one(&mut engine, 3);
         let before = engine.reusable_free_sections().unwrap();
@@ -398,7 +402,10 @@ mod tests {
         let mut append = AppendBuilder::new();
         append.append::<i32>(&[value]);
         engine
-            .append_inplace_gathered(AppendTarget::Path(&ObjectPathBuf::parse("d")), &append)
+            .append_inplace_gathered(
+                AppendTarget::Path(&ObjectPathBuf::parse("d").unwrap()),
+                &append,
+            )
             .unwrap();
     }
 

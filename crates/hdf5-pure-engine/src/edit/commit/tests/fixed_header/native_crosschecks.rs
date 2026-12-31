@@ -66,7 +66,7 @@ fn btree_v1_chunked_overwrite_power_loss_replay_preserves_all_old_or_all_new_val
     let mut builder = DatasetBuilder::new("");
     builder.with_data::<i32>(&new_values);
     engine
-        .stage_dataset_write(&ObjectPathBuf::parse("data"), builder)
+        .stage_dataset_write(&ObjectPathBuf::parse("data").unwrap(), builder)
         .unwrap();
     disk_log::start();
     engine.commit().unwrap();
@@ -375,7 +375,7 @@ fn phase_zero_rejects_sparse_chunk_grid_staged_append_with_zero_writes() {
     let mut builder = AppendBuilder::new();
     builder.append::<i32>(&[1, 2]);
     engine
-        .stage_dataset_append(&ObjectPathBuf::parse("sparse"), builder)
+        .stage_dataset_append(&ObjectPathBuf::parse("sparse").unwrap(), builder)
         .unwrap();
     disk_log::start();
     let err = engine.commit().unwrap_err();

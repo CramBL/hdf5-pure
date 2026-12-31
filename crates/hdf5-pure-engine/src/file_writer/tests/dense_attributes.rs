@@ -31,7 +31,7 @@ fn dense_attrs_self_roundtrip() {
         AccessMode::ReadOnly,
         &sb,
         WIDTHS,
-        &ObjectPath::parse("data"),
+        &ObjectPath::parse("data").unwrap(),
     )
     .unwrap();
     let hdr = object_header::parse(
@@ -428,7 +428,7 @@ fn attributes_survive_a_heap_with_nested_indirect_blocks() {
         AccessMode::ReadOnly,
         &sb,
         WIDTHS,
-        &ObjectPath::parse("data"),
+        &ObjectPath::parse("data").unwrap(),
     )
     .unwrap();
     let hdr = object_header::parse(

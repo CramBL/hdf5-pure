@@ -710,11 +710,15 @@ fn prepare_shrinking_persistent_page_engine(path: &Path) -> WriteEngine {
         Some(WriteBuffering::Unbuffered),
         MetadataCacheConfig::disabled(),
     );
-    engine.delete(&ObjectPathBuf::parse("spare")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("spare").unwrap())
+        .unwrap();
     engine.commit().unwrap();
     engine.finalize_persist().unwrap();
 
-    engine.delete(&ObjectPathBuf::parse("tail")).unwrap();
+    engine
+        .delete(&ObjectPathBuf::parse("tail").unwrap())
+        .unwrap();
     engine.commit().unwrap();
     assert!(engine.fsm_dirty);
     engine

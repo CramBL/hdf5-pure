@@ -104,7 +104,7 @@ fn a_crashed_append_can_be_reopened_and_appended_to() {
                 s.set_sync_policy(SyncPolicy::OnClose);
                 let mut b = AppendBuilder::new();
                 b.append::<i32>(&(before..before + RECOVER_APPEND).collect::<Vec<_>>());
-                s.append_inplace_gathered(AppendTarget::Path(&ObjectPathBuf::parse("d")), &b)?;
+                s.append_inplace_gathered(AppendTarget::Path(&ObjectPathBuf::parse("d").unwrap()), &b)?;
                 drop(s);
                 Ok::<(), Error>(())
             }));
@@ -219,7 +219,7 @@ fn warmed_base_with_a_persisted_hole(path: &Path) {
         support::append(&mut s, n, take);
         n += take;
     }
-    s.delete(&ObjectPathBuf::parse("victim")).unwrap();
+    s.delete(&ObjectPathBuf::parse("victim").unwrap()).unwrap();
     s.commit().unwrap();
     s.close_session(false).unwrap();
     drop(s);

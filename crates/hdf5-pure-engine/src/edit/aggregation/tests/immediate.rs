@@ -55,7 +55,7 @@ fn staged_and_immediate_edits_share_aggregate_windows(
     let mut first = DatasetBuilder::new("");
     first.with_data::<i32>(&[41; 16]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("first"), first)
+        .stage_created_dataset(&ObjectPathBuf::parse("first").unwrap(), first)
         .unwrap();
     engine.commit().unwrap();
     let state = engine.aggregation.unwrap();
@@ -113,7 +113,7 @@ fn staged_and_immediate_edits_share_aggregate_windows(
     let mut last = DatasetBuilder::new("");
     last.with_data::<i32>(&[43; 16]);
     engine
-        .stage_created_dataset(&ObjectPathBuf::parse("last"), last)
+        .stage_created_dataset(&ObjectPathBuf::parse("last").unwrap(), last)
         .unwrap();
     engine.commit().unwrap();
     engine.finalize_persist().unwrap();
@@ -315,7 +315,7 @@ fn failed_immediate_append_preserves_consumed_space(
     write_appendable(&path, 4, 1, false, strategy);
     let mut engine = open_engine(&path);
     let address = engine
-        .append_prepare(AppendTarget::Path(&ObjectPathBuf::parse("values")))
+        .append_prepare(AppendTarget::Path(&ObjectPathBuf::parse("values").unwrap()))
         .unwrap();
     let state = engine.located[&address].index.allocated().unwrap();
     let index = state.index_block_addr.get();
@@ -375,7 +375,9 @@ fn failed_immediate_append_preserves_consumed_space(
     );
     assert_eq!(engine.image.len(), physical_length);
     if matches!(next, Continuation::Commit) {
-        engine.create_group(&ObjectPathBuf::parse("after")).unwrap();
+        engine
+            .create_group(&ObjectPathBuf::parse("after").unwrap())
+            .unwrap();
         let error = engine.commit().unwrap_err();
         assert!(
             matches!(error, Error::AllocationPublicationUncertain),
@@ -400,7 +402,9 @@ fn failed_immediate_append_preserves_consumed_space(
     if !matches!(next, Continuation::Drop) {
         let mut engine = open_engine(&path);
         if matches!(next, Continuation::Commit) {
-            engine.create_group(&ObjectPathBuf::parse("after")).unwrap();
+            engine
+                .create_group(&ObjectPathBuf::parse("after").unwrap())
+                .unwrap();
             engine.commit().unwrap();
         }
         engine.append_inplace_i32("values", &[97, 98]).unwrap();
@@ -455,7 +459,9 @@ fn failed_commit_restores_spare_returned_during_refill() {
     engine.place(reservation, &[23; 64]).unwrap();
     let state = engine.aggregation;
     let free = engine.reusable_free_sections().unwrap();
-    engine.create_group(&ObjectPathBuf::parse("group")).unwrap();
+    engine
+        .create_group(&ObjectPathBuf::parse("group").unwrap())
+        .unwrap();
     let error = engine.commit().unwrap_err();
     let Error::Io(error) = error else {
         panic!("expected aggregate refill write failure, got {error:?}");

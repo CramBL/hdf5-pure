@@ -143,7 +143,7 @@ fn native_complex_editing_applies_ceilings_to_attribute_metadata(
                 offsets: file.superblock().offset_size(),
                 lengths: file.superblock().length_size(),
             },
-            &ObjectPathBuf::parse("data").as_path(),
+            &ObjectPathBuf::parse("data").unwrap().as_path(),
         )
         .unwrap();
         let header = hdf5_pure_metadata::__private::object_header::parse(
@@ -886,7 +886,7 @@ fn add_vlen_string_dataset_with_null_elements_via_edit_session() {
         let mut s = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
         let mut b = DatasetBuilder::new("labels");
         b.with_vlen_string_elements(datatype, &elements).unwrap();
-        s.stage_created_dataset(&ObjectPathBuf::parse("labels"), b)
+        s.stage_created_dataset(&ObjectPathBuf::parse("labels").unwrap(), b)
             .unwrap();
         s.commit().unwrap();
     }
@@ -936,14 +936,14 @@ fn only_a_bounded_session_batches_a_large_append() {
     let bounded_batch = {
         let mut engine = common::open_bounded_session(&p);
         engine
-            .append_geometry(AppendTarget::Path(&ObjectPathBuf::parse("d")))
+            .append_geometry(AppendTarget::Path(&ObjectPathBuf::parse("d").unwrap()))
             .unwrap()
             .full_batch_elems
     };
     let mirror_batch = {
         let mut engine = WriteEngine::open_with_locking(&p, FileLocking::Enabled).unwrap();
         engine
-            .append_geometry(AppendTarget::Path(&ObjectPathBuf::parse("d")))
+            .append_geometry(AppendTarget::Path(&ObjectPathBuf::parse("d").unwrap()))
             .unwrap()
             .full_batch_elems
     };
