@@ -2,16 +2,17 @@ use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::{BaseAddressExt as _, FileRange, FileRegion};
-use hdf5_pure_core::{BaseAddress, FormatError, MetadataBytes, RelativeAddress};
+use hdf5_pure_core::{BaseAddress, FormatError, RelativeAddress};
 use hdf5_pure_filter::__private::Error as FilterError;
 use hdf5_pure_filter::__private::{FILTER_DEFLATE, FILTER_LZF, MetadataFilterContext};
 use hdf5_pure_format::__private::{
     AccessMode, BTreeV2Layout, FilterPipeline, FormatWidths, FractalHeapBlock,
     FractalHeapBlockFilters, FractalHeapBlockLayout, FractalHeapHeader, FractalHeapHugeObjectId,
-    FractalHeapHugeObjectLayout, FractalHeapHugeObjectRef, FractalHeapIdView,
+    FractalHeapHugeObjectLayout, FractalHeapHugeObjectRef, FractalHeapIdKind, FractalHeapIdView,
     HugeIndirectKeyEncoding, Narrow as _,
 };
 
+use super::stored::HeapSource;
 use crate::filter_steps::FilterStepsRef;
 
 /// Reverses the active filters on a direct block's encoded bytes.
@@ -94,8 +95,8 @@ impl HugeObjectReadLimits {
 }
 
 impl HugeObjectIndex {
-    fn decode<'bytes>(
-        read: &impl Fn(FileRange) -> Result<MetadataBytes<'bytes>, FormatError>,
+    fn decode(
+        source: &HeapSource<'_>,
         origin: BaseAddress,
         layout: &FractalHeapHugeObjectLayout,
         widths: FormatWidths,
@@ -103,7 +104,7 @@ impl HugeObjectIndex {
     ) -> Result<Self, FormatError> {
         let range = layout.tracker_range();
         HugeObjectReadLimits::require(limits.metadata_bytes, range.length())?;
-        let bytes = read(range)?;
+        let bytes = source.read_huge_range(range)?;
         let tracker = layout.parse_tracker(FileRegion::new(range, &bytes)?)?;
         let header = tracker.header();
         HugeObjectReadLimits::require(limits.index_records, header.total_records)?;
@@ -130,7 +131,7 @@ impl HugeObjectIndex {
                         required: u64::MAX,
                     })?;
             HugeObjectReadLimits::require(limits.metadata_bytes, metadata_bytes)?;
-            let bytes = read(range)?;
+            let bytes = source.read_huge_range(range)?;
             let view = node.parse(&bytes)?;
             let count = entries
                 .len()
@@ -182,13 +183,11 @@ impl HugeObjectIndex {
     }
 }
 
-/// Stores parsed layouts and caches for one [`super::HeapObjectReader`].
+/// Owns a fractal-heap header with parsed block layouts and read caches.
 #[derive(Debug)]
-pub(super) struct HeapObjectState<'h> {
-    header: &'h FractalHeapHeader,
+pub struct HeapObjectState {
+    header: FractalHeapHeader,
     widths: FormatWidths,
-    /// The physical metadata origin, or the error returned when obtaining it.
-    origin: Result<BaseAddress, FormatError>,
     access_mode: AccessMode,
     /// Direct blocks whose complete checksums were validated against this reader's image.
     validated_direct: BTreeSet<RelativeAddress>,
@@ -201,39 +200,77 @@ pub(super) struct HeapObjectState<'h> {
     huge_limits: HugeObjectReadLimits,
 }
 
-impl<'h> HeapObjectState<'h> {
-    pub(super) fn with_origin(
-        header: &'h FractalHeapHeader,
-        origin: Result<BaseAddress, FormatError>,
+impl HeapObjectState {
+    pub fn new(
+        header: FractalHeapHeader,
+        owner: RelativeAddress,
+        access_mode: AccessMode,
+        widths: FormatWidths,
+    ) -> Self {
+        Self::with_huge_limits(
+            header,
+            owner,
+            access_mode,
+            widths,
+            HugeObjectReadLimits::UNLIMITED,
+        )
+    }
+
+    pub fn with_huge_limits(
+        header: FractalHeapHeader,
         owner: RelativeAddress,
         access_mode: AccessMode,
         widths: FormatWidths,
         huge_limits: HugeObjectReadLimits,
     ) -> Self {
+        let layout = FractalHeapBlockLayout::new(&header, widths.offsets, widths.lengths, owner);
         Self {
             header,
             widths,
-            origin,
             access_mode,
             validated_direct: BTreeSet::new(),
             decoded_direct: None,
-            layout: FractalHeapBlockLayout::new(header, widths.offsets, widths.lengths, owner),
+            layout,
             huge: None,
             huge_layout: None,
             huge_limits,
         }
     }
 
-    pub(super) fn read_huge_with<'bytes>(
+    #[expect(
+        clippy::missing_errors_doc,
+        reason = "workspace-private fractal-heap reader behind #[doc(hidden)] __private"
+    )]
+    pub fn read(
         &mut self,
-        read: impl Fn(FileRange) -> Result<MetadataBytes<'bytes>, FormatError>,
+        source: &HeapSource<'_>,
         id: FractalHeapIdView<'_>,
     ) -> Result<Vec<u8>, FormatError> {
+        match id.kind() {
+            FractalHeapIdKind::Managed {
+                heap_offset,
+                object_length,
+            } => self.read_managed_object(source, heap_offset, object_length),
+            FractalHeapIdKind::Huge(_) => self.read_huge(source, id),
+            FractalHeapIdKind::Tiny { bytes } => Ok(bytes.to_vec()),
+        }
+    }
+
+    pub fn header(&self) -> &FractalHeapHeader {
+        &self.header
+    }
+
+    fn read_huge(
+        &mut self,
+        source: &HeapSource<'_>,
+        id: FractalHeapIdView<'_>,
+    ) -> Result<Vec<u8>, FormatError> {
+        let origin = BaseAddress::new(source.origin()?.get());
         if self.huge_layout.is_none() {
             self.huge_layout = Some(FractalHeapHugeObjectLayout::new(
-                self.header,
+                &self.header,
                 self.widths,
-                *self.origin.as_ref().map_err(Clone::clone)?,
+                origin,
                 HugeIndirectKeyEncoding::Libhdf5,
             )?);
         }
@@ -245,8 +282,8 @@ impl<'h> HeapObjectState<'h> {
             FractalHeapHugeObjectId::Indirect(lookup) => {
                 if self.huge.is_none() {
                     self.huge = Some(HugeObjectIndex::decode(
-                        &read,
-                        *self.origin.as_ref().map_err(Clone::clone)?,
+                        source,
+                        origin,
                         layout,
                         self.widths,
                         self.huge_limits,
@@ -275,7 +312,7 @@ impl<'h> HeapObjectState<'h> {
         }
         reference.range().length().to_usize()?;
         reference.decoded_size().to_usize()?;
-        let encoded = read(reference.range())?;
+        let encoded = source.read_huge_range(reference.range())?;
         let encoded_bytes = reference.parse(FileRegion::new(reference.range(), &encoded)?)?;
         let decoded = if let Some(filters) = filters {
             decode_heap_payload(
@@ -322,9 +359,9 @@ impl<'h> HeapObjectState<'h> {
         Ok(decoded)
     }
 
-    pub(super) fn read_managed_object_with<'bytes>(
+    fn read_managed_object(
         &mut self,
-        read: impl Fn(FileRange) -> Result<MetadataBytes<'bytes>, FormatError>,
+        source: &HeapSource<'_>,
         heap_offset: u64,
         object_length: u64,
     ) -> Result<Vec<u8>, FormatError> {
@@ -333,14 +370,11 @@ impl<'h> HeapObjectState<'h> {
             heap_offset,
             object_length,
         })?;
+        let origin = BaseAddress::new(source.origin()?.get());
         for _depth in 0..64 {
             match block {
                 FractalHeapBlock::Direct(direct) => {
-                    let reference = direct.at(self
-                        .origin
-                        .as_ref()
-                        .map_err(Clone::clone)?
-                        .resolve(direct.address())?)?;
+                    let reference = direct.at(origin.resolve(direct.address())?)?;
                     let require_checksum = self.access_mode == AccessMode::ReadWrite
                         && self.header.flags
                             & hdf5_pure_format::__private::FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED
@@ -350,7 +384,7 @@ impl<'h> HeapObjectState<'h> {
                         let decoded = match self.decoded_direct.take() {
                             Some((address, decoded)) if address == direct.address() => decoded,
                             _ => decode_direct_block(
-                                &read(reference.range())?,
+                                &source.read_range(reference.range())?,
                                 filters,
                                 direct.decoded_size(),
                             )?,
@@ -370,7 +404,7 @@ impl<'h> HeapObjectState<'h> {
                     } else {
                         reference.object_prefix_range()?
                     };
-                    let bytes = read(range)?;
+                    let bytes = source.read_range(range)?;
                     let region = FileRegion::new(range, &bytes)?;
                     let object = reference.parse_object(region, heap_offset, object_length)?;
                     if require_checksum {
@@ -378,16 +412,12 @@ impl<'h> HeapObjectState<'h> {
                         self.validated_direct.insert(direct.address());
                         return Ok(object.parse(region)?.to_vec());
                     }
-                    return Ok(read(object.range())?.into_vec());
+                    return Ok(source.read_range(object.range())?.into_vec());
                 }
                 FractalHeapBlock::Indirect(indirect) => {
-                    let reference = indirect.at(self
-                        .origin
-                        .as_ref()
-                        .map_err(Clone::clone)?
-                        .resolve(indirect.address())?)?;
+                    let reference = indirect.at(origin.resolve(indirect.address())?)?;
                     let range = reference.parse_range();
-                    let bytes = read(range)?;
+                    let bytes = source.read_range(range)?;
                     let view = reference.parse(FileRegion::new(range, &bytes)?)?;
                     let mut selected = None;
                     for child in view.children() {

@@ -377,7 +377,7 @@ fn region_traversal_reads_managed_objects_at_the_effective_base(
     physical.extend_from_slice(&image);
     let buffered = HeapObjectReader::new(
         HeapSource::resident(PhysicalBytes::new(&physical, addresses).stored().unwrap()),
-        &header,
+        header.clone(),
         RelativeAddress::new(STORAGE_HEAP_AT),
         AccessMode::ReadOnly,
         FORMAT_WIDTHS,
@@ -388,7 +388,7 @@ fn region_traversal_reads_managed_objects_at_the_effective_base(
     let stored = stored_view(&source, addresses);
     let streamed = HeapObjectReader::new(
         HeapSource::new(&stored),
-        &header,
+        header,
         RelativeAddress::new(STORAGE_HEAP_AT),
         AccessMode::ReadOnly,
         FORMAT_WIDTHS,

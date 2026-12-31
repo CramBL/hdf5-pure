@@ -150,7 +150,7 @@ fn streaming_managed_object_matches_buffered() {
 
     let buffered = HeapObjectReader::new(
         HeapSource::resident(source::zero_base_bytes(&file_data)),
-        &hdr,
+        hdr.clone(),
         RelativeAddress::ZERO,
         AccessMode::ReadOnly,
         FORMAT_WIDTHS,
@@ -168,7 +168,7 @@ fn streaming_managed_object_matches_buffered() {
     .unwrap();
     let from_mem = HeapObjectReader::new(
         HeapSource::new(&stored_mem),
-        &hdr_mem,
+        hdr_mem.clone(),
         RelativeAddress::ZERO,
         AccessMode::ReadOnly,
         FORMAT_WIDTHS,
@@ -186,7 +186,7 @@ fn streaming_managed_object_matches_buffered() {
     .unwrap();
     let from_seek = HeapObjectReader::new(
         HeapSource::new(&stored_seek),
-        &hdr_seek,
+        hdr_seek.clone(),
         RelativeAddress::ZERO,
         AccessMode::ReadOnly,
         FORMAT_WIDTHS,
@@ -231,7 +231,7 @@ fn a_reader_requests_the_huge_index_once_per_batch() {
 
     let mut reader = HeapObjectReader::new(
         HeapSource::resident(source::zero_base_bytes(&bytes)),
-        &heap,
+        heap.clone(),
         RelativeAddress::new(frhp as u64),
         AccessMode::ReadOnly,
         FORMAT_WIDTHS,
@@ -245,7 +245,7 @@ fn a_reader_requests_the_huge_index_once_per_batch() {
     let open = || {
         HeapObjectReader::new(
             HeapSource::new(&stored),
-            &heap,
+            heap.clone(),
             RelativeAddress::new(frhp as u64),
             AccessMode::ReadOnly,
             FORMAT_WIDTHS,

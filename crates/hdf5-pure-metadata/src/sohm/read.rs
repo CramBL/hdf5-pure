@@ -140,7 +140,7 @@ fn read_heap_message_with(
     let (heap, _) = fractal_heap::read_header_and_range_from_source(&source, heap_address, widths)?;
     let layout = FractalHeapIdLayout::new(&heap, widths.offsets, widths.lengths);
     let id = layout.parse(heap_id)?;
-    HeapObjectReader::new(source, &heap, heap_address, access_mode, widths).read(id)
+    HeapObjectReader::new(source, heap, heap_address, access_mode, widths).read(id)
 }
 
 /// A shared-message B-tree header with a checked client type and record size.
