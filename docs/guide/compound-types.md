@@ -18,7 +18,7 @@ let records = [(1i8, 20u64, 3.5f32), (2, 30, 4.5), (3, 40, 5.5)];
 let mut builder = FileBuilder::new();
 builder
     .create_dataset("records")
-    .with_compound_values(&records)?;
+    .with_compound_values(&records);
 
 let file = File::from_bytes(builder.finish()?)?;
 # assert_eq!(file.dataset("records")?.shape()?, vec![3]);
@@ -31,7 +31,7 @@ let file = File::from_bytes(builder.finish()?)?;
 # use hdf5_pure::{File, FileBuilder};
 # let records = [(1i8, 20u64, 3.5f32), (2, 30, 4.5), (3, 40, 5.5)];
 # let mut builder = FileBuilder::new();
-# builder.create_dataset("records").with_compound_values(&records)?;
+# builder.create_dataset("records").with_compound_values(&records);
 # let file = File::from_bytes(builder.finish()?)?;
 let back = file.dataset("records")?.read_compound::<(i8, u64, f32)>()?;
 
@@ -45,7 +45,7 @@ assert_eq!(back, records);
 # use hdf5_pure::{Datatype, File, FileBuilder};
 # let records = [(1i8, 20u64, 3.5f32), (2, 30, 4.5), (3, 40, 5.5)];
 # let mut builder = FileBuilder::new();
-# builder.create_dataset("records").with_compound_values(&records)?;
+# builder.create_dataset("records").with_compound_values(&records);
 # let file = File::from_bytes(builder.finish()?)?;
 let dtype = file.dataset("records")?.datatype()?;
 let Datatype::Compound(compound) = dtype else {

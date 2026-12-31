@@ -63,8 +63,7 @@ fn same_file_copy_reproduces_layouts_vlen_dense_attrs_and_nested_subtrees_with_s
     let _ = chunked;
     builder
         .create_dataset("strings")
-        .with_strings(&["alpha", "beta", "gamma"])
-        .unwrap();
+        .with_strings(&["alpha", "beta", "gamma"]);
     let dense = builder
         .create_dataset("dense_attrs")
         .with_data::<i32>(&[7, 8]);
@@ -911,8 +910,7 @@ fn same_file_copy_combines_with_edits_writes_appends_creations_and_deletions() {
         .with_maxshape(&[MaxExtent::unlimited()]);
     builder
         .create_dataset("moveme")
-        .with_strings(&["first", "second"])
-        .unwrap();
+        .with_strings(&["first", "second"]);
     builder.write(&path).unwrap();
 
     let editable_addr = support::dataset_header_address(&path, "editable");

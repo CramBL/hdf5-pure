@@ -300,16 +300,12 @@ fn write_windowed_numbers(builder: &mut DatasetBuilder, seed: u32) {
 }
 
 fn write_compounds(builder: &mut DatasetBuilder, seed: u32) {
-    builder
-        .with_compound_values(&[(seed, 1u32), (seed, 2), (seed, 3)])
-        .unwrap();
+    builder.with_compound_values(&[(seed, 1u32), (seed, 2), (seed, 3)]);
 }
 
 fn write_fixed_strings(builder: &mut DatasetBuilder, seed: u32) {
     let strings = [1, 2, 3, 4].map(|index| format!("text {seed} {index}"));
-    builder
-        .with_strings(&strings.each_ref().map(String::as_str))
-        .unwrap();
+    builder.with_strings(&strings.each_ref().map(String::as_str));
 }
 
 fn write_vlen_strings(builder: &mut DatasetBuilder, seed: u32) {

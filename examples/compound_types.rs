@@ -25,7 +25,7 @@ fn main() -> Result<(), Error> {
     let mut builder = FileBuilder::new();
     builder
         .create_dataset("records")
-        .with_compound_values(&records)?;
+        .with_compound_values(&records);
 
     // ---- Complex numbers ------------------------------------------------
     // Stored as a compound `{real: f64, imag: f64}`, the convention MATLAB and

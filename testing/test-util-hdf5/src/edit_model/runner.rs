@@ -344,9 +344,7 @@ fn configure_dataset_values(builder: &mut DatasetBuilder, values: &DatasetValues
         }
         DatasetValues::FixedAscii { width, values } => {
             let refs: Vec<&str> = values.iter().map(String::as_str).collect();
-            builder
-                .with_ascii_strings_sized(&refs, u32::try_from(width.get()).unwrap())
-                .unwrap();
+            builder.with_ascii_strings_sized(&refs, u32::try_from(width.get()).unwrap());
         }
         DatasetValues::VarLenStrings(values) => {
             let refs: Vec<&str> = values.iter().map(String::as_str).collect();

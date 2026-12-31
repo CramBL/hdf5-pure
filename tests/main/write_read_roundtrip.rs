@@ -13,11 +13,11 @@ use hdf5_pure::H5CompoundField;
 use hdf5_pure::OpaqueType;
 use hdf5_pure::UserblockSize;
 use hdf5_pure::{
-    AttrValue, CompoundTypeBuilder, Datatype, Error, File, FileBuilder, FormatError, MaxExtent,
-    NumericKind, ReferenceKind,
+    AttrValue, CompoundType, CompoundTypeBuilder, DatasetBuilder, Datatype, Error, File,
+    FileBuilder, FormatError, MaxExtent, NumericKind, ReferenceKind,
 };
 use test_util_hdf5::dataset::InvalidGeometryCase;
-use test_util_hdf5::{dataset, file_builder, fixtures};
+use test_util_hdf5::{dataset, file_builder, fixtures, session};
 
 #[test]
 fn roundtrip_f64_dataset() {
@@ -315,8 +315,7 @@ fn roundtrip_compound_tuple_field_wise() {
     let file = file_builder::build_and_open(|builder| {
         builder
             .create_dataset("tuples")
-            .with_compound_values(&values)
-            .unwrap();
+            .with_compound_values(&values);
     });
     let ds = file.dataset("tuples").unwrap();
     assert_eq!(ds.read_compound::<(i8, u64, f32)>().unwrap(), values);
@@ -375,8 +374,7 @@ fn nested_compound_tuple_roundtrip() {
     let file = file_builder::build_and_open(|builder| {
         builder
             .create_dataset("nested")
-            .with_compound_values(&values)
-            .unwrap();
+            .with_compound_values(&values);
     });
     let ds = file.dataset("nested").unwrap();
     assert_eq!(ds.read_compound::<((i8, u64), f32)>().unwrap(), values);
@@ -393,8 +391,7 @@ fn compound_dataset_with_fixed_ascii_field_roundtrips() {
     let file = file_builder::build_and_open(|builder| {
         builder
             .create_dataset("labels")
-            .with_compound_values(&values)
-            .unwrap();
+            .with_compound_values(&values);
     });
     let ds = file.dataset("labels").unwrap();
     assert_eq!(ds.read_compound::<(FixedAscii<8>, f64)>().unwrap(), values);
@@ -425,8 +422,7 @@ fn compound_dataset_with_array_and_fixed_ascii_array_fields_roundtrips() {
     let file = file_builder::build_and_open(|builder| {
         builder
             .create_dataset("arrays")
-            .with_compound_values(&values)
-            .unwrap();
+            .with_compound_values(&values);
     });
     let ds = file.dataset("arrays").unwrap();
     assert_eq!(ds.read_compound::<Record>().unwrap(), values);
@@ -531,6 +527,171 @@ fn tuple_compound_size_overflow_reports_the_fixed_representation() {
         }
     );
     assert_eq!(err.to_string(), "value 4294967296 does not fit in u32");
+}
+
+#[rstest::rstest]
+#[case::datatype_error(
+    |ds: &mut DatasetBuilder| {
+        struct FailingDatatypeCompound;
+
+        impl H5Compound for FailingDatatypeCompound {
+            type Decoder = ();
+
+            fn datatype() -> Result<CompoundType, FormatError> {
+                Err(FormatError::EmptyCompoundType)
+            }
+
+            fn decoder(_datatype: &CompoundType) -> Result<Self::Decoder, FormatError> {
+                Ok(())
+            }
+
+            fn encode(&self, _output: &mut [u8]) -> Result<(), FormatError> {
+                Ok(())
+            }
+
+            fn decode(_decoder: &Self::Decoder, _bytes: &[u8]) -> Result<Self, FormatError> {
+                Ok(Self)
+            }
+        }
+
+        ds.with_compound_values(&[FailingDatatypeCompound]);
+    },
+    FormatError::EmptyCompoundType,
+)]
+#[case::encode_error(
+    |ds: &mut DatasetBuilder| {
+        struct FailingEncodeCompound;
+
+        impl H5Compound for FailingEncodeCompound {
+            type Decoder = ();
+
+            fn datatype() -> Result<CompoundType, FormatError> {
+                <(i32, i32) as H5Compound>::datatype()
+            }
+
+            fn decoder(_datatype: &CompoundType) -> Result<Self::Decoder, FormatError> {
+                Ok(())
+            }
+
+            fn encode(&self, output: &mut [u8]) -> Result<(), FormatError> {
+                Err(FormatError::DataSizeMismatch {
+                    expected: output.len() + 1,
+                    actual: output.len(),
+                })
+            }
+
+            fn decode(_decoder: &Self::Decoder, _bytes: &[u8]) -> Result<Self, FormatError> {
+                Ok(Self)
+            }
+        }
+
+        ds.with_compound_values(&[FailingEncodeCompound]);
+    },
+    FormatError::DataSizeMismatch {
+        expected: 9,
+        actual: 8,
+    },
+)]
+fn deferred_compound_value_errors_surface_across_write_and_edit_paths(
+    #[case] stage: fn(&mut DatasetBuilder),
+    #[case] expected: FormatError,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let write_path = dir.path().join("compound_write.h5");
+    let edit_path = dir.path().join("compound_edit.h5");
+
+    let mut fb = FileBuilder::new();
+    stage(fb.create_dataset("records"));
+    let Error::Format(actual) = fb.finish().unwrap_err() else {
+        panic!("expected a format error from finish");
+    };
+    assert_eq!(actual, expected);
+
+    let mut fb = FileBuilder::new();
+    stage(fb.create_dataset("records"));
+    let Error::Format(actual) = fb.write(&write_path).unwrap_err() else {
+        panic!("expected a format error from write");
+    };
+    assert_eq!(actual, expected);
+    assert!(!write_path.exists());
+
+    let mut seed = FileBuilder::new();
+    seed.create_dataset("existing")
+        .with_compound_values(&[(1_i32, 2_i32)]);
+    seed.write(&edit_path).unwrap();
+
+    let file = session::open_rw(&edit_path).unwrap();
+    let root = file.root();
+    let Error::Format(actual) = root.create_dataset("created", stage).unwrap_err() else {
+        panic!("expected a format error from Group::create_dataset");
+    };
+    assert_eq!(actual, expected);
+    drop(root);
+
+    let mut existing = file.dataset("existing").unwrap();
+    let Error::Format(actual) = existing.write_staged(stage).unwrap_err() else {
+        panic!("expected a format error from Dataset::write_staged");
+    };
+    assert_eq!(actual, expected);
+    drop(existing);
+    file.close().unwrap();
+}
+
+#[test]
+fn compound_deferred_error_is_replaced_by_element_data_and_preserved_across_declaration_conflict() {
+    struct FailingEncodeCompound;
+
+    impl H5Compound for FailingEncodeCompound {
+        type Decoder = ();
+
+        fn datatype() -> Result<CompoundType, FormatError> {
+            <(i32, i32) as H5Compound>::datatype()
+        }
+
+        fn decoder(_datatype: &CompoundType) -> Result<Self::Decoder, FormatError> {
+            Ok(())
+        }
+
+        fn encode(&self, output: &mut [u8]) -> Result<(), FormatError> {
+            Err(FormatError::DataSizeMismatch {
+                expected: output.len() + 1,
+                actual: output.len(),
+            })
+        }
+
+        fn decode(_decoder: &Self::Decoder, _bytes: &[u8]) -> Result<Self, FormatError> {
+            Ok(Self)
+        }
+    }
+
+    let mut fb = FileBuilder::new();
+    fb.create_dataset("recovered")
+        .with_compound_values(&[FailingEncodeCompound])
+        .with_compound_values(&[(7_i32, 9_i32)]);
+    let file = File::from_bytes(fb.finish().unwrap()).unwrap();
+    assert_eq!(
+        file.dataset("recovered")
+            .unwrap()
+            .read_compound::<(i32, i32)>()
+            .unwrap(),
+        [(7, 9)]
+    );
+
+    let mut fb = FileBuilder::new();
+    fb.create_dataset("conflict")
+        .with_compound_values(&[FailingEncodeCompound])
+        .with_unallocated_storage(Datatype::u8(), &[1])
+        .with_compound_values(&[(7_i32, 9_i32)]);
+    let Error::Format(actual) = fb.finish().unwrap_err() else {
+        panic!("expected a format error");
+    };
+    assert_eq!(
+        actual,
+        FormatError::DataSizeMismatch {
+            expected: 9,
+            actual: 8,
+        }
+    );
 }
 
 #[test]

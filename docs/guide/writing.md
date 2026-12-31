@@ -92,20 +92,20 @@ The full [`with_data`](crate::DatasetBuilder::with_data) / [`read::<T>()`](crate
 
 ## Strings
 
-[`with_ascii_strings(&[&str])`](crate::DatasetBuilder::with_ascii_strings) writes a fixed-width string dataset, sizing the datatype to the longest value and zero-padding the rest. [`with_strings`](crate::DatasetBuilder::with_strings) writes the same dataset under a UTF-8 charset, where [`with_ascii_strings`](crate::DatasetBuilder::with_ascii_strings) writes ASCII. Both return a `Result`, because not every value has a fixed-width HDF5 type to be stored in.
+[`with_ascii_strings(&[&str])`](crate::DatasetBuilder::with_ascii_strings) writes a fixed-width string dataset, sizing the datatype to the longest value and zero-padding the rest. [`with_strings`](crate::DatasetBuilder::with_strings) writes the same dataset under a UTF-8 charset, where [`with_ascii_strings`](crate::DatasetBuilder::with_ascii_strings) writes ASCII. Both defer [`FormatError::FixedStringTooLong`](crate::FormatError::FixedStringTooLong) until file finalization or editor staging if any string exceeds `u32::MAX` bytes.
 
 ```rust
 use hdf5_pure::FileBuilder;
 
 let mut fb = FileBuilder::new();
 fb.create_dataset("station")
-    .with_ascii_strings(&["north", "s", "east"])?;
+    .with_ascii_strings(&["north", "s", "east"]);
 # let file = hdf5_pure::File::from_bytes(fb.finish()?)?;
 # assert_eq!(file.dataset("station")?.read_string()?, vec!["north", "s", "east"]);
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
-[`with_ascii_strings_sized(&[&str], width)`](crate::DatasetBuilder::with_ascii_strings_sized) and [`with_strings_sized`](crate::DatasetBuilder::with_strings_sized) take the width from the caller, where the two above derive it from the values. Reach for those when the values in hand are not all the values the dataset will hold: a dataset can be extended, and a width taken from the first batch leaves a later, longer string with nowhere to go. A value that does not fit the declared width is rejected with [`FormatError::FixedStringTooLong`](crate::FormatError::FixedStringTooLong), never stored as a truncated prefix, and a width of zero is rejected with [`FormatError::ZeroFixedStringWidth`](crate::FormatError::ZeroFixedStringWidth), since no HDF5 string datatype may be zero bytes wide.
+[`with_ascii_strings_sized(&[&str], width)`](crate::DatasetBuilder::with_ascii_strings_sized) and [`with_strings_sized`](crate::DatasetBuilder::with_strings_sized) take the width from the caller, where the two above derive it from the values. Reach for those when the values in hand are not all the values the dataset will hold: a dataset can be extended, and a width taken from the first batch leaves a later, longer string with nowhere to go. Both defer validation errors until file finalization or editor staging unless a later data setter replaces them. A value that does not fit the declared width is rejected with [`FormatError::FixedStringTooLong`](crate::FormatError::FixedStringTooLong), never stored as a truncated prefix, and a width of zero is rejected with [`FormatError::ZeroFixedStringWidth`](crate::FormatError::ZeroFixedStringWidth), since no HDF5 string datatype may be zero bytes wide.
 
 [`with_ascii_strings`](crate::DatasetBuilder::with_ascii_strings), [`AsciiString`](crate::AttrValue::AsciiString), and [`AsciiStringArray`](crate::AttrValue::AsciiStringArray) use ASCII and `NULLPAD`. They derive the element width from the longest string, with a minimum of one byte, and zero-pad shorter strings. An explicitly sized dataset can use a different width. Dataset and attribute dataspaces may also differ.
 

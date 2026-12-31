@@ -2,8 +2,9 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use hdf5_pure_core::AttrValue;
-use hdf5_pure_core::DataspaceType;
+use hdf5_pure_core::{AttrValue, DataspaceType, LengthWidth};
+
+use crate::dataset_request::PreparedDataset;
 
 use super::super::{
     CharacterSet, DatasetBuilder, DatasetBuilderExt as _, Datatype, FormatError, StringPadding,
@@ -11,7 +12,7 @@ use super::super::{
 
 /// One fixed-width string entry point as a value, so a case table can name
 /// all four without repeating the body under each.
-type Stage = fn(&mut DatasetBuilder) -> Result<&mut DatasetBuilder, FormatError>;
+type Stage = fn(&mut DatasetBuilder) -> &mut DatasetBuilder;
 
 /// Returns the staged datatype and element bytes for width and stride comparisons.
 fn staged(builder: &DatasetBuilder) -> (Datatype, Vec<u8>) {
@@ -72,7 +73,7 @@ fn a_derived_width_is_the_longest_value_and_never_zero() {
 #[test]
 fn a_derived_width_dataset_pads_every_element_to_the_longest() {
     let mut b = DatasetBuilder::new("d");
-    b.with_ascii_strings(&["north", "s", ""]).unwrap();
+    b.with_ascii_strings(&["north", "s", ""]);
 
     assert_eq!(declared_width(&b, 3), 5);
     let mut expected = Vec::new();
@@ -90,7 +91,7 @@ fn a_derived_width_dataset_pads_every_element_to_the_longest() {
 #[test]
 fn a_declared_width_is_used_verbatim_even_when_the_values_are_shorter() {
     let mut b = DatasetBuilder::new("d");
-    b.with_ascii_strings_sized(&["ab", "c"], 4).unwrap();
+    b.with_ascii_strings_sized(&["ab", "c"], 4);
 
     assert_eq!(
         declared_width(&b, 2),
@@ -104,34 +105,40 @@ fn a_declared_width_is_used_verbatim_even_when_the_values_are_shorter() {
 #[test]
 fn a_value_longer_than_the_declared_width_is_refused_not_truncated() {
     let mut b = DatasetBuilder::new("d");
-    let refused = b.with_ascii_strings_sized(&["ab", "north", "cd"], 4);
+    b.with_ascii_strings_sized(&["ab", "north", "cd"], 4);
 
-    assert!(
-        matches!(
-            refused,
-            Err(FormatError::FixedStringTooLong {
-                index: 1,
-                len: 5,
-                width: 4
-            })
-        ),
-        "{:?}",
-        refused.map(|_| ())
+    assert_eq!(
+        b.staged_data(),
+        Some(Err(&FormatError::FixedStringTooLong {
+            index: 1,
+            len: 5,
+            width: 4,
+        }))
     );
-    assert!(b.contents.is_none(), "a refused call stages nothing");
+    assert!(b.staged_datatype().is_none());
+    assert_eq!(
+        PreparedDataset::parse(LengthWidth::Eight, b).unwrap_err(),
+        FormatError::FixedStringTooLong {
+            index: 1,
+            len: 5,
+            width: 4,
+        }
+    );
 }
 
 // Empty values isolate zero-width rejection from per-value overflow.
 #[test]
 fn a_declared_width_of_zero_is_refused() {
-    for refused in [
-        DatasetBuilder::new("d").with_ascii_strings_sized(&[""], 0),
-        DatasetBuilder::new("d").with_strings_sized(&[""], 0),
-    ] {
-        assert!(
-            matches!(refused, Err(FormatError::ZeroFixedStringWidth)),
-            "{:?}",
-            refused.map(|_| ())
+    let stages: [Stage; 2] = [
+        |b| b.with_ascii_strings_sized(&[""], 0),
+        |b| b.with_strings_sized(&[""], 0),
+    ];
+    for stage in stages {
+        let mut b = DatasetBuilder::new("d");
+        stage(&mut b);
+        assert_eq!(
+            PreparedDataset::parse(LengthWidth::Eight, b).unwrap_err(),
+            FormatError::ZeroFixedStringWidth
         );
     }
 }
@@ -151,7 +158,7 @@ fn each_entry_point_declares_its_own_charset_and_null_padding() {
     ];
     for (stage, expected) in cases {
         let mut b = DatasetBuilder::new("d");
-        stage(&mut b).unwrap();
+        stage(&mut b);
         let Datatype::String(string) = staged(&b).0 else {
             panic!("expected a string datatype");
         };
@@ -184,7 +191,7 @@ fn a_fixed_string_dataset_matches_the_attribute_encoding_of_the_same_values() {
     for (attr, stage) in cases {
         let message = super::super::build_attr_message("a", &attr).unwrap();
         let mut b = DatasetBuilder::new("d");
-        stage(&mut b).unwrap();
+        stage(&mut b);
         let (datatype, raw) = staged(&b);
 
         assert_eq!(datatype, message.datatype, "{attr:?}");
@@ -196,7 +203,7 @@ fn a_fixed_string_dataset_matches_the_attribute_encoding_of_the_same_values() {
 fn an_explicit_shape_survives_a_fixed_string_write() {
     let mut b = DatasetBuilder::new("d");
     b.with_shape(&[2, 2]);
-    b.with_ascii_strings(&["a", "b", "c", "d"]).unwrap();
+    b.with_ascii_strings(&["a", "b", "c", "d"]);
 
     assert_eq!(b.shape, Some(vec![2, 2]));
     assert_eq!(declared_width(&b, 4), 1);
